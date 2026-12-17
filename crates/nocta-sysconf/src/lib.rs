@@ -46,6 +46,8 @@ pub enum Backend {
     Service(&'static str),
     /// Variable in einer Shell-Variablendatei (Datei, Name; bei Bool: Wert für „an“, für „aus“)
     ShellVar(&'static str, &'static str, Option<(&'static str, &'static str)>),
+    /// Automatische Updates: APT::Periodic in /etc/apt/apt.conf.d/20auto-upgrades (unattended-upgrades)
+    AptPeriodic,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -295,7 +297,53 @@ pub const SETTINGS: &[Setting] = &[
         default: "0",
         backend: Backend::Journald("SystemMaxUse"),
     },
+    Setting {
+        key: "updates.automatic",
+        group: "Updates",
+        label: "Sicherheitsupdates automatisch installieren",
+        help: "Lädt täglich die Paketlisten und installiert Sicherheitsupdates von Debian im Hintergrund (unattended-upgrades).",
+        kind: Kind::Bool,
+        default: "true",
+        backend: Backend::AptPeriodic,
+    },
+    Setting {
+        key: "network.ssh",
+        group: "Netzwerk",
+        label: "Fernanmeldung (SSH)",
+        help: "Erlaubt die Anmeldung über das Netzwerk mit ssh. Bei eingeschalteter Firewall ist der Zugang trotzdem gesperrt.",
+        kind: Kind::Bool,
+        default: "false",
+        backend: Backend::Service("ssh"),
+    },
+    Setting {
+        key: "memory.zram",
+        group: "Leistung",
+        label: "Komprimierter Arbeitsspeicher (zram)",
+        help: "Lagert zuerst in komprimierten Arbeitsspeicher statt auf den Datenträger aus; hilft bei wenig RAM.",
+        kind: Kind::Bool,
+        default: "true",
+        backend: Backend::Service("zramswap"),
+    },
+    Setting {
+        key: "memory.zram_percent",
+        group: "Leistung",
+        label: "Größe des komprimierten Speichers",
+        help: "Anteil des Arbeitsspeichers, den zram höchstens belegt (in Prozent).",
+        kind: Kind::Int { min: 5, max: 100, unit: "%" },
+        default: "50",
+        backend: Backend::ShellVar("/etc/default/zramswap", "PERCENT", None),
+    },
 ];
+
+const AUTO_UPGRADES: &str = "/etc/apt/apt.conf.d/20auto-upgrades";
+
+/// `APT::Periodic::Unattended-Upgrade "1";` → true
+fn apt_periodic(text: &str) -> Option<bool> {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("APT::Periodic::Unattended-Upgrade"))
+        .next_back()
+        .map(|v| v.trim().trim_end_matches(';').trim().trim_matches('"') == "1")
+}
 
 pub fn find(key: &str) -> Option<&'static Setting> {
     SETTINGS.iter().find(|s| s.key == key)
@@ -507,6 +555,7 @@ pub fn get(s: &Setting) -> String {
             Some((on, _)) => (v == on).to_string(),
             None => v,
         }),
+        Backend::AptPeriodic => std::fs::read_to_string(path(AUTO_UPGRADES)).ok().and_then(|t| apt_periodic(&t)).map(|b| b.to_string()),
         Backend::Service(unit) => {
             if test_mode() {
                 Some(path(&format!("/etc/nocta-test-service-{unit}")).exists().to_string())
@@ -696,7 +745,22 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
                 }
                 None => value.as_str(),
             };
-            set_shell_var(&path(file), name, v)
+            set_shell_var(&path(file), name, v)?;
+            // zramswap übernimmt die Größe erst beim Neustart des Dienstes
+            if file == "/etc/default/zramswap" && !test_mode() && run("systemctl", &["is-active", "--quiet", "zramswap"]).is_ok() {
+                run("systemctl", &["restart", "zramswap"])?;
+            }
+            Ok(())
+        }
+        Backend::AptPeriodic => {
+            if !path("/usr/bin/unattended-upgrade").exists() {
+                return Err("unattended-upgrades ist nicht installiert".into());
+            }
+            let n = if value == "true" { "1" } else { "0" };
+            write_atomic(
+                &path(AUTO_UPGRADES),
+                &format!("// Verwaltet von Nocta-Einstellungen (nocta-sysconf)\nAPT::Periodic::Update-Package-Lists \"{n}\";\nAPT::Periodic::Unattended-Upgrade \"{n}\";\n"),
+            )
         }
         Backend::Keyboard => {
             // Der Compositor beobachtet die Datei und lädt die Belegung neu
@@ -831,6 +895,37 @@ mod tests {
         unsafe { std::env::remove_var("NOCTA_SYSCONF_ROOT") };
         let _ = std::fs::remove_dir_all(&dir);
         r
+    }
+
+    #[test]
+    fn auto_updates_ssh_zram() {
+        with_root(|root| {
+            let au = find("updates.automatic").unwrap();
+            // ohne unattended-upgrades: Fehler statt wirkungsloser Datei
+            assert!(apply(au, "false").is_err());
+            std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+            std::fs::write(root.join("usr/bin/unattended-upgrade"), "").unwrap();
+            apply(au, "false").unwrap();
+            assert_eq!(get(au), "false");
+            apply(au, "true").unwrap();
+            assert_eq!(get(au), "true");
+            let t = std::fs::read_to_string(root.join("etc/apt/apt.conf.d/20auto-upgrades")).unwrap();
+            assert!(t.contains("APT::Periodic::Update-Package-Lists \"1\";"));
+            assert_eq!(apt_periodic("APT::Periodic::Unattended-Upgrade \"0\";"), Some(false));
+
+            let ssh = find("network.ssh").unwrap();
+            assert_eq!(get(ssh), "false");
+            apply(ssh, "true").unwrap();
+            assert_eq!(get(ssh), "true");
+
+            let zp = find("memory.zram_percent").unwrap();
+            assert_eq!(get(zp), "50");
+            assert!(apply(zp, "150").is_err());
+            std::fs::create_dir_all(root.join("etc/default")).unwrap();
+            std::fs::write(root.join("etc/default/zramswap"), "# ALGO=lz4\n#PERCENT=50\n").unwrap();
+            apply(zp, "25").unwrap();
+            assert_eq!(get(zp), "25");
+        });
     }
 
     #[test]

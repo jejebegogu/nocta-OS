@@ -72,6 +72,18 @@ chroot "$R" useradd -m -s /usr/bin/fish -G sudo,video,input,render nocta
 echo 'nocta:nocta' | chroot "$R" chpasswd
 chroot "$R" passwd -l root >/dev/null
 
+# SSH (Einstellung network.ssh): standardmäßig aus; Host-Schlüssel nicht im Image ausliefern,
+# sonst hätten alle Installationen dieselben. ssh.service erzeugt sie beim ersten Start (Drop-in).
+rm -f "$R"/etc/ssh/ssh_host_*
+chroot "$R" systemctl disable ssh.service ssh.socket >/dev/null 2>&1 || true
+# zram (Einstellung memory.zram/memory.zram_percent): zstd, höchstens 50 % des Arbeitsspeichers
+if [[ -f "$R/etc/default/zramswap" ]]; then
+    sed -i -e 's/^#* *ALGO=.*/ALGO=zstd/' -e 's/^#* *PERCENT=.*/PERCENT=50/' "$R/etc/default/zramswap"
+    grep -q '^PERCENT=' "$R/etc/default/zramswap" || echo 'PERCENT=50' >> "$R/etc/default/zramswap"
+fi
+# Automatische Sicherheitsupdates (Einstellung updates.automatic): an
+printf '// Verwaltet von Nocta-Einstellungen (nocta-sysconf)\nAPT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$R/etc/apt/apt.conf.d/20auto-upgrades"
+
 # Dienste
 chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service nocta-live.service nocta-snapshot-cleanup.service >/dev/null 2>&1 || true
 

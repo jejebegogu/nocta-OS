@@ -235,6 +235,32 @@ sysconf_check() {
     lang=$(nocta-sysconf get system.language)
     log "NOCTA-DRM-LOG: sysconf2: firewall an=$fw_on aus=$fw_off tastatur=$kb sprache=$lang $(tail -n 3 /run/nocta-sysconf.log | tr '\n' ' ')"
     [ $fw_on = yes ] && [ $fw_off = yes ] && [ "$kb" = de ] && [ "$lang" = de_DE.UTF-8 ] && msg="$msg sysconf2=ok"
+    # SSH an: Schlüssel erzeugt, Port 22 offen; aus: Port zu. zram: Größe folgt der Einstellung.
+    # Automatische Updates: APT sieht den Wert.
+    ssh_on=no; ssh_off=no; zr=no; au=no
+    # Port 22 im Zustand LISTEN (0A) laut /proc/net/tcp{,6}; ohne iproute2
+    listen22() { awk '$2 ~ /:0016$/ && $4 == "0A" {f=1} END {exit !f}' /proc/net/tcp /proc/net/tcp6 2>/dev/null; }
+    if nocta-sysconf set network.ssh true 2>>/run/nocta-sysconf.log; then
+        sleep 1
+        ls /etc/ssh/ssh_host_ed25519_key >/dev/null 2>&1 && listen22 && ssh_on=yes
+    fi
+    if nocta-sysconf set network.ssh false 2>>/run/nocta-sysconf.log; then
+        sleep 1
+        ! listen22 && [ "$(nocta-sysconf get network.ssh)" = false ] && ssh_off=yes
+    fi
+    z1=$(zramctl --noheadings --bytes -o DISKSIZE 2>/dev/null | head -n1 | tr -d ' ')
+    if nocta-sysconf set memory.zram_percent 25 2>>/run/nocta-sysconf.log; then
+        sleep 1
+        z2=$(zramctl --noheadings --bytes -o DISKSIZE 2>/dev/null | head -n1 | tr -d ' ')
+        mem=$(awk '/MemTotal/ {print $2 * 1024}' /proc/meminfo)
+        # 25 % ± 2 % des Arbeitsspeichers, vorher (50 %) größer
+        [ -n "$z1" ] && [ -n "$z2" ] && [ "$z2" -lt "$z1" ] && [ $((z2 * 100 / mem)) -ge 23 ] && [ $((z2 * 100 / mem)) -le 27 ] \
+            && swapon --show=NAME --noheadings | grep -q zram && zr=yes
+    fi
+    nocta-sysconf set memory.zram_percent 50 2>>/run/nocta-sysconf.log
+    apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"' && [ "$(nocta-sysconf get updates.automatic)" = true ] && au=yes
+    log "NOCTA-DRM-LOG: sysconf3: ssh an=$ssh_on aus=$ssh_off zram=$z1→${z2:-?} ($zr) autoupdate=$au $(tail -n 3 /run/nocta-sysconf.log | tr '\n' ' ')"
+    [ $ssh_on = yes ] && [ $ssh_off = yes ] && [ $zr = yes ] && [ $au = yes ] && msg="$msg sysconf3=ok"
 }
 sysconf_check
 

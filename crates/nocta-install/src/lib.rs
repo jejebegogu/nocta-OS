@@ -327,6 +327,8 @@ pub const EXCLUDES: &[&str] = &[
     "/var/lib/nocta-live",
     "/swapfile",
     "/etc/machine-id",
+    // SSH-Host-Schlüssel erzeugt jedes System selbst (ssh.service, Drop-in nocta-hostkeys.conf)
+    "/etc/ssh/ssh_host_*",
 ];
 
 /// fstab des installierten Systems

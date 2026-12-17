@@ -43,6 +43,10 @@ rsync
 dosfstools
 fdisk
 bluez
+# Automatische Sicherheitsupdates, SSH (aus), komprimierter Arbeitsspeicher (an/aus über nocta-sysconf)
+unattended-upgrades
+openssh-server
+zram-tools
 # Anmeldung und Sperrbildschirm (greetd + nocta-greeter, nocta-lock über PAM)
 greetd
 libpam0g

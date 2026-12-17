@@ -117,7 +117,9 @@ abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab 
 ## KI-APPS-001 · Einstellungen: erster Umfang
 WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte
-(Energie, Hostname, Zeitzone, NTP, Swappiness, Journal) kommen aus nocta-sysconf; jede Änderung
+(Energie, Hostname, Zeitzone, NTP, Swappiness, Journal, automatische Sicherheitsupdates, SSH, zram)
+kommen aus nocta-sysconf. SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
+Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle
 2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
