@@ -1,0 +1,289 @@
+//! DRM/KMS-Backend: Nocta läuft direkt auf der Grafikkarte, ohne andere Sitzung darunter.
+//!
+//! Ablauf: libseat-Sitzung (Rechte auf /dev/dri und Eingabegeräte, VT-Wechsel) → primäre GPU
+//! über udev → DRM-Gerät + GBM + EGL → GLES-Renderer → je angeschlossenem Bildschirm ein
+//! `DrmCompositor` (Doppelpufferung, Seitenwechsel bei VBlank). Eingaben kommen über libinput.
+//!
+//! Grenzen (KNOWN_ISSUES KI-DRM-*): nur eine GPU, kein Hotplug von Bildschirmen zur Laufzeit,
+//! eigener Zeiger statt Client-Cursor, kein Direct-Scanout-Tuning.
+
+use crate::render::{self, NoctaElement};
+use crate::state::{Backend, Nocta};
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags};
+use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode};
+use smithay::backend::egl::{EGLContext, EGLDisplay};
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{all_gpus, primary_gpu};
+use smithay::output::{Mode as WlMode, Output, PhysicalProperties, Subpixel};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::EventLoop;
+use smithay::reexports::drm::control::{connector, crtc, Device as ControlDevice, ModeTypeFlags};
+use smithay::reexports::input::Libinput;
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::utils::{DeviceFd, Point, Transform};
+use std::time::Duration;
+
+type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+/// Formate für die Scanout-Puffer (8 Bit genügt; 10 Bit folgt mit HDR-Arbeit).
+const COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Xrgb8888];
+
+pub struct Surface {
+    pub crtc: crtc::Handle,
+    pub output: Output,
+    compositor: Compositor,
+    /// Ein Bild ist an die Hardware übergeben und wartet auf VBlank.
+    pending: bool,
+    /// Anzahl tatsächlich angezeigter Bilder (VBlank nach Seitenwechsel).
+    pub presented: u64,
+}
+
+pub struct DrmBackend {
+    pub session: LibSeatSession,
+    renderer: GlesRenderer,
+    drm: DrmDevice,
+    pub surfaces: Vec<Surface>,
+    cursor: MemoryRenderBuffer,
+    pub node: DrmNode,
+}
+
+fn fail(what: &str, e: impl std::fmt::Display) -> Box<dyn std::error::Error> {
+    format!("{what}: {e}").into()
+}
+
+pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut session, notifier) = LibSeatSession::new().map_err(|e| fail("libseat-Sitzung", e))?;
+    let seat_name = session.seat();
+
+    // Primäre GPU: NOCTA_DRM_DEVICE überschreibt (Tests, Mehr-GPU-Systeme)
+    let path = match std::env::var_os("NOCTA_DRM_DEVICE") {
+        Some(p) => p.into(),
+        None => primary_gpu(&seat_name)?.or_else(|| all_gpus(&seat_name).ok()?.into_iter().next()).ok_or("keine GPU gefunden")?,
+    };
+    tracing::info!(?path, "Nutze GPU");
+    let node = DrmNode::from_path(&path).map_err(|e| fail("DRM-Knoten", e))?;
+    let fd = session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK).map_err(|e| fail("GPU öffnen", e))?;
+    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (mut drm, drm_notifier) = DrmDevice::new(fd.clone(), true).map_err(|e| fail("DRM-Gerät", e))?;
+    let gbm = GbmDevice::new(fd.clone()).map_err(|e| fail("GBM", e))?;
+    // SAFETY: das GBM-Gerät (und damit der native Display-Zeiger) lebt im DrmBackend weiter.
+    let display = unsafe { EGLDisplay::new(gbm.clone()) }.map_err(|e| fail("EGL-Display", e))?;
+    let context = EGLContext::new(&display).map_err(|e| fail("EGL-Kontext", e))?;
+    // SAFETY: der EGL-Kontext wird nur in diesem Thread benutzt und lebt so lange wie der Renderer.
+    let renderer = unsafe { GlesRenderer::new(context) }.map_err(|e| fail("GLES-Renderer", e))?;
+    let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
+
+    // Bildschirme: jeder angeschlossene Anschluss mit freiem CRTC, nebeneinander angeordnet
+    let res = drm.resource_handles().map_err(|e| fail("DRM-Ressourcen", e))?;
+    let mut used_crtcs = Vec::new();
+    let mut surfaces = Vec::new();
+    let mut x = 0;
+    for conn in res.connectors() {
+        let Ok(info) = drm.get_connector(*conn, false) else { continue };
+        if info.state() != connector::State::Connected || info.modes().is_empty() {
+            continue;
+        }
+        let crtc = info
+            .encoders()
+            .iter()
+            .filter_map(|e| drm.get_encoder(*e).ok())
+            .flat_map(|enc| res.filter_crtcs(enc.possible_crtcs()))
+            .find(|c| !used_crtcs.contains(c));
+        let Some(crtc) = crtc else {
+            tracing::warn!(?conn, "kein freier CRTC");
+            continue;
+        };
+        used_crtcs.push(crtc);
+        let mode = info.modes().iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(info.modes()[0]);
+        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+        let (pw, ph) = info.size().unwrap_or((0, 0));
+        let output = Output::new(
+            name.clone(),
+            PhysicalProperties {
+                size: (pw as i32, ph as i32).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Nocta".into(),
+                model: name.clone(),
+            },
+        );
+        let wl_mode = WlMode::from(mode);
+        output.create_global::<Nocta>(&state.display_handle);
+        output.change_current_state(Some(wl_mode), Some(Transform::Normal), None, Some((x, 0).into()));
+        output.set_preferred(wl_mode);
+        state.space.map_output(&output, (x, 0));
+        x += wl_mode.size.w;
+
+        let surface = drm.create_surface(crtc, mode, &[*conn]).map_err(|e| fail("DRM-Oberfläche", e))?;
+        let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(node));
+        let planes = drm.planes(&crtc).ok();
+        let compositor = DrmCompositor::new(
+            &output,
+            surface,
+            planes,
+            allocator,
+            exporter,
+            COLOR_FORMATS,
+            render_formats.clone(),
+            drm.cursor_size(),
+            Some(gbm.clone()),
+        )
+        .map_err(|e| fail("DRM-Compositor", e))?;
+        tracing::info!(output = %name, mode = ?wl_mode, "Bildschirm eingerichtet");
+        surfaces.push(Surface { crtc, output, compositor, pending: false, presented: 0 });
+    }
+    if surfaces.is_empty() {
+        return Err("kein angeschlossener Bildschirm gefunden".into());
+    }
+
+    let cursor_px = crate::cursor::arrow();
+    let cursor = MemoryRenderBuffer::from_slice(&cursor_px.pixels, Fourcc::Argb8888, cursor_px.size, 1, Transform::Normal, None);
+    state.backend = Backend::Drm(Box::new(DrmBackend { session: session.clone(), renderer, drm, surfaces, cursor, node }));
+    state.pointer_location = state
+        .space
+        .outputs()
+        .next()
+        .and_then(|o| state.space.output_geometry(o))
+        .map(|g| (g.loc + Point::from((g.size.w / 2, g.size.h / 2))).to_f64())
+        .unwrap_or_default();
+
+    // VBlank: Bild ist sichtbar → nächstes zeichnen
+    event_loop.handle().insert_source(drm_notifier, move |event, _, state: &mut Nocta| match event {
+        DrmEvent::VBlank(crtc) => {
+            if let Backend::Drm(b) = &mut state.backend {
+                if let Some(s) = b.surfaces.iter_mut().find(|s| s.crtc == crtc) {
+                    if let Err(e) = s.compositor.frame_submitted() {
+                        tracing::warn!("frame_submitted: {e}");
+                    }
+                    s.pending = false;
+                    s.presented += 1;
+                }
+            }
+            render_crtc(state, crtc);
+        }
+        DrmEvent::Error(e) => tracing::error!("DRM-Fehler: {e}"),
+    })?;
+
+    // Eingaben über libinput (Geräte der Sitzung)
+    let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput.udev_assign_seat(&seat_name).map_err(|_| "libinput: Sitz nicht zuweisbar")?;
+    let input_backend = LibinputInputBackend::new(libinput.clone());
+    event_loop.handle().insert_source(input_backend, |event, _, state: &mut Nocta| state.process_input_event(event))?;
+
+    // Sitzungswechsel (VT): pausieren und beim Zurückkehren neu aktivieren
+    event_loop.handle().insert_source(notifier, move |event, _, state: &mut Nocta| match event {
+        SessionEvent::PauseSession => {
+            libinput.suspend();
+            if let Backend::Drm(b) = &mut state.backend {
+                b.drm.pause();
+            }
+        }
+        SessionEvent::ActivateSession => {
+            if let Err(e) = libinput.resume() {
+                tracing::error!("libinput fortsetzen: {e:?}");
+            }
+            if let Backend::Drm(b) = &mut state.backend {
+                if let Err(e) = b.drm.activate(false) {
+                    tracing::error!("DRM aktivieren: {e}");
+                }
+                for s in b.surfaces.iter_mut() {
+                    s.pending = false;
+                    if let Err(e) = s.compositor.reset_state() {
+                        tracing::warn!("Zustand zurücksetzen: {e}");
+                    }
+                }
+            }
+            state.needs_redraw = true;
+            render_all(state);
+        }
+    })?;
+
+    // Taktgeber: zeichnet Bildschirme ohne ausstehendes Bild, wenn sich etwas geändert hat
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
+        if state.needs_redraw {
+            render_all(state);
+        }
+        state.space.refresh();
+        state.popups.cleanup();
+        let _ = state.display_handle.flush_clients();
+        TimeoutAction::ToDuration(Duration::from_millis(16))
+    })?;
+    event_loop.handle().insert_idle(|state| {
+        state.needs_redraw = true;
+        render_all(state);
+    });
+    Ok(())
+}
+
+fn render_all(state: &mut Nocta) {
+    let crtcs: Vec<crtc::Handle> = match &state.backend {
+        Backend::Drm(b) => b.surfaces.iter().filter(|s| !s.pending).map(|s| s.crtc).collect(),
+        _ => return,
+    };
+    for c in crtcs {
+        render_crtc(state, c);
+    }
+    state.needs_redraw = false;
+}
+
+fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
+    let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
+        return;
+    };
+    if !b.session.is_active() {
+        state.backend = Backend::Drm(b);
+        return;
+    }
+    let DrmBackend { renderer, surfaces, cursor, .. } = &mut *b;
+    if let Some(s) = surfaces.iter_mut().find(|s| s.crtc == crtc && !s.pending) {
+        let mut elements: Vec<NoctaElement<GlesRenderer>> = Vec::new();
+        // Zeiger obenauf (eigener Pfeil; Client-Cursor folgen – KI-DRM-003)
+        if let Some(geo) = state.space.output_geometry(&s.output) {
+            if geo.to_f64().contains(state.pointer_location) {
+                let p = state.pointer_location - geo.loc.to_f64();
+                let hot = crate::cursor::HOTSPOT;
+                let loc = (p.x - hot.0 as f64, p.y - hot.1 as f64);
+                if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, cursor, None, None, None, Kind::Cursor) {
+                    elements.push(NoctaElement::Memory(e));
+                }
+            }
+        }
+        elements.extend(render::output_elements(renderer, state, &s.output));
+        match s.compositor.render_frame(renderer, &elements, render::clear_color(), FrameFlags::DEFAULT) {
+            Ok(result) => {
+                if !result.is_empty {
+                    match s.compositor.queue_frame(()) {
+                        Ok(()) => s.pending = true,
+                        Err(e) => tracing::warn!("queue_frame: {e}"),
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("render_frame: {e}"),
+        }
+        let output = s.output.clone();
+        state.backend = Backend::Drm(b);
+        render::send_frames(state, &output);
+        return;
+    }
+    state.backend = Backend::Drm(b);
+}
+
+/// Für IPC/Tests: Kurzbeschreibung der DRM-Bildschirme.
+pub fn describe(b: &DrmBackend) -> Vec<serde_json::Value> {
+    b.surfaces
+        .iter()
+        .map(|s| {
+            let m = s.output.current_mode();
+            serde_json::json!({"name": s.output.name(), "width": m.map(|m| m.size.w), "height": m.map(|m| m.size.h),
+                "refresh_mhz": m.map(|m| m.refresh), "presented": s.presented, "gpu": b.node.to_string()})
+        })
+        .collect()
+}

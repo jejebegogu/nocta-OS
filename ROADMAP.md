@@ -14,7 +14,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] Smithay-Grundgerüst, xdg-shell, headless-Backend mit Pixman
 - [x] Automatisierter Test: echter Wayland-Client verbindet sich, Fenster wird gerendert
 - [x] winit-Backend (kompiliert, interaktiver Test steht aus)
-- [ ] udev/DRM-Backend (echte Hardware)
+- [~] udev/DRM-Backend (echte Hardware): `--backend drm` mit libseat, GBM/EGL/GLES, DrmCompositor, libinput, VT-Wechsel; Nachweis im QEMU-Boot-Test mit virtio-gpu (drm=ok, drmwin=ok). Offen: Hotplug, mehrere GPUs, Client-Cursor
 - [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
 - [x] Platzierung, Fokus, Verschieben, Maximieren
 - [x] Größe ändern (Kanten/Ecken, xdg resize_request)

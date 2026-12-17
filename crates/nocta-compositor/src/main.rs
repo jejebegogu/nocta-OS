@@ -3,10 +3,13 @@
 //! Backends:
 //! - `headless`: rendert per Pixman in den Speicher (automatisierte Tests, CI, Screenshots)
 //! - `winit`: läuft als Fenster in einer bestehenden Sitzung (Entwicklung)
+//! - `drm`: läuft direkt auf der Grafikkarte (echte Hardware, VM mit virtio-gpu)
 //! - `udev`: echte Hardware über DRM/KMS – folgt (ROADMAP M1)
 
 mod chrome;
+mod cursor;
 mod decorations;
+mod drm;
 mod glass;
 mod grabs;
 mod handlers;
@@ -50,7 +53,9 @@ fn parse_args() -> Result<Options, String> {
             }
             "-c" | "--command" => o.command = Some(val("--command")?),
             "-h" | "--help" => {
-                println!("Benutzung: nocta-compositor [--backend headless|winit] [--socket NAME] [--ipc PFAD] [--size BxH] [-c BEFEHL]");
+                println!(
+                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH] [-c BEFEHL]\n           nocta-compositor ipc PFAD JSON"
+                );
                 std::process::exit(0);
             }
             other => return Err(format!("unbekannte Option: {other}")),
@@ -62,6 +67,24 @@ fn parse_args() -> Result<Options, String> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
+
+    // Kleiner IPC-Client für Skripte ohne eigene Socket-Werkzeuge (z. B. der Boot-Test im Image):
+    //   nocta-compositor ipc PFAD '{"cmd":"backend"}'
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("ipc") {
+        let (Some(path), Some(req)) = (args.get(2), args.get(3)) else {
+            eprintln!("Benutzung: nocta-compositor ipc PFAD JSON");
+            std::process::exit(2);
+        };
+        use std::io::{BufRead, Write};
+        let mut stream = std::os::unix::net::UnixStream::connect(path)?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
+        writeln!(stream, "{req}")?;
+        let mut line = String::new();
+        std::io::BufReader::new(stream).read_line(&mut line)?;
+        print!("{line}");
+        return Ok(());
+    }
 
     let opts = match parse_args() {
         Ok(o) => o,
@@ -78,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match opts.backend.as_str() {
         "headless" => headless::init(&mut event_loop, &mut state, opts.size)?,
         "winit" => winit::init(&mut event_loop, &mut state)?,
+        "drm" => drm::init(&mut event_loop, &mut state)?,
         other => {
             eprintln!("nocta-compositor: Backend „{other}“ gibt es (noch) nicht");
             std::process::exit(2);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Startet ein Nocta-Image in QEMU (UEFI). Ändert das Image nicht (Snapshot-Modus).
 #   image/run-qemu.sh [nocta.img] [--test]
-# --test: ohne Grafik; wartet auf NOCTA-BOOT-OK auf der seriellen Konsole (Exit 0) oder Timeout (Exit 1).
+# --test: ohne Fenster (virtio-gpu für den DRM-Test); wartet auf NOCTA-BOOT-OK auf der seriellen Konsole (Exit 0) oder Timeout (Exit 1).
 set -euo pipefail
 IMG="${1:-build/nocta.img}"
 MODE="${2:-}"
@@ -17,15 +17,18 @@ COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
     -drive file="$IMG",format=raw,if=virtio)
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
-    timeout "${NOCTA_BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${COMMON[@]}" -nographic -serial file:"$LOG" -monitor none &
+    # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
+    timeout "${NOCTA_BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
+        -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q 'NOCTA-BOOT-OK' "$LOG"; then
+            grep 'NOCTA-DRM-LOG' "$LOG" || true
             line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
             echo "$line"
             kill "$PID"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

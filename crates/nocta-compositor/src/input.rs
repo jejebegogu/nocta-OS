@@ -3,13 +3,14 @@
 //! Tastenkürzel (Super = Logo-Taste):
 //! - Super+Q: Fenster schließen
 //! - Super+↑: Maximieren umschalten
+//! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
-    PointerButtonEvent,
+    PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::input::keyboard::{keysyms, FilterResult};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
@@ -22,6 +23,8 @@ enum Action {
     ToggleMaximize,
     Minimize,
     Restore,
+    /// Wechsel auf virtuelles Terminal n (Strg+Alt+F1…F12, nur DRM-Backend)
+    SwitchVt(i32),
 }
 
 impl Nocta {
@@ -38,6 +41,10 @@ impl Nocta {
                     serial,
                     time,
                     |_, mods, handle| {
+                        let sym = handle.modified_sym().raw();
+                        if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
+                            return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
+                        }
                         if pressed && mods.logo {
                             match handle.modified_sym().raw() {
                                 keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
@@ -63,6 +70,15 @@ impl Nocta {
                     return;
                 };
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_moved(pos, event.time_msec());
+            }
+            InputEvent::PointerMotion { event, .. } => {
+                // Relative Bewegung (echte Mäuse/Touchpads über libinput): auf die Bildschirme begrenzen
+                let bounds = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).reduce(|a, b| a.merge(b));
+                let Some(bounds) = bounds else { return };
+                let mut pos = self.pointer_location + event.delta();
+                pos.x = pos.x.clamp(bounds.loc.x as f64, (bounds.loc.x + bounds.size.w - 1) as f64);
+                pos.y = pos.y.clamp(bounds.loc.y as f64, (bounds.loc.y + bounds.size.h - 1) as f64);
                 self.pointer_moved(pos, event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => {
@@ -102,6 +118,7 @@ impl Nocta {
     }
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        self.pointer_location = pos;
         self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
@@ -229,6 +246,15 @@ impl Nocta {
             self.restore_minimized();
             return;
         }
+        if let Action::SwitchVt(n) = a {
+            if let crate::state::Backend::Drm(b) = &mut self.backend {
+                use smithay::backend::session::Session;
+                if let Err(e) = b.session.change_vt(n) {
+                    tracing::warn!("VT-Wechsel auf {n}: {e}");
+                }
+            }
+            return;
+        }
         let Some(window) = self.focused_window() else {
             return;
         };
@@ -243,7 +269,7 @@ impl Nocta {
                 self.set_maximized(&window, !max);
             }
             Action::Minimize => self.minimize_window(&window),
-            Action::Restore => {}
+            Action::Restore | Action::SwitchVt(_) => {}
         }
     }
 }

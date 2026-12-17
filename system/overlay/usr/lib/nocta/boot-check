@@ -1,6 +1,8 @@
 #!/bin/sh
 # Schreibt eine eindeutige Zeile auf die serielle Konsole, die der QEMU-Test erwartet.
+# Jede Prüfung hängt nur dann „name=ok“ an, wenn sie wirklich bestanden ist.
 set -u
+log() { echo "$1" > /dev/ttyS0 2>/dev/null || echo "$1"; }
 msg="NOCTA-BOOT-OK kernel=$(uname -r)"
 command -v fish >/dev/null && msg="$msg fish=ok"
 # Nocta-Farbschema: Syntax gültig und in interaktiver Sitzung aktiv
@@ -9,4 +11,36 @@ fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null \
   && msg="$msg fishtheme=ok"
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
-echo "$msg" > /dev/ttyS0 2>/dev/null || echo "$msg"
+
+# Compositor direkt auf der (virtuellen) Grafikkarte: DRM/KMS, Seitenwechsel, echter Client.
+drm_check() {
+    [ -e /dev/dri/card0 ] || { log "NOCTA-DRM-LOG: keine GPU (/dev/dri/card0 fehlt)"; return; }
+    rt=/run/nocta-drm-test
+    mkdir -p "$rt" && chmod 700 "$rt"
+    seatd -g root >/run/nocta-seatd.log 2>&1 &
+    seatd_pid=$!
+    sleep 1
+    XDG_RUNTIME_DIR=$rt LIBSEAT_BACKEND=seatd LIBGL_ALWAYS_SOFTWARE=1 RUST_LOG=info \
+        nocta-compositor --backend drm --socket wl-test --ipc "$rt/ipc.sock" >/run/nocta-drm.log 2>&1 &
+    comp_pid=$!
+    i=0
+    while [ $i -lt 30 ] && [ ! -S "$rt/ipc.sock" ]; do sleep 1; i=$((i + 1)); done
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test foot sleep 60 >/run/nocta-foot.log 2>&1 &
+    foot_pid=$!
+    sleep 8
+    backend=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null)
+    windows=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+    log "NOCTA-DRM-LOG: backend=$backend"
+    log "NOCTA-DRM-LOG: windows=$windows"
+    presented=$(echo "$backend" | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
+    if [ "${presented:-0}" -ge 3 ]; then
+        msg="$msg drm=ok"
+    else
+        tail -n 25 /run/nocta-drm.log | sed 's/^/NOCTA-DRM-LOG: /' > /dev/ttyS0 2>/dev/null
+    fi
+    echo "$windows" | grep -q '"app_id":"foot"' && msg="$msg drmwin=ok"
+    kill "$foot_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
+}
+drm_check
+
+log "$msg"

@@ -27,6 +27,7 @@ pub enum Backend {
     None,
     Headless(Box<HeadlessBackend>),
     Winit,
+    Drm(Box<crate::drm::DrmBackend>),
 }
 
 pub struct Nocta {
@@ -42,6 +43,8 @@ pub struct Nocta {
     pub needs_redraw: bool,
     /// Zähler für die Kaskadenplatzierung neuer Fenster.
     pub cascade: i32,
+    /// Zeigerposition (für Backends ohne Host-Cursor und relative Mausbewegung).
+    pub pointer_location: smithay::utils::Point<f64, smithay::utils::Logical>,
     /// Minimierte Fenster mit ihrer letzten Position (zuletzt minimiert = zuletzt in der Liste).
     pub minimized: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>)>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
@@ -105,6 +108,7 @@ impl Nocta {
             backend: Backend::None,
             needs_redraw: true,
             cascade: 0,
+            pointer_location: Default::default(),
             minimized: Vec::new(),
             wallpaper: Default::default(),
             compositor_state,

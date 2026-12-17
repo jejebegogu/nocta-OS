@@ -33,5 +33,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-COMP-003** · Echtes Glas (Blur + Sättigung der Szene hinter jedem Fenster) gibt es bisher nur im Software-Pfad (Pixman, headless). Im GLES-Pfad (winit, später DRM) fehlt das Offscreen-Auslesen noch; dort zeigt das Glas nur das weichgezeichnete Hintergrundbild (`SceneCapture` für GlesRenderer liefert `None`).
 - **KI-COMP-005** · Leistung: Für jedes Fenster wird die Szene darunter einmal pro Bild offscreen gezeichnet und auf der CPU weichgezeichnet (1/4-Auflösung). Neu weichgezeichnet wird nur, wenn sich der Hintergrund ändert (Prüfsumme), aber das Offscreen-Zeichnen läuft jedes Bild. Mit vielen Fenstern auf schwacher Hardware spürbar; Ziel ist ein GPU-Blur (Dual-Kawase) mit Schadensverfolgung (M2).
 - **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.
+
+## DRM-Backend
+- **KI-DRM-001** · Nur eine GPU; Bildschirme werden beim Start erkannt, Anstecken/Abziehen zur Laufzeit (Hotplug) wird noch nicht verarbeitet.
+- **KI-DRM-002** · Bisher nur in QEMU (virtio-gpu, Mesa-Software-Rendering) nachgewiesen, nicht auf echter Hardware.
+- **KI-DRM-003** · Eigener Zeigerpfeil; Cursor-Bilder von Clients (wl_pointer.set_cursor) werden ignoriert. Kein Hardware-Cursor-Plane.
+- **KI-DRM-004** · Ohne Änderung (keine Schäden) zeichnet der Compositor nicht; das ist gewollt, aber Animationen brauchen später einen eigenen Takt.
 - **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet).
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).

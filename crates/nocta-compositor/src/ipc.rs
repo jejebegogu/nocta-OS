@@ -1,6 +1,6 @@
 //! IPC: JSON-Zeilen über einen Unix-Socket (eine Anfrage, eine Antwort pro Verbindung).
 //!
-//! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`,
+//! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`, `{"cmd":"backend"}`,
 //! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"restore"}` (zuletzt minimiertes Fenster),
 //! `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
@@ -113,6 +113,15 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 })
                 .collect();
             json!({"ok": true, "outputs": list})
+        }
+        Some("backend") => {
+            use crate::state::Backend;
+            match &state.backend {
+                Backend::Headless(_) => json!({"ok": true, "backend": "headless"}),
+                Backend::Winit => json!({"ok": true, "backend": "winit"}),
+                Backend::Drm(b) => json!({"ok": true, "backend": "drm", "screens": crate::drm::describe(b)}),
+                Backend::None => json!({"ok": false, "error": "Backend gerade beschäftigt"}),
+            }
         }
         Some("screenshot") => {
             let Some(path) = req.get("path").and_then(Value::as_str) else {
