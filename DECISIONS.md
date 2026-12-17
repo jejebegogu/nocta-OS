@@ -143,3 +143,13 @@ und `nocta-ctl set …` auf, statt die Befehle (wpctl, nmcli, sysfs) in C++ nach
 eine getestete Umsetzung statt zwei, gleiche Fehlerfälle in Shell und Apps. Kosten: ein
 Prozessstart pro Abfrage (wenige Millisekunden); bei Bedarf später ein D-Bus-Dienst mit gleicher
 Schnittstelle.
+
+## D-019 · 2026-12-17 · angenommen · Anmeldung über greetd mit eigenem Greeter
+**Kontext:** Die Anmeldung braucht PAM, Sitzungsstart als Benutzer und einen Bildschirm im Nocta-Look,
+ohne GDM/SDDM (die an GNOME/KDE hängen).
+**Entscheidung:** greetd (Debian-Paket, kleiner Daemon ohne eigene Oberfläche) übernimmt PAM und
+Sitzungsstart. Auf VT 7 startet er als `_greetd` `/usr/lib/nocta/greeter-session`: nocta-compositor
+im Greeter-Modus (`--exit-with-command`) mit `nocta-greeter` (layer-shell-Overlay, greetd-IPC).
+Nach der Anmeldung startet greetd `nocta-session`. tty1 bleibt Textanmeldung (fish startet dort
+ebenfalls nocta-session).
+**Folgen:** Kein fremder Display-Manager; der Greeter ist eine normale Nocta-Shell-Fläche.

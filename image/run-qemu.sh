@@ -19,7 +19,7 @@ if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
     # Transferplatte für das Bildschirmfoto (nicht im Snapshot, damit der Inhalt bleibt)
     XFER="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER"' EXIT
-    truncate -s 16M "$XFER"
+    truncate -s 64M "$XFER"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
     timeout "${NOCTA_BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
@@ -30,21 +30,28 @@ if [[ "$MODE" == "--test" ]]; then
             grep 'NOCTA-DRM-LOG' "$LOG" || true
             line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
             kill "$PID"; wait "$PID" 2>/dev/null || true
-            # Bildschirmfoto von der Transferplatte holen und Prüfsumme vergleichen
-            read -r magic size sum < <(head -c 512 "$XFER" | tr -d '\0' | head -n1) || true
-            if [[ "${magic:-}" == NOCTAPNG ]]; then
-                SHOT="${NOCTA_SHOT:-build/drm-screenshot.png}"
-                # dd statt tail|head: unter pipefail bricht tail sonst mit SIGPIPE das Skript ab
-                dd if="$XFER" of="$SHOT" bs=1M iflag=skip_bytes,count_bytes skip=512 count="$size" status=none
-                if [[ "$(sha256sum "$SHOT" | cut -d' ' -f1)" == "$sum" ]]; then
-                    echo "Bildschirmfoto: $SHOT ($size Bytes, Prüfsumme stimmt)"
-                else
-                    echo "Bildschirmfoto: Prüfsumme falsch" >&2; line="${line/drmshot=ok/drmshot=kaputt}"
+            # Bildschirmfotos von der Transferplatte holen (Platz n bei n*16 MiB), Prüfsummen vergleichen
+            SHOT_DIR="${NOCTA_SHOT_DIR:-build}"
+            slot=0
+            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot; do
+                name=${spec%%:*} flag=${spec##*:}
+                magic="" size="" sum=""
+                read -r magic size sum < <(dd if="$XFER" bs=1M skip=$((slot * 16)) count=1 status=none | head -c 512 | tr -d '\0' | head -n1) || true
+                if [[ "${magic:-}" == NOCTAPNG ]]; then
+                    SHOT="$SHOT_DIR/$name.png"
+                    # dd statt tail|head: unter pipefail bricht tail sonst mit SIGPIPE das Skript ab
+                    dd if="$XFER" of="$SHOT" bs=1M iflag=skip_bytes,count_bytes skip=$((slot * 16 * 1048576 + 512)) count="$size" status=none
+                    if [[ "$(sha256sum "$SHOT" | cut -d' ' -f1)" == "$sum" ]]; then
+                        echo "Bildschirmfoto: $SHOT ($size Bytes, Prüfsumme stimmt)"
+                    else
+                        echo "Bildschirmfoto $name: Prüfsumme falsch" >&2; line="${line/$flag=ok/$flag=kaputt}"
+                    fi
                 fi
-            fi
+                slot=$((slot + 1))
+            done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

@@ -17,7 +17,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools fdisk qemu-system-x86 ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
-            libinput-dev libgbm-dev libseat-dev debian-archive-keyring
+            libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
+            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev
           # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
@@ -25,23 +26,34 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Nocta-Binärdateien bauen
         run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell
+      - name: Einstellungen (Qt) bauen
+        run: |
+          cmake -S apps/settings -B build/settings -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
+          cmake --build build/settings -j"$(nproc)"
+          DESTDIR="$PWD/build/extra-root" cmake --install build/settings
+          mkdir -p build/extra-root/usr/lib/nocta/qml/Nocta
+          cp -r shell/Nocta/Design build/extra-root/usr/lib/nocta/qml/Nocta/
       - name: Image bauen
         env:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
+          NOCTA_EXTRA_ROOT: ${{ github.workspace }}/build/extra-root
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
         run: image/run-qemu.sh build/nocta.img --test
       - name: Bildschirmfoto ins Log (base64, für Umgebungen ohne Artefakt-Download)
         if: always()
         run: |
-          if [ -f build/drm-screenshot.png ]; then
-            base64 -w 160 build/drm-screenshot.png | sed 's/^/NOCTA-SHOT-B64:/'
-          fi
+          for f in build/*-screenshot.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            base64 -w 160 "$f" | sed "s/^/NOCTA-SHOT-B64[$n]:/"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drm-screenshot
-          path: build/drm-screenshot.png
+          name: screenshots
+          path: build/*-screenshot.png
           if-no-files-found: ignore
           retention-days: 14
       - name: Image komprimieren

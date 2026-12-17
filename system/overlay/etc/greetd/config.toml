@@ -1,0 +1,8 @@
+# Nocta-Anmeldung (D-019): greetd macht PAM und Sitzungsstart, nocta-greeter die Oberfläche.
+[terminal]
+# Eigenes VT; tty1 bleibt die Textanmeldung (fish startet dort nocta-session).
+vt = 7
+
+[default_session]
+command = "/usr/lib/nocta/greeter-session"
+user = "_greetd"

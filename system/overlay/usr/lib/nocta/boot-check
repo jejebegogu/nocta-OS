@@ -12,6 +12,41 @@ fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null && fish -n /etc/fish/conf.d/noct
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
 
+# Bildschirmfoto auf die Transferplatte des Tests (Seriennummer noctaxfer), Platz $1 (je 16 MiB).
+# Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
+# Format je Platz: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
+send_shot() {
+    slot=$1 file=$2
+    xfer=/dev/disk/by-id/virtio-noctaxfer
+    [ -b "$xfer" ] || { log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"; return 1; }
+    size=$(stat -c %s "$file")
+    sum=$(sha256sum "$file" | cut -d' ' -f1)
+    log "NOCTA-DRM-LOG: screenshot slot=$slot bytes=$size sha256=$sum"
+    { printf 'NOCTAPNG %s %s\n' "$size" "$sum"; head -c 512 /dev/zero; } | head -c 512 > /run/xfer-head
+    cat /run/xfer-head "$file" | dd of="$xfer" bs=1M seek=$((slot * 16)) conv=fsync status=none
+}
+
+# Anmeldebildschirm: greetd startet nocta-compositor mit nocta-greeter (als _greetd).
+greeter_check() {
+    sock=/run/nocta-greeter/ipc.sock
+    i=0
+    while [ $i -lt 40 ] && [ ! -S "$sock" ]; do sleep 1; i=$((i + 1)); done
+    sleep 4
+    g_layers=$(nocta-compositor ipc "$sock" '{"cmd":"layers"}' 2>/dev/null)
+    if echo "$g_layers" | grep -q '"namespace":"greeter"'; then
+        msg="$msg greeter=ok"
+        nocta-compositor ipc "$sock" '{"cmd":"screenshot","path":"/run/nocta-greeter/shot.png"}' | grep -q '"ok":true' \
+            && send_shot 1 /run/nocta-greeter/shot.png && msg="$msg greetershot=ok"
+    else
+        log "NOCTA-DRM-LOG: greeter layers=$g_layers greetd=$(systemctl is-active greetd 2>&1)"
+        journalctl -b -u greetd --no-pager 2>/dev/null | tail -n 15 | sed 's/^/NOCTA-DRM-LOG: greetd: /' > /dev/ttyS0
+    fi
+    # Für die folgenden Prüfungen braucht der Test die Grafikkarte selbst
+    systemctl stop greetd seatd 2>/dev/null
+    sleep 2
+}
+greeter_check
+
 # Compositor direkt auf der (virtuellen) Grafikkarte: DRM/KMS, Seitenwechsel, echter Client.
 drm_check() {
     [ -e /dev/dri/card0 ] || { log "NOCTA-DRM-LOG: keine GPU (/dev/dri/card0 fehlt)"; return; }
@@ -100,22 +135,43 @@ drm_check() {
     else
         log "NOCTA-DRM-LOG: notify: dbus-daemon --session nicht startbar"
     fi
-    # Bildschirmfoto aus dem DRM-Pfad: auf die Transferplatte des Tests (Seriennummer noctaxfer).
-    # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
-    # Format: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
-    xfer=/dev/disk/by-id/virtio-noctaxfer
+    # Bildschirmfoto aus dem DRM-Pfad
     if nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-drm.png"}' | grep -q '"ok":true'; then
-        size=$(stat -c %s /run/nocta-drm.png)
-        sum=$(sha256sum /run/nocta-drm.png | cut -d' ' -f1)
-        log "NOCTA-DRM-LOG: screenshot bytes=$size sha256=$sum"
-        if [ -b "$xfer" ]; then
-            { printf 'NOCTAPNG %s %s\n' "$size" "$sum"; head -c 512 /dev/zero; } | head -c 512 > /run/xfer-head
-            cat /run/xfer-head /run/nocta-drm.png | dd of="$xfer" bs=1M conv=fsync status=none \
-                && msg="$msg drmshot=ok"
-        else
-            log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"
-        fi
+        send_shot 0 /run/nocta-drm.png && msg="$msg drmshot=ok"
     fi
+    # Einstellungen (Qt/QML): Fenster muss erscheinen; QSG_INFO meldet Grafik-Backend (EGL/GLES?)
+    if command -v nocta-settings >/dev/null; then
+        XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test QT_QPA_PLATFORM=wayland QSG_INFO=1 HOME=/root \
+            nocta-settings >/run/nocta-settings.log 2>&1 &
+        settings_pid=$!
+        sleep 8
+        s_windows=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+        grep -i "GL_RENDERER\|GL_VERSION\|backend\|rhi\|EGL\|Could not\|Fehler\|error" /run/nocta-settings.log | head -n 12 \
+            | sed 's/^/NOCTA-DRM-LOG: settings: /' > /dev/ttyS0 2>/dev/null
+        if echo "$s_windows" | grep -q '"app_id":"nocta-settings"'; then
+            msg="$msg settings=ok"
+            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-settings.png"}' | grep -q '"ok":true' \
+                && send_shot 3 /run/nocta-settings.png && msg="$msg settingsshot=ok"
+        else
+            log "NOCTA-DRM-LOG: settings windows=$s_windows"
+            tail -n 15 /run/nocta-settings.log | sed 's/^/NOCTA-DRM-LOG: settings: /' > /dev/ttyS0 2>/dev/null
+        fi
+        kill "$settings_pid" 2>/dev/null
+        sleep 1
+    fi
+    # Sperrbildschirm: Super+L über die Test-Tastenschnittstelle (KEY_LEFTMETA=125, KEY_L=38)
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"press"}' >/dev/null 2>&1
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":38}' >/dev/null 2>&1
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"release"}' >/dev/null 2>&1
+    sleep 5
+    lock=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"lock_state"}' 2>/dev/null)
+    log "NOCTA-DRM-LOG: lock_state=$lock"
+    if echo "$lock" | grep -q '"locked":true' && echo "$lock" | grep -q '"confirmed":true' && echo "$lock" | grep -q '"surfaces":[1-9]'; then
+        msg="$msg lock=ok"
+        nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-lock.png"}' | grep -q '"ok":true' \
+            && send_shot 2 /run/nocta-lock.png && msg="$msg lockshot=ok"
+    fi
+    pkill -x nocta-lock 2>/dev/null
     kill "$foot_pid" "$dock_pid" "$panel_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
 }
 drm_check

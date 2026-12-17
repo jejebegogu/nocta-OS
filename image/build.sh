@@ -31,9 +31,14 @@ mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin"
 cp "$ROOT_DIR/image/customize.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications; do
+    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
     done
+fi
+# Optional: NOCTA_EXTRA_ROOT=Verzeichnisbaum, der so ins Root-Dateisystem kommt (z. B. per
+# „cmake --install“ mit DESTDIR gebaute Qt-Apps wie nocta-settings samt QML-Modul).
+if [[ -n "${NOCTA_EXTRA_ROOT:-}" && -d "$NOCTA_EXTRA_ROOT" ]]; then
+    cp -r "$NOCTA_EXTRA_ROOT" "$STAGE/extra"
 fi
 chmod 755 "$WORK"
 chmod -R a+rX "$STAGE"

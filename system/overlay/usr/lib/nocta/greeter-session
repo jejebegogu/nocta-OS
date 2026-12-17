@@ -1,0 +1,10 @@
+#!/bin/sh
+# Wird von greetd als Benutzer _greetd gestartet: Compositor im Greeter-Modus mit nocta-greeter.
+# Der Compositor endet, sobald nocta-greeter endet (nach erfolgreicher Anmeldung).
+# XDG_RUNTIME_DIR kommt von logind; fehlt es, nimmt der Greeter /run/nocta-greeter (tmpfiles.d).
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR:-/nonexistent}" ]; then
+    export XDG_RUNTIME_DIR=/run/nocta-greeter
+fi
+export XDG_SESSION_TYPE=wayland
+exec nocta-compositor --backend drm --ipc /run/nocta-greeter/ipc.sock \
+    --exit-with-command -c "nocta-greeter --cmd nocta-session" 2>/run/nocta-greeter/compositor.log

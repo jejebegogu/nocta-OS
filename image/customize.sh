@@ -7,6 +7,9 @@ SRC="$2"
 # Systemdateien aus dem Repo
 cp -rT --no-preserve=ownership "$SRC/system/overlay" "$R"
 
+# Zusätzlicher Baum (Qt-Apps, QML-Module), falls beim Build bereitgestellt
+[[ -d "$SRC/extra" ]] && cp -rT --no-preserve=ownership "$SRC/extra" "$R"
+
 # Nocta-Binärdateien (falls beim Build bereitgestellt)
 for b in "$SRC"/bin/*; do
     [[ -f "$b" ]] && install -m 0755 "$b" "$R/usr/bin/$(basename "$b")"
@@ -35,3 +38,10 @@ chroot "$R" passwd -l root >/dev/null
 
 # Dienste
 chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service >/dev/null 2>&1 || true
+
+# Anmeldung: greetd startet nocta-greeter (Benutzer _greetd aus dem Debian-Paket) – D-019
+if chroot "$R" getent passwd _greetd >/dev/null; then
+    chroot "$R" usermod -a -G video,render,input _greetd
+    chroot "$R" systemctl enable greetd >/dev/null 2>&1 || true
+    chroot "$R" systemctl set-default graphical.target >/dev/null 2>&1 || true
+fi
