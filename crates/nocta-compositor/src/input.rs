@@ -1,0 +1,210 @@
+//! Eingabeverarbeitung (Backend-unabhängig über smithays InputBackend).
+//!
+//! Tastenkürzel (Super = Logo-Taste):
+//! - Super+Q: Fenster schließen
+//! - Super+↑: Maximieren umschalten
+
+use crate::decorations::{self, WindowData};
+use crate::state::Nocta;
+use smithay::backend::input::{
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+};
+use smithay::input::keyboard::{keysyms, FilterResult};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::utils::{Logical, Point, SERIAL_COUNTER};
+
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    CloseWindow,
+    ToggleMaximize,
+}
+
+impl Nocta {
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event, .. } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                let time = Event::time_msec(&event);
+                let pressed = event.state() == KeyState::Pressed;
+                let action = self.seat.get_keyboard().unwrap().input::<Action, _>(
+                    self,
+                    event.key_code(),
+                    event.state(),
+                    serial,
+                    time,
+                    |_, mods, handle| {
+                        if pressed && mods.logo {
+                            match handle.modified_sym().raw() {
+                                keysyms::KEY_q | keysyms::KEY_Q => {
+                                    return FilterResult::Intercept(Action::CloseWindow)
+                                }
+                                keysyms::KEY_Up => {
+                                    return FilterResult::Intercept(Action::ToggleMaximize)
+                                }
+                                _ => {}
+                            }
+                        }
+                        FilterResult::Forward
+                    },
+                );
+                if let Some(a) = action {
+                    self.run_action(a);
+                }
+            }
+            InputEvent::PointerMotionAbsolute { event, .. } => {
+                let Some(output) = self.primary_output() else {
+                    return;
+                };
+                let Some(geo) = self.space.output_geometry(&output) else {
+                    return;
+                };
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_moved(pos, event.time_msec());
+            }
+            InputEvent::PointerButton { event, .. } => {
+                self.pointer_button(event.button_code(), event.state(), event.time_msec());
+            }
+            InputEvent::PointerAxis { event, .. } => {
+                let source = event.source();
+                let h = event.amount(Axis::Horizontal).unwrap_or_else(|| {
+                    event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.
+                });
+                let v = event.amount(Axis::Vertical).unwrap_or_else(|| {
+                    event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.
+                });
+                let mut frame = AxisFrame::new(event.time_msec()).source(source);
+                if h != 0.0 {
+                    frame = frame.value(Axis::Horizontal, h);
+                    if let Some(d) = event.amount_v120(Axis::Horizontal) {
+                        frame = frame.v120(Axis::Horizontal, d as i32);
+                    }
+                }
+                if v != 0.0 {
+                    frame = frame.value(Axis::Vertical, v);
+                    if let Some(d) = event.amount_v120(Axis::Vertical) {
+                        frame = frame.v120(Axis::Vertical, d as i32);
+                    }
+                }
+                if source == AxisSource::Finger {
+                    if event.amount(Axis::Horizontal) == Some(0.0) {
+                        frame = frame.stop(Axis::Horizontal);
+                    }
+                    if event.amount(Axis::Vertical) == Some(0.0) {
+                        frame = frame.stop(Axis::Vertical);
+                    }
+                }
+                let pointer = self.seat.get_pointer().unwrap();
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let pointer = self.seat.get_pointer().unwrap();
+        let under = self.surface_under(pos);
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location: pos,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// Fenster, dessen Titelleiste unter dem Punkt liegt (oberstes zuerst).
+    fn titlebar_under(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {
+        self.space
+            .elements()
+            .rev()
+            .filter(|w| WindowData::get(w).placed.get())
+            .find(|w| {
+                let Some(loc) = self.space.element_location(w) else {
+                    return false;
+                };
+                decorations::titlebar_rect(loc, w.geometry().size)
+                    .to_f64()
+                    .contains(pos)
+            })
+            .cloned()
+    }
+
+    pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let serial = SERIAL_COUNTER.next_serial();
+        let pos = pointer.current_location();
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            if let Some(window) = self.titlebar_under(pos) {
+                // Klick auf die Titelleiste: fokussieren und Verschieben starten.
+                self.focus_window(&window, serial);
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        button,
+                        state,
+                        serial,
+                        time,
+                    },
+                );
+                pointer.frame(self);
+                const BTN_LEFT: u32 = 0x110;
+                if button == BTN_LEFT {
+                    let start = GrabStartData {
+                        focus: None,
+                        button,
+                        location: pos,
+                    };
+                    crate::grabs::start_move(self, &pointer, window, start, serial);
+                }
+                return;
+            }
+            if let Some((window, _)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
+                self.focus_window(&window, serial);
+            } else {
+                let kb = self.seat.get_keyboard().unwrap();
+                kb.set_focus(self, None, serial);
+            }
+        }
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button,
+                state,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn focused_window(&self) -> Option<smithay::desktop::Window> {
+        let focus = self.seat.get_keyboard()?.current_focus()?;
+        self.window_for_surface(&focus)
+    }
+
+    fn run_action(&mut self, a: Action) {
+        let Some(window) = self.focused_window() else {
+            return;
+        };
+        match a {
+            Action::CloseWindow => {
+                if let Some(t) = window.toplevel() {
+                    t.send_close();
+                }
+            }
+            Action::ToggleMaximize => {
+                let max = window.toplevel().is_some_and(|t| {
+                    t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized))
+                });
+                self.set_maximized(&window, !max);
+            }
+        }
+    }
+}

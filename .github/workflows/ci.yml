@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      NOCTA_REQUIRE_MINGW: "1"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev \
+            libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      - run: tests/system/test_limp.sh
+      - name: Generiertes QML aktuell?
+        run: |
+          cargo run -q -p nocta-design --bin nocta-design-gen -- qml > /tmp/Theme.qml
+          diff -u shell/Nocta/Design/Theme.qml /tmp/Theme.qml

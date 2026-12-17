@@ -49,7 +49,14 @@ fn main() -> ExitCode {
     }
     if force_relocate {
         unsafe {
-            libc::mmap(pe.image_base as *mut _, 4096, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE, -1, 0);
+            libc::mmap(
+                pe.image_base as *mut _,
+                4096,
+                libc::PROT_NONE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE,
+                -1,
+                0,
+            );
         }
     }
     let img = match loader::load(&pe, policy) {
@@ -61,8 +68,16 @@ fn main() -> ExitCode {
     };
     if report {
         let r = &img.report;
-        eprintln!("nocta-run: geladen bei 0x{:x}{}", r.base, if r.relocated { " (reloziert)" } else { "" });
-        eprintln!("nocta-run: {} Importe aufgelöst, {} fehlen", r.resolved.len(), r.missing.len());
+        eprintln!(
+            "nocta-run: geladen bei 0x{:x}{}",
+            r.base,
+            if r.relocated { " (reloziert)" } else { "" }
+        );
+        eprintln!(
+            "nocta-run: {} Importe aufgelöst, {} fehlen",
+            r.resolved.len(),
+            r.missing.len()
+        );
         for m in &r.missing {
             eprintln!("nocta-run:   fehlt: {m}");
         }

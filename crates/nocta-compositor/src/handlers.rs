@@ -1,0 +1,330 @@
+//! Wayland-Protokoll-Handler (wl_compositor, xdg_shell, xdg_decoration, wl_seat, …).
+
+use crate::decorations::{self, WindowData};
+use crate::state::{ClientState, Nocta};
+use smithay::backend::renderer::utils::on_commit_buffer_handler;
+use smithay::desktop::{find_popup_root_surface, get_popup_toplevel_coords, PopupKind, Window};
+use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_seat, wl_surface::WlSurface};
+use smithay::reexports::wayland_server::{Client, Resource};
+use smithay::utils::{Rectangle, Serial};
+use smithay::wayland::buffer::BufferHandler;
+use smithay::wayland::compositor::{get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState};
+use smithay::wayland::output::OutputHandler;
+use smithay::wayland::selection::data_device::{set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler};
+use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
+use smithay::wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::{delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
+
+// ---- wl_compositor ------------------------------------------------------------------------
+
+impl CompositorHandler for Nocta {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        if !is_sync_subsurface(surface) {
+            let mut root = surface.clone();
+            while let Some(parent) = get_parent(&root) {
+                root = parent;
+            }
+            if let Some(window) = self.window_for_surface(&root) {
+                window.on_commit();
+                if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
+                    self.place_new_window(&window);
+                }
+            }
+        }
+        self.handle_xdg_commit(surface);
+        self.needs_redraw = true;
+    }
+}
+
+impl BufferHandler for Nocta {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl ShmHandler for Nocta {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+delegate_compositor!(Nocta);
+delegate_shm!(Nocta);
+
+// ---- xdg_shell ----------------------------------------------------------------------------
+
+impl XdgShellHandler for Nocta {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        // Nocta zeichnet Fensterrahmen selbst (einheitliches Design, DESIGN.md).
+        surface.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+        let window = Window::new_wayland_window(surface);
+        WindowData::get(&window);
+        // Vorläufig unsichtbar am Ursprung; echte Position nach dem ersten Buffer (place_new_window).
+        self.space.map_element(window, (0, 0), false);
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.space.unmap_elem(&w);
+        }
+        // Fokus an das oberste verbleibende Fenster geben.
+        if let Some(top) = self.space.elements().last().cloned() {
+            self.focus_window(&top, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+        self.needs_redraw = true;
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.unconstrain_popup(&surface);
+        if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            tracing::warn!("Popup konnte nicht verfolgt werden: {e}");
+        }
+    }
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        self.unconstrain_popup(&surface);
+        surface.send_repositioned(token);
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let Some(seat) = Seat::<Nocta>::from_resource(&seat) else {
+            return;
+        };
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
+            return;
+        };
+        let pointer = seat.get_pointer().unwrap();
+        if !pointer.has_grab(serial) {
+            return;
+        }
+        let Some(start) = pointer.grab_start_data() else {
+            return;
+        };
+        if !start
+            .focus
+            .as_ref()
+            .is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id()))
+        {
+            return;
+        }
+        crate::grabs::start_move(self, &pointer, window, start, serial);
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.set_maximized(&w, true);
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.set_maximized(&w, false);
+        }
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
+        // Popup-Grabs (Menüs schließen bei Klick außerhalb) folgen in M1.
+    }
+}
+
+delegate_xdg_shell!(Nocta);
+
+impl Nocta {
+    fn handle_xdg_commit(&mut self, surface: &WlSurface) {
+        if let Some(window) = self.window_for_surface(surface) {
+            let initial_sent = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .map(|d| d.lock().unwrap().initial_configure_sent)
+                    .unwrap_or(true)
+            });
+            if !initial_sent {
+                window.toplevel().unwrap().send_configure();
+            }
+        }
+        self.popups.commit(surface);
+        if let Some(PopupKind::Xdg(xdg)) = self.popups.find_popup(surface) {
+            if !xdg.is_initial_configure_sent() {
+                let _ = xdg.send_configure();
+            }
+        }
+    }
+
+    /// Platziert ein neues Fenster: zentriert, leicht kaskadiert, mit Platz für die Titelleiste.
+    pub fn place_new_window(&mut self, window: &Window) {
+        let Some(output) = self.primary_output() else {
+            return;
+        };
+        let Some(out) = self.space.output_geometry(&output) else {
+            return;
+        };
+        let size = window.geometry().size;
+        let tb = decorations::titlebar_height();
+        let step = 28 * (self.cascade % 6);
+        self.cascade += 1;
+        let x = out.loc.x + ((out.size.w - size.w) / 2).max(0) + step;
+        let y = out.loc.y + ((out.size.h - size.h - tb) / 2).max(0) + tb + step;
+        WindowData::get(window).placed.set(true);
+        self.space.map_element(window.clone(), (x, y), true);
+        self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+    }
+
+    /// Maximieren: füllt den Bildschirm unterhalb der Titelleiste.
+    pub fn set_maximized(&mut self, window: &Window, on: bool) {
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let Some(output) = self.primary_output() else {
+            return;
+        };
+        let Some(out) = self.space.output_geometry(&output) else {
+            return;
+        };
+        let data = WindowData::get(window);
+        let tb = decorations::titlebar_height();
+        if on {
+            if data.restore.get().is_none() {
+                let loc = self.space.element_location(window).unwrap_or_default();
+                data.restore
+                    .set(Some(Rectangle::new(loc, window.geometry().size)));
+            }
+            toplevel.with_pending_state(|s| {
+                s.states.set(xdg_toplevel::State::Maximized);
+                s.size = Some((out.size.w, out.size.h - tb).into());
+            });
+            self.space
+                .map_element(window.clone(), (out.loc.x, out.loc.y + tb), true);
+        } else {
+            let restore = data.restore.take();
+            toplevel.with_pending_state(|s| {
+                s.states.unset(xdg_toplevel::State::Maximized);
+                s.size = restore.map(|r| r.size);
+            });
+            if let Some(r) = restore {
+                self.space.map_element(window.clone(), r.loc, true);
+            }
+        }
+        toplevel.send_pending_configure();
+        self.needs_redraw = true;
+    }
+
+    fn unconstrain_popup(&self, popup: &PopupSurface) {
+        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
+            return;
+        };
+        let Some(window) = self.window_for_surface(&root) else {
+            return;
+        };
+        let Some(output) = self.space.outputs().next() else {
+            return;
+        };
+        let Some(output_geo) = self.space.output_geometry(output) else {
+            return;
+        };
+        let Some(window_geo) = self.space.element_geometry(&window) else {
+            return;
+        };
+        let mut target = output_geo;
+        target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+        target.loc -= window_geo.loc;
+        popup.with_pending_state(|state| {
+            state.geometry = state.positioner.get_unconstrained_geometry(target);
+        });
+    }
+}
+
+// ---- xdg_decoration ------------------------------------------------------------------------
+
+impl XdgDecorationHandler for Nocta {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
+        }
+    }
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        // Nocta bleibt bei Server-Side-Decorations, damit alle Fenster einheitlich aussehen.
+        self.new_decoration(toplevel);
+    }
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        self.new_decoration(toplevel);
+    }
+}
+delegate_xdg_decoration!(Nocta);
+
+// ---- wl_seat / data_device / output ------------------------------------------------------------
+
+impl SeatHandler for Nocta {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Nocta> {
+        &mut self.seat_state
+    }
+
+    fn cursor_image(
+        &mut self,
+        _seat: &Seat<Self>,
+        _image: smithay::input::pointer::CursorImageStatus,
+    ) {
+    }
+
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let dh = &self.display_handle;
+        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
+        set_data_device_focus(dh, seat, client);
+        // Aktivierungszustand der Fenster nachführen (für aktive/inaktive Titelleisten).
+        for w in self.space.elements() {
+            let active = w
+                .toplevel()
+                .is_some_and(|t| Some(t.wl_surface()) == focused);
+            if w.set_activated(active) {
+                w.toplevel().unwrap().send_pending_configure();
+            }
+        }
+        self.needs_redraw = true;
+    }
+}
+delegate_seat!(Nocta);
+
+impl SelectionHandler for Nocta {
+    type SelectionUserData = ();
+}
+impl DataDeviceHandler for Nocta {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+impl ClientDndGrabHandler for Nocta {}
+impl ServerDndGrabHandler for Nocta {}
+delegate_data_device!(Nocta);
+
+impl OutputHandler for Nocta {}
+delegate_output!(Nocta);

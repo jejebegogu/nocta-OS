@@ -1,0 +1,9 @@
+#!/bin/sh
+# Nocta-Easteregg (Wunsch des Auftraggebers, 2026-12-17): `limp bizzkit` → Grrrrr
+# Schreibweise „bizzkit“ ist Absicht.
+if [ "$#" -eq 1 ] && [ "$1" = "bizzkit" ]; then
+    echo "Grrrrr"
+    exit 0
+fi
+echo "limp: Meintest du „limp bizzkit“?" >&2
+exit 1

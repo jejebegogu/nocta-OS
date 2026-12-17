@@ -23,7 +23,9 @@ fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
     match status {
         Ok(s) if s.success() => Some(exe),
         Ok(s) => panic!("mingw-Build von {name} fehlgeschlagen: {s}"),
-        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-gcc fehlt"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => {
+            panic!("x86_64-w64-mingw32-gcc fehlt")
+        }
         Err(_) => {
             eprintln!("ÜBERSPRUNGEN: x86_64-w64-mingw32-gcc nicht installiert");
             None
@@ -32,7 +34,12 @@ fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
 }
 
 fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).args(flags).arg(exe).args(args).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .args(flags)
+        .arg(exe)
+        .args(args)
+        .output()
+        .unwrap();
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -42,14 +49,26 @@ fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn minimal_kernel32_program() {
-    let Some(exe) = build("hello", "hello", &["-nostdlib", "-e", "start", "-lkernel32"]) else { return };
+    let Some(exe) = build(
+        "hello",
+        "hello",
+        &["-nostdlib", "-e", "start", "-lkernel32"],
+    ) else {
+        return;
+    };
     let (code, out, err) = run(&exe, &["--strict"], &[]);
-    assert_eq!((code, out.as_str()), (0, "Hallo von Nocta!\n"), "stderr: {err}");
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "Hallo von Nocta!\n"),
+        "stderr: {err}"
+    );
 }
 
 #[test]
 fn crt_program_with_arguments() {
-    let Some(exe) = build("crt_hello", "crt_hello", &[]) else { return };
+    let Some(exe) = build("crt_hello", "crt_hello", &[]) else {
+        return;
+    };
     let (code, out, err) = run(&exe, &["--strict"], &["eins", "zwei drei"]);
     assert_eq!(code, 42, "stderr: {err}");
     assert!(out.starts_with("argc=3\n"), "{out}");
@@ -74,7 +93,9 @@ atexit lief
 
 #[test]
 fn feature_program() {
-    let Some(exe) = build("features", "features", &[]) else { return };
+    let Some(exe) = build("features", "features", &[]) else {
+        return;
+    };
     let (code, out, err) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 7, "stderr: {err}");
     assert_eq!(out, FEATURES_EXPECTED);
@@ -83,7 +104,9 @@ fn feature_program() {
 
 #[test]
 fn feature_program_relocated() {
-    let Some(exe) = build("features", "features_reloc", &[]) else { return };
+    let Some(exe) = build("features", "features_reloc", &[]) else {
+        return;
+    };
     let (code, out, err) = run(&exe, &["--strict", "--report", "--force-relocate"], &[]);
     assert!(err.contains("(reloziert)"), "{err}");
     assert_eq!(code, 7, "stderr: {err}");
@@ -92,7 +115,9 @@ fn feature_program_relocated() {
 
 #[test]
 fn missing_function_fails_loudly_when_called() {
-    let Some(exe) = build("missing_import", "missing_import", &[]) else { return };
+    let Some(exe) = build("missing_import", "missing_import", &[]) else {
+        return;
+    };
     let (code, out, err) = run(&exe, &[], &[]);
     assert_eq!(out, "vor dem Aufruf\n");
     assert_eq!(code, 127);

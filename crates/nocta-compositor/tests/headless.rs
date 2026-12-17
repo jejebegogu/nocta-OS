@@ -1,0 +1,368 @@
+//! Ende-zu-Ende-Test: Compositor im headless-Backend starten, mit einem echten
+//! Wayland-Client (wl_shm + xdg_shell) ein rotes Fenster öffnen und per IPC prüfen,
+//! dass es platziert, fokussiert, dekoriert und tatsächlich gerendert wurde.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use wayland_client::protocol::{
+    wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface,
+};
+use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+const W: i32 = 320;
+const H: i32 = 200;
+
+struct Compositor {
+    child: Child,
+    ipc: PathBuf,
+    runtime: PathBuf,
+    socket: String,
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.runtime);
+    }
+}
+
+fn start(name: &str) -> Compositor {
+    let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&runtime).unwrap();
+    let ipc = runtime.join("ipc.sock");
+    let socket = format!("nocta-{name}");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args([
+            "--backend",
+            "headless",
+            "--size",
+            "800x600",
+            "--socket",
+            &socket,
+            "--ipc",
+        ])
+        .arg(&ipc)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("RUST_LOG", "warn")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("Compositor startet");
+    // Bereit, sobald die WAYLAND_DISPLAY-Zeile kommt.
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(
+        line.starts_with("WAYLAND_DISPLAY="),
+        "unerwartete Ausgabe: {line}"
+    );
+    Compositor {
+        child,
+        ipc,
+        runtime,
+        socket,
+    }
+}
+
+fn ipc(c: &Compositor, req: serde_json::Value) -> serde_json::Value {
+    let mut s = UnixStream::connect(&c.ipc).expect("IPC-Verbindung");
+    writeln!(s, "{req}").unwrap();
+    let mut line = String::new();
+    BufReader::new(&s).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+// ---- minimaler Wayland-Client -------------------------------------------------------------
+
+#[derive(Default)]
+struct Client {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    wm_base: Option<xdg_wm_base::XdgWmBase>,
+    configured: bool,
+    frame_done: bool,
+    closed: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for Client {
+    fn event(
+        st: &mut Self,
+        reg: &wl_registry::WlRegistry,
+        ev: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name, interface, ..
+        } = ev
+        {
+            match interface.as_str() {
+                "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
+                "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
+                "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
+                _ => {}
+            }
+        }
+    }
+}
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Client {
+    fn event(
+        _: &mut Self,
+        wm: &xdg_wm_base::XdgWmBase,
+        ev: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = ev {
+            wm.pong(serial);
+        }
+    }
+}
+impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
+    fn event(
+        st: &mut Self,
+        s: &xdg_surface::XdgSurface,
+        ev: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = ev {
+            s.ack_configure(serial);
+            st.configured = true;
+        }
+    }
+}
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
+    fn event(
+        st: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        ev: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_toplevel::Event::Close = ev {
+            st.closed = true;
+        }
+    }
+}
+impl Dispatch<wl_callback::WlCallback, ()> for Client {
+    fn event(
+        st: &mut Self,
+        _: &wl_callback::WlCallback,
+        ev: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = ev {
+            st.frame_done = true;
+        }
+    }
+}
+macro_rules! ignore {
+    ($($t:ty),*) => {$(
+        impl Dispatch<$t, ()> for Client {
+            fn event(_: &mut Self, _: &$t, _: <$t as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wl_surface::WlSurface
+);
+
+fn roundtrip_until(
+    conn: &Connection,
+    q: &mut wayland_client::EventQueue<Client>,
+    st: &mut Client,
+    cond: impl Fn(&Client) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !cond(st) {
+        assert!(
+            Instant::now() < deadline,
+            "Zeitüberschreitung beim Warten auf den Compositor"
+        );
+        conn.flush().unwrap();
+        q.roundtrip(st).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Öffnet ein einfarbiges Fenster; gibt Verbindung + Zustand zurück (Fenster bleibt offen).
+fn open_window(
+    runtime: &Path,
+    socket: &str,
+    title: &str,
+    argb: u32,
+) -> (
+    Connection,
+    wayland_client::EventQueue<Client>,
+    Client,
+    xdg_toplevel::XdgToplevel,
+) {
+    let stream = UnixStream::connect(runtime.join(socket)).unwrap();
+    let conn = Connection::from_socket(stream).unwrap();
+    let mut q = conn.new_event_queue();
+    let qh = q.handle();
+    conn.display().get_registry(&qh, ());
+    let mut st = Client::default();
+    q.roundtrip(&mut st).unwrap();
+    let compositor = st.compositor.clone().expect("wl_compositor");
+    let shm = st.shm.clone().expect("wl_shm");
+    let wm = st.wm_base.clone().expect("xdg_wm_base");
+
+    let surface = compositor.create_surface(&qh, ());
+    let xdg = wm.get_xdg_surface(&surface, &qh, ());
+    let toplevel = xdg.get_toplevel(&qh, ());
+    toplevel.set_title(title.into());
+    toplevel.set_app_id("nocta.test".into());
+    surface.commit();
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
+
+    // Shared-Memory-Puffer füllen
+    let path = runtime.join(format!("shm-{title}"));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let px: Vec<u8> = (0..W * H).flat_map(|_| argb.to_le_bytes()).collect();
+    (&file).write_all(&px).unwrap();
+    let pool = shm.create_pool(file.as_fd(), W * H * 4, &qh, ());
+    let buffer = pool.create_buffer(0, W, H, W * 4, wl_shm::Format::Argb8888, &qh, ());
+    surface.attach(Some(&buffer), 0, 0);
+    surface.damage_buffer(0, 0, W, H);
+    surface.frame(&qh, ());
+    surface.commit();
+    // Frame-Callback beweist: der Compositor hat einen Frame mit unserem Inhalt gerendert.
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.frame_done);
+    std::mem::forget(file);
+    (conn, q, st, toplevel)
+}
+
+fn pixel(png_path: &str, x: u32, y: u32) -> [u8; 4] {
+    let dec = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(png_path).unwrap(),
+    ));
+    let mut reader = dec.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let i = ((y * info.width + x) * 4) as usize;
+    [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+}
+
+fn hex_rgb(token: &str) -> [u8; 3] {
+    let t = nocta_design::tokens();
+    let c = t.color(token).over(t.color("background"));
+    [c.r, c.g, c.b]
+}
+
+#[test]
+fn window_is_placed_decorated_and_rendered() {
+    let c = start("render");
+    let (_conn, _q, _st, _tl) = open_window(&c.runtime, &c.socket, "Rot", 0xFFFF0000);
+
+    let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+    let list = w["windows"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{w}");
+    let win = &list[0];
+    assert_eq!(win["title"], "Rot");
+    assert_eq!(win["focused"], true);
+    assert_eq!(
+        (
+            win["width"].as_i64().unwrap(),
+            win["height"].as_i64().unwrap()
+        ),
+        (W as i64, H as i64)
+    );
+    let (x, y) = (
+        win["x"].as_i64().unwrap() as u32,
+        win["y"].as_i64().unwrap() as u32,
+    );
+    // zentriert (800x600, Titelleiste berücksichtigt)
+    let tb = nocta_design::tokens().window.titlebar_height;
+    assert_eq!(x, (800 - W as u32) / 2);
+    assert_eq!(y, (600 - H as u32 - tb) / 2 + tb);
+
+    let shot = c.runtime.join("shot.png");
+    let r = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_eq!(r["ok"], true, "{r}");
+    let shot = shot.to_str().unwrap();
+    // Fensterinhalt ist rot
+    assert_eq!(pixel(shot, x + 10, y + 10), [255, 0, 0, 255]);
+    assert_eq!(
+        pixel(shot, x + W as u32 - 1, y + H as u32 - 1),
+        [255, 0, 0, 255]
+    );
+    // Titelleiste (aktiv) in surface-raised, darüber nichts Rotes
+    let [r_, g, b] = hex_rgb("surface-raised");
+    assert_eq!(pixel(shot, x + 20, y - tb / 2), [r_, g, b, 255]);
+    // Desktop-Hintergrund außerhalb
+    let [r_, g, b] = hex_rgb("background");
+    assert_eq!(pixel(shot, 2, 2), [r_, g, b, 255]);
+}
+
+#[test]
+fn second_window_takes_focus_and_is_cascaded() {
+    let c = start("focus");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zwei", 0xFF0000FF);
+    let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+    let list = w["windows"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    let eins = list.iter().find(|w| w["title"] == "Eins").unwrap();
+    let zwei = list.iter().find(|w| w["title"] == "Zwei").unwrap();
+    assert_eq!(eins["focused"], false);
+    assert_eq!(zwei["focused"], true);
+    assert_ne!(eins["x"], zwei["x"], "Kaskadierung erwartet");
+}
+
+#[test]
+fn closing_client_removes_window() {
+    let c = start("close");
+    {
+        let (conn, _q, _s, tl) = open_window(&c.runtime, &c.socket, "Kurz", 0xFF808080);
+        tl.destroy();
+        conn.flush().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+        if w["windows"].as_array().unwrap().is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Fenster wurde nicht entfernt: {w}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn ipc_reports_outputs_and_errors() {
+    let c = start("ipc");
+    let o = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!(o["outputs"][0]["name"], "HEADLESS-1");
+    assert_eq!(o["outputs"][0]["width"], 800);
+    let e = ipc(&c, serde_json::json!({"cmd": "gibtsnicht"}));
+    assert_eq!(e["ok"], false);
+}

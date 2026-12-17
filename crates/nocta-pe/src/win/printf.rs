@@ -122,7 +122,13 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             } else {
                 match rest[0] {
                     b'h' => len = Len::Short,
-                    b'l' => len = if len == Len::Long { Len::LongLong } else { Len::Long },
+                    b'l' => {
+                        len = if len == Len::Long {
+                            Len::LongLong
+                        } else {
+                            Len::Long
+                        }
+                    }
                     b'w' => len = Len::Wide,
                     b'I' | b'z' | b'j' | b't' => len = Len::Size,
                     b'L' => len = Len::LongLong,
@@ -147,7 +153,15 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
                     Len::Default | Len::Long | Len::Wide => raw as i32 as i64,
                     Len::LongLong | Len::Size => raw as i64,
                 };
-                let sign = if v < 0 { "-" } else if s.plus { "+" } else if s.space { " " } else { "" };
+                let sign = if v < 0 {
+                    "-"
+                } else if s.plus {
+                    "+"
+                } else if s.space {
+                    " "
+                } else {
+                    ""
+                };
                 let digits = int_digits(v.unsigned_abs(), 10, false, s.prec);
                 pad_num(&mut out, sign, &digits, s);
             }
@@ -159,10 +173,19 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
                     Len::Default | Len::Long | Len::Wide => raw as u32 as u64,
                     Len::LongLong | Len::Size => raw,
                 };
-                let (base, upper) = match conv { b'o' => (8, false), b'x' => (16, false), b'X' => (16, true), _ => (10, false) };
+                let (base, upper) = match conv {
+                    b'o' => (8, false),
+                    b'x' => (16, false),
+                    b'X' => (16, true),
+                    _ => (10, false),
+                };
                 let mut digits = int_digits(v, base, upper, s.prec);
                 let prefix = if s.alt && v != 0 && base == 16 {
-                    if upper { "0X" } else { "0x" }
+                    if upper {
+                        "0X"
+                    } else {
+                        "0x"
+                    }
                 } else {
                     ""
                 };
@@ -179,10 +202,14 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             }
             b'c' | b'C' => {
                 let raw = args.next_u64();
-                let wide = matches!(len, Len::Long | Len::Wide) || (conv == b'C') != wide_default && len != Len::Short;
+                let wide = matches!(len, Len::Long | Len::Wide)
+                    || (conv == b'C') != wide_default && len != Len::Short;
                 let mut buf = [0u8; 4];
                 let bytes: &[u8] = if wide {
-                    char::from_u32(raw as u16 as u32).unwrap_or('\u{FFFD}').encode_utf8(&mut buf).as_bytes()
+                    char::from_u32(raw as u16 as u32)
+                        .unwrap_or('\u{FFFD}')
+                        .encode_utf8(&mut buf)
+                        .as_bytes()
                 } else {
                     buf[0] = raw as u8;
                     &buf[..1]
@@ -191,7 +218,8 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             }
             b's' | b'S' => {
                 let p = args.next_u64() as usize;
-                let wide = matches!(len, Len::Long | Len::Wide) || (conv == b'S') != wide_default && len != Len::Short;
+                let wide = matches!(len, Len::Long | Len::Wide)
+                    || (conv == b'S') != wide_default && len != Len::Short;
                 let text: Vec<u8> = if p == 0 {
                     b"(null)".to_vec()
                 } else if wide {
@@ -212,11 +240,23 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
                 let v = args.next_f64();
                 let body = float(v, conv, s);
-                let sign = if v.is_sign_negative() && !v.is_nan() { "-" } else if s.plus { "+" } else if s.space { " " } else { "" };
+                let sign = if v.is_sign_negative() && !v.is_nan() {
+                    "-"
+                } else if s.plus {
+                    "+"
+                } else if s.space {
+                    " "
+                } else {
+                    ""
+                };
                 if v.is_finite() {
                     pad_num(&mut out, sign, &body, Spec { prec: None, ..s });
                 } else {
-                    pad(&mut out, format!("{sign}{body}").as_bytes(), Spec { zero: false, ..s });
+                    pad(
+                        &mut out,
+                        format!("{sign}{body}").as_bytes(),
+                        Spec { zero: false, ..s },
+                    );
                 }
             }
             b'n' => {
@@ -339,7 +379,10 @@ fn float(v: f64, conv: u8, s: Spec) -> String {
 /// Dezimalexponent nach Rundung auf `p` signifikante Stellen.
 fn exp_of(a: f64, p: usize) -> i32 {
     let t = format!("{a:.prec$e}", prec = p.saturating_sub(1));
-    t.split('e').nth(1).and_then(|e| e.parse().ok()).unwrap_or(0)
+    t.split('e')
+        .nth(1)
+        .and_then(|e| e.parse().ok())
+        .unwrap_or(0)
 }
 
 fn exp_form(a: f64, prec: usize, alt: bool) -> String {
@@ -372,13 +415,21 @@ fn hex_float(a: f64, prec: Option<usize>) -> String {
     let bits = a.to_bits();
     let exp = ((bits >> 52) & 0x7ff) as i32;
     let mant = bits & ((1u64 << 52) - 1);
-    let (lead, e) = if exp == 0 { (0, -1022) } else { (1, exp - 1023) };
+    let (lead, e) = if exp == 0 {
+        (0, -1022)
+    } else {
+        (1, exp - 1023)
+    };
     let mut m = format!("{mant:013x}");
     match prec {
         Some(p) => m.truncate(p),
         None => m = m.trim_end_matches('0').to_string(),
     }
-    let dot = if m.is_empty() { String::new() } else { format!(".{m}") };
+    let dot = if m.is_empty() {
+        String::new()
+    } else {
+        format!(".{m}")
+    };
     format!("0x{lead}{dot}p{}{}", if e < 0 { '-' } else { '+' }, e.abs())
 }
 
@@ -393,12 +444,18 @@ mod tests {
 
     #[test]
     fn integers() {
-        assert_eq!(f("%d|%5d|%-5d|%05d", vec![42, (-7i64) as u64, 3, 12]), "42|   -7|3    |00012");
+        assert_eq!(
+            f("%d|%5d|%-5d|%05d", vec![42, (-7i64) as u64, 3, 12]),
+            "42|   -7|3    |00012"
+        );
         assert_eq!(f("%+d % d", vec![5, 5]), "+5  5");
         assert_eq!(f("%u", vec![0xffff_ffff]), "4294967295");
         assert_eq!(f("%d", vec![0xffff_ffff]), "-1");
         assert_eq!(f("%lld %I64d", vec![u64::MAX, 1 << 40]), "-1 1099511627776");
-        assert_eq!(f("%x %X %#x %o %#o", vec![255, 255, 255, 8, 8]), "ff FF 0xff 10 010");
+        assert_eq!(
+            f("%x %X %#x %o %#o", vec![255, 255, 255, 8, 8]),
+            "ff FF 0xff 10 010"
+        );
         assert_eq!(f("%.3d|%.0d|", vec![7, 0]), "007||");
         assert_eq!(f("%*d|%-*d", vec![4, 1, 3, 2]), "   1|2  ");
         assert_eq!(f("%hhd %hd", vec![0x1ff, 0x1ffff]), "-1 -1");
@@ -408,8 +465,14 @@ mod tests {
     fn strings_and_chars() {
         let s = b"Nocta\0";
         let w: Vec<u16> = "Wide\0".encode_utf16().collect();
-        assert_eq!(f("[%s] [%8s] [%-8s] [%.2s]", vec![s.as_ptr() as u64; 4]), "[Nocta] [   Nocta] [Nocta   ] [No]");
-        assert_eq!(f("%ls %S", vec![w.as_ptr() as u64, w.as_ptr() as u64]), "Wide Wide");
+        assert_eq!(
+            f("[%s] [%8s] [%-8s] [%.2s]", vec![s.as_ptr() as u64; 4]),
+            "[Nocta] [   Nocta] [Nocta   ] [No]"
+        );
+        assert_eq!(
+            f("%ls %S", vec![w.as_ptr() as u64, w.as_ptr() as u64]),
+            "Wide Wide"
+        );
         assert_eq!(f("%c%c%%", vec![b'o' as u64, b'k' as u64]), "ok%");
         assert_eq!(f("%s", vec![0]), "(null)");
     }
@@ -417,11 +480,29 @@ mod tests {
     #[test]
     fn floats() {
         let d = |v: f64| v.to_bits();
-        assert_eq!(f("%f %.2f %8.3f %-8.1f|", vec![d(3.5), d(2.345), d(-1.0), d(0.25)]), "3.500000 2.35   -1.000 0.2     |");
-        assert_eq!(f("%e %E", vec![d(1500.0), d(0.00012)]), "1.500000e+003 1.200000E-004");
-        assert_eq!(f("%g %g %g %g", vec![d(100000.0), d(1000000.0), d(0.0001), d(0.5)]), "100000 1e+006 0.0001 0.5");
+        assert_eq!(
+            f(
+                "%f %.2f %8.3f %-8.1f|",
+                vec![d(3.5), d(2.345), d(-1.0), d(0.25)]
+            ),
+            "3.500000 2.35   -1.000 0.2     |"
+        );
+        assert_eq!(
+            f("%e %E", vec![d(1500.0), d(0.00012)]),
+            "1.500000e+003 1.200000E-004"
+        );
+        assert_eq!(
+            f(
+                "%g %g %g %g",
+                vec![d(100000.0), d(1000000.0), d(0.0001), d(0.5)]
+            ),
+            "100000 1e+006 0.0001 0.5"
+        );
         assert_eq!(f("%f %f", vec![d(f64::INFINITY), d(f64::NAN)]), "inf nan");
-        assert_eq!(f("%010.2f|%+.1f", vec![d(-3.14159), d(2.0)]), "-000003.14|+2.0");
+        assert_eq!(
+            f("%010.2f|%+.1f", vec![d(-3.14159), d(2.0)]),
+            "-000003.14|+2.0"
+        );
         assert_eq!(f("%a", vec![d(1.0)]), "0x1p+0");
     }
 

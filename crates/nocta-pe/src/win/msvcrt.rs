@@ -34,7 +34,11 @@ fn write_all(fd: i32, mut b: &[u8]) -> bool {
             if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
-            set_errno(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+            set_errno(
+                std::io::Error::last_os_error()
+                    .raw_os_error()
+                    .unwrap_or(libc::EIO),
+            );
             return false;
         }
         b = &b[n as usize..];
@@ -87,7 +91,13 @@ fn leak_cstr_array(items: impl Iterator<Item = Vec<u8>>) -> *mut *mut c_char {
     Box::leak(ptrs.into_boxed_slice()).as_mut_ptr()
 }
 
-unsafe extern "win64" fn __getmainargs(argc: *mut i32, argv: *mut *mut *mut c_char, envp: *mut *mut *mut c_char, _wildcard: i32, _startinfo: usize) -> i32 {
+unsafe extern "win64" fn __getmainargs(
+    argc: *mut i32,
+    argv: *mut *mut *mut c_char,
+    envp: *mut *mut *mut c_char,
+    _wildcard: i32,
+    _startinfo: usize,
+) -> i32 {
     let args = ARGS.lock().unwrap().clone();
     *argc = args.len() as i32;
     *argv = leak_cstr_array(args.into_iter().map(String::into_bytes));
@@ -202,8 +212,16 @@ struct Lconv {
 unsafe impl Sync for Lconv {}
 static LCONV: Lconv = Lconv {
     p: [
-        b".\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(),
-        b"\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(), b"\0".as_ptr(),
+        b".\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
+        b"\0".as_ptr(),
     ],
     c: [127; 8], // CHAR_MAX = „nicht verfügbar“ (C-Locale)
 };
@@ -227,7 +245,9 @@ extern "win64" fn signal(sig: i32, handler: usize) -> usize {
 /// `__C_specific_handler` wird nur beim Abwickeln einer Ausnahme aufgerufen. Da SEH noch nicht
 /// implementiert ist (W5), wird das klar gemeldet statt still falsch zu laufen.
 extern "win64" fn __C_specific_handler() -> ! {
-    eprintln!("nocta-pe: strukturierte Ausnahmebehandlung (SEH) ist noch nicht implementiert – Abbruch.");
+    eprintln!(
+        "nocta-pe: strukturierte Ausnahmebehandlung (SEH) ist noch nicht implementiert – Abbruch."
+    );
     std::process::exit(127)
 }
 
@@ -326,25 +346,47 @@ extern "win64" fn __iob_func() -> *mut u8 {
 }
 
 unsafe extern "win64" fn fwrite(p: *const u8, size: usize, n: usize, f: usize) -> usize {
-    let Some(total) = size.checked_mul(n) else { return 0 };
+    let Some(total) = size.checked_mul(n) else {
+        return 0;
+    };
     if total == 0 {
         return 0;
     }
-    if write_file(f, std::slice::from_raw_parts(p, total)) { n } else { 0 }
+    if write_file(f, std::slice::from_raw_parts(p, total)) {
+        n
+    } else {
+        0
+    }
 }
 unsafe extern "win64" fn fputc(c: i32, f: usize) -> i32 {
-    if write_file(f, &[c as u8]) { c & 0xff } else { EOF }
+    if write_file(f, &[c as u8]) {
+        c & 0xff
+    } else {
+        EOF
+    }
 }
 unsafe extern "win64" fn fputs(s: *const u8, f: usize) -> i32 {
-    if write_file(f, super::cstr_bytes(s)) { 0 } else { EOF }
+    if write_file(f, super::cstr_bytes(s)) {
+        0
+    } else {
+        EOF
+    }
 }
 unsafe extern "win64" fn putchar(c: i32) -> i32 {
-    if write_all(1, &[c as u8]) { c & 0xff } else { EOF }
+    if write_all(1, &[c as u8]) {
+        c & 0xff
+    } else {
+        EOF
+    }
 }
 unsafe extern "win64" fn puts(s: *const u8) -> i32 {
     let mut b = super::cstr_bytes(s).to_vec();
     b.push(b'\n');
-    if write_all(1, &b) { 0 } else { EOF }
+    if write_all(1, &b) {
+        0
+    } else {
+        EOF
+    }
 }
 unsafe extern "win64" fn fflush(_f: usize) -> i32 {
     0 // Ströme sind ungepuffert
@@ -352,13 +394,26 @@ unsafe extern "win64" fn fflush(_f: usize) -> i32 {
 
 unsafe extern "win64" fn vfprintf(f: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
-    if write_file(f, &out) { out.len() as i32 } else { -1 }
+    if write_file(f, &out) {
+        out.len() as i32
+    } else {
+        -1
+    }
 }
 unsafe extern "win64" fn vprintf(fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
-    if write_all(1, &out) { out.len() as i32 } else { -1 }
+    if write_all(1, &out) {
+        out.len() as i32
+    } else {
+        -1
+    }
 }
-unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
+unsafe extern "win64" fn vsnprintf_impl(
+    buf: *mut u8,
+    cap: usize,
+    fmt: *const u8,
+    va: *const u64,
+) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     if cap > 0 && !buf.is_null() {
         let n = out.len().min(cap - 1);
@@ -368,7 +423,12 @@ unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8
     out.len() as i32
 }
 /// msvcrt-`_vsnprintf`: liefert -1, wenn der Puffer nicht reicht, und terminiert dann nicht.
-unsafe extern "win64" fn _vsnprintf(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
+unsafe extern "win64" fn _vsnprintf(
+    buf: *mut u8,
+    cap: usize,
+    fmt: *const u8,
+    va: *const u64,
+) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     let n = out.len().min(cap);
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);
@@ -421,13 +481,60 @@ pub fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
-        _errno, __getmainargs, __set_app_type, __setusermatherr, _initterm, _amsg_exit,
-        _onexit, atexit, _cexit, exit, _exit, abort, _lock, _unlock,
-        ___lc_codepage_func, ___mb_cur_max_func, localeconv, signal, __C_specific_handler,
-        malloc, calloc, realloc, free, memcpy, memmove, memset, memcmp,
-        strlen, strcmp, strncmp, strcpy, strncpy, strcat, strchr, strrchr, strstr, wcslen, strerror,
-        __iob_func, fwrite, fputc, fputs, putchar, puts, fflush,
-        vfprintf, vprintf, _vsnprintf, vsprintf, printf, fprintf, sprintf, snprintf, _snprintf,
+        _errno,
+        __getmainargs,
+        __set_app_type,
+        __setusermatherr,
+        _initterm,
+        _amsg_exit,
+        _onexit,
+        atexit,
+        _cexit,
+        exit,
+        _exit,
+        abort,
+        _lock,
+        _unlock,
+        ___lc_codepage_func,
+        ___mb_cur_max_func,
+        localeconv,
+        signal,
+        __C_specific_handler,
+        malloc,
+        calloc,
+        realloc,
+        free,
+        memcpy,
+        memmove,
+        memset,
+        memcmp,
+        strlen,
+        strcmp,
+        strncmp,
+        strcpy,
+        strncpy,
+        strcat,
+        strchr,
+        strrchr,
+        strstr,
+        wcslen,
+        strerror,
+        __iob_func,
+        fwrite,
+        fputc,
+        fputs,
+        putchar,
+        puts,
+        fflush,
+        vfprintf,
+        vprintf,
+        _vsnprintf,
+        vsprintf,
+        printf,
+        fprintf,
+        sprintf,
+        snprintf,
+        _snprintf,
     ];
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
     // Datenexporte: der IAT-Eintrag erhält die Adresse der Variablen.

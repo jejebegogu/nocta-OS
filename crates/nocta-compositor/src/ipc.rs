@@ -1,0 +1,121 @@
+//! IPC: JSON-Zeilen über einen Unix-Socket (eine Anfrage, eine Antwort pro Verbindung).
+//!
+//! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`,
+//! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"quit"}`.
+//! Genutzt von Tests und später von der Shell/den Einstellungen.
+
+use crate::decorations::WindowData;
+use crate::state::Nocta;
+use serde_json::{json, Value};
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::time::Duration;
+
+pub fn init(event_loop: &mut EventLoop<Nocta>, path: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(path);
+    let listener = UnixListener::bind(path)?;
+    listener.set_nonblocking(true)?;
+    event_loop
+        .handle()
+        .insert_source(
+            Generic::new(listener, Interest::READ, Mode::Level),
+            |_, listener, state| {
+                while let Ok((stream, _)) = listener.accept() {
+                    if let Err(e) = serve(stream, state) {
+                        tracing::warn!("IPC-Fehler: {e}");
+                    }
+                }
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(())
+}
+
+fn serve(stream: UnixStream, state: &mut Nocta) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line)?;
+    let reply = match serde_json::from_str::<Value>(&line) {
+        Ok(req) => handle(&req, state),
+        Err(e) => json!({"ok": false, "error": format!("ungültiges JSON: {e}")}),
+    };
+    let mut s = &stream;
+    writeln!(s, "{reply}")?;
+    Ok(())
+}
+
+pub fn handle(req: &Value, state: &mut Nocta) -> Value {
+    match req.get("cmd").and_then(Value::as_str) {
+        Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
+        Some("windows") => {
+            let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
+            let list: Vec<Value> = state
+                .space
+                .elements()
+                .filter(|w| WindowData::get(w).placed.get())
+                .filter_map(|w| {
+                    let t = w.toplevel()?;
+                    let loc = state.space.element_location(w)?;
+                    let size = w.geometry().size;
+                    let (title, app_id) = with_states(t.wl_surface(), |s| {
+                        s.data_map
+                            .get::<XdgToplevelSurfaceData>()
+                            .map(|d| {
+                                let d = d.lock().unwrap();
+                                (
+                                    d.title.clone().unwrap_or_default(),
+                                    d.app_id.clone().unwrap_or_default(),
+                                )
+                            })
+                            .unwrap_or_default()
+                    });
+                    let maximized =
+                        t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
+                    Some(json!({
+                        "title": title, "app_id": app_id,
+                        "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
+                        "focused": focused.as_ref() == Some(t.wl_surface()),
+                        "maximized": maximized,
+                    }))
+                })
+                .collect();
+            json!({"ok": true, "windows": list})
+        }
+        Some("outputs") => {
+            let list: Vec<Value> = state
+                .space
+                .outputs()
+                .filter_map(|o| {
+                    let g = state.space.output_geometry(o)?;
+                    Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale()}))
+                })
+                .collect();
+            json!({"ok": true, "outputs": list})
+        }
+        Some("screenshot") => {
+            let Some(path) = req.get("path").and_then(Value::as_str) else {
+                return json!({"ok": false, "error": "path fehlt"});
+            };
+            match crate::headless::capture(state).and_then(|(w, h, px)| {
+                crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h))
+            }) {
+                Ok((w, h)) => json!({"ok": true, "path": path, "width": w, "height": h}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
+        Some("quit") => {
+            state.loop_signal.stop();
+            json!({"ok": true})
+        }
+        Some(other) => json!({"ok": false, "error": format!("unbekannter Befehl: {other}")}),
+        None => json!({"ok": false, "error": "cmd fehlt"}),
+    }
+}

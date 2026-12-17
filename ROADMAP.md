@@ -13,10 +13,13 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 ## M1 – Compositor-Kern (bis ca. Q2 2027)
 - [x] Smithay-Grundgerüst, xdg-shell, headless-Backend mit Pixman
 - [x] Automatisierter Test: echter Wayland-Client verbindet sich, Fenster wird gerendert
-- [ ] winit-Backend (Entwicklung im Fenster) und udev/DRM-Backend (echte Hardware)
+- [x] winit-Backend (kompiliert, interaktiver Test steht aus)
+- [ ] udev/DRM-Backend (echte Hardware)
 - [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
-- [ ] Floating-Fensterverwaltung: Verschieben, Größe ändern, Maximieren, Snapping
-- [ ] Server-Side-Decorations im Nocta-Design
+- [x] Platzierung, Fokus, Verschieben, Maximieren
+- [ ] Größe ändern, Snapping
+- [x] Server-Side-Decorations (Titelleiste + Rahmen)
+- [ ] Fenster-Knöpfe, Titeltext
 - [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)
 - [ ] Xwayland
 **Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.

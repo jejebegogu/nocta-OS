@@ -1,0 +1,24 @@
+# PROGRESS – Tatsächlicher Entwicklungsstand
+
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
+
+## Überblick
+| Bereich | Stand | Nachweis |
+|---|---|---|
+| Dokumentation | Alle Pflichtdateien angelegt | dieses Repo |
+| Design-System | Tokens + Regeln; Validierung (WCAG-Kontrast, 4-px-Raster, Bewegung); QML-Singleton generiert | `cargo test -p nocta-design` (6 Tests) |
+| Compositor | Läuft headless (Pixman) und als winit-Fenster; xdg-shell, xdg-decoration (Server-Side), wl_shm, wl_seat, data-device, Popups; Platzierung zentriert/kaskadiert; Fokus; Titelleiste + Rahmen aus Tokens; Verschieben per Titelleiste; Maximieren (Protokoll + Super+↑); Schließen (Super+Q); IPC (windows/outputs/screenshot/quit) | `cargo test -p nocta-compositor` (4 Ende-zu-Ende-Tests mit echtem Wayland-Client und Pixelprüfung); manuell: foot läuft (Screenshot in docs/) |
+| Windows-Kompatibilität | PE32+-Loader ohne Wine: Relokationen, Importe, TLS-Callbacks, TEB/PEB über GS; 47 kernel32- und ~57 msvcrt-Funktionen; mingw-Konsolenprogramme laufen | `cargo test -p nocta-pe` (11 Unit- + 6 Integrationstests mit echten EXEs) |
+| Terminal/Shell | Entscheidung fish (D-013); Easteregg `limp bizzkit` | `tests/system/test_limp.sh` |
+| System-Image | noch nicht begonnen | – |
+| Shell (Dock, Leiste …) | noch nicht begonnen (nur Design-Modul) | – |
+
+## Nicht getestet / offen
+- winit-Backend wurde nur kompiliert, nicht interaktiv getestet (keine grafische Sitzung in der
+  Entwicklungsumgebung). Muss auf echter Hardware/VM geprüft werden.
+- udev/DRM-Backend fehlt → Compositor läuft noch nicht ohne bestehende Sitzung.
+
+## Verlauf
+### 2026-12-17
+- Projektstart, Entscheidungen D-001 … D-013.
+- nocta-design, nocta-pe (W1+W2), nocta-compositor (M1-Grundgerüst) implementiert und getestet.

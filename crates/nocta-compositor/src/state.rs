@@ -1,0 +1,173 @@
+//! Zentraler Compositor-Zustand.
+
+use crate::headless::HeadlessBackend;
+use crate::Options;
+use smithay::desktop::{PopupManager, Space, Window, WindowSurfaceType};
+use smithay::input::{Seat, SeatState};
+use smithay::output::Output;
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::{EventLoop, Interest, LoopSignal, Mode, PostAction};
+use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{Display, DisplayHandle};
+use smithay::utils::{Logical, Point};
+use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
+use smithay::wayland::shell::xdg::XdgShellState;
+use smithay::wayland::shm::ShmState;
+use smithay::wayland::socket::ListeningSocketSource;
+use std::ffi::OsString;
+use std::sync::Arc;
+use std::time::Instant;
+
+pub enum Backend {
+    None,
+    Headless(Box<HeadlessBackend>),
+    Winit,
+}
+
+pub struct Nocta {
+    pub start_time: Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub loop_signal: LoopSignal,
+
+    pub space: Space<Window>,
+    pub popups: PopupManager,
+    pub backend: Backend,
+    /// Muss neu gezeichnet werden?
+    pub needs_redraw: bool,
+    /// Zähler für die Kaskadenplatzierung neuer Fenster.
+    pub cascade: i32,
+
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    #[allow(dead_code)] // Global muss leben, solange der Compositor läuft
+    pub xdg_decoration_state: XdgDecorationState,
+    pub shm_state: ShmState,
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<Nocta>,
+    pub data_device_state: DataDeviceState,
+    pub seat: Seat<Nocta>,
+}
+
+impl Nocta {
+    pub fn new(
+        event_loop: &mut EventLoop<Nocta>,
+        display: Display<Nocta>,
+        opts: &Options,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let dh = display.handle();
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let mut seat_state = SeatState::new();
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
+        seat.add_keyboard(Default::default(), 400, 30)?;
+        seat.add_pointer();
+
+        let source = match &opts.socket {
+            Some(name) => ListeningSocketSource::with_name(name)?,
+            None => ListeningSocketSource::new_auto()?,
+        };
+        let socket_name = source.socket_name().to_os_string();
+        let handle = event_loop.handle();
+        handle.insert_source(source, |stream, _, state: &mut Nocta| {
+            if let Err(e) = state
+                .display_handle
+                .insert_client(stream, Arc::new(ClientState::default()))
+            {
+                tracing::warn!("Client konnte nicht angenommen werden: {e}");
+            }
+        })?;
+        handle.insert_source(
+            Generic::new(display, Interest::READ, Mode::Level),
+            |_, display, state| {
+                // SAFETY: das Display wird nicht freigegeben, solange die Quelle existiert.
+                unsafe {
+                    display
+                        .get_mut()
+                        .dispatch_clients(state)
+                        .expect("dispatch_clients");
+                }
+                Ok(PostAction::Continue)
+            },
+        )?;
+
+        Ok(Nocta {
+            start_time: Instant::now(),
+            socket_name,
+            display_handle: dh,
+            loop_signal: event_loop.get_signal(),
+            space: Space::default(),
+            popups: PopupManager::default(),
+            backend: Backend::None,
+            needs_redraw: true,
+            cascade: 0,
+            compositor_state,
+            xdg_shell_state,
+            xdg_decoration_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            seat,
+        })
+    }
+
+    pub fn primary_output(&self) -> Option<Output> {
+        self.space.outputs().next().cloned()
+    }
+
+    /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
+    pub fn surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.space
+            .element_under(pos)
+            .and_then(|(window, location)| {
+                window
+                    .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                    .map(|(s, p)| (s, (p + location).to_f64()))
+            })
+    }
+
+    pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
+        self.space
+            .elements()
+            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .cloned()
+    }
+
+    /// Fenster in den Vordergrund holen und Tastaturfokus geben.
+    pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
+        self.space.raise_element(window, true);
+        for w in self.space.elements() {
+            if let Some(t) = w.toplevel() {
+                t.send_pending_configure();
+            }
+        }
+        if let Some(t) = window.toplevel() {
+            let kb = self.seat.get_keyboard().unwrap();
+            kb.set_focus(self, Some(t.wl_surface().clone()), serial);
+        }
+        self.needs_redraw = true;
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

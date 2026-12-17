@@ -23,9 +23,27 @@ fn with<R>(f: impl FnOnce(&mut Table) -> R) -> R {
     let t = g.get_or_insert_with(|| {
         // Standard-Handles für stdin/stdout/stderr anlegen (Windows: Vielfache von 4).
         let mut map = HashMap::new();
-        map.insert(0x10, Object::Fd { fd: 0, owned: false });
-        map.insert(0x14, Object::Fd { fd: 1, owned: false });
-        map.insert(0x18, Object::Fd { fd: 2, owned: false });
+        map.insert(
+            0x10,
+            Object::Fd {
+                fd: 0,
+                owned: false,
+            },
+        );
+        map.insert(
+            0x14,
+            Object::Fd {
+                fd: 1,
+                owned: false,
+            },
+        );
+        map.insert(
+            0x18,
+            Object::Fd {
+                fd: 2,
+                owned: false,
+            },
+        );
         Table { next: 0x20, map }
     });
     f(t)
@@ -67,8 +85,17 @@ mod tests {
     use super::*;
     #[test]
     fn std_handles_and_lifecycle() {
-        assert_eq!(get(std_handle(1)), Some(Object::Fd { fd: 1, owned: false }));
-        let h = insert(Object::Fd { fd: 99, owned: false });
+        assert_eq!(
+            get(std_handle(1)),
+            Some(Object::Fd {
+                fd: 1,
+                owned: false
+            })
+        );
+        let h = insert(Object::Fd {
+            fd: 99,
+            owned: false,
+        });
         assert_eq!(h % 4, 0);
         assert!(close(h));
         assert!(!close(h));
