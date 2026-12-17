@@ -11,7 +11,7 @@ use smithay::reexports::wayland_server::backend::{ClientData, ClientId, Disconne
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::{Logical, Point};
-use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::compositor::{with_states, CompositorClientState, CompositorState};
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
@@ -169,6 +169,39 @@ impl Nocta {
         self.space.map_element(window.clone(), loc, true);
         self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         true
+    }
+
+    /// Dock-Klick auf eine App (`app_id`): fokussiertes Fenster der App → minimieren;
+    /// sichtbares Fenster → nach vorn; sonst zuletzt minimiertes Fenster der App zurückholen.
+    /// `None`, wenn die App kein Fenster hat (dann startet das Dock sie).
+    pub fn activate_app(&mut self, app_id: &str) -> Option<&'static str> {
+        let id_of = |w: &Window| {
+            w.toplevel()
+                .and_then(|t| {
+                    with_states(t.wl_surface(), |s| {
+                        s.data_map
+                            .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+                            .and_then(|d| d.lock().unwrap().app_id.clone())
+                    })
+                })
+                .unwrap_or_default()
+        };
+        let focused = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        let visible: Vec<Window> = self.space.elements().filter(|w| id_of(w) == app_id).cloned().collect();
+        if let Some(top) = visible.last() {
+            let is_focused = top.toplevel().is_some_and(|t| focused.as_ref() == Some(t.wl_surface()));
+            if is_focused {
+                self.minimize_window(&top.clone());
+                return Some("minimized");
+            }
+            self.focus_window(&top.clone(), smithay::utils::SERIAL_COUNTER.next_serial());
+            return Some("focused");
+        }
+        let idx = self.minimized.iter().rposition(|(w, _)| id_of(w) == app_id)?;
+        let (window, loc) = self.minimized.remove(idx);
+        self.space.map_element(window.clone(), loc, true);
+        self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        Some("restored")
     }
 
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {

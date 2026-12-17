@@ -38,7 +38,7 @@ struct Panel {
 
 fn model() -> Model {
     let (time, date) = bar::clock(&chrono::Local::now());
-    let title = std::env::var_os("NOCTA_IPC").and_then(|p| nocta_shell::focused_title(p.as_ref())).unwrap_or_default();
+    let title = nocta_shell::focused_title().unwrap_or_default();
     Model { title, time, date }
 }
 

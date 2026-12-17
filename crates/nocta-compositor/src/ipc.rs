@@ -153,6 +153,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let _ = state.display_handle.flush_clients();
             json!({"ok": true})
         }
+        Some("activate_app") => match req.get("app_id").and_then(Value::as_str) {
+            None => json!({"ok": false, "error": "app_id fehlt"}),
+            Some(id) => match state.activate_app(id) {
+                Some(action) => json!({"ok": true, "action": action}),
+                None => json!({"ok": false, "error": "kein Fenster mit dieser app_id"}),
+            },
+        },
         Some("restore") => json!({"ok": state.restore_minimized()}),
         Some("quit") => {
             state.loop_signal.stop();

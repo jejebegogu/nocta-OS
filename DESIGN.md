@@ -104,6 +104,13 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Wortmarke „Nocta“ in `text-secondary`), Mitte Uhrzeit (semibold), rechts Datum (`text-secondary`,
   deutsch: „Do. 17. Dez.“). Keine Symbole ohne echtes Backend. Glas, Rim und Schatten zeichnet
   der Compositor (D-015), die Leiste selbst ist transparent.
+- **Dock** (`nocta-dock`): Glaspille unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
+  Innenabstand `dock.padding`, Lücke `spacing.sm`. Angeheftete Apps (`~/.config/nocta/dock`, eine
+  Desktop-ID je Zeile) zuerst, laufende nicht angeheftete hinter einem Trenner. Laufend = Punkt
+  `text-secondary` unter dem Icon, aktiv = Lagunen-Punkt. Hover: Glaskachel `state-hover` hinter
+  dem Icon, Icon hebt sich 2 px; gedrückt: Icon sinkt und schrumpft auf 94 %. Klick: App ohne
+  Fenster starten; aktives Fenster minimieren; sonst nach vorn holen bzw. zurückholen.
+  Apps ohne Icon bekommen ein Ersatz-Icon: abgerundetes Quadrat (22 %) im Palettenverlauf mit Initial.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

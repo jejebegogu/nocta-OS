@@ -6,20 +6,31 @@
 //! (D-015).
 
 pub mod bar;
+pub mod desktop;
+pub mod dock;
+pub mod icons;
 pub mod text;
 
-/// Fokussiertes Fenster über die Compositor-IPC (`NOCTA_IPC`). `None`, wenn es keinen
-/// Socket gibt oder kein Fenster fokussiert ist.
-pub fn focused_title(ipc: &std::path::Path) -> Option<String> {
+/// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
+pub fn ipc(req: &serde_json::Value) -> Option<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
-    let mut s = std::os::unix::net::UnixStream::connect(ipc).ok()?;
+    let path = std::env::var_os("NOCTA_IPC")?;
+    let mut s = std::os::unix::net::UnixStream::connect(path).ok()?;
     s.set_read_timeout(Some(std::time::Duration::from_millis(500))).ok()?;
-    writeln!(s, r#"{{"cmd":"windows"}}"#).ok()?;
+    writeln!(s, "{req}").ok()?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&line).ok()?;
-    v["windows"]
-        .as_array()?
+    serde_json::from_str(&line).ok()
+}
+
+/// Alle Fenster (inkl. minimierter) laut Compositor.
+pub fn windows() -> Vec<serde_json::Value> {
+    ipc(&serde_json::json!({"cmd": "windows"})).and_then(|v| v["windows"].as_array().cloned()).unwrap_or_default()
+}
+
+/// Titel des fokussierten, sichtbaren Fensters.
+pub fn focused_title() -> Option<String> {
+    windows()
         .iter()
         .find(|w| w["focused"].as_bool() == Some(true) && w["minimized"].as_bool() != Some(true))
         .and_then(|w| w["title"].as_str().map(str::to_string))

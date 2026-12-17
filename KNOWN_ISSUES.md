@@ -52,3 +52,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-DRM-004** · Ohne Änderung (keine Schäden) zeichnet der Compositor nicht; das ist gewollt, aber Animationen brauchen später einen eigenen Takt.
 - **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet).
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).
+
+## KI-SHELL-001 · Dock ohne Namens-Tooltip und ohne Kontextmenü
+Hover zeigt nur die Glaskachel, nicht den App-Namen; Anheften/Lösen geht nur über
+`~/.config/nocta/dock`. Tooltip braucht eine eigene Popup-Fläche (xdg_popup an der Layer-Surface).
+
+## KI-SHELL-002 · Shell-Flächen pollen den Compositor
+Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser
+wäre ein Ereignis-Abo (IPC `subscribe`) oder ext-foreign-toplevel-list.

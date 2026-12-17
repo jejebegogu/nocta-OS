@@ -477,3 +477,17 @@ fn minimize_button_hides_window_and_restore_brings_it_back() {
     assert_eq!(xy(&back), xy(&before));
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], false, "nichts mehr minimiert");
 }
+
+#[test]
+fn dock_click_toggles_app_window() {
+    let c = start("dockapp");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "App", 0xFF00FF00);
+    let act = |c: &Compositor, id: &str| ipc(c, serde_json::json!({"cmd": "activate_app", "app_id": id}));
+    assert_eq!(window_by_title(&c, "App")["focused"], true);
+    assert_eq!(act(&c, "nocta.test")["action"], "minimized", "Klick auf aktive App minimiert");
+    assert_eq!(window_by_title(&c, "App")["minimized"], true);
+    assert_eq!(act(&c, "nocta.test")["action"], "restored", "nächster Klick holt sie zurück");
+    let w = window_by_title(&c, "App");
+    assert_eq!((w["minimized"].as_bool(), w["focused"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(act(&c, "gibts.nicht")["ok"], false, "ohne Fenster startet das Dock die App");
+}

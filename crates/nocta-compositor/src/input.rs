@@ -188,7 +188,12 @@ impl Nocta {
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
-        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+        // Shell-Flächen (Leiste, Dock) über allem: Klick geht nur an sie, Fensterfokus bleibt.
+        let on_shell = {
+            use smithay::wayland::shell::wlr_layer::Layer;
+            self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]).is_some()
+        };
+        if state == ButtonState::Pressed && !pointer.is_grabbed() && !on_shell {
             const BTN_LEFT: u32 = 0x110;
             if button == BTN_LEFT {
                 if let Some((window, edges)) = self.resize_edge_under(pos) {
