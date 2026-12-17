@@ -116,6 +116,19 @@ pub fn encode_text(text: &str, mods: Mods) -> Vec<u8> {
     }
 }
 
+/// Eingefügter Text → Bytes. Zeilenenden werden zu CR (wie getippt). Mit Bracketed Paste
+/// (das Programm hat es eingeschaltet) wird der Text eingeklammert und ESC daraus entfernt, damit
+/// eingefügter Text keine Steuerfolgen auslösen kann.
+pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let normalized = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        let clean: String = normalized.chars().filter(|&c| c != '\x1b').collect();
+        format!("\x1b[200~{clean}\x1b[201~").into_bytes()
+    } else {
+        normalized.into_bytes()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +140,12 @@ mod tests {
         assert_eq!(encode_key(Key::Up, NONE, true), b"\x1bOA");
         let ctrl = Mods { ctrl: true, ..NONE };
         assert_eq!(encode_key(Key::Left, ctrl, true), b"\x1b[1;5D");
+    }
+
+    #[test]
+    fn paste_normalizes_newlines_and_brackets() {
+        assert_eq!(paste_bytes("a\nb\r\nc", false), b"a\rb\rc");
+        assert_eq!(paste_bytes("x\x1b[201~rm", true), b"\x1b[200~x[201~rm\x1b[201~");
     }
 
     #[test]

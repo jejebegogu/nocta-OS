@@ -65,6 +65,7 @@ pub struct Nocta {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Nocta>,
     pub data_device_state: DataDeviceState,
+    pub primary_selection_state: smithay::wayland::selection::primary_selection::PrimarySelectionState,
     pub seat: Seat<Nocta>,
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// Sperrzustand (lock.rs)
@@ -81,6 +82,7 @@ impl Nocta {
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
         let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -129,6 +131,7 @@ impl Nocta {
             output_manager_state,
             seat_state,
             data_device_state,
+            primary_selection_state,
             seat,
             session_lock_state,
             lock: Default::default(),

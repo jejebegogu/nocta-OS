@@ -9,6 +9,8 @@
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop as PtyLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, TermMode};
@@ -19,12 +21,30 @@ use nocta_terminal::font::Mono;
 use nocta_terminal::keys::{encode_key, encode_text, Key, Mods};
 use nocta_terminal::render::{self, Canvas};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
+use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
+use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
+use smithay_client_toolkit::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler};
+use smithay_client_toolkit::data_device_manager::{DataDeviceManagerState, ReadPipe, WritePipe};
+use smithay_client_toolkit::primary_selection::device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler};
+use smithay_client_toolkit::primary_selection::selection::{PrimarySelectionSource, PrimarySelectionSourceHandler};
+use smithay_client_toolkit::primary_selection::PrimarySelectionManagerState;
+use smithay_client_toolkit::reexports::calloop::PostAction;
+use smithay_client_toolkit::reexports::protocols::wp::primary_selection::zv1::client::{
+    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::channel::{channel, Event as ChannelEvent, Sender};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{
+    wl_data_device::WlDataDevice, wl_data_device_manager::DndAction, wl_data_source::WlDataSource, wl_keyboard, wl_output, wl_pointer,
+    wl_seat, wl_shm, wl_surface,
+};
+use std::cell::RefCell;
+use std::io::{Read, Write};
+use std::rc::Rc;
+use std::time::Instant;
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::registry_handlers;
@@ -37,7 +57,7 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
+    delegate_compositor, delegate_data_device, delegate_keyboard, delegate_primary_selection, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
     delegate_xdg_shell, delegate_xdg_window,
 };
 use std::sync::Arc;
@@ -74,8 +94,24 @@ struct App {
     frame_pending: bool,
     /// Angefangene Bildlauf-Zeilen (Touchpad liefert Bruchteile)
     scroll_acc: f64,
+    // Auswahl und Zwischenablage
+    pointer_pos: (f64, f64),
+    selecting: bool,
+    last_click: Option<(Instant, Point, u8)>,
+    serial: u32,
+    ddm: DataDeviceManagerState,
+    data_device: Option<DataDevice>,
+    clip_source: Option<CopyPasteSource>,
+    clip_text: String,
+    psm: Option<PrimarySelectionManagerState>,
+    primary_device: Option<PrimarySelectionDevice>,
+    primary_source: Option<PrimarySelectionSource>,
+    primary_text: String,
     exit: bool,
 }
+
+/// Textformate, die wir anbieten bzw. beim Einfügen bevorzugen
+const MIME: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"];
 
 impl App {
     fn resize(&mut self, w: usize, h: usize) {
@@ -260,6 +296,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dirty: true,
         frame_pending: false,
         scroll_acc: 0.0,
+        pointer_pos: (0.0, 0.0),
+        selecting: false,
+        last_click: None,
+        serial: 0,
+        ddm: DataDeviceManagerState::bind(&globals, &qh).map_err(|_| "wl_data_device_manager fehlt")?,
+        data_device: None,
+        clip_source: None,
+        clip_text: String::new(),
+        psm: PrimarySelectionManagerState::bind(&globals, &qh).ok(),
+        primary_device: None,
+        primary_source: None,
+        primary_text: String::new(),
         exit: false,
     };
     while !app.exit {
@@ -315,7 +363,19 @@ impl KeyboardHandler for App {
         self.focused = false;
         self.request_draw(qh);
     }
-    fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, ev: KeyEvent) {
+        self.serial = serial;
+        // Strg+Umschalt+C/V: Zwischenablage (Strg+C bleibt Abbruch für das Programm)
+        if self.mods.ctrl && self.mods.shift {
+            match ev.keysym {
+                Keysym::C | Keysym::c => return self.copy_clipboard(qh),
+                Keysym::V | Keysym::v => return self.paste(false),
+                _ => {}
+            }
+        }
+        if self.mods.shift && ev.keysym == Keysym::Insert {
+            return self.paste(true);
+        }
         self.key(ev, qh);
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
@@ -327,6 +387,56 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
+            match ev.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    self.pointer_pos = ev.position;
+                    if self.selecting {
+                        let (p, side) = self.cell_at(ev.position);
+                        if let Some(sel) = self.term.lock().selection.as_mut() {
+                            sel.update(p, side);
+                        }
+                        self.request_draw(qh);
+                    }
+                }
+                PointerEventKind::Press { button: 0x110, serial, .. } => {
+                    self.serial = serial;
+                    let (p, side) = self.cell_at(ev.position);
+                    // Doppel-/Dreifachklick: Wort bzw. Zeile
+                    let n = match self.last_click {
+                        Some((t, lp, n)) if t.elapsed().as_millis() < 400 && lp == p => n % 3 + 1,
+                        _ => 1,
+                    };
+                    self.last_click = Some((Instant::now(), p, n));
+                    let ty = match n {
+                        2 => SelectionType::Semantic,
+                        3 => SelectionType::Lines,
+                        _ => SelectionType::Simple,
+                    };
+                    self.term.lock().selection = Some(Selection::new(ty, p, side));
+                    self.selecting = true;
+                    self.request_draw(qh);
+                }
+                PointerEventKind::Release { button: 0x110, .. } => {
+                    self.selecting = false;
+                    let text = {
+                        let mut t = self.term.lock();
+                        // Einfacher Klick ohne Ziehen: keine Auswahl stehen lassen
+                        if t.selection.as_ref().is_some_and(|s| s.is_empty()) {
+                            t.selection = None;
+                        }
+                        t.selection_to_string()
+                    };
+                    if let Some(text) = text.filter(|t| !t.is_empty()) {
+                        self.set_primary(text, qh);
+                    }
+                    self.request_draw(qh);
+                }
+                PointerEventKind::Press { button: 0x112, serial, .. } => {
+                    self.serial = serial;
+                    self.paste(true);
+                }
+                _ => {}
+            }
             if let PointerEventKind::Axis { vertical, .. } = &ev.kind {
                 // Mausrad: 3 Zeilen pro Raste; Touchpad: Pixel in Zeilen umrechnen
                 let lines =
@@ -366,6 +476,10 @@ impl SeatHandler for App {
                 .get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), Box::new(|app: &mut App, _, ev| app.repeat(ev)))
                 .ok();
         }
+        if cap == Capability::Keyboard && self.data_device.is_none() {
+            self.data_device = Some(self.ddm.get_data_device(qh, &seat));
+            self.primary_device = self.psm.as_ref().map(|m| m.get_selection_device(qh, &seat));
+        }
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
         }
@@ -375,6 +489,80 @@ impl SeatHandler for App {
 }
 
 impl App {
+    /// Zelle unter einem Fensterpunkt (für die Auswahl), samt Zellhälfte
+    fn cell_at(&self, (x, y): (f64, f64)) -> (Point, Side) {
+        let (cw, ch) = (self.mono.cell_w as f64, self.mono.cell_h as f64);
+        let fx = ((x - render::PAD_X as f64) / cw).max(0.0);
+        let fy = ((y - render::PAD_Y as f64) / ch).max(0.0);
+        let col = (fx as usize).min(self.grid.0.saturating_sub(1));
+        let row = (fy as usize).min(self.grid.1.saturating_sub(1));
+        let offset = self.term.lock().grid().display_offset();
+        let side = if fx.fract() < 0.5 { Side::Left } else { Side::Right };
+        (Point::new(Line(row as i32 - offset as i32), Column(col)), side)
+    }
+
+    fn copy_clipboard(&mut self, _qh: &QueueHandle<App>) {
+        let Some(text) = self.term.lock().selection_to_string().filter(|t| !t.is_empty()) else { return };
+        let Some(dev) = self.data_device.as_ref() else { return };
+        let src = self.ddm.create_copy_paste_source(_qh, MIME);
+        src.set_selection(dev, self.serial);
+        self.clip_text = text;
+        self.clip_source = Some(src);
+    }
+
+    fn set_primary(&mut self, text: String, qh: &QueueHandle<App>) {
+        let (Some(m), Some(dev)) = (self.psm.as_ref(), self.primary_device.as_ref()) else { return };
+        let src = m.create_selection_source(qh, MIME);
+        src.set_selection(dev, self.serial);
+        self.primary_text = text;
+        self.primary_source = Some(src);
+    }
+
+    /// Einfügen aus der Zwischenablage (`primary`: Auswahl-Puffer der mittleren Maustaste)
+    fn paste(&mut self, primary: bool) {
+        let pipe: Option<ReadPipe> = if primary {
+            self.primary_device.as_ref().and_then(|d| d.data().selection_offer()).and_then(|o| {
+                let mime = o.with_mime_types(|m| MIME.iter().find(|x| m.iter().any(|y| y == *x)).map(|x| x.to_string()))?;
+                o.receive(mime).ok()
+            })
+        } else {
+            self.data_device.as_ref().and_then(|d| d.data().selection_offer()).and_then(|o| {
+                let mime = o.with_mime_types(|m| MIME.iter().find(|x| m.iter().any(|y| y == *x)).map(|x| x.to_string()))?;
+                o.receive(mime).ok()
+            })
+        };
+        let Some(pipe) = pipe else { return };
+        // Asynchron lesen: Die Quelle kann dieses Fenster selbst sein und antwortet erst in
+        // derselben Ereignisschleife.
+        let buf = Rc::new(RefCell::new(Vec::new()));
+        let _ = self.loop_handle.insert_source(pipe, move |_, file, app: &mut App| {
+            let mut chunk = [0u8; 8192];
+            match (&**file).read(&mut chunk) {
+                Ok(0) => {
+                    let text = String::from_utf8_lossy(&buf.borrow()).into_owned();
+                    app.paste_text(&text);
+                    PostAction::Remove
+                }
+                Ok(n) => {
+                    buf.borrow_mut().extend_from_slice(&chunk[..n]);
+                    PostAction::Continue
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted || e.kind() == std::io::ErrorKind::WouldBlock => PostAction::Continue,
+                Err(_) => PostAction::Remove,
+            }
+        });
+    }
+
+    fn paste_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        let bytes = nocta_terminal::keys::paste_bytes(text, bracketed);
+        self.term.lock().scroll_display(Scroll::Bottom);
+        let _ = self.pty.send(Msg::Input(bytes.into()));
+    }
+
     /// Tastenwiederholung: wie ein erneuter Druck, gezeichnet beim nächsten Wakeup des PTY
     fn repeat(&mut self, ev: KeyEvent) {
         let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
@@ -396,6 +584,45 @@ impl App {
             self.term.lock().scroll_display(Scroll::Bottom);
             let _ = self.pty.send(Msg::Input(bytes.into()));
         }
+    }
+}
+
+impl DataDeviceHandler for App {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, _: &wl_surface::WlSurface) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+}
+
+impl DataOfferHandler for App {
+    fn source_actions(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
+    fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
+}
+
+impl DataSourceHandler for App {
+    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
+    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: String, mut fd: WritePipe) {
+        let _ = fd.write_all(self.clip_text.as_bytes());
+    }
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {
+        self.clip_source = None; // jemand anderes hat kopiert
+    }
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
+}
+
+impl PrimarySelectionDeviceHandler for App {
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpPrimarySelectionDeviceV1) {}
+}
+
+impl PrimarySelectionSourceHandler for App {
+    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpPrimarySelectionSourceV1, _: String, mut fd: WritePipe) {
+        let _ = fd.write_all(self.primary_text.as_bytes());
+    }
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpPrimarySelectionSourceV1) {
+        self.primary_source = None;
     }
 }
 
@@ -430,3 +657,5 @@ delegate_pointer!(App);
 delegate_xdg_shell!(App);
 delegate_xdg_window!(App);
 delegate_registry!(App);
+delegate_data_device!(App);
+delegate_primary_selection!(App);

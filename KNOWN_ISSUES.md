@@ -141,7 +141,10 @@ ersten, der das Fenster zeichnet.
 Kann: Shell/Programm im PTY, Farben (16/256/24 Bit, Palette aus den Tokens), fett/unterstrichen/
 durchgestrichen/invers, Breitzeichen, Schreibmarke (Strich, Block, Unterstrich, hohl ohne Fokus),
 Größenänderung, Verlauf (10 000 Zeilen, Mausrad, Umschalt+Bild↑/↓), Mausrad im Vollbildmodus
-als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm. Fehlt noch: Textauswahl mit der
-Maus, Kopieren/Einfügen (wl_data_device), Maus-Weitergabe an Programme (z. B. htop-Klicks),
-Tabs, Schriftgröße ändern, HiDPI-Skalierung, kursiv (wird normal gezeichnet), Links anklicken.
-Deshalb ist foot noch das angeheftete Terminal.
+als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm, Textauswahl mit der Maus
+(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Kopieren/Einfügen mit Strg+Umschalt+C/V über
+wl_data_device, Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg,
+Bracketed Paste. Fehlt noch: Maus-Weitergabe an Programme (z. B. htop-Klicks; dann bräuchte die
+Auswahl Umschalt als Ausweg), Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs,
+Schriftgröße ändern, HiDPI-Skalierung, kursiv (wird normal gezeichnet), Links anklicken,
+Kontextmenü. Deshalb ist foot noch das angeheftete Terminal.

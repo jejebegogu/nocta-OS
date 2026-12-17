@@ -15,6 +15,7 @@ use smithay::wayland::compositor::{
     get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState,
 };
 use smithay::wayland::output::OutputHandler;
+use smithay::wayland::selection::primary_selection::{set_primary_focus, PrimarySelectionHandler, PrimarySelectionState};
 use smithay::wayland::selection::data_device::{
     set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
 };
@@ -355,7 +356,8 @@ impl SeatHandler for Nocta {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
-        set_data_device_focus(dh, seat, client);
+        set_data_device_focus(dh, seat, client.clone());
+        set_primary_focus(dh, seat, client);
         // Aktivierungszustand der Fenster nachführen (für aktive/inaktive Titelleisten).
         for w in self.space.elements() {
             let active = w.toplevel().is_some_and(|t| Some(t.wl_surface()) == focused);
@@ -379,6 +381,14 @@ impl DataDeviceHandler for Nocta {
 impl ClientDndGrabHandler for Nocta {}
 impl ServerDndGrabHandler for Nocta {}
 delegate_data_device!(Nocta);
+
+// Primary Selection (markieren = kopieren, mittlere Maustaste = einfügen), z. B. im Terminal
+impl PrimarySelectionHandler for Nocta {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
+    }
+}
+smithay::delegate_primary_selection!(Nocta);
 
 impl OutputHandler for Nocta {}
 delegate_output!(Nocta);
