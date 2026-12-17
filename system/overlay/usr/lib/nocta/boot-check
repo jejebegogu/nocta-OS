@@ -275,6 +275,21 @@ drm_check() {
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
+    # Skalierung (D-025) auf dem echten DRM-Ausgang: logische Breite halbiert sich bei Faktor 2
+    o1=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"outputs"}' 2>/dev/null)
+    s_ok=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"set_scale","scale":2}' 2>/dev/null)
+    sleep 2
+    o2=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"outputs"}' 2>/dev/null)
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"set_scale","scale":1}' >/dev/null 2>&1
+    sleep 1
+    o3=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"outputs"}' 2>/dev/null)
+    # serde_json ordnet Schlüssel alphabetisch: das letzte "width" ist die Breite des Ausgangs
+    w1=$(echo "$o1" | grep -o '"width":[0-9]*' | tail -n1 | cut -d: -f2)
+    w2=$(echo "$o2" | grep -o '"width":[0-9]*' | tail -n1 | cut -d: -f2)
+    w3=$(echo "$o3" | grep -o '"width":[0-9]*' | tail -n1 | cut -d: -f2)
+    log "NOCTA-DRM-LOG: scale: set=$s_ok breite=$w1/$w2/$w3 o2=$o2"
+    echo "$s_ok" | grep -q '"ok":true' && [ -n "$w1" ] && [ "$w2" = $((w1 / 2)) ] && [ "$w3" = "$w1" ] \
+        && echo "$o2" | grep -q '"scale":2' && msg="$msg scale=ok"
     # Eigenes Terminal (D-023): Fenster erscheint, Shell läuft als Kindprozess am PTY
     if command -v nocta-terminal >/dev/null; then
         XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test HOME=/root SHELL=/bin/sh nocta-terminal >/run/nocta-terminal.log 2>&1 &
