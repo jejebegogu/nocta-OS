@@ -24,7 +24,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Nocta-Binärdateien bauen
-        run: cargo build --release -p nocta-compositor -p nocta-pe
+        run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell
       - name: Image bauen
         env:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
