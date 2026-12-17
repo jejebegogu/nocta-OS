@@ -390,5 +390,14 @@ impl PrimarySelectionHandler for Nocta {
 }
 smithay::delegate_primary_selection!(Nocta);
 
+impl smithay::wayland::fractional_scale::FractionalScaleHandler for Nocta {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        // Client kann gebrochen skalieren: gleich die aktuelle Skalierung mitteilen
+        crate::display::announce(&surface, crate::display::current(self));
+    }
+}
+smithay::delegate_fractional_scale!(Nocta);
+smithay::delegate_viewporter!(Nocta);
+
 impl OutputHandler for Nocta {}
 delegate_output!(Nocta);

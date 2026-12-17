@@ -118,9 +118,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .collect();
             json!({"ok": true, "outputs": list})
         }
-        Some("set_scale") => match req.get("scale").and_then(Value::as_i64) {
+        Some("set_scale") => match req.get("scale").and_then(Value::as_f64) {
             None => json!({"ok": false, "error": "scale fehlt"}),
-            Some(s) => match state.set_scale(s as i32) {
+            Some(s) => match state.set_scale(s) {
                 Ok(()) => json!({"ok": true, "scale": s}),
                 Err(e) => json!({"ok": false, "error": e}),
             },

@@ -322,9 +322,8 @@ where
         let mut wp = state.wallpaper.borrow_mut();
         if wp.as_ref().is_none_or(|(w, _)| (w.width, w.height) != (phys.w, phys.h)) {
             let w = crate::wallpaper::generate(phys.w, phys.h);
-            // Hintergrundbild in Gerätepixeln; Pufferskalierung = Ausgabe-Skalierung (HiDPI)
-            let k = decorations::raster_scale(scale);
-            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), k, Transform::Normal, None);
+            // Hintergrundbild in Gerätepixeln; beim Zeichnen auf die logische Ausgabegröße gesetzt
+            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
             *wp = Some((w, buf));
         }
     }
@@ -352,7 +351,16 @@ where
     // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
     let mut acc: Vec<NoctaElement<R>> = layer_elems(renderer, &[Layer::Bottom, Layer::Background]);
     if let Some((_, buf)) = wp_guard.as_ref() {
-        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), buf, None, None, None, Kind::Unspecified) {
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (0.0, 0.0),
+            buf,
+            None,
+            // ganzer Puffer (Quelle) auf die logische Ausgabegröße – passt bei jeder Skalierung
+            Some(Rectangle::from_size((phys.w as f64, phys.h as f64).into())),
+            Some(out_geo.size),
+            Kind::Unspecified,
+        ) {
             Ok(e) => acc.push(NoctaElement::Memory(e)),
             Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
         }
@@ -418,7 +426,7 @@ where
                 (None, None) => &[],
             };
             if pixels.len() == (phys.w * phys.h * 4) as usize {
-                let scene = Scene { width: phys.w, height: phys.h, pixels };
+                let scene = Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32 };
                 decorations::glass_elements(renderer, window, loc, out_geo.loc, scale, active, &scene)
             } else {
                 (Vec::new(), Vec::new())
@@ -509,7 +517,8 @@ where
                     (None, None) => &[],
                 };
                 if pixels.len() == (phys.w * phys.h * 4) as usize {
-                    let scene = Scene { width: phys.w, height: phys.h, pixels };
+                    let scene =
+                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32 };
                     group.extend(
                         decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
                             .into_iter()

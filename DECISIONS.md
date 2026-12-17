@@ -235,5 +235,7 @@ scale`). Titelleiste, Glaskörper, Lichtkante, Ecken, Schatten, Shell-Glas und H
 werden in Gerätepixeln gerastert (tiny-skia mit Skalierungstransformation, Puffer mit
 `buffer_scale`). **Begründung:** Ganzzahlige Skalierung ist mit Smithay ohne neue Protokolle
 sauber, alle Clients (Qt, sctk, GTK) unterstützen sie, und das Chrom bleibt pixelgenau.
-**Folgen:** Gebrochene Werte (125/150 %) brauchen später wp_fractional_scale_v1 und ein
-Rastern mit gebrochenem Faktor (KI-COMP-006).
+**Folgen/Nachtrag:** Gebrochene Werte (125/150/175/250 %) kamen am selben Tag dazu:
+wp_fractional_scale_v1 + wp_viewporter für Clients; das Chrom wird mit aufgerundetem Faktor
+gerastert, Szenen-Ausschnitte werden mit dem Verhältnis echter/aufgerundeter Faktor gelesen
+(glass::Scene::f). Nur Viertelschritte, damit Pixelkanten nicht verschwimmen (KI-COMP-006).

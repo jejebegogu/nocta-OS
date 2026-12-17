@@ -66,6 +66,10 @@ pub struct Nocta {
     pub seat_state: SeatState<Nocta>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: smithay::wayland::selection::primary_selection::PrimarySelectionState,
+    /// Gebrochene Skalierung für Clients (wp_fractional_scale_v1 + wp_viewporter)
+    // Nur am Leben halten: die Globals verschwinden, wenn der Zustand fällt
+    pub _fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
+    pub _viewporter_state: smithay::wayland::viewporter::ViewporterState,
     pub seat: Seat<Nocta>,
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// Sperrzustand (lock.rs)
@@ -83,6 +87,8 @@ impl Nocta {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
+        let fractional_scale_state = smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
+        let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -132,6 +138,8 @@ impl Nocta {
             seat_state,
             data_device_state,
             primary_selection_state,
+            _fractional_scale_state: fractional_scale_state,
+            _viewporter_state: viewporter_state,
             seat,
             session_lock_state,
             lock: Default::default(),

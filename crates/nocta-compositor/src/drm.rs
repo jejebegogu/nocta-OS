@@ -51,8 +51,14 @@ pub struct DrmBackend {
     renderer: GlesRenderer,
     drm: DrmDevice,
     pub surfaces: Vec<Surface>,
-    cursor: MemoryRenderBuffer,
+    cursor: (i32, MemoryRenderBuffer),
     pub node: DrmNode,
+}
+
+/// Eingebauter Pfeil als Puffer für ganzzahlige Skalierung `k`
+fn cursor_buffer(k: i32) -> (i32, MemoryRenderBuffer) {
+    let px = crate::cursor::arrow(k);
+    (k, MemoryRenderBuffer::from_slice(&px.pixels, Fourcc::Argb8888, px.size, k, Transform::Normal, None))
 }
 
 fn fail(what: &str, e: impl std::fmt::Display) -> Box<dyn std::error::Error> {
@@ -119,7 +125,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
         output.set_preferred(wl_mode);
         state.space.map_output(&output, (x, 0));
-        x += wl_mode.size.w / output.current_scale().integer_scale();
+        x += (wl_mode.size.w as f64 / output.current_scale().fractional_scale()).round() as i32;
 
         let surface = drm.create_surface(crtc, mode, &[*conn]).map_err(|e| fail("DRM-Oberfläche", e))?;
         let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
@@ -144,8 +150,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         return Err("kein angeschlossener Bildschirm gefunden".into());
     }
 
-    let cursor_px = crate::cursor::arrow();
-    let cursor = MemoryRenderBuffer::from_slice(&cursor_px.pixels, Fourcc::Argb8888, cursor_px.size, 1, Transform::Normal, None);
+    let cursor = cursor_buffer(crate::decorations::raster_scale(crate::display::configured_scale()));
     state.backend = Backend::Drm(Box::new(DrmBackend { session: session.clone(), renderer, drm, surfaces, cursor, node }));
     state.pointer_location = state
         .space
@@ -249,9 +254,16 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         // Zeiger obenauf (eigener Pfeil; Client-Cursor folgen – KI-DRM-003)
         if let Some(geo) = state.space.output_geometry(&s.output) {
             if geo.to_f64().contains(state.pointer_location) {
+                // Pfeil in Gerätepixeln der aktuellen Skalierung (bei Wechsel neu rastern)
+                let scale = s.output.current_scale().fractional_scale();
+                let k = crate::decorations::raster_scale(scale);
+                if cursor.0 != k {
+                    *cursor = cursor_buffer(k);
+                }
                 let p = state.pointer_location - geo.loc.to_f64();
                 let hot = crate::cursor::HOTSPOT;
-                let loc = (p.x - hot.0 as f64, p.y - hot.1 as f64);
+                let loc = ((p.x - hot.0 as f64) * scale, (p.y - hot.1 as f64) * scale);
+                let cursor = &cursor.1;
                 if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, cursor, None, None, None, Kind::Cursor) {
                     elements.push(NoctaElement::Memory(e));
                 }

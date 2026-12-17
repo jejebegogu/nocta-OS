@@ -3,7 +3,7 @@
 //!
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
-//!                | scale 1–3 (Bildschirmskalierung, über die Compositor-IPC)
+//!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
 
 use nocta_shell::{control, notify, sysinfo};
 use serde_json::json;
@@ -36,7 +36,8 @@ fn main() {
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
-            .parse::<i64>()
+            .replace(',', ".")
+            .parse::<f64>()
             .ok()
             .and_then(|s| nocta_shell::ipc_timeout(&json!({"cmd": "set_scale", "scale": s}), 5000))
             .is_some_and(|r| r["ok"].as_bool() == Some(true)),

@@ -12,6 +12,21 @@ pub struct Scene<'a> {
     pub width: i32,
     pub height: i32,
     pub pixels: &'a [u8],
+    /// Szenenpixel je Rasterpixel: 1 bei ganzzahliger Skalierung; bei gebrochener (z. B. 1,5)
+    /// wird das Chrom mit aufgerundetem Faktor (2) gerastert und liest die Szene mit 1,5/2.
+    pub f: f32,
+}
+
+impl Scene<'_> {
+    /// Szenenkoordinate zu einer Rasterkoordinate
+    #[inline]
+    fn at(&self, c: i32, max: i32) -> i32 {
+        if self.f == 1.0 {
+            c.clamp(0, max - 1)
+        } else {
+            ((c as f32 + 0.5) * self.f).floor().clamp(0.0, (max - 1) as f32) as i32
+        }
+    }
 }
 
 impl Scene<'_> {
@@ -20,9 +35,9 @@ impl Scene<'_> {
         let (w, h) = (w.max(1), h.max(1));
         let mut out = vec![0u8; (w * h * 4) as usize];
         for yy in 0..h {
-            let sy = (y + yy).clamp(0, self.height - 1);
+            let sy = self.at(y + yy, self.height);
             for xx in 0..w {
-                let sx = (x + xx).clamp(0, self.width - 1);
+                let sx = self.at(x + xx, self.width);
                 let si = ((sy * self.width + sx) * 4) as usize;
                 let di = ((yy * w + xx) * 4) as usize;
                 out[di..di + 3].copy_from_slice(&self.pixels[si..si + 3]);
@@ -62,9 +77,9 @@ pub fn frost(scene: &Scene, x: i32, y: i32, w: i32, h: i32, radius: i32, saturat
         for sx in 0..sw {
             let mut acc = [0f32; 3];
             for dy in 0..DOWN {
-                let py = (y - pad + sy * DOWN + dy).clamp(0, scene.height - 1);
+                let py = scene.at(y - pad + sy * DOWN + dy, scene.height);
                 for dx in 0..DOWN {
-                    let px = (x - pad + sx * DOWN + dx).clamp(0, scene.width - 1);
+                    let px = scene.at(x - pad + sx * DOWN + dx, scene.width);
                     let i = ((py * scene.width + px) * 4) as usize;
                     acc[0] += scene.pixels[i] as f32;
                     acc[1] += scene.pixels[i + 1] as f32;
@@ -196,7 +211,7 @@ mod tests {
     #[test]
     fn frost_blurs_hard_edges() {
         let px = stripes(200, 100);
-        let s = Scene { width: 200, height: 100, pixels: &px };
+        let s = Scene { width: 200, height: 100, pixels: &px, f: 1.0 };
         let f = frost(&s, 0, 0, 200, 100, 20, 1.0);
         let at = |x: i32| {
             let i = ((50 * 200 + x) * 4) as usize;
@@ -212,7 +227,7 @@ mod tests {
     #[test]
     fn saturation_increases_chroma() {
         let px: Vec<u8> = (0..64 * 64).flat_map(|_| [120u8, 140, 160, 255]).collect();
-        let s = Scene { width: 64, height: 64, pixels: &px };
+        let s = Scene { width: 64, height: 64, pixels: &px, f: 1.0 };
         let plain = frost(&s, 0, 0, 32, 32, 8, 1.0);
         let sat = frost(&s, 0, 0, 32, 32, 8, 1.8);
         let chroma = |p: &[u8]| p[2] as i32 - p[0] as i32; // R − B
@@ -222,7 +237,7 @@ mod tests {
     #[test]
     fn crop_clamps_at_edges_and_hash_detects_change() {
         let px = stripes(10, 10);
-        let s = Scene { width: 10, height: 10, pixels: &px };
+        let s = Scene { width: 10, height: 10, pixels: &px, f: 1.0 };
         let c = s.crop(-5, -5, 4, 4);
         assert_eq!(&c[..4], &[0, 0, 255, 255]);
         let mut other = c.clone();

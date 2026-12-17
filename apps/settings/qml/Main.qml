@@ -181,8 +181,10 @@ Window {
                             : "Für hochauflösende Bildschirme: Text und Bedienelemente werden größer und bleiben scharf."
                         NSelect {
                             enabled: win.st.scale !== null && win.st.scale !== undefined
-                            model: [{ value: "1", label: "100 %" }, { value: "2", label: "200 %" }, { value: "3", label: "300 %" }]
-                            current: enabled ? String(Math.round(win.st.scale)) : "1"
+                            model: [{ value: "1", label: "100 %" }, { value: "1.25", label: "125 %" }, { value: "1.5", label: "150 %" },
+                                    { value: "1.75", label: "175 %" }, { value: "2", label: "200 %" }, { value: "2.5", label: "250 %" },
+                                    { value: "3", label: "300 %" }]
+                            current: enabled ? String(win.st.scale) : "1"
                             onPicked: (v) => ctl.set("scale", v)
                         }
                     }
