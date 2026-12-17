@@ -6,8 +6,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-001** · SEH (W5) funktioniert seit 2026-12-17 (`tests/pe/seh.c`, `cxx_exceptions.cpp`,
   `unhandled.c`). Offen: (a) `longjmp` springt ohne Abwickeln (kein `__finally`/Destruktor zwischen
   setjmp und longjmp); (b) Stapelüberlauf (STATUS_STACK_OVERFLOW) und Guard-Pages werden nicht
-  gemeldet – ein Überlauf beendet den Prozess per SIGSEGV; (c) MSVC-C++-Ausnahmen
-  (`_CxxThrowException`, `__CxxFrameHandler4`) fehlen noch – mingw-g++-Ausnahmen laufen;
+  gemeldet – ein Überlauf beendet den Prozess per SIGSEGV; (c) MSVC-C++-Ausnahmen laufen über
+  `__CxxFrameHandler3`/`_CxxThrowException` (Test mit clang im MSVC-ABI); es fehlen
+  `__CxxFrameHandler4` (vcruntime140_1, Standard neuerer MSVC-Versionen), Ausnahmespezifikationen und
+  `std::current_exception`, und ein mit echtem MSVC gebautes Programm wurde noch nicht getestet;
   (d) Exitcode eines Absturzes ist unter Linux nur das unterste Byte des Ausnahmecodes (0xC0000005 → 5);
   (e) Thread-Prioritäten werden gespeichert, ändern aber die Linux-Planung nicht;
   (f) `GetProcAddress` kennt nur eingebaute DLLs, `LoadLibrary` fremder DLLs fehlt (→ KI-PE-003-Umfeld).

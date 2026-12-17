@@ -10,6 +10,7 @@
 
 pub mod crtmath;
 pub mod crtmisc;
+pub mod cxxeh;
 pub mod fs;
 pub mod handles;
 pub mod kernel32;
@@ -58,6 +59,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(crtmath::exports());
             t.extend(scanf::msvcrt_exports());
             t.extend(crtmisc::msvcrt_exports());
+            t.extend(cxxeh::vcruntime_exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),

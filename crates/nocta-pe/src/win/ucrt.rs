@@ -518,6 +518,7 @@ pub fn vcruntime_exports() -> ExportTable {
         })
         .collect();
     v.extend(t![__current_exception, __current_exception_context, __std_type_info_destroy_list, __vcrt_initialize]);
+    v.extend(super::cxxeh::vcruntime_exports());
     v
 }
 

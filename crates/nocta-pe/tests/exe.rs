@@ -401,3 +401,63 @@ fn unhandled_exception() {
     let (code, out, err) = run(&exe, &["--strict"], &["filter"]);
     assert_eq!((code, out.as_str(), err.as_str()), (5, "vor absturz\ntop-filter C0000005\n", ""));
 }
+
+/// MSVC-ABI-C++ ohne MSVC: clang (Ziel x86_64-pc-windows-msvc), Importbibliotheken mit
+/// llvm-dlltool, Linken mit lld-link.
+fn build_msvc_eh() -> Option<PathBuf> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe-msvc");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("vcrt.def"), "LIBRARY vcruntime140.dll\nEXPORTS\n_CxxThrowException\n__CxxFrameHandler3\n__std_terminate\n")
+        .unwrap();
+    std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nExitProcess\n").unwrap();
+    let steps: Vec<(&str, Vec<String>)> = vec![
+        ("llvm-dlltool", vec!["-m".into(), "i386:x86-64".into(), "-d".into(), "vcrt.def".into(), "-l".into(), "vcrt.lib".into()]),
+        ("llvm-dlltool", vec!["-m".into(), "i386:x86-64".into(), "-d".into(), "k32.def".into(), "-l".into(), "k32.lib".into()]),
+        (
+            "clang",
+            vec![
+                "--target=x86_64-pc-windows-msvc".into(),
+                "-O1".into(),
+                "-fexceptions".into(),
+                "-fcxx-exceptions".into(),
+                "-fno-builtin".into(),
+                "-c".into(),
+                src_dir().join("msvc_eh.cpp").to_string_lossy().into_owned(),
+                "-o".into(),
+                "eh.o".into(),
+            ],
+        ),
+        (
+            "lld-link",
+            ["/nologo", "/entry:start", "/subsystem:console", "/nodefaultlib", "eh.o", "vcrt.lib", "k32.lib", "/out:msvc_eh.exe"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        ),
+    ];
+    for (tool, args) in steps {
+        match Command::new(tool).args(&args).current_dir(&dir).status() {
+            Ok(s) if s.success() => {}
+            Ok(s) => panic!("{tool} fehlgeschlagen: {s}"),
+            Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("{tool} fehlt"),
+            Err(_) => {
+                eprintln!("ÜBERSPRUNGEN: {tool} nicht installiert");
+                return None;
+            }
+        }
+    }
+    Some(dir.join("msvc_eh.exe"))
+}
+
+#[test]
+fn msvc_cxx_exceptions() {
+    let Some(exe) = build_msvc_eh() else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stderr: {err}");
+    assert_eq!(
+        out,
+        "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\n"
+    );
+}

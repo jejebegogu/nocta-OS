@@ -35,6 +35,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/scanf.c` | sscanf (%d %i %x %lf %f %s %[ ] %n %lld), fscanf bis Dateiende, scanf von stdin (Pipe) – msvcrt **und** UCRT | ✅ | dito | 2026-12-17 |
 | `tests/pe/seh.c` (clang, `-fasync-exceptions`) | `__try/__except/__finally`: Zugriffsverletzung mit Parametern, verschachtelte Filter, `__finally` beim Abwickeln (`AbnormalTermination`), RaiseException mit Parametern, Division durch 0, Vektor-Handler, EXCEPTION_CONTINUE_EXECUTION, Ausnahme in zweitem Thread, 1000 Ausnahmen in Folge | ✅ | dito | 2026-12-17 |
 | `tests/pe/cxx_exceptions.cpp` | mingw g++ (libstdc++, winpthreads, statisch): throw/catch über 4 Frames mit Destruktoren, `throw 42`, rethrow, `std::out_of_range` 500× | ✅ | dito | 2026-12-17 |
+| `tests/pe/msvc_eh.cpp` | C++ im **MSVC-ABI** (clang `x86_64-pc-windows-msvc`, lld-link, ohne CRT): throw/catch über Frames mit Destruktoren, Basisklassen-Referenz, catch per Wert mit Kopierkonstruktor, catch(...), `throw;` 200 Ausnahmen in Folge | ✅ | dito | 2026-12-17 |
 | `tests/pe/unhandled.c` | unbehandelte Zugriffsverletzung: Meldung + Exitcode; `SetUnhandledExceptionFilter` | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
@@ -107,6 +108,9 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   SIGSEGV/SIGBUS → 0xC0000005 (mit Lesen/Schreiben/Ausführen und Adresse), SIGFPE → 0xC0000094/95,
   0xC000008E/90, SIGILL → 0xC000001D. Abwickeln über `.pdata`/UNWIND_INFO (Prolog, Epilog,
   verkettete Einträge, Maschinenrahmen).
+- **C++-Ausnahmen (MSVC-ABI, vcruntime140 und msvcrt):** `_CxxThrowException` (auch `throw;`),
+  `__CxxFrameHandler3` (try-Blöcke, catch nach Typname mit const/Referenz/Basisklassen-Anpassung inkl.
+  virtueller Basen, Kopierkonstruktor, Destruktor-Funclets, UnwindHelp-Zustand), `__std_terminate`.
 - **Laufzeithilfen für mingw/libstdc++:** getenv, _putenv, memchr, _strdup, _itoa/_ltoa/_ultoa/
   _i64toa/_ui64toa, _read, _setjmp/longjmp (msvcrt); LoadLibraryA/W/ExA/ExW und GetModuleHandle für
   eingebaute DLLs (Pseudo-Handles), GetProcAddress, FreeLibrary, DuplicateHandle (eigener Prozess),

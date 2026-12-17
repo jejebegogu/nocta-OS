@@ -96,23 +96,23 @@ thread_local! {
 
 /// Ein laufender Sprachhandler.
 #[derive(Clone)]
-struct Active {
+pub(crate) struct Active {
     /// true: Handler wurde beim Abwickeln (UHANDLER) gerufen, sonst beim Verteilen
-    unwinding: bool,
+    pub(crate) unwinding: bool,
     /// Kontext am Ausnahmepunkt
-    fault: Context,
+    pub(crate) fault: Context,
     /// Kontext des Frames, dessen Handler läuft (vor dem Abwickeln dieses Frames)
-    frame: Context,
+    pub(crate) frame: Context,
     /// Kontext des nächsthöheren Frames
-    after: Context,
+    pub(crate) after: Context,
     /// Stackadresse unseres Rust-Frames (Eintrag stirbt, wenn darüber fortgesetzt wird)
-    marker: usize,
+    pub(crate) marker: usize,
 }
 
-fn push_active(a: Active) {
+pub(crate) fn push_active(a: Active) {
     DISPATCH.with(|d| d.borrow_mut().push(a));
 }
-fn pop_active() {
+pub(crate) fn pop_active() {
     DISPATCH.with(|d| d.borrow_mut().pop());
 }
 /// Innerster laufender Handler, dessen Programm-Frames oberhalb von `rsp` liegen.
@@ -178,6 +178,7 @@ pub fn restore(ctx: &Context) -> ! {
     let target = ctx.rsp();
     // Verlassene Verteil-Frames vergessen (sie liegen unterhalb des Ziel-Stacks)
     DISPATCH.with(|d| d.borrow_mut().retain(|a| a.marker as u64 > target));
+    super::cxxeh::prune(target);
     let p = RESTORE_BUF.with(|b| {
         let mut b = b.borrow_mut();
         b.0.copy_from_slice(&ctx.0);
@@ -249,7 +250,7 @@ extern "win64" fn RtlCaptureContext(_ctx: *mut u8) {
 // RaiseException(code, flags, n, args): Kontext des Aufrufers auf dem Stack erfassen, dann
 // raise_impl(ctx, code, flags, n, args) (SysV). Rahmen: 0x518 Bytes, CONTEXT bei rsp+0x40.
 #[unsafe(naked)]
-extern "win64" fn RaiseException(_code: u32, _flags: u32, _n: u32, _args: *const u64) {
+pub(crate) extern "win64" fn RaiseException(_code: u32, _flags: u32, _n: u32, _args: *const u64) {
     std::arch::naked_asm!(
         "sub rsp, 0x518",
         "mov [rsp+0x20], rcx",
@@ -464,6 +465,27 @@ extern "sysv64" fn unwind_entry(ctx: *mut Context, frame: u64, ip: u64, rec: *mu
 /// Kern von RtlUnwindEx: von `start` aus Frames abwickeln (UHANDLER aufrufen) bis zum
 /// Ziel-Frame `frame`, dann dort bei `ip` mit Rax = `ret` fortsetzen.
 pub(crate) unsafe fn unwind_to(start: Context, frame: u64, ip: u64, rec: *mut ExceptionRecord, ret: u64, orig: *mut Context) -> ! {
+    unwind_core(start, frame, ip, rec, ret, orig, false);
+    unreachable!("unwind_core kehrt ohne nested nicht zurück")
+}
+
+/// Wickelt alle Frames unterhalb von `frame` ab (deren UHANDLER laufen) und liefert den Kontext
+/// des Ziel-Frames, ohne dessen Handler zu rufen und ohne dort fortzusetzen – für Sprach-
+/// handler, die danach selbst lokal abwickeln (C++-catch, „_UnwindNestedFrames“).
+pub(crate) unsafe fn unwind_nested(start: Context, frame: u64, rec: *mut ExceptionRecord) -> Context {
+    unwind_core(start, frame, 0, rec, 0, std::ptr::null_mut(), true)
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn unwind_core(
+    start: Context,
+    frame: u64,
+    ip: u64,
+    rec: *mut ExceptionRecord,
+    ret: u64,
+    orig: *mut Context,
+    nested: bool,
+) -> Context {
     let mut local_rec = ExceptionRecord::new(STATUS_UNWIND, 0, start.rip(), &[]);
     let rec: &mut ExceptionRecord = if rec.is_null() { &mut local_rec } else { unsafe { &mut *rec } };
     let mut local_ctx = Box::<Context>::default();
@@ -492,6 +514,9 @@ pub(crate) unsafe fn unwind_to(start: Context, frame: u64, ip: u64, rec: *mut Ex
             }
         };
         let is_target = frame != 0 && res.establisher_frame == frame;
+        if is_target && nested {
+            return pre;
+        }
         if debug() {
             eprintln!(
                 "seh: unwind pc=0x{pc:x} rsp=0x{:x} handler=0x{:x} frame=0x{:x} ziel=0x{frame:x} weiter=0x{:x}",
