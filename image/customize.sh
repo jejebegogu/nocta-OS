@@ -7,12 +7,10 @@ SRC="$2"
 # Systemdateien aus dem Repo
 cp -rT --no-preserve=ownership "$SRC/system/overlay" "$R"
 
-# Nocta-Binärdateien (falls gebaut)
-if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run; do
-        [[ -x "$NOCTA_BIN_DIR/$b" ]] && install -m 0755 "$NOCTA_BIN_DIR/$b" "$R/usr/bin/$b"
-    done
-fi
+# Nocta-Binärdateien (falls beim Build bereitgestellt)
+for b in "$SRC"/bin/*; do
+    [[ -f "$b" ]] && install -m 0755 "$b" "$R/usr/bin/$(basename "$b")"
+done
 
 echo nocta > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 nocta\n' > "$R/etc/hosts"

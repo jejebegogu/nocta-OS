@@ -24,6 +24,20 @@ else
     MIRROR="http://deb.debian.org/debian"
 fi
 
+# Im User-Namespace von mmdebstrap ist $HOME des Aufrufers oft nicht lesbar (z. B. CI: 0750).
+# Deshalb alles, was der Hook braucht, in ein lesbares Staging-Verzeichnis kopieren.
+STAGE="$WORK/stage"
+mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin"
+cp "$ROOT_DIR/image/customize.sh" "$STAGE/image/"
+cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
+if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
+    for b in nocta-compositor nocta-run; do
+        if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
+    done
+fi
+chmod 755 "$WORK"
+chmod -R a+rX "$STAGE"
+
 PACKAGES="$(grep -v '^\s*#' "$ROOT_DIR/image/packages.txt" | grep -v '^\s*$' | paste -sd, -)"
 mkdir -p "$(dirname "$OUT")"
 ROOTFS_TAR="$WORK/rootfs.tar"
@@ -32,7 +46,7 @@ echo "==> Root-Dateisystem ($SUITE) mit mmdebstrap"
 mmdebstrap --mode="${NOCTA_MMDEBSTRAP_MODE:-unshare}" --variant=important \
     --components="main,contrib,non-free-firmware" \
     --include="$PACKAGES" \
-    --customize-hook="$ROOT_DIR/image/customize.sh \"\$1\" \"$ROOT_DIR\"" \
+    --customize-hook="$STAGE/image/customize.sh \"\$1\" \"$STAGE\"" \
     "$SUITE" "$ROOTFS_TAR" "$MIRROR"
 
 echo "==> Root-Dateisystem entpacken"
