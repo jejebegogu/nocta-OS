@@ -184,9 +184,17 @@ impl PointerHandler for Panel {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
             if let PointerEventKind::Press { button: 0x110, .. } = ev.kind {
-                // Rechtes Drittel (Datum): Kontrollzentrum umschalten
-                if ev.position.0 > self.size.0 as f64 * 2.0 / 3.0 {
-                    let _ = nocta_shell::ipc(&serde_json::json!({"cmd": "toggle", "name": "nocta-control"}));
+                // Rechtes Drittel (Datum): Kontrollzentrum; Mitte (Uhr): Mitteilungen
+                let third = self.size.0 as f64 / 3.0;
+                let name = if ev.position.0 > 2.0 * third {
+                    Some("nocta-control")
+                } else if ev.position.0 > third {
+                    Some("nocta-notifications")
+                } else {
+                    None
+                };
+                if let Some(name) = name {
+                    let _ = nocta_shell::ipc(&serde_json::json!({"cmd": "toggle", "name": name}));
                 }
             }
         }

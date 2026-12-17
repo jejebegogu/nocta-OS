@@ -32,7 +32,7 @@
 | `crates/nocta-design` | Liest Tokens, generiert Rust-Konstanten + QML-Singleton |
 | `crates/nocta-compositor` | Wayland-Compositor (Smithay) |
 | `crates/nocta-pe` | Windows-Kompatibilitätsschicht (PE-Loader + API-Implementierungen) |
-| `crates/nocta-shell` | Shell-Flächen in Rust (D-015): `nocta-panel` (Systemleiste), `nocta-dock` (Dock), `nocta-launcher` (Launcher), `nocta-control` (Kontrollzentrum) |
+| `crates/nocta-shell` | Shell-Flächen in Rust (D-015): `nocta-panel` (Systemleiste), `nocta-dock` (Dock), `nocta-launcher` (Launcher), `nocta-control` (Kontrollzentrum), `nocta-notifyd` + `nocta-notifications` (Mitteilungen) |
 | `shell/` | QML-Design-Modul `Nocta.Design` für System-Apps |
 | `apps/` | System-Apps – ab M4 |
 | `image/` | Reproduzierbarer Image-Build (mmdebstrap) und QEMU-Testskripte |

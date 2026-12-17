@@ -124,6 +124,13 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   schaltet stumm), Helligkeit (Backlight), Akku (nur Anzeige, ≤ 15 % ohne Laden in `danger`).
   Regler: Spur 6 px `surface-sunken`, Füllung `accent`, Knopf als weiße Glasperle 18 px mit Schatten.
   Fehlen alle Backends, steht dort ehrlich „Keine Regler verfügbar“.
+- **Mitteilungen:** `nocta-notifyd` ist der Notification-Daemon (org.freedesktop.Notifications).
+  Toast oben rechts unter der Leiste (360 px, Glas vom Compositor): Icon 32 px, „App · jetzt“
+  in `text-tertiary`, Titel semibold (kritisch in `danger`), Text bis drei Zeilen; mehrere neue
+  Mitteilungen → nur die neueste plus „+N weitere“ in `accent`. Klick schließt (Aktion „default“).
+  Mitteilungszentrum (`nocta-notifications`, Klick auf die Uhr): oben mittig, Kopf „Mitteilungen“,
+  Schalter „Nicht stören“ (Spur 36×20, Knopf mit Mond), Pille „Alle löschen“, Verlauf (max. 50).
+  „Nicht stören“ unterdrückt Toasts außer kritischen; der Verlauf läuft weiter.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit
