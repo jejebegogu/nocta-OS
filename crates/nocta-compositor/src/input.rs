@@ -136,11 +136,53 @@ impl Nocta {
             .cloned()
     }
 
+    /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
+    fn resize_edge_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(smithay::desktop::Window, u32)> {
+        if self.space.element_under(pos).is_some() || self.titlebar_under(pos).is_some() {
+            return None;
+        }
+        self.space
+            .elements()
+            .rev()
+            .filter(|w| WindowData::get(w).placed.get())
+            .find_map(|w| {
+                let loc = self.space.element_location(w)?;
+                let e = decorations::resize_edges_at(loc, w.geometry().size, pos);
+                (e != 0).then(|| (w.clone(), e))
+            })
+    }
+
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            const BTN_LEFT: u32 = 0x110;
+            if button == BTN_LEFT {
+                if let Some((window, edges)) = self.resize_edge_under(pos) {
+                    self.focus_window(&window, serial);
+                    pointer.button(
+                        self,
+                        &ButtonEvent {
+                            button,
+                            state,
+                            serial,
+                            time,
+                        },
+                    );
+                    pointer.frame(self);
+                    let start = GrabStartData {
+                        focus: None,
+                        button,
+                        location: pos,
+                    };
+                    crate::grabs::start_resize(self, &pointer, window, edges, start, serial);
+                    return;
+                }
+            }
             if let Some(window) = self.titlebar_under(pos) {
                 // Klick auf die Titelleiste: fokussieren und Verschieben starten.
                 self.focus_window(&window, serial);
@@ -154,7 +196,6 @@ impl Nocta {
                     },
                 );
                 pointer.frame(self);
-                const BTN_LEFT: u32 = 0x110;
                 if button == BTN_LEFT {
                     let start = GrabStartData {
                         focus: None,

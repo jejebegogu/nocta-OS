@@ -129,3 +129,70 @@ pub fn elements(
     ));
     out
 }
+
+/// Bestimmt, ob `pos` im Greifbereich einer Fensterkante liegt (außerhalb des Inhalts, innerhalb
+/// von `window.resize-margin` um Rahmen und Titelleiste). Liefert Kanten-Bitmaske (grabs::edge).
+pub fn resize_edges_at(
+    content_loc: Point<i32, Logical>,
+    content_size: Size<i32, Logical>,
+    pos: Point<f64, Logical>,
+) -> u32 {
+    use crate::grabs::edge;
+    let m = tokens().window.resize_margin as f64 + border_width() as f64;
+    let tb = titlebar_rect(content_loc, content_size);
+    let (l, t) = (tb.loc.x as f64, tb.loc.y as f64);
+    let (r, b) = (
+        (content_loc.x + content_size.w) as f64,
+        (content_loc.y + content_size.h) as f64,
+    );
+    if pos.x < l - m || pos.x > r + m || pos.y < t - m || pos.y > b + m {
+        return 0;
+    }
+    if pos.x >= l && pos.x <= r && pos.y >= t && pos.y <= b {
+        return 0; // innerhalb von Titelleiste/Inhalt
+    }
+    let mut e = 0;
+    if pos.x < l {
+        e |= edge::LEFT;
+    } else if pos.x > r {
+        e |= edge::RIGHT;
+    }
+    if pos.y < t {
+        e |= edge::TOP;
+    } else if pos.y > b {
+        e |= edge::BOTTOM;
+    }
+    e
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grabs::edge;
+
+    #[test]
+    fn edge_detection() {
+        let loc = Point::from((100, 100));
+        let size = Size::from((200, 100));
+        let tb = titlebar_height() as f64;
+        assert_eq!(resize_edges_at(loc, size, (150.0, 150.0).into()), 0);
+        assert_eq!(resize_edges_at(loc, size, (97.0, 150.0).into()), edge::LEFT);
+        assert_eq!(
+            resize_edges_at(loc, size, (303.0, 150.0).into()),
+            edge::RIGHT
+        );
+        assert_eq!(
+            resize_edges_at(loc, size, (150.0, 203.0).into()),
+            edge::BOTTOM
+        );
+        assert_eq!(
+            resize_edges_at(loc, size, (150.0, 100.0 - tb - 3.0).into()),
+            edge::TOP
+        );
+        assert_eq!(
+            resize_edges_at(loc, size, (303.0, 203.0).into()),
+            edge::BOTTOM | edge::RIGHT
+        );
+        assert_eq!(resize_edges_at(loc, size, (400.0, 150.0).into()), 0);
+    }
+}

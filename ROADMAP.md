@@ -17,7 +17,8 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [ ] udev/DRM-Backend (echte Hardware)
 - [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
 - [x] Platzierung, Fokus, Verschieben, Maximieren
-- [ ] Größe ändern, Snapping
+- [x] Größe ändern (Kanten/Ecken, xdg resize_request)
+- [ ] Snapping an Bildschirmhälften
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [ ] Fenster-Knöpfe, Titeltext
 - [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)

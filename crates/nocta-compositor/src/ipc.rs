@@ -111,6 +111,28 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Err(e) => json!({"ok": false, "error": e}),
             }
         }
+        // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.
+        Some("pointer") => {
+            use smithay::backend::input::ButtonState;
+            let time = state.start_time.elapsed().as_millis() as u32;
+            if let (Some(x), Some(y)) = (
+                req.get("x").and_then(Value::as_f64),
+                req.get("y").and_then(Value::as_f64),
+            ) {
+                state.pointer_moved((x, y).into(), time);
+            }
+            const BTN_LEFT: u32 = 0x110;
+            match req.get("button").and_then(Value::as_str) {
+                Some("press") => state.pointer_button(BTN_LEFT, ButtonState::Pressed, time),
+                Some("release") => state.pointer_button(BTN_LEFT, ButtonState::Released, time),
+                Some(other) => {
+                    return json!({"ok": false, "error": format!("unbekannte Taste: {other}")})
+                }
+                None => {}
+            }
+            let _ = state.display_handle.flush_clients();
+            json!({"ok": true})
+        }
         Some("quit") => {
             state.loop_signal.stop();
             json!({"ok": true})

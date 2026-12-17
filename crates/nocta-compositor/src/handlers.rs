@@ -46,6 +46,7 @@ impl CompositorHandler for Nocta {
             }
         }
         self.handle_xdg_commit(surface);
+        crate::grabs::handle_resize_commit(self, surface);
         self.needs_redraw = true;
     }
 }
@@ -133,6 +134,36 @@ impl XdgShellHandler for Nocta {
             return;
         }
         crate::grabs::start_move(self, &pointer, window, start, serial);
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        let Some(seat) = Seat::<Nocta>::from_resource(&seat) else {
+            return;
+        };
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
+            return;
+        };
+        let pointer = seat.get_pointer().unwrap();
+        if !pointer.has_grab(serial) {
+            return;
+        }
+        let Some(start) = pointer.grab_start_data() else {
+            return;
+        };
+        if !start
+            .focus
+            .as_ref()
+            .is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id()))
+        {
+            return;
+        }
+        crate::grabs::start_resize(self, &pointer, window, edges as u32, start, serial);
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
