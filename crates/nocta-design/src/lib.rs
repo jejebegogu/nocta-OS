@@ -138,6 +138,12 @@ pub struct Window {
     pub control_height: u32,
     pub glass_tint: f32,
     pub resize_margin: u32,
+    /// Breite der gewölbten Glaskante in px.
+    pub bevel: u32,
+    /// Maximaler Versatz des Hintergrunds an der Glaskante in px (Lichtbrechung).
+    pub refraction: f32,
+    /// Stärke der Mattglas-Körnung in 8-Bit-Stufen.
+    pub grain: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -297,6 +303,12 @@ impl Tokens {
         }
         if !(0.0..=1.0).contains(&self.window.glass_tint) {
             return Err(TokenError("window.glass-tint muss in [0,1] liegen".into()));
+        }
+        if self.window.refraction < 0.0 || self.window.refraction > self.window.bevel as f32 {
+            return Err(TokenError("window.refraction muss in [0, window.bevel] liegen".into()));
+        }
+        if !(0.0..=24.0).contains(&self.window.grain) {
+            return Err(TokenError("window.grain muss in [0,24] liegen".into()));
         }
         Ok(())
     }

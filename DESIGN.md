@@ -86,12 +86,19 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
 - **Schalter:** Spur 36×20, Knopf 16; an = `accent`.
 - **Menü:** `surface-raised`, Radius `md`+2, Einträge 28 px hoch, Hover = `state-hover`.
 - **Dialog:** max. 480 px breit, Titel `size-title`, Aktionen rechts unten, primäre Aktion außen rechts.
-- **Fenster:** eine durchgehende Glasscheibe (Radius `lg`) aus Titelleiste und Körper.
+- **Fenster:** eine durchgehende Glasscheibe (Radius `lg`) aus Titelleiste und Körper – gleiche
+  Tönung, **keine Trennlinie** zwischen Titelleiste und Inhalt (wirkt sonst wie ein Kasten mit Deckel).
   Titel **linksbündig**, aktives Fenster mit leuchtendem Lagunen-Punkt (`accent`) davor.
-  Rechts eine **Pill-Steuerkapsel** (Segmente `window.control-width` × `window.control-height`)
-  aus dichterem Glas mit Rim; Symbole (1,75 px, runde Enden) immer sichtbar.
-  Hover: Schließen `danger` (Koralle) mit `text-on-danger`, Maximieren `accent` mit `text-on-accent`.
-  Minimieren folgt mit Dock/Taskleiste (KI-COMP-002).
+  Rechts drei **freistehende Glyphen** Minimieren · Maximieren · Schließen (1,5 px, runde Enden,
+  Raster `window.control-width` × `window.control-height`), ohne Kapsel. Unter dem Zeiger hebt
+  sich eine kleine Glaspille mit Lichtkante ab; Schließen-Hover ist `danger` (Koralle) mit `text-on-danger`.
+- **Glaskante:** Die äußeren `window.bevel` px sind gewölbt: Der Hintergrund wird dort bis
+  `window.refraction` px nach außen versetzt gelesen (Lichtbrechung wie bei dickem Glas), zur
+  Lichtquelle oben links gewandte Kanten werden heller, abgewandte dunkler (glass.rs `refract`).
+- **Mattglas-Körnung** `window.grain` liegt über jeder Glasfläche, damit Glas auch über glattem
+  Grund als Material erkennbar ist.
+- Apps legen keinen eigenen Schleier über das Glas (foot: `alpha=0`), sonst entsteht ein Band
+  zwischen Titelleiste und Inhalt.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

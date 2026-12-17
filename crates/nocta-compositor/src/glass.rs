@@ -114,6 +114,76 @@ pub fn frost(scene: &Scene, x: i32, y: i32, w: i32, h: i32, radius: i32, saturat
     out
 }
 
+/// Gewölbte Glaskante: Lichtbrechung und Lichtführung an der Kante eines abgerundeten Rechtecks.
+///
+/// `src` ist der weichgezeichnete Hintergrund mit `margin` px Rand rundum (Größe
+/// (w+2·margin)×(h+2·margin), ARGB8888); das Ergebnis hat die Größe w×h.
+/// Innerhalb von `bevel` px zur Kante wird der Hintergrund nach außen versetzt gelesen (bis
+/// `refraction` px, quadratisch zur Kante hin): Wie bei einer dicken Glasscheibe biegt die Kante
+/// das Bild dahinter. Dazu Licht von oben links: zur Lichtquelle gewandte Kanten werden heller,
+/// abgewandte dunkler – so bekommt die Scheibe Volumen statt einer flachen Kontur.
+pub struct Lens {
+    pub radius: f32,
+    pub bevel: f32,
+    pub refraction: f32,
+    /// Helligkeitsänderung (8-Bit-Stufen) der voll beleuchteten Kante.
+    pub light: f32,
+}
+
+/// Abstand zur Kante (innen positiv) und nach außen zeigende Normale eines abgerundeten
+/// Rechtecks [0,w]×[0,h] mit Radius r.
+pub fn rounded_edge(px: f32, py: f32, w: f32, h: f32, r: f32) -> (f32, f32, f32) {
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let (dx, dy) = (px - cx, py - cy);
+    let (qx, qy) = (dx.abs() - (cx - r), dy.abs() - (cy - r));
+    let (sx, sy) = (dx.signum(), dy.signum());
+    if qx > 0.0 && qy > 0.0 {
+        let l = (qx * qx + qy * qy).sqrt().max(1e-4);
+        (r - l, qx / l * sx, qy / l * sy)
+    } else if qx > qy {
+        (r - qx, sx, 0.0)
+    } else {
+        (r - qy, 0.0, sy)
+    }
+}
+
+pub fn refract(src: &[u8], margin: i32, w: i32, h: i32, lens: &Lens) -> Vec<u8> {
+    let (w, h) = (w.max(1), h.max(1));
+    let (sw, sh) = (w + 2 * margin, h + 2 * margin);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let at = |x: i32, y: i32, k: usize| src[((y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) * 4) as usize + k] as f32;
+    let (lx, ly) = (-std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
+    let (wf, hf) = (w as f32, h as f32);
+    for y in 0..h {
+        for x in 0..w {
+            let di = ((y * w + x) * 4) as usize;
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (d, nx, ny) = rounded_edge(px, py, wf, hf, lens.radius);
+            if lens.bevel <= 0.0 || d >= lens.bevel {
+                let si = (((y + margin) * sw + x + margin) * 4) as usize;
+                out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                out[di + 3] = 255;
+                continue;
+            }
+            let t = (1.0 - d.max(0.0) / lens.bevel).clamp(0.0, 1.0);
+            let disp = lens.refraction * t * t;
+            // Bilinear lesen an der nach außen versetzten Stelle
+            let (fx, fy) = (px + nx * disp + margin as f32 - 0.5, py + ny * disp + margin as f32 - 0.5);
+            let (x0, y0) = (fx.floor() as i32, fy.floor() as i32);
+            let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+            let facing = nx * lx + ny * ly; // 1 = zur Lichtquelle gewandt
+            let shade = lens.light * t.powf(1.5) * if facing > 0.0 { facing } else { facing * 0.6 };
+            for k in 0..3 {
+                let top = at(x0, y0, k) * (1.0 - tx) + at(x0 + 1, y0, k) * tx;
+                let bot = at(x0, y0 + 1, k) * (1.0 - tx) + at(x0 + 1, y0 + 1, k) * tx;
+                out[di + k] = (top * (1.0 - ty) + bot * ty + shade).round().clamp(0.0, 255.0) as u8;
+            }
+            out[di + 3] = 255;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +229,32 @@ mod tests {
         assert_eq!(hash(&c), hash(&other));
         other[5] ^= 1;
         assert_ne!(hash(&c), hash(&other));
+    }
+
+    #[test]
+    fn edge_distance_and_normal() {
+        let (d, nx, ny) = rounded_edge(50.0, 1.0, 100.0, 80.0, 10.0);
+        assert!((d - 1.0).abs() < 1e-3 && nx == 0.0 && ny == -1.0);
+        let (d, nx, _) = rounded_edge(97.0, 40.0, 100.0, 80.0, 10.0);
+        assert!((d - 3.0).abs() < 1e-3 && nx == 1.0);
+        let (d, nx, ny) = rounded_edge(3.0, 3.0, 100.0, 80.0, 10.0);
+        assert!(d < 3.0 && nx < 0.0 && ny < 0.0, "Ecke: {d} {nx} {ny}");
+    }
+
+    #[test]
+    fn lens_bends_backdrop_at_edge_and_keeps_center() {
+        // Hintergrund: links von x=margin (außerhalb der Scheibe) rot, sonst blau
+        let (w, h, m) = (120, 80, 10);
+        let (sw, sh) = (w + 2 * m, h + 2 * m);
+        let src: Vec<u8> = (0..sw * sh).flat_map(|i| if i % sw < m { [0u8, 0, 255, 255] } else { [255u8, 0, 0, 255] }).collect();
+        let lens = Lens { radius: 12.0, bevel: 12.0, refraction: 8.0, light: 0.0 };
+        let out = refract(&src, m, w, h, &lens);
+        let red = |x: i32, y: i32| out[((y * w + x) * 4 + 2) as usize];
+        assert!(red(0, 40) > 200, "Kante zeigt Hintergrund von außerhalb (gebrochen)");
+        assert_eq!(red(60, 40), 0, "Mitte unverändert");
+        // Licht: obere Kante heller als untere
+        let lit = refract(&vec![128u8; (sw * sh * 4) as usize], m, w, h, &Lens { light: 40.0, ..lens });
+        let lum = |x: i32, y: i32| lit[((y * w + x) * 4) as usize] as i32;
+        assert!(lum(60, 0) > 140 && lum(60, h - 1) < 128, "{} {}", lum(60, 0), lum(60, h - 1));
     }
 }

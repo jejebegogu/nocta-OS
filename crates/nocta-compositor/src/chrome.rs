@@ -293,6 +293,9 @@ fn glass_fill(raised: bool) -> Color {
 
 /// Rastert die Titelleiste. `backdrop`: weichgezeichneter Szenen-Ausschnitt gleicher Größe
 /// (ARGB8888) – ohne Backdrop wird canvas als Grund genommen.
+///
+/// Titelleiste und Körper sind **eine** Glasscheibe: gleiche Tönung, keine Trennlinie. Die
+/// Knöpfe sind freistehende Glyphen; erst unter dem Zeiger hebt sich eine kleine Glaspille ab.
 pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     let t = tokens();
     let h = t.window.titlebar_height as i32;
@@ -302,141 +305,94 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     let r = window_radius(key.maximized);
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [r, r, 0.0, 0.0]) else { return to_argb8888(&pm) };
 
-    // 1. Glas: Szene dahinter (weichgezeichnet, gesättigt) + Tönung
+    // 1. Glas: Szene dahinter (weichgezeichnet, gebrochen, gesättigt) + Tönung wie der Körper
     fill_backdrop(&mut pm, &shape, backdrop);
-    pm.fill_path(&shape, &paint(glass_fill(key.active)), FillRule::Winding, Transform::identity(), None);
-    grain(&mut pm, 3.0);
-    // 2. Glanzlicht oben links (glass-sheen, radial) – Licht fällt von links oben ins Glas
+    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
+    grain(&mut pm, t.window.grain);
+    // 2. Glanzlicht oben links (glass-sheen, radial)
     let mut sheen_mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
     sheen_mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
     if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
         pm.fill_rect(
             rect,
-            &radial(wf * 0.18, 0.0, wf * 0.35, with_alpha(t.color("sheen"), 0.55)),
+            &radial(wf * 0.15, 0.0, wf * 0.3, with_alpha(t.color("sheen"), if key.active { 0.5 } else { 0.25 })),
             Transform::identity(),
             Some(&sheen_mask),
         );
     }
-    // 3. Glaskörper: helle Oberkante (inset 0 1px glass-edge)
+
+    // 4. Fensterknöpfe: Glyphen ohne Kapsel; Hover = Glaspille (Schließen: Koralle)
+    let (segs, cy0, cy1) = capsule(w);
+    let kx0 = segs[0].1;
     let mut stroke = Stroke::default();
     stroke.width = 1.0;
-    if let Some(edge) = rounded_rect(0.5, 0.5, wf - 1.0, hf, [r, r, 0.0, 0.0]) {
-        pm.stroke_path(
-            &edge,
-            &vgradient(0.0, hf * 0.7, t.color("edge-light"), with_alpha(t.color("edge-light"), 0.0)),
-            &stroke,
-            Transform::identity(),
-            None,
-        );
-    }
-    // 4. Haarlinie zum Körper
-    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, hf - 1.0, wf, 1.0) {
-        pm.fill_rect(rect, &paint(t.color("divider")), Transform::identity(), None);
-    }
-
-    // 5. Steuerkapsel: Pill aus dichterem Glas mit Glaskörper (Oberkante hell, Bauch dunkel)
-    let (segs, cy0, cy1) = capsule(w);
-    let (kx0, kx1) = (segs[0].1, segs[2].2);
-    let ch = cy1 - cy0;
-    let kr = ch / 2.0;
-    if let Some(cap) = rounded_rect(kx0, cy0, kx1 - kx0, ch, [kr; 4]) {
-        // Ebene 1: kurzer Schatten darunter
-        if let Some(sh) = rounded_rect(kx0, cy0 + 1.0, kx1 - kx0, ch, [kr; 4]) {
-            pm.fill_path(&sh, &paint(with_alpha(Color { r: 0, g: 0, b: 0, a: 255 }, 0.14)), FillRule::Winding, Transform::identity(), None);
+    for (b, x0, x1) in segs {
+        if key.hover != Some(b) {
+            continue;
         }
-        pm.fill_path(&cap, &paint(with_alpha(t.color("surface-raised"), 1.0)), FillRule::Winding, Transform::identity(), None);
-        pm.fill_path(
-            &cap,
-            &vgradient(cy0, cy1, with_alpha(t.color("sheen"), 0.6), with_alpha(t.color("belly"), 0.5)),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        for (b, x0, x1) in segs {
-            if key.hover == Some(b) {
-                let rr = match b {
-                    Button::Minimize => [kr, 0.0, 0.0, kr],
-                    Button::Maximize => [0.0; 4],
-                    Button::Close => [0.0, kr, kr, 0.0],
-                };
-                if let Some(seg) = rounded_rect(x0, cy0, x1 - x0, ch, rr) {
-                    let p = match b {
-                        Button::Close => vgradient(cy0, cy1, lighten(t.color("danger"), 0.18), darken(t.color("danger"), 0.08)),
-                        _ => paint(t.color("state-hover")),
-                    };
-                    pm.fill_path(&seg, &p, FillRule::Winding, Transform::identity(), None);
-                }
-            }
-        }
-        // Lichtkante der Kapsel: oben-links hell, unten-rechts hell, Mitte frei (Liquid Glass)
-        if let Some(edge) = rounded_rect(kx0 + 0.5, cy0 + 0.5, kx1 - kx0 - 1.0, ch - 1.0, [kr - 0.5; 4]) {
+        let (px0, px1) = (x0 + 1.0, x1 - 1.0);
+        let pr = (cy1 - cy0) / 2.0;
+        let Some(pill) = rounded_rect(px0, cy0, px1 - px0, cy1 - cy0, [pr; 4]) else { continue };
+        let fill = match b {
+            Button::Close => vgradient(cy0, cy1, lighten(t.color("danger"), 0.15), darken(t.color("danger"), 0.06)),
+            _ => vgradient(cy0, cy1, with_alpha(t.color("sheen"), 0.9), t.color("state-hover")),
+        };
+        pm.fill_path(&pill, &fill, FillRule::Winding, Transform::identity(), None);
+        if let Some(edge) = rounded_rect(px0 + 0.5, cy0 + 0.5, px1 - px0 - 1.0, cy1 - cy0 - 1.0, [pr - 0.5; 4]) {
             let e = t.color("edge-light");
-            let clear = with_alpha(e, 0.0);
-            pm.stroke_path(
-                &edge,
-                &gradient((kx0, cy0), (kx1, cy1), &[(0.0, e), (0.38, clear), (0.62, clear), (1.0, with_alpha(e, 0.7))]),
-                &stroke,
-                Transform::identity(),
-                None,
-            );
+            pm.stroke_path(&edge, &vgradient(cy0, cy1, e, with_alpha(e, 0.1)), &stroke, Transform::identity(), None);
         }
-        let (gy, gh) = ((cy0 + 5.0).round(), (ch - 10.0).round());
-        for i in 0..2 {
-            let mid = segs[i].2.round();
-            let next_hover = key.hover == Some(segs[i].0) || key.hover == Some(segs[i + 1].0);
-            if let (Some(a), false) = (tiny_skia::Rect::from_xywh(mid, gy, 1.0, gh), next_hover) {
-                pm.fill_rect(a, &paint(t.color("divider")), Transform::identity(), None);
+    }
+    let mut sym = Stroke::default();
+    sym.width = 1.5;
+    sym.line_cap = tiny_skia::LineCap::Round;
+    sym.line_join = tiny_skia::LineJoin::Round;
+    for (b, x0, x1) in segs {
+        let (cx, cy) = (((x0 + x1) / 2.0).round(), ((cy0 + cy1) / 2.0).round());
+        let s = 3.5;
+        let color = match (key.hover == Some(b), b) {
+            (true, Button::Close) => t.color("text-on-danger"),
+            (true, _) => t.color("text-primary"),
+            _ if key.active => t.color("text-secondary"),
+            _ => t.color("text-tertiary"),
+        };
+        let mut pb = PathBuilder::new();
+        match b {
+            Button::Close => {
+                pb.move_to(cx - s, cy - s);
+                pb.line_to(cx + s, cy + s);
+                pb.move_to(cx + s, cy - s);
+                pb.line_to(cx - s, cy + s);
+            }
+            Button::Minimize => {
+                pb.move_to(cx - s, cy);
+                pb.line_to(cx + s, cy);
+            }
+            Button::Maximize if key.maximized => {
+                // „Wiederherstellen“: Pfeile nach innen
+                pb.move_to(cx - s, cy - 0.5);
+                pb.line_to(cx - 0.5, cy - 0.5);
+                pb.line_to(cx - 0.5, cy - s);
+                pb.move_to(cx + s, cy + 0.5);
+                pb.line_to(cx + 0.5, cy + 0.5);
+                pb.line_to(cx + 0.5, cy + s);
+            }
+            Button::Maximize => {
+                // „Maximieren“: zwei diagonale Ecken nach außen
+                pb.move_to(cx - s, cy - 0.5);
+                pb.line_to(cx - s, cy - s);
+                pb.line_to(cx - 0.5, cy - s);
+                pb.move_to(cx + s, cy + 0.5);
+                pb.line_to(cx + s, cy + s);
+                pb.line_to(cx + 0.5, cy + s);
             }
         }
-        // Symbole: immer sichtbar; auf farbigem Hover in on-Farbe
-        let mut sym = Stroke::default();
-        sym.width = 1.4;
-        sym.line_cap = tiny_skia::LineCap::Round;
-        sym.line_join = tiny_skia::LineJoin::Round;
-        for (b, x0, x1) in segs {
-            let (cx, cy) = ((x0 + x1) / 2.0, (cy0 + cy1) / 2.0);
-            let s = 3.0;
-            let color = match (key.hover == Some(b), b) {
-                (true, Button::Close) => t.color("text-on-danger"),
-                (true, _) => t.color("text-primary"),
-                _ if key.active => t.color("text-secondary"),
-                _ => t.color("text-tertiary"),
-            };
-            let mut pb = PathBuilder::new();
-            match b {
-                Button::Close => {
-                    pb.move_to(cx - s, cy - s);
-                    pb.line_to(cx + s, cy + s);
-                    pb.move_to(cx + s, cy - s);
-                    pb.line_to(cx - s, cy + s);
-                }
-                Button::Minimize => {
-                    pb.move_to(cx - s - 0.5, cy + 0.5);
-                    pb.line_to(cx + s + 0.5, cy + 0.5);
-                }
-                Button::Maximize if key.maximized => {
-                    // „Wiederherstellen“: zwei versetzte, gerundete Quadrate
-                    if let Some(p) = rounded_rect(cx - s, cy - s + 2.0, 2.0 * s - 2.0, 2.0 * s - 2.0, [1.5; 4]) {
-                        pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
-                    }
-                    pb.move_to(cx - s + 2.0, cy - s);
-                    pb.line_to(cx + s, cy - s);
-                    pb.line_to(cx + s, cy + s - 2.0);
-                }
-                Button::Maximize => {
-                    // „Maximieren“: ein gerundetes Quadrat
-                    if let Some(p) = rounded_rect(cx - s, cy - s, 2.0 * s, 2.0 * s, [1.5; 4]) {
-                        pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
-                    }
-                }
-            }
-            if let Some(p) = pb.finish() {
-                pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
-            }
+        if let Some(p) = pb.finish() {
+            pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
         }
     }
 
-    // 6. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt
+    // 5. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt
     let pad = t.spacing("md") as f32 + 2.0;
     let mut x0 = pad;
     if key.active {
@@ -484,7 +440,7 @@ pub fn body(w: i32, h: i32, maximized: bool, backdrop: Option<&[u8]>) -> Vec<u8>
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [0.0, 0.0, r, r]) else { return to_argb8888(&pm) };
     fill_backdrop(&mut pm, &shape, backdrop);
     pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
-    grain(&mut pm, 3.0);
+    grain(&mut pm, tokens().window.grain);
     // Bauch: inset 0 -14px 24px -12px belly
     let belly = 14.0f32.min(hf);
     pm.fill_path(

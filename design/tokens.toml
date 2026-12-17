@@ -115,6 +115,11 @@ control-width   = 26   # Segment eines Knopfs in der Steuerkapsel (rechts)
 control-height  = 20   # Höhe der Steuerkapsel
 glass-tint      = 1.0  # Faktor auf die Deckkraft von surface/surface-raised über dem Blur
 resize-margin   = 6
+# Glaskörper (DESIGN.md „Kante bricht Licht“): Breite der gewölbten Glaskante in px,
+# wie weit sie den Hintergrund versetzt (Lichtbrechung) und Körnung des Mattglases (8-Bit-Stufen).
+bevel           = 14
+refraction      = 9.0
+grain           = 6.0
 
 [wallpaper]
 # Standard-Hintergrund „Nocta Glasshaus“: Leuchtflecken auf canvas, die das Glas bricht.

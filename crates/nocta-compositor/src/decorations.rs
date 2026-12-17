@@ -173,7 +173,25 @@ where
     let mut cache = data.glass.borrow_mut();
     let ck = (key.clone(), size.h, (pos.x << 16) ^ pos.y);
     if cache.as_ref().is_none_or(|c| c.key != ck) {
-        let frosted = crate::glass::frost(scene, pos.x, pos.y, size.w, full_h, t.blur.radius_window as i32, t.blur.saturation);
+        // Weichzeichnen mit Rand, damit die gewölbte Kante Hintergrund von außerhalb brechen kann
+        let r = chrome::window_radius(maximized);
+        let m = if maximized { 0 } else { t.window.refraction.ceil() as i32 + 1 };
+        let padded = crate::glass::frost(
+            scene,
+            pos.x - m,
+            pos.y - m,
+            size.w + 2 * m,
+            full_h + 2 * m,
+            t.blur.radius_window as i32,
+            t.blur.saturation,
+        );
+        let lens = crate::glass::Lens {
+            radius: r,
+            bevel: if maximized { 0.0 } else { t.window.bevel as f32 },
+            refraction: t.window.refraction,
+            light: if active { 56.0 } else { 34.0 },
+        };
+        let frosted = crate::glass::refract(&padded, m, size.w, full_h, &lens);
         let row = (size.w * 4) as usize;
         let split = (tb.size.h as usize) * row;
         let tpx = chrome::titlebar(&key, Some(&frosted[..split]));
