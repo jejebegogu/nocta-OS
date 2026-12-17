@@ -59,7 +59,7 @@ if [[ "$MODE" == "--test" ]]; then
         sleep 2
     done
     echo "Boot-Test fehlgeschlagen. Letzte Konsolenzeilen:" >&2
-    tail -50 "$LOG" >&2
+    tail -80 "$LOG" >&2
     exit 1
 fi
 exec qemu-system-x86_64 "${COMMON[@]}" -device virtio-vga-gl -display gtk,gl=on -device virtio-keyboard -device virtio-tablet
