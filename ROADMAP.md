@@ -30,6 +30,8 @@ Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigu
 Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 
 ## M4 – System-Apps (2028)
+- [ ] fish als Standard-Shell mit Nocta-Farbschema und Prompt (vorgezogen möglich, sobald das Image steht – D-013)
+- [ ] Nocta-Terminal mit Token-Farbschema
 Einstellungen → Terminal → Dateimanager → Software-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
 

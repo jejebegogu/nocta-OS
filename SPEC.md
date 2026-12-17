@@ -49,6 +49,11 @@ Application Launcher, Kontrollzentrum, Benachrichtigungszentrum, Sperrbildschirm
 Anmeldeoberfläche, Installationsassistent, Systemwiederherstellung.
 Bestehende Backends erlaubt, sichtbare Oberfläche folgt eigener Designsprache.
 
+**Terminal (Ergänzung 2026-12-17, Auftraggeber):** Bedienung im Stil von *fish*:
+Syntaxhervorhebung während der Eingabe, Autovorschläge, übersichtliche farbige Ausgabe.
+Umsetzung: `fish` als Standard-Shell (Debian-Paket) im eigenen Nocta-Terminal mit Farbschema
+aus den Design-Tokens (siehe D-013).
+
 ## 6. Benutzerfreundlichkeit und Performance
 Bedienbar ohne Linux-/Terminalkenntnisse; einfache App-Installation; verständliche
 Einstellungen und Fehlermeldungen; grafische Verwaltung; wenig manuelle Konfiguration;

@@ -81,3 +81,13 @@ Installer-Meilenstein geprüft.
 ## D-012 · 2026-12-17 · angenommen · Design-Tokens als einzige Quelle der Wahrheit
 `design/tokens.toml` → generiert Rust-Konstanten (Compositor) und QML-Singleton (Shell/Apps).
 So bleiben Farben, Radien, Schatten und Animationszeiten überall identisch.
+
+## D-013 · 2026-12-17 · angenommen · Standard-Shell: fish, eigenes Terminal mit Token-Farbschema
+Wunsch des Auftraggebers: Terminal „wie fish“ mit farbiger Syntax. fish liefert Syntaxhervorhebung,
+Autovorschläge und Tab-Vervollständigung ohne Konfiguration und ist in Debian enthalten.
+Neu entwickeln wäre unnötig (SPEC §1). Nocta liefert:
+- `fish` als Standard-Login-Shell für neue Benutzer (bash bleibt für Skripte `/bin/sh`-kompatibel installiert).
+- Eine Nocta-fish-Konfiguration (`/etc/fish/conf.d/nocta.fish`): Farben aus `design/tokens.toml`
+  (`fish_color_command` = accent, Fehler = danger, Strings = success …), eigener Prompt.
+- Ein 16-Farben-ANSI-Schema aus den Tokens, das das Nocta-Terminal und fish gemeinsam nutzen.
+- Eigene Terminal-App (Qt/QML, Terminal-Emulation über eine Bibliothek, z. B. libvterm) – M4.
