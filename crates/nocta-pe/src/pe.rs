@@ -52,19 +52,13 @@ impl<'a> Bytes<'a> {
         self.0.get(off).copied()
     }
     pub fn u16(&self, off: usize) -> Option<u16> {
-        Some(u16::from_le_bytes(
-            self.0.get(off..off.checked_add(2)?)?.try_into().ok()?,
-        ))
+        Some(u16::from_le_bytes(self.0.get(off..off.checked_add(2)?)?.try_into().ok()?))
     }
     pub fn u32(&self, off: usize) -> Option<u32> {
-        Some(u32::from_le_bytes(
-            self.0.get(off..off.checked_add(4)?)?.try_into().ok()?,
-        ))
+        Some(u32::from_le_bytes(self.0.get(off..off.checked_add(4)?)?.try_into().ok()?))
     }
     pub fn u64(&self, off: usize) -> Option<u64> {
-        Some(u64::from_le_bytes(
-            self.0.get(off..off.checked_add(8)?)?.try_into().ok()?,
-        ))
+        Some(u64::from_le_bytes(self.0.get(off..off.checked_add(8)?)?.try_into().ok()?))
     }
     /// Nullterminierter ASCII-String ab `off`.
     pub fn cstr(&self, off: usize) -> Option<&'a str> {
@@ -187,14 +181,10 @@ impl<'a> PeFile<'a> {
         let opt = coff + 20;
         let magic = b.u16(opt).ok_or(PeError::Truncated("Optional Header"))?;
         if magic != PE32PLUS_MAGIC {
-            return Err(PeError::Unsupported(format!(
-                "Optional-Header-Magic 0x{magic:x} (nur PE32+ / 64 Bit wird unterstützt)"
-            )));
+            return Err(PeError::Unsupported(format!("Optional-Header-Magic 0x{magic:x} (nur PE32+ / 64 Bit wird unterstützt)")));
         }
         if machine != IMAGE_FILE_MACHINE_AMD64 {
-            return Err(PeError::Unsupported(format!(
-                "Maschinentyp 0x{machine:x} (nur x86-64)"
-            )));
+            return Err(PeError::Unsupported(format!("Maschinentyp 0x{machine:x} (nur x86-64)")));
         }
         let t = PeError::Truncated("Optional Header");
         let entry_rva = b.u32(opt + 16).ok_or(t.clone())?;
@@ -214,16 +204,11 @@ impl<'a> PeFile<'a> {
         let dirs = (0..ndirs)
             .map(|i| {
                 let o = opt + 112 + i * 8;
-                Ok(DataDirectory {
-                    rva: b.u32(o).ok_or(t.clone())?,
-                    size: b.u32(o + 4).ok_or(t.clone())?,
-                })
+                Ok(DataDirectory { rva: b.u32(o).ok_or(t.clone())?, size: b.u32(o + 4).ok_or(t.clone())? })
             })
             .collect::<Result<Vec<_>, PeError>>()?;
         if section_alignment == 0 || !section_alignment.is_power_of_two() {
-            return Err(PeError::Unsupported(format!(
-                "SectionAlignment {section_alignment}"
-            )));
+            return Err(PeError::Unsupported(format!("SectionAlignment {section_alignment}")));
         }
         let sec_off = opt + opt_size;
         let mut sections = Vec::with_capacity(nsections);
@@ -308,18 +293,13 @@ impl<'a> PeFile<'a> {
             if ilt == 0 && name_rva == 0 && iat == 0 {
                 break;
             }
-            let dll = b
-                .cstr(self.at(name_rva)?)
-                .ok_or(PeError::BadRva(name_rva))?
-                .to_string();
+            let dll = b.cstr(self.at(name_rva)?).ok_or(PeError::BadRva(name_rva))?.to_string();
             // Manche Linker lassen die ILT weg; dann steht die Information in der IAT.
             let lookup = if ilt != 0 { ilt } else { iat };
             let mut entries = Vec::new();
             let mut i = 0u32;
             loop {
-                let thunk = b
-                    .u64(self.at(lookup + i * 8)?)
-                    .ok_or(PeError::Truncated("Thunk"))?;
+                let thunk = b.u64(self.at(lookup + i * 8)?).ok_or(PeError::Truncated("Thunk"))?;
                 if thunk == 0 {
                     break;
                 }
@@ -329,16 +309,10 @@ impl<'a> PeFile<'a> {
                     let hn = self.at(thunk as u32)?;
                     ImportName::Name {
                         hint: b.u16(hn).ok_or(PeError::Truncated("Hint"))?,
-                        name: b
-                            .cstr(hn + 2)
-                            .ok_or(PeError::BadRva(thunk as u32))?
-                            .to_string(),
+                        name: b.cstr(hn + 2).ok_or(PeError::BadRva(thunk as u32))?.to_string(),
                     }
                 };
-                entries.push(ImportEntry {
-                    name,
-                    iat_rva: iat + i * 8,
-                });
+                entries.push(ImportEntry { name, iat_rva: iat + i * 8 });
                 i += 1;
             }
             out.push(ImportDll { dll, entries });
@@ -366,10 +340,7 @@ impl<'a> PeFile<'a> {
             }
             for e in (off + 8..off + size).step_by(2) {
                 let v = b.u16(e).ok_or(PeError::Truncated("Reloc-Eintrag"))?;
-                out.push(Relocation {
-                    rva: page + (v & 0xfff) as u32,
-                    kind: (v >> 12) as u8,
-                });
+                out.push(Relocation { rva: page + (v & 0xfff) as u32, kind: (v >> 12) as u8 });
             }
             off += size;
         }
@@ -410,9 +381,7 @@ impl<'a> PeFile<'a> {
         let ords = b.u32(o + 36).ok_or(t)?;
         let mut out: Vec<Export> = Vec::with_capacity(nfuncs as usize);
         for i in 0..nfuncs {
-            let rva = b
-                .u32(self.at(funcs + i * 4)?)
-                .ok_or(PeError::Truncated("Exportadresse"))?;
+            let rva = b.u32(self.at(funcs + i * 4)?).ok_or(PeError::Truncated("Exportadresse"))?;
             if rva == 0 {
                 continue;
             }
@@ -421,23 +390,12 @@ impl<'a> PeFile<'a> {
             } else {
                 ExportTarget::Rva(rva)
             };
-            out.push(Export {
-                name: None,
-                ordinal: (base + i) as u16,
-                target,
-            });
+            out.push(Export { name: None, ordinal: (base + i) as u16, target });
         }
         for i in 0..nnames {
-            let name_rva = b
-                .u32(self.at(names + i * 4)?)
-                .ok_or(PeError::Truncated("Exportname"))?;
-            let idx = b
-                .u16(self.at(ords + i * 2)?)
-                .ok_or(PeError::Truncated("Exportordinal"))?;
-            let name = b
-                .cstr(self.at(name_rva)?)
-                .ok_or(PeError::BadRva(name_rva))?
-                .to_string();
+            let name_rva = b.u32(self.at(names + i * 4)?).ok_or(PeError::Truncated("Exportname"))?;
+            let idx = b.u16(self.at(ords + i * 2)?).ok_or(PeError::Truncated("Exportordinal"))?;
+            let name = b.cstr(self.at(name_rva)?).ok_or(PeError::BadRva(name_rva))?.to_string();
             let ord = (base + idx as u32) as u16;
             if let Some(e) = out.iter_mut().find(|e| e.ordinal == ord) {
                 e.name = Some(name);
@@ -453,18 +411,12 @@ mod tests {
 
     #[test]
     fn rejects_non_pe() {
-        assert_eq!(
-            PeFile::parse(b"hello").unwrap_err(),
-            PeError::BadMagic("MZ-Signatur fehlt")
-        );
+        assert_eq!(PeFile::parse(b"hello").unwrap_err(), PeError::BadMagic("MZ-Signatur fehlt"));
         let mut mz = vec![0u8; 0x100];
         mz[0] = b'M';
         mz[1] = b'Z';
         mz[0x3c] = 0x80;
-        assert_eq!(
-            PeFile::parse(&mz).unwrap_err(),
-            PeError::BadMagic("PE-Signatur fehlt")
-        );
+        assert_eq!(PeFile::parse(&mz).unwrap_err(), PeError::BadMagic("PE-Signatur fehlt"));
     }
 
     #[test]

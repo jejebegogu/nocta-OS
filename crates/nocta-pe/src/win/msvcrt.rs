@@ -34,11 +34,7 @@ fn write_all(fd: i32, mut b: &[u8]) -> bool {
             if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
-            set_errno(
-                std::io::Error::last_os_error()
-                    .raw_os_error()
-                    .unwrap_or(libc::EIO),
-            );
+            set_errno(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
             return false;
         }
         b = &b[n as usize..];
@@ -245,9 +241,7 @@ extern "win64" fn signal(sig: i32, handler: usize) -> usize {
 /// `__C_specific_handler` wird nur beim Abwickeln einer Ausnahme aufgerufen. Da SEH noch nicht
 /// implementiert ist (W5), wird das klar gemeldet statt still falsch zu laufen.
 extern "win64" fn __C_specific_handler() -> ! {
-    eprintln!(
-        "nocta-pe: strukturierte Ausnahmebehandlung (SEH) ist noch nicht implementiert – Abbruch."
-    );
+    eprintln!("nocta-pe: strukturierte Ausnahmebehandlung (SEH) ist noch nicht implementiert – Abbruch.");
     std::process::exit(127)
 }
 
@@ -408,12 +402,7 @@ unsafe extern "win64" fn vprintf(fmt: *const u8, va: *const u64) -> i32 {
         -1
     }
 }
-unsafe extern "win64" fn vsnprintf_impl(
-    buf: *mut u8,
-    cap: usize,
-    fmt: *const u8,
-    va: *const u64,
-) -> i32 {
+unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     if cap > 0 && !buf.is_null() {
         let n = out.len().min(cap - 1);
@@ -423,12 +412,7 @@ unsafe extern "win64" fn vsnprintf_impl(
     out.len() as i32
 }
 /// msvcrt-`_vsnprintf`: liefert -1, wenn der Puffer nicht reicht, und terminiert dann nicht.
-unsafe extern "win64" fn _vsnprintf(
-    buf: *mut u8,
-    cap: usize,
-    fmt: *const u8,
-    va: *const u64,
-) -> i32 {
+unsafe extern "win64" fn _vsnprintf(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     let n = out.len().min(cap);
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);

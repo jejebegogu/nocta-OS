@@ -74,19 +74,11 @@ extern "win64" fn GetCurrentThread() -> usize {
 }
 
 extern "win64" fn GetCommandLineA() -> *const u8 {
-    COMMAND_LINE
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map_or(b"\0".as_ptr(), |c| c.0.as_ptr())
+    COMMAND_LINE.lock().unwrap().as_ref().map_or(b"\0".as_ptr(), |c| c.0.as_ptr())
 }
 extern "win64" fn GetCommandLineW() -> *const u16 {
     static EMPTY: [u16; 1] = [0];
-    COMMAND_LINE
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map_or(EMPTY.as_ptr(), |c| c.1.as_ptr())
+    COMMAND_LINE.lock().unwrap().as_ref().map_or(EMPTY.as_ptr(), |c| c.1.as_ptr())
 }
 
 extern "win64" fn GetModuleHandleA(name: *const u8) -> usize {
@@ -98,11 +90,7 @@ extern "win64" fn GetModuleHandleA(name: *const u8) -> usize {
     0
 }
 extern "win64" fn GetModuleHandleW(name: *const u16) -> usize {
-    GetModuleHandleA(if name.is_null() {
-        std::ptr::null()
-    } else {
-        1 as *const u8
-    })
+    GetModuleHandleA(if name.is_null() { std::ptr::null() } else { 1 as *const u8 })
 }
 
 // ---- Fehler ----------------------------------------------------------------------------
@@ -128,13 +116,7 @@ extern "win64" fn GetStdHandle(which: u32) -> usize {
     }
 }
 
-unsafe extern "win64" fn WriteFile(
-    h: usize,
-    buf: *const u8,
-    len: u32,
-    written: *mut u32,
-    overlapped: usize,
-) -> Bool {
+unsafe extern "win64" fn WriteFile(h: usize, buf: *const u8, len: u32, written: *mut u32, overlapped: usize) -> Bool {
     if overlapped != 0 {
         teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone E/A noch nicht unterstützt
         return FALSE;
@@ -164,13 +146,7 @@ unsafe extern "win64" fn WriteFile(
     TRUE
 }
 
-unsafe extern "win64" fn ReadFile(
-    h: usize,
-    buf: *mut u8,
-    len: u32,
-    read: *mut u32,
-    overlapped: usize,
-) -> Bool {
+unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u32, overlapped: usize) -> Bool {
     if overlapped != 0 {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -219,11 +195,7 @@ pub struct MemoryBasicInformation {
     mem_type: u32,
 }
 
-unsafe extern "win64" fn VirtualQuery(
-    addr: usize,
-    info: *mut MemoryBasicInformation,
-    len: usize,
-) -> usize {
+unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryBasicInformation, len: usize) -> usize {
     if info.is_null() || len < std::mem::size_of::<MemoryBasicInformation>() {
         teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
         return 0;
@@ -253,22 +225,13 @@ unsafe extern "win64" fn VirtualProtect(addr: usize, len: usize, new: u32, old: 
             TRUE
         }
         Err(e) => {
-            teb::set_last_error(if e == libc::EINVAL {
-                ERROR_INVALID_PARAMETER
-            } else {
-                errno_to_win(e)
-            });
+            teb::set_last_error(if e == libc::EINVAL { ERROR_INVALID_PARAMETER } else { errno_to_win(e) });
             FALSE
         }
     }
 }
 
-unsafe extern "win64" fn VirtualAlloc(
-    addr: usize,
-    size: usize,
-    alloc_type: u32,
-    protect: u32,
-) -> usize {
+unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize {
     let Some(prot) = mem::win_to_prot(protect) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -287,18 +250,8 @@ unsafe extern "win64" fn VirtualAlloc(
     let p = libc::mmap(
         addr as *mut _,
         len,
-        if alloc_type & mem::MEM_COMMIT != 0 {
-            prot
-        } else {
-            libc::PROT_NONE
-        },
-        libc::MAP_PRIVATE
-            | libc::MAP_ANONYMOUS
-            | if addr != 0 {
-                libc::MAP_FIXED_NOREPLACE
-            } else {
-                0
-            },
+        if alloc_type & mem::MEM_COMMIT != 0 { prot } else { libc::PROT_NONE },
+        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | if addr != 0 { libc::MAP_FIXED_NOREPLACE } else { 0 },
         -1,
         0,
     );
@@ -307,11 +260,7 @@ unsafe extern "win64" fn VirtualAlloc(
         return 0;
     }
     let p = p as usize;
-    let tracked = if alloc_type & mem::MEM_COMMIT != 0 {
-        protect
-    } else {
-        mem::PAGE_NOACCESS
-    };
+    let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
     mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
     p
 }
@@ -355,11 +304,7 @@ unsafe extern "win64" fn GetProcessHeap() -> usize {
     PROCESS_HEAP
 }
 unsafe extern "win64" fn HeapAlloc(_heap: usize, flags: u32, size: usize) -> *mut u8 {
-    let p = if flags & HEAP_ZERO_MEMORY != 0 {
-        libc::calloc(1, size.max(1))
-    } else {
-        libc::malloc(size.max(1))
-    };
+    let p = if flags & HEAP_ZERO_MEMORY != 0 { libc::calloc(1, size.max(1)) } else { libc::malloc(size.max(1)) };
     p as *mut u8
 }
 unsafe extern "win64" fn HeapFree(_heap: usize, _flags: u32, p: *mut u8) -> Bool {
@@ -400,11 +345,7 @@ unsafe extern "win64" fn InitializeCriticalSectionAndSpinCount(cs: *mut usize, _
     InitializeCriticalSection(cs);
     TRUE
 }
-unsafe extern "win64" fn InitializeCriticalSectionEx(
-    cs: *mut usize,
-    _spin: u32,
-    _flags: u32,
-) -> Bool {
+unsafe extern "win64" fn InitializeCriticalSectionEx(cs: *mut usize, _spin: u32, _flags: u32) -> Bool {
     InitializeCriticalSection(cs);
     TRUE
 }
@@ -528,14 +469,7 @@ extern "win64" fn IsDBCSLeadByteEx(_cp: u32, _b: u8) -> Bool {
     FALSE
 }
 
-unsafe extern "win64" fn MultiByteToWideChar(
-    cp: u32,
-    flags: u32,
-    src: *const u8,
-    len: i32,
-    dst: *mut u16,
-    cap: i32,
-) -> i32 {
+unsafe extern "win64" fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, len: i32, dst: *mut u16, cap: i32) -> i32 {
     if !codepage_supported(cp) || src.is_null() || cap < 0 {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -579,11 +513,7 @@ unsafe extern "win64" fn WideCharToMultiByte(
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    let n = if len < 0 {
-        super::wstr_len(src) + 1
-    } else {
-        len as usize
-    };
+    let n = if len < 0 { super::wstr_len(src) + 1 } else { len as usize };
     let units = std::slice::from_raw_parts(src, n);
     let s = String::from_utf16_lossy(units);
     if !used_default.is_null() {

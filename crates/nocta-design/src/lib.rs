@@ -24,19 +24,12 @@ pub struct Color {
 impl Color {
     /// Parst `#RRGGBB` oder `#RRGGBBAA`.
     pub fn parse(s: &str) -> Result<Self, TokenError> {
-        let hex = s
-            .strip_prefix('#')
-            .ok_or_else(|| TokenError(format!("Farbe ohne '#': {s}")))?;
+        let hex = s.strip_prefix('#').ok_or_else(|| TokenError(format!("Farbe ohne '#': {s}")))?;
         if !(hex.len() == 6 || hex.len() == 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(TokenError(format!("ungültige Farbe: {s}")));
         }
         let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
-        Ok(Color {
-            r: byte(0),
-            g: byte(2),
-            b: byte(4),
-            a: if hex.len() == 8 { byte(6) } else { 255 },
-        })
+        Ok(Color { r: byte(0), g: byte(2), b: byte(4), a: if hex.len() == 8 { byte(6) } else { 255 } })
     }
 
     /// Farbe als normalisierte Gleitkommawerte (für Renderer), nicht vormultipliziert.
@@ -48,12 +41,7 @@ impl Color {
     pub fn over(self, bg: Color) -> Color {
         let a = self.a as f32 / 255.0;
         let mix = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
-        Color {
-            r: mix(self.r, bg.r),
-            g: mix(self.g, bg.g),
-            b: mix(self.b, bg.b),
-            a: 255,
-        }
+        Color { r: mix(self.r, bg.r), g: mix(self.g, bg.g), b: mix(self.b, bg.b), a: 255 }
     }
 
     /// Relative Luminanz nach WCAG 2.x.
@@ -223,10 +211,7 @@ impl Tokens {
         let raw: RawTokens = toml::from_str(src).map_err(|e| TokenError(e.to_string()))?;
         let mut colors = BTreeMap::new();
         for (k, v) in &raw.color {
-            colors.insert(
-                k.clone(),
-                Color::parse(v).map_err(|e| TokenError(format!("color.{k}: {e}")))?,
-            );
+            colors.insert(k.clone(), Color::parse(v).map_err(|e| TokenError(format!("color.{k}: {e}")))?);
         }
         for req in REQUIRED_COLORS {
             if !colors.contains_key(*req) {
@@ -261,43 +246,31 @@ impl Tokens {
         let check = |name: &str, min: f64| -> Result<(), TokenError> {
             let c = self.color(name).over(surface).contrast(surface);
             if c < min {
-                return Err(TokenError(format!(
-                    "Kontrast {name} auf surface = {c:.2}, verlangt ≥ {min}"
-                )));
+                return Err(TokenError(format!("Kontrast {name} auf surface = {c:.2}, verlangt ≥ {min}")));
             }
             Ok(())
         };
         check("text-primary", 12.0)?;
         check("text-secondary", 7.0)?;
         check("text-tertiary", 3.0)?;
-        let on_accent = self
-            .color("text-on-accent")
-            .contrast(self.color("accent-pressed").over(surface));
+        let on_accent = self.color("text-on-accent").contrast(self.color("accent-pressed").over(surface));
         if on_accent < 3.0 {
-            return Err(TokenError(format!(
-                "text-on-accent auf accent-pressed: {on_accent:.2} < 3.0"
-            )));
+            return Err(TokenError(format!("text-on-accent auf accent-pressed: {on_accent:.2} < 3.0")));
         }
         for (k, v) in &self.spacing {
             if *v != 2 && v % 4 != 0 {
-                return Err(TokenError(format!(
-                    "spacing.{k}={v} liegt nicht im 4-px-Raster"
-                )));
+                return Err(TokenError(format!("spacing.{k}={v} liegt nicht im 4-px-Raster")));
             }
         }
         let m = &self.motion;
         if !(m.instant < m.fast && m.fast < m.normal && m.normal < m.slow) {
             return Err(TokenError("motion-Dauern müssen streng steigen".into()));
         }
-        for (name, c) in [
-            ("ease-standard", m.ease_standard),
-            ("ease-decelerate", m.ease_decelerate),
-            ("ease-accelerate", m.ease_accelerate),
-        ] {
+        for (name, c) in
+            [("ease-standard", m.ease_standard), ("ease-decelerate", m.ease_decelerate), ("ease-accelerate", m.ease_accelerate)]
+        {
             if !(0.0..=1.0).contains(&c[0]) || !(0.0..=1.0).contains(&c[2]) {
-                return Err(TokenError(format!(
-                    "motion.{name}: x-Kontrollpunkte müssen in [0,1] liegen"
-                )));
+                return Err(TokenError(format!("motion.{name}: x-Kontrollpunkte müssen in [0,1] liegen")));
             }
         }
         Ok(())
@@ -306,24 +279,15 @@ impl Tokens {
     /// Farbe nach Name. Panik bei unbekanntem Namen ist gewollt: Tippfehler im Code sollen
     /// sofort auffallen; Pflichtfarben sind beim Parsen garantiert.
     pub fn color(&self, name: &str) -> Color {
-        *self
-            .colors
-            .get(name)
-            .unwrap_or_else(|| panic!("unbekanntes Farb-Token: {name}"))
+        *self.colors.get(name).unwrap_or_else(|| panic!("unbekanntes Farb-Token: {name}"))
     }
 
     pub fn radius(&self, name: &str) -> u32 {
-        *self
-            .radius
-            .get(name)
-            .unwrap_or_else(|| panic!("unbekanntes Radius-Token: {name}"))
+        *self.radius.get(name).unwrap_or_else(|| panic!("unbekanntes Radius-Token: {name}"))
     }
 
     pub fn spacing(&self, name: &str) -> u32 {
-        *self
-            .spacing
-            .get(name)
-            .unwrap_or_else(|| panic!("unbekanntes Abstands-Token: {name}"))
+        *self.spacing.get(name).unwrap_or_else(|| panic!("unbekanntes Abstands-Token: {name}"))
     }
 
     /// Erzeugt das QML-Singleton `Theme.qml` für das Modul `Nocta.Design`.
@@ -343,39 +307,21 @@ impl Tokens {
             }
             out
         }
-        let mut s = String::from(
-            "// Automatisch erzeugt aus design/tokens.toml – nicht von Hand ändern.\n",
-        );
+        let mut s = String::from("// Automatisch erzeugt aus design/tokens.toml – nicht von Hand ändern.\n");
         s += "// Erzeugen: cargo run -p nocta-design --bin nocta-design-gen -- qml > shell/Nocta/Design/Theme.qml\n";
         s += "pragma Singleton\nimport QtQuick\n\nQtObject {\n";
         for (k, c) in &self.colors {
-            s += &format!(
-                "    readonly property color {}: \"{}\"\n",
-                ident(&format!("color-{k}")),
-                c.to_qml()
-            );
+            s += &format!("    readonly property color {}: \"{}\"\n", ident(&format!("color-{k}")), c.to_qml());
         }
         for (k, v) in &self.radius {
-            s += &format!(
-                "    readonly property int {}: {v}\n",
-                ident(&format!("radius-{k}"))
-            );
+            s += &format!("    readonly property int {}: {v}\n", ident(&format!("radius-{k}")));
         }
         for (k, v) in &self.spacing {
-            s += &format!(
-                "    readonly property int {}: {v}\n",
-                ident(&format!("spacing-{k}"))
-            );
+            s += &format!("    readonly property int {}: {v}\n", ident(&format!("spacing-{k}")));
         }
         let t = &self.typography;
-        s += &format!(
-            "    readonly property string fontFamily: \"{}\"\n",
-            t.family
-        );
-        s += &format!(
-            "    readonly property string fontFamilyMono: \"{}\"\n",
-            t.family_mono
-        );
+        s += &format!("    readonly property string fontFamily: \"{}\"\n", t.family);
+        s += &format!("    readonly property string fontFamilyMono: \"{}\"\n", t.family_mono);
         for (k, v) in [
             ("Caption", t.size_caption),
             ("Body", t.size_body),
@@ -388,36 +334,15 @@ impl Tokens {
         }
         s += &format!("    readonly property real lineHeight: {}\n", t.line_height);
         let m = &self.motion;
-        for (k, v) in [
-            ("Instant", m.instant),
-            ("Fast", m.fast),
-            ("Normal", m.normal),
-            ("Slow", m.slow),
-        ] {
+        for (k, v) in [("Instant", m.instant), ("Fast", m.fast), ("Normal", m.normal), ("Slow", m.slow)] {
             s += &format!("    readonly property int duration{k}: {v}\n");
         }
-        for (k, c) in [
-            ("Standard", m.ease_standard),
-            ("Decelerate", m.ease_decelerate),
-            ("Accelerate", m.ease_accelerate),
-        ] {
-            s += &format!(
-                "    readonly property var ease{k}: [{}, {}, {}, {}, 1, 1]\n",
-                c[0], c[1], c[2], c[3]
-            );
+        for (k, c) in [("Standard", m.ease_standard), ("Decelerate", m.ease_decelerate), ("Accelerate", m.ease_accelerate)] {
+            s += &format!("    readonly property var ease{k}: [{}, {}, {}, {}, 1, 1]\n", c[0], c[1], c[2], c[3]);
         }
-        s += &format!(
-            "    readonly property int panelHeight: {}\n",
-            self.panel.height
-        );
-        s += &format!(
-            "    readonly property int dockIconSize: {}\n",
-            self.dock.icon_size
-        );
-        s += &format!(
-            "    readonly property int titlebarHeight: {}\n",
-            self.window.titlebar_height
-        );
+        s += &format!("    readonly property int panelHeight: {}\n", self.panel.height);
+        s += &format!("    readonly property int dockIconSize: {}\n", self.dock.icon_size);
+        s += &format!("    readonly property int titlebarHeight: {}\n", self.window.titlebar_height);
         s += "}\n";
         s
     }
@@ -442,15 +367,7 @@ mod tests {
 
     #[test]
     fn color_parsing() {
-        assert_eq!(
-            Color::parse("#FF000080").unwrap(),
-            Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 128
-            }
-        );
+        assert_eq!(Color::parse("#FF000080").unwrap(), Color { r: 255, g: 0, b: 0, a: 128 });
         assert!(Color::parse("FF0000").is_err());
         assert!(Color::parse("#GG0000").is_err());
         assert!(Color::parse("#FFF").is_err());
@@ -466,10 +383,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_low_contrast() {
-        let bad = TOKENS_TOML.replace(
-            "text-primary      = \"#F2F4F8\"",
-            "text-primary      = \"#30333A\"",
-        );
+        let bad = TOKENS_TOML.replace("text-primary      = \"#F2F4F8\"", "text-primary      = \"#30333A\"");
         let err = Tokens::parse(&bad).unwrap_err();
         assert!(err.0.contains("text-primary"), "{err}");
     }

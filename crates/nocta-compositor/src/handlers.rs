@@ -11,14 +11,22 @@ use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_seat, wl_surfac
 use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
-use smithay::wayland::compositor::{get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState};
+use smithay::wayland::compositor::{
+    get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState,
+};
 use smithay::wayland::output::OutputHandler;
-use smithay::wayland::selection::data_device::{set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler};
+use smithay::wayland::selection::data_device::{
+    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+};
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
-use smithay::wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData};
+use smithay::wayland::shell::xdg::{
+    PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
+};
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::{delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
+use smithay::{
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell,
+};
 
 // ---- wl_compositor ------------------------------------------------------------------------
 
@@ -45,6 +53,7 @@ impl CompositorHandler for Nocta {
                 }
             }
         }
+        self.handle_layer_commit(surface);
         self.handle_xdg_commit(surface);
         crate::grabs::handle_resize_commit(self, surface);
         self.needs_redraw = true;
@@ -98,12 +107,7 @@ impl XdgShellHandler for Nocta {
         }
     }
 
-    fn reposition_request(
-        &mut self,
-        surface: PopupSurface,
-        positioner: PositionerState,
-        token: u32,
-    ) {
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
         surface.with_pending_state(|state| {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
@@ -126,23 +130,13 @@ impl XdgShellHandler for Nocta {
         let Some(start) = pointer.grab_start_data() else {
             return;
         };
-        if !start
-            .focus
-            .as_ref()
-            .is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id()))
-        {
+        if !start.focus.as_ref().is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id())) {
             return;
         }
         crate::grabs::start_move(self, &pointer, window, start, serial);
     }
 
-    fn resize_request(
-        &mut self,
-        surface: ToplevelSurface,
-        seat: wl_seat::WlSeat,
-        serial: Serial,
-        edges: xdg_toplevel::ResizeEdge,
-    ) {
+    fn resize_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial, edges: xdg_toplevel::ResizeEdge) {
         let Some(seat) = Seat::<Nocta>::from_resource(&seat) else {
             return;
         };
@@ -156,11 +150,7 @@ impl XdgShellHandler for Nocta {
         let Some(start) = pointer.grab_start_data() else {
             return;
         };
-        if !start
-            .focus
-            .as_ref()
-            .is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id()))
-        {
+        if !start.focus.as_ref().is_some_and(|(f, _)| f.id().same_client_as(&surface.wl_surface().id())) {
             return;
         }
         crate::grabs::start_resize(self, &pointer, window, edges as u32, start, serial);
@@ -189,11 +179,7 @@ impl Nocta {
     fn handle_xdg_commit(&mut self, surface: &WlSurface) {
         if let Some(window) = self.window_for_surface(surface) {
             let initial_sent = with_states(surface, |states| {
-                states
-                    .data_map
-                    .get::<XdgToplevelSurfaceData>()
-                    .map(|d| d.lock().unwrap().initial_configure_sent)
-                    .unwrap_or(true)
+                states.data_map.get::<XdgToplevelSurfaceData>().map(|d| d.lock().unwrap().initial_configure_sent).unwrap_or(true)
             });
             if !initial_sent {
                 window.toplevel().unwrap().send_configure();
@@ -242,15 +228,13 @@ impl Nocta {
         if on {
             if data.restore.get().is_none() {
                 let loc = self.space.element_location(window).unwrap_or_default();
-                data.restore
-                    .set(Some(Rectangle::new(loc, window.geometry().size)));
+                data.restore.set(Some(Rectangle::new(loc, window.geometry().size)));
             }
             toplevel.with_pending_state(|s| {
                 s.states.set(xdg_toplevel::State::Maximized);
                 s.size = Some((out.size.w, out.size.h - tb).into());
             });
-            self.space
-                .map_element(window.clone(), (out.loc.x, out.loc.y + tb), true);
+            self.space.map_element(window.clone(), (out.loc.x, out.loc.y + tb), true);
         } else {
             let restore = data.restore.take();
             toplevel.with_pending_state(|s| {
@@ -320,12 +304,7 @@ impl SeatHandler for Nocta {
         &mut self.seat_state
     }
 
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        _image: smithay::input::pointer::CursorImageStatus,
-    ) {
-    }
+    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: smithay::input::pointer::CursorImageStatus) {}
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
@@ -333,9 +312,7 @@ impl SeatHandler for Nocta {
         set_data_device_focus(dh, seat, client);
         // Aktivierungszustand der Fenster nachführen (für aktive/inaktive Titelleisten).
         for w in self.space.elements() {
-            let active = w
-                .toplevel()
-                .is_some_and(|t| Some(t.wl_surface()) == focused);
+            let active = w.toplevel().is_some_and(|t| Some(t.wl_surface()) == focused);
             if w.set_activated(active) {
                 w.toplevel().unwrap().send_pending_configure();
             }

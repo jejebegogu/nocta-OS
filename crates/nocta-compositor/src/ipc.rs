@@ -23,17 +23,14 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, path: &Path) -> std::io::Result<(
     listener.set_nonblocking(true)?;
     event_loop
         .handle()
-        .insert_source(
-            Generic::new(listener, Interest::READ, Mode::Level),
-            |_, listener, state| {
-                while let Ok((stream, _)) = listener.accept() {
-                    if let Err(e) = serve(stream, state) {
-                        tracing::warn!("IPC-Fehler: {e}");
-                    }
+        .insert_source(Generic::new(listener, Interest::READ, Mode::Level), |_, listener, state| {
+            while let Ok((stream, _)) = listener.accept() {
+                if let Err(e) = serve(stream, state) {
+                    tracing::warn!("IPC-Fehler: {e}");
                 }
-                Ok(PostAction::Continue)
-            },
-        )
+            }
+            Ok(PostAction::Continue)
+        })
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     Ok(())
 }
@@ -70,15 +67,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                             .get::<XdgToplevelSurfaceData>()
                             .map(|d| {
                                 let d = d.lock().unwrap();
-                                (
-                                    d.title.clone().unwrap_or_default(),
-                                    d.app_id.clone().unwrap_or_default(),
-                                )
+                                (d.title.clone().unwrap_or_default(), d.app_id.clone().unwrap_or_default())
                             })
                             .unwrap_or_default()
                     });
-                    let maximized =
-                        t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
+                    let maximized = t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
                     Some(json!({
                         "title": title, "app_id": app_id,
                         "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
@@ -89,13 +82,29 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .collect();
             json!({"ok": true, "windows": list})
         }
+        Some("layers") => {
+            let mut list = Vec::new();
+            for o in state.space.outputs() {
+                let map = smithay::desktop::layer_map_for_output(o);
+                for l in map.layers() {
+                    let Some(g) = map.layer_geometry(l) else { continue };
+                    list.push(json!({
+                        "output": o.name(), "namespace": l.namespace(), "layer": format!("{:?}", l.layer()),
+                        "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h,
+                    }));
+                }
+            }
+            json!({"ok": true, "layers": list})
+        }
         Some("outputs") => {
             let list: Vec<Value> = state
                 .space
                 .outputs()
                 .filter_map(|o| {
                     let g = state.space.output_geometry(o)?;
-                    Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale()}))
+                    let usable = state.usable_area(o).unwrap_or(g);
+                    Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale(),
+                        "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h}}))
                 })
                 .collect();
             json!({"ok": true, "outputs": list})
@@ -104,9 +113,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let Some(path) = req.get("path").and_then(Value::as_str) else {
                 return json!({"ok": false, "error": "path fehlt"});
             };
-            match crate::headless::capture(state).and_then(|(w, h, px)| {
-                crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h))
-            }) {
+            match crate::headless::capture(state)
+                .and_then(|(w, h, px)| crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h)))
+            {
                 Ok((w, h)) => json!({"ok": true, "path": path, "width": w, "height": h}),
                 Err(e) => json!({"ok": false, "error": e}),
             }
@@ -115,19 +124,14 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("pointer") => {
             use smithay::backend::input::ButtonState;
             let time = state.start_time.elapsed().as_millis() as u32;
-            if let (Some(x), Some(y)) = (
-                req.get("x").and_then(Value::as_f64),
-                req.get("y").and_then(Value::as_f64),
-            ) {
+            if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 state.pointer_moved((x, y).into(), time);
             }
             const BTN_LEFT: u32 = 0x110;
             match req.get("button").and_then(Value::as_str) {
                 Some("press") => state.pointer_button(BTN_LEFT, ButtonState::Pressed, time),
                 Some("release") => state.pointer_button(BTN_LEFT, ButtonState::Released, time),
-                Some(other) => {
-                    return json!({"ok": false, "error": format!("unbekannte Taste: {other}")})
-                }
+                Some(other) => return json!({"ok": false, "error": format!("unbekannte Taste: {other}")}),
                 None => {}
             }
             let _ = state.display_handle.flush_clients();

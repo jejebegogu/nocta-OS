@@ -3,10 +3,9 @@
 use crate::state::Nocta;
 use smithay::desktop::Window;
 use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent,
-    GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
-    GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab,
-    PointerHandle, PointerInnerHandle, RelativeMotionEvent,
+    AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
+    GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, GrabStartData, MotionEvent,
+    PointerGrab, PointerHandle, PointerInnerHandle, RelativeMotionEvent,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Serial};
@@ -17,31 +16,20 @@ pub struct MoveGrab {
     initial: Point<i32, Logical>,
 }
 
-pub fn start_move(
-    state: &mut Nocta,
-    pointer: &PointerHandle<Nocta>,
-    window: Window,
-    start: GrabStartData<Nocta>,
-    serial: Serial,
-) {
+pub fn start_move(state: &mut Nocta, pointer: &PointerHandle<Nocta>, window: Window, start: GrabStartData<Nocta>, serial: Serial) {
     let Some(initial) = state.space.element_location(&window) else {
         return;
     };
     // Maximierte Fenster werden beim Ziehen wiederhergestellt.
-    if window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Maximized))) {
+    if window.toplevel().is_some_and(|t| {
+        t.with_pending_state(|s| {
+            s.states.contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Maximized)
+        })
+    }) {
         state.set_maximized(&window, false);
     }
     let initial = state.space.element_location(&window).unwrap_or(initial);
-    pointer.set_grab(
-        state,
-        MoveGrab {
-            start,
-            window,
-            initial,
-        },
-        serial,
-        Focus::Clear,
-    );
+    pointer.set_grab(state, MoveGrab { start, window, initial }, serial, Focus::Clear);
 }
 
 impl PointerGrab<Nocta> for MoveGrab {
@@ -69,91 +57,41 @@ impl PointerGrab<Nocta> for MoveGrab {
     ) {
         handle.relative_motion(data, focus, event);
     }
-    fn button(
-        &mut self,
-        data: &mut Nocta,
-        handle: &mut PointerInnerHandle<'_, Nocta>,
-        event: &ButtonEvent,
-    ) {
+    fn button(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>, event: &ButtonEvent) {
         handle.button(data, event);
         const BTN_LEFT: u32 = 0x110;
         if !handle.current_pressed().contains(&BTN_LEFT) {
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }
-    fn axis(
-        &mut self,
-        data: &mut Nocta,
-        handle: &mut PointerInnerHandle<'_, Nocta>,
-        details: AxisFrame,
-    ) {
+    fn axis(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>, details: AxisFrame) {
         handle.axis(data, details)
     }
     fn frame(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>) {
         handle.frame(data);
     }
-    fn gesture_swipe_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeBeginEvent,
-    ) {
+    fn gesture_swipe_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeBeginEvent) {
         h.gesture_swipe_begin(d, e)
     }
-    fn gesture_swipe_update(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeUpdateEvent,
-    ) {
+    fn gesture_swipe_update(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeUpdateEvent) {
         h.gesture_swipe_update(d, e)
     }
-    fn gesture_swipe_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeEndEvent,
-    ) {
+    fn gesture_swipe_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeEndEvent) {
         h.gesture_swipe_end(d, e)
     }
-    fn gesture_pinch_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchBeginEvent,
-    ) {
+    fn gesture_pinch_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchBeginEvent) {
         h.gesture_pinch_begin(d, e)
     }
-    fn gesture_pinch_update(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchUpdateEvent,
-    ) {
+    fn gesture_pinch_update(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchUpdateEvent) {
         h.gesture_pinch_update(d, e)
     }
-    fn gesture_pinch_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchEndEvent,
-    ) {
+    fn gesture_pinch_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchEndEvent) {
         h.gesture_pinch_end(d, e)
     }
-    fn gesture_hold_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureHoldBeginEvent,
-    ) {
+    fn gesture_hold_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureHoldBeginEvent) {
         h.gesture_hold_begin(d, e)
     }
-    fn gesture_hold_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureHoldEndEvent,
-    ) {
+    fn gesture_hold_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureHoldEndEvent) {
         h.gesture_hold_end(d, e)
     }
     fn start_data(&self) -> &GrabStartData<Nocta> {
@@ -195,13 +133,8 @@ enum ResizeState {
 
 fn with_resize_state<T>(surface: &WlSurface, f: impl FnOnce(&mut ResizeState) -> T) -> T {
     compositor::with_states(surface, |s| {
-        s.data_map
-            .insert_if_missing(RefCell::<ResizeState>::default);
-        f(&mut s
-            .data_map
-            .get::<RefCell<ResizeState>>()
-            .unwrap()
-            .borrow_mut())
+        s.data_map.insert_if_missing(RefCell::<ResizeState>::default);
+        f(&mut s.data_map.get::<RefCell<ResizeState>>().unwrap().borrow_mut())
     })
 }
 
@@ -232,25 +165,12 @@ pub fn start_resize(
         return; // maximierte Fenster werden nicht per Kante skaliert
     }
     let initial = Rectangle::new(loc, window.geometry().size);
-    with_resize_state(toplevel.wl_surface(), |s| {
-        *s = ResizeState::Resizing { edges, initial }
-    });
+    with_resize_state(toplevel.wl_surface(), |s| *s = ResizeState::Resizing { edges, initial });
     toplevel.with_pending_state(|s| {
         s.states.set(State::Resizing);
     });
     toplevel.send_pending_configure();
-    pointer.set_grab(
-        state,
-        ResizeGrab {
-            start,
-            window,
-            edges,
-            initial,
-            last_size: initial.size,
-        },
-        serial,
-        Focus::Clear,
-    );
+    pointer.set_grab(state, ResizeGrab { start, window, edges, initial, last_size: initial.size }, serial, Focus::Clear);
 }
 
 impl PointerGrab<Nocta> for ResizeGrab {
@@ -283,15 +203,10 @@ impl PointerGrab<Nocta> for ResizeGrab {
             let c = g.current();
             (c.min_size, c.max_size)
         });
-        let clamp =
-            |v: i32, lo: i32, hi: i32| v.max(lo.max(1)).min(if hi == 0 { i32::MAX } else { hi });
+        let clamp = |v: i32, lo: i32, hi: i32| v.max(lo.max(1)).min(if hi == 0 { i32::MAX } else { hi });
         // Untergrenze aus dem Design: Platz für Titelleiste und Knöpfe.
         let floor = 2 * crate::decorations::titlebar_height();
-        self.last_size = (
-            clamp(w, min.w.max(floor), max.w),
-            clamp(h, min.h.max(floor / 2), max.h),
-        )
-            .into();
+        self.last_size = (clamp(w, min.w.max(floor), max.w), clamp(h, min.h.max(floor / 2), max.h)).into();
         toplevel.with_pending_state(|s| s.size = Some(self.last_size));
         toplevel.send_pending_configure();
     }
@@ -304,91 +219,41 @@ impl PointerGrab<Nocta> for ResizeGrab {
     ) {
         handle.relative_motion(data, focus, event);
     }
-    fn button(
-        &mut self,
-        data: &mut Nocta,
-        handle: &mut PointerInnerHandle<'_, Nocta>,
-        event: &ButtonEvent,
-    ) {
+    fn button(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>, event: &ButtonEvent) {
         handle.button(data, event);
         const BTN_LEFT: u32 = 0x110;
         if !handle.current_pressed().contains(&BTN_LEFT) {
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }
-    fn axis(
-        &mut self,
-        data: &mut Nocta,
-        handle: &mut PointerInnerHandle<'_, Nocta>,
-        details: AxisFrame,
-    ) {
+    fn axis(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>, details: AxisFrame) {
         handle.axis(data, details)
     }
     fn frame(&mut self, data: &mut Nocta, handle: &mut PointerInnerHandle<'_, Nocta>) {
         handle.frame(data);
     }
-    fn gesture_swipe_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeBeginEvent,
-    ) {
+    fn gesture_swipe_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeBeginEvent) {
         h.gesture_swipe_begin(d, e)
     }
-    fn gesture_swipe_update(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeUpdateEvent,
-    ) {
+    fn gesture_swipe_update(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeUpdateEvent) {
         h.gesture_swipe_update(d, e)
     }
-    fn gesture_swipe_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureSwipeEndEvent,
-    ) {
+    fn gesture_swipe_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureSwipeEndEvent) {
         h.gesture_swipe_end(d, e)
     }
-    fn gesture_pinch_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchBeginEvent,
-    ) {
+    fn gesture_pinch_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchBeginEvent) {
         h.gesture_pinch_begin(d, e)
     }
-    fn gesture_pinch_update(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchUpdateEvent,
-    ) {
+    fn gesture_pinch_update(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchUpdateEvent) {
         h.gesture_pinch_update(d, e)
     }
-    fn gesture_pinch_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GesturePinchEndEvent,
-    ) {
+    fn gesture_pinch_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GesturePinchEndEvent) {
         h.gesture_pinch_end(d, e)
     }
-    fn gesture_hold_begin(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureHoldBeginEvent,
-    ) {
+    fn gesture_hold_begin(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureHoldBeginEvent) {
         h.gesture_hold_begin(d, e)
     }
-    fn gesture_hold_end(
-        &mut self,
-        d: &mut Nocta,
-        h: &mut PointerInnerHandle<'_, Nocta>,
-        e: &GestureHoldEndEvent,
-    ) {
+    fn gesture_hold_end(&mut self, d: &mut Nocta, h: &mut PointerInnerHandle<'_, Nocta>, e: &GestureHoldEndEvent) {
         h.gesture_hold_end(d, e)
     }
     fn start_data(&self) -> &GrabStartData<Nocta> {

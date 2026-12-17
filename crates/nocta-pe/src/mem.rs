@@ -71,15 +71,7 @@ pub fn track(base: usize, len: usize, protect: u32, mem_type: u32, allocation_ba
     let mut pages = PAGES.lock().unwrap();
     let mut p = align_down(base, PAGE_SIZE);
     while p < base + len {
-        pages.insert(
-            p,
-            PageInfo {
-                allocation_base,
-                allocation_protect: protect,
-                protect,
-                mem_type,
-            },
-        );
+        pages.insert(p, PageInfo { allocation_base, allocation_protect: protect, protect, mem_type });
         p += PAGE_SIZE;
     }
 }
@@ -91,23 +83,14 @@ pub fn protect(addr: usize, len: usize, new: u32) -> Result<u32, i32> {
     let end = align_up(addr + len.max(1), PAGE_SIZE);
     let rc = unsafe { libc::mprotect(start as *mut _, end - start, prot) };
     if rc != 0 {
-        return Err(std::io::Error::last_os_error()
-            .raw_os_error()
-            .unwrap_or(libc::EINVAL));
+        return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL));
     }
     let mut pages = PAGES.lock().unwrap();
-    let old = pages
-        .get(&start)
-        .map(|i| i.protect)
-        .unwrap_or_else(|| query_os(start).protect);
+    let old = pages.get(&start).map(|i| i.protect).unwrap_or_else(|| query_os(start).protect);
     let mut p = start;
     while p < end {
-        let entry = pages.entry(p).or_insert(PageInfo {
-            allocation_base: start,
-            allocation_protect: new,
-            protect: new,
-            mem_type: MEM_PRIVATE,
-        });
+        let entry =
+            pages.entry(p).or_insert(PageInfo { allocation_base: start, allocation_protect: new, protect: new, mem_type: MEM_PRIVATE });
         entry.protect = new;
         p += PAGE_SIZE;
     }
@@ -197,15 +180,7 @@ fn query_os(addr: usize) -> Region {
         prev_end = hi;
     }
     let _ = prev_end;
-    Region {
-        base: addr,
-        allocation_base: 0,
-        allocation_protect: 0,
-        size: PAGE_SIZE,
-        state: MEM_FREE,
-        protect: PAGE_NOACCESS,
-        mem_type: 0,
-    }
+    Region { base: addr, allocation_base: 0, allocation_protect: 0, size: PAGE_SIZE, state: MEM_FREE, protect: PAGE_NOACCESS, mem_type: 0 }
 }
 
 /// Reserviert anonymen Speicher, bevorzugt an `preferred` (ohne bestehende Abbildungen zu
@@ -228,14 +203,7 @@ pub fn map_anywhere_or_at(preferred: usize, len: usize) -> std::io::Result<usize
                 libc::munmap(p, len); // alter Kernel ohne FIXED_NOREPLACE: woanders gelandet
             }
         }
-        let p = libc::mmap(
-            std::ptr::null_mut(),
-            len,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-            -1,
-            0,
-        );
+        let p = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
         if p == libc::MAP_FAILED {
             return Err(std::io::Error::last_os_error());
         }
@@ -273,10 +241,7 @@ mod tests {
     #[test]
     fn section_flags() {
         use crate::pe::*;
-        assert_eq!(
-            section_to_win(SCN_MEM_READ | SCN_MEM_EXECUTE),
-            PAGE_EXECUTE_READ
-        );
+        assert_eq!(section_to_win(SCN_MEM_READ | SCN_MEM_EXECUTE), PAGE_EXECUTE_READ);
         assert_eq!(section_to_win(SCN_MEM_READ | SCN_MEM_WRITE), PAGE_READWRITE);
         assert_eq!(section_to_win(SCN_MEM_READ), PAGE_READONLY);
     }

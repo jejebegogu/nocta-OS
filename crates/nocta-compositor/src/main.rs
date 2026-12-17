@@ -12,6 +12,7 @@ mod handlers;
 mod headless;
 mod input;
 mod ipc;
+mod layers;
 mod render;
 mod screenshot;
 mod state;
@@ -32,19 +33,10 @@ pub struct Options {
 }
 
 fn parse_args() -> Result<Options, String> {
-    let mut o = Options {
-        backend: "winit".into(),
-        socket: None,
-        ipc: None,
-        size: (1280, 800),
-        command: None,
-    };
+    let mut o = Options { backend: "winit".into(), socket: None, ipc: None, size: (1280, 800), command: None };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
-        let mut val = |name: &str| {
-            it.next()
-                .ok_or_else(|| format!("{name} braucht einen Wert"))
-        };
+        let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} braucht einen Wert"));
         match a.as_str() {
             "--backend" => o.backend = val("--backend")?,
             "--socket" => o.socket = Some(val("--socket")?),
@@ -52,10 +44,7 @@ fn parse_args() -> Result<Options, String> {
             "--size" => {
                 let v = val("--size")?;
                 let (w, h) = v.split_once('x').ok_or("--size erwartet BREITExHÖHE")?;
-                o.size = (
-                    w.parse().map_err(|_| "ungültige Breite")?,
-                    h.parse().map_err(|_| "ungültige Höhe")?,
-                );
+                o.size = (w.parse().map_err(|_| "ungültige Breite")?, h.parse().map_err(|_| "ungültige Höhe")?);
             }
             "-c" | "--command" => o.command = Some(val("--command")?),
             "-h" | "--help" => {
@@ -69,12 +58,8 @@ fn parse_args() -> Result<Options, String> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let filter =
-        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
 
     let opts = match parse_args() {
         Ok(o) => o,

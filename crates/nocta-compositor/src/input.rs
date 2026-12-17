@@ -7,8 +7,8 @@
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
+    PointerButtonEvent,
 };
 use smithay::input::keyboard::{keysyms, FilterResult};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
@@ -37,12 +37,8 @@ impl Nocta {
                     |_, mods, handle| {
                         if pressed && mods.logo {
                             match handle.modified_sym().raw() {
-                                keysyms::KEY_q | keysyms::KEY_Q => {
-                                    return FilterResult::Intercept(Action::CloseWindow)
-                                }
-                                keysyms::KEY_Up => {
-                                    return FilterResult::Intercept(Action::ToggleMaximize)
-                                }
+                                keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
+                                keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
                                 _ => {}
                             }
                         }
@@ -68,12 +64,8 @@ impl Nocta {
             }
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
-                let h = event.amount(Axis::Horizontal).unwrap_or_else(|| {
-                    event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.
-                });
-                let v = event.amount(Axis::Vertical).unwrap_or_else(|| {
-                    event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.
-                });
+                let h = event.amount(Axis::Horizontal).unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.);
+                let v = event.amount(Axis::Vertical).unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.);
                 let mut frame = AxisFrame::new(event.time_msec()).source(source);
                 if h != 0.0 {
                     frame = frame.value(Axis::Horizontal, h);
@@ -108,15 +100,7 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
-        pointer.motion(
-            self,
-            under,
-            &MotionEvent {
-                location: pos,
-                serial,
-                time,
-            },
-        );
+        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         pointer.frame(self);
     }
 
@@ -130,23 +114,17 @@ impl Nocta {
                 let Some(loc) = self.space.element_location(w) else {
                     return false;
                 };
-                decorations::titlebar_rect(loc, w.geometry().size)
-                    .to_f64()
-                    .contains(pos)
+                decorations::titlebar_rect(loc, w.geometry().size).to_f64().contains(pos)
             })
             .cloned()
     }
 
     /// Knopf (und Fenster) unter dem Punkt.
-    fn button_under(
-        &self,
-        pos: Point<f64, Logical>,
-    ) -> Option<(smithay::desktop::Window, crate::chrome::Button)> {
+    fn button_under(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, crate::chrome::Button)> {
         let w = self.titlebar_under(pos)?;
         let loc = self.space.element_location(&w)?;
         let tb = decorations::titlebar_rect(loc, w.geometry().size);
-        let b =
-            crate::chrome::button_at(tb.size.w, pos.x - tb.loc.x as f64, pos.y - tb.loc.y as f64)?;
+        let b = crate::chrome::button_at(tb.size.w, pos.x - tb.loc.x as f64, pos.y - tb.loc.y as f64)?;
         Some((w, b))
     }
 
@@ -167,22 +145,15 @@ impl Nocta {
     }
 
     /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
-    fn resize_edge_under(
-        &self,
-        pos: Point<f64, Logical>,
-    ) -> Option<(smithay::desktop::Window, u32)> {
+    fn resize_edge_under(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, u32)> {
         if self.space.element_under(pos).is_some() || self.titlebar_under(pos).is_some() {
             return None;
         }
-        self.space
-            .elements()
-            .rev()
-            .filter(|w| WindowData::get(w).placed.get())
-            .find_map(|w| {
-                let loc = self.space.element_location(w)?;
-                let e = decorations::resize_edges_at(loc, w.geometry().size, pos);
-                (e != 0).then(|| (w.clone(), e))
-            })
+        self.space.elements().rev().filter(|w| WindowData::get(w).placed.get()).find_map(|w| {
+            let loc = self.space.element_location(w)?;
+            let e = decorations::resize_edges_at(loc, w.geometry().size, pos);
+            (e != 0).then(|| (w.clone(), e))
+        })
     }
 
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
@@ -194,21 +165,9 @@ impl Nocta {
             if button == BTN_LEFT {
                 if let Some((window, edges)) = self.resize_edge_under(pos) {
                     self.focus_window(&window, serial);
-                    pointer.button(
-                        self,
-                        &ButtonEvent {
-                            button,
-                            state,
-                            serial,
-                            time,
-                        },
-                    );
+                    pointer.button(self, &ButtonEvent { button, state, serial, time });
                     pointer.frame(self);
-                    let start = GrabStartData {
-                        focus: None,
-                        button,
-                        location: pos,
-                    };
+                    let start = GrabStartData { focus: None, button, location: pos };
                     crate::grabs::start_resize(self, &pointer, window, edges, start, serial);
                     return;
                 }
@@ -234,22 +193,10 @@ impl Nocta {
             if let Some(window) = self.titlebar_under(pos) {
                 // Klick auf die Titelleiste: fokussieren und Verschieben starten.
                 self.focus_window(&window, serial);
-                pointer.button(
-                    self,
-                    &ButtonEvent {
-                        button,
-                        state,
-                        serial,
-                        time,
-                    },
-                );
+                pointer.button(self, &ButtonEvent { button, state, serial, time });
                 pointer.frame(self);
                 if button == BTN_LEFT {
-                    let start = GrabStartData {
-                        focus: None,
-                        button,
-                        location: pos,
-                    };
+                    let start = GrabStartData { focus: None, button, location: pos };
                     crate::grabs::start_move(self, &pointer, window, start, serial);
                 }
                 return;
@@ -261,15 +208,7 @@ impl Nocta {
                 kb.set_focus(self, None, serial);
             }
         }
-        pointer.button(
-            self,
-            &ButtonEvent {
-                button,
-                state,
-                serial,
-                time,
-            },
-        );
+        pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
     }
 
@@ -289,9 +228,7 @@ impl Nocta {
                 }
             }
             Action::ToggleMaximize => {
-                let max = window.toplevel().is_some_and(|t| {
-                    t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized))
-                });
+                let max = window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)));
                 self.set_maximized(&window, !max);
             }
         }

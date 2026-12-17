@@ -9,9 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface,
-};
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
@@ -39,15 +37,7 @@ fn start(name: &str) -> Compositor {
     let ipc = runtime.join("ipc.sock");
     let socket = format!("nocta-{name}");
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
-        .args([
-            "--backend",
-            "headless",
-            "--size",
-            "800x600",
-            "--socket",
-            &socket,
-            "--ipc",
-        ])
+        .args(["--backend", "headless", "--size", "800x600", "--socket", &socket, "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("RUST_LOG", "warn")
@@ -56,19 +46,9 @@ fn start(name: &str) -> Compositor {
         .expect("Compositor startet");
     // Bereit, sobald die WAYLAND_DISPLAY-Zeile kommt.
     let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    assert!(
-        line.starts_with("WAYLAND_DISPLAY="),
-        "unerwartete Ausgabe: {line}"
-    );
-    Compositor {
-        child,
-        ipc,
-        runtime,
-        socket,
-    }
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.starts_with("WAYLAND_DISPLAY="), "unerwartete Ausgabe: {line}");
+    Compositor { child, ipc, runtime, socket }
 }
 
 fn ipc(c: &Compositor, req: serde_json::Value) -> serde_json::Value {
@@ -94,18 +74,8 @@ struct Client {
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for Client {
-    fn event(
-        st: &mut Self,
-        reg: &wl_registry::WlRegistry,
-        ev: wl_registry::Event,
-        _: &(),
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-    ) {
-        if let wl_registry::Event::Global {
-            name, interface, ..
-        } = ev
-        {
+    fn event(st: &mut Self, reg: &wl_registry::WlRegistry, ev: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_registry::Event::Global { name, interface, .. } = ev {
             match interface.as_str() {
                 "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
                 "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
@@ -116,28 +86,14 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
     }
 }
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Client {
-    fn event(
-        _: &mut Self,
-        wm: &xdg_wm_base::XdgWmBase,
-        ev: xdg_wm_base::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, ev: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let xdg_wm_base::Event::Ping { serial } = ev {
             wm.pong(serial);
         }
     }
 }
 impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
-    fn event(
-        st: &mut Self,
-        s: &xdg_surface::XdgSurface,
-        ev: xdg_surface::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(st: &mut Self, s: &xdg_surface::XdgSurface, ev: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let xdg_surface::Event::Configure { serial } = ev {
             s.ack_configure(serial);
             st.configured = true;
@@ -145,32 +101,16 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
     }
 }
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
-    fn event(
-        st: &mut Self,
-        _: &xdg_toplevel::XdgToplevel,
-        ev: xdg_toplevel::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(st: &mut Self, _: &xdg_toplevel::XdgToplevel, ev: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match ev {
             xdg_toplevel::Event::Close => st.closed = true,
-            xdg_toplevel::Event::Configure { width, height, .. } => {
-                st.configured_size = (width, height)
-            }
+            xdg_toplevel::Event::Configure { width, height, .. } => st.configured_size = (width, height),
             _ => {}
         }
     }
 }
 impl Dispatch<wl_callback::WlCallback, ()> for Client {
-    fn event(
-        st: &mut Self,
-        _: &wl_callback::WlCallback,
-        ev: wl_callback::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(st: &mut Self, _: &wl_callback::WlCallback, ev: wl_callback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let wl_callback::Event::Done { .. } = ev {
             st.frame_done = true;
         }
@@ -183,26 +123,12 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(
-    wl_compositor::WlCompositor,
-    wl_shm::WlShm,
-    wl_shm_pool::WlShmPool,
-    wl_buffer::WlBuffer,
-    wl_surface::WlSurface
-);
+ignore!(wl_compositor::WlCompositor, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wl_surface::WlSurface);
 
-fn roundtrip_until(
-    conn: &Connection,
-    q: &mut wayland_client::EventQueue<Client>,
-    st: &mut Client,
-    cond: impl Fn(&Client) -> bool,
-) {
+fn roundtrip_until(conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, cond: impl Fn(&Client) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !cond(st) {
-        assert!(
-            Instant::now() < deadline,
-            "Zeitüberschreitung beim Warten auf den Compositor"
-        );
+        assert!(Instant::now() < deadline, "Zeitüberschreitung beim Warten auf den Compositor");
         conn.flush().unwrap();
         q.roundtrip(st).unwrap();
         std::thread::sleep(Duration::from_millis(5));
@@ -215,12 +141,7 @@ fn open_window(
     socket: &str,
     title: &str,
     argb: u32,
-) -> (
-    Connection,
-    wayland_client::EventQueue<Client>,
-    Client,
-    xdg_toplevel::XdgToplevel,
-) {
+) -> (Connection, wayland_client::EventQueue<Client>, Client, xdg_toplevel::XdgToplevel) {
     let stream = UnixStream::connect(runtime.join(socket)).unwrap();
     let conn = Connection::from_socket(stream).unwrap();
     let mut q = conn.new_event_queue();
@@ -240,14 +161,7 @@ fn open_window(
     surface.commit();
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
 
-    let win = TestWindow {
-        surface,
-        shm,
-        qh: qh.clone(),
-        runtime: runtime.to_path_buf(),
-        argb,
-        toplevel: toplevel.clone(),
-    };
+    let win = TestWindow { surface, shm, qh: qh.clone(), runtime: runtime.to_path_buf(), argb, toplevel: toplevel.clone() };
     win.draw(&conn, &mut q, &mut st, W, H);
     std::mem::forget(win);
     (conn, q, st, toplevel)
@@ -266,24 +180,9 @@ struct TestWindow {
 impl TestWindow {
     /// Füllt einen neuen Shared-Memory-Puffer der Größe w×h und wartet auf den Frame-Callback
     /// (Beweis: der Compositor hat einen Frame mit diesem Inhalt gerendert).
-    fn draw(
-        &self,
-        conn: &Connection,
-        q: &mut wayland_client::EventQueue<Client>,
-        st: &mut Client,
-        w: i32,
-        h: i32,
-    ) {
-        let path = self
-            .runtime
-            .join(format!("shm-{}-{w}x{h}-{}", self.argb, std::process::id()));
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&path)
-            .unwrap();
+    fn draw(&self, conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, w: i32, h: i32) {
+        let path = self.runtime.join(format!("shm-{}-{w}x{h}-{}", self.argb, std::process::id()));
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         let px: Vec<u8> = (0..w * h).flat_map(|_| self.argb.to_le_bytes()).collect();
         (&file).write_all(&px).unwrap();
@@ -305,12 +204,7 @@ fn open_resizable(
     socket: &str,
     title: &str,
     argb: u32,
-) -> (
-    Connection,
-    wayland_client::EventQueue<Client>,
-    Client,
-    TestWindow,
-) {
+) -> (Connection, wayland_client::EventQueue<Client>, Client, TestWindow) {
     let stream = UnixStream::connect(runtime.join(socket)).unwrap();
     let conn = Connection::from_socket(stream).unwrap();
     let mut q = conn.new_event_queue();
@@ -319,31 +213,18 @@ fn open_resizable(
     let mut st = Client::default();
     q.roundtrip(&mut st).unwrap();
     let surface = st.compositor.clone().unwrap().create_surface(&qh, ());
-    let xdg = st
-        .wm_base
-        .clone()
-        .unwrap()
-        .get_xdg_surface(&surface, &qh, ());
+    let xdg = st.wm_base.clone().unwrap().get_xdg_surface(&surface, &qh, ());
     let toplevel = xdg.get_toplevel(&qh, ());
     toplevel.set_title(title.into());
     surface.commit();
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
-    let win = TestWindow {
-        surface,
-        shm: st.shm.clone().unwrap(),
-        qh,
-        runtime: runtime.to_path_buf(),
-        argb,
-        toplevel,
-    };
+    let win = TestWindow { surface, shm: st.shm.clone().unwrap(), qh, runtime: runtime.to_path_buf(), argb, toplevel };
     win.draw(&conn, &mut q, &mut st, W, H);
     (conn, q, st, win)
 }
 
 fn pixel(png_path: &str, x: u32, y: u32) -> [u8; 4] {
-    let dec = png::Decoder::new(std::io::BufReader::new(
-        std::fs::File::open(png_path).unwrap(),
-    ));
+    let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(png_path).unwrap()));
     let mut reader = dec.read_info().unwrap();
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).unwrap();
@@ -368,17 +249,8 @@ fn window_is_placed_decorated_and_rendered() {
     let win = &list[0];
     assert_eq!(win["title"], "Rot");
     assert_eq!(win["focused"], true);
-    assert_eq!(
-        (
-            win["width"].as_i64().unwrap(),
-            win["height"].as_i64().unwrap()
-        ),
-        (W as i64, H as i64)
-    );
-    let (x, y) = (
-        win["x"].as_i64().unwrap() as u32,
-        win["y"].as_i64().unwrap() as u32,
-    );
+    assert_eq!((win["width"].as_i64().unwrap(), win["height"].as_i64().unwrap()), (W as i64, H as i64));
+    let (x, y) = (win["x"].as_i64().unwrap() as u32, win["y"].as_i64().unwrap() as u32);
     // zentriert (800x600, Titelleiste berücksichtigt)
     let tb = nocta_design::tokens().window.titlebar_height;
     assert_eq!(x, (800 - W as u32) / 2);
@@ -390,10 +262,7 @@ fn window_is_placed_decorated_and_rendered() {
     let shot = shot.to_str().unwrap();
     // Fensterinhalt ist rot
     assert_eq!(pixel(shot, x + 10, y + 10), [255, 0, 0, 255]);
-    assert_eq!(
-        pixel(shot, x + W as u32 - 1, y + H as u32 - 1),
-        [255, 0, 0, 255]
-    );
+    assert_eq!(pixel(shot, x + W as u32 - 1, y + H as u32 - 1), [255, 0, 0, 255]);
     // Titelleiste (aktiv) in surface-raised, darüber nichts Rotes
     let [r_, g, b] = hex_rgb("surface-raised");
     assert_eq!(pixel(shot, x + 20, y - tb / 2), [r_, g, b, 255]);
@@ -431,10 +300,7 @@ fn closing_client_removes_window() {
         if w["windows"].as_array().unwrap().is_empty() {
             break;
         }
-        assert!(
-            Instant::now() < deadline,
-            "Fenster wurde nicht entfernt: {w}"
-        );
+        assert!(Instant::now() < deadline, "Fenster wurde nicht entfernt: {w}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -451,13 +317,7 @@ fn ipc_reports_outputs_and_errors() {
 
 fn window_by_title(c: &Compositor, title: &str) -> serde_json::Value {
     let w = ipc(c, serde_json::json!({"cmd": "windows"}));
-    w["windows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["title"] == title)
-        .cloned()
-        .unwrap_or_else(|| panic!("Fenster {title} fehlt: {w}"))
+    w["windows"].as_array().unwrap().iter().find(|w| w["title"] == title).cloned().unwrap_or_else(|| panic!("Fenster {title} fehlt: {w}"))
 }
 
 fn xy(v: &serde_json::Value) -> (i64, i64) {
@@ -472,18 +332,9 @@ fn titlebar_drag_moves_window() {
     let (x, y) = xy(&before);
     let tb = nocta_design::tokens().window.titlebar_height as i64;
     let (gx, gy) = (x + 40, y - tb / 2);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx - 100, "y": gy + 50}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx - 100, "y": gy + 50, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 100, "y": gy + 50}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 100, "y": gy + 50, "button": "release"}));
     let after = window_by_title(&c, "Zieh");
     assert_eq!(xy(&after), (x - 100, y + 50), "{after}");
 }
@@ -496,36 +347,15 @@ fn edge_drag_resizes_window() {
     let (x, y) = xy(&before);
     // rechte untere Ecke knapp außerhalb des Inhalts greifen
     let (gx, gy) = (x + W as i64 + 3, y + H as i64 + 3);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx + 80, "y": gy + 40}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx + 80, "y": gy + 40, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + 80, "y": gy + 40}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + 80, "y": gy + 40, "button": "release"}));
     // Client erhält die neue Größe per configure und zeichnet neu
-    roundtrip_until(&conn, &mut q, &mut st, |s| {
-        s.configured_size == (W + 80, H + 40)
-    });
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W + 80, H + 40));
     win.draw(&conn, &mut q, &mut st, W + 80, H + 40);
     let after = window_by_title(&c, "Groß");
-    assert_eq!(
-        (
-            after["width"].as_i64().unwrap(),
-            after["height"].as_i64().unwrap()
-        ),
-        (W as i64 + 80, H as i64 + 40)
-    );
-    assert_eq!(
-        xy(&after),
-        (x, y),
-        "Position darf sich bei rechts/unten nicht ändern"
-    );
+    assert_eq!((after["width"].as_i64().unwrap(), after["height"].as_i64().unwrap()), (W as i64 + 80, H as i64 + 40));
+    assert_eq!(xy(&after), (x, y), "Position darf sich bei rechts/unten nicht ändern");
 }
 
 #[test]
@@ -534,18 +364,9 @@ fn left_edge_resize_keeps_right_edge_fixed() {
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Links", 0xFFAA00AA);
     let (x, y) = xy(&window_by_title(&c, "Links"));
     let (gx, gy) = (x - 3, y + 50);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx - 60, "y": gy}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": gx - 60, "y": gy, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 60, "y": gy}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 60, "y": gy, "button": "release"}));
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size.0 == W + 60);
     win.draw(&conn, &mut q, &mut st, W + 60, H);
     let after = window_by_title(&c, "Links");
@@ -560,11 +381,7 @@ fn button_pos(win: &serde_json::Value, idx: usize) -> (f64, f64) {
     let w = win["width"].as_f64().unwrap();
     let size = t.window.control_size as f64;
     let right = w - t.spacing("md") as f64 - size / 2.0;
-    let cx = if idx == 1 {
-        right
-    } else {
-        right - size - t.spacing("sm") as f64
-    };
+    let cx = if idx == 1 { right } else { right - size - t.spacing("sm") as f64 };
     let h = t.window.titlebar_height as f64;
     (x as f64 + cx, y as f64 - h + h / 2.0)
 }
@@ -574,14 +391,8 @@ fn close_button_asks_client_to_close() {
     let c = start("closebtn");
     let (conn, mut q, mut st, _t) = open_window(&c.runtime, &c.socket, "Schließ", 0xFF222222);
     let (bx, by) = button_pos(&window_by_title(&c, "Schließ"), 1);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     roundtrip_until(&conn, &mut q, &mut st, |s| s.closed);
 }
 
@@ -590,32 +401,18 @@ fn maximize_button_toggles_maximized() {
     let c = start("maxbtn");
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Max", 0xFF333333);
     let (bx, by) = button_pos(&window_by_title(&c, "Max"), 0);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     let tb = nocta_design::tokens().window.titlebar_height as i32;
-    roundtrip_until(&conn, &mut q, &mut st, |s| {
-        s.configured_size == (800, 600 - tb)
-    });
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (800, 600 - tb));
     win.draw(&conn, &mut q, &mut st, 800, 600 - tb);
     let m = window_by_title(&c, "Max");
     assert_eq!(m["maximized"], true);
     assert_eq!(xy(&m), (0, tb as i64));
     // Nochmal klicken: Wiederherstellen auf Ursprungsgröße
     let (bx, by) = button_pos(&m, 0);
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
-    );
-    ipc(
-        &c,
-        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
-    );
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
     win.draw(&conn, &mut q, &mut st, W, H);
     assert_eq!(window_by_title(&c, "Max")["maximized"], false);

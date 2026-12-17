@@ -71,27 +71,14 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
     for s in &pe.sections {
         let end = s.virtual_address as u64 + s.mem_size() as u64;
         if end > size as u64 {
-            return Err(LoadError::Layout(format!(
-                "Sektion {} liegt außerhalb des Images",
-                s.name
-            )));
+            return Err(LoadError::Layout(format!("Sektion {} liegt außerhalb des Images", s.name)));
         }
-        if s.raw_size > 0
-            && s.raw_offset as u64 + s.raw_size.min(s.mem_size().max(s.raw_size)) as u64
-                > pe.data.len() as u64
-        {
-            return Err(LoadError::Layout(format!(
-                "Sektion {} ragt über das Dateiende",
-                s.name
-            )));
+        if s.raw_size > 0 && s.raw_offset as u64 + s.raw_size.min(s.mem_size().max(s.raw_size)) as u64 > pe.data.len() as u64 {
+            return Err(LoadError::Layout(format!("Sektion {} ragt über das Dateiende", s.name)));
         }
     }
     let base = mem::map_anywhere_or_at(pe.image_base as usize, size)?;
-    let mut report = LoadReport {
-        base,
-        relocated: base as u64 != pe.image_base,
-        ..Default::default()
-    };
+    let mut report = LoadReport { base, relocated: base as u64 != pe.image_base, ..Default::default() };
 
     unsafe {
         // Header und Sektionen kopieren
@@ -99,9 +86,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         std::ptr::copy_nonoverlapping(pe.data.as_ptr(), base as *mut u8, hdr);
         for s in &pe.sections {
             let n = s.raw_size.min(s.mem_size().max(s.raw_size)) as usize;
-            let n = n
-                .min(s.mem_size() as usize)
-                .max(if s.virtual_size == 0 { n } else { 0 });
+            let n = n.min(s.mem_size() as usize).max(if s.virtual_size == 0 { n } else { 0 });
             if n > 0 {
                 std::ptr::copy_nonoverlapping(
                     pe.data.as_ptr().add(s.raw_offset as usize),
@@ -116,17 +101,12 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
     let delta = (base as u64).wrapping_sub(pe.image_base);
     if delta != 0 {
         if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 {
-            return Err(LoadError::Layout(
-                "Image kann nicht an seiner Wunschadresse liegen und hat keine Relokationen".into(),
-            ));
+            return Err(LoadError::Layout("Image kann nicht an seiner Wunschadresse liegen und hat keine Relokationen".into()));
         }
         for r in pe.relocations()? {
             let at = base + r.rva as usize;
             if r.rva as usize + 8 > size && r.kind == 10 {
-                return Err(LoadError::Layout(format!(
-                    "Relokation außerhalb des Images: 0x{:x}",
-                    r.rva
-                )));
+                return Err(LoadError::Layout(format!("Relokation außerhalb des Images: 0x{:x}", r.rva)));
             }
             unsafe {
                 match r.kind {
@@ -139,11 +119,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                         let p = at as *mut u64;
                         p.write_unaligned(p.read_unaligned().wrapping_add(delta));
                     }
-                    k => {
-                        return Err(LoadError::Pe(PeError::Unsupported(format!(
-                            "Relokationstyp {k}"
-                        ))))
-                    }
+                    k => return Err(LoadError::Pe(PeError::Unsupported(format!("Relokationstyp {k}")))),
                 }
             }
         }
@@ -157,12 +133,9 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         }
         for e in &imp.entries {
             let (label, addr) = match &e.name {
-                ImportName::Name { name, .. } => (
-                    name.clone(),
-                    table
-                        .as_ref()
-                        .and_then(|t| t.iter().find(|(n, _)| n == name).map(|(_, a)| *a)),
-                ),
+                ImportName::Name { name, .. } => {
+                    (name.clone(), table.as_ref().and_then(|t| t.iter().find(|(n, _)| n == name).map(|(_, a)| *a)))
+                }
                 ImportName::Ordinal(o) => (format!("#{o}"), None),
             };
             let full = format!("{}!{}", win::normalize_dll(&imp.dll), label);
@@ -200,11 +173,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         let block = Box::leak(block);
         unsafe {
             if tmpl_len > 0 {
-                std::ptr::copy_nonoverlapping(
-                    to_rt(tls.raw_data_start) as *const u8,
-                    block.as_mut_ptr(),
-                    tmpl_len,
-                );
+                std::ptr::copy_nonoverlapping(to_rt(tls.raw_data_start) as *const u8, block.as_mut_ptr(), tmpl_len);
             }
             if tls.address_of_index != 0 {
                 if !in_image(tls.address_of_index, 4) {
@@ -218,18 +187,14 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                 let mut va = tls.address_of_callbacks;
                 loop {
                     if !in_image(va, 8) {
-                        return Err(LoadError::Layout(
-                            "TLS-Callback-Liste außerhalb des Images".into(),
-                        ));
+                        return Err(LoadError::Layout("TLS-Callback-Liste außerhalb des Images".into()));
                     }
                     let cb = (to_rt(va) as *const u64).read_unaligned() as usize;
                     if cb == 0 {
                         break;
                     }
                     if cb < base || cb >= base + size {
-                        return Err(LoadError::Layout(format!(
-                            "TLS-Callback 0x{cb:x} außerhalb des Images"
-                        )));
+                        return Err(LoadError::Layout(format!("TLS-Callback 0x{cb:x} außerhalb des Images")));
                     }
                     tls_callbacks.push(cb);
                     va += 8;
@@ -244,37 +209,22 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
 
     // Seitenschutz setzen und Buchführung
     mem::track(base, size, mem::PAGE_READONLY, mem::MEM_IMAGE, base);
-    mem::protect(base, pe.size_of_headers as usize, mem::PAGE_READONLY)
-        .map_err(std::io::Error::from_raw_os_error)?;
+    mem::protect(base, pe.size_of_headers as usize, mem::PAGE_READONLY).map_err(std::io::Error::from_raw_os_error)?;
     for s in &pe.sections {
         let len = mem::align_up(s.mem_size() as usize, PAGE_SIZE);
         if len == 0 {
             continue;
         }
         let prot = mem::section_to_win(s.characteristics);
-        mem::protect(base + s.virtual_address as usize, len, prot)
-            .map_err(std::io::Error::from_raw_os_error)?;
+        mem::protect(base + s.virtual_address as usize, len, prot).map_err(std::io::Error::from_raw_os_error)?;
     }
     // Buchführung so setzen, dass allocation_protect dem Windows-Verhalten entspricht.
     for s in &pe.sections {
         let len = mem::align_up(s.mem_size() as usize, PAGE_SIZE);
-        mem::track(
-            base + s.virtual_address as usize,
-            len,
-            mem::section_to_win(s.characteristics),
-            mem::MEM_IMAGE,
-            base,
-        );
+        mem::track(base + s.virtual_address as usize, len, mem::section_to_win(s.characteristics), mem::MEM_IMAGE, base);
     }
 
-    Ok(LoadedImage {
-        base,
-        size,
-        entry: base + pe.entry_rva as usize,
-        tls_callbacks,
-        tls_array,
-        report,
-    })
+    Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, report })
 }
 
 /// Startet ein geladenes Programm im aktuellen Thread. Kehrt nur zurück, wenn der
@@ -286,13 +236,7 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     *win::kernel32::MAIN_IMAGE.lock().unwrap() = img.base;
     let cmdline = args
         .iter()
-        .map(|a| {
-            if a.is_empty() || a.contains(' ') || a.contains('\t') {
-                format!("\"{a}\"")
-            } else {
-                a.clone()
-            }
-        })
+        .map(|a| if a.is_empty() || a.contains(' ') || a.contains('\t') { format!("\"{a}\"") } else { a.clone() })
         .collect::<Vec<_>>()
         .join(" ");
     win::kernel32::set_command_line(&cmdline);

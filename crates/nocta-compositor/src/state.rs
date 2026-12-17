@@ -14,6 +14,7 @@ use smithay::utils::{Logical, Point};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
@@ -47,6 +48,7 @@ pub struct Nocta {
     #[allow(dead_code)] // Global muss leben, solange der Compositor läuft
     pub xdg_decoration_state: XdgDecorationState,
     pub shm_state: ShmState,
+    pub layer_shell_state: WlrLayerShellState,
     #[allow(dead_code)]
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Nocta>,
@@ -55,16 +57,13 @@ pub struct Nocta {
 }
 
 impl Nocta {
-    pub fn new(
-        event_loop: &mut EventLoop<Nocta>,
-        display: Display<Nocta>,
-        opts: &Options,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(event_loop: &mut EventLoop<Nocta>, display: Display<Nocta>, opts: &Options) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -79,26 +78,17 @@ impl Nocta {
         let socket_name = source.socket_name().to_os_string();
         let handle = event_loop.handle();
         handle.insert_source(source, |stream, _, state: &mut Nocta| {
-            if let Err(e) = state
-                .display_handle
-                .insert_client(stream, Arc::new(ClientState::default()))
-            {
+            if let Err(e) = state.display_handle.insert_client(stream, Arc::new(ClientState::default())) {
                 tracing::warn!("Client konnte nicht angenommen werden: {e}");
             }
         })?;
-        handle.insert_source(
-            Generic::new(display, Interest::READ, Mode::Level),
-            |_, display, state| {
-                // SAFETY: das Display wird nicht freigegeben, solange die Quelle existiert.
-                unsafe {
-                    display
-                        .get_mut()
-                        .dispatch_clients(state)
-                        .expect("dispatch_clients");
-                }
-                Ok(PostAction::Continue)
-            },
-        )?;
+        handle.insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
+            // SAFETY: das Display wird nicht freigegeben, solange die Quelle existiert.
+            unsafe {
+                display.get_mut().dispatch_clients(state).expect("dispatch_clients");
+            }
+            Ok(PostAction::Continue)
+        })?;
 
         Ok(Nocta {
             start_time: Instant::now(),
@@ -114,6 +104,7 @@ impl Nocta {
             xdg_shell_state,
             xdg_decoration_state,
             shm_state,
+            layer_shell_state,
             output_manager_state,
             seat_state,
             data_device_state,
@@ -126,24 +117,22 @@ impl Nocta {
     }
 
     /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
-    pub fn surface_under(
-        &self,
-        pos: Point<f64, Logical>,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space
-            .element_under(pos)
-            .and_then(|(window, location)| {
-                window
-                    .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                    .map(|(s, p)| (s, (p + location).to_f64()))
-            })
+    pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        use smithay::wayland::shell::wlr_layer::Layer;
+        if let Some(hit) = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]) {
+            return Some(hit);
+        }
+        let win = self.space.element_under(pos).and_then(|(window, location)| {
+            window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL).map(|(s, p)| (s, (p + location).to_f64()))
+        });
+        if win.is_some() {
+            return win;
+        }
+        self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.space
-            .elements()
-            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
-            .cloned()
+        self.space.elements().find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface)).cloned()
     }
 
     /// Fenster in den Vordergrund holen und Tastaturfokus geben.

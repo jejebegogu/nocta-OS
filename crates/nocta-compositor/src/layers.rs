@@ -1,0 +1,99 @@
+//! wlr-layer-shell: Flächen der Shell (Systemleiste, Dock, Launcher, Hintergrund, Sperr-Overlays).
+//!
+//! Die Nocta-Shell (M3) besteht aus Layer-Surfaces. Der Compositor ordnet sie ein, reserviert
+//! exklusive Zonen (z. B. für die Systemleiste) und berücksichtigt diese beim Platzieren und
+//! Maximieren von Fenstern.
+
+use crate::state::Nocta;
+use smithay::delegate_layer_shell;
+use smithay::desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType};
+use smithay::output::Output;
+use smithay::reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface};
+use smithay::utils::{Logical, Point, Rectangle};
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::wlr_layer::{
+    Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
+};
+
+impl WlrLayerShellHandler for Nocta {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell_state
+    }
+
+    fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<WlOutput>, _layer: Layer, namespace: String) {
+        let output = output.as_ref().and_then(Output::from_resource).or_else(|| self.primary_output());
+        let Some(output) = output else {
+            tracing::warn!("Layer-Surface ohne Ausgang – geschlossen");
+            surface.send_close();
+            return;
+        };
+        let mut map = layer_map_for_output(&output);
+        if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
+            tracing::warn!("Layer-Surface konnte nicht eingeordnet werden: {e}");
+        }
+    }
+
+    fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+            let mut map = layer_map_for_output(&output);
+            let found = map.layers().find(|l| l.layer_surface() == &surface).cloned();
+            if let Some(layer) = found {
+                map.unmap_layer(&layer);
+            }
+        }
+        self.needs_redraw = true;
+    }
+}
+delegate_layer_shell!(Nocta);
+
+impl Nocta {
+    /// Nach einem Commit: Layer neu anordnen und die erste Konfiguration senden.
+    pub fn handle_layer_commit(&mut self, surface: &WlSurface) -> bool {
+        let Some(output) = self
+            .space
+            .outputs()
+            .find(|o| layer_map_for_output(o).layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some())
+            .cloned()
+        else {
+            return false;
+        };
+        let initial_sent = with_states(surface, |s| {
+            s.data_map.get::<LayerSurfaceData>().map(|d| d.lock().unwrap().initial_configure_sent).unwrap_or(true)
+        });
+        let mut map = layer_map_for_output(&output);
+        map.arrange();
+        if !initial_sent {
+            if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
+                layer.layer_surface().send_configure();
+            }
+        }
+        drop(map);
+        self.needs_redraw = true;
+        true
+    }
+
+    /// Nutzbarer Bereich eines Ausgangs (ohne exklusive Zonen der Shell) in Space-Koordinaten.
+    pub fn usable_area(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
+        let geo = self.space.output_geometry(output)?;
+        let mut zone = layer_map_for_output(output).non_exclusive_zone();
+        zone.loc += geo.loc;
+        Some(zone)
+    }
+
+    /// Layer-Surface unter einem Punkt auf den gegebenen Ebenen (oberste zuerst).
+    pub fn layer_surface_under(&self, pos: Point<f64, Logical>, layers: &[Layer]) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let output = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos)))?;
+        let og = self.space.output_geometry(output)?;
+        let map = layer_map_for_output(output);
+        for &layer in layers {
+            if let Some(l) = map.layer_under(layer, pos - og.loc.to_f64()) {
+                let lg = map.layer_geometry(l)?;
+                let local = pos - og.loc.to_f64() - lg.loc.to_f64();
+                if let Some((s, p)) = l.surface_under(local, WindowSurfaceType::ALL) {
+                    return Some((s, (p + lg.loc + og.loc).to_f64()));
+                }
+            }
+        }
+        None
+    }
+}

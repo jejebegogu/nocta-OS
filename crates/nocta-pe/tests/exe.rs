@@ -13,13 +13,8 @@ fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
     std::fs::create_dir_all(&out_dir).unwrap();
     let exe = out_dir.join(format!("{out_name}.exe"));
-    let status = Command::new("x86_64-w64-mingw32-gcc")
-        .arg("-O2")
-        .arg("-o")
-        .arg(&exe)
-        .arg(src_dir().join(format!("{name}.c")))
-        .args(extra)
-        .status();
+    let status =
+        Command::new("x86_64-w64-mingw32-gcc").arg("-O2").arg("-o").arg(&exe).arg(src_dir().join(format!("{name}.c"))).args(extra).status();
     match status {
         Ok(s) if s.success() => Some(exe),
         Ok(s) => panic!("mingw-Build von {name} fehlgeschlagen: {s}"),
@@ -34,34 +29,17 @@ fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
 }
 
 fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
-        .args(flags)
-        .arg(exe)
-        .args(args)
-        .output()
-        .unwrap();
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).args(flags).arg(exe).args(args).output().unwrap();
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
 #[test]
 fn minimal_kernel32_program() {
-    let Some(exe) = build(
-        "hello",
-        "hello",
-        &["-nostdlib", "-e", "start", "-lkernel32"],
-    ) else {
+    let Some(exe) = build("hello", "hello", &["-nostdlib", "-e", "start", "-lkernel32"]) else {
         return;
     };
     let (code, out, err) = run(&exe, &["--strict"], &[]);
-    assert_eq!(
-        (code, out.as_str()),
-        (0, "Hallo von Nocta!\n"),
-        "stderr: {err}"
-    );
+    assert_eq!((code, out.as_str()), (0, "Hallo von Nocta!\n"), "stderr: {err}");
 }
 
 #[test]

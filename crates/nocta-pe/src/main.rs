@@ -68,16 +68,8 @@ fn main() -> ExitCode {
     };
     if report {
         let r = &img.report;
-        eprintln!(
-            "nocta-run: geladen bei 0x{:x}{}",
-            r.base,
-            if r.relocated { " (reloziert)" } else { "" }
-        );
-        eprintln!(
-            "nocta-run: {} Importe aufgelöst, {} fehlen",
-            r.resolved.len(),
-            r.missing.len()
-        );
+        eprintln!("nocta-run: geladen bei 0x{:x}{}", r.base, if r.relocated { " (reloziert)" } else { "" });
+        eprintln!("nocta-run: {} Importe aufgelöst, {} fehlen", r.resolved.len(), r.missing.len());
         for m in &r.missing {
             eprintln!("nocta-run:   fehlt: {m}");
         }

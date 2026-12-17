@@ -22,20 +22,14 @@ pub fn button_centers(w: i32) -> [(Button, f32, f32); 2] {
     let size = t.window.control_size as f32;
     let gap = t.spacing("sm") as f32;
     let right = w as f32 - t.spacing("md") as f32 - size / 2.0;
-    [
-        (Button::Maximize, right - size - gap, h / 2.0),
-        (Button::Close, right, h / 2.0),
-    ]
+    [(Button::Maximize, right - size - gap, h / 2.0), (Button::Close, right, h / 2.0)]
 }
 
 /// Welcher Knopf liegt an Position (x, y) relativ zur Titelleiste? Trefferradius etwas größer als
 /// der sichtbare Kreis (Fitts' Gesetz).
 pub fn button_at(w: i32, x: f64, y: f64) -> Option<Button> {
     let r = tokens().window.control_size as f64 / 2.0 + 3.0;
-    button_centers(w)
-        .into_iter()
-        .find(|(_, cx, cy)| (x - *cx as f64).hypot(y - *cy as f64) <= r)
-        .map(|(b, _, _)| b)
+    button_centers(w).into_iter().find(|(_, cx, cy)| (x - *cx as f64).hypot(y - *cy as f64) <= r).map(|(b, _, _)| b)
 }
 
 fn sk_color(c: Color) -> tiny_skia::Color {
@@ -56,32 +50,11 @@ pub fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: [f32; 4]) -> Option<Path>
     let mut pb = PathBuilder::new();
     pb.move_to(x + tl, y);
     pb.line_to(x + w - tr, y);
-    pb.cubic_to(
-        x + w - tr + tr * K,
-        y,
-        x + w,
-        y + tr - tr * K,
-        x + w,
-        y + tr,
-    );
+    pb.cubic_to(x + w - tr + tr * K, y, x + w, y + tr - tr * K, x + w, y + tr);
     pb.line_to(x + w, y + h - br);
-    pb.cubic_to(
-        x + w,
-        y + h - br + br * K,
-        x + w - br + br * K,
-        y + h,
-        x + w - br,
-        y + h,
-    );
+    pb.cubic_to(x + w, y + h - br + br * K, x + w - br + br * K, y + h, x + w - br, y + h);
     pb.line_to(x + bl, y + h);
-    pb.cubic_to(
-        x + bl - bl * K,
-        y + h,
-        x,
-        y + h - bl + bl * K,
-        x,
-        y + h - bl,
-    );
+    pb.cubic_to(x + bl - bl * K, y + h, x, y + h - bl + bl * K, x, y + h - bl);
     pb.line_to(x, y + tl);
     pb.cubic_to(x, y + tl - tl * K, x + tl - tl * K, y, x + tl, y);
     pb.close();
@@ -134,9 +107,7 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
     let measure = |s: &str| -> f32 {
         let mut l = Layout::new(CoordinateSystem::PositiveYDown);
         l.append(&[font], &TextStyle::new(s, px, 0));
-        l.glyphs()
-            .last()
-            .map_or(0.0, |g| g.x + font.metrics(g.parent, px).advance_width)
+        l.glyphs().last().map_or(0.0, |g| g.x + font.metrics(g.parent, px).advance_width)
     };
     let mut s = text.to_string();
     if measure(&s) > max_w {
@@ -147,16 +118,9 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
     }
     let width = measure(&s);
     let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
-    let lm = font
-        .horizontal_line_metrics(px)
-        .map(|m| (m.ascent, m.descent))
-        .unwrap_or((px * 0.8, -px * 0.2));
+    let lm = font.horizontal_line_metrics(px).map(|m| (m.ascent, m.descent)).unwrap_or((px * 0.8, -px * 0.2));
     let text_h = lm.0 - lm.1;
-    layout.reset(&LayoutSettings {
-        x: x0 + (max_w - width) / 2.0,
-        y: cy - text_h / 2.0,
-        ..LayoutSettings::default()
-    });
+    layout.reset(&LayoutSettings { x: x0 + (max_w - width) / 2.0, y: cy - text_h / 2.0, ..LayoutSettings::default() });
     layout.append(&[font], &TextStyle::new(&s, px, 0));
     let (w, h) = (pm.width() as i32, pm.height() as i32);
     let data = pm.pixels_mut();
@@ -179,18 +143,8 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
                 // Quelle-über-Ziel mit vormultipliziertem Alpha
                 let blend = |s: u8, dv: u8| (s as f32 * a + dv as f32 * (1.0 - a)).round() as u8;
                 let na = (a * 255.0 + d.alpha() as f32 * (1.0 - a)).round() as u8;
-                let (r, gg, b) = (
-                    blend(color.r, d.red()),
-                    blend(color.g, d.green()),
-                    blend(color.b, d.blue()),
-                );
-                *d = tiny_skia::PremultipliedColorU8::from_rgba(
-                    r.min(na),
-                    gg.min(na),
-                    b.min(na),
-                    na,
-                )
-                .unwrap_or(*d);
+                let (r, gg, b) = (blend(color.r, d.red()), blend(color.g, d.green()), blend(color.b, d.blue()));
+                *d = tiny_skia::PremultipliedColorU8::from_rgba(r.min(na), gg.min(na), b.min(na), na).unwrap_or(*d);
             }
         }
     }
@@ -214,34 +168,14 @@ pub fn titlebar(key: &TitlebarKey) -> Vec<u8> {
     let w = key.width.max(1);
     let mut pm = Pixmap::new(w as u32, h as u32).expect("Titelleiste > 0");
     let bg = t.color("background");
-    let bar = if key.active {
-        t.color("surface-raised")
-    } else {
-        t.color("surface")
-    }
-    .over(bg);
-    let r = if key.maximized {
-        0.0
-    } else {
-        t.radius("lg") as f32
-    };
+    let bar = if key.active { t.color("surface-raised") } else { t.color("surface") }.over(bg);
+    let r = if key.maximized { 0.0 } else { t.radius("lg") as f32 };
     if let Some(path) = rounded_rect(0.0, 0.0, w as f32, h as f32, [r, r, 0.0, 0.0]) {
-        pm.fill_path(
-            &path,
-            &paint(bar),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
+        pm.fill_path(&path, &paint(bar), FillRule::Winding, Transform::identity(), None);
     }
     // Trennlinie zum Inhalt
     if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, h as f32 - 1.0, w as f32, 1.0) {
-        pm.fill_rect(
-            rect,
-            &paint(t.color("divider")),
-            Transform::identity(),
-            None,
-        );
+        pm.fill_rect(rect, &paint(t.color("divider")), Transform::identity(), None);
     }
 
     // Knöpfe
@@ -258,13 +192,7 @@ pub fn titlebar(key: &TitlebarKey) -> Vec<u8> {
         let mut pb = PathBuilder::new();
         pb.push_circle(cx, cy, size / 2.0);
         if let Some(c) = pb.finish() {
-            pm.fill_path(
-                &c,
-                &paint(fill),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
+            pm.fill_path(&c, &paint(fill), FillRule::Winding, Transform::identity(), None);
         }
         if hovered {
             // Symbol nur bei Hover (DESIGN.md)
@@ -301,20 +229,8 @@ pub fn titlebar(key: &TitlebarKey) -> Vec<u8> {
     let center_span_left = (w as f32 - span) / 2.0;
     let x0 = center_span_left.max(margin);
     let x1 = (x0 + span).min(text_right - t.spacing("sm") as f32);
-    let color = if key.active {
-        t.color("text-primary")
-    } else {
-        t.color("text-secondary")
-    };
-    draw_text(
-        &mut pm,
-        &key.title,
-        t.typography.size_body as f32,
-        x0,
-        x1,
-        h as f32 / 2.0,
-        color,
-    );
+    let color = if key.active { t.color("text-primary") } else { t.color("text-secondary") };
+    draw_text(&mut pm, &key.title, t.typography.size_body as f32, x0, x1, h as f32 / 2.0, color);
     to_argb8888(&pm)
 }
 
@@ -339,33 +255,19 @@ pub struct Frame {
 /// Schatten (weich, aus Tokens) und 1-px-Kontur um ein Fenster der Außengröße w×h.
 pub fn frame(key: &FrameKey) -> Frame {
     let t = tokens();
-    let (shadow, color) = &t.shadows[if key.active {
-        "window-active"
-    } else {
-        "window-inactive"
-    }];
+    let (shadow, color) = &t.shadows[if key.active { "window-active" } else { "window-inactive" }];
     let blur = if key.maximized { 0.0 } else { shadow.blur };
     let pad = (blur.ceil() as i32) + shadow.y.abs().ceil() as i32 + 2;
     let (w, h) = (key.width.max(1), key.height.max(1));
     let (pw, ph) = (w + 2 * pad, h + 2 * pad);
-    let r = if key.maximized {
-        0.0
-    } else {
-        t.radius("lg") as f32
-    };
+    let r = if key.maximized { 0.0 } else { t.radius("lg") as f32 };
     let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Rahmen > 0");
 
     if blur > 0.0 {
         // Schattenmaske: Fensterform, um offset-y verschoben, dann weichgezeichnet (3× Boxblur ≈ Gauß).
         let mut mask = vec![0f32; (pw * ph) as usize];
         let mut shape = Pixmap::new(pw as u32, ph as u32).unwrap();
-        if let Some(p) = rounded_rect(
-            pad as f32,
-            pad as f32 + shadow.y,
-            w as f32,
-            h as f32,
-            [r, r, 0.0, 0.0],
-        ) {
+        if let Some(p) = rounded_rect(pad as f32, pad as f32 + shadow.y, w as f32, h as f32, [r, r, 0.0, 0.0]) {
             let mut white = Paint::default();
             white.set_color_rgba8(255, 255, 255, 255);
             white.anti_alias = true;
@@ -384,17 +286,10 @@ pub fn frame(key: &FrameKey) -> Frame {
             let a = (m * ca).clamp(0.0, 1.0);
             let a8 = (a * 255.0).round() as u8;
             let pr = |c: u8| ((c as f32) * a).round() as u8;
-            *d = tiny_skia::PremultipliedColorU8::from_rgba(
-                pr(color.r),
-                pr(color.g),
-                pr(color.b),
-                a8,
-            )
-            .unwrap();
+            *d = tiny_skia::PremultipliedColorU8::from_rgba(pr(color.r), pr(color.g), pr(color.b), a8).unwrap();
         }
         // Unter dem Fenster selbst keinen Schatten lassen (sonst scheint er durch transparente Clients).
-        if let Some(p) = rounded_rect(pad as f32, pad as f32, w as f32, h as f32, [r, r, 0.0, 0.0])
-        {
+        if let Some(p) = rounded_rect(pad as f32, pad as f32, w as f32, h as f32, [r, r, 0.0, 0.0]) {
             let mut clear = Paint::default();
             clear.set_color_rgba8(0, 0, 0, 0);
             clear.blend_mode = tiny_skia::BlendMode::Clear;
@@ -404,27 +299,13 @@ pub fn frame(key: &FrameKey) -> Frame {
     }
 
     // Kontur (1 px, halber Pixel nach außen versetzt, damit sie nicht in den Inhalt ragt)
-    let border = if key.active {
-        t.color("border-strong")
-    } else {
-        t.color("border")
-    };
-    if let Some(p) = rounded_rect(
-        pad as f32 - 0.5,
-        pad as f32 - 0.5,
-        w as f32 + 1.0,
-        h as f32 + 1.0,
-        [r + 0.5, r + 0.5, 0.0, 0.0],
-    ) {
+    let border = if key.active { t.color("border-strong") } else { t.color("border") };
+    if let Some(p) = rounded_rect(pad as f32 - 0.5, pad as f32 - 0.5, w as f32 + 1.0, h as f32 + 1.0, [r + 0.5, r + 0.5, 0.0, 0.0]) {
         let mut s = Stroke::default();
         s.width = t.window.border_width as f32;
         pm.stroke_path(&p, &paint(border), &s, Transform::identity(), None);
     }
-    Frame {
-        pixels: to_argb8888(&pm),
-        size: (pw, ph),
-        offset: (-pad, -pad),
-    }
+    Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
 }
 
 /// Separabler Boxblur auf einer Alpha-Maske.
@@ -439,8 +320,7 @@ fn box_blur(m: &mut [f32], w: i32, h: i32, r: i32) {
         }
         for x in 0..w {
             tmp[row + x as usize] = acc / n;
-            acc += m[row + (x + r + 1).clamp(0, w - 1) as usize]
-                - m[row + (x - r).clamp(0, w - 1) as usize];
+            acc += m[row + (x + r + 1).clamp(0, w - 1) as usize] - m[row + (x - r).clamp(0, w - 1) as usize];
         }
     }
     for x in 0..w {
@@ -450,8 +330,7 @@ fn box_blur(m: &mut [f32], w: i32, h: i32, r: i32) {
         }
         for y in 0..h {
             m[(y * w + x) as usize] = acc / n;
-            acc += tmp[((y + r + 1).clamp(0, h - 1) * w + x) as usize]
-                - tmp[((y - r).clamp(0, h - 1) * w + x) as usize];
+            acc += tmp[((y + r + 1).clamp(0, h - 1) * w + x) as usize] - tmp[((y - r).clamp(0, h - 1) * w + x) as usize];
         }
     }
 }
@@ -467,26 +346,12 @@ mod tests {
 
     #[test]
     fn titlebar_has_rounded_top_corners_and_buttons() {
-        let key = TitlebarKey {
-            width: 400,
-            title: "Test".into(),
-            active: true,
-            hover: None,
-            maximized: false,
-        };
+        let key = TitlebarKey { width: 400, title: "Test".into(), active: true, hover: None, maximized: false };
         let img = titlebar(&key);
         let h = tokens().window.titlebar_height as i32;
         assert_eq!(img.len(), (400 * h * 4) as usize);
-        assert_eq!(
-            px(&img, 400, 0, 0)[3],
-            0,
-            "Ecke oben links muss transparent sein"
-        );
-        assert_eq!(
-            px(&img, 400, 399, 0)[3],
-            0,
-            "Ecke oben rechts muss transparent sein"
-        );
+        assert_eq!(px(&img, 400, 0, 0)[3], 0, "Ecke oben links muss transparent sein");
+        assert_eq!(px(&img, 400, 399, 0)[3], 0, "Ecke oben rechts muss transparent sein");
         assert_eq!(px(&img, 400, 0, h - 2)[3], 255, "unten links deckend");
         // Schließen-Knopf in Gefahrenfarbe
         let (_, cx, cy) = button_centers(400)[1];
@@ -496,13 +361,7 @@ mod tests {
 
     #[test]
     fn maximized_titlebar_is_square() {
-        let key = TitlebarKey {
-            width: 300,
-            title: String::new(),
-            active: false,
-            hover: None,
-            maximized: true,
-        };
+        let key = TitlebarKey { width: 300, title: String::new(), active: false, hover: None, maximized: true };
         assert_eq!(px(&titlebar(&key), 300, 0, 0)[3], 255);
     }
 
@@ -512,54 +371,22 @@ mod tests {
             eprintln!("ÜBERSPRUNGEN: keine Schrift installiert");
             return;
         }
-        let with = titlebar(&TitlebarKey {
-            width: 400,
-            title: "Nocta".into(),
-            active: true,
-            hover: None,
-            maximized: false,
-        });
-        let without = titlebar(&TitlebarKey {
-            width: 400,
-            title: String::new(),
-            active: true,
-            hover: None,
-            maximized: false,
-        });
-        let diff = with
-            .chunks(4)
-            .zip(without.chunks(4))
-            .filter(|(a, b)| a != b)
-            .count();
+        let with = titlebar(&TitlebarKey { width: 400, title: "Nocta".into(), active: true, hover: None, maximized: false });
+        let without = titlebar(&TitlebarKey { width: 400, title: String::new(), active: true, hover: None, maximized: false });
+        let diff = with.chunks(4).zip(without.chunks(4)).filter(|(a, b)| a != b).count();
         assert!(diff > 50, "Titeltext sollte sichtbar sein ({diff} Pixel)");
     }
 
     #[test]
     fn long_titles_do_not_overlap_buttons() {
         let long = "Ein sehr sehr sehr langer Fenstertitel, der niemals passt ".repeat(4);
-        let a = titlebar(&TitlebarKey {
-            width: 300,
-            title: long,
-            active: true,
-            hover: None,
-            maximized: false,
-        });
-        let b = titlebar(&TitlebarKey {
-            width: 300,
-            title: String::new(),
-            active: true,
-            hover: None,
-            maximized: false,
-        });
+        let a = titlebar(&TitlebarKey { width: 300, title: long, active: true, hover: None, maximized: false });
+        let b = titlebar(&TitlebarKey { width: 300, title: String::new(), active: true, hover: None, maximized: false });
         let (_, cx, _) = button_centers(300)[0];
         let h = tokens().window.titlebar_height as i32;
         for y in 0..h {
             for x in (cx as i32 - 10)..300 {
-                assert_eq!(
-                    px(&a, 300, x, y),
-                    px(&b, 300, x, y),
-                    "Text ragt in Knopfbereich bei ({x},{y})"
-                );
+                assert_eq!(px(&a, 300, x, y), px(&b, 300, x, y), "Text ragt in Knopfbereich bei ({x},{y})");
             }
         }
     }
@@ -569,21 +396,13 @@ mod tests {
         let [(b0, x0, y0), (b1, x1, y1)] = button_centers(500);
         assert_eq!((b0, b1), (Button::Maximize, Button::Close));
         assert_eq!(button_at(500, x1 as f64, y1 as f64), Some(Button::Close));
-        assert_eq!(
-            button_at(500, x0 as f64 + 2.0, y0 as f64),
-            Some(Button::Maximize)
-        );
+        assert_eq!(button_at(500, x0 as f64 + 2.0, y0 as f64), Some(Button::Maximize));
         assert_eq!(button_at(500, 20.0, y0 as f64), None);
     }
 
     #[test]
     fn shadow_is_soft_and_outside_window() {
-        let f = frame(&FrameKey {
-            width: 200,
-            height: 150,
-            active: true,
-            maximized: false,
-        });
+        let f = frame(&FrameKey { width: 200, height: 150, active: true, maximized: false });
         let (pw, _) = f.size;
         let pad = -f.offset.0;
         // innen transparent (Fenster liegt darüber) …

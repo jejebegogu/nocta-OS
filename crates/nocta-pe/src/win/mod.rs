@@ -49,12 +49,7 @@ struct Missing {
 static MISSING: Mutex<Vec<Missing>> = Mutex::new(Vec::new());
 
 extern "win64" fn missing_called(idx: usize) -> ! {
-    let (dll, name) = MISSING
-        .lock()
-        .map(|m| m.get(idx).map(|e| (e.dll.clone(), e.name.clone())))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let (dll, name) = MISSING.lock().map(|m| m.get(idx).map(|e| (e.dll.clone(), e.name.clone()))).ok().flatten().unwrap_or_default();
     eprintln!("nocta-pe: Programm rief nicht implementierte Funktion {dll}!{name} auf – Abbruch.");
     eprintln!("nocta-pe: Bitte in COMPATIBILITY.md eintragen, damit sie implementiert wird.");
     std::process::exit(127);
@@ -67,23 +62,13 @@ pub fn make_missing_stub(dll: &str, name: &str) -> usize {
     static PAGE: Mutex<(usize, usize)> = Mutex::new((0, PER_PAGE));
     let idx = {
         let mut m = MISSING.lock().unwrap();
-        m.push(Missing {
-            dll: normalize_dll(dll),
-            name: name.to_string(),
-        });
+        m.push(Missing { dll: normalize_dll(dll), name: name.to_string() });
         m.len() - 1
     };
     let mut page = PAGE.lock().unwrap();
     if page.1 == PER_PAGE {
         let p = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                4096,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
+            libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
         };
         assert!(p != libc::MAP_FAILED, "mmap für Stubs fehlgeschlagen");
         *page = (p as usize, 0);
