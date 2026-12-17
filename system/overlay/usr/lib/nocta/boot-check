@@ -272,6 +272,20 @@ drm_check() {
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
+    # Eigenes Terminal (D-023): Fenster erscheint, Shell läuft als Kindprozess am PTY
+    if command -v nocta-terminal >/dev/null; then
+        XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test HOME=/root SHELL=/bin/sh nocta-terminal >/run/nocta-terminal.log 2>&1 &
+        t_pid=$!
+        sleep 6
+        t_win=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+        t_child=$(pgrep -P "$t_pid" 2>/dev/null | head -n1)
+        t_tty=$( [ -n "$t_child" ] && readlink /proc/$t_child/fd/0 2>/dev/null)
+        log "NOCTA-DRM-LOG: terminal: kind=$t_child tty=$t_tty $(tail -n 3 /run/nocta-terminal.log | tr '\n' ' ')"
+        echo "$t_win" | grep -q '"app_id":"nocta-terminal"' && kill -0 "$t_pid" 2>/dev/null \
+            && case "$t_tty" in /dev/pts/*) true ;; *) false ;; esac && msg="$msg terminal=ok"
+        kill "$t_pid" 2>/dev/null
+        sleep 1
+    fi
     # Sperrbildschirm: Super+L über die Test-Tastenschnittstelle (KEY_LEFTMETA=125, KEY_L=38)
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"press"}' >/dev/null 2>&1
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":38}' >/dev/null 2>&1
