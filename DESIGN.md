@@ -87,7 +87,7 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
 - **Menü:** `surface-raised`, Radius `md`+2, Einträge 28 px hoch, Hover = `state-hover`.
 - **Dialog:** max. 480 px breit, Titel `size-title`, Aktionen rechts unten, primäre Aktion außen rechts.
 - **Fenster:** eine durchgehende Glasscheibe (Radius `lg`) aus Titelleiste und Körper – gleiche
-  Tönung, **keine Trennlinie** zwischen Titelleiste und Inhalt (wirkt sonst wie ein Kasten mit Deckel).
+  Tönung; die Kopfzeile ist nur eine Spur heller (`sheen` 30 %) und endet in einer hauchfeinen, zu den Seiten auslaufenden Kante – Unterschied ja, Deckel nein.
   Titel **linksbündig**, aktives Fenster mit leuchtendem Lagunen-Punkt (`accent`) davor.
   Rechts drei **freistehende Glyphen** Minimieren · Maximieren · Schließen (1,5 px, runde Enden,
   Raster `window.control-width` × `window.control-height`), ohne Kapsel. Unter dem Zeiger hebt

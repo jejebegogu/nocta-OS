@@ -309,6 +309,20 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     fill_backdrop(&mut pm, &shape, backdrop);
     pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
     grain(&mut pm, t.window.grain);
+    // 2a. Kopfzeile minimal heller als der Körper (gleiches Glas, nur etwas mehr Licht) und
+    // eine hauchfeine Kante zum Inhalt, die zu den Seiten ausläuft – Unterschied ja, Deckel nein.
+    let lift = with_alpha(t.color("sheen"), if key.active { 0.3 } else { 0.15 });
+    pm.fill_path(&shape, &paint(lift), FillRule::Winding, Transform::identity(), None);
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, hf - 1.0, wf, 1.0) {
+        let d = with_alpha(t.color("divider"), 0.7);
+        let clear = with_alpha(d, 0.0);
+        pm.fill_rect(
+            rect,
+            &gradient((0.0, 0.0), (wf, 0.0), &[(0.0, clear), (0.15, d), (0.85, d), (1.0, clear)]),
+            Transform::identity(),
+            None,
+        );
+    }
     // 2. Glanzlicht oben links (glass-sheen, radial)
     let mut sheen_mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
     sheen_mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
