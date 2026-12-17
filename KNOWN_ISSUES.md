@@ -47,6 +47,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   nicht automatisch geprüft: eine echte Anmeldung über den Greeter bis in nocta-session (der Test
   bräuchte Texteingabe in den Greeter) und der Start über eine logind-Sitzung; die übrigen Prüfungen
   starten den Compositor über seatd.
+- **KI-IMG-004** · Für `nocta-sysconf` gibt es noch keinen polkit-Authentifizierungsagenten in der
+  Sitzung. Administratoren (Gruppe sudo) brauchen keinen (polkit-Regel, D-020); andere Benutzer
+  bekommen beim Setzen einen Fehler (pkexec ohne Agent).
 
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.

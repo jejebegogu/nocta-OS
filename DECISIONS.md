@@ -153,3 +153,17 @@ im Greeter-Modus (`--exit-with-command`) mit `nocta-greeter` (layer-shell-Overla
 Nach der Anmeldung startet greetd `nocta-session`. tty1 bleibt Textanmeldung (fish startet dort
 ebenfalls nocta-session).
 **Folgen:** Kein fremder Display-Manager; der Greeter ist eine normale Nocta-Shell-Fläche.
+
+## D-020 · 2026-12-17 · angenommen · Technische Einstellungen über `nocta-sysconf` mit polkit
+**Kontext:** Auch technische Einstellungen (Deckel zuklappen, Ein/Aus-Taste, Leerlauf, Zeitzone,
+Gerätename, Swappiness, Protokollgröße …) sollen in den Einstellungen änderbar sein. Sie liegen in
+Systemdateien, die nur root schreiben darf.
+**Entscheidung:** Ein eigenes, kleines Programm `nocta-sysconf` (Crate `nocta-sysconf`) kennt eine
+feste Liste von Einstellungen mit Typ und erlaubten Werten, liest den echten Zustand (systemd-
+Konfiguration samt Drop-ins, /proc/sys, timedatectl) und schreibt nur in eigene Drop-in-Dateien
+(`/etc/systemd/logind.conf.d/50-nocta.conf`, `journald.conf.d/50-nocta.conf`, `/etc/sysctl.d/60-nocta.conf`)
+bzw. über hostnamectl/timedatectl. Ohne root ruft es sich selbst über `pkexec` auf (polkit-Aktion
+`org.nocta.sysconf`). Mitglieder der Gruppe sudo dürfen das in ihrer aktiven lokalen Sitzung ohne
+Passwort (polkit-Regel); alle anderen brauchen eine Administrator-Anmeldung über einen polkit-Agenten.
+**Folgen:** Die Einstellungen-App braucht für neue technische Optionen nur einen Eintrag in
+`nocta-sysconf`. Offen: ein eigener polkit-Agent in der Sitzung für Nicht-Administratoren (KI-IMG-004).

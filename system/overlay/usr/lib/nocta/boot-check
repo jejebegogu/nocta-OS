@@ -80,6 +80,22 @@ login_check() {
     fi
 }
 
+# Technische Einstellungen: nocta-sysconf schreibt das logind-Drop-in, logind übernimmt den Wert
+sysconf_check() {
+    command -v nocta-sysconf >/dev/null || return
+    if nocta-sysconf set power.lid_switch lock 2>/run/nocta-sysconf.log; then
+        sleep 1
+        prop=$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch 2>&1)
+        val=$(nocta-sysconf get power.lid_switch)
+        log "NOCTA-DRM-LOG: sysconf: logind HandleLidSwitch=$prop nocta-sysconf=$val"
+        [ "$prop" = 's "lock"' ] && [ "$val" = lock ] && msg="$msg sysconf=ok"
+    else
+        log "NOCTA-DRM-LOG: sysconf: $(cat /run/nocta-sysconf.log)"
+    fi
+    nocta-sysconf get >/dev/null 2>&1 || log "NOCTA-DRM-LOG: sysconf: get fehlgeschlagen"
+}
+sysconf_check
+
 # Anmeldebildschirm: greetd startet nocta-compositor mit nocta-greeter (als _greetd).
 greeter_check() {
     sock=/run/nocta-greeter/ipc.sock
@@ -202,6 +218,7 @@ drm_check() {
     # Qt-Apps: Fenster muss erscheinen; QSG_INFO meldet das Grafik-Backend (EGL/GLES?)
     app_check nocta-settings settings 3
     app_check nocta-files files 5
+    app_check nocta-tasks tasks 6
     # Sperrbildschirm: Super+L über die Test-Tastenschnittstelle (KEY_LEFTMETA=125, KEY_L=38)
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"press"}' >/dev/null 2>&1
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":38}' >/dev/null 2>&1

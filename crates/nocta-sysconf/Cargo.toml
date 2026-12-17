@@ -1,0 +1,13 @@
+[package]
+name = "nocta-sysconf"
+description = "Technische Systemeinstellungen (logind, Zeit, Hostname, sysctl, journald) lesen und mit Rechteprüfung setzen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "nocta-sysconf"
+path = "src/main.rs"

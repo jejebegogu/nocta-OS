@@ -1,0 +1,7 @@
+// Administratoren (Gruppe sudo) dürfen in ihrer aktiven, lokalen Sitzung technische
+// Einstellungen ohne Passwortabfrage ändern – nocta-sysconf nimmt nur geprüfte Werte an (D-020).
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.nocta.sysconf" && subject.local && subject.active && subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
