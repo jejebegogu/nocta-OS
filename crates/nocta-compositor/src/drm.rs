@@ -232,6 +232,7 @@ fn render_all(state: &mut Nocta) {
         render_crtc(state, c);
     }
     state.needs_redraw = false;
+    state.tick_animations();
 }
 
 fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {

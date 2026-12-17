@@ -1,5 +1,6 @@
 //! nocta-dock: das Dock von Nocta (wlr-layer-shell, Namensraum `nocta-dock`, unten mittig).
 
+use nocta_design::motion::Anim;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::dock::{self, Entry, Layout, Win};
 use nocta_shell::icons;
@@ -48,6 +49,12 @@ struct Dock {
     configured: Option<(u32, u32)>,
     requested: (u32, u32),
     shown: Option<(Vec<Entry>, Option<usize>, Option<usize>, (u32, u32))>,
+    /// Animierte Hover-/Druck-Anteile je Eintrag (Schlüssel = Entry::key)
+    hov_anim: HashMap<String, Anim>,
+    press_anim: HashMap<String, Anim>,
+    frame_pending: bool,
+    sent_icons: Option<serde_json::Value>,
+    qh: QueueHandle<Dock>,
     exit: bool,
 }
 
@@ -85,12 +92,24 @@ impl Dock {
             return; // nach dem Configure zeichnen
         }
         let Some(size) = self.configured else { return };
+        // Ziele der Animationen nachführen (unterbrechbar, ab aktuellem Wert)
+        let m = &nocta_design::tokens().motion;
+        for (i, e) in self.entries.iter().enumerate() {
+            let h = if self.hover == Some(i) { 1.0 } else { 0.0 };
+            let p = if self.pressed == Some(i) { 1.0 } else { 0.0 };
+            let (dh, ch) = if h > 0.5 { (m.open, m.ease_spring) } else { (m.hover, m.ease_out) };
+            self.hov_anim.entry(e.key.clone()).or_insert_with(|| Anim::still(0.0)).retarget(h, dh, ch);
+            self.press_anim.entry(e.key.clone()).or_insert_with(|| Anim::still(0.0)).retarget(p, m.press, m.ease_out);
+        }
+        let animating = self.entries.iter().any(|e| !self.hov_anim[&e.key].done() || !self.press_anim[&e.key].done());
         let state = (self.entries.clone(), self.hover, self.pressed, size);
-        if self.shown.as_ref() == Some(&state) {
+        if self.shown.as_ref() == Some(&state) && !animating {
             return;
         }
+        let hov: Vec<f32> = self.entries.iter().map(|e| self.hov_anim[&e.key].value()).collect();
+        let prs: Vec<f32> = self.entries.iter().map(|e| self.press_anim[&e.key].value()).collect();
         let icons: Vec<Pixmap> = self.entries.iter().map(|e| self.icons[&e.key].clone()).collect();
-        let (w, h, px) = dock::render(&self.entries, &icons, self.hover, self.pressed);
+        let (w, h, px) = dock::render(&self.entries, &icons, &hov, &prs);
         if (w as u32, h as u32) != size {
             return;
         }
@@ -98,9 +117,29 @@ impl Dock {
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = self.layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
+        if animating && !self.frame_pending {
+            s.frame(&self.qh, s.clone()); // nächstes Bild, solange sich etwas bewegt
+            self.frame_pending = true;
+        }
         if buffer.attach_to(s).is_ok() {
             self.layer.commit();
             self.shown = Some(state);
+        }
+        self.send_icons();
+    }
+
+    /// Dem Compositor sagen, wo welches App-Symbol sitzt (Ziel für Minimieren/Zurückholen).
+    fn send_icons(&mut self) {
+        let l = Layout::new(&self.entries);
+        let mut map = serde_json::Map::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            for id in &e.windows {
+                map.insert(id.clone(), serde_json::json!([l.x(i), l.pad, l.icon, l.icon]));
+            }
+        }
+        let v = serde_json::Value::Object(map);
+        if self.sent_icons.as_ref() != Some(&v) && nocta_shell::ipc(&serde_json::json!({"cmd": "dock_icons", "icons": v})).is_some() {
+            self.sent_icons = Some(v);
         }
     }
 
@@ -148,6 +187,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         icons: HashMap::new(),
         hover: None,
         pressed: None,
+        hov_anim: HashMap::new(),
+        press_anim: HashMap::new(),
+        frame_pending: false,
+        sent_icons: None,
+        qh: qh.clone(),
         configured: None,
         requested: (0, 0),
         shown: None,
@@ -235,7 +279,10 @@ impl SeatHandler for Dock {
 impl CompositorHandler for Dock {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.frame_pending = false;
+        self.redraw();
+    }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }

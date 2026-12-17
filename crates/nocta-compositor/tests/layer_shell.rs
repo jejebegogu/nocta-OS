@@ -155,12 +155,25 @@ fn panel_reserves_exclusive_zone_and_is_rendered() {
     let u = &outs["outputs"][0]["usable"];
     assert_eq!((u["y"].as_i64(), u["height"].as_i64()), (Some(PANEL_H as i64), Some(600 - PANEL_H as i64)), "{outs}");
 
+    // Shell-Flächen blenden beim ersten Erscheinen ~300 ms ein; danach muss die Leiste
+    // deckend dastehen.
     let shot = dir.join("s.png");
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
-    let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&shot).unwrap()));
-    let mut r = dec.read_info().unwrap();
-    let mut img = vec![0; r.output_buffer_size()];
-    r.next_frame(&mut img).unwrap();
+    let grab = || {
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+        let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&shot).unwrap()));
+        let mut r = dec.read_info().unwrap();
+        let mut img = vec![0; r.output_buffer_size()];
+        r.next_frame(&mut img).unwrap();
+        img
+    };
+    let mut img = grab();
+    for _ in 0..40 {
+        if img[(10 * 800 + 400) * 4..(10 * 800 + 400) * 4 + 4] == [0, 0xC0, 0, 255] {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        img = grab();
+    }
     let at = |x: usize, y: usize| &img[(y * 800 + x) * 4..(y * 800 + x) * 4 + 4];
     assert_eq!(at(400, 10), &[0, 0xC0, 0, 255], "Leiste sichtbar");
     assert_ne!(at(400, 40), &[0, 0xC0, 0, 255], "unterhalb der Leiste Desktop");

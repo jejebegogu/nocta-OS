@@ -136,7 +136,8 @@ fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
 }
 
 /// Inhalt des Docks (ARGB8888, transparent; Glas vom Compositor). `icons[i]` gehört zu `entries[i]`.
-pub fn render(entries: &[Entry], icons: &[Pixmap], hover: Option<usize>, pressed: Option<usize>) -> (i32, i32, Vec<u8>) {
+/// `hover[i]`/`press[i]` sind animierte Anteile 0..1 (fehlende Einträge = 0).
+pub fn render(entries: &[Entry], icons: &[Pixmap], hover: &[f32], press: &[f32]) -> (i32, i32, Vec<u8>) {
     let t = tokens();
     let l = Layout::new(entries);
     let (w, h) = l.size();
@@ -144,22 +145,18 @@ pub fn render(entries: &[Entry], icons: &[Pixmap], hover: Option<usize>, pressed
     let top = l.pad;
     for (i, e) in entries.iter().enumerate() {
         let x = l.x(i);
-        let (hov, prs) = (hover == Some(i), pressed == Some(i));
-        if hov {
-            // Glaskachel hinter dem Icon
-            if let Some(p) = icons::rounded(x - 4.0, top - 4.0, l.icon + 8.0, l.icon + 8.0, t.radius("md") as f32 + 4.0) {
-                pm.fill_path(&p, &paint(t.color("state-hover"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        let (hov, prs) = (hover.get(i).copied().unwrap_or(0.0), press.get(i).copied().unwrap_or(0.0));
+        if hov > 0.001 {
+            // Glaskachel hinter dem Icon, blendet mit dem Hover ein und wächst leicht mit
+            let g = 2.0 + 2.0 * hov;
+            if let Some(p) = icons::rounded(x - g, top - g, l.icon + 2.0 * g, l.icon + 2.0 * g, t.radius("md") as f32 + g) {
+                pm.fill_path(&p, &paint(t.color("state-hover"), hov.min(1.0)), tiny_skia::FillRule::Winding, Transform::identity(), None);
             }
         }
         if let Some(icon) = icons.get(i) {
-            let lift = if prs {
-                1.0
-            } else if hov {
-                -2.0
-            } else {
-                0.0
-            };
-            let k = if prs { 0.94 } else { 1.0 };
+            // Hover hebt um bis zu 3 px (Feder darf leicht überschießen), Drücken senkt und staucht
+            let lift = -3.0 * hov + 3.0 * prs;
+            let k = 1.0 + 0.04 * hov - 0.08 * prs;
             let off = l.icon * (1.0 - k) / 2.0;
             let tr = Transform::from_row(k, 0.0, 0.0, k, x + off, top + lift + off);
             let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
@@ -246,7 +243,7 @@ mod tests {
         let wins = vec![Win { app_id: "a".into(), focused: true, minimized: false }];
         let e = entries(&["a".into(), "b".into()], &apps, &wins);
         let ic: Vec<_> = e.iter().map(|e| icons::fallback(&e.label, tokens().dock.icon_size)).collect();
-        let (w, h, px) = render(&e, &ic, None, None);
+        let (w, h, px) = render(&e, &ic, &[], &[]);
         let l = Layout::new(&e);
         let at = |x: f32, y: i32| {
             let i = ((y * w + x as i32) * 4) as usize;

@@ -47,6 +47,10 @@ pub struct Nocta {
     pub pointer_location: smithay::utils::Point<f64, smithay::utils::Logical>,
     /// Minimierte Fenster mit ihrer letzten Position (zuletzt minimiert = zuletzt in der Liste).
     pub minimized: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>)>,
+    /// Fenster, die gerade ins Dock fliegen (schon aus dem Space, nur noch gezeichnet)
+    pub leaving: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>, crate::anim::WinAnim)>,
+    /// Dock-Symbole je app_id in globalen logischen Koordinaten (IPC `dock_icons` vom Dock)
+    pub dock_icons: std::collections::HashMap<String, smithay::utils::Rectangle<f64, smithay::utils::Logical>>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
     pub wallpaper:
         std::cell::RefCell<Option<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
@@ -114,6 +118,8 @@ impl Nocta {
             cascade: 0,
             pointer_location: Default::default(),
             minimized: Vec::new(),
+            leaving: Vec::new(),
+            dock_icons: Default::default(),
             wallpaper: Default::default(),
             compositor_state,
             xdg_shell_state,
@@ -162,6 +168,11 @@ impl Nocta {
         let Some(loc) = self.space.element_location(window) else { return };
         self.space.unmap_elem(window);
         self.minimized.push((window.clone(), loc));
+        // Flug ins Dock-Symbol (Geist zeichnen, bis die Animation vorbei ist)
+        crate::decorations::WindowData::get(window).anim.clear();
+        let target = self.dock_target(window);
+        self.leaving.retain(|(w, _, _)| w != window);
+        self.leaving.push((window.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Minimize { target })));
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus_window(&top, serial);
@@ -176,6 +187,7 @@ impl Nocta {
     pub fn restore_minimized(&mut self) -> bool {
         let Some((window, loc)) = self.minimized.pop() else { return false };
         self.space.map_element(window.clone(), loc, true);
+        self.start_restore_anim(&window);
         self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         true
     }
@@ -209,8 +221,69 @@ impl Nocta {
         let idx = self.minimized.iter().rposition(|(w, _)| id_of(w) == app_id)?;
         let (window, loc) = self.minimized.remove(idx);
         self.space.map_element(window.clone(), loc, true);
+        self.start_restore_anim(&window);
         self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         Some("restored")
+    }
+
+    /// app_id eines Fensters (leer, wenn unbekannt)
+    pub fn app_id_of(w: &Window) -> String {
+        w.toplevel()
+            .and_then(|t| {
+                with_states(t.wl_surface(), |s| {
+                    s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    /// Mitte des Dock-Symbols der App; sonst unten mittig auf dem Hauptausgang
+    pub fn dock_target(&self, window: &Window) -> smithay::utils::Point<f64, smithay::utils::Logical> {
+        if let Some(r) = self.dock_icons.get(&Self::app_id_of(window)) {
+            return (r.loc.x + r.size.w / 2.0, r.loc.y + r.size.h / 2.0).into();
+        }
+        let out = self.primary_output().and_then(|o| self.space.output_geometry(&o)).unwrap_or_default();
+        (out.loc.x as f64 + out.size.w as f64 / 2.0, (out.loc.y + out.size.h) as f64 - 30.0).into()
+    }
+
+    fn start_restore_anim(&mut self, window: &Window) {
+        self.leaving.retain(|(w, _, _)| w != window);
+        let from = self.dock_target(window);
+        crate::decorations::WindowData::get(window).anim.start(crate::anim::Kind::Restore { from });
+        self.needs_redraw = true;
+    }
+
+    /// Nach jedem Bild: fertige Animationen abräumen; solange etwas läuft, weiter zeichnen.
+    pub fn tick_animations(&mut self) {
+        let now = std::time::Instant::now();
+        let before = self.leaving.len();
+        self.leaving.retain(|(_, _, a)| !a.done(now));
+        let mut active = !self.leaving.is_empty() || before != self.leaving.len();
+        for w in self.space.elements() {
+            let slot = &crate::decorations::WindowData::get(w).anim;
+            if let Some(a) = slot.get() {
+                if a.done(now) {
+                    slot.clear();
+                }
+                active = true; // letztes Bild ohne Transformation noch zeichnen
+            }
+        }
+        for o in self.space.outputs() {
+            let map = smithay::desktop::layer_map_for_output(o);
+            for l in map.layers() {
+                if let Some(slot) = l.user_data().get::<crate::anim::AnimSlot>() {
+                    if let Some(a) = slot.get() {
+                        if a.done(now) {
+                            slot.clear();
+                        }
+                        active = true;
+                    }
+                }
+            }
+        }
+        if active {
+            self.needs_redraw = true;
+        }
     }
 
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {

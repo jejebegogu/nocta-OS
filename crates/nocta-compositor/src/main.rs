@@ -6,6 +6,7 @@
 //! - `drm`: läuft direkt auf der Grafikkarte (echte Hardware, VM mit virtio-gpu)
 //! - `udev`: echte Hardware über DRM/KMS – folgt (ROADMAP M1)
 
+mod anim;
 mod chrome;
 mod cursor;
 mod decorations;

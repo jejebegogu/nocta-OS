@@ -41,6 +41,18 @@ struct GlassCache {
     corners: Option<(MemoryRenderBuffer, MemoryRenderBuffer)>,
 }
 
+thread_local! {
+    /// Deckkraft für Schatten/Glas/Rahmen des gerade gezeichneten Fensters (Animationen, render.rs)
+    pub static ELEMENT_ALPHA: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// Sichtbares Rechteck eines Fensters (Inhalt plus Titelleiste) in logischen Koordinaten.
+pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, Logical> {
+    let tb = titlebar_height() as f64;
+    let g = window.geometry();
+    Rectangle::new((loc.x as f64, loc.y as f64 - tb).into(), (g.size.w as f64, g.size.h as f64 + tb).into())
+}
+
 /// Pro-Fenster-Daten von Nocta.
 pub struct WindowData {
     pub placed: Cell<bool>,
@@ -50,12 +62,15 @@ pub struct WindowData {
     glass: RefCell<Option<GlassCache>>,
     rim: RefCell<Option<(RimKey, MemoryRenderBuffer)>>,
     frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
+    /// Laufende Animation (Öffnen, Zurückholen, Größenwechsel)
+    pub anim: crate::anim::AnimSlot,
 }
 
 impl WindowData {
     pub fn get(window: &Window) -> &WindowData {
         window.user_data().insert_if_missing(|| WindowData {
             placed: Cell::new(false),
+            anim: Default::default(),
             restore: Cell::new(None),
             hover: Cell::new(None),
             glass: RefCell::new(None),
@@ -99,7 +114,8 @@ where
     R::TextureId: Send + Clone + 'static,
 {
     let loc = loc.to_f64().to_physical(Scale::from(scale));
-    MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, None, None, None, Kind::Unspecified)
+    let alpha = ELEMENT_ALPHA.with(|a| a.get());
+    MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, (alpha < 1.0).then_some(alpha), None, None, Kind::Unspecified)
         .map_err(|e| tracing::warn!("{what} nicht importierbar: {e:?}"))
         .ok()
 }

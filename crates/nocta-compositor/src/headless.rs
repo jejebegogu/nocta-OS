@@ -69,6 +69,7 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
     state.backend = Backend::Headless(hb);
     result?;
     state.needs_redraw = false;
+    state.tick_animations();
     state.lock_frame_rendered(&output);
     render::send_frames(state, &output);
     Ok(())

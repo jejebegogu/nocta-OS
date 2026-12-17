@@ -463,11 +463,19 @@ fn minimize_button_hides_window_and_restore_brings_it_back() {
     let gone = window_by_title(&c, "Weg");
     assert_eq!(gone["minimized"], true);
     assert_eq!(window_by_title(&c, "Unten")["focused"], true, "Fokus geht an das nächste Fenster");
-    // Nicht mehr sichtbar: an der Fenstermitte ist kein Blau
+    // Nicht mehr sichtbar: an der Fenstermitte ist kein Blau. Die Minimier-Animation
+    // (Flug ins Dock, ~280 ms) darf noch kurz laufen, danach muss das Fenster weg sein.
     let shot = c.runtime.join("min.png");
-    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
     let (x, y) = xy(&before);
-    let p = pixel(shot.to_str().unwrap(), (x + W as i64 / 2) as u32, (y + H as i64 / 2) as u32);
+    let mut p = [0, 0, 255, 255];
+    for _ in 0..40 {
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+        p = pixel(shot.to_str().unwrap(), (x + W as i64 / 2) as u32, (y + H as i64 / 2) as u32);
+        if p != [0, 0, 255, 255] {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert_ne!(p, [0, 0, 255, 255]);
     // Zurückholen: gleiche Stelle, fokussiert
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], true);

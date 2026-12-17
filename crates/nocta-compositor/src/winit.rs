@@ -53,6 +53,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
             }
             state.lock_frame_rendered(&output);
             render::send_frames(state, &output);
+            state.tick_animations();
             state.space.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();

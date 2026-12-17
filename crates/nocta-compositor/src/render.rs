@@ -1,5 +1,6 @@
 //! Zusammenstellen der Render-Elemente eines Ausgangs (unabhängig vom Renderer).
 
+use crate::anim::Xform;
 use crate::decorations;
 use crate::glass::Scene;
 use crate::state::Nocta;
@@ -7,6 +8,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
+use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement, RescaleRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::pixman::PixmanRenderer;
@@ -18,10 +20,43 @@ use smithay::reexports::pixman::Image;
 use smithay::utils::{Rectangle, Scale, Transform};
 
 smithay::backend::renderer::element::render_elements! {
+    pub WinElement<R> where R: ImportAll + ImportMem;
+    Surface = WaylandSurfaceRenderElement<R>,
+    Memory = MemoryRenderBufferRenderElement<R>,
+}
+
+smithay::backend::renderer::element::render_elements! {
     pub NoctaElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Memory = MemoryRenderBufferRenderElement<R>,
     Solid = smithay::backend::renderer::element::solid::SolidColorRenderElement,
+    /// Animiertes Fenster/Panel: skaliert um einen Ursprung, dann verschoben (anim.rs)
+    Anim = RelocateRenderElement<RescaleRenderElement<WinElement<R>>>,
+}
+
+/// Elemente eines Fensters/Panels mit einer Animations-Transformation versehen.
+fn apply_xform<R>(group: Vec<NoctaElement<R>>, x: &Xform, scale: f64) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    if x.is_identity() {
+        return group;
+    }
+    let origin = x.origin.to_physical_precise_round(scale);
+    let offset = x.offset.to_physical_precise_round(scale);
+    group
+        .into_iter()
+        .map(|e| {
+            let inner = match e {
+                NoctaElement::Surface(s) => WinElement::Surface(s),
+                NoctaElement::Memory(m) => WinElement::Memory(m),
+                other => return other,
+            };
+            let r = RescaleRenderElement::from_element(inner, origin, Scale { x: x.scale.0, y: x.scale.1 });
+            NoctaElement::Anim(RelocateRenderElement::from_element(r, offset, Relocate::Relative))
+        })
+        .collect()
 }
 
 /// Gesperrt: nur die Lock-Surface dieses Ausgangs über Schwarz – sonst nichts (lock.rs).
@@ -178,22 +213,40 @@ where
             Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
         }
     }
+    let now = std::time::Instant::now();
+    // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
+    let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform)> = Vec::new();
     for window in state.space.elements() {
-        let Some(loc) = state.space.element_location(window) else {
-            continue;
-        };
+        let Some(loc) = state.space.element_location(window) else { continue };
         if !decorations::WindowData::get(window).placed.get() {
             continue; // noch nicht platziert (kein erster Buffer)
         }
+        let x = decorations::WindowData::get(window)
+            .anim
+            .get()
+            .map(|a| a.xform(decorations::visual_rect(window, loc), now))
+            .unwrap_or(Xform::identity());
+        windows.push((window.clone(), loc, x));
+    }
+    for (window, loc, a) in &state.leaving {
+        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now)));
+    }
+    for (window, loc, xf) in &windows {
+        let (window, loc) = (window, *loc);
         let Some(toplevel) = window.toplevel() else {
             continue;
         };
         let surface = toplevel.wl_surface();
         let active = focused.as_ref() == Some(surface);
         let geo = window.geometry();
+        let alpha = xf.alpha;
+        decorations::ELEMENT_ALPHA.with(|a| a.set(alpha));
 
-        if let Some(sh) = decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active) {
-            acc.insert(0, NoctaElement::Memory(sh));
+        let mut shadow = decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active);
+        if xf.is_identity() {
+            if let Some(sh) = shadow.take() {
+                acc.insert(0, NoctaElement::Memory(sh));
+            }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
         let captured = renderer.capture_scene(&acc, (phys.w, phys.h), scale);
@@ -216,17 +269,22 @@ where
         for (popup, popup_offset) in PopupManager::popups_for_surface(surface) {
             let offset = (loc + popup_offset - popup.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
             group.extend(
-                render_elements_from_surface_tree(renderer, popup.wl_surface(), offset, Scale::from(scale), 1.0, Kind::Unspecified)
+                render_elements_from_surface_tree(renderer, popup.wl_surface(), offset, Scale::from(scale), alpha, Kind::Unspecified)
                     .into_iter()
                     .map(NoctaElement::Surface),
             );
         }
         group.extend(above.into_iter().map(NoctaElement::Memory));
         let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
-        let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
+        let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below.into_iter().map(NoctaElement::Memory));
-        acc.splice(0..0, group);
+        if let Some(sh) = shadow {
+            group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
+        }
+        decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
+        let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
+        acc.splice(0..0, apply_xform(group, &rel, scale));
     }
     // Shell-Flächen (Top, dann Overlay) von unten nach oben; `nocta-*` bekommen echtes Glas.
     let map = layer_map_for_output(output);
@@ -235,8 +293,26 @@ where
         for l in ls.iter().rev() {
             let Some(geo) = map.layer_geometry(l) else { continue };
             let loc = geo.loc.to_physical_precise_round(scale);
+            let slot = l.user_data().get_or_insert(|| {
+                let s = crate::anim::AnimSlot::default();
+                if decorations::wants_glass(l.namespace()) {
+                    s.start(crate::anim::Kind::Open);
+                }
+                s
+            });
+            let lx = slot
+                .get()
+                .filter(|a| !a.done(now))
+                .map(|a| {
+                    let r = smithay::utils::Rectangle::new(geo.loc.to_f64(), geo.size.to_f64());
+                    let mut x = a.xform(r, now);
+                    x.offset.y *= 0.5; // Panels rücken nur wenig
+                    x
+                })
+                .unwrap_or(Xform::identity());
+            decorations::ELEMENT_ALPHA.with(|a| a.set(lx.alpha));
             let mut group: Vec<NoctaElement<R>> = l
-                .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), 1.0)
+                .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), lx.alpha)
                 .into_iter()
                 .map(NoctaElement::Surface)
                 .collect();
@@ -256,7 +332,8 @@ where
                     );
                 }
             }
-            acc.splice(0..0, group);
+            decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
+            acc.splice(0..0, apply_xform(group, &lx, scale));
         }
     }
     acc

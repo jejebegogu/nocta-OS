@@ -215,6 +215,7 @@ impl Nocta {
         let x = out.loc.x + ((out.size.w - size.w) / 2).max(0) + step;
         let y = out.loc.y + ((out.size.h - size.h - tb) / 2).max(0) + tb + step;
         WindowData::get(window).placed.set(true);
+        WindowData::get(window).anim.start(crate::anim::Kind::Open);
         self.space.map_element(window.clone(), (x, y), true);
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
     }
@@ -232,6 +233,7 @@ impl Nocta {
         };
         let data = WindowData::get(window);
         let tb = decorations::titlebar_height();
+        let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
         if on {
             if data.restore.get().is_none() {
                 let loc = self.space.element_location(window).unwrap_or_default();
@@ -253,6 +255,11 @@ impl Nocta {
             }
         }
         toplevel.send_pending_configure();
+        // Weich von der alten zur neuen Größe gleiten (Inhalt wird gestreckt, bis der Client nachzieht)
+        if let (Some(from), Some(l)) = (from, self.space.element_location(window)) {
+            let to = decorations::visual_rect(window, l);
+            data.anim.start(crate::anim::Kind::Resize { from, to });
+        }
         self.needs_redraw = true;
     }
 

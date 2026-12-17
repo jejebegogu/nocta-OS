@@ -192,6 +192,34 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             json!({"ok": true})
         }
+        Some("dock_icons") => {
+            // Vom Dock: Symbole je app_id als [x, y, b, h] relativ zur Dock-Fläche
+            use smithay::desktop::layer_map_for_output;
+            let Some(icons) = req.get("icons").and_then(Value::as_object) else {
+                return json!({"ok": false, "error": "icons fehlt"});
+            };
+            let dock = state.space.outputs().find_map(|o| {
+                let map = layer_map_for_output(o);
+                let l = map.layers().find(|l| l.namespace() == "nocta-dock")?.clone();
+                let g = map.layer_geometry(&l)?;
+                let og = state.space.output_geometry(o)?;
+                Some(og.loc + g.loc)
+            });
+            let Some(origin) = dock else {
+                return json!({"ok": false, "error": "kein Dock"});
+            };
+            state.dock_icons.clear();
+            for (id, r) in icons {
+                let v: Vec<f64> = r.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+                if v.len() == 4 {
+                    state.dock_icons.insert(
+                        id.clone(),
+                        smithay::utils::Rectangle::new((origin.x as f64 + v[0], origin.y as f64 + v[1]).into(), (v[2], v[3]).into()),
+                    );
+                }
+            }
+            json!({"ok": true, "count": state.dock_icons.len()})
+        }
         Some("restore") => json!({"ok": !state.is_locked() && state.restore_minimized()}),
         Some("lock_state") => json!({
             "ok": true,
