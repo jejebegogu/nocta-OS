@@ -852,6 +852,27 @@ fn win32_menus_accelerators_and_context_menu() {
     }
     wait_line(&rx, &mut seen, "ctx 301");
 
+    // 5b. Tastatur-Menü: Alt+D öffnet „Datei“ (Zugriffstaste), W wählt „Wortumbruch“
+    seen.clear();
+    for (code, st) in [(56, "press"), (32, "press"), (32, "release"), (56, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup per Alt+D");
+    key(&c, 17);
+    wait_line(&rx, &mut seen, "cmd 102 checked 1");
+    // F10 öffnet das erste Menü, Escape schließt; Alt allein ebenso
+    for opener in [vec![68], vec![56]] {
+        seen.clear();
+        for k in opener {
+            key(&c, k);
+        }
+        wait_line(&rx, &mut seen, "initpopup 0");
+        wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup per F10/Alt");
+        key(&c, 1);
+        wait_pixel(&c, x + 12, y + 26 + 3, [30, 40, 90], "Escape schließt");
+    }
+
     // 6. Escape schließt ohne Befehl; danach „Datei → Beenden“ → DestroyWindow → WM_QUIT(5)
     seen.clear(); // nur neue Zeilen zählen
     click(&c, x + 20, y + 13);

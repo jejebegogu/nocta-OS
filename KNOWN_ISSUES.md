@@ -37,8 +37,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
   es fehlen SCROLLBAR (auch die ziehbare Bildlaufleiste in Listen; Rad und Tasten gehen),
   CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,
-  Menü-Bedienung per Alt/F10 und Alt+Buchstabe (SC_KEYMENU; Menüs per Maus, Pfeiltasten im offenen
-  Menü und Tastenkürzel gibt es seit W6d), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
+  Alt allein bzw. F10 klappt gleich das erste Menü auf (Windows markiert nur die Leiste), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
   Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende
   Aufrufe brechen mit `DLL!Name` ab, fehlende Klassen melden „Fensterklasse … nicht registriert“.

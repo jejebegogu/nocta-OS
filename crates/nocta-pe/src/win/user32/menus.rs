@@ -33,6 +33,7 @@ pub const WM_INITMENU: u32 = 0x0116;
 pub const WM_INITMENUPOPUP: u32 = 0x0117;
 pub const WM_MENUSELECT: u32 = 0x011F;
 pub const SC_MOUSEMENU: usize = 0xF090;
+pub const SC_KEYMENU: usize = 0xF100;
 
 const ROW: i32 = 28;
 const SEP: i32 = 9;
@@ -82,6 +83,21 @@ fn locate(m: &HashMap<usize, Menu>, h: usize, key: usize, flags: u32) -> Option<
         if it.sub != 0 {
             if let Some(r) = locate(m, it.sub, key, flags) {
                 return Some(r);
+            }
+        }
+    }
+    None
+}
+
+/// Zugriffstaste eines Eintrags („&Datei“ → 'd'), kleingeschrieben
+fn mnemonic(t: &str) -> Option<char> {
+    let mut it = t.chars();
+    while let Some(c) = it.next() {
+        if c == '&' {
+            match it.next() {
+                Some('&') => continue,
+                Some(m) => return m.to_lowercase().next(),
+                None => return None,
             }
         }
     }
@@ -678,6 +694,29 @@ fn run(hwnd: usize, src: Source, first: Option<Open>) -> Option<usize> {
                                 }
                             }
                         }
+                        sym if (0x20..0x100).contains(&sym) => {
+                            // Zugriffstaste im offenen Menü
+                            let want = char::from_u32(sym).and_then(|c| c.to_lowercase().next());
+                            let hit = stack[k].items.iter().position(|it| it.flags & MF_SEPARATOR == 0 && mnemonic(&it.text) == want);
+                            if let Some(i) = hit {
+                                let it = stack[k].items[i].clone();
+                                if it.sub != 0 && it.flags & (MF_GRAYED | MF_DISABLED) == 0 {
+                                    stack[k].hot = Some(i);
+                                    draw(&stack[k]);
+                                    let (y0, y1) = stack[k].lay.rows[i];
+                                    let w = stack[k].lay.w;
+                                    if let Some(mut o) =
+                                        open_popup(hwnd, it.sub, i, Some(&stack[k]), wl::PopupPlace::Beside(0, y0, w, y1 - y0), true)
+                                    {
+                                        o.hot = o.items.iter().position(|it| it.flags & MF_SEPARATOR == 0);
+                                        stack.push(o);
+                                    }
+                                } else if selectable(&it) {
+                                    result = Some(it.id);
+                                    break 'outer;
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -711,6 +750,37 @@ fn run(hwnd: usize, src: Source, first: Option<Open>) -> Option<usize> {
 pub(super) fn track_bar(hwnd: usize, idx: usize) {
     send(hwnd, WM_INITMENU, ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.menu)), 0);
     let first = open_bar_item(hwnd, idx);
+    if let Some(id) = run(hwnd, Source::Bar { idx }, first) {
+        post(hwnd, WM_COMMAND, id & 0xFFFF, 0);
+    }
+}
+
+/// Menü über die Tastatur (WM_SYSCOMMAND/SC_KEYMENU): Alt allein oder F10 öffnet das erste
+/// Menü, Alt+Buchstabe das Menü mit dieser Zugriffstaste. Unter Windows markiert Alt allein die
+/// Leiste nur; Nocta klappt das erste Menü gleich auf (KI-PE-009).
+pub(super) fn track_key(hwnd: usize, ch: usize) {
+    let menu = ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.menu));
+    let items = menus(|m| m.get(&menu).map(|x| x.items.clone())).unwrap_or_default();
+    if items.is_empty() {
+        return;
+    }
+    let idx = if ch == 0 {
+        match items.iter().position(|it| it.sub != 0) {
+            Some(i) => i,
+            None => return,
+        }
+    } else {
+        let want = char::from_u32(ch as u32).and_then(|c| c.to_lowercase().next());
+        match items.iter().position(|it| want.is_some() && mnemonic(&it.text) == want) {
+            Some(i) => i,
+            None => return,
+        }
+    };
+    send(hwnd, WM_INITMENU, menu, 0);
+    let mut first = open_bar_item(hwnd, idx);
+    if let Some(o) = first.as_mut() {
+        o.hot = o.items.iter().position(|it| it.flags & MF_SEPARATOR == 0);
+    }
     if let Some(id) = run(hwnd, Source::Bar { idx }, first) {
         post(hwnd, WM_COMMAND, id & 0xFFFF, 0);
     }

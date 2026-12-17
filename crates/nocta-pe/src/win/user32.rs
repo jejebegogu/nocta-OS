@@ -66,6 +66,9 @@ pub const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const WM_USER: u32 = 0x0400;
 
 const SC_CLOSE: usize = 0xF060;
+const VK_MENU: usize = 0x12;
+const VK_F4: usize = 0x73;
+const VK_F10: usize = 0x79;
 
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_VISIBLE: u32 = 0x1000_0000;
@@ -205,6 +208,8 @@ struct Ui {
     shift: bool,
     ctrl: bool,
     alt: bool,
+    /// Alt wurde ohne weitere Taste gedrückt (Loslassen öffnet das Menü)
+    alt_alone: bool,
     /// Tastenzustand der zuletzt abgeholten Eingabe-Nachricht (siehe Msg::mods)
     msg_mods: u8,
     focus: usize,
@@ -734,6 +739,32 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             destroy(hwnd);
             0
         }
+        WM_SYSCOMMAND if wp & 0xFFF0 == menus::SC_KEYMENU => {
+            menus::track_key(toplevel_of_hwnd(hwnd), lp as usize);
+            0
+        }
+        // Tastatur-Bedienung der Menüleiste wie Windows: Alt allein (Drücken und Loslassen), F10,
+        // Alt+Buchstabe (WM_SYSCHAR); Alt+F4 schließt.
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let alone = wp == VK_MENU;
+            ui(|u| u.alt_alone = alone);
+            if wp == VK_F10 {
+                send(toplevel_of_hwnd(hwnd), WM_SYSCOMMAND, menus::SC_KEYMENU, 0);
+            } else if msg == WM_SYSKEYDOWN && wp == VK_F4 {
+                send(toplevel_of_hwnd(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0);
+            }
+            0
+        }
+        WM_KEYUP | WM_SYSKEYUP => {
+            if wp == VK_MENU && ui(|u| std::mem::take(&mut u.alt_alone)) {
+                send(toplevel_of_hwnd(hwnd), WM_SYSCOMMAND, menus::SC_KEYMENU, 0);
+            }
+            0
+        }
+        WM_SYSCHAR => {
+            send(toplevel_of_hwnd(hwnd), WM_SYSCOMMAND, menus::SC_KEYMENU, wp as isize);
+            0
+        }
         WM_SYSCOMMAND if wp & 0xFFF0 == menus::SC_MOUSEMENU => {
             menus::track_bar(hwnd, lp as usize);
             0
@@ -1151,6 +1182,10 @@ fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow
         }
         compose_children(u, k, bx, by, out, ow, oh);
     }
+}
+
+fn toplevel_of_hwnd(h: usize) -> usize {
+    ui(|u| toplevel_of(u, h))
 }
 
 fn toplevel_of(u: &Ui, mut h: usize) -> usize {
