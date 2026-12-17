@@ -31,7 +31,7 @@ mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin"
 cp "$ROOT_DIR/image/customize.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run nocta-panel nocta-dock; do
+    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
     done
 fi
