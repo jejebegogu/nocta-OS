@@ -34,7 +34,8 @@ if [[ "$MODE" == "--test" ]]; then
             read -r magic size sum < <(head -c 512 "$XFER" | tr -d '\0' | head -n1) || true
             if [[ "${magic:-}" == NOCTAPNG ]]; then
                 SHOT="${NOCTA_SHOT:-build/drm-screenshot.png}"
-                tail -c +513 "$XFER" | head -c "$size" > "$SHOT"
+                # dd statt tail|head: unter pipefail bricht tail sonst mit SIGPIPE das Skript ab
+                dd if="$XFER" of="$SHOT" bs=1M iflag=skip_bytes,count_bytes skip=512 count="$size" status=none
                 if [[ "$(sha256sum "$SHOT" | cut -d' ' -f1)" == "$sum" ]]; then
                     echo "Bildschirmfoto: $SHOT ($size Bytes, Prüfsumme stimmt)"
                 else
