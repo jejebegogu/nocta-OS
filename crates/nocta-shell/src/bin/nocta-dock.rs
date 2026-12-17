@@ -95,7 +95,7 @@ impl Dock {
             return;
         }
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas.copy_from_slice(&px);
+        canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = self.layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
         if buffer.attach_to(s).is_ok() {
