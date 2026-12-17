@@ -44,6 +44,7 @@ Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 - [~] Update-Manager: Store-Seite „Updates“ + Hintergrundsuche `nocta-update-check` (KI-UPD-001); Btrfs-Snapshot vor Updates offen
 Einstellungen → Terminal → Dateimanager → Software-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
+- [~] Systemwiederherstellung: Einstellungsseite + Punkt vor Updates (KI-REC-001), Zurücksetzen in der VM nachgewiesen
 
 ## M5 – Image, Installer, Alpha (parallel ab 2027, Alpha Ende 2027)
 mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alpha.

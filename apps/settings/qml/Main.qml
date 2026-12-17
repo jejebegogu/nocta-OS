@@ -25,6 +25,7 @@ Window {
         { name: "System", glyph: "gear", groups: ["System", "Sitzung"] },
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
+        { name: "Wiederherstellung", glyph: "history" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -226,6 +227,11 @@ Window {
                         subtitle: "Meldet verfügbare Updates als Mitteilung. Installiert wird nur im Store."
                         NSwitch { checked: win.st.update_check !== false; onToggled: ctl.set("update_check", checked ? "on" : "off") }
                     }
+                }
+
+                Restore {
+                    visible: win.pages[win.page].name === "Wiederherstellung"
+                    Layout.fillWidth: true
                 }
 
                 // Energie

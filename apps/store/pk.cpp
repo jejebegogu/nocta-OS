@@ -4,6 +4,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QFile>
+#include <QProcess>
 
 static const char *SVC = "org.freedesktop.PackageKit";
 static const char *TX = "org.freedesktop.PackageKit.Transaction";
@@ -78,6 +79,42 @@ bool Pk::updateAll() {
     if (ids.isEmpty()) return false;
     return start("update", "UpdatePackages", {QVariant::fromValue(ONLY_TRUSTED), ids});
 }
+void Pk::snapshotThenUpdate() {
+    if (m_snapBusy || busy()) return;
+    m_snapBusy = true;
+    m_snapNote.clear();
+    emit snapshotChanged();
+    const QString prog = qEnvironmentVariable("NOCTA_SNAPSHOT").isEmpty() ? QStringLiteral("nocta-snapshot") : qEnvironmentVariable("NOCTA_SNAPSHOT");
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus st) {
+        QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+        err = err.mid(err.lastIndexOf('\n') + 1);
+        if (err.startsWith(QLatin1String("nocta-snapshot: "))) err = err.mid(16);
+        p->deleteLater();
+        m_snapBusy = false;
+        if (st == QProcess::NormalExit && code == 0) {
+            m_snapNote = QStringLiteral("Wiederherstellungspunkt angelegt.");
+        } else if (code == 126) {
+            m_snapNote = QStringLiteral("Abgebrochen: Ohne Passwort kein Wiederherstellungspunkt, es wurde nichts aktualisiert.");
+            emit snapshotChanged();
+            return;
+        } else {
+            m_snapNote = QStringLiteral("Kein Wiederherstellungspunkt möglich (%1). Updates laufen trotzdem.").arg(err.isEmpty() ? QStringLiteral("Code %1").arg(code) : err);
+        }
+        emit snapshotChanged();
+        updateAll();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        p->deleteLater();
+        m_snapBusy = false;
+        m_snapNote = QStringLiteral("nocta-snapshot fehlt, Updates laufen ohne Wiederherstellungspunkt.");
+        emit snapshotChanged();
+        updateAll();
+    });
+    p->start(prog, {"create", "Vor Updates (Software)"});
+}
+
 void Pk::cancel() {
     if (busy()) QDBusInterface(SVC, m_tx.path(), TX, QDBusConnection::systemBus()).call("Cancel");
 }

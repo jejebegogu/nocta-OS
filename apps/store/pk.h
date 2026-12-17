@@ -26,6 +26,9 @@ class Pk : public QObject {
     Q_PROPERTY(qlonglong downloadSize READ downloadSize NOTIFY updateInfoChanged)
     // Nach dem Aktualisieren: Neustart nötig (PackageKit RequireRestart oder /run/reboot-required)
     Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY restartChanged)
+    // Wiederherstellungspunkt vor „Alle aktualisieren“ (nocta-snapshot, D-024)
+    Q_PROPERTY(bool snapshotBusy READ snapshotBusy NOTIFY snapshotChanged)
+    Q_PROPERTY(QString snapshotNote READ snapshotNote NOTIFY snapshotChanged)
 public:
     explicit Pk(QObject *parent = nullptr);
     bool available() const { return m_available; }
@@ -47,12 +50,18 @@ public:
     Q_INVOKABLE bool install(const QString &id);
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE bool updateAll();
+    // Erst Wiederherstellungspunkt anlegen, dann aktualisieren. Abgelehntes Passwort bricht ab;
+    // geht der Punkt aus anderen Gründen nicht (z. B. kein Btrfs), wird mit Hinweis aktualisiert.
+    Q_INVOKABLE void snapshotThenUpdate();
+    bool snapshotBusy() const { return m_snapBusy; }
+    QString snapshotNote() const { return m_snapNote; }
     Q_INVOKABLE void cancel();
     Q_INVOKABLE bool reboot();
     Q_INVOKABLE bool updateDetail(const QString &id);      // Änderungsnotiz eines Updates laden                             // über logind (aktive Sitzung)
 
 signals:
     void busyChanged();
+    void snapshotChanged();
     void progressChanged();
     void resultsChanged();
     void updatesChanged();
@@ -73,6 +82,8 @@ private slots:
     void pollProgress();
 
 private:
+    bool m_snapBusy = false;
+    QString m_snapNote;
     bool start(const QString &action, const QString &method, const QVariantList &args, const QString &target = {});
     bool m_available = false;
     QDBusObjectPath m_tx;

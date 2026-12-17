@@ -186,3 +186,17 @@ Fehlt noch: echte Installation ist noch nicht in der VM nachgewiesen (Backend, K
 Live-Modus fehlt; Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
 Oberfläche nur auf Deutsch; keine Verschlüsselung, kein Parallelbetrieb (D-026); Tastaturnamen
 kommen englisch aus XKB.
+
+## KI-REC-001 · Wiederherstellung: Umfang und Lücken
+Kann: Einstellungen → Wiederherstellung listet die Wiederherstellungspunkte (nocta-snapshot, D-024;
+erst auf Knopfdruck, weil das Administrator-Passwort nötig ist), legt neue an und setzt nach
+Rückfrage auf einen zurück (danach „Jetzt neu starten“). Der Store legt vor „Alle
+aktualisieren“ einen Punkt an (Schalter, Standard an); abgelehntes Passwort bricht ab, fehlt
+Btrfs, wird mit Hinweis aktualisiert. Zurücksetzen selbst ist in der VM nachgewiesen (Kern-Thread,
+rollback=ok). Die Oberfläche ist im Headless-Compositor mit nocta-snapshot im Testmodus
+(NOCTA_SYSCONF_ROOT) durchgeklickt: anlegen, zurücksetzen, Neustart-Hinweis.
+Fehlt noch: Store-Weg „Punkt angelegt → Updates installieren“ nicht vorgeführt (hätte den
+Container wirklich aktualisiert), nur der Abbruchweg; keine Anzeige, welche Pakete sich zwischen
+zwei Punkten unterscheiden; Löschen einzelner Punkte fehlt (snapper räumt nach Anzahl auf);
+Zeitangaben werden als UTC gelesen.
+

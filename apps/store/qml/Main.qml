@@ -147,8 +147,21 @@ Window {
                         color: um.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         Text { id: ut; anchors.centerIn: parent; text: "Alle aktualisieren"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy; onClicked: pk.updateAll() }
+                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() }
                     }
+                }
+                RowLayout { // Wiederherstellungspunkt vor dem Aktualisieren
+                    visible: pk.updates.length > 0
+                    Layout.fillWidth: true; spacing: Theme.spacingMd
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: pk.snapshotBusy ? "Wiederherstellungspunkt wird angelegt …"
+                            : pk.snapshotNote !== "" ? pk.snapshotNote
+                            : "Vorher einen Wiederherstellungspunkt anlegen. Geht etwas schief, setzt du das System unter Einstellungen → Wiederherstellung zurück."
+                        color: pk.snapshotNote.indexOf("Abgebrochen") === 0 || pk.snapshotNote.indexOf("Kein") === 0 ? Theme.colorWarning : Theme.colorTextSecondary
+                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                    }
+                    NSwitch { id: snapSw; checked: true; enabled: !pk.busy && !pk.snapshotBusy }
                 }
                 Rectangle { // Fortschritt beim Aktualisieren/Suchen
                     visible: pk.busy && (pk.action === "update" || pk.action === "refresh")
