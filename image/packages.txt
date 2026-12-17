@@ -39,6 +39,9 @@ libpolkit-agent-1-0
 nftables
 btrfs-progs
 snapper
+rsync
+dosfstools
+fdisk
 bluez
 # Anmeldung und Sperrbildschirm (greetd + nocta-greeter, nocta-lock über PAM)
 greetd

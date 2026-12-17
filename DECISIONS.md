@@ -239,3 +239,14 @@ sauber, alle Clients (Qt, sctk, GTK) unterstützen sie, und das Chrom bleibt pix
 wp_fractional_scale_v1 + wp_viewporter für Clients; das Chrom wird mit aufgerundetem Faktor
 gerastert, Szenen-Ausschnitte werden mit dem Verhältnis echter/aufgerundeter Faktor gelesen
 (glass::Scene::f). Nur Viertelschritte, damit Pixelkanten nicht verschwimmen (KI-COMP-006).
+
+## D-026 · 2026-12-17 · angenommen · Eigener Installer statt Calamares
+**Kontext:** M5 verlangt einen grafischen Installer. Calamares (D-011 nannte es als Option)
+bringt ein eigenes Modulsystem und Qt-Widgets-Abhängigkeiten mit.
+**Entscheidung:** Backend `nocta-install` (crates/nocta-install, Kern-Thread): `disks`, `check`,
+`run`; Plan als JSON über stdin (Passwort nie in Datei/Befehlszeile), Fortschritt als JSON-Zeilen,
+polkit-Aktion `org.nocta.install` (immer Passwort). Gleiches Btrfs-Layout wie das Image (D-024),
+Kopie des laufenden Systems mit rsync, systemd-boot wie image/build.sh. Oberfläche `apps/installer`
+(QML, Design-Thread). Die Platte des laufenden Systems wird verweigert.
+**Folgen:** Nachweis nur in der VM (zweite leere Platte, installieren, davon booten). Keine
+Verschlüsselung und kein Parallelbetrieb mit anderen Systemen in der ersten Fassung.

@@ -35,7 +35,7 @@ cp "$ROOT_DIR"/crates/*/*.desktop "$STAGE/desktop/" 2>/dev/null || true
 cp "$ROOT_DIR/image/customize.sh" "$ROOT_DIR/image/mkroot.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check; do
+    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
     done
 fi

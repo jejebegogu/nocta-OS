@@ -1,0 +1,13 @@
+[package]
+name = "nocta-install"
+description = "Installiert Nocta auf eine Platte (Btrfs-Layout wie das Image, systemd-boot) – Backend für den Installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "nocta-install"
+path = "src/main.rs"
