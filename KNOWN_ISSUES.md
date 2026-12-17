@@ -148,9 +148,12 @@ als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm, Textauswahl mit 
 Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, Bracketed Paste,
 Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
 Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
-HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor).
+HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
+Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓, Klick wählt, Mittelklick schließt; Leiste erst ab zwei
+Tabs; endet das Programm eines Tabs, schließt der Tab).
 Fehlt noch: gebrochene Skalierung (wp_fractional_scale, der Compositor bietet sie nicht an),
-Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs,
+Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
+verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
 kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdatei (Schriftgröße
 wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
 Terminal; foot bleibt danach als Rückfall in der Paketliste.

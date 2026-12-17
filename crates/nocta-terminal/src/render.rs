@@ -157,6 +157,51 @@ pub fn render<T: alacritty_terminal::event::EventListener>(
     }
 }
 
+/// Höhe der Tableiste (logisch); erscheint erst ab zwei Tabs.
+pub const TAB_H: usize = 30;
+
+/// Tab unter x (Gerätepixel) in einer Leiste der Breite `width` mit `n` Tabs.
+pub fn tab_at(x: usize, width: usize, n: usize, scale: usize) -> Option<usize> {
+    let tw = tab_width(width, n, scale);
+    (n > 0 && tw > 0).then(|| x / tw).filter(|i| *i < n)
+}
+
+fn tab_width(width: usize, n: usize, scale: usize) -> usize {
+    (width / n.max(1)).min(220 * scale)
+}
+
+/// Tableiste oben im Fenster: aktiver Tab als helle Glasfläche mit Akzentstrich, Titel gekürzt.
+pub fn tab_bar(canvas: &mut Canvas, mono: &mut Mono, titles: &[String], active: usize, scale: usize) {
+    let s = scale as i32;
+    let h = (TAB_H * scale) as i32;
+    let tw = tab_width(canvas.width, titles.len(), scale) as i32;
+    // feine Trennlinie zum Terminalbereich
+    canvas.fill(0, h - s, canvas.width as i32, s, palette::FOREGROUND, 0.08);
+    for (i, t) in titles.iter().enumerate() {
+        let x = i as i32 * tw;
+        if i == active {
+            canvas.fill(x + 4 * s, 4 * s, tw - 8 * s, h - 8 * s, palette::FOREGROUND, 0.09);
+            canvas.fill(x + 12 * s, h - 3 * s, tw - 24 * s, 2 * s, palette::CURSOR, 1.0);
+        } else if i + 1 != active && i + 1 < titles.len() {
+            canvas.fill(x + tw - s, 9 * s, s, h - 18 * s, palette::FOREGROUND, 0.12);
+        }
+        // Titel: so viele Zeichen, wie hineinpassen, sonst mit „…“ gekürzt
+        let pad = 14 * s;
+        let room = ((tw - 2 * pad).max(0) / mono.cell_w as i32) as usize;
+        let chars: Vec<char> = t.chars().collect();
+        let text: String = if chars.len() > room && room > 1 {
+            chars[..room - 1].iter().collect::<String>() + "…"
+        } else {
+            chars.iter().take(room).collect()
+        };
+        let top = (h - mono.cell_h as i32) / 2;
+        let alpha = if i == active { 1.0 } else { 0.6 };
+        for (k, c) in text.chars().enumerate() {
+            canvas.glyph(mono, c, false, x + pad + k as i32 * mono.cell_w as i32, top, palette::FOREGROUND, alpha);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +251,14 @@ mod tests {
         assert_eq!(mid, [green.b, green.g, green.r, 255]);
         // Hintergrund außerhalb bleibt durchsichtig (Glas vom Compositor)
         assert_eq!(px(&buf, w, w - 2, h - 2), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn tab_hit_testing() {
+        assert_eq!(tab_at(10, 800, 3, 1), Some(0));
+        assert_eq!(tab_at(230, 800, 3, 1), Some(1));
+        assert_eq!(tab_at(700, 800, 3, 1), None); // rechts neben dem letzten Tab
+        assert_eq!(tab_at(500, 800, 3, 2), Some(1));
     }
 
     #[test]
