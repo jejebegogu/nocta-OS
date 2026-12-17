@@ -302,7 +302,14 @@ fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool) {
 }
 
 /// Inhalt des Kontrollzentrums (ARGB8888, Grund transparent – Glas vom Compositor).
-pub fn render(s: &State, hover: Option<Hit>) -> Vec<u8> {
+/// Hover-Anteile (0..1, animiert in nocta-control) für die Flächen, die auf den Zeiger reagieren.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HoverAmount {
+    pub wifi: f32,
+    pub mute: f32,
+}
+
+pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (WIDTH, height(s));
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
@@ -317,7 +324,7 @@ pub fn render(s: &State, hover: Option<Hit>) -> Vec<u8> {
                     let bg = if on { t.color("accent-subtle") } else { t.color("state-hover") };
                     pm.fill_path(
                         &tile,
-                        &paint(bg, if hover == Some(Hit::Wifi) { 1.6 } else { 1.0 }),
+                        &paint(bg, 1.0 + 0.6 * hover.wifi.clamp(0.0, 1.0)),
                         tiny_skia::FillRule::Winding,
                         Transform::identity(),
                         None,
@@ -342,7 +349,7 @@ pub fn render(s: &State, hover: Option<Hit>) -> Vec<u8> {
             }
             Part::Volume => {
                 let v = s.volume.as_ref().unwrap();
-                let c = if hover == Some(Hit::Mute) { t.color("text-primary") } else { t.color("text-secondary") };
+                let c = mix(t.color("text-secondary"), t.color("text-primary"), hover.mute);
                 glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, v.muted);
                 slider(&mut pm, y0, if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" }, v.level.min(1.0), v.muted);
             }
@@ -389,6 +396,12 @@ pub fn render(s: &State, hover: Option<Hit>) -> Vec<u8> {
         px.swap(0, 2);
     }
     out
+}
+
+fn mix(a: Color, b: Color, k: f32) -> Color {
+    let k = k.clamp(0.0, 1.0);
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
+    Color { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }
 }
 
 fn with(c: Color, a: f32) -> Color {
@@ -447,7 +460,7 @@ mod tests {
         assert_eq!(hit(&full, TRACK_X1, track_y(vol.1)), Some(Hit::Volume(1.0)));
         assert_eq!(hit(&full, PAD + 5.0, track_y(vol.1)), Some(Hit::Mute));
         assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Wifi));
-        let img = render(&full, None);
+        let img = render(&full, HoverAmount::default());
         assert_eq!(img.len(), (WIDTH * height(&full) * 4) as usize);
         assert_eq!(img[3], 0, "Grund transparent");
     }

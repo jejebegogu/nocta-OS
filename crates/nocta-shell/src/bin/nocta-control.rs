@@ -2,6 +2,7 @@
 //! oben rechts unter der Systemleiste). Öffnen/Schließen per Klick auf die rechte Seite der
 //! Leiste (IPC `toggle`). Esc oder Klick außerhalb schließt.
 
+use nocta_design::motion::Anim;
 use nocta_shell::control::{self, Hit, State, WIDTH};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -40,6 +41,11 @@ struct Control {
     pointer: Option<wl_pointer::WlPointer>,
     state: State,
     hover: Option<Hit>,
+    /// Hover füllt sich schnell (Feder) und klingt weich aus
+    wifi_anim: Anim,
+    mute_anim: Anim,
+    frame_pending: bool,
+    qh: QueueHandle<Control>,
     dragging: Option<Hit>,
     size: (u32, u32),
     configured: bool,
@@ -64,12 +70,25 @@ impl Control {
         if self.resize_if_needed() || !self.configured {
             return;
         }
-        let px = control::render(&self.state, self.hover);
+        let m = &nocta_design::tokens().motion;
+        let target = |on: bool| if on { 1.0 } else { 0.0 };
+        let (wifi_on, mute_on) = (matches!(self.hover, Some(Hit::Wifi)), matches!(self.hover, Some(Hit::Mute)));
+        let pick = |on: bool| if on { (m.hover, m.ease_out) } else { (m.normal, m.ease_out) };
+        let (d, c) = pick(wifi_on);
+        self.wifi_anim.retarget(target(wifi_on), d, c);
+        let (d, c) = pick(mute_on);
+        self.mute_anim.retarget(target(mute_on), d, c);
+        let amount = control::HoverAmount { wifi: self.wifi_anim.value(), mute: self.mute_anim.value() };
+        let px = control::render(&self.state, amount);
         let (w, h) = (self.size.0 as i32, self.size.1 as i32);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = self.layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
+        if (!self.wifi_anim.done() || !self.mute_anim.done()) && !self.frame_pending {
+            s.frame(&self.qh, s.clone()); // weiterzeichnen, solange der Hover sich füllt
+            self.frame_pending = true;
+        }
         if buffer.attach_to(s).is_ok() {
             self.layer.commit();
         }
@@ -132,6 +151,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer: None,
         state,
         hover: None,
+        wifi_anim: Anim::still(0.0),
+        mute_anim: Anim::still(0.0),
+        frame_pending: false,
+        qh: qh.clone(),
         dragging: None,
         size,
         configured: false,
@@ -260,7 +283,10 @@ impl SeatHandler for Control {
 impl CompositorHandler for Control {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.frame_pending = false;
+        self.draw();
+    }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
