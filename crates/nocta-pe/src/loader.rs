@@ -51,6 +51,8 @@ pub struct LoadedImage {
     pub entry: usize,
     pub tls_callbacks: Vec<usize>,
     pub tls_array: usize,
+    /// Unveränderte TLS-Vorlage (inkl. Nullbereich) für weitere Threads.
+    pub tls_template: Vec<u8>,
     pub report: LoadReport,
 }
 
@@ -159,6 +161,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
     // Statisches TLS: Vorlage kopieren, Index 0 vergeben, Array für den TEB anlegen.
     let mut tls_callbacks = Vec::new();
     let mut tls_array = 0usize;
+    let mut tls_template = Vec::new();
     if let Some(tls) = pe.tls()? {
         let to_rt = |va: u64| -> usize { va.wrapping_add(delta) as usize };
         let in_image = |va: u64, len: usize| -> bool {
@@ -201,10 +204,8 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                 }
             }
         }
-        // TLS-Array (ThreadLocalStoragePointer): Eintrag [0] zeigt auf unseren Block.
-        let arr = Box::leak(vec![0usize; 64].into_boxed_slice());
-        arr[0] = block.as_mut_ptr() as usize;
-        tls_array = arr.as_ptr() as usize;
+        tls_template = block.to_vec();
+        tls_array = new_tls_array(&tls_template);
     }
 
     // Seitenschutz setzen und Buchführung
@@ -224,8 +225,25 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         mem::track(base + s.virtual_address as usize, len, mem::section_to_win(s.characteristics), mem::MEM_IMAGE, base);
     }
 
-    Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, report })
+    Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, tls_template, report })
 }
+
+/// Legt ein TLS-Array (ThreadLocalStoragePointer) an, dessen Eintrag [0] auf eine frische Kopie der
+/// Vorlage zeigt. Lebt so lange wie der Prozess (Threads geben es nicht frei, KI-PE-006).
+pub fn new_tls_array(template: &[u8]) -> usize {
+    let block = Box::leak(template.to_vec().into_boxed_slice());
+    let arr = Box::leak(vec![0usize; 64].into_boxed_slice());
+    arr[0] = block.as_mut_ptr() as usize;
+    arr.as_ptr() as usize
+}
+
+/// Was neue Threads des Programms brauchen (gesetzt von [`run`]).
+pub struct ThreadSetup {
+    pub base: usize,
+    pub tls_template: Option<Vec<u8>>,
+    pub tls_callbacks: Vec<usize>,
+}
+pub static THREAD_SETUP: std::sync::OnceLock<ThreadSetup> = std::sync::OnceLock::new();
 
 /// Startet ein geladenes Programm im aktuellen Thread. Kehrt nur zurück, wenn der
 /// Einstiegspunkt zurückkehrt (dann mit dessen Rückgabewert als Exitcode).
@@ -245,6 +263,11 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
         .join(" ");
     win::kernel32::set_command_line(&cmdline);
     win::msvcrt::set_args(args);
+    let _ = THREAD_SETUP.set(ThreadSetup {
+        base: img.base,
+        tls_template: (img.tls_array != 0).then(|| img.tls_template.clone()),
+        tls_callbacks: img.tls_callbacks.clone(),
+    });
     teb::init_peb(img.base);
     teb::init_thread(img.tls_array)?;
     const DLL_PROCESS_ATTACH: u32 = 1;

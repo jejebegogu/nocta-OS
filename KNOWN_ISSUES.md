@@ -7,7 +7,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   `RaiseException` werden nicht an Windows-Programme zugestellt; `SetUnhandledExceptionFilter`
   speichert nur. `__C_specific_handler` bricht mit Meldung ab. Plan: W5 (Signalhandler → Unwinding
   über `.pdata`/`.xdata`).
-- **KI-PE-002** · Nur ein Thread: `CreateThread` fehlt; TEB wird nur für den Hauptthread angelegt. Plan: W4.
+- ~~**KI-PE-002**~~ · behoben 2026-12-17: echte Threads (`CreateThread`, `_beginthreadex`) mit eigenem TEB,
+  eigenem statischen TLS und DLL_THREAD_ATTACH/DETACH; getestet mit `tests/pe/threads.c`.
 - **KI-PE-003** · Codepages: ANSI-Codepage ist fest UTF-8 (65001). Programme, die z. B. CP1252-Bytes
   ausgeben, zeigen Umlaute falsch. Plan: Codepage-Tabellen (W4).
 - **KI-PE-004** · stdout/stderr sind ungepuffert (jeder printf ein `write`). Korrekt, aber langsamer
@@ -16,6 +17,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).
+- **KI-PE-006** · Threads, Grenzen: `SuspendThread` und `TerminateThread` fehlen (Import bricht klar
+  ab); TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
+  ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
+  liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
+  korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
 
 ## nocta-compositor
 - noch keine Einträge

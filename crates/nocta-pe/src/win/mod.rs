@@ -15,6 +15,7 @@ pub mod msvcrt;
 pub mod paths;
 pub mod printf;
 pub mod stdio;
+pub mod sync;
 
 use std::sync::Mutex;
 
@@ -33,11 +34,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "kernel32" | "kernelbase" => {
             let mut t = kernel32::exports();
             t.extend(fs::exports());
+            t.extend(sync::exports());
             Some(t)
         }
         "msvcrt" => {
             let mut t = msvcrt::exports();
             t.extend(stdio::exports());
+            t.extend(sync::msvcrt_exports());
             Some(t)
         }
         _ => None,

@@ -27,6 +27,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/features.c` | printf, snprintf, TLS, CriticalSection, Virtual*, UTF-8/16, Heap, atexit | ✅ an Wunschadresse **und** reloziert | dito | 2026-12-17 |
 | `tests/pe/files.c` | Dateien, Verzeichnisse, Suche, Laufwerk C:, Groß-/Kleinschreibung, Umgebung, Modulpfad | ✅ | dito | 2026-12-17 |
 | `tests/pe/stdio.c` | fopen/fprintf/fgets/fread/fseek/ftell, Textmodus (CRLF), Anhängen, r+, rename/remove, Puffer bei Programmende | ✅ | dito | 2026-12-17 |
+| `tests/pe/threads.c` | 4 Threads + CriticalSection, TLS je Thread, ExitThread, CREATE_SUSPENDED, Events, Semaphore, benannter/verlassener Mutex, SRW + Bedingungsvariable, `_beginthreadex` | ✅ (20 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -47,6 +48,13 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 - **msvcrt (≈57):** Startcode (`__getmainargs`, `_initterm`, `__iob_func`, …), atexit/_onexit/exit,
   malloc-Familie, mem*/str*, printf-Familie (eigener Formatierer, msvcrt-Semantik), fwrite/fputc/
   fputs/puts, errno, localeconv, signal (gespeichert).
+- **kernel32, Threads und Synchronisation (32, W4 Teil 2):** CreateThread (auch CREATE_SUSPENDED),
+  ExitThread, GetExitCodeThread, ResumeThread, GetThreadId, SwitchToThread,
+  WaitForSingleObject(Ex), WaitForMultipleObjects(Ex) (eins/alle, Zeitlimit, WAIT_ABANDONED),
+  CreateEventA/W, SetEvent, ResetEvent, CreateMutexA/W, ReleaseMutex, CreateSemaphoreA/W,
+  ReleaseSemaphore, SRW-Sperren (Initialize/Acquire/TryAcquire/Release, exklusiv und geteilt),
+  Bedingungsvariablen (Initialize, Wake, WakeAll, SleepConditionVariableCS/SRW). msvcrt:
+  `_beginthreadex`, `_endthreadex`. Grenzen: KI-PE-006.
 - **msvcrt, Dateiströme (24):** fopen, _wfopen, fclose, fread, fgetc/getc, getchar, fgets, ungetc,
   fseek, _fseeki64, ftell, _ftelli64, rewind, feof, ferror, clearerr, fflush (auch NULL), setvbuf,
   _fileno/fileno, remove/_unlink, rename (überschreibt wie msvcrt nie). Datei-Ströme sind gepuffert

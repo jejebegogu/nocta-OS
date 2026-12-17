@@ -368,6 +368,11 @@ unsafe extern "win64" fn DeleteCriticalSection(cs: *mut usize) {
 }
 
 extern "win64" fn Sleep(ms: u32) {
+    if ms == 0 {
+        // Windows: Rest der Zeitscheibe abgeben
+        unsafe { libc::sched_yield() };
+        return;
+    }
     std::thread::sleep(std::time::Duration::from_millis(ms as u64));
 }
 

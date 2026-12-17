@@ -186,3 +186,29 @@ fn crt_file_streams() {
     assert_eq!(std::fs::read_to_string(tmp.join("rest.txt")).unwrap(), "ungeleert");
     std::fs::remove_dir_all(&tmp).unwrap();
 }
+
+#[test]
+fn threads_and_sync() {
+    let Some(exe) = build("threads", "threads", &[]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "zaehler=40000\n",
+        "thread0=8\n",
+        "thread3=11\n",
+        "haupt_tls=7 slot=1234\n",
+        "exitthread=42\n",
+        "aktiv=259\n",
+        "event=1\n",
+        "multi_any=1\n",
+        "name_existiert=1\n",
+        "verlassen=1\n",
+        "verbraucht=5050\n",
+        "beginthreadex=42\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

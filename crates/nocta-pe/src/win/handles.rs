@@ -9,6 +9,8 @@ pub enum Object {
     Fd { fd: i32, owned: bool },
     /// Verzeichnissuche (FindFirstFile); Daten liegen in `fs.rs`.
     Find,
+    /// Synchronisationsobjekt (Thread, Event, Mutex, Semaphore); Zustand in `sync.rs`.
+    Sync,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -61,6 +63,10 @@ pub fn close(h: usize) -> bool {
             true
         }
         Some(Object::Find) => true,
+        Some(Object::Sync) => {
+            super::sync::forget(h);
+            true
+        }
         None => false,
     }
 }
