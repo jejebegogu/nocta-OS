@@ -39,6 +39,13 @@ if [[ -f "$R/usr/share/snapper/config-templates/default" ]]; then
     fi
 fi
 
+# Btrfs-Root (D-024): Treiber fest ins initramfs, sonst scheitert das Einhängen im initramfs
+# („mount: No such device“, VM-Test zu 8f9e3bb). Danach initramfs neu erzeugen.
+if ! grep -qx btrfs "$R/etc/initramfs-tools/modules"; then
+    echo btrfs >> "$R/etc/initramfs-tools/modules"
+fi
+chroot "$R" update-initramfs -u -k all >/dev/null
+
 echo nocta > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 nocta\n' > "$R/etc/hosts"
 cat > "$R/etc/os-release" <<OSR
