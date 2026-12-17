@@ -17,12 +17,13 @@ Window {
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
     readonly property var pages: [
-        { name: "WLAN", glyph: "wifi" },
+        { name: "Netzwerk", glyph: "wifi", groups: ["Netzwerk"] },
         { name: "Ton", glyph: "sound" },
         { name: "Anzeige", glyph: "display" },
         { name: "Mitteilungen", glyph: "bell" },
         { name: "Energie", glyph: "battery", groups: ["Energie"] },
         { name: "System", glyph: "gear", groups: ["System", "Sitzung"] },
+        { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Über dieses System", glyph: "info" }
     ]
@@ -197,7 +198,7 @@ Window {
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
                 Repeater {
-                    model: win.page === 6 ? win.extraGroups : []
+                    model: win.pages[win.page].name === "Leistung" ? win.extraGroups : []
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
 

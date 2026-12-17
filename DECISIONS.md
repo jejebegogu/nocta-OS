@@ -185,3 +185,14 @@ Wayland-Socket, ein eventfd für Thread-Nachrichten und den nächsten Zeitgeber.
 Dock-Integration) und funktionieren nur unter einem Wayland-Compositor. Bricht die Verbindung ab,
 endet das Programm mit Meldung. Keine GPU-Beschleunigung für GDI; Direct3D/OpenGL sind ein
 eigenes späteres Thema.
+
+## D-022 · 2026-12-17 · angenommen · Eigener polkit-Agent auf libpolkit-agent-1
+**Kontext:** Ohne Authentifizierungsagent in der Sitzung scheitern pkexec (nocta-sysconf) und
+PackageKit-Aktionen für Nicht-Administratoren (KI-IMG-004). polkit-qt6 gibt es in Ubuntu 24.04
+nicht, Agenten anderer Desktops (KDE, GNOME) sind als Basis ausgeschlossen.
+**Entscheidung:** `nocta-polkit-agent` (apps/polkit-agent) – eine `PolkitAgentListener`-Unterklasse
+direkt auf libpolkit-agent-1 (GObject, läuft über Qts glib-Ereignisschleife), Dialog in QML mit
+Nocta.Design. Geprüft wird das Passwort ausschließlich vom setuid-Helfer polkit-agent-helper-1
+(PAM); der Agent hält es nur bis zur Weitergabe. Für Tests ohne logind lässt er sich mit
+`--process PID` für einen einzelnen Prozess anmelden (wie `pkttyagent --process`).
+**Folgen:** Abhängigkeit libpolkit-agent-1 im Image; der Agent muss mit der Sitzung starten.

@@ -18,6 +18,14 @@ T.TextField {
     placeholderTextColor: Theme.colorTextTertiary
     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     selectByMouse: true
+    // Templates zeichnen den Platzhalter nicht selbst
+    Text {
+        x: f.leftPadding; y: f.topPadding
+        width: f.width - f.leftPadding - f.rightPadding; height: f.height - f.topPadding - f.bottomPadding
+        verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+        text: f.placeholderText; color: f.placeholderTextColor; font: f.font
+        visible: f.text === "" && f.preeditText === ""
+    }
     background: Rectangle {
         radius: Theme.radiusMd
         color: f.activeFocus ? Theme.colorSurfaceSunken : Qt.rgba(1, 1, 1, f.hovered ? 0.09 : 0.06)

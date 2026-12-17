@@ -58,7 +58,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   nicht automatisch geprüft: eine echte Anmeldung über den Greeter bis in nocta-session (der Test
   bräuchte Texteingabe in den Greeter) und der Start über eine logind-Sitzung; die übrigen Prüfungen
   starten den Compositor über seatd.
-- **KI-IMG-004** · Für `nocta-sysconf` gibt es noch keinen polkit-Authentifizierungsagenten in der
+- **KI-IMG-004** · *Agent gebaut (D-022, `nocta-polkit-agent`), Einbindung in Image und
+  Sitzungsstart steht noch aus.* Für `nocta-sysconf` gibt es bis dahin keinen polkit-Authentifizierungsagenten in der
   Sitzung. Administratoren (Gruppe sudo) brauchen keinen (polkit-Regel, D-020); andere Benutzer
   bekommen beim Setzen einen Fehler (pkexec ohne Agent).
 
@@ -107,8 +108,8 @@ abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab 
 WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte
 (Energie, Hostname, Zeitzone, NTP, Swappiness, Journal) kommen aus nocta-sysconf; jede Änderung
-fragt über pkexec nach dem Administrator-Passwort – ohne Polkit-Agent in der Sitzung (KI-IMG-004)
-schlägt das mit „Keine Berechtigung“ fehl. Zustand wird alle
+fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
+die Abfrage zeigt `nocta-polkit-agent` (D-022), sobald er mit der Sitzung startet (KI-IMG-004). Zustand wird alle
 2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
