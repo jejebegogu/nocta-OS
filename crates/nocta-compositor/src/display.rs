@@ -117,9 +117,10 @@ impl Nocta {
                 if let Some(area) = self.usable_area(&out) {
                     let size = w.geometry().size;
                     let nx = loc.x.clamp(area.loc.x, (area.loc.x + area.size.w - size.w).max(area.loc.x));
-                    let ny = loc
-                        .y
-                        .clamp(area.loc.y + crate::decorations::titlebar_height(), (area.loc.y + area.size.h - size.h).max(area.loc.y));
+                    // Obergrenze nie unter der Untergrenze: ein Fenster, das höher als der Bereich ist,
+                    // ließ clamp sonst abstürzen (min > max, VM-Lauf zu 7202b7c, set_scale 2 unter DRM)
+                    let top = area.loc.y + crate::decorations::titlebar_height();
+                    let ny = loc.y.clamp(top, (area.loc.y + area.size.h - size.h).max(top));
                     self.space.map_element(w.clone(), (nx, ny), false);
                 }
             }
