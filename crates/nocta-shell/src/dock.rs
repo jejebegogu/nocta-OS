@@ -198,7 +198,7 @@ pub fn pinned(apps: &[App]) -> Vec<String> {
         return s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect();
     }
     const DEFAULT: &[&str] =
-        &["org.codeberg.dnkl.foot", "nocta-settings", "firefox-esr", "firefox", "chromium", "libreoffice-writer", "vim"];
+        &["org.codeberg.dnkl.foot", "nocta-files", "nocta-settings", "firefox-esr", "firefox", "chromium", "libreoffice-writer", "vim"];
     DEFAULT.iter().filter(|id| apps.iter().any(|a| a.id == **id)).map(|s| s.to_string()).collect()
 }
 

@@ -92,3 +92,8 @@ WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Datum/Zeit, Hintergrund. Zustand wird alle
 2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
+
+## KI-APPS-002 · Dateien: erster Umfang
+Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, kein Ziehen und Ablegen, keine
+Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
+kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.

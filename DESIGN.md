@@ -152,6 +152,12 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
 - **Einstellungen** (`nocta-settings`): WLAN, Ton, Anzeige, Mitteilungen, Energie, Über dieses
   System (Kopfkarte mit Lagune→Koralle-Verlauf). Fehlt ein Backend, ist der Regler deaktiviert und
   der Untertitel sagt warum.
+- **Dateien** (`nocta-files`): Seitenleiste „Orte“ (Persönlicher Ordner, XDG-Ordner, Papierkorb,
+  Dateisystem, eingehängte Laufwerke unter /media), Werkzeugleiste 52 px mit Zurück/Vor/Hoch,
+  Pfad als Brotkrumen-Pillen (aktueller Ordner auf 8 % Weiß), Suchpille 200 px. Raster 112 px:
+  Ordner als Glasmappe in Lagune, Dateien als Blatt mit Eselsohr, Farbband je Art (Bild Koralle,
+  Audio Sonne, Code `info`, PDF `danger`, Archiv `warning` …) und Endung als Etikett. Auswahl:
+  `state-selected` mit Lagunen-Rand. Umbenennen direkt im Raster, Kontextmenü als Glasplatte.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

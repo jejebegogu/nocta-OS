@@ -1,0 +1,379 @@
+// Dateien: Seitenleiste mit Orten, Werkzeugleiste (Verlauf, Pfad, Suche), Rasteransicht.
+// Alle Aktionen wirken echt auf das Dateisystem (fs), Löschen nur in den Papierkorb.
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import Nocta.Design
+
+Window {
+    id: win
+    width: 980; height: 620
+    minimumWidth: 640; minimumHeight: 400
+    visible: true
+    title: fs.nameOf(dir) + " – Dateien"
+    color: "transparent"
+
+    property string dir: startDir
+    property var back: []
+    property var fwd: []
+    property var selected: ({})          // Pfad → true
+    property int selCount: 0
+    property string anchorPath: ""
+    property var clip: ({ paths: [], move: false })
+    property string renaming: ""
+    property string message: ""
+    readonly property var places: fs.places()
+
+    function go(p, keepHistory) {
+        if (p === dir) return
+        if (!keepHistory) { back = back.concat([dir]); fwd = [] }
+        dir = p; clearSel(); search.text = ""; renaming = ""
+    }
+    function goBack() { if (back.length) { fwd = fwd.concat([dir]); const p = back[back.length - 1]; back = back.slice(0, -1); go(p, true) } }
+    function goFwd() { if (fwd.length) { back = back.concat([dir]); const p = fwd[fwd.length - 1]; fwd = fwd.slice(0, -1); go(p, true) } }
+    function clearSel() { selected = ({}); selCount = 0 }
+    function select(p, add) {
+        const s = add ? Object.assign({}, selected) : ({})
+        if (add && s[p]) delete s[p]; else s[p] = true
+        selected = s; selCount = Object.keys(s).length; anchorPath = p
+    }
+    function selPaths() { return Object.keys(selected) }
+    function activate(p, isDir) { if (isDir) go(p); else if (!fs.open(p)) say("Keine App zum Öffnen gefunden") }
+    function say(t) { message = t; msgTimer.restart() }
+    function doTrash() {
+        const ps = selPaths(); if (!ps.length) return
+        say(fs.trash(ps) ? (ps.length === 1 ? "In den Papierkorb verschoben" : ps.length + " Objekte in den Papierkorb verschoben") : "Konnte nicht in den Papierkorb verschieben")
+        clearSel(); grid.currentIndex = -1
+    }
+    function doPaste() {
+        if (!clip.paths.length) return
+        const n = fs.paste(clip.paths, dir, clip.move)
+        if (n < clip.paths.length) say((clip.paths.length - n) + " Objekte konnten nicht " + (clip.move ? "verschoben" : "kopiert") + " werden")
+        if (clip.move) clip = ({ paths: [], move: false })
+    }
+    function newFolder() { const p = fs.makeFolder(dir); if (p) { select(p, false); renaming = p } else say("Ordner konnte nicht angelegt werden") }
+
+    Timer { id: msgTimer; interval: 3500; onTriggered: win.message = "" }
+
+    FolderListModel {
+        id: model
+        folder: "file://" + win.dir
+        showDirsFirst: true
+        showHidden: hiddenToggle.on
+        sortCaseSensitive: false
+        nameFilters: search.text ? ["*" + search.text + "*"] : ["*"]
+        caseSensitive: false
+    }
+
+    Shortcut { sequence: "Alt+Left"; onActivated: win.goBack() }
+    Shortcut { sequence: "Alt+Right"; onActivated: win.goFwd() }
+    Shortcut { sequence: "Alt+Up"; onActivated: win.go(fs.parentOf(win.dir)) }
+    Shortcut { sequence: "Ctrl+L"; onActivated: search.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+H"; onActivated: hiddenToggle.on = !hiddenToggle.on }
+    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.newFolder() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // Seitenleiste
+        Rectangle {
+            Layout.fillHeight: true; Layout.preferredWidth: 212
+            color: Qt.rgba(0, 0, 0, 0.14)
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.colorDivider }
+            Column {
+                anchors.fill: parent; anchors.margins: Theme.spacingMd
+                spacing: 2
+                Text {
+                    text: "Orte"; color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingXs
+                    font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+                }
+                Repeater {
+                    model: win.places
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool sel: win.dir === modelData.path
+                        width: parent.width; height: 32; radius: Theme.radiusMd
+                        color: sel ? Theme.colorStateSelected : (pm.containsMouse ? Theme.colorStateHover : "transparent")
+                        border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
+                        NGlyph { id: pg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: modelData.glyph; color: sel ? Theme.colorAccent : Theme.colorTextSecondary }
+                        Text {
+                            anchors.left: pg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name; elide: Text.ElideRight
+                            color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
+                        }
+                        MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            spacing: 0
+
+            // Werkzeugleiste
+            Item {
+                Layout.fillWidth: true; Layout.preferredHeight: 52
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: Theme.spacingMd; anchors.rightMargin: Theme.spacingMd
+                    spacing: 4
+                    Repeater {
+                        model: [
+                            { g: "back", on: win.back.length > 0, act: function () { win.goBack() }, tip: "Zurück" },
+                            { g: "forward", on: win.fwd.length > 0, act: function () { win.goFwd() }, tip: "Vor" },
+                            { g: "up", on: win.dir !== "/", act: function () { win.go(fs.parentOf(win.dir)) }, tip: "Übergeordneter Ordner" }
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: 30; height: 30; radius: Theme.radiusMd
+                            color: bm.containsMouse && modelData.on ? Theme.colorStateHover : "transparent"
+                            opacity: modelData.on ? 1 : 0.35
+                            Accessible.role: Accessible.Button; Accessible.name: modelData.tip
+                            NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: modelData.g; color: Theme.colorTextPrimary }
+                            MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; enabled: modelData.on; onClicked: modelData.act() }
+                        }
+                    }
+                    // Pfad als Brotkrumen
+                    Flickable {
+                        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.leftMargin: 6
+                        contentWidth: crumbs.width; clip: true
+                        flickableDirection: Flickable.HorizontalFlick
+                        contentX: Math.max(0, contentWidth - width)
+                        Row {
+                            id: crumbs
+                            height: 30; spacing: 0
+                            Repeater {
+                                model: {
+                                    const parts = win.dir === "/" ? [""] : win.dir.split("/")
+                                    const out = []
+                                    for (let i = 0; i < parts.length; i++) out.push({ name: i === 0 ? "Dateisystem" : parts[i], path: i === 0 ? "/" : parts.slice(0, i + 1).join("/") })
+                                    const h = fs.home()
+                                    const hi = out.findIndex(c => c.path === h)
+                                    return hi >= 0 ? [{ name: "Persönlicher Ordner", path: h }].concat(out.slice(hi + 1)) : out
+                                }
+                                delegate: Row {
+                                    required property var modelData
+                                    required property int index
+                                    height: 30
+                                    NGlyph { visible: index > 0; name: "forward"; width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter; color: Theme.colorTextTertiary }
+                                    Rectangle {
+                                        readonly property bool last: modelData.path === win.dir
+                                        width: ct.implicitWidth + 16; height: 26; radius: 13; anchors.verticalCenter: parent.verticalCenter
+                                        color: last ? Qt.rgba(1, 1, 1, 0.08) : (cm.containsMouse ? Theme.colorStateHover : "transparent")
+                                        Text {
+                                            id: ct; anchors.centerIn: parent; text: modelData.name
+                                            color: parent.last ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: parent.last ? Font.DemiBold : Font.Medium
+                                        }
+                                        MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Suche
+                    Rectangle {
+                        Layout.preferredWidth: 200; Layout.preferredHeight: 30; radius: 15
+                        color: Theme.colorSurfaceSunken; opacity: 0.9
+                        border.width: search.activeFocus ? 1.5 : 1; border.color: search.activeFocus ? Theme.colorFocusRing : Theme.colorBorder
+                        NGlyph { id: sg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; name: "search"; color: Theme.colorTextTertiary }
+                        TextInput {
+                            id: search
+                            anchors.left: sg.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; clip: true
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                            Accessible.name: "In diesem Ordner suchen"
+                            Keys.onEscapePressed: { text = ""; grid.forceActiveFocus() }
+                            Keys.onDownPressed: grid.forceActiveFocus()
+                            Text { visible: !parent.text; text: "Suchen"; color: Theme.colorTextTertiary; font: parent.font }
+                        }
+                    }
+                    // Neuer Ordner
+                    Rectangle {
+                        width: 30; height: 30; radius: Theme.radiusMd
+                        color: nm.containsMouse ? Theme.colorStateHover : "transparent"
+                        Accessible.role: Accessible.Button; Accessible.name: "Neuer Ordner"
+                        NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
+                        MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true; onClicked: win.newFolder() }
+                    }
+                }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
+            }
+
+            // Raster
+            GridView {
+                id: grid
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.margins: Theme.spacingSm
+                clip: true; focus: true
+                model: model
+                cellWidth: 112; cellHeight: 112
+                keyNavigationEnabled: true
+                highlightFollowsCurrentItem: false
+                currentIndex: -1
+                Accessible.role: Accessible.List; Accessible.name: "Dateien in " + fs.nameOf(win.dir)
+                onCurrentIndexChanged: if (currentIndex >= 0 && !(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
+
+                Keys.onReturnPressed: if (currentIndex >= 0) win.activate(model.get(currentIndex, "filePath"), model.get(currentIndex, "fileIsDir"))
+                Keys.onPressed: (e) => {
+                    if (e.key === Qt.Key_Backspace) { win.go(fs.parentOf(win.dir)); e.accepted = true }
+                    else if (e.key === Qt.Key_Delete) { win.doTrash(); e.accepted = true }
+                    else if (e.key === Qt.Key_F2 && win.selCount === 1) { win.renaming = win.selPaths()[0]; e.accepted = true }
+                    else if (e.key === Qt.Key_Escape) { win.clearSel(); currentIndex = -1; e.accepted = true }
+                    else if (e.modifiers & Qt.ControlModifier) {
+                        if (e.key === Qt.Key_C || e.key === Qt.Key_X) { win.clip = ({ paths: win.selPaths(), move: e.key === Qt.Key_X }); e.accepted = true }
+                        else if (e.key === Qt.Key_V) { win.doPaste(); e.accepted = true }
+                        else if (e.key === Qt.Key_A) { const s = {}; for (let i = 0; i < model.count; i++) s[model.get(i, "filePath")] = true; win.selected = s; win.selCount = model.count; e.accepted = true }
+                    }
+                }
+
+                MouseArea { // Klick ins Leere: Auswahl aufheben, Rechtsklick: Ordnermenü
+                    z: -1; anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (m) => { grid.forceActiveFocus(); win.clearSel(); grid.currentIndex = -1; win.renaming = ""
+                        if (m.button === Qt.RightButton) menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") }
+                }
+
+                delegate: Item {
+                    id: cell
+                    required property string filePath
+                    required property string fileName
+                    required property string fileSuffix
+                    required property bool fileIsDir
+                    required property int index
+                    readonly property bool sel: !!win.selected[filePath]
+                    width: 112; height: 112
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
+                        color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
+                        border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
+                    }
+                    FileIcon { id: fi; anchors.horizontalCenter: parent.horizontalCenter; y: 12; width: 52; height: 52; kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix }
+                    Text {
+                        visible: win.renaming !== cell.filePath
+                        anchors.top: fi.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 14; horizontalAlignment: Text.AlignHCenter
+                        text: cell.fileName; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
+                        color: cell.fileName.startsWith(".") ? Theme.colorTextTertiary : Theme.colorTextPrimary
+                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: cell.sel ? Font.DemiBold : Font.Medium
+                    }
+                    Rectangle { // Umbenennen direkt im Raster
+                        visible: win.renaming === cell.filePath
+                        anchors.top: fi.bottom; anchors.topMargin: 4; anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 8; height: 24; radius: 6
+                        color: Theme.colorSurfaceSunken; border.width: 1.5; border.color: Theme.colorFocusRing
+                        TextInput {
+                            id: ren
+                            anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                            verticalAlignment: TextInput.AlignVCenter; horizontalAlignment: TextInput.AlignHCenter; clip: true
+                            color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; selectByMouse: true
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                            function begin() { text = cell.fileName; forceActiveFocus(); select(0, cell.fileIsDir || cell.fileName.lastIndexOf(".") <= 0 ? text.length : cell.fileName.lastIndexOf(".")) }
+                            onVisibleChanged: if (visible) begin()
+                            Component.onCompleted: if (visible) Qt.callLater(begin) // neuer Ordner: Zelle entsteht erst nach dem Anlegen
+                            Keys.onReturnPressed: { const p = fs.rename(cell.filePath, text); if (!p) win.say("Name ist vergeben oder ungültig"); else win.select(p, false); win.renaming = ""; grid.forceActiveFocus() }
+                            Keys.onEscapePressed: { win.renaming = ""; grid.forceActiveFocus() }
+                        }
+                    }
+                    MouseArea {
+                        id: dm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (m) => {
+                            grid.forceActiveFocus()
+                            if (m.button === Qt.RightButton) { if (!cell.sel) win.select(cell.filePath, false); menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath); return }
+                            win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
+                            grid.currentIndex = cell.index
+                        }
+                        onDoubleClicked: win.activate(cell.filePath, cell.fileIsDir)
+                    }
+                }
+
+                Column { // leerer Ordner / keine Treffer
+                    visible: model.status === FolderListModel.Ready && model.count === 0
+                    anchors.centerIn: parent; spacing: 6
+                    FileIcon { anchors.horizontalCenter: parent.horizontalCenter; kind: "folder"; opacity: 0.5 }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: search.text ? "Keine Treffer für „" + search.text + "“" : "Dieser Ordner ist leer"
+                        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                    }
+                }
+            }
+
+            // Statusleiste
+            Item {
+                Layout.fillWidth: true; Layout.preferredHeight: 30
+                Rectangle { width: parent.width; height: 1; color: Theme.colorDivider }
+                Text {
+                    anchors.left: parent.left; anchors.leftMargin: Theme.spacingLg; anchors.verticalCenter: parent.verticalCenter
+                    text: win.message || ((model.count === 1 ? "1 Objekt" : model.count + " Objekte") + (win.selCount ? " · " + win.selCount + " ausgewählt" + (win.selCount === 1 ? " (" + fs.size(win.selPaths()[0]) + ")" : "") : ""))
+                    color: win.message ? Theme.colorAccent : Theme.colorTextTertiary
+                    font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                }
+                Row {
+                    anchors.right: parent.right; anchors.rightMargin: Theme.spacingLg; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 14
+                    Text { text: fs.freeSpace(win.dir); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; anchors.verticalCenter: parent.verticalCenter }
+                    Row {
+                        id: hiddenToggle
+                        property bool on: false
+                        spacing: 6; anchors.verticalCenter: parent.verticalCenter
+                        Text { text: "Versteckte"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; anchors.verticalCenter: parent.verticalCenter }
+                        NSwitch { checked: hiddenToggle.on; onToggled: hiddenToggle.on = checked; scale: 0.8 }
+                    }
+                }
+            }
+        }
+    }
+
+    // Kontextmenü (Glasplatte innerhalb des Fensters)
+    MouseArea {
+        anchors.fill: parent; visible: menu.visible; acceptedButtons: Qt.AllButtons
+        onPressed: menu.visible = false
+    }
+    Rectangle {
+        id: menu
+        property string target: ""
+        property var items: []
+        visible: false
+        width: 220; height: col.implicitHeight + 12; radius: Theme.radiusLg
+        color: "#E61E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
+        function openAt(p, t) {
+            target = t
+            const one = win.selCount === 1
+            items = t ? [
+                { label: "Öffnen", on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
+                { label: "Umbenennen", key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
+                { label: "Kopieren", key: "Strg+C", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: false }) },
+                { label: "Ausschneiden", key: "Strg+X", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: true }) },
+                { label: "In den Papierkorb", key: "Entf", on: true, danger: true, act: () => win.doTrash() }
+            ] : [
+                { label: "Neuer Ordner", key: "Strg+⇧+N", on: true, act: () => win.newFolder() },
+                { label: "Einfügen", key: "Strg+V", on: win.clip.paths.length > 0, act: () => win.doPaste() },
+                { label: hiddenToggle.on ? "Versteckte ausblenden" : "Versteckte anzeigen", key: "Strg+H", on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
+            ]
+            x = Math.min(p.x, win.width - width - 8); y = Math.min(p.y, win.height - (items.length * 32 + 12) - 8)
+            visible = true
+        }
+        Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: 6; anchors.margins: -4; radius: parent.radius + 4; color: Qt.rgba(0, 0, 0, 0.22) }
+        Column {
+            id: col; x: 6; y: 6; width: parent.width - 12
+            Repeater {
+                model: menu.items
+                delegate: Rectangle {
+                    required property var modelData
+                    width: col.width; height: 32; radius: Theme.radiusSm
+                    color: im.containsMouse && modelData.on ? (modelData.danger ? Qt.rgba(1, 0.6, 0.5, 0.16) : Theme.colorStateHover) : "transparent"
+                    opacity: modelData.on ? 1 : 0.4
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: modelData.danger ? Theme.colorDanger : Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.key || ""; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: modelData.on; onClicked: { menu.visible = false; modelData.act() } }
+                }
+            }
+        }
+    }
+}

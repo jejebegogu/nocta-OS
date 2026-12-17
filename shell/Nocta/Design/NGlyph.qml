@@ -33,6 +33,23 @@ Canvas {
         case "battery":
             c.rect(2.5, 5.5, 11.5, 7); c.stroke(); c.beginPath(); c.moveTo(15.5, 8); c.lineTo(15.5, 10); c.stroke();
             c.fillRect(4.5, 7.5, 5, 3); break;
+        case "back": c.moveTo(11, 4); c.lineTo(6, 9); c.lineTo(11, 14); c.stroke(); break;
+        case "forward": c.moveTo(7, 4); c.lineTo(12, 9); c.lineTo(7, 14); c.stroke(); break;
+        case "up": c.moveTo(4, 11); c.lineTo(9, 6); c.lineTo(14, 11); c.stroke(); break;
+        case "search": c.arc(8, 8, 4.5, 0, Math.PI * 2); c.moveTo(11.5, 11.5); c.lineTo(15, 15); c.stroke(); break;
+        case "home": c.moveTo(3, 9); c.lineTo(9, 3.5); c.lineTo(15, 9); c.moveTo(5, 8); c.lineTo(5, 15); c.lineTo(13, 15); c.lineTo(13, 8); c.stroke(); break;
+        case "desktop": c.rect(2.5, 3.5, 13, 9); c.moveTo(7, 15.5); c.lineTo(11, 15.5); c.moveTo(9, 12.5); c.lineTo(9, 15.5); c.stroke(); break;
+        case "doc": c.moveTo(4.5, 2.5); c.lineTo(10.5, 2.5); c.lineTo(13.5, 5.5); c.lineTo(13.5, 15.5); c.lineTo(4.5, 15.5); c.closePath();
+            c.moveTo(7, 9); c.lineTo(11, 9); c.moveTo(7, 12); c.lineTo(11, 12); c.stroke(); break;
+        case "download": c.moveTo(9, 2.5); c.lineTo(9, 11); c.moveTo(5, 7.5); c.lineTo(9, 11.5); c.lineTo(13, 7.5); c.moveTo(3, 15); c.lineTo(15, 15); c.stroke(); break;
+        case "image": c.rect(2.5, 3.5, 13, 11); c.moveTo(4, 13); c.lineTo(8, 8.5); c.lineTo(11, 11.5); c.lineTo(12.5, 10); c.lineTo(15, 12.5); c.stroke(); break;
+        case "audio": c.moveTo(7, 13); c.lineTo(7, 3.5); c.lineTo(14, 2.5); c.lineTo(14, 11.5); c.stroke();
+            c.beginPath(); c.arc(5.5, 13.5, 2, 0, Math.PI * 2); c.arc(12.5, 12, 2, 0, Math.PI * 2); c.fill(); break;
+        case "video": c.rect(2.5, 4.5, 13, 9); c.stroke(); c.beginPath(); c.moveTo(7.5, 7); c.lineTo(11.5, 9); c.lineTo(7.5, 11); c.closePath(); c.fill(); break;
+        case "trash": c.moveTo(3, 5); c.lineTo(15, 5); c.moveTo(7, 5); c.lineTo(7, 3); c.lineTo(11, 3); c.lineTo(11, 5);
+            c.moveTo(4.5, 5); c.lineTo(5.5, 15.5); c.lineTo(12.5, 15.5); c.lineTo(13.5, 5); c.stroke(); break;
+        case "drive": c.rect(2.5, 6.5, 13, 6); c.stroke(); c.beginPath(); c.arc(12.5, 9.5, 0.9, 0, Math.PI * 2); c.fill(); break;
+        case "plus": c.moveTo(9, 4); c.lineTo(9, 14); c.moveTo(4, 9); c.lineTo(14, 9); c.stroke(); break;
         case "info":
             c.arc(9, 9, 7, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(9, 8); c.lineTo(9, 12.5); c.stroke();
             c.beginPath(); c.arc(9, 5.5, 0.9, 0, Math.PI * 2); c.fill(); break;

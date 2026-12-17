@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[de]=Dateien
+Comment[de]=Ordner und Dateien durchsuchen
+Keywords=files;folder;explorer;dateien;ordner;dateimanager;
+Exec=nocta-files %U
+Icon=nocta-files
+Categories=System;FileManager;Utility;
+MimeType=inode/directory;
