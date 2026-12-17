@@ -275,6 +275,8 @@ drm_check() {
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
+    # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
+    kill -0 "$comp_pid" 2>/dev/null || { log "NOCTA-DRM-LOG: compositor beendet nach Apps:"; tail -n 25 /run/nocta-drm.log | sed 's/^/NOCTA-DRM-LOG: comp: /' > /dev/ttyS0 2>/dev/null; }
     # Skalierung (D-025) auf dem echten DRM-Ausgang: logische Breite halbiert sich bei Faktor 2
     o1=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"outputs"}' 2>/dev/null)
     s_ok=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"set_scale","scale":2}' 2>/dev/null)
