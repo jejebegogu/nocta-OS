@@ -88,6 +88,32 @@ static ARGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn set_args(args: Vec<String>) {
     *ARGS.lock().unwrap() = args;
 }
+pub(crate) fn args() -> Vec<String> {
+    ARGS.lock().unwrap().clone()
+}
+pub(crate) fn commode_ptr() -> *mut i32 {
+    &raw mut _commode
+}
+pub(crate) fn fmode_ptr() -> *mut i32 {
+    &raw mut _fmode
+}
+pub(crate) fn push_atexit(f: usize) {
+    ATEXIT.lock().unwrap().push(f);
+}
+/// Umgebung als `KEY=VALUE`-Bytefolgen (für argv/envp-Tabellen).
+pub(crate) fn env_entries() -> Vec<Vec<u8>> {
+    std::env::vars_os()
+        .map(|(k, v)| {
+            let mut e = k.into_encoded_bytes();
+            e.push(b'=');
+            e.extend(v.into_encoded_bytes());
+            e
+        })
+        .collect()
+}
+pub(crate) fn leak_cstrs(items: Vec<Vec<u8>>) -> *mut *mut c_char {
+    leak_cstr_array(items.into_iter())
+}
 
 fn leak_cstr_array(items: impl Iterator<Item = Vec<u8>>) -> *mut *mut c_char {
     let mut ptrs: Vec<*mut c_char> = items

@@ -48,7 +48,7 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 ## W – Windows-Kompatibilität `nocta-pe` (fortlaufend, Forschungstrack)
 - [x] W1: PE32+-Parser (Header, Sektionen, Importe, Relokationen)
 - [x] W2: Loader + minimale kernel32/msvcrt → einfache Konsolen-EXE (mingw) läuft
-- [ ] W3: TEB/PEB über GS, TLS-Callbacks, MSVC-CRT-Start (ucrtbase/vcruntime)
+- [~] W3: TEB/PEB über GS ✓, TLS-Callbacks ✓, MSVC-CRT-Start (ucrtbase/vcruntime) ✓; offen: Mathe/scanf/Locale (KI-PE-008), Test mit echter MSVC-EXE
 - [x] W4: Dateisystem-API, Umgebungsvariablen, C-Dateiströme, Threads, Synchronisation, Prozesse + Pipes (Grenzen: KI-PE-006/007)
 - [ ] W5: SEH/Unwinding (`.pdata`), C++-Exceptions
 - [ ] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife

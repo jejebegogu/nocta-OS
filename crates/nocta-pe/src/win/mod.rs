@@ -17,6 +17,7 @@ pub mod printf;
 pub mod process;
 pub mod stdio;
 pub mod sync;
+pub mod ucrt;
 
 use std::sync::Mutex;
 
@@ -45,6 +46,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(sync::msvcrt_exports());
             Some(t)
         }
+        "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
+        n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,
     }
 }

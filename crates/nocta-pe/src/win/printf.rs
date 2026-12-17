@@ -367,6 +367,11 @@ fn exp_of(a: f64, p: usize) -> i32 {
     t.split('e').nth(1).and_then(|e| e.parse().ok()).unwrap_or(0)
 }
 
+thread_local! {
+    /// UCRT-Verhalten: zweistellige Exponenten (gesetzt von ucrt.rs für die Dauer eines Aufrufs).
+    pub static TWO_DIGIT_EXPONENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn exp_form(a: f64, prec: usize, alt: bool) -> String {
     let t = format!("{a:.prec$e}");
     let (mant, exp) = t.split_once('e').unwrap_or((&t, "0"));
@@ -375,8 +380,13 @@ fn exp_form(a: f64, prec: usize, alt: bool) -> String {
     if alt && prec == 0 {
         mant.push('.');
     }
-    // msvcrt verwendet mindestens drei Exponentenstellen (z. B. 1.5e+003).
-    format!("{mant}e{}{:03}", if e < 0 { '-' } else { '+' }, e.abs())
+    // msvcrt verwendet mindestens drei Exponentenstellen (z. B. 1.5e+003), die UCRT wie C99 zwei.
+    let sign = if e < 0 { '-' } else { '+' };
+    if TWO_DIGIT_EXPONENT.with(|t| t.get()) {
+        format!("{mant}e{sign}{:02}", e.abs())
+    } else {
+        format!("{mant}e{sign}{:03}", e.abs())
+    }
 }
 
 fn strip_trailing_zeros(t: &str) -> String {

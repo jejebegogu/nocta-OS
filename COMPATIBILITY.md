@@ -17,7 +17,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | DLLs aus dem Programmordner | ❌ geplant (W3) |
 | .NET-Programme | ❌ erfordert eigene CLR oder .NET-Runtime – Forschungsfrage |
 | GUI (user32/gdi32) | ❌ geplant (W6) |
-| MSVC-gebaute Programme (ucrtbase/vcruntime140) | ❌ geplant (W3) |
+| MSVC-gebaute Programme (ucrtbase/vcruntime140) | 🟡 UCRT-Start und Konsolen-I/O laufen (geprüft mit UCRT-Programmen aus mingw-w64 und einem MSVC-artigen Startcode); echte MSVC-Binärdateien noch nicht getestet, C++-Ausnahmen fehlen (W5) |
 
 ### Getestete Programme
 | Programm | Herkunft | Ergebnis | Test | Datum |
@@ -29,6 +29,8 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/stdio.c` | fopen/fprintf/fgets/fread/fseek/ftell, Textmodus (CRLF), Anhängen, r+, rename/remove, Puffer bei Programmende | ✅ | dito | 2026-12-17 |
 | `tests/pe/threads.c` | 4 Threads + CriticalSection, TLS je Thread, ExitThread, CREATE_SUSPENDED, Events, Semaphore, benannter/verlassener Mutex, SRW + Bedingungsvariable, `_beginthreadex` | ✅ (20 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/proc.c` | CreateProcess (Befehlszeile mit Anführungszeichen, Umgebungsblock, Arbeitsverzeichnis), Pipe-Umleitung, Exitcode, TerminateProcess, Fehlerfälle | ✅ | dito | 2026-12-17 |
+| `tests/pe/ucrt.c` | mingw-w64 gegen UCRT (api-ms-win-crt-*): argv, printf mit C99-Exponent, snprintf-Kürzung, wprintf, fopen-Textmodus, atexit | ✅ | dito | 2026-12-17 |
+| `tests/pe/msvc_start.c` | MSVC-Startsequenz ohne mingw-Code: _configure_narrow_argv, _initterm_e/_initterm, onexit-Tabellen, _crt_atexit, exit | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -63,6 +65,19 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   (`GetCommandLine`); argv wird nach den Regeln der C-Laufzeit zerlegt. Nicht-PE-Ziele →
   ERROR_BAD_EXE_FORMAT; CREATE_SUSPENDED → ERROR_NOT_SUPPORTED. ReadFile auf einer Pipe ohne
   Schreiber meldet wie Windows ERROR_BROKEN_PIPE.
+- **UCRT (`ucrtbase`, alle `api-ms-win-crt-*-l1-1-0`, W3):** alle msvcrt-Funktionen oben plus
+  Start (_configure_narrow/wide_argv, _initialize_narrow/wide_environment,
+  _get_initial_narrow/wide_environment, __p___argc/argv/wargv, __p__environ/wenviron,
+  __p__commode/fmode, _set_fmode, _set_app_type, _set_new_mode, _query_new_mode,
+  _configthreadlocale, _initterm_e), Ende (_crt_atexit, _crt_at_quick_exit, quick_exit,
+  _register_thread_local_exe_atexit_callback, exit, _cexit, _c_exit, onexit-Tabellen), Fehler
+  (_set/_get_invalid_parameter_handler, _invalid_parameter_noinfo(_noreturn), terminate,
+  _seh_filter_exe), _fpreset, Zeitzone (_tzset, __daylight, __timezone, __tzname), stdio
+  (__acrt_iob_func, __stdio_common_vfprintf/vfwprintf/vsprintf/vsprintf_s mit Optionsbits).
+- **vcruntime140:** memcpy/memmove/memset/memcmp, strchr/strrchr/strstr, __C_specific_handler,
+  __current_exception(_context), __std_type_info_destroy_list, __vcrt_initialize.
+- **kernel32 für den MSVC-Start:** IsProcessorFeaturePresent (echte CPU-Abfrage),
+  IsDebuggerPresent, InitializeSListHead.
 - **msvcrt, Dateiströme (24):** fopen, _wfopen, fclose, fread, fgetc/getc, getchar, fgets, ungetc,
   fseek, _fseeki64, ftell, _ftelli64, rewind, feof, ferror, clearerr, fflush (auch NULL), setvbuf,
   _fileno/fileno, remove/_unlink, rename (überschreibt wie msvcrt nie). Datei-Ströme sind gepuffert

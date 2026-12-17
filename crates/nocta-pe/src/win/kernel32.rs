@@ -60,6 +60,38 @@ pub extern "win64" fn ExitProcess(code: u32) -> ! {
     std::process::exit(code as i32)
 }
 
+/// Ehrliche CPU-Abfrage (cpuid über std); unbekannte Merkmale → FALSE.
+extern "win64" fn IsProcessorFeaturePresent(f: u32) -> Bool {
+    let yes = match f {
+        0 => false,                                              // PF_FLOATING_POINT_PRECISION_ERRATA
+        1 => false,                                              // PF_FLOATING_POINT_EMULATED
+        2 | 8 | 9 | 12 => true,                                  // CMPXCHG8B, RDTSC, PAE, NX (x86-64)
+        3 => true,                                               // MMX (jede x86-64-CPU)
+        6 | 10 => true,                                          // SSE, SSE2 (Pflicht auf x86-64)
+        13 => std::arch::is_x86_feature_detected!("sse3"),       // PF_SSE3_INSTRUCTIONS_AVAILABLE
+        14 => std::arch::is_x86_feature_detected!("cmpxchg16b"), // PF_COMPARE_EXCHANGE128
+        17 => std::arch::is_x86_feature_detected!("xsave"),      // PF_XSAVE_ENABLED
+        23 => false,                                             // PF_FASTFAIL_AVAILABLE: __fastfail (int 0x29) wird nicht zugestellt
+        28 => std::arch::is_x86_feature_detected!("rdrand"),
+        36 => std::arch::is_x86_feature_detected!("ssse3"),
+        37 => std::arch::is_x86_feature_detected!("sse4.1"),
+        38 => std::arch::is_x86_feature_detected!("sse4.2"),
+        39 => std::arch::is_x86_feature_detected!("avx"),
+        40 => std::arch::is_x86_feature_detected!("avx2"),
+        41 => std::arch::is_x86_feature_detected!("avx512f"),
+        _ => false,
+    };
+    yes as Bool
+}
+/// Wir starten Programme nie unter einem Windows-Debugger.
+extern "win64" fn IsDebuggerPresent() -> Bool {
+    FALSE
+}
+/// SLIST_HEADER (16 Bytes) leeren; die Interlocked*SList-Funktionen fehlen noch (klarer Abbruch).
+unsafe extern "win64" fn InitializeSListHead(h: *mut u8) {
+    std::ptr::write_bytes(h, 0, 16);
+}
+
 extern "win64" fn GetCurrentProcessId() -> u32 {
     unsafe { libc::getpid() as u32 }
 }
@@ -612,6 +644,9 @@ pub fn exports() -> ExportTable {
         LeaveCriticalSection,
         DeleteCriticalSection,
         Sleep,
+        IsProcessorFeaturePresent,
+        IsDebuggerPresent,
+        InitializeSListHead,
         TlsAlloc,
         TlsFree,
         TlsGetValue,

@@ -240,3 +240,40 @@ fn processes_and_pipes() {
     }
     std::fs::remove_dir_all(&tmp).unwrap();
 }
+
+const UCRT_LIBS: &[&str] = &["-D_UCRT", "-nodefaultlibs", "-lucrt", "-lmingw32", "-lmingwex", "-lgcc", "-lkernel32", "-lucrt"];
+
+#[test]
+fn ucrt_program() {
+    let Some(exe) = build("ucrt", "ucrt", UCRT_LIBS) else {
+        return;
+    };
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ucrt-run-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).arg("hallo").current_dir(&tmp).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(4), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "argc=2 arg1=hallo\n",
+        "exp=1.234500e+03 g=0.0001234\n",
+        "snprintf=26 [abcdefghijklmno]\n",
+        "laenge=9\n",
+        "wide=Grüße 7\n",
+        "textmodus=1\n",
+        "atexit2\natexit1\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
+fn msvc_style_startup() {
+    let Some(exe) = build("msvc_start", "msvc_start", &["-nostartfiles", "-nodefaultlibs", "-e", "mainCRTStartup", "-lucrt", "-lkernel32"])
+    else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &["x", "letztes"]);
+    assert_eq!(code, 9, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(stdout, "schritte=12 argc=3 env=1\nletztes\nonexit2\nonexit1\ncrt_atexit\n");
+}
