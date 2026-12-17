@@ -62,12 +62,13 @@ Window {
                         height: 36; radius: Theme.radiusMd
                         color: sel ? Theme.colorStateSelected : (ma.containsMouse ? Theme.colorStateHover : "transparent")
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
-                        Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         Rectangle { // Glyph auf kleiner Glasplatte
                             id: chip
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 24; radius: Theme.radiusSm
                             color: sel ? Theme.colorAccent : Qt.rgba(1, 1, 1, 0.07)
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             NGlyph { anchors.centerIn: parent; width: 16; height: 16; name: modelData.glyph; color: sel ? Theme.colorTextOnAccent : Theme.colorTextSecondary }
                         }
                         Text {
@@ -90,6 +91,15 @@ Window {
             ColumnLayout {
                 id: content
                 x: Theme.spacingXl; y: Theme.spacingXl
+                // Seitenwechsel: neue Seite gleitet 10 px hoch und blendet ein (ease-out)
+                property int shownPage: win.page
+                onShownPageChanged: pageIn.restart()
+                transform: Translate { id: pageShift }
+                ParallelAnimation {
+                    id: pageIn
+                    NumberAnimation { target: content; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    NumberAnimation { target: pageShift; property: "y"; from: 10; to: 0; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                }
                 width: parent.width - 2 * Theme.spacingXl
                 spacing: Theme.spacingLg
 

@@ -99,12 +99,14 @@ Window {
                         readonly property bool sel: win.dir === modelData.path
                         width: parent.width; height: 32; radius: Theme.radiusMd
                         color: sel ? Theme.colorStateSelected : (pm.containsMouse ? Theme.colorStateHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
                         NGlyph { id: pg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: modelData.glyph; color: sel ? Theme.colorAccent : Theme.colorTextSecondary }
                         Text {
                             anchors.left: pg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             text: modelData.name; elide: Text.ElideRight
                             color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
@@ -133,6 +135,7 @@ Window {
                             required property var modelData
                             width: 30; height: 30; radius: Theme.radiusMd
                             color: bm.containsMouse && modelData.on ? Theme.colorStateHover : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             opacity: modelData.on ? 1 : 0.35
                             Accessible.role: Accessible.Button; Accessible.name: modelData.tip
                             NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: modelData.g; color: Theme.colorTextPrimary }
@@ -166,6 +169,7 @@ Window {
                                         readonly property bool last: modelData.path === win.dir
                                         width: ct.implicitWidth + 16; height: 26; radius: 13; anchors.verticalCenter: parent.verticalCenter
                                         color: last ? Qt.rgba(1, 1, 1, 0.08) : (cm.containsMouse ? Theme.colorStateHover : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                                         Text {
                                             id: ct; anchors.centerIn: parent; text: modelData.name
                                             color: parent.last ? Theme.colorTextPrimary : Theme.colorTextSecondary
@@ -198,6 +202,7 @@ Window {
                     Rectangle {
                         width: 30; height: 30; radius: Theme.radiusMd
                         color: nm.containsMouse ? Theme.colorStateHover : "transparent"
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         Accessible.role: Accessible.Button; Accessible.name: "Neuer Ordner"
                         NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
                         MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true; onClicked: win.newFolder() }
@@ -217,6 +222,17 @@ Window {
                 keyNavigationEnabled: true
                 highlightFollowsCurrentItem: false
                 currentIndex: -1
+                // Ordnerwechsel: Inhalt blendet ein und rückt 8 px nach oben
+                property string shownDir: win.dir
+                onShownDirChanged: dirIn.restart()
+                transform: Translate { id: dirShift }
+                ParallelAnimation {
+                    id: dirIn
+                    NumberAnimation { target: grid; property: "opacity"; from: 0.2; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    NumberAnimation { target: dirShift; property: "y"; from: 8; to: 0; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                }
+                // neue/entfernte Dateien gleiten an ihren Platz
+                displaced: Transition { NumberAnimation { properties: "x,y"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 Accessible.role: Accessible.List; Accessible.name: "Dateien in " + fs.nameOf(win.dir)
                 onCurrentIndexChanged: if (currentIndex >= 0 && !(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
 
@@ -251,6 +267,7 @@ Window {
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
                     }
                     FileIcon { id: fi; anchors.horizontalCenter: parent.horizontalCenter; y: 12; width: 52; height: 52; kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix }
@@ -341,6 +358,12 @@ Window {
         property var items: []
         visible: false
         width: 220; height: col.implicitHeight + 12; radius: Theme.radiusLg
+        transformOrigin: Item.TopLeft
+        ParallelAnimation {
+            id: menuIn
+            NumberAnimation { target: menu; property: "scale"; from: 0.92; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+            NumberAnimation { target: menu; property: "opacity"; from: 0; to: 1; duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+        }
         color: "#E61E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
         function openAt(p, t) {
             target = t
@@ -357,7 +380,7 @@ Window {
                 { label: hiddenToggle.on ? "Versteckte ausblenden" : "Versteckte anzeigen", key: "Strg+H", on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
             ]
             x = Math.min(p.x, win.width - width - 8); y = Math.min(p.y, win.height - (items.length * 32 + 12) - 8)
-            visible = true
+            visible = true; menuIn.restart()
         }
         Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: 6; anchors.margins: -4; radius: parent.radius + 4; color: Qt.rgba(0, 0, 0, 0.22) }
         Column {
@@ -368,6 +391,7 @@ Window {
                     required property var modelData
                     width: col.width; height: 32; radius: Theme.radiusSm
                     color: im.containsMouse && modelData.on ? (modelData.danger ? Qt.rgba(1, 0.6, 0.5, 0.16) : Theme.colorStateHover) : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     opacity: modelData.on ? 1 : 0.4
                     Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: modelData.danger ? Theme.colorDanger : Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                     Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.key || ""; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }

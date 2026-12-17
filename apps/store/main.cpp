@@ -1,0 +1,21 @@
+// nocta-store: Software (Qt 6 / QML, D-006) über PackageKit. Transparenter Grund, Glas vom Compositor.
+#include "pk.h"
+#include <QDir>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+
+int main(int argc, char *argv[]) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("Software");
+    app.setDesktopFileName("nocta-store");
+    QQmlApplicationEngine engine;
+    if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
+    engine.addImportPath(NOCTA_QML_DIR);
+    Pk pk;
+    engine.rootContext()->setContextProperty("pk", &pk);
+    engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : 0);
+    engine.load(QUrl("qrc:/qml/Main.qml"));
+    if (engine.rootObjects().isEmpty()) return 1;
+    return app.exec();
+}

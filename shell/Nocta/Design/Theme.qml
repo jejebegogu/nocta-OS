@@ -65,9 +65,15 @@ QtObject {
     readonly property int durationFast: 150
     readonly property int durationNormal: 220
     readonly property int durationSlow: 320
+    readonly property int durationHover: 160
+    readonly property int durationPress: 90
+    readonly property int durationOpen: 280
+    readonly property int durationClose: 190
     readonly property var easeStandard: [0.2, 0, 0, 1, 1, 1]
     readonly property var easeDecelerate: [0, 0, 0, 1, 1, 1]
     readonly property var easeAccelerate: [0.3, 0, 1, 1, 1, 1]
+    readonly property var easeOut: [0.16, 1, 0.3, 1, 1, 1]
+    readonly property var easeSpring: [0.34, 1.32, 0.64, 1, 1, 1]
     readonly property int panelHeight: 30
     readonly property int dockIconSize: 48
     readonly property int titlebarHeight: 32

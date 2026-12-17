@@ -116,6 +116,7 @@ Window {
                 enabled: !!win.selected
                 opacity: enabled ? 1 : 0.4
                 color: sm.containsMouse && enabled ? Qt.rgba(1, 0.6, 0.5, 0.28) : Qt.rgba(1, 0.6, 0.5, 0.16)
+                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 border.width: 1; border.color: Qt.rgba(1, 0.6, 0.5, 0.45)
                 Accessible.role: Accessible.Button; Accessible.name: "Prozess beenden"
                 Text { id: stopText; anchors.centerIn: parent; text: "Beenden"; color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
@@ -159,6 +160,7 @@ Window {
                     readonly property bool sel: modelData.pid === win.selPid
                     width: list.width; height: 34
                     color: sel ? Theme.colorStateSelected : (rm.containsMouse ? Theme.colorStateHover : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     Row {
                         x: Theme.spacingLg; width: parent.width - 2 * Theme.spacingLg; height: parent.height
                         Item {
@@ -172,6 +174,7 @@ Window {
                                 anchors.left: chip.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 text: modelData.name + (modelData.own ? "" : "  ·  " + modelData.user); elide: Text.ElideRight
                                 color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
+                                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             }
                         }
                         Item {
@@ -179,7 +182,10 @@ Window {
                             Rectangle { // Balken
                                 anchors.right: cpuT.left; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                                 width: 60; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, 0.06)
-                                Rectangle { width: Math.min(1, modelData.cpu) * parent.width; height: 4; radius: 2; color: modelData.cpu > 0.5 ? Theme.colorWarning : Theme.colorAccent }
+                                Rectangle {
+                                    width: Math.min(1, modelData.cpu) * parent.width; height: 4; radius: 2; color: modelData.cpu > 0.5 ? Theme.colorWarning : Theme.colorAccent
+                                    Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                                }
                             }
                             Text { id: cpuT; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 52; horizontalAlignment: Text.AlignRight; text: win.pct(modelData.cpu); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                         }
@@ -195,9 +201,14 @@ Window {
 
     // Bestätigung
     Rectangle {
-        anchors.fill: parent; visible: !!win.confirm; color: Qt.rgba(0, 0, 0, 0.35)
+        id: scrim
+        anchors.fill: parent; visible: opacity > 0; color: Qt.rgba(0, 0, 0, 0.35)
+        opacity: win.confirm ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: win.confirm ? Theme.durationHover : Theme.durationClose; easing.type: Easing.BezierSpline; easing.bezierCurve: win.confirm ? Theme.easeOut : Theme.easeAccelerate } }
         MouseArea { anchors.fill: parent }
         Rectangle {
+            scale: win.confirm ? 1 : 0.94
+            Behavior on scale { NumberAnimation { duration: win.confirm ? Theme.durationOpen : Theme.durationClose; easing.type: Easing.BezierSpline; easing.bezierCurve: win.confirm ? Theme.easeSpring : Theme.easeAccelerate } }
             anchors.centerIn: parent; width: 380; height: dc.implicitHeight + 40; radius: Theme.radiusXl
             color: "#F21E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
             Rectangle { z: -1; anchors.fill: parent; anchors.margins: -6; anchors.topMargin: 4; radius: parent.radius + 6; color: Qt.rgba(0, 0, 0, 0.3) }
@@ -225,6 +236,7 @@ Window {
                         signal activated()
                         width: bt.implicitWidth + 32; height: 32; radius: 16
                         color: danger ? (bm.containsMouse ? "#FFB3A0" : Theme.colorDanger) : (bm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06))
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: danger ? 0 : 1; border.color: Theme.colorBorder
                         Accessible.role: Accessible.Button; Accessible.name: label
                         Text { id: bt; anchors.centerIn: parent; text: btn.label; color: btn.danger ? Theme.colorTextOnDanger : Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }

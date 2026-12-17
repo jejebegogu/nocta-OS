@@ -100,7 +100,13 @@ instant  = 80
 fast     = 150
 normal   = 220
 slow     = 320
+hover    = 160   # Hover-/Auswahl-Füllung: schnell an, weich auslaufen (ease-out)
+press    = 90    # Drücken: fast sofort
+open     = 280   # Fenster/Panels öffnen (ease-spring, leichtes Nachfedern)
+close    = 190   # Schließen/Minimieren (ease-accelerate, kürzer als Öffnen)
 # Kurven als kubische Bézier (x1, y1, x2, y2)
+ease-out        = [0.16, 1.0, 0.3, 1.0]   # startet steil, bremst lang ab – für Hover und Füllungen
+ease-spring     = [0.34, 1.32, 0.64, 1.0] # schießt ~4 % über und federt zurück – für Öffnen
 ease-standard   = [0.2, 0.0, 0.0, 1.0]
 ease-decelerate = [0.0, 0.0, 0.0, 1.0]
 ease-accelerate = [0.3, 0.0, 1.0, 1.0]

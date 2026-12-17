@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Software
+Name[de]=Software
+Comment[de]=Programme suchen, installieren, entfernen und aktualisieren
+Keywords=software;store;install;update;apps;installieren;aktualisieren;pakete;
+Exec=nocta-store
+Icon=nocta-store
+Categories=System;PackageManager;

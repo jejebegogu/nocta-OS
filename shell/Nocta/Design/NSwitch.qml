@@ -11,10 +11,10 @@ T.Switch {
         anchors.fill: parent
         radius: height / 2
         color: c.checked ? Theme.colorAccent : Theme.colorSurfaceSunken
+        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
         border.width: 1
         border.color: c.visualFocus ? Theme.colorFocusRing : (c.checked ? "transparent" : Theme.colorBorder)
         opacity: c.enabled ? 1 : 0.4
-        Behavior on color { ColorAnimation { duration: Theme.durationFast } }
         Rectangle {
             width: 16; height: 16; radius: 8
             y: 2
@@ -22,7 +22,7 @@ T.Switch {
             color: "#ffffff"
             border.width: 1
             border.color: Theme.colorEdgeDark
-            Behavior on x { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.OutCubic } }
+            Behavior on x { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
         }
     }
 }

@@ -4,6 +4,7 @@
 //! bettet die Datei zur Compile-Zeit ein, parst und validiert sie und kann daraus ein
 //! QML-Singleton für Shell und System-Apps erzeugen.
 
+pub mod motion;
 pub mod wallpaper;
 
 use serde::Deserialize;
@@ -124,6 +125,12 @@ pub struct Motion {
     pub fast: u32,
     pub normal: u32,
     pub slow: u32,
+    pub hover: u32,
+    pub press: u32,
+    pub open: u32,
+    pub close: u32,
+    pub ease_out: [f32; 4],
+    pub ease_spring: [f32; 4],
     pub ease_standard: [f32; 4],
     pub ease_decelerate: [f32; 4],
     pub ease_accelerate: [f32; 4],
@@ -296,9 +303,13 @@ impl Tokens {
         if !(m.instant < m.fast && m.fast < m.normal && m.normal < m.slow) {
             return Err(TokenError("motion-Dauern müssen streng steigen".into()));
         }
-        for (name, c) in
-            [("ease-standard", m.ease_standard), ("ease-decelerate", m.ease_decelerate), ("ease-accelerate", m.ease_accelerate)]
-        {
+        for (name, c) in [
+            ("ease-standard", m.ease_standard),
+            ("ease-decelerate", m.ease_decelerate),
+            ("ease-accelerate", m.ease_accelerate),
+            ("ease-out", m.ease_out),
+            ("ease-spring", m.ease_spring),
+        ] {
             if !(0.0..=1.0).contains(&c[0]) || !(0.0..=1.0).contains(&c[2]) {
                 return Err(TokenError(format!("motion.{name}: x-Kontrollpunkte müssen in [0,1] liegen")));
             }
@@ -373,10 +384,25 @@ impl Tokens {
         }
         s += &format!("    readonly property real lineHeight: {}\n", t.line_height);
         let m = &self.motion;
-        for (k, v) in [("Instant", m.instant), ("Fast", m.fast), ("Normal", m.normal), ("Slow", m.slow)] {
+        for (k, v) in [
+            ("Instant", m.instant),
+            ("Fast", m.fast),
+            ("Normal", m.normal),
+            ("Slow", m.slow),
+            ("Hover", m.hover),
+            ("Press", m.press),
+            ("Open", m.open),
+            ("Close", m.close),
+        ] {
             s += &format!("    readonly property int duration{k}: {v}\n");
         }
-        for (k, c) in [("Standard", m.ease_standard), ("Decelerate", m.ease_decelerate), ("Accelerate", m.ease_accelerate)] {
+        for (k, c) in [
+            ("Standard", m.ease_standard),
+            ("Decelerate", m.ease_decelerate),
+            ("Accelerate", m.ease_accelerate),
+            ("Out", m.ease_out),
+            ("Spring", m.ease_spring),
+        ] {
             s += &format!("    readonly property var ease{k}: [{}, {}, {}, {}, 1, 1]\n", c[0], c[1], c[2], c[3]);
         }
         s += &format!("    readonly property int panelHeight: {}\n", self.panel.height);

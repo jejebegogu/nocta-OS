@@ -73,12 +73,18 @@ Launcher „Terminal“). Bis das eigene Set existiert, dient ein frei lizenzier
 KNOWN_ISSUES, nicht als „fertig“ markiert.
 
 ## Bewegung
-- Dauer: `instant` (Hover), `fast` (Schalter, Menüs), `normal` (Popover, Panels),
-  `slow` (Fenster öffnen/schließen, Launcher).
-- Kurven: Einblenden `ease-decelerate`, Ausblenden `ease-accelerate`, Positionswechsel
-  `ease-standard`. Fensteröffnen/Minimieren mit Feder (`spring-*`).
-- Animiert werden nur `opacity`, `transform` und Blur-Stärke (GPU-günstig), nie Layout.
-- Systemeinstellung „Bewegung reduzieren“ ersetzt Bewegungen durch kurze Überblendungen.
+Alles bewegt sich mit denselben Tokens (`[motion]`, QML `Theme.duration*`/`Theme.ease*`,
+Rust `nocta_design::motion`):
+- **Hover, Auswahl, Füllungen:** `hover` 160 ms, Kurve `ease-out` (0.16, 1, 0.3, 1) – nach einem
+  Viertel der Zeit sind schon über 60 % erreicht, der Rest läuft weich aus. Nie linear.
+- **Drücken:** `press` 90 ms.
+- **Öffnen** (Fenster, Panels, Menüs, Dialoge): `open` 280 ms, Kurve `ease-spring`
+  (0.34, 1.32, 0.64, 1) – schießt ~4 % über und federt zurück. Skalierung ab 0,92–0,96 plus
+  Deckkraft (Deckkraft schneller, mit `hover`).
+- **Schließen/Minimieren:** `close` 190 ms, `ease-accelerate` – kürzer als Öffnen, damit nichts
+  im Weg steht.
+- **Wertänderungen** (Regler, Balken, Seitenwechsel): `ease-out`, Seiten gleiten 8–10 px hoch.
+- Animationen sind unterbrechbar (neues Ziel ab dem aktuellen Wert, kein Sprung).
 
 ## Komponenten (Zustände: normal, hover, pressed, focus, disabled, selected)
 - **Button primär:** `accent` Grund, `text-on-accent`, Radius `md`, Höhe 32, Padding x `lg`.
