@@ -234,6 +234,10 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
 /// Führt fremden Maschinencode aus.
 pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError> {
     *win::kernel32::MAIN_IMAGE.lock().unwrap() = img.base;
+    if let Some(exe) = args.first() {
+        let p = std::path::Path::new(exe);
+        *win::fs::EXE_PATH.lock().unwrap() = Some(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+    }
     let cmdline = args
         .iter()
         .map(|a| if a.is_empty() || a.contains(' ') || a.contains('\t') { format!("\"{a}\"") } else { a.clone() })

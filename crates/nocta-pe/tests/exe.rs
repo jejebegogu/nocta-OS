@@ -114,3 +114,44 @@ fn rejects_non_pe_files() {
     assert_eq!(code, 2);
     assert!(err.contains("keine gültige PE-Datei"), "{err}");
 }
+
+#[test]
+fn file_system_api() {
+    let Some(exe) = build("files", "files", &[]) else {
+        return;
+    };
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("files-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let c = tmp.join("c");
+    std::fs::create_dir_all(&c).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg("--strict")
+        .arg(&exe)
+        .env("NOCTA_PE_DRIVE_C", &c)
+        .current_dir(&tmp)
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "cwd=C:\\Spiele\n",
+        "size=23 high=0\n",
+        "gelesen=Datei\n",
+        "fehlt=2\n",
+        "pfad_fehlt=3\n",
+        "existiert=80\n",
+        "eintrag=./\n",
+        "eintrag=../\n",
+        "eintrag=Daten.TXT\n",
+        "eintrag=Spielstand/\n",
+        "sav=eins.sav\n",
+        "env=ja\n",
+        "modul_endet_mit_exe=1\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+    // Die Datei liegt wirklich im Linux-Verzeichnis des Laufwerks C:
+    assert_eq!(std::fs::read_to_string(c.join("Spiele/Daten.TXT")).unwrap(), "Hallo Datei\nZeile zwei\n");
+    std::fs::remove_dir_all(&tmp).unwrap();
+}

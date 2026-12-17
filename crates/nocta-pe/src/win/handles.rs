@@ -7,6 +7,8 @@ use std::sync::Mutex;
 pub enum Object {
     /// Dateideskriptor (Konsole, Datei, Pipe). `owned`: beim Schließen auch `close()`.
     Fd { fd: i32, owned: bool },
+    /// Verzeichnissuche (FindFirstFile); Daten liegen in `fs.rs`.
+    Find,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -58,6 +60,7 @@ pub fn close(h: usize) -> bool {
             }
             true
         }
+        Some(Object::Find) => true,
         None => false,
     }
 }

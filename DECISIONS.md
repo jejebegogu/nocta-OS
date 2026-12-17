@@ -114,3 +114,12 @@ ist in der Entwicklungsumgebung nicht verfügbar, die Rust-Variante ist hier und
 Regel: Jede Layer-Surface mit Namensraum `nocta-…` bekommt Compositor-Glas
 (`decorations::layer_glass_elements`), Form = abgerundetes Rechteck mit Radius `xl` (höchstens
 halbe Höhe → Pille). Fremde Layer-Clients bleiben unverändert.
+
+## D-016 · 2026-12-17 · angenommen · Windows-Pfade in nocta-pe
+Windows-Programme sehen Laufwerksbuchstaben, Linux hat einen Baum. Abbildung: `C:` ist ein eigenes
+Verzeichnis pro Benutzer (`~/.local/share/nocta/c`, überschreibbar mit `NOCTA_PE_DRIVE_C`), damit
+Programme dort Ordner wie `C:\Spiele` anlegen können, ohne das System zu berühren. `Z:` ist `/`
+(Zugriff auf Linux-Dateien). Weitere Laufwerke nur über `NOCTA_PE_DRIVE_<X>`. Relative Pfade gelten
+relativ zum Linux-Arbeitsverzeichnis; `GetCurrentDirectory` meldet es in Windows-Form zurück.
+Groß-/Kleinschreibung: Jeder Pfadteil, der so nicht existiert, wird per Verzeichnisscan ohne
+Beachtung der Schreibweise gesucht; neue Dateien behalten die Schreibweise des Programms.

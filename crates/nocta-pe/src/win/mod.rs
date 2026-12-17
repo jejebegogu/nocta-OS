@@ -8,9 +8,11 @@
 //! **nicht** still mit Erfolg beantwortet. Fehlende Importe werden beim Laden mit einem Stub
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
+pub mod fs;
 pub mod handles;
 pub mod kernel32;
 pub mod msvcrt;
+pub mod paths;
 pub mod printf;
 
 use std::sync::Mutex;
@@ -27,7 +29,11 @@ pub fn normalize_dll(name: &str) -> String {
 /// Liefert die Exporttabelle einer eingebauten DLL.
 pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     match normalize_dll(dll).as_str() {
-        "kernel32" | "kernelbase" => Some(kernel32::exports()),
+        "kernel32" | "kernelbase" => {
+            let mut t = kernel32::exports();
+            t.extend(fs::exports());
+            Some(t)
+        }
         "msvcrt" => Some(msvcrt::exports()),
         _ => None,
     }

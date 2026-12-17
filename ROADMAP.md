@@ -49,7 +49,7 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [x] W1: PE32+-Parser (Header, Sektionen, Importe, Relokationen)
 - [x] W2: Loader + minimale kernel32/msvcrt → einfache Konsolen-EXE (mingw) läuft
 - [ ] W3: TEB/PEB über GS, TLS-Callbacks, MSVC-CRT-Start (ucrtbase/vcruntime)
-- [ ] W4: Dateisystem-API, Umgebungsvariablen, Prozesse, Threads, Synchronisation
+- [~] W4: Dateisystem-API ✓, Umgebungsvariablen ✓, Prozesse, Threads, Synchronisation
 - [ ] W5: SEH/Unwinding (`.pdata`), C++-Exceptions
 - [ ] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife
 - [ ] W7: Registry, Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)

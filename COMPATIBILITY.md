@@ -25,6 +25,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/hello.c` | mingw-w64, nur kernel32 | ✅ | `cargo test -p nocta-pe` | 2026-12-17 |
 | `tests/pe/crt_hello.c` | mingw-w64 + msvcrt (argv, malloc, Exitcode) | ✅ | dito | 2026-12-17 |
 | `tests/pe/features.c` | printf, snprintf, TLS, CriticalSection, Virtual*, UTF-8/16, Heap, atexit | ✅ an Wunschadresse **und** reloziert | dito | 2026-12-17 |
+| `tests/pe/files.c` | Dateien, Verzeichnisse, Suche, Laufwerk C:, Groß-/Kleinschreibung, Umgebung, Modulpfad | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -35,6 +36,13 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   TlsAlloc/Free/GetValue/SetValue, SetUnhandledExceptionFilter (gespeichert, siehe KI-PE-001),
   GetACP, GetOEMCP, IsDBCSLeadByteEx, MultiByteToWideChar, WideCharToMultiByte,
   QueryPerformanceCounter/Frequency, GetTickCount(64), GetSystemTimeAsFileTime.
+- **kernel32, Dateisystem (34, W4 Teil 1):** CreateFileA/W (alle 5 Dispositionen, CONIN$/CONOUT$/NUL,
+  FILE_FLAG_DELETE_ON_CLOSE; Overlapped-I/O wird abgelehnt), GetFileSize(Ex), GetFileType,
+  SetFilePointer(Ex), SetEndOfFile, FlushFileBuffers, DeleteFileA/W, Create/RemoveDirectoryA/W,
+  MoveFileA/W, GetFileAttributesA/W, Get/SetCurrentDirectoryA/W, Get/SetEnvironmentVariableA/W,
+  GetModuleFileNameA/W, FindFirstFileA/W, FindNextFileA/W, FindClose.
+  Pfade: `C:` → `$NOCTA_PE_DRIVE_C` bzw. `~/.local/share/nocta/c`, `Z:` → `/`, andere Laufwerke über
+  `NOCTA_PE_DRIVE_<X>`; Namen werden wie unter Windows ohne Groß-/Kleinschreibung aufgelöst (D-016).
 - **msvcrt (≈57):** Startcode (`__getmainargs`, `_initterm`, `__iob_func`, …), atexit/_onexit/exit,
   malloc-Familie, mem*/str*, printf-Familie (eigener Formatierer, msvcrt-Semantik), fwrite/fputc/
   fputs/puts, errno, localeconv, signal (gespeichert).
