@@ -64,11 +64,13 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   der VM-Boot-Test prüft das (`polkitagent=ok`, Image-Lauf zu ff47760). Noch nicht automatisch
   durchgespielt: die Passwortabfrage für Nicht-Administratoren in der VM (bisher nur lokal).
 
-- **KI-IMG-005** · Snapshots (D-024): Kernel und initrd liegen auf der ESP und werden beim
-  Zurücksetzen nicht mit zurückgesetzt; nach einem Kernel-Update kann ein älterer Snapshot zu
-  fehlenden Modulen passen. Kernel-Updates kopieren die ESP-Dateien bisher ohnehin nicht neu
-  (kernel-install ist nicht eingerichtet). Alte System-Subvolumes `@alt-<Zeit>` bleiben liegen,
-  bis es eine Aufräumfunktion gibt. Nachweis des Zurücksetzens nur über den VM-Test (zwei Starts).
+- **KI-IMG-005** · Snapshots und Kernel (D-024): `/usr/lib/nocta/esp-sync` kopiert den neuesten
+  Kernel aus /boot samt initrd auf die ESP (Hooks `/etc/kernel/postinst.d` und
+  `/etc/initramfs/post-update.d`), behält den bisherigen als Eintrag „Nocta (vorheriger Kernel)“
+  und läuft auch nach dem Zurücksetzen mit dem Kernel des zurückgesetzten Stands. Alte
+  System-Subvolumes `@alt-*` löscht `nocta-snapshot-cleanup.service` beim nächsten Start. Geprüft:
+  esp-sync lokal mit Test-ESP (`NOCTA_ESP`); in der VM laufen `espsync` und `cleanup` im
+  Rollback-Test mit, Nachweis steht aus. Ein echtes Kernel-Update wurde noch nicht durchgespielt.
 
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.

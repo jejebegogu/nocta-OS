@@ -1,0 +1,13 @@
+[Unit]
+Description=Nocta: alte System-Stände nach dem Zurücksetzen löschen
+# Der Stand vor dem Zurücksetzen bleibt als Snapshot „Vor Wiederherstellung von #N“ erhalten.
+ConditionKernelCommandLine=!nocta.live
+After=local-fs.target
+Before=nocta-boot-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nocta-snapshot cleanup
+
+[Install]
+WantedBy=multi-user.target

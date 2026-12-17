@@ -1,0 +1,3 @@
+#!/bin/sh
+# Neuen Kernel/initrd auf die ESP kopieren (KI-IMG-005). Argumente des Hooks werden ignoriert.
+exec /usr/lib/nocta/esp-sync / >&2

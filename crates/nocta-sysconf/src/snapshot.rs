@@ -143,6 +143,8 @@ pub struct Restored {
     pub backup: u32,
     /// Name, unter dem das bisherige System-Subvolume erhalten bleibt
     pub old: String,
+    /// Ergebnis von esp-sync (Kernel des zurückgesetzten Stands auf die ESP), Fehler als Text
+    pub esp: String,
 }
 
 /// Gerät des Root-Dateisystems aus findmnt („/dev/vda2[/@]“ → „/dev/vda2“)
@@ -176,9 +178,68 @@ pub fn restore(id: u32, stamp: &str) -> Result<Restored, String> {
     let top_s = top.to_string_lossy().into_owned();
     run("mount", &["-t", "btrfs", "-o", "subvolid=5", &dev, &top_s])?;
     let result = swap_root(&top, &src, stamp);
+    // Kernel und initrd des zurückgesetzten Stands auf die ESP (KI-IMG-005), sonst startet der
+    // neuere Kernel ein System ohne passende Module. Scheitert das, bleibt das Zurücksetzen gültig.
+    let esp = if result.is_ok() {
+        match run(ESP_SYNC, &[&top.join("@").to_string_lossy()]) {
+            Ok(o) => o.trim().to_string(),
+            Err(e) => format!("Fehler: {e}"),
+        }
+    } else {
+        String::new()
+    };
     let _ = run("umount", &[&top_s]);
     let old = result?;
-    Ok(Restored { backup, old })
+    Ok(Restored { backup, old, esp })
+}
+
+const ESP_SYNC: &str = "/usr/lib/nocta/esp-sync";
+
+/// Alte System-Subvolumes (`@alt-*` vom Zurücksetzen, `@neu-*` von abgebrochenen Versuchen)
+/// löschen, außer dem, von dem gerade gestartet wurde. Der Stand vor dem Zurücksetzen bleibt als
+/// Snapshot „Vor Wiederherstellung von #N“ erhalten. Liefert die gelöschten Namen.
+pub fn cleanup() -> Result<Vec<String>, String> {
+    let (dev, current) = if test_mode() {
+        ("/dev/test".to_string(), std::env::var("NOCTA_SNAPSHOT_CURRENT").unwrap_or_else(|_| "/@".into()))
+    } else {
+        let fstype = run("findmnt", &["-no", "FSTYPE", "/"])?;
+        if fstype.trim() != "btrfs" {
+            return Ok(Vec::new());
+        }
+        (root_device(&run("findmnt", &["-no", "SOURCE", "/"])?), run("findmnt", &["-no", "FSROOT", "/"])?.trim().to_string())
+    };
+    if !test_mode() && !dev.starts_with("/dev/") {
+        return Err(format!("Root-Gerät unbekannt: „{dev}“"));
+    }
+    let top = root().join("run/nocta-snapshot/top");
+    std::fs::create_dir_all(&top).map_err(|e| e.to_string())?;
+    let top_s = top.to_string_lossy().into_owned();
+    run("mount", &["-t", "btrfs", "-o", "subvolid=5", &dev, &top_s])?;
+    let result = delete_old(&top, &current);
+    let _ = run("umount", &[&top_s]);
+    result
+}
+
+/// Namen, die `cleanup` löschen darf
+pub fn is_old_root(name: &str, current: &str) -> bool {
+    (name.starts_with("@alt-") || name.starts_with("@neu-")) && current.trim_start_matches('/') != name
+}
+
+fn delete_old(top: &Path, current: &str) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = std::fs::read_dir(top)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| is_old_root(n, current))
+        .collect();
+    names.sort();
+    for n in &names {
+        let p = top.join(n);
+        run("btrfs", &["subvolume", "delete", "--recursive", &p.to_string_lossy()])?;
+        if test_mode() {
+            std::fs::remove_dir_all(&p).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(names)
 }
 
 /// Auf der eingehängten obersten Ebene: neues `@` aus dem Snapshot, altes `@` umbenennen,
@@ -225,6 +286,16 @@ mod tests {
         assert_eq!(s.description, "apt & Co");
         assert_eq!(s.date, "2026-12-17 09:30:01");
         assert!(parse_info("<snapshot><type>single</type></snapshot>").is_none());
+    }
+
+    #[test]
+    fn cleanup_spares_current_root() {
+        assert!(is_old_root("@alt-20261217-120000", "/@"));
+        assert!(is_old_root("@neu-20261217-120000", "/@"));
+        assert!(!is_old_root("@alt-20261217-120000", "/@alt-20261217-120000"));
+        assert!(!is_old_root("@", "/@"));
+        assert!(!is_old_root("@home", "/@"));
+        assert!(!is_old_root("@snapshots", "/@"));
     }
 
     #[test]

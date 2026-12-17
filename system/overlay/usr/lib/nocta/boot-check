@@ -124,6 +124,8 @@ rollback_check() {
         out=$(nocta-snapshot restore "$id" 2>&1)
         log "NOCTA-DRM-LOG: rollback: Snapshot $id, restore: $out"
         echo "$out" | grep -q '"reboot_required":true' || { echo fehler > "$mark"; return; }
+        # Kernel des zurückgesetzten Stands auf der ESP (KI-IMG-005): gleicher Kernel → „aktuell“
+        echo "$out" | grep -q '"esp":"esp-sync: aktuell' && echo ok > /home/.nocta-espsync-test
         sync
         systemctl reboot
         exit 0
@@ -137,6 +139,12 @@ rollback_check() {
         || log "NOCTA-DRM-LOG: snapapt: $(cat /etc/apt/apt.conf.d/*snapper* 2>&1 | head -c 600 | tr '\n' ' ')"
     [ "$probe" = vorher ] && [ "$(cat "$mark")" != fehler ] && echo "$list" | grep -q '"description":"Boot-Test"' \
         && echo "$list" | grep -q '"description":"Vor Wiederherstellung von #' && msg="$msg rollback=ok"
+    [ -f /home/.nocta-espsync-test ] && msg="$msg espsync=ok"
+    # Altes System-Subvolume @alt-* hat nocta-snapshot-cleanup.service beim Start gelöscht
+    subs=$(btrfs subvolume list / 2>&1)
+    cl=$(journalctl -b -u nocta-snapshot-cleanup --no-pager -o cat 2>/dev/null | grep deleted | tail -n1)
+    log "NOCTA-DRM-LOG: cleanup: $cl subvolumes=$(echo "$subs" | awk '{print $NF}' | grep -v '^@snapshots/' | tr '\n' ' ')"
+    echo "$cl" | grep -q '"deleted":\["@alt-' && ! echo "$subs" | grep -q ' @alt-' && msg="$msg cleanup=ok"
 }
 rollback_check
 

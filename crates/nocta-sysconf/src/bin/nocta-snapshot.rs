@@ -2,7 +2,8 @@
 //!
 //!   nocta-snapshot list                 → JSON {"snapshots":[{id, kind, date, description, pre, cleanup}]}
 //!   nocta-snapshot create BESCHREIBUNG  → JSON {"id":N}
-//!   nocta-snapshot restore ID           → JSON {"ok":true,"reboot_required":true,"backup":N,"old":"@alt-…"}
+//!   nocta-snapshot restore ID           → JSON {"ok":true,"reboot_required":true,"backup":N,"old":"@alt-…","esp":"…"}
+//!   nocta-snapshot cleanup              → JSON {"deleted":["@alt-…"]} (alte System-Subvolumes)
 //!
 //! Ohne root holt sich das Programm die Rechte über pkexec (polkit-Aktionen org.nocta.snapshot,
 //! für restore org.nocta.snapshot.restore). Exitcodes: 0 ok, 1 Fehler, 2 ungültiger Aufruf,
@@ -15,8 +16,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
-        ["list"] | ["create", _] | ["restore", _] => {}
-        _ => fail(2, "Aufruf: nocta-snapshot list | create BESCHREIBUNG | restore ID"),
+        ["list"] | ["create", _] | ["restore", _] | ["cleanup"] => {}
+        _ => fail(2, "Aufruf: nocta-snapshot list | create BESCHREIBUNG | restore ID | cleanup"),
     }
     if let ["create", d] = a.as_slice() {
         if let Err(e) = snapshot::validate_description(d) {
@@ -36,10 +37,11 @@ fn main() {
     let out = match a.as_slice() {
         ["list"] => snapshot::list().map(|l| serde_json::json!({ "snapshots": l.iter().map(|s| s.to_json()).collect::<Vec<_>>() })),
         ["create", d] => snapshot::create(d).map(|id| serde_json::json!({ "id": id })),
+        ["cleanup"] => snapshot::cleanup().map(|d| serde_json::json!({ "deleted": d })),
         _ => {
             let stamp = stamp();
             snapshot::restore(restore_id.unwrap(), &stamp)
-                .map(|r| serde_json::json!({ "ok": true, "reboot_required": true, "backup": r.backup, "old": r.old }))
+                .map(|r| serde_json::json!({ "ok": true, "reboot_required": true, "backup": r.backup, "old": r.old, "esp": r.esp }))
         }
     };
     match out {

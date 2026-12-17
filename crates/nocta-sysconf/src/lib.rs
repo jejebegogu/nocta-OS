@@ -525,7 +525,7 @@ fn shell_var(p: &Path, name: &str) -> Option<String> {
     let text = std::fs::read_to_string(p).ok()?;
     text.lines()
         .filter_map(|l| l.trim().strip_prefix(name)?.strip_prefix('='))
-        .last()
+        .next_back()
         .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_string())
 }
 /// Setzt `NAME="wert"`; andere Zeilen bleiben erhalten

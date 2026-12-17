@@ -73,7 +73,7 @@ echo 'nocta:nocta' | chroot "$R" chpasswd
 chroot "$R" passwd -l root >/dev/null
 
 # Dienste
-chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service nocta-live.service >/dev/null 2>&1 || true
+chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service nocta-live.service nocta-snapshot-cleanup.service >/dev/null 2>&1 || true
 
 # Anmeldung: greetd startet nocta-greeter (Benutzer _greetd aus dem Debian-Paket) – D-019
 if chroot "$R" getent passwd _greetd >/dev/null; then

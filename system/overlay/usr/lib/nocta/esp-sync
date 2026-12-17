@@ -1,0 +1,64 @@
+#!/bin/sh
+# Kernel auf die EFI-Systempartition bringen (KI-IMG-005). systemd-boot startet /nocta/vmlinuz und
+# /nocta/initrd.img von der ESP; Kernel-Updates landen aber in /boot. Dieses Skript kopiert den
+# neuesten Kernel aus ROOT/boot (Standard /) samt initrd dorthin, behält den bisherigen als
+# vmlinuz.old/initrd.img.old und legt den Starteintrag „Nocta (vorheriger Kernel)“ an.
+#   esp-sync [ROOT]       Aufruf durch Kernel-/initramfs-Hooks und nach dem Zurücksetzen
+# NOCTA_ESP=VERZEICHNIS nimmt statt der echten ESP ein Verzeichnis (Test).
+# Ausgabe: eine Zeile „esp-sync: aktualisiert|aktuell|übersprungen …“.
+set -eu
+ROOT=${1:-/}
+say() { echo "esp-sync: $*"; }
+
+# Nie im Image-Build (chroot), nie im Live-System (Stick bleibt unverändert)
+if [ -z "${NOCTA_ESP:-}" ]; then
+    if systemd-detect-virt -q --chroot 2>/dev/null; then say "übersprungen (chroot)"; exit 0; fi
+    if mountpoint -q /run/nocta-live 2>/dev/null; then say "übersprungen (Live-Modus)"; exit 0; fi
+    # Nur auf einem mit systemd-boot gestarteten System (Variable setzt der Bootloader)
+    if ! ls /sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f >/dev/null 2>&1; then
+        say "übersprungen (nicht mit systemd-boot gestartet)"; exit 0
+    fi
+fi
+
+kver=$(ls "$ROOT"/boot/vmlinuz-* 2>/dev/null | sed 's#.*/vmlinuz-##' | sort -V | tail -n1)
+[ -n "$kver" ] || { say "übersprungen (kein Kernel in $ROOT/boot)"; exit 0; }
+kernel="$ROOT/boot/vmlinuz-$kver" initrd="$ROOT/boot/initrd.img-$kver"
+# initrd fehlt noch (Kernel-Hook vor update-initramfs): der initramfs-Hook ruft später erneut auf
+[ -f "$initrd" ] || { say "übersprungen (initrd zu $kver fehlt noch)"; exit 0; }
+
+mnt=""
+if [ -n "${NOCTA_ESP:-}" ]; then
+    esp=$NOCTA_ESP
+elif mountpoint -q /boot/efi; then
+    esp=/boot/efi
+else
+    src=$(findmnt -no SOURCE --nofsroot /)
+    disk=/dev/$(lsblk -no PKNAME "$src" | head -n1)
+    part=$(lsblk -rno PATH,PARTTYPE "$disk" | awk 'tolower($2)=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1; exit}')
+    [ -n "$part" ] || { say "übersprungen (keine ESP auf $disk)"; exit 0; }
+    mnt=/run/nocta-esp
+    mkdir -p "$mnt"
+    mount -t vfat "$part" "$mnt"
+    trap 'umount "$mnt" 2>/dev/null || true' EXIT
+    esp=$mnt
+fi
+# Nur das eigene Layout anfassen (image/build.sh, nocta-install)
+[ -f "$esp/loader/entries/nocta.conf" ] && [ -d "$esp/nocta" ] || { say "übersprungen (kein Nocta-Layout auf der ESP)"; exit 0; }
+
+if cmp -s "$kernel" "$esp/nocta/vmlinuz" && cmp -s "$initrd" "$esp/nocta/initrd.img"; then
+    say "aktuell ($kver)"; exit 0
+fi
+# Bisherigen Stand als Rückfall behalten, neuen erst vollständig schreiben, dann umbenennen
+if [ -f "$esp/nocta/vmlinuz" ] && ! cmp -s "$kernel" "$esp/nocta/vmlinuz"; then
+    cp "$esp/nocta/vmlinuz" "$esp/nocta/vmlinuz.old"
+    cp "$esp/nocta/initrd.img" "$esp/nocta/initrd.img.old"
+    sed -e 's#^title .*#title   Nocta (vorheriger Kernel)#' -e 's#^linux .*#linux   /nocta/vmlinuz.old#' \
+        -e 's#^initrd .*#initrd  /nocta/initrd.img.old#' "$esp/loader/entries/nocta.conf" > "$esp/loader/entries/nocta-old.conf"
+fi
+cp "$kernel" "$esp/nocta/vmlinuz.new"
+cp "$initrd" "$esp/nocta/initrd.img.new"
+sync
+mv "$esp/nocta/vmlinuz.new" "$esp/nocta/vmlinuz"
+mv "$esp/nocta/initrd.img.new" "$esp/nocta/initrd.img"
+sync
+say "aktualisiert ($kver)"
