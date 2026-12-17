@@ -22,6 +22,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
+- **KI-PE-007** · Prozesse, Grenzen: kein CREATE_SUSPENDED, keine Handle-Vererbung außer den drei
+  Standard-Handles (STARTF_USESTDHANDLES), keine Suche über `PATH`, Startinfo-Felder für Fenster
+  werden ignoriert. Plan: mit W6 (Fenster) und W7 (Installer) nach Bedarf.
 
 ## nocta-compositor
 - noch keine Einträge

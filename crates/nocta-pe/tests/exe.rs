@@ -212,3 +212,31 @@ fn threads_and_sync() {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
+
+#[test]
+fn processes_and_pipes() {
+    let Some(exe) = build("proc", "proc", &[]) else {
+        return;
+    };
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("proc-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).current_dir(&tmp).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "pipe_ende=1\n",
+        "kind argc=4 [zwei Worte] [a\"b] env=ja cwd_ok=1\n",
+        "kind cmdline=\"",
+        "\" kind \"zwei Worte\" a\\\"b\n",
+        "kind_exit=7 pid_ok=1\n",
+        "fehlt=2\n",
+        "kein_pe=193\n",
+        "laeuft=259\n",
+        "beendet=99\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+    std::fs::remove_dir_all(&tmp).unwrap();
+}

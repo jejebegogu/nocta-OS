@@ -1,0 +1,426 @@
+#![allow(non_snake_case)]
+//! Prozesse und anonyme Pipes (kernel32, Stufe W4 Teil 3).
+//!
+//! `CreateProcess` startet das Ziel als eigenen Linux-Prozess mit einer weiteren Instanz von
+//! `nocta-run`. Die Befehlszeile wird unverändert über `NOCTA_PE_CMDLINE` weitergereicht, damit das
+//! Kind `GetCommandLine` exakt so sieht, wie der Elternprozess sie übergeben hat. Ziele, die keine
+//! PE-Datei sind, lehnt Windows mit ERROR_BAD_EXE_FORMAT ab – wir auch.
+
+use super::handles::{self, Object};
+use super::{paths, sync, ExportTable};
+use crate::teb;
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+type Bool = i32;
+const TRUE: Bool = 1;
+const FALSE: Bool = 0;
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_BAD_EXE_FORMAT: u32 = 193;
+const STILL_ACTIVE: u32 = 259;
+
+const CREATE_SUSPENDED: u32 = 0x4;
+const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
+const STARTF_USESTDHANDLES: u32 = 0x100;
+
+/// Umgebungsvariable, über die ein Kind seine exakte Befehlszeile erhält.
+pub const CMDLINE_ENV: &str = "NOCTA_PE_CMDLINE";
+
+/// Zerlegt eine Windows-Befehlszeile nach den dokumentierten Regeln der C-Laufzeit
+/// („Parsing C command-line arguments“): Leerraum trennt, `"` gruppiert, `\` nur vor `"` besonders
+/// (2n Backslashes + `"` → n Backslashes und Gruppenwechsel, 2n+1 → n Backslashes und `"`),
+/// `""` innerhalb einer Gruppe ergibt ein `"`.
+pub fn split_command_line(cmd: &str) -> Vec<String> {
+    let c: Vec<char> = cmd.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    // argv[0]: bis zum nächsten Leerraum, Anführungszeichen schalten nur um (keine Escapes)
+    while i < c.len() && (c[i] == ' ' || c[i] == '\t') {
+        i += 1;
+    }
+    if i >= c.len() {
+        return out;
+    }
+    let mut first = String::new();
+    let mut quoted = false;
+    while i < c.len() {
+        match c[i] {
+            '"' => quoted = !quoted,
+            ' ' | '\t' if !quoted => break,
+            ch => first.push(ch),
+        }
+        i += 1;
+    }
+    out.push(first);
+    loop {
+        while i < c.len() && (c[i] == ' ' || c[i] == '\t') {
+            i += 1;
+        }
+        if i >= c.len() {
+            break;
+        }
+        let mut arg = String::new();
+        let mut quoted = false;
+        while i < c.len() {
+            match c[i] {
+                '\\' => {
+                    let start = i;
+                    while i < c.len() && c[i] == '\\' {
+                        i += 1;
+                    }
+                    let n = i - start;
+                    if i < c.len() && c[i] == '"' {
+                        arg.extend(std::iter::repeat_n('\\', n / 2));
+                        if n % 2 == 1 {
+                            arg.push('"');
+                            i += 1;
+                        }
+                    } else {
+                        arg.extend(std::iter::repeat_n('\\', n));
+                    }
+                    continue;
+                }
+                '"' => {
+                    if quoted && c.get(i + 1) == Some(&'"') {
+                        arg.push('"');
+                        i += 2;
+                        continue;
+                    }
+                    quoted = !quoted;
+                }
+                ' ' | '\t' if !quoted => break,
+                ch => arg.push(ch),
+            }
+            i += 1;
+        }
+        out.push(arg);
+    }
+    out
+}
+
+/// Sucht das Programm wie Windows: mit Pfad direkt, sonst Programmverzeichnis des Aufrufers,
+/// dann aktuelles Verzeichnis. Fehlt die Endung, wird `.exe` angehängt.
+fn find_exe(name: &str) -> Option<PathBuf> {
+    let has_ext = Path::new(&name.replace('\\', "/")).extension().is_some();
+    let names: Vec<String> = if has_ext { vec![name.to_string()] } else { vec![format!("{name}.exe"), name.to_string()] };
+    let has_dir = name.contains('\\') || name.contains('/') || name.contains(':');
+    for n in &names {
+        if has_dir {
+            if let Ok(p) = paths::to_unix(n) {
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            continue;
+        }
+        let mut dirs = Vec::new();
+        if let Some(exe) = super::fs::EXE_PATH.lock().unwrap().clone() {
+            if let Some(d) = exe.parent() {
+                dirs.push(d.to_path_buf());
+            }
+        }
+        dirs.push(PathBuf::from("."));
+        for d in dirs {
+            let p = paths::resolve_case(&d.join(n));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn is_pe(p: &Path) -> bool {
+    use std::io::Read;
+    let mut b = [0u8; 2];
+    std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"MZ"
+}
+
+/// Dupliziert den Deskriptor hinter einem Handle für das Kind.
+fn stdio_for(h: usize) -> Option<Stdio> {
+    match handles::get(h) {
+        Some(Object::Fd { fd, .. }) => {
+            let d = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+            (d >= 0).then(|| Stdio::from(unsafe { OwnedFd::from_raw_fd(d) }))
+        }
+        _ => None,
+    }
+}
+
+/// STARTUPINFOA/W (x64): cb@0, dwFlags@60, hStdInput@80, hStdOutput@88, hStdError@96.
+struct StartupStd {
+    handles: Option<[usize; 3]>,
+}
+unsafe fn read_startup(si: *const u8) -> StartupStd {
+    if si.is_null() {
+        return StartupStd { handles: None };
+    }
+    let flags = *(si.add(60) as *const u32);
+    if flags & STARTF_USESTDHANDLES == 0 {
+        return StartupStd { handles: None };
+    }
+    let h = |o: usize| *(si.add(o) as *const usize);
+    StartupStd { handles: Some([h(80), h(88), h(96)]) }
+}
+
+/// Liest einen Umgebungsblock "K=V\0K=V\0\0".
+unsafe fn read_env(env: *const u8, unicode: bool) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if unicode {
+        let mut p = env as *const u16;
+        loop {
+            let n = super::wstr_len(p);
+            if n == 0 {
+                break;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            if let Some((k, v)) = s.split_once('=').filter(|(k, _)| !k.is_empty()) {
+                out.push((k.to_string(), v.to_string()));
+            }
+            p = p.add(n + 1);
+        }
+    } else {
+        let mut p = env;
+        loop {
+            let b = super::cstr_bytes(p);
+            if b.is_empty() {
+                break;
+            }
+            let s = String::from_utf8_lossy(b);
+            if let Some((k, v)) = s.split_once('=').filter(|(k, _)| !k.is_empty()) {
+                out.push((k.to_string(), v.to_string()));
+            }
+            p = p.add(b.len() + 1);
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn create_process(
+    app: Option<String>,
+    cmd: Option<String>,
+    flags: u32,
+    env: *const u8,
+    cwd: Option<String>,
+    si: *const u8,
+    pi: *mut usize,
+) -> Bool {
+    if pi.is_null() || (app.is_none() && cmd.is_none()) {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if flags & CREATE_SUSPENDED != 0 {
+        eprintln!("nocta-pe: CreateProcess mit CREATE_SUSPENDED wird nicht unterstützt");
+        teb::set_last_error(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    let cmdline = cmd.clone().unwrap_or_else(|| app.clone().unwrap_or_default());
+    let exe_name = match &app {
+        Some(a) => a.clone(),
+        None => split_command_line(&cmdline).into_iter().next().unwrap_or_default(),
+    };
+    let Some(exe) = find_exe(&exe_name) else {
+        teb::set_last_error(ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    };
+    if !is_pe(&exe) {
+        teb::set_last_error(ERROR_BAD_EXE_FORMAT);
+        return FALSE;
+    }
+    let Ok(runner) = std::env::current_exe() else {
+        teb::set_last_error(ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    };
+    let mut c = Command::new(runner);
+    c.arg(&exe).args(split_command_line(&cmdline).into_iter().skip(1)).env(CMDLINE_ENV, &cmdline);
+    if !env.is_null() {
+        c.env_clear().envs(read_env(env, flags & CREATE_UNICODE_ENVIRONMENT != 0)).env(CMDLINE_ENV, &cmdline);
+    }
+    if let Some(d) = cwd.filter(|d| !d.is_empty()) {
+        match paths::to_unix(&d) {
+            Ok(p) if p.is_dir() => {
+                c.current_dir(p);
+            }
+            _ => {
+                teb::set_last_error(267); // ERROR_DIRECTORY
+                return FALSE;
+            }
+        }
+    }
+    if let Some([i, o, e]) = read_startup(si).handles {
+        for (h, set) in [(i, 0), (o, 1), (e, 2)] {
+            let Some(s) = stdio_for(h) else {
+                teb::set_last_error(ERROR_INVALID_HANDLE);
+                return FALSE;
+            };
+            match set {
+                0 => c.stdin(s),
+                1 => c.stdout(s),
+                _ => c.stderr(s),
+            };
+        }
+    }
+    // Eigene Puffer leeren, sonst erscheinen sie nach der Ausgabe des Kindes
+    super::stdio::flush_all();
+    let mut child = match c.spawn() {
+        Ok(ch) => ch,
+        Err(e) => {
+            teb::set_last_error(super::fs::errno_to_win_pub(e.raw_os_error().unwrap_or(libc::ENOENT)));
+            return FALSE;
+        }
+    };
+    let pid = child.id();
+    let hp = sync::new_process_object(pid);
+    let ht = sync::new_process_object(pid);
+    std::thread::spawn(move || {
+        use std::os::unix::process::ExitStatusExt;
+        let code = match child.wait() {
+            Ok(st) => match (st.code(), st.signal()) {
+                (Some(c), _) => c as u32,
+                (None, Some(libc::SIGSEGV)) => 0xC000_0005, // STATUS_ACCESS_VIOLATION
+                (None, Some(_)) => terminated_code(pid).unwrap_or(1),
+                _ => 1,
+            },
+            Err(_) => 1,
+        };
+        sync::process_finished(hp, code);
+        sync::process_finished(ht, code);
+    });
+    // PROCESS_INFORMATION: hProcess, hThread, dwProcessId, dwThreadId
+    *pi = hp;
+    *pi.add(1) = ht;
+    *(pi.add(2) as *mut u32) = pid;
+    *(pi.add(2) as *mut u32).add(1) = pid;
+    TRUE
+}
+
+/// Exitcodes aus TerminateProcess (das Kind stirbt per SIGKILL und kann ihn nicht selbst melden).
+static TERMINATED: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+fn terminated_code(pid: u32) -> Option<u32> {
+    TERMINATED.lock().unwrap().iter().find(|(p, _)| *p == pid).map(|(_, c)| *c)
+}
+
+unsafe fn opt_a(p: *const u8) -> Option<String> {
+    (!p.is_null()).then(|| String::from_utf8_lossy(super::cstr_bytes(p)).into_owned())
+}
+unsafe fn opt_w(p: *const u16) -> Option<String> {
+    (!p.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p))))
+}
+
+unsafe extern "win64" fn CreateProcessA(
+    app: *const u8,
+    cmd: *mut u8,
+    _psa: usize,
+    _tsa: usize,
+    _inherit: Bool,
+    flags: u32,
+    env: *const u8,
+    cwd: *const u8,
+    si: *const u8,
+    pi: *mut usize,
+) -> Bool {
+    create_process(opt_a(app), opt_a(cmd), flags, env, opt_a(cwd), si, pi)
+}
+unsafe extern "win64" fn CreateProcessW(
+    app: *const u16,
+    cmd: *mut u16,
+    _psa: usize,
+    _tsa: usize,
+    _inherit: Bool,
+    flags: u32,
+    env: *const u8,
+    cwd: *const u16,
+    si: *const u8,
+    pi: *mut usize,
+) -> Bool {
+    create_process(opt_w(app), opt_w(cmd), flags, env, opt_w(cwd), si, pi)
+}
+
+unsafe extern "win64" fn GetExitCodeProcess(h: usize, out: *mut u32) -> Bool {
+    if h == usize::MAX {
+        // eigener Prozess läuft noch
+        if !out.is_null() {
+            *out = STILL_ACTIVE;
+        }
+        return TRUE;
+    }
+    match sync::process_state(h) {
+        Some((_, done, code)) if !out.is_null() => {
+            *out = if done { code } else { STILL_ACTIVE };
+            TRUE
+        }
+        _ => {
+            teb::set_last_error(ERROR_INVALID_HANDLE);
+            FALSE
+        }
+    }
+}
+
+extern "win64" fn TerminateProcess(h: usize, code: u32) -> Bool {
+    if h == usize::MAX {
+        super::kernel32::ExitProcess(code)
+    }
+    let Some((pid, done, _)) = sync::process_state(h) else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return FALSE;
+    };
+    if !done {
+        TERMINATED.lock().unwrap().push((pid, code));
+        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    }
+    TRUE
+}
+
+extern "win64" fn GetProcessId(h: usize) -> u32 {
+    if h == usize::MAX {
+        return unsafe { libc::getpid() as u32 };
+    }
+    sync::process_state(h).map_or(0, |s| s.0)
+}
+
+/// CreatePipe: anonyme Pipe, beide Enden als Handles.
+unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, _sa: usize, _size: u32) -> Bool {
+    if r.is_null() || w.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let mut fds = [0i32; 2];
+    if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+        teb::set_last_error(super::fs::errno_to_win_pub(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
+        return FALSE;
+    }
+    *r = handles::insert(Object::Fd { fd: fds[0], owned: true });
+    *w = handles::insert(Object::Fd { fd: fds[1], owned: true });
+    TRUE
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![CreateProcessA, CreateProcessW, GetExitCodeProcess, TerminateProcess, GetProcessId, CreatePipe]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_command_line as s;
+
+    #[test]
+    fn command_line_rules() {
+        assert_eq!(s(r#"prog.exe a b"#), ["prog.exe", "a", "b"]);
+        assert_eq!(s(r#""C:\Program Files\x.exe" "a b" c"#), [r"C:\Program Files\x.exe", "a b", "c"]);
+        // Beispiele aus der Microsoft-Doku
+        assert_eq!(s(r#"p "abc" d e"#), ["p", "abc", "d", "e"]);
+        assert_eq!(s(r#"p a\\\b d"e f"g h"#), ["p", r"a\\\b", "de fg", "h"]);
+        assert_eq!(s(r#"p a\\\"b c d"#), ["p", r#"a\"b"#, "c", "d"]);
+        assert_eq!(s(r#"p a\\\\"b c" d e"#), ["p", r"a\\b c", "d", "e"]);
+        assert_eq!(s(r#"p a"b"" c d"#), ["p", r#"ab" c d"#]);
+        assert_eq!(s("   "), Vec::<String>::new());
+    }
+}

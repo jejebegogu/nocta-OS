@@ -47,16 +47,37 @@ const CURRENT_THREAD: usize = usize::MAX - 1;
 
 #[derive(Debug)]
 enum Obj {
-    Thread { done: bool, code: u32, suspend: u32, tid: u32 },
-    Event { manual: bool, set: bool },
-    Mutex { owner: u32, count: u32, abandoned: bool },
-    Semaphore { count: i32, max: i32 },
+    Thread {
+        done: bool,
+        code: u32,
+        suspend: u32,
+        tid: u32,
+    },
+    Event {
+        manual: bool,
+        set: bool,
+    },
+    Mutex {
+        owner: u32,
+        count: u32,
+        abandoned: bool,
+    },
+    Semaphore {
+        count: i32,
+        max: i32,
+    },
+    /// Kindprozess (CreateProcess); auch sein Haupt-Thread-Handle zeigt auf so ein Objekt.
+    Process {
+        done: bool,
+        code: u32,
+        pid: u32,
+    },
 }
 
 impl Obj {
     fn signaled(&self, tid: u32) -> bool {
         match *self {
-            Obj::Thread { done, .. } => done,
+            Obj::Thread { done, .. } | Obj::Process { done, .. } => done,
             Obj::Event { set, .. } => set,
             Obj::Mutex { owner, .. } => owner == 0 || owner == tid,
             Obj::Semaphore { count, .. } => count > 0,
@@ -199,6 +220,27 @@ fn with_obj<R>(h: usize, f: impl FnOnce(&mut Obj) -> Option<R>) -> Option<R> {
         teb::set_last_error(ERROR_INVALID_HANDLE);
     }
     r
+}
+
+// ---- Prozesse (für process.rs) -----------------------------------------------------------
+
+pub(crate) fn new_process_object(pid: u32) -> usize {
+    new_object(Obj::Process { done: false, code: STILL_ACTIVE, pid })
+}
+pub(crate) fn process_finished(h: usize, code: u32) {
+    let mut g = table();
+    if let Some(Obj::Process { done, code: c, .. }) = g.as_mut().unwrap().objs.get_mut(&h) {
+        *done = true;
+        *c = code;
+    }
+    CHANGED.notify_all();
+}
+/// (pid, fertig, Exitcode) eines Prozess-Handles.
+pub(crate) fn process_state(h: usize) -> Option<(u32, bool, u32)> {
+    match table().as_ref().unwrap().objs.get(&h) {
+        Some(Obj::Process { done, code, pid }) => Some((*pid, *done, *code)),
+        _ => None,
+    }
 }
 
 // ---- Benannte Objekte -----------------------------------------------------------------------

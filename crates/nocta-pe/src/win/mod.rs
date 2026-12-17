@@ -14,6 +14,7 @@ pub mod kernel32;
 pub mod msvcrt;
 pub mod paths;
 pub mod printf;
+pub mod process;
 pub mod stdio;
 pub mod sync;
 
@@ -35,6 +36,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = kernel32::exports();
             t.extend(fs::exports());
             t.extend(sync::exports());
+            t.extend(process::exports());
             Some(t)
         }
         "msvcrt" => {

@@ -28,6 +28,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/files.c` | Dateien, Verzeichnisse, Suche, Laufwerk C:, Groß-/Kleinschreibung, Umgebung, Modulpfad | ✅ | dito | 2026-12-17 |
 | `tests/pe/stdio.c` | fopen/fprintf/fgets/fread/fseek/ftell, Textmodus (CRLF), Anhängen, r+, rename/remove, Puffer bei Programmende | ✅ | dito | 2026-12-17 |
 | `tests/pe/threads.c` | 4 Threads + CriticalSection, TLS je Thread, ExitThread, CREATE_SUSPENDED, Events, Semaphore, benannter/verlassener Mutex, SRW + Bedingungsvariable, `_beginthreadex` | ✅ (20 Läufe ohne Fehler) | dito | 2026-12-17 |
+| `tests/pe/proc.c` | CreateProcess (Befehlszeile mit Anführungszeichen, Umgebungsblock, Arbeitsverzeichnis), Pipe-Umleitung, Exitcode, TerminateProcess, Fehlerfälle | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -55,6 +56,13 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   ReleaseSemaphore, SRW-Sperren (Initialize/Acquire/TryAcquire/Release, exklusiv und geteilt),
   Bedingungsvariablen (Initialize, Wake, WakeAll, SleepConditionVariableCS/SRW). msvcrt:
   `_beginthreadex`, `_endthreadex`. Grenzen: KI-PE-006.
+- **kernel32, Prozesse (6, W4 Teil 3):** CreateProcessA/W (Suche: Pfad, Programmverzeichnis,
+  aktuelles Verzeichnis, `.exe` ergänzt; Umgebungsblock ANSI/Unicode; Arbeitsverzeichnis;
+  STARTF_USESTDHANDLES), GetExitCodeProcess, TerminateProcess, GetProcessId, CreatePipe. Das Kind
+  ist ein eigener Linux-Prozess mit `nocta-run` und erhält die Befehlszeile byte-genau
+  (`GetCommandLine`); argv wird nach den Regeln der C-Laufzeit zerlegt. Nicht-PE-Ziele →
+  ERROR_BAD_EXE_FORMAT; CREATE_SUSPENDED → ERROR_NOT_SUPPORTED. ReadFile auf einer Pipe ohne
+  Schreiber meldet wie Windows ERROR_BROKEN_PIPE.
 - **msvcrt, Dateiströme (24):** fopen, _wfopen, fclose, fread, fgetc/getc, getchar, fgets, ungetc,
   fseek, _fseeki64, ftell, _ftelli64, rewind, feof, ferror, clearerr, fflush (auch NULL), setvbuf,
   _fileno/fileno, remove/_unlink, rename (überschreibt wie msvcrt nie). Datei-Ströme sind gepuffert

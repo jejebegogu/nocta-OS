@@ -50,6 +50,11 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
+/// Für andere Module (ohne Pfadbezug).
+pub fn errno_to_win_pub(e: i32) -> u32 {
+    errno_to_win(e, None)
+}
+
 fn errno_to_win(e: i32, path: Option<&Path>) -> u32 {
     match e {
         libc::ENOENT => {

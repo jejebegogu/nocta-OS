@@ -256,13 +256,24 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
         let p = std::path::Path::new(exe);
         *win::fs::EXE_PATH.lock().unwrap() = Some(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
     }
-    let cmdline = args
-        .iter()
-        .map(|a| if a.is_empty() || a.contains(' ') || a.contains('\t') { format!("\"{a}\"") } else { a.clone() })
-        .collect::<Vec<_>>()
-        .join(" ");
+    // Von CreateProcess gestartet: exakte Befehlszeile des Elternprozesses übernehmen
+    let (cmdline, crt_args) = match std::env::var(win::process::CMDLINE_ENV) {
+        Ok(c) => {
+            std::env::remove_var(win::process::CMDLINE_ENV);
+            let a = win::process::split_command_line(&c);
+            (c, a)
+        }
+        Err(_) => {
+            let c = args
+                .iter()
+                .map(|a| if a.is_empty() || a.contains(' ') || a.contains('\t') { format!("\"{a}\"") } else { a.clone() })
+                .collect::<Vec<_>>()
+                .join(" ");
+            (c, args)
+        }
+    };
     win::kernel32::set_command_line(&cmdline);
-    win::msvcrt::set_args(args);
+    win::msvcrt::set_args(crt_args);
     let _ = THREAD_SETUP.set(ThreadSetup {
         base: img.base,
         tls_template: (img.tls_array != 0).then(|| img.tls_template.clone()),

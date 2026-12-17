@@ -167,9 +167,20 @@ unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u
         if !read.is_null() {
             *read = n as u32;
         }
+        if n == 0 && len > 0 && is_fifo(fd) {
+            // Windows: Lesen aus einer Pipe ohne Schreiber meldet ERROR_BROKEN_PIPE
+            teb::set_last_error(ERROR_BROKEN_PIPE);
+            return FALSE;
+        }
         return TRUE;
     }
 }
+
+fn is_fifo(fd: i32) -> bool {
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    unsafe { libc::fstat(fd, &mut st) == 0 && st.st_mode & libc::S_IFMT == libc::S_IFIFO }
+}
+const ERROR_BROKEN_PIPE: u32 = 109;
 
 extern "win64" fn CloseHandle(h: usize) -> Bool {
     if handles::close(h) {
