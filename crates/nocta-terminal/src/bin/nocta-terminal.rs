@@ -25,15 +25,12 @@ use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataD
 use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
 use smithay_client_toolkit::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler};
 use smithay_client_toolkit::data_device_manager::{DataDeviceManagerState, ReadPipe, WritePipe};
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::primary_selection::device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler};
 use smithay_client_toolkit::primary_selection::selection::{PrimarySelectionSource, PrimarySelectionSourceHandler};
 use smithay_client_toolkit::primary_selection::PrimarySelectionManagerState;
-use smithay_client_toolkit::reexports::calloop::PostAction;
-use smithay_client_toolkit::reexports::protocols::wp::primary_selection::zv1::client::{
-    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
-};
-use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::channel::{channel, Event as ChannelEvent, Sender};
+use smithay_client_toolkit::reexports::calloop::PostAction;
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
@@ -41,11 +38,10 @@ use smithay_client_toolkit::reexports::client::protocol::{
     wl_data_device::WlDataDevice, wl_data_device_manager::DndAction, wl_data_source::WlDataSource, wl_keyboard, wl_output, wl_pointer,
     wl_seat, wl_shm, wl_surface,
 };
-use std::cell::RefCell;
-use std::io::{Read, Write};
-use std::rc::Rc;
-use std::time::Instant;
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::protocols::wp::primary_selection::zv1::client::{
+    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::registry_handlers;
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers};
@@ -57,10 +53,14 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_data_device, delegate_keyboard, delegate_primary_selection, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
-    delegate_xdg_shell, delegate_xdg_window,
+    delegate_compositor, delegate_data_device, delegate_keyboard, delegate_output, delegate_pointer, delegate_primary_selection,
+    delegate_registry, delegate_seat, delegate_shm, delegate_xdg_shell, delegate_xdg_window,
 };
+use std::cell::RefCell;
+use std::io::{Read, Write};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// Leitet Ereignisse des PTY-Threads in die Wayland-Ereignisschleife.
 #[derive(Clone)]
