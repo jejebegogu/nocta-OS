@@ -33,6 +33,10 @@ Canvas {
         case "battery":
             c.rect(2.5, 5.5, 11.5, 7); c.stroke(); c.beginPath(); c.moveTo(15.5, 8); c.lineTo(15.5, 10); c.stroke();
             c.fillRect(4.5, 7.5, 5, 3); break;
+        case "check": c.moveTo(4, 9.5); c.lineTo(7.5, 13); c.lineTo(14, 5.5); c.stroke(); break;
+        case "lock": c.rect(4, 8.5, 10, 7); c.stroke(); c.beginPath(); c.moveTo(6.5, 8.5); c.lineTo(6.5, 6); c.arc(9, 6, 2.5, Math.PI, 0); c.lineTo(11.5, 8.5); c.stroke(); break;
+        case "globe": c.arc(9, 9, 6.5, 0, Math.PI * 2); c.moveTo(2.5, 9); c.lineTo(15.5, 9); c.stroke(); c.beginPath(); c.ellipse(6, 2.5, 6, 13); c.stroke(); break;
+        case "user": c.arc(9, 6.5, 3, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(3.5, 15.5); c.bezierCurveTo(3.5, 10.5, 14.5, 10.5, 14.5, 15.5); c.stroke(); break;
         case "back": c.moveTo(11, 4); c.lineTo(6, 9); c.lineTo(11, 14); c.stroke(); break;
         case "forward": c.moveTo(7, 4); c.lineTo(12, 9); c.lineTo(7, 14); c.stroke(); break;
         case "up": c.moveTo(4, 11); c.lineTo(9, 6); c.lineTo(14, 11); c.stroke(); break;

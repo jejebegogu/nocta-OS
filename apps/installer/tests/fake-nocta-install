@@ -1,0 +1,27 @@
+#!/bin/sh
+# Testdouble für nocta-install (nur für installer-test und Bildschirmfotos): verhält sich nach der
+# Schnittstelle aus D-026, schreibt aber nichts. FAKE_FAIL=1 lässt run mit Fehler enden.
+case "$1" in
+disks)
+    cat <<'J'
+{"disks":[{"path":"/dev/vda","model":"QEMU HARDDISK","size":17179869184,"removable":false,"system":true,"partitions":[{"path":"/dev/vda1","size":536870912,"fstype":"vfat","label":"NOCTA-ESP"},{"path":"/dev/vda2","size":16642998272,"fstype":"btrfs","label":"nocta-root"}]},{"path":"/dev/vdb","model":"Samsung SSD 980 1TB","size":1000204886016,"removable":false,"system":false,"partitions":[{"path":"/dev/vdb1","size":104857600,"fstype":"vfat","label":"EFI"},{"path":"/dev/vdb2","size":499999997952,"fstype":"ntfs","label":"Windows"},{"path":"/dev/vdb3","size":300000000000,"fstype":"ext4","label":"Daten"}]},{"path":"/dev/sda","model":"SanDisk Ultra","size":30752000000,"removable":true,"system":false,"partitions":[]}]}
+J
+    ;;
+check)
+    plan=$(cat)
+    case "$plan" in *'"disk":"/dev/vda"'*) echo '{"error":"/dev/vda enthält das laufende System"}'; exit 2;; esac
+    echo '{"ok":true,"warnings":[]}'
+    ;;
+run)
+    cat >/dev/null
+    for s in "partition 3 Partitionen anlegen" "format 8 Dateisysteme anlegen" "copy 20 System kopieren" "copy 55 System kopieren" "copy 80 System kopieren" "configure 90 Benutzer und Sprache einrichten" "bootloader 96 Startmenü einrichten"; do
+        set -- $s; st=$1; p=$2; shift 2
+        printf '{"step":"%s","percent":%s,"message":"%s"}\n' "$st" "$p" "$*"
+        sleep "${FAKE_DELAY:-0}"
+        if [ -n "$FAKE_FAIL" ] && [ "$st" = copy ]; then echo '{"error":"Kopieren fehlgeschlagen: kein Platz auf dem Ziel"}'; exit 1; fi
+        [ -n "$FAKE_STOP" ] && [ "$p" = "$FAKE_STOP" ] && sleep 1000
+    done
+    echo '{"step":"done","percent":100}'
+    ;;
+*) exit 2 ;;
+esac

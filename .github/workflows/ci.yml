@@ -28,7 +28,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          for app in settings files tasks store polkit-agent; do
+          for app in settings files tasks store polkit-agent installer; do
             cmake -S apps/$app -B build/$app && cmake --build build/$app -j"$(nproc)"
             (cd build/$app && ctest --output-on-failure)
           done
