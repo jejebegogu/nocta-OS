@@ -63,8 +63,8 @@ live_check() {
         if echo "$w" | grep -q '"app_id":"nocta-installer"'; then
             lf="$lf liveinstaller=ok"
             sleep 3
-            nocta-compositor ipc "$sock" '{"cmd":"screenshot","path":"/run/nocta-live.png"}' | grep -q '"ok":true' \
-                && send_shot 9 /run/nocta-live.png && lf="$lf liveshot=ok"
+            nocta-compositor ipc "$sock" '{"cmd":"screenshot","path":"/tmp/nocta-live-shot.png"}' | grep -q '"ok":true' \
+                && send_shot 9 /tmp/nocta-live-shot.png && lf="$lf liveshot=ok"
         fi
     else
         log "NOCTA-DRM-LOG: live: keine Sitzung; greetd=$(systemctl is-active greetd 2>&1) nocta-live=$(systemctl is-active nocta-live 2>&1)"
