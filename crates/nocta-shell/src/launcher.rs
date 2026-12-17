@@ -80,7 +80,9 @@ fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
 }
 
 /// Zeichnet den Launcher-Inhalt (ARGB8888, Grund transparent – Glas vom Compositor).
-pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, first: usize, caret: bool) -> Vec<u8> {
+/// `sel_pos`: sichtbare Position der Auswahlmarke in Zeilen (gleitet zwischen Zeilen, siehe
+/// nocta-launcher); Text und „Enter“ folgen sofort `selected`.
+pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, sel_pos: f32, first: usize, caret: bool) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (WIDTH, height());
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
@@ -125,16 +127,19 @@ pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, first: usi
         let mw = text::measure(msg, t.typography.size_body as f32, Weight::Medium);
         text::draw(&mut pm, msg, t.typography.size_body as f32, Weight::Medium, (wf - mw) / 2.0, top + 40.0, t.color("text-tertiary"));
     }
+    // Auswahlmarke (auf die Trefferliste begrenzt)
+    if !hits.is_empty() {
+        let rel = (sel_pos - first as f32).clamp(-0.5, ROWS as f32 - 0.5);
+        let y = top + rel * ROW_H;
+        if let Some(sel) = icons::rounded(p, y + 2.0, wf - 2.0 * p, ROW_H - 4.0, t.radius("md") as f32) {
+            pm.fill_path(&sel, &paint(t.color("state-selected"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+            let mut s = tiny_skia::Stroke::default();
+            s.width = 1.0;
+            pm.stroke_path(&sel, &paint(t.color("accent"), 0.35), &s, Transform::identity(), None);
+        }
+    }
     for (row, (app, icon)) in hits.iter().enumerate().skip(first).take(ROWS) {
         let y = top + (row - first) as f32 * ROW_H;
-        if row == selected {
-            if let Some(sel) = icons::rounded(p, y + 2.0, wf - 2.0 * p, ROW_H - 4.0, t.radius("md") as f32) {
-                pm.fill_path(&sel, &paint(t.color("state-selected"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
-                let mut s = tiny_skia::Stroke::default();
-                s.width = 1.0;
-                pm.stroke_path(&sel, &paint(t.color("accent"), 0.35), &s, Transform::identity(), None);
-            }
-        }
         let ix = p + 12.0;
         let iy = y + (ROW_H - ICON as f32) / 2.0;
         pm.draw_pixmap(ix as i32, iy.round() as i32, icon.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
@@ -218,7 +223,7 @@ mod tests {
         let apps = vec![app("a", "Alpha", ""), app("b", "Beta", "")];
         let ic = icons::fallback("A", ICON);
         let hits: Vec<_> = apps.iter().map(|a| (a, &ic)).collect();
-        let img = render("al", &hits, 0, 0, true);
+        let img = render("al", &hits, 0, 0.0, 0, true);
         assert_eq!(img.len(), (WIDTH * height() * 4) as usize);
         assert_eq!(img[3], 0, "Ecke transparent");
         let p = tokens().spacing("md") as i32;

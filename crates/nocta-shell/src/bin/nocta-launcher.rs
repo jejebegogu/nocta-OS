@@ -1,6 +1,7 @@
 //! nocta-launcher: App-Starter (wlr-layer-shell Overlay, Namensraum `nocta-launcher`,
 //! exklusive Tastatur). Öffnen/Schließen mit Super+Leertaste (Compositor).
 
+use nocta_design::motion::Anim;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::icons;
 use nocta_shell::launcher::{self, ICON, ROWS, WIDTH};
@@ -44,6 +45,10 @@ struct Launcher {
     icons: HashMap<String, Pixmap>,
     query: String,
     selected: usize,
+    /// Gleitende Position der Auswahlmarke (in Zeilen)
+    sel_anim: Anim,
+    frame_pending: bool,
+    qh: QueueHandle<Launcher>,
     first: usize,
     configured: bool,
     had_focus: bool,
@@ -70,12 +75,18 @@ impl Launcher {
         let fallback = icons::fallback("?", ICON);
         let hits: Vec<(&App, &Pixmap)> =
             idx.iter().map(|&i| (&self.apps[i], self.icons.get(&self.apps[i].id).unwrap_or(&fallback))).collect();
-        let px = launcher::render(&self.query, &hits, self.selected, self.first, true);
+        let m = &nocta_design::tokens().motion;
+        self.sel_anim.retarget(self.selected as f32, m.normal, m.ease_out);
+        let px = launcher::render(&self.query, &hits, self.selected, self.sel_anim.value(), self.first, true);
         let (w, h) = (WIDTH, launcher::height());
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = self.layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
+        if !self.sel_anim.done() && !self.frame_pending {
+            s.frame(&self.qh, s.clone()); // weiterzeichnen, solange die Marke gleitet
+            self.frame_pending = true;
+        }
         if buffer.attach_to(s).is_ok() {
             self.layer.commit();
         }
@@ -121,6 +132,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         icons: HashMap::new(),
         query: std::env::args().nth(1).unwrap_or_default(),
         selected: 0,
+        sel_anim: Anim::still(0.0),
+        frame_pending: false,
+        qh: qh.clone(),
         first: 0,
         configured: false,
         had_focus: false,
@@ -251,7 +265,10 @@ impl SeatHandler for Launcher {
 impl CompositorHandler for Launcher {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.frame_pending = false;
+        self.draw();
+    }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
