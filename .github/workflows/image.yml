@@ -26,12 +26,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Nocta-Binärdateien bauen
         run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell
-      - name: Einstellungen (Qt) bauen
+      - name: Qt-Apps bauen (Einstellungen, Dateien)
         run: |
-          cmake -S apps/settings -B build/settings -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
-          cmake --build build/settings -j"$(nproc)"
-          DESTDIR="$PWD/build/extra-root" cmake --install build/settings
+          for app in settings files; do
+            cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
+            cmake --build build/$app -j"$(nproc)"
+            DESTDIR="$PWD/build/extra-root" cmake --install build/$app
+          done
           mkdir -p build/extra-root/usr/lib/nocta/qml/Nocta
           cp -r shell/Nocta/Design build/extra-root/usr/lib/nocta/qml/Nocta/
       - name: Image bauen

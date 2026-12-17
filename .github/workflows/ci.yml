@@ -14,7 +14,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev \
-            libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64-posix clang libpam0g-dev
+            libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64-posix clang libpam0g-dev \
+            cmake qt6-base-dev qt6-declarative-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -23,6 +24,14 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
       - run: tests/system/test_limp.sh
+      - name: Qt-Apps bauen und testen (ohne Display)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          for app in settings files; do
+            cmake -S apps/$app -B build/$app && cmake --build build/$app -j"$(nproc)"
+            (cd build/$app && ctest --output-on-failure)
+          done
       - name: Generiertes QML aktuell?
         run: |
           cargo run -q -p nocta-design --bin nocta-design-gen -- qml > /tmp/Theme.qml

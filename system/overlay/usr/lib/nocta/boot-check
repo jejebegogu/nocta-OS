@@ -26,6 +26,29 @@ send_shot() {
     cat /run/xfer-head "$file" | dd of="$xfer" bs=1M seek=$((slot * 16)) conv=fsync status=none
 }
 
+# Qt-App $1 im Test-Compositor starten; Fenster mit app_id $1 → "$2=ok", Foto auf Platz $3.
+app_check() {
+    app=$1 flag=$2 slot=$3
+    command -v "$app" >/dev/null || { log "NOCTA-DRM-LOG: $flag: $app fehlt im Image"; return; }
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test QT_QPA_PLATFORM=wayland QSG_INFO=1 HOME=/root \
+        "$app" >/run/$app.log 2>&1 &
+    a_pid=$!
+    sleep 8
+    a_windows=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+    grep -i "RENDERER\|Could not\|Fehler\|error" /run/$app.log | head -n 6 \
+        | sed "s/^/NOCTA-DRM-LOG: $flag: /" > /dev/ttyS0 2>/dev/null
+    if echo "$a_windows" | grep -q "\"app_id\":\"$app\""; then
+        msg="$msg $flag=ok"
+        nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"screenshot\",\"path\":\"/run/$app.png\"}" | grep -q '"ok":true' \
+            && send_shot "$slot" "/run/$app.png" && msg="$msg ${flag}shot=ok"
+    else
+        log "NOCTA-DRM-LOG: $flag windows=$a_windows"
+        tail -n 15 /run/$app.log | sed "s/^/NOCTA-DRM-LOG: $flag: /" > /dev/ttyS0 2>/dev/null
+    fi
+    kill "$a_pid" 2>/dev/null
+    sleep 1
+}
+
 # Nach der Anmeldung: läuft die Sitzung des Benutzers nocta (Compositor + Terminal)?
 login_check() {
     uid=$(id -u nocta)
@@ -176,26 +199,9 @@ drm_check() {
     if nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-drm.png"}' | grep -q '"ok":true'; then
         send_shot 0 /run/nocta-drm.png && msg="$msg drmshot=ok"
     fi
-    # Einstellungen (Qt/QML): Fenster muss erscheinen; QSG_INFO meldet Grafik-Backend (EGL/GLES?)
-    if command -v nocta-settings >/dev/null; then
-        XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test QT_QPA_PLATFORM=wayland QSG_INFO=1 HOME=/root \
-            nocta-settings >/run/nocta-settings.log 2>&1 &
-        settings_pid=$!
-        sleep 8
-        s_windows=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
-        grep -i "GL_RENDERER\|GL_VERSION\|backend\|rhi\|EGL\|Could not\|Fehler\|error" /run/nocta-settings.log | head -n 12 \
-            | sed 's/^/NOCTA-DRM-LOG: settings: /' > /dev/ttyS0 2>/dev/null
-        if echo "$s_windows" | grep -q '"app_id":"nocta-settings"'; then
-            msg="$msg settings=ok"
-            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-settings.png"}' | grep -q '"ok":true' \
-                && send_shot 3 /run/nocta-settings.png && msg="$msg settingsshot=ok"
-        else
-            log "NOCTA-DRM-LOG: settings windows=$s_windows"
-            tail -n 15 /run/nocta-settings.log | sed 's/^/NOCTA-DRM-LOG: settings: /' > /dev/ttyS0 2>/dev/null
-        fi
-        kill "$settings_pid" 2>/dev/null
-        sleep 1
-    fi
+    # Qt-Apps: Fenster muss erscheinen; QSG_INFO meldet das Grafik-Backend (EGL/GLES?)
+    app_check nocta-settings settings 3
+    app_check nocta-files files 5
     # Sperrbildschirm: Super+L über die Test-Tastenschnittstelle (KEY_LEFTMETA=125, KEY_L=38)
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"press"}' >/dev/null 2>&1
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":38}' >/dev/null 2>&1
