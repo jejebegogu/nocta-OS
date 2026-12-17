@@ -182,8 +182,10 @@ Bestätigungsschalter, Fortschritt mit Phasen); Plan geht über stdin an `nocta-
 Geprüft im Headless-Compositor durchgeklickt mit dem echten `nocta-install` im Trockenlauf
 (`NOCTA_INSTALL_DRYRUN`, Platten aus Datei) bis „Nocta ist installiert“, Fehlerweg mit
 Testdouble; 6 Qt-Tests (`installer-test`).
-Fehlt noch: echte Installation ist noch nicht in der VM nachgewiesen (Backend, Kern-Thread);
-Live-Modus fehlt; Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
+Backend in der VM nachgewiesen (Lauf zu 5d94a8c, `install=ok installboot=ok`): `nocta-install run`
+auf eine leere 20-GiB-Platte, danach startet die VM nur von dieser Platte bis zur Anmeldung
+(„nocta-inst login:“). Die Oberfläche selbst lief dabei nicht mit (Plan direkt an das Backend).
+Fehlt noch: Live-Modus fehlt; Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
 Oberfläche nur auf Deutsch; keine Verschlüsselung, kein Parallelbetrieb (D-026); Tastaturnamen
 kommen englisch aus XKB.
 

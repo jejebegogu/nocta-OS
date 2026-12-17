@@ -300,6 +300,7 @@ drm_check() {
     w2=$(echo "$o2" | grep -o '"width":[0-9]*' | tail -n1 | cut -d: -f2)
     w3=$(echo "$o3" | grep -o '"width":[0-9]*' | tail -n1 | cut -d: -f2)
     log "NOCTA-DRM-LOG: scale: set=$s_ok breite=$w1/$w2/$w3 o2=$o2"
+    [ -n "$s_ok" ] || { log "NOCTA-DRM-LOG: scale: keine Antwort auf set_scale, Compositor-Log:"; tail -n 20 /run/nocta-drm.log | sed 's/^/NOCTA-DRM-LOG: comp: /' > /dev/ttyS0 2>/dev/null; }
     echo "$s_ok" | grep -q '"ok":true' && [ -n "$w1" ] && [ "$w2" = $((w1 / 2)) ] && [ "$w3" = "$w1" ] \
         && echo "$o2" | grep -q '"scale":2' && msg="$msg scale=ok"
     # Eigenes Terminal (D-023): Fenster erscheint, Shell läuft als Kindprozess am PTY
