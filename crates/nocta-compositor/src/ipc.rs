@@ -172,6 +172,26 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             _ => json!({"ok": false, "error": "unbekannte Shell-Fläche"}),
         },
+        Some("key") => {
+            // Testhilfe wie `pointer`: evdev-Tastencode drücken/loslassen (geht durch dieselben
+            // Filter wie echte Tasten, gesperrt also nur an die Lock-Surface)
+            use smithay::backend::input::KeyState;
+            let Some(code) = req.get("code").and_then(Value::as_u64) else {
+                return json!({"ok": false, "error": "code fehlt"});
+            };
+            let time = state.start_time.elapsed().as_millis() as u32;
+            let kc = smithay::input::keyboard::Keycode::new(code as u32 + 8);
+            match req.get("state").and_then(Value::as_str) {
+                Some("press") => state.keyboard_key(kc, KeyState::Pressed, time),
+                Some("release") => state.keyboard_key(kc, KeyState::Released, time),
+                None => {
+                    state.keyboard_key(kc, KeyState::Pressed, time);
+                    state.keyboard_key(kc, KeyState::Released, time);
+                }
+                Some(other) => return json!({"ok": false, "error": format!("unbekannter Zustand: {other}")}),
+            }
+            json!({"ok": true})
+        }
         Some("restore") => json!({"ok": !state.is_locked() && state.restore_minimized()}),
         Some("lock_state") => json!({
             "ok": true,

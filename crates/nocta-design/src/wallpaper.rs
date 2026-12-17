@@ -3,7 +3,7 @@
 //! Farbige Leuchtflecken (Lagune, Koralle, Sonne) auf canvas plus leichte Vignette: Das Glas
 //! der Fenster braucht Farbe dahinter, die es brechen kann.
 
-use nocta_design::tokens;
+use crate::tokens;
 use std::sync::Arc;
 
 /// Hintergrundbild als ARGB8888 (B, G, R, A), deckend.

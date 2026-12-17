@@ -1,0 +1,3 @@
+# Nocta-Sperrbildschirm: Passwortprüfung wie bei der Anmeldung.
+auth    include common-auth
+account include common-account

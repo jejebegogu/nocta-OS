@@ -6,6 +6,7 @@ use tiny_skia::Pixmap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
+    Light,
     Medium,
     SemiBold,
 }
@@ -16,10 +17,14 @@ fn load(candidates: &[&str]) -> Option<fontdue::Font> {
 
 /// Inter in der gewünschten Stärke (Fallback DejaVu Sans). `None` ohne installierte Schrift.
 pub fn font(weight: Weight) -> Option<&'static fontdue::Font> {
+    static LIGHT: OnceLock<Option<fontdue::Font>> = OnceLock::new();
     static MEDIUM: OnceLock<Option<fontdue::Font>> = OnceLock::new();
     static SEMIBOLD: OnceLock<Option<fontdue::Font>> = OnceLock::new();
     let fallback = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
     match weight {
+        Weight::Light => LIGHT.get_or_init(|| {
+            load(&["/usr/share/fonts/opentype/inter/Inter-Light.otf", "/usr/share/fonts/truetype/inter/Inter-Light.ttf", fallback])
+        }),
         Weight::Medium => MEDIUM.get_or_init(|| {
             load(&["/usr/share/fonts/opentype/inter/Inter-Medium.otf", "/usr/share/fonts/truetype/inter/Inter-Medium.ttf", fallback])
         }),

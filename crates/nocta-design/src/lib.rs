@@ -4,6 +4,8 @@
 //! bettet die Datei zur Compile-Zeit ein, parst und validiert sie und kann daraus ein
 //! QML-Singleton für Shell und System-Apps erzeugen.
 
+pub mod wallpaper;
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;

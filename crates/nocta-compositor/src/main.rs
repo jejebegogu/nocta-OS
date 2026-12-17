@@ -21,7 +21,7 @@ mod lock;
 mod render;
 mod screenshot;
 mod state;
-mod wallpaper;
+use nocta_design::wallpaper;
 mod winit;
 
 use smithay::reexports::calloop::EventLoop;

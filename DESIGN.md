@@ -131,6 +131,14 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Mitteilungszentrum (`nocta-notifications`, Klick auf die Uhr): oben mittig, Kopf „Mitteilungen“,
   Schalter „Nicht stören“ (Spur 36×20, Knopf mit Mond), Pille „Alle löschen“, Verlauf (max. 50).
   „Nicht stören“ unterdrückt Toasts außer kritischen; der Verlauf läuft weiter.
+- **Sperrbildschirm** (`nocta-lock`, Super+L): deckend, weil der Compositor gesperrt nichts
+  anderes zeigt – Nocta-Hintergrund in 1/8 Auflösung weich hochskaliert (wirkt wie starker Blur),
+  28 % abgedunkelt. Uhr 112 px Inter Light mittig im oberen Drittel, Datum darunter in
+  `text-secondary`. Glaskarte 340×236 (`surface`, Glanz oben, Lichtkante, Körnung `window.grain`,
+  dreistufiger weicher Schatten): Avatar 60 px (Verlauf `accent` → `glow-lagoon`, Initiale),
+  Benutzername semibold, eingelassenes Passwortfeld als Pille (Punkte statt Zeichen, Cursor in
+  `accent`, Rand `focus-ring`), darunter „Enter zum Entsperren“ / „Wird geprüft …“ /
+  „Falsches Passwort“ (Rand und Text in `danger`). Esc leert das Feld.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

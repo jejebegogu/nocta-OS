@@ -65,6 +65,13 @@ Hover zeigt nur die Glaskachel, nicht den App-Namen; Anheften/Lösen geht nur ü
 Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser
 wäre ein Ereignis-Abo (IPC `subscribe`) oder ext-foreign-toplevel-list.
 
-## KI-SHELL-003 · Launcher ohne Tastenwiederholung
-Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich im Launcher nicht; dafür fehlt noch
+## KI-SHELL-003 · Launcher und Sperrbildschirm ohne Tastenwiederholung
+Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich im Launcher und in `nocta-lock` nicht; dafür fehlt noch
 die Wiederholungslogik von sctk (`get_keyboard_with_repeat`) in der Ereignisschleife.
+
+## KI-SHELL-004 · Sperrbildschirm: kein Ausweichen bei fehlendem PAM-Dienst
+Fehlt `/etc/pam.d/nocta-lock`, fällt PAM auf `other` zurück (unter Debian meist Verweigerung); der
+Sperrbildschirm zeigt dann „Falsches Passwort“ bzw. „Anmeldedienst nicht verfügbar“ und bleibt
+gesperrt. Die Datei liegt im Overlay (`system/overlay/etc/pam.d/nocta-lock`). Kein Wechsel zu einem
+anderen Benutzer, keine Anzeige von Feststelltaste/Tastaturbelegung, kein Mehrschirm-Test (je
+Ausgang eine Fläche, alle zeigen dieselbe Karte).

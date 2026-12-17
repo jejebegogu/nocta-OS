@@ -39,45 +39,7 @@ impl Nocta {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
             InputEvent::Keyboard { event, .. } => {
-                let serial = SERIAL_COUNTER.next_serial();
-                let time = Event::time_msec(&event);
-                let pressed = event.state() == KeyState::Pressed;
-                let locked = self.is_locked();
-                let action = self.seat.get_keyboard().unwrap().input::<Action, _>(
-                    self,
-                    event.key_code(),
-                    event.state(),
-                    serial,
-                    time,
-                    |_, mods, handle| {
-                        let sym = handle.modified_sym().raw();
-                        if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
-                            return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
-                        }
-                        if locked {
-                            // Gesperrt: keine Kürzel, alles geht an die Lock-Surface.
-                            return FilterResult::Forward;
-                        }
-                        if pressed && mods.logo {
-                            match handle.modified_sym().raw() {
-                                keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
-                                keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
-                                keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
-                                keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
-                                keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
-                                keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
-                                keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
-                                keysyms::KEY_m if mods.shift => return FilterResult::Intercept(Action::Restore),
-                                keysyms::KEY_m => return FilterResult::Intercept(Action::Minimize),
-                                _ => {}
-                            }
-                        }
-                        FilterResult::Forward
-                    },
-                );
-                if let Some(a) = action {
-                    self.run_action(a);
-                }
+                self.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let Some(output) = self.primary_output() else {
@@ -131,6 +93,42 @@ impl Nocta {
                 pointer.frame(self);
             }
             _ => {}
+        }
+    }
+
+    /// Eine Taste (xkb-Keycode = evdev + 8) durch Kürzelfilter und Tastaturfokus schicken.
+    /// Von echten Eingabegeräten und vom IPC-Befehl `key` genutzt.
+    pub fn keyboard_key(&mut self, code: smithay::input::keyboard::Keycode, key_state: KeyState, time: u32) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let pressed = key_state == KeyState::Pressed;
+        let locked = self.is_locked();
+        let action = self.seat.get_keyboard().unwrap().input::<Action, _>(self, code, key_state, serial, time, |_, mods, handle| {
+            let sym = handle.modified_sym().raw();
+            if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
+                return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
+            }
+            if locked {
+                // Gesperrt: keine Kürzel, alles geht an die Lock-Surface.
+                return FilterResult::Forward;
+            }
+            if pressed && mods.logo {
+                match handle.modified_sym().raw() {
+                    keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
+                    keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
+                    keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
+                    keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
+                    keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
+                    keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
+                    keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
+                    keysyms::KEY_m if mods.shift => return FilterResult::Intercept(Action::Restore),
+                    keysyms::KEY_m => return FilterResult::Intercept(Action::Minimize),
+                    _ => {}
+                }
+            }
+            FilterResult::Forward
+        });
+        if let Some(a) = action {
+            self.run_action(a);
         }
     }
 
