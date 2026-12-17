@@ -92,11 +92,14 @@ impl Nocta {
         }
         let outputs: Vec<Output> = self.space.outputs().cloned().collect();
         let mut x = 0;
+        use crate::watchdog::{stage, Stage};
         for o in &outputs {
+            stage(Stage::ScaleOutputs);
             o.change_current_state(None, None, Some(to_scale(scale)), None);
             self.space.map_output(o, (x, 0));
             let w = o.current_mode().map(|m| m.size.w).unwrap_or(0);
             x += (w as f64 / scale).round() as i32;
+            stage(Stage::ScaleLayers);
             layer_map_for_output(o).arrange();
             for l in layer_map_for_output(o).layers() {
                 announce(l.wl_surface(), scale);
@@ -104,6 +107,7 @@ impl Nocta {
             }
         }
         // Maximierte Fenster auf den neuen nutzbaren Bereich bringen, andere in den Bildschirm holen
+        stage(Stage::ScaleWindows);
         let windows: Vec<_> = self.space.elements().cloned().collect();
         for w in windows {
             if crate::decorations::is_maximized(&w) {
@@ -128,6 +132,7 @@ impl Nocta {
         *self.wallpaper.borrow_mut() = None;
         self.space.refresh();
         self.needs_redraw = true;
+        stage(Stage::ScaleSave);
         save(scale).map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
     }
 }

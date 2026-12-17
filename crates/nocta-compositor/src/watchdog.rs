@@ -23,6 +23,10 @@ pub enum Stage {
     Snapshot = 8,
     Glass = 9,
     Input = 10,
+    ScaleOutputs = 11,
+    ScaleLayers = 12,
+    ScaleWindows = 13,
+    ScaleSave = 14,
 }
 
 fn name(s: u8) -> &'static str {
@@ -37,6 +41,10 @@ fn name(s: u8) -> &'static str {
         8 => "Standbild (take_snapshot)",
         9 => "Glas (capture_scene)",
         10 => "Eingabe (libinput)",
+        11 => "set_scale: Ausgänge umstellen",
+        12 => "set_scale: Shell-Flächen anordnen",
+        13 => "set_scale: Fenster anpassen",
+        14 => "set_scale: speichern",
         _ => "Leerlauf",
     }
 }
