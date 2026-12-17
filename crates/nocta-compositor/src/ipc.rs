@@ -147,10 +147,16 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 state.pointer_moved((x, y).into(), time);
             }
-            const BTN_LEFT: u32 = 0x110;
+            // evdev: BTN_LEFT 0x110, BTN_RIGHT 0x111, BTN_MIDDLE 0x112
+            let btn = match req.get("which").and_then(Value::as_str) {
+                None | Some("left") => 0x110,
+                Some("right") => 0x111,
+                Some("middle") => 0x112,
+                Some(other) => return json!({"ok": false, "error": format!("unbekannte Maustaste: {other}")}),
+            };
             match req.get("button").and_then(Value::as_str) {
-                Some("press") => state.pointer_button(BTN_LEFT, ButtonState::Pressed, time),
-                Some("release") => state.pointer_button(BTN_LEFT, ButtonState::Released, time),
+                Some("press") => state.pointer_button(btn, ButtonState::Pressed, time),
+                Some("release") => state.pointer_button(btn, ButtonState::Released, time),
                 Some(other) => return json!({"ok": false, "error": format!("unbekannte Taste: {other}")}),
                 None => {}
             }

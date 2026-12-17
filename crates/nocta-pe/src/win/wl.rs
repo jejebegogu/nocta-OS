@@ -7,10 +7,11 @@ use smithay_client_toolkit::reexports::client::{
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
     Connection, EventQueue, Proxy, QueueHandle,
 };
+use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_surface as xdg_surface_proto;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
-    delegate_xdg_shell, delegate_xdg_window,
+    delegate_xdg_popup, delegate_xdg_shell, delegate_xdg_window,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -21,8 +22,9 @@ use smithay_client_toolkit::{
     },
     shell::{
         xdg::{
+            popup::{Popup, PopupConfigure, PopupHandler},
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
-            XdgShell,
+            XdgPositioner, XdgShell,
         },
         WaylandSurface,
     },
@@ -34,17 +36,78 @@ use std::time::Duration;
 /// Ereignis aus Wayland, adressiert über die Surface-ID.
 #[derive(Debug, Clone)]
 pub enum Event {
-    Configure { surface: u32, width: u32, height: u32 },
-    Close { surface: u32 },
-    PointerEnter { surface: u32, x: f64, y: f64 },
-    PointerLeave { surface: u32 },
-    PointerMotion { surface: u32, x: f64, y: f64 },
-    Button { surface: u32, x: f64, y: f64, button: u32, pressed: bool },
-    Wheel { surface: u32, x: f64, y: f64, delta: f64 },
-    KeyboardEnter { surface: u32 },
-    KeyboardLeave { surface: u32 },
-    Key { surface: u32, raw: u32, keysym: u32, text: Option<String>, pressed: bool, time: u32 },
-    Modifiers { shift: bool, ctrl: bool, alt: bool },
+    Configure {
+        surface: u32,
+        width: u32,
+        height: u32,
+    },
+    Close {
+        surface: u32,
+    },
+    PointerEnter {
+        surface: u32,
+        x: f64,
+        y: f64,
+    },
+    PointerLeave {
+        surface: u32,
+    },
+    PointerMotion {
+        surface: u32,
+        x: f64,
+        y: f64,
+    },
+    Button {
+        surface: u32,
+        x: f64,
+        y: f64,
+        button: u32,
+        pressed: bool,
+    },
+    Wheel {
+        surface: u32,
+        x: f64,
+        y: f64,
+        delta: f64,
+    },
+    KeyboardEnter {
+        surface: u32,
+    },
+    KeyboardLeave {
+        surface: u32,
+    },
+    Key {
+        surface: u32,
+        raw: u32,
+        keysym: u32,
+        text: Option<String>,
+        pressed: bool,
+        time: u32,
+    },
+    Modifiers {
+        shift: bool,
+        ctrl: bool,
+        alt: bool,
+    },
+    /// Popup darf jetzt Inhalt zeigen
+    PopupConfigure {
+        surface: u32,
+    },
+    /// Compositor hat das Popup geschlossen (Klick außerhalb)
+    PopupDone {
+        surface: u32,
+    },
+}
+
+/// Lage eines Popups relativ zu seinem Elternteil
+#[derive(Clone, Copy, Debug)]
+pub enum PopupPlace {
+    /// unter einem Rechteck (Menüleiste), nach rechts unten
+    Below(i32, i32, i32, i32),
+    /// rechts neben einem Rechteck (Untermenü), bei Platzmangel gespiegelt
+    Beside(i32, i32, i32, i32),
+    /// an einem Punkt (Kontextmenü)
+    At(i32, i32),
 }
 
 pub struct State {
@@ -57,6 +120,9 @@ pub struct State {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     keyboard_surface: u32,
     pub events: Vec<Event>,
+    seat: Option<wl_seat::WlSeat>,
+    /// Serial der letzten Eingabe (für Popup-Grabs)
+    last_serial: u32,
 }
 
 pub struct Wl {
@@ -90,6 +156,8 @@ impl Wl {
             keyboard: None,
             keyboard_surface: 0,
             events: Vec::new(),
+            seat: None,
+            last_serial: 0,
         };
         let mut wl = Wl { conn, queue, qh, state, compositor, xdg };
         // Sitze/Ausgaben kennenlernen
@@ -105,6 +173,69 @@ impl Wl {
         w.set_min_size(Some(min));
         w.commit();
         w
+    }
+
+    /// Popup (Menü) unter `parent` anlegen; Grab mit der letzten Eingabe, damit ein Klick
+    /// außerhalb es schließt. Inhalt erst nach [`Event::PopupConfigure`] zeigen.
+    pub fn create_popup(&mut self, parent: &xdg_surface_proto::XdgSurface, place: PopupPlace, w: i32, h: i32) -> Result<Popup, String> {
+        use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{Anchor, ConstraintAdjustment, Gravity};
+        let pos = XdgPositioner::new(&self.xdg).map_err(|e| e.to_string())?;
+        pos.set_size(w.max(1), h.max(1));
+        match place {
+            PopupPlace::Below(x, y, rw, rh) => {
+                pos.set_anchor_rect(x, y, rw.max(1), rh.max(1));
+                pos.set_anchor(Anchor::BottomLeft);
+                pos.set_gravity(Gravity::BottomRight);
+                pos.set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::FlipY);
+            }
+            PopupPlace::Beside(x, y, rw, rh) => {
+                pos.set_anchor_rect(x, y, rw.max(1), rh.max(1));
+                pos.set_anchor(Anchor::TopRight);
+                pos.set_gravity(Gravity::BottomRight);
+                pos.set_constraint_adjustment(ConstraintAdjustment::FlipX | ConstraintAdjustment::SlideY);
+            }
+            PopupPlace::At(x, y) => {
+                pos.set_anchor_rect(x, y, 1, 1);
+                pos.set_anchor(Anchor::TopLeft);
+                pos.set_gravity(Gravity::BottomRight);
+                pos.set_constraint_adjustment(
+                    ConstraintAdjustment::FlipX | ConstraintAdjustment::FlipY | ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY,
+                );
+            }
+        }
+        let surface = smithay_client_toolkit::compositor::Surface::new(&self.compositor, &self.qh).map_err(|e| e.to_string())?;
+        let popup = Popup::from_surface(Some(parent), &pos, &self.qh, surface, &self.xdg).map_err(|e| e.to_string())?;
+        if let Some(seat) = &self.state.seat {
+            popup.xdg_popup().grab(seat, self.state.last_serial);
+        }
+        popup.wl_surface().commit();
+        let _ = self.conn.flush();
+        Ok(popup)
+    }
+
+    /// Zeigt `pixels` (0x00RRGGBB, `w`×`h`) auf einer beliebigen Surface an.
+    pub fn present_surface(&mut self, s: &wl_surface::WlSurface, pixels: &[u32], w: u32, h: u32) -> Result<(), String> {
+        if w == 0 || h == 0 {
+            return Ok(());
+        }
+        let need = (w * h * 4) as usize;
+        let pool = match &mut self.state.pool {
+            Some(p) => p,
+            None => {
+                self.state.pool = Some(SlotPool::new(need.max(1 << 20), &self.state.shm).map_err(|e| e.to_string())?);
+                self.state.pool.as_mut().unwrap()
+            }
+        };
+        let (buffer, canvas) =
+            pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?;
+        for (dst, src) in canvas.chunks_exact_mut(4).zip(pixels.iter()) {
+            dst.copy_from_slice(&(src | 0xFF00_0000).to_le_bytes());
+        }
+        s.damage_buffer(0, 0, w as i32, h as i32);
+        buffer.attach_to(s).map_err(|e| e.to_string())?;
+        s.commit();
+        let _ = self.conn.flush();
+        Ok(())
     }
 
     /// Zeigt `pixels` (0x00RRGGBB, `w`×`h`) im Fenster an.
@@ -202,12 +333,22 @@ impl WindowHandler for State {
     }
 }
 
+impl PopupHandler for State {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, p: &Popup, _: PopupConfigure) {
+        self.events.push(Event::PopupConfigure { surface: surface_id(p.wl_surface()) });
+    }
+    fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, p: &Popup) {
+        self.events.push(Event::PopupDone { surface: surface_id(p.wl_surface()) });
+    }
+}
+
 impl SeatHandler for State {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        self.seat.get_or_insert_with(|| seat.clone());
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
@@ -237,10 +378,11 @@ impl KeyboardHandler for State {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         s: &wl_surface::WlSurface,
-        _: u32,
+        serial: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
+        self.last_serial = serial;
         self.keyboard_surface = surface_id(s);
         self.events.push(Event::KeyboardEnter { surface: self.keyboard_surface });
     }
@@ -248,7 +390,8 @@ impl KeyboardHandler for State {
         self.events.push(Event::KeyboardLeave { surface: surface_id(s) });
         self.keyboard_surface = 0;
     }
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, e: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, e: KeyEvent) {
+        self.last_serial = serial;
         self.events.push(Event::Key {
             surface: self.keyboard_surface,
             raw: e.raw_code,
@@ -282,7 +425,10 @@ impl PointerHandler for State {
                 PointerEventKind::Enter { .. } => Event::PointerEnter { surface, x, y },
                 PointerEventKind::Leave { .. } => Event::PointerLeave { surface },
                 PointerEventKind::Motion { .. } => Event::PointerMotion { surface, x, y },
-                PointerEventKind::Press { button, .. } => Event::Button { surface, x, y, button, pressed: true },
+                PointerEventKind::Press { button, serial, .. } => {
+                    self.last_serial = serial;
+                    Event::Button { surface, x, y, button, pressed: true }
+                }
                 PointerEventKind::Release { button, .. } => Event::Button { surface, x, y, button, pressed: false },
                 PointerEventKind::Axis { vertical, .. } => {
                     let d = if vertical.discrete != 0 { vertical.discrete as f64 } else { vertical.absolute / 10.0 };
@@ -314,4 +460,5 @@ delegate_keyboard!(State);
 delegate_pointer!(State);
 delegate_xdg_shell!(State);
 delegate_xdg_window!(State);
+delegate_xdg_popup!(State);
 delegate_registry!(State);

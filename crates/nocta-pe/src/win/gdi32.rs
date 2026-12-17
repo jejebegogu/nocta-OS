@@ -1192,6 +1192,24 @@ pub(crate) mod api {
         unsafe { text_extent(hdc, s, &mut sz) };
         sz.into()
     }
+    /// DC, der direkt in `buf` (w×h, 0x00RRGGBB, oben zuerst) zeichnet. Mit [`release_pixels`] freigeben.
+    pub fn pixels_dc(buf: &mut [u32], w: i32, h: i32) -> usize {
+        assert!(buf.len() >= (w * h).max(0) as usize);
+        gdi(|g| {
+            let b = new_handle(g);
+            g.objs.insert(b, Obj::Bitmap { w, h, ptr: buf.as_mut_ptr() as usize, bottom_up: false });
+            let dc = new_dc(g, Target::Bitmap(b));
+            g.dcs.get_mut(&dc).unwrap().bitmap = b;
+            dc
+        })
+    }
+    pub fn release_pixels(hdc: usize) {
+        gdi(|g| {
+            if let Some(d) = g.dcs.remove(&hdc) {
+                g.objs.remove(&d.bitmap);
+            }
+        });
+    }
     pub fn memory_dc() -> usize {
         CreateCompatibleDC(0)
     }

@@ -40,6 +40,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/gui.c` (mingw, `-mwindows`) | Win32-Fensterprogramm im headless Nocta-Compositor: RegisterClassW/CreateWindowExW, Titel und app_id, Größe aus Fensterrahmen, WM_PAINT mit FillRect/Rectangle/TextOutW (Pixel im Bildschirmfoto geprüft), Linksklick mit Client-Koordinaten, InvalidateRect → Neuzeichnen, Taste → WM_CHAR über TranslateMessage, Schließen durch den Compositor → WM_CLOSE → WM_DESTROY → PostQuitMessage-Exitcode | ✅ (5 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/controls.c` (mingw, `-mwindows`) | Eingebaute Steuerelemente im headless-Compositor: Textfeld (Klick, Tippen, EN_CHANGE, GetWindowTextA), Kontrollkästchen und Optionsfeld-Gruppe (Haken/Punkt im Bild geprüft, IsDlgButtonChecked), Standardknopf → `MessageBoxW` (Ja/Nein) mit eingegebenem Text, Eingabetaste wählt „Ja“ (IDYES), IsDialogMessageW in der Hauptschleife | ✅ (4 Läufe parallel zum GUI-Test ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/dialog.c` + `dialog.rc` (windres) | Ressourcen: LoadStringW/A (zwei Blöcke, Umlaute, fehlende Kennung), modaler Dialog aus DIALOGEX-Vorlage mit DS_SETFONT (Beschriftung, Textfeld, Kontrollkästchen, OK/Abbrechen), WM_INITDIALOG mit lParam, Tastatur im Dialog (Tippen, Tab, Leertaste, Eingabe → Standardknopf), GetDlgItemTextA, EndDialog-Ergebnis | ✅ | dito | 2026-12-17 |
+| `tests/pe/menu.c` + `menu.rc` (windres) | Menüs im headless-Compositor: Menüleiste aus MENU-Ressource als Klassenmenü (`lpszMenuName`), Klick öffnet Popup (eigenes `xdg_popup` mit Grab), Eintrag anklicken → WM_COMMAND, Tastatur (↓/Eingabe), Häkchen per CheckMenuItem/GetMenuState, Untermenü per Zeiger, Escape schließt, ACCELERATORS (Strg+N → WM_COMMAND mit HIWORD 1), Kontextmenü per Rechtsklick und `TrackPopupMenu(TPM_RETURNCMD)`, „Beenden“ → DestroyWindow → Exitcode | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -149,6 +150,16 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   DialogBoxIndirectParamA/W, CreateDialogParamA/W, CreateDialogIndirectParamA/W (DLGTEMPLATE und
   DLGTEMPLATEEX, Schrift aus der Vorlage, Dialog-Einheiten), EndDialog, DefDlgProcA/W, MapDialogRect,
   GetDialogBaseUnits; Dialogklasse „#32770“ mit DWLP_DLGPROC/DWLP_MSGRESULT.
+- **Menüs und Tastenkürzel (user32, W6d):** CreateMenu, CreatePopupMenu, DestroyMenu, IsMenu,
+  AppendMenuA/W, InsertMenuA/W, ModifyMenuA/W, RemoveMenu, DeleteMenu, CheckMenuItem,
+  EnableMenuItem, CheckMenuRadioItem, GetSubMenu, GetMenuItemCount, GetMenuItemID, GetMenuState,
+  GetMenuStringA/W, Get/SetMenu, DrawMenuBar, TrackPopupMenu(Ex) (auch TPM_RETURNCMD/TPM_NONOTIFY),
+  LoadMenuA/W und LoadMenuIndirectA/W (MENU und MENUEX), Klassenmenüs über `lpszMenuName`,
+  LoadAcceleratorsA/W, CreateAcceleratorTableA/W, DestroyAcceleratorTable, TranslateAcceleratorA/W.
+  Die Menüleiste wird über dem Client-Bereich gezeichnet; aufgeklappte Menüs sind echte
+  `xdg_popup`-Flächen mit Grab (Klick außerhalb schließt). Nachrichten WM_INITMENU,
+  WM_INITMENUPOPUP, WM_MENUSELECT, WM_SYSCOMMAND/SC_MOUSEMENU, WM_COMMAND. GetKeyState liefert wie
+  Windows den Tastenzustand der zuletzt abgeholten Nachricht.
 - **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,
   CreateSolidBrush, CreatePen, CreateFont(Indirect)A/W (Windows-Schriftnamen → Inter/DejaVu bzw.
   Festbreitenschrift), SelectObject, DeleteObject, SetDCBrush/PenColor, Set/GetTextColor,

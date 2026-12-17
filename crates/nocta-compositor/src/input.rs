@@ -138,7 +138,15 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
-        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        let grabbed = pointer.is_grabbed();
+        pointer.motion(self, under.clone(), &MotionEvent { location: pos, serial, time });
+        if grabbed && !pointer.is_grabbed() {
+            // Ein beendeter Popup-Grab schluckt die Bewegung, die ihn abräumt, und stellt den
+            // Fokus mit der alten Position wieder her: Bewegung nachreichen, sonst trägt der
+            // nächste Klick veraltete Koordinaten.
+            let serial = SERIAL_COUNTER.next_serial();
+            pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        }
         pointer.frame(self);
     }
 

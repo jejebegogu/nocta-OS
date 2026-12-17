@@ -13,6 +13,7 @@
 
 mod controls;
 mod dialogs;
+mod menus;
 
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
@@ -141,6 +142,13 @@ pub struct Wnd {
     toplevel: Option<smithay_client_toolkit::shell::xdg::window::Window>,
     surface: u32,
     mapped: bool,
+    /// Menüleiste (nur Top-Level): Menü, gezeichnete Pixel, Bereiche der Einträge
+    pub menu: usize,
+    bar: Vec<u32>,
+    bar_items: Vec<(i32, i32)>,
+    bar_w: i32,
+    bar_dirty: bool,
+    bar_hot: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +159,9 @@ pub struct Msg {
     pub lparam: isize,
     pub time: u32,
     pub pt: (i32, i32),
+    /// Umschalt/Strg/Alt beim Einreihen (Bit 0/1/2, Bit 7 = gültig). Windows führt den
+    /// Tastenzustand pro Nachricht: GetKeyState liefert den Stand der zuletzt abgeholten.
+    pub mods: u8,
 }
 
 #[repr(C)]
@@ -193,6 +204,8 @@ struct Ui {
     shift: bool,
     ctrl: bool,
     alt: bool,
+    /// Tastenzustand der zuletzt abgeholten Eingabe-Nachricht (siehe Msg::mods)
+    msg_mods: u8,
     focus: usize,
     active: usize,
     capture: usize,
@@ -339,19 +352,39 @@ fn register(name: String, wndproc: usize, style: u32, wnd_extra: i32, instance: 
 }
 unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
     let c = &*c;
-    register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+    let atom =
+        register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    if atom != 0 && c.menu_name != 0 {
+        menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
+    }
+    atom
 }
 unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
     let c = &*c;
-    register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+    let atom =
+        register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    if atom != 0 && c.menu_name != 0 {
+        menus::set_class_menu(atom, super::rsrc::Id::from_w(c.menu_name));
+    }
+    atom
 }
 unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
     let c = &*c;
-    register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+    let atom =
+        register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    if atom != 0 && c.menu_name != 0 {
+        menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
+    }
+    atom
 }
 unsafe extern "win64" fn RegisterClassW(c: *const WndClassA) -> u16 {
     let c = &*c;
-    register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+    let atom =
+        register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    if atom != 0 && c.menu_name != 0 {
+        menus::set_class_menu(atom, super::rsrc::Id::from_w(c.menu_name));
+    }
+    atom
 }
 unsafe extern "win64" fn UnregisterClassA(name: usize, _inst: usize) -> i32 {
     let key = class_name(name, false);
@@ -405,7 +438,7 @@ fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
             }
         };
         let pt = u.pointer;
-        u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+        u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt, mods: 0 });
         true
     });
     if ok {
@@ -481,10 +514,22 @@ unsafe fn create_window(
         return 0;
     };
     let (fl, ft, fr, fb) = frame_size(style);
+    // Top-Level: hMenu ist ein Menü (sonst das Klassenmenü); Kind: hMenu ist die Kennung
+    let top_menu = if style & WS_CHILD == 0 {
+        if menu != 0 {
+            menu
+        } else {
+            menus::class_menu(cls.atom, instance)
+        }
+    } else {
+        0
+    };
+    let bar_h = if top_menu != 0 { menus::MENU_H } else { 0 };
     let (ow, oh) = (if w == CW_USEDEFAULT { 800 } else { w }, if h == CW_USEDEFAULT || w == CW_USEDEFAULT { 600 } else { h });
     let cw = (ow - fl - fr).max(1);
-    let ch = (oh - ft - fb).max(1);
+    let ch = (oh - ft - fb - bar_h).max(1);
     let (px, py) = (if x == CW_USEDEFAULT { 100 } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { 100 } else { y });
+    let menu = if style & WS_CHILD == 0 { top_menu } else { menu };
     let hwnd = ui(|u| {
         let h = u.next_hwnd;
         u.next_hwnd += 2;
@@ -514,6 +559,12 @@ unsafe fn create_window(
                 toplevel: None,
                 surface: 0,
                 mapped: false,
+                menu: if style & WS_CHILD == 0 { menu } else { 0 },
+                bar: Vec::new(),
+                bar_items: Vec::new(),
+                bar_w: 0,
+                bar_dirty: true,
+                bar_hot: None,
             },
         );
         h
@@ -682,6 +733,10 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             destroy(hwnd);
             0
         }
+        WM_SYSCOMMAND if wp & 0xFFF0 == menus::SC_MOUSEMENU => {
+            menus::track_bar(hwnd, lp as usize);
+            0
+        }
         WM_SYSCOMMAND if wp & 0xFFF0 == SC_CLOSE => {
             send(hwnd, WM_CLOSE, 0, 0);
             0
@@ -823,7 +878,16 @@ fn captured(u: &Ui, mut x: i32, mut y: i32) -> (usize, i32, i32) {
 fn enqueue(u: &mut Ui, hwnd: usize, msg: u32, wp: usize, lp: isize) {
     let Some(t) = u.wnds.get(&hwnd).map(|w| w.tid) else { return };
     let pt = u.pointer;
-    u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+    let mods = 0x80 | u.shift as u8 | (u.ctrl as u8) << 1 | (u.alt as u8) << 2;
+    u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt, mods });
+}
+
+/// Umschalt/Strg/Alt aus Sicht der zuletzt abgeholten Nachricht (GetKeyState-Semantik)
+fn msg_mods(u: &Ui) -> (bool, bool, bool) {
+    match u.msg_mods {
+        m if m & 0x80 != 0 => (m & 1 != 0, m & 2 != 0, m & 4 != 0),
+        _ => (u.shift, u.ctrl, u.alt),
+    }
 }
 
 fn mk_lparam(x: i32, y: i32) -> isize {
@@ -848,6 +912,8 @@ fn translate_events(u: &mut Ui) {
                 let Some(w) = u.wnds.get_mut(&h) else { continue };
                 let first = !w.mapped;
                 w.mapped = true;
+                let bar_h = if w.menu != 0 { menus::MENU_H } else { 0 };
+                let height = (height as i32 - bar_h).max(1) as u32;
                 if width > 0 && height > 0 && (width as i32 != w.cw || height as i32 != w.ch) {
                     let (nw, nh) = (width as i32, height as i32);
                     let mut nb = vec![0xFFFFFFu32; (nw * nh) as usize];
@@ -875,9 +941,10 @@ fn translate_events(u: &mut Ui) {
             }
             Event::PointerEnter { surface, x, y } | Event::PointerMotion { surface, x, y } => {
                 u.pointer_surface = surface;
-                u.pointer = (x as i32, y as i32);
                 let top = hwnd_for_surface(u, surface);
-                if top != 0 {
+                let y = y - bar_h(u, top) as f64;
+                u.pointer = (x as i32, y as i32);
+                if top != 0 && y >= 0.0 {
                     let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
                     enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
@@ -893,6 +960,16 @@ fn translate_events(u: &mut Ui) {
             Event::Button { surface, x, y, button, pressed } => {
                 let top = hwnd_for_surface(u, surface);
                 if top == 0 {
+                    continue;
+                }
+                let y = y - bar_h(u, top) as f64;
+                if y < 0.0 {
+                    // Menüleiste: Linksklick öffnet das Menü (WM_SYSCOMMAND/SC_MOUSEMENU wie Windows)
+                    if pressed && button == 0x110 {
+                        if let Some(i) = menus::bar_hit(u, top, x) {
+                            enqueue(u, top, WM_SYSCOMMAND, menus::SC_MOUSEMENU, i as isize);
+                        }
+                    }
                     continue;
                 }
                 // evdev: BTN_LEFT 0x110, BTN_RIGHT 0x111, BTN_MIDDLE 0x112
@@ -913,6 +990,7 @@ fn translate_events(u: &mut Ui) {
             }
             Event::Wheel { surface, x, y, delta } => {
                 let top = hwnd_for_surface(u, surface);
+                let y = y - bar_h(u, top) as f64;
                 if top != 0 {
                     let d = (-delta * 120.0) as i32 as i16 as u16 as usize;
                     let ks = key_state(u);
@@ -939,6 +1017,7 @@ fn translate_events(u: &mut Ui) {
                     enqueue(u, h, WM_ACTIVATE, 0, 0);
                 }
             }
+            Event::PopupConfigure { .. } | Event::PopupDone { .. } => {}
             Event::Modifiers { shift, ctrl, alt } => {
                 u.shift = shift;
                 u.ctrl = ctrl;
@@ -969,6 +1048,11 @@ fn translate_events(u: &mut Ui) {
             }
         }
     }
+}
+
+/// Höhe der Menüleiste eines Top-Levels (0 ohne Menü)
+fn bar_h(u: &Ui, top: usize) -> i32 {
+    u.wnds.get(&top).map_or(0, |w| if w.menu != 0 { menus::MENU_H } else { 0 })
 }
 
 fn is_descendant(u: &Ui, mut h: usize, top: usize) -> bool {
@@ -1025,6 +1109,19 @@ fn present(u: &mut Ui, top: usize) {
     let mut out = w.buf.clone();
     compose_children(u, top, 0, 0, &mut out, cw, ch);
     let w = u.wnds.get(&top).unwrap();
+    let (out, ch) = if w.menu != 0 {
+        // Menüleiste oben; ist sie noch nicht in dieser Breite gezeichnet, schlicht füllen
+        // (refresh_bars zeichnet sie außerhalb der Sperre nach)
+        let mut full = if w.bar_w == cw && w.bar.len() == (cw * menus::MENU_H) as usize {
+            w.bar.clone()
+        } else {
+            vec![0xF9F9F9; (cw * menus::MENU_H) as usize]
+        };
+        full.extend_from_slice(&out);
+        (full, ch + menus::MENU_H)
+    } else {
+        (out, ch)
+    };
     if let (Some(wl), Some(tl)) = (u.wl.as_mut(), w.toplevel.as_ref()) {
         if let Err(e) = wl.present(tl, &out, cw as u32, ch as u32) {
             eprintln!("nocta-pe: Anzeigen fehlgeschlagen: {e}");
@@ -1098,7 +1195,11 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
         // 1. eingereihte Nachrichten
         if let Some(q) = u.queues.get_mut(&me) {
             if let Some(i) = q.iter().position(|m| filter_ok(m, hwnd, min, max)) {
-                return Some(if remove { q.remove(i).unwrap() } else { q[i] });
+                let m = if remove { q.remove(i).unwrap() } else { q[i] };
+                if remove && m.mods & 0x80 != 0 {
+                    u.msg_mods = m.mods;
+                }
+                return Some(m);
             }
         }
         // 2. WM_QUIT
@@ -1106,12 +1207,12 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
             if remove {
                 u.quit.remove(&me);
             }
-            return Some(Msg { hwnd: 0, message: WM_QUIT, wparam: code as usize, lparam: 0, time: now_ms(), pt: u.pointer });
+            return Some(Msg { hwnd: 0, message: WM_QUIT, wparam: code as usize, lparam: 0, time: now_ms(), pt: u.pointer, mods: 0 });
         }
         // 3. WM_PAINT für ungültige Fenster dieses Threads
         let paint = u.wnds.iter().filter(|(_, w)| w.tid == me && w.visible && w.invalid.is_some()).map(|(h, _)| *h).min();
         if let Some(h) = paint {
-            let m = Msg { hwnd: h, message: WM_PAINT, wparam: 0, lparam: 0, time: now_ms(), pt: u.pointer };
+            let m = Msg { hwnd: h, message: WM_PAINT, wparam: 0, lparam: 0, time: now_ms(), pt: u.pointer, mods: 0 };
             if filter_ok(&m, hwnd, min, max) {
                 return Some(m);
             }
@@ -1120,7 +1221,7 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
         let now = Instant::now();
         if let Some(t) = u.timers.iter_mut().find(|t| t.tid == me && t.next <= now) {
             t.next = now + t.interval;
-            let m = Msg { hwnd: t.hwnd, message: WM_TIMER, wparam: t.id, lparam: t.proc_ as isize, time: now_ms(), pt: u.pointer };
+            let m = Msg { hwnd: t.hwnd, message: WM_TIMER, wparam: t.id, lparam: t.proc_ as isize, time: now_ms(), pt: u.pointer, mods: 0 };
             if filter_ok(&m, hwnd, min, max) {
                 return Some(m);
             }
@@ -1199,6 +1300,7 @@ unsafe fn write_msg(out: *mut MSG, m: &Msg) {
 
 unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
     loop {
+        menus::refresh_bars();
         if let Some(m) = try_get(hwnd, min, max, true) {
             write_msg(out, &m);
             return if m.message == WM_QUIT { 0 } else { 1 };
@@ -1213,6 +1315,7 @@ unsafe extern "win64" fn GetMessageW(out: *mut MSG, hwnd: usize, min: u32, max: 
     get_message(out, hwnd, min, max)
 }
 unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
+    menus::refresh_bars();
     match try_get(hwnd, min, max, flags & PM_REMOVE != 0) {
         Some(m) => {
             write_msg(out, &m);
@@ -1249,6 +1352,7 @@ unsafe extern "win64" fn TranslateMessage(m: *const MSG) -> i32 {
                 lparam: m.lparam,
                 time: m.time,
                 pt,
+                mods: u.msg_mods,
             });
         });
     }
@@ -1299,7 +1403,7 @@ extern "win64" fn PostMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i
 extern "win64" fn PostThreadMessageA(t: u32, msg: u32, wp: usize, lp: isize) -> i32 {
     ui(|u| {
         let pt = u.pointer;
-        u.queues.entry(t).or_default().push_back(Msg { hwnd: 0, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+        u.queues.entry(t).or_default().push_back(Msg { hwnd: 0, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt, mods: 0 });
     });
     wake();
     1
@@ -1387,20 +1491,21 @@ unsafe extern "win64" fn GetClientRect(hwnd: usize, r: *mut Rect) -> i32 {
     }
 }
 unsafe extern "win64" fn GetWindowRect(hwnd: usize, r: *mut Rect) -> i32 {
-    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.x, w.y, w.cw, w.ch, w.style))) {
-        Some((x, y, cw, ch, st)) => {
+    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.x, w.y, w.cw, w.ch, w.style, w.menu))) {
+        Some((x, y, cw, ch, st, menu)) => {
             let (l, t, rr, b) = frame_size(st);
-            *r = Rect { l: x, t: y, r: x + cw + l + rr, b: y + ch + t + b };
+            let bar = if menu != 0 { menus::MENU_H } else { 0 };
+            *r = Rect { l: x, t: y, r: x + cw + l + rr, b: y + ch + t + b + bar };
             1
         }
         None => 0,
     }
 }
-unsafe extern "win64" fn AdjustWindowRect(r: *mut Rect, style: u32, _menu: i32) -> i32 {
+unsafe extern "win64" fn AdjustWindowRect(r: *mut Rect, style: u32, menu: i32) -> i32 {
     let (l, t, rr, b) = frame_size(style);
     let x = &mut *r;
     x.l -= l;
-    x.t -= t;
+    x.t -= t + if menu != 0 { menus::MENU_H } else { 0 };
     x.r += rr;
     x.b += b;
     1
@@ -1777,9 +1882,9 @@ unsafe extern "win64" fn ClientToScreen(_hwnd: usize, _p: *mut [i32; 2]) -> i32 
 }
 extern "win64" fn GetKeyState(vk: i32) -> i16 {
     let down = ui(|u| match vk {
-        0x10 => u.shift,
-        0x11 => u.ctrl,
-        0x12 => u.alt,
+        0x10 | 0xA0 | 0xA1 => msg_mods(u).0,
+        0x11 | 0xA2 | 0xA3 => msg_mods(u).1,
+        0x12 | 0xA4 | 0xA5 => msg_mods(u).2,
         0x01 => u.buttons & MK_LBUTTON != 0,
         0x02 => u.buttons & MK_RBUTTON != 0,
         _ => false,
@@ -1897,6 +2002,7 @@ pub fn exports() -> ExportTable {
         GetDoubleClickTime,
     ];
     v.extend(dialogs::exports());
+    v.extend(menus::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),

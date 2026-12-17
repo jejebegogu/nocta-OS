@@ -747,3 +747,125 @@ fn win32_resources_and_dialog_box() {
     wait_line(&rx, &mut seen, "dialog 42");
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
 }
+
+/// Wartet, bis ein Bildpunkt die erwartete Farbe hat (der Debug-Compositor rendert langsam).
+fn wait_pixel(c: &Compositor, x: u32, y: u32, want: [u8; 3], what: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let got = pixel(c, x, y);
+        if got == want {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "{what}: ({x}, {y}) ist {got:?}, erwartet {want:?}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn motion(c: &Compositor, x: u32, y: u32) {
+    ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y}));
+}
+
+#[test]
+fn win32_menus_accelerators_and_context_menu() {
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let res = out_dir.join("menu-res.o");
+    match Command::new("x86_64-w64-mingw32-windres").arg(src_dir().join("menu.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
+        Ok(s) => assert!(s.success(), "windres fehlgeschlagen"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-windres fehlt"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: windres nicht installiert");
+            return;
+        }
+    }
+    let Some(exe) = build("menu", "menu", &["-mwindows", res.to_str().unwrap()]) else {
+        return;
+    };
+    let ms = |n| std::thread::sleep(std::time::Duration::from_millis(n));
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    // Klassenmenü aus der MENU-Ressource: zwei Einträge in der Leiste
+    wait_line(&rx, &mut seen, "create 2");
+    let win = find_window(&c, "Menüs");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    ms(600);
+    // Menüleiste oben (26 px), darunter der Client-Bereich (dunkelblau gemalt)
+    wait_pixel(&c, x + 300, y + 13, [0xF9, 0xF9, 0xF9], "Menüleiste");
+    wait_pixel(&c, x + 300, y + 100, [30, 40, 90], "Client-Bereich");
+
+    // 1. „Datei“ anklicken → Popup (xdg_popup) unter dem Eintrag, „Neu“ anklicken → WM_COMMAND 101
+    seen.clear(); // nur neue Zeilen zählen
+    click(&c, x + 20, y + 13);
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup sichtbar");
+    if let Ok(p) = std::env::var("NOCTA_MENU_SHOT") {
+        motion(&c, x + 40, y + 26 + 48);
+        ms(200);
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": p}));
+    }
+    click(&c, x + 40, y + 26 + 20);
+    wait_line(&rx, &mut seen, "cmd 101 0");
+    ms(200);
+    wait_pixel(&c, x + 12, y + 26 + 3, [30, 40, 90], "Popup geschlossen");
+
+    // 2. Tastatur: Menü öffnen, ↓ ↓ Eingabe → „Wortumbruch“ (Häkchen wird umgeschaltet)
+    seen.clear(); // nur neue Zeilen zählen
+    click(&c, x + 20, y + 13);
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup sichtbar");
+    for k in [108, 108, 28] {
+        key(&c, k);
+        ms(80);
+    }
+    wait_line(&rx, &mut seen, "cmd 102 checked 0");
+
+    // 3. Untermenü per Zeiger öffnen („Zuletzt“, Position 3), dann ↓ Eingabe → 111
+    seen.clear(); // nur neue Zeilen zählen
+    click(&c, x + 20, y + 13);
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup sichtbar");
+    motion(&c, x + 40, y + 26 + 85);
+    wait_line(&rx, &mut seen, "initpopup 3");
+    ms(200);
+    for k in [108, 28] {
+        key(&c, k);
+        ms(80);
+    }
+    wait_line(&rx, &mut seen, "cmd 111 0");
+
+    // 4. Tastenkürzel Strg+N (ACCELERATORS) → WM_COMMAND mit HIWORD 1
+    ms(200);
+    for (code, st) in [(29, "press"), (49, "press"), (49, "release"), (29, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "cmd 101 1");
+
+    // 5. Kontextmenü: Rechtsklick → TrackPopupMenu(TPM_RETURNCMD), ↓ Eingabe → 301
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 200, "y": y + 150, "button": "press", "which": "right"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 200, "y": y + 150, "button": "release", "which": "right"}));
+    ms(400);
+    wait_pixel(&c, x + 208, y + 150 + 3, [0xFF, 0xFF, 0xFF], "Kontextmenü am Zeiger");
+    for k in [108, 28] {
+        key(&c, k);
+        ms(80);
+    }
+    wait_line(&rx, &mut seen, "ctx 301");
+
+    // 6. Escape schließt ohne Befehl; danach „Datei → Beenden“ → DestroyWindow → WM_QUIT(5)
+    seen.clear(); // nur neue Zeilen zählen
+    click(&c, x + 20, y + 13);
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup sichtbar");
+    key(&c, 1);
+    ms(300);
+    wait_pixel(&c, x + 12, y + 26 + 3, [30, 40, 90], "Escape schließt");
+    seen.clear(); // nur neue Zeilen zählen
+    click(&c, x + 20, y + 13);
+    wait_line(&rx, &mut seen, "initpopup 0");
+    wait_pixel(&c, x + 12, y + 26 + 3, [0xFF, 0xFF, 0xFF], "Popup sichtbar");
+    click(&c, x + 40, y + 26 + 113);
+    wait_line(&rx, &mut seen, "cmd 103 0");
+    wait_line(&rx, &mut seen, "quit 5");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(5));
+}

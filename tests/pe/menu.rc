@@ -1,0 +1,28 @@
+#pragma code_page(65001)
+#include <windows.h>
+
+300 MENU
+BEGIN
+    POPUP "&Datei"
+    BEGIN
+        MENUITEM "&Neu\tStrg+N", 101
+        MENUITEM "&Wortumbruch", 102, CHECKED
+        MENUITEM SEPARATOR
+        POPUP "&Zuletzt"
+        BEGIN
+            MENUITEM "brief.txt", 111
+            MENUITEM "liste.txt", 112
+        END
+        MENUITEM "&Beenden", 103
+    END
+    POPUP "&Hilfe"
+    BEGIN
+        MENUITEM "&Über Nocta", 201
+        MENUITEM "Gesperrt", 202, GRAYED
+    END
+END
+
+400 ACCELERATORS
+BEGIN
+    "N", 101, VIRTKEY, CONTROL
+END
