@@ -73,21 +73,31 @@ impl Canvas<'_> {
 pub const PAD_X: usize = 14;
 pub const PAD_Y: usize = 12;
 
-/// Spalten und Zeilen, die in `width`×`height` Pixel passen.
-pub fn grid_size(mono: &Mono, width: usize, height: usize) -> (usize, usize) {
-    let cols = width.saturating_sub(2 * PAD_X) / mono.cell_w;
-    let lines = height.saturating_sub(2 * PAD_Y) / mono.cell_h;
+/// Spalten und Zeilen, die in `width`×`height` Pufferpixel passen (`scale`: Puffer-Skalierung,
+/// der Innenabstand wächst mit).
+pub fn grid_size(mono: &Mono, width: usize, height: usize, scale: usize) -> (usize, usize) {
+    let cols = width.saturating_sub(2 * PAD_X * scale) / mono.cell_w;
+    let lines = height.saturating_sub(2 * PAD_Y * scale) / mono.cell_h;
     (cols.max(2), lines.max(1))
 }
 
-pub fn render<T: alacritty_terminal::event::EventListener>(term: &Term<T>, canvas: &mut Canvas, mono: &mut Mono, focused: bool) {
+pub fn render<T: alacritty_terminal::event::EventListener>(
+    term: &Term<T>,
+    canvas: &mut Canvas,
+    mono: &mut Mono,
+    focused: bool,
+    scale: usize,
+) {
     canvas.clear();
     let content = term.renderable_content();
     let colors = content.colors;
     let over = |i: usize| colors[i];
     let offset = content.display_offset as i32;
     let (cw, ch) = (mono.cell_w as i32, mono.cell_h as i32);
-    let origin = |p: Point| (PAD_X as i32 + p.column.0 as i32 * cw, PAD_Y as i32 + (p.line.0 + offset) * ch);
+    let (px, py) = ((PAD_X * scale) as i32, (PAD_Y * scale) as i32);
+    let origin = |p: Point| (px + p.column.0 as i32 * cw, py + (p.line.0 + offset) * ch);
+    // Linien (Unterstrich, Schreibmarke) wachsen mit der Skalierung
+    let l = scale as i32;
     let selection = content.selection;
     for cell in content.display_iter {
         let flags = cell.flags;
@@ -120,10 +130,10 @@ pub fn render<T: alacritty_terminal::event::EventListener>(term: &Term<T>, canva
         let alpha = if flags.contains(Flags::DIM) { 0.66 } else { 1.0 };
         canvas.glyph(mono, cell.c, flags.contains(Flags::BOLD), x, y, fg_rgb, alpha);
         if flags.intersects(Flags::ALL_UNDERLINES) {
-            canvas.fill(x, y + mono.baseline + 2, width, 1, fg_rgb, alpha);
+            canvas.fill(x, y + mono.baseline + 2 * l, width, l, fg_rgb, alpha);
         }
         if flags.contains(Flags::STRIKEOUT) {
-            canvas.fill(x, y + ch / 2, width, 1, fg_rgb, alpha);
+            canvas.fill(x, y + ch / 2, width, l, fg_rgb, alpha);
         }
     }
     // Schreibmarke: schmaler Strich (Nocta-Stil), Block/Unterstrich wenn das Programm es will;
@@ -133,15 +143,15 @@ pub fn render<T: alacritty_terminal::event::EventListener>(term: &Term<T>, canva
         let (x, y) = origin(cur.point);
         let c = over(NamedColor::Cursor as usize).unwrap_or(palette::CURSOR);
         if !focused {
-            canvas.fill(x, y, cw, 1, c, 0.8);
-            canvas.fill(x, y + ch - 1, cw, 1, c, 0.8);
-            canvas.fill(x, y, 1, ch, c, 0.8);
-            canvas.fill(x + cw - 1, y, 1, ch, c, 0.8);
+            canvas.fill(x, y, cw, l, c, 0.8);
+            canvas.fill(x, y + ch - l, cw, l, c, 0.8);
+            canvas.fill(x, y, l, ch, c, 0.8);
+            canvas.fill(x + cw - l, y, l, ch, c, 0.8);
         } else {
             match cur.shape {
                 CursorShape::Block => canvas.fill(x, y, cw, ch, c, 0.75),
-                CursorShape::Underline => canvas.fill(x, y + ch - 2, cw, 2, c, 1.0),
-                _ => canvas.fill(x, y + 1, 2, ch - 2, c, 1.0),
+                CursorShape::Underline => canvas.fill(x, y + ch - 2 * l, cw, 2 * l, c, 1.0),
+                _ => canvas.fill(x, y + l, 2 * l, ch - 2 * l, c, 1.0),
             }
         }
     }
@@ -177,7 +187,7 @@ mod tests {
         let t = term(b"\x1b[31mA\x1b[0m\x1b[42m \x1b[0m");
         let (w, h) = (2 * PAD_X + 20 * mono.cell_w, 2 * PAD_Y + 4 * mono.cell_h);
         let mut buf = vec![0u8; w * h * 4];
-        render(&t, &mut Canvas { data: &mut buf, width: w, height: h }, &mut mono, true);
+        render(&t, &mut Canvas { data: &mut buf, width: w, height: h }, &mut mono, true, 1);
         // Zelle 0: irgendwo rote Glyphenpixel
         let red = palette::indexed(1);
         let mut found = false;
@@ -201,7 +211,7 @@ mod tests {
     #[test]
     fn grid_size_respects_padding() {
         let Some(mono) = Mono::load(15.0) else { return };
-        let (c, l) = grid_size(&mono, 2 * PAD_X + 80 * mono.cell_w + 3, 2 * PAD_Y + 24 * mono.cell_h);
+        let (c, l) = grid_size(&mono, 2 * PAD_X + 80 * mono.cell_w + 3, 2 * PAD_Y + 24 * mono.cell_h, 1);
         assert_eq!((c, l), (80, 24));
     }
 }

@@ -83,7 +83,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-DRM-002** · Bisher nur in QEMU (virtio-gpu, Mesa-Software-Rendering) nachgewiesen, nicht auf echter Hardware.
 - **KI-DRM-003** · Eigener Zeigerpfeil; Cursor-Bilder von Clients (wl_pointer.set_cursor) werden ignoriert. Kein Hardware-Cursor-Plane.
 - **KI-DRM-004** · Ohne Änderung (keine Schäden) zeichnet der Compositor nicht; das ist gewollt, aber Animationen brauchen später einen eigenen Takt.
-- **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet).
+- **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet). Außerdem setzt nur das Headless-Backend eine Skalierung (Testschalter `NOCTA_SCALE`); DRM und winit melden immer 1, echte HiDPI-Bildschirme laufen also unskaliert. Titelleisten werden bei Skalierung 2 hochgerechnet und unscharf.
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).
 
 ## KI-SHELL-001 · Dock ohne Namens-Tooltip und ohne Kontextmenü
@@ -137,14 +137,18 @@ Zerstören schon weg und das Fenster verschwindet ohne Animation. Der Genie-Effe
 er auf einfaches Schrumpfen zurück. Bei mehreren Ausgängen entsteht das Standbild nur auf dem
 ersten, der das Fenster zeichnet.
 
-## KI-TERM-001 · nocta-terminal: erster Umfang
+## KI-TERM-001 · nocta-terminal: Umfang und Lücken
 Kann: Shell/Programm im PTY, Farben (16/256/24 Bit, Palette aus den Tokens), fett/unterstrichen/
 durchgestrichen/invers, Breitzeichen, Schreibmarke (Strich, Block, Unterstrich, hohl ohne Fokus),
 Größenänderung, Verlauf (10 000 Zeilen, Mausrad, Umschalt+Bild↑/↓), Mausrad im Vollbildmodus
 als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm, Textauswahl mit der Maus
-(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Kopieren/Einfügen mit Strg+Umschalt+C/V über
-wl_data_device, Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg,
-Bracketed Paste. Fehlt noch: Maus-Weitergabe an Programme (z. B. htop-Klicks; dann bräuchte die
-Auswahl Umschalt als Ausweg), Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs,
-Schriftgröße ändern, HiDPI-Skalierung, kursiv (wird normal gezeichnet), Links anklicken,
-Kontextmenü. Deshalb ist foot noch das angeheftete Terminal.
+(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Strg+Umschalt+C/V über wl_data_device,
+Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, Bracketed Paste,
+Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
+Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
+HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor).
+Fehlt noch: gebrochene Skalierung (wp_fractional_scale, der Compositor bietet sie nicht an),
+Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs,
+kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdatei (Schriftgröße
+wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
+Terminal; foot bleibt danach als Rückfall in der Paketliste.

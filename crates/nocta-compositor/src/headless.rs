@@ -33,7 +33,9 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, size: (i32, i3
     );
     let mode = Mode { size: size.into(), refresh: 60_000 };
     output.create_global::<Nocta>(&state.display_handle);
-    output.change_current_state(Some(mode), Some(Transform::Normal), None, Some((0, 0).into()));
+    // Nur zum Testen von HiDPI-Clients: NOCTA_SCALE=2 meldet eine ganzzahlige Ausgabe-Skalierung
+    let scale = std::env::var("NOCTA_SCALE").ok().and_then(|v| v.parse::<i32>().ok()).filter(|s| (1..=4).contains(s));
+    output.change_current_state(Some(mode), Some(Transform::Normal), scale.map(smithay::output::Scale::Integer), Some((0, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
     let damage = OutputDamageTracker::from_output(&output);

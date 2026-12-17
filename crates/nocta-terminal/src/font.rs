@@ -37,13 +37,21 @@ pub struct Mono {
 
 impl Mono {
     pub fn load(px: f32) -> Option<Mono> {
-        let regular = load(REGULAR)?;
+        Self::build(load(REGULAR)?, load(BOLD), load(FALLBACK), px)
+    }
+
+    /// Gleiche Schriften in anderer Größe, ohne die Dateien neu zu lesen (Zoom, HiDPI).
+    pub fn resized(&self, px: f32) -> Option<Mono> {
+        Self::build(self.regular.clone(), self.bold.clone(), self.fallback.clone(), px)
+    }
+
+    fn build(regular: fontdue::Font, bold: Option<fontdue::Font>, fallback: Option<fontdue::Font>, px: f32) -> Option<Mono> {
         let lm = regular.horizontal_line_metrics(px)?;
         let cell_w = regular.metrics('M', px).advance_width.round().max(1.0) as usize;
         // Etwas Zeilenabstand für Lesbarkeit (wie foot mit Standardeinstellungen)
         let cell_h = (lm.ascent - lm.descent + lm.line_gap).ceil().max(1.0) as usize + 2;
         let baseline = (lm.ascent.round() as i32) + 1;
-        Some(Mono { regular, bold: load(BOLD), fallback: load(FALLBACK), px, cell_w, cell_h, baseline, cache: HashMap::new() })
+        Some(Mono { regular, bold, fallback, px, cell_w, cell_h, baseline, cache: HashMap::new() })
     }
 
     pub fn glyph(&mut self, c: char, bold: bool) -> &Glyph {

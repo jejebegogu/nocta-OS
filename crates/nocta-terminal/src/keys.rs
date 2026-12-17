@@ -116,6 +116,59 @@ pub fn encode_text(text: &str, mods: Mods) -> Vec<u8> {
     }
 }
 
+/// Maustaste für Mausberichte an Programme (xterm-Kodierung)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+}
+
+/// Mausbericht für Programme, die die Maus angefordert haben (htop, mc, vim mit mouse=a).
+/// `col`/`line` zählen ab 0 im sichtbaren Raster. `motion`: Bewegung mit gedrückter (oder ohne,
+/// dann `button = None`) Taste. `sgr`: Modus 1006, sonst die alte X10-Kodierung, die nur bis
+/// Spalte/Zeile 223 reicht – darüber gibt es keinen Bericht.
+pub fn encode_mouse(
+    button: Option<MouseButton>,
+    col: usize,
+    line: usize,
+    mods: Mods,
+    release: bool,
+    motion: bool,
+    sgr: bool,
+) -> Option<Vec<u8>> {
+    let base = match button {
+        Some(MouseButton::Left) => 0,
+        Some(MouseButton::Middle) => 1,
+        Some(MouseButton::Right) => 2,
+        Some(MouseButton::WheelUp) => 64,
+        Some(MouseButton::WheelDown) => 65,
+        None => 3,
+    };
+    let mut code = base + if motion { 32 } else { 0 };
+    if mods.shift {
+        code += 4;
+    }
+    if mods.alt {
+        code += 8;
+    }
+    if mods.ctrl {
+        code += 16;
+    }
+    if sgr {
+        return Some(format!("\x1b[<{};{};{}{}", code, col + 1, line + 1, if release { 'm' } else { 'M' }).into_bytes());
+    }
+    if release {
+        code = (code & !3) | 3; // X10 kennt beim Loslassen keine Taste
+    }
+    if col > 222 || line > 222 {
+        return None;
+    }
+    Some(vec![0x1b, b'[', b'M', 32 + code as u8, 33 + col as u8, 33 + line as u8])
+}
+
 /// Eingefügter Text → Bytes. Zeilenenden werden zu CR (wie getippt). Mit Bracketed Paste
 /// (das Programm hat es eingeschaltet) wird der Text eingeklammert und ESC daraus entfernt, damit
 /// eingefügter Text keine Steuerfolgen auslösen kann.
@@ -140,6 +193,21 @@ mod tests {
         assert_eq!(encode_key(Key::Up, NONE, true), b"\x1bOA");
         let ctrl = Mods { ctrl: true, ..NONE };
         assert_eq!(encode_key(Key::Left, ctrl, true), b"\x1b[1;5D");
+    }
+
+    #[test]
+    fn mouse_reports() {
+        let m = Mods::default();
+        assert_eq!(encode_mouse(Some(MouseButton::Left), 4, 2, m, false, false, true).unwrap(), b"\x1b[<0;5;3M");
+        assert_eq!(encode_mouse(Some(MouseButton::Left), 4, 2, m, true, false, true).unwrap(), b"\x1b[<0;5;3m");
+        assert_eq!(encode_mouse(Some(MouseButton::Left), 0, 0, m, false, true, true).unwrap(), b"\x1b[<32;1;1M");
+        assert_eq!(
+            encode_mouse(Some(MouseButton::WheelDown), 0, 0, Mods { ctrl: true, ..m }, false, false, true).unwrap(),
+            b"\x1b[<81;1;1M"
+        );
+        assert_eq!(encode_mouse(Some(MouseButton::Right), 0, 0, m, false, false, false).unwrap(), b"\x1b[M\"!!");
+        assert_eq!(encode_mouse(Some(MouseButton::Right), 0, 0, m, true, false, false).unwrap(), b"\x1b[M#!!");
+        assert_eq!(encode_mouse(Some(MouseButton::Left), 300, 0, m, false, false, false), None);
     }
 
     #[test]

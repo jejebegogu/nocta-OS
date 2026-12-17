@@ -18,7 +18,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use alacritty_terminal::Term;
 use nocta_terminal::font::Mono;
-use nocta_terminal::keys::{encode_key, encode_text, Key, Mods};
+use nocta_terminal::keys::{encode_key, encode_mouse, encode_text, Key, Mods, MouseButton};
 use nocta_terminal::render::{self, Canvas};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
@@ -86,6 +86,11 @@ struct App {
     term: Arc<FairMutex<Term<Proxy>>>,
     pty: EventLoopSender,
     mono: Mono,
+    /// Schriftgröße in logischen Pixeln (Strg+Plus/Minus/0)
+    font_px: f32,
+    /// Puffer-Skalierung (HiDPI), vom Compositor über wl_surface gemeldet
+    scale: usize,
+    /// Logische Fenstergröße
     size: (usize, usize),
     grid: (usize, usize),
     configured: bool,
@@ -99,6 +104,9 @@ struct App {
     selecting: bool,
     last_click: Option<(Instant, Point, u8)>,
     serial: u32,
+    /// Für Mausberichte an Programme: gedrückte Taste und zuletzt gemeldete Zelle
+    mouse_btn: Option<MouseButton>,
+    mouse_cell: Option<(usize, usize)>,
     ddm: DataDeviceManagerState,
     data_device: Option<DataDevice>,
     clip_source: Option<CopyPasteSource>,
@@ -111,12 +119,17 @@ struct App {
 }
 
 /// Textformate, die wir anbieten bzw. beim Einfügen bevorzugen
+/// Standard-Schriftgröße und Grenzen für Strg+Plus/Minus
+const FONT_PX: f32 = 15.0;
+const FONT_MIN: f32 = 8.0;
+const FONT_MAX: f32 = 40.0;
+
 const MIME: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"];
 
 impl App {
     fn resize(&mut self, w: usize, h: usize) {
         self.size = (w.max(1), h.max(1));
-        let grid = render::grid_size(&self.mono, w, h);
+        let grid = render::grid_size(&self.mono, w * self.scale, h * self.scale, self.scale);
         if grid != self.grid {
             self.grid = grid;
             self.term.lock().resize(TermSize::new(grid.0, grid.1));
@@ -143,15 +156,22 @@ impl App {
             return;
         }
         self.dirty = false;
-        let (w, h) = self.size;
+        let (w, h) = (self.size.0 * self.scale, self.size.1 * self.scale);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888) else {
             return;
         };
         {
             let term = self.term.lock();
-            render::render(&term, &mut Canvas { data: &mut canvas[..w * h * 4], width: w, height: h }, &mut self.mono, self.focused);
+            render::render(
+                &term,
+                &mut Canvas { data: &mut canvas[..w * h * 4], width: w, height: h },
+                &mut self.mono,
+                self.focused,
+                self.scale,
+            );
         }
         let s = self.window.wl_surface();
+        s.set_buffer_scale(self.scale as i32);
         s.damage_buffer(0, 0, w as i32, h as i32);
         s.frame(qh, s.clone());
         self.frame_pending = true;
@@ -170,7 +190,48 @@ impl App {
         self.request_draw(qh);
     }
 
+    /// Schrift neu laden (Größe oder Skalierung geändert) und Raster anpassen.
+    fn set_font(&mut self, px: f32, qh: &QueueHandle<App>) {
+        let px = px.clamp(FONT_MIN, FONT_MAX);
+        if let Some(m) = self.mono.resized(px * self.scale as f32) {
+            self.font_px = px;
+            self.mono = m;
+            self.grid = (0, 0); // erzwingt Resize ans PTY
+            let (w, h) = self.size;
+            self.resize(w, h);
+            self.request_draw(qh);
+        }
+    }
+
+    /// Sichtbare Rasterzelle unter einem logischen Punkt (für Mausberichte)
+    fn view_cell(&self, (x, y): (f64, f64)) -> (usize, usize) {
+        let s = self.scale as f64;
+        let col = ((x * s - (render::PAD_X * self.scale) as f64) / self.mono.cell_w as f64).max(0.0) as usize;
+        let row = ((y * s - (render::PAD_Y * self.scale) as f64) / self.mono.cell_h as f64).max(0.0) as usize;
+        (col.min(self.grid.0.saturating_sub(1)), row.min(self.grid.1.saturating_sub(1)))
+    }
+
+    /// Mausbericht an das Programm senden (wenn es die Maus angefordert hat)
+    fn report_mouse(&mut self, button: Option<MouseButton>, cell: (usize, usize), release: bool, motion: bool) {
+        let sgr = self.term.lock().mode().contains(TermMode::SGR_MOUSE);
+        if let Some(b) = encode_mouse(button, cell.0, cell.1, self.mods, release, motion, sgr) {
+            let _ = self.pty.send(Msg::Input(b.into()));
+        }
+    }
+
     fn key(&mut self, ev: KeyEvent, qh: &QueueHandle<App>) {
+        // Schriftgröße: Strg+Plus/Minus/0
+        if self.mods.ctrl {
+            let px = match ev.keysym {
+                Keysym::plus | Keysym::equal | Keysym::KP_Add => Some(self.font_px + 1.0),
+                Keysym::minus | Keysym::KP_Subtract => Some(self.font_px - 1.0),
+                Keysym::_0 | Keysym::KP_0 => Some(FONT_PX),
+                _ => None,
+            };
+            if let Some(px) = px {
+                return self.set_font(px, qh);
+            }
+        }
         let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
         // Verlauf blättern: Umschalt+Bild↑/↓
         if self.mods.shift && matches!(ev.keysym, Keysym::Page_Up | Keysym::Page_Down) {
@@ -212,7 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(i) if i + 1 < args.len() => Some(tty::Shell::new(args[i + 1].clone(), args[i + 2..].to_vec())),
         _ => None, // alacritty_terminal nimmt $SHELL bzw. den Eintrag aus /etc/passwd
     };
-    let mono = Mono::load(15.0).ok_or("keine Monospace-Schrift gefunden (JetBrains Mono oder DejaVu Sans Mono)")?;
+    let mono = Mono::load(FONT_PX).ok_or("keine Monospace-Schrift gefunden (JetBrains Mono oder DejaVu Sans Mono)")?;
 
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
@@ -289,6 +350,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         term,
         pty: pty_tx,
         mono,
+        font_px: FONT_PX,
+        scale: 1,
         size,
         grid,
         configured: false,
@@ -300,6 +363,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         selecting: false,
         last_click: None,
         serial: 0,
+        mouse_btn: None,
+        mouse_cell: None,
         ddm: DataDeviceManagerState::bind(&globals, &qh).map_err(|_| "wl_data_device_manager fehlt")?,
         data_device: None,
         clip_source: None,
@@ -335,7 +400,14 @@ impl WindowHandler for App {
 }
 
 impl CompositorHandler for App {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn scale_factor_changed(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, factor: i32) {
+        // HiDPI: in voller Auflösung zeichnen, Schrift in Gerätepixeln neu rastern
+        let scale = factor.clamp(1, 4) as usize;
+        if scale != self.scale {
+            self.scale = scale;
+            self.set_font(self.font_px, qh);
+        }
+    }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
@@ -387,6 +459,56 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
+            // Programme mit Mausmodus (htop, mc …) bekommen die Maus; Umschalt hält die eigene Auswahl
+            let mode = *self.term.lock().mode();
+            if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift {
+                self.pointer_pos = ev.position;
+                let cell = self.view_cell(ev.position);
+                let btn = |b: u32| match b {
+                    0x110 => Some(MouseButton::Left),
+                    0x111 => Some(MouseButton::Right),
+                    0x112 => Some(MouseButton::Middle),
+                    _ => None,
+                };
+                match ev.kind {
+                    PointerEventKind::Press { button, .. } => {
+                        if let Some(b) = btn(button) {
+                            self.mouse_btn = Some(b);
+                            self.mouse_cell = Some(cell);
+                            self.report_mouse(Some(b), cell, false, false);
+                        }
+                    }
+                    PointerEventKind::Release { button, .. } => {
+                        if let Some(b) = btn(button) {
+                            self.mouse_btn = None;
+                            self.report_mouse(Some(b), cell, true, false);
+                        }
+                    }
+                    PointerEventKind::Motion { .. } if self.mouse_cell != Some(cell) => {
+                        self.mouse_cell = Some(cell);
+                        let pressed = self.mouse_btn;
+                        if mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && pressed.is_some()) {
+                            self.report_mouse(pressed, cell, false, true);
+                        }
+                    }
+                    PointerEventKind::Axis { vertical, .. } => {
+                        let lines = if vertical.discrete != 0 {
+                            -vertical.discrete as f64
+                        } else {
+                            -vertical.absolute / (self.mono.cell_h as f64 / self.scale as f64)
+                        };
+                        self.scroll_acc += lines;
+                        let whole = self.scroll_acc.trunc() as i32;
+                        self.scroll_acc -= whole as f64;
+                        let b = if whole > 0 { MouseButton::WheelUp } else { MouseButton::WheelDown };
+                        for _ in 0..whole.abs() {
+                            self.report_mouse(Some(b), cell, false, false);
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
             match ev.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     self.pointer_pos = ev.position;
@@ -439,8 +561,11 @@ impl PointerHandler for App {
             }
             if let PointerEventKind::Axis { vertical, .. } = &ev.kind {
                 // Mausrad: 3 Zeilen pro Raste; Touchpad: Pixel in Zeilen umrechnen
-                let lines =
-                    if vertical.discrete != 0 { -3.0 * vertical.discrete as f64 } else { -vertical.absolute / self.mono.cell_h as f64 };
+                let lines = if vertical.discrete != 0 {
+                    -3.0 * vertical.discrete as f64
+                } else {
+                    -vertical.absolute / (self.mono.cell_h as f64 / self.scale as f64)
+                };
                 self.scroll_acc += lines;
                 let whole = self.scroll_acc.trunc() as i32;
                 if whole == 0 {
@@ -492,8 +617,9 @@ impl App {
     /// Zelle unter einem Fensterpunkt (für die Auswahl), samt Zellhälfte
     fn cell_at(&self, (x, y): (f64, f64)) -> (Point, Side) {
         let (cw, ch) = (self.mono.cell_w as f64, self.mono.cell_h as f64);
-        let fx = ((x - render::PAD_X as f64) / cw).max(0.0);
-        let fy = ((y - render::PAD_Y as f64) / ch).max(0.0);
+        let s = self.scale as f64;
+        let fx = ((x * s - (render::PAD_X * self.scale) as f64) / cw).max(0.0);
+        let fy = ((y * s - (render::PAD_Y * self.scale) as f64) / ch).max(0.0);
         let col = (fx as usize).min(self.grid.0.saturating_sub(1));
         let row = (fy as usize).min(self.grid.1.saturating_sub(1));
         let offset = self.term.lock().grid().display_offset();
