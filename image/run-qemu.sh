@@ -33,7 +33,7 @@ if [[ "$MODE" == "--test" ]]; then
             echo "$line"
             kill "$PID"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok panel=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

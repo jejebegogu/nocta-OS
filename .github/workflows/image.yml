@@ -31,6 +31,12 @@ jobs:
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
         run: image/run-qemu.sh build/nocta.img --test
+      - name: Bildschirmfoto ins Log (base64, für Umgebungen ohne Artefakt-Download)
+        if: always()
+        run: |
+          if [ -f build/drm-screenshot.png ]; then
+            base64 -w 160 build/drm-screenshot.png | sed 's/^/NOCTA-SHOT-B64:/'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
