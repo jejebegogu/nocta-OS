@@ -327,7 +327,7 @@ unsafe extern "win64" fn HeapSize(_heap: usize, _flags: u32, p: *const u8) -> us
 // CRITICAL_SECTION (40 Bytes): Wir legen im ersten Feld einen Zeiger auf einen rekursiven
 // pthread-Mutex ab. Das Programm behandelt die Struktur als undurchsichtig.
 
-unsafe fn new_recursive_mutex() -> *mut libc::pthread_mutex_t {
+pub(crate) unsafe fn new_recursive_mutex() -> *mut libc::pthread_mutex_t {
     let m = Box::into_raw(Box::new(std::mem::zeroed::<libc::pthread_mutex_t>()));
     let mut attr: libc::pthread_mutexattr_t = std::mem::zeroed();
     libc::pthread_mutexattr_init(&mut attr);

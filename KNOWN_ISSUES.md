@@ -10,8 +10,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-002** · Nur ein Thread: `CreateThread` fehlt; TEB wird nur für den Hauptthread angelegt. Plan: W4.
 - **KI-PE-003** · Codepages: ANSI-Codepage ist fest UTF-8 (65001). Programme, die z. B. CP1252-Bytes
   ausgeben, zeigen Umlaute falsch. Plan: Codepage-Tabellen (W4).
-- **KI-PE-004** · Standardströme sind ungepuffert (jeder printf ein `write`). Korrekt, aber langsamer
-  als msvcrt. Plan: Pufferung mit `fflush`/`setvbuf` bei Datei-I/O (W4).
+- **KI-PE-004** · stdout/stderr sind ungepuffert (jeder printf ein `write`). Korrekt, aber langsamer
+  als msvcrt. Datei-Ströme (fopen) sind seit 2026-12-17 gepuffert. Plan: stdout bei Umleitung in
+  Datei/Pipe voll puffern.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).

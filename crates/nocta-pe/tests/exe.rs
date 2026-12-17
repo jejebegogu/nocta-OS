@@ -155,3 +155,34 @@ fn file_system_api() {
     assert_eq!(std::fs::read_to_string(c.join("Spiele/Daten.TXT")).unwrap(), "Hallo Datei\nZeile zwei\n");
     std::fs::remove_dir_all(&tmp).unwrap();
 }
+
+#[test]
+fn crt_file_streams() {
+    let Some(exe) = build("stdio", "stdio", &[]) else {
+        return;
+    };
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("stdio-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).current_dir(&tmp).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    // 300 Zeilen "Zeile N\r\n": 9 Ziffern×1 + 90×2 + 201×3 = 792 Ziffern, + 300×8 + "Ende"
+    for want in [
+        "binaer=3196\n",
+        "crlf=1\n",
+        "z300=Zeile 300\n",
+        "zeilen=301 letzte=Ende\n",
+        "feof=1 ferror=0\n",
+        "pos2=9\n",
+        "nach_seek=Zeile 2\n",
+        "ende=Ende!\n",
+        "anfang=ZEILE 1\n",
+        "errno_fehlt=2\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+    assert_eq!(std::fs::read_to_string(tmp.join("rest.txt")).unwrap(), "ungeleert");
+    std::fs::remove_dir_all(&tmp).unwrap();
+}

@@ -2,7 +2,7 @@
 //! msvcrt.dll – eigene Implementierung der C-Laufzeit, wie sie mingw-w64-Programme nutzen.
 //!
 //! `FILE`-Objekte: Die Standardströme liegen im Array, das `__iob_func` liefert
-//! (msvcrt-`FILE` ist auf x64 48 Bytes groß). Weitere Ströme (fopen) folgen mit W4.
+//! (msvcrt-`FILE` ist auf x64 48 Bytes groß). Weitere Ströme (fopen …) in stdio.rs.
 
 use super::printf::{self, VaList};
 use super::ExportTable;
@@ -27,7 +27,7 @@ fn file_fd(f: usize) -> Option<i32> {
     }
 }
 
-fn write_all(fd: i32, mut b: &[u8]) -> bool {
+pub fn write_all(fd: i32, mut b: &[u8]) -> bool {
     while !b.is_empty() {
         let n = unsafe { libc::write(fd, b.as_ptr() as *const _, b.len()) };
         if n < 0 {
@@ -43,13 +43,26 @@ fn write_all(fd: i32, mut b: &[u8]) -> bool {
 }
 
 fn write_file(f: usize, b: &[u8]) -> bool {
-    match file_fd(f) {
-        Some(fd) => write_all(fd, b),
-        None => {
-            set_errno(libc::EBADF);
-            false
-        }
-    }
+    super::stdio::write(f, b)
+}
+
+/// Dateideskriptor eines Standardstroms (`None` für andere `FILE*`).
+pub fn std_fd(f: usize) -> Option<i32> {
+    file_fd(f)
+}
+/// `FILE*` des Standardstroms `i` (0 = stdin, 1 = stdout, 2 = stderr).
+pub fn std_file(i: usize) -> usize {
+    &raw const IOB as usize + i * FILE_SIZE
+}
+pub fn set_errno_pub(e: i32) {
+    set_errno(e)
+}
+/// Aktueller Wert von `_fmode` (Standard-Textmodus für fopen).
+///
+/// # Safety
+/// Liest eine vom Programm beschreibbare globale Variable; Zugriff nur aus dem Programmthread.
+pub unsafe fn fmode() -> i32 {
+    std::ptr::read_volatile(&raw const _fmode)
 }
 
 // ---- errno ------------------------------------------------------------------------------
@@ -143,6 +156,7 @@ pub fn run_atexit() {
             None => break,
         }
     }
+    super::stdio::flush_all();
 }
 
 extern "win64" fn _onexit(f: usize) -> usize {
@@ -382,9 +396,6 @@ unsafe extern "win64" fn puts(s: *const u8) -> i32 {
         EOF
     }
 }
-unsafe extern "win64" fn fflush(_f: usize) -> i32 {
-    0 // Ströme sind ungepuffert
-}
 
 unsafe extern "win64" fn vfprintf(f: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
@@ -509,7 +520,6 @@ pub fn exports() -> ExportTable {
         fputs,
         putchar,
         puts,
-        fflush,
         vfprintf,
         vprintf,
         _vsnprintf,
