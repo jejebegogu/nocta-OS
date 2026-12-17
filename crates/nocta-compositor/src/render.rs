@@ -187,9 +187,38 @@ where
         group.extend(below.into_iter().map(NoctaElement::Memory));
         acc.splice(0..0, group);
     }
-    let mut out = layer_elems(renderer, &[Layer::Overlay, Layer::Top]);
-    out.extend(acc);
-    out
+    // Shell-Flächen (Top, dann Overlay) von unten nach oben; `nocta-*` bekommen echtes Glas.
+    let map = layer_map_for_output(output);
+    for layer in [Layer::Top, Layer::Overlay] {
+        let ls: Vec<_> = map.layers_on(layer).cloned().collect();
+        for l in ls.iter().rev() {
+            let Some(geo) = map.layer_geometry(l) else { continue };
+            let loc = geo.loc.to_physical_precise_round(scale);
+            let mut group: Vec<NoctaElement<R>> = l
+                .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), 1.0)
+                .into_iter()
+                .map(NoctaElement::Surface)
+                .collect();
+            if decorations::wants_glass(l.namespace()) {
+                let captured = renderer.capture_scene(&acc, (phys.w, phys.h), scale);
+                let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
+                    (Some(p), _) => p,
+                    (None, Some((w, _))) => &w.pixels,
+                    (None, None) => &[],
+                };
+                if pixels.len() == (phys.w * phys.h * 4) as usize {
+                    let scene = Scene { width: phys.w, height: phys.h, pixels };
+                    group.extend(
+                        decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
+                            .into_iter()
+                            .map(NoctaElement::Memory),
+                    );
+                }
+            }
+            acc.splice(0..0, group);
+        }
+    }
+    acc
 }
 
 /// Frame-Callbacks an alle sichtbaren Fenster senden.

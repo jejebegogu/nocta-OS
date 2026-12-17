@@ -101,3 +101,16 @@ Abweichung: Schrift bleibt Inter (gefiel dem Auftraggeber).
 Technisch: Der Compositor zeichnet vor jedem Fenster die Szene darunter offscreen und erzeugt daraus
 das Glas (`render::SceneCapture`, `glass.rs`). Erst Software-Pfad (CPU-Blur, 1/4-Auflösung);
 GPU-Blur (Dual-Kawase) folgt mit dem DRM/GLES-Backend (KI-COMP-003, KI-COMP-005).
+
+## D-015 · 2026-12-17 · angenommen · Shell-Flächen in Rust, Glas vom Compositor
+Ändert D-006 für die **Shell-Flächen** (Systemleiste, Dock, Launcher, Kontroll- und
+Benachrichtigungszentrum); System-Apps (Dateimanager, Einstellungen …) bleiben bei Qt/QML.
+Gründe: (1) Das Glas unter Shell-Flächen muss vom Compositor kommen (Blur, Brechung, Körnung,
+Lichtkante, Schatten – identisch zu den Fenstern); die Shell zeichnet nur Inhalt auf transparentem
+Grund. Dafür reicht ein schlanker Client. (2) Ein Rust-Client (smithay-client-toolkit + tiny-skia
++ fontdue) teilt Tokens und Textsatz direkt mit dem Compositor, startet in Millisekunden und braucht
+im Leerlauf praktisch keinen Speicher (SPEC: geringe Hintergrundlast). (3) layer-shell-qt für Qt 6
+ist in der Entwicklungsumgebung nicht verfügbar, die Rust-Variante ist hier und in CI testbar.
+Regel: Jede Layer-Surface mit Namensraum `nocta-…` bekommt Compositor-Glas
+(`decorations::layer_glass_elements`), Form = abgerundetes Rechteck mit Radius `xl` (höchstens
+halbe Höhe → Pille). Fremde Layer-Clients bleiben unverändert.

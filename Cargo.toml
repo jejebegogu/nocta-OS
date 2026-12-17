@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nocta-design", "crates/nocta-pe", "crates/nocta-compositor"]
+members = ["crates/nocta-design", "crates/nocta-pe", "crates/nocta-compositor", "crates/nocta-shell"]
 
 [workspace.package]
 version = "0.1.0"

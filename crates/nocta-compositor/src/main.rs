@@ -109,6 +109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;
+        // SAFETY: single-threaded; Kindprozesse (Shell) finden den IPC-Socket über NOCTA_IPC.
+        unsafe { std::env::set_var("NOCTA_IPC", path) };
     }
 
     // SAFETY: Wir sind single-threaded; WAYLAND_DISPLAY gilt für gestartete Kindprozesse.

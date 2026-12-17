@@ -99,6 +99,11 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Grund als Material erkennbar ist.
 - Apps legen keinen eigenen Schleier über das Glas (foot: `alpha=0`), sonst entsteht ein Band
   zwischen Titelleiste und Inhalt.
+- **Systemleiste** (`nocta-panel`): schwebende Glaspille oben, Abstand `spacing.sm` zu Rand und
+  Seiten, Höhe `panel.height`. Links Lagunen-Punkt + Titel des aktiven Fensters (ohne Fenster:
+  Wortmarke „Nocta“ in `text-secondary`), Mitte Uhrzeit (semibold), rechts Datum (`text-secondary`,
+  deutsch: „Do. 17. Dez.“). Keine Symbole ohne echtes Backend. Glas, Rim und Schatten zeichnet
+  der Compositor (D-015), die Leiste selbst ist transparent.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

@@ -532,6 +532,61 @@ pub fn rim(key: &RimKey) -> Vec<u8> {
     to_argb8888(&pm)
 }
 
+// ---- Shell-Glas (Systemleiste, Dock) -------------------------------------------------------
+
+/// Glasscheibe einer Shell-Fläche (Layer-Surface mit Namensraum `nocta-*`): weichgezeichneter,
+/// an der Kante gebrochener Hintergrund (`backdrop`, w×h), Tönung `surface`, Körnung,
+/// Glanzlicht oben links und Lichtkante – dasselbe Material wie die Fenster.
+pub fn panel(w: i32, h: i32, radius: f32, backdrop: &[u8]) -> Vec<u8> {
+    let t = tokens();
+    let (w, h) = (w.max(1), h.max(1));
+    let (wf, hf) = (w as f32, h as f32);
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) else { return to_argb8888(&pm) };
+    fill_backdrop(&mut pm, &shape, Some(backdrop));
+    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
+    pm.fill_path(&shape, &paint(with_alpha(t.color("sheen"), 0.25)), FillRule::Winding, Transform::identity(), None);
+    grain(&mut pm, t.window.grain);
+    let mut mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
+    mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
+        pm.fill_rect(
+            rect,
+            &radial(wf * 0.12, 0.0, wf.min(600.0) * 0.5, with_alpha(t.color("sheen"), 0.45)),
+            Transform::identity(),
+            Some(&mask),
+        );
+    }
+    let mut s = Stroke::default();
+    s.width = 1.0;
+    if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [(radius - 0.5).max(0.0); 4]) {
+        pm.stroke_path(&p, &paint(t.color("border")), &s, Transform::identity(), None);
+        let e = t.color("edge-light");
+        pm.stroke_path(&p, &vgradient(0.0, hf, e, with_alpha(e, 0.15)), &s, Transform::identity(), None);
+    }
+    to_argb8888(&pm)
+}
+
+/// Weicher Schatten unter einer Shell-Fläche (eine Ebene unter den Fenstern: `window-inactive`).
+pub fn panel_shadow(w: i32, h: i32, radius: f32) -> Frame {
+    let t = tokens();
+    let names = ["window-contact", "window-inactive"];
+    let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
+    let (pw, ph) = (w.max(1) + 2 * pad, h.max(1) + 2 * pad);
+    let mut pm = Pixmap::new(pw as u32, ph as u32).unwrap();
+    for n in names {
+        let (sh, c) = &t.shadows[n];
+        shadow_layer(&mut pm, pad, w, h, radius, sh, with_alpha(*c, 0.7));
+    }
+    if let Some(p) = rounded_rect(pad as f32, pad as f32, w as f32, h as f32, [radius; 4]) {
+        let mut clear = Paint::default();
+        clear.blend_mode = tiny_skia::BlendMode::Clear;
+        clear.anti_alias = true;
+        pm.fill_path(&p, &clear, FillRule::Winding, Transform::identity(), None);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
+}
+
 // ---- Schatten ---------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -780,5 +835,20 @@ mod tests {
         let a3 = px(&f.pixels, pw, pad + 100, pad + 150 + 45)[3];
         assert!(a1 > a2 && a2 > a3 && a3 > 0, "Schatten muss weich abnehmen: {a1} {a2} {a3}");
         assert!(px(&f.pixels, pw, pad - 1, pad + 75)[3] > 0, "Außenkante");
+    }
+
+    #[test]
+    fn panel_is_rounded_glass_with_backdrop() {
+        let (w, h) = (300, 30);
+        let red: Vec<u8> = (0..w * h).flat_map(|_| [0u8, 0, 255, 255]).collect();
+        let img = panel(w, h, 15.0, &red);
+        assert_eq!(px(&img, w, 0, 0)[3], 0, "Pill-Ecke transparent");
+        let c = px(&img, w, 150, 15);
+        assert_eq!(c[3], 255);
+        assert!(c[2] > c[0], "Hintergrund scheint durch: {c:?}");
+        let f = panel_shadow(w, h, 15.0);
+        let pad = -f.offset.0;
+        assert_eq!(px(&f.pixels, f.size.0, pad + 150, pad + 15)[3], 0, "unter dem Glas kein Schatten");
+        assert!(px(&f.pixels, f.size.0, pad + 150, pad + h + 4)[3] > 0);
     }
 }

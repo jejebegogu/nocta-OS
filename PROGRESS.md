@@ -11,7 +11,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 | Windows-Kompatibilität | PE32+-Loader ohne Wine: Relokationen, Importe, TLS-Callbacks, TEB/PEB über GS; 47 kernel32- und ~57 msvcrt-Funktionen; mingw-Konsolenprogramme laufen | `cargo test -p nocta-pe` (11 Unit- + 6 Integrationstests mit echten EXEs) |
 | Terminal/Shell | Entscheidung fish (D-013); Easteregg `limp bizzkit` | `tests/system/test_limp.sh` |
 | System-Image | Debian 13 (trixie) per mmdebstrap, UEFI/GPT, systemd-boot; Benutzer `nocta` mit fish als Shell; `limp`, Compositor-Binärdatei und foot-Farbschema installiert; bootet in eine Textkonsole (noch keine grafische Sitzung, KI-IMG-003) | GitHub Actions `image.yml`: Build + QEMU-Boot-Test grün seit 36c23c2, Serienkonsole meldet `NOCTA-BOOT-OK kernel=6.12.117+deb13-amd64 fish=ok limp=ok compositor=ok`; Image als CI-Artefakt (≈ 380 MB komprimiert) |
-| Shell (Dock, Leiste …) | noch nicht begonnen (nur Design-Modul) | – |
+| Shell (Dock, Leiste …) | Systemleiste `nocta-panel` (Rust, D-015): schwebende Glaspille mit aktivem Fenster (IPC), Uhrzeit, Datum; Compositor legt echtes Glas unter `nocta-*`-Layer. Dock, Launcher, Kontroll-/Benachrichtigungszentrum fehlen; Leiste wird im Image noch nicht automatisch gestartet | `cargo test -p nocta-shell` (3 Tests: deutsche Uhr, transparenter Grund + Text, Titel überlappt Uhr nie); `chrome::panel`-Test; Screenshot docs/screenshots/2026-12-17-systemleiste.png |
 
 ## Nicht getestet / offen
 - winit-Backend wurde nur kompiliert, nicht interaktiv getestet (keine grafische Sitzung in der
@@ -25,3 +25,4 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 - Design-Thread: Fenster als eine Glasscheibe ohne Trennlinie, Kapsel entfernt (freie Glyphen +
   Hover-Pille), gewölbte Glaskante (Brechung + Licht oben links, `glass::refract`, 2 neue Unit-Tests),
   Körnung als Token `window.grain`; Screenshot `docs/screenshots/2026-12-17-glaskante.png`.
+- Design-Thread: Systemleiste `nocta-panel` + Compositor-Glas unter Shell-Flächen (D-015).

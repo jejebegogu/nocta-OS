@@ -238,6 +238,78 @@ where
     (above, below)
 }
 
+/// Bekommt diese Layer-Surface Nocta-Glas? Alle Shell-Flächen mit Namensraum `nocta-…`
+/// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
+pub fn wants_glass(namespace: &str) -> bool {
+    namespace.starts_with("nocta-")
+}
+
+/// Gecachtes Glas einer Shell-Fläche.
+#[derive(Default)]
+struct LayerGlass {
+    key: Option<(i32, i32, u64)>,
+    glass: Option<MemoryRenderBuffer>,
+    shadow: Option<(MemoryRenderBuffer, (i32, i32))>,
+}
+
+/// Glas und Schatten unter einer Shell-Fläche (`loc`, `size`: logisch, relativ zum Ausgang).
+/// Liefert (Glas, Schatten) – beide liegen unter dem Inhalt der Fläche.
+pub fn layer_glass_elements<R>(
+    renderer: &mut R,
+    layer: &smithay::desktop::LayerSurface,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    scene: &Scene,
+) -> Vec<MemoryRenderBufferRenderElement<R>>
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    if size.w <= 0 || size.h <= 0 {
+        return Vec::new();
+    }
+    let t = tokens();
+    let radius = (t.radius("xl") as f32).min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
+    layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
+    let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
+    let mut c = cell.borrow_mut();
+    let raw = scene.crop(loc.x, loc.y, size.w, size.h);
+    let key = (size.w, size.h, crate::glass::hash(&raw) ^ ((loc.x as u64) << 32) ^ loc.y as u64);
+    if c.key != Some(key) {
+        let m = t.window.refraction.ceil() as i32 + 1;
+        let padded = crate::glass::frost(
+            scene,
+            loc.x - m,
+            loc.y - m,
+            size.w + 2 * m,
+            size.h + 2 * m,
+            t.blur.radius_panel as i32 / 2,
+            t.blur.saturation,
+        );
+        let lens = crate::glass::Lens {
+            radius,
+            bevel: (t.window.bevel as f32).min(size.h as f32 / 2.0),
+            refraction: t.window.refraction.min(size.h as f32 / 4.0),
+            light: 40.0,
+        };
+        let frosted = crate::glass::refract(&padded, m, size.w, size.h, &lens);
+        let px = chrome::panel(size.w, size.h, radius, &frosted);
+        c.glass = Some(MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, size.h), 1, Transform::Normal, None));
+        let f = chrome::panel_shadow(size.w, size.h, radius);
+        c.shadow = Some((MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, 1, Transform::Normal, None), f.offset));
+        c.key = Some(key);
+    }
+    let mut v = Vec::new();
+    if let Some(g) = &c.glass {
+        v.extend(element(renderer, loc, g, scale, "Shell-Glas"));
+    }
+    if let Some((s, off)) = &c.shadow {
+        v.extend(element(renderer, loc + Point::from(*off), s, scale, "Shell-Schatten"));
+    }
+    v
+}
+
 /// Bestimmt, ob `pos` im Greifbereich einer Fensterkante liegt (außerhalb des Inhalts, innerhalb
 /// von `window.resize-margin` um Rahmen und Titelleiste). Liefert Kanten-Bitmaske (grabs::edge).
 pub fn resize_edges_at(content_loc: Point<i32, Logical>, content_size: Size<i32, Logical>, pos: Point<f64, Logical>) -> u32 {
