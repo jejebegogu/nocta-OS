@@ -269,13 +269,92 @@ fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
     }
 }
 
-fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool) {
+/// Bewegung eines Reglers (DESIGN.md, Bewegungsprinzipien): Dehnung des Knopfs je nach
+/// Zieh-Tempo (Vorzeichen = Richtung) und rollende Prozentzahl.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SliderMotion {
+    /// -1…1: wie stark der Knopf in Zugrichtung gedehnt ist
+    pub stretch: f32,
+    /// Zahlenschloss: vorheriger Wert (Prozent) und Fortschritt 0…1 zum aktuellen
+    pub roll: Option<(u32, f32)>,
+}
+
+/// Prozentzahl rechtsbündig bei `x1`; mit `roll` rollen geänderte Ziffern wie bei einem
+/// Zahlenschloss: die alte wandert hinaus, wird gestaucht und dunkler, die neue rollt nach.
+fn rolling_pct(pm: &mut Pixmap, x1: f32, cy: f32, now: u32, roll: Option<(u32, f32)>, size: f32, color: Color) {
+    let new = format!("{now} %");
+    let Some((old, p)) = roll.filter(|(o, p)| *o != now && *p < 1.0) else {
+        let w = text::measure(&new, size, Weight::Medium);
+        text::draw(pm, &new, size, Weight::Medium, x1 - w, cy, color);
+        return;
+    };
+    let old_s = format!("{old} %");
+    // Ziffern rechtsbündig ausrichten (gleiche Spaltenbreite je Stelle)
+    let n = new.chars().count().max(old_s.chars().count());
+    let pad = |s: &str| format!("{}{}", " ".repeat(n - s.chars().count()), s);
+    let (a, b) = (pad(&old_s), pad(&new));
+    let up = now > old; // steigt der Wert, rollt es nach oben
+    let digit_w = text::measure("0", size, Weight::Medium);
+    let space_w = text::measure(" ", size, Weight::Medium).max(digit_w * 0.3);
+    let widths: Vec<f32> = b
+        .chars()
+        .map(|c| {
+            if c == ' ' {
+                space_w
+            } else if c == '%' {
+                text::measure("%", size, Weight::Medium)
+            } else {
+                digit_w
+            }
+        })
+        .collect();
+    let total: f32 = widths.iter().sum();
+    let mut x = x1 - total;
+    let line = size * 1.25;
+    for ((ca, cb), w) in a.chars().zip(b.chars()).zip(widths) {
+        if ca == cb {
+            text::draw(pm, &cb.to_string(), size, Weight::Medium, x, cy, color);
+        } else {
+            // Spalte mit Versatz: Stelle k rollt etwas später (Kette wie beim Schloss)
+            let q = p.clamp(0.0, 1.0);
+            let dir = if up { -1.0 } else { 1.0 };
+            for (ch, from, to) in [(ca, 0.0, dir), (cb, -dir, 0.0)] {
+                if ch == ' ' {
+                    continue;
+                }
+                let pos = from + (to - from) * q; // -1…1, 0 = Mitte
+                let squish = 1.0 - 0.55 * pos.abs().min(1.0);
+                let fade = 1.0 - 0.85 * pos.abs().min(1.0);
+                draw_glyph_scaled(pm, ch, size, x, cy + pos * line, squish, with(color, fade));
+            }
+        }
+        x += w;
+    }
+}
+
+/// Einzelnes Zeichen, senkrecht um seine Mitte gestaucht
+fn draw_glyph_scaled(pm: &mut Pixmap, ch: char, size: f32, x: f32, cy: f32, sy: f32, color: Color) {
+    let w = (text::measure(&ch.to_string(), size, Weight::Medium).ceil() as u32 + 4).max(4);
+    let h = (size * 1.6).ceil() as u32;
+    let Some(mut tmp) = Pixmap::new(w, h) else { return };
+    text::draw(&mut tmp, &ch.to_string(), size, Weight::Medium, 2.0, h as f32 / 2.0, color);
+    let tf = Transform::from_translate(x - 2.0, cy).pre_scale(1.0, sy.max(0.05)).pre_translate(0.0, -(h as f32) / 2.0);
+    pm.draw_pixmap(0, 0, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), tf, None);
+}
+
+fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool, motion: SliderMotion) {
     let t = tokens();
     let body = t.typography.size_body as f32;
     text::draw(pm, label, body, Weight::Medium, TRACK_X0, y0 + 12.0, t.color("text-secondary"));
-    let pct = format!("{} %", (level * 100.0).round() as u32);
-    let pw = text::measure(&pct, body, Weight::Medium);
-    text::draw(pm, &pct, body, Weight::Medium, TRACK_X1 - pw, y0 + 12.0, t.color("text-tertiary"));
+    let now = (level * 100.0).round() as u32;
+    let mut clip = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+    if let Some(r) = tiny_skia::Rect::from_xywh(TRACK_X0, y0 + 2.0, TRACK_X1 - TRACK_X0, 20.0) {
+        clip.fill_path(&tiny_skia::PathBuilder::from_rect(r), tiny_skia::FillRule::Winding, true, Transform::identity());
+    }
+    // Rollende Zahl nur innerhalb der Zeile (rausrollende Ziffern verschwinden am Rand)
+    let mut row = Pixmap::new(pm.width(), pm.height()).unwrap();
+    rolling_pct(&mut row, TRACK_X1, y0 + 12.0, now, motion.roll, body, t.color("text-tertiary"));
+    pm.draw_pixmap(0, 0, row.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), Some(&clip));
     let ty = track_y(y0);
     if let Some(track) = icons::rounded(TRACK_X0, ty - 3.0, TRACK_X1 - TRACK_X0, 6.0, 3.0) {
         pm.fill_path(&track, &paint(t.color("surface-sunken"), 0.7), tiny_skia::FillRule::Winding, Transform::identity(), None);
@@ -285,9 +364,14 @@ fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool) {
     if let Some(f) = icons::rounded(TRACK_X0, ty - 3.0, (kx - TRACK_X0).max(6.0), 6.0, 3.0) {
         pm.fill_path(&f, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
     }
-    // Knopf: kleine Glasperle mit Lichtkante
+    // Knopf: kleine Glasperle mit Lichtkante; beim schnellen Ziehen in Zugrichtung gedehnt
+    // (vorne läuft er voraus, hinten zieht er nach)
+    let st = motion.stretch.clamp(-1.0, 1.0);
+    let (rx, ry) = (9.0 + 7.0 * st.abs(), 9.0 - 2.0 * st.abs());
     let mut pb = tiny_skia::PathBuilder::new();
-    pb.push_circle(kx, ty, 9.0);
+    if let Some(r) = tiny_skia::Rect::from_xywh(kx - rx + st * 3.0, ty - ry, 2.0 * rx, 2.0 * ry) {
+        pb.push_oval(r);
+    }
     if let Some(k) = pb.finish() {
         pm.fill_path(
             &k,
@@ -305,8 +389,13 @@ fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool) {
 /// Hover-Anteile (0..1, animiert in nocta-control) für die Flächen, die auf den Zeiger reagieren.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HoverAmount {
+    /// WLAN-Kachel: Schweben (0…1)
     pub wifi: f32,
     pub mute: f32,
+    /// WLAN-Kachel: Füllung, die im Halbkreis von unten einfliegt (0…1)
+    pub wifi_fill: f32,
+    pub volume: SliderMotion,
+    pub brightness: SliderMotion,
 }
 
 pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
@@ -320,21 +409,42 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let wf = (w as f32 - 2.0 * PAD - 8.0) / 2.0;
                 let wifi = s.wifi.as_ref().unwrap();
                 let on = wifi.enabled;
-                if let Some(tile) = icons::rounded(PAD, y0, wf, y1 - y0, t.radius("lg") as f32) {
+                // Hover: die Kachel schwebt (hoch und leicht nach rechts, Schatten wächst), die
+                // Farbe fliegt als Halbkreis von unten ein (DESIGN.md, Bewegungsprinzipien)
+                let lift = hover.wifi.clamp(0.0, 1.2);
+                let (dx, dy) = (1.5 * lift, -3.0 * lift);
+                let (x0, y0, y1) = (PAD + dx, y0 + dy, y1 + dy);
+                if let Some(shadow) = icons::rounded(x0 - 1.0, y0 + 4.0 * lift + 1.0, wf + 2.0, y1 - y0, t.radius("lg") as f32) {
+                    pm.fill_path(&shadow, &paint(t.color("belly"), 0.9 * lift), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                }
+                if let Some(tile) = icons::rounded(x0, y0, wf, y1 - y0, t.radius("lg") as f32) {
                     let bg = if on { t.color("accent-subtle") } else { t.color("state-hover") };
-                    pm.fill_path(
-                        &tile,
-                        &paint(bg, 1.0 + 0.6 * hover.wifi.clamp(0.0, 1.0)),
-                        tiny_skia::FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
-                    let edge = if on { with(t.color("accent"), 0.5) } else { t.color("border") };
+                    pm.fill_path(&tile, &paint(bg, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                    let f = hover.wifi_fill.clamp(0.0, 1.0);
+                    if f > 0.0 {
+                        let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+                        mask.fill_path(&tile, tiny_skia::FillRule::Winding, true, Transform::identity());
+                        let (cx, cy) = (x0 + wf / 2.0, y1);
+                        let r = f * (wf / 2.0).hypot(y1 - y0) * 1.05;
+                        let mut pb = tiny_skia::PathBuilder::new();
+                        pb.push_circle(cx, cy, r.max(0.5));
+                        if let Some(c) = pb.finish() {
+                            let col = if on { t.color("accent") } else { t.color("sheen") };
+                            pm.fill_path(
+                                &c,
+                                &paint(col, if on { 0.22 } else { 0.55 }),
+                                tiny_skia::FillRule::Winding,
+                                Transform::identity(),
+                                Some(&mask),
+                            );
+                        }
+                    }
+                    let edge = if on { with(t.color("accent"), 0.5 + 0.3 * lift.min(1.0)) } else { t.color("border") };
                     pm.stroke_path(&tile, &paint(edge, 1.0), &stroke(1.0), Transform::identity(), None);
                 }
                 let ic = if on { t.color("accent") } else { t.color("text-secondary") };
-                glyph_wifi(&mut pm, PAD + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
-                text::draw(&mut pm, "WLAN", body, Weight::SemiBold, PAD + 46.0, y0 + 24.0, t.color("text-primary"));
+                glyph_wifi(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
+                text::draw(&mut pm, "WLAN", body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
                 let sub = if !on { "Aus".to_string() } else { wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into()) };
                 let sub = text::ellipsize(&sub, t.typography.size_caption as f32 + 1.0, Weight::Medium, wf - 56.0);
                 text::draw(
@@ -342,7 +452,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                     &sub,
                     t.typography.size_caption as f32 + 1.0,
                     Weight::Medium,
-                    PAD + 46.0,
+                    x0 + 46.0,
                     y0 + 42.0,
                     t.color("text-secondary"),
                 );
@@ -351,11 +461,11 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let v = s.volume.as_ref().unwrap();
                 let c = mix(t.color("text-secondary"), t.color("text-primary"), hover.mute);
                 glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, v.muted);
-                slider(&mut pm, y0, if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" }, v.level.min(1.0), v.muted);
+                slider(&mut pm, y0, if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" }, v.level.min(1.0), v.muted, hover.volume);
             }
             Part::Brightness => {
                 glyph_sun(&mut pm, PAD + 11.0, track_y(y0), t.color("text-secondary"));
-                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), false);
+                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), false, hover.brightness);
             }
             Part::Battery => {
                 let b = s.battery.as_ref().unwrap();

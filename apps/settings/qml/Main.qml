@@ -68,14 +68,39 @@ Window {
                 Repeater {
                     model: win.pages
                     delegate: Rectangle {
+                        id: item
                         required property var modelData
                         required property int index
                         readonly property bool sel: win.page === index
+                        readonly property bool hov: ma.containsMouse
                         Layout.fillWidth: true
                         height: 36; radius: Theme.radiusMd
-                        color: sel ? Theme.colorStateSelected : (ma.containsMouse ? Theme.colorStateHover : "transparent")
+                        color: sel ? Theme.colorStateSelected : "transparent"
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                        // Hover (DESIGN.md, Bewegungsprinzipien): schwebt hoch und leicht nach
+                        // rechts, die Füllung wächst von links unten ein – schnell, dann langsam.
+                        transform: Translate {
+                            x: item.hov ? 3 : 0; y: item.hov ? -2 : 0
+                            Behavior on x { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Behavior on y { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                        }
+                        Rectangle { // Schatten unter dem schwebenden Eintrag
+                            z: -1; anchors.fill: parent; anchors.topMargin: 3; anchors.leftMargin: -1
+                            radius: parent.radius; color: Theme.colorBelly
+                            opacity: item.hov && !item.sel ? 0.35 : 0
+                            Behavior on opacity { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                        }
+                        Rectangle { // Füllung, wächst aus der Ecke links unten
+                            anchors.fill: parent; radius: parent.radius
+                            color: Theme.colorSheen
+                            border.width: 1; border.color: Theme.colorEdgeLightSoft
+                            transformOrigin: Item.BottomLeft
+                            scale: item.hov && !item.sel ? 1 : 0
+                            opacity: item.hov && !item.sel ? 0.8 : 0
+                            Behavior on scale { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                        }
                         Rectangle { // Glyph auf kleiner Glasplatte
                             id: chip
                             x: 8; anchors.verticalCenter: parent.verticalCenter

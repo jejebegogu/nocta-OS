@@ -7,6 +7,7 @@
 
 use crate::chrome::{self, Button, FrameKey, RimKey, TitlebarKey};
 use crate::glass::Scene;
+use nocta_design::motion::Anim;
 use nocta_design::tokens;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
@@ -59,6 +60,10 @@ pub struct WindowData {
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Knopf unter dem Zeiger (für Hover-Symbole).
     pub hover: Cell<Option<Button>>,
+    /// Hover-Animation je Knopf (Minimieren, Maximieren, Schließen): (Zoom, Füllung)
+    pub btn_anim: RefCell<[(Anim, Anim); 3]>,
+    /// Zuletzt gerasterte Hover-Pillen: Schlüssel (Zoom, Füllung, maximiert, Skalierung) und Puffer
+    btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 3]>,
     glass: RefCell<Option<GlassCache>>,
     rim: RefCell<Option<(RimKey, MemoryRenderBuffer)>>,
     frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
@@ -89,6 +94,8 @@ impl WindowData {
             last_frame_at: Cell::new(None),
             restore: Cell::new(None),
             hover: Cell::new(None),
+            btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 3]),
+            btn_buf: RefCell::new([None, None, None]),
             glass: RefCell::new(None),
             rim: RefCell::new(None),
             frame: RefCell::new(None),
@@ -207,7 +214,8 @@ where
         width: size.w,
         title: window_title(window),
         active,
-        hover: data.hover.get(),
+        // Hover zeichnet eine eigene, animierte Pille darüber (button_overlay)
+        hover: None,
         maximized,
         backdrop: crate::glass::hash(&raw),
         scale: k,
@@ -278,6 +286,27 @@ where
         let rad = chrome::window_radius(maximized) as i32;
         above.extend(element(renderer, (pos.x, pos.y + full_h - rad).into(), l, scale, "Ecke"));
         above.extend(element(renderer, (pos.x + size.w - rad, pos.y + full_h - rad).into(), r, scale, "Ecke"));
+    }
+    // Hover-Pillen der Knöpfe (Zoom + einlaufende Füllung) über der Titelleiste
+    {
+        let anims = data.btn_anim.borrow();
+        let mut bufs = data.btn_buf.borrow_mut();
+        for (i, b) in [Button::Minimize, Button::Maximize, Button::Close].into_iter().enumerate() {
+            let (zoom, fill) = (anims[i].0.value(), anims[i].1.value());
+            if zoom < 0.01 && fill < 0.01 {
+                bufs[i] = None;
+                continue;
+            }
+            let bk = ((zoom * 200.0).round() as i32, (fill * 200.0).round() as i32, maximized, k);
+            if bufs[i].as_ref().is_none_or(|(ok, _, _)| *ok != bk) {
+                let (px, sz, off) = chrome::button_overlay(b, maximized, zoom, fill, k);
+                bufs[i] = Some((bk, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, sz, k, Transform::Normal, None), off));
+            }
+            if let Some((_, buf, off)) = bufs[i].as_ref() {
+                let at = Point::from((pos.x + size.w + off.0, pos.y + off.1));
+                above.extend(element(renderer, at, buf, scale, "Knopf"));
+            }
+        }
     }
     above.extend(element(renderer, pos, &c.titlebar, scale, "Titelleiste"));
     let below: Vec<_> = element(renderer, content_loc - output_loc, &c.body, scale, "Glaskörper").into_iter().collect();

@@ -312,6 +312,14 @@ impl Nocta {
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
         }
+        // Hover-Pillen der Fensterknöpfe laufen noch
+        if self
+            .space
+            .elements()
+            .any(|w| crate::decorations::WindowData::get(w).btn_anim.borrow().iter().any(|(z, f)| !z.done() || !f.done()))
+        {
+            self.needs_redraw = true;
+        }
         // Schließen, das kein Bild abbekommen hat (z. B. auf keinem Ausgang sichtbar): jetzt senden
         for w in self.space.elements() {
             let d = crate::decorations::WindowData::get(w);

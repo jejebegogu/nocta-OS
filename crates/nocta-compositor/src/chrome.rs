@@ -180,6 +180,108 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
     }
 }
 
+/// Symbol eines Fensterknopfs mit Mittelpunkt (cx, cy) und halber Größe `s` (logisch).
+#[allow(clippy::too_many_arguments)]
+fn glyph(pm: &mut Pixmap, b: Button, maximized: bool, cx: f32, cy: f32, s: f32, color: Color, sym: &Stroke, tf: Transform) {
+    let mut pb = PathBuilder::new();
+    match b {
+        Button::Close => {
+            pb.move_to(cx - s, cy - s);
+            pb.line_to(cx + s, cy + s);
+            pb.move_to(cx + s, cy - s);
+            pb.line_to(cx - s, cy + s);
+        }
+        Button::Minimize => {
+            pb.move_to(cx - s, cy);
+            pb.line_to(cx + s, cy);
+        }
+        Button::Maximize if maximized => {
+            // „Wiederherstellen“: Pfeile nach innen
+            pb.move_to(cx - s, cy - 0.5);
+            pb.line_to(cx - 0.5, cy - 0.5);
+            pb.line_to(cx - 0.5, cy - s);
+            pb.move_to(cx + s, cy + 0.5);
+            pb.line_to(cx + 0.5, cy + 0.5);
+            pb.line_to(cx + 0.5, cy + s);
+        }
+        Button::Maximize => {
+            // „Maximieren“: zwei diagonale Ecken nach außen
+            pb.move_to(cx - s, cy - 0.5);
+            pb.line_to(cx - s, cy - s);
+            pb.line_to(cx - 0.5, cy - s);
+            pb.move_to(cx + s, cy + 0.5);
+            pb.line_to(cx + s, cy + s);
+            pb.line_to(cx + 0.5, cy + s);
+        }
+    }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(color), sym, tf, None);
+    }
+}
+
+/// Hover-Pille eines Fensterknopfs als eigenes Bild über der Titelleiste (DESIGN.md,
+/// Bewegungsprinzipien: Zoom + einlaufende Füllung). `zoom` 0…1 lässt die Pille aus 60 % auf
+/// 110 % wachsen (Kante und Symbol folgen), `fill` 0…1 füllt sie von unten nach oben mit Farbe.
+/// Liefert Pixel (ARGB, Gerätepixel), Größe und Versatz (logisch; x ab dem rechten Rand der
+/// Titelleiste, y ab ihrer Oberkante).
+pub fn button_overlay(b: Button, maximized: bool, zoom: f32, fill: f32, k: i32) -> (Vec<u8>, (i32, i32), (i32, i32)) {
+    let t = tokens();
+    let (segs, cy0, cy1) = capsule(1000);
+    let (_, x0, x1) = segs.iter().copied().find(|(sb, _, _)| *sb == b).unwrap();
+    const M: f32 = 4.0;
+    let (bw, bh) = (x1 - x0 + 2.0 * M, cy1 - cy0 + 2.0 * M);
+    let (w, h) = (bw.ceil() as i32, bh.ceil() as i32);
+    let (mut pm, tf) = canvas(w, h, k);
+    let (cx, cy) = (bw / 2.0, bh / 2.0);
+    let sc = 0.6 + 0.5 * zoom.clamp(0.0, 1.2);
+    let (pw, ph) = ((x1 - x0 - 2.0) * sc, (cy1 - cy0) * sc);
+    let pr = ph / 2.0;
+    let (px0, py0) = (cx - pw / 2.0, cy - ph / 2.0);
+    if let Some(pill) = rounded_rect(px0, py0, pw, ph, [pr; 4]) {
+        let (top, bottom) = match b {
+            Button::Close => (lighten(t.color("danger"), 0.15), darken(t.color("danger"), 0.06)),
+            _ => (with_alpha(t.color("sheen"), 0.9), t.color("state-hover")),
+        };
+        // Glaskörper der Pille (erscheint mit dem Zoom)
+        let a = zoom.clamp(0.0, 1.0);
+        pm.fill_path(
+            &pill,
+            &vgradient(py0, py0 + ph, with_alpha(t.color("sheen"), 0.35 * a), with_alpha(t.color("state-hover"), a)),
+            FillRule::Winding,
+            tf,
+            None,
+        );
+        // Farbe steigt von unten auf
+        let f = fill.clamp(0.0, 1.0);
+        if f > 0.0 {
+            let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+            if let Some(r) = tiny_skia::Rect::from_xywh(0.0, py0 + ph * (1.0 - f), bw, ph * f + 1.0) {
+                mask.fill_path(&PathBuilder::from_rect(r), FillRule::Winding, true, tf);
+            }
+            pm.fill_path(&pill, &vgradient(py0, py0 + ph, top, bottom), FillRule::Winding, tf, Some(&mask));
+        }
+        let mut stroke = Stroke::default();
+        stroke.width = 1.0;
+        if let Some(edge) = rounded_rect(px0 + 0.5, py0 + 0.5, pw - 1.0, ph - 1.0, [pr - 0.5; 4]) {
+            let e = with_alpha(t.color("edge-light"), a);
+            pm.stroke_path(&edge, &vgradient(py0, py0 + ph, e, with_alpha(e, 0.1)), &stroke, tf, None);
+        }
+    }
+    let mut sym = Stroke::default();
+    sym.width = 1.5;
+    sym.line_cap = tiny_skia::LineCap::Round;
+    sym.line_join = tiny_skia::LineJoin::Round;
+    let color = match b {
+        Button::Close if fill > 0.5 => t.color("text-on-danger"),
+        _ => t.color("text-primary"),
+    };
+    let gs = 3.5 * (1.0 + 0.14 * zoom.clamp(0.0, 1.2));
+    glyph(&mut pm, b, maximized, cx.round(), cy.round(), gs, with_alpha(color, zoom.clamp(0.0, 1.0)), &sym, tf);
+    // Versatz x relativ zum rechten Rand der Titelleiste (capsule hängt nur von ihm ab)
+    let off = ((x0 - M - 1000.0).floor() as i32, (cy0 - M).floor() as i32);
+    (to_argb8888(&pm), (w * k, h * k), off)
+}
+
 // ---- Gemeinsame Helfer ------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -376,40 +478,7 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
             _ if key.active => t.color("text-secondary"),
             _ => t.color("text-tertiary"),
         };
-        let mut pb = PathBuilder::new();
-        match b {
-            Button::Close => {
-                pb.move_to(cx - s, cy - s);
-                pb.line_to(cx + s, cy + s);
-                pb.move_to(cx + s, cy - s);
-                pb.line_to(cx - s, cy + s);
-            }
-            Button::Minimize => {
-                pb.move_to(cx - s, cy);
-                pb.line_to(cx + s, cy);
-            }
-            Button::Maximize if key.maximized => {
-                // „Wiederherstellen“: Pfeile nach innen
-                pb.move_to(cx - s, cy - 0.5);
-                pb.line_to(cx - 0.5, cy - 0.5);
-                pb.line_to(cx - 0.5, cy - s);
-                pb.move_to(cx + s, cy + 0.5);
-                pb.line_to(cx + 0.5, cy + 0.5);
-                pb.line_to(cx + 0.5, cy + s);
-            }
-            Button::Maximize => {
-                // „Maximieren“: zwei diagonale Ecken nach außen
-                pb.move_to(cx - s, cy - 0.5);
-                pb.line_to(cx - s, cy - s);
-                pb.line_to(cx - 0.5, cy - s);
-                pb.move_to(cx + s, cy + 0.5);
-                pb.line_to(cx + s, cy + s);
-                pb.line_to(cx + 0.5, cy + s);
-            }
-        }
-        if let Some(p) = pb.finish() {
-            pm.stroke_path(&p, &paint(color), &sym, tf, None);
-        }
+        glyph(&mut pm, b, key.maximized, cx, cy, s, color, &sym, tf);
     }
 
     // 5. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt

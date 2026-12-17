@@ -86,6 +86,32 @@ Rust `nocta_design::motion`):
 - **Wertänderungen** (Regler, Balken, Seitenwechsel): `ease-out`, Seiten gleiten 8–10 px hoch.
 - Animationen sind unterbrechbar (neues Ziel ab dem aktuellen Wert, kein Sprung).
 
+### Bewegungsprinzipien (verbindlich für jedes Element, auch neue)
+Nocta wirkt **verspielt und flüssig**. Diese Regeln gelten ohne Rückfrage für alles, was neu
+dazukommt; ein neues Element bekommt eine eigene Animation, die diesen Regeln folgt. Nichts
+springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren“).
+1. **Schnell rein, sanft abbremsen.** Reaktionen auf Hover und Klick starten sofort und steil
+   (`ease-out`) und laufen weich aus. Kurz halten (`hover`/`normal`), nie träge.
+2. **Schweben statt Aufhellen.** Hover hebt ein Element an: ein paar Pixel nach oben und leicht
+   zur Seite (Richtung Leserichtung, also nach rechts), mit etwas stärkerem Schatten. Bloßes
+   Aufhellen des Hintergrunds reicht nie allein.
+3. **Füllungen haben eine Richtung.** Farbe erscheint nicht schlagartig, sondern fließt ein:
+   von einer Ecke (z. B. links unten), vom Rand oder als wachsender Kreis/Halbkreis. Füllungen
+   dürfen langsamer sein als die Bewegung (`slow`), Einfliegen von außen darf beschleunigen
+   (`ease-accelerate`).
+4. **Dehnen (Stretch).** Was sich von A nach B bewegt (Schalterknopf, Regler, Indikatoren),
+   bewegt zuerst die führende Kante und zieht die hintere nach – das Element wird dabei
+   kurz länger. Wie stark, hängt vom Tempo ab (schneller gezogen = länger).
+5. **Zoomen.** Kleine Bedienelemente (Fensterknöpfe, Symbole) wachsen beim Hover dynamisch
+   (schnell, dann langsam), ihre Füllung läuft hinterher ein.
+6. **Rollende Zahlen.** Ändert sich eine Zahl, rollen die Ziffern wie bei einem Zahlenschloss:
+   die alte Ziffer wandert hinaus, wird dabei gestaucht und dunkler, die neue rollt nach.
+7. **Echtes Licht.** Effekte, die mit Wasser oder Glas spielen (Tropfen, Wellen, Glas),
+   brechen den echten Hintergrund (Verzerrung, Brechung, Glanz) statt nur eine Fläche
+   darüberzulegen.
+8. **Federn beim Ankommen.** Was öffnet oder einrastet, darf leicht überschießen (`ease-spring`).
+9. **Alles unterbrechbar**, Werte nur aus `[motion]`; Zeitlupe zum Prüfen mit `NOCTA_ANIM_SLOW`.
+
 ## Komponenten (Zustände: normal, hover, pressed, focus, disabled, selected)
 - **Button primär:** `accent` Grund, `text-on-accent`, Radius `md`, Höhe 32, Padding x `lg`.
 - **Button sekundär:** `state-hover`-Grund auf `surface`, Text `text-primary`.

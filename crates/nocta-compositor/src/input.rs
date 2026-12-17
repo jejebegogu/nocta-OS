@@ -193,6 +193,20 @@ impl Nocta {
             if d.hover.get() != want {
                 d.hover.set(want);
                 changed = true;
+                // Zoom schnell, dann langsam; die Farbe läuft langsamer hinterher (DESIGN.md)
+                let m = &nocta_design::tokens().motion;
+                let mut a = d.btn_anim.borrow_mut();
+                for (i, b) in
+                    [crate::chrome::Button::Minimize, crate::chrome::Button::Maximize, crate::chrome::Button::Close].into_iter().enumerate()
+                {
+                    if want == Some(b) {
+                        a[i].0.retarget(1.0, m.normal, m.ease_out);
+                        a[i].1.retarget(1.0, m.slow + m.normal, m.ease_out);
+                    } else {
+                        a[i].0.retarget(0.0, m.close, m.ease_standard);
+                        a[i].1.retarget(0.0, m.hover, m.ease_out);
+                    }
+                }
             }
         }
         if changed {

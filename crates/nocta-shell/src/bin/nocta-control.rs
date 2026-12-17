@@ -44,6 +44,9 @@ struct Control {
     /// Hover füllt sich schnell (Feder) und klingt weich aus
     wifi_anim: Anim,
     mute_anim: Anim,
+    wifi_fill: Anim,
+    /// Regler: Dehnung (je nach Zieh-Tempo) und rollende Zahl, je [Lautstärke, Helligkeit]
+    sliders: [SliderAnim; 2],
     frame_pending: bool,
     qh: QueueHandle<Control>,
     dragging: Option<Hit>,
@@ -51,6 +54,61 @@ struct Control {
     configured: bool,
     had_focus: bool,
     exit: bool,
+}
+
+/// Bewegungszustand eines Reglers
+struct SliderAnim {
+    stretch: Anim,
+    last: Option<(std::time::Instant, f32)>,
+    shown: Option<u32>,
+    roll: Option<(u32, Anim)>,
+}
+
+impl Default for SliderAnim {
+    fn default() -> Self {
+        SliderAnim { stretch: Anim::still(0.0), last: None, shown: None, roll: None }
+    }
+}
+
+impl SliderAnim {
+    /// Neuer Wert beim Ziehen: Dehnung folgt dem Tempo (Pegel je Sekunde)
+    fn dragged(&mut self, level: f32) {
+        let now = std::time::Instant::now();
+        if let Some((t, l)) = self.last {
+            let dt = now.duration_since(t).as_secs_f32().max(0.004);
+            let v = (level - l) / dt;
+            let m = &nocta_design::tokens().motion;
+            self.stretch = Anim::new(self.stretch.value(), (v / 2.5).clamp(-1.0, 1.0), m.press, m.ease_out);
+        }
+        self.last = Some((now, level));
+    }
+
+    fn released(&mut self) {
+        self.last = None;
+    }
+
+    /// Werte für dieses Bild; true, solange etwas läuft
+    fn frame(&mut self, level: f32) -> (control::SliderMotion, bool) {
+        let m = &nocta_design::tokens().motion;
+        // Dehnung federt zurück, sobald das Tempo-Ziel erreicht ist
+        if self.stretch.done() && self.stretch.to.abs() > 0.01 {
+            self.stretch.retarget(0.0, m.open, m.ease_spring);
+        }
+        let pct = (level * 100.0).round() as u32;
+        match self.shown {
+            Some(old) if old != pct => {
+                // Wert springt weiter, während noch gerollt wird: ab dem bisher gezeigten Wert
+                self.roll = Some((old, Anim::new(0.0, 1.0, m.normal, m.ease_out)));
+            }
+            _ => {}
+        }
+        self.shown = Some(pct);
+        if self.roll.as_ref().is_some_and(|(_, a)| a.done()) {
+            self.roll = None;
+        }
+        let motion = control::SliderMotion { stretch: self.stretch.value(), roll: self.roll.as_ref().map(|(o, a)| (*o, a.value())) };
+        (motion, !self.stretch.done() || self.stretch.to.abs() > 0.01 || self.roll.is_some())
+    }
 }
 
 impl Control {
@@ -75,17 +133,34 @@ impl Control {
         let (wifi_on, mute_on) = (matches!(self.hover, Some(Hit::Wifi)), matches!(self.hover, Some(Hit::Mute)));
         let pick = |on: bool| if on { (m.hover, m.ease_out) } else { (m.normal, m.ease_out) };
         let (d, c) = pick(wifi_on);
-        self.wifi_anim.retarget(target(wifi_on), d, c);
+        self.wifi_anim.retarget(target(wifi_on), if wifi_on { m.normal } else { d }, c);
+        // Farbe fliegt erst langsam, dann schnell ein; beim Verlassen weich zurück
+        if wifi_on {
+            self.wifi_fill.retarget(1.0, m.slow, m.ease_accelerate);
+        } else {
+            self.wifi_fill.retarget(0.0, m.normal, m.ease_out);
+        }
         let (d, c) = pick(mute_on);
         self.mute_anim.retarget(target(mute_on), d, c);
-        let amount = control::HoverAmount { wifi: self.wifi_anim.value(), mute: self.mute_anim.value() };
+        let vol = self.state.volume.as_ref().map(|v| v.level.min(1.0)).unwrap_or(0.0);
+        let bri = self.state.brightness.unwrap_or(0.0);
+        let (vm, va) = self.sliders[0].frame(vol);
+        let (bm, ba) = self.sliders[1].frame(bri);
+        let amount = control::HoverAmount {
+            wifi: self.wifi_anim.value(),
+            mute: self.mute_anim.value(),
+            wifi_fill: self.wifi_fill.value(),
+            volume: vm,
+            brightness: bm,
+        };
+        let animating = !self.wifi_anim.done() || !self.mute_anim.done() || !self.wifi_fill.done() || va || ba;
         let px = control::render(&self.state, amount);
         let (w, h) = (self.size.0 as i32, self.size.1 as i32);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = self.layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
-        if (!self.wifi_anim.done() || !self.mute_anim.done()) && !self.frame_pending {
+        if animating && !self.frame_pending {
             s.frame(&self.qh, s.clone()); // weiterzeichnen, solange der Hover sich füllt
             self.frame_pending = true;
         }
@@ -99,12 +174,14 @@ impl Control {
             Hit::Wifi if release => control::set_wifi(!self.state.wifi.as_ref().is_some_and(|w| w.enabled)),
             Hit::Mute if release => control::toggle_mute(),
             Hit::Volume(v) => {
+                self.sliders[0].dragged(v);
                 if let Some(vol) = &mut self.state.volume {
                     vol.level = v; // sofort zeigen, Backend folgt
                 }
                 control::set_volume(v)
             }
             Hit::Brightness(v) => {
+                self.sliders[1].dragged(v);
                 self.state.brightness = Some(v);
                 control::set_brightness(v)
             }
@@ -114,6 +191,7 @@ impl Control {
             eprintln!("nocta-control: Einstellung {h:?} fehlgeschlagen");
         }
         if release {
+            self.sliders.iter_mut().for_each(SliderAnim::released);
             self.state = control::read();
         }
         self.draw();
@@ -153,6 +231,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hover: None,
         wifi_anim: Anim::still(0.0),
         mute_anim: Anim::still(0.0),
+        wifi_fill: Anim::still(0.0),
+        sliders: Default::default(),
         frame_pending: false,
         qh: qh.clone(),
         dragging: None,
