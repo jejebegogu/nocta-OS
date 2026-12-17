@@ -373,9 +373,14 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     progress("copy", 75, "System kopiert");
 
     progress("configure", 78, "Richte das System ein");
-    for d in ["dev", "proc", "sys", "run"] {
+    // /dev, /proc, /sys für die chroot; rslave, damit Aushängen nicht ins laufende System
+    // zurückwirkt. /run bekommt ein frisches tmpfs: ein rbind von /run enthielte das Ziel selbst
+    // (/run/nocta-install/target) und ließe sich nicht mehr aushängen (VM-Test e1cb5c8).
+    for d in ["dev", "proc", "sys"] {
         r.run("mount", &["--rbind", &format!("/{d}"), &format!("{TARGET}/{d}")], None)?;
+        r.run("mount", &["--make-rslave", &format!("{TARGET}/{d}")], None)?;
     }
+    r.run("mount", &["-t", "tmpfs", "tmpfs", &format!("{TARGET}/run")], None)?;
     let root_uuid = r.run("blkid", &["-s", "UUID", "-o", "value", &root], None)?.trim().to_string();
     let esp_uuid = r.run("blkid", &["-s", "UUID", "-o", "value", &esp], None)?.trim().to_string();
     let (root_uuid, esp_uuid) = if r.dry { ("ROOT-UUID".to_string(), "ESP-UUID".to_string()) } else { (root_uuid, esp_uuid) };
@@ -431,7 +436,11 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
 
     progress("bootloader", 97, "Hänge die Platte aus");
     r.run("sync", &[], None)?;
-    r.run("umount", &["-R", TARGET], None)?;
+    if r.run("umount", &["-R", TARGET], None).is_err() {
+        // Ein Prozess hält noch etwas unter /dev oder /sys offen: verzögert aushängen. Die Daten
+        // sind nach sync geschrieben; das Btrfs selbst wird ausgehängt, sobald nichts mehr offen ist.
+        r.run("umount", &["-R", "-l", TARGET], None)?;
+    }
     progress("done", 100, "Installation abgeschlossen");
     Ok(())
 }
