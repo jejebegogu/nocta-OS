@@ -16,6 +16,7 @@ mod layers;
 mod render;
 mod screenshot;
 mod state;
+mod wallpaper;
 mod winit;
 
 use smithay::reexports::calloop::EventLoop;

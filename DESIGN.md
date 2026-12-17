@@ -5,10 +5,30 @@ Wer eine Oberfläche baut, nutzt ausschließlich Tokens – keine frei erfundene
 Radien oder Zeiten.
 
 ## Leitidee
-*Ruhig, dunkel, präzise.* Inhalte stehen im Vordergrund, Chrome tritt zurück. Tiefe entsteht
-durch Licht (Schatten, Blur, feine 1-px-Kanten in 8 % Weiß), nicht durch Linien und Rahmen.
-Inspiration: die Material-Ruhe von macOS und die Glas-Optik von Deepin – aber mit eigener
-Geometrie (rechts angeordnete Fenster-Knöpfe, eigene Dock-Form, eigenes Indigo-Akzentschema).
+*Ruhig, dunkel, präzise – und mit echter Tiefe.* Inhalte stehen im Vordergrund, Chrome tritt
+zurück, aber nichts wirkt wie flach auf den Bildschirm geklebt. Eigene Geometrie und eigene
+Formensprache; Nocta soll auf den ersten Blick **nicht** wie GNOME (flache Flächen, zentrierter
+Titel, runde Einzelknöpfe) aussehen.
+
+## Grundprinzip: Tiefe statt Fläche („Nocta Glass“)
+Jede erhabene Fläche wird so gezeichnet, als läge sie physisch über der darunter, mit
+Licht von oben. Abgerundete Ecken allein reichen nicht. Pflichtbestandteile:
+
+1. **Lichtverlauf statt Flachfarbe:** Flächen sind oben heller als unten (gewölbte Platte).
+2. **Lichtkante oben** (`edge-light`, darunter weich `edge-light-soft`), die nach unten ausblendet.
+3. **Dunkle Außenkante** (`edge-dark`) als Bevel – trennt die Fläche vom Grund.
+4. **Zwei Schattenebenen:** kurzer, dichter Kontaktschatten (`shadow.window-contact`) plus
+   weiter, weicher Raumschatten (`shadow.window-active`/`-inactive`). Inaktive Fenster
+   „sinken“ (kleinerer Schatten, mehr Tönung).
+5. **Glas:** Titelleisten zeigen den weichgezeichneten Hintergrund, getönt mit
+   `window.glass-tint`. Aktuell ist die Quelle das Hintergrundbild; echter Blur über
+   Fensterinhalte folgt mit dem GPU-Pfad (KI-COMP-003).
+6. **Räumlicher Hintergrund:** Standard-Wallpaper „Nocta Aurora“ (`[wallpaper]`): Lichtfelder
+   auf dunklem Grund plus Vignette, damit die Bildmitte nach vorn tritt.
+7. **Glanz** (`sheen`) im oberen Drittel kleiner, erhabener Bedienelemente.
+
+Tests sichern das ab (z. B. „oben heller als unten“, „Hintergrund scheint durch“,
+„Schatten nimmt weich ab“ in `crates/nocta-compositor/src/chrome.rs`).
 
 ## Farben
 - Dunkle, leicht blau-kühle Grundtöne (`background`, `surface*`). Kein reines Schwarz
@@ -63,8 +83,12 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
 - **Schalter:** Spur 36×20, Knopf 16; an = `accent`.
 - **Menü:** `surface-raised`, Radius `md`+2, Einträge 28 px hoch, Hover = `state-hover`.
 - **Dialog:** max. 480 px breit, Titel `size-title`, Aktionen rechts unten, primäre Aktion außen rechts.
-- **Fensterdekoration:** Titel zentriert `text-secondary` (aktiv: `text-primary`),
-  Knöpfe rechts: Minimieren, Maximieren, Schließen als 13-px-Kreise, Symbol erscheint bei Hover.
+- **Fensterdekoration:** Glas-Titelleiste (`window.titlebar-height`) nach den Tiefe-Regeln.
+  Titel **linksbündig**, aktives Fenster mit leuchtendem `accent`-Punkt davor.
+  Rechts eine **erhabene Steuerkapsel** (Segmente `window.control-width` × `window.control-height`,
+  voll gerundet, mit Kontaktschatten, Glanz und Rille zwischen den Segmenten); Symbole sind
+  immer sichtbar. Hover: Schließen glänzend `danger` mit weißem ×, Maximieren `accent`.
+  Minimieren folgt mit Dock/Taskleiste (KI-COMP-002).
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

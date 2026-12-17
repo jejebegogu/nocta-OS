@@ -1,7 +1,7 @@
 //! Server-Side-Decorations: Titelleiste und Rahmen im Nocta-Design.
 //!
-//! Titelleiste mit abgerundeten oberen Ecken, Titel und Knöpfen, darunter weicher Schatten und
-//! 1-px-Kontur – alles aus Design-Tokens (siehe chrome.rs). Abrunden der unteren Inhaltsecken
+//! Glas-Titelleiste (Hintergrund scheint weichgezeichnet durch), erhabene Steuerkapsel,
+//! zweilagiger Schatten und Bevel-Kanten – alles aus Design-Tokens (siehe chrome.rs). Abrunden der unteren Inhaltsecken
 //! braucht Clipping im GPU-Renderer (KNOWN_ISSUES KI-COMP-001).
 
 use crate::chrome::{self, Button, FrameKey, TitlebarKey};
@@ -83,6 +83,7 @@ pub fn elements<R>(
     output_loc: Point<i32, Logical>,
     scale: f64,
     active: bool,
+    wallpaper: Option<&crate::wallpaper::Wallpaper>,
 ) -> (Vec<MemoryRenderBufferRenderElement<R>>, Vec<MemoryRenderBufferRenderElement<R>>)
 where
     R: Renderer + ImportMem,
@@ -98,10 +99,12 @@ where
     let scale_s = Scale::from(scale);
 
     // Titelleiste (gecacht)
-    let key = TitlebarKey { width: size.w, title: window_title(window), active, hover: data.hover.get(), maximized };
+    let pos = tb.loc - output_loc;
+    let key = TitlebarKey { width: size.w, title: window_title(window), active, hover: data.hover.get(), maximized, pos: (pos.x, pos.y) };
     let mut cache = data.titlebar.borrow_mut();
     if cache.as_ref().is_none_or(|(k, _)| *k != key) {
-        let px = chrome::titlebar(&key);
+        let backdrop = wallpaper.map(|wp| wp.frosted_crop(pos.x, pos.y, size.w, tb.size.h, (tokens().blur.radius_window / 3) as i32));
+        let px = chrome::titlebar(&key, backdrop.as_deref());
         let buf = MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, tb.size.h), 1, Transform::Normal, None);
         *cache = Some((key, buf));
     }

@@ -42,6 +42,9 @@ pub struct Nocta {
     pub needs_redraw: bool,
     /// Zähler für die Kaskadenplatzierung neuer Fenster.
     pub cascade: i32,
+    /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
+    pub wallpaper:
+        std::cell::RefCell<Option<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -100,6 +103,7 @@ impl Nocta {
             backend: Backend::None,
             needs_redraw: true,
             cascade: 0,
+            wallpaper: Default::default(),
             compositor_state,
             xdg_shell_state,
             xdg_decoration_state,

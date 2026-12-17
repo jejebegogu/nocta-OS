@@ -34,6 +34,11 @@ state-hover       = "#FFFFFF0D"
 state-pressed     = "#FFFFFF1A"
 state-selected    = "#7C8CFF33"
 focus-ring        = "#7C8CFFB3"
+# Tiefe (DESIGN.md „Tiefe statt Fläche“)
+edge-light        = "#FFFFFF26" # Lichtkante oben an erhabenen Flächen
+edge-light-soft   = "#FFFFFF0D" # zweite, weiche Lichtkante
+edge-dark         = "#000000A6" # dunkle Außenkante (Bevel unten/außen)
+sheen             = "#FFFFFF14" # Glanz im oberen Drittel von Knöpfen
 
 [radius]
 xs = 4
@@ -69,7 +74,8 @@ line-height     = 1.4
 
 [shadow]
 # offset-y, blur, Farbe
-window-active   = { y = 16, blur = 48, color = "#00000099" }
+window-active   = { y = 22, blur = 56, color = "#000000B3" }
+window-contact  = { y = 2,  blur = 6,  color = "#00000080" }
 window-inactive = { y = 8,  blur = 28, color = "#00000066" }
 popover         = { y = 8,  blur = 24, color = "#00000080" }
 
@@ -95,8 +101,17 @@ spring-damping   = 32.0
 [window]
 titlebar-height = 38
 border-width    = 1
-control-size    = 13   # Fenster-Knöpfe (Kreise), rechts angeordnet
+control-width   = 30   # Segment eines Knopfs in der Steuerkapsel (rechts)
+control-height  = 24   # Höhe der Steuerkapsel
+glass-tint      = 0.72 # Deckkraft der Flächenfarbe über dem Glas (aktiv); inaktiv +0.13
 resize-margin   = 6
+
+[wallpaper]
+# Prozedurales Standard-Hintergrundbild „Nocta Aurora“: weiche Lichtfelder auf background.
+# x, y relativ (0..1), radius relativ zur Bilddiagonale, alpha 0..1
+glow-1 = { x = 0.16, y = 0.20, radius = 0.55, alpha = 0.55, color = "#5B6CFF" }
+glow-2 = { x = 0.88, y = 0.28, radius = 0.48, alpha = 0.42, color = "#9A5CFF" }
+glow-3 = { x = 0.62, y = 1.00, radius = 0.55, alpha = 0.30, color = "#1FB5A8" }
 
 [dock]
 icon-size   = 48

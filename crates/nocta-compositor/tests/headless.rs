@@ -263,12 +263,18 @@ fn window_is_placed_decorated_and_rendered() {
     // Fensterinhalt ist rot
     assert_eq!(pixel(shot, x + 10, y + 10), [255, 0, 0, 255]);
     assert_eq!(pixel(shot, x + W as u32 - 1, y + H as u32 - 1), [255, 0, 0, 255]);
-    // Titelleiste (aktiv) in surface-raised, darüber nichts Rotes
+    // Titelleiste (aktiv): Glas in surface-raised-Tönung (Hintergrund scheint leicht durch),
+    // mittig ohne Text – Toleranz, weil Glas und Lichtverlauf den Ton variieren.
     let [r_, g, b] = hex_rgb("surface-raised");
-    assert_eq!(pixel(shot, x + 20, y - tb / 2), [r_, g, b, 255]);
-    // Desktop-Hintergrund außerhalb
-    let [r_, g, b] = hex_rgb("background");
-    assert_eq!(pixel(shot, 2, 2), [r_, g, b, 255]);
+    let p = pixel(shot, x + W as u32 / 2, y - tb / 2);
+    let near = |a: u8, b: u8| (a as i32 - b as i32).abs() <= 40;
+    assert!(p[3] == 255 && near(p[0], r_) && near(p[1], g) && near(p[2], b), "Titelleiste {p:?} vs {:?}", [r_, g, b]);
+    // Desktop: Aurora-Hintergrund, in der Ecke durch die Vignette dunkel und deckend
+    let p = pixel(shot, 2, 597);
+    assert!(p[3] == 255 && (p[0] as u32 + p[1] as u32 + p[2] as u32) < 160, "Ecke {p:?}");
+    // … aber nicht einfarbig: Lichtfeld oben links ist heller als die Ecke unten links
+    let glow = pixel(shot, 130, 120);
+    assert!(glow[0] as u32 + glow[1] as u32 + glow[2] as u32 > p[0] as u32 + p[1] as u32 + p[2] as u32 + 30, "{glow:?} vs {p:?}");
 }
 
 #[test]
@@ -379,9 +385,10 @@ fn button_pos(win: &serde_json::Value, idx: usize) -> (f64, f64) {
     let t = nocta_design::tokens();
     let (x, y) = xy(win);
     let w = win["width"].as_f64().unwrap();
-    let size = t.window.control_size as f64;
-    let right = w - t.spacing("md") as f64 - size / 2.0;
-    let cx = if idx == 1 { right } else { right - size - t.spacing("sm") as f64 };
+    // Steuerkapsel rechts: [Maximieren | Schließen], je control-width breit, Abstand spacing.sm
+    let cw = t.window.control_width as f64;
+    let right = w - t.spacing("sm") as f64;
+    let cx = if idx == 1 { right - cw / 2.0 } else { right - 1.5 * cw };
     let h = t.window.titlebar_height as f64;
     (x as f64 + cx, y as f64 - h + h / 2.0)
 }

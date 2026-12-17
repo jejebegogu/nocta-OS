@@ -32,5 +32,6 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   beschnitten (braucht Shader-Clipping im GLES-Renderer). Titelleiste, Schatten und Kontur sind rund.
 - **KI-COMP-002** · Kein Minimieren-Knopf: Minimieren ist erst sinnvoll, wenn das Dock (M3) Fenster
   wiederherstellen kann. Bewusst weggelassen statt Attrappe.
-- **KI-COMP-003** · Kein Blur hinter Fenstern/Panels: braucht GLES-Renderpfad (M2).
+- **KI-COMP-003** · Kein echter Blur hinter Fenstern/Panels: das Glas der Titelleisten zeigt derzeit nur das weichgezeichnete *Hintergrundbild*, nicht darunterliegende Fenster. Echter Blur braucht den GLES-Renderpfad (M2). Terminal (foot) deshalb vorerst deckend.
+- **KI-COMP-005** · Glas-Titelleiste wird beim Verschieben pro Position neu weichgezeichnet (CPU). Bei großen Fenstern auf schwacher Hardware spürbar; verschwindet mit GPU-Blur (M2).
 - **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.

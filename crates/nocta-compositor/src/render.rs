@@ -2,13 +2,14 @@
 
 use crate::decorations;
 use crate::state::Nocta;
-use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
 use smithay::backend::renderer::{ImportAll, ImportMem, Renderer};
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
-use smithay::utils::Scale;
+use smithay::utils::{Scale, Transform};
 
 smithay::backend::renderer::element::render_elements! {
     pub NoctaElement<R> where R: ImportAll + ImportMem;
@@ -16,7 +17,7 @@ smithay::backend::renderer::element::render_elements! {
     Memory = MemoryRenderBufferRenderElement<R>,
 }
 
-/// Hintergrundfarbe des Desktops (bis ein Hintergrundbild-Client existiert).
+/// Löschfarbe unter dem Hintergrundbild.
 pub fn clear_color() -> [f32; 4] {
     decorations::opaque("background")
 }
@@ -31,6 +32,18 @@ where
         return Vec::new();
     };
     let scale = output.current_scale().fractional_scale();
+    // Hintergrundbild für die Ausgangsgröße bereitstellen (einmalig erzeugt, dann gecacht).
+    let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+    {
+        let mut wp = state.wallpaper.borrow_mut();
+        if wp.as_ref().is_none_or(|(w, _)| (w.width, w.height) != (phys.w, phys.h)) {
+            let w = crate::wallpaper::generate(phys.w, phys.h);
+            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
+            *wp = Some((w, buf));
+        }
+    }
+    let wp_guard = state.wallpaper.borrow();
+    let wallpaper = wp_guard.as_ref().map(|(w, _)| w);
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
     let mut out = Vec::new();
     use smithay::desktop::layer_map_for_output;
@@ -77,12 +90,18 @@ where
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
         out.extend(elems.into_iter().map(NoctaElement::Surface));
         let active = focused.as_ref() == Some(surface);
-        let (above, below) = decorations::elements(renderer, window, loc, out_geo.loc, scale, active);
+        let (above, below) = decorations::elements(renderer, window, loc, out_geo.loc, scale, active, wallpaper);
         // Reihenfolge: Popups, Inhalt, Titelleiste, Schatten (oberstes zuerst).
         out.extend(above.into_iter().map(NoctaElement::Memory));
         out.extend(below.into_iter().map(NoctaElement::Memory));
     }
     out.extend(layer_elems(renderer, &[Layer::Bottom, Layer::Background]));
+    if let Some((_, buf)) = wp_guard.as_ref() {
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), buf, None, None, None, Kind::Unspecified) {
+            Ok(e) => out.push(NoctaElement::Memory(e)),
+            Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
+        }
+    }
     out
 }
 

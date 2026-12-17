@@ -132,8 +132,19 @@ pub struct Motion {
 pub struct Window {
     pub titlebar_height: u32,
     pub border_width: u32,
-    pub control_size: u32,
+    pub control_width: u32,
+    pub control_height: u32,
+    pub glass_tint: f32,
     pub resize_margin: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Glow {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub alpha: f32,
+    pub color: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -161,6 +172,7 @@ struct RawTokens {
     blur: Blur,
     motion: Motion,
     window: Window,
+    wallpaper: BTreeMap<String, Glow>,
     dock: Dock,
     panel: Panel,
 }
@@ -176,6 +188,8 @@ pub struct Tokens {
     pub blur: Blur,
     pub motion: Motion,
     pub window: Window,
+    /// Lichtfelder des Standard-Hintergrunds mit geparster Farbe.
+    pub wallpaper: Vec<(Glow, Color)>,
     pub dock: Dock,
     pub panel: Panel,
 }
@@ -223,6 +237,11 @@ impl Tokens {
             let c = Color::parse(&s.color).map_err(|e| TokenError(format!("shadow.{k}: {e}")))?;
             shadows.insert(k, (s, c));
         }
+        let mut wallpaper = Vec::new();
+        for (k, g) in raw.wallpaper {
+            let c = Color::parse(&g.color).map_err(|e| TokenError(format!("wallpaper.{k}: {e}")))?;
+            wallpaper.push((g, c));
+        }
         let t = Tokens {
             colors,
             radius: raw.radius,
@@ -232,6 +251,7 @@ impl Tokens {
             blur: raw.blur,
             motion: raw.motion,
             window: raw.window,
+            wallpaper,
             dock: raw.dock,
             panel: raw.panel,
         };
@@ -272,6 +292,9 @@ impl Tokens {
             if !(0.0..=1.0).contains(&c[0]) || !(0.0..=1.0).contains(&c[2]) {
                 return Err(TokenError(format!("motion.{name}: x-Kontrollpunkte müssen in [0,1] liegen")));
             }
+        }
+        if !(0.0..=1.0).contains(&self.window.glass_tint) {
+            return Err(TokenError("window.glass-tint muss in [0,1] liegen".into()));
         }
         Ok(())
     }
