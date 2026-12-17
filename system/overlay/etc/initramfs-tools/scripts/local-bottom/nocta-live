@@ -7,7 +7,9 @@ PREREQ=""
 prereqs() { echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0 ;; esac
 
-grep -qw nocta.live /proc/cmdline || exit 0
+# Kein grep/sed: das initramfs hat nur klibc-Werkzeuge (kein busybox)
+read -r cmdline < /proc/cmdline
+case " $cmdline " in *" nocta.live "*) ;; *) exit 0 ;; esac
 . /scripts/functions
 log_begin_msg "Nocta Live-Modus: Overlay im Arbeitsspeicher"
 modprobe overlay
@@ -24,8 +26,10 @@ if ! mount -t overlay -o lowerdir=/run/nocta-live,upperdir=/run/nocta-overlay/up
     exit 1
 fi
 # /home und /.snapshots nicht vom Medium einhängen (Live-Benutzer bekommt ein frisches Zuhause)
-grep -v 'LABEL=nocta-root' "${rootmnt}/etc/fstab" > /run/nocta-overlay/fstab
+while IFS= read -r line; do
+    case "$line" in *LABEL=nocta-root*) ;; *) printf '%s\n' "$line" ;; esac
+done < "${rootmnt}/etc/fstab" > /run/nocta-overlay/fstab
 cat /run/nocta-overlay/fstab > "${rootmnt}/etc/fstab"
-rm -f /run/nocta-overlay/fstab
+: > /run/nocta-overlay/fstab
 log_end_msg
 exit 0

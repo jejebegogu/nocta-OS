@@ -82,6 +82,10 @@ if mountpoint -q /run/nocta-live; then
 fi
 case "$(live_slot)" in
 NOCTALIVE*) ;;
+NOCTATRY*)
+    # Live-Start versucht, aber kein Ergebnis: nicht erneut versuchen (sonst Neustartschleife)
+    log "NOCTA-DRM-LOG: live: Live-Start lieferte kein Ergebnis (/run/nocta-live fehlte?)"
+    ;;
 *)
     if [ -b "$XFER" ] && [ -d /sys/firmware/efi/efivars ]; then
         var=/sys/firmware/efi/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
@@ -91,6 +95,7 @@ NOCTALIVE*) ;;
             dd if=/run/oneshot.bin of="$var" bs=4096 status=none
         fi
         if [ -e "$var" ]; then
+            { printf 'NOCTATRY\n'; head -c 512 /dev/zero; } | head -c 512 | dd of="$XFER" bs=1M seek=128 conv=fsync status=none
             log "NOCTA-DRM-LOG: live: Einmal-Eintrag gesetzt, Neustart in den Live-Modus"
             systemctl reboot
             exit 0
