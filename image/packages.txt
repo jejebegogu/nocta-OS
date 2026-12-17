@@ -25,6 +25,11 @@ seatd
 libxkbcommon0
 libpixman-1-0
 xwayland
+# Audio und Helligkeit (Kontrollzentrum: wpctl, brightnessctl)
+pipewire
+pipewire-pulse
+wireplumber
+brightnessctl
 # Shell und Terminal (D-013)
 fish
 foot

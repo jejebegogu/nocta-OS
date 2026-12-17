@@ -68,6 +68,18 @@ drm_check() {
         log "NOCTA-DRM-LOG: launcher offen=$l_open"
         log "NOCTA-DRM-LOG: launcher zu=$l_closed"
     fi
+    # Kontrollzentrum: per IPC umschalten, muss als Layer bei y=46 erscheinen, danach wieder zu
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"toggle","name":"nocta-control"}' >/dev/null 2>&1
+    sleep 3
+    c_open=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"layers"}' 2>/dev/null)
+    if echo "$c_open" | grep -o '{[^}]*"namespace":"nocta-control"[^}]*}' | grep -q '"y":46'; then
+        msg="$msg control=ok"
+    else
+        log "NOCTA-DRM-LOG: control layers=$c_open"
+        tail -n 10 /run/nocta-control.log 2>/dev/null | sed 's/^/NOCTA-DRM-LOG: control: /' > /dev/ttyS0 2>/dev/null
+    fi
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"toggle","name":"nocta-control"}' >/dev/null 2>&1
+    sleep 1
     # Bildschirmfoto aus dem DRM-Pfad: auf die Transferplatte des Tests (Seriennummer noctaxfer).
     # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
     # Format: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
