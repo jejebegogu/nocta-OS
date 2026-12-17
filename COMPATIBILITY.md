@@ -16,7 +16,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | PE32 (32 Bit) | ❌ nicht unterstützt (bewusst später; braucht 32-Bit-Umgebung) |
 | DLLs aus dem Programmordner | ❌ geplant (W3) |
 | .NET-Programme | ❌ erfordert eigene CLR oder .NET-Runtime – Forschungsfrage |
-| GUI (user32/gdi32) | 🟡 eigene Fenster als Wayland-Fenster im Nocta-Compositor: Fensterklassen, Nachrichtenschleife, Maus, Tastatur, Zeitgeber, Zeichnen mit GDI (Flächen, Linien, Ellipsen, Text, Bitmaps). Noch keine Standard-Steuerelemente (Button, Edit …), Menüs, Dialoge, MessageBox (KI-PE-009) |
+| GUI (user32/gdi32) | 🟡 eigene Fenster als Wayland-Fenster im Nocta-Compositor: Fensterklassen, Nachrichtenschleife, Maus, Tastatur, Zeitgeber, Zeichnen mit GDI (Flächen, Linien, Ellipsen, Text, Bitmaps). Eingebaute Steuerelemente BUTTON/EDIT/STATIC und MessageBox laufen; noch keine Listen, Menüs, Dialogressourcen (KI-PE-009) |
 | MSVC-gebaute Programme (ucrtbase/vcruntime140) | 🟡 UCRT-Start und Konsolen-I/O laufen (geprüft mit UCRT-Programmen aus mingw-w64 und einem MSVC-artigen Startcode); echte MSVC-Binärdateien noch nicht getestet, C++-Ausnahmen fehlen (W5) |
 
 ### Getestete Programme
@@ -38,6 +38,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/msvc_eh.cpp` | C++ im **MSVC-ABI** (clang `x86_64-pc-windows-msvc`, lld-link, ohne CRT): throw/catch über Frames mit Destruktoren, Basisklassen-Referenz, catch per Wert mit Kopierkonstruktor, catch(...), `throw;` 200 Ausnahmen in Folge | ✅ | dito | 2026-12-17 |
 | `tests/pe/unhandled.c` | unbehandelte Zugriffsverletzung: Meldung + Exitcode; `SetUnhandledExceptionFilter` | ✅ | dito | 2026-12-17 |
 | `tests/pe/gui.c` (mingw, `-mwindows`) | Win32-Fensterprogramm im headless Nocta-Compositor: RegisterClassW/CreateWindowExW, Titel und app_id, Größe aus Fensterrahmen, WM_PAINT mit FillRect/Rectangle/TextOutW (Pixel im Bildschirmfoto geprüft), Linksklick mit Client-Koordinaten, InvalidateRect → Neuzeichnen, Taste → WM_CHAR über TranslateMessage, Schließen durch den Compositor → WM_CLOSE → WM_DESTROY → PostQuitMessage-Exitcode | ✅ (5 Läufe ohne Fehler) | dito | 2026-12-17 |
+| `tests/pe/controls.c` (mingw, `-mwindows`) | Eingebaute Steuerelemente im headless-Compositor: Textfeld (Klick, Tippen, EN_CHANGE, GetWindowTextA), Kontrollkästchen und Optionsfeld-Gruppe (Haken/Punkt im Bild geprüft, IsDlgButtonChecked), Standardknopf → `MessageBoxW` (Ja/Nein) mit eingegebenem Text, Eingabetaste wählt „Ja“ (IDYES), IsDialogMessageW in der Hauptschleife | ✅ (4 Läufe parallel zum GUI-Test ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -131,6 +132,17 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   DrawTextA/W (einzeilig, zentriert, Umbruch, DT_CALCRECT), GetSysColor, GetSysColorBrush.
   Jedes Hauptfenster ist ein `xdg_toplevel` mit Server-Dekoration; Maus, Rad und Tastatur
   (xkbcommon → virtuelle Tastencodes) kommen als WM_*-Nachrichten.
+- **Steuerelemente und Dialoge (user32, W6b):** Klassen BUTTON (Druckknopf, Standardknopf,
+  Kontrollkästchen auch mit 3 Zuständen, Optionsfelder mit WS_GROUP-Gruppen, Gruppenrahmen), STATIC
+  (links/zentriert/rechts, Umbruch, SS_NOTIFY), EDIT (einzeilig und mehrzeilig, Auswahl mit Umschalt,
+  Strg+A, Pos1/Ende, Entf/Rücktaste, ES_PASSWORD, ES_NUMBER, ES_READONLY, waagerechter Bildlauf);
+  BM_GETCHECK/SETCHECK/GETSTATE/SETSTATE/CLICK, EM_GETSEL/SETSEL/REPLACESEL/LIMITTEXT/SETREADONLY/
+  GETLINECOUNT, WM_SETFONT/GETFONT, WM_CTLCOLOR* an das Elternfenster, Benachrichtigungen BN_CLICKED,
+  EN_CHANGE/SETFOCUS/KILLFOCUS, STN_CLICKED. MessageBoxA/W/ExA/ExW (alle MB_-Knopfsätze,
+  MB_DEFBUTTON2/3, modal mit gesperrtem Besitzer, WM_QUIT bleibt erhalten), IsDialogMessageA/W (Tab,
+  Eingabe, Escape, Pfeiltasten bei Optionsfeldern), EnableWindow/IsWindowEnabled (WM_ENABLE),
+  CheckDlgButton, IsDlgButtonChecked, SendDlgItemMessageA/W, Set/GetDlgItemTextA/W,
+  Set/GetDlgItemInt.
 - **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,
   CreateSolidBrush, CreatePen, CreateFont(Indirect)A/W (Windows-Schriftnamen → Inter/DejaVu bzw.
   Festbreitenschrift), SelectObject, DeleteObject, SetDCBrush/PenColor, Set/GetTextColor,

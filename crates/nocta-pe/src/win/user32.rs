@@ -11,6 +11,8 @@
 //! aus CreateWindow die Außengröße; der Client-Bereich ist um die Windows-Standardmaße
 //! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
 
+mod controls;
+
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
 use crate::teb;
@@ -201,7 +203,14 @@ static UI: Mutex<Option<Ui>> = Mutex::new(None);
 
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
     let mut g = UI.lock().unwrap();
-    let u = g.get_or_insert_with(|| Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() });
+    let u = g.get_or_insert_with(|| {
+        let mut u = Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() };
+        // Eingebaute Steuerelemente (BUTTON, EDIT, STATIC) und interne Klassen
+        for (name, atom, wndproc) in controls::builtin_classes() {
+            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra: 0, instance: 0, background: 0, cursor: 0 });
+        }
+        u
+    });
     f(u)
 }
 
@@ -707,6 +716,7 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             set_title(hwnd, t);
             1
         }
+        0x0132..=0x0138 => controls::default_ctl_color(msg, wp) as isize,
         WM_GETTEXTLENGTH => {
             ui(|u| u.wnds.get(&hwnd).map_or(0, |w| if wide { w.title.encode_utf16().count() } else { w.title.len() })) as isize
         }
@@ -770,7 +780,14 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
     let (mut lx, mut ly) = (x, y);
     loop {
         let next = u.wnds.iter().find(|(_, w)| {
-            w.parent == cur && w.style & WS_CHILD != 0 && w.visible && lx >= w.x && ly >= w.y && lx < w.x + w.cw && ly < w.y + w.ch
+            w.parent == cur
+                && w.style & WS_CHILD != 0
+                && w.style & controls_ws_disabled() == 0
+                && w.visible
+                && lx >= w.x
+                && ly >= w.y
+                && lx < w.x + w.cw
+                && ly < w.y + w.ch
         });
         match next {
             Some((h, w)) => {
@@ -781,6 +798,24 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
             None => return (cur, lx, ly),
         }
     }
+}
+
+const fn controls_ws_disabled() -> u32 {
+    0x0800_0000
+}
+
+/// Mauskoordinaten (Client des Top-Levels) für das Fenster mit Mauseinfang umrechnen
+fn captured(u: &Ui, mut x: i32, mut y: i32) -> (usize, i32, i32) {
+    let mut h = u.capture;
+    while let Some(w) = u.wnds.get(&h) {
+        if w.style & WS_CHILD == 0 {
+            break;
+        }
+        x -= w.x;
+        y -= w.y;
+        h = w.parent;
+    }
+    (u.capture, x, y)
 }
 
 fn enqueue(u: &mut Ui, hwnd: usize, msg: u32, wp: usize, lp: isize) {
@@ -841,7 +876,7 @@ fn translate_events(u: &mut Ui) {
                 u.pointer = (x as i32, y as i32);
                 let top = hwnd_for_surface(u, surface);
                 if top != 0 {
-                    let (h, lx, ly) = if u.capture != 0 { (u.capture, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                    let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
                     enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
                 }
@@ -870,7 +905,7 @@ fn translate_events(u: &mut Ui) {
                 } else {
                     u.buttons &= !flag;
                 }
-                let (h, lx, ly) = if u.capture != 0 { (u.capture, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
                 let ks = key_state(u);
                 enqueue(u, h, if pressed { down } else { up }, ks, mk_lparam(lx, ly));
             }
@@ -1281,10 +1316,7 @@ fn send_checked(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isiz
             post(hwnd, msg, wp, lp);
             0
         }
-        Some(_) => {
-            let _ = wide;
-            send(hwnd, msg, wp, lp)
-        }
+        Some(_) => controls::with_charset(wide, || send(hwnd, msg, wp, lp)),
     }
 }
 extern "win64" fn SendMessageA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
@@ -1430,13 +1462,10 @@ extern "win64" fn SetWindowPos(hwnd: usize, _after: usize, x: i32, y: i32, w: i3
 }
 
 unsafe extern "win64" fn SetWindowTextA(hwnd: usize, t: *const u8) -> i32 {
-    send(hwnd, WM_SETTEXT, 0, t as isize);
-    set_title(hwnd, str_a(t));
-    1
+    controls::with_charset(false, || send_checked(hwnd, WM_SETTEXT, 0, t as isize, false)) as i32
 }
 unsafe extern "win64" fn SetWindowTextW(hwnd: usize, t: *const u16) -> i32 {
-    set_title(hwnd, str_w(t));
-    1
+    controls::with_charset(true, || send_checked(hwnd, WM_SETTEXT, 0, t as isize, true)) as i32
 }
 unsafe extern "win64" fn GetWindowTextA(hwnd: usize, buf: *mut u8, max: i32) -> i32 {
     let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
@@ -1580,11 +1609,36 @@ extern "win64" fn ReleaseCapture() -> i32 {
 extern "win64" fn GetCapture() -> usize {
     ui(|u| u.capture)
 }
-extern "win64" fn EnableWindow(_hwnd: usize, _en: i32) -> i32 {
-    0
+/// Liefert, ob das Fenster vorher gesperrt war (wie Windows).
+extern "win64" fn EnableWindow(hwnd: usize, en: i32) -> i32 {
+    let was = ui(|u| {
+        let w = u.wnds.get_mut(&hwnd)?;
+        let was = w.style & controls_ws_disabled() != 0;
+        if en != 0 {
+            w.style &= !controls_ws_disabled();
+        } else {
+            w.style |= controls_ws_disabled();
+            if u.focus == hwnd {
+                u.focus = 0;
+            }
+        }
+        Some(was)
+    });
+    match was {
+        Some(was) => {
+            if was != (en == 0) {
+                send(hwnd, controls::WM_ENABLE, (en != 0) as usize, 0);
+            }
+            was as i32
+        }
+        None => {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            0
+        }
+    }
 }
 extern "win64" fn IsWindowEnabled(hwnd: usize) -> i32 {
-    ui(|u| u.wnds.contains_key(&hwnd)) as i32
+    ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.style & controls_ws_disabled() == 0)) as i32
 }
 
 // ---- Ungültige Bereiche und Malen ----------------------------------------------------------------
@@ -1794,6 +1848,16 @@ pub fn exports() -> ExportTable {
         GetWindowTextW,
         GetWindowTextLengthA,
         GetWindowTextLengthW,
+        CheckDlgButton,
+        IsDlgButtonChecked,
+        SendDlgItemMessageA,
+        SendDlgItemMessageW,
+        SetDlgItemTextA,
+        SetDlgItemTextW,
+        GetDlgItemTextA,
+        GetDlgItemTextW,
+        SetDlgItemInt,
+        GetDlgItemInt,
         GetWindowLongPtrA,
         SetWindowLongPtrA,
         GetWindowLongA,
@@ -1830,6 +1894,16 @@ pub fn exports() -> ExportTable {
         GetDesktopWindow,
         GetDoubleClickTime,
     ];
+    for (n, a) in [
+        ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
+        ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),
+        ("MessageBoxA", controls::MessageBoxA as *const () as usize),
+        ("MessageBoxW", controls::MessageBoxW as *const () as usize),
+        ("MessageBoxExA", controls::MessageBoxExA as *const () as usize),
+        ("MessageBoxExW", controls::MessageBoxExW as *const () as usize),
+    ] {
+        v.push((n, a));
+    }
     // W-Varianten mit gleicher Logik (Zeichenketten werden nicht berührt)
     for (w, a) in [
         ("GetWindowLongPtrW", "GetWindowLongPtrA"),
@@ -1845,4 +1919,52 @@ pub fn exports() -> ExportTable {
         v.push((w, addr));
     }
     v
+}
+
+// ---- Dialog-Hilfen für Steuerelemente ---------------------------------------------------------
+
+extern "win64" fn SendDlgItemMessageA(dlg: usize, id: i32, msg: u32, wp: usize, lp: isize) -> isize {
+    send_checked(GetDlgItem(dlg, id), msg, wp, lp, false)
+}
+extern "win64" fn SendDlgItemMessageW(dlg: usize, id: i32, msg: u32, wp: usize, lp: isize) -> isize {
+    send_checked(GetDlgItem(dlg, id), msg, wp, lp, true)
+}
+extern "win64" fn CheckDlgButton(dlg: usize, id: i32, check: u32) -> i32 {
+    SendDlgItemMessageW(dlg, id, 0x00F1, check as usize, 0);
+    1
+}
+extern "win64" fn IsDlgButtonChecked(dlg: usize, id: i32) -> u32 {
+    SendDlgItemMessageW(dlg, id, 0x00F0, 0, 0) as u32
+}
+unsafe extern "win64" fn SetDlgItemTextA(dlg: usize, id: i32, t: *const u8) -> i32 {
+    SetWindowTextA(GetDlgItem(dlg, id), t)
+}
+unsafe extern "win64" fn SetDlgItemTextW(dlg: usize, id: i32, t: *const u16) -> i32 {
+    SetWindowTextW(GetDlgItem(dlg, id), t)
+}
+unsafe extern "win64" fn GetDlgItemTextA(dlg: usize, id: i32, buf: *mut u8, max: i32) -> u32 {
+    GetWindowTextA(GetDlgItem(dlg, id), buf, max) as u32
+}
+unsafe extern "win64" fn GetDlgItemTextW(dlg: usize, id: i32, buf: *mut u16, max: i32) -> u32 {
+    GetWindowTextW(GetDlgItem(dlg, id), buf, max) as u32
+}
+extern "win64" fn SetDlgItemInt(dlg: usize, id: i32, v: u32, signed: i32) -> i32 {
+    let t = if signed != 0 { (v as i32).to_string() } else { v.to_string() };
+    let w: Vec<u16> = t.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: lokale, nullterminierte Zeichenkette
+    unsafe { SetDlgItemTextW(dlg, id, w.as_ptr()) }
+}
+unsafe extern "win64" fn GetDlgItemInt(dlg: usize, id: i32, ok: *mut i32, signed: i32) -> u32 {
+    let t = ui(|u| dlg_item(u, dlg, id).map(|w| w.title.trim().to_string())).unwrap_or_default();
+    let r: Option<i64> =
+        t.parse()
+            .ok()
+            .filter(|v: &i64| if signed != 0 { *v >= i32::MIN as i64 && *v <= i32::MAX as i64 } else { *v >= 0 && *v <= u32::MAX as i64 });
+    if !ok.is_null() {
+        *ok = r.is_some() as i32;
+    }
+    r.map_or(0, |v| v as u32)
+}
+fn dlg_item(u: &Ui, dlg: usize, id: i32) -> Option<&Wnd> {
+    u.wnds.values().find(|w| w.parent == dlg && w.id == id as usize)
 }

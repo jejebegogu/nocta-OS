@@ -746,14 +746,14 @@ unsafe extern "win64" fn GetTextMetricsW(hdc: usize, tm: *mut u8) -> i32 {
     text_metrics(hdc, tm, true)
 }
 
-const DT_CENTER: u32 = 1;
-const DT_RIGHT: u32 = 2;
-const DT_VCENTER: u32 = 4;
-const DT_BOTTOM: u32 = 8;
-const DT_WORDBREAK: u32 = 0x10;
-const DT_SINGLELINE: u32 = 0x20;
-const DT_CALCRECT: u32 = 0x400;
-const DT_NOPREFIX: u32 = 0x800;
+pub(crate) const DT_CENTER: u32 = 1;
+pub(crate) const DT_RIGHT: u32 = 2;
+pub(crate) const DT_VCENTER: u32 = 4;
+pub(crate) const DT_BOTTOM: u32 = 8;
+pub(crate) const DT_WORDBREAK: u32 = 0x10;
+pub(crate) const DT_SINGLELINE: u32 = 0x20;
+pub(crate) const DT_CALCRECT: u32 = 0x400;
+pub(crate) const DT_NOPREFIX: u32 = 0x800;
 
 unsafe fn draw_text(hdc: usize, s: &str, r: *mut Rect, flags: u32) -> i32 {
     let rc = *r;
@@ -1104,5 +1104,116 @@ mod tests {
         assert_eq!(GetPixel(dc, 13, 3), 0x0000FF);
         DeleteObject(red);
         DeleteDC(dc);
+    }
+}
+
+// ---- Hilfen für eingebaute Steuerelemente (user32) -------------------------------------------
+// Farben hier als Pixel 0x00RRGGBB.
+
+pub(crate) mod api {
+    use super::*;
+
+    pub fn fill(hdc: usize, l: i32, t: i32, r: i32, b: i32, c: u32) {
+        draw(hdc, |_, _, cv| cv.fill(l, t, r, b, c));
+    }
+    /// Füllt mit einem Pinsel (HBRUSH oder COLOR_xxx+1) – wie FillRect
+    pub fn fill_brush(hdc: usize, l: i32, t: i32, r: i32, b: i32, brush: usize) {
+        // SAFETY: lokales RECT
+        unsafe { FillRect(hdc, &Rect { l, t, r, b }, brush) };
+    }
+    /// Abgerundetes Rechteck mit weicher Kante; `border` = None: ohne Rand
+    pub fn round_rect(hdc: usize, l: i32, t: i32, r: i32, b: i32, radius: f32, fill: Option<u32>, border: Option<u32>) {
+        draw(hdc, |_, _, cv| {
+            let (w, h) = ((r - l) as f32, (b - t) as f32);
+            let rad = radius.min(w / 2.0).min(h / 2.0);
+            for y in t..b {
+                for x in l..r {
+                    // Abstand zur abgerundeten Form (negativ = innen)
+                    let px = x as f32 + 0.5 - l as f32;
+                    let py = y as f32 + 0.5 - t as f32;
+                    let qx = (px - w / 2.0).abs() - (w / 2.0 - rad);
+                    let qy = (py - h / 2.0).abs() - (h / 2.0 - rad);
+                    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - rad;
+                    let cover = (0.5 - outside).clamp(0.0, 1.0);
+                    if cover <= 0.0 {
+                        continue;
+                    }
+                    let inner = (0.5 - (outside + 1.0)).clamp(0.0, 1.0);
+                    if let Some(f) = fill {
+                        cv.blend(x, y, f, (inner * 255.0) as u8);
+                    }
+                    if let Some(bc) = border {
+                        cv.blend(x, y, bc, ((cover - inner) * 255.0) as u8);
+                    } else if let Some(f) = fill {
+                        cv.blend(x, y, f, ((cover - inner) * 255.0) as u8);
+                    }
+                }
+            }
+        });
+    }
+    /// Linie mit Stiftbreite `w` (ohne Kantenglättung)
+    pub fn line(hdc: usize, x0: i32, y0: i32, x1: i32, y1: i32, w: i32, c: u32) {
+        draw(hdc, |_, _, cv| {
+            let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+            for i in 0..=steps {
+                let x = x0 + (x1 - x0) * i / steps;
+                let y = y0 + (y1 - y0) * i / steps;
+                cv.fill(x - w / 2, y - w / 2, x - w / 2 + w, y - w / 2 + w, c);
+            }
+        });
+    }
+    pub fn text_color(hdc: usize, c: u32) {
+        SetTextColor(hdc, colorref(c));
+    }
+    pub fn transparent(hdc: usize) {
+        SetBkMode(hdc, 1);
+    }
+    pub fn select(hdc: usize, obj: usize) -> usize {
+        SelectObject(hdc, obj)
+    }
+    pub fn default_font() -> usize {
+        GetStockObject(17)
+    }
+    /// DrawText mit Rust-Zeichenkette; liefert Höhe, bei DT_CALCRECT auch die Größe
+    pub fn text(hdc: usize, s: &str, l: i32, t: i32, r: i32, b: i32, flags: u32) -> (i32, i32) {
+        let mut rc = Rect { l, t, r, b };
+        // SAFETY: lokales RECT
+        let h = unsafe { draw_text(hdc, s, &mut rc, flags | DT_NOPREFIX) };
+        (rc.r - rc.l, h)
+    }
+    /// Textbreite und Zeilenhöhe der aktuellen Schrift
+    pub fn text_size(hdc: usize, s: &str) -> (i32, i32) {
+        let mut sz = [0i32; 2];
+        // SAFETY: lokales Feld
+        unsafe { text_extent(hdc, s, &mut sz) };
+        sz.into()
+    }
+    pub fn memory_dc() -> usize {
+        CreateCompatibleDC(0)
+    }
+    pub fn delete_dc(hdc: usize) {
+        DeleteDC(hdc);
+    }
+    pub fn brush_px(brush: usize) -> Option<u32> {
+        gdi(|g| {
+            let dc = Dc {
+                target: Target::Bitmap(0),
+                brush: 0,
+                pen: 0,
+                font: 0,
+                bitmap: 0,
+                text: 0,
+                bk: 0,
+                opaque: false,
+                pos: (0, 0),
+                align: 0,
+                dc_brush: 0xFFFFFF,
+                dc_pen: 0,
+            };
+            brush_color(&g.objs, &dc, brush)
+        })
+    }
+    pub fn sys_px(i: usize) -> u32 {
+        sys_color(i)
     }
 }

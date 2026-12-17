@@ -34,15 +34,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
-- **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) keine eingebauten Steuerelemente (BUTTON, EDIT,
-  STATIC, LISTBOX …), keine Menüs, Dialoge (`DialogBox`, `CreateDialog`), `MessageBox`, Ressourcen
-  (`LoadString`, Bitmaps/Symbole aus der EXE), Zwischenablage – Aufrufe brechen mit `DLL!Name` ab.
+- **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
+  es fehlen LISTBOX, COMBOBOX, SCROLLBAR, Common Controls (comctl32), Menüs, Dialoge aus Ressourcen
+  (`DialogBox`, `CreateDialog`), Ressourcen (`LoadString`, Bitmaps/Symbole aus der EXE),
+  Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende
+  Aufrufe brechen mit `DLL!Name` ab, fehlende Klassen melden „Fensterklasse … nicht registriert“.
   (b) `SendMessage` an ein Fenster eines anderen Threads wird nur eingereiht (asynchron), der
   Rückgabewert ist 0; Windows wartet auf das Ergebnis. (c) Position eines Hauptfensters bestimmt der
   Compositor (Wayland), `MoveWindow`/`SetWindowPos` ändern nur die Größe wirklich. (d) GDI ohne
   Clipping-Regionen, Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
-  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: Steuerelemente und
-  MessageBox als nächstes (W6b), Rest nach Bedarf echter Programme.
+  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: Dialog-Ressourcen,
+  Menüs und Listen als nächstes, Rest nach Bedarf echter Programme.
 
 ## nocta-compositor
 - noch keine Einträge

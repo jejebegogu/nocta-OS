@@ -1,0 +1,1112 @@
+//! Eingebaute Steuerelemente (W6b): BUTTON (Druckknopf, Kontrollkästchen, Optionsfeld,
+//! Gruppenrahmen), STATIC, EDIT – sowie MessageBox und IsDialogMessage.
+//!
+//! Gezeichnet wird mit gdi32 in den Puffer des Kindfensters. Das Aussehen folgt einem schlichten,
+//! hellen Windows-Stil, damit Programme so aussehen, wie ihre Entwickler sie gestaltet haben.
+//! Benachrichtigungen (BN_CLICKED, EN_CHANGE …) gehen wie unter Windows als WM_COMMAND an das
+//! Elternfenster.
+
+use super::super::gdi32::api as g;
+use super::super::gdi32::{DT_CALCRECT, DT_CENTER, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK};
+use super::*;
+
+// ---- Konstanten ----------------------------------------------------------------------------------
+
+pub const WM_ENABLE: u32 = 0x000A;
+pub const WM_SETFONT: u32 = 0x0030;
+pub const WM_GETFONT: u32 = 0x0031;
+pub const WM_GETDLGCODE: u32 = 0x0087;
+pub const WM_CTLCOLOREDIT: u32 = 0x0133;
+pub const WM_CTLCOLORBTN: u32 = 0x0135;
+pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
+
+const BM_GETCHECK: u32 = 0x00F0;
+const BM_SETCHECK: u32 = 0x00F1;
+const BM_GETSTATE: u32 = 0x00F2;
+const BM_SETSTATE: u32 = 0x00F3;
+const BM_CLICK: u32 = 0x00F5;
+
+const EM_GETSEL: u32 = 0x00B0;
+const EM_SETSEL: u32 = 0x00B1;
+const EM_REPLACESEL: u32 = 0x00C2;
+const EM_GETLINECOUNT: u32 = 0x00BA;
+const EM_LIMITTEXT: u32 = 0x00C5;
+const EM_SETREADONLY: u32 = 0x00CF;
+
+const BS_TYPEMASK: u32 = 0xF;
+const BS_PUSHBUTTON: u32 = 0;
+const BS_DEFPUSHBUTTON: u32 = 1;
+const BS_AUTOCHECKBOX: u32 = 3;
+const BS_RADIOBUTTON: u32 = 4;
+const BS_AUTO3STATE: u32 = 6;
+const BS_GROUPBOX: u32 = 7;
+const BS_AUTORADIOBUTTON: u32 = 9;
+
+const SS_TYPEMASK: u32 = 0x1F;
+const SS_CENTER: u32 = 1;
+const SS_RIGHT: u32 = 2;
+const SS_NOTIFY: u32 = 0x100;
+const SS_CENTERIMAGE: u32 = 0x200;
+
+const ES_CENTER: u32 = 1;
+const ES_RIGHT: u32 = 2;
+const ES_MULTILINE: u32 = 4;
+const ES_PASSWORD: u32 = 0x20;
+const ES_READONLY: u32 = 0x800;
+const ES_NUMBER: u32 = 0x2000;
+
+const BN_CLICKED: usize = 0;
+const EN_SETFOCUS: usize = 0x0100;
+const EN_KILLFOCUS: usize = 0x0200;
+const EN_CHANGE: usize = 0x0300;
+const STN_CLICKED: usize = 0;
+
+const WS_DISABLED: u32 = 0x0800_0000;
+const WS_TABSTOP: u32 = 0x0001_0000;
+const WS_GROUP: u32 = 0x0002_0000;
+const WS_SYSMENU: u32 = 0x0008_0000;
+
+const VK_TAB: usize = 0x09;
+const VK_RETURN: usize = 0x0D;
+const VK_ESCAPE: usize = 0x1B;
+const VK_SPACE: usize = 0x20;
+const VK_END: usize = 0x23;
+const VK_HOME: usize = 0x24;
+const VK_LEFT: usize = 0x25;
+const VK_UP: usize = 0x26;
+const VK_RIGHT: usize = 0x27;
+const VK_DOWN: usize = 0x28;
+const VK_DELETE: usize = 0x2E;
+
+pub const IDOK: usize = 1;
+pub const IDCANCEL: usize = 2;
+const IDABORT: usize = 3;
+const IDRETRY: usize = 4;
+const IDIGNORE: usize = 5;
+const IDYES: usize = 6;
+const IDNO: usize = 7;
+
+// Farben (0xRRGGBB)
+const ACCENT: u32 = 0x0067C0;
+const TEXT: u32 = 0x1B1B1B;
+const TEXT_DISABLED: u32 = 0xA0A0A0;
+const BORDER: u32 = 0xC4C4C4;
+const FACE: u32 = 0xFDFDFD;
+const FACE_PRESSED: u32 = 0xE6E6E6;
+
+// ---- Zustand je Steuerelement ---------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct Ctl {
+    font: usize,
+    /// Knopf: gedrückt (Maus), Haken (0/1/2)
+    pressed: bool,
+    check: usize,
+    /// Textfeld: Einfügemarke und Auswahlanker (Zeichenindex), Grenze, Bildlauf
+    caret: usize,
+    anchor: usize,
+    limit: usize,
+    scroll: i32,
+    readonly: Option<bool>,
+}
+
+static CTL: Mutex<Option<HashMap<usize, Ctl>>> = Mutex::new(None);
+
+fn ctl<R>(hwnd: usize, f: impl FnOnce(&mut Ctl) -> R) -> R {
+    let mut m = CTL.lock().unwrap();
+    let e = m.get_or_insert_with(HashMap::new).entry(hwnd).or_insert_with(|| Ctl {
+        font: g::default_font(),
+        limit: 30000,
+        ..Default::default()
+    });
+    f(e)
+}
+
+/// Fensterdaten, die die Steuerelemente brauchen
+struct Info {
+    style: u32,
+    parent: usize,
+    id: usize,
+    cw: i32,
+    ch: i32,
+    title: String,
+    focused: bool,
+}
+fn info(hwnd: usize) -> Option<Info> {
+    ui(|u| {
+        let focus = u.focus;
+        u.wnds.get(&hwnd).map(|w| Info {
+            style: w.style,
+            parent: w.parent,
+            id: w.id,
+            cw: w.cw,
+            ch: w.ch,
+            title: w.title.clone(),
+            focused: focus == hwnd,
+        })
+    })
+}
+
+fn invalidate(hwnd: usize) {
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            w.invalid = Some((0, 0, w.cw, w.ch));
+        }
+    });
+    wake();
+}
+
+fn notify(i: &Info, hwnd: usize, code: usize) {
+    if i.parent != 0 {
+        send(i.parent, WM_COMMAND, (code << 16) | (i.id & 0xFFFF), hwnd as isize);
+    }
+}
+
+thread_local! {
+    /// Kam die laufende Nachricht über eine A-Funktion (SendMessageA, SetWindowTextA …)?
+    pub(super) static ANSI: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub(super) fn with_charset<R>(wide: bool, f: impl FnOnce() -> R) -> R {
+    let old = ANSI.with(|a| a.replace(!wide));
+    let r = f();
+    ANSI.with(|a| a.set(old));
+    r
+}
+fn wide() -> bool {
+    !ANSI.with(|a| a.get())
+}
+
+/// Hintergrund für Steuerelemente beim Elternfenster erfragen (WM_CTLCOLOR*), wie Windows.
+fn ctl_color(i: &Info, hwnd: usize, msg: u32, hdc: usize) -> usize {
+    let b = if i.parent != 0 { send(i.parent, msg, hdc, hwnd as isize) as usize } else { 0 };
+    if b != 0 {
+        b
+    } else {
+        default_ctl_color(msg, hdc)
+    }
+}
+/// DefWindowProc für WM_CTLCOLOR*: Textfelder weiß, alles andere in Dialogfarbe
+pub(super) fn default_ctl_color(msg: u32, hdc: usize) -> usize {
+    if msg == WM_CTLCOLOREDIT || msg == 0x0134 {
+        g::text_color(hdc, g::sys_px(8));
+        6 // COLOR_WINDOW + 1
+    } else {
+        g::text_color(hdc, g::sys_px(18));
+        16 // COLOR_3DFACE + 1
+    }
+}
+
+/// Mit dem Gerätekontext eines WM_PAINT zeichnen
+fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
+    let mut ps = [0u8; 72];
+    // SAFETY: lokale PAINTSTRUCT
+    let dc = unsafe { BeginPaint(hwnd, ps.as_mut_ptr()) };
+    if let Some(i) = info(hwnd) {
+        let font = ctl(hwnd, |c| c.font);
+        g::select(dc, font);
+        g::transparent(dc);
+        f(dc, &i);
+    }
+    // SAFETY: dieselbe PAINTSTRUCT
+    unsafe { EndPaint(hwnd, ps.as_ptr()) };
+}
+
+/// Gemeinsame Nachrichten aller Steuerelemente; None = nicht behandelt
+fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
+    match msg {
+        WM_SETFONT => {
+            ctl(hwnd, |c| c.font = if wp == 0 { g::default_font() } else { wp });
+            if lp != 0 {
+                invalidate(hwnd);
+            }
+            Some(0)
+        }
+        WM_GETFONT => Some(ctl(hwnd, |c| c.font) as isize),
+        WM_SETTEXT => {
+            let r = def_window_proc(hwnd, msg, wp, lp, wide());
+            invalidate(hwnd);
+            Some(r)
+        }
+        WM_ENABLE => {
+            invalidate(hwnd);
+            Some(0)
+        }
+        WM_SETFOCUS | WM_KILLFOCUS => {
+            invalidate(hwnd);
+            None
+        }
+        WM_NCDESTROY => {
+            if let Some(m) = CTL.lock().unwrap().as_mut() {
+                m.remove(&hwnd);
+            }
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+fn disabled(i: &Info) -> bool {
+    i.style & WS_DISABLED != 0
+}
+
+// ---- BUTTON ------------------------------------------------------------------------------------
+
+pub extern "win64" fn button_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    if let Some(r) = common(hwnd, msg, wp, lp) {
+        return r;
+    }
+    let Some(i) = info(hwnd) else { return 0 };
+    let kind = i.style & BS_TYPEMASK;
+    match msg {
+        WM_PAINT => {
+            paint(hwnd, |dc, i| paint_button(hwnd, dc, i));
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_GETDLGCODE => {
+            // DLGC_BUTTON | DLGC_DEFPUSHBUTTON/UNDEFPUSHBUTTON | DLGC_RADIOBUTTON
+            match kind {
+                BS_DEFPUSHBUTTON => 0x2010,
+                BS_PUSHBUTTON => 0x2020,
+                BS_RADIOBUTTON | BS_AUTORADIOBUTTON => 0x2040,
+                _ => 0x2000,
+            }
+        }
+        WM_LBUTTONDOWN if kind != BS_GROUPBOX && !disabled(&i) => {
+            ctl(hwnd, |c| c.pressed = true);
+            SetFocus(hwnd);
+            SetCapture(hwnd);
+            invalidate(hwnd);
+            0
+        }
+        WM_LBUTTONUP => {
+            let was = ctl(hwnd, |c| std::mem::replace(&mut c.pressed, false));
+            ReleaseCapture();
+            invalidate(hwnd);
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            if was && x >= 0 && y >= 0 && x < i.cw && y < i.ch {
+                click(hwnd, &i);
+            }
+            0
+        }
+        WM_KEYDOWN if wp == VK_SPACE && !disabled(&i) => {
+            ctl(hwnd, |c| c.pressed = true);
+            invalidate(hwnd);
+            0
+        }
+        WM_KEYUP if wp == VK_SPACE => {
+            if ctl(hwnd, |c| std::mem::replace(&mut c.pressed, false)) {
+                invalidate(hwnd);
+                click(hwnd, &i);
+            }
+            0
+        }
+        BM_CLICK => {
+            if !disabled(&i) {
+                click(hwnd, &i);
+            }
+            0
+        }
+        BM_GETCHECK => ctl(hwnd, |c| c.check) as isize,
+        BM_SETCHECK => {
+            ctl(hwnd, |c| c.check = wp.min(2));
+            invalidate(hwnd);
+            0
+        }
+        BM_GETSTATE => {
+            let (p, c) = ctl(hwnd, |c| (c.pressed, c.check));
+            (c | if p { 4 } else { 0 } | if i.focused { 8 } else { 0 }) as isize
+        }
+        BM_SETSTATE => {
+            ctl(hwnd, |c| c.pressed = wp != 0);
+            invalidate(hwnd);
+            0
+        }
+        _ => def_window_proc(hwnd, msg, wp, lp, wide()),
+    }
+}
+
+fn click(hwnd: usize, i: &Info) {
+    match i.style & BS_TYPEMASK {
+        BS_AUTOCHECKBOX => ctl(hwnd, |c| c.check = (c.check == 0) as usize),
+        BS_AUTO3STATE => ctl(hwnd, |c| c.check = (c.check + 1) % 3),
+        BS_AUTORADIOBUTTON => {
+            // Gruppe: Geschwister bis zum nächsten WS_GROUP (vereinfacht: alle Auto-Optionsfelder
+            // desselben Elternfensters zwischen zwei WS_GROUP-Markierungen)
+            for h in radio_group(hwnd, i.parent) {
+                ctl(h, |c| c.check = (h == hwnd) as usize);
+                invalidate(h);
+            }
+        }
+        _ => {}
+    }
+    invalidate(hwnd);
+    notify(i, hwnd, BN_CLICKED);
+}
+
+fn radio_group(hwnd: usize, parent: usize) -> Vec<usize> {
+    ui(|u| {
+        let mut sibs: Vec<(usize, u32)> = u
+            .wnds
+            .iter()
+            .filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.wndproc == button_proc as *const () as usize)
+            .map(|(h, w)| (*h, w.style))
+            .collect();
+        sibs.sort();
+        let pos = sibs.iter().position(|(h, _)| *h == hwnd).unwrap_or(0);
+        let mut start = pos;
+        while start > 0 && sibs[start].1 & WS_GROUP == 0 {
+            start -= 1;
+        }
+        let mut end = pos + 1;
+        while end < sibs.len() && sibs[end].1 & WS_GROUP == 0 {
+            end += 1;
+        }
+        sibs[start..end].iter().filter(|(_, s)| s & BS_TYPEMASK == BS_AUTORADIOBUTTON).map(|(h, _)| *h).collect()
+    })
+}
+
+fn paint_button(hwnd: usize, dc: usize, i: &Info) {
+    let (pressed, check) = ctl(hwnd, |c| (c.pressed, c.check));
+    let off = disabled(i);
+    let label = i.title.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
+    let (w, h) = (i.cw, i.ch);
+    match i.style & BS_TYPEMASK {
+        BS_PUSHBUTTON | BS_DEFPUSHBUTTON => {
+            let bg = ctl_color(i, hwnd, WM_CTLCOLORBTN, dc);
+            g::fill_brush(dc, 0, 0, w, h, bg);
+            let def = i.style & BS_TYPEMASK == BS_DEFPUSHBUTTON;
+            let (face, border, fg) = match (def && !off, pressed) {
+                (true, false) => (ACCENT, ACCENT, 0xFFFFFF),
+                (true, true) => (0x1975C5, 0x1975C5, 0xE0ECF8),
+                (false, false) => (FACE, BORDER, TEXT),
+                (false, true) => (FACE_PRESSED, BORDER, 0x5D5D5D),
+            };
+            g::round_rect(dc, 0, 0, w, h, 4.0, Some(face), Some(border));
+            if i.focused && !def {
+                g::round_rect(dc, 0, 0, w, h, 4.0, None, Some(ACCENT));
+            }
+            g::text_color(dc, if off { TEXT_DISABLED } else { fg });
+            g::text(dc, &label, 2, 0, w - 2, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        BS_GROUPBOX => {
+            let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
+            g::fill_brush(dc, 0, 0, w, h, bg);
+            let (tw, th) = g::text_size(dc, &label);
+            g::round_rect(dc, 0, th / 2, w, h, 4.0, None, Some(BORDER));
+            if !label.is_empty() {
+                g::fill_brush(dc, 6, 0, 6 + tw + 6, th, bg);
+            }
+            g::text_color(dc, if off { TEXT_DISABLED } else { TEXT });
+            g::text(dc, &label, 9, 0, w, th, DT_SINGLELINE);
+        }
+        kind => {
+            // Kontrollkästchen und Optionsfelder: Kästchen links, Text daneben
+            let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
+            g::fill_brush(dc, 0, 0, w, h, bg);
+            let s = 14;
+            let (bx, by) = (1, (h - s) / 2);
+            let radio = kind == BS_RADIOBUTTON || kind == BS_AUTORADIOBUTTON;
+            let on = check != 0;
+            let accent = if off { TEXT_DISABLED } else { ACCENT };
+            if radio {
+                let r = s as f32 / 2.0;
+                if on {
+                    g::round_rect(dc, bx, by, bx + s, by + s, r, Some(accent), None);
+                    g::round_rect(dc, bx + 4, by + 4, bx + s - 4, by + s - 4, 3.0, Some(0xFFFFFF), None);
+                } else {
+                    g::round_rect(dc, bx, by, bx + s, by + s, r, Some(if pressed { FACE_PRESSED } else { 0xFFFFFF }), Some(0x8A8A8A));
+                }
+            } else if on {
+                g::round_rect(dc, bx, by, bx + s, by + s, 3.0, Some(accent), None);
+                if check == 2 {
+                    g::fill(dc, bx + 3, by + 6, bx + s - 3, by + 8, 0xFFFFFF);
+                } else {
+                    g::line(dc, bx + 3, by + 7, bx + 6, by + 10, 2, 0xFFFFFF);
+                    g::line(dc, bx + 6, by + 10, bx + 11, by + 4, 2, 0xFFFFFF);
+                }
+            } else {
+                g::round_rect(dc, bx, by, bx + s, by + s, 3.0, Some(if pressed { FACE_PRESSED } else { 0xFFFFFF }), Some(0x8A8A8A));
+            }
+            if !off {
+                // Textfarbe vom Elternfenster (WM_CTLCOLORSTATIC) gilt; sonst Standard
+            } else {
+                g::text_color(dc, TEXT_DISABLED);
+            }
+            g::text(dc, &label, bx + s + 6, 0, w, h, DT_VCENTER | DT_SINGLELINE);
+            if i.focused {
+                let (tw, th) = g::text_size(dc, &label);
+                let ty = (h - th) / 2;
+                g::fill(dc, bx + s + 5, ty + th, bx + s + 7 + tw, ty + th + 1, ACCENT);
+            }
+        }
+    }
+}
+
+// ---- STATIC ------------------------------------------------------------------------------------
+
+pub extern "win64" fn static_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    if let Some(r) = common(hwnd, msg, wp, lp) {
+        return r;
+    }
+    match msg {
+        WM_PAINT => {
+            paint(hwnd, |dc, i| {
+                let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
+                g::fill_brush(dc, 0, 0, i.cw, i.ch, bg);
+                if disabled(i) {
+                    g::text_color(dc, TEXT_DISABLED);
+                }
+                let mut flags = match i.style & SS_TYPEMASK {
+                    SS_CENTER => DT_CENTER | DT_WORDBREAK,
+                    SS_RIGHT => DT_RIGHT | DT_WORDBREAK,
+                    0 => DT_WORDBREAK,
+                    _ => DT_SINGLELINE, // SS_LEFTNOWORDWRAP, SS_SIMPLE …
+                };
+                if i.style & SS_CENTERIMAGE != 0 {
+                    flags = (flags & !DT_WORDBREAK) | DT_SINGLELINE | DT_VCENTER;
+                }
+                let label = i.title.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
+                g::text(dc, &label, 0, 0, i.cw, i.ch, flags);
+            });
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_LBUTTONDOWN => {
+            if let Some(i) = info(hwnd) {
+                if i.style & SS_NOTIFY != 0 {
+                    notify(&i, hwnd, STN_CLICKED);
+                }
+            }
+            0
+        }
+        WM_GETDLGCODE => 0x0100, // DLGC_STATIC
+        _ => def_window_proc(hwnd, msg, wp, lp, wide()),
+    }
+}
+
+// ---- EDIT --------------------------------------------------------------------------------------
+
+fn chars(s: &str) -> Vec<char> {
+    s.chars().collect()
+}
+
+/// Angezeigter Text (Kennwortfeld: Punkte)
+fn shown(i: &Info) -> Vec<char> {
+    if i.style & ES_PASSWORD != 0 {
+        vec!['•'; i.title.chars().count()]
+    } else {
+        chars(&i.title)
+    }
+}
+
+/// Zeilen (Zeichenbereiche) eines mehrzeiligen Feldes; Trenner ist "\r\n" oder "\n"
+fn lines(text: &[char]) -> Vec<(usize, usize)> {
+    let mut v = Vec::new();
+    let mut start = 0;
+    let mut k = 0;
+    while k < text.len() {
+        if text[k] == '\n' {
+            let end = if k > start && text[k - 1] == '\r' { k - 1 } else { k };
+            v.push((start, end));
+            start = k + 1;
+        }
+        k += 1;
+    }
+    v.push((start, text.len()));
+    v
+}
+
+fn set_text(hwnd: usize, t: String) {
+    set_title(hwnd, t);
+}
+
+pub extern "win64" fn edit_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    match msg {
+        WM_SETTEXT => {
+            let r = def_window_proc(hwnd, msg, wp, lp, wide());
+            let n = info(hwnd).map_or(0, |i| i.title.chars().count());
+            ctl(hwnd, |c| {
+                c.caret = n;
+                c.anchor = n;
+                c.scroll = 0;
+            });
+            invalidate(hwnd);
+            return r;
+        }
+        WM_SETFOCUS => {
+            invalidate(hwnd);
+            if let Some(i) = info(hwnd) {
+                notify(&i, hwnd, EN_SETFOCUS);
+            }
+            return 0;
+        }
+        WM_KILLFOCUS => {
+            invalidate(hwnd);
+            if let Some(i) = info(hwnd) {
+                notify(&i, hwnd, EN_KILLFOCUS);
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    if let Some(r) = common(hwnd, msg, wp, lp) {
+        return r;
+    }
+    let Some(i) = info(hwnd) else { return 0 };
+    let multi = i.style & ES_MULTILINE != 0;
+    match msg {
+        WM_PAINT => {
+            paint(hwnd, |dc, i| paint_edit(hwnd, dc, i));
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_GETDLGCODE => {
+            // DLGC_HASSETSEL | DLGC_WANTCHARS | DLGC_WANTARROWS (+ DLGC_WANTALLKEYS mehrzeilig)
+            0x0008 | 0x0080 | 0x0001 | if multi { 0x0004 } else { 0 }
+        }
+        WM_LBUTTONDOWN => {
+            if disabled(&i) {
+                return 0;
+            }
+            SetFocus(hwnd);
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            let pos = hit(hwnd, &i, x, y);
+            ctl(hwnd, |c| {
+                c.caret = pos;
+                c.anchor = pos;
+            });
+            invalidate(hwnd);
+            0
+        }
+        WM_CHAR => {
+            let readonly = ctl(hwnd, |c| c.readonly).unwrap_or(i.style & ES_READONLY != 0);
+            if readonly || disabled(&i) {
+                return 0;
+            }
+            let ch = char::from_u32(wp as u32).unwrap_or('\u{FFFD}');
+            match wp {
+                0x08 => {
+                    let (mut caret, anchor) = ctl(hwnd, |c| (c.caret, c.anchor));
+                    let mut t = chars(&i.title);
+                    if caret != anchor {
+                        let (a, b) = (caret.min(anchor), caret.max(anchor));
+                        t.drain(a..b.min(t.len()));
+                        caret = a;
+                    } else if caret > 0 {
+                        // "\r\n" als Einheit löschen
+                        let n = if caret >= 2 && t[caret - 1] == '\n' && t[caret - 2] == '\r' { 2 } else { 1 };
+                        t.drain(caret - n..caret);
+                        caret -= n;
+                    } else {
+                        return 0;
+                    }
+                    changed(hwnd, &i, t, caret);
+                }
+                0x0D if multi => insert(hwnd, &i, "\r\n"),
+                0x0D | 0x09 | 0x1B => {}
+                0x01 => {
+                    // Strg+A
+                    let n = i.title.chars().count();
+                    ctl(hwnd, |c| {
+                        c.anchor = 0;
+                        c.caret = n;
+                    });
+                    invalidate(hwnd);
+                }
+                _ if ch.is_control() => {}
+                _ if i.style & ES_NUMBER != 0 && !ch.is_ascii_digit() => {
+                    MessageBeep(0);
+                }
+                _ => insert(hwnd, &i, &ch.to_string()),
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            let shift = ui(|u| u.shift);
+            let t = chars(&i.title);
+            let (caret, anchor) = ctl(hwnd, |c| (c.caret.min(t.len()), c.anchor.min(t.len())));
+            let ls = lines(&t);
+            let line_of = |p: usize| ls.iter().position(|(a, b)| p >= *a && p <= *b).unwrap_or(0);
+            let newpos = match wp {
+                VK_LEFT if caret != anchor && !shift => Some(caret.min(anchor)),
+                VK_RIGHT if caret != anchor && !shift => Some(caret.max(anchor)),
+                VK_LEFT => {
+                    Some(if caret >= 2 && t[caret - 1] == '\n' && t[caret - 2] == '\r' { caret - 2 } else { caret.saturating_sub(1) })
+                }
+                VK_RIGHT => {
+                    Some(if caret + 1 < t.len() && t[caret] == '\r' && t[caret + 1] == '\n' { caret + 2 } else { (caret + 1).min(t.len()) })
+                }
+                VK_HOME => Some(if multi { ls[line_of(caret)].0 } else { 0 }),
+                VK_END => Some(if multi { ls[line_of(caret)].1 } else { t.len() }),
+                VK_UP | VK_DOWN if multi => {
+                    let l = line_of(caret);
+                    let col = caret - ls[l].0;
+                    let nl = if wp == VK_UP { l.checked_sub(1) } else { Some(l + 1).filter(|n| *n < ls.len()) };
+                    nl.map(|n| (ls[n].0 + col).min(ls[n].1))
+                }
+                VK_DELETE => {
+                    let readonly = ctl(hwnd, |c| c.readonly).unwrap_or(i.style & ES_READONLY != 0);
+                    if !readonly {
+                        let mut t = t.clone();
+                        if caret != anchor {
+                            let (a, b) = (caret.min(anchor), caret.max(anchor));
+                            t.drain(a..b);
+                            changed(hwnd, &i, t, a);
+                        } else if caret < t.len() {
+                            let n = if t[caret] == '\r' && caret + 1 < t.len() && t[caret + 1] == '\n' { 2 } else { 1 };
+                            t.drain(caret..caret + n);
+                            changed(hwnd, &i, t, caret);
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if let Some(p) = newpos {
+                ctl(hwnd, |c| {
+                    c.caret = p;
+                    if !shift {
+                        c.anchor = p;
+                    }
+                });
+                invalidate(hwnd);
+            }
+            0
+        }
+        EM_GETSEL => {
+            let (c, a) = ctl(hwnd, |c| (c.caret, c.anchor));
+            let (s, e) = (c.min(a), c.max(a));
+            // SAFETY: optionale DWORD-Zeiger des Programms
+            unsafe {
+                if wp != 0 {
+                    *(wp as *mut u32) = s as u32;
+                }
+                if lp != 0 {
+                    *(lp as *mut u32) = e as u32;
+                }
+            }
+            ((e.min(0xFFFF) << 16) | s.min(0xFFFF)) as isize
+        }
+        EM_SETSEL => {
+            let n = i.title.chars().count();
+            let (s, e) = (wp as isize, lp);
+            let (s, e) = if s == -1 {
+                (n, n) // keine Auswahl
+            } else if e == -1 {
+                (s as usize, n)
+            } else {
+                (s as usize, e as usize)
+            };
+            ctl(hwnd, |c| {
+                c.anchor = s.min(n);
+                c.caret = e.min(n);
+            });
+            invalidate(hwnd);
+            0
+        }
+        EM_REPLACESEL => {
+            // SAFETY: Zeichenkette des Programms
+            let s = unsafe {
+                if wide() {
+                    str_w(lp as *const u16)
+                } else {
+                    str_a(lp as *const u8)
+                }
+            };
+            insert(hwnd, &i, &s);
+            0
+        }
+        EM_LIMITTEXT => {
+            ctl(hwnd, |c| c.limit = if wp == 0 { 0x7FFF_FFFE } else { wp });
+            0
+        }
+        EM_SETREADONLY => {
+            ctl(hwnd, |c| c.readonly = Some(wp != 0));
+            invalidate(hwnd);
+            1
+        }
+        EM_GETLINECOUNT => lines(&chars(&i.title)).len() as isize,
+        _ => def_window_proc(hwnd, msg, wp, lp, wide()),
+    }
+}
+
+fn insert(hwnd: usize, i: &Info, s: &str) {
+    let mut t = chars(&i.title);
+    let (caret, anchor, limit) = ctl(hwnd, |c| (c.caret.min(t.len()), c.anchor.min(t.len()), c.limit));
+    let (a, b) = (caret.min(anchor), caret.max(anchor));
+    t.drain(a..b);
+    let ins: Vec<char> = s.chars().filter(|c| i.style & ES_MULTILINE != 0 || (*c != '\r' && *c != '\n')).collect();
+    if t.len() + ins.len() > limit {
+        MessageBeep(0);
+        return;
+    }
+    let n = ins.len();
+    t.splice(a..a, ins);
+    changed(hwnd, i, t, a + n);
+}
+
+fn changed(hwnd: usize, i: &Info, t: Vec<char>, caret: usize) {
+    set_text(hwnd, t.into_iter().collect());
+    ctl(hwnd, |c| {
+        c.caret = caret;
+        c.anchor = caret;
+    });
+    invalidate(hwnd);
+    notify(i, hwnd, EN_CHANGE);
+}
+
+const PAD: i32 = 6;
+
+/// Zeichenindex unter (x, y)
+fn hit(hwnd: usize, i: &Info, x: i32, y: i32) -> usize {
+    let dc = g::memory_dc();
+    g::select(dc, ctl(hwnd, |c| c.font));
+    let scroll = ctl(hwnd, |c| c.scroll);
+    let t = shown(i);
+    let (_, lh) = g::text_size(dc, "Ag");
+    let ls = lines(&t);
+    let l = if i.style & ES_MULTILINE != 0 { ((y - PAD / 2) / lh.max(1)).clamp(0, ls.len() as i32 - 1) as usize } else { 0 };
+    let (a, b) = ls[l];
+    let mut best = a;
+    let mut best_d = i32::MAX;
+    for k in a..=b {
+        let s: String = t[a..k].iter().collect();
+        let px = PAD - scroll + g::text_size(dc, &s).0;
+        let d = (px - x).abs();
+        if d < best_d {
+            best_d = d;
+            best = k;
+        }
+    }
+    g::delete_dc(dc);
+    best
+}
+
+fn paint_edit(hwnd: usize, dc: usize, i: &Info) {
+    let (caret, anchor, mut scroll, readonly) = ctl(hwnd, |c| (c.caret, c.anchor, c.scroll, c.readonly));
+    let readonly = readonly.unwrap_or(i.style & ES_READONLY != 0);
+    let off = disabled(i);
+    let msg = if readonly || off { WM_CTLCOLORSTATIC } else { WM_CTLCOLOREDIT };
+    let bg = ctl_color(i, hwnd, msg, dc);
+    let bgpx = g::brush_px(bg).unwrap_or(0xFFFFFF);
+    g::fill(dc, 0, 0, i.cw, i.ch, bgpx);
+    g::round_rect(dc, 0, 0, i.cw, i.ch, 4.0, None, Some(BORDER));
+    if i.focused && !off {
+        g::fill(dc, 1, i.ch - 2, i.cw - 1, i.ch, ACCENT);
+    }
+    if off {
+        g::text_color(dc, TEXT_DISABLED);
+    }
+    let t = shown(i);
+    let caret = caret.min(t.len());
+    let anchor = anchor.min(t.len());
+    let (_, lh) = g::text_size(dc, "Ag");
+    let ls = lines(&t);
+    let multi = i.style & ES_MULTILINE != 0;
+    let width_to = |a: usize, b: usize| g::text_size(dc, &t[a..b].iter().collect::<String>()).0;
+    // Einzeilig: waagerecht so verschieben, dass die Einfügemarke sichtbar bleibt
+    if !multi {
+        let cx = width_to(0, caret);
+        let vis = i.cw - 2 * PAD;
+        if cx - scroll > vis {
+            scroll = cx - vis;
+        } else if cx < scroll {
+            scroll = cx;
+        }
+        ctl(hwnd, |c| c.scroll = scroll);
+    } else {
+        scroll = 0;
+    }
+    let top = if multi { PAD / 2 } else { (i.ch - lh) / 2 };
+    let (sa, sb) = (caret.min(anchor), caret.max(anchor));
+    for (n, (a, b)) in ls.iter().enumerate() {
+        let y = top + n as i32 * lh;
+        if y > i.ch {
+            break;
+        }
+        let line: String = t[*a..*b].iter().collect();
+        let x0 = PAD - scroll;
+        // Auswahl hinterlegen
+        let (s, e) = (sa.max(*a), sb.min(*b));
+        if s < e && i.focused {
+            let xs = x0 + width_to(*a, s);
+            let xe = x0 + width_to(*a, e);
+            g::fill(dc, xs, y, xe, y + lh, ACCENT);
+        }
+        let align = match i.style & 3 {
+            ES_CENTER => DT_CENTER,
+            ES_RIGHT => DT_RIGHT,
+            _ => 0,
+        };
+        g::text(dc, &line, x0, y, i.cw - PAD + scroll, y + lh, DT_SINGLELINE | align);
+        if s < e && i.focused {
+            // ausgewählten Teil hell darüber
+            let xs = x0 + width_to(*a, s);
+            let sel: String = t[s..e].iter().collect();
+            g::text_color(dc, 0xFFFFFF);
+            g::text(dc, &sel, xs, y, i.cw, y + lh, DT_SINGLELINE);
+            g::text_color(dc, if off { TEXT_DISABLED } else { TEXT });
+        }
+        if i.focused && !off && caret >= *a && caret <= *b {
+            let cx = x0 + width_to(*a, caret);
+            g::fill(dc, cx, y + 1, cx + 1, y + lh - 1, TEXT);
+        }
+    }
+}
+
+// ---- IsDialogMessage -----------------------------------------------------------------------------
+
+fn children_in_order(parent: usize) -> Vec<(usize, u32)> {
+    ui(|u| {
+        let mut v: Vec<(usize, u32)> =
+            u.wnds.iter().filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.visible).map(|(h, w)| (*h, w.style)).collect();
+        v.sort();
+        v
+    })
+}
+
+/// Tastatursteuerung von Dialogen: Tab/Umschalt+Tab wechseln zwischen WS_TABSTOP-Elementen,
+/// Eingabe löst den Standardknopf aus (WM_COMMAND), Escape sendet IDCANCEL.
+pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
+    let msg = &*m;
+    if msg.hwnd == 0 || !(msg.hwnd == dlg || ui(|u| is_descendant(u, msg.hwnd, dlg))) {
+        return false;
+    }
+    if msg.message == WM_KEYDOWN {
+        let code = send(msg.hwnd, WM_GETDLGCODE, msg.wparam, m as isize);
+        match msg.wparam {
+            VK_TAB if code & 0x0004 == 0 => {
+                let back = ui(|u| u.shift);
+                let stops: Vec<usize> = children_in_order(dlg)
+                    .into_iter()
+                    .filter(|(_, s)| s & WS_TABSTOP != 0 && s & WS_DISABLED == 0)
+                    .map(|(h, _)| h)
+                    .collect();
+                if !stops.is_empty() {
+                    let cur = stops.iter().position(|h| *h == msg.hwnd);
+                    let next = match (cur, back) {
+                        (Some(p), false) => (p + 1) % stops.len(),
+                        (Some(p), true) => (p + stops.len() - 1) % stops.len(),
+                        (None, _) => 0,
+                    };
+                    SetFocus(stops[next]);
+                    // Textfelder markieren beim Betreten per Tab alles
+                    send(stops[next], EM_SETSEL, 0, -1);
+                }
+                return true;
+            }
+            VK_RETURN if code & 0x0004 == 0 => {
+                let focused_btn = code & 0x2000 != 0 && code & 0x0040 == 0;
+                let id = if focused_btn {
+                    ui(|u| u.wnds.get(&msg.hwnd).map_or(IDOK, |w| w.id))
+                } else {
+                    children_in_order(dlg)
+                        .into_iter()
+                        .find(|(_, s)| s & BS_TYPEMASK == BS_DEFPUSHBUTTON)
+                        .and_then(|(h, _)| ui(|u| u.wnds.get(&h).map(|w| w.id)))
+                        .unwrap_or(IDOK)
+                };
+                let h = GetDlgItem(dlg, id as i32);
+                send(dlg, WM_COMMAND, id & 0xFFFF, h as isize);
+                return true;
+            }
+            VK_ESCAPE => {
+                send(dlg, WM_COMMAND, IDCANCEL, GetDlgItem(dlg, IDCANCEL as i32) as isize);
+                return true;
+            }
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if code & 0x0040 != 0 => {
+                // Optionsfelder: Pfeiltasten wählen das nächste der Gruppe
+                let group = radio_group(msg.hwnd, GetParent(msg.hwnd));
+                if let Some(p) = group.iter().position(|h| *h == msg.hwnd) {
+                    let n = if msg.wparam == VK_LEFT || msg.wparam == VK_UP {
+                        (p + group.len() - 1) % group.len()
+                    } else {
+                        (p + 1) % group.len()
+                    };
+                    SetFocus(group[n]);
+                    send(group[n], BM_CLICK, 0, 0);
+                }
+                return true;
+            }
+            _ => {}
+        }
+    }
+    TranslateMessage(m);
+    dispatch(m);
+    true
+}
+
+pub(super) unsafe extern "win64" fn IsDialogMessageA(dlg: usize, m: *const MSG) -> i32 {
+    is_dialog_message(dlg, m) as i32
+}
+pub(super) unsafe extern "win64" fn IsDialogMessageW(dlg: usize, m: *const MSG) -> i32 {
+    is_dialog_message(dlg, m) as i32
+}
+
+// ---- MessageBox ----------------------------------------------------------------------------------
+
+static MSGBOX: Mutex<Vec<(usize, Option<usize>, bool)>> = Mutex::new(Vec::new());
+
+pub extern "win64" fn msgbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    match msg {
+        WM_PAINT => {
+            let mut ps = [0u8; 72];
+            // SAFETY: lokale PAINTSTRUCT
+            unsafe {
+                let dc = BeginPaint(hwnd, ps.as_mut_ptr());
+                if let Some(i) = info(hwnd) {
+                    g::fill(dc, 0, 0, i.cw, i.ch, 0xFFFFFF);
+                    g::fill(dc, 0, i.ch - 52, i.cw, i.ch, 0xF0F0F0);
+                }
+                EndPaint(hwnd, ps.as_ptr());
+            }
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_CTLCOLORSTATIC => {
+            g::text_color(wp, TEXT);
+            g::transparent(wp);
+            0x0080_0000 // WHITE_BRUSH (Standardobjekt 0)
+        }
+        WM_COMMAND => {
+            let id = wp & 0xFFFF;
+            let mut list = MSGBOX.lock().unwrap();
+            if let Some(e) = list.iter_mut().find(|e| e.0 == hwnd) {
+                let has = GetDlgItem(hwnd, id as i32) != 0;
+                // Escape/Schließen ohne Abbrechen-Knopf: nur bei reinem OK-Fenster (liefert IDOK)
+                let r = if has {
+                    Some(id)
+                } else if id == IDCANCEL && e.2 {
+                    Some(IDOK)
+                } else {
+                    None
+                };
+                if r.is_some() {
+                    e.1 = r;
+                }
+            }
+            0
+        }
+        WM_CLOSE => {
+            send(hwnd, WM_COMMAND, IDCANCEL, 0);
+            0
+        }
+        _ => def_window_proc(hwnd, msg, wp, lp, true),
+    }
+}
+
+pub(super) fn message_box(owner: usize, text: String, caption: Option<String>, typ: u32) -> i32 {
+    let buttons: &[(usize, &str)] = match typ & 0xF {
+        1 => &[(IDOK, "OK"), (IDCANCEL, "Abbrechen")],
+        2 => &[(IDABORT, "Abbrechen"), (IDRETRY, "Wiederholen"), (IDIGNORE, "Ignorieren")],
+        3 => &[(IDYES, "Ja"), (IDNO, "Nein"), (IDCANCEL, "Abbrechen")],
+        4 => &[(IDYES, "Ja"), (IDNO, "Nein")],
+        5 => &[(IDRETRY, "Wiederholen"), (IDCANCEL, "Abbrechen")],
+        _ => &[(IDOK, "OK")],
+    };
+    // Standardknopf: MB_DEFBUTTON2/3 (0x100/0x200)
+    let def = (((typ >> 8) & 0xF) as usize).min(buttons.len() - 1);
+    let caption = caption.unwrap_or_else(|| "Fehler".into());
+
+    // Text messen
+    let dc = g::memory_dc();
+    g::select(dc, g::default_font());
+    let (tw, th) = g::text(dc, &text, 0, 0, 420, 10_000, DT_WORDBREAK | DT_CALCRECT);
+    g::delete_dc(dc);
+    let (bw, bh, gap) = (96, 28, 8);
+    let row = buttons.len() as i32 * (bw + gap) - gap;
+    let cw = (tw + 48).max(row + 32).max(260);
+    let ch = 24 + th.max(16) + 24 + 52;
+
+    let style = 0x00C0_0000 | WS_SYSMENU; // WS_CAPTION | WS_SYSMENU
+    let (fl, ft, fr, fb) = frame_size(style);
+    // SAFETY: interne Klassen, Titel als Rust-Zeichenkette
+    let dlg = unsafe {
+        create_window(0, Ok("nocta-msgbox".into()), caption, style, CW_USEDEFAULT, 0, cw + fl + fr, ch + ft + fb, 0, 0, 0, 0, true, 0, 0)
+    };
+    if dlg == 0 {
+        return 0;
+    }
+    MSGBOX.lock().unwrap().push((dlg, None, typ & 0xF == 0));
+    // CW_USEDEFAULT setzt 800×600 – Größe danach festlegen
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&dlg) {
+            w.cw = cw;
+            w.ch = ch;
+            w.buf = vec![0xFFFFFF; (cw * ch) as usize];
+        }
+    });
+    let mk = |class: &str, title: &str, style: u32, x: i32, y: i32, w: i32, h: i32, id: usize| unsafe {
+        create_window(0, Ok(class.into()), title.into(), WS_CHILD | WS_VISIBLE | style, x, y, w, h, dlg, id, 0, 0, true, 0, 0)
+    };
+    mk("static", &text, 0, 24, 24, tw.max(1), th.max(16), 0xFFFF);
+    let mut x = cw - 16 - row;
+    let mut focus = 0;
+    for (n, (id, label)) in buttons.iter().enumerate() {
+        let bs = if n == def { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON };
+        let h = mk("button", label, bs | WS_TABSTOP, x, ch - 52 + (52 - bh) / 2, bw, bh, *id);
+        if n == def {
+            focus = h;
+        }
+        x += bw + gap;
+    }
+    if owner != 0 {
+        EnableWindow(owner, 0);
+    }
+    show(dlg, true);
+    SetFocus(focus);
+
+    // Eigene Nachrichtenschleife bis zur Antwort (modal)
+    let mut quit = None;
+    let result = loop {
+        if let Some(r) = MSGBOX.lock().unwrap().iter().find(|e| e.0 == dlg).and_then(|e| e.1) {
+            break r;
+        }
+        let mut m = std::mem::MaybeUninit::<MSG>::zeroed();
+        // SAFETY: lokale MSG-Struktur
+        unsafe {
+            if get_message(m.as_mut_ptr(), 0, 0, 0) <= 0 {
+                quit = Some((*m.as_ptr()).wparam as i32);
+                break buttons.iter().find(|b| b.0 == IDCANCEL).map_or(buttons[0].0, |b| b.0);
+            }
+            if !is_dialog_message(dlg, m.as_ptr()) {
+                TranslateMessage(m.as_ptr());
+                dispatch(m.as_ptr());
+            }
+        }
+    };
+    MSGBOX.lock().unwrap().retain(|e| e.0 != dlg);
+    if owner != 0 {
+        EnableWindow(owner, 1);
+        SetFocus(owner);
+    }
+    destroy(dlg);
+    if let Some(code) = quit {
+        PostQuitMessage(code); // WM_QUIT für die Hauptschleife erhalten
+    }
+    result as i32
+}
+
+pub(super) unsafe extern "win64" fn MessageBoxA(owner: usize, text: *const u8, caption: *const u8, typ: u32) -> i32 {
+    message_box(owner, str_a(text), (!caption.is_null()).then(|| str_a(caption)), typ)
+}
+pub(super) unsafe extern "win64" fn MessageBoxW(owner: usize, text: *const u16, caption: *const u16, typ: u32) -> i32 {
+    message_box(owner, str_w(text), (!caption.is_null()).then(|| str_w(caption)), typ)
+}
+pub(super) unsafe extern "win64" fn MessageBoxExA(owner: usize, text: *const u8, caption: *const u8, typ: u32, _lang: u16) -> i32 {
+    MessageBoxA(owner, text, caption, typ)
+}
+pub(super) unsafe extern "win64" fn MessageBoxExW(owner: usize, text: *const u16, caption: *const u16, typ: u32, _lang: u16) -> i32 {
+    MessageBoxW(owner, text, caption, typ)
+}
+
+/// Eingebaute Klassen (Name, Atom, Fensterprozedur) – Atome wie unter Windows
+pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize)> {
+    vec![
+        ("button", 0x80, button_proc as *const () as usize),
+        ("edit", 0x81, edit_proc as *const () as usize),
+        ("static", 0x82, static_proc as *const () as usize),
+        ("nocta-msgbox", 0x8002, msgbox_proc as *const () as usize),
+    ]
+}

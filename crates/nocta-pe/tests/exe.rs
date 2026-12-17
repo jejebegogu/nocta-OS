@@ -487,9 +487,12 @@ fn compositor_bin() -> PathBuf {
 
 fn start_compositor() -> Compositor {
     use std::io::BufRead;
-    let runtime = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gui-{}", std::process::id()));
+    // Tests laufen parallel: jeder Compositor bekommt eigenen Ordner und Socket
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let runtime = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gui-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
-    let socket = format!("nocta-pe-gui-{}", std::process::id());
+    let socket = format!("nocta-pe-gui-{}-{n}", std::process::id());
     let mut child = Command::new(compositor_bin())
         .args(["--backend", "headless", "--size", "800x600", "--socket", &socket, "--ipc"])
         .arg(runtime.join("ipc.sock"))
@@ -611,4 +614,98 @@ fn win32_window_paints_and_reacts() {
     wait_line(&rx, &mut seen, "destroy");
     wait_line(&rx, &mut seen, "quit 7");
     assert_eq!(prog.0.wait().unwrap().code(), Some(7));
+}
+
+/// Startet eine GUI-EXE im Compositor; Ausgabezeilen kommen über den Empfänger.
+fn spawn_gui(c: &Compositor, exe: &Path) -> (GuiProg, std::sync::mpsc::Receiver<String>) {
+    use std::io::BufRead;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(exe)
+        .env("XDG_RUNTIME_DIR", &c.runtime)
+        .env("WAYLAND_DISPLAY", &c.socket)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let out = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            let _ = tx.send(l);
+        }
+    });
+    (GuiProg(child), rx)
+}
+struct GuiProg(std::process::Child);
+impl Drop for GuiProg {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn find_window(c: &Compositor, title: &str) -> serde_json::Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let w = ipc(c, serde_json::json!({"cmd": "windows"}));
+        if let Some(win) = w["windows"].as_array().unwrap().iter().find(|w| w["title"] == title) {
+            return win.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "Fenster „{title}“ erscheint nicht: {w}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn click(c: &Compositor, x: u32, y: u32) {
+    ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
+    ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "release"}));
+}
+fn key(c: &Compositor, code: u32) {
+    ipc(c, serde_json::json!({"cmd": "key", "code": code, "state": "press"}));
+    ipc(c, serde_json::json!({"cmd": "key", "code": code, "state": "release"}));
+}
+
+#[test]
+fn win32_controls_and_message_box() {
+    let Some(exe) = build("controls", "controls", &["-mwindows"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "create");
+    let win = find_window(&c, "Steuerelemente");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+
+    // Textfeld anklicken und tippen: EN_CHANGE je Zeichen, Text per GetWindowTextA
+    click(&c, x + 150, y + 30);
+    for k in [38, 23, 49, 30] {
+        key(&c, k); // l i n a
+    }
+    wait_line(&rx, &mut seen, "edit lina");
+    // Kontrollkästchen (BS_AUTOCHECKBOX) und Optionsfeld-Gruppe (BS_AUTORADIOBUTTON)
+    click(&c, x + 170, y + 75);
+    wait_line(&rx, &mut seen, "check 1");
+    click(&c, x + 140, y + 115);
+    wait_line(&rx, &mut seen, "radio 0 1");
+    // Haken und Auswahlpunkt sind gezeichnet (Akzentfarbe)
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(pixel(&c, x + 162, y + 75), [0x00, 0x67, 0xC0], "Kontrollkästchen");
+    assert_eq!(pixel(&c, x + 133, y + 115), [0x00, 0x67, 0xC0], "Optionsfeld");
+    assert_eq!(pixel(&c, x + 138, y + 115), [0xFF, 0xFF, 0xFF], "Optionsfeld-Punkt");
+    // Standardknopf zeigt MessageBox (Ja/Nein) mit dem eingegebenen Namen
+    click(&c, x + 80, y + 75);
+    wait_line(&rx, &mut seen, "button");
+    let mb = find_window(&c, "Frage");
+    assert_eq!(mb["focused"], true, "{mb}");
+    // Eingabetaste löst den Standardknopf „Ja“ aus (IsDialogMessage in der MessageBox)
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    key(&c, 28);
+    wait_line(&rx, &mut seen, "msgbox 6");
+
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "quit 3");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(3));
 }
