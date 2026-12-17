@@ -454,6 +454,7 @@ pub fn exports() -> ExportTable {
     v.retain(|(n, _)| !matches!(*n, "exit" | "_cexit"));
     v.extend(super::stdio::exports());
     v.extend(super::sync::msvcrt_exports());
+    v.extend(super::crtmath::exports());
     v.extend(t![
         _configure_narrow_argv,
         _configure_wide_argv,

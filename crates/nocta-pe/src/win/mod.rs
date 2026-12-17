@@ -8,6 +8,7 @@
 //! **nicht** still mit Erfolg beantwortet. Fehlende Importe werden beim Laden mit einem Stub
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
+pub mod crtmath;
 pub mod fs;
 pub mod handles;
 pub mod kernel32;
@@ -44,6 +45,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = msvcrt::exports();
             t.extend(stdio::exports());
             t.extend(sync::msvcrt_exports());
+            t.extend(crtmath::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),

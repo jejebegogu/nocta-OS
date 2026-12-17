@@ -1,0 +1,292 @@
+//! Mathematik und Zahlenumwandlung der C-Laufzeit (msvcrt und `api-ms-win-crt-math`/`-convert`).
+//!
+//! Die Rechnung übernimmt Rusts `f64`/`f32` (glibc-libm). Wie die Microsoft-CRT setzen
+//! Bereichsfehler `errno`: EDOM bei Argumenten außerhalb des Definitionsbereichs, ERANGE bei
+//! Überlauf bzw. Polstelle.
+
+#![allow(non_snake_case)]
+
+use super::ExportTable;
+
+const EDOM: i32 = 33;
+const ERANGE: i32 = 34;
+
+fn err(e: i32) {
+    super::msvcrt::set_errno_pub(e);
+}
+
+/// Prüft das Ergebnis einer Funktion auf Bereichsfehler.
+fn checked(x: f64, r: f64) -> f64 {
+    if r.is_nan() && !x.is_nan() {
+        err(EDOM);
+    } else if r.is_infinite() && x.is_finite() {
+        err(ERANGE);
+    }
+    r
+}
+
+macro_rules! unary {
+    ($($name:ident => $f:expr),* $(,)?) => {
+        $(extern "win64" fn $name(x: f64) -> f64 {
+            let f: fn(f64) -> f64 = $f;
+            checked(x, f(x))
+        })*
+    };
+}
+macro_rules! unary_f {
+    ($($name:ident => $f:expr),* $(,)?) => {
+        $(extern "win64" fn $name(x: f32) -> f32 {
+            let f: fn(f32) -> f32 = $f;
+            checked(x as f64, f(x) as f64) as f32
+        })*
+    };
+}
+
+unary! {
+    sin => f64::sin, cos => f64::cos, tan => f64::tan,
+    asin => f64::asin, acos => f64::acos, atan => f64::atan,
+    sinh => f64::sinh, cosh => f64::cosh, tanh => f64::tanh,
+    asinh => f64::asinh, acosh => f64::acosh, atanh => f64::atanh,
+    exp => f64::exp, exp2 => f64::exp2, expm1 => f64::exp_m1,
+    log => f64::ln, log10 => f64::log10, log2 => f64::log2, log1p => f64::ln_1p,
+    sqrt => f64::sqrt, cbrt => f64::cbrt,
+    floor => f64::floor, ceil => f64::ceil, fabs => f64::abs,
+    round => f64::round, trunc => f64::trunc,
+    rint => f64::round_ties_even, nearbyint => f64::round_ties_even,
+}
+unary_f! {
+    sinf => f32::sin, cosf => f32::cos, tanf => f32::tan,
+    asinf => f32::asin, acosf => f32::acos, atanf => f32::atan,
+    sinhf => f32::sinh, coshf => f32::cosh, tanhf => f32::tanh,
+    expf => f32::exp, exp2f => f32::exp2,
+    logf => f32::ln, log10f => f32::log10, log2f => f32::log2,
+    sqrtf => f32::sqrt, cbrtf => f32::cbrt,
+    floorf => f32::floor, ceilf => f32::ceil, fabsf => f32::abs,
+    roundf => f32::round, truncf => f32::trunc,
+}
+
+extern "win64" fn atan2(y: f64, x: f64) -> f64 {
+    y.atan2(x)
+}
+extern "win64" fn atan2f(y: f32, x: f32) -> f32 {
+    y.atan2(x)
+}
+extern "win64" fn pow(x: f64, y: f64) -> f64 {
+    let r = x.powf(y);
+    if r.is_nan() && !x.is_nan() && !y.is_nan() {
+        err(EDOM);
+    } else if r.is_infinite() && x.is_finite() && y.is_finite() {
+        err(ERANGE);
+    }
+    r
+}
+extern "win64" fn powf(x: f32, y: f32) -> f32 {
+    pow(x as f64, y as f64) as f32
+}
+extern "win64" fn fmod(x: f64, y: f64) -> f64 {
+    if y == 0.0 || x.is_infinite() {
+        err(EDOM);
+    }
+    x % y
+}
+extern "win64" fn fmodf(x: f32, y: f32) -> f32 {
+    fmod(x as f64, y as f64) as f32
+}
+extern "win64" fn hypot(x: f64, y: f64) -> f64 {
+    let r = x.hypot(y);
+    if r.is_infinite() && x.is_finite() && y.is_finite() {
+        err(ERANGE);
+    }
+    r
+}
+extern "win64" fn hypotf(x: f32, y: f32) -> f32 {
+    hypot(x as f64, y as f64) as f32
+}
+extern "win64" fn copysign(x: f64, y: f64) -> f64 {
+    x.copysign(y)
+}
+extern "win64" fn copysignf(x: f32, y: f32) -> f32 {
+    x.copysign(y)
+}
+extern "win64" fn fmin(x: f64, y: f64) -> f64 {
+    x.min(y)
+}
+extern "win64" fn fmax(x: f64, y: f64) -> f64 {
+    x.max(y)
+}
+extern "win64" fn ldexp(x: f64, e: i32) -> f64 {
+    let r = x * 2f64.powi(e.clamp(-2100, 2100));
+    // für sehr kleine Exponenten schrittweise, damit Subnormale korrekt werden
+    let r = if e < -1022 { (x * 2f64.powi(-1022)) * 2f64.powi(e + 1022) } else { r };
+    checked(x, r)
+}
+unsafe extern "win64" fn frexp(x: f64, e: *mut i32) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        *e = 0;
+        return x;
+    }
+    let bits = x.to_bits();
+    let mut exp = ((bits >> 52) & 0x7ff) as i32;
+    if exp == 0 {
+        // Subnormal: normalisieren
+        let (m, e2) = (x * 2f64.powi(64), -64);
+        let r = frexp(m, e);
+        *e += e2;
+        return r;
+    }
+    exp -= 1022;
+    *e = exp;
+    f64::from_bits((bits & !(0x7ff << 52)) | (1022u64 << 52))
+}
+unsafe extern "win64" fn modf(x: f64, ip: *mut f64) -> f64 {
+    let t = x.trunc();
+    *ip = t;
+    if x.is_infinite() {
+        0.0f64.copysign(x)
+    } else {
+        x - t
+    }
+}
+extern "win64" fn lround(x: f64) -> i32 {
+    x.round() as i32
+}
+extern "win64" fn lroundf(x: f32) -> i32 {
+    x.round() as i32
+}
+extern "win64" fn llround(x: f64) -> i64 {
+    x.round() as i64
+}
+extern "win64" fn lrint(x: f64) -> i32 {
+    x.round_ties_even() as i32
+}
+extern "win64" fn llrint(x: f64) -> i64 {
+    x.round_ties_even() as i64
+}
+extern "win64" fn _finite(x: f64) -> i32 {
+    x.is_finite() as i32
+}
+extern "win64" fn _isnan(x: f64) -> i32 {
+    x.is_nan() as i32
+}
+
+// ---- Ganzzahlen -------------------------------------------------------------------------
+
+extern "win64" fn abs(x: i32) -> i32 {
+    x.wrapping_abs()
+}
+extern "win64" fn labs(x: i32) -> i32 {
+    x.wrapping_abs() // long ist auf Windows 32 Bit
+}
+extern "win64" fn llabs(x: i64) -> i64 {
+    x.wrapping_abs()
+}
+
+// ---- Zahlen aus Text -----------------------------------------------------------------------
+// glibc im "C"-Locale parst wie die Microsoft-CRT (Leerraum, Vorzeichen, 0x-Präfix bei Basis 0/16,
+// inf/nan). `long` ist auf Windows 32 Bit: Werte außerhalb werden wie dort auf LONG_MIN/MAX
+// begrenzt (ERANGE).
+
+fn set_errno_from_libc() {
+    let e = unsafe { *libc::__errno_location() };
+    if e == libc::ERANGE {
+        err(ERANGE);
+    }
+}
+
+unsafe extern "win64" fn strtod(s: *const libc::c_char, end: *mut *mut libc::c_char) -> f64 {
+    *libc::__errno_location() = 0;
+    let r = libc::strtod(s, end);
+    set_errno_from_libc();
+    r
+}
+unsafe extern "win64" fn strtof(s: *const libc::c_char, end: *mut *mut libc::c_char) -> f32 {
+    *libc::__errno_location() = 0;
+    let r = libc::strtof(s, end);
+    set_errno_from_libc();
+    r
+}
+unsafe extern "win64" fn atof(s: *const libc::c_char) -> f64 {
+    libc::strtod(s, std::ptr::null_mut())
+}
+unsafe extern "win64" fn strtoll(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> i64 {
+    *libc::__errno_location() = 0;
+    let r = libc::strtoll(s, end, base);
+    set_errno_from_libc();
+    r
+}
+unsafe extern "win64" fn strtoull(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u64 {
+    *libc::__errno_location() = 0;
+    let r = libc::strtoull(s, end, base);
+    set_errno_from_libc();
+    r
+}
+unsafe extern "win64" fn strtol(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> i32 {
+    let v = strtoll(s, end, base);
+    if v > i32::MAX as i64 {
+        err(ERANGE);
+        i32::MAX
+    } else if v < i32::MIN as i64 {
+        err(ERANGE);
+        i32::MIN
+    } else {
+        v as i32
+    }
+}
+unsafe extern "win64" fn strtoul(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u32 {
+    // Wie die CRT: negatives Vorzeichen wird nach der Umwandlung angewandt (Modulo 2^32)
+    *libc::__errno_location() = 0;
+    let v = libc::strtoll(s, end, base);
+    if v > u32::MAX as i64 || v < -(u32::MAX as i64) {
+        err(ERANGE);
+        return u32::MAX;
+    }
+    v as u32
+}
+/// Bei Überlauf INT_MAX bzw. INT_MIN (Microsoft-Doku zu atoi).
+unsafe extern "win64" fn atoi(s: *const libc::c_char) -> i32 {
+    libc::strtoll(s, std::ptr::null_mut(), 10).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+unsafe extern "win64" fn atoll(s: *const libc::c_char) -> i64 {
+    libc::strtoll(s, std::ptr::null_mut(), 10)
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    let mut v = t![
+        sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh, exp, exp2, expm1, log, log10, log2, log1p, sqrt, cbrt,
+        floor, ceil, fabs, round, trunc, rint, nearbyint, sinf, cosf, tanf, asinf, acosf, atanf, sinhf, coshf, tanhf, expf, exp2f, logf,
+        log10f, log2f, sqrtf, cbrtf, floorf, ceilf, fabsf, roundf, truncf, atan2, atan2f, pow, powf, fmod, fmodf, hypot, hypotf, copysign,
+        copysignf, fmin, fmax, ldexp, frexp, modf, lround, lroundf, llround, lrint, llrint, _finite, _isnan, abs, labs, llabs, strtod,
+        strtof, atof, strtoll, strtoull, strtol, strtoul, atoi, atoll,
+    ];
+    for (alias, f) in [
+        ("_hypot", hypot as *const () as usize),
+        ("_hypotf", hypotf as *const () as usize),
+        ("_copysign", copysign as *const () as usize),
+        ("_abs64", llabs as *const () as usize),
+        ("_atoi64", atoll as *const () as usize),
+        ("_strtoi64", strtoll as *const () as usize),
+        ("_strtoui64", strtoull as *const () as usize),
+        ("atol", atoi as *const () as usize),
+    ] {
+        v.push((alias, f));
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frexp_ldexp_roundtrip() {
+        for x in [1.0, 0.75, -12345.678, 1e-310, 3e300] {
+            let mut e = 0;
+            let m = unsafe { frexp(x, &mut e) };
+            assert!((0.5..1.0).contains(&m.abs()), "{x} → {m}");
+            assert_eq!(ldexp(m, e), x);
+        }
+    }
+}

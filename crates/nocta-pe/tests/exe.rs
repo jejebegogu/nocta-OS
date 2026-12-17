@@ -277,3 +277,20 @@ fn msvc_style_startup() {
     assert_eq!(code, 9, "stdout:\n{stdout}\nstderr:\n{stderr}");
     assert_eq!(stdout, "schritte=12 argc=3 env=1\nletztes\nonexit2\nonexit1\ncrt_atexit\n");
 }
+
+#[test]
+fn crt_math_msvcrt_and_ucrt() {
+    for (out, extra) in [
+        ("math_msvcrt", &["-fno-builtin"][..]),
+        (
+            "math_ucrt",
+            &["-fno-builtin", "-D_UCRT", "-nodefaultlibs", "-lucrt", "-lmingw32", "-lmingwex", "-lgcc", "-lkernel32", "-lucrt"][..],
+        ),
+    ] {
+        let Some(exe) = build("math", out, extra) else {
+            return;
+        };
+        let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+        assert_eq!((code, stdout.as_str()), (0, "mathe=ok\n"), "{out}: stderr:\n{stderr}");
+    }
+}

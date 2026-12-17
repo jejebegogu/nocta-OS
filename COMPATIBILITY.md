@@ -31,6 +31,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/proc.c` | CreateProcess (Befehlszeile mit Anführungszeichen, Umgebungsblock, Arbeitsverzeichnis), Pipe-Umleitung, Exitcode, TerminateProcess, Fehlerfälle | ✅ | dito | 2026-12-17 |
 | `tests/pe/ucrt.c` | mingw-w64 gegen UCRT (api-ms-win-crt-*): argv, printf mit C99-Exponent, snprintf-Kürzung, wprintf, fopen-Textmodus, atexit | ✅ | dito | 2026-12-17 |
 | `tests/pe/msvc_start.c` | MSVC-Startsequenz ohne mingw-Code: _configure_narrow_argv, _initterm_e/_initterm, onexit-Tabellen, _crt_atexit, exit | ✅ | dito | 2026-12-17 |
+| `tests/pe/math.c` | Trigonometrie, exp/log/pow, Runden, frexp/ldexp/modf, strtol/strtod/atoi, errno EDOM/ERANGE – für msvcrt **und** UCRT gebaut | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -74,6 +75,12 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   (_set/_get_invalid_parameter_handler, _invalid_parameter_noinfo(_noreturn), terminate,
   _seh_filter_exe), _fpreset, Zeitzone (_tzset, __daylight, __timezone, __tzname), stdio
   (__acrt_iob_func, __stdio_common_vfprintf/vfwprintf/vsprintf/vsprintf_s mit Optionsbits).
+- **Mathematik/Umwandlung (msvcrt und UCRT, 90):** sin/cos/tan, asin/acos/atan/atan2, sinh/cosh/tanh
+  (+ Areafunktionen), exp/exp2/expm1, log/log10/log2/log1p, pow, sqrt, cbrt, hypot, fmod,
+  floor/ceil/round/trunc/rint/nearbyint, lround/llround/lrint/llrint, frexp/ldexp/modf, copysign,
+  fmin/fmax, _finite/_isnan, jeweils mit `f`-Varianten; abs/labs/llabs/_abs64; atoi/atol/atoll/
+  _atoi64/atof, strtol/strtoul/strtoll/strtoull/_strtoi64/_strtoui64/strtod/strtof. errno wie CRT
+  (EDOM/ERANGE), `long` = 32 Bit.
 - **vcruntime140:** memcpy/memmove/memset/memcmp, strchr/strrchr/strstr, __C_specific_handler,
   __current_exception(_context), __std_type_info_destroy_list, __vcrt_initialize.
 - **kernel32 für den MSVC-Start:** IsProcessorFeaturePresent (echte CPU-Abfrage),

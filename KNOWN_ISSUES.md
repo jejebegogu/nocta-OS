@@ -25,7 +25,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-007** · Prozesse, Grenzen: kein CREATE_SUSPENDED, keine Handle-Vererbung außer den drei
   Standard-Handles (STARTF_USESTDHANDLES), keine Suche über `PATH`, Startinfo-Felder für Fenster
   werden ignoriert. Plan: mit W6 (Fenster) und W7 (Installer) nach Bedarf.
-- **KI-PE-008** · UCRT-Lücken: Mathematik (`api-ms-win-crt-math`: sin, pow …), scanf-Familie
+- **KI-PE-008** · UCRT-Lücken: scanf-Familie
   (`__stdio_common_vsscanf`), Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
