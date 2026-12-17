@@ -64,3 +64,7 @@ Hover zeigt nur die Glaskachel, nicht den App-Namen; Anheften/Lösen geht nur ü
 ## KI-SHELL-002 · Shell-Flächen pollen den Compositor
 Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser
 wäre ein Ereignis-Abo (IPC `subscribe`) oder ext-foreign-toplevel-list.
+
+## KI-SHELL-003 · Launcher ohne Tastenwiederholung
+Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich im Launcher nicht; dafür fehlt noch
+die Wiederholungslogik von sctk (`get_keyboard_with_repeat`) in der Ereignisschleife.

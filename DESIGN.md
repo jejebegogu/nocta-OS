@@ -111,6 +111,12 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   dem Icon, Icon hebt sich 2 px; gedrückt: Icon sinkt und schrumpft auf 94 %. Klick: App ohne
   Fenster starten; aktives Fenster minimieren; sonst nach vorn holen bzw. zurückholen.
   Apps ohne Icon bekommen ein Ersatz-Icon: abgerundetes Quadrat (22 %) im Palettenverlauf mit Initial.
+- **Launcher** (`nocta-launcher`, Super+Leertaste): Glasfläche 620 px breit, oben mittig (140 px
+  vom Rand), Overlay-Ebene mit exklusiver Tastatur. Suchfeld als eingelassenes Glas
+  (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor, Platzhalter „Apps durchsuchen“.
+  Sieben Trefferzeilen à 44 px (Icon 28 px, Name `size-body-lg`); Auswahl = `state-selected` mit
+  Lagunen-Haarlinie und Hinweis „Enter“. Rangfolge: Namensanfang > Wortanfang > enthalten >
+  Schlüsselwort > ID/Befehl. Esc, Klick in ein Fenster oder erneut Super+Leertaste schließen.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

@@ -6,6 +6,7 @@
 //! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
 //! - Super+Umschalt+E: Sitzung beenden
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
+//! - Super+Leertaste: Launcher öffnen/schließen
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
@@ -28,6 +29,8 @@ enum Action {
     SwitchVt(i32),
     /// Compositor (und damit die Sitzung) beenden
     Quit,
+    /// Launcher (nocta-launcher) öffnen bzw. schließen
+    Launcher,
 }
 
 impl Nocta {
@@ -51,6 +54,7 @@ impl Nocta {
                         if pressed && mods.logo {
                             match handle.modified_sym().raw() {
                                 keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
+                                keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
                                 keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
                                 keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
                                 keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
@@ -256,6 +260,10 @@ impl Nocta {
             self.restore_minimized();
             return;
         }
+        if let Action::Launcher = a {
+            self.toggle_launcher();
+            return;
+        }
         if let Action::Quit = a {
             tracing::info!("Sitzung wird beendet (Super+Umschalt+E)");
             self.loop_signal.stop();
@@ -284,7 +292,22 @@ impl Nocta {
                 self.set_maximized(&window, !max);
             }
             Action::Minimize => self.minimize_window(&window),
-            Action::Restore | Action::SwitchVt(_) | Action::Quit => {}
+            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher => {}
+        }
+    }
+}
+
+impl Nocta {
+    /// Launcher umschalten: offen → schließen, sonst `nocta-launcher` starten (aus PATH oder
+    /// neben der Compositor-Binärdatei).
+    pub fn toggle_launcher(&mut self) {
+        if self.close_layer("nocta-launcher") {
+            return;
+        }
+        let sibling = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("nocta-launcher"))).filter(|p| p.exists());
+        let prog = sibling.map(|p| p.into_os_string()).unwrap_or_else(|| "nocta-launcher".into());
+        if let Err(e) = std::process::Command::new(&prog).spawn() {
+            tracing::warn!("Launcher konnte nicht gestartet werden: {e}");
         }
     }
 }

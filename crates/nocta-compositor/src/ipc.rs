@@ -160,6 +160,10 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 None => json!({"ok": false, "error": "kein Fenster mit dieser app_id"}),
             },
         },
+        Some("launcher") => {
+            state.toggle_launcher();
+            json!({"ok": true})
+        }
         Some("restore") => json!({"ok": state.restore_minimized()}),
         Some("quit") => {
             state.loop_signal.stop();

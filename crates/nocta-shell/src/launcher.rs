@@ -1,0 +1,230 @@
+//! Launcher: zentrierte Glasfläche mit Suchfeld und Trefferliste (Apps).
+//! Tippen filtert, ↑/↓ wählt, Enter startet, Esc schließt.
+
+use crate::desktop::App;
+use crate::icons;
+use crate::text::{self, Weight};
+use nocta_design::{tokens, Color};
+use tiny_skia::{Pixmap, Transform};
+
+pub const WIDTH: i32 = 620;
+pub const ROWS: usize = 7;
+const FIELD_H: f32 = 52.0;
+const ROW_H: f32 = 44.0;
+pub const ICON: u32 = 28;
+
+pub fn height() -> i32 {
+    let p = tokens().spacing("md") as f32;
+    (p + FIELD_H + p + ROWS as f32 * ROW_H + p).ceil() as i32
+}
+
+/// Trefferwert einer App für `q` (kleingeschrieben); `None` = kein Treffer.
+pub fn score(app: &App, q: &str) -> Option<u32> {
+    if q.is_empty() {
+        return Some(1);
+    }
+    let name = app.name.to_lowercase();
+    if name.starts_with(q) {
+        return Some(100);
+    }
+    if name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
+        return Some(80);
+    }
+    if name.contains(q) {
+        return Some(60);
+    }
+    if app.keywords.iter().any(|k| k.to_lowercase().starts_with(q)) {
+        return Some(40);
+    }
+    if app.id.to_lowercase().contains(q) || app.exec.to_lowercase().contains(q) {
+        return Some(20);
+    }
+    None
+}
+
+/// Sichtbare Apps passend zu `query`, beste zuerst, gleich gute alphabetisch.
+pub fn search<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
+    let q = query.trim().to_lowercase();
+    let mut hits: Vec<(u32, &App)> = apps.iter().filter(|a| !a.no_display).filter_map(|a| score(a, &q).map(|s| (s, a))).collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase())));
+    hits.into_iter().map(|(_, a)| a).collect()
+}
+
+/// Erste sichtbare Zeile, damit `selected` im Fenster liegt.
+pub fn scroll(selected: usize, first: usize) -> usize {
+    if selected < first {
+        selected
+    } else if selected >= first + ROWS {
+        selected + 1 - ROWS
+    } else {
+        first
+    }
+}
+
+/// Zeile unter (x, y) (absoluter Index), falls vorhanden.
+pub fn row_at(y: f64, first: usize, count: usize) -> Option<usize> {
+    let p = tokens().spacing("md") as f64;
+    let top = p + FIELD_H as f64 + p;
+    if y < top {
+        return None;
+    }
+    let i = ((y - top) / ROW_H as f64) as usize;
+    (i < ROWS && first + i < count).then_some(first + i)
+}
+
+fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
+    let mut p = tiny_skia::Paint::default();
+    p.anti_alias = true;
+    p.set_color(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * a).round() as u8));
+    p
+}
+
+/// Zeichnet den Launcher-Inhalt (ARGB8888, Grund transparent – Glas vom Compositor).
+pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, first: usize, caret: bool) -> Vec<u8> {
+    let t = tokens();
+    let (w, h) = (WIDTH, height());
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let p = t.spacing("md") as f32;
+    let wf = w as f32;
+    // Suchfeld: eingelassenes Glas mit Lupe
+    if let Some(field) = icons::rounded(p, p, wf - 2.0 * p, FIELD_H, t.radius("lg") as f32) {
+        pm.fill_path(&field, &paint(t.color("surface-sunken"), 0.45), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        let mut s = tiny_skia::Stroke::default();
+        s.width = 1.0;
+        pm.stroke_path(&field, &paint(t.color("border"), 1.0), &s, Transform::identity(), None);
+    }
+    let cy = p + FIELD_H / 2.0;
+    let lx = p + 22.0;
+    let mut lens = tiny_skia::PathBuilder::new();
+    lens.push_circle(lx, cy - 1.5, 6.5);
+    lens.move_to(lx + 4.8, cy + 3.3);
+    lens.line_to(lx + 9.0, cy + 7.5);
+    if let Some(path) = lens.finish() {
+        let mut s = tiny_skia::Stroke::default();
+        s.width = 1.75;
+        s.line_cap = tiny_skia::LineCap::Round;
+        pm.stroke_path(&path, &paint(t.color("text-secondary"), 1.0), &s, Transform::identity(), None);
+    }
+    let tx = lx + 22.0;
+    let size = t.typography.size_body_lg as f32 + 2.0;
+    if query.is_empty() {
+        text::draw(&mut pm, "Apps durchsuchen", size, Weight::Medium, tx, cy, t.color("text-tertiary"));
+    } else {
+        text::draw(&mut pm, query, size, Weight::Medium, tx, cy, t.color("text-primary"));
+    }
+    if caret {
+        let cx = (tx + text::measure(query, size, Weight::Medium) + 1.5).round();
+        if let Some(r) = tiny_skia::Rect::from_xywh(cx, cy - 10.0, 2.0, 20.0) {
+            pm.fill_rect(r, &paint(t.color("accent"), 1.0), Transform::identity(), None);
+        }
+    }
+    // Treffer
+    let top = p + FIELD_H + p;
+    if hits.is_empty() {
+        let msg = "Keine passende App gefunden";
+        let mw = text::measure(msg, t.typography.size_body as f32, Weight::Medium);
+        text::draw(&mut pm, msg, t.typography.size_body as f32, Weight::Medium, (wf - mw) / 2.0, top + 40.0, t.color("text-tertiary"));
+    }
+    for (row, (app, icon)) in hits.iter().enumerate().skip(first).take(ROWS) {
+        let y = top + (row - first) as f32 * ROW_H;
+        if row == selected {
+            if let Some(sel) = icons::rounded(p, y + 2.0, wf - 2.0 * p, ROW_H - 4.0, t.radius("md") as f32) {
+                pm.fill_path(&sel, &paint(t.color("state-selected"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                let mut s = tiny_skia::Stroke::default();
+                s.width = 1.0;
+                pm.stroke_path(&sel, &paint(t.color("accent"), 0.35), &s, Transform::identity(), None);
+            }
+        }
+        let ix = p + 12.0;
+        let iy = y + (ROW_H - ICON as f32) / 2.0;
+        pm.draw_pixmap(ix as i32, iy.round() as i32, icon.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+        let nx = ix + ICON as f32 + 12.0;
+        let col = if row == selected { t.color("text-primary") } else { t.color("text-secondary") };
+        let name = text::ellipsize(&app.name, t.typography.size_body_lg as f32, Weight::Medium, wf - nx - 2.0 * p - 60.0);
+        text::draw(&mut pm, &name, t.typography.size_body_lg as f32, Weight::Medium, nx, y + ROW_H / 2.0, col);
+        if row == selected {
+            let hint = "Enter";
+            let hw = text::measure(hint, t.typography.size_caption as f32, Weight::Medium);
+            text::draw(
+                &mut pm,
+                hint,
+                t.typography.size_caption as f32,
+                Weight::Medium,
+                wf - 2.0 * p - hw - 4.0,
+                y + ROW_H / 2.0,
+                t.color("text-tertiary"),
+            );
+        }
+    }
+    let mut out = pm.data().to_vec();
+    for px in out.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::parse;
+
+    fn app(id: &str, name: &str, kw: &str) -> App {
+        parse(id, &format!("[Desktop Entry]\nType=Application\nName={name}\nExec={id}\nKeywords={kw}\n"), "de").unwrap()
+    }
+
+    #[test]
+    fn ranks_prefix_before_word_before_substring() {
+        let apps = vec![
+            app("a", "Texteditor", "editor;"),
+            app("b", "LibreOffice Writer", "Text;Word;"),
+            app("c", "Kontext", ""),
+            app("d", "Terminal", "shell;console;"),
+        ];
+        let names = |q: &str| search(&apps, q).iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names("text"), ["Texteditor", "Kontext", "LibreOffice Writer"]);
+        assert_eq!(names("writ"), ["LibreOffice Writer"]);
+        assert_eq!(names("shell"), ["Terminal"]);
+        assert_eq!(names("").len(), 4);
+        assert!(names("zzz").is_empty());
+    }
+
+    #[test]
+    fn hidden_apps_are_not_listed() {
+        let mut a = app("x", "Versteckt", "");
+        a.no_display = true;
+        assert!(search(&[a], "").is_empty());
+    }
+
+    #[test]
+    fn scrolling_keeps_selection_visible() {
+        assert_eq!(scroll(0, 0), 0);
+        assert_eq!(scroll(ROWS, 0), 1);
+        assert_eq!(scroll(2, 5), 2);
+        assert_eq!(scroll(5, 1), 1);
+    }
+
+    #[test]
+    fn row_hit_testing() {
+        let p = tokens().spacing("md") as f64;
+        let top = p + FIELD_H as f64 + p;
+        assert_eq!(row_at(top + 1.0, 0, 3), Some(0));
+        assert_eq!(row_at(top + ROW_H as f64 * 2.5, 2, 10), Some(4));
+        assert_eq!(row_at(top + ROW_H as f64 * 2.5, 0, 2), None);
+        assert_eq!(row_at(5.0, 0, 3), None);
+    }
+
+    #[test]
+    fn renders_selection_and_transparent_corners() {
+        let apps = vec![app("a", "Alpha", ""), app("b", "Beta", "")];
+        let ic = icons::fallback("A", ICON);
+        let hits: Vec<_> = apps.iter().map(|a| (a, &ic)).collect();
+        let img = render("al", &hits, 0, 0, true);
+        assert_eq!(img.len(), (WIDTH * height() * 4) as usize);
+        assert_eq!(img[3], 0, "Ecke transparent");
+        let p = tokens().spacing("md") as i32;
+        let y = p + FIELD_H as i32 + p + ROW_H as i32 / 2;
+        let i = ((y * WIDTH + WIDTH - 2 * p - 2) * 4 + 3) as usize;
+        let j = ((((y as f32 + ROW_H) as i32) * WIDTH + WIDTH - 2 * p - 2) * 4 + 3) as usize;
+        assert!(img[i] > img[j], "ausgewählte Zeile hervorgehoben");
+    }
+}

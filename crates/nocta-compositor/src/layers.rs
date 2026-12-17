@@ -41,6 +41,15 @@ impl WlrLayerShellHandler for Nocta {
                 map.unmap_layer(&layer);
             }
         }
+        // Hatte die Fläche den Tastaturfokus (Launcher), geht er an das oberste Fenster zurück.
+        let kb = self.seat.get_keyboard().unwrap();
+        if kb.current_focus().as_ref() == Some(surface.wl_surface()) || kb.current_focus().is_none() {
+            let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+            match self.space.elements().last().cloned() {
+                Some(top) => self.focus_window(&top, serial),
+                None => kb.set_focus(self, None, serial),
+            }
+        }
         self.needs_redraw = true;
     }
 }
@@ -67,9 +76,33 @@ impl Nocta {
                 layer.layer_surface().send_configure();
             }
         }
+        // Exklusive Tastatur (Launcher, Sperrbildschirm): Fokus an die Fläche, sobald sie sichtbar ist.
+        let exclusive = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| {
+            l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::Exclusive
+                && matches!(l.layer(), Layer::Top | Layer::Overlay)
+        });
         drop(map);
+        if exclusive {
+            let kb = self.seat.get_keyboard().unwrap();
+            if kb.current_focus().as_ref() != Some(surface) {
+                kb.set_focus(self, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());
+            }
+        }
         self.needs_redraw = true;
         true
+    }
+
+    /// Shell-Fläche mit diesem Namensraum schließen; `true`, wenn es eine gab.
+    pub fn close_layer(&mut self, namespace: &str) -> bool {
+        let mut found = false;
+        for output in self.space.outputs() {
+            let map = layer_map_for_output(output);
+            for l in map.layers().filter(|l| l.namespace() == namespace) {
+                l.layer_surface().send_close();
+                found = true;
+            }
+        }
+        found
     }
 
     /// Nutzbarer Bereich eines Ausgangs (ohne exklusive Zonen der Shell) in Space-Koordinaten.

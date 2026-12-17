@@ -9,6 +9,7 @@ pub mod bar;
 pub mod desktop;
 pub mod dock;
 pub mod icons;
+pub mod launcher;
 pub mod text;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
