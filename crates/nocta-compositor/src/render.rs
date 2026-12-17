@@ -59,6 +59,98 @@ where
         .collect()
 }
 
+/// Rand um das Fenster, der beim Standbild mitkommt (Schatten).
+const SNAPSHOT_MARGIN: f64 = 48.0;
+
+/// Standbild eines Fensters: `group` (Ausgangskoordinaten) offscreen zeichnen und den Bereich
+/// um das Fenster ausschneiden. Liefert Puffer (Pixel 1:1) und dessen Rechteck (global, logisch).
+fn take_snapshot<R>(
+    renderer: &mut R,
+    group: &[NoctaElement<R>],
+    window: &smithay::desktop::Window,
+    loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    out_geo: Rectangle<i32, smithay::utils::Logical>,
+    phys: (i32, i32),
+    scale: f64,
+) -> Option<(MemoryRenderBuffer, Rectangle<f64, smithay::utils::Logical>)>
+where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    let pixels = renderer.capture_snapshot(group, phys, scale)?;
+    let vr = decorations::visual_rect(window, loc);
+    let og = out_geo.to_f64();
+    let m = SNAPSHOT_MARGIN;
+    let x0 = (vr.loc.x - m).max(og.loc.x);
+    let y0 = (vr.loc.y - m).max(og.loc.y);
+    let x1 = (vr.loc.x + vr.size.w + m).min(og.loc.x + og.size.w);
+    let y1 = (vr.loc.y + vr.size.h + m).min(og.loc.y + og.size.h);
+    let px = |v: f64, o: f64| ((v - o) * scale).round() as i32;
+    let (cx0, cy0) = (px(x0, og.loc.x).clamp(0, phys.0), px(y0, og.loc.y).clamp(0, phys.1));
+    let (cx1, cy1) = (px(x1, og.loc.x).clamp(0, phys.0), px(y1, og.loc.y).clamp(0, phys.1));
+    let (cw, ch) = (cx1 - cx0, cy1 - cy0);
+    if cw <= 0 || ch <= 0 || pixels.len() < (phys.0 * phys.1 * 4) as usize {
+        return None;
+    }
+    let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
+    for y in cy0..cy1 {
+        let row = (y * phys.0 + cx0) as usize * 4;
+        crop.extend_from_slice(&pixels[row..row + cw as usize * 4]);
+    }
+    let buf = MemoryRenderBuffer::from_slice(&crop, Fourcc::Argb8888, (cw, ch), 1, Transform::Normal, None);
+    let rect = Rectangle::new((x0, y0).into(), (cw as f64 / scale, ch as f64 / scale).into());
+    Some((buf, rect))
+}
+
+/// Genie-Streifen aus einem Standbild (anim::genie_strips), oberstes zuerst.
+fn genie_elements<R>(
+    renderer: &mut R,
+    buf: &MemoryRenderBuffer,
+    rect: Rectangle<f64, smithay::utils::Logical>,
+    p: f64,
+    target: smithay::utils::Point<f64, smithay::utils::Logical>,
+    out_loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    scale: f64,
+) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    // Pufferpixel = physische Pixel; Quellrechteck in Pufferkoordinaten (Pufferskala 1)
+    let (bw, bh) = (rect.size.w * scale, rect.size.h * scale);
+    // Letztes Stück blendet leicht aus, damit der Rest im Symbol nicht hart abreißt
+    let alpha = (1.0 - ((p - 0.8) / 0.2).clamp(0.0, 1.0) * 0.7) as f32;
+    let o = out_loc.to_f64();
+    let mut out = Vec::new();
+    for s in crate::anim::genie_strips(rect, target, p, 3.0 / scale.max(1.0)) {
+        let top = ((s.dst.loc.y - o.y) * scale).round();
+        let bottom = ((s.dst.loc.y + s.dst.size.h - o.y) * scale).round();
+        let h = ((bottom - top) / scale).round() as i32;
+        let w = s.dst.size.w.round().max(1.0) as i32;
+        if h <= 0 {
+            continue;
+        }
+        let src = Rectangle::new((0.0, s.src_v.0 * bh).into(), (bw, (s.src_v.1 - s.src_v.0) * bh).into());
+        let x = ((s.dst.loc.x - o.x) * scale).round();
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (x, top),
+            buf,
+            (alpha < 1.0).then_some(alpha),
+            Some(src),
+            Some((w, h).into()),
+            Kind::Unspecified,
+        ) {
+            Ok(e) => out.push(NoctaElement::Memory(e)),
+            Err(e) => {
+                tracing::warn!("Genie-Streifen nicht importierbar: {e:?}");
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Gesperrt: nur die Lock-Surface dieses Ausgangs über Schwarz – sonst nichts (lock.rs).
 fn locked_elements<R>(
     renderer: &mut R,
@@ -113,21 +205,39 @@ where
     fn capture_scene(&mut self, _elements: &[NoctaElement<Self>], _size: (i32, i32), _scale: f64) -> Option<Vec<u8>> {
         None
     }
+    /// Wie `capture_scene`, aber auf durchsichtigem Grund und mit Alphakanal
+    /// (vormultipliziert) – für Standbilder einzelner Fenster (Genie-Effekt).
+    fn capture_snapshot(&mut self, _elements: &[NoctaElement<Self>], _size: (i32, i32), _scale: f64) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 impl SceneCapture for PixmanRenderer {
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
-        let mut buf: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, size.into()).ok()?;
-        let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
-        {
-            let mut fb = self.bind(&mut buf).ok()?;
-            dt.render_output(self, &mut fb, 0, elements, clear_color()).ok()?;
-        }
-        let fb = self.bind(&mut buf).ok()?;
-        let mapping = self.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Argb8888).ok()?;
-        drop(fb);
-        self.map_texture(&mapping).ok().map(|b| b.to_vec())
+        pixman_capture(self, elements, size, scale, clear_color())
     }
+    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
+        pixman_capture(self, elements, size, scale, [0.0; 4])
+    }
+}
+
+fn pixman_capture(
+    r: &mut PixmanRenderer,
+    elements: &[NoctaElement<PixmanRenderer>],
+    size: (i32, i32),
+    scale: f64,
+    clear: [f32; 4],
+) -> Option<Vec<u8>> {
+    let mut buf: Image<'static, 'static> = r.create_buffer(Fourcc::Argb8888, size.into()).ok()?;
+    let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
+    {
+        let mut fb = r.bind(&mut buf).ok()?;
+        dt.render_output(r, &mut fb, 0, elements, clear).ok()?;
+    }
+    let fb = r.bind(&mut buf).ok()?;
+    let mapping = r.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Argb8888).ok()?;
+    drop(fb);
+    r.map_texture(&mapping).ok().map(|b| b.to_vec())
 }
 
 /// GLES: Szene in eine Offscreen-Textur zeichnen und per glReadPixels auslesen.
@@ -135,30 +245,44 @@ impl SceneCapture for PixmanRenderer {
 /// oberste Zeile zuerst) umgesetzt. Getestet mit Mesa-Software-Rendering (Test unten).
 impl SceneCapture for GlesRenderer {
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
-        let mut tex: GlesTexture = self.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
-        let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
-        {
-            let mut fb = self.bind(&mut tex).ok()?;
-            dt.render_output(self, &mut fb, 0, elements, clear_color()).ok()?;
-        }
-        let fb = self.bind(&mut tex).ok()?;
-        let mapping = self.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Abgr8888).ok()?;
-        drop(fb);
-        let flipped = mapping.flipped();
-        let rgba = self.map_texture(&mapping).ok()?;
-        let (w, h) = (size.0 as usize, size.1 as usize);
-        let mut out = vec![0u8; w * h * 4];
-        for y in 0..h {
-            // Empirisch (Test unten, Mesa): ohne `flipped` liegen die Zeilen von unten nach oben vor.
-            let src_row = if flipped { y } else { h - 1 - y };
-            let src = &rgba[src_row * w * 4..(src_row + 1) * w * 4];
-            let dst = &mut out[y * w * 4..(y + 1) * w * 4];
-            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                d.copy_from_slice(&[s[2], s[1], s[0], 255]);
-            }
-        }
-        Some(out)
+        gles_capture(self, elements, size, scale, clear_color(), false)
     }
+    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
+        gles_capture(self, elements, size, scale, [0.0; 4], true)
+    }
+}
+
+fn gles_capture(
+    r: &mut GlesRenderer,
+    elements: &[NoctaElement<GlesRenderer>],
+    size: (i32, i32),
+    scale: f64,
+    clear: [f32; 4],
+    keep_alpha: bool,
+) -> Option<Vec<u8>> {
+    let mut tex: GlesTexture = r.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
+    let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
+    {
+        let mut fb = r.bind(&mut tex).ok()?;
+        dt.render_output(r, &mut fb, 0, elements, clear).ok()?;
+    }
+    let fb = r.bind(&mut tex).ok()?;
+    let mapping = r.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Abgr8888).ok()?;
+    drop(fb);
+    let flipped = mapping.flipped();
+    let rgba = r.map_texture(&mapping).ok()?;
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        // Empirisch (Test unten, Mesa): ohne `flipped` liegen die Zeilen von unten nach oben vor.
+        let src_row = if flipped { y } else { h - 1 - y };
+        let src = &rgba[src_row * w * 4..(src_row + 1) * w * 4];
+        let dst = &mut out[y * w * 4..(y + 1) * w * 4];
+        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            d.copy_from_slice(&[s[2], s[1], s[0], if keep_alpha { s[3] } else { 255 }]);
+        }
+    }
+    Some(out)
 }
 
 /// Alle Elemente eines Ausgangs, oberstes zuerst.
@@ -215,35 +339,43 @@ where
     }
     let now = std::time::Instant::now();
     // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
-    let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform)> = Vec::new();
+    type Genie = Option<(f64, smithay::utils::Point<f64, smithay::utils::Logical>)>;
+    let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Genie)> = Vec::new();
     for window in state.space.elements() {
         let Some(loc) = state.space.element_location(window) else { continue };
         if !decorations::WindowData::get(window).placed.get() {
             continue; // noch nicht platziert (kein erster Buffer)
         }
-        let x = decorations::WindowData::get(window)
-            .anim
-            .get()
-            .map(|a| a.xform(decorations::visual_rect(window, loc), now))
-            .unwrap_or(Xform::identity());
-        windows.push((window.clone(), loc, x));
+        let a = decorations::WindowData::get(window).anim.get();
+        let x = a.map(|a| a.xform(decorations::visual_rect(window, loc), now)).unwrap_or(Xform::identity());
+        windows.push((window.clone(), loc, x, a.and_then(|a| a.genie(now))));
     }
     for (window, loc, a) in &state.leaving {
-        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now)));
+        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now), a.genie(now)));
     }
-    for (window, loc, xf) in &windows {
+    for (window, loc, xf, genie) in &windows {
         let (window, loc) = (window, *loc);
         let Some(toplevel) = window.toplevel() else {
             continue;
         };
+        // Genie mit vorhandenem Standbild: nur noch Streifen zeichnen
+        if let Some((p, target)) = genie {
+            if let Some((buf, rect)) = decorations::WindowData::get(window).genie.borrow().as_ref() {
+                let strips = genie_elements(renderer, buf, *rect, *p, *target, out_geo.loc, scale);
+                acc.splice(0..0, strips);
+                continue;
+            }
+        }
         let surface = toplevel.wl_surface();
         let active = focused.as_ref() == Some(surface);
         let geo = window.geometry();
+        // Für das Standbild wird das Fenster unverändert (deckend, ohne Transformation) gezeichnet
+        let xf = if genie.is_some() { &Xform::identity() } else { xf };
         let alpha = xf.alpha;
         decorations::ELEMENT_ALPHA.with(|a| a.set(alpha));
 
         let mut shadow = decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active);
-        if xf.is_identity() {
+        if xf.is_identity() && genie.is_none() {
             if let Some(sh) = shadow.take() {
                 acc.insert(0, NoctaElement::Memory(sh));
             }
@@ -283,6 +415,23 @@ where
             group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
         }
         decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
+        if let Some((p, target)) = genie {
+            // Erstes Bild der Animation: Fenster (mit Schatten und Glas) einmal abfotografieren
+            if let Some((buf, rect)) = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale) {
+                acc.splice(0..0, genie_elements(renderer, &buf, rect, *p, *target, out_geo.loc, scale));
+                *decorations::WindowData::get(window).genie.borrow_mut() = Some((buf, rect));
+                continue;
+            }
+            // Renderer kann keine Standbilder: einfache Skalierung als Ersatz
+            let a = decorations::WindowData::get(window).anim.get();
+            let lx = state.leaving.iter().find(|(w, _, _)| w == window).map(|(_, _, a)| *a).or(a);
+            if let Some(a) = lx {
+                let fx = a.xform(decorations::visual_rect(window, loc), now);
+                let rel = Xform { origin: fx.origin - out_geo.loc.to_f64(), ..fx };
+                acc.splice(0..0, apply_xform(group, &rel, scale));
+            }
+            continue;
+        }
         let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
         acc.splice(0..0, apply_xform(group, &rel, scale));
     }

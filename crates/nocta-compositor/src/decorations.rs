@@ -64,6 +64,9 @@ pub struct WindowData {
     frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
     /// Laufende Animation (Öffnen, Zurückholen, Größenwechsel)
     pub anim: crate::anim::AnimSlot,
+    /// Standbild des Fensters für den Genie-Effekt: Pixel und Rechteck (global, logisch).
+    /// Wird beim ersten Bild einer Minimier-/Zurückhol-Animation aufgenommen.
+    pub genie: RefCell<Option<(MemoryRenderBuffer, Rectangle<f64, Logical>)>>,
 }
 
 impl WindowData {
@@ -71,6 +74,7 @@ impl WindowData {
         window.user_data().insert_if_missing(|| WindowData {
             placed: Cell::new(false),
             anim: Default::default(),
+            genie: RefCell::new(None),
             restore: Cell::new(None),
             hover: Cell::new(None),
             glass: RefCell::new(None),

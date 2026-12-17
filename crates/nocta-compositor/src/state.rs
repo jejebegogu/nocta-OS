@@ -170,6 +170,7 @@ impl Nocta {
         self.minimized.push((window.clone(), loc));
         // Flug ins Dock-Symbol (Geist zeichnen, bis die Animation vorbei ist)
         crate::decorations::WindowData::get(window).anim.clear();
+        *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;
         let target = self.dock_target(window);
         self.leaving.retain(|(w, _, _)| w != window);
         self.leaving.push((window.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Minimize { target })));
@@ -249,6 +250,7 @@ impl Nocta {
     fn start_restore_anim(&mut self, window: &Window) {
         self.leaving.retain(|(w, _, _)| w != window);
         let from = self.dock_target(window);
+        *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;
         crate::decorations::WindowData::get(window).anim.start(crate::anim::Kind::Restore { from });
         self.needs_redraw = true;
     }
@@ -257,13 +259,21 @@ impl Nocta {
     pub fn tick_animations(&mut self) {
         let now = std::time::Instant::now();
         let before = self.leaving.len();
-        self.leaving.retain(|(_, _, a)| !a.done(now));
+        self.leaving.retain(|(w, _, a)| {
+            let keep = !a.done(now);
+            if !keep {
+                *crate::decorations::WindowData::get(w).genie.borrow_mut() = None;
+                // Standbild freigeben
+            }
+            keep
+        });
         let mut active = !self.leaving.is_empty() || before != self.leaving.len();
         for w in self.space.elements() {
             let slot = &crate::decorations::WindowData::get(w).anim;
             if let Some(a) = slot.get() {
                 if a.done(now) {
                     slot.clear();
+                    *crate::decorations::WindowData::get(w).genie.borrow_mut() = None;
                 }
                 active = true; // letztes Bild ohne Transformation noch zeichnen
             }

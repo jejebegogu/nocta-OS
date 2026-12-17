@@ -1,6 +1,7 @@
-//! Fenster- und Panel-Animationen (Tokens aus `[motion]`): Öffnen federt auf, Minimieren fliegt
-//! schrumpfend ins Dock-Symbol, Zurückholen kommt von dort, Maximieren/Wiederherstellen gleitet
-//! von der alten zur neuen Größe. Berechnet nur die Transformation; render.rs wendet sie an.
+//! Fenster- und Panel-Animationen (Tokens aus `[motion]`): Öffnen federt auf, Minimieren wird
+//! als Trichter („Genie“) ins Dock-Symbol gesaugt, Zurückholen quillt von dort wieder heraus,
+//! Maximieren/Wiederherstellen gleitet von der alten zur neuen Größe. Hier steht nur die
+//! Geometrie; render.rs wendet sie an.
 
 use nocta_design::motion::ease;
 use nocta_design::tokens;
@@ -65,8 +66,9 @@ impl WinAnim {
     pub fn new(kind: Kind) -> Self {
         let m = &tokens().motion;
         let ms = match kind {
-            Kind::Minimize { .. } => m.close + 90, // Flug ins Dock braucht etwas mehr Strecke
-            Kind::Restore { .. } => m.open + 40,
+            // Der Trichter braucht Strecke: deutlich länger als ein Schließen, aber unter ½ s
+            Kind::Minimize { .. } => m.close + 230,
+            Kind::Restore { .. } => m.open + 120,
             Kind::Open | Kind::Resize { .. } => m.open,
         };
         WinAnim { kind, start: Instant::now(), dur: Duration::from_millis(ms as u64).mul_f32(slowdown()) }
@@ -136,6 +138,70 @@ impl WinAnim {
     }
 }
 
+/// Fortschritt des Genie-Effekts (0 = Fenster, 1 = ganz im Dock) oder `None`, wenn diese
+/// Animation keiner ist.
+impl WinAnim {
+    pub fn genie(&self, now: Instant) -> Option<(f64, Point<f64, Logical>)> {
+        let t = self.t(now) as f64;
+        match self.kind {
+            Kind::Minimize { target } => Some((t, target)),
+            Kind::Restore { from } => Some((1.0 - t, from)),
+            _ => None,
+        }
+    }
+}
+
+/// Ein waagerechter Streifen des Fensterbilds: Quellzeilen (Anteil 0..1 der Bildhöhe) und
+/// Zielrechteck (logisch).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub src_v: (f64, f64),
+    pub dst: Rectangle<f64, Logical>,
+}
+
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Genie: Das Fensterbild `rect` wird bei Fortschritt `p` in Streifen zerlegt, die einem
+/// Trichter zum Punkt `target` folgen.
+///
+/// Erst bildet sich der Trichter (die unteren Zeilen ziehen sich zur Symbolbreite und zur
+/// Symbolmitte zusammen, oben bleibt das Fenster breit), dann rutscht der Inhalt beschleunigt
+/// hinein und verschwindet am Symbol. `strip_h` ist die Streifenhöhe in logischen Pixeln.
+pub fn genie_strips(rect: Rectangle<f64, Logical>, target: Point<f64, Logical>, p: f64, strip_h: f64) -> Vec<Strip> {
+    let p = p.clamp(0.0, 1.0);
+    let (y0, h, w) = (rect.loc.y, rect.size.h.max(1.0), rect.size.w.max(1.0));
+    let cx = rect.loc.x + w / 2.0;
+    // Trichterende: knapp über der Symbolmitte; liegt das Ziel nicht unter dem Fenster, wird
+    // es künstlich darunter gelegt, damit der Trichter immer nach unten zeigt.
+    let ty = target.y.max(y0 + h * 0.6);
+    let span = ty - y0;
+    let tip_w = 36.0_f64.min(w);
+    let funnel = smooth(p / 0.45);
+    let slide = nocta_design::motion::ease([0.55, 0.0, 0.85, 0.45], ((p - 0.22) / 0.78).clamp(0.0, 1.0) as f32) as f64;
+    let shape = |y: f64| {
+        let c = smooth((y - y0) / span) * funnel;
+        (w + (tip_w - w) * c, cx + (target.x - cx) * c)
+    };
+    let n = (h / strip_h.max(1.0)).ceil().max(1.0) as usize;
+    let row_y = |v: f64| y0 + v * h + slide * span;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (v0, v1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+        let (top, bottom) = (row_y(v0), row_y(v1));
+        if top >= ty {
+            break;
+        }
+        // Am Trichterende abschneiden: nur der Teil oberhalb ist noch zu sehen
+        let (bottom, v1) = if bottom > ty { (ty, v0 + (v1 - v0) * (ty - top) / (bottom - top)) } else { (bottom, v1) };
+        let (sw, scx) = shape((top + bottom) / 2.0);
+        out.push(Strip { src_v: (v0, v1), dst: Rectangle::new((scx - sw / 2.0, top).into(), (sw, bottom - top).into()) });
+    }
+    out
+}
+
 /// Animationszustand eines Fensters oder Layers (in dessen user_data).
 #[derive(Default)]
 pub struct AnimSlot(pub RefCell<Option<WinAnim>>);
@@ -181,6 +247,24 @@ mod tests {
         // Mitte der Animation: schon kleiner, aber noch sichtbar
         let mid = a.xform(rect(), a.start + a.dur / 2);
         assert!(mid.alpha > 0.3 && mid.scale.0 < 1.0);
+    }
+
+    #[test]
+    fn genie_starts_as_window_and_ends_in_target() {
+        let r = rect();
+        let target = Point::from((800.0, 950.0));
+        let s0 = genie_strips(r, target, 0.0, 3.0);
+        assert_eq!(s0.first().unwrap().dst.loc, r.loc);
+        assert!(s0.iter().all(|s| (s.dst.size.w - 400.0).abs() < 1e-6));
+        assert!((s0.last().unwrap().dst.loc.y + s0.last().unwrap().dst.size.h - 400.0).abs() < 1e-6);
+        // Mitte: oben noch breit, unten schmal und Richtung Symbol verschoben
+        let mid = genie_strips(r, target, 0.5, 3.0);
+        let (first, last) = (mid.first().unwrap(), mid.last().unwrap());
+        assert!(first.dst.size.w > last.dst.size.w);
+        assert!(last.dst.loc.x + last.dst.size.w / 2.0 > 300.0);
+        assert!(mid.iter().all(|s| s.dst.loc.y + s.dst.size.h <= 950.0 + 1e-6));
+        // Ende: nichts mehr zu sehen
+        assert!(genie_strips(r, target, 1.0, 3.0).is_empty());
     }
 
     #[test]
