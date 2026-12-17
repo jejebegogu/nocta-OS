@@ -77,7 +77,7 @@ if [[ "$MODE" == "--test" ]]; then
             fi
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok live=ok livedisks=ok liveinstaller=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

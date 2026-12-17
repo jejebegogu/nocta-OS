@@ -70,7 +70,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   und läuft auch nach dem Zurücksetzen mit dem Kernel des zurückgesetzten Stands. Alte
   System-Subvolumes `@alt-*` löscht `nocta-snapshot-cleanup.service` beim nächsten Start. Geprüft:
   esp-sync lokal mit Test-ESP (`NOCTA_ESP`); in der VM laufen `espsync` und `cleanup` im
-  Rollback-Test mit, Nachweis steht aus. Ein echtes Kernel-Update wurde noch nicht durchgespielt.
+  Rollback-Test mit und sind nachgewiesen (Lauf zu c5460df: `espsync=ok cleanup=ok`, restore meldet
+  „esp-sync: aktuell“, `@alt-…` ist nach dem Neustart gelöscht). Ein echtes Kernel-Update mit
+  neuem Kernel wurde noch nicht durchgespielt.
 
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.
@@ -118,7 +120,9 @@ abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab 
 WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte
 (Energie, Hostname, Zeitzone, NTP, Swappiness, Journal, automatische Sicherheitsupdates, SSH, zram)
-kommen aus nocta-sysconf. SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
+kommen aus nocta-sysconf. In der VM nachgewiesen (Lauf zu c5460df): SSH an (Schlüssel erzeugt,
+Port 22 offen) und aus, automatische Updates (APT sieht den Wert); die zram-Größe änderte sich
+dort nach dem Umstellen nicht, Ursache offen (Diagnose im Boot-Test). SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
 Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle
@@ -192,7 +196,7 @@ auf eine leere 20-GiB-Platte, danach startet die VM nur von dieser Platte bis zu
 Live-Modus (D-027): Eintrag „Nocta Live (installieren)“ im Startmenü, Overlay im Arbeitsspeicher,
 Installer öffnet sich nach automatischer Anmeldung. In der VM nachgewiesen (Lauf zu 1959caf,
 `live=ok livedisks=ok liveinstaller=ok`): / ist das Overlay, das Medium liegt schreibgeschützt
-unter /run/nocta-live, Schreiben erreicht es nicht, `disks` markiert es als System, Fenster
+unter /run/nocta-live, Schreiben erreicht es nicht; Foto der Live-Sitzung im Lauf zu c5460df, `disks` markiert es als System, Fenster
 „Nocta installieren“ ist offen. Nicht nachgewiesen: Installation aus der Live-Sitzung über die
 Oberfläche (der Installationstest läuft weiter im normalen Start mit Plan direkt ans Backend).
 Fehlt noch: Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;

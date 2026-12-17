@@ -248,14 +248,17 @@ sysconf_check() {
         sleep 1
         ! listen22 && [ "$(nocta-sysconf get network.ssh)" = false ] && ssh_off=yes
     fi
-    z1=$(zramctl --noheadings --bytes -o DISKSIZE 2>/dev/null | head -n1 | tr -d ' ')
+    # Wirksame Größe: Summe aller zram-Auslagerungen (zramswap kann beim Neustart ein neues Gerät anlegen)
+    zsize() { swapon --show=NAME,SIZE --bytes --noheadings 2>/dev/null | awk '$1 ~ /zram/ {s += $2} END {print s + 0}'; }
+    z1=$(zsize)
     if nocta-sysconf set memory.zram_percent 25 2>>/run/nocta-sysconf.log; then
         sleep 1
-        z2=$(zramctl --noheadings --bytes -o DISKSIZE 2>/dev/null | head -n1 | tr -d ' ')
+        z2=$(zsize)
         mem=$(awk '/MemTotal/ {print $2 * 1024}' /proc/meminfo)
         # 25 % ± 2 % des Arbeitsspeichers, vorher (50 %) größer
         [ -n "$z1" ] && [ -n "$z2" ] && [ "$z2" -lt "$z1" ] && [ $((z2 * 100 / mem)) -ge 23 ] && [ $((z2 * 100 / mem)) -le 27 ] \
-            && swapon --show=NAME --noheadings | grep -q zram && zr=yes
+            && zr=yes
+        [ $zr = yes ] || log "NOCTA-DRM-LOG: zram: $(zramctl 2>&1 | tr '\n' ';') conf=$(grep -v '^#' /etc/default/zramswap | tr '\n' ' ') dienst=$(systemctl is-active zramswap) $(journalctl -b -u zramswap --no-pager -o cat | tail -n 5 | tr '\n' ';')"
     fi
     nocta-sysconf set memory.zram_percent 50 2>>/run/nocta-sysconf.log
     apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"' && [ "$(nocta-sysconf get updates.automatic)" = true ] && au=yes
