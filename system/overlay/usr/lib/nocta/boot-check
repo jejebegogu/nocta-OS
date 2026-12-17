@@ -27,6 +27,8 @@ drm_check() {
     while [ $i -lt 30 ] && [ ! -S "$rt/ipc.sock" ]; do sleep 1; i=$((i + 1)); done
     XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" nocta-panel >/run/nocta-panel.log 2>&1 &
     panel_pid=$!
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" nocta-dock >/run/nocta-dock.log 2>&1 &
+    dock_pid=$!
     XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test HOME=/root foot -T "nocta@vm: ~" fish -C 'limp bizzkit' >/run/nocta-foot.log 2>&1 &
     foot_pid=$!
     sleep 8
@@ -48,6 +50,11 @@ drm_check() {
     else
         tail -n 10 /run/nocta-panel.log | sed 's/^/NOCTA-DRM-LOG: panel: /' > /dev/ttyS0 2>/dev/null
     fi
+    if echo "$layers" | grep -q '"namespace":"nocta-dock"'; then
+        msg="$msg dock=ok"
+    else
+        tail -n 10 /run/nocta-dock.log | sed 's/^/NOCTA-DRM-LOG: dock: /' > /dev/ttyS0 2>/dev/null
+    fi
     # Bildschirmfoto aus dem DRM-Pfad: auf die Transferplatte des Tests (Seriennummer noctaxfer).
     # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
     # Format: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
@@ -64,7 +71,7 @@ drm_check() {
             log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"
         fi
     fi
-    kill "$foot_pid" "$panel_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
+    kill "$foot_pid" "$dock_pid" "$panel_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
 }
 drm_check
 

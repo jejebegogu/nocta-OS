@@ -6,7 +6,7 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
-# Systemleiste (nocta-panel) findet den Compositor über NOCTA_IPC (setzt der Compositor selbst).
+# Systemleiste (nocta-panel) und Dock (nocta-dock) finden den Compositor über NOCTA_IPC (setzt der Compositor selbst).
 exec nocta-compositor --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
-    -c "nocta-panel & exec ${NOCTA_TERMINAL:-foot}" \
+    -c "nocta-panel & nocta-dock & exec ${NOCTA_TERMINAL:-foot}" \
     2>"${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"
