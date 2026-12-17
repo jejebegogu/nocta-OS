@@ -1,0 +1,584 @@
+#![allow(non_snake_case, non_upper_case_globals)]
+//! kernel32.dll – eigene Implementierung.
+//! Referenz: öffentliche Win32-Dokumentation (learn.microsoft.com/windows/win32/api).
+
+use super::handles::{self, Object, INVALID_HANDLE_VALUE};
+use super::ExportTable;
+use crate::mem;
+use crate::teb;
+use std::cell::RefCell;
+use std::sync::Mutex;
+
+pub type Bool = i32;
+pub const TRUE: Bool = 1;
+pub const FALSE: Bool = 0;
+
+pub const ERROR_SUCCESS: u32 = 0;
+pub const ERROR_INVALID_HANDLE: u32 = 6;
+pub const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+pub const ERROR_INVALID_PARAMETER: u32 = 87;
+pub const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+pub const ERROR_NO_UNICODE_TRANSLATION: u32 = 1113;
+
+/// Pseudo-Handle des Prozess-Heaps (siehe teb::init_peb).
+pub const PROCESS_HEAP: usize = 0x5000_0000;
+
+/// Bildbasis des Hauptprogramms (für GetModuleHandle(NULL)).
+pub static MAIN_IMAGE: Mutex<usize> = Mutex::new(0);
+/// Kommandozeile (wird vom Loader gesetzt).
+pub static COMMAND_LINE: Mutex<Option<(Box<[u8]>, Box<[u16]>)>> = Mutex::new(None);
+
+pub fn set_command_line(cmd: &str) {
+    let mut a = cmd.as_bytes().to_vec();
+    a.push(0);
+    let mut w: Vec<u16> = cmd.encode_utf16().collect();
+    w.push(0);
+    *COMMAND_LINE.lock().unwrap() = Some((a.into_boxed_slice(), w.into_boxed_slice()));
+}
+
+fn errno_to_win(e: i32) -> u32 {
+    match e {
+        libc::ENOENT => 2,
+        libc::EACCES | libc::EPERM => 5,
+        libc::EBADF => ERROR_INVALID_HANDLE,
+        libc::ENOMEM => ERROR_NOT_ENOUGH_MEMORY,
+        libc::EEXIST => 183,
+        libc::EPIPE => 109,
+        libc::ENOSPC => 112,
+        _ => 31, // ERROR_GEN_FAILURE
+    }
+}
+
+fn last_errno() -> i32 {
+    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+// ---- Prozess ---------------------------------------------------------------------------
+
+pub extern "win64" fn ExitProcess(code: u32) -> ! {
+    super::msvcrt::run_atexit();
+    std::process::exit(code as i32)
+}
+
+extern "win64" fn GetCurrentProcessId() -> u32 {
+    unsafe { libc::getpid() as u32 }
+}
+extern "win64" fn GetCurrentThreadId() -> u32 {
+    unsafe { libc::gettid() as u32 }
+}
+extern "win64" fn GetCurrentProcess() -> usize {
+    usize::MAX // dokumentierter Pseudo-Handle (HANDLE)-1
+}
+extern "win64" fn GetCurrentThread() -> usize {
+    usize::MAX - 1 // (HANDLE)-2
+}
+
+extern "win64" fn GetCommandLineA() -> *const u8 {
+    COMMAND_LINE.lock().unwrap().as_ref().map_or(b"\0".as_ptr(), |c| c.0.as_ptr())
+}
+extern "win64" fn GetCommandLineW() -> *const u16 {
+    static EMPTY: [u16; 1] = [0];
+    COMMAND_LINE.lock().unwrap().as_ref().map_or(EMPTY.as_ptr(), |c| c.1.as_ptr())
+}
+
+extern "win64" fn GetModuleHandleA(name: *const u8) -> usize {
+    if name.is_null() {
+        return *MAIN_IMAGE.lock().unwrap();
+    }
+    // Eingebaute DLLs besitzen (noch) kein eigenes Image im Speicher.
+    teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
+    0
+}
+extern "win64" fn GetModuleHandleW(name: *const u16) -> usize {
+    GetModuleHandleA(if name.is_null() { std::ptr::null() } else { 1 as *const u8 })
+}
+
+// ---- Fehler ----------------------------------------------------------------------------
+
+extern "win64" fn GetLastError() -> u32 {
+    teb::last_error()
+}
+extern "win64" fn SetLastError(v: u32) {
+    teb::set_last_error(v)
+}
+
+// ---- Konsole / Dateien -----------------------------------------------------------------
+
+extern "win64" fn GetStdHandle(which: u32) -> usize {
+    match which as i32 {
+        -10 => handles::std_handle(0),
+        -11 => handles::std_handle(1),
+        -12 => handles::std_handle(2),
+        _ => {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            INVALID_HANDLE_VALUE
+        }
+    }
+}
+
+unsafe extern "win64" fn WriteFile(h: usize, buf: *const u8, len: u32, written: *mut u32, overlapped: usize) -> Bool {
+    if overlapped != 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone E/A noch nicht unterstützt
+        return FALSE;
+    }
+    let Some(Object::Fd { fd, .. }) = handles::get(h) else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return FALSE;
+    };
+    let mut done = 0usize;
+    while done < len as usize {
+        let n = libc::write(fd, buf.add(done) as *const _, len as usize - done);
+        if n < 0 {
+            if last_errno() == libc::EINTR {
+                continue;
+            }
+            teb::set_last_error(errno_to_win(last_errno()));
+            if !written.is_null() {
+                *written = done as u32;
+            }
+            return FALSE;
+        }
+        done += n as usize;
+    }
+    if !written.is_null() {
+        *written = done as u32;
+    }
+    TRUE
+}
+
+unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u32, overlapped: usize) -> Bool {
+    if overlapped != 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let Some(Object::Fd { fd, .. }) = handles::get(h) else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return FALSE;
+    };
+    loop {
+        let n = libc::read(fd, buf as *mut _, len as usize);
+        if n < 0 && last_errno() == libc::EINTR {
+            continue;
+        }
+        if n < 0 {
+            teb::set_last_error(errno_to_win(last_errno()));
+            return FALSE;
+        }
+        if !read.is_null() {
+            *read = n as u32;
+        }
+        return TRUE;
+    }
+}
+
+extern "win64" fn CloseHandle(h: usize) -> Bool {
+    if handles::close(h) {
+        TRUE
+    } else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        FALSE
+    }
+}
+
+// ---- Speicher --------------------------------------------------------------------------
+
+/// MEMORY_BASIC_INFORMATION (x64, 48 Bytes)
+#[repr(C)]
+pub struct MemoryBasicInformation {
+    base_address: usize,
+    allocation_base: usize,
+    allocation_protect: u32,
+    partition_id: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    mem_type: u32,
+}
+
+unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryBasicInformation, len: usize) -> usize {
+    if info.is_null() || len < std::mem::size_of::<MemoryBasicInformation>() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    let r = mem::query(addr);
+    info.write(MemoryBasicInformation {
+        base_address: r.base,
+        allocation_base: r.allocation_base,
+        allocation_protect: r.allocation_protect,
+        partition_id: 0,
+        region_size: r.size,
+        state: r.state,
+        protect: r.protect,
+        mem_type: r.mem_type,
+    });
+    std::mem::size_of::<MemoryBasicInformation>()
+}
+
+unsafe extern "win64" fn VirtualProtect(addr: usize, len: usize, new: u32, old: *mut u32) -> Bool {
+    if old.is_null() {
+        teb::set_last_error(998); // ERROR_NOACCESS, wie Windows bei NULL
+        return FALSE;
+    }
+    match mem::protect(addr, len, new) {
+        Ok(o) => {
+            *old = o;
+            TRUE
+        }
+        Err(e) => {
+            teb::set_last_error(if e == libc::EINVAL { ERROR_INVALID_PARAMETER } else { errno_to_win(e) });
+            FALSE
+        }
+    }
+}
+
+unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize {
+    let Some(prot) = mem::win_to_prot(protect) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    if addr != 0 && alloc_type & mem::MEM_RESERVE == 0 {
+        // Commit innerhalb eines bereits reservierten Bereichs
+        return match mem::protect(addr, size, protect) {
+            Ok(_) => mem::align_down(addr, mem::PAGE_SIZE),
+            Err(e) => {
+                teb::set_last_error(errno_to_win(e));
+                0
+            }
+        };
+    }
+    let len = mem::align_up(size.max(1), mem::PAGE_SIZE);
+    let p = libc::mmap(
+        addr as *mut _,
+        len,
+        if alloc_type & mem::MEM_COMMIT != 0 { prot } else { libc::PROT_NONE },
+        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | if addr != 0 { libc::MAP_FIXED_NOREPLACE } else { 0 },
+        -1,
+        0,
+    );
+    if p == libc::MAP_FAILED {
+        teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    }
+    let p = p as usize;
+    let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
+    mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
+    p
+}
+
+unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_type: u32) -> Bool {
+    const MEM_RELEASE: u32 = 0x8000;
+    const MEM_DECOMMIT: u32 = 0x4000;
+    let r = mem::query(addr);
+    if free_type & MEM_RELEASE != 0 {
+        if size != 0 || r.allocation_base != addr {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        // Gesamte Allokation freigeben: alle Regionen mit derselben Basis aufsummieren.
+        let mut end = addr;
+        loop {
+            let q = mem::query(end);
+            if q.allocation_base != addr || q.state == mem::MEM_FREE {
+                break;
+            }
+            end += q.size;
+        }
+        libc::munmap(addr as *mut _, end - addr);
+        mem::untrack(addr, end - addr);
+        TRUE
+    } else if free_type & MEM_DECOMMIT != 0 {
+        libc::madvise(addr as *mut _, size, libc::MADV_DONTNEED);
+        let _ = mem::protect(addr, size, mem::PAGE_NOACCESS);
+        TRUE
+    } else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        FALSE
+    }
+}
+
+// ---- Heap (Prozess-Heap über malloc) -----------------------------------------------------
+
+const HEAP_ZERO_MEMORY: u32 = 0x8;
+
+unsafe extern "win64" fn GetProcessHeap() -> usize {
+    PROCESS_HEAP
+}
+unsafe extern "win64" fn HeapAlloc(_heap: usize, flags: u32, size: usize) -> *mut u8 {
+    let p = if flags & HEAP_ZERO_MEMORY != 0 { libc::calloc(1, size.max(1)) } else { libc::malloc(size.max(1)) };
+    p as *mut u8
+}
+unsafe extern "win64" fn HeapFree(_heap: usize, _flags: u32, p: *mut u8) -> Bool {
+    libc::free(p as *mut _);
+    TRUE
+}
+unsafe extern "win64" fn HeapReAlloc(_heap: usize, flags: u32, p: *mut u8, size: usize) -> *mut u8 {
+    let old = libc::malloc_usable_size(p as *mut _);
+    let n = libc::realloc(p as *mut _, size.max(1)) as *mut u8;
+    if !n.is_null() && flags & HEAP_ZERO_MEMORY != 0 && size > old {
+        std::ptr::write_bytes(n.add(old), 0, size - old);
+    }
+    n
+}
+unsafe extern "win64" fn HeapSize(_heap: usize, _flags: u32, p: *const u8) -> usize {
+    libc::malloc_usable_size(p as *mut _)
+}
+
+// ---- Synchronisation -------------------------------------------------------------------
+// CRITICAL_SECTION (40 Bytes): Wir legen im ersten Feld einen Zeiger auf einen rekursiven
+// pthread-Mutex ab. Das Programm behandelt die Struktur als undurchsichtig.
+
+unsafe fn new_recursive_mutex() -> *mut libc::pthread_mutex_t {
+    let m = Box::into_raw(Box::new(std::mem::zeroed::<libc::pthread_mutex_t>()));
+    let mut attr: libc::pthread_mutexattr_t = std::mem::zeroed();
+    libc::pthread_mutexattr_init(&mut attr);
+    libc::pthread_mutexattr_settype(&mut attr, libc::PTHREAD_MUTEX_RECURSIVE);
+    libc::pthread_mutex_init(m, &attr);
+    libc::pthread_mutexattr_destroy(&mut attr);
+    m
+}
+
+unsafe extern "win64" fn InitializeCriticalSection(cs: *mut usize) {
+    std::ptr::write_bytes(cs as *mut u8, 0, 40);
+    *cs = new_recursive_mutex() as usize;
+}
+unsafe extern "win64" fn InitializeCriticalSectionAndSpinCount(cs: *mut usize, _spin: u32) -> Bool {
+    InitializeCriticalSection(cs);
+    TRUE
+}
+unsafe extern "win64" fn InitializeCriticalSectionEx(cs: *mut usize, _spin: u32, _flags: u32) -> Bool {
+    InitializeCriticalSection(cs);
+    TRUE
+}
+unsafe extern "win64" fn EnterCriticalSection(cs: *mut usize) {
+    libc::pthread_mutex_lock(*cs as *mut libc::pthread_mutex_t);
+}
+unsafe extern "win64" fn TryEnterCriticalSection(cs: *mut usize) -> Bool {
+    (libc::pthread_mutex_trylock(*cs as *mut libc::pthread_mutex_t) == 0) as Bool
+}
+unsafe extern "win64" fn LeaveCriticalSection(cs: *mut usize) {
+    libc::pthread_mutex_unlock(*cs as *mut libc::pthread_mutex_t);
+}
+unsafe extern "win64" fn DeleteCriticalSection(cs: *mut usize) {
+    let m = *cs as *mut libc::pthread_mutex_t;
+    if !m.is_null() {
+        libc::pthread_mutex_destroy(m);
+        drop(Box::from_raw(m));
+        *cs = 0;
+    }
+}
+
+extern "win64" fn Sleep(ms: u32) {
+    std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+}
+
+// ---- Thread-lokaler Speicher (TlsAlloc & Co.) --------------------------------------------
+
+const TLS_OUT_OF_INDEXES: u32 = 0xFFFF_FFFF;
+const TLS_SLOTS: usize = 1088; // wie Windows: 64 + 1024 Erweiterungsslots
+static TLS_USED: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+thread_local! {
+    static TLS_VALUES: RefCell<Vec<usize>> = RefCell::new(vec![0; TLS_SLOTS]);
+}
+
+extern "win64" fn TlsAlloc() -> u32 {
+    let mut used = TLS_USED.lock().unwrap();
+    if used.is_empty() {
+        used.resize(TLS_SLOTS, false);
+    }
+    match used.iter().position(|u| !u) {
+        Some(i) => {
+            used[i] = true;
+            TLS_VALUES.with(|v| v.borrow_mut()[i] = 0);
+            i as u32
+        }
+        None => {
+            teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+            TLS_OUT_OF_INDEXES
+        }
+    }
+}
+extern "win64" fn TlsFree(i: u32) -> Bool {
+    let mut used = TLS_USED.lock().unwrap();
+    match used.get_mut(i as usize) {
+        Some(u) if *u => {
+            *u = false;
+            TRUE
+        }
+        _ => {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            FALSE
+        }
+    }
+}
+extern "win64" fn TlsGetValue(i: u32) -> usize {
+    match TLS_VALUES.with(|v| v.borrow().get(i as usize).copied()) {
+        Some(v) => {
+            teb::set_last_error(ERROR_SUCCESS);
+            v
+        }
+        None => {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            0
+        }
+    }
+}
+extern "win64" fn TlsSetValue(i: u32, val: usize) -> Bool {
+    TLS_VALUES.with(|v| match v.borrow_mut().get_mut(i as usize) {
+        Some(slot) => {
+            *slot = val;
+            TRUE
+        }
+        None => {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            FALSE
+        }
+    })
+}
+
+// ---- Ausnahmen -------------------------------------------------------------------------
+
+static UNHANDLED_FILTER: Mutex<usize> = Mutex::new(0);
+
+/// Speichert den Filter. Hinweis: Hardware-Ausnahmen (SEH) werden noch nicht an Programme
+/// zugestellt – siehe KNOWN_ISSUES.md (KI-PE-001). Der Filter wird daher derzeit nie aufgerufen.
+extern "win64" fn SetUnhandledExceptionFilter(f: usize) -> usize {
+    std::mem::replace(&mut *UNHANDLED_FILTER.lock().unwrap(), f)
+}
+
+// ---- Zeichensätze ------------------------------------------------------------------------
+// Nocta verwendet UTF-8 als ANSI-Codepage (CP_ACP = 65001), wie Windows mit der Option
+// „Beta: UTF-8 für weltweite Sprachunterstützung“. Andere Codepages: siehe KNOWN_ISSUES.
+
+const CP_ACP: u32 = 0;
+const CP_OEMCP: u32 = 1;
+const CP_UTF8: u32 = 65001;
+const MB_ERR_INVALID_CHARS: u32 = 0x8;
+
+fn codepage_supported(cp: u32) -> bool {
+    matches!(cp, CP_ACP | CP_OEMCP | CP_UTF8 | 20127 /* US-ASCII */)
+}
+
+extern "win64" fn GetACP() -> u32 {
+    CP_UTF8
+}
+extern "win64" fn GetOEMCP() -> u32 {
+    CP_UTF8
+}
+extern "win64" fn IsDBCSLeadByteEx(_cp: u32, _b: u8) -> Bool {
+    // UTF-8 ist keine DBCS-Codepage.
+    FALSE
+}
+
+unsafe extern "win64" fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, len: i32, dst: *mut u16, cap: i32) -> i32 {
+    if !codepage_supported(cp) || src.is_null() || cap < 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let bytes: &[u8] = if len < 0 {
+        std::slice::from_raw_parts(src, super::cstr_bytes(src).len() + 1)
+    } else {
+        std::slice::from_raw_parts(src, len as usize)
+    };
+    let text = match std::str::from_utf8(bytes) {
+        Ok(s) => std::borrow::Cow::Borrowed(s),
+        Err(_) if flags & MB_ERR_INVALID_CHARS != 0 => {
+            teb::set_last_error(ERROR_NO_UNICODE_TRANSLATION);
+            return 0;
+        }
+        Err(_) => String::from_utf8_lossy(bytes),
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if cap == 0 {
+        return units.len() as i32;
+    }
+    if units.len() > cap as usize {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(units.as_ptr(), dst, units.len());
+    units.len() as i32
+}
+
+unsafe extern "win64" fn WideCharToMultiByte(
+    cp: u32,
+    _flags: u32,
+    src: *const u16,
+    len: i32,
+    dst: *mut u8,
+    cap: i32,
+    _default_char: *const u8,
+    used_default: *mut Bool,
+) -> i32 {
+    if !codepage_supported(cp) || src.is_null() || cap < 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let n = if len < 0 { super::wstr_len(src) + 1 } else { len as usize };
+    let units = std::slice::from_raw_parts(src, n);
+    let s = String::from_utf16_lossy(units);
+    if !used_default.is_null() {
+        *used_default = FALSE;
+    }
+    let b = s.as_bytes();
+    if cap == 0 {
+        return b.len() as i32;
+    }
+    if b.len() > cap as usize {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(b.as_ptr(), dst, b.len());
+    b.len() as i32
+}
+
+// ---- Zeit ------------------------------------------------------------------------------
+
+unsafe extern "win64" fn QueryPerformanceCounter(out: *mut i64) -> Bool {
+    let mut ts: libc::timespec = std::mem::zeroed();
+    libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
+    *out = ts.tv_sec * 1_000_000_000 + ts.tv_nsec;
+    TRUE
+}
+unsafe extern "win64" fn QueryPerformanceFrequency(out: *mut i64) -> Bool {
+    *out = 1_000_000_000;
+    TRUE
+}
+extern "win64" fn GetTickCount() -> u32 {
+    GetTickCount64() as u32
+}
+extern "win64" fn GetTickCount64() -> u64 {
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+}
+/// FILETIME: 100-ns-Intervalle seit 1601-01-01.
+unsafe extern "win64" fn GetSystemTimeAsFileTime(out: *mut u64) {
+    let mut ts: libc::timespec = std::mem::zeroed();
+    libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts);
+    const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
+    *out = EPOCH_DIFF + ts.tv_sec as u64 * 10_000_000 + ts.tv_nsec as u64 / 100;
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        ExitProcess, GetCurrentProcessId, GetCurrentThreadId, GetCurrentProcess, GetCurrentThread,
+        GetCommandLineA, GetCommandLineW, GetModuleHandleA, GetModuleHandleW,
+        GetLastError, SetLastError,
+        GetStdHandle, WriteFile, ReadFile, CloseHandle,
+        VirtualQuery, VirtualProtect, VirtualAlloc, VirtualFree,
+        GetProcessHeap, HeapAlloc, HeapFree, HeapReAlloc, HeapSize,
+        InitializeCriticalSection, InitializeCriticalSectionAndSpinCount, InitializeCriticalSectionEx,
+        EnterCriticalSection, TryEnterCriticalSection, LeaveCriticalSection, DeleteCriticalSection,
+        Sleep, TlsAlloc, TlsFree, TlsGetValue, TlsSetValue, SetUnhandledExceptionFilter,
+        GetACP, GetOEMCP, IsDBCSLeadByteEx, MultiByteToWideChar, WideCharToMultiByte,
+        QueryPerformanceCounter, QueryPerformanceFrequency, GetTickCount, GetTickCount64,
+        GetSystemTimeAsFileTime,
+    ]
+}
+
+pub(crate) unsafe fn init_critical_section(cs: *mut usize) {
+    InitializeCriticalSection(cs)
+}

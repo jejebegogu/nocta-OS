@@ -1,1 +1,81 @@
-fn main(){}
+//! `nocta-run` – startet eine Windows-EXE (x86-64, PE32+).
+//!
+//! Benutzung: `nocta-run [--strict] [--report] programm.exe [argumente…]`
+
+use nocta_pe::loader::{self, MissingPolicy};
+use nocta_pe::pe::PeFile;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut policy = MissingPolicy::LazyFail;
+    let mut report = false;
+    let mut force_relocate = false;
+    while let Some(a) = args.first() {
+        match a.as_str() {
+            "--strict" => policy = MissingPolicy::Strict,
+            "--report" => report = true,
+            // Testhilfe: Wunschadresse vorher belegen, damit Relokationen geprüft werden.
+            "--force-relocate" => force_relocate = true,
+            "--help" | "-h" => {
+                println!("Benutzung: nocta-run [--strict] [--report] [--force-relocate] programm.exe [argumente…]");
+                return ExitCode::SUCCESS;
+            }
+            _ => break,
+        }
+        args.remove(0);
+    }
+    let Some(path) = args.first().cloned() else {
+        eprintln!("Benutzung: nocta-run [--strict] [--report] [--force-relocate] programm.exe [argumente…]");
+        return ExitCode::from(2);
+    };
+    let data = match std::fs::read(&path) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("nocta-run: {path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let pe = match PeFile::parse(&data) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("nocta-run: {path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if pe.is_dll() {
+        eprintln!("nocta-run: {path} ist eine DLL, kein Programm");
+        return ExitCode::from(2);
+    }
+    if force_relocate {
+        unsafe {
+            libc::mmap(pe.image_base as *mut _, 4096, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE, -1, 0);
+        }
+    }
+    let img = match loader::load(&pe, policy) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("nocta-run: {path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if report {
+        let r = &img.report;
+        eprintln!("nocta-run: geladen bei 0x{:x}{}", r.base, if r.relocated { " (reloziert)" } else { "" });
+        eprintln!("nocta-run: {} Importe aufgelöst, {} fehlen", r.resolved.len(), r.missing.len());
+        for m in &r.missing {
+            eprintln!("nocta-run:   fehlt: {m}");
+        }
+    }
+    // Windows-Programme erwarten argv[0] als Programmpfad.
+    match unsafe { loader::run(&img, args) } {
+        Ok(code) => {
+            nocta_pe::win::msvcrt::run_atexit();
+            std::process::exit(code as i32)
+        }
+        Err(e) => {
+            eprintln!("nocta-run: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

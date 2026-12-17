@@ -1,0 +1,51 @@
+# COMPATIBILITY – Softwarekompatibilität
+
+Nur **real getestete** Programme stehen hier. „Läuft“ heißt: automatisierter Test oder
+dokumentierter manueller Test mit Datum.
+
+## Linux-Anwendungen
+Debian-Basis (D-002): alle Debian-Pakete über APT/DPKG. Wayland-Apps nativ, X11-Apps über
+Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image – Stand siehe PROGRESS.md.
+
+## Windows-Anwendungen (`nocta-pe`, ohne Wine)
+
+### Unterstützte Formate
+| Format | Status |
+|---|---|
+| PE32+ (x86-64) EXE | ✅ Konsolenprogramme mit kernel32/msvcrt |
+| PE32 (32 Bit) | ❌ nicht unterstützt (bewusst später; braucht 32-Bit-Umgebung) |
+| DLLs aus dem Programmordner | ❌ geplant (W3) |
+| .NET-Programme | ❌ erfordert eigene CLR oder .NET-Runtime – Forschungsfrage |
+| GUI (user32/gdi32) | ❌ geplant (W6) |
+| MSVC-gebaute Programme (ucrtbase/vcruntime140) | ❌ geplant (W3) |
+
+### Getestete Programme
+| Programm | Herkunft | Ergebnis | Test | Datum |
+|---|---|---|---|---|
+| `tests/pe/hello.c` | mingw-w64, nur kernel32 | ✅ | `cargo test -p nocta-pe` | 2026-12-17 |
+| `tests/pe/crt_hello.c` | mingw-w64 + msvcrt (argv, malloc, Exitcode) | ✅ | dito | 2026-12-17 |
+| `tests/pe/features.c` | printf, snprintf, TLS, CriticalSection, Virtual*, UTF-8/16, Heap, atexit | ✅ an Wunschadresse **und** reloziert | dito | 2026-12-17 |
+| `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
+
+### Implementierte API (Stand 2026-12-17)
+- **kernel32 (47):** ExitProcess, GetCurrentProcess(Id), GetCurrentThread(Id), GetCommandLineA/W,
+  GetModuleHandleA/W (nur NULL), Get/SetLastError, GetStdHandle, WriteFile, ReadFile, CloseHandle,
+  VirtualQuery/Protect/Alloc/Free, GetProcessHeap, HeapAlloc/Free/ReAlloc/Size,
+  Initialize/Enter/TryEnter/Leave/DeleteCriticalSection(+Ex, +AndSpinCount), Sleep,
+  TlsAlloc/Free/GetValue/SetValue, SetUnhandledExceptionFilter (gespeichert, siehe KI-PE-001),
+  GetACP, GetOEMCP, IsDBCSLeadByteEx, MultiByteToWideChar, WideCharToMultiByte,
+  QueryPerformanceCounter/Frequency, GetTickCount(64), GetSystemTimeAsFileTime.
+- **msvcrt (≈57):** Startcode (`__getmainargs`, `_initterm`, `__iob_func`, …), atexit/_onexit/exit,
+  malloc-Familie, mem*/str*, printf-Familie (eigener Formatierer, msvcrt-Semantik), fwrite/fputc/
+  fputs/puts, errno, localeconv, signal (gespeichert).
+
+### Fehlende Funktionen melden
+`nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
+
+| Funktion | Benötigt von | Priorität |
+|---|---|---|
+| kernel32!Beep | Testprogramm (absichtlich) | niedrig |
+
+## WinGet
+Recherche abgeschlossen (D-008): Manifeste aus `microsoft/winget-pkgs` sind nutzbar, sobald
+`nocta-pe` Installer ausführen kann. Noch keine Integration.

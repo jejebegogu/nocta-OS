@@ -1,0 +1,113 @@
+//! Integrationstests: echte Windows-Programme, mit mingw-w64 aus `tests/pe/*.c` gebaut,
+//! werden mit `nocta-run` ausgeführt. Ohne mingw-w64 werden die Tests mit Hinweis
+//! übersprungen; in der CI ist mingw-w64 installiert und `NOCTA_REQUIRE_MINGW=1` gesetzt.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pe")
+}
+
+fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let exe = out_dir.join(format!("{out_name}.exe"));
+    let status = Command::new("x86_64-w64-mingw32-gcc")
+        .arg("-O2")
+        .arg("-o")
+        .arg(&exe)
+        .arg(src_dir().join(format!("{name}.c")))
+        .args(extra)
+        .status();
+    match status {
+        Ok(s) if s.success() => Some(exe),
+        Ok(s) => panic!("mingw-Build von {name} fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-gcc fehlt"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: x86_64-w64-mingw32-gcc nicht installiert");
+            None
+        }
+    }
+}
+
+fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).args(flags).arg(exe).args(args).output().unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn minimal_kernel32_program() {
+    let Some(exe) = build("hello", "hello", &["-nostdlib", "-e", "start", "-lkernel32"]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!((code, out.as_str()), (0, "Hallo von Nocta!\n"), "stderr: {err}");
+}
+
+#[test]
+fn crt_program_with_arguments() {
+    let Some(exe) = build("crt_hello", "crt_hello", &[]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &["eins", "zwei drei"]);
+    assert_eq!(code, 42, "stderr: {err}");
+    assert!(out.starts_with("argc=3\n"), "{out}");
+    assert!(out.contains("argv[1]=eins\nargv[2]=zwei drei\n"), "{out}");
+    assert!(out.contains("malloc funktioniert\n"));
+}
+
+const FEATURES_EXPECTED: &str = "ints: -12    42|7   |00ff 18446744073709551615
+floats: 3.142 1.234568e+04 0.0001
+snprintf: abc-z-% (7)
+reloc: reloc
+tls: 6
+critical section ok
+TlsGetValue: 0000000000001234
+virtual: ok=1 old=4 now=2 size=4096
+utf: 6 8 Grüße
+lasterror: 1234
+heap ok
+qpf>0: 1
+atexit lief
+";
+
+#[test]
+fn feature_program() {
+    let Some(exe) = build("features", "features", &[]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 7, "stderr: {err}");
+    assert_eq!(out, FEATURES_EXPECTED);
+    assert_eq!(err, "stderr geht\n");
+}
+
+#[test]
+fn feature_program_relocated() {
+    let Some(exe) = build("features", "features_reloc", &[]) else { return };
+    let (code, out, err) = run(&exe, &["--strict", "--report", "--force-relocate"], &[]);
+    assert!(err.contains("(reloziert)"), "{err}");
+    assert_eq!(code, 7, "stderr: {err}");
+    assert_eq!(out, FEATURES_EXPECTED);
+}
+
+#[test]
+fn missing_function_fails_loudly_when_called() {
+    let Some(exe) = build("missing_import", "missing_import", &[]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    assert_eq!(out, "vor dem Aufruf\n");
+    assert_eq!(code, 127);
+    assert!(err.contains("kernel32!Beep"), "{err}");
+    // Im strikten Modus wird schon das Laden abgelehnt.
+    let (code, _, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("kernel32!Beep"), "{err}");
+}
+
+#[test]
+fn rejects_non_pe_files() {
+    let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kein.exe");
+    std::fs::write(&p, b"#!/bin/sh\necho nope\n").unwrap();
+    let (code, _, err) = run(&p, &[], &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("keine gültige PE-Datei"), "{err}");
+}

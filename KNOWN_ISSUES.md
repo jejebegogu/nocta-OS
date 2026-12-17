@@ -1,0 +1,20 @@
+# KNOWN_ISSUES – Bekannte Fehler und Einschränkungen
+
+Format: ID · Komponente · Beschreibung · Workaround/Plan.
+
+## nocta-pe
+- **KI-PE-001** · SEH: Hardware-Ausnahmen (Zugriffsverletzung, Division durch 0) und
+  `RaiseException` werden nicht an Windows-Programme zugestellt; `SetUnhandledExceptionFilter`
+  speichert nur. `__C_specific_handler` bricht mit Meldung ab. Plan: W5 (Signalhandler → Unwinding
+  über `.pdata`/`.xdata`).
+- **KI-PE-002** · Nur ein Thread: `CreateThread` fehlt; TEB wird nur für den Hauptthread angelegt. Plan: W4.
+- **KI-PE-003** · Codepages: ANSI-Codepage ist fest UTF-8 (65001). Programme, die z. B. CP1252-Bytes
+  ausgeben, zeigen Umlaute falsch. Plan: Codepage-Tabellen (W4).
+- **KI-PE-004** · Standardströme sind ungepuffert (jeder printf ein `write`). Korrekt, aber langsamer
+  als msvcrt. Plan: Pufferung mit `fflush`/`setvbuf` bei Datei-I/O (W4).
+- **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
+  besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
+  synthetische Modul-Images mit Exporttabelle (W3).
+
+## nocta-compositor
+- noch keine Einträge

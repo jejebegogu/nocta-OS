@@ -1,0 +1,122 @@
+//! Eigene Implementierungen von Windows-Systembibliotheken.
+//!
+//! Jede „DLL“ ist ein Rust-Modul, das eine Liste `(Name, Adresse)` exportiert. Funktionen
+//! verwenden die Windows-x64-Aufrufkonvention (`extern "win64"`). Variadische Funktionen
+//! (printf & Co.) werden über kleine Assembler-Trampoline in `va_list`-Funktionen überführt.
+//!
+//! Grundsatz (SPEC §7, keine vorgetäuschten Funktionen): Was nicht implementiert ist, wird
+//! **nicht** still mit Erfolg beantwortet. Fehlende Importe werden beim Laden mit einem Stub
+//! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
+
+pub mod handles;
+pub mod kernel32;
+pub mod msvcrt;
+pub mod printf;
+
+use std::sync::Mutex;
+
+/// Ein exportiertes Symbol: Funktion oder Datenobjekt (Adresse).
+pub type ExportTable = Vec<(&'static str, usize)>;
+
+/// Normalisiert DLL-Namen: Kleinbuchstaben, ohne `.dll`.
+pub fn normalize_dll(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    lower.strip_suffix(".dll").unwrap_or(&lower).to_string()
+}
+
+/// Liefert die Exporttabelle einer eingebauten DLL.
+pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
+    match normalize_dll(dll).as_str() {
+        "kernel32" | "kernelbase" => Some(kernel32::exports()),
+        "msvcrt" => Some(msvcrt::exports()),
+        _ => None,
+    }
+}
+
+/// Ist die DLL eingebaut (auch wenn einzelne Funktionen fehlen)?
+pub fn is_builtin(dll: &str) -> bool {
+    builtin_exports(dll).is_some()
+}
+
+// ---------------------------------------------------------------------------------------
+// Stubs für nicht implementierte Importe
+
+struct Missing {
+    dll: String,
+    name: String,
+}
+
+static MISSING: Mutex<Vec<Missing>> = Mutex::new(Vec::new());
+
+extern "win64" fn missing_called(idx: usize) -> ! {
+    let (dll, name) = MISSING
+        .lock()
+        .map(|m| m.get(idx).map(|e| (e.dll.clone(), e.name.clone())))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    eprintln!("nocta-pe: Programm rief nicht implementierte Funktion {dll}!{name} auf – Abbruch.");
+    eprintln!("nocta-pe: Bitte in COMPATIBILITY.md eintragen, damit sie implementiert wird.");
+    std::process::exit(127);
+}
+
+/// Erzeugt einen ausführbaren Stub, der `missing_called(index)` anspringt.
+pub fn make_missing_stub(dll: &str, name: &str) -> usize {
+    const STUB_SIZE: usize = 24;
+    const PER_PAGE: usize = 4096 / STUB_SIZE;
+    static PAGE: Mutex<(usize, usize)> = Mutex::new((0, PER_PAGE));
+    let idx = {
+        let mut m = MISSING.lock().unwrap();
+        m.push(Missing { dll: normalize_dll(dll), name: name.to_string() });
+        m.len() - 1
+    };
+    let mut page = PAGE.lock().unwrap();
+    if page.1 == PER_PAGE {
+        let p = unsafe {
+            libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
+        };
+        assert!(p != libc::MAP_FAILED, "mmap für Stubs fehlgeschlagen");
+        *page = (p as usize, 0);
+    }
+    let addr = page.0 + page.1 * STUB_SIZE;
+    page.1 += 1;
+    let mut code = Vec::with_capacity(STUB_SIZE);
+    code.extend_from_slice(&[0x48, 0xB9]); // mov rcx, imm64
+    code.extend_from_slice(&(idx as u64).to_le_bytes());
+    code.extend_from_slice(&[0x48, 0xB8]); // mov rax, imm64
+    code.extend_from_slice(&(missing_called as *const () as usize as u64).to_le_bytes());
+    code.extend_from_slice(&[0xFF, 0xE0]); // jmp rax
+    code.resize(STUB_SIZE, 0xCC);
+    unsafe {
+        libc::mprotect(page.0 as *mut _, 4096, libc::PROT_READ | libc::PROT_WRITE);
+        std::ptr::copy_nonoverlapping(code.as_ptr(), addr as *mut u8, STUB_SIZE);
+        libc::mprotect(page.0 as *mut _, 4096, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    addr
+}
+
+/// Hilfen für C-Strings aus Windows-Programmen.
+pub(crate) unsafe fn cstr_bytes<'a>(p: *const u8) -> &'a [u8] {
+    if p.is_null() {
+        return &[];
+    }
+    std::ffi::CStr::from_ptr(p as *const libc::c_char).to_bytes()
+}
+
+pub(crate) unsafe fn wstr_len(p: *const u16) -> usize {
+    if p.is_null() {
+        return 0;
+    }
+    let mut n = 0;
+    while *p.add(n) != 0 {
+        n += 1;
+    }
+    n
+}
+
+/// Initialisiert einen rekursiven Mutex in `*slot` (gemeinsam für kernel32/msvcrt).
+pub(crate) unsafe fn kernel32_init_cs(slot: &mut usize) {
+    let mut cs = [0usize; 5];
+    kernel32::init_critical_section(cs.as_mut_ptr());
+    *slot = cs[0];
+}

@@ -1,0 +1,77 @@
+//! Handle-Tabelle: bildet Windows-HANDLEs auf Linux-Objekte ab.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Object {
+    /// Dateideskriptor (Konsole, Datei, Pipe). `owned`: beim Schließen auch `close()`.
+    Fd { fd: i32, owned: bool },
+}
+
+pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
+
+struct Table {
+    next: usize,
+    map: HashMap<usize, Object>,
+}
+
+static TABLE: Mutex<Option<Table>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut Table) -> R) -> R {
+    let mut g = TABLE.lock().unwrap();
+    let t = g.get_or_insert_with(|| {
+        // Standard-Handles für stdin/stdout/stderr anlegen (Windows: Vielfache von 4).
+        let mut map = HashMap::new();
+        map.insert(0x10, Object::Fd { fd: 0, owned: false });
+        map.insert(0x14, Object::Fd { fd: 1, owned: false });
+        map.insert(0x18, Object::Fd { fd: 2, owned: false });
+        Table { next: 0x20, map }
+    });
+    f(t)
+}
+
+/// Handle für `GetStdHandle(STD_*_HANDLE)`; `n` = 0, 1, 2.
+pub fn std_handle(n: usize) -> usize {
+    with(|_| 0x10 + n * 4)
+}
+
+pub fn insert(o: Object) -> usize {
+    with(|t| {
+        let h = t.next;
+        t.next += 4;
+        t.map.insert(h, o);
+        h
+    })
+}
+
+pub fn get(h: usize) -> Option<Object> {
+    with(|t| t.map.get(&h).copied())
+}
+
+/// Entfernt ein Handle. Liefert `false`, wenn es nicht existierte.
+pub fn close(h: usize) -> bool {
+    match with(|t| t.map.remove(&h)) {
+        Some(Object::Fd { fd, owned }) => {
+            if owned {
+                unsafe { libc::close(fd) };
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn std_handles_and_lifecycle() {
+        assert_eq!(get(std_handle(1)), Some(Object::Fd { fd: 1, owned: false }));
+        let h = insert(Object::Fd { fd: 99, owned: false });
+        assert_eq!(h % 4, 0);
+        assert!(close(h));
+        assert!(!close(h));
+        assert_eq!(get(h), None);
+    }
+}

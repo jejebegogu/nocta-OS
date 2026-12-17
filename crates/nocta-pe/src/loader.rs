@@ -1,0 +1,256 @@
+//! Lädt ein PE32+-Programm in den Speicher und startet es.
+
+use crate::mem::{self, PAGE_SIZE};
+use crate::pe::{ImportName, PeError, PeFile};
+use crate::teb;
+use crate::win;
+use std::fmt;
+
+#[derive(Debug)]
+pub enum LoadError {
+    Pe(PeError),
+    Io(std::io::Error),
+    MissingDll(String),
+    Layout(String),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::Pe(e) => write!(f, "{e}"),
+            LoadError::Io(e) => write!(f, "E/A-Fehler: {e}"),
+            LoadError::MissingDll(d) => write!(f, "benötigte DLL nicht verfügbar: {d}"),
+            LoadError::Layout(m) => write!(f, "ungültiges Speicherlayout: {m}"),
+        }
+    }
+}
+impl std::error::Error for LoadError {}
+impl From<PeError> for LoadError {
+    fn from(e: PeError) -> Self {
+        LoadError::Pe(e)
+    }
+}
+impl From<std::io::Error> for LoadError {
+    fn from(e: std::io::Error) -> Self {
+        LoadError::Io(e)
+    }
+}
+
+/// Bericht über ein geladenes Image (für Diagnose und Tests).
+#[derive(Debug, Clone, Default)]
+pub struct LoadReport {
+    pub base: usize,
+    pub relocated: bool,
+    pub resolved: Vec<String>,
+    pub missing: Vec<String>,
+}
+
+pub struct LoadedImage {
+    pub base: usize,
+    pub size: usize,
+    pub entry: usize,
+    pub tls_callbacks: Vec<usize>,
+    pub tls_array: usize,
+    pub report: LoadReport,
+}
+
+/// Wie mit fehlenden Importen umgegangen wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingPolicy {
+    /// Stub einsetzen, der erst beim Aufruf abbricht (Standard – viele Importe werden nie benutzt).
+    LazyFail,
+    /// Laden sofort abbrechen.
+    Strict,
+}
+
+pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError> {
+    let size = mem::align_up(pe.size_of_image as usize, PAGE_SIZE);
+    if size == 0 || pe.size_of_headers as usize > size {
+        return Err(LoadError::Layout("SizeOfImage".into()));
+    }
+    for s in &pe.sections {
+        let end = s.virtual_address as u64 + s.mem_size() as u64;
+        if end > size as u64 {
+            return Err(LoadError::Layout(format!("Sektion {} liegt außerhalb des Images", s.name)));
+        }
+        if s.raw_size > 0 && s.raw_offset as u64 + s.raw_size.min(s.mem_size().max(s.raw_size)) as u64 > pe.data.len() as u64 {
+            return Err(LoadError::Layout(format!("Sektion {} ragt über das Dateiende", s.name)));
+        }
+    }
+    let base = mem::map_anywhere_or_at(pe.image_base as usize, size)?;
+    let mut report = LoadReport { base, relocated: base as u64 != pe.image_base, ..Default::default() };
+
+    unsafe {
+        // Header und Sektionen kopieren
+        let hdr = (pe.size_of_headers as usize).min(pe.data.len());
+        std::ptr::copy_nonoverlapping(pe.data.as_ptr(), base as *mut u8, hdr);
+        for s in &pe.sections {
+            let n = s.raw_size.min(s.mem_size().max(s.raw_size)) as usize;
+            let n = n.min(s.mem_size() as usize).max(if s.virtual_size == 0 { n } else { 0 });
+            if n > 0 {
+                std::ptr::copy_nonoverlapping(pe.data.as_ptr().add(s.raw_offset as usize), (base + s.virtual_address as usize) as *mut u8, n);
+            }
+        }
+    }
+
+    // Relokationen
+    let delta = (base as u64).wrapping_sub(pe.image_base);
+    if delta != 0 {
+        if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 {
+            return Err(LoadError::Layout("Image kann nicht an seiner Wunschadresse liegen und hat keine Relokationen".into()));
+        }
+        for r in pe.relocations()? {
+            let at = base + r.rva as usize;
+            if r.rva as usize + 8 > size && r.kind == 10 {
+                return Err(LoadError::Layout(format!("Relokation außerhalb des Images: 0x{:x}", r.rva)));
+            }
+            unsafe {
+                match r.kind {
+                    0 => {}
+                    3 => {
+                        let p = at as *mut u32;
+                        p.write_unaligned(p.read_unaligned().wrapping_add(delta as u32));
+                    }
+                    10 => {
+                        let p = at as *mut u64;
+                        p.write_unaligned(p.read_unaligned().wrapping_add(delta));
+                    }
+                    k => return Err(LoadError::Pe(PeError::Unsupported(format!("Relokationstyp {k}")))),
+                }
+            }
+        }
+    }
+
+    // Importe auflösen
+    for imp in pe.imports()? {
+        let table = win::builtin_exports(&imp.dll);
+        if table.is_none() && policy == MissingPolicy::Strict {
+            return Err(LoadError::MissingDll(imp.dll.clone()));
+        }
+        for e in &imp.entries {
+            let (label, addr) = match &e.name {
+                ImportName::Name { name, .. } => {
+                    (name.clone(), table.as_ref().and_then(|t| t.iter().find(|(n, _)| n == name).map(|(_, a)| *a)))
+                }
+                ImportName::Ordinal(o) => (format!("#{o}"), None),
+            };
+            let full = format!("{}!{}", win::normalize_dll(&imp.dll), label);
+            let addr = match addr {
+                Some(a) => {
+                    report.resolved.push(full);
+                    a
+                }
+                None => {
+                    if policy == MissingPolicy::Strict {
+                        return Err(LoadError::MissingDll(full));
+                    }
+                    report.missing.push(full);
+                    win::make_missing_stub(&imp.dll, &label)
+                }
+            };
+            unsafe { ((base + e.iat_rva as usize) as *mut usize).write_unaligned(addr) };
+        }
+    }
+
+    // Statisches TLS: Vorlage kopieren, Index 0 vergeben, Array für den TEB anlegen.
+    let mut tls_callbacks = Vec::new();
+    let mut tls_array = 0usize;
+    if let Some(tls) = pe.tls()? {
+        let to_rt = |va: u64| -> usize { va.wrapping_add(delta) as usize };
+        let in_image = |va: u64, len: usize| -> bool {
+            let a = to_rt(va);
+            a >= base && a.checked_add(len).is_some_and(|e| e <= base + size)
+        };
+        let tmpl_len = tls.raw_data_end.saturating_sub(tls.raw_data_start) as usize;
+        if tmpl_len > 0 && !in_image(tls.raw_data_start, tmpl_len) {
+            return Err(LoadError::Layout("TLS-Vorlage außerhalb des Images".into()));
+        }
+        let block = vec![0u8; tmpl_len + tls.size_of_zero_fill as usize].into_boxed_slice();
+        let block = Box::leak(block);
+        unsafe {
+            if tmpl_len > 0 {
+                std::ptr::copy_nonoverlapping(to_rt(tls.raw_data_start) as *const u8, block.as_mut_ptr(), tmpl_len);
+            }
+            if tls.address_of_index != 0 {
+                if !in_image(tls.address_of_index, 4) {
+                    return Err(LoadError::Layout("TLS-Index außerhalb des Images".into()));
+                }
+                *(to_rt(tls.address_of_index) as *mut u32) = 0;
+            }
+            if tls.address_of_callbacks != 0 {
+                // Das Callback-Array liegt im Image und wurde bereits reloziert: Einträge sind
+                // Laufzeitadressen. Die Verzeichnisfelder selbst stammen aus der Datei.
+                let mut va = tls.address_of_callbacks;
+                loop {
+                    if !in_image(va, 8) {
+                        return Err(LoadError::Layout("TLS-Callback-Liste außerhalb des Images".into()));
+                    }
+                    let cb = (to_rt(va) as *const u64).read_unaligned() as usize;
+                    if cb == 0 {
+                        break;
+                    }
+                    if cb < base || cb >= base + size {
+                        return Err(LoadError::Layout(format!("TLS-Callback 0x{cb:x} außerhalb des Images")));
+                    }
+                    tls_callbacks.push(cb);
+                    va += 8;
+                }
+            }
+        }
+        // TLS-Array (ThreadLocalStoragePointer): Eintrag [0] zeigt auf unseren Block.
+        let arr = Box::leak(vec![0usize; 64].into_boxed_slice());
+        arr[0] = block.as_mut_ptr() as usize;
+        tls_array = arr.as_ptr() as usize;
+    }
+
+    // Seitenschutz setzen und Buchführung
+    mem::track(base, size, mem::PAGE_READONLY, mem::MEM_IMAGE, base);
+    mem::protect(base, pe.size_of_headers as usize, mem::PAGE_READONLY).map_err(std::io::Error::from_raw_os_error)?;
+    for s in &pe.sections {
+        let len = mem::align_up(s.mem_size() as usize, PAGE_SIZE);
+        if len == 0 {
+            continue;
+        }
+        let prot = mem::section_to_win(s.characteristics);
+        mem::protect(base + s.virtual_address as usize, len, prot).map_err(std::io::Error::from_raw_os_error)?;
+    }
+    // Buchführung so setzen, dass allocation_protect dem Windows-Verhalten entspricht.
+    for s in &pe.sections {
+        let len = mem::align_up(s.mem_size() as usize, PAGE_SIZE);
+        mem::track(base + s.virtual_address as usize, len, mem::section_to_win(s.characteristics), mem::MEM_IMAGE, base);
+    }
+
+    Ok(LoadedImage {
+        base,
+        size,
+        entry: base + pe.entry_rva as usize,
+        tls_callbacks,
+        tls_array,
+        report,
+    })
+}
+
+/// Startet ein geladenes Programm im aktuellen Thread. Kehrt nur zurück, wenn der
+/// Einstiegspunkt zurückkehrt (dann mit dessen Rückgabewert als Exitcode).
+///
+/// # Safety
+/// Führt fremden Maschinencode aus.
+pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError> {
+    *win::kernel32::MAIN_IMAGE.lock().unwrap() = img.base;
+    let cmdline = args
+        .iter()
+        .map(|a| if a.is_empty() || a.contains(' ') || a.contains('\t') { format!("\"{a}\"") } else { a.clone() })
+        .collect::<Vec<_>>()
+        .join(" ");
+    win::kernel32::set_command_line(&cmdline);
+    win::msvcrt::set_args(args);
+    teb::init_peb(img.base);
+    teb::init_thread(img.tls_array)?;
+    const DLL_PROCESS_ATTACH: u32 = 1;
+    for &cb in &img.tls_callbacks {
+        let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
+        f(img.base, DLL_PROCESS_ATTACH, 0);
+    }
+    let entry: extern "win64" fn() -> u32 = std::mem::transmute(img.entry);
+    Ok(entry())
+}
