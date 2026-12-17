@@ -8,7 +8,9 @@ use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
+use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::pixman::PixmanRenderer;
+use smithay::backend::renderer::TextureMapping;
 use smithay::backend::renderer::{Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer};
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
@@ -55,8 +57,36 @@ impl SceneCapture for PixmanRenderer {
     }
 }
 
-/// GLES: Offscreen-Auslesen ist noch nicht umgesetzt/getestet → Glas zeigt das Hintergrundbild.
-impl SceneCapture for smithay::backend::renderer::gles::GlesRenderer {}
+/// GLES: Szene in eine Offscreen-Textur zeichnen und per glReadPixels auslesen.
+/// GL liefert Zeilen von unten nach oben und RGBA; beides wird hier nach ARGB8888 (B, G, R, A,
+/// oberste Zeile zuerst) umgesetzt. Getestet mit Mesa-Software-Rendering (Test unten).
+impl SceneCapture for GlesRenderer {
+    fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
+        let mut tex: GlesTexture = self.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
+        let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
+        {
+            let mut fb = self.bind(&mut tex).ok()?;
+            dt.render_output(self, &mut fb, 0, elements, clear_color()).ok()?;
+        }
+        let fb = self.bind(&mut tex).ok()?;
+        let mapping = self.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Abgr8888).ok()?;
+        drop(fb);
+        let flipped = mapping.flipped();
+        let rgba = self.map_texture(&mapping).ok()?;
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let mut out = vec![0u8; w * h * 4];
+        for y in 0..h {
+            // Empirisch (Test unten, Mesa): ohne `flipped` liegen die Zeilen von unten nach oben vor.
+            let src_row = if flipped { y } else { h - 1 - y };
+            let src = &rgba[src_row * w * 4..(src_row + 1) * w * 4];
+            let dst = &mut out[y * w * 4..(y + 1) * w * 4];
+            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                d.copy_from_slice(&[s[2], s[1], s[0], 255]);
+            }
+        }
+        Some(out)
+    }
+}
 
 /// Alle Elemente eines Ausgangs, oberstes zuerst.
 ///
@@ -170,5 +200,35 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     }
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
+
+    /// Prüft Farbreihenfolge und Zeilenrichtung des GLES-Auslesens mit einem Software-EGL-Gerät
+    /// (Mesa llvmpipe). Ohne EGL-Gerät wird der Test übersprungen.
+    #[test]
+    fn gles_capture_keeps_orientation_and_colors() {
+        let Some(dev) = EGLDevice::enumerate().ok().and_then(|mut it| it.find(|d| d.is_software())) else {
+            eprintln!("ÜBERSPRUNGEN: kein Software-EGL-Gerät");
+            return;
+        };
+        // SAFETY: Display, Kontext und Renderer leben nur in diesem Test und Thread.
+        let Ok(display) = (unsafe { EGLDisplay::new(dev) }) else {
+            eprintln!("ÜBERSPRUNGEN: EGL-Display nicht erzeugbar");
+            return;
+        };
+        let ctx = EGLContext::new(&display).expect("EGL-Kontext");
+        let mut r = unsafe { GlesRenderer::new(ctx) }.expect("GLES");
+        // 8×8: obere Hälfte rot, untere blau (ARGB8888 = B, G, R, A)
+        let px: Vec<u8> = (0..64).flat_map(|i| if i < 32 { [0u8, 0, 255, 255] } else { [255u8, 0, 0, 255] }).collect();
+        let buf = MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (8, 8), 1, Transform::Normal, None);
+        let e = MemoryRenderBufferRenderElement::from_buffer(&mut r, (0.0, 0.0), &buf, None, None, None, Kind::Unspecified).unwrap();
+        let out = r.capture_scene(&[NoctaElement::Memory(e)], (8, 8), 1.0).expect("Auslesen");
+        assert_eq!(&out[0..4], &[0, 0, 255, 255], "oben links muss rot sein");
+        assert_eq!(&out[63 * 4..64 * 4], &[255, 0, 0, 255], "unten rechts muss blau sein");
     }
 }

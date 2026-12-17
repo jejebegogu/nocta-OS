@@ -30,7 +30,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.
 - ~~**KI-COMP-002**~~ · *Behoben (2026-12-17):* Minimieren per Knopf, Super+M oder xdg-Anfrage; Zurückholen bis zum Dock über Super+Umschalt+M oder IPC `restore` (getestet).
-- **KI-COMP-003** · Echtes Glas (Blur + Sättigung der Szene hinter jedem Fenster) gibt es bisher nur im Software-Pfad (Pixman, headless). Im GLES-Pfad (winit, später DRM) fehlt das Offscreen-Auslesen noch; dort zeigt das Glas nur das weichgezeichnete Hintergrundbild (`SceneCapture` für GlesRenderer liefert `None`).
+- **KI-COMP-003** · Echtes Glas läuft in Pixman- und GLES-Pfad, aber der Blur selbst passiert auf der CPU: Die Szene wird offscreen gezeichnet, per glReadPixels gelesen, weichgezeichnet und als Textur zurückgeladen. Funktioniert (Test mit Mesa-Software-EGL), ist aber teuer; Ziel bleibt ein Blur als GLES-Shader ohne Auslesen.
 - **KI-COMP-005** · Leistung: Für jedes Fenster wird die Szene darunter einmal pro Bild offscreen gezeichnet und auf der CPU weichgezeichnet (1/4-Auflösung). Neu weichgezeichnet wird nur, wenn sich der Hintergrund ändert (Prüfsumme), aber das Offscreen-Zeichnen läuft jedes Bild. Mit vielen Fenstern auf schwacher Hardware spürbar; Ziel ist ein GPU-Blur (Dual-Kawase) mit Schadensverfolgung (M2).
 - **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.
 
