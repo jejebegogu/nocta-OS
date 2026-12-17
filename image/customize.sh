@@ -15,6 +15,30 @@ for b in "$SRC"/bin/*; do
     [[ -f "$b" ]] && install -m 0755 "$b" "$R/usr/bin/$(basename "$b")"
 done
 
+# Desktop-Dateien eigener Rust-Programme (z. B. nocta-terminal), nur wenn das Programm da ist
+for d in "$SRC"/desktop/*.desktop; do
+    [[ -f "$d" ]] || continue
+    n=$(basename "$d" .desktop)
+    [[ -x "$R/usr/bin/$n" ]] && install -Dm 0644 "$d" "$R/usr/share/applications/$n.desktop"
+done
+
+# snapper für / (D-009, D-024): /.snapshots ist das Subvolume @snapshots (fstab aus mkroot.sh).
+# Keine stündlichen Snapshots; nummerierte (APT vorher/nachher, manuell) höchstens 10 + 10 wichtige.
+if [[ -f "$R/usr/share/snapper/config-templates/default" ]]; then
+    mkdir -p "$R/etc/snapper/configs"
+    sed -e 's/^SUBVOLUME=.*/SUBVOLUME="\/"/' -e 's/^FSTYPE=.*/FSTYPE="btrfs"/' \
+        -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^NUMBER_LIMIT=.*/NUMBER_LIMIT="10"/' \
+        -e 's/^NUMBER_LIMIT_IMPORTANT=.*/NUMBER_LIMIT_IMPORTANT="10"/' \
+        "$R/usr/share/snapper/config-templates/default" > "$R/etc/snapper/configs/root"
+    chmod 640 "$R/etc/snapper/configs/root"
+    conf="$R/etc/default/snapper"
+    if [[ -f "$conf" ]] && grep -q '^SNAPPER_CONFIGS=' "$conf"; then
+        sed -i 's/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS="root"/' "$conf"
+    else
+        echo 'SNAPPER_CONFIGS="root"' >> "$conf"
+    fi
+fi
+
 echo nocta > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 nocta\n' > "$R/etc/hosts"
 cat > "$R/etc/os-release" <<OSR

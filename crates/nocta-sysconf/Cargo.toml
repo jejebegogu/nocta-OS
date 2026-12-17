@@ -11,3 +11,7 @@ serde_json = "1"
 [[bin]]
 name = "nocta-sysconf"
 path = "src/main.rs"
+
+[[bin]]
+name = "nocta-snapshot"
+path = "src/bin/nocta-snapshot.rs"

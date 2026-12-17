@@ -64,6 +64,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   der VM-Boot-Test prüft das (`polkitagent=ok`, Image-Lauf zu ff47760). Noch nicht automatisch
   durchgespielt: die Passwortabfrage für Nicht-Administratoren in der VM (bisher nur lokal).
 
+- **KI-IMG-005** · Snapshots (D-024): Kernel und initrd liegen auf der ESP und werden beim
+  Zurücksetzen nicht mit zurückgesetzt; nach einem Kernel-Update kann ein älterer Snapshot zu
+  fehlenden Modulen passen. Kernel-Updates kopieren die ESP-Dateien bisher ohnehin nicht neu
+  (kernel-install ist nicht eingerichtet). Alte System-Subvolumes `@alt-<Zeit>` bleiben liegen,
+  bis es eine Aufräumfunktion gibt. Nachweis des Zurücksetzens nur über den VM-Test (zwei Starts).
+
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.
 - ~~**KI-COMP-002**~~ · *Behoben (2026-12-17):* Minimieren per Knopf, Super+M oder xdg-Anfrage; Zurückholen bis zum Dock über Super+Umschalt+M oder IPC `restore` (getestet).

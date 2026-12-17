@@ -208,3 +208,20 @@ kommen aus der Bibliothek `alacritty_terminal` 0.26 (Apache-2.0, mit GPL-3.0 ver
 Keine Desktop-Umgebung, nur eine Bibliothek (AGENTS: erlaubt).
 **Folgen:** foot bleibt vorerst angeheftet, bis Auswahl/Kopieren/Einfügen, Tabs und
 Einstellungen da sind (KI-TERM-001).
+
+## D-024 · 2026-12-17 · angenommen · Btrfs-Layout, snapper und eigenes Zurücksetzen
+**Kontext:** D-009 verlangt Btrfs mit Snapshots vor Updates und eine Systemwiederherstellung. Das
+Image hatte bisher ext4. `snapper rollback` setzt das openSUSE-Layout (`@/.snapshots/1/snapshot`)
+voraus.
+**Entscheidung:** Root-Dateisystem Btrfs mit den Subvolumes `@` (System, Standard-Subvolume, kein
+`subvol=` auf der Kernel-Befehlszeile), `@home` und `@snapshots` (eingehängt unter `/.snapshots`),
+erzeugt ohne root mit `mkfs.btrfs --rootdir --subvol` aus dem gebauten Debian-Root. snapper
+(Konfiguration `root`, keine Zeitleiste, Nummern-Bereinigung) legt Snapshots an; das Debian-Paket
+macht vor/nach jedem APT-Vorgang automatisch ein Paar – damit auch vor Updates über PackageKit.
+`nocta-snapshot list|create|restore` (crates/nocta-sysconf) ist das privilegierte Backend für die
+Oberfläche: JSON-Ausgabe, polkit-Aktionen `org.nocta.snapshot` (Admins ohne Passwort) und
+`org.nocta.snapshot.restore` (immer mit Passwort). Zurücksetzen ist eigener Code: Sicherungs-Snapshot,
+oberste Ebene einhängen, beschreibbarer Snapshot wird neues `@`, altes `@` bleibt als `@alt-<Zeit>`,
+`set-default`, wirksam nach Neustart. `/home` wird nie zurückgesetzt.
+**Folgen:** Kernel/initrd auf der ESP gehören nicht zum Snapshot (KI-IMG-005). Alte `@alt-*`
+werden noch nicht aufgeräumt. `NOCTA_ROOTFS=ext4` baut weiterhin ein ext4-Image (ohne Snapshots).

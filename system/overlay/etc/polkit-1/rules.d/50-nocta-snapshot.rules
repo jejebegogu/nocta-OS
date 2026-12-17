@@ -1,0 +1,8 @@
+// Administratoren (Gruppe sudo) dürfen in ihrer aktiven, lokalen Sitzung Snapshots ohne
+// Passwortabfrage anzeigen und anlegen (z. B. vor Updates). Zurücksetzen
+// (org.nocta.snapshot.restore) fragt immer nach dem Passwort – D-024.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.nocta.snapshot" && subject.local && subject.active && subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});

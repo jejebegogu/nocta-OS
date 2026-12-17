@@ -3,8 +3,11 @@
 #
 #   image/build.sh [AUSGABE.img]
 #
-# Läuft ohne root (mmdebstrap --mode=unshare, mkfs.ext4 -d, mtools) und verändert das Host-System
-# nicht. Benötigt: mmdebstrap, e2fsprogs, dosfstools, mtools, fdisk (sfdisk), uidmap.
+# Läuft ohne root (mmdebstrap --mode=unshare, mkfs.btrfs --rootdir, mtools) und verändert das
+# Host-System nicht. Benötigt: mmdebstrap, dosfstools, mtools, fdisk (sfdisk), uidmap; für
+# NOCTA_ROOTFS=ext4 zusätzlich e2fsprogs. mkfs.btrfs kommt aus dem gebauten Debian-Root selbst
+# (btrfs-progs ≥ 6.11 für --subvol; der Host hat oft eine ältere Version).
+# Root-Dateisystem: Btrfs mit Subvolumes @ (Standard), @home, @snapshots (D-009, D-024).
 # Optional: NOCTA_BIN_DIR=Verzeichnis mit fertig gebauten Nocta-Binärdateien (z. B. target/release).
 # Reproduzierbarkeit: SOURCE_DATE_EPOCH und NOCTA_SNAPSHOT (snapshot.debian.org-Zeitstempel) setzen.
 set -euo pipefail
@@ -27,11 +30,12 @@ fi
 # Im User-Namespace von mmdebstrap ist $HOME des Aufrufers oft nicht lesbar (z. B. CI: 0750).
 # Deshalb alles, was der Hook braucht, in ein lesbares Staging-Verzeichnis kopieren.
 STAGE="$WORK/stage"
-mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin"
-cp "$ROOT_DIR/image/customize.sh" "$STAGE/image/"
+mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin" "$STAGE/desktop"
+cp "$ROOT_DIR"/crates/*/*.desktop "$STAGE/desktop/" 2>/dev/null || true
+cp "$ROOT_DIR/image/customize.sh" "$ROOT_DIR/image/mkroot.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf; do
+    for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
     done
 fi
@@ -54,21 +58,10 @@ mmdebstrap --mode="${NOCTA_MMDEBSTRAP_MODE:-unshare}" --variant=important \
     --customize-hook="$STAGE/image/customize.sh \"\$1\" \"$STAGE\"" \
     "$SUITE" "$ROOTFS_TAR" "$MIRROR"
 
-echo "==> ext4-Dateisystem erzeugen"
-# Entpacken und mkfs.ext4 -d laufen in einem User-Namespace, damit Besitzer (root, nocta …)
-# korrekt ins Dateisystem übernommen werden. /dev wird ausgelassen (Gerätedateien sind im
-# Namespace nicht anlegbar; zur Laufzeit stellt devtmpfs /dev bereit).
-# Kernel und initrd werden für die ESP herauskopiert; danach wird der Baum im Namespace gelöscht.
-mkdir "$WORK/root" "$WORK/boot"
+ROOTFS="${NOCTA_ROOTFS:-btrfs}"
+echo "==> $ROOTFS-Dateisystem erzeugen"
 ROOT_MB=$((SIZE_MB - ESP_MB - 2))
-unshare --map-root-user --map-auto bash -c "
-  set -euo pipefail
-  tar -C '$WORK/root' -xpf '$ROOTFS_TAR' --numeric-owner --exclude='./dev/*'
-  cp '$WORK/root/boot/'vmlinuz-* '$WORK/root/boot/'initrd.img-* '$WORK/boot/'
-  cp '$WORK/root/usr/lib/systemd/boot/efi/systemd-bootx64.efi' '$WORK/boot/'
-  mkfs.ext4 -q -L nocta-root -E root_owner=0:0 -d '$WORK/root' '$WORK/root.ext4' ${ROOT_MB}M
-  rm -rf '$WORK/root'
-"
+unshare --map-root-user --map-auto bash "$STAGE/image/mkroot.sh" "$WORK" "$ROOTFS_TAR" "$ROOTFS" "$ROOT_MB"
 rm -f "$ROOTFS_TAR"
 
 echo "==> EFI-Systempartition (systemd-boot)"
@@ -81,7 +74,7 @@ mcopy -i "$WORK/esp.fat" "$WORK/boot/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EF
 mcopy -i "$WORK/esp.fat" "$WORK/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
 mcopy -i "$WORK/esp.fat" "$WORK/boot/initrd.img-$KVER" ::/nocta/initrd.img
 printf 'default nocta.conf\ntimeout 2\nconsole-mode keep\n' > "$WORK/loader.conf"
-printf 'title   Nocta (Entwicklung)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rw quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta.conf"
+printf 'title   Nocta (Entwicklung)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rootfstype=$ROOTFS rw quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta.conf"
 mcopy -i "$WORK/esp.fat" "$WORK/loader.conf" ::/loader/loader.conf
 mcopy -i "$WORK/esp.fat" "$WORK/nocta.conf" ::/loader/entries/nocta.conf
 
@@ -93,5 +86,5 @@ start=2048, size=$((ESP_MB * 2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, 
 start=$((2048 + ESP_MB * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="nocta-root"
 SFDISK
 dd if="$WORK/esp.fat" of="$OUT" bs=1M seek=1 conv=notrunc status=none
-dd if="$WORK/root.ext4" of="$OUT" bs=1M seek=$((1 + ESP_MB)) conv=notrunc status=none
+dd if="$WORK/root.img" of="$OUT" bs=1M seek=$((1 + ESP_MB)) conv=notrunc status=none
 echo "==> Fertig: $OUT (Kernel $KVER)"

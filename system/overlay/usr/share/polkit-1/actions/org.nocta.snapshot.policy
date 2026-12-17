@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- System-Snapshots über nocta-snapshot (D-024). Zurücksetzen ist eine eigene Aktion
+     (pkexec unterscheidet über argv1), damit es immer eine Bestätigung mit Passwort braucht. -->
+<policyconfig>
+  <vendor>Nocta</vendor>
+  <action id="org.nocta.snapshot">
+    <description>List and create system snapshots</description>
+    <description xml:lang="de">System-Snapshots anzeigen und anlegen</description>
+    <message>Authentication is required to manage system snapshots</message>
+    <message xml:lang="de">Zum Verwalten von System-Snapshots ist eine Anmeldung nötig</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nocta-snapshot</annotate>
+  </action>
+  <action id="org.nocta.snapshot.restore">
+    <description>Restore the system from a snapshot</description>
+    <description xml:lang="de">System aus einem Snapshot wiederherstellen</description>
+    <message>Authentication is required to restore the system from a snapshot</message>
+    <message xml:lang="de">Zum Wiederherstellen des Systems ist eine Anmeldung nötig</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/nocta-snapshot</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">restore</annotate>
+  </action>
+</policyconfig>

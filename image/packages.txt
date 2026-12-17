@@ -37,6 +37,8 @@ pkexec
 libpolkit-agent-1-0
 # Firewall und Bluetooth (an/aus über nocta-sysconf)
 nftables
+btrfs-progs
+snapper
 bluez
 # Anmeldung und Sperrbildschirm (greetd + nocta-greeter, nocta-lock über PAM)
 greetd

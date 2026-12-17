@@ -12,6 +12,38 @@ fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null && fish -n /etc/fish/conf.d/noct
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
 
+# Btrfs-Snapshots (D-024): erster Start legt einen Snapshot an, ändert danach eine Datei, setzt
+# das System auf den Snapshot zurück und startet neu. Zweiter Start: Datei hat wieder den alten
+# Stand, /home (eigenes Subvolume, trägt die Markierung) blieb erhalten.
+rollback_check() {
+    mark=/home/.nocta-rollback-test
+    fs=$(findmnt -no FSTYPE / 2>/dev/null)
+    [ "$fs" = btrfs ] || { log "NOCTA-DRM-LOG: rollback: Root ist $fs, nicht btrfs"; return; }
+    findmnt -no SOURCE /home 2>/dev/null | grep -q '@home' && findmnt -no SOURCE /.snapshots 2>/dev/null | grep -q '@snapshots' \
+        && msg="$msg btrfs=ok"
+    if [ ! -f "$mark" ]; then
+        echo vorher > /etc/nocta-rollback-probe
+        out=$(nocta-snapshot create "Boot-Test" 2>&1)
+        id=$(echo "$out" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+        [ -n "$id" ] || { log "NOCTA-DRM-LOG: rollback: create: $out"; echo fehler > "$mark"; return; }
+        echo nachher > /etc/nocta-rollback-probe
+        echo "$id" > "$mark"
+        out=$(nocta-snapshot restore "$id" 2>&1)
+        log "NOCTA-DRM-LOG: rollback: Snapshot $id, restore: $out"
+        echo "$out" | grep -q '"reboot_required":true' || { echo fehler > "$mark"; return; }
+        sync
+        systemctl reboot
+        exit 0
+    fi
+    probe=$(cat /etc/nocta-rollback-probe 2>/dev/null)
+    list=$(nocta-snapshot list 2>&1)
+    log "NOCTA-DRM-LOG: rollback: zweiter Start, Markierung=$(cat "$mark") Datei=$probe Standard=$(btrfs subvolume get-default / 2>&1) snapper-apt=$(ls /etc/apt/apt.conf.d/ | grep -i snapper | tr '\n' ' ')"
+    log "NOCTA-DRM-LOG: rollback: $list"
+    [ "$probe" = vorher ] && [ "$(cat "$mark")" != fehler ] && echo "$list" | grep -q '"description":"Boot-Test"' \
+        && echo "$list" | grep -q '"description":"Vor Wiederherstellung von #' && msg="$msg rollback=ok"
+}
+rollback_check
+
 # Bildschirmfoto auf die Transferplatte des Tests (Seriennummer noctaxfer), Platz $1 (je 16 MiB).
 # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
 # Format je Platz: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.

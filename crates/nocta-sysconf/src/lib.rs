@@ -16,6 +16,8 @@
 //! Mit `NOCTA_SYSCONF_ROOT=/pfad` arbeitet alles in einem Testverzeichnis und führt keine
 //! Systembefehle aus.
 
+pub mod snapshot;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
