@@ -1,0 +1,454 @@
+//! Kontrollzentrum: nur Regler mit echtem Backend (SPEC: keine vorgetäuschten Funktionen).
+//! Fehlt ein Backend (kein `wpctl`, kein Backlight, kein `nmcli`, kein Akku), fehlt der Regler.
+//!
+//! - Lautstärke: PipeWire über `wpctl` (Standard-Ausgabe)
+//! - Helligkeit: `/sys/class/backlight/*` (Schreiben über `brightnessctl`, sonst direkt)
+//! - WLAN: NetworkManager über `nmcli`
+//! - Akku: `/sys/class/power_supply/*` (nur Anzeige)
+
+use crate::icons;
+use crate::text::{self, Weight};
+use nocta_design::{tokens, Color};
+use std::path::{Path, PathBuf};
+use tiny_skia::{Pixmap, Transform};
+
+pub const WIDTH: i32 = 360;
+const PAD: f32 = 16.0;
+const TILE_H: f32 = 64.0;
+const SLIDER_H: f32 = 56.0;
+const LINE_H: f32 = 36.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Volume {
+    pub level: f32,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wifi {
+    pub enabled: bool,
+    pub ssid: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Battery {
+    pub percent: u32,
+    pub charging: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct State {
+    pub volume: Option<Volume>,
+    pub brightness: Option<f32>,
+    pub wifi: Option<Wifi>,
+    pub battery: Option<Battery>,
+}
+
+fn run(prog: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(prog).args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// `wpctl get-volume` → „Volume: 0.40 [MUTED]“
+pub fn parse_wpctl(s: &str) -> Option<Volume> {
+    let rest = s.trim().strip_prefix("Volume:")?.trim();
+    let level: f32 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(Volume { level: level.clamp(0.0, 1.5), muted: rest.contains("[MUTED]") })
+}
+
+/// `nmcli -t -f WIFI radio` und `nmcli -t -f ACTIVE,SSID dev wifi`
+pub fn parse_nmcli(radio: &str, list: &str) -> Wifi {
+    let enabled = radio.trim() == "enabled";
+    let ssid = list.lines().find_map(|l| l.strip_prefix("yes:").map(|s| s.replace("\\:", ":"))).filter(|s| !s.is_empty());
+    Wifi { enabled, ssid: if enabled { ssid } else { None } }
+}
+
+fn read_num(p: &Path) -> Option<f32> {
+    std::fs::read_to_string(p).ok()?.trim().parse().ok()
+}
+
+pub fn backlight_dir(root: &Path) -> Option<PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(root.join("sys/class/backlight")).ok()?.flatten().map(|e| e.path()).collect();
+    v.sort();
+    v.into_iter().next()
+}
+
+pub fn read_backlight(root: &Path) -> Option<f32> {
+    let d = backlight_dir(root)?;
+    let (b, m) = (read_num(&d.join("brightness"))?, read_num(&d.join("max_brightness"))?);
+    (m > 0.0).then(|| (b / m).clamp(0.0, 1.0))
+}
+
+pub fn read_battery(root: &Path) -> Option<Battery> {
+    let mut v: Vec<_> = std::fs::read_dir(root.join("sys/class/power_supply")).ok()?.flatten().map(|e| e.path()).collect();
+    v.sort();
+    v.into_iter().find_map(|d| {
+        let kind = std::fs::read_to_string(d.join("type")).ok()?;
+        if kind.trim() != "Battery" {
+            return None;
+        }
+        let percent = read_num(&d.join("capacity"))? as u32;
+        let status = std::fs::read_to_string(d.join("status")).unwrap_or_default();
+        Some(Battery { percent: percent.min(100), charging: matches!(status.trim(), "Charging" | "Full") })
+    })
+}
+
+/// Aktuellen Zustand aller vorhandenen Backends lesen.
+pub fn read() -> State {
+    let root = Path::new("/");
+    State {
+        volume: run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(parse_wpctl),
+        brightness: read_backlight(root),
+        wifi: run("nmcli", &["-t", "-f", "WIFI", "radio"])
+            .map(|r| parse_nmcli(&r, &run("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default())),
+        battery: read_battery(root),
+    }
+}
+
+pub fn set_volume(level: f32) -> bool {
+    run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", level.clamp(0.0, 1.0))]).is_some()
+}
+
+pub fn toggle_mute() -> bool {
+    run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]).is_some()
+}
+
+pub fn set_wifi(on: bool) -> bool {
+    run("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]).is_some()
+}
+
+pub fn set_brightness(level: f32) -> bool {
+    let pct = format!("{}%", (level.clamp(0.02, 1.0) * 100.0).round() as u32);
+    if run("brightnessctl", &["-q", "set", &pct]).is_some() {
+        return true;
+    }
+    let Some(d) = backlight_dir(Path::new("/")) else { return false };
+    let Some(max) = read_num(&d.join("max_brightness")) else { return false };
+    std::fs::write(d.join("brightness"), format!("{}", (level.clamp(0.02, 1.0) * max).round() as u32)).is_ok()
+}
+
+/// Was liegt an einer Stelle der Fläche?
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    Wifi,
+    Mute,
+    Volume(f32),
+    Brightness(f32),
+}
+
+/// Senkrechte Abschnitte (Art, y0, y1) in Zeichenreihenfolge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Tiles,
+    Volume,
+    Brightness,
+    Battery,
+    Empty,
+}
+
+fn parts(s: &State) -> Vec<(Part, f32, f32)> {
+    let mut want = Vec::new();
+    if s.wifi.is_some() {
+        want.push((Part::Tiles, TILE_H));
+    }
+    if s.volume.is_some() {
+        want.push((Part::Volume, SLIDER_H));
+    }
+    if s.brightness.is_some() {
+        want.push((Part::Brightness, SLIDER_H));
+    }
+    if s.battery.is_some() {
+        want.push((Part::Battery, LINE_H));
+    }
+    if want.is_empty() {
+        want.push((Part::Empty, 72.0));
+    }
+    let mut y = PAD;
+    want.into_iter()
+        .map(|(p, h)| {
+            let r = (p, y, y + h);
+            y += h + 8.0;
+            r
+        })
+        .collect()
+}
+
+pub fn height(s: &State) -> i32 {
+    parts(s).last().map_or(100.0, |p| p.2 + PAD).ceil() as i32
+}
+
+const TRACK_X0: f32 = PAD + 34.0;
+const TRACK_X1: f32 = WIDTH as f32 - PAD - 10.0;
+
+fn track_y(y0: f32) -> f32 {
+    y0 + 38.0
+}
+
+/// Treffer an (x, y). Regler liefern den Wert an der x-Position.
+pub fn hit(s: &State, x: f32, y: f32) -> Option<Hit> {
+    let level = ((x - TRACK_X0) / (TRACK_X1 - TRACK_X0)).clamp(0.0, 1.0);
+    for (p, y0, y1) in parts(s) {
+        if y < y0 - 4.0 || y > y1 + 4.0 {
+            continue;
+        }
+        return match p {
+            Part::Tiles if x < WIDTH as f32 / 2.0 => Some(Hit::Wifi),
+            Part::Volume if x < TRACK_X0 - 6.0 => Some(Hit::Mute),
+            Part::Volume => Some(Hit::Volume(level)),
+            Part::Brightness if x >= TRACK_X0 - 6.0 => Some(Hit::Brightness(level)),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
+    let mut p = tiny_skia::Paint::default();
+    p.anti_alias = true;
+    p.set_color(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * a).round() as u8));
+    p
+}
+
+fn stroke(w: f32) -> tiny_skia::Stroke {
+    tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
+}
+
+fn glyph_speaker(pm: &mut Pixmap, x: f32, cy: f32, c: Color, muted: bool) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(x, cy - 3.5);
+    pb.line_to(x + 4.0, cy - 3.5);
+    pb.line_to(x + 9.0, cy - 8.0);
+    pb.line_to(x + 9.0, cy + 8.0);
+    pb.line_to(x + 4.0, cy + 3.5);
+    pb.line_to(x, cy + 3.5);
+    pb.close();
+    if muted {
+        pb.move_to(x + 13.0, cy - 4.0);
+        pb.line_to(x + 20.0, cy + 4.0);
+        pb.move_to(x + 20.0, cy - 4.0);
+        pb.line_to(x + 13.0, cy + 4.0);
+    } else {
+        pb.move_to(x + 13.0, cy - 4.5);
+        pb.quad_to(x + 16.5, cy, x + 13.0, cy + 4.5);
+        pb.move_to(x + 16.0, cy - 8.0);
+        pb.quad_to(x + 22.0, cy, x + 16.0, cy + 8.0);
+    }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+    }
+}
+
+fn glyph_sun(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.push_circle(cx, cy, 4.0);
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::FRAC_PI_4;
+        pb.move_to(cx + a.cos() * 7.0, cy + a.sin() * 7.0);
+        pb.line_to(cx + a.cos() * 9.0, cy + a.sin() * 9.0);
+    }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+    }
+}
+
+fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    for r in [4.5f32, 9.0, 13.5] {
+        let a0 = -std::f32::consts::FRAC_PI_4 * 3.0;
+        let a1 = -std::f32::consts::FRAC_PI_4;
+        pb.move_to(cx + a0.cos() * r, cy + 5.0 + a0.sin() * r);
+        pb.quad_to(cx, cy + 5.0 - r * 1.42, cx + a1.cos() * r, cy + 5.0 + a1.sin() * r);
+    }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+    }
+    let mut dot = tiny_skia::PathBuilder::new();
+    dot.push_circle(cx, cy + 5.0, 1.6);
+    if let Some(p) = dot.finish() {
+        pm.fill_path(&p, &paint(c, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+}
+
+fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool) {
+    let t = tokens();
+    let body = t.typography.size_body as f32;
+    text::draw(pm, label, body, Weight::Medium, TRACK_X0, y0 + 12.0, t.color("text-secondary"));
+    let pct = format!("{} %", (level * 100.0).round() as u32);
+    let pw = text::measure(&pct, body, Weight::Medium);
+    text::draw(pm, &pct, body, Weight::Medium, TRACK_X1 - pw, y0 + 12.0, t.color("text-tertiary"));
+    let ty = track_y(y0);
+    if let Some(track) = icons::rounded(TRACK_X0, ty - 3.0, TRACK_X1 - TRACK_X0, 6.0, 3.0) {
+        pm.fill_path(&track, &paint(t.color("surface-sunken"), 0.7), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    let kx = TRACK_X0 + (TRACK_X1 - TRACK_X0) * level.clamp(0.0, 1.0);
+    let fill = if dim { t.color("text-tertiary") } else { t.color("accent") };
+    if let Some(f) = icons::rounded(TRACK_X0, ty - 3.0, (kx - TRACK_X0).max(6.0), 6.0, 3.0) {
+        pm.fill_path(&f, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    // Knopf: kleine Glasperle mit Lichtkante
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.push_circle(kx, ty, 9.0);
+    if let Some(k) = pb.finish() {
+        pm.fill_path(
+            &k,
+            &paint(Color { r: 0, g: 0, b: 0, a: 255 }, 0.25),
+            tiny_skia::FillRule::Winding,
+            Transform::from_translate(0.0, 1.5),
+            None,
+        );
+        pm.fill_path(&k, &paint(t.color("text-primary"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        pm.stroke_path(&k, &paint(t.color("border-strong"), 1.0), &stroke(1.0), Transform::identity(), None);
+    }
+}
+
+/// Inhalt des Kontrollzentrums (ARGB8888, Grund transparent – Glas vom Compositor).
+pub fn render(s: &State, hover: Option<Hit>) -> Vec<u8> {
+    let t = tokens();
+    let (w, h) = (WIDTH, height(s));
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let body = t.typography.size_body as f32;
+    for (p, y0, y1) in parts(s) {
+        match p {
+            Part::Tiles => {
+                let wf = (w as f32 - 2.0 * PAD - 8.0) / 2.0;
+                let wifi = s.wifi.as_ref().unwrap();
+                let on = wifi.enabled;
+                if let Some(tile) = icons::rounded(PAD, y0, wf, y1 - y0, t.radius("lg") as f32) {
+                    let bg = if on { t.color("accent-subtle") } else { t.color("state-hover") };
+                    pm.fill_path(
+                        &tile,
+                        &paint(bg, if hover == Some(Hit::Wifi) { 1.6 } else { 1.0 }),
+                        tiny_skia::FillRule::Winding,
+                        Transform::identity(),
+                        None,
+                    );
+                    let edge = if on { with(t.color("accent"), 0.5) } else { t.color("border") };
+                    pm.stroke_path(&tile, &paint(edge, 1.0), &stroke(1.0), Transform::identity(), None);
+                }
+                let ic = if on { t.color("accent") } else { t.color("text-secondary") };
+                glyph_wifi(&mut pm, PAD + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
+                text::draw(&mut pm, "WLAN", body, Weight::SemiBold, PAD + 46.0, y0 + 24.0, t.color("text-primary"));
+                let sub = if !on { "Aus".to_string() } else { wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into()) };
+                let sub = text::ellipsize(&sub, t.typography.size_caption as f32 + 1.0, Weight::Medium, wf - 56.0);
+                text::draw(
+                    &mut pm,
+                    &sub,
+                    t.typography.size_caption as f32 + 1.0,
+                    Weight::Medium,
+                    PAD + 46.0,
+                    y0 + 42.0,
+                    t.color("text-secondary"),
+                );
+            }
+            Part::Volume => {
+                let v = s.volume.as_ref().unwrap();
+                let c = if hover == Some(Hit::Mute) { t.color("text-primary") } else { t.color("text-secondary") };
+                glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, v.muted);
+                slider(&mut pm, y0, if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" }, v.level.min(1.0), v.muted);
+            }
+            Part::Brightness => {
+                glyph_sun(&mut pm, PAD + 11.0, track_y(y0), t.color("text-secondary"));
+                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), false);
+            }
+            Part::Battery => {
+                let b = s.battery.as_ref().unwrap();
+                let cy = (y0 + y1) / 2.0;
+                // Akku-Glyphe mit Füllstand
+                if let Some(r) = icons::rounded(PAD, cy - 6.0, 22.0, 12.0, 3.0) {
+                    pm.stroke_path(&r, &paint(t.color("text-secondary"), 1.0), &stroke(1.5), Transform::identity(), None);
+                }
+                let fill = if b.percent <= 15 && !b.charging { t.color("danger") } else { t.color("accent") };
+                if let Some(r) = icons::rounded(PAD + 2.5, cy - 3.5, 17.0 * b.percent as f32 / 100.0, 7.0, 1.5) {
+                    pm.fill_path(&r, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                }
+                text::draw(&mut pm, "Akku", body, Weight::Medium, TRACK_X0, cy, t.color("text-secondary"));
+                let val = format!("{} %{}", b.percent, if b.charging { " · lädt" } else { "" });
+                let vw = text::measure(&val, body, Weight::Medium);
+                text::draw(&mut pm, &val, body, Weight::Medium, TRACK_X1 - vw, cy, t.color("text-primary"));
+            }
+            Part::Empty => {
+                let msg = "Keine Regler verfügbar";
+                let mw = text::measure(msg, body, Weight::Medium);
+                text::draw(&mut pm, msg, body, Weight::Medium, (w as f32 - mw) / 2.0, (y0 + y1) / 2.0 - 9.0, t.color("text-secondary"));
+                let sub = "Kein Audio-, Helligkeits- oder Netzwerkdienst gefunden";
+                let sw = text::measure(sub, t.typography.size_caption as f32, Weight::Medium);
+                text::draw(
+                    &mut pm,
+                    sub,
+                    t.typography.size_caption as f32,
+                    Weight::Medium,
+                    (w as f32 - sw) / 2.0,
+                    (y0 + y1) / 2.0 + 10.0,
+                    t.color("text-tertiary"),
+                );
+            }
+        }
+    }
+    let mut out = pm.data().to_vec();
+    for px in out.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    out
+}
+
+fn with(c: Color, a: f32) -> Color {
+    Color { a: (c.a as f32 * a).round() as u8, ..c }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_wpctl_and_nmcli() {
+        assert_eq!(parse_wpctl("Volume: 0.40\n"), Some(Volume { level: 0.4, muted: false }));
+        assert_eq!(parse_wpctl("Volume: 0.15 [MUTED]"), Some(Volume { level: 0.15, muted: true }));
+        assert_eq!(parse_wpctl("Fehler"), None);
+        let w = parse_nmcli("enabled\n", "no:Nachbar\nyes:Zuhause\\:5G\n");
+        assert_eq!(w, Wifi { enabled: true, ssid: Some("Zuhause:5G".into()) });
+        assert_eq!(parse_nmcli("disabled", "yes:X").ssid, None);
+    }
+
+    #[test]
+    fn reads_sysfs_backlight_and_battery() {
+        let root = std::env::temp_dir().join(format!("nocta-ctl-{}", std::process::id()));
+        let bl = root.join("sys/class/backlight/intel_backlight");
+        let bat = root.join("sys/class/power_supply/BAT0");
+        let ac = root.join("sys/class/power_supply/AC");
+        for d in [&bl, &bat, &ac] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(bl.join("brightness"), "300\n").unwrap();
+        std::fs::write(bl.join("max_brightness"), "1200\n").unwrap();
+        std::fs::write(bat.join("type"), "Battery\n").unwrap();
+        std::fs::write(bat.join("capacity"), "82\n").unwrap();
+        std::fs::write(bat.join("status"), "Charging\n").unwrap();
+        std::fs::write(ac.join("type"), "Mains\n").unwrap();
+        assert_eq!(read_backlight(&root), Some(0.25));
+        assert_eq!(read_battery(&root), Some(Battery { percent: 82, charging: true }));
+        assert_eq!(read_backlight(Path::new("/gibts/nicht")), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn missing_backends_mean_missing_controls() {
+        let empty = State::default();
+        assert_eq!(parts(&empty).len(), 1, "nur der Hinweis");
+        assert!(hit(&empty, 100.0, 40.0).is_none());
+        let full = State {
+            volume: Some(Volume { level: 0.5, muted: false }),
+            brightness: Some(0.3),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
+            battery: Some(Battery { percent: 50, charging: false }),
+        };
+        assert!(height(&full) > height(&empty));
+        let p = parts(&full);
+        let vol = p.iter().find(|x| x.0 == Part::Volume).unwrap();
+        assert_eq!(hit(&full, TRACK_X1, track_y(vol.1)), Some(Hit::Volume(1.0)));
+        assert_eq!(hit(&full, PAD + 5.0, track_y(vol.1)), Some(Hit::Mute));
+        assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Wifi));
+        let img = render(&full, None);
+        assert_eq!(img.len(), (WIDTH * height(&full) * 4) as usize);
+        assert_eq!(img[3], 0, "Grund transparent");
+    }
+}

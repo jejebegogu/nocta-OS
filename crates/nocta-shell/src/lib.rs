@@ -6,6 +6,7 @@
 //! (D-015).
 
 pub mod bar;
+pub mod control;
 pub mod desktop;
 pub mod dock;
 pub mod icons;

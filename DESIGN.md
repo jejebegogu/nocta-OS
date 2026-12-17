@@ -118,6 +118,12 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Sieben Trefferzeilen à 44 px (Icon 28 px, Name `size-body-lg`); Auswahl = `state-selected` mit
   Lagunen-Haarlinie und Hinweis „Enter“. Rangfolge: Namensanfang > Wortanfang > enthalten >
   Schlüsselwort > ID/Befehl. Esc, Klick in ein Fenster oder erneut Super+Leertaste schließen.
+- **Kontrollzentrum** (`nocta-control`, Klick auf das rechte Drittel der Leiste): Glasfläche
+  360 px, oben rechts unter der Leiste. Nur Regler mit echtem Backend – WLAN-Kachel (nmcli; an =
+  `accent-subtle` mit Lagunen-Glyphe, Untertitel Netzname), Lautstärke (wpctl, Lautsprecher-Glyphe
+  schaltet stumm), Helligkeit (Backlight), Akku (nur Anzeige, ≤ 15 % ohne Laden in `danger`).
+  Regler: Spur 6 px `surface-sunken`, Füllung `accent`, Knopf als weiße Glasperle 18 px mit Schatten.
+  Fehlen alle Backends, steht dort ehrlich „Keine Regler verfügbar“.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

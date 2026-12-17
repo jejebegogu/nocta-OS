@@ -8,14 +8,18 @@ use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_layer, delegate_output, delegate_registry, delegate_shm,
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
+    seat::{
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        Capability, SeatHandler, SeatState,
+    },
     shell::{
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
         WaylandSurface,
@@ -26,6 +30,8 @@ use std::time::Duration;
 
 struct Panel {
     registry_state: RegistryState,
+    seat_state: SeatState,
+    pointer: Option<wl_pointer::WlPointer>,
     output_state: OutputState,
     shm: Shm,
     pool: SlotPool,
@@ -92,6 +98,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = SlotPool::new((1920 * h * 4) as usize, &shm)?;
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
+        seat_state: SeatState::new(&globals, &qh),
+        pointer: None,
         output_state: OutputState::new(&globals, &qh),
         shm,
         pool,
@@ -161,7 +169,7 @@ impl ProvidesRegistryState for Panel {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry_state
     }
-    registry_handlers![OutputState];
+    registry_handlers![OutputState, SeatState];
 }
 
 delegate_compositor!(Panel);
@@ -169,3 +177,32 @@ delegate_output!(Panel);
 delegate_shm!(Panel);
 delegate_layer!(Panel);
 delegate_registry!(Panel);
+delegate_seat!(Panel);
+delegate_pointer!(Panel);
+
+impl PointerHandler for Panel {
+    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        for ev in events {
+            if let PointerEventKind::Press { button: 0x110, .. } = ev.kind {
+                // Rechtes Drittel (Datum): Kontrollzentrum umschalten
+                if ev.position.0 > self.size.0 as f64 * 2.0 / 3.0 {
+                    let _ = nocta_shell::ipc(&serde_json::json!({"cmd": "toggle", "name": "nocta-control"}));
+                }
+            }
+        }
+    }
+}
+
+impl SeatHandler for Panel {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+        }
+    }
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}

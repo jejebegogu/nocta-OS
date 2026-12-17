@@ -105,6 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     layer.set_margin(140, 0, 0, 0);
     layer.set_size(WIDTH as u32, launcher::height() as u32);
     layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+    layer.set_exclusive_zone(-1); // Abstand vom Bildschirmrand, nicht von der Leiste
     layer.commit();
 
     let mut l = Launcher {
