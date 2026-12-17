@@ -49,27 +49,32 @@ mmdebstrap --mode="${NOCTA_MMDEBSTRAP_MODE:-unshare}" --variant=important \
     --customize-hook="$STAGE/image/customize.sh \"\$1\" \"$STAGE\"" \
     "$SUITE" "$ROOTFS_TAR" "$MIRROR"
 
-echo "==> Root-Dateisystem entpacken"
-mkdir "$WORK/root"
-# Als normaler Benutzer entpackt: Besitzer gehen verloren -> mkfs.ext4 -d übernimmt die Rechte aus
-# einer Spiegelung über fakeroot nicht. Daher entpacken wir innerhalb eines unshare-Namespaces
-# und bauen das ext4-Dateisystem dort.
+echo "==> ext4-Dateisystem erzeugen"
+# Entpacken und mkfs.ext4 -d laufen in einem User-Namespace, damit Besitzer (root, nocta …)
+# korrekt ins Dateisystem übernommen werden. /dev wird ausgelassen (Gerätedateien sind im
+# Namespace nicht anlegbar; zur Laufzeit stellt devtmpfs /dev bereit).
+# Kernel und initrd werden für die ESP herauskopiert; danach wird der Baum im Namespace gelöscht.
+mkdir "$WORK/root" "$WORK/boot"
 ROOT_MB=$((SIZE_MB - ESP_MB - 2))
 unshare --map-root-user --map-auto bash -c "
   set -euo pipefail
-  tar -C '$WORK/root' -xpf '$ROOTFS_TAR' --numeric-owner
-  mkfs.ext4 -q -L nocta-root -U clear -E root_owner=0:0 -d '$WORK/root' '$WORK/root.ext4' ${ROOT_MB}M
+  tar -C '$WORK/root' -xpf '$ROOTFS_TAR' --numeric-owner --exclude='./dev/*'
+  cp '$WORK/root/boot/'vmlinuz-* '$WORK/root/boot/'initrd.img-* '$WORK/boot/'
+  cp '$WORK/root/usr/lib/systemd/boot/efi/systemd-bootx64.efi' '$WORK/boot/'
+  mkfs.ext4 -q -L nocta-root -E root_owner=0:0 -d '$WORK/root' '$WORK/root.ext4' ${ROOT_MB}M
+  rm -rf '$WORK/root'
 "
+rm -f "$ROOTFS_TAR"
 
 echo "==> EFI-Systempartition (systemd-boot)"
-KVER="$(ls "$WORK/root/boot" | sed -n 's/^vmlinuz-//p' | sort -V | tail -1)"
+KVER="$(ls "$WORK/boot" | sed -n 's/^vmlinuz-//p' | sort -V | tail -1)"
 [[ -n "$KVER" ]] || { echo "Kein Kernel im Image gefunden" >&2; exit 1; }
 mkfs.fat -F 32 -n NOCTA-ESP -C "$WORK/esp.fat" $((ESP_MB * 1024)) >/dev/null
 export MTOOLS_SKIP_CHECK=1
 mmd -i "$WORK/esp.fat" ::/EFI ::/EFI/BOOT ::/loader ::/loader/entries ::/nocta
-mcopy -i "$WORK/esp.fat" "$WORK/root/usr/lib/systemd/boot/efi/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i "$WORK/esp.fat" "$WORK/root/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
-mcopy -i "$WORK/esp.fat" "$WORK/root/boot/initrd.img-$KVER" ::/nocta/initrd.img
+mcopy -i "$WORK/esp.fat" "$WORK/boot/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$WORK/esp.fat" "$WORK/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
+mcopy -i "$WORK/esp.fat" "$WORK/boot/initrd.img-$KVER" ::/nocta/initrd.img
 printf 'default nocta.conf\ntimeout 2\nconsole-mode keep\n' > "$WORK/loader.conf"
 printf 'title   Nocta (Entwicklung)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rw quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta.conf"
 mcopy -i "$WORK/esp.fat" "$WORK/loader.conf" ::/loader/loader.conf
