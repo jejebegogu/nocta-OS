@@ -83,6 +83,14 @@ fn parse_args() -> Result<Options, String> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init();
+    // Panic sofort beenden statt abzuwickeln: Das Aufräumen (DRM, Clients) dauerte im VM-Test rund
+    // eine Minute, in der der Compositor stumm wirkte. logind/seatd nehmen das Gerät ohnehin zurück.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        eprintln!("nocta-compositor: Absturz, wird sofort beendet");
+        std::process::abort();
+    }));
 
     // Kleiner IPC-Client für Skripte ohne eigene Socket-Werkzeuge (z. B. der Boot-Test im Image):
     //   nocta-compositor ipc PFAD '{"cmd":"backend"}'
