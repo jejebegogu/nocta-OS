@@ -9,6 +9,7 @@ pub mod bar;
 pub mod control;
 pub mod desktop;
 pub mod dock;
+pub mod greetd;
 pub mod icons;
 pub mod launcher;
 pub mod lock;

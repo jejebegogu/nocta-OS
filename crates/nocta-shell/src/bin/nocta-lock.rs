@@ -3,7 +3,7 @@
 //! (Dienst `nocta-lock`). Stürzt der Client ab, bleibt die Sitzung laut Protokoll gesperrt.
 
 use nocta_shell::bar;
-use nocta_shell::lock::{self, Status};
+use nocta_shell::lock::{self, Mode, Status};
 use nocta_shell::pam;
 use smithay_client_toolkit::reexports::calloop::channel::{self, Event as ChannelEvent, Sender};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -69,7 +69,7 @@ impl Locker {
                 continue;
             }
             let bg = s.bg.get_or_insert_with(|| lock::background(w as i32, h as i32));
-            let px = lock::render(bg, &self.user, &time, &date, typed, &self.status, true);
+            let px = lock::render(bg, &self.user, &time, &date, typed, &self.status, true, Mode::Unlock);
             let (w, h) = (w as i32, h as i32);
             let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { continue };
             canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet

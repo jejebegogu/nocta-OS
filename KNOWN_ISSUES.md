@@ -75,3 +75,9 @@ Sperrbildschirm zeigt dann „Falsches Passwort“ bzw. „Anmeldedienst nicht v
 gesperrt. Die Datei liegt im Overlay (`system/overlay/etc/pam.d/nocta-lock`). Kein Wechsel zu einem
 anderen Benutzer, keine Anzeige von Feststelltaste/Tastaturbelegung, kein Mehrschirm-Test (je
 Ausgang eine Fläche, alle zeigen dieselbe Karte).
+
+## KI-SHELL-005 · Anmeldeoberfläche: Grundfunktion
+`nocta-greeter` merkt sich den zuletzt angemeldeten Benutzer nicht (immer der erste aus
+/etc/passwd), bietet keine Sitzungsauswahl, keine Knöpfe für Neustart/Ausschalten und keine
+Tastaturbelegungsanzeige. Verlangt PAM nach dem Passwort eine zweite geheime Eingabe (z. B.
+abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab statt sie abzufragen.

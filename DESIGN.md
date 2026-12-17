@@ -139,6 +139,10 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Benutzername semibold, eingelassenes Passwortfeld als Pille (Punkte statt Zeichen, Cursor in
   `accent`, Rand `focus-ring`), darunter „Enter zum Entsperren“ / „Wird geprüft …“ /
   „Falsches Passwort“ (Rand und Text in `danger`). Esc leert das Feld.
+- **Anmeldung** (`nocta-greeter` unter greetd): derselbe Aufbau wie der Sperrbildschirm, damit
+  Anmelden und Entsperren gleich aussehen. Bei mehreren Benutzern Chevrons links/rechts vom Namen,
+  Wechsel mit ←/→ oder Tab; Hinweis „Enter zum Anmelden · ← → Benutzer“. Ohne anmeldbare
+  Benutzer wird erst der Name eingetippt, dann das Passwort.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit

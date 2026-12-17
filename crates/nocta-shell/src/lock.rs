@@ -43,8 +43,17 @@ pub fn background(w: i32, h: i32) -> Pixmap {
 pub const CARD_W: f32 = 340.0;
 pub const CARD_H: f32 = 236.0;
 
-/// Sperrbildschirm zeichnen: Uhr, Datum, Glaskarte mit Avatar, Name, Passwortfeld, Status.
-pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, status: &Status, caret: bool) -> Vec<u8> {
+/// Was neben dem Passwortfeld gilt: Sperrbildschirm (fester Benutzer) oder Anmeldung
+/// (Benutzer mit ←/→ wechselbar, wenn es mehrere gibt).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Unlock,
+    Login { can_switch: bool },
+}
+
+/// Sperr-/Anmeldebildschirm zeichnen: Uhr, Datum, Glaskarte mit Avatar, Name, Passwortfeld, Status.
+#[allow(clippy::too_many_arguments)]
+pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, status: &Status, caret: bool, mode: Mode) -> Vec<u8> {
     let t = tokens();
     let mut pm = bg.clone();
     let (w, h) = (pm.width() as f32, pm.height() as f32);
@@ -149,6 +158,25 @@ pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, sta
     let ns = t.typography.size_body_lg as f32 + 1.0;
     let nw = text::measure(user, ns, Weight::SemiBold);
     text::draw(&mut pm, user, ns, Weight::SemiBold, (w - nw) / 2.0, cy + 98.0, t.color("text-primary"));
+    if mode == (Mode::Login { can_switch: true }) {
+        // Chevrons links/rechts vom Namen: Benutzer wechseln mit ←/→
+        let stroke = tiny_skia::Stroke {
+            width: 1.75,
+            line_cap: tiny_skia::LineCap::Round,
+            line_join: tiny_skia::LineJoin::Round,
+            ..Default::default()
+        };
+        for (dir, x) in [(-1.0f32, (w - nw) / 2.0 - 22.0), (1.0, (w + nw) / 2.0 + 22.0)] {
+            let mut pb = tiny_skia::PathBuilder::new();
+            let y = cy + 98.0;
+            pb.move_to(x - dir * 3.0, y - 6.0);
+            pb.line_to(x + dir * 3.0, y);
+            pb.line_to(x - dir * 3.0, y + 6.0);
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &paint(t.color("text-secondary"), 1.0), &stroke, Transform::identity(), None);
+            }
+        }
+    }
 
     // Passwortfeld (eingelassen), Punkte statt Zeichen
     let (fx, fy, fw, fh) = (cx + 28.0, cy + 122.0, CARD_W - 56.0, 44.0);
@@ -187,7 +215,15 @@ pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, sta
     }
     // Statuszeile
     let (msg, col) = match status {
-        Status::Idle => ("Enter zum Entsperren".to_string(), t.color("text-tertiary")),
+        Status::Idle => (
+            match mode {
+                Mode::Unlock => "Enter zum Entsperren",
+                Mode::Login { can_switch: true } => "Enter zum Anmelden · ← → Benutzer",
+                Mode::Login { can_switch: false } => "Enter zum Anmelden",
+            }
+            .to_string(),
+            t.color("text-tertiary"),
+        ),
         Status::Checking => ("Wird geprüft …".to_string(), t.color("text-secondary")),
         Status::Failed(m) => (m.clone(), t.color("danger")),
     };
@@ -209,14 +245,16 @@ mod tests {
     #[test]
     fn lock_is_opaque_and_never_shows_the_password() {
         let bg = background(800, 600);
-        let a = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false);
+        let a = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock);
         assert!(a.chunks(4).all(|p| p[3] == 255), "Sperrbildschirm muss deckend sein");
         // Gleiche Länge, gleiche Punkte – egal was getippt wurde (nur die Anzahl zählt)
-        let b = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false);
+        let b = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock);
         assert_eq!(a, b);
-        let c = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 6, &Status::Idle, false);
+        let c = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 6, &Status::Idle, false, Mode::Unlock);
         assert_ne!(a, c, "Eingabe sichtbar als Punkte");
-        let f = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Failed("Falsches Passwort".into()), false);
-        assert_ne!(f, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false));
+        let f = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Failed("Falsches Passwort".into()), false, Mode::Unlock);
+        assert_ne!(f, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Unlock));
+        let l = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: true });
+        assert_ne!(l, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: false }));
     }
 }
