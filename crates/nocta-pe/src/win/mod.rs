@@ -19,6 +19,7 @@ pub mod msvcrt;
 pub mod paths;
 pub mod printf;
 pub mod process;
+pub mod rsrc;
 pub mod scanf;
 pub mod seh;
 pub mod stdio;
@@ -48,6 +49,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(process::exports());
             t.extend(seh::kernel32_exports());
             t.extend(crtmisc::kernel32_exports());
+            t.extend(rsrc::kernel32_exports());
             Some(t)
         }
         "ntdll" => {
@@ -68,6 +70,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "user32" => {
             let mut t = user32::exports();
             t.extend(gdi32::user32_exports());
+            t.extend(rsrc::user32_exports());
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),

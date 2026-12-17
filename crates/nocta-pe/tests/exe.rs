@@ -709,3 +709,41 @@ fn win32_controls_and_message_box() {
     wait_line(&rx, &mut seen, "quit 3");
     assert_eq!(prog.0.wait().unwrap().code(), Some(3));
 }
+
+#[test]
+fn win32_resources_and_dialog_box() {
+    // Ressourcen mit windres übersetzen, dann mit dem Programm linken
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let res = out_dir.join("dialog-res.o");
+    match Command::new("x86_64-w64-mingw32-windres").arg(src_dir().join("dialog.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
+        Ok(s) => assert!(s.success(), "windres fehlgeschlagen"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-windres fehlt"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: windres nicht installiert");
+            return;
+        }
+    }
+    let Some(exe) = build("dialog", "dialog", &["-mwindows", res.to_str().unwrap()]) else {
+        return;
+    };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    // LoadStringW/A: Block 1 und 2, Umlaute aus UTF-8-.rc, fehlende Kennung → 0 und leerer Puffer
+    wait_line(&rx, &mut seen, "string 23 Hallo aus der Ressource|Zweiter Block: äöü|0 0");
+    // WM_INITDIALOG mit lParam aus DialogBoxParamW
+    wait_line(&rx, &mut seen, "init 1234");
+    let win = find_window(&c, "Profil");
+    assert_eq!(win["focused"], true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Fokus liegt im Textfeld (erstes WS_TABSTOP): „x“ anhängen, Tab zum Kontrollkästchen,
+    // Leertaste hakt an, Eingabe löst den Standardknopf OK aus → EndDialog(42)
+    for k in [45, 15, 57, 28] {
+        key(&c, k);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    wait_line(&rx, &mut seen, "ok Noctax 1");
+    wait_line(&rx, &mut seen, "dialog 42");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}

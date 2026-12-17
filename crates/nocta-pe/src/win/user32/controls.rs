@@ -897,7 +897,8 @@ pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
                 return true;
             }
             VK_RETURN if code & 0x0004 == 0 => {
-                let focused_btn = code & 0x2000 != 0 && code & 0x0040 == 0;
+                // Nur ein fokussierter Druckknopf löst sich selbst aus, sonst der Standardknopf
+                let focused_btn = code & (0x0010 | 0x0020) != 0;
                 let id = if focused_btn {
                     ui(|u| u.wnds.get(&msg.hwnd).map_or(IDOK, |w| w.id))
                 } else {
@@ -1102,11 +1103,12 @@ pub(super) unsafe extern "win64" fn MessageBoxExW(owner: usize, text: *const u16
 }
 
 /// Eingebaute Klassen (Name, Atom, Fensterprozedur) – Atome wie unter Windows
-pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize)> {
+pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
     vec![
-        ("button", 0x80, button_proc as *const () as usize),
-        ("edit", 0x81, edit_proc as *const () as usize),
-        ("static", 0x82, static_proc as *const () as usize),
-        ("nocta-msgbox", 0x8002, msgbox_proc as *const () as usize),
+        ("button", 0x80, button_proc as *const () as usize, 0),
+        ("edit", 0x81, edit_proc as *const () as usize, 0),
+        ("static", 0x82, static_proc as *const () as usize, 0),
+        ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
+        ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
     ]
 }

@@ -1171,6 +1171,10 @@ pub(crate) mod api {
     pub fn select(hdc: usize, obj: usize) -> usize {
         SelectObject(hdc, obj)
     }
+    /// Schrift aus Punktgröße und Namen (Dialogvorlagen, DS_SETFONT)
+    pub fn font_pt(points: i32, weight: i32, face: &str) -> usize {
+        font_obj(-(points * 96 / 72), weight, 0, face)
+    }
     pub fn default_font() -> usize {
         GetStockObject(17)
     }

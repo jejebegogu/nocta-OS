@@ -12,6 +12,7 @@
 //! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
 
 mod controls;
+mod dialogs;
 
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
@@ -206,8 +207,8 @@ fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
     let u = g.get_or_insert_with(|| {
         let mut u = Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() };
         // Eingebaute Steuerelemente (BUTTON, EDIT, STATIC) und interne Klassen
-        for (name, atom, wndproc) in controls::builtin_classes() {
-            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra: 0, instance: 0, background: 0, cursor: 0 });
+        for (name, atom, wndproc, wnd_extra) in controls::builtin_classes() {
+            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra, instance: 0, background: 0, cursor: 0 });
         }
         u
     });
@@ -436,7 +437,8 @@ struct CreateStruct {
 
 fn frame_size(style: u32) -> (i32, i32, i32, i32) {
     // (links, oben, rechts, unten) wie AdjustWindowRect
-    if style & WS_CHILD != 0 && style & (WS_CAPTION | WS_THICKFRAME | WS_BORDER) == 0 {
+    // Kindfenster zeichnen ihren Rand selbst (Steuerelemente); nur mit Titelleiste gibt es einen Rahmen
+    if style & WS_CHILD != 0 && style & WS_CAPTION != WS_CAPTION {
         return (0, 0, 0, 0);
     }
     if style & WS_POPUP != 0 && style & (WS_CAPTION | WS_THICKFRAME | WS_BORDER) == 0 {
@@ -1894,6 +1896,7 @@ pub fn exports() -> ExportTable {
         GetDesktopWindow,
         GetDoubleClickTime,
     ];
+    v.extend(dialogs::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),

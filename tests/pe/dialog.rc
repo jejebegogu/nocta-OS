@@ -1,0 +1,21 @@
+// W6c: Dialog- und Zeichenkettenressourcen (mit windres übersetzt)
+#include <windows.h>
+#pragma code_page(65001)
+
+STRINGTABLE
+BEGIN
+    1 "Hallo aus der Ressource"
+    17 "Zweiter Block: äöü"
+END
+
+100 DIALOGEX 0, 0, 200, 90
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Profil"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Name:", -1, 8, 10, 40, 10
+    EDITTEXT 201, 50, 8, 140, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "Newsletter", 202, 50, 28, 100, 12, WS_TABSTOP
+    DEFPUSHBUTTON "OK", IDOK, 86, 66, 50, 16, WS_TABSTOP
+    PUSHBUTTON "Abbrechen", IDCANCEL, 142, 66, 50, 16, WS_TABSTOP
+END
