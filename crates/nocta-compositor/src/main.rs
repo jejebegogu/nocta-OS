@@ -37,14 +37,15 @@ pub struct Options {
     pub backend: String,
     pub socket: Option<String>,
     pub ipc: Option<PathBuf>,
-    pub size: (i32, i32),
+    pub size: Vec<(i32, i32)>,
     pub command: Option<String>,
     /// Compositor endet, wenn der mit -c gestartete Befehl endet (Greeter-Modus).
     pub exit_with_command: bool,
 }
 
 fn parse_args() -> Result<Options, String> {
-    let mut o = Options { backend: "winit".into(), socket: None, ipc: None, size: (1280, 800), command: None, exit_with_command: false };
+    let mut o =
+        Options { backend: "winit".into(), socket: None, ipc: None, size: vec![(1280, 800)], command: None, exit_with_command: false };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} braucht einen Wert"));
@@ -53,15 +54,21 @@ fn parse_args() -> Result<Options, String> {
             "--socket" => o.socket = Some(val("--socket")?),
             "--ipc" => o.ipc = Some(PathBuf::from(val("--ipc")?)),
             "--size" => {
+                // Mehrere Ausgänge (nur headless): BxH,BxH,…
                 let v = val("--size")?;
-                let (w, h) = v.split_once('x').ok_or("--size erwartet BREITExHÖHE")?;
-                o.size = (w.parse().map_err(|_| "ungültige Breite")?, h.parse().map_err(|_| "ungültige Höhe")?);
+                o.size = v
+                    .split(',')
+                    .map(|p| {
+                        let (w, h) = p.split_once('x').ok_or("--size erwartet BREITExHÖHE[,BREITExHÖHE …]")?;
+                        Ok((w.parse().map_err(|_| "ungültige Breite")?, h.parse().map_err(|_| "ungültige Höhe")?))
+                    })
+                    .collect::<Result<_, &str>>()?;
             }
             "-c" | "--command" => o.command = Some(val("--command")?),
             "--exit-with-command" => o.exit_with_command = true,
             "-h" | "--help" => {
                 println!(
-                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH] [-c BEFEHL [--exit-with-command]]\n           nocta-compositor ipc PFAD JSON"
+                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH[,BxH …]] [-c BEFEHL [--exit-with-command]]\n           nocta-compositor ipc PFAD JSON"
                 );
                 std::process::exit(0);
             }
@@ -107,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     keymap::init(&mut event_loop, &mut state);
 
     match opts.backend.as_str() {
-        "headless" => headless::init(&mut event_loop, &mut state, opts.size)?,
+        "headless" => headless::init(&mut event_loop, &mut state, &opts.size)?,
         "winit" => winit::init(&mut event_loop, &mut state)?,
         "drm" => drm::init(&mut event_loop, &mut state)?,
         other => {

@@ -80,6 +80,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## DRM-Backend
 - **KI-DRM-001** · Nur eine GPU; Bildschirme werden beim Start erkannt, Anstecken/Abziehen zur Laufzeit (Hotplug) wird noch nicht verarbeitet.
+- **KI-COMP-011** · Mehrere Bildschirme: liegen nebeneinander (links → rechts, oben bündig), neue Fenster sowie Starter, Kontrollzentrum und Mitteilungen öffnen auf dem Bildschirm mit dem Mauszeiger, Maximieren gilt für den eigenen Bildschirm, Super+Umschalt+←/→ schiebt ein Fenster hinüber, jede Leiste hat eine eigene Systemleiste. Headless mit `--size 1280x800,1024x768` geprüft (Test `two_outputs_window_opens_under_pointer_and_moves_over`, Bildschirmfoto). Offen: Anordnung nicht einstellbar (Einstellungen → Anzeige), eine Skalierung für alle, Dock nur auf dem ersten Bildschirm, die Leiste zeigt überall den Titel des fokussierten Fensters, Hotplug (KI-DRM-001), unter DRM mit zwei echten Bildschirmen noch nicht getestet.
 - **KI-DRM-002** · Bisher nur in QEMU (virtio-gpu, Mesa-Software-Rendering) nachgewiesen, nicht auf echter Hardware.
 - **KI-DRM-003** · Eigener Zeigerpfeil; Cursor-Bilder von Clients (wl_pointer.set_cursor) werden ignoriert. Kein Hardware-Cursor-Plane.
 - **KI-DRM-004** · Ohne Änderung (keine Schäden) zeichnet der Compositor nicht; das ist gewollt, aber Animationen brauchen später einen eigenen Takt.

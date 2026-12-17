@@ -7,6 +7,7 @@
 //! - Super+Umschalt+E: Sitzung beenden
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste: Launcher öffnen/schließen
+//! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
@@ -33,6 +34,8 @@ enum Action {
     Launcher,
     /// Sperrbildschirm (nocta-lock) starten
     Lock,
+    /// Fenster auf den benachbarten Bildschirm (-1 links, 1 rechts)
+    MoveToOutput(i32),
 }
 
 impl Nocta {
@@ -117,6 +120,8 @@ impl Nocta {
                     keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
                     keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
                     keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
+                    keysyms::KEY_Left if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(-1)),
+                    keysyms::KEY_Right if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(1)),
                     keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
                     keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
                     keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
@@ -314,12 +319,49 @@ impl Nocta {
                 self.set_maximized(&window, !max);
             }
             Action::Minimize => self.minimize_window(&window),
+            Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock => {}
         }
     }
 }
 
 impl Nocta {
+    /// Fenster auf den Nachbarbildschirm schieben (Reihenfolge nach x-Position). Die relative Lage
+    /// bleibt erhalten; maximierte Fenster werden dort neu maximiert.
+    pub fn move_to_output(&mut self, window: &smithay::desktop::Window, dir: i32) {
+        let mut outs: Vec<_> = self.space.outputs().filter_map(|o| Some((self.space.output_geometry(o)?, o.clone()))).collect();
+        outs.sort_by_key(|(g, _)| g.loc.x);
+        let Some(cur) = self.output_of_window(window) else { return };
+        let Some(i) = outs.iter().position(|(_, o)| *o == cur) else { return };
+        let j = i as i32 + dir;
+        if j < 0 || j >= outs.len() as i32 {
+            return;
+        }
+        let (from, _) = outs[i];
+        let (to, _) = outs[j as usize];
+        let maximized = decorations::is_maximized(window);
+        if maximized {
+            // Erst an der Wiederherstellungsposition umsetzen, dann auf dem Ziel maximieren
+            self.set_maximized(window, false);
+        }
+        let Some(loc) = self.space.element_location(window) else { return };
+        let size = window.geometry().size;
+        let fx = (loc.x - from.loc.x) as f64 / from.size.w.max(1) as f64;
+        let fy = (loc.y - from.loc.y) as f64 / from.size.h.max(1) as f64;
+        let tb = decorations::titlebar_height();
+        let nx = (to.loc.x + (fx * to.size.w as f64) as i32).clamp(to.loc.x, (to.loc.x + to.size.w - size.w).max(to.loc.x));
+        let ny = (to.loc.y + (fy * to.size.h as f64) as i32).clamp(to.loc.y + tb, (to.loc.y + to.size.h - size.h).max(to.loc.y + tb));
+        let from_rect = decorations::visual_rect(window, loc);
+        self.space.map_element(window.clone(), (nx, ny), true);
+        if maximized {
+            self.set_maximized(window, true);
+        } else {
+            let to_rect = decorations::visual_rect(window, (nx, ny).into());
+            WindowData::get(window).anim.start(crate::anim::Kind::Resize { from: from_rect, to: to_rect });
+        }
+        self.needs_redraw = true;
+    }
+
     /// Launcher umschalten (Super+Leertaste).
     pub fn toggle_launcher(&mut self) {
         self.toggle_shell("nocta-launcher");

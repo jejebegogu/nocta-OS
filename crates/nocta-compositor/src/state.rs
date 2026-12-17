@@ -150,6 +150,34 @@ impl Nocta {
         self.space.outputs().next().cloned()
     }
 
+    /// Ausgang an einer Position (logische Koordinaten)
+    pub fn output_at(&self, pos: Point<f64, Logical>) -> Option<Output> {
+        self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos))).cloned()
+    }
+
+    /// Ausgang, auf dem gerade gearbeitet wird: der unter dem Mauszeiger, sonst der erste
+    pub fn active_output(&self) -> Option<Output> {
+        self.output_at(self.pointer_location).or_else(|| self.primary_output())
+    }
+
+    /// Ausgang eines Fensters: der mit der größten Überdeckung, sonst der erste
+    pub fn output_of_window(&self, window: &Window) -> Option<Output> {
+        let Some(loc) = self.space.element_location(window) else {
+            return self.primary_output();
+        };
+        let r = smithay::utils::Rectangle::new(loc, window.geometry().size);
+        self.space
+            .outputs()
+            .filter_map(|o| {
+                let g = self.space.output_geometry(o)?;
+                let i = g.intersection(r)?;
+                Some((i.size.w as i64 * i.size.h as i64, o.clone()))
+            })
+            .max_by_key(|(a, _)| *a)
+            .map(|(_, o)| o)
+            .or_else(|| self.primary_output())
+    }
+
     /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         use smithay::wayland::shell::wlr_layer::Layer;

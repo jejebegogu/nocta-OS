@@ -1,7 +1,8 @@
 //! nocta-panel: die Systemleiste von Nocta (wlr-layer-shell, Namensraum `nocta-panel`).
 //!
 //! Aktualisiert sich jede Sekunde (Uhr, aktives Fenster über `NOCTA_IPC`) und zeichnet nur,
-//! wenn sich der Inhalt geändert hat.
+//! wenn sich der Inhalt geändert hat. Jeder Bildschirm bekommt eine eigene Leiste; kommt ein
+//! Bildschirm hinzu oder fällt weg, wird sie angelegt bzw. entfernt.
 
 use nocta_shell::bar::{self, Model};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -28,18 +29,25 @@ use smithay_client_toolkit::{
 };
 use std::time::Duration;
 
+/// Leiste auf einem Bildschirm
+struct Bar {
+    output: wl_output::WlOutput,
+    layer: LayerSurface,
+    size: (u32, u32),
+    configured: bool,
+    shown: Option<Model>,
+}
+
 struct Panel {
     registry_state: RegistryState,
     seat_state: SeatState,
     pointer: Option<wl_pointer::WlPointer>,
     output_state: OutputState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
     shm: Shm,
     pool: SlotPool,
-    layer: LayerSurface,
-    size: (u32, u32),
-    configured: bool,
-    shown: Option<Model>,
-    exit: bool,
+    bars: Vec<Bar>,
 }
 
 fn model() -> Model {
@@ -49,16 +57,32 @@ fn model() -> Model {
 }
 
 impl Panel {
+    fn add_bar(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let m = bar::margin();
+        let h = bar::height();
+        let surface = self.compositor.create_surface(qh);
+        let layer = self.layer_shell.create_layer_surface(qh, surface, Layer::Top, Some("nocta-panel"), Some(&output));
+        layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_size(0, h as u32);
+        layer.set_margin(m, m, 0, m);
+        layer.set_exclusive_zone(h);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        self.bars.push(Bar { output, layer, size: (0, h as u32), configured: false, shown: None });
+    }
+
     fn update(&mut self) {
         let m = model();
-        if self.configured && self.shown.as_ref() != Some(&m) {
-            self.draw(&m);
-            self.shown = Some(m);
+        for i in 0..self.bars.len() {
+            if self.bars[i].configured && self.bars[i].shown.as_ref() != Some(&m) {
+                self.draw(i, &m);
+                self.bars[i].shown = Some(m.clone());
+            }
         }
     }
 
-    fn draw(&mut self, m: &Model) {
-        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+    fn draw(&mut self, i: usize, m: &Model) {
+        let (w, h) = (self.bars[i].size.0 as i32, self.bars[i].size.1 as i32);
         if w <= 0 || h <= 0 {
             return;
         }
@@ -68,10 +92,10 @@ impl Panel {
             return;
         };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
-        let s = self.layer.wl_surface();
+        let s = self.bars[i].layer.wl_surface();
         s.damage_buffer(0, 0, w, h);
         if buffer.attach_to(s).is_ok() {
-            self.layer.commit();
+            self.bars[i].layer.commit();
         }
     }
 }
@@ -84,30 +108,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
 
-    let m = bar::margin();
-    let h = bar::height();
-    let surface = compositor.create_surface(&qh);
-    let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Top, Some("nocta-panel"), None);
-    layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
-    layer.set_size(0, h as u32);
-    layer.set_margin(m, m, 0, m);
-    layer.set_exclusive_zone(h);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-    layer.commit();
-
-    let pool = SlotPool::new((1920 * h * 4) as usize, &shm)?;
+    let pool = SlotPool::new((1920 * bar::height() * 4) as usize, &shm)?;
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
         pointer: None,
         output_state: OutputState::new(&globals, &qh),
+        compositor,
+        layer_shell,
         shm,
         pool,
-        layer,
-        size: (0, h as u32),
-        configured: false,
-        shown: None,
-        exit: false,
+        bars: Vec::new(),
     };
 
     let mut event_loop: EventLoop<Panel> = EventLoop::try_new()?;
@@ -119,24 +130,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(Duration::from_millis(500))
         })
         .map_err(|e| format!("Timer: {e}"))?;
-    while !panel.exit {
+    // Ausgänge melden sich beim ersten Rundlauf über new_output
+    loop {
         event_loop.dispatch(Duration::from_millis(1000), &mut panel)?;
     }
-    Ok(())
 }
 
 impl LayerShellHandler for Panel {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.exit = true;
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        self.bars.retain(|b| &b.layer != layer);
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+        let Some(b) = self.bars.iter_mut().find(|b| &b.layer == layer) else { return };
         let size = (c.new_size.0.max(1), if c.new_size.1 == 0 { bar::height() as u32 } else { c.new_size.1 });
-        let changed = size != self.size || !self.configured;
-        self.size = size;
-        self.configured = true;
+        let changed = size != b.size || !b.configured;
+        b.size = size;
+        b.configured = true;
         if changed {
-            self.shown = None;
+            b.shown = None;
             self.update();
         }
     }
@@ -154,9 +166,13 @@ impl OutputHandler for Panel {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.add_bar(qh, output);
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.bars.retain(|b| b.output != output);
+    }
 }
 
 impl ShmHandler for Panel {
@@ -185,7 +201,8 @@ impl PointerHandler for Panel {
         for ev in events {
             if let PointerEventKind::Press { button: 0x110, .. } = ev.kind {
                 // Rechtes Drittel (Datum): Kontrollzentrum; Mitte (Uhr): Mitteilungen
-                let third = self.size.0 as f64 / 3.0;
+                let Some(b) = self.bars.iter().find(|b| b.layer.wl_surface() == &ev.surface) else { continue };
+                let third = b.size.0 as f64 / 3.0;
                 let name = if ev.position.0 > 2.0 * third {
                     Some("nocta-control")
                 } else if ev.position.0 > third {

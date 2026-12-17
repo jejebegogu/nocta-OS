@@ -239,7 +239,8 @@ impl Nocta {
 
     /// Platziert ein neues Fenster: zentriert, leicht kaskadiert, mit Platz für die Titelleiste.
     pub fn place_new_window(&mut self, window: &Window) {
-        let Some(output) = self.primary_output() else {
+        // Neue Fenster öffnen auf dem Bildschirm, auf dem der Mauszeiger steht
+        let Some(output) = self.active_output() else {
             return;
         };
         let Some(out) = self.space.output_geometry(&output) else {
@@ -262,7 +263,8 @@ impl Nocta {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
-        let Some(output) = self.primary_output() else {
+        // Maximieren auf dem Bildschirm, auf dem das Fenster überwiegend liegt
+        let Some(output) = self.output_of_window(window) else {
             return;
         };
         // Nutzbarer Bereich (ohne Leiste), sonst läge die Titelleiste unter der Leiste
@@ -308,10 +310,10 @@ impl Nocta {
         let Some(window) = self.window_for_surface(&root) else {
             return;
         };
-        let Some(output) = self.space.outputs().next() else {
+        let Some(output) = self.output_of_window(&window) else {
             return;
         };
-        let Some(output_geo) = self.space.output_geometry(output) else {
+        let Some(output_geo) = self.space.output_geometry(&output) else {
             return;
         };
         let Some(window_geo) = self.space.element_geometry(&window) else {

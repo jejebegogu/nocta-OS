@@ -32,12 +32,16 @@ impl Drop for Compositor {
 }
 
 fn start(name: &str) -> Compositor {
+    start_with_size(name, "800x600")
+}
+
+fn start_with_size(name: &str, size: &str) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
     let socket = format!("nocta-{name}");
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
-        .args(["--backend", "headless", "--size", "800x600", "--socket", &socket, "--ipc"])
+        .args(["--backend", "headless", "--size", size, "--socket", &socket, "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("RUST_LOG", "warn")
@@ -498,4 +502,24 @@ fn dock_click_toggles_app_window() {
     let w = window_by_title(&c, "App");
     assert_eq!((w["minimized"].as_bool(), w["focused"].as_bool()), (Some(false), Some(true)));
     assert_eq!(act(&c, "gibts.nicht")["ok"], false, "ohne Fenster startet das Dock die App");
+}
+
+#[test]
+fn two_outputs_window_opens_under_pointer_and_moves_over() {
+    let c = start_with_size("multi", "800x600,640x480");
+    let o = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    let outs = o["outputs"].as_array().unwrap();
+    assert_eq!(outs.len(), 2);
+    assert_eq!((outs[1]["x"].as_i64(), outs[1]["width"].as_i64()), (Some(800), Some(640)), "zweiter Ausgang rechts daneben");
+    // Zeiger auf den zweiten Bildschirm → neues Fenster öffnet dort
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1000.0, "y": 200.0}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Rechts", 0xFF00FF00);
+    let (x, _) = xy(&window_by_title(&c, "Rechts"));
+    assert!(x >= 800, "Fenster auf dem zweiten Bildschirm erwartet, x = {x}");
+    // Super+Umschalt+← schiebt es auf den ersten
+    for (code, state) in [(125, "press"), (42, "press"), (105, "press"), (105, "release"), (42, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": state}));
+    }
+    let (x, _) = xy(&window_by_title(&c, "Rechts"));
+    assert!((0..800).contains(&x), "Fenster auf dem ersten Bildschirm erwartet, x = {x}");
 }

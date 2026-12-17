@@ -14,30 +14,43 @@ use smithay::reexports::pixman::Image;
 use smithay::utils::{Rectangle, Transform};
 use std::time::Duration;
 
-pub struct HeadlessBackend {
-    renderer: PixmanRenderer,
+/// Ein Ausgang mit eigenem Speicherpuffer
+struct Screen {
     buffer: Image<'static, 'static>,
     damage: OutputDamageTracker,
     output: Output,
     age: usize,
     size: (i32, i32),
+}
+
+pub struct HeadlessBackend {
+    renderer: PixmanRenderer,
+    screens: Vec<Screen>,
     pub frames: u64,
 }
 
-pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, size: (i32, i32)) -> Result<(), Box<dyn std::error::Error>> {
+/// Mehrere Ausgänge (z. B. `--size 1600x1000,1280x800`) liegen nebeneinander, von links nach rechts.
+pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32, i32)]) -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = PixmanRenderer::new()?;
-    let buffer: Image<'static, 'static> = renderer.create_buffer(Fourcc::Argb8888, size.into())?;
-    let output = Output::new(
-        "HEADLESS-1".into(),
-        PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
-    );
-    let mode = Mode { size: size.into(), refresh: 60_000 };
-    output.create_global::<Nocta>(&state.display_handle);
-    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(), Some((0, 0).into()));
-    output.set_preferred(mode);
-    state.space.map_output(&output, (0, 0));
-    let damage = OutputDamageTracker::from_output(&output);
-    state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, buffer, damage, output, age: 0, size, frames: 0 }));
+    let mut screens = Vec::new();
+    let scale = crate::display::initial();
+    let mut x = 0;
+    for (i, &size) in sizes.iter().enumerate() {
+        let buffer: Image<'static, 'static> = renderer.create_buffer(Fourcc::Argb8888, size.into())?;
+        let output = Output::new(
+            format!("HEADLESS-{}", i + 1),
+            PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
+        );
+        let mode = Mode { size: size.into(), refresh: 60_000 };
+        output.create_global::<Nocta>(&state.display_handle);
+        output.change_current_state(Some(mode), Some(Transform::Normal), scale, Some((x, 0).into()));
+        output.set_preferred(mode);
+        state.space.map_output(&output, (x, 0));
+        x += (size.0 as f64 / output.current_scale().fractional_scale()).round() as i32;
+        let damage = OutputDamageTracker::from_output(&output);
+        screens.push(Screen { buffer, damage, output, age: 0, size });
+    }
+    state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, frames: 0 }));
 
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
         if state.needs_redraw {
@@ -57,39 +70,59 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
     let Backend::Headless(mut hb) = std::mem::replace(&mut state.backend, Backend::None) else {
         return Ok(());
     };
-    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        let elements: Vec<NoctaElement<PixmanRenderer>> = render::output_elements(&mut hb.renderer, state, &hb.output);
-        let mut fb = hb.renderer.bind(&mut hb.buffer)?;
-        hb.damage.render_output(&mut hb.renderer, &mut fb, hb.age, &elements, render::clear_color())?;
-        Ok(())
-    })();
-    hb.age = 1;
+    let mut result = Ok(());
+    for sc in hb.screens.iter_mut() {
+        let r = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let elements: Vec<NoctaElement<PixmanRenderer>> = render::output_elements(&mut hb.renderer, state, &sc.output);
+            let mut fb = hb.renderer.bind(&mut sc.buffer)?;
+            sc.damage.render_output(&mut hb.renderer, &mut fb, sc.age, &elements, render::clear_color())?;
+            Ok(())
+        })();
+        sc.age = 1;
+        if r.is_err() {
+            result = r;
+        }
+    }
     hb.frames += 1;
-    let output = hb.output.clone();
+    let outputs: Vec<Output> = hb.screens.iter().map(|s| s.output.clone()).collect();
     state.backend = Backend::Headless(hb);
     result?;
     state.needs_redraw = false;
     state.tick_animations();
-    state.lock_frame_rendered(&output);
-    render::send_frames(state, &output);
+    for output in &outputs {
+        state.lock_frame_rendered(output);
+        render::send_frames(state, output);
+    }
     Ok(())
 }
 
-/// Aktuellen Bildinhalt als RGBA8 auslesen (Breite, Höhe, Pixel).
+/// Aktuellen Bildinhalt als RGBA8 auslesen (Breite, Höhe, Pixel). Mehrere Ausgänge werden in
+/// Gerätepixeln nebeneinandergesetzt, oben bündig.
 pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
     render_headless(state).map_err(|e| e.to_string())?;
     let Backend::Headless(hb) = &mut state.backend else {
         return Err("Screenshot ist derzeit nur im headless-Backend verfügbar".into());
     };
-    let (w, h) = hb.size;
-    let fb = hb.renderer.bind(&mut hb.buffer).map_err(|e| e.to_string())?;
-    let mapping = hb.renderer.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Argb8888).map_err(|e| e.to_string())?;
-    drop(fb);
-    let bytes = hb.renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
-    // ARGB8888 liegt im Speicher (Little Endian) als B, G, R, A.
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for px in bytes.chunks_exact(4).take((w * h) as usize) {
-        rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    let total_w: i32 = hb.screens.iter().map(|s| s.size.0).sum();
+    let total_h: i32 = hb.screens.iter().map(|s| s.size.1).max().unwrap_or(0);
+    let mut rgba = vec![0u8; (total_w * total_h * 4) as usize];
+    let mut x0 = 0;
+    for sc in hb.screens.iter_mut() {
+        let (w, h) = sc.size;
+        let fb = hb.renderer.bind(&mut sc.buffer).map_err(|e| e.to_string())?;
+        let mapping =
+            hb.renderer.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Argb8888).map_err(|e| e.to_string())?;
+        drop(fb);
+        let bytes = hb.renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
+        // ARGB8888 liegt im Speicher (Little Endian) als B, G, R, A.
+        for y in 0..h {
+            for x in 0..w {
+                let s = ((y * w + x) * 4) as usize;
+                let d = ((y * total_w + x0 + x) * 4) as usize;
+                rgba[d..d + 4].copy_from_slice(&[bytes[s + 2], bytes[s + 1], bytes[s], bytes[s + 3]]);
+            }
+        }
+        x0 += w;
     }
-    Ok((w as u32, h as u32, rgba))
+    Ok((total_w as u32, total_h as u32, rgba))
 }

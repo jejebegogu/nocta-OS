@@ -109,7 +109,7 @@ impl Nocta {
             if crate::decorations::is_maximized(&w) {
                 // Wiederherstellungsgröße bleibt erhalten: nur die maximierte Größe neu setzen
                 self.set_maximized(&w, true);
-            } else if let (Some(loc), Some(out)) = (self.space.element_location(&w), self.primary_output()) {
+            } else if let (Some(loc), Some(out)) = (self.space.element_location(&w), self.output_of_window(&w)) {
                 if let Some(area) = self.usable_area(&out) {
                     let size = w.geometry().size;
                     let nx = loc.x.clamp(area.loc.x, (area.loc.x + area.size.w - size.w).max(area.loc.x));
