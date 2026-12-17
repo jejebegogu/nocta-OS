@@ -270,6 +270,7 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         }
         let output = s.output.clone();
         state.backend = Backend::Drm(b);
+        state.lock_frame_rendered(&output);
         render::send_frames(state, &output);
         return;
     }

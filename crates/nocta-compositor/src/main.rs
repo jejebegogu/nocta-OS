@@ -17,6 +17,7 @@ mod headless;
 mod input;
 mod ipc;
 mod layers;
+mod lock;
 mod render;
 mod screenshot;
 mod state;

@@ -43,7 +43,7 @@ impl WlrLayerShellHandler for Nocta {
         }
         // Hatte die Fläche den Tastaturfokus (Launcher), geht er an das oberste Fenster zurück.
         let kb = self.seat.get_keyboard().unwrap();
-        if kb.current_focus().as_ref() == Some(surface.wl_surface()) || kb.current_focus().is_none() {
+        if !self.is_locked() && (kb.current_focus().as_ref() == Some(surface.wl_surface()) || kb.current_focus().is_none()) {
             let serial = smithay::utils::SERIAL_COUNTER.next_serial();
             match self.space.elements().last().cloned() {
                 Some(top) => self.focus_window(&top, serial),
@@ -82,7 +82,7 @@ impl Nocta {
                 && matches!(l.layer(), Layer::Top | Layer::Overlay)
         });
         drop(map);
-        if exclusive {
+        if exclusive && !self.is_locked() {
             let kb = self.seat.get_keyboard().unwrap();
             if kb.current_focus().as_ref() != Some(surface) {
                 kb.set_focus(self, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());

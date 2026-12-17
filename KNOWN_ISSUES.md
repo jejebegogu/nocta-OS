@@ -47,6 +47,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-COMP-003** · Echtes Glas läuft in Pixman- und GLES-Pfad, aber der Blur selbst passiert auf der CPU: Die Szene wird offscreen gezeichnet, per glReadPixels gelesen, weichgezeichnet und als Textur zurückgeladen. Funktioniert (Test mit Mesa-Software-EGL), ist aber teuer; Ziel bleibt ein Blur als GLES-Shader ohne Auslesen.
 - **KI-COMP-005** · Leistung: Für jedes Fenster wird die Szene darunter einmal pro Bild offscreen gezeichnet und auf der CPU weichgezeichnet (1/4-Auflösung). Neu weichgezeichnet wird nur, wenn sich der Hintergrund ändert (Prüfsumme), aber das Offscreen-Zeichnen läuft jedes Bild. Mit vielen Fenstern auf schwacher Hardware spürbar; Ziel ist ein GPU-Blur (Dual-Kawase) mit Schadensverfolgung (M2).
 - **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.
+- **KI-COMP-008** · Sperrbildschirm (ext-session-lock-v1, getestet headless): Die Bestätigung `locked` geht raus, sobald jeder Ausgang ein gesperrtes Bild *gezeichnet* hat; im DRM-Pfad ist das „in die Warteschlange gestellt“, nicht „per VBlank angezeigt“ (≤ 1 Bild Versatz). Der eigene Mauszeiger wird auch gesperrt gezeichnet. Kommen Ausgänge während der Sperre hinzu, zeigen sie bis zur Lock-Surface Schwarz.
 
 ## DRM-Backend
 - **KI-DRM-001** · Nur eine GPU; Bildschirme werden beim Start erkannt, Anstecken/Abziehen zur Laufzeit (Hotplug) wird noch nicht verarbeitet.

@@ -62,6 +62,9 @@ pub struct Nocta {
     pub seat_state: SeatState<Nocta>,
     pub data_device_state: DataDeviceState,
     pub seat: Seat<Nocta>,
+    pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
+    /// Sperrzustand (lock.rs)
+    pub lock: crate::lock::LockData,
 }
 
 impl Nocta {
@@ -74,6 +77,7 @@ impl Nocta {
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
         seat.add_keyboard(Default::default(), 400, 30)?;
@@ -120,6 +124,8 @@ impl Nocta {
             seat_state,
             data_device_state,
             seat,
+            session_lock_state,
+            lock: Default::default(),
         })
     }
 
@@ -130,6 +136,9 @@ impl Nocta {
     /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         use smithay::wayland::shell::wlr_layer::Layer;
+        if self.is_locked() {
+            return self.lock_surface_under(pos);
+        }
         if let Some(hit) = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]) {
             return Some(hit);
         }
@@ -206,6 +215,11 @@ impl Nocta {
 
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
         self.space.raise_element(window, true);
+        if self.is_locked() {
+            // Gesperrt: Stapelreihenfolge darf sich ändern, der Tastaturfokus nicht.
+            self.needs_redraw = true;
+            return;
+        }
         for w in self.space.elements() {
             if let Some(t) = w.toplevel() {
                 t.send_pending_configure();

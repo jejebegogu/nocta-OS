@@ -21,6 +21,44 @@ smithay::backend::renderer::element::render_elements! {
     pub NoctaElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Memory = MemoryRenderBufferRenderElement<R>,
+    Solid = smithay::backend::renderer::element::solid::SolidColorRenderElement,
+}
+
+/// Gesperrt: nur die Lock-Surface dieses Ausgangs über Schwarz – sonst nichts (lock.rs).
+fn locked_elements<R>(
+    renderer: &mut R,
+    state: &Nocta,
+    output: &Output,
+    phys: smithay::utils::Size<i32, smithay::utils::Physical>,
+) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+    use smithay::backend::renderer::element::Id;
+    use smithay::backend::renderer::utils::CommitCounter;
+    let scale = output.current_scale().fractional_scale();
+    let mut v: Vec<NoctaElement<R>> = Vec::new();
+    if let Some(s) = state.lock.surface_for(output) {
+        v.extend(
+            render_elements_from_surface_tree(renderer, s.wl_surface(), (0, 0), Scale::from(scale), 1.0, Kind::Unspecified)
+                .into_iter()
+                .map(NoctaElement::Surface),
+        );
+    }
+    thread_local! {
+        static BLACK_ID: Id = Id::new();
+    }
+    let id = BLACK_ID.with(|i| i.clone());
+    v.push(NoctaElement::Solid(SolidColorRenderElement::new(
+        id,
+        Rectangle::from_size(phys),
+        CommitCounter::default(),
+        [0.0, 0.0, 0.0, 1.0],
+        Kind::Unspecified,
+    )));
+    v
 }
 
 /// Löschfarbe unter dem Hintergrundbild.
@@ -110,6 +148,9 @@ where
             let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
             *wp = Some((w, buf));
         }
+    }
+    if state.is_locked() {
+        return locked_elements(renderer, state, output, phys);
     }
     let wp_guard = state.wallpaper.borrow();
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());

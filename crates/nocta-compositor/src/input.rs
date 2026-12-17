@@ -31,6 +31,8 @@ enum Action {
     Quit,
     /// Launcher (nocta-launcher) öffnen bzw. schließen
     Launcher,
+    /// Sperrbildschirm (nocta-lock) starten
+    Lock,
 }
 
 impl Nocta {
@@ -40,6 +42,7 @@ impl Nocta {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = Event::time_msec(&event);
                 let pressed = event.state() == KeyState::Pressed;
+                let locked = self.is_locked();
                 let action = self.seat.get_keyboard().unwrap().input::<Action, _>(
                     self,
                     event.key_code(),
@@ -51,10 +54,15 @@ impl Nocta {
                         if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                             return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
                         }
+                        if locked {
+                            // Gesperrt: keine Kürzel, alles geht an die Lock-Surface.
+                            return FilterResult::Forward;
+                        }
                         if pressed && mods.logo {
                             match handle.modified_sym().raw() {
                                 keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                                 keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
+                                keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
                                 keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
                                 keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
                                 keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
@@ -192,6 +200,18 @@ impl Nocta {
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
+        if self.is_locked() {
+            // Gesperrt: Klick fokussiert höchstens die Lock-Surface dieses Ausgangs.
+            if state == ButtonState::Pressed {
+                if let Some((s, _)) = self.lock_surface_under(pos) {
+                    let kb = self.seat.get_keyboard().unwrap();
+                    kb.set_focus(self, Some(s), serial);
+                }
+            }
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
         // Shell-Flächen (Leiste, Dock) über allem: Klick geht nur an sie, Fensterfokus bleibt.
         let on_shell = {
             use smithay::wayland::shell::wlr_layer::Layer;
@@ -260,6 +280,10 @@ impl Nocta {
             self.restore_minimized();
             return;
         }
+        if let Action::Lock = a {
+            self.spawn_locker();
+            return;
+        }
         if let Action::Launcher = a {
             self.toggle_launcher();
             return;
@@ -292,7 +316,7 @@ impl Nocta {
                 self.set_maximized(&window, !max);
             }
             Action::Minimize => self.minimize_window(&window),
-            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher => {}
+            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock => {}
         }
     }
 }

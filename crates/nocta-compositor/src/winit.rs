@@ -51,6 +51,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
                 }
                 Err(e) => tracing::error!("Rendern fehlgeschlagen: {e}"),
             }
+            state.lock_frame_rendered(&output);
             render::send_frames(state, &output);
             state.space.refresh();
             state.popups.cleanup();

@@ -172,7 +172,17 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             _ => json!({"ok": false, "error": "unbekannte Shell-Fläche"}),
         },
-        Some("restore") => json!({"ok": state.restore_minimized()}),
+        Some("restore") => json!({"ok": !state.is_locked() && state.restore_minimized()}),
+        Some("lock_state") => json!({
+            "ok": true,
+            "locked": state.is_locked(),
+            "confirmed": matches!(state.lock.status, crate::lock::LockStatus::Locked),
+            "surfaces": state.lock.surfaces.iter().filter(|(_, s)| s.alive()).count(),
+        }),
+        Some("lock") => {
+            state.spawn_locker();
+            json!({"ok": true})
+        }
         Some("quit") => {
             state.loop_signal.stop();
             json!({"ok": true})
