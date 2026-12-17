@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Nocta Software-Center: Glasquadrat wie das Terminal-Icon, Tasche in Lagune mit Glanzstern -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F4553"/>
+      <stop offset="1" stop-color="#121B22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#5EE8D2" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#2A9D8F" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2A9D8F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="0.38" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="0.62" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.7" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#body)"/>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#glow)"/>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#belly)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="51.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <defs><linearGradient id="bag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8AF0E0"/><stop offset="1" stop-color="#2A9D8F"/></linearGradient></defs>
+  <path d="M100 98 V86 a28 28 0 0 1 56 0 V98" fill="none" stroke="#F4FBFA" stroke-width="11" stroke-linecap="round"/>
+  <path d="M66 98 H190 L180 190 a14 14 0 0 1 -14 12 H90 a14 14 0 0 1 -14 -12 Z" fill="url(#bag)"/>
+  <path d="M70 104 H186" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round"/>
+  <path d="M128 124 L134 142 L152 148 L134 154 L128 172 L122 154 L104 148 L122 142 Z" fill="#F4FBFA"/>
+</svg>
