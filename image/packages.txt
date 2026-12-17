@@ -4,6 +4,7 @@ systemd
 systemd-sysv
 systemd-boot-efi
 dbus
+dbus-user-session
 udev
 kmod
 linux-image-amd64
@@ -30,6 +31,8 @@ pipewire
 pipewire-pulse
 wireplumber
 brightnessctl
+# Benachrichtigungen (nocta-notifyd, notify-send)
+libnotify-bin
 # Shell und Terminal (D-013)
 fish
 foot

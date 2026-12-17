@@ -80,6 +80,26 @@ drm_check() {
     fi
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"toggle","name":"nocta-control"}' >/dev/null 2>&1
     sleep 1
+    # Benachrichtigung: eigener Session-Bus, nocta-notifyd, notify-send → Layer nocta-toast
+    bus=$(dbus-daemon --session --fork --print-address 2>/dev/null | head -n1)
+    if [ -n "$bus" ]; then
+        DBUS_SESSION_BUS_ADDRESS=$bus XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" \
+            nocta-notifyd >/run/nocta-notifyd.log 2>&1 &
+        notifyd_pid=$!
+        sleep 2
+        DBUS_SESSION_BUS_ADDRESS=$bus notify-send "Test" "Hallo aus der VM" >/run/nocta-notify-send.log 2>&1
+        sleep 2
+        n_layers=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"layers"}' 2>/dev/null)
+        if echo "$n_layers" | grep -q '"namespace":"nocta-toast"'; then
+            msg="$msg notify=ok"
+        else
+            log "NOCTA-DRM-LOG: notify layers=$n_layers"
+            cat /run/nocta-notify-send.log /run/nocta-notifyd.log 2>/dev/null | tail -n 10 | sed 's/^/NOCTA-DRM-LOG: notify: /' > /dev/ttyS0 2>/dev/null
+        fi
+        kill "$notifyd_pid" 2>/dev/null
+    else
+        log "NOCTA-DRM-LOG: notify: dbus-daemon --session nicht startbar"
+    fi
     # Bildschirmfoto aus dem DRM-Pfad: auf die Transferplatte des Tests (Seriennummer noctaxfer).
     # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
     # Format: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
