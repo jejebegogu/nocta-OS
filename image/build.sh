@@ -73,10 +73,13 @@ mmd -i "$WORK/esp.fat" ::/EFI ::/EFI/BOOT ::/loader ::/loader/entries ::/nocta
 mcopy -i "$WORK/esp.fat" "$WORK/boot/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$WORK/esp.fat" "$WORK/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
 mcopy -i "$WORK/esp.fat" "$WORK/boot/initrd.img-$KVER" ::/nocta/initrd.img
-printf 'default nocta.conf\ntimeout 2\nconsole-mode keep\n' > "$WORK/loader.conf"
+printf 'default nocta.conf\ntimeout 3\nconsole-mode keep\n' > "$WORK/loader.conf"
 printf 'title   Nocta (Entwicklung)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rootfstype=%s rw quiet console=tty0 console=ttyS0,115200\n' "$ROOTFS" > "$WORK/nocta.conf"
 mcopy -i "$WORK/esp.fat" "$WORK/loader.conf" ::/loader/loader.conf
 mcopy -i "$WORK/esp.fat" "$WORK/nocta.conf" ::/loader/entries/nocta.conf
+# Live-Modus (D-027): Medium bleibt unverändert, Installer startet sofort
+printf 'title   Nocta Live (installieren)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rootfstype=%s ro nocta.live quiet console=tty0 console=ttyS0,115200\n' "$ROOTFS" > "$WORK/nocta-live.conf"
+mcopy -i "$WORK/esp.fat" "$WORK/nocta-live.conf" ::/loader/entries/nocta-live.conf
 
 echo "==> Disk-Image zusammensetzen"
 truncate -s "${SIZE_MB}M" "$OUT"

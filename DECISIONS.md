@@ -250,3 +250,18 @@ Kopie des laufenden Systems mit rsync, systemd-boot wie image/build.sh. Oberflä
 (QML, Design-Thread). Die Platte des laufenden Systems wird verweigert.
 **Folgen:** Nachweis nur in der VM (zweite leere Platte, installieren, davon booten). Keine
 Verschlüsselung und kein Parallelbetrieb mit anderen Systemen in der ersten Fassung.
+
+## D-027 · 2026-12-17 · angenommen · Live-Modus als Startmenü-Eintrag mit Overlay im Arbeitsspeicher
+**Kontext:** Der Installer (D-026) braucht ein System, das vom Stick startet, ohne den Stick zu
+verändern. Ein eigenes Live-ISO mit squashfs (live-boot) wäre ein zweites Image-Format neben dem
+Rohabbild.
+**Entscheidung:** Dasselbe Rohabbild bekommt einen zweiten systemd-boot-Eintrag „Nocta Live
+(installieren)“ mit `ro nocta.live`. Ein initramfs-Skript (`scripts/local-bottom/nocta-live`)
+hängt das Medium schreibgeschützt unter `/run/nocta-live` ein und legt ein Overlay mit tmpfs als
+`/` darüber; /home und /.snapshots werden nicht vom Medium eingehängt. `nocta-live.service`
+meldet den Benutzer `nocta` über greetd (`initial_session`) direkt in eine Sitzung mit offenem
+Installer an und erlaubt nur dort `org.nocta.install` ohne Passwort. `nocta-install` kopiert im
+Live-Modus aus `/run/nocta-live`, also das unveränderte System, nicht das Overlay.
+**Folgen:** Kein zusätzliches Image-Format; der Stick ist gleichzeitig startbares System. Der
+Live-Modus braucht Arbeitsspeicher für alle Änderungen. Der normale Eintrag bleibt Standard,
+solange das Image ein Entwicklungsimage ist.

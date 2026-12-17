@@ -12,6 +12,94 @@ fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null && fish -n /etc/fish/conf.d/noct
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
 
+# Bildschirmfoto auf die Transferplatte des Tests (Seriennummer noctaxfer), Platz $1 (je 16 MiB).
+# Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
+# Format je Platz: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
+send_shot() {
+    slot=$1 file=$2
+    xfer=/dev/disk/by-id/virtio-noctaxfer
+    [ -b "$xfer" ] || { log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"; return 1; }
+    size=$(stat -c %s "$file")
+    sum=$(sha256sum "$file" | cut -d' ' -f1)
+    log "NOCTA-DRM-LOG: screenshot slot=$slot bytes=$size sha256=$sum"
+    { printf 'NOCTAPNG %s %s\n' "$size" "$sum"; head -c 512 /dev/zero; } | head -c 512 > /run/xfer-head
+    cat /run/xfer-head "$file" | dd of="$xfer" bs=1M seek=$((slot * 16)) conv=fsync status=none
+}
+
+# Live-Modus (D-027), VM-Test über drei Starts: Der erste normale Start setzt den Einmal-Eintrag
+# „nocta-live.conf“ (EFI-Variable LoaderEntryOneShot) und startet neu. Der Live-Start prüft
+# Overlay, Installer-Sitzung und Plattenliste, schreibt das Ergebnis auf Platz 8 der Transferplatte
+# (Bildschirmfoto auf Platz 9) und startet neu. Der nächste normale Start liest Platz 8 zurück.
+XFER=/dev/disk/by-id/virtio-noctaxfer
+live_slot() { [ -b "$XFER" ] && dd if="$XFER" bs=1M skip=128 count=1 status=none | head -c 512 | tr -d '\0' | head -n1; }
+live_check() {
+    lf=""
+    # / ist das Overlay, darunter das Medium schreibgeschützt; Schreiben auf / erreicht es nicht
+    if [ "$(findmnt -no FSTYPE /)" = overlay ] && findmnt -no OPTIONS /run/nocta-live | grep -q '^ro'; then
+        echo probe > /nocta-live-probe 2>/dev/null
+        [ -f /nocta-live-probe ] && [ ! -e /run/nocta-live/nocta-live-probe ] && lf="$lf live=ok"
+    fi
+    log "NOCTA-DRM-LOG: live: root=$(findmnt -no SOURCE,FSTYPE /) medium=$(findmnt -no SOURCE,FSTYPE,OPTIONS /run/nocta-live)"
+    # Plattenliste: das Startmedium ist als System markiert (Installer bietet es nicht an)
+    src=$(findmnt -no SOURCE --nofsroot /run/nocta-live)
+    bd=/dev/$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+    nocta-install disks 2>/dev/null | tr '{' '\n' | grep "\"path\":\"$bd\"" | grep -q '"system":true' && lf="$lf livedisks=ok" \
+        || log "NOCTA-DRM-LOG: live: disks($bd)=$(nocta-install disks 2>&1 | head -c 400)"
+    # Live-Sitzung: greetd meldet nocta automatisch an, der Installer ist offen
+    uid=$(id -u nocta) sock=""
+    i=0
+    while [ $i -lt 60 ]; do
+        [ -S /run/user/$uid/nocta-ipc.sock ] && sock=/run/user/$uid/nocta-ipc.sock && break
+        sleep 1; i=$((i + 1))
+    done
+    if [ -n "$sock" ]; then
+        i=0 w=""
+        while [ $i -lt 30 ]; do
+            w=$(nocta-compositor ipc "$sock" '{"cmd":"windows"}' 2>/dev/null)
+            echo "$w" | grep -q '"app_id":"nocta-installer"' && break
+            sleep 2; i=$((i + 1))
+        done
+        log "NOCTA-DRM-LOG: live: windows=$w"
+        if echo "$w" | grep -q '"app_id":"nocta-installer"'; then
+            lf="$lf liveinstaller=ok"
+            sleep 3
+            nocta-compositor ipc "$sock" '{"cmd":"screenshot","path":"/run/nocta-live.png"}' | grep -q '"ok":true' \
+                && send_shot 9 /run/nocta-live.png && lf="$lf liveshot=ok"
+        fi
+    else
+        log "NOCTA-DRM-LOG: live: keine Sitzung; greetd=$(systemctl is-active greetd 2>&1) nocta-live=$(systemctl is-active nocta-live 2>&1)"
+        journalctl -b --no-pager 2>/dev/null | grep -i "greetd\|nocta-live\|pam" | tail -n 12 | sed 's/^/NOCTA-DRM-LOG: live: /' > /dev/ttyS0
+    fi
+    tail -n 8 /home/nocta/.local/state/nocta/session.log 2>/dev/null | sed 's/^/NOCTA-DRM-LOG: live-session: /' > /dev/ttyS0
+    log "NOCTA-DRM-LOG: live: Ergebnis$lf"
+    { printf 'NOCTALIVE%s\n' "$lf"; head -c 512 /dev/zero; } | head -c 512 | dd of="$XFER" bs=1M seek=128 conv=fsync status=none
+    systemctl reboot
+    exit 0
+}
+if mountpoint -q /run/nocta-live; then
+    [ -b "$XFER" ] && live_check
+    exit 0
+fi
+case "$(live_slot)" in
+NOCTALIVE*) ;;
+*)
+    if [ -b "$XFER" ] && [ -d /sys/firmware/efi/efivars ]; then
+        var=/sys/firmware/efi/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+        if ! bootctl set-oneshot nocta-live.conf 2>/dev/null; then
+            # Attribute (NV|BS|RT), dann UTF-16LE mit Nullabschluss, in einem einzigen write()
+            { printf '\007\000\000\000'; printf 'nocta-live.conf' | sed 's/./&\x00/g'; printf '\000\000'; } > /run/oneshot.bin
+            dd if=/run/oneshot.bin of="$var" bs=4096 status=none
+        fi
+        if [ -e "$var" ]; then
+            log "NOCTA-DRM-LOG: live: Einmal-Eintrag gesetzt, Neustart in den Live-Modus"
+            systemctl reboot
+            exit 0
+        fi
+        log "NOCTA-DRM-LOG: live: LoaderEntryOneShot nicht setzbar"
+    fi
+    ;;
+esac
+
 # Btrfs-Snapshots (D-024): erster Start legt einen Snapshot an, ändert danach eine Datei, setzt
 # das System auf den Snapshot zurück und startet neu. Zweiter Start: Datei hat wieder den alten
 # Stand, /home (eigenes Subvolume, trägt die Markierung) blieb erhalten.
@@ -46,20 +134,6 @@ rollback_check() {
         && echo "$list" | grep -q '"description":"Vor Wiederherstellung von #' && msg="$msg rollback=ok"
 }
 rollback_check
-
-# Bildschirmfoto auf die Transferplatte des Tests (Seriennummer noctaxfer), Platz $1 (je 16 MiB).
-# Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
-# Format je Platz: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
-send_shot() {
-    slot=$1 file=$2
-    xfer=/dev/disk/by-id/virtio-noctaxfer
-    [ -b "$xfer" ] || { log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"; return 1; }
-    size=$(stat -c %s "$file")
-    sum=$(sha256sum "$file" | cut -d' ' -f1)
-    log "NOCTA-DRM-LOG: screenshot slot=$slot bytes=$size sha256=$sum"
-    { printf 'NOCTAPNG %s %s\n' "$size" "$sum"; head -c 512 /dev/zero; } | head -c 512 > /run/xfer-head
-    cat /run/xfer-head "$file" | dd of="$xfer" bs=1M seek=$((slot * 16)) conv=fsync status=none
-}
 
 # Qt-App $1 im Test-Compositor starten; Fenster mit app_id $1 → "$2=ok", Foto auf Platz $3.
 app_check() {
@@ -349,5 +423,9 @@ install_check() {
     [ $rc = 0 ] && grep -q '"step":"done"' /run/nocta-install.log && msg="$msg install=ok"
 }
 install_check
+
+# Ergebnis des Live-Starts (siehe oben)
+lr=$(live_slot)
+case "$lr" in NOCTALIVE*) msg="$msg${lr#NOCTALIVE}" ;; esac
 
 log "$msg"

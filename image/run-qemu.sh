@@ -21,10 +21,11 @@ if [[ "$MODE" == "--test" ]]; then
     XFER="$(mktemp)"
     # Leere Zielplatte für den Installationstest (dünn belegt, Seriennummer noctatarget)
     TARGET="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}"' EXIT
-    truncate -s 128M "$XFER"
+    # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung
+    truncate -s 160M "$XFER"
     truncate -s 20G "$TARGET"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
-    timeout "${NOCTA_BOOT_TIMEOUT:-1500}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
+    timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
         -serial file:"$LOG" -monitor none &
@@ -37,7 +38,7 @@ if [[ "$MODE" == "--test" ]]; then
             # Bildschirmfotos von der Transferplatte holen (Platz n bei n*16 MiB), Prüfsummen vergleichen
             SHOT_DIR="${NOCTA_SHOT_DIR:-build}"
             slot=0
-            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot; do
+            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot live-result:- live-screenshot:liveshot; do
                 name=${spec%%:*} flag=${spec##*:}
                 magic="" size="" sum=""
                 read -r magic size sum < <(dd if="$XFER" bs=1M skip=$((slot * 16)) count=1 status=none | head -c 512 | tr -d '\0' | head -n1) || true
@@ -76,7 +77,7 @@ if [[ "$MODE" == "--test" ]]; then
             fi
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok live=ok livedisks=ok liveinstaller=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

@@ -293,7 +293,24 @@ pub fn progress(step: &str, percent: u32, message: &str) {
     println!("{}", json!({"step": step, "percent": percent, "message": message}));
 }
 
-/// Was beim Kopieren ausgelassen wird (relativ zu /)
+/// Im Live-Modus (Start mit `nocta.live`) ist / ein Overlay mit Änderungen im Arbeitsspeicher;
+/// kopiert wird dann das unveränderte System darunter, das unter /run/nocta-live eingehängt ist.
+pub const LIVE_ROOT: &str = "/run/nocta-live";
+
+/// Quelle für rsync: `NOCTA_INSTALL_SOURCE`, sonst das Live-System oder /
+pub fn source_root() -> String {
+    if let Ok(s) = std::env::var("NOCTA_INSTALL_SOURCE") {
+        return s;
+    }
+    let live = std::fs::read_to_string("/proc/self/mountinfo").is_ok_and(|m| m.lines().any(|l| l.split(' ').nth(4) == Some(LIVE_ROOT)));
+    if live {
+        format!("{LIVE_ROOT}/")
+    } else {
+        "/".into()
+    }
+}
+
+/// Was beim Kopieren ausgelassen wird (relativ zur Quelle)
 pub const EXCLUDES: &[&str] = &[
     "/dev/*",
     "/proc/*",
@@ -366,7 +383,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     for e in EXCLUDES {
         args.push(format!("--exclude={e}"));
     }
-    args.push("/".into());
+    args.push(source_root());
     args.push(format!("{TARGET}/"));
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     r.run("rsync", &a, None)?;

@@ -1,0 +1,14 @@
+[Unit]
+Description=Nocta: Live-Modus einrichten (Installer statt Anmeldung)
+ConditionKernelCommandLine=nocta.live
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=greetd.service nocta-boot-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nocta/live-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

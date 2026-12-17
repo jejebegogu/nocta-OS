@@ -1,0 +1,28 @@
+#!/bin/sh
+# Live-Modus (D-027), läuft vor greetd. Alles hier landet im Overlay (Arbeitsspeicher).
+set -u
+mountpoint -q /run/nocta-live || { echo "nocta-live: /run/nocta-live fehlt, kein Live-Modus" >&2; exit 0; }
+echo nocta-live > /etc/hostname
+hostname nocta-live 2>/dev/null
+# Live-Benutzer nocta: frisches Zuhause aus /etc/skel
+if [ ! -d /home/nocta ]; then
+    cp -a /etc/skel /home/nocta
+    chown -R nocta:nocta /home/nocta
+fi
+# greetd: direkt die Live-Sitzung mit dem Installer, danach wieder der normale Greeter
+if ! grep -q '^\[initial_session\]' /etc/greetd/config.toml; then
+    printf '\n[initial_session]\ncommand = "/usr/lib/nocta/live-session"\nuser = "nocta"\n' >> /etc/greetd/config.toml
+fi
+# Installieren ohne Passwortabfrage – nur im Live-System, die Regel liegt im Arbeitsspeicher
+cat > /etc/polkit-1/rules.d/40-nocta-live.rules <<'R'
+// Nur im Live-Modus vorhanden (geschrieben von /usr/lib/nocta/live-setup)
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.nocta.install" && subject.user == "nocta" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+R
+# Keine Snapshots im Live-System (/ ist kein Btrfs)
+systemctl mask --runtime snapper-boot.timer snapper-timeline.timer snapper-cleanup.timer >/dev/null 2>&1
+systemctl --no-block stop snapper-boot.timer snapper-timeline.timer snapper-cleanup.timer >/dev/null 2>&1
+exit 0

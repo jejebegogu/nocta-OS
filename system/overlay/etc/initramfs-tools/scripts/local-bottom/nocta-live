@@ -1,0 +1,31 @@
+#!/bin/sh
+# Live-Modus (D-027): Mit dem Kernelparameter nocta.live bleibt das Startmedium unverändert.
+# Das eingehängte Root-Dateisystem wandert schreibgeschützt nach /run/nocta-live, darüber liegt
+# ein Overlay mit tmpfs; Änderungen im Live-System landen nur im Arbeitsspeicher.
+# /run zieht init danach samt diesen Einhängungen ins neue Root um.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+grep -qw nocta.live /proc/cmdline || exit 0
+. /scripts/functions
+log_begin_msg "Nocta Live-Modus: Overlay im Arbeitsspeicher"
+modprobe overlay
+mkdir -p /run/nocta-live /run/nocta-overlay
+mount -o remount,ro "${rootmnt}" 2>/dev/null
+mount -n -o move "${rootmnt}" /run/nocta-live || { log_failure_msg "Live-Modus: Verschieben gescheitert"; exit 1; }
+mount -t tmpfs -o mode=0755,size=75% nocta-overlay /run/nocta-overlay
+mkdir -p /run/nocta-overlay/upper /run/nocta-overlay/work
+if ! mount -t overlay -o lowerdir=/run/nocta-live,upperdir=/run/nocta-overlay/upper,workdir=/run/nocta-overlay/work \
+        nocta-live "${rootmnt}"; then
+    # Rückfall: das Medium normal (schreibgeschützt) starten statt gar nicht
+    log_failure_msg "Live-Modus: Overlay gescheitert"
+    mount -n -o move /run/nocta-live "${rootmnt}"
+    exit 1
+fi
+# /home und /.snapshots nicht vom Medium einhängen (Live-Benutzer bekommt ein frisches Zuhause)
+grep -v 'LABEL=nocta-root' "${rootmnt}/etc/fstab" > /run/nocta-overlay/fstab
+cat /run/nocta-overlay/fstab > "${rootmnt}/etc/fstab"
+rm -f /run/nocta-overlay/fstab
+log_end_msg
+exit 0

@@ -185,7 +185,10 @@ Testdouble; 6 Qt-Tests (`installer-test`).
 Backend in der VM nachgewiesen (Lauf zu 5d94a8c, `install=ok installboot=ok`): `nocta-install run`
 auf eine leere 20-GiB-Platte, danach startet die VM nur von dieser Platte bis zur Anmeldung
 („nocta-inst login:“). Die Oberfläche selbst lief dabei nicht mit (Plan direkt an das Backend).
-Fehlt noch: Live-Modus fehlt; Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
+Live-Modus (D-027): Eintrag „Nocta Live (installieren)“ im Startmenü, Overlay im Arbeitsspeicher,
+Installer öffnet sich nach automatischer Anmeldung; VM-Nachweis über drei Starts im Boot-Test
+(`live livedisks liveinstaller`) steht noch aus.
+Fehlt noch: Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
 Oberfläche nur auf Deutsch; keine Verschlüsselung, kein Parallelbetrieb (D-026); Tastaturnamen
 kommen englisch aus XKB.
 

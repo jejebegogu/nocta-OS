@@ -44,6 +44,9 @@ fi
 if ! grep -qx btrfs "$R/etc/initramfs-tools/modules"; then
     echo btrfs >> "$R/etc/initramfs-tools/modules"
 fi
+# Live-Modus (D-027): Overlay-Treiber und Skript scripts/local-bottom/nocta-live (aus dem Overlay)
+grep -qx overlay "$R/etc/initramfs-tools/modules" || echo overlay >> "$R/etc/initramfs-tools/modules"
+chmod 0755 "$R/etc/initramfs-tools/scripts/local-bottom/nocta-live" "$R"/usr/lib/nocta/*
 chroot "$R" update-initramfs -u -k all >/dev/null
 
 echo nocta > "$R/etc/hostname"
@@ -70,7 +73,7 @@ echo 'nocta:nocta' | chroot "$R" chpasswd
 chroot "$R" passwd -l root >/dev/null
 
 # Dienste
-chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service >/dev/null 2>&1 || true
+chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service nocta-live.service >/dev/null 2>&1 || true
 
 # Anmeldung: greetd startet nocta-greeter (Benutzer _greetd aus dem Debian-Paket) – D-019
 if chroot "$R" getent passwd _greetd >/dev/null; then
