@@ -36,10 +36,12 @@ pub struct Options {
     pub ipc: Option<PathBuf>,
     pub size: (i32, i32),
     pub command: Option<String>,
+    /// Compositor endet, wenn der mit -c gestartete Befehl endet (Greeter-Modus).
+    pub exit_with_command: bool,
 }
 
 fn parse_args() -> Result<Options, String> {
-    let mut o = Options { backend: "winit".into(), socket: None, ipc: None, size: (1280, 800), command: None };
+    let mut o = Options { backend: "winit".into(), socket: None, ipc: None, size: (1280, 800), command: None, exit_with_command: false };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} braucht einen Wert"));
@@ -53,9 +55,10 @@ fn parse_args() -> Result<Options, String> {
                 o.size = (w.parse().map_err(|_| "ungültige Breite")?, h.parse().map_err(|_| "ungültige Höhe")?);
             }
             "-c" | "--command" => o.command = Some(val("--command")?),
+            "--exit-with-command" => o.exit_with_command = true,
             "-h" | "--help" => {
                 println!(
-                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH] [-c BEFEHL]\n           nocta-compositor ipc PFAD JSON"
+                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH] [-c BEFEHL [--exit-with-command]]\n           nocta-compositor ipc PFAD JSON"
                 );
                 std::process::exit(0);
             }
@@ -120,12 +123,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Für Skripte/Tests: Socketname auf stdout, sobald wir bereit sind.
     println!("WAYLAND_DISPLAY={}", state.socket_name.to_string_lossy());
 
+    if opts.exit_with_command && opts.command.is_none() {
+        eprintln!("nocta-compositor: --exit-with-command braucht -c BEFEHL");
+        std::process::exit(2);
+    }
+    let exit_code = std::rc::Rc::new(std::cell::Cell::new(0i32));
     if let Some(cmd) = &opts.command {
-        if let Err(e) = std::process::Command::new("sh").arg("-c").arg(cmd).spawn() {
-            tracing::warn!("Befehl konnte nicht gestartet werden: {e}");
+        match std::process::Command::new("sh").arg("-c").arg(cmd).spawn() {
+            Ok(child) if opts.exit_with_command => watch_command(&event_loop, child, exit_code.clone())?,
+            Ok(_) => {}
+            Err(e) if opts.exit_with_command => {
+                eprintln!("nocta-compositor: Befehl konnte nicht gestartet werden: {e}");
+                std::process::exit(1);
+            }
+            Err(e) => tracing::warn!("Befehl konnte nicht gestartet werden: {e}"),
         }
     }
 
     event_loop.run(None, &mut state, |_| {})?;
+    drop(state);
+    if exit_code.get() != 0 {
+        std::process::exit(exit_code.get());
+    }
+    Ok(())
+}
+
+/// Greeter-Modus: endet der Befehl, endet auch der Compositor (mit dessen Exitcode).
+fn watch_command(
+    event_loop: &smithay::reexports::calloop::EventLoop<'static, Nocta>,
+    mut child: std::process::Child,
+    code: std::rc::Rc<std::cell::Cell<i32>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    let tick = std::time::Duration::from_millis(200);
+    event_loop
+        .handle()
+        .insert_source(Timer::from_duration(tick), move |_, _, state: &mut Nocta| match child.try_wait() {
+            Ok(None) => TimeoutAction::ToDuration(tick),
+            Ok(Some(st)) => {
+                tracing::info!("Befehl beendet ({st}), Compositor endet");
+                code.set(st.code().unwrap_or(1));
+                state.loop_signal.stop();
+                TimeoutAction::Drop
+            }
+            Err(e) => {
+                tracing::warn!("Befehl nicht mehr beobachtbar: {e}");
+                code.set(1);
+                state.loop_signal.stop();
+                TimeoutAction::Drop
+            }
+        })
+        .map_err(|e| format!("Timer: {e}"))?;
     Ok(())
 }
