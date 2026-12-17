@@ -122,8 +122,8 @@ WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte
 (Energie, Hostname, Zeitzone, NTP, Swappiness, Journal, automatische Sicherheitsupdates, SSH, zram)
 kommen aus nocta-sysconf. In der VM nachgewiesen (Lauf zu c5460df): SSH an (Schlüssel erzeugt,
-Port 22 offen) und aus, automatische Updates (APT sieht den Wert); die zram-Größe änderte sich
-dort nach dem Umstellen nicht, Ursache offen (Diagnose im Boot-Test). SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
+Port 22 offen) und aus, automatische Updates (APT sieht den Wert); zram-Größe 50 % → 25 %
+wirksam (Lauf zu 9459a2b, `sysconf3=ok`; der Fehlschlag davor lag an der Messung im Test). SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
 Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle
