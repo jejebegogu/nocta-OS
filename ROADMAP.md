@@ -37,7 +37,7 @@ Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigu
 Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 
 ## M4 – System-Apps (2028)
-- [ ] fish als Standard-Shell mit Nocta-Farbschema und Prompt (vorgezogen möglich, sobald das Image steht – D-013)
+- [~] fish als Standard-Shell mit Nocta-Farbschema und Prompt (D-013): fish ist Login-Shell im Image (QEMU-Boot-Test prüft es), Terminal-Farbschema (foot) sowie fish-Syntaxfarben und Prompt im Nocta-Schema liegen bei (`/etc/fish/conf.d/nocta.fish`, im QEMU-Boot-Test geprüft)
 - [ ] Nocta-Terminal mit Token-Farbschema
 Einstellungen → Terminal → Dateimanager → Software-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.

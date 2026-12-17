@@ -21,8 +21,14 @@ if [[ "$MODE" == "--test" ]]; then
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q 'NOCTA-BOOT-OK' "$LOG"; then
-            grep 'NOCTA-BOOT-OK' "$LOG"
-            kill "$PID"; exit 0
+            line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
+            echo "$line"
+            kill "$PID"
+            # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok; do
+                [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
+            done
+            exit 0
         fi
         sleep 2
     done
