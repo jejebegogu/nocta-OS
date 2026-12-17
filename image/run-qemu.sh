@@ -17,21 +17,31 @@ COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
     -drive file="$IMG",format=raw,if=virtio)
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
+    # Transferplatte für das Bildschirmfoto (nicht im Snapshot, damit der Inhalt bleibt)
+    XFER="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER"' EXIT
+    truncate -s 16M "$XFER"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
     timeout "${NOCTA_BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
+        -drive file="$XFER",format=raw,if=virtio,serial=noctaxfer,snapshot=off \
         -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q 'NOCTA-BOOT-OK' "$LOG"; then
             grep 'NOCTA-DRM-LOG' "$LOG" || true
-            # Bildschirmfoto aus der VM zusammensetzen (falls vorhanden)
-            if grep -q 'NOCTA-DRM-PNG-END' "$LOG"; then
-                grep -o 'NOCTA-DRM-PNG:[A-Za-z0-9+/=]*' "$LOG" | cut -d: -f2 | tr -d '\n' | base64 -d > "${NOCTA_SHOT:-build/drm-screenshot.png}" \
-                    && echo "Bildschirmfoto: ${NOCTA_SHOT:-build/drm-screenshot.png}"
-            fi
             line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
+            kill "$PID"; wait "$PID" 2>/dev/null || true
+            # Bildschirmfoto von der Transferplatte holen und Prüfsumme vergleichen
+            read -r magic size sum < <(head -c 512 "$XFER" | tr -d '\0' | head -n1) || true
+            if [[ "${magic:-}" == NOCTAPNG ]]; then
+                SHOT="${NOCTA_SHOT:-build/drm-screenshot.png}"
+                tail -c +513 "$XFER" | head -c "$size" > "$SHOT"
+                if [[ "$(sha256sum "$SHOT" | cut -d' ' -f1)" == "$sum" ]]; then
+                    echo "Bildschirmfoto: $SHOT ($size Bytes, Prüfsumme stimmt)"
+                else
+                    echo "Bildschirmfoto: Prüfsumme falsch" >&2; line="${line/drmshot=ok/drmshot=kaputt}"
+                fi
+            fi
             echo "$line"
-            kill "$PID"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
             for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok panel=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }

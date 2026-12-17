@@ -48,11 +48,21 @@ drm_check() {
     else
         tail -n 10 /run/nocta-panel.log | sed 's/^/NOCTA-DRM-LOG: panel: /' > /dev/ttyS0 2>/dev/null
     fi
-    # Bildschirmfoto aus dem DRM-Pfad: base64 in Stücken über die serielle Konsole (CI setzt es zusammen)
+    # Bildschirmfoto aus dem DRM-Pfad: auf die Transferplatte des Tests (Seriennummer noctaxfer).
+    # Über die serielle Konsole gingen Bytes verloren (Kernelmeldungen zerschneiden Zeilen).
+    # Format: 512-Byte-Kopf "NOCTAPNG <bytes> <sha256>", danach die PNG-Daten.
+    xfer=/dev/disk/by-id/virtio-noctaxfer
     if nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-drm.png"}' | grep -q '"ok":true'; then
-        base64 -w 3000 /run/nocta-drm.png | sed 's/^/NOCTA-DRM-PNG:/' > /dev/ttyS0 2>/dev/null
-        log "NOCTA-DRM-PNG-END"
-        msg="$msg drmshot=ok"
+        size=$(stat -c %s /run/nocta-drm.png)
+        sum=$(sha256sum /run/nocta-drm.png | cut -d' ' -f1)
+        log "NOCTA-DRM-LOG: screenshot bytes=$size sha256=$sum"
+        if [ -b "$xfer" ]; then
+            { printf 'NOCTAPNG %s %s\n' "$size" "$sum"; head -c 512 /dev/zero; } | head -c 512 > /run/xfer-head
+            cat /run/xfer-head /run/nocta-drm.png | dd of="$xfer" bs=1M conv=fsync status=none \
+                && msg="$msg drmshot=ok"
+        else
+            log "NOCTA-DRM-LOG: Transferplatte fehlt, Bildschirmfoto nicht übertragen"
+        fi
     fi
     kill "$foot_pid" "$panel_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
 }
