@@ -7,13 +7,18 @@ Rectangle {
     id: row
     property var pkg
     property bool showAction: true
+    property string detail: ""      // z. B. Größe eines Updates
+    property bool notes: false      // Änderungsnotiz vorhanden → aufklappbar
+    property bool expanded: false
+    signal toggled()
     readonly property bool working: pk.busy && pk.target === pkg.id
     readonly property var palette: ["#5EE8D2", "#C4644D", "#B8963A", "#8CCBF2", "#E07A93", "#2A9D8F"]
     function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
     height: 68; radius: Theme.radiusLg
     color: hm.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
     Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-    MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+    MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: row.notes ? Qt.LeftButton : Qt.NoButton
+        cursorShape: row.notes ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: row.toggled() }
     Rectangle {
         id: tile
         x: 12; anchors.verticalCenter: parent.verticalCenter
@@ -39,7 +44,7 @@ Rectangle {
             }
         }
         Text { width: parent.width; text: row.pkg.summary || "Keine Beschreibung"; elide: Text.ElideRight; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
-        Text { width: parent.width; text: row.pkg.version + " · " + row.pkg.repo.replace(/^(manual|auto|installed):/, ""); elide: Text.ElideRight; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+        Text { width: parent.width; text: row.pkg.version + " · " + row.pkg.repo.replace(/^(manual|auto|installed):/, "") + (row.detail ? " · " + row.detail : "") + (row.notes ? (row.expanded ? "  ▴ Änderungen" : "  ▾ Änderungen") : ""); elide: Text.ElideRight; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
     }
     Item {
         id: act

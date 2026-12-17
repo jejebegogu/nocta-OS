@@ -21,6 +21,11 @@ class Pk : public QObject {
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
     Q_PROPERTY(QVariantList updates READ updates NOTIFY updatesChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // Zu Updates: Paket-ID → {text, changelog, restart, size}; Gesamtgröße zum Herunterladen
+    Q_PROPERTY(QVariantMap updateInfo READ updateInfo NOTIFY updateInfoChanged)
+    Q_PROPERTY(qlonglong downloadSize READ downloadSize NOTIFY updateInfoChanged)
+    // Nach dem Aktualisieren: Neustart nötig (PackageKit RequireRestart oder /run/reboot-required)
+    Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY restartChanged)
 public:
     explicit Pk(QObject *parent = nullptr);
     bool available() const { return m_available; }
@@ -31,6 +36,9 @@ public:
     QVariantList results() const { return m_results; }
     QVariantList updates() const { return m_updates; }
     QString error() const { return m_error; }
+    QVariantMap updateInfo() const { return m_info; }
+    qlonglong downloadSize() const;
+    bool restartNeeded() const;
 
     Q_INVOKABLE bool search(const QString &text);
     Q_INVOKABLE bool resolve(const QStringList &names);   // Empfehlungen: exakte Paketnamen
@@ -40,6 +48,8 @@ public:
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE bool updateAll();
     Q_INVOKABLE void cancel();
+    Q_INVOKABLE bool reboot();
+    Q_INVOKABLE bool updateDetail(const QString &id);      // Änderungsnotiz eines Updates laden                             // über logind (aktive Sitzung)
 
 signals:
     void busyChanged();
@@ -47,12 +57,19 @@ signals:
     void resultsChanged();
     void updatesChanged();
     void errorChanged();
+    void updateInfoChanged();
+    void restartChanged();
     void finished(const QString &action, bool ok);
 
 private slots:
     void onPackage(uint info, const QString &id, const QString &summary);
     void onErrorCode(uint code, const QString &details);
     void onFinished(uint exit, uint runtime);
+    void onUpdateDetail(const QString &id, const QStringList &updates, const QStringList &obsoletes, const QStringList &vendor,
+                        const QStringList &bugzilla, const QStringList &cve, uint restart, const QString &text,
+                        const QString &changelog, uint state, const QString &issued, const QString &updated);
+    void onDetails(const QVariantMap &d);
+    void onRequireRestart(uint type, const QString &id);
     void pollProgress();
 
 private:
@@ -62,5 +79,7 @@ private:
     QString m_action, m_target, m_error;
     int m_pct = -1;
     QVariantList m_collect, m_results, m_updates;
+    QVariantMap m_info;
+    uint m_restart = 0; // PackageKit-Restart-Wert: 0/1 keiner, 2 Anwendung, 3 Sitzung, 4 System …
     QTimer m_poll;
 };

@@ -17,6 +17,7 @@ pub mod notify;
 pub mod pam;
 pub mod sysinfo;
 pub mod text;
+pub mod updates;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
 pub fn ipc(req: &serde_json::Value) -> Option<serde_json::Value> {

@@ -151,9 +151,24 @@ Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Mi
 HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
 Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓, Klick wählt, Mittelklick schließt; Leiste erst ab zwei
 Tabs; endet das Programm eines Tabs, schließt der Tab).
-Fehlt noch: gebrochene Skalierung (wp_fractional_scale, der Compositor bietet sie nicht an),
+Fehlt noch: gebrochene Skalierung (der Compositor bietet wp_fractional_scale inzwischen an, das Terminal nutzt es noch nicht und rundet auf),
 Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
 verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
 kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdatei (Schriftgröße
 wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
 Terminal; foot bleibt danach als Rückfall in der Paketliste.
+
+## KI-UPD-001 · Update-Manager: Umfang und Lücken
+Kann: Store-Seite „Updates“ mit Gesamtgröße, Größe je Paket, Änderungsprotokoll je Paket
+(erst beim Aufklappen geladen, weil APT es aus dem Netz holt), Hinweis „Neustart nötig“
+(PackageKit RequireRestart oder /run/reboot-required) mit Neustart über logind;
+Hintergrunddienst `nocta-update-check` (in nocta-session gestartet: erste Prüfung nach 5 min,
+danach alle 6 h, Mitteilung nur bei geänderter Anzahl, Klick öffnet den Store auf „Updates“);
+Schalter in Einstellungen → System und `nocta-ctl set update_check on|off`.
+Geprüft im Container mit echtem packagekitd (APT-Backend, 157 echte Updates): Größen,
+Änderungsprotokoll, Mitteilung und Klick darauf im Headless-Compositor.
+Fehlt noch: Sicherheitsupdates werden nicht gesondert gezählt (das APT-Backend von PackageKit
+liefert diese Einstufung nicht, Zähler bleibt 0); keine automatische Installation (gewollt,
+installiert wird nur nach Klick); Btrfs-Snapshot vor dem Update wird erst erwähnt, wenn der
+Kern-Thread `rollback=ok` meldet; Neustart-Hinweis nur mit Container-Daten geprüft, nicht
+nach echtem Kernel-Update im Image.

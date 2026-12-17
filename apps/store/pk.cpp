@@ -3,6 +3,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusReply>
+#include <QFile>
 
 static const char *SVC = "org.freedesktop.PackageKit";
 static const char *TX = "org.freedesktop.PackageKit.Transaction";
@@ -43,6 +44,10 @@ bool Pk::start(const QString &action, const QString &method, const QVariantList 
     bus.connect(SVC, path, TX, "Package", this, SLOT(onPackage(uint, QString, QString)));
     bus.connect(SVC, path, TX, "ErrorCode", this, SLOT(onErrorCode(uint, QString)));
     bus.connect(SVC, path, TX, "Finished", this, SLOT(onFinished(uint, uint)));
+    bus.connect(SVC, path, TX, "UpdateDetail", this,
+                SLOT(onUpdateDetail(QString, QStringList, QStringList, QStringList, QStringList, QStringList, uint, QString, QString, uint, QString, QString)));
+    bus.connect(SVC, path, TX, "Details", this, SLOT(onDetails(QVariantMap)));
+    bus.connect(SVC, path, TX, "RequireRestart", this, SLOT(onRequireRestart(uint, QString)));
     QDBusInterface t(SVC, path, TX, bus);
     t.call("SetHints", QStringList{"locale=de_DE.UTF-8", "interactive=true", "background=false"});
     m_action = action; m_target = target; m_pct = -1; m_collect.clear();
@@ -93,11 +98,15 @@ void Pk::onFinished(uint exit, uint) {
     bus.disconnect(SVC, path, TX, "Package", this, SLOT(onPackage(uint, QString, QString)));
     bus.disconnect(SVC, path, TX, "ErrorCode", this, SLOT(onErrorCode(uint, QString)));
     bus.disconnect(SVC, path, TX, "Finished", this, SLOT(onFinished(uint, uint)));
+    bus.disconnect(SVC, path, TX, "UpdateDetail", this,
+                   SLOT(onUpdateDetail(QString, QStringList, QStringList, QStringList, QStringList, QStringList, uint, QString, QString, uint, QString, QString)));
+    bus.disconnect(SVC, path, TX, "Details", this, SLOT(onDetails(QVariantMap)));
+    bus.disconnect(SVC, path, TX, "RequireRestart", this, SLOT(onRequireRestart(uint, QString)));
     m_poll.stop();
     const QString action = m_action;
     m_tx = {};
     if (action == "search" || action == "resolve") { m_results = m_collect; emit resultsChanged(); }
-    if (action == "updates") { m_updates = m_collect; emit updatesChanged(); }
+    if (action == "updates") { m_updates = m_collect; m_info.clear(); emit updatesChanged(); emit updateInfoChanged(); }
     // Ergebnisliste nach Installation/Entfernen aktuell halten
     if ((action == "install" || action == "remove") && exit == 1) {
         for (QVariant &v : m_results) {
@@ -111,7 +120,63 @@ void Pk::onFinished(uint exit, uint) {
     emit progressChanged();
     emit finished(action, exit == 1);
     if (action == "refresh" && exit == 1) getUpdates();
+    if (action == "update") emit restartChanged();
     if (action == "update" && exit == 1) getUpdates();
+    // Nach der Update-Liste die Größen (lokal, schnell). Änderungsnotizen lädt erst das Aufklappen
+    // einer Zeile (updateDetail), weil apt sie je Paket aus dem Netz holt.
+    QStringList ids;
+    for (const QVariant &u : m_updates) ids << u.toMap()["id"].toString();
+    if (action == "updates" && exit == 1 && !ids.isEmpty()) start("details", "GetDetails", {ids});
+}
+
+static QVariantMap infoFor(QVariantMap &all, const QString &id) { return all.value(id).toMap(); }
+
+void Pk::onUpdateDetail(const QString &id, const QStringList &, const QStringList &, const QStringList &, const QStringList &,
+                        const QStringList &cve, uint restart, const QString &text, const QString &changelog, uint,
+                        const QString &issued, const QString &) {
+    QVariantMap m = infoFor(m_info, id);
+    m["text"] = text.trimmed();
+    m["changelog"] = changelog.trimmed();
+    m["restart"] = restart;
+    m["cve"] = cve;
+    m["issued"] = issued;
+    m_info[id] = m;
+    emit updateInfoChanged();
+}
+
+void Pk::onDetails(const QVariantMap &d) {
+    const QString id = d.value("package-id").toString();
+    if (id.isEmpty()) return;
+    QVariantMap m = infoFor(m_info, id);
+    // Bevorzugt die Download-Größe; der apt-Backend liefert teils nur „size“ (Paketgröße)
+    const QVariant sz = d.contains("download-size") ? d.value("download-size") : d.value("size");
+    if (sz.isValid()) m["size"] = sz.toULongLong();
+    m_info[id] = m;
+    emit updateInfoChanged();
+}
+
+void Pk::onRequireRestart(uint type, const QString &) {
+    if (type > m_restart) { m_restart = type; emit restartChanged(); }
+}
+
+qlonglong Pk::downloadSize() const {
+    qlonglong sum = 0;
+    for (const QVariant &v : m_info) sum += v.toMap().value("size").toLongLong();
+    return sum;
+}
+
+bool Pk::restartNeeded() const {
+    // 4 = system, 6 = security-system (PkRestartEnum); Debian legt zusätzlich /run/reboot-required an
+    return m_restart == 4 || m_restart == 6 || QFile::exists(QStringLiteral("/run/reboot-required"));
+}
+
+bool Pk::updateDetail(const QString &id) { return start("updatedetail", "GetUpdateDetail", {QStringList{id}}, id); }
+
+bool Pk::reboot() {
+    QDBusInterface login("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", QDBusConnection::systemBus());
+    const QDBusMessage r = login.call("Reboot", true);
+    if (r.type() == QDBusMessage::ErrorMessage) { m_error = r.errorMessage(); emit errorChanged(); return false; }
+    return true;
 }
 
 void Pk::pollProgress() {

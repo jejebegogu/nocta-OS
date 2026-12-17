@@ -30,6 +30,7 @@ Window {
         }
     }
     function say(t) { notice = t; noticeTimer.restart() }
+    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.notice = "" }
     onPageChanged: if (page === 1 && !pk.busy) pk.getUpdates()
 
@@ -128,7 +129,8 @@ Window {
                         Text { text: pk.updates.length ? pk.updates.length + (pk.updates.length === 1 ? " Update verfügbar" : " Updates verfügbar") : (pk.busy ? "Suche nach Updates …" : "Alles ist aktuell"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
                         Text {
                             readonly property int sec: pk.updates.filter(u => u.info === "security").length
-                            text: sec ? sec + " davon Sicherheitsupdates" : "Updates kommen aus den Debian-Paketquellen"
+                            readonly property string size: pk.downloadSize > 0 ? " · etwa " + win.mb(pk.downloadSize) : ""
+                            text: (sec ? sec + " davon Sicherheitsupdates" : "Updates kommen aus den Debian-Paketquellen") + size
                             color: sec ? Theme.colorDanger : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                         }
                     }
@@ -153,10 +155,48 @@ Window {
                     Layout.fillWidth: true; Layout.preferredHeight: 6; radius: 3; color: Theme.colorSurfaceSunken
                     Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: parent.width * Math.max(0.04, pk.percentage / 100) }
                 }
+                Rectangle { // Neustart nötig (nach dem Aktualisieren)
+                    visible: pk.restartNeeded && !pk.busy
+                    Layout.fillWidth: true; Layout.preferredHeight: 56; radius: Theme.radiusLg
+                    color: Theme.colorAccentSubtle; border.width: 1; border.color: Theme.colorEdgeLight
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingMd; spacing: Theme.spacingMd
+                        Text { Layout.fillWidth: true; text: "Neustart erforderlich – erst danach sind alle Updates aktiv."; elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                        Rectangle {
+                            width: rbt.implicitWidth + 32; height: 34; radius: 17
+                            color: rbm.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Text { id: rbt; anchors.centerIn: parent; text: "Jetzt neu starten"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            MouseArea { id: rbm; anchors.fill: parent; hoverEnabled: true; onClicked: pk.reboot() }
+                        }
+                    }
+                }
                 ListView {
                     Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 2
                     model: pk.updates
-                    delegate: PkgRow { required property var modelData; pkg: modelData; showAction: false; width: ListView.view.width }
+                    delegate: Column {
+                        id: ud
+                        required property var modelData
+                        readonly property var info: pk.updateInfo[modelData.id] || ({})
+                        property bool open: false
+                        width: ListView.view.width
+                        readonly property bool loaded: ud.info.changelog !== undefined
+                        PkgRow { pkg: ud.modelData; showAction: false; width: parent.width; detail: ud.info.size ? win.mb(ud.info.size) : ""
+                            notes: true; expanded: ud.open
+                            onToggled: { ud.open = !ud.open; if (ud.open && !ud.loaded && !pk.busy) pk.updateDetail(ud.modelData.id) } }
+                        Text {
+                            visible: ud.open && !ud.loaded
+                            x: 70; bottomPadding: Theme.spacingMd
+                            text: pk.busy && pk.target === ud.modelData.id ? "Änderungen werden geladen …" : "Änderungen konnten nicht geladen werden"
+                            color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                        }
+                        Text { // Änderungsnotiz aus den Paketquellen (debian/changelog)
+                            visible: ud.open && ud.loaded
+                            x: 70; width: parent.width - 90; bottomPadding: Theme.spacingMd
+                            text: (ud.info.changelog || ud.info.text || "Keine Änderungsnotiz in den Paketquellen").split("\n").slice(0, 14).join("\n")
+                            wrapMode: Text.Wrap; color: Theme.colorTextSecondary; font.family: "JetBrains Mono"; font.pixelSize: Theme.fontSizeCaption + 1
+                        }
+                    }
                 }
             }
 

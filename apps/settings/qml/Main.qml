@@ -216,6 +216,18 @@ Window {
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
 
+                // Updates (nocta-update-check in der Sitzung, Einstellung pro Benutzer)
+                NGroup {
+                    title: "Updates"
+                    visible: win.page === 5
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Automatisch nach Updates suchen"; divider: false
+                        subtitle: "Meldet verfügbare Updates als Mitteilung. Installiert wird nur im Store."
+                        NSwitch { checked: win.st.update_check !== false; onToggled: ctl.set("update_check", checked ? "on" : "off") }
+                    }
+                }
+
                 // Energie
                 NGroup {
                     title: "Akku"
