@@ -9,6 +9,10 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 
 ## Windows-Anwendungen (`nocta-pe`, ohne Wine)
 
+**Ausdrücklich kein Ziel:** Anti-Cheat auf Kernel-Ebene (Treiber, die im Windows-Kernel laufen,
+z. B. für Online-Spiele). Entscheidung des Projektinhabers vom 2026-12-17. Programme, die so einen
+Treiber voraussetzen, gelten als nicht unterstützt.
+
 ### Unterstützte Formate
 | Format | Status |
 |---|---|
