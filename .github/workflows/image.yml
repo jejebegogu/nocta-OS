@@ -28,7 +28,7 @@ jobs:
         run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install
       - name: Qt-Apps bauen (Einstellungen, Dateien, Aufgaben, Software-Center)
         run: |
-          for app in settings files tasks store polkit-agent; do
+          for app in settings files tasks store polkit-agent installer; do
             cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
             cmake --build build/$app -j"$(nproc)"
