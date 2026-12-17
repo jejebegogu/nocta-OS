@@ -173,3 +173,16 @@ liefert diese Einstufung nicht, Zähler bleibt 0); keine automatische Installati
 installiert wird nur nach Klick); Btrfs-Snapshot vor dem Update wird erst erwähnt, wenn der
 Kern-Thread `rollback=ok` meldet; Neustart-Hinweis nur mit Container-Daten geprüft, nicht
 nach echtem Kernel-Update im Image.
+
+## KI-INST-001 · Installer-Oberfläche: Umfang und Lücken
+Kann: sechs Schritte (Willkommen, Sprache/Tastatur/Zeitzone, Festplatte mit Belegungsbalken,
+Konto mit Prüfung von Benutzername/Gerätename/Passwort, Überblick mit Löschwarnung und
+Bestätigungsschalter, Fortschritt mit Phasen); Plan geht über stdin an `nocta-install`,
+`check` läuft vor dem Überblick; Fenster lässt sich während der Installation nicht schließen.
+Geprüft im Headless-Compositor durchgeklickt mit dem echten `nocta-install` im Trockenlauf
+(`NOCTA_INSTALL_DRYRUN`, Platten aus Datei) bis „Nocta ist installiert“, Fehlerweg mit
+Testdouble; 6 Qt-Tests (`installer-test`).
+Fehlt noch: echte Installation ist noch nicht in der VM nachgewiesen (Backend, Kern-Thread);
+Live-Modus fehlt; Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
+Oberfläche nur auf Deutsch; keine Verschlüsselung, kein Parallelbetrieb (D-026); Tastaturnamen
+kommen englisch aus XKB.

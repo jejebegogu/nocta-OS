@@ -47,6 +47,7 @@ Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
 
 ## M5 – Image, Installer, Alpha (parallel ab 2027, Alpha Ende 2027)
 mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alpha.
+- [~] Installationsassistent: Backend `nocta-install` + Oberfläche `nocta-installer` (D-026); VM-Nachweis und Live-Modus offen (KI-INST-001)
 
 ## W – Windows-Kompatibilität `nocta-pe` (fortlaufend, Forschungstrack)
 - [x] W1: PE32+-Parser (Header, Sektionen, Importe, Relokationen)
