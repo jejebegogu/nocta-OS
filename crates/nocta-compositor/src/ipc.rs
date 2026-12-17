@@ -127,9 +127,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let Some(path) = req.get("path").and_then(Value::as_str) else {
                 return json!({"ok": false, "error": "path fehlt"});
             };
-            match crate::headless::capture(state)
-                .and_then(|(w, h, px)| crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h)))
-            {
+            let shot = match &state.backend {
+                crate::state::Backend::Drm(_) => crate::drm::capture(state),
+                _ => crate::headless::capture(state),
+            };
+            match shot.and_then(|(w, h, px)| crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h))) {
                 Ok((w, h)) => json!({"ok": true, "path": path, "width": w, "height": h}),
                 Err(e) => json!({"ok": false, "error": e}),
             }

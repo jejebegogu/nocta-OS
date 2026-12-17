@@ -25,7 +25,7 @@ drm_check() {
     comp_pid=$!
     i=0
     while [ $i -lt 30 ] && [ ! -S "$rt/ipc.sock" ]; do sleep 1; i=$((i + 1)); done
-    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test foot sleep 60 >/run/nocta-foot.log 2>&1 &
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test HOME=/root foot -T "nocta@vm: ~" fish -C 'limp bizzkit' >/run/nocta-foot.log 2>&1 &
     foot_pid=$!
     sleep 8
     backend=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null)
@@ -39,6 +39,12 @@ drm_check() {
         tail -n 25 /run/nocta-drm.log | sed 's/^/NOCTA-DRM-LOG: /' > /dev/ttyS0 2>/dev/null
     fi
     echo "$windows" | grep -q '"app_id":"foot"' && msg="$msg drmwin=ok"
+    # Bildschirmfoto aus dem DRM-Pfad: base64 in Stücken über die serielle Konsole (CI setzt es zusammen)
+    if nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-drm.png"}' | grep -q '"ok":true'; then
+        base64 -w 3000 /run/nocta-drm.png | sed 's/^/NOCTA-DRM-PNG:/' > /dev/ttyS0 2>/dev/null
+        log "NOCTA-DRM-PNG-END"
+        msg="$msg drmshot=ok"
+    fi
     kill "$foot_pid" "$comp_pid" "$seatd_pid" 2>/dev/null
 }
 drm_check

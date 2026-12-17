@@ -24,11 +24,16 @@ if [[ "$MODE" == "--test" ]]; then
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q 'NOCTA-BOOT-OK' "$LOG"; then
             grep 'NOCTA-DRM-LOG' "$LOG" || true
+            # Bildschirmfoto aus der VM zusammensetzen (falls vorhanden)
+            if grep -q 'NOCTA-DRM-PNG-END' "$LOG"; then
+                grep -o 'NOCTA-DRM-PNG:[A-Za-z0-9+/=]*' "$LOG" | cut -d: -f2 | tr -d '\n' | base64 -d > "${NOCTA_SHOT:-build/drm-screenshot.png}" \
+                    && echo "Bildschirmfoto: ${NOCTA_SHOT:-build/drm-screenshot.png}"
+            fi
             line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
             echo "$line"
             kill "$PID"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok drm=ok drmwin=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

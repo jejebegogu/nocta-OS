@@ -31,6 +31,13 @@ jobs:
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
         run: image/run-qemu.sh build/nocta.img --test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drm-screenshot
+          path: build/drm-screenshot.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Image komprimieren
         run: zstd -T0 -10 build/nocta.img -o build/nocta.img.zst
       - uses: actions/upload-artifact@v4
