@@ -164,6 +164,14 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             state.toggle_launcher();
             json!({"ok": true})
         }
+        // Shell-Fläche umschalten, z. B. {"cmd":"toggle","name":"nocta-control"}
+        Some("toggle") => match req.get("name").and_then(Value::as_str) {
+            Some(n) if matches!(n, "nocta-launcher" | "nocta-control" | "nocta-notifications") => {
+                state.toggle_shell(n);
+                json!({"ok": true})
+            }
+            _ => json!({"ok": false, "error": "unbekannte Shell-Fläche"}),
+        },
         Some("restore") => json!({"ok": state.restore_minimized()}),
         Some("quit") => {
             state.loop_signal.stop();

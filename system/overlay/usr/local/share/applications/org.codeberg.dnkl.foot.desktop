@@ -1,0 +1,14 @@
+# Nocta: foot erscheint in Dock und Launcher als „Terminal“ mit Nocta-Icon.
+# Liegt in /usr/local/share und hat damit Vorrang vor /usr/share/applications.
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[de]=Terminal
+GenericName=Terminal
+Comment=Befehle eingeben (fish)
+Icon=nocta-terminal
+Exec=foot
+StartupWMClass=foot
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;konsole;console;kommandozeile;cli;fish;foot;

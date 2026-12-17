@@ -68,7 +68,8 @@ Fließtext `regular`, Buttons `medium`. Keine Versalien-Überschriften.
 ## Icons
 Eigenes Icon-Set „Nocta Glyphs“: 1,5-px-Strich, 16/20/24-px-Raster, runde Linienenden.
 App-Icons: abgerundetes Quadrat (Radius 22 % der Kantenlänge) mit dezentem Verlauf.
-Bis das eigene Set existiert, dient ein frei lizenziertes Set als Übergang – dokumentiert in
+Erstes eigenes App-Icon: `nocta-terminal` (Theme `Nocta`, erbt von hicolor; foot heißt in Dock und
+Launcher „Terminal“). Bis das eigene Set existiert, dient ein frei lizenziertes Set als Übergang – dokumentiert in
 KNOWN_ISSUES, nicht als „fertig“ markiert.
 
 ## Bewegung

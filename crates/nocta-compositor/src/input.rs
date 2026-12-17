@@ -298,16 +298,21 @@ impl Nocta {
 }
 
 impl Nocta {
-    /// Launcher umschalten: offen → schließen, sonst `nocta-launcher` starten (aus PATH oder
-    /// neben der Compositor-Binärdatei).
+    /// Launcher umschalten (Super+Leertaste).
     pub fn toggle_launcher(&mut self) {
-        if self.close_layer("nocta-launcher") {
+        self.toggle_shell("nocta-launcher");
+    }
+
+    /// Shell-Fläche umschalten: offen → schließen, sonst das gleichnamige Programm starten
+    /// (neben der Compositor-Binärdatei oder aus PATH). Namensraum = Programmname.
+    pub fn toggle_shell(&mut self, name: &str) {
+        if self.close_layer(name) {
             return;
         }
-        let sibling = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("nocta-launcher"))).filter(|p| p.exists());
-        let prog = sibling.map(|p| p.into_os_string()).unwrap_or_else(|| "nocta-launcher".into());
+        let sibling = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.exists());
+        let prog = sibling.map(|p| p.into_os_string()).unwrap_or_else(|| name.into());
         if let Err(e) = std::process::Command::new(&prog).spawn() {
-            tracing::warn!("Launcher konnte nicht gestartet werden: {e}");
+            tracing::warn!("{name} konnte nicht gestartet werden: {e}");
         }
     }
 }

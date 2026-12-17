@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Nocta
+Comment=Nocta Glyphs – eigene App-Icons im Glas-Stil (DESIGN.md „Icons“)
+Inherits=hicolor
+Directories=scalable/apps
+
+[scalable/apps]
+Size=256
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Applications
