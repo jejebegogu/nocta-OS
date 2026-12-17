@@ -232,11 +232,7 @@ impl Nocta {
                     // Knöpfe lösen beim Drücken aus; der Klick geht nicht an den Client.
                     self.focus_window(&window, serial);
                     match b {
-                        crate::chrome::Button::Close => {
-                            if let Some(t) = window.toplevel() {
-                                t.send_close();
-                            }
-                        }
+                        crate::chrome::Button::Close => self.request_close(&window),
                         crate::chrome::Button::Maximize => {
                             let max = decorations::is_maximized(&window);
                             self.set_maximized(&window, !max);
@@ -304,11 +300,7 @@ impl Nocta {
             return;
         };
         match a {
-            Action::CloseWindow => {
-                if let Some(t) = window.toplevel() {
-                    t.send_close();
-                }
-            }
+            Action::CloseWindow => self.request_close(&window),
             Action::ToggleMaximize => {
                 let max = window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)));
                 self.set_maximized(&window, !max);

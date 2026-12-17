@@ -124,7 +124,8 @@ GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der 
 anderer Benutzer kann sie nicht beenden (keine Rechteerhöhung über polkit).
 
 ## KI-COMP-010 · Fenster-Animationen: Lücken
-Schließen ist nicht animiert (die Fläche ist beim Zerstören schon weg; bräuchte ein Standbild vor
-dem Unmap). Der Genie-Effekt braucht einen Renderer mit Offscreen-Ziel (GLES, Pixman); sonst fällt
+Schließen ist nur animiert, wenn Nocta es auslöst (Schließen-Knopf, Super+Q): Dann entsteht vor
+dem `close` ein Standbild. Beendet sich eine App selbst (Strg+Q in der App), ist ihre Fläche beim
+Zerstören schon weg und das Fenster verschwindet ohne Animation. Der Genie-Effekt braucht einen Renderer mit Offscreen-Ziel (GLES, Pixman); sonst fällt
 er auf einfaches Schrumpfen zurück. Bei mehreren Ausgängen entsteht das Standbild nur auf dem
 ersten, der das Fenster zeichnet.

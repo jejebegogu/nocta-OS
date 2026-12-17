@@ -67,6 +67,10 @@ pub struct WindowData {
     /// Standbild des Fensters für den Genie-Effekt: Pixel und Rechteck (global, logisch).
     /// Wird beim ersten Bild einer Minimier-/Zurückhol-Animation aufgenommen.
     pub genie: RefCell<Option<(MemoryRenderBuffer, Rectangle<f64, Logical>)>>,
+    /// Schließen angefordert: beim nächsten Bild Standbild aufnehmen, dann `close` senden
+    pub close_pending: Cell<bool>,
+    /// Wann das Schließen-Standbild entstand (lehnt die App ab, wird es danach verworfen)
+    pub close_snap_at: Cell<Option<std::time::Instant>>,
 }
 
 impl WindowData {
@@ -75,6 +79,8 @@ impl WindowData {
             placed: Cell::new(false),
             anim: Default::default(),
             genie: RefCell::new(None),
+            close_pending: Cell::new(false),
+            close_snap_at: Cell::new(None),
             restore: Cell::new(None),
             hover: Cell::new(None),
             glass: RefCell::new(None),

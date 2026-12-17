@@ -255,9 +255,33 @@ impl Nocta {
         self.needs_redraw = true;
     }
 
+    /// Fenster schließen lassen: Erst nimmt das nächste Bild ein Standbild für die
+    /// Schließen-Animation auf (render.rs), dann geht `close` an den Client.
+    pub fn request_close(&mut self, window: &Window) {
+        crate::decorations::WindowData::get(window).close_pending.set(true);
+        self.needs_redraw = true;
+    }
+
     /// Nach jedem Bild: fertige Animationen abräumen; solange etwas läuft, weiter zeichnen.
     pub fn tick_animations(&mut self) {
         let now = std::time::Instant::now();
+        // Schließen, das kein Bild abbekommen hat (z. B. auf keinem Ausgang sichtbar): jetzt senden
+        for w in self.space.elements() {
+            let d = crate::decorations::WindowData::get(w);
+            if d.close_pending.replace(false) {
+                if let Some(t) = w.toplevel() {
+                    t.send_close();
+                }
+            }
+            // Fenster lebt nach 2 s noch (z. B. „Änderungen speichern?“): Standbild verwerfen
+            if d.close_snap_at.get().is_some_and(|t| now.duration_since(t).as_secs_f32() > 2.0) {
+                d.close_snap_at.set(None);
+                if d.anim.get().is_none() {
+                    *d.genie.borrow_mut() = None;
+                }
+            }
+        }
+
         let before = self.leaving.len();
         self.leaving.retain(|(w, _, a)| {
             let keep = !a.done(now);

@@ -102,13 +102,12 @@ where
     Some((buf, rect))
 }
 
-/// Genie-Streifen aus einem Standbild (anim::genie_strips), oberstes zuerst.
-fn genie_elements<R>(
+/// Elemente aus einem Standbild: Genie-Streifen oder ein ausblendendes Bild (Schließen).
+fn snap_elements<R>(
     renderer: &mut R,
     buf: &MemoryRenderBuffer,
     rect: Rectangle<f64, smithay::utils::Logical>,
-    p: f64,
-    target: smithay::utils::Point<f64, smithay::utils::Logical>,
+    anim: crate::anim::SnapAnim,
     out_loc: smithay::utils::Point<i32, smithay::utils::Logical>,
     scale: f64,
 ) -> Vec<NoctaElement<R>>
@@ -116,6 +115,25 @@ where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
+    let (p, target) = match anim {
+        crate::anim::SnapAnim::Genie(p, target) => (p, target),
+        crate::anim::SnapAnim::Fade { alpha, scale: s, dy } => {
+            let (w, h) = (rect.size.w * s, rect.size.h * s);
+            let x = rect.loc.x + (rect.size.w - w) / 2.0 - out_loc.x as f64;
+            let y = rect.loc.y + (rect.size.h - h) / 2.0 + dy - out_loc.y as f64;
+            return MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                ((x * scale).round(), (y * scale).round()),
+                buf,
+                Some(alpha.clamp(0.0, 1.0)),
+                None,
+                Some((w.round() as i32, h.round() as i32).into()),
+                Kind::Unspecified,
+            )
+            .map(|e| vec![NoctaElement::Memory(e)])
+            .unwrap_or_default();
+        }
+    };
     // Pufferpixel = physische Pixel; Quellrechteck in Pufferkoordinaten (Pufferskala 1)
     let (bw, bh) = (rect.size.w * scale, rect.size.h * scale);
     // Letztes Stück blendet leicht aus, damit der Rest im Symbol nicht hart abreißt
@@ -339,7 +357,7 @@ where
     }
     let now = std::time::Instant::now();
     // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
-    type Genie = Option<(f64, smithay::utils::Point<f64, smithay::utils::Logical>)>;
+    type Genie = Option<crate::anim::SnapAnim>;
     let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Genie)> = Vec::new();
     for window in state.space.elements() {
         let Some(loc) = state.space.element_location(window) else { continue };
@@ -348,10 +366,10 @@ where
         }
         let a = decorations::WindowData::get(window).anim.get();
         let x = a.map(|a| a.xform(decorations::visual_rect(window, loc), now)).unwrap_or(Xform::identity());
-        windows.push((window.clone(), loc, x, a.and_then(|a| a.genie(now))));
+        windows.push((window.clone(), loc, x, a.and_then(|a| a.snap(now))));
     }
     for (window, loc, a) in &state.leaving {
-        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now), a.genie(now)));
+        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now), a.snap(now)));
     }
     for (window, loc, xf, genie) in &windows {
         let (window, loc) = (window, *loc);
@@ -359,12 +377,21 @@ where
             continue;
         };
         // Genie mit vorhandenem Standbild: nur noch Streifen zeichnen
-        if let Some((p, target)) = genie {
+        if let Some(sa) = genie {
             if let Some((buf, rect)) = decorations::WindowData::get(window).genie.borrow().as_ref() {
-                let strips = genie_elements(renderer, buf, *rect, *p, *target, out_geo.loc, scale);
+                let strips = snap_elements(renderer, buf, *rect, *sa, out_geo.loc, scale);
                 acc.splice(0..0, strips);
                 continue;
             }
+        }
+        // Zwischen „close“ und dem Zerstören nimmt mancher Client seinen Puffer schon weg:
+        // dann das Standbild stehen lassen statt eines leeren Bilds
+        if genie.is_none() && window.geometry().size.w <= 0 {
+            if let Some((buf, rect)) = decorations::WindowData::get(window).genie.borrow().as_ref() {
+                let still = crate::anim::SnapAnim::Fade { alpha: 1.0, scale: 1.0, dy: 0.0 };
+                acc.splice(0..0, snap_elements(renderer, buf, *rect, still, out_geo.loc, scale));
+            }
+            continue;
         }
         let surface = toplevel.wl_surface();
         let active = focused.as_ref() == Some(surface);
@@ -415,10 +442,10 @@ where
             group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
         }
         decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
-        if let Some((p, target)) = genie {
+        if let Some(sa) = genie {
             // Erstes Bild der Animation: Fenster (mit Schatten und Glas) einmal abfotografieren
             if let Some((buf, rect)) = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale) {
-                acc.splice(0..0, genie_elements(renderer, &buf, rect, *p, *target, out_geo.loc, scale));
+                acc.splice(0..0, snap_elements(renderer, &buf, rect, *sa, out_geo.loc, scale));
                 *decorations::WindowData::get(window).genie.borrow_mut() = Some((buf, rect));
                 continue;
             }
@@ -431,6 +458,13 @@ where
                 acc.splice(0..0, apply_xform(group, &rel, scale));
             }
             continue;
+        }
+        let data = decorations::WindowData::get(window);
+        if data.close_pending.replace(false) {
+            // Standbild für die Schließen-Animation, danach erst den Client bitten zu schließen
+            *data.genie.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
+            data.close_snap_at.set(Some(std::time::Instant::now()));
+            toplevel.send_close();
         }
         let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
         acc.splice(0..0, apply_xform(group, &rel, scale));

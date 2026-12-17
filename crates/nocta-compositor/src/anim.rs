@@ -20,6 +20,8 @@ pub enum Kind {
     Restore {
         from: Point<f64, Logical>,
     },
+    /// Fenster wurde geschlossen: Standbild schrumpft leicht und blendet aus
+    Close,
     /// Von altem zu neuem Rechteck (Maximieren, Wiederherstellen)
     Resize {
         from: Rectangle<f64, Logical>,
@@ -70,6 +72,7 @@ impl WinAnim {
             Kind::Minimize { .. } => m.close + 230,
             Kind::Restore { .. } => m.open + 120,
             Kind::Open | Kind::Resize { .. } => m.open,
+            Kind::Close => m.close,
         };
         WinAnim { kind, start: Instant::now(), dur: Duration::from_millis(ms as u64).mul_f32(slowdown()) }
     }
@@ -119,6 +122,7 @@ impl WinAnim {
                     offset: Point::from(((from.x - center.x) * (1.0 - e), (from.y - center.y) * (1.0 - e))),
                 }
             }
+            Kind::Close => Xform { alpha: 1.0 - t, ..Xform::identity() },
             Kind::Resize { from, to: _ } => {
                 // Inhalt hat (bald) die neue Größe `rect`; zeigen wir ihn so verzerrt, dass er das
                 // Zwischenrechteck füllt.
@@ -138,14 +142,26 @@ impl WinAnim {
     }
 }
 
-/// Fortschritt des Genie-Effekts (0 = Fenster, 1 = ganz im Dock) oder `None`, wenn diese
-/// Animation keiner ist.
+/// Animationen, die mit einem Standbild des Fensters arbeiten (render.rs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SnapAnim {
+    /// Genie-Fortschritt (0 = Fenster, 1 = ganz im Dock) und Ziel
+    Genie(f64, Point<f64, Logical>),
+    /// Schließen: Deckkraft, Skalierung um die Mitte, Verschiebung nach unten
+    Fade { alpha: f32, scale: f64, dy: f64 },
+}
+
 impl WinAnim {
-    pub fn genie(&self, now: Instant) -> Option<(f64, Point<f64, Logical>)> {
-        let t = self.t(now) as f64;
+    pub fn snap(&self, now: Instant) -> Option<SnapAnim> {
+        let t = self.t(now);
+        let m = &tokens().motion;
         match self.kind {
-            Kind::Minimize { target } => Some((t, target)),
-            Kind::Restore { from } => Some((1.0 - t, from)),
+            Kind::Minimize { target } => Some(SnapAnim::Genie(t as f64, target)),
+            Kind::Restore { from } => Some(SnapAnim::Genie(1.0 - t as f64, from)),
+            Kind::Close => {
+                let e = ease(m.ease_out, t) as f64;
+                Some(SnapAnim::Fade { alpha: 1.0 - ease(m.ease_out, t), scale: 1.0 - 0.07 * e, dy: 8.0 * e })
+            }
             _ => None,
         }
     }
