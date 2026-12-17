@@ -93,6 +93,7 @@ impl XdgShellHandler for Nocta {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
             self.space.unmap_elem(&w);
         }
+        self.minimized.retain(|(w, _)| w.toplevel().is_none_or(|t| t.wl_surface() != surface.wl_surface()));
         // Fokus an das oberste verbleibende Fenster geben.
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus_window(&top, smithay::utils::SERIAL_COUNTER.next_serial());
@@ -159,6 +160,12 @@ impl XdgShellHandler for Nocta {
     fn maximize_request(&mut self, surface: ToplevelSurface) {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
             self.set_maximized(&w, true);
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.minimize_window(&w);
         }
     }
 

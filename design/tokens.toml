@@ -38,10 +38,10 @@ state-pressed     = "#0000002E"
 state-selected    = "#5EE8D233"
 focus-ring        = "#9CF5E6"
 # Tiefe (DESIGN.md „Tiefe statt Fläche“)
-edge-light        = "#FFFFFF61" # glass-edge: Lichtkante oben-links / unten-rechts (38 %)
+edge-light        = "#FFFFFF47" # glass-edge: Lichtkante oben-links / unten-rechts (28 %)
 edge-light-soft   = "#FFFFFF1F" # linke Innenkante (12 %)
 edge-dark         = "#0000004D" # dunkle Unterkante des Glaskörpers (30 %)
-belly             = "#00000073" # dunkler „Bauch“ unten im Glas (45 %)
+belly             = "#00000040" # dunkler „Bauch“ unten im Glas (25 %)
 sheen             = "#FFFFFF33" # glass-sheen: Glanzlicht (20 %)
 # Leuchtflecken des Hintergrunds (nur Licht, nie Text oder Flächen)
 glow-lagoon       = "#2A9D8F"
@@ -49,11 +49,11 @@ glow-coral        = "#C4644D"
 glow-sun          = "#B8963A"
 
 [radius]
-xs = 6
-sm = 10   # Felder, kleine Kacheln
-md = 16   # Tooltips, Menüs
-lg = 22   # Fenster
-xl = 28   # Karten, Leisten, Dock – das typische weiche Glas
+xs = 4
+sm = 8    # Felder, kleine Kacheln
+md = 10   # Tooltips, Menüs, Buttons
+lg = 14   # Fenster
+xl = 22   # Karten, Leisten, Dock – das typische weiche Glas
 full = 9999   # Pill: alles Klickbare
 
 [spacing]   # 4-px-Raster
@@ -82,11 +82,11 @@ line-height     = 1.4
 
 [shadow]
 # offset-y, blur, spread (optional), Farbe – Tiefe = Glaskörper + Ebene (Glasshaus)
-window-contact      = { y = 4,  blur = 8,  color = "#00000052" }
-window-active       = { y = 18, blur = 40, color = "#0000006B" }
-window-active-far   = { y = 44, blur = 80, spread = -20, color = "#00000080" }
-window-inactive     = { y = 10, blur = 24, color = "#00000059" }
-window-inactive-far = { y = 24, blur = 48, spread = -12, color = "#00000066" }
+window-contact      = { y = 1,  blur = 3,  color = "#00000047" }
+window-active       = { y = 12, blur = 32, color = "#00000047" }
+window-active-far   = { y = 32, blur = 64, spread = -16, color = "#00000052" }
+window-inactive     = { y = 6,  blur = 18, color = "#0000003D" }
+window-inactive-far = { y = 18, blur = 40, spread = -12, color = "#00000047" }
 popover             = { y = 18, blur = 40, color = "#0000006B" }
 
 [blur]
@@ -109,10 +109,10 @@ spring-stiffness = 380.0
 spring-damping   = 32.0
 
 [window]
-titlebar-height = 40
+titlebar-height = 32
 border-width    = 1
-control-width   = 34   # Segment eines Knopfs in der Steuerkapsel (rechts)
-control-height  = 26   # Höhe der Steuerkapsel
+control-width   = 26   # Segment eines Knopfs in der Steuerkapsel (rechts)
+control-height  = 20   # Höhe der Steuerkapsel
 glass-tint      = 1.0  # Faktor auf die Deckkraft von surface/surface-raised über dem Blur
 resize-margin   = 6
 

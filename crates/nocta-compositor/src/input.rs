@@ -3,6 +3,7 @@
 //! Tastenkürzel (Super = Logo-Taste):
 //! - Super+Q: Fenster schließen
 //! - Super+↑: Maximieren umschalten
+//! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
@@ -19,6 +20,8 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 enum Action {
     CloseWindow,
     ToggleMaximize,
+    Minimize,
+    Restore,
 }
 
 impl Nocta {
@@ -39,6 +42,9 @@ impl Nocta {
                             match handle.modified_sym().raw() {
                                 keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                                 keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
+                                keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
+                                keysyms::KEY_m if mods.shift => return FilterResult::Intercept(Action::Restore),
+                                keysyms::KEY_m => return FilterResult::Intercept(Action::Minimize),
                                 _ => {}
                             }
                         }
@@ -186,6 +192,7 @@ impl Nocta {
                             let max = decorations::is_maximized(&window);
                             self.set_maximized(&window, !max);
                         }
+                        crate::chrome::Button::Minimize => self.minimize_window(&window),
                     }
                     return;
                 }
@@ -218,6 +225,10 @@ impl Nocta {
     }
 
     fn run_action(&mut self, a: Action) {
+        if let Action::Restore = a {
+            self.restore_minimized();
+            return;
+        }
         let Some(window) = self.focused_window() else {
             return;
         };
@@ -231,6 +242,8 @@ impl Nocta {
                 let max = window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)));
                 self.set_maximized(&window, !max);
             }
+            Action::Minimize => self.minimize_window(&window),
+            Action::Restore => {}
         }
     }
 }

@@ -15,19 +15,28 @@ use tiny_skia::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
+    Minimize,
     Maximize,
     Close,
 }
 
 /// Geometrie der Steuerkapsel rechts in der Titelleiste: (Knopf, x0, x1) je Segment sowie y0, y1.
-pub fn capsule(w: i32) -> ([(Button, f32, f32); 2], f32, f32) {
+pub fn capsule(w: i32) -> ([(Button, f32, f32); 3], f32, f32) {
     let t = tokens();
     let h = t.window.titlebar_height as f32;
     let cw = t.window.control_width as f32;
     let ch = t.window.control_height as f32;
     let right = w as f32 - t.spacing("sm") as f32;
     let y0 = (h - ch) / 2.0;
-    ([(Button::Maximize, right - 2.0 * cw, right - cw), (Button::Close, right - cw, right)], y0, y0 + ch)
+    (
+        [
+            (Button::Minimize, right - 3.0 * cw, right - 2.0 * cw),
+            (Button::Maximize, right - 2.0 * cw, right - cw),
+            (Button::Close, right - cw, right),
+        ],
+        y0,
+        y0 + ch,
+    )
 }
 
 /// Welcher Knopf liegt an Position (x, y) relativ zur Titelleiste? Vertikal wird die ganze
@@ -257,6 +266,23 @@ fn fill_backdrop(pm: &mut Pixmap, shape: &Path, backdrop: Option<&[u8]>) {
     pm.draw_pixmap(0, 0, glass.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), Some(&mask));
 }
 
+/// Feine Mattglas-Körnung: macht das Glas auch über glattem Grund als Material sichtbar.
+/// Deterministisch (gleiches Bild bei gleicher Eingabe), Stärke in 8-Bit-Stufen.
+fn grain(pm: &mut Pixmap, strength: f32) {
+    let w = pm.width() as usize;
+    for (i, p) in pm.pixels_mut().iter_mut().enumerate() {
+        if p.alpha() != 255 {
+            continue;
+        }
+        let (x, y) = ((i % w) as u32, (i / w) as u32);
+        let mut h = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263);
+        h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+        let n = (((h ^ (h >> 16)) & 0xff) as f32 / 255.0 - 0.5) * 2.0 * strength;
+        let f = |c: u8| (c as f32 + n).round().clamp(0.0, 255.0) as u8;
+        *p = tiny_skia::PremultipliedColorU8::from_rgba(f(p.red()), f(p.green()), f(p.blue()), 255).unwrap_or(*p);
+    }
+}
+
 /// Glastönung: `surface` (Körper) bzw. `surface-raised` (aktive Titelleiste) über dem Blur.
 fn glass_fill(raised: bool) -> Color {
     let t = tokens();
@@ -279,6 +305,7 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     // 1. Glas: Szene dahinter (weichgezeichnet, gesättigt) + Tönung
     fill_backdrop(&mut pm, &shape, backdrop);
     pm.fill_path(&shape, &paint(glass_fill(key.active)), FillRule::Winding, Transform::identity(), None);
+    grain(&mut pm, 3.0);
     // 2. Glanzlicht oben links (glass-sheen, radial) – Licht fällt von links oben ins Glas
     let mut sheen_mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
     sheen_mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
@@ -309,13 +336,13 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
 
     // 5. Steuerkapsel: Pill aus dichterem Glas mit Glaskörper (Oberkante hell, Bauch dunkel)
     let (segs, cy0, cy1) = capsule(w);
-    let (kx0, kx1) = (segs[0].1, segs[1].2);
+    let (kx0, kx1) = (segs[0].1, segs[2].2);
     let ch = cy1 - cy0;
     let kr = ch / 2.0;
     if let Some(cap) = rounded_rect(kx0, cy0, kx1 - kx0, ch, [kr; 4]) {
         // Ebene 1: kurzer Schatten darunter
-        if let Some(sh) = rounded_rect(kx0, cy0 + 1.5, kx1 - kx0, ch, [kr; 4]) {
-            pm.fill_path(&sh, &paint(with_alpha(Color { r: 0, g: 0, b: 0, a: 255 }, 0.28)), FillRule::Winding, Transform::identity(), None);
+        if let Some(sh) = rounded_rect(kx0, cy0 + 1.0, kx1 - kx0, ch, [kr; 4]) {
+            pm.fill_path(&sh, &paint(with_alpha(Color { r: 0, g: 0, b: 0, a: 255 }, 0.14)), FillRule::Winding, Transform::identity(), None);
         }
         pm.fill_path(&cap, &paint(with_alpha(t.color("surface-raised"), 1.0)), FillRule::Winding, Transform::identity(), None);
         pm.fill_path(
@@ -328,21 +355,16 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
         for (b, x0, x1) in segs {
             if key.hover == Some(b) {
                 let rr = match b {
-                    Button::Maximize => [kr, 0.0, 0.0, kr],
+                    Button::Minimize => [kr, 0.0, 0.0, kr],
+                    Button::Maximize => [0.0; 4],
                     Button::Close => [0.0, kr, kr, 0.0],
                 };
-                let base = match b {
-                    Button::Close => t.color("danger"),
-                    Button::Maximize => t.color("accent"),
-                };
                 if let Some(seg) = rounded_rect(x0, cy0, x1 - x0, ch, rr) {
-                    pm.fill_path(
-                        &seg,
-                        &vgradient(cy0, cy1, lighten(base, 0.18), darken(base, 0.08)),
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    let p = match b {
+                        Button::Close => vgradient(cy0, cy1, lighten(t.color("danger"), 0.18), darken(t.color("danger"), 0.08)),
+                        _ => paint(t.color("state-hover")),
+                    };
+                    pm.fill_path(&seg, &p, FillRule::Winding, Transform::identity(), None);
                 }
             }
         }
@@ -358,26 +380,27 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
                 None,
             );
         }
-        let mid = segs[0].2.round();
-        let (gy, gh) = ((cy0 + 6.0).round(), (ch - 12.0).round());
-        if let Some(a) = tiny_skia::Rect::from_xywh(mid, gy, 1.0, gh) {
-            if key.hover.is_none() {
-                pm.fill_rect(a, &paint(t.color("border")), Transform::identity(), None);
+        let (gy, gh) = ((cy0 + 5.0).round(), (ch - 10.0).round());
+        for i in 0..2 {
+            let mid = segs[i].2.round();
+            let next_hover = key.hover == Some(segs[i].0) || key.hover == Some(segs[i + 1].0);
+            if let (Some(a), false) = (tiny_skia::Rect::from_xywh(mid, gy, 1.0, gh), next_hover) {
+                pm.fill_rect(a, &paint(t.color("divider")), Transform::identity(), None);
             }
         }
         // Symbole: immer sichtbar; auf farbigem Hover in on-Farbe
         let mut sym = Stroke::default();
-        sym.width = 1.75;
+        sym.width = 1.4;
         sym.line_cap = tiny_skia::LineCap::Round;
         sym.line_join = tiny_skia::LineJoin::Round;
         for (b, x0, x1) in segs {
             let (cx, cy) = ((x0 + x1) / 2.0, (cy0 + cy1) / 2.0);
-            let s = 4.0;
+            let s = 3.0;
             let color = match (key.hover == Some(b), b) {
                 (true, Button::Close) => t.color("text-on-danger"),
-                (true, Button::Maximize) => t.color("text-on-accent"),
-                _ if key.active => t.color("text-primary"),
-                _ => t.color("text-secondary"),
+                (true, _) => t.color("text-primary"),
+                _ if key.active => t.color("text-secondary"),
+                _ => t.color("text-tertiary"),
             };
             let mut pb = PathBuilder::new();
             match b {
@@ -387,21 +410,24 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
                     pb.move_to(cx + s, cy - s);
                     pb.line_to(cx - s, cy + s);
                 }
+                Button::Minimize => {
+                    pb.move_to(cx - s - 0.5, cy + 0.5);
+                    pb.line_to(cx + s + 0.5, cy + 0.5);
+                }
                 Button::Maximize if key.maximized => {
-                    pb.move_to(cx - s, cy - 1.0);
-                    pb.line_to(cx - 1.0, cy - 1.0);
-                    pb.line_to(cx - 1.0, cy - s);
-                    pb.move_to(cx + s, cy + 1.0);
-                    pb.line_to(cx + 1.0, cy + 1.0);
-                    pb.line_to(cx + 1.0, cy + s);
+                    // „Wiederherstellen“: zwei versetzte, gerundete Quadrate
+                    if let Some(p) = rounded_rect(cx - s, cy - s + 2.0, 2.0 * s - 2.0, 2.0 * s - 2.0, [1.5; 4]) {
+                        pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
+                    }
+                    pb.move_to(cx - s + 2.0, cy - s);
+                    pb.line_to(cx + s, cy - s);
+                    pb.line_to(cx + s, cy + s - 2.0);
                 }
                 Button::Maximize => {
-                    pb.move_to(cx - s, cy - 1.0);
-                    pb.line_to(cx - s, cy - s);
-                    pb.line_to(cx - 1.0, cy - s);
-                    pb.move_to(cx + s, cy + 1.0);
-                    pb.line_to(cx + s, cy + s);
-                    pb.line_to(cx + 1.0, cy + s);
+                    // „Maximieren“: ein gerundetes Quadrat
+                    if let Some(p) = rounded_rect(cx - s, cy - s, 2.0 * s, 2.0 * s, [1.5; 4]) {
+                        pm.stroke_path(&p, &paint(color), &sym, Transform::identity(), None);
+                    }
                 }
             }
             if let Some(p) = pb.finish() {
@@ -411,16 +437,16 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     }
 
     // 6. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt
-    let pad = t.spacing("lg") as f32 + 2.0;
+    let pad = t.spacing("md") as f32 + 2.0;
     let mut x0 = pad;
     if key.active {
-        let (dx, dy, dr) = (pad + 4.0, hf / 2.0, 4.0);
+        let (dx, dy, dr) = (pad + 3.0, hf / 2.0, 3.0);
         let mut glow = PathBuilder::new();
-        glow.push_circle(dx, dy, dr + 6.0);
+        glow.push_circle(dx, dy, dr + 4.0);
         if let Some(g) = glow.finish() {
             pm.fill_path(
                 &g,
-                &radial(dx, dy, dr + 6.0, with_alpha(t.color("accent"), 0.55)),
+                &radial(dx, dy, dr + 4.0, with_alpha(t.color("accent"), 0.55)),
                 FillRule::Winding,
                 Transform::identity(),
                 None,
@@ -437,11 +463,11 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
                 None,
             );
         }
-        x0 += 16.0;
+        x0 += 13.0;
     }
     let x1 = kx0 - t.spacing("md") as f32;
     let color = if key.active { t.color("text-primary") } else { t.color("text-secondary") };
-    draw_text(&mut pm, &key.title, t.typography.size_body as f32 + 0.5, x0, x1, hf / 2.0, color, false);
+    draw_text(&mut pm, &key.title, t.typography.size_body as f32, x0, x1, hf / 2.0, color, false);
     to_argb8888(&pm)
 }
 
@@ -458,8 +484,9 @@ pub fn body(w: i32, h: i32, maximized: bool, backdrop: Option<&[u8]>) -> Vec<u8>
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [0.0, 0.0, r, r]) else { return to_argb8888(&pm) };
     fill_backdrop(&mut pm, &shape, backdrop);
     pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
+    grain(&mut pm, 3.0);
     // Bauch: inset 0 -14px 24px -12px belly
-    let belly = 26.0f32.min(hf);
+    let belly = 14.0f32.min(hf);
     pm.fill_path(
         &shape,
         &vgradient(hf - belly, hf, with_alpha(t.color("belly"), 0.0), t.color("belly")),
@@ -719,7 +746,7 @@ mod tests {
     fn hover_close_turns_danger() {
         let h = tokens().window.titlebar_height as i32;
         let (segs, _, _) = capsule(400);
-        let cx = ((segs[1].1 + segs[1].2) / 2.0) as i32 + 6;
+        let cx = ((segs[2].1 + segs[2].2) / 2.0) as i32 + 6;
         let mut k = key(400, "", true, false);
         let plain = titlebar(&k, None);
         k.hover = Some(Button::Close);
@@ -765,10 +792,11 @@ mod tests {
         let (segs, _, _) = capsule(500);
         let h = tokens().window.titlebar_height as f64;
         let mid = |i: usize| ((segs[i].1 + segs[i].2) / 2.0) as f64;
-        assert_eq!(button_at(500, mid(1), h / 2.0), Some(Button::Close));
-        assert_eq!(button_at(500, mid(0), 2.0), Some(Button::Maximize));
+        assert_eq!(button_at(500, mid(2), h / 2.0), Some(Button::Close));
+        assert_eq!(button_at(500, mid(0), h / 2.0), Some(Button::Minimize));
+        assert_eq!(button_at(500, mid(1), 2.0), Some(Button::Maximize));
         assert_eq!(button_at(500, 20.0, h / 2.0), None);
-        assert_eq!(button_at(500, mid(1), h + 1.0), None);
+        assert_eq!(button_at(500, mid(2), h + 1.0), None);
     }
 
     #[test]

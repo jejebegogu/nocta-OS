@@ -408,13 +408,13 @@ fn left_edge_resize_keeps_right_edge_fixed() {
 
 /// Mittelpunkt eines Titelleisten-Knopfs (Index 0 = Maximieren, 1 = Schließen) in Space-Koordinaten.
 fn button_pos(win: &serde_json::Value, idx: usize) -> (f64, f64) {
+    // Steuerkapsel rechts: [Minimieren | Maximieren | Schließen], je control-width breit
     let t = nocta_design::tokens();
     let (x, y) = xy(win);
     let w = win["width"].as_f64().unwrap();
-    // Steuerkapsel rechts: [Maximieren | Schließen], je control-width breit, Abstand spacing.sm
     let cw = t.window.control_width as f64;
     let right = w - t.spacing("sm") as f64;
-    let cx = if idx == 1 { right - cw / 2.0 } else { right - 1.5 * cw };
+    let cx = right - (3 - idx) as f64 * cw + cw / 2.0;
     let h = t.window.titlebar_height as f64;
     (x as f64 + cx, y as f64 - h + h / 2.0)
 }
@@ -423,7 +423,7 @@ fn button_pos(win: &serde_json::Value, idx: usize) -> (f64, f64) {
 fn close_button_asks_client_to_close() {
     let c = start("closebtn");
     let (conn, mut q, mut st, _t) = open_window(&c.runtime, &c.socket, "Schließ", 0xFF222222);
-    let (bx, by) = button_pos(&window_by_title(&c, "Schließ"), 1);
+    let (bx, by) = button_pos(&window_by_title(&c, "Schließ"), 2);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     roundtrip_until(&conn, &mut q, &mut st, |s| s.closed);
@@ -433,7 +433,7 @@ fn close_button_asks_client_to_close() {
 fn maximize_button_toggles_maximized() {
     let c = start("maxbtn");
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Max", 0xFF333333);
-    let (bx, by) = button_pos(&window_by_title(&c, "Max"), 0);
+    let (bx, by) = button_pos(&window_by_title(&c, "Max"), 1);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     let tb = nocta_design::tokens().window.titlebar_height as i32;
@@ -443,10 +443,37 @@ fn maximize_button_toggles_maximized() {
     assert_eq!(m["maximized"], true);
     assert_eq!(xy(&m), (0, tb as i64));
     // Nochmal klicken: Wiederherstellen auf Ursprungsgröße
-    let (bx, by) = button_pos(&m, 0);
+    let (bx, by) = button_pos(&m, 1);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
     win.draw(&conn, &mut q, &mut st, W, H);
     assert_eq!(window_by_title(&c, "Max")["maximized"], false);
+}
+
+#[test]
+fn minimize_button_hides_window_and_restore_brings_it_back() {
+    let c = start("minbtn");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Unten", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Weg", 0xFF0000FF);
+    let before = window_by_title(&c, "Weg");
+    let (bx, by) = button_pos(&before, 0);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
+    let gone = window_by_title(&c, "Weg");
+    assert_eq!(gone["minimized"], true);
+    assert_eq!(window_by_title(&c, "Unten")["focused"], true, "Fokus geht an das nächste Fenster");
+    // Nicht mehr sichtbar: an der Fenstermitte ist kein Blau
+    let shot = c.runtime.join("min.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let (x, y) = xy(&before);
+    let p = pixel(shot.to_str().unwrap(), (x + W as i64 / 2) as u32, (y + H as i64 / 2) as u32);
+    assert_ne!(p, [0, 0, 255, 255]);
+    // Zurückholen: gleiche Stelle, fokussiert
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], true);
+    let back = window_by_title(&c, "Weg");
+    assert_eq!(back["minimized"], false);
+    assert_eq!(back["focused"], true);
+    assert_eq!(xy(&back), xy(&before));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], false, "nichts mehr minimiert");
 }

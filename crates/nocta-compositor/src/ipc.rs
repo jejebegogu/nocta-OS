@@ -1,7 +1,8 @@
 //! IPC: JSON-Zeilen über einen Unix-Socket (eine Anfrage, eine Antwort pro Verbindung).
 //!
 //! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`,
-//! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"quit"}`.
+//! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"restore"}` (zuletzt minimiertes Fenster),
+//! `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
 use crate::decorations::WindowData;
@@ -54,13 +55,16 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
         Some("windows") => {
             let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
-            let list: Vec<Value> = state
+            let shown = state
                 .space
                 .elements()
                 .filter(|w| WindowData::get(w).placed.get())
-                .filter_map(|w| {
+                .filter_map(|w| Some((w, state.space.element_location(w)?, false)));
+            let hidden = state.minimized.iter().map(|(w, l)| (w, *l, true));
+            let list: Vec<Value> = shown
+                .chain(hidden)
+                .filter_map(|(w, loc, minimized)| {
                     let t = w.toplevel()?;
-                    let loc = state.space.element_location(w)?;
                     let size = w.geometry().size;
                     let (title, app_id) = with_states(t.wl_surface(), |s| {
                         s.data_map
@@ -77,6 +81,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
                         "focused": focused.as_ref() == Some(t.wl_surface()),
                         "maximized": maximized,
+                        "minimized": minimized,
                     }))
                 })
                 .collect();
@@ -137,6 +142,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let _ = state.display_handle.flush_clients();
             json!({"ok": true})
         }
+        Some("restore") => json!({"ok": state.restore_minimized()}),
         Some("quit") => {
             state.loop_signal.stop();
             json!({"ok": true})

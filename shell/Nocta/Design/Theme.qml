@@ -9,13 +9,13 @@ QtObject {
     readonly property color colorAccentPressed: "#ff3ccfb8"
     readonly property color colorAccentSubtle: "#295ee8d2"
     readonly property color colorBackground: "#ff1e2b35"
-    readonly property color colorBelly: "#73000000"
+    readonly property color colorBelly: "#40000000"
     readonly property color colorBorder: "#29ffffff"
     readonly property color colorBorderStrong: "#3dffffff"
     readonly property color colorDanger: "#ffff9a80"
     readonly property color colorDivider: "#1affffff"
     readonly property color colorEdgeDark: "#4d000000"
-    readonly property color colorEdgeLight: "#61ffffff"
+    readonly property color colorEdgeLight: "#47ffffff"
     readonly property color colorEdgeLightSoft: "#1fffffff"
     readonly property color colorFocusRing: "#ff9cf5e6"
     readonly property color colorGlowCoral: "#ffc4644d"
@@ -39,11 +39,11 @@ QtObject {
     readonly property color colorTextTertiary: "#ff8fa4a9"
     readonly property color colorWarning: "#ffffd866"
     readonly property int radiusFull: 9999
-    readonly property int radiusLg: 22
-    readonly property int radiusMd: 16
-    readonly property int radiusSm: 10
-    readonly property int radiusXl: 28
-    readonly property int radiusXs: 6
+    readonly property int radiusLg: 14
+    readonly property int radiusMd: 10
+    readonly property int radiusSm: 8
+    readonly property int radiusXl: 22
+    readonly property int radiusXs: 4
     readonly property int spacingLg: 16
     readonly property int spacingMd: 12
     readonly property int spacingSm: 8
@@ -70,5 +70,5 @@ QtObject {
     readonly property var easeAccelerate: [0.3, 0, 1, 1, 1, 1]
     readonly property int panelHeight: 30
     readonly property int dockIconSize: 48
-    readonly property int titlebarHeight: 40
+    readonly property int titlebarHeight: 32
 }

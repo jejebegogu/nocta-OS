@@ -42,6 +42,8 @@ pub struct Nocta {
     pub needs_redraw: bool,
     /// Zähler für die Kaskadenplatzierung neuer Fenster.
     pub cascade: i32,
+    /// Minimierte Fenster mit ihrer letzten Position (zuletzt minimiert = zuletzt in der Liste).
+    pub minimized: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>)>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
     pub wallpaper:
         std::cell::RefCell<Option<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
@@ -103,6 +105,7 @@ impl Nocta {
             backend: Backend::None,
             needs_redraw: true,
             cascade: 0,
+            minimized: Vec::new(),
             wallpaper: Default::default(),
             compositor_state,
             xdg_shell_state,
@@ -140,6 +143,30 @@ impl Nocta {
     }
 
     /// Fenster in den Vordergrund holen und Tastaturfokus geben.
+    /// Fenster minimieren: aus dem Space nehmen (Position merken), Fokus an das nächste Fenster.
+    /// Zurückholen über Super+Umschalt+M oder IPC `restore` (bis das Dock existiert).
+    pub fn minimize_window(&mut self, window: &Window) {
+        let Some(loc) = self.space.element_location(window) else { return };
+        self.space.unmap_elem(window);
+        self.minimized.push((window.clone(), loc));
+        let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+        if let Some(top) = self.space.elements().last().cloned() {
+            self.focus_window(&top, serial);
+        } else {
+            let kb = self.seat.get_keyboard().unwrap();
+            kb.set_focus(self, None, serial);
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Zuletzt minimiertes Fenster an alter Stelle zurückholen und fokussieren.
+    pub fn restore_minimized(&mut self) -> bool {
+        let Some((window, loc)) = self.minimized.pop() else { return false };
+        self.space.map_element(window.clone(), loc, true);
+        self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        true
+    }
+
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
         self.space.raise_element(window, true);
         for w in self.space.elements() {
