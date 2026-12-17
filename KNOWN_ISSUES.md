@@ -26,3 +26,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (deb.debian.org gesperrt). Gebaut und in QEMU gebootet wird in GitHub Actions (`.github/workflows/image.yml`).
 - **KI-IMG-003** · Noch keine grafische Sitzung: Das Image bootet in eine Textkonsole. Der
   Compositor braucht dafür das udev/DRM-Backend (M1).
+
+## nocta-compositor (Fortsetzung)
+- **KI-COMP-001** · Untere Fensterecken sind eckig: Der Client-Inhalt wird noch nicht abgerundet
+  beschnitten (braucht Shader-Clipping im GLES-Renderer). Titelleiste, Schatten und Kontur sind rund.
+- **KI-COMP-002** · Kein Minimieren-Knopf: Minimieren ist erst sinnvoll, wenn das Dock (M3) Fenster
+  wiederherstellen kann. Bewusst weggelassen statt Attrappe.
+- **KI-COMP-003** · Kein Blur hinter Fenstern/Panels: braucht GLES-Renderpfad (M2).
+- **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.

@@ -1,13 +1,22 @@
 //! Server-Side-Decorations: Titelleiste und Rahmen im Nocta-Design.
 //!
-//! Stand M1: rechteckige Titelleiste + 1-px-Rahmen aus Design-Tokens. Abgerundete Ecken,
-//! Schatten, Fenster-Knöpfe und Titeltext folgen mit dem Effekt-Renderer (M2).
+//! Titelleiste mit abgerundeten oberen Ecken, Titel und Knöpfen, darunter weicher Schatten und
+//! 1-px-Kontur – alles aus Design-Tokens (siehe chrome.rs). Abrunden der unteren Inhaltsecken
+//! braucht Clipping im GPU-Renderer (KNOWN_ISSUES KI-COMP-001).
 
+use crate::chrome::{self, Button, FrameKey, TitlebarKey};
 use nocta_design::tokens;
-use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::{
+    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
+};
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::{ImportMem, Renderer};
 use smithay::desktop::Window;
-use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::utils::{Logical, Point, Rectangle, Scale, Size, Transform};
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 use std::cell::{Cell, RefCell};
 
 pub fn titlebar_height() -> i32 {
@@ -24,18 +33,14 @@ pub fn opaque(name: &str) -> [f32; 4] {
     t.color(name).over(t.color("background")).to_f32()
 }
 
-/// Farbe mit Alpha, vormultipliziert (für Smithay-Renderer).
-pub fn premul(name: &str) -> [f32; 4] {
-    let [r, g, b, a] = tokens().color(name).to_f32();
-    [r * a, g * a, b * a, a]
-}
-
 /// Pro-Fenster-Daten von Nocta.
 pub struct WindowData {
     pub placed: Cell<bool>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
-    titlebar: RefCell<SolidColorBuffer>,
-    borders: RefCell<[SolidColorBuffer; 4]>,
+    /// Knopf unter dem Zeiger (für Hover-Symbole).
+    pub hover: Cell<Option<Button>>,
+    titlebar: RefCell<Option<(TitlebarKey, MemoryRenderBuffer)>>,
+    frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
 }
 
 impl WindowData {
@@ -43,8 +48,9 @@ impl WindowData {
         window.user_data().insert_if_missing(|| WindowData {
             placed: Cell::new(false),
             restore: Cell::new(None),
-            titlebar: RefCell::new(SolidColorBuffer::default()),
-            borders: RefCell::new(Default::default()),
+            hover: Cell::new(None),
+            titlebar: RefCell::new(None),
+            frame: RefCell::new(None),
         });
         window.user_data().get::<WindowData>().unwrap()
     }
@@ -62,72 +68,125 @@ pub fn titlebar_rect(
     )
 }
 
-/// Erzeugt die Render-Elemente der Dekoration eines Fensters (oberste zuerst).
-pub fn elements(
+pub fn window_title(window: &Window) -> String {
+    window
+        .toplevel()
+        .map(|t| {
+            with_states(t.wl_surface(), |s| {
+                s.data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|d| d.lock().unwrap().title.clone())
+                    .unwrap_or_default()
+            })
+        })
+        .unwrap_or_default()
+}
+
+pub fn is_maximized(window: &Window) -> bool {
+    window.toplevel().is_some_and(|t| {
+        t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized))
+    })
+}
+
+/// Render-Elemente der Dekoration: (über dem Inhalt: Titelleiste, unter dem Inhalt: Schatten/Kontur).
+pub fn elements<R>(
+    renderer: &mut R,
     window: &Window,
     content_loc: Point<i32, Logical>,
     output_loc: Point<i32, Logical>,
     scale: f64,
     active: bool,
-) -> Vec<SolidColorRenderElement> {
+) -> (
+    Vec<MemoryRenderBufferRenderElement<R>>,
+    Vec<MemoryRenderBufferRenderElement<R>>,
+)
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
     let data = WindowData::get(window);
     let size = window.geometry().size;
     if size.w <= 0 || size.h <= 0 {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let tb = titlebar_rect(content_loc, size);
-    let bw = border_width();
-    let bar_color = if active {
-        opaque("surface-raised")
-    } else {
-        opaque("surface")
-    };
-    let border_color = premul(if active { "border-strong" } else { "border" });
-    let scale = Scale::from(scale);
-    let mut out = Vec::with_capacity(5);
+    let maximized = is_maximized(window);
+    let scale_s = Scale::from(scale);
 
-    // Rahmen um Titelleiste + Inhalt (oben, unten, links, rechts)
-    let outer = Rectangle::<i32, Logical>::new(
-        (tb.loc.x - bw, tb.loc.y - bw).into(),
-        (size.w + 2 * bw, size.h + tb.size.h + 2 * bw).into(),
-    );
-    let sides = [
-        Rectangle::new(outer.loc, (outer.size.w, bw).into()),
-        Rectangle::new(
-            (outer.loc.x, outer.loc.y + outer.size.h - bw).into(),
-            (outer.size.w, bw).into(),
-        ),
-        Rectangle::new(
-            (outer.loc.x, outer.loc.y + bw).into(),
-            (bw, outer.size.h - 2 * bw).into(),
-        ),
-        Rectangle::new(
-            (outer.loc.x + outer.size.w - bw, outer.loc.y + bw).into(),
-            (bw, outer.size.h - 2 * bw).into(),
-        ),
-    ];
-    let mut borders = data.borders.borrow_mut();
-    for (buf, r) in borders.iter_mut().zip(sides) {
-        buf.update(r.size, border_color);
-        out.push(SolidColorRenderElement::from_buffer(
-            buf,
-            (r.loc - output_loc).to_physical_precise_round(scale),
-            scale,
-            1.0,
-            Kind::Unspecified,
-        ));
+    // Titelleiste (gecacht)
+    let key = TitlebarKey {
+        width: size.w,
+        title: window_title(window),
+        active,
+        hover: data.hover.get(),
+        maximized,
+    };
+    let mut cache = data.titlebar.borrow_mut();
+    if cache.as_ref().is_none_or(|(k, _)| *k != key) {
+        let px = chrome::titlebar(&key);
+        let buf = MemoryRenderBuffer::from_slice(
+            &px,
+            Fourcc::Argb8888,
+            (size.w, tb.size.h),
+            1,
+            Transform::Normal,
+            None,
+        );
+        *cache = Some((key, buf));
+    }
+    let mut top = Vec::new();
+    let loc = (tb.loc - output_loc).to_f64().to_physical(scale_s);
+    match MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        loc,
+        &cache.as_ref().unwrap().1,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    ) {
+        Ok(e) => top.push(e),
+        Err(e) => tracing::warn!("Titelleiste nicht importierbar: {e:?}"),
     }
 
-    let mut bar = data.titlebar.borrow_mut();
-    bar.update(tb.size, bar_color);
-    out.push(SolidColorRenderElement::from_buffer(
-        &bar,
-        (tb.loc - output_loc).to_physical_precise_round(scale),
-        scale,
-        1.0,
+    // Schatten + Kontur (gecacht)
+    let fkey = FrameKey {
+        width: size.w,
+        height: size.h + tb.size.h,
+        active,
+        maximized,
+    };
+    let mut fcache = data.frame.borrow_mut();
+    if fcache.as_ref().is_none_or(|(k, _, _)| *k != fkey) {
+        let f = chrome::frame(&fkey);
+        let buf = MemoryRenderBuffer::from_slice(
+            &f.pixels,
+            Fourcc::Argb8888,
+            f.size,
+            1,
+            Transform::Normal,
+            None,
+        );
+        *fcache = Some((fkey, buf, f.offset));
+    }
+    let (_, fbuf, off) = fcache.as_ref().unwrap();
+    let mut bottom = Vec::new();
+    let floc = (tb.loc + Point::from(*off) - output_loc)
+        .to_f64()
+        .to_physical(scale_s);
+    match MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        floc,
+        fbuf,
+        None,
+        None,
+        None,
         Kind::Unspecified,
-    ));
-    out
+    ) {
+        Ok(e) => bottom.push(e),
+        Err(e) => tracing::warn!("Schatten nicht importierbar: {e:?}"),
+    }
+    (top, bottom)
 }
 
 /// Bestimmt, ob `pos` im Greifbereich einer Fensterkante liegt (außerhalb des Inhalts, innerhalb

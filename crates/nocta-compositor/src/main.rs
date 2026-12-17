@@ -5,6 +5,7 @@
 //! - `winit`: läuft als Fenster in einer bestehenden Sitzung (Entwicklung)
 //! - `udev`: echte Hardware über DRM/KMS – folgt (ROADMAP M1)
 
+mod chrome;
 mod decorations;
 mod grabs;
 mod handlers;

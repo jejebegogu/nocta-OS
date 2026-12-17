@@ -2,7 +2,7 @@
 
 use crate::decorations;
 use crate::state::Nocta;
-use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
 };
@@ -15,7 +15,7 @@ use smithay::utils::Scale;
 smithay::backend::renderer::element::render_elements! {
     pub NoctaElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
-    Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
 }
 
 /// Hintergrundfarbe des Desktops (bis ein Hintergrundbild-Client existiert).
@@ -27,7 +27,7 @@ pub fn clear_color() -> [f32; 4] {
 pub fn output_elements<R>(renderer: &mut R, state: &Nocta, output: &Output) -> Vec<NoctaElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Clone + Send + 'static,
 {
     let Some(out_geo) = state.space.output_geometry(output) else {
         return Vec::new();
@@ -72,11 +72,11 @@ where
             window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
         out.extend(elems.into_iter().map(NoctaElement::Surface));
         let active = focused.as_ref() == Some(surface);
-        out.extend(
-            decorations::elements(window, loc, out_geo.loc, scale, active)
-                .into_iter()
-                .map(NoctaElement::Solid),
-        );
+        let (above, below) =
+            decorations::elements(renderer, window, loc, out_geo.loc, scale, active);
+        // Reihenfolge: Popups, Inhalt, Titelleiste, Schatten (oberstes zuerst).
+        out.extend(above.into_iter().map(NoctaElement::Memory));
+        out.extend(below.into_iter().map(NoctaElement::Memory));
     }
     out
 }

@@ -104,6 +104,7 @@ impl Nocta {
     }
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
@@ -134,6 +135,35 @@ impl Nocta {
                     .contains(pos)
             })
             .cloned()
+    }
+
+    /// Knopf (und Fenster) unter dem Punkt.
+    fn button_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(smithay::desktop::Window, crate::chrome::Button)> {
+        let w = self.titlebar_under(pos)?;
+        let loc = self.space.element_location(&w)?;
+        let tb = decorations::titlebar_rect(loc, w.geometry().size);
+        let b =
+            crate::chrome::button_at(tb.size.w, pos.x - tb.loc.x as f64, pos.y - tb.loc.y as f64)?;
+        Some((w, b))
+    }
+
+    fn update_button_hover(&mut self, pos: Point<f64, Logical>) {
+        let hit = self.button_under(pos);
+        let mut changed = false;
+        for w in self.space.elements() {
+            let want = hit.as_ref().filter(|(hw, _)| hw == w).map(|(_, b)| *b);
+            let d = WindowData::get(w);
+            if d.hover.get() != want {
+                d.hover.set(want);
+                changed = true;
+            }
+        }
+        if changed {
+            self.needs_redraw = true;
+        }
     }
 
     /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
@@ -180,6 +210,24 @@ impl Nocta {
                         location: pos,
                     };
                     crate::grabs::start_resize(self, &pointer, window, edges, start, serial);
+                    return;
+                }
+            }
+            if button == BTN_LEFT {
+                if let Some((window, b)) = self.button_under(pos) {
+                    // Knöpfe lösen beim Drücken aus; der Klick geht nicht an den Client.
+                    self.focus_window(&window, serial);
+                    match b {
+                        crate::chrome::Button::Close => {
+                            if let Some(t) = window.toplevel() {
+                                t.send_close();
+                            }
+                        }
+                        crate::chrome::Button::Maximize => {
+                            let max = decorations::is_maximized(&window);
+                            self.set_maximized(&window, !max);
+                        }
+                    }
                     return;
                 }
             }

@@ -7,7 +7,7 @@ ohne Wine**.
 > Status: frühe Entwicklung (Meilensteine M0/M1/W2). Noch kein installierbares System.
 > Was wirklich funktioniert, steht in [PROGRESS.md](PROGRESS.md).
 
-![Ein Terminal (foot) im Nocta-Compositor, headless gerendert](docs/screenshots/2026-12-17-foot-im-compositor.png)
+![Zwei Terminals (foot) im Nocta-Compositor mit eigenem Fenster-Chrom, headless gerendert](docs/screenshots/2026-12-17-fensterchrom.png)
 
 ## Komponenten
 | Verzeichnis | Inhalt |

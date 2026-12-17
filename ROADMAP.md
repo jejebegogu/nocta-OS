@@ -20,12 +20,14 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] Größe ändern (Kanten/Ecken, xdg resize_request)
 - [ ] Snapping an Bildschirmhälften
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
-- [ ] Fenster-Knöpfe, Titeltext
+- [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
 - [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)
 - [ ] Xwayland
 **Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.
 
 ## M2 – Effekte und Performance (Q2 bis Q3 2027)
+- [x] Weicher Schatten, abgerundete Titelleiste (CPU-gerastert, rendererunabhängig)
+- [ ] Inhalt abrunden, Blur, Animationen (GLES)
 Abgerundete Ecken, Schatten, Dual-Kawase-Blur, Animationen, Damage-Tracking, Frame-Pacing,
 Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
 

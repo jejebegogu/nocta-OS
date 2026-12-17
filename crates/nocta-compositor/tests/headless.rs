@@ -552,3 +552,71 @@ fn left_edge_resize_keeps_right_edge_fixed() {
     assert_eq!(xy(&after), (x - 60, y), "{after}");
     assert_eq!(after["width"].as_i64().unwrap(), W as i64 + 60);
 }
+
+/// Mittelpunkt eines Titelleisten-Knopfs (Index 0 = Maximieren, 1 = Schließen) in Space-Koordinaten.
+fn button_pos(win: &serde_json::Value, idx: usize) -> (f64, f64) {
+    let t = nocta_design::tokens();
+    let (x, y) = xy(win);
+    let w = win["width"].as_f64().unwrap();
+    let size = t.window.control_size as f64;
+    let right = w - t.spacing("md") as f64 - size / 2.0;
+    let cx = if idx == 1 {
+        right
+    } else {
+        right - size - t.spacing("sm") as f64
+    };
+    let h = t.window.titlebar_height as f64;
+    (x as f64 + cx, y as f64 - h + h / 2.0)
+}
+
+#[test]
+fn close_button_asks_client_to_close() {
+    let c = start("closebtn");
+    let (conn, mut q, mut st, _t) = open_window(&c.runtime, &c.socket, "Schließ", 0xFF222222);
+    let (bx, by) = button_pos(&window_by_title(&c, "Schließ"), 1);
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
+    );
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
+    );
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.closed);
+}
+
+#[test]
+fn maximize_button_toggles_maximized() {
+    let c = start("maxbtn");
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Max", 0xFF333333);
+    let (bx, by) = button_pos(&window_by_title(&c, "Max"), 0);
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
+    );
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
+    );
+    let tb = nocta_design::tokens().window.titlebar_height as i32;
+    roundtrip_until(&conn, &mut q, &mut st, |s| {
+        s.configured_size == (800, 600 - tb)
+    });
+    win.draw(&conn, &mut q, &mut st, 800, 600 - tb);
+    let m = window_by_title(&c, "Max");
+    assert_eq!(m["maximized"], true);
+    assert_eq!(xy(&m), (0, tb as i64));
+    // Nochmal klicken: Wiederherstellen auf Ursprungsgröße
+    let (bx, by) = button_pos(&m, 0);
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}),
+    );
+    ipc(
+        &c,
+        serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}),
+    );
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
+    win.draw(&conn, &mut q, &mut st, W, H);
+    assert_eq!(window_by_title(&c, "Max")["maximized"], false);
+}
