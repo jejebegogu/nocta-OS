@@ -24,8 +24,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   VM-Tests! Der Installationsassistent (M5) legt echte Benutzer an.
 - **KI-IMG-002** · Images können in der Entwicklungsumgebung des Agenten nicht gebaut werden
   (deb.debian.org gesperrt). Gebaut und in QEMU gebootet wird in GitHub Actions (`.github/workflows/image.yml`).
-- **KI-IMG-003** · Noch keine grafische Sitzung: Das Image bootet in eine Textkonsole. Der
-  Compositor braucht dafür das udev/DRM-Backend (M1).
+- **KI-IMG-003** · Grafische Sitzung startet nach der Anmeldung auf tty1 (`nocta-session`, fish-Login), noch
+  ohne grafischen Anmeldebildschirm. Der Start über eine echte logind-Sitzung ist im CI noch nicht
+  automatisch geprüft (der VM-Test startet den Compositor über seatd als Dienst).
 
 ## nocta-compositor (Fortsetzung)
 - ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.

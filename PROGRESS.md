@@ -16,7 +16,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 ## Nicht getestet / offen
 - winit-Backend wurde nur kompiliert, nicht interaktiv getestet (keine grafische Sitzung in der
   Entwicklungsumgebung). Muss auf echter Hardware/VM geprüft werden.
-- udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Grafische Sitzung nach Login fehlt noch.
+- udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
 ### 2026-12-17

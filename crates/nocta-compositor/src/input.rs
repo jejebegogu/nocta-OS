@@ -4,6 +4,7 @@
 //! - Super+Q: Fenster schließen
 //! - Super+↑: Maximieren umschalten
 //! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
+//! - Super+Umschalt+E: Sitzung beenden
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 
 use crate::decorations::{self, WindowData};
@@ -25,6 +26,8 @@ enum Action {
     Restore,
     /// Wechsel auf virtuelles Terminal n (Strg+Alt+F1…F12, nur DRM-Backend)
     SwitchVt(i32),
+    /// Compositor (und damit die Sitzung) beenden
+    Quit,
 }
 
 impl Nocta {
@@ -49,6 +52,8 @@ impl Nocta {
                             match handle.modified_sym().raw() {
                                 keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                                 keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
+                                keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
+                                keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
                                 keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
                                 keysyms::KEY_m if mods.shift => return FilterResult::Intercept(Action::Restore),
                                 keysyms::KEY_m => return FilterResult::Intercept(Action::Minimize),
@@ -246,6 +251,11 @@ impl Nocta {
             self.restore_minimized();
             return;
         }
+        if let Action::Quit = a {
+            tracing::info!("Sitzung wird beendet (Super+Umschalt+E)");
+            self.loop_signal.stop();
+            return;
+        }
         if let Action::SwitchVt(n) = a {
             if let crate::state::Backend::Drm(b) = &mut self.backend {
                 use smithay::backend::session::Session;
@@ -269,7 +279,7 @@ impl Nocta {
                 self.set_maximized(&window, !max);
             }
             Action::Minimize => self.minimize_window(&window),
-            Action::Restore | Action::SwitchVt(_) => {}
+            Action::Restore | Action::SwitchVt(_) | Action::Quit => {}
         }
     }
 }
