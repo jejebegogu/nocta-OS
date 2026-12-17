@@ -87,12 +87,12 @@ const IDYES: usize = 6;
 const IDNO: usize = 7;
 
 // Farben (0xRRGGBB)
-const ACCENT: u32 = 0x0067C0;
-const TEXT: u32 = 0x1B1B1B;
-const TEXT_DISABLED: u32 = 0xA0A0A0;
-const BORDER: u32 = 0xC4C4C4;
-const FACE: u32 = 0xFDFDFD;
-const FACE_PRESSED: u32 = 0xE6E6E6;
+pub(super) const ACCENT: u32 = 0x0067C0;
+pub(super) const TEXT: u32 = 0x1B1B1B;
+pub(super) const TEXT_DISABLED: u32 = 0xA0A0A0;
+pub(super) const BORDER: u32 = 0xC4C4C4;
+pub(super) const FACE: u32 = 0xFDFDFD;
+pub(super) const FACE_PRESSED: u32 = 0xE6E6E6;
 
 // ---- Zustand je Steuerelement ---------------------------------------------------------------------
 
@@ -123,16 +123,20 @@ fn ctl<R>(hwnd: usize, f: impl FnOnce(&mut Ctl) -> R) -> R {
 }
 
 /// Fensterdaten, die die Steuerelemente brauchen
-struct Info {
-    style: u32,
-    parent: usize,
-    id: usize,
-    cw: i32,
-    ch: i32,
-    title: String,
-    focused: bool,
+pub(super) struct Info {
+    pub(super) style: u32,
+    pub(super) parent: usize,
+    pub(super) id: usize,
+    pub(super) cw: i32,
+    pub(super) ch: i32,
+    pub(super) title: String,
+    pub(super) focused: bool,
 }
-fn info(hwnd: usize) -> Option<Info> {
+pub(super) fn font_of(hwnd: usize) -> usize {
+    ctl(hwnd, |c| c.font)
+}
+
+pub(super) fn info(hwnd: usize) -> Option<Info> {
     ui(|u| {
         let focus = u.focus;
         u.wnds.get(&hwnd).map(|w| Info {
@@ -147,7 +151,7 @@ fn info(hwnd: usize) -> Option<Info> {
     })
 }
 
-fn invalidate(hwnd: usize) {
+pub(super) fn invalidate(hwnd: usize) {
     ui(|u| {
         if let Some(w) = u.wnds.get_mut(&hwnd) {
             w.invalid = Some((0, 0, w.cw, w.ch));
@@ -156,7 +160,7 @@ fn invalidate(hwnd: usize) {
     wake();
 }
 
-fn notify(i: &Info, hwnd: usize, code: usize) {
+pub(super) fn notify(i: &Info, hwnd: usize, code: usize) {
     if i.parent != 0 {
         send(i.parent, WM_COMMAND, (code << 16) | (i.id & 0xFFFF), hwnd as isize);
     }
@@ -172,12 +176,12 @@ pub(super) fn with_charset<R>(wide: bool, f: impl FnOnce() -> R) -> R {
     ANSI.with(|a| a.set(old));
     r
 }
-fn wide() -> bool {
+pub(super) fn wide() -> bool {
     !ANSI.with(|a| a.get())
 }
 
 /// Hintergrund für Steuerelemente beim Elternfenster erfragen (WM_CTLCOLOR*), wie Windows.
-fn ctl_color(i: &Info, hwnd: usize, msg: u32, hdc: usize) -> usize {
+pub(super) fn ctl_color(i: &Info, hwnd: usize, msg: u32, hdc: usize) -> usize {
     let b = if i.parent != 0 { send(i.parent, msg, hdc, hwnd as isize) as usize } else { 0 };
     if b != 0 {
         b
@@ -197,7 +201,7 @@ pub(super) fn default_ctl_color(msg: u32, hdc: usize) -> usize {
 }
 
 /// Mit dem Gerätekontext eines WM_PAINT zeichnen
-fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
+pub(super) fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
     let mut ps = [0u8; 72];
     // SAFETY: lokale PAINTSTRUCT
     let dc = unsafe { BeginPaint(hwnd, ps.as_mut_ptr()) };
@@ -212,7 +216,7 @@ fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
 }
 
 /// Gemeinsame Nachrichten aller Steuerelemente; None = nicht behandelt
-fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
+pub(super) fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     match msg {
         WM_SETFONT => {
             ctl(hwnd, |c| c.font = if wp == 0 { g::default_font() } else { wp });
@@ -245,7 +249,7 @@ fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     }
 }
 
-fn disabled(i: &Info) -> bool {
+pub(super) fn disabled(i: &Info) -> bool {
     i.style & WS_DISABLED != 0
 }
 
@@ -1108,6 +1112,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("button", 0x80, button_proc as *const () as usize, 0),
         ("edit", 0x81, edit_proc as *const () as usize, 0),
         ("static", 0x82, static_proc as *const () as usize, 0),
+        ("listbox", 0x83, super::lists::listbox_proc as *const () as usize, 0),
+        ("combobox", 0x85, super::lists::combobox_proc as *const () as usize, 0),
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
     ]

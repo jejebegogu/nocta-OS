@@ -13,6 +13,7 @@
 
 mod controls;
 mod dialogs;
+mod lists;
 mod menus;
 
 use super::wl::{self, Event, Wl};
@@ -1574,18 +1575,41 @@ unsafe extern "win64" fn SetWindowTextA(hwnd: usize, t: *const u8) -> i32 {
 unsafe extern "win64" fn SetWindowTextW(hwnd: usize, t: *const u16) -> i32 {
     controls::with_charset(true, || send_checked(hwnd, WM_SETTEXT, 0, t as isize, true)) as i32
 }
+/// GetWindowText schickt wie Windows WM_GETTEXT, wenn das Fenster zum aufrufenden Thread gehört
+/// (Steuerelemente wie COMBOBOX liefern so ihren eigentlichen Text); sonst der gespeicherte Titel.
+fn own_window(hwnd: usize) -> bool {
+    ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.tid == tid()))
+}
 unsafe extern "win64" fn GetWindowTextA(hwnd: usize, buf: *mut u8, max: i32) -> i32 {
+    if own_window(hwnd) {
+        if max <= 0 || buf.is_null() {
+            return 0;
+        }
+        return send_checked(hwnd, WM_GETTEXT, max as usize, buf as isize, false) as i32;
+    }
     let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
     copy_text_out(&t, buf as usize, max.max(0) as usize, false) as i32
 }
 unsafe extern "win64" fn GetWindowTextW(hwnd: usize, buf: *mut u16, max: i32) -> i32 {
+    if own_window(hwnd) {
+        if max <= 0 || buf.is_null() {
+            return 0;
+        }
+        return send_checked(hwnd, WM_GETTEXT, max as usize, buf as isize, true) as i32;
+    }
     let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
     copy_text_out(&t, buf as usize, max.max(0) as usize, true) as i32
 }
 extern "win64" fn GetWindowTextLengthA(hwnd: usize) -> i32 {
+    if own_window(hwnd) {
+        return send_checked(hwnd, WM_GETTEXTLENGTH, 0, 0, false) as i32;
+    }
     ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.len())) as i32
 }
 extern "win64" fn GetWindowTextLengthW(hwnd: usize) -> i32 {
+    if own_window(hwnd) {
+        return send_checked(hwnd, WM_GETTEXTLENGTH, 0, 0, true) as i32;
+    }
     ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.encode_utf16().count())) as i32
 }
 

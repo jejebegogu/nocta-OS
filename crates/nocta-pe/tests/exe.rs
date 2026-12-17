@@ -869,3 +869,70 @@ fn win32_menus_accelerators_and_context_menu() {
     wait_line(&rx, &mut seen, "quit 5");
     assert_eq!(prog.0.wait().unwrap().code(), Some(5));
 }
+
+#[test]
+fn win32_listbox_and_combobox() {
+    let Some(exe) = build("lists", "lists", &["-mwindows"]) else {
+        return;
+    };
+    let ms = |n| std::thread::sleep(std::time::Duration::from_millis(n));
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    // 30 Einträge, Präfixsuche ohne Groß/Klein, Elementdaten, Feldhöhe 26, sortiertes Klappfeld
+    wait_line(&rx, &mut seen, "create 30 10 1007 26 ");
+    let created = seen.iter().find(|l| l.starts_with("create")).unwrap().clone();
+    let f: Vec<&str> = created.split(' ').collect();
+    assert_eq!(&f[6..], ["Apfel", "0", "-1"], "{created}");
+    let rh: u32 = f[5].parse().unwrap();
+    let win = find_window(&c, "Listen");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    ms(600);
+    let row = |k: u32| y + 10 + 2 + k * rh + rh / 2;
+
+    // Listenfeld: Klick wählt (LBN_SELCHANGE), Pfeil ↓ wählt den nächsten, Doppelklick
+    click(&c, x + 60, row(2));
+    wait_line(&rx, &mut seen, "lbsel 2 Eintrag 02");
+    key(&c, 108);
+    wait_line(&rx, &mut seen, "lbsel 3 Eintrag 03");
+    click(&c, x + 60, row(3));
+    click(&c, x + 60, row(3));
+    wait_line(&rx, &mut seen, "lbdbl 3");
+    // Auswahl ist in Akzentfarbe gezeichnet
+    wait_pixel(&c, x + 14, row(3), [0x00, 0x67, 0xC0], "gewählte Zeile");
+
+    // Klappliste: Klick öffnet Popup unter dem Feld, Klick auf „Blau“ (Index 3)
+    seen.clear();
+    click(&c, x + 330, y + 23);
+    wait_line(&rx, &mut seen, "cb auf");
+    let prow = |k: u32| y + 36 + 2 + k * rh + rh / 2;
+    wait_pixel(&c, x + 330, y + 36 + 1, [0xFF, 0xFF, 0xFF], "aufgeklappte Liste");
+    if let Ok(p) = std::env::var("NOCTA_LISTS_SHOT") {
+        motion(&c, x + 330, prow(3));
+        ms(300);
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": p}));
+    }
+    click(&c, x + 330, prow(3));
+    wait_line(&rx, &mut seen, "cbsel 3 Blau");
+    wait_line(&rx, &mut seen, "cb zu");
+    // Fokus bleibt im Feld: ↑ wählt „Grün“ ohne Aufklappen
+    ms(200);
+    key(&c, 103);
+    wait_line(&rx, &mut seen, "cbsel 2 Grün");
+
+    // Klappfeld mit Textfeld: tippen → CBN_EDITCHANGE, Pfeil öffnet sortierte Liste, „Banane“ wählen
+    click(&c, x + 300, y + 73);
+    ms(100);
+    key(&c, 45); // x
+    wait_line(&rx, &mut seen, "cbedit x");
+    click(&c, x + 419, y + 73);
+    wait_pixel(&c, x + 330, y + 86 + 1, [0xFF, 0xFF, 0xFF], "zweite Liste");
+    click(&c, x + 330, y + 86 + 2 + rh + rh / 2);
+    wait_line(&rx, &mut seen, "cb2sel 1 Banane");
+
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "quit 4");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(4));
+}

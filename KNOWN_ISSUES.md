@@ -35,7 +35,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
-  es fehlen LISTBOX, COMBOBOX, SCROLLBAR, Common Controls (comctl32), Menüs in Dialogvorlagen,
+  es fehlen SCROLLBAR (auch die ziehbare Bildlaufleiste in Listen; Rad und Tasten gehen),
+  CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,
   Menü-Bedienung per Alt/F10 und Alt+Buchstabe (SC_KEYMENU; Menüs per Maus, Pfeiltasten im offenen
   Menü und Tastenkürzel gibt es seit W6d), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
@@ -45,8 +46,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Rückgabewert ist 0; Windows wartet auf das Ergebnis. (c) Position eines Hauptfensters bestimmt der
   Compositor (Wayland), `MoveWindow`/`SetWindowPos` ändern nur die Größe wirklich. (d) GDI ohne
   Clipping-Regionen, Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
-  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: Listen/Kombinationsfelder
-  als nächstes, Rest nach Bedarf echter Programme.
+  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: comctl32 (ListView,
+  Fortschrittsbalken, Registerkarten) als nächstes, Rest nach Bedarf echter Programme.
 
 ## nocta-compositor
 - noch keine Einträge

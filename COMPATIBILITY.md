@@ -41,6 +41,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/controls.c` (mingw, `-mwindows`) | Eingebaute Steuerelemente im headless-Compositor: Textfeld (Klick, Tippen, EN_CHANGE, GetWindowTextA), Kontrollkästchen und Optionsfeld-Gruppe (Haken/Punkt im Bild geprüft, IsDlgButtonChecked), Standardknopf → `MessageBoxW` (Ja/Nein) mit eingegebenem Text, Eingabetaste wählt „Ja“ (IDYES), IsDialogMessageW in der Hauptschleife | ✅ (4 Läufe parallel zum GUI-Test ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/dialog.c` + `dialog.rc` (windres) | Ressourcen: LoadStringW/A (zwei Blöcke, Umlaute, fehlende Kennung), modaler Dialog aus DIALOGEX-Vorlage mit DS_SETFONT (Beschriftung, Textfeld, Kontrollkästchen, OK/Abbrechen), WM_INITDIALOG mit lParam, Tastatur im Dialog (Tippen, Tab, Leertaste, Eingabe → Standardknopf), GetDlgItemTextA, EndDialog-Ergebnis | ✅ | dito | 2026-12-17 |
 | `tests/pe/menu.c` + `menu.rc` (windres) | Menüs im headless-Compositor: Menüleiste aus MENU-Ressource als Klassenmenü (`lpszMenuName`), Klick öffnet Popup (eigenes `xdg_popup` mit Grab), Eintrag anklicken → WM_COMMAND, Tastatur (↓/Eingabe), Häkchen per CheckMenuItem/GetMenuState, Untermenü per Zeiger, Escape schließt, ACCELERATORS (Strg+N → WM_COMMAND mit HIWORD 1), Kontextmenü per Rechtsklick und `TrackPopupMenu(TPM_RETURNCMD)`, „Beenden“ → DestroyWindow → Exitcode | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
+| `tests/pe/lists.c` (mingw, `-mwindows`) | Listenfelder im headless-Compositor: LISTBOX mit 30 Einträgen (LB_ADDSTRING, LB_SETITEMDATA/GETITEMDATA, LB_FINDSTRING ohne Groß/Klein), Klick → LBN_SELCHANGE, Pfeiltaste, Doppelklick → LBN_DBLCLK, Auswahl im Bild geprüft; COMBOBOX CBS_DROPDOWNLIST (Liste klappt als `xdg_popup` auf, Klick wählt, CBN_DROPDOWN/SELCHANGE/CLOSEUP, ↑ im zugeklappten Feld), CBS_DROPDOWN + CBS_SORT (Tippen → CBN_EDITCHANGE, Auswahl aus sortierter Liste schreibt ins Textfeld), GetWindowTextA auf Kombinationsfeldern | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -160,6 +161,19 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   `xdg_popup`-Flächen mit Grab (Klick außerhalb schließt). Nachrichten WM_INITMENU,
   WM_INITMENUPOPUP, WM_MENUSELECT, WM_SYSCOMMAND/SC_MOUSEMENU, WM_COMMAND. GetKeyState liefert wie
   Windows den Tastenzustand der zuletzt abgeholten Nachricht.
+- **Listen- und Kombinationsfelder (user32, W6e):** Klassen LISTBOX (Einfach-, Mehrfach- und
+  erweiterte Auswahl, LBS_SORT, LBS_NOTIFY, LBS_NOSEL; LB_ADDSTRING/INSERTSTRING/DELETESTRING/
+  RESETCONTENT/SETSEL/SETCURSEL/GETSEL/GETCURSEL/GETTEXT/GETTEXTLEN/GETCOUNT/SELECTSTRING/
+  GETTOPINDEX/SETTOPINDEX/FINDSTRING/FINDSTRINGEXACT/GETSELCOUNT/GETSELITEMS/GETITEMRECT/
+  GETITEMDATA/SETITEMDATA/SETCARETINDEX/GETCARETINDEX/GETITEMHEIGHT; Rad, Pfeil-/Bildtasten,
+  Buchstabensprung, LBN_SELCHANGE/DBLCLK/SETFOCUS/KILLFOCUS) und COMBOBOX (CBS_DROPDOWNLIST,
+  CBS_DROPDOWN mit Textfeld 1001, CBS_SORT; CB_ADDSTRING/INSERTSTRING/DELETESTRING/RESETCONTENT/
+  GETCOUNT/GETCURSEL/SETCURSEL/GETLBTEXT/GETLBTEXTLEN/FINDSTRING/FINDSTRINGEXACT/SELECTSTRING/
+  GETITEMDATA/SETITEMDATA/SHOWDROPDOWN/GETDROPPEDSTATE/LIMITTEXT/GETEDITSEL/SETEDITSEL, F4 und
+  Alt+↓, CBN_SELCHANGE/DROPDOWN/CLOSEUP/SELENDOK/SELENDCANCEL/EDITCHANGE/EDITUPDATE/SETFOCUS/
+  KILLFOCUS). CBS_SIMPLE, Owner-Draw, mehrspaltige Listen und LB_DIR melden einen Fehler.
+  GetWindowTextA/W und GetWindowTextLengthA/W schicken für Fenster des eigenen Threads wie
+  Windows WM_GETTEXT bzw. WM_GETTEXTLENGTH.
 - **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,
   CreateSolidBrush, CreatePen, CreateFont(Indirect)A/W (Windows-Schriftnamen → Inter/DejaVu bzw.
   Festbreitenschrift), SelectObject, DeleteObject, SetDCBrush/PenColor, Set/GetTextColor,
