@@ -131,6 +131,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Backend::Headless(_) => json!({"ok": true, "backend": "headless"}),
                 Backend::Winit => json!({"ok": true, "backend": "winit"}),
                 Backend::Drm(b) => json!({"ok": true, "backend": "drm", "screens": crate::drm::describe(b)}),
+                Backend::HeadlessGles(_) => json!({"ok": true, "backend": "headless-gles"}),
                 Backend::None => json!({"ok": false, "error": "Backend gerade beschäftigt"}),
             }
         }
@@ -140,6 +141,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             };
             let shot = match &state.backend {
                 crate::state::Backend::Drm(_) => crate::drm::capture(state),
+                crate::state::Backend::HeadlessGles(_) => crate::headless_gles::capture(state),
                 _ => crate::headless::capture(state),
             };
             match shot.and_then(|(w, h, px)| crate::screenshot::write_png(Path::new(path), w, h, &px).map(|_| (w, h))) {

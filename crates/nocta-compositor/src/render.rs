@@ -64,6 +64,13 @@ const SNAPSHOT_MARGIN: f64 = 48.0;
 
 /// Standbild eines Fensters: `group` (Ausgangskoordinaten) offscreen zeichnen und den Bereich
 /// um das Fenster ausschneiden. Liefert Puffer (Pixel 1:1) und dessen Rechteck (global, logisch).
+/// Vorrats-Standbilder für Apps, die sich selbst schließen. `NOCTA_NO_IDLE_SNAPSHOT=1` schaltet
+/// sie ab (Fehlersuche im VM-Test, KI-COMP-010).
+fn idle_snapshots() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("NOCTA_NO_IDLE_SNAPSHOT").is_none())
+}
+
 fn take_snapshot<R>(
     renderer: &mut R,
     group: &[NoctaElement<R>],
@@ -475,7 +482,10 @@ where
             *data.genie.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
             data.close_snap_at.set(Some(std::time::Instant::now()));
             toplevel.send_close();
-        } else if xf.is_identity() && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0) {
+        } else if xf.is_identity()
+            && idle_snapshots()
+            && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0)
+        {
             // Vorrat für Apps, die sich selbst schließen (Ausblenden ohne Puffer)
             data.last_frame_at.set(Some(now));
             *data.last_frame.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);

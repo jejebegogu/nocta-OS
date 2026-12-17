@@ -28,6 +28,7 @@ pub enum Backend {
     Headless(Box<HeadlessBackend>),
     Winit,
     Drm(Box<crate::drm::DrmBackend>),
+    HeadlessGles(Box<crate::headless_gles::HeadlessGlesBackend>),
 }
 
 pub struct Nocta {

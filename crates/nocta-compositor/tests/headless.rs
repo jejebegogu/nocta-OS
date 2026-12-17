@@ -36,12 +36,16 @@ fn start(name: &str) -> Compositor {
 }
 
 fn start_with_size(name: &str, size: &str) -> Compositor {
+    start_backend(name, "headless", size)
+}
+
+fn start_backend(name: &str, backend: &str, size: &str) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
     let socket = format!("nocta-{name}");
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
-        .args(["--backend", "headless", "--size", size, "--socket", &socket, "--ipc"])
+        .args(["--backend", backend, "--size", size, "--socket", &socket, "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("RUST_LOG", "warn")
@@ -522,4 +526,31 @@ fn two_outputs_window_opens_under_pointer_and_moves_over() {
     }
     let (x, _) = xy(&window_by_title(&c, "Rechts"));
     assert!((0..800).contains(&x), "Fenster auf dem ersten Bildschirm erwartet, x = {x}");
+}
+
+/// GLES-Pfad (wie DRM, aber ohne Bildschirm): Fenster öffnen, App beendet sich selbst, der
+/// Compositor muss danach weiter antworten. Ohne Software-EGL-Gerät übersprungen.
+#[test]
+fn gles_survives_client_exit() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    let c = start_backend("gles", "headless-gles", "800x600");
+    {
+        let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Weg", 0xFF00FF00);
+        std::thread::sleep(std::time::Duration::from_millis(1500)); // Vorrats-Standbild entsteht
+    } // Verbindung zu: Client beendet
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let o = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!(o["ok"], true);
+    let s = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": c.runtime.join("g.png").to_str().unwrap()}));
+    assert_eq!(s["ok"], true, "{s}");
 }

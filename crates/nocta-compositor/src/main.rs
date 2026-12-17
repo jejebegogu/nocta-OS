@@ -16,6 +16,7 @@ mod glass;
 mod grabs;
 mod handlers;
 mod headless;
+mod headless_gles;
 mod input;
 mod ipc;
 mod keymap;
@@ -68,7 +69,7 @@ fn parse_args() -> Result<Options, String> {
             "--exit-with-command" => o.exit_with_command = true,
             "-h" | "--help" => {
                 println!(
-                    "Benutzung: nocta-compositor [--backend headless|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH[,BxH …]] [-c BEFEHL [--exit-with-command]]\n           nocta-compositor ipc PFAD JSON"
+                    "Benutzung: nocta-compositor [--backend headless|headless-gles|winit|drm] [--socket NAME] [--ipc PFAD] [--size BxH[,BxH …]] [-c BEFEHL [--exit-with-command]]\n           nocta-compositor ipc PFAD JSON"
                 );
                 std::process::exit(0);
             }
@@ -115,6 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     match opts.backend.as_str() {
         "headless" => headless::init(&mut event_loop, &mut state, &opts.size)?,
+        "headless-gles" => headless_gles::init(&mut event_loop, &mut state, opts.size[0])?,
         "winit" => winit::init(&mut event_loop, &mut state)?,
         "drm" => drm::init(&mut event_loop, &mut state)?,
         other => {
