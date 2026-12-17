@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 concurrency:
   group: image-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # laufende VM-Tests zu Ende bringen; GitHub hält nur den neuesten wartenden Lauf
 jobs:
   image:
     runs-on: ubuntu-24.04
