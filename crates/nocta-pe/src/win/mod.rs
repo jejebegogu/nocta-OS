@@ -16,6 +16,7 @@ pub mod msvcrt;
 pub mod paths;
 pub mod printf;
 pub mod process;
+pub mod scanf;
 pub mod stdio;
 pub mod sync;
 pub mod ucrt;
@@ -46,6 +47,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(stdio::exports());
             t.extend(sync::msvcrt_exports());
             t.extend(crtmath::exports());
+            t.extend(scanf::msvcrt_exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),

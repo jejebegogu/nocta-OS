@@ -250,6 +250,88 @@ unsafe extern "win64" fn atoll(s: *const libc::c_char) -> i64 {
     libc::strtoll(s, std::ptr::null_mut(), 10)
 }
 
+// ---- Zeichenklassen (ctype, "C"-Locale) ---------------------------------------------------------
+// Werte außerhalb 0..=255 (außer EOF) sind laut CRT undefiniert; wir antworten mit 0.
+
+fn class(c: i32, t: fn(&u8) -> bool) -> i32 {
+    ((0..=127).contains(&c) && t(&(c as u8))) as i32
+}
+extern "win64" fn isspace(c: i32) -> i32 {
+    ((0..=127).contains(&c) && (c as u8 == b' ' || (9..=13).contains(&c))) as i32
+}
+extern "win64" fn isdigit(c: i32) -> i32 {
+    class(c, u8::is_ascii_digit)
+}
+extern "win64" fn isxdigit(c: i32) -> i32 {
+    class(c, u8::is_ascii_hexdigit)
+}
+extern "win64" fn isalpha(c: i32) -> i32 {
+    class(c, u8::is_ascii_alphabetic)
+}
+extern "win64" fn isalnum(c: i32) -> i32 {
+    class(c, u8::is_ascii_alphanumeric)
+}
+extern "win64" fn isupper(c: i32) -> i32 {
+    class(c, u8::is_ascii_uppercase)
+}
+extern "win64" fn islower(c: i32) -> i32 {
+    class(c, u8::is_ascii_lowercase)
+}
+extern "win64" fn ispunct(c: i32) -> i32 {
+    class(c, u8::is_ascii_punctuation)
+}
+extern "win64" fn iscntrl(c: i32) -> i32 {
+    class(c, u8::is_ascii_control)
+}
+extern "win64" fn isgraph(c: i32) -> i32 {
+    class(c, u8::is_ascii_graphic)
+}
+extern "win64" fn isprint(c: i32) -> i32 {
+    ((0x20..=0x7e).contains(&c)) as i32
+}
+extern "win64" fn toupper(c: i32) -> i32 {
+    if (b'a' as i32..=b'z' as i32).contains(&c) {
+        c - 32
+    } else {
+        c
+    }
+}
+extern "win64" fn tolower(c: i32) -> i32 {
+    if (b'A' as i32..=b'Z' as i32).contains(&c) {
+        c + 32
+    } else {
+        c
+    }
+}
+/// Breitzeichen: ASCII nach obigen Regeln, darüber Unicode-Eigenschaften.
+extern "win64" fn iswspace(c: u16) -> i32 {
+    char::from_u32(c as u32).is_some_and(char::is_whitespace) as i32
+}
+extern "win64" fn iswdigit(c: u16) -> i32 {
+    (c as u8).is_ascii_digit() as i32 * (c < 128) as i32
+}
+extern "win64" fn iswalpha(c: u16) -> i32 {
+    char::from_u32(c as u32).is_some_and(char::is_alphabetic) as i32
+}
+extern "win64" fn towupper(c: u16) -> u16 {
+    char::from_u32(c as u32).map_or(c, |ch| {
+        let mut u = ch.to_uppercase();
+        match (u.next(), u.next()) {
+            (Some(x), None) if (x as u32) < 0x10000 => x as u16,
+            _ => c,
+        }
+    })
+}
+extern "win64" fn towlower(c: u16) -> u16 {
+    char::from_u32(c as u32).map_or(c, |ch| {
+        let mut l = ch.to_lowercase();
+        match (l.next(), l.next()) {
+            (Some(x), None) if (x as u32) < 0x10000 => x as u16,
+            _ => c,
+        }
+    })
+}
+
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -259,7 +341,8 @@ pub fn exports() -> ExportTable {
         floor, ceil, fabs, round, trunc, rint, nearbyint, sinf, cosf, tanf, asinf, acosf, atanf, sinhf, coshf, tanhf, expf, exp2f, logf,
         log10f, log2f, sqrtf, cbrtf, floorf, ceilf, fabsf, roundf, truncf, atan2, atan2f, pow, powf, fmod, fmodf, hypot, hypotf, copysign,
         copysignf, fmin, fmax, ldexp, frexp, modf, lround, lroundf, llround, lrint, llrint, _finite, _isnan, abs, labs, llabs, strtod,
-        strtof, atof, strtoll, strtoull, strtol, strtoul, atoi, atoll,
+        strtof, atof, strtoll, strtoull, strtol, strtoul, atoi, atoll, isspace, isdigit, isxdigit, isalpha, isalnum, isupper, islower,
+        ispunct, iscntrl, isgraph, isprint, toupper, tolower, iswspace, iswdigit, iswalpha, towupper, towlower,
     ];
     for (alias, f) in [
         ("_hypot", hypot as *const () as usize),

@@ -217,6 +217,18 @@ pub fn write(f: usize, b: &[u8]) -> bool {
     }
 }
 
+/// Ein Zeichen lesen (für scanf).
+pub fn read_char(f: usize) -> i32 {
+    with(f, |s| s.getc()).unwrap_or(EOF)
+}
+/// Ein Zeichen zurückgeben (für scanf).
+pub fn unread_char(f: usize, c: u8) {
+    with(f, |s| {
+        s.ungot.push(c);
+        s.eof = false;
+    });
+}
+
 /// Alle Puffer leeren (Programmende, `fflush(NULL)`).
 pub fn flush_all() {
     if let Some(map) = STREAMS.lock().unwrap().as_mut() {

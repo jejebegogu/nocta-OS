@@ -455,6 +455,8 @@ pub fn exports() -> ExportTable {
     v.extend(super::stdio::exports());
     v.extend(super::sync::msvcrt_exports());
     v.extend(super::crtmath::exports());
+    v.extend(super::scanf::msvcrt_exports());
+    v.extend(super::scanf::ucrt_exports());
     v.extend(t![
         _configure_narrow_argv,
         _configure_wide_argv,

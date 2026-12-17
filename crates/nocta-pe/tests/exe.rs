@@ -294,3 +294,35 @@ fn crt_math_msvcrt_and_ucrt() {
         assert_eq!((code, stdout.as_str()), (0, "mathe=ok\n"), "{out}: stderr:\n{stderr}");
     }
 }
+
+#[test]
+fn scanf_family_msvcrt_and_ucrt() {
+    use std::io::Write;
+    for (out, extra) in [("scanf_msvcrt", &[][..]), ("scanf_ucrt", UCRT_LIBS)] {
+        let Some(exe) = build("scanf", out, extra) else {
+            return;
+        };
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{out}-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .arg("--strict")
+            .arg(&exe)
+            .current_dir(&tmp)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"Linus 19\n").unwrap();
+        let o = child.wait_with_output().unwrap();
+        let (stdout, stderr) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert_eq!(o.status.code(), Some(0), "{out}: {stdout}\n{stderr}");
+        assert_eq!(
+            stdout,
+            "r=6 a=17 b=-16 x=255 d=3.25 f=0.010 w=hallo\nr=2 key=name val=Nocta OS n=15\nr=1 big=9000000000\nleer=-1 fehl=0\n\
+             datei summe=60 ende=-1\nstdin Linus 19\n",
+            "{out}"
+        );
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+}
