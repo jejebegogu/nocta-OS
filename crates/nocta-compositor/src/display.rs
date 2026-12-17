@@ -115,11 +115,20 @@ impl Nocta {
                 self.set_maximized(&w, true);
             } else if let (Some(loc), Some(out)) = (self.space.element_location(&w), self.output_of_window(&w)) {
                 if let Some(area) = self.usable_area(&out) {
-                    let size = w.geometry().size;
+                    let top = area.loc.y + crate::decorations::titlebar_height();
+                    // Passt das Fenster nicht mehr in den Bereich, um den Überstand verkleinern
+                    // (der Client zeichnet in der neuen Größe nach; Position gilt für die neue Größe)
+                    let mut size = w.geometry().size;
+                    let (max_w, max_h) = (area.size.w, area.loc.y + area.size.h - top);
+                    if size.w > max_w || size.h > max_h {
+                        size = (size.w.min(max_w), size.h.min(max_h)).into();
+                        if let Some(t) = w.toplevel() {
+                            t.with_pending_state(|s| s.size = Some(size));
+                        }
+                    }
                     let nx = loc.x.clamp(area.loc.x, (area.loc.x + area.size.w - size.w).max(area.loc.x));
                     // Obergrenze nie unter der Untergrenze: ein Fenster, das höher als der Bereich ist,
                     // ließ clamp sonst abstürzen (min > max, VM-Lauf zu 7202b7c, set_scale 2 unter DRM)
-                    let top = area.loc.y + crate::decorations::titlebar_height();
                     let ny = loc.y.clamp(top, (area.loc.y + area.size.h - size.h).max(top));
                     self.space.map_element(w.clone(), (nx, ny), false);
                 }

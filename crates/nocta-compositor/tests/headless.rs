@@ -48,6 +48,7 @@ fn start_backend(name: &str, backend: &str, size: &str) -> Compositor {
         .args(["--backend", backend, "--size", size, "--socket", &socket, "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_CONFIG_HOME", &runtime) // set_scale speichert, nie in die echte Konfiguration
         .env("RUST_LOG", "warn")
         .stdout(Stdio::piped())
         .spawn()
@@ -553,4 +554,22 @@ fn gles_survives_client_exit() {
     assert_eq!(o["ok"], true);
     let s = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": c.runtime.join("g.png").to_str().unwrap()}));
     assert_eq!(s["ok"], true, "{s}");
+}
+
+/// set_scale 2 macht den Bildschirm logisch halb so groß: ein Fenster, das dann nicht mehr
+/// passt, darf den Compositor nicht abstürzen lassen (VM-Lauf zu 7202b7c) und wird verkleinert.
+#[test]
+fn scale_up_with_large_window_does_not_panic() {
+    let c = start_with_size("scalebig", "800x600");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Groß", 0xFF00FF00);
+    let r = ipc(&c, serde_json::json!({"cmd": "set_scale", "scale": 3.0}));
+    assert_eq!(r["ok"], true, "{r}");
+    let o = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!(o["ok"], true, "Compositor antwortet nach set_scale");
+    let w = window_by_title(&c, "Groß");
+    let area = &o["outputs"][0]["usable"];
+    let (y, h) = (w["y"].as_i64().unwrap(), w["height"].as_i64().unwrap());
+    assert!(y >= area["y"].as_i64().unwrap(), "Fenster beginnt im nutzbaren Bereich: {w}");
+    assert!(w["x"].as_i64().unwrap() >= 0, "{w}");
+    assert!(h <= area["height"].as_i64().unwrap() + 40, "Höhe {h} passt (mit Titelleiste) in den Bereich: {w}");
 }
