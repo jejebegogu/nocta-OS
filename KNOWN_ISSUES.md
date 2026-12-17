@@ -99,3 +99,8 @@ eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen
 Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, kein Ziehen und Ablegen, keine
 Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
 kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.
+
+## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
+Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
+GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der Priorität. Prozesse
+anderer Benutzer kann sie nicht beenden (keine Rechteerhöhung über polkit).

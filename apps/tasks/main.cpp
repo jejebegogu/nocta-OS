@@ -1,0 +1,20 @@
+// nocta-tasks: Aufgabenverwaltung (Qt 6 / QML, D-006). Transparenter Grund, Glas vom Compositor.
+#include "procs.h"
+#include <QDir>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+
+int main(int argc, char *argv[]) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("Aufgabenverwaltung");
+    app.setDesktopFileName("nocta-tasks");
+    QQmlApplicationEngine engine;
+    if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
+    engine.addImportPath(NOCTA_QML_DIR);
+    Procs procs;
+    engine.rootContext()->setContextProperty("procs", &procs);
+    engine.load(QUrl("qrc:/qml/Main.qml"));
+    if (engine.rootObjects().isEmpty()) return 1;
+    return app.exec();
+}

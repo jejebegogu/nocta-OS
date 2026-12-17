@@ -158,6 +158,12 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Ordner als Glasmappe in Lagune, Dateien als Blatt mit Eselsohr, Farbband je Art (Bild Koralle,
   Audio Sonne, Code `info`, PDF `danger`, Archiv `warning` …) und Endung als Etikett. Auswahl:
   `state-selected` mit Lagunen-Rand. Umbenennen direkt im Raster, Kontextmenü als Glasplatte.
+- **Aufgabenverwaltung** (`nocta-tasks`): zwei Lastkarten (Prozessor in Lagune, Speicher in
+  Koralle) mit Verlaufsgrafik der letzten 60 s (Fläche mit Verlauf, Linie 1,5 px). Darunter Suche,
+  Schalter „Alle Benutzer“, Knopf „Beenden“ (Koralle, getönt). Tabelle auf eingelassener Platte,
+  Zeilen 34 px, Initial-Plättchen (eigene Prozesse Lagune), CPU-Balken 60 px (über 50 % `warning`),
+  Spaltenkopf zum Sortieren. Bestätigung als Glasdialog über abgedunkeltem Fenster; reagiert das
+  Programm nach 3 s nicht, wird „Sofort beenden“ angeboten.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit
