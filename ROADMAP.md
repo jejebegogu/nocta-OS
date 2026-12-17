@@ -53,7 +53,7 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [~] W3: TEB/PEB über GS ✓, TLS-Callbacks ✓, MSVC-CRT-Start (ucrtbase/vcruntime) ✓; Mathe ✓, scanf ✓; offen: Locale (KI-PE-008), Test mit echter MSVC-EXE
 - [x] W4: Dateisystem-API, Umgebungsvariablen, C-Dateiströme, Threads, Synchronisation, Prozesse + Pipes (Grenzen: KI-PE-006/007)
 - [x] W5: SEH/Unwinding (`.pdata`), mingw-g++- und MSVC-C++-Exceptions (FH3) (offen: `__CxxFrameHandler4`, longjmp-Unwind, siehe KI-PE-001)
-- [ ] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife
+- [x] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife (2026-12-17, `tests/pe/gui.c`; Steuerelemente/MessageBox/Dialoge offen → KI-PE-009)
 - [ ] W7: Registry, Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)
 - [ ] W8: WinGet-Manifeste im Software-Center
 **Erfolgsmessung:** nur über real getestete EXEs in COMPATIBILITY.md.

@@ -1,0 +1,1108 @@
+#![allow(non_snake_case, clippy::too_many_arguments)]
+//! gdi32 (W6): Gerätekontexte, Pinsel, Stifte, Schriften, Bitmaps und Zeichnen in Software.
+//!
+//! Ziel eines DC ist der Client-Puffer eines Fensters (user32) oder eine Bitmap. Farben kommen
+//! als COLORREF (0x00BBGGRR) und werden als 0x00RRGGBB gespeichert, wie in einem 32-Bit-DIB.
+//! Text wird mit fontdue gesetzt; Windows-Schriftnamen werden auf installierte Schriften
+//! abgebildet (Proportional: Inter/DejaVu Sans, Festbreite: JetBrains Mono/DejaVu Sans Mono).
+
+use super::user32::{self, Rect};
+use super::ExportTable;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Obj {
+    Brush(Option<u32>),
+    Pen { width: i32, color: Option<u32> },
+    Font { px: f32, mono: bool, weight: i32 },
+    Bitmap { w: i32, h: i32, ptr: usize, bottom_up: bool },
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Window(usize),
+    Bitmap(usize),
+}
+
+#[derive(Clone, Copy)]
+struct Dc {
+    target: Target,
+    brush: usize,
+    pen: usize,
+    font: usize,
+    bitmap: usize,
+    text: u32,
+    bk: u32,
+    opaque: bool,
+    pos: (i32, i32),
+    align: u32,
+    dc_brush: u32,
+    dc_pen: u32,
+}
+
+struct Gdi {
+    objs: HashMap<usize, Obj>,
+    dcs: HashMap<usize, Dc>,
+    next: usize,
+}
+
+static GDI: Mutex<Option<Gdi>> = Mutex::new(None);
+
+const STOCK_BASE: usize = 0x0080_0000;
+const WHITE_BRUSH: usize = 0;
+const BLACK_PEN: usize = 7;
+const SYSTEM_FONT: usize = 13;
+const DC_BRUSH: usize = 18;
+const DC_PEN: usize = 19;
+
+fn gdi<R>(f: impl FnOnce(&mut Gdi) -> R) -> R {
+    let mut g = GDI.lock().unwrap();
+    let s = g.get_or_insert_with(|| {
+        let mut objs = HashMap::new();
+        let stock: [(usize, Obj); 13] = [
+            (0, Obj::Brush(Some(0xFFFFFF))),
+            (1, Obj::Brush(Some(0xC0C0C0))),
+            (2, Obj::Brush(Some(0x808080))),
+            (3, Obj::Brush(Some(0x404040))),
+            (4, Obj::Brush(Some(0x000000))),
+            (5, Obj::Brush(None)),
+            (6, Obj::Pen { width: 1, color: Some(0xFFFFFF) }),
+            (7, Obj::Pen { width: 1, color: Some(0x000000) }),
+            (8, Obj::Pen { width: 1, color: None }),
+            (10, Obj::Font { px: 13.0, mono: true, weight: 400 }),
+            (11, Obj::Font { px: 13.0, mono: true, weight: 400 }),
+            (12, Obj::Font { px: 12.0, mono: false, weight: 400 }),
+            (13, Obj::Font { px: 13.0, mono: false, weight: 700 }),
+        ];
+        for (i, o) in stock {
+            objs.insert(STOCK_BASE + i, o);
+        }
+        objs.insert(STOCK_BASE + 16, Obj::Font { px: 12.0, mono: false, weight: 400 }); // SYSTEM_FIXED_FONT
+        objs.insert(STOCK_BASE + 17, Obj::Font { px: 12.0, mono: false, weight: 400 }); // DEFAULT_GUI_FONT
+        objs.insert(STOCK_BASE + DC_BRUSH, Obj::Brush(Some(0xFFFFFF)));
+        objs.insert(STOCK_BASE + DC_PEN, Obj::Pen { width: 1, color: Some(0) });
+        Gdi { objs, dcs: HashMap::new(), next: 0x0090_0000 }
+    });
+    f(s)
+}
+
+fn new_handle(g: &mut Gdi) -> usize {
+    g.next += 4;
+    g.next
+}
+
+/// COLORREF (0x00BBGGRR) → Pixel (0x00RRGGBB)
+fn px(c: u32) -> u32 {
+    ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
+}
+fn colorref(p: u32) -> u32 {
+    px(p)
+}
+
+/// Systemfarben (GetSysColor) als Pixel
+fn sys_color(i: usize) -> u32 {
+    match i {
+        1 => 0x000000,              // COLOR_BACKGROUND
+        2 | 13 => 0x0078D7,         // ACTIVECAPTION, HIGHLIGHT
+        5 => 0xFFFFFF,              // WINDOW
+        6 => 0x646464,              // WINDOWFRAME
+        7 | 8 | 9 | 18 => 0x000000, // MENUTEXT, WINDOWTEXT, CAPTIONTEXT, BTNTEXT
+        14 => 0xFFFFFF,             // HIGHLIGHTTEXT
+        4 | 15 | 22 => 0xF0F0F0,    // MENU, BTNFACE/3DFACE, 3DLIGHT
+        16 => 0xA0A0A0,             // BTNSHADOW
+        17 => 0x6D6D6D,             // GRAYTEXT
+        20 => 0xFFFFFF,             // BTNHIGHLIGHT
+        21 => 0x696969,             // 3DDKSHADOW
+        _ => 0xF0F0F0,
+    }
+}
+
+// ---- Ziel-Zugriff ---------------------------------------------------------------------------
+
+struct Canvas<'a> {
+    px: &'a mut [u32],
+    w: i32,
+    h: i32,
+    bottom_up: bool,
+}
+impl Canvas<'_> {
+    fn idx(&self, x: i32, y: i32) -> Option<usize> {
+        if x < 0 || y < 0 || x >= self.w || y >= self.h {
+            return None;
+        }
+        let row = if self.bottom_up { self.h - 1 - y } else { y };
+        Some((row * self.w + x) as usize)
+    }
+    fn set(&mut self, x: i32, y: i32, c: u32) {
+        if let Some(i) = self.idx(x, y) {
+            self.px[i] = c;
+        }
+    }
+    fn get(&self, x: i32, y: i32) -> Option<u32> {
+        self.idx(x, y).map(|i| self.px[i] & 0xFFFFFF)
+    }
+    fn blend(&mut self, x: i32, y: i32, c: u32, a: u8) {
+        if a == 0 {
+            return;
+        }
+        if let Some(i) = self.idx(x, y) {
+            if a == 255 {
+                self.px[i] = c;
+                return;
+            }
+            let d = self.px[i];
+            let mix = |s: u32, d: u32| ((s * a as u32 + d * (255 - a as u32)) / 255) & 0xFF;
+            self.px[i] = (mix(c >> 16 & 0xFF, d >> 16 & 0xFF) << 16) | (mix(c >> 8 & 0xFF, d >> 8 & 0xFF) << 8) | mix(c & 0xFF, d & 0xFF);
+        }
+    }
+    fn fill(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
+        for y in t.max(0)..b.min(self.h) {
+            for x in l.max(0)..r.min(self.w) {
+                self.set(x, y, c);
+            }
+        }
+    }
+}
+
+/// Führt `f` mit dem Zielpuffer des DC aus. Fenster-DCs melden dem Fenster danach „geändert“.
+fn with_canvas<R>(dc: &Dc, objs: &HashMap<usize, Obj>, f: impl FnOnce(&mut Canvas) -> R) -> Option<R> {
+    match dc.target {
+        Target::Window(hwnd) => user32::with_buffer(hwnd, |buf, w, h| f(&mut Canvas { px: buf, w, h, bottom_up: false })),
+        Target::Bitmap(b) => match objs.get(&b) {
+            Some(Obj::Bitmap { w, h, ptr, bottom_up }) => {
+                // SAFETY: Bitmapspeicher (eigener oder DIB-Section des Programms) mit w*h Pixeln.
+                let s = unsafe { std::slice::from_raw_parts_mut(*ptr as *mut u32, (*w * *h) as usize) };
+                Some(f(&mut Canvas { px: s, w: *w, h: *h, bottom_up: *bottom_up }))
+            }
+            _ => None,
+        },
+    }
+}
+
+fn draw<R>(hdc: usize, f: impl FnOnce(&Dc, &HashMap<usize, Obj>, &mut Canvas) -> R) -> Option<R> {
+    gdi(|g| {
+        let dc = *g.dcs.get(&hdc)?;
+        let objs = &g.objs;
+        with_canvas(&dc, objs, |c| f(&dc, objs, c))
+    })
+}
+
+fn brush_color(objs: &HashMap<usize, Obj>, dc: &Dc, h: usize) -> Option<u32> {
+    if h > 0 && h <= 31 {
+        return Some(sys_color(h - 1)); // (HBRUSH)(COLOR_xxx + 1)
+    }
+    if h == STOCK_BASE + DC_BRUSH {
+        return Some(dc.dc_brush);
+    }
+    match objs.get(&h) {
+        Some(Obj::Brush(c)) => *c,
+        _ => None,
+    }
+}
+fn pen(objs: &HashMap<usize, Obj>, dc: &Dc) -> (i32, Option<u32>) {
+    if dc.pen == STOCK_BASE + DC_PEN {
+        return (1, Some(dc.dc_pen));
+    }
+    match objs.get(&dc.pen) {
+        Some(Obj::Pen { width, color }) => (*width, *color),
+        _ => (1, Some(0)),
+    }
+}
+
+// ---- DCs -------------------------------------------------------------------------------------
+
+fn new_dc(g: &mut Gdi, target: Target) -> usize {
+    let h = new_handle(g);
+    g.dcs.insert(
+        h,
+        Dc {
+            target,
+            brush: STOCK_BASE + WHITE_BRUSH,
+            pen: STOCK_BASE + BLACK_PEN,
+            font: STOCK_BASE + SYSTEM_FONT,
+            bitmap: 0,
+            text: 0,
+            bk: 0xFFFFFF,
+            opaque: true,
+            pos: (0, 0),
+            align: 0,
+            dc_brush: 0xFFFFFF,
+            dc_pen: 0,
+        },
+    );
+    h
+}
+
+/// DC für das Client-Fenster (BeginPaint/GetDC).
+pub fn window_dc(hwnd: usize, _paint: bool) -> usize {
+    gdi(|g| new_dc(g, Target::Window(hwnd)))
+}
+/// DC freigeben (EndPaint/ReleaseDC).
+pub fn release_dc(hdc: usize) {
+    gdi(|g| {
+        g.dcs.remove(&hdc);
+    });
+}
+/// Hintergrund eines Fensters füllen (WM_ERASEBKGND) – Pinsel kann COLOR_xxx+1 sein.
+pub fn fill_window(hwnd: usize, r: (i32, i32, i32, i32), brush: usize) {
+    let dc = window_dc(hwnd, false);
+    let rc = Rect { l: r.0, t: r.1, r: r.2, b: r.3 };
+    // SAFETY: lokales RECT
+    unsafe { FillRect(dc, &rc, brush) };
+    release_dc(dc);
+}
+
+extern "win64" fn GetDC(hwnd: usize) -> usize {
+    if hwnd == 0 {
+        // Bildschirm-DC: Speicher-DC als Ersatz (Wayland gibt keinen Zugriff auf den Bildschirm)
+        return CreateCompatibleDC(0);
+    }
+    window_dc(hwnd, false)
+}
+extern "win64" fn GetWindowDC(hwnd: usize) -> usize {
+    GetDC(hwnd)
+}
+extern "win64" fn ReleaseDC(hwnd: usize, hdc: usize) -> i32 {
+    release_dc(hdc);
+    if hwnd != 0 {
+        user32::flush_window(hwnd);
+    }
+    1
+}
+extern "win64" fn CreateCompatibleDC(_hdc: usize) -> usize {
+    gdi(|g| {
+        // Standard: 1×1-Bitmap wie unter Windows
+        let mem = Box::leak(vec![0u32; 1].into_boxed_slice());
+        let b = new_handle(g);
+        g.objs.insert(b, Obj::Bitmap { w: 1, h: 1, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
+        let h = new_dc(g, Target::Bitmap(b));
+        g.dcs.get_mut(&h).unwrap().bitmap = b;
+        h
+    })
+}
+extern "win64" fn DeleteDC(hdc: usize) -> i32 {
+    gdi(|g| g.dcs.remove(&hdc).is_some()) as i32
+}
+extern "win64" fn SaveDC(_hdc: usize) -> i32 {
+    1
+}
+extern "win64" fn RestoreDC(_hdc: usize, _n: i32) -> i32 {
+    1
+}
+
+// ---- Objekte ---------------------------------------------------------------------------------
+
+extern "win64" fn GetStockObject(i: i32) -> usize {
+    let h = STOCK_BASE + i as usize;
+    if gdi(|g| g.objs.contains_key(&h)) {
+        h
+    } else {
+        0
+    }
+}
+extern "win64" fn CreateSolidBrush(c: u32) -> usize {
+    gdi(|g| {
+        let h = new_handle(g);
+        g.objs.insert(h, Obj::Brush(Some(px(c))));
+        h
+    })
+}
+extern "win64" fn GetSysColorBrush(i: i32) -> usize {
+    (i + 1) as usize
+}
+extern "win64" fn GetSysColor(i: i32) -> u32 {
+    colorref(sys_color(i as usize))
+}
+extern "win64" fn CreatePen(style: i32, width: i32, c: u32) -> usize {
+    gdi(|g| {
+        let h = new_handle(g);
+        // PS_NULL = 5
+        g.objs.insert(h, Obj::Pen { width: width.max(1), color: if style == 5 { None } else { Some(px(c)) } });
+        h
+    })
+}
+
+#[repr(C)]
+struct LogFontHead {
+    height: i32,
+    width: i32,
+    escapement: i32,
+    orientation: i32,
+    weight: i32,
+    italic: u8,
+    underline: u8,
+    strike: u8,
+    charset: u8,
+    out_prec: u8,
+    clip_prec: u8,
+    quality: u8,
+    pitch_family: u8,
+}
+
+fn font_obj(height: i32, weight: i32, pitch: u32, face: &str) -> usize {
+    let f = face.to_lowercase();
+    let mono = pitch & 3 == 1
+        || f.contains("courier")
+        || f.contains("consol")
+        || f.contains("mono")
+        || f.contains("fixedsys")
+        || f.contains("terminal");
+    // Negativ: Zeichenhöhe (em); positiv: Zellenhöhe inkl. interner Zeilenabstand; 0: Standard
+    let px = match height {
+        0 => 12.0,
+        h if h < 0 => (-h) as f32,
+        h => h as f32 / 1.2,
+    };
+    gdi(|g| {
+        let h = new_handle(g);
+        g.objs.insert(h, Obj::Font { px, mono, weight: if weight == 0 { 400 } else { weight } });
+        h
+    })
+}
+unsafe extern "win64" fn CreateFontIndirectA(lf: *const LogFontHead) -> usize {
+    let l = &*lf;
+    let face = String::from_utf8_lossy(super::cstr_bytes((lf as *const u8).add(28)));
+    font_obj(l.height, l.weight, l.pitch_family as u32, &face)
+}
+unsafe extern "win64" fn CreateFontIndirectW(lf: *const LogFontHead) -> usize {
+    let l = &*lf;
+    let p = (lf as *const u8).add(28) as *const u16;
+    let face = String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p).min(32)));
+    font_obj(l.height, l.weight, l.pitch_family as u32, &face)
+}
+unsafe extern "win64" fn CreateFontA(
+    h: i32,
+    _w: i32,
+    _esc: i32,
+    _or: i32,
+    weight: i32,
+    _it: u32,
+    _ul: u32,
+    _so: u32,
+    _cs: u32,
+    _op: u32,
+    _cp: u32,
+    _q: u32,
+    pitch: u32,
+    face: *const u8,
+) -> usize {
+    let f = if face.is_null() { String::new() } else { String::from_utf8_lossy(super::cstr_bytes(face)).into_owned() };
+    font_obj(h, weight, pitch, &f)
+}
+unsafe extern "win64" fn CreateFontW(
+    h: i32,
+    _w: i32,
+    _esc: i32,
+    _or: i32,
+    weight: i32,
+    _it: u32,
+    _ul: u32,
+    _so: u32,
+    _cs: u32,
+    _op: u32,
+    _cp: u32,
+    _q: u32,
+    pitch: u32,
+    face: *const u16,
+) -> usize {
+    let f = if face.is_null() { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(face, super::wstr_len(face))) };
+    font_obj(h, weight, pitch, &f)
+}
+
+extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
+    gdi(|g| {
+        let Some(o) = g.objs.get(&h).copied() else { return 0 };
+        let Some(dc) = g.dcs.get_mut(&hdc) else { return 0 };
+        match o {
+            Obj::Brush(_) => std::mem::replace(&mut dc.brush, h),
+            Obj::Pen { .. } => std::mem::replace(&mut dc.pen, h),
+            Obj::Font { .. } => std::mem::replace(&mut dc.font, h),
+            Obj::Bitmap { .. } => {
+                if let Target::Bitmap(_) = dc.target {
+                    dc.target = Target::Bitmap(h);
+                    std::mem::replace(&mut dc.bitmap, h)
+                } else {
+                    0
+                }
+            }
+        }
+    })
+}
+extern "win64" fn DeleteObject(h: usize) -> i32 {
+    if (STOCK_BASE..STOCK_BASE + 0x100).contains(&h) {
+        return 1; // Standardobjekte werden nie gelöscht
+    }
+    gdi(|g| g.objs.remove(&h).is_some()) as i32
+}
+extern "win64" fn SetDCBrushColor(hdc: usize, c: u32) -> u32 {
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.dc_brush, px(c)))))
+}
+extern "win64" fn SetDCPenColor(hdc: usize, c: u32) -> u32 {
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.dc_pen, px(c)))))
+}
+
+extern "win64" fn SetTextColor(hdc: usize, c: u32) -> u32 {
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.text, px(c)))))
+}
+extern "win64" fn GetTextColor(hdc: usize) -> u32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(0, |d| colorref(d.text)))
+}
+extern "win64" fn SetBkColor(hdc: usize, c: u32) -> u32 {
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.bk, px(c)))))
+}
+extern "win64" fn GetBkColor(hdc: usize) -> u32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(0, |d| colorref(d.bk)))
+}
+extern "win64" fn SetBkMode(hdc: usize, mode: i32) -> i32 {
+    // TRANSPARENT = 1, OPAQUE = 2
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0, |d| if std::mem::replace(&mut d.opaque, mode == 2) { 2 } else { 1 }))
+}
+extern "win64" fn SetTextAlign(hdc: usize, a: u32) -> u32 {
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(0, |d| std::mem::replace(&mut d.align, a)))
+}
+
+// ---- Formen ----------------------------------------------------------------------------------
+
+unsafe extern "win64" fn FillRect(hdc: usize, r: *const Rect, brush: usize) -> i32 {
+    let r = *r;
+    draw(hdc, |dc, objs, c| {
+        if let Some(col) = brush_color(objs, dc, brush) {
+            c.fill(r.l, r.t, r.r, r.b, col);
+        }
+    })
+    .is_some() as i32
+}
+unsafe extern "win64" fn FrameRect(hdc: usize, r: *const Rect, brush: usize) -> i32 {
+    let r = *r;
+    draw(hdc, |dc, objs, c| {
+        if let Some(col) = brush_color(objs, dc, brush) {
+            c.fill(r.l, r.t, r.r, r.t + 1, col);
+            c.fill(r.l, r.b - 1, r.r, r.b, col);
+            c.fill(r.l, r.t, r.l + 1, r.b, col);
+            c.fill(r.r - 1, r.t, r.r, r.b, col);
+        }
+    })
+    .is_some() as i32
+}
+extern "win64" fn Rectangle(hdc: usize, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    draw(hdc, |dc, objs, c| {
+        if let Some(col) = brush_color(objs, dc, dc.brush) {
+            c.fill(l, t, r, b, col);
+        }
+        let (w, pc) = pen(objs, dc);
+        if let Some(pc) = pc {
+            c.fill(l, t, r, t + w, pc);
+            c.fill(l, b - w, r, b, pc);
+            c.fill(l, t, l + w, b, pc);
+            c.fill(r - w, t, r, b, pc);
+        }
+    })
+    .is_some() as i32
+}
+extern "win64" fn Ellipse(hdc: usize, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    draw(hdc, |dc, objs, c| {
+        let (cx, cy) = ((l + r) as f32 / 2.0, (t + b) as f32 / 2.0);
+        let (rx, ry) = ((r - l) as f32 / 2.0, (b - t) as f32 / 2.0);
+        if rx <= 0.0 || ry <= 0.0 {
+            return;
+        }
+        let fill = brush_color(objs, dc, dc.brush);
+        let (w, pc) = pen(objs, dc);
+        for y in t..b {
+            for x in l..r {
+                let dx = (x as f32 + 0.5 - cx) / rx;
+                let dy = (y as f32 + 0.5 - cy) / ry;
+                let d = dx * dx + dy * dy;
+                if d <= 1.0 {
+                    let inner_rx = (rx - w as f32).max(0.0);
+                    let inner_ry = (ry - w as f32).max(0.0);
+                    let inside = inner_rx > 0.0 && inner_ry > 0.0 && {
+                        let ix = (x as f32 + 0.5 - cx) / inner_rx;
+                        let iy = (y as f32 + 0.5 - cy) / inner_ry;
+                        ix * ix + iy * iy <= 1.0
+                    };
+                    match (inside, pc, fill) {
+                        (false, Some(p), _) => c.set(x, y, p),
+                        (_, _, Some(f)) => c.set(x, y, f),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    })
+    .is_some() as i32
+}
+unsafe extern "win64" fn MoveToEx(hdc: usize, x: i32, y: i32, old: *mut [i32; 2]) -> i32 {
+    gdi(|g| {
+        let Some(d) = g.dcs.get_mut(&hdc) else { return 0 };
+        if !old.is_null() {
+            *old = [d.pos.0, d.pos.1];
+        }
+        d.pos = (x, y);
+        1
+    })
+}
+extern "win64" fn LineTo(hdc: usize, x: i32, y: i32) -> i32 {
+    let r = draw(hdc, |dc, objs, c| {
+        let (w, pc) = pen(objs, dc);
+        let Some(pc) = pc else { return };
+        let (mut x0, mut y0) = dc.pos;
+        let (dx, dy) = ((x - x0).abs(), -(y - y0).abs());
+        let (sx, sy) = (if x0 < x { 1 } else { -1 }, if y0 < y { 1 } else { -1 });
+        let mut err = dx + dy;
+        // Windows zeichnet den Endpunkt nicht
+        while (x0, y0) != (x, y) {
+            let half = w / 2;
+            c.fill(x0 - half, y0 - half, x0 - half + w, y0 - half + w, pc);
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x0 += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y0 += sy;
+            }
+        }
+    });
+    gdi(|g| {
+        if let Some(d) = g.dcs.get_mut(&hdc) {
+            d.pos = (x, y);
+        }
+    });
+    r.is_some() as i32
+}
+extern "win64" fn SetPixel(hdc: usize, x: i32, y: i32, c: u32) -> u32 {
+    draw(hdc, |_, _, cv| cv.set(x, y, px(c))).map_or(0xFFFF_FFFF, |_| c)
+}
+extern "win64" fn GetPixel(hdc: usize, x: i32, y: i32) -> u32 {
+    draw(hdc, |_, _, cv| cv.get(x, y)).flatten().map_or(0xFFFF_FFFF, colorref)
+}
+
+// ---- Text ------------------------------------------------------------------------------------
+
+fn load_font(cands: &[&str]) -> Option<fontdue::Font> {
+    cands.iter().find_map(|p| fontdue::Font::from_bytes(std::fs::read(p).ok()?, fontdue::FontSettings::default()).ok())
+}
+fn font_file(mono: bool, bold: bool) -> Option<&'static fontdue::Font> {
+    static F: [OnceLock<Option<fontdue::Font>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    let i = (mono as usize) * 2 + bold as usize;
+    F[i].get_or_init(|| match (mono, bold) {
+        (false, false) => load_font(&[
+            "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+            "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]),
+        (false, true) => load_font(&[
+            "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf",
+            "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]),
+        (true, false) => load_font(&[
+            "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ]),
+        (true, true) => load_font(&[
+            "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+        ]),
+    })
+    .as_ref()
+    .or_else(|| {
+        if bold {
+            font_file(mono, false)
+        } else if mono {
+            font_file(false, false)
+        } else {
+            None
+        }
+    })
+}
+
+#[derive(Clone, Copy)]
+struct FontInfo {
+    px: f32,
+    mono: bool,
+    bold: bool,
+}
+fn dc_font(objs: &HashMap<usize, Obj>, dc: &Dc) -> FontInfo {
+    match objs.get(&dc.font) {
+        Some(Obj::Font { px, mono, weight }) => FontInfo { px: *px, mono: *mono, bold: *weight >= 600 },
+        _ => FontInfo { px: 12.0, mono: false, bold: false },
+    }
+}
+/// (Aufstieg, Zellenhöhe)
+fn metrics(fi: FontInfo) -> (i32, i32) {
+    match font_file(fi.mono, fi.bold).and_then(|f| f.horizontal_line_metrics(fi.px)) {
+        Some(m) => (m.ascent.ceil() as i32, (m.ascent - m.descent).ceil() as i32),
+        None => ((fi.px * 0.8) as i32, (fi.px * 1.2) as i32),
+    }
+}
+fn text_width(fi: FontInfo, s: &str) -> i32 {
+    let Some(f) = font_file(fi.mono, fi.bold) else { return (s.chars().count() as f32 * fi.px * 0.55) as i32 };
+    s.chars().map(|c| f.metrics(c, fi.px).advance_width).sum::<f32>().round() as i32
+}
+
+/// Zeichnet eine Zeile; (x, y) = linke obere Ecke der Zelle.
+fn render_line(c: &mut Canvas, fi: FontInfo, s: &str, x: i32, y: i32, color: u32, bk: Option<u32>) {
+    let (asc, h) = metrics(fi);
+    if let Some(b) = bk {
+        c.fill(x, y, x + text_width(fi, s), y + h, b);
+    }
+    let Some(f) = font_file(fi.mono, fi.bold) else {
+        if !s.is_empty() {
+            eprintln!("nocta-pe: keine Schrift installiert – Text „{s}“ wird nicht gezeichnet");
+        }
+        return;
+    };
+    let mut pen_x = x as f32;
+    for ch in s.chars() {
+        let (m, bitmap) = f.rasterize(ch, fi.px);
+        let gx = pen_x.round() as i32 + m.xmin;
+        let gy = y + asc - m.height as i32 - m.ymin;
+        for row in 0..m.height {
+            for col in 0..m.width {
+                let a = bitmap[row * m.width + col];
+                c.blend(gx + col as i32, gy + row as i32, color, a);
+            }
+        }
+        pen_x += m.advance_width;
+    }
+}
+
+fn text_out(hdc: usize, x: i32, y: i32, s: &str) -> i32 {
+    draw(hdc, |dc, objs, c| {
+        let fi = dc_font(objs, dc);
+        // TA_CENTER = 6, TA_RIGHT = 2, TA_BASELINE = 24, TA_BOTTOM = 8
+        let w = text_width(fi, s);
+        let (asc, h) = metrics(fi);
+        let x = match dc.align & 6 {
+            6 => x - w / 2,
+            2 => x - w,
+            _ => x,
+        };
+        let y = match dc.align & 24 {
+            24 => y - asc,
+            8 => y - h,
+            _ => y,
+        };
+        render_line(c, fi, s, x, y, dc.text, dc.opaque.then_some(dc.bk));
+    })
+    .is_some() as i32
+}
+unsafe extern "win64" fn TextOutA(hdc: usize, x: i32, y: i32, s: *const u8, n: i32) -> i32 {
+    let t = String::from_utf8_lossy(std::slice::from_raw_parts(s, n.max(0) as usize)).into_owned();
+    text_out(hdc, x, y, &t)
+}
+unsafe extern "win64" fn TextOutW(hdc: usize, x: i32, y: i32, s: *const u16, n: i32) -> i32 {
+    let t = String::from_utf16_lossy(std::slice::from_raw_parts(s, n.max(0) as usize));
+    text_out(hdc, x, y, &t)
+}
+
+unsafe fn text_extent(hdc: usize, s: &str, size: *mut [i32; 2]) -> i32 {
+    let r = gdi(|g| {
+        let dc = g.dcs.get(&hdc)?;
+        let fi = dc_font(&g.objs, dc);
+        Some((text_width(fi, s), metrics(fi).1))
+    });
+    match r {
+        Some((w, h)) => {
+            *size = [w, h];
+            1
+        }
+        None => 0,
+    }
+}
+unsafe extern "win64" fn GetTextExtentPoint32A(hdc: usize, s: *const u8, n: i32, size: *mut [i32; 2]) -> i32 {
+    text_extent(hdc, &String::from_utf8_lossy(std::slice::from_raw_parts(s, n.max(0) as usize)), size)
+}
+unsafe extern "win64" fn GetTextExtentPoint32W(hdc: usize, s: *const u16, n: i32, size: *mut [i32; 2]) -> i32 {
+    text_extent(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, n.max(0) as usize)), size)
+}
+
+unsafe fn text_metrics(hdc: usize, out: *mut u8, wide: bool) -> i32 {
+    let Some(fi) = gdi(|g| g.dcs.get(&hdc).map(|d| dc_font(&g.objs, d))) else { return 0 };
+    let (asc, h) = metrics(fi);
+    let avg = text_width(fi, "x").max(1);
+    let max = text_width(fi, "W").max(avg);
+    let longs: [i32; 11] = [h, asc, h - asc, (h as f32 - fi.px).max(0.0) as i32, 0, avg, max, if fi.bold { 700 } else { 400 }, 0, 96, 96];
+    std::ptr::copy_nonoverlapping(longs.as_ptr() as *const u8, out, 44);
+    if wide {
+        let chars: [u16; 4] = [0x20, 0xFFFC, 0x1F, 0x20];
+        std::ptr::copy_nonoverlapping(chars.as_ptr() as *const u8, out.add(44), 8);
+        let tail: [u8; 5] = [0, 0, 0, if fi.mono { 0x30 } else { 0x26 }, 0];
+        std::ptr::copy_nonoverlapping(tail.as_ptr(), out.add(52), 5);
+    } else {
+        let tail: [u8; 9] = [0x20, 0xFF, 0x1F, 0x20, 0, 0, 0, if fi.mono { 0x30 } else { 0x26 }, 0];
+        std::ptr::copy_nonoverlapping(tail.as_ptr(), out.add(44), 9);
+    }
+    1
+}
+unsafe extern "win64" fn GetTextMetricsA(hdc: usize, tm: *mut u8) -> i32 {
+    text_metrics(hdc, tm, false)
+}
+unsafe extern "win64" fn GetTextMetricsW(hdc: usize, tm: *mut u8) -> i32 {
+    text_metrics(hdc, tm, true)
+}
+
+const DT_CENTER: u32 = 1;
+const DT_RIGHT: u32 = 2;
+const DT_VCENTER: u32 = 4;
+const DT_BOTTOM: u32 = 8;
+const DT_WORDBREAK: u32 = 0x10;
+const DT_SINGLELINE: u32 = 0x20;
+const DT_CALCRECT: u32 = 0x400;
+const DT_NOPREFIX: u32 = 0x800;
+
+unsafe fn draw_text(hdc: usize, s: &str, r: *mut Rect, flags: u32) -> i32 {
+    let rc = *r;
+    let text: String =
+        if flags & DT_NOPREFIX != 0 { s.to_string() } else { s.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&") };
+    let res = gdi(|g| {
+        let dc = *g.dcs.get(&hdc)?;
+        let fi = dc_font(&g.objs, &dc);
+        let (_, lh) = metrics(fi);
+        // Zeilen bilden
+        let mut lines: Vec<String> = Vec::new();
+        let raw: Vec<&str> = if flags & DT_SINGLELINE != 0 { vec![text.as_str()] } else { text.split('\n').collect() };
+        for l in raw {
+            let l = l.trim_end_matches('\r');
+            if flags & DT_WORDBREAK != 0 && flags & DT_SINGLELINE == 0 {
+                let mut cur = String::new();
+                for word in l.split(' ') {
+                    let cand = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+                    if !cur.is_empty() && text_width(fi, &cand) > rc.r - rc.l {
+                        lines.push(std::mem::take(&mut cur));
+                        cur = word.to_string();
+                    } else {
+                        cur = cand;
+                    }
+                }
+                lines.push(cur);
+            } else {
+                lines.push(l.to_string());
+            }
+        }
+        let total_h = lh * lines.len() as i32;
+        let max_w = lines.iter().map(|l| text_width(fi, l)).max().unwrap_or(0);
+        if flags & DT_CALCRECT != 0 {
+            return Some((total_h, Some((max_w, total_h))));
+        }
+        let mut y = if flags & DT_SINGLELINE != 0 && flags & DT_VCENTER != 0 {
+            rc.t + (rc.b - rc.t - lh) / 2
+        } else if flags & DT_SINGLELINE != 0 && flags & DT_BOTTOM != 0 {
+            rc.b - lh
+        } else {
+            rc.t
+        };
+        let objs = &g.objs;
+        with_canvas(&dc, objs, |c| {
+            for l in &lines {
+                let w = text_width(fi, l);
+                let x = if flags & DT_CENTER != 0 {
+                    rc.l + (rc.r - rc.l - w) / 2
+                } else if flags & DT_RIGHT != 0 {
+                    rc.r - w
+                } else {
+                    rc.l
+                };
+                render_line(c, fi, l, x, y, dc.text, dc.opaque.then_some(dc.bk));
+                y += lh;
+            }
+        });
+        Some((total_h, None))
+    });
+    match res {
+        Some((h, Some((w, hh)))) => {
+            (*r).r = rc.l + w;
+            (*r).b = rc.t + hh;
+            h
+        }
+        Some((h, None)) => h,
+        None => 0,
+    }
+}
+unsafe extern "win64" fn DrawTextA(hdc: usize, s: *const u8, n: i32, r: *mut Rect, flags: u32) -> i32 {
+    let t = if n < 0 {
+        String::from_utf8_lossy(super::cstr_bytes(s)).into_owned()
+    } else {
+        String::from_utf8_lossy(std::slice::from_raw_parts(s, n as usize)).into_owned()
+    };
+    draw_text(hdc, &t, r, flags)
+}
+unsafe extern "win64" fn DrawTextW(hdc: usize, s: *const u16, n: i32, r: *mut Rect, flags: u32) -> i32 {
+    let len = if n < 0 { super::wstr_len(s) } else { n as usize };
+    draw_text(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, len)), r, flags)
+}
+
+// ---- Bitmaps ---------------------------------------------------------------------------------
+
+extern "win64" fn CreateCompatibleBitmap(_hdc: usize, w: i32, h: i32) -> usize {
+    if w <= 0 || h <= 0 || (w as i64 * h as i64) > 1 << 28 {
+        return 0;
+    }
+    let mem = Box::leak(vec![0u32; (w * h) as usize].into_boxed_slice());
+    gdi(|g| {
+        let b = new_handle(g);
+        g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
+        b
+    })
+}
+
+/// BITMAPINFOHEADER-Felder (Breite, Höhe, Bits je Pixel, Kompression)
+unsafe fn bih(bmi: *const u8) -> (i32, i32, u16, u32) {
+    (*(bmi.add(4) as *const i32), *(bmi.add(8) as *const i32), *(bmi.add(14) as *const u16), *(bmi.add(16) as *const u32))
+}
+
+unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, _usage: u32, bits: *mut usize, _sec: usize, _off: u32) -> usize {
+    let (w, h, bpp, comp) = bih(bmi);
+    if bpp != 32 || (comp != 0 && comp != 3) || w <= 0 || h == 0 {
+        eprintln!("nocta-pe: CreateDIBSection mit {bpp} Bit/Kompression {comp} wird noch nicht unterstützt (nur 32 Bit)");
+        return 0;
+    }
+    let (ah, bottom_up) = (h.abs(), h > 0);
+    let mem = Box::leak(vec![0u32; (w * ah) as usize].into_boxed_slice());
+    if !bits.is_null() {
+        *bits = mem.as_mut_ptr() as usize;
+    }
+    gdi(|g| {
+        let b = new_handle(g);
+        g.objs.insert(b, Obj::Bitmap { w, h: ah, ptr: mem.as_mut_ptr() as usize, bottom_up });
+        b
+    })
+}
+
+/// BITMAP-Struktur (GetObject)
+unsafe extern "win64" fn GetObjectA(h: usize, size: i32, out: *mut u8) -> i32 {
+    let o = gdi(|g| g.objs.get(&h).copied());
+    match o {
+        Some(Obj::Bitmap { w, h, ptr, .. }) if size >= 32 && !out.is_null() => {
+            std::ptr::write_bytes(out, 0, 32);
+            *(out.add(4) as *mut i32) = w;
+            *(out.add(8) as *mut i32) = h;
+            *(out.add(12) as *mut i32) = w * 4;
+            *(out.add(16) as *mut u16) = 1;
+            *(out.add(18) as *mut u16) = 32;
+            *(out.add(24) as *mut usize) = ptr;
+            32
+        }
+        Some(Obj::Bitmap { .. }) => 32,
+        _ => 0,
+    }
+}
+
+const SRCCOPY: u32 = 0x00CC_0020;
+const BLACKNESS: u32 = 0x0000_0042;
+const WHITENESS: u32 = 0x00FF_0062;
+const PATCOPY: u32 = 0x00F0_0021;
+
+/// Pixel aus einem Quell-DC lesen (Kopie, damit Quelle und Ziel gleich sein dürfen)
+fn read_area(src: usize, sx: i32, sy: i32, w: i32, h: i32) -> Option<Vec<u32>> {
+    draw(src, |_, _, c| {
+        let mut v = vec![0u32; (w.max(0) * h.max(0)) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                v[(y * w + x) as usize] = c.get(sx + x, sy + y).unwrap_or(0);
+            }
+        }
+        v
+    })
+}
+
+extern "win64" fn StretchBlt(
+    dst: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    src: usize,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    rop: u32,
+) -> i32 {
+    match rop {
+        BLACKNESS | WHITENESS | PATCOPY => {
+            return draw(dst, |dc, objs, c| {
+                let col = match rop {
+                    BLACKNESS => Some(0),
+                    WHITENESS => Some(0xFFFFFF),
+                    _ => brush_color(objs, dc, dc.brush),
+                };
+                if let Some(col) = col {
+                    c.fill(dx, dy, dx + dw, dy + dh, col);
+                }
+            })
+            .is_some() as i32
+        }
+        SRCCOPY => {}
+        _ => {
+            eprintln!("nocta-pe: BitBlt-Rasteroperation 0x{rop:08x} wird noch nicht unterstützt (nur SRCCOPY/BLACKNESS/WHITENESS/PATCOPY)");
+            return 0;
+        }
+    }
+    let Some(pix) = read_area(src, sx, sy, sw, sh) else { return 0 };
+    draw(dst, |_, _, c| {
+        for y in 0..dh {
+            for x in 0..dw {
+                let ux = (x * sw / dw.max(1)).clamp(0, sw - 1);
+                let uy = (y * sh / dh.max(1)).clamp(0, sh - 1);
+                c.set(dx + x, dy + y, pix[(uy * sw + ux) as usize]);
+            }
+        }
+    })
+    .is_some() as i32
+}
+extern "win64" fn BitBlt(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32, rop: u32) -> i32 {
+    StretchBlt(dst, x, y, w, h, src, sx, sy, w, h, rop)
+}
+
+/// DIB-Daten (32/24 Bit, unkomprimiert) in den DC zeichnen
+unsafe extern "win64" fn StretchDIBits(
+    hdc: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    bits: *const u8,
+    bmi: *const u8,
+    _usage: u32,
+    rop: u32,
+) -> i32 {
+    let (w, h, bpp, comp) = bih(bmi);
+    if (bpp != 32 && bpp != 24) || (comp != 0 && comp != 3) || rop != SRCCOPY {
+        eprintln!("nocta-pe: StretchDIBits mit {bpp} Bit/Kompression {comp}/ROP 0x{rop:x} wird noch nicht unterstützt");
+        return 0;
+    }
+    let (ah, bottom_up) = (h.abs(), h > 0);
+    let stride = ((w * bpp as i32 / 8) + 3) & !3;
+    let at = |x: i32, y: i32| -> u32 {
+        let row = if bottom_up { ah - 1 - y } else { y };
+        let p = bits.add((row * stride + x * (bpp as i32 / 8)) as usize);
+        (*p.add(2) as u32) << 16 | (*p.add(1) as u32) << 8 | *p as u32
+    };
+    draw(hdc, |_, _, c| {
+        for y in 0..dh {
+            for x in 0..dw {
+                let ux = sx + (x * sw / dw.max(1));
+                let uy = sy + (y * sh / dh.max(1));
+                if ux >= 0 && uy >= 0 && ux < w && uy < ah {
+                    c.set(dx + x, dy + y, at(ux, uy));
+                }
+            }
+        }
+    })
+    .map_or(0, |_| dh)
+}
+unsafe extern "win64" fn SetDIBitsToDevice(
+    hdc: usize,
+    dx: i32,
+    dy: i32,
+    w: u32,
+    h: u32,
+    sx: i32,
+    sy: i32,
+    _start: u32,
+    _lines: u32,
+    bits: *const u8,
+    bmi: *const u8,
+    usage: u32,
+) -> i32 {
+    StretchDIBits(hdc, dx, dy, w as i32, h as i32, sx, sy, w as i32, h as i32, bits, bmi, usage, SRCCOPY)
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    let mut v = t![
+        CreateCompatibleDC,
+        DeleteDC,
+        SaveDC,
+        RestoreDC,
+        GetStockObject,
+        CreateSolidBrush,
+        CreatePen,
+        CreateFontIndirectA,
+        CreateFontIndirectW,
+        CreateFontA,
+        CreateFontW,
+        SelectObject,
+        DeleteObject,
+        SetDCBrushColor,
+        SetDCPenColor,
+        SetTextColor,
+        GetTextColor,
+        SetBkColor,
+        GetBkColor,
+        SetBkMode,
+        SetTextAlign,
+        Rectangle,
+        Ellipse,
+        MoveToEx,
+        LineTo,
+        SetPixel,
+        GetPixel,
+        TextOutA,
+        TextOutW,
+        GetTextExtentPoint32A,
+        GetTextExtentPoint32W,
+        GetTextMetricsA,
+        GetTextMetricsW,
+        CreateCompatibleBitmap,
+        CreateDIBSection,
+        GetObjectA,
+        BitBlt,
+        StretchBlt,
+        StretchDIBits,
+        SetDIBitsToDevice,
+    ];
+    let a = v.iter().find(|(n, _)| *n == "GetObjectA").unwrap().1;
+    v.push(("GetObjectW", a));
+    let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32A").unwrap().1;
+    v.push(("GetTextExtentPointA", a));
+    let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32W").unwrap().1;
+    v.push(("GetTextExtentPointW", a));
+    v
+}
+
+/// user32-Funktionen, die in gdi32.rs umgesetzt sind (DCs, Text, Rechtecke)
+pub fn user32_exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![GetDC, GetWindowDC, ReleaseDC, FillRect, FrameRect, DrawTextA, DrawTextW, GetSysColor, GetSysColorBrush]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn colorref_roundtrip() {
+        assert_eq!(px(0x0000FF), 0xFF0000); // RGB(255,0,0)
+        assert_eq!(colorref(px(0x123456)), 0x123456);
+    }
+    #[test]
+    fn memory_dc_drawing() {
+        let dc = CreateCompatibleDC(0);
+        let bmp = CreateCompatibleBitmap(0, 20, 10);
+        SelectObject(dc, bmp);
+        let red = CreateSolidBrush(0x0000FF);
+        unsafe { FillRect(dc, &Rect { l: 2, t: 2, r: 6, b: 6 }, red) };
+        assert_eq!(GetPixel(dc, 3, 3), 0x0000FF);
+        assert_eq!(GetPixel(dc, 7, 3), 0);
+        SetPixel(dc, 10, 5, 0x00FF00);
+        assert_eq!(GetPixel(dc, 10, 5), 0x00FF00);
+        // BitBlt innerhalb derselben Bitmap
+        assert_eq!(BitBlt(dc, 12, 2, 4, 4, dc, 2, 2, SRCCOPY), 1);
+        assert_eq!(GetPixel(dc, 13, 3), 0x0000FF);
+        DeleteObject(red);
+        DeleteDC(dc);
+    }
+}

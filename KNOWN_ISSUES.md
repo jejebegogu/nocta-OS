@@ -34,6 +34,15 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) keine eingebauten Steuerelemente (BUTTON, EDIT,
+  STATIC, LISTBOX …), keine Menüs, Dialoge (`DialogBox`, `CreateDialog`), `MessageBox`, Ressourcen
+  (`LoadString`, Bitmaps/Symbole aus der EXE), Zwischenablage – Aufrufe brechen mit `DLL!Name` ab.
+  (b) `SendMessage` an ein Fenster eines anderen Threads wird nur eingereiht (asynchron), der
+  Rückgabewert ist 0; Windows wartet auf das Ergebnis. (c) Position eines Hauptfensters bestimmt der
+  Compositor (Wayland), `MoveWindow`/`SetWindowPos` ändern nur die Größe wirklich. (d) GDI ohne
+  Clipping-Regionen, Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
+  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: Steuerelemente und
+  MessageBox als nächstes (W6b), Rest nach Bedarf echter Programme.
 
 ## nocta-compositor
 - noch keine Einträge

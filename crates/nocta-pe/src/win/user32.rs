@@ -1,0 +1,1848 @@
+#![allow(non_snake_case, clippy::too_many_arguments)]
+//! user32 (W6): Fensterklassen, Fenster, Nachrichtenschleife, Eingabe, Zeichnen-Rahmen.
+//!
+//! Top-Level-Fenster werden zu Wayland-Fenstern (wl.rs) mit Nocta-Chrom vom Compositor; der
+//! Client-Bereich ist ein eigener Pixelpuffer (0x00RRGGBB wie ein Windows-DIB), in den gdi32
+//! zeichnet. Kindfenster haben eigene Puffer und werden beim Anzeigen in den Puffer des
+//! Top-Level-Fensters kopiert. Jede Nachricht gehört zur Warteschlange des Threads, der das
+//! Fenster erzeugt hat. Fensterprozeduren laufen nie unter einer Sperre.
+//!
+//! Fensterkoordinaten: Da der Compositor Rahmen und Titelleiste zeichnet, ist die Fenstergröße
+//! aus CreateWindow die Außengröße; der Client-Bereich ist um die Windows-Standardmaße
+//! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
+
+use super::wl::{self, Event, Wl};
+use super::ExportTable;
+use crate::teb;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+// ---- Konstanten (WinUser.h) -----------------------------------------------------------------
+
+pub const WM_NULL: u32 = 0x0000;
+pub const WM_CREATE: u32 = 0x0001;
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_MOVE: u32 = 0x0003;
+pub const WM_SIZE: u32 = 0x0005;
+pub const WM_ACTIVATE: u32 = 0x0006;
+pub const WM_SETFOCUS: u32 = 0x0007;
+pub const WM_KILLFOCUS: u32 = 0x0008;
+pub const WM_SETTEXT: u32 = 0x000C;
+pub const WM_GETTEXT: u32 = 0x000D;
+pub const WM_GETTEXTLENGTH: u32 = 0x000E;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_CLOSE: u32 = 0x0010;
+pub const WM_QUIT: u32 = 0x0012;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SHOWWINDOW: u32 = 0x0018;
+pub const WM_SETCURSOR: u32 = 0x0020;
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_NCCREATE: u32 = 0x0081;
+pub const WM_NCDESTROY: u32 = 0x0082;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_KEYUP: u32 = 0x0101;
+pub const WM_CHAR: u32 = 0x0102;
+pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const WM_SYSKEYUP: u32 = 0x0105;
+pub const WM_SYSCHAR: u32 = 0x0106;
+pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_SYSCOMMAND: u32 = 0x0112;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_LBUTTONUP: u32 = 0x0202;
+pub const WM_RBUTTONDOWN: u32 = 0x0204;
+pub const WM_RBUTTONUP: u32 = 0x0205;
+pub const WM_MBUTTONDOWN: u32 = 0x0207;
+pub const WM_MBUTTONUP: u32 = 0x0208;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const WM_USER: u32 = 0x0400;
+
+const SC_CLOSE: usize = 0xF060;
+
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_THICKFRAME: u32 = 0x0004_0000;
+const WS_BORDER: u32 = 0x0080_0000;
+const WS_POPUP: u32 = 0x8000_0000;
+
+const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
+
+const GWL_STYLE: i32 = -16;
+const GWL_EXSTYLE: i32 = -20;
+const GWLP_WNDPROC: i32 = -4;
+const GWLP_HINSTANCE: i32 = -6;
+const GWLP_HWNDPARENT: i32 = -8;
+const GWLP_ID: i32 = -12;
+const GWLP_USERDATA: i32 = -21;
+
+const PM_REMOVE: u32 = 1;
+
+const MK_LBUTTON: usize = 1;
+const MK_RBUTTON: usize = 2;
+const MK_SHIFT: usize = 4;
+const MK_CONTROL: usize = 8;
+const MK_MBUTTON: usize = 0x10;
+
+// Windows-10-Standardmaße (96 dpi) für Rahmen und Titelleiste
+const SM_CXFRAME_TOTAL: i32 = 8;
+const SM_CYCAPTION: i32 = 23;
+
+const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+const ERROR_CANNOT_FIND_WND_CLASS: u32 = 1407;
+const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
+
+// ---- Datenstrukturen -----------------------------------------------------------------------
+
+#[derive(Clone)]
+#[allow(dead_code)] // Stil/Instanz/Cursor werden für GetClassInfo/GetClassLong vorgehalten
+pub struct Class {
+    name: String, // klein geschrieben
+    atom: u16,
+    wndproc: usize,
+    style: u32,
+    wnd_extra: i32,
+    instance: usize,
+    background: usize,
+    cursor: usize,
+}
+
+pub struct Wnd {
+    #[allow(dead_code)]
+    class_atom: u16,
+    pub wndproc: usize,
+    pub title: String,
+    pub style: u32,
+    pub exstyle: u32,
+    pub parent: usize,
+    pub id: usize,
+    pub instance: usize,
+    /// Position des Fensters (Top-Level: Außenrahmen auf dem Bildschirm, Kind: im Client des Elternfensters)
+    pub x: i32,
+    pub y: i32,
+    /// Client-Größe
+    pub cw: i32,
+    pub ch: i32,
+    pub tid: u32,
+    pub userdata: isize,
+    pub extra: Vec<u8>,
+    pub visible: bool,
+    pub buf: Vec<u32>,
+    /// Ungültiger Bereich (l, t, r, b) und ob der Hintergrund gelöscht werden muss
+    pub invalid: Option<(i32, i32, i32, i32)>,
+    pub erase: bool,
+    pub background: usize,
+    toplevel: Option<smithay_client_toolkit::shell::xdg::window::Window>,
+    surface: u32,
+    mapped: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Msg {
+    pub hwnd: usize,
+    pub message: u32,
+    pub wparam: usize,
+    pub lparam: isize,
+    pub time: u32,
+    pub pt: (i32, i32),
+}
+
+#[repr(C)]
+struct MSG {
+    hwnd: usize,
+    message: u32,
+    _pad: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    pt_x: i32,
+    pt_y: i32,
+    private: u32,
+}
+
+struct Timer {
+    hwnd: usize,
+    id: usize,
+    interval: Duration,
+    next: Instant,
+    proc_: usize,
+    tid: u32,
+}
+
+#[derive(Default)]
+struct Ui {
+    classes: Vec<Class>,
+    wnds: HashMap<usize, Wnd>,
+    next_hwnd: usize,
+    next_atom: u16,
+    queues: HashMap<u32, VecDeque<Msg>>,
+    quit: HashMap<u32, i32>,
+    timers: Vec<Timer>,
+    wl: Option<Wl>,
+    wl_error: Option<String>,
+    /// Zeigerposition (Client-Koordinaten des Top-Levels) und gedrückte Tasten
+    pointer: (i32, i32),
+    pointer_surface: u32,
+    buttons: usize,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    focus: usize,
+    active: usize,
+    capture: usize,
+    /// WM_CHAR-Text zum zuletzt eingereihten WM_KEYDOWN (für TranslateMessage)
+    pending_chars: HashMap<(u32, usize, u32), String>,
+}
+
+static UI: Mutex<Option<Ui>> = Mutex::new(None);
+
+fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut g = UI.lock().unwrap();
+    let u = g.get_or_insert_with(|| Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() });
+    f(u)
+}
+
+fn tid() -> u32 {
+    super::sync::tid()
+}
+
+fn now_ms() -> u32 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u32
+}
+
+/// eventfd zum Aufwecken eines in GetMessage wartenden Threads (PostMessage aus anderem Thread).
+fn wake_fd() -> i32 {
+    static FD: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    // SAFETY: eventfd hat keine Vorbedingungen.
+    *FD.get_or_init(|| unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) })
+}
+fn wake() {
+    let one: u64 = 1;
+    // SAFETY: 8 Bytes in ein eventfd schreiben.
+    unsafe { libc::write(wake_fd(), &one as *const u64 as *const _, 8) };
+}
+fn drain_wake() {
+    let mut v: u64 = 0;
+    // SAFETY: nicht blockierendes eventfd.
+    unsafe { libc::read(wake_fd(), &mut v as *mut u64 as *mut _, 8) };
+}
+
+/// App-ID für den Compositor: Programmname ohne .exe
+fn app_id() -> String {
+    let exe = super::fs::EXE_PATH.lock().unwrap().clone();
+    exe.and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase())).unwrap_or_else(|| "windows-programm".into())
+}
+
+fn ensure_wl(u: &mut Ui) -> bool {
+    if u.wl.is_some() {
+        return true;
+    }
+    if u.wl_error.is_some() {
+        return false;
+    }
+    match Wl::connect() {
+        Ok(w) => {
+            u.wl = Some(w);
+            true
+        }
+        Err(e) => {
+            eprintln!("nocta-pe: Fenster können nicht angezeigt werden: {e}");
+            u.wl_error = Some(e);
+            false
+        }
+    }
+}
+
+// ---- Text -----------------------------------------------------------------------------------
+
+unsafe fn str_a(p: *const u8) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        String::from_utf8_lossy(super::cstr_bytes(p)).into_owned()
+    }
+}
+unsafe fn str_w(p: *const u16) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p)))
+    }
+}
+/// Klassenname: Zeichenkette oder Atom (MAKEINTATOM, < 0x10000)
+unsafe fn class_name(p: usize, wide: bool) -> Result<String, u16> {
+    if p < 0x10000 {
+        Err(p as u16)
+    } else if wide {
+        Ok(str_w(p as *const u16).to_lowercase())
+    } else {
+        Ok(str_a(p as *const u8).to_lowercase())
+    }
+}
+
+// ---- Fensterklassen ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct WndClassExA {
+    size: u32,
+    style: u32,
+    wndproc: usize,
+    cls_extra: i32,
+    wnd_extra: i32,
+    instance: usize,
+    icon: usize,
+    cursor: usize,
+    background: usize,
+    menu_name: usize,
+    class_name: usize,
+    icon_sm: usize,
+}
+#[repr(C)]
+struct WndClassA {
+    style: u32,
+    wndproc: usize,
+    cls_extra: i32,
+    wnd_extra: i32,
+    instance: usize,
+    icon: usize,
+    cursor: usize,
+    background: usize,
+    menu_name: usize,
+    class_name: usize,
+}
+
+fn register(name: String, wndproc: usize, style: u32, wnd_extra: i32, instance: usize, background: usize, cursor: usize) -> u16 {
+    ui(|u| {
+        if u.classes.iter().any(|c| c.name == name) {
+            teb::set_last_error(ERROR_CLASS_ALREADY_EXISTS);
+            return 0;
+        }
+        let atom = u.next_atom;
+        u.next_atom += 1;
+        u.classes.push(Class { name, atom, wndproc, style, wnd_extra, instance, background, cursor });
+        atom
+    })
+}
+unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
+    let c = &*c;
+    register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+}
+unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
+    let c = &*c;
+    register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+}
+unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
+    let c = &*c;
+    register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+}
+unsafe extern "win64" fn RegisterClassW(c: *const WndClassA) -> u16 {
+    let c = &*c;
+    register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor)
+}
+unsafe extern "win64" fn UnregisterClassA(name: usize, _inst: usize) -> i32 {
+    let key = class_name(name, false);
+    ui(|u| {
+        let n = u.classes.len();
+        u.classes.retain(|c| match &key {
+            Ok(s) => c.name != *s,
+            Err(a) => c.atom != *a,
+        });
+        (u.classes.len() != n) as i32
+    })
+}
+unsafe extern "win64" fn UnregisterClassW(name: usize, _inst: usize) -> i32 {
+    let key = class_name(name, true);
+    ui(|u| {
+        let n = u.classes.len();
+        u.classes.retain(|c| match &key {
+            Ok(s) => c.name != *s,
+            Err(a) => c.atom != *a,
+        });
+        (u.classes.len() != n) as i32
+    })
+}
+
+// ---- Fensterprozedur aufrufen ----------------------------------------------------------------
+
+type WndProc = extern "win64" fn(usize, u32, usize, isize) -> isize;
+
+/// SendMessage im selben Thread: Fensterprozedur direkt aufrufen (ohne Sperre).
+pub fn send(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    let Some(proc_) = ui(|u| u.wnds.get(&hwnd).map(|w| w.wndproc)) else {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return 0;
+    };
+    if proc_ == 0 {
+        return def_window_proc(hwnd, msg, wp, lp, false);
+    }
+    // SAFETY: vom Programm registrierte Fensterprozedur.
+    let f: WndProc = unsafe { std::mem::transmute(proc_) };
+    f(hwnd, msg, wp, lp)
+}
+
+fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
+    let ok = ui(|u| {
+        let t = if hwnd == 0 {
+            tid()
+        } else {
+            match u.wnds.get(&hwnd) {
+                Some(w) => w.tid,
+                None => return false,
+            }
+        };
+        let pt = u.pointer;
+        u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+        true
+    });
+    if ok {
+        wake();
+    } else {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+    }
+    ok
+}
+
+// ---- Fenster anlegen -------------------------------------------------------------------------
+
+#[repr(C)]
+struct CreateStruct {
+    params: usize,
+    instance: usize,
+    menu: usize,
+    parent: usize,
+    cy: i32,
+    cx: i32,
+    y: i32,
+    x: i32,
+    style: u32,
+    _pad: u32,
+    name: usize,
+    class: usize,
+    exstyle: u32,
+}
+
+fn frame_size(style: u32) -> (i32, i32, i32, i32) {
+    // (links, oben, rechts, unten) wie AdjustWindowRect
+    if style & WS_CHILD != 0 && style & (WS_CAPTION | WS_THICKFRAME | WS_BORDER) == 0 {
+        return (0, 0, 0, 0);
+    }
+    if style & WS_POPUP != 0 && style & (WS_CAPTION | WS_THICKFRAME | WS_BORDER) == 0 {
+        return (0, 0, 0, 0);
+    }
+    let caption = if style & WS_CAPTION == WS_CAPTION { SM_CYCAPTION } else { 0 };
+    (SM_CXFRAME_TOTAL, SM_CXFRAME_TOTAL + caption, SM_CXFRAME_TOTAL, SM_CXFRAME_TOTAL)
+}
+
+unsafe fn create_window(
+    exstyle: u32,
+    class: Result<String, u16>,
+    title: String,
+    style: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    parent: usize,
+    menu: usize,
+    instance: usize,
+    param: usize,
+    wide: bool,
+    raw_class: usize,
+    raw_title: usize,
+) -> usize {
+    let cls = ui(|u| {
+        u.classes
+            .iter()
+            .find(|c| match &class {
+                Ok(s) => c.name == *s,
+                Err(a) => c.atom == *a,
+            })
+            .cloned()
+    });
+    let Some(cls) = cls else {
+        let name = class.clone().unwrap_or_else(|a| format!("#{a}"));
+        eprintln!("nocta-pe: Fensterklasse „{name}“ ist nicht registriert (eingebaute Steuerelemente fehlen noch, KI-PE-009)");
+        teb::set_last_error(ERROR_CANNOT_FIND_WND_CLASS);
+        return 0;
+    };
+    let (fl, ft, fr, fb) = frame_size(style);
+    let (ow, oh) = (if w == CW_USEDEFAULT { 800 } else { w }, if h == CW_USEDEFAULT || w == CW_USEDEFAULT { 600 } else { h });
+    let cw = (ow - fl - fr).max(1);
+    let ch = (oh - ft - fb).max(1);
+    let (px, py) = (if x == CW_USEDEFAULT { 100 } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { 100 } else { y });
+    let hwnd = ui(|u| {
+        let h = u.next_hwnd;
+        u.next_hwnd += 2;
+        u.wnds.insert(
+            h,
+            Wnd {
+                class_atom: cls.atom,
+                wndproc: cls.wndproc,
+                title: title.clone(),
+                style: style & !WS_VISIBLE,
+                exstyle,
+                parent,
+                id: menu,
+                instance,
+                x: px,
+                y: py,
+                cw,
+                ch,
+                tid: tid(),
+                userdata: 0,
+                extra: vec![0; cls.wnd_extra.max(0) as usize],
+                visible: false,
+                buf: vec![0xFFFFFF; (cw * ch) as usize],
+                invalid: None,
+                erase: false,
+                background: cls.background,
+                toplevel: None,
+                surface: 0,
+                mapped: false,
+            },
+        );
+        h
+    });
+    let cs = CreateStruct {
+        params: param,
+        instance,
+        menu,
+        parent,
+        cy: oh,
+        cx: ow,
+        y: py,
+        x: px,
+        style,
+        _pad: 0,
+        name: raw_title,
+        class: raw_class,
+        exstyle,
+    };
+    let _ = wide;
+    let lp = &cs as *const CreateStruct as isize;
+    if send(hwnd, WM_NCCREATE, 0, lp) == 0 {
+        destroy(hwnd);
+        return 0;
+    }
+    if send(hwnd, WM_CREATE, 0, lp) == -1 {
+        destroy(hwnd);
+        return 0;
+    }
+    send(hwnd, WM_SIZE, 0, ((ch as isize) << 16) | (cw as isize & 0xFFFF));
+    send(hwnd, WM_MOVE, 0, ((py as isize & 0xFFFF) << 16) | (px as isize & 0xFFFF));
+    if style & WS_VISIBLE != 0 {
+        show(hwnd, true);
+    }
+    hwnd
+}
+
+unsafe extern "win64" fn CreateWindowExA(
+    ex: u32,
+    class: usize,
+    title: *const u8,
+    style: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    parent: usize,
+    menu: usize,
+    inst: usize,
+    param: usize,
+) -> usize {
+    create_window(ex, class_name(class, false), str_a(title), style, x, y, w, h, parent, menu, inst, param, false, class, title as usize)
+}
+unsafe extern "win64" fn CreateWindowExW(
+    ex: u32,
+    class: usize,
+    title: *const u16,
+    style: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    parent: usize,
+    menu: usize,
+    inst: usize,
+    param: usize,
+) -> usize {
+    create_window(ex, class_name(class, true), str_w(title), style, x, y, w, h, parent, menu, inst, param, true, class, title as usize)
+}
+
+fn is_toplevel(w: &Wnd) -> bool {
+    w.style & WS_CHILD == 0
+}
+
+/// Fenster anzeigen/verbergen. Top-Level-Fenster bekommen beim ersten Anzeigen ihr Wayland-Fenster.
+fn show(hwnd: usize, visible: bool) -> bool {
+    let was = ui(|u| {
+        let Some(w) = u.wnds.get(&hwnd) else { return None };
+        let was = w.visible;
+        let top = is_toplevel(w);
+        let (title, cw, ch) = (w.title.clone(), w.cw, w.ch);
+        if visible && top && w.toplevel.is_none() {
+            if !ensure_wl(u) {
+                return Some(was);
+            }
+            let wl = u.wl.as_mut().unwrap();
+            let win = wl.create_window(&title, &app_id(), (120, 80));
+            let sid = wl::surface_id(smithay_client_toolkit::shell::WaylandSurface::wl_surface(&win));
+            let w = u.wnds.get_mut(&hwnd).unwrap();
+            w.surface = sid;
+            w.toplevel = Some(win);
+            let _ = (cw, ch);
+        }
+        let w = u.wnds.get_mut(&hwnd).unwrap();
+        w.visible = visible;
+        if visible {
+            w.invalid = Some((0, 0, w.cw, w.ch));
+            w.erase = true;
+        } else if top {
+            // Verbergen: Wayland-Fenster schließen, beim nächsten Anzeigen neu anlegen
+            w.toplevel = None;
+            w.mapped = false;
+            w.surface = 0;
+        }
+        Some(was)
+    });
+    let Some(was) = was else {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return false;
+    };
+    if was != visible {
+        send(hwnd, WM_SHOWWINDOW, visible as usize, 0);
+        if visible {
+            ui(|u| {
+                if u.active == 0 {
+                    u.active = hwnd;
+                    u.focus = hwnd;
+                }
+            });
+        }
+    }
+    was
+}
+
+fn destroy(hwnd: usize) -> bool {
+    if !ui(|u| u.wnds.contains_key(&hwnd)) {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return false;
+    }
+    // Kinder zuerst
+    let children: Vec<usize> =
+        ui(|u| u.wnds.iter().filter(|(_, w)| w.parent == hwnd && w.style & WS_CHILD != 0).map(|(h, _)| *h).collect());
+    send(hwnd, WM_DESTROY, 0, 0);
+    for c in children {
+        destroy(c);
+    }
+    send(hwnd, WM_NCDESTROY, 0, 0);
+    ui(|u| {
+        u.wnds.remove(&hwnd);
+        u.timers.retain(|t| t.hwnd != hwnd);
+        for q in u.queues.values_mut() {
+            q.retain(|m| m.hwnd != hwnd);
+        }
+        if u.focus == hwnd {
+            u.focus = 0;
+        }
+        if u.active == hwnd {
+            u.active = 0;
+        }
+        if let Some(wl) = u.wl.as_mut() {
+            let _ = wl.conn.flush();
+        }
+    });
+    true
+}
+
+// ---- Standardverhalten -----------------------------------------------------------------------
+
+fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
+    match msg {
+        WM_NCCREATE => {
+            // Titel steht schon im Fenster
+            1
+        }
+        WM_CLOSE => {
+            destroy(hwnd);
+            0
+        }
+        WM_SYSCOMMAND if wp & 0xFFF0 == SC_CLOSE => {
+            send(hwnd, WM_CLOSE, 0, 0);
+            0
+        }
+        WM_PAINT => {
+            let mut ps = [0u8; 72];
+            // SAFETY: lokale PAINTSTRUCT
+            unsafe {
+                let dc = BeginPaint(hwnd, ps.as_mut_ptr());
+                let _ = dc;
+                EndPaint(hwnd, ps.as_ptr());
+            }
+            0
+        }
+        WM_ERASEBKGND => {
+            let bg = ui(|u| u.wnds.get(&hwnd).map(|w| (w.background, w.cw, w.ch)));
+            if let Some((bg, cw, ch)) = bg {
+                if bg != 0 {
+                    super::gdi32::fill_window(hwnd, (0, 0, cw, ch), bg);
+                    return 1;
+                }
+            }
+            0
+        }
+        WM_SETTEXT => {
+            // SAFETY: lParam zeigt auf eine Zeichenkette des Programms.
+            let t = unsafe {
+                if wide {
+                    str_w(lp as *const u16)
+                } else {
+                    str_a(lp as *const u8)
+                }
+            };
+            set_title(hwnd, t);
+            1
+        }
+        WM_GETTEXTLENGTH => {
+            ui(|u| u.wnds.get(&hwnd).map_or(0, |w| if wide { w.title.encode_utf16().count() } else { w.title.len() })) as isize
+        }
+        WM_GETTEXT => {
+            let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+            // SAFETY: Puffer des Programms mit wp Zeichen.
+            unsafe { copy_text_out(&t, lp as usize, wp, wide) as isize }
+        }
+        _ => 0,
+    }
+}
+
+unsafe fn copy_text_out(t: &str, buf: usize, max: usize, wide: bool) -> usize {
+    if buf == 0 || max == 0 {
+        return 0;
+    }
+    if wide {
+        let v: Vec<u16> = t.encode_utf16().take(max - 1).collect();
+        std::ptr::copy_nonoverlapping(v.as_ptr(), buf as *mut u16, v.len());
+        *(buf as *mut u16).add(v.len()) = 0;
+        v.len()
+    } else {
+        let b = t.as_bytes();
+        let n = b.len().min(max - 1);
+        std::ptr::copy_nonoverlapping(b.as_ptr(), buf as *mut u8, n);
+        *(buf as *mut u8).add(n) = 0;
+        n
+    }
+}
+
+fn set_title(hwnd: usize, t: String) {
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            if let Some(tl) = &w.toplevel {
+                tl.set_title(&t);
+            }
+            w.title = t;
+        }
+        if let Some(wl) = u.wl.as_mut() {
+            let _ = wl.conn.flush();
+        }
+    });
+}
+
+extern "win64" fn DefWindowProcA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    def_window_proc(hwnd, msg, wp, lp, false)
+}
+extern "win64" fn DefWindowProcW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    def_window_proc(hwnd, msg, wp, lp, true)
+}
+
+// ---- Wayland-Ereignisse → Nachrichten --------------------------------------------------------
+
+fn hwnd_for_surface(u: &Ui, s: u32) -> usize {
+    u.wnds.iter().find(|(_, w)| w.surface == s && s != 0).map_or(0, |(h, _)| *h)
+}
+
+/// Tiefstes sichtbares Kindfenster unter (x, y) (Client-Koordinaten von `top`).
+fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
+    let mut cur = top;
+    let (mut lx, mut ly) = (x, y);
+    loop {
+        let next = u.wnds.iter().find(|(_, w)| {
+            w.parent == cur && w.style & WS_CHILD != 0 && w.visible && lx >= w.x && ly >= w.y && lx < w.x + w.cw && ly < w.y + w.ch
+        });
+        match next {
+            Some((h, w)) => {
+                lx -= w.x;
+                ly -= w.y;
+                cur = *h;
+            }
+            None => return (cur, lx, ly),
+        }
+    }
+}
+
+fn enqueue(u: &mut Ui, hwnd: usize, msg: u32, wp: usize, lp: isize) {
+    let Some(t) = u.wnds.get(&hwnd).map(|w| w.tid) else { return };
+    let pt = u.pointer;
+    u.queues.entry(t).or_default().push_back(Msg { hwnd, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+}
+
+fn mk_lparam(x: i32, y: i32) -> isize {
+    (((y as i16 as u16 as u32) << 16) | (x as i16 as u16 as u32)) as i32 as isize
+}
+
+fn key_state(u: &Ui) -> usize {
+    u.buttons | if u.shift { MK_SHIFT } else { 0 } | if u.ctrl { MK_CONTROL } else { 0 }
+}
+
+/// Pending Wayland-Ereignisse in Windows-Nachrichten übersetzen. Liefert Fenster, deren Größe
+/// sich geändert hat (für WM_SIZE außerhalb der Sperre).
+fn translate_events(u: &mut Ui) {
+    let events = match u.wl.as_mut() {
+        Some(wl) => std::mem::take(&mut wl.state.events),
+        None => return,
+    };
+    for e in events {
+        match e {
+            Event::Configure { surface, width, height } => {
+                let h = hwnd_for_surface(u, surface);
+                let Some(w) = u.wnds.get_mut(&h) else { continue };
+                let first = !w.mapped;
+                w.mapped = true;
+                if width > 0 && height > 0 && (width as i32 != w.cw || height as i32 != w.ch) {
+                    let (nw, nh) = (width as i32, height as i32);
+                    let mut nb = vec![0xFFFFFFu32; (nw * nh) as usize];
+                    for y in 0..nh.min(w.ch) {
+                        for x in 0..nw.min(w.cw) {
+                            nb[(y * nw + x) as usize] = w.buf[(y * w.cw + x) as usize];
+                        }
+                    }
+                    w.buf = nb;
+                    w.cw = nw;
+                    w.ch = nh;
+                    w.invalid = Some((0, 0, nw, nh));
+                    w.erase = true;
+                    enqueue(u, h, WM_SIZE, 0, mk_lparam(nw, nh));
+                } else if first {
+                    w.invalid = Some((0, 0, w.cw, w.ch));
+                    w.erase = true;
+                }
+            }
+            Event::Close { surface } => {
+                let h = hwnd_for_surface(u, surface);
+                if h != 0 {
+                    enqueue(u, h, WM_SYSCOMMAND, SC_CLOSE, 0);
+                }
+            }
+            Event::PointerEnter { surface, x, y } | Event::PointerMotion { surface, x, y } => {
+                u.pointer_surface = surface;
+                u.pointer = (x as i32, y as i32);
+                let top = hwnd_for_surface(u, surface);
+                if top != 0 {
+                    let (h, lx, ly) = if u.capture != 0 { (u.capture, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                    let ks = key_state(u);
+                    enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
+                }
+            }
+            Event::PointerLeave { surface } => {
+                let top = hwnd_for_surface(u, surface);
+                if top != 0 {
+                    enqueue(u, top, WM_MOUSELEAVE, 0, 0);
+                }
+                u.pointer_surface = 0;
+            }
+            Event::Button { surface, x, y, button, pressed } => {
+                let top = hwnd_for_surface(u, surface);
+                if top == 0 {
+                    continue;
+                }
+                // evdev: BTN_LEFT 0x110, BTN_RIGHT 0x111, BTN_MIDDLE 0x112
+                let (flag, down, up) = match button {
+                    0x110 => (MK_LBUTTON, WM_LBUTTONDOWN, WM_LBUTTONUP),
+                    0x111 => (MK_RBUTTON, WM_RBUTTONDOWN, WM_RBUTTONUP),
+                    0x112 => (MK_MBUTTON, WM_MBUTTONDOWN, WM_MBUTTONUP),
+                    _ => continue,
+                };
+                if pressed {
+                    u.buttons |= flag;
+                } else {
+                    u.buttons &= !flag;
+                }
+                let (h, lx, ly) = if u.capture != 0 { (u.capture, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                let ks = key_state(u);
+                enqueue(u, h, if pressed { down } else { up }, ks, mk_lparam(lx, ly));
+            }
+            Event::Wheel { surface, x, y, delta } => {
+                let top = hwnd_for_surface(u, surface);
+                if top != 0 {
+                    let d = (-delta * 120.0) as i32 as i16 as u16 as usize;
+                    let ks = key_state(u);
+                    enqueue(u, u.focus.max(top), WM_MOUSEWHEEL, (d << 16) | ks, mk_lparam(x as i32, y as i32));
+                }
+            }
+            Event::KeyboardEnter { surface } => {
+                let h = hwnd_for_surface(u, surface);
+                if h != 0 {
+                    u.active = h;
+                    if u.focus == 0 || !is_descendant(u, u.focus, h) {
+                        u.focus = h;
+                    }
+                    enqueue(u, h, WM_ACTIVATE, 1, 0);
+                    let f = u.focus;
+                    enqueue(u, f, WM_SETFOCUS, 0, 0);
+                }
+            }
+            Event::KeyboardLeave { surface } => {
+                let h = hwnd_for_surface(u, surface);
+                if h != 0 {
+                    let f = u.focus;
+                    enqueue(u, f, WM_KILLFOCUS, 0, 0);
+                    enqueue(u, h, WM_ACTIVATE, 0, 0);
+                }
+            }
+            Event::Modifiers { shift, ctrl, alt } => {
+                u.shift = shift;
+                u.ctrl = ctrl;
+                u.alt = alt;
+            }
+            Event::Key { surface, raw, keysym, text, pressed, time } => {
+                let top = hwnd_for_surface(u, surface);
+                let target = if u.focus != 0 && is_descendant(u, u.focus, top) { u.focus } else { top };
+                if target == 0 {
+                    continue;
+                }
+                let vk = vk_from(keysym, raw);
+                let sys = u.alt && vk != 0x12;
+                let msg = match (pressed, sys) {
+                    (true, false) => WM_KEYDOWN,
+                    (true, true) => WM_SYSKEYDOWN,
+                    (false, false) => WM_KEYUP,
+                    (false, true) => WM_SYSKEYUP,
+                };
+                let lp = 1 | ((raw as isize & 0xFF) << 16) | if pressed { 0 } else { (1 << 30) | (1 << 31) };
+                let lp = lp as u32 as i32 as isize;
+                enqueue(u, target, msg, vk, lp);
+                if let Some(t) = text.filter(|t| !t.is_empty() && pressed) {
+                    let mt = u.queues.get(&u.wnds[&target].tid).and_then(|q| q.back()).map_or(0, |m| m.time);
+                    let _ = time;
+                    u.pending_chars.insert((mt, vk, target as u32), t);
+                }
+            }
+        }
+    }
+}
+
+fn is_descendant(u: &Ui, mut h: usize, top: usize) -> bool {
+    while h != 0 {
+        if h == top {
+            return true;
+        }
+        h = u.wnds.get(&h).map_or(0, |w| if w.style & WS_CHILD != 0 { w.parent } else { 0 });
+    }
+    false
+}
+
+/// Virtueller Tastencode aus X-Keysym (bzw. evdev-Code)
+fn vk_from(keysym: u32, raw: u32) -> usize {
+    match keysym {
+        0x61..=0x7a => (keysym - 0x20) as usize,
+        0x41..=0x5a | 0x30..=0x39 | 0x20 => keysym as usize,
+        0xff08 => 0x08,
+        0xff09 => 0x09,
+        0xff0d | 0xff8d => 0x0D,
+        0xff1b => 0x1B,
+        0xff50 => 0x24,
+        0xff51 => 0x25,
+        0xff52 => 0x26,
+        0xff53 => 0x27,
+        0xff54 => 0x28,
+        0xff55 => 0x21,
+        0xff56 => 0x22,
+        0xff57 => 0x23,
+        0xff63 => 0x2D,
+        0xffff => 0x2E,
+        0xffe1 | 0xffe2 => 0x10,
+        0xffe3 | 0xffe4 => 0x11,
+        0xffe9 | 0xffea => 0x12,
+        0xffbe..=0xffc9 => (0x70 + keysym - 0xffbe) as usize,
+        _ => match raw {
+            // evdev-Ziffernreihe, falls das Layout andere Zeichen liefert
+            2..=10 => 0x31 + (raw - 2) as usize,
+            11 => 0x30,
+            _ => 0,
+        },
+    }
+}
+
+// ---- Anzeigen ---------------------------------------------------------------------------------
+
+/// Zeichnet Kindfenster in den Puffer des Top-Levels und reicht ihn an Wayland.
+fn present(u: &mut Ui, top: usize) {
+    let Some(w) = u.wnds.get(&top) else { return };
+    if !w.mapped || w.toplevel.is_none() {
+        return;
+    }
+    let (cw, ch) = (w.cw, w.ch);
+    let mut out = w.buf.clone();
+    compose_children(u, top, 0, 0, &mut out, cw, ch);
+    let w = u.wnds.get(&top).unwrap();
+    if let (Some(wl), Some(tl)) = (u.wl.as_mut(), w.toplevel.as_ref()) {
+        if let Err(e) = wl.present(tl, &out, cw as u32, ch as u32) {
+            eprintln!("nocta-pe: Anzeigen fehlgeschlagen: {e}");
+        }
+    }
+}
+
+fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow: i32, oh: i32) {
+    let mut kids: Vec<usize> =
+        u.wnds.iter().filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.visible).map(|(h, _)| *h).collect();
+    kids.sort();
+    for k in kids {
+        let c = &u.wnds[&k];
+        let (bx, by) = (ox + c.x, oy + c.y);
+        for y in 0..c.ch {
+            let ty = by + y;
+            if ty < 0 || ty >= oh {
+                continue;
+            }
+            for x in 0..c.cw {
+                let tx = bx + x;
+                if tx >= 0 && tx < ow {
+                    out[(ty * ow + tx) as usize] = c.buf[(y * c.cw + x) as usize];
+                }
+            }
+        }
+        compose_children(u, k, bx, by, out, ow, oh);
+    }
+}
+
+fn toplevel_of(u: &Ui, mut h: usize) -> usize {
+    while let Some(w) = u.wnds.get(&h) {
+        if w.style & WS_CHILD == 0 {
+            return h;
+        }
+        h = w.parent;
+    }
+    0
+}
+
+/// Von gdi32 nach dem Zeichnen außerhalb von WM_PAINT (GetDC/ReleaseDC).
+pub fn flush_window(hwnd: usize) {
+    ui(|u| {
+        let top = toplevel_of(u, hwnd);
+        present(u, top);
+    });
+}
+
+/// Zugriff auf den Client-Puffer eines Fensters (für gdi32).
+pub fn with_buffer<R>(hwnd: usize, f: impl FnOnce(&mut [u32], i32, i32) -> R) -> Option<R> {
+    ui(|u| u.wnds.get_mut(&hwnd).map(|w| f(&mut w.buf, w.cw, w.ch)))
+}
+
+// ---- Nachrichtenschleife ----------------------------------------------------------------------
+
+fn filter_ok(m: &Msg, hwnd: usize, min: u32, max: u32) -> bool {
+    (hwnd == 0 || m.hwnd == hwnd) && ((min == 0 && max == 0) || (m.message >= min && m.message <= max))
+}
+
+/// Eine Nachricht holen (ohne zu warten). `remove`: aus der Warteschlange nehmen.
+fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
+    let me = tid();
+    ui(|u| {
+        if let Some(wl) = u.wl.as_mut() {
+            if let Err(e) = wl.pump(Some(Duration::ZERO), wake_fd()) {
+                connection_lost(&e);
+            }
+        }
+        translate_events(u);
+        drain_wake();
+        // 1. eingereihte Nachrichten
+        if let Some(q) = u.queues.get_mut(&me) {
+            if let Some(i) = q.iter().position(|m| filter_ok(m, hwnd, min, max)) {
+                return Some(if remove { q.remove(i).unwrap() } else { q[i] });
+            }
+        }
+        // 2. WM_QUIT
+        if let Some(code) = u.quit.get(&me).copied() {
+            if remove {
+                u.quit.remove(&me);
+            }
+            return Some(Msg { hwnd: 0, message: WM_QUIT, wparam: code as usize, lparam: 0, time: now_ms(), pt: u.pointer });
+        }
+        // 3. WM_PAINT für ungültige Fenster dieses Threads
+        let paint = u.wnds.iter().filter(|(_, w)| w.tid == me && w.visible && w.invalid.is_some()).map(|(h, _)| *h).min();
+        if let Some(h) = paint {
+            let m = Msg { hwnd: h, message: WM_PAINT, wparam: 0, lparam: 0, time: now_ms(), pt: u.pointer };
+            if filter_ok(&m, hwnd, min, max) {
+                return Some(m);
+            }
+        }
+        // 4. Zeitgeber
+        let now = Instant::now();
+        if let Some(t) = u.timers.iter_mut().find(|t| t.tid == me && t.next <= now) {
+            t.next = now + t.interval;
+            let m = Msg { hwnd: t.hwnd, message: WM_TIMER, wparam: t.id, lparam: t.proc_ as isize, time: now_ms(), pt: u.pointer };
+            if filter_ok(&m, hwnd, min, max) {
+                return Some(m);
+            }
+        }
+        None
+    })
+}
+
+/// Ohne Compositor kann ein Fensterprogramm nicht weiterlaufen (wie ein X11-Programm ohne
+/// Display): klar melden und beenden statt in einer Schleife zu drehen.
+fn connection_lost(e: &str) -> ! {
+    eprintln!("nocta-pe: Verbindung zum Wayland-Compositor verloren ({e}) – Programm wird beendet.");
+    std::process::exit(1)
+}
+
+fn wait_for_message() {
+    let me = tid();
+    let timeout = ui(|u| u.timers.iter().filter(|t| t.tid == me).map(|t| t.next.saturating_duration_since(Instant::now())).min());
+    // Wartezeit ohne Sperre: Wayland-Verbindung lesen (pump hält die Sperre nicht beim poll)
+    let has_wl = ui(|u| u.wl.is_some());
+    if has_wl {
+        // Die Wayland-Queue gehört dem UI-Zustand; kurz sperren, um den Lesevorgang vorzubereiten,
+        // dann außerhalb der Sperre warten.
+        let prep = ui(|u| {
+            let wl = u.wl.as_mut().unwrap();
+            let _ = wl.queue.dispatch_pending(&mut wl.state);
+            let _ = wl.conn.flush();
+            if !wl.state.events.is_empty() {
+                return None;
+            }
+            wl.queue.prepare_read()
+        });
+        let Some(guard) = prep else { return };
+        use std::os::fd::AsRawFd;
+        let fd = guard.connection_fd().as_raw_fd();
+        let mut fds =
+            [libc::pollfd { fd, events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: wake_fd(), events: libc::POLLIN, revents: 0 }];
+        let ms = timeout.map_or(-1, |t| t.as_millis().min(i32::MAX as u128) as i32);
+        // SAFETY: gültiges pollfd-Feld.
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) };
+        if n > 0 && fds[0].revents & libc::POLLIN != 0 {
+            if let Err(e) = guard.read() {
+                if !super::wl::would_block(&e) {
+                    connection_lost(&e.to_string());
+                }
+            }
+        } else if n > 0 && fds[0].revents & (libc::POLLHUP | libc::POLLERR) != 0 {
+            connection_lost("Verbindung geschlossen");
+        } else {
+            drop(guard);
+        }
+    } else {
+        let mut fds = [libc::pollfd { fd: wake_fd(), events: libc::POLLIN, revents: 0 }];
+        let ms = timeout.map_or(-1, |t| t.as_millis().min(i32::MAX as u128) as i32);
+        // SAFETY: gültiges pollfd-Feld.
+        unsafe { libc::poll(fds.as_mut_ptr(), 1, ms) };
+    }
+}
+
+unsafe fn write_msg(out: *mut MSG, m: &Msg) {
+    if out.is_null() {
+        return;
+    }
+    *out = MSG {
+        hwnd: m.hwnd,
+        message: m.message,
+        _pad: 0,
+        wparam: m.wparam,
+        lparam: m.lparam,
+        time: m.time,
+        pt_x: m.pt.0,
+        pt_y: m.pt.1,
+        private: 0,
+    };
+}
+
+unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
+    loop {
+        if let Some(m) = try_get(hwnd, min, max, true) {
+            write_msg(out, &m);
+            return if m.message == WM_QUIT { 0 } else { 1 };
+        }
+        wait_for_message();
+    }
+}
+unsafe extern "win64" fn GetMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
+    get_message(out, hwnd, min, max)
+}
+unsafe extern "win64" fn GetMessageW(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
+    get_message(out, hwnd, min, max)
+}
+unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
+    match try_get(hwnd, min, max, flags & PM_REMOVE != 0) {
+        Some(m) => {
+            write_msg(out, &m);
+            1
+        }
+        None => 0,
+    }
+}
+unsafe extern "win64" fn PeekMessageW(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
+    PeekMessageA(out, hwnd, min, max, flags)
+}
+extern "win64" fn WaitMessage() -> i32 {
+    if try_get(0, 0, 0, false).is_none() {
+        wait_for_message();
+    }
+    1
+}
+
+unsafe extern "win64" fn TranslateMessage(m: *const MSG) -> i32 {
+    let m = &*m;
+    if m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN {
+        return 0;
+    }
+    let text = ui(|u| u.pending_chars.remove(&(m.time, m.wparam, m.hwnd as u32)));
+    let Some(text) = text else { return 0 };
+    let cm = if m.message == WM_SYSKEYDOWN { WM_SYSCHAR } else { WM_CHAR };
+    for c in text.encode_utf16() {
+        ui(|u| {
+            let pt = u.pointer;
+            u.queues.entry(tid()).or_default().push_front(Msg {
+                hwnd: m.hwnd,
+                message: cm,
+                wparam: c as usize,
+                lparam: m.lparam,
+                time: m.time,
+                pt,
+            });
+        });
+    }
+    1
+}
+
+unsafe fn dispatch(m: *const MSG) -> isize {
+    let m = &*m;
+    if m.message == WM_TIMER && m.lparam != 0 {
+        // TIMERPROC(hwnd, WM_TIMER, id, time)
+        let f: extern "win64" fn(usize, u32, usize, u32) = std::mem::transmute(m.lparam as usize);
+        f(m.hwnd, WM_TIMER, m.wparam, m.time);
+        return 0;
+    }
+    if m.hwnd == 0 {
+        return 0;
+    }
+    let r = send(m.hwnd, m.message, m.wparam, m.lparam);
+    if m.message == WM_PAINT {
+        // Hat die Prozedur nicht gezeichnet (kein BeginPaint), gilt das Fenster trotzdem als gültig
+        ui(|u| {
+            if let Some(w) = u.wnds.get_mut(&m.hwnd) {
+                w.invalid = None;
+            }
+        });
+    }
+    r
+}
+unsafe extern "win64" fn DispatchMessageA(m: *const MSG) -> isize {
+    dispatch(m)
+}
+unsafe extern "win64" fn DispatchMessageW(m: *const MSG) -> isize {
+    dispatch(m)
+}
+
+extern "win64" fn PostQuitMessage(code: i32) {
+    ui(|u| {
+        u.quit.insert(tid(), code);
+    });
+    wake();
+}
+extern "win64" fn PostMessageA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i32 {
+    post(hwnd, msg, wp, lp) as i32
+}
+extern "win64" fn PostMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i32 {
+    post(hwnd, msg, wp, lp) as i32
+}
+extern "win64" fn PostThreadMessageA(t: u32, msg: u32, wp: usize, lp: isize) -> i32 {
+    ui(|u| {
+        let pt = u.pointer;
+        u.queues.entry(t).or_default().push_back(Msg { hwnd: 0, message: msg, wparam: wp, lparam: lp, time: now_ms(), pt });
+    });
+    wake();
+    1
+}
+
+fn send_checked(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
+    let owner = ui(|u| u.wnds.get(&hwnd).map(|w| w.tid));
+    match owner {
+        None => {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            0
+        }
+        Some(t) if t != tid() => {
+            // Thread-übergreifendes SendMessage braucht eine Rückgabe aus dem Zielthread (KI-PE-009)
+            eprintln!("nocta-pe: SendMessage an ein Fenster eines anderen Threads wird noch nicht unterstützt – Nachricht 0x{msg:04x} wird gepostet");
+            post(hwnd, msg, wp, lp);
+            0
+        }
+        Some(_) => {
+            let _ = wide;
+            send(hwnd, msg, wp, lp)
+        }
+    }
+}
+extern "win64" fn SendMessageA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    send_checked(hwnd, msg, wp, lp, false)
+}
+extern "win64" fn SendMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    send_checked(hwnd, msg, wp, lp, true)
+}
+extern "win64" fn CallWindowProcA(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    // SAFETY: Fensterprozedur des Programms.
+    let f: WndProc = unsafe { std::mem::transmute(f) };
+    f(hwnd, msg, wp, lp)
+}
+
+// ---- Fensterverwaltung -------------------------------------------------------------------------
+
+extern "win64" fn ShowWindow(hwnd: usize, cmd: i32) -> i32 {
+    // SW_HIDE = 0, sonst anzeigen (Minimieren/Maximieren regelt der Compositor)
+    show(hwnd, cmd != 0) as i32
+}
+extern "win64" fn UpdateWindow(hwnd: usize) -> i32 {
+    let invalid = ui(|u| u.wnds.get(&hwnd).map(|w| w.invalid.is_some() && w.visible));
+    match invalid {
+        None => 0,
+        Some(true) => {
+            send(hwnd, WM_PAINT, 0, 0);
+            ui(|u| {
+                if let Some(w) = u.wnds.get_mut(&hwnd) {
+                    w.invalid = None;
+                }
+            });
+            1
+        }
+        Some(false) => 1,
+    }
+}
+extern "win64" fn DestroyWindow(hwnd: usize) -> i32 {
+    destroy(hwnd) as i32
+}
+extern "win64" fn IsWindow(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.contains_key(&hwnd)) as i32
+}
+extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.visible)) as i32
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rect {
+    pub l: i32,
+    pub t: i32,
+    pub r: i32,
+    pub b: i32,
+}
+
+unsafe extern "win64" fn GetClientRect(hwnd: usize, r: *mut Rect) -> i32 {
+    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.cw, w.ch))) {
+        Some((cw, ch)) => {
+            *r = Rect { l: 0, t: 0, r: cw, b: ch };
+            1
+        }
+        None => {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn GetWindowRect(hwnd: usize, r: *mut Rect) -> i32 {
+    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.x, w.y, w.cw, w.ch, w.style))) {
+        Some((x, y, cw, ch, st)) => {
+            let (l, t, rr, b) = frame_size(st);
+            *r = Rect { l: x, t: y, r: x + cw + l + rr, b: y + ch + t + b };
+            1
+        }
+        None => 0,
+    }
+}
+unsafe extern "win64" fn AdjustWindowRect(r: *mut Rect, style: u32, _menu: i32) -> i32 {
+    let (l, t, rr, b) = frame_size(style);
+    let x = &mut *r;
+    x.l -= l;
+    x.t -= t;
+    x.r += rr;
+    x.b += b;
+    1
+}
+unsafe extern "win64" fn AdjustWindowRectEx(r: *mut Rect, style: u32, menu: i32, _ex: u32) -> i32 {
+    AdjustWindowRect(r, style, menu)
+}
+
+extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repaint: i32) -> i32 {
+    let r = ui(|u| {
+        let wnd = u.wnds.get_mut(&hwnd)?;
+        let (l, t, rr, b) = frame_size(wnd.style);
+        let (cw, ch) = ((w - l - rr).max(1), (h - t - b).max(1));
+        wnd.x = x;
+        wnd.y = y;
+        let resized = cw != wnd.cw || ch != wnd.ch;
+        if resized {
+            wnd.cw = cw;
+            wnd.ch = ch;
+            wnd.buf = vec![0xFFFFFF; (cw * ch) as usize];
+        }
+        if repaint != 0 || resized {
+            wnd.invalid = Some((0, 0, cw, ch));
+            wnd.erase = true;
+        }
+        Some((resized, cw, ch))
+    });
+    match r {
+        Some((resized, cw, ch)) => {
+            if resized {
+                send(hwnd, WM_SIZE, 0, mk_lparam(cw, ch));
+            }
+            send(hwnd, WM_MOVE, 0, mk_lparam(x, y));
+            1
+        }
+        None => 0,
+    }
+}
+extern "win64" fn SetWindowPos(hwnd: usize, _after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
+    const SWP_NOSIZE: u32 = 1;
+    const SWP_NOMOVE: u32 = 2;
+    const SWP_SHOWWINDOW: u32 = 0x40;
+    const SWP_HIDEWINDOW: u32 = 0x80;
+    let cur = ui(|u| {
+        u.wnds.get(&hwnd).map(|wn| {
+            let (l, t, r, b) = frame_size(wn.style);
+            (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
+        })
+    });
+    let Some((cx, cy, cw, ch)) = cur else { return 0 };
+    let (nx, ny) = if flags & SWP_NOMOVE != 0 { (cx, cy) } else { (x, y) };
+    let (nw, nh) = if flags & SWP_NOSIZE != 0 { (cw, ch) } else { (w, h) };
+    MoveWindow(hwnd, nx, ny, nw, nh, 1);
+    if flags & SWP_SHOWWINDOW != 0 {
+        show(hwnd, true);
+    }
+    if flags & SWP_HIDEWINDOW != 0 {
+        show(hwnd, false);
+    }
+    1
+}
+
+unsafe extern "win64" fn SetWindowTextA(hwnd: usize, t: *const u8) -> i32 {
+    send(hwnd, WM_SETTEXT, 0, t as isize);
+    set_title(hwnd, str_a(t));
+    1
+}
+unsafe extern "win64" fn SetWindowTextW(hwnd: usize, t: *const u16) -> i32 {
+    set_title(hwnd, str_w(t));
+    1
+}
+unsafe extern "win64" fn GetWindowTextA(hwnd: usize, buf: *mut u8, max: i32) -> i32 {
+    let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+    copy_text_out(&t, buf as usize, max.max(0) as usize, false) as i32
+}
+unsafe extern "win64" fn GetWindowTextW(hwnd: usize, buf: *mut u16, max: i32) -> i32 {
+    let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+    copy_text_out(&t, buf as usize, max.max(0) as usize, true) as i32
+}
+extern "win64" fn GetWindowTextLengthA(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.len())) as i32
+}
+extern "win64" fn GetWindowTextLengthW(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.encode_utf16().count())) as i32
+}
+
+fn get_long(hwnd: usize, idx: i32) -> isize {
+    ui(|u| {
+        let Some(w) = u.wnds.get(&hwnd) else {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            return 0;
+        };
+        match idx {
+            GWL_STYLE => (w.style | if w.visible { WS_VISIBLE } else { 0 }) as i32 as isize,
+            GWL_EXSTYLE => w.exstyle as isize,
+            GWLP_WNDPROC => w.wndproc as isize,
+            GWLP_HINSTANCE => w.instance as isize,
+            GWLP_HWNDPARENT => w.parent as isize,
+            GWLP_ID => w.id as isize,
+            GWLP_USERDATA => w.userdata,
+            i if i >= 0 && (i as usize) + 8 <= w.extra.len() => {
+                isize::from_le_bytes(w.extra[i as usize..i as usize + 8].try_into().unwrap())
+            }
+            i if i >= 0 && (i as usize) + 4 <= w.extra.len() => {
+                i32::from_le_bytes(w.extra[i as usize..i as usize + 4].try_into().unwrap()) as isize
+            }
+            _ => {
+                teb::set_last_error(1413); // ERROR_INVALID_INDEX
+                0
+            }
+        }
+    })
+}
+fn set_long(hwnd: usize, idx: i32, v: isize, size: usize) -> isize {
+    ui(|u| {
+        let Some(w) = u.wnds.get_mut(&hwnd) else {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            return 0;
+        };
+        let old;
+        match idx {
+            GWL_STYLE => {
+                old = w.style as isize;
+                w.style = v as u32 & !WS_VISIBLE;
+            }
+            GWL_EXSTYLE => {
+                old = w.exstyle as isize;
+                w.exstyle = v as u32;
+            }
+            GWLP_WNDPROC => {
+                old = w.wndproc as isize;
+                w.wndproc = v as usize;
+            }
+            GWLP_ID => {
+                old = w.id as isize;
+                w.id = v as usize;
+            }
+            GWLP_USERDATA => {
+                old = w.userdata;
+                w.userdata = v;
+            }
+            i if i >= 0 && (i as usize) + size <= w.extra.len() => {
+                let r = &mut w.extra[i as usize..i as usize + size];
+                old = if size == 8 {
+                    isize::from_le_bytes(r[..8].try_into().unwrap())
+                } else {
+                    i32::from_le_bytes(r[..4].try_into().unwrap()) as isize
+                };
+                r.copy_from_slice(&v.to_le_bytes()[..size]);
+            }
+            _ => {
+                teb::set_last_error(1413);
+                return 0;
+            }
+        }
+        old
+    })
+}
+extern "win64" fn GetWindowLongPtrA(hwnd: usize, idx: i32) -> isize {
+    get_long(hwnd, idx)
+}
+extern "win64" fn SetWindowLongPtrA(hwnd: usize, idx: i32, v: isize) -> isize {
+    set_long(hwnd, idx, v, 8)
+}
+extern "win64" fn GetWindowLongA(hwnd: usize, idx: i32) -> i32 {
+    get_long(hwnd, idx) as i32
+}
+extern "win64" fn SetWindowLongA(hwnd: usize, idx: i32, v: i32) -> i32 {
+    set_long(hwnd, idx, v as isize, 4) as i32
+}
+
+extern "win64" fn GetParent(hwnd: usize) -> usize {
+    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.parent))
+}
+extern "win64" fn GetDlgCtrlID(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.id as i32))
+}
+extern "win64" fn GetDlgItem(parent: usize, id: i32) -> usize {
+    ui(|u| u.wnds.iter().find(|(_, w)| w.parent == parent && w.id == id as usize).map_or(0, |(h, _)| *h))
+}
+extern "win64" fn GetFocus() -> usize {
+    ui(|u| u.focus)
+}
+extern "win64" fn SetFocus(hwnd: usize) -> usize {
+    let old = ui(|u| std::mem::replace(&mut u.focus, hwnd));
+    if old != 0 && old != hwnd {
+        send(old, WM_KILLFOCUS, hwnd, 0);
+    }
+    if hwnd != 0 {
+        send(hwnd, WM_SETFOCUS, old, 0);
+    }
+    old
+}
+extern "win64" fn GetActiveWindow() -> usize {
+    ui(|u| u.active)
+}
+extern "win64" fn GetForegroundWindow() -> usize {
+    ui(|u| u.active)
+}
+extern "win64" fn SetForegroundWindow(_hwnd: usize) -> i32 {
+    // Wayland erlaubt Programmen nicht, sich selbst nach vorne zu holen
+    0
+}
+extern "win64" fn SetCapture(hwnd: usize) -> usize {
+    ui(|u| std::mem::replace(&mut u.capture, hwnd))
+}
+extern "win64" fn ReleaseCapture() -> i32 {
+    ui(|u| u.capture = 0);
+    1
+}
+extern "win64" fn GetCapture() -> usize {
+    ui(|u| u.capture)
+}
+extern "win64" fn EnableWindow(_hwnd: usize, _en: i32) -> i32 {
+    0
+}
+extern "win64" fn IsWindowEnabled(hwnd: usize) -> i32 {
+    ui(|u| u.wnds.contains_key(&hwnd)) as i32
+}
+
+// ---- Ungültige Bereiche und Malen ----------------------------------------------------------------
+
+unsafe extern "win64" fn InvalidateRect(hwnd: usize, r: *const Rect, erase: i32) -> i32 {
+    let ok = ui(|u| {
+        let targets: Vec<usize> = if hwnd == 0 { u.wnds.keys().copied().collect() } else { vec![hwnd] };
+        let mut any = false;
+        for h in targets {
+            if let Some(w) = u.wnds.get_mut(&h) {
+                let nr = if r.is_null() { (0, 0, w.cw, w.ch) } else { ((*r).l, (*r).t, (*r).r, (*r).b) };
+                w.invalid = Some(match w.invalid {
+                    Some(o) => (o.0.min(nr.0), o.1.min(nr.1), o.2.max(nr.2), o.3.max(nr.3)),
+                    None => nr,
+                });
+                w.erase |= erase != 0;
+                any = true;
+            }
+        }
+        any
+    });
+    wake();
+    ok as i32
+}
+unsafe extern "win64" fn ValidateRect(hwnd: usize, _r: *const Rect) -> i32 {
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            w.invalid = None;
+        }
+    });
+    1
+}
+
+/// PAINTSTRUCT (x64): hdc 0, fErase 8, rcPaint 12..28, fRestore, fIncUpdate, rgbReserved[32] → 72 Bytes
+pub unsafe extern "win64" fn BeginPaint(hwnd: usize, ps: *mut u8) -> usize {
+    let info = ui(|u| {
+        u.wnds.get_mut(&hwnd).map(|w| {
+            let r = w.invalid.take().unwrap_or((0, 0, w.cw, w.ch));
+            let erase = std::mem::take(&mut w.erase);
+            (r, erase)
+        })
+    });
+    let Some((r, erase)) = info else { return 0 };
+    if erase {
+        send(hwnd, WM_ERASEBKGND, 0, 0);
+    }
+    let dc = super::gdi32::window_dc(hwnd, true);
+    if !ps.is_null() {
+        std::ptr::write_bytes(ps, 0, 72);
+        *(ps as *mut usize) = dc;
+        *(ps.add(8) as *mut i32) = erase as i32;
+        let rc = ps.add(12) as *mut i32;
+        *rc = r.0;
+        *rc.add(1) = r.1;
+        *rc.add(2) = r.2;
+        *rc.add(3) = r.3;
+    }
+    dc
+}
+pub unsafe extern "win64" fn EndPaint(hwnd: usize, ps: *const u8) -> i32 {
+    if !ps.is_null() {
+        super::gdi32::release_dc(*(ps as *const usize));
+    }
+    flush_window(hwnd);
+    1
+}
+
+// ---- Zeitgeber --------------------------------------------------------------------------------
+
+extern "win64" fn SetTimer(hwnd: usize, id: usize, ms: u32, proc_: usize) -> usize {
+    let interval = Duration::from_millis(ms.max(10) as u64);
+    let id = ui(|u| {
+        let id = if hwnd == 0 { u.timers.iter().map(|t| t.id).max().unwrap_or(0x7000) + 1 } else { id };
+        u.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+        u.timers.push(Timer { hwnd, id, interval, next: Instant::now() + interval, proc_, tid: tid() });
+        id
+    });
+    wake();
+    id
+}
+extern "win64" fn KillTimer(hwnd: usize, id: usize) -> i32 {
+    ui(|u| {
+        let n = u.timers.len();
+        u.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+        (u.timers.len() != n) as i32
+    })
+}
+
+// ---- System -----------------------------------------------------------------------------------
+
+extern "win64" fn GetSystemMetrics(i: i32) -> i32 {
+    match i {
+        0 => 1920, // SM_CXSCREEN (Wayland verrät Programmen die Ausgabegröße nicht direkt)
+        1 => 1080, // SM_CYSCREEN
+        4 => SM_CYCAPTION,
+        5 | 6 => 1,    // SM_CXBORDER/SM_CYBORDER
+        7 | 8 => 3,    // SM_CXFIXEDFRAME
+        32 | 33 => 4,  // SM_CXFRAME
+        11 | 12 => 32, // SM_CXICON
+        13 | 14 => 32, // SM_CXCURSOR
+        49 | 50 => 16, // SM_CXSMICON
+        16 => 1920,    // SM_CXFULLSCREEN
+        17 => 1080 - SM_CYCAPTION,
+        78 => 1920, // SM_CXVIRTUALSCREEN
+        79 => 1080,
+        80 => 1, // SM_CMONITORS
+        19 => 1, // SM_MOUSEPRESENT
+        43 => 3, // SM_CMOUSEBUTTONS
+        _ => 0,
+    }
+}
+
+/// Cursor/Icons: Pseudo-Handles (der Compositor zeichnet den Zeiger; eigene Cursor folgen)
+extern "win64" fn LoadCursorA(_inst: usize, id: usize) -> usize {
+    0x5000_0000 | (id & 0xFFFF)
+}
+extern "win64" fn LoadIconA(_inst: usize, id: usize) -> usize {
+    0x5100_0000 | (id & 0xFFFF)
+}
+extern "win64" fn SetCursor(c: usize) -> usize {
+    c
+}
+unsafe extern "win64" fn GetCursorPos(p: *mut [i32; 2]) -> i32 {
+    let (x, y) = ui(|u| u.pointer);
+    *p = [x, y];
+    1
+}
+unsafe extern "win64" fn ScreenToClient(_hwnd: usize, _p: *mut [i32; 2]) -> i32 {
+    // Zeigerposition wird bereits in Client-Koordinaten geführt (Wayland kennt keine Bildschirmkoordinaten)
+    1
+}
+unsafe extern "win64" fn ClientToScreen(_hwnd: usize, _p: *mut [i32; 2]) -> i32 {
+    1
+}
+extern "win64" fn GetKeyState(vk: i32) -> i16 {
+    let down = ui(|u| match vk {
+        0x10 => u.shift,
+        0x11 => u.ctrl,
+        0x12 => u.alt,
+        0x01 => u.buttons & MK_LBUTTON != 0,
+        0x02 => u.buttons & MK_RBUTTON != 0,
+        _ => false,
+    });
+    if down {
+        -0x8000
+    } else {
+        0
+    }
+}
+extern "win64" fn GetAsyncKeyState(vk: i32) -> i16 {
+    GetKeyState(vk)
+}
+extern "win64" fn MessageBeep(_t: u32) -> i32 {
+    1
+}
+extern "win64" fn GetDesktopWindow() -> usize {
+    0x10000
+}
+extern "win64" fn GetDoubleClickTime() -> u32 {
+    500
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    let mut v = t![
+        RegisterClassA,
+        RegisterClassW,
+        RegisterClassExA,
+        RegisterClassExW,
+        UnregisterClassA,
+        UnregisterClassW,
+        CreateWindowExA,
+        CreateWindowExW,
+        DefWindowProcA,
+        DefWindowProcW,
+        GetMessageA,
+        GetMessageW,
+        PeekMessageA,
+        PeekMessageW,
+        WaitMessage,
+        TranslateMessage,
+        DispatchMessageA,
+        DispatchMessageW,
+        PostQuitMessage,
+        PostMessageA,
+        PostMessageW,
+        PostThreadMessageA,
+        SendMessageA,
+        SendMessageW,
+        CallWindowProcA,
+        ShowWindow,
+        UpdateWindow,
+        DestroyWindow,
+        IsWindow,
+        IsWindowVisible,
+        GetClientRect,
+        GetWindowRect,
+        AdjustWindowRect,
+        AdjustWindowRectEx,
+        MoveWindow,
+        SetWindowPos,
+        SetWindowTextA,
+        SetWindowTextW,
+        GetWindowTextA,
+        GetWindowTextW,
+        GetWindowTextLengthA,
+        GetWindowTextLengthW,
+        GetWindowLongPtrA,
+        SetWindowLongPtrA,
+        GetWindowLongA,
+        SetWindowLongA,
+        GetParent,
+        GetDlgCtrlID,
+        GetDlgItem,
+        GetFocus,
+        SetFocus,
+        GetActiveWindow,
+        GetForegroundWindow,
+        SetForegroundWindow,
+        SetCapture,
+        ReleaseCapture,
+        GetCapture,
+        EnableWindow,
+        IsWindowEnabled,
+        InvalidateRect,
+        ValidateRect,
+        BeginPaint,
+        EndPaint,
+        SetTimer,
+        KillTimer,
+        GetSystemMetrics,
+        LoadCursorA,
+        LoadIconA,
+        SetCursor,
+        GetCursorPos,
+        ScreenToClient,
+        ClientToScreen,
+        GetKeyState,
+        GetAsyncKeyState,
+        MessageBeep,
+        GetDesktopWindow,
+        GetDoubleClickTime,
+    ];
+    // W-Varianten mit gleicher Logik (Zeichenketten werden nicht berührt)
+    for (w, a) in [
+        ("GetWindowLongPtrW", "GetWindowLongPtrA"),
+        ("SetWindowLongPtrW", "SetWindowLongPtrA"),
+        ("GetWindowLongW", "GetWindowLongA"),
+        ("SetWindowLongW", "SetWindowLongA"),
+        ("PostThreadMessageW", "PostThreadMessageA"),
+        ("CallWindowProcW", "CallWindowProcA"),
+        ("LoadCursorW", "LoadCursorA"),
+        ("LoadIconW", "LoadIconA"),
+    ] {
+        let addr = v.iter().find(|(n, _)| *n == a).unwrap().1;
+        v.push((w, addr));
+    }
+    v
+}

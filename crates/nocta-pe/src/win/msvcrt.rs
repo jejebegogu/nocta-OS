@@ -82,6 +82,24 @@ extern "win64" fn _errno() -> *mut i32 {
 static mut _commode: i32 = 0;
 static mut _fmode: i32 = 0;
 static mut __initenv: *mut *mut c_char = std::ptr::null_mut();
+/// Datenexporte `_acmdln`/`_wcmdln` (mingw-WinMain liest daraus lpCmdLine).
+static mut _acmdln: *const u8 = std::ptr::null();
+static mut _wcmdln: *const u16 = std::ptr::null();
+
+/// Vom Setzen der Kommandozeile (kernel32) aufgerufen; die Puffer leben bis Prozessende.
+pub(crate) fn set_cmdln(a: *const u8, w: *const u16) {
+    // SAFETY: einmalig vor dem Programmstart gesetzt
+    unsafe {
+        _acmdln = a;
+        _wcmdln = w;
+    }
+}
+pub(crate) fn acmdln_ptr() -> *mut *const u8 {
+    &raw mut _acmdln
+}
+pub(crate) fn wcmdln_ptr() -> *mut *const u16 {
+    &raw mut _wcmdln
+}
 
 static ARGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -556,5 +574,16 @@ pub fn exports() -> ExportTable {
     v.push(("_commode", &raw mut _commode as usize));
     v.push(("_fmode", &raw mut _fmode as usize));
     v.push(("__initenv", &raw mut __initenv as usize));
+    v.push(("_acmdln", &raw mut _acmdln as usize));
+    v.push(("_wcmdln", &raw mut _wcmdln as usize));
+    v.push(("__p__acmdln", __p__acmdln as *const () as usize));
+    v.push(("__p__wcmdln", __p__wcmdln as *const () as usize));
     v
+}
+
+extern "win64" fn __p__acmdln() -> *mut *const u8 {
+    acmdln_ptr()
+}
+extern "win64" fn __p__wcmdln() -> *mut *const u16 {
+    wcmdln_ptr()
 }

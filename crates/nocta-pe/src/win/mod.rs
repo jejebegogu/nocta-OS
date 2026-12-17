@@ -12,6 +12,7 @@ pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
 pub mod fs;
+pub mod gdi32;
 pub mod handles;
 pub mod kernel32;
 pub mod msvcrt;
@@ -23,6 +24,8 @@ pub mod seh;
 pub mod stdio;
 pub mod sync;
 pub mod ucrt;
+pub mod user32;
+pub mod wl;
 
 use std::sync::Mutex;
 
@@ -62,6 +65,12 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(cxxeh::vcruntime_exports());
             Some(t)
         }
+        "user32" => {
+            let mut t = user32::exports();
+            t.extend(gdi32::user32_exports());
+            Some(t)
+        }
+        "gdi32" => Some(gdi32::exports()),
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,

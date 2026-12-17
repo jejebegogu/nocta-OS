@@ -33,7 +33,9 @@ pub fn set_command_line(cmd: &str) {
     a.push(0);
     let mut w: Vec<u16> = cmd.encode_utf16().collect();
     w.push(0);
-    *COMMAND_LINE.lock().unwrap() = Some((a.into_boxed_slice(), w.into_boxed_slice()));
+    let (a, w) = (a.into_boxed_slice(), w.into_boxed_slice());
+    super::msvcrt::set_cmdln(a.as_ptr(), w.as_ptr());
+    *COMMAND_LINE.lock().unwrap() = Some((a, w));
 }
 
 fn errno_to_win(e: i32) -> u32 {

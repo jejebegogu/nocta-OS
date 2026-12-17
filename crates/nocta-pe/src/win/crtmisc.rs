@@ -367,11 +367,30 @@ unsafe extern "win64" fn OutputDebugStringW(s: *const u16) {
     }
 }
 
+/// Mehrbyte-Zeichensatz: Die CRT läuft in UTF-8 (Codepage 65001, siehe ___lc_codepage_func).
+/// UTF-8 ist für die _mbc-Tabellen kein DBCS – es gibt keine Lead-Bytes (wie bei MS-CRT).
+extern "win64" fn _ismbblead(_c: u32) -> i32 {
+    0
+}
+extern "win64" fn _ismbbtrail(_c: u32) -> i32 {
+    0
+}
+
 pub fn msvcrt_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![getenv, _putenv, memchr, _strdup, _ultoa, _ui64toa, _itoa, _ltoa, _i64toa, _read, _setjmp, longjmp]
+    t![getenv, _putenv, memchr, _strdup, _ultoa, _ui64toa, _itoa, _ltoa, _i64toa, _read, _setjmp, longjmp, _ismbblead, _ismbbtrail]
+}
+
+/// STARTUPINFOA/W (104 Bytes): keine Vorgaben vom Elternprozess (dwFlags = 0),
+/// damit gilt für ShowWindow das nCmdShow des Programms (SW_SHOWDEFAULT).
+unsafe extern "win64" fn GetStartupInfoA(si: *mut u8) {
+    std::ptr::write_bytes(si, 0, 104);
+    *(si as *mut u32) = 104;
+}
+unsafe extern "win64" fn GetStartupInfoW(si: *mut u8) {
+    GetStartupInfoA(si)
 }
 
 pub fn kernel32_exports() -> ExportTable {
@@ -379,6 +398,8 @@ pub fn kernel32_exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetStartupInfoA,
+        GetStartupInfoW,
         LoadLibraryA,
         LoadLibraryW,
         LoadLibraryExA,

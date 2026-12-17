@@ -167,3 +167,17 @@ bzw. über hostnamectl/timedatectl. Ohne root ruft es sich selbst über `pkexec`
 Passwort (polkit-Regel); alle anderen brauchen eine Administrator-Anmeldung über einen polkit-Agenten.
 **Folgen:** Die Einstellungen-App braucht für neue technische Optionen nur einen Eintrag in
 `nocta-sysconf`. Offen: ein eigener polkit-Agent in der Sitzung für Nicht-Administratoren (KI-IMG-004).
+
+## D-021 · 2026-12-17 · angenommen · Windows-Fenster als native Wayland-Fenster, GDI in Software
+**Kontext:** W6 verlangt Fensterprogramme (user32/gdi32) ohne Wine. Möglich wären ein eigener
+X11-Server-Umweg, ein virtueller Bildschirm pro Programm oder echte Wayland-Fenster.
+**Entscheidung:** `nocta-pe` spricht selbst Wayland (smithay-client-toolkit, nur xkbcommon, ohne
+calloop). Jedes Hauptfenster (ohne WS_CHILD) wird ein `xdg_toplevel` mit Server-Dekoration des
+Nocta-Compositors; die app_id ist der Programmname. Der Fensterinhalt ist ein Puffer je Fenster,
+in den gdi32 in Software zeichnet (eigene Rasterung, Text mit fontdue); Kindfenster werden beim
+Anzeigen in das Hauptfenster kopiert. Die Nachrichtenschleife wartet ohne Sperre per poll auf
+Wayland-Socket, ein eventfd für Thread-Nachrichten und den nächsten Zeitgeber.
+**Folgen:** Windows-Programme sehen aus wie andere Nocta-Fenster (Titelleiste, Animationen,
+Dock-Integration) und funktionieren nur unter einem Wayland-Compositor. Bricht die Verbindung ab,
+endet das Programm mit Meldung. Keine GPU-Beschleunigung für GDI; Direct3D/OpenGL sind ein
+eigenes späteres Thema.

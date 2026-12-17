@@ -461,3 +461,154 @@ fn msvc_cxx_exceptions() {
         "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\n"
     );
 }
+
+// ---- W6: Fensterprogramm im headless-Compositor ----------------------------------------------
+
+/// Compositor-Prozess (headless), wird beim Verlassen beendet.
+struct Compositor {
+    child: std::process::Child,
+    runtime: PathBuf,
+    socket: String,
+}
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.runtime);
+    }
+}
+
+fn compositor_bin() -> PathBuf {
+    // Liegt im selben Zielordner wie nocta-run (cargo build/test --workspace baut ihn mit).
+    let p = Path::new(env!("CARGO_BIN_EXE_nocta-run")).with_file_name("nocta-compositor");
+    assert!(p.exists(), "{} fehlt – zuerst `cargo build -p nocta-compositor` (die CI baut den ganzen Workspace)", p.display());
+    p
+}
+
+fn start_compositor() -> Compositor {
+    use std::io::BufRead;
+    let runtime = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gui-{}", std::process::id()));
+    std::fs::create_dir_all(&runtime).unwrap();
+    let socket = format!("nocta-pe-gui-{}", std::process::id());
+    let mut child = Command::new(compositor_bin())
+        .args(["--backend", "headless", "--size", "800x600", "--socket", &socket, "--ipc"])
+        .arg(runtime.join("ipc.sock"))
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("RUST_LOG", "warn")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("Compositor startet");
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.starts_with("WAYLAND_DISPLAY="), "unerwartete Ausgabe: {line}");
+    Compositor { child, runtime, socket }
+}
+
+fn ipc(c: &Compositor, req: serde_json::Value) -> serde_json::Value {
+    use std::io::{BufRead, Write};
+    let mut s = std::os::unix::net::UnixStream::connect(c.runtime.join("ipc.sock")).expect("IPC");
+    writeln!(s, "{req}").unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(&s).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+fn pixel(c: &Compositor, x: u32, y: u32) -> [u8; 3] {
+    let shot = c.runtime.join("shot.png");
+    assert_eq!(ipc(c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    let dec = png::Decoder::new(std::fs::File::open(&shot).unwrap());
+    let mut r = dec.read_info().unwrap();
+    let mut buf = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut buf).unwrap();
+    let i = ((y * info.width + x) * 4) as usize;
+    [buf[i], buf[i + 1], buf[i + 2]]
+}
+
+/// Wartet, bis die Programmausgabe eine Zeile enthält (Ausgabe läuft in einem Lesethread).
+fn wait_line(lines: &std::sync::mpsc::Receiver<String>, seen: &mut Vec<String>, want: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !seen.iter().any(|l| l.starts_with(want)) {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match lines.recv_timeout(left) {
+            Ok(l) => seen.push(l),
+            Err(_) => panic!("„{want}“ kam nicht; bisher: {seen:?}"),
+        }
+    }
+}
+
+#[test]
+fn win32_window_paints_and_reacts() {
+    use std::io::BufRead;
+    let Some(exe) = build("gui", "gui", &["-mwindows"]) else {
+        return;
+    };
+    let c = start_compositor();
+    /// Programm auch bei fehlgeschlagener Prüfung beenden
+    struct Prog(std::process::Child);
+    impl Drop for Prog {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut prog = Prog(
+        Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .arg(&exe)
+            .env("XDG_RUNTIME_DIR", &c.runtime)
+            .env("WAYLAND_DISPLAY", &c.socket)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let out = prog.0.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            let _ = tx.send(l);
+        }
+    });
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "paint 1 blau 300x215");
+
+    // Fenster ist da: Titel aus CreateWindowExW, app_id aus dem Programmnamen, Client 316x254 minus Rahmen
+    // Der Compositor platziert das Fenster nach dem ersten Puffer – kurz darauf warten
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let win = loop {
+        let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+        if let Some(win) = w["windows"].as_array().unwrap().iter().find(|w| w["title"] == "Nocta GUI Test") {
+            break win.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "Fenster erscheint nicht: {w}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(win["app_id"], "gui");
+    assert_eq!((win["width"].as_i64(), win["height"].as_i64()), (Some(300), Some(215)));
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+
+    // Gemalt (Öffnen-Animation abwarten): blauer Hintergrund, rotes Rechteck (20,20)-(120,80) mit schwarzem Rand
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(pixel(&c, x + 200, y + 150), [0, 0, 255]);
+    assert_eq!(pixel(&c, x + 60, y + 50), [255, 0, 0]);
+    assert_eq!(pixel(&c, x + 20, y + 50), [0, 0, 0]);
+
+    // Klick im Client: Koordinaten kommen relativ zum Client an, Fenster wird grün
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 200, "y": y + 150, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 200, "y": y + 150, "button": "release"}));
+    wait_line(&rx, &mut seen, "click 200 150");
+    wait_line(&rx, &mut seen, "paint 3 gruen");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(pixel(&c, x + 200, y + 150), [0, 200, 0]);
+
+    // Taste A (evdev 30) → WM_CHAR 'a' über TranslateMessage
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 30, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 30, "state": "release"}));
+    wait_line(&rx, &mut seen, "char a");
+
+    // Super+Q (Compositor schickt xdg_toplevel.close): WM_CLOSE → DestroyWindow → WM_QUIT(7)
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "destroy");
+    wait_line(&rx, &mut seen, "quit 7");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(7));
+}

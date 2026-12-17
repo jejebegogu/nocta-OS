@@ -16,7 +16,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | PE32 (32 Bit) | ❌ nicht unterstützt (bewusst später; braucht 32-Bit-Umgebung) |
 | DLLs aus dem Programmordner | ❌ geplant (W3) |
 | .NET-Programme | ❌ erfordert eigene CLR oder .NET-Runtime – Forschungsfrage |
-| GUI (user32/gdi32) | ❌ geplant (W6) |
+| GUI (user32/gdi32) | 🟡 eigene Fenster als Wayland-Fenster im Nocta-Compositor: Fensterklassen, Nachrichtenschleife, Maus, Tastatur, Zeitgeber, Zeichnen mit GDI (Flächen, Linien, Ellipsen, Text, Bitmaps). Noch keine Standard-Steuerelemente (Button, Edit …), Menüs, Dialoge, MessageBox (KI-PE-009) |
 | MSVC-gebaute Programme (ucrtbase/vcruntime140) | 🟡 UCRT-Start und Konsolen-I/O laufen (geprüft mit UCRT-Programmen aus mingw-w64 und einem MSVC-artigen Startcode); echte MSVC-Binärdateien noch nicht getestet, C++-Ausnahmen fehlen (W5) |
 
 ### Getestete Programme
@@ -37,6 +37,7 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/cxx_exceptions.cpp` | mingw g++ (libstdc++, winpthreads, statisch): throw/catch über 4 Frames mit Destruktoren, `throw 42`, rethrow, `std::out_of_range` 500× | ✅ | dito | 2026-12-17 |
 | `tests/pe/msvc_eh.cpp` | C++ im **MSVC-ABI** (clang `x86_64-pc-windows-msvc`, lld-link, ohne CRT): throw/catch über Frames mit Destruktoren, Basisklassen-Referenz, catch per Wert mit Kopierkonstruktor, catch(...), `throw;` 200 Ausnahmen in Folge | ✅ | dito | 2026-12-17 |
 | `tests/pe/unhandled.c` | unbehandelte Zugriffsverletzung: Meldung + Exitcode; `SetUnhandledExceptionFilter` | ✅ | dito | 2026-12-17 |
+| `tests/pe/gui.c` (mingw, `-mwindows`) | Win32-Fensterprogramm im headless Nocta-Compositor: RegisterClassW/CreateWindowExW, Titel und app_id, Größe aus Fensterrahmen, WM_PAINT mit FillRect/Rectangle/TextOutW (Pixel im Bildschirmfoto geprüft), Linksklick mit Client-Koordinaten, InvalidateRect → Neuzeichnen, Taste → WM_CHAR über TranslateMessage, Schließen durch den Compositor → WM_CLOSE → WM_DESTROY → PostQuitMessage-Exitcode | ✅ (5 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -115,6 +116,31 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   _i64toa/_ui64toa, _read, _setjmp/longjmp (msvcrt); LoadLibraryA/W/ExA/ExW und GetModuleHandle für
   eingebaute DLLs (Pseudo-Handles), GetProcAddress, FreeLibrary, DuplicateHandle (eigener Prozess),
   Get/SetThreadPriority, GetProcessAffinityMask, OutputDebugStringA/W (kernel32).
+
+- **Fenster (user32, W6):** Register/UnregisterClass(Ex)A/W, CreateWindowExA/W (WM_NCCREATE,
+  WM_CREATE, WM_SIZE, WM_MOVE; Kindfenster werden in das Elternfenster gezeichnet), DefWindowProcA/W,
+  Get/PeekMessageA/W, WaitMessage, TranslateMessage (WM_CHAR), DispatchMessageA/W, PostQuitMessage,
+  PostMessageA/W, PostThreadMessageA/W, SendMessageA/W (im eigenen Thread), CallWindowProcA/W,
+  ShowWindow, UpdateWindow, DestroyWindow, IsWindow, IsWindowVisible, Get{Client,Window}Rect,
+  AdjustWindowRect(Ex), MoveWindow, SetWindowPos, Set/GetWindowTextA/W, GetWindowTextLengthA/W,
+  Get/SetWindowLong(Ptr)A/W, GetParent, GetDlgCtrlID, GetDlgItem, Fokus/Capture/Aktiv,
+  EnableWindow, InvalidateRect, ValidateRect, BeginPaint/EndPaint, SetTimer/KillTimer,
+  GetSystemMetrics, LoadCursor/LoadIcon (Standardsymbole), SetCursor, GetCursorPos,
+  ScreenToClient/ClientToScreen, GetKeyState/GetAsyncKeyState, GetDesktopWindow,
+  GetDoubleClickTime, MessageBeep, GetDC/GetWindowDC/ReleaseDC, FillRect, FrameRect,
+  DrawTextA/W (einzeilig, zentriert, Umbruch, DT_CALCRECT), GetSysColor, GetSysColorBrush.
+  Jedes Hauptfenster ist ein `xdg_toplevel` mit Server-Dekoration; Maus, Rad und Tastatur
+  (xkbcommon → virtuelle Tastencodes) kommen als WM_*-Nachrichten.
+- **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,
+  CreateSolidBrush, CreatePen, CreateFont(Indirect)A/W (Windows-Schriftnamen → Inter/DejaVu bzw.
+  Festbreitenschrift), SelectObject, DeleteObject, SetDCBrush/PenColor, Set/GetTextColor,
+  Set/GetBkColor, SetBkMode, SetTextAlign, Rectangle, Ellipse, MoveToEx/LineTo, Set/GetPixel,
+  TextOutA/W, GetTextExtentPoint(32)A/W, GetTextMetricsA/W, CreateCompatibleBitmap,
+  CreateDIBSection (32 Bit), GetObjectA/W (Bitmaps), BitBlt/StretchBlt (SRCCOPY, PATCOPY, BLACKNESS,
+  WHITENESS), StretchDIBits/SetDIBitsToDevice (24/32 Bit). Andere Rasteroperationen oder Formate
+  werden mit Meldung abgelehnt, nicht still ignoriert.
+- **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
+  (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
