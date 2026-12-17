@@ -233,6 +233,7 @@ drm_check() {
     app_check nocta-settings settings 3
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
+    app_check nocta-store store 7
     # Sperrbildschirm: Super+L über die Test-Tastenschnittstelle (KEY_LEFTMETA=125, KEY_L=38)
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":125,"state":"press"}' >/dev/null 2>&1
     nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":38}' >/dev/null 2>&1
