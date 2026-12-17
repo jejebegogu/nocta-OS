@@ -251,7 +251,7 @@ impl Nocta {
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
     }
 
-    /// Maximieren: füllt den Bildschirm unterhalb der Titelleiste.
+    /// Maximieren: füllt den nutzbaren Bereich (unter der Leiste), Titelleiste eingeschlossen.
     pub fn set_maximized(&mut self, window: &Window, on: bool) {
         let Some(toplevel) = window.toplevel() else {
             return;
@@ -259,7 +259,8 @@ impl Nocta {
         let Some(output) = self.primary_output() else {
             return;
         };
-        let Some(out) = self.space.output_geometry(&output) else {
+        // Nutzbarer Bereich (ohne Leiste), sonst läge die Titelleiste unter der Leiste
+        let Some(out) = self.usable_area(&output).or_else(|| self.space.output_geometry(&output)) else {
             return;
         };
         let data = WindowData::get(window);

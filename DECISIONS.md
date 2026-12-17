@@ -196,3 +196,15 @@ Nocta.Design. Geprüft wird das Passwort ausschließlich vom setuid-Helfer polki
 (PAM); der Agent hält es nur bis zur Weitergabe. Für Tests ohne logind lässt er sich mit
 `--process PID` für einen einzelnen Prozess anmelden (wie `pkttyagent --process`).
 **Folgen:** Abhängigkeit libpolkit-agent-1 im Image; der Agent muss mit der Sitzung starten.
+
+## D-023 · 2026-12-17 · angenommen · Eigenes Terminal auf alacritty_terminal
+**Kontext:** SPEC verlangt ein eigenes Terminal; bisher läuft foot mit Nocta-Farben. Ein
+VT-Parser mit allen Eigenheiten (Alt-Screen, Scroll-Regionen, Breitzeichen, 256/24-Bit-Farben,
+Scrollback) ist viel Arbeit, ohne dass es Nocta sichtbar besser macht.
+**Entscheidung:** `nocta-terminal` (crates/nocta-terminal): Fenster (sctk, xdg_toplevel mit
+serverseitiger Dekoration = Compositor-Glas), Zeichnen (fontdue, JetBrains Mono, eigener
+ARGB-Puffer), Tastatur-Kodierung und Palette sind eigen; PTY, Parser, Raster und Scrollback
+kommen aus der Bibliothek `alacritty_terminal` 0.26 (Apache-2.0, mit GPL-3.0 verträglich).
+Keine Desktop-Umgebung, nur eine Bibliothek (AGENTS: erlaubt).
+**Folgen:** foot bleibt vorerst angeheftet, bis Auswahl/Kopieren/Einfügen, Tabs und
+Einstellungen da sind (KI-TERM-001).

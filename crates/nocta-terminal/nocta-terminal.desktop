@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nocta Terminal
+Name[de]=Nocta-Terminal
+Comment=Befehlszeile im Nocta-Glasfenster
+Icon=nocta-terminal
+Exec=nocta-terminal
+Categories=System;TerminalEmulator;
+Keywords=Shell;Konsole;Befehlszeile;terminal;
+StartupWMClass=nocta-terminal

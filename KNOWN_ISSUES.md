@@ -130,3 +130,12 @@ dem `close` ein Standbild. Beendet sich eine App selbst (Strg+Q in der App), ist
 Zerstören schon weg und das Fenster verschwindet ohne Animation. Der Genie-Effekt braucht einen Renderer mit Offscreen-Ziel (GLES, Pixman); sonst fällt
 er auf einfaches Schrumpfen zurück. Bei mehreren Ausgängen entsteht das Standbild nur auf dem
 ersten, der das Fenster zeichnet.
+
+## KI-TERM-001 · nocta-terminal: erster Umfang
+Kann: Shell/Programm im PTY, Farben (16/256/24 Bit, Palette aus den Tokens), fett/unterstrichen/
+durchgestrichen/invers, Breitzeichen, Schreibmarke (Strich, Block, Unterstrich, hohl ohne Fokus),
+Größenänderung, Verlauf (10 000 Zeilen, Mausrad, Umschalt+Bild↑/↓), Mausrad im Vollbildmodus
+als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm. Fehlt noch: Textauswahl mit der
+Maus, Kopieren/Einfügen (wl_data_device), Maus-Weitergabe an Programme (z. B. htop-Klicks),
+Tabs, Schriftgröße ändern, HiDPI-Skalierung, kursiv (wird normal gezeichnet), Links anklicken.
+Deshalb ist foot noch das angeheftete Terminal.
