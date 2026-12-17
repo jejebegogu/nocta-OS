@@ -26,6 +26,37 @@ send_shot() {
     cat /run/xfer-head "$file" | dd of="$xfer" bs=1M seek=$((slot * 16)) conv=fsync status=none
 }
 
+# Nach der Anmeldung: läuft die Sitzung des Benutzers nocta (Compositor + Terminal)?
+login_check() {
+    uid=$(id -u nocta)
+    s_sock=""
+    i=0
+    while [ $i -lt 40 ]; do
+        for c in /run/user/$uid/nocta-ipc.sock /tmp/nocta-ipc.sock; do [ -S "$c" ] && s_sock=$c; done
+        [ -n "$s_sock" ] && break
+        sleep 1; i=$((i + 1))
+    done
+    if [ -z "$s_sock" ]; then
+        log "NOCTA-DRM-LOG: login: kein Sitzungs-Socket; greetd=$(systemctl is-active greetd 2>&1)"
+        journalctl -b --no-pager 2>/dev/null | grep -i "greetd\|pam\|nocta" | tail -n 15 | sed 's/^/NOCTA-DRM-LOG: login: /' > /dev/ttyS0
+        tail -n 10 /home/nocta/.local/state/nocta/session.log 2>/dev/null | sed 's/^/NOCTA-DRM-LOG: session: /' > /dev/ttyS0
+        return
+    fi
+    sleep 8
+    s_win=$(nocta-compositor ipc "$s_sock" '{"cmd":"windows"}' 2>/dev/null)
+    s_layers=$(nocta-compositor ipc "$s_sock" '{"cmd":"layers"}' 2>/dev/null)
+    log "NOCTA-DRM-LOG: login: socket=$s_sock sitzung=$(loginctl list-sessions --no-legend 2>/dev/null | grep nocta | head -n1)"
+    log "NOCTA-DRM-LOG: login: windows=$s_win"
+    if echo "$s_layers" | grep -q '"namespace":"nocta-panel"'; then
+        msg="$msg login=ok"
+        nocta-compositor ipc "$s_sock" '{"cmd":"screenshot","path":"/tmp/nocta-session.png"}' | grep -q '"ok":true' \
+            && send_shot 4 /tmp/nocta-session.png && msg="$msg sessionshot=ok"
+    else
+        log "NOCTA-DRM-LOG: login: layers=$s_layers"
+        tail -n 10 /home/nocta/.local/state/nocta/session.log 2>/dev/null | sed 's/^/NOCTA-DRM-LOG: session: /' > /dev/ttyS0
+    fi
+}
+
 # Anmeldebildschirm: greetd startet nocta-compositor mit nocta-greeter (als _greetd).
 greeter_check() {
     sock=/run/nocta-greeter/ipc.sock
@@ -37,6 +68,12 @@ greeter_check() {
         msg="$msg greeter=ok"
         nocta-compositor ipc "$sock" '{"cmd":"screenshot","path":"/run/nocta-greeter/shot.png"}' | grep -q '"ok":true' \
             && send_shot 1 /run/nocta-greeter/shot.png && msg="$msg greetershot=ok"
+        # Echte Anmeldung: Passwort des Entwicklungsbenutzers über die Test-Tasten eintippen
+        # (n o c t a, Enter) – greetd prüft per PAM und startet nocta-session als nocta.
+        for k in 49 24 46 20 30 28; do
+            nocta-compositor ipc "$sock" "{\"cmd\":\"key\",\"code\":$k}" >/dev/null 2>&1
+        done
+        login_check
     else
         log "NOCTA-DRM-LOG: greeter layers=$g_layers greetd=$(systemctl is-active greetd 2>&1)"
         journalctl -b -u greetd --no-pager 2>/dev/null | tail -n 15 | sed 's/^/NOCTA-DRM-LOG: greetd: /' > /dev/ttyS0
