@@ -35,8 +35,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
-  es fehlen SCROLLBAR (auch die ziehbare Bildlaufleiste in Listen; Rad und Tasten gehen),
-  CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,
+  Bildlaufleisten gibt es seit W6f (ohne Wiederholung beim Gedrückthalten; die aufgeklappte
+  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,
   Alt allein bzw. F10 klappt gleich das erste Menü auf (Windows markiert nur die Leiste), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
   Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende

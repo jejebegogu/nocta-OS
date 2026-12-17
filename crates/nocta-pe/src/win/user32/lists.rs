@@ -22,6 +22,8 @@ const LBS_OWNERDRAW: u32 = 0x30;
 const LBS_MULTICOLUMN: u32 = 0x200;
 const LBS_EXTENDEDSEL: u32 = 0x800;
 const LBS_NOSEL: u32 = 0x4000;
+const LBS_DISABLENOSCROLL: u32 = 0x1000;
+const WM_VSCROLL: u32 = 0x0115;
 
 const CBS_TYPEMASK: u32 = 0x3;
 const CBS_SIMPLE: u32 = 1;
@@ -77,6 +79,10 @@ struct List {
     drop_h: i32,
     edit: usize,
     dropped: bool,
+    /// Listenfeld mit WS_VSCROLL: echte Bildlaufleiste am Rand (W6f) statt der schmalen Anzeige
+    vscroll: bool,
+    /// LBS_DISABLENOSCROLL: Leiste bleibt sichtbar, auch wenn alles hineinpasst
+    keep_bar: bool,
 }
 
 static LISTS: Mutex<Option<HashMap<usize, List>>> = Mutex::new(None);
@@ -280,7 +286,11 @@ fn draw_rows(dc: usize, l: &List, w: i32, h: i32, rh: i32, focused: bool, enable
         g::text_color(dc, fg);
         g::text(dc, &l.items[i].0, 8, y, w - 8, y + rh, DT_SINGLELINE | DT_VCENTER);
     }
-    // Bildlaufanzeige: Lage und Anteil des sichtbaren Ausschnitts
+}
+
+/// Schmale Bildlaufanzeige (Listen ohne WS_VSCROLL, aufgeklappte Kombinationsliste)
+fn draw_indicator(dc: usize, l: &List, w: i32, h: i32, rh: i32) {
+    let rows = ((h - 4) / rh).max(1) as usize;
     let n = l.items.len();
     if n > rows {
         let track = h - 8;
@@ -299,7 +309,10 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
             eprintln!("nocta-pe: LISTBOX mit Owner-Draw oder mehreren Spalten wird nicht unterstützt (KI-PE-009)");
             return -1;
         }
-        list(hwnd, |_| ());
+        list(hwnd, |l| {
+            l.vscroll = i.style & super::scroll::WS_VSCROLL != 0;
+            l.keep_bar = i.style & LBS_DISABLENOSCROLL != 0;
+        });
         return 0;
     }
     if let Some(r) = super::controls::common(hwnd, msg, wp, lp) {
@@ -413,6 +426,12 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
         WM_GETDLGCODE => 0x0001 | 0x0080, // DLGC_WANTARROWS | DLGC_WANTCHARS
         WM_ERASEBKGND => 1,
         WM_PAINT => {
+            // Bildlaufleiste mit dem sichtbaren Ausschnitt abgleichen (kann die Breite ändern)
+            let (vs, keep, n, top) = list(hwnd, |l| (l.vscroll, l.keep_bar, l.items.len(), l.top));
+            if vs {
+                let rows = visible_rows(hwnd, i.ch);
+                super::scroll::set_info(hwnd, 1, 0, n.max(1) as i32 - 1, rows as u32, top as i32, keep);
+            }
             paint(hwnd, |dc, i| {
                 let b = ctl_color(i, hwnd, WM_CTLCOLORLISTBOX, dc);
                 g::fill_brush(dc, 0, 0, i.cw, i.ch, b);
@@ -421,6 +440,9 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
                 }
                 let l = list(hwnd, |l| l.clone());
                 draw_rows(dc, &l, i.cw, i.ch, rh, i.focused, !disabled(i), None);
+                if !l.vscroll {
+                    draw_indicator(dc, &l, i.cw, i.ch, rh);
+                }
                 if l.items.is_empty() && i.focused {
                     g::round_rect(dc, 2, 2, i.cw - 2, 2 + rh, 0.0, None, Some(ACCENT));
                 }
@@ -488,6 +510,27 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
                     }
                 }
             }
+            0
+        }
+        WM_VSCROLL => {
+            // Bildlaufleiste am Rand (W6f): Zeile, Seite, Daumen
+            let rows = visible_rows(hwnd, i.ch);
+            list(hwnd, |l| {
+                let max = l.items.len().saturating_sub(rows) as i32;
+                let t = l.top as i32;
+                let nt = match wp & 0xFFFF {
+                    0 => t - 1,
+                    1 => t + 1,
+                    2 => t - rows as i32,
+                    3 => t + rows as i32,
+                    4 | 5 => ((wp >> 16) & 0xFFFF) as i32,
+                    6 => 0,
+                    7 => max,
+                    _ => t,
+                };
+                l.top = nt.clamp(0, max.max(0)) as usize;
+            });
+            invalidate(hwnd);
             0
         }
         WM_MOUSEWHEEL => {
@@ -947,6 +990,7 @@ fn drop_down(hwnd: usize, i: &Info) {
         g::transparent(dc);
         g::round_rect(dc, 0, 0, w, h, 0.0, None, Some(BORDER));
         draw_rows(dc, &l, w, h, rh, true, true, hot.or(l.cur));
+        draw_indicator(dc, &l, w, h, rh);
         g::release_pixels(dc);
         ui(|u| {
             if let Some(wl) = u.wl.as_mut() {

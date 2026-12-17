@@ -21,6 +21,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 ## Verlauf
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
+- nocta-pe W6f: Bildlaufleisten (WS_VSCROLL/WS_HSCROLL, SCROLLBAR, ScrollWindowEx, LISTBOX mit echter Leiste);
+  `win32_scrollbars` grün, alle 24 nocta-pe-Integrationstests grün. Nebenbei: PAINTSTRUCT-Puffer waren nicht
+  8-Byte-ausgerichtet (Absturz im Debug-Build möglich), WM_ERASEBKGND löscht nur noch den ungültigen Bereich.
 - Live-Modus (D-027) und Skalierung in der VM nachgewiesen (Image-Lauf zu 1959caf, alle Pflichtprüfungen grün,
   dazu `scale=ok terminal=ok lock=ok live=ok livedisks=ok liveinstaller=ok`). Vorher: set_scale unter DRM war
   kein Hänger, sondern ein Panic (clamp min > max bei zu hohem Fenster), behoben in a5db1d8/2556ccd.

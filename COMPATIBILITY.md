@@ -46,6 +46,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/dialog.c` + `dialog.rc` (windres) | Ressourcen: LoadStringW/A (zwei Blöcke, Umlaute, fehlende Kennung), modaler Dialog aus DIALOGEX-Vorlage mit DS_SETFONT (Beschriftung, Textfeld, Kontrollkästchen, OK/Abbrechen), WM_INITDIALOG mit lParam, Tastatur im Dialog (Tippen, Tab, Leertaste, Eingabe → Standardknopf), GetDlgItemTextA, EndDialog-Ergebnis | ✅ | dito | 2026-12-17 |
 | `tests/pe/menu.c` + `menu.rc` (windres) | Menüs im headless-Compositor: Menüleiste aus MENU-Ressource als Klassenmenü (`lpszMenuName`), Klick öffnet Popup (eigenes `xdg_popup` mit Grab), Eintrag anklicken → WM_COMMAND, Tastatur (↓/Eingabe), Häkchen per CheckMenuItem/GetMenuState, Untermenü per Zeiger, Escape schließt, Alt+D und Zugriffstaste W, F10, Alt allein, ACCELERATORS (Strg+N → WM_COMMAND mit HIWORD 1), Kontextmenü per Rechtsklick und `TrackPopupMenu(TPM_RETURNCMD)`, „Beenden“ → DestroyWindow → Exitcode | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/lists.c` (mingw, `-mwindows`) | Listenfelder im headless-Compositor: LISTBOX mit 30 Einträgen (LB_ADDSTRING, LB_SETITEMDATA/GETITEMDATA, LB_FINDSTRING ohne Groß/Klein), Klick → LBN_SELCHANGE, Pfeiltaste, Doppelklick → LBN_DBLCLK, Auswahl im Bild geprüft; COMBOBOX CBS_DROPDOWNLIST (Liste klappt als `xdg_popup` auf, Klick wählt, CBN_DROPDOWN/SELCHANGE/CLOSEUP, ↑ im zugeklappten Feld), CBS_DROPDOWN + CBS_SORT (Tippen → CBN_EDITCHANGE, Auswahl aus sortierter Liste schreibt ins Textfeld), GetWindowTextA auf Kombinationsfeldern | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
+| `tests/pe/scroll.c` (mingw, `-mwindows`) | Bildlaufleisten im headless-Compositor: WS_VSCROLL kostet 17 px Client, Pfeil → SB_LINEDOWN, Bahn → SB_PAGEDOWN, Daumen ziehen → SB_THUMBTRACK/SB_THUMBPOSITION mit passender Position, ScrollWindowEx verschiebt den Inhalt (Bildpunkte geprüft), SCROLLBAR waagerecht (Pfeil, Bahn) | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -178,6 +179,18 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GETITEMDATA/SETITEMDATA/SHOWDROPDOWN/GETDROPPEDSTATE/LIMITTEXT/GETEDITSEL/SETEDITSEL, F4 und
   Alt+↓, CBN_SELCHANGE/DROPDOWN/CLOSEUP/SELENDOK/SELENDCANCEL/EDITCHANGE/EDITUPDATE/SETFOCUS/
   KILLFOCUS). CBS_SIMPLE, Owner-Draw, mehrspaltige Listen und LB_DIR melden einen Fehler.
+- **Bildlaufleisten (user32, W6f):** WS_VSCROLL/WS_HSCROLL am Fensterrand (17 px, Client wird
+  schmaler, GetWindowRect/MoveWindow rechnen sie ein, AdjustWindowRect wie Windows ohne), Klasse
+  SCROLLBAR (SBS_HORZ/SBS_VERT, Standardbereich 0…100). Klick auf Pfeile/Bahn → WM_VSCROLL/
+  WM_HSCROLL mit SB_LINEUP/LINEDOWN/PAGEUP/PAGEDOWN, Daumen ziehen → SB_THUMBTRACK, beim
+  Loslassen SB_THUMBPOSITION und SB_ENDSCROLL (SCROLLBAR: an das Elternfenster, lParam =
+  Steuerelement). SetScrollInfo/GetScrollInfo (SIF_RANGE/PAGE/POS/TRACKPOS/DISABLENOSCROLL; Leiste
+  wird wie unter Windows ausgeblendet, wenn nichts zu verschieben ist), SetScrollPos/GetScrollPos,
+  SetScrollRange/GetScrollRange, ShowScrollBar, EnableScrollBar (nur ganz an/aus),
+  ScrollWindow/ScrollWindowEx (SW_INVALIDATE/ERASE/SCROLLCHILDREN, Aktualisierungsrechteck; ohne
+  Regionen), GetSystemMetrics SM_CXVSCROLL/SM_CYHSCROLL. LISTBOX mit WS_VSCROLL bekommt die echte
+  Leiste (LBS_DISABLENOSCROLL). Gedrückt halten wiederholt noch nicht; keine Tastatursteuerung
+  für SCROLLBAR mit Fokus; WM_ERASEBKGND aus BeginPaint löscht nur den ungültigen Bereich.
   GetWindowTextA/W und GetWindowTextLengthA/W schicken für Fenster des eigenen Threads wie
   Windows WM_GETTEXT bzw. WM_GETTEXTLENGTH.
 - **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,

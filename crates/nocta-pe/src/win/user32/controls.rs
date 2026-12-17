@@ -202,9 +202,9 @@ pub(super) fn default_ctl_color(msg: u32, hdc: usize) -> usize {
 
 /// Mit dem Gerätekontext eines WM_PAINT zeichnen
 pub(super) fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
-    let mut ps = [0u8; 72];
-    // SAFETY: lokale PAINTSTRUCT
-    let dc = unsafe { BeginPaint(hwnd, ps.as_mut_ptr()) };
+    let mut ps = [0usize; 9]; // PAINTSTRUCT, 8-Byte-ausgerichtet (BeginPaint schreibt den HDC als usize)
+                              // SAFETY: lokale PAINTSTRUCT
+    let dc = unsafe { BeginPaint(hwnd, ps.as_mut_ptr() as *mut u8) };
     if let Some(i) = info(hwnd) {
         let font = ctl(hwnd, |c| c.font);
         g::select(dc, font);
@@ -212,7 +212,7 @@ pub(super) fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
         f(dc, &i);
     }
     // SAFETY: dieselbe PAINTSTRUCT
-    unsafe { EndPaint(hwnd, ps.as_ptr()) };
+    unsafe { EndPaint(hwnd, ps.as_ptr() as *const u8) };
 }
 
 /// Gemeinsame Nachrichten aller Steuerelemente; None = nicht behandelt
@@ -956,15 +956,15 @@ static MSGBOX: Mutex<Vec<(usize, Option<usize>, bool)>> = Mutex::new(Vec::new())
 pub extern "win64" fn msgbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     match msg {
         WM_PAINT => {
-            let mut ps = [0u8; 72];
-            // SAFETY: lokale PAINTSTRUCT
+            let mut ps = [0usize; 9]; // PAINTSTRUCT, 8-Byte-ausgerichtet (BeginPaint schreibt den HDC als usize)
+                                      // SAFETY: lokale PAINTSTRUCT
             unsafe {
-                let dc = BeginPaint(hwnd, ps.as_mut_ptr());
+                let dc = BeginPaint(hwnd, ps.as_mut_ptr() as *mut u8);
                 if let Some(i) = info(hwnd) {
                     g::fill(dc, 0, 0, i.cw, i.ch, 0xFFFFFF);
                     g::fill(dc, 0, i.ch - 52, i.cw, i.ch, 0xF0F0F0);
                 }
-                EndPaint(hwnd, ps.as_ptr());
+                EndPaint(hwnd, ps.as_ptr() as *const u8);
             }
             0
         }
@@ -1113,6 +1113,7 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("edit", 0x81, edit_proc as *const () as usize, 0),
         ("static", 0x82, static_proc as *const () as usize, 0),
         ("listbox", 0x83, super::lists::listbox_proc as *const () as usize, 0),
+        ("scrollbar", super::scroll::SCROLLBAR_ATOM, super::scroll::scrollbar_proc as *const () as usize, 0),
         ("combobox", 0x85, super::lists::combobox_proc as *const () as usize, 0),
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),

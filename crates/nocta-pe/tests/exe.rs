@@ -957,3 +957,84 @@ fn win32_listbox_and_combobox() {
     wait_line(&rx, &mut seen, "quit 4");
     assert_eq!(prog.0.wait().unwrap().code(), Some(4));
 }
+
+#[test]
+fn win32_scrollbars() {
+    let Some(exe) = build("scroll", "scroll", &["-mwindows"]) else {
+        return;
+    };
+    let ms = |n| std::thread::sleep(std::time::Duration::from_millis(n));
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    // WS_VSCROLL kostet 17 px Client-Breite; SCROLLBAR mit Bereich 0…10
+    wait_line(&rx, &mut seen, "create client=");
+    let created = seen.iter().find(|l| l.starts_with("create")).unwrap().clone();
+    assert!(created.ends_with("vscroll=1 ctl=0..10 metrics=17"), "{created}");
+    let cw: u32 = created.split(' ').nth(1).unwrap().trim_start_matches("client=").parse().unwrap();
+    // Erst nach dem ersten Bild hat das Fenster seine Größe
+    let mut win = find_window(&c, "Bildlauf");
+    for _ in 0..50 {
+        if win["width"].as_u64().unwrap() > 100 {
+            break;
+        }
+        ms(100);
+        win = find_window(&c, "Bildlauf");
+    }
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    let h = win["height"].as_u64().unwrap() as u32;
+    assert_eq!(win["width"].as_u64().unwrap() as u32, cw + 17, "{win}");
+    let row = |k: u32| [(k * 2) as u8, 100, (250 - k * 2) as u8];
+    wait_pixel(&c, x + 10, y + 10, row(0), "Zeile 0 oben");
+    ms(300);
+    let bx = x + cw + 8;
+
+    // Pfeil unten: SB_LINEDOWN, die Anwendung verschiebt mit ScrollWindowEx und zeichnet nach
+    click(&c, bx, y + h - 8);
+    wait_line(&rx, &mut seen, "vscroll 1 1");
+    wait_line(&rx, &mut seen, "vend 1");
+    wait_pixel(&c, x + 10, y + 10, row(1), "nach SB_LINEDOWN");
+    // Bahn unter dem Daumen: SB_PAGEDOWN
+    click(&c, bx, y + h - 40);
+    wait_line(&rx, &mut seen, "vscroll 3 11");
+    wait_pixel(&c, x + 10, y + 10, row(11), "nach SB_PAGEDOWN");
+
+    // Daumen ziehen: SB_THUMBTRACK während der Bewegung, SB_THUMBPOSITION beim Loslassen
+    let track = h - 34;
+    let tl = (track * 10 / 100).max(8);
+    let ts = 17 + (track - tl) * 11 / 90;
+    let ty = y + ts + tl / 2;
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": ty, "button": "press"}));
+    for d in [10, 30, 60] {
+        ms(100);
+        motion(&c, bx, ty + d);
+    }
+    ms(200);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": ty + 60, "button": "release"}));
+    wait_line(&rx, &mut seen, "vscroll 4 ");
+    assert!(seen.iter().any(|l| l.starts_with("vscroll 5 ")), "kein SB_THUMBTRACK: {seen:?}");
+    let last = seen.iter().rev().find(|l| l.starts_with("vscroll 4 ")).unwrap().clone();
+    let p: u32 = last.split(' ').nth(2).unwrap().parse().unwrap();
+    // 60 px auf (Bahn − Daumen) verteilt über 90 Positionen
+    let want = 11 + 60 * 90 / (track - tl);
+    assert!(p.abs_diff(want) <= 2, "{last}: erwartet etwa {want}");
+    wait_pixel(&c, x + 10, y + 10, row(p), "nach dem Ziehen");
+
+    // SCROLLBAR (waagerecht) an (180, 20), 160 × 17: Pfeil rechts und Bahn rechts
+    click(&c, x + 180 + 152, y + 28);
+    wait_line(&rx, &mut seen, "hscroll 1 1");
+    ms(100);
+    click(&c, x + 180 + 120, y + 28);
+    wait_line(&rx, &mut seen, "hscroll 3 4");
+
+    // Rad wirkt weiter über WM_MOUSEWHEEL
+    if let Ok(path) = std::env::var("NOCTA_SCROLL_SHOT") {
+        ms(300);
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": path}));
+    }
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "quit 6");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(6));
+}

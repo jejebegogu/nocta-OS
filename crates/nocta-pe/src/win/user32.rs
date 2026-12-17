@@ -15,6 +15,7 @@ mod controls;
 mod dialogs;
 mod lists;
 mod menus;
+mod scroll;
 
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
@@ -153,6 +154,8 @@ pub struct Wnd {
     bar_w: i32,
     bar_dirty: bool,
     bar_hot: Option<usize>,
+    /// Bildlaufleisten: 0 waagerecht, 1 senkrecht (WS_HSCROLL/WS_VSCROLL), 2 SCROLLBAR-Steuerelement
+    pub sb: [scroll::Sb; 3],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -217,9 +220,16 @@ struct Ui {
     capture: usize,
     /// WM_CHAR-Text zum zuletzt eingereihten WM_KEYDOWN (für TranslateMessage)
     pending_chars: HashMap<(u32, usize, u32), String>,
+    /// Gedrückte bzw. gezogene Bildlaufleiste
+    sb_drag: Option<scroll::Drag>,
 }
 
 static UI: Mutex<Option<Ui>> = Mutex::new(None);
+
+thread_local! {
+    /// Bereich, den WM_ERASEBKGND aus BeginPaint löschen soll
+    static ERASE_RECT: std::cell::Cell<Option<(i32, i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+}
 
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
     let mut g = UI.lock().unwrap();
@@ -487,6 +497,14 @@ fn frame_size(style: u32) -> (i32, i32, i32, i32) {
     (SM_CXFRAME_TOTAL, SM_CXFRAME_TOTAL + caption, SM_CXFRAME_TOTAL, SM_CXFRAME_TOTAL)
 }
 
+/// Rahmen wie frame_size, zusätzlich Bildlaufleisten rechts/unten (Außengröße ↔ Client-Größe).
+/// AdjustWindowRect rechnet wie unter Windows ohne Leisten.
+fn nc_size(style: u32) -> (i32, i32, i32, i32) {
+    let (l, t, r, b) = frame_size(style);
+    let (vs, hs) = scroll::nc_bars(style);
+    (l, t, r + vs, b + hs)
+}
+
 unsafe fn create_window(
     exstyle: u32,
     class: Result<String, u16>,
@@ -519,7 +537,7 @@ unsafe fn create_window(
         teb::set_last_error(ERROR_CANNOT_FIND_WND_CLASS);
         return 0;
     };
-    let (fl, ft, fr, fb) = frame_size(style);
+    let (fl, ft, fr, fb) = nc_size(style);
     // Top-Level: hMenu ist ein Menü (sonst das Klassenmenü); Kind: hMenu ist die Kennung
     let top_menu = if style & WS_CHILD == 0 {
         if menu != 0 {
@@ -571,6 +589,7 @@ unsafe fn create_window(
                 bar_w: 0,
                 bar_dirty: true,
                 bar_hot: None,
+                sb: Default::default(),
             },
         );
         h
@@ -774,12 +793,12 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             0
         }
         WM_PAINT => {
-            let mut ps = [0u8; 72];
-            // SAFETY: lokale PAINTSTRUCT
+            let mut ps = [0usize; 9]; // PAINTSTRUCT, 8-Byte-ausgerichtet (BeginPaint schreibt den HDC als usize)
+                                      // SAFETY: lokale PAINTSTRUCT
             unsafe {
-                let dc = BeginPaint(hwnd, ps.as_mut_ptr());
+                let dc = BeginPaint(hwnd, ps.as_mut_ptr() as *mut u8);
                 let _ = dc;
-                EndPaint(hwnd, ps.as_ptr());
+                EndPaint(hwnd, ps.as_ptr() as *const u8);
             }
             0
         }
@@ -787,7 +806,8 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             let bg = ui(|u| u.wnds.get(&hwnd).map(|w| (w.background, w.cw, w.ch)));
             if let Some((bg, cw, ch)) = bg {
                 if bg != 0 {
-                    super::gdi32::fill_window(hwnd, (0, 0, cw, ch), bg);
+                    let r = ERASE_RECT.with(|e| e.get()).unwrap_or((0, 0, cw, ch));
+                    super::gdi32::fill_window(hwnd, r, bg);
                     return 1;
                 }
             }
@@ -875,8 +895,8 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
                 && w.visible
                 && lx >= w.x
                 && ly >= w.y
-                && lx < w.x + w.cw
-                && ly < w.y + w.ch
+                && lx < w.x + w.cw + scroll::nc_bars(w.style).0
+                && ly < w.y + w.ch + scroll::nc_bars(w.style).1
         });
         match next {
             Some((h, w)) => {
@@ -945,7 +965,11 @@ fn translate_events(u: &mut Ui) {
                 let first = !w.mapped;
                 w.mapped = true;
                 let bar_h = if w.menu != 0 { menus::MENU_H } else { 0 };
-                let height = (height as i32 - bar_h).max(1) as u32;
+                // Fensterleisten liegen mit auf der Surface (rechts/unten)
+                let (vs, hs) = scroll::nc_bars(w.style);
+                // 0 = Größe wählt das Programm (erste Konfiguration)
+                let height = if height == 0 { 0 } else { (height as i32 - bar_h - hs).max(1) as u32 };
+                let width = if width == 0 { 0 } else { (width as i32 - vs).max(1) as u32 };
                 if width > 0 && height > 0 && (width as i32 != w.cw || height as i32 != w.ch) {
                     let (nw, nh) = (width as i32, height as i32);
                     let mut nb = vec![0xFFFFFFu32; (nw * nh) as usize];
@@ -976,6 +1000,11 @@ fn translate_events(u: &mut Ui) {
                 let top = hwnd_for_surface(u, surface);
                 let y = y - bar_h(u, top) as f64;
                 u.pointer = (x as i32, y as i32);
+                if let Some(p) = scroll::along(u, x as i32, y as i32) {
+                    // Daumen wird gezogen: Bewegung gehört der Leiste
+                    scroll::motion(u, p);
+                    continue;
+                }
                 if top != 0 && y >= 0.0 {
                     let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
@@ -1016,7 +1045,21 @@ fn translate_events(u: &mut Ui) {
                 } else {
                     u.buttons &= !flag;
                 }
+                if !pressed && button == 0x110 && u.sb_drag.is_some() {
+                    scroll::release(u);
+                    continue;
+                }
                 let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                // Linksklick auf eine Bildlaufleiste (Fensterrand oder SCROLLBAR): WM_VSCROLL/WM_HSCROLL
+                if pressed && button == 0x110 && u.capture == 0 {
+                    if let Some((bar, p, len, thick)) = u.wnds.get(&h).and_then(|w| scroll::bar_at(w, lx, ly)) {
+                        let disabled = u.wnds.get(&h).is_some_and(|w| w.style & controls_ws_disabled() != 0);
+                        if !disabled {
+                            scroll::press(u, h, bar, p, len, thick);
+                        }
+                        continue;
+                    }
+                }
                 let ks = key_state(u);
                 enqueue(u, h, if pressed { down } else { up }, ks, mk_lparam(lx, ly));
             }
@@ -1137,15 +1180,37 @@ fn present(u: &mut Ui, top: usize) {
     if !w.mapped || w.toplevel.is_none() {
         return;
     }
-    let (cw, ch) = (w.cw, w.ch);
-    let mut out = w.buf.clone();
+    let (vs, hs) = scroll::nc_bars(w.style);
+    let (ccw, cch) = (w.cw, w.ch);
+    // Surface = Client + Fensterleisten rechts/unten
+    let (cw, ch) = (ccw + vs, cch + hs);
+    let mut out = if vs == 0 && hs == 0 {
+        w.buf.clone()
+    } else {
+        let mut o = vec![0xF0F0F0u32; (cw * ch) as usize];
+        for y in 0..cch {
+            o[(y * cw) as usize..(y * cw + ccw) as usize].copy_from_slice(&w.buf[(y * ccw) as usize..((y + 1) * ccw) as usize]);
+        }
+        o
+    };
     compose_children(u, top, 0, 0, &mut out, cw, ch);
     let w = u.wnds.get(&top).unwrap();
+    if vs > 0 || hs > 0 {
+        scroll::blit_bars(w, &mut out, cw, ch, 0, 0);
+    }
     let (out, ch) = if w.menu != 0 {
         // Menüleiste oben; ist sie noch nicht in dieser Breite gezeichnet, schlicht füllen
         // (refresh_bars zeichnet sie außerhalb der Sperre nach)
-        let mut full = if w.bar_w == cw && w.bar.len() == (cw * menus::MENU_H) as usize {
+        let mut full = if w.bar_w == ccw && w.bar.len() == (ccw * menus::MENU_H) as usize && vs == 0 {
             w.bar.clone()
+        } else if w.bar_w == ccw && w.bar.len() == (ccw * menus::MENU_H) as usize {
+            // Menüleiste über die senkrechte Bildlaufleiste hinaus auffüllen
+            let mut f = Vec::with_capacity((cw * menus::MENU_H) as usize);
+            for row in w.bar.chunks(ccw as usize) {
+                f.extend_from_slice(row);
+                f.extend(std::iter::repeat_n(0xF9F9F9u32, vs as usize));
+            }
+            f
         } else {
             vec![0xF9F9F9; (cw * menus::MENU_H) as usize]
         };
@@ -1181,6 +1246,10 @@ fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow
             }
         }
         compose_children(u, k, bx, by, out, ow, oh);
+        let (vs, hs) = scroll::nc_bars(c.style);
+        if vs > 0 || hs > 0 {
+            scroll::blit_bars(c, out, ow, oh, bx, by);
+        }
     }
 }
 
@@ -1529,7 +1598,7 @@ unsafe extern "win64" fn GetClientRect(hwnd: usize, r: *mut Rect) -> i32 {
 unsafe extern "win64" fn GetWindowRect(hwnd: usize, r: *mut Rect) -> i32 {
     match ui(|u| u.wnds.get(&hwnd).map(|w| (w.x, w.y, w.cw, w.ch, w.style, w.menu))) {
         Some((x, y, cw, ch, st, menu)) => {
-            let (l, t, rr, b) = frame_size(st);
+            let (l, t, rr, b) = nc_size(st);
             let bar = if menu != 0 { menus::MENU_H } else { 0 };
             *r = Rect { l: x, t: y, r: x + cw + l + rr, b: y + ch + t + b + bar };
             1
@@ -1553,7 +1622,7 @@ unsafe extern "win64" fn AdjustWindowRectEx(r: *mut Rect, style: u32, menu: i32,
 extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repaint: i32) -> i32 {
     let r = ui(|u| {
         let wnd = u.wnds.get_mut(&hwnd)?;
-        let (l, t, rr, b) = frame_size(wnd.style);
+        let (l, t, rr, b) = nc_size(wnd.style);
         let (cw, ch) = ((w - l - rr).max(1), (h - t - b).max(1));
         wnd.x = x;
         wnd.y = y;
@@ -1587,7 +1656,7 @@ extern "win64" fn SetWindowPos(hwnd: usize, _after: usize, x: i32, y: i32, w: i3
     const SWP_HIDEWINDOW: u32 = 0x80;
     let cur = ui(|u| {
         u.wnds.get(&hwnd).map(|wn| {
-            let (l, t, r, b) = frame_size(wn.style);
+            let (l, t, r, b) = nc_size(wn.style);
             (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
         })
     });
@@ -1849,7 +1918,11 @@ pub unsafe extern "win64" fn BeginPaint(hwnd: usize, ps: *mut u8) -> usize {
     });
     let Some((r, erase)) = info else { return 0 };
     if erase {
+        // Hintergrund nur im ungültigen Bereich löschen (Windows beschneidet den DC darauf);
+        // sonst wäre nach ScrollWindowEx der verschobene Inhalt weg
+        ERASE_RECT.with(|e| e.set(Some(r)));
         send(hwnd, WM_ERASEBKGND, 0, 0);
+        ERASE_RECT.with(|e| e.set(None));
     }
     let dc = super::gdi32::window_dc(hwnd, true);
     if !ps.is_null() {
@@ -1910,9 +1983,11 @@ extern "win64" fn GetSystemMetrics(i: i32) -> i32 {
         17 => 1080 - SM_CYCAPTION,
         78 => 1920, // SM_CXVIRTUALSCREEN
         79 => 1080,
-        80 => 1, // SM_CMONITORS
-        19 => 1, // SM_MOUSEPRESENT
-        43 => 3, // SM_CMOUSEBUTTONS
+        80 => 1,                            // SM_CMONITORS
+        19 => 1,                            // SM_MOUSEPRESENT
+        43 => 3,                            // SM_CMOUSEBUTTONS
+        2 | 3 | 20 | 21 => scroll::SB_SIZE, // SM_CXVSCROLL, SM_CYHSCROLL, SM_CYVSCROLL, SM_CXHSCROLL
+        9 | 10 => scroll::SB_SIZE,          // SM_CYVTHUMB, SM_CXHTHUMB
         _ => 0,
     }
 }
@@ -2062,6 +2137,7 @@ pub fn exports() -> ExportTable {
     ];
     v.extend(dialogs::exports());
     v.extend(menus::exports());
+    v.extend(scroll::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),
