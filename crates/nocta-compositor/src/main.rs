@@ -17,6 +17,7 @@ mod handlers;
 mod headless;
 mod input;
 mod ipc;
+mod keymap;
 mod layers;
 mod lock;
 mod render;
@@ -102,6 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop: EventLoop<Nocta> = EventLoop::try_new()?;
     let display: Display<Nocta> = Display::new()?;
     let mut state = Nocta::new(&mut event_loop, display, &opts)?;
+    keymap::init(&mut event_loop, &mut state);
 
     match opts.backend.as_str() {
         "headless" => headless::init(&mut event_loop, &mut state, opts.size)?,

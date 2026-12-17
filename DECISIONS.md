@@ -166,7 +166,11 @@ bzw. über hostnamectl/timedatectl. Ohne root ruft es sich selbst über `pkexec`
 `org.nocta.sysconf`). Mitglieder der Gruppe sudo dürfen das in ihrer aktiven lokalen Sitzung ohne
 Passwort (polkit-Regel); alle anderen brauchen eine Administrator-Anmeldung über einen polkit-Agenten.
 **Folgen:** Die Einstellungen-App braucht für neue technische Optionen nur einen Eintrag in
-`nocta-sysconf`. Offen: ein eigener polkit-Agent in der Sitzung für Nicht-Administratoren (KI-IMG-004).
+`nocta-sysconf`. Ergänzt 2026-12-17: Tastaturbelegung (`/etc/default/keyboard`, vom Compositor
+beobachtet und sofort übernommen), Sprache (`/etc/default/locale`, fehlende Locales per
+locale-gen), automatische Anmeldung (`[initial_session]` in der greetd-Konfiguration für den
+auslösenden Benutzer aus PKEXEC_UID), Firewall (eigener nftables-Regelsatz, eingehend nur Antworten)
+und Bluetooth (bluez-Dienst). Offen: ein eigener polkit-Agent in der Sitzung für Nicht-Administratoren (KI-IMG-004).
 
 ## D-021 · 2026-12-17 · angenommen · Windows-Fenster als native Wayland-Fenster, GDI in Software
 **Kontext:** W6 verlangt Fensterprogramme (user32/gdi32) ohne Wine. Möglich wären ein eigener

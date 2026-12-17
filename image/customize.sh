@@ -30,6 +30,8 @@ OSR
 sed -i 's/^# *de_DE.UTF-8/de_DE.UTF-8/; s/^# *en_US.UTF-8/en_US.UTF-8/' "$R/etc/locale.gen"
 chroot "$R" locale-gen >/dev/null
 echo 'LANG=de_DE.UTF-8' > "$R/etc/default/locale"
+# Tastaturbelegung für Compositor und Anmeldung (änderbar in den Einstellungen, nocta-sysconf)
+printf 'XKBMODEL="pc105"\nXKBLAYOUT="de"\nXKBVARIANT=""\nXKBOPTIONS=""\n' > "$R/etc/default/keyboard"
 
 # Entwicklungsbenutzer: nocta / Passwort nocta (nur Entwicklungsimage, KNOWN_ISSUES KI-IMG-001)
 chroot "$R" useradd -m -s /usr/bin/fish -G sudo,video,input,render nocta

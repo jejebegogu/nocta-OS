@@ -52,6 +52,10 @@ fn serve(stream: UnixStream, state: &mut Nocta) -> std::io::Result<()> {
 
 pub fn handle(req: &Value, state: &mut Nocta) -> Value {
     match req.get("cmd").and_then(Value::as_str) {
+        Some("keymap") => match crate::keymap::current() {
+            Some(l) => json!({"ok": true, "layout": l.layout, "variant": l.variant, "model": l.model, "options": l.options}),
+            None => json!({"ok": true, "layout": null}),
+        },
         Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
         Some("windows") => {
             let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());

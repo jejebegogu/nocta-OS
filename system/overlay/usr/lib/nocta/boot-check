@@ -93,6 +93,20 @@ sysconf_check() {
         log "NOCTA-DRM-LOG: sysconf: $(cat /run/nocta-sysconf.log)"
     fi
     nocta-sysconf get >/dev/null 2>&1 || log "NOCTA-DRM-LOG: sysconf: get fehlgeschlagen"
+    # Firewall an (Nocta-Regeln aktiv), wieder aus (Regelsatz leer); Tastatur und Sprache
+    fw_on=no; fw_off=no
+    if nocta-sysconf set network.firewall true 2>>/run/nocta-sysconf.log; then
+        nft list ruleset 2>/dev/null | grep -q 'table inet nocta' && [ "$(nocta-sysconf get network.firewall)" = true ] && fw_on=yes
+    fi
+    if nocta-sysconf set network.firewall false 2>>/run/nocta-sysconf.log; then
+        ! nft list ruleset 2>/dev/null | grep -q 'table inet nocta' && [ "$(nocta-sysconf get network.firewall)" = false ] && fw_off=yes
+    fi
+    nocta-sysconf set input.keyboard_layout de 2>>/run/nocta-sysconf.log
+    kb=$(nocta-sysconf get input.keyboard_layout)
+    nocta-sysconf set system.language de_DE.UTF-8 2>>/run/nocta-sysconf.log
+    lang=$(nocta-sysconf get system.language)
+    log "NOCTA-DRM-LOG: sysconf2: firewall an=$fw_on aus=$fw_off tastatur=$kb sprache=$lang $(tail -n 3 /run/nocta-sysconf.log | tr '\n' ' ')"
+    [ $fw_on = yes ] && [ $fw_off = yes ] && [ "$kb" = de ] && [ "$lang" = de_DE.UTF-8 ] && msg="$msg sysconf2=ok"
 }
 sysconf_check
 

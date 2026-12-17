@@ -6,6 +6,10 @@
 //! - systemd-journald (Protokollgröße): Drop-in `/etc/systemd/journald.conf.d/50-nocta.conf`
 //! - sysctl (Swappiness): `/etc/sysctl.d/60-nocta.conf`
 //! - Hostname, Zeitzone, Zeitabgleich (NTP): `/etc/hostname`, `/etc/localtime`, timedatectl
+//! - Tastaturbelegung: `/etc/default/keyboard` (liest der Compositor, auch im laufenden Betrieb)
+//! - Sprache: `/etc/default/locale` (fehlende Locales werden mit locale-gen erzeugt)
+//! - Automatische Anmeldung: `[initial_session]` in `/etc/greetd/config.toml`
+//! - Firewall (nftables mit Nocta-Regeln) und Bluetooth (bluez): systemd-Dienste
 //!
 //! Nur Werte aus der Liste werden angenommen; freie Texte (Hostname, Zeitzone) werden streng
 //! geprüft. Schreiben braucht root – die Kommandozeile holt sich die Rechte über pkexec/polkit.
@@ -32,6 +36,11 @@ pub enum Backend {
     Hostname,
     Timezone,
     Ntp,
+    Keyboard,
+    Locale,
+    Autologin,
+    /// systemd-Dienst an/aus (enable --now / disable --now)
+    Service(&'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +64,40 @@ const ACTIONS: &[(&str, &str)] = &[
     ("suspend-then-hibernate", "Bereitschaft, später Ruhezustand"),
     ("poweroff", "Ausschalten"),
     ("reboot", "Neu starten"),
+];
+
+/// Tastaturbelegungen (XKB-Layoutnamen)
+const LAYOUTS: &[(&str, &str)] = &[
+    ("de", "Deutsch"),
+    ("ch", "Deutsch (Schweiz)"),
+    ("us", "Englisch (USA)"),
+    ("gb", "Englisch (Großbritannien)"),
+    ("fr", "Französisch"),
+    ("es", "Spanisch"),
+    ("it", "Italienisch"),
+    ("nl", "Niederländisch"),
+    ("pl", "Polnisch"),
+    ("se", "Schwedisch"),
+    ("dk", "Dänisch"),
+    ("no", "Norwegisch"),
+    ("fi", "Finnisch"),
+    ("tr", "Türkisch"),
+    ("ru", "Russisch"),
+];
+
+/// Sprachen (Locales mit UTF-8)
+const LANGUAGES: &[(&str, &str)] = &[
+    ("de_DE.UTF-8", "Deutsch (Deutschland)"),
+    ("de_AT.UTF-8", "Deutsch (Österreich)"),
+    ("de_CH.UTF-8", "Deutsch (Schweiz)"),
+    ("en_US.UTF-8", "Englisch (USA)"),
+    ("en_GB.UTF-8", "Englisch (Großbritannien)"),
+    ("fr_FR.UTF-8", "Französisch"),
+    ("es_ES.UTF-8", "Spanisch"),
+    ("it_IT.UTF-8", "Italienisch"),
+    ("nl_NL.UTF-8", "Niederländisch"),
+    ("pl_PL.UTF-8", "Polnisch"),
+    ("tr_TR.UTF-8", "Türkisch"),
 ];
 
 pub const SETTINGS: &[Setting] = &[
@@ -165,6 +208,51 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         default: "true",
         backend: Backend::Ntp,
+    },
+    Setting {
+        key: "input.keyboard_layout",
+        group: "Eingabe",
+        label: "Tastaturbelegung",
+        help: "Belegung der Tastatur für Anmeldung und Sitzung. Gilt sofort.",
+        kind: Kind::Choice(LAYOUTS),
+        default: "us",
+        backend: Backend::Keyboard,
+    },
+    Setting {
+        key: "system.language",
+        group: "System",
+        label: "Sprache und Formate",
+        help: "Sprache von Programmen sowie Datums- und Zahlenformate. Gilt ab der nächsten Anmeldung.",
+        kind: Kind::Choice(LANGUAGES),
+        default: "en_US.UTF-8",
+        backend: Backend::Locale,
+    },
+    Setting {
+        key: "session.autologin",
+        group: "Sitzung",
+        label: "Automatisch anmelden",
+        help: "Meldet beim Systemstart den Benutzer, der diese Einstellung einschaltet, ohne Passwort an. Unsicher bei Geräten, die andere benutzen können.",
+        kind: Kind::Bool,
+        default: "false",
+        backend: Backend::Autologin,
+    },
+    Setting {
+        key: "network.firewall",
+        group: "Netzwerk",
+        label: "Firewall",
+        help: "Blockiert eingehende Verbindungen, die dieses Gerät nicht selbst angefragt hat (nftables).",
+        kind: Kind::Bool,
+        default: "false",
+        backend: Backend::Service("nftables"),
+    },
+    Setting {
+        key: "hardware.bluetooth",
+        group: "Geräte",
+        label: "Bluetooth",
+        help: "Bluetooth-Dienst ein- oder ausschalten.",
+        kind: Kind::Bool,
+        default: "false",
+        backend: Backend::Service("bluetooth"),
     },
     Setting {
         key: "memory.swappiness",
@@ -389,9 +477,116 @@ pub fn get(s: &Setting) -> String {
                 output("timedatectl", &["show", "-p", "NTP", "--value"]).and_then(|v| yes_no(&v).map(String::from))
             }
         }
+        Backend::Keyboard => shell_var(&path("/etc/default/keyboard"), "XKBLAYOUT").map(|l| l.split(',').next().unwrap_or("").to_string()),
+        Backend::Locale => shell_var(&path("/etc/default/locale"), "LANG").map(|l| l.replace(".utf8", ".UTF-8")),
+        Backend::Autologin => Some(autologin_user().is_some().to_string()),
+        Backend::Service(unit) => {
+            if test_mode() {
+                Some(path(&format!("/etc/nocta-test-service-{unit}")).exists().to_string())
+            } else {
+                // „enabled“ = beim Start aktiv; Ausgabe auch bei Exitcode ≠ 0 (disabled) auswerten
+                let o = Command::new("systemctl").args(["is-enabled", unit]).output().ok();
+                o.map(|o| (String::from_utf8_lossy(&o.stdout).trim() == "enabled").to_string())
+            }
+        }
     };
     v.filter(|v| !v.is_empty()).unwrap_or_else(|| s.default.to_string())
 }
+
+/// `NAME="wert"` aus einer Shell-Variablendatei (/etc/default/*)
+fn shell_var(p: &Path, name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(p).ok()?;
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix(name)?.strip_prefix('='))
+        .last()
+        .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_string())
+}
+/// Setzt `NAME="wert"`; andere Zeilen bleiben erhalten
+fn set_shell_var(p: &Path, name: &str, value: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().filter(|l| !l.trim().starts_with(&format!("{name}="))).map(String::from).collect();
+    lines.push(format!("{name}=\"{value}\""));
+    write_atomic(p, &(lines.join("\n") + "\n"))
+}
+
+const GREETD: &str = "/etc/greetd/config.toml";
+
+/// Benutzer der automatischen Anmeldung aus `[initial_session]`
+fn autologin_user() -> Option<String> {
+    let text = std::fs::read_to_string(path(GREETD)).ok()?;
+    let mut inside = false;
+    for l in text.lines().map(str::trim) {
+        if l.starts_with('[') {
+            inside = l == "[initial_session]";
+        } else if inside {
+            if let Some(v) = l.strip_prefix("user").map(str::trim).and_then(|v| v.strip_prefix('=')) {
+                return Some(v.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Wer hat die Änderung ausgelöst? pkexec setzt PKEXEC_UID, sudo SUDO_USER.
+fn invoking_user() -> Option<String> {
+    if let Ok(u) = std::env::var("NOCTA_SYSCONF_USER") {
+        return Some(u);
+    }
+    if let Ok(uid) = std::env::var("PKEXEC_UID") {
+        let passwd = std::fs::read_to_string(path("/etc/passwd")).ok()?;
+        return passwd.lines().map(|l| l.split(':').collect::<Vec<_>>()).find(|f| f.len() > 2 && f[2] == uid).map(|f| f[0].to_string());
+    }
+    std::env::var("SUDO_USER").ok()
+}
+
+/// greetd-Konfiguration ohne `[initial_session]`, optional mit neuem Abschnitt
+fn write_autologin(user: Option<&str>) -> Result<(), String> {
+    let p = path(GREETD);
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut out = String::new();
+    let mut skip = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            skip = t == "[initial_session]";
+        }
+        if !skip && !t.starts_with("# Automatische Anmeldung (Nocta") {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    let mut out = out.trim_end().to_string() + "\n";
+    if let Some(u) = user {
+        if !u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') || u.is_empty() {
+            return Err(format!("ungültiger Benutzername „{u}“"));
+        }
+        out.push_str(&format!("\n# Automatische Anmeldung (Nocta-Einstellungen, nocta-sysconf)\n[initial_session]\ncommand = \"nocta-session\"\nuser = \"{u}\"\n"));
+    }
+    write_atomic(&p, &out)
+}
+
+/// Nocta-Firewall: eingehend nur Antworten, Loopback, ICMP/ICMPv6 und DHCPv6-Antworten
+const NFT_RULES: &str = "#!/usr/sbin/nft -f
+# Verwaltet von Nocta-Einstellungen (nocta-sysconf): Firewall
+flush ruleset
+
+table inet nocta {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iif lo accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        udp dport 546 ip6 saddr fe80::/10 accept
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+}
+";
 
 /// Schreibt einen bereits geprüften Wert und wendet ihn an (braucht root).
 pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
@@ -460,7 +655,76 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
                 run("timedatectl", &["set-ntp", &value])
             }
         }
+        Backend::Keyboard => {
+            // Der Compositor beobachtet die Datei und lädt die Belegung neu
+            set_shell_var(&path("/etc/default/keyboard"), "XKBLAYOUT", &value)?;
+            set_shell_var(&path("/etc/default/keyboard"), "XKBVARIANT", "")
+        }
+        Backend::Locale => {
+            ensure_locale(&value)?;
+            set_shell_var(&path("/etc/default/locale"), "LANG", &value)
+        }
+        Backend::Autologin => {
+            if value == "true" {
+                let u = invoking_user().ok_or("Benutzer für die automatische Anmeldung unbekannt (weder pkexec noch sudo)")?;
+                write_autologin(Some(&u))
+            } else {
+                write_autologin(None)
+            }
+        }
+        Backend::Service(unit) => {
+            if unit == "nftables" && value == "true" {
+                write_atomic(&path("/etc/nftables.conf"), NFT_RULES)?;
+            }
+            if test_mode() {
+                let marker = path(&format!("/etc/nocta-test-service-{unit}"));
+                return if value == "true" { write_atomic(&marker, "") } else { std::fs::remove_file(&marker).or(Ok(())) };
+            }
+            if value == "true" {
+                run("systemctl", &["enable", "--now", unit])?;
+                // Regeln sofort laden, auch wenn der Dienst schon lief
+                if unit == "nftables" {
+                    run("systemctl", &["restart", unit])?;
+                }
+                Ok(())
+            } else {
+                // nftables.service leert beim Stoppen den Regelsatz
+                run("systemctl", &["disable", "--now", unit])
+            }
+        }
     }
+}
+
+/// Locale erzeugen, falls sie noch fehlt (Debian: /etc/locale.gen + locale-gen)
+fn ensure_locale(lang: &str) -> Result<(), String> {
+    if test_mode() {
+        return Ok(());
+    }
+    let have = output("locale", &["-a"]).unwrap_or_default();
+    let short = lang.replace(".UTF-8", ".utf8");
+    if have.lines().any(|l| l == short || l == lang) {
+        return Ok(());
+    }
+    let gen = Path::new("/etc/locale.gen");
+    let text = std::fs::read_to_string(gen).map_err(|e| format!("/etc/locale.gen: {e}"))?;
+    let entry = format!("{lang} UTF-8");
+    let mut found = false;
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.trim_start_matches('#').trim() == entry {
+                found = true;
+                entry.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        out.push(entry);
+    }
+    write_atomic(gen, &(out.join("\n") + "\n"))?;
+    run("locale-gen", &[])
 }
 
 fn remove_key(file: &str, section: &str, key: &str) -> Result<(), String> {
@@ -583,6 +847,47 @@ mod tests {
             }
             let all = describe_all();
             assert_eq!(all["settings"].as_array().unwrap().len(), SETTINGS.len());
+        });
+    }
+
+    #[test]
+    fn keyboard_language_autologin_services() {
+        with_root(|root| {
+            std::fs::create_dir_all(root.join("etc/default")).unwrap();
+            std::fs::write(root.join("etc/default/keyboard"), "XKBMODEL=\"pc105\"\nXKBLAYOUT=\"us\"\n").unwrap();
+            apply(find("input.keyboard_layout").unwrap(), "de").unwrap();
+            assert_eq!(get(find("input.keyboard_layout").unwrap()), "de");
+            let kb = std::fs::read_to_string(root.join("etc/default/keyboard")).unwrap();
+            assert!(kb.contains("XKBMODEL=\"pc105\"") && kb.matches("XKBLAYOUT").count() == 1, "{kb}");
+            assert!(apply(find("input.keyboard_layout").unwrap(), "de;rm -rf").is_err());
+
+            apply(find("system.language").unwrap(), "en_GB.UTF-8").unwrap();
+            assert_eq!(get(find("system.language").unwrap()), "en_GB.UTF-8");
+
+            std::fs::create_dir_all(root.join("etc/greetd")).unwrap();
+            let base = "[terminal]\nvt = 7\n\n[default_session]\ncommand = \"/usr/lib/nocta/greeter-session\"\nuser = \"_greetd\"\n";
+            std::fs::write(root.join("etc/greetd/config.toml"), base).unwrap();
+            let al = find("session.autologin").unwrap();
+            assert_eq!(get(al), "false");
+            // SAFETY: Umgebung ist über ENV serialisiert
+            unsafe { std::env::set_var("NOCTA_SYSCONF_USER", "nocta") };
+            apply(al, "true").unwrap();
+            unsafe { std::env::remove_var("NOCTA_SYSCONF_USER") };
+            assert_eq!(get(al), "true");
+            let g = std::fs::read_to_string(root.join("etc/greetd/config.toml")).unwrap();
+            assert!(g.contains("[initial_session]\ncommand = \"nocta-session\"\nuser = \"nocta\"\n"), "{g}");
+            assert!(g.contains("user = \"_greetd\""), "{g}");
+            apply(al, "false").unwrap();
+            assert_eq!(get(al), "false");
+            assert_eq!(std::fs::read_to_string(root.join("etc/greetd/config.toml")).unwrap(), base);
+
+            let fw = find("network.firewall").unwrap();
+            assert_eq!(get(fw), "false");
+            apply(fw, "true").unwrap();
+            assert_eq!(get(fw), "true");
+            assert!(std::fs::read_to_string(root.join("etc/nftables.conf")).unwrap().contains("policy drop"));
+            apply(fw, "false").unwrap();
+            assert_eq!(get(fw), "false");
         });
     }
 
