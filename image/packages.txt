@@ -1,0 +1,35 @@
+# Pakete des Nocta-Entwicklungsimages (Debian trixie). Eine Zeile pro Paket, # = Kommentar.
+# Basis
+systemd
+systemd-sysv
+systemd-boot-efi
+dbus
+udev
+kmod
+linux-image-amd64
+initramfs-tools
+sudo
+locales
+ca-certificates
+apt-transport-https
+# Netzwerk
+network-manager
+# Grafik/Eingabe (für nocta-compositor)
+libgl1-mesa-dri
+libegl1
+libgles2
+libgbm1
+libinput10
+libseat1
+seatd
+libxkbcommon0
+libpixman-1-0
+xwayland
+# Shell und Terminal (D-013)
+fish
+foot
+fonts-inter
+fonts-jetbrains-mono
+# Werkzeuge
+less
+nano

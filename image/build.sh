@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Baut ein bootfähiges Nocta-Entwicklungsimage (UEFI, GPT, systemd-boot) als Rohdatei.
+#
+#   image/build.sh [AUSGABE.img]
+#
+# Läuft ohne root (mmdebstrap --mode=unshare, mkfs.ext4 -d, mtools) und verändert das Host-System
+# nicht. Benötigt: mmdebstrap, e2fsprogs, dosfstools, mtools, fdisk (sfdisk), uidmap.
+# Optional: NOCTA_BIN_DIR=Verzeichnis mit fertig gebauten Nocta-Binärdateien (z. B. target/release).
+# Reproduzierbarkeit: SOURCE_DATE_EPOCH und NOCTA_SNAPSHOT (snapshot.debian.org-Zeitstempel) setzen.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${1:-$ROOT_DIR/build/nocta.img}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocta-image.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+SUITE="${NOCTA_SUITE:-trixie}"
+SIZE_MB="${NOCTA_SIZE_MB:-4096}"
+ESP_MB=256
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT_DIR" log -1 --format=%ct 2>/dev/null || date +%s)}"
+
+if [[ -n "${NOCTA_SNAPSHOT:-}" ]]; then
+    MIRROR="http://snapshot.debian.org/archive/debian/${NOCTA_SNAPSHOT}"
+else
+    MIRROR="http://deb.debian.org/debian"
+fi
+
+PACKAGES="$(grep -v '^\s*#' "$ROOT_DIR/image/packages.txt" | grep -v '^\s*$' | paste -sd, -)"
+mkdir -p "$(dirname "$OUT")"
+ROOTFS_TAR="$WORK/rootfs.tar"
+
+echo "==> Root-Dateisystem ($SUITE) mit mmdebstrap"
+mmdebstrap --mode="${NOCTA_MMDEBSTRAP_MODE:-unshare}" --variant=important \
+    --components="main,contrib,non-free-firmware" \
+    --include="$PACKAGES" \
+    --customize-hook="$ROOT_DIR/image/customize.sh \"\$1\" \"$ROOT_DIR\"" \
+    "$SUITE" "$ROOTFS_TAR" "$MIRROR"
+
+echo "==> Root-Dateisystem entpacken"
+mkdir "$WORK/root"
+# Als normaler Benutzer entpackt: Besitzer gehen verloren -> mkfs.ext4 -d übernimmt die Rechte aus
+# einer Spiegelung über fakeroot nicht. Daher entpacken wir innerhalb eines unshare-Namespaces
+# und bauen das ext4-Dateisystem dort.
+ROOT_MB=$((SIZE_MB - ESP_MB - 2))
+unshare --map-root-user --map-auto bash -c "
+  set -euo pipefail
+  tar -C '$WORK/root' -xpf '$ROOTFS_TAR' --numeric-owner
+  mkfs.ext4 -q -L nocta-root -U clear -E root_owner=0:0 -d '$WORK/root' '$WORK/root.ext4' ${ROOT_MB}M
+"
+
+echo "==> EFI-Systempartition (systemd-boot)"
+KVER="$(ls "$WORK/root/boot" | sed -n 's/^vmlinuz-//p' | sort -V | tail -1)"
+[[ -n "$KVER" ]] || { echo "Kein Kernel im Image gefunden" >&2; exit 1; }
+mkfs.fat -F 32 -n NOCTA-ESP -C "$WORK/esp.fat" $((ESP_MB * 1024)) >/dev/null
+export MTOOLS_SKIP_CHECK=1
+mmd -i "$WORK/esp.fat" ::/EFI ::/EFI/BOOT ::/loader ::/loader/entries ::/nocta
+mcopy -i "$WORK/esp.fat" "$WORK/root/usr/lib/systemd/boot/efi/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$WORK/esp.fat" "$WORK/root/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
+mcopy -i "$WORK/esp.fat" "$WORK/root/boot/initrd.img-$KVER" ::/nocta/initrd.img
+printf 'default nocta.conf\ntimeout 2\nconsole-mode keep\n' > "$WORK/loader.conf"
+printf 'title   Nocta (Entwicklung)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=LABEL=nocta-root rw quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta.conf"
+mcopy -i "$WORK/esp.fat" "$WORK/loader.conf" ::/loader/loader.conf
+mcopy -i "$WORK/esp.fat" "$WORK/nocta.conf" ::/loader/entries/nocta.conf
+
+echo "==> Disk-Image zusammensetzen"
+truncate -s "${SIZE_MB}M" "$OUT"
+sfdisk -q "$OUT" <<SFDISK
+label: gpt
+start=2048, size=$((ESP_MB * 2048)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="ESP"
+start=$((2048 + ESP_MB * 2048)), type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="nocta-root"
+SFDISK
+dd if="$WORK/esp.fat" of="$OUT" bs=1M seek=1 conv=notrunc status=none
+dd if="$WORK/root.ext4" of="$OUT" bs=1M seek=$((1 + ESP_MB)) conv=notrunc status=none
+echo "==> Fertig: $OUT (Kernel $KVER)"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Nocta: Startnachweis für automatisierte VM-Tests
+After=multi-user.target
+Wants=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nocta/boot-check
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

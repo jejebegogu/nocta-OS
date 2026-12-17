@@ -18,3 +18,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-compositor
 - noch keine Einträge
+
+## System-Image
+- **KI-IMG-001** · Das Entwicklungsimage hat den Benutzer `nocta` mit Passwort `nocta` (sudo). Nur für
+  VM-Tests! Der Installationsassistent (M5) legt echte Benutzer an.
+- **KI-IMG-002** · Images können in der Entwicklungsumgebung des Agenten nicht gebaut werden
+  (deb.debian.org gesperrt). Gebaut und in QEMU gebootet wird in GitHub Actions (`.github/workflows/image.yml`).
+- **KI-IMG-003** · Noch keine grafische Sitzung: Das Image bootet in eine Textkonsole. Der
+  Compositor braucht dafür das udev/DRM-Backend (M1).

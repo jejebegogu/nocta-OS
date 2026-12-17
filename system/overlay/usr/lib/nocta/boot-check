@@ -1,0 +1,8 @@
+#!/bin/sh
+# Schreibt eine eindeutige Zeile auf die serielle Konsole, die der QEMU-Test erwartet.
+set -u
+msg="NOCTA-BOOT-OK kernel=$(uname -r)"
+command -v fish >/dev/null && msg="$msg fish=ok"
+[ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
+command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
+echo "$msg" > /dev/ttyS0 2>/dev/null || echo "$msg"

@@ -1,0 +1,37 @@
+name: Image
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools fdisk qemu-system-x86 ovmf \
+            pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
+            libinput-dev libgbm-dev libseat-dev debian-archive-keyring
+          # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Nocta-Binärdateien bauen
+        run: cargo build --release -p nocta-compositor -p nocta-pe
+      - name: Image bauen
+        env:
+          NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
+        run: image/build.sh build/nocta.img
+      - name: Boot-Test in QEMU
+        run: image/run-qemu.sh build/nocta.img --test
+      - name: Image komprimieren
+        run: zstd -T0 -10 build/nocta.img -o build/nocta.img.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocta-image
+          path: build/nocta.img.zst
+          retention-days: 7
