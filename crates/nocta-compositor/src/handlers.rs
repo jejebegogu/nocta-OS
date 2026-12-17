@@ -92,9 +92,14 @@ impl XdgShellHandler for Nocta {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
-            // Schließen-Animation nur mit Standbild (aufgenommen vor dem `close`, siehe
-            // request_close); schließt die App sich selbst, verschwindet das Fenster sofort.
-            let snap = crate::decorations::WindowData::get(&w).genie.borrow().is_some();
+            // Schließen-Animation mit Standbild: aufgenommen vor dem `close` (request_close) oder,
+            // wenn die App sich selbst schließt, das zuletzt vorgehaltene Bild (≤ 1 s alt).
+            let d = crate::decorations::WindowData::get(&w);
+            if d.genie.borrow().is_none() && d.anim.get().is_none() {
+                let last = d.last_frame.borrow_mut().take();
+                *d.genie.borrow_mut() = last;
+            }
+            let snap = d.genie.borrow().is_some();
             if let (true, Some(loc)) = (snap, self.space.element_location(&w)) {
                 self.leaving.retain(|(x, _, _)| x != &w);
                 self.leaving.push((w.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Close)));

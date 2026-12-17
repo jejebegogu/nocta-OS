@@ -475,6 +475,10 @@ where
             *data.genie.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
             data.close_snap_at.set(Some(std::time::Instant::now()));
             toplevel.send_close();
+        } else if xf.is_identity() && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0) {
+            // Vorrat für Apps, die sich selbst schließen (Ausblenden ohne Puffer)
+            data.last_frame_at.set(Some(now));
+            *data.last_frame.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
         }
         let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
         acc.splice(0..0, apply_xform(group, &rel, scale));

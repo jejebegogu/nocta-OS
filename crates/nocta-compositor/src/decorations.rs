@@ -71,6 +71,10 @@ pub struct WindowData {
     pub close_pending: Cell<bool>,
     /// Wann das Schließen-Standbild entstand (lehnt die App ab, wird es danach verworfen)
     pub close_snap_at: Cell<Option<std::time::Instant>>,
+    /// Zuletzt gesehenes Bild (höchstens einmal je Sekunde aufgefrischt): Schließt sich eine
+    /// App selbst, ist ihr Puffer beim Zerstören schon weg – dann blendet dieses Bild aus.
+    pub last_frame: RefCell<Option<(MemoryRenderBuffer, Rectangle<f64, Logical>)>>,
+    pub last_frame_at: Cell<Option<std::time::Instant>>,
 }
 
 impl WindowData {
@@ -81,6 +85,8 @@ impl WindowData {
             genie: RefCell::new(None),
             close_pending: Cell::new(false),
             close_snap_at: Cell::new(None),
+            last_frame: RefCell::new(None),
+            last_frame_at: Cell::new(None),
             restore: Cell::new(None),
             hover: Cell::new(None),
             glass: RefCell::new(None),
