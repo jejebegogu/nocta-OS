@@ -74,6 +74,12 @@ login_check() {
         msg="$msg login=ok"
         nocta-compositor ipc "$s_sock" '{"cmd":"screenshot","path":"/tmp/nocta-session.png"}' | grep -q '"ok":true' \
             && send_shot 4 /tmp/nocta-session.png && msg="$msg sessionshot=ok"
+        # polkit-Agent läuft in der Sitzung des Benutzers (D-022)
+        pgrep -u nocta -f nocta-polkit-agent >/dev/null && msg="$msg polkitagent=ok" \
+            || log "NOCTA-DRM-LOG: polkit-agent läuft nicht: $(grep -i polkit /home/nocta/.local/state/nocta/session.log | tail -n 3 | tr '\n' ' ')"
+        # Tastaturbelegung aus /etc/default/keyboard (Image: de)
+        km=$(nocta-compositor ipc "$s_sock" '{"cmd":"keymap"}' 2>/dev/null)
+        echo "$km" | grep -q '"layout":"de"' && msg="$msg keymap=ok" || log "NOCTA-DRM-LOG: keymap=$km"
     else
         log "NOCTA-DRM-LOG: login: layers=$s_layers"
         tail -n 10 /home/nocta/.local/state/nocta/session.log 2>/dev/null | sed 's/^/NOCTA-DRM-LOG: session: /' > /dev/ttyS0

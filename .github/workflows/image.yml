@@ -18,7 +18,7 @@ jobs:
           sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools fdisk qemu-system-x86 ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
             libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
-            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev
+            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev
           # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
@@ -28,7 +28,7 @@ jobs:
         run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf
       - name: Qt-Apps bauen (Einstellungen, Dateien, Aufgaben, Software-Center)
         run: |
-          for app in settings files tasks store; do
+          for app in settings files tasks store polkit-agent; do
             cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
             cmake --build build/$app -j"$(nproc)"

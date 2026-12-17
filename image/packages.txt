@@ -34,6 +34,7 @@ brightnessctl
 # Rechte für Systemeinstellungen (nocta-sysconf über pkexec/polkit, D-020)
 polkitd
 pkexec
+libpolkit-agent-1-0
 # Firewall und Bluetooth (an/aus über nocta-sysconf)
 nftables
 bluez

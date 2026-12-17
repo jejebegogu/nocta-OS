@@ -15,7 +15,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev \
             libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64-posix clang lld llvm libpam0g-dev \
-            cmake qt6-base-dev qt6-declarative-dev
+            cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -28,7 +28,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          for app in settings files tasks store; do
+          for app in settings files tasks store polkit-agent; do
             cmake -S apps/$app -B build/$app && cmake --build build/$app -j"$(nproc)"
             (cd build/$app && ctest --output-on-failure)
           done
