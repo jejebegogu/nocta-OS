@@ -39,6 +39,9 @@ rollback_check() {
     list=$(nocta-snapshot list 2>&1)
     log "NOCTA-DRM-LOG: rollback: zweiter Start, Markierung=$(cat "$mark") Datei=$probe Standard=$(btrfs subvolume get-default / 2>&1) snapper-apt=$(ls /etc/apt/apt.conf.d/ | grep -i snapper | tr '\n' ' ')"
     log "NOCTA-DRM-LOG: rollback: $list"
+    # Einstellung snapshots.apt schaltet den APT-Haken über DISABLE_APT_SNAPSHOT in /etc/default/snapper
+    grep -qs DISABLE_APT_SNAPSHOT /etc/apt/apt.conf.d/*snapper* && msg="$msg snapapt=ok" \
+        || log "NOCTA-DRM-LOG: snapapt: $(cat /etc/apt/apt.conf.d/*snapper* 2>&1 | head -c 600 | tr '\n' ' ')"
     [ "$probe" = vorher ] && [ "$(cat "$mark")" != fehler ] && echo "$list" | grep -q '"description":"Boot-Test"' \
         && echo "$list" | grep -q '"description":"Vor Wiederherstellung von #' && msg="$msg rollback=ok"
 }

@@ -10,6 +10,7 @@
 //! - Sprache: `/etc/default/locale` (fehlende Locales werden mit locale-gen erzeugt)
 //! - Automatische Anmeldung: `[initial_session]` in `/etc/greetd/config.toml`
 //! - Firewall (nftables mit Nocta-Regeln) und Bluetooth (bluez): systemd-Dienste
+//! - Snapshots (D-024): APT-Snapshots an/aus (`/etc/default/snapper`), Anzahl (`/etc/snapper/configs/root`)
 //!
 //! Nur Werte aus der Liste werden angenommen; freie Texte (Hostname, Zeitzone) werden streng
 //! geprüft. Schreiben braucht root – die Kommandozeile holt sich die Rechte über pkexec/polkit.
@@ -43,6 +44,8 @@ pub enum Backend {
     Autologin,
     /// systemd-Dienst an/aus (enable --now / disable --now)
     Service(&'static str),
+    /// Variable in einer Shell-Variablendatei (Datei, Name; bei Bool: Wert für „an“, für „aus“)
+    ShellVar(&'static str, &'static str, Option<(&'static str, &'static str)>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -255,6 +258,24 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         default: "false",
         backend: Backend::Service("bluetooth"),
+    },
+    Setting {
+        key: "snapshots.apt",
+        group: "Wiederherstellung",
+        label: "Snapshots bei Softwareänderungen",
+        help: "Legt vor und nach jeder Installation, Entfernung oder Aktualisierung von Paketen automatisch einen System-Snapshot an (snapper).",
+        kind: Kind::Bool,
+        default: "true",
+        backend: Backend::ShellVar("/etc/default/snapper", "DISABLE_APT_SNAPSHOT", Some(("no", "yes"))),
+    },
+    Setting {
+        key: "snapshots.limit",
+        group: "Wiederherstellung",
+        label: "Anzahl aufbewahrter Snapshots",
+        help: "So viele nummerierte Snapshots behält das System; ältere werden automatisch gelöscht.",
+        kind: Kind::Int { min: 2, max: 50, unit: "" },
+        default: "10",
+        backend: Backend::ShellVar("/etc/snapper/configs/root", "NUMBER_LIMIT", None),
     },
     Setting {
         key: "memory.swappiness",
@@ -482,6 +503,10 @@ pub fn get(s: &Setting) -> String {
         Backend::Keyboard => shell_var(&path("/etc/default/keyboard"), "XKBLAYOUT").map(|l| l.split(',').next().unwrap_or("").to_string()),
         Backend::Locale => shell_var(&path("/etc/default/locale"), "LANG").map(|l| l.replace(".utf8", ".UTF-8")),
         Backend::Autologin => Some(autologin_user().is_some().to_string()),
+        Backend::ShellVar(file, name, map) => shell_var(&path(file), name).map(|v| match map {
+            Some((on, _)) => (v == on).to_string(),
+            None => v,
+        }),
         Backend::Service(unit) => {
             if test_mode() {
                 Some(path(&format!("/etc/nocta-test-service-{unit}")).exists().to_string())
@@ -657,6 +682,22 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
                 run("timedatectl", &["set-ntp", &value])
             }
         }
+        Backend::ShellVar(file, name, map) => {
+            if s.key.starts_with("snapshots.") && !path("/etc/snapper/configs/root").exists() {
+                return Err("System-Snapshots sind nicht eingerichtet (kein Btrfs-Root mit snapper)".into());
+            }
+            let v = match map {
+                Some((on, off)) => {
+                    if value == "true" {
+                        on
+                    } else {
+                        off
+                    }
+                }
+                None => value.as_str(),
+            };
+            set_shell_var(&path(file), name, v)
+        }
         Backend::Keyboard => {
             // Der Compositor beobachtet die Datei und lädt die Belegung neu
             set_shell_var(&path("/etc/default/keyboard"), "XKBLAYOUT", &value)?;
@@ -790,6 +831,28 @@ mod tests {
         unsafe { std::env::remove_var("NOCTA_SYSCONF_ROOT") };
         let _ = std::fs::remove_dir_all(&dir);
         r
+    }
+
+    #[test]
+    fn snapshot_settings() {
+        with_root(|root| {
+            let apt = find("snapshots.apt").unwrap();
+            let lim = find("snapshots.limit").unwrap();
+            assert_eq!(get(apt), "true");
+            // ohne snapper-Konfiguration: klarer Fehler statt stiller Datei
+            assert!(apply(lim, "5").is_err());
+            std::fs::create_dir_all(root.join("etc/snapper/configs")).unwrap();
+            std::fs::write(root.join("etc/snapper/configs/root"), "SUBVOLUME=\"/\"\nNUMBER_LIMIT=\"10\"\n").unwrap();
+            apply(lim, "5").unwrap();
+            assert_eq!(get(lim), "5");
+            assert!(std::fs::read_to_string(root.join("etc/snapper/configs/root")).unwrap().contains("SUBVOLUME=\"/\""));
+            apply(apt, "false").unwrap();
+            assert_eq!(get(apt), "false");
+            assert!(std::fs::read_to_string(root.join("etc/default/snapper")).unwrap().contains("DISABLE_APT_SNAPSHOT"));
+            apply(apt, "true").unwrap();
+            assert_eq!(get(apt), "true");
+            assert!(validate(lim, "1").is_err());
+        })
     }
 
     #[test]
