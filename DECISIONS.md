@@ -91,3 +91,13 @@ Neu entwickeln wäre unnötig (SPEC §1). Nocta liefert:
   (`fish_color_command` = accent, Fehler = danger, Strings = success …), eigener Prompt.
 - Ein 16-Farben-ANSI-Schema aus den Tokens, das das Nocta-Terminal und fish gemeinsam nutzen.
 - Eigene Terminal-App (Qt/QML, Terminal-Emulation über eine Bibliothek, z. B. libvterm) – M4.
+
+## D-014 · 2026-12-17 · angenommen · Design-Vorlage „Glasshaus“ (Liquid Glass), echtes Glas im Compositor
+Rückmeldung des Auftraggebers: der erste Entwurf „sieht aus wie GNOME“, der zweite „man kann gar
+nicht durchgucken“. Vorgabe ist die Design-Vorlage *Glasshaus* (dunkles Theme): Palette Lagune /
+Koralle / Sonne auf canvas, Glasflächen aus Blur + Sättigung + Füllung + Haarlinie + Rim + Glanz,
+Glaskörper (helle Oberkante, dunkler Bauch), vier Tiefenebenen, Leuchtflecken im Hintergrund.
+Abweichung: Schrift bleibt Inter (gefiel dem Auftraggeber).
+Technisch: Der Compositor zeichnet vor jedem Fenster die Szene darunter offscreen und erzeugt daraus
+das Glas (`render::SceneCapture`, `glass.rs`). Erst Software-Pfad (CPU-Blur, 1/4-Auflösung);
+GPU-Blur (Dual-Kawase) folgt mit dem DRM/GLES-Backend (KI-COMP-003, KI-COMP-005).

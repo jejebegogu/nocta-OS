@@ -260,21 +260,47 @@ fn window_is_placed_decorated_and_rendered() {
     let r = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
     assert_eq!(r["ok"], true, "{r}");
     let shot = shot.to_str().unwrap();
-    // Fensterinhalt ist rot
+    // Fensterinhalt ist rot (deckender Client bleibt deckend)
     assert_eq!(pixel(shot, x + 10, y + 10), [255, 0, 0, 255]);
-    assert_eq!(pixel(shot, x + W as u32 - 1, y + H as u32 - 1), [255, 0, 0, 255]);
-    // Titelleiste (aktiv): Glas in surface-raised-Tönung (Hintergrund scheint leicht durch),
-    // mittig ohne Text – Toleranz, weil Glas und Lichtverlauf den Ton variieren.
-    let [r_, g, b] = hex_rgb("surface-raised");
+    assert_eq!(pixel(shot, x + W as u32 - 3, y + H as u32 / 2), [255, 0, 0, 255]); // ganz außen liegt die Lichtkante
+                                                                                   // Untere Ecke ist abgerundet: der äußerste Eckpixel zeigt die Szene, nicht den Client
+    let corner = pixel(shot, x + W as u32 - 1, y + H as u32 - 1);
+    assert_ne!(corner, [255, 0, 0, 255], "untere rechte Ecke muss gerundet sein");
+    // Titelleiste: deckendes Glas, nicht rot
     let p = pixel(shot, x + W as u32 / 2, y - tb / 2);
-    let near = |a: u8, b: u8| (a as i32 - b as i32).abs() <= 40;
-    assert!(p[3] == 255 && near(p[0], r_) && near(p[1], g) && near(p[2], b), "Titelleiste {p:?} vs {:?}", [r_, g, b]);
-    // Desktop: Aurora-Hintergrund, in der Ecke durch die Vignette dunkel und deckend
-    let p = pixel(shot, 2, 597);
-    assert!(p[3] == 255 && (p[0] as u32 + p[1] as u32 + p[2] as u32) < 160, "Ecke {p:?}");
-    // … aber nicht einfarbig: Lichtfeld oben links ist heller als die Ecke unten links
-    let glow = pixel(shot, 130, 120);
-    assert!(glow[0] as u32 + glow[1] as u32 + glow[2] as u32 > p[0] as u32 + p[1] as u32 + p[2] as u32 + 30, "{glow:?} vs {p:?}");
+    assert!(p[3] == 255 && p[0] < 200, "Titelleiste {p:?}");
+    // Desktop: Glasshaus-Hintergrund mit Leuchtflecken – nicht einfarbig
+    let dark = pixel(shot, 2, 597);
+    let glow = pixel(shot, 60, 10);
+    let lum = |p: [u8; 4]| p[0] as u32 + p[1] as u32 + p[2] as u32;
+    assert!(dark[3] == 255 && lum(glow) > lum(dark) + 30, "{glow:?} vs {dark:?}");
+}
+
+/// Echtes Glas: Ein Fenster mit transparentem Inhalt zeigt das Fenster dahinter –
+/// weichgezeichnet (keine harte Kante) und getönt (nicht die Originalfarbe).
+#[test]
+fn glass_shows_window_behind_blurred() {
+    let c = start("glass");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Glas", 0x00000000);
+    let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+    let list = w["windows"].as_array().unwrap();
+    let gruen = list.iter().find(|w| w["title"] == "Grün").unwrap();
+    let glas = list.iter().find(|w| w["title"] == "Glas").unwrap();
+    let (gx, gy) = xy(gruen);
+    let (sx, sy) = xy(glas);
+    let shot = c.runtime.join("glass.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    let shot = shot.to_str().unwrap();
+    // Mitte des Glasfensters liegt über dem grünen Fenster
+    let (cx, cy) = ((sx + W as i64 / 2) as u32, (sy + H as i64 / 2) as u32);
+    assert!(cx as i64 > gx && (cx as i64) < gx + W as i64 && cy as i64 > gy && (cy as i64) < gy + H as i64);
+    let p = pixel(shot, cx, cy);
+    assert!(p[1] > 90 && p[1] as i32 > p[0] as i32 + 40 && p[1] as i32 > p[2] as i32 + 30, "Grün muss durchscheinen: {p:?}");
+    assert!(p[1] < 250, "Glas muss tönen, nicht 1:1 durchreichen: {p:?}");
+    // Direkt daneben (sichtbarer Teil von „Grün“, nur vom Schatten des Glasfensters überlagert)
+    let side = pixel(shot, (gx + 5) as u32, (gy + H as i64 / 2) as u32);
+    assert!(side[1] > 200 && side[0] < 30 && side[2] < 30, "{side:?}");
 }
 
 #[test]

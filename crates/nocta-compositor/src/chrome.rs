@@ -163,7 +163,7 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
     }
 }
 
-// ---- Titelleiste ---------------------------------------------------------------------------
+// ---- Gemeinsame Helfer ------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitlebarKey {
@@ -172,11 +172,11 @@ pub struct TitlebarKey {
     pub active: bool,
     pub hover: Option<Button>,
     pub maximized: bool,
-    /// Position auf dem Bildschirm (Glas zeigt den Hintergrund an dieser Stelle).
-    pub pos: (i32, i32),
+    /// Prüfsumme des Hintergrunds hinter dem Glas (ändert sich → neu zeichnen).
+    pub backdrop: u64,
 }
 
-fn with_alpha(c: Color, a: f32) -> Color {
+pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a: (c.a as f32 * a).round().clamp(0.0, 255.0) as u8, ..c }
 }
 
@@ -190,147 +190,194 @@ fn darken(c: Color, amount: f32) -> Color {
     Color { r: d(c.r), g: d(c.g), b: d(c.b), a: c.a }
 }
 
-fn vgradient(y0: f32, y1: f32, top: Color, bottom: Color) -> Paint<'static> {
+fn gradient(p0: (f32, f32), p1: (f32, f32), stops: &[(f32, Color)]) -> Paint<'static> {
     let mut p = Paint::default();
     p.anti_alias = true;
     p.shader = LinearGradient::new(
-        SkPoint::from_xy(0.0, y0),
-        SkPoint::from_xy(0.0, y1),
-        vec![GradientStop::new(0.0, sk_color(top)), GradientStop::new(1.0, sk_color(bottom))],
+        SkPoint::from_xy(p0.0, p0.1),
+        SkPoint::from_xy(p1.0, p1.1),
+        stops.iter().map(|(o, c)| GradientStop::new(*o, sk_color(*c))).collect(),
         SpreadMode::Pad,
         Transform::identity(),
     )
-    .unwrap_or(tiny_skia::Shader::SolidColor(sk_color(top)));
+    .unwrap_or(tiny_skia::Shader::SolidColor(sk_color(stops[0].1)));
     p
 }
 
-/// Rastert die Titelleiste. `backdrop`: weichgezeichneter Hintergrund-Ausschnitt gleicher Größe
-/// (ARGB8888) – ohne Backdrop wird eine deckende Fläche gezeichnet.
+fn vgradient(y0: f32, y1: f32, top: Color, bottom: Color) -> Paint<'static> {
+    gradient((0.0, y0), (0.0, y1), &[(0.0, top), (1.0, bottom)])
+}
+
+fn radial(cx: f32, cy: f32, r: f32, inner: Color) -> Paint<'static> {
+    let mut p = Paint::default();
+    p.anti_alias = true;
+    p.shader = tiny_skia::RadialGradient::new(
+        SkPoint::from_xy(cx, cy),
+        SkPoint::from_xy(cx, cy),
+        r,
+        vec![GradientStop::new(0.0, sk_color(inner)), GradientStop::new(1.0, sk_color(with_alpha(inner, 0.0)))],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )
+    .unwrap_or(tiny_skia::Shader::SolidColor(sk_color(with_alpha(inner, 0.0))));
+    p
+}
+
+/// Fensterradius (0 bei maximierten Fenstern).
+pub fn window_radius(maximized: bool) -> f32 {
+    if maximized {
+        0.0
+    } else {
+        tokens().radius("lg") as f32
+    }
+}
+
+/// ARGB8888-Puffer (deckend) als Pixmap übernehmen.
+fn pixmap_from_argb(w: i32, h: i32, src: &[u8]) -> Option<Pixmap> {
+    if src.len() != (w * h * 4) as usize {
+        return None;
+    }
+    let mut pm = Pixmap::new(w as u32, h as u32)?;
+    for (d, s) in pm.pixels_mut().iter_mut().zip(src.chunks_exact(4)) {
+        *d = tiny_skia::PremultipliedColorU8::from_rgba(s[2], s[1], s[0], 255).unwrap();
+    }
+    Some(pm)
+}
+
+/// Füllt `shape` mit dem Glas-Hintergrund `backdrop` (oder deckendem canvas ohne Backdrop).
+fn fill_backdrop(pm: &mut Pixmap, shape: &Path, backdrop: Option<&[u8]>) {
+    let (w, h) = (pm.width() as i32, pm.height() as i32);
+    let glass = backdrop.and_then(|b| pixmap_from_argb(w, h, b)).unwrap_or_else(|| {
+        let mut g = Pixmap::new(w as u32, h as u32).unwrap();
+        g.fill(sk_color(tokens().color("background")));
+        g
+    });
+    let mut mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
+    mask.fill_path(shape, FillRule::Winding, true, Transform::identity());
+    pm.draw_pixmap(0, 0, glass.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), Some(&mask));
+}
+
+/// Glastönung: `surface` (Körper) bzw. `surface-raised` (aktive Titelleiste) über dem Blur.
+fn glass_fill(raised: bool) -> Color {
+    let t = tokens();
+    with_alpha(t.color(if raised { "surface-raised" } else { "surface" }), t.window.glass_tint)
+}
+
+// ---- Titelleiste ---------------------------------------------------------------------------
+
+/// Rastert die Titelleiste. `backdrop`: weichgezeichneter Szenen-Ausschnitt gleicher Größe
+/// (ARGB8888) – ohne Backdrop wird canvas als Grund genommen.
 pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     let t = tokens();
     let h = t.window.titlebar_height as i32;
     let w = key.width.max(1);
     let (wf, hf) = (w as f32, h as f32);
     let mut pm = Pixmap::new(w as u32, h as u32).expect("Titelleiste > 0");
-    let r = if key.maximized { 0.0 } else { t.radius("lg") as f32 };
+    let r = window_radius(key.maximized);
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [r, r, 0.0, 0.0]) else { return to_argb8888(&pm) };
 
-    // 1. Glas: Hintergrund durch die Leiste (als Maske in Fensterform)
-    let mut glass = Pixmap::new(w as u32, h as u32).unwrap();
-    match backdrop {
-        Some(b) if b.len() == (w * h * 4) as usize => {
-            for (d, s) in glass.pixels_mut().iter_mut().zip(b.chunks_exact(4)) {
-                *d = tiny_skia::PremultipliedColorU8::from_rgba(s[2], s[1], s[0], 255).unwrap();
-            }
-        }
-        _ => glass.fill(sk_color(t.color("background"))),
+    // 1. Glas: Szene dahinter (weichgezeichnet, gesättigt) + Tönung
+    fill_backdrop(&mut pm, &shape, backdrop);
+    pm.fill_path(&shape, &paint(glass_fill(key.active)), FillRule::Winding, Transform::identity(), None);
+    // 2. Glanzlicht oben links (glass-sheen, radial) – Licht fällt von links oben ins Glas
+    let mut sheen_mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
+    sheen_mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
+        pm.fill_rect(
+            rect,
+            &radial(wf * 0.18, 0.0, wf * 0.35, with_alpha(t.color("sheen"), 0.55)),
+            Transform::identity(),
+            Some(&sheen_mask),
+        );
     }
-    let mut mask = tiny_skia::Mask::new(w as u32, h as u32).unwrap();
-    mask.fill_path(&shape, FillRule::Winding, true, Transform::identity());
-    pm.draw_pixmap(0, 0, glass.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), Some(&mask));
-
-    // 2. Tönung mit Lichtverlauf (oben heller → unten dunkler): wirkt wie eine gewölbte Glasplatte
-    let base = if key.active { t.color("surface-raised") } else { t.color("surface") };
-    let tint = (t.window.glass_tint + if key.active { 0.0 } else { 0.13 }).min(1.0);
-    let top = with_alpha(lighten(base, 0.06), tint);
-    let bottom = with_alpha(darken(base, 0.10), tint + 0.08);
-    pm.fill_path(&shape, &vgradient(0.0, hf, top, bottom), FillRule::Winding, Transform::identity(), None);
-
-    // 3. Lichtkanten oben (scharf + weich) – „Licht fällt von oben auf die Kante“
+    // 3. Glaskörper: helle Oberkante (inset 0 1px glass-edge)
     let mut stroke = Stroke::default();
     stroke.width = 1.0;
     if let Some(edge) = rounded_rect(0.5, 0.5, wf - 1.0, hf, [r, r, 0.0, 0.0]) {
         pm.stroke_path(
             &edge,
-            &vgradient(0.0, hf * 0.6, t.color("edge-light"), with_alpha(t.color("edge-light"), 0.0)),
+            &vgradient(0.0, hf * 0.7, t.color("edge-light"), with_alpha(t.color("edge-light"), 0.0)),
             &stroke,
             Transform::identity(),
             None,
         );
     }
-    if let Some(soft) = rounded_rect(1.5, 1.5, wf - 3.0, hf, [(r - 1.0).max(0.0), (r - 1.0).max(0.0), 0.0, 0.0]) {
-        pm.stroke_path(
-            &soft,
-            &vgradient(0.0, hf * 0.5, t.color("edge-light-soft"), with_alpha(t.color("edge-light-soft"), 0.0)),
-            &stroke,
-            Transform::identity(),
-            None,
-        );
-    }
-    // 4. Unterkante: dunkle Linie + darunter (im Inhalt) nichts → klare Stufe zum Inhalt
+    // 4. Haarlinie zum Körper
     if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, hf - 1.0, wf, 1.0) {
-        pm.fill_rect(rect, &paint(with_alpha(t.color("edge-dark"), 0.8)), Transform::identity(), None);
+        pm.fill_rect(rect, &paint(t.color("divider")), Transform::identity(), None);
     }
 
-    // 5. Steuerkapsel (erhaben)
+    // 5. Steuerkapsel: Pill aus dichterem Glas mit Glaskörper (Oberkante hell, Bauch dunkel)
     let (segs, cy0, cy1) = capsule(w);
     let (kx0, kx1) = (segs[0].1, segs[1].2);
     let ch = cy1 - cy0;
     let kr = ch / 2.0;
     if let Some(cap) = rounded_rect(kx0, cy0, kx1 - kx0, ch, [kr; 4]) {
-        // Kontaktschatten unter der Kapsel
-        if let Some(sh) = rounded_rect(kx0, cy0 + 1.0, kx1 - kx0, ch, [kr; 4]) {
-            pm.fill_path(&sh, &paint(with_alpha(t.color("edge-dark"), 0.55)), FillRule::Winding, Transform::identity(), None);
+        // Ebene 1: kurzer Schatten darunter
+        if let Some(sh) = rounded_rect(kx0, cy0 + 1.5, kx1 - kx0, ch, [kr; 4]) {
+            pm.fill_path(&sh, &paint(with_alpha(Color { r: 0, g: 0, b: 0, a: 255 }, 0.28)), FillRule::Winding, Transform::identity(), None);
         }
-        let face_top = with_alpha(lighten(base, 0.14), 0.95);
-        let face_bottom = with_alpha(lighten(base, 0.03), 0.95);
-        pm.fill_path(&cap, &vgradient(cy0, cy1, face_top, face_bottom), FillRule::Winding, Transform::identity(), None);
-        // Hover-Segment
+        pm.fill_path(&cap, &paint(with_alpha(t.color("surface-raised"), 1.0)), FillRule::Winding, Transform::identity(), None);
+        pm.fill_path(
+            &cap,
+            &vgradient(cy0, cy1, with_alpha(t.color("sheen"), 0.6), with_alpha(t.color("belly"), 0.5)),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
         for (b, x0, x1) in segs {
             if key.hover == Some(b) {
                 let rr = match b {
                     Button::Maximize => [kr, 0.0, 0.0, kr],
                     Button::Close => [0.0, kr, kr, 0.0],
                 };
-                let (ct, cb) = match b {
-                    Button::Close => (lighten(t.color("danger"), 0.12), darken(t.color("danger"), 0.12)),
-                    Button::Maximize => (lighten(t.color("accent"), 0.10), darken(t.color("accent"), 0.15)),
+                let base = match b {
+                    Button::Close => t.color("danger"),
+                    Button::Maximize => t.color("accent"),
                 };
                 if let Some(seg) = rounded_rect(x0, cy0, x1 - x0, ch, rr) {
-                    pm.fill_path(&seg, &vgradient(cy0, cy1, ct, cb), FillRule::Winding, Transform::identity(), None);
+                    pm.fill_path(
+                        &seg,
+                        &vgradient(cy0, cy1, lighten(base, 0.18), darken(base, 0.08)),
+                        FillRule::Winding,
+                        Transform::identity(),
+                        None,
+                    );
                 }
             }
         }
-        // Glanz im oberen Drittel + Lichtkante
-        if let Some(gloss) = rounded_rect(kx0 + 1.0, cy0 + 1.0, kx1 - kx0 - 2.0, ch * 0.45, [kr - 1.0, kr - 1.0, 4.0, 4.0]) {
-            pm.fill_path(
-                &gloss,
-                &vgradient(cy0, cy0 + ch * 0.45, t.color("sheen"), with_alpha(t.color("sheen"), 0.0)),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-        }
+        // Lichtkante der Kapsel: oben-links hell, unten-rechts hell, Mitte frei (Liquid Glass)
         if let Some(edge) = rounded_rect(kx0 + 0.5, cy0 + 0.5, kx1 - kx0 - 1.0, ch - 1.0, [kr - 0.5; 4]) {
+            let e = t.color("edge-light");
+            let clear = with_alpha(e, 0.0);
             pm.stroke_path(
                 &edge,
-                &vgradient(cy0, cy1, t.color("edge-light"), with_alpha(t.color("edge-dark"), 0.6)),
+                &gradient((kx0, cy0), (kx1, cy1), &[(0.0, e), (0.38, clear), (0.62, clear), (1.0, with_alpha(e, 0.7))]),
                 &stroke,
                 Transform::identity(),
                 None,
             );
         }
-        // Trennlinie zwischen den Segmenten (Rille: dunkel + hell)
         let mid = segs[0].2.round();
-        let (gy, gh) = ((cy0 + 5.0).round(), (ch - 10.0).round());
-        if let (Some(a), Some(b)) = (tiny_skia::Rect::from_xywh(mid - 1.0, gy, 1.0, gh), tiny_skia::Rect::from_xywh(mid, gy, 1.0, gh)) {
-            pm.fill_rect(a, &paint(with_alpha(t.color("edge-dark"), 0.7)), Transform::identity(), None);
-            pm.fill_rect(b, &paint(t.color("edge-light-soft")), Transform::identity(), None);
+        let (gy, gh) = ((cy0 + 6.0).round(), (ch - 12.0).round());
+        if let Some(a) = tiny_skia::Rect::from_xywh(mid, gy, 1.0, gh) {
+            if key.hover.is_none() {
+                pm.fill_rect(a, &paint(t.color("border")), Transform::identity(), None);
+            }
         }
-        // Symbole (immer sichtbar, bei Hover weiß)
+        // Symbole: immer sichtbar; auf farbigem Hover in on-Farbe
         let mut sym = Stroke::default();
-        sym.width = 1.6;
+        sym.width = 1.75;
         sym.line_cap = tiny_skia::LineCap::Round;
         sym.line_join = tiny_skia::LineJoin::Round;
         for (b, x0, x1) in segs {
             let (cx, cy) = ((x0 + x1) / 2.0, (cy0 + cy1) / 2.0);
             let s = 4.0;
-            let color = if key.hover == Some(b) {
-                t.color("text-on-accent")
-            } else if key.active {
-                t.color("text-secondary")
-            } else {
-                t.color("text-tertiary")
+            let color = match (key.hover == Some(b), b) {
+                (true, Button::Close) => t.color("text-on-danger"),
+                (true, Button::Maximize) => t.color("text-on-accent"),
+                _ if key.active => t.color("text-primary"),
+                _ => t.color("text-secondary"),
             };
             let mut pb = PathBuilder::new();
             match b {
@@ -341,7 +388,6 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
                     pb.line_to(cx - s, cy + s);
                 }
                 Button::Maximize if key.maximized => {
-                    // „verkleinern“: zwei nach innen zeigende Ecken
                     pb.move_to(cx - s, cy - 1.0);
                     pb.line_to(cx - 1.0, cy - 1.0);
                     pb.line_to(cx - 1.0, cy - s);
@@ -350,7 +396,6 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
                     pb.line_to(cx + 1.0, cy + s);
                 }
                 Button::Maximize => {
-                    // „vergrößern“: zwei nach außen zeigende Ecken
                     pb.move_to(cx - s, cy - 1.0);
                     pb.line_to(cx - s, cy - s);
                     pb.line_to(cx - 1.0, cy - s);
@@ -365,22 +410,28 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
         }
     }
 
-    // 6. Titel linksbündig, davor ein leuchtender Akzentpunkt für das aktive Fenster
-    let pad = t.spacing("lg") as f32;
+    // 6. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt
+    let pad = t.spacing("lg") as f32 + 2.0;
     let mut x0 = pad;
     if key.active {
         let (dx, dy, dr) = (pad + 4.0, hf / 2.0, 4.0);
         let mut glow = PathBuilder::new();
-        glow.push_circle(dx, dy, dr + 3.0);
+        glow.push_circle(dx, dy, dr + 6.0);
         if let Some(g) = glow.finish() {
-            pm.fill_path(&g, &paint(with_alpha(t.color("accent"), 0.25)), FillRule::Winding, Transform::identity(), None);
+            pm.fill_path(
+                &g,
+                &radial(dx, dy, dr + 6.0, with_alpha(t.color("accent"), 0.55)),
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
         let mut dot = PathBuilder::new();
         dot.push_circle(dx, dy, dr);
         if let Some(d) = dot.finish() {
             pm.fill_path(
                 &d,
-                &vgradient(dy - dr, dy + dr, lighten(t.color("accent"), 0.35), t.color("accent")),
+                &vgradient(dy - dr, dy + dr, lighten(t.color("accent"), 0.45), t.color("accent")),
                 FillRule::Winding,
                 Transform::identity(),
                 None,
@@ -394,7 +445,97 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     to_argb8888(&pm)
 }
 
-// ---- Schatten + Kanten ------------------------------------------------------------------------
+// ---- Fensterkörper ----------------------------------------------------------------------------
+
+/// Glas unter dem Client-Inhalt: Szene dahinter weichgezeichnet + Tönung + Glaskörper
+/// (dunkler Bauch unten, dunkle Unterkante). Untere Ecken gerundet.
+pub fn body(w: i32, h: i32, maximized: bool, backdrop: Option<&[u8]>) -> Vec<u8> {
+    let t = tokens();
+    let (w, h) = (w.max(1), h.max(1));
+    let (wf, hf) = (w as f32, h as f32);
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let r = window_radius(maximized);
+    let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [0.0, 0.0, r, r]) else { return to_argb8888(&pm) };
+    fill_backdrop(&mut pm, &shape, backdrop);
+    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, Transform::identity(), None);
+    // Bauch: inset 0 -14px 24px -12px belly
+    let belly = 26.0f32.min(hf);
+    pm.fill_path(
+        &shape,
+        &vgradient(hf - belly, hf, with_alpha(t.color("belly"), 0.0), t.color("belly")),
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    to_argb8888(&pm)
+}
+
+/// Ecken-Flicken über dem Client: außerhalb der Rundung zeigen sie die Szene hinter dem Fenster
+/// (`scene`, ungeweichzeichnet, Größe r×r), innen sind sie transparent. So wirken die unteren
+/// Ecken rund, ohne den Client-Puffer beschneiden zu müssen. `right`: rechte Ecke.
+pub fn corner_patch(r: i32, right: bool, scene: &[u8]) -> Vec<u8> {
+    let rf = r as f32;
+    let mut cov = Pixmap::new(r.max(1) as u32, r.max(1) as u32).unwrap();
+    let x = if right { -rf } else { 0.0 };
+    let radii = if right { [0.0, 0.0, rf, 0.0] } else { [0.0, 0.0, 0.0, rf] };
+    if let Some(p) = rounded_rect(x, -rf, 2.0 * rf, 2.0 * rf, radii) {
+        let mut white = Paint::default();
+        white.set_color_rgba8(255, 255, 255, 255);
+        white.anti_alias = true;
+        cov.fill_path(&p, &white, FillRule::Winding, Transform::identity(), None);
+    }
+    let mut out = vec![0u8; (r * r * 4) as usize];
+    for (i, c) in cov.pixels().iter().enumerate() {
+        let a = 1.0 - c.alpha() as f32 / 255.0; // außerhalb der Rundung deckend
+        let s = &scene[i * 4..i * 4 + 4];
+        out[i * 4] = (s[0] as f32 * a).round() as u8;
+        out[i * 4 + 1] = (s[1] as f32 * a).round() as u8;
+        out[i * 4 + 2] = (s[2] as f32 * a).round() as u8;
+        out[i * 4 + 3] = (255.0 * a).round() as u8;
+    }
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RimKey {
+    pub width: i32,
+    pub height: i32,
+    pub active: bool,
+    pub maximized: bool,
+}
+
+/// Lichtkante über dem ganzen Fenster: Haarlinie (glass-line) plus Rim-Verlauf, hell
+/// oben-links und unten-rechts, in der Mitte frei – wie Licht, das an der Glaskante bricht.
+pub fn rim(key: &RimKey) -> Vec<u8> {
+    let t = tokens();
+    let (w, h) = (key.width.max(1), key.height.max(1));
+    let (wf, hf) = (w as f32, h as f32);
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let r = window_radius(key.maximized);
+    let mut s = Stroke::default();
+    s.width = 1.0;
+    if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [r - 0.5; 4].map(|v| v.max(0.0))) {
+        pm.stroke_path(&p, &paint(t.color("border")), &s, Transform::identity(), None);
+        let e = with_alpha(t.color("edge-light"), if key.active { 1.0 } else { 0.6 });
+        let clear = with_alpha(e, 0.0);
+        let d = wf.min(hf);
+        pm.stroke_path(&p, &gradient((0.0, 0.0), (d, d), &[(0.0, e), (0.38, clear), (1.0, clear)]), &s, Transform::identity(), None);
+        pm.stroke_path(
+            &p,
+            &gradient((wf, hf), (wf - d, hf - d), &[(0.0, with_alpha(e, 0.8)), (0.38, clear), (1.0, clear)]),
+            &s,
+            Transform::identity(),
+            None,
+        );
+    }
+    // linke Innenkante (inset 1px 0 0)
+    if let Some(rect) = tiny_skia::Rect::from_xywh(1.0, r.max(1.0), 1.0, (hf - 2.0 * r).max(1.0)) {
+        pm.fill_rect(rect, &paint(t.color("edge-light-soft")), Transform::identity(), None);
+    }
+    to_argb8888(&pm)
+}
+
+// ---- Schatten ---------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameKey {
@@ -412,23 +553,25 @@ pub struct Frame {
     pub offset: (i32, i32),
 }
 
-fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, y: f32, blur: f32, color: Color) {
+/// Ein Schattenlayer (wie CSS box-shadow: y, blur, spread) in Vormultiplikation über `pm`.
+fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, s: &nocta_design::Shadow, color: Color) {
     let (pw, ph) = (pm.width() as i32, pm.height() as i32);
     let mut shape = Pixmap::new(pw as u32, ph as u32).unwrap();
-    if let Some(p) = rounded_rect(pad as f32, pad as f32 + y, w as f32, h as f32, [r, r, r * 0.5, r * 0.5]) {
+    let sp = s.spread;
+    if let Some(p) = rounded_rect(pad as f32 - sp, pad as f32 + s.y - sp, w as f32 + 2.0 * sp, h as f32 + 2.0 * sp, [(r + sp).max(0.0); 4])
+    {
         let mut white = Paint::default();
         white.set_color_rgba8(255, 255, 255, 255);
         white.anti_alias = true;
         shape.fill_path(&p, &white, FillRule::Winding, Transform::identity(), None);
     }
     let mut mask: Vec<f32> = shape.pixels().iter().map(|p| p.alpha() as f32 / 255.0).collect();
-    let radius = ((blur / 2.0) / 3.0_f32.sqrt()).round().max(1.0) as i32;
+    let radius = ((s.blur / 2.0) / 3.0_f32.sqrt()).round().max(1.0) as i32;
     for _ in 0..3 {
         box_blur(&mut mask, pw, ph, radius);
     }
     let ca = color.a as f32 / 255.0;
     for (d, m) in pm.pixels_mut().iter_mut().zip(&mask) {
-        // Quelle über Ziel (beide vormultipliziert)
         let a = (m * ca).clamp(0.0, 1.0);
         let inv = 1.0 - a;
         let na = a + d.alpha() as f32 / 255.0 * inv;
@@ -443,37 +586,40 @@ fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, y: f32, blur:
     }
 }
 
-/// Zweilagiger Schatten (Raum + Kontakt) und Bevel-Kanten um ein Fenster der Außengröße w×h.
+/// Tiefenebene eines Fensters: Kontakt + nahe + ferne Schattenschicht. Unter dem Fenster
+/// selbst bleibt der Puffer leer (sonst würde der Schatten durch das Glas scheinen).
 pub fn frame(key: &FrameKey) -> Frame {
     let t = tokens();
-    let (amb, amb_c) = &t.shadows[if key.active { "window-active" } else { "window-inactive" }];
-    let (con, con_c) = &t.shadows["window-contact"];
+    let names: &[&str] = if key.active {
+        &["window-active-far", "window-active", "window-contact"]
+    } else {
+        &["window-inactive-far", "window-inactive", "window-contact"]
+    };
     let (w, h) = (key.width.max(1), key.height.max(1));
-    let pad = if key.maximized { 2 } else { (amb.blur.ceil() as i32) + amb.y.abs().ceil() as i32 + 2 };
+    let pad = if key.maximized {
+        1
+    } else {
+        names
+            .iter()
+            .map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs() + t.shadows[*n].0.spread.max(0.0)).ceil() as i32)
+            .max()
+            .unwrap_or(0)
+            + 2
+    };
     let (pw, ph) = (w + 2 * pad, h + 2 * pad);
-    let r = if key.maximized { 0.0 } else { t.radius("lg") as f32 };
+    let r = window_radius(key.maximized);
     let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Rahmen > 0");
-
     if !key.maximized {
-        shadow_layer(&mut pm, pad, w, h, r, amb.y, amb.blur, *amb_c);
-        shadow_layer(&mut pm, pad, w, h, r, con.y, con.blur, *con_c);
-        // Unter dem Fenster selbst keinen Schatten lassen (sonst scheint er durch transparente Clients).
-        if let Some(p) = rounded_rect(pad as f32, pad as f32, w as f32, h as f32, [r, r, 0.0, 0.0]) {
+        for n in names {
+            let (s, c) = &t.shadows[*n];
+            shadow_layer(&mut pm, pad, w, h, r, s, *c);
+        }
+        if let Some(p) = rounded_rect(pad as f32, pad as f32, w as f32, h as f32, [r; 4]) {
             let mut clear = Paint::default();
             clear.blend_mode = tiny_skia::BlendMode::Clear;
+            clear.anti_alias = true;
             pm.fill_path(&p, &clear, FillRule::Winding, Transform::identity(), None);
         }
-    }
-
-    // Bevel: dunkle Außenkante rundum, darüber eine Lichtkante, die nach unten ausblendet.
-    let mut s = Stroke::default();
-    s.width = 1.0;
-    if let Some(p) = rounded_rect(pad as f32 - 0.5, pad as f32 - 0.5, w as f32 + 1.0, h as f32 + 1.0, [r + 0.5, r + 0.5, 0.0, 0.0]) {
-        pm.stroke_path(&p, &paint(t.color("edge-dark")), &s, Transform::identity(), None);
-    }
-    let border = if key.active { t.color("border-strong") } else { t.color("border") };
-    if let Some(p) = rounded_rect(pad as f32 - 1.5, pad as f32 - 1.5, w as f32 + 3.0, h as f32 + 3.0, [r + 1.5, r + 1.5, 0.0, 0.0]) {
-        pm.stroke_path(&p, &vgradient(pad as f32, pad as f32 + h as f32, border, with_alpha(border, 0.3)), &s, Transform::identity(), None);
     }
     Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
 }
@@ -515,7 +661,7 @@ mod tests {
     }
 
     fn key(w: i32, title: &str, active: bool, maximized: bool) -> TitlebarKey {
-        TitlebarKey { width: w, title: title.into(), active, hover: None, maximized, pos: (0, 0) }
+        TitlebarKey { width: w, title: title.into(), active, hover: None, maximized, backdrop: 0 }
     }
 
     #[test]
@@ -529,12 +675,33 @@ mod tests {
     }
 
     #[test]
-    fn titlebar_has_vertical_light_gradient() {
-        // Tiefe: oben heller als unten (ohne Text/Knöpfe zu treffen)
-        let img = titlebar(&key(600, "", false, false), None);
-        let h = tokens().window.titlebar_height as i32;
+    fn body_has_dark_belly_and_round_bottom() {
+        let img = body(300, 200, false, None);
         let lum = |p: [u8; 4]| p[0] as u32 + p[1] as u32 + p[2] as u32;
-        assert!(lum(px(&img, 600, 300, 4)) > lum(px(&img, 600, 300, h - 4)));
+        assert!(lum(px(&img, 300, 150, 100)) > lum(px(&img, 300, 150, 198)), "Bauch unten dunkler");
+        assert_eq!(px(&img, 300, 0, 199)[3], 0, "Ecke unten links transparent");
+        assert_eq!(px(&img, 300, 150, 0)[3], 255);
+    }
+
+    #[test]
+    fn corner_patch_covers_only_outside_the_curve() {
+        let r = 20;
+        let scene: Vec<u8> = (0..r * r).flat_map(|_| [10u8, 200, 30, 255]).collect();
+        let left = corner_patch(r, false, &scene);
+        assert_eq!(px(&left, r, 0, r - 1), [10, 200, 30, 255], "äußerste Ecke zeigt die Szene");
+        assert_eq!(px(&left, r, r - 1, 0)[3], 0, "innen transparent");
+        let right = corner_patch(r, true, &scene);
+        assert_eq!(px(&right, r, r - 1, r - 1)[3], 255);
+        assert_eq!(px(&right, r, 0, 0)[3], 0);
+    }
+
+    #[test]
+    fn rim_is_bright_top_left_and_clear_in_the_middle() {
+        let img = rim(&RimKey { width: 400, height: 300, active: true, maximized: false });
+        let top_left = px(&img, 400, 40, 0);
+        let middle_top = px(&img, 400, 300, 0);
+        assert!(top_left[3] > middle_top[3], "{top_left:?} vs {middle_top:?}");
+        assert_eq!(px(&img, 400, 200, 150)[3], 0, "Innenfläche frei");
     }
 
     #[test]

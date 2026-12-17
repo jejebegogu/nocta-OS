@@ -3,50 +3,58 @@
 # Farben: "#RRGGBB" oder "#RRGGBBAA".
 
 [color]
+# Palette nach der Glasshaus-Vorlage (Liquid Glass, dunkles Theme): Licht zuerst –
+# leuchtende Akzente (Lagune, Koralle, Sonne) und helle Lichtkanten statt Schwarz.
 # Flächen (von hinten nach vorne)
-background        = "#0B0D12"   # Desktop-Grund hinter Wallpaper
-surface           = "#15181FD9" # Fenster-/Panel-Grund, 85 % deckend (+ Blur)
-surface-raised    = "#1D212BE6" # Menüs, Popover, Dialoge
-surface-sunken    = "#0F1117"   # Eingabefelder, Listen-Hintergrund
-overlay           = "#00000080" # Abdunklung hinter modalen Dialogen
+background        = "#1E2B35"   # canvas: Grund unter den Leuchtflecken
+surface           = "#24344073" # glass: Füllung jeder Glasfläche (45 %) – Fensterkörper
+surface-raised    = "#3A4E5C9E" # glass-strong: aktive Titelleiste, Hover, Menüs (62 %)
+surface-sunken    = "#17222A"   # eingelassene Felder
+overlay           = "#0000008C" # Abdunklung hinter modalen Dialogen
 # Linien
-border            = "#FFFFFF14" # 8 % Weiß – Fensterkontur
-border-strong     = "#FFFFFF29"
-divider           = "#FFFFFF0F"
+border            = "#FFFFFF29" # glass-line: Haarlinie um Glas (16 %)
+border-strong     = "#FFFFFF3D"
+divider           = "#FFFFFF1A"
 # Text
-text-primary      = "#F2F4F8"
-text-secondary    = "#A9B0BE"
-text-tertiary     = "#6E7685"
-text-disabled     = "#4A505C"
-text-on-accent    = "#FFFFFF"
-# Akzent (anpassbar durch Nutzer; Standard: „Nocta-Indigo“)
-accent            = "#7C8CFF"
-accent-hover      = "#929FFF"
-accent-pressed    = "#6573E6"
-accent-subtle     = "#7C8CFF29"
-# Status
-success           = "#4CC38A"
-warning           = "#F2B84B"
-danger            = "#F06A6A"
-info              = "#5AB4F0"
+text-primary      = "#F4FBFA"   # ink
+text-secondary    = "#BCCDD0"   # ink-muted
+text-tertiary     = "#8FA4A9"
+text-disabled     = "#5F7378"
+text-on-accent    = "#062B26"   # on-lagoon
+# Akzent: Lagune (eine Primärfarbe – Hauptaktion, Auswahl, Fokus)
+accent            = "#5EE8D2"
+accent-hover      = "#8AF0E0"
+accent-pressed    = "#3CCFB8"
+accent-subtle     = "#5EE8D229" # lagoon-soft
+# Status (nie nur Farbe – immer mit Wort/Icon)
+success           = "#5EE8D2"
+warning           = "#FFD866"   # sun
+danger            = "#FF9A80"   # coral
+info              = "#8CCBF2"
+text-on-danger    = "#3A0D03"   # on-coral
 # Interaktionszustände (Overlay auf Flächen)
-state-hover       = "#FFFFFF0D"
-state-pressed     = "#FFFFFF1A"
-state-selected    = "#7C8CFF33"
-focus-ring        = "#7C8CFFB3"
+state-hover       = "#FFFFFF14"
+state-pressed     = "#0000002E"
+state-selected    = "#5EE8D233"
+focus-ring        = "#9CF5E6"
 # Tiefe (DESIGN.md „Tiefe statt Fläche“)
-edge-light        = "#FFFFFF26" # Lichtkante oben an erhabenen Flächen
-edge-light-soft   = "#FFFFFF0D" # zweite, weiche Lichtkante
-edge-dark         = "#000000A6" # dunkle Außenkante (Bevel unten/außen)
-sheen             = "#FFFFFF14" # Glanz im oberen Drittel von Knöpfen
+edge-light        = "#FFFFFF61" # glass-edge: Lichtkante oben-links / unten-rechts (38 %)
+edge-light-soft   = "#FFFFFF1F" # linke Innenkante (12 %)
+edge-dark         = "#0000004D" # dunkle Unterkante des Glaskörpers (30 %)
+belly             = "#00000073" # dunkler „Bauch“ unten im Glas (45 %)
+sheen             = "#FFFFFF33" # glass-sheen: Glanzlicht (20 %)
+# Leuchtflecken des Hintergrunds (nur Licht, nie Text oder Flächen)
+glow-lagoon       = "#2A9D8F"
+glow-coral        = "#C4644D"
+glow-sun          = "#B8963A"
 
 [radius]
-xs = 4
-sm = 6
-md = 10   # Buttons, Eingabefelder
-lg = 14   # Fenster, Karten
-xl = 20   # Dock, Kontrollzentrum
-full = 9999
+xs = 6
+sm = 10   # Felder, kleine Kacheln
+md = 16   # Tooltips, Menüs
+lg = 22   # Fenster
+xl = 28   # Karten, Leisten, Dock – das typische weiche Glas
+full = 9999   # Pill: alles Klickbare
 
 [spacing]   # 4-px-Raster
 xxs = 2
@@ -73,17 +81,19 @@ weight-semibold = 600
 line-height     = 1.4
 
 [shadow]
-# offset-y, blur, Farbe
-window-active   = { y = 22, blur = 56, color = "#000000B3" }
-window-contact  = { y = 2,  blur = 6,  color = "#00000080" }
-window-inactive = { y = 8,  blur = 28, color = "#00000066" }
-popover         = { y = 8,  blur = 24, color = "#00000080" }
+# offset-y, blur, spread (optional), Farbe – Tiefe = Glaskörper + Ebene (Glasshaus)
+window-contact      = { y = 4,  blur = 8,  color = "#00000052" }
+window-active       = { y = 18, blur = 40, color = "#0000006B" }
+window-active-far   = { y = 44, blur = 80, spread = -20, color = "#00000080" }
+window-inactive     = { y = 10, blur = 24, color = "#00000059" }
+window-inactive-far = { y = 24, blur = 48, spread = -12, color = "#00000066" }
+popover             = { y = 18, blur = 40, color = "#0000006B" }
 
 [blur]
-radius-window  = 24
-radius-panel   = 32
-passes         = 3   # Dual-Kawase-Durchläufe
-saturation     = 1.2
+radius-window  = 12   # Fensterkörper: Formen dahinter bleiben erkennbar (σ ≈ 6 px)
+radius-panel   = 36   # blur-lg
+passes         = 3
+saturation     = 1.8  # saturate-glass 180 %: lebendig statt grau
 
 [motion]     # Millisekunden
 instant  = 80
@@ -99,19 +109,20 @@ spring-stiffness = 380.0
 spring-damping   = 32.0
 
 [window]
-titlebar-height = 38
+titlebar-height = 40
 border-width    = 1
-control-width   = 30   # Segment eines Knopfs in der Steuerkapsel (rechts)
-control-height  = 24   # Höhe der Steuerkapsel
-glass-tint      = 0.72 # Deckkraft der Flächenfarbe über dem Glas (aktiv); inaktiv +0.13
+control-width   = 34   # Segment eines Knopfs in der Steuerkapsel (rechts)
+control-height  = 26   # Höhe der Steuerkapsel
+glass-tint      = 1.0  # Faktor auf die Deckkraft von surface/surface-raised über dem Blur
 resize-margin   = 6
 
 [wallpaper]
-# Prozedurales Standard-Hintergrundbild „Nocta Aurora“: weiche Lichtfelder auf background.
+# Standard-Hintergrund „Nocta Glasshaus“: Leuchtflecken auf canvas, die das Glas bricht.
 # x, y relativ (0..1), radius relativ zur Bilddiagonale, alpha 0..1
-glow-1 = { x = 0.16, y = 0.20, radius = 0.55, alpha = 0.55, color = "#5B6CFF" }
-glow-2 = { x = 0.88, y = 0.28, radius = 0.48, alpha = 0.42, color = "#9A5CFF" }
-glow-3 = { x = 0.62, y = 1.00, radius = 0.55, alpha = 0.30, color = "#1FB5A8" }
+glow-1 = { x = 0.20, y = 0.12, radius = 0.46, alpha = 0.92, color = "#2A9D8F" }
+glow-2 = { x = 0.88, y = 0.46, radius = 0.40, alpha = 0.88, color = "#C4644D" }
+glow-3 = { x = 0.42, y = 0.98, radius = 0.38, alpha = 0.85, color = "#B8963A" }
+glow-4 = { x = 0.60, y = 0.30, radius = 0.13, alpha = 0.75, color = "#2A9D8F" }
 
 [dock]
 icon-size   = 48

@@ -1,0 +1,163 @@
+//! Echtes Glas: die Szene *hinter* einem Fenster (Hintergrund und darunterliegende Fenster)
+//! wird ausgeschnitten, weichgezeichnet und gesättigt – wie `backdrop-filter: blur() saturate()`.
+//!
+//! Die Szene liefert der Renderer (render.rs, `SceneCapture`); hier passiert die reine
+//! Bildverarbeitung auf der CPU. Für Geschwindigkeit wird auf 1/4 verkleinert weichgezeichnet
+//! und bilinear zurückskaliert (bei großen Radien optisch gleichwertig).
+
+use crate::chrome::box_blur;
+
+/// Pixel (ARGB8888, deckend) eines Bildschirms bzw. Ausschnitts.
+pub struct Scene<'a> {
+    pub width: i32,
+    pub height: i32,
+    pub pixels: &'a [u8],
+}
+
+impl Scene<'_> {
+    /// Ausschnitt (x, y, w, h); Bereiche außerhalb werden an den Rand geklemmt.
+    pub fn crop(&self, x: i32, y: i32, w: i32, h: i32) -> Vec<u8> {
+        let (w, h) = (w.max(1), h.max(1));
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        for yy in 0..h {
+            let sy = (y + yy).clamp(0, self.height - 1);
+            for xx in 0..w {
+                let sx = (x + xx).clamp(0, self.width - 1);
+                let si = ((sy * self.width + sx) * 4) as usize;
+                let di = ((yy * w + xx) * 4) as usize;
+                out[di..di + 3].copy_from_slice(&self.pixels[si..si + 3]);
+                out[di + 3] = 255;
+            }
+        }
+        out
+    }
+}
+
+/// Schnelle Prüfsumme (FNV-1a über 8-Byte-Wörter), um unveränderten Hintergrund zu erkennen.
+pub fn hash(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+        h ^= u64::from_le_bytes(c.try_into().unwrap());
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    for b in chunks.remainder() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+const DOWN: i32 = 4;
+
+/// Weichzeichnen + Sättigen des Ausschnitts (x, y, w, h) aus `scene`. `radius` in Pixeln
+/// (entspricht CSS blur(radius)), `saturation` 1.0 = unverändert.
+pub fn frost(scene: &Scene, x: i32, y: i32, w: i32, h: i32, radius: i32, saturation: f32) -> Vec<u8> {
+    let (w, h) = (w.max(1), h.max(1));
+    let pad = radius * 2;
+    // 1. Verkleinern (Boxmittel über DOWN×DOWN) inkl. Rand, damit der Blur über die Kante greift
+    let (sw, sh) = ((w + 2 * pad + DOWN - 1) / DOWN, (h + 2 * pad + DOWN - 1) / DOWN);
+    let mut ch = [vec![0f32; (sw * sh) as usize], vec![0f32; (sw * sh) as usize], vec![0f32; (sw * sh) as usize]];
+    for sy in 0..sh {
+        for sx in 0..sw {
+            let mut acc = [0f32; 3];
+            for dy in 0..DOWN {
+                let py = (y - pad + sy * DOWN + dy).clamp(0, scene.height - 1);
+                for dx in 0..DOWN {
+                    let px = (x - pad + sx * DOWN + dx).clamp(0, scene.width - 1);
+                    let i = ((py * scene.width + px) * 4) as usize;
+                    acc[0] += scene.pixels[i] as f32;
+                    acc[1] += scene.pixels[i + 1] as f32;
+                    acc[2] += scene.pixels[i + 2] as f32;
+                }
+            }
+            let n = (DOWN * DOWN) as f32;
+            let di = (sy * sw + sx) as usize;
+            for k in 0..3 {
+                ch[k][di] = acc[k] / n;
+            }
+        }
+    }
+    // 2. Gauß-Näherung: drei Boxblur-Durchläufe (σ ≈ radius/2 → Box-Radius r/√3 je Durchlauf)
+    let r = (((radius as f32 / 2.0) / DOWN as f32) * 3.0f32.sqrt()).round().max(1.0) as i32;
+    for c in ch.iter_mut() {
+        for _ in 0..3 {
+            box_blur(c, sw, sh, r);
+        }
+    }
+    // 3. Zurückskalieren (bilinear) + Sättigung (Luma-erhaltend, Rec. 709)
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let sample = |c: &Vec<f32>, fx: f32, fy: f32| -> f32 {
+        let x0 = fx.floor().clamp(0.0, (sw - 1) as f32) as i32;
+        let y0 = fy.floor().clamp(0.0, (sh - 1) as f32) as i32;
+        let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
+        let (tx, ty) = ((fx - x0 as f32).clamp(0.0, 1.0), (fy - y0 as f32).clamp(0.0, 1.0));
+        let at = |xx: i32, yy: i32| c[(yy * sw + xx) as usize];
+        let top = at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx;
+        let bot = at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx;
+        top * (1.0 - ty) + bot * ty
+    };
+    for yy in 0..h {
+        let fy = (yy + pad) as f32 / DOWN as f32 - 0.5;
+        for xx in 0..w {
+            let fx = (xx + pad) as f32 / DOWN as f32 - 0.5;
+            let (b, g, rr) = (sample(&ch[0], fx, fy), sample(&ch[1], fx, fy), sample(&ch[2], fx, fy));
+            let l = 0.2126 * rr + 0.7152 * g + 0.0722 * b;
+            let s = |v: f32| (l + (v - l) * saturation).round().clamp(0.0, 255.0) as u8;
+            let di = ((yy * w + xx) * 4) as usize;
+            out[di] = s(b);
+            out[di + 1] = s(g);
+            out[di + 2] = s(rr);
+            out[di + 3] = 255;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stripes(w: i32, h: i32) -> Vec<u8> {
+        // harte vertikale Streifen: links rot, rechts blau
+        (0..w * h).flat_map(|i| if (i % w) < w / 2 { [0u8, 0, 255, 255] } else { [255u8, 0, 0, 255] }).collect()
+    }
+
+    #[test]
+    fn frost_blurs_hard_edges() {
+        let px = stripes(200, 100);
+        let s = Scene { width: 200, height: 100, pixels: &px };
+        let f = frost(&s, 0, 0, 200, 100, 20, 1.0);
+        let at = |x: i32| {
+            let i = ((50 * 200 + x) * 4) as usize;
+            (f[i + 2], f[i])
+        };
+        // Weit weg von der Kante bleibt die Farbe, an der Kante mischt sie sich
+        assert!(at(10).0 > 200, "{:?}", at(10));
+        let (r, b) = at(100);
+        assert!(r > 60 && b > 60, "Kante muss weich sein: {r} {b}");
+        assert_eq!(f.len(), 200 * 100 * 4);
+    }
+
+    #[test]
+    fn saturation_increases_chroma() {
+        let px: Vec<u8> = (0..64 * 64).flat_map(|_| [120u8, 140, 160, 255]).collect();
+        let s = Scene { width: 64, height: 64, pixels: &px };
+        let plain = frost(&s, 0, 0, 32, 32, 8, 1.0);
+        let sat = frost(&s, 0, 0, 32, 32, 8, 1.8);
+        let chroma = |p: &[u8]| p[2] as i32 - p[0] as i32; // R − B
+        assert!(chroma(&sat[..4]) > chroma(&plain[..4]));
+    }
+
+    #[test]
+    fn crop_clamps_at_edges_and_hash_detects_change() {
+        let px = stripes(10, 10);
+        let s = Scene { width: 10, height: 10, pixels: &px };
+        let c = s.crop(-5, -5, 4, 4);
+        assert_eq!(&c[..4], &[0, 0, 255, 255]);
+        let mut other = c.clone();
+        assert_eq!(hash(&c), hash(&other));
+        other[5] ^= 1;
+        assert_ne!(hash(&c), hash(&other));
+    }
+}

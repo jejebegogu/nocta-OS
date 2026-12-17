@@ -7,6 +7,7 @@
 
 mod chrome;
 mod decorations;
+mod glass;
 mod grabs;
 mod handlers;
 mod headless;

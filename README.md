@@ -7,7 +7,7 @@ ohne Wine**.
 > Status: frühe Entwicklung (Meilensteine M0/M1/W2). Noch kein installierbares System.
 > Was wirklich funktioniert, steht in [PROGRESS.md](PROGRESS.md).
 
-![Zwei Terminals (foot) im Nocta-Compositor: Glas-Titelleisten, Steuerkapsel, zweilagige Schatten, Aurora-Hintergrund – headless gerendert](docs/screenshots/2026-12-17-nocta-glass.png)
+![Zwei foot-Terminals im Nocta-Compositor: echtes Glas – Hintergrund-Leuchtflecken und das hintere Fenster scheinen weichgezeichnet durch – headless gerendert](docs/screenshots/2026-12-17-echtes-glas.png)
 
 ## Komponenten
 | Verzeichnis | Inhalt |

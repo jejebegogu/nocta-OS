@@ -5,30 +5,33 @@ Wer eine Oberfläche baut, nutzt ausschließlich Tokens – keine frei erfundene
 Radien oder Zeiten.
 
 ## Leitidee
-*Ruhig, dunkel, präzise – und mit echter Tiefe.* Inhalte stehen im Vordergrund, Chrome tritt
-zurück, aber nichts wirkt wie flach auf den Bildschirm geklebt. Eigene Geometrie und eigene
-Formensprache; Nocta soll auf den ersten Blick **nicht** wie GNOME (flache Flächen, zentrierter
-Titel, runde Einzelknöpfe) aussehen.
+*Licht durch Glas.* Nocta orientiert sich an der Design-Vorlage **Glasshaus** (Liquid Glass,
+dunkles Theme): hell und lebendig trotz dunklem Grund, wenige Farben, viel Licht. Eigene
+Geometrie und Formensprache; Nocta soll auf den ersten Blick **nicht** wie GNOME aussehen
+(keine flachen Flächen, kein zentrierter Titel, keine runden Einzelknöpfe).
+Schrift bleibt **Inter** (ausdrücklicher Wunsch, statt Figtree aus der Vorlage).
 
-## Grundprinzip: Tiefe statt Fläche („Nocta Glass“)
-Jede erhabene Fläche wird so gezeichnet, als läge sie physisch über der darunter, mit
-Licht von oben. Abgerundete Ecken allein reichen nicht. Pflichtbestandteile:
+## Grundprinzip: Tiefe statt Fläche – echtes Glas
+Glas ist ein Körper, kein Aufkleber. Jede Glasfläche besteht aus diesen Teilen:
 
-1. **Lichtverlauf statt Flachfarbe:** Flächen sind oben heller als unten (gewölbte Platte).
-2. **Lichtkante oben** (`edge-light`, darunter weich `edge-light-soft`), die nach unten ausblendet.
-3. **Dunkle Außenkante** (`edge-dark`) als Bevel – trennt die Fläche vom Grund.
-4. **Zwei Schattenebenen:** kurzer, dichter Kontaktschatten (`shadow.window-contact`) plus
-   weiter, weicher Raumschatten (`shadow.window-active`/`-inactive`). Inaktive Fenster
-   „sinken“ (kleinerer Schatten, mehr Tönung).
-5. **Glas:** Titelleisten zeigen den weichgezeichneten Hintergrund, getönt mit
-   `window.glass-tint`. Aktuell ist die Quelle das Hintergrundbild; echter Blur über
-   Fensterinhalte folgt mit dem GPU-Pfad (KI-COMP-003).
-6. **Räumlicher Hintergrund:** Standard-Wallpaper „Nocta Aurora“ (`[wallpaper]`): Lichtfelder
-   auf dunklem Grund plus Vignette, damit die Bildmitte nach vorn tritt.
-7. **Glanz** (`sheen`) im oberen Drittel kleiner, erhabener Bedienelemente.
+1. **Echtes Durchscheinen:** Der Compositor zeichnet die Szene *hinter* dem Fenster (Hintergrund
+   und andere Fenster), zeichnet sie weich (`blur.radius-window`) und sättigt sie
+   (`blur.saturation`, 180 %) – wie `backdrop-filter: blur() saturate()`. Das gilt für das
+   **ganze Fenster**, nicht nur die Titelleiste. Apps (z. B. das Terminal) zeichnen ihren Grund
+   nur noch als leichten Schleier.
+2. **Füllung** `surface` (glass, 45 %), aktive Titelleiste dichter `surface-raised` (glass-strong).
+3. **Haarlinie** `border` (glass-line) rundum.
+4. **Lichtkante (Rim):** Verlauf `edge-light` hell oben-links und unten-rechts, in der Mitte frei.
+5. **Glanzlicht** `sheen` radial oben links (später dem Zeiger folgend, KI-COMP-007).
+6. **Glaskörper:** helle Oberkante, linke Innenkante `edge-light-soft`, dunkler **Bauch**
+   (`belly`) unten im Glas.
+7. **Tiefenebene als Schatten:** Kontakt + nah + fern (`shadow.window-*`); inaktive Fenster liegen
+   eine Ebene tiefer.
+8. **Licht dahinter:** Der Hintergrund trägt Leuchtflecken (`glow-lagoon`, `glow-coral`,
+   `glow-sun`) – Glas braucht Farbe, die es brechen kann. Glows sind nur Licht, nie Text oder Fläche.
 
-Tests sichern das ab (z. B. „oben heller als unten“, „Hintergrund scheint durch“,
-„Schatten nimmt weich ab“ in `crates/nocta-compositor/src/chrome.rs`).
+Höchstens zwei Glasebenen übereinander. Tests sichern das ab (u. a. „Glas zeigt das Fenster
+dahinter weichgezeichnet und getönt“ in `crates/nocta-compositor/tests/headless.rs`).
 
 ## Farben
 - Dunkle, leicht blau-kühle Grundtöne (`background`, `surface*`). Kein reines Schwarz
@@ -83,11 +86,11 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
 - **Schalter:** Spur 36×20, Knopf 16; an = `accent`.
 - **Menü:** `surface-raised`, Radius `md`+2, Einträge 28 px hoch, Hover = `state-hover`.
 - **Dialog:** max. 480 px breit, Titel `size-title`, Aktionen rechts unten, primäre Aktion außen rechts.
-- **Fensterdekoration:** Glas-Titelleiste (`window.titlebar-height`) nach den Tiefe-Regeln.
-  Titel **linksbündig**, aktives Fenster mit leuchtendem `accent`-Punkt davor.
-  Rechts eine **erhabene Steuerkapsel** (Segmente `window.control-width` × `window.control-height`,
-  voll gerundet, mit Kontaktschatten, Glanz und Rille zwischen den Segmenten); Symbole sind
-  immer sichtbar. Hover: Schließen glänzend `danger` mit weißem ×, Maximieren `accent`.
+- **Fenster:** eine durchgehende Glasscheibe (Radius `lg`) aus Titelleiste und Körper.
+  Titel **linksbündig**, aktives Fenster mit leuchtendem Lagunen-Punkt (`accent`) davor.
+  Rechts eine **Pill-Steuerkapsel** (Segmente `window.control-width` × `window.control-height`)
+  aus dichterem Glas mit Rim; Symbole (1,75 px, runde Enden) immer sichtbar.
+  Hover: Schließen `danger` (Koralle) mit `text-on-danger`, Maximieren `accent` mit `text-on-accent`.
   Minimieren folgt mit Dock/Taskleiste (KI-COMP-002).
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 

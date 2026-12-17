@@ -84,6 +84,8 @@ impl std::error::Error for TokenError {}
 pub struct Shadow {
     pub y: f32,
     pub blur: f32,
+    #[serde(default)]
+    pub spread: f32,
     pub color: String,
 }
 
@@ -384,7 +386,7 @@ mod tests {
     #[test]
     fn embedded_tokens_are_valid() {
         let t = tokens();
-        assert_eq!(t.color("accent"), Color::parse("#7C8CFF").unwrap());
+        assert_eq!(t.color("accent"), Color::parse("#5EE8D2").unwrap());
         assert!(t.radius("lg") > t.radius("md"));
     }
 
@@ -406,7 +408,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_low_contrast() {
-        let bad = TOKENS_TOML.replace("text-primary      = \"#F2F4F8\"", "text-primary      = \"#30333A\"");
+        let bad = TOKENS_TOML.replace("text-primary      = \"#F4FBFA\"", "text-primary      = \"#30333A\"");
         let err = Tokens::parse(&bad).unwrap_err();
         assert!(err.0.contains("text-primary"), "{err}");
     }
@@ -421,8 +423,8 @@ mod tests {
     fn qml_output_contains_tokens() {
         let q = tokens().to_qml();
         assert!(q.contains("pragma Singleton"));
-        assert!(q.contains("readonly property color colorAccent: \"#ff7c8cff\""));
-        assert!(q.contains("readonly property int radiusLg: 14"));
+        assert!(q.contains("readonly property color colorAccent: \"#ff5ee8d2\""));
+        assert!(q.contains("readonly property int radiusLg: 22"));
         assert!(q.contains("durationNormal: 220"));
     }
 }

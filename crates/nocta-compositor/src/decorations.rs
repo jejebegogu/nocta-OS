@@ -1,10 +1,12 @@
 //! Server-Side-Decorations: Titelleiste und Rahmen im Nocta-Design.
 //!
-//! Glas-Titelleiste (Hintergrund scheint weichgezeichnet durch), erhabene Steuerkapsel,
-//! zweilagiger Schatten und Bevel-Kanten – alles aus Design-Tokens (siehe chrome.rs). Abrunden der unteren Inhaltsecken
-//! braucht Clipping im GPU-Renderer (KNOWN_ISSUES KI-COMP-001).
+//! Liquid Glass nach der Glasshaus-Vorlage: das ganze Fenster ist eine Glasscheibe, durch die
+//! die Szene dahinter weichgezeichnet und gesättigt scheint (glass.rs), mit Lichtkante,
+//! Glaskörper und Tiefenebene als Schatten – alles aus Design-Tokens (siehe chrome.rs).
+//! Untere Ecken: Ecken-Flicken mit der Szene dahinter liegen über dem Client (chrome::corner_patch).
 
-use crate::chrome::{self, Button, FrameKey, TitlebarKey};
+use crate::chrome::{self, Button, FrameKey, RimKey, TitlebarKey};
+use crate::glass::Scene;
 use nocta_design::tokens;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
@@ -31,13 +33,22 @@ pub fn opaque(name: &str) -> [f32; 4] {
     t.color(name).over(t.color("background")).to_f32()
 }
 
+/// Gecachte Puffer der Glasflächen eines Fensters (neu nur, wenn sich Hintergrund oder Zustand ändern).
+struct GlassCache {
+    key: (TitlebarKey, i32, i32),
+    titlebar: MemoryRenderBuffer,
+    body: MemoryRenderBuffer,
+    corners: Option<(MemoryRenderBuffer, MemoryRenderBuffer)>,
+}
+
 /// Pro-Fenster-Daten von Nocta.
 pub struct WindowData {
     pub placed: Cell<bool>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Knopf unter dem Zeiger (für Hover-Symbole).
     pub hover: Cell<Option<Button>>,
-    titlebar: RefCell<Option<(TitlebarKey, MemoryRenderBuffer)>>,
+    glass: RefCell<Option<GlassCache>>,
+    rim: RefCell<Option<(RimKey, MemoryRenderBuffer)>>,
     frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
 }
 
@@ -47,7 +58,8 @@ impl WindowData {
             placed: Cell::new(false),
             restore: Cell::new(None),
             hover: Cell::new(None),
-            titlebar: RefCell::new(None),
+            glass: RefCell::new(None),
+            rim: RefCell::new(None),
             frame: RefCell::new(None),
         });
         window.user_data().get::<WindowData>().unwrap()
@@ -75,15 +87,63 @@ pub fn is_maximized(window: &Window) -> bool {
     window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)))
 }
 
-/// Render-Elemente der Dekoration: (über dem Inhalt: Titelleiste, unter dem Inhalt: Schatten/Kontur).
-pub fn elements<R>(
+fn element<R>(
+    renderer: &mut R,
+    loc: Point<i32, Logical>,
+    buf: &MemoryRenderBuffer,
+    scale: f64,
+    what: &str,
+) -> Option<MemoryRenderBufferRenderElement<R>>
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    let loc = loc.to_f64().to_physical(Scale::from(scale));
+    MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, None, None, None, Kind::Unspecified)
+        .map_err(|e| tracing::warn!("{what} nicht importierbar: {e:?}"))
+        .ok()
+}
+
+/// Schatten (Tiefenebene) eines Fensters – liegt unter allem anderen des Fensters.
+pub fn shadow_element<R>(
     renderer: &mut R,
     window: &Window,
     content_loc: Point<i32, Logical>,
     output_loc: Point<i32, Logical>,
     scale: f64,
     active: bool,
-    wallpaper: Option<&crate::wallpaper::Wallpaper>,
+) -> Option<MemoryRenderBufferRenderElement<R>>
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    let data = WindowData::get(window);
+    let size = window.geometry().size;
+    if size.w <= 0 || size.h <= 0 {
+        return None;
+    }
+    let tb = titlebar_rect(content_loc, size);
+    let fkey = FrameKey { width: size.w, height: size.h + tb.size.h, active, maximized: is_maximized(window) };
+    let mut fcache = data.frame.borrow_mut();
+    if fcache.as_ref().is_none_or(|(k, _, _)| *k != fkey) {
+        let f = chrome::frame(&fkey);
+        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, 1, Transform::Normal, None);
+        *fcache = Some((fkey, buf, f.offset));
+    }
+    let (_, fbuf, off) = fcache.as_ref().unwrap();
+    element(renderer, tb.loc + Point::from(*off) - output_loc, fbuf, scale, "Schatten")
+}
+
+/// Glas-Elemente eines Fensters: (über dem Inhalt: Lichtkante, Ecken, Titelleiste;
+/// unter dem Inhalt: Glaskörper). `scene`: Bildschirm hinter dem Fenster (inkl. eigenem Schatten).
+pub fn glass_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    content_loc: Point<i32, Logical>,
+    output_loc: Point<i32, Logical>,
+    scale: f64,
+    active: bool,
+    scene: &Scene,
 ) -> (Vec<MemoryRenderBufferRenderElement<R>>, Vec<MemoryRenderBufferRenderElement<R>>)
 where
     R: Renderer + ImportMem,
@@ -94,43 +154,70 @@ where
     if size.w <= 0 || size.h <= 0 {
         return (Vec::new(), Vec::new());
     }
+    let t = tokens();
     let tb = titlebar_rect(content_loc, size);
     let maximized = is_maximized(window);
-    let scale_s = Scale::from(scale);
-
-    // Titelleiste (gecacht)
     let pos = tb.loc - output_loc;
-    let key = TitlebarKey { width: size.w, title: window_title(window), active, hover: data.hover.get(), maximized, pos: (pos.x, pos.y) };
-    let mut cache = data.titlebar.borrow_mut();
-    if cache.as_ref().is_none_or(|(k, _)| *k != key) {
-        let backdrop = wallpaper.map(|wp| wp.frosted_crop(pos.x, pos.y, size.w, tb.size.h, (tokens().blur.radius_window / 3) as i32));
-        let px = chrome::titlebar(&key, backdrop.as_deref());
-        let buf = MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, tb.size.h), 1, Transform::Normal, None);
-        *cache = Some((key, buf));
+    let full_h = size.h + tb.size.h;
+
+    // Hintergrund hinter dem Fenster: roh (für Ecken) und Prüfsumme (für den Cache)
+    let raw = scene.crop(pos.x, pos.y, size.w, full_h);
+    let key = TitlebarKey {
+        width: size.w,
+        title: window_title(window),
+        active,
+        hover: data.hover.get(),
+        maximized,
+        backdrop: crate::glass::hash(&raw),
+    };
+    let mut cache = data.glass.borrow_mut();
+    let ck = (key.clone(), size.h, (pos.x << 16) ^ pos.y);
+    if cache.as_ref().is_none_or(|c| c.key != ck) {
+        let frosted = crate::glass::frost(scene, pos.x, pos.y, size.w, full_h, t.blur.radius_window as i32, t.blur.saturation);
+        let row = (size.w * 4) as usize;
+        let split = (tb.size.h as usize) * row;
+        let tpx = chrome::titlebar(&key, Some(&frosted[..split]));
+        let bpx = chrome::body(size.w, size.h, maximized, Some(&frosted[split..]));
+        let titlebar = MemoryRenderBuffer::from_slice(&tpx, Fourcc::Argb8888, (size.w, tb.size.h), 1, Transform::Normal, None);
+        let body = MemoryRenderBuffer::from_slice(&bpx, Fourcc::Argb8888, (size.w, size.h), 1, Transform::Normal, None);
+        let r = chrome::window_radius(maximized) as i32;
+        let corners = (r > 0 && full_h >= r && size.w >= 2 * r).then(|| {
+            let sub = |x0: i32| -> Vec<u8> {
+                let mut v = Vec::with_capacity((r * r * 4) as usize);
+                for y in (full_h - r)..full_h {
+                    let i = ((y * size.w + x0) * 4) as usize;
+                    v.extend_from_slice(&raw[i..i + (r * 4) as usize]);
+                }
+                v
+            };
+            let l = chrome::corner_patch(r, false, &sub(0));
+            let rr = chrome::corner_patch(r, true, &sub(size.w - r));
+            (
+                MemoryRenderBuffer::from_slice(&l, Fourcc::Argb8888, (r, r), 1, Transform::Normal, None),
+                MemoryRenderBuffer::from_slice(&rr, Fourcc::Argb8888, (r, r), 1, Transform::Normal, None),
+            )
+        });
+        *cache = Some(GlassCache { key: ck, titlebar, body, corners });
     }
-    let mut top = Vec::new();
-    let loc = (tb.loc - output_loc).to_f64().to_physical(scale_s);
-    match MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &cache.as_ref().unwrap().1, None, None, None, Kind::Unspecified) {
-        Ok(e) => top.push(e),
-        Err(e) => tracing::warn!("Titelleiste nicht importierbar: {e:?}"),
+    let c = cache.as_ref().unwrap();
+
+    let rkey = RimKey { width: size.w, height: full_h, active, maximized };
+    let mut rcache = data.rim.borrow_mut();
+    if rcache.as_ref().is_none_or(|(k, _)| *k != rkey) {
+        let px = chrome::rim(&rkey);
+        *rcache = Some((rkey, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, full_h), 1, Transform::Normal, None)));
     }
 
-    // Schatten + Kontur (gecacht)
-    let fkey = FrameKey { width: size.w, height: size.h + tb.size.h, active, maximized };
-    let mut fcache = data.frame.borrow_mut();
-    if fcache.as_ref().is_none_or(|(k, _, _)| *k != fkey) {
-        let f = chrome::frame(&fkey);
-        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, 1, Transform::Normal, None);
-        *fcache = Some((fkey, buf, f.offset));
+    let mut above = Vec::new();
+    above.extend(element(renderer, pos, &rcache.as_ref().unwrap().1, scale, "Lichtkante"));
+    if let Some((l, r)) = &c.corners {
+        let rad = chrome::window_radius(maximized) as i32;
+        above.extend(element(renderer, (pos.x, pos.y + full_h - rad).into(), l, scale, "Ecke"));
+        above.extend(element(renderer, (pos.x + size.w - rad, pos.y + full_h - rad).into(), r, scale, "Ecke"));
     }
-    let (_, fbuf, off) = fcache.as_ref().unwrap();
-    let mut bottom = Vec::new();
-    let floc = (tb.loc + Point::from(*off) - output_loc).to_f64().to_physical(scale_s);
-    match MemoryRenderBufferRenderElement::from_buffer(renderer, floc, fbuf, None, None, None, Kind::Unspecified) {
-        Ok(e) => bottom.push(e),
-        Err(e) => tracing::warn!("Schatten nicht importierbar: {e:?}"),
-    }
-    (top, bottom)
+    above.extend(element(renderer, pos, &c.titlebar, scale, "Titelleiste"));
+    let below: Vec<_> = element(renderer, content_loc - output_loc, &c.body, scale, "Glaskörper").into_iter().collect();
+    (above, below)
 }
 
 /// Bestimmt, ob `pos` im Greifbereich einer Fensterkante liegt (außerhalb des Inhalts, innerhalb

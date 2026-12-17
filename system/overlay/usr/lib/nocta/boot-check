@@ -5,7 +5,7 @@ msg="NOCTA-BOOT-OK kernel=$(uname -r)"
 command -v fish >/dev/null && msg="$msg fish=ok"
 # Nocta-Farbschema: Syntax gültig und in interaktiver Sitzung aktiv
 fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null \
-  && [ "$(fish -i -c 'echo $fish_color_command' </dev/null 2>/dev/null | tail -n1)" = "7C8CFF --bold" ] \
+  && [ "$(fish -i -c 'echo $fish_color_command' </dev/null 2>/dev/null | tail -n1)" = "5EE8D2 --bold" ] \
   && msg="$msg fishtheme=ok"
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"

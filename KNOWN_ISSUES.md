@@ -28,10 +28,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Compositor braucht dafür das udev/DRM-Backend (M1).
 
 ## nocta-compositor (Fortsetzung)
-- **KI-COMP-001** · Untere Fensterecken sind eckig: Der Client-Inhalt wird noch nicht abgerundet
-  beschnitten (braucht Shader-Clipping im GLES-Renderer). Titelleiste, Schatten und Kontur sind rund.
+- ~~**KI-COMP-001**~~ · *Behoben (2026-12-17):* Untere Ecken werden gerundet, indem Ecken-Flicken mit der Szene dahinter über den Client gelegt werden (`chrome::corner_patch`). Popups/Unterflächen, die über die Fensterecke hinausragen, werden davon nicht erfasst.
 - **KI-COMP-002** · Kein Minimieren-Knopf: Minimieren ist erst sinnvoll, wenn das Dock (M3) Fenster
   wiederherstellen kann. Bewusst weggelassen statt Attrappe.
-- **KI-COMP-003** · Kein echter Blur hinter Fenstern/Panels: das Glas der Titelleisten zeigt derzeit nur das weichgezeichnete *Hintergrundbild*, nicht darunterliegende Fenster. Echter Blur braucht den GLES-Renderpfad (M2). Terminal (foot) deshalb vorerst deckend.
-- **KI-COMP-005** · Glas-Titelleiste wird beim Verschieben pro Position neu weichgezeichnet (CPU). Bei großen Fenstern auf schwacher Hardware spürbar; verschwindet mit GPU-Blur (M2).
+- **KI-COMP-003** · Echtes Glas (Blur + Sättigung der Szene hinter jedem Fenster) gibt es bisher nur im Software-Pfad (Pixman, headless). Im GLES-Pfad (winit, später DRM) fehlt das Offscreen-Auslesen noch; dort zeigt das Glas nur das weichgezeichnete Hintergrundbild (`SceneCapture` für GlesRenderer liefert `None`).
+- **KI-COMP-005** · Leistung: Für jedes Fenster wird die Szene darunter einmal pro Bild offscreen gezeichnet und auf der CPU weichgezeichnet (1/4-Auflösung). Neu weichgezeichnet wird nur, wenn sich der Hintergrund ändert (Prüfsumme), aber das Offscreen-Zeichnen läuft jedes Bild. Mit vielen Fenstern auf schwacher Hardware spürbar; Ziel ist ein GPU-Blur (Dual-Kawase) mit Schadensverfolgung (M2).
 - **KI-COMP-004** · winit-Backend nur kompiliert, nicht interaktiv getestet.
+- **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet).
+- **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).

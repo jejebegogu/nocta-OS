@@ -1,15 +1,19 @@
 //! Zusammenstellen der Render-Elemente eines Ausgangs (unabhängig vom Renderer).
 
 use crate::decorations;
+use crate::glass::Scene;
 use crate::state::Nocta;
 use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
-use smithay::backend::renderer::{ImportAll, ImportMem, Renderer};
+use smithay::backend::renderer::pixman::PixmanRenderer;
+use smithay::backend::renderer::{Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer};
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
-use smithay::utils::{Scale, Transform};
+use smithay::reexports::pixman::Image;
+use smithay::utils::{Rectangle, Scale, Transform};
 
 smithay::backend::renderer::element::render_elements! {
     pub NoctaElement<R> where R: ImportAll + ImportMem;
@@ -22,17 +26,52 @@ pub fn clear_color() -> [f32; 4] {
     decorations::opaque("background")
 }
 
+/// Renderer, die eine Teilszene offscreen zeichnen und auslesen können – Grundlage für echtes
+/// Glas (Blur dessen, was hinter einem Fenster liegt). Ohne diese Fähigkeit (Standard: `None`)
+/// zeigt das Glas nur das Hintergrundbild (KI-COMP-003).
+pub trait SceneCapture: Renderer + ImportAll + ImportMem + Sized
+where
+    <Self as smithay::backend::renderer::RendererSuper>::TextureId: Clone + Send + 'static,
+{
+    /// Zeichnet `elements` (oberstes zuerst) in einen Puffer der Größe `size` und liefert
+    /// ARGB8888-Pixel zurück.
+    fn capture_scene(&mut self, _elements: &[NoctaElement<Self>], _size: (i32, i32), _scale: f64) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+impl SceneCapture for PixmanRenderer {
+    fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
+        let mut buf: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, size.into()).ok()?;
+        let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
+        {
+            let mut fb = self.bind(&mut buf).ok()?;
+            dt.render_output(self, &mut fb, 0, elements, clear_color()).ok()?;
+        }
+        let fb = self.bind(&mut buf).ok()?;
+        let mapping = self.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Argb8888).ok()?;
+        drop(fb);
+        self.map_texture(&mapping).ok().map(|b| b.to_vec())
+    }
+}
+
+/// GLES: Offscreen-Auslesen ist noch nicht umgesetzt/getestet → Glas zeigt das Hintergrundbild.
+impl SceneCapture for smithay::backend::renderer::gles::GlesRenderer {}
+
 /// Alle Elemente eines Ausgangs, oberstes zuerst.
+///
+/// Aufbau von unten nach oben: Hintergrund → je Fenster (Schatten, Glaskörper, Inhalt,
+/// Titelleiste, Ecken, Lichtkante, Popups) → obere Layer. Vor jedem Fenster wird die bis dahin
+/// aufgebaute Szene einmal offscreen gezeichnet; daraus entsteht sein Glas.
 pub fn output_elements<R>(renderer: &mut R, state: &Nocta, output: &Output) -> Vec<NoctaElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
+    R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
     let Some(out_geo) = state.space.output_geometry(output) else {
         return Vec::new();
     };
     let scale = output.current_scale().fractional_scale();
-    // Hintergrundbild für die Ausgangsgröße bereitstellen (einmalig erzeugt, dann gecacht).
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
     {
         let mut wp = state.wallpaper.borrow_mut();
@@ -43,9 +82,7 @@ where
         }
     }
     let wp_guard = state.wallpaper.borrow();
-    let wallpaper = wp_guard.as_ref().map(|(w, _)| w);
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
-    let mut out = Vec::new();
     use smithay::desktop::layer_map_for_output;
     use smithay::wayland::shell::wlr_layer::Layer;
     let layer_elems = |renderer: &mut R, layers: &[Layer]| -> Vec<NoctaElement<R>> {
@@ -61,47 +98,67 @@ where
         }
         v
     };
-    out.extend(layer_elems(renderer, &[Layer::Overlay, Layer::Top]));
-    // Space::elements() liefert von unten nach oben – wir brauchen oben zuerst.
-    let windows: Vec<_> = state.space.elements().cloned().collect();
-    for window in windows.iter().rev() {
+
+    // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
+    let mut acc: Vec<NoctaElement<R>> = layer_elems(renderer, &[Layer::Bottom, Layer::Background]);
+    if let Some((_, buf)) = wp_guard.as_ref() {
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), buf, None, None, None, Kind::Unspecified) {
+            Ok(e) => acc.push(NoctaElement::Memory(e)),
+            Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
+        }
+    }
+    for window in state.space.elements() {
         let Some(loc) = state.space.element_location(window) else {
             continue;
         };
         if !decorations::WindowData::get(window).placed.get() {
             continue; // noch nicht platziert (kein erster Buffer)
         }
-        let geo = window.geometry();
-        let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
         let Some(toplevel) = window.toplevel() else {
             continue;
         };
         let surface = toplevel.wl_surface();
+        let active = focused.as_ref() == Some(surface);
+        let geo = window.geometry();
 
+        if let Some(sh) = decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active) {
+            acc.insert(0, NoctaElement::Memory(sh));
+        }
+        // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
+        let captured = renderer.capture_scene(&acc, (phys.w, phys.h), scale);
+        let (above, below) = {
+            let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
+                (Some(p), _) => p,
+                (None, Some((w, _))) => &w.pixels,
+                (None, None) => &[],
+            };
+            if pixels.len() == (phys.w * phys.h * 4) as usize {
+                let scene = Scene { width: phys.w, height: phys.h, pixels };
+                decorations::glass_elements(renderer, window, loc, out_geo.loc, scale, active, &scene)
+            } else {
+                (Vec::new(), Vec::new())
+            }
+        };
+
+        let mut group: Vec<NoctaElement<R>> = Vec::new();
         // Popups liegen über ihrem Fenster.
         for (popup, popup_offset) in PopupManager::popups_for_surface(surface) {
             let offset = (loc + popup_offset - popup.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
-            out.extend(
+            group.extend(
                 render_elements_from_surface_tree(renderer, popup.wl_surface(), offset, Scale::from(scale), 1.0, Kind::Unspecified)
                     .into_iter()
                     .map(NoctaElement::Surface),
             );
         }
+        group.extend(above.into_iter().map(NoctaElement::Memory));
+        let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
-        out.extend(elems.into_iter().map(NoctaElement::Surface));
-        let active = focused.as_ref() == Some(surface);
-        let (above, below) = decorations::elements(renderer, window, loc, out_geo.loc, scale, active, wallpaper);
-        // Reihenfolge: Popups, Inhalt, Titelleiste, Schatten (oberstes zuerst).
-        out.extend(above.into_iter().map(NoctaElement::Memory));
-        out.extend(below.into_iter().map(NoctaElement::Memory));
+        group.extend(elems.into_iter().map(NoctaElement::Surface));
+        group.extend(below.into_iter().map(NoctaElement::Memory));
+        acc.splice(0..0, group);
     }
-    out.extend(layer_elems(renderer, &[Layer::Bottom, Layer::Background]));
-    if let Some((_, buf)) = wp_guard.as_ref() {
-        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), buf, None, None, None, Kind::Unspecified) {
-            Ok(e) => out.push(NoctaElement::Memory(e)),
-            Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
-        }
-    }
+    let mut out = layer_elems(renderer, &[Layer::Overlay, Layer::Top]);
+    out.extend(acc);
     out
 }
 
