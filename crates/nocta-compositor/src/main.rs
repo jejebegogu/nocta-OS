@@ -25,6 +25,7 @@ mod lock;
 mod render;
 mod screenshot;
 mod state;
+mod watchdog;
 use nocta_design::wallpaper;
 mod winit;
 

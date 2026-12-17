@@ -110,6 +110,7 @@ impl Nocta {
         handle.insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
             // SAFETY: das Display wird nicht freigegeben, solange die Quelle existiert.
             unsafe {
+                let _w = crate::watchdog::enter(crate::watchdog::Stage::Clients);
                 display.get_mut().dispatch_clients(state).expect("dispatch_clients");
             }
             Ok(PostAction::Continue)

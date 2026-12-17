@@ -66,6 +66,7 @@ fn fail(what: &str, e: impl std::fmt::Display) -> Box<dyn std::error::Error> {
 }
 
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
+    crate::watchdog::spawn();
     let (mut session, notifier) = LibSeatSession::new().map_err(|e| fail("libseat-Sitzung", e))?;
     let seat_name = session.seat();
 
@@ -165,6 +166,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         DrmEvent::VBlank(crtc) => {
             if let Backend::Drm(b) = &mut state.backend {
                 if let Some(s) = b.surfaces.iter_mut().find(|s| s.crtc == crtc) {
+                    let _w = crate::watchdog::enter(crate::watchdog::Stage::Vblank);
                     if let Err(e) = s.compositor.frame_submitted() {
                         tracing::warn!("frame_submitted: {e}");
                     }
@@ -181,7 +183,10 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
     libinput.udev_assign_seat(&seat_name).map_err(|_| "libinput: Sitz nicht zuweisbar")?;
     let input_backend = LibinputInputBackend::new(libinput.clone());
-    event_loop.handle().insert_source(input_backend, |event, _, state: &mut Nocta| state.process_input_event(event))?;
+    event_loop.handle().insert_source(input_backend, |event, _, state: &mut Nocta| {
+        let _w = crate::watchdog::enter(crate::watchdog::Stage::Input);
+        state.process_input_event(event)
+    })?;
 
     // Sitzungswechsel (VT): pausieren und beim Zurückkehren neu aktivieren
     event_loop.handle().insert_source(notifier, move |event, _, state: &mut Nocta| match event {
@@ -269,10 +274,18 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
                 }
             }
         }
-        elements.extend(render::output_elements(renderer, state, &s.output));
-        match s.compositor.render_frame(renderer, &elements, render::clear_color(), FrameFlags::DEFAULT) {
+        {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Elements);
+            elements.extend(render::output_elements(renderer, state, &s.output));
+        }
+        let rendered = {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::RenderFrame);
+            s.compositor.render_frame(renderer, &elements, render::clear_color(), FrameFlags::DEFAULT)
+        };
+        match rendered {
             Ok(result) => {
                 if !result.is_empty {
+                    let _w = crate::watchdog::enter(crate::watchdog::Stage::QueueFrame);
                     match s.compositor.queue_frame(()) {
                         Ok(()) => s.pending = true,
                         Err(e) => tracing::warn!("queue_frame: {e}"),
@@ -309,6 +322,7 @@ pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
     let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
         return Err("kein DRM-Backend".into());
     };
+    let _w = crate::watchdog::enter(crate::watchdog::Stage::Capture);
     let result = (|| {
         let output = b.surfaces.first().map(|s| s.output.clone()).ok_or("kein Bildschirm")?;
         let mode = output.current_mode().ok_or("kein Modus")?;

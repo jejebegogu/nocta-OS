@@ -84,7 +84,10 @@ where
     R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
-    let pixels = renderer.capture_snapshot(group, phys, scale)?;
+    let pixels = {
+        let _w = crate::watchdog::enter(crate::watchdog::Stage::Snapshot);
+        renderer.capture_snapshot(group, phys, scale)?
+    };
     let vr = decorations::visual_rect(window, loc);
     let og = out_geo.to_f64();
     let m = SNAPSHOT_MARGIN;
@@ -425,7 +428,10 @@ where
             }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
-        let captured = renderer.capture_scene(&acc, (phys.w, phys.h), scale);
+        let captured = {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
+            renderer.capture_scene(&acc, (phys.w, phys.h), scale)
+        };
         let (above, below) = {
             let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
                 (Some(p), _) => p,
@@ -524,7 +530,10 @@ where
                 .map(NoctaElement::Surface)
                 .collect();
             if decorations::wants_glass(l.namespace()) {
-                let captured = renderer.capture_scene(&acc, (phys.w, phys.h), scale);
+                let captured = {
+                    let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
+                    renderer.capture_scene(&acc, (phys.w, phys.h), scale)
+                };
                 let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
                     (Some(p), _) => p,
                     (None, Some((w, _))) => &w.pixels,

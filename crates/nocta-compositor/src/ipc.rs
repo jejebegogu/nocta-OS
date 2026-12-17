@@ -51,6 +51,7 @@ fn serve(stream: UnixStream, state: &mut Nocta) -> std::io::Result<()> {
 }
 
 pub fn handle(req: &Value, state: &mut Nocta) -> Value {
+    let _w = crate::watchdog::enter(crate::watchdog::Stage::Ipc);
     match req.get("cmd").and_then(Value::as_str) {
         Some("keymap") => match crate::keymap::current() {
             Some(l) => json!({"ok": true, "layout": l.layout, "variant": l.variant, "model": l.model, "options": l.options}),
