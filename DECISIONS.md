@@ -1,0 +1,83 @@
+# DECISIONS – Technische Entscheidungen
+
+Format: ID · Datum · Status · Entscheidung · Begründung · Alternativen.
+Eine Entscheidung wird nur durch eine neue, begründete Entscheidung ersetzt (nicht gelöscht).
+
+---
+
+## D-001 · 2026-12-17 · angenommen · Arbeitsname „Nocta“
+Das System heißt vorläufig **Nocta** (lat. *nox*, Nacht; passt zum Dark-Mode-Fokus).
+Komponenten: `nocta-compositor`, `nocta-shell`, `nocta-pe` usw.
+Vorläufig: vor einer Veröffentlichung Marken-/Namenskonflikte prüfen.
+
+## D-002 · 2026-12-17 · angenommen · Basis: Debian 13 „trixie“ (stable), später Debian 14
+- APT/DPKG/DEB sind nativ vorhanden (Pflichtanforderung).
+- Lange Supportzyklen (≈3 Jahre + LTS), große Paketauswahl, gute Hardwareunterstützung.
+- Keine Fremdmarke wie bei Ubuntu-Snap-Zwang; volle Kontrolle über Defaults.
+- Firmware über `non-free-firmware` (seit Debian 12 offiziell im Installer).
+- Kernel: Debian-Kernel, optional `trixie-backports` für neuere Hardware.
+Alternativen: Ubuntu LTS (Snap-Zwang, Canonical-Abhängigkeit), Arch (kein APT), Fedora (kein APT).
+
+## D-003 · 2026-12-17 · angenommen · Prozessorarchitektur: x86-64 zuerst, arm64 später
+x86-64 ist Pflicht für die Windows-Kompatibilität (x86-64-PE-Code läuft nur nativ ohne Emulator).
+arm64-Builds der Desktop-Umgebung sind möglich (Rust/Qt portabel), aber nicht Priorität.
+Mindestziel: x86-64-v2 (Debian-Default ist v1; wir bleiben kompatibel mit v1).
+
+## D-004 · 2026-12-17 · angenommen · Display-Protokoll: Wayland, Xwayland für X11-Apps
+X11 ist veraltet; Wayland ist Standard. Xwayland sichert Kompatibilität mit alten Linux-Apps.
+
+## D-005 · 2026-12-17 · angenommen · Compositor: eigener Compositor in Rust auf Basis von Smithay
+- Smithay ist eine *Bibliothek* (Protokolle, Backends, Renderer), keine Desktop-Umgebung →
+  erlaubt laut SPEC §3.
+- Rust: Speichersicherheit im kritischsten Prozess des Systems (Absturz = alles weg).
+- Eigene Fensterverwaltung, eigene Effekte (Blur, Rundungen, Schatten, Animationen) im
+  eigenen Renderpfad (GLES2 über Smithay, Pixman als Software-Fallback und für Tests).
+Alternativen: wlroots (C, gute Reife, aber C-Speichersicherheit), Mutter/KWin (verboten, da DE-Kern),
+Weston (Referenz-Compositor, schlecht erweiterbar).
+
+## D-006 · 2026-12-17 · angenommen · Shell-Oberflächen und System-Apps: Qt 6 / QML (C++)
+- Dock, Systemleiste, Launcher, Kontroll- und Benachrichtigungszentrum laufen als eigene
+  Wayland-Clients über `wlr-layer-shell` (Qt-Anbindung: LayerShellQt **als Bibliothek**,
+  nicht Plasma).
+- QML: GPU-beschleunigt, sehr gute Animationen, Hochwertiges Text-Rendering, ausgereifte
+  Barrierefreiheit (AT-SPI), lange gepflegt. Debian trixie liefert Qt 6.8 LTS.
+- Ein gemeinsames QML-Modul `Nocta.Design` setzt das Design-System um (siehe DESIGN.md).
+- Blur hinter Fenstern macht der **Compositor**, nicht die Apps (eigenes Protokoll
+  `nocta-surface-effects-v1`, später ggf. `ext-background-effect-v1`).
+Alternativen: GTK4/libadwaita (zieht GNOME-Designsprache), iced (jung, schwache A11y),
+Slint (keine Layer-Shell-Unterstützung upstream, kleineres Ökosystem).
+
+## D-007 · 2026-12-17 · angenommen · Windows-Kompatibilität: eigene Schicht „nocta-pe“ in Rust
+- **Kein Wine/Proton** (Pflichtvorgabe). Kein Code aus Wine wird kopiert oder portiert
+  (auch wegen LGPL und weil es die Vorgabe umgehen würde).
+- Ansatz: Userspace-PE-Loader (Mapping der Sektionen, Relokationen, Importauflösung, TLS),
+  eigene Implementierung von `kernel32`, `ntdll`, `msvcrt`/`ucrtbase` usw. als Rust-Funktionen
+  mit `extern "win64"`-ABI, später `user32`/`gdi32` → Wayland-Fenster.
+- Dokumentation: öffentliche Microsoft-Dokumentation (learn.microsoft.com), PE/COFF-Spezifikation.
+- Schrittweise: Konsolen-EXEs → einfache GUI-EXEs → Installer. Fortschritt in COMPATIBILITY.md.
+- Ehrliche Einschätzung: Vollständige Kompatibilität ist ein Jahrzehnte-Projekt; der
+  Fortschritt wird nur an real getesteten EXEs gemessen.
+
+## D-008 · 2026-12-17 · angenommen · WinGet: Manifest-Index nutzen, kein WinGet-Client
+WinGet ist im Kern ein öffentliches YAML-Manifest-Repository (`microsoft/winget-pkgs`) plus
+Client. Plan: Das Software-Center liest Manifeste, lädt Installer (URL + SHA256 aus dem Manifest)
+und führt sie über `nocta-pe` aus. Nutzbar erst, wenn `nocta-pe` Installer (MSI/NSIS/Inno)
+ausführen kann. Bis dahin: nur Recherche, kein Fake-UI.
+
+## D-009 · 2026-12-17 · angenommen · Dateisystem: Btrfs mit Snapshots (Standard), ext4 optional
+Btrfs-Snapshots vor jedem Update ermöglichen die geforderte Systemwiederherstellung
+(Rollback per Boot-Menü). ext4 bleibt im Installer wählbar.
+
+## D-010 · 2026-12-17 · angenommen · Lizenz: GPL-3.0-or-later für eigenen Code
+Kompatibel mit Smithay (MIT), Qt (LGPL/GPL), Debian. Schützt die eigene Arbeit vor proprietären Forks.
+Design-Assets (Icons, Wallpaper): CC BY-SA 4.0. Kann vom Auftraggeber geändert werden.
+
+## D-011 · 2026-12-17 · angenommen · Image-Build: mmdebstrap + eigene Skripte, Tests mit QEMU
+Reproduzierbar (`SOURCE_DATE_EPOCH`, fester Snapshot von snapshot.debian.org möglich),
+kein root-Zwang (`--mode=unshare`), keine Änderung am Host. Installer-Backend: Calamares
+(nur als Backend-Bibliothek/Module mit eigener QML-Oberfläche) – Entscheidung wird beim
+Installer-Meilenstein geprüft.
+
+## D-012 · 2026-12-17 · angenommen · Design-Tokens als einzige Quelle der Wahrheit
+`design/tokens.toml` → generiert Rust-Konstanten (Compositor) und QML-Singleton (Shell/Apps).
+So bleiben Farben, Radien, Schatten und Animationszeiten überall identisch.

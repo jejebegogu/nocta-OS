@@ -1,0 +1,13 @@
+[package]
+name = "nocta-pe"
+description = "Nocta Windows-Kompatibilitätsschicht: PE-Loader und eigene Windows-API-Implementierung (ohne Wine)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "nocta-run"
+path = "src/main.rs"

@@ -1,0 +1,108 @@
+# Nocta Design-Tokens – einzige Quelle der Wahrheit (D-012).
+# Wird von crates/nocta-design in Rust-Konstanten und ein QML-Singleton übersetzt.
+# Farben: "#RRGGBB" oder "#RRGGBBAA".
+
+[color]
+# Flächen (von hinten nach vorne)
+background        = "#0B0D12"   # Desktop-Grund hinter Wallpaper
+surface           = "#15181FD9" # Fenster-/Panel-Grund, 85 % deckend (+ Blur)
+surface-raised    = "#1D212BE6" # Menüs, Popover, Dialoge
+surface-sunken    = "#0F1117"   # Eingabefelder, Listen-Hintergrund
+overlay           = "#00000080" # Abdunklung hinter modalen Dialogen
+# Linien
+border            = "#FFFFFF14" # 8 % Weiß – Fensterkontur
+border-strong     = "#FFFFFF29"
+divider           = "#FFFFFF0F"
+# Text
+text-primary      = "#F2F4F8"
+text-secondary    = "#A9B0BE"
+text-tertiary     = "#6E7685"
+text-disabled     = "#4A505C"
+text-on-accent    = "#FFFFFF"
+# Akzent (anpassbar durch Nutzer; Standard: „Nocta-Indigo“)
+accent            = "#7C8CFF"
+accent-hover      = "#929FFF"
+accent-pressed    = "#6573E6"
+accent-subtle     = "#7C8CFF29"
+# Status
+success           = "#4CC38A"
+warning           = "#F2B84B"
+danger            = "#F06A6A"
+info              = "#5AB4F0"
+# Interaktionszustände (Overlay auf Flächen)
+state-hover       = "#FFFFFF0D"
+state-pressed     = "#FFFFFF1A"
+state-selected    = "#7C8CFF33"
+focus-ring        = "#7C8CFFB3"
+
+[radius]
+xs = 4
+sm = 6
+md = 10   # Buttons, Eingabefelder
+lg = 14   # Fenster, Karten
+xl = 20   # Dock, Kontrollzentrum
+full = 9999
+
+[spacing]   # 4-px-Raster
+xxs = 2
+xs  = 4
+sm  = 8
+md  = 12
+lg  = 16
+xl  = 24
+xxl = 32
+xxxl = 48
+
+[typography]
+family        = "Inter"
+family-mono   = "JetBrains Mono"
+size-caption  = 11
+size-body     = 13
+size-body-lg  = 15
+size-title    = 17
+size-headline = 22
+size-display  = 32
+weight-regular  = 400
+weight-medium   = 500
+weight-semibold = 600
+line-height     = 1.4
+
+[shadow]
+# offset-y, blur, Farbe
+window-active   = { y = 16, blur = 48, color = "#00000099" }
+window-inactive = { y = 8,  blur = 28, color = "#00000066" }
+popover         = { y = 8,  blur = 24, color = "#00000080" }
+
+[blur]
+radius-window  = 24
+radius-panel   = 32
+passes         = 3   # Dual-Kawase-Durchläufe
+saturation     = 1.2
+
+[motion]     # Millisekunden
+instant  = 80
+fast     = 150
+normal   = 220
+slow     = 320
+# Kurven als kubische Bézier (x1, y1, x2, y2)
+ease-standard   = [0.2, 0.0, 0.0, 1.0]
+ease-decelerate = [0.0, 0.0, 0.0, 1.0]
+ease-accelerate = [0.3, 0.0, 1.0, 1.0]
+# Federn für Fensteröffnen/Minimieren
+spring-stiffness = 380.0
+spring-damping   = 32.0
+
+[window]
+titlebar-height = 38
+border-width    = 1
+control-size    = 13   # Fenster-Knöpfe (Kreise), rechts angeordnet
+resize-margin   = 6
+
+[dock]
+icon-size   = 48
+padding     = 8
+margin      = 10   # Abstand zum Bildschirmrand
+magnify     = 1.0  # 1.0 = aus (Standard), bis 1.6
+
+[panel]
+height = 30

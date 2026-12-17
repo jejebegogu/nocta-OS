@@ -1,0 +1,48 @@
+# ROADMAP – Phasen und Meilensteine
+
+Jeder Meilenstein ist erst „fertig“, wenn seine Abnahmekriterien nachweislich (Test, VM-Lauf)
+erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
+
+## M0 – Fundament (Dez 2026 bis Jan 2027)
+- [x] Pflichtdokumentation angelegt
+- [x] Grundsatzentscheidungen (DECISIONS.md D-001 … D-012)
+- [x] Design-Tokens + Generator (Rust/QML)
+- [ ] CI auf GitHub Actions (Build + Tests)
+**Abnahme:** `cargo test --workspace` grün, Doku vollständig.
+
+## M1 – Compositor-Kern (bis ca. Q2 2027)
+- [x] Smithay-Grundgerüst, xdg-shell, headless-Backend mit Pixman
+- [x] Automatisierter Test: echter Wayland-Client verbindet sich, Fenster wird gerendert
+- [ ] winit-Backend (Entwicklung im Fenster) und udev/DRM-Backend (echte Hardware)
+- [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
+- [ ] Floating-Fensterverwaltung: Verschieben, Größe ändern, Maximieren, Snapping
+- [ ] Server-Side-Decorations im Nocta-Design
+- [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)
+- [ ] Xwayland
+**Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.
+
+## M2 – Effekte und Performance (Q2 bis Q3 2027)
+Abgerundete Ecken, Schatten, Dual-Kawase-Blur, Animationen, Damage-Tracking, Frame-Pacing,
+Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
+
+## M3 – Shell (Q3 2027 bis Q1 2028)
+Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigungszentrum,
+Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
+
+## M4 – System-Apps (2028)
+Einstellungen → Terminal → Dateimanager → Software-Center (PackageKit/APT) →
+Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
+
+## M5 – Image, Installer, Alpha (parallel ab 2027, Alpha Ende 2027)
+mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alpha.
+
+## W – Windows-Kompatibilität `nocta-pe` (fortlaufend, Forschungstrack)
+- [x] W1: PE32+-Parser (Header, Sektionen, Importe, Relokationen)
+- [x] W2: Loader + minimale kernel32/msvcrt → einfache Konsolen-EXE (mingw) läuft
+- [ ] W3: TEB/PEB über GS, TLS-Callbacks, MSVC-CRT-Start (ucrtbase/vcruntime)
+- [ ] W4: Dateisystem-API, Umgebungsvariablen, Prozesse, Threads, Synchronisation
+- [ ] W5: SEH/Unwinding (`.pdata`), C++-Exceptions
+- [ ] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife
+- [ ] W7: Registry, Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)
+- [ ] W8: WinGet-Manifeste im Software-Center
+**Erfolgsmessung:** nur über real getestete EXEs in COMPATIBILITY.md.
