@@ -21,9 +21,20 @@ Window {
         { name: "Ton", glyph: "sound" },
         { name: "Anzeige", glyph: "display" },
         { name: "Mitteilungen", glyph: "bell" },
-        { name: "Energie", glyph: "battery" },
+        { name: "Energie", glyph: "battery", groups: ["Energie"] },
+        { name: "System", glyph: "gear", groups: ["System", "Sitzung"] },
+        { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Über dieses System", glyph: "info" }
     ]
+    readonly property int aboutPage: pages.length - 1
+    // Gruppen, die keiner Seite zugeordnet sind, landen unter „Leistung“ (nichts geht verloren,
+    // wenn nocta-sysconf neue Gruppen bekommt).
+    readonly property var extraGroups: {
+        const known = [].concat(...pages.map(p => p.groups || []));
+        const out = [];
+        for (const s of sysconf.settings) if (known.indexOf(s.group) < 0 && out.indexOf(s.group) < 0) out.push(s.group);
+        return out;
+    }
 
     function gb(b) { return b === undefined || b === null ? "–" : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1).replace(".", ",") + " GB" }
     function pct(v) { return Math.round(v * 100) + " %" }
@@ -84,7 +95,7 @@ Window {
         }
 
         // Inhalt
-        Flickable {
+        Flickable { id: flick
             Layout.fillWidth: true; Layout.fillHeight: true
             contentHeight: content.implicitHeight + 2 * Theme.spacingXl
             clip: true
@@ -174,8 +185,25 @@ Window {
                     }
                 }
 
+                // Technische Einstellungen aus nocta-sysconf (D-020), nach Gruppen
+                Text {
+                    visible: !!win.pages[win.page].groups && !sysconf.available
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: "nocta-sysconf ist nicht erreichbar – Systemeinstellungen können nicht angezeigt werden."
+                    color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                }
+                Repeater {
+                    model: win.pages[win.page].groups || []
+                    delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                }
+                Repeater {
+                    model: win.page === 6 ? win.extraGroups : []
+                    delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                }
+
                 // Energie
                 NGroup {
+                    title: "Akku"
                     visible: win.page === 4
                     NRow {
                         title: "Akku"; divider: false
@@ -191,7 +219,7 @@ Window {
 
                 // Über dieses System
                 ColumnLayout {
-                    visible: win.page === 5
+                    visible: win.page === win.aboutPage
                     Layout.fillWidth: true
                     spacing: Theme.spacingLg
                     Rectangle { // Kopfkarte mit großem Namen

@@ -103,7 +103,10 @@ abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab 
 
 ## KI-APPS-001 · Einstellungen: erster Umfang
 WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
-Seiten für Bildschirmauflösung, Tastatur, Benutzer, Datum/Zeit, Hintergrund. Zustand wird alle
+Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte
+(Energie, Hostname, Zeitzone, NTP, Swappiness, Journal) kommen aus nocta-sysconf; jede Änderung
+fragt über pkexec nach dem Administrator-Passwort – ohne Polkit-Agent in der Sitzung (KI-IMG-004)
+schlägt das mit „Keine Berechtigung“ fehl. Zustand wird alle
 2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
@@ -116,3 +119,9 @@ kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Ta
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
 GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der Priorität. Prozesse
 anderer Benutzer kann sie nicht beenden (keine Rechteerhöhung über polkit).
+
+## KI-COMP-010 · Fenster-Animationen: Lücken
+Schließen ist nicht animiert (die Fläche ist beim Zerstören schon weg; bräuchte ein Standbild vor
+dem Unmap). Der Genie-Effekt braucht einen Renderer mit Offscreen-Ziel (GLES, Pixman); sonst fällt
+er auf einfaches Schrumpfen zurück. Bei mehreren Ausgängen entsteht das Standbild nur auf dem
+ersten, der das Fenster zeichnet.

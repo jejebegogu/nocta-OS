@@ -5,3 +5,6 @@ NSlider 1.0 NSlider.qml
 NGroup 1.0 NGroup.qml
 NRow 1.0 NRow.qml
 NGlyph 1.0 NGlyph.qml
+NSelect 1.0 NSelect.qml
+NStepper 1.0 NStepper.qml
+NTextField 1.0 NTextField.qml

@@ -50,6 +50,14 @@ Canvas {
             c.moveTo(4.5, 5); c.lineTo(5.5, 15.5); c.lineTo(12.5, 15.5); c.lineTo(13.5, 5); c.stroke(); break;
         case "drive": c.rect(2.5, 6.5, 13, 6); c.stroke(); c.beginPath(); c.arc(12.5, 9.5, 0.9, 0, Math.PI * 2); c.fill(); break;
         case "plus": c.moveTo(9, 4); c.lineTo(9, 14); c.moveTo(4, 9); c.lineTo(14, 9); c.stroke(); break;
+        case "gear":
+            c.arc(9, 9, 2.6, 0, Math.PI * 2); c.stroke(); c.beginPath();
+            for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.moveTo(9 + Math.cos(a) * 4.8, 9 + Math.sin(a) * 4.8); c.lineTo(9 + Math.cos(a) * 7.2, 9 + Math.sin(a) * 7.2); }
+            c.stroke(); c.beginPath(); c.arc(9, 9, 5, 0, Math.PI * 2); c.stroke(); break;
+        case "chip":
+            c.rect(5, 5, 8, 8); c.stroke(); c.beginPath();
+            for (let i = 0; i < 3; i++) { const p = 6.8 + i * 2.2; c.moveTo(p, 2.5); c.lineTo(p, 5); c.moveTo(p, 13); c.lineTo(p, 15.5); c.moveTo(2.5, p); c.lineTo(5, p); c.moveTo(13, p); c.lineTo(15.5, p); }
+            c.stroke(); break;
         case "info":
             c.arc(9, 9, 7, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(9, 8); c.lineTo(9, 12.5); c.stroke();
             c.beginPath(); c.arc(9, 5.5, 0.9, 0, Math.PI * 2); c.fill(); break;

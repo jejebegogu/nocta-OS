@@ -1,6 +1,7 @@
 // nocta-settings: Systemeinstellungen (Qt 6 / QML, D-006). Fenster mit transparentem Grund,
 // das Glas zeichnet der Compositor.
 #include "ctl.h"
+#include "sysconf.h"
 #include <QDir>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -17,6 +18,9 @@ int main(int argc, char *argv[]) {
     Ctl ctl;
     ctl.refresh();
     engine.rootContext()->setContextProperty("ctl", &ctl);
+    SysConf sysconf;
+    sysconf.refresh();
+    engine.rootContext()->setContextProperty("sysconf", &sysconf);
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();
