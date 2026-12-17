@@ -41,6 +41,13 @@ pub fn ease(c: [f32; 4], x: f32) -> f32 {
     bez(y1, y2, t)
 }
 
+/// Zeitlupe für Aufnahmen und Fehlersuche: NOCTA_ANIM_SLOW=6 macht alle Animationen der
+/// Shell-Clients sechsmal langsamer (der Compositor liest dieselbe Variable).
+pub fn slowdown() -> f32 {
+    static F: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("NOCTA_ANIM_SLOW").ok().and_then(|v| v.parse().ok()).filter(|f: &f32| *f >= 1.0).unwrap_or(1.0))
+}
+
 /// Eine laufende Animation von `from` nach `to`.
 #[derive(Clone, Copy, Debug)]
 pub struct Anim {
@@ -53,7 +60,8 @@ pub struct Anim {
 
 impl Anim {
     pub fn new(from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
-        Anim { from, to, start: Instant::now(), dur: Duration::from_millis(ms as u64), curve }
+        let dur = Duration::from_secs_f32(ms as f32 / 1000.0 * slowdown());
+        Anim { from, to, start: Instant::now(), dur, curve }
     }
     /// Fester Wert (keine Bewegung)
     pub fn still(v: f32) -> Self {

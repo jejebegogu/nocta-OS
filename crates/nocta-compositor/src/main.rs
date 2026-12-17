@@ -22,6 +22,7 @@ mod ipc;
 mod keymap;
 mod layers;
 mod lock;
+mod pointer_fx;
 mod render;
 mod screenshot;
 mod state;

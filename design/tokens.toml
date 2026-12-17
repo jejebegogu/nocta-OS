@@ -143,3 +143,12 @@ magnify     = 1.0  # 1.0 = aus (Standard), bis 1.6
 
 [panel]
 height = 30
+
+[pointer]   # Mauszeiger finden (Schütteln, Strg-Wassertropfen)
+shake-scale     = 3.2    # so groß wird der Zeiger beim Schütteln
+shake-grow      = 260    # ms bis zur vollen Größe (ease-spring)
+shake-shrink    = 420    # ms zurück auf normal (ease-standard)
+shake-hold      = 380    # ms ohne Schütteln, bevor er wieder schrumpft
+ripple-duration = 1500   # ms für Tropfen und alle Wellen
+ripple-radius   = 140    # logische Pixel, so weit laufen die Wellen
+ripple-rings    = 3

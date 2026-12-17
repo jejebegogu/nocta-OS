@@ -42,6 +42,8 @@ pub struct Nocta {
     pub backend: Backend,
     /// Muss neu gezeichnet werden?
     pub needs_redraw: bool,
+    /// Zeiger finden: Schütteln und Strg-Tropfen (pointer_fx.rs)
+    pub pointer_fx: crate::pointer_fx::PointerFx,
     /// Zähler für die Kaskadenplatzierung neuer Fenster.
     pub cascade: i32,
     /// Zeigerposition (für Backends ohne Host-Cursor und relative Mausbewegung).
@@ -125,6 +127,7 @@ impl Nocta {
             popups: PopupManager::default(),
             backend: Backend::None,
             needs_redraw: true,
+            pointer_fx: Default::default(),
             cascade: 0,
             pointer_location: Default::default(),
             minimized: Vec::new(),
@@ -306,6 +309,9 @@ impl Nocta {
     /// Nach jedem Bild: fertige Animationen abräumen; solange etwas läuft, weiter zeichnen.
     pub fn tick_animations(&mut self) {
         let now = std::time::Instant::now();
+        if self.pointer_fx.tick() {
+            self.needs_redraw = true;
+        }
         // Schließen, das kein Bild abbekommen hat (z. B. auf keinem Ausgang sichtbar): jetzt senden
         for w in self.space.elements() {
             let d = crate::decorations::WindowData::get(w);

@@ -2,6 +2,7 @@
 //!
 //! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`, `{"cmd":"backend"}`,
 //! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"restore"}` (zuletzt minimiertes Fenster),
+//! `{"cmd":"pointer_fx"}` (Zeiger finden lesen; mit `"shake"`/`"ripple"`: setzen),
 //! `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -57,6 +58,23 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             Some(l) => json!({"ok": true, "layout": l.layout, "variant": l.variant, "model": l.model, "options": l.options}),
             None => json!({"ok": true, "layout": null}),
         },
+        Some("pointer_fx") => {
+            // Ohne Felder: lesen; mit "shake"/"ripple" (bool): setzen und speichern
+            let mut c = state.pointer_fx.config;
+            let shake = req.get("shake").and_then(Value::as_bool);
+            let ripple = req.get("ripple").and_then(Value::as_bool);
+            let mut err = None;
+            if shake.is_some() || ripple.is_some() {
+                c.shake = shake.unwrap_or(c.shake);
+                c.ripple = ripple.unwrap_or(c.ripple);
+                err = state.pointer_fx.set_config(c).err();
+            }
+            match err {
+                None => json!({"ok": true, "shake": c.shake, "ripple": c.ripple,
+                    "ripples": state.pointer_fx.ripple_count(), "cursor_scale": state.pointer_fx.cursor_scale()}),
+                Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
+            }
+        }
         Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
         Some("windows") => {
             let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());

@@ -217,6 +217,23 @@ Window {
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
 
+                // Zeiger finden (Compositor, pointer_fx)
+                NGroup {
+                    title: "Mauszeiger"
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Zum Finden schütteln"
+                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Schnelles Hin- und Herbewegen macht den Zeiger kurz groß."
+                        NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.shake; onToggled: ctl.set("shake_to_find", checked ? "on" : "off") }
+                    }
+                    NRow {
+                        title: "Strg zeigt den Zeiger"; divider: false
+                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen."
+                        NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.ripple; onToggled: ctl.set("ctrl_ripple", checked ? "on" : "off") }
+                    }
+                }
+
                 // Updates (nocta-update-check in der Sitzung, Einstellung pro Benutzer)
                 NGroup {
                     title: "Updates"

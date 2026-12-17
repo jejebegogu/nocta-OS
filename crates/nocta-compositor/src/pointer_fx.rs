@@ -1,0 +1,503 @@
+//! Mauszeiger finden (KI-COMP-012): Schütteln vergrößert den Zeiger kurz, ein kurzes Tippen
+//! auf Strg lässt an seiner Stelle einen Wassertropfen fallen, von dem Wellen ausgehen.
+//!
+//! Beides ist pro Benutzer abschaltbar: `~/.config/nocta/pointer` (Zeilen `shake=on|off`,
+//! `ripple=on|off`), zur Laufzeit über die IPC `pointer_fx` (Einstellungen → Eingabe & Geräte
+//! über nocta-ctl). Maße und Zeiten stehen in `[pointer]` der Design-Tokens.
+//!
+//! Gezeichnet wird alles hier: im DRM-Backend der Zeiger selbst (eingebauter Pfeil, skaliert),
+//! in allen Backends die Wellen. Headless zeichnet den Zeiger nur mit `NOCTA_HEADLESS_CURSOR=1`
+//! (Aufnahmen), damit Pixeltests nicht davon abhängen, wo der Zeiger gerade steht.
+
+use crate::render::NoctaElement;
+use crate::state::Nocta;
+use nocta_design::motion::{ease, slowdown, Anim};
+use nocta_design::tokens;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::{ImportAll, ImportMem};
+use smithay::output::Output;
+use smithay::utils::{Logical, Point, Transform};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
+
+/// Fenster, in dem Richtungswechsel und Weg gezählt werden
+const WINDOW: Duration = Duration::from_millis(700);
+/// So viele Richtungswechsel im Fenster gelten als Schütteln …
+const MIN_REVERSALS: usize = 4;
+/// … wenn dabei mindestens so viel Weg (logische Pixel) zurückgelegt wurde
+const MIN_PATH: f64 = 700.0;
+/// Kürzere Hin- oder Herbewegungen zählen nicht als Richtungswechsel (Zittern)
+const MIN_SEGMENT: f64 = 28.0;
+/// Strg länger gehalten (oder mit anderer Taste/Klick kombiniert) ist kein Tippen
+const MAX_TAP: Duration = Duration::from_millis(450);
+
+/// xkb-Keycodes (evdev + 8) von Strg links/rechts
+const CTRL_KEYS: [u32; 2] = [37, 105];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub shake: bool,
+    pub ripple: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { shake: true, ripple: true }
+    }
+}
+
+fn config_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("nocta").join("pointer"))
+}
+
+pub fn parse(text: &str) -> Config {
+    let mut c = Config::default();
+    for line in text.lines() {
+        match line.split_once('=').map(|(k, v)| (k.trim(), v)) {
+            Some(("shake", v)) => c.shake = v.trim() != "off",
+            Some(("ripple", v)) => c.ripple = v.trim() != "off",
+            _ => {}
+        }
+    }
+    c
+}
+
+fn load() -> Config {
+    config_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
+}
+
+fn save(c: &Config) -> std::io::Result<()> {
+    let Some(p) = config_path() else { return Ok(()) };
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let on = |b: bool| if b { "on" } else { "off" };
+    std::fs::write(p, format!("shake={}\nripple={}\n", on(c.shake), on(c.ripple)))
+}
+
+/// Erkennt Schütteln aus der Folge von Zeigerpositionen.
+#[derive(Default)]
+struct ShakeDetector {
+    last: Option<(Instant, Point<f64, Logical>)>,
+    dir: [i8; 2],
+    seg: [f64; 2],
+    reversals: VecDeque<Instant>,
+    path: VecDeque<(Instant, f64)>,
+}
+
+impl ShakeDetector {
+    /// Neue Position; true, solange geschüttelt wird.
+    fn feed(&mut self, now: Instant, pos: Point<f64, Logical>) -> bool {
+        let Some((t0, p0)) = self.last.replace((now, pos)) else {
+            return false;
+        };
+        if now.duration_since(t0) > Duration::from_millis(250) {
+            // Pause: neu anfangen
+            *self = ShakeDetector { last: Some((now, pos)), ..Default::default() };
+            return false;
+        }
+        let d = [pos.x - p0.x, pos.y - p0.y];
+        for a in 0..2 {
+            if d[a].abs() < 0.5 {
+                continue;
+            }
+            let s = d[a].signum() as i8;
+            if s != self.dir[a] {
+                if self.dir[a] != 0 && self.seg[a] >= MIN_SEGMENT {
+                    self.reversals.push_back(now);
+                }
+                self.dir[a] = s;
+                self.seg[a] = 0.0;
+            }
+            self.seg[a] += d[a].abs();
+        }
+        self.path.push_back((now, d[0].hypot(d[1])));
+        while self.reversals.front().is_some_and(|t| now.duration_since(*t) > WINDOW) {
+            self.reversals.pop_front();
+        }
+        while self.path.front().is_some_and(|(t, _)| now.duration_since(*t) > WINDOW) {
+            self.path.pop_front();
+        }
+        self.reversals.len() >= MIN_REVERSALS && self.path.iter().map(|(_, l)| l).sum::<f64>() >= MIN_PATH
+    }
+}
+
+pub struct PointerFx {
+    pub config: Config,
+    shake: ShakeDetector,
+    shake_until: Option<Instant>,
+    /// Vergrößerung des Zeigers (1 = normal)
+    size: Anim,
+    ctrl_down: Option<Instant>,
+    other_keys: u32,
+    /// Laufende Tropfen: Startzeit und Ort (global, logisch)
+    ripples: Vec<(Instant, Point<f64, Logical>)>,
+    cursor_buf: RefCell<Option<(i32, MemoryRenderBuffer)>>,
+    /// Puffer der Wellen dieses Bildes (müssen leben, bis gezeichnet ist)
+    ripple_bufs: RefCell<Vec<MemoryRenderBuffer>>,
+}
+
+impl Default for PointerFx {
+    fn default() -> Self {
+        PointerFx {
+            config: load(),
+            shake: ShakeDetector::default(),
+            shake_until: None,
+            size: Anim::still(1.0),
+            ctrl_down: None,
+            other_keys: 0,
+            ripples: Vec::new(),
+            cursor_buf: RefCell::new(None),
+            ripple_bufs: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl PointerFx {
+    pub fn set_config(&mut self, c: Config) -> Result<(), String> {
+        self.config = c;
+        if !c.shake {
+            self.shake_until = None;
+            self.size = Anim::still(1.0);
+        }
+        if !c.ripple {
+            self.ripples.clear();
+        }
+        save(&c).map_err(|e| format!("Zeiger-Einstellungen nicht gespeichert: {e}"))
+    }
+
+    pub fn motion(&mut self, pos: Point<f64, Logical>) {
+        if !self.config.shake {
+            return;
+        }
+        let now = Instant::now();
+        if self.shake.feed(now, pos) {
+            let t = &tokens().pointer;
+            self.shake_until = Some(now + Duration::from_secs_f32(t.shake_hold as f32 / 1000.0 * slowdown()));
+            self.size.retarget(t.shake_scale, t.shake_grow, tokens().motion.ease_spring);
+        }
+    }
+
+    /// Jede Taste (xkb-Keycode); true, wenn ein Tropfen ausgelöst wurde.
+    pub fn key(&mut self, code: u32, pressed: bool, pointer: Point<f64, Logical>) -> bool {
+        let now = Instant::now();
+        if CTRL_KEYS.contains(&code) {
+            if pressed {
+                self.ctrl_down = (self.other_keys == 0).then_some(now);
+            } else if let Some(t) = self.ctrl_down.take() {
+                if self.config.ripple && now.duration_since(t) <= MAX_TAP {
+                    self.ripples.push((now, pointer));
+                    return true;
+                }
+            }
+        } else if pressed {
+            self.other_keys += 1;
+            self.ctrl_down = None;
+        } else {
+            self.other_keys = self.other_keys.saturating_sub(1);
+        }
+        false
+    }
+
+    /// Klick oder Scrollen: Strg gehört dann zu einer Kombination
+    pub fn cancel_tap(&mut self) {
+        self.ctrl_down = None;
+    }
+
+    fn ripple_dur() -> Duration {
+        Duration::from_secs_f32(tokens().pointer.ripple_duration as f32 / 1000.0 * slowdown())
+    }
+
+    /// Nach jedem Bild: abgelaufene Wirkungen abräumen; true, solange etwas läuft.
+    pub fn tick(&mut self) -> bool {
+        let now = Instant::now();
+        if self.shake_until.is_some_and(|t| now >= t) {
+            self.shake_until = None;
+            let t = &tokens().pointer;
+            self.size.retarget(1.0, t.shake_shrink, tokens().motion.ease_standard);
+        }
+        let dur = Self::ripple_dur();
+        self.ripples.retain(|(t, _)| now.duration_since(*t) < dur);
+        !self.size.done() || self.shake_until.is_some() || !self.ripples.is_empty()
+    }
+
+    pub fn cursor_scale(&self) -> f32 {
+        self.size.value().max(1.0)
+    }
+
+    pub fn ripple_count(&self) -> usize {
+        self.ripples.len()
+    }
+}
+
+/// Zeiger zeichnen? (DRM immer; headless nur für Aufnahmen)
+pub fn headless_cursor() -> bool {
+    static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var_os("NOCTA_HEADLESS_CURSOR").is_some_and(|v| v == "1"))
+}
+
+/// Zeiger und Wellen für einen Ausgang, vorderstes zuerst (vor die Szene setzen).
+pub fn elements<R>(renderer: &mut R, state: &Nocta, output: &Output, with_cursor: bool) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let mut out = Vec::new();
+    let Some(geo) = state.space.output_geometry(output) else {
+        return out;
+    };
+    let fx = &state.pointer_fx;
+    let scale = output.current_scale().fractional_scale();
+    let origin = geo.loc.to_f64();
+
+    if with_cursor && geo.to_f64().contains(state.pointer_location) {
+        let k = scale as f32 * fx.cursor_scale();
+        // Auf Sechzehntel gerundet: während des Wachsens neu rastern, sonst Puffer behalten
+        let key = (k * 16.0).round() as i32;
+        let mut cache = fx.cursor_buf.borrow_mut();
+        if cache.as_ref().is_none_or(|(c, _)| *c != key) {
+            let img = crate::cursor::arrow_sized(key as f32 / 16.0);
+            *cache = Some((key, MemoryRenderBuffer::from_slice(&img.pixels, Fourcc::Argb8888, img.size, 1, Transform::Normal, None)));
+        }
+        let kk = key as f64 / 16.0;
+        let hot = crate::cursor::HOTSPOT;
+        let p = state.pointer_location - origin;
+        let loc = (p.x * scale - hot.0 as f64 * kk, p.y * scale - hot.1 as f64 * kk);
+        if let Some((_, buf)) = cache.as_ref() {
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, None, None, None, Kind::Cursor) {
+                out.push(NoctaElement::Memory(e));
+            }
+        }
+    }
+
+    let mut bufs = fx.ripple_bufs.borrow_mut();
+    bufs.clear();
+    if fx.ripples.is_empty() || state.is_locked() {
+        return out;
+    }
+    let now = Instant::now();
+    let dur = PointerFx::ripple_dur().as_secs_f32();
+    let t = &tokens().pointer;
+    let reach = t.ripple_radius as f64 + 70.0; // Spritzer und Tropfen ragen etwas weiter
+    for (start, pos) in &fx.ripples {
+        if !geo.to_f64().contains(*pos) && (pos.x < origin.x - reach || pos.y < origin.y - reach) {
+            continue;
+        }
+        let progress = now.duration_since(*start).as_secs_f32() / dur;
+        let Some((pm, half)) = draw_ripple(progress, scale as f32) else { continue };
+        let buf = MemoryRenderBuffer::from_slice(
+            &crate::chrome::to_argb8888(&pm),
+            Fourcc::Argb8888,
+            (pm.width() as i32, pm.height() as i32),
+            1,
+            Transform::Normal,
+            None,
+        );
+        let p = *pos - origin;
+        let loc = (p.x * scale - half as f64, p.y * scale - half as f64);
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &buf, None, None, None, Kind::Unspecified) {
+            out.push(NoctaElement::Memory(e));
+        }
+        bufs.push(buf);
+    }
+    out
+}
+
+/// Ein Bild des Tropfens bei Fortschritt `t` ∈ [0,1] in Gerätepixeln (`s` = Skalierung).
+/// Liefert das Bild und den Abstand seiner Mitte vom Rand (die Mitte liegt am Zeiger).
+///
+/// Ablauf: Tropfen fällt (0–16 %), schlägt mit kleinen Spritzern auf (16–30 %), danach
+/// laufen `ripple-rings` Wellen versetzt nach außen und verblassen. Jede Welle hat einen hellen
+/// Kamm, eine Akzentfarbe und ein dunkles Tal außen – dadurch wirkt sie räumlich.
+pub fn draw_ripple(t: f32, s: f32) -> Option<(Pixmap, u32)> {
+    if !(0.0..1.0).contains(&t) {
+        return None;
+    }
+    let tk = tokens();
+    let r_max = tk.pointer.ripple_radius as f32 * s;
+    let rings = tk.pointer.ripple_rings.max(1) as f32;
+    let half = (r_max + 60.0 * s).ceil() as u32;
+    let mut pm = Pixmap::new(half * 2, half * 2)?;
+    let c = half as f32;
+    let accent = tk.colors.get("accent").copied().unwrap_or(nocta_design::Color { r: 94, g: 232, b: 210, a: 255 });
+    let rgba = |r: u8, g: u8, b: u8, a: f32| {
+        let mut p = Paint::default();
+        p.anti_alias = true;
+        p.set_color(Color::from_rgba8(r, g, b, (a.clamp(0.0, 1.0) * 255.0) as u8));
+        p
+    };
+    let circle = |r: f32| PathBuilder::from_circle(c, c, r.max(0.1));
+    let decel = tk.motion.ease_decelerate;
+
+    const FALL: f32 = 0.16;
+    const SPLASH: f32 = 0.14;
+    const STAGGER: f32 = 0.13;
+
+    // Wellen (zuerst, Tropfen und Spritzer liegen darüber)
+    let life = 1.0 - FALL - STAGGER * (rings - 1.0);
+    for i in 0..rings as usize {
+        let p = (t - FALL - STAGGER * i as f32) / life;
+        if !(0.0..1.0).contains(&p) {
+            continue;
+        }
+        let r = (6.0 * s + (r_max - 6.0 * s) * ease(decel, p)) * (1.0 - 0.16 * i as f32);
+        let a = (1.0 - p).powf(1.1) * (1.0 - 0.18 * i as f32);
+        let w = (3.8 - 2.0 * p) * s;
+        if i == 0 {
+            // Wasseroberfläche innerhalb der ersten Welle leicht aufgehellt
+            if let Some(path) = circle(r) {
+                pm.fill_path(&path, &rgba(accent.r, accent.g, accent.b, 0.10 * a), FillRule::Winding, Default::default(), None);
+            }
+        }
+        let mut stroke = Stroke { width: w * 1.4, ..Default::default() };
+        // Tal (außen, dunkel)
+        if let Some(path) = circle(r + w * 1.3) {
+            pm.stroke_path(&path, &rgba(4, 12, 16, 0.34 * a), &stroke, Default::default(), None);
+        }
+        // Akzentfarbe (Wellenflanke)
+        stroke.width = w * 1.2;
+        if let Some(path) = circle(r - w * 0.9) {
+            pm.stroke_path(&path, &rgba(accent.r, accent.g, accent.b, 0.62 * a), &stroke, Default::default(), None);
+        }
+        // Kamm (hell)
+        stroke.width = w * 0.8;
+        if let Some(path) = circle(r) {
+            pm.stroke_path(&path, &rgba(255, 255, 255, 0.95 * a), &stroke, Default::default(), None);
+        }
+    }
+
+    if t < FALL {
+        // Fallender Tropfen: von oben beschleunigt auf den Punkt, rund mit Spitze oben
+        let u = t / FALL;
+        let y = c - (1.0 - u * u) * 64.0 * s;
+        let rr = 7.0 * s;
+        let mut pb = PathBuilder::new();
+        pb.move_to(c, y - rr * 2.6);
+        pb.quad_to(c + rr * 0.35, y - rr * 1.2, c + rr, y);
+        pb.cubic_to(c + rr, y + rr * 1.35, c - rr, y + rr * 1.35, c - rr, y);
+        pb.quad_to(c - rr * 0.35, y - rr * 1.2, c, y - rr * 2.6);
+        pb.close();
+        if let Some(path) = pb.finish() {
+            let a = (u * 3.0).min(1.0);
+            pm.fill_path(&path, &rgba(accent.r, accent.g, accent.b, 0.9 * a), FillRule::Winding, Default::default(), None);
+            let stroke = Stroke { width: 1.2 * s, ..Default::default() };
+            pm.stroke_path(&path, &rgba(255, 255, 255, 0.9 * a), &stroke, Default::default(), None);
+        }
+        // Glanzpunkt
+        if let Some(path) = PathBuilder::from_circle(c - rr * 0.35, y - rr * 0.2, rr * 0.3) {
+            pm.fill_path(&path, &rgba(255, 255, 255, 0.95), FillRule::Winding, Default::default(), None);
+        }
+    } else if t < FALL + SPLASH {
+        // Aufprall: heller Fleck und Spritzer im Bogen nach außen
+        let u = (t - FALL) / SPLASH;
+        if let Some(path) = circle((4.0 + 12.0 * u) * s) {
+            pm.fill_path(&path, &rgba(255, 255, 255, 0.8 * (1.0 - u)), FillRule::Winding, Default::default(), None);
+        }
+        for k in 0..7 {
+            let ang = k as f32 / 7.0 * std::f32::consts::TAU + 0.4;
+            let d = (8.0 + 34.0 * u) * s;
+            let lift = 18.0 * s * 4.0 * u * (1.0 - u);
+            let (x, y) = (c + ang.cos() * d, c + ang.sin() * d * 0.6 - lift);
+            if let Some(path) = PathBuilder::from_circle(x, y, 2.6 * s * (1.0 - 0.5 * u)) {
+                pm.fill_path(&path, &rgba(accent.r.saturating_add(60), 255, 255, 1.0 - u), FillRule::Winding, Default::default(), None);
+            }
+        }
+    }
+    Some((pm, half))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pt(x: f64, y: f64) -> Point<f64, Logical> {
+        (x, y).into()
+    }
+
+    #[test]
+    fn config_parse_defaults_and_off() {
+        assert_eq!(parse(""), Config { shake: true, ripple: true });
+        assert_eq!(parse("shake=off\nripple=on\n"), Config { shake: false, ripple: true });
+        assert_eq!(parse("ripple = off"), Config { shake: true, ripple: false });
+    }
+
+    #[test]
+    fn shaking_is_detected_but_normal_moves_are_not() {
+        let t0 = Instant::now();
+        // Gerade über den Bildschirm: kein Schütteln
+        let mut d = ShakeDetector::default();
+        let mut any = false;
+        for i in 0..60 {
+            any |= d.feed(t0 + Duration::from_millis(i * 8), pt(i as f64 * 20.0, 300.0));
+        }
+        assert!(!any, "gerade Bewegung ist kein Schütteln");
+        // Langsames Hin und Her mit kleinem Weg (Feinarbeit): kein Schütteln
+        let mut d = ShakeDetector::default();
+        let mut any = false;
+        for i in 0..80 {
+            let x = 400.0 + ((i % 8) as f64 - 4.0).abs() * 5.0;
+            any |= d.feed(t0 + Duration::from_millis(i * 16), pt(x, 300.0));
+        }
+        assert!(!any, "kleines Zittern ist kein Schütteln");
+        // Schnelles Hin und Her über ±120 px: Schütteln
+        let mut d = ShakeDetector::default();
+        let mut hit = false;
+        for i in 0..60u64 {
+            let phase = (i % 12) as f64 / 12.0 * std::f64::consts::TAU;
+            hit |= d.feed(t0 + Duration::from_millis(i * 8), pt(500.0 + 120.0 * phase.sin(), 300.0));
+        }
+        assert!(hit, "Schütteln erkannt");
+    }
+
+    #[test]
+    fn ctrl_tap_drops_only_alone_and_short() {
+        let mut fx = PointerFx { config: Config::default(), ..Default::default() };
+        assert!(!fx.key(37, true, pt(10.0, 10.0)));
+        assert!(fx.key(37, false, pt(10.0, 10.0)), "Strg tippen löst aus");
+        assert_eq!(fx.ripple_count(), 1);
+        // Strg+C: kein Tropfen
+        fx.key(37, true, pt(0.0, 0.0));
+        fx.key(54, true, pt(0.0, 0.0));
+        fx.key(54, false, pt(0.0, 0.0));
+        assert!(!fx.key(37, false, pt(0.0, 0.0)));
+        // Strg + Klick: kein Tropfen
+        fx.key(105, true, pt(0.0, 0.0));
+        fx.cancel_tap();
+        assert!(!fx.key(105, false, pt(0.0, 0.0)));
+        // Abgeschaltet: kein Tropfen
+        fx.config.ripple = false;
+        fx.key(37, true, pt(0.0, 0.0));
+        assert!(!fx.key(37, false, pt(0.0, 0.0)));
+        assert_eq!(fx.ripple_count(), 1);
+    }
+
+    #[test]
+    fn ripple_frames_have_rings_and_end() {
+        // Mitte der Welle: deckende Pixel in Ringabstand, Mitte nicht voll deckend
+        let (pm, half) = draw_ripple(0.45, 1.0).unwrap();
+        let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
+        let row: Vec<u8> = (half..half * 2).map(|x| a(x, half)).collect();
+        assert!(row.iter().filter(|v| **v > 120).count() >= 3, "Wellenkämme sichtbar");
+        assert!(a(half, half) < 120, "Mitte bleibt durchsichtig");
+        assert!(draw_ripple(1.0, 1.0).is_none(), "nach dem Ende kein Bild");
+        assert!(draw_ripple(0.05, 2.0).is_some(), "Tropfen fällt");
+    }
+
+    /// Nur für Sichtprüfungen: `NOCTA_RIPPLE_PNG=/pfad/praefix cargo test ripple_png`
+    #[test]
+    fn ripple_png() {
+        let Some(prefix) = std::env::var_os("NOCTA_RIPPLE_PNG") else { return };
+        for (i, t) in [0.08, 0.2, 0.32, 0.5, 0.7, 0.9].iter().enumerate() {
+            let (pm, _) = draw_ripple(*t, 1.0).unwrap();
+            pm.save_png(format!("{}-{i}.png", prefix.to_string_lossy())).unwrap();
+        }
+    }
+}

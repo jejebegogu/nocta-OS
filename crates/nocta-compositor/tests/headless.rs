@@ -265,6 +265,8 @@ fn window_is_placed_decorated_and_rendered() {
     assert_eq!(x, (800 - W as u32) / 2);
     assert_eq!(y, (600 - H as u32 - tb) / 2 + tb);
 
+    // Öffnen-Animation (Einblenden) abwarten, sonst ist das Rot noch leicht durchsichtig
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.open as u64 + 250));
     let shot = c.runtime.join("shot.png");
     let r = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
     assert_eq!(r["ok"], true, "{r}");
@@ -572,4 +574,32 @@ fn scale_up_with_large_window_does_not_panic() {
     assert!(y >= area["y"].as_i64().unwrap(), "Fenster beginnt im nutzbaren Bereich: {w}");
     assert!(w["x"].as_i64().unwrap() >= 0, "{w}");
     assert!(h <= area["height"].as_i64().unwrap() + 40, "Höhe {h} passt (mit Titelleiste) in den Bereich: {w}");
+}
+
+#[test]
+fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
+    let c = start("pointerfx");
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx"}));
+    assert_eq!((r["shake"].as_bool(), r["ripple"].as_bool()), (Some(true), Some(true)), "{r}");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400, "y": 300}));
+    // Strg allein kurz tippen: ein Tropfen; Strg+C: keiner
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 1);
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 46}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 1);
+    // Ein Bild mit laufender Welle lässt sich zeichnen (Sichtprüfung: GIF im Thread)
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().pointer.ripple_duration as u64 / 2));
+    let shot = c.runtime.join("fx.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    // Abschalten wird gespeichert und wirkt sofort
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "ripple": false}));
+    assert_eq!(r["ok"], true, "{r}");
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/pointer")).unwrap();
+    assert!(saved.contains("ripple=off") && saved.contains("shake=on"), "{saved}");
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 0, "abgeschaltet: alle Tropfen weg, kein neuer");
 }

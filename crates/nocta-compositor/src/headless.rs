@@ -73,7 +73,9 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
     let mut result = Ok(());
     for sc in hb.screens.iter_mut() {
         let r = (|| -> Result<(), Box<dyn std::error::Error>> {
-            let elements: Vec<NoctaElement<PixmanRenderer>> = render::output_elements(&mut hb.renderer, state, &sc.output);
+            let mut elements: Vec<NoctaElement<PixmanRenderer>> =
+                crate::pointer_fx::elements(&mut hb.renderer, state, &sc.output, crate::pointer_fx::headless_cursor());
+            elements.extend(render::output_elements(&mut hb.renderer, state, &sc.output));
             let mut fb = hb.renderer.bind(&mut sc.buffer)?;
             sc.damage.render_output(&mut hb.renderer, &mut fb, sc.age, &elements, render::clear_color())?;
             Ok(())

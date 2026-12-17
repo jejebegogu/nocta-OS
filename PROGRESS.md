@@ -25,6 +25,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   dazu `scale=ok terminal=ok lock=ok live=ok livedisks=ok liveinstaller=ok`). Vorher: set_scale unter DRM war
   kein Hänger, sondern ein Panic (clamp min > max bei zu hohem Fenster), behoben in a5db1d8/2556ccd.
 - nocta-design, nocta-pe (W1+W2), nocta-compositor (M1-Grundgerüst) implementiert und getestet.
+- Design-Thread: Zeiger finden (KI-COMP-012): Schütteln vergrößert den Zeiger, Strg tippen lässt einen
+  Wassertropfen mit Wellen fallen, Schalter unter Eingabe & Geräte; Zeiger und Wellen zeichnet
+  `pointer_fx.rs` (DRM immer, headless mit `NOCTA_HEADLESS_CURSOR=1`); Zeiten/Maße als Tokens `[pointer]`.
+  `NOCTA_ANIM_SLOW` bremst jetzt auch Dock und Kontrollzentrum (nocta-design `motion::slowdown`).
+  Nachweis: Unit- und Ende-zu-Ende-Tests, GIFs (Buttons in Echtzeit/Zeitlupe, Zeiger finden).
+  Test `window_is_placed_decorated_and_rendered` wartet jetzt die Öffnen-Animation ab (war wacklig).
 - Design-Thread: Fenster als eine Glasscheibe ohne Trennlinie, Kapsel entfernt (freie Glyphen +
   Hover-Pille), gewölbte Glaskante (Brechung + Licht oben links, `glass::refract`, 2 neue Unit-Tests),
   Körnung als Token `window.grain`; Screenshot `docs/screenshots/2026-12-17-glaskante.png`.

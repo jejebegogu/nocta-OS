@@ -178,6 +178,19 @@ pub struct Panel {
     pub height: u32,
 }
 
+/// Mauszeiger finden: Schütteln vergrößert ihn, Strg tippen lässt einen Tropfen fallen.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Pointer {
+    pub shake_scale: f32,
+    pub shake_grow: u32,
+    pub shake_shrink: u32,
+    pub shake_hold: u32,
+    pub ripple_duration: u32,
+    pub ripple_radius: u32,
+    pub ripple_rings: u32,
+}
+
 /// Rohdaten wie in der TOML-Datei.
 #[derive(Debug, Clone, Deserialize)]
 struct RawTokens {
@@ -192,6 +205,7 @@ struct RawTokens {
     wallpaper: BTreeMap<String, Glow>,
     dock: Dock,
     panel: Panel,
+    pointer: Pointer,
 }
 
 /// Validierte Design-Tokens.
@@ -209,6 +223,7 @@ pub struct Tokens {
     pub wallpaper: Vec<(Glow, Color)>,
     pub dock: Dock,
     pub panel: Panel,
+    pub pointer: Pointer,
 }
 
 /// Farb-Tokens, die jede Oberfläche voraussetzen darf.
@@ -271,6 +286,7 @@ impl Tokens {
             wallpaper,
             dock: raw.dock,
             panel: raw.panel,
+            pointer: raw.pointer,
         };
         t.validate()?;
         Ok(t)

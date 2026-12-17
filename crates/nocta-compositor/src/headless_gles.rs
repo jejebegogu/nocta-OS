@@ -59,7 +59,9 @@ fn render_frame(state: &mut Nocta) {
     let Backend::HeadlessGles(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
         return;
     };
-    let elements: Vec<NoctaElement<GlesRenderer>> = render::output_elements(&mut b.renderer, state, &b.output);
+    let mut elements: Vec<NoctaElement<GlesRenderer>> =
+        crate::pointer_fx::elements(&mut b.renderer, state, &b.output, crate::pointer_fx::headless_cursor());
+    elements.extend(render::output_elements(&mut b.renderer, state, &b.output));
     let HeadlessGlesBackend { renderer, target, damage, .. } = &mut *b;
     match renderer.bind(target) {
         Ok(mut fb) => {
@@ -83,7 +85,9 @@ pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
         return Err("kein GLES-Headless-Backend".into());
     };
     let (w, h) = b.size;
-    let elements = render::output_elements(&mut b.renderer, state, &b.output);
+    let mut elements: Vec<NoctaElement<GlesRenderer>> =
+        crate::pointer_fx::elements(&mut b.renderer, state, &b.output, crate::pointer_fx::headless_cursor());
+    elements.extend(render::output_elements(&mut b.renderer, state, &b.output));
     let scale = b.output.current_scale().fractional_scale();
     let argb = b.renderer.capture_scene(&elements, (w, h), scale);
     state.backend = Backend::HeadlessGles(b);

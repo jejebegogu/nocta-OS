@@ -67,6 +67,7 @@ impl Nocta {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
             }
             InputEvent::PointerAxis { event, .. } => {
+                self.pointer_fx.cancel_tap();
                 let source = event.source();
                 let h = event.amount(Axis::Horizontal).unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.);
                 let v = event.amount(Axis::Vertical).unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.);
@@ -105,6 +106,9 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
         let locked = self.is_locked();
+        if self.pointer_fx.key(code.raw(), pressed, self.pointer_location) {
+            self.needs_redraw = true;
+        }
         let action = self.seat.get_keyboard().unwrap().input::<Action, _>(self, code, key_state, serial, time, |_, mods, handle| {
             let sym = handle.modified_sym().raw();
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
@@ -139,6 +143,7 @@ impl Nocta {
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
+        self.pointer_fx.motion(pos);
         self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
@@ -208,6 +213,7 @@ impl Nocta {
     }
 
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        self.pointer_fx.cancel_tap();
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
