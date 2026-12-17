@@ -163,7 +163,7 @@ Window {
                 NGroup {
                     visible: win.page === 2
                     NRow {
-                        title: "Helligkeit"; divider: false
+                        title: "Helligkeit"
                         subtitle: win.st.brightness === null || win.st.brightness === undefined ? "Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)" : win.pct(win.st.brightness)
                         NSlider {
                             id: bri
@@ -172,6 +172,18 @@ Window {
                             value: enabled ? win.st.brightness : 0
                             onMoved: briSet.restart()
                             Timer { id: briSet; interval: 60; onTriggered: ctl.set("brightness", bri.value.toFixed(2)) }
+                        }
+                    }
+                    NRow {
+                        title: "Skalierung"; divider: false
+                        subtitle: win.st.scale === null || win.st.scale === undefined
+                            ? "Nur innerhalb der Nocta-Sitzung einstellbar"
+                            : "Für hochauflösende Bildschirme: Text und Bedienelemente werden größer und bleiben scharf."
+                        NSelect {
+                            enabled: win.st.scale !== null && win.st.scale !== undefined
+                            model: [{ value: "1", label: "100 %" }, { value: "2", label: "200 %" }, { value: "3", label: "300 %" }]
+                            current: enabled ? String(Math.round(win.st.scale)) : "1"
+                            onPicked: (v) => ctl.set("scale", v)
                         }
                     }
                 }

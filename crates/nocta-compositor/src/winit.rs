@@ -17,7 +17,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Winit".into() },
     );
     output.create_global::<Nocta>(&state.display_handle);
-    output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
+    output.change_current_state(Some(mode), Some(Transform::Flipped180), crate::display::initial(), Some((0, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
     state.backend = Backend::Winit;

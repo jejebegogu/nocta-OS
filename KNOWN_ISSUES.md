@@ -83,7 +83,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-DRM-002** · Bisher nur in QEMU (virtio-gpu, Mesa-Software-Rendering) nachgewiesen, nicht auf echter Hardware.
 - **KI-DRM-003** · Eigener Zeigerpfeil; Cursor-Bilder von Clients (wl_pointer.set_cursor) werden ignoriert. Kein Hardware-Cursor-Plane.
 - **KI-DRM-004** · Ohne Änderung (keine Schäden) zeichnet der Compositor nicht; das ist gewollt, aber Animationen brauchen später einen eigenen Takt.
-- **KI-COMP-006** · Bildschirmskalierung ≠ 1: Glas, Titelleiste und Ecken rechnen in logischen = physischen Pixeln. Bei HiDPI-Skalierung passen Ausschnitte nicht exakt (bisher nur mit Skalierung 1 getestet). Außerdem setzt nur das Headless-Backend eine Skalierung (Testschalter `NOCTA_SCALE`); DRM und winit melden immer 1, echte HiDPI-Bildschirme laufen also unskaliert. Titelleisten werden bei Skalierung 2 hochgerechnet und unscharf.
+- **KI-COMP-006** · Bildschirmskalierung: nur ganzzahlig (100/200/300 %, Einstellungen → Anzeige, gespeichert in `~/.config/nocta/display`). Chrom, Glas, Ecken, Schatten und Hintergrundbild werden in Gerätepixeln gerastert (headless bei 2× per Screenshot geprüft, scharf). Offen: gebrochene Skalierung (125/150 %, wp_fractional_scale_v1 fehlt), ein Wert für alle Bildschirme statt je Bildschirm, der Mauszeiger wird nicht mitskaliert (bleibt klein), auf echter Hardware (DRM) noch nicht getestet. Beim Umschalten werden Fenster nur in den Bildschirm geschoben, nicht verkleinert.
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).
 
 ## KI-SHELL-001 · Dock ohne Namens-Tooltip und ohne Kontextmenü

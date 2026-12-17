@@ -116,10 +116,10 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         );
         let wl_mode = WlMode::from(mode);
         output.create_global::<Nocta>(&state.display_handle);
-        output.change_current_state(Some(wl_mode), Some(Transform::Normal), None, Some((x, 0).into()));
+        output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
         output.set_preferred(wl_mode);
         state.space.map_output(&output, (x, 0));
-        x += wl_mode.size.w;
+        x += wl_mode.size.w / output.current_scale().integer_scale();
 
         let surface = drm.create_surface(crtc, mode, &[*conn]).map_err(|e| fail("DRM-Oberfläche", e))?;
         let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);

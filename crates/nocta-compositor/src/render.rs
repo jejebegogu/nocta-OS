@@ -322,7 +322,9 @@ where
         let mut wp = state.wallpaper.borrow_mut();
         if wp.as_ref().is_none_or(|(w, _)| (w.width, w.height) != (phys.w, phys.h)) {
             let w = crate::wallpaper::generate(phys.w, phys.h);
-            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
+            // Hintergrundbild in Gerätepixeln; Pufferskalierung = Ausgabe-Skalierung (HiDPI)
+            let k = decorations::raster_scale(scale);
+            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), k, Transform::Normal, None);
             *wp = Some((w, buf));
         }
     }

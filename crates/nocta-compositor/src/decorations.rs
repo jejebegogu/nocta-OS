@@ -112,6 +112,12 @@ pub fn is_maximized(window: &Window) -> bool {
     window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)))
 }
 
+/// Ganzzahlige Rasterskalierung für das Chrom (HiDPI). Gebrochene Skalierungen werden
+/// aufgerundet gerastert und vom Renderer verkleinert.
+pub fn raster_scale(scale: f64) -> i32 {
+    (scale.ceil() as i32).clamp(1, 4)
+}
+
 fn element<R>(
     renderer: &mut R,
     loc: Point<i32, Logical>,
@@ -149,11 +155,12 @@ where
         return None;
     }
     let tb = titlebar_rect(content_loc, size);
-    let fkey = FrameKey { width: size.w, height: size.h + tb.size.h, active, maximized: is_maximized(window) };
+    let k = raster_scale(scale);
+    let fkey = FrameKey { width: size.w, height: size.h + tb.size.h, active, maximized: is_maximized(window), scale: k };
     let mut fcache = data.frame.borrow_mut();
     if fcache.as_ref().is_none_or(|(k, _, _)| *k != fkey) {
         let f = chrome::frame(&fkey);
-        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, 1, Transform::Normal, None);
+        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, fkey.scale, Transform::Normal, None);
         *fcache = Some((fkey, buf, f.offset));
     }
     let (_, fbuf, off) = fcache.as_ref().unwrap();
@@ -185,9 +192,11 @@ where
     let maximized = is_maximized(window);
     let pos = tb.loc - output_loc;
     let full_h = size.h + tb.size.h;
+    // Die Szene liegt in Gerätepixeln vor; das Chrom wird in Gerätepixeln gerastert
+    let k = raster_scale(scale);
 
     // Hintergrund hinter dem Fenster: roh (für Ecken) und Prüfsumme (für den Cache)
-    let raw = scene.crop(pos.x, pos.y, size.w, full_h);
+    let raw = scene.crop(pos.x * k, pos.y * k, size.w * k, full_h * k);
     let key = TitlebarKey {
         width: size.w,
         title: window_title(window),
@@ -195,6 +204,7 @@ where
         hover: data.hover.get(),
         maximized,
         backdrop: crate::glass::hash(&raw),
+        scale: k,
     };
     let mut cache = data.glass.borrow_mut();
     let ck = (key.clone(), size.h, (pos.x << 16) ^ pos.y);
@@ -202,54 +212,58 @@ where
         // Weichzeichnen mit Rand, damit die gewölbte Kante Hintergrund von außerhalb brechen kann
         let r = chrome::window_radius(maximized);
         let m = if maximized { 0 } else { t.window.refraction.ceil() as i32 + 1 };
+        let kf = k as f32;
         let padded = crate::glass::frost(
             scene,
-            pos.x - m,
-            pos.y - m,
-            size.w + 2 * m,
-            full_h + 2 * m,
-            t.blur.radius_window as i32,
+            (pos.x - m) * k,
+            (pos.y - m) * k,
+            (size.w + 2 * m) * k,
+            (full_h + 2 * m) * k,
+            t.blur.radius_window as i32 * k,
             t.blur.saturation,
         );
         let lens = crate::glass::Lens {
-            radius: r,
-            bevel: if maximized { 0.0 } else { t.window.bevel as f32 },
-            refraction: t.window.refraction,
+            radius: r * kf,
+            bevel: if maximized { 0.0 } else { t.window.bevel as f32 * kf },
+            refraction: t.window.refraction * kf,
             light: if active { 56.0 } else { 34.0 },
         };
-        let frosted = crate::glass::refract(&padded, m, size.w, full_h, &lens);
-        let row = (size.w * 4) as usize;
-        let split = (tb.size.h as usize) * row;
+        let (pw, ph) = (size.w * k, full_h * k);
+        let frosted = crate::glass::refract(&padded, m * k, pw, ph, &lens);
+        let row = (pw * 4) as usize;
+        let split = (tb.size.h * k) as usize * row;
         let tpx = chrome::titlebar(&key, Some(&frosted[..split]));
-        let bpx = chrome::body(size.w, size.h, maximized, Some(&frosted[split..]));
-        let titlebar = MemoryRenderBuffer::from_slice(&tpx, Fourcc::Argb8888, (size.w, tb.size.h), 1, Transform::Normal, None);
-        let body = MemoryRenderBuffer::from_slice(&bpx, Fourcc::Argb8888, (size.w, size.h), 1, Transform::Normal, None);
+        let bpx = chrome::body(size.w, size.h, maximized, Some(&frosted[split..]), k);
+        let titlebar = MemoryRenderBuffer::from_slice(&tpx, Fourcc::Argb8888, (pw, tb.size.h * k), k, Transform::Normal, None);
+        let body = MemoryRenderBuffer::from_slice(&bpx, Fourcc::Argb8888, (pw, size.h * k), k, Transform::Normal, None);
         let r = chrome::window_radius(maximized) as i32;
         let corners = (r > 0 && full_h >= r && size.w >= 2 * r).then(|| {
+            // Ecken in Gerätepixeln: rp × rp
+            let rp = r * k;
             let sub = |x0: i32| -> Vec<u8> {
-                let mut v = Vec::with_capacity((r * r * 4) as usize);
-                for y in (full_h - r)..full_h {
-                    let i = ((y * size.w + x0) * 4) as usize;
-                    v.extend_from_slice(&raw[i..i + (r * 4) as usize]);
+                let mut v = Vec::with_capacity((rp * rp * 4) as usize);
+                for y in (ph - rp)..ph {
+                    let i = ((y * pw + x0) * 4) as usize;
+                    v.extend_from_slice(&raw[i..i + (rp * 4) as usize]);
                 }
                 v
             };
-            let l = chrome::corner_patch(r, false, &sub(0));
-            let rr = chrome::corner_patch(r, true, &sub(size.w - r));
+            let l = chrome::corner_patch(rp, false, &sub(0));
+            let rr = chrome::corner_patch(rp, true, &sub(pw - rp));
             (
-                MemoryRenderBuffer::from_slice(&l, Fourcc::Argb8888, (r, r), 1, Transform::Normal, None),
-                MemoryRenderBuffer::from_slice(&rr, Fourcc::Argb8888, (r, r), 1, Transform::Normal, None),
+                MemoryRenderBuffer::from_slice(&l, Fourcc::Argb8888, (rp, rp), k, Transform::Normal, None),
+                MemoryRenderBuffer::from_slice(&rr, Fourcc::Argb8888, (rp, rp), k, Transform::Normal, None),
             )
         });
         *cache = Some(GlassCache { key: ck, titlebar, body, corners });
     }
     let c = cache.as_ref().unwrap();
 
-    let rkey = RimKey { width: size.w, height: full_h, active, maximized };
+    let rkey = RimKey { width: size.w, height: full_h, active, maximized, scale: k };
     let mut rcache = data.rim.borrow_mut();
-    if rcache.as_ref().is_none_or(|(k, _)| *k != rkey) {
+    if rcache.as_ref().is_none_or(|(rk, _)| *rk != rkey) {
         let px = chrome::rim(&rkey);
-        *rcache = Some((rkey, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, full_h), 1, Transform::Normal, None)));
+        *rcache = Some((rkey, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w * k, full_h * k), k, Transform::Normal, None)));
     }
 
     let mut above = Vec::new();
@@ -300,30 +314,32 @@ where
     layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
     let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
     let mut c = cell.borrow_mut();
-    let raw = scene.crop(loc.x, loc.y, size.w, size.h);
-    let key = (size.w, size.h, crate::glass::hash(&raw) ^ ((loc.x as u64) << 32) ^ loc.y as u64);
+    let k = raster_scale(scale);
+    let kf = k as f32;
+    let raw = scene.crop(loc.x * k, loc.y * k, size.w * k, size.h * k);
+    let key = (size.w, size.h * 8 + k, crate::glass::hash(&raw) ^ ((loc.x as u64) << 32) ^ loc.y as u64);
     if c.key != Some(key) {
         let m = t.window.refraction.ceil() as i32 + 1;
         let padded = crate::glass::frost(
             scene,
-            loc.x - m,
-            loc.y - m,
-            size.w + 2 * m,
-            size.h + 2 * m,
-            t.blur.radius_panel as i32 / 2,
+            (loc.x - m) * k,
+            (loc.y - m) * k,
+            (size.w + 2 * m) * k,
+            (size.h + 2 * m) * k,
+            t.blur.radius_panel as i32 / 2 * k,
             t.blur.saturation,
         );
         let lens = crate::glass::Lens {
-            radius,
-            bevel: (t.window.bevel as f32).min(size.h as f32 / 2.0),
-            refraction: t.window.refraction.min(size.h as f32 / 4.0),
+            radius: radius * kf,
+            bevel: (t.window.bevel as f32).min(size.h as f32 / 2.0) * kf,
+            refraction: t.window.refraction.min(size.h as f32 / 4.0) * kf,
             light: 40.0,
         };
-        let frosted = crate::glass::refract(&padded, m, size.w, size.h, &lens);
-        let px = chrome::panel(size.w, size.h, radius, &frosted);
-        c.glass = Some(MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w, size.h), 1, Transform::Normal, None));
-        let f = chrome::panel_shadow(size.w, size.h, radius);
-        c.shadow = Some((MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, 1, Transform::Normal, None), f.offset));
+        let frosted = crate::glass::refract(&padded, m * k, size.w * k, size.h * k, &lens);
+        let px = chrome::panel(size.w, size.h, radius, &frosted, k);
+        c.glass = Some(MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w * k, size.h * k), k, Transform::Normal, None));
+        let f = chrome::panel_shadow(size.w, size.h, radius, k);
+        c.shadow = Some((MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None), f.offset));
         c.key = Some(key);
     }
     let mut v = Vec::new();

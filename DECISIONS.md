@@ -225,3 +225,15 @@ oberste Ebene einhängen, beschreibbarer Snapshot wird neues `@`, altes `@` blei
 `set-default`, wirksam nach Neustart. `/home` wird nie zurückgesetzt.
 **Folgen:** Kernel/initrd auf der ESP gehören nicht zum Snapshot (KI-IMG-005). Alte `@alt-*`
 werden noch nicht aufgeräumt. `NOCTA_ROOTFS=ext4` baut weiterhin ein ext4-Image (ohne Snapshots).
+
+## D-025 · 2026-12-17 · angenommen · Ganzzahlige Bildschirmskalierung, Chrom in Gerätepixeln
+**Kontext:** Auf HiDPI-Bildschirmen war alles winzig; eine Skalierung hätte das CPU-gerasterte
+Glas-Chrom unscharf hochgerechnet. **Entscheidung:** Der Compositor kennt eine ganzzahlige
+Skalierung (1–3) für alle Ausgänge (Quelle: `NOCTA_SCALE` für Tests, sonst
+`~/.config/nocta/display`, zur Laufzeit IPC `set_scale`, in den Einstellungen über `nocta-ctl set
+scale`). Titelleiste, Glaskörper, Lichtkante, Ecken, Schatten, Shell-Glas und Hintergrundbild
+werden in Gerätepixeln gerastert (tiny-skia mit Skalierungstransformation, Puffer mit
+`buffer_scale`). **Begründung:** Ganzzahlige Skalierung ist mit Smithay ohne neue Protokolle
+sauber, alle Clients (Qt, sctk, GTK) unterstützen sie, und das Chrom bleibt pixelgenau.
+**Folgen:** Gebrochene Werte (125/150 %) brauchen später wp_fractional_scale_v1 und ein
+Rastern mit gebrochenem Faktor (KI-COMP-006).

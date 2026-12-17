@@ -20,10 +20,16 @@ pub mod text;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
 pub fn ipc(req: &serde_json::Value) -> Option<serde_json::Value> {
+    ipc_timeout(req, 500)
+}
+
+/// Wie [`ipc`], mit eigener Wartezeit (z. B. für Befehle, nach denen der Compositor alles neu
+/// rastert, wie das Ändern der Skalierung).
+pub fn ipc_timeout(req: &serde_json::Value, millis: u64) -> Option<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
     let path = std::env::var_os("NOCTA_IPC")?;
     let mut s = std::os::unix::net::UnixStream::connect(path).ok()?;
-    s.set_read_timeout(Some(std::time::Duration::from_millis(500))).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_millis(millis))).ok()?;
     writeln!(s, "{req}").ok()?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).ok()?;

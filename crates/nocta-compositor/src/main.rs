@@ -10,6 +10,7 @@ mod anim;
 mod chrome;
 mod cursor;
 mod decorations;
+mod display;
 mod drm;
 mod glass;
 mod grabs;

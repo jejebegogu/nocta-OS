@@ -3,6 +3,7 @@
 //!
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
+//!                | scale 1–3 (Bildschirmskalierung, über die Compositor-IPC)
 
 use nocta_shell::{control, notify, sysinfo};
 use serde_json::json;
@@ -20,6 +21,9 @@ fn main() {
                 "wifi": s.wifi.as_ref().map(|w| json!({"enabled": w.enabled, "ssid": w.ssid})),
                 "battery": s.battery.as_ref().map(|b| json!({"percent": b.percent, "charging": b.charging})),
                 "dnd": notify::dnd(),
+                // Skalierung des ersten Ausgangs (alle Ausgänge teilen sie); null ohne Compositor
+                "scale": nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000)
+                    .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
                 "system": {
                     "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
                     "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
@@ -31,13 +35,18 @@ fn main() {
         ["set", "volume", v] => v.parse().map(control::set_volume).unwrap_or(false),
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
+        ["set", "scale", v] => v
+            .parse::<i64>()
+            .ok()
+            .and_then(|s| nocta_shell::ipc_timeout(&json!({"cmd": "set_scale", "scale": s}), 5000))
+            .is_some_and(|r| r["ok"].as_bool() == Some(true)),
         ["set", "wifi", on @ ("on" | "off")] => control::set_wifi(*on == "on"),
         ["set", "dnd", on @ ("on" | "off")] => {
             notify::set_dnd(*on == "on");
             true
         }
         _ => {
-            eprintln!("Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off)");
+            eprintln!("Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3)");
             std::process::exit(2);
         }
     };
