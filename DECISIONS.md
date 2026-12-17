@@ -123,3 +123,15 @@ Programme dort Ordner wie `C:\Spiele` anlegen können, ohne das System zu berüh
 relativ zum Linux-Arbeitsverzeichnis; `GetCurrentDirectory` meldet es in Windows-Form zurück.
 Groß-/Kleinschreibung: Jeder Pfadteil, der so nicht existiert, wird per Verzeichnisscan ohne
 Beachtung der Schreibweise gesucht; neue Dateien behalten die Schreibweise des Programms.
+
+## D-017 · 2026-12-17 · angenommen · SEH über Linux-Signale, Verteilung auf dem Thread-Stack
+**Kontext:** W5 verlangt Windows-Ausnahmen (SEH) für Hardware-Fehler und RaiseException, ohne Wine.
+**Entscheidung:** SIGSEGV/SIGBUS/SIGFPE/SIGILL laufen auf einem Alternativstack in einen kurzen
+Handler, der EXCEPTION_RECORD und CONTEXT auf den Stack des Threads legt und den Thread nach dem
+Signal in den Verteiler springen lässt. Verteilt und abgewickelt wird damit wie unter Windows im
+normalen Thread-Kontext (Sprachhandler dürfen alles, auch RtlUnwindEx). Abwickeln liest `.pdata`/
+UNWIND_INFO nach der öffentlichen x64-Doku. Die ntdll-Frames, die unter Windows zwischen Handler
+und Programm liegen, ersetzt ein Thread-lokaler Stapel laufender Handler (für verschachtelte und
+kollidierte Abwicklung, wie sie libgcc nutzt). Signale aus nocta-pe selbst (kein PE-Code an der
+Fehleradresse) behalten das Linux-Standardverhalten.
+**Folgen:** Ausnahmen kosten einen Signal-Round-Trip; keine Kernel-Änderung nötig.

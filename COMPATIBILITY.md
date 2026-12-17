@@ -33,6 +33,9 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
 | `tests/pe/msvc_start.c` | MSVC-Startsequenz ohne mingw-Code: _configure_narrow_argv, _initterm_e/_initterm, onexit-Tabellen, _crt_atexit, exit | ✅ | dito | 2026-12-17 |
 | `tests/pe/math.c` | Trigonometrie, exp/log/pow, Runden, frexp/ldexp/modf, strtol/strtod/atoi, errno EDOM/ERANGE – für msvcrt **und** UCRT gebaut | ✅ | dito | 2026-12-17 |
 | `tests/pe/scanf.c` | sscanf (%d %i %x %lf %f %s %[ ] %n %lld), fscanf bis Dateiende, scanf von stdin (Pipe) – msvcrt **und** UCRT | ✅ | dito | 2026-12-17 |
+| `tests/pe/seh.c` (clang, `-fasync-exceptions`) | `__try/__except/__finally`: Zugriffsverletzung mit Parametern, verschachtelte Filter, `__finally` beim Abwickeln (`AbnormalTermination`), RaiseException mit Parametern, Division durch 0, Vektor-Handler, EXCEPTION_CONTINUE_EXECUTION, Ausnahme in zweitem Thread, 1000 Ausnahmen in Folge | ✅ | dito | 2026-12-17 |
+| `tests/pe/cxx_exceptions.cpp` | mingw g++ (libstdc++, winpthreads, statisch): throw/catch über 4 Frames mit Destruktoren, `throw 42`, rethrow, `std::out_of_range` 500× | ✅ | dito | 2026-12-17 |
+| `tests/pe/unhandled.c` | unbehandelte Zugriffsverletzung: Meldung + Exitcode; `SetUnhandledExceptionFilter` | ✅ | dito | 2026-12-17 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -96,6 +99,18 @@ Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image
   und im Textmodus (Standard, `_fmode`) wird wie unter Windows `\n` ↔ `\r\n` übersetzt; die
   Standardströme bleiben binär, weil sie auf einem Linux-Terminal landen. Puffer werden bei
   `exit`/`ExitProcess` geleert.
+
+- **Ausnahmen (SEH, W5):** RaiseException, RtlCaptureContext, RtlRestoreContext, RtlUnwind,
+  RtlUnwindEx, RtlLookupFunctionEntry, RtlVirtualUnwind, RtlPcToFileHeader,
+  Add/RemoveVectoredExceptionHandler, UnhandledExceptionFilter (kernel32 und ntdll), echter
+  `__C_specific_handler` (msvcrt, vcruntime140, ntdll). Hardware-Ausnahmen aus Signalen:
+  SIGSEGV/SIGBUS → 0xC0000005 (mit Lesen/Schreiben/Ausführen und Adresse), SIGFPE → 0xC0000094/95,
+  0xC000008E/90, SIGILL → 0xC000001D. Abwickeln über `.pdata`/UNWIND_INFO (Prolog, Epilog,
+  verkettete Einträge, Maschinenrahmen).
+- **Laufzeithilfen für mingw/libstdc++:** getenv, _putenv, memchr, _strdup, _itoa/_ltoa/_ultoa/
+  _i64toa/_ui64toa, _read, _setjmp/longjmp (msvcrt); LoadLibraryA/W/ExA/ExW und GetModuleHandle für
+  eingebaute DLLs (Pseudo-Handles), GetProcAddress, FreeLibrary, DuplicateHandle (eigener Prozess),
+  Get/SetThreadPriority, GetProcessAffinityMask, OutputDebugStringA/W (kernel32).
 
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:

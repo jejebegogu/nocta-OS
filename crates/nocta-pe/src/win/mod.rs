@@ -9,6 +9,7 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 pub mod crtmath;
+pub mod crtmisc;
 pub mod fs;
 pub mod handles;
 pub mod kernel32;
@@ -17,6 +18,7 @@ pub mod paths;
 pub mod printf;
 pub mod process;
 pub mod scanf;
+pub mod seh;
 pub mod stdio;
 pub mod sync;
 pub mod ucrt;
@@ -40,6 +42,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(fs::exports());
             t.extend(sync::exports());
             t.extend(process::exports());
+            t.extend(seh::kernel32_exports());
+            t.extend(crtmisc::kernel32_exports());
+            Some(t)
+        }
+        "ntdll" => {
+            let mut t = seh::kernel32_exports();
+            t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
         }
         "msvcrt" => {
@@ -48,6 +57,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(sync::msvcrt_exports());
             t.extend(crtmath::exports());
             t.extend(scanf::msvcrt_exports());
+            t.extend(crtmisc::msvcrt_exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),

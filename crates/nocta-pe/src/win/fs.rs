@@ -75,14 +75,14 @@ fn errno_to_win(e: i32, path: Option<&Path>) -> u32 {
     }
 }
 
-unsafe fn str_a(p: *const u8) -> Option<String> {
+pub(crate) unsafe fn str_a(p: *const u8) -> Option<String> {
     if p.is_null() {
         return None;
     }
     Some(String::from_utf8_lossy(super::cstr_bytes(p)).into_owned())
 }
 
-unsafe fn str_w(p: *const u16) -> Option<String> {
+pub(crate) unsafe fn str_w(p: *const u16) -> Option<String> {
     if p.is_null() {
         return None;
     }

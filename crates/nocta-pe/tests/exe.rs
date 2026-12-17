@@ -28,6 +28,23 @@ fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
     }
 }
 
+/// Baut eine Test-EXE mit einem beliebigen Compiler (clang für __try, g++ für C++).
+fn build_with(compiler: &str, src: &str, out_name: &str, args: &[&str]) -> Option<PathBuf> {
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let exe = out_dir.join(format!("{out_name}.exe"));
+    let status = Command::new(compiler).args(args).arg("-o").arg(&exe).arg(src_dir().join(src)).status();
+    match status {
+        Ok(s) if s.success() => Some(exe),
+        Ok(s) => panic!("Build von {src} mit {compiler} fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("{compiler} fehlt"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: {compiler} nicht installiert");
+            None
+        }
+    }
+}
+
 fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).args(flags).arg(exe).args(args).output().unwrap();
     (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
@@ -325,4 +342,62 @@ fn scanf_family_msvcrt_and_ucrt() {
         );
         std::fs::remove_dir_all(&tmp).unwrap();
     }
+}
+
+const SEH_EXPECTED: &str = "filter av code=C0000005
+av gefangen
+filter innen code=C0000005
+filter aussen code=C0000005
+finally innen abnormal=1
+aussen gefangen, finally=1
+raise gefangen E0000001
+div gefangen C0000094
+normal
+finally normal abnormal=0
+veh sieht E0000042, weiter
+nach veh
+fortgesetzt retry=1
+thread: gefangen E0000001
+thread exit=7
+schleife 1000
+";
+
+#[test]
+fn structured_exception_handling() {
+    let Some(exe) = build_with(
+        "clang",
+        "seh.c",
+        "seh",
+        &["--target=x86_64-w64-mingw32", "-fms-extensions", "-fasync-exceptions", "-O1", "-Wno-everything"],
+    ) else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!((code, out.as_str()), (0, SEH_EXPECTED), "stderr: {err}");
+}
+
+#[test]
+fn cxx_exceptions_gpp() {
+    let Some(exe) = build_with("x86_64-w64-mingw32-g++", "cxx_exceptions.cpp", "cxx_exceptions", &["-O1", "-static"]) else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &[], &[]);
+    assert_eq!(code, 0, "stderr: {err}");
+    assert_eq!(
+        out,
+        "destruktor tief\ndestruktor tief\ndestruktor tief\ndestruktor tief\ngefangen: kaputt in der tiefe\nint 42\nrethrow innen\naussen innen\nschleife 500\n"
+    );
+}
+
+#[test]
+fn unhandled_exception() {
+    let Some(exe) = build("unhandled", "unhandled", &[]) else {
+        return;
+    };
+    // Windows-Exitcode 0xC0000005; Linux reicht nur das unterste Byte weiter
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!((code, out.as_str()), (5, "vor absturz\n"));
+    assert!(err.contains("Zugriffsverletzung (Schreiben nach 0x8)"), "{err}");
+    let (code, out, err) = run(&exe, &["--strict"], &["filter"]);
+    assert_eq!((code, out.as_str(), err.as_str()), (5, "vor absturz\ntop-filter C0000005\n", ""));
 }

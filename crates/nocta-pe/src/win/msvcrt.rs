@@ -278,12 +278,7 @@ extern "win64" fn signal(sig: i32, handler: usize) -> usize {
     }
 }
 
-/// `__C_specific_handler` wird nur beim Abwickeln einer Ausnahme aufgerufen. Da SEH noch nicht
-/// implementiert ist (W5), wird das klar gemeldet statt still falsch zu laufen.
-extern "win64" fn __C_specific_handler() -> ! {
-    eprintln!("nocta-pe: strukturierte Ausnahmebehandlung (SEH) ist noch nicht implementiert – Abbruch.");
-    std::process::exit(127)
-}
+pub(crate) use super::seh::__C_specific_handler;
 
 // ---- Speicher ----------------------------------------------------------------------------
 

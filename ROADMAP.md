@@ -50,7 +50,7 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [x] W2: Loader + minimale kernel32/msvcrt → einfache Konsolen-EXE (mingw) läuft
 - [~] W3: TEB/PEB über GS ✓, TLS-Callbacks ✓, MSVC-CRT-Start (ucrtbase/vcruntime) ✓; Mathe ✓, scanf ✓; offen: Locale (KI-PE-008), Test mit echter MSVC-EXE
 - [x] W4: Dateisystem-API, Umgebungsvariablen, C-Dateiströme, Threads, Synchronisation, Prozesse + Pipes (Grenzen: KI-PE-006/007)
-- [ ] W5: SEH/Unwinding (`.pdata`), C++-Exceptions
+- [x] W5: SEH/Unwinding (`.pdata`), mingw-g++-C++-Exceptions (offen: MSVC-C++-EH, longjmp-Unwind, siehe KI-PE-001)
 - [ ] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife
 - [ ] W7: Registry, Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)
 - [ ] W8: WinGet-Manifeste im Software-Center

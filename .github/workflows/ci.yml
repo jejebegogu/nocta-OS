@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev \
-            libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64
+            libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64-posix clang libpam0g-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

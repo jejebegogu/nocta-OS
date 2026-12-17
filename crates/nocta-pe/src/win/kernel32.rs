@@ -117,12 +117,23 @@ extern "win64" fn GetModuleHandleA(name: *const u8) -> usize {
     if name.is_null() {
         return *MAIN_IMAGE.lock().unwrap();
     }
-    // Eingebaute DLLs besitzen (noch) kein eigenes Image im Speicher.
-    teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
-    0
+    module_by_name(unsafe { super::fs::str_a(name) })
 }
 extern "win64" fn GetModuleHandleW(name: *const u16) -> usize {
-    GetModuleHandleA(if name.is_null() { std::ptr::null() } else { 1 as *const u8 })
+    if name.is_null() {
+        return *MAIN_IMAGE.lock().unwrap();
+    }
+    module_by_name(unsafe { super::fs::str_w(name) })
+}
+/// Eingebaute DLLs haben Pseudo-Handles (siehe crtmisc); andere Module kennt nocta-pe noch nicht.
+fn module_by_name(name: Option<String>) -> usize {
+    let n = name.unwrap_or_default();
+    let file = n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string();
+    let h = super::crtmisc::builtin_module(&file);
+    if h == 0 {
+        teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
+    }
+    h
 }
 
 // ---- Fehler ----------------------------------------------------------------------------
@@ -485,7 +496,7 @@ extern "win64" fn TlsSetValue(i: u32, val: usize) -> Bool {
 
 // ---- Ausnahmen -------------------------------------------------------------------------
 
-static UNHANDLED_FILTER: Mutex<usize> = Mutex::new(0);
+pub(crate) static UNHANDLED_FILTER: Mutex<usize> = Mutex::new(0);
 
 /// Speichert den Filter. Hinweis: Hardware-Ausnahmen (SEH) werden noch nicht an Programme
 /// zugestellt – siehe KNOWN_ISSUES.md (KI-PE-001). Der Filter wird daher derzeit nie aufgerufen.

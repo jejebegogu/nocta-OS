@@ -103,6 +103,10 @@ struct Table {
     objs: HashMap<usize, Obj>,
     /// Benannte Objekte (CreateEvent/Mutex/Semaphore mit Namen) → Handle.
     names: HashMap<String, usize>,
+    /// DuplicateHandle: zusätzliches Handle → ursprüngliches Handle des Objekts.
+    alias: HashMap<usize, usize>,
+    /// Offene Handles je Objekt, falls mehr als eins (fehlt = 1).
+    refs: HashMap<usize, u32>,
 }
 
 static SYNC: Mutex<Option<Table>> = Mutex::new(None);
@@ -110,11 +114,11 @@ static CHANGED: Condvar = Condvar::new();
 
 fn table() -> std::sync::MutexGuard<'static, Option<Table>> {
     let mut g = SYNC.lock().unwrap();
-    g.get_or_insert_with(|| Table { objs: HashMap::new(), names: HashMap::new() });
+    g.get_or_insert_with(|| Table { objs: HashMap::new(), names: HashMap::new(), alias: HashMap::new(), refs: HashMap::new() });
     g
 }
 
-fn tid() -> u32 {
+pub(crate) fn tid() -> u32 {
     unsafe { libc::gettid() as u32 }
 }
 
@@ -135,16 +139,54 @@ fn new_object(o: Obj) -> usize {
 pub fn forget(h: usize) {
     let mut g = table();
     let t = g.as_mut().unwrap();
-    t.objs.remove(&h);
-    t.names.retain(|_, v| *v != h);
+    let canon = t.alias.remove(&h).unwrap_or(h);
+    let left = t.refs.get(&canon).copied().unwrap_or(1).saturating_sub(1);
+    if left > 0 {
+        t.refs.insert(canon, left);
+        return;
+    }
+    t.refs.remove(&canon);
+    t.objs.remove(&canon);
+    t.names.retain(|_, v| *v != canon);
 }
 
 fn resolve(h: usize) -> usize {
     if h == CURRENT_THREAD {
-        SELF_HANDLE.with(|s| s.get())
+        current_thread_object()
     } else {
-        h
+        table().as_ref().unwrap().alias.get(&h).copied().unwrap_or(h)
     }
+}
+
+/// Objekt des laufenden Threads; der Hauptthread bekommt es erst bei Bedarf.
+fn current_thread_object() -> usize {
+    let h = SELF_HANDLE.with(|s| s.get());
+    if h != 0 {
+        return h;
+    }
+    let h = new_object(Obj::Thread { done: false, code: STILL_ACTIVE, suspend: 0, tid: tid() });
+    SELF_HANDLE.with(|s| s.set(h));
+    h
+}
+
+/// Weiteres Handle auf dasselbe Sync-Objekt (DuplicateHandle).
+pub(crate) fn duplicate(h: usize) -> Option<usize> {
+    let canon = resolve(h);
+    if !table().as_ref().unwrap().objs.contains_key(&canon) {
+        return None;
+    }
+    let nh = handles::insert(Object::Sync);
+    let mut g = table();
+    let t = g.as_mut().unwrap();
+    t.alias.insert(nh, canon);
+    *t.refs.entry(canon).or_insert(1) += 1;
+    Some(nh)
+}
+
+/// Objekt für den eigenen Prozess (DuplicateHandle von GetCurrentProcess()).
+pub(crate) fn own_process_object() -> usize {
+    static OWN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *OWN.get_or_init(|| new_object(Obj::Process { done: false, code: STILL_ACTIVE, pid: std::process::id() }))
 }
 
 // ---- Warten --------------------------------------------------------------------------------
@@ -237,6 +279,7 @@ pub(crate) fn process_finished(h: usize, code: u32) {
 }
 /// (pid, fertig, Exitcode) eines Prozess-Handles.
 pub(crate) fn process_state(h: usize) -> Option<(u32, bool, u32)> {
+    let h = resolve(h);
     match table().as_ref().unwrap().objs.get(&h) {
         Some(Obj::Process { done, code, pid }) => Some((*pid, *done, *code)),
         _ => None,
@@ -415,6 +458,7 @@ fn thread_main(h: usize, start: usize, param: usize) {
         return;
     }
     SELF_HANDLE.with(|s| s.set(h));
+    super::seh::init_thread_signals();
     let me = tid();
     // Thread-ID eintragen und ggf. auf ResumeThread warten (CREATE_SUSPENDED)
     {

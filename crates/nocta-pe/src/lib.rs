@@ -16,4 +16,5 @@ pub mod loader;
 pub mod mem;
 pub mod pe;
 pub mod teb;
+pub mod unwind;
 pub mod win;

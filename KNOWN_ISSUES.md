@@ -3,10 +3,14 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
-- **KI-PE-001** · SEH: Hardware-Ausnahmen (Zugriffsverletzung, Division durch 0) und
-  `RaiseException` werden nicht an Windows-Programme zugestellt; `SetUnhandledExceptionFilter`
-  speichert nur. `__C_specific_handler` bricht mit Meldung ab. Plan: W5 (Signalhandler → Unwinding
-  über `.pdata`/`.xdata`).
+- **KI-PE-001** · SEH (W5) funktioniert seit 2026-12-17 (`tests/pe/seh.c`, `cxx_exceptions.cpp`,
+  `unhandled.c`). Offen: (a) `longjmp` springt ohne Abwickeln (kein `__finally`/Destruktor zwischen
+  setjmp und longjmp); (b) Stapelüberlauf (STATUS_STACK_OVERFLOW) und Guard-Pages werden nicht
+  gemeldet – ein Überlauf beendet den Prozess per SIGSEGV; (c) MSVC-C++-Ausnahmen
+  (`_CxxThrowException`, `__CxxFrameHandler4`) fehlen noch – mingw-g++-Ausnahmen laufen;
+  (d) Exitcode eines Absturzes ist unter Linux nur das unterste Byte des Ausnahmecodes (0xC0000005 → 5);
+  (e) Thread-Prioritäten werden gespeichert, ändern aber die Linux-Planung nicht;
+  (f) `GetProcAddress` kennt nur eingebaute DLLs, `LoadLibrary` fremder DLLs fehlt (→ KI-PE-003-Umfeld).
 - ~~**KI-PE-002**~~ · behoben 2026-12-17: echte Threads (`CreateThread`, `_beginthreadex`) mit eigenem TEB,
   eigenem statischen TLS und DLL_THREAD_ATTACH/DETACH; getestet mit `tests/pe/threads.c`.
 - **KI-PE-003** · Codepages: ANSI-Codepage ist fest UTF-8 (65001). Programme, die z. B. CP1252-Bytes

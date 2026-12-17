@@ -225,6 +225,19 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         mem::track(base + s.virtual_address as usize, len, mem::section_to_win(s.characteristics), mem::MEM_IMAGE, base);
     }
 
+    // Ausnahmetabelle (.pdata) für SEH/Abwicklung registrieren
+    let exc = pe.dir(crate::pe::DIR_EXCEPTION);
+    if exc.rva != 0 && exc.size >= 12 {
+        crate::unwind::register_image(crate::unwind::ImageTable {
+            base,
+            size,
+            pdata: base + exc.rva as usize,
+            count: exc.size as usize / 12,
+        });
+    } else {
+        crate::unwind::register_image(crate::unwind::ImageTable { base, size, pdata: 0, count: 0 });
+    }
+
     Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, tls_template, report })
 }
 
@@ -281,6 +294,7 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     });
     teb::init_peb(img.base);
     teb::init_thread(img.tls_array)?;
+    win::seh::install();
     const DLL_PROCESS_ATTACH: u32 = 1;
     for &cb in &img.tls_callbacks {
         let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
