@@ -135,3 +135,11 @@ und Programm liegen, ersetzt ein Thread-lokaler Stapel laufender Handler (für v
 kollidierte Abwicklung, wie sie libgcc nutzt). Signale aus nocta-pe selbst (kein PE-Code an der
 Fehleradresse) behalten das Linux-Standardverhalten.
 **Folgen:** Ausnahmen kosten einen Signal-Round-Trip; keine Kernel-Änderung nötig.
+
+## D-018 · 2026-12-17 · angenommen · Ein Backend für Kontrollzentrum und Einstellungen: `nocta-ctl`
+Lautstärke, Helligkeit, WLAN, Akku, „Nicht stören“ und Systeminformationen gibt es genau einmal,
+in Rust (`nocta-shell::control`, `notify`, `sysinfo`). Die Qt-Apps rufen `nocta-ctl state` (JSON)
+und `nocta-ctl set …` auf, statt die Befehle (wpctl, nmcli, sysfs) in C++ nachzubauen. Gründe:
+eine getestete Umsetzung statt zwei, gleiche Fehlerfälle in Shell und Apps. Kosten: ein
+Prozessstart pro Abfrage (wenige Millisekunden); bei Bedarf später ein D-Bus-Dienst mit gleicher
+Schnittstelle.

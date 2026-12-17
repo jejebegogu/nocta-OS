@@ -1,0 +1,45 @@
+//! nocta-ctl: Systemzustand lesen und setzen – gemeinsames Backend für Kontrollzentrum und
+//! Einstellungen (die Qt-App ruft es auf, damit es nur eine Umsetzung gibt).
+//!
+//! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
+//! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
+
+use nocta_shell::{control, notify, sysinfo};
+use serde_json::json;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ok = match a.as_slice() {
+        ["state"] => {
+            let s = control::read();
+            let i = sysinfo::read();
+            let v = json!({
+                "volume": s.volume.as_ref().map(|v| json!({"level": v.level, "muted": v.muted})),
+                "brightness": s.brightness,
+                "wifi": s.wifi.as_ref().map(|w| json!({"enabled": w.enabled, "ssid": w.ssid})),
+                "battery": s.battery.as_ref().map(|b| json!({"percent": b.percent, "charging": b.charging})),
+                "dnd": notify::dnd(),
+                "system": {
+                    "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
+                    "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
+                },
+            });
+            println!("{v}");
+            true
+        }
+        ["set", "volume", v] => v.parse().map(control::set_volume).unwrap_or(false),
+        ["set", "mute", "toggle"] => control::toggle_mute(),
+        ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
+        ["set", "wifi", on @ ("on" | "off")] => control::set_wifi(*on == "on"),
+        ["set", "dnd", on @ ("on" | "off")] => {
+            notify::set_dnd(*on == "on");
+            true
+        }
+        _ => {
+            eprintln!("Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off)");
+            std::process::exit(2);
+        }
+    };
+    std::process::exit(if ok { 0 } else { 1 });
+}

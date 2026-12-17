@@ -1,2 +1,7 @@
 module Nocta.Design
 singleton Theme 1.0 Theme.qml
+NSwitch 1.0 NSwitch.qml
+NSlider 1.0 NSlider.qml
+NGroup 1.0 NGroup.qml
+NRow 1.0 NRow.qml
+NGlyph 1.0 NGlyph.qml

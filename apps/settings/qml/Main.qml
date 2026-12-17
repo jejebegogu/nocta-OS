@@ -1,0 +1,223 @@
+// Einstellungen: Seitenleiste + Seiten. Nur Einstellungen mit echtem Backend; fehlt eines, steht
+// dort ehrlich, warum (SPEC: keine vorgetäuschten Funktionen).
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import Nocta.Design
+
+Window {
+    id: win
+    width: 880; height: 580
+    minimumWidth: 640; minimumHeight: 420
+    visible: true
+    title: "Einstellungen"
+    color: "transparent" // Glas kommt vom Compositor
+
+    property int page: 0
+    readonly property var st: ctl.state
+    readonly property var sys: st.system || ({})
+    readonly property var pages: [
+        { name: "WLAN", glyph: "wifi" },
+        { name: "Ton", glyph: "sound" },
+        { name: "Anzeige", glyph: "display" },
+        { name: "Mitteilungen", glyph: "bell" },
+        { name: "Energie", glyph: "battery" },
+        { name: "Über dieses System", glyph: "info" }
+    ]
+
+    function gb(b) { return b === undefined || b === null ? "–" : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1).replace(".", ",") + " GB" }
+    function pct(v) { return Math.round(v * 100) + " %" }
+
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
+
+    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Down"; onActivated: win.page = Math.min(win.page + 1, win.pages.length - 1) }
+    Shortcut { sequence: "Ctrl+Up"; onActivated: win.page = Math.max(win.page - 1, 0) }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // Seitenleiste: etwas dunkler als der Fensterkörper, Lichtkante rechts
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 224
+            color: Qt.rgba(0, 0, 0, 0.14)
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.colorDivider }
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: Theme.spacingMd
+                spacing: 2
+                Text {
+                    text: "Einstellungen"; color: Theme.colorTextPrimary
+                    font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
+                    Layout.leftMargin: Theme.spacingSm; Layout.topMargin: Theme.spacingXs; Layout.bottomMargin: Theme.spacingMd
+                }
+                Repeater {
+                    model: win.pages
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property bool sel: win.page === index
+                        Layout.fillWidth: true
+                        height: 36; radius: Theme.radiusMd
+                        color: sel ? Theme.colorStateSelected : (ma.containsMouse ? Theme.colorStateHover : "transparent")
+                        border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
+                        Behavior on color { ColorAnimation { duration: Theme.durationFast } }
+                        Rectangle { // Glyph auf kleiner Glasplatte
+                            id: chip
+                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                            width: 24; height: 24; radius: Theme.radiusSm
+                            color: sel ? Theme.colorAccent : Qt.rgba(1, 1, 1, 0.07)
+                            NGlyph { anchors.centerIn: parent; width: 16; height: 16; name: modelData.glyph; color: sel ? Theme.colorTextOnAccent : Theme.colorTextSecondary }
+                        }
+                        Text {
+                            anchors.left: chip.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name; color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
+                        }
+                        MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: win.page = index }
+                    }
+                }
+                Item { Layout.fillHeight: true }
+            }
+        }
+
+        // Inhalt
+        Flickable {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            contentHeight: content.implicitHeight + 2 * Theme.spacingXl
+            clip: true
+            ColumnLayout {
+                id: content
+                x: Theme.spacingXl; y: Theme.spacingXl
+                width: parent.width - 2 * Theme.spacingXl
+                spacing: Theme.spacingLg
+
+                Text {
+                    text: win.pages[win.page].name; color: Theme.colorTextPrimary
+                    font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold
+                }
+                Text { // Backend fehlt komplett
+                    visible: !ctl.available
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: "nocta-ctl ist nicht erreichbar – ohne das Backend kann hier nichts angezeigt werden."
+                    color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                }
+
+                // WLAN
+                NGroup {
+                    visible: win.page === 0
+                    NRow {
+                        title: "WLAN"
+                        subtitle: !win.st.wifi ? "NetworkManager (nmcli) nicht gefunden" : (win.st.wifi.enabled ? (win.st.wifi.ssid ? "Verbunden mit " + win.st.wifi.ssid : "Eingeschaltet, nicht verbunden") : "Ausgeschaltet")
+                        divider: false
+                        NSwitch { enabled: !!win.st.wifi; checked: !!win.st.wifi && win.st.wifi.enabled; onToggled: ctl.set("wifi", checked ? "on" : "off") }
+                    }
+                }
+
+                // Ton
+                NGroup {
+                    visible: win.page === 1
+                    title: "Ausgabe"
+                    NRow {
+                        title: "Lautstärke"
+                        subtitle: !win.st.volume ? "PipeWire (wpctl) nicht gefunden" : (win.st.volume.muted ? "Stumm" : win.pct(win.st.volume.level))
+                        NSlider {
+                            id: vol
+                            enabled: !!win.st.volume
+                            from: 0; to: 1
+                            value: win.st.volume ? win.st.volume.level : 0
+                            onMoved: volSet.restart()
+                            Timer { id: volSet; interval: 60; onTriggered: ctl.set("volume", vol.value.toFixed(2)) }
+                        }
+                    }
+                    NRow {
+                        title: "Stumm"; divider: false
+                        NSwitch { enabled: !!win.st.volume; checked: !!win.st.volume && win.st.volume.muted; onToggled: ctl.set("mute", "toggle") }
+                    }
+                }
+
+                // Anzeige
+                NGroup {
+                    visible: win.page === 2
+                    NRow {
+                        title: "Helligkeit"; divider: false
+                        subtitle: win.st.brightness === null || win.st.brightness === undefined ? "Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)" : win.pct(win.st.brightness)
+                        NSlider {
+                            id: bri
+                            enabled: win.st.brightness !== null && win.st.brightness !== undefined
+                            from: 0.02; to: 1
+                            value: enabled ? win.st.brightness : 0
+                            onMoved: briSet.restart()
+                            Timer { id: briSet; interval: 60; onTriggered: ctl.set("brightness", bri.value.toFixed(2)) }
+                        }
+                    }
+                }
+
+                // Mitteilungen
+                NGroup {
+                    visible: win.page === 3
+                    NRow {
+                        title: "Nicht stören"; divider: false
+                        subtitle: "Keine Einblendungen außer kritischen Mitteilungen; der Verlauf läuft weiter."
+                        NSwitch { checked: !!win.st.dnd; onToggled: ctl.set("dnd", checked ? "on" : "off") }
+                    }
+                }
+
+                // Energie
+                NGroup {
+                    visible: win.page === 4
+                    NRow {
+                        title: "Akku"; divider: false
+                        subtitle: !win.st.battery ? "Kein Akku gefunden" : (win.st.battery.charging ? "Wird geladen" : "Entlädt")
+                        Text {
+                            visible: !!win.st.battery
+                            text: win.st.battery ? win.st.battery.percent + " %" : ""
+                            color: win.st.battery && win.st.battery.percent <= 15 && !win.st.battery.charging ? Theme.colorDanger : Theme.colorTextPrimary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
+                        }
+                    }
+                }
+
+                // Über dieses System
+                ColumnLayout {
+                    visible: win.page === 5
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingLg
+                    Rectangle { // Kopfkarte mit großem Namen
+                        Layout.fillWidth: true; height: 92; radius: Theme.radiusLg
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Qt.rgba(0.16, 0.62, 0.56, 0.35) }
+                            GradientStop { position: 1; color: Qt.rgba(0.77, 0.39, 0.30, 0.22) }
+                        }
+                        border.width: 1; border.color: Theme.colorEdgeLight
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter; x: Theme.spacingXl; spacing: 4
+                            Text { text: "Nocta"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
+                            Text { text: win.sys.os || "Unbekanntes System"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                        }
+                    }
+                    NGroup {
+                        title: "Gerät"
+                        NRow { title: "Gerätename"; Text { text: win.sys.host || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        NRow { title: "Prozessor"; subtitle: (win.sys.cores || 0) + " Threads"; Text { text: win.sys.cpu || "–"; color: Theme.colorTextSecondary; elide: Text.ElideRight; width: Math.min(implicitWidth, 320); font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        NRow { title: "Arbeitsspeicher"; Text { text: win.gb(win.sys.memory_bytes); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        NRow {
+                            title: "Speicherplatz"; divider: false
+                            subtitle: win.gb(win.sys.disk_free_bytes) + " frei von " + win.gb(win.sys.disk_total_bytes)
+                            Rectangle { // Belegungsbalken
+                                width: 180; height: 6; radius: 3; color: Theme.colorSurfaceSunken
+                                Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: win.sys.disk_total_bytes ? parent.width * (1 - win.sys.disk_free_bytes / win.sys.disk_total_bytes) : 0 }
+                            }
+                        }
+                    }
+                    NGroup {
+                        title: "Software"
+                        NRow { title: "Kernel"; divider: false; Text { text: win.sys.kernel || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                    }
+                }
+            }
+        }
+    }
+}

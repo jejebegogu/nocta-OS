@@ -33,6 +33,8 @@ Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
 
 ## M3 – Shell (Q3 2027 bis Q1 2028)
 - [x] Compositor-Seite: wlr-layer-shell mit exklusiven Zonen
+- [x] Systemleiste, Dock, Launcher, Kontrollzentrum, Mitteilungen (Rust, D-015)
+- [x] Sperrbildschirm `nocta-lock` (ext-session-lock-v1 + PAM), Anmeldung `nocta-greeter` (greetd)
 Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigungszentrum,
 Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 

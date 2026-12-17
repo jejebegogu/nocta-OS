@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[de]=Einstellungen
+Comment[de]=WLAN, Ton, Anzeige, Mitteilungen und Systeminformationen
+Keywords=settings;wifi;sound;display;einstellungen;wlan;ton;helligkeit;
+Exec=nocta-settings
+Icon=nocta-settings
+Categories=Settings;System;

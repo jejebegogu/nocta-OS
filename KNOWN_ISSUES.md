@@ -85,3 +85,9 @@ Ausgang eine Fläche, alle zeigen dieselbe Karte).
 /etc/passwd), bietet keine Sitzungsauswahl, keine Knöpfe für Neustart/Ausschalten und keine
 Tastaturbelegungsanzeige. Verlangt PAM nach dem Passwort eine zweite geheime Eingabe (z. B.
 abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab statt sie abzufragen.
+
+## KI-APPS-001 · Einstellungen: erster Umfang
+WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
+Seiten für Bildschirmauflösung, Tastatur, Benutzer, Datum/Zeit, Hintergrund. Zustand wird alle
+2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
+eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).

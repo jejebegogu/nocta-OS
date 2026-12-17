@@ -143,6 +143,15 @@ KNOWN_ISSUES, nicht als „fertig“ markiert.
   Anmelden und Entsperren gleich aussehen. Bei mehreren Benutzern Chevrons links/rechts vom Namen,
   Wechsel mit ←/→ oder Tab; Hinweis „Enter zum Anmelden · ← → Benutzer“. Ohne anmeldbare
   Benutzer wird erst der Name eingetippt, dann das Passwort.
+- **System-Apps (Qt/QML):** Fenstergrund transparent, das Glas zeichnet der Compositor. Bausteine
+  in `shell/Nocta/Design`: `NGroup` (eingelassene Platte, 16 % Schwarz, Radius `lg`, weiche
+  Lichtkante; Titel in Versalien `caption`), `NRow` (Titel/Untertitel links, Steuerelement rechts,
+  Trennlinie `divider` ab dem Textanfang), `NSwitch`, `NSlider` (wie Kontrollzentrum), `NGlyph`
+  (Linien-Glyphen 1,5 px). Seitenleiste 224 px, 14 % Schwarz, Einträge 36 px mit Glyph auf
+  24-px-Plättchen (gewählt: Plättchen `accent`, Zeile `state-selected`).
+- **Einstellungen** (`nocta-settings`): WLAN, Ton, Anzeige, Mitteilungen, Energie, Über dieses
+  System (Kopfkarte mit Lagune→Koralle-Verlauf). Fehlt ein Backend, ist der Regler deaktiviert und
+  der Untertitel sagt warum.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Barrierefreiheit
