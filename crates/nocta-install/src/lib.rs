@@ -133,6 +133,8 @@ pub struct Plan {
     pub timezone: String,
     pub language: String,
     pub keyboard: String,
+    /// Kernel-Ausgabe zusätzlich auf die serielle Schnittstelle (VM-Tests)
+    pub serial_console: bool,
 }
 
 const RESERVED_USERS: &[&str] = &[
@@ -190,6 +192,7 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
         timezone: field(&v, "timezone")?,
         language: field(&v, "language")?,
         keyboard: field(&v, "keyboard")?,
+        serial_console: v["serial_console"].as_bool().unwrap_or(false),
     };
     let disk = disks.iter().find(|d| d.path == plan.disk).ok_or_else(|| format!("Platte {} gibt es nicht", plan.disk))?;
     if disk.system {
@@ -321,8 +324,9 @@ pub fn fstab(root_uuid: &str, esp_uuid: &str) -> String {
 }
 
 /// Loader-Eintrag für systemd-boot
-pub fn loader_entry(root_uuid: &str) -> String {
-    format!("title   Nocta\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw quiet\n")
+pub fn loader_entry(root_uuid: &str, serial: bool) -> String {
+    let extra = if serial { " console=tty0 console=ttyS0,115200" } else { "" };
+    format!("title   Nocta\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw quiet{extra}\n")
 }
 
 pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
@@ -423,7 +427,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.run("cp", &[&format!("{TARGET}/boot/vmlinuz-{kver}"), &format!("{efi}/nocta/vmlinuz")], None)?;
     r.run("cp", &[&format!("{TARGET}/boot/initrd.img-{kver}"), &format!("{efi}/nocta/initrd.img")], None)?;
     r.write(&format!("{efi}/loader/loader.conf"), "default nocta.conf\ntimeout 2\nconsole-mode keep\n")?;
-    r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid))?;
+    r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid, plan.serial_console))?;
 
     progress("bootloader", 97, "Hänge die Platte aus");
     r.run("sync", &[], None)?;
@@ -539,7 +543,8 @@ mod tests {
         assert!(!log.contains("geheim"), "Passwort darf nicht im Protokoll stehen");
         assert!(log.find("wipefs").unwrap() < log.find("rsync").unwrap());
         assert!(fstab("R", "E").contains("UUID=R /home btrfs subvol=@home"));
-        assert!(loader_entry("R").contains("root=UUID=R rootfstype=btrfs"));
+        assert!(loader_entry("R", false).contains("root=UUID=R rootfstype=btrfs rw quiet\n"));
+        assert!(loader_entry("R", true).contains("console=ttyS0"));
         assert_eq!(strip_initial_session("[terminal]\nvt = 1\n[initial_session]\nuser = \"x\"\n"), "[terminal]\nvt = 1\n");
         let _ = std::fs::remove_dir_all(root);
     }

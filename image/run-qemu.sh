@@ -18,11 +18,15 @@ COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
     # Transferplatte für das Bildschirmfoto (nicht im Snapshot, damit der Inhalt bleibt)
-    XFER="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER"' EXIT
+    XFER="$(mktemp)"
+    # Leere Zielplatte für den Installationstest (dünn belegt, Seriennummer noctatarget)
+    TARGET="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}"' EXIT
     truncate -s 128M "$XFER"
+    truncate -s 20G "$TARGET"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
-    timeout "${NOCTA_BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
+    timeout "${NOCTA_BOOT_TIMEOUT:-1500}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
+        -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
         -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
@@ -49,6 +53,27 @@ if [[ "$MODE" == "--test" ]]; then
                 fi
                 slot=$((slot + 1))
             done
+            # Installationstest, zweiter Teil: nur von der Zielplatte starten (frische UEFI-Variablen),
+            # das installierte System muss bis zur Anmeldung auf der seriellen Konsole kommen.
+            if [[ " $line " == *" install=ok"* ]]; then
+                LOG2="$(mktemp)"; VARS2="$(mktemp)"; cp "$OVMF_VARS_TMPL" "$VARS2"
+                timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
+                    -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS2" \
+                    -drive file="$TARGET",format=raw,if=virtio -display none -vga none -serial file:"$LOG2" -monitor none &
+                P2=$!
+                ok2=""
+                while kill -0 "$P2" 2>/dev/null; do
+                    if grep -q 'nocta-inst login:' "$LOG2"; then ok2=1; break; fi
+                    sleep 2
+                done
+                kill "$P2" 2>/dev/null; wait "$P2" 2>/dev/null || true
+                if [[ -n "$ok2" ]]; then
+                    line="$line installboot=ok"
+                else
+                    echo "Installiertes System kam nicht bis zur Anmeldung. Letzte Zeilen:" >&2
+                    tail -40 "$LOG2" >&2
+                fi
+            fi
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
             for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do

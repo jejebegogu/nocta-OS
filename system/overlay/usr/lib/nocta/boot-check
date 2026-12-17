@@ -323,4 +323,20 @@ drm_check() {
 }
 drm_check
 
+# Installation (D-026): Der VM-Test hängt eine leere Platte mit Seriennummer noctatarget an.
+# nocta-install schreibt Nocta darauf; danach startet der Test die VM von dieser Platte.
+install_check() {
+    tgt=/dev/disk/by-id/virtio-noctatarget
+    [ -b "$tgt" ] || return
+    dev=$(readlink -f "$tgt")
+    plan="{\"disk\":\"$dev\",\"hostname\":\"nocta-inst\",\"user\":{\"name\":\"lina\",\"fullname\":\"Lina Test\",\"password\":\"test123\",\"autologin\":false},\"timezone\":\"Europe/Berlin\",\"language\":\"de_DE.UTF-8\",\"keyboard\":\"de\",\"serial_console\":true}"
+    chk=$(echo "$plan" | nocta-install check 2>&1)
+    log "NOCTA-DRM-LOG: install: check=$chk disks=$(nocta-install disks 2>&1 | head -c 400)"
+    echo "$plan" | nocta-install run >/run/nocta-install.log 2>&1
+    rc=$?
+    log "NOCTA-DRM-LOG: install: rc=$rc $(tail -n 4 /run/nocta-install.log | tr '\n' ' ' | head -c 600)"
+    [ $rc = 0 ] && grep -q '"step":"done"' /run/nocta-install.log && msg="$msg install=ok"
+}
+install_check
+
 log "$msg"
