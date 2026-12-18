@@ -313,7 +313,7 @@ unsafe fn opt_w(p: *const u16) -> Option<String> {
     (!p.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p))))
 }
 
-unsafe extern "win64" fn CreateProcessA(
+pub(crate) unsafe extern "win64" fn CreateProcessA(
     app: *const u8,
     cmd: *mut u8,
     _psa: usize,
@@ -327,7 +327,7 @@ unsafe extern "win64" fn CreateProcessA(
 ) -> Bool {
     create_process(opt_a(app), opt_a(cmd), flags, env, opt_a(cwd), si, pi)
 }
-unsafe extern "win64" fn CreateProcessW(
+pub(crate) unsafe extern "win64" fn CreateProcessW(
     app: *const u16,
     cmd: *mut u16,
     _psa: usize,

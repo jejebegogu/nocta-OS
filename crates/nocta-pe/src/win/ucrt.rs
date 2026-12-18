@@ -15,78 +15,107 @@ use std::sync::Mutex;
 
 // ---- Start ------------------------------------------------------------------------------
 
-static mut ARGC: i32 = 0;
-static mut ARGV: *mut *mut c_char = std::ptr::null_mut();
-static mut WARGV: *mut *mut u16 = std::ptr::null_mut();
-static mut ENVIRON: *mut *mut c_char = std::ptr::null_mut();
-static mut WENVIRON: *mut *mut u16 = std::ptr::null_mut();
+/// Datenzellen, deren Adressen das Programm bekommt (__p___argc …). Ein Block auf dem Heap,
+/// damit er in 32-Bit-Programmen unter 2 GiB liegt (D-030); Zeiger in Zeigergröße des Programms.
+mod cell {
+    pub const ARGC: usize = 0;
+    pub const ARGV: usize = 8;
+    pub const WARGV: usize = 16;
+    pub const ENVIRON: usize = 24;
+    pub const WENVIRON: usize = 32;
+    pub const DAYLIGHT: usize = 40;
+    pub const TIMEZONE: usize = 48;
+    /// char *_tzname[2]: zwei Zeiger hintereinander
+    pub const TZNAME: usize = 56;
+    pub const SIZE: usize = 72;
+}
+fn cells() -> *mut u8 {
+    static BLOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *BLOCK.get_or_init(|| Box::leak(vec![0u8; cell::SIZE].into_boxed_slice()).as_mut_ptr() as usize) as *mut u8
+}
+fn at(off: usize) -> *mut u8 {
+    // SAFETY: innerhalb des Blocks
+    unsafe { cells().add(off) }
+}
+fn get(off: usize) -> usize {
+    // SAFETY: Zelle im Block
+    unsafe { crate::wow::get_ptr(at(off)) }
+}
+fn set(off: usize, v: usize) {
+    // SAFETY: Zelle im Block
+    unsafe { crate::wow::put_ptr(at(off), v) }
+}
 
-fn leak_wstrs(items: impl Iterator<Item = String>) -> *mut *mut u16 {
-    let mut ptrs: Vec<*mut u16> = items
+fn leak_wstrs(items: impl Iterator<Item = String>) -> usize {
+    let ptrs: Vec<usize> = items
         .map(|s| {
             let mut w: Vec<u16> = s.encode_utf16().collect();
             w.push(0);
-            Box::leak(w.into_boxed_slice()).as_mut_ptr()
+            Box::leak(w.into_boxed_slice()).as_mut_ptr() as usize
         })
+        .chain(std::iter::once(0))
         .collect();
-    ptrs.push(std::ptr::null_mut());
-    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr()
+    if crate::wow::active() {
+        let p32: Vec<u32> = ptrs.iter().map(|&p| p as u32).collect();
+        return Box::leak(p32.into_boxed_slice()).as_mut_ptr() as usize;
+    }
+    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr() as usize
 }
 
 unsafe extern "win64" fn _configure_narrow_argv(_mode: i32) -> i32 {
     let a = super::msvcrt::args();
-    ARGC = a.len() as i32;
-    ARGV = super::msvcrt::leak_cstrs(a.into_iter().map(String::into_bytes).collect());
+    *(at(cell::ARGC) as *mut i32) = a.len() as i32;
+    set(cell::ARGV, super::msvcrt::leak_cstrs(a.into_iter().map(String::into_bytes).collect()) as usize);
     0
 }
 unsafe extern "win64" fn _configure_wide_argv(_mode: i32) -> i32 {
     let a = super::msvcrt::args();
-    ARGC = a.len() as i32;
-    WARGV = leak_wstrs(a.into_iter());
+    *(at(cell::ARGC) as *mut i32) = a.len() as i32;
+    set(cell::WARGV, leak_wstrs(a.into_iter()));
     0
 }
 unsafe extern "win64" fn _initialize_narrow_environment() -> i32 {
-    ENVIRON = super::msvcrt::leak_cstrs(super::msvcrt::env_entries());
+    set(cell::ENVIRON, super::msvcrt::leak_cstrs(super::msvcrt::env_entries()) as usize);
     0
 }
 unsafe extern "win64" fn _initialize_wide_environment() -> i32 {
-    WENVIRON = leak_wstrs(super::msvcrt::env_entries().into_iter().map(|e| String::from_utf8_lossy(&e).into_owned()));
+    set(cell::WENVIRON, leak_wstrs(super::msvcrt::env_entries().into_iter().map(|e| String::from_utf8_lossy(&e).into_owned())));
     0
 }
 unsafe extern "win64" fn _get_initial_narrow_environment() -> *mut *mut c_char {
-    if ENVIRON.is_null() {
+    if get(cell::ENVIRON) == 0 {
         _initialize_narrow_environment();
     }
-    ENVIRON
+    get(cell::ENVIRON) as *mut *mut c_char
 }
 unsafe extern "win64" fn _get_initial_wide_environment() -> *mut *mut u16 {
-    if WENVIRON.is_null() {
+    if get(cell::WENVIRON) == 0 {
         _initialize_wide_environment();
     }
-    WENVIRON
+    get(cell::WENVIRON) as *mut *mut u16
 }
 extern "win64" fn __p___argc() -> *mut i32 {
-    &raw mut ARGC
+    at(cell::ARGC) as *mut i32
 }
 unsafe extern "win64" fn __p___argv() -> *mut *mut *mut c_char {
-    if ARGV.is_null() {
+    if get(cell::ARGV) == 0 {
         _configure_narrow_argv(1);
     }
-    &raw mut ARGV
+    at(cell::ARGV) as *mut *mut *mut c_char
 }
 unsafe extern "win64" fn __p___wargv() -> *mut *mut *mut u16 {
-    if WARGV.is_null() {
+    if get(cell::WARGV) == 0 {
         _configure_wide_argv(1);
     }
-    &raw mut WARGV
+    at(cell::WARGV) as *mut *mut *mut u16
 }
 unsafe extern "win64" fn __p__environ() -> *mut *mut *mut c_char {
     _get_initial_narrow_environment();
-    &raw mut ENVIRON
+    at(cell::ENVIRON) as *mut *mut *mut c_char
 }
 unsafe extern "win64" fn __p__wenviron() -> *mut *mut *mut u16 {
     _get_initial_wide_environment();
-    &raw mut WENVIRON
+    at(cell::WENVIRON) as *mut *mut *mut u16
 }
 extern "win64" fn __p__commode() -> *mut i32 {
     super::msvcrt::commode_ptr()
@@ -117,17 +146,17 @@ extern "win64" fn _configthreadlocale(v: i32) -> i32 {
 }
 
 /// `_initterm_e`: Initialisierer mit Rückgabewert; der erste Fehler bricht ab.
-unsafe extern "win64" fn _initterm_e(mut begin: *const usize, end: *const usize) -> i32 {
-    while begin < end {
-        let f = *begin;
+unsafe extern "win64" fn _initterm_e(begin: *const u8, end: *const u8) -> i32 {
+    let mut p = begin;
+    while p < end {
+        let f = crate::wow::get_ptr(p);
         if f != 0 {
-            let f: extern "win64" fn() -> i32 = std::mem::transmute(f);
-            let r = f();
+            let r = crate::wow::call_app(f, &[]) as i32;
             if r != 0 {
                 return r;
             }
         }
-        begin = begin.add(1);
+        p = p.add(crate::wow::ptr_size());
     }
     0
 }
@@ -147,8 +176,10 @@ extern "win64" fn quick_exit(code: i32) -> ! {
     loop {
         let f = QUICK_EXIT.lock().unwrap().pop();
         match f {
-            // SAFETY: vom Programm registrierte Funktion ohne Argumente.
-            Some(f) => unsafe { std::mem::transmute::<usize, extern "win64" fn()>(f)() },
+            Some(f) => {
+                // SAFETY: vom Programm registrierte Funktion ohne Argumente
+                unsafe { crate::wow::call_app(f, &[]) };
+            }
             None => break,
         }
     }
@@ -164,8 +195,7 @@ fn run_exit() {
         const DLL_PROCESS_DETACH: u32 = 0;
         let base = crate::loader::THREAD_SETUP.get().map_or(0, |s| s.base);
         // SAFETY: vom Programm registrierter TLS-Callback.
-        let f: extern "win64" fn(usize, u32, usize) = unsafe { std::mem::transmute(cb) };
-        f(base, DLL_PROCESS_DETACH, 0);
+        unsafe { crate::wow::call_app(cb, &[base, DLL_PROCESS_DETACH as usize, 0]) };
     }
     super::msvcrt::run_atexit();
 }
@@ -180,57 +210,62 @@ extern "win64" fn _c_exit() {
     super::stdio::flush_all();
 }
 
-/// onexit-Tabelle der UCRT: drei Zeiger {first, last, end} auf ein Array von Funktionszeigern.
-#[repr(C)]
-struct OnexitTable {
-    first: *mut usize,
-    last: *mut usize,
-    end: *mut usize,
+/// onexit-Tabelle der UCRT: drei Zeiger {first, last, end} auf ein Array von Funktionszeigern
+/// (Zeiger in der Breite des Programms, D-030).
+unsafe fn ot_get(t: *mut u8, i: usize) -> usize {
+    crate::wow::get_ptr(t.add(i * crate::wow::ptr_size()))
 }
-unsafe extern "win64" fn _initialize_onexit_table(t: *mut OnexitTable) -> i32 {
+unsafe fn ot_set(t: *mut u8, i: usize, v: usize) {
+    crate::wow::put_ptr(t.add(i * crate::wow::ptr_size()), v)
+}
+unsafe extern "win64" fn _initialize_onexit_table(t: *mut u8) -> i32 {
     if t.is_null() {
         return -1;
     }
-    (*t).first = std::ptr::null_mut();
-    (*t).last = std::ptr::null_mut();
-    (*t).end = std::ptr::null_mut();
+    for i in 0..3 {
+        ot_set(t, i, 0);
+    }
     0
 }
-unsafe extern "win64" fn _register_onexit_function(t: *mut OnexitTable, f: usize) -> i32 {
+unsafe extern "win64" fn _register_onexit_function(t: *mut u8, f: usize) -> i32 {
     if t.is_null() {
         return -1;
     }
-    let t = &mut *t;
-    let len = if t.first.is_null() { 0 } else { t.last.offset_from(t.first) as usize };
-    let cap = if t.first.is_null() { 0 } else { t.end.offset_from(t.first) as usize };
+    let ps = crate::wow::ptr_size();
+    let (first, last, end) = (ot_get(t, 0), ot_get(t, 1), ot_get(t, 2));
+    let len = if first == 0 { 0 } else { (last - first) / ps };
+    let cap = if first == 0 { 0 } else { (end - first) / ps };
+    let mut first = first;
     if len == cap {
         let new_cap = (cap * 2).max(8);
-        let p = super::heap::realloc(t.first as *mut u8, new_cap * 8) as *mut usize;
-        if p.is_null() {
+        let p = super::heap::realloc(first as *mut u8, new_cap * ps) as usize;
+        if p == 0 {
             return -1;
         }
-        t.first = p;
-        t.end = p.add(new_cap);
+        first = p;
+        ot_set(t, 0, p);
+        ot_set(t, 2, p + new_cap * ps);
     }
-    *t.first.add(len) = f;
-    t.last = t.first.add(len + 1);
+    crate::wow::put_ptr((first + len * ps) as *mut u8, f);
+    ot_set(t, 1, first + (len + 1) * ps);
     0
 }
-unsafe extern "win64" fn _execute_onexit_table(t: *mut OnexitTable) -> i32 {
+unsafe extern "win64" fn _execute_onexit_table(t: *mut u8) -> i32 {
     if t.is_null() {
         return -1;
     }
-    let t = &mut *t;
-    let (first, last) = (t.first, t.last);
-    t.first = std::ptr::null_mut();
-    t.last = std::ptr::null_mut();
-    t.end = std::ptr::null_mut();
-    if !first.is_null() {
+    let ps = crate::wow::ptr_size();
+    let (first, last) = (ot_get(t, 0), ot_get(t, 1));
+    for i in 0..3 {
+        ot_set(t, i, 0);
+    }
+    if first != 0 {
         let mut p = last;
         while p > first {
-            p = p.sub(1);
-            if *p != 0 {
-                std::mem::transmute::<usize, extern "win64" fn()>(*p)();
+            p -= ps;
+            let f = crate::wow::get_ptr(p as *const u8);
+            if f != 0 {
+                crate::wow::call_app(f, &[]);
             }
         }
         super::heap::free(first as *mut u8);
@@ -251,8 +286,8 @@ extern "win64" fn _invalid_parameter_noinfo() {
     let h = INVALID_PARAM_HANDLER.load(Ordering::Relaxed);
     if h != 0 {
         // (expression, function, file, line, reserved) – ohne Debug-Infos alles 0
-        let f: extern "win64" fn(usize, usize, usize, u32, usize) = unsafe { std::mem::transmute(h) };
-        f(0, 0, 0, 0, 0);
+        // SAFETY: vom Programm gesetzter Handler (expr, func, file, line, reserved)
+        unsafe { crate::wow::call_app(h, &[0, 0, 0, 0, 0]) };
         return;
     }
     eprintln!("nocta-pe: ungültiger Parameter an eine CRT-Funktion – Programm wird beendet");
@@ -286,10 +321,6 @@ unsafe extern "C" {
     fn tzset();
 }
 
-static mut DAYLIGHT: i32 = 0;
-static mut TIMEZONE: i32 = 0;
-static mut TZNAME: [*mut c_char; 2] = [std::ptr::null_mut(); 2];
-
 unsafe extern "win64" fn _tzset() {
     tzset();
     let now = libc::time(std::ptr::null_mut());
@@ -308,25 +339,26 @@ unsafe extern "win64" fn _tzset() {
     }
     // Normalzeit = kleinerer Versatz (gilt für Nord- und Südhalbkugel)
     let (std_i, dst_i) = if offs[0] <= offs[1] { (0, 1) } else { (1, 0) };
-    TIMEZONE = -(offs[std_i] as i32);
-    DAYLIGHT = dst as i32;
+    *(at(cell::TIMEZONE) as *mut i32) = -(offs[std_i] as i32);
+    *(at(cell::DAYLIGHT) as *mut i32) = dst as i32;
     for (slot, i) in [(0, std_i), (1, dst_i)] {
         let mut b = names[i].clone().into_bytes();
         b.push(0);
-        TZNAME[slot] = Box::leak(b.into_boxed_slice()).as_mut_ptr() as *mut c_char;
+        let p = Box::leak(b.into_boxed_slice()).as_mut_ptr() as usize;
+        crate::wow::put_ptr(at(cell::TZNAME + slot * crate::wow::ptr_size()), p);
     }
 }
 unsafe extern "win64" fn __daylight() -> *mut i32 {
-    &raw mut DAYLIGHT
+    at(cell::DAYLIGHT) as *mut i32
 }
 unsafe extern "win64" fn __timezone() -> *mut i32 {
-    &raw mut TIMEZONE
+    at(cell::TIMEZONE) as *mut i32
 }
 unsafe extern "win64" fn __tzname() -> *mut *mut c_char {
-    if TZNAME[0].is_null() {
+    if get(cell::TZNAME) == 0 {
         _tzset();
     }
-    (&raw mut TZNAME) as *mut *mut c_char
+    at(cell::TZNAME) as *mut *mut c_char
 }
 
 // ---- stdio ----------------------------------------------------------------------------

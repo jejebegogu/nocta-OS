@@ -1027,10 +1027,10 @@ unsafe fn translate_accel(hwnd: usize, h: usize, m: *const MSG) -> i32 {
     }
     0
 }
-unsafe extern "win64" fn TranslateAcceleratorA(hwnd: usize, h: usize, m: *const MSG) -> i32 {
+pub(super) unsafe extern "win64" fn TranslateAcceleratorA(hwnd: usize, h: usize, m: *const MSG) -> i32 {
     translate_accel(hwnd, h, m)
 }
-unsafe extern "win64" fn TranslateAcceleratorW(hwnd: usize, h: usize, m: *const MSG) -> i32 {
+pub(super) unsafe extern "win64" fn TranslateAcceleratorW(hwnd: usize, h: usize, m: *const MSG) -> i32 {
     translate_accel(hwnd, h, m)
 }
 

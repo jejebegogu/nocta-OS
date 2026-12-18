@@ -34,6 +34,7 @@ pub mod sysinfo;
 pub mod ucrt;
 pub mod user32;
 pub mod wl;
+mod wow32k;
 
 use std::sync::Mutex;
 
@@ -47,6 +48,17 @@ pub fn normalize_dll(name: &str) -> String {
 }
 
 /// Liefert die Exporttabelle einer eingebauten DLL.
+/// 32-Bit-Fassung einer eingebauten Funktion, falls sie Strukturen mit Zeigern umsetzen muss
+/// (W9 Stufe 2, D-030). `None` = die normale Funktion passt auch für 32 Bit.
+pub fn override32(dll: &str, name: &str) -> Option<usize> {
+    match normalize_dll(dll).as_str() {
+        "user32" => user32::override32(name),
+        "kernel32" | "kernelbase" => wow32k::override32(name),
+        "shell32" => wow32k::override32_shell(name),
+        _ => None,
+    }
+}
+
 pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     match normalize_dll(dll).as_str() {
         "kernel32" | "kernelbase" => {

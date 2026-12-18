@@ -18,6 +18,8 @@ mod lists;
 mod menus;
 mod scroll;
 mod treeview;
+mod wow32;
+pub(crate) use wow32::override32;
 
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
@@ -642,8 +644,6 @@ unsafe extern "win64" fn GetClassNameA(hwnd: usize, buf: *mut u8, max: i32) -> i
 
 // ---- Fensterprozedur aufrufen ----------------------------------------------------------------
 
-type WndProc = extern "win64" fn(usize, u32, usize, isize) -> isize;
-
 /// SendMessage im selben Thread: Fensterprozedur direkt aufrufen (ohne Sperre).
 pub fn send(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     let Some(proc_) = ui(|u| u.wnds.get(&hwnd).map(|w| w.wndproc)) else {
@@ -653,9 +653,7 @@ pub fn send(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     if proc_ == 0 {
         return def_window_proc(hwnd, msg, wp, lp, false);
     }
-    // SAFETY: vom Programm registrierte Fensterprozedur.
-    let f: WndProc = unsafe { std::mem::transmute(proc_) };
-    f(hwnd, msg, wp, lp)
+    wow32::call_proc(proc_, hwnd, msg, wp, lp)
 }
 
 fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
@@ -1701,8 +1699,7 @@ unsafe fn dispatch(m: *const MSG) -> isize {
     let m = &*m;
     if m.message == WM_TIMER && m.lparam != 0 {
         // TIMERPROC(hwnd, WM_TIMER, id, time)
-        let f: extern "win64" fn(usize, u32, usize, u32) = std::mem::transmute(m.lparam as usize);
-        f(m.hwnd, WM_TIMER, m.wparam, m.time);
+        crate::wow::call_app(m.lparam as usize, &[m.hwnd, WM_TIMER as usize, m.wparam, m.time as usize]);
         return 0;
     }
     if m.hwnd == 0 {
@@ -1851,9 +1848,7 @@ extern "win64" fn SendMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i
     send_checked(hwnd, msg, wp, lp, true)
 }
 extern "win64" fn CallWindowProcA(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
-    // SAFETY: Fensterprozedur des Programms.
-    let f: WndProc = unsafe { std::mem::transmute(f) };
-    f(hwnd, msg, wp, lp)
+    wow32::call_proc(f, hwnd, msg, wp, lp)
 }
 
 // ---- Fensterverwaltung -------------------------------------------------------------------------

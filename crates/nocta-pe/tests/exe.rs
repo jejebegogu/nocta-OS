@@ -9,12 +9,33 @@ fn src_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pe")
 }
 
+/// mingw-Werkzeug für die Zielarchitektur der Tests: x86_64, mit `NOCTA_PE_TEST_ARCH=i686`
+/// laufen dieselben Programme als 32-Bit-EXEs (W9, D-030).
+fn mingw(tool: &str) -> String {
+    let arch = std::env::var("NOCTA_PE_TEST_ARCH").unwrap_or_else(|_| "x86_64".into());
+    format!("{arch}-w64-mingw32-{tool}")
+}
+
+/// Für 32-Bit-Läufe noch nicht unterstützte Fälle überspringen (mit Hinweis)
+fn skip_32bit(why: &str) -> bool {
+    let skip = mingw("gcc").starts_with("i686");
+    if skip {
+        eprintln!("ÜBERSPRUNGEN (32 Bit): {why}");
+    }
+    skip
+}
+
+/// Einsprung-Symbol für `-e`: i686 setzt C-Namen einen Unterstrich voran
+fn entry_symbol(name: &str) -> &'static str {
+    let s = if mingw("gcc").starts_with("i686") { format!("_{name}") } else { name.to_string() };
+    Box::leak(s.into_boxed_str())
+}
+
 fn build(name: &str, out_name: &str, extra: &[&str]) -> Option<PathBuf> {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
     std::fs::create_dir_all(&out_dir).unwrap();
     let exe = out_dir.join(format!("{out_name}.exe"));
-    let status =
-        Command::new("x86_64-w64-mingw32-gcc").arg("-O2").arg("-o").arg(&exe).arg(src_dir().join(format!("{name}.c"))).args(extra).status();
+    let status = Command::new(mingw("gcc")).arg("-O2").arg("-o").arg(&exe).arg(src_dir().join(format!("{name}.c"))).args(extra).status();
     match status {
         Ok(s) if s.success() => Some(exe),
         Ok(s) => panic!("mingw-Build von {name} fehlgeschlagen: {s}"),
@@ -52,7 +73,7 @@ fn run(exe: &Path, flags: &[&str], args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn minimal_kernel32_program() {
-    let Some(exe) = build("hello", "hello", &["-nostdlib", "-e", "start", "-lkernel32"]) else {
+    let Some(exe) = build("hello", "hello", &["-nostdlib", "-e", entry_symbol("start"), "-lkernel32"]) else {
         return;
     };
     let (code, out, err) = run(&exe, &["--strict"], &[]);
@@ -69,6 +90,15 @@ fn crt_program_with_arguments() {
     assert!(out.starts_with("argc=3\n"), "{out}");
     assert!(out.contains("argv[1]=eins\nargv[2]=zwei drei\n"), "{out}");
     assert!(out.contains("malloc funktioniert\n"));
+}
+
+/// %p hat Zeigerbreite: 16 Ziffern in 64-Bit-, 8 in 32-Bit-Programmen
+fn features_expected() -> String {
+    if mingw("gcc").starts_with("i686") {
+        FEATURES_EXPECTED.replace("0000000000001234", "00001234")
+    } else {
+        FEATURES_EXPECTED.to_string()
+    }
 }
 
 const FEATURES_EXPECTED: &str = "ints: -12    42|7   |00ff 18446744073709551615
@@ -93,7 +123,7 @@ fn feature_program() {
     };
     let (code, out, err) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 7, "stderr: {err}");
-    assert_eq!(out, FEATURES_EXPECTED);
+    assert_eq!(out, features_expected());
     assert_eq!(err, "stderr geht\n");
 }
 
@@ -105,7 +135,7 @@ fn feature_program_relocated() {
     let (code, out, err) = run(&exe, &["--strict", "--report", "--force-relocate"], &[]);
     assert!(err.contains("(reloziert)"), "{err}");
     assert_eq!(code, 7, "stderr: {err}");
-    assert_eq!(out, FEATURES_EXPECTED);
+    assert_eq!(out, features_expected());
 }
 
 #[test]
@@ -206,6 +236,9 @@ fn crt_file_streams() {
 
 #[test]
 fn threads_and_sync() {
+    if skip_32bit("Threads/SEH in 32 Bit kommen mit W9 Stufe 3 (KI-PE-014)") {
+        return;
+    }
     let Some(exe) = build("threads", "threads", &[]) else {
         return;
     };
@@ -286,8 +319,11 @@ fn ucrt_program() {
 
 #[test]
 fn msvc_style_startup() {
-    let Some(exe) = build("msvc_start", "msvc_start", &["-nostartfiles", "-nodefaultlibs", "-e", "mainCRTStartup", "-lucrt", "-lkernel32"])
-    else {
+    let Some(exe) = build(
+        "msvc_start",
+        "msvc_start",
+        &["-nostartfiles", "-nodefaultlibs", "-e", entry_symbol("mainCRTStartup"), "-lucrt", "-lkernel32"],
+    ) else {
         return;
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &["x", "letztes"]);
@@ -378,7 +414,7 @@ fn structured_exception_handling() {
 
 #[test]
 fn cxx_exceptions_gpp() {
-    let Some(exe) = build_with("x86_64-w64-mingw32-g++", "cxx_exceptions.cpp", "cxx_exceptions", &["-O1", "-static"]) else {
+    let Some(exe) = build_with(&mingw("g++"), "cxx_exceptions.cpp", "cxx_exceptions", &["-O1", "-static"]) else {
         return;
     };
     let (code, out, err) = run(&exe, &[], &[]);
@@ -391,6 +427,9 @@ fn cxx_exceptions_gpp() {
 
 #[test]
 fn unhandled_exception() {
+    if skip_32bit("Threads/SEH in 32 Bit kommen mit W9 Stufe 3 (KI-PE-014)") {
+        return;
+    }
     let Some(exe) = build("unhandled", "unhandled", &[]) else {
         return;
     };
@@ -716,7 +755,7 @@ fn win32_resources_and_dialog_box() {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
     std::fs::create_dir_all(&out_dir).unwrap();
     let res = out_dir.join("dialog-res.o");
-    match Command::new("x86_64-w64-mingw32-windres").arg(src_dir().join("dialog.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
+    match Command::new(mingw("windres")).arg(src_dir().join("dialog.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
         Ok(s) => assert!(s.success(), "windres fehlgeschlagen"),
         Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-windres fehlt"),
         Err(_) => {
@@ -770,7 +809,7 @@ fn win32_menus_accelerators_and_context_menu() {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
     std::fs::create_dir_all(&out_dir).unwrap();
     let res = out_dir.join("menu-res.o");
-    match Command::new("x86_64-w64-mingw32-windres").arg(src_dir().join("menu.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
+    match Command::new(mingw("windres")).arg(src_dir().join("menu.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
         Ok(s) => assert!(s.success(), "windres fehlgeschlagen"),
         Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("x86_64-w64-mingw32-windres fehlt"),
         Err(_) => {

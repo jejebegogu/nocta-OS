@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe W9 Stufe 2: 32-Bit-Fensterprogramme. Strukturen mit Zeigern werden an der Grenze
+  umgesetzt (beschreibende Layouts, `wow::convert`), Fensterprozeduren des Programms laufen über den
+  Kompatibilitätsmodus, DefWindowProc bekommt das 64-Bit-Original zurück. Die ganze Testsuite läuft
+  zusätzlich als 32-Bit-EXEs (`NOCTA_PE_TEST_ARCH=i686`, auch in der CI): 30 von 30 grün, davon
+  2 übersprungen (Threads/SEH, Stufe 3). Nebenbei: VirtualAlloc, UCRT-Datenzellen, onexit-Tabellen,
+  CommandLineToArgvW in Zeigerbreite des Programms; genullte CRITICAL_SECTIONs werden beim ersten
+  Gebrauch angelegt; fehlende Funktionen enden auch in 32 Bit mit Exitcode 127.
 - nocta-pe W9 Stufe 1 (D-030): 32-Bit-Windows-Konsolenprogramme laufen ohne Wine im 64-Bit-Prozess
   (CPU-Kompatibilitätsmodus, eigener Übergangscode, TEB32 über FS/LDT, Allokator unter 2 GiB,
   Argument-Signaturen per build.rs aus den Rust-Quellen). Test `wow32_console_program` grün,

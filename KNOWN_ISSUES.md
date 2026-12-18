@@ -34,9 +34,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
-- **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 läuft (Konsolenprogramme, Test
-  `wow32_console_program`). Noch nicht: Fenster/Dialoge (Strukturen mit Zeigern wie MSG, WNDCLASS,
-  CREATESTRUCT, NMHDR brauchen 32-Bit-Varianten, Stufe 2), SEH und Signale im 32-Bit-Code (FS zeigt im
+- **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
+  Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
+  Noch nicht: Nachrichten des Programms an comctl32-Steuerelemente mit Zeiger-Strukturen
+  (TVM_INSERTITEM/LVM_INSERTITEM … mit TVITEM/LVITEM; kommt mit Stufe 4), SEH und Signale im 32-Bit-Code (FS zeigt im
   Signalhandler auf TEB32, Stufe 3), CreateThread (scheitert ehrlich mit ERROR_NOT_SUPPORTED),
   COM-Schnittstellen, Datenexporte außer denen der C-Laufzeit. Funktionen, deren Signatur nicht eindeutig
   aus den Quellen hervorgeht, brechen beim Aufruf mit „Signatur unbekannt/mehrdeutig“ ab. Ausgabewerte

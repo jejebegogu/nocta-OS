@@ -323,8 +323,16 @@ struct Thunks {
     used: usize,
     /// (Adresse der win64-Funktion, stdcall) → Sprungstelle; damit GetProcAddress stabil bleibt
     cache: std::collections::BTreeMap<(usize, bool), u32>,
+    /// Sprungstelle → win64-Funktion (für Rückrufe, die auf eingebaute Funktionen zeigen)
+    native: std::collections::BTreeMap<u32, usize>,
 }
-static THUNKS: Mutex<Thunks> = Mutex::new(Thunks { targets: Vec::new(), page: 0, used: 0, cache: std::collections::BTreeMap::new() });
+static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
+    targets: Vec::new(),
+    page: 0,
+    used: 0,
+    cache: std::collections::BTreeMap::new(),
+    native: std::collections::BTreeMap::new(),
+});
 const STUB: usize = 16;
 
 fn new_stub(t: &mut Thunks, target: Target) -> u32 {
@@ -364,6 +372,8 @@ fn variadic_of(name: &str) -> Option<(usize, usize)> {
 
 /// 32-Bit-Sprungstelle für eine eingebaute Funktion (`addr` = win64-Adresse aus der Exporttabelle).
 pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
+    // Funktionen mit Zeiger-Strukturen bekommen eine 32-Bit-Fassung (Stufe 2)
+    let addr = crate::win::override32(dll, name).unwrap_or(addr);
     let stdcall = !is_cdecl_dll(dll);
     let mut t = THUNKS.lock().unwrap();
     if let Some(&s) = t.cache.get(&(addr, stdcall)) {
@@ -380,9 +390,133 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
     } else {
         Target::Missing(format!("{}!{name}: 32-Bit-Signatur unbekannt (KI-PE-014)", crate::win::normalize_dll(dll)))
     };
+    let native = matches!(target, Target::Func { .. });
     let s = new_stub(&mut t, target);
     t.cache.insert((addr, stdcall), s);
+    if native {
+        t.native.insert(s, addr);
+    }
     s
+}
+
+/// 32-Bit-Sprungstelle (stdcall) für eine eingebaute win64-Funktion, die das Programm als
+/// Rückruf bekommt (z. B. die Fensterprozedur eines Steuerelements über GetWindowLong).
+/// `args`: Argumentarten wie in den Signaturen ('w', 'q', …).
+pub fn native_thunk(addr: usize, args: &'static [u8]) -> u32 {
+    let mut t = THUNKS.lock().unwrap();
+    if let Some(&s) = t.cache.get(&(addr, true)) {
+        return s;
+    }
+    let s = new_stub(&mut t, Target::Func { addr, args, ret: b'w', stdcall: true });
+    t.cache.insert((addr, true), s);
+    t.native.insert(s, addr);
+    s
+}
+
+/// Zeigt `f` auf eine Sprungstelle zu einer eingebauten Funktion? Dann deren win64-Adresse.
+pub fn native_of(f: usize) -> Option<usize> {
+    if f >= LIMIT {
+        return Some(f);
+    }
+    THUNKS.lock().unwrap().native.get(&(f as u32)).copied()
+}
+
+/// Liefert für eine Adresse, die ein 32-Bit-Programm sehen soll, die passende: eingebaute
+/// win64-Funktionen werden zu Sprungstellen, Programmadressen bleiben.
+pub fn proc_for_app(f: usize, args: &'static [u8]) -> usize {
+    if active() && f >= LIMIT {
+        native_thunk(f, args) as usize
+    } else {
+        f
+    }
+}
+
+// ---- Strukturen umsetzen ----------------------------------------------------------------------
+//
+// Strukturbeschreibung als Bytefolge: 'w' = 4 Byte, 'p' = Zeigergröße (8 bzw. 4 Byte, ebenso
+// ausgerichtet), 'a' = auf Zeigergröße ausrichten (Ende einer eingebetteten Struktur mit Zeigern).
+
+fn walk(layout: &[u8], wide: bool, mut f: impl FnMut(usize, u8)) -> usize {
+    let ps: usize = if wide { 8 } else { 4 };
+    let mut off = 0usize;
+    for &k in layout {
+        match k {
+            b'p' => {
+                off = off.next_multiple_of(ps);
+                f(off, k);
+                off += ps;
+            }
+            b'a' => off = off.next_multiple_of(ps),
+            _ => {
+                f(off, k);
+                off += 4;
+            }
+        }
+    }
+    off
+}
+
+/// Größe einer beschriebenen Struktur (64 bzw. 32 Bit), aufgerundet auf Zeigergröße bei Zeigern
+pub fn layout_size(layout: &[u8], wide: bool) -> usize {
+    let n = walk(layout, wide, |_, _| {});
+    if layout.contains(&b'p') {
+        n.next_multiple_of(if wide { 8 } else { 4 })
+    } else {
+        n
+    }
+}
+
+/// Schreibt nur die Felder zurück in die 64-Bit-Struktur, die das Programm in der 32-Bit-Kopie
+/// geändert hat (`old32` = Stand vor dem Aufruf). Unveränderte Zeiger bleiben so unangetastet.
+///
+/// # Safety
+/// Alle Zeiger müssen für die jeweilige Größe gültig sein.
+pub unsafe fn convert_back(layout: &[u8], new32: *const u8, old32: *const u8, dst64: *mut u8) {
+    let mut changed = Vec::with_capacity(layout.len());
+    walk(layout, false, |off, _| {
+        let a = (new32.add(off) as *const u32).read_unaligned();
+        let b = (old32.add(off) as *const u32).read_unaligned();
+        changed.push((a != b, a as i32 as i64 as u64));
+    });
+    let mut i = 0;
+    walk(layout, true, |off, k| {
+        let (c, v) = changed[i];
+        i += 1;
+        if c {
+            if k == b'p' {
+                (dst64.add(off) as *mut u64).write_unaligned(v);
+            } else {
+                (dst64.add(off) as *mut u32).write_unaligned(v as u32);
+            }
+        }
+    });
+}
+
+/// Wandelt eine Struktur zwischen 64- und 32-Bit-Form um. Zeiger werden beim Verbreitern
+/// vorzeichenerweitert (wie alle 32-Bit-Argumente, D-030).
+///
+/// # Safety
+/// `src`/`dst` müssen für die jeweilige Größe gültig sein.
+pub unsafe fn convert(layout: &[u8], src: *const u8, from64: bool, dst: *mut u8) {
+    let mut vals = Vec::with_capacity(layout.len());
+    walk(layout, from64, |off, k| {
+        let v = if k == b'p' && from64 {
+            (src.add(off) as *const u64).read_unaligned()
+        } else {
+            (src.add(off) as *const i32).read_unaligned() as i64 as u64
+        };
+        vals.push((k, v));
+    });
+    let mut i = 0;
+    walk(layout, !from64, |off, k| {
+        let v = vals[i].1;
+        i += 1;
+        if k == b'p' && !from64 {
+            (dst.add(off) as *mut u64).write_unaligned(v);
+        } else {
+            (dst.add(off) as *mut u32).write_unaligned(v as u32);
+        }
+    });
 }
 
 /// Sprungstelle, die beim Aufruf mit Meldung abbricht (fehlender Import).
@@ -395,10 +529,6 @@ pub fn missing_thunk(dll: &str, name: &str) -> u32 {
 struct Ret {
     val: u64,
     ctl: u64,
-}
-
-extern "C" {
-    fn abort() -> !;
 }
 
 /// Vom Verteiler aufgerufen (SysV, auf dem 32-Bit-Stapel, FS-Basis bereits wiederhergestellt).
@@ -452,9 +582,10 @@ extern "sysv64" fn dispatch(frame: *const u8, index: u32) -> Ret {
             Ret { val: r, ctl: 0 }
         }
         Target::Missing(what) => {
-            eprintln!("nocta-pe: nicht implementierte Windows-Funktion aufgerufen: {what}");
-            // SAFETY: Prozess endet
-            unsafe { abort() }
+            // Wie bei 64-Bit-Programmen (win::missing_called): Meldung und Exitcode 127
+            eprintln!("nocta-pe: Programm rief nicht implementierte Funktion {what} auf – Abbruch.");
+            eprintln!("nocta-pe: Bitte in COMPATIBILITY.md eintragen, damit sie implementiert wird.");
+            std::process::exit(127)
         }
     }
 }

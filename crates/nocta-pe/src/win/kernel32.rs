@@ -251,7 +251,7 @@ pub struct MemoryBasicInformation {
     mem_type: u32,
 }
 
-unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryBasicInformation, len: usize) -> usize {
+pub(crate) unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryBasicInformation, len: usize) -> usize {
     if info.is_null() || len < std::mem::size_of::<MemoryBasicInformation>() {
         teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
         return 0;
@@ -303,6 +303,17 @@ unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32,
         };
     }
     let len = mem::align_up(size.max(1), mem::PAGE_SIZE);
+    let init_prot = if alloc_type & mem::MEM_COMMIT != 0 { prot } else { libc::PROT_NONE };
+    if addr == 0 && crate::wow::active() {
+        // 32-Bit-Programme: nur unter 2 GiB (D-030)
+        let Some(p) = crate::wow::low_map(len, init_prot) else {
+            teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+            return 0;
+        };
+        let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
+        mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
+        return p;
+    }
     let p = libc::mmap(
         addr as *mut _,
         len,
@@ -406,7 +417,26 @@ unsafe extern "win64" fn InitializeCriticalSectionEx(cs: *mut usize, _spin: u32,
     InitializeCriticalSection(cs);
     TRUE
 }
+/// Mutex einer CRITICAL_SECTION; eine nur genullte (nie initialisierte) bekommt ihn beim
+/// ersten Gebrauch – Programme verlassen sich darauf öfter, als sie sollten.
 unsafe fn cs_mutex(cs: *mut usize) -> *mut libc::pthread_mutex_t {
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    let m = crate::wow::get_ptr(cs as *const u8);
+    if m != 0 {
+        return m as *mut libc::pthread_mutex_t;
+    }
+    let new = new_recursive_mutex();
+    // SAFETY: erstes Feld der Struktur, ausgerichtet; atomar, falls zwei Threads gleichzeitig kommen
+    let won = if crate::wow::active() {
+        (*(cs as *const AtomicU32)).compare_exchange(0, new as u32, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    } else {
+        (*(cs as *const AtomicUsize)).compare_exchange(0, new as usize, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    };
+    if won {
+        return new;
+    }
+    libc::pthread_mutex_destroy(new);
+    drop(Box::from_raw(new));
     crate::wow::get_ptr(cs as *const u8) as *mut libc::pthread_mutex_t
 }
 unsafe extern "win64" fn EnterCriticalSection(cs: *mut usize) {

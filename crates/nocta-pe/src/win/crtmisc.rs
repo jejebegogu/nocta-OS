@@ -426,7 +426,7 @@ pub fn msvcrt_exports() -> ExportTable {
 
 /// STARTUPINFOA/W (104 Bytes): keine Vorgaben vom Elternprozess (dwFlags = 0),
 /// damit gilt für ShowWindow das nCmdShow des Programms (SW_SHOWDEFAULT).
-unsafe extern "win64" fn GetStartupInfoA(si: *mut u8) {
+pub(crate) unsafe extern "win64" fn GetStartupInfoA(si: *mut u8) {
     std::ptr::write_bytes(si, 0, 104);
     *(si as *mut u32) = 104;
 }

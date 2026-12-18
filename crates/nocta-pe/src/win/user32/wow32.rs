@@ -1,0 +1,368 @@
+//! 32-Bit-Fassungen der user32-Funktionen mit Zeiger-Strukturen (W9 Stufe 2, D-030).
+//!
+//! Die eigentliche Fensterverwaltung arbeitet immer mit den 64-Bit-Strukturen. 32-Bit-Programme
+//! bekommen beim Import (über [`override32`]) diese Fassungen, die MSG, WNDCLASS, PAINTSTRUCT …
+//! an der Grenze umsetzen. In der Gegenrichtung setzt [`call_proc`] die Strukturen hinter dem
+//! lParam von Nachrichten (CREATESTRUCT, NMHDR …) für 32-Bit-Fensterprozeduren um und merkt sich
+//! die Zuordnung, damit DefWindowProc & Co. mit der 32-Bit-Kopie wieder das Original bekommen.
+//!
+//! Strukturbeschreibungen: siehe [`crate::wow::convert`] ('w' 4 Byte, 'p' Zeiger, 'a' ausrichten).
+
+use super::*;
+use crate::wow;
+use std::cell::{Cell, RefCell};
+
+const MSG_L: &[u8] = b"pwppwww";
+const WNDCLASS_L: &[u8] = b"wpwwpppppp";
+const WNDCLASSEX_L: &[u8] = b"wwpwwppppppp";
+/// hdc, fErase, rcPaint, fRestore, fIncUpdate, rgbReserved[32]
+const PAINT_L: &[u8] = b"pwwwwwwwwwwwwwww";
+const CREATE_L: &[u8] = b"ppppwwwwwppw";
+const NMHDR_L: &[u8] = b"ppwa";
+const NMTREEVIEW_L: &[u8] = b"ppwawawpwwpwwwwpawpwwpwwwwpww";
+const NMTVDISPINFO_L: &[u8] = b"ppwawpwwpwwwwp";
+const NMTVKEYDOWN_L: &[u8] = b"ppwaww";
+const NMITEMACTIVATE_L: &[u8] = b"ppwawwwwwwwpw";
+
+const WM_CREATE: u32 = 0x0001;
+const WM_NCCREATE: u32 = 0x0081;
+const WM_NOTIFY: u32 = 0x004E;
+const DIALOG_ATOM: u16 = 0x8002;
+/// Argumentarten einer Fensterprozedur (hwnd, msg, wParam, lParam)
+const PROC_SIG: &[u8] = b"wwww";
+
+/// Die 32-Bit-Fassung zu einem user32-Export, falls es eine gibt
+pub(crate) fn override32(name: &str) -> Option<usize> {
+    let f: usize = match name {
+        "RegisterClassA" => RegisterClassA32 as *const () as usize,
+        "RegisterClassW" => RegisterClassW32 as *const () as usize,
+        "RegisterClassExA" => RegisterClassExA32 as *const () as usize,
+        "RegisterClassExW" => RegisterClassExW32 as *const () as usize,
+        "GetClassInfoA" => GetClassInfoA32 as *const () as usize,
+        "GetClassInfoW" => GetClassInfoW32 as *const () as usize,
+        "GetClassInfoExA" => GetClassInfoExA32 as *const () as usize,
+        "GetClassInfoExW" => GetClassInfoExW32 as *const () as usize,
+        "GetMessageA" | "GetMessageW" => GetMessage32 as *const () as usize,
+        "PeekMessageA" | "PeekMessageW" => PeekMessage32 as *const () as usize,
+        "TranslateMessage" => TranslateMessage32 as *const () as usize,
+        "DispatchMessageA" | "DispatchMessageW" => DispatchMessage32 as *const () as usize,
+        "IsDialogMessageA" => IsDialogMessageA32 as *const () as usize,
+        "IsDialogMessageW" => IsDialogMessageW32 as *const () as usize,
+        "TranslateAcceleratorA" => TranslateAcceleratorA32 as *const () as usize,
+        "TranslateAcceleratorW" => TranslateAcceleratorW32 as *const () as usize,
+        "BeginPaint" => BeginPaint32 as *const () as usize,
+        "EndPaint" => EndPaint32 as *const () as usize,
+        "GetWindowLongA" | "GetWindowLongW" => GetWindowLong32 as *const () as usize,
+        "SetWindowLongA" | "SetWindowLongW" => SetWindowLong32 as *const () as usize,
+        "GetClassLongA" | "GetClassLongW" => GetClassLong32 as *const () as usize,
+        "DefWindowProcA" => DefWindowProcA32 as *const () as usize,
+        "DefWindowProcW" => DefWindowProcW32 as *const () as usize,
+        "DefDlgProcA" => DefDlgProcA32 as *const () as usize,
+        "DefDlgProcW" => DefDlgProcW32 as *const () as usize,
+        "CallWindowProcA" | "CallWindowProcW" => CallWindowProc32 as *const () as usize,
+        "SendMessageA" => SendMessageA32 as *const () as usize,
+        "SendMessageW" => SendMessageW32 as *const () as usize,
+        _ => return None,
+    };
+    Some(f)
+}
+
+// ---- Nachrichten an Fensterprozeduren ----------------------------------------------------------
+
+/// Eine für eine 32-Bit-Prozedur umgesetzte Struktur (solange deren Aufruf läuft)
+struct Mapped {
+    msg: u32,
+    lp32: usize,
+    lp64: usize,
+    layout: &'static [u8],
+    /// Stand der 32-Bit-Kopie, wie das Programm ihn zuletzt bekommen hat
+    snap: Vec<u64>,
+}
+
+thread_local! {
+    static MAPPED: RefCell<Vec<Mapped>> = const { RefCell::new(Vec::new()) };
+    /// lParam des nächsten Aufrufs stammt schon aus dem 32-Bit-Programm (SendMessage von dort)
+    static RAW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Welche Struktur hinter dem lParam einer Nachricht steckt (64-Bit-Seite)
+fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
+    if lp == 0 {
+        return None;
+    }
+    match msg {
+        WM_NCCREATE | WM_CREATE => Some(CREATE_L),
+        WM_NOTIFY => {
+            // SAFETY: WM_NOTIFY aus nocta-pe: lParam zeigt auf eine NMHDR (64 Bit)
+            let (from, code) = unsafe { (*(lp as *const usize), *((lp as *const u8).add(16) as *const i32)) };
+            let atom = ui(|u| u.wnds.get(&from).map_or(0, |w| w.class_atom));
+            Some(if atom == treeview::TREEVIEW_ATOM {
+                match code {
+                    -403 | -404 | -452 | -453 => NMTVDISPINFO_L,
+                    -412 => NMTVKEYDOWN_L,
+                    -409..=-401 | -458..=-450 => NMTREEVIEW_L,
+                    _ => NMHDR_L,
+                }
+            } else if atom == commctl::LISTVIEW_ATOM {
+                NMITEMACTIVATE_L
+            } else {
+                NMHDR_L
+            })
+        }
+        _ => None,
+    }
+}
+
+fn snapshot(lp32: usize, layout: &[u8]) -> Vec<u64> {
+    let n = wow::layout_size(layout, false);
+    let mut v = vec![0u64; n.div_ceil(8)];
+    // SAFETY: lp32 zeigt auf eine 32-Bit-Kopie dieser Größe
+    unsafe { std::ptr::copy_nonoverlapping(lp32 as *const u8, v.as_mut_ptr() as *mut u8, n) };
+    v
+}
+
+/// Ruft eine Fensterprozedur auf – eingebaute (win64) direkt, die eines 32-Bit-Programms über
+/// den Kompatibilitätsmodus, mit umgesetzter lParam-Struktur.
+pub(super) fn call_proc(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    type WndProc = extern "win64" fn(usize, u32, usize, isize) -> isize;
+    let raw = RAW.with(|r| r.replace(false));
+    let native = if wow::active() { wow::native_of(f) } else { Some(f) };
+    if let Some(n) = native {
+        // SAFETY: eingebaute Fensterprozedur bzw. die eines 64-Bit-Programms
+        let p: WndProc = unsafe { std::mem::transmute(n) };
+        return p(hwnd, msg, wp, lp);
+    }
+    let call = |lp: usize| wow::call32(f as u32, &[hwnd as u32, msg, wp as u32, lp as u32]) as u32 as i32 as isize;
+    let layout = if raw { None } else { msg_layout(msg, lp) };
+    let Some(layout) = layout else { return call(lp as usize) };
+    let mut buf = vec![0u64; wow::layout_size(layout, false).div_ceil(8)];
+    let lp32 = buf.as_mut_ptr() as usize;
+    // SAFETY: lp zeigt auf die 64-Bit-Struktur, buf ist groß genug für die 32-Bit-Form
+    unsafe { wow::convert(layout, lp as *const u8, true, buf.as_mut_ptr() as *mut u8) };
+    MAPPED.with(|m| m.borrow_mut().push(Mapped { msg, lp32, lp64: lp as usize, layout, snap: snapshot(lp32, layout) }));
+    let r = call(lp32);
+    let e = MAPPED.with(|m| m.borrow_mut().pop()).expect("MAPPED leer");
+    // SAFETY: wie oben; nur vom Programm geänderte Felder zurückschreiben
+    unsafe { wow::convert_back(layout, lp32 as *const u8, e.snap.as_ptr() as *const u8, lp as *mut u8) };
+    r
+}
+
+/// Bekommt eine eingebaute Funktion (DefWindowProc …) vom 32-Bit-Programm den lParam einer
+/// umgesetzten Nachricht zurück, arbeitet sie mit dem 64-Bit-Original.
+fn with_native_lp(msg: u32, lp: isize, f: impl FnOnce(isize) -> isize) -> isize {
+    let hit = MAPPED.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.iter_mut().rev().find(|e| e.msg == msg && e.lp32 == lp as usize)?;
+        // SAFETY: Kopie und Original leben, solange der Aufruf der Prozedur läuft
+        unsafe { wow::convert_back(e.layout, e.lp32 as *const u8, e.snap.as_ptr() as *const u8, e.lp64 as *mut u8) };
+        Some((e.lp32, e.lp64, e.layout))
+    });
+    let Some((lp32, lp64, layout)) = hit else { return f(lp) };
+    let r = f(lp64 as isize);
+    // Änderungen der eingebauten Funktion wieder in die Kopie des Programms
+    // SAFETY: wie oben
+    unsafe { wow::convert(layout, lp64 as *const u8, true, lp32 as *mut u8) };
+    MAPPED.with(|m| {
+        if let Some(e) = m.borrow_mut().iter_mut().rev().find(|e| e.lp32 == lp32) {
+            e.snap = snapshot(lp32, layout);
+        }
+    });
+    r
+}
+
+extern "win64" fn DefWindowProcA32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    with_native_lp(msg, lp, |lp| DefWindowProcA(h, msg, wp, lp))
+}
+extern "win64" fn DefWindowProcW32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    with_native_lp(msg, lp, |lp| DefWindowProcW(h, msg, wp, lp))
+}
+extern "win64" fn DefDlgProcA32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    with_native_lp(msg, lp, |lp| dialogs::DefDlgProcA(h, msg, wp, lp))
+}
+extern "win64" fn DefDlgProcW32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    with_native_lp(msg, lp, |lp| dialogs::DefDlgProcW(h, msg, wp, lp))
+}
+extern "win64" fn CallWindowProc32(f: usize, h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    with_native_lp(msg, lp, |lp| call_proc(f, h, msg, wp, lp))
+}
+/// SendMessage aus dem Programm: ein lParam, der keine umgesetzte Kopie ist, gehört dem
+/// Programm selbst (32-Bit-Form) und wird nicht noch einmal umgesetzt.
+fn send32(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
+    let mapped = MAPPED.with(|m| m.borrow().iter().any(|e| e.msg == msg && e.lp32 == lp as usize));
+    if mapped {
+        return with_native_lp(msg, lp, |lp| send_checked(h, msg, wp, lp, wide));
+    }
+    if msg_layout_is_pointer(msg) {
+        RAW.with(|r| r.set(true));
+    }
+    let r = send_checked(h, msg, wp, lp, wide);
+    RAW.with(|r| r.set(false));
+    r
+}
+fn msg_layout_is_pointer(msg: u32) -> bool {
+    matches!(msg, WM_NCCREATE | WM_CREATE | WM_NOTIFY)
+}
+extern "win64" fn SendMessageA32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    send32(h, msg, wp, lp, false)
+}
+extern "win64" fn SendMessageW32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    send32(h, msg, wp, lp, true)
+}
+
+// ---- Fensterklassen ----------------------------------------------------------------------------
+
+unsafe fn class64(layout: &[u8], c: *const u8) -> [u64; 10] {
+    let mut b = [0u64; 10];
+    wow::convert(layout, c, false, b.as_mut_ptr() as *mut u8);
+    b
+}
+unsafe extern "win64" fn RegisterClassA32(c: *const u8) -> u16 {
+    let b = class64(WNDCLASS_L, c);
+    RegisterClassA(b.as_ptr() as *const WndClassA)
+}
+unsafe extern "win64" fn RegisterClassW32(c: *const u8) -> u16 {
+    let b = class64(WNDCLASS_L, c);
+    RegisterClassW(b.as_ptr() as *const WndClassA)
+}
+unsafe extern "win64" fn RegisterClassExA32(c: *const u8) -> u16 {
+    let b = class64(WNDCLASSEX_L, c);
+    RegisterClassExA(b.as_ptr() as *const WndClassExA)
+}
+unsafe extern "win64" fn RegisterClassExW32(c: *const u8) -> u16 {
+    let b = class64(WNDCLASSEX_L, c);
+    RegisterClassExW(b.as_ptr() as *const WndClassExA)
+}
+
+/// GetClassInfo*: 64-Bit-Ergebnis umsetzen; eingebaute Fensterprozeduren als Sprungstelle
+unsafe fn class_info32(ex: bool, out: *mut u8, get: impl FnOnce(*mut u8) -> i32) -> i32 {
+    let mut b = [0u64; 10];
+    let r = get(b.as_mut_ptr() as *mut u8);
+    if r != 0 && !out.is_null() {
+        b[1] = wow::proc_for_app(b[1] as usize, PROC_SIG) as u64;
+        let (layout, size) = if ex { (WNDCLASSEX_L, 48u32) } else { (WNDCLASS_L, 0) };
+        wow::convert(layout, b.as_ptr() as *const u8, true, out);
+        if ex {
+            *(out as *mut u32) = size;
+        }
+    }
+    r
+}
+unsafe extern "win64" fn GetClassInfoA32(inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info32(false, out, |b| GetClassInfoA(inst, name, b))
+}
+unsafe extern "win64" fn GetClassInfoW32(inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info32(false, out, |b| GetClassInfoW(inst, name, b))
+}
+unsafe extern "win64" fn GetClassInfoExA32(inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info32(true, out, |b| GetClassInfoExA(inst, name, b))
+}
+unsafe extern "win64" fn GetClassInfoExW32(inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info32(true, out, |b| GetClassInfoExW(inst, name, b))
+}
+
+extern "win64" fn GetClassLong32(h: usize, idx: i32) -> u32 {
+    let v = class_long_api(h, idx, None);
+    if idx == GCLP_WNDPROC {
+        return wow::proc_for_app(v, PROC_SIG) as u32;
+    }
+    v as u32
+}
+
+// ---- Nachrichtenschleife -----------------------------------------------------------------------
+
+unsafe fn msg64(m: *const u8) -> [u64; 6] {
+    let mut b = [0u64; 6];
+    wow::convert(MSG_L, m, false, b.as_mut_ptr() as *mut u8);
+    b
+}
+unsafe extern "win64" fn GetMessage32(out: *mut u8, h: usize, min: u32, max: u32) -> i32 {
+    let mut b = [0u64; 6];
+    let r = get_message(b.as_mut_ptr() as *mut MSG, h, min, max);
+    if !out.is_null() {
+        wow::convert(MSG_L, b.as_ptr() as *const u8, true, out);
+    }
+    r
+}
+unsafe extern "win64" fn PeekMessage32(out: *mut u8, h: usize, min: u32, max: u32, flags: u32) -> i32 {
+    let mut b = [0u64; 6];
+    let r = PeekMessageA(b.as_mut_ptr() as *mut MSG, h, min, max, flags);
+    if r != 0 && !out.is_null() {
+        wow::convert(MSG_L, b.as_ptr() as *const u8, true, out);
+    }
+    r
+}
+unsafe extern "win64" fn TranslateMessage32(m: *const u8) -> i32 {
+    let b = msg64(m);
+    TranslateMessage(b.as_ptr() as *const MSG)
+}
+unsafe extern "win64" fn DispatchMessage32(m: *const u8) -> isize {
+    let b = msg64(m);
+    dispatch(b.as_ptr() as *const MSG)
+}
+unsafe extern "win64" fn IsDialogMessageA32(d: usize, m: *const u8) -> i32 {
+    let b = msg64(m);
+    controls::IsDialogMessageA(d, b.as_ptr() as *const MSG)
+}
+unsafe extern "win64" fn IsDialogMessageW32(d: usize, m: *const u8) -> i32 {
+    let b = msg64(m);
+    controls::IsDialogMessageW(d, b.as_ptr() as *const MSG)
+}
+unsafe extern "win64" fn TranslateAcceleratorA32(h: usize, a: usize, m: *const u8) -> i32 {
+    let b = msg64(m);
+    menus::TranslateAcceleratorA(h, a, b.as_ptr() as *const MSG)
+}
+unsafe extern "win64" fn TranslateAcceleratorW32(h: usize, a: usize, m: *const u8) -> i32 {
+    let b = msg64(m);
+    menus::TranslateAcceleratorW(h, a, b.as_ptr() as *const MSG)
+}
+
+// ---- Zeichnen ----------------------------------------------------------------------------------
+
+unsafe extern "win64" fn BeginPaint32(h: usize, ps: *mut u8) -> usize {
+    let mut b = [0u64; 9];
+    let dc = BeginPaint(h, b.as_mut_ptr() as *mut u8);
+    if !ps.is_null() {
+        wow::convert(PAINT_L, b.as_ptr() as *const u8, true, ps);
+    }
+    dc
+}
+unsafe extern "win64" fn EndPaint32(h: usize, ps: *const u8) -> i32 {
+    let mut b = [0u64; 9];
+    if !ps.is_null() {
+        wow::convert(PAINT_L, ps, false, b.as_mut_ptr() as *mut u8);
+    }
+    EndPaint(h, if ps.is_null() { std::ptr::null() } else { b.as_ptr() as *const u8 })
+}
+
+// ---- Fensterdaten ------------------------------------------------------------------------------
+
+/// Dialoge legen DWL_MSGRESULT/DWL_DLGPROC/DWL_USER in 32 Bit bei 0/4/8 ab, intern bei 0/8/16.
+fn dlg_index(h: usize, idx: i32) -> Option<i32> {
+    let dialog = ui(|u| u.wnds.get(&h).is_some_and(|w| w.class_atom == DIALOG_ATOM));
+    match idx {
+        0 | 4 | 8 if dialog => Some(idx * 2),
+        _ => None,
+    }
+}
+extern "win64" fn GetWindowLong32(h: usize, idx: i32) -> i32 {
+    if idx == GWLP_WNDPROC {
+        return wow::proc_for_app(get_long(h, idx) as usize, PROC_SIG) as i32;
+    }
+    if let Some(i) = dlg_index(h, idx) {
+        let v = get_long(h, i) as usize;
+        // DWL_DLGPROC kann eine eingebaute Prozedur sein
+        return if idx == 4 { wow::proc_for_app(v, PROC_SIG) as i32 } else { v as i32 };
+    }
+    get_long(h, idx) as i32
+}
+extern "win64" fn SetWindowLong32(h: usize, idx: i32, v: i32) -> i32 {
+    if idx == GWLP_WNDPROC {
+        let old = set_long(h, idx, v as isize, 8) as usize;
+        return wow::proc_for_app(old, PROC_SIG) as i32;
+    }
+    if let Some(i) = dlg_index(h, idx) {
+        let old = set_long(h, i, v as isize, 8) as usize;
+        return if idx == 4 { wow::proc_for_app(old, PROC_SIG) as i32 } else { old as i32 };
+    }
+    set_long(h, idx, v as isize, 4) as i32
+}

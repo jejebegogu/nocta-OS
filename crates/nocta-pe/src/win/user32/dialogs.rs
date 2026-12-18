@@ -19,8 +19,6 @@ pub(super) const DLG_EXTRA: i32 = 48;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_DISABLED: u32 = 0x0800_0000;
 
-type DlgProc = extern "win64" fn(usize, u32, usize, isize) -> isize;
-
 /// Ergebnis von EndDialog je Dialog; Schrift je Dialog
 static RESULTS: Mutex<Vec<(usize, isize)>> = Mutex::new(Vec::new());
 static FONTS: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
@@ -117,9 +115,7 @@ pub extern "win64" fn dialog_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
     let p = get_long(hwnd, DWLP_DLGPROC) as usize;
     if p != 0 {
         set_long(hwnd, DWLP_MSGRESULT, 0, 8);
-        // SAFETY: Dialogprozedur des Programms
-        let f: DlgProc = unsafe { std::mem::transmute(p) };
-        let r = f(hwnd, msg, wp, lp);
+        let r = super::wow32::call_proc(p, hwnd, msg, wp, lp);
         if r != 0 {
             // Diese Nachrichten liefern den Rückgabewert direkt, alle anderen DWLP_MSGRESULT
             return match msg {
@@ -131,10 +127,10 @@ pub extern "win64" fn dialog_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
     dialog_default(hwnd, msg, wp, lp)
 }
 
-extern "win64" fn DefDlgProcA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+pub(super) extern "win64" fn DefDlgProcA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     dialog_default(hwnd, msg, wp, lp)
 }
-extern "win64" fn DefDlgProcW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+pub(super) extern "win64" fn DefDlgProcW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     dialog_default(hwnd, msg, wp, lp)
 }
 

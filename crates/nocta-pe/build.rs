@@ -52,6 +52,16 @@ fn main() {
         }
     }
 
+    // Aliasse wie ("GetWindowLongW", "GetWindowLongA"): gleiche Implementierung
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap();
+        for (alias, orig) in parse_aliases(&text) {
+            if let Some(sig) = table.get(&orig).cloned() {
+                table.entry(alias).or_insert(sig);
+            }
+        }
+    }
+
     let mut out = String::new();
     out.push_str("/// Windows-Name, Argumente, Rückgabe (erzeugt von build.rs)\n");
     out.push_str("pub static SIGS: &[(&str, &[u8], u8)] = &[\n");
@@ -110,6 +120,19 @@ fn kind(ty: &str) -> u8 {
 
 /// Alle `extern "win64" fn name(params) -> ret`
 fn parse_fns(text: &str, fns: &mut HashMap<String, Vec<(String, u8)>>) {
+    // Mathe-Makros der C-Laufzeit: `unary! { name => pfad, … }` (f64) und `unary_f!` (f32)
+    for (open, kind) in [("\nunary! {", "d"), ("\nunary_f! {", "f")] {
+        if let Some(i) = text.find(open) {
+            let body = &text[i + open.len()..];
+            let body = &body[..body.find('}').unwrap_or(0)];
+            for pair in body.split(',') {
+                if let Some((name, _)) = pair.split_once("=>") {
+                    let name = name.trim().to_string();
+                    fns.entry(name).or_default().push((kind.to_string(), kind.as_bytes()[0]));
+                }
+            }
+        }
+    }
     let key = "extern \"win64\" fn ";
     let mut pos = 0;
     while let Some(i) = text[pos..].find(key) {
@@ -183,6 +206,28 @@ fn split_top(s: &str) -> Vec<&str> {
         }
     }
     out.push(&s[last..]);
+    out
+}
+
+/// Paare `("Neu", "Alt")` aus Alias-Listen der Exporttabellen
+fn parse_aliases(text: &str) -> Vec<(String, String)> {
+    let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while let Some(i) = text[pos..].find("(\"") {
+        let start = pos + i + 2;
+        pos = start;
+        let Some(q) = text[start..].find('"') else { break };
+        let a = &text[start..start + q];
+        let rest = text[start + q + 1..].trim_start();
+        let Some(rest) = rest.strip_prefix(',') else { continue };
+        let Some(rest) = rest.trim_start().strip_prefix('"') else { continue };
+        let Some(q2) = rest.find('"') else { continue };
+        let b = &rest[..q2];
+        if ident(a) && ident(b) && rest[q2 + 1..].trim_start().starts_with(')') {
+            out.push((a.to_string(), b.to_string()));
+        }
+    }
     out
 }
 

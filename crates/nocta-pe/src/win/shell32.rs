@@ -223,26 +223,26 @@ unsafe extern "win64" fn CommandLineToArgvW(cmd: *const u16, argc: *mut i32) -> 
         args.push(String::new());
     }
     let wide: Vec<Vec<u16>> = args.iter().map(|a| a.encode_utf16().chain(std::iter::once(0)).collect()).collect();
-    let head = (wide.len() + 1) * 8;
+    let ps = crate::wow::ptr_size();
+    let head = (wide.len() + 1) * ps;
     let total = head + wide.iter().map(|w| w.len() * 2).sum::<usize>();
     let block = super::heap::malloc(total);
     if block.is_null() {
         teb::set_last_error(8);
         return std::ptr::null_mut();
     }
-    let ptrs = block as *mut *mut u16;
     let mut off = head;
     for (i, w) in wide.iter().enumerate() {
         let dst = block.add(off) as *mut u16;
         std::ptr::copy_nonoverlapping(w.as_ptr(), dst, w.len());
-        *ptrs.add(i) = dst;
+        crate::wow::put_ptr(block.add(i * ps), dst as usize);
         off += w.len() * 2;
     }
-    *ptrs.add(wide.len()) = std::ptr::null_mut();
+    crate::wow::put_ptr(block.add(wide.len() * ps), 0);
     if !argc.is_null() {
         *argc = wide.len() as i32;
     }
-    ptrs
+    block as *mut *mut u16
 }
 
 /// Benachrichtigt unter Windows den Explorer über Änderungen. Unsere Dateiverwaltung
@@ -262,7 +262,7 @@ const SHGFI_USEFILEATTRIBUTES: u32 = 0x10;
 const SHGFI_PIDL: u32 = 0x8;
 
 /// SHFILEINFOW: hIcon@0, iIcon@8, dwAttributes@12, szDisplayName[260]@16, szTypeName[80]@536.
-unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
+pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
     let name = if flags & SHGFI_PIDL != 0 { pidl_path(path as *const u8) } else { str_w(path) };
     let Some(name) = name else { return 0 };
     if flags & (SHGFI_ICON | SHGFI_SYSICONINDEX | SHGFI_ICONLOCATION) != 0 {
@@ -494,7 +494,7 @@ pub fn file_operation(func: u32, from: &[String], to: &[String], flags: u16) -> 
 }
 
 /// SHFILEOPSTRUCTW: hwnd@0, wFunc@8, pFrom@16, pTo@24, fFlags@32, fAnyOperationsAborted@36.
-unsafe extern "win64" fn SHFileOperationW(op: *mut u8) -> i32 {
+pub(crate) unsafe extern "win64" fn SHFileOperationW(op: *mut u8) -> i32 {
     if op.is_null() {
         return E_INVALIDARG;
     }
@@ -557,7 +557,7 @@ unsafe fn shell_execute(
 
 /// SHELLEXECUTEINFOW (x64): cbSize@0, fMask@4, hwnd@8, lpVerb@16, lpFile@24, lpParameters@32,
 /// lpDirectory@40, nShow@48, hInstApp@56, …, hProcess@104.
-unsafe extern "win64" fn ShellExecuteExW(info: *mut u8) -> Bool {
+pub(crate) unsafe extern "win64" fn ShellExecuteExW(info: *mut u8) -> Bool {
     if info.is_null() || *(info as *const u32) < 112 {
         teb::set_last_error(87);
         return FALSE;
