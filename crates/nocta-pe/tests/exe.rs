@@ -1182,6 +1182,10 @@ fn nsis_installer_silent_install_and_uninstall() {
     assert!(e.contains("Name=Nocta Test entfernen\n"), "{e}");
     assert!(e.contains("Comment=Entfernt Nocta Test\n"), "{e}");
     assert!(e.contains("nocta-run \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
+    // Symbol aus der EXE (NSIS-Standardsymbol) als PNG neben dem Eintrag
+    let icon = e.lines().find_map(|l| l.strip_prefix("Icon=")).unwrap();
+    assert!(icon.ends_with(".png") && icon.contains("/xdg/icons/nocta-win/"), "{icon}");
+    assert!(std::fs::read(icon).unwrap().starts_with(b"\x89PNG"));
 
     run_exe(&inst.join("uninstall.exe"));
     // Das Deinstallationsprogramm startet seine Temp-Kopie und endet sofort: kurz warten.
@@ -1195,6 +1199,7 @@ fn nsis_installer_silent_install_and_uninstall() {
     assert!(!inst.exists(), "Installationsordner noch da");
     assert!(!leftovers(), "Temp-Kopie des Deinstallationsprogramms noch da");
     assert!(desktop_entries().is_empty(), "Starter-Eintrag nach Deinstallation noch da");
+    assert_eq!(std::fs::read_dir(work.join("xdg/icons/nocta-win")).unwrap().count(), 0, "Symbol nach Deinstallation noch da");
     let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
     assert!(!hkcu.contains("NoctaTest"), "{hkcu}");
 }

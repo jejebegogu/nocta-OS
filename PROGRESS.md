@@ -33,7 +33,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   `nocta-windows-installer-nsis-2026-12-18.png`.
 - W7: Verknüpfungen: COM-Klasse ShellLink (IShellLink/IPersistFile, .lnk nach MS-SHLLINK). NSIS-`CreateShortcut`
   im Startmenü legt einen Eintrag im Nocta-Starter an, die Deinstallation entfernt ihn wieder (im NSIS-Test geprüft).
-  Offen: Komponentenseite (TreeView), Symbole aus EXE (KI-PE-013).
+  Starter-Einträge bekommen das echte Programmsymbol aus der EXE. Offen: Komponentenseite (TreeView) (KI-PE-013).
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
 - W7: Registry (D-028, `registry_persists_between_runs`), Windows-EXE startet im Nocta-Image direkt per binfmt

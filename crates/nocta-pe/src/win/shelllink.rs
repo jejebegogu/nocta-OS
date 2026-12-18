@@ -193,6 +193,10 @@ fn applications_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("applications")
 }
 
+fn icons_dir() -> PathBuf {
+    applications_dir().with_file_name("icons").join("nocta-win")
+}
+
 /// Liegt die Verknüpfung in einem Startmenü- oder Desktop-Ordner des Windows-Profils?
 fn is_launcher_location(lnk_win: &str) -> bool {
     let l = super::sysinfo::full_path(lnk_win).to_lowercase();
@@ -263,7 +267,19 @@ pub fn sync_desktop_entry(lnk_win: &str, l: &Link) {
     if let Some(wd) = (!l.workdir.is_empty()).then(|| unix(&l.workdir)).flatten() {
         s += &format!("Path={}\n", wd.to_string_lossy());
     }
-    s += "Icon=application-x-ms-dos-executable\nCategories=Utility;\n";
+    // Programmsymbol aus der EXE (sonst allgemeines EXE-Symbol)
+    let icon = if is_exe { std::fs::read(&target).ok().and_then(|d| crate::icon::exe_icon_png(&d)) } else { None };
+    let icon_path = icon.and_then(|png| {
+        let dir = icons_dir();
+        std::fs::create_dir_all(&dir).ok()?;
+        let p = dir.join(desktop_name(&lnk_unix).replace(".desktop", ".png"));
+        std::fs::write(&p, png).ok()?;
+        Some(p)
+    });
+    s += &format!(
+        "Icon={}\nCategories=Utility;\n",
+        icon_path.map_or("application-x-ms-dos-executable".into(), |p| p.to_string_lossy().into_owned())
+    );
     s += &format!("X-Nocta-Lnk={}\n", lnk_unix.to_string_lossy());
     let dir = applications_dir();
     if std::fs::create_dir_all(&dir).is_ok() {
@@ -283,6 +299,7 @@ pub fn sweep_desktop_entries() {
         if let Some(lnk) = text.lines().find_map(|l| l.strip_prefix("X-Nocta-Lnk=")) {
             if !Path::new(lnk).exists() {
                 let _ = std::fs::remove_file(e.path());
+                let _ = std::fs::remove_file(icons_dir().join(name.replace(".desktop", ".png")));
             }
         }
     }

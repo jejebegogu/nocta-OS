@@ -221,8 +221,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   **ShellLink** (IShellLinkW/A vollständig, IPersistFile Load/Save/IsDirty/GetCurFile/GetClassID;
   .lnk nach [MS-SHLLINK] mit LinkInfo und Zeichenketten, liest auch übliche Windows-.lnk).
   Verknüpfungen im Startmenü/auf dem Desktop des Windows-Profils erzeugen einen Eintrag im
-  Nocta-Starter (`~/.local/share/applications/nocta-win-*.desktop`), der beim Löschen der .lnk
-  wieder verschwindet. Andere COM-Klassen → REGDB_E_CLASSNOTREG (KI-PE-013). shfolder.dll
+  Nocta-Starter (`~/.local/share/applications/nocta-win-*.desktop`) mit dem echten Programmsymbol
+  (größtes Symbol aus RT_GROUP_ICON/RT_ICON, PNG oder DIB mit Maske → PNG), der beim Löschen
+  der .lnk samt Symbol wieder verschwindet. Andere COM-Klassen → REGDB_E_CLASSNOTREG (KI-PE-013). shfolder.dll
   (SHGetFolderPathA/W) ist eingebaut.
 - **comctl32 (W7):** InitCommonControls, InitCommonControlsEx. Klassen `msctls_progress32`
   (PBM_SETRANGE/SETRANGE32/GETRANGE/SETPOS/GETPOS/DELTAPOS/SETSTEP/STEPIT/SETBARCOLOR/SETBKCOLOR/
