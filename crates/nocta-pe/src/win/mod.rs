@@ -9,6 +9,7 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 pub mod advapi32;
+pub mod comctl32;
 pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
@@ -17,14 +18,17 @@ pub mod gdi32;
 pub mod handles;
 pub mod kernel32;
 pub mod msvcrt;
+pub mod ole32;
 pub mod paths;
 pub mod printf;
 pub mod process;
 pub mod rsrc;
 pub mod scanf;
 pub mod seh;
+pub mod shell32;
 pub mod stdio;
 pub mod sync;
+pub mod sysinfo;
 pub mod ucrt;
 pub mod user32;
 pub mod wl;
@@ -51,6 +55,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(seh::kernel32_exports());
             t.extend(crtmisc::kernel32_exports());
             t.extend(rsrc::kernel32_exports());
+            t.extend(sysinfo::exports());
             Some(t)
         }
         "ntdll" => {
@@ -72,9 +77,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = user32::exports();
             t.extend(gdi32::user32_exports());
             t.extend(rsrc::user32_exports());
+            t.extend(sysinfo::user32_exports());
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),
+        "comctl32" => Some(comctl32::exports()),
+        "ole32" | "combase" => Some(ole32::exports()),
+        "shell32" => Some(shell32::exports()),
         "advapi32" | "api-ms-win-core-registry-l1-1-0" => Some(advapi32::exports()),
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),

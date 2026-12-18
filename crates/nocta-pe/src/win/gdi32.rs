@@ -873,6 +873,106 @@ unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, _usage: u
     })
 }
 
+/// Dekodiert eine gepackte DIB (BITMAPINFOHEADER/BITMAPCOREHEADER, Palette, Pixel) in
+/// Zeilen von oben nach unten als 0x00RRGGBB. Unterstützt 1/4/8/16/24/32 Bit unkomprimiert
+/// sowie BI_BITFIELDS; RLE-Kompression nicht (→ `None`).
+pub fn decode_dib(d: &[u8]) -> Option<(i32, i32, Vec<u32>)> {
+    let u16_at = |o: usize| d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let hs = u32_at(0)? as usize;
+    let (w, h, bpp, comp, used, pal_entry) = if hs == 12 {
+        (u16_at(4)? as i32, u16_at(6)? as i16 as i32, u16_at(10)?, 0, 0, 3)
+    } else if hs >= 40 {
+        (u32_at(4)? as i32, u32_at(8)? as i32, u16_at(14)?, u32_at(16)?, u32_at(32)? as usize, 4)
+    } else {
+        return None;
+    };
+    if w <= 0 || h == 0 || w > 16384 || h.abs() > 16384 || !matches!(comp, 0 | 3) {
+        return None;
+    }
+    let (ah, bottom_up) = (h.abs(), h > 0);
+    let mut off = hs;
+    let masks = if comp == 3 {
+        let m = if hs == 40 {
+            let m = [u32_at(off)?, u32_at(off + 4)?, u32_at(off + 8)?];
+            off += 12;
+            m
+        } else {
+            [u32_at(40)?, u32_at(44)?, u32_at(48)?]
+        };
+        Some(m)
+    } else {
+        None
+    };
+    let pal_n = if bpp <= 8 {
+        if used > 0 {
+            used
+        } else {
+            1usize << bpp
+        }
+    } else {
+        used
+    };
+    let pal: Vec<u32> = (0..pal_n)
+        .map(|i| {
+            let o = off + i * pal_entry;
+            d.get(o..o + 3).map(|b| (b[2] as u32) << 16 | (b[1] as u32) << 8 | b[0] as u32).unwrap_or(0)
+        })
+        .collect();
+    off += pal_n * pal_entry;
+    let stride = ((w as usize * bpp as usize).div_ceil(8) + 3) & !3;
+    if d.len() < off + stride * ah as usize {
+        return None;
+    }
+    let channel = |v: u32, m: u32| -> u32 {
+        if m == 0 {
+            return 0;
+        }
+        let x = (v & m) >> m.trailing_zeros();
+        let max = m >> m.trailing_zeros();
+        x * 255 / max
+    };
+    let mut px = vec![0u32; (w * ah) as usize];
+    for y in 0..ah as usize {
+        let src_row = if bottom_up { ah as usize - 1 - y } else { y };
+        let row = &d[off + src_row * stride..off + (src_row + 1) * stride];
+        for x in 0..w as usize {
+            let c = match bpp {
+                1 => pal.get(((row[x / 8] >> (7 - x % 8)) & 1) as usize).copied().unwrap_or(0),
+                4 => pal.get(((row[x / 2] >> if x % 2 == 0 { 4 } else { 0 }) & 0xF) as usize).copied().unwrap_or(0),
+                8 => pal.get(row[x] as usize).copied().unwrap_or(0),
+                16 => {
+                    let v = u16::from_le_bytes([row[2 * x], row[2 * x + 1]]) as u32;
+                    let [r, g, b] = masks.unwrap_or([0x7C00, 0x03E0, 0x001F]);
+                    channel(v, r) << 16 | channel(v, g) << 8 | channel(v, b)
+                }
+                24 => (row[3 * x + 2] as u32) << 16 | (row[3 * x + 1] as u32) << 8 | row[3 * x] as u32,
+                32 => {
+                    let v = u32::from_le_bytes([row[4 * x], row[4 * x + 1], row[4 * x + 2], row[4 * x + 3]]);
+                    match masks {
+                        Some([r, g, b]) => channel(v, r) << 16 | channel(v, g) << 8 | channel(v, b),
+                        None => v & 0x00FF_FFFF,
+                    }
+                }
+                _ => return None,
+            };
+            px[y * w as usize + x] = c;
+        }
+    }
+    Some((w, ah, px))
+}
+
+/// Legt ein GDI-Bitmap aus einer gepackten DIB an (für LoadImage/LoadBitmap); 0 bei Fehler.
+pub fn bitmap_from_dib(d: &[u8]) -> usize {
+    let Some((w, h, px)) = decode_dib(d) else { return 0 };
+    let mem = Box::leak(px.into_boxed_slice());
+    gdi(|g| {
+        let b = new_handle(g);
+        g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
+        b
+    })
+}
+
 /// BITMAP-Struktur (GetObject)
 unsafe extern "win64" fn GetObjectA(h: usize, size: i32, out: *mut u8) -> i32 {
     let o = gdi(|g| g.objs.get(&h).copied());
@@ -1083,6 +1183,34 @@ pub fn user32_exports() -> ExportTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decode_dib_formats() {
+        // 2×2, 8 Bit, unten-nach-oben, Palette Rot/Blau
+        let mut d = vec![0u8; 40];
+        d[0] = 40;
+        d[4] = 2;
+        d[8] = 2;
+        d[12] = 1;
+        d[14] = 8;
+        d[32] = 2;
+        d.extend_from_slice(&[0, 0, 255, 0, 255, 0, 0, 0]); // BGRA: Rot, Blau
+        d.extend_from_slice(&[0, 1, 0, 0, 1, 0, 0, 0]); // untere Zeile: Rot Blau, obere: Blau Rot
+        let (w, h, px) = decode_dib(&d).unwrap();
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(px, [0x0000FF, 0xFF0000, 0xFF0000, 0x0000FF]);
+        // 24 Bit, oben-nach-unten (negative Höhe), 1×1, Zeile auf 4 Bytes aufgefüllt
+        let mut e = vec![0u8; 40];
+        e[0] = 40;
+        e[4] = 1;
+        e[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+        e[14] = 24;
+        e.extend_from_slice(&[0x11, 0x22, 0x33, 0]);
+        assert_eq!(decode_dib(&e).unwrap().2, [0x332211]);
+        // RLE (Kompression 1) wird abgelehnt
+        e[16] = 1;
+        assert!(decode_dib(&e).is_none());
+    }
     #[test]
     fn colorref_roundtrip() {
         assert_eq!(px(0x0000FF), 0xFF0000); // RGB(255,0,0)

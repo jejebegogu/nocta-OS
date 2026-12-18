@@ -46,7 +46,7 @@ const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 /// Linux-Pfad, der zum Exe gehört (für GetModuleFileName), vom Loader gesetzt.
 pub static EXE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn errno() -> i32 {
+pub(crate) fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
@@ -55,7 +55,7 @@ pub fn errno_to_win_pub(e: i32) -> u32 {
     errno_to_win(e, None)
 }
 
-fn errno_to_win(e: i32, path: Option<&Path>) -> u32 {
+pub(crate) fn errno_to_win(e: i32, path: Option<&Path>) -> u32 {
     match e {
         libc::ENOENT => {
             // Fehlt schon das Verzeichnis, meldet Windows PATH_NOT_FOUND.
@@ -90,7 +90,7 @@ pub(crate) unsafe fn str_w(p: *const u16) -> Option<String> {
 }
 
 /// Übersetzt einen Windows-Pfad; bei unbekanntem Laufwerk LastError setzen.
-fn unix(win: &str) -> Option<PathBuf> {
+pub(crate) fn unix(win: &str) -> Option<PathBuf> {
     match paths::to_unix(win) {
         Ok(p) => Some(p),
         Err(_) => {
@@ -100,12 +100,12 @@ fn unix(win: &str) -> Option<PathBuf> {
     }
 }
 
-fn cpath(p: &Path) -> CString {
+pub(crate) fn cpath(p: &Path) -> CString {
     CString::new(p.as_os_str().as_bytes()).unwrap_or_default()
 }
 
 /// Ergebnis in einen A-Puffer schreiben (Windows-Semantik: zu klein → benötigte Größe inkl. NUL).
-unsafe fn put_a(s: &str, buf: *mut u8, size: u32) -> u32 {
+pub(crate) unsafe fn put_a(s: &str, buf: *mut u8, size: u32) -> u32 {
     let b = s.as_bytes();
     if buf.is_null() || (size as usize) < b.len() + 1 {
         return b.len() as u32 + 1;
@@ -115,7 +115,7 @@ unsafe fn put_a(s: &str, buf: *mut u8, size: u32) -> u32 {
     b.len() as u32
 }
 
-unsafe fn put_w(s: &str, buf: *mut u16, size: u32) -> u32 {
+pub(crate) unsafe fn put_w(s: &str, buf: *mut u16, size: u32) -> u32 {
     let w: Vec<u16> = s.encode_utf16().collect();
     if buf.is_null() || (size as usize) < w.len() + 1 {
         return w.len() as u32 + 1;
@@ -211,7 +211,7 @@ unsafe extern "win64" fn CreateFileW(
     create_file(str_w(name), access, disp, flags)
 }
 
-fn fd_of(h: usize) -> Option<i32> {
+pub(crate) fn fd_of(h: usize) -> Option<i32> {
     match handles::get(h) {
         Some(Object::Fd { fd, .. }) => Some(fd),
         _ => {
@@ -428,8 +428,11 @@ unsafe extern "win64" fn SetCurrentDirectoryW(n: *const u16) -> Bool {
 
 // ---- Umgebung ------------------------------------------------------------------------------
 
-fn env_get(name: Option<String>) -> Option<String> {
+pub(crate) fn env_get(name: Option<String>) -> Option<String> {
     let name = name?;
+    if let Some(v) = super::sysinfo::windows_env(&name) {
+        return Some(v);
+    }
     // Windows: Groß-/Kleinschreibung egal
     std::env::vars_os().find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(&name)).map(|(_, v)| v.to_string_lossy().into_owned())
 }
@@ -561,7 +564,7 @@ pub struct FindDataW {
     alt_name: [u16; 14],
 }
 
-fn filetime(unix_secs: i64, nsec: i64) -> u64 {
+pub(crate) fn filetime(unix_secs: i64, nsec: i64) -> u64 {
     const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
     EPOCH_DIFF.wrapping_add((unix_secs as u64).wrapping_mul(10_000_000)).wrapping_add(nsec as u64 / 100)
 }

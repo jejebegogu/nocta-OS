@@ -250,6 +250,89 @@ unsafe extern "win64" fn LoadStringA(module: usize, id: u32, buf: *mut u8, max: 
     n as i32
 }
 
+// ---- Bilder (RT_BITMAP, RT_GROUP_ICON, RT_GROUP_CURSOR) -----------------------------------------
+
+const RT_BITMAP: usize = 2;
+const RT_GROUP_CURSOR: usize = 12;
+const RT_GROUP_ICON: usize = 14;
+const IMAGE_BITMAP: u32 = 0;
+const IMAGE_ICON: u32 = 1;
+const IMAGE_CURSOR: u32 = 2;
+const LR_LOADFROMFILE: u32 = 0x10;
+
+/// Symbole und Zeiger sind (noch) Pseudo-Handles wie bei LoadIcon/LoadCursor: Fenstersymbole
+/// zeichnet der Compositor, eigene Mauszeiger der Programme fehlen (KI-PE-013). Wir prüfen
+/// aber, dass die Ressource wirklich existiert – sonst Fehler wie unter Windows.
+fn image_handle(kind: u32, id: &Id) -> usize {
+    let tag = match id {
+        Id::Num(n) => *n as usize,
+        Id::Name(s) => s.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)) & 0xFFFF,
+    };
+    (if kind == IMAGE_CURSOR { 0x5000_0000 } else { 0x5100_0000 }) | tag
+}
+
+unsafe fn load_image(inst: usize, name: Id, path: Option<String>, kind: u32, flags: u32) -> usize {
+    if flags & LR_LOADFROMFILE != 0 {
+        let Some(p) = path.and_then(|p| super::fs::unix(&p)) else { return 0 };
+        let Ok(bytes) = std::fs::read(&p) else {
+            crate::teb::set_last_error(2);
+            return 0;
+        };
+        return match kind {
+            // BITMAPFILEHEADER (14 Bytes) überspringen
+            IMAGE_BITMAP if bytes.starts_with(b"BM") && bytes.len() > 14 => super::gdi32::bitmap_from_dib(&bytes[14..]),
+            IMAGE_ICON | IMAGE_CURSOR if bytes.len() >= 6 && bytes[..2] == [0, 0] => image_handle(kind, &name),
+            _ => 0,
+        };
+    }
+    if inst == 0 {
+        // Systemressourcen (OIC_*, OCR_*, OBM_*)
+        return match kind {
+            IMAGE_ICON | IMAGE_CURSOR => image_handle(kind, &name),
+            _ => {
+                eprintln!("nocta-pe: LoadImage: System-Bitmaps (OBM_*) gibt es noch nicht");
+                0
+            }
+        };
+    }
+    let typ = match kind {
+        IMAGE_BITMAP => RT_BITMAP,
+        IMAGE_ICON => RT_GROUP_ICON,
+        IMAGE_CURSOR => RT_GROUP_CURSOR,
+        _ => return 0,
+    };
+    let Some((addr, size)) = find(inst, &Id::Num(typ as u16), &name, None) else {
+        crate::teb::set_last_error(1814); // ERROR_RESOURCE_NAME_NOT_FOUND
+        return 0;
+    };
+    if kind == IMAGE_BITMAP {
+        super::gdi32::bitmap_from_dib(std::slice::from_raw_parts(addr as *const u8, size as usize))
+    } else {
+        image_handle(kind, &name)
+    }
+}
+unsafe extern "win64" fn LoadImageW(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+    let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_w(name as *const u16) } else { None };
+    load_image(inst, Id::from_w(name), path, kind, flags)
+}
+unsafe extern "win64" fn LoadImageA(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+    let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_a(name as *const u8) } else { None };
+    load_image(inst, Id::from_a(name), path, kind, flags)
+}
+unsafe extern "win64" fn LoadBitmapW(inst: usize, name: usize) -> usize {
+    load_image(inst, Id::from_w(name), None, IMAGE_BITMAP, 0)
+}
+unsafe extern "win64" fn LoadBitmapA(inst: usize, name: usize) -> usize {
+    load_image(inst, Id::from_a(name), None, IMAGE_BITMAP, 0)
+}
+/// Pseudo-Handles belegen nichts.
+extern "win64" fn DestroyIcon(_h: usize) -> i32 {
+    1
+}
+extern "win64" fn DestroyCursor(_h: usize) -> i32 {
+    1
+}
+
 pub fn kernel32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -260,5 +343,5 @@ pub fn user32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![LoadStringA, LoadStringW]
+    t![LoadStringA, LoadStringW, LoadImageA, LoadImageW, LoadBitmapA, LoadBitmapW, DestroyIcon, DestroyCursor]
 }

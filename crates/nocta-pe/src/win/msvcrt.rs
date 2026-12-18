@@ -504,6 +504,7 @@ macro_rules! variadic {
         }
     };
 }
+pub(crate) use variadic;
 variadic!(printf, vprintf, "rdx", 1);
 variadic!(fprintf, vfprintf, "r8", 2);
 variadic!(sprintf, vsprintf, "r8", 2);

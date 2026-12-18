@@ -73,7 +73,7 @@ struct Reg {
 
 static REG: Mutex<Option<Reg>> = Mutex::new(None);
 
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     if let Some(d) = std::env::var_os("NOCTA_PE_REGISTRY") {
         return PathBuf::from(d);
     }

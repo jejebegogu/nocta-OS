@@ -48,6 +48,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/lists.c` (mingw, `-mwindows`) | Listenfelder im headless-Compositor: LISTBOX mit 30 Einträgen (LB_ADDSTRING, LB_SETITEMDATA/GETITEMDATA, LB_FINDSTRING ohne Groß/Klein), Klick → LBN_SELCHANGE, Pfeiltaste, Doppelklick → LBN_DBLCLK, Auswahl im Bild geprüft; COMBOBOX CBS_DROPDOWNLIST (Liste klappt als `xdg_popup` auf, Klick wählt, CBN_DROPDOWN/SELCHANGE/CLOSEUP, ↑ im zugeklappten Feld), CBS_DROPDOWN + CBS_SORT (Tippen → CBN_EDITCHANGE, Auswahl aus sortierter Liste schreibt ins Textfeld), GetWindowTextA auf Kombinationsfeldern | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/scroll.c` (mingw, `-mwindows`) | Bildlaufleisten im headless-Compositor: WS_VSCROLL kostet 17 px Client, Pfeil → SB_LINEDOWN, Bahn → SB_PAGEDOWN, Daumen ziehen → SB_THUMBTRACK/SB_THUMBPOSITION mit passender Position, ScrollWindowEx verschiebt den Inhalt (Bildpunkte geprüft), SCROLLBAR waagerecht (Pfeil, Bahn) | ✅ | dito | 2026-12-17 |
 | `tests/pe/registry.c` (mingw, Konsole) | Registry über drei Prozesse: Schlüssel anlegen (neu/vorhanden), DWORD/QWORD/SZ/MULTI_SZ/BINARY/EXPAND_SZ schreiben, im zweiten Prozess mit anderer Schreibweise lesen, Größenabfrage und ERROR_MORE_DATA, A-Variante in UTF-8, RegGetValue mit Ersetzung und Typfilter, Aufzählen, Info, Vorbelegung HKLM; dritter Prozess löscht Wert, verweigert Löschen mit Unterschlüsseln, löscht Baum; HKEY_USERS → Fehler | ✅ | dito | 2026-12-18 |
+| `tests/pe/sysinfo.c` (mingw, Konsole, shell32) | Windows-/System-/Temp-Ordner, GetVersionExW (10.0.19045), MulDiv-Rundung, ExpandEnvironmentStrings mit unbekannter Variable, GetFullPathName mit `.`/`..` und Dateinamenteil, GetTempFileName legt Datei an, INI schreiben/lesen (Schreibweise egal, Vorgabe ohne Leerzeichen am Ende, Schlüsselliste mit doppeltem NUL), CopyFile mit failIfExists (Fehler 80), MoveFileEx mit/ohne Ersetzen (Fehler 183), SHGetFolderPath (Programme, AppData mit CSIDL_FLAG_CREATE), SHFileOperation (Ordner kopieren, löschen), lstrcmp/lstrcmpi, CommandLineToArgvW, wvsprintfW | ✅ | dito | 2026-12-18 |
+| **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller. Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -193,6 +195,35 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   ProgramFilesDir/CommonFilesDir und Windows-NT-CurrentVersion (ProductName „Nocta
   (Windows-kompatibel)“, Version 10.0, Build 19045). DLL-Namen advapi32 und
   api-ms-win-core-registry-l1-1-0.
+- **Systemgrundlagen (kernel32, W7):** SetErrorMode/GetErrorMode, GetVersion(Ex)A/W (10.0.19045,
+  Workstation), GetUser/SystemDefault(UI)Language/LangID/LCID (aus `LANG`), MulDiv,
+  GetWindows/System(Windows)DirectoryA/W (`C:\Windows`, `C:\Windows\System32`), GetTempPath(2)A/W
+  (`%TMP%`, Vorgabe `C:\Users\<Name>\AppData\Local\Temp`), GetTempFileNameA/W,
+  ExpandEnvironmentStringsA/W, GetFullPathNameA/W, GetShort/LongPathNameA/W (liefern den langen
+  Namen – wie Windows ohne 8.3-Namen), SearchPathA/W, CopyFileA/W, MoveFileExA/W
+  (MOVEFILE_DELAY_UNTIL_REBOOT siehe D-029), SetFileAttributesA/W (nur Schreibschutz),
+  Get/SetFileTime, CompareFileTime, GetDiskFreeSpace(Ex)A/W, lstrlen/cpy/cpyn/cat/cmp/cmpiA/W,
+  Global*/Local* (Alloc, Free, Lock, Unlock, Size, ReAlloc, Handle), Get/WritePrivateProfileStringA/W,
+  GetPrivateProfileIntA/W (INI in UTF-8 oder UTF-16 mit BOM). Windows-Umgebungsvariablen
+  (SystemRoot, ProgramFiles, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, USERNAME, COMPUTERNAME …)
+  sind vorbelegt; echte Werte gewinnen, sofern sie keine Linux-Pfade sind.
+- **shell32 (W7):** SHGetFolderPathA/W, SHGetSpecialFolderPathA/W, SHGetSpecialFolderLocation,
+  SHGetFolderLocation, SHGetPathFromIDListA/W, ILFree (≈ 40 CSIDL-Ordner im Profil auf C:, werden
+  angelegt), SHFileOperationW (Kopieren, Verschieben, Umbenennen, Löschen, Platzhalter,
+  FOF_MULTIDESTFILES, FOF_FILESONLY; FOF_ALLOWUNDO → Papierkorb nach freedesktop.org, also in der
+  Nocta-Dateiverwaltung wiederherstellbar), ShellExecuteW/ShellExecuteExW (EXE → nocta-run,
+  Dokumente/Adressen → xdg-open, SEE_MASK_NOCLOSEPROCESS; andere Verben als „open“ → Fehler),
+  SHGetFileInfoW (Anzeigename, Typname, Attribute, EXE-Typ; Symbole noch nicht → Rückgabe 0),
+  CommandLineToArgvW, SHCLSIDFromString, SHChangeNotify (kein Empfänger), IsUserAnAdmin (FALSE).
+- **ole32 (W7):** CoInitialize(Ex), CoUninitialize, OleInitialize/OleUninitialize,
+  CoTaskMemAlloc/Realloc/Free, CLSIDFromString, IIDFromString. CoCreateInstance meldet ehrlich
+  REGDB_E_CLASSNOTREG (noch keine COM-Klassen, KI-PE-013).
+- **comctl32 (W7):** InitCommonControls, InitCommonControlsEx (TRUE nur für
+  ICC_STANDARD_CLASSES). Steuerelemente (Fortschrittsbalken, ListView, TreeView …) fehlen noch.
+- **user32 (W7):** wsprintfA/W, wvsprintfA/W (max. 1024 Zeichen), CharNextA/W, CharPrevA/W,
+  LoadImageA/W und LoadBitmapA/W (Bitmaps aus RT_BITMAP oder .bmp-Datei: 1/4/8/16/24/32 Bit,
+  BI_BITFIELDS; Symbole/Zeiger als Pseudo-Handles, Ressource muss existieren), DestroyIcon,
+  DestroyCursor.
 - **Bildlaufleisten (user32, W6f):** WS_VSCROLL/WS_HSCROLL am Fensterrand (17 px, Client wird
   schmaler, GetWindowRect/MoveWindow rechnen sie ein, AdjustWindowRect wie Windows ohne), Klasse
   SCROLLBAR (SBS_HORZ/SBS_VERT, Standardbereich 0…100). Klick auf Pfeile/Bahn → WM_VSCROLL/

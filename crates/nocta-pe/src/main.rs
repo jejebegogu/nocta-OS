@@ -30,6 +30,9 @@ fn main() -> ExitCode {
         }
         args.remove(0);
     }
+    // „Beim Neustart“ vorgemerkte Datei-Operationen: erledigt, wenn das letzte Windows-Programm
+    // endet (auf jedem Weg über exit(), daher atexit).
+    nocta_pe::win::sysinfo::register_pending_ops_at_exit();
     let Some(path) = args.first().cloned() else {
         eprintln!("Benutzung: nocta-run [--strict] [--report] [--open] [--force-relocate] programm.exe [argumente…]");
         return ExitCode::from(2);

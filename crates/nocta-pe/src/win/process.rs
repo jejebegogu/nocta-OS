@@ -202,7 +202,7 @@ unsafe fn read_env(env: *const u8, unicode: bool) -> Vec<(String, String)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn create_process(
+pub(crate) unsafe fn create_process(
     app: Option<String>,
     cmd: Option<String>,
     flags: u32,

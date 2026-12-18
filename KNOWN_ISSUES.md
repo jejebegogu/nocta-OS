@@ -34,6 +34,18 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-013** · Installer (W7): Stille NSIS-Installation und -Deinstallation laufen (Test
+  `nsis_installer_silent_install_and_uninstall`). Es fehlen: comctl32-Steuerelemente
+  (Fortschrittsbalken, ListView, TreeView, Registerkarten, ImageList) – damit läuft die
+  **grafische** NSIS-Oberfläche noch nicht; COM-Klassen (CoCreateInstance → REGDB_E_CLASSNOTREG,
+  z. B. IShellLink für Verknüpfungen: `CreateShortcut` scheitert); Symbole aus EXE/ICO
+  (SHGetFileInfo mit SHGFI_ICON → 0, LoadImage für Symbole liefert Pseudo-Handles);
+  SHBrowseForFolder. Inno Setup ist noch nicht untersucht. Plan: comctl32 als Nächstes, dann
+  IShellLink → .desktop-Einträge im Starter.
+- **KI-PE-012** · Dateiattribute/-zeiten: Linux speichert nur „schreibgeschützt“; Versteckt/System/
+  Archiv aus SetFileAttributes werden ignoriert, die Erstellungszeit (SetFileTime) ebenso;
+  GetFileTime liefert als Erstellungszeit die Statusänderungszeit. MOVEFILE_DELAY_UNTIL_REBOOT
+  wird nicht beim Systemstart, sondern beim Ende des letzten Windows-Programms ausgeführt (D-029).
 - **KI-PE-011** · Windows-Programme starten (W7): `./programm.exe` über binfmt_misc
   (`/usr/lib/binfmt.d/nocta-pe.conf`, braucht Ausführungsrecht) und Doppelklick über
   `nocta-run.desktop` (MIME-Typen für .exe; Konsolenprogramme bekommen ein Fenster von

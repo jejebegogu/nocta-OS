@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-18
+- W7: Ein echter NSIS-Installer (makensis 3.09, amd64-unicode) installiert still und deinstalliert
+  vollständig (`nsis_installer_silent_install_and_uninstall`): Dateien, CopyFiles, INI, Registry,
+  Deinstallationsprogramm mit Temp-Kopie und „beim Neustart“-Löschung (D-029). Dazu ~120 neue
+  Funktionen in kernel32 (Systemordner, Temp, INI, Pfade, Kopieren/Verschieben, Speicherplatz, lstr*,
+  Global/Local), shell32 (Sonderordner, SHFileOperation mit Papierkorb, ShellExecute), ole32-Grundgerüst,
+  comctl32-Initialisierung, wsprintf, LoadImage/LoadBitmap mit DIB-Dekoder; Test `sysinfo.c`.
+  Grafische NSIS-Oberfläche noch nicht (comctl32-Steuerelemente fehlen, KI-PE-013).
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
 - W7: Registry (D-028, `registry_persists_between_runs`), Windows-EXE startet im Nocta-Image direkt per binfmt

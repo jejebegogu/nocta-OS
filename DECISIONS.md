@@ -278,3 +278,18 @@ dem nächsten Zugriff neu gelesen. HKEY_USERS/CURRENT_CONFIG gibt es nicht (klar
 **Folgen:** Lesbar und von Hand reparierbar; mehrere Prozesse sehen Änderungen der anderen.
 Gleichzeitiges Schreiben zweier Prozesse: der letzte gewinnt (KI-PE-010). Kein Änderungs-Abo
 (RegNotifyChangeKeyValue fehlt), keine Sicherheitsbeschreibungen, keine 32/64-Bit-Ansichten.
+
+## D-029 · 2026-12-18 · angenommen · Windows-Profil auf C: und „Neustart“ der Windows-Schicht
+**Kontext:** Installer fragen nach Sonderordnern (Programme, AppData, Startmenü, Temp) und merken
+Dateien zum Löschen „beim Neustart“ vor (MoveFileEx mit MOVEFILE_DELAY_UNTIL_REBOOT), etwa die
+Temp-Kopie des NSIS-Deinstallationsprogramms.
+**Entscheidung:** Das Windows-Profil liegt auf Laufwerk C: unter `C:\Users\<Linux-Benutzername>`
+mit den üblichen Unterordnern (AppData\Roaming, AppData\Local, AppData\Local\Temp, Desktop,
+Documents …); `C:\ProgramData` und `C:\Users\Public` für gemeinsame Ordner. Die
+Windows-Umgebungsvariablen werden daraus vorbelegt. Vorgemerkte Operationen stehen in
+`pending-file-ops` neben der Registry und werden ausgeführt, sobald das letzte Windows-Programm
+derselben Instanz (gleiche Registry-Ablage) endet – das entspricht für Windows-Programme einem
+Neustart. Unter Linux dürfen laufende Dateien ohnehin gelöscht werden.
+**Folgen:** Installer räumen vollständig auf, ohne dass Nocta neu starten muss. Desktop/Dokumente
+des Windows-Profils sind (noch) nicht die XDG-Ordner des Benutzers; eine Zuordnung folgt mit der
+Verknüpfungs-Integration (KI-PE-013).

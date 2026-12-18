@@ -1083,3 +1083,102 @@ fn registry_persists_between_runs() {
     let c = run_reg("clean");
     assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 5\n");
 }
+
+#[test]
+fn system_folders_ini_and_shell_operations() {
+    let Some(exe) = build("sysinfo", "sysinfo", &["-lshell32"]) else {
+        return;
+    };
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sysinfo-test");
+    let _ = std::fs::remove_dir_all(&root);
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg("--strict")
+        .arg(&exe)
+        .env("NOCTA_PE_DRIVE_C", root.join("c"))
+        .env("NOCTA_PE_REGISTRY", root.join("reg"))
+        .env("USER", "lina")
+        .env_remove("TMP")
+        .env_remove("TEMP")
+        .output()
+        .unwrap();
+    let so = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{so}\n{}", String::from_utf8_lossy(&out.stderr));
+    let want = [
+        "win C:\\Windows sys C:\\Windows\\System32",
+        "version 10.0.19045",
+        "muldiv 8 -1",
+        "expand C:\\Windows\\x;%GIBTSNICHT%",
+        "full C:\\eins\\drei.txt part drei.txt",
+        "tempfile 1 exists 1",
+        "ini Nocta 42 [vorgabe]",
+        "keys 10 Name+Zahl",
+        "copy 1 again 0 err 80",
+        "move 1 0 err 183 replace 1",
+        "programfiles C:\\Program Files",
+        "appdata 1",
+        "shfileop 0 1 0 gone 1",
+        "lstrcmpi 0 lstrcmp 1",
+        "argv 3 [a b] [c]",
+    ];
+    assert_eq!(so.lines().collect::<Vec<_>>(), want, "{so}");
+    // Temp-Ordner liegt im Windows-Profil des Benutzers
+    assert!(root.join("c/Users/lina/AppData/Local/Temp").is_dir());
+}
+
+/// Ein echter NSIS-Installer (makensis, amd64-unicode): stille Installation schreibt Dateien,
+/// INI und Registry; das Deinstallationsprogramm (kopiert sich nach %TEMP% und startet sich
+/// neu) entfernt alles wieder, inklusive der „beim Neustart“ vorgemerkten Temp-Kopie.
+#[test]
+fn nsis_installer_silent_install_and_uninstall() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nsis-test");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    for f in ["test.nsi", "daten.txt"] {
+        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+    }
+    match Command::new("makensis").arg("-V1").arg("test.nsi").current_dir(&work).status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => panic!("makensis fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("makensis fehlt (Paket nsis)"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: makensis nicht installiert");
+            return;
+        }
+    }
+    let c = work.join("c");
+    let reg = work.join("reg");
+    let run_exe = |exe: &Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .arg(exe)
+            .env("NOCTA_PE_DRIVE_C", &c)
+            .env("NOCTA_PE_REGISTRY", &reg)
+            .env("USER", "lina")
+            .env_remove("TMP")
+            .env_remove("TEMP")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}: {}", exe.display(), String::from_utf8_lossy(&out.stderr));
+    };
+    run_exe(&work.join("nocta-test-installer.exe"));
+    let inst = c.join("Program Files/NoctaTest");
+    assert_eq!(std::fs::read_to_string(inst.join("daten.txt")).unwrap(), "Hallo aus dem NSIS-Installer!\n");
+    assert_eq!(std::fs::read_to_string(inst.join("Unterordner/daten.txt")).unwrap(), "Hallo aus dem NSIS-Installer!\n");
+    assert!(std::fs::read_to_string(inst.join("einstellungen.ini")).unwrap().contains("Sprache=Deutsch"));
+    assert!(inst.join("uninstall.exe").is_file());
+    let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
+    assert!(hkcu.contains("Software\\\\NoctaTest"), "{hkcu}");
+
+    run_exe(&inst.join("uninstall.exe"));
+    // Das Deinstallationsprogramm startet seine Temp-Kopie und endet sofort: kurz warten.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let temp = c.join("Users/lina/AppData/Local/Temp");
+    let leftovers =
+        || std::fs::read_dir(&temp).map(|r| r.flatten().any(|e| e.file_name().to_string_lossy().starts_with("~nsu"))).unwrap_or(false);
+    while (inst.exists() || leftovers()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(!inst.exists(), "Installationsordner noch da");
+    assert!(!leftovers(), "Temp-Kopie des Deinstallationsprogramms noch da");
+    let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
+    assert!(!hkcu.contains("NoctaTest"), "{hkcu}");
+}

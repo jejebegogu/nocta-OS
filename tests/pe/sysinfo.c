@@ -1,0 +1,111 @@
+/* Test für W7-Grundlagen: Systemordner, Temp-Dateien, INI, Pfade, Kopieren/Verschieben,
+ * Sonderordner, SHFileOperation, wsprintf, lstr*, MulDiv, Version, CommandLineToArgvW. */
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <shlobj.h>
+#include <shellapi.h>
+#include <stdio.h>
+
+static void say(const wchar_t *fmt, ...) {
+    wchar_t buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfW(buf, fmt, ap);
+    va_end(ap);
+    char out[2048];
+    WideCharToMultiByte(CP_UTF8, 0, buf, -1, out, sizeof out, NULL, NULL);
+    printf("%s\n", out);
+}
+
+int main(void) {
+    wchar_t a[MAX_PATH], b[MAX_PATH], c[MAX_PATH];
+    GetWindowsDirectoryW(a, MAX_PATH);
+    GetSystemDirectoryW(b, MAX_PATH);
+    say(L"win %s sys %s", a, b);
+
+    OSVERSIONINFOW v = {sizeof v};
+    GetVersionExW(&v);
+    say(L"version %u.%u.%u", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+    say(L"muldiv %d %d", MulDiv(10, 3, 4), MulDiv(1, 1, 0));
+
+    ExpandEnvironmentStringsW(L"%SystemRoot%\\x;%GIBTSNICHT%", a, MAX_PATH);
+    say(L"expand %s", a);
+
+    wchar_t *part = NULL;
+    GetFullPathNameW(L"C:\\eins\\.\\zwei\\..\\drei.txt", MAX_PATH, a, &part);
+    say(L"full %s part %s", a, part);
+
+    GetTempPathW(MAX_PATH, a);
+    UINT n = GetTempFileNameW(a, L"noc", 0, b);
+    say(L"tempfile %d exists %d", n != 0, GetFileAttributesW(b) != INVALID_FILE_ATTRIBUTES);
+
+    /* INI */
+    lstrcpyW(c, a);
+    lstrcatW(c, L"test.ini");
+    WritePrivateProfileStringW(L"Bereich", L"Name", L"Nocta", c);
+    WritePrivateProfileStringW(L"Bereich", L"Zahl", L"42", c);
+    GetPrivateProfileStringW(L"bereich", L"NAME", L"leer", b, MAX_PATH, c);
+    wchar_t d[MAX_PATH];
+    GetPrivateProfileStringW(L"Bereich", L"Fehlt", L"vorgabe  ", d, MAX_PATH, c);
+    say(L"ini %s %d [%s]", b, GetPrivateProfileIntW(L"Bereich", L"Zahl", 0, c), d);
+    DWORD len = GetPrivateProfileStringW(L"Bereich", NULL, L"", b, MAX_PATH, c);
+    say(L"keys %d %s+%s", len, b, b + lstrlenW(b) + 1);
+
+    /* Kopieren / Verschieben */
+    lstrcpyW(b, a);
+    lstrcatW(b, L"kopie.ini");
+    BOOL c1 = CopyFileW(c, b, TRUE);
+    BOOL c2 = CopyFileW(c, b, TRUE);
+    say(L"copy %d again %d err %d", c1, c2, GetLastError());
+    wchar_t m[MAX_PATH];
+    lstrcpyW(m, a);
+    lstrcatW(m, L"verschoben.ini");
+    BOOL m1 = MoveFileExW(b, m, 0);
+    BOOL m2 = MoveFileExW(c, m, 0);
+    DWORD e2 = GetLastError();
+    BOOL m3 = MoveFileExW(c, m, MOVEFILE_REPLACE_EXISTING);
+    say(L"move %d %d err %d replace %d", m1, m2, e2, m3);
+
+    /* Sonderordner */
+    SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, 0, b);
+    say(L"programfiles %s", b);
+    SHGetFolderPathW(NULL, CSIDL_APPDATA | CSIDL_FLAG_CREATE, NULL, 0, b);
+    say(L"appdata %d", GetFileAttributesW(b) & FILE_ATTRIBUTE_DIRECTORY ? 1 : 0);
+
+    /* SHFileOperation: Ordner kopieren und löschen */
+    wchar_t from[MAX_PATH + 1] = {0}, to[MAX_PATH + 1] = {0};
+    lstrcpyW(from, a);
+    lstrcatW(from, L"quelle");
+    CreateDirectoryW(from, NULL);
+    lstrcpyW(c, from);
+    lstrcatW(c, L"\\datei.txt");
+    CopyFileW(m, c, FALSE);
+    lstrcpyW(to, a);
+    lstrcatW(to, L"ziel");
+    SHFILEOPSTRUCTW op = {0};
+    op.wFunc = FO_COPY;
+    op.pFrom = from;
+    op.pTo = to;
+    op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR;
+    int r1 = SHFileOperationW(&op);
+    lstrcpyW(c, to);
+    lstrcatW(c, L"\\datei.txt");
+    int copied = GetFileAttributesW(c) != INVALID_FILE_ATTRIBUTES;
+    op.wFunc = FO_DELETE;
+    op.pFrom = to;
+    op.pTo = NULL;
+    int r2 = SHFileOperationW(&op);
+    op.pFrom = from;
+    SHFileOperationW(&op);
+    say(L"shfileop %d %d %d gone %d", r1, copied, r2, GetFileAttributesW(to) == INVALID_FILE_ATTRIBUTES);
+    DeleteFileW(m);
+
+    /* Zeichenketten */
+    say(L"lstrcmpi %d lstrcmp %d", lstrcmpiW(L"abc", L"ABC"), lstrcmpW(L"abc", L"ABC") < 0);
+    int argc = 0;
+    wchar_t **argv = CommandLineToArgvW(L"prog \"a b\" c", &argc);
+    say(L"argv %d [%s] [%s]", argc, argv[1], argv[2]);
+    LocalFree(argv);
+    return 0;
+}
