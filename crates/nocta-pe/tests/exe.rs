@@ -1153,11 +1153,17 @@ fn nsis_installer_silent_install_and_uninstall() {
             .env("NOCTA_PE_DRIVE_C", &c)
             .env("NOCTA_PE_REGISTRY", &reg)
             .env("USER", "lina")
+            .env("XDG_DATA_HOME", work.join("xdg"))
             .env_remove("TMP")
             .env_remove("TEMP")
             .output()
             .unwrap();
         assert!(out.status.success(), "{}: {}", exe.display(), String::from_utf8_lossy(&out.stderr));
+    };
+    let desktop_entries = || -> Vec<String> {
+        std::fs::read_dir(work.join("xdg/applications"))
+            .map(|r| r.flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect())
+            .unwrap_or_default()
     };
     run_exe(&work.join("nocta-test-installer.exe"));
     let inst = c.join("Program Files/NoctaTest");
@@ -1167,6 +1173,15 @@ fn nsis_installer_silent_install_and_uninstall() {
     assert!(inst.join("uninstall.exe").is_file());
     let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
     assert!(hkcu.contains("Software\\\\NoctaTest"), "{hkcu}");
+    // Verknüpfung im Startmenü (IShellLink) → .lnk im Profil und Eintrag im Nocta-Starter
+    let lnk = c.join("Users/lina/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Nocta Test/Nocta Test entfernen.lnk");
+    assert!(lnk.is_file(), "Verknüpfung fehlt");
+    let entries = desktop_entries();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let e = &entries[0];
+    assert!(e.contains("Name=Nocta Test entfernen\n"), "{e}");
+    assert!(e.contains("Comment=Entfernt Nocta Test\n"), "{e}");
+    assert!(e.contains("nocta-run \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
 
     run_exe(&inst.join("uninstall.exe"));
     // Das Deinstallationsprogramm startet seine Temp-Kopie und endet sofort: kurz warten.
@@ -1179,6 +1194,7 @@ fn nsis_installer_silent_install_and_uninstall() {
     }
     assert!(!inst.exists(), "Installationsordner noch da");
     assert!(!leftovers(), "Temp-Kopie des Deinstallationsprogramms noch da");
+    assert!(desktop_entries().is_empty(), "Starter-Eintrag nach Deinstallation noch da");
     let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
     assert!(!hkcu.contains("NoctaTest"), "{hkcu}");
 }

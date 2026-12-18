@@ -1,8 +1,8 @@
 //! ole32: COM-Grundgerüst (W7).
 //!
-//! Apartment-Initialisierung und Aufgabenspeicher sind echt. COM-Klassen gibt es noch keine:
-//! CoCreateInstance meldet ehrlich REGDB_E_CLASSNOTREG (KI-PE-013), Programme fallen dann
-//! auf ihren eigenen Ersatzweg zurück oder melden den Fehler.
+//! Apartment-Initialisierung und Aufgabenspeicher sind echt. COM-Klassen: ShellLink
+//! (Verknüpfungen, `shelllink.rs`); für alle anderen meldet CoCreateInstance ehrlich
+//! REGDB_E_CLASSNOTREG (KI-PE-013).
 
 #![allow(non_snake_case)]
 
@@ -64,12 +64,15 @@ fn guid_string(g: *const u8) -> String {
     )
 }
 
-unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx: u32, _iid: *const u8, out: *mut usize) -> i32 {
+unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
     if out.is_null() {
         return E_POINTER;
     }
     *out = 0;
-    eprintln!("nocta-pe: COM-Klasse {} ist nicht verfügbar (noch keine COM-Objekte).", guid_string(clsid));
+    if !clsid.is_null() && std::slice::from_raw_parts(clsid, 16) == super::shelllink::CLSID_SHELLLINK {
+        return super::shelllink::create(iid, out);
+    }
+    eprintln!("nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher nur ShellLink).", guid_string(clsid));
     REGDB_E_CLASSNOTREG
 }
 

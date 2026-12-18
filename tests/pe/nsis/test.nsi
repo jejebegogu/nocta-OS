@@ -17,12 +17,16 @@ Section
   CreateDirectory "$INSTDIR\Unterordner"
   CopyFiles /SILENT "$INSTDIR\daten.txt" "$INSTDIR\Unterordner"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\Nocta Test"
+  CreateShortcut "$SMPROGRAMS\Nocta Test\Nocta Test entfernen.lnk" "$INSTDIR\uninstall.exe" "/S" "" 0 SW_SHOWNORMAL "" "Entfernt Nocta Test"
 SectionEnd
 
 Section "Uninstall"
   Delete $INSTDIR\daten.txt
   Delete $INSTDIR\einstellungen.ini
   RMDir /r $INSTDIR\Unterordner
+  Delete "$SMPROGRAMS\Nocta Test\Nocta Test entfernen.lnk"
+  RMDir "$SMPROGRAMS\Nocta Test"
   Delete $INSTDIR\uninstall.exe
   RMDir $INSTDIR
   DeleteRegKey HKCU "Software\NoctaTest"

@@ -49,7 +49,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/scroll.c` (mingw, `-mwindows`) | Bildlaufleisten im headless-Compositor: WS_VSCROLL kostet 17 px Client, Pfeil → SB_LINEDOWN, Bahn → SB_PAGEDOWN, Daumen ziehen → SB_THUMBTRACK/SB_THUMBPOSITION mit passender Position, ScrollWindowEx verschiebt den Inhalt (Bildpunkte geprüft), SCROLLBAR waagerecht (Pfeil, Bahn) | ✅ | dito | 2026-12-17 |
 | `tests/pe/registry.c` (mingw, Konsole) | Registry über drei Prozesse: Schlüssel anlegen (neu/vorhanden), DWORD/QWORD/SZ/MULTI_SZ/BINARY/EXPAND_SZ schreiben, im zweiten Prozess mit anderer Schreibweise lesen, Größenabfrage und ERROR_MORE_DATA, A-Variante in UTF-8, RegGetValue mit Ersetzung und Typfilter, Aufzählen, Info, Vorbelegung HKLM; dritter Prozess löscht Wert, verweigert Löschen mit Unterschlüsseln, löscht Baum; HKEY_USERS → Fehler | ✅ | dito | 2026-12-18 |
 | `tests/pe/sysinfo.c` (mingw, Konsole, shell32) | Windows-/System-/Temp-Ordner, GetVersionExW (10.0.19045), MulDiv-Rundung, ExpandEnvironmentStrings mit unbekannter Variable, GetFullPathName mit `.`/`..` und Dateinamenteil, GetTempFileName legt Datei an, INI schreiben/lesen (Schreibweise egal, Vorgabe ohne Leerzeichen am Ende, Schlüsselliste mit doppeltem NUL), CopyFile mit failIfExists (Fehler 80), MoveFileEx mit/ohne Ersetzen (Fehler 183), SHGetFolderPath (Programme, AppData mit CSIDL_FLAG_CREATE), SHFileOperation (Ordner kopieren, löschen), lstrcmp/lstrcmpi, CommandLineToArgvW, wvsprintfW | ✅ | dito | 2026-12-18 |
-| **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller. Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
+| **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller, CreateShortcut im Startmenü (→ Starter-Eintrag mit Name, Beschreibung, Befehl). Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner, Verknüpfung (Starter-Eintrag verschwindet) und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
 | **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
@@ -217,8 +217,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   SHGetFileInfoW (Anzeigename, Typname, Attribute, EXE-Typ; Symbole noch nicht → Rückgabe 0),
   CommandLineToArgvW, SHCLSIDFromString, SHChangeNotify (kein Empfänger), IsUserAnAdmin (FALSE).
 - **ole32 (W7):** CoInitialize(Ex), CoUninitialize, OleInitialize/OleUninitialize,
-  CoTaskMemAlloc/Realloc/Free, CLSIDFromString, IIDFromString. CoCreateInstance meldet ehrlich
-  REGDB_E_CLASSNOTREG (noch keine COM-Klassen, KI-PE-013).
+  CoTaskMemAlloc/Realloc/Free, CLSIDFromString, IIDFromString, CoCreateInstance mit der Klasse
+  **ShellLink** (IShellLinkW/A vollständig, IPersistFile Load/Save/IsDirty/GetCurFile/GetClassID;
+  .lnk nach [MS-SHLLINK] mit LinkInfo und Zeichenketten, liest auch übliche Windows-.lnk).
+  Verknüpfungen im Startmenü/auf dem Desktop des Windows-Profils erzeugen einen Eintrag im
+  Nocta-Starter (`~/.local/share/applications/nocta-win-*.desktop`), der beim Löschen der .lnk
+  wieder verschwindet. Andere COM-Klassen → REGDB_E_CLASSNOTREG (KI-PE-013). shfolder.dll
+  (SHGetFolderPathA/W) ist eingebaut.
 - **comctl32 (W7):** InitCommonControls, InitCommonControlsEx. Klassen `msctls_progress32`
   (PBM_SETRANGE/SETRANGE32/GETRANGE/SETPOS/GETPOS/DELTAPOS/SETSTEP/STEPIT/SETBARCOLOR/SETBKCOLOR/
   SETMARQUEE/SETSTATE, PBS_VERTICAL, PBS_MARQUEE mit Animation) und `SysListView32`

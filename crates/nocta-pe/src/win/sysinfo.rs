@@ -691,6 +691,8 @@ fn queue_pending(from: Option<String>, to: Option<String>) -> Bool {
 
 extern "C" fn pending_ops_at_exit() {
     run_pending_ops();
+    // Starter-Einträge gelöschter Verknüpfungen aufräumen (Deinstallation)
+    super::shelllink::sweep_desktop_entries();
 }
 
 /// Meldet die Abarbeitung beim Prozessende an (exit() aus Rust und aus der C-Laufzeit).

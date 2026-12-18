@@ -44,7 +44,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   LoadImage geht, ungetestet); COM-Klassen (CoCreateInstance → REGDB_E_CLASSNOTREG, z. B.
   IShellLink: `CreateShortcut` scheitert); Symbole aus EXE/ICO (SHGetFileInfo mit SHGFI_ICON → 0,
   LoadImage für Symbole liefert Pseudo-Handles); SHBrowseForFolder („Browse…“ bricht ab).
-  Inno Setup ist noch nicht untersucht. Plan: TreeView, IShellLink → .desktop-Einträge im Starter.
+  Inno Setup ist noch nicht untersucht. Plan: TreeView, Symbole aus EXE-Ressourcen (auch für Starter-Einträge).
 - **KI-PE-012** · Dateiattribute/-zeiten: Linux speichert nur „schreibgeschützt“; Versteckt/System/
   Archiv aus SetFileAttributes werden ignoriert, die Erstellungszeit (SetFileTime) ebenso;
   GetFileTime liefert als Erstellungszeit die Statusänderungszeit. MOVEFILE_DELAY_UNTIL_REBOOT

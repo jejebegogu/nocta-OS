@@ -30,7 +30,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   Installation mit Fortschrittsbalken und Detail-Liste, Schließen. Dafür comctl32-Fortschrittsbalken und
   -ListView, echtes thread-übergreifendes SendMessage (wartet auf das Ergebnis), GetClassInfo/ClassLong,
   Systemmenü, BM_SETSTYLE, WM_NEXTDLGCTL, DM_SETDEFID, durchsichtige Gruppenrahmen. Bildschirmfoto:
-  `nocta-windows-installer-nsis-2026-12-18.png`. Offen: Komponentenseite (TreeView), Verknüpfungen (KI-PE-013).
+  `nocta-windows-installer-nsis-2026-12-18.png`.
+- W7: Verknüpfungen: COM-Klasse ShellLink (IShellLink/IPersistFile, .lnk nach MS-SHLLINK). NSIS-`CreateShortcut`
+  im Startmenü legt einen Eintrag im Nocta-Starter an, die Deinstallation entfernt ihn wieder (im NSIS-Test geprüft).
+  Offen: Komponentenseite (TreeView), Symbole aus EXE (KI-PE-013).
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
 - W7: Registry (D-028, `registry_persists_between_runs`), Windows-EXE startet im Nocta-Image direkt per binfmt

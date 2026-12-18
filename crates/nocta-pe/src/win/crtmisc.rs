@@ -214,6 +214,9 @@ unsafe fn load_library(name: Option<String>) -> usize {
         Some(h) => h,
         None => {
             // Fremde DLLs nachladen kann nocta-pe noch nicht (KI-PE-003)
+            if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+                eprintln!("nocta-pe: LoadLibrary({name}) → nicht vorhanden");
+            }
             teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
             0
         }
@@ -256,6 +259,10 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
     }
     // Exporte des Haupt-Images (selten) werden noch nicht durchsucht
     let _ = main;
+    if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+        let dll = if h >= PSEUDO_MODULE_BASE { MODULES.lock().unwrap().get((h - PSEUDO_MODULE_BASE) / 0x10000).cloned() } else { None };
+        eprintln!("nocta-pe: GetProcAddress({}, {sym}) → nicht vorhanden", dll.as_deref().unwrap_or("?"));
+    }
     teb::set_last_error(127); // ERROR_PROC_NOT_FOUND
     0
 }

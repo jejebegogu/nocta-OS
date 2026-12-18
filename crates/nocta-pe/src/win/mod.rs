@@ -26,6 +26,7 @@ pub mod rsrc;
 pub mod scanf;
 pub mod seh;
 pub mod shell32;
+pub mod shelllink;
 pub mod stdio;
 pub mod sync;
 pub mod sysinfo;
@@ -84,6 +85,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "comctl32" => Some(comctl32::exports()),
         "ole32" | "combase" => Some(ole32::exports()),
         "shell32" => Some(shell32::exports()),
+        // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
+        "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
         "advapi32" | "api-ms-win-core-registry-l1-1-0" => Some(advapi32::exports()),
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
