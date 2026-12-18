@@ -37,8 +37,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in
-  den Tests. x86-SEH (FS:[0]-Kette, RaiseException, RtlUnwind), MSVC-`__try` über _except_handler3 und _except_handler4_common und C++-Ausnahmen nach MSVC-x86-ABI (__CxxFrameHandler3, _CxxThrowException) laufen. Noch nicht: Gleitkomma-
-  register im CONTEXT (werden nicht gesichert/gesetzt), RtlUnwind mit eigenem Zielbefehl (kehrt
+  den Tests. x86-SEH (FS:[0]-Kette, RaiseException, RtlUnwind), MSVC-`__try` über _except_handler3 und _except_handler4_common und C++-Ausnahmen nach MSVC-x86-ABI (__CxxFrameHandler3, _CxxThrowException) laufen. Der Gleitkomma-/SSE-Zustand steht bei
+  Hardwareausnahmen im CONTEXT (FloatSave, ExtendedRegisters) und wird beim Fortsetzen geladen; bei
+  RaiseException fehlt er noch. Noch nicht: RtlUnwind mit eigenem Zielbefehl (kehrt
   zum Aufrufer zurück), Prüfung des /GS-Sicherheitscookies in _except_handler4 (wird übergangen), catch(...) für
   SEH-Ausnahmen (/EHa) und C++-Ausnahmespezifikationen in x86, weitere COM-Klassen, Datenexporte außer denen der
   C-Laufzeit. Funktionen, deren Signatur nicht eindeutig

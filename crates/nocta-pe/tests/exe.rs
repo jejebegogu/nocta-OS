@@ -1550,6 +1550,7 @@ fn wow32_structured_exceptions() {
     assert_eq!(
         out,
         "av code=C0000005 lesen=0 adresse=0\ngelesen=42\ndiv code=C0000094\nquotient=5\n\
+         fpu flags=1 xmm1=15 mxcsr=1F80 fcw=037F\nxmm1=25\n\
          raise code=E0000001 n=2 p=7,9\nkette=r2\nreihenfolge=123\nveh E0000002\nfertig\n"
     );
 }

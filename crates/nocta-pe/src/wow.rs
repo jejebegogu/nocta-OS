@@ -362,8 +362,11 @@ fn build_code() -> Code {
     a.b(&[0xFF, 0xD0]); // call rax
     a.b(&[0x0F, 0x0B]); // ud2 (kehrt nie zurück)
 
-    // ---- restore32 (64 Bit, SysV): rdi = CONTEXT (x86), esi = FS-Selektor → iretq in 32 Bit
+    // ---- restore32 (64 Bit, SysV): rdi = CONTEXT (x86), esi = FS-Selektor, rdx = FXSAVE-Bereich
+    // (16-Byte-ausgerichtet) oder 0 → Gleitkomma-/SSE-Zustand laden, iretq in 32 Bit
     let restore32 = a.here();
+    a.b(&[0x48, 0x85, 0xD2, 0x74, 0x03]); // test rdx, rdx; jz +3
+    a.b(&[0x0F, 0xAE, 0x0A]); // fxrstor [rdx] (32-Bit-Format, wie im x86-CONTEXT)
     a.b(&[0x49, 0x89, 0xFF]); // mov r15, rdi
     a.b(&[0x89, 0xF0, 0x8E, 0xE0]); // mov eax, esi; mov fs, eax
     a.data_segments();
@@ -885,9 +888,20 @@ pub fn exception_entry() -> usize {
 /// # Safety
 /// `ctx` muss ein vollständiger CONTEXT (x86) dieses Threads sein.
 pub unsafe fn restore32(ctx: *const u8) -> ! {
+    /// FXSAVE-Bereich braucht 16-Byte-Ausrichtung, ExtendedRegisters im CONTEXT liegt bei +0xCC
+    #[repr(C, align(16))]
+    struct Fx([u8; 512]);
     let t = thread();
-    let f: extern "sysv64" fn(*const u8, u64) -> ! = std::mem::transmute(CODE.get().expect("wow::activate fehlt").restore32);
-    f(ctx, t.fs_sel as u64)
+    let mut fx = Fx([0; 512]);
+    let flags = std::ptr::read_unaligned(ctx as *const u32);
+    let fxp = if flags & crate::win::seh32::CONTEXT_EXTENDED_REGISTERS == crate::win::seh32::CONTEXT_EXTENDED_REGISTERS {
+        std::ptr::copy_nonoverlapping(ctx.add(crate::win::seh32::C_EXTENDED), fx.0.as_mut_ptr(), 512);
+        fx.0.as_ptr()
+    } else {
+        std::ptr::null()
+    };
+    let f: extern "sysv64" fn(*const u8, u64, *const u8) -> ! = std::mem::transmute(CODE.get().expect("wow::activate fehlt").restore32);
+    f(ctx, t.fs_sel as u64, fxp)
 }
 
 /// Ruft 32-Bit-Code `f` mit gesetztem ebp auf (Filter/__finally-Blöcke, Catch-Blöcke)

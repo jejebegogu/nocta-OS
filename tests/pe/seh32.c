@@ -41,6 +41,29 @@ static int __attribute__((noinline)) divide(int a, int b) {
     return q;
 }
 
+/* Gleitkomma-/SSE-Zustand im CONTEXT: xmm1 und x87-Kontrollwort werden gesichert, der Handler
+ * ändert xmm1 im CONTEXT, nach dem Fortsetzen hat das Programm den neuen Wert */
+static float xmm_in = 1.5f;
+static EXCEPTION_DISPOSITION __cdecl fix_fpu(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, void *d) {
+    (void)frame; (void)d;
+    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)) return ExceptionContinueSearch;
+    float *xmm1 = (float *)(ctx->ExtendedRegisters + 160 + 16);
+    DWORD mxcsr = *(DWORD *)(ctx->ExtendedRegisters + 24);
+    printf("fpu flags=%d xmm1=%d mxcsr=%04lX fcw=%04lX\n",
+           (ctx->ContextFlags & CONTEXT_EXTENDED_REGISTERS) == CONTEXT_EXTENDED_REGISTERS
+               && (ctx->ContextFlags & CONTEXT_FLOATING_POINT) == CONTEXT_FLOATING_POINT,
+           (int)(*xmm1 * 10), mxcsr & 0xFFC0, ctx->FloatSave.ControlWord & 0xFFFF);
+    *xmm1 = 2.5f;
+    ctx->Ecx = (DWORD)&good;
+    return ExceptionContinueExecution;
+}
+static float __attribute__((noinline)) xmm_roundtrip(void) {
+    float out;
+    __asm__ volatile("movss %1, %%xmm1\n\tmovl (%%ecx), %%eax\n\tmovss %%xmm1, %0"
+                     : "=m"(out) : "m"(xmm_in), "c"(0) : "eax", "memory");
+    return out;
+}
+
 /* RaiseException: innerer Handler sucht weiter, äußerer setzt fort */
 static EXCEPTION_DISPOSITION __cdecl inner(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, void *d) {
     (void)frame; (void)ctx; (void)d;
@@ -78,6 +101,11 @@ int main(void) {
     int q = divide(10, 0);
     POP_SEH(&r1);
     printf("quotient=%d\n", q);
+
+    PUSH_SEH(&r1, fix_fpu);
+    float f = xmm_roundtrip();
+    POP_SEH(&r1);
+    printf("xmm1=%d\n", (int)(f * 10));
 
     PUSH_SEH(&r2, outer);
     PUSH_SEH(&r3, inner);

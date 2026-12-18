@@ -37,6 +37,11 @@ const C_EFLAGS: usize = 192;
 pub(crate) const C_ESP: usize = 196;
 const C_SS: usize = 200;
 const CONTEXT_FULL_I386: u32 = 0x0001_0007;
+/// FloatSave (FLOATING_SAVE_AREA, 112 Byte) und ExtendedRegisters (FXSAVE-Format, 512 Byte)
+const C_FLOAT: usize = 0x1C;
+pub(crate) const C_EXTENDED: usize = 0xCC;
+const CONTEXT_FLOATING_POINT: u32 = 0x0001_0008;
+pub(crate) const CONTEXT_EXTENDED_REGISTERS: u32 = 0x0001_0020;
 
 /// EXCEPTION_RECORD (x86): Code, Flags, Record, Address, NumberParameters, Information[15]
 pub const RECORD_SIZE: usize = 80;
@@ -107,6 +112,9 @@ pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u6
     wr(ctx, C_EIP, eip);
     wr(ctx, C_ESP, esp);
     segments(ctx);
+    if !uc.uc_mcontext.fpregs.is_null() {
+        save_fpu(ctx, uc.uc_mcontext.fpregs as *const u8);
+    }
     let p: Vec<u32> = params.iter().map(|&v| v as u32).collect();
     let r = record(code, 0, eip, &p);
     std::ptr::copy_nonoverlapping(r.as_ptr() as *const u8, rec as *mut u8, RECORD_SIZE);
@@ -117,6 +125,34 @@ pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u6
     g[libc::REG_RSP as usize] = new_sp as i64;
     g[libc::REG_RDI as usize] = rec as i64;
     g[libc::REG_RSI as usize] = ctx as i64;
+}
+
+/// Gleitkomma-/SSE-Zustand aus dem Signalrahmen (FXSAVE-Abbild) in den x86-CONTEXT übernehmen
+unsafe fn save_fpu(ctx: usize, fx: *const u8) {
+    std::ptr::copy_nonoverlapping(fx, (ctx + C_EXTENDED) as *mut u8, 512);
+    let r16 = |o: usize| std::ptr::read_unaligned(fx.add(o) as *const u16) as u32;
+    let r32 = |o: usize| std::ptr::read_unaligned(fx.add(o) as *const u32);
+    // Abgekürztes Tag-Byte (1 = belegt) → volles Tag-Wort (00 gültig, 11 leer); Sonderwerte
+    // (Null/unendlich) werden als gültig gemeldet
+    let ftw = *fx.add(4);
+    let mut tag = 0u32;
+    for i in 0..8 {
+        if ftw & (1 << i) == 0 {
+            tag |= 3 << (2 * i);
+        }
+    }
+    let f = ctx + C_FLOAT;
+    wr(f, 0, r16(0)); // ControlWord
+    wr(f, 4, r16(2)); // StatusWord
+    wr(f, 8, tag);
+    wr(f, 12, r32(8)); // ErrorOffset (FIP)
+    wr(f, 16, r16(12) | (r16(6) & 0x7FF) << 16); // ErrorSelector (FCS) | Opcode
+    wr(f, 20, r32(16)); // DataOffset (FDP)
+    wr(f, 24, r16(20)); // DataSelector
+    for i in 0..8 {
+        std::ptr::copy_nonoverlapping(fx.add(32 + 16 * i), (f + 28 + 10 * i) as *mut u8, 10);
+    }
+    wr(ctx, C_FLAGS, rd(ctx, C_FLAGS) | CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS);
 }
 
 pub(crate) unsafe fn segments(ctx: usize) {
