@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Windows-Programm
+Name[en]=Windows Program
+Comment=Windows-Programme mit Nocta starten (ohne Wine)
+Exec=nocta-run --open %f
+Icon=application-x-ms-dos-executable
+Terminal=false
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msdownload;application/x-msdos-program;

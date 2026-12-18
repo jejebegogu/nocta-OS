@@ -84,6 +84,14 @@ fi
 # Automatische Sicherheitsupdates (Einstellung updates.automatic): an
 printf '// Verwaltet von Nocta-Einstellungen (nocta-sysconf)\nAPT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$R/etc/apt/apt.conf.d/20auto-upgrades"
 
+# Mauszeiger (Design-Thread, 23e3278): Theme systemweit erzeugen, damit Anmeldung und alle
+# Benutzer es haben; nocta-session erzeugt es nur, falls es hier fehlt
+if chroot "$R" nocta-compositor cursor-theme /usr/share/icons/nocta-zeiger >/dev/null 2>&1; then
+    echo "Mauszeiger-Theme: $(ls "$R/usr/share/icons/nocta-zeiger/cursors" | wc -l) Zeiger"
+else
+    echo "Warnung: Mauszeiger-Theme nicht erzeugt (nocta-compositor cursor-theme)" >&2
+fi
+
 # Dienste
 chroot "$R" systemctl enable NetworkManager seatd nocta-boot-check.service nocta-live.service nocta-snapshot-cleanup.service >/dev/null 2>&1 || true
 

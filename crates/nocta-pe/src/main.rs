@@ -1,6 +1,9 @@
 //! `nocta-run` – startet eine Windows-EXE (x86-64, PE32+).
 //!
-//! Benutzung: `nocta-run [--strict] [--report] programm.exe [argumente…]`
+//! Benutzung: `nocta-run [--strict] [--report] [--open] programm.exe [argumente…]`
+//!
+//! `--open` (Doppelklick im Dateimanager, nocta-run.desktop): Konsolenprogramme bekommen wie unter
+//! Windows ein eigenes Konsolenfenster (nocta-terminal), wenn keines da ist.
 
 use nocta_pe::loader::{self, MissingPolicy};
 use nocta_pe::pe::PeFile;
@@ -11,14 +14,16 @@ fn main() -> ExitCode {
     let mut policy = MissingPolicy::LazyFail;
     let mut report = false;
     let mut force_relocate = false;
+    let mut open = false;
     while let Some(a) = args.first() {
         match a.as_str() {
             "--strict" => policy = MissingPolicy::Strict,
             "--report" => report = true,
+            "--open" => open = true,
             // Testhilfe: Wunschadresse vorher belegen, damit Relokationen geprüft werden.
             "--force-relocate" => force_relocate = true,
             "--help" | "-h" => {
-                println!("Benutzung: nocta-run [--strict] [--report] [--force-relocate] programm.exe [argumente…]");
+                println!("Benutzung: nocta-run [--strict] [--report] [--open] [--force-relocate] programm.exe [argumente…]");
                 return ExitCode::SUCCESS;
             }
             _ => break,
@@ -26,7 +31,7 @@ fn main() -> ExitCode {
         args.remove(0);
     }
     let Some(path) = args.first().cloned() else {
-        eprintln!("Benutzung: nocta-run [--strict] [--report] [--force-relocate] programm.exe [argumente…]");
+        eprintln!("Benutzung: nocta-run [--strict] [--report] [--open] [--force-relocate] programm.exe [argumente…]");
         return ExitCode::from(2);
     };
     let data = match std::fs::read(&path) {
@@ -45,6 +50,16 @@ fn main() -> ExitCode {
     };
     if pe.is_dll() {
         eprintln!("nocta-run: {path} ist eine DLL, kein Programm");
+        return ExitCode::from(2);
+    }
+    // IMAGE_SUBSYSTEM_WINDOWS_CUI = 3; ohne Terminal ein Konsolenfenster öffnen
+    // SAFETY: isatty hat keine Vorbedingungen.
+    if open && pe.subsystem == 3 && unsafe { libc::isatty(1) } == 0 {
+        use std::os::unix::process::CommandExt;
+        let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "nocta-terminal".into());
+        let me = std::env::current_exe().unwrap_or_else(|_| "nocta-run".into());
+        let err = std::process::Command::new(&term).arg("-e").arg(me).args(&args).exec();
+        eprintln!("nocta-run: Konsolenfenster ({term}) nicht startbar: {err}");
         return ExitCode::from(2);
     }
     if force_relocate {

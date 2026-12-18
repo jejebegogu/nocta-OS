@@ -18,7 +18,7 @@ jobs:
           sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools fdisk qemu-system-x86 ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
             libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
-            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev
+            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64
           # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
@@ -36,6 +36,10 @@ jobs:
           done
           mkdir -p build/extra-root/usr/lib/nocta/qml/Nocta
           cp -r shell/Nocta/Design build/extra-root/usr/lib/nocta/qml/Nocta/
+      - name: Windows-Testprogramm (für den Start per binfmt im Boot-Test)
+        run: |
+          mkdir -p build/extra-root/usr/lib/nocta/tests
+          x86_64-w64-mingw32-gcc -O2 -o build/extra-root/usr/lib/nocta/tests/crt_hello.exe tests/pe/crt_hello.c
       - name: Image bauen
         env:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release

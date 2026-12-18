@@ -267,6 +267,19 @@ sysconf_check() {
 }
 sysconf_check
 
+# Windows-Programm direkt starten (W7): binfmt_misc leitet „MZ“-Dateien an nocta-run weiter
+exe_check() {
+    src=/usr/lib/nocta/tests/crt_hello.exe
+    [ -f "$src" ] || { log "NOCTA-DRM-LOG: exe: Testprogramm fehlt im Image"; return; }
+    reg=$(cat /proc/sys/fs/binfmt_misc/nocta-pe 2>&1 | head -n 3 | tr '\n' ' ')
+    cp "$src" /tmp/hallo.exe && chmod +x /tmp/hallo.exe
+    out=$(cd /tmp && ./hallo.exe eins 2>&1); rc=$?
+    log "NOCTA-DRM-LOG: exe: binfmt=$reg rc=$rc $(echo "$out" | tr '\n' '|' | head -c 300)"
+    echo "$reg" | grep -q '^enabled' && [ $rc = 42 ] && echo "$out" | grep -q '^argv\[1\]=eins$' \
+        && echo "$out" | grep -q '^malloc funktioniert$' && msg="$msg exe=ok"
+}
+exe_check
+
 # Anmeldebildschirm: greetd startet nocta-compositor mit nocta-greeter (als _greetd).
 greeter_check() {
     sock=/run/nocta-greeter/ipc.sock

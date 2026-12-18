@@ -34,6 +34,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-011** · Windows-Programme starten (W7): `./programm.exe` über binfmt_misc
+  (`/usr/lib/binfmt.d/nocta-pe.conf`, braucht Ausführungsrecht) und Doppelklick über
+  `nocta-run.desktop` (MIME-Typen für .exe; Konsolenprogramme bekommen ein Fenster von
+  nocta-terminal, das sich wie unter Windows beim Programmende schließt). Der Dateimanager muss
+  die Zuordnung noch nutzen; keine Symbole aus der EXE; 32-Bit-EXEs bricht nocta-run mit Meldung ab.
+  VM-Nachweis für binfmt läuft im Boot-Test (`exe`).
 - **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
   zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). Es fehlen
   RegNotifyChangeKeyValue, RegSaveKey/RegLoadKey, Sicherheit (RegGetKeySecurity), WOW64-Ansichten
