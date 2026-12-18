@@ -358,7 +358,10 @@ impl SeatHandler for Nocta {
         &mut self.seat_state
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: smithay::input::pointer::CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: smithay::input::pointer::CursorImageStatus) {
+        self.cursor_status = image;
+        self.needs_redraw = true;
+    }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
@@ -376,6 +379,10 @@ impl SeatHandler for Nocta {
     }
 }
 delegate_seat!(Nocta);
+
+// Cursor-Formen (wp_cursor_shape_v1): Apps nennen eine Form, Nocta zeichnet sie selbst
+impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {}
+smithay::delegate_cursor_shape!(Nocta);
 
 impl SelectionHandler for Nocta {
     type SelectionUserData = ();

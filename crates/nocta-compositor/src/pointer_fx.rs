@@ -39,15 +39,17 @@ const MAX_TAP: Duration = Duration::from_millis(450);
 /// xkb-Keycodes (evdev + 8) von Strg links/rechts
 const CTRL_KEYS: [u32; 2] = [37, 105];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub shake: bool,
     pub ripple: bool,
+    /// Zeiger-Theme (XCursor-Ordnername); None = Nocta-Formen
+    pub theme: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { shake: true, ripple: true }
+        Config { shake: true, ripple: true, theme: None }
     }
 }
 
@@ -64,6 +66,7 @@ pub fn parse(text: &str) -> Config {
         match line.split_once('=').map(|(k, v)| (k.trim(), v)) {
             Some(("shake", v)) => c.shake = v.trim() != "off",
             Some(("ripple", v)) => c.ripple = v.trim() != "off",
+            Some(("theme", v)) => c.theme = Some(v.trim().to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger"),
             _ => {}
         }
     }
@@ -80,7 +83,7 @@ fn save(c: &Config) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let on = |b: bool| if b { "on" } else { "off" };
-    std::fs::write(p, format!("shake={}\nripple={}\n", on(c.shake), on(c.ripple)))
+    std::fs::write(p, format!("shake={}\nripple={}\ntheme={}\n", on(c.shake), on(c.ripple), c.theme.as_deref().unwrap_or("nocta-zeiger")))
 }
 
 /// Erkennt Schütteln aus der Folge von Zeigerpositionen.
@@ -140,7 +143,10 @@ pub struct PointerFx {
     other_keys: u32,
     /// Laufende Tropfen: Startzeit und Ort (global, logisch)
     ripples: Vec<(Instant, Point<f64, Logical>)>,
-    cursor_buf: RefCell<Option<(i32, MemoryRenderBuffer)>>,
+    cursor_buf: RefCell<Option<((crate::cursor::Shape, i32, i32), MemoryRenderBuffer, (f64, f64))>>,
+    /// Zeigt der Zeiger gerade eine drehende Form (Warten)? Dann weiterzeichnen.
+    cursor_animating: std::cell::Cell<bool>,
+    born: Instant,
     /// Puffer der Wellen dieses Bildes (müssen leben, bis gezeichnet ist)
     ripple_bufs: RefCell<Vec<MemoryRenderBuffer>>,
 }
@@ -156,6 +162,8 @@ impl Default for PointerFx {
             other_keys: 0,
             ripples: Vec::new(),
             cursor_buf: RefCell::new(None),
+            cursor_animating: std::cell::Cell::new(false),
+            born: Instant::now(),
             ripple_bufs: RefCell::new(Vec::new()),
         }
     }
@@ -163,7 +171,8 @@ impl Default for PointerFx {
 
 impl PointerFx {
     pub fn set_config(&mut self, c: Config) -> Result<(), String> {
-        self.config = c;
+        self.config = c.clone();
+        self.cursor_buf.borrow_mut().take();
         if !c.shake {
             self.shake_until = None;
             self.size = Anim::still(1.0);
@@ -226,7 +235,7 @@ impl PointerFx {
         }
         let dur = Self::ripple_dur();
         self.ripples.retain(|(t, _)| now.duration_since(*t) < dur);
-        !self.size.done() || self.shake_until.is_some() || !self.ripples.is_empty()
+        !self.size.done() || self.shake_until.is_some() || !self.ripples.is_empty() || self.cursor_animating.get()
     }
 
     pub fn cursor_scale(&self) -> f32 {
@@ -279,22 +288,79 @@ where
     let scale = output.current_scale().fractional_scale();
     let origin = geo.loc.to_f64();
 
+    fx.cursor_animating.set(false);
     if with_cursor && geo.to_f64().contains(state.pointer_location) {
-        let k = scale as f32 * fx.cursor_scale();
-        // Auf Sechzehntel gerundet: während des Wachsens neu rastern, sonst Puffer behalten
-        let key = (k * 16.0).round() as i32;
-        let mut cache = fx.cursor_buf.borrow_mut();
-        if cache.as_ref().is_none_or(|(c, _)| *c != key) {
-            let img = crate::cursor::arrow_sized(key as f32 / 16.0);
-            *cache = Some((key, MemoryRenderBuffer::from_slice(&img.pixels, Fourcc::Argb8888, img.size, 1, Transform::Normal, None)));
-        }
-        let kk = key as f64 / 16.0;
-        let hot = crate::cursor::HOTSPOT;
+        use smithay::input::pointer::CursorImageStatus;
         let p = state.pointer_location - origin;
-        let loc = (p.x * scale - hot.0 as f64 * kk, p.y * scale - hot.1 as f64 * kk);
-        if let Some((_, buf)) = cache.as_ref() {
-            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, None, None, None, Kind::Cursor) {
-                out.push(NoctaElement::Memory(e));
+        let shaking = fx.cursor_scale() > 1.02;
+        // Welche Form? Compositor-Vorgabe (Kanten) > Client-Wunsch > Pfeil über dem Desktop
+        let shape = if let Some(s) = state.cursor_override {
+            Some(s)
+        } else if !state.pointer_over_client {
+            Some(crate::cursor::Shape::Arrow)
+        } else {
+            match &state.cursor_status {
+                CursorImageStatus::Hidden => None,
+                CursorImageStatus::Named(icon) => Some(crate::cursor::Shape::from_icon(*icon)),
+                // Eigenes Bild der App; beim Schütteln der Nocta-Pfeil (lässt sich vergrößern)
+                CursorImageStatus::Surface(surface) if !shaking => {
+                    let hot = smithay::wayland::compositor::with_states(surface, |s| {
+                        s.data_map
+                            .get::<smithay::input::pointer::CursorImageSurfaceData>()
+                            .map(|d| d.lock().unwrap().hotspot)
+                            .unwrap_or_default()
+                    });
+                    let loc = smithay::utils::Point::<f64, smithay::utils::Logical>::from((p.x - hot.x as f64, p.y - hot.y as f64))
+                        .to_physical(scale)
+                        .to_i32_round();
+                    let elems: Vec<smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>> =
+                        smithay::backend::renderer::element::surface::render_elements_from_surface_tree(
+                            renderer,
+                            surface,
+                            loc,
+                            scale,
+                            1.0,
+                            Kind::Cursor,
+                        );
+                    out.extend(elems.into_iter().map(NoctaElement::Surface));
+                    None
+                }
+                CursorImageStatus::Surface(_) => Some(crate::cursor::Shape::Arrow),
+            }
+        };
+        if let Some(shape) = shape {
+            let k = scale as f32 * fx.cursor_scale();
+            // Auf Sechzehntel gerundet: während des Wachsens neu rastern, sonst Puffer behalten
+            let key = (k * 16.0).round() as i32;
+            let phase = if shape.animated() {
+                fx.cursor_animating.set(true);
+                let t = fx.born.elapsed().as_secs_f32() / slowdown();
+                ((t % 1.0) * 30.0).floor() / 30.0
+            } else {
+                0.0
+            };
+            let ck = (shape, key, (phase * 30.0) as i32);
+            let mut cache = fx.cursor_buf.borrow_mut();
+            if cache.as_ref().is_none_or(|(c, _, _)| *c != ck) {
+                let kk = key as f32 / 16.0;
+                // Gewähltes fremdes Theme, sonst (oder wenn ihm die Form fehlt) Nocta-Vektoren
+                let themed = fx.config.theme.as_deref().and_then(|t| crate::cursor::themed(t, shape, 24.0 * kk));
+                let (pixels, size, hot) = match themed {
+                    Some(i) => (i.pixels, i.size, (i.hot.0 as f64, i.hot.1 as f64)),
+                    None => {
+                        let img = crate::cursor::draw(shape, kk, phase);
+                        let h = shape.hotspot();
+                        (img.pixels, img.size, (h.0 as f64 * kk as f64, h.1 as f64 * kk as f64))
+                    }
+                };
+                *cache = Some((ck, MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None), hot));
+            }
+            let hot = cache.as_ref().map(|c| c.2).unwrap_or_default();
+            let loc = (p.x * scale - hot.0, p.y * scale - hot.1);
+            if let Some((_, buf, _)) = cache.as_ref() {
+                if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, None, None, None, Kind::Cursor) {
+                    out.push(NoctaElement::Memory(e));
+                }
             }
         }
     }
@@ -643,9 +709,11 @@ mod tests {
 
     #[test]
     fn config_parse_defaults_and_off() {
-        assert_eq!(parse(""), Config { shake: true, ripple: true });
-        assert_eq!(parse("shake=off\nripple=on\n"), Config { shake: false, ripple: true });
-        assert_eq!(parse("ripple = off"), Config { shake: true, ripple: false });
+        assert_eq!(parse(""), Config { shake: true, ripple: true, theme: None });
+        assert_eq!(parse("shake=off\nripple=on\n"), Config { shake: false, ripple: true, theme: None });
+        assert_eq!(parse("ripple = off"), Config { shake: true, ripple: false, theme: None });
+        assert_eq!(parse("theme=Bibata\n").theme.as_deref(), Some("Bibata"));
+        assert_eq!(parse("theme=nocta-zeiger\n").theme, None);
     }
 
     #[test]
@@ -679,6 +747,7 @@ mod tests {
     #[test]
     fn ctrl_tap_drops_only_alone_and_short() {
         let mut fx = PointerFx { config: Config::default(), ..Default::default() };
+        fx.config.theme = None;
         assert!(!fx.key(37, true, pt(10.0, 10.0)));
         assert!(fx.key(37, false, pt(10.0, 10.0)), "Strg tippen löst aus");
         assert_eq!(fx.ripple_count(), 1);

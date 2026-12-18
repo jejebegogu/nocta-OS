@@ -111,6 +111,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    // Zeiger-Theme für Apps, die noch eigene Cursor-Bilder laden (XCursor), aus denselben
+    // Vektorformen erzeugen:  nocta-compositor cursor-theme ZIELORDNER
+    if args.get(1).map(String::as_str) == Some("cursor-theme") {
+        let Some(dir) = args.get(2) else {
+            eprintln!("Benutzung: nocta-compositor cursor-theme ZIELORDNER");
+            std::process::exit(2);
+        };
+        cursor::write_xcursor_theme(std::path::Path::new(dir))?;
+        return Ok(());
+    }
+
     let opts = match parse_args() {
         Ok(o) => o,
         Err(e) => {

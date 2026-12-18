@@ -6,6 +6,7 @@
 //!                | update_check on|off (Hintergrundsuche nach Updates)
 //!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
 //!                | shake_to_find on|off | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
+//!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 
 use nocta_shell::{control, notify, sysinfo};
 use serde_json::json;
@@ -30,7 +31,7 @@ fn main() {
                 // Zeiger finden (Schütteln, Strg-Tropfen); null ohne Compositor
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"shake": r["shake"], "ripple": r["ripple"]})),
+                    .map(|r| json!({"shake": r["shake"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
                 "system": {
                     "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
                     "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
@@ -58,6 +59,9 @@ fn main() {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", field: *on == "on"}), 3000)
                 .is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
+        ["set", "cursor_theme", name] => {
+            nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "theme": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }
         ["set", "wifi", on @ ("on" | "off")] => control::set_wifi(*on == "on"),
         ["set", "dnd", on @ ("on" | "off")] => {
             notify::set_dnd(*on == "on");
@@ -65,7 +69,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|shake_to_find on|off|ctrl_ripple on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME)"
             );
             std::process::exit(2);
         }

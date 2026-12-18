@@ -38,6 +38,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   schwebt mit Füllung von links unten, Fensterknöpfe zoomen mit aufsteigender Farbe, WLAN-Kachel schwebt mit
   Halbkreis-Füllung, Regler dehnt sich je nach Tempo, Prozentzahlen rollen; Strg-Tropfen bricht den echten
   Bildschirm (Test `refracted_ripple_bends_the_backdrop`). Nachweis: Tests, GIFs (v2) im Thread.
+- Design-Thread: Zeiger neu (KI-COMP-013): Vektorformen, Cursor-Formen/-Bilder der Apps, Kantenpfeile,
+  XCursor-Theme `nocta-zeiger` aus der Sitzung, Zeiger-Stil wählbar.
 - Design-Thread: Fenster als eine Glasscheibe ohne Trennlinie, Kapsel entfernt (freie Glyphen +
   Hover-Pille), gewölbte Glaskante (Brechung + Licht oben links, `glass::refract`, 2 neue Unit-Tests),
   Körnung als Token `window.grain`; Screenshot `docs/screenshots/2026-12-17-glaskante.png`.

@@ -44,6 +44,13 @@ pub struct Nocta {
     pub needs_redraw: bool,
     /// Zeiger finden: Schütteln und Strg-Tropfen (pointer_fx.rs)
     pub pointer_fx: crate::pointer_fx::PointerFx,
+    /// Zeiger, den der Client unter dem Zeiger wünscht (Form, eigenes Bild oder versteckt)
+    pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    /// Form, die der Compositor selbst vorgibt (Fensterkanten, Ziehen); hat Vorrang
+    pub cursor_override: Option<crate::cursor::Shape>,
+    /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
+    pub pointer_over_client: bool,
+    pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
     /// Zähler für die Kaskadenplatzierung neuer Fenster.
     pub cascade: i32,
     /// Zeigerposition (für Backends ohne Host-Cursor und relative Mausbewegung).
@@ -92,6 +99,7 @@ impl Nocta {
         let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
         let fractional_scale_state = smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
+        let cursor_shape_state = smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -128,6 +136,10 @@ impl Nocta {
             backend: Backend::None,
             needs_redraw: true,
             pointer_fx: Default::default(),
+            cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            cursor_override: None,
+            pointer_over_client: false,
+            _cursor_shape_state: cursor_shape_state,
             cascade: 0,
             pointer_location: Default::default(),
             minimized: Vec::new(),

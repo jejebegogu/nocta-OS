@@ -148,6 +148,14 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
+        self.pointer_over_client = under.is_some();
+        if !pointer.is_grabbed() {
+            let want = self.resize_edge_under(pos).map(|(_, e)| crate::cursor::edge_shape(e));
+            if want != self.cursor_override {
+                self.cursor_override = want;
+                self.needs_redraw = true;
+            }
+        }
         let grabbed = pointer.is_grabbed();
         pointer.motion(self, under.clone(), &MotionEvent { location: pos, serial, time });
         if grabbed && !pointer.is_grabbed() {

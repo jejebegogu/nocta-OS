@@ -60,17 +60,29 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         },
         Some("pointer_fx") => {
             // Ohne Felder: lesen; mit "shake"/"ripple" (bool): setzen und speichern
-            let mut c = state.pointer_fx.config;
+            let mut c = state.pointer_fx.config.clone();
             let shake = req.get("shake").and_then(Value::as_bool);
             let ripple = req.get("ripple").and_then(Value::as_bool);
+            // "theme": Ordnername eines XCursor-Themes, "" oder "nocta-zeiger" = Nocta
+            let theme = req.get("theme").and_then(Value::as_str);
             let mut err = None;
-            if shake.is_some() || ripple.is_some() {
+            if let Some(t) = theme.filter(|t| !t.is_empty() && *t != "nocta-zeiger") {
+                if !crate::cursor::installed_themes().iter().any(|i| i == t) {
+                    err = Some(format!("Zeiger-Theme „{t}“ ist nicht installiert"));
+                }
+            }
+            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some()) {
                 c.shake = shake.unwrap_or(c.shake);
                 c.ripple = ripple.unwrap_or(c.ripple);
-                err = state.pointer_fx.set_config(c).err();
+                if let Some(t) = theme {
+                    c.theme = Some(t.to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger");
+                }
+                err = state.pointer_fx.set_config(c.clone()).err();
+                state.needs_redraw = true;
             }
             match err {
                 None => json!({"ok": true, "shake": c.shake, "ripple": c.ripple,
+                    "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
                     "ripples": state.pointer_fx.ripple_count(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }

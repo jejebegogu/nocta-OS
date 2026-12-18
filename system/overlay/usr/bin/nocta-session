@@ -6,6 +6,12 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
+# Zeiger: Nocta zeichnet ihn selbst; Apps, die noch eigene Cursor-Bilder laden (XCursor),
+# bekommen dieselben Formen als Theme. Ein anderes Theme wählt man unter Einstellungen →
+# Eingabe & Geräte (Zeile theme= in ~/.config/nocta/pointer).
+nocta-compositor cursor-theme "${XDG_DATA_HOME:-$HOME/.local/share}/icons/nocta-zeiger" 2>/dev/null
+CURSOR_THEME=$(sed -n 's/^theme=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/pointer" 2>/dev/null)
+export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # Systemleiste (nocta-panel) und Dock (nocta-dock) finden den Compositor über NOCTA_IPC (setzt der Compositor selbst).
 # Der polkit-Agent (D-022) fragt nach dem Passwort, wenn Systemänderungen eine Anmeldung brauchen.
 exec nocta-compositor --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \

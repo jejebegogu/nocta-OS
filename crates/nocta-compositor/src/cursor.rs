@@ -1,75 +1,637 @@
-//! Eingebauter Mauszeiger für Backends ohne Host-Cursor (DRM).
+//! Eingebaute Mauszeiger (KI-COMP-013): alle Formen als Vektorpfade (tiny-skia), gerastert in
+//! Gerätepixeln für jede Skalierung und jede Vergrößerung beim Schütteln – dadurch immer scharf.
 //!
-//! Ein schlichter Pfeil aus Vektorpfaden (tiny-skia): heller Körper, dunkle Kontur, weicher
-//! Schatten. Client-Cursor (wl_pointer.set_cursor) werden noch nicht gezeichnet (KI-DRM-003).
+//! Stil: heller Körper mit sanftem Verlauf, dunkle Kontur, weicher Schatten. Der Pfeil ist
+//! symmetrisch (Pfeilspitze mit zwei gleichen Flügeln, leicht geneigt). Formen für Links (Hand),
+//! Text, Größenänderung, Verschieben, Verbot, Warten und Fadenkreuz. Farben aus den Tokens.
+//!
+//! Gezeichnet wird auf einer Fläche von 32 × 32 logischen Pixeln; `hotspot` liefert den
+//! Klickpunkt darin.
 
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use nocta_design::{tokens, Color};
+use smithay::input::pointer::CursorIcon;
+use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, SpreadMode, Stroke, Transform};
 
-/// Hotspot (Pfeilspitze) im Bild, logisch (bei Skalierung k liegt er bei k·HOTSPOT).
-pub const HOTSPOT: (i32, i32) = (4, 3);
+/// Kantenlänge der Zeichenfläche in logischen Pixeln
+pub const CANVAS: f32 = 32.0;
+/// Neigung der Pfeilachse gegen die Senkrechte (Grad)
+const ARROW_TILT: f32 = 20.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shape {
+    Arrow,
+    Hand,
+    Text,
+    ResizeH,
+    ResizeV,
+    ResizeNwse,
+    ResizeNesw,
+    Move,
+    NotAllowed,
+    Wait,
+    Progress,
+    Crosshair,
+}
+
+pub const ALL: [Shape; 12] = [
+    Shape::Arrow,
+    Shape::Hand,
+    Shape::Text,
+    Shape::ResizeH,
+    Shape::ResizeV,
+    Shape::ResizeNwse,
+    Shape::ResizeNesw,
+    Shape::Move,
+    Shape::NotAllowed,
+    Shape::Wait,
+    Shape::Progress,
+    Shape::Crosshair,
+];
+
+impl Shape {
+    /// Form zu einem benannten Cursor (wp_cursor_shape_v1 / CSS-Namen)
+    pub fn from_icon(icon: CursorIcon) -> Shape {
+        use CursorIcon as I;
+        match icon {
+            I::Pointer | I::Grab | I::Grabbing => Shape::Hand,
+            I::Text | I::VerticalText => Shape::Text,
+            I::Wait => Shape::Wait,
+            I::Progress => Shape::Progress,
+            I::Crosshair | I::Cell => Shape::Crosshair,
+            I::Move | I::AllScroll => Shape::Move,
+            I::NotAllowed | I::NoDrop => Shape::NotAllowed,
+            I::EResize | I::WResize | I::EwResize | I::ColResize => Shape::ResizeH,
+            I::NResize | I::SResize | I::NsResize | I::RowResize => Shape::ResizeV,
+            I::NwResize | I::SeResize | I::NwseResize => Shape::ResizeNwse,
+            I::NeResize | I::SwResize | I::NeswResize => Shape::ResizeNesw,
+            _ => Shape::Arrow,
+        }
+    }
+
+    /// Klickpunkt in logischen Pixeln der Zeichenfläche
+    pub fn hotspot(self) -> (f32, f32) {
+        match self {
+            Shape::Arrow | Shape::Progress => (7.0, 4.0),
+            Shape::Hand => (13.5, 3.0),
+            _ => (16.0, 16.0),
+        }
+    }
+
+    /// Dreht sich die Form (Warten, Fortschritt)?
+    pub fn animated(self) -> bool {
+        matches!(self, Shape::Wait | Shape::Progress)
+    }
+
+    /// Namen im XCursor-Theme (erster = Hauptname)
+    pub fn xcursor_names(self) -> &'static [&'static str] {
+        match self {
+            Shape::Arrow => &["default", "left_ptr", "arrow", "top_left_arrow", "context-menu", "help", "copy", "alias"],
+            Shape::Hand => &["pointer", "hand2", "hand1", "pointing_hand", "grab", "openhand", "grabbing", "closedhand"],
+            Shape::Text => &["text", "xterm", "ibeam", "vertical-text"],
+            Shape::ResizeH => &[
+                "ew-resize",
+                "col-resize",
+                "e-resize",
+                "w-resize",
+                "sb_h_double_arrow",
+                "h_double_arrow",
+                "size_hor",
+                "left_side",
+                "right_side",
+            ],
+            Shape::ResizeV => &[
+                "ns-resize",
+                "row-resize",
+                "n-resize",
+                "s-resize",
+                "sb_v_double_arrow",
+                "v_double_arrow",
+                "size_ver",
+                "top_side",
+                "bottom_side",
+            ],
+            Shape::ResizeNwse => {
+                &["nwse-resize", "nw-resize", "se-resize", "top_left_corner", "bottom_right_corner", "size_fdiag", "bd_double_arrow"]
+            }
+            Shape::ResizeNesw => {
+                &["nesw-resize", "ne-resize", "sw-resize", "top_right_corner", "bottom_left_corner", "size_bdiag", "fd_double_arrow"]
+            }
+            Shape::Move => &["move", "fleur", "all-scroll", "size_all", "dnd-move"],
+            Shape::NotAllowed => &["not-allowed", "no-drop", "crossed_circle", "forbidden", "circle"],
+            Shape::Wait => &["wait", "watch"],
+            Shape::Progress => &["progress", "left_ptr_watch", "half-busy"],
+            Shape::Crosshair => &["crosshair", "cross", "cell", "tcross"],
+        }
+    }
+}
+
+/// Form für eine Fensterkante (Bitmaske aus grabs::edge)
+pub fn edge_shape(edges: u32) -> Shape {
+    use crate::grabs::edge::{BOTTOM, LEFT, RIGHT, TOP};
+    let (v, h) = (edges & (TOP | BOTTOM), edges & (LEFT | RIGHT));
+    match (v, h) {
+        (0, _) => Shape::ResizeH,
+        (_, 0) => Shape::ResizeV,
+        _ if edges & TOP != 0 && edges & LEFT != 0 || edges & BOTTOM != 0 && edges & RIGHT != 0 => Shape::ResizeNwse,
+        _ => Shape::ResizeNesw,
+    }
+}
 
 pub struct Image {
+    /// ARGB8888 (vormultipliziert), Gerätepixel
     pub pixels: Vec<u8>,
     pub size: (i32, i32),
 }
 
-/// Pfeil für Faktor `k` = Gerätepixel je logischem Pixel × Vergrößerung beim Schütteln
-/// (pointer_fx.rs). Gerastert in Gerätepixeln, damit er auf HiDPI gleich groß und scharf
-/// bleibt; `size` in Gerätepixeln.
-pub fn arrow_sized(k: f32) -> Image {
-    let k = k.max(0.5);
-    let (w, h) = ((28.0 * k).ceil() as i32, (32.0 * k).ceil() as i32);
-    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-    let tf = Transform::from_scale(k, k);
-    let path = |dx: f32, dy: f32| {
-        let mut pb = PathBuilder::new();
-        let pts = [(0.0, 0.0), (0.0, 17.0), (4.2, 13.2), (7.2, 20.0), (10.0, 18.8), (7.0, 12.2), (12.6, 12.2)];
-        pb.move_to(HOTSPOT.0 as f32 + pts[0].0 + dx, HOTSPOT.1 as f32 + pts[0].1 + dy);
-        for (x, y) in &pts[1..] {
-            pb.line_to(HOTSPOT.0 as f32 + x + dx, HOTSPOT.1 as f32 + y + dy);
-        }
-        pb.close();
-        pb.finish().unwrap()
+fn rrect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.quad_to(x + w, y, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.quad_to(x + w, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.quad_to(x, y + h, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.quad_to(x, y, x + r, y);
+    pb.close();
+    pb.finish()
+}
+
+fn poly(pts: &[(f32, f32)], tf: Transform) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let p = |(x, y): (f32, f32)| {
+        let mut q = [Point::from_xy(x, y)];
+        tf.map_points(&mut q);
+        q[0]
     };
+    let first = p(pts[0]);
+    pb.move_to(first.x, first.y);
+    for &pt in &pts[1..] {
+        let q = p(pt);
+        pb.line_to(q.x, q.y);
+    }
+    pb.close();
+    pb.finish()
+}
+
+/// Doppelpfeil um (16,16), Länge ±`len`, in Richtung `deg`
+fn double_arrow(deg: f32, len: f32) -> Option<Path> {
+    let (h, s, b) = (6.2, len - 5.6, 2.1); // Kopfbreite, Schaftende, halbe Schaftdicke
+    let pts = [(-len, 0.0), (-s, -h), (-s, -b), (s, -b), (s, -h), (len, 0.0), (s, h), (s, b), (-s, b), (-s, h)];
+    poly(&pts, Transform::from_translate(16.0, 16.0).pre_rotate(deg))
+}
+
+/// Körperteile einer Form (werden gemeinsam umrandet und gefüllt) und ob sie ihre eigene
+/// Füllfarbe hat (Verbot).
+fn parts(shape: Shape) -> Vec<Path> {
+    let mut v = Vec::new();
+    match shape {
+        Shape::Arrow | Shape::Progress => {
+            // Symmetrische Pfeilspitze: Spitze, rechter Flügel, Kerbe, linker Flügel; um die
+            // Spitze geneigt, damit die Spitze nach oben links zeigt
+            let pts = [(0.0, 0.0), (6.8, 19.5), (0.0, 15.2), (-6.8, 19.5)];
+            let (hx, hy) = Shape::Arrow.hotspot();
+            let tf = Transform::from_translate(hx, hy).pre_rotate(-ARROW_TILT);
+            let mut pb = PathBuilder::new();
+            let p = |(x, y): (f32, f32)| {
+                let mut q = [Point::from_xy(x, y)];
+                tf.map_points(&mut q);
+                q[0]
+            };
+            let (a, b, c, d) = (p(pts[0]), p(pts[1]), p(pts[2]), p(pts[3]));
+            pb.move_to(a.x, a.y);
+            pb.line_to(b.x, b.y);
+            // Kerbe leicht gewölbt
+            let m = p((0.0, 17.0));
+            pb.quad_to(m.x, m.y, c.x, c.y);
+            pb.quad_to(m.x, m.y, d.x, d.y);
+            pb.close();
+            v.extend(pb.finish());
+        }
+        Shape::Hand => {
+            v.extend(rrect(11.0, 1.5, 5.2, 17.0, 2.6)); // Zeigefinger
+            v.extend(rrect(15.6, 10.0, 4.8, 10.0, 2.4)); // Mittelfinger
+            v.extend(rrect(19.8, 11.2, 4.6, 9.8, 2.3)); // Ringfinger
+            v.extend(rrect(24.0, 12.8, 4.2, 8.6, 2.1)); // kleiner Finger
+            v.extend(rrect(9.0, 15.0, 19.2, 14.5, 5.2)); // Handfläche
+                                                         // Daumen, schräg nach links oben
+            if let Some(r) = rrect(-2.5, -2.4, 5.0, 11.0, 2.5) {
+                v.extend(r.transform(Transform::from_translate(9.6, 22.0).pre_rotate(-38.0).pre_translate(0.0, -6.0)));
+            }
+        }
+        Shape::Text => {
+            v.extend(rrect(14.7, 6.0, 2.6, 20.0, 1.0));
+            v.extend(rrect(10.8, 4.2, 10.4, 2.8, 1.4));
+            v.extend(rrect(10.8, 25.0, 10.4, 2.8, 1.4));
+        }
+        Shape::ResizeH => v.extend(double_arrow(0.0, 12.5)),
+        Shape::ResizeV => v.extend(double_arrow(90.0, 12.5)),
+        Shape::ResizeNwse => v.extend(double_arrow(45.0, 12.5)),
+        Shape::ResizeNesw => v.extend(double_arrow(-45.0, 12.5)),
+        Shape::Move => {
+            v.extend(double_arrow(0.0, 12.0));
+            v.extend(double_arrow(90.0, 12.0));
+        }
+        Shape::NotAllowed => {
+            let mut pb = PathBuilder::new();
+            pb.push_circle(16.0, 16.0, 10.0);
+            pb.push_circle(16.0, 16.0, 6.6);
+            v.extend(pb.finish());
+            v.extend(rrect(-1.7, -8.0, 3.4, 16.0, 1.2).and_then(|p| p.transform(Transform::from_translate(16.0, 16.0).pre_rotate(-45.0))));
+        }
+        Shape::Wait => {
+            let mut pb = PathBuilder::new();
+            pb.push_circle(16.0, 16.0, 10.0);
+            pb.push_circle(16.0, 16.0, 6.4);
+            v.extend(pb.finish());
+        }
+        Shape::Crosshair => {
+            for (x, y, w, h) in [(15.0, 3.0, 2.0, 9.0), (15.0, 20.0, 2.0, 9.0), (3.0, 15.0, 9.0, 2.0), (20.0, 15.0, 9.0, 2.0)] {
+                v.extend(rrect(x, y, w, h, 1.0));
+            }
+            let mut pb = PathBuilder::new();
+            pb.push_circle(16.0, 16.0, 1.6);
+            v.extend(pb.finish());
+        }
+    }
+    v
+}
+
+fn paint(c: Color, a: f32) -> Paint<'static> {
     let mut p = Paint::default();
     p.anti_alias = true;
-    // Schatten
-    p.set_color_rgba8(0, 0, 0, 60);
-    pm.fill_path(&path(1.0, 1.5), &p, FillRule::Winding, tf, None);
-    // Körper + Kontur
-    p.set_color_rgba8(250, 252, 252, 255);
-    pm.fill_path(&path(0.0, 0.0), &p, FillRule::Winding, tf, None);
-    p.set_color_rgba8(20, 28, 34, 255);
-    let mut s = Stroke::default();
-    s.width = 1.2;
-    s.line_join = tiny_skia::LineJoin::Round;
-    pm.stroke_path(&path(0.0, 0.0), &p, &s, tf, None);
-    Image { pixels: crate::chrome::to_argb8888(&pm), size: (w, h) }
+    p.set_color(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * a).clamp(0.0, 255.0) as u8));
+    p
+}
+
+fn mix(a: Color, b: Color, k: f32) -> Color {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
+    Color { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: 255 }
+}
+
+/// Form `shape` mit Faktor `k` (Gerätepixel je logischem Pixel × Vergrößerung) rastern.
+/// `phase` 0…1 dreht den Bogen der Warte-Formen.
+pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
+    let t = tokens();
+    let k = k.max(0.5);
+    let side = (CANVAS * k).ceil() as u32;
+    let mut pm = Pixmap::new(side, side).unwrap();
+    let tf = Transform::from_scale(k, k);
+    let ink = t.color("background");
+    let body_top = t.color("text-primary");
+    let body_bottom = mix(t.color("text-primary"), t.color("text-secondary"), 0.35);
+    let ps = parts(shape);
+    let rule = if matches!(shape, Shape::NotAllowed | Shape::Wait) { FillRule::EvenOdd } else { FillRule::Winding };
+
+    // 1. Weicher Schatten: mehrere Lagen, nach unten versetzt
+    for (i, (dy, a, w)) in [(1.6, 0.16, 4.5), (1.2, 0.2, 2.6), (0.9, 0.22, 0.0)].into_iter().enumerate() {
+        let stf = tf.pre_translate(0.4 + 0.1 * i as f32, dy);
+        for p in &ps {
+            if w > 0.0 {
+                let s = Stroke { width: w, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+                pm.stroke_path(p, &paint(Color { r: 0, g: 0, b: 0, a: 255 }, a), &s, stf, None);
+            }
+            pm.fill_path(p, &paint(Color { r: 0, g: 0, b: 0, a: 255 }, a), rule, stf, None);
+        }
+    }
+    // 2. Kontur (alle Teile), danach 3. Füllung darüber: es bleibt nur die äußere Kontur
+    let outline = Stroke { width: 2.3, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+    for p in &ps {
+        pm.stroke_path(p, &paint(ink, 1.0), &outline, tf, None);
+    }
+    let mut fill = Paint::default();
+    fill.anti_alias = true;
+    let (top, bottom) = match shape {
+        Shape::NotAllowed => (t.color("danger"), mix(t.color("danger"), ink, 0.12)),
+        _ => (body_top, body_bottom),
+    };
+    let c = |c: Color| tiny_skia::Color::from_rgba8(c.r, c.g, c.b, 255);
+    if let Some(sh) = LinearGradient::new(
+        Point::from_xy(0.0, 2.0),
+        Point::from_xy(0.0, 30.0),
+        vec![GradientStop::new(0.0, c(top)), GradientStop::new(1.0, c(bottom))],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        fill.shader = sh;
+    }
+    for p in &ps {
+        pm.fill_path(p, &fill, rule, tf, None);
+    }
+    // 4. Einzelheiten
+    let thin = Stroke { width: 1.0, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+    if shape == Shape::Hand {
+        // Fingerfugen
+        let mut pb = PathBuilder::new();
+        for (x, y0, y1) in [(15.8, 15.5, 19.2), (20.0, 16.0, 20.2), (24.2, 16.8, 20.6)] {
+            pb.move_to(x, y0);
+            pb.line_to(x, y1);
+        }
+        if let Some(p) = pb.finish() {
+            pm.stroke_path(&p, &paint(ink, 0.45), &thin, tf, None);
+        }
+    }
+    if shape.animated() {
+        // Drehender Akzentbogen (Warten: großer Ring; Fortschritt: kleiner Ring am Pfeil)
+        let (cx, cy, r) = if shape == Shape::Wait { (16.0, 16.0, 8.2) } else { (23.5, 24.5, 4.6) };
+        if shape == Shape::Progress {
+            let mut pb = PathBuilder::new();
+            pb.push_circle(cx, cy, r);
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &paint(ink, 1.0), &Stroke { width: 4.6, ..Default::default() }, tf, None);
+                pm.stroke_path(&p, &paint(body_bottom, 1.0), &Stroke { width: 2.4, ..Default::default() }, tf, None);
+            }
+        }
+        let a0 = phase * std::f32::consts::TAU;
+        let mut pb = PathBuilder::new();
+        let steps = 16;
+        for i in 0..=steps {
+            let a = a0 + i as f32 / steps as f32 * 1.9;
+            let (x, y) = (cx + a.cos() * r, cy + a.sin() * r);
+            if i == 0 {
+                pb.move_to(x, y)
+            } else {
+                pb.line_to(x, y)
+            }
+        }
+        if let Some(p) = pb.finish() {
+            let w = if shape == Shape::Wait { 3.0 } else { 2.4 };
+            pm.stroke_path(
+                &p,
+                &paint(t.color("accent"), 1.0),
+                &Stroke { width: w, line_cap: tiny_skia::LineCap::Round, ..Default::default() },
+                tf,
+                None,
+            );
+        }
+    }
+    Image { pixels: crate::chrome::to_argb8888(&pm), size: (side as i32, side as i32) }
+}
+
+/// Nenngrößen im XCursor-Theme (logische Größe 24 entspricht der Zeichenfläche 32)
+pub const XCURSOR_SIZES: [u32; 6] = [24, 32, 48, 64, 96, 128];
+
+/// Eine Form als XCursor-Datei (alle Nenngrößen; drehende Formen mit 12 Bildern).
+pub fn xcursor_file(shape: Shape) -> Vec<u8> {
+    let frames = if shape.animated() { 12 } else { 1 };
+    let mut images: Vec<(u32, Image, (u32, u32))> = Vec::new();
+    for &n in &XCURSOR_SIZES {
+        let k = n as f32 / 24.0;
+        for f in 0..frames {
+            let img = draw(shape, k, f as f32 / frames as f32);
+            let (hx, hy) = shape.hotspot();
+            images.push((n, img, ((hx * k).round() as u32, (hy * k).round() as u32)));
+        }
+    }
+    let ntoc = images.len() as u32;
+    let mut out = Vec::new();
+    let u = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    out.extend_from_slice(b"Xcur");
+    u(&mut out, 16);
+    u(&mut out, 0x1_0000);
+    u(&mut out, ntoc);
+    let mut pos = 16 + ntoc * 12;
+    for (n, img, _) in &images {
+        u(&mut out, 0xfffd_0002);
+        u(&mut out, *n);
+        u(&mut out, pos);
+        pos += 36 + (img.size.0 * img.size.1 * 4) as u32;
+    }
+    for (n, img, (hx, hy)) in &images {
+        u(&mut out, 36);
+        u(&mut out, 0xfffd_0002);
+        u(&mut out, *n);
+        u(&mut out, 1);
+        u(&mut out, img.size.0 as u32);
+        u(&mut out, img.size.1 as u32);
+        u(&mut out, *hx);
+        u(&mut out, *hy);
+        u(&mut out, if frames > 1 { 70 } else { 0 });
+        // ARGB vormultipliziert, Little Endian (= B, G, R, A im Speicher) – wie unser Puffer
+        out.extend_from_slice(&img.pixels);
+    }
+    out
+}
+
+/// Vollständiges XCursor-Theme „Nocta“ nach `dir` schreiben (dir/index.theme, dir/cursors/…).
+pub fn write_xcursor_theme(dir: &std::path::Path) -> std::io::Result<()> {
+    let cursors = dir.join("cursors");
+    std::fs::create_dir_all(&cursors)?;
+    std::fs::write(dir.join("index.theme"), "[Icon Theme]\nName=Nocta Zeiger\nComment=Mauszeiger von Nocta (aus Vektorformen erzeugt)\n")?;
+    for shape in ALL {
+        let names = shape.xcursor_names();
+        std::fs::write(cursors.join(names[0]), xcursor_file(shape))?;
+        // Weitere Namen als Verweise (spart Platz)
+        for name in &names[1..] {
+            let link = cursors.join(name);
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(names[0], &link)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ein Bild aus einer XCursor-Datei: Nenngröße, Breite, Höhe, Klickpunkt, ARGB-Pixel
+pub struct XImage {
+    pub nominal: u32,
+    pub width: u32,
+    pub height: u32,
+    pub hot: (u32, u32),
+    pub pixels: Vec<u8>,
+}
+
+/// XCursor-Datei lesen (nur das erste Bild je Nenngröße; Animationen zeigen das erste Bild).
+pub fn read_xcursor(data: &[u8]) -> Option<Vec<XImage>> {
+    let rd = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    if data.get(0..4)? != b"Xcur" {
+        return None;
+    }
+    let ntoc = rd(12)? as usize;
+    let mut out: Vec<XImage> = Vec::new();
+    for i in 0..ntoc.min(1024) {
+        let e = 16 + i * 12;
+        if rd(e)? != 0xfffd_0002 {
+            continue;
+        }
+        let pos = rd(e + 8)? as usize;
+        let nominal = rd(pos + 8)?;
+        if out.iter().any(|x| x.nominal == nominal) {
+            continue;
+        }
+        let (w, h) = (rd(pos + 16)?, rd(pos + 20)?);
+        if w == 0 || h == 0 || w > 1024 || h > 1024 {
+            continue;
+        }
+        let px = data.get(pos + 36..pos + 36 + (w * h * 4) as usize)?.to_vec();
+        out.push(XImage { nominal, width: w, height: h, hot: (rd(pos + 24)?, rd(pos + 28)?), pixels: px });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Ordner, in denen Zeiger-Themes liegen (wie bei XCursor üblich)
+pub fn theme_dirs() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match std::env::var_os("XDG_DATA_HOME") {
+        Some(d) => v.push(std::path::PathBuf::from(d).join("icons")),
+        None => v.extend(home.as_ref().map(|h| h.join(".local/share/icons"))),
+    }
+    v.extend(home.map(|h| h.join(".icons")));
+    v.push("/usr/share/icons".into());
+    v
+}
+
+/// Installierte Zeiger-Themes (Ordner mit Unterordner `cursors`), ohne Doppelte
+pub fn installed_themes() -> Vec<String> {
+    let mut names: Vec<String> = theme_dirs()
+        .into_iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join("cursors").is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Form aus einem fremden Theme laden, passend für `px` Gerätepixel Nenngröße: Pixel, Größe,
+/// Klickpunkt (Gerätepixel). Größe wird bilinear angepasst, damit es zur Skalierung passt.
+pub fn themed(theme: &str, shape: Shape, px: f32) -> Option<Image2> {
+    let data = theme_dirs()
+        .into_iter()
+        .find_map(|d| shape.xcursor_names().iter().find_map(|n| std::fs::read(d.join(theme).join("cursors").join(n)).ok()))?;
+    let imgs = read_xcursor(&data)?;
+    // Kleinstes Bild, das mindestens so groß ist; sonst das größte
+    let best =
+        imgs.iter().filter(|i| i.nominal as f32 >= px).min_by_key(|i| i.nominal).or_else(|| imgs.iter().max_by_key(|i| i.nominal))?;
+    let f = px / best.nominal as f32;
+    let (w, h) = (((best.width as f32 * f).round() as u32).max(1), ((best.height as f32 * f).round() as u32).max(1));
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = (((x as f32 + 0.5) / f - 0.5).max(0.0), ((y as f32 + 0.5) / f - 0.5).max(0.0));
+            let (x0, y0) = ((sx as u32).min(best.width - 1), (sy as u32).min(best.height - 1));
+            let (x1, y1) = ((x0 + 1).min(best.width - 1), (y0 + 1).min(best.height - 1));
+            let (fx, fy) = (sx - x0 as f32, sy - y0 as f32);
+            for c in 0..4 {
+                let p = |x: u32, y: u32| best.pixels[((y * best.width + x) * 4) as usize + c] as f32;
+                let top = p(x0, y0) + (p(x1, y0) - p(x0, y0)) * fx;
+                let bot = p(x0, y1) + (p(x1, y1) - p(x0, y1)) * fx;
+                out[((y * w + x) * 4) as usize + c] = (top + (bot - top) * fy).round() as u8;
+            }
+        }
+    }
+    Some(Image2 {
+        pixels: out,
+        size: (w as i32, h as i32),
+        hot: ((best.hot.0 as f32 * f).round() as i32, (best.hot.1 as f32 * f).round() as i32),
+    })
+}
+
+/// Bild aus einem fremden Theme mit Klickpunkt (Gerätepixel)
+pub struct Image2 {
+    pub pixels: Vec<u8>,
+    pub size: (i32, i32),
+    pub hot: (i32, i32),
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn alpha(img: &Image, x: f32, y: f32, k: f32) -> u8 {
+        let (px, py) = ((x * k) as i32, (y * k) as i32);
+        img.pixels[((py * img.size.0 + px) * 4 + 3) as usize]
+    }
+
     #[test]
-    fn arrow_has_tip_at_hotspot_and_transparent_corner() {
-        for k in [1, 2] {
-            let img = super::arrow_sized(k as f32);
-            let (w, h) = img.size;
-            assert_eq!((w, h), (28 * k, 32 * k));
-            let a = |x: i32, y: i32| img.pixels[((y * w + x) * 4 + 3) as usize];
-            assert!(a(super::HOTSPOT.0 * k, (super::HOTSPOT.1 + 2) * k) > 200, "Spitze deckend");
-            assert_eq!(a(w - 1, 0), 0, "Ecke transparent");
+    fn every_shape_covers_its_hotspot_and_scales_sharp() {
+        for s in ALL {
+            for k in [1.0, 1.5, 2.0, 3.2] {
+                let img = draw(s, k, 0.0);
+                assert_eq!(img.size.0, (CANVAS * k).ceil() as i32);
+                let (hx, hy) = s.hotspot();
+                // Warten: Klickpunkt in der Mitte des Rings, geprüft wird der Ring darüber
+                let (hx, hy) = if s == Shape::Wait { (hx, hy - 8.2) } else { (hx, hy) };
+                // Klickpunkt liegt auf oder direkt an der Form (Fadenkreuz: Mittelpunkt)
+                let near = (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dy| (dx as f32, dy as f32)))
+                    .any(|(dx, dy)| alpha(&img, hx + dx, hy + dy, k) > 100);
+                assert!(near, "{s:?} bei {k}: Klickpunkt nicht auf der Form");
+                assert_eq!(img.pixels[3], 0, "{s:?}: Ecke oben links durchsichtig");
+            }
         }
     }
 
-    /// Nur für Sichtprüfungen: `NOCTA_CURSOR_PNG=/pfad cargo test cursor_png`
+    #[test]
+    fn arrow_is_mirror_symmetric_along_its_axis() {
+        // Spiegelung an der geneigten Achse: Flügelpunkte haben gleichen Abstand zur Achse
+        let k = 4.0;
+        let img = draw(Shape::Arrow, k, 0.0);
+        let (hx, hy) = Shape::Arrow.hotspot();
+        let ang = (90.0f32 - ARROW_TILT).to_radians(); // Achsrichtung (y nach unten, gedreht)
+        let (ax, ay) = (ang.cos(), ang.sin());
+        let (nx, ny) = (-ay, ax);
+        let mut diff = 0u32;
+        let mut n = 0u32;
+        for along in [6.0f32, 10.0, 13.0] {
+            for off in [2.0f32, 4.0] {
+                let p = |o: f32| (hx + ax * along + nx * o, hy + ay * along + ny * o);
+                let (l, r) = (p(-off), p(off));
+                diff += (alpha(&img, l.0, l.1, k) as i32 - alpha(&img, r.0, r.1, k) as i32).unsigned_abs();
+                n += 1;
+            }
+        }
+        assert!(diff / n < 40, "Pfeil ist nicht symmetrisch ({})", diff / n);
+    }
+
+    #[test]
+    fn xcursor_file_has_valid_header_and_all_sizes() {
+        let d = xcursor_file(Shape::Hand);
+        assert_eq!(&d[0..4], b"Xcur");
+        let rd = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
+        assert_eq!(rd(12), XCURSOR_SIZES.len() as u32);
+        // Letztes Bild: 128er, Größe 32·128/24 und Klickpunkt an der Fingerspitze
+        let pos = rd(16 + 12 * (XCURSOR_SIZES.len() - 1) + 8) as usize;
+        assert_eq!(rd(pos + 8), 128);
+        let w = rd(pos + 16);
+        assert_eq!(w, (CANVAS * 128.0 / 24.0).ceil() as u32);
+        assert_eq!(d.len(), pos + 36 + (w * w * 4) as usize);
+        let dir = std::env::temp_dir().join(format!("nocta-zeiger-{}", std::process::id()));
+        write_xcursor_theme(&dir).unwrap();
+        assert!(dir.join("cursors/left_ptr").exists() && dir.join("cursors/pointer").exists() && dir.join("cursors/xterm").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn icons_map_to_shapes() {
+        assert_eq!(Shape::from_icon(CursorIcon::Pointer), Shape::Hand);
+        assert_eq!(Shape::from_icon(CursorIcon::Text), Shape::Text);
+        assert_eq!(Shape::from_icon(CursorIcon::NwseResize), Shape::ResizeNwse);
+        assert_eq!(Shape::from_icon(CursorIcon::Default), Shape::Arrow);
+    }
+
+    /// Nur für Sichtprüfungen: `NOCTA_CURSOR_PNG=/pfad.png cargo test cursor_png`
     #[test]
     fn cursor_png() {
         let Some(path) = std::env::var_os("NOCTA_CURSOR_PNG") else { return };
-        let img = super::arrow_sized(2.0);
-        let mut pm = tiny_skia::Pixmap::new(img.size.0 as u32, img.size.1 as u32).unwrap();
-        for (d, s) in pm.pixels_mut().iter_mut().zip(img.pixels.chunks_exact(4)) {
-            *d = tiny_skia::PremultipliedColorU8::from_rgba(s[2], s[1], s[0], s[3]).unwrap();
+        let k = 4.0;
+        let n = ALL.len() as u32;
+        let cell = (CANVAS * k) as u32;
+        let mut sheet = Pixmap::new(cell * n, cell).unwrap();
+        sheet.fill(tiny_skia::Color::from_rgba8(70, 110, 120, 255));
+        for (i, s) in ALL.iter().enumerate() {
+            let img = draw(*s, k, 0.15);
+            let mut pm = Pixmap::new(img.size.0 as u32, img.size.1 as u32).unwrap();
+            for (d, s) in pm.pixels_mut().iter_mut().zip(img.pixels.chunks_exact(4)) {
+                *d = tiny_skia::PremultipliedColorU8::from_rgba(s[2], s[1], s[0], s[3]).unwrap();
+            }
+            sheet.draw_pixmap((i as u32 * cell) as i32, 0, pm.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
         }
-        pm.save_png(path).unwrap();
+        sheet.save_png(path).unwrap();
     }
 }

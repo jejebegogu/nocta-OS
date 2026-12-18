@@ -269,6 +269,21 @@ Window {
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.shake; onToggled: ctl.set("shake_to_find", checked ? "on" : "off") }
                     }
                     NRow {
+                        title: "Zeiger-Stil"
+                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Nocta zeichnet den Zeiger sofort neu; Apps mit eigenen Zeigerbildern übernehmen ein anderes Theme nach der nächsten Anmeldung."
+                        NSelect {
+                            enabled: !!win.st.pointer_fx
+                            model: {
+                                const out = [{ value: "nocta-zeiger", label: "Nocta" }];
+                                for (const t of (win.st.pointer_fx && win.st.pointer_fx.themes) || [])
+                                    if (t !== "nocta-zeiger") out.push({ value: t, label: t });
+                                return out;
+                            }
+                            current: win.st.pointer_fx ? win.st.pointer_fx.theme : "nocta-zeiger"
+                            onPicked: (v) => ctl.set("cursor_theme", v)
+                        }
+                    }
+                    NRow {
                         title: "Strg zeigt den Zeiger"; divider: false
                         subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen."
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.ripple; onToggled: ctl.set("ctrl_ripple", checked ? "on" : "off") }
