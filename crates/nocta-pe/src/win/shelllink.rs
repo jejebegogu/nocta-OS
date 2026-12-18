@@ -336,11 +336,11 @@ unsafe fn query(o: &mut ShellLink, iid: *const u8, out: *mut usize) -> i32 {
     } else if iid == IID_IPERSISTFILE || iid == IID_IPERSIST {
         base + 16
     } else {
-        *out = 0;
+        crate::wow::put_ptr(out as *mut u8, 0);
         return E_NOINTERFACE;
     };
     o.refs.fetch_add(1, Ordering::SeqCst);
-    *out = p;
+    crate::wow::put_ptr(out as *mut u8, p);
     S_OK
 }
 unsafe fn release(o: &mut ShellLink) -> u32 {
@@ -357,9 +357,9 @@ unsafe fn release(o: &mut ShellLink) -> u32 {
 /// `iid` zeigt auf eine GUID, `out` auf einen beschreibbaren Zeiger.
 pub unsafe fn create(iid: *const u8, out: *mut usize) -> i32 {
     let o = Box::into_raw(Box::new(ShellLink {
-        vtbl_w: VTBL_W.ptr(),
-        vtbl_a: VTBL_A.ptr(),
-        vtbl_persist: VTBL_PERSIST.ptr(),
+        vtbl_w: VTBL_W.ptr(&ARGC_LINK),
+        vtbl_a: VTBL_A.ptr(&ARGC_LINK),
+        vtbl_persist: VTBL_PERSIST.ptr(&ARGC_PERSIST),
         refs: AtomicU32::new(1),
         link: Link { show: 1, ..Default::default() },
         cur_file: None,
@@ -487,7 +487,8 @@ unsafe fn get_id_list(o: &ShellLink, out: *mut *mut u8) -> i32 {
     if out.is_null() {
         return E_POINTER;
     }
-    *out = if o.link.path.is_empty() { std::ptr::null_mut() } else { super::shell32::make_pidl(&o.link.path) };
+    let pidl = if o.link.path.is_empty() { std::ptr::null_mut() } else { super::shell32::make_pidl(&o.link.path) };
+    crate::wow::put_ptr(out as *mut u8, pidl as usize);
     if o.link.path.is_empty() {
         S_FALSE
     } else {
@@ -666,7 +667,7 @@ unsafe extern "win64" fn p_get_cur_file(this: usize, out: *mut *mut u16) -> i32 
     let w: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
     let m = super::heap::malloc(w.len() * 2) as *mut u16; // Freigabe per CoTaskMemFree (= free)
     std::ptr::copy_nonoverlapping(w.as_ptr(), m, w.len());
-    *out = m;
+    crate::wow::put_ptr(out as *mut u8, m as usize);
     if o.cur_file.is_some() {
         S_OK
     } else {
@@ -679,7 +680,12 @@ struct Vtbl<const N: usize>([*const (); N]);
 // SAFETY: unveränderliche Tabelle von Funktionsadressen.
 unsafe impl<const N: usize> Sync for Vtbl<N> {}
 impl<const N: usize> Vtbl<N> {
-    fn ptr(&self) -> *const usize {
+    /// Tabelle, wie das Programm sie sieht: in 32-Bit-Programmen Sprungstellen (D-030);
+    /// `argc` = Argumente je Methode inklusive `this`.
+    fn ptr(&self, argc: &[u8; N]) -> *const usize {
+        if crate::wow::active() {
+            return crate::wow::com_vtable(&self.0, argc) as *const usize;
+        }
         self.0.as_ptr() as *const usize
     }
 }
@@ -699,6 +705,9 @@ static VTBL_A: Vtbl<21> = vt![
     set_hk_a, get_show_a, set_show_a, get_icon_a, set_icon_a, set_rel_a, resolve_a, set_path_a,
 ];
 // IPersistFile: IUnknown, GetClassID (IPersist), IsDirty, Load, Save, SaveCompleted, GetCurFile
+/// Argumente je Methode (mit `this`) für die 32-Bit-Tabellen, laut shobjidl.h/objidl.h
+const ARGC_LINK: [u8; 21] = [3, 1, 1, 5, 2, 2, 3, 2, 3, 2, 3, 2, 2, 2, 2, 2, 4, 3, 3, 3, 2];
+const ARGC_PERSIST: [u8; 9] = [3, 1, 1, 2, 1, 3, 3, 2, 2];
 static VTBL_PERSIST: Vtbl<9> = vt![p_qi, p_add, p_rel, p_class_id, p_is_dirty, p_load, p_save, p_save_completed, p_get_cur_file];
 
 #[cfg(test)]

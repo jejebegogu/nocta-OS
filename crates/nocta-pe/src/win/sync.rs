@@ -246,7 +246,9 @@ unsafe extern "win64" fn WaitForMultipleObjects(n: u32, hs: *const usize, all: B
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return WAIT_FAILED;
     }
-    wait(std::slice::from_raw_parts(hs, n as usize), all != 0, ms)
+    // Handle-Feld in Zeigerbreite des Programms (D-030)
+    let v: Vec<usize> = (0..n as usize).map(|i| crate::wow::get_ptr((hs as *const u8).add(i * crate::wow::ptr_size()))).collect();
+    wait(&v, all != 0, ms)
 }
 unsafe extern "win64" fn WaitForMultipleObjectsEx(n: u32, hs: *const usize, all: Bool, ms: u32, _al: Bool) -> u32 {
     WaitForMultipleObjects(n, hs, all, ms)
@@ -444,8 +446,7 @@ fn tls_callbacks(reason: u32) {
     if let Some(s) = crate::loader::THREAD_SETUP.get() {
         for &cb in &s.tls_callbacks {
             // SAFETY: Callback-Adressen wurden beim Laden geprüft (liegen im Image).
-            let f: extern "win64" fn(usize, u32, usize) = unsafe { std::mem::transmute(cb) };
-            f(s.base, reason, 0);
+            unsafe { crate::wow::call_app(cb, &[s.base, reason as usize, 0]) };
         }
     }
 }
@@ -476,12 +477,27 @@ fn thread_main(h: usize, start: usize, param: usize) {
     }
     tls_callbacks(DLL_THREAD_ATTACH);
     let slot = EXIT_SLOT.with(|s| s.as_ptr());
+    // 32-Bit-Programme (D-030): der Einstieg wechselt über start32 in den Kompatibilitätsmodus;
+    // ExitThread springt wie bei 64 Bit zum gesicherten Stapel des Trampolins zurück.
+    let (start, param) = if crate::wow::active() {
+        crate::wow::thread();
+        (start32 as *const () as usize, Box::into_raw(Box::new((start, param))) as usize)
+    } else {
+        (start, param)
+    };
     // SAFETY: Führt den Thread-Code des Programms aus; `start` stammt vom Programm selbst.
     let code = unsafe { thread_trampoline(start, param, slot) };
     EXIT_SLOT.with(|s| s.set(0));
     tls_callbacks(DLL_THREAD_DETACH);
     super::stdio::flush_all();
     finish(h, code);
+}
+
+/// Einstieg eines 32-Bit-Threads: `arg` = Box mit (Startfunktion, Parameter)
+extern "win64" fn start32(arg: usize) -> u32 {
+    // SAFETY: von thread_main angelegt und nur hier verbraucht
+    let (start, param) = *unsafe { Box::from_raw(arg as *mut (usize, usize)) };
+    crate::wow::call32(start as u32, &[param as u32]) as u32
 }
 
 /// Thread beendet: Objekt signalisieren, besessene Mutexe als verlassen markieren.
@@ -507,13 +523,6 @@ fn finish(h: usize, code: u32) {
 fn create_thread(stack: usize, start: usize, param: usize, flags: u32, id_out: *mut u32) -> usize {
     if start == 0 {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    if crate::wow::active() {
-        // Threads in 32-Bit-Programmen kommen erst mit W9 Stufe 3 (KI-PE-014).
-        // Ehrlich scheitern statt die 32-Bit-Startfunktion im 64-Bit-Modus anzuspringen.
-        eprintln!("nocta-pe: CreateThread in 32-Bit-Programmen noch nicht unterstützt (KI-PE-014)");
-        teb::set_last_error(50); // ERROR_NOT_SUPPORTED
         return 0;
     }
     let suspend = (flags & CREATE_SUSPENDED != 0) as u32;

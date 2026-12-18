@@ -413,6 +413,23 @@ pub fn native_thunk(addr: usize, args: &'static [u8]) -> u32 {
     s
 }
 
+/// 32-Bit-Methodentabelle für ein eingebautes COM-Objekt: je Methode eine Sprungstelle
+/// (stdcall, `argc` Argumente à 4 Byte inklusive `this`). Das Objekt liegt ohnehin unter 2 GiB,
+/// `this` ist also in beiden Welten dieselbe Adresse; nur die Tabelle muss 32 Bit breit sein.
+pub fn com_vtable(methods: &[*const ()], argc: &[u8]) -> usize {
+    static TABLES: Mutex<std::collections::BTreeMap<usize, usize>> = Mutex::new(std::collections::BTreeMap::new());
+    const W: &[u8] = b"wwwwwwwwwwwwwwww";
+    let key = methods.as_ptr() as usize;
+    let mut t = TABLES.lock().unwrap();
+    if let Some(&v) = t.get(&key) {
+        return v;
+    }
+    let v: Vec<u32> = methods.iter().zip(argc).map(|(&m, &n)| native_thunk(m as usize, &W[..n as usize])).collect();
+    let p = Box::leak(v.into_boxed_slice()).as_ptr() as usize;
+    t.insert(key, p);
+    p
+}
+
 /// Zeigt `f` auf eine Sprungstelle zu einer eingebauten Funktion? Dann deren win64-Adresse.
 pub fn native_of(f: usize) -> Option<usize> {
     if f >= LIMIT {

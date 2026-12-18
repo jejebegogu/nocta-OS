@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe W9 Stufe 3/4 (Teil): Threads in 32-Bit-Programmen, IShellLink-COM mit 32-Bit-Methodentabellen,
+  Listen-/Baumansicht-Nachrichten mit Strukturen vom Programm. Damit laufen **echte x86-NSIS-Installer**
+  (still mit Deinstallation und Startmenü-Eintrag, grafisch mit Fortschritt, Komponentenseite):
+  die drei NSIS-Tests laufen im 32-Bit-Lauf der Suite als x86-unicode-Installer, 30/30 grün (SEH-Test
+  übersprungen). Bildschirmfoto: x86-Installer „Completed“.
 - nocta-pe W9 Stufe 2: 32-Bit-Fensterprogramme. Strukturen mit Zeigern werden an der Grenze
   umgesetzt (beschreibende Layouts, `wow::convert`), Fensterprozeduren des Programms laufen über den
   Kompatibilitätsmodus, DefWindowProc bekommt das 64-Bit-Original zurück. Die ganze Testsuite läuft

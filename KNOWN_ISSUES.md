@@ -36,10 +36,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
-  Noch nicht: Nachrichten des Programms an comctl32-Steuerelemente mit Zeiger-Strukturen
-  (TVM_INSERTITEM/LVM_INSERTITEM … mit TVITEM/LVITEM; kommt mit Stufe 4), SEH und Signale im 32-Bit-Code (FS zeigt im
-  Signalhandler auf TEB32, Stufe 3), CreateThread (scheitert ehrlich mit ERROR_NOT_SUPPORTED),
-  COM-Schnittstellen, Datenexporte außer denen der C-Laufzeit. Funktionen, deren Signatur nicht eindeutig
+  Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in
+  den Tests. Noch nicht: SEH und Signale im 32-Bit-Code (FS zeigt im Signalhandler auf TEB32;
+  ein Absturz im 32-Bit-Code beendet das Programm ohne Windows-Ausnahmebehandlung, Stufe 3 –
+  wichtig für Inno Setup/Delphi und MSVC-C++), weitere COM-Klassen, Datenexporte außer denen der
+  C-Laufzeit. Funktionen, deren Signatur nicht eindeutig
   aus den Quellen hervorgeht, brechen beim Aufruf mit „Signatur unbekannt/mehrdeutig“ ab. Ausgabewerte
   mit Zeigergröße sind in den bisher geprüften Funktionen umgestellt, andere können noch 8 statt 4 Byte
   schreiben. Braucht im Kernel IA32_EMULATION und MODIFY_LDT_SYSCALL (Debian-Standardkernel: beides an).

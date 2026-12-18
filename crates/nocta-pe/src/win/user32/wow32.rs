@@ -24,6 +24,15 @@ const NMTVDISPINFO_L: &[u8] = b"ppwawpwwpwwwwp";
 const NMTVKEYDOWN_L: &[u8] = b"ppwaww";
 const NMITEMACTIVATE_L: &[u8] = b"ppwawwwwwwwpw";
 
+/// Vom Programm an Steuerelemente: LVITEM (bis lParam), LVCOLUMN (bis iSubItem),
+/// TVINSERTSTRUCT, TVITEM, TVHITTESTINFO
+const LVITEM_L: &[u8] = b"wwwwwpwwp";
+const LVCOLUMN_L: &[u8] = b"wwwpww";
+const TVITEM_L: &[u8] = b"wpwwpwwwwp";
+const TVINSERT_L: &[u8] = b"ppwpwwpwwwwp";
+const TVHITTEST_L: &[u8] = b"wwwp";
+const TVM_GETITEMRECT: u32 = 0x1104;
+
 const WM_CREATE: u32 = 0x0001;
 const WM_NCCREATE: u32 = 0x0081;
 const WM_NOTIFY: u32 = 0x004E;
@@ -62,6 +71,8 @@ pub(crate) fn override32(name: &str) -> Option<usize> {
         "CallWindowProcA" | "CallWindowProcW" => CallWindowProc32 as *const () as usize,
         "SendMessageA" => SendMessageA32 as *const () as usize,
         "SendMessageW" => SendMessageW32 as *const () as usize,
+        "SendDlgItemMessageA" => SendDlgItemMessageA32 as *const () as usize,
+        "SendDlgItemMessageW" => SendDlgItemMessageW32 as *const () as usize,
         _ => return None,
     };
     Some(f)
@@ -185,9 +196,57 @@ extern "win64" fn DefDlgProcW32(h: usize, msg: u32, wp: usize, lp: isize) -> isi
 extern "win64" fn CallWindowProc32(f: usize, h: usize, msg: u32, wp: usize, lp: isize) -> isize {
     with_native_lp(msg, lp, |lp| call_proc(f, h, msg, wp, lp))
 }
+/// Struktur hinter dem lParam einer Nachricht des Programms an ein eingebautes Steuerelement
+fn app_msg_layout(h: usize, msg: u32) -> Option<&'static [u8]> {
+    let atom = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
+    if atom == commctl::LISTVIEW_ATOM {
+        return match msg {
+            0x1005 | 0x104B | 0x1006 | 0x104C | 0x1007 | 0x104D | 0x102B | 0x102D | 0x1073 | 0x102E | 0x1074 => Some(LVITEM_L),
+            0x1018 | 0x105F | 0x101A | 0x1060 | 0x101B | 0x1061 => Some(LVCOLUMN_L),
+            _ => None,
+        };
+    }
+    if atom == treeview::TREEVIEW_ATOM {
+        return match msg {
+            0x1100 | 0x1132 => Some(TVINSERT_L),
+            0x110C | 0x113E | 0x110D | 0x113F => Some(TVITEM_L),
+            0x1111 => Some(TVHITTEST_L),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Nachricht des Programms an ein Steuerelement mit Zeiger-Struktur: 32 → 64 → 32 umsetzen
+fn send_app_struct(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> Option<isize> {
+    if lp == 0 {
+        return None;
+    }
+    if msg == TVM_GETITEMRECT && ui(|u| u.wnds.get(&h).is_some_and(|w| w.class_atom == treeview::TREEVIEW_ATOM)) {
+        // *(HTREEITEM*)lParam hinein, RECT heraus
+        // SAFETY: Programm übergibt einen RECT (16 Byte), vorne das Element
+        let mut b = [unsafe { (lp as *const i32).read_unaligned() } as i64 as u64, 0];
+        let r = send_checked(h, msg, wp, b.as_mut_ptr() as isize, wide);
+        // SAFETY: wie oben
+        unsafe { std::ptr::copy_nonoverlapping(b.as_ptr() as *const u8, lp as *mut u8, 16) };
+        return Some(r);
+    }
+    let layout = app_msg_layout(h, msg)?;
+    let mut b = vec![0u64; wow::layout_size(layout, true).div_ceil(8)];
+    // SAFETY: lParam zeigt auf die 32-Bit-Struktur des Programms
+    unsafe { wow::convert(layout, lp as *const u8, false, b.as_mut_ptr() as *mut u8) };
+    let r = send_checked(h, msg, wp, b.as_mut_ptr() as isize, wide);
+    // SAFETY: wie oben; das Steuerelement kann Felder gefüllt haben (GETITEM …)
+    unsafe { wow::convert(layout, b.as_ptr() as *const u8, true, lp as *mut u8) };
+    Some(r)
+}
+
 /// SendMessage aus dem Programm: ein lParam, der keine umgesetzte Kopie ist, gehört dem
 /// Programm selbst (32-Bit-Form) und wird nicht noch einmal umgesetzt.
 fn send32(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
+    if let Some(r) = send_app_struct(h, msg, wp, lp, wide) {
+        return r;
+    }
     let mapped = MAPPED.with(|m| m.borrow().iter().any(|e| e.msg == msg && e.lp32 == lp as usize));
     if mapped {
         return with_native_lp(msg, lp, |lp| send_checked(h, msg, wp, lp, wide));
@@ -207,6 +266,12 @@ extern "win64" fn SendMessageA32(h: usize, msg: u32, wp: usize, lp: isize) -> is
 }
 extern "win64" fn SendMessageW32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
     send32(h, msg, wp, lp, true)
+}
+extern "win64" fn SendDlgItemMessageA32(dlg: usize, id: i32, msg: u32, wp: usize, lp: isize) -> isize {
+    send32(GetDlgItem(dlg, id), msg, wp, lp, false)
+}
+extern "win64" fn SendDlgItemMessageW32(dlg: usize, id: i32, msg: u32, wp: usize, lp: isize) -> isize {
+    send32(GetDlgItem(dlg, id), msg, wp, lp, true)
 }
 
 // ---- Fensterklassen ----------------------------------------------------------------------------

@@ -16,6 +16,17 @@ fn mingw(tool: &str) -> String {
     format!("{arch}-w64-mingw32-{tool}")
 }
 
+/// NSIS-Quelle in den Arbeitsordner kopieren; bei 32-Bit-Läufen als x86-Installer bauen
+fn copy_nsis(f: &str, work: &Path) {
+    let src = src_dir().join("nsis").join(f);
+    if f.ends_with(".nsi") && mingw("gcc").starts_with("i686") {
+        let t = std::fs::read_to_string(&src).unwrap().replace("Target amd64-unicode", "Target x86-unicode");
+        std::fs::write(work.join(f), t).unwrap();
+    } else {
+        std::fs::copy(&src, work.join(f)).unwrap();
+    }
+}
+
 /// Für 32-Bit-Läufe noch nicht unterstützte Fälle überspringen (mit Hinweis)
 fn skip_32bit(why: &str) -> bool {
     let skip = mingw("gcc").starts_with("i686");
@@ -236,9 +247,6 @@ fn crt_file_streams() {
 
 #[test]
 fn threads_and_sync() {
-    if skip_32bit("Threads/SEH in 32 Bit kommen mit W9 Stufe 3 (KI-PE-014)") {
-        return;
-    }
     let Some(exe) = build("threads", "threads", &[]) else {
         return;
     };
@@ -427,7 +435,7 @@ fn cxx_exceptions_gpp() {
 
 #[test]
 fn unhandled_exception() {
-    if skip_32bit("Threads/SEH in 32 Bit kommen mit W9 Stufe 3 (KI-PE-014)") {
+    if skip_32bit("SEH in 32 Bit kommt mit W9 Stufe 3 (KI-PE-014)") {
         return;
     }
     let Some(exe) = build("unhandled", "unhandled", &[]) else {
@@ -1173,7 +1181,7 @@ fn nsis_installer_silent_install_and_uninstall() {
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
     for f in ["test.nsi", "daten.txt"] {
-        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+        copy_nsis(f, &work);
     }
     match Command::new("makensis").arg("-V1").arg("test.nsi").current_dir(&work).status() {
         Ok(s) if s.success() => {}
@@ -1252,7 +1260,7 @@ fn nsis_installer_components_page() {
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
     for f in ["components.nsi", "daten.txt"] {
-        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+        copy_nsis(f, &work);
     }
     match Command::new("makensis").arg("-V1").arg("components.nsi").current_dir(&work).status() {
         Ok(s) if s.success() => {}
@@ -1335,7 +1343,7 @@ fn nsis_installer_gui_click_through() {
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
     for f in ["gui.nsi", "daten.txt"] {
-        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+        copy_nsis(f, &work);
     }
     match Command::new("makensis").arg("-V1").arg("gui.nsi").current_dir(&work).status() {
         Ok(s) if s.success() => {}
