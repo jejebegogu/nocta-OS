@@ -9,7 +9,10 @@ mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
 # Zeiger: Nocta zeichnet ihn selbst; Apps, die noch eigene Cursor-Bilder laden (XCursor),
 # bekommen dieselben Formen als Theme. Ein anderes Theme wählt man unter Einstellungen →
 # Eingabe & Geräte (Zeile theme= in ~/.config/nocta/pointer).
-nocta-compositor cursor-theme "${XDG_DATA_HOME:-$HOME/.local/share}/icons/nocta-zeiger" 2>/dev/null
+# Das Theme entsteht beim Image-Bau unter /usr/share/icons/nocta-zeiger; nur wenn es fehlt
+# (z. B. Entwicklungssystem), wird es für diesen Benutzer erzeugt.
+[ -d /usr/share/icons/nocta-zeiger/cursors ] || \
+    nocta-compositor cursor-theme "${XDG_DATA_HOME:-$HOME/.local/share}/icons/nocta-zeiger" 2>/dev/null
 CURSOR_THEME=$(sed -n 's/^theme=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/pointer" 2>/dev/null)
 export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # Systemleiste (nocta-panel) und Dock (nocta-dock) finden den Compositor über NOCTA_IPC (setzt der Compositor selbst).
