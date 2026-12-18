@@ -514,13 +514,20 @@ fn build_msvc_eh() -> Option<PathBuf> {
     Some(dir.join("msvc_eh.exe"))
 }
 
-/// MSVC-SEH (`__try`/`__except`/`__finally`) mit clang/lld-link: 32 Bit über `_except_handler3`
-fn build_seh_msvc() -> Option<PathBuf> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe-seh-msvc");
+/// MSVC-SEH (`__try`/`__except`/`__finally`) mit clang/lld-link: 32 Bit über `_except_handler3`,
+/// mit `eh4` über `_except_handler4` (/GS-Art: ScopeTable mit dem Sicherheitscookie verknüpft).
+/// clang erzeugt für x86 selbst nur EH3; für EH4 wird die Personality im LLVM-IR getauscht.
+fn build_seh_msvc(eh4: bool) -> Option<PathBuf> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(if eh4 { "pe-seh-msvc4" } else { "pe-seh-msvc" });
     std::fs::create_dir_all(&dir).unwrap();
     let x86 = i686();
     let (crt, k32, machine, target) = if x86 {
-        ("_except_handler3\n", "ExitProcess@4\nRaiseException@16\n", "i386", "i686-pc-windows-msvc")
+        (
+            if eh4 { "_except_handler4_common\n" } else { "_except_handler3\n" },
+            "ExitProcess@4\nRaiseException@16\n",
+            "i386",
+            "i686-pc-windows-msvc",
+        )
     } else {
         ("__C_specific_handler\n", "ExitProcess\nRaiseException\n", "i386:x86-64", "x86_64-pc-windows-msvc")
     };
@@ -541,13 +548,24 @@ fn build_seh_msvc() -> Option<PathBuf> {
     if x86 {
         link.push("/safeseh:no".into());
     }
+    let cc = |src: String, out: &str| -> Vec<String> {
+        vec![format!("--target={target}"), "-O1".into(), "-fno-builtin".into(), "-c".into(), src, "-o".into(), out.into()]
+    };
     let src = src_dir().join("seh_msvc.c").to_string_lossy().into_owned();
-    let steps: Vec<(&str, Vec<String>)> = vec![
-        ("llvm-dlltool", dlltool("crt.def", "crt.lib")),
-        ("llvm-dlltool", dlltool("k32.def", "k32.lib")),
-        ("clang", vec![format!("--target={target}"), "-O1".into(), "-fno-builtin".into(), "-c".into(), src, "-o".into(), "seh.o".into()]),
-        ("lld-link", link),
-    ];
+    let mut steps: Vec<(&str, Vec<String>)> =
+        vec![("llvm-dlltool", dlltool("crt.def", "crt.lib")), ("llvm-dlltool", dlltool("k32.def", "k32.lib"))];
+    if eh4 {
+        let mut ir = cc(src, "seh.ll");
+        ir.splice(3..4, ["-S".to_string(), "-emit-llvm".to_string()]);
+        steps.push(("clang", ir));
+        steps.push(("sed", vec!["-i".into(), "s/_except_handler3/_except_handler4/g".into(), "seh.ll".into()]));
+        steps.push(("clang", vec![format!("--target={target}"), "-O1".into(), "-c".into(), "seh.ll".into(), "-o".into(), "seh.o".into()]));
+        steps.push(("clang", cc(src_dir().join("eh4_stub.c").to_string_lossy().into_owned(), "stub.o")));
+        link.insert(5, "stub.o".into());
+    } else {
+        steps.push(("clang", cc(src, "seh.o")));
+    }
+    steps.push(("lld-link", link));
     for (tool, args) in steps {
         match Command::new(tool).args(&args).current_dir(&dir).status() {
             Ok(s) if s.success() => {}
@@ -564,11 +582,16 @@ fn build_seh_msvc() -> Option<PathBuf> {
 
 #[test]
 fn msvc_structured_exceptions() {
-    let Some(exe) = build_seh_msvc() else {
-        return;
-    };
-    let (code, _out, err) = run(&exe, &["--strict"], &[]);
-    assert_eq!(code, 5, "stderr: {err}");
+    for eh4 in [false, true] {
+        if eh4 && !i686() {
+            continue; // EH4 gibt es nur in x86
+        }
+        let Some(exe) = build_seh_msvc(eh4) else {
+            return;
+        };
+        let (code, _out, err) = run(&exe, &["--strict"], &[]);
+        assert_eq!(code, 5, "eh4={eh4} stderr: {err}");
+    }
 }
 
 #[test]

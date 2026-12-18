@@ -27,6 +27,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   Catch-Block und setzt hinter ihm fort; `throw;` über die laufende Ausnahme. Neue Tests
   `msvc_structured_exceptions` (beide Architekturen), `msvc_cxx_exceptions` jetzt auch als
   32-Bit-EXE. Beide Läufe der Suite 32/32.
+- nocta-pe W9: `_except_handler4_common` (MSVC /GS: ScopeTable XOR Sicherheitscookie, TryLevel -2),
+  `_local_unwind2/4`, `_global_unwind2`; in msvcrt und vcruntime140. Test über EH4-Personality
+  (clang-IR umgeschrieben) grün. Die Cookie-Prüfung selbst wird nicht ausgeführt.
 - nocta-pe W9 Stufe 3: x86-SEH. Der Signalhandler stellt im 32-Bit-Fall zuerst die FS-Basis des
   Rust-Codes her (eigener Einstieg im Übergangscode), legt EXCEPTION_RECORD/CONTEXT (x86) unter den
   Programmstapel und lässt den Thread außerhalb des Signals weiterlaufen; Fortsetzen per iretq in den

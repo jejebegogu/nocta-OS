@@ -88,7 +88,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(scanf::msvcrt_exports());
             t.extend(crtmisc::msvcrt_exports());
             t.extend(cxxeh::vcruntime_exports());
-            t.push(("_except_handler3", seh32::_except_handler3 as *const () as usize));
+            t.extend(seh32::x86_crt_exports());
             Some(t)
         }
         "user32" => {
@@ -105,7 +105,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
         "advapi32" | "api-ms-win-core-registry-l1-1-0" => Some(advapi32::exports()),
-        "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
+        "vcruntime140" | "vcruntime140_1" => {
+            let mut t = ucrt::vcruntime_exports();
+            t.extend(seh32::x86_crt_exports());
+            Some(t)
+        }
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,
     }

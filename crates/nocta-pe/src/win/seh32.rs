@@ -342,6 +342,114 @@ pub(crate) unsafe extern "win64" fn _except_handler3(rec: usize, frame: usize, c
     CONTINUE_SEARCH
 }
 
+/// _local_unwind2(frame, stop) (EH3): __finally-Blöcke bis zur Ebene `stop`
+pub(crate) unsafe extern "win64" fn _local_unwind2(frame: usize, stop: u32) {
+    local_unwind3(frame, stop);
+}
+
+/// _global_unwind2(frame): alle Rahmen oberhalb von `frame` abwickeln
+pub(crate) unsafe extern "win64" fn _global_unwind2(frame: usize) {
+    let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+    let c = ctx.as_mut_ptr() as usize;
+    caller_context(c, 1);
+    let mut r = record(0xC000_0027, 0, rd(c, C_EIP), &[]); // STATUS_UNWIND
+    global_unwind(frame as u32, r.as_mut_ptr() as usize, c);
+}
+
+// ---- _except_handler4 (MSVC mit /GS) ----------------------------------------------------------
+//
+// Gleicher Rahmen wie EH3, aber der ScopeTable-Zeiger ist mit dem Sicherheitscookie des Programms
+// verknüpft (XOR), TryLevel „keiner“ ist -2, und die Tabelle beginnt mit vier Cookie-Versätzen
+// (GS, GS-XOR, EH, EH-XOR) vor den Einträgen {EnclosingLevel, Filter, Handler}.
+// Die Cookie-Prüfung selbst (Schutz gegen Stapelüberläufe) führt nocta-pe nicht aus.
+
+const TRYLEVEL_NONE4: u32 = 0xFFFF_FFFE;
+
+unsafe fn scope_table4(cookie: usize, frame: usize) -> usize {
+    (rd(frame, 8) ^ rd(cookie, 0)) as usize + 16
+}
+
+unsafe fn local_unwind4(cookie: usize, frame: usize, stop: u32) {
+    let table = scope_table4(cookie, frame);
+    let ebp = frame as u32 + 16;
+    loop {
+        let level = rd(frame, 12);
+        if level == TRYLEVEL_NONE4 || level == stop {
+            break;
+        }
+        let e = table + 12 * level as usize;
+        wr(frame, 12, rd(e, 0));
+        if rd(e, 4) == 0 {
+            wow::call_with_ebp(rd(e, 8), ebp);
+        }
+    }
+}
+
+/// _local_unwind4(cookie, frame, stop) – vom Compiler für `return` aus einem __try gerufen
+pub(crate) unsafe extern "win64" fn _local_unwind4(cookie: usize, frame: usize, stop: u32) {
+    local_unwind4(cookie, frame, stop);
+}
+
+/// _except_handler4_common(cookie, check, rec, frame, ctx, disp) aus vcruntime140/msvcrt
+pub(crate) unsafe extern "win64" fn _except_handler4_common(
+    cookie: usize,
+    _check: usize,
+    rec: usize,
+    frame: usize,
+    ctx: usize,
+    _disp: usize,
+) -> u32 {
+    const CONTINUE_SEARCH: u32 = 1;
+    if rd(rec, 4) & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0 {
+        local_unwind4(cookie, frame, TRYLEVEL_NONE4);
+        return CONTINUE_SEARCH;
+    }
+    let ptrs = [rec as u32, ctx as u32];
+    wr(frame - 4, 0, ptrs.as_ptr() as u32);
+    let table = scope_table4(cookie, frame);
+    let ebp = frame as u32 + 16;
+    let mut level = rd(frame, 12);
+    while level != TRYLEVEL_NONE4 {
+        let e = table + 12 * level as usize;
+        let filter = rd(e, 4);
+        if filter != 0 {
+            let r = wow::call_with_ebp(filter, ebp) as i32;
+            if debug() {
+                eprintln!("nocta-pe/seh32: EH4-Filter {filter:08X} (Ebene {level}) → {r}");
+            }
+            if r < 0 {
+                return 0;
+            }
+            if r > 0 {
+                global_unwind(frame as u32, rec, ctx);
+                local_unwind4(cookie, frame, level);
+                wr(frame, 12, rd(e, 0));
+                let mut c = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+                let cp = c.as_mut_ptr() as usize;
+                std::ptr::copy_nonoverlapping(ctx as *const u8, cp as *mut u8, CONTEXT_SIZE);
+                wr(cp, C_EIP, rd(e, 8));
+                wr(cp, C_EBP, ebp);
+                wr(cp, C_ESP, rd(frame - 8, 0));
+                segments(cp);
+                wow::restore32(cp as *const u8);
+            }
+        }
+        level = rd(e, 0);
+    }
+    CONTINUE_SEARCH
+}
+
+/// Hilfsfunktionen der x86-C-Laufzeit für __try (msvcrt und vcruntime140 exportieren sie)
+pub(crate) fn x86_crt_exports() -> Vec<(&'static str, usize)> {
+    vec![
+        ("_except_handler3", _except_handler3 as *const () as usize),
+        ("_except_handler4_common", _except_handler4_common as *const () as usize),
+        ("_local_unwind2", _local_unwind2 as *const () as usize),
+        ("_local_unwind4", _local_unwind4 as *const () as usize),
+        ("_global_unwind2", _global_unwind2 as *const () as usize),
+    ]
+}
+
 /// UnhandledExceptionFilter (x86): Meldung und Ende wie ohne Filter
 unsafe extern "win64" fn UnhandledExceptionFilter32(ptrs: *const u32) -> i32 {
     exit_with(*ptrs as usize, true)
