@@ -1,33 +1,322 @@
 //! comctl32: allgemeine Steuerelemente (W7, im Aufbau).
 //!
-//! Bisher nur die Initialisierung. Die eigentlichen Steuerelemente (Fortschrittsbalken,
-//! ListView, TreeView, Registerkarten …) fehlen noch: Fenster dieser Klassen schlagen bei
-//! CreateWindow mit „Klasse nicht registriert“ fehl, statt still leer zu bleiben (KI-PE-013).
+//! Die Fensterklassen (Fortschrittsbalken, ListView, TreeView) leben in `user32/commctl.rs` und
+//! `user32/treeview.rs` und sind immer registriert. Hier stehen die Initialisierung und die
+//! Bildlisten (ImageList_*). Bildlisten halten ihre Bilder als 0xAARRGGBB-Pixel; Masken
+//! (ILC_MASK) werden beim Hinzufügen in den Alphakanal übernommen.
+//! Quellen: Microsoft-Dokumentation (Image Lists, ImageList_Create, ImageList_AddMasked …).
+//! Noch nicht umgesetzt: Symbole (HICON) in Bildlisten – unsere Symbol-Handles tragen noch
+//! keine Pixel (KI-PE-013), Überlagerungen, Ziehen-Bilder.
 
 #![allow(non_snake_case)]
 
+use super::gdi32::api as g;
 use super::kernel32::{Bool, FALSE, TRUE};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
-/// Registriert unter Windows die Fensterklassen von comctl32. Wir haben (noch) keine
-/// zusätzlichen Klassen; der Aufruf hat nichts zu tun.
+/// Registriert unter Windows die Fensterklassen von comctl32. Unsere eingebauten Klassen sind
+/// von Anfang an registriert; der Aufruf hat nichts zu tun.
 extern "win64" fn InitCommonControls() {}
 
-/// ICC_STANDARD_CLASSES (Button, Edit, ListBox …) ist eingebaut; alles andere fehlt noch.
+/// TRUE nur, wenn alle angefragten Klassengruppen eingebaut sind: Standardklassen,
+/// ListView, TreeView und Fortschrittsbalken (ICC_PROGRESS_CLASS).
 unsafe extern "win64" fn InitCommonControlsEx(icc: *const u32) -> Bool {
+    const ICC_LISTVIEW_CLASSES: u32 = 0x1;
+    const ICC_TREEVIEW_CLASSES: u32 = 0x2;
+    const ICC_PROGRESS_CLASS: u32 = 0x20;
     const ICC_STANDARD_CLASSES: u32 = 0x4000;
+    const KNOWN: u32 = ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES;
     if icc.is_null() {
         return FALSE;
     }
     let flags = *icc.add(1);
-    if flags & !ICC_STANDARD_CLASSES == 0 {
+    if flags & !KNOWN == 0 {
         TRUE
     } else {
         FALSE
     }
 }
 
+// ---- Bildlisten -------------------------------------------------------------------------------
+
+const ILC_MASK: u32 = 0x1;
+const CLR_NONE: u32 = 0xFFFF_FFFF;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
+
+struct ImageList {
+    cx: i32,
+    cy: i32,
+    flags: u32,
+    images: Vec<Vec<u32>>,
+    bk: u32,
+}
+
+struct Lists {
+    map: HashMap<usize, ImageList>,
+    next: usize,
+}
+
+static LISTS: Mutex<Option<Lists>> = Mutex::new(None);
+
+fn lists<R>(f: impl FnOnce(&mut Lists) -> R) -> R {
+    let mut l = LISTS.lock().unwrap();
+    f(l.get_or_insert_with(|| Lists { map: HashMap::new(), next: 0x00A1_0000 }))
+}
+fn with<R>(h: usize, f: impl FnOnce(&mut ImageList) -> R) -> Option<R> {
+    lists(|l| l.map.get_mut(&h).map(f))
+}
+
+/// COLORREF 0x00BBGGRR → Pixel 0x00RRGGBB
+fn px(c: u32) -> u32 {
+    ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
+}
+
+/// Zerlegt ein Bitmap in Bilder der Listengröße. `transparent(x, y, pixel)` entscheidet, welche
+/// Pixel durchsichtig werden. Ein Bild mit eigenem Alphakanal (32 Bit) behält ihn.
+fn slice_bitmap(cx: i32, cy: i32, hbm: usize, transparent: &dyn Fn(i32, i32, u32) -> bool) -> Option<Vec<Vec<u32>>> {
+    let (w, h, pix) = g::bitmap_pixels(hbm)?;
+    let has_alpha = pix.iter().any(|p| p >> 24 != 0);
+    let n = (w / cx.max(1)).max(0);
+    let mut out = Vec::new();
+    for k in 0..n {
+        let mut img = vec![0u32; (cx * cy) as usize];
+        for y in 0..cy.min(h) {
+            for x in 0..cx {
+                let (sx, p) = (k * cx + x, pix[(y * w + k * cx + x) as usize]);
+                let a = if transparent(sx, y, p & 0xFFFFFF) {
+                    0
+                } else if has_alpha {
+                    p >> 24
+                } else {
+                    255
+                };
+                img[(y * cx + x) as usize] = a << 24 | (p & 0xFFFFFF);
+            }
+        }
+        out.push(img);
+    }
+    Some(out)
+}
+
+fn append(h: usize, imgs: Vec<Vec<u32>>) -> i32 {
+    with(h, |l| {
+        let first = l.images.len() as i32;
+        l.images.extend(imgs);
+        first
+    })
+    .unwrap_or(-1)
+}
+
+extern "win64" fn ImageList_Create(cx: i32, cy: i32, flags: u32, _initial: i32, _grow: i32) -> usize {
+    if cx <= 0 || cy <= 0 {
+        return 0;
+    }
+    lists(|l| {
+        l.next += 0x10;
+        l.map.insert(l.next, ImageList { cx, cy, flags, images: Vec::new(), bk: CLR_NONE });
+        l.next
+    })
+}
+extern "win64" fn ImageList_Destroy(h: usize) -> Bool {
+    lists(|l| l.map.remove(&h).is_some()) as Bool
+}
+extern "win64" fn ImageList_GetImageCount(h: usize) -> i32 {
+    with(h, |l| l.images.len() as i32).unwrap_or(0)
+}
+extern "win64" fn ImageList_SetImageCount(h: usize, n: u32) -> Bool {
+    with(h, |l| {
+        let size = (l.cx * l.cy) as usize;
+        l.images.resize(n as usize, vec![0; size]);
+    })
+    .is_some() as Bool
+}
+unsafe extern "win64" fn ImageList_GetIconSize(h: usize, cx: *mut i32, cy: *mut i32) -> Bool {
+    match with(h, |l| (l.cx, l.cy)) {
+        Some((w, hh)) => {
+            if let Some(p) = cx.as_mut() {
+                *p = w;
+            }
+            if let Some(p) = cy.as_mut() {
+                *p = hh;
+            }
+            TRUE
+        }
+        None => FALSE,
+    }
+}
+/// Neue Größe verwirft laut Dokumentation alle Bilder.
+extern "win64" fn ImageList_SetIconSize(h: usize, cx: i32, cy: i32) -> Bool {
+    with(h, |l| {
+        l.cx = cx;
+        l.cy = cy;
+        l.images.clear();
+    })
+    .is_some() as Bool
+}
+extern "win64" fn ImageList_SetBkColor(h: usize, c: u32) -> u32 {
+    with(h, |l| std::mem::replace(&mut l.bk, c)).unwrap_or(CLR_NONE)
+}
+extern "win64" fn ImageList_GetBkColor(h: usize) -> u32 {
+    with(h, |l| l.bk).unwrap_or(CLR_NONE)
+}
+
+/// Masken-Bitmap: gesetzte (weiße) Pixel sind durchsichtig.
+fn mask_fn(hmask: usize, flags: u32) -> Box<dyn Fn(i32, i32, u32) -> bool> {
+    match (flags & ILC_MASK != 0, g::bitmap_pixels(hmask)) {
+        (true, Some((mw, mh, m))) => Box::new(move |x, y, _| x < mw && y < mh && m[(y * mw + x) as usize] & 0xFFFFFF != 0),
+        _ => Box::new(|_, _, _| false),
+    }
+}
+
+extern "win64" fn ImageList_Add(h: usize, hbm: usize, hmask: usize) -> i32 {
+    let Some((cx, cy, flags)) = with(h, |l| (l.cx, l.cy, l.flags)) else { return -1 };
+    match slice_bitmap(cx, cy, hbm, &*mask_fn(hmask, flags)) {
+        Some(imgs) => append(h, imgs),
+        None => -1,
+    }
+}
+extern "win64" fn ImageList_AddMasked(h: usize, hbm: usize, mask: u32) -> i32 {
+    let Some((cx, cy)) = with(h, |l| (l.cx, l.cy)) else { return -1 };
+    let key = if mask == CLR_DEFAULT {
+        // Farbe des Pixels links oben
+        g::bitmap_pixels(hbm).and_then(|(_, _, p)| p.first().map(|c| c & 0xFFFFFF))
+    } else {
+        Some(px(mask))
+    };
+    match slice_bitmap(cx, cy, hbm, &|_, _, p| Some(p) == key) {
+        Some(imgs) => append(h, imgs),
+        None => -1,
+    }
+}
+extern "win64" fn ImageList_Replace(h: usize, i: i32, hbm: usize, hmask: usize) -> Bool {
+    let Some((cx, cy, flags)) = with(h, |l| (l.cx, l.cy, l.flags)) else { return FALSE };
+    let Some(mut imgs) = slice_bitmap(cx, cy, hbm, &*mask_fn(hmask, flags)) else { return FALSE };
+    if imgs.is_empty() {
+        return FALSE;
+    }
+    with(h, |l| match l.images.get_mut(i.max(0) as usize).filter(|_| i >= 0) {
+        Some(slot) => {
+            *slot = imgs.swap_remove(0);
+            TRUE
+        }
+        None => FALSE,
+    })
+    .unwrap_or(FALSE)
+}
+extern "win64" fn ImageList_Remove(h: usize, i: i32) -> Bool {
+    with(h, |l| {
+        if i == -1 {
+            l.images.clear();
+            TRUE
+        } else if i >= 0 && (i as usize) < l.images.len() {
+            l.images.remove(i as usize);
+            TRUE
+        } else {
+            FALSE
+        }
+    })
+    .unwrap_or(FALSE)
+}
+/// Symbole (HICON) tragen bei uns noch keine Pixel; ehrlich scheitern statt leer einfügen.
+extern "win64" fn ImageList_ReplaceIcon(_h: usize, _i: i32, _icon: usize) -> i32 {
+    eprintln!("nocta-pe: ImageList_ReplaceIcon/AddIcon: Symbole in Bildlisten werden noch nicht unterstützt (KI-PE-013)");
+    -1
+}
+
+/// Bild `i` nach (x, y) zeichnen; für eingebaute Steuerelemente.
+pub(crate) fn draw(h: usize, i: i32, hdc: usize, x: i32, y: i32) -> bool {
+    let Some((cx, cy, img, bk)) = with(h, |l| {
+        let img = l.images.get(i.max(0) as usize).filter(|_| i >= 0).cloned();
+        (l.cx, l.cy, img, l.bk)
+    }) else {
+        return false;
+    };
+    let Some(img) = img else { return false };
+    if bk != CLR_NONE {
+        g::fill(hdc, x, y, x + cx, y + cy, px(bk));
+    }
+    g::blend_pixels(hdc, x, y, cx, cy, &img);
+    true
+}
+/// Bildgröße einer Liste (für eingebaute Steuerelemente)
+pub(crate) fn icon_size(h: usize) -> Option<(i32, i32)> {
+    with(h, |l| (l.cx, l.cy))
+}
+
+/// ILD_NORMAL/ILD_TRANSPARENT werden gezeichnet; Hervorhebungen (ILD_SELECTED/FOCUS/BLEND)
+/// und Überlagerungen werden ignoriert, das Bild erscheint dann unverändert.
+extern "win64" fn ImageList_Draw(h: usize, i: i32, hdc: usize, x: i32, y: i32, _style: u32) -> Bool {
+    draw(h, i, hdc, x, y) as Bool
+}
+extern "win64" fn ImageList_DrawEx(
+    h: usize,
+    i: i32,
+    hdc: usize,
+    x: i32,
+    y: i32,
+    _dx: i32,
+    _dy: i32,
+    _bk: u32,
+    _fg: u32,
+    style: u32,
+) -> Bool {
+    ImageList_Draw(h, i, hdc, x, y, style)
+}
+
+const IMAGE_BITMAP: u32 = 0;
+
+/// Bitmap-Ressource laden und in Bilder der Breite `cx` zerlegen (nur IMAGE_BITMAP).
+unsafe fn load_image_list(bm: usize, cx: i32, mask: u32) -> usize {
+    if bm == 0 {
+        return 0;
+    }
+    let Some((_, h, _)) = g::bitmap_pixels(bm) else { return 0 };
+    let flags = if mask == CLR_NONE { 0 } else { ILC_MASK };
+    let il = ImageList_Create(cx, h, flags | 0x20, 4, 4);
+    let n = if mask == CLR_NONE { ImageList_Add(il, bm, 0) } else { ImageList_AddMasked(il, bm, mask) };
+    super::gdi32::delete_object(bm);
+    if n < 0 {
+        ImageList_Destroy(il);
+        return 0;
+    }
+    il
+}
+unsafe extern "win64" fn ImageList_LoadImageW(inst: usize, name: usize, cx: i32, _grow: i32, mask: u32, kind: u32, flags: u32) -> usize {
+    if kind != IMAGE_BITMAP {
+        eprintln!("nocta-pe: ImageList_LoadImage: nur Bitmaps werden unterstützt, keine Symbole (KI-PE-013)");
+        return 0;
+    }
+    load_image_list(super::rsrc::LoadImageW(inst, name, kind, 0, 0, flags), cx, mask)
+}
+unsafe extern "win64" fn ImageList_LoadImageA(inst: usize, name: usize, cx: i32, _grow: i32, mask: u32, kind: u32, flags: u32) -> usize {
+    if kind != IMAGE_BITMAP {
+        eprintln!("nocta-pe: ImageList_LoadImage: nur Bitmaps werden unterstützt, keine Symbole (KI-PE-013)");
+        return 0;
+    }
+    load_image_list(super::rsrc::LoadImageA(inst, name, kind, 0, 0, flags), cx, mask)
+}
+
 pub fn exports() -> super::ExportTable {
     vec![
+        ("ImageList_Create", ImageList_Create as *const () as usize),
+        ("ImageList_Destroy", ImageList_Destroy as *const () as usize),
+        ("ImageList_GetImageCount", ImageList_GetImageCount as *const () as usize),
+        ("ImageList_SetImageCount", ImageList_SetImageCount as *const () as usize),
+        ("ImageList_GetIconSize", ImageList_GetIconSize as *const () as usize),
+        ("ImageList_SetIconSize", ImageList_SetIconSize as *const () as usize),
+        ("ImageList_SetBkColor", ImageList_SetBkColor as *const () as usize),
+        ("ImageList_GetBkColor", ImageList_GetBkColor as *const () as usize),
+        ("ImageList_Add", ImageList_Add as *const () as usize),
+        ("ImageList_AddMasked", ImageList_AddMasked as *const () as usize),
+        ("ImageList_Replace", ImageList_Replace as *const () as usize),
+        ("ImageList_Remove", ImageList_Remove as *const () as usize),
+        ("ImageList_ReplaceIcon", ImageList_ReplaceIcon as *const () as usize),
+        ("ImageList_Draw", ImageList_Draw as *const () as usize),
+        ("ImageList_DrawEx", ImageList_DrawEx as *const () as usize),
+        ("ImageList_LoadImageW", ImageList_LoadImageW as *const () as usize),
+        ("ImageList_LoadImageA", ImageList_LoadImageA as *const () as usize),
+        ("ImageList_LoadImage", ImageList_LoadImageA as *const () as usize),
         ("InitCommonControls", InitCommonControls as *const () as usize),
         ("InitCommonControlsEx", InitCommonControlsEx as *const () as usize),
     ]

@@ -139,7 +139,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Get/SetWindowLong(Ptr)A/W, GetParent, GetDlgCtrlID, GetDlgItem, Fokus/Capture/Aktiv,
   EnableWindow, InvalidateRect, ValidateRect, BeginPaint/EndPaint, SetTimer/KillTimer,
   GetSystemMetrics, LoadCursor/LoadIcon (Standardsymbole), SetCursor, GetCursorPos,
-  ScreenToClient/ClientToScreen, GetKeyState/GetAsyncKeyState, GetDesktopWindow,
+  ScreenToClient/ClientToScreen/MapWindowPoints (Bildschirm = Client-Bereich des Hauptfensters,
+  Kindfenster werden korrekt verschoben), GetMessagePos/GetMessageTime, GetKeyState/GetAsyncKeyState, GetDesktopWindow,
   GetDoubleClickTime, MessageBeep, GetDC/GetWindowDC/ReleaseDC, FillRect, FrameRect,
   DrawTextA/W (einzeilig, zentriert, Umbruch, DT_CALCRECT), GetSysColor, GetSysColorBrush.
   Jedes Hauptfenster ist ein `xdg_toplevel` mit Server-Dekoration; Maus, Rad und Tastatur
@@ -231,7 +232,20 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (Berichtsansicht: Spalten einfügen/ändern/löschen, Breite inkl. LVSCW_AUTOSIZE(_USEHEADER),
   Elemente einfügen/ändern/löschen, Unterelement-Texte, Zustände/Auswahl, GETNEXTITEM,
   ENSUREVISIBLE, Farben, LVS_EX_FULLROWSELECT/GRIDLINES, Tastatur, Rad, Bildlaufleiste,
-  WM_NOTIFY mit NM_CLICK/NM_DBLCLK/NM_RCLICK/LVN_ITEMCHANGED; A- und W-Nachrichten).
+  WM_NOTIFY mit NM_CLICK/NM_DBLCLK/NM_RCLICK/LVN_ITEMCHANGED; A- und W-Nachrichten) und
+  `SysTreeView32` (TVM_INSERTITEM mit TVI_FIRST/LAST/SORT, DELETEITEM, EXPAND inkl. TOGGLE/
+  COLLAPSERESET, GETITEM/SETITEM A/W, GETNEXTITEM (ROOT/NEXT/PREVIOUS/PARENT/CHILD/FIRSTVISIBLE/
+  NEXTVISIBLE/PREVIOUSVISIBLE/CARET/LASTVISIBLE), SELECTITEM, HITTEST mit allen TVHT_*-Flags,
+  GETITEMRECT, ENSUREVISIBLE, SET/GETIMAGELIST (normal + Zustand), SET/GETITEMHEIGHT, INDENT,
+  Farben, GETITEMSTATE, GETCOUNT/GETVISIBLECOUNT, EXTENDEDSTYLE; Stile HASBUTTONS/HASLINES/
+  LINESATROOT/SHOWSELALWAYS/CHECKBOXES (eigene Kästchen)/SINGLEEXPAND/FULLROWSELECT;
+  Benachrichtigungen TVN_SELCHANGING/-CHANGED, ITEMEXPANDING/-EXPANDED, DELETEITEM, GETDISPINFO
+  (LPSTR_TEXTCALLBACK), KEYDOWN, NM_CLICK/DBLCLK/RCLICK/SETFOCUS/KILLFOCUS als A- oder W-Code
+  je nach CreateWindowExA/W; Maus, Tastatur, Rad, Bildlaufleiste).
+  Bildlisten: ImageList_Create/Destroy/Add/AddMasked (auch CLR_DEFAULT)/Replace/Remove/
+  Get-/SetImageCount/Get-/SetIconSize/Set-/GetBkColor/Draw/DrawEx/LoadImageA/W (nur Bitmaps);
+  32-Bit-Bilder behalten ihren Alphakanal, Masken werden zu Durchsichtigkeit.
+  Test: `nsis_installer_components_page` (Klick + Tastatur auf der NSIS-Komponentenseite).
 - **user32 (W7):** wsprintfA/W, wvsprintfA/W (max. 1024 Zeichen), CharNextA/W, CharPrevA/W,
   GetClassInfo(Ex)A/W, Get/SetClassLong(Ptr)A/W, GetClassNameA/W, GetSystemMenu (gesperrtes
   SC_CLOSE verhindert das Schließen), BM_SETSTYLE, WM_NEXTDLGCTL, DM_GETDEFID/DM_SETDEFID,

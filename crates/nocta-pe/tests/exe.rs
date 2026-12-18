@@ -1208,6 +1208,89 @@ fn nsis_installer_silent_install_and_uninstall() {
 /// Eingabetaste löst „Install“ aus, der Installer-Thread meldet Fortschritt über SendMessage
 /// (Fortschrittsbalken, Detail-Liste), danach „Completed“ und Schließen mit Eingabetaste.
 #[test]
+fn nsis_installer_components_page() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nsis-comp-test");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    for f in ["components.nsi", "daten.txt"] {
+        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+    }
+    match Command::new("makensis").arg("-V1").arg("components.nsi").current_dir(&work).status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => panic!("makensis fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("makensis fehlt (Paket nsis)"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: makensis nicht installiert");
+            return;
+        }
+    }
+    let c = start_compositor();
+    let child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(work.join("nocta-comp-installer.exe"))
+        .env("XDG_RUNTIME_DIR", &c.runtime)
+        .env("WAYLAND_DISPLAY", &c.socket)
+        .env("NOCTA_PE_DRIVE_C", work.join("c"))
+        .env("NOCTA_PE_REGISTRY", work.join("reg"))
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut prog = GuiProg(child);
+    // Liefert die Lage des Client-Bereichs, sobald ein Fenster mit diesem Titelende da ist
+    let wait_title = |suffix: &str| -> (i64, i64) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+            if let Some(w) = w["windows"].as_array().unwrap().iter().find(|w| w["title"].as_str().is_some_and(|t| t.ends_with(suffix))) {
+                return (w["x"].as_i64().unwrap(), w["y"].as_i64().unwrap());
+            }
+            assert!(std::time::Instant::now() < deadline, "Titel „…{suffix}“ erscheint nicht: {w}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let key = |code: u32| {
+        for st in ["press", "release"] {
+            ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    let (x, y) = wait_title("Installation Options");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Kästchen „Extras“ (dritte Zeile der Baumansicht) anklicken: NSIS fragt bei NM_CLICK die
+    // Position per GetMessagePos ab und prüft per TVM_HITTEST auf TVHT_ONITEMSTATEICON
+    let (cx, cy) = (x + 190, y + 124);
+    for b in ["press", "release"] {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": cx, "y": cy, "button": b}));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // Per Tastatur: ↑ auf „Beispiele“, Leertaste wählt es ab
+    key(103);
+    key(57);
+    key(28); // Eingabe → Ordnerseite
+    wait_title("Installation Folder");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    key(28);
+    wait_title("Completed");
+    let dir = work.join("c/Program Files/NoctaComp");
+    assert!(dir.join("daten.txt").exists(), "Pflichtkomponente fehlt");
+    assert!(dir.join("Extras/daten.txt").exists(), "angeklickte Komponente „Extras“ fehlt");
+    assert!(!dir.join("Beispiele").exists(), "abgewählte Komponente „Beispiele“ wurde installiert");
+    key(28);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(s) = prog.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(std::time::Instant::now() < deadline, "Installer schließt nicht");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut err = String::new();
+    use std::io::Read;
+    prog.0.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert!(status.success(), "{status}: {err}");
+    assert!(!err.contains("nicht registriert"), "{err}");
+}
+
+#[test]
 fn nsis_installer_gui_click_through() {
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nsis-gui-test");
     let _ = std::fs::remove_dir_all(&work);

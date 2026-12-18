@@ -37,14 +37,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-013** · Installer (W7): Stille NSIS-Installation/-Deinstallation und die klassische
   grafische NSIS-Oberfläche (Ordner-Seite, Installationsseite mit Fortschrittsbalken und
   Detail-Liste) laufen (Tests `nsis_installer_silent_install_and_uninstall`,
-  `nsis_installer_gui_click_through`). comctl32 hat bisher nur `msctls_progress32` und
-  `SysListView32` (Berichtsansicht ohne Symbole/Bildlisten, ohne Sortieren per Kopfzeile, ohne
-  Bearbeiten; Symbol-/Listenansicht werden einspaltig gezeichnet). Es fehlen: TreeView (NSIS-
-  Komponentenseite), Registerkarten, Trackbar, ImageList, Modern UI (MUI2: Kopfbild über
+  `nsis_installer_gui_click_through`), ebenso die Komponentenseite (`nsis_installer_components_page`).
+  comctl32 hat bisher `msctls_progress32`, `SysListView32` (Berichtsansicht ohne Symbole/
+  Bildlisten, ohne Sortieren per Kopfzeile, ohne Bearbeiten; Symbol-/Listenansicht werden
+  einspaltig gezeichnet), `SysTreeView32` (ohne Beschriftung bearbeiten, Ziehen und Ablegen,
+  Sortieren, I_CHILDRENCALLBACK/I_IMAGECALLBACK, Tooltips; TVIS_BOLD nur angenähert durch
+  versetztes Doppelzeichnen; Dialog-Steuerelemente senden W-Benachrichtigungen, auch in
+  A-Dialogen) und Bildlisten (ohne HICON – ImageList_AddIcon/ReplaceIcon melden einen Fehler –,
+  ohne Überlagerungen und ILD_SELECTED/BLEND-Hervorhebung). Es fehlen: Registerkarten, Trackbar,
+  Modern UI (MUI2: Kopfbild über
   LoadImage geht, ungetestet); COM-Klassen (CoCreateInstance → REGDB_E_CLASSNOTREG, z. B.
   IShellLink: `CreateShortcut` scheitert); Symbole aus EXE/ICO (SHGetFileInfo mit SHGFI_ICON → 0,
   LoadImage für Symbole liefert Pseudo-Handles); SHBrowseForFolder („Browse…“ bricht ab).
-  Inno Setup ist noch nicht untersucht. Plan: TreeView, Fenstersymbole.
+  Inno Setup ist noch nicht untersucht. Plan: Inno Setup, Fenstersymbole, SHBrowseForFolder.
 - **KI-PE-012** · Dateiattribute/-zeiten: Linux speichert nur „schreibgeschützt“; Versteckt/System/
   Archiv aus SetFileAttributes werden ignoriert, die Erstellungszeit (SetFileTime) ebenso;
   GetFileTime liefert als Erstellungszeit die Statusänderungszeit. MOVEFILE_DELAY_UNTIL_REBOOT

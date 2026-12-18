@@ -311,11 +311,11 @@ unsafe fn load_image(inst: usize, name: Id, path: Option<String>, kind: u32, fla
         image_handle(kind, &name)
     }
 }
-unsafe extern "win64" fn LoadImageW(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+pub(crate) unsafe extern "win64" fn LoadImageW(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
     let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_w(name as *const u16) } else { None };
     load_image(inst, Id::from_w(name), path, kind, flags)
 }
-unsafe extern "win64" fn LoadImageA(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+pub(crate) unsafe extern "win64" fn LoadImageA(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
     let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_a(name as *const u8) } else { None };
     load_image(inst, Id::from_a(name), path, kind, flags)
 }

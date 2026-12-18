@@ -936,7 +936,8 @@ pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
                 } else {
                     children_in_order(dlg)
                         .into_iter()
-                        .find(|(_, s)| s & BS_TYPEMASK == BS_DEFPUSHBUTTON)
+                        // nur Knöpfe: andere Klassen nutzen die Stilbits anders (z. B. SS_CENTER = 1)
+                        .find(|(h, s)| s & BS_TYPEMASK == BS_DEFPUSHBUTTON && ui(|u| u.wnds.get(h).is_some_and(|w| w.class_atom == 0x80)))
                         .and_then(|(h, _)| ui(|u| u.wnds.get(&h).map(|w| w.id)))
                         .unwrap_or(IDOK)
                 };
@@ -1148,5 +1149,6 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         // comctl32 (W7)
         ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),
         ("syslistview32", super::commctl::LISTVIEW_ATOM, super::commctl::listview_proc as *const () as usize, 0),
+        ("systreeview32", super::treeview::TREEVIEW_ATOM, super::treeview::treeview_proc as *const () as usize, 0),
     ]
 }

@@ -17,6 +17,7 @@ mod dialogs;
 mod lists;
 mod menus;
 mod scroll;
+mod treeview;
 
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
@@ -216,6 +217,9 @@ struct Ui {
     alt_alone: bool,
     /// Tastenzustand der zuletzt abgeholten Eingabe-Nachricht (siehe Msg::mods)
     msg_mods: u8,
+    /// Zeigerposition und Zeit der zuletzt abgeholten Nachricht (GetMessagePos/GetMessageTime)
+    msg_pos: (i32, i32),
+    msg_time: u32,
     focus: usize,
     active: usize,
     capture: usize,
@@ -820,13 +824,14 @@ unsafe fn create_window(
         class: raw_class,
         exstyle,
     };
-    let _ = wide;
     let lp = &cs as *const CreateStruct as isize;
-    if send(hwnd, WM_NCCREATE, 0, lp) == 0 {
+    // Zeichensatz des Aufrufs (CreateWindowExA/W) gilt für die Erzeugungsnachrichten; eingebaute
+    // Steuerelemente merken ihn sich z. B. für ihre WM_NOTIFY-Codes (A- oder W-Variante).
+    if controls::with_charset(wide, || send(hwnd, WM_NCCREATE, 0, lp)) == 0 {
         destroy(hwnd);
         return 0;
     }
-    if send(hwnd, WM_CREATE, 0, lp) == -1 {
+    if controls::with_charset(wide, || send(hwnd, WM_CREATE, 0, lp)) == -1 {
         destroy(hwnd);
         return 0;
     }
@@ -1523,6 +1528,10 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
                 let m = if remove { q.remove(i).unwrap() } else { q[i] };
                 if remove && m.mods & 0x80 != 0 {
                     u.msg_mods = m.mods;
+                }
+                if remove {
+                    u.msg_pos = m.pt;
+                    u.msg_time = m.time;
                 }
                 return Some(m);
             }
@@ -2312,12 +2321,62 @@ unsafe extern "win64" fn GetCursorPos(p: *mut [i32; 2]) -> i32 {
     *p = [x, y];
     1
 }
-unsafe extern "win64" fn ScreenToClient(_hwnd: usize, _p: *mut [i32; 2]) -> i32 {
-    // Zeigerposition wird bereits in Client-Koordinaten geführt (Wayland kennt keine Bildschirmkoordinaten)
+/// Lage des Client-Bereichs von `h` in „Bildschirm“-Koordinaten. Unter Wayland gibt es keine
+/// Bildschirmkoordinaten; als Bildschirm gilt der Client-Bereich des obersten Fensters (dort führt
+/// auch der Zeiger seine Position). Für Kindfenster werden die Versätze bis dorthin aufsummiert.
+fn client_origin(u: &Ui, mut h: usize) -> (i32, i32) {
+    let (mut x, mut y) = (0, 0);
+    while let Some(w) = u.wnds.get(&h) {
+        if w.style & WS_CHILD == 0 {
+            break;
+        }
+        x += w.x;
+        y += w.y;
+        h = w.parent;
+    }
+    (x, y)
+}
+unsafe extern "win64" fn ScreenToClient(hwnd: usize, p: *mut [i32; 2]) -> i32 {
+    if p.is_null() {
+        return 0;
+    }
+    let (ox, oy) = ui(|u| client_origin(u, hwnd));
+    (*p)[0] -= ox;
+    (*p)[1] -= oy;
     1
 }
-unsafe extern "win64" fn ClientToScreen(_hwnd: usize, _p: *mut [i32; 2]) -> i32 {
+unsafe extern "win64" fn ClientToScreen(hwnd: usize, p: *mut [i32; 2]) -> i32 {
+    if p.is_null() {
+        return 0;
+    }
+    let (ox, oy) = ui(|u| client_origin(u, hwnd));
+    (*p)[0] += ox;
+    (*p)[1] += oy;
     1
+}
+/// Punkte von einem Fenster ins andere umrechnen (0 = Bildschirm); Rückgabe MAKELONG(dx, dy).
+/// Ein RECT sind zwei Punkte (cPoints = 2).
+unsafe extern "win64" fn MapWindowPoints(from: usize, to: usize, pts: *mut [i32; 2], n: u32) -> i32 {
+    let (dx, dy) = ui(|u| {
+        let a = if from == 0 { (0, 0) } else { client_origin(u, from) };
+        let b = if to == 0 { (0, 0) } else { client_origin(u, to) };
+        (a.0 - b.0, a.1 - b.1)
+    });
+    for k in 0..n as usize {
+        if let Some(p) = pts.add(k).as_mut() {
+            p[0] += dx;
+            p[1] += dy;
+        }
+    }
+    (dx as u16 as u32 | (dy as u16 as u32) << 16) as i32
+}
+/// Zeigerposition der zuletzt abgeholten Nachricht, gepackt wie MAKELONG(x, y)
+extern "win64" fn GetMessagePos() -> u32 {
+    let (x, y) = ui(|u| u.msg_pos);
+    (x as u16 as u32) | ((y as u16 as u32) << 16)
+}
+extern "win64" fn GetMessageTime() -> i32 {
+    ui(|u| u.msg_time) as i32
 }
 extern "win64" fn GetKeyState(vk: i32) -> i16 {
     let down = ui(|u| match vk {
@@ -2445,6 +2504,9 @@ pub fn exports() -> ExportTable {
         SetCursor,
         GetCursorPos,
         ScreenToClient,
+        GetMessagePos,
+        GetMessageTime,
+        MapWindowPoints,
         ClientToScreen,
         GetKeyState,
         GetAsyncKeyState,

@@ -429,6 +429,9 @@ extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
         }
     })
 }
+pub(crate) fn delete_object(h: usize) -> bool {
+    DeleteObject(h) != 0
+}
 extern "win64" fn DeleteObject(h: usize) -> i32 {
     if (STOCK_BASE..STOCK_BASE + 0x100).contains(&h) {
         return 1; // Standardobjekte werden nie gelöscht
@@ -951,7 +954,8 @@ pub fn decode_dib(d: &[u8]) -> Option<(i32, i32, Vec<u32>)> {
                     let v = u32::from_le_bytes([row[4 * x], row[4 * x + 1], row[4 * x + 2], row[4 * x + 3]]);
                     match masks {
                         Some([r, g, b]) => channel(v, r) << 16 | channel(v, g) << 8 | channel(v, b),
-                        None => v & 0x00FF_FFFF,
+                        // Alphakanal bleibt erhalten (Bildlisten nutzen ihn, GDI-Zeichnen ignoriert ihn)
+                        None => v,
                     }
                 }
                 _ => return None,
@@ -1362,6 +1366,33 @@ pub(crate) mod api {
             };
             brush_color(&g.objs, &dc, brush)
         })
+    }
+    /// Pixel einer Bitmap (oben zuerst, 0xAARRGGBB wie gespeichert) für Bildlisten.
+    pub fn bitmap_pixels(hbm: usize) -> Option<(i32, i32, Vec<u32>)> {
+        gdi(|g| match g.objs.get(&hbm) {
+            Some(Obj::Bitmap { w, h, ptr, bottom_up }) => {
+                // SAFETY: Bitmapspeicher mit w*h Pixeln (siehe with_canvas)
+                let s = unsafe { std::slice::from_raw_parts(*ptr as *const u32, (*w * *h) as usize) };
+                let mut v = Vec::with_capacity(s.len());
+                for y in 0..*h {
+                    let row = if *bottom_up { *h - 1 - y } else { y };
+                    v.extend_from_slice(&s[(row * *w) as usize..((row + 1) * *w) as usize]);
+                }
+                Some((*w, *h, v))
+            }
+            _ => None,
+        })
+    }
+    /// Zeichnet `w`×`h` Pixel 0xAARRGGBB mit Alpha-Mischung an (x, y).
+    pub fn blend_pixels(hdc: usize, x: i32, y: i32, w: i32, h: i32, pix: &[u32]) {
+        draw(hdc, |_, _, cv| {
+            for yy in 0..h {
+                for xx in 0..w {
+                    let p = pix[(yy * w + xx) as usize];
+                    cv.blend(x + xx, y + yy, p & 0xFFFFFF, (p >> 24) as u8);
+                }
+            }
+        });
     }
     pub fn sys_px(i: usize) -> u32 {
         sys_color(i)
