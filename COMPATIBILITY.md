@@ -47,6 +47,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/menu.c` + `menu.rc` (windres) | Menüs im headless-Compositor: Menüleiste aus MENU-Ressource als Klassenmenü (`lpszMenuName`), Klick öffnet Popup (eigenes `xdg_popup` mit Grab), Eintrag anklicken → WM_COMMAND, Tastatur (↓/Eingabe), Häkchen per CheckMenuItem/GetMenuState, Untermenü per Zeiger, Escape schließt, Alt+D und Zugriffstaste W, F10, Alt allein, ACCELERATORS (Strg+N → WM_COMMAND mit HIWORD 1), Kontextmenü per Rechtsklick und `TrackPopupMenu(TPM_RETURNCMD)`, „Beenden“ → DestroyWindow → Exitcode | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/lists.c` (mingw, `-mwindows`) | Listenfelder im headless-Compositor: LISTBOX mit 30 Einträgen (LB_ADDSTRING, LB_SETITEMDATA/GETITEMDATA, LB_FINDSTRING ohne Groß/Klein), Klick → LBN_SELCHANGE, Pfeiltaste, Doppelklick → LBN_DBLCLK, Auswahl im Bild geprüft; COMBOBOX CBS_DROPDOWNLIST (Liste klappt als `xdg_popup` auf, Klick wählt, CBN_DROPDOWN/SELCHANGE/CLOSEUP, ↑ im zugeklappten Feld), CBS_DROPDOWN + CBS_SORT (Tippen → CBN_EDITCHANGE, Auswahl aus sortierter Liste schreibt ins Textfeld), GetWindowTextA auf Kombinationsfeldern | ✅ (3 Läufe ohne Fehler) | dito | 2026-12-17 |
 | `tests/pe/scroll.c` (mingw, `-mwindows`) | Bildlaufleisten im headless-Compositor: WS_VSCROLL kostet 17 px Client, Pfeil → SB_LINEDOWN, Bahn → SB_PAGEDOWN, Daumen ziehen → SB_THUMBTRACK/SB_THUMBPOSITION mit passender Position, ScrollWindowEx verschiebt den Inhalt (Bildpunkte geprüft), SCROLLBAR waagerecht (Pfeil, Bahn) | ✅ | dito | 2026-12-17 |
+| `tests/pe/registry.c` (mingw, Konsole) | Registry über drei Prozesse: Schlüssel anlegen (neu/vorhanden), DWORD/QWORD/SZ/MULTI_SZ/BINARY/EXPAND_SZ schreiben, im zweiten Prozess mit anderer Schreibweise lesen, Größenabfrage und ERROR_MORE_DATA, A-Variante in UTF-8, RegGetValue mit Ersetzung und Typfilter, Aufzählen, Info, Vorbelegung HKLM; dritter Prozess löscht Wert, verweigert Löschen mit Unterschlüsseln, löscht Baum; HKEY_USERS → Fehler | ✅ | dito | 2026-12-18 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -179,6 +180,16 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GETITEMDATA/SETITEMDATA/SHOWDROPDOWN/GETDROPPEDSTATE/LIMITTEXT/GETEDITSEL/SETEDITSEL, F4 und
   Alt+↓, CBN_SELCHANGE/DROPDOWN/CLOSEUP/SELENDOK/SELENDCANCEL/EDITCHANGE/EDITUPDATE/SETFOCUS/
   KILLFOCUS). CBS_SIMPLE, Owner-Draw, mehrspaltige Listen und LB_DIR melden einen Fehler.
+- **Registry (advapi32, W7, D-028):** RegOpenKey(Ex)A/W, RegCreateKey(Ex)A/W (Disposition),
+  RegCloseKey, RegFlushKey, RegDeleteKey(Ex)A/W (nur ohne Unterschlüssel), RegDeleteTreeA/W,
+  RegQueryValueExA/W, RegSetValueExA/W, RegSetKeyValueA/W, RegDeleteValueA/W, RegGetValueA/W
+  (RRF_RT_*-Filter, REG_EXPAND_SZ wird ersetzt außer RRF_NOEXPAND, RRF_ZEROONFAILURE),
+  RegEnumKey(Ex)A/W, RegEnumValueA/W, RegQueryInfoKeyA/W; Größenabfrage mit NULL-Puffer,
+  ERROR_MORE_DATA bei zu kleinem Puffer; A-Funktionen wandeln Zeichenketten nach UTF-8. Wurzeln
+  HKCU, HKLM, HKCR (auch in der vorzeichenerweiterten Form der Header). Vorbelegt:
+  ProgramFilesDir/CommonFilesDir und Windows-NT-CurrentVersion (ProductName „Nocta
+  (Windows-kompatibel)“, Version 10.0, Build 19045). DLL-Namen advapi32 und
+  api-ms-win-core-registry-l1-1-0.
 - **Bildlaufleisten (user32, W6f):** WS_VSCROLL/WS_HSCROLL am Fensterrand (17 px, Client wird
   schmaler, GetWindowRect/MoveWindow rechnen sie ein, AdjustWindowRect wie Windows ohne), Klasse
   SCROLLBAR (SBS_HORZ/SBS_VERT, Standardbereich 0…100). Klick auf Pfeile/Bahn → WM_VSCROLL/

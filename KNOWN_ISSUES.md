@@ -34,6 +34,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
+  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). Es fehlen
+  RegNotifyChangeKeyValue, RegSaveKey/RegLoadKey, Sicherheit (RegGetKeySecurity), WOW64-Ansichten
+  (KEY_WOW64_32KEY wird ignoriert), flüchtige Schlüssel (REG_OPTION_VOLATILE wird gespeichert),
+  Klassen-Namen und Zeitstempel der letzten Änderung (immer 0). HKEY_CLASSES_ROOT überlagert
+  HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
   Bildlaufleisten gibt es seit W6f (ohne Wiederholung beim Gedrückthalten; die aufgeklappte
   Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,

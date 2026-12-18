@@ -57,6 +57,6 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [x] W4: Dateisystem-API, Umgebungsvariablen, C-Dateiströme, Threads, Synchronisation, Prozesse + Pipes (Grenzen: KI-PE-006/007)
 - [x] W5: SEH/Unwinding (`.pdata`), mingw-g++- und MSVC-C++-Exceptions (FH3) (offen: `__CxxFrameHandler4`, longjmp-Unwind, siehe KI-PE-001)
 - [x] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife (2026-12-17, `tests/pe/gui.c`; W6b Steuerelemente + MessageBox: `tests/pe/controls.c`; W6c Ressourcen + Dialogvorlagen: `tests/pe/dialog.c`; W6d Menüs + Tastenkürzel: `tests/pe/menu.c`; W6e Listen- und Kombinationsfelder: `tests/pe/lists.c`; W6f Bildlaufleisten: `tests/pe/scroll.c`; comctl32 offen → KI-PE-009)
-- [ ] W7: Registry, Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)
+- [~] W7: Registry ✓ (D-028, `tests/pe/registry.c`), Installer (NSIS/Inno), Desktop-Integration (binfmt_misc, .desktop)
 - [ ] W8: WinGet-Manifeste im Software-Center
 **Erfolgsmessung:** nur über real getestete EXEs in COMPATIBILITY.md.

@@ -265,3 +265,16 @@ Live-Modus aus `/run/nocta-live`, also das unveränderte System, nicht das Overl
 **Folgen:** Kein zusätzliches Image-Format; der Stick ist gleichzeitig startbares System. Der
 Live-Modus braucht Arbeitsspeicher für alle Änderungen. Der normale Eintrag bleibt Standard,
 solange das Image ein Entwicklungsimage ist.
+
+## D-028 · 2026-12-18 · angenommen · Registry als JSON-Dateien je Linux-Benutzer
+**Kontext:** W7 verlangt eine Registry für Windows-Programme (Einstellungen, Installer, Uninstall-
+Einträge). Windows speichert Hives binär; ein eigenes Binärformat brächte keinen Vorteil.
+**Entscheidung:** `nocta-pe` (advapi32) legt HKEY_CURRENT_USER und HKEY_LOCAL_MACHINE als
+`hkcu.json`/`hklm.json` unter `~/.local/share/nocta/registry` ab (`$NOCTA_PE_REGISTRY` für Tests).
+Werte bleiben Bytes wie unter Windows (Zeichenketten UTF-16LE), Namen ohne Beachtung der
+Schreibweise. HKLM ist pro Benutzer (wie die UAC-Virtualisierung), HKEY_CLASSES_ROOT zeigt auf
+HKLM\Software\Classes. Jede Änderung ersetzt die Datei sofort; geänderte Dateien werden vor
+dem nächsten Zugriff neu gelesen. HKEY_USERS/CURRENT_CONFIG gibt es nicht (klarer Fehler).
+**Folgen:** Lesbar und von Hand reparierbar; mehrere Prozesse sehen Änderungen der anderen.
+Gleichzeitiges Schreiben zweier Prozesse: der letzte gewinnt (KI-PE-010). Kein Änderungs-Abo
+(RegNotifyChangeKeyValue fehlt), keine Sicherheitsbeschreibungen, keine 32/64-Bit-Ansichten.

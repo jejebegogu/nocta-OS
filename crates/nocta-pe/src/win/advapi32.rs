@@ -1,0 +1,917 @@
+//! Registry (W7, D-028): advapi32 `Reg*` mit eigener Ablage je Linux-Benutzer.
+//!
+//! - HKEY_CURRENT_USER → `hkcu.json`, HKEY_LOCAL_MACHINE → `hklm.json` im Verzeichnis
+//!   `$NOCTA_PE_REGISTRY` bzw. `~/.local/share/nocta/registry`. HKLM ist damit pro Benutzer
+//!   (wie die UAC-Virtualisierung von Windows); Schreiben braucht keine Administratorrechte.
+//! - HKEY_CLASSES_ROOT = HKLM\Software\Classes (ohne Überlagerung durch HKCU\Software\Classes).
+//! - HKEY_USERS, HKEY_CURRENT_CONFIG und HKEY_PERFORMANCE_DATA gibt es nicht: klare Meldung,
+//!   Fehlercode ERROR_ACCESS_DENIED.
+//! - Werte liegen wie unter Windows als Bytes vor; Zeichenketten (REG_SZ/EXPAND_SZ/MULTI_SZ) als
+//!   UTF-16LE. Die A-Funktionen wandeln von/nach UTF-8 (ANSI-Codepage von Nocta, siehe kernel32).
+//! - Jede Änderung wird sofort geschrieben (Datei ersetzen); vor jedem Zugriff wird neu gelesen,
+//!   wenn eine andere Instanz die Datei geändert hat. Gleichzeitiges Schreiben zweier Prozesse:
+//!   der letzte gewinnt (KI-PE-010).
+
+#![allow(non_snake_case, clippy::too_many_arguments)]
+
+use super::ExportTable;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+const ERROR_SUCCESS: i32 = 0;
+const ERROR_FILE_NOT_FOUND: i32 = 2;
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_INVALID_HANDLE: i32 = 6;
+const ERROR_INVALID_PARAMETER: i32 = 87;
+const ERROR_MORE_DATA: i32 = 234;
+const ERROR_NO_MORE_ITEMS: i32 = 259;
+const ERROR_UNSUPPORTED_TYPE: i32 = 1630;
+const ERROR_WRITE_FAULT: i32 = 29;
+
+const REG_NONE: u32 = 0;
+const REG_SZ: u32 = 1;
+const REG_EXPAND_SZ: u32 = 2;
+const REG_BINARY: u32 = 3;
+const REG_DWORD: u32 = 4;
+const REG_MULTI_SZ: u32 = 7;
+const REG_QWORD: u32 = 11;
+
+const HKEY_CLASSES_ROOT: usize = 0x8000_0000;
+const HKEY_CURRENT_USER: usize = 0x8000_0001;
+const HKEY_LOCAL_MACHINE: usize = 0x8000_0002;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Hive {
+    User,
+    Machine,
+}
+
+#[derive(Clone, Default, Debug)]
+struct Key {
+    /// Schreibweise beim Anlegen (Pfad ohne Hive)
+    name: String,
+    /// Kleingeschriebener Name → (Schreibweise, Typ, Daten)
+    values: BTreeMap<String, (String, u32, Vec<u8>)>,
+}
+
+#[derive(Default)]
+struct Store {
+    /// Kleingeschriebener Pfad → Schlüssel; "" ist die Wurzel
+    keys: BTreeMap<String, Key>,
+    loaded: Option<SystemTime>,
+}
+
+#[derive(Default)]
+struct Reg {
+    hives: HashMap<Hive, Store>,
+    handles: HashMap<usize, (Hive, String)>,
+    next: usize,
+}
+
+static REG: Mutex<Option<Reg>> = Mutex::new(None);
+
+fn dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("NOCTA_PE_REGISTRY") {
+        return PathBuf::from(d);
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+    home.join(".local/share/nocta/registry")
+}
+
+fn file(h: Hive) -> PathBuf {
+    dir().join(match h {
+        Hive::User => "hkcu.json",
+        Hive::Machine => "hklm.json",
+    })
+}
+
+fn norm(path: &str) -> String {
+    path.split('\\').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\\")
+}
+fn lower(path: &str) -> String {
+    path.to_lowercase()
+}
+fn join(a: &str, b: &str) -> String {
+    norm(&format!("{a}\\{b}"))
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect()
+}
+
+/// Grundeinträge, die Programme oft lesen (nur beim Anlegen von hklm.json)
+fn seed(s: &mut Store) {
+    let mut set = |k: &str, n: &str, t: u32, d: Vec<u8>| {
+        ensure(s, k).values.insert(lower(n), (n.to_string(), t, d));
+    };
+    let cv = "Software\\Microsoft\\Windows\\CurrentVersion";
+    set(cv, "ProgramFilesDir", REG_SZ, utf16("C:\\Program Files"));
+    set(cv, "ProgramW6432Dir", REG_SZ, utf16("C:\\Program Files"));
+    set(cv, "CommonFilesDir", REG_SZ, utf16("C:\\Program Files\\Common Files"));
+    let nt = "Software\\Microsoft\\Windows NT\\CurrentVersion";
+    set(nt, "ProductName", REG_SZ, utf16("Nocta (Windows-kompatibel)"));
+    set(nt, "CurrentMajorVersionNumber", REG_DWORD, 10u32.to_le_bytes().to_vec());
+    set(nt, "CurrentMinorVersionNumber", REG_DWORD, 0u32.to_le_bytes().to_vec());
+    set(nt, "CurrentBuild", REG_SZ, utf16("19045"));
+    set(nt, "CurrentBuildNumber", REG_SZ, utf16("19045"));
+    ensure(s, "Software\\Classes");
+}
+
+/// Schlüssel samt Eltern anlegen
+fn ensure<'a>(s: &'a mut Store, path: &str) -> &'a mut Key {
+    let path = norm(path);
+    let mut acc = String::new();
+    s.keys.entry(String::new()).or_default();
+    for part in path.split('\\').filter(|p| !p.is_empty()) {
+        acc = join(&acc, part);
+        s.keys.entry(lower(&acc)).or_insert_with(|| Key { name: acc.clone(), values: BTreeMap::new() });
+    }
+    s.keys.get_mut(&lower(&path)).unwrap()
+}
+
+fn load(h: Hive) -> Store {
+    let mut s = Store::default();
+    let f = file(h);
+    let text = std::fs::read_to_string(&f).ok();
+    let v: Option<Value> = text.as_deref().and_then(|t| serde_json::from_str(t).ok());
+    match v.as_ref().and_then(|v| v["keys"].as_object()) {
+        Some(keys) => {
+            for (path, k) in keys {
+                let key = ensure(&mut s, path);
+                if let Some(vals) = k["values"].as_object() {
+                    for (name, val) in vals {
+                        let t = val["type"].as_u64().unwrap_or(0) as u32;
+                        let d = hex_dec(val["data"].as_str().unwrap_or(""));
+                        key.values.insert(lower(name), (name.to_string(), t, d));
+                    }
+                }
+            }
+        }
+        None => {
+            if text.is_some() {
+                eprintln!("nocta-pe: Registry-Datei {} ist beschädigt, beginne leer", f.display());
+            }
+            s.keys.entry(String::new()).or_default();
+            if h == Hive::Machine {
+                seed(&mut s);
+            }
+        }
+    }
+    s.loaded = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
+    s
+}
+
+fn hex_dec(s: &str) -> Vec<u8> {
+    (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
+}
+fn hex_enc(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn save(h: Hive, s: &mut Store) -> Result<(), i32> {
+    let mut keys = Map::new();
+    for k in s.keys.values() {
+        let mut vals = Map::new();
+        for (name, t, d) in k.values.values() {
+            vals.insert(name.clone(), json!({"type": t, "data": hex_enc(d)}));
+        }
+        keys.insert(k.name.clone(), json!({ "values": vals }));
+    }
+    let text = serde_json::to_string_pretty(&json!({ "nocta-registry": 1, "keys": keys })).unwrap();
+    let f = file(h);
+    let tmp = f.with_extension(format!("json.{}", std::process::id()));
+    let r = std::fs::create_dir_all(dir()).and_then(|_| std::fs::write(&tmp, text)).and_then(|_| std::fs::rename(&tmp, &f));
+    if let Err(e) = r {
+        eprintln!("nocta-pe: Registry {} nicht schreibbar: {e}", f.display());
+        return Err(ERROR_WRITE_FAULT);
+    }
+    s.loaded = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
+    Ok(())
+}
+
+fn with<R>(f: impl FnOnce(&mut Reg) -> R) -> R {
+    let mut g = REG.lock().unwrap();
+    let r = g.get_or_insert_with(|| Reg { next: 0x2000_0000, ..Default::default() });
+    // Von anderen Prozessen geänderte Dateien neu einlesen
+    for h in [Hive::User, Hive::Machine] {
+        let stamp = std::fs::metadata(file(h)).and_then(|m| m.modified()).ok();
+        let stale = r.hives.get(&h).is_none_or(|s| s.loaded != stamp || stamp.is_none() && s.keys.is_empty());
+        if stale {
+            r.hives.insert(h, load(h));
+        }
+    }
+    f(r)
+}
+
+/// Vordefinierte Schlüssel sind in den Headern `(HKEY)(ULONG_PTR)(LONG)0x8000000x`, also
+/// vorzeichenerweitert (0xFFFFFFFF8000000x); beide Schreibweisen annehmen
+fn predefined(hkey: usize) -> usize {
+    if hkey >> 32 == 0xFFFF_FFFF {
+        hkey & 0xFFFF_FFFF
+    } else {
+        hkey
+    }
+}
+
+/// Schlüssel-Handle (vordefiniert oder geöffnet) → (Hive, Pfad)
+fn base(r: &Reg, hkey: usize) -> Result<(Hive, String), i32> {
+    match predefined(hkey) {
+        HKEY_CLASSES_ROOT => Ok((Hive::Machine, "Software\\Classes".into())),
+        HKEY_CURRENT_USER => Ok((Hive::User, String::new())),
+        HKEY_LOCAL_MACHINE => Ok((Hive::Machine, String::new())),
+        h if h & !0xF == 0x8000_0000 => {
+            eprintln!(
+                "nocta-pe: Registry-Wurzel 0x{h:08X} (HKEY_USERS/CURRENT_CONFIG/PERFORMANCE_DATA) wird nicht unterstützt (KI-PE-010)"
+            );
+            Err(ERROR_ACCESS_DENIED)
+        }
+        h => r.handles.get(&h).cloned().ok_or(ERROR_INVALID_HANDLE),
+    }
+}
+
+fn exists(r: &Reg, h: Hive, path: &str) -> bool {
+    r.hives[&h].keys.contains_key(&lower(&norm(path)))
+}
+
+fn new_handle(r: &mut Reg, h: Hive, path: String) -> usize {
+    let n = r.next;
+    r.next += 4;
+    r.handles.insert(n, (h, path));
+    n
+}
+
+/// Direkte Unterschlüssel (Schreibweise), sortiert
+fn children(r: &Reg, h: Hive, path: &str) -> Vec<String> {
+    let p = lower(&norm(path));
+    let prefix = if p.is_empty() { String::new() } else { format!("{p}\\") };
+    r.hives[&h]
+        .keys
+        .iter()
+        .filter(|(k, _)| !k.is_empty() && k.starts_with(&prefix) && !k[prefix.len()..].contains('\\'))
+        .map(|(_, v)| v.name.rsplit('\\').next().unwrap_or("").to_string())
+        .collect()
+}
+
+// ---- Zeichenketten ------------------------------------------------------------------------
+
+unsafe fn arg_w(p: *const u16) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p)))
+}
+unsafe fn arg_a(p: *const u8) -> String {
+    String::from_utf8_lossy(super::cstr_bytes(p)).into_owned()
+}
+
+fn is_str(t: u32) -> bool {
+    matches!(t, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ)
+}
+
+/// UTF-16LE-Daten → UTF-8-Daten (A-Funktionen), Nullzeichen bleiben erhalten
+fn to_ansi(d: &[u8]) -> Vec<u8> {
+    let w: Vec<u16> = d.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&w).into_bytes()
+}
+fn from_ansi(d: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(d).encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+/// %VAR% aus der Umgebung einsetzen (REG_EXPAND_SZ in RegGetValue)
+fn expand(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(a) = rest.find('%') {
+        out.push_str(&rest[..a]);
+        let after = &rest[a + 1..];
+        match after.find('%') {
+            Some(b) => {
+                let name = &after[..b];
+                match std::env::var(name).ok().or_else(|| std::env::vars().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v)) {
+                    Some(v) => out.push_str(&v),
+                    None => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[b + 1..];
+            }
+            None => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+// ---- Kern (gemeinsam für A und W) -------------------------------------------------------------
+
+fn open(hkey: usize, sub: &str, create: bool) -> Result<(usize, bool), i32> {
+    with(|r| {
+        let (h, p) = base(r, hkey)?;
+        let path = join(&p, sub);
+        let existed = exists(r, h, &path);
+        if !existed {
+            if !create {
+                return Err(ERROR_FILE_NOT_FOUND);
+            }
+            let s = r.hives.get_mut(&h).unwrap();
+            ensure(s, &path);
+            save(h, s)?;
+        }
+        Ok((new_handle(r, h, path), !existed))
+    })
+}
+
+fn query(hkey: usize, sub: &str, name: &str) -> Result<(u32, Vec<u8>), i32> {
+    with(|r| {
+        let (h, p) = base(r, hkey)?;
+        let path = lower(&join(&p, sub));
+        let k = r.hives[&h].keys.get(&path).ok_or(ERROR_FILE_NOT_FOUND)?;
+        k.values.get(&lower(name)).map(|(_, t, d)| (*t, d.clone())).ok_or(ERROR_FILE_NOT_FOUND)
+    })
+}
+
+fn set(hkey: usize, sub: &str, name: &str, t: u32, d: Vec<u8>) -> i32 {
+    with(|r| {
+        let (h, p) = match base(r, hkey) {
+            Ok(b) => b,
+            Err(e) => return e,
+        };
+        let path = join(&p, sub);
+        if sub.is_empty() && !exists(r, h, &path) {
+            return ERROR_FILE_NOT_FOUND; // Schlüssel wurde inzwischen gelöscht
+        }
+        let s = r.hives.get_mut(&h).unwrap();
+        ensure(s, &path).values.insert(lower(name), (name.to_string(), t, d));
+        match save(h, s) {
+            Ok(()) => ERROR_SUCCESS,
+            Err(e) => e,
+        }
+    })
+}
+
+/// Daten in den Puffer des Programms (Größe in Bytes); data = NULL → nur Größe
+unsafe fn out_data(d: &[u8], data: *mut u8, cb: *mut u32) -> i32 {
+    if cb.is_null() {
+        return if data.is_null() { ERROR_SUCCESS } else { ERROR_INVALID_PARAMETER };
+    }
+    let have = *cb as usize;
+    *cb = d.len() as u32;
+    if data.is_null() {
+        return ERROR_SUCCESS;
+    }
+    if have < d.len() {
+        return ERROR_MORE_DATA;
+    }
+    std::ptr::copy_nonoverlapping(d.as_ptr(), data, d.len());
+    ERROR_SUCCESS
+}
+
+/// Name in den Puffer (cch in Zeichen ohne Null; zu klein → ERROR_MORE_DATA)
+unsafe fn out_name(name: &str, buf: usize, cch: *mut u32, wide: bool) -> i32 {
+    if cch.is_null() || buf == 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
+    let have = *cch as usize;
+    if wide {
+        let w: Vec<u16> = name.encode_utf16().collect();
+        if w.len() + 1 > have {
+            return ERROR_MORE_DATA;
+        }
+        std::ptr::copy_nonoverlapping(w.as_ptr(), buf as *mut u16, w.len());
+        *(buf as *mut u16).add(w.len()) = 0;
+        *cch = w.len() as u32;
+    } else {
+        let b = name.as_bytes();
+        if b.len() + 1 > have {
+            return ERROR_MORE_DATA;
+        }
+        std::ptr::copy_nonoverlapping(b.as_ptr(), buf as *mut u8, b.len());
+        *(buf as *mut u8).add(b.len()) = 0;
+        *cch = b.len() as u32;
+    }
+    ERROR_SUCCESS
+}
+
+unsafe fn put<T>(p: *mut T, v: T) {
+    if !p.is_null() {
+        *p = v;
+    }
+}
+
+fn delete_key(hkey: usize, sub: &str, tree: bool) -> i32 {
+    with(|r| {
+        let (h, p) = match base(r, hkey) {
+            Ok(b) => b,
+            Err(e) => return e,
+        };
+        let path = join(&p, sub);
+        let lp = lower(&path);
+        if !exists(r, h, &path) {
+            return ERROR_FILE_NOT_FOUND;
+        }
+        let has_kids = !children(r, h, &path).is_empty();
+        let s = r.hives.get_mut(&h).unwrap();
+        if tree {
+            if lp.is_empty() {
+                s.keys.retain(|k, _| k.is_empty());
+            } else {
+                let prefix = format!("{lp}\\");
+                s.keys.retain(|k, _| !k.starts_with(&prefix));
+            }
+            if sub.is_empty() {
+                // RegDeleteTree(hKey, NULL): Inhalt löschen, Schlüssel bleibt
+                if let Some(k) = s.keys.get_mut(&lp) {
+                    k.values.clear();
+                }
+            } else {
+                s.keys.remove(&lp);
+            }
+        } else {
+            if has_kids {
+                return ERROR_ACCESS_DENIED;
+            }
+            if lp.is_empty() || sub.is_empty() {
+                return ERROR_ACCESS_DENIED;
+            }
+            s.keys.remove(&lp);
+        }
+        match save(h, s) {
+            Ok(()) => ERROR_SUCCESS,
+            Err(e) => e,
+        }
+    })
+}
+
+fn delete_value(hkey: usize, name: &str) -> i32 {
+    with(|r| {
+        let (h, p) = match base(r, hkey) {
+            Ok(b) => b,
+            Err(e) => return e,
+        };
+        let s = r.hives.get_mut(&h).unwrap();
+        let Some(k) = s.keys.get_mut(&lower(&p)) else { return ERROR_FILE_NOT_FOUND };
+        if k.values.remove(&lower(name)).is_none() {
+            return ERROR_FILE_NOT_FOUND;
+        }
+        match save(h, s) {
+            Ok(()) => ERROR_SUCCESS,
+            Err(e) => e,
+        }
+    })
+}
+
+/// Werte eines Schlüssels in fester Reihenfolge (nach Namen)
+fn values_of(hkey: usize) -> Result<Vec<(String, u32, Vec<u8>)>, i32> {
+    with(|r| {
+        let (h, p) = base(r, hkey)?;
+        let k = r.hives[&h].keys.get(&lower(&p)).ok_or(ERROR_FILE_NOT_FOUND)?;
+        Ok(k.values.values().cloned().collect())
+    })
+}
+fn subkeys_of(hkey: usize) -> Result<Vec<String>, i32> {
+    with(|r| {
+        let (h, p) = base(r, hkey)?;
+        if !exists(r, h, &p) {
+            return Err(ERROR_FILE_NOT_FOUND);
+        }
+        Ok(children(r, h, &p))
+    })
+}
+
+// ---- API: Schlüssel ----------------------------------------------------------------------------
+
+unsafe fn open_api(hkey: usize, sub: String, out: *mut usize, create: bool, disp: *mut u32) -> i32 {
+    if out.is_null() {
+        return ERROR_INVALID_PARAMETER;
+    }
+    match open(hkey, &sub, create) {
+        Ok((h, created)) => {
+            *out = h;
+            put(disp, if created { 1 } else { 2 }); // REG_CREATED_NEW_KEY / REG_OPENED_EXISTING_KEY
+            ERROR_SUCCESS
+        }
+        Err(e) => e,
+    }
+}
+
+unsafe extern "win64" fn RegOpenKeyExW(hkey: usize, sub: *const u16, _opt: u32, _sam: u32, out: *mut usize) -> i32 {
+    open_api(hkey, arg_w(sub), out, false, std::ptr::null_mut())
+}
+unsafe extern "win64" fn RegOpenKeyExA(hkey: usize, sub: *const u8, _opt: u32, _sam: u32, out: *mut usize) -> i32 {
+    open_api(hkey, arg_a(sub), out, false, std::ptr::null_mut())
+}
+unsafe extern "win64" fn RegOpenKeyW(hkey: usize, sub: *const u16, out: *mut usize) -> i32 {
+    open_api(hkey, arg_w(sub), out, false, std::ptr::null_mut())
+}
+unsafe extern "win64" fn RegOpenKeyA(hkey: usize, sub: *const u8, out: *mut usize) -> i32 {
+    open_api(hkey, arg_a(sub), out, false, std::ptr::null_mut())
+}
+unsafe extern "win64" fn RegCreateKeyExW(
+    hkey: usize,
+    sub: *const u16,
+    _res: u32,
+    _class: *const u16,
+    _opt: u32,
+    _sam: u32,
+    _sec: usize,
+    out: *mut usize,
+    disp: *mut u32,
+) -> i32 {
+    open_api(hkey, arg_w(sub), out, true, disp)
+}
+unsafe extern "win64" fn RegCreateKeyExA(
+    hkey: usize,
+    sub: *const u8,
+    _res: u32,
+    _class: *const u8,
+    _opt: u32,
+    _sam: u32,
+    _sec: usize,
+    out: *mut usize,
+    disp: *mut u32,
+) -> i32 {
+    open_api(hkey, arg_a(sub), out, true, disp)
+}
+unsafe extern "win64" fn RegCreateKeyW(hkey: usize, sub: *const u16, out: *mut usize) -> i32 {
+    open_api(hkey, arg_w(sub), out, true, std::ptr::null_mut())
+}
+unsafe extern "win64" fn RegCreateKeyA(hkey: usize, sub: *const u8, out: *mut usize) -> i32 {
+    open_api(hkey, arg_a(sub), out, true, std::ptr::null_mut())
+}
+
+extern "win64" fn RegCloseKey(hkey: usize) -> i32 {
+    if predefined(hkey) & !0xF == 0x8000_0000 {
+        return ERROR_SUCCESS;
+    }
+    with(|r| if r.handles.remove(&hkey).is_some() { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE })
+}
+
+/// Änderungen stehen sofort in der Datei
+extern "win64" fn RegFlushKey(hkey: usize) -> i32 {
+    with(|r| base(r, hkey).map_or_else(|e| e, |_| ERROR_SUCCESS))
+}
+
+unsafe extern "win64" fn RegDeleteKeyW(hkey: usize, sub: *const u16) -> i32 {
+    delete_key(hkey, &arg_w(sub), false)
+}
+unsafe extern "win64" fn RegDeleteKeyA(hkey: usize, sub: *const u8) -> i32 {
+    delete_key(hkey, &arg_a(sub), false)
+}
+unsafe extern "win64" fn RegDeleteKeyExW(hkey: usize, sub: *const u16, _sam: u32, _res: u32) -> i32 {
+    delete_key(hkey, &arg_w(sub), false)
+}
+unsafe extern "win64" fn RegDeleteKeyExA(hkey: usize, sub: *const u8, _sam: u32, _res: u32) -> i32 {
+    delete_key(hkey, &arg_a(sub), false)
+}
+unsafe extern "win64" fn RegDeleteTreeW(hkey: usize, sub: *const u16) -> i32 {
+    delete_key(hkey, &arg_w(sub), true)
+}
+unsafe extern "win64" fn RegDeleteTreeA(hkey: usize, sub: *const u8) -> i32 {
+    delete_key(hkey, &arg_a(sub), true)
+}
+
+// ---- API: Werte ---------------------------------------------------------------------------------
+
+unsafe fn query_api(hkey: usize, name: String, typ: *mut u32, data: *mut u8, cb: *mut u32, wide: bool) -> i32 {
+    match query(hkey, "", &name) {
+        Ok((t, d)) => {
+            put(typ, t);
+            let d = if !wide && is_str(t) { to_ansi(&d) } else { d };
+            out_data(&d, data, cb)
+        }
+        Err(e) => e,
+    }
+}
+unsafe extern "win64" fn RegQueryValueExW(hkey: usize, name: *const u16, _res: usize, typ: *mut u32, data: *mut u8, cb: *mut u32) -> i32 {
+    query_api(hkey, arg_w(name), typ, data, cb, true)
+}
+unsafe extern "win64" fn RegQueryValueExA(hkey: usize, name: *const u8, _res: usize, typ: *mut u32, data: *mut u8, cb: *mut u32) -> i32 {
+    query_api(hkey, arg_a(name), typ, data, cb, false)
+}
+
+unsafe fn set_api(hkey: usize, sub: String, name: String, t: u32, data: *const u8, cb: u32, wide: bool) -> i32 {
+    if data.is_null() && cb != 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
+    let d = if data.is_null() { Vec::new() } else { std::slice::from_raw_parts(data, cb as usize).to_vec() };
+    let d = if !wide && is_str(t) { from_ansi(&d) } else { d };
+    set(hkey, &sub, &name, t, d)
+}
+unsafe extern "win64" fn RegSetValueExW(hkey: usize, name: *const u16, _res: u32, t: u32, data: *const u8, cb: u32) -> i32 {
+    set_api(hkey, String::new(), arg_w(name), t, data, cb, true)
+}
+unsafe extern "win64" fn RegSetValueExA(hkey: usize, name: *const u8, _res: u32, t: u32, data: *const u8, cb: u32) -> i32 {
+    set_api(hkey, String::new(), arg_a(name), t, data, cb, false)
+}
+unsafe extern "win64" fn RegSetKeyValueW(hkey: usize, sub: *const u16, name: *const u16, t: u32, data: *const u8, cb: u32) -> i32 {
+    set_api(hkey, arg_w(sub), arg_w(name), t, data, cb, true)
+}
+unsafe extern "win64" fn RegSetKeyValueA(hkey: usize, sub: *const u8, name: *const u8, t: u32, data: *const u8, cb: u32) -> i32 {
+    set_api(hkey, arg_a(sub), arg_a(name), t, data, cb, false)
+}
+
+unsafe extern "win64" fn RegDeleteValueW(hkey: usize, name: *const u16) -> i32 {
+    delete_value(hkey, &arg_w(name))
+}
+unsafe extern "win64" fn RegDeleteValueA(hkey: usize, name: *const u8) -> i32 {
+    delete_value(hkey, &arg_a(name))
+}
+
+/// RegGetValue: Typfilter (RRF_RT_*), REG_EXPAND_SZ wird ersetzt (außer RRF_NOEXPAND)
+unsafe fn get_value(hkey: usize, sub: String, name: String, flags: u32, typ: *mut u32, data: *mut u8, cb: *mut u32, wide: bool) -> i32 {
+    const RRF_NOEXPAND: u32 = 0x1000_0000;
+    const RRF_ZEROONFAILURE: u32 = 0x2000_0000;
+    let (mut t, mut d) = match query(hkey, &sub, &name) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if t == REG_EXPAND_SZ && flags & RRF_NOEXPAND == 0 {
+        let w: Vec<u16> = d.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        d = utf16(&expand(&String::from_utf16_lossy(&w)));
+        t = REG_SZ;
+    }
+    // RRF_RT_REG_NONE 1, _SZ 2, _EXPAND_SZ 4, _BINARY 8, _DWORD 0x10, _MULTI_SZ 0x20, _QWORD 0x40
+    let bit = match t {
+        REG_NONE => 1,
+        REG_SZ => 2,
+        REG_EXPAND_SZ => 4,
+        REG_BINARY => 8,
+        REG_DWORD => 0x10,
+        REG_MULTI_SZ => 0x20,
+        REG_QWORD => 0x40,
+        _ => 0,
+    };
+    if flags & 0xFFFF != 0xFFFF && flags & bit == 0 {
+        return ERROR_UNSUPPORTED_TYPE;
+    }
+    put(typ, t);
+    let d = if !wide && is_str(t) { to_ansi(&d) } else { d };
+    let r = out_data(&d, data, cb);
+    if r == ERROR_MORE_DATA && flags & RRF_ZEROONFAILURE != 0 && !data.is_null() && !cb.is_null() {
+        std::ptr::write_bytes(data, 0, d.len().min(*cb as usize));
+    }
+    r
+}
+unsafe extern "win64" fn RegGetValueW(
+    hkey: usize,
+    sub: *const u16,
+    name: *const u16,
+    flags: u32,
+    typ: *mut u32,
+    data: *mut u8,
+    cb: *mut u32,
+) -> i32 {
+    get_value(hkey, arg_w(sub), arg_w(name), flags, typ, data, cb, true)
+}
+unsafe extern "win64" fn RegGetValueA(
+    hkey: usize,
+    sub: *const u8,
+    name: *const u8,
+    flags: u32,
+    typ: *mut u32,
+    data: *mut u8,
+    cb: *mut u32,
+) -> i32 {
+    get_value(hkey, arg_a(sub), arg_a(name), flags, typ, data, cb, false)
+}
+
+// ---- API: Aufzählen und Auskunft ------------------------------------------------------------------
+
+unsafe fn enum_key(hkey: usize, idx: u32, name: usize, cch: *mut u32, last_write: *mut u64, wide: bool) -> i32 {
+    let kids = match subkeys_of(hkey) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    let Some(n) = kids.get(idx as usize) else { return ERROR_NO_MORE_ITEMS };
+    put(last_write, 0);
+    out_name(n, name, cch, wide)
+}
+unsafe extern "win64" fn RegEnumKeyExW(
+    hkey: usize,
+    idx: u32,
+    name: *mut u16,
+    cch: *mut u32,
+    _res: usize,
+    class: *mut u16,
+    cch_class: *mut u32,
+    lw: *mut u64,
+) -> i32 {
+    if !class.is_null() && !cch_class.is_null() && *cch_class > 0 {
+        *class = 0;
+        *cch_class = 0;
+    }
+    enum_key(hkey, idx, name as usize, cch, lw, true)
+}
+unsafe extern "win64" fn RegEnumKeyExA(
+    hkey: usize,
+    idx: u32,
+    name: *mut u8,
+    cch: *mut u32,
+    _res: usize,
+    class: *mut u8,
+    cch_class: *mut u32,
+    lw: *mut u64,
+) -> i32 {
+    if !class.is_null() && !cch_class.is_null() && *cch_class > 0 {
+        *class = 0;
+        *cch_class = 0;
+    }
+    enum_key(hkey, idx, name as usize, cch, lw, false)
+}
+unsafe extern "win64" fn RegEnumKeyW(hkey: usize, idx: u32, name: *mut u16, cch: u32) -> i32 {
+    let mut c = cch;
+    enum_key(hkey, idx, name as usize, &mut c, std::ptr::null_mut(), true)
+}
+unsafe extern "win64" fn RegEnumKeyA(hkey: usize, idx: u32, name: *mut u8, cch: u32) -> i32 {
+    let mut c = cch;
+    enum_key(hkey, idx, name as usize, &mut c, std::ptr::null_mut(), false)
+}
+
+unsafe fn enum_value(hkey: usize, idx: u32, name: usize, cch: *mut u32, typ: *mut u32, data: *mut u8, cb: *mut u32, wide: bool) -> i32 {
+    let vals = match values_of(hkey) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let Some((n, t, d)) = vals.get(idx as usize) else { return ERROR_NO_MORE_ITEMS };
+    let r = out_name(n, name, cch, wide);
+    if r != ERROR_SUCCESS {
+        return r;
+    }
+    put(typ, *t);
+    let d = if !wide && is_str(*t) { to_ansi(d) } else { d.clone() };
+    out_data(&d, data, cb)
+}
+unsafe extern "win64" fn RegEnumValueW(
+    hkey: usize,
+    idx: u32,
+    name: *mut u16,
+    cch: *mut u32,
+    _res: usize,
+    typ: *mut u32,
+    data: *mut u8,
+    cb: *mut u32,
+) -> i32 {
+    enum_value(hkey, idx, name as usize, cch, typ, data, cb, true)
+}
+unsafe extern "win64" fn RegEnumValueA(
+    hkey: usize,
+    idx: u32,
+    name: *mut u8,
+    cch: *mut u32,
+    _res: usize,
+    typ: *mut u32,
+    data: *mut u8,
+    cb: *mut u32,
+) -> i32 {
+    enum_value(hkey, idx, name as usize, cch, typ, data, cb, false)
+}
+
+unsafe fn query_info(
+    hkey: usize,
+    subkeys: *mut u32,
+    max_sub: *mut u32,
+    values: *mut u32,
+    max_name: *mut u32,
+    max_data: *mut u32,
+    last_write: *mut u64,
+    wide: bool,
+) -> i32 {
+    let kids = match subkeys_of(hkey) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    let vals = match values_of(hkey) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let len = |s: &str| if wide { s.encode_utf16().count() } else { s.len() } as u32;
+    put(subkeys, kids.len() as u32);
+    put(max_sub, kids.iter().map(|k| len(k)).max().unwrap_or(0));
+    put(values, vals.len() as u32);
+    put(max_name, vals.iter().map(|v| len(&v.0)).max().unwrap_or(0));
+    put(max_data, vals.iter().map(|(_, t, d)| if !wide && is_str(*t) { to_ansi(d).len() } else { d.len() } as u32).max().unwrap_or(0));
+    put(last_write, 0);
+    ERROR_SUCCESS
+}
+unsafe extern "win64" fn RegQueryInfoKeyW(
+    hkey: usize,
+    class: *mut u16,
+    cch_class: *mut u32,
+    _res: usize,
+    subkeys: *mut u32,
+    max_sub: *mut u32,
+    max_class: *mut u32,
+    values: *mut u32,
+    max_name: *mut u32,
+    max_data: *mut u32,
+    sec: *mut u32,
+    lw: *mut u64,
+) -> i32 {
+    if !class.is_null() && !cch_class.is_null() && *cch_class > 0 {
+        *class = 0;
+    }
+    put(cch_class, 0);
+    put(max_class, 0);
+    put(sec, 0);
+    query_info(hkey, subkeys, max_sub, values, max_name, max_data, lw, true)
+}
+unsafe extern "win64" fn RegQueryInfoKeyA(
+    hkey: usize,
+    class: *mut u8,
+    cch_class: *mut u32,
+    _res: usize,
+    subkeys: *mut u32,
+    max_sub: *mut u32,
+    max_class: *mut u32,
+    values: *mut u32,
+    max_name: *mut u32,
+    max_data: *mut u32,
+    sec: *mut u32,
+    lw: *mut u64,
+) -> i32 {
+    if !class.is_null() && !cch_class.is_null() && *cch_class > 0 {
+        *class = 0;
+    }
+    put(cch_class, 0);
+    put(max_class, 0);
+    put(sec, 0);
+    query_info(hkey, subkeys, max_sub, values, max_name, max_data, lw, false)
+}
+
+pub fn exports() -> ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        RegOpenKeyExW,
+        RegOpenKeyExA,
+        RegOpenKeyW,
+        RegOpenKeyA,
+        RegCreateKeyExW,
+        RegCreateKeyExA,
+        RegCreateKeyW,
+        RegCreateKeyA,
+        RegCloseKey,
+        RegFlushKey,
+        RegDeleteKeyW,
+        RegDeleteKeyA,
+        RegDeleteKeyExW,
+        RegDeleteKeyExA,
+        RegDeleteTreeW,
+        RegDeleteTreeA,
+        RegQueryValueExW,
+        RegQueryValueExA,
+        RegSetValueExW,
+        RegSetValueExA,
+        RegSetKeyValueW,
+        RegSetKeyValueA,
+        RegDeleteValueW,
+        RegDeleteValueA,
+        RegGetValueW,
+        RegGetValueA,
+        RegEnumKeyExW,
+        RegEnumKeyExA,
+        RegEnumKeyW,
+        RegEnumKeyA,
+        RegEnumValueW,
+        RegEnumValueA,
+        RegQueryInfoKeyW,
+        RegQueryInfoKeyA,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_and_strings() {
+        assert_eq!(norm("\\Software\\\\Foo\\"), "Software\\Foo");
+        assert_eq!(join("", "A\\B"), "A\\B");
+        assert_eq!(to_ansi(&utf16("Grüße")), "Grüße\0".as_bytes());
+        assert_eq!(from_ansi("ä\0".as_bytes()), utf16("ä"));
+        std::env::set_var("NOCTA_REG_TEST_VAR", "X");
+        assert_eq!(expand("a%NOCTA_REG_TEST_VAR%b%NOPE_UNSET%c%"), "aXb%NOPE_UNSET%c%");
+        assert_eq!(hex_dec(&hex_enc(&[0, 1, 0xAB])), vec![0, 1, 0xAB]);
+    }
+
+    #[test]
+    fn tree_ops() {
+        let mut s = Store::default();
+        ensure(&mut s, "Software\\Nocta\\Sub");
+        assert!(s.keys.contains_key("software"));
+        assert!(s.keys.contains_key("software\\nocta\\sub"));
+        assert_eq!(s.keys["software\\nocta"].name, "Software\\Nocta");
+        let mut m = Store::default();
+        seed(&mut m);
+        assert!(m.keys.contains_key("software\\microsoft\\windows nt\\currentversion"));
+    }
+}

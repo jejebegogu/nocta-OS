@@ -1038,3 +1038,48 @@ fn win32_scrollbars() {
     wait_line(&rx, &mut seen, "quit 6");
     assert_eq!(prog.0.wait().unwrap().code(), Some(6));
 }
+
+#[test]
+fn registry_persists_between_runs() {
+    let Some(exe) = build("registry", "registry", &[]) else {
+        return;
+    };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("registry-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    let run_reg = |mode: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .arg(&exe)
+            .arg(mode)
+            .env("NOCTA_PE_REGISTRY", &dir)
+            .env("NOCTA_REG_HOME", "C:\\Benutzer\\lina")
+            .output()
+            .unwrap();
+        let so = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{mode}: {so}\n{}", String::from_utf8_lossy(&out.stderr));
+        so
+    };
+    // Erster Prozess schreibt, zweiter liest (Ablage auf der Platte), dritter räumt auf
+    let w = run_reg("write");
+    assert_eq!(w, "disp 1\ndisp 2\ngeschrieben\n");
+    assert!(dir.join("hkcu.json").exists());
+    let r = run_reg("read");
+    let want = [
+        "zahl 0 4 42 4",
+        "qword 1122334455667788",
+        "text 0 32 234 Grüße aus Nocta",
+        "textA Grüße aus Nocta 18",
+        "pfad 0 1 C:\\Benutzer\\lina\\daten",
+        "falscher typ 1630",
+        "liste eins|zwei 22",
+        "bin 3 0102ff",
+        "info 2 6 5",
+        "keys Unter1 Unter2",
+        "values Bin:3 Gross:11 Liste:7 Pfad:2 Text:1 Zahl:4",
+        "fehlt 2",
+        "programfiles C:\\Program Files",
+    ];
+    let got: Vec<&str> = r.lines().collect();
+    assert_eq!(got, want, "{r}");
+    let c = run_reg("clean");
+    assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 5\n");
+}

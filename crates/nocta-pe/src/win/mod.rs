@@ -8,6 +8,7 @@
 //! **nicht** still mit Erfolg beantwortet. Fehlende Importe werden beim Laden mit einem Stub
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
+pub mod advapi32;
 pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
@@ -74,6 +75,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),
+        "advapi32" | "api-ms-win-core-registry-l1-1-0" => Some(advapi32::exports()),
         "vcruntime140" | "vcruntime140_1" => Some(ucrt::vcruntime_exports()),
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,
