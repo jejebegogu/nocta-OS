@@ -183,6 +183,19 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
         let code = rd(rec, 0);
         if debug() {
             eprintln!("nocta-pe/seh32: Ausnahme {code:08X} bei {:08X}", rd(rec, 12));
+            if code & 0xFFFF_0000 == 0xC06D_0000 && rd(rec, 16) >= 1 {
+                // Verzögertes Laden gescheitert: DelayLoadInfo {cb, pidd, ppfn, szDll, {byName, szProc}}
+                let info = rd(rec, 20) as usize;
+                let dll = super::cstr_bytes(rd(info, 12) as usize as *const u8);
+                let by_name = rd(info, 16) != 0;
+                let p = rd(info, 20);
+                let what = if by_name {
+                    String::from_utf8_lossy(super::cstr_bytes(p as usize as *const u8)).into_owned()
+                } else {
+                    format!("#{p}")
+                };
+                eprintln!("nocta-pe/seh32: verzögertes Laden: {}!{what}", String::from_utf8_lossy(dll));
+            }
         }
         // 1. Vektor-Handler (EXCEPTION_POINTERS)
         let ptrs = [rec as u32, ctx as u32];

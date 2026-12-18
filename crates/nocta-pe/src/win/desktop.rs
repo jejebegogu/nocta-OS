@@ -1,0 +1,438 @@
+//! Schnittstellen zur Windows-Oberfläche, die es in Nocta so nicht gibt: Visual Styles
+//! (uxtheme), Desktop Window Manager (dwmapi), DPI-Skalierung (shcore und user32 *ForDpi),
+//! Eingabemethoden (imm32) und Gesten. Programme fragen sie ab und schalten bei „nicht aktiv“
+//! auf die klassische Darstellung um. Gepuffertes Zeichnen (BufferedPaint) ist echt umgesetzt.
+//!
+//! Quelle: Microsoft-Dokumentation der jeweiligen Funktionen.
+//! Grundsatz: Nichts meldet Erfolg für eine Wirkung, die nicht eintritt. „Themen aus“, „DWM-
+//! Komposition aus“, 96 dpi und „kein IME“ sind die ehrlichen Antworten (KI-PE-015).
+
+#![allow(non_snake_case)]
+
+use super::gdi32::api as g;
+use super::kernel32::{Bool, FALSE, TRUE};
+use crate::{teb, wow};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+type HResult = u32;
+const S_OK: HResult = 0;
+const E_INVALIDARG: HResult = 0x8007_0057;
+const E_HANDLE: HResult = 0x8007_0006;
+const DWM_E_COMPOSITIONDISABLED: HResult = 0x8026_3001;
+
+// ---- uxtheme -------------------------------------------------------------------------------
+
+extern "win64" fn IsThemeActive() -> Bool {
+    FALSE
+}
+extern "win64" fn IsAppThemed() -> Bool {
+    FALSE
+}
+extern "win64" fn IsCompositionActive() -> Bool {
+    FALSE
+}
+extern "win64" fn GetThemeAppProperties() -> u32 {
+    0
+}
+extern "win64" fn SetThemeAppProperties(_f: u32) {}
+/// Ohne aktives Thema gibt es keine Themendaten (NULL, wie unter Windows im klassischen Modus)
+extern "win64" fn OpenThemeData(_hwnd: usize, _classes: usize) -> usize {
+    teb::set_last_error(0x8007_0490); // E_PROP_ID_UNSUPPORTED (ERROR_NOT_FOUND)
+    0
+}
+extern "win64" fn OpenThemeDataEx(hwnd: usize, classes: usize, _flags: u32) -> usize {
+    OpenThemeData(hwnd, classes)
+}
+extern "win64" fn OpenThemeDataForDpi(hwnd: usize, classes: usize, _dpi: u32) -> usize {
+    OpenThemeData(hwnd, classes)
+}
+extern "win64" fn CloseThemeData(h: usize) -> HResult {
+    if h == 0 {
+        E_HANDLE
+    } else {
+        S_OK
+    }
+}
+extern "win64" fn GetWindowTheme(_hwnd: usize) -> usize {
+    0
+}
+extern "win64" fn SetWindowTheme(_hwnd: usize, _app: usize, _ids: usize) -> HResult {
+    S_OK // ohne Thema hat die Auswahl keine Wirkung: Windows meldet im klassischen Modus ebenso S_OK
+}
+extern "win64" fn EnableThemeDialogTexture(_hwnd: usize, _flags: u32) -> HResult {
+    S_OK
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn DrawThemeTextEx(
+    _t: usize,
+    _hdc: usize,
+    _p: i32,
+    _s: i32,
+    _text: usize,
+    _n: i32,
+    _f: u32,
+    _r: usize,
+    _o: usize,
+) -> HResult {
+    E_HANDLE
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn DrawThemeBackground(_t: usize, _hdc: usize, _p: i32, _s: i32, _r: usize, _clip: usize) -> HResult {
+    E_HANDLE
+}
+
+// Gepuffertes Zeichnen: eigener Speicher-DC in Größe des Ziels (gleiche Koordinaten), beim Ende
+// wird das Rechteck ins Ziel kopiert.
+struct Buffer {
+    target: usize,
+    rect: [i32; 4],
+    dc: usize,
+    bitmap: usize,
+    old: usize,
+}
+static BUFFERS: Mutex<Option<(usize, HashMap<usize, Buffer>)>> = Mutex::new(None);
+
+extern "win64" fn BufferedPaintInit() -> HResult {
+    S_OK
+}
+extern "win64" fn BufferedPaintUnInit() -> HResult {
+    S_OK
+}
+
+unsafe extern "win64" fn BeginBufferedPaint(target: usize, rc: *const i32, _format: u32, _params: usize, out_dc: *mut u8) -> usize {
+    if rc.is_null() || out_dc.is_null() {
+        return 0;
+    }
+    let r = [*rc, *rc.add(1), *rc.add(2), *rc.add(3)];
+    let (w, h) = (r[2].max(1), r[3].max(1));
+    if r[2] <= r[0] || r[3] <= r[1] {
+        return 0;
+    }
+    let dc = g::memory_dc();
+    let bitmap = g::bitmap_from_pixels(w, h, vec![0; (w * h) as usize]);
+    let old = g::select(dc, bitmap);
+    // Inhalt des Ziels übernehmen, damit nicht gezeichnete Teile erhalten bleiben
+    g::blit(dc, r[0], r[1], r[2] - r[0], r[3] - r[1], target, r[0], r[1]);
+    wow::put_ptr(out_dc, dc);
+    let mut b = BUFFERS.lock().unwrap();
+    let t = b.get_or_insert_with(|| (0x5300_0000, HashMap::new()));
+    t.0 += 4;
+    t.1.insert(t.0, Buffer { target, rect: r, dc, bitmap, old });
+    t.0
+}
+
+extern "win64" fn EndBufferedPaint(h: usize, update: Bool) -> HResult {
+    let Some(b) = BUFFERS.lock().unwrap().as_mut().and_then(|t| t.1.remove(&h)) else { return E_HANDLE };
+    if update != 0 {
+        let r = b.rect;
+        g::blit(b.target, r[0], r[1], r[2] - r[0], r[3] - r[1], b.dc, r[0], r[1]);
+    }
+    g::select(b.dc, b.old);
+    g::delete_dc(b.dc);
+    super::gdi32::delete_object(b.bitmap);
+    S_OK
+}
+
+/// BufferedPaintSetAlpha: Alpha im Rechteck (NULL = ganzer Puffer) setzen. Unsere Bitmaps sind
+/// beim Kopieren ins Ziel deckend; das Setzen hat für die Ausgabe keine sichtbare Wirkung.
+extern "win64" fn BufferedPaintSetAlpha(h: usize, _rc: usize, _alpha: u8) -> HResult {
+    if BUFFERS.lock().unwrap().as_ref().is_some_and(|t| t.1.contains_key(&h)) {
+        S_OK
+    } else {
+        E_HANDLE
+    }
+}
+extern "win64" fn BufferedPaintClear(h: usize, _rc: usize) -> HResult {
+    BufferedPaintSetAlpha(h, 0, 0)
+}
+unsafe extern "win64" fn GetBufferedPaintTargetDC(h: usize) -> usize {
+    BUFFERS.lock().unwrap().as_ref().and_then(|t| t.1.get(&h).map(|b| b.target)).unwrap_or(0)
+}
+/// Animationen beim Zustandswechsel: keine (die Steuerelemente zeichnen den Endzustand direkt)
+extern "win64" fn BufferedPaintRenderAnimation(_hwnd: usize, _hdc: usize) -> Bool {
+    FALSE
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn BeginBufferedAnimation(
+    _hwnd: usize,
+    _hdc: usize,
+    _rc: usize,
+    _f: u32,
+    _pp: usize,
+    _ap: usize,
+    from: *mut u8,
+    to: *mut u8,
+) -> usize {
+    if !from.is_null() {
+        wow::put_ptr(from, 0);
+    }
+    if !to.is_null() {
+        wow::put_ptr(to, 0);
+    }
+    0
+}
+extern "win64" fn EndBufferedAnimation(_h: usize, _update: Bool) -> HResult {
+    S_OK
+}
+extern "win64" fn BufferedPaintStopAllAnimations(_hwnd: usize) -> HResult {
+    S_OK
+}
+
+pub fn uxtheme_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        IsThemeActive,
+        IsAppThemed,
+        IsCompositionActive,
+        GetThemeAppProperties,
+        SetThemeAppProperties,
+        OpenThemeData,
+        OpenThemeDataEx,
+        OpenThemeDataForDpi,
+        CloseThemeData,
+        GetWindowTheme,
+        SetWindowTheme,
+        EnableThemeDialogTexture,
+        DrawThemeTextEx,
+        DrawThemeBackground,
+        BufferedPaintInit,
+        BufferedPaintUnInit,
+        BeginBufferedPaint,
+        EndBufferedPaint,
+        BufferedPaintSetAlpha,
+        BufferedPaintClear,
+        GetBufferedPaintTargetDC,
+        BufferedPaintRenderAnimation,
+        BeginBufferedAnimation,
+        EndBufferedAnimation,
+        BufferedPaintStopAllAnimations,
+    ]
+}
+
+// ---- dwmapi --------------------------------------------------------------------------------
+// Windows-Programme sehen keinen DWM: Rahmen und Schatten zeichnet der Nocta-Compositor selbst.
+
+unsafe extern "win64" fn DwmIsCompositionEnabled(out: *mut Bool) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    *out = FALSE;
+    S_OK
+}
+extern "win64" fn DwmSetWindowAttribute(_hwnd: usize, _attr: u32, _p: usize, _n: u32) -> HResult {
+    DWM_E_COMPOSITIONDISABLED
+}
+extern "win64" fn DwmGetWindowAttribute(_hwnd: usize, _attr: u32, _p: usize, _n: u32) -> HResult {
+    DWM_E_COMPOSITIONDISABLED
+}
+extern "win64" fn DwmGetColorizationColor(_c: usize, _opaque: usize) -> HResult {
+    DWM_E_COMPOSITIONDISABLED
+}
+extern "win64" fn DwmExtendFrameIntoClientArea(_hwnd: usize, _m: usize) -> HResult {
+    DWM_E_COMPOSITIONDISABLED
+}
+unsafe extern "win64" fn DwmDefWindowProc(_hwnd: usize, _msg: u32, _wp: usize, _lp: isize, result: *mut u8) -> Bool {
+    if !result.is_null() {
+        wow::put_ptr(result, 0);
+    }
+    FALSE
+}
+extern "win64" fn DwmFlush() -> HResult {
+    S_OK
+}
+
+pub fn dwmapi_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        DwmIsCompositionEnabled,
+        DwmSetWindowAttribute,
+        DwmGetWindowAttribute,
+        DwmGetColorizationColor,
+        DwmExtendFrameIntoClientArea,
+        DwmDefWindowProc,
+        DwmFlush,
+    ]
+}
+
+// ---- DPI (shcore, user32) ------------------------------------------------------------------
+// Windows-Programme laufen mit 96 dpi; die Skalierung übernimmt der Compositor.
+
+const DPI: u32 = 96;
+/// DPI_AWARENESS_CONTEXT_UNAWARE
+const CONTEXT_UNAWARE: usize = usize::MAX; // -1
+
+unsafe extern "win64" fn GetDpiForMonitor(_mon: usize, _kind: u32, x: *mut u32, y: *mut u32) -> HResult {
+    if x.is_null() || y.is_null() {
+        return E_INVALIDARG;
+    }
+    *x = DPI;
+    *y = DPI;
+    S_OK
+}
+unsafe extern "win64" fn GetProcessDpiAwareness(_p: usize, out: *mut u32) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    *out = 0; // PROCESS_DPI_UNAWARE
+    S_OK
+}
+extern "win64" fn SetProcessDpiAwareness(_v: u32) -> HResult {
+    0x8007_0005 // E_ACCESSDENIED: Einstellung steht fest (wie nach Manifest)
+}
+unsafe extern "win64" fn GetScaleFactorForMonitor(_mon: usize, out: *mut u32) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    *out = 100; // SCALE_100_PERCENT
+    S_OK
+}
+
+pub fn shcore_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![GetDpiForMonitor, GetProcessDpiAwareness, SetProcessDpiAwareness, GetScaleFactorForMonitor]
+}
+
+extern "win64" fn GetDpiForWindow(_hwnd: usize) -> u32 {
+    DPI
+}
+extern "win64" fn GetDpiForSystem() -> u32 {
+    DPI
+}
+extern "win64" fn SetProcessDPIAware() -> Bool {
+    TRUE
+}
+extern "win64" fn IsProcessDPIAware() -> Bool {
+    FALSE
+}
+extern "win64" fn SetThreadDpiAwarenessContext(_c: usize) -> usize {
+    CONTEXT_UNAWARE
+}
+extern "win64" fn GetThreadDpiAwarenessContext() -> usize {
+    CONTEXT_UNAWARE
+}
+extern "win64" fn GetWindowDpiAwarenessContext(_hwnd: usize) -> usize {
+    CONTEXT_UNAWARE
+}
+extern "win64" fn AreDpiAwarenessContextsEqual(a: usize, b: usize) -> Bool {
+    (a as u32 == b as u32) as Bool
+}
+extern "win64" fn SetProcessDpiAwarenessContext(_c: usize) -> Bool {
+    teb::set_last_error(5);
+    FALSE
+}
+/// Ohne Skalierung sind physische und logische Koordinaten gleich
+extern "win64" fn PhysicalToLogicalPoint(_hwnd: usize, _p: usize) -> Bool {
+    TRUE
+}
+extern "win64" fn LogicalToPhysicalPoint(_hwnd: usize, _p: usize) -> Bool {
+    TRUE
+}
+extern "win64" fn GetSystemMetricsForDpi(i: i32, _dpi: u32) -> i32 {
+    super::user32::system_metric(i)
+}
+unsafe extern "win64" fn SystemParametersInfoForDpi(action: u32, u: u32, pv: *mut u8, ini: u32, _dpi: u32) -> Bool {
+    super::sysparams::spi_w(action, u, pv, ini)
+}
+unsafe extern "win64" fn AdjustWindowRectExForDpi(r: *mut u8, style: u32, menu: i32, ex: u32, _dpi: u32) -> Bool {
+    super::user32::adjust_window_rect(r, style, menu, ex)
+}
+// Gesten (Touch): keine Gesteneingabe, Konfiguration wird angenommen
+extern "win64" fn SetGestureConfig(_hwnd: usize, _r: u32, _n: u32, _cfg: usize, _size: u32) -> Bool {
+    TRUE
+}
+extern "win64" fn GetGestureInfo(_h: usize, _info: usize) -> Bool {
+    teb::set_last_error(6);
+    FALSE
+}
+extern "win64" fn CloseGestureInfoHandle(_h: usize) -> Bool {
+    TRUE
+}
+
+pub fn user32_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        GetDpiForWindow,
+        GetDpiForSystem,
+        SetProcessDPIAware,
+        IsProcessDPIAware,
+        SetThreadDpiAwarenessContext,
+        GetThreadDpiAwarenessContext,
+        GetWindowDpiAwarenessContext,
+        AreDpiAwarenessContextsEqual,
+        SetProcessDpiAwarenessContext,
+        PhysicalToLogicalPoint,
+        LogicalToPhysicalPoint,
+        GetSystemMetricsForDpi,
+        SystemParametersInfoForDpi,
+        AdjustWindowRectExForDpi,
+        SetGestureConfig,
+        GetGestureInfo,
+        CloseGestureInfoHandle,
+    ]
+}
+
+// ---- imm32 ---------------------------------------------------------------------------------
+// Texteingabe läuft über den Compositor (Wayland, fertige Zeichen in WM_CHAR); Windows-
+// Programme sehen keinen IME.
+
+extern "win64" fn ImmGetContext(_hwnd: usize) -> usize {
+    0
+}
+extern "win64" fn ImmReleaseContext(_hwnd: usize, _c: usize) -> Bool {
+    TRUE
+}
+extern "win64" fn ImmIsIME(_hkl: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmAssociateContext(_hwnd: usize, _c: usize) -> usize {
+    0
+}
+extern "win64" fn ImmAssociateContextEx(_hwnd: usize, _c: usize, _f: u32) -> Bool {
+    TRUE
+}
+extern "win64" fn ImmGetConversionStatus(_c: usize, _a: usize, _b: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmSetConversionStatus(_c: usize, _a: u32, _b: u32) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmSetOpenStatus(_c: usize, _o: Bool) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetOpenStatus(_c: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmSetCompositionWindow(_c: usize, _p: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetDefaultIMEWnd(_hwnd: usize) -> usize {
+    0
+}
+
+pub fn imm32_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        ImmGetContext,
+        ImmReleaseContext,
+        ImmIsIME,
+        ImmAssociateContext,
+        ImmAssociateContextEx,
+        ImmGetConversionStatus,
+        ImmSetConversionStatus,
+        ImmSetOpenStatus,
+        ImmGetOpenStatus,
+        ImmSetCompositionWindow,
+        ImmGetDefaultIMEWnd,
+    ]
+}

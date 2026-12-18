@@ -1,0 +1,217 @@
+#![allow(non_snake_case)]
+//! version.dll: Versionsressource (RT_VERSION) einer PE-Datei lesen und darin suchen.
+//!
+//! Aufbau laut Microsoft-Doku „VS_VERSIONINFO“: Knoten aus wLength, wValueLength, wType, szKey
+//! (UTF-16 mit Null), Auffüllung auf 4 Byte, Wert, Auffüllung, Kinder bis wLength. Wurzel ist
+//! „VS_VERSION_INFO“ mit VS_FIXEDFILEINFO als Wert; darunter StringFileInfo und VarFileInfo.
+
+use super::fs::str_w;
+use crate::pe::PeFile;
+use crate::{teb, wow};
+
+const RT_VERSION: u32 = 16;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
+const ERROR_RESOURCE_TYPE_NOT_FOUND: u32 = 1813;
+
+/// Rohdaten der ersten RT_VERSION-Ressource (erste Kennung, erste Sprache) einer PE-Datei
+pub(crate) fn version_resource(bytes: &[u8]) -> Result<Vec<u8>, u32> {
+    let pe = PeFile::parse(bytes).map_err(|_| ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    let dir = pe.dir(2);
+    if dir.size == 0 {
+        return Err(ERROR_RESOURCE_TYPE_NOT_FOUND);
+    }
+    let root = pe.rva_to_offset(dir.rva).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    let rd16 = |o: usize| bytes.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let rd32 = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // Eintrag im Verzeichnis bei `d`: gesuchte Kennung oder (None) den ersten
+    let entry = |d: usize, want: Option<u32>| -> Option<u32> {
+        let named = rd16(d + 12)? as usize;
+        let ids = rd16(d + 14)? as usize;
+        for i in 0..named + ids {
+            let e = d + 16 + 8 * i;
+            let name = rd32(e)?;
+            if want.is_none_or(|w| name & 0x8000_0000 == 0 && name == w) {
+                return rd32(e + 4);
+            }
+        }
+        None
+    };
+    let sub = |v: u32| (v & 0x8000_0000 != 0).then(|| root + (v & 0x7FFF_FFFF) as usize);
+    let t = entry(root, Some(RT_VERSION)).ok_or(ERROR_RESOURCE_TYPE_NOT_FOUND)?;
+    let names = sub(t).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    let langs = sub(entry(names, None).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    let leaf = entry(langs, None).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    if leaf & 0x8000_0000 != 0 {
+        return Err(ERROR_RESOURCE_DATA_NOT_FOUND);
+    }
+    let de = root + leaf as usize;
+    let (rva, size) = (rd32(de).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?, rd32(de + 4).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?);
+    let off = pe.rva_to_offset(rva).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    bytes.get(off..off + size as usize).map(|b| b.to_vec()).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)
+}
+
+unsafe fn read_file(path: *const u16) -> Result<Vec<u8>, u32> {
+    let p = str_w(path).ok_or(ERROR_INVALID_PARAMETER)?;
+    let unix = super::paths::to_unix(&p).map_err(|_| 3u32)?; // ERROR_PATH_NOT_FOUND
+    std::fs::read(unix).map_err(|_| ERROR_FILE_NOT_FOUND)
+}
+
+unsafe extern "win64" fn GetFileVersionInfoSizeW(path: *const u16, handle: *mut u32) -> u32 {
+    if !handle.is_null() {
+        *handle = 0;
+    }
+    match read_file(path).and_then(|b| version_resource(&b)) {
+        Ok(v) => v.len() as u32,
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn GetFileVersionInfoW(path: *const u16, _handle: u32, len: u32, out: *mut u8) -> i32 {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    match read_file(path).and_then(|b| version_resource(&b)) {
+        Ok(v) => {
+            let n = v.len().min(len as usize);
+            std::ptr::copy_nonoverlapping(v.as_ptr(), out, n);
+            1
+        }
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn GetFileVersionInfoSizeExW(_flags: u32, path: *const u16, handle: *mut u32) -> u32 {
+    GetFileVersionInfoSizeW(path, handle)
+}
+unsafe extern "win64" fn GetFileVersionInfoExW(_flags: u32, path: *const u16, handle: u32, len: u32, out: *mut u8) -> i32 {
+    GetFileVersionInfoW(path, handle, len, out)
+}
+
+/// Knoten bei `off` in `b`: (Länge, Wertlänge, Typ, Schlüssel, Versatz des Werts, Versatz der Kinder)
+fn node(b: &[u8], off: usize) -> Option<(usize, usize, u16, String, usize, usize)> {
+    let rd = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
+    let len = rd(off)? as usize;
+    let vlen = rd(off + 2)? as usize;
+    let typ = rd(off + 4)?;
+    let mut k = off + 6;
+    let mut key = Vec::new();
+    loop {
+        let c = rd(k)?;
+        k += 2;
+        if c == 0 {
+            break;
+        }
+        key.push(c);
+    }
+    let value = k.next_multiple_of(4);
+    let vbytes = if typ == 1 { vlen * 2 } else { vlen };
+    let children = (value + vbytes).next_multiple_of(4);
+    if len < 6 || off + len > b.len() {
+        return None;
+    }
+    Some((len, vlen, typ, String::from_utf16_lossy(&key), value, children))
+}
+
+/// Sucht `path` („\“, „\VarFileInfo\Translation“, „\StringFileInfo\040904B0\FileVersion“ …):
+/// (Versatz des Werts, Länge – Text in Zeichen, sonst Byte)
+pub(crate) fn query(b: &[u8], path: &str) -> Option<(usize, usize)> {
+    let (len, vlen, _, _, mut value, mut children) = node(b, 0)?;
+    let mut end = len;
+    let mut vl = vlen;
+    for part in path.split('\\').filter(|p| !p.is_empty()) {
+        let mut o = children;
+        let mut found = None;
+        while o + 6 <= end {
+            let (l, v, _, key, val, ch) = node(b, o)?;
+            if key.eq_ignore_ascii_case(part) {
+                found = Some((o + l, v, val, ch));
+                break;
+            }
+            o = (o + l).next_multiple_of(4);
+        }
+        let (e, v, val, ch) = found?;
+        end = e;
+        vl = v;
+        value = val;
+        children = ch;
+    }
+    Some((value, vl))
+}
+
+unsafe extern "win64" fn VerQueryValueW(block: *const u8, sub: *const u16, out: *mut u8, len: *mut u32) -> i32 {
+    if block.is_null() || out.is_null() {
+        return 0;
+    }
+    let total = std::ptr::read_unaligned(block as *const u16) as usize;
+    let b = std::slice::from_raw_parts(block, total);
+    let path = str_w(sub).unwrap_or_default();
+    match query(b, &path) {
+        Some((off, vl)) if vl > 0 => {
+            wow::put_ptr(out, block as usize + off);
+            if !len.is_null() {
+                *len = vl as u32;
+            }
+            1
+        }
+        _ => {
+            teb::set_last_error(ERROR_RESOURCE_TYPE_NOT_FOUND);
+            0
+        }
+    }
+}
+
+pub fn exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![GetFileVersionInfoSizeW, GetFileVersionInfoW, GetFileVersionInfoSizeExW, GetFileVersionInfoExW, VerQueryValueW]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_node(out: &mut Vec<u8>, key: &str, typ: u16, value: &[u8], vlen: u16, children: &[Vec<u8>]) {
+        let start = out.len();
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&vlen.to_le_bytes());
+        out.extend_from_slice(&typ.to_le_bytes());
+        for c in key.encode_utf16().chain(std::iter::once(0)) {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend_from_slice(value);
+        out.resize(out.len().next_multiple_of(4), 0);
+        for c in children {
+            out.resize(out.len().next_multiple_of(4), 0);
+            out.extend_from_slice(c);
+        }
+        let l = (out.len() - start) as u16;
+        out[start..start + 2].copy_from_slice(&l.to_le_bytes());
+    }
+
+    #[test]
+    fn versionsbaum_durchsuchen() {
+        let text: Vec<u8> = "6.4.3\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        let mut s = Vec::new();
+        push_node(&mut s, "FileVersion", 1, &text, 6, &[]);
+        let mut table = Vec::new();
+        push_node(&mut table, "040904b0", 1, &[], 0, &[s]);
+        let mut sfi = Vec::new();
+        push_node(&mut sfi, "StringFileInfo", 1, &[], 0, &[table]);
+        let mut root = Vec::new();
+        push_node(&mut root, "VS_VERSION_INFO", 0, &[0xBD, 0x04, 0xEF, 0xFE], 4, &[sfi]);
+        assert_eq!(query(&root, "\\").map(|q| q.1), Some(4));
+        let (off, n) = query(&root, "\\StringFileInfo\\040904B0\\FileVersion").unwrap();
+        assert_eq!(n, 6);
+        assert_eq!(&root[off..off + 10], &text[..10]);
+        assert!(query(&root, "\\StringFileInfo\\040904B0\\ProductName").is_none());
+    }
+}

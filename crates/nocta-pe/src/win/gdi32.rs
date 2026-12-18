@@ -6,6 +6,8 @@
 //! Text wird mit fontdue gesetzt; Windows-Schriftnamen werden auf installierte Schriften
 //! abgebildet (Proportional: Inter/DejaVu Sans, Festbreite: JetBrains Mono/DejaVu Sans Mono).
 
+mod dib;
+
 use super::user32::{self, Rect};
 use super::ExportTable;
 use std::collections::HashMap;
@@ -226,7 +228,16 @@ fn with_canvas<R>(dc: &Dc, objs: &HashMap<usize, Obj>, f: impl FnOnce(&mut Canva
             Some(Obj::Bitmap { w, h, ptr, bottom_up }) => {
                 // SAFETY: Bitmapspeicher (eigener oder DIB-Section des Programms) mit w*h Pixeln.
                 let s = unsafe { std::slice::from_raw_parts_mut(*ptr as *mut u32, (*w * *h) as usize) };
-                Some(f(&mut Canvas { px: s, w: *w, h: *h, bottom_up: *bottom_up }))
+                // DIB-Section in anderem Format: Schattenpuffer abgleichen (siehe dib.rs)
+                let shadow = dib::info(b).is_some_and(|(_, bits)| bits != *ptr);
+                if shadow {
+                    dib::sync_in(b, s);
+                }
+                let r = f(&mut Canvas { px: s, w: *w, h: *h, bottom_up: *bottom_up });
+                if shadow {
+                    dib::sync_out(b, s);
+                }
+                Some(r)
             }
             _ => None,
         },
@@ -491,6 +502,7 @@ extern "win64" fn DeleteObject(h: usize) -> i32 {
         return 1; // Standardobjekte werden nie gelöscht
     }
     let r = gdi(|g| g.objs.remove(&h));
+    dib::unregister(h);
     if r == Some(Obj::Palette) {
         palettes(|m| m.remove(&h));
     }
@@ -869,6 +881,11 @@ unsafe extern "win64" fn GetTextExtentPoint32W(hdc: usize, s: *const u16, n: i32
 
 unsafe fn text_metrics(hdc: usize, out: *mut u8, wide: bool) -> i32 {
     let Some(fi) = gdi(|g| g.dcs.get(&hdc).map(|d| dc_font(&g.objs, d))) else { return 0 };
+    font_metrics(fi, out, wide);
+    1
+}
+/// TEXTMETRICW (60 Byte) bzw. TEXTMETRICA (56 Byte) einer Schrift
+unsafe fn font_metrics(fi: FontInfo, out: *mut u8, wide: bool) {
     let (asc, h) = metrics(fi);
     let avg = text_width(fi, "x").max(1);
     let max = text_width(fi, "W").max(avg);
@@ -883,7 +900,105 @@ unsafe fn text_metrics(hdc: usize, out: *mut u8, wide: bool) -> i32 {
         let tail: [u8; 9] = [0x20, 0xFF, 0x1F, 0x20, 0, 0, 0, if fi.mono { 0x30 } else { 0x26 }, 0];
         std::ptr::copy_nonoverlapping(tail.as_ptr(), out.add(44), 9);
     }
-    1
+}
+
+// ---- Schriften aufzählen -------------------------------------------------------------------
+//
+// nocta-pe setzt Text mit genau zwei Familien (proportional und Festbreite, siehe Kopf der Datei)
+// und meldet sie unter den Namen, die auch GetObject liefert. Aufgezählt werden daher genau diese
+// beiden Familien in Normal und Fett.
+
+const FACES: [(&str, bool); 2] = [("Segoe UI", false), ("Consolas", true)];
+const TRUETYPE_FONTTYPE: usize = 4;
+
+/// Ruft `proc(LOGFONT*, TEXTMETRIC*, FontType, lp)` für jede passende Schrift auf.
+/// `ex`: EnumFontFamiliesEx-Form (ENUMLOGFONTEX/NEWTEXTMETRICEX mit Voll- und Stilname).
+unsafe fn enum_fonts(face: Option<String>, proc_: usize, lp: usize, wide: bool, ex: bool) -> i32 {
+    let mut last = 1;
+    for (name, mono) in FACES {
+        if face.as_ref().is_some_and(|f| !f.is_empty() && !f.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        for bold in [false, true] {
+            let fi = FontInfo { px: 16.0, mono, bold };
+            let (_, h) = metrics(fi);
+            let cw = if wide { 2 } else { 1 };
+            // LOGFONT + elfFullName[64] + elfStyle[32] + elfScript[32]
+            let mut lf = vec![0u8; 28 + 32 * cw + (64 + 32 + 32) * cw];
+            lf[0..4].copy_from_slice(&(h).to_le_bytes());
+            lf[16..20].copy_from_slice(&(if bold { 700i32 } else { 400 }).to_le_bytes());
+            lf[23] = 1; // DEFAULT_CHARSET
+            lf[24] = 3; // OUT_STROKE_PRECIS (so meldet Windows TrueType-Schriften)
+            lf[26] = 1; // DRAFT_QUALITY
+            lf[27] = if mono { 0x31 } else { 0x22 }; // FIXED_PITCH|FF_MODERN bzw. VARIABLE_PITCH|FF_SWISS
+            let style = if bold { "Fett" } else { "Standard" };
+            let full = if bold { format!("{name} Bold") } else { name.to_string() };
+            let put = |buf: &mut Vec<u8>, off: usize, s: &str, max: usize| {
+                if wide {
+                    for (i, c) in s.encode_utf16().take(max - 1).enumerate() {
+                        buf[off + 2 * i..off + 2 * i + 2].copy_from_slice(&c.to_le_bytes());
+                    }
+                } else {
+                    for (i, c) in s.bytes().take(max - 1).enumerate() {
+                        buf[off + i] = c;
+                    }
+                }
+            };
+            put(&mut lf, 28, name, 32);
+            if ex {
+                let base = 28 + 32 * cw;
+                put(&mut lf, base, &full, 64);
+                put(&mut lf, base + 64 * cw, style, 32);
+                put(&mut lf, base + 96 * cw, "Western", 32);
+            }
+            // NEWTEXTMETRICEX: TEXTMETRIC (+4 ntmFlags, ntmSizeEM, ntmCellHeight, ntmAvgWidth) + FONTSIGNATURE
+            let mut tm = vec![0u8; 60 + 16 + 24];
+            font_metrics(fi, tm.as_mut_ptr(), wide);
+            let tm_len = if wide { 60 } else { 56 };
+            let ntm: [u32; 4] = [if bold { 0x20 } else { 0x40 }, 2048, h as u32, text_width(fi, "x").max(1) as u32];
+            for (i, v) in ntm.iter().enumerate() {
+                tm[tm_len + 4 * i..tm_len + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            // Zeichensatz Latin 1 (fsCsb[0] Bit 0)
+            tm[tm_len + 16 + 16..tm_len + 16 + 20].copy_from_slice(&1u32.to_le_bytes());
+            last = crate::wow::call_app(proc_, &[lf.as_ptr() as usize, tm.as_ptr() as usize, TRUETYPE_FONTTYPE, lp]) as u32 as i32;
+            if last == 0 {
+                return 0;
+            }
+        }
+    }
+    last
+}
+unsafe extern "win64" fn EnumFontsW(_hdc: usize, face: *const u16, proc_: usize, lp: usize) -> i32 {
+    enum_fonts(super::fs::str_w(face), proc_, lp, true, false)
+}
+unsafe extern "win64" fn EnumFontsA(_hdc: usize, face: *const u8, proc_: usize, lp: usize) -> i32 {
+    let f = (!face.is_null()).then(|| String::from_utf8_lossy(super::cstr_bytes(face)).into_owned());
+    enum_fonts(f, proc_, lp, false, false)
+}
+unsafe extern "win64" fn EnumFontFamiliesW(_hdc: usize, face: *const u16, proc_: usize, lp: usize) -> i32 {
+    enum_fonts(super::fs::str_w(face), proc_, lp, true, true)
+}
+unsafe extern "win64" fn EnumFontFamiliesA(_hdc: usize, face: *const u8, proc_: usize, lp: usize) -> i32 {
+    let f = (!face.is_null()).then(|| String::from_utf8_lossy(super::cstr_bytes(face)).into_owned());
+    enum_fonts(f, proc_, lp, false, true)
+}
+/// Filter: lfFaceName (leer = alle Familien) und lfCharSet (DEFAULT_CHARSET 1 oder ANSI 0)
+unsafe extern "win64" fn EnumFontFamiliesExW(_hdc: usize, lf: *const u8, proc_: usize, lp: usize, _flags: u32) -> i32 {
+    let charset = if lf.is_null() { 1 } else { *lf.add(23) };
+    if charset != 0 && charset != 1 {
+        return 1; // andere Zeichensätze bietet keine Schrift an
+    }
+    let face = if lf.is_null() { None } else { super::fs::str_w(lf.add(28) as *const u16) };
+    enum_fonts(face, proc_, lp, true, true)
+}
+unsafe extern "win64" fn EnumFontFamiliesExA(_hdc: usize, lf: *const u8, proc_: usize, lp: usize, _flags: u32) -> i32 {
+    let charset = if lf.is_null() { 1 } else { *lf.add(23) };
+    if charset != 0 && charset != 1 {
+        return 1;
+    }
+    let face = (!lf.is_null()).then(|| String::from_utf8_lossy(super::cstr_bytes(lf.add(28))).into_owned());
+    enum_fonts(face, proc_, lp, false, true)
 }
 unsafe extern "win64" fn GetTextMetricsA(hdc: usize, tm: *mut u8) -> i32 {
     text_metrics(hdc, tm, false)
@@ -996,27 +1111,39 @@ extern "win64" fn CreateCompatibleBitmap(_hdc: usize, w: i32, h: i32) -> usize {
     })
 }
 
-/// BITMAPINFOHEADER-Felder (Breite, Höhe, Bits je Pixel, Kompression)
-unsafe fn bih(bmi: *const u8) -> (i32, i32, u16, u32) {
-    (*(bmi.add(4) as *const i32), *(bmi.add(8) as *const i32), *(bmi.add(14) as *const u16), *(bmi.add(16) as *const u32))
-}
+/// DIB_PAL_COLORS: Farbtabelle aus Indizes in die Palette des DC – nicht unterstützt
+const DIB_PAL_COLORS: u32 = 1;
 
-unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, _usage: u32, bits: *mut usize, _sec: usize, _off: u32) -> usize {
-    let (w, h, bpp, comp) = bih(bmi);
-    if bpp != 32 || (comp != 0 && comp != 3) || w <= 0 || h == 0 {
-        eprintln!("nocta-pe: CreateDIBSection mit {bpp} Bit/Kompression {comp} wird noch nicht unterstützt (nur 32 Bit)");
-        return 0;
-    }
-    let (ah, bottom_up) = (h.abs(), h > 0);
-    let mem = Box::leak(vec![0u32; (w * ah) as usize].into_boxed_slice());
+unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, usage: u32, bits: *mut usize, _sec: usize, _off: u32) -> usize {
+    let fmt = match dib::Fmt::parse(bmi) {
+        Ok(f) if usage != DIB_PAL_COLORS || f.bpp > 8 => f,
+        Ok(_) => {
+            eprintln!("nocta-pe: CreateDIBSection mit DIB_PAL_COLORS wird noch nicht unterstützt");
+            crate::teb::set_last_error(87);
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("nocta-pe: CreateDIBSection: {e} wird nicht unterstützt");
+            crate::teb::set_last_error(87);
+            return 0;
+        }
+    };
+    let (w, ah, bottom_up) = (fmt.w, fmt.h, fmt.bottom_up);
+    let shadow = Box::leak(vec![0u32; (w * ah) as usize].into_boxed_slice());
+    // 32 Bit im Standardformat: der Programmspeicher ist zugleich der Zeichenpuffer
+    let direct = fmt.bpp == 32 && fmt.masks == [0xFF0000, 0xFF00, 0xFF];
+    let app = if direct { shadow.as_mut_ptr() as usize } else { Box::leak(vec![0u8; fmt.size()].into_boxed_slice()).as_mut_ptr() as usize };
     if !bits.is_null() {
-        crate::wow::put_ptr(bits as *mut u8, mem.as_mut_ptr() as usize);
+        crate::wow::put_ptr(bits as *mut u8, app);
     }
-    gdi(|g| {
+    let ptr = shadow.as_mut_ptr() as usize;
+    let b = gdi(|g| {
         let b = new_handle(g);
-        g.objs.insert(b, Obj::Bitmap { w, h: ah, ptr: mem.as_mut_ptr() as usize, bottom_up });
+        g.objs.insert(b, Obj::Bitmap { w, h: ah, ptr, bottom_up });
         b
-    })
+    });
+    dib::register(b, fmt, app);
+    b
 }
 
 /// Dekodiert eine gepackte DIB (BITMAPINFOHEADER/BITMAPCOREHEADER, Palette, Pixel) in
@@ -1127,15 +1254,44 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
     let o = gdi(|g| g.objs.get(&h).copied());
     let mut b: Vec<u8> = Vec::new();
     match o {
-        Some(Obj::Bitmap { w, h, ptr, .. }) => {
-            // BITMAP: bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes, bmBitsPixel, bmBits
-            for v in [0, w, h, w * 4] {
+        Some(Obj::Bitmap { w, h: bh, .. }) => {
+            // BITMAP: bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes, bmBitsPixel, bmBits.
+            // bmBits gibt es nur bei DIB-Sections (sonst NULL wie unter Windows).
+            let sec = dib::info(h);
+            let (bpp, stride, bits) = sec.as_ref().map_or((32u16, w * 4, 0usize), |(f, bits)| (f.bpp, f.stride as i32, *bits));
+            for v in [0, w, bh, stride] {
                 b.extend_from_slice(&v.to_le_bytes());
             }
             b.extend_from_slice(&1u16.to_le_bytes());
-            b.extend_from_slice(&32u16.to_le_bytes());
+            b.extend_from_slice(&bpp.to_le_bytes());
             b.resize(b.len().next_multiple_of(ps), 0);
-            b.extend_from_slice(&ptr.to_le_bytes()[..ps]);
+            b.extend_from_slice(&bits.to_le_bytes()[..ps]);
+            // DIBSECTION: zusätzlich BITMAPINFOHEADER, dsBitfields[3], dshSection, dsOffset
+            if let Some((f, _)) = sec.filter(|_| size as usize > b.len()) {
+                let comp: u32 = if f.bpp == 16 && f.masks != [0x7C00, 0x03E0, 0x001F] || f.bpp == 32 && f.masks != [0xFF0000, 0xFF00, 0xFF]
+                {
+                    3
+                } else {
+                    0
+                };
+                let h_signed = if f.bottom_up { f.h } else { -f.h };
+                for v in [40u32, f.w as u32, h_signed as u32] {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&1u16.to_le_bytes());
+                b.extend_from_slice(&f.bpp.to_le_bytes());
+                let used = if f.bpp <= 8 { 1u32 << f.bpp } else { 0 };
+                for v in [comp, f.size() as u32, 0, 0, used, 0] {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                for m in f.masks {
+                    b.extend_from_slice(&m.to_le_bytes());
+                }
+                b.resize(b.len().next_multiple_of(ps), 0);
+                b.extend_from_slice(&[0u8; 8][..ps]);
+                b.extend_from_slice(&0u32.to_le_bytes());
+                b.resize(b.len().next_multiple_of(ps), 0);
+            }
         }
         Some(Obj::Brush(c)) => {
             // LOGBRUSH: lbStyle (BS_SOLID 0 / BS_NULL 1), lbColor, lbHatch (ULONG_PTR)
@@ -1285,33 +1441,61 @@ unsafe extern "win64" fn StretchDIBits(
     sh: i32,
     bits: *const u8,
     bmi: *const u8,
-    _usage: u32,
+    usage: u32,
     rop: u32,
 ) -> i32 {
-    let (w, h, bpp, comp) = bih(bmi);
-    if (bpp != 32 && bpp != 24) || (comp != 0 && comp != 3) || rop != SRCCOPY {
-        eprintln!("nocta-pe: StretchDIBits mit {bpp} Bit/Kompression {comp}/ROP 0x{rop:x} wird noch nicht unterstützt");
+    let fmt = match dib::Fmt::parse(bmi) {
+        Ok(f) if rop == SRCCOPY && (usage != DIB_PAL_COLORS || f.bpp > 8) => f,
+        Ok(f) => {
+            eprintln!("nocta-pe: StretchDIBits mit {} Bit/Verwendung {usage}/ROP 0x{rop:x} wird noch nicht unterstützt", f.bpp);
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("nocta-pe: StretchDIBits: {e} wird nicht unterstützt");
+            return 0;
+        }
+    };
+    if bits.is_null() {
         return 0;
     }
-    let (ah, bottom_up) = (h.abs(), h > 0);
-    let stride = ((w * bpp as i32 / 8) + 3) & !3;
-    let at = |x: i32, y: i32| -> u32 {
-        let row = if bottom_up { ah - 1 - y } else { y };
-        let p = bits.add((row * stride + x * (bpp as i32 / 8)) as usize);
-        (*p.add(2) as u32) << 16 | (*p.add(1) as u32) << 8 | *p as u32
-    };
+    let (w, ah) = (fmt.w, fmt.h);
     draw(hdc, |_, _, c| {
         for y in 0..dh {
             for x in 0..dw {
                 let ux = sx + (x * sw / dw.max(1));
                 let uy = sy + (y * sh / dh.max(1));
                 if ux >= 0 && uy >= 0 && ux < w && uy < ah {
-                    c.set(dx + x, dy + y, at(ux, uy));
+                    let row = if fmt.bottom_up { ah - 1 - uy } else { uy };
+                    // SAFETY: bits zeigt laut Aufrufer auf ein Bild im Format von bmi
+                    c.set(dx + x, dy + y, fmt.get(bits, ux, row));
                 }
             }
         }
     })
     .map_or(0, |_| dh)
+}
+
+/// Farbtabelle der im DC gewählten DIB-Section (RGBQUAD = 0x00RRGGBB als DWORD)
+fn selected_section(hdc: usize) -> Option<usize> {
+    gdi(|g| match g.dcs.get(&hdc)?.target {
+        Target::Bitmap(b) => Some(b),
+        _ => None,
+    })
+    .filter(|b| dib::info(*b).is_some_and(|(f, _)| f.bpp <= 8))
+}
+unsafe extern "win64" fn GetDIBColorTable(hdc: usize, start: u32, n: u32, out: *mut u32) -> u32 {
+    let Some((f, _)) = selected_section(hdc).and_then(dib::info) else { return 0 };
+    let mut k = 0;
+    for i in start as usize..(start as usize + n as usize).min(f.colors.len()) {
+        *out.add(k) = f.colors[i];
+        k += 1;
+    }
+    k as u32
+}
+unsafe extern "win64" fn SetDIBColorTable(hdc: usize, start: u32, n: u32, cols: *const u32) -> u32 {
+    let Some(b) = selected_section(hdc) else { return 0 };
+    let v = std::slice::from_raw_parts(cols, n as usize);
+    dib::set_colors(b, start as usize, v) as u32
 }
 unsafe extern "win64" fn SetDIBitsToDevice(
     hdc: usize,
@@ -1420,6 +1604,14 @@ pub fn exports() -> ExportTable {
         GetTextMetricsW,
         CreateCompatibleBitmap,
         CreateDIBSection,
+        EnumFontsW,
+        EnumFontsA,
+        EnumFontFamiliesW,
+        EnumFontFamiliesA,
+        EnumFontFamiliesExW,
+        EnumFontFamiliesExA,
+        GetDIBColorTable,
+        SetDIBColorTable,
         GetObjectA,
         BitBlt,
         StretchBlt,
@@ -1599,6 +1791,10 @@ pub(crate) mod api {
             }
         });
     }
+    /// BitBlt (SRCCOPY) für andere Module
+    pub fn blit(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32) -> bool {
+        BitBlt(dst, x, y, w, h, src, sx, sy, SRCCOPY) != 0
+    }
     pub fn memory_dc() -> usize {
         CreateCompatibleDC(0)
     }
@@ -1638,6 +1834,15 @@ pub(crate) mod api {
                 Some((*w, *h, v))
             }
             _ => None,
+        })
+    }
+    /// Neue Bitmap aus Pixeln 0xAARRGGBB (oben zuerst)
+    pub fn bitmap_from_pixels(w: i32, h: i32, px: Vec<u32>) -> usize {
+        let mem = Box::leak(px.into_boxed_slice());
+        gdi(|g| {
+            let b = new_handle(g);
+            g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
+            b
         })
     }
     /// Zeichnet `w`×`h` Pixel 0xAARRGGBB mit Alpha-Mischung an (x, y).

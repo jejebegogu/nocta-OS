@@ -297,21 +297,80 @@ unsafe fn name_w(p: *const u16) -> Option<String> {
     (!p.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(p, super::wstr_len(p))))
 }
 
+/// Objektnamen: „Local\“ bezeichnet wie ein Name ohne Vorsilbe den Sitzungs-Namensraum.
+/// Namen gelten nur innerhalb des Prozesses (siehe KNOWN_ISSUES KI-PE-016).
+fn canonical_name(n: &str) -> String {
+    n.strip_prefix("Local\\").unwrap_or(n).to_string()
+}
+
 /// Legt ein (ggf. benanntes) Objekt an. Existiert der Name schon, bekommt der Aufrufer ein weiteres
-/// Handle auf dasselbe Objekt – hier vereinfacht: dasselbe Handle, LastError = ERROR_ALREADY_EXISTS.
+/// Handle auf dasselbe Objekt und LastError = ERROR_ALREADY_EXISTS (anderer Typ: ERROR_INVALID_HANDLE).
 fn create_named(name: Option<String>, o: Obj) -> usize {
-    if let Some(n) = name.as_ref().filter(|n| !n.is_empty()) {
-        if let Some(&h) = table().as_ref().unwrap().names.get(n) {
+    if let Some(n) = name.as_ref().filter(|n| !n.is_empty()).map(|n| canonical_name(n)) {
+        let existing = table().as_ref().unwrap().names.get(&n).copied();
+        if let Some(h) = existing {
+            let same = table().as_ref().unwrap().objs.get(&h).is_some_and(|e| std::mem::discriminant(e) == std::mem::discriminant(&o));
+            if !same {
+                teb::set_last_error(6);
+                return 0;
+            }
+            let d = duplicate(h).unwrap_or(0);
             teb::set_last_error(ERROR_ALREADY_EXISTS);
-            return h;
+            return d;
         }
         let h = new_object(o);
-        table().as_mut().unwrap().names.insert(n.clone(), h);
+        table().as_mut().unwrap().names.insert(n, h);
         teb::set_last_error(0);
         return h;
     }
     teb::set_last_error(0);
     new_object(o)
+}
+
+/// OpenMutex/OpenEvent/OpenSemaphore: neues Handle auf ein benanntes Objekt des passenden Typs
+fn open_named(name: Option<String>, kind: fn(&Obj) -> bool) -> usize {
+    let Some(n) = name.filter(|n| !n.is_empty()).map(|n| canonical_name(&n)) else {
+        teb::set_last_error(87);
+        return 0;
+    };
+    let h = table().as_ref().unwrap().names.get(&n).copied();
+    let Some(h) = h else {
+        teb::set_last_error(2); // ERROR_FILE_NOT_FOUND
+        return 0;
+    };
+    if !table().as_ref().unwrap().objs.get(&h).is_some_and(kind) {
+        teb::set_last_error(6);
+        return 0;
+    }
+    teb::set_last_error(0);
+    duplicate(h).unwrap_or(0)
+}
+fn is_mutex(o: &Obj) -> bool {
+    matches!(o, Obj::Mutex { .. })
+}
+fn is_event(o: &Obj) -> bool {
+    matches!(o, Obj::Event { .. })
+}
+fn is_semaphore(o: &Obj) -> bool {
+    matches!(o, Obj::Semaphore { .. })
+}
+unsafe extern "win64" fn OpenMutexW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
+    open_named(name_w(name), is_mutex)
+}
+unsafe extern "win64" fn OpenMutexA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
+    open_named(name_a(name), is_mutex)
+}
+unsafe extern "win64" fn OpenEventW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
+    open_named(name_w(name), is_event)
+}
+unsafe extern "win64" fn OpenEventA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
+    open_named(name_a(name), is_event)
+}
+unsafe extern "win64" fn OpenSemaphoreW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
+    open_named(name_w(name), is_semaphore)
+}
+unsafe extern "win64" fn OpenSemaphoreA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
+    open_named(name_a(name), is_semaphore)
 }
 
 // ---- Events -------------------------------------------------------------------------------
@@ -778,6 +837,12 @@ pub fn exports() -> ExportTable {
         ResetEvent,
         CreateMutexA,
         CreateMutexW,
+        OpenMutexW,
+        OpenMutexA,
+        OpenEventW,
+        OpenEventA,
+        OpenSemaphoreW,
+        OpenSemaphoreA,
         ReleaseMutex,
         CreateSemaphoreA,
         CreateSemaphoreW,

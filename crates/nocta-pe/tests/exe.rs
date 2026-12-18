@@ -267,6 +267,47 @@ fn threads_and_sync() {
     }
 }
 
+/// Grundlagen für Delphi-/Inno-Setup-Programme (KI-PE-015): Fensterliste, Eigenschaften,
+/// Zeit, Versionsressource (per windres eingebunden), Sicherheitsbeschreibung, 8-Bit-DIB, Schriften.
+#[test]
+fn delphi_basics() {
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let res = out_dir.join(format!("delphi_basics_{}.o", if i686() { "x86" } else { "x64" }));
+    match Command::new(mingw("windres")).arg(src_dir().join("delphi_basics.rc")).args(["-O", "coff", "-o"]).arg(&res).status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => panic!("windres fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("windres fehlt"),
+        Err(_) => return eprintln!("ÜBERSPRUNGEN: windres nicht installiert"),
+    }
+    let res = res.to_string_lossy().into_owned();
+    let Some(exe) = build("delphi_basics", "delphi_basics", &[&res, "-lversion", "-lgdi32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "rechtecke=ok\n",
+        "kinder=3\n",
+        "abgebrochen=2\n",
+        "fenster=ok\n",
+        "filetime=133536836967890000\n",
+        "dos=585d 645c\n",
+        "zeit=ok\n",
+        "version=6.4.3\n",
+        "produkt=Nocta-Test (11)\n",
+        "sicherheit=ok\n",
+        "pixel=0 1 1 0 / 0\n",
+        "getpixel=00ff00\n",
+        "dib=ok\n",
+        "schriften=4\n",
+        "consolas=2\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 #[test]
 fn processes_and_pipes() {
     let Some(exe) = build("proc", "proc", &[]) else {

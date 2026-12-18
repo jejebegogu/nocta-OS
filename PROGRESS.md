@@ -20,6 +20,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe: Inno Setup, Teil 2. Symbole/Mauszeiger als echte Objekte, Fensterliste und
+  -eigenschaften (GetWindow, Enum*, FindWindow, Props), Rechteck-Funktionen, TrackMouseEvent,
+  uxtheme/dwmapi/shcore/imm32 (Designs/Komposition aus, BufferedPaint echt), Zeitumrechnung,
+  DIB-Sections in allen unkomprimierten Formaten, OpenMutex/Event/Semaphore,
+  Sicherheitsbeschreibungen und ACLs, version.dll, Schriftaufzählung, flache Bildlaufleisten.
+  Ursache des Absturzes im Assistenten gefunden (verzögertes Laden von uxtheme schlug fehl, Delphi
+  gab danach freigegebenen Speicher frei). Stand: Der Assistent (setup.tmp) läuft bis
+  gdi32!CreateBrushIndirect; offen laut Importliste u. a. Ursprung/Clipping/Regionen, PatBlt,
+  Polygon/Arc/RoundRect, ExtTextOutW, GetDIBits/SetDIBits, Haken (SetWindowsHookEx),
+  Menü-Iteminfos, Caret, DrawEdge/DrawFrameControl, comdlg32, winhttp, mpr.
+  Nachweis: neuer Test `delphi_basics` (64 und 32 Bit), Unit-Tests (DIB-Formate,
+  Versionsbaum), beide Suite-Läufe grün.
 - nocta-pe: Grundlagen für Delphi-Programme und Inno Setup (mit Zustimmung des Auftraggebers
   wurde der echte Inno-Setup-6.4.3-Installer, sha256 f3c42116…723b, in einer Wegwerf-Umgebung
   gestartet). Neu: Gebietsschema/Zeitzone/UI-Sprachen, Versionsprüfung, Systeminfo,

@@ -218,10 +218,25 @@ extern "win64" fn ImageList_Remove(h: usize, i: i32) -> Bool {
     })
     .unwrap_or(FALSE)
 }
-/// Symbole (HICON) tragen bei uns noch keine Pixel; ehrlich scheitern statt leer einfügen.
-extern "win64" fn ImageList_ReplaceIcon(_h: usize, _i: i32, _icon: usize) -> i32 {
-    eprintln!("nocta-pe: ImageList_ReplaceIcon/AddIcon: Symbole in Bildlisten werden noch nicht unterstützt (KI-PE-013)");
-    -1
+/// Symbol (HICON) in Bildgröße der Liste einfügen (i = -1) oder ersetzen. Systemsymbole ohne
+/// Bild (Pseudo-Handles) werden abgelehnt.
+extern "win64" fn ImageList_ReplaceIcon(h: usize, i: i32, icon: usize) -> i32 {
+    let Some((cx, cy)) = with(h, |l| (l.cx, l.cy)) else { return -1 };
+    let Some(px) = super::icons::pixels(icon, cx, cy) else {
+        eprintln!("nocta-pe: ImageList_ReplaceIcon: Symbol {icon:#x} hat kein Bild (Systemsymbol, KI-PE-015)");
+        return -1;
+    };
+    if i < 0 {
+        return append(h, vec![px]);
+    }
+    with(h, |l| match l.images.get_mut(i as usize) {
+        Some(slot) => {
+            *slot = px;
+            i
+        }
+        None => -1,
+    })
+    .unwrap_or(-1)
 }
 
 /// Bild `i` nach (x, y) zeichnen; für eingebaute Steuerelemente.
@@ -298,7 +313,7 @@ unsafe extern "win64" fn ImageList_LoadImageA(inst: usize, name: usize, cx: i32,
 }
 
 pub fn exports() -> super::ExportTable {
-    vec![
+    let mut v: super::ExportTable = vec![
         ("ImageList_Create", ImageList_Create as *const () as usize),
         ("ImageList_Destroy", ImageList_Destroy as *const () as usize),
         ("ImageList_GetImageCount", ImageList_GetImageCount as *const () as usize),
@@ -319,5 +334,57 @@ pub fn exports() -> super::ExportTable {
         ("ImageList_LoadImage", ImageList_LoadImageA as *const () as usize),
         ("InitCommonControls", InitCommonControls as *const () as usize),
         ("InitCommonControlsEx", InitCommonControlsEx as *const () as usize),
-    ]
+        ("InitializeFlatSB", InitializeFlatSB as *const () as usize),
+        ("UninitializeFlatSB", UninitializeFlatSB as *const () as usize),
+        ("FlatSB_SetScrollProp", FlatSB_SetScrollProp as *const () as usize),
+        ("FlatSB_GetScrollProp", FlatSB_GetScrollProp as *const () as usize),
+    ];
+    // Flache Bildlaufleisten: ab comctl32 Version 6 verhalten sich FlatSB_* laut Dokumentation
+    // wie die normalen Bildlaufleisten-Funktionen; _TrackMouseEvent ist TrackMouseEvent.
+    let user = super::user32::exports();
+    for (alias, orig) in [
+        ("FlatSB_SetScrollInfo", "SetScrollInfo"),
+        ("FlatSB_GetScrollInfo", "GetScrollInfo"),
+        ("FlatSB_SetScrollPos", "SetScrollPos"),
+        ("FlatSB_GetScrollPos", "GetScrollPos"),
+        ("FlatSB_SetScrollRange", "SetScrollRange"),
+        ("FlatSB_GetScrollRange", "GetScrollRange"),
+        ("FlatSB_ShowScrollBar", "ShowScrollBar"),
+        ("FlatSB_EnableScrollBar", "EnableScrollBar"),
+        ("_TrackMouseEvent", "TrackMouseEvent"),
+    ] {
+        if let Some(&(_, a)) = user.iter().find(|(n, _)| *n == orig) {
+            v.push((alias, a));
+        }
+    }
+    v
+}
+
+/// InitializeFlatSB: gelingt; die Leisten sehen aus und verhalten sich wie gewöhnliche (comctl32 v6).
+extern "win64" fn InitializeFlatSB(hwnd: usize) -> i32 {
+    super::user32::is_window(hwnd) as i32
+}
+extern "win64" fn UninitializeFlatSB(_hwnd: usize) -> i32 {
+    1 // S_FALSE wäre „war nicht initialisiert“; S_OK genügt, da nichts umzuschalten ist
+}
+/// Eigenschaften (Farben, Breiten, Stil) flacher Leisten haben ab v6 keine Wirkung.
+extern "win64" fn FlatSB_SetScrollProp(_hwnd: usize, _index: u32, _v: isize, _redraw: i32) -> i32 {
+    1
+}
+unsafe extern "win64" fn FlatSB_GetScrollProp(_hwnd: usize, index: i32, out: *mut i32) -> i32 {
+    const WSB_PROP_CYVSCROLL: i32 = 1;
+    const WSB_PROP_CXHSCROLL: i32 = 2;
+    const WSB_PROP_CYHSCROLL: i32 = 4;
+    const WSB_PROP_CXVSCROLL: i32 = 8;
+    const WSB_PROP_VSTYLE: i32 = 0x100;
+    const WSB_PROP_HSTYLE: i32 = 0x200;
+    if out.is_null() {
+        return 0;
+    }
+    *out = match index {
+        WSB_PROP_CYVSCROLL | WSB_PROP_CXHSCROLL | WSB_PROP_CYHSCROLL | WSB_PROP_CXVSCROLL => super::user32::system_metric(2),
+        WSB_PROP_VSTYLE | WSB_PROP_HSTYLE => 0, // FSB_REGULAR_MODE
+        _ => return 0,
+    };
+    1
 }

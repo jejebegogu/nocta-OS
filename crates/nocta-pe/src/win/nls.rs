@@ -728,6 +728,17 @@ unsafe fn fill_tz(out: *mut u8) -> u32 {
     }
 }
 
+/// Regeln für ein bestimmtes Jahr: hier die des laufenden Jahres (Zeitzonenregeln ändern sich selten)
+unsafe extern "win64" fn GetTimeZoneInformationForYear(_year: u16, dyn_tz: *const u8, out: *mut u8) -> Bool {
+    if !dyn_tz.is_null() || out.is_null() {
+        // Fremde Zeitzonen (DYNAMIC_TIME_ZONE_INFORMATION) kennt nocta-pe nicht
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    fill_tz(out);
+    TRUE
+}
+
 unsafe extern "win64" fn GetTimeZoneInformation(out: *mut u8) -> u32 {
     if out.is_null() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -833,6 +844,188 @@ extern "win64" fn SetThreadUILanguage(l: u16) -> u16 {
     }
 }
 
+// ---- Zeitumrechnung (FILETIME ↔ SYSTEMTIME, UTC ↔ Ortszeit) ---------------------------------
+//
+// FILETIME zählt 100-ns-Schritte seit 1601-01-01 UTC. SYSTEMTIME: Jahr, Monat, Wochentag, Tag,
+// Stunde, Minute, Sekunde, Millisekunde (je 16 Bit).
+
+const FT_UNIX_EPOCH: i64 = 11_644_473_600; // Sekunden von 1601 bis 1970
+
+/// Tage seit 1970-01-01 → (Jahr, Monat, Tag) (H. Hinnant, civil_from_days)
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + (m <= 2) as i64, m, d)
+}
+/// (Jahr, Monat, Tag) → Tage seit 1970-01-01 (H. Hinnant, days_from_civil)
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m as i64 + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn ft_to_st(ft: u64) -> Option<[u16; 8]> {
+    if ft >> 63 != 0 {
+        return None;
+    }
+    let total_ms = (ft / 10_000) as i64;
+    let secs = total_ms.div_euclid(1000) - FT_UNIX_EPOCH;
+    let ms = total_ms.rem_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let sod = secs.rem_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    if y > 30827 {
+        return None;
+    }
+    let wd = (days + 4).rem_euclid(7); // 1970-01-01 war Donnerstag
+    Some([y as u16, m as u16, wd as u16, d as u16, (sod / 3600) as u16, (sod / 60 % 60) as u16, (sod % 60) as u16, ms as u16])
+}
+fn st_to_ft(st: &[u16; 8]) -> Option<u64> {
+    let [y, m, _, d, h, mi, s, ms] = *st;
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if !(1601..=30827).contains(&y)
+        || !(1..=12).contains(&m)
+        || d == 0
+        || d > mdays[(m - 1) as usize]
+        || h > 23
+        || mi > 59
+        || s > 59
+        || ms > 999
+    {
+        return None;
+    }
+    let days = days_from_civil(y as i64, m as u32, d as u32);
+    let secs = days * 86400 + h as i64 * 3600 + mi as i64 * 60 + s as i64 + FT_UNIX_EPOCH;
+    Some(secs as u64 * 10_000_000 + ms as u64 * 10_000)
+}
+
+unsafe extern "win64" fn FileTimeToSystemTime(ft: *const u64, st: *mut [u16; 8]) -> i32 {
+    match ft_to_st(std::ptr::read_unaligned(ft)) {
+        Some(v) => {
+            std::ptr::write_unaligned(st, v);
+            1
+        }
+        None => {
+            teb::set_last_error(87);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn SystemTimeToFileTime(st: *const [u16; 8], ft: *mut u64) -> i32 {
+    match st_to_ft(&std::ptr::read_unaligned(st)) {
+        Some(v) => {
+            std::ptr::write_unaligned(ft, v);
+            1
+        }
+        None => {
+            teb::set_last_error(87);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn GetSystemTime(st: *mut [u16; 8]) {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let ft = (d.as_secs() as i64 + FT_UNIX_EPOCH) as u64 * 10_000_000 + d.subsec_nanos() as u64 / 100;
+    std::ptr::write_unaligned(st, ft_to_st(ft).unwrap_or_default());
+}
+
+/// Abstand Ortszeit − UTC in 100 ns für FileTimeToLocalFileTime. Windows nimmt dafür laut
+/// Dokumentation die *aktuelle* Zeitzonen- und Sommerzeiteinstellung, nicht die zum Zeitpunkt.
+fn current_bias_ft() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    local_info(now).0 as i64 * 60 * 10_000_000
+}
+unsafe extern "win64" fn FileTimeToLocalFileTime(ft: *const u64, out: *mut u64) -> i32 {
+    let v = std::ptr::read_unaligned(ft) as i64 + current_bias_ft();
+    std::ptr::write_unaligned(out, v as u64);
+    1
+}
+unsafe extern "win64" fn LocalFileTimeToFileTime(ft: *const u64, out: *mut u64) -> i32 {
+    let v = std::ptr::read_unaligned(ft) as i64 - current_bias_ft();
+    std::ptr::write_unaligned(out, v as u64);
+    1
+}
+/// Mit `tz` = NULL gilt die aktuelle Linux-Zeitzone, und zwar wie unter Windows mit der
+/// Sommerzeitregel *zum umgerechneten Zeitpunkt*. Eine übergebene TIME_ZONE_INFORMATION wird
+/// noch nicht ausgewertet (klarer Fehler statt falscher Zeit).
+unsafe extern "win64" fn SystemTimeToTzSpecificLocalTime(tz: usize, utc: *const [u16; 8], out: *mut [u16; 8]) -> i32 {
+    if tz != 0 {
+        eprintln!("nocta-pe: SystemTimeToTzSpecificLocalTime mit eigener Zeitzone wird noch nicht unterstützt");
+        teb::set_last_error(50);
+        return 0;
+    }
+    let Some(ft) = st_to_ft(&std::ptr::read_unaligned(utc)) else {
+        teb::set_last_error(87);
+        return 0;
+    };
+    let unix = (ft / 10_000_000) as i64 - FT_UNIX_EPOCH;
+    let local = ft as i64 + local_info(unix).0 as i64 * 600_000_000;
+    match ft_to_st(local as u64) {
+        Some(v) => {
+            std::ptr::write_unaligned(out, v);
+            1
+        }
+        None => {
+            teb::set_last_error(87);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn TzSpecificLocalTimeToSystemTime(tz: usize, local: *const [u16; 8], out: *mut [u16; 8]) -> i32 {
+    if tz != 0 {
+        eprintln!("nocta-pe: TzSpecificLocalTimeToSystemTime mit eigener Zeitzone wird noch nicht unterstützt");
+        teb::set_last_error(50);
+        return 0;
+    }
+    let Some(ft) = st_to_ft(&std::ptr::read_unaligned(local)) else {
+        teb::set_last_error(87);
+        return 0;
+    };
+    // Versatz am ungefähren UTC-Zeitpunkt bestimmen, dann einmal nachbessern
+    let unix_local = (ft / 10_000_000) as i64 - FT_UNIX_EPOCH;
+    let mut off = local_info(unix_local).0 as i64 * 60;
+    off = local_info(unix_local - off).0 as i64 * 60;
+    match ft_to_st((ft as i64 - off * 10_000_000) as u64) {
+        Some(v) => {
+            std::ptr::write_unaligned(out, v);
+            1
+        }
+        None => {
+            teb::set_last_error(87);
+            0
+        }
+    }
+}
+/// MS-DOS-Datum/Zeit (FAT): Jahr ab 1980, Sekunden in 2-s-Schritten
+unsafe extern "win64" fn FileTimeToDosDateTime(ft: *const u64, date: *mut u16, time: *mut u16) -> i32 {
+    match ft_to_st(std::ptr::read_unaligned(ft)) {
+        Some([y, m, _, d, h, mi, s, _]) if (1980..=2107).contains(&y) => {
+            *date = ((y - 1980) << 9) | (m << 5) | d;
+            *time = (h << 11) | (mi << 5) | (s / 2);
+            1
+        }
+        _ => {
+            teb::set_last_error(87);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn DosDateTimeToFileTime(date: u16, time: u16, ft: *mut u64) -> i32 {
+    let st = [(date >> 9) + 1980, (date >> 5) & 15, 0, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2, 0];
+    SystemTimeToFileTime(&st, ft)
+}
+
 pub fn kernel32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -849,11 +1042,21 @@ pub fn kernel32_exports() -> super::ExportTable {
         CompareStringA,
         LCMapStringW,
         GetLocalTime,
+        FileTimeToSystemTime,
+        SystemTimeToFileTime,
+        GetSystemTime,
+        FileTimeToLocalFileTime,
+        LocalFileTimeToFileTime,
+        SystemTimeToTzSpecificLocalTime,
+        TzSpecificLocalTimeToSystemTime,
+        FileTimeToDosDateTime,
+        DosDateTimeToFileTime,
         GetDateFormatW,
         EnumCalendarInfoW,
         GetThreadPreferredUILanguages,
         CompareStringOrdinal,
         GetTimeZoneInformation,
+        GetTimeZoneInformationForYear,
         GetUserPreferredUILanguages,
         GetSystemPreferredUILanguages,
         SetThreadPreferredUILanguages,

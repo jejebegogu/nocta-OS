@@ -271,7 +271,47 @@ fn image_handle(kind: u32, id: &Id) -> usize {
     (if kind == IMAGE_CURSOR { 0x5000_0000 } else { 0x5100_0000 }) | tag
 }
 
+/// Symbol/Zeiger aus einer .ico/.cur-Datei (ICONDIR mit 16-Byte-Einträgen und Dateiversätzen)
+fn icon_from_file(bytes: &[u8], kind: u32, cx: i32, cy: i32) -> Option<usize> {
+    let n = u16::from_le_bytes([*bytes.get(4)?, *bytes.get(5)?]) as usize;
+    // In GRPICONDIR-Form bringen (14-Byte-Einträge, Kennung = Index), dann den besten wählen
+    let mut dir = bytes.get(..6)?.to_vec();
+    for i in 0..n {
+        let e = bytes.get(6 + 16 * i..6 + 16 * i + 16)?;
+        dir.extend_from_slice(&e[..12]);
+        dir.extend_from_slice(&(i as u16).to_le_bytes());
+    }
+    let is_icon = kind == IMAGE_ICON;
+    let i = super::icons::best_in_group(&dir, cx, cy, true)? as usize;
+    let e = &bytes[6 + 16 * i..6 + 16 * i + 16];
+    let size = u32::from_le_bytes(e[8..12].try_into().ok()?) as usize;
+    let off = u32::from_le_bytes(e[12..16].try_into().ok()?) as usize;
+    let data = bytes.get(off..off + size)?;
+    if is_icon {
+        super::icons::from_resource_bits(data, true)
+    } else {
+        // .cur: Hotspot steht im Verzeichniseintrag (Planes/BitCount-Felder)
+        let mut d = e[4..8].to_vec();
+        d.extend_from_slice(data);
+        super::icons::from_resource_bits(&d, false)
+    }
+}
+
+/// Symbol/Zeiger aus den Ressourcen eines Moduls (Gruppe → bester RT_ICON/RT_CURSOR-Eintrag)
+unsafe fn icon_from_module(inst: usize, name: &Id, kind: u32, cx: i32, cy: i32) -> Option<usize> {
+    let (group_t, item_t) = if kind == IMAGE_CURSOR { (RT_GROUP_CURSOR, 1) } else { (RT_GROUP_ICON, 3) };
+    let (addr, size) = find(inst, &Id::Num(group_t as u16), name, None)?;
+    let dir = std::slice::from_raw_parts(addr as *const u8, size as usize);
+    let id = super::icons::best_in_group(dir, cx, cy, kind != IMAGE_CURSOR)?;
+    let (a, s) = find(inst, &Id::Num(item_t), &Id::Num(id), None)?;
+    super::icons::from_resource_bits(std::slice::from_raw_parts(a as *const u8, s as usize), kind != IMAGE_CURSOR)
+}
+
 unsafe fn load_image(inst: usize, name: Id, path: Option<String>, kind: u32, flags: u32) -> usize {
+    load_image_sized(inst, name, path, kind, flags, 0, 0)
+}
+
+unsafe fn load_image_sized(inst: usize, name: Id, path: Option<String>, kind: u32, flags: u32, cx: i32, cy: i32) -> usize {
     if flags & LR_LOADFROMFILE != 0 {
         let Some(p) = path.and_then(|p| super::fs::unix(&p)) else { return 0 };
         let Ok(bytes) = std::fs::read(&p) else {
@@ -281,7 +321,7 @@ unsafe fn load_image(inst: usize, name: Id, path: Option<String>, kind: u32, fla
         return match kind {
             // BITMAPFILEHEADER (14 Bytes) überspringen
             IMAGE_BITMAP if bytes.starts_with(b"BM") && bytes.len() > 14 => super::gdi32::bitmap_from_dib(&bytes[14..]),
-            IMAGE_ICON | IMAGE_CURSOR if bytes.len() >= 6 && bytes[..2] == [0, 0] => image_handle(kind, &name),
+            IMAGE_ICON | IMAGE_CURSOR if bytes.len() >= 6 && bytes[..2] == [0, 0] => icon_from_file(&bytes, kind, cx, cy).unwrap_or(0),
             _ => 0,
         };
     }
@@ -308,16 +348,44 @@ unsafe fn load_image(inst: usize, name: Id, path: Option<String>, kind: u32, fla
     if kind == IMAGE_BITMAP {
         super::gdi32::bitmap_from_dib(std::slice::from_raw_parts(addr as *const u8, size as usize))
     } else {
-        image_handle(kind, &name)
+        icon_from_module(inst, &name, kind, cx, cy).unwrap_or_else(|| {
+            crate::teb::set_last_error(1813); // ERROR_RESOURCE_TYPE_NOT_FOUND
+            0
+        })
     }
 }
-pub(crate) unsafe extern "win64" fn LoadImageW(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+pub(crate) unsafe extern "win64" fn LoadImageW(inst: usize, name: usize, kind: u32, cx: i32, cy: i32, flags: u32) -> usize {
     let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_w(name as *const u16) } else { None };
-    load_image(inst, Id::from_w(name), path, kind, flags)
+    load_image_sized(inst, Id::from_w(name), path, kind, flags, cx, cy)
 }
-pub(crate) unsafe extern "win64" fn LoadImageA(inst: usize, name: usize, kind: u32, _cx: i32, _cy: i32, flags: u32) -> usize {
+pub(crate) unsafe extern "win64" fn LoadImageA(inst: usize, name: usize, kind: u32, cx: i32, cy: i32, flags: u32) -> usize {
     let path = if flags & LR_LOADFROMFILE != 0 && name >= 0x10000 { super::fs::str_a(name as *const u8) } else { None };
-    load_image(inst, Id::from_a(name), path, kind, flags)
+    load_image_sized(inst, Id::from_a(name), path, kind, flags, cx, cy)
+}
+/// LoadIcon/LoadCursor: ohne Modul Systemsymbole (Pseudo-Handles), sonst aus den Ressourcen
+unsafe extern "win64" fn LoadIconW(inst: usize, name: usize) -> usize {
+    if inst == 0 {
+        return 0x5100_0000 | (name & 0xFFFF);
+    }
+    load_image(inst, Id::from_w(name), None, IMAGE_ICON, 0)
+}
+unsafe extern "win64" fn LoadIconA(inst: usize, name: usize) -> usize {
+    if inst == 0 {
+        return 0x5100_0000 | (name & 0xFFFF);
+    }
+    load_image(inst, Id::from_a(name), None, IMAGE_ICON, 0)
+}
+unsafe extern "win64" fn LoadCursorW(inst: usize, name: usize) -> usize {
+    if inst == 0 {
+        return 0x5000_0000 | (name & 0xFFFF);
+    }
+    load_image(inst, Id::from_w(name), None, IMAGE_CURSOR, 0)
+}
+unsafe extern "win64" fn LoadCursorA(inst: usize, name: usize) -> usize {
+    if inst == 0 {
+        return 0x5000_0000 | (name & 0xFFFF);
+    }
+    load_image(inst, Id::from_a(name), None, IMAGE_CURSOR, 0)
 }
 unsafe extern "win64" fn LoadBitmapW(inst: usize, name: usize) -> usize {
     load_image(inst, Id::from_w(name), None, IMAGE_BITMAP, 0)
@@ -326,11 +394,11 @@ unsafe extern "win64" fn LoadBitmapA(inst: usize, name: usize) -> usize {
     load_image(inst, Id::from_a(name), None, IMAGE_BITMAP, 0)
 }
 /// Pseudo-Handles belegen nichts.
-extern "win64" fn DestroyIcon(_h: usize) -> i32 {
-    1
+extern "win64" fn DestroyIcon(h: usize) -> i32 {
+    super::icons::destroy(h) as i32
 }
-extern "win64" fn DestroyCursor(_h: usize) -> i32 {
-    1
+extern "win64" fn DestroyCursor(h: usize) -> i32 {
+    super::icons::destroy(h) as i32
 }
 
 pub fn kernel32_exports() -> ExportTable {
@@ -343,5 +411,18 @@ pub fn user32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![LoadStringA, LoadStringW, LoadImageA, LoadImageW, LoadBitmapA, LoadBitmapW, DestroyIcon, DestroyCursor]
+    t![
+        LoadStringA,
+        LoadStringW,
+        LoadImageA,
+        LoadImageW,
+        LoadBitmapA,
+        LoadBitmapW,
+        DestroyIcon,
+        DestroyCursor,
+        LoadIconW,
+        LoadIconA,
+        LoadCursorW,
+        LoadCursorA
+    ]
 }

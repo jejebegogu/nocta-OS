@@ -18,6 +18,7 @@ mod lists;
 mod menus;
 mod scroll;
 mod treeview;
+mod wndmisc;
 mod wow32;
 pub(crate) use wow32::override32;
 
@@ -231,6 +232,8 @@ struct Ui {
     sb_drag: Option<scroll::Drag>,
     /// Thread-übergreifend gesendete Nachrichten, je Zielthread (SendMessage wartet auf Antwort)
     sent: HashMap<u32, VecDeque<Sent>>,
+    /// TrackMouseEvent(TME_LEAVE): je Thread das Fenster, das WM_MOUSELEAVE erwartet
+    track_leave: HashMap<u32, usize>,
 }
 
 /// Antwortfach für eine gesendete Nachricht: Ergebnis + Signal an den wartenden Absender.
@@ -412,6 +415,7 @@ unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
     }
+    wndmisc::mark_ansi(atom);
     atom
 }
 unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
@@ -446,6 +450,7 @@ unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
     }
+    wndmisc::mark_ansi(atom);
     atom
 }
 unsafe extern "win64" fn RegisterClassW(c: *const WndClassA) -> u16 {
@@ -957,6 +962,7 @@ fn destroy(hwnd: usize) -> bool {
             let _ = wl.conn.flush();
         }
     });
+    wndmisc::drop_props(hwnd);
     true
 }
 
@@ -1231,14 +1237,12 @@ fn translate_events(u: &mut Ui) {
                 if top != 0 && y >= 0.0 {
                     let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
+                    wndmisc::pointer_over(u, Some(h));
                     enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
                 }
             }
-            Event::PointerLeave { surface } => {
-                let top = hwnd_for_surface(u, surface);
-                if top != 0 {
-                    enqueue(u, top, WM_MOUSELEAVE, 0, 0);
-                }
+            Event::PointerLeave { surface: _ } => {
+                wndmisc::pointer_over(u, None);
                 u.pointer_surface = 0;
             }
             Event::Button { surface, x, y, button, pressed } => {
@@ -2336,6 +2340,13 @@ extern "win64" fn KillTimer(hwnd: usize, id: usize) -> i32 {
 
 // ---- System -----------------------------------------------------------------------------------
 
+pub(crate) fn system_metric(i: i32) -> i32 {
+    GetSystemMetrics(i)
+}
+pub(crate) unsafe fn adjust_window_rect(r: *mut u8, style: u32, menu: i32, ex: u32) -> i32 {
+    AdjustWindowRectEx(r as *mut Rect, style, menu, ex)
+}
+
 /// Bildschirmgröße für Windows-Programme (wie SM_CXSCREEN/SM_CYSCREEN)
 pub(crate) fn screen_size() -> (i32, i32) {
     (GetSystemMetrics(0), GetSystemMetrics(1))
@@ -2369,15 +2380,8 @@ extern "win64" fn GetSystemMetrics(i: i32) -> i32 {
     }
 }
 
-/// Cursor/Icons: Pseudo-Handles (der Compositor zeichnet den Zeiger; eigene Cursor folgen)
-extern "win64" fn LoadCursorA(_inst: usize, id: usize) -> usize {
-    0x5000_0000 | (id & 0xFFFF)
-}
-extern "win64" fn LoadIconA(_inst: usize, id: usize) -> usize {
-    0x5100_0000 | (id & 0xFFFF)
-}
 extern "win64" fn SetCursor(c: usize) -> usize {
-    c
+    wndmisc::set_cursor(c)
 }
 unsafe extern "win64" fn GetCursorPos(p: *mut [i32; 2]) -> i32 {
     let (x, y) = ui(|u| u.pointer);
@@ -2471,6 +2475,10 @@ extern "win64" fn GetDesktopWindow() -> usize {
 }
 extern "win64" fn GetDoubleClickTime() -> u32 {
     500
+}
+
+pub(crate) fn is_window(hwnd: usize) -> bool {
+    ui(|u| u.wnds.contains_key(&hwnd))
 }
 
 pub fn exports() -> ExportTable {
@@ -2571,8 +2579,6 @@ pub fn exports() -> ExportTable {
         SetTimer,
         KillTimer,
         GetSystemMetrics,
-        LoadCursorA,
-        LoadIconA,
         SetCursor,
         GetCursorPos,
         ScreenToClient,
@@ -2589,6 +2595,7 @@ pub fn exports() -> ExportTable {
     v.extend(dialogs::exports());
     v.extend(menus::exports());
     v.extend(scroll::exports());
+    v.extend(wndmisc::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),
@@ -2607,8 +2614,6 @@ pub fn exports() -> ExportTable {
         ("SetWindowLongW", "SetWindowLongA"),
         ("PostThreadMessageW", "PostThreadMessageA"),
         ("CallWindowProcW", "CallWindowProcA"),
-        ("LoadCursorW", "LoadCursorA"),
-        ("LoadIconW", "LoadIconA"),
         ("GetClassLongPtrA", "GetClassLongPtrW"),
         ("SetClassLongPtrA", "SetClassLongPtrW"),
         ("GetClassLongA", "GetClassLongW"),

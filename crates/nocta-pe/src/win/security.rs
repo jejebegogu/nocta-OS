@@ -418,6 +418,260 @@ unsafe extern "win64" fn CheckTokenMembership(h: usize, sid: *const u8, out: *mu
     TRUE
 }
 
+// ---- Sicherheitsbeschreibungen und ACLs (nur Datenstrukturen) --------------------------------
+//
+// nocta-pe setzt keine Windows-Zugriffsrechte durch; Programme bauen diese Strukturen aber für
+// CreateMutex/CreateFile & Co. auf. Absolute SECURITY_DESCRIPTOR: Revision, Sbz1, Control, dann
+// Owner, Group, Sacl, Dacl als Zeiger in Programmbreite.
+
+const SE_OWNER_DEFAULTED: u16 = 1;
+const SE_GROUP_DEFAULTED: u16 = 2;
+const SE_DACL_PRESENT: u16 = 4;
+const SE_DACL_DEFAULTED: u16 = 8;
+const SE_SACL_PRESENT: u16 = 0x10;
+const SE_SACL_DEFAULTED: u16 = 0x20;
+const SE_SELF_RELATIVE: u16 = 0x8000;
+const ERROR_INVALID_SECURITY_DESCR: u32 = 1338;
+
+/// Versatz des n-ten Zeigers (0 Owner, 1 Group, 2 Sacl, 3 Dacl)
+fn sd_slot(n: usize) -> usize {
+    let ps = wow::ptr_size();
+    ps.max(4) + n * ps
+}
+unsafe fn sd_ok(sd: *mut u8) -> bool {
+    if sd.is_null() || *sd != 1 {
+        teb::set_last_error(ERROR_INVALID_SECURITY_DESCR);
+        return false;
+    }
+    true
+}
+unsafe fn sd_control(sd: *mut u8) -> u16 {
+    std::ptr::read_unaligned(sd.add(2) as *const u16)
+}
+unsafe fn sd_set_control(sd: *mut u8, mask: u16, v: u16) {
+    let c = (sd_control(sd) & !mask) | (v & mask);
+    std::ptr::write_unaligned(sd.add(2) as *mut u16, c);
+}
+
+unsafe extern "win64" fn InitializeSecurityDescriptor(sd: *mut u8, rev: u32) -> Bool {
+    if sd.is_null() || rev != 1 {
+        teb::set_last_error(1305); // ERROR_UNKNOWN_REVISION
+        return FALSE;
+    }
+    std::ptr::write_bytes(sd, 0, sd_slot(4));
+    *sd = 1;
+    TRUE
+}
+unsafe extern "win64" fn IsValidSecurityDescriptor(sd: *mut u8) -> Bool {
+    if !sd.is_null() && *sd == 1 {
+        TRUE
+    } else {
+        teb::set_last_error(ERROR_INVALID_SECURITY_DESCR);
+        FALSE
+    }
+}
+unsafe extern "win64" fn GetSecurityDescriptorLength(sd: *mut u8) -> u32 {
+    if sd.is_null() {
+        return 0;
+    }
+    if sd_control(sd) & SE_SELF_RELATIVE != 0 {
+        return 20; // nur die leeren Beschreibungen aus ConvertStringSecurityDescriptor…
+    }
+    sd_slot(4) as u32
+}
+unsafe fn absolute(sd: *mut u8) -> bool {
+    if !sd_ok(sd) {
+        return false;
+    }
+    if sd_control(sd) & SE_SELF_RELATIVE != 0 {
+        teb::set_last_error(1340); // ERROR_INVALID_SECURITY_DESCR (selbstbezogen)
+        return false;
+    }
+    true
+}
+unsafe fn set_acl(sd: *mut u8, slot: usize, present_bit: u16, default_bit: u16, present: Bool, acl: usize, defaulted: Bool) -> Bool {
+    if !absolute(sd) {
+        return FALSE;
+    }
+    let (p, a) = if present != 0 { (present_bit, acl) } else { (0, 0) };
+    sd_set_control(sd, present_bit | default_bit, p | if defaulted != 0 { default_bit } else { 0 });
+    wow::put_ptr(sd.add(sd_slot(slot)), a);
+    TRUE
+}
+unsafe extern "win64" fn SetSecurityDescriptorDacl(sd: *mut u8, present: Bool, acl: usize, defaulted: Bool) -> Bool {
+    set_acl(sd, 3, SE_DACL_PRESENT, SE_DACL_DEFAULTED, present, acl, defaulted)
+}
+unsafe extern "win64" fn SetSecurityDescriptorSacl(sd: *mut u8, present: Bool, acl: usize, defaulted: Bool) -> Bool {
+    set_acl(sd, 2, SE_SACL_PRESENT, SE_SACL_DEFAULTED, present, acl, defaulted)
+}
+unsafe fn get_acl(
+    sd: *mut u8,
+    slot: usize,
+    present_bit: u16,
+    default_bit: u16,
+    present: *mut Bool,
+    acl: *mut u8,
+    defaulted: *mut Bool,
+) -> Bool {
+    if !sd_ok(sd) || present.is_null() {
+        return FALSE;
+    }
+    let c = sd_control(sd);
+    *present = (c & present_bit != 0) as Bool;
+    let a = if c & SE_SELF_RELATIVE != 0 { 0 } else { wow::get_ptr(sd.add(sd_slot(slot))) };
+    if !acl.is_null() {
+        wow::put_ptr(acl, a);
+    }
+    if !defaulted.is_null() {
+        *defaulted = (c & default_bit != 0) as Bool;
+    }
+    TRUE
+}
+unsafe extern "win64" fn GetSecurityDescriptorDacl(sd: *mut u8, present: *mut Bool, acl: *mut u8, defaulted: *mut Bool) -> Bool {
+    get_acl(sd, 3, SE_DACL_PRESENT, SE_DACL_DEFAULTED, present, acl, defaulted)
+}
+unsafe extern "win64" fn GetSecurityDescriptorSacl(sd: *mut u8, present: *mut Bool, acl: *mut u8, defaulted: *mut Bool) -> Bool {
+    get_acl(sd, 2, SE_SACL_PRESENT, SE_SACL_DEFAULTED, present, acl, defaulted)
+}
+unsafe fn set_sid(sd: *mut u8, slot: usize, bit: u16, sid: usize, defaulted: Bool) -> Bool {
+    if !absolute(sd) {
+        return FALSE;
+    }
+    sd_set_control(sd, bit, if defaulted != 0 { bit } else { 0 });
+    wow::put_ptr(sd.add(sd_slot(slot)), sid);
+    TRUE
+}
+unsafe extern "win64" fn SetSecurityDescriptorOwner(sd: *mut u8, sid: usize, defaulted: Bool) -> Bool {
+    set_sid(sd, 0, SE_OWNER_DEFAULTED, sid, defaulted)
+}
+unsafe extern "win64" fn SetSecurityDescriptorGroup(sd: *mut u8, sid: usize, defaulted: Bool) -> Bool {
+    set_sid(sd, 1, SE_GROUP_DEFAULTED, sid, defaulted)
+}
+unsafe fn get_sid(sd: *mut u8, slot: usize, bit: u16, sid: *mut u8, defaulted: *mut Bool) -> Bool {
+    if !sd_ok(sd) || sid.is_null() {
+        return FALSE;
+    }
+    let c = sd_control(sd);
+    wow::put_ptr(sid, if c & SE_SELF_RELATIVE != 0 { 0 } else { wow::get_ptr(sd.add(sd_slot(slot))) });
+    if !defaulted.is_null() {
+        *defaulted = (c & bit != 0) as Bool;
+    }
+    TRUE
+}
+unsafe extern "win64" fn GetSecurityDescriptorOwner(sd: *mut u8, sid: *mut u8, defaulted: *mut Bool) -> Bool {
+    get_sid(sd, 0, SE_OWNER_DEFAULTED, sid, defaulted)
+}
+unsafe extern "win64" fn GetSecurityDescriptorGroup(sd: *mut u8, sid: *mut u8, defaulted: *mut Bool) -> Bool {
+    get_sid(sd, 1, SE_GROUP_DEFAULTED, sid, defaulted)
+}
+unsafe extern "win64" fn GetSecurityDescriptorControl(sd: *mut u8, control: *mut u16, rev: *mut u32) -> Bool {
+    if !sd_ok(sd) || control.is_null() || rev.is_null() {
+        return FALSE;
+    }
+    *control = sd_control(sd);
+    *rev = 1;
+    TRUE
+}
+
+// ACL: AclRevision, Sbz1, AclSize (u16), AceCount (u16), Sbz2 (u16), danach die ACEs.
+// ACE_HEADER: AceType, AceFlags, AceSize (u16); ACCESS_*_ACE: Header, Mask (u32), SID.
+
+unsafe extern "win64" fn InitializeAcl(acl: *mut u8, size: u32, rev: u32) -> Bool {
+    if acl.is_null() || !(8..=0xFFFF).contains(&size) || !(2..=4).contains(&rev) {
+        teb::set_last_error(if size < 8 { ERROR_INSUFFICIENT_BUFFER } else { ERROR_INVALID_PARAMETER });
+        return FALSE;
+    }
+    std::ptr::write_bytes(acl, 0, 8);
+    *acl = rev as u8;
+    std::ptr::write_unaligned(acl.add(2) as *mut u16, (size & !3) as u16);
+    TRUE
+}
+unsafe extern "win64" fn IsValidAcl(acl: *mut u8) -> Bool {
+    (!acl.is_null() && (2..=4).contains(&*acl) && std::ptr::read_unaligned(acl.add(2) as *const u16) >= 8) as Bool
+}
+/// Hängt einen ACE an (Typ 0 = erlaubt, 1 = verweigert) – Windows erwartet, dass Programme
+/// verweigernde ACEs zuerst eintragen; die Reihenfolge bleibt wie aufgerufen.
+unsafe fn add_ace(acl: *mut u8, rev: u32, kind: u8, flags: u8, mask: u32, sid: *const u8) -> Bool {
+    if acl.is_null() || !valid_sid(sid) || IsValidAcl(acl) == FALSE {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let _ = rev;
+    let total = std::ptr::read_unaligned(acl.add(2) as *const u16) as usize;
+    let count = std::ptr::read_unaligned(acl.add(4) as *const u16) as usize;
+    // Ende der vorhandenen ACEs suchen
+    let mut off = 8;
+    for _ in 0..count {
+        let sz = std::ptr::read_unaligned(acl.add(off + 2) as *const u16) as usize;
+        if sz < 4 || off + sz > total {
+            teb::set_last_error(1336); // ERROR_INVALID_ACL
+            return FALSE;
+        }
+        off += sz;
+    }
+    let sl = sid_len(sid);
+    let ace = (8 + sl).next_multiple_of(4);
+    if off + ace > total {
+        teb::set_last_error(1344); // ERROR_ALLOTTED_SPACE_EXCEEDED
+        return FALSE;
+    }
+    let p = acl.add(off);
+    std::ptr::write_bytes(p, 0, ace);
+    *p = kind;
+    *p.add(1) = flags;
+    std::ptr::write_unaligned(p.add(2) as *mut u16, ace as u16);
+    std::ptr::write_unaligned(p.add(4) as *mut u32, mask);
+    std::ptr::copy_nonoverlapping(sid, p.add(8), sl);
+    std::ptr::write_unaligned(acl.add(4) as *mut u16, (count + 1) as u16);
+    TRUE
+}
+unsafe extern "win64" fn AddAccessAllowedAce(acl: *mut u8, rev: u32, mask: u32, sid: *const u8) -> Bool {
+    add_ace(acl, rev, 0, 0, mask, sid)
+}
+unsafe extern "win64" fn AddAccessAllowedAceEx(acl: *mut u8, rev: u32, flags: u32, mask: u32, sid: *const u8) -> Bool {
+    add_ace(acl, rev, 0, flags as u8, mask, sid)
+}
+unsafe extern "win64" fn AddAccessDeniedAce(acl: *mut u8, rev: u32, mask: u32, sid: *const u8) -> Bool {
+    add_ace(acl, rev, 1, 0, mask, sid)
+}
+unsafe extern "win64" fn AddAccessDeniedAceEx(acl: *mut u8, rev: u32, flags: u32, mask: u32, sid: *const u8) -> Bool {
+    add_ace(acl, rev, 1, flags as u8, mask, sid)
+}
+
+/// Benutzername (wie für C:\Users\<Name>), Puffergröße in Zeichen inklusive Nullzeichen
+unsafe extern "win64" fn GetUserNameW(buf: *mut u16, size: *mut u32) -> Bool {
+    let n: Vec<u16> = super::sysinfo::user_name().encode_utf16().collect();
+    if size.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if buf.is_null() || (*size as usize) < n.len() + 1 {
+        *size = n.len() as u32 + 1;
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(n.as_ptr(), buf, n.len());
+    *buf.add(n.len()) = 0;
+    *size = n.len() as u32 + 1;
+    TRUE
+}
+unsafe extern "win64" fn GetUserNameA(buf: *mut u8, size: *mut u32) -> Bool {
+    let n = super::sysinfo::user_name();
+    if size.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if buf.is_null() || (*size as usize) < n.len() + 1 {
+        *size = n.len() as u32 + 1;
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(n.as_ptr(), buf, n.len());
+    *buf.add(n.len()) = 0;
+    *size = n.len() as u32 + 1;
+    TRUE
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -438,6 +692,26 @@ pub fn exports() -> super::ExportTable {
         ConvertSidToStringSidW,
         ConvertSidToStringSidA,
         ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        InitializeSecurityDescriptor,
+        IsValidSecurityDescriptor,
+        GetSecurityDescriptorLength,
+        SetSecurityDescriptorDacl,
+        SetSecurityDescriptorSacl,
+        GetSecurityDescriptorDacl,
+        GetSecurityDescriptorSacl,
+        SetSecurityDescriptorOwner,
+        SetSecurityDescriptorGroup,
+        GetSecurityDescriptorOwner,
+        GetSecurityDescriptorGroup,
+        GetSecurityDescriptorControl,
+        InitializeAcl,
+        IsValidAcl,
+        AddAccessAllowedAce,
+        AddAccessAllowedAceEx,
+        AddAccessDeniedAce,
+        AddAccessDeniedAceEx,
+        GetUserNameW,
+        GetUserNameA,
     ]
 }
 

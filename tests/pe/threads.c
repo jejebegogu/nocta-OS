@@ -113,7 +113,15 @@ int main(void) {
     /* Benannter Mutex, Rekursion, verlassener Mutex */
     mtx = CreateMutexA(NULL, FALSE, "NoctaTestMutex");
     HANDLE again = CreateMutexA(NULL, FALSE, "NoctaTestMutex");
-    printf("name_existiert=%d\n", GetLastError() == ERROR_ALREADY_EXISTS && again == mtx);
+    /* Windows liefert ein weiteres Handle auf dasselbe Objekt */
+    printf("name_existiert=%d\n", GetLastError() == ERROR_ALREADY_EXISTS && again && again != mtx);
+    HANDLE opened = OpenMutexA(SYNCHRONIZE, FALSE, "NoctaTestMutex");
+    CHECK(opened && opened != mtx);
+    CHECK(!OpenMutexA(SYNCHRONIZE, FALSE, "GibtEsNicht") && GetLastError() == ERROR_FILE_NOT_FOUND);
+    CHECK(!OpenEventA(SYNCHRONIZE, FALSE, "NoctaTestMutex") && GetLastError() == ERROR_INVALID_HANDLE);
+    /* Schließen eines Zusatz-Handles lässt das Objekt bestehen */
+    CHECK(CloseHandle(again) && CloseHandle(opened));
+    CHECK(WaitForSingleObject(mtx, 0) == WAIT_OBJECT_0 && ReleaseMutex(mtx));
     t = CreateThread(NULL, 0, grab_and_die, NULL, 0, NULL);
     WaitForSingleObject(t, 5000);
     CloseHandle(t);

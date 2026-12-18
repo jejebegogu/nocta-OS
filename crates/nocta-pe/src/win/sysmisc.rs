@@ -581,6 +581,20 @@ fn atom_text(a: u16) -> Option<String> {
     ATOMS.lock().unwrap().get((a - 0xC000) as usize).cloned().flatten().map(|e| e.0)
 }
 
+/// Atom für SetProp/GetProp: Zeichenketten werden (bei `create`) als globales Atom angelegt,
+/// sonst nur gesucht (ohne Fehlercode, wenn es den Namen nicht gibt).
+pub(crate) unsafe fn prop_atom(p: usize, wide: bool, create: bool) -> u16 {
+    match atom_name(p, wide) {
+        Some(Ok(n)) => n,
+        Some(Err(_)) if create => add_atom(p, wide),
+        Some(Err(s)) => {
+            let t = ATOMS.lock().unwrap();
+            t.iter().position(|e| e.as_ref().is_some_and(|(n, _)| n.eq_ignore_ascii_case(&s))).map_or(0, |i| 0xC000 + i as u16)
+        }
+        None => 0,
+    }
+}
+
 /// RegisterWindowMessage/RegisterClipboardFormat: Nummer aus der Atomtabelle (0xC000…0xFFFF)
 pub(crate) unsafe fn register_message(p: usize, wide: bool) -> u32 {
     if p >> 16 == 0 {
@@ -656,6 +670,88 @@ unsafe extern "win64" fn GetAtomNameA(a: u16, buf: *mut u8, size: i32) -> u32 {
     GlobalGetAtomNameA(a, buf, size)
 }
 
+// ---- Prozessinfos ---------------------------------------------------------------------------
+
+/// IsWow64Process: 32-Bit-Programme laufen wie unter WOW64 auf einem 64-Bit-System
+unsafe extern "win64" fn IsWow64Process(_h: usize, out: *mut Bool) -> Bool {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *out = wow::active() as Bool;
+    TRUE
+}
+unsafe extern "win64" fn IsWow64Process2(_h: usize, process: *mut u16, native: *mut u16) -> Bool {
+    if !process.is_null() {
+        *process = if wow::active() { 0x014C } else { 0 }; // IMAGE_FILE_MACHINE_I386 / UNKNOWN
+    }
+    if !native.is_null() {
+        *native = 0x8664;
+    }
+    TRUE
+}
+/// Alle Windows-Programme der Linux-Sitzung gehören zur Sitzung 1 (wie die erste interaktive)
+unsafe extern "win64" fn ProcessIdToSessionId(_pid: u32, out: *mut u32) -> Bool {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *out = 1;
+    TRUE
+}
+extern "win64" fn WTSGetActiveConsoleSessionId() -> u32 {
+    1
+}
+/// GetSystemTimes: Leerlauf-, Kernel- und Benutzerzeit aller CPUs aus /proc/stat (100-ns-Einheiten;
+/// Kernelzeit enthält wie unter Windows die Leerlaufzeit)
+unsafe extern "win64" fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> Bool {
+    let Some(line) = std::fs::read_to_string("/proc/stat").ok().and_then(|s| s.lines().next().map(String::from)) else {
+        teb::set_last_error(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    };
+    let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    if v.len() < 5 {
+        return FALSE;
+    }
+    // SAFETY: sysconf hat keine Vorbedingungen
+    let hz = libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64;
+    let t = |ticks: u64| ticks * 10_000_000 / hz;
+    let (usr, nice, sys, idl) = (v[0], v[1], v[2], v[3] + v.get(4).copied().unwrap_or(0));
+    let irq = v.get(5).copied().unwrap_or(0) + v.get(6).copied().unwrap_or(0);
+    let w = |p: *mut u64, x: u64| {
+        if !p.is_null() {
+            std::ptr::write_unaligned(p, x)
+        }
+    };
+    w(idle, t(idl));
+    w(kernel, t(sys + irq + idl));
+    w(user, t(usr + nice));
+    TRUE
+}
+
+// ---- wtsapi32 ------------------------------------------------------------------------------
+// Anmeldesitzungen: Windows-Programme laufen in der Linux-Sitzung des Benutzers. Wechsel der
+// Sitzung (Sperren, Benutzerwechsel) meldet nocta-pe noch nicht als WM_WTSSESSION_CHANGE;
+// die Anmeldung für diese Nachricht gelingt, es kommen nur keine (KI-PE-015).
+
+extern "win64" fn WTSRegisterSessionNotification(hwnd: usize, _flags: u32) -> Bool {
+    if hwnd == 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    TRUE
+}
+extern "win64" fn WTSUnRegisterSessionNotification(_hwnd: usize) -> Bool {
+    TRUE
+}
+
+pub fn wtsapi32_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![WTSRegisterSessionNotification, WTSUnRegisterSessionNotification]
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -678,6 +774,11 @@ pub fn exports() -> super::ExportTable {
         SetDefaultDllDirectories,
         SetSearchPathMode,
         SetProcessDEPPolicy,
+        IsWow64Process,
+        IsWow64Process2,
+        ProcessIdToSessionId,
+        WTSGetActiveConsoleSessionId,
+        GetSystemTimes,
         Wow64DisableWow64FsRedirection,
         GlobalAddAtomW,
         GlobalAddAtomA,

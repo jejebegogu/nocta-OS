@@ -53,6 +53,10 @@ unsafe fn nonclient(out: *mut u8, size: u32) -> bool {
     true
 }
 
+pub(crate) unsafe fn spi_w(action: u32, uparam: u32, pv: *mut u8, ini: u32) -> Bool {
+    SystemParametersInfoW(action, uparam, pv, ini)
+}
+
 unsafe extern "win64" fn SystemParametersInfoW(action: u32, uparam: u32, pv: *mut u8, _ini: u32) -> Bool {
     let put_u32 = |v: u32| {
         if !pv.is_null() {

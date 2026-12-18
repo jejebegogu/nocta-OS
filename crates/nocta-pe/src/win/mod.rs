@@ -14,10 +14,12 @@ pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
 mod cxxeh32;
+pub mod desktop;
 pub mod fs;
 pub mod gdi32;
 pub mod handles;
 pub mod heap;
+pub mod icons;
 pub mod kernel32;
 pub mod keyboard;
 pub mod msvcrt;
@@ -41,6 +43,7 @@ pub mod sysmisc;
 pub mod sysparams;
 pub mod ucrt;
 pub mod user32;
+mod version;
 pub mod wl;
 mod wow32k;
 
@@ -107,12 +110,20 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(nls::user32_exports());
             t.extend(sysparams::exports());
             t.extend(keyboard::exports());
+            t.extend(icons::exports());
+            t.extend(desktop::user32_exports());
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),
         "comctl32" => Some(comctl32::exports()),
         "ole32" | "combase" => Some(ole32::exports()),
         "oleaut32" => Some(oleaut32::exports()),
+        "version" => Some(version::exports()),
+        "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
+        "uxtheme" => Some(desktop::uxtheme_exports()),
+        "dwmapi" => Some(desktop::dwmapi_exports()),
+        "shcore" => Some(desktop::shcore_exports()),
+        "imm32" => Some(desktop::imm32_exports()),
         "shell32" => Some(shell32::exports()),
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),

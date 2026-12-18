@@ -303,6 +303,35 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   AllocateAndInitializeSid, FreeSid, EqualSid, IsValidSid, GetLengthSid, ConvertSidToStringSidA/W,
   ConvertStringSecurityDescriptorToSecurityDescriptorW. Grenzen: KI-PE-015. Unit-Tests für
   Datumsbild, Groß/klein, Zeitzonenregel, Versionsprüfung, FormatMessage, BSTR/VARIANT, SafeArray, Token.
+- **Für Delphi-/Inno-Setup-Programme, Teil 2 (2026-12-18):** Symbole und Mauszeiger als echte
+  Objekte (user32): LoadIconA/W, LoadCursorA/W, LoadImage mit Größenwunsch, CreateIconFromResource(Ex),
+  LookupIconIdFromDirectory(Ex), CreateIconIndirect, CreateIcon, GetIconInfo, DrawIcon(Ex), CopyIcon,
+  CopyImage, DestroyIcon/Cursor; ImageList_ReplaceIcon. Fensterverwaltung (user32): SetRect(Empty),
+  CopyRect, OffsetRect, InflateRect, IsRectEmpty, EqualRect, Intersect-/UnionRect, PtInRect,
+  Set/Get/RemovePropA/W (Name = globales Atom), GetWindow, GetTopWindow, GetNextWindow, EnumWindows,
+  EnumChildWindows, EnumThreadWindows, GetWindowThreadProcessId, IsWindowUnicode, IsChild,
+  IsIconic, IsZoomed, FindWindow(Ex)A/W, SetActiveWindow, GetLastActivePopup, ShowOwnedPopups,
+  SetParent, Get/SetWindowPlacement, RedrawWindow, GetUpdateRect, SendNotifyMessageA/W,
+  ReplyMessage (FALSE), GetMessageExtraInfo, SetCursorPos (abgelehnt, Wayland), GetCursor,
+  WaitForInputIdle (kehrt sofort zurück), WindowFromPoint, ChildWindowFromPoint, TrackMouseEvent
+  (TME_LEAVE/CANCEL/QUERY), RegisterClipboardFormatA/W; DPI-Funktionen (GetSystemMetricsForDpi,
+  AdjustWindowRectExForDpi, SystemParametersInfoForDpi …). comctl32: _TrackMouseEvent, flache
+  Bildlaufleisten (InitializeFlatSB, FlatSB_* wie die normalen Leisten, wie ab comctl32 v6).
+  uxtheme (Designs aus, echtes BufferedPaint), dwmapi (Komposition aus), shcore (96 dpi), imm32
+  (keine Eingabemethode). kernel32: FileTimeToSystemTime, SystemTimeToFileTime, GetSystemTime,
+  File-/LocalFileTime-Umrechnung, SystemTimeToTzSpecificLocalTime/TzSpecificLocalTimeToSystemTime
+  (aktuelle Zeitzone), FileTimeToDosDateTime, DosDateTimeToFileTime, GetTimeZoneInformationForYear,
+  IsWow64Process(2), ProcessIdToSessionId, WTSGetActiveConsoleSessionId, GetSystemTimes,
+  OpenMutexA/W, OpenEventA/W, OpenSemaphoreA/W (CreateX auf vorhandenen Namen liefert jetzt wie
+  Windows ein weiteres Handle). gdi32: CreateDIBSection in 1/4/8/16/24/32 Bit (Farbtabelle,
+  BI_BITFIELDS), StretchDIBits/SetDIBitsToDevice in denselben Formaten, Get/SetDIBColorTable,
+  GetObject mit DIBSECTION (bmBits nur bei DIB-Sections), EnumFontsA/W, EnumFontFamiliesA/W,
+  EnumFontFamiliesExA/W (die zwei vorhandenen Familien). version.dll (neu):
+  GetFileVersionInfoSizeW, GetFileVersionInfoW, …ExW, VerQueryValueW. advapi32:
+  Initialize-/IsValidSecurityDescriptor, GetSecurityDescriptorLength, Set/GetSecurityDescriptor-
+  Dacl/Sacl/Owner/Group, GetSecurityDescriptorControl, InitializeAcl, IsValidAcl,
+  AddAccessAllowedAce(Ex), AddAccessDeniedAce(Ex), GetUserNameA/W. wtsapi32:
+  WTSRegister/UnRegisterSessionNotification. Test: `tests/pe/delphi_basics.c` (64 und 32 Bit).
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

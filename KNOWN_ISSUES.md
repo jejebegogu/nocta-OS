@@ -41,9 +41,18 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Grundform geprüft; das Programm läuft immer als normaler Benutzer ohne Administratorrechte;
   Tastenzuordnung nach US-Anordnung, GetKeyboardState kennt nur Umschalt/Strg/Alt; ein Bildschirm
   (1920×1080 gemeldet); Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
-  meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Der echte Inno-Setup-Installer
-  (6.4.3) startet seinen Assistenten, bricht dort aber noch an fehlenden Funktionen ab (Symbole,
-  weitere user32/gdi32-Funktionen).
+  meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
+  GetWindow/EnumWindows ordnen nach Erzeugung; TrackMouseEvent meldet kein WM_MOUSEHOVER und
+  nichts für den Nicht-Client-Bereich; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle
+  wartet nicht; IsWindowUnicode folgt der Registrierung der Klasse (nicht späterem Unterklassen);
+  DIB-Sections in anderen Formaten als 32 Bit werden bei jedem Zeichnen über einen Schattenpuffer
+  abgeglichen (langsamer, Farbtabellen-Formate mit nächstliegender Farbe). Der echte
+  Inno-Setup-Installer (6.4.3) startet seinen Assistenten; der bricht noch an fehlenden
+  gdi32-Funktionen ab (Ursprung/Clipping/Regionen, indirekte Pinsel/Stifte, weitere
+  Zeichenfunktionen) – Liste in PROGRESS.
+- **KI-PE-016** · Benannte Synchronisationsobjekte (CreateMutex/Event/Semaphore mit Namen,
+  OpenMutex & Co.) gelten nur innerhalb eines Prozesses. Ein zweites Windows-Programm sieht den
+  Namen nicht (z. B. Inno-Setup-„AppMutex“ zur Erkennung laufender Programme).
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in
