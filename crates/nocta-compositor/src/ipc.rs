@@ -83,7 +83,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             match err {
                 None => json!({"ok": true, "shake": c.shake, "ripple": c.ripple,
                     "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
-                    "ripples": state.pointer_fx.ripple_count(), "cursor_scale": state.pointer_fx.cursor_scale()}),
+                    "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }
         }

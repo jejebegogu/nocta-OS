@@ -585,11 +585,16 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     // Strg allein kurz tippen: ein Tropfen; Strg+C: keiner
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 1);
+    // Gezählt wird über "drops" (gesamt): ein laufender Tropfen kann auf langsamen Rechnern
+    // schon abgelaufen sein, bevor die nächste Abfrage kommt
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["drops"], 1);
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 46}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 1);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["drops"], 1);
+    // Für das Bild mit laufender Welle einen frischen Tropfen auslösen
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
     // Ein Bild mit laufender Welle lässt sich zeichnen (Sichtprüfung: GIF im Thread)
     std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().pointer.ripple_duration as u64 / 2));
     let shot = c.runtime.join("fx.png");
@@ -601,5 +606,6 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     assert!(saved.contains("ripple=off") && saved.contains("shake=on"), "{saved}");
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["ripples"], 0, "abgeschaltet: alle Tropfen weg, kein neuer");
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx"}));
+    assert_eq!((r["ripples"].as_u64(), r["drops"].as_u64()), (Some(0), Some(2)), "abgeschaltet: alle Tropfen weg, kein neuer: {r}");
 }

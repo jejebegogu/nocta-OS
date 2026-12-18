@@ -143,6 +143,8 @@ pub struct PointerFx {
     other_keys: u32,
     /// Laufende Tropfen: Startzeit und Ort (global, logisch)
     ripples: Vec<(Instant, Point<f64, Logical>)>,
+    /// Ausgelöste Tropfen seit dem Start (für Tests; laufende können schon abgelaufen sein)
+    drops: u64,
     cursor_buf: RefCell<Option<((crate::cursor::Shape, i32, i32), MemoryRenderBuffer, (f64, f64))>>,
     /// Zeigt der Zeiger gerade eine drehende Form (Warten)? Dann weiterzeichnen.
     cursor_animating: std::cell::Cell<bool>,
@@ -161,6 +163,7 @@ impl Default for PointerFx {
             ctrl_down: None,
             other_keys: 0,
             ripples: Vec::new(),
+            drops: 0,
             cursor_buf: RefCell::new(None),
             cursor_animating: std::cell::Cell::new(false),
             born: Instant::now(),
@@ -204,6 +207,7 @@ impl PointerFx {
             } else if let Some(t) = self.ctrl_down.take() {
                 if self.config.ripple && now.duration_since(t) <= MAX_TAP {
                     self.ripples.push((now, pointer));
+                    self.drops += 1;
                     return true;
                 }
             }
@@ -245,6 +249,10 @@ impl PointerFx {
     /// Brauchen die Wellen dieses Bild den Bildschirminhalt dahinter?
     pub fn wants_backdrop(&self) -> bool {
         !self.ripples.is_empty()
+    }
+
+    pub fn drops(&self) -> u64 {
+        self.drops
     }
 
     pub fn ripple_count(&self) -> usize {
