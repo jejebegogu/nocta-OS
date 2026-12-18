@@ -1,0 +1,273 @@
+//! Strukturierte Ausnahmen (SEH) für 32-Bit-Programme (W9 Stufe 3, D-030).
+//!
+//! x86-SEH ist eine verkettete Liste von EXCEPTION_REGISTRATION-Einträgen ab FS:[0] (TEB32),
+//! jeder mit Zeiger auf den nächsten und auf eine Behandlungsfunktion (cdecl,
+//! `EXCEPTION_DISPOSITION handler(record, frame, context, dispatcher_context)`).
+//! Quellen: Microsoft-Dokumentation zu EXCEPTION_RECORD, CONTEXT (x86) und RtlUnwind sowie
+//! die öffentliche Beschreibung des x86-Ausnahmeablaufs; kein Wine-Code.
+//!
+//! Ablauf bei einem Hardwarefehler: Der Signalhandler (über `wow::signal_entry`) legt
+//! EXCEPTION_RECORD und CONTEXT wie Windows unter den Stapel des Programms und lässt den
+//! Thread in [`exception32`] weiterlaufen (64 Bit, kein Signalkontext mehr). Dort laufen
+//! Vektor-Handler, die Kette ab FS:[0] und zuletzt der Top-Level-Filter. „Weiter ausführen“
+//! setzt den (ggf. geänderten) CONTEXT per iretq fort.
+
+#![allow(non_snake_case)]
+
+use super::seh::ExceptionRecord;
+use crate::wow;
+
+/// CONTEXT (x86): Gesamtgröße und Feldversätze laut winnt.h
+pub const CONTEXT_SIZE: usize = 0x2CC;
+const C_FLAGS: usize = 0;
+const C_GS: usize = 140;
+const C_FS: usize = 144;
+const C_ES: usize = 148;
+const C_DS: usize = 152;
+const C_EDI: usize = 156;
+const C_ESI: usize = 160;
+const C_EBX: usize = 164;
+const C_EDX: usize = 168;
+const C_ECX: usize = 172;
+const C_EAX: usize = 176;
+const C_EBP: usize = 180;
+const C_EIP: usize = 184;
+const C_CS: usize = 188;
+const C_EFLAGS: usize = 192;
+const C_ESP: usize = 196;
+const C_SS: usize = 200;
+const CONTEXT_FULL_I386: u32 = 0x0001_0007;
+
+/// EXCEPTION_RECORD (x86): Code, Flags, Record, Address, NumberParameters, Information[15]
+pub const RECORD_SIZE: usize = 80;
+
+const EXCEPTION_NONCONTINUABLE: u32 = 1;
+const EXCEPTION_UNWINDING: u32 = 2;
+const EXCEPTION_EXIT_UNWIND: u32 = 4;
+const EXCEPTION_STACK_INVALID: u32 = 8;
+const STATUS_UNWIND: u32 = 0xC000_0027;
+const END_OF_CHAIN: u32 = 0xFFFF_FFFF;
+
+pub(crate) fn override32(name: &str) -> Option<usize> {
+    let f: usize = match name {
+        "RaiseException" => RaiseException32 as *const () as usize,
+        "RtlUnwind" => RtlUnwind32 as *const () as usize,
+        "UnhandledExceptionFilter" => UnhandledExceptionFilter32 as *const () as usize,
+        _ => return None,
+    };
+    Some(f)
+}
+
+unsafe fn rd(p: usize, off: usize) -> u32 {
+    ((p + off) as *const u32).read_unaligned()
+}
+unsafe fn wr(p: usize, off: usize, v: u32) {
+    ((p + off) as *mut u32).write_unaligned(v)
+}
+
+fn record(code: u32, flags: u32, address: u32, params: &[u32]) -> [u32; RECORD_SIZE / 4] {
+    let mut r = [0u32; RECORD_SIZE / 4];
+    r[0] = code;
+    r[1] = flags;
+    r[3] = address;
+    let n = params.len().min(15);
+    r[4] = n as u32;
+    r[5..5 + n].copy_from_slice(&params[..n]);
+    r
+}
+
+/// Vom Signalhandler gerufen: Record und Kontext unter den 32-Bit-Stapel legen und den Thread
+/// in `exception32` fortsetzen lassen.
+///
+/// # Safety
+/// `uc` ist der ucontext eines Signals aus dem 32-Bit-Code dieses Threads.
+pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u64]) {
+    let g = &mut uc.uc_mcontext.gregs;
+    let reg = |r: i32| g[r as usize] as u32;
+    let esp = reg(libc::REG_RSP);
+    let eip = reg(libc::REG_RIP);
+    // Abstand zum Stapel des Programms (Windows legt die Strukturen ebenso darunter)
+    let ctx = (esp as usize - 512 - CONTEXT_SIZE) & !15;
+    let rec = (ctx - RECORD_SIZE) & !15;
+    let new_sp = (rec - 64) & !15;
+    std::ptr::write_bytes(ctx as *mut u8, 0, CONTEXT_SIZE);
+    wr(ctx, C_FLAGS, CONTEXT_FULL_I386);
+    for (off, r) in [
+        (C_EDI, libc::REG_RDI),
+        (C_ESI, libc::REG_RSI),
+        (C_EBX, libc::REG_RBX),
+        (C_EDX, libc::REG_RDX),
+        (C_ECX, libc::REG_RCX),
+        (C_EAX, libc::REG_RAX),
+        (C_EBP, libc::REG_RBP),
+        (C_EFLAGS, libc::REG_EFL),
+    ] {
+        wr(ctx, off, reg(r));
+    }
+    wr(ctx, C_EIP, eip);
+    wr(ctx, C_ESP, esp);
+    segments(ctx);
+    let p: Vec<u32> = params.iter().map(|&v| v as u32).collect();
+    let r = record(code, 0, eip, &p);
+    std::ptr::copy_nonoverlapping(r.as_ptr() as *const u8, rec as *mut u8, RECORD_SIZE);
+    // In 64 Bit (CS 0x33) bei exc_entry weiter; FS zeigt dort noch auf den TEB32
+    let csgsfs = g[libc::REG_CSGSFS as usize] as u64;
+    g[libc::REG_CSGSFS as usize] = ((csgsfs & !0xFFFF) | 0x33) as i64;
+    g[libc::REG_RIP as usize] = wow::exception_entry() as i64;
+    g[libc::REG_RSP as usize] = new_sp as i64;
+    g[libc::REG_RDI as usize] = rec as i64;
+    g[libc::REG_RSI as usize] = ctx as i64;
+}
+
+unsafe fn segments(ctx: usize) {
+    let t = wow::thread();
+    wr(ctx, C_CS, 0x23);
+    wr(ctx, C_SS, 0x2B);
+    wr(ctx, C_DS, 0x2B);
+    wr(ctx, C_ES, 0x2B);
+    wr(ctx, C_FS, t.fs_sel as u32);
+    wr(ctx, C_GS, 0);
+}
+
+/// Handler der Kette mit Record/Kontext aufrufen (cdecl, vier Argumente)
+fn call_handler(handler: u32, rec: usize, frame: u32, ctx: usize) -> u32 {
+    let disp: u32 = 0;
+    wow::call32(handler, &[rec as u32, frame, ctx as u32, &disp as *const u32 as u32]) as u32
+}
+
+fn debug() -> bool {
+    static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *D.get_or_init(|| std::env::var_os("NOCTA_PE_SEHDEBUG").is_some())
+}
+
+/// Verteilt eine Ausnahme im 32-Bit-Code (läuft auf dem Stapel des Programms, nicht im Signal).
+pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
+    // SAFETY: Record und Kontext liegen auf dem Stapel dieses Threads (redirect/RaiseException)
+    unsafe {
+        let code = rd(rec, 0);
+        if debug() {
+            eprintln!("nocta-pe/seh32: Ausnahme {code:08X} bei {:08X}", rd(rec, 12));
+        }
+        // 1. Vektor-Handler (EXCEPTION_POINTERS)
+        let ptrs = [rec as u32, ctx as u32];
+        let handlers: Vec<usize> = super::seh::VECTORED.lock().unwrap().iter().map(|&(_, h)| h).collect();
+        for h in handlers {
+            if wow::call32(h as u32, &[ptrs.as_ptr() as u32]) as i32 == -1 {
+                continue_with(rec, ctx);
+            }
+        }
+        // 2. Kette ab FS:[0]
+        let teb = wow::thread().teb;
+        let (base, limit) = (rd(teb, 4), rd(teb, 8));
+        let mut reg = rd(teb, 0);
+        while reg != END_OF_CHAIN {
+            if reg < limit || reg.saturating_add(8) > base || reg & 3 != 0 {
+                wr(rec, 4, rd(rec, 4) | EXCEPTION_STACK_INVALID);
+                break;
+            }
+            let handler = rd(reg as usize, 4);
+            let r = call_handler(handler, rec, reg, ctx);
+            if debug() {
+                eprintln!("nocta-pe/seh32: Rahmen {reg:08X} Handler {handler:08X} → {r}");
+            }
+            if r == 0 {
+                continue_with(rec, ctx); // ExceptionContinueExecution
+            }
+            reg = rd(reg as usize, 0);
+        }
+        // 3. Top-Level-Filter, sonst Ende mit Meldung
+        unhandled(rec, ctx)
+    }
+}
+
+/// „Weiter ausführen“ – außer bei nicht fortsetzbaren Ausnahmen
+unsafe fn continue_with(rec: usize, ctx: usize) -> ! {
+    if rd(rec, 4) & EXCEPTION_NONCONTINUABLE != 0 {
+        eprintln!("nocta-pe: Programm wollte eine nicht fortsetzbare Ausnahme fortsetzen");
+        exit_with(rec, true)
+    }
+    wow::restore32(ctx as *const u8)
+}
+
+unsafe fn unhandled(rec: usize, ctx: usize) -> ! {
+    let filter = *super::kernel32::UNHANDLED_FILTER.lock().unwrap();
+    if filter != 0 {
+        let ptrs = [rec as u32, ctx as u32];
+        match wow::call32(filter as u32, &[ptrs.as_ptr() as u32]) as i32 {
+            -1 => wow::restore32(ctx as *const u8), // EXCEPTION_CONTINUE_EXECUTION
+            1 => exit_with(rec, false),             // EXCEPTION_EXECUTE_HANDLER: still beenden
+            _ => {}
+        }
+    }
+    exit_with(rec, true)
+}
+
+unsafe fn exit_with(rec: usize, report: bool) -> ! {
+    let n = rd(rec, 16).min(15) as usize;
+    let params: Vec<u64> = (0..n).map(|i| rd(rec, 20 + 4 * i) as u64).collect();
+    let r = ExceptionRecord::new(rd(rec, 0), rd(rec, 4), rd(rec, 12) as u64, &params);
+    super::seh::exit_with(&r, report)
+}
+
+/// CONTEXT des 32-Bit-Aufrufers einer eingebauten Funktion aus dem Verteiler-Rahmen:
+/// Stand direkt nach der Rückkehr (stdcall mit `nargs` Argumenten).
+unsafe fn caller_context(ctx: usize, nargs: usize) {
+    let f = wow::current_frame();
+    std::ptr::write_bytes(ctx as *mut u8, 0, CONTEXT_SIZE);
+    wr(ctx, C_FLAGS, CONTEXT_FULL_I386);
+    if f != 0 {
+        wr(ctx, C_EBP, rd(f, wow::FRAME_RBP));
+        wr(ctx, C_EBX, rd(f, wow::FRAME_RBX));
+        wr(ctx, C_EDI, rd(f, wow::FRAME_RDI));
+        wr(ctx, C_ESI, rd(f, wow::FRAME_RSI));
+        wr(ctx, C_EIP, rd(f, wow::FRAME_RET));
+        wr(ctx, C_ESP, (f + wow::FRAME_ARGS + 4 * nargs) as u32);
+    }
+    wr(ctx, C_EFLAGS, 0x202);
+    segments(ctx);
+}
+
+/// RaiseException (x86): Record mit 4-Byte-Parametern, Kontext = Rückkehr zum Aufrufer
+unsafe extern "win64" fn RaiseException32(code: u32, flags: u32, n: u32, args: *const u32) {
+    let params: Vec<u32> = if args.is_null() { Vec::new() } else { std::slice::from_raw_parts(args, n.min(15) as usize).to_vec() };
+    let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+    let c = ctx.as_mut_ptr() as usize;
+    caller_context(c, 4);
+    let mut r = record(code, flags & EXCEPTION_NONCONTINUABLE, rd(c, C_EIP), &params);
+    // Die Puffer leben weiter, solange exception32 läuft (sie kehrt nie zurück)
+    let rec = r.as_mut_ptr() as usize;
+    std::mem::forget(ctx);
+    exception32(rec, c)
+}
+
+/// RtlUnwind (x86): ruft die Handler bis `target` mit EXCEPTION_UNWINDING auf und hängt ihre
+/// Einträge aus der Kette; kehrt danach normal zurück (eax = ReturnValue).
+unsafe extern "win64" fn RtlUnwind32(target: usize, ip: usize, rec: usize, retval: usize) -> usize {
+    let mut own = record(STATUS_UNWIND, 0, 0, &[]);
+    let rec = if rec == 0 { own.as_mut_ptr() as usize } else { rec };
+    let flags = EXCEPTION_UNWINDING | if target == 0 { EXCEPTION_EXIT_UNWIND } else { 0 };
+    wr(rec, 4, rd(rec, 4) | flags);
+    let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+    let c = ctx.as_mut_ptr() as usize;
+    caller_context(c, 4);
+    if ip != 0 && ip as u32 != rd(c, C_EIP) && debug() {
+        eprintln!("nocta-pe/seh32: RtlUnwind mit eigenem Ziel {ip:08X} – kehrt zum Aufrufer zurück");
+    }
+    let teb = wow::thread().teb;
+    let mut reg = rd(teb, 0);
+    while reg != END_OF_CHAIN && reg as usize != target {
+        let handler = rd(reg as usize, 4);
+        let r = call_handler(handler, rec, reg, c);
+        if debug() {
+            eprintln!("nocta-pe/seh32: abwickeln Rahmen {reg:08X} → {r}");
+        }
+        reg = rd(reg as usize, 0);
+        wr(teb, 0, reg);
+    }
+    retval
+}
+
+/// UnhandledExceptionFilter (x86): Meldung und Ende wie ohne Filter
+unsafe extern "win64" fn UnhandledExceptionFilter32(ptrs: *const u32) -> i32 {
+    exit_with(*ptrs as usize, true)
+}

@@ -27,15 +27,6 @@ fn copy_nsis(f: &str, work: &Path) {
     }
 }
 
-/// Für 32-Bit-Läufe noch nicht unterstützte Fälle überspringen (mit Hinweis)
-fn skip_32bit(why: &str) -> bool {
-    let skip = mingw("gcc").starts_with("i686");
-    if skip {
-        eprintln!("ÜBERSPRUNGEN (32 Bit): {why}");
-    }
-    skip
-}
-
 /// Einsprung-Symbol für `-e`: i686 setzt C-Namen einen Unterstrich voran
 fn entry_symbol(name: &str) -> &'static str {
     let s = if mingw("gcc").starts_with("i686") { format!("_{name}") } else { name.to_string() };
@@ -435,9 +426,6 @@ fn cxx_exceptions_gpp() {
 
 #[test]
 fn unhandled_exception() {
-    if skip_32bit("SEH in 32 Bit kommt mit W9 Stufe 3 (KI-PE-014)") {
-        return;
-    }
     let Some(exe) = build("unhandled", "unhandled", &[]) else {
         return;
     };
@@ -1438,4 +1426,20 @@ fn wow32_console_program() {
     ] {
         assert!(out.contains(want), "fehlt: {want}\nstdout: {out}\nstderr: {err}");
     }
+}
+
+/// W9 Stufe 3: x86-SEH – Kette ab FS:[0], Hardwarefehler mit geändertem Kontext fortsetzen,
+/// RaiseException mit Parametern, RtlUnwind, Vektor-Handler.
+#[test]
+fn wow32_structured_exceptions() {
+    let Some(exe) = build_with("i686-w64-mingw32-gcc", "seh32.c", "seh32", &["-O2"]) else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 3, "stdout: {out}\nstderr: {err}");
+    assert_eq!(
+        out,
+        "av code=C0000005 lesen=0 adresse=0\ngelesen=42\ndiv code=C0000094\nquotient=5\n\
+         raise code=E0000001 n=2 p=7,9\nkette=r2\nreihenfolge=123\nveh E0000002\nfertig\n"
+    );
 }

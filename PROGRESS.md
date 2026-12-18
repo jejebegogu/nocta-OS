@@ -20,6 +20,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe W9 Stufe 3: x86-SEH. Der Signalhandler stellt im 32-Bit-Fall zuerst die FS-Basis des
+  Rust-Codes her (eigener Einstieg im Übergangscode), legt EXCEPTION_RECORD/CONTEXT (x86) unter den
+  Programmstapel und lässt den Thread außerhalb des Signals weiterlaufen; Fortsetzen per iretq in den
+  Kompatibilitätsmodus. RaiseException, RtlUnwind, Vektor-Handler und Top-Level-Filter in 32 Bit.
+  Test `wow32_structured_exceptions` grün; `unhandled_exception` läuft jetzt auch als 32-Bit-EXE,
+  beide Läufe der Suite 31/31.
 - nocta-pe W9 Stufe 3/4 (Teil): Threads in 32-Bit-Programmen, IShellLink-COM mit 32-Bit-Methodentabellen,
   Listen-/Baumansicht-Nachrichten mit Strukturen vom Programm. Damit laufen **echte x86-NSIS-Installer**
   (still mit Deinstallation und Startmenü-Eintrag, grafisch mit Fortschritt, Komponentenseite):

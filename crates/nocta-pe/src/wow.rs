@@ -161,6 +161,12 @@ struct Code {
     dispatch64: u32,
     /// SysV-Funktion call32(f, args, n, stack, fs_sel) -> u64
     call32: usize,
+    /// Signalhandler-Einstieg: stellt die 64-Bit-FS-Basis her, ruft seh::on_signal
+    sig_entry: usize,
+    /// 64-Bit-Einstieg nach einer Ausnahme im 32-Bit-Code (rdi = Record, rsi = Kontext)
+    exc_entry: usize,
+    /// SysV-Funktion restore32(ctx, fs_sel) -> !: setzt einen CONTEXT (x86) fort
+    restore32: usize,
 }
 static CODE: std::sync::OnceLock<Code> = std::sync::OnceLock::new();
 
@@ -215,6 +221,7 @@ fn build_code() -> Code {
     let dispatch64 = a.here();
     a.b(&[0x89, 0xE4]); // mov esp, esp  (obere Hälfte nach dem Moduswechsel undefiniert)
     a.b(&[0x56, 0x57]); // push rsi; push rdi  (im 32-Bit-ABI zu erhalten, in SysV nicht)
+    a.b(&[0x53, 0x55]); // push rbx; push rbp  (nur für den Rahmen: Kontext für RaiseException/SEH)
     a.b(&[0x49, 0x8C, 0xE5]); // mov r13, fs  (Selektor merken)
     a.b(&[0x41, 0x89, 0xC6]); // mov r14d, eax (Index)
     a.restore_fs64(fsgsbase);
@@ -229,6 +236,7 @@ fn build_code() -> Code {
     a.b(&[0x49, 0x89, 0xC4]); // mov r12, rax  (data_segments zerstört rcx)
     a.data_segments();
     a.b(&[0x4C, 0x89, 0xE0]); // mov rax, r12
+    a.b(&[0x5D, 0x5B]); // pop rbp; pop rbx
     a.b(&[0x5F, 0x5E]); // pop rdi; pop rsi
                         // Gleitkomma-Rückgabe über x87 (32-Bit-ABI): Bit 16 double, Bit 17 float
     a.b(&[0xF7, 0xC2]).d(0x10000); // test edx, 0x10000
@@ -292,6 +300,65 @@ fn build_code() -> Code {
     a.b(&[0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B]); // pop r15 … rbx
     a.b(&[0xC3]); // ret
 
+    // ---- sig_entry (64 Bit, vom Kernel gerufen): rdi = Signal, rsi = siginfo, rdx = ucontext.
+    // Kam das Signal aus dem 32-Bit-Code, zeigt FS (LDT-Selektor) noch auf den TEB32: erst die
+    // FS-Basis des Rust-Codes herstellen, danach den Selektor wieder laden.
+    let sig_entry = a.here();
+    a.b(&[0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56]); // push rbx, r12, r13, r14
+    a.b(&[0x48, 0x83, 0xEC, 0x08]); // sub rsp, 8
+    a.b(&[0x49, 0x89, 0xFC, 0x49, 0x89, 0xF5, 0x49, 0x89, 0xD6]); // mov r12, rdi; mov r13, rsi; mov r14, rdx
+    a.b(&[0x8C, 0xE3]); // mov ebx, fs
+    a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4  (LDT-Selektor = unser TEB32)
+    let j1 = a.here();
+    a.b(&[0x74, 0x00]); // jz .call (unten eingesetzt)
+    a.restore_fs64(fsgsbase);
+    let call_at = a.here();
+    a.0[j1 + 1] = (call_at - (j1 + 2)) as u8;
+    a.b(&[0x4C, 0x89, 0xE7, 0x4C, 0x89, 0xEE, 0x4C, 0x89, 0xF2]); // mov rdi, r12; mov rsi, r13; mov rdx, r14
+    a.b(&[0x48, 0xB8]).q(crate::win::seh::on_signal as *const () as usize as u64); // mov rax, on_signal
+    a.b(&[0xFF, 0xD0]); // call rax
+    a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4
+    a.b(&[0x74, 0x02]); // jz +2
+    a.b(&[0x8E, 0xE3]); // mov fs, ebx  (Basis wieder TEB32)
+    a.b(&[0x48, 0x83, 0xC4, 0x08]); // add rsp, 8
+    a.b(&[0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5B]); // pop r14, r13, r12, rbx
+    a.b(&[0xC3]); // ret
+
+    // ---- exc_entry (64 Bit): Fortsetzung nach dem Signal, FS zeigt auf den TEB32
+    let exc_entry = a.here();
+    a.b(&[0x49, 0x89, 0xFC, 0x49, 0x89, 0xF5]); // mov r12, rdi; mov r13, rsi
+    a.restore_fs64(fsgsbase);
+    a.b(&[0x4C, 0x89, 0xE7, 0x4C, 0x89, 0xEE]); // mov rdi, r12; mov rsi, r13
+    a.b(&[0x48, 0x83, 0xE4, 0xF0]); // and rsp, -16
+    a.b(&[0x48, 0xB8]).q(crate::win::seh32::exception32 as *const () as usize as u64); // mov rax, exception32
+    a.b(&[0xFF, 0xD0]); // call rax
+    a.b(&[0x0F, 0x0B]); // ud2 (kehrt nie zurück)
+
+    // ---- restore32 (64 Bit, SysV): rdi = CONTEXT (x86), esi = FS-Selektor → iretq in 32 Bit
+    let restore32 = a.here();
+    a.b(&[0x49, 0x89, 0xFF]); // mov r15, rdi
+    a.b(&[0x89, 0xF0, 0x8E, 0xE0]); // mov eax, esi; mov fs, eax
+    a.data_segments();
+    a.b(&[0x6A, DS]); // push 0x2b (SS)
+    let ld = |a: &mut Asm, modrm: u8, off: u32| {
+        a.b(&[0x41, 0x8B, modrm]).d(off);
+    };
+    ld(&mut a, 0x87, 196); // mov eax, [r15+Esp]
+    a.b(&[0x50]); // push rax
+    ld(&mut a, 0x87, 192); // EFlags
+    a.b(&[0x50]);
+    a.b(&[0x6A, CS32]); // push 0x23
+    ld(&mut a, 0x87, 184); // Eip
+    a.b(&[0x50]);
+    ld(&mut a, 0xBF, 156); // edi
+    ld(&mut a, 0xB7, 160); // esi
+    ld(&mut a, 0x9F, 164); // ebx
+    ld(&mut a, 0x97, 168); // edx
+    ld(&mut a, 0x8F, 172); // ecx
+    ld(&mut a, 0xAF, 180); // ebp
+    ld(&mut a, 0x87, 176); // eax
+    a.b(&[0x48, 0xCF]); // iretq
+
     let mut code = a.0;
     code[ret_patch..ret_patch + 4].copy_from_slice(&((page + ret32) as u32).to_le_bytes());
     code[back64_patch..back64_patch + 4].copy_from_slice(&((page + back64) as u32).to_le_bytes());
@@ -301,7 +368,13 @@ fn build_code() -> Code {
         std::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, code.len());
         libc::mprotect(page as *mut _, 4096, libc::PROT_READ | libc::PROT_EXEC);
     }
-    Code { dispatch64: (page + dispatch64) as u32, call32: page + call32 }
+    Code {
+        dispatch64: (page + dispatch64) as u32,
+        call32: page + call32,
+        sig_entry: page + sig_entry,
+        exc_entry: page + exc_entry,
+        restore32: page + restore32,
+    }
 }
 
 // ---- Sprungstellen und Verteiler -------------------------------------------------------------
@@ -358,6 +431,9 @@ fn new_stub(t: &mut Thunks, target: Target) -> u32 {
     at as u32
 }
 
+/// Funktionen, deren 32-Bit-Fassung andere Argumentbreiten hat als die win64-Signatur
+const SIG32_FIX: &[(&str, &[u8], u8)] = &[("RtlUnwind", b"wwww", b'w')];
+
 /// C-Laufzeit-DLLs rufen cdecl (Aufrufer räumt ab), alle anderen stdcall.
 fn is_cdecl_dll(dll: &str) -> bool {
     let d = crate::win::normalize_dll(dll);
@@ -381,6 +457,8 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
     }
     let target = if let Some((imp, fixed)) = variadic_of(name) {
         Target::Variadic { imp, fixed }
+    } else if let Some(&(_, args, ret)) = SIG32_FIX.iter().find(|e| e.0 == name) {
+        Target::Func { addr, args, ret, stdcall }
     } else if let Ok(i) = sigs::SIGS.binary_search_by(|e| e.0.cmp(name)) {
         let (_, args, ret) = sigs::SIGS[i];
         // wsprintf & Co. sind trotz user32 cdecl – sie stehen in der Variadic-Liste
@@ -548,12 +626,36 @@ struct Ret {
     ctl: u64,
 }
 
+/// Rahmen des Verteilers: gesichertes rbp, rbx, rdi, rsi (je 8 Byte), dann Rücksprungadresse
+/// und Argumente des 32-Bit-Aufrufers (je 4 Byte).
+pub const FRAME_RBP: usize = 0;
+pub const FRAME_RBX: usize = 8;
+pub const FRAME_RDI: usize = 16;
+pub const FRAME_RSI: usize = 24;
+pub const FRAME_RET: usize = 32;
+pub const FRAME_ARGS: usize = 36;
+
+thread_local! {
+    /// Rahmen des laufenden Aufrufs aus dem 32-Bit-Code (für RaiseException/RtlUnwind)
+    static FRAME: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Rahmen des innersten laufenden Aufrufs aus dem 32-Bit-Code (0 = keiner)
+pub fn current_frame() -> usize {
+    FRAME.with(|f| f.get())
+}
+
 /// Vom Verteiler aufgerufen (SysV, auf dem 32-Bit-Stapel, FS-Basis bereits wiederhergestellt).
-/// `frame`: gesichertes rdi, rsi (16 Byte), dann Rücksprungadresse und Argumente (je 4 Byte).
 extern "sysv64" fn dispatch(frame: *const u8, index: u32) -> Ret {
+    let outer = FRAME.with(|f| f.replace(frame as usize));
+    let r = dispatch_inner(frame, index);
+    FRAME.with(|f| f.set(outer));
+    r
+}
+
+fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
     let target = THUNKS.lock().unwrap().targets[index as usize].clone();
     // SAFETY: Argumente liegen auf dem Stapel des 32-Bit-Programms
-    let slot = |i: usize| -> u32 { unsafe { (frame.add(20 + i * 4) as *const u32).read_unaligned() } };
+    let slot = |i: usize| -> u32 { unsafe { (frame.add(FRAME_ARGS + i * 4) as *const u32).read_unaligned() } };
     match target {
         Target::Func { addr, args, ret, stdcall } => {
             let mut v = [0u64; 24];
@@ -592,7 +694,7 @@ extern "sysv64" fn dispatch(frame: *const u8, index: u32) -> Ret {
                 *x = slot(i) as i32 as i64 as u64;
             }
             // SAFETY: Zeiger auf die restlichen Argumente = 32-Bit-va_list
-            v[fixed] = unsafe { frame.add(20 + fixed * 4) } as u64;
+            v[fixed] = unsafe { frame.add(FRAME_ARGS + fixed * 4) } as u64;
             let mut xmm0 = 0u64;
             // SAFETY: va_list-Implementierung aus der Variadic-Liste
             let r = unsafe { call_win64(imp, v.as_ptr(), fixed + 1, &mut xmm0) };
@@ -727,6 +829,24 @@ pub fn call32(f: u32, args: &[u32]) -> u64 {
     // SAFETY: Übergangscode aus build_code; f ist Code des Programms
     let entry: extern "sysv64" fn(u32, *const u32, usize, usize, u64) -> u64 = unsafe { std::mem::transmute(code.call32) };
     entry(f, args.as_ptr(), args.len(), t.stack_top, t.fs_sel as u64)
+}
+
+/// Adresse des Signalhandler-Einstiegs für 32-Bit-Betrieb
+pub fn signal_entry() -> usize {
+    CODE.get().expect("wow::activate fehlt").sig_entry
+}
+/// 64-Bit-Einstieg der Ausnahmebehandlung nach einem Signal im 32-Bit-Code
+pub fn exception_entry() -> usize {
+    CODE.get().expect("wow::activate fehlt").exc_entry
+}
+/// Setzt den Thread mit einem x86-CONTEXT im 32-Bit-Code fort.
+///
+/// # Safety
+/// `ctx` muss ein vollständiger CONTEXT (x86) dieses Threads sein.
+pub unsafe fn restore32(ctx: *const u8) -> ! {
+    let t = thread();
+    let f: extern "sysv64" fn(*const u8, u64) -> ! = std::mem::transmute(CODE.get().expect("wow::activate fehlt").restore32);
+    f(ctx, t.fs_sel as u64)
 }
 
 /// Ruft eine Funktion des Programms auf – 64-Bit-Programme direkt (win64), 32-Bit-Programme

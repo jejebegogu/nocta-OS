@@ -54,7 +54,7 @@ pub struct ExceptionRecord {
     pub info: [u64; 15],
 }
 impl ExceptionRecord {
-    fn new(code: u32, flags: u32, address: u64, params: &[u64]) -> Self {
+    pub(crate) fn new(code: u32, flags: u32, address: u64, params: &[u64]) -> Self {
         let mut info = [0u64; 15];
         let n = params.len().min(15);
         info[..n].copy_from_slice(&params[..n]);
@@ -314,7 +314,7 @@ extern "win64" fn RtlUnwind(frame: u64, ip: u64, rec: *mut ExceptionRecord, ret:
 
 // ---- Verteilung ---------------------------------------------------------------------------
 
-static VECTORED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new()); // (id, handler)
+pub(crate) static VECTORED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new()); // (id, handler)
 
 extern "sysv64" fn raise_impl(ctx: *mut Context, code: u32, flags: u32, n: u32, args: *const u64) {
     // SAFETY: ctx zeigt auf den im Assembler-Rahmen erfassten Kontext.
@@ -425,7 +425,7 @@ fn unhandled(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
     exit_with(rec, true)
 }
 
-fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
+pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
     if report {
         let what = match rec.code {
             STATUS_ACCESS_VIOLATION => {
@@ -767,7 +767,9 @@ pub fn install() {
     ONCE.call_once(|| unsafe {
         for sig in [libc::SIGSEGV, libc::SIGBUS, libc::SIGFPE, libc::SIGILL] {
             let mut sa: libc::sigaction = std::mem::zeroed();
-            sa.sa_sigaction = on_signal as *const () as usize;
+            // 32-Bit-Programme: Einstieg über den Übergangscode, der zuerst die FS-Basis
+            // des Rust-Codes herstellt (D-030)
+            sa.sa_sigaction = if crate::wow::active() { crate::wow::signal_entry() } else { on_signal as *const () as usize };
             sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
             libc::sigemptyset(&mut sa.sa_mask);
             libc::sigaction(sig, &sa, std::ptr::null_mut());
@@ -776,13 +778,15 @@ pub fn install() {
     init_thread_signals();
 }
 
-extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *mut libc::c_void) {
+pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *mut libc::c_void) {
     // SAFETY: Kernel liefert gültige siginfo/ucontext für diesen Thread.
     unsafe {
         let uc = &mut *(uctx as *mut libc::ucontext_t);
         let g = &mut uc.uc_mcontext.gregs;
         let rip = g[libc::REG_RIP as usize] as u64;
-        if unwind::image_for(rip).is_none() {
+        // Codesegment 0x23: Fehler im 32-Bit-Code eines Programms (D-030)
+        let is32 = g[libc::REG_CSGSFS as usize] as u16 == 0x23;
+        if !is32 && unwind::image_for(rip).is_none() {
             // Fehler außerhalb des Windows-Programms (z. B. in nocta-pe selbst): Standardverhalten
             let mut sa: libc::sigaction = std::mem::zeroed();
             sa.sa_sigaction = libc::SIG_DFL;
@@ -824,6 +828,10 @@ extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *mut libc::c
             ),
             _ => (STATUS_ILLEGAL_INSTRUCTION, vec![]),
         };
+        if is32 {
+            super::seh32::redirect(uc, code, &params);
+            return;
+        }
         // CONTEXT aus dem Signalzustand
         let mut ctx = Context::default();
         ctx.set_u64_at(unwind::CTX_FLAGS, CONTEXT_FULL_FLAGS as u64);

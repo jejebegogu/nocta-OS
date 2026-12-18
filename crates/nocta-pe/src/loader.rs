@@ -336,6 +336,7 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     if img.is32 {
         // 32 Bit: TEB32/Stapel anlegen, TLS-Callbacks und Einsprung über call32
         let t = crate::wow::thread();
+        win::seh::install();
         for &cb in &img.tls_callbacks {
             crate::wow::call32(cb as u32, &[img.base as u32, DLL_PROCESS_ATTACH, 0]);
         }

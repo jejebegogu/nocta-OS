@@ -37,9 +37,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in
-  den Tests. Noch nicht: SEH und Signale im 32-Bit-Code (FS zeigt im Signalhandler auf TEB32;
-  ein Absturz im 32-Bit-Code beendet das Programm ohne Windows-Ausnahmebehandlung, Stufe 3 –
-  wichtig für Inno Setup/Delphi und MSVC-C++), weitere COM-Klassen, Datenexporte außer denen der
+  den Tests. x86-SEH (FS:[0]-Kette, RaiseException, RtlUnwind) läuft. Noch nicht: Gleitkomma-
+  register im CONTEXT (werden nicht gesichert/gesetzt), RtlUnwind mit eigenem Zielbefehl (kehrt
+  zum Aufrufer zurück), _except_handler3/4 (MSVC-__try in x86), C++-Ausnahmen der MSVC-x86-ABI,
+  weitere COM-Klassen, Datenexporte außer denen der
   C-Laufzeit. Funktionen, deren Signatur nicht eindeutig
   aus den Quellen hervorgeht, brechen beim Aufruf mit „Signatur unbekannt/mehrdeutig“ ab. Ausgabewerte
   mit Zeigergröße sind in den bisher geprüften Funktionen umgestellt, andere können noch 8 statt 4 Byte

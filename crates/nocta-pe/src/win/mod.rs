@@ -26,6 +26,7 @@ pub mod process;
 pub mod rsrc;
 pub mod scanf;
 pub mod seh;
+pub mod seh32;
 pub mod shell32;
 pub mod shelllink;
 pub mod stdio;
@@ -53,7 +54,7 @@ pub fn normalize_dll(name: &str) -> String {
 pub fn override32(dll: &str, name: &str) -> Option<usize> {
     match normalize_dll(dll).as_str() {
         "user32" => user32::override32(name),
-        "kernel32" | "kernelbase" => wow32k::override32(name),
+        "kernel32" | "kernelbase" | "ntdll" => wow32k::override32(name).or_else(|| seh32::override32(name)),
         "shell32" => wow32k::override32_shell(name),
         _ => None,
     }
