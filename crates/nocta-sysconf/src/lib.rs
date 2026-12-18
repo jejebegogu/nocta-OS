@@ -577,6 +577,36 @@ fn shell_var(p: &Path, name: &str) -> Option<String> {
         .next_back()
         .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_string())
 }
+
+/// zramswap mit neuer Größe neu starten. `systemctl restart` reicht nicht: Ist das alte
+/// zram-Gerät beim Start noch nicht zurückgesetzt, scheitert das Schreiben von `disksize` still
+/// und die alte Größe bleibt (im VM-Test beobachtet). Daher: anhalten, Geräte ohne Auslagerung
+/// zurücksetzen und erst dann starten.
+fn restart_zram() -> Result<(), String> {
+    run("systemctl", &["stop", "zramswap"])?;
+    for _ in 0..50 {
+        let busy = std::fs::read_to_string("/proc/swaps").unwrap_or_default().contains("/dev/zram");
+        if !busy {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if let Ok(rd) = std::fs::read_dir("/sys/block") {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("zram") {
+                continue;
+            }
+            let size = std::fs::read_to_string(e.path().join("disksize")).unwrap_or_default();
+            if size.trim() != "0" {
+                // Fehler hier sind nicht fatal: zramswap legt notfalls ein neues Gerät an
+                let _ = std::fs::write(e.path().join("reset"), "1");
+            }
+        }
+    }
+    run("systemctl", &["start", "zramswap"])
+}
+
 /// Setzt `NAME="wert"`; andere Zeilen bleiben erhalten
 fn set_shell_var(p: &Path, name: &str, value: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(p).unwrap_or_default();
@@ -748,7 +778,7 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
             set_shell_var(&path(file), name, v)?;
             // zramswap übernimmt die Größe erst beim Neustart des Dienstes
             if file == "/etc/default/zramswap" && !test_mode() && run("systemctl", &["is-active", "--quiet", "zramswap"]).is_ok() {
-                run("systemctl", &["restart", "zramswap"])?;
+                restart_zram()?;
             }
             Ok(())
         }

@@ -159,7 +159,7 @@ Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Sy
 (Energie, Hostname, Zeitzone, NTP, Swappiness, Journal, automatische Sicherheitsupdates, SSH, zram)
 kommen aus nocta-sysconf. In der VM nachgewiesen (Lauf zu c5460df): SSH an (Schlüssel erzeugt,
 Port 22 offen) und aus, automatische Updates (APT sieht den Wert); zram-Größe 50 % → 25 %
-wirksam (Lauf zu 9459a2b, `sysconf3=ok`; der Fehlschlag davor lag an der Messung im Test). SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
+wirksam (Lauf zu 9459a2b, `sysconf3=ok`; der Fehlschlag davor lag an der Messung im Test). Im Lauf zu 289125b blieb die alte Größe trotz richtiger Einstellung: `systemctl restart zramswap` startete, bevor das alte Gerät zurückgesetzt war; nocta-sysconf hält den Dienst jetzt an, setzt zram-Geräte zurück und startet dann (Nachweis im nächsten Image-Lauf ausstehend). SSH ist bei eingeschalteter Firewall nicht erreichbar (keine Ausnahme für
 Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle

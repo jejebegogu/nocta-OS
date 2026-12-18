@@ -509,8 +509,11 @@ mod tests {
       {"name":"sdc","path":"/dev/sdc","model":"Stick","size":8589934592,"rm":true,"type":"disk","fstype":null,"label":null,"mountpoints":[null]}
     ]}"#;
 
+    /// Eigenes Verzeichnis je Test: Tests laufen parallel und räumen ihr Verzeichnis selbst weg
     fn tzroot() -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("nocta-install-test-{}", std::process::id()));
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("nocta-install-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(d.join("usr/share/zoneinfo/Europe")).unwrap();
         std::fs::write(d.join("usr/share/zoneinfo/Europe/Berlin"), "TZif").unwrap();
         d
