@@ -11,6 +11,7 @@
 //! aus CreateWindow die Außengröße; der Client-Bereich ist um die Windows-Standardmaße
 //! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
 
+mod commctl;
 mod controls;
 mod dialogs;
 mod lists;
@@ -117,10 +118,10 @@ pub struct Class {
     instance: usize,
     background: usize,
     cursor: usize,
+    icon: usize,
 }
 
 pub struct Wnd {
-    #[allow(dead_code)]
     class_atom: u16,
     pub wndproc: usize,
     pub title: String,
@@ -222,6 +223,20 @@ struct Ui {
     pending_chars: HashMap<(u32, usize, u32), String>,
     /// Gedrückte bzw. gezogene Bildlaufleiste
     sb_drag: Option<scroll::Drag>,
+    /// Thread-übergreifend gesendete Nachrichten, je Zielthread (SendMessage wartet auf Antwort)
+    sent: HashMap<u32, VecDeque<Sent>>,
+}
+
+/// Antwortfach für eine gesendete Nachricht: Ergebnis + Signal an den wartenden Absender.
+type Reply = std::sync::Arc<(Mutex<Option<isize>>, std::sync::Condvar)>;
+
+struct Sent {
+    hwnd: usize,
+    msg: u32,
+    wp: usize,
+    lp: isize,
+    wide: bool,
+    reply: Reply,
 }
 
 static UI: Mutex<Option<Ui>> = Mutex::new(None);
@@ -237,7 +252,7 @@ fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
         let mut u = Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() };
         // Eingebaute Steuerelemente (BUTTON, EDIT, STATIC) und interne Klassen
         for (name, atom, wndproc, wnd_extra) in controls::builtin_classes() {
-            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra, instance: 0, background: 0, cursor: 0 });
+            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra, instance: 0, background: 0, cursor: 0, icon: 0 });
         }
         u
     });
@@ -354,7 +369,17 @@ struct WndClassA {
     class_name: usize,
 }
 
-fn register(name: String, wndproc: usize, style: u32, wnd_extra: i32, instance: usize, background: usize, cursor: usize) -> u16 {
+#[allow(clippy::too_many_arguments)]
+fn register(
+    name: String,
+    wndproc: usize,
+    style: u32,
+    wnd_extra: i32,
+    instance: usize,
+    background: usize,
+    cursor: usize,
+    icon: usize,
+) -> u16 {
     ui(|u| {
         if u.classes.iter().any(|c| c.name == name) {
             teb::set_last_error(ERROR_CLASS_ALREADY_EXISTS);
@@ -362,14 +387,22 @@ fn register(name: String, wndproc: usize, style: u32, wnd_extra: i32, instance: 
         }
         let atom = u.next_atom;
         u.next_atom += 1;
-        u.classes.push(Class { name, atom, wndproc, style, wnd_extra, instance, background, cursor });
+        u.classes.push(Class { name, atom, wndproc, style, wnd_extra, instance, background, cursor, icon });
         atom
     })
 }
 unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
     let c = &*c;
-    let atom =
-        register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    let atom = register(
+        str_a(c.class_name as *const u8).to_lowercase(),
+        c.wndproc,
+        c.style,
+        c.wnd_extra,
+        c.instance,
+        c.background,
+        c.cursor,
+        c.icon,
+    );
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
     }
@@ -377,8 +410,16 @@ unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
 }
 unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
     let c = &*c;
-    let atom =
-        register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    let atom = register(
+        str_w(c.class_name as *const u16).to_lowercase(),
+        c.wndproc,
+        c.style,
+        c.wnd_extra,
+        c.instance,
+        c.background,
+        c.cursor,
+        c.icon,
+    );
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_w(c.menu_name));
     }
@@ -386,8 +427,16 @@ unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
 }
 unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
     let c = &*c;
-    let atom =
-        register(str_a(c.class_name as *const u8).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    let atom = register(
+        str_a(c.class_name as *const u8).to_lowercase(),
+        c.wndproc,
+        c.style,
+        c.wnd_extra,
+        c.instance,
+        c.background,
+        c.cursor,
+        c.icon,
+    );
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_a(c.menu_name));
     }
@@ -395,8 +444,16 @@ unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
 }
 unsafe extern "win64" fn RegisterClassW(c: *const WndClassA) -> u16 {
     let c = &*c;
-    let atom =
-        register(str_w(c.class_name as *const u16).to_lowercase(), c.wndproc, c.style, c.wnd_extra, c.instance, c.background, c.cursor);
+    let atom = register(
+        str_w(c.class_name as *const u16).to_lowercase(),
+        c.wndproc,
+        c.style,
+        c.wnd_extra,
+        c.instance,
+        c.background,
+        c.cursor,
+        c.icon,
+    );
     if atom != 0 && c.menu_name != 0 {
         menus::set_class_menu(atom, super::rsrc::Id::from_w(c.menu_name));
     }
@@ -423,6 +480,160 @@ unsafe extern "win64" fn UnregisterClassW(name: usize, _inst: usize) -> i32 {
         });
         (u.classes.len() != n) as i32
     })
+}
+
+// ---- Klasseninformationen ------------------------------------------------------------------
+
+const ERROR_CLASS_DOES_NOT_EXIST: u32 = 1411;
+
+fn find_class(key: &Result<String, u16>) -> Option<Class> {
+    ui(|u| {
+        u.classes
+            .iter()
+            .find(|c| match key {
+                Ok(s) => c.name == *s,
+                Err(a) => c.atom == *a,
+            })
+            .cloned()
+    })
+}
+
+/// Füllt WNDCLASS(EX) (A- und W-Layout sind gleich groß); Rückgabe: Atom oder 0.
+unsafe fn class_info(name: usize, wide: bool, out: *mut u8, ex: bool) -> usize {
+    let Some(c) = find_class(&class_name(name, wide)) else {
+        teb::set_last_error(ERROR_CLASS_DOES_NOT_EXIST);
+        return 0;
+    };
+    if out.is_null() {
+        return c.atom as usize;
+    }
+    let base = if ex { out.add(4) } else { out };
+    *(base as *mut u32) = c.style;
+    *(base.add(8) as *mut usize) = c.wndproc;
+    *(base.add(16) as *mut i32) = 0;
+    *(base.add(20) as *mut i32) = c.wnd_extra;
+    *(base.add(24) as *mut usize) = c.instance;
+    *(base.add(32) as *mut usize) = c.icon;
+    *(base.add(40) as *mut usize) = c.cursor;
+    *(base.add(48) as *mut usize) = c.background;
+    *(base.add(56) as *mut usize) = 0; // Menüname: nicht gespeichert
+    *(base.add(64) as *mut usize) = name;
+    if ex {
+        *(base.add(72) as *mut usize) = c.icon;
+    }
+    c.atom as usize
+}
+unsafe extern "win64" fn GetClassInfoA(_inst: usize, name: usize, out: *mut u8) -> i32 {
+    (class_info(name, false, out, false) != 0) as i32
+}
+unsafe extern "win64" fn GetClassInfoW(_inst: usize, name: usize, out: *mut u8) -> i32 {
+    (class_info(name, true, out, false) != 0) as i32
+}
+unsafe extern "win64" fn GetClassInfoExA(_inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info(name, false, out, true) as i32
+}
+unsafe extern "win64" fn GetClassInfoExW(_inst: usize, name: usize, out: *mut u8) -> i32 {
+    class_info(name, true, out, true) as i32
+}
+
+const GCLP_MENUNAME: i32 = -8;
+const GCLP_HBRBACKGROUND: i32 = -10;
+const GCLP_HCURSOR: i32 = -12;
+const GCLP_HICON: i32 = -14;
+const GCLP_HMODULE: i32 = -16;
+const GCL_CBWNDEXTRA: i32 = -18;
+const GCL_CBCLSEXTRA: i32 = -20;
+const GCLP_WNDPROC: i32 = -24;
+const GCL_STYLE: i32 = -26;
+const GCW_ATOM: i32 = -32;
+const GCLP_HICONSM: i32 = -34;
+
+/// Liest oder ändert ein Feld der Klasse eines Fensters; `None` = unbekannter Index.
+fn class_long(hwnd: usize, idx: i32, set: Option<usize>) -> Option<usize> {
+    ui(|u| {
+        let atom = u.wnds.get(&hwnd)?.class_atom;
+        let c = u.classes.iter_mut().find(|c| c.atom == atom)?;
+        let field: &mut usize = match idx {
+            GCLP_HBRBACKGROUND => &mut c.background,
+            GCLP_HCURSOR => &mut c.cursor,
+            GCLP_HICON | GCLP_HICONSM => &mut c.icon,
+            GCLP_WNDPROC => &mut c.wndproc,
+            GCLP_HMODULE => &mut c.instance,
+            GCL_STYLE => {
+                let old = c.style as usize;
+                if let Some(v) = set {
+                    c.style = v as u32;
+                }
+                return Some(old);
+            }
+            GCW_ATOM | GCL_CBWNDEXTRA | GCL_CBCLSEXTRA | GCLP_MENUNAME if set.is_none() => {
+                return Some(match idx {
+                    GCW_ATOM => c.atom as usize,
+                    GCL_CBWNDEXTRA => c.wnd_extra as usize,
+                    _ => 0,
+                })
+            }
+            _ => return None,
+        };
+        let old = *field;
+        if let Some(v) = set {
+            *field = v;
+        }
+        Some(old)
+    })
+}
+fn class_long_api(hwnd: usize, idx: i32, set: Option<usize>) -> usize {
+    match class_long(hwnd, idx, set) {
+        Some(v) => v,
+        None => {
+            if idx >= 0 {
+                // Klassen-Zusatzspeicher (cbClsExtra) gibt es bei uns nicht
+                eprintln!("nocta-pe: Get/SetClassLong mit Index {idx} (cbClsExtra) wird nicht unterstützt");
+            }
+            teb::set_last_error(1413); // ERROR_INVALID_INDEX
+            0
+        }
+    }
+}
+extern "win64" fn GetClassLongPtrW(hwnd: usize, idx: i32) -> usize {
+    class_long_api(hwnd, idx, None)
+}
+extern "win64" fn SetClassLongPtrW(hwnd: usize, idx: i32, v: usize) -> usize {
+    class_long_api(hwnd, idx, Some(v))
+}
+extern "win64" fn GetClassLongW(hwnd: usize, idx: i32) -> u32 {
+    class_long_api(hwnd, idx, None) as u32
+}
+extern "win64" fn SetClassLongW(hwnd: usize, idx: i32, v: i32) -> u32 {
+    class_long_api(hwnd, idx, Some(v as u32 as usize)) as u32
+}
+unsafe extern "win64" fn GetClassNameW(hwnd: usize, buf: *mut u16, max: i32) -> i32 {
+    let Some(name) = ui(|u| {
+        let atom = u.wnds.get(&hwnd)?.class_atom;
+        u.classes.iter().find(|c| c.atom == atom).map(|c| c.name.clone())
+    }) else {
+        teb::set_last_error(1400); // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    };
+    if buf.is_null() || max <= 0 {
+        return 0;
+    }
+    let w: Vec<u16> = name.encode_utf16().take(max as usize - 1).collect();
+    std::ptr::copy_nonoverlapping(w.as_ptr(), buf, w.len());
+    *buf.add(w.len()) = 0;
+    w.len() as i32
+}
+unsafe extern "win64" fn GetClassNameA(hwnd: usize, buf: *mut u8, max: i32) -> i32 {
+    let mut w = vec![0u16; 257];
+    let n = GetClassNameW(hwnd, w.as_mut_ptr(), 257);
+    if n == 0 || buf.is_null() || max <= 0 {
+        return 0;
+    }
+    let s = String::from_utf16_lossy(&w[..n as usize]);
+    let b = &s.as_bytes()[..s.len().min(max as usize - 1)];
+    std::ptr::copy_nonoverlapping(b.as_ptr(), buf, b.len());
+    *buf.add(b.len()) = 0;
+    b.len() as i32
 }
 
 // ---- Fensterprozedur aufrufen ----------------------------------------------------------------
@@ -789,7 +1000,9 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             0
         }
         WM_SYSCOMMAND if wp & 0xFFF0 == SC_CLOSE => {
-            send(hwnd, WM_CLOSE, 0, 0);
+            if !menus::close_disabled(toplevel_of_hwnd(hwnd)) {
+                send(hwnd, WM_CLOSE, 0, 0);
+            }
             0
         }
         WM_PAINT => {
@@ -891,6 +1104,7 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
         let next = u.wnds.iter().find(|(_, w)| {
             w.parent == cur
                 && w.style & WS_CHILD != 0
+                && !is_group_box(w)
                 && w.style & controls_ws_disabled() == 0
                 && w.visible
                 && lx >= w.x
@@ -907,6 +1121,12 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
             None => return (cur, lx, ly),
         }
     }
+}
+
+/// Gruppenfelder sind wie unter Windows durchsichtig: Sie liegen unter ihren Geschwistern und
+/// nehmen keine Mausklicks an (HTTRANSPARENT).
+fn is_group_box(w: &Wnd) -> bool {
+    w.class_atom == 0x80 && w.style & 0xF == 7
 }
 
 const fn controls_ws_disabled() -> u32 {
@@ -1229,7 +1449,7 @@ fn present(u: &mut Ui, top: usize) {
 fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow: i32, oh: i32) {
     let mut kids: Vec<usize> =
         u.wnds.iter().filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.visible).map(|(h, _)| *h).collect();
-    kids.sort();
+    kids.sort_by_key(|h| (!is_group_box(&u.wnds[h]), *h));
     for k in kids {
         let c = &u.wnds[&k];
         let (bx, by) = (ox + c.x, oy + c.y);
@@ -1405,6 +1625,7 @@ unsafe fn write_msg(out: *mut MSG, m: &Msg) {
 
 unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
     loop {
+        dispatch_sent();
         menus::refresh_bars();
         if let Some(m) = try_get(hwnd, min, max, true) {
             write_msg(out, &m);
@@ -1420,6 +1641,7 @@ unsafe extern "win64" fn GetMessageW(out: *mut MSG, hwnd: usize, min: u32, max: 
     get_message(out, hwnd, min, max)
 }
 unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
+    dispatch_sent();
     menus::refresh_bars();
     match try_get(hwnd, min, max, flags & PM_REMOVE != 0) {
         Some(m) => {
@@ -1433,9 +1655,11 @@ unsafe extern "win64" fn PeekMessageW(out: *mut MSG, hwnd: usize, min: u32, max:
     PeekMessageA(out, hwnd, min, max, flags)
 }
 extern "win64" fn WaitMessage() -> i32 {
+    dispatch_sent();
     if try_get(0, 0, 0, false).is_none() {
         wait_for_message();
     }
+    dispatch_sent();
     1
 }
 
@@ -1514,6 +1738,92 @@ extern "win64" fn PostThreadMessageA(t: u32, msg: u32, wp: usize, lp: isize) -> 
     1
 }
 
+/// SendMessage an ein Fenster eines anderen Threads: Die Nachricht wird beim Zielthread
+/// eingereiht und dort beim nächsten GetMessage/PeekMessage/WaitMessage (bzw. während er selbst
+/// auf eine Antwort wartet) ausgeführt; der Absender wartet auf das Ergebnis. Währenddessen
+/// bearbeitet er an ihn gesendete Nachrichten, damit gegenseitiges Senden nicht verklemmt –
+/// wie unter Windows. `timeout`: SendMessageTimeout (None = unbegrenzt).
+fn send_to_thread(target: u32, hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool, timeout: Option<Duration>) -> Option<isize> {
+    let reply: Reply = std::sync::Arc::new((Mutex::new(None), std::sync::Condvar::new()));
+    ui(|u| u.sent.entry(target).or_default().push_back(Sent { hwnd, msg, wp, lp, wide, reply: reply.clone() }));
+    wake();
+    let deadline = timeout.map(|t| Instant::now() + t);
+    loop {
+        {
+            let (m, cv) = &*reply;
+            let g = m.lock().unwrap();
+            if let Some(r) = *g {
+                return Some(r);
+            }
+            let (g, _) = cv.wait_timeout(g, Duration::from_millis(5)).unwrap();
+            if let Some(r) = *g {
+                return Some(r);
+            }
+        }
+        dispatch_sent();
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            // Nicht mehr zustellen, falls noch nicht begonnen
+            ui(|u| {
+                if let Some(q) = u.sent.get_mut(&target) {
+                    q.retain(|s| !std::sync::Arc::ptr_eq(&s.reply, &reply));
+                }
+            });
+            let done = *reply.0.lock().unwrap();
+            return done;
+        }
+        if !ui(|u| u.wnds.contains_key(&hwnd)) {
+            // Fenster (oder Thread) ist weg: wie Windows mit 0 zurückkehren
+            return Some(0);
+        }
+    }
+}
+
+/// An diesen Thread gesendete Nachrichten ausführen und beantworten.
+fn dispatch_sent() {
+    let me = tid();
+    loop {
+        let Some(s) = ui(|u| u.sent.get_mut(&me).and_then(|q| q.pop_front())) else { return };
+        let r = controls::with_charset(s.wide, || send(s.hwnd, s.msg, s.wp, s.lp));
+        let (m, cv) = &*s.reply;
+        *m.lock().unwrap() = Some(r);
+        cv.notify_all();
+    }
+}
+
+/// SendMessageTimeout: wie SendMessage, bei anderem Thread mit Zeitgrenze. SMTO_ABORTIFHUNG
+/// und SMTO_BLOCK ändern bei uns nichts (wir erkennen keine „hängenden“ Threads).
+#[allow(clippy::too_many_arguments)]
+fn send_timeout(hwnd: usize, msg: u32, wp: usize, lp: isize, timeout_ms: u32, result: *mut usize, wide: bool) -> isize {
+    let owner = ui(|u| u.wnds.get(&hwnd).map(|w| w.tid));
+    let r = match owner {
+        None => {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            return 0;
+        }
+        Some(t) if t != tid() => send_to_thread(t, hwnd, msg, wp, lp, wide, Some(Duration::from_millis(timeout_ms as u64))),
+        Some(_) => Some(controls::with_charset(wide, || send(hwnd, msg, wp, lp))),
+    };
+    match r {
+        Some(v) => {
+            if !result.is_null() {
+                // SAFETY: DWORD_PTR-Ausgabe des Programms
+                unsafe { *result = v as usize };
+            }
+            1
+        }
+        None => {
+            teb::set_last_error(1460); // ERROR_TIMEOUT
+            0
+        }
+    }
+}
+extern "win64" fn SendMessageTimeoutW(hwnd: usize, msg: u32, wp: usize, lp: isize, _flags: u32, ms: u32, result: *mut usize) -> isize {
+    send_timeout(hwnd, msg, wp, lp, ms, result, true)
+}
+extern "win64" fn SendMessageTimeoutA(hwnd: usize, msg: u32, wp: usize, lp: isize, _flags: u32, ms: u32, result: *mut usize) -> isize {
+    send_timeout(hwnd, msg, wp, lp, ms, result, false)
+}
+
 fn send_checked(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
     let owner = ui(|u| u.wnds.get(&hwnd).map(|w| w.tid));
     match owner {
@@ -1521,12 +1831,7 @@ fn send_checked(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isiz
             teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
             0
         }
-        Some(t) if t != tid() => {
-            // Thread-übergreifendes SendMessage braucht eine Rückgabe aus dem Zielthread (KI-PE-009)
-            eprintln!("nocta-pe: SendMessage an ein Fenster eines anderen Threads wird noch nicht unterstützt – Nachricht 0x{msg:04x} wird gepostet");
-            post(hwnd, msg, wp, lp);
-            0
-        }
+        Some(t) if t != tid() => send_to_thread(t, hwnd, msg, wp, lp, wide, None).unwrap_or(0),
         Some(_) => controls::with_charset(wide, || send(hwnd, msg, wp, lp)),
     }
 }
@@ -2053,6 +2358,16 @@ pub fn exports() -> ExportTable {
         RegisterClassExW,
         UnregisterClassA,
         UnregisterClassW,
+        GetClassInfoA,
+        GetClassInfoW,
+        GetClassInfoExA,
+        GetClassInfoExW,
+        GetClassLongPtrW,
+        SetClassLongPtrW,
+        GetClassLongW,
+        SetClassLongW,
+        GetClassNameA,
+        GetClassNameW,
         CreateWindowExA,
         CreateWindowExW,
         DefWindowProcA,
@@ -2071,6 +2386,8 @@ pub fn exports() -> ExportTable {
         PostThreadMessageA,
         SendMessageA,
         SendMessageW,
+        SendMessageTimeoutA,
+        SendMessageTimeoutW,
         CallWindowProcA,
         ShowWindow,
         UpdateWindow,
@@ -2158,6 +2475,10 @@ pub fn exports() -> ExportTable {
         ("CallWindowProcW", "CallWindowProcA"),
         ("LoadCursorW", "LoadCursorA"),
         ("LoadIconW", "LoadIconA"),
+        ("GetClassLongPtrA", "GetClassLongPtrW"),
+        ("SetClassLongPtrA", "SetClassLongPtrW"),
+        ("GetClassLongA", "GetClassLongW"),
+        ("SetClassLongA", "SetClassLongW"),
     ] {
         let addr = v.iter().find(|(n, _)| *n == a).unwrap().1;
         v.push((w, addr));

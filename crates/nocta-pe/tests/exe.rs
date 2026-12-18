@@ -1182,3 +1182,74 @@ fn nsis_installer_silent_install_and_uninstall() {
     let hkcu = std::fs::read_to_string(reg.join("hkcu.json")).unwrap();
     assert!(!hkcu.contains("NoctaTest"), "{hkcu}");
 }
+
+/// Grafischer NSIS-Installer im headless-Compositor: Ordner-Seite (Textfeld im Gruppenrahmen),
+/// Eingabetaste löst „Install“ aus, der Installer-Thread meldet Fortschritt über SendMessage
+/// (Fortschrittsbalken, Detail-Liste), danach „Completed“ und Schließen mit Eingabetaste.
+#[test]
+fn nsis_installer_gui_click_through() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nsis-gui-test");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    for f in ["gui.nsi", "daten.txt"] {
+        std::fs::copy(src_dir().join("nsis").join(f), work.join(f)).unwrap();
+    }
+    match Command::new("makensis").arg("-V1").arg("gui.nsi").current_dir(&work).status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => panic!("makensis fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("makensis fehlt (Paket nsis)"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: makensis nicht installiert");
+            return;
+        }
+    }
+    let c = start_compositor();
+    let child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(work.join("nocta-gui-installer.exe"))
+        .env("XDG_RUNTIME_DIR", &c.runtime)
+        .env("WAYLAND_DISPLAY", &c.socket)
+        .env("NOCTA_PE_DRIVE_C", work.join("c"))
+        .env("NOCTA_PE_REGISTRY", work.join("reg"))
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut prog = GuiProg(child);
+    let wait_title = |suffix: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+            if w["windows"].as_array().unwrap().iter().any(|w| w["title"].as_str().is_some_and(|t| t.ends_with(suffix))) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "Titel „…{suffix}“ erscheint nicht: {w}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let enter = || {
+        for st in ["press", "release"] {
+            ipc(&c, serde_json::json!({"cmd": "key", "code": 28, "state": st}));
+        }
+    };
+    wait_title("Installation Folder");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    enter();
+    wait_title("Completed");
+    let inst = work.join("c/Program Files/NoctaGui/daten.txt");
+    assert_eq!(std::fs::read_to_string(&inst).unwrap(), "Hallo aus dem NSIS-Installer!\n");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    enter();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(s) = prog.0.try_wait().unwrap() {
+            break s;
+        }
+        assert!(std::time::Instant::now() < deadline, "Installer schließt nicht");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut err = String::new();
+    use std::io::Read;
+    prog.0.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert!(status.success(), "{status}: {err}");
+    // Keine Ausweichmeldungen: thread-übergreifendes SendMessage wird zugestellt, nicht gepostet
+    assert!(!err.contains("anderen Threads"), "{err}");
+}

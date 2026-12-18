@@ -50,6 +50,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/registry.c` (mingw, Konsole) | Registry über drei Prozesse: Schlüssel anlegen (neu/vorhanden), DWORD/QWORD/SZ/MULTI_SZ/BINARY/EXPAND_SZ schreiben, im zweiten Prozess mit anderer Schreibweise lesen, Größenabfrage und ERROR_MORE_DATA, A-Variante in UTF-8, RegGetValue mit Ersetzung und Typfilter, Aufzählen, Info, Vorbelegung HKLM; dritter Prozess löscht Wert, verweigert Löschen mit Unterschlüsseln, löscht Baum; HKEY_USERS → Fehler | ✅ | dito | 2026-12-18 |
 | `tests/pe/sysinfo.c` (mingw, Konsole, shell32) | Windows-/System-/Temp-Ordner, GetVersionExW (10.0.19045), MulDiv-Rundung, ExpandEnvironmentStrings mit unbekannter Variable, GetFullPathName mit `.`/`..` und Dateinamenteil, GetTempFileName legt Datei an, INI schreiben/lesen (Schreibweise egal, Vorgabe ohne Leerzeichen am Ende, Schlüsselliste mit doppeltem NUL), CopyFile mit failIfExists (Fehler 80), MoveFileEx mit/ohne Ersetzen (Fehler 183), SHGetFolderPath (Programme, AppData mit CSIDL_FLAG_CREATE), SHFileOperation (Ordner kopieren, löschen), lstrcmp/lstrcmpi, CommandLineToArgvW, wvsprintfW | ✅ | dito | 2026-12-18 |
 | **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller. Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
+| **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -132,7 +133,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **Fenster (user32, W6):** Register/UnregisterClass(Ex)A/W, CreateWindowExA/W (WM_NCCREATE,
   WM_CREATE, WM_SIZE, WM_MOVE; Kindfenster werden in das Elternfenster gezeichnet), DefWindowProcA/W,
   Get/PeekMessageA/W, WaitMessage, TranslateMessage (WM_CHAR), DispatchMessageA/W, PostQuitMessage,
-  PostMessageA/W, PostThreadMessageA/W, SendMessageA/W (im eigenen Thread), CallWindowProcA/W,
+  PostMessageA/W, PostThreadMessageA/W, SendMessageA/W (auch an Fenster anderer Threads, mit Antwort), SendMessageTimeoutA/W, CallWindowProcA/W,
   ShowWindow, UpdateWindow, DestroyWindow, IsWindow, IsWindowVisible, Get{Client,Window}Rect,
   AdjustWindowRect(Ex), MoveWindow, SetWindowPos, Set/GetWindowTextA/W, GetWindowTextLengthA/W,
   Get/SetWindowLong(Ptr)A/W, GetParent, GetDlgCtrlID, GetDlgItem, Fokus/Capture/Aktiv,
@@ -218,9 +219,17 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **ole32 (W7):** CoInitialize(Ex), CoUninitialize, OleInitialize/OleUninitialize,
   CoTaskMemAlloc/Realloc/Free, CLSIDFromString, IIDFromString. CoCreateInstance meldet ehrlich
   REGDB_E_CLASSNOTREG (noch keine COM-Klassen, KI-PE-013).
-- **comctl32 (W7):** InitCommonControls, InitCommonControlsEx (TRUE nur für
-  ICC_STANDARD_CLASSES). Steuerelemente (Fortschrittsbalken, ListView, TreeView …) fehlen noch.
+- **comctl32 (W7):** InitCommonControls, InitCommonControlsEx. Klassen `msctls_progress32`
+  (PBM_SETRANGE/SETRANGE32/GETRANGE/SETPOS/GETPOS/DELTAPOS/SETSTEP/STEPIT/SETBARCOLOR/SETBKCOLOR/
+  SETMARQUEE/SETSTATE, PBS_VERTICAL, PBS_MARQUEE mit Animation) und `SysListView32`
+  (Berichtsansicht: Spalten einfügen/ändern/löschen, Breite inkl. LVSCW_AUTOSIZE(_USEHEADER),
+  Elemente einfügen/ändern/löschen, Unterelement-Texte, Zustände/Auswahl, GETNEXTITEM,
+  ENSUREVISIBLE, Farben, LVS_EX_FULLROWSELECT/GRIDLINES, Tastatur, Rad, Bildlaufleiste,
+  WM_NOTIFY mit NM_CLICK/NM_DBLCLK/NM_RCLICK/LVN_ITEMCHANGED; A- und W-Nachrichten).
 - **user32 (W7):** wsprintfA/W, wvsprintfA/W (max. 1024 Zeichen), CharNextA/W, CharPrevA/W,
+  GetClassInfo(Ex)A/W, Get/SetClassLong(Ptr)A/W, GetClassNameA/W, GetSystemMenu (gesperrtes
+  SC_CLOSE verhindert das Schließen), BM_SETSTYLE, WM_NEXTDLGCTL, DM_GETDEFID/DM_SETDEFID,
+  Gruppenrahmen durchsichtig wie unter Windows (liegen unter Geschwistern, keine Klicks),
   LoadImageA/W und LoadBitmapA/W (Bitmaps aus RT_BITMAP oder .bmp-Datei: 1/4/8/16/24/32 Bit,
   BI_BITFIELDS; Symbole/Zeiger als Pseudo-Handles, Ressource muss existieren), DestroyIcon,
   DestroyCursor.

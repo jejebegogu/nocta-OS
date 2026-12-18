@@ -26,7 +26,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   Funktionen in kernel32 (Systemordner, Temp, INI, Pfade, Kopieren/Verschieben, Speicherplatz, lstr*,
   Global/Local), shell32 (Sonderordner, SHFileOperation mit Papierkorb, ShellExecute), ole32-Grundgerüst,
   comctl32-Initialisierung, wsprintf, LoadImage/LoadBitmap mit DIB-Dekoder; Test `sysinfo.c`.
-  Grafische NSIS-Oberfläche noch nicht (comctl32-Steuerelemente fehlen, KI-PE-013).
+- W7: Auch die grafische NSIS-Oberfläche läuft im Compositor (`nsis_installer_gui_click_through`): Ordner-Seite,
+  Installation mit Fortschrittsbalken und Detail-Liste, Schließen. Dafür comctl32-Fortschrittsbalken und
+  -ListView, echtes thread-übergreifendes SendMessage (wartet auf das Ergebnis), GetClassInfo/ClassLong,
+  Systemmenü, BM_SETSTYLE, WM_NEXTDLGCTL, DM_SETDEFID, durchsichtige Gruppenrahmen. Bildschirmfoto:
+  `nocta-windows-installer-nsis-2026-12-18.png`. Offen: Komponentenseite (TreeView), Verknüpfungen (KI-PE-013).
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
 - W7: Registry (D-028, `registry_persists_between_runs`), Windows-EXE startet im Nocta-Image direkt per binfmt

@@ -1034,11 +1034,58 @@ unsafe extern "win64" fn TranslateAcceleratorW(hwnd: usize, h: usize, m: *const 
     translate_accel(hwnd, h, m)
 }
 
+// ---- Systemmenü -------------------------------------------------------------------------------
+// Das Fenstermenü zeichnet bei Nocta der Compositor (Titelleiste). Programme dürfen das Menü
+// trotzdem lesen und ändern; gesperrtes „Schließen“ (SC_CLOSE) wirkt wie unter Windows:
+// DefWindowProc ignoriert dann das Schließen über Titelleiste und Alt+F4.
+
+static SYSMENUS: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
+
+fn new_system_menu() -> usize {
+    let h = new_menu();
+    let items = [
+        (0xF120, "&Wiederherstellen"),
+        (0xF010, "&Verschieben"),
+        (0xF000, "&Größe ändern"),
+        (0xF020, "&Minimieren"),
+        (0xF030, "Ma&ximieren"),
+        (0, ""),
+        (0xF060, "&Schließen\tAlt+F4"),
+    ];
+    menus(|m| {
+        let menu = m.get_mut(&h).unwrap();
+        for (id, text) in items {
+            let flags = if id == 0 { MF_SEPARATOR } else { 0 };
+            menu.items.push(Item { id, text: text.to_string(), flags, sub: 0 });
+        }
+    });
+    h
+}
+
+extern "win64" fn GetSystemMenu(hwnd: usize, revert: i32) -> usize {
+    let mut g = SYSMENUS.lock().unwrap();
+    let map = g.get_or_insert_with(HashMap::new);
+    if revert != 0 {
+        if let Some(h) = map.remove(&hwnd) {
+            menus(|m| m.remove(&h));
+        }
+        return 0;
+    }
+    *map.entry(hwnd).or_insert_with(new_system_menu)
+}
+
+/// Hat das Programm „Schließen“ im Systemmenü gesperrt?
+pub(super) fn close_disabled(hwnd: usize) -> bool {
+    let Some(h) = SYSMENUS.lock().unwrap().as_ref().and_then(|m| m.get(&hwnd).copied()) else { return false };
+    menus(|m| locate(m, h, 0xF060, 0).is_some_and(|(mh, i)| m[&mh].items[i].flags & (MF_GRAYED | MF_DISABLED) != 0))
+}
+
 pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetSystemMenu,
         CreateMenu,
         CreatePopupMenu,
         DestroyMenu,

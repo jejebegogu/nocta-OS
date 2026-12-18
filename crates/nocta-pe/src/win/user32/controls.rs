@@ -24,6 +24,7 @@ const BM_GETCHECK: u32 = 0x00F0;
 const BM_SETCHECK: u32 = 0x00F1;
 const BM_GETSTATE: u32 = 0x00F2;
 const BM_SETSTATE: u32 = 0x00F3;
+const BM_SETSTYLE: u32 = 0x00F4;
 const BM_CLICK: u32 = 0x00F5;
 
 const EM_GETSEL: u32 = 0x00B0;
@@ -267,6 +268,18 @@ pub extern "win64" fn button_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
             0
         }
         WM_ERASEBKGND => 1,
+        BM_SETSTYLE => {
+            // Stil der Art (Druckknopf ↔ Standardknopf …) ändern, lParam = neu zeichnen
+            ui(|u| {
+                if let Some(w) = u.wnds.get_mut(&hwnd) {
+                    w.style = (w.style & !0xFFFF) | (wp as u32 & 0xFFFF);
+                }
+            });
+            if lp != 0 {
+                invalidate(hwnd);
+            }
+            0
+        }
         WM_GETDLGCODE => {
             // DLGC_BUTTON | DLGC_DEFPUSHBUTTON/UNDEFPUSHBUTTON | DLGC_RADIOBUTTON
             match kind {
@@ -870,6 +883,21 @@ fn children_in_order(parent: usize) -> Vec<(usize, u32)> {
     })
 }
 
+/// Nächster (bzw. vorheriger) Tabstopp im Dialog nach `cur` (WM_NEXTDLGCTL).
+pub(super) fn next_tab_stop(dlg: usize, cur: usize, back: bool) -> usize {
+    let stops: Vec<usize> =
+        children_in_order(dlg).into_iter().filter(|(_, s)| s & WS_TABSTOP != 0 && s & WS_DISABLED == 0).map(|(h, _)| h).collect();
+    if stops.is_empty() {
+        return 0;
+    }
+    let n = match (stops.iter().position(|h| *h == cur), back) {
+        (Some(p), false) => (p + 1) % stops.len(),
+        (Some(p), true) => (p + stops.len() - 1) % stops.len(),
+        (None, _) => 0,
+    };
+    stops[n]
+}
+
 /// Tastatursteuerung von Dialogen: Tab/Umschalt+Tab wechseln zwischen WS_TABSTOP-Elementen,
 /// Eingabe löst den Standardknopf aus (WM_COMMAND), Escape sendet IDCANCEL.
 pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
@@ -902,7 +930,7 @@ pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
             }
             VK_RETURN if code & 0x0004 == 0 => {
                 // Nur ein fokussierter Druckknopf löst sich selbst aus, sonst der Standardknopf
-                let focused_btn = code & (0x0010 | 0x0020) != 0;
+                let focused_btn = code & (0x0010 | 0x0020) != 0 && info(msg.hwnd).is_some_and(|i| !disabled(&i));
                 let id = if focused_btn {
                     ui(|u| u.wnds.get(&msg.hwnd).map_or(IDOK, |w| w.id))
                 } else {
@@ -1117,5 +1145,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("combobox", 0x85, super::lists::combobox_proc as *const () as usize, 0),
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
+        // comctl32 (W7)
+        ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),
+        ("syslistview32", super::commctl::LISTVIEW_ATOM, super::commctl::listview_proc as *const () as usize, 0),
     ]
 }

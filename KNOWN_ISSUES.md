@@ -34,14 +34,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
-- **KI-PE-013** · Installer (W7): Stille NSIS-Installation und -Deinstallation laufen (Test
-  `nsis_installer_silent_install_and_uninstall`). Es fehlen: comctl32-Steuerelemente
-  (Fortschrittsbalken, ListView, TreeView, Registerkarten, ImageList) – damit läuft die
-  **grafische** NSIS-Oberfläche noch nicht; COM-Klassen (CoCreateInstance → REGDB_E_CLASSNOTREG,
-  z. B. IShellLink für Verknüpfungen: `CreateShortcut` scheitert); Symbole aus EXE/ICO
-  (SHGetFileInfo mit SHGFI_ICON → 0, LoadImage für Symbole liefert Pseudo-Handles);
-  SHBrowseForFolder. Inno Setup ist noch nicht untersucht. Plan: comctl32 als Nächstes, dann
-  IShellLink → .desktop-Einträge im Starter.
+- **KI-PE-013** · Installer (W7): Stille NSIS-Installation/-Deinstallation und die klassische
+  grafische NSIS-Oberfläche (Ordner-Seite, Installationsseite mit Fortschrittsbalken und
+  Detail-Liste) laufen (Tests `nsis_installer_silent_install_and_uninstall`,
+  `nsis_installer_gui_click_through`). comctl32 hat bisher nur `msctls_progress32` und
+  `SysListView32` (Berichtsansicht ohne Symbole/Bildlisten, ohne Sortieren per Kopfzeile, ohne
+  Bearbeiten; Symbol-/Listenansicht werden einspaltig gezeichnet). Es fehlen: TreeView (NSIS-
+  Komponentenseite), Registerkarten, Trackbar, ImageList, Modern UI (MUI2: Kopfbild über
+  LoadImage geht, ungetestet); COM-Klassen (CoCreateInstance → REGDB_E_CLASSNOTREG, z. B.
+  IShellLink: `CreateShortcut` scheitert); Symbole aus EXE/ICO (SHGetFileInfo mit SHGFI_ICON → 0,
+  LoadImage für Symbole liefert Pseudo-Handles); SHBrowseForFolder („Browse…“ bricht ab).
+  Inno Setup ist noch nicht untersucht. Plan: TreeView, IShellLink → .desktop-Einträge im Starter.
 - **KI-PE-012** · Dateiattribute/-zeiten: Linux speichert nur „schreibgeschützt“; Versteckt/System/
   Archiv aus SetFileAttributes werden ignoriert, die Erstellungszeit (SetFileTime) ebenso;
   GetFileTime liefert als Erstellungszeit die Statusänderungszeit. MOVEFILE_DELAY_UNTIL_REBOOT
@@ -61,17 +64,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
   Bildlaufleisten gibt es seit W6f (ohne Wiederholung beim Gedrückthalten; die aufgeklappte
-  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Listen, Common Controls (comctl32), Menüs in Dialogvorlagen,
+  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Listen, die meisten Common Controls (comctl32, siehe KI-PE-013), Menüs in Dialogvorlagen,
   Alt allein bzw. F10 klappt gleich das erste Menü auf (Windows markiert nur die Leiste), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
   Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende
   Aufrufe brechen mit `DLL!Name` ab, fehlende Klassen melden „Fensterklasse … nicht registriert“.
-  (b) `SendMessage` an ein Fenster eines anderen Threads wird nur eingereiht (asynchron), der
-  Rückgabewert ist 0; Windows wartet auf das Ergebnis. (c) Position eines Hauptfensters bestimmt der
+  (b) `SendMessage` an ein Fenster eines anderen Threads wartet seit W7 wie unter Windows auf das
+  Ergebnis; zugestellt wird nur, während der Zielthread Nachrichten abholt oder selbst sendet
+  (InSendMessage/ReplyMessage fehlen noch). (c) Position eines Hauptfensters bestimmt der
   Compositor (Wayland), `MoveWindow`/`SetWindowPos` ändern nur die Größe wirklich. (d) GDI ohne
   Clipping-Regionen, Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
-  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. Plan: comctl32 (ListView,
-  Fortschrittsbalken, Registerkarten) als nächstes, Rest nach Bedarf echter Programme.
+  (e) Cursor-Formen werden nicht an den Compositor weitergegeben. (f) Das Systemmenü
+  (GetSystemMenu) wird nicht angezeigt (die Titelleiste zeichnet der Compositor); ein gesperrtes
+  „Schließen“ wirkt aber. Plan: weitere comctl32-Steuerelemente, Rest nach Bedarf echter Programme.
 
 ## nocta-compositor
 - noch keine Einträge

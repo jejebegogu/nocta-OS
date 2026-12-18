@@ -40,6 +40,10 @@ fn base_units(font: usize) -> (i32, i32) {
 
 // ---- Fensterprozedur der Dialogklasse ------------------------------------------------------------
 
+const DM_GETDEFID: u32 = 0x0400;
+const DM_SETDEFID: u32 = 0x0401;
+const WM_NEXTDLGCTL: u32 = 0x0028;
+
 /// Standardverhalten (DefDlgProc ohne Dialogprozedur)
 fn dialog_default(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     match msg {
@@ -59,6 +63,47 @@ fn dialog_default(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
             0
         }
         controls::WM_GETFONT => dlg_font(hwnd) as isize,
+        WM_NEXTDLGCTL => {
+            // lParam ≠ 0: wParam ist das Ziel; sonst nächster (0) bzw. vorheriger Tabstopp
+            let target = if lp & 0xFFFF != 0 { wp } else { controls::next_tab_stop(hwnd, GetFocus(), wp != 0) };
+            if target != 0 {
+                SetFocus(target);
+                // Textfelder markieren beim Betreten alles (wie Windows)
+                if ui(|u| u.wnds.get(&target).map(|w| w.class_atom)) == Some(0x81) {
+                    send(target, 0x00B1, 0, -1); // EM_SETSEL
+                }
+            }
+            0
+        }
+        DM_GETDEFID => {
+            // MAKELONG(Kennung, DC_HASDEFID) des Standardknopfs, sonst 0
+            let def = ui(|u| u.wnds.values().find(|w| w.parent == hwnd && w.class_atom == 0x80 && w.style & 0xF == 1).map(|w| w.id));
+            def.map_or(0, |id| (0x534B << 16) | (id as isize & 0xFFFF))
+        }
+        DM_SETDEFID => {
+            // Alten Standardknopf zurückstufen, neuen hervorheben (nur Druckknöpfe)
+            let changed: Vec<usize> = ui(|u| {
+                let mut v = Vec::new();
+                for (h, w) in u.wnds.iter_mut() {
+                    if w.parent != hwnd || w.class_atom != 0x80 {
+                        continue;
+                    }
+                    let kind = w.style & 0xF;
+                    if kind == 1 && w.id != wp {
+                        w.style &= !0xF;
+                        v.push(*h);
+                    } else if kind == 0 && w.id == wp {
+                        w.style |= 1;
+                        v.push(*h);
+                    }
+                }
+                v
+            });
+            for h in changed {
+                controls::invalidate(h);
+            }
+            1
+        }
         WM_NCDESTROY => {
             FONTS.lock().unwrap().retain(|f| f.0 != hwnd);
             RESULTS.lock().unwrap().retain(|f| f.0 != hwnd);
