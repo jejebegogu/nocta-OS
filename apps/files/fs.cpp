@@ -1,5 +1,6 @@
 #include "fs.h"
 #include <QDesktopServices>
+#include <QProcess>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -162,4 +163,11 @@ int Fs::paste(const QStringList &paths, const QString &dir, bool move) const {
     return done;
 }
 
-bool Fs::open(const QString &path) const { return QDesktopServices::openUrl(QUrl::fromLocalFile(path)); }
+bool Fs::open(const QString &path) const {
+    // Windows-Programme direkt mit nocta-run starten (gleich wie die .desktop-Zuordnung,
+    // aber unabhängig davon, ob xdg-open die Zuordnung kennt)
+    const QString lower = path.toLower();
+    if (lower.endsWith(".exe") || lower.endsWith(".com"))
+        return QProcess::startDetached("nocta-run", {"--open", path});
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
