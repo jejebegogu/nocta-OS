@@ -34,6 +34,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
   `NOCTA_ANIM_SLOW` bremst jetzt auch Dock und Kontrollzentrum (nocta-design `motion::slowdown`).
   Nachweis: Unit- und Ende-zu-Ende-Tests, GIFs (Buttons in Echtzeit/Zeitlupe, Zeiger finden).
   Test `window_is_placed_decorated_and_rendered` wartet jetzt die Öffnen-Animation ab (war wacklig).
+- Design-Thread: Bewegungsprinzipien als verbindliche Regeln in DESIGN.md; Schalter dehnt sich, Seitenleiste
+  schwebt mit Füllung von links unten, Fensterknöpfe zoomen mit aufsteigender Farbe, WLAN-Kachel schwebt mit
+  Halbkreis-Füllung, Regler dehnt sich je nach Tempo, Prozentzahlen rollen; Strg-Tropfen bricht den echten
+  Bildschirm (Test `refracted_ripple_bends_the_backdrop`). Nachweis: Tests, GIFs (v2) im Thread.
 - Design-Thread: Fenster als eine Glasscheibe ohne Trennlinie, Kapsel entfernt (freie Glyphen +
   Hover-Pille), gewölbte Glaskante (Brechung + Licht oben links, `glass::refract`, 2 neue Unit-Tests),
   Körnung als Token `window.grain`; Screenshot `docs/screenshots/2026-12-17-glaskante.png`.

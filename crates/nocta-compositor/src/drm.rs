@@ -248,11 +248,14 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         let mut elements: Vec<NoctaElement<GlesRenderer>> = Vec::new();
         // Zeiger obenauf (eigener Pfeil, beim Schütteln vergrößert) und Strg-Tropfen
         // (pointer_fx.rs); Client-Cursor folgen – KI-DRM-003
-        elements.extend(crate::pointer_fx::elements(renderer, state, &s.output, true));
-        {
+        let scene = {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Elements);
-            elements.extend(render::output_elements(renderer, state, &s.output));
-        }
+            render::output_elements(renderer, state, &s.output)
+        };
+        let shot = crate::pointer_fx::backdrop_for(renderer, state, &s.output, &scene);
+        let bd = shot.as_ref().map(|(px, w, h)| crate::pointer_fx::Backdrop { pixels: px, width: *w, height: *h });
+        elements.extend(crate::pointer_fx::elements(renderer, state, &s.output, true, bd.as_ref()));
+        elements.extend(scene);
         let rendered = {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::RenderFrame);
             s.compositor.render_frame(renderer, &elements, render::clear_color(), FrameFlags::DEFAULT)

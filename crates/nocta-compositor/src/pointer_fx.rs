@@ -233,6 +233,11 @@ impl PointerFx {
         self.size.value().max(1.0)
     }
 
+    /// Brauchen die Wellen dieses Bild den Bildschirminhalt dahinter?
+    pub fn wants_backdrop(&self) -> bool {
+        !self.ripples.is_empty()
+    }
+
     pub fn ripple_count(&self) -> usize {
         self.ripples.len()
     }
@@ -244,8 +249,24 @@ pub fn headless_cursor() -> bool {
     *F.get_or_init(|| std::env::var_os("NOCTA_HEADLESS_CURSOR").is_some_and(|v| v == "1"))
 }
 
+/// Bildschirminhalt (ohne Zeiger und Wellen) für die Brechung der Wellen – nur, solange ein
+/// Tropfen läuft. Liefert Pixel, Breite, Höhe in Gerätepixeln.
+pub fn backdrop_for<R>(renderer: &mut R, state: &Nocta, output: &Output, scene: &[NoctaElement<R>]) -> Option<(Vec<u8>, i32, i32)>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    if !state.pointer_fx.wants_backdrop() || state.is_locked() {
+        return None;
+    }
+    let mode = output.current_mode()?;
+    let (w, h) = (mode.size.w, mode.size.h);
+    let px = renderer.capture_scene(scene, (w, h), output.current_scale().fractional_scale())?;
+    Some((px, w, h))
+}
+
 /// Zeiger und Wellen für einen Ausgang, vorderstes zuerst (vor die Szene setzen).
-pub fn elements<R>(renderer: &mut R, state: &Nocta, output: &Output, with_cursor: bool) -> Vec<NoctaElement<R>>
+pub fn elements<R>(renderer: &mut R, state: &Nocta, output: &Output, with_cursor: bool, backdrop: Option<&Backdrop>) -> Vec<NoctaElement<R>>
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
@@ -292,6 +313,23 @@ where
             continue;
         }
         let progress = now.duration_since(*start).as_secs_f32() / dur;
+        let p = *pos - origin;
+        if let Some(bd) = backdrop {
+            // Mit Bildschirminhalt: echte Brechung
+            let Some((px, side, (ox, oy))) =
+                draw_ripple_refracted(progress, scale as f32, bd, ((p.x * scale) as f32, (p.y * scale) as f32))
+            else {
+                continue;
+            };
+            let buf = MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (side, side), 1, Transform::Normal, None);
+            if let Ok(e) =
+                MemoryRenderBufferRenderElement::from_buffer(renderer, (ox as f64, oy as f64), &buf, None, None, None, Kind::Unspecified)
+            {
+                out.push(NoctaElement::Memory(e));
+            }
+            bufs.push(buf);
+            continue;
+        }
         let Some((pm, half)) = draw_ripple(progress, scale as f32) else { continue };
         let buf = MemoryRenderBuffer::from_slice(
             &crate::chrome::to_argb8888(&pm),
@@ -301,7 +339,6 @@ where
             Transform::Normal,
             None,
         );
-        let p = *pos - origin;
         let loc = (p.x * scale - half as f64, p.y * scale - half as f64);
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &buf, None, None, None, Kind::Unspecified) {
             out.push(NoctaElement::Memory(e));
@@ -414,6 +451,188 @@ pub fn draw_ripple(t: f32, s: f32) -> Option<(Pixmap, u32)> {
     Some((pm, half))
 }
 
+/// Bildschirminhalt unter den Wellen (ARGB8888 wie im Speicher: B, G, R, A; Gerätepixel).
+pub struct Backdrop<'a> {
+    pub pixels: &'a [u8],
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Backdrop<'_> {
+    /// Bilinear abgetastete Farbe (B, G, R) an (x, y), am Rand festgehalten
+    fn sample(&self, x: f32, y: f32) -> [f32; 3] {
+        let x = x.clamp(0.0, (self.width - 1) as f32);
+        let y = y.clamp(0.0, (self.height - 1) as f32);
+        let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+        let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let px = |x: i32, y: i32| {
+            let i = ((y * self.width + x) * 4) as usize;
+            [self.pixels[i] as f32, self.pixels[i + 1] as f32, self.pixels[i + 2] as f32]
+        };
+        let (a, b, c, d) = (px(x0, y0), px(x1, y0), px(x0, y1), px(x1, y1));
+        let mut out = [0.0; 3];
+        for k in 0..3 {
+            let top = a[k] + (b[k] - a[k]) * fx;
+            let bot = c[k] + (d[k] - c[k]) * fx;
+            out[k] = top + (bot - top) * fy;
+        }
+        out
+    }
+}
+
+/// Tropfen mit echter Lichtbrechung (DESIGN.md, Bewegungsprinzip 7): Der fallende Tropfen ist
+/// eine Linse, die den Bildschirm dahinter verkleinert und kopfüber zeigt (mit Glanzpunkt,
+/// Lichtbündel und dunklerem Rand), sein Schatten wird beim Fallen schärfer; beim Aufprall
+/// spritzen kleine Tröpfchen, danach laufen Wellen, die den Hintergrund wirklich verzerren
+/// und oben links Licht fangen.
+///
+/// `t` ∈ [0,1], `s` = Skalierung, `c` = Aufprallpunkt in Gerätepixeln des Ausgangs.
+/// Liefert vormultiplizierte ARGB8888-Pixel, Kantenlänge und linke obere Ecke (Gerätepixel).
+pub fn draw_ripple_refracted(t: f32, s: f32, bd: &Backdrop, c: (f32, f32)) -> Option<(Vec<u8>, i32, (i32, i32))> {
+    if !(0.0..1.0).contains(&t) {
+        return None;
+    }
+    let tk = tokens();
+    let r_max = tk.pointer.ripple_radius as f32 * s;
+    let rings = tk.pointer.ripple_rings.max(1) as usize;
+    const FALL: f32 = 0.16;
+    const SPLASH: f32 = 0.14;
+    const STAGGER: f32 = 0.13;
+    let height = 90.0 * s; // Fallhöhe
+    let half = (r_max + height + 24.0 * s).ceil() as i32;
+    let side = half * 2;
+    let (ox, oy) = (c.0.round() as i32 - half, c.1.round() as i32 - half);
+    let accent = tk.colors.get("accent").copied().unwrap_or(nocta_design::Color { r: 94, g: 232, b: 210, a: 255 });
+    let light = tk.colors.get("text-primary").copied().unwrap_or(nocta_design::Color { r: 244, g: 251, b: 250, a: 255 });
+    let acc = [accent.b as f32, accent.g as f32, accent.r as f32];
+    let lit = [light.b as f32, light.g as f32, light.r as f32];
+
+    // Wellen: (Radius, Amplitude, Breite) je Ring
+    let life = 1.0 - FALL - STAGGER * (rings as f32 - 1.0);
+    let decel = tk.motion.ease_decelerate;
+    let waves: Vec<(f32, f32, f32)> = (0..rings)
+        .filter_map(|i| {
+            let p = (t - FALL - STAGGER * i as f32) / life;
+            (0.0..1.0).contains(&p).then(|| {
+                let r = 4.0 * s + (r_max - 4.0 * s) * ease(decel, p) * (1.0 - 0.14 * i as f32);
+                let amp = 1.0 * (1.0 - p).powf(1.3) * (1.0 - 0.2 * i as f32);
+                let w = (5.0 + 9.0 * p) * s;
+                (r, amp, w)
+            })
+        })
+        .collect();
+    let field = |d: f32| -> f32 {
+        waves
+            .iter()
+            .map(|(r, a, w)| {
+                let u = (d - r) / w;
+                if u.abs() > 3.5 {
+                    0.0
+                } else {
+                    a * (-u * u).exp() * (2.2 * u).cos()
+                }
+            })
+            .sum()
+    };
+    let reach = waves.iter().map(|(r, _, w)| r + 3.5 * w).fold(0.0f32, f32::max);
+
+    // Tropfen (im Fall) und Spritzer (nach dem Aufprall) als kleine Linsen: (Mitte, rx, ry)
+    let mut lenses: Vec<((f32, f32), f32, f32)> = Vec::new();
+    let mut shadow: Option<(f32, f32)> = None; // (Radius, Deckkraft) des Schattens am Aufprallpunkt
+    let (cx, cy) = (half as f32, half as f32);
+    if t < FALL {
+        let u = t / FALL;
+        let h = (1.0 - u * u) * height;
+        let r = 15.0 * s;
+        lenses.push(((cx, cy - h), r * (1.0 - 0.08 * u), r * (1.0 + 0.22 * u)));
+        shadow = Some((13.0 * s * (1.0 + 0.7 * h / height), 0.5 * (1.0 - 0.6 * h / height)));
+    } else if t < FALL + SPLASH {
+        let u = (t - FALL) / SPLASH;
+        for k in 0..7 {
+            let ang = k as f32 / 7.0 * std::f32::consts::TAU + 0.4;
+            let d = (10.0 + 36.0 * u) * s;
+            let lift = 22.0 * s * 4.0 * u * (1.0 - u);
+            let r = 3.2 * s * (1.0 - 0.45 * u);
+            lenses.push(((cx + ang.cos() * d, cy + ang.sin() * d * 0.6 - lift), r, r));
+        }
+    }
+
+    let mut out = vec![0u8; (side * side * 4) as usize];
+    let (lx, ly) = (-0.6f32, -0.8f32); // Licht von oben links
+    for y in 0..side {
+        for x in 0..side {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (gx, gy) = ((ox + x) as f32 + 0.5, (oy + y) as f32 + 0.5);
+            let mut col: Option<[f32; 3]> = None;
+            let mut alpha = 0.0f32;
+
+            // Wasseroberfläche
+            let (dx, dy) = (fx - cx, fy - cy);
+            let d = dx.hypot(dy);
+            if !waves.is_empty() && d < reach + 1.0 {
+                let slope = field(d + 0.5) - field(d - 0.5); // Steigung je Pixel
+                let (nx, ny) = if d > 0.01 { (dx / d, dy / d) } else { (0.0, 0.0) };
+                let push = slope * 9.0 * s; // Brechung: Bild rückt mit der Neigung
+                let mut c3 = bd.sample(gx - nx * push, gy - ny * push);
+                let shade = (nx * lx + ny * ly) * slope * 2.2;
+                for k in 0..3 {
+                    c3[k] = if shade > 0.0 { c3[k] + (lit[k] - c3[k]) * shade.min(0.85) } else { c3[k] * (1.0 + shade.max(-0.45)) };
+                }
+                col = Some(c3);
+                alpha = (reach + 1.0 - d).clamp(0.0, 1.0);
+            }
+            // Schatten des fallenden Tropfens
+            if let Some((sr, sa)) = shadow {
+                let q = d / sr;
+                if q < 1.6 {
+                    let base = col.unwrap_or_else(|| bd.sample(gx, gy));
+                    let k = sa * (1.0 - (q / 1.6).powi(2)).max(0.0).powf(1.5);
+                    col = Some(base.map(|v| v * (1.0 - k)));
+                    alpha = 1.0;
+                }
+            }
+            // Linsen (Tropfen, Spritzer)
+            for ((lcx, lcy), rx, ry) in &lenses {
+                let (ux, uy) = ((fx - lcx) / rx, (fy - lcy) / ry);
+                let q2 = ux * ux + uy * uy;
+                if q2 >= 1.0 {
+                    continue;
+                }
+                let z = (1.0 - q2).sqrt();
+                // kopfüber und verkleinert: Strahlen kreuzen sich in der Linse
+                let mag = 2.4;
+                let sx = (ox as f32 + lcx) - ux * rx * mag;
+                let sy = (oy as f32 + lcy) - uy * ry * mag;
+                let mut c3 = bd.sample(sx, sy);
+                let rim = (1.0 - z).powi(3);
+                for k in 0..3 {
+                    c3[k] = c3[k] * (0.82 + 0.18 * z) * (1.0 - 0.55 * rim) + acc[k] * 0.08;
+                }
+                let spec = (-((ux + 0.38).powi(2) + (uy + 0.42).powi(2)) / 0.025).exp();
+                let caustic = (-((ux - 0.2).powi(2) + (uy - 0.55).powi(2)) / 0.06).exp() * 0.4;
+                let glow = (spec * 0.95 + caustic).min(1.0);
+                for k in 0..3 {
+                    c3[k] += (lit[k] - c3[k]) * glow;
+                }
+                let edge = ((1.0 - q2.sqrt()) * rx.min(*ry)).clamp(0.0, 1.0);
+                let base = col.unwrap_or_else(|| bd.sample(gx, gy));
+                col = Some([0, 1, 2].map(|k| base[k] + (c3[k] - base[k]) * edge));
+                alpha = alpha.max(edge);
+            }
+            if let Some(c3) = col {
+                let i = ((y * side + x) * 4) as usize;
+                let a = alpha.clamp(0.0, 1.0);
+                out[i] = (c3[0].clamp(0.0, 255.0) * a) as u8;
+                out[i + 1] = (c3[1].clamp(0.0, 255.0) * a) as u8;
+                out[i + 2] = (c3[2].clamp(0.0, 255.0) * a) as u8;
+                out[i + 3] = (a * 255.0) as u8;
+            }
+        }
+    }
+    Some((out, side, (ox, oy)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,6 +708,42 @@ mod tests {
         assert!(a(half, half) < 120, "Mitte bleibt durchsichtig");
         assert!(draw_ripple(1.0, 1.0).is_none(), "nach dem Ende kein Bild");
         assert!(draw_ripple(0.05, 2.0).is_some(), "Tropfen fällt");
+    }
+
+    #[test]
+    fn refracted_ripple_bends_the_backdrop() {
+        // Senkrechte Streifen: Brechung verschiebt sie, an Stellen ohne Welle bleibt alles gleich
+        let (w, h) = (600, 600);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if (x / 6) % 2 == 0 { 230 } else { 20 };
+                px[(y * w + x) * 4..][..4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let bd = Backdrop { pixels: &px, width: w as i32, height: h as i32 };
+        let (out, side, (ox, oy)) = draw_ripple_refracted(0.45, 1.0, &bd, (300.0, 300.0)).unwrap();
+        let mut changed = 0;
+        let mut same = 0;
+        for y in 0..side {
+            for x in 0..side {
+                let i = ((y * side + x) * 4) as usize;
+                if out[i + 3] < 255 {
+                    continue;
+                }
+                let (gx, gy) = ((ox + x) as usize, (oy + y) as usize);
+                if out[i] as i32 - px[(gy * w + gx) * 4] as i32 == 0 {
+                    same += 1;
+                } else {
+                    changed += 1;
+                }
+            }
+        }
+        assert!(changed > 2000, "Wellen verzerren das Bild ({changed} geändert)");
+        assert!(same > 2000, "zwischen den Wellen bleibt das Bild ({same} gleich)");
+        // Fallender Tropfen: Linse sichtbar
+        assert!(draw_ripple_refracted(0.08, 1.0, &bd, (300.0, 300.0)).unwrap().0.chunks_exact(4).any(|p| p[3] == 255));
+        assert!(draw_ripple_refracted(1.0, 1.0, &bd, (300.0, 300.0)).is_none());
     }
 
     /// Nur für Sichtprüfungen: `NOCTA_RIPPLE_PNG=/pfad/praefix cargo test ripple_png`
