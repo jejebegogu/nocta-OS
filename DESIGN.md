@@ -95,6 +95,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 2. **Schweben statt Aufhellen.** Hover hebt ein Element an: ein paar Pixel nach oben und leicht
    zur Seite (Richtung Leserichtung, also nach rechts), mit etwas stärkerem Schatten. Bloßes
    Aufhellen des Hintergrunds reicht nie allein.
+   **Was schwebt, wirft einen Schatten** – auch ausgewählte, angehobene Elemente (z. B. der
+   gewählte Eintrag der Seitenleiste). Der Schatten ist weich (mehrere Lagen oder Weichzeichner),
+   liegt leicht nach unten versetzt und wird mit der Höhe größer und weicher.
 3. **Füllungen haben eine Richtung.** Farbe erscheint nicht schlagartig, sondern fließt ein:
    von einer Ecke (z. B. links unten), vom Rand oder als wachsender Kreis/Halbkreis. Füllungen
    dürfen langsamer sein als die Bewegung (`slow`), Einfliegen von außen darf beschleunigen

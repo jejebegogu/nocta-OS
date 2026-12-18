@@ -85,11 +85,27 @@ Window {
                             Behavior on x { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             Behavior on y { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         }
-                        Rectangle { // Schatten unter dem schwebenden Eintrag
-                            z: -1; anchors.fill: parent; anchors.topMargin: 3; anchors.leftMargin: -1
-                            radius: parent.radius; color: Theme.colorBelly
-                            opacity: item.hov && !item.sel ? 0.35 : 0
+                        // Weicher Schatten unter dem Eintrag (schwebt = Schatten, DESIGN.md): drei
+                        // gestaffelte Lagen statt Weichzeichner; beim Hover tiefer und weiter
+                        Item {
+                            id: shade
+                            z: -1; anchors.fill: parent
+                            readonly property real depth: item.hov ? 1 : (item.sel ? 0.6 : 0)
+                            opacity: depth > 0 ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Repeater {
+                                model: 3
+                                Rectangle {
+                                    required property int index
+                                    readonly property real grow: (index + 1) * 2 * (0.6 + 0.4 * shade.depth)
+                                    x: -grow / 2 - 1; width: parent.width + grow
+                                    y: 2 + 3 * shade.depth + index; height: parent.height + grow / 2
+                                    radius: Theme.radiusMd + grow / 2
+                                    color: Theme.colorBelly
+                                    opacity: [0.55, 0.3, 0.15][index] * (0.5 + 0.5 * shade.depth)
+                                    Behavior on y { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                                }
+                            }
                         }
                         Rectangle { // Füllung, wächst aus der Ecke links unten
                             anchors.fill: parent; radius: parent.radius
