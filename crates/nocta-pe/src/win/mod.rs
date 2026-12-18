@@ -13,6 +13,7 @@ pub mod comctl32;
 pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
+mod cxxeh32;
 pub mod fs;
 pub mod gdi32;
 pub mod handles;
@@ -56,6 +57,7 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
         "user32" => user32::override32(name),
         "kernel32" | "kernelbase" | "ntdll" => wow32k::override32(name).or_else(|| seh32::override32(name)),
         "shell32" => wow32k::override32_shell(name),
+        "msvcrt" | "vcruntime140" | "ucrtbase" => cxxeh32::override32(name),
         _ => None,
     }
 }
@@ -86,6 +88,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(scanf::msvcrt_exports());
             t.extend(crtmisc::msvcrt_exports());
             t.extend(cxxeh::vcruntime_exports());
+            t.push(("_except_handler3", seh32::_except_handler3 as *const () as usize));
             Some(t)
         }
         "user32" => {

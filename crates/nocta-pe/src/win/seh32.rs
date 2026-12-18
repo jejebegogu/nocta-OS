@@ -30,11 +30,11 @@ const C_EBX: usize = 164;
 const C_EDX: usize = 168;
 const C_ECX: usize = 172;
 const C_EAX: usize = 176;
-const C_EBP: usize = 180;
-const C_EIP: usize = 184;
+pub(crate) const C_EBP: usize = 180;
+pub(crate) const C_EIP: usize = 184;
 const C_CS: usize = 188;
 const C_EFLAGS: usize = 192;
-const C_ESP: usize = 196;
+pub(crate) const C_ESP: usize = 196;
 const C_SS: usize = 200;
 const CONTEXT_FULL_I386: u32 = 0x0001_0007;
 
@@ -42,8 +42,8 @@ const CONTEXT_FULL_I386: u32 = 0x0001_0007;
 pub const RECORD_SIZE: usize = 80;
 
 const EXCEPTION_NONCONTINUABLE: u32 = 1;
-const EXCEPTION_UNWINDING: u32 = 2;
-const EXCEPTION_EXIT_UNWIND: u32 = 4;
+pub(crate) const EXCEPTION_UNWINDING: u32 = 2;
+pub(crate) const EXCEPTION_EXIT_UNWIND: u32 = 4;
 const EXCEPTION_STACK_INVALID: u32 = 8;
 const STATUS_UNWIND: u32 = 0xC000_0027;
 const END_OF_CHAIN: u32 = 0xFFFF_FFFF;
@@ -58,14 +58,14 @@ pub(crate) fn override32(name: &str) -> Option<usize> {
     Some(f)
 }
 
-unsafe fn rd(p: usize, off: usize) -> u32 {
+pub(crate) unsafe fn rd(p: usize, off: usize) -> u32 {
     ((p + off) as *const u32).read_unaligned()
 }
-unsafe fn wr(p: usize, off: usize, v: u32) {
+pub(crate) unsafe fn wr(p: usize, off: usize, v: u32) {
     ((p + off) as *mut u32).write_unaligned(v)
 }
 
-fn record(code: u32, flags: u32, address: u32, params: &[u32]) -> [u32; RECORD_SIZE / 4] {
+pub(crate) fn record(code: u32, flags: u32, address: u32, params: &[u32]) -> [u32; RECORD_SIZE / 4] {
     let mut r = [0u32; RECORD_SIZE / 4];
     r[0] = code;
     r[1] = flags;
@@ -119,7 +119,7 @@ pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u6
     g[libc::REG_RSI as usize] = ctx as i64;
 }
 
-unsafe fn segments(ctx: usize) {
+pub(crate) unsafe fn segments(ctx: usize) {
     let t = wow::thread();
     wr(ctx, C_CS, 0x23);
     wr(ctx, C_SS, 0x2B);
@@ -135,7 +135,7 @@ fn call_handler(handler: u32, rec: usize, frame: u32, ctx: usize) -> u32 {
     wow::call32(handler, &[rec as u32, frame, ctx as u32, &disp as *const u32 as u32]) as u32
 }
 
-fn debug() -> bool {
+pub(crate) fn debug() -> bool {
     static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *D.get_or_init(|| std::env::var_os("NOCTA_PE_SEHDEBUG").is_some())
 }
@@ -211,7 +211,7 @@ unsafe fn exit_with(rec: usize, report: bool) -> ! {
 
 /// CONTEXT des 32-Bit-Aufrufers einer eingebauten Funktion aus dem Verteiler-Rahmen:
 /// Stand direkt nach der Rückkehr (stdcall mit `nargs` Argumenten).
-unsafe fn caller_context(ctx: usize, nargs: usize) {
+pub(crate) unsafe fn caller_context(ctx: usize, nargs: usize) {
     let f = wow::current_frame();
     std::ptr::write_bytes(ctx as *mut u8, 0, CONTEXT_SIZE);
     wr(ctx, C_FLAGS, CONTEXT_FULL_I386);
@@ -245,26 +245,101 @@ unsafe extern "win64" fn RaiseException32(code: u32, flags: u32, n: u32, args: *
 unsafe extern "win64" fn RtlUnwind32(target: usize, ip: usize, rec: usize, retval: usize) -> usize {
     let mut own = record(STATUS_UNWIND, 0, 0, &[]);
     let rec = if rec == 0 { own.as_mut_ptr() as usize } else { rec };
-    let flags = EXCEPTION_UNWINDING | if target == 0 { EXCEPTION_EXIT_UNWIND } else { 0 };
-    wr(rec, 4, rd(rec, 4) | flags);
     let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
     let c = ctx.as_mut_ptr() as usize;
     caller_context(c, 4);
     if ip != 0 && ip as u32 != rd(c, C_EIP) && debug() {
         eprintln!("nocta-pe/seh32: RtlUnwind mit eigenem Ziel {ip:08X} – kehrt zum Aufrufer zurück");
     }
+    global_unwind(target as u32, rec, c);
+    retval
+}
+
+/// Ruft die Handler ab FS:[0] bis ausschließlich `target` mit gesetztem Abwicklungs-Flag auf und
+/// hängt sie aus (target 0 = alle).
+pub(crate) unsafe fn global_unwind(target: u32, rec: usize, ctx: usize) {
+    let flags = EXCEPTION_UNWINDING | if target == 0 { EXCEPTION_EXIT_UNWIND } else { 0 };
+    wr(rec, 4, rd(rec, 4) | flags);
     let teb = wow::thread().teb;
     let mut reg = rd(teb, 0);
-    while reg != END_OF_CHAIN && reg as usize != target {
+    while reg != END_OF_CHAIN && reg != target {
         let handler = rd(reg as usize, 4);
-        let r = call_handler(handler, rec, reg, c);
+        let r = call_handler(handler, rec, reg, ctx);
         if debug() {
             eprintln!("nocta-pe/seh32: abwickeln Rahmen {reg:08X} → {r}");
         }
         reg = rd(reg as usize, 0);
         wr(teb, 0, reg);
     }
-    retval
+}
+
+// ---- _except_handler3 (MSVC-/clang-__try in x86) -------------------------------------------
+//
+// Rahmen (öffentlich dokumentiertes Layout der MSVC-Laufzeit), relativ zum Registrierungseintrag:
+// -8 gesicherter esp, -4 EXCEPTION_POINTERS*, 0 Next, 4 Handler, 8 ScopeTable, 12 TryLevel;
+// ebp des Rahmens = Eintrag + 16. ScopeTable-Einträge: {EnclosingLevel, Filter, Handler},
+// Filter = NULL kennzeichnet einen __finally-Block.
+
+const TRYLEVEL_NONE: u32 = 0xFFFF_FFFF;
+
+/// __finally-Blöcke vom aktuellen TryLevel bis (ausschließlich) `stop` ausführen
+unsafe fn local_unwind3(frame: usize, stop: u32) {
+    let table = rd(frame, 8) as usize;
+    let ebp = frame as u32 + 16;
+    loop {
+        let level = rd(frame, 12);
+        if level == TRYLEVEL_NONE || level == stop {
+            break;
+        }
+        let e = table + 12 * level as usize;
+        wr(frame, 12, rd(e, 0)); // vor dem Aufruf: Block gilt als verlassen
+        if rd(e, 4) == 0 {
+            wow::call_with_ebp(rd(e, 8), ebp);
+        }
+    }
+}
+
+pub(crate) unsafe extern "win64" fn _except_handler3(rec: usize, frame: usize, ctx: usize, _disp: usize) -> u32 {
+    const CONTINUE_SEARCH: u32 = 1;
+    if rd(rec, 4) & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0 {
+        local_unwind3(frame, TRYLEVEL_NONE);
+        return CONTINUE_SEARCH;
+    }
+    let ptrs = [rec as u32, ctx as u32];
+    wr(frame - 4, 0, ptrs.as_ptr() as u32);
+    let table = rd(frame, 8) as usize;
+    let ebp = frame as u32 + 16;
+    let mut level = rd(frame, 12);
+    while level != TRYLEVEL_NONE {
+        let e = table + 12 * level as usize;
+        let filter = rd(e, 4);
+        if filter != 0 {
+            let r = wow::call_with_ebp(filter, ebp) as i32;
+            if debug() {
+                eprintln!("nocta-pe/seh32: Filter {filter:08X} (Ebene {level}) → {r}");
+            }
+            if r < 0 {
+                return 0; // EXCEPTION_CONTINUE_EXECUTION
+            }
+            if r > 0 {
+                // EXCEPTION_EXECUTE_HANDLER: Rahmen darüber abwickeln, eigene __finally bis
+                // zu dieser Ebene, dann in den __except-Block springen (kehrt nicht zurück)
+                global_unwind(frame as u32, rec, ctx);
+                local_unwind3(frame, level);
+                wr(frame, 12, rd(e, 0));
+                let mut c = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+                let cp = c.as_mut_ptr() as usize;
+                std::ptr::copy_nonoverlapping(ctx as *const u8, cp as *mut u8, CONTEXT_SIZE);
+                wr(cp, C_EIP, rd(e, 8));
+                wr(cp, C_EBP, ebp);
+                wr(cp, C_ESP, rd(frame - 8, 0));
+                segments(cp);
+                wow::restore32(cp as *const u8);
+            }
+        }
+        level = rd(e, 0);
+    }
+    CONTINUE_SEARCH
 }
 
 /// UnhandledExceptionFilter (x86): Meldung und Ende wie ohne Filter

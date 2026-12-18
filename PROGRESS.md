@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe W9: MSVC-Ausnahmen in 32 Bit. `_except_handler3` (Scope-Tabelle, Filter mit ebp des
+  Rahmens, lokales Abwickeln der `__finally`-Blöcke) und C++ nach MSVC-x86-ABI: `__CxxFrameHandler3`
+  bekommt FuncInfo in eax (die Sprungstelle legt eax im TEB32 ab), sucht try-Block und Catch-Typ,
+  kopiert das Objekt (Referenz, memcpy oder Kopierkonstruktor per thiscall), wickelt ab, ruft den
+  Catch-Block und setzt hinter ihm fort; `throw;` über die laufende Ausnahme. Neue Tests
+  `msvc_structured_exceptions` (beide Architekturen), `msvc_cxx_exceptions` jetzt auch als
+  32-Bit-EXE. Beide Läufe der Suite 32/32.
 - nocta-pe W9 Stufe 3: x86-SEH. Der Signalhandler stellt im 32-Bit-Fall zuerst die FS-Basis des
   Rust-Codes her (eigener Einstieg im Übergangscode), legt EXCEPTION_RECORD/CONTEXT (x86) unter den
   Programmstapel und lässt den Thread außerhalb des Signals weiterlaufen; Fortsetzen per iretq in den

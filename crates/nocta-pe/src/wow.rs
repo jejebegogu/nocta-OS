@@ -155,6 +155,8 @@ const DS: u8 = 0x2B;
 pub const TEB_FSBASE64: usize = 0x1000;
 /// errno der C-Laufzeit für diesen Thread (TEB32, zweite Seite)
 pub const TEB_ERRNO: usize = 0x1010;
+/// eax beim Eintritt in bestimmte Sprungstellen (FuncInfo für __CxxFrameHandler3)
+pub const TEB_EAX: usize = 0x1020;
 
 struct Code {
     /// 64-Bit: Einsprung des Verteilers (Ziel der Fernsprünge aus den Sprungstellen)
@@ -167,6 +169,11 @@ struct Code {
     exc_entry: usize,
     /// SysV-Funktion restore32(ctx, fs_sel) -> !: setzt einen CONTEXT (x86) fort
     restore32: usize,
+    /// 32-Bit-Hilfe call_ebp(f, ebp)
+    call_ebp: u32,
+    /// 32-Bit-Hilfen für thiscall mit einem bzw. keinem Argument
+    thiscall1: u32,
+    thiscall0: u32,
 }
 static CODE: std::sync::OnceLock<Code> = std::sync::OnceLock::new();
 
@@ -282,6 +289,27 @@ fn build_code() -> Code {
     a.b(&[0x41, 0x57]); // push r15
     a.b(&[0x48, 0xCB]); // retfq
 
+    // ---- call_ebp (32 Bit, cdecl): call_ebp(f, ebp) ruft f mit gesetztem ebp auf (Filter- und
+    // __finally-Blöcke der MSVC-Ausnahmebehandlung greifen über ebp auf ihren Rahmen zu)
+    let call_ebp = a.here();
+    a.b(&[0x55, 0x53, 0x56, 0x57]); // push ebp, ebx, esi, edi
+    a.b(&[0x8B, 0x44, 0x24, 0x14]); // mov eax, [esp+20]
+    a.b(&[0x8B, 0x6C, 0x24, 0x18]); // mov ebp, [esp+24]
+    a.b(&[0xFF, 0xD0]); // call eax
+    a.b(&[0x5F, 0x5E, 0x5B, 0x5D, 0xC3]); // pop edi, esi, ebx, ebp; ret
+
+    // ---- thiscall1 (32 Bit, cdecl): thiscall1(f, this, arg) – Kopierkonstruktor
+    let thiscall1 = a.here();
+    a.b(&[0x8B, 0x44, 0x24, 0x04]); // mov eax, [esp+4]
+    a.b(&[0x8B, 0x4C, 0x24, 0x08]); // mov ecx, [esp+8]
+    a.b(&[0xFF, 0x74, 0x24, 0x0C]); // push dword [esp+12]
+    a.b(&[0xFF, 0xD0, 0xC3]); // call eax; ret  (thiscall räumt sein Argument selbst ab)
+                              // ---- thiscall0 (32 Bit, cdecl): thiscall0(f, this) – Destruktor
+    let thiscall0 = a.here();
+    a.b(&[0x8B, 0x44, 0x24, 0x04]); // mov eax, [esp+4]
+    a.b(&[0x8B, 0x4C, 0x24, 0x08]); // mov ecx, [esp+8]
+    a.b(&[0xFF, 0xD0, 0xC3]); // call eax; ret
+
     // ---- ret32 (32 Bit): zurück in den 64-Bit-Modus
     let ret32 = a.here();
     let back64_patch = a.here() + 1;
@@ -374,6 +402,9 @@ fn build_code() -> Code {
         sig_entry: page + sig_entry,
         exc_entry: page + exc_entry,
         restore32: page + restore32,
+        call_ebp: (page + call_ebp) as u32,
+        thiscall1: (page + thiscall1) as u32,
+        thiscall0: (page + thiscall0) as u32,
     }
 }
 
@@ -398,6 +429,8 @@ struct Thunks {
     cache: std::collections::BTreeMap<(usize, bool), u32>,
     /// Sprungstelle → win64-Funktion (für Rückrufe, die auf eingebaute Funktionen zeigen)
     native: std::collections::BTreeMap<u32, usize>,
+    /// nächste Sprungstelle sichert eax (siehe new_stub)
+    save_eax: bool,
 }
 static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
     targets: Vec::new(),
@@ -405,8 +438,9 @@ static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
     used: 0,
     cache: std::collections::BTreeMap::new(),
     native: std::collections::BTreeMap::new(),
+    save_eax: false,
 });
-const STUB: usize = 16;
+const STUB: usize = 24;
 
 fn new_stub(t: &mut Thunks, target: Target) -> u32 {
     let code = CODE.get().expect("wow::activate fehlt").dispatch64;
@@ -420,6 +454,11 @@ fn new_stub(t: &mut Thunks, target: Target) -> u32 {
     let at = t.page + t.used;
     t.used += STUB;
     let mut s = Vec::with_capacity(STUB);
+    if t.save_eax {
+        // __CxxFrameHandler3 (x86) bekommt FuncInfo in eax: vor dem Überschreiben im TEB32 ablegen
+        s.extend_from_slice(&[0x64, 0xA3]); // mov fs:[TEB_EAX], eax
+        s.extend_from_slice(&(TEB_EAX as u32).to_le_bytes());
+    }
     s.push(0xB8); // mov eax, idx
     s.extend_from_slice(&idx.to_le_bytes());
     s.push(0xEA); // jmp far 0x33:dispatch64
@@ -432,7 +471,7 @@ fn new_stub(t: &mut Thunks, target: Target) -> u32 {
 }
 
 /// Funktionen, deren 32-Bit-Fassung andere Argumentbreiten hat als die win64-Signatur
-const SIG32_FIX: &[(&str, &[u8], u8)] = &[("RtlUnwind", b"wwww", b'w')];
+const SIG32_FIX: &[(&str, &[u8], u8)] = &[("RtlUnwind", b"wwww", b'w'), ("_CxxThrowException", b"ww", b'w')];
 
 /// C-Laufzeit-DLLs rufen cdecl (Aufrufer räumt ab), alle anderen stdcall.
 fn is_cdecl_dll(dll: &str) -> bool {
@@ -469,7 +508,9 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
         Target::Missing(format!("{}!{name}: 32-Bit-Signatur unbekannt (KI-PE-014)", crate::win::normalize_dll(dll)))
     };
     let native = matches!(target, Target::Func { .. });
+    t.save_eax = name.starts_with("__CxxFrameHandler");
     let s = new_stub(&mut t, target);
+    t.save_eax = false;
     t.cache.insert((addr, stdcall), s);
     if native {
         t.native.insert(s, addr);
@@ -847,6 +888,20 @@ pub unsafe fn restore32(ctx: *const u8) -> ! {
     let t = thread();
     let f: extern "sysv64" fn(*const u8, u64) -> ! = std::mem::transmute(CODE.get().expect("wow::activate fehlt").restore32);
     f(ctx, t.fs_sel as u64)
+}
+
+/// Ruft 32-Bit-Code `f` mit gesetztem ebp auf (Filter/__finally-Blöcke, Catch-Blöcke)
+pub fn call_with_ebp(f: u32, ebp: u32) -> u32 {
+    call32(CODE.get().expect("wow::activate fehlt").call_ebp, &[f, ebp]) as u32
+}
+
+/// thiscall-Methode des Programms (ecx = this) mit einem Argument bzw. ohne
+pub fn thiscall(f: u32, this: u32, arg: Option<u32>) -> u32 {
+    let c = CODE.get().expect("wow::activate fehlt");
+    match arg {
+        Some(a) => call32(c.thiscall1, &[f, this, a]) as u32,
+        None => call32(c.thiscall0, &[f, this]) as u32,
+    }
 }
 
 /// Ruft eine Funktion des Programms auf – 64-Bit-Programme direkt (win64), 32-Bit-Programme

@@ -16,6 +16,11 @@ fn mingw(tool: &str) -> String {
     format!("{arch}-w64-mingw32-{tool}")
 }
 
+/// Laufen die Tests als 32-Bit-EXEs?
+fn i686() -> bool {
+    mingw("gcc").starts_with("i686")
+}
+
 /// NSIS-Quelle in den Arbeitsordner kopieren; bei 32-Bit-Läufen als x86-Installer bauen
 fn copy_nsis(f: &str, work: &Path) {
     let src = src_dir().join("nsis").join(f);
@@ -442,16 +447,47 @@ fn unhandled_exception() {
 fn build_msvc_eh() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe-msvc");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("vcrt.def"), "LIBRARY vcruntime140.dll\nEXPORTS\n_CxxThrowException\n__CxxFrameHandler3\n__std_terminate\n")
-        .unwrap();
-    std::fs::write(dir.join("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nExitProcess\n").unwrap();
+    // 32 Bit: stdcall-Namen mit @n, Importnamen ohne Dekoration (-k)
+    let x86 = i686();
+    let (vcrt, k32, machine, target) = if x86 {
+        (
+            "_CxxThrowException@8\n__CxxFrameHandler3\n__std_terminate\n",
+            "GetStdHandle@4\nWriteFile@20\nExitProcess@4\n",
+            "i386",
+            "i686-pc-windows-msvc",
+        )
+    } else {
+        (
+            "_CxxThrowException\n__CxxFrameHandler3\n__std_terminate\n",
+            "GetStdHandle\nWriteFile\nExitProcess\n",
+            "i386:x86-64",
+            "x86_64-pc-windows-msvc",
+        )
+    };
+    std::fs::write(dir.join("vcrt.def"), format!("LIBRARY vcruntime140.dll\nEXPORTS\n{vcrt}")).unwrap();
+    std::fs::write(dir.join("k32.def"), format!("LIBRARY kernel32.dll\nEXPORTS\n{k32}")).unwrap();
+    let dlltool = |def: &str, lib: &str| -> Vec<String> {
+        let mut a: Vec<String> = vec!["-m".into(), machine.into(), "-d".into(), def.into(), "-l".into(), lib.into()];
+        if x86 {
+            a.insert(0, "-k".into());
+        }
+        a
+    };
+    let mut link: Vec<String> =
+        ["/nologo", "/entry:start", "/subsystem:console", "/nodefaultlib", "eh.o", "vcrt.lib", "k32.lib", "/out:msvc_eh.exe"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+    if x86 {
+        link.push("/safeseh:no".into());
+    }
     let steps: Vec<(&str, Vec<String>)> = vec![
-        ("llvm-dlltool", vec!["-m".into(), "i386:x86-64".into(), "-d".into(), "vcrt.def".into(), "-l".into(), "vcrt.lib".into()]),
-        ("llvm-dlltool", vec!["-m".into(), "i386:x86-64".into(), "-d".into(), "k32.def".into(), "-l".into(), "k32.lib".into()]),
+        ("llvm-dlltool", dlltool("vcrt.def", "vcrt.lib")),
+        ("llvm-dlltool", dlltool("k32.def", "k32.lib")),
         (
             "clang",
             vec![
-                "--target=x86_64-pc-windows-msvc".into(),
+                format!("--target={target}"),
                 "-O1".into(),
                 "-fexceptions".into(),
                 "-fcxx-exceptions".into(),
@@ -462,13 +498,7 @@ fn build_msvc_eh() -> Option<PathBuf> {
                 "eh.o".into(),
             ],
         ),
-        (
-            "lld-link",
-            ["/nologo", "/entry:start", "/subsystem:console", "/nodefaultlib", "eh.o", "vcrt.lib", "k32.lib", "/out:msvc_eh.exe"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
-        ),
+        ("lld-link", link),
     ];
     for (tool, args) in steps {
         match Command::new(tool).args(&args).current_dir(&dir).status() {
@@ -482,6 +512,63 @@ fn build_msvc_eh() -> Option<PathBuf> {
         }
     }
     Some(dir.join("msvc_eh.exe"))
+}
+
+/// MSVC-SEH (`__try`/`__except`/`__finally`) mit clang/lld-link: 32 Bit über `_except_handler3`
+fn build_seh_msvc() -> Option<PathBuf> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe-seh-msvc");
+    std::fs::create_dir_all(&dir).unwrap();
+    let x86 = i686();
+    let (crt, k32, machine, target) = if x86 {
+        ("_except_handler3\n", "ExitProcess@4\nRaiseException@16\n", "i386", "i686-pc-windows-msvc")
+    } else {
+        ("__C_specific_handler\n", "ExitProcess\nRaiseException\n", "i386:x86-64", "x86_64-pc-windows-msvc")
+    };
+    std::fs::write(dir.join("crt.def"), format!("LIBRARY msvcrt.dll\nEXPORTS\n{crt}")).unwrap();
+    std::fs::write(dir.join("k32.def"), format!("LIBRARY kernel32.dll\nEXPORTS\n{k32}")).unwrap();
+    let dlltool = |def: &str, lib: &str| -> Vec<String> {
+        let mut a: Vec<String> = vec!["-m".into(), machine.into(), "-d".into(), def.into(), "-l".into(), lib.into()];
+        if x86 {
+            a.insert(0, "-k".into());
+        }
+        a
+    };
+    let mut link: Vec<String> =
+        ["/nologo", "/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib", "seh.o", "crt.lib", "k32.lib", "/out:seh_msvc.exe"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+    if x86 {
+        link.push("/safeseh:no".into());
+    }
+    let src = src_dir().join("seh_msvc.c").to_string_lossy().into_owned();
+    let steps: Vec<(&str, Vec<String>)> = vec![
+        ("llvm-dlltool", dlltool("crt.def", "crt.lib")),
+        ("llvm-dlltool", dlltool("k32.def", "k32.lib")),
+        ("clang", vec![format!("--target={target}"), "-O1".into(), "-fno-builtin".into(), "-c".into(), src, "-o".into(), "seh.o".into()]),
+        ("lld-link", link),
+    ];
+    for (tool, args) in steps {
+        match Command::new(tool).args(&args).current_dir(&dir).status() {
+            Ok(s) if s.success() => {}
+            Ok(s) => panic!("{tool} fehlgeschlagen: {s}"),
+            Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("{tool} fehlt"),
+            Err(_) => {
+                eprintln!("ÜBERSPRUNGEN: {tool} nicht installiert");
+                return None;
+            }
+        }
+    }
+    Some(dir.join("seh_msvc.exe"))
+}
+
+#[test]
+fn msvc_structured_exceptions() {
+    let Some(exe) = build_seh_msvc() else {
+        return;
+    };
+    let (code, _out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 5, "stderr: {err}");
 }
 
 #[test]

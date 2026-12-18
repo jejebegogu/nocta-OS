@@ -38,4 +38,8 @@ extern "C" void start() {
 }
 extern "C" int _fltused = 0;
 void operator delete(void*) noexcept {}
+#ifdef _M_IX86
+void operator delete(void*, unsigned int) noexcept {}
+#else
 void operator delete(void*, unsigned long long) noexcept {}
+#endif
