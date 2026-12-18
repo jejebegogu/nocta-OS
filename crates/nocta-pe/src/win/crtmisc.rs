@@ -15,7 +15,25 @@ unsafe extern "win64" fn getenv(name: *const c_char) -> *mut c_char {
     if name.is_null() {
         return std::ptr::null_mut();
     }
-    libc::getenv(name)
+    let p = libc::getenv(name);
+    if p.is_null() || !crate::wow::active() {
+        return p;
+    }
+    // 32-Bit-Programme sehen nur Adressen unter 2 GiB: Wert als Kopie im
+    // eigenen Heap ablegen (pro Name zwischengespeichert, damit wiederholte
+    // Aufrufe nicht immer neuen Speicher belegen).
+    static CACHE: std::sync::Mutex<std::collections::BTreeMap<Vec<u8>, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let key = CStr::from_ptr(name).to_bytes().to_vec();
+    let val = CStr::from_ptr(p).to_bytes_with_nul();
+    let mut c = CACHE.lock().unwrap();
+    if let Some(&old) = c.get(&key) {
+        if CStr::from_ptr(old as *const c_char).to_bytes_with_nul() == val {
+            return old as *mut c_char;
+        }
+    }
+    let low = Box::leak(val.to_vec().into_boxed_slice()).as_mut_ptr() as usize;
+    c.insert(key, low);
+    low as *mut c_char
 }
 
 /// _putenv("NAME=wert") bzw. "NAME=" zum Löschen
@@ -47,7 +65,7 @@ unsafe extern "win64" fn _strdup(s: *const c_char) -> *mut c_char {
     if s.is_null() {
         return std::ptr::null_mut();
     }
-    libc::strdup(s) // mit libc::malloc angelegt, passt also zu msvcrt!free
+    super::heap::strdup(s as *const u8) as *mut _ // passt zu msvcrt!free
 }
 
 unsafe fn utoa(mut v: u64, buf: *mut c_char, radix: i32, neg: bool) -> *mut c_char {
@@ -183,7 +201,15 @@ extern "win64" fn longjmp(_buf: *const u8, _val: i32) -> ! {
 // Eingebaute DLLs haben kein Image im Speicher. Ihr Modul-Handle ist ein Pseudo-Wert aus einem
 // eigenen, nie gemappten Bereich; er taugt für GetProcAddress/FreeLibrary, nicht zum Lesen.
 
-const PSEUDO_MODULE_BASE: usize = 0x7FFF_F000_0000;
+const PSEUDO_MODULE_BASE64: usize = 0x7FFF_F000_0000;
+/// Pseudo-Handles eingebauter DLLs; in 32-Bit-Programmen unter 2 GiB (D-030)
+fn pseudo_base() -> usize {
+    if crate::wow::active() {
+        crate::wow::PSEUDO_MODULES
+    } else {
+        PSEUDO_MODULE_BASE64
+    }
+}
 static MODULES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn module_handle(dll: &str) -> Option<usize> {
@@ -196,7 +222,7 @@ fn module_handle(dll: &str) -> Option<usize> {
         m.push(n);
         m.len() - 1
     });
-    Some(PSEUDO_MODULE_BASE + i * 0x10000)
+    Some(pseudo_base() + i * 0x10000)
 }
 
 /// Ergänzt GetModuleHandle um die eingebauten DLLs.
@@ -248,11 +274,19 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
         teb::set_last_error(127);
         return 0;
     };
-    if h >= PSEUDO_MODULE_BASE {
-        let idx = (h - PSEUDO_MODULE_BASE) / 0x10000;
+    if h >= pseudo_base() {
+        let idx = (h - pseudo_base()) / 0x10000;
         let dll = MODULES.lock().unwrap().get(idx).cloned();
         if let Some(t) = dll.and_then(|d| super::builtin_exports(&d)) {
             if let Some((_, a)) = t.iter().find(|(n, _)| *n == sym) {
+                if crate::wow::active() {
+                    // 32-Bit-Programme bekommen den Übergangs-Stub bzw. die Datenzelle unter 2 GiB
+                    let dll = MODULES.lock().unwrap().get(idx).cloned().unwrap_or_default();
+                    if let Some(d) = crate::wow::data_import(&dll, sym) {
+                        return d;
+                    }
+                    return crate::wow::thunk_for(&dll, sym, *a) as usize;
+                }
                 return *a;
             }
         }
@@ -260,7 +294,7 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
     // Exporte des Haupt-Images (selten) werden noch nicht durchsucht
     let _ = main;
     if std::env::var_os("NOCTA_PE_TRACE").is_some() {
-        let dll = if h >= PSEUDO_MODULE_BASE { MODULES.lock().unwrap().get((h - PSEUDO_MODULE_BASE) / 0x10000).cloned() } else { None };
+        let dll = if h >= pseudo_base() { MODULES.lock().unwrap().get((h - pseudo_base()) / 0x10000).cloned() } else { None };
         eprintln!("nocta-pe: GetProcAddress({}, {sym}) → nicht vorhanden", dll.as_deref().unwrap_or("?"));
     }
     teb::set_last_error(127); // ERROR_PROC_NOT_FOUND
@@ -309,10 +343,10 @@ unsafe extern "win64" fn GetProcessAffinityMask(_p: usize, proc_mask: *mut usize
         }
     };
     if !proc_mask.is_null() {
-        *proc_mask = mask;
+        crate::wow::put_ptr(proc_mask as *mut u8, mask);
     }
     if !sys_mask.is_null() {
-        *sys_mask = all;
+        crate::wow::put_ptr(sys_mask as *mut u8, all);
     }
     1
 }
@@ -350,7 +384,7 @@ unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: 
         handles::close(src); // DUPLICATE_CLOSE_SOURCE
     }
     if !out.is_null() {
-        *out = new;
+        crate::wow::put_ptr(out as *mut u8, new);
     } else {
         handles::close(new);
     }

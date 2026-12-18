@@ -68,7 +68,7 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
     if out.is_null() {
         return E_POINTER;
     }
-    *out = 0;
+    crate::wow::put_ptr(out as *mut u8, 0);
     if !clsid.is_null() && std::slice::from_raw_parts(clsid, 16) == super::shelllink::CLSID_SHELLLINK {
         return super::shelllink::create(iid, out);
     }
@@ -77,13 +77,13 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
 }
 
 unsafe extern "win64" fn CoTaskMemAlloc(n: usize) -> *mut u8 {
-    libc::malloc(n.max(1)) as *mut u8
+    super::heap::malloc(n.max(1))
 }
 unsafe extern "win64" fn CoTaskMemRealloc(p: *mut u8, n: usize) -> *mut u8 {
-    libc::realloc(p as *mut _, n.max(1)) as *mut u8
+    super::heap::realloc(p, n.max(1))
 }
 unsafe extern "win64" fn CoTaskMemFree(p: *mut u8) {
-    libc::free(p as *mut _)
+    super::heap::free(p)
 }
 
 /// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}` → 16 Bytes.

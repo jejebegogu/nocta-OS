@@ -664,7 +664,7 @@ unsafe extern "win64" fn p_get_cur_file(this: usize, out: *mut *mut u16) -> i32 
     }
     let s = o.cur_file.clone().unwrap_or_default();
     let w: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
-    let m = libc::malloc(w.len() * 2) as *mut u16; // Freigabe per CoTaskMemFree (= free)
+    let m = super::heap::malloc(w.len() * 2) as *mut u16; // Freigabe per CoTaskMemFree (= free)
     std::ptr::copy_nonoverlapping(w.as_ptr(), m, w.len());
     *out = m;
     if o.cur_file.is_some() {

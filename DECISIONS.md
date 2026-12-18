@@ -293,3 +293,29 @@ Neustart. Unter Linux dürfen laufende Dateien ohnehin gelöscht werden.
 **Folgen:** Installer räumen vollständig auf, ohne dass Nocta neu starten muss. Desktop/Dokumente
 des Windows-Profils sind (noch) nicht die XDG-Ordner des Benutzers; eine Zuordnung folgt mit der
 Verknüpfungs-Integration (KI-PE-013).
+
+## D-030 · 2026-12-18 · angenommen · 32-Bit-Windows-Programme im Kompatibilitätsmodus der CPU
+**Kontext:** Die meisten Windows-Installer (NSIS und Inno Setup in der Standardeinstellung) und
+viele ältere Programme sind 32-Bit-EXEs (PE32, i386). nocta-pe lief bisher nur mit PE32+.
+**Entscheidung:** nocta-run lädt PE32 in denselben 64-Bit-Prozess und führt den Code im
+32-Bit-Kompatibilitätsmodus der CPU aus (Codesegment 0x23 unter Linux), ähnlich Windows' WoW64,
+ohne Fremdcode: eigene Übergänge per Fernsprung (`jmp far 0x33:…` / `retfq`).
+- Alles, was das Programm sieht, liegt unter 2 GiB (wie ein Windows-Programm ohne
+  LARGE_ADDRESS_AWARE): Image, Stapel, TEB32/PEB32 und – über einen umschaltbaren globalen
+  Allokator – jeder Speicher, den nocta-pe nach dem Umschalten anlegt. Daher dürfen alle
+  32-Bit-Argumente vorzeichenerweitert werden (Handles wie INVALID_HANDLE_VALUE bleiben −1).
+- Importe zeigen auf kleine 32-Bit-Sprungstellen; ein gemeinsamer Verteiler liest die Argumente
+  vom 32-Bit-Stapel und ruft die vorhandenen win64-Funktionen auf. Die Aufrufkonvention
+  (stdcall räumt auf, cdecl nicht) folgt der DLL (C-Laufzeit cdecl, sonst stdcall); die Zahl
+  und Breite der Argumente erzeugt `build.rs` aus den Rust-Signaturen der win64-Funktionen
+  (u64/i64/f64 = 8 Byte, alles andere 4 Byte). Fehlt eine Signatur, bricht der Aufruf mit
+  klarer Meldung ab.
+- TEB32 über FS (LDT-Eintrag per modify_ldt), FS-Basis von Rust (glibc-TLS) wird bei jedem
+  Übergang gesichert und wiederhergestellt.
+- Rückrufe (Fensterprozeduren, Threads, TLS-Callbacks …) laufen über `call32` auf dem
+  32-Bit-Stapel des Threads; Strukturen mit Zeigern (MSG, WNDCLASS, CREATESTRUCT, NMHDR …)
+  bekommen eigene 32-Bit-Varianten, wo sie sich unterscheiden.
+**Folgen:** Kein zweiter Prozess, keine Emulation, volle Geschwindigkeit. Der Aufwand liegt in
+den Strukturen mit Zeigern: jede API mit solchen Strukturen braucht eine 32-Bit-Anpassung und
+wird schrittweise freigeschaltet (Stufen in ROADMAP W9, offene Punkte KI-PE-014). Voraussetzung
+im Kernel: IA32_EMULATION und MODIFY_LDT_SYSCALL (Debian-Standard).

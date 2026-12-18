@@ -6,13 +6,19 @@
 //! (8-Byte-Slots), in Tests ein Vektor.
 
 pub trait ArgSource {
+    /// Ein 64-Bit-Wert (long long, __int64, double)
     fn next_u64(&mut self) -> u64;
+    /// Ein Wert in Registerbreite: int, long, Zeiger, size_t (32-Bit-Programme: 4 Byte)
+    fn next_word(&mut self) -> u64 {
+        self.next_u64()
+    }
     fn next_f64(&mut self) -> f64 {
         f64::from_bits(self.next_u64())
     }
 }
 
-/// Windows-x64-`va_list`: Zeiger auf aufeinanderfolgende 8-Byte-Slots.
+/// Windows-`va_list`: x64 aufeinanderfolgende 8-Byte-Slots; in 32-Bit-Programmen (D-030)
+/// 4-Byte-Slots, 64-Bit-Werte belegen dort zwei.
 pub struct VaList(pub *const u64);
 
 impl ArgSource for VaList {
@@ -21,6 +27,18 @@ impl ArgSource for VaList {
             let v = self.0.read_unaligned();
             self.0 = self.0.add(1);
             v
+        }
+    }
+    fn next_word(&mut self) -> u64 {
+        if crate::wow::active() {
+            // SAFETY: va_list des 32-Bit-Programms
+            unsafe {
+                let v = (self.0 as *const i32).read_unaligned() as i64 as u64;
+                self.0 = (self.0 as *const u8).add(4) as *const u64;
+                v
+            }
+        } else {
+            self.next_u64()
         }
     }
 }
@@ -82,7 +100,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
         }
         if i < fmt.len() && fmt[i] == b'*' {
             i += 1;
-            let w = args.next_u64() as i32;
+            let w = args.next_word() as i32;
             if w < 0 {
                 s.left = true;
             }
@@ -96,7 +114,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             i += 1;
             if i < fmt.len() && fmt[i] == b'*' {
                 i += 1;
-                let p = args.next_u64() as i32;
+                let p = args.next_word() as i32;
                 s.prec = if p < 0 { None } else { Some(p as usize) };
             } else {
                 let (n, ni) = number(fmt, i);
@@ -139,7 +157,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
         match conv {
             b'%' => out.push(b'%'),
             b'd' | b'i' => {
-                let raw = args.next_u64();
+                let raw = if len == Len::LongLong { args.next_u64() } else { args.next_word() };
                 let v: i64 = match len {
                     Len::Char => raw as i8 as i64,
                     Len::Short => raw as i16 as i64,
@@ -160,7 +178,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
                 pad_num(&mut out, sign, &digits, s);
             }
             b'u' | b'o' | b'x' | b'X' => {
-                let raw = args.next_u64();
+                let raw = if len == Len::LongLong { args.next_u64() } else { args.next_word() };
                 let v: u64 = match len {
                     Len::Char => raw as u8 as u64,
                     Len::Short => raw as u16 as u64,
@@ -190,12 +208,13 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
             }
             b'p' => {
                 // msvcrt: 16 Großbuchstaben-Hexziffern ohne Präfix
-                let v = args.next_u64();
-                let digits = format!("{v:016X}");
+                let v = args.next_word();
+                // 32-Bit-Programme: 8 Ziffern
+                let digits = if crate::wow::active() { format!("{:08X}", v as u32) } else { format!("{v:016X}") };
                 pad(&mut out, digits.as_bytes(), s);
             }
             b'c' | b'C' => {
-                let raw = args.next_u64();
+                let raw = args.next_word();
                 let wide = matches!(len, Len::Long | Len::Wide) || (conv == b'C') != wide_default && len != Len::Short;
                 let mut buf = [0u8; 4];
                 let bytes: &[u8] = if wide {
@@ -207,7 +226,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
                 pad(&mut out, bytes, s);
             }
             b's' | b'S' => {
-                let p = args.next_u64() as usize;
+                let p = args.next_word() as usize;
                 let wide = matches!(len, Len::Long | Len::Wide) || (conv == b'S') != wide_default && len != Len::Short;
                 let text: Vec<u8> = if p == 0 {
                     b"(null)".to_vec()
@@ -245,7 +264,7 @@ pub unsafe fn format(fmt: &[u8], args: &mut dyn ArgSource, wide_default: bool) -
                 }
             }
             b'n' => {
-                let p = args.next_u64() as usize;
+                let p = args.next_word() as usize;
                 if p != 0 {
                     *(p as *mut i32) = out.len() as i32;
                 }

@@ -9,6 +9,8 @@ use std::fmt;
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 pub const IMAGE_FILE_DLL: u16 = 0x2000;
 pub const PE32PLUS_MAGIC: u16 = 0x20b;
+pub const PE32_MAGIC: u16 = 0x10b;
+pub const IMAGE_FILE_MACHINE_I386: u16 = 0x14c;
 
 pub const DIR_EXPORT: usize = 0;
 pub const DIR_IMPORT: usize = 1;
@@ -161,6 +163,8 @@ pub struct PeFile<'a> {
     pub stack_commit: u64,
     pub dirs: Vec<DataDirectory>,
     pub sections: Vec<Section>,
+    /// PE32 (i386, 32 Bit, D-030) statt PE32+
+    pub is32: bool,
 }
 
 impl<'a> PeFile<'a> {
@@ -180,30 +184,34 @@ impl<'a> PeFile<'a> {
         let characteristics = b.u16(coff + 18).ok_or(PeError::Truncated("COFF-Header"))?;
         let opt = coff + 20;
         let magic = b.u16(opt).ok_or(PeError::Truncated("Optional Header"))?;
-        if magic != PE32PLUS_MAGIC {
-            return Err(PeError::Unsupported(format!("Optional-Header-Magic 0x{magic:x} (nur PE32+ / 64 Bit wird unterstützt)")));
-        }
-        if machine != IMAGE_FILE_MACHINE_AMD64 {
-            return Err(PeError::Unsupported(format!("Maschinentyp 0x{machine:x} (nur x86-64)")));
-        }
+        let is32 = match (magic, machine) {
+            (PE32PLUS_MAGIC, IMAGE_FILE_MACHINE_AMD64) => false,
+            (PE32_MAGIC, IMAGE_FILE_MACHINE_I386) => true,
+            (PE32PLUS_MAGIC | PE32_MAGIC, m) => return Err(PeError::Unsupported(format!("Maschinentyp 0x{m:x} (nur x86-64 und i386)"))),
+            (m, _) => return Err(PeError::Unsupported(format!("Optional-Header-Magic 0x{m:x}"))),
+        };
         let t = PeError::Truncated("Optional Header");
+        // PE32 und PE32+ unterscheiden sich ab ImageBase (4 statt 8 Byte, BaseOfData davor)
         let entry_rva = b.u32(opt + 16).ok_or(t.clone())?;
-        let image_base = b.u64(opt + 24).ok_or(t.clone())?;
+        let image_base = if is32 { b.u32(opt + 28).ok_or(t.clone())? as u64 } else { b.u64(opt + 24).ok_or(t.clone())? };
         let section_alignment = b.u32(opt + 32).ok_or(t.clone())?;
         let file_alignment = b.u32(opt + 36).ok_or(t.clone())?;
         let size_of_image = b.u32(opt + 56).ok_or(t.clone())?;
         let size_of_headers = b.u32(opt + 60).ok_or(t.clone())?;
         let subsystem = b.u16(opt + 68).ok_or(t.clone())?;
         let dll_characteristics = b.u16(opt + 70).ok_or(t.clone())?;
-        let stack_reserve = b.u64(opt + 72).ok_or(t.clone())?;
-        let stack_commit = b.u64(opt + 80).ok_or(t.clone())?;
-        let ndirs = (b.u32(opt + 108).ok_or(t.clone())? as usize).min(16);
-        if 112 + ndirs * 8 > opt_size {
+        let (stack_reserve, stack_commit, dirs_at) = if is32 {
+            (b.u32(opt + 72).ok_or(t.clone())? as u64, b.u32(opt + 76).ok_or(t.clone())? as u64, 96)
+        } else {
+            (b.u64(opt + 72).ok_or(t.clone())?, b.u64(opt + 80).ok_or(t.clone())?, 112)
+        };
+        let ndirs = (b.u32(opt + dirs_at - 4).ok_or(t.clone())? as usize).min(16);
+        if dirs_at + ndirs * 8 > opt_size {
             return Err(PeError::Truncated("Data Directories"));
         }
         let dirs = (0..ndirs)
             .map(|i| {
-                let o = opt + 112 + i * 8;
+                let o = opt + dirs_at + i * 8;
                 Ok(DataDirectory { rva: b.u32(o).ok_or(t.clone())?, size: b.u32(o + 4).ok_or(t.clone())? })
             })
             .collect::<Result<Vec<_>, PeError>>()?;
@@ -238,6 +246,7 @@ impl<'a> PeFile<'a> {
             size_of_headers,
             subsystem,
             dll_characteristics,
+            is32,
             stack_reserve,
             stack_commit,
             dirs,
@@ -299,7 +308,14 @@ impl<'a> PeFile<'a> {
             let mut entries = Vec::new();
             let mut i = 0u32;
             loop {
-                let thunk = b.u64(self.at(lookup + i * 8)?).ok_or(PeError::Truncated("Thunk"))?;
+                let step = if self.is32 { 4 } else { 8 };
+                let thunk = if self.is32 {
+                    // 32 Bit: Ordinal-Flag ist Bit 31; auf Bit 63 abbilden
+                    let t = b.u32(self.at(lookup + i * 4)?).ok_or(PeError::Truncated("Thunk"))? as u64;
+                    (t & 0x7FFF_FFFF) | ((t & 0x8000_0000) << 32)
+                } else {
+                    b.u64(self.at(lookup + i * 8)?).ok_or(PeError::Truncated("Thunk"))?
+                };
                 if thunk == 0 {
                     break;
                 }
@@ -312,7 +328,7 @@ impl<'a> PeFile<'a> {
                         name: b.cstr(hn + 2).ok_or(PeError::BadRva(thunk as u32))?.to_string(),
                     }
                 };
-                entries.push(ImportEntry { name, iat_rva: iat + i * 8 });
+                entries.push(ImportEntry { name, iat_rva: iat + i * step });
                 i += 1;
             }
             out.push(ImportDll { dll, entries });
@@ -355,6 +371,15 @@ impl<'a> PeFile<'a> {
         let b = Bytes(self.data);
         let o = self.at(dir.rva)?;
         let t = PeError::Truncated("TLS-Verzeichnis");
+        if self.is32 {
+            return Ok(Some(TlsDirectory {
+                raw_data_start: b.u32(o).ok_or(t.clone())? as u64,
+                raw_data_end: b.u32(o + 4).ok_or(t.clone())? as u64,
+                address_of_index: b.u32(o + 8).ok_or(t.clone())? as u64,
+                address_of_callbacks: b.u32(o + 12).ok_or(t.clone())? as u64,
+                size_of_zero_fill: b.u32(o + 16).ok_or(t)?,
+            }));
+        }
         Ok(Some(TlsDirectory {
             raw_data_start: b.u64(o).ok_or(t.clone())?,
             raw_data_end: b.u64(o + 8).ok_or(t.clone())?,

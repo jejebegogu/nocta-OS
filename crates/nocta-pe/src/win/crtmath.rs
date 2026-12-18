@@ -186,6 +186,13 @@ extern "win64" fn llabs(x: i64) -> i64 {
 // inf/nan). `long` ist auf Windows 32 Bit: Werte außerhalb werden wie dort auf LONG_MIN/MAX
 // begrenzt (ERANGE).
 
+/// Endzeiger der strto*-Funktionen in Zeigergröße des Programms zurückschreiben (32 Bit: 4 Byte)
+unsafe fn put_end(end: *mut *mut libc::c_char, e: *mut libc::c_char) {
+    if !end.is_null() {
+        crate::wow::put_ptr(end as *mut u8, e as usize);
+    }
+}
+
 fn set_errno_from_libc() {
     let e = unsafe { *libc::__errno_location() };
     if e == libc::ERANGE {
@@ -195,13 +202,17 @@ fn set_errno_from_libc() {
 
 unsafe extern "win64" fn strtod(s: *const libc::c_char, end: *mut *mut libc::c_char) -> f64 {
     *libc::__errno_location() = 0;
-    let r = libc::strtod(s, end);
+    let mut e = std::ptr::null_mut();
+    let r = libc::strtod(s, &mut e);
+    put_end(end, e);
     set_errno_from_libc();
     r
 }
 unsafe extern "win64" fn strtof(s: *const libc::c_char, end: *mut *mut libc::c_char) -> f32 {
     *libc::__errno_location() = 0;
-    let r = libc::strtof(s, end);
+    let mut e = std::ptr::null_mut();
+    let r = libc::strtof(s, &mut e);
+    put_end(end, e);
     set_errno_from_libc();
     r
 }
@@ -210,13 +221,17 @@ unsafe extern "win64" fn atof(s: *const libc::c_char) -> f64 {
 }
 unsafe extern "win64" fn strtoll(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> i64 {
     *libc::__errno_location() = 0;
-    let r = libc::strtoll(s, end, base);
+    let mut e = std::ptr::null_mut();
+    let r = libc::strtoll(s, &mut e, base);
+    put_end(end, e);
     set_errno_from_libc();
     r
 }
 unsafe extern "win64" fn strtoull(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u64 {
     *libc::__errno_location() = 0;
-    let r = libc::strtoull(s, end, base);
+    let mut e = std::ptr::null_mut();
+    let r = libc::strtoull(s, &mut e, base);
+    put_end(end, e);
     set_errno_from_libc();
     r
 }
@@ -235,7 +250,9 @@ unsafe extern "win64" fn strtol(s: *const libc::c_char, end: *mut *mut libc::c_c
 unsafe extern "win64" fn strtoul(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u32 {
     // Wie die CRT: negatives Vorzeichen wird nach der Umwandlung angewandt (Modulo 2^32)
     *libc::__errno_location() = 0;
-    let v = libc::strtoll(s, end, base);
+    let mut e = std::ptr::null_mut();
+    let v = libc::strtoll(s, &mut e, base);
+    put_end(end, e);
     if v > u32::MAX as i64 || v < -(u32::MAX as i64) {
         err(ERANGE);
         return u32::MAX;

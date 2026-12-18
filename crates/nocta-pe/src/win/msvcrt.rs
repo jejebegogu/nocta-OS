@@ -16,12 +16,23 @@ const EOF: i32 = -1;
 #[repr(C, align(16))]
 struct Iob([u8; FILE_SIZE * 3]);
 static mut IOB: Iob = Iob([0; FILE_SIZE * 3]);
+/// 32-Bit-Programme (D-030): `_iob` unter 2 GiB mit 32-Byte-`FILE`
+static IOB32: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const FILE_SIZE32: usize = 32;
+
+/// Anfang und Elementgröße des `_iob`-Arrays
+fn iob() -> (usize, usize) {
+    match IOB32.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => (&raw const IOB as usize, FILE_SIZE),
+        b => (b, FILE_SIZE32),
+    }
+}
 
 /// Ordnet einen `FILE*` einem Dateideskriptor zu.
 fn file_fd(f: usize) -> Option<i32> {
-    let base = &raw const IOB as usize;
-    if f >= base && f < base + FILE_SIZE * 3 && (f - base) % FILE_SIZE == 0 {
-        Some(((f - base) / FILE_SIZE) as i32)
+    let (base, size) = iob();
+    if f >= base && f < base + size * 3 && (f - base) % size == 0 {
+        Some(((f - base) / size) as i32)
     } else {
         None
     }
@@ -52,7 +63,8 @@ pub fn std_fd(f: usize) -> Option<i32> {
 }
 /// `FILE*` des Standardstroms `i` (0 = stdin, 1 = stdout, 2 = stderr).
 pub fn std_file(i: usize) -> usize {
-    &raw const IOB as usize + i * FILE_SIZE
+    let (base, size) = iob();
+    base + i * size
 }
 pub fn set_errno_pub(e: i32) {
     set_errno(e)
@@ -62,7 +74,7 @@ pub fn set_errno_pub(e: i32) {
 /// # Safety
 /// Liest eine vom Programm beschreibbare globale Variable; Zugriff nur aus dem Programmthread.
 pub unsafe fn fmode() -> i32 {
-    std::ptr::read_volatile(&raw const _fmode)
+    std::ptr::read_volatile(fmode_ptr())
 }
 
 // ---- errno ------------------------------------------------------------------------------
@@ -70,11 +82,20 @@ pub unsafe fn fmode() -> i32 {
 thread_local! {
     static ERRNO: Cell<i32> = const { Cell::new(0) };
 }
+/// errno des Threads; 32-Bit-Programme bekommen eine Zelle im TEB32 (unter 2 GiB)
+fn errno_ptr() -> *mut i32 {
+    if crate::wow::active() {
+        (crate::wow::thread().teb + crate::wow::TEB_ERRNO) as *mut i32
+    } else {
+        ERRNO.with(|c| c.as_ptr())
+    }
+}
 fn set_errno(e: i32) {
-    ERRNO.with(|c| c.set(e));
+    // SAFETY: Zelle des aktuellen Threads
+    unsafe { *errno_ptr() = e };
 }
 extern "win64" fn _errno() -> *mut i32 {
-    ERRNO.with(|c| c.as_ptr())
+    errno_ptr()
 }
 
 // ---- Programmstart (mingw-CRT) ----------------------------------------------------------
@@ -88,17 +109,71 @@ static mut _wcmdln: *const u16 = std::ptr::null();
 
 /// Vom Setzen der Kommandozeile (kernel32) aufgerufen; die Puffer leben bis Prozessende.
 pub(crate) fn set_cmdln(a: *const u8, w: *const u16) {
-    // SAFETY: einmalig vor dem Programmstart gesetzt
+    // SAFETY: einmalig vor dem Programmstart gesetzt; 32 Bit: 4-Byte-Zellen (Puffer liegen
+    // dann bereits unter 2 GiB)
     unsafe {
-        _acmdln = a;
-        _wcmdln = w;
+        match DATA32.get() {
+            Some(d) => {
+                *(d.acmdln as *mut u32) = a as u32;
+                *(d.wcmdln as *mut u32) = w as u32;
+            }
+            None => {
+                _acmdln = a;
+                _wcmdln = w;
+            }
+        }
     }
 }
+/// Zeiger auf die Variable `_acmdln` (32 Bit: 4-Byte-Zelle unter 2 GiB, siehe [`data32`])
 pub(crate) fn acmdln_ptr() -> *mut *const u8 {
-    &raw mut _acmdln
+    match DATA32.get() {
+        Some(d) => d.acmdln as *mut *const u8,
+        None => &raw mut _acmdln,
+    }
 }
 pub(crate) fn wcmdln_ptr() -> *mut *const u16 {
-    &raw mut _wcmdln
+    match DATA32.get() {
+        Some(d) => d.wcmdln as *mut *const u16,
+        None => &raw mut _wcmdln,
+    }
+}
+
+/// Datenexporte für 32-Bit-Programme: Zellen unter 2 GiB (Zeiger 4 Byte)
+struct Data32 {
+    commode: usize,
+    fmode: usize,
+    initenv: usize,
+    acmdln: usize,
+    wcmdln: usize,
+}
+static DATA32: std::sync::OnceLock<Data32> = std::sync::OnceLock::new();
+
+/// Beim Umschalten auf 32 Bit (wow::activate): `_iob` und Datenzellen unter 2 GiB anlegen.
+pub(crate) fn activate32() {
+    // Nach wow::activate liefert der Allokator Speicher unter 2 GiB
+    let block = Box::leak(vec![0u8; FILE_SIZE32 * 3 + 64].into_boxed_slice()).as_mut_ptr() as usize;
+    IOB32.store(block, std::sync::atomic::Ordering::Relaxed);
+    let cells = Box::leak(vec![0u32; 8].into_boxed_slice()).as_mut_ptr() as usize;
+    let _ = DATA32.set(Data32 { commode: cells, fmode: cells + 4, initenv: cells + 8, acmdln: cells + 12, wcmdln: cells + 16 });
+}
+
+/// Adresse eines Datenexports für 32-Bit-Programme
+pub(crate) fn data32(name: &str) -> Option<usize> {
+    let d = DATA32.get()?;
+    match name {
+        "_commode" => Some(d.commode),
+        "_fmode" => Some(d.fmode),
+        "__initenv" => Some(d.initenv),
+        "_acmdln" => Some(d.acmdln),
+        "_wcmdln" => Some(d.wcmdln),
+        "_iob" => Some(iob().0),
+        "__mb_cur_max" => {
+            // SAFETY: eigene Zelle unter 2 GiB
+            unsafe { *((d.commode + 20) as *mut i32) = ___mb_cur_max_func() };
+            Some(d.commode + 20)
+        }
+        _ => None,
+    }
 }
 
 static ARGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -110,10 +185,16 @@ pub(crate) fn args() -> Vec<String> {
     ARGS.lock().unwrap().clone()
 }
 pub(crate) fn commode_ptr() -> *mut i32 {
-    &raw mut _commode
+    match DATA32.get() {
+        Some(d) => d.commode as *mut i32,
+        None => &raw mut _commode,
+    }
 }
 pub(crate) fn fmode_ptr() -> *mut i32 {
-    &raw mut _fmode
+    match DATA32.get() {
+        Some(d) => d.fmode as *mut i32,
+        None => &raw mut _fmode,
+    }
 }
 pub(crate) fn push_atexit(f: usize) {
     ATEXIT.lock().unwrap().push(f);
@@ -133,15 +214,20 @@ pub(crate) fn leak_cstrs(items: Vec<Vec<u8>>) -> *mut *mut c_char {
     leak_cstr_array(items.into_iter())
 }
 
+/// NULL-terminiertes Feld von C-Zeichenketten; Einträge in Zeigergröße des Programms.
 fn leak_cstr_array(items: impl Iterator<Item = Vec<u8>>) -> *mut *mut c_char {
-    let mut ptrs: Vec<*mut c_char> = items
+    let mut ptrs: Vec<usize> = items
         .map(|mut v| {
             v.push(0);
-            Box::leak(v.into_boxed_slice()).as_mut_ptr() as *mut c_char
+            Box::leak(v.into_boxed_slice()).as_mut_ptr() as usize
         })
         .collect();
-    ptrs.push(std::ptr::null_mut());
-    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr()
+    ptrs.push(0);
+    if crate::wow::active() {
+        let p32: Vec<u32> = ptrs.iter().map(|&p| p as u32).collect();
+        return Box::leak(p32.into_boxed_slice()).as_mut_ptr() as *mut *mut c_char;
+    }
+    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr() as *mut *mut c_char
 }
 
 unsafe extern "win64" fn __getmainargs(
@@ -153,15 +239,18 @@ unsafe extern "win64" fn __getmainargs(
 ) -> i32 {
     let args = ARGS.lock().unwrap().clone();
     *argc = args.len() as i32;
-    *argv = leak_cstr_array(args.into_iter().map(String::into_bytes));
+    crate::wow::put_ptr(argv as *mut u8, leak_cstr_array(args.into_iter().map(String::into_bytes)) as usize);
     let env = leak_cstr_array(std::env::vars_os().map(|(k, v)| {
         let mut e = k.into_encoded_bytes();
         e.push(b'=');
         e.extend(v.into_encoded_bytes());
         e
     }));
-    *envp = env;
-    __initenv = env;
+    crate::wow::put_ptr(envp as *mut u8, env as usize);
+    match DATA32.get() {
+        Some(d) => *(d.initenv as *mut u32) = env as u32,
+        None => __initenv = env,
+    }
     0
 }
 
@@ -170,12 +259,11 @@ extern "win64" fn __setusermatherr(_f: usize) {}
 
 unsafe extern "win64" fn _initterm(mut begin: *const usize, end: *const usize) {
     while begin < end {
-        let f = *begin;
+        let f = crate::wow::get_ptr(begin as *const u8);
         if f != 0 {
-            let f: extern "win64" fn() = std::mem::transmute(f);
-            f();
+            crate::wow::call_app(f, &[]);
         }
-        begin = begin.add(1);
+        begin = (begin as *const u8).add(crate::wow::ptr_size()) as *const usize;
     }
 }
 
@@ -193,9 +281,9 @@ pub fn run_atexit() {
     loop {
         let f = ATEXIT.lock().unwrap().pop();
         match f {
+            // SAFETY: vom Programm registrierte Exit-Funktion
             Some(f) => unsafe {
-                let f: extern "win64" fn() = std::mem::transmute(f);
-                f();
+                crate::wow::call_app(f, &[]);
             },
             None => break,
         }
@@ -279,7 +367,32 @@ static LCONV: Lconv = Lconv {
     ],
     c: [127; 8], // CHAR_MAX = „nicht verfügbar“ (C-Locale)
 };
+/// Nur die C-Locale (KI-PE-008): Abfrage (NULL) und "C"/"" liefern "C", alles andere NULL.
+unsafe extern "win64" fn setlocale(_cat: i32, loc: *const u8) -> *const u8 {
+    let c = crate::wow::low_static(b"C\0");
+    if loc.is_null() {
+        return c;
+    }
+    match super::cstr_bytes(loc) {
+        b"" | b"C" | b"POSIX" => c,
+        _ => std::ptr::null(),
+    }
+}
 extern "win64" fn localeconv() -> *const Lconv {
+    if crate::wow::active() {
+        // 32 Bit: 10 Zeiger zu je 4 Byte + 8 char, alles unter 2 GiB
+        static L32: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        return *L32.get_or_init(|| {
+            let mut b = vec![0u8; 48 + 4];
+            let dot = crate::wow::low_static(b".\0") as u32;
+            let empty = crate::wow::low_static(b"\0") as u32;
+            for i in 0..10 {
+                b[i * 4..i * 4 + 4].copy_from_slice(&(if i == 0 { dot } else { empty }).to_le_bytes());
+            }
+            b[40..48].fill(127);
+            Box::leak(b.into_boxed_slice()).as_ptr() as usize
+        }) as *const Lconv;
+    }
     &LCONV
 }
 
@@ -301,16 +414,16 @@ pub(crate) use super::seh::__C_specific_handler;
 // ---- Speicher ----------------------------------------------------------------------------
 
 unsafe extern "win64" fn malloc(n: usize) -> *mut u8 {
-    libc::malloc(n) as *mut u8
+    super::heap::malloc(n)
 }
 unsafe extern "win64" fn calloc(n: usize, s: usize) -> *mut u8 {
-    libc::calloc(n, s) as *mut u8
+    super::heap::calloc(n, s)
 }
 unsafe extern "win64" fn realloc(p: *mut u8, n: usize) -> *mut u8 {
-    libc::realloc(p as *mut _, n) as *mut u8
+    super::heap::realloc(p, n)
 }
 unsafe extern "win64" fn free(p: *mut u8) {
-    libc::free(p as *mut _)
+    super::heap::free(p)
 }
 unsafe extern "win64" fn memcpy(d: *mut u8, s: *const u8, n: usize) -> *mut u8 {
     std::ptr::copy_nonoverlapping(s, d, n);
@@ -383,13 +496,13 @@ extern "win64" fn strerror(e: i32) -> *const u8 {
         34 => b"Result too large\0",
         _ => b"Unknown error\0",
     };
-    s.as_ptr()
+    crate::wow::low_static(s)
 }
 
 // ---- Ein-/Ausgabe ------------------------------------------------------------------------
 
 extern "win64" fn __iob_func() -> *mut u8 {
-    &raw mut IOB as *mut u8
+    iob().0 as *mut u8
 }
 
 unsafe extern "win64" fn fwrite(p: *const u8, size: usize, n: usize, f: usize) -> usize {
@@ -436,7 +549,7 @@ unsafe extern "win64" fn puts(s: *const u8) -> i32 {
     }
 }
 
-unsafe extern "win64" fn vfprintf(f: usize, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vfprintf(f: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     if write_file(f, &out) {
         out.len() as i32
@@ -444,7 +557,7 @@ unsafe extern "win64" fn vfprintf(f: usize, fmt: *const u8, va: *const u64) -> i
         -1
     }
 }
-unsafe extern "win64" fn vprintf(fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vprintf(fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     if write_all(1, &out) {
         out.len() as i32
@@ -452,7 +565,7 @@ unsafe extern "win64" fn vprintf(fmt: *const u8, va: *const u64) -> i32 {
         -1
     }
 }
-unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     if cap > 0 && !buf.is_null() {
         let n = out.len().min(cap - 1);
@@ -462,7 +575,7 @@ unsafe extern "win64" fn vsnprintf_impl(buf: *mut u8, cap: usize, fmt: *const u8
     out.len() as i32
 }
 /// msvcrt-`_vsnprintf`: liefert -1, wenn der Puffer nicht reicht, und terminiert dann nicht.
-unsafe extern "win64" fn _vsnprintf(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn _vsnprintf(buf: *mut u8, cap: usize, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     let n = out.len().min(cap);
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);
@@ -475,7 +588,7 @@ unsafe extern "win64" fn _vsnprintf(buf: *mut u8, cap: usize, fmt: *const u8, va
         -1
     }
 }
-unsafe extern "win64" fn vsprintf(buf: *mut u8, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vsprintf(buf: *mut u8, fmt: *const u8, va: *const u64) -> i32 {
     let out = printf::format(super::cstr_bytes(fmt), &mut VaList(va), false);
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
     *buf.add(out.len()) = 0;
@@ -578,10 +691,19 @@ pub fn exports() -> ExportTable {
     v.push(("_acmdln", &raw mut _acmdln as usize));
     v.push(("_wcmdln", &raw mut _wcmdln as usize));
     v.push(("__p__acmdln", __p__acmdln as *const () as usize));
+    v.push(("__p__fmode", __p__fmode as *const () as usize));
+    v.push(("setlocale", setlocale as *const () as usize));
+    v.push(("__p__commode", __p__commode as *const () as usize));
     v.push(("__p__wcmdln", __p__wcmdln as *const () as usize));
     v
 }
 
+extern "win64" fn __p__fmode() -> *mut i32 {
+    fmode_ptr()
+}
+extern "win64" fn __p__commode() -> *mut i32 {
+    commode_ptr()
+}
 extern "win64" fn __p__acmdln() -> *mut *const u8 {
     acmdln_ptr()
 }

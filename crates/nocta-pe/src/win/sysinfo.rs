@@ -418,11 +418,11 @@ unsafe extern "win64" fn GetFullPathNameW(name: *const u16, size: u32, buf: *mut
     let full = full_path(&n);
     let r = put_w(&full, buf, size);
     if !file_part.is_null() {
-        *file_part = std::ptr::null_mut();
+        crate::wow::put_ptr(file_part as *mut u8, 0);
         if r < size {
             let units: Vec<u16> = full.encode_utf16().collect();
             if let Some(i) = file_part_index(&units) {
-                *file_part = buf.add(i);
+                crate::wow::put_ptr(file_part as *mut u8, buf.add(i) as usize);
             }
         }
     }
@@ -436,10 +436,10 @@ unsafe extern "win64" fn GetFullPathNameA(name: *const u8, size: u32, buf: *mut 
     let full = full_path(&n);
     let r = put_a(&full, buf, size);
     if !file_part.is_null() {
-        *file_part = std::ptr::null_mut();
+        crate::wow::put_ptr(file_part as *mut u8, 0);
         if r < size {
             if let Some(i) = full.rfind('\\').filter(|&i| i + 1 < full.len()) {
-                *file_part = buf.add(i + 1);
+                crate::wow::put_ptr(file_part as *mut u8, buf.add(i + 1) as usize);
             }
         }
     }
@@ -532,11 +532,11 @@ unsafe extern "win64" fn SearchPathW(
     };
     let r = put_w(&found, buf, size);
     if !file_part.is_null() {
-        *file_part = std::ptr::null_mut();
+        crate::wow::put_ptr(file_part as *mut u8, 0);
         if r < size {
             let units: Vec<u16> = found.encode_utf16().collect();
             if let Some(i) = file_part_index(&units) {
-                *file_part = buf.add(i);
+                crate::wow::put_ptr(file_part as *mut u8, buf.add(i) as usize);
             }
         }
     }
@@ -560,10 +560,10 @@ unsafe extern "win64" fn SearchPathA(
     };
     let r = put_a(&found, buf, size);
     if !file_part.is_null() {
-        *file_part = std::ptr::null_mut();
+        crate::wow::put_ptr(file_part as *mut u8, 0);
         if r < size {
             if let Some(i) = found.rfind('\\') {
-                *file_part = buf.add(i + 1);
+                crate::wow::put_ptr(file_part as *mut u8, buf.add(i + 1) as usize);
             }
         }
     }
@@ -1033,7 +1033,7 @@ const GMEM_ZEROINIT: u32 = 0x40;
 static LOCKS: std::sync::Mutex<Option<std::collections::HashMap<usize, u32>>> = std::sync::Mutex::new(None);
 
 unsafe extern "win64" fn GlobalAlloc(flags: u32, size: usize) -> usize {
-    let p = if flags & GMEM_ZEROINIT != 0 { libc::calloc(1, size.max(1)) } else { libc::malloc(size.max(1)) };
+    let p = if flags & GMEM_ZEROINIT != 0 { super::heap::calloc(1, size.max(1)) } else { super::heap::malloc(size.max(1)) };
     if p.is_null() {
         teb::set_last_error(8); // ERROR_NOT_ENOUGH_MEMORY
     }
@@ -1042,7 +1042,7 @@ unsafe extern "win64" fn GlobalAlloc(flags: u32, size: usize) -> usize {
 unsafe extern "win64" fn GlobalFree(h: usize) -> usize {
     if h != 0 {
         LOCKS.lock().unwrap().get_or_insert_with(Default::default).remove(&h);
-        libc::free(h as *mut _);
+        super::heap::free(h as *mut u8);
     }
     0
 }
@@ -1078,11 +1078,11 @@ unsafe extern "win64" fn GlobalSize(h: usize) -> usize {
     if h == 0 {
         return 0;
     }
-    libc::malloc_usable_size(h as *mut _)
+    super::heap::size(h as *const u8)
 }
 unsafe extern "win64" fn GlobalReAlloc(h: usize, size: usize, flags: u32) -> usize {
-    let old = libc::malloc_usable_size(h as *mut _);
-    let n = libc::realloc(h as *mut _, size.max(1)) as *mut u8;
+    let old = super::heap::size(h as *const u8);
+    let n = super::heap::realloc(h as *mut u8, size.max(1));
     if n.is_null() {
         teb::set_last_error(8);
         return 0;
@@ -1388,7 +1388,7 @@ unsafe extern "win64" fn WritePrivateProfileStringA(sec: *const u8, key: *const 
 /// wsprintf schreibt höchstens 1024 Zeichen (inkl. NUL) und kennt keine Gleitkommazahlen.
 const WSPRINTF_MAX: usize = 1024;
 
-unsafe extern "win64" fn wvsprintfA(buf: *mut u8, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn wvsprintfA(buf: *mut u8, fmt: *const u8, va: *const u64) -> i32 {
     let out = super::printf::format(super::cstr_bytes(fmt), &mut super::printf::VaList(va), false);
     let n = out.len().min(WSPRINTF_MAX - 1);
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);
@@ -1396,7 +1396,7 @@ unsafe extern "win64" fn wvsprintfA(buf: *mut u8, fmt: *const u8, va: *const u64
     n as i32
 }
 /// Wide-Variante: `%s` meint Breitzeichen, `%S` schmale Zeichen (wie wprintf).
-unsafe extern "win64" fn wvsprintfW(buf: *mut u16, fmt: *const u16, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn wvsprintfW(buf: *mut u16, fmt: *const u16, va: *const u64) -> i32 {
     let narrow = str_w(fmt).unwrap_or_default().into_bytes();
     let out = super::printf::format(&narrow, &mut super::printf::VaList(va), true);
     let w: Vec<u16> = String::from_utf8_lossy(&out).encode_utf16().take(WSPRINTF_MAX - 1).collect();

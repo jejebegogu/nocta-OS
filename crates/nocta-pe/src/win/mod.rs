@@ -16,6 +16,7 @@ pub mod cxxeh;
 pub mod fs;
 pub mod gdi32;
 pub mod handles;
+pub mod heap;
 pub mod kernel32;
 pub mod msvcrt;
 pub mod ole32;

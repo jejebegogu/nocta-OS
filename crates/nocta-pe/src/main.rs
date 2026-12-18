@@ -1,4 +1,4 @@
-//! `nocta-run` – startet eine Windows-EXE (x86-64, PE32+).
+//! `nocta-run` – startet eine Windows-EXE (x86-64 PE32+ oder i386 PE32, D-030).
 //!
 //! Benutzung: `nocta-run [--strict] [--report] [--open] programm.exe [argumente…]`
 //!
@@ -8,6 +8,10 @@
 use nocta_pe::loader::{self, MissingPolicy};
 use nocta_pe::pe::PeFile;
 use std::process::ExitCode;
+
+/// 32-Bit-Programme brauchen Speicher unter 2 GiB (D-030); vorher der System-Allokator
+#[global_allocator]
+static ALLOC: nocta_pe::wow::Alloc = nocta_pe::wow::Alloc;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();

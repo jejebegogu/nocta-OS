@@ -395,8 +395,8 @@ unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, _sa: usize, _s
         teb::set_last_error(super::fs::errno_to_win_pub(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
         return FALSE;
     }
-    *r = handles::insert(Object::Fd { fd: fds[0], owned: true });
-    *w = handles::insert(Object::Fd { fd: fds[1], owned: true });
+    crate::wow::put_ptr(r as *mut u8, handles::insert(Object::Fd { fd: fds[0], owned: true }));
+    crate::wow::put_ptr(w as *mut u8, handles::insert(Object::Fd { fd: fds[1], owned: true }));
     TRUE
 }
 

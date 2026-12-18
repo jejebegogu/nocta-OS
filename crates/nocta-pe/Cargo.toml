@@ -11,6 +11,7 @@ smithay-client-toolkit = { version = "0.19", default-features = false, features 
 fontdue = "0.9"
 serde_json = "1"
 png = "0.17"
+dlmalloc = "0.2"
 
 [[bin]]
 name = "nocta-run"

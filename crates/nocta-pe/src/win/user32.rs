@@ -1816,7 +1816,7 @@ fn send_timeout(hwnd: usize, msg: u32, wp: usize, lp: isize, timeout_ms: u32, re
         Some(v) => {
             if !result.is_null() {
                 // SAFETY: DWORD_PTR-Ausgabe des Programms
-                unsafe { *result = v as usize };
+                unsafe { crate::wow::put_ptr(result as *mut u8, v as usize) };
             }
             1
         }

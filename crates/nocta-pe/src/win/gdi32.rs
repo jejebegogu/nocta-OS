@@ -867,7 +867,7 @@ unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, _usage: u
     let (ah, bottom_up) = (h.abs(), h > 0);
     let mem = Box::leak(vec![0u32; (w * ah) as usize].into_boxed_slice());
     if !bits.is_null() {
-        *bits = mem.as_mut_ptr() as usize;
+        crate::wow::put_ptr(bits as *mut u8, mem.as_mut_ptr() as usize);
     }
     gdi(|g| {
         let b = new_handle(g);

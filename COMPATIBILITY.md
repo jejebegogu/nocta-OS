@@ -17,7 +17,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Format | Status |
 |---|---|
 | PE32+ (x86-64) EXE | ✅ Konsolenprogramme mit kernel32/msvcrt |
-| PE32 (32 Bit) | ❌ nicht unterstützt (bewusst später; braucht 32-Bit-Umgebung) |
+| PE32 (32 Bit) | 🟡 Konsolenprogramme (W9 Stufe 1, D-030): laufen im CPU-Kompatibilitätsmodus desselben 64-Bit-Prozesses (Codesegment 0x23, TEB32 über FS/LDT, Speicher unter 2 GiB, Übergangs-Stubs je Funktion, Argumentlayout aus den Rust-Signaturen erzeugt). C-Laufzeit, Dateien, Umgebung, CRITICAL_SECTION, GetProcAddress, atexit geprüft (`wow32_console_program`). Noch nicht: Fenster/Dialoge, SEH, Threads, COM (KI-PE-014) |
 | DLLs aus dem Programmordner | ❌ geplant (W3) |
 | .NET-Programme | ❌ erfordert eigene CLR oder .NET-Runtime – Forschungsfrage |
 | GUI (user32/gdi32) | 🟡 eigene Fenster als Wayland-Fenster im Nocta-Compositor: Fensterklassen, Nachrichtenschleife, Maus, Tastatur, Zeitgeber, Zeichnen mit GDI (Flächen, Linien, Ellipsen, Text, Bitmaps). Eingebaute Steuerelemente BUTTON/EDIT/STATIC und MessageBox laufen; noch keine Listen, Menüs, Dialogressourcen (KI-PE-009) |
@@ -28,6 +28,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 |---|---|---|---|---|
 | `tests/pe/hello.c` | mingw-w64, nur kernel32 | ✅ | `cargo test -p nocta-pe` | 2026-12-17 |
 | `tests/pe/crt_hello.c` | mingw-w64 + msvcrt (argv, malloc, Exitcode) | ✅ | dito | 2026-12-17 |
+| `tests/pe/wow32.c` | i686-mingw-w64, **32 Bit** (argv, printf/scanf-Familie, malloc < 2 GiB, strtol/strtod, getenv, Dateien, CRITICAL_SECTION, GetProcAddress, atexit) | ✅ | `wow32_console_program` | 2026-12-18 |
 | `tests/pe/features.c` | printf, snprintf, TLS, CriticalSection, Virtual*, UTF-8/16, Heap, atexit | ✅ an Wunschadresse **und** reloziert | dito | 2026-12-17 |
 | `tests/pe/files.c` | Dateien, Verzeichnisse, Suche, Laufwerk C:, Groß-/Kleinschreibung, Umgebung, Modulpfad | ✅ | dito | 2026-12-17 |
 | `tests/pe/stdio.c` | fopen/fprintf/fgets/fread/fseek/ftell, Textmodus (CRLF), Anhängen, r+, rename/remove, Puffer bei Programmende | ✅ | dito | 2026-12-17 |

@@ -494,7 +494,7 @@ unsafe fn open_api(hkey: usize, sub: String, out: *mut usize, create: bool, disp
     }
     match open(hkey, &sub, create) {
         Ok((h, created)) => {
-            *out = h;
+            crate::wow::put_ptr(out as *mut u8, h);
             put(disp, if created { 1 } else { 2 }); // REG_CREATED_NEW_KEY / REG_OPENED_EXISTING_KEY
             ERROR_SUCCESS
         }

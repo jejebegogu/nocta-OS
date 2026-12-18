@@ -360,23 +360,23 @@ unsafe extern "win64" fn GetProcessHeap() -> usize {
     PROCESS_HEAP
 }
 unsafe extern "win64" fn HeapAlloc(_heap: usize, flags: u32, size: usize) -> *mut u8 {
-    let p = if flags & HEAP_ZERO_MEMORY != 0 { libc::calloc(1, size.max(1)) } else { libc::malloc(size.max(1)) };
+    let p = if flags & HEAP_ZERO_MEMORY != 0 { super::heap::calloc(1, size.max(1)) } else { super::heap::malloc(size.max(1)) };
     p as *mut u8
 }
 unsafe extern "win64" fn HeapFree(_heap: usize, _flags: u32, p: *mut u8) -> Bool {
-    libc::free(p as *mut _);
+    super::heap::free(p);
     TRUE
 }
 unsafe extern "win64" fn HeapReAlloc(_heap: usize, flags: u32, p: *mut u8, size: usize) -> *mut u8 {
-    let old = libc::malloc_usable_size(p as *mut _);
-    let n = libc::realloc(p as *mut _, size.max(1)) as *mut u8;
+    let old = super::heap::size(p);
+    let n = super::heap::realloc(p, size.max(1));
     if !n.is_null() && flags & HEAP_ZERO_MEMORY != 0 && size > old {
         std::ptr::write_bytes(n.add(old), 0, size - old);
     }
     n
 }
 unsafe extern "win64" fn HeapSize(_heap: usize, _flags: u32, p: *const u8) -> usize {
-    libc::malloc_usable_size(p as *mut _)
+    super::heap::size(p)
 }
 
 // ---- Synchronisation -------------------------------------------------------------------
@@ -394,8 +394,9 @@ pub(crate) unsafe fn new_recursive_mutex() -> *mut libc::pthread_mutex_t {
 }
 
 unsafe extern "win64" fn InitializeCriticalSection(cs: *mut usize) {
-    std::ptr::write_bytes(cs as *mut u8, 0, 40);
-    *cs = new_recursive_mutex() as usize;
+    // CRITICAL_SECTION: 40 Byte (x64) bzw. 24 Byte (32 Bit); im ersten Feld unser Mutex
+    std::ptr::write_bytes(cs as *mut u8, 0, if crate::wow::active() { 24 } else { 40 });
+    crate::wow::put_ptr(cs as *mut u8, new_recursive_mutex() as usize);
 }
 unsafe extern "win64" fn InitializeCriticalSectionAndSpinCount(cs: *mut usize, _spin: u32) -> Bool {
     InitializeCriticalSection(cs);
@@ -405,21 +406,24 @@ unsafe extern "win64" fn InitializeCriticalSectionEx(cs: *mut usize, _spin: u32,
     InitializeCriticalSection(cs);
     TRUE
 }
+unsafe fn cs_mutex(cs: *mut usize) -> *mut libc::pthread_mutex_t {
+    crate::wow::get_ptr(cs as *const u8) as *mut libc::pthread_mutex_t
+}
 unsafe extern "win64" fn EnterCriticalSection(cs: *mut usize) {
-    libc::pthread_mutex_lock(*cs as *mut libc::pthread_mutex_t);
+    libc::pthread_mutex_lock(cs_mutex(cs));
 }
 unsafe extern "win64" fn TryEnterCriticalSection(cs: *mut usize) -> Bool {
-    (libc::pthread_mutex_trylock(*cs as *mut libc::pthread_mutex_t) == 0) as Bool
+    (libc::pthread_mutex_trylock(cs_mutex(cs)) == 0) as Bool
 }
 unsafe extern "win64" fn LeaveCriticalSection(cs: *mut usize) {
-    libc::pthread_mutex_unlock(*cs as *mut libc::pthread_mutex_t);
+    libc::pthread_mutex_unlock(cs_mutex(cs));
 }
 unsafe extern "win64" fn DeleteCriticalSection(cs: *mut usize) {
-    let m = *cs as *mut libc::pthread_mutex_t;
+    let m = cs_mutex(cs);
     if !m.is_null() {
         libc::pthread_mutex_destroy(m);
         drop(Box::from_raw(m));
-        *cs = 0;
+        crate::wow::put_ptr(cs as *mut u8, 0);
     }
 }
 

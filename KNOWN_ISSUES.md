@@ -34,6 +34,14 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 läuft (Konsolenprogramme, Test
+  `wow32_console_program`). Noch nicht: Fenster/Dialoge (Strukturen mit Zeigern wie MSG, WNDCLASS,
+  CREATESTRUCT, NMHDR brauchen 32-Bit-Varianten, Stufe 2), SEH und Signale im 32-Bit-Code (FS zeigt im
+  Signalhandler auf TEB32, Stufe 3), CreateThread (scheitert ehrlich mit ERROR_NOT_SUPPORTED),
+  COM-Schnittstellen, Datenexporte außer denen der C-Laufzeit. Funktionen, deren Signatur nicht eindeutig
+  aus den Quellen hervorgeht, brechen beim Aufruf mit „Signatur unbekannt/mehrdeutig“ ab. Ausgabewerte
+  mit Zeigergröße sind in den bisher geprüften Funktionen umgestellt, andere können noch 8 statt 4 Byte
+  schreiben. Braucht im Kernel IA32_EMULATION und MODIFY_LDT_SYSCALL (Debian-Standardkernel: beides an).
 - **KI-PE-013** · Installer (W7): Stille NSIS-Installation/-Deinstallation und die klassische
   grafische NSIS-Oberfläche (Ordner-Seite, Installationsseite mit Fortschrittsbalken und
   Detail-Liste) laufen (Tests `nsis_installer_silent_install_and_uninstall`,
@@ -58,7 +66,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (`/usr/lib/binfmt.d/nocta-pe.conf`, braucht Ausführungsrecht) und Doppelklick über
   `nocta-run.desktop` (MIME-Typen für .exe; Konsolenprogramme bekommen ein Fenster von
   nocta-terminal, das sich wie unter Windows beim Programmende schließt). Der Dateimanager muss
-  die Zuordnung noch nutzen; keine Symbole aus der EXE; 32-Bit-EXEs bricht nocta-run mit Meldung ab.
+  die Zuordnung noch nutzen; keine Symbole aus der EXE; 32-Bit-EXEs: nur Konsolenprogramme (KI-PE-014).
   In der VM nachgewiesen (Lauf zu 6a7c487, `exe=ok`): `./hallo.exe eins` startet über binfmt,
   Ausgabe und Exitcode 42 stimmen. Doppelklick (Konsolenfenster) noch nicht in der VM geprüft.
 - **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;

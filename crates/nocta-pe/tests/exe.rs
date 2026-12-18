@@ -1357,3 +1357,38 @@ fn nsis_installer_gui_click_through() {
     // Keine Ausweichmeldungen: thread-übergreifendes SendMessage wird zugestellt, nicht gepostet
     assert!(!err.contains("anderen Threads"), "{err}");
 }
+
+/// W9 Stufe 1 (D-030): ein 32-Bit-Konsolenprogramm (PE32, i686-mingw) läuft im
+/// Kompatibilitätsmodus des 64-Bit-Prozesses – C-Laufzeit, Dateien, Umgebung, atexit.
+#[test]
+fn wow32_console_program() {
+    let Some(exe) = build_with("i686-w64-mingw32-gcc", "wow32.c", "wow32", &["-O2"]) else {
+        return;
+    };
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg("--strict")
+        .arg(&exe)
+        .arg("eins")
+        .env("NOCTA_WOW_TEST", "gesetzt")
+        .output()
+        .unwrap();
+    let (code, out, err) = (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    );
+    assert_eq!(code, 7, "stdout: {out}\nstderr: {err}");
+    for want in [
+        "argc=2 argv1=eins",
+        "malloc unter 2 GiB: ja",
+        "strtol: 123 rest=abc",
+        "getenv: gesetzt",
+        "cmdline enthaelt arg: ja",
+        "critical section ok",
+        "fgets: Datei 32 Bit",
+        "GetProcAddress: ok",
+        "atexit ok",
+    ] {
+        assert!(out.contains(want), "fehlt: {want}\nstdout: {out}\nstderr: {err}");
+    }
+}

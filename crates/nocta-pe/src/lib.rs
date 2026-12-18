@@ -19,3 +19,4 @@ pub mod pe;
 pub mod teb;
 pub mod unwind;
 pub mod win;
+pub mod wow;

@@ -127,7 +127,7 @@ pub fn make_pidl(path: &str) -> *mut u8 {
     let cb = 2 + 4 + w.len() * 2;
     // SAFETY: frischer Block passender Größe; wird per CoTaskMemFree/ILFree (free) freigegeben.
     unsafe {
-        let p = libc::malloc(cb + 2) as *mut u8;
+        let p = super::heap::malloc(cb + 2);
         if p.is_null() {
             return p;
         }
@@ -160,10 +160,10 @@ unsafe extern "win64" fn SHGetSpecialFolderLocation(_hwnd: usize, csidl: i32, ou
     if out.is_null() {
         return E_INVALIDARG;
     }
-    *out = std::ptr::null_mut();
+    crate::wow::put_ptr(out as *mut u8, 0);
     match folder(csidl as u32) {
         Some(p) => {
-            *out = make_pidl(&p);
+            crate::wow::put_ptr(out as *mut u8, make_pidl(&p) as usize);
             S_OK
         }
         None => E_INVALIDARG,
@@ -196,7 +196,7 @@ unsafe extern "win64" fn SHGetPathFromIDListA(pidl: *const u8, buf: *mut u8) -> 
     }
 }
 unsafe extern "win64" fn ILFree(p: *mut u8) {
-    libc::free(p as *mut _)
+    super::heap::free(p)
 }
 
 // ---- GUIDs, Befehlszeilen, Benachrichtigungen ----------------------------------------------
@@ -225,7 +225,7 @@ unsafe extern "win64" fn CommandLineToArgvW(cmd: *const u16, argc: *mut i32) -> 
     let wide: Vec<Vec<u16>> = args.iter().map(|a| a.encode_utf16().chain(std::iter::once(0)).collect()).collect();
     let head = (wide.len() + 1) * 8;
     let total = head + wide.iter().map(|w| w.len() * 2).sum::<usize>();
-    let block = libc::malloc(total) as *mut u8;
+    let block = super::heap::malloc(total);
     if block.is_null() {
         teb::set_last_error(8);
         return std::ptr::null_mut();
@@ -638,7 +638,7 @@ mod tests {
     fn pidl_roundtrip() {
         let p = make_pidl("C:\\Users\\x\\Desktop");
         assert_eq!(unsafe { pidl_path(p) }.as_deref(), Some("C:\\Users\\x\\Desktop"));
-        unsafe { libc::free(p as *mut _) };
+        unsafe { crate::win::heap::free(p) };
     }
 
     #[test]

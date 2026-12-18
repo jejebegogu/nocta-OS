@@ -54,6 +54,8 @@ pub struct LoadedImage {
     /// Unveränderte TLS-Vorlage (inkl. Nullbereich) für weitere Threads.
     pub tls_template: Vec<u8>,
     pub report: LoadReport,
+    /// 32-Bit-Programm (D-030)
+    pub is32: bool,
 }
 
 /// Wie mit fehlenden Importen umgegangen wird.
@@ -79,7 +81,14 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
             return Err(LoadError::Layout(format!("Sektion {} ragt über das Dateiende", s.name)));
         }
     }
+    if pe.is32 {
+        // Ab hier liegt aller neue Speicher unter 2 GiB (D-030)
+        crate::wow::activate();
+    }
     let base = mem::map_anywhere_or_at(pe.image_base as usize, size)?;
+    if pe.is32 {
+        crate::wow::set_image_base(base);
+    }
     let mut report = LoadReport { base, relocated: base as u64 != pe.image_base, ..Default::default() };
 
     unsafe {
@@ -141,6 +150,16 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                 ImportName::Ordinal(o) => (format!("#{o}"), None),
             };
             let full = format!("{}!{}", win::normalize_dll(&imp.dll), label);
+            // 32 Bit: Datenexporte als eigene Kopien, Funktionen über Sprungstellen
+            let addr = if pe.is32 {
+                match (crate::wow::data_import(&imp.dll, &label), addr) {
+                    (Some(d), _) => Some(d),
+                    (None, Some(a)) => Some(crate::wow::thunk_for(&imp.dll, &label, a) as usize),
+                    (None, None) => None,
+                }
+            } else {
+                addr
+            };
             let addr = match addr {
                 Some(a) => {
                     report.resolved.push(full);
@@ -151,10 +170,18 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                         return Err(LoadError::MissingDll(full));
                     }
                     report.missing.push(full);
-                    win::make_missing_stub(&imp.dll, &label)
+                    if pe.is32 {
+                        crate::wow::missing_thunk(&imp.dll, &label) as usize
+                    } else {
+                        win::make_missing_stub(&imp.dll, &label)
+                    }
                 }
             };
-            unsafe { ((base + e.iat_rva as usize) as *mut usize).write_unaligned(addr) };
+            if pe.is32 {
+                unsafe { ((base + e.iat_rva as usize) as *mut u32).write_unaligned(addr as u32) };
+            } else {
+                unsafe { ((base + e.iat_rva as usize) as *mut usize).write_unaligned(addr) };
+            }
         }
     }
 
@@ -188,11 +215,16 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                 // Das Callback-Array liegt im Image und wurde bereits reloziert: Einträge sind
                 // Laufzeitadressen. Die Verzeichnisfelder selbst stammen aus der Datei.
                 let mut va = tls.address_of_callbacks;
+                let step = if pe.is32 { 4 } else { 8 };
                 loop {
-                    if !in_image(va, 8) {
+                    if !in_image(va, step as usize) {
                         return Err(LoadError::Layout("TLS-Callback-Liste außerhalb des Images".into()));
                     }
-                    let cb = (to_rt(va) as *const u64).read_unaligned() as usize;
+                    let cb = if pe.is32 {
+                        (to_rt(va) as *const u32).read_unaligned() as usize
+                    } else {
+                        (to_rt(va) as *const u64).read_unaligned() as usize
+                    };
                     if cb == 0 {
                         break;
                     }
@@ -200,12 +232,17 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                         return Err(LoadError::Layout(format!("TLS-Callback 0x{cb:x} außerhalb des Images")));
                     }
                     tls_callbacks.push(cb);
-                    va += 8;
+                    va += step;
                 }
             }
         }
         tls_template = block.to_vec();
-        tls_array = new_tls_array(&tls_template);
+        if pe.is32 {
+            crate::wow::set_tls_template(tls_template.clone());
+            tls_array = 0;
+        } else {
+            tls_array = new_tls_array(&tls_template);
+        }
     }
 
     // Seitenschutz setzen und Buchführung
@@ -225,9 +262,10 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         mem::track(base + s.virtual_address as usize, len, mem::section_to_win(s.characteristics), mem::MEM_IMAGE, base);
     }
 
-    // Ausnahmetabelle (.pdata) für SEH/Abwicklung registrieren
+    // Ausnahmetabelle (.pdata) für SEH/Abwicklung registrieren (32 Bit: SEH über FS:[0], Stufe 3)
     let exc = pe.dir(crate::pe::DIR_EXCEPTION);
-    if exc.rva != 0 && exc.size >= 12 {
+    if pe.is32 {
+    } else if exc.rva != 0 && exc.size >= 12 {
         crate::unwind::register_image(crate::unwind::ImageTable {
             base,
             size,
@@ -238,7 +276,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
         crate::unwind::register_image(crate::unwind::ImageTable { base, size, pdata: 0, count: 0 });
     }
 
-    Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, tls_template, report })
+    Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, tls_template, report, is32: pe.is32 })
 }
 
 /// Legt ein TLS-Array (ThreadLocalStoragePointer) an, dessen Eintrag [0] auf eine frische Kopie der
@@ -294,8 +332,17 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     });
     teb::init_peb(img.base);
     teb::init_thread(img.tls_array)?;
-    win::seh::install();
     const DLL_PROCESS_ATTACH: u32 = 1;
+    if img.is32 {
+        // 32 Bit: TEB32/Stapel anlegen, TLS-Callbacks und Einsprung über call32
+        let t = crate::wow::thread();
+        for &cb in &img.tls_callbacks {
+            crate::wow::call32(cb as u32, &[img.base as u32, DLL_PROCESS_ATTACH, 0]);
+        }
+        let peb = (t.teb as *const u32).add(0x30 / 4).read();
+        return Ok(crate::wow::call32(img.entry as u32, &[peb]) as u32);
+    }
+    win::seh::install();
     for &cb in &img.tls_callbacks {
         let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
         f(img.base, DLL_PROCESS_ATTACH, 0);

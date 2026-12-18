@@ -272,7 +272,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
             }
             b'n' => {
                 if !suppress {
-                    store_int(args.next_u64() as usize, len, sc.count as i128);
+                    store_int(args.next_word() as usize, len, sc.count as i128);
                 }
             }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
@@ -292,7 +292,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 if !suppress {
                     let v = parse_int(&txt, b);
                     let len = if conv == b'p' { Len::Ll } else { len };
-                    store_int(args.next_u64() as usize, len, v);
+                    store_int(args.next_word() as usize, len, v);
                     assigned += 1;
                 }
             }
@@ -310,7 +310,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    let p = args.next_u64() as usize;
+                    let p = args.next_word() as usize;
                     match len {
                         Len::L | Len::Ll | Len::BigL => *(p as *mut f64) = v, // long double = double
                         _ => *(p as *mut f32) = v as f32,
@@ -328,7 +328,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_u64() as usize, len, &txt, true);
+                    store_str(args.next_word() as usize, len, &txt, true);
                     assigned += 1;
                 }
             }
@@ -340,7 +340,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_u64() as usize, len, &txt, false);
+                    store_str(args.next_word() as usize, len, &txt, false);
                     assigned += 1;
                 }
             }
@@ -378,7 +378,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_u64() as usize, len, &txt, true);
+                    store_str(args.next_word() as usize, len, &txt, true);
                     assigned += 1;
                 }
             }
@@ -415,15 +415,15 @@ unsafe fn store_str(p: usize, len: Len, txt: &[u8], terminate: bool) {
 
 // ---- Einstiegspunkte ------------------------------------------------------------------------
 
-unsafe extern "win64" fn vsscanf_impl(s: *const u8, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vsscanf_impl(s: *const u8, fmt: *const u8, va: *const u64) -> i32 {
     let b = super::cstr_bytes(s);
     let mut inp = StrInput::new(s, b.len());
     scan(super::cstr_bytes(fmt), &mut inp, &mut VaList(va))
 }
-unsafe extern "win64" fn vfscanf_impl(f: usize, fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vfscanf_impl(f: usize, fmt: *const u8, va: *const u64) -> i32 {
     scan(super::cstr_bytes(fmt), &mut FileInput(f), &mut VaList(va))
 }
-unsafe extern "win64" fn vscanf_impl(fmt: *const u8, va: *const u64) -> i32 {
+pub(crate) unsafe extern "win64" fn vscanf_impl(fmt: *const u8, va: *const u64) -> i32 {
     vfscanf_impl(super::msvcrt::std_file(0), fmt, va)
 }
 

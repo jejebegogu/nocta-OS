@@ -205,7 +205,7 @@ unsafe extern "win64" fn _register_onexit_function(t: *mut OnexitTable, f: usize
     let cap = if t.first.is_null() { 0 } else { t.end.offset_from(t.first) as usize };
     if len == cap {
         let new_cap = (cap * 2).max(8);
-        let p = libc::realloc(t.first as *mut _, new_cap * 8) as *mut usize;
+        let p = super::heap::realloc(t.first as *mut u8, new_cap * 8) as *mut usize;
         if p.is_null() {
             return -1;
         }
@@ -233,7 +233,7 @@ unsafe extern "win64" fn _execute_onexit_table(t: *mut OnexitTable) -> i32 {
                 std::mem::transmute::<usize, extern "win64" fn()>(*p)();
             }
         }
-        libc::free(first as *mut _);
+        super::heap::free(first as *mut u8);
     }
     0
 }

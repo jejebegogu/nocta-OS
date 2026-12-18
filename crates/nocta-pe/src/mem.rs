@@ -203,6 +203,10 @@ pub fn map_anywhere_or_at(preferred: usize, len: usize) -> std::io::Result<usize
                 libc::munmap(p, len); // alter Kernel ohne FIXED_NOREPLACE: woanders gelandet
             }
         }
+        if crate::wow::active() {
+            return crate::wow::low_map(len, libc::PROT_READ | libc::PROT_WRITE)
+                .ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOMEM));
+        }
         let p = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
         if p == libc::MAP_FAILED {
             return Err(std::io::Error::last_os_error());

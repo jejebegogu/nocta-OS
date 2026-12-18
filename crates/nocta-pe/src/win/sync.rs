@@ -509,6 +509,13 @@ fn create_thread(stack: usize, start: usize, param: usize, flags: u32, id_out: *
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
+    if crate::wow::active() {
+        // Threads in 32-Bit-Programmen kommen erst mit W9 Stufe 3 (KI-PE-014).
+        // Ehrlich scheitern statt die 32-Bit-Startfunktion im 64-Bit-Modus anzuspringen.
+        eprintln!("nocta-pe: CreateThread in 32-Bit-Programmen noch nicht unterstützt (KI-PE-014)");
+        teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+        return 0;
+    }
     let suspend = (flags & CREATE_SUSPENDED != 0) as u32;
     let h = new_object(Obj::Thread { done: false, code: STILL_ACTIVE, suspend, tid: 0 });
     // Windows-Standard: 1 MiB Stack; kleinere Wünsche aufrunden
@@ -607,6 +614,22 @@ extern "win64" fn _endthreadex(code: u32) -> ! {
 
 /// Holt (oder legt an) das Objekt hinter einem zeigergroßen, mit 0 initialisierten Feld.
 unsafe fn lazy<T>(word: *mut usize, make: impl FnOnce() -> T) -> &'static T {
+    if crate::wow::active() {
+        // 32-Bit-Programme: das Wort ist 4 Byte groß, unsere Objekte liegen unter 2 GiB
+        let a = &*(word as *const std::sync::atomic::AtomicU32);
+        let cur = a.load(Ordering::Acquire);
+        if cur != 0 {
+            return &*(cur as usize as *const T);
+        }
+        let fresh = Box::into_raw(Box::new(make())) as usize;
+        return match a.compare_exchange(0, fresh as u32, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => &*(fresh as *const T),
+            Err(other) => {
+                drop(Box::from_raw(fresh as *mut T));
+                &*(other as usize as *const T)
+            }
+        };
+    }
     let a = &*(word as *const AtomicUsize);
     let cur = a.load(Ordering::Acquire);
     if cur != 0 {
@@ -631,7 +654,7 @@ unsafe fn srw(l: *mut usize) -> *mut libc::pthread_rwlock_t {
 }
 
 unsafe extern "win64" fn InitializeSRWLock(l: *mut usize) {
-    *l = 0;
+    crate::wow::put_ptr(l as *mut u8, 0);
 }
 unsafe extern "win64" fn AcquireSRWLockExclusive(l: *mut usize) {
     libc::pthread_rwlock_wrlock(srw(l));
@@ -696,7 +719,7 @@ fn cv_sleep(c: &Cv, ms: u32, unlock: impl FnOnce(), relock: impl FnOnce()) -> Bo
 }
 
 unsafe extern "win64" fn InitializeConditionVariable(c: *mut usize) {
-    *c = 0;
+    crate::wow::put_ptr(c as *mut u8, 0);
 }
 unsafe extern "win64" fn WakeConditionVariable(c: *mut usize) {
     let c = cv(c);
@@ -709,7 +732,7 @@ unsafe extern "win64" fn WakeAllConditionVariable(c: *mut usize) {
     c.cond.notify_all();
 }
 unsafe extern "win64" fn SleepConditionVariableCS(c: *mut usize, cs: *mut usize, ms: u32) -> Bool {
-    let m = *cs as *mut libc::pthread_mutex_t;
+    let m = crate::wow::get_ptr(cs as *const u8) as *mut libc::pthread_mutex_t;
     cv_sleep(cv(c), ms, || unsafe { libc::pthread_mutex_unlock(m) }.ignore(), || unsafe { libc::pthread_mutex_lock(m) }.ignore())
 }
 unsafe extern "win64" fn SleepConditionVariableSRW(c: *mut usize, l: *mut usize, ms: u32, flags: u32) -> Bool {
