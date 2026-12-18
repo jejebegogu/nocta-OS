@@ -277,6 +277,32 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   CreateDIBSection (32 Bit), GetObjectA/W (Bitmaps), BitBlt/StretchBlt (SRCCOPY, PATCOPY, BLACKNESS,
   WHITENESS), StretchDIBits/SetDIBitsToDevice (24/32 Bit). Andere Rasteroperationen oder Formate
   werden mit Meldung abgelehnt, nicht still ignoriert.
+- **Für Delphi-/Inno-Setup-Programme (2026-12-18, Lauf mit echtem Inno Setup 6.4.3):**
+  Gebietsschema (kernel32): GetLocaleInfoA/W (Deutsch/Englisch, LOCALE_RETURN_NUMBER),
+  IsValidLocale, Get/SetThreadLocale, GetCPInfo, GetCPInfoExW, CompareStringA/W,
+  CompareStringOrdinal, LCMapStringW (Groß/klein), GetLocalTime, GetDateFormatW, EnumCalendarInfoW,
+  GetTimeZoneInformation (Regeln aus der Linux-Zeitzone), Get/SetThreadPreferredUILanguages,
+  GetUser/SystemPreferredUILanguages, Get/SetThreadUILanguage; System: VerSetConditionMask,
+  VerifyVersionInfoA/W, GetSystemInfo/GetNativeSystemInfo, GetDriveTypeA/W,
+  GetVolumeInformationW, FormatMessageA/W (Systemtexte häufiger Fehler, Einfügungen %1…%99),
+  HeapCreate/HeapDestroy, VirtualQueryEx (eigener Prozess), SuspendThread (Fehler),
+  SetDefaultDllDirectories, SetSearchPathMode, SetProcessDEPPolicy, Wow64Disable/Revert/Enable-
+  Wow64FsRedirection (keine Umleitung vorhanden), Atome (GlobalAddAtom/Find/Delete/GetAtomName
+  A/W, lokale Atome). user32: CharUpper/Lower(Buff)A/W, MsgWaitForMultipleObjects(Ex),
+  RegisterWindowMessageA/W, ExitWindowsEx (abgelehnt), SystemParametersInfoA/W (Arbeitsbereich,
+  NONCLIENTMETRICS, Schriften, Animations- und Mausschalter), EnumDisplayMonitors, MonitorFrom-
+  Window/Point/Rect, GetMonitorInfoA/W, Tastatur (GetKeyboardLayout(List/Name), LoadKeyboardLayout,
+  ActivateKeyboardLayout, MapVirtualKey(Ex), GetKeyNameText, GetKeyboardState, OEM↔Char).
+  gdi32: GetDeviceCaps, Paletten (Create/Select/RealizePalette, Get/SetPaletteEntries,
+  GetSystemPaletteEntries, GetNearestPaletteIndex), GetObjectA/W (Bitmap, Pinsel, Stift, Schrift,
+  Palette, in der Zeigerbreite des Programms), GetObjectType. oleaut32 (neu): SysAlloc/Free/ReAlloc-
+  String(Len), SysStringLen, VariantInit/Clear/Copy/ChangeType(Ex), SafeArrayCreate/Destroy/Copy/
+  AccessData/Lock/PtrOfIndex/Get-/PutElement/GetU-/GetLBound/GetDim. advapi32: OpenProcessToken,
+  OpenThreadToken (kein Thread-Token), GetTokenInformation (Benutzer, Gruppen, Erhöhung,
+  Integritätsstufe), CheckTokenMembership, LookupPrivilegeValueA/W, AdjustTokenPrivileges,
+  AllocateAndInitializeSid, FreeSid, EqualSid, IsValidSid, GetLengthSid, ConvertSidToStringSidA/W,
+  ConvertStringSecurityDescriptorToSecurityDescriptorW. Grenzen: KI-PE-015. Unit-Tests für
+  Datumsbild, Groß/klein, Zeitzonenregel, Versionsprüfung, FormatMessage, BSTR/VARIANT, SafeArray, Token.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

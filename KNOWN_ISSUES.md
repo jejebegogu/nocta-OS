@@ -34,6 +34,16 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
   (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
   mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
+  und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
+  Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
+  SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
+  Grundform geprüft; das Programm läuft immer als normaler Benutzer ohne Administratorrechte;
+  Tastenzuordnung nach US-Anordnung, GetKeyboardState kennt nur Umschalt/Strg/Alt; ein Bildschirm
+  (1920×1080 gemeldet); Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
+  meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Der echte Inno-Setup-Installer
+  (6.4.3) startet seinen Assistenten, bricht dort aber noch an fehlenden Funktionen ab (Symbole,
+  weitere user32/gdi32-Funktionen).
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in

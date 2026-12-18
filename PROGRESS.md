@@ -20,6 +20,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe: Grundlagen für Delphi-Programme und Inno Setup (mit Zustimmung des Auftraggebers
+  wurde der echte Inno-Setup-6.4.3-Installer, sha256 f3c42116…723b, in einer Wegwerf-Umgebung
+  gestartet). Neu: Gebietsschema/Zeitzone/UI-Sprachen, Versionsprüfung, Systeminfo,
+  FormatMessage, Atome, oleaut32 (BSTR/VARIANT/SafeArray), Token/SIDs/Rechte,
+  SystemParametersInfo, Monitore, Tastatur, GetDeviceCaps, Paletten, GetObject für alle
+  GDI-Objekte. Stand: Das Startprogramm läuft durch und startet den eigentlichen Assistenten
+  (setup.tmp, 32-Bit-Delphi-VCL); der bricht noch an fehlenden Funktionen ab (KI-PE-015).
+  Nachweis: Unit-Tests der neuen Module, beide Läufe der Suite 32/32.
 - nocta-pe W9: MSVC-Ausnahmen in 32 Bit. `_except_handler3` (Scope-Tabelle, Filter mit ebp des
   Rahmens, lokales Abwickeln der `__finally`-Blöcke) und C++ nach MSVC-x86-ABI: `__CxxFrameHandler3`
   bekommt FuncInfo in eax (die Sprungstelle legt eax im TEB32 ab), sucht try-Block und Catch-Typ,

@@ -19,13 +19,17 @@ pub mod gdi32;
 pub mod handles;
 pub mod heap;
 pub mod kernel32;
+pub mod keyboard;
 pub mod msvcrt;
+pub mod nls;
 pub mod ole32;
+pub mod oleaut32;
 pub mod paths;
 pub mod printf;
 pub mod process;
 pub mod rsrc;
 pub mod scanf;
+pub mod security;
 pub mod seh;
 pub mod seh32;
 pub mod shell32;
@@ -33,6 +37,8 @@ pub mod shelllink;
 pub mod stdio;
 pub mod sync;
 pub mod sysinfo;
+pub mod sysmisc;
+pub mod sysparams;
 pub mod ucrt;
 pub mod user32;
 pub mod wl;
@@ -73,6 +79,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(crtmisc::kernel32_exports());
             t.extend(rsrc::kernel32_exports());
             t.extend(sysinfo::exports());
+            t.extend(sysmisc::exports());
+            t.extend(nls::kernel32_exports());
             Some(t)
         }
         "ntdll" => {
@@ -96,15 +104,23 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(gdi32::user32_exports());
             t.extend(rsrc::user32_exports());
             t.extend(sysinfo::user32_exports());
+            t.extend(nls::user32_exports());
+            t.extend(sysparams::exports());
+            t.extend(keyboard::exports());
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),
         "comctl32" => Some(comctl32::exports()),
         "ole32" | "combase" => Some(ole32::exports()),
+        "oleaut32" => Some(oleaut32::exports()),
         "shell32" => Some(shell32::exports()),
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
-        "advapi32" | "api-ms-win-core-registry-l1-1-0" => Some(advapi32::exports()),
+        "advapi32" | "api-ms-win-core-registry-l1-1-0" => {
+            let mut t = advapi32::exports();
+            t.extend(security::exports());
+            Some(t)
+        }
         "vcruntime140" | "vcruntime140_1" => {
             let mut t = ucrt::vcruntime_exports();
             t.extend(seh32::x86_crt_exports());

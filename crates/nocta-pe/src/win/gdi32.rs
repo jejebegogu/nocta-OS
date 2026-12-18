@@ -14,9 +14,61 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Obj {
     Brush(Option<u32>),
-    Pen { width: i32, color: Option<u32> },
-    Font { px: f32, mono: bool, weight: i32 },
-    Bitmap { w: i32, h: i32, ptr: usize, bottom_up: bool },
+    Pen {
+        width: i32,
+        color: Option<u32>,
+    },
+    Font {
+        px: f32,
+        mono: bool,
+        weight: i32,
+    },
+    Bitmap {
+        w: i32,
+        h: i32,
+        ptr: usize,
+        bottom_up: bool,
+    },
+    /// Farbpalette; Einträge in PALETTES
+    Palette,
+}
+
+/// Paletteneinträge (PALETTEENTRY: rot, grün, blau, Flags) je Handle
+static PALETTES: Mutex<Option<HashMap<usize, Vec<[u8; 4]>>>> = Mutex::new(None);
+
+/// Die 20 festen Systemfarben (Einträge 0–9 und 246–255 der Systempalette)
+const STATIC_COLORS: [[u8; 4]; 20] = [
+    [0, 0, 0, 0],
+    [128, 0, 0, 0],
+    [0, 128, 0, 0],
+    [128, 128, 0, 0],
+    [0, 0, 128, 0],
+    [128, 0, 128, 0],
+    [0, 128, 128, 0],
+    [192, 192, 192, 0],
+    [192, 220, 192, 0],
+    [166, 202, 240, 0],
+    [255, 251, 240, 0],
+    [160, 160, 164, 0],
+    [128, 128, 128, 0],
+    [255, 0, 0, 0],
+    [0, 255, 0, 0],
+    [255, 255, 0, 0],
+    [0, 0, 255, 0],
+    [255, 0, 255, 0],
+    [0, 255, 255, 0],
+    [255, 255, 255, 0],
+];
+const DEFAULT_PALETTE: usize = 15;
+
+fn palettes<R>(f: impl FnOnce(&mut HashMap<usize, Vec<[u8; 4]>>) -> R) -> R {
+    let mut g = PALETTES.lock().unwrap();
+    let m = g.get_or_insert_with(|| {
+        let mut m = HashMap::new();
+        m.insert(STOCK_BASE + DEFAULT_PALETTE, STATIC_COLORS.to_vec());
+        m
+    });
+    f(m)
 }
 
 #[derive(Clone, Copy)]
@@ -82,6 +134,7 @@ fn gdi<R>(f: impl FnOnce(&mut Gdi) -> R) -> R {
         objs.insert(STOCK_BASE + 17, Obj::Font { px: 12.0, mono: false, weight: 400 }); // DEFAULT_GUI_FONT
         objs.insert(STOCK_BASE + DC_BRUSH, Obj::Brush(Some(0xFFFFFF)));
         objs.insert(STOCK_BASE + DC_PEN, Obj::Pen { width: 1, color: Some(0) });
+        objs.insert(STOCK_BASE + DEFAULT_PALETTE, Obj::Palette);
         Gdi { objs, dcs: HashMap::new(), next: 0x0090_0000 }
     });
     f(s)
@@ -418,6 +471,7 @@ extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
             Obj::Brush(_) => std::mem::replace(&mut dc.brush, h),
             Obj::Pen { .. } => std::mem::replace(&mut dc.pen, h),
             Obj::Font { .. } => std::mem::replace(&mut dc.font, h),
+            Obj::Palette => 0, // Paletten wählt nur SelectPalette
             Obj::Bitmap { .. } => {
                 if let Target::Bitmap(_) = dc.target {
                     dc.target = Target::Bitmap(h);
@@ -436,7 +490,96 @@ extern "win64" fn DeleteObject(h: usize) -> i32 {
     if (STOCK_BASE..STOCK_BASE + 0x100).contains(&h) {
         return 1; // Standardobjekte werden nie gelöscht
     }
-    gdi(|g| g.objs.remove(&h).is_some()) as i32
+    let r = gdi(|g| g.objs.remove(&h));
+    if r == Some(Obj::Palette) {
+        palettes(|m| m.remove(&h));
+    }
+    r.is_some() as i32
+}
+
+// ---- Paletten ------------------------------------------------------------------------------
+// Der Bildschirm hat 32 Bit Farbe (keine Palette): Paletten werden verwaltet, Farben aber nicht
+// über sie abgebildet. RealizePalette ordnet deshalb nichts zu (0), wie auf Echtfarbgeräten.
+
+unsafe extern "win64" fn CreatePalette(lp: *const u8) -> usize {
+    if lp.is_null() {
+        return 0;
+    }
+    let n = std::ptr::read_unaligned(lp.add(2) as *const u16) as usize;
+    let mut v = vec![[0u8; 4]; n];
+    std::ptr::copy_nonoverlapping(lp.add(4), v.as_mut_ptr() as *mut u8, 4 * n);
+    let h = gdi(|g| {
+        let h = new_handle(g);
+        g.objs.insert(h, Obj::Palette);
+        h
+    });
+    palettes(|m| m.insert(h, v));
+    h
+}
+
+thread_local! {
+    static DC_PALETTE: std::cell::RefCell<HashMap<usize, usize>> = std::cell::RefCell::new(HashMap::new());
+}
+
+extern "win64" fn SelectPalette(hdc: usize, hpal: usize, _background: i32) -> usize {
+    if gdi(|g| g.objs.get(&hpal).copied()) != Some(Obj::Palette) || !gdi(|g| g.dcs.contains_key(&hdc)) {
+        return 0;
+    }
+    DC_PALETTE.with(|m| m.borrow_mut().insert(hdc, hpal)).unwrap_or(STOCK_BASE + DEFAULT_PALETTE)
+}
+extern "win64" fn RealizePalette(_hdc: usize) -> u32 {
+    0
+}
+unsafe extern "win64" fn GetPaletteEntries(hpal: usize, start: u32, n: u32, out: *mut u8) -> u32 {
+    palettes(|m| {
+        let Some(v) = m.get(&hpal) else { return 0 };
+        if out.is_null() {
+            return v.len() as u32;
+        }
+        let s = (start as usize).min(v.len());
+        let k = (n as usize).min(v.len() - s);
+        std::ptr::copy_nonoverlapping(v[s..].as_ptr() as *const u8, out, 4 * k);
+        k as u32
+    })
+}
+unsafe extern "win64" fn SetPaletteEntries(hpal: usize, start: u32, n: u32, src: *const u8) -> u32 {
+    if hpal == STOCK_BASE + DEFAULT_PALETTE || src.is_null() {
+        return 0;
+    }
+    palettes(|m| {
+        let Some(v) = m.get_mut(&hpal) else { return 0 };
+        let s = (start as usize).min(v.len());
+        let k = (n as usize).min(v.len() - s);
+        std::ptr::copy_nonoverlapping(src, v[s..].as_mut_ptr() as *mut u8, 4 * k);
+        k as u32
+    })
+}
+/// Systempalette eines (gedachten) 256-Farben-Geräts: feste Farben vorn und hinten, dazwischen schwarz
+unsafe extern "win64" fn GetSystemPaletteEntries(_hdc: usize, start: u32, n: u32, out: *mut u8) -> u32 {
+    if out.is_null() {
+        return 256;
+    }
+    let mut k = 0;
+    for i in start..(start + n).min(256) {
+        let e = match i {
+            0..=9 => STATIC_COLORS[i as usize],
+            246..=255 => STATIC_COLORS[(i - 236) as usize],
+            _ => [0, 0, 0, 0],
+        };
+        std::ptr::copy_nonoverlapping(e.as_ptr(), out.add(4 * k), 4);
+        k += 1;
+    }
+    k as u32
+}
+extern "win64" fn GetNearestPaletteIndex(hpal: usize, c: u32) -> u32 {
+    let (r, g, b) = ((c & 0xFF) as i32, ((c >> 8) & 0xFF) as i32, ((c >> 16) & 0xFF) as i32);
+    palettes(|m| {
+        let Some(v) = m.get(&hpal) else { return u32::MAX };
+        v.iter()
+            .enumerate()
+            .min_by_key(|(_, e)| (e[0] as i32 - r).pow(2) + (e[1] as i32 - g).pow(2) + (e[2] as i32 - b).pow(2))
+            .map_or(u32::MAX, |(i, _)| i as u32)
+    })
 }
 extern "win64" fn SetDCBrushColor(hdc: usize, c: u32) -> u32 {
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.dc_brush, px(c)))))
@@ -977,22 +1120,88 @@ pub fn bitmap_from_dib(d: &[u8]) -> usize {
     })
 }
 
-/// BITMAP-Struktur (GetObject)
-unsafe extern "win64" fn GetObjectA(h: usize, size: i32, out: *mut u8) -> i32 {
+/// GetObject: BITMAP, LOGBRUSH, LOGPEN, LOGFONT, Palettengröße in der Zeigerbreite des Programms.
+/// Schriftnamen werden nicht gespeichert: LOGFONT meldet „Segoe UI“ bzw. „Consolas“ (fest).
+unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
+    let ps = crate::wow::ptr_size();
     let o = gdi(|g| g.objs.get(&h).copied());
+    let mut b: Vec<u8> = Vec::new();
     match o {
-        Some(Obj::Bitmap { w, h, ptr, .. }) if size >= 32 && !out.is_null() => {
-            std::ptr::write_bytes(out, 0, 32);
-            *(out.add(4) as *mut i32) = w;
-            *(out.add(8) as *mut i32) = h;
-            *(out.add(12) as *mut i32) = w * 4;
-            *(out.add(16) as *mut u16) = 1;
-            *(out.add(18) as *mut u16) = 32;
-            *(out.add(24) as *mut usize) = ptr;
-            32
+        Some(Obj::Bitmap { w, h, ptr, .. }) => {
+            // BITMAP: bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes, bmBitsPixel, bmBits
+            for v in [0, w, h, w * 4] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&32u16.to_le_bytes());
+            b.resize(b.len().next_multiple_of(ps), 0);
+            b.extend_from_slice(&ptr.to_le_bytes()[..ps]);
         }
-        Some(Obj::Bitmap { .. }) => 32,
-        _ => 0,
+        Some(Obj::Brush(c)) => {
+            // LOGBRUSH: lbStyle (BS_SOLID 0 / BS_NULL 1), lbColor, lbHatch (ULONG_PTR)
+            b.extend_from_slice(&(if c.is_some() { 0u32 } else { 1 }).to_le_bytes());
+            b.extend_from_slice(&colorref(c.unwrap_or(0)).to_le_bytes());
+            b.extend_from_slice(&vec![0u8; ps]);
+        }
+        Some(Obj::Pen { width, color }) => {
+            // LOGPEN: lopnStyle (PS_SOLID 0 / PS_NULL 5), lopnWidth (POINT), lopnColor
+            b.extend_from_slice(&(if color.is_some() { 0u32 } else { 5 }).to_le_bytes());
+            b.extend_from_slice(&width.to_le_bytes());
+            b.extend_from_slice(&0i32.to_le_bytes());
+            b.extend_from_slice(&colorref(color.unwrap_or(0)).to_le_bytes());
+        }
+        Some(Obj::Font { px, mono, weight }) => {
+            b.extend_from_slice(&(-(px.round() as i32)).to_le_bytes());
+            b.extend_from_slice(&[0u8; 12]);
+            b.extend_from_slice(&weight.to_le_bytes());
+            b.extend_from_slice(&[0, 0, 0, 1, 0, 0, 5, if mono { 1 } else { 0 }]);
+            let face = if mono { "Consolas" } else { "Segoe UI" };
+            if wide {
+                let mut w: Vec<u16> = face.encode_utf16().collect();
+                w.resize(32, 0);
+                w.iter().for_each(|c| b.extend_from_slice(&c.to_le_bytes()));
+            } else {
+                let mut a = face.as_bytes().to_vec();
+                a.resize(32, 0);
+                b.extend_from_slice(&a);
+            }
+        }
+        Some(Obj::Palette) => {
+            let n = palettes(|m| m.get(&h).map_or(0, |v| v.len())) as u16;
+            b.extend_from_slice(&n.to_le_bytes());
+        }
+        None => {
+            crate::teb::set_last_error(6);
+            return 0;
+        }
+    }
+    if out.is_null() {
+        return b.len() as i32;
+    }
+    let n = (size.max(0) as usize).min(b.len());
+    std::ptr::copy_nonoverlapping(b.as_ptr(), out, n);
+    n as i32
+}
+unsafe extern "win64" fn GetObjectA(h: usize, size: i32, out: *mut u8) -> i32 {
+    get_object(h, size, out, false)
+}
+unsafe extern "win64" fn GetObjectW(h: usize, size: i32, out: *mut u8) -> i32 {
+    get_object(h, size, out, true)
+}
+extern "win64" fn GetObjectType(h: usize) -> u32 {
+    match gdi(|g| g.objs.get(&h).copied()) {
+        Some(Obj::Pen { .. }) => 1,
+        Some(Obj::Brush(_)) => 2,
+        Some(Obj::Palette) => 5,
+        Some(Obj::Font { .. }) => 6,
+        Some(Obj::Bitmap { .. }) => 7,
+        None => {
+            if gdi(|g| g.dcs.contains_key(&h)) {
+                3 // OBJ_DC
+            } else {
+                0
+            }
+        }
     }
 }
 
@@ -1121,11 +1330,61 @@ unsafe extern "win64" fn SetDIBitsToDevice(
     StretchDIBits(hdc, dx, dy, w as i32, h as i32, sx, sy, w as i32, h as i32, bits, bmi, usage, SRCCOPY)
 }
 
+/// GetDeviceCaps: Werte eines Bildschirm-Gerätekontexts (96 dpi, 32 Bit Farbe, Größe wie
+/// GetSystemMetrics). Drucker-Kontexte gibt es nicht.
+extern "win64" fn GetDeviceCaps(_hdc: usize, index: i32) -> i32 {
+    let (w, h) = (1920, 1080);
+    match index {
+        0 => 0x0400,        // DRIVERVERSION
+        2 => 1,             // TECHNOLOGY: DT_RASDISPLAY
+        4 => w * 254 / 960, // HORZSIZE (mm bei 96 dpi)
+        6 => h * 254 / 960, // VERTSIZE
+        8 | 118 => w,       // HORZRES, DESKTOPHORZRES
+        10 | 117 => h,      // VERTRES, DESKTOPVERTRES
+        12 => 32,           // BITSPIXEL
+        14 => 1,            // PLANES
+        16 => -1,           // NUMBRUSHES
+        18 => -1,           // NUMPENS
+        20 => 0,            // NUMMARKERS
+        22 => -1,           // NUMFONTS
+        24 => -1,           // NUMCOLORS (mehr als 8 Bit)
+        26 => 0,            // PDEVICESIZE
+        28 => 0,            // CURVECAPS
+        30 => 0,            // LINECAPS
+        32 => 0,            // POLYGONALCAPS
+        34 => 0x7807,       // TEXTCAPS
+        36 => 0,            // CLIPCAPS
+        38 => 0x7E99,       // RASTERCAPS (BITBLT, DI_BITMAP, STRETCHBLT …)
+        40 | 42 => 36,      // ASPECTX, ASPECTY
+        44 => 51,           // ASPECTXY
+        88 | 90 => 96,      // LOGPIXELSX, LOGPIXELSY
+        104 => 0,           // SIZEPALETTE
+        106 => 0,           // NUMRESERVED
+        108 => 24,          // COLORRES
+        110..=115 => 0,     // PHYSICALWIDTH … SCALINGFACTORY (nur Drucker)
+        116 => 60,          // VREFRESH
+        119 => 1,           // BLTALIGNMENT
+        120 => 0,           // SHADEBLENDCAPS
+        121 => 0,           // COLORMGMTCAPS
+        _ => 0,
+    }
+}
+
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        GetDeviceCaps,
+        GetObjectW,
+        GetObjectType,
+        CreatePalette,
+        SelectPalette,
+        RealizePalette,
+        GetPaletteEntries,
+        SetPaletteEntries,
+        GetSystemPaletteEntries,
+        GetNearestPaletteIndex,
         CreateCompatibleDC,
         DeleteDC,
         SaveDC,
@@ -1167,8 +1426,6 @@ pub fn exports() -> ExportTable {
         StretchDIBits,
         SetDIBitsToDevice,
     ];
-    let a = v.iter().find(|(n, _)| *n == "GetObjectA").unwrap().1;
-    v.push(("GetObjectW", a));
     let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32A").unwrap().1;
     v.push(("GetTextExtentPointA", a));
     let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32W").unwrap().1;

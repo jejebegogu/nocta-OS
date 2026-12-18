@@ -191,7 +191,7 @@ pub(crate) fn own_process_object() -> usize {
 
 // ---- Warten --------------------------------------------------------------------------------
 
-fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
+pub(crate) fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
     if hs.is_empty() || hs.len() > MAXIMUM_WAIT_OBJECTS as usize {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return WAIT_FAILED;

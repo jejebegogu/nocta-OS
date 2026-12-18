@@ -1,0 +1,897 @@
+//! Gebietsschema-Funktionen (NLS) von kernel32 und Groß-/Kleinschreibung von user32.
+//!
+//! Quelle: Microsoft-Dokumentation zu GetLocaleInfoW, CompareStringW, LCMapStringW,
+//! GetDateFormatW, GetCPInfo(Ex), EnumCalendarInfoW, CharUpperW/CharLowerBuffW.
+//! Gebietsschemata mit eigenen Daten: Deutsch (Deutschland) und Englisch (USA); alle anderen
+//! LCIDs bekommen die englischen Werte (KI-PE-008). Die Codepage ist immer UTF-8 (65001).
+
+#![allow(non_snake_case)]
+
+use super::fs::{put_w, str_w};
+use super::kernel32::{Bool, FALSE, TRUE};
+use crate::teb;
+use std::cell::Cell;
+
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const ERROR_INVALID_FLAGS: u32 = 1004;
+
+const LOCALE_USER_DEFAULT: u32 = 0x0400;
+const LOCALE_SYSTEM_DEFAULT: u32 = 0x0800;
+const LOCALE_INVARIANT: u32 = 0x007F;
+const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
+const LOCALE_RETURN_NUMBER: u32 = 0x2000_0000;
+const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
+
+thread_local! {
+    static THREAD_LOCALE: Cell<u32> = const { Cell::new(0) };
+}
+
+/// LCID auflösen: Standardwerte → LCID der Sitzung
+fn resolve(lcid: u32) -> u32 {
+    match lcid {
+        0 | LOCALE_USER_DEFAULT | LOCALE_SYSTEM_DEFAULT => super::sysinfo::lang_id() as u32,
+        l => l & 0xFFFF,
+    }
+}
+
+fn german(lcid: u32) -> bool {
+    resolve(lcid) & 0x3FF == 0x07
+}
+
+const MONTHS_EN: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS_DE: [&str; 12] =
+    ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const DAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DAYS_DE: [&str; 7] = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+
+fn month_abbr(de: bool, i: usize) -> String {
+    if de {
+        ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"][i].into()
+    } else {
+        MONTHS_EN[i][..3].into()
+    }
+}
+fn day_abbr(de: bool, i: usize) -> String {
+    if de {
+        ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][i].into()
+    } else {
+        DAYS_EN[i][..3].into()
+    }
+}
+
+/// Wert eines LCTYPE (ohne Flags) oder None, wenn unbekannt
+fn locale_value(lcid: u32, t: u32) -> Option<String> {
+    let de = german(lcid);
+    let id = resolve(lcid);
+    let s = |en: &str, d: &str| Some(if de { d } else { en }.to_string());
+    match t {
+        0x01 => Some(format!("{id:04x}")),                                                   // LOCALE_ILANGUAGE
+        0x02 => s("English (United States)", "Deutsch (Deutschland)"),                       // LOCALE_SLANGUAGE
+        0x03 => s("ENU", "DEU"),                                                             // LOCALE_SABBREVLANGNAME
+        0x04 => s("English", "Deutsch"),                                                     // LOCALE_SNATIVELANGNAME
+        0x05 => s("1", "49"),                                                                // LOCALE_ICOUNTRY
+        0x06 => s("United States", "Germany"),                                               // LOCALE_SCOUNTRY
+        0x07 => s("USA", "DEU"),                                                             // LOCALE_SABBREVCTRYNAME
+        0x08 => s("United States", "Deutschland"),                                           // LOCALE_SNATIVECTRYNAME
+        0x09 => s("0409", "0407"),                                                           // LOCALE_IDEFAULTLANGUAGE
+        0x0A => s("1", "49"),                                                                // LOCALE_IDEFAULTCOUNTRY
+        0x0B => Some("65001".into()),                                                        // LOCALE_IDEFAULTCODEPAGE (OEM)
+        0x0C => s(",", ";"),                                                                 // LOCALE_SLIST
+        0x0D => s("1", "0"),                                                                 // LOCALE_IMEASURE (0 = metrisch)
+        0x0E => s(".", ","),                                                                 // LOCALE_SDECIMAL
+        0x0F => s(",", "."),                                                                 // LOCALE_STHOUSAND
+        0x10 => Some("3;0".into()),                                                          // LOCALE_SGROUPING
+        0x11 => Some("2".into()),                                                            // LOCALE_IDIGITS
+        0x12 => Some("1".into()),                                                            // LOCALE_ILZERO
+        0x13 => Some("0123456789".into()),                                                   // LOCALE_SNATIVEDIGITS
+        0x14 => s("$", "€"),                                                                 // LOCALE_SCURRENCY
+        0x15 => s("USD", "EUR"),                                                             // LOCALE_SINTLSYMBOL
+        0x16 => s(".", ","),                                                                 // LOCALE_SMONDECIMALSEP
+        0x17 => s(",", "."),                                                                 // LOCALE_SMONTHOUSANDSEP
+        0x18 => Some("3;0".into()),                                                          // LOCALE_SMONGROUPING
+        0x19 => Some("2".into()),                                                            // LOCALE_ICURRDIGITS
+        0x1A => Some("2".into()),                                                            // LOCALE_IINTLCURRDIGITS
+        0x1B => s("0", "3"),                                                                 // LOCALE_ICURRENCY
+        0x1C => s("0", "8"),                                                                 // LOCALE_INEGCURR
+        0x1D => s("/", "."),                                                                 // LOCALE_SDATE
+        0x1E => Some(":".into()),                                                            // LOCALE_STIME
+        0x1F => s("M/d/yyyy", "dd.MM.yyyy"),                                                 // LOCALE_SSHORTDATE
+        0x20 => s("dddd, MMMM d, yyyy", "dddd, d. MMMM yyyy"),                               // LOCALE_SLONGDATE
+        0x21 => s("0", "1"),                                                                 // LOCALE_IDATE
+        0x22 => s("0", "1"),                                                                 // LOCALE_ILDATE
+        0x23 => s("0", "1"),                                                                 // LOCALE_ITIME (1 = 24 h)
+        0x24 => Some("1".into()),                                                            // LOCALE_ICENTURY
+        0x25 => s("0", "1"),                                                                 // LOCALE_ITLZERO
+        0x26 => s("0", "1"),                                                                 // LOCALE_IDAYLZERO
+        0x27 => s("0", "1"),                                                                 // LOCALE_IMONLZERO
+        0x28 => s("AM", ""),                                                                 // LOCALE_S1159
+        0x29 => s("PM", ""),                                                                 // LOCALE_S2359
+        0x2A..=0x30 => Some(if de { DAYS_DE } else { DAYS_EN }[(t - 0x2A) as usize].into()), // SDAYNAME1..7
+        0x31..=0x37 => Some(day_abbr(de, (t - 0x31) as usize)),                              // SABBREVDAYNAME1..7
+        0x38..=0x43 => Some(if de { MONTHS_DE } else { MONTHS_EN }[(t - 0x38) as usize].into()), // SMONTHNAME1..12
+        0x44..=0x4F => Some(month_abbr(de, (t - 0x44) as usize)),                            // SABBREVMONTHNAME1..12
+        0x50 => Some(String::new()),                                                         // LOCALE_SPOSITIVESIGN
+        0x51 => Some("-".into()),                                                            // LOCALE_SNEGATIVESIGN
+        0x52 => Some("3".into()),                                                            // LOCALE_IPOSSIGNPOSN
+        0x53 => Some("0".into()),                                                            // LOCALE_INEGSIGNPOSN
+        0x54 => s("0", "1"),                                                                 // LOCALE_IPOSSYMPRECEDES
+        0x55 => s("0", "1"),                                                                 // LOCALE_IPOSSEPBYSPACE
+        0x56 => s("1", "0"),                                                                 // LOCALE_INEGSYMPRECEDES
+        0x57 => s("0", "1"),                                                                 // LOCALE_INEGSEPBYSPACE
+        0x58 => Some(String::new()),                                                         // LOCALE_FONTSIGNATURE (nicht belegt)
+        0x59 => s("en", "de"),                                                               // LOCALE_SISO639LANGNAME
+        0x5A => s("US", "DE"),                                                               // LOCALE_SISO3166CTRYNAME
+        0x5C => s("en-US", "de-DE"),                                                         // LOCALE_SNAME
+        0x1001 => s("English", "German"),                                                    // LOCALE_SENGLANGUAGE
+        0x1002 => s("United States", "Germany"),                                             // LOCALE_SENGCOUNTRY
+        0x1003 => s("h:mm:ss tt", "HH:mm:ss"),                                               // LOCALE_STIMEFORMAT
+        0x1004 => Some("65001".into()),                                                      // LOCALE_IDEFAULTANSICODEPAGE
+        0x1005 => s("1", "0"),                                                               // LOCALE_ITIMEMARKPOSN
+        0x1007 => s("MMMM, yyyy", "MMMM yyyy"),                                              // LOCALE_SYEARMONTH
+        0x1009 => Some("1".into()),                                                          // LOCALE_ICALENDARTYPE (gregorianisch)
+        0x100B => Some("0".into()),                                                          // LOCALE_IOPTIONALCALENDAR
+        0x100C => s("6", "0"),                                                               // LOCALE_IFIRSTDAYOFWEEK (0 = Montag)
+        0x100D => s("0", "2"),                                                               // LOCALE_IFIRSTWEEKOFYEAR
+        0x1014 => Some("0".into()),                                                          // LOCALE_IDIGITSUBSTITUTION
+        0x1016 => s("US Dollar", "Euro"),                                                    // LOCALE_SENGCURRNAME
+        0x1017 => s("US Dollar", "Euro"),                                                    // LOCALE_SNATIVECURRNAME
+        0x100F | 0x1010 => s("", ""),                                                        // SPOSINFINITY/SNEGINFINITY ältere Werte
+        _ => None,
+    }
+}
+
+unsafe extern "win64" fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: *mut u16, cap: i32) -> i32 {
+    let t = lctype & !(LOCALE_NOUSEROVERRIDE | LOCALE_RETURN_NUMBER | LOCALE_USE_CP_ACP);
+    let Some(v) = locale_value(lcid, t) else {
+        teb::set_last_error(ERROR_INVALID_FLAGS);
+        return 0;
+    };
+    if lctype & LOCALE_RETURN_NUMBER != 0 {
+        // Zahl als DWORD in den Puffer (Größe in WCHARs: 2)
+        let Ok(n) = u32::from_str_radix(&v, if t == 0x01 { 16 } else { 10 }) else {
+            teb::set_last_error(ERROR_INVALID_FLAGS);
+            return 0;
+        };
+        if cap == 0 {
+            return 2;
+        }
+        if cap < 2 || buf.is_null() {
+            teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        std::ptr::write_unaligned(buf as *mut u32, n);
+        return 2;
+    }
+    let need = v.encode_utf16().count() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    put_w(&v, buf, cap as u32);
+    need
+}
+
+unsafe extern "win64" fn GetLocaleInfoA(lcid: u32, lctype: u32, buf: *mut u8, cap: i32) -> i32 {
+    let t = lctype & !(LOCALE_NOUSEROVERRIDE | LOCALE_RETURN_NUMBER | LOCALE_USE_CP_ACP);
+    let Some(v) = locale_value(lcid, t) else {
+        teb::set_last_error(ERROR_INVALID_FLAGS);
+        return 0;
+    };
+    let need = v.len() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    super::fs::put_a(&v, buf, cap as u32);
+    need
+}
+
+extern "win64" fn IsValidLocale(lcid: u32, _flags: u32) -> Bool {
+    // Gültig sind die Sprachen, für die nocta-pe eine LANGID kennt (sysinfo::lang_id)
+    let l = resolve(lcid);
+    if l == LOCALE_INVARIANT
+        || matches!(
+            l,
+            0x0407
+                | 0x0807
+                | 0x0C07
+                | 0x0409
+                | 0x0809
+                | 0x040C
+                | 0x0C0A
+                | 0x0410
+                | 0x0413
+                | 0x0415
+                | 0x0416
+                | 0x0816
+                | 0x0419
+                | 0x041F
+                | 0x0411
+                | 0x0404
+                | 0x0804
+        )
+    {
+        TRUE
+    } else {
+        FALSE
+    }
+}
+
+extern "win64" fn GetThreadLocale() -> u32 {
+    let l = THREAD_LOCALE.with(|c| c.get());
+    if l == 0 {
+        super::sysinfo::lang_id() as u32
+    } else {
+        l
+    }
+}
+extern "win64" fn SetThreadLocale(lcid: u32) -> Bool {
+    if IsValidLocale(lcid, 0) == FALSE {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    THREAD_LOCALE.with(|c| c.set(resolve(lcid)));
+    TRUE
+}
+
+// ---- Codepages ---------------------------------------------------------------------------
+
+fn max_char_size(cp: u32) -> Option<u32> {
+    match cp {
+        0 | 1 | 2 | 3 | 65001 => Some(4), // CP_ACP/OEMCP/MACCP/THREAD_ACP = UTF-8
+        20127 | 1252 | 28591 => Some(1),
+        1200 | 1201 => Some(2),
+        _ => None,
+    }
+}
+
+/// CPINFO {MaxCharSize, DefaultChar[2], LeadByte[12]} – 20 Byte, ohne Zeiger
+unsafe extern "win64" fn GetCPInfo(cp: u32, info: *mut u8) -> Bool {
+    let Some(m) = max_char_size(cp) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    if info.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    std::ptr::write_bytes(info, 0, 20);
+    std::ptr::write_unaligned(info as *mut u32, m);
+    *info.add(4) = b'?';
+    TRUE
+}
+
+/// CPINFOEXW: CPINFO, UnicodeDefaultChar, CodePage, CodePageName[260]
+unsafe extern "win64" fn GetCPInfoExW(cp: u32, _flags: u32, info: *mut u8) -> Bool {
+    if GetCPInfo(cp, info) == FALSE {
+        return FALSE;
+    }
+    let real = if cp <= 3 { 65001 } else { cp };
+    *(info.add(20) as *mut u16) = b'?' as u16;
+    std::ptr::write_unaligned(info.add(24) as *mut u32, real);
+    let name = match real {
+        65001 => "65001 (UTF-8)",
+        20127 => "20127 (US-ASCII)",
+        1252 => "1252  (ANSI - Latin I)",
+        28591 => "28591 (ISO 8859-1 Latin I)",
+        1200 => "1200  (Unicode)",
+        _ => "1201  (Unicode - Big-Endian)",
+    };
+    put_w(name, info.add(28) as *mut u16, 260);
+    TRUE
+}
+
+// ---- Vergleichen und Umwandeln -------------------------------------------------------------
+
+/// UTF-16-Text mit Länge (-1 = bis NUL)
+unsafe fn wtext(p: *const u16, n: i32) -> Option<Vec<u16>> {
+    if p.is_null() {
+        return None;
+    }
+    let len = if n < 0 { super::wstr_len(p) } else { n as usize };
+    Some(std::slice::from_raw_parts(p, len).to_vec())
+}
+
+const NORM_IGNORECASE: u32 = 0x1;
+const LINGUISTIC_IGNORECASE: u32 = 0x10;
+const NORM_IGNORENONSPACE: u32 = 0x2;
+const NORM_IGNORESYMBOLS: u32 = 0x4;
+const SORT_STRINGSORT: u32 = 0x1000;
+
+fn fold(s: &str, flags: u32) -> String {
+    let mut t: String =
+        if flags & NORM_IGNORESYMBOLS != 0 { s.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect() } else { s.into() };
+    if flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0 {
+        t = t.to_lowercase();
+    }
+    t
+}
+
+unsafe extern "win64" fn CompareStringW(_lcid: u32, flags: u32, a: *const u16, na: i32, b: *const u16, nb: i32) -> i32 {
+    let (Some(a), Some(b)) = (wtext(a, na), wtext(b, nb)) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let _ = (NORM_IGNORENONSPACE, SORT_STRINGSORT); // akzeptiert, Vergleich bleibt ohne Akzentfaltung
+    let (a, b) = (String::from_utf16_lossy(&a), String::from_utf16_lossy(&b));
+    let ignore = flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0;
+    let r = super::sysinfo::lstrcmp_str(&fold(&a, flags & !NORM_IGNORECASE), &fold(&b, flags & !NORM_IGNORECASE), ignore);
+    r + 2 // CSTR_LESS_THAN 1, CSTR_EQUAL 2, CSTR_GREATER_THAN 3
+}
+
+unsafe extern "win64" fn CompareStringA(lcid: u32, flags: u32, a: *const u8, na: i32, b: *const u8, nb: i32) -> i32 {
+    if a.is_null() || b.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let get = |p: *const u8, n: i32| -> Vec<u16> {
+        let s = if n < 0 { super::cstr_bytes(p) } else { std::slice::from_raw_parts(p, n as usize) };
+        String::from_utf8_lossy(s).encode_utf16().collect()
+    };
+    let (wa, wb) = (get(a, na), get(b, nb));
+    CompareStringW(lcid, flags, wa.as_ptr(), wa.len() as i32, wb.as_ptr(), wb.len() as i32)
+}
+
+const LCMAP_LOWERCASE: u32 = 0x100;
+const LCMAP_UPPERCASE: u32 = 0x200;
+
+unsafe extern "win64" fn LCMapStringW(_lcid: u32, flags: u32, src: *const u16, n: i32, dst: *mut u16, cap: i32) -> i32 {
+    let Some(s) = wtext(src, n) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let mut out: Vec<u16> = if flags & LCMAP_LOWERCASE != 0 {
+        s.iter().map(|&c| lower_unit(c)).collect()
+    } else if flags & LCMAP_UPPERCASE != 0 {
+        s.iter().map(|&c| upper_unit(c)).collect()
+    } else if flags & !0x0F00_0000 == 0 || flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0 {
+        s.clone()
+    } else {
+        // LCMAP_SORTKEY, Hiragana/Katakana, Breite usw. sind nicht umgesetzt
+        teb::set_last_error(ERROR_INVALID_FLAGS);
+        return 0;
+    };
+    if n < 0 {
+        out.push(0);
+    }
+    if cap == 0 {
+        return out.len() as i32;
+    }
+    if (cap as usize) < out.len() || dst.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    std::ptr::copy(out.as_ptr(), dst, out.len());
+    out.len() as i32
+}
+
+/// Einzelnes UTF-16-Zeichen umwandeln, wenn das Ergebnis wieder ein Zeichen ist (wie Windows:
+/// keine Längenänderung, Ersatzzeichen bleiben unverändert)
+fn map_unit(c: u16, up: bool) -> u16 {
+    let Some(ch) = char::from_u32(c as u32) else { return c };
+    let mut it: Vec<char> = if up { ch.to_uppercase().collect() } else { ch.to_lowercase().collect() };
+    if it.len() == 1 && (it[0] as u32) < 0x10000 {
+        it.pop().unwrap() as u32 as u16
+    } else {
+        c
+    }
+}
+fn lower_unit(c: u16) -> u16 {
+    map_unit(c, false)
+}
+fn upper_unit(c: u16) -> u16 {
+    map_unit(c, true)
+}
+
+// user32: CharUpperW/CharLowerW (Zeiger oder einzelnes Zeichen im unteren Wort), *BuffW
+unsafe fn char_case_w(p: usize, up: bool) -> usize {
+    if p >> 16 == 0 {
+        return map_unit(p as u16, up) as usize;
+    }
+    let s = p as *mut u16;
+    let mut i = 0;
+    while *s.add(i) != 0 {
+        *s.add(i) = map_unit(*s.add(i), up);
+        i += 1;
+    }
+    p
+}
+unsafe extern "win64" fn CharUpperW(p: usize) -> usize {
+    char_case_w(p, true)
+}
+unsafe extern "win64" fn CharLowerW(p: usize) -> usize {
+    char_case_w(p, false)
+}
+unsafe extern "win64" fn CharUpperBuffW(p: *mut u16, n: u32) -> u32 {
+    for i in 0..n as usize {
+        *p.add(i) = upper_unit(*p.add(i));
+    }
+    n
+}
+unsafe extern "win64" fn CharLowerBuffW(p: *mut u16, n: u32) -> u32 {
+    for i in 0..n as usize {
+        *p.add(i) = lower_unit(*p.add(i));
+    }
+    n
+}
+unsafe fn char_case_a(p: usize, up: bool) -> usize {
+    let conv = |b: u8| if up { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() };
+    if p >> 16 == 0 {
+        return conv(p as u8) as usize;
+    }
+    let s = p as *mut u8;
+    let mut i = 0;
+    while *s.add(i) != 0 {
+        *s.add(i) = conv(*s.add(i));
+        i += 1;
+    }
+    p
+}
+unsafe extern "win64" fn CharUpperA(p: usize) -> usize {
+    char_case_a(p, true)
+}
+unsafe extern "win64" fn CharLowerA(p: usize) -> usize {
+    char_case_a(p, false)
+}
+
+// ---- Datum und Uhrzeit ---------------------------------------------------------------------
+
+/// SYSTEMTIME: 8 WORDs (Jahr, Monat, Wochentag, Tag, Stunde, Minute, Sekunde, Millisekunde)
+#[derive(Clone, Copy)]
+struct SysTime([u16; 8]);
+
+fn local_now() -> SysTime {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: Ausgabestrukturen auf dem Stack
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts);
+        libc::localtime_r(&ts.tv_sec, &mut tm);
+    }
+    SysTime([
+        (tm.tm_year + 1900) as u16,
+        (tm.tm_mon + 1) as u16,
+        tm.tm_wday as u16,
+        tm.tm_mday as u16,
+        tm.tm_hour as u16,
+        tm.tm_min as u16,
+        tm.tm_sec as u16,
+        (ts.tv_nsec / 1_000_000) as u16,
+    ])
+}
+
+unsafe extern "win64" fn GetLocalTime(out: *mut u16) {
+    let t = local_now();
+    std::ptr::copy_nonoverlapping(t.0.as_ptr(), out, 8);
+}
+
+/// Wochentag (0 = Sonntag) nach Sakamoto
+fn weekday(y: i32, m: i32, d: i32) -> usize {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if m < 3 { y - 1 } else { y };
+    ((y + y / 4 - y / 100 + y / 400 + T[(m - 1) as usize] + d).rem_euclid(7)) as usize
+}
+
+/// Datumsbild (d, dd, ddd, dddd, M…MMMM, y, yy, yyyy, g/gg, 'Text') anwenden
+fn format_date(lcid: u32, pic: &str, t: SysTime) -> Option<String> {
+    let de = german(lcid);
+    let (y, m, d) = (t.0[0] as i32, t.0[1] as i32, t.0[3] as i32);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let wd = weekday(y, m, d); // 0 = Sonntag
+    let wd_mon = (wd + 6) % 7; // 0 = Montag (Tabellen oben)
+    let chars: Vec<char> = pic.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\'' {
+                    if chars.get(i + 1) == Some(&'\'') {
+                        out.push('\'');
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                out.push(chars[i]);
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        let mut n = 1;
+        while i + n < chars.len() && chars[i + n] == c {
+            n += 1;
+        }
+        match c {
+            'd' => {
+                out += &match n {
+                    1 => d.to_string(),
+                    2 => format!("{d:02}"),
+                    3 => day_abbr(de, wd_mon),
+                    _ => (if de { DAYS_DE } else { DAYS_EN })[wd_mon].to_string(),
+                }
+            }
+            'M' => {
+                out += &match n {
+                    1 => m.to_string(),
+                    2 => format!("{m:02}"),
+                    3 => month_abbr(de, (m - 1) as usize),
+                    _ => (if de { MONTHS_DE } else { MONTHS_EN })[(m - 1) as usize].to_string(),
+                }
+            }
+            'y' => {
+                out += &match n {
+                    1 => (y % 100).to_string(),
+                    2 => format!("{:02}", y % 100),
+                    _ => y.to_string(),
+                }
+            }
+            'g' => out += if de { "n. Chr." } else { "A.D." },
+            _ => (0..n).for_each(|_| out.push(c)),
+        }
+        i += n;
+    }
+    Some(out)
+}
+
+const DATE_SHORTDATE: u32 = 1;
+const DATE_LONGDATE: u32 = 2;
+const DATE_YEARMONTH: u32 = 8;
+
+unsafe extern "win64" fn GetDateFormatW(lcid: u32, flags: u32, st: *const u16, pic: *const u16, buf: *mut u16, cap: i32) -> i32 {
+    let t = if st.is_null() {
+        local_now()
+    } else {
+        let mut v = [0u16; 8];
+        std::ptr::copy_nonoverlapping(st, v.as_mut_ptr(), 8);
+        SysTime(v)
+    };
+    let picture = match str_w(pic) {
+        Some(p) => p,
+        None => {
+            let ty = if flags & DATE_LONGDATE != 0 {
+                0x20
+            } else if flags & DATE_YEARMONTH != 0 {
+                0x1007
+            } else {
+                let _ = DATE_SHORTDATE;
+                0x1F
+            };
+            locale_value(lcid, ty).unwrap_or_default()
+        }
+    };
+    let Some(s) = format_date(lcid, &picture, t) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let need = s.encode_utf16().count() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    put_w(&s, buf, cap as u32);
+    need
+}
+
+/// EnumCalendarInfoW: nur der gregorianische Kalender; Rückruf bekommt den Wert als Text
+unsafe extern "win64" fn EnumCalendarInfoW(proc_: usize, lcid: u32, calendar: u32, caltype: u32) -> Bool {
+    const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
+    if proc_ == 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if calendar != 1 && calendar != ENUM_ALL_CALENDARS {
+        return TRUE; // andere Kalender gibt es hier nicht: nichts aufzuzählen
+    }
+    let de = german(lcid);
+    let value = match caltype & 0xFFFF {
+        0x04 => Some(if de { "n. Chr." } else { "A.D." }.to_string()), // CAL_SERASTRING
+        0x05 => locale_value(lcid, 0x1F),                              // CAL_SSHORTDATE
+        0x06 => locale_value(lcid, 0x20),                              // CAL_SLONGDATE
+        0x2F => locale_value(lcid, 0x1007),                            // CAL_SYEARMONTH
+        _ => None,
+    };
+    if let Some(v) = value {
+        let w: Vec<u16> = v.encode_utf16().chain([0]).collect();
+        // Text muss für 32-Bit-Programme unter 2 GiB liegen
+        let p = super::heap::malloc(w.len() * 2) as *mut u16;
+        std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+        crate::wow::call_app(proc_, &[p as usize]);
+        super::heap::free(p as *mut u8);
+    }
+    TRUE
+}
+
+/// CompareStringOrdinal: Vergleich der UTF-16-Werte (mit ignore: nach Großschreibung je Zeichen)
+unsafe extern "win64" fn CompareStringOrdinal(a: *const u16, na: i32, b: *const u16, nb: i32, ignore: Bool) -> i32 {
+    let (Some(a), Some(b)) = (wtext(a, na), wtext(b, nb)) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let m = |v: Vec<u16>| -> Vec<u16> {
+        if ignore != 0 {
+            v.into_iter().map(upper_unit).collect()
+        } else {
+            v
+        }
+    };
+    match m(a).cmp(&m(b)) {
+        std::cmp::Ordering::Less => 1,
+        std::cmp::Ordering::Equal => 2,
+        std::cmp::Ordering::Greater => 3,
+    }
+}
+
+// ---- Zeitzone ------------------------------------------------------------------------------
+
+/// Versatz zu UTC in Minuten (positiv östlich) und Sommerzeit-Kennung zu einem Zeitpunkt
+fn local_info(t: i64) -> (i32, bool, String) {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: Ausgabestruktur auf dem Stack
+    unsafe { libc::localtime_r(&t, &mut tm) };
+    let name = if tm.tm_zone.is_null() {
+        String::new()
+    } else {
+        // SAFETY: tm_zone zeigt auf einen statischen C-Text der libc
+        unsafe { std::ffi::CStr::from_ptr(tm.tm_zone) }.to_string_lossy().into_owned()
+    };
+    ((tm.tm_gmtoff / 60) as i32, tm.tm_isdst > 0, name)
+}
+
+/// Erster Zeitpunkt in (lo, hi], an dem sich die Sommerzeit-Kennung ändert (Minutengenau)
+fn transition(mut lo: i64, mut hi: i64) -> i64 {
+    let start = local_info(lo).1;
+    while hi - lo > 60 {
+        let mid = lo + (hi - lo) / 2;
+        if local_info(mid).1 == start {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
+/// Übergang als SYSTEMTIME in Windows-Regelform: Monat, Wochentag, n-tes Vorkommen (5 = letztes),
+/// lokale Uhrzeit vor der Umstellung
+fn rule_time(t: i64, offset_before: i32) -> [u16; 8] {
+    let local = t + offset_before as i64 * 60;
+    let days = local.div_euclid(86400);
+    let secs = local.rem_euclid(86400);
+    // Kalenderdatum aus Tagen seit 1970 (Algorithmus nach H. Hinnant, civil_from_days)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let wd = (days + 4).rem_euclid(7); // 1970-01-01 war Donnerstag
+    let mdays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize] + if m == 2 { 1 } else { 0 };
+    let week = if d + 7 > mdays { 5 } else { (d - 1) / 7 + 1 };
+    [0, m as u16, wd as u16, week as u16, (secs / 3600) as u16, (secs / 60 % 60) as u16, 0, 0]
+}
+
+/// TIME_ZONE_INFORMATION (172 Byte) aus der Linux-Zeitzone des laufenden Jahres
+unsafe fn fill_tz(out: *mut u8) -> u32 {
+    std::ptr::write_bytes(out, 0, 172);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let year_start = now - now.rem_euclid(365 * 86400);
+    let (off_now, dst_now, _) = local_info(now);
+    // Übergänge im Jahr ab Jahresanfang suchen
+    let a = year_start;
+    let b = a + 366 * 86400;
+    let first = transition(a, b);
+    let has_dst = first < b && local_info(first).1 != local_info(a).1;
+    let (std_off, dst_off, std_name, dst_name, std_rule, dst_rule) = if has_dst {
+        let second = transition(first, b);
+        let (o1, d1, n1) = local_info(first);
+        let (o0, _, n0) = local_info(a);
+        let (to_dst, to_std) = if d1 { (first, second) } else { (second, first) };
+        let (std_o, dst_o, sn, dn) = if d1 { (o0, o1, n0, n1) } else { (o1, o0, n1, n0) };
+        (std_o, dst_o, sn, dn, rule_time(to_std, dst_o), rule_time(to_dst, std_o))
+    } else {
+        let (o, _, n) = local_info(now);
+        (o, o, n.clone(), n, [0u16; 8], [0u16; 8])
+    };
+    std::ptr::write_unaligned(out as *mut i32, -std_off); // Bias = UTC − lokal
+    put_w(&std_name, out.add(4) as *mut u16, 32);
+    std::ptr::copy_nonoverlapping(std_rule.as_ptr() as *const u8, out.add(68), 16);
+    std::ptr::write_unaligned(out.add(84) as *mut i32, 0); // StandardBias
+    put_w(&dst_name, out.add(88) as *mut u16, 32);
+    std::ptr::copy_nonoverlapping(dst_rule.as_ptr() as *const u8, out.add(152), 16);
+    std::ptr::write_unaligned(out.add(168) as *mut i32, -(dst_off - std_off)); // DaylightBias
+    let _ = off_now;
+    if !has_dst {
+        0 // TIME_ZONE_ID_UNKNOWN
+    } else if dst_now {
+        2 // TIME_ZONE_ID_DAYLIGHT
+    } else {
+        1 // TIME_ZONE_ID_STANDARD
+    }
+}
+
+unsafe extern "win64" fn GetTimeZoneInformation(out: *mut u8) -> u32 {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return u32::MAX;
+    }
+    fill_tz(out)
+}
+
+// ---- Sprachen der Oberfläche (MUI) ---------------------------------------------------------
+
+const MUI_LANGUAGE_ID: u32 = 0x4;
+const MUI_LANGUAGE_NAME: u32 = 0x8;
+
+thread_local! {
+    static UI_LANGS: std::cell::RefCell<Option<Vec<u16>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn ui_lang() -> u16 {
+    super::sysinfo::lang_id()
+}
+
+/// Mehrfachtext (durch NUL getrennt, doppelt NUL am Ende) der bevorzugten Sprachen
+fn ui_lang_multi(flags: u32) -> (Vec<u16>, u32) {
+    let id = ui_lang() as u32;
+    let s = if flags & MUI_LANGUAGE_ID != 0 { format!("{id:04X}") } else { locale_value(id, 0x5C).unwrap_or_else(|| "en-US".into()) };
+    let mut w: Vec<u16> = s.encode_utf16().collect();
+    w.extend([0, 0]);
+    (w, 1)
+}
+
+unsafe fn put_multi(w: &[u16], count: u32, num: *mut u32, buf: *mut u16, len: *mut u32) -> Bool {
+    if len.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if !num.is_null() {
+        *num = count;
+    }
+    if buf.is_null() || *len == 0 {
+        *len = w.len() as u32;
+        return TRUE;
+    }
+    if (*len as usize) < w.len() {
+        *len = w.len() as u32;
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(w.as_ptr(), buf, w.len());
+    *len = w.len() as u32;
+    TRUE
+}
+
+unsafe extern "win64" fn GetThreadPreferredUILanguages(flags: u32, num: *mut u32, buf: *mut u16, len: *mut u32) -> Bool {
+    let own = UI_LANGS.with(|l| l.borrow().clone());
+    let (w, n) = match own {
+        Some(w) if flags & MUI_LANGUAGE_ID == 0 => {
+            let n = w.split(|&c| c == 0).filter(|s| !s.is_empty()).count() as u32;
+            (w, n)
+        }
+        _ => ui_lang_multi(flags),
+    };
+    put_multi(&w, n, num, buf, len)
+}
+unsafe extern "win64" fn GetUserPreferredUILanguages(flags: u32, num: *mut u32, buf: *mut u16, len: *mut u32) -> Bool {
+    let (w, n) = ui_lang_multi(flags);
+    put_multi(&w, n, num, buf, len)
+}
+unsafe extern "win64" fn GetSystemPreferredUILanguages(flags: u32, num: *mut u32, buf: *mut u16, len: *mut u32) -> Bool {
+    GetUserPreferredUILanguages(flags, num, buf, len)
+}
+/// Eigene Sprachliste des Threads (nur Namensform; NULL setzt zurück)
+unsafe extern "win64" fn SetThreadPreferredUILanguages(flags: u32, langs: *const u16, num: *mut u32) -> Bool {
+    let list = if langs.is_null() || flags & MUI_LANGUAGE_NAME == 0 {
+        None
+    } else {
+        let mut v = Vec::new();
+        let mut p = langs;
+        loop {
+            let n = super::wstr_len(p);
+            if n == 0 {
+                break;
+            }
+            v.extend_from_slice(std::slice::from_raw_parts(p, n + 1));
+            p = p.add(n + 1);
+        }
+        v.push(0);
+        Some(v)
+    };
+    if !num.is_null() {
+        *num = list.as_ref().map_or(0, |v| v.split(|&c| c == 0).filter(|s| !s.is_empty()).count() as u32);
+    }
+    UI_LANGS.with(|l| *l.borrow_mut() = list);
+    TRUE
+}
+extern "win64" fn GetThreadUILanguage() -> u16 {
+    ui_lang()
+}
+extern "win64" fn SetThreadUILanguage(l: u16) -> u16 {
+    if l == 0 {
+        ui_lang()
+    } else {
+        l
+    }
+}
+
+pub fn kernel32_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        GetLocaleInfoW,
+        GetLocaleInfoA,
+        IsValidLocale,
+        GetThreadLocale,
+        SetThreadLocale,
+        GetCPInfo,
+        GetCPInfoExW,
+        CompareStringW,
+        CompareStringA,
+        LCMapStringW,
+        GetLocalTime,
+        GetDateFormatW,
+        EnumCalendarInfoW,
+        GetThreadPreferredUILanguages,
+        CompareStringOrdinal,
+        GetTimeZoneInformation,
+        GetUserPreferredUILanguages,
+        GetSystemPreferredUILanguages,
+        SetThreadPreferredUILanguages,
+        GetThreadUILanguage,
+        SetThreadUILanguage,
+    ]
+}
+
+pub fn user32_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![CharUpperW, CharLowerW, CharUpperBuffW, CharLowerBuffW, CharUpperA, CharLowerA]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn datumsbild() {
+        let t = SysTime([2026, 12, 5, 18, 0, 0, 0, 0]);
+        assert_eq!(format_date(0x0407, "dddd, d. MMMM yyyy", t).unwrap(), "Freitag, 18. Dezember 2026");
+        assert_eq!(format_date(0x0409, "M/d/yy 'um' ddd", t).unwrap(), "12/18/26 um Fri");
+    }
+
+    #[test]
+    fn zeitzone_regel() {
+        // 2026-03-29 01:00 UTC (Umstellung in Mitteleuropa), lokale Zeit vorher UTC+1 → 02:00,
+        // letzter Sonntag im März
+        let r = rule_time(1_774_746_000, 60);
+        assert_eq!(&r[1..6], &[3, 0, 5, 2, 0]);
+    }
+
+    #[test]
+    fn gross_klein() {
+        assert_eq!(upper_unit('ä' as u16), 'Ä' as u16);
+        assert_eq!(upper_unit('ß' as u16), 'ß' as u16); // „SS“ wäre länger: bleibt
+        assert_eq!(lower_unit('Z' as u16), 'z' as u16);
+    }
+}

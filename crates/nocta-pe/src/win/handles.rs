@@ -11,6 +11,8 @@ pub enum Object {
     Find,
     /// Synchronisationsobjekt (Thread, Event, Mutex, Semaphore); Zustand in `sync.rs`.
     Sync,
+    /// Zugriffstoken (OpenProcessToken); Inhalt in `security.rs`.
+    Token,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -62,7 +64,7 @@ pub fn close(h: usize) -> bool {
             }
             true
         }
-        Some(Object::Find) => true,
+        Some(Object::Find) | Some(Object::Token) => true,
         Some(Object::Sync) => {
             super::sync::forget(h);
             true

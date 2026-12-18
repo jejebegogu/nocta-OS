@@ -1570,8 +1570,17 @@ fn connection_lost(e: &str) -> ! {
 }
 
 fn wait_for_message() {
+    wait_for_message_for(None)
+}
+
+/// Auf Nachrichten warten, höchstens `limit` lang (None = bis zur nächsten Nachricht/Zeitgeber)
+fn wait_for_message_for(limit: Option<Duration>) {
     let me = tid();
-    let timeout = ui(|u| u.timers.iter().filter(|t| t.tid == me).map(|t| t.next.saturating_duration_since(Instant::now())).min());
+    let timers = ui(|u| u.timers.iter().filter(|t| t.tid == me).map(|t| t.next.saturating_duration_since(Instant::now())).min());
+    let timeout = match (timers, limit) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
     // Wartezeit ohne Sperre: Wayland-Verbindung lesen (pump hält die Sperre nicht beim poll)
     let has_wl = ui(|u| u.wl.is_some());
     if has_wl {
@@ -1661,6 +1670,56 @@ unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max:
 unsafe extern "win64" fn PeekMessageW(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
     PeekMessageA(out, hwnd, min, max, flags)
 }
+/// MsgWaitForMultipleObjects(Ex): wartet auf Objekte oder auf eine Nachricht in der Warteschlange
+/// des Threads. Rückgabe WAIT_OBJECT_0 + n, wenn eine Nachricht vorliegt. Die Wake-Maske wird
+/// nicht nach Nachrichtenart unterschieden: jede Nachricht weckt.
+unsafe fn msg_wait(n: u32, hs: *const usize, all: bool, ms: u32) -> u32 {
+    const WAIT_TIMEOUT: u32 = 0x102;
+    let v: Vec<usize> = (0..n as usize).map(|i| crate::wow::get_ptr((hs as *const u8).add(i * crate::wow::ptr_size()))).collect();
+    let deadline = (ms != u32::MAX).then(|| Instant::now() + Duration::from_millis(ms as u64));
+    loop {
+        if !v.is_empty() {
+            let r = super::sync::wait(&v, all, 0);
+            if r != WAIT_TIMEOUT {
+                return r;
+            }
+        }
+        dispatch_sent();
+        if try_get(0, 0, 0, false).is_some() {
+            return n;
+        }
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        if left == Some(Duration::ZERO) {
+            return WAIT_TIMEOUT;
+        }
+        // Objekte werden nicht über den Wecker der Warteschlange gemeldet: in kurzen Abständen prüfen
+        let step = Duration::from_millis(if v.is_empty() { 1000 } else { 10 });
+        wait_for_message_for(Some(left.map_or(step, |l| l.min(step))));
+    }
+}
+unsafe extern "win64" fn MsgWaitForMultipleObjects(n: u32, hs: *const usize, all: i32, ms: u32, _mask: u32) -> u32 {
+    msg_wait(n, hs, all != 0, ms)
+}
+unsafe extern "win64" fn MsgWaitForMultipleObjectsEx(n: u32, hs: *const usize, ms: u32, _mask: u32, flags: u32) -> u32 {
+    const MWMO_WAITALL: u32 = 1;
+    msg_wait(n, hs, flags & MWMO_WAITALL != 0, ms)
+}
+
+/// ExitWindowsEx: Abmelden/Neustart der Linux-Sitzung durch ein Windows-Programm ist nicht
+/// vorgesehen – Fehler wie bei fehlendem SE_SHUTDOWN_NAME-Recht.
+extern "win64" fn ExitWindowsEx(flags: u32, _reason: u32) -> i32 {
+    eprintln!("nocta-pe: Programm wollte Windows abmelden/neu starten (ExitWindowsEx {flags:#x}) – abgelehnt.");
+    crate::teb::set_last_error(1314); // ERROR_PRIVILEGE_NOT_HELD
+    0
+}
+
+unsafe extern "win64" fn RegisterWindowMessageW(s: usize) -> u32 {
+    super::sysmisc::register_message(s, true)
+}
+unsafe extern "win64" fn RegisterWindowMessageA(s: usize) -> u32 {
+    super::sysmisc::register_message(s, false)
+}
+
 extern "win64" fn WaitMessage() -> i32 {
     dispatch_sent();
     if try_get(0, 0, 0, false).is_none() {
@@ -2277,6 +2336,15 @@ extern "win64" fn KillTimer(hwnd: usize, id: usize) -> i32 {
 
 // ---- System -----------------------------------------------------------------------------------
 
+/// Bildschirmgröße für Windows-Programme (wie SM_CXSCREEN/SM_CYSCREEN)
+pub(crate) fn screen_size() -> (i32, i32) {
+    (GetSystemMetrics(0), GetSystemMetrics(1))
+}
+/// Breite der Bildlaufleisten
+pub(crate) fn scroll_size() -> i32 {
+    scroll::SB_SIZE
+}
+
 extern "win64" fn GetSystemMetrics(i: i32) -> i32 {
     match i {
         0 => 1920, // SM_CXSCREEN (Wayland verrät Programmen die Ausgabegröße nicht direkt)
@@ -2388,6 +2456,10 @@ extern "win64" fn GetKeyState(vk: i32) -> i16 {
         0
     }
 }
+/// GetKeyState für andere Module (Tastaturzustand)
+pub(crate) fn vk_state(vk: i32) -> i16 {
+    GetKeyState(vk)
+}
 extern "win64" fn GetAsyncKeyState(vk: i32) -> i16 {
     GetKeyState(vk)
 }
@@ -2431,6 +2503,11 @@ pub fn exports() -> ExportTable {
         PeekMessageA,
         PeekMessageW,
         WaitMessage,
+        MsgWaitForMultipleObjects,
+        RegisterWindowMessageW,
+        RegisterWindowMessageA,
+        MsgWaitForMultipleObjectsEx,
+        ExitWindowsEx,
         TranslateMessage,
         DispatchMessageA,
         DispatchMessageW,

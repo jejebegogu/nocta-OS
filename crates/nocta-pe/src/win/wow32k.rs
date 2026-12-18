@@ -40,7 +40,7 @@ unsafe extern "win64" fn GetStartupInfo32(si: *mut u8) {
 }
 
 /// MEMORY_BASIC_INFORMATION (x86, 28 Byte): ohne PartitionId
-unsafe extern "win64" fn VirtualQuery32(addr: usize, info: *mut u8, len: usize) -> usize {
+pub(crate) unsafe extern "win64" fn VirtualQuery32(addr: usize, info: *mut u8, len: usize) -> usize {
     if info.is_null() || len < 28 {
         crate::teb::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
         return 0;

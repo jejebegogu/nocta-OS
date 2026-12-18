@@ -1,0 +1,819 @@
+//! oleaut32: BSTR, VARIANT und SAFEARRAY (Automatisierungs-Datentypen).
+//!
+//! Quelle: Microsoft-Dokumentation zu SysAllocStringLen, VariantInit/Clear/Copy/ChangeType,
+//! SafeArrayCreate/…/PtrOfIndex und den Strukturen VARIANT und SAFEARRAY.
+//! Zeigergrößen folgen dem Programm (32-Bit: VARIANT 16 Byte, 64-Bit: 24 Byte; D-030).
+//! Speicher kommt aus dem C-Heap (in 32-Bit-Programmen unter 2 GiB).
+
+#![allow(non_snake_case)]
+
+use super::heap;
+use crate::wow;
+
+type HResult = u32;
+const S_OK: HResult = 0;
+const E_INVALIDARG: HResult = 0x8007_0057;
+const E_OUTOFMEMORY: HResult = 0x8007_000E;
+const DISP_E_BADVARTYPE: HResult = 0x8002_0008;
+const DISP_E_TYPEMISMATCH: HResult = 0x8002_0005;
+const DISP_E_OVERFLOW: HResult = 0x8002_000A;
+const DISP_E_BADINDEX: HResult = 0x8002_000B;
+const DISP_E_ARRAYISLOCKED: HResult = 0x8002_000D;
+
+const VT_EMPTY: u16 = 0;
+const VT_NULL: u16 = 1;
+const VT_I2: u16 = 2;
+const VT_I4: u16 = 3;
+const VT_R4: u16 = 4;
+const VT_R8: u16 = 5;
+const VT_CY: u16 = 6;
+const VT_DATE: u16 = 7;
+const VT_BSTR: u16 = 8;
+const VT_DISPATCH: u16 = 9;
+const VT_ERROR: u16 = 10;
+const VT_BOOL: u16 = 11;
+const VT_VARIANT: u16 = 12;
+const VT_UNKNOWN: u16 = 13;
+const VT_I1: u16 = 16;
+const VT_UI1: u16 = 17;
+const VT_UI2: u16 = 18;
+const VT_UI4: u16 = 19;
+const VT_I8: u16 = 20;
+const VT_UI8: u16 = 21;
+const VT_INT: u16 = 22;
+const VT_UINT: u16 = 23;
+const VT_ARRAY: u16 = 0x2000;
+const VT_BYREF: u16 = 0x4000;
+
+// ---- BSTR ----------------------------------------------------------------------------------
+// Aufbau: 4-Byte-Länge in Bytes, dann die Zeichen, dann ein NUL-Zeichen; der BSTR zeigt auf die
+// Zeichen.
+
+unsafe fn bstr_alloc(src: *const u16, len: usize) -> *mut u16 {
+    let bytes = len * 2;
+    let Ok(b32) = u32::try_from(bytes) else { return std::ptr::null_mut() };
+    let p = heap::malloc(bytes + 6);
+    if p.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::ptr::write_unaligned(p as *mut u32, b32);
+    let s = p.add(4) as *mut u16;
+    if src.is_null() {
+        std::ptr::write_bytes(s, 0, len);
+    } else {
+        std::ptr::copy(src, s, len);
+    }
+    *s.add(len) = 0;
+    s
+}
+
+unsafe fn bstr_len(b: *const u16) -> usize {
+    if b.is_null() {
+        0
+    } else {
+        std::ptr::read_unaligned((b as *const u8).sub(4) as *const u32) as usize / 2
+    }
+}
+
+unsafe extern "win64" fn SysAllocString(s: *const u16) -> *mut u16 {
+    if s.is_null() {
+        return std::ptr::null_mut();
+    }
+    bstr_alloc(s, super::wstr_len(s))
+}
+unsafe extern "win64" fn SysAllocStringLen(s: *const u16, len: u32) -> *mut u16 {
+    bstr_alloc(s, len as usize)
+}
+unsafe extern "win64" fn SysAllocStringByteLen(s: *const u8, len: u32) -> *mut u16 {
+    let p = heap::malloc(len as usize + 6);
+    if p.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::ptr::write_unaligned(p as *mut u32, len);
+    if !s.is_null() {
+        std::ptr::copy(s, p.add(4), len as usize);
+    }
+    *p.add(4 + len as usize) = 0;
+    *p.add(5 + len as usize) = 0;
+    p.add(4) as *mut u16
+}
+unsafe extern "win64" fn SysFreeString(b: *mut u16) {
+    if !b.is_null() {
+        heap::free((b as *mut u8).sub(4));
+    }
+}
+unsafe extern "win64" fn SysStringLen(b: *const u16) -> u32 {
+    bstr_len(b) as u32
+}
+unsafe extern "win64" fn SysStringByteLen(b: *const u16) -> u32 {
+    if b.is_null() {
+        0
+    } else {
+        std::ptr::read_unaligned((b as *const u8).sub(4) as *const u32)
+    }
+}
+/// SysReAllocStringLen(*pbstr, src, len): neuer BSTR, alter wird freigegeben; src darf im alten liegen
+unsafe extern "win64" fn SysReAllocStringLen(pb: *mut u8, src: *const u16, len: u32) -> i32 {
+    if pb.is_null() {
+        return 0;
+    }
+    let old = wow::get_ptr(pb) as *mut u16;
+    let new = bstr_alloc(src, len as usize);
+    if new.is_null() {
+        return 0;
+    }
+    SysFreeString(old);
+    wow::put_ptr(pb, new as usize);
+    1
+}
+unsafe extern "win64" fn SysReAllocString(pb: *mut u8, src: *const u16) -> i32 {
+    SysReAllocStringLen(pb, src, if src.is_null() { 0 } else { super::wstr_len(src) as u32 })
+}
+
+// ---- VARIANT -------------------------------------------------------------------------------
+
+fn variant_size() -> usize {
+    if wow::active() {
+        16
+    } else {
+        24
+    }
+}
+
+unsafe fn vt(v: *const u8) -> u16 {
+    std::ptr::read_unaligned(v as *const u16)
+}
+unsafe fn set_vt(v: *mut u8, t: u16) {
+    std::ptr::write_unaligned(v as *mut u16, t)
+}
+/// Datenteil ab Versatz 8
+unsafe fn data(v: *const u8) -> *mut u8 {
+    v.add(8) as *mut u8
+}
+
+/// IUnknown::AddRef (Index 1) / Release (Index 2) eines Programm- oder eigenen Objekts
+unsafe fn unknown_call(obj: usize, index: usize) {
+    if obj == 0 {
+        return;
+    }
+    let vtbl = wow::get_ptr(obj as *const u8);
+    let f = wow::get_ptr((vtbl + index * wow::ptr_size()) as *const u8);
+    wow::call_app(f, &[obj]);
+}
+
+unsafe extern "win64" fn VariantInit(v: *mut u8) {
+    if !v.is_null() {
+        std::ptr::write_bytes(v, 0, 8);
+    }
+}
+
+unsafe fn clear(v: *mut u8) -> HResult {
+    let t = vt(v);
+    if t & VT_BYREF == 0 {
+        if t & VT_ARRAY != 0 {
+            let r = SafeArrayDestroy(wow::get_ptr(data(v)));
+            if r != S_OK {
+                return r;
+            }
+        } else {
+            match t {
+                VT_BSTR => SysFreeString(wow::get_ptr(data(v)) as *mut u16),
+                VT_UNKNOWN | VT_DISPATCH => unknown_call(wow::get_ptr(data(v)), 2),
+                _ => {}
+            }
+        }
+    }
+    set_vt(v, VT_EMPTY);
+    S_OK
+}
+
+unsafe extern "win64" fn VariantClear(v: *mut u8) -> HResult {
+    if v.is_null() {
+        return E_INVALIDARG;
+    }
+    clear(v)
+}
+
+unsafe fn copy_into(dst: *mut u8, src: *const u8) -> HResult {
+    let n = variant_size();
+    let t = vt(src);
+    std::ptr::copy(src, dst, n);
+    if t & VT_BYREF != 0 {
+        return S_OK;
+    }
+    if t & VT_ARRAY != 0 {
+        let mut out = 0usize;
+        let r = SafeArrayCopy(wow::get_ptr(data(src)), &mut out as *mut usize as *mut u8);
+        if r != S_OK {
+            set_vt(dst, VT_EMPTY);
+            return r;
+        }
+        wow::put_ptr(data(dst), out);
+        return S_OK;
+    }
+    match t {
+        VT_BSTR => {
+            let b = wow::get_ptr(data(src)) as *const u16;
+            let c = if b.is_null() { b as *mut u16 } else { bstr_alloc(b, bstr_len(b)) };
+            wow::put_ptr(data(dst), c as usize);
+        }
+        VT_UNKNOWN | VT_DISPATCH => unknown_call(wow::get_ptr(data(src)), 1),
+        _ => {}
+    }
+    S_OK
+}
+
+unsafe extern "win64" fn VariantCopy(dst: *mut u8, src: *const u8) -> HResult {
+    if dst.is_null() || src.is_null() {
+        return E_INVALIDARG;
+    }
+    if std::ptr::eq(dst, src) {
+        return S_OK;
+    }
+    let r = clear(dst);
+    if r != S_OK {
+        return r;
+    }
+    copy_into(dst, src)
+}
+
+/// Wert als Zahl/Text für VariantChangeType
+enum Val {
+    Int(i64),
+    Real(f64),
+    Text(String),
+    Empty,
+}
+
+unsafe fn read_val(v: *const u8) -> Result<Val, HResult> {
+    let d = data(v);
+    let rd = |n: usize| -> [u8; 8] {
+        let mut b = [0u8; 8];
+        std::ptr::copy_nonoverlapping(d, b.as_mut_ptr(), n);
+        b
+    };
+    Ok(match vt(v) {
+        VT_EMPTY => Val::Empty,
+        VT_I1 => Val::Int(*d as i8 as i64),
+        VT_UI1 => Val::Int(*d as i64),
+        VT_I2 => Val::Int(i16::from_le_bytes(rd(2)[..2].try_into().unwrap()) as i64),
+        VT_UI2 => Val::Int(u16::from_le_bytes(rd(2)[..2].try_into().unwrap()) as i64),
+        VT_BOOL => Val::Int(if i16::from_le_bytes(rd(2)[..2].try_into().unwrap()) != 0 { -1 } else { 0 }),
+        VT_I4 | VT_INT | VT_ERROR => Val::Int(i32::from_le_bytes(rd(4)[..4].try_into().unwrap()) as i64),
+        VT_UI4 | VT_UINT => Val::Int(u32::from_le_bytes(rd(4)[..4].try_into().unwrap()) as i64),
+        VT_I8 | VT_UI8 => Val::Int(i64::from_le_bytes(rd(8))),
+        VT_R4 => Val::Real(f32::from_le_bytes(rd(4)[..4].try_into().unwrap()) as f64),
+        VT_R8 | VT_DATE => Val::Real(f64::from_le_bytes(rd(8))),
+        VT_CY => Val::Real(i64::from_le_bytes(rd(8)) as f64 / 10000.0),
+        VT_BSTR => {
+            let b = wow::get_ptr(d) as *const u16;
+            Val::Text(String::from_utf16_lossy(if b.is_null() { &[] } else { std::slice::from_raw_parts(b, bstr_len(b)) }))
+        }
+        _ => return Err(DISP_E_TYPEMISMATCH),
+    })
+}
+
+unsafe fn write_val(dst: *mut u8, t: u16, v: Val) -> HResult {
+    let int = |v: &Val| -> Result<i64, HResult> {
+        match v {
+            Val::Int(i) => Ok(*i),
+            Val::Real(r) if r.is_finite() => Ok(r.round_ties_even() as i64),
+            Val::Real(_) => Err(DISP_E_OVERFLOW),
+            Val::Text(s) => s
+                .trim()
+                .parse::<i64>()
+                .or_else(|_| s.trim().parse::<f64>().map(|r| r.round_ties_even() as i64))
+                .map_err(|_| DISP_E_TYPEMISMATCH),
+            Val::Empty => Ok(0),
+        }
+    };
+    let real = |v: &Val| -> Result<f64, HResult> {
+        match v {
+            Val::Int(i) => Ok(*i as f64),
+            Val::Real(r) => Ok(*r),
+            Val::Text(s) => s.trim().parse::<f64>().map_err(|_| DISP_E_TYPEMISMATCH),
+            Val::Empty => Ok(0.0),
+        }
+    };
+    let d = data(dst);
+    let range = |x: i64, lo: i64, hi: i64| if x < lo || x > hi { Err(DISP_E_OVERFLOW) } else { Ok(x) };
+    let r: Result<(), HResult> = (|| {
+        match t {
+            VT_EMPTY | VT_NULL => {}
+            VT_I1 | VT_UI1 => {
+                let x = if t == VT_I1 { range(int(&v)?, -128, 127)? } else { range(int(&v)?, 0, 255)? };
+                *d = x as u8;
+            }
+            VT_I2 | VT_UI2 => {
+                let x = if t == VT_I2 { range(int(&v)?, -32768, 32767)? } else { range(int(&v)?, 0, 65535)? };
+                std::ptr::write_unaligned(d as *mut u16, x as u16);
+            }
+            VT_BOOL => {
+                let b = match &v {
+                    Val::Text(s) if s.eq_ignore_ascii_case("true") => true,
+                    Val::Text(s) if s.eq_ignore_ascii_case("false") => false,
+                    other => int(other)? != 0,
+                };
+                std::ptr::write_unaligned(d as *mut i16, if b { -1 } else { 0 });
+            }
+            VT_I4 | VT_INT | VT_ERROR => {
+                std::ptr::write_unaligned(d as *mut i32, range(int(&v)?, i32::MIN as i64, i32::MAX as i64)? as i32)
+            }
+            VT_UI4 | VT_UINT => std::ptr::write_unaligned(d as *mut u32, range(int(&v)?, 0, u32::MAX as i64)? as u32),
+            VT_I8 | VT_UI8 => std::ptr::write_unaligned(d as *mut i64, int(&v)?),
+            VT_R4 => std::ptr::write_unaligned(d as *mut f32, real(&v)? as f32),
+            VT_R8 | VT_DATE => std::ptr::write_unaligned(d as *mut f64, real(&v)?),
+            VT_CY => std::ptr::write_unaligned(d as *mut i64, (real(&v)? * 10000.0).round() as i64),
+            VT_BSTR => {
+                let s = match v {
+                    Val::Int(i) => i.to_string(),
+                    Val::Real(r) => r.to_string(),
+                    Val::Text(s) => s,
+                    Val::Empty => String::new(),
+                };
+                let w: Vec<u16> = s.encode_utf16().collect();
+                let b = bstr_alloc(w.as_ptr(), w.len());
+                if b.is_null() {
+                    return Err(E_OUTOFMEMORY);
+                }
+                wow::put_ptr(d, b as usize);
+            }
+            _ => return Err(DISP_E_BADVARTYPE),
+        }
+        Ok(())
+    })();
+    match r {
+        Ok(()) => {
+            set_vt(dst, t);
+            S_OK
+        }
+        Err(e) => e,
+    }
+}
+
+/// VariantChangeType: Zahlen, Wahrheitswerte und Text untereinander. Text↔Zahl ohne
+/// Gebietsschema (Punkt als Dezimaltrenner); Objekte, Felder und Datumstext nicht (Fehler).
+unsafe extern "win64" fn VariantChangeType(dst: *mut u8, src: *const u8, _flags: u16, t: u16) -> HResult {
+    if dst.is_null() || src.is_null() {
+        return E_INVALIDARG;
+    }
+    if vt(src) == t {
+        return VariantCopy(dst, src);
+    }
+    let v = match read_val(src) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    // Ergebnis erst fertig bauen, dann das Ziel freigeben (dst darf == src sein)
+    let mut tmp = [0u8; 24];
+    let r = write_val(tmp.as_mut_ptr(), t, v);
+    if r != S_OK {
+        return r;
+    }
+    clear(dst);
+    std::ptr::copy_nonoverlapping(tmp.as_ptr(), dst, variant_size());
+    S_OK
+}
+unsafe extern "win64" fn VariantChangeTypeEx(dst: *mut u8, src: *const u8, _lcid: u32, flags: u16, t: u16) -> HResult {
+    VariantChangeType(dst, src, flags, t)
+}
+
+// ---- SAFEARRAY -----------------------------------------------------------------------------
+// cDims (WORD), fFeatures (WORD), cbElements, cLocks, pvData (Zeiger), rgsabound[cDims]
+// {cElements, lLbound}. rgsabound[0] im Speicher ist die rechte (schnellste) Dimension.
+
+const FADF_HAVEVARTYPE: u16 = 0x80;
+const FADF_BSTR: u16 = 0x100;
+const FADF_UNKNOWN: u16 = 0x200;
+const FADF_DISPATCH: u16 = 0x400;
+const FADF_VARIANT: u16 = 0x800;
+
+struct Sa(usize);
+impl Sa {
+    unsafe fn dims(&self) -> usize {
+        std::ptr::read_unaligned(self.0 as *const u16) as usize
+    }
+    unsafe fn features(&self) -> u16 {
+        std::ptr::read_unaligned((self.0 + 2) as *const u16)
+    }
+    unsafe fn elem(&self) -> usize {
+        std::ptr::read_unaligned((self.0 + 4) as *const u32) as usize
+    }
+    unsafe fn locks(&self) -> *mut u32 {
+        (self.0 + 8) as *mut u32
+    }
+    unsafe fn data_slot(&self) -> *mut u8 {
+        (self.0 + 12) as *mut u8
+    }
+    unsafe fn data(&self) -> usize {
+        wow::get_ptr(self.data_slot())
+    }
+    /// (cElements, lLbound) der Dimension im Speicher (0 = rechte)
+    unsafe fn bound(&self, i: usize) -> (u32, i32) {
+        let b = self.0 + 12 + wow::ptr_size() + 8 * i;
+        (std::ptr::read_unaligned(b as *const u32), std::ptr::read_unaligned((b + 4) as *const i32))
+    }
+    unsafe fn count(&self) -> usize {
+        (0..self.dims()).map(|i| self.bound(i).0 as usize).product()
+    }
+    /// Versatz eines Elements; `idx` in Speicherreihenfolge (wie rgsabound)
+    unsafe fn offset(&self, idx: *const i32) -> Option<usize> {
+        let mut off = 0usize;
+        let mut stride = 1usize;
+        for i in 0..self.dims() {
+            let (n, lb) = self.bound(i);
+            let k = *idx.add(i) as i64 - lb as i64;
+            if k < 0 || k >= n as i64 {
+                return None;
+            }
+            off += k as usize * stride;
+            stride *= n as usize;
+        }
+        Some(off * self.elem())
+    }
+}
+
+fn elem_size(t: u16) -> Option<usize> {
+    Some(match t {
+        VT_I1 | VT_UI1 => 1,
+        VT_I2 | VT_UI2 | VT_BOOL => 2,
+        VT_I4 | VT_UI4 | VT_R4 | VT_INT | VT_UINT | VT_ERROR => 4,
+        VT_R8 | VT_CY | VT_DATE | VT_I8 | VT_UI8 => 8,
+        VT_BSTR | VT_UNKNOWN | VT_DISPATCH => wow::ptr_size(),
+        VT_VARIANT => variant_size(),
+        _ => return None,
+    })
+}
+
+unsafe extern "win64" fn SafeArrayCreate(t: u16, dims: u32, bounds: *const u8) -> usize {
+    let Some(es) = elem_size(t) else { return 0 };
+    if dims == 0 || bounds.is_null() {
+        return 0;
+    }
+    let ps = wow::ptr_size();
+    // 4 Byte vor der Struktur: VARTYPE (FADF_HAVEVARTYPE), wie unter Windows
+    let head = 16 + 12 + ps + 8 * dims as usize;
+    let block = heap::calloc(1, head);
+    if block.is_null() {
+        return 0;
+    }
+    let sa = block as usize + 16;
+    std::ptr::write_unaligned((sa - 4) as *mut u32, t as u32);
+    std::ptr::write_unaligned(sa as *mut u16, dims as u16);
+    let feat = FADF_HAVEVARTYPE
+        | match t {
+            VT_BSTR => FADF_BSTR,
+            VT_UNKNOWN => FADF_UNKNOWN,
+            VT_DISPATCH => FADF_DISPATCH,
+            VT_VARIANT => FADF_VARIANT,
+            _ => 0,
+        };
+    std::ptr::write_unaligned((sa + 2) as *mut u16, feat);
+    std::ptr::write_unaligned((sa + 4) as *mut u32, es as u32);
+    let mut total = 1usize;
+    for i in 0..dims as usize {
+        // Eingabe: linke Dimension zuerst → im Speicher umgekehrt ablegen
+        let src = bounds.add(8 * i);
+        let dst = sa + 12 + ps + 8 * (dims as usize - 1 - i);
+        std::ptr::copy_nonoverlapping(src, dst as *mut u8, 8);
+        total = total.saturating_mul(std::ptr::read_unaligned(src as *const u32) as usize);
+    }
+    let d = heap::calloc(1, total.saturating_mul(es).max(1));
+    if d.is_null() {
+        heap::free(block);
+        return 0;
+    }
+    wow::put_ptr((sa + 12) as *mut u8, d as usize);
+    sa
+}
+
+unsafe fn vartype_of(sa: &Sa) -> u16 {
+    let f = sa.features();
+    if f & FADF_HAVEVARTYPE != 0 {
+        std::ptr::read_unaligned((sa.0 - 4) as *const u32) as u16
+    } else if f & FADF_BSTR != 0 {
+        VT_BSTR
+    } else if f & FADF_VARIANT != 0 {
+        VT_VARIANT
+    } else if f & FADF_UNKNOWN != 0 {
+        VT_UNKNOWN
+    } else if f & FADF_DISPATCH != 0 {
+        VT_DISPATCH
+    } else {
+        0
+    }
+}
+
+/// Elemente freigeben (BSTR, VARIANT, Schnittstellen) und auf 0 setzen
+unsafe fn release_elements(sa: &Sa) {
+    let t = vartype_of(sa);
+    let (base, es) = (sa.data(), sa.elem());
+    if base == 0 {
+        return;
+    }
+    for i in 0..sa.count() {
+        let p = (base + i * es) as *mut u8;
+        match t {
+            VT_BSTR => SysFreeString(wow::get_ptr(p) as *mut u16),
+            VT_UNKNOWN | VT_DISPATCH => unknown_call(wow::get_ptr(p), 2),
+            VT_VARIANT => {
+                clear(p);
+            }
+            _ => {}
+        }
+    }
+    std::ptr::write_bytes(base as *mut u8, 0, sa.count() * es);
+}
+
+unsafe extern "win64" fn SafeArrayDestroy(psa: usize) -> HResult {
+    if psa == 0 {
+        return S_OK;
+    }
+    let sa = Sa(psa);
+    if *sa.locks() != 0 {
+        return DISP_E_ARRAYISLOCKED;
+    }
+    release_elements(&sa);
+    heap::free(sa.data() as *mut u8);
+    heap::free((psa - 16) as *mut u8);
+    S_OK
+}
+
+unsafe extern "win64" fn SafeArrayCopy(psa: usize, out: *mut u8) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    if psa == 0 {
+        wow::put_ptr(out, 0);
+        return S_OK;
+    }
+    let sa = Sa(psa);
+    let dims = sa.dims();
+    // Grenzen wieder in Eingabereihenfolge (links zuerst)
+    let mut b = vec![0u8; 8 * dims];
+    for i in 0..dims {
+        let (n, lb) = sa.bound(dims - 1 - i);
+        b[8 * i..8 * i + 4].copy_from_slice(&n.to_le_bytes());
+        b[8 * i + 4..8 * i + 8].copy_from_slice(&lb.to_le_bytes());
+    }
+    let t = vartype_of(&sa);
+    let n = SafeArrayCreate(t, dims as u32, b.as_ptr());
+    if n == 0 {
+        return E_OUTOFMEMORY;
+    }
+    let dst = Sa(n);
+    let es = sa.elem();
+    for i in 0..sa.count() {
+        let s = (sa.data() + i * es) as *const u8;
+        let d = (dst.data() + i * es) as *mut u8;
+        match t {
+            VT_BSTR => {
+                let bs = wow::get_ptr(s) as *const u16;
+                wow::put_ptr(d, if bs.is_null() { 0 } else { bstr_alloc(bs, bstr_len(bs)) as usize });
+            }
+            VT_VARIANT => {
+                copy_into(d, s);
+            }
+            VT_UNKNOWN | VT_DISPATCH => {
+                std::ptr::copy_nonoverlapping(s, d, es);
+                unknown_call(wow::get_ptr(s), 1);
+            }
+            _ => std::ptr::copy_nonoverlapping(s, d, es),
+        }
+    }
+    wow::put_ptr(out, n);
+    S_OK
+}
+
+unsafe extern "win64" fn SafeArrayAccessData(psa: usize, out: *mut u8) -> HResult {
+    if psa == 0 || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    *sa.locks() += 1;
+    wow::put_ptr(out, sa.data());
+    S_OK
+}
+unsafe extern "win64" fn SafeArrayUnaccessData(psa: usize) -> HResult {
+    if psa == 0 {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    if *sa.locks() == 0 {
+        return 0x8000_FFFF; // E_UNEXPECTED
+    }
+    *sa.locks() -= 1;
+    S_OK
+}
+unsafe extern "win64" fn SafeArrayLock(psa: usize) -> HResult {
+    if psa == 0 {
+        return E_INVALIDARG;
+    }
+    *Sa(psa).locks() += 1;
+    S_OK
+}
+unsafe extern "win64" fn SafeArrayUnlock(psa: usize) -> HResult {
+    SafeArrayUnaccessData(psa)
+}
+
+unsafe extern "win64" fn SafeArrayPtrOfIndex(psa: usize, idx: *const i32, out: *mut u8) -> HResult {
+    if psa == 0 || idx.is_null() || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    let Some(off) = sa.offset(idx) else { return DISP_E_BADINDEX };
+    wow::put_ptr(out, sa.data() + off);
+    S_OK
+}
+
+/// SafeArrayGetElement: Kopie des Elements (BSTR/VARIANT kopiert, Schnittstellen mit AddRef)
+unsafe extern "win64" fn SafeArrayGetElement(psa: usize, idx: *const i32, out: *mut u8) -> HResult {
+    if psa == 0 || idx.is_null() || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    let Some(off) = sa.offset(idx) else { return DISP_E_BADINDEX };
+    let p = (sa.data() + off) as *const u8;
+    match vartype_of(&sa) {
+        VT_BSTR => {
+            let b = wow::get_ptr(p) as *const u16;
+            wow::put_ptr(out, if b.is_null() { 0 } else { bstr_alloc(b, bstr_len(b)) as usize });
+        }
+        VT_VARIANT => {
+            VariantInit(out);
+            return copy_into(out, p);
+        }
+        VT_UNKNOWN | VT_DISPATCH => {
+            wow::put_ptr(out, wow::get_ptr(p));
+            unknown_call(wow::get_ptr(p), 1);
+        }
+        _ => std::ptr::copy_nonoverlapping(p, out, sa.elem()),
+    }
+    S_OK
+}
+
+/// SafeArrayPutElement: bei BSTR und Schnittstellen ist `v` der Wert selbst, sonst ein Zeiger
+unsafe extern "win64" fn SafeArrayPutElement(psa: usize, idx: *const i32, v: usize) -> HResult {
+    if psa == 0 || idx.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    let Some(off) = sa.offset(idx) else { return DISP_E_BADINDEX };
+    let p = (sa.data() + off) as *mut u8;
+    match vartype_of(&sa) {
+        VT_BSTR => {
+            SysFreeString(wow::get_ptr(p) as *mut u16);
+            let b = v as *const u16;
+            wow::put_ptr(p, if b.is_null() { 0 } else { bstr_alloc(b, bstr_len(b)) as usize });
+        }
+        VT_VARIANT => {
+            if v == 0 {
+                return E_INVALIDARG;
+            }
+            clear(p);
+            return copy_into(p, v as *const u8);
+        }
+        VT_UNKNOWN | VT_DISPATCH => {
+            unknown_call(v, 1);
+            unknown_call(wow::get_ptr(p), 2);
+            wow::put_ptr(p, v);
+        }
+        _ => {
+            if v == 0 {
+                return E_INVALIDARG;
+            }
+            std::ptr::copy_nonoverlapping(v as *const u8, p, sa.elem());
+        }
+    }
+    S_OK
+}
+
+/// Dimension nDim (1 = linke) → Index im Speicher
+unsafe fn dim_index(sa: &Sa, n: u32) -> Option<usize> {
+    let d = sa.dims();
+    (n >= 1 && n as usize <= d).then(|| d - n as usize)
+}
+unsafe extern "win64" fn SafeArrayGetUBound(psa: usize, n: u32, out: *mut i32) -> HResult {
+    if psa == 0 || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    let Some(i) = dim_index(&sa, n) else { return DISP_E_BADINDEX };
+    let (c, lb) = sa.bound(i);
+    *out = lb + c as i32 - 1;
+    S_OK
+}
+unsafe extern "win64" fn SafeArrayGetLBound(psa: usize, n: u32, out: *mut i32) -> HResult {
+    if psa == 0 || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    let Some(i) = dim_index(&sa, n) else { return DISP_E_BADINDEX };
+    *out = sa.bound(i).1;
+    S_OK
+}
+unsafe extern "win64" fn SafeArrayGetDim(psa: usize) -> u32 {
+    if psa == 0 {
+        0
+    } else {
+        Sa(psa).dims() as u32
+    }
+}
+unsafe extern "win64" fn SafeArrayGetElemsize(psa: usize) -> u32 {
+    if psa == 0 {
+        0
+    } else {
+        Sa(psa).elem() as u32
+    }
+}
+
+pub fn exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        SysAllocString,
+        SysAllocStringLen,
+        SysAllocStringByteLen,
+        SysFreeString,
+        SysStringLen,
+        SysStringByteLen,
+        SysReAllocString,
+        SysReAllocStringLen,
+        VariantInit,
+        VariantClear,
+        VariantCopy,
+        VariantChangeType,
+        VariantChangeTypeEx,
+        SafeArrayCreate,
+        SafeArrayDestroy,
+        SafeArrayCopy,
+        SafeArrayAccessData,
+        SafeArrayUnaccessData,
+        SafeArrayLock,
+        SafeArrayUnlock,
+        SafeArrayPtrOfIndex,
+        SafeArrayGetElement,
+        SafeArrayPutElement,
+        SafeArrayGetUBound,
+        SafeArrayGetLBound,
+        SafeArrayGetDim,
+        SafeArrayGetElemsize,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bstr_und_variant() {
+        // SAFETY: Test mit eigenen Puffern; 64-Bit-Layout (wow nicht aktiv)
+        unsafe {
+            let s: Vec<u16> = "Hallo".encode_utf16().collect();
+            let b = SysAllocStringLen(s.as_ptr(), 5);
+            assert_eq!(SysStringLen(b), 5);
+            let mut v = [0u8; 24];
+            VariantInit(v.as_mut_ptr());
+            set_vt(v.as_mut_ptr(), VT_BSTR);
+            wow::put_ptr(data(v.as_mut_ptr()), b as usize);
+            let mut n = [0u8; 24];
+            let five: Vec<u16> = "42".encode_utf16().collect();
+            let b2 = SysAllocStringLen(five.as_ptr(), 2);
+            let mut src = [0u8; 24];
+            set_vt(src.as_mut_ptr(), VT_BSTR);
+            wow::put_ptr(data(src.as_mut_ptr()), b2 as usize);
+            assert_eq!(VariantChangeType(n.as_mut_ptr(), src.as_ptr(), 0, VT_I4), S_OK);
+            assert_eq!(std::ptr::read_unaligned(data(n.as_ptr()) as *const i32), 42);
+            assert_eq!(VariantChangeType(n.as_mut_ptr(), v.as_ptr(), 0, VT_I4), DISP_E_TYPEMISMATCH);
+            VariantClear(v.as_mut_ptr());
+            VariantClear(src.as_mut_ptr());
+            assert_eq!(vt(v.as_ptr()), VT_EMPTY);
+        }
+    }
+
+    #[test]
+    fn safearray_zweidimensional() {
+        // SAFETY: Feld wird hier angelegt und zerstört
+        unsafe {
+            // 2 × 3, Untergrenzen 1 und 0
+            let bounds: [u32; 4] = [2, 1, 3, 0];
+            let sa = SafeArrayCreate(VT_I4, 2, bounds.as_ptr() as *const u8);
+            assert_ne!(sa, 0);
+            let mut ub = 0;
+            SafeArrayGetUBound(sa, 1, &mut ub);
+            assert_eq!(ub, 2);
+            SafeArrayGetUBound(sa, 2, &mut ub);
+            assert_eq!(ub, 2);
+            // Index im Speicher: [rechte, linke]
+            let idx = [2i32, 1];
+            let val = 77i32;
+            assert_eq!(SafeArrayPutElement(sa, idx.as_ptr(), &val as *const i32 as usize), S_OK);
+            let mut got = 0i32;
+            assert_eq!(SafeArrayGetElement(sa, idx.as_ptr(), &mut got as *mut i32 as *mut u8), S_OK);
+            assert_eq!(got, 77);
+            assert_eq!(SafeArrayGetElement(sa, [3i32, 1].as_ptr(), &mut got as *mut i32 as *mut u8), DISP_E_BADINDEX);
+            assert_eq!(SafeArrayDestroy(sa), S_OK);
+        }
+    }
+}

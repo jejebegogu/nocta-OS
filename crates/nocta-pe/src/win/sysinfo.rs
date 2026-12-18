@@ -102,7 +102,7 @@ extern "win64" fn GetErrorMode() -> u32 {
 }
 
 /// Gemeldete Version: Windows 10 22H2 (passt zur Registry, D-028).
-const VERSION: (u32, u32, u32) = (10, 0, 19045);
+pub(crate) const VERSION: (u32, u32, u32) = (10, 0, 19045);
 
 /// OSVERSIONINFO(EX)A/W: Größe steht im ersten Feld.
 unsafe fn fill_version(p: *mut u8, wide: bool) -> Bool {
