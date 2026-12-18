@@ -39,7 +39,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   `nocta-run.desktop` (MIME-Typen für .exe; Konsolenprogramme bekommen ein Fenster von
   nocta-terminal, das sich wie unter Windows beim Programmende schließt). Der Dateimanager muss
   die Zuordnung noch nutzen; keine Symbole aus der EXE; 32-Bit-EXEs bricht nocta-run mit Meldung ab.
-  VM-Nachweis für binfmt läuft im Boot-Test (`exe`).
+  In der VM nachgewiesen (Lauf zu 6a7c487, `exe=ok`): `./hallo.exe eins` startet über binfmt,
+  Ausgabe und Exitcode 42 stimmen. Doppelklick (Konsolenfenster) noch nicht in der VM geprüft.
 - **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
   zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). Es fehlen
   RegNotifyChangeKeyValue, RegSaveKey/RegLoadKey, Sicherheit (RegGetKeySecurity), WOW64-Ansichten

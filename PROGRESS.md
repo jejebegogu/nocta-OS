@@ -21,6 +21,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 ## Verlauf
 ### 2026-12-17
 - Projektstart, Entscheidungen D-001 … D-013.
+- W7: Registry (D-028, `registry_persists_between_runs`), Windows-EXE startet im Nocta-Image direkt per binfmt
+  (VM-Lauf zu 6a7c487: `exe=ok`, mingw-C-Programm mit Argumenten und Exitcode 42).
 - nocta-pe W6f: Bildlaufleisten (WS_VSCROLL/WS_HSCROLL, SCROLLBAR, ScrollWindowEx, LISTBOX mit echter Leiste);
   `win32_scrollbars` grün, alle 24 nocta-pe-Integrationstests grün. Nebenbei: PAINTSTRUCT-Puffer waren nicht
   8-Byte-ausgerichtet (Absturz im Debug-Build möglich), WM_ERASEBKGND löscht nur noch den ungültigen Bereich.

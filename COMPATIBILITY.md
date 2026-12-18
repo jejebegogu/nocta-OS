@@ -180,6 +180,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GETITEMDATA/SETITEMDATA/SHOWDROPDOWN/GETDROPPEDSTATE/LIMITTEXT/GETEDITSEL/SETEDITSEL, F4 und
   Alt+↓, CBN_SELCHANGE/DROPDOWN/CLOSEUP/SELENDOK/SELENDCANCEL/EDITCHANGE/EDITUPDATE/SETFOCUS/
   KILLFOCUS). CBS_SIMPLE, Owner-Draw, mehrspaltige Listen und LB_DIR melden einen Fehler.
+- **Start aus Linux (W7):** `./programm.exe` über binfmt_misc (Kennung „MZ“ → nocta-run),
+  Doppelklick über `nocta-run.desktop` bzw. direkt aus dem Dateimanager (`nocta-run --open`:
+  Konsolenprogramme bekommen ein nocta-terminal-Fenster). VM-Nachweis für binfmt (Boot-Test `exe`).
 - **Registry (advapi32, W7, D-028):** RegOpenKey(Ex)A/W, RegCreateKey(Ex)A/W (Disposition),
   RegCloseKey, RegFlushKey, RegDeleteKey(Ex)A/W (nur ohne Unterschlüssel), RegDeleteTreeA/W,
   RegQueryValueExA/W, RegSetValueExA/W, RegSetKeyValueA/W, RegDeleteValueA/W, RegGetValueA/W
