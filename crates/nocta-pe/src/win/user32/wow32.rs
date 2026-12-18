@@ -19,6 +19,11 @@ const WNDCLASSEX_L: &[u8] = b"wwpwwppppppp";
 const PAINT_L: &[u8] = b"pwwwwwwwwwwwwwww";
 const CREATE_L: &[u8] = b"ppppwwwwwppw";
 const NMHDR_L: &[u8] = b"ppwa";
+/// Owner-Draw: DRAWITEMSTRUCT, MEASUREITEMSTRUCT, COMPAREITEMSTRUCT, DELETEITEMSTRUCT
+const DRAWITEM_L: &[u8] = b"wwwwwppwwwwp";
+const MEASUREITEM_L: &[u8] = b"wwwwwp";
+const COMPAREITEM_L: &[u8] = b"wwpwpwpw";
+const DELETEITEM_L: &[u8] = b"wwwpp";
 const NMTREEVIEW_L: &[u8] = b"ppwawawpwwpwwwwpawpwwpwwwwpww";
 const NMTVDISPINFO_L: &[u8] = b"ppwawpwwpwwwwp";
 const NMTVKEYDOWN_L: &[u8] = b"ppwaww";
@@ -103,6 +108,10 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
     }
     match msg {
         WM_NCCREATE | WM_CREATE => Some(CREATE_L),
+        0x002B => Some(DRAWITEM_L),
+        0x002C => Some(MEASUREITEM_L),
+        0x002D => Some(DELETEITEM_L),
+        0x0039 => Some(COMPAREITEM_L),
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY aus nocta-pe: lParam zeigt auf eine NMHDR (64 Bit)
             let (from, code) = unsafe { (*(lp as *const usize), *((lp as *const u8).add(16) as *const i32)) };
@@ -259,7 +268,7 @@ fn send32(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
     r
 }
 fn msg_layout_is_pointer(msg: u32) -> bool {
-    matches!(msg, WM_NCCREATE | WM_CREATE | WM_NOTIFY)
+    matches!(msg, WM_NCCREATE | WM_CREATE | WM_NOTIFY | 0x002B | 0x002C | 0x002D | 0x0039)
 }
 extern "win64" fn SendMessageA32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
     send32(h, msg, wp, lp, false)

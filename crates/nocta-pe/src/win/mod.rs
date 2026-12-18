@@ -9,6 +9,7 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 pub mod advapi32;
+mod bcrypt;
 pub mod comctl32;
 pub mod crtmath;
 pub mod crtmisc;
@@ -119,11 +120,14 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "ole32" | "combase" => Some(ole32::exports()),
         "oleaut32" => Some(oleaut32::exports()),
         "version" => Some(version::exports()),
+        "bcrypt" => Some(bcrypt::exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
         "uxtheme" => Some(desktop::uxtheme_exports()),
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),
+        // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
+        "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
         "shell32" => Some(shell32::exports()),
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),

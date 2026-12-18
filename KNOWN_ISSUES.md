@@ -50,6 +50,20 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Inno-Setup-Installer (6.4.3) startet seinen Assistenten; der bricht noch an fehlenden
   gdi32-Funktionen ab (Ursprung/Clipping/Regionen, indirekte Pinsel/Stifte, weitere
   Zeichenfunktionen) – Liste in PROGRESS.
+- **KI-PE-018** · Mitgelieferte DLLs eines Programms (PE-DLLs neben der EXE, z. B.
+  `ISCmplr.dll` von Inno Setup) können weder über die Importtabelle noch über `LoadLibrary`
+  geladen werden; es gibt nur die eingebauten DLLs. Viele größere Programme scheitern daran.
+  Ohne laufenden Compositor wartet eine MessageBox unbegrenzt (Fenster kann nicht erscheinen).
+  Plan: PE-DLL-Lader (Abbilden, Relokationen, Importe rekursiv, Weiterleitungen, DllMain,
+  GetProcAddress über die Exporttabelle) als nächster Schritt.
+- **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
+  beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
+  URL-Erkennung fehlen, EM_SETCHARFORMAT/EM_SETPARAFORMAT melden 0); GDI kennt keine Schraffur-
+  und Musterpinsel (CreateHatchBrush meldet einen Fehler), nur MM_TEXT, MaskBlt nur ohne Maske,
+  keine Pfade/Transformationen; Owner-Draw-Kombinationsfelder fehlen, LB_FINDSTRING in Listen ohne
+  Zeichenketten vergleicht nur die Elementdaten (ohne WM_COMPAREITEM); bcrypt kann nur ECDSA P-256
+  und Zufallszahlen (andere Algorithmen: STATUS_NOT_FOUND mit Meldung), Signaturen sind
+  deterministisch (RFC 6979). Der Rechnername ist der Linux-Hostname (NetBIOS: groß, 15 Zeichen).
 - **KI-PE-016** · Benannte Synchronisationsobjekte (CreateMutex/Event/Semaphore mit Namen,
   OpenMutex & Co.) gelten nur innerhalb eines Prozesses. Ein zweites Windows-Programm sieht den
   Namen nicht (z. B. Inno-Setup-„AppMutex“ zur Erkennung laufender Programme).
@@ -100,7 +114,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
   Bildlaufleisten gibt es seit W6f (ohne Wiederholung beim Gedrückthalten; die aufgeklappte
-  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Listen, die meisten Common Controls (comctl32, siehe KI-PE-013), Menüs in Dialogvorlagen,
+  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Kombinationsfelder (Owner-Draw-Listenfelder gibt es seit 2026-12-18), die meisten Common Controls (comctl32, siehe KI-PE-013), Menüs in Dialogvorlagen,
   Alt allein bzw. F10 klappt gleich das erste Menü auf (Windows markiert nur die Leiste), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
   Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende
@@ -109,7 +123,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Ergebnis; zugestellt wird nur, während der Zielthread Nachrichten abholt oder selbst sendet
   (InSendMessage/ReplyMessage fehlen noch). (c) Position eines Hauptfensters bestimmt der
   Compositor (Wayland), `MoveWindow`/`SetWindowPos` ändern nur die Größe wirklich. (d) GDI ohne
-  Clipping-Regionen, Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
+  Pfade, Transformationen, Kantenglättung bei Linien/Ellipsen, Kursiv/Unterstrich.
   (e) Cursor-Formen werden nicht an den Compositor weitergegeben. (f) Das Systemmenü
   (GetSystemMenu) wird nicht angezeigt (die Titelleiste zeichnet der Compositor); ein gesperrtes
   „Schließen“ wirkt aber. Plan: weitere comctl32-Steuerelemente, Rest nach Bedarf echter Programme.

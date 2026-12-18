@@ -366,6 +366,11 @@ unsafe extern "win64" fn FormatMessageW(flags: u32, src: usize, id: u32, _lang: 
     let s = match format_message(flags, src, id, args, true) {
         Ok(s) => s,
         Err(e) => {
+            // Wie Windows: bei ALLOCATE_BUFFER zeigt *lpBuffer nach einem Fehler auf NULL
+            // (Programme geben ihn danach ungeprüft mit LocalFree frei)
+            if flags & FORMAT_MESSAGE_ALLOCATE_BUFFER != 0 && !buf.is_null() {
+                wow::put_ptr(buf as *mut u8, 0);
+            }
             teb::set_last_error(e);
             return 0;
         }
@@ -390,6 +395,11 @@ unsafe extern "win64" fn FormatMessageA(flags: u32, src: usize, id: u32, _lang: 
     let s = match format_message(flags, src, id, args, false) {
         Ok(s) => s,
         Err(e) => {
+            // Wie Windows: bei ALLOCATE_BUFFER zeigt *lpBuffer nach einem Fehler auf NULL
+            // (Programme geben ihn danach ungeprüft mit LocalFree frei)
+            if flags & FORMAT_MESSAGE_ALLOCATE_BUFFER != 0 && !buf.is_null() {
+                wow::put_ptr(buf as *mut u8, 0);
+            }
             teb::set_last_error(e);
             return 0;
         }
@@ -699,6 +709,81 @@ unsafe extern "win64" fn ProcessIdToSessionId(_pid: u32, out: *mut u32) -> Bool 
     *out = 1;
     TRUE
 }
+// ---- Rechnername -------------------------------------------------------------------------------
+
+const ERROR_BUFFER_OVERFLOW: u32 = 111;
+
+/// Hostname des Linux-Systems (kurz, ohne Domäne)
+fn host_name() -> String {
+    let h = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    let h = h.trim().split('.').next().unwrap_or("").to_string();
+    if h.is_empty() {
+        "NOCTA".into()
+    } else {
+        h
+    }
+}
+
+/// NetBIOS-Name wie unter Windows: Großbuchstaben, höchstens 15 Zeichen
+fn netbios_name() -> String {
+    host_name().to_uppercase().chars().take(15).collect()
+}
+
+/// Gemeinsame Ausgabe: *size in Zeichen; Erfolg → Länge ohne Nullzeichen, sonst benötigte Größe
+unsafe fn name_out(name: &str, wide: bool, buf: *mut u8, size: *mut u32) -> Bool {
+    if size.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let w: Vec<u16> = name.encode_utf16().collect();
+    let len = if wide { w.len() } else { name.len() };
+    if buf.is_null() || (*size as usize) < len + 1 {
+        *size = len as u32 + 1;
+        teb::set_last_error(ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
+    if wide {
+        std::ptr::copy_nonoverlapping(w.as_ptr(), buf as *mut u16, len);
+        *(buf as *mut u16).add(len) = 0;
+    } else {
+        std::ptr::copy_nonoverlapping(name.as_ptr(), buf, len);
+        *buf.add(len) = 0;
+    }
+    *size = len as u32;
+    TRUE
+}
+
+unsafe extern "win64" fn GetComputerNameW(buf: *mut u16, size: *mut u32) -> Bool {
+    name_out(&netbios_name(), true, buf as *mut u8, size)
+}
+unsafe extern "win64" fn GetComputerNameA(buf: *mut u8, size: *mut u32) -> Bool {
+    name_out(&netbios_name(), false, buf, size)
+}
+/// COMPUTER_NAME_FORMAT: NetBIOS (0, 4), DNS-Hostname (1, 5), DNS-Domäne (2, 6, leer: Nocta
+/// ist keiner Domäne beigetreten), voll qualifiziert (3, 7 = Hostname)
+fn name_ex(format: u32) -> Option<String> {
+    match format {
+        0 | 4 => Some(netbios_name()),
+        1 | 3 | 5 | 7 => Some(host_name()),
+        2 | 6 => Some(String::new()),
+        _ => None,
+    }
+}
+unsafe extern "win64" fn GetComputerNameExW(format: u32, buf: *mut u16, size: *mut u32) -> Bool {
+    let Some(n) = name_ex(format) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    name_out(&n, true, buf as *mut u8, size)
+}
+unsafe extern "win64" fn GetComputerNameExA(format: u32, buf: *mut u8, size: *mut u32) -> Bool {
+    let Some(n) = name_ex(format) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    name_out(&n, false, buf, size)
+}
+
 extern "win64" fn WTSGetActiveConsoleSessionId() -> u32 {
     1
 }
@@ -777,6 +862,10 @@ pub fn exports() -> super::ExportTable {
         IsWow64Process,
         IsWow64Process2,
         ProcessIdToSessionId,
+        GetComputerNameW,
+        GetComputerNameA,
+        GetComputerNameExW,
+        GetComputerNameExA,
         WTSGetActiveConsoleSessionId,
         GetSystemTimes,
         Wow64DisableWow64FsRedirection,

@@ -4,8 +4,11 @@
 //! Sortierung, Elementdaten, Bildlauf mit Rad und Tasten, Buchstabensprung, LBN_*-Meldungen.
 //! COMBOBOX: CBS_DROPDOWNLIST und CBS_DROPDOWN (mit eingebettetem EDIT, Kennung 1001). Die
 //! aufgeklappte Liste ist ein `xdg_popup` mit Grab, wie die Menüs (W6d).
-//! Nicht umgesetzt (klarer Fehler statt Attrappe): CBS_SIMPLE, Owner-Draw-Listen, LB_DIR/CB_DIR,
-//! mehrspaltige Listen, Bildlaufleiste zum Ziehen (Rad und Tasten gehen).
+//! Owner-Draw-Listenfelder (LBS_OWNERDRAWFIXED/-VARIABLE, mit und ohne LBS_HASSTRINGS): die
+//! Zeilen zeichnet der Besitzer über WM_DRAWITEM, Höhen kommen aus WM_MEASUREITEM, sortierte
+//! Listen ohne Zeichenketten fragen WM_COMPAREITEM, entfernte Einträge melden WM_DELETEITEM.
+//! Nicht umgesetzt (klarer Fehler statt Attrappe): CBS_SIMPLE, Owner-Draw-Kombinationsfelder,
+//! LB_DIR/CB_DIR, mehrspaltige Listen, Bildlaufleiste zum Ziehen (Rad und Tasten gehen).
 
 use super::super::gdi32::api as g;
 use super::super::gdi32::{DT_SINGLELINE, DT_VCENTER};
@@ -18,7 +21,10 @@ const LB_ERR: isize = -1;
 const LBS_NOTIFY: u32 = 0x1;
 const LBS_SORT: u32 = 0x2;
 const LBS_MULTIPLESEL: u32 = 0x8;
+const LBS_OWNERDRAWFIXED: u32 = 0x10;
+const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
 const LBS_OWNERDRAW: u32 = 0x30;
+const LBS_HASSTRINGS: u32 = 0x40;
 const LBS_MULTICOLUMN: u32 = 0x200;
 const LBS_EXTENDEDSEL: u32 = 0x800;
 const LBS_NOSEL: u32 = 0x4000;
@@ -47,6 +53,15 @@ const CBN_SELENDOK: usize = 9;
 const CBN_SELENDCANCEL: usize = 10;
 
 const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+const WM_DRAWITEM: u32 = 0x002B;
+const WM_MEASUREITEM: u32 = 0x002C;
+const WM_DELETEITEM: u32 = 0x002D;
+const WM_COMPAREITEM: u32 = 0x0039;
+const ODT_LISTBOX: u32 = 2;
+const ODA_DRAWENTIRE: u32 = 1;
+const ODS_SELECTED: u32 = 0x1;
+const ODS_DISABLED: u32 = 0x4;
+const ODS_FOCUS: u32 = 0x10;
 const WM_GETDLGCODE: u32 = 0x0087;
 const EN_CHANGE: usize = 0x0300;
 const EN_UPDATE: usize = 0x0400;
@@ -83,6 +98,60 @@ struct List {
     vscroll: bool,
     /// LBS_DISABLENOSCROLL: Leiste bleibt sichtbar, auch wenn alles hineinpasst
     keep_bar: bool,
+    /// Owner-Draw-Art (LBS_OWNERDRAWFIXED/-VARIABLE, 0 = selbst gezeichnet)
+    owner: u32,
+    /// Owner-Draw ohne LBS_HASSTRINGS: Einträge sind nur Elementdaten
+    data_only: bool,
+    /// Feste Zeilenhöhe aus WM_MEASUREITEM bzw. LB_SETITEMHEIGHT (0 = aus der Schrift)
+    item_h: i32,
+    /// LBS_OWNERDRAWVARIABLE: Höhe je Eintrag
+    heights: Vec<i32>,
+}
+
+impl List {
+    /// Höhe der Zeile `i` (variable Owner-Draw-Listen: gemessen, sonst einheitlich)
+    fn h(&self, i: usize, rh: i32) -> i32 {
+        if self.owner == LBS_OWNERDRAWVARIABLE {
+            self.heights.get(i).copied().unwrap_or(rh)
+        } else {
+            rh
+        }
+    }
+    /// Oberkante der Zeile `i` relativ zur ersten sichtbaren Zeile (ohne den Rand von 2 px)
+    fn y_of(&self, i: usize, rh: i32) -> i32 {
+        if i >= self.top {
+            (self.top..i).map(|k| self.h(k, rh)).sum()
+        } else {
+            -(i..self.top).map(|k| self.h(k, rh)).sum::<i32>()
+        }
+    }
+    /// Zeile unter der Höhe `y` (relativ zur ersten sichtbaren Zeile); None hinter dem Ende
+    fn row_at(&self, y: i32, rh: i32) -> Option<usize> {
+        let mut acc = 0;
+        for k in self.top..self.items.len() {
+            acc += self.h(k, rh);
+            if y < acc {
+                return Some(k);
+            }
+        }
+        None
+    }
+    /// Wie viele Zeilen ab `top` ganz in die Höhe `h` passen (mindestens eine)
+    fn rows_fit(&self, h: i32, rh: i32) -> usize {
+        if self.owner != LBS_OWNERDRAWVARIABLE {
+            return ((h - 4) / rh).max(1) as usize;
+        }
+        let mut acc = 0;
+        let mut n = 0;
+        for k in self.top..self.items.len() {
+            acc += self.h(k, rh);
+            if acc > h - 4 {
+                break;
+            }
+            n += 1;
+        }
+        n.max(1)
+    }
 }
 
 static LISTS: Mutex<Option<HashMap<usize, List>>> = Mutex::new(None);
@@ -93,6 +162,10 @@ fn list<R>(hwnd: usize, f: impl FnOnce(&mut List) -> R) -> R {
 }
 
 fn row_h(hwnd: usize) -> i32 {
+    let fixed = list(hwnd, |l| l.item_h);
+    if fixed > 0 {
+        return fixed;
+    }
     let font = super::controls::font_of(hwnd);
     let dc = g::memory_dc();
     g::select(dc, font);
@@ -138,11 +211,16 @@ fn find(items: &[(String, isize)], start: isize, s: &str, exact: bool) -> isize 
 fn list_msg(hwnd: usize, sorted: bool, multi: bool, op: &str, wp: usize, lp: isize) -> Option<isize> {
     let r = match op {
         "add" | "insert" => {
-            // SAFETY: Zeichenkette des Programms
-            let s = unsafe { arg_str(lp) };
-            list(hwnd, |l| {
+            let data_only = list(hwnd, |l| l.data_only);
+            // SAFETY: Zeichenkette des Programms (bei Listen ohne LBS_HASSTRINGS nur Elementdaten)
+            let s = if data_only { String::new() } else { unsafe { arg_str(lp) } };
+            // Sortierte Liste ohne Zeichenketten: Platz über WM_COMPAREITEM beim Besitzer
+            let cmp_at = if op == "add" && sorted && data_only { Some(compare_pos(hwnd, lp)) } else { None };
+            let at = list(hwnd, |l| {
                 let n = l.items.len();
-                let at = if op == "add" {
+                let at = if let Some(p) = cmp_at {
+                    p.min(n)
+                } else if op == "add" {
                     if sorted {
                         l.items.iter().position(|(t, _)| t.to_lowercase() > s.to_lowercase()).unwrap_or(n)
                     } else {
@@ -157,32 +235,52 @@ fn list_msg(hwnd: usize, sorted: bool, multi: bool, op: &str, wp: usize, lp: isi
                 } else {
                     wp
                 };
-                l.items.insert(at, (s, 0));
+                l.items.insert(at, (s, if data_only { lp } else { 0 }));
                 l.sel.insert(at, false);
+                if l.owner == LBS_OWNERDRAWVARIABLE {
+                    l.heights.insert(at, 0);
+                }
                 if let Some(c) = l.cur.filter(|c| *c >= at) {
                     l.cur = Some(c + 1);
                 }
                 at as isize
+            });
+            if at >= 0 && list(hwnd, |l| l.owner == LBS_OWNERDRAWVARIABLE) {
+                let h = measure(hwnd, at as usize, if data_only { lp } else { 0 });
+                list(hwnd, |l| {
+                    if let Some(x) = l.heights.get_mut(at as usize) {
+                        *x = h;
+                    }
+                });
+            }
+            at
+        }
+        "delete" => {
+            delete_items(hwnd, Some(wp));
+            list(hwnd, |l| {
+                if wp >= l.items.len() {
+                    return LB_ERR;
+                }
+                l.items.remove(wp);
+                l.sel.remove(wp);
+                if wp < l.heights.len() {
+                    l.heights.remove(wp);
+                }
+                l.cur = match l.cur {
+                    Some(c) if c == wp => None,
+                    Some(c) if c > wp => Some(c - 1),
+                    c => c,
+                };
+                l.top = l.top.min(l.items.len().saturating_sub(1));
+                l.items.len() as isize
             })
         }
-        "delete" => list(hwnd, |l| {
-            if wp >= l.items.len() {
-                return LB_ERR;
-            }
-            l.items.remove(wp);
-            l.sel.remove(wp);
-            l.cur = match l.cur {
-                Some(c) if c == wp => None,
-                Some(c) if c > wp => Some(c - 1),
-                c => c,
-            };
-            l.top = l.top.min(l.items.len().saturating_sub(1));
-            l.items.len() as isize
-        }),
         "reset" => {
+            delete_items(hwnd, None);
             list(hwnd, |l| {
                 l.items.clear();
                 l.sel.clear();
+                l.heights.clear();
                 l.cur = None;
                 l.top = 0;
             });
@@ -204,6 +302,20 @@ fn list_msg(hwnd: usize, sorted: bool, multi: bool, op: &str, wp: usize, lp: isi
                 LB_ERR
             }
         }),
+        "gettext" | "gettextlen" if list(hwnd, |l| l.data_only) => {
+            // Ohne LBS_HASSTRINGS liefert LB_GETTEXT die Elementdaten (Zeigergröße)
+            let d = list(hwnd, |l| l.items.get(wp).map(|x| x.1));
+            match d {
+                None => LB_ERR,
+                Some(d) => {
+                    if op == "gettext" && lp != 0 {
+                        // SAFETY: Puffer des Programms, mindestens zeigergroß (Windows-Vertrag)
+                        unsafe { crate::wow::put_ptr(lp as *mut u8, d as usize) };
+                    }
+                    crate::wow::ptr_size() as isize
+                }
+            }
+        }
         "gettext" | "gettextlen" => {
             let t = list(hwnd, |l| l.items.get(wp).map(|x| x.0.clone()));
             match t {
@@ -228,9 +340,16 @@ fn list_msg(hwnd: usize, sorted: bool, multi: bool, op: &str, wp: usize, lp: isi
             None => LB_ERR,
         }),
         "find" | "findexact" | "select" => {
-            // SAFETY: Zeichenkette des Programms
-            let s = unsafe { arg_str(lp) };
-            let i = list(hwnd, |l| find(&l.items, wp as isize, &s, op == "findexact"));
+            let data_only = list(hwnd, |l| l.data_only);
+            // SAFETY: Zeichenkette des Programms (ohne LBS_HASSTRINGS: Elementdaten)
+            let s = if data_only { String::new() } else { unsafe { arg_str(lp) } };
+            let i = list(hwnd, |l| {
+                if data_only {
+                    find_data(&l.items, wp as isize, lp)
+                } else {
+                    find(&l.items, wp as isize, &s, op == "findexact")
+                }
+            });
             if op == "select" && i >= 0 && !multi {
                 list(hwnd, |l| {
                     l.sel.iter_mut().for_each(|s| *s = false);
@@ -249,7 +368,142 @@ fn list_msg(hwnd: usize, sorted: bool, multi: bool, op: &str, wp: usize, lp: isi
 }
 
 fn visible_rows(hwnd: usize, h: i32) -> usize {
-    ((h - 4) / row_h(hwnd)).max(1) as usize
+    let rh = row_h(hwnd);
+    list(hwnd, |l| l.rows_fit(h, rh))
+}
+
+/// Suche nach Elementdaten (Owner-Draw ohne LBS_HASSTRINGS), ringsum ab `start`
+fn find_data(items: &[(String, isize)], start: isize, d: isize) -> isize {
+    let n = items.len();
+    let first = if start < 0 || start as usize >= n { 0 } else { start as usize + 1 };
+    (0..n).map(|k| (first + k) % n).find(|i| items[*i].1 == d).map_or(LB_ERR, |i| i as isize)
+}
+
+/// WM_MEASUREITEM an den Besitzer; Rückgabe: Zeilenhöhe (Vorgabe: Höhe aus der Schrift)
+fn measure(hwnd: usize, item: usize, data: isize) -> i32 {
+    let Some(i) = info(hwnd) else { return 16 };
+    let base = {
+        let fixed = list(hwnd, |l| std::mem::replace(&mut l.item_h, 0));
+        let h = row_h(hwnd);
+        list(hwnd, |l| l.item_h = fixed);
+        h
+    };
+    // MEASUREITEMSTRUCT (64 Bit): CtlType, CtlID, itemID, itemWidth, itemHeight, itemData@24
+    let mut m = [0u64; 4];
+    let p = m.as_mut_ptr() as *mut u32;
+    // SAFETY: lokale Struktur passender Größe
+    unsafe {
+        *p = ODT_LISTBOX;
+        *p.add(1) = i.id as u32;
+        *p.add(2) = item as u32;
+        *p.add(3) = i.cw as u32;
+        *p.add(4) = base as u32;
+    }
+    m[3] = data as u64;
+    send(i.parent, WM_MEASUREITEM, i.id, m.as_mut_ptr() as isize);
+    // SAFETY: wie oben
+    let h = unsafe { *p.add(4) } as i32;
+    if h > 0 {
+        h
+    } else {
+        base
+    }
+}
+
+/// Einfügestelle einer sortierten Liste ohne Zeichenketten: vor dem ersten Eintrag, den der
+/// Besitzer per WM_COMPAREITEM als größer meldet
+fn compare_pos(hwnd: usize, data: isize) -> usize {
+    let Some(i) = info(hwnd) else { return usize::MAX };
+    let items: Vec<isize> = list(hwnd, |l| l.items.iter().map(|x| x.1).collect());
+    for (k, d) in items.iter().enumerate() {
+        // COMPAREITEMSTRUCT (64 Bit): CtlType, CtlID, hwndItem@8, itemID1@16, itemData1@24,
+        // itemID2@32, itemData2@40, dwLocaleId@48
+        let mut c = [0u64; 7];
+        let p = c.as_mut_ptr() as *mut u32;
+        // SAFETY: lokale Struktur passender Größe
+        unsafe {
+            *p = ODT_LISTBOX;
+            *p.add(1) = i.id as u32;
+        }
+        c[1] = hwnd as u64;
+        c[2] = u32::MAX as u64; // neuer Eintrag hat noch keinen Index
+        c[3] = data as u64;
+        c[4] = k as u64;
+        c[5] = *d as u64;
+        c[6] = 0x0409;
+        let r = send(i.parent, WM_COMPAREITEM, i.id, c.as_mut_ptr() as isize) as i32;
+        if r < 0 {
+            return k;
+        }
+    }
+    items.len()
+}
+
+/// WM_DELETEITEM an den Besitzer für einen Eintrag oder alle (nur Owner-Draw-Listen)
+fn delete_items(hwnd: usize, which: Option<usize>) {
+    let Some(i) = info(hwnd) else { return };
+    if i.style & LBS_OWNERDRAW == 0 || i.parent == 0 {
+        return;
+    }
+    let items: Vec<(usize, isize)> =
+        list(hwnd, |l| l.items.iter().enumerate().filter(|(k, _)| which.is_none_or(|w| w == *k)).map(|(k, x)| (k, x.1)).collect());
+    for (k, d) in items {
+        // DELETEITEMSTRUCT (64 Bit): CtlType, CtlID, itemID, hwndItem@16, itemData@24
+        let mut s = [0u64; 4];
+        let p = s.as_mut_ptr() as *mut u32;
+        // SAFETY: lokale Struktur passender Größe
+        unsafe {
+            *p = ODT_LISTBOX;
+            *p.add(1) = i.id as u32;
+            *p.add(2) = k as u32;
+        }
+        s[2] = hwnd as u64;
+        s[3] = d as u64;
+        send(i.parent, WM_DELETEITEM, i.id, s.as_mut_ptr() as isize);
+    }
+}
+
+/// Owner-Draw: jede sichtbare Zeile per WM_DRAWITEM vom Besitzer zeichnen lassen
+fn draw_owner_rows(hwnd: usize, dc: usize, l: &List, i: &Info, rh: i32) {
+    let mut y = 2;
+    for k in l.top..l.items.len() {
+        if y >= i.ch - 2 {
+            break;
+        }
+        let h = l.h(k, rh);
+        let mut state = 0;
+        if l.sel.get(k).copied().unwrap_or(false) {
+            state |= ODS_SELECTED;
+        }
+        if i.focused && l.cur == Some(k) {
+            state |= ODS_FOCUS;
+        }
+        if disabled(i) {
+            state |= ODS_DISABLED;
+        }
+        // DRAWITEMSTRUCT (64 Bit): CtlType, CtlID, itemID, itemAction, itemState, hwndItem@24,
+        // hDC@32, rcItem@40, itemData@56
+        let mut d = [0u64; 8];
+        let p = d.as_mut_ptr() as *mut u32;
+        // SAFETY: lokale Struktur passender Größe
+        unsafe {
+            *p = ODT_LISTBOX;
+            *p.add(1) = i.id as u32;
+            *p.add(2) = k as u32;
+            *p.add(3) = ODA_DRAWENTIRE;
+            *p.add(4) = state;
+            let r = p.add(10) as *mut i32;
+            *r = 0;
+            *r.add(1) = y;
+            *r.add(2) = i.cw;
+            *r.add(3) = y + h;
+        }
+        d[3] = hwnd as u64;
+        d[4] = dc as u64;
+        d[7] = l.items[k].1 as u64;
+        send(i.parent, WM_DRAWITEM, i.id, d.as_mut_ptr() as isize);
+        y += h;
+    }
 }
 
 fn ensure_visible(l: &mut List, rows: usize) {
@@ -305,18 +559,28 @@ fn draw_indicator(dc: usize, l: &List, w: i32, h: i32, rh: i32) {
 pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     let Some(i) = info(hwnd) else { return 0 };
     if msg == WM_CREATE {
-        if i.style & (LBS_OWNERDRAW | LBS_MULTICOLUMN) != 0 {
-            eprintln!("nocta-pe: LISTBOX mit Owner-Draw oder mehreren Spalten wird nicht unterstützt (KI-PE-009)");
+        if i.style & LBS_MULTICOLUMN != 0 {
+            eprintln!("nocta-pe: LISTBOX mit mehreren Spalten wird nicht unterstützt (KI-PE-009)");
             return -1;
         }
+        let owner = i.style & LBS_OWNERDRAW;
+        let owner = if owner & LBS_OWNERDRAWVARIABLE != 0 { LBS_OWNERDRAWVARIABLE } else { owner };
         list(hwnd, |l| {
             l.vscroll = i.style & super::scroll::WS_VSCROLL != 0;
             l.keep_bar = i.style & LBS_DISABLENOSCROLL != 0;
+            l.owner = owner;
+            l.data_only = owner != 0 && i.style & LBS_HASSTRINGS == 0;
         });
+        if owner == LBS_OWNERDRAWFIXED {
+            // Feste Zeilenhöhe fragt Windows einmal beim Erzeugen ab
+            let h = measure(hwnd, 0, 0);
+            list(hwnd, |l| l.item_h = h);
+        }
         return 0;
     }
     if let Some(r) = super::controls::common(hwnd, msg, wp, lp) {
         if msg == WM_NCDESTROY {
+            delete_items(hwnd, None);
             if let Some(m) = LISTS.lock().unwrap().as_mut() {
                 m.remove(&hwnd);
             }
@@ -404,10 +668,9 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
         }
         0x0198 => {
             // LB_GETITEMRECT
-            let top = list(hwnd, |l| l.top) as i32;
-            let y = 2 + (wp as i32 - top) * rh;
+            let (y, h) = list(hwnd, |l| (2 + l.y_of(wp, rh), l.h(wp, rh)));
             // SAFETY: RECT des Programms
-            unsafe { std::ptr::copy_nonoverlapping([0i32, y, i.cw, y + rh].as_ptr(), lp as *mut i32, 4) };
+            unsafe { std::ptr::copy_nonoverlapping([0i32, y, i.cw, y + h].as_ptr(), lp as *mut i32, 4) };
             1
         }
         0x019E => {
@@ -417,7 +680,39 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
             0
         }
         0x019F => list(hwnd, |l| l.cur.map_or(0, |c| c as isize)), // LB_GETCARETINDEX
-        0x01A1 => rh as isize,                                     // LB_GETITEMHEIGHT
+        0x01A1 => list(hwnd, |l| l.h(wp, rh)) as isize,            // LB_GETITEMHEIGHT
+        0x01A0 => {
+            // LB_SETITEMHEIGHT (variable Listen: je Eintrag, sonst für alle)
+            let h = (lp & 0xFFFF) as i32;
+            if h > 255 || h <= 0 {
+                return LB_ERR;
+            }
+            let r = list(hwnd, |l| {
+                if l.owner == LBS_OWNERDRAWVARIABLE {
+                    match l.heights.get_mut(wp) {
+                        Some(x) => {
+                            *x = h;
+                            0
+                        }
+                        None => LB_ERR,
+                    }
+                } else {
+                    l.item_h = h;
+                    0
+                }
+            });
+            invalidate(hwnd);
+            r
+        }
+        0x01A9 => {
+            // LB_ITEMFROMPOINT: LOWORD Index, HIWORD 1 = außerhalb des Client-Bereichs
+            let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
+            let x = (lp & 0xFFFF) as i16 as i32;
+            let (k, n) = list(hwnd, |l| (l.row_at(y - 2, rh), l.items.len()));
+            let outside = x < 0 || x >= i.cw || y < 0 || y >= i.ch || k.is_none();
+            let k = k.unwrap_or(n.saturating_sub(1));
+            ((outside as isize) << 16) | (k as isize & 0xFFFF)
+        }
         0x0192 | 0x0196 | 0x018D => {
             // LB_GETHORIZONTALEXTENT/LB_DIR/LB_SETTABSTOPS …
             eprintln!("nocta-pe: LISTBOX-Nachricht 0x{msg:04X} wird nicht unterstützt (KI-PE-009)");
@@ -439,7 +734,11 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
                     g::round_rect(dc, 0, 0, i.cw, i.ch, 0.0, None, Some(BORDER));
                 }
                 let l = list(hwnd, |l| l.clone());
-                draw_rows(dc, &l, i.cw, i.ch, rh, i.focused, !disabled(i), None);
+                if l.owner != 0 {
+                    draw_owner_rows(hwnd, dc, &l, i, rh);
+                } else {
+                    draw_rows(dc, &l, i.cw, i.ch, rh, i.focused, !disabled(i), None);
+                }
                 if !l.vscroll {
                     draw_indicator(dc, &l, i.cw, i.ch, rh);
                 }
@@ -465,7 +764,7 @@ pub extern "win64" fn listbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
                 return 0;
             }
             let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
-            let idx = list(hwnd, |l| l.top) + ((y - 2).max(0) / rh) as usize;
+            let idx = list(hwnd, |l| l.row_at((y - 2).max(0), rh)).unwrap_or(usize::MAX);
             let (shift, ctrl) = ui(|u| (u.shift, u.ctrl));
             let now = now_ms();
             let changed = list(hwnd, |l| {

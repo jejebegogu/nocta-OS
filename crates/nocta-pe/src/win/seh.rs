@@ -778,6 +778,38 @@ pub fn install() {
     init_thread_signals();
 }
 
+/// Rohe Rücksprungadressen auf stderr (ohne Speicheranforderung, für Abstürze in nocta-pe
+/// selbst); mit „Bezug“ aus der Absturzmeldung per addr2line auflösbar.
+unsafe fn raw_backtrace() {
+    #[repr(C)]
+    struct UnwindContext {
+        _p: [u8; 0],
+    }
+    extern "C" {
+        fn _Unwind_Backtrace(cb: extern "C" fn(*mut UnwindContext, *mut libc::c_void) -> i32, arg: *mut libc::c_void) -> i32;
+        fn _Unwind_GetIP(ctx: *mut UnwindContext) -> usize;
+    }
+    extern "C" fn frame(ctx: *mut UnwindContext, arg: *mut libc::c_void) -> i32 {
+        // SAFETY: arg zeigt auf den Zähler unten; ctx stammt vom Unwinder
+        unsafe {
+            let n = &mut *(arg as *mut u32);
+            *n += 1;
+            if *n > 40 {
+                return 5; // _URC_END_OF_STACK
+            }
+            let ip = _Unwind_GetIP(ctx) as u64;
+            let mut line = *b"  bei 0000000000000000\n";
+            for i in 0..16 {
+                line[6 + i] = b"0123456789abcdef"[(ip >> (4 * (15 - i)) & 0xF) as usize];
+            }
+            libc::write(2, line.as_ptr() as *const _, line.len());
+        }
+        0
+    }
+    let mut n = 0u32;
+    _Unwind_Backtrace(frame, &mut n as *mut u32 as *mut libc::c_void);
+}
+
 pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *mut libc::c_void) {
     // SAFETY: Kernel liefert gültige siginfo/ucontext für diesen Thread.
     unsafe {
@@ -791,8 +823,39 @@ pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *
             let mut sa: libc::sigaction = std::mem::zeroed();
             sa.sa_sigaction = libc::SIG_DFL;
             libc::sigaction(sig, &sa, std::ptr::null_mut());
-            let msg = b"nocta-pe: Absturz ausserhalb des Windows-Programms\n";
+            // Ohne Speicheranforderung: Signal und Befehlszeiger als Hex für die Fehlersuche
+            let mut msg =
+                *b"nocta-pe: Absturz ausserhalb des Windows-Programms (Signal 00, RIP 0000000000000000, Bezug 0000000000000000)\n";
+            let hex = |v: u64, out: &mut [u8]| {
+                let n = out.len();
+                for (i, o) in out.iter_mut().enumerate() {
+                    *o = b"0123456789abcdef"[(v >> (4 * (n - 1 - i)) & 0xF) as usize];
+                }
+            };
+            hex(sig as u64, &mut msg[59..61]);
+            hex(rip, &mut msg[67..83]);
+            // Bezugsadresse (diese Funktion) zum Umrechnen in Offsets der Programmdatei
+            hex(on_signal as *const () as u64, &mut msg[91..107]);
             libc::write(2, msg.as_ptr() as *const _, msg.len());
+            raw_backtrace();
+            // Stapelinhalt, der wie Code-Adressen von nocta-pe aussieht (mögliche Rücksprünge)
+            let rsp = g[libc::REG_RSP as usize] as u64;
+            let base = on_signal as *const () as u64;
+            let mut hits = 0;
+            for k in 0..4096u64 {
+                let v = std::ptr::read_volatile((rsp + 8 * k) as *const u64);
+                if v > base.saturating_sub(0x0200_0000) && v < base + 0x0200_0000 {
+                    let mut line = *b"  Stapel 0000000000000000\n";
+                    for i in 0..16 {
+                        line[9 + i] = b"0123456789abcdef"[(v >> (4 * (15 - i)) & 0xF) as usize];
+                    }
+                    libc::write(2, line.as_ptr() as *const _, line.len());
+                    hits += 1;
+                    if hits >= 48 {
+                        break;
+                    }
+                }
+            }
             return; // Befehl wird wiederholt und trifft nun den Standardhandler
         }
         let si = &*info;

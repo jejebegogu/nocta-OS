@@ -196,6 +196,23 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
                 };
                 eprintln!("nocta-pe/seh32: verzögertes Laden: {}!{what}", String::from_utf8_lossy(dll));
             }
+            if code == 0x0EED_FADE && rd(rec, 16) >= 2 {
+                // Delphi-Ausnahme: Parameter 1 = Objekt; Klassenname über VMT-56 (ShortString),
+                // Exception.FMessage (UnicodeString) bei Objekt+4
+                let obj = rd(rec, 24) as usize;
+                let vmt = rd(obj, 0) as usize;
+                let name_p = rd(vmt.wrapping_sub(56), 0) as usize;
+                let len = *(name_p as *const u8) as usize;
+                let name = String::from_utf8_lossy(std::slice::from_raw_parts((name_p + 1) as *const u8, len.min(64))).into_owned();
+                let m = rd(obj, 4) as usize;
+                let msg = if m == 0 {
+                    String::new()
+                } else {
+                    let n = rd(m - 4, 0) as usize;
+                    String::from_utf16_lossy(std::slice::from_raw_parts(m as *const u16, n.min(400)))
+                };
+                eprintln!("nocta-pe/seh32: Delphi-Ausnahme {name}: {msg}");
+            }
         }
         // 1. Vektor-Handler (EXCEPTION_POINTERS)
         let ptrs = [rec as u32, ctx as u32];

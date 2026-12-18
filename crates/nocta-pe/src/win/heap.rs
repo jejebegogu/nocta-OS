@@ -6,9 +6,20 @@
 use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
 
 const HDR: usize = 16;
+/// Prüfmodus (NOCTA_PE_HEAPCHECK=1): Kennung im Kopf und Schutzbytes hinter jedem Block, beim
+/// Freigeben geprüft – findet Überläufe und doppeltes Freigeben in Programmen und in nocta-pe.
+const GUARD: usize = 32;
+const MAGIC_LIVE: usize = 0x4E6F_6374_614C_6976;
+const MAGIC_DEAD: usize = 0x4E6F_6374_6146_7265;
+
+fn checking() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var_os("NOCTA_PE_HEAPCHECK").is_some())
+}
 
 fn layout(n: usize) -> Option<Layout> {
-    Layout::from_size_align(n.checked_add(HDR)?, 16).ok()
+    let extra = if checking() { GUARD } else { 0 };
+    Layout::from_size_align(n.checked_add(HDR + extra)?, 16).ok()
 }
 
 /// # Safety
@@ -31,6 +42,10 @@ unsafe fn raw(n: usize, zero: bool) -> *mut u8 {
         return p;
     }
     (p as *mut usize).write(n);
+    if checking() {
+        (p as *mut usize).add(1).write(MAGIC_LIVE);
+        std::ptr::write_bytes(p.add(HDR + n), 0xFD, GUARD);
+    }
     p.add(HDR)
 }
 /// # Safety
@@ -41,6 +56,19 @@ pub unsafe fn free(p: *mut u8) {
     }
     let base = p.sub(HDR);
     let n = (base as *const usize).read();
+    if checking() {
+        let magic = (base as *const usize).add(1).read();
+        if magic != MAGIC_LIVE {
+            eprintln!("nocta-pe/heap: Block {p:p} ungültig oder doppelt freigegeben (Kennung {magic:#x})");
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+            return;
+        }
+        let g = std::slice::from_raw_parts(p.add(n), GUARD);
+        if let Some(i) = g.iter().position(|b| *b != 0xFD) {
+            eprintln!("nocta-pe/heap: Überlauf hinter Block {p:p} (Größe {n}) ab Byte {i}: {:02x?}", &g[i..(i + 8).min(GUARD)]);
+        }
+        (base as *mut usize).add(1).write(MAGIC_DEAD);
+    }
     dealloc(base, layout(n).unwrap());
 }
 /// # Safety

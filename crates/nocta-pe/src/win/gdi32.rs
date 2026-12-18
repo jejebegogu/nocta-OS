@@ -7,6 +7,8 @@
 //! abgebildet (Proportional: Inter/DejaVu Sans, Festbreite: JetBrains Mono/DejaVu Sans Mono).
 
 mod dib;
+mod region;
+mod shapes;
 
 use super::user32::{self, Rect};
 use super::ExportTable;
@@ -33,6 +35,8 @@ enum Obj {
     },
     /// Farbpalette; Einträge in PALETTES
     Palette,
+    /// Region; Rechtecke in region::REGIONS
+    Region,
 }
 
 /// Paletteneinträge (PALETTEENTRY: rot, grün, blau, Flags) je Handle
@@ -93,12 +97,30 @@ struct Dc {
     align: u32,
     dc_brush: u32,
     dc_pen: u32,
+    /// Fensterursprung (logisch) und Viewport-Ursprung (Gerät): Gerät = logisch − worg + vorg
+    worg: (i32, i32),
+    vorg: (i32, i32),
+    brush_org: (i32, i32),
+    /// Mischmodus für Stift und Pinsel (R2_*, 13 = R2_COPYPEN)
+    rop2: i32,
+    stretch: i32,
+    poly_fill: i32,
+    /// Ausschneidebereich in Gerätekoordinaten: Schlüssel in region::REGIONS (0 = keiner)
+    clip: usize,
+}
+
+impl Dc {
+    fn offset(&self) -> (i32, i32) {
+        (self.vorg.0 - self.worg.0, self.vorg.1 - self.worg.1)
+    }
 }
 
 struct Gdi {
     objs: HashMap<usize, Obj>,
     dcs: HashMap<usize, Dc>,
     next: usize,
+    /// SaveDC-Stapel je DC
+    saved: HashMap<usize, Vec<Dc>>,
 }
 
 static GDI: Mutex<Option<Gdi>> = Mutex::new(None);
@@ -137,7 +159,7 @@ fn gdi<R>(f: impl FnOnce(&mut Gdi) -> R) -> R {
         objs.insert(STOCK_BASE + DC_BRUSH, Obj::Brush(Some(0xFFFFFF)));
         objs.insert(STOCK_BASE + DC_PEN, Obj::Pen { width: 1, color: Some(0) });
         objs.insert(STOCK_BASE + DEFAULT_PALETTE, Obj::Palette);
-        Gdi { objs, dcs: HashMap::new(), next: 0x0090_0000 }
+        Gdi { objs, dcs: HashMap::new(), next: 0x0090_0000, saved: HashMap::new() }
     });
     f(s)
 }
@@ -180,28 +202,64 @@ struct Canvas<'a> {
     w: i32,
     h: i32,
     bottom_up: bool,
+    /// Logisch → Gerät (siehe Dc::offset)
+    ox: i32,
+    oy: i32,
+    /// Ausschneidebereich (Gerätekoordinaten); None = ganze Fläche
+    clip: Option<Vec<region::R>>,
+    /// Mischmodus R2_* für set/fill (13 = kopieren); Text und Blits setzen ihn nicht
+    rop2: i32,
 }
 impl Canvas<'_> {
-    fn idx(&self, x: i32, y: i32) -> Option<usize> {
+    fn new(px: &mut [u32], w: i32, h: i32, bottom_up: bool) -> Canvas<'_> {
+        Canvas { px, w, h, bottom_up, ox: 0, oy: 0, clip: None, rop2: 13 }
+    }
+    fn idx_dev(&self, x: i32, y: i32) -> Option<usize> {
         if x < 0 || y < 0 || x >= self.w || y >= self.h {
             return None;
         }
         let row = if self.bottom_up { self.h - 1 - y } else { y };
         Some((row * self.w + x) as usize)
     }
+    fn visible(&self, x: i32, y: i32) -> bool {
+        self.clip.as_ref().is_none_or(|c| c.iter().any(|r| x >= r.0 && y >= r.1 && x < r.2 && y < r.3))
+    }
+    /// R2-Mischung: Wahrheitstabelle (rop2 − 1) über (Stift P, Ziel D), bitweise
+    fn mix2(&self, p: u32, d: u32) -> u32 {
+        let t = (self.rop2 - 1).clamp(0, 15) as u32;
+        let mut r = 0;
+        for i in 0..4 {
+            if t >> i & 1 != 0 {
+                let pp = if i & 2 != 0 { p } else { !p };
+                let dd = if i & 1 != 0 { d } else { !d };
+                r |= pp & dd;
+            }
+        }
+        r & 0xFFFFFF
+    }
+    fn put_dev(&mut self, x: i32, y: i32, c: u32) {
+        if let Some(i) = self.idx_dev(x, y) {
+            self.px[i] = if self.rop2 == 13 { c } else { self.mix2(c, self.px[i]) };
+        }
+    }
     fn set(&mut self, x: i32, y: i32, c: u32) {
-        if let Some(i) = self.idx(x, y) {
-            self.px[i] = c;
+        let (x, y) = (x + self.ox, y + self.oy);
+        if self.visible(x, y) {
+            self.put_dev(x, y, c);
         }
     }
     fn get(&self, x: i32, y: i32) -> Option<u32> {
-        self.idx(x, y).map(|i| self.px[i] & 0xFFFFFF)
+        self.idx_dev(x + self.ox, y + self.oy).map(|i| self.px[i] & 0xFFFFFF)
     }
     fn blend(&mut self, x: i32, y: i32, c: u32, a: u8) {
         if a == 0 {
             return;
         }
-        if let Some(i) = self.idx(x, y) {
+        let (x, y) = (x + self.ox, y + self.oy);
+        if !self.visible(x, y) {
+            return;
+        }
+        if let Some(i) = self.idx_dev(x, y) {
             if a == 255 {
                 self.px[i] = c;
                 return;
@@ -211,19 +269,33 @@ impl Canvas<'_> {
             self.px[i] = (mix(c >> 16 & 0xFF, d >> 16 & 0xFF) << 16) | (mix(c >> 8 & 0xFF, d >> 8 & 0xFF) << 8) | mix(c & 0xFF, d & 0xFF);
         }
     }
-    fn fill(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
-        for y in t.max(0)..b.min(self.h) {
-            for x in l.max(0)..r.min(self.w) {
-                self.set(x, y, c);
+    /// Rechteck in Gerätekoordinaten, auf Fläche und Ausschneidebereich begrenzt
+    fn fill_dev(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
+        let (l, t, r, b) = (l.max(0), t.max(0), r.min(self.w), b.min(self.h));
+        if l >= r || t >= b {
+            return;
+        }
+        let parts: Vec<region::R> = match &self.clip {
+            None => vec![(l, t, r, b)],
+            Some(cl) => cl.iter().filter_map(|k| region::intersect_rect((l, t, r, b), *k)).collect(),
+        };
+        for (l, t, r, b) in parts {
+            for y in t..b {
+                for x in l..r {
+                    self.put_dev(x, y, c);
+                }
             }
         }
+    }
+    fn fill(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
+        self.fill_dev(l + self.ox, t + self.oy, r + self.ox, b + self.oy, c);
     }
 }
 
 /// Führt `f` mit dem Zielpuffer des DC aus. Fenster-DCs melden dem Fenster danach „geändert“.
 fn with_canvas<R>(dc: &Dc, objs: &HashMap<usize, Obj>, f: impl FnOnce(&mut Canvas) -> R) -> Option<R> {
     match dc.target {
-        Target::Window(hwnd) => user32::with_buffer(hwnd, |buf, w, h| f(&mut Canvas { px: buf, w, h, bottom_up: false })),
+        Target::Window(hwnd) => user32::with_buffer(hwnd, |buf, w, h| f(&mut prepare(Canvas::new(buf, w, h, false), dc))),
         Target::Bitmap(b) => match objs.get(&b) {
             Some(Obj::Bitmap { w, h, ptr, bottom_up }) => {
                 // SAFETY: Bitmapspeicher (eigener oder DIB-Section des Programms) mit w*h Pixeln.
@@ -233,7 +305,7 @@ fn with_canvas<R>(dc: &Dc, objs: &HashMap<usize, Obj>, f: impl FnOnce(&mut Canva
                 if shadow {
                     dib::sync_in(b, s);
                 }
-                let r = f(&mut Canvas { px: s, w: *w, h: *h, bottom_up: *bottom_up });
+                let r = f(&mut prepare(Canvas::new(s, *w, *h, *bottom_up), dc));
                 if shadow {
                     dib::sync_out(b, s);
                 }
@@ -242,6 +314,15 @@ fn with_canvas<R>(dc: &Dc, objs: &HashMap<usize, Obj>, f: impl FnOnce(&mut Canva
             _ => None,
         },
     }
+}
+
+/// Ursprung und Ausschneidebereich des DC auf die Zeichenfläche übertragen
+fn prepare<'a>(mut c: Canvas<'a>, dc: &Dc) -> Canvas<'a> {
+    (c.ox, c.oy) = dc.offset();
+    if dc.clip != 0 {
+        c.clip = Some(region::rects(dc.clip));
+    }
+    c
 }
 
 fn draw<R>(hdc: usize, f: impl FnOnce(&Dc, &HashMap<usize, Obj>, &mut Canvas) -> R) -> Option<R> {
@@ -293,6 +374,13 @@ fn new_dc(g: &mut Gdi, target: Target) -> usize {
             align: 0,
             dc_brush: 0xFFFFFF,
             dc_pen: 0,
+            worg: (0, 0),
+            vorg: (0, 0),
+            brush_org: (0, 0),
+            rop2: 13,
+            stretch: 1,
+            poly_fill: 1,
+            clip: 0,
         },
     );
     h
@@ -305,7 +393,7 @@ pub fn window_dc(hwnd: usize, _paint: bool) -> usize {
 /// DC freigeben (EndPaint/ReleaseDC).
 pub fn release_dc(hdc: usize) {
     gdi(|g| {
-        g.dcs.remove(&hdc);
+        drop_dc(g, hdc);
     });
 }
 /// Hintergrund eines Fensters füllen (WM_ERASEBKGND) – Pinsel kann COLOR_xxx+1 sein.
@@ -345,14 +433,52 @@ extern "win64" fn CreateCompatibleDC(_hdc: usize) -> usize {
         h
     })
 }
+/// DC-Zustand verwerfen (Ausschneidebereiche des DC und seines SaveDC-Stapels freigeben)
+fn drop_dc(g: &mut Gdi, hdc: usize) -> bool {
+    let Some(d) = g.dcs.remove(&hdc) else { return false };
+    region::free(d.clip);
+    for s in g.saved.remove(&hdc).unwrap_or_default() {
+        region::free(s.clip);
+    }
+    true
+}
 extern "win64" fn DeleteDC(hdc: usize) -> i32 {
-    gdi(|g| g.dcs.remove(&hdc).is_some()) as i32
+    gdi(|g| drop_dc(g, hdc)) as i32
 }
-extern "win64" fn SaveDC(_hdc: usize) -> i32 {
-    1
+/// Legt den Zustand (Objekte, Ursprünge, Modi, Ausschneidebereich) auf den Stapel; Ergebnis: Tiefe
+extern "win64" fn SaveDC(hdc: usize) -> i32 {
+    gdi(|g| {
+        let Some(mut d) = g.dcs.get(&hdc).copied() else { return 0 };
+        d.clip = region::duplicate(d.clip);
+        let st = g.saved.entry(hdc).or_default();
+        st.push(d);
+        st.len() as i32
+    })
 }
-extern "win64" fn RestoreDC(_hdc: usize, _n: i32) -> i32 {
-    1
+/// n > 0: Zustand Nummer n; n < 0: n Schritte zurück
+extern "win64" fn RestoreDC(hdc: usize, n: i32) -> i32 {
+    gdi(|g| {
+        let Some(st) = g.saved.get_mut(&hdc) else { return 0 };
+        let depth = st.len() as i32;
+        let target = if n < 0 { depth + n + 1 } else { n };
+        if target < 1 || target > depth || !g.dcs.contains_key(&hdc) {
+            return 0;
+        }
+        while st.len() as i32 > target {
+            region::free(st.pop().unwrap().clip);
+        }
+        let mut d = st.pop().unwrap();
+        let cur = g.dcs.get_mut(&hdc).unwrap();
+        region::free(cur.clip);
+        // Der Ziel-DC bleibt derselbe (Fenster/Bitmap ändern sich durch SelectObject mit)
+        d.target = match (cur.target, d.target) {
+            (Target::Window(w), _) => Target::Window(w),
+            (_, Target::Bitmap(_)) => Target::Bitmap(d.bitmap),
+            (t, _) => t,
+        };
+        *cur = d;
+        1
+    })
 }
 
 // ---- Objekte ---------------------------------------------------------------------------------
@@ -475,6 +601,10 @@ unsafe extern "win64" fn CreateFontW(
 }
 
 extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
+    // Region: wie SelectClipRgn, Ergebnis ist die Art der Region
+    if gdi(|g| g.objs.get(&h) == Some(&Obj::Region)) {
+        return region::select_clip(hdc, h) as usize;
+    }
     gdi(|g| {
         let Some(o) = g.objs.get(&h).copied() else { return 0 };
         let Some(dc) = g.dcs.get_mut(&hdc) else { return 0 };
@@ -483,6 +613,7 @@ extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
             Obj::Pen { .. } => std::mem::replace(&mut dc.pen, h),
             Obj::Font { .. } => std::mem::replace(&mut dc.font, h),
             Obj::Palette => 0, // Paletten wählt nur SelectPalette
+            Obj::Region => 0,  // oben behandelt
             Obj::Bitmap { .. } => {
                 if let Target::Bitmap(_) = dc.target {
                     dc.target = Target::Bitmap(h);
@@ -505,6 +636,9 @@ extern "win64" fn DeleteObject(h: usize) -> i32 {
     dib::unregister(h);
     if r == Some(Obj::Palette) {
         palettes(|m| m.remove(&h));
+    }
+    if r == Some(Obj::Region) {
+        region::free(h);
     }
     r.is_some() as i32
 }
@@ -1326,6 +1460,11 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
             let n = palettes(|m| m.get(&h).map_or(0, |v| v.len())) as u16;
             b.extend_from_slice(&n.to_le_bytes());
         }
+        Some(Obj::Region) => {
+            // Regionen haben keine GetObject-Struktur (GetRegionData)
+            crate::teb::set_last_error(87);
+            return 0;
+        }
         None => {
             crate::teb::set_last_error(6);
             return 0;
@@ -1351,6 +1490,7 @@ extern "win64" fn GetObjectType(h: usize) -> u32 {
         Some(Obj::Palette) => 5,
         Some(Obj::Font { .. }) => 6,
         Some(Obj::Bitmap { .. }) => 7,
+        Some(Obj::Region) => 8,
         None => {
             if gdi(|g| g.dcs.contains_key(&h)) {
                 3 // OBJ_DC
@@ -1362,9 +1502,6 @@ extern "win64" fn GetObjectType(h: usize) -> u32 {
 }
 
 const SRCCOPY: u32 = 0x00CC_0020;
-const BLACKNESS: u32 = 0x0000_0042;
-const WHITENESS: u32 = 0x00FF_0062;
-const PATCOPY: u32 = 0x00F0_0021;
 
 /// Pixel aus einem Quell-DC lesen (Kopie, damit Quelle und Ziel gleich sein dürfen)
 fn read_area(src: usize, sx: i32, sy: i32, w: i32, h: i32) -> Option<Vec<u32>> {
@@ -1392,33 +1529,28 @@ extern "win64" fn StretchBlt(
     sh: i32,
     rop: u32,
 ) -> i32 {
-    match rop {
-        BLACKNESS | WHITENESS | PATCOPY => {
-            return draw(dst, |dc, objs, c| {
-                let col = match rop {
-                    BLACKNESS => Some(0),
-                    WHITENESS => Some(0xFFFFFF),
-                    _ => brush_color(objs, dc, dc.brush),
-                };
-                if let Some(col) = col {
-                    c.fill(dx, dy, dx + dw, dy + dh, col);
-                }
-            })
-            .is_some() as i32
-        }
-        SRCCOPY => {}
-        _ => {
-            eprintln!("nocta-pe: BitBlt-Rasteroperation 0x{rop:08x} wird noch nicht unterstützt (nur SRCCOPY/BLACKNESS/WHITENESS/PATCOPY)");
-            return 0;
-        }
-    }
-    let Some(pix) = read_area(src, sx, sy, sw, sh) else { return 0 };
-    draw(dst, |_, _, c| {
+    let code = (rop >> 16) as u8;
+    let (dw, dh) = (dw.max(0), dh.max(0));
+    let src_pix = if shapes::uses_source(code) {
+        let Some(pix) = read_area(src, sx, sy, sw, sh) else { return 0 };
+        Some(pix)
+    } else {
+        None
+    };
+    draw(dst, |dc, objs, c| {
+        let p = brush_color(objs, dc, dc.brush).unwrap_or(0);
         for y in 0..dh {
             for x in 0..dw {
-                let ux = (x * sw / dw.max(1)).clamp(0, sw - 1);
-                let uy = (y * sh / dh.max(1)).clamp(0, sh - 1);
-                c.set(dx + x, dy + y, pix[(uy * sw + ux) as usize]);
+                let s = src_pix.as_ref().map_or(0, |pix| {
+                    let ux = (x * sw / dw.max(1)).clamp(0, sw.max(1) - 1);
+                    let uy = (y * sh / dh.max(1)).clamp(0, sh.max(1) - 1);
+                    pix.get((uy * sw + ux) as usize).copied().unwrap_or(0)
+                });
+                if code == 0xCC {
+                    c.set(dx + x, dy + y, s);
+                } else if let Some(d) = c.get(dx + x, dy + y) {
+                    c.set(dx + x, dy + y, shapes::rop3(code, p, s, d));
+                }
             }
         }
     })
@@ -1618,6 +1750,8 @@ pub fn exports() -> ExportTable {
         StretchDIBits,
         SetDIBitsToDevice,
     ];
+    v.extend(region::exports());
+    v.extend(shapes::exports());
     let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32A").unwrap().1;
     v.push(("GetTextExtentPointA", a));
     let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32W").unwrap().1;
@@ -1816,6 +1950,13 @@ pub(crate) mod api {
                 align: 0,
                 dc_brush: 0xFFFFFF,
                 dc_pen: 0,
+                worg: (0, 0),
+                vorg: (0, 0),
+                brush_org: (0, 0),
+                rop2: 13,
+                stretch: 1,
+                poly_fill: 1,
+                clip: 0,
             };
             brush_color(&g.objs, &dc, brush)
         })

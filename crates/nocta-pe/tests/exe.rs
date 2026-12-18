@@ -308,6 +308,36 @@ fn delphi_basics() {
     }
 }
 
+/// Bausteine für den Inno-Setup-Installer, Teil 3: Regionen/Clipping, Ursprung, ROP, Polygone,
+/// Owner-Draw-Listenfelder, RichEdit mit RTF, bekannte Ordner, Rechnername, ECDSA (bcrypt),
+/// FormatMessage-Fehlerfall, VirtualFree.
+#[test]
+fn inno_parts() {
+    let Some(exe) = build("inno_parts", "inno_parts", &["-lgdi32", "-lbcrypt", "-lshell32", "-lole32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "regionen=ok\n",
+        "clipping=ok\n",
+        "ursprung=ok\n",
+        "rop=ok\n",
+        "polygon=ok\n",
+        "ownerdraw=ok\n",
+        "richedit=zeilen\n",
+        "richedit_rtf=ok\n",
+        "programme=ok\n",
+        "rechnername=ok\n",
+        "ecdsa=ok\n",
+        "formatmessage=ok\n",
+        "virtualfree=ok\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 #[test]
 fn processes_and_pipes() {
     let Some(exe) = build("proc", "proc", &[]) else {

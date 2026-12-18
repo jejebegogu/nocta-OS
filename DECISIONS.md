@@ -319,3 +319,13 @@ ohne Fremdcode: eigene Übergänge per Fernsprung (`jmp far 0x33:…` / `retfq`)
 den Strukturen mit Zeigern: jede API mit solchen Strukturen braucht eine 32-Bit-Anpassung und
 wird schrittweise freigeschaltet (Stufen in ROADMAP W9, offene Punkte KI-PE-014). Voraussetzung
 im Kernel: IA32_EMULATION und MODIFY_LDT_SYSCALL (Debian-Standard).
+
+## D-031 · 2026-12-18 · angenommen · Kryptografie in nocta-pe über RustCrypto
+**Kontext:** Windows-Programme nutzen CNG (bcrypt.dll), z. B. prüft Inno Setup seine
+`.issig`-Signaturen mit ECDSA P-256. Eigene Kurvenarithmetik wäre fehleranfällig und
+sicherheitskritisch.
+**Entscheidung:** bcrypt.dll wird in Rust nach der Microsoft-Doku (Funktionen, Blob-Formate,
+NTSTATUS-Werte) nachgebaut; die Mathematik kommt aus den geprüften RustCrypto-Bibliotheken
+(`p256`, `ecdsa`). Kein Wine-Code. Zufall aus `/dev/urandom`. Neue Algorithmen nur mit Test.
+**Folgen:** Zusätzliche Abhängigkeit (reines Rust, MIT/Apache-2.0). Signaturen sind
+deterministisch nach RFC 6979 – für Prüfer nicht unterscheidbar von zufälligen Nonces.

@@ -332,6 +332,33 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Dacl/Sacl/Owner/Group, GetSecurityDescriptorControl, InitializeAcl, IsValidAcl,
   AddAccessAllowedAce(Ex), AddAccessDeniedAce(Ex), GetUserNameA/W. wtsapi32:
   WTSRegister/UnRegisterSessionNotification. Test: `tests/pe/delphi_basics.c` (64 und 32 Bit).
+- **Für Inno Setup, Teil 3 (2026-12-18):** gdi32: Regionen (CreateRectRgn(Indirect),
+  CreateRoundRectRgn, CreateEllipticRgn(Indirect), CreatePolygonRgn, CombineRgn, SetRectRgn,
+  GetRgnBox, OffsetRgn, PtInRegion, RectInRegion, EqualRgn, FillRgn, PaintRgn, InvertRgn,
+  FrameRgn), Clipping (SelectClipRgn, ExtSelectClipRgn, IntersectClipRect, ExcludeClipRect,
+  OffsetClipRgn, GetClipRgn, GetClipBox, RectVisible, PtVisible), Ursprung und Ausdehnung
+  (Set/Get/OffsetWindowOrgEx, …ViewportOrgEx, Window-/ViewportExtEx, SetMapMode nur MM_TEXT,
+  LPtoDP/DPtoLP), SaveDC/RestoreDC mit echtem Zustandsstapel, SetBrushOrgEx, Set/GetROP2,
+  StretchBltMode, PolyFillMode, GetCurrentPositionEx, allgemeine ROP3 in BitBlt/StretchBlt/PatBlt,
+  MaskBlt (ohne Maske), Polygon, Polyline(To), PolyPolygon, PolyPolyline, PolyBezier(To), Arc,
+  ArcTo, Pie, Chord, AngleArc, RoundRect, (Ext)FloodFill, LineDDA, ExtTextOutA/W (ETO_OPAQUE,
+  ETO_CLIPPED, Abstände, ETO_PDY), CreateBrushIndirect (voll/leer), CreatePenIndirect,
+  ExtCreatePen, GdiFlush, UnrealizeObject, CreateHalftonePalette, AddFontResource(Ex)W/
+  RemoveFontResource(Ex)W (melden 0). user32: Owner-Draw-Listenfelder (LBS_OWNERDRAWFIXED/
+  -VARIABLE, mit/ohne LBS_HASSTRINGS; WM_MEASUREITEM, WM_DRAWITEM, WM_COMPAREITEM,
+  WM_DELETEITEM; LB_SETITEMHEIGHT, LB_ITEMFROMPOINT), RichEdit-Klassen (RICHEDIT50W,
+  RichEdit20W/A, RICHEDIT; msftedit/riched20/riched32 ladbar) mit RTF ein/aus (WM_SETTEXT,
+  EM_STREAMIN/OUT, EM_SET/GETTEXTEX, EM_GETTEXTLENGTHEX, EM_EX(GET|SET)SEL, EM_EXLIMITTEXT).
+  shell32: SHGetKnownFolderPath (44 bekannte Ordner). kernel32: GetComputerNameA/W,
+  GetComputerNameExA/W. bcrypt.dll (neu): BCryptOpenAlgorithmProvider (ECDSA_P256, RNG),
+  BCryptCloseAlgorithmProvider, BCryptGenerateKeyPair, BCryptFinalizeKeyPair,
+  BCryptImportKeyPair/BCryptExportKey (ECCPUBLICBLOB, ECCPRIVATEBLOB), BCryptDestroyKey,
+  BCryptSignHash, BCryptVerifySignature, BCryptGenRandom. msvcrt: wcscmp, wcsncmp, _wcsicmp,
+  _wcsnicmp, wcscpy, wcsncpy, wcscat, wcsncat, wcschr, wcsrchr, wcsstr. Korrekturen:
+  VirtualFree(MEM_RELEASE) gibt nur noch die eigene Reservierung frei (vorher auch angrenzenden
+  Speicher von nocta-pe), FormatMessage mit ALLOCATE_BUFFER setzt den Puffer bei Fehlern auf NULL.
+  Grenzen: KI-PE-017. Nachweis: Test `inno_parts` (64 und 32 Bit), Unit-Tests (Regionen,
+  ROP3-Tabelle, RTF, ECDSA).
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

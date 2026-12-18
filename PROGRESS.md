@@ -20,6 +20,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 
 ## Verlauf
 ### 2026-12-18
+- nocta-pe: Inno Setup, Teil 3 – **der echte Inno-Setup-6.4.3-Installer installiert sich still**
+  (`/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER`, Wegwerf-Umgebung mit eigenem Laufwerk C: und
+  eigener Registry): 38 Dateien (20 MB) unter `C:\Users\<Name>\AppData\Local\Programs\Inno Setup 6`
+  inklusive Deinstallationsprogramm und vier Startmenü-Verknüpfungen. Neu: GDI-Regionen und
+  Clipping, Fensterursprung, SaveDC/RestoreDC, ROP2/ROP3, Polygone/Bögen, ExtTextOut,
+  Owner-Draw-Listenfelder, RichEdit mit RTF, SHGetKnownFolderPath, GetComputerName(Ex), bcrypt
+  (ECDSA P-256, D-031), breite C-Zeichenkettenfunktionen. Zwei echte Fehler behoben: VirtualFree
+  gab angrenzenden Speicher von nocta-pe mit frei (Heap-Beschädigung), FormatMessage ließ den
+  Ausgabepuffer im Fehlerfall uninitialisiert (Delphi gab dann einen Stapelzeiger frei).
+  Offen: Der Nachlauf startet `Compil32.exe /ASSOC`; das bricht ab, weil nocta-pe noch keine
+  mitgelieferten DLLs laden kann (ISCmplr.dll, KI-PE-018), und wartet dann auf eine MessageBox.
+  Nachweis: neuer Test `inno_parts` (64 und 32 Bit), Unit-Tests, beide Suite-Läufe grün;
+  Installationslauf manuell in der Wegwerf-Umgebung (Dateiliste geprüft).
 - nocta-pe: Inno Setup, Teil 2. Symbole/Mauszeiger als echte Objekte, Fensterliste und
   -eigenschaften (GetWindow, Enum*, FindWindow, Props), Rechteck-Funktionen, TrackMouseEvent,
   uxtheme/dwmapi/shcore/imm32 (Designs/Komposition aus, BufferedPaint echt), Zeitumrechnung,

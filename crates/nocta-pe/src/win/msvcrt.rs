@@ -474,6 +474,107 @@ unsafe extern "win64" fn wcslen(s: *const u16) -> usize {
     super::wstr_len(s)
 }
 
+// ---- Breite Zeichenketten (wchar_t = 16 Bit, UTF-16-Einheiten) ------------------------------
+
+/// Kleinbuchstabe einer UTF-16-Einheit (nur Zeichen, die einzeln abbildbar sind)
+fn wlower(c: u16) -> u16 {
+    char::from_u32(c as u32)
+        .and_then(|ch| {
+            let mut l = ch.to_lowercase();
+            match (l.next(), l.next()) {
+                (Some(x), None) if (x as u32) < 0x10000 => Some(x as u16),
+                _ => None,
+            }
+        })
+        .unwrap_or(c)
+}
+unsafe fn wcmp(a: *const u16, b: *const u16, n: usize, fold: bool) -> i32 {
+    for i in 0..n {
+        let (mut x, mut y) = (*a.add(i), *b.add(i));
+        if fold {
+            (x, y) = (wlower(x), wlower(y));
+        }
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            return 0;
+        }
+    }
+    0
+}
+unsafe extern "win64" fn wcscmp(a: *const u16, b: *const u16) -> i32 {
+    wcmp(a, b, usize::MAX, false)
+}
+unsafe extern "win64" fn wcsncmp(a: *const u16, b: *const u16, n: usize) -> i32 {
+    wcmp(a, b, n, false)
+}
+unsafe extern "win64" fn _wcsicmp(a: *const u16, b: *const u16) -> i32 {
+    wcmp(a, b, usize::MAX, true)
+}
+unsafe extern "win64" fn _wcsnicmp(a: *const u16, b: *const u16, n: usize) -> i32 {
+    wcmp(a, b, n, true)
+}
+unsafe extern "win64" fn wcscpy(d: *mut u16, s: *const u16) -> *mut u16 {
+    std::ptr::copy(s, d, super::wstr_len(s) + 1);
+    d
+}
+/// Wie strncpy: höchstens n Einheiten, Rest mit Nullen auffüllen, ohne Nullzeichen bei Überlänge
+unsafe extern "win64" fn wcsncpy(d: *mut u16, s: *const u16, n: usize) -> *mut u16 {
+    let len = super::wstr_len(s).min(n);
+    std::ptr::copy(s, d, len);
+    for i in len..n {
+        *d.add(i) = 0;
+    }
+    d
+}
+unsafe extern "win64" fn wcscat(d: *mut u16, s: *const u16) -> *mut u16 {
+    wcscpy(d.add(super::wstr_len(d)), s);
+    d
+}
+unsafe extern "win64" fn wcsncat(d: *mut u16, s: *const u16, n: usize) -> *mut u16 {
+    let end = d.add(super::wstr_len(d));
+    let len = super::wstr_len(s).min(n);
+    std::ptr::copy(s, end, len);
+    *end.add(len) = 0;
+    d
+}
+unsafe extern "win64" fn wcschr(s: *const u16, c: u16) -> *mut u16 {
+    let mut p = s;
+    loop {
+        if *p == c {
+            return p as *mut u16;
+        }
+        if *p == 0 {
+            return std::ptr::null_mut();
+        }
+        p = p.add(1);
+    }
+}
+unsafe extern "win64" fn wcsrchr(s: *const u16, c: u16) -> *mut u16 {
+    let mut found = std::ptr::null_mut();
+    let mut p = s;
+    loop {
+        if *p == c {
+            found = p as *mut u16;
+        }
+        if *p == 0 {
+            return found;
+        }
+        p = p.add(1);
+    }
+}
+unsafe extern "win64" fn wcsstr(h: *const u16, n: *const u16) -> *mut u16 {
+    let nl = super::wstr_len(n);
+    let hl = super::wstr_len(h);
+    if nl == 0 {
+        return h as *mut u16;
+    }
+    let hs = std::slice::from_raw_parts(h, hl);
+    let ns = std::slice::from_raw_parts(n, nl);
+    hs.windows(nl).position(|w| w == ns).map_or(std::ptr::null_mut(), |i| h.add(i) as *mut u16)
+}
+
 /// Windows-Fehlertexte entsprechen für die klassischen errno-Werte (1–42) denen von glibc
 /// nicht exakt; wir liefern die msvcrt-Texte für die gängigen Codes.
 extern "win64" fn strerror(e: i32) -> *const u8 {
@@ -666,6 +767,17 @@ pub fn exports() -> ExportTable {
         strrchr,
         strstr,
         wcslen,
+        wcscmp,
+        wcsncmp,
+        _wcsicmp,
+        _wcsnicmp,
+        wcscpy,
+        wcsncpy,
+        wcscat,
+        wcsncat,
+        wcschr,
+        wcsrchr,
+        wcsstr,
         strerror,
         __iob_func,
         fwrite,

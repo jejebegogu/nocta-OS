@@ -12,6 +12,8 @@ fontdue = "0.9"
 serde_json = "1"
 png = "0.17"
 dlmalloc = "0.2"
+# bcrypt.dll: ECDSA P-256 (Inno-Setup-Signaturen), D-031
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 
 [[bin]]
 name = "nocta-run"

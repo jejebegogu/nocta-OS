@@ -341,17 +341,16 @@ unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_type: u32) -
             teb::set_last_error(ERROR_INVALID_PARAMETER);
             return FALSE;
         }
-        // Gesamte Allokation freigeben: alle Regionen mit derselben Basis aufsummieren.
-        let mut end = addr;
-        loop {
-            let q = mem::query(end);
-            if q.allocation_base != addr || q.state == mem::MEM_FREE {
-                break;
-            }
-            end += q.size;
+        // Gesamte Allokation freigeben – nur unsere eigenen Seiten (siehe mem::tracked_extent);
+        // früher lief die Suche über /proc/self/maps in benachbarte Heap-Abbildungen hinein und
+        // gab Speicher von nocta-pe selbst frei.
+        let len = mem::tracked_extent(addr);
+        if len == 0 {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return FALSE;
         }
-        libc::munmap(addr as *mut _, end - addr);
-        mem::untrack(addr, end - addr);
+        libc::munmap(addr as *mut _, len);
+        mem::untrack(addr, len);
         TRUE
     } else if free_type & MEM_DECOMMIT != 0 {
         libc::madvise(addr as *mut _, size, libc::MADV_DONTNEED);

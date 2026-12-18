@@ -35,6 +35,7 @@
 | Compositor headless + IPC | `cargo run -p nocta-compositor -- --backend headless --ipc /tmp/n.sock` |
 | EXE mit Bericht starten | `cargo run -p nocta-pe --bin nocta-run -- --report x.exe` |
 | Fehlende Importe einer EXE | `x86_64-w64-mingw32-objdump -p x.exe \| grep -A200 'Import Tables'` |
+| nocta-pe-Diagnose | `NOCTA_PE_TRACE=1` (fehlende DLLs/Funktionen, unbekannte Klassen), `NOCTA_PE_SEHDEBUG=1` (Ausnahmen, Delphi-Klasse und -Text), `NOCTA_PE_HEAPCHECK=1` (Schutzbytes, Rückverfolgung bei ungültigem Free) |
 
 ## Am Sitzungsende
 PROGRESS.md (Datum, was erledigt, was nachgewiesen), ROADMAP-Häkchen, KNOWN_ISSUES aktualisieren,

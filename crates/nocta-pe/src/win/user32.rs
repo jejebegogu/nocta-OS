@@ -16,6 +16,7 @@ mod controls;
 mod dialogs;
 mod lists;
 mod menus;
+mod richedit;
 mod scroll;
 mod treeview;
 mod wndmisc;
@@ -511,7 +512,11 @@ fn find_class(key: &Result<String, u16>) -> Option<Class> {
 
 /// Füllt WNDCLASS(EX) (A- und W-Layout sind gleich groß); Rückgabe: Atom oder 0.
 unsafe fn class_info(name: usize, wide: bool, out: *mut u8, ex: bool) -> usize {
-    let Some(c) = find_class(&class_name(name, wide)) else {
+    let key = class_name(name, wide);
+    let Some(c) = find_class(&key) else {
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+            eprintln!("nocta-pe: GetClassInfo: Klasse {key:?} unbekannt");
+        }
         teb::set_last_error(ERROR_CLASS_DOES_NOT_EXIST);
         return 0;
     };
@@ -831,10 +836,16 @@ unsafe fn create_window(
     // Zeichensatz des Aufrufs (CreateWindowExA/W) gilt für die Erzeugungsnachrichten; eingebaute
     // Steuerelemente merken ihn sich z. B. für ihre WM_NOTIFY-Codes (A- oder W-Variante).
     if controls::with_charset(wide, || send(hwnd, WM_NCCREATE, 0, lp)) == 0 {
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+            eprintln!("nocta-pe: CreateWindowEx({}): WM_NCCREATE lehnt ab", cls.name);
+        }
         destroy(hwnd);
         return 0;
     }
     if controls::with_charset(wide, || send(hwnd, WM_CREATE, 0, lp)) == -1 {
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+            eprintln!("nocta-pe: CreateWindowEx({}): WM_CREATE lehnt ab", cls.name);
+        }
         destroy(hwnd);
         return 0;
     }

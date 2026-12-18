@@ -252,6 +252,18 @@ mod tests {
 }
 
 /// Entfernt einen Bereich aus der Buchführung (nach `munmap`).
+/// Länge der von uns verwalteten Allokation ab `base` (zusammenhängende Seiten mit dieser
+/// Allokationsbasis). Nur Seiten aus der eigenen Tabelle zählen: Linux fasst benachbarte anonyme
+/// Abbildungen in /proc/self/maps zusammen, dort ließe sich das Ende nicht erkennen.
+pub fn tracked_extent(base: usize) -> usize {
+    let pages = PAGES.lock().unwrap();
+    let mut end = align_down(base, PAGE_SIZE);
+    while pages.get(&end).is_some_and(|i| i.allocation_base == base) {
+        end += PAGE_SIZE;
+    }
+    end - align_down(base, PAGE_SIZE)
+}
+
 pub fn untrack(base: usize, len: usize) {
     let mut pages = PAGES.lock().unwrap();
     let mut p = align_down(base, PAGE_SIZE);
