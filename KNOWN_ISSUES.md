@@ -50,12 +50,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Inno-Setup-Installer (6.4.3) startet seinen Assistenten; der bricht noch an fehlenden
   gdi32-Funktionen ab (Ursprung/Clipping/Regionen, indirekte Pinsel/Stifte, weitere
   Zeichenfunktionen) – Liste in PROGRESS.
-- **KI-PE-018** · Mitgelieferte DLLs eines Programms (PE-DLLs neben der EXE, z. B.
-  `ISCmplr.dll` von Inno Setup) können weder über die Importtabelle noch über `LoadLibrary`
-  geladen werden; es gibt nur die eingebauten DLLs. Viele größere Programme scheitern daran.
-  Ohne laufenden Compositor wartet eine MessageBox unbegrenzt (Fenster kann nicht erscheinen).
-  Plan: PE-DLL-Lader (Abbilden, Relokationen, Importe rekursiv, Weiterleitungen, DllMain,
-  GetProcAddress über die Exporttabelle) als nächster Schritt.
+- **KI-PE-018** · Mitgelieferte DLLs (seit 2026-12-19), Grenzen: `FreeLibrary` ruft
+  DLL_PROCESS_DETACH, gibt den Speicher aber nicht frei; zyklische DLL-Abhängigkeiten werden
+  abgelehnt; statisches TLS einer zur Laufzeit geladenen DLL bekommen nur der ladende und später
+  gestartete Threads; beim Prozessende bekommen DLLs kein DLL_PROCESS_DETACH;
+  DONT_RESOLVE_DLL_REFERENCES lädt vollständig; Datendatei-Handles haben keine markierten
+  unteren Bits. Fremde Prozesse (OpenProcess): Exitcode ist 0, weil Linux ihn nur dem
+  Elternprozess meldet. **Fensternachrichten zwischen Prozessen fehlen** (HWNDs gelten nur im
+  eigenen Prozess): der Inno-Deinstaller entfernt deshalb alle Dateien, aber seine erste Phase
+  wartet auf eine Nachricht der zweiten und `unins000.exe` bleibt liegen. Ohne Compositor
+  wartet eine MessageBox unbegrenzt. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
+  (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
   URL-Erkennung fehlen, EM_SETCHARFORMAT/EM_SETPARAFORMAT melden 0); GDI kennt keine Schraffur-

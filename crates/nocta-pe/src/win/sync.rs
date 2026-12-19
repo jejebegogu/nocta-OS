@@ -66,6 +66,13 @@ enum Obj {
         count: i32,
         max: i32,
     },
+    /// Wartbarer Zeitgeber; `gen` zählt SetWaitableTimer/CancelWaitableTimer (alte Weckthreads
+    /// erkennen daran, dass sie nichts mehr zu tun haben)
+    Timer {
+        manual: bool,
+        set: bool,
+        gen: u64,
+    },
     /// Kindprozess (CreateProcess); auch sein Haupt-Thread-Handle zeigt auf so ein Objekt.
     Process {
         done: bool,
@@ -78,7 +85,7 @@ impl Obj {
     fn signaled(&self, tid: u32) -> bool {
         match *self {
             Obj::Thread { done, .. } | Obj::Process { done, .. } => done,
-            Obj::Event { set, .. } => set,
+            Obj::Event { set, .. } | Obj::Timer { set, .. } => set,
             Obj::Mutex { owner, .. } => owner == 0 || owner == tid,
             Obj::Semaphore { count, .. } => count > 0,
         }
@@ -86,7 +93,7 @@ impl Obj {
     /// Nimmt das Objekt nach erfolgreichem Warten (Auto-Reset, Besitz, Zähler). `true` = verlassen.
     fn acquire(&mut self, tid: u32) -> bool {
         match self {
-            Obj::Event { manual: false, set } => *set = false,
+            Obj::Event { manual: false, set } | Obj::Timer { manual: false, set, .. } => *set = false,
             Obj::Mutex { owner, count, abandoned } => {
                 *owner = tid;
                 *count += 1;
@@ -398,6 +405,91 @@ extern "win64" fn ResetEvent(h: usize) -> Bool {
     set_event(h, false)
 }
 
+// ---- Wartbare Zeitgeber -------------------------------------------------------------------
+
+const CREATE_WAITABLE_TIMER_MANUAL_RESET: u32 = 0x1;
+
+unsafe extern "win64" fn CreateWaitableTimerW(_sa: usize, manual: Bool, name: *const u16) -> usize {
+    create_named(name_w(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 })
+}
+unsafe extern "win64" fn CreateWaitableTimerA(_sa: usize, manual: Bool, name: *const u8) -> usize {
+    create_named(name_a(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 })
+}
+unsafe extern "win64" fn CreateWaitableTimerExW(_sa: usize, name: *const u16, flags: u32, _access: u32) -> usize {
+    create_named(name_w(name), Obj::Timer { manual: flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0, set: false, gen: 0 })
+}
+fn is_timer(o: &Obj) -> bool {
+    matches!(o, Obj::Timer { .. })
+}
+unsafe extern "win64" fn OpenWaitableTimerW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
+    open_named(name_w(name), is_timer)
+}
+
+/// Fälligkeit: negativ = relativ (100 ns), positiv = absolute FILETIME (UTC)
+fn due_in(due: i64) -> std::time::Duration {
+    if due < 0 {
+        return std::time::Duration::from_nanos(due.unsigned_abs().saturating_mul(100));
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now_ft = now.as_nanos() as i128 / 100 + 116_444_736_000_000_000;
+    let diff = due as i128 - now_ft;
+    std::time::Duration::from_nanos((diff.max(0) as u128 * 100).min(u64::MAX as u128) as u64)
+}
+
+unsafe extern "win64" fn SetWaitableTimer(h: usize, due: *const i64, period: i32, routine: usize, _arg: usize, _resume: Bool) -> Bool {
+    if due.is_null() || period < 0 {
+        teb::set_last_error(87);
+        return FALSE;
+    }
+    if routine != 0 {
+        // Abschlussroutinen laufen unter Windows als APC in alarmierbaren Wartezuständen,
+        // die nocta-pe noch nicht hat
+        eprintln!("nocta-pe: SetWaitableTimer mit Abschlussroutine (APC) wird nicht unterstützt");
+        teb::set_last_error(50);
+        return FALSE;
+    }
+    let id = resolve(h);
+    let Some(gen) = with_obj(id, |o| match o {
+        Obj::Timer { set, gen, .. } => {
+            *gen += 1;
+            *set = false;
+            Some(*gen)
+        }
+        _ => None,
+    }) else {
+        return FALSE;
+    };
+    let first = due_in(due.read_unaligned());
+    std::thread::spawn(move || {
+        let mut wait = first;
+        loop {
+            std::thread::sleep(wait);
+            let mut g = table();
+            match g.as_mut().unwrap().objs.get_mut(&id) {
+                Some(Obj::Timer { set, gen: cur, .. }) if *cur == gen => *set = true,
+                _ => return, // abgebrochen, neu gesetzt oder geschlossen
+            }
+            CHANGED.notify_all();
+            drop(g);
+            if period == 0 {
+                return;
+            }
+            wait = std::time::Duration::from_millis(period as u64);
+        }
+    });
+    TRUE
+}
+extern "win64" fn CancelWaitableTimer(h: usize) -> Bool {
+    with_obj(h, |o| match o {
+        Obj::Timer { gen, .. } => {
+            *gen += 1;
+            Some(TRUE)
+        }
+        _ => None,
+    })
+    .unwrap_or(FALSE)
+}
+
 // ---- Mutex und Semaphore ------------------------------------------------------------------
 
 unsafe extern "win64" fn CreateMutexA(_sa: usize, own: Bool, name: *const u8) -> usize {
@@ -502,16 +594,28 @@ const DLL_THREAD_ATTACH: u32 = 2;
 const DLL_THREAD_DETACH: u32 = 3;
 
 fn tls_callbacks(reason: u32) {
+    // Erst die DLLs (DllMain und ihre TLS-Callbacks), dann die EXE – wie Windows bei THREAD_ATTACH
+    if reason == DLL_THREAD_ATTACH {
+        crate::modules::thread_notify(reason);
+    }
     if let Some(s) = crate::loader::THREAD_SETUP.get() {
         for &cb in &s.tls_callbacks {
             // SAFETY: Callback-Adressen wurden beim Laden geprüft (liegen im Image).
             unsafe { crate::wow::call_app(cb, &[s.base, reason as usize, 0]) };
         }
     }
+    if reason == DLL_THREAD_DETACH {
+        crate::modules::thread_notify(reason);
+    }
 }
 
 fn thread_main(h: usize, start: usize, param: usize) {
-    let tls = crate::loader::THREAD_SETUP.get().and_then(|s| s.tls_template.as_ref()).map_or(0, |t| crate::loader::new_tls_array(t));
+    let tmpl = crate::loader::THREAD_SETUP.get().and_then(|s| s.tls_template.as_ref());
+    let tls = match tmpl {
+        Some(t) => crate::loader::new_tls_array(t),
+        None if !crate::modules::tls_templates().is_empty() => crate::loader::new_tls_array(&[]),
+        None => 0,
+    };
     if let Err(e) = teb::init_thread(tls) {
         eprintln!("nocta-pe: TEB für neuen Thread fehlgeschlagen: {e}");
         finish(h, 1);
@@ -615,6 +719,13 @@ unsafe extern "win64" fn CreateThread(_sa: usize, stack: usize, start: usize, pa
     create_thread(stack, start, param, flags, id)
 }
 
+/// FreeLibrary, dann ExitThread (für Threads, die in einer DLL laufen)
+extern "win64" fn FreeLibraryAndExitThread(module: usize, code: u32) -> ! {
+    if module != 0 {
+        crate::modules::free(module);
+    }
+    ExitThread(code)
+}
 extern "win64" fn ExitThread(code: u32) -> ! {
     let saved = EXIT_SLOT.with(|s| s.get());
     if saved == 0 {
@@ -846,9 +957,16 @@ pub fn exports() -> ExportTable {
         ReleaseMutex,
         CreateSemaphoreA,
         CreateSemaphoreW,
+        CreateWaitableTimerW,
+        CreateWaitableTimerA,
+        CreateWaitableTimerExW,
+        OpenWaitableTimerW,
+        SetWaitableTimer,
+        CancelWaitableTimer,
         ReleaseSemaphore,
         CreateThread,
         ExitThread,
+        FreeLibraryAndExitThread,
         GetExitCodeThread,
         ResumeThread,
         GetThreadId,

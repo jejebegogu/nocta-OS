@@ -68,6 +68,19 @@ pub enum MissingPolicy {
 }
 
 pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError> {
+    map(pe, policy, false, None)
+}
+
+/// Bildet eine PE-DLL ab (Importe rekursiv, statisches TLS mit eigenem Index); DllMain ruft
+/// [`crate::modules`] auf. `dir` ist ihr Ordner (für die Suche nach weiteren DLLs).
+pub fn load_dll(pe: &PeFile, dir: Option<&std::path::Path>) -> Result<LoadedImage, LoadError> {
+    if !pe.is_dll() {
+        return Err(LoadError::Layout("Datei ist keine DLL".into()));
+    }
+    map(pe, MissingPolicy::LazyFail, true, dir)
+}
+
+fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Path>) -> Result<LoadedImage, LoadError> {
     let size = mem::align_up(pe.size_of_image as usize, PAGE_SIZE);
     if size == 0 || pe.size_of_headers as usize > size {
         return Err(LoadError::Layout("SizeOfImage".into()));
@@ -81,12 +94,12 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
             return Err(LoadError::Layout(format!("Sektion {} ragt über das Dateiende", s.name)));
         }
     }
-    if pe.is32 {
+    if pe.is32 && !dll {
         // Ab hier liegt aller neue Speicher unter 2 GiB (D-030)
         crate::wow::activate();
     }
     let base = mem::map_anywhere_or_at(pe.image_base as usize, size)?;
-    if pe.is32 {
+    if pe.is32 && !dll {
         crate::wow::set_image_base(base);
     }
     let mut report = LoadReport { base, relocated: base as u64 != pe.image_base, ..Default::default() };
@@ -139,9 +152,23 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
     // Importe auflösen
     for imp in pe.imports()? {
         let table = win::builtin_exports(&imp.dll);
-        if table.is_none() && policy == MissingPolicy::Strict {
-            return Err(LoadError::MissingDll(imp.dll.clone()));
-        }
+        // Keine eingebaute DLL: mitgelieferte PE-DLL suchen und laden (KI-PE-018)
+        let pe_dll = if table.is_none() {
+            match crate::modules::load(&imp.dll, dir) {
+                Ok(b) => Some(b),
+                Err(_) => {
+                    if policy == MissingPolicy::Strict {
+                        return Err(LoadError::MissingDll(imp.dll.clone()));
+                    }
+                    if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+                        eprintln!("nocta-pe: importierte DLL {} nicht gefunden", imp.dll);
+                    }
+                    None
+                }
+            }
+        } else {
+            None
+        };
         for e in &imp.entries {
             let (label, addr) = match &e.name {
                 ImportName::Name { name, .. } => {
@@ -151,7 +178,13 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
             };
             let full = format!("{}!{}", win::normalize_dll(&imp.dll), label);
             // 32 Bit: Datenexporte als eigene Kopien, Funktionen über Sprungstellen
-            let addr = if pe.is32 {
+            let addr = if let Some(b) = pe_dll {
+                let sym = match &e.name {
+                    ImportName::Name { name, .. } => crate::modules::Sym::Name(name),
+                    ImportName::Ordinal(o) => crate::modules::Sym::Ordinal(*o),
+                };
+                crate::modules::export_address(b, &sym)
+            } else if pe.is32 {
                 match (crate::wow::data_import(&imp.dll, &label), addr) {
                     (Some(d), _) => Some(d),
                     (None, Some(a)) => Some(crate::wow::thunk_for(&imp.dll, &label, a) as usize),
@@ -209,6 +242,7 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
                 if !in_image(tls.address_of_index, 4) {
                     return Err(LoadError::Layout("TLS-Index außerhalb des Images".into()));
                 }
+                // EXE: Index 0; DLLs bekommen eigene Indizes (siehe unten)
                 *(to_rt(tls.address_of_index) as *mut u32) = 0;
             }
             if tls.address_of_callbacks != 0 {
@@ -237,12 +271,20 @@ pub fn load(pe: &PeFile, policy: MissingPolicy) -> Result<LoadedImage, LoadError
             }
         }
         tls_template = block.to_vec();
-        if pe.is32 {
+        if dll {
+            let slot = crate::modules::add_tls(tls_template.clone());
+            if tls.address_of_index != 0 {
+                unsafe { *(to_rt(tls.address_of_index) as *mut u32) = slot as u32 };
+            }
+        } else if pe.is32 {
             crate::wow::set_tls_template(tls_template.clone());
             tls_array = 0;
         } else {
             tls_array = new_tls_array(&tls_template);
         }
+    } else if !dll && !pe.is32 && !crate::modules::tls_templates().is_empty() {
+        // EXE ohne eigenes TLS, aber DLLs mit statischem TLS: Feld trotzdem anlegen
+        tls_array = new_tls_array(&[]);
     }
 
     // Seitenschutz setzen und Buchführung
@@ -285,6 +327,12 @@ pub fn new_tls_array(template: &[u8]) -> usize {
     let block = Box::leak(template.to_vec().into_boxed_slice());
     let arr = Box::leak(vec![0usize; 64].into_boxed_slice());
     arr[0] = block.as_mut_ptr() as usize;
+    // Statisches TLS mitgelieferter DLLs (eigene Indizes ab 1)
+    for (slot, t) in crate::modules::tls_templates() {
+        if slot < arr.len() {
+            arr[slot] = Box::leak(t.into_boxed_slice()).as_mut_ptr() as usize;
+        }
+    }
     arr.as_ptr() as usize
 }
 
@@ -337,6 +385,9 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
         // 32 Bit: TEB32/Stapel anlegen, TLS-Callbacks und Einsprung über call32
         let t = crate::wow::thread();
         win::seh::install();
+        if let Err(d) = crate::modules::init_pending() {
+            return Err(LoadError::MissingDll(format!("{d} (Initialisierung fehlgeschlagen)")));
+        }
         for &cb in &img.tls_callbacks {
             crate::wow::call32(cb as u32, &[img.base as u32, DLL_PROCESS_ATTACH, 0]);
         }
@@ -344,6 +395,9 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
         return Ok(crate::wow::call32(img.entry as u32, &[peb]) as u32);
     }
     win::seh::install();
+    if let Err(d) = crate::modules::init_pending() {
+        return Err(LoadError::MissingDll(format!("{d} (Initialisierung fehlgeschlagen)")));
+    }
     for &cb in &img.tls_callbacks {
         let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
         f(img.base, DLL_PROCESS_ATTACH, 0);

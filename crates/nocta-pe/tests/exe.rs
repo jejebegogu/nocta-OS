@@ -338,6 +338,52 @@ fn inno_parts() {
     }
 }
 
+/// Mitgelieferte DLLs (KI-PE-018): Importe aus einer PE-DLL, die selbst eine weitere DLL
+/// importiert, LoadLibrary/GetProcAddress (Name, Ordinal, Weiterleitung, Daten), DllMain.
+#[test]
+fn app_dlls() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("dlls_{}", if i686() { "x86" } else { "x64" }));
+    std::fs::create_dir_all(&work).unwrap();
+    let d = src_dir().join("dll");
+    let gcc = |args: &[&std::ffi::OsStr]| Command::new(mingw("gcc")).args(args).status();
+    let o = |s: &str| work.join(s).into_os_string();
+    let steps: [Vec<std::ffi::OsString>; 3] = [
+        vec!["-O2".into(), "-shared".into(), "-o".into(), o("dep.dll"), d.join("dep.c").into()],
+        vec!["-O2".into(), "-shared".into(), "-o".into(), o("lib.dll"), d.join("lib.c").into(), d.join("lib.def").into(), o("dep.dll")],
+        vec!["-O2".into(), "-o".into(), o("user.exe"), d.join("user.c").into(), o("lib.dll")],
+    ];
+    for s in &steps {
+        let a: Vec<&std::ffi::OsStr> = s.iter().map(|x| x.as_os_str()).collect();
+        match gcc(&a) {
+            Ok(st) if st.success() => {}
+            Ok(st) => panic!("mingw-Build fehlgeschlagen: {st} ({s:?})"),
+            Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("mingw fehlt"),
+            Err(_) => return eprintln!("ÜBERSPRUNGEN: mingw nicht installiert"),
+        }
+    }
+    let (code, stdout, stderr) = run(&work.join("user.exe"), &[], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["import=5 42\n", "daten=42\n", "attach=1\n", "pfad=ok\n", "getprocaddress=ok\n", "threads=11\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}\nstderr:\n{stderr}");
+    }
+}
+
+/// Kernfunktionen für ISCC und die MSVC-Laufzeit: Konsolenmodus, Umgebungsblock, Zeitgeber,
+/// SList, OpenProcess, Codepages, Task-Allokator.
+#[test]
+fn kernel_misc() {
+    let Some(exe) = build("kernel_misc", "kernel_misc", &["-lole32", "-lshell32", "-luuid"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in
+        ["konsole=ok\n", "umgebung=ok\n", "zeitgeber=ok\n", "slist=ok\n", "openprocess=ok\n", "codepage=ok\n", "imalloc=ok\n", "fertig\n"]
+    {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 #[test]
 fn processes_and_pipes() {
     let Some(exe) = build("proc", "proc", &[]) else {

@@ -384,6 +384,35 @@ extern "win64" fn GetProcessId(h: usize) -> u32 {
     sync::process_state(h).map_or(0, |s| s.0)
 }
 
+/// OpenProcess: Handle auf einen beliebigen laufenden Prozess (warten, PID, beenden). Das Ende
+/// eines fremden Prozesses wird über pidfd erkannt; seinen Exitcode kann Linux nur dem
+/// Elternprozess melden – GetExitCodeProcess liefert dann 0 (KI-PE-018).
+extern "win64" fn OpenProcess(_access: u32, _inherit: Bool, pid: u32) -> usize {
+    if pid == std::process::id() {
+        return sync::duplicate(sync::own_process_object()).unwrap_or(0);
+    }
+    if pid == 0 || !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let h = sync::new_process_object(pid);
+    std::thread::spawn(move || {
+        // SAFETY: pidfd_open/poll mit eigenen Argumenten; Fallback: /proc abfragen
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_int, 0) } as i32;
+        if fd >= 0 {
+            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            while unsafe { libc::poll(&mut p, 1, -1) } < 0 {}
+            unsafe { libc::close(fd) };
+        } else {
+            while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        sync::process_finished(h, terminated_code(pid).unwrap_or(0));
+    });
+    h
+}
+
 /// CreatePipe: anonyme Pipe, beide Enden als Handles.
 unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, _sa: usize, _size: u32) -> Bool {
     if r.is_null() || w.is_null() {
@@ -404,7 +433,7 @@ pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![CreateProcessA, CreateProcessW, GetExitCodeProcess, TerminateProcess, GetProcessId, CreatePipe]
+    t![CreateProcessA, CreateProcessW, GetExitCodeProcess, TerminateProcess, GetProcessId, OpenProcess, CreatePipe]
 }
 
 #[cfg(test)]

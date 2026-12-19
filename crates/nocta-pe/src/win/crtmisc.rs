@@ -230,44 +230,98 @@ pub fn builtin_module(name: &str) -> usize {
     module_handle(name).unwrap_or(0)
 }
 
-unsafe fn load_library(name: Option<String>) -> usize {
+const DONT_RESOLVE_DLL_REFERENCES: u32 = 0x1;
+const LOAD_LIBRARY_AS_DATAFILE: u32 = 0x2;
+const LOAD_LIBRARY_AS_IMAGE_RESOURCE: u32 = 0x20;
+const LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE: u32 = 0x40;
+
+unsafe fn load_library(name: Option<String>, flags: u32) -> usize {
     let Some(name) = name else {
         teb::set_last_error(87);
         return 0;
     };
     let file = name.rsplit(['\\', '/']).next().unwrap_or(&name).to_string();
-    match module_handle(&file) {
-        Some(h) => h,
-        None => {
-            // Fremde DLLs nachladen kann nocta-pe noch nicht (KI-PE-003)
+    if let Some(h) = module_handle(&file) {
+        return h;
+    }
+    // Mitgelieferte PE-DLL (KI-PE-018); Suche relativ zum Modul des Aufrufers ist der EXE-Ordner
+    let r = if flags & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE) != 0 {
+        crate::modules::load_datafile(&name, None)
+    } else {
+        if flags & DONT_RESOLVE_DLL_REFERENCES != 0 {
+            eprintln!("nocta-pe: LoadLibraryEx mit DONT_RESOLVE_DLL_REFERENCES lädt {name} vollständig (KI-PE-018)");
+        }
+        crate::modules::load(&name, None)
+    };
+    match r {
+        Ok(h) => h,
+        Err(e) => {
             if std::env::var_os("NOCTA_PE_TRACE").is_some() {
                 eprintln!("nocta-pe: LoadLibrary({name}) → nicht vorhanden");
             }
-            teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
+            teb::set_last_error(e);
             0
         }
     }
 }
 unsafe extern "win64" fn LoadLibraryA(n: *const u8) -> usize {
-    load_library(super::fs::str_a(n))
+    load_library(super::fs::str_a(n), 0)
 }
 unsafe extern "win64" fn LoadLibraryW(n: *const u16) -> usize {
-    load_library(super::fs::str_w(n))
+    load_library(super::fs::str_w(n), 0)
 }
-unsafe extern "win64" fn LoadLibraryExA(n: *const u8, _f: usize, _fl: u32) -> usize {
-    LoadLibraryA(n)
+unsafe extern "win64" fn LoadLibraryExA(n: *const u8, _f: usize, fl: u32) -> usize {
+    load_library(super::fs::str_a(n), fl)
 }
-unsafe extern "win64" fn LoadLibraryExW(n: *const u16, _f: usize, _fl: u32) -> usize {
-    LoadLibraryW(n)
+unsafe extern "win64" fn LoadLibraryExW(n: *const u16, _f: usize, fl: u32) -> usize {
+    load_library(super::fs::str_w(n), fl)
 }
-extern "win64" fn FreeLibrary(_h: usize) -> i32 {
-    1 // eingebaute DLLs bleiben immer geladen
+extern "win64" fn FreeLibrary(h: usize) -> i32 {
+    if h >= pseudo_base() && h < pseudo_base() + 256 * 0x10000 {
+        return 1; // eingebaute DLLs bleiben immer geladen
+    }
+    if crate::modules::free(h) {
+        1
+    } else {
+        teb::set_last_error(6); // ERROR_INVALID_HANDLE
+        0
+    }
+}
+extern "win64" fn DisableThreadLibraryCalls(h: usize) -> i32 {
+    if h >= pseudo_base() && h < pseudo_base() + 256 * 0x10000 {
+        return 1;
+    }
+    crate::modules::disable_thread_calls(h) as i32
 }
 
 unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
     let main = *super::kernel32::MAIN_IMAGE.lock().unwrap();
+    let builtin = h >= pseudo_base() && h < pseudo_base() + 256 * 0x10000;
+    // PE-Images (EXE, mitgelieferte DLLs): Exporttabelle im Speicher, auch nach Ordinal
+    if !builtin && h != 0 && (h == main || crate::modules::by_base(h).is_some()) {
+        let ord = (name as usize) < 0x10000;
+        let found = if ord {
+            crate::modules::export_address(h, &crate::modules::Sym::Ordinal(name as usize as u16))
+        } else {
+            match CStr::from_ptr(name as *const c_char).to_str() {
+                Ok(s) => crate::modules::export_address(h, &crate::modules::Sym::Name(s)),
+                Err(_) => None,
+            }
+        };
+        if let Some(a) = found {
+            return a;
+        }
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+            let what =
+                if ord { format!("#{}", name as usize) } else { CStr::from_ptr(name as *const c_char).to_string_lossy().into_owned() };
+            let m = crate::modules::by_base(h).map_or("EXE".to_string(), |m| m.name);
+            eprintln!("nocta-pe: GetProcAddress({m}, {what}) → nicht vorhanden");
+        }
+        teb::set_last_error(127);
+        return 0;
+    }
     if (name as usize) < 0x10000 {
-        teb::set_last_error(127); // Ordinale: noch nicht unterstützt
+        teb::set_last_error(127); // Ordinale eingebauter DLLs: nicht unterstützt
         return 0;
     }
     let Ok(sym) = CStr::from_ptr(name as *const c_char).to_str() else {
@@ -446,6 +500,7 @@ pub fn kernel32_exports() -> ExportTable {
         LoadLibraryExA,
         LoadLibraryExW,
         FreeLibrary,
+        DisableThreadLibraryCalls,
         GetProcAddress,
         GetThreadPriority,
         SetThreadPriority,

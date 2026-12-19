@@ -86,6 +86,101 @@ unsafe extern "win64" fn CoTaskMemFree(p: *mut u8) {
     super::heap::free(p)
 }
 
+// ---- IMalloc (CoGetMalloc, SHGetMalloc) -------------------------------------------------------
+// Ein einziges Objekt für den Prozess, wie der Task-Allokator unter Windows; die Methoden sind
+// CoTaskMem*. Methodenreihenfolge laut objidl.h: IUnknown, Alloc, Realloc, Free, GetSize,
+// DidAlloc, HeapMinimize.
+
+const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const IID_IMALLOC: [u8; 16] = [2, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const E_NOINTERFACE: u32 = 0x8000_4002;
+
+unsafe extern "win64" fn malloc_qi(this: usize, iid: *const u8, out: *mut u8) -> u32 {
+    if out.is_null() {
+        return 0x8000_4003; // E_POINTER
+    }
+    let id = std::slice::from_raw_parts(iid, 16);
+    if id == IID_IUNKNOWN || id == IID_IMALLOC {
+        crate::wow::put_ptr(out, this);
+        0
+    } else {
+        crate::wow::put_ptr(out, 0);
+        E_NOINTERFACE
+    }
+}
+/// Das Objekt lebt so lange wie der Prozess: Zähler sind ohne Wirkung (Rückgabe ≥ 1)
+extern "win64" fn malloc_addref(_this: usize) -> u32 {
+    1
+}
+extern "win64" fn malloc_release(_this: usize) -> u32 {
+    1
+}
+unsafe extern "win64" fn malloc_alloc(_this: usize, n: usize) -> *mut u8 {
+    CoTaskMemAlloc(n)
+}
+unsafe extern "win64" fn malloc_realloc(_this: usize, p: *mut u8, n: usize) -> *mut u8 {
+    CoTaskMemRealloc(p, n)
+}
+unsafe extern "win64" fn malloc_free(_this: usize, p: *mut u8) {
+    CoTaskMemFree(p)
+}
+unsafe extern "win64" fn malloc_getsize(_this: usize, p: *const u8) -> usize {
+    if p.is_null() {
+        usize::MAX
+    } else {
+        super::heap::size(p)
+    }
+}
+/// −1: „nicht feststellbar“ (laut Doku zulässig)
+extern "win64" fn malloc_didalloc(_this: usize, _p: usize) -> i32 {
+    -1
+}
+extern "win64" fn malloc_heapminimize(_this: usize) {}
+
+struct MallocVtbl([*const (); 9]);
+// SAFETY: unveränderliche Tabelle von Funktionsadressen
+unsafe impl Sync for MallocVtbl {}
+static MALLOC_VTBL: MallocVtbl = MallocVtbl([
+    malloc_qi as *const (),
+    malloc_addref as *const (),
+    malloc_release as *const (),
+    malloc_alloc as *const (),
+    malloc_realloc as *const (),
+    malloc_free as *const (),
+    malloc_getsize as *const (),
+    malloc_didalloc as *const (),
+    malloc_heapminimize as *const (),
+]);
+static MALLOC_OBJ: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Das IMalloc-Objekt des Prozesses (in 32-Bit-Programmen mit 32-Bit-Tabelle unter 2 GiB)
+pub fn task_malloc() -> usize {
+    *MALLOC_OBJ.get_or_init(|| {
+        let vt = if crate::wow::active() {
+            crate::wow::com_vtable(&MALLOC_VTBL.0, &[3, 1, 1, 2, 3, 2, 2, 2, 1])
+        } else {
+            MALLOC_VTBL.0.as_ptr() as usize
+        };
+        // SAFETY: neuer Block in Zeigergröße; heap::malloc liegt bei 32 Bit unter 2 GiB
+        unsafe {
+            let obj = super::heap::malloc(8);
+            crate::wow::put_ptr(obj, vt);
+            obj as usize
+        }
+    })
+}
+
+unsafe extern "win64" fn CoGetMalloc(ctx: u32, out: *mut u8) -> u32 {
+    if ctx != 1 {
+        return 0x8007_0057; // E_INVALIDARG: nur MEMCTX_TASK
+    }
+    if out.is_null() {
+        return 0x8000_4003;
+    }
+    crate::wow::put_ptr(out, task_malloc());
+    0
+}
+
 /// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}` → 16 Bytes.
 pub fn parse_guid(s: &str) -> Option<[u8; 16]> {
     let s = s.trim().strip_prefix('{')?.strip_suffix('}')?;
@@ -137,6 +232,7 @@ pub fn exports() -> super::ExportTable {
         CoTaskMemAlloc,
         CoTaskMemRealloc,
         CoTaskMemFree,
+        CoGetMalloc,
         CLSIDFromString,
         IIDFromString,
     ]

@@ -359,6 +359,30 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Speicher von nocta-pe), FormatMessage mit ALLOCATE_BUFFER setzt den Puffer bei Fehlern auf NULL.
   Grenzen: KI-PE-017. Nachweis: Test `inno_parts` (64 und 32 Bit), Unit-Tests (Regionen,
   ROP3-Tabelle, RTF, ECDSA).
+- **Mitgelieferte DLLs und ISCC (2026-12-19):** PE-DLL-Lader (KI-PE-018): DLLs neben der EXE
+  bzw. im Ordner des importierenden Moduls, im Arbeitsverzeichnis, `C:\Windows\System32` und
+  `C:\Windows` werden abgebildet, reloziert und rekursiv mit ihren Importen geladen; Importe nach
+  Name und Ordinal, Weiterleitungen („DLL.Name“, „DLL.#n“, auch auf eingebaute DLLs), statisches
+  TLS mit eigenem Index, TLS-Callbacks und DllMain (PROCESS/THREAD_ATTACH/DETACH, beim Start
+  erst nach TEB/PEB). kernel32: LoadLibraryA/W/ExA/ExW (auch LOAD_LIBRARY_AS_DATAFILE/
+  AS_IMAGE_RESOURCE), FreeLibrary, FreeLibraryAndExitThread, DisableThreadLibraryCalls,
+  GetProcAddress für PE-Module (Name, Ordinal), GetModuleHandleA/W für PE-DLLs und die EXE,
+  GetModuleHandleExA/W (FROM_ADDRESS, PIN, UNCHANGED_REFCOUNT), GetModuleFileNameA/W für DLLs;
+  API-Sets `api-ms-win-core-*` → kernel32. Konsole (neu): GetConsoleMode/SetConsoleMode
+  (termios), WriteConsoleA/W, ReadConsoleA/W, GetConsoleScreenBufferInfo,
+  SetConsoleTextAttribute (ANSI-Farben), Get/SetConsoleCP, Get/SetConsoleOutputCP (UTF-8),
+  GetConsoleWindow, AllocConsole, AttachConsole, FreeConsole, SetConsoleTitleA/W,
+  GetConsoleTitleW, FlushConsoleInputBuffer, GetNumberOfConsoleInputEvents,
+  SetConsoleCtrlHandler (Strg+C in eigenem Thread). Weiter: GetEnvironmentStrings(A/W),
+  FreeEnvironmentStringsA/W, IsValidCodePage, CreateWaitableTimerA/W/ExW, OpenWaitableTimerW,
+  SetWaitableTimer (relativ/absolut, periodisch; ohne APC), CancelWaitableTimer,
+  InterlockedPush/Pop/FlushSList, QueryDepthSList, InterlockedPushListSListEx, OpenProcess
+  (warten über pidfd), PEB.ProcessParameters (Länge, Flags). ole32: CoGetMalloc; shell32:
+  SHGetMalloc (IMalloc mit Alloc/Realloc/Free/GetSize/DidAlloc/HeapMinimize). Absturzmeldungen
+  nennen Modul und Versatz. Nachweis: Tests `app_dlls` (zwei eigene DLLs) und `kernel_misc`
+  (64 und 32 Bit); manuell: das installierte Inno-Setup-`ISCC.exe` kompiliert ein Skript mit
+  LZMA2 (ISCmplr.dll, ISPP.dll, islzma.dll), das erzeugte Setup installiert die Dateien
+  byte-gleich.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

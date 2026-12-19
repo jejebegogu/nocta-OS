@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,6 +19,17 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-17.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-19
+- nocta-pe: **mitgelieferte DLLs** (PE-DLL-Lader) und Konsolen-API. Ergebnis in der
+  Wegwerf-Umgebung: Das mit nocta-pe installierte Inno Setup 6.4.3 läuft selbst – `Compil32.exe
+  /ASSOC` trägt die .iss-Zuordnung ein, `ISCC.exe` kompiliert ein eigenes Skript („Successful
+  compile“, LZMA2 über islzma.dll in Worker-Threads), und das so erzeugte Setup installiert
+  still (`PrivilegesRequired=lowest`) zwei Dateien byte-gleich plus Startmenü-Verknüpfung. Der
+  Deinstaller löscht Dateien und Verknüpfung, bleibt aber hängen, weil Fensternachrichten
+  zwischen Prozessen fehlen (KI-PE-018). Neu außerdem: Umgebungsblock, wartbare Zeitgeber,
+  SList, OpenProcess, IMalloc, PEB.ProcessParameters. Fehler gefunden: InitializeSListHead
+  schrieb in 32-Bit-Programmen 16 statt 8 Byte. Nachweis: Tests `app_dlls`, `kernel_misc`
+  (64 und 32 Bit), beide Suite-Läufe grün.
 ### 2026-12-18
 - nocta-pe: Inno Setup, Teil 3 – **der echte Inno-Setup-6.4.3-Installer installiert sich still**
   (`/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER`, Wegwerf-Umgebung mit eigenem Laufwerk C: und

@@ -81,6 +81,12 @@ fn main() -> ExitCode {
             );
         }
     }
+    // Mitgelieferte DLLs werden neben der EXE gesucht; ihre DllMain läuft erst nach TEB/PEB
+    {
+        let p = std::path::Path::new(&path);
+        *nocta_pe::win::fs::EXE_PATH.lock().unwrap() = Some(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+    }
+    nocta_pe::modules::defer_init();
     let img = match loader::load(&pe, policy) {
         Ok(i) => i,
         Err(e) => {

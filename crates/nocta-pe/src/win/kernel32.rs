@@ -89,9 +89,56 @@ extern "win64" fn IsProcessorFeaturePresent(f: u32) -> Bool {
 extern "win64" fn IsDebuggerPresent() -> Bool {
     FALSE
 }
-/// SLIST_HEADER (16 Bytes) leeren; die Interlocked*SList-Funktionen fehlen noch (klarer Abbruch).
+// ---- Einfach verkettete Listen (SList) ---------------------------------------------------------
+// SLIST_HEADER ist 8 (32 Bit) bzw. 16 Byte (64 Bit) groß und für Programme undurchsichtig.
+// Eigene Belegung: Zeiger auf den ersten Eintrag, dann Tiefe (u16) und Folgenummer (u16).
+// Atomarität über eine gemeinsame Sperre (einfach und korrekt; SList ist selten heiß).
+static SLIST: Mutex<()> = Mutex::new(());
+
+unsafe fn sl_depth(h: *mut u8) -> *mut u16 {
+    h.add(crate::wow::ptr_size()) as *mut u16
+}
 unsafe extern "win64" fn InitializeSListHead(h: *mut u8) {
-    std::ptr::write_bytes(h, 0, 16);
+    std::ptr::write_bytes(h, 0, 2 * crate::wow::ptr_size());
+}
+unsafe extern "win64" fn InterlockedPushEntrySList(h: *mut u8, e: *mut u8) -> usize {
+    let _g = SLIST.lock().unwrap();
+    let old = crate::wow::get_ptr(h);
+    crate::wow::put_ptr(e, old);
+    crate::wow::put_ptr(h, e as usize);
+    *sl_depth(h) = (*sl_depth(h)).wrapping_add(1);
+    *sl_depth(h).add(1) = (*sl_depth(h).add(1)).wrapping_add(1);
+    old
+}
+unsafe extern "win64" fn InterlockedPopEntrySList(h: *mut u8) -> usize {
+    let _g = SLIST.lock().unwrap();
+    let first = crate::wow::get_ptr(h);
+    if first != 0 {
+        crate::wow::put_ptr(h, crate::wow::get_ptr(first as *const u8));
+        *sl_depth(h) = (*sl_depth(h)).wrapping_sub(1);
+        *sl_depth(h).add(1) = (*sl_depth(h).add(1)).wrapping_add(1);
+    }
+    first
+}
+unsafe extern "win64" fn InterlockedFlushSList(h: *mut u8) -> usize {
+    let _g = SLIST.lock().unwrap();
+    let first = crate::wow::get_ptr(h);
+    crate::wow::put_ptr(h, 0);
+    *sl_depth(h) = 0;
+    first
+}
+unsafe extern "win64" fn QueryDepthSList(h: *mut u8) -> u16 {
+    let _g = SLIST.lock().unwrap();
+    *sl_depth(h)
+}
+/// Hängt eine fertige Kette (first … last, count Einträge) vorn an
+unsafe extern "win64" fn InterlockedPushListSListEx(h: *mut u8, first: *mut u8, last: *mut u8, count: u32) -> usize {
+    let _g = SLIST.lock().unwrap();
+    let old = crate::wow::get_ptr(h);
+    crate::wow::put_ptr(last, old);
+    crate::wow::put_ptr(h, first as usize);
+    *sl_depth(h) = (*sl_depth(h)).wrapping_add(count as u16);
+    old
 }
 
 extern "win64" fn GetCurrentProcessId() -> u32 {
@@ -127,15 +174,74 @@ extern "win64" fn GetModuleHandleW(name: *const u16) -> usize {
     }
     module_by_name(unsafe { super::fs::str_w(name) })
 }
-/// Eingebaute DLLs haben Pseudo-Handles (siehe crtmisc); andere Module kennt nocta-pe noch nicht.
+/// Eingebaute DLLs haben Pseudo-Handles (siehe crtmisc); mitgelieferte DLLs und die EXE selbst
+/// werden über ihren Dateinamen gefunden.
 fn module_by_name(name: Option<String>) -> usize {
     let n = name.unwrap_or_default();
     let file = n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string();
-    let h = super::crtmisc::builtin_module(&file);
+    let mut h = super::crtmisc::builtin_module(&file);
+    if h == 0 {
+        h = crate::modules::find_loaded(&file).unwrap_or(0);
+    }
+    if h == 0 {
+        let exe = super::fs::EXE_PATH.lock().unwrap().clone();
+        let exe_name = exe.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().to_lowercase());
+        let want = file.to_lowercase();
+        if exe_name.is_some_and(|e| e == want || e.strip_suffix(".exe") == Some(want.as_str())) {
+            h = *MAIN_IMAGE.lock().unwrap();
+        }
+    }
     if h == 0 {
         teb::set_last_error(126); // ERROR_MOD_NOT_FOUND
     }
     h
+}
+
+const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 0x1;
+const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x2;
+const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x4;
+
+/// GetModuleHandleEx: Name oder (FROM_ADDRESS) Adresse im Modul. Mitgelieferte DLLs bekommen
+/// wie unter Windows einen Verweis mehr (außer UNCHANGED_REFCOUNT; PIN: nie entladen); eingebaute
+/// DLLs und die EXE bleiben ohnehin geladen.
+unsafe fn module_handle_ex(flags: u32, name: Option<String>, addr: usize, out: *mut u8) -> Bool {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let h = if flags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS != 0 {
+        let main = *MAIN_IMAGE.lock().unwrap();
+        let main_size = if main == 0 { 0 } else { crate::mem::tracked_extent(main) };
+        if let Some(m) = crate::modules::containing(addr) {
+            m.base
+        } else if addr >= main && addr < main + main_size {
+            main
+        } else {
+            teb::set_last_error(126);
+            0
+        }
+    } else if name.is_none() {
+        *MAIN_IMAGE.lock().unwrap()
+    } else {
+        module_by_name(name)
+    };
+    crate::wow::put_ptr(out, h);
+    if h != 0 && flags & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT == 0 {
+        crate::modules::add_ref(h, flags & GET_MODULE_HANDLE_EX_FLAG_PIN != 0);
+    }
+    if h == 0 {
+        FALSE
+    } else {
+        TRUE
+    }
+}
+unsafe extern "win64" fn GetModuleHandleExW(flags: u32, name: *const u16, out: *mut u8) -> Bool {
+    let n = if flags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS != 0 || name.is_null() { None } else { super::fs::str_w(name) };
+    module_handle_ex(flags, n, name as usize, out)
+}
+unsafe extern "win64" fn GetModuleHandleExA(flags: u32, name: *const u8, out: *mut u8) -> Bool {
+    let n = if flags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS != 0 || name.is_null() { None } else { super::fs::str_a(name) };
+    module_handle_ex(flags, n, name as usize, out)
 }
 
 // ---- Fehler ----------------------------------------------------------------------------
@@ -667,6 +773,8 @@ pub fn exports() -> ExportTable {
         GetCommandLineW,
         GetModuleHandleA,
         GetModuleHandleW,
+        GetModuleHandleExA,
+        GetModuleHandleExW,
         GetLastError,
         SetLastError,
         GetStdHandle,
@@ -693,6 +801,11 @@ pub fn exports() -> ExportTable {
         IsProcessorFeaturePresent,
         IsDebuggerPresent,
         InitializeSListHead,
+        InterlockedPushEntrySList,
+        InterlockedPopEntrySList,
+        InterlockedFlushSList,
+        QueryDepthSList,
+        InterlockedPushListSListEx,
         TlsAlloc,
         TlsFree,
         TlsGetValue,

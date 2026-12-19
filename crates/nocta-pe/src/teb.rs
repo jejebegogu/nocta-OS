@@ -42,6 +42,13 @@ pub fn init_peb(image_base: usize) -> usize {
             *((peb + PEB_IMAGE_BASE) as *mut usize) = image_base;
             // Prozess-Heap: ein von 0 verschiedener Pseudo-Handle, den HeapAlloc erkennt.
             *((peb + PEB_PROCESS_HEAP) as *mut usize) = crate::win::kernel32::PROCESS_HEAP;
+            // ProcessParameters @0x20 → RTL_USER_PROCESS_PARAMETERS in derselben Seite (@0x800):
+            // MaximumLength/Length, Flags = PROCESS_PARAMS_FLAG_NORMALIZED (die MSVC-Laufzeit liest Flags)
+            let pp = peb + 0x800;
+            *((peb + 0x20) as *mut usize) = pp;
+            *(pp as *mut u32) = 0x400;
+            *((pp + 4) as *mut u32) = 0x400;
+            *((pp + 8) as *mut u32) = 1;
         }
         peb
     })

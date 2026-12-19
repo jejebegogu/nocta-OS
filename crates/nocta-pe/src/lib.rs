@@ -15,6 +15,7 @@ compile_error!("nocta-pe unterstützt nur x86-64-Linux");
 pub mod icon;
 pub mod loader;
 pub mod mem;
+pub mod modules;
 pub mod pe;
 pub mod teb;
 pub mod unwind;

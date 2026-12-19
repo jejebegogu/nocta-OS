@@ -441,7 +441,12 @@ pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
             STATUS_ILLEGAL_INSTRUCTION => "ungültiger Befehl".into(),
             c => format!("Ausnahme 0x{c:08X}"),
         };
-        eprintln!("nocta-pe: unbehandelte Ausnahme im Windows-Programm: {what} bei 0x{:x}", rec.address);
+        // Modul und Versatz nennen (hilft bei mitgelieferten DLLs)
+        let at = match crate::modules::containing(rec.address as usize) {
+            Some(m) => format!(" ({}+0x{:x})", m.name, rec.address as usize - m.base),
+            None => String::new(),
+        };
+        eprintln!("nocta-pe: unbehandelte Ausnahme im Windows-Programm: {what} bei 0x{:x}{at}", rec.address);
     }
     super::stdio::flush_all();
     // Windows: Exitcode des Prozesses = Ausnahmecode

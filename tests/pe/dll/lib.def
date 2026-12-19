@@ -1,0 +1,9 @@
+LIBRARY lib.dll
+EXPORTS
+    nocta_add @5
+    nocta_mul @6
+    nocta_attached @7
+    nocta_threads @8
+    nocta_path @9
+    nocta_global @10 DATA
+    nocta_len = KERNEL32.lstrlenA @11

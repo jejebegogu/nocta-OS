@@ -11,6 +11,7 @@
 pub mod advapi32;
 mod bcrypt;
 pub mod comctl32;
+mod console;
 pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
@@ -73,7 +74,11 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
 }
 
 pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
-    match normalize_dll(dll).as_str() {
+    let n = normalize_dll(dll);
+    // API-Sets der Kernfunktionen (api-ms-win-core-*) zeigen auf kernel32, wie unter Windows
+    // auf kernelbase; die Registry-Gruppe gehört zu advapi32 (eigener Eintrag unten)
+    let n = if n.starts_with("api-ms-win-core-") && !n.starts_with("api-ms-win-core-registry-") { "kernel32".to_string() } else { n };
+    match n.as_str() {
         "kernel32" | "kernelbase" => {
             let mut t = kernel32::exports();
             t.extend(fs::exports());
@@ -84,6 +89,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(rsrc::kernel32_exports());
             t.extend(sysinfo::exports());
             t.extend(sysmisc::exports());
+            t.extend(console::exports());
             t.extend(nls::kernel32_exports());
             Some(t)
         }

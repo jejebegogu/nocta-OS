@@ -253,6 +253,15 @@ fn max_char_size(cp: u32) -> Option<u32> {
     }
 }
 
+/// Gültig sind die Mehrbyte-Codepages, die nocta-pe umsetzt (UTF-16 zählt laut Doku nicht dazu)
+extern "win64" fn IsValidCodePage(cp: u32) -> Bool {
+    if matches!(cp, 65001 | 20127 | 1252 | 28591) {
+        TRUE
+    } else {
+        FALSE
+    }
+}
+
 /// CPINFO {MaxCharSize, DefaultChar[2], LeadByte[12]} – 20 Byte, ohne Zeiger
 unsafe extern "win64" fn GetCPInfo(cp: u32, info: *mut u8) -> Bool {
     let Some(m) = max_char_size(cp) else {
@@ -1037,6 +1046,7 @@ pub fn kernel32_exports() -> super::ExportTable {
         GetThreadLocale,
         SetThreadLocale,
         GetCPInfo,
+        IsValidCodePage,
         GetCPInfoExW,
         CompareStringW,
         CompareStringA,

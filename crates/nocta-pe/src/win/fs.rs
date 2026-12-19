@@ -454,6 +454,94 @@ unsafe extern "win64" fn GetEnvironmentVariableW(n: *const u16, buf: *mut u16, s
         }
     }
 }
+/// Umgebungsblock wie unter Windows: „NAME=Wert\0…\0\0“, ohne Beachtung der Schreibweise
+/// sortiert. Windows-Variablen (Profil, SystemRoot …) ersetzen gleichnamige Linux-Variablen.
+fn env_block() -> Vec<(String, String)> {
+    const WINDOWS_VARS: &[&str] = &[
+        "ALLUSERSPROFILE",
+        "APPDATA",
+        "COMMONPROGRAMFILES",
+        "COMMONPROGRAMFILES(X86)",
+        "COMMONPROGRAMW6432",
+        "COMPUTERNAME",
+        "COMSPEC",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOCALAPPDATA",
+        "NUMBER_OF_PROCESSORS",
+        "OS",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "PUBLIC",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    ];
+    let mut v: Vec<(String, String)> = Vec::new();
+    for n in WINDOWS_VARS {
+        if let Some(x) = super::sysinfo::windows_env(n) {
+            v.push((n.to_string(), x));
+        }
+    }
+    for (k, x) in std::env::vars_os() {
+        let k = k.to_string_lossy().into_owned();
+        if k.is_empty() || k.contains('=') || v.iter().any(|(n, _)| n.eq_ignore_ascii_case(&k)) {
+            continue;
+        }
+        v.push((k, x.to_string_lossy().into_owned()));
+    }
+    v.sort_by_key(|(k, _)| k.to_uppercase());
+    v
+}
+unsafe extern "win64" fn GetEnvironmentStringsW() -> *mut u16 {
+    let mut w: Vec<u16> = Vec::new();
+    for (k, x) in env_block() {
+        w.extend(format!("{k}={x}").encode_utf16());
+        w.push(0);
+    }
+    w.push(0);
+    let p = super::heap::malloc(w.len() * 2) as *mut u16;
+    if !p.is_null() {
+        std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+    }
+    p
+}
+/// ANSI-Fassung (ANSI-Codepage ist UTF-8, KI-PE-003)
+unsafe extern "win64" fn GetEnvironmentStringsA() -> *mut u8 {
+    let mut b: Vec<u8> = Vec::new();
+    for (k, x) in env_block() {
+        b.extend(format!("{k}={x}").bytes());
+        b.push(0);
+    }
+    b.push(0);
+    let p = super::heap::malloc(b.len());
+    if !p.is_null() {
+        std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
+    }
+    p
+}
+/// Alter Name ohne Endung (ANSI)
+unsafe extern "win64" fn GetEnvironmentStrings() -> *mut u8 {
+    GetEnvironmentStringsA()
+}
+unsafe extern "win64" fn FreeEnvironmentStringsW(p: *mut u16) -> Bool {
+    super::heap::free(p as *mut u8);
+    TRUE
+}
+unsafe extern "win64" fn FreeEnvironmentStringsA(p: *mut u8) -> Bool {
+    super::heap::free(p);
+    TRUE
+}
+
 fn env_set(name: Option<String>, value: Option<String>) -> Bool {
     let Some(name) = name.filter(|n| !n.is_empty() && !n.contains('=')) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -483,6 +571,9 @@ unsafe extern "win64" fn SetEnvironmentVariableW(n: *const u16, v: *const u16) -
 fn module_path(h: usize) -> Option<String> {
     let main = *super::kernel32::MAIN_IMAGE.lock().unwrap();
     if h != 0 && h != main {
+        if let Some(m) = crate::modules::by_base(h) {
+            return Some(paths::to_windows(&m.path));
+        }
         teb::set_last_error(126); // ERROR_MOD_NOT_FOUND: eingebaute DLLs haben keine Datei
         return None;
     }
@@ -746,6 +837,11 @@ pub fn exports() -> super::ExportTable {
         SetCurrentDirectoryW,
         GetEnvironmentVariableA,
         GetEnvironmentVariableW,
+        GetEnvironmentStringsW,
+        GetEnvironmentStringsA,
+        GetEnvironmentStrings,
+        FreeEnvironmentStringsW,
+        FreeEnvironmentStringsA,
         SetEnvironmentVariableA,
         SetEnvironmentVariableW,
         GetModuleFileNameA,

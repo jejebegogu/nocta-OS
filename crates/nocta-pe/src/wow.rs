@@ -820,6 +820,11 @@ static LDT_NEXT: AtomicU32 = AtomicU32::new(0);
 static PEB32: AtomicUsize = AtomicUsize::new(0);
 
 /// TEB32 und Stapel des aktuellen Threads (beim ersten Aufruf angelegt)
+/// TEB32 des aktuellen Threads, falls schon angelegt (legt keinen an)
+pub fn thread_if_any() -> Option<Thread32> {
+    THREAD.with(|t| t.get())
+}
+
 pub fn thread() -> Thread32 {
     if let Some(t) = THREAD.with(|t| t.get()) {
         return t;
@@ -837,11 +842,20 @@ pub fn thread() -> Thread32 {
         w(0x20, std::process::id()); // ClientId.UniqueProcess
         w(0x24, libc::syscall(libc::SYS_gettid) as u32); // ClientId.UniqueThread
         w(0x30, PEB32.load(Ordering::Relaxed) as u32); // ProcessEnvironmentBlock
-        if let Some(tmpl) = TLS_TEMPLATE.lock().unwrap().clone() {
+        let exe_tls = TLS_TEMPLATE.lock().unwrap().clone();
+        let dll_tls = crate::modules::tls_templates();
+        if exe_tls.is_some() || !dll_tls.is_empty() {
             // ThreadLocalStoragePointer: Feld von 4-Byte-Zeigern, Eintrag 0 = Kopie der Vorlage
-            let block = Box::leak(tmpl.into_boxed_slice()).as_ptr() as u32;
+            // der EXE, weitere Einträge für DLLs mit statischem TLS
             let mut arr = vec![0u32; 64];
-            arr[0] = block;
+            if let Some(tmpl) = exe_tls {
+                arr[0] = Box::leak(tmpl.into_boxed_slice()).as_ptr() as u32;
+            }
+            for (slot, tmpl) in dll_tls {
+                if slot < arr.len() {
+                    arr[slot] = Box::leak(tmpl.into_boxed_slice()).as_ptr() as u32;
+                }
+            }
             w(0x2C, Box::leak(arr.into_boxed_slice()).as_ptr() as u32);
         }
         let mut base: u64 = 0;
@@ -990,6 +1004,16 @@ pub fn activate() {
     let _ = CODE.get_or_init(build_code);
     let peb = low_map(0x1000, libc::PROT_READ | libc::PROT_WRITE).expect("nocta-pe: kein Speicher für PEB32");
     PEB32.store(peb, Ordering::Relaxed);
+    // PEB32.ProcessParameters @0x10 → RTL_USER_PROCESS_PARAMETERS in derselben Seite (@0x800):
+    // MaximumLength/Length, Flags = PROCESS_PARAMS_FLAG_NORMALIZED (die MSVC-Laufzeit liest Flags)
+    // SAFETY: eigene, genullte Seite
+    unsafe {
+        let w = |off: usize, v: u32| (peb as *mut u8).add(off).cast::<u32>().write_unaligned(v);
+        w(0x10, (peb + 0x800) as u32);
+        w(0x800, 0x2A0);
+        w(0x804, 0x2A0);
+        w(0x808, 1);
+    }
     // Adressbereich der Pseudo-Modul-Handles eingebauter DLLs freihalten,
     // damit kein echter Speicher dort landet (Handles müssen unter 2 GiB liegen).
     // SAFETY: MAP_FIXED_NOREPLACE überschreibt nichts; PROT_NONE, nur Reservierung.

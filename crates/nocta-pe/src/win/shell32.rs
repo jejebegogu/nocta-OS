@@ -709,6 +709,7 @@ pub fn exports() -> super::ExportTable {
     }
     t![
         SHGetKnownFolderPath,
+        SHGetMalloc,
         SHGetFolderPathA,
         SHGetFolderPathW,
         SHGetSpecialFolderPathA,
@@ -765,4 +766,13 @@ mod tests {
         assert_eq!(file_operation(FO_DELETE, &[w("gibtsnicht")], &[], 0), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// SHGetMalloc: der Task-Allokator (wie CoGetMalloc(MEMCTX_TASK))
+unsafe extern "win64" fn SHGetMalloc(out: *mut u8) -> u32 {
+    if out.is_null() {
+        return 0x8007_0057;
+    }
+    crate::wow::put_ptr(out, super::ole32::task_malloc());
+    0
 }
