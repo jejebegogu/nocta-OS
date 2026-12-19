@@ -407,7 +407,7 @@ unsafe fn run_modal(dlg: usize, owner: usize) -> isize {
 unsafe extern "win64" fn DialogBoxIndirectParamA(inst: usize, tpl: usize, owner: usize, p: usize, param: isize) -> isize {
     DialogBoxIndirectParamW(inst, tpl, owner, p, param)
 }
-unsafe extern "win64" fn DialogBoxIndirectParamW(inst: usize, tpl: usize, owner: usize, p: usize, param: isize) -> isize {
+pub(super) unsafe extern "win64" fn DialogBoxIndirectParamW(inst: usize, tpl: usize, owner: usize, p: usize, param: isize) -> isize {
     let dlg = create_dialog(inst, tpl, owner, p, param);
     if dlg == 0 {
         return -1;
@@ -459,7 +459,7 @@ unsafe extern "win64" fn CreateDialogParamW(inst: usize, name: usize, owner: usi
     create_dialog(inst, t, owner, p, param)
 }
 
-extern "win64" fn EndDialog(dlg: usize, result: isize) -> i32 {
+pub(super) extern "win64" fn EndDialog(dlg: usize, result: isize) -> i32 {
     if IsWindow(dlg) == 0 {
         teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;

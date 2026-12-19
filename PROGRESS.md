@@ -20,6 +20,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: Datei-öffnen/speichern-Dialoge (comdlg32). Nachweis: Test im Headless-Compositor
+  per Tastatur (Ordner wechseln, Namen tippen, Standarderweiterung, Escape), 64 und 32 Bit;
+  Suite 43/43 auf beiden, Lib-Tests 63/63. Bildschirmfoto geprüft.
 - nocta-pe: Fenster-Hooks (WH_GETMESSAGE, WH_KEYBOARD, WH_MOUSE, WH_CALLWNDPROC(RET), WH_CBT).
   Nachweis: Test `window_hooks`; ganze Suite 41/41 auf 64 und 32 Bit, Lib-Tests 62/62.
 - nocta-pe: Einfügemarke (Caret-API). Nachweis: Test `caret_is_drawn_and_hidden` im

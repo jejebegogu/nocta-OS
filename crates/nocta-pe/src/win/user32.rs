@@ -15,6 +15,8 @@ mod caret;
 mod commctl;
 mod controls;
 mod dialogs;
+mod filedlg;
+pub use filedlg::comdlg32_exports;
 mod hooks;
 mod ipc;
 mod lists;

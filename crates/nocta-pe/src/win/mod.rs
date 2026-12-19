@@ -129,6 +129,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
         "shlwapi" => Some(shlwapi::exports()),
+        "comdlg32" => Some(user32::comdlg32_exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
         "uxtheme" => Some(desktop::uxtheme_exports()),
         "dwmapi" => Some(desktop::dwmapi_exports()),

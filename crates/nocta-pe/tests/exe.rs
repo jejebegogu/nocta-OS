@@ -959,6 +959,72 @@ fn caret_is_drawn_and_hidden() {
     }
 }
 
+/// Datei-Dialoge ohne Anzeige: klare Fehler; GetFileTitle
+#[test]
+fn file_dialog_headless() {
+    let Some(exe) = build("filedlg", "filedlg", &["-lcomdlg32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["titel=0 datei.txt\n", "titelgroesse=9\n", "struktur=0 1\n", "ohneanzeige=0 2\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
+/// Speichern-Dialog im Compositor: in einen Unterordner wechseln, Namen tippen, Standarderweiterung
+#[test]
+fn file_dialog_in_compositor() {
+    use std::io::BufRead;
+    let Some(exe) = build("filedlg", "filedlg", &["-lcomdlg32"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let work = c.runtime.join("arbeit");
+    std::fs::create_dir_all(&work).unwrap();
+    let win_dir = format!("Z:{}", work.to_string_lossy().replace('/', "\\"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(&exe)
+        .arg(&win_dir)
+        .env("XDG_RUNTIME_DIR", &c.runtime)
+        .env("WAYLAND_DISPLAY", &c.socket)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let out = child.stdout.take().unwrap();
+    let _prog = GuiProg(child);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            let _ = tx.send(l);
+        }
+    });
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "bereit");
+    find_window(&c, "Speichern unter");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let typ = |codes: &[u32]| {
+        for &k in codes {
+            ipc(&c, serde_json::json!({"cmd": "key", "code": k, "state": "press"}));
+            ipc(&c, serde_json::json!({"cmd": "key", "code": k, "state": "release"}));
+        }
+    };
+    // „sub“ + Enter: Ordner wechseln; „neu“ + Enter: speichern (evdev: s31 u22 b48 n49 e18, Enter 28)
+    typ(&[31, 22, 48, 28]);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    typ(&[49, 18, 22, 28]);
+    wait_line(&rx, &mut seen, "speichern=");
+    let line = seen.iter().find(|l| l.starts_with("speichern=")).unwrap();
+    assert_eq!(line, "speichern=1 \\sub\\neu.txt neu.txt off=5 ext=9 filter=1", "{seen:?}");
+    // Zweiter Dialog: Escape bricht ab (Rückgabe 0, kein Fehlercode)
+    wait_line(&rx, &mut seen, "zweiter");
+    find_window(&c, "Zweiter");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    typ(&[1]);
+    wait_line(&rx, &mut seen, "abbruch=");
+    assert!(seen.iter().any(|l| l == "abbruch=0 0"), "{seen:?}");
+}
+
 /// Startet eine GUI-EXE im Compositor; Ausgabezeilen kommen über den Empfänger.
 fn spawn_gui(c: &Compositor, exe: &Path) -> (GuiProg, std::sync::mpsc::Receiver<String>) {
     use std::io::BufRead;

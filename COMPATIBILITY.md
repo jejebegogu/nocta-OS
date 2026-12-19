@@ -412,6 +412,14 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Nachrichten), WH_CBT (HCBT_CREATEWND verhindert das Fenster, HCBT_DESTROYWND). Andere Arten:
   NULL mit ERROR_INVALID_HOOK_FILTER und Meldung. Grenzen: KI-PE-018. Nachweis: Test
   `window_hooks` (64 und 32 Bit).
+- **Datei-Dialoge (comdlg32):** GetOpenFileNameA/W, GetSaveFileNameA/W als eigener Dialog
+  (Ordneranzeige, Liste mit „..“ und Ordnern, Dateiname, Dateityp aus lpstrFilter); Ordnername
+  oder „..“ eingeben wechselt, Platzhalter filtern, lpstrDefExt, OFN_FILEMUSTEXIST,
+  OFN_PATHMUSTEXIST, OFN_OVERWRITEPROMPT, OFN_CREATEPROMPT, OFN_NOVALIDATE; Ergebnis mit
+  nFileOffset/nFileExtension/lpstrFileTitle/nFilterIndex, FNERR_BUFFERTOOSMALL. Ohne Anzeige
+  CDERR_INITIALIZATION. CommDlgExtendedError, GetFileTitleA/W. Grenzen: KI-PE-018. Nachweis:
+  Tests `file_dialog_in_compositor` (Tastatur: Ordner wechseln, Namen tippen, Escape) und
+  `file_dialog_headless` (64 und 32 Bit).
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
