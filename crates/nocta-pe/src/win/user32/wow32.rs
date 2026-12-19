@@ -28,6 +28,9 @@ const NMTREEVIEW_L: &[u8] = b"ppwawawpwwpwwwwpawpwwpwwwwpww";
 const NMTVDISPINFO_L: &[u8] = b"ppwawpwwpwwwwp";
 const NMTVKEYDOWN_L: &[u8] = b"ppwaww";
 const NMITEMACTIVATE_L: &[u8] = b"ppwawwwwwwwpw";
+/// NMTOOLBAR: NMHDR, iItem, TBBUTTON (iBitmap, idCommand, fsState/fsStyle/bReserved, dwData,
+/// iString), cchText, pszText, rcButton
+const NMTOOLBAR_L: &[u8] = b"ppwawawwwppwpwwww";
 
 /// Vom Programm an Steuerelemente: LVITEM (bis lParam), LVCOLUMN (bis iSubItem),
 /// TVINSERTSTRUCT, TVITEM, TVHITTESTINFO
@@ -123,6 +126,12 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
                     -403 | -404 | -452 | -453 => NMTVDISPINFO_L,
                     -412 => NMTVKEYDOWN_L,
                     -409..=-401 | -458..=-450 => NMTREEVIEW_L,
+                    _ => NMHDR_L,
+                }
+            } else if atom == toolbar::TOOLBAR_ATOM {
+                match code {
+                    // TBN_GETBUTTONINFOA/W, TBN_BEGINDRAG, TBN_ENDDRAG, TBN_DROPDOWN
+                    -700 | -701 | -702 | -710 | -720 => NMTOOLBAR_L,
                     _ => NMHDR_L,
                 }
             } else if atom == commctl::LISTVIEW_ATOM {

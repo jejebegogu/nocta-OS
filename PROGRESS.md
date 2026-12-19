@@ -20,6 +20,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- Notepad++ 8.9.9.1 ist benutzbar: Menüleiste, Werkzeugleiste mit Symbolen, Registerkarte
+  „new 1“, Editor (Scintilla) mit Zeilennummern und Hervorhebung der aktuellen Zeile,
+  Statusleiste (Länge, Zeile/Spalte, Zeilenende, Kodierung). Getippter Text erscheint im Editor,
+  Titel und Karte zeigen „geändert“ (Bildschirmfoto im headless-Compositor, Tasten über IPC).
+  Ursachen des schwarzen Editors waren: fehlendes WM_PRINT/WM_PRINTCLIENT (Notepad++ puffert
+  Steuerelemente doppelt), CW_USEDEFAULT bei Kindfenstern (zweite Ansicht blieb sichtbar) und
+  falsche Z-Reihenfolge (Registerkarten-Fläche lag über dem Editor). Neu: ToolbarWindow32,
+  ReBarWindow32, ImageList_GetImageInfo; Test `notepadpp_parts` erweitert (64 und 32 Bit).
+  Nicht geprüft: Speichern/Öffnen über die Dialoge, Suchen, Plugins.
 - Notepad++ 8.9.9.1 (x64, über `nocta-winget install Notepad++.Notepad++`, NSIS still, Code 0)
   startet in der Wegwerf-Umgebung im headless-Compositor: Hauptfenster mit vollständiger
   Menüleiste erscheint, kein Abbruch. Noch ohne Registerkarten, Werkzeugleiste und sichtbare

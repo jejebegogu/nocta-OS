@@ -65,6 +65,14 @@ static LRESULT CALLBACK eltern(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcA(h, m, w, l);
 }
 
+/* ---- Werkzeugleiste/Rebar ---- */
+static int tb_cmd, tb_dropdown;
+static LRESULT CALLBACK eltern2(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_COMMAND && LOWORD(w) == 100) tb_cmd++;
+    if (m == WM_NOTIFY && ((NMHDR *)l)->code == TBN_DROPDOWN && ((NMTOOLBARW *)l)->iItem == 101) tb_dropdown++;
+    return DefWindowProcW(h, m, w, l);
+}
+
 static int once_runs;
 static BOOL CALLBACK once_fn(PINIT_ONCE o, PVOID p, PVOID *ctx) {
     (void)o; (void)p;
@@ -366,6 +374,99 @@ int main(void) {
     DeleteObject(rg);
     DestroyWindow(el);
     printf("steuerelemente=ok\n");
+
+    /* Werkzeugleiste in einem Rebar, ImageList_GetImageInfo */
+    WNDCLASSW wc2 = {0};
+    wc2.lpfnWndProc = eltern2; wc2.hInstance = hi; wc2.lpszClassName = L"NppEltern2";
+    RegisterClassW(&wc2);
+    HWND e2 = CreateWindowExW(0, L"NppEltern2", L"e2", WS_OVERLAPPEDWINDOW, 0, 0, 500, 300, NULL, NULL, hi, NULL);
+    HWND tbw = CreateWindowExW(0, TOOLBARCLASSNAMEW, NULL, WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | CCS_NORESIZE | CCS_NOPARENTALIGN,
+                               0, 0, 200, 22, e2, (HMENU)7, hi, NULL);
+    PRUEFE(tbw != NULL);
+    SendMessageW(tbw, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    HIMAGELIST iml = ImageList_Create(16, 16, ILC_COLOR32, 2, 2);
+    static DWORD bits[16 * 32];
+    for (int k = 0; k < 16 * 32; k++) bits[k] = 0xFF2040A0;
+    HBITMAP bm2 = CreateBitmap(32, 16, 1, 32, bits);
+    PRUEFE(ImageList_Add(iml, bm2, NULL) == 0 && ImageList_GetImageCount(iml) == 2);
+    IMAGEINFO ii = {0};
+    PRUEFE(ImageList_GetImageInfo(iml, 1, &ii) && ii.hbmImage != NULL && ii.rcImage.right - ii.rcImage.left == 16 && ii.rcImage.bottom - ii.rcImage.top == 16);
+    PRUEFE(!ImageList_GetImageInfo(iml, 5, &ii));
+    SendMessageW(tbw, TB_SETIMAGELIST, 0, (LPARAM)iml);
+    TBBUTTON tbb[3] = {
+        {0, 100, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},
+        {0, 0, 0, BTNS_SEP, {0}, 0, 0},
+        {1, 101, TBSTATE_ENABLED, BTNS_DROPDOWN, {0}, 0x55, 0},
+    };
+    PRUEFE(SendMessageW(tbw, TB_ADDBUTTONSW, 3, (LPARAM)tbb));
+    PRUEFE(SendMessageW(tbw, TB_BUTTONCOUNT, 0, 0) == 3);
+    PRUEFE(SendMessageW(tbw, TB_COMMANDTOINDEX, 101, 0) == 2);
+    TBBUTTONINFOW bi = {0};
+    bi.cbSize = sizeof bi; bi.dwMask = TBIF_LPARAM | TBIF_STATE;
+    PRUEFE(SendMessageW(tbw, TB_GETBUTTONINFOW, 101, (LPARAM)&bi) == 2 && bi.lParam == 0x55 && (bi.fsState & TBSTATE_ENABLED));
+    PRUEFE(SendMessageW(tbw, TB_ENABLEBUTTON, 100, FALSE) && !SendMessageW(tbw, TB_ISBUTTONENABLED, 100, 0));
+    SendMessageW(tbw, TB_ENABLEBUTTON, 100, TRUE);
+    RECT br0, br2;
+    PRUEFE(SendMessageW(tbw, TB_GETITEMRECT, 0, (LPARAM)&br0) && SendMessageW(tbw, TB_GETITEMRECT, 2, (LPARAM)&br2));
+    PRUEFE(br0.right > br0.left && br2.left >= br0.right);
+    LPARAM p0 = MAKELPARAM((br0.left + br0.right) / 2, (br0.top + br0.bottom) / 2);
+    SendMessageW(tbw, WM_LBUTTONDOWN, MK_LBUTTON, p0);
+    SendMessageW(tbw, WM_LBUTTONUP, 0, p0);
+    PRUEFE(tb_cmd == 1);
+    SendMessageW(tbw, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM((br2.left + br2.right) / 2, (br2.top + br2.bottom) / 2));
+    SendMessageW(tbw, WM_LBUTTONUP, 0, MAKELPARAM((br2.left + br2.right) / 2, (br2.top + br2.bottom) / 2));
+    PRUEFE(tb_dropdown == 1);
+
+    HWND rb = CreateWindowExW(0, REBARCLASSNAMEW, NULL, WS_CHILD | WS_VISIBLE | CCS_NODIVIDER, 0, 0, 0, 0, e2, (HMENU)8, hi, NULL);
+    PRUEFE(rb != NULL);
+    REBARBANDINFOW band = {0};
+    band.cbSize = sizeof band;
+    band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE | RBBIM_STYLE | RBBIM_ID;
+    band.fStyle = RBBS_NOGRIPPER; band.hwndChild = tbw; band.cxMinChild = 120; band.cyMinChild = 22; band.wID = 9;
+    PRUEFE(SendMessageW(rb, RB_INSERTBANDW, (WPARAM)-1, (LPARAM)&band));
+    PRUEFE(SendMessageW(rb, RB_GETBANDCOUNT, 0, 0) == 1 && GetParent(tbw) == rb);
+    PRUEFE(SendMessageW(rb, RB_IDTOINDEX, 9, 0) == 0 && SendMessageW(rb, RB_GETBARHEIGHT, 0, 0) >= 22);
+    printf("werkzeugleiste=ok\n");
+
+    /* WM_PRINT in einen Speicher-DC (Doppelpufferung wie in Notepad++), Z-Reihenfolge der
+       Kindfenster, CW_USEDEFAULT bei Kindfenstern */
+    HWND tab2 = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE, 0, 30, 200, 100, e2, (HMENU)10, hi, NULL);
+    HDC wdc = GetDC(tab2);
+    HDC pdc = CreateCompatibleDC(wdc);
+    HBITMAP mbm = CreateCompatibleBitmap(wdc, 200, 100);
+    HGDIOBJ mold = SelectObject(pdc, mbm);
+    ReleaseDC(tab2, wdc);
+    RECT all = {0, 0, 200, 100};
+    HBRUSH probe = CreateSolidBrush(RGB(1, 2, 3));
+    FillRect(pdc, &all, probe);
+    PRUEFE(GetPixel(pdc, 100, 60) == RGB(1, 2, 3));
+    SendMessageW(tab2, WM_PRINT, (WPARAM)pdc, PRF_CLIENT | PRF_ERASEBKGND);
+    PRUEFE(GetPixel(pdc, 100, 60) != RGB(1, 2, 3));
+    FillRect(pdc, &all, probe);
+    ShowWindow(tab2, SW_HIDE);
+    SendMessageW(tab2, WM_PRINT, (WPARAM)pdc, PRF_CLIENT | PRF_CHECKVISIBLE);
+    PRUEFE(GetPixel(pdc, 100, 60) == RGB(1, 2, 3));
+    SelectObject(pdc, mold);
+    DeleteObject(mbm);
+    DeleteDC(pdc);
+    DeleteObject(probe);
+
+    HWND za = CreateWindowExW(0, L"STATIC", L"a", WS_CHILD | WS_VISIBLE, 300, 150, 50, 50, e2, (HMENU)11, hi, NULL);
+    HWND zb = CreateWindowExW(0, L"STATIC", L"b", WS_CHILD | WS_VISIBLE, 300, 150, 50, 50, e2, (HMENU)12, hi, NULL);
+    PRUEFE(GetWindow(za, GW_HWNDNEXT) == zb && GetWindow(zb, GW_HWNDPREV) == za); /* neues Kind kommt nach unten */
+    POINT zp = {310, 160};
+    PRUEFE(ChildWindowFromPoint(e2, zp) == za);
+    PRUEFE(SetWindowPos(za, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE));
+    PRUEFE(GetWindow(zb, GW_HWNDNEXT) == za && ChildWindowFromPoint(e2, zp) == zb);
+    PRUEFE(BringWindowToTop(za) && GetWindow(e2, GW_CHILD) == za);
+    HWND zc = CreateWindowExW(0, L"STATIC", L"", WS_CHILD, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, e2, NULL, hi, NULL);
+    RECT zr;
+    GetClientRect(zc, &zr);
+    PRUEFE(zr.right <= 1 && zr.bottom <= 1);
+    DestroyWindow(e2);
+    ImageList_Destroy(iml);
+    DeleteObject(bm2);
+    printf("zeichnen=ok\n");
 
     DestroyWindow(top);
     DestroyWindow(cw);

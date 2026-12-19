@@ -12,12 +12,20 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
 - **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
-  aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation); BringWindowToTop ändert
-  keine Reihenfolge (nocta-pe führt keine Z-Ordnung). CreateBitmap kann 4/8 Bit nicht (keine
+  aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation). Z-Reihenfolge gibt es
+  nur unter Kindfenstern (Top-Level-Fenster ordnet der Compositor); Fenster haben mindestens
+  1×1 Pixel Clientfläche (Windows erlaubt 0×0). CreateBitmap kann 4/8 Bit nicht (keine
   Gerätepalette). Menü-Häkchen-Bitmaps (SetMenuItemBitmaps, MIIM_CHECKMARKS) und hbmpItem
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-026** · Werkzeugleiste, Rebar, WM_PRINT (seit 2026-12-19): Werkzeugleiste ohne
+  Anpassen-Dialog (TB_CUSTOMIZE), ohne Ziehen von Schaltflächen und ohne Quickinfos (KI-PE-025);
+  TBSTYLE_WRAPABLE bricht nicht in mehrere Zeilen um. Rebar: Bänder lassen sich nicht mit der
+  Maus verschieben, Chevron (RBBS_USECHEVRON) wird nicht gezeigt, Bandtexte/-bilder werden nur
+  gespeichert. WM_PRINT zeichnet weder Nicht-Client-Bereich (PRF_NONCLIENT) noch Kindfenster
+  (PRF_CHILDREN). Einmal beobachtet: `file_dialog_headless` (32 Bit) schlug im vollen Lauf fehl,
+  in drei Wiederholungen nicht mehr – Ursache unbekannt.
 - **KI-PE-025** · Quickinfos (seit 2026-12-19): `tooltips_class32` verwaltet Werkzeuge, Texte,
   Zeiten und Farben echt, blendet die Quickinfo aber nicht ein (unter Wayland fehlt noch ein
   Popup ohne Eingabe-Grab). TTM_TRACKACTIVATE, TTM_POPUP, Statusleisten-Quickinfos: ohne Anzeige.

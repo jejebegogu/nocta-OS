@@ -411,6 +411,13 @@ pub fn fill_window(hwnd: usize, r: (i32, i32, i32, i32), brush: usize) {
     release_dc(dc);
 }
 
+/// Rechteck in einem beliebigen DC mit einem Pinsel füllen
+pub fn fill_dc(dc: usize, r: (i32, i32, i32, i32), brush: usize) {
+    let rc = Rect { l: r.0, t: r.1, r: r.2, b: r.3 };
+    // SAFETY: lokales RECT
+    unsafe { FillRect(dc, &rc, brush) };
+}
+
 extern "win64" fn GetDC(hwnd: usize) -> usize {
     if hwnd == 0 {
         // Bildschirm-DC: Speicher-DC als Ersatz (Wayland gibt keinen Zugriff auf den Bildschirm)

@@ -182,9 +182,11 @@ fn siblings(u: &Ui, parent: Option<usize>) -> Vec<usize> {
         })
         .map(|(h, _)| *h)
         .collect();
-    v.sort_unstable();
     if parent.is_none() {
+        v.sort_unstable();
         v.reverse();
+    } else {
+        v.sort_unstable_by_key(|h| u.wnds[h].z);
     }
     v
 }
@@ -444,7 +446,7 @@ extern "win64" fn ShowOwnedPopups(hwnd: usize, show_: i32) -> i32 {
     }
     1
 }
-extern "win64" fn SetParent(hwnd: usize, parent: usize) -> usize {
+pub(super) extern "win64" fn SetParent(hwnd: usize, parent: usize) -> usize {
     let r = ui(|u| {
         if parent != 0 && !u.wnds.contains_key(&parent) {
             return None;
@@ -807,6 +809,8 @@ extern "win64" fn GetAncestor(hwnd: usize, flags: u32) -> usize {
 /// ihre Fenster nicht selbst nach vorn holen: gültige Fenster werden bestätigt, sonst Fehler.
 extern "win64" fn BringWindowToTop(hwnd: usize) -> i32 {
     if super::is_window(hwnd) {
+        ui(|u| super::set_z(u, hwnd, 0));
+        super::flush_window(hwnd);
         1
     } else {
         teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);

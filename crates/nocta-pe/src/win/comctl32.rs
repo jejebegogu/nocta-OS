@@ -50,6 +50,8 @@ struct ImageList {
     flags: u32,
     images: Vec<Vec<u32>>,
     bk: u32,
+    /// Bitmaps der letzten ImageList_GetImageInfo-Antwort (Bild, Maske); gehören der Liste
+    info_bmps: (usize, usize),
 }
 
 struct Lists {
@@ -114,12 +116,49 @@ extern "win64" fn ImageList_Create(cx: i32, cy: i32, flags: u32, _initial: i32, 
     }
     lists(|l| {
         l.next += 0x10;
-        l.map.insert(l.next, ImageList { cx, cy, flags, images: Vec::new(), bk: CLR_NONE });
+        l.map.insert(l.next, ImageList { cx, cy, flags, images: Vec::new(), bk: CLR_NONE, info_bmps: (0, 0) });
         l.next
     })
 }
 extern "win64" fn ImageList_Destroy(h: usize) -> Bool {
-    lists(|l| l.map.remove(&h).is_some()) as Bool
+    let Some(old) = lists(|l| l.map.remove(&h)) else { return FALSE };
+    free_info(old.info_bmps);
+    TRUE
+}
+fn free_info((a, b): (usize, usize)) {
+    for h in [a, b] {
+        if h != 0 {
+            super::gdi32::delete_object(h);
+        }
+    }
+}
+/// IMAGEINFO { HBITMAP hbmImage, hbmMask; int Unused1, Unused2; RECT rcImage }.
+/// Die Liste speichert Bilder als Pixel; für die Antwort entstehen zwei Bitmaps mit genau
+/// diesem einen Bild bei (0,0) (Bild 32 Bit mit Alpha, Maske weiß = durchsichtig). Sie gehören
+/// der Liste und gelten bis zum nächsten Aufruf bzw. bis ImageList_Destroy.
+unsafe extern "win64" fn ImageList_GetImageInfo(h: usize, i: i32, info: *mut u8) -> Bool {
+    let Some(Some((cx, cy, img))) = with(h, |l| l.images.get(i.max(0) as usize).filter(|_| i >= 0).map(|im| (l.cx, l.cy, im.clone())))
+    else {
+        return FALSE;
+    };
+    if info.is_null() {
+        return FALSE;
+    }
+    let mask: Vec<u32> = img.iter().map(|p| if p >> 24 == 0 { 0x00FF_FFFF } else { 0 }).collect();
+    let bm = g::bitmap_from_pixels(cx, cy, img);
+    let mk = g::bitmap_from_pixels(cx, cy, mask);
+    if let Some(old) = with(h, |l| std::mem::replace(&mut l.info_bmps, (bm, mk))) {
+        free_info(old);
+    }
+    let ps = crate::wow::ptr_size();
+    crate::wow::put_ptr(info, bm);
+    crate::wow::put_ptr(info.add(ps), mk);
+    let r = info.add(2 * ps + 8) as *mut i32;
+    // SAFETY: IMAGEINFO des Programms, rcImage liegt hinter den beiden Handles und Unused1/2
+    for (k, v) in [0, 0, cx, cy].into_iter().enumerate() {
+        r.add(k).write_unaligned(v);
+    }
+    TRUE
 }
 extern "win64" fn ImageList_GetImageCount(h: usize) -> i32 {
     with(h, |l| l.images.len() as i32).unwrap_or(0)
@@ -240,6 +279,18 @@ extern "win64" fn ImageList_ReplaceIcon(h: usize, i: i32, icon: usize) -> i32 {
 }
 
 /// Bild `i` nach (x, y) zeichnen; für eingebaute Steuerelemente.
+/// Für die Werkzeugleiste (TB_ADDBITMAP): eigene Bildliste anlegen, Bitmap mit hellgrauem
+/// Hintergrund (192,192,192 → durchsichtig, wie CreateMappedBitmap) anhängen, Zahl der Bilder
+pub(crate) fn new_list(cx: i32, cy: i32) -> usize {
+    ImageList_Create(cx, cy, 0x20 | 0x1, 4, 4) // ILC_COLOR32 | ILC_MASK
+}
+pub(crate) fn add_mapped(h: usize, hbm: usize) -> i32 {
+    ImageList_AddMasked(h, hbm, 0x00C0_C0C0)
+}
+pub(crate) fn count(h: usize) -> i32 {
+    ImageList_GetImageCount(h)
+}
+
 pub(crate) fn draw(h: usize, i: i32, hdc: usize, x: i32, y: i32) -> bool {
     let Some((cx, cy, img, bk)) = with(h, |l| {
         let img = l.images.get(i.max(0) as usize).filter(|_| i >= 0).cloned();
@@ -345,6 +396,7 @@ pub fn exports() -> super::ExportTable {
         ("ImageList_Create", ImageList_Create as *const () as usize),
         ("ImageList_Destroy", ImageList_Destroy as *const () as usize),
         ("ImageList_GetImageCount", ImageList_GetImageCount as *const () as usize),
+        ("ImageList_GetImageInfo", ImageList_GetImageInfo as *const () as usize),
         ("ImageList_SetImageCount", ImageList_SetImageCount as *const () as usize),
         ("ImageList_GetIconSize", ImageList_GetIconSize as *const () as usize),
         ("ImageList_SetIconSize", ImageList_SetIconSize as *const () as usize),

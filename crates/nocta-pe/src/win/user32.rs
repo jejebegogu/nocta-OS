@@ -24,11 +24,13 @@ mod hooks;
 mod ipc;
 mod lists;
 mod menus;
+mod rebar;
 mod richedit;
 mod scroll;
 mod statusbar;
 mod subclass;
 mod tabctl;
+mod toolbar;
 mod tooltip;
 pub use subclass::exports as subclass_exports;
 mod treeview;
@@ -57,6 +59,8 @@ pub const WM_SETTEXT: u32 = 0x000C;
 pub const WM_GETTEXT: u32 = 0x000D;
 pub const WM_GETTEXTLENGTH: u32 = 0x000E;
 pub const WM_PAINT: u32 = 0x000F;
+pub const WM_PRINT: u32 = 0x0317;
+pub const WM_PRINTCLIENT: u32 = 0x0318;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_QUIT: u32 = 0x0012;
 pub const WM_ERASEBKGND: u32 = 0x0014;
@@ -175,6 +179,9 @@ pub struct Wnd {
     bar_hot: Option<usize>,
     /// Bildlaufleisten: 0 waagerecht, 1 senkrecht (WS_HSCROLL/WS_VSCROLL), 2 SCROLLBAR-Steuerelement
     pub sb: [scroll::Sb; 3],
+    /// Z-Reihenfolge unter Geschwistern (kleiner = weiter oben). Neue Kindfenster kommen wie
+    /// unter Windows nach unten, das zuerst erzeugte liegt also oben (Tab-Reihenfolge in Dialogen).
+    pub z: i64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -796,10 +803,13 @@ unsafe fn create_window(
         0
     };
     let bar_h = if top_menu != 0 { menus::MENU_H } else { 0 };
-    let (ow, oh) = (if w == CW_USEDEFAULT { 800 } else { w }, if h == CW_USEDEFAULT || w == CW_USEDEFAULT { 600 } else { h });
+    // CW_USEDEFAULT bei Kindfenstern: Position und Größe 0 (laut CreateWindowEx-Doku)
+    let child = style & WS_CHILD != 0;
+    let (dw, dh, dx, dy) = if child { (0, 0, 0, 0) } else { (800, 600, 100, 100) };
+    let (ow, oh) = (if w == CW_USEDEFAULT { dw } else { w }, if h == CW_USEDEFAULT || w == CW_USEDEFAULT { dh } else { h });
     let cw = (ow - fl - fr).max(1);
     let ch = (oh - ft - fb - bar_h).max(1);
-    let (px, py) = (if x == CW_USEDEFAULT { 100 } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { 100 } else { y });
+    let (px, py) = (if x == CW_USEDEFAULT { dx } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { dy } else { y });
     let menu = if style & WS_CHILD == 0 { top_menu } else { menu };
     if ui(|u| u.next_hwnd == 0) {
         // Systemweit eindeutige HWNDs (Platz des Prozesses, ipc.rs) – außerhalb der Sperre belegen
@@ -846,6 +856,7 @@ unsafe fn create_window(
                 bar_dirty: true,
                 bar_hot: None,
                 sb: Default::default(),
+                z: h as i64,
             },
         );
         h
@@ -1086,9 +1097,28 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             if let Some((bg, cw, ch)) = bg {
                 if bg != 0 {
                     let r = ERASE_RECT.with(|e| e.get()).unwrap_or((0, 0, cw, ch));
-                    super::gdi32::fill_window(hwnd, r, bg);
+                    if wp != 0 {
+                        // In den übergebenen DC (z. B. Speicher-DC aus WM_PRINT)
+                        super::gdi32::fill_dc(wp, r, bg);
+                    } else {
+                        super::gdi32::fill_window(hwnd, r, bg);
+                    }
                     return 1;
                 }
+            }
+            0
+        }
+        WM_PRINT => {
+            // PRF_CHECKVISIBLE 1, PRF_CLIENT 4, PRF_ERASEBKGND 8; Nicht-Client-Bereich und
+            // Kindfenster (PRF_NONCLIENT/PRF_CHILDREN) werden nicht gezeichnet (KI-PE-026).
+            if lp & 1 != 0 && !ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.visible)) {
+                return 0;
+            }
+            if lp & 8 != 0 {
+                send(hwnd, WM_ERASEBKGND, wp, 0);
+            }
+            if lp & 4 != 0 {
+                send(hwnd, WM_PRINTCLIENT, wp, lp);
             }
             0
         }
@@ -1167,7 +1197,7 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
     let mut cur = top;
     let (mut lx, mut ly) = (x, y);
     loop {
-        let next = u.wnds.iter().find(|(_, w)| {
+        let next = u.wnds.iter().filter(|(_, w)| {
             w.parent == cur
                 && w.style & WS_CHILD != 0
                 && !is_group_box(w)
@@ -1178,6 +1208,7 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
                 && lx < w.x + w.cw + scroll::nc_bars(w.style).0
                 && ly < w.y + w.ch + scroll::nc_bars(w.style).1
         });
+        let next = next.min_by_key(|(_, w)| w.z);
         match next {
             Some((h, w)) => {
                 lx -= w.x;
@@ -1514,7 +1545,8 @@ fn present(u: &mut Ui, top: usize) {
 fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow: i32, oh: i32) {
     let mut kids: Vec<usize> =
         u.wnds.iter().filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.visible).map(|(h, _)| *h).collect();
-    kids.sort_by_key(|h| (!is_group_box(&u.wnds[h]), *h));
+    // Von unten nach oben zeichnen; Gruppenfelder liegen immer zuunterst
+    kids.sort_by_key(|h| (!is_group_box(&u.wnds[h]), std::cmp::Reverse(u.wnds[h].z)));
     for k in kids {
         let c = &u.wnds[&k];
         let (bx, by) = (ox + c.x, oy + c.y);
@@ -1534,6 +1566,35 @@ fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow
         let (vs, hs) = scroll::nc_bars(c.style);
         if vs > 0 || hs > 0 {
             scroll::blit_bars(c, out, ow, oh, bx, by);
+        }
+    }
+}
+
+/// Z-Reihenfolge eines Kindfensters ändern (SetWindowPos/BringWindowToTop).
+/// `after`: HWND_TOP 0, HWND_BOTTOM 1, HWND_TOPMOST -1/HWND_NOTOPMOST -2 (bei Kindfenstern wie
+/// HWND_TOP) oder das Geschwister, hinter dem das Fenster liegen soll.
+fn set_z(u: &mut Ui, hwnd: usize, after: usize) {
+    let Some(w) = u.wnds.get(&hwnd) else { return };
+    if w.style & WS_CHILD == 0 {
+        return; // Top-Level-Fenster ordnet der Compositor
+    }
+    let parent = w.parent;
+    let mut sib: Vec<(i64, usize)> =
+        u.wnds.iter().filter(|(h, x)| **h != hwnd && x.style & WS_CHILD != 0 && x.parent == parent).map(|(h, x)| (x.z, *h)).collect();
+    sib.sort_unstable();
+    let pos = match after as isize {
+        0 | -1 | -2 => 0,
+        1 => sib.len(),
+        _ => match sib.iter().position(|&(_, h)| h == after) {
+            Some(i) => i + 1,
+            None => return,
+        },
+    };
+    sib.insert(pos, (0, hwnd));
+    // Neu nummerieren – unterhalb aller künftigen HWND-Werte, damit neue Fenster unten bleiben
+    for (i, (_, h)) in sib.into_iter().enumerate() {
+        if let Some(x) = u.wnds.get_mut(&h) {
+            x.z = i as i64 - (1 << 40);
         }
     }
 }
@@ -2067,6 +2128,12 @@ unsafe extern "win64" fn AdjustWindowRectEx(r: *mut Rect, style: u32, menu: i32,
 }
 
 extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repaint: i32) -> i32 {
+    if std::env::var_os("NOCTA_PE_TRACE").is_some_and(|v| v == "2") {
+        let c = ui(|u| {
+            u.wnds.get(&hwnd).map(|w| u.classes.iter().find(|c| c.atom == w.class_atom).map(|c| c.name.clone()).unwrap_or_default())
+        });
+        eprintln!("nocta-pe: MoveWindow({hwnd:#x} {}) → {x},{y} {w}×{h}", c.unwrap_or_default());
+    }
     let r = ui(|u| {
         let wnd = u.wnds.get_mut(&hwnd)?;
         let (l, t, rr, b) = nc_size(wnd.style);
@@ -2096,7 +2163,7 @@ extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repain
         None => 0,
     }
 }
-extern "win64" fn SetWindowPos(hwnd: usize, _after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
+extern "win64" fn SetWindowPos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
     const SWP_NOSIZE: u32 = 1;
     const SWP_NOMOVE: u32 = 2;
     const SWP_SHOWWINDOW: u32 = 0x40;
@@ -2111,6 +2178,11 @@ extern "win64" fn SetWindowPos(hwnd: usize, _after: usize, x: i32, y: i32, w: i3
     let (nx, ny) = if flags & SWP_NOMOVE != 0 { (cx, cy) } else { (x, y) };
     let (nw, nh) = if flags & SWP_NOSIZE != 0 { (cw, ch) } else { (w, h) };
     MoveWindow(hwnd, nx, ny, nw, nh, 1);
+    const SWP_NOZORDER: u32 = 4;
+    if flags & SWP_NOZORDER == 0 {
+        ui(|u| set_z(u, hwnd, after));
+        flush_window(hwnd);
+    }
     if flags & SWP_SHOWWINDOW != 0 {
         show(hwnd, true);
     }

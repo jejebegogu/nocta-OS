@@ -201,8 +201,24 @@ pub(super) fn default_ctl_color(msg: u32, hdc: usize) -> usize {
     }
 }
 
-/// Mit dem Gerätekontext eines WM_PAINT zeichnen
+thread_local! {
+    /// Ziel-DC eines laufenden WM_PRINTCLIENT (0 = normales WM_PAINT)
+    static PRINT_DC: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Mit dem Gerätekontext eines WM_PAINT zeichnen – oder, während WM_PRINTCLIENT, in den
+/// übergebenen DC (Doppelpufferung der Programme, z. B. Notepad++).
 pub(super) fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
+    let print = PRINT_DC.with(|p| p.replace(0));
+    if print != 0 {
+        if let Some(i) = info(hwnd) {
+            let font = ctl(hwnd, |c| c.font);
+            g::select(print, font);
+            g::transparent(print);
+            f(print, &i);
+        }
+        return;
+    }
     let mut ps = [0usize; 9]; // PAINTSTRUCT, 8-Byte-ausgerichtet (BeginPaint schreibt den HDC als usize)
                               // SAFETY: lokale PAINTSTRUCT
     let dc = unsafe { BeginPaint(hwnd, ps.as_mut_ptr() as *mut u8) };
@@ -216,9 +232,27 @@ pub(super) fn paint(hwnd: usize, f: impl FnOnce(usize, &Info)) {
     unsafe { EndPaint(hwnd, ps.as_ptr() as *const u8) };
 }
 
+/// WM_PRINTCLIENT: die eigene WM_PAINT-Behandlung des Steuerelements mit dem DC aus wParam
+/// ausführen. Die Klassenprozedur wird direkt aufgerufen (nicht über Unterklassen), damit eine
+/// Doppelpuffer-Unterklasse des Programms nicht erneut BeginPaint ausführt.
+fn print_client(hwnd: usize, dc: usize) -> isize {
+    let atom = ui(|u| u.wnds.get(&hwnd).map(|w| w.class_atom));
+    let Some(proc_) = atom.and_then(|a| builtin_classes().into_iter().find(|c| c.1 == a)).map(|c| c.2) else { return 0 };
+    if dc == 0 {
+        return 0;
+    }
+    // SAFETY: proc_ ist eine der eingebauten Fensterprozeduren (gleiche Signatur)
+    let f: extern "win64" fn(usize, u32, usize, isize) -> isize = unsafe { std::mem::transmute(proc_) };
+    PRINT_DC.with(|p| p.set(dc));
+    f(hwnd, WM_PAINT, 0, 0);
+    PRINT_DC.with(|p| p.set(0));
+    0
+}
+
 /// Gemeinsame Nachrichten aller Steuerelemente; None = nicht behandelt
 pub(super) fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     match msg {
+        WM_PRINTCLIENT => Some(print_client(hwnd, wp)),
         WM_SETFONT => {
             ctl(hwnd, |c| c.font = if wp == 0 { g::default_font() } else { wp });
             if lp != 0 {
@@ -1160,6 +1194,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("systabcontrol32", super::tabctl::TAB_ATOM, super::tabctl::tab_proc as *const () as usize, 0),
         ("tooltips_class32", super::tooltip::TOOLTIP_ATOM, super::tooltip::tooltip_proc as *const () as usize, 0),
         ("msctls_statusbar32", super::statusbar::STATUS_ATOM, super::statusbar::status_proc as *const () as usize, 0),
+        ("toolbarwindow32", super::toolbar::TOOLBAR_ATOM, super::toolbar::toolbar_proc as *const () as usize, 0),
+        ("rebarwindow32", super::rebar::REBAR_ATOM, super::rebar::rebar_proc as *const () as usize, 0),
         // RichEdit (riched20/msftedit, nur reiner Text – KI-PE-017)
         ("richedit50w", 0xBF10, super::richedit::richedit_proc as *const () as usize, 0),
         ("richedit20w", 0xBF11, super::richedit::richedit_proc as *const () as usize, 0),

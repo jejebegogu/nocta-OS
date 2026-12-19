@@ -520,6 +520,23 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   ImageNtHeader. **kernel32:** GetPrivateProfileSectionNamesA/W, GetPrivateProfileSectionA/W.
 - Korrektur: SetFocus auf das schon fokussierte Fenster schickte erneut WM_SETFOCUS – mit
   Scintilla/Notepad++ eine Endlosschleife (Editor meldet Fokus → Hauptfenster setzt Fokus …).
+- **Werkzeugleiste, Rebar, Doppelpufferung (2026-12-19, Test `notepadpp_parts` 64/32 Bit):**
+  `ToolbarWindow32` (TB_BUTTONSTRUCTSIZE, TB_ADDBUTTONS/INSERTBUTTON A/W, TB_DELETEBUTTON,
+  TB_BUTTONCOUNT, TB_COMMANDTOINDEX, TB_GETBUTTON, TB_GETITEMRECT, TB_GET/SETSTATE,
+  TB_ENABLE/CHECK/PRESS/HIDEBUTTON, TB_IS*, TB_GET/SETBUTTONINFO A/W, TB_ADDBITMAP, TB_ADDSTRING,
+  TB_SET/GETIMAGELIST inkl. Hot/Disabled/Pressed, TB_SETBITMAPSIZE/BUTTONSIZE, TB_AUTOSIZE,
+  TB_GETMAXSIZE, TB_SET/GETEXTENDEDSTYLE, TB_GETRECT, TB_HITTEST, Klick → WM_COMMAND,
+  BTNS_DROPDOWN → TBN_DROPDOWN, CCS-Ausrichtung am Elternfenster), `ReBarWindow32`
+  (RB_INSERT/SET/GETBANDINFO A/W, RB_DELETEBAND, RB_GETBANDCOUNT, RB_IDTOINDEX, RB_GETBARHEIGHT,
+  RB_GETRECT, RB_SHOWBAND, RB_SETBARINFO, Bänder nehmen ihr Kindfenster auf, RBN_HEIGHTCHANGE,
+  WM_COMMAND/WM_NOTIFY gehen ans Elternfenster). **user32:** WM_PRINT (PRF_CHECKVISIBLE,
+  PRF_ERASEBKGND, PRF_CLIENT) in DefWindowProc, WM_PRINTCLIENT für alle eingebauten
+  Steuerelemente (zeichnen in den übergebenen DC – nötig für Notepad++' Doppelpuffer-Unterklasse),
+  WM_ERASEBKGND füllt den übergebenen DC; Z-Reihenfolge der Kindfenster wie Windows (neues Kind
+  unten, SetWindowPos mit HWND_TOP/HWND_BOTTOM/Nachfolger, BringWindowToTop; Zeichnen,
+  Mausziel, GetWindow und ChildWindowFromPoint folgen ihr); CW_USEDEFAULT bei Kindfenstern ergibt
+  Position 0,0 und Mindestgröße 1×1. **comctl32:** ImageList_GetImageInfo. 32-Bit: NMTOOLBAR
+  wird für TBN_DROPDOWN/TBN_GETBUTTONINFO/TBN_BEGINDRAG/TBN_ENDDRAG umgesetzt.
 
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
