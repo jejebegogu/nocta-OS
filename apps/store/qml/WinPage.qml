@@ -116,6 +116,8 @@ Item {
             readonly property bool loading: winget.busy && winget.action === "show"
             readonly property bool installing: winget.busy && winget.action === "install" && winget.target === page.selected
             readonly property bool done: winget.installed.indexOf(page.selected) >= 0
+            // nocta-winget meldet installable=false samt Grund (z. B. MSI, nur ARM64)
+            readonly property bool blocked: card.d.installable === false
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: Theme.spacingLg; spacing: Theme.spacingMd
                 Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.d.name || page.selected; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
@@ -142,8 +144,8 @@ Item {
                     id: ib
                     Layout.fillWidth: true; Layout.preferredHeight: 40; radius: 20
                     readonly property bool hov: im.containsMouse && !card.installing
-                    color: card.installing ? Theme.colorSurfaceSunken : (card.done ? Qt.rgba(1, 1, 1, 0.06) : Theme.colorAccent)
-                    border.width: card.installing || card.done ? 1 : 0; border.color: Theme.colorBorder
+                    color: card.installing ? Theme.colorSurfaceSunken : (card.done || card.blocked ? Qt.rgba(1, 1, 1, 0.06) : Theme.colorAccent)
+                    border.width: card.installing || card.done || card.blocked ? 1 : 0; border.color: Theme.colorBorder
                     scale: hov ? 1.03 : 1
                     Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     Behavior on color { ColorAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
@@ -157,14 +159,19 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: card.installing ? (page.stageText[winget.stage] || "Bitte warten") + " · " + Math.round(winget.progress * 100) + " %"
-                            : card.done ? "Installiert" : "Installieren"
-                        color: card.installing || card.done ? Theme.colorTextPrimary : Theme.colorTextOnAccent
+                            : card.done ? "Installiert" : card.blocked ? "Nicht installierbar" : "Installieren"
+                        color: card.blocked ? Theme.colorTextTertiary : card.installing || card.done ? Theme.colorTextPrimary : Theme.colorTextOnAccent
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
                     }
                     Accessible.role: Accessible.Button; Accessible.name: "Installieren: " + (card.d.name || page.selected)
-                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: !winget.busy && !card.done && !card.loading
+                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: !winget.busy && !card.done && !card.loading && !card.blocked
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: winget.install(page.selected) }
+                }
+                Text {
+                    visible: card.blocked && !!card.d.reason
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: card.d.reason || ""; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
                 }
                 Text {
                     visible: winget.error !== "" && winget.target === page.selected
