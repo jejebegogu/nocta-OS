@@ -56,6 +56,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **Inno Setup 6.7.3** über `nocta-winget install JRSoftware.InnoSetup` (32 Bit) | Download aus dem WinGet-Manifest, stille Benutzer-Installation, Compil32 /ASSOC, ISCC kompiliert ein Setup (Ressourcen werden aktualisiert), Setup installiert byte-gleich, Deinstaller entfernt alles | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/filemap.c` | Dateiabbildungen (benannt, per Datei, Rechte je Handle, Ausrichtung), GetFileInformationByHandle mit hartem Link, MoveFileWithProgress, Datenströme, Get/SetFileSecurity, Laufwerksliste, GlobalMemoryStatusEx, GetProcessTimes, Thread-Affinität, `_get_osfhandle`/`_isatty` | ✅ (64 und 32 Bit) | `file_mapping_and_file_info` | 2026-12-19 |
 | **7-Zip 26.06 x64** über `nocta-winget install 7zip.7zip` (NSIS-artiger `/S`-Installer, msvcrt-Programm) | `7z a` (7z, LZMA2 -mx9 -mmt4), `7z a -tzip`, `7z t`, `7z l`, `7z x`: entpackte Dateien byte-gleich, ZIP zusätzlich mit Pythons zipfile geprüft | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
+| `tests/pe/clipboard.c` (`-mwindows`) | Zwei Programme im headless-Compositor: das eine kopiert „Grüße aus Nocta ✓“ (CF_UNICODETEXT, CF_TEXT abgeleitet, Formate zählen/aufzählen, Fehler bei geschlossener Ablage), das andere liest den Text über die Wayland-Auswahl; SHBrowseForFolderW mit Rückruf (BFFM_INITIALIZED → BFFM_SETSELECTIONW, BFFM_SELCHANGED mit PIDL), Eingabetaste → Pfad und Anzeigename | ✅ (64 und 32 Bit) | `clipboard_and_folder_dialog` | 2026-12-19 |
+| **7-Zip 26.06 x64, 7zG** (Oberfläche) | Im headless-Compositor: „Add to Archive“ (`7zG a -ad`) zeigt alle Felder samt Speicherbedarf, Eingabetaste erzeugt ein gültiges Archiv (`7z t`: Everything is Ok); `7zG a`/`7zG x` mit Fortschrittsfenster, Ergebnis byte-gleich | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -461,6 +463,21 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **msvcrt:** `_isatty`, `_get_osfhandle`, `_iob` (64 Bit), `_c_exit`, `__dllonexit`,
   `_XcptFilter` (weitersuchen), `?terminate@@YAXXZ`, `??1type_info@@UEAA@XZ`,
   `__CxxFrameHandler` (wie `__CxxFrameHandler3`).
+- **Zwischenablage (user32):** OpenClipboard, CloseClipboard, EmptyClipboard (WM_DESTROYCLIPBOARD
+  an den alten Besitzer), SetClipboardData (auch verzögert über WM_RENDERFORMAT),
+  GetClipboardData (CF_TEXT/CF_OEMTEXT/CF_UNICODETEXT gegenseitig abgeleitet),
+  IsClipboardFormatAvailable, CountClipboardFormats, EnumClipboardFormats,
+  GetPriorityClipboardFormat, GetClipboardOwner, GetOpenClipboardWindow,
+  GetClipboardSequenceNumber. Text geht über die Wayland-Auswahl zu und von anderen Programmen.
+  Grenzen: KI-PE-021.
+- **shell32:** SHBrowseForFolderA/W (eigener Dialog, Rückruf mit BFFM_INITIALIZED/SELCHANGED,
+  BFFM_SETSELECTIONA/W, BFFM_ENABLEOK, BFFM_SETOKTEXT; Ergebnis-PIDL für
+  SHGetPathFromIDList). **user32:** CheckRadioButton. **kernel32:** SetPriorityClass,
+  GetPriorityClass (nice-Werte; höher als normal braucht CAP_SYS_NICE, sonst
+  ERROR_PRIVILEGE_NOT_HELD). **msvcrt:** `_purecall` (Abbruch mit R6025). **comctl32:** Ordinal 17
+  (InitCommonControls).
+- Korrektur: PeekMessage las bei Wartezeit 0 die Wayland-Verbindung nicht – Programme mit reiner
+  PeekMessage-Schleife bekamen keine Konfiguration, keinen Fokus und keine Eingaben.
 - **oleaut32 per Ordinalzahl:** 2–10, 12, 147, 149, 150 (SysAllocString-Familie, Variant*).
 - Korrektur: GetSystemTimeAsFileTime schrieb in 32-Bit-Programmen auf unausgerichtete Adressen
   (Absturz), jetzt unausgerichtet sicher.

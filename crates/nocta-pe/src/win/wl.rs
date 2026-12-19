@@ -2,6 +2,13 @@
 //! ist ein xdg_toplevel mit Server-Dekoration (Nocta-Chrom). Die Handler hier sammeln nur
 //! Ereignisse; user32 übersetzt sie in Windows-Nachrichten.
 
+use smithay_client_toolkit::data_device_manager::{
+    data_device::{DataDevice, DataDeviceHandler},
+    data_offer::{DataOfferHandler, DragOffer},
+    data_source::{CopyPasteSource, DataSourceHandler},
+    DataDeviceManagerState, WritePipe,
+};
+use smithay_client_toolkit::reexports::client::protocol::{wl_data_device::WlDataDevice, wl_data_source::WlDataSource};
 use smithay_client_toolkit::reexports::client::{
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
@@ -123,7 +130,28 @@ pub struct State {
     seat: Option<wl_seat::WlSeat>,
     /// Serial der letzten Eingabe (für Popup-Grabs)
     last_serial: u32,
+    /// Zwischenablage (wl_data_device); fehlt, wenn der Compositor sie nicht anbietet
+    data_manager: Option<DataDeviceManagerState>,
+    data_device: Option<DataDevice>,
+    /// Eigene Auswahl: Quelle und Text, den wir auf Anfrage liefern
+    clip_source: Option<CopyPasteSource>,
+    clip_text: Option<String>,
+    /// Text wartet auf Tastaturfokus, um angeboten zu werden
+    clip_pending: bool,
 }
+
+impl State {
+    fn offer_selection(&mut self, qh: &QueueHandle<Self>) {
+        if let (Some(m), Some(d)) = (self.data_manager.as_ref(), self.data_device.as_ref()) {
+            let src = m.create_copy_paste_source(qh, TEXT_MIMES);
+            src.set_selection(d, self.last_serial);
+            self.clip_source = Some(src);
+        }
+    }
+}
+
+/// MIME-Typen für Text in der Zwischenablage, bevorzugte zuerst
+const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"];
 
 pub struct Wl {
     pub conn: Connection,
@@ -158,11 +186,95 @@ impl Wl {
             events: Vec::new(),
             seat: None,
             last_serial: 0,
+            data_manager: DataDeviceManagerState::bind(&globals, &qh).ok(),
+            data_device: None,
+            clip_source: None,
+            clip_text: None,
+            clip_pending: false,
         };
         let mut wl = Wl { conn, queue, qh, state, compositor, xdg };
         // Sitze/Ausgaben kennenlernen
         wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
         Ok(wl)
+    }
+
+    fn ensure_data_device(&mut self) -> bool {
+        if self.state.data_device.is_none() {
+            if let (Some(m), Some(seat)) = (self.state.data_manager.as_ref(), self.state.seat.as_ref()) {
+                self.state.data_device = Some(m.get_data_device(&self.qh, seat));
+                let _ = self.queue.roundtrip(&mut self.state);
+            }
+        }
+        self.state.data_device.is_some()
+    }
+
+    /// Text als Auswahl anbieten (CloseClipboard nach SetClipboardData). `false`, wenn der
+    /// Compositor keine Zwischenablage hat.
+    pub fn set_clipboard_text(&mut self, text: String) -> bool {
+        if !self.ensure_data_device() {
+            return false;
+        }
+        self.state.clip_text = Some(text);
+        if self.state.keyboard_surface == 0 {
+            // Noch kein Fokus: beim nächsten keyboard.enter anbieten
+            self.state.clip_pending = true;
+            self.state.clip_source = None;
+        } else {
+            self.state.offer_selection(&self.qh);
+        }
+        let _ = self.conn.flush();
+        true
+    }
+
+    /// Hält dieses Programm die aktuelle Auswahl?
+    pub fn owns_clipboard(&self) -> bool {
+        self.state.clip_source.is_some() || self.state.clip_pending
+    }
+
+    /// Text der aktuellen Auswahl eines anderen Programms (wartet höchstens 1 s auf die Daten)
+    pub fn clipboard_text(&mut self) -> Option<String> {
+        if !self.ensure_data_device() {
+            return None;
+        }
+        // Die Auswahl sieht nur, wer den Tastaturfokus hat; ein eben geöffnetes Fenster bekommt
+        // ihn kurz danach – bis zu 1 s darauf warten
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            let _ = self.queue.roundtrip(&mut self.state);
+            if self.state.keyboard_surface != 0 || std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Some(t) = self.state.clip_text.clone().filter(|_| self.state.clip_source.is_some() || self.state.clip_pending) {
+            return Some(t);
+        }
+        let offer = self.state.data_device.as_ref()?.data().selection_offer()?;
+        let mime = offer.with_mime_types(|ms| TEXT_MIMES.iter().find(|t| ms.iter().any(|m| m == *t)).map(|t| t.to_string()))?;
+        let pipe = offer.receive(mime).ok()?;
+        let _ = self.conn.flush();
+        let fd = pipe.as_raw_fd();
+        let mut out = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // SAFETY: ein gültiger pollfd
+            if unsafe { libc::poll(&mut p, 1, left.as_millis() as i32) } <= 0 {
+                continue;
+            }
+            let mut buf = [0u8; 8192];
+            // SAFETY: Puffer passender Größe
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut _, buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+        }
+        Some(String::from_utf8_lossy(&out).into_owned())
     }
 
     pub fn create_window(&mut self, title: &str, app_id: &str, min: (u32, u32)) -> Window {
@@ -269,7 +381,9 @@ impl Wl {
     pub fn pump(&mut self, timeout: Option<Duration>, wake_fd: i32) -> Result<(), String> {
         self.queue.dispatch_pending(&mut self.state).map_err(|e| e.to_string())?;
         let _ = self.conn.flush();
-        if !self.state.events.is_empty() || timeout == Some(Duration::ZERO) {
+        // Auch bei Wartezeit 0 lesen (poll mit 0 ms): sonst bekämen Programme, die nur
+        // PeekMessage aufrufen (Spiele-Schleifen), nie neue Wayland-Ereignisse
+        if !self.state.events.is_empty() {
             return Ok(());
         }
         let Some(guard) = self.queue.prepare_read() else {
@@ -351,6 +465,10 @@ impl SeatHandler for State {
         self.seat.get_or_insert_with(|| seat.clone());
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
+            // Datengerät gleich anlegen: der Compositor meldet die Auswahl beim Fokuswechsel
+            if self.data_device.is_none() {
+                self.data_device = self.data_manager.as_ref().map(|m| m.get_data_device(qh, &seat));
+            }
         }
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
@@ -375,7 +493,7 @@ impl KeyboardHandler for State {
     fn enter(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         s: &wl_surface::WlSurface,
         serial: u32,
@@ -384,6 +502,11 @@ impl KeyboardHandler for State {
     ) {
         self.last_serial = serial;
         self.keyboard_surface = surface_id(s);
+        // Ohne Fokus kopierter Text: jetzt anbieten (Wayland erlaubt das nur mit Tastaturfokus)
+        if self.clip_pending {
+            self.clip_pending = false;
+            self.offer_selection(qh);
+        }
         self.events.push(Event::KeyboardEnter { surface: self.keyboard_surface });
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, s: &wl_surface::WlSurface, _: u32) {
@@ -462,3 +585,63 @@ delegate_xdg_shell!(State);
 delegate_xdg_window!(State);
 delegate_xdg_popup!(State);
 delegate_registry!(State);
+smithay_client_toolkit::delegate_data_device!(State);
+
+impl DataDeviceHandler for State {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, _: &wl_surface::WlSurface) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    /// Neue Auswahl: wird bei Bedarf über `selection_offer()` gelesen
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+}
+
+impl DataOfferHandler for State {
+    fn source_actions(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction,
+    ) {
+    }
+    fn selected_action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &mut DragOffer,
+        _: smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction,
+    ) {
+    }
+}
+
+impl DataSourceHandler for State {
+    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
+    /// Ein anderes Programm fügt ein: Text in einem eigenen Thread schreiben, damit ein
+    /// langsamer Leser die Ereignisschleife nicht aufhält
+    fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: String, mut fd: WritePipe) {
+        let text = self.clip_text.clone().unwrap_or_default();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = fd.write_all(text.as_bytes());
+        });
+    }
+    /// Ein anderes Programm hat die Auswahl übernommen
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        if self.clip_source.as_ref().is_some_and(|s| s.inner() == source) {
+            self.clip_source = None;
+            self.clip_text = None;
+        }
+        source.destroy();
+    }
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlDataSource,
+        _: smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction,
+    ) {
+    }
+}

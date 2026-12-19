@@ -25,8 +25,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
   zipfile unabhängig geprüft. Dafür neu: Dateiabbildungen, GetFileInformationByHandle, harte
   Links, Get/SetFileSecurity über Linux-Rechte, Prozesszeiten, Speicherstatus, Affinität,
   Laufwerksliste, oleaut32-Importe per Ordinalzahl, fehlende alte msvcrt-Funktionen. Test
-  `file_mapping_and_file_info` (64 und 32 Bit), Suiten 45/45 je Architektur. Die
-  7-Zip-Oberfläche (7zFM/7zG) ist noch nicht geprüft.
+  `file_mapping_and_file_info` (64 und 32 Bit).
+- 7-Zip-Oberfläche 7zG läuft im headless-Compositor: Dialog „Add to Archive“ vollständig, Archiv
+  entsteht und ist gültig; Entpacken mit Fortschrittsfenster byte-gleich. Dafür neu:
+  Zwischenablage über die Wayland-Auswahl (Kopieren zwischen zwei Windows-Programmen im Test
+  nachgewiesen), SHBrowseForFolder, CheckRadioButton, Prioritätsklassen, `_purecall`. Korrektur:
+  reine PeekMessage-Schleifen bekamen keine Wayland-Ereignisse. Suiten 46/46 je Architektur.
+  Der Dateimanager 7zFM braucht noch Toolbar/Statusleiste/Eigenschaftsseiten, Drag & Drop,
+  Toolhelp-Prozessliste und Ordnerüberwachung.
 - nocta-winget: Downloadgröße nur noch aus 2xx-Antworten (Proxy-403 lieferte vorher 81 Byte).
 - nocta-winget: Namenssuche (Namen aller 17 463 Pakete werden beim `update` gesammelt geholt,
   ~6 s) und `--json` im mit dem Software-Center vereinbarten Format (search/show/install/update,

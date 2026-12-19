@@ -95,7 +95,7 @@ fn off() -> (Off, u32) {
 }
 
 /// Zeichenketten einer Breite (A = UTF-8, wie die übrigen A-Funktionen, oder W)
-unsafe fn read_str(p: usize, wide: bool) -> Option<String> {
+pub(super) unsafe fn read_str(p: usize, wide: bool) -> Option<String> {
     if p == 0 {
         return None;
     }
@@ -124,7 +124,7 @@ unsafe fn read_multi(p: usize, wide: bool) -> Vec<String> {
     }
 }
 /// Schreibt mit Null; Err(benötigte Zeichen), wenn es nicht passt
-unsafe fn write_str(p: usize, max: usize, s: &str, wide: bool) -> Result<(), usize> {
+pub(super) unsafe fn write_str(p: usize, max: usize, s: &str, wide: bool) -> Result<(), usize> {
     if wide {
         let w: Vec<u16> = s.encode_utf16().collect();
         if w.len() + 1 > max {
@@ -183,14 +183,14 @@ fn with_state<R>(dlg: usize, f: impl FnOnce(&mut State) -> R) -> Option<R> {
     Some(f(unsafe { &mut *(p as *mut State) }))
 }
 
-fn join(dir: &str, name: &str) -> String {
+pub(super) fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('\\') {
         format!("{dir}{name}")
     } else {
         format!("{dir}\\{name}")
     }
 }
-fn parent(dir: &str) -> String {
+pub(super) fn parent(dir: &str) -> String {
     let t = dir.trim_end_matches('\\');
     match t.rfind('\\') {
         Some(i) if i <= 2 => t[..=i].to_string(), // „C:\“
@@ -198,7 +198,7 @@ fn parent(dir: &str) -> String {
         None => dir.to_string(),
     }
 }
-fn is_absolute(p: &str) -> bool {
+pub(super) fn is_absolute(p: &str) -> bool {
     p.len() >= 3 && p.as_bytes()[1] == b':' && (p.as_bytes()[2] == b'\\' || p.as_bytes()[2] == b'/')
 }
 
@@ -235,11 +235,11 @@ fn list_dir(s: &State) -> Vec<Entry> {
     v
 }
 
-fn set_text(h: usize, s: &str) {
+pub(super) fn set_text(h: usize, s: &str) {
     let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
     controls::with_charset(true, || send(h, WM_SETTEXT, 0, w.as_ptr() as isize));
 }
-fn get_text(h: usize) -> String {
+pub(super) fn get_text(h: usize) -> String {
     let mut buf = vec![0u16; 1024];
     let n = controls::with_charset(true, || send(h, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize)).max(0) as usize;
     String::from_utf16_lossy(&buf[..n.min(buf.len())])
@@ -409,6 +409,30 @@ extern "win64" fn file_dlg_proc(dlg: usize, msg: u32, wp: usize, lp: isize) -> i
 // ---- Vorlage -------------------------------------------------------------------------------------
 
 fn template(title: &str, ok: &str) -> Vec<u8> {
+    const CHILD: u32 = 0x5000_0000; // WS_CHILD | WS_VISIBLE
+    const TAB: u32 = 0x0001_0000;
+    const BORDER: u32 = 0x0080_0000;
+    const VSCROLL: u32 = 0x0020_0000;
+    // (Klasse, Kennung, Stil, x, y, cx, cy, Text) – Reihenfolge = Tab-Reihenfolge
+    let items: [Item; 9] = [
+        (0x81, ID_NAME, CHILD | TAB | BORDER | 0x80, 60, 126, 140, 12, ""),
+        (0x85, ID_TYPE, CHILD | TAB | VSCROLL | 0x3, 60, 144, 140, 80, ""),
+        (0x80, IDOK, CHILD | TAB | 0x1, 206, 124, 48, 14, ok),
+        (0x80, IDCANCEL, CHILD | TAB, 206, 142, 48, 14, "Abbrechen"),
+        (0x83, ID_LIST, CHILD | TAB | BORDER | VSCROLL | 0x1, 6, 22, 248, 98, ""),
+        (0x82, 0xFFFF, CHILD, 6, 7, 40, 10, "Ordner:"),
+        (0x82, ID_DIR, CHILD, 48, 7, 206, 10, ""),
+        (0x82, 0xFFFF, CHILD, 6, 128, 52, 10, "Dateiname:"),
+        (0x82, 0xFFFF, CHILD, 6, 146, 52, 10, "Dateityp:"),
+    ];
+    dialog_template(title, 260, 166, &items)
+}
+
+/// Steuerelement einer Dialogvorlage: (Klassen-Atom, Kennung, Stil, x, y, cx, cy, Text)
+pub(super) type Item<'a> = (u16, usize, u32, i16, i16, i16, i16, &'a str);
+
+/// DLGTEMPLATE im Speicher: modaler, zentrierter Dialog mit Segoe UI 9
+pub(super) fn dialog_template(title: &str, cx: i16, cy: i16, items: &[Item]) -> Vec<u8> {
     fn w16(v: &mut Vec<u8>, x: u16) {
         v.extend_from_slice(&x.to_le_bytes());
     }
@@ -421,28 +445,12 @@ fn template(title: &str, ok: &str) -> Vec<u8> {
         }
         w16(v, 0);
     }
-    const CHILD: u32 = 0x5000_0000; // WS_CHILD | WS_VISIBLE
-    const TAB: u32 = 0x0001_0000;
-    const BORDER: u32 = 0x0080_0000;
-    const VSCROLL: u32 = 0x0020_0000;
-    // (Klasse, Kennung, Stil, x, y, cx, cy, Text) – Reihenfolge = Tab-Reihenfolge
-    let items: [(u16, usize, u32, i16, i16, i16, i16, &str); 9] = [
-        (0x81, ID_NAME, CHILD | TAB | BORDER | 0x80, 60, 126, 140, 12, ""),
-        (0x85, ID_TYPE, CHILD | TAB | VSCROLL | 0x3, 60, 144, 140, 80, ""),
-        (0x80, IDOK, CHILD | TAB | 0x1, 206, 124, 48, 14, ok),
-        (0x80, IDCANCEL, CHILD | TAB, 206, 142, 48, 14, "Abbrechen"),
-        (0x83, ID_LIST, CHILD | TAB | BORDER | VSCROLL | 0x1, 6, 22, 248, 98, ""),
-        (0x82, 0xFFFF, CHILD, 6, 7, 40, 10, "Ordner:"),
-        (0x82, ID_DIR, CHILD, 48, 7, 206, 10, ""),
-        (0x82, 0xFFFF, CHILD, 6, 128, 52, 10, "Dateiname:"),
-        (0x82, 0xFFFF, CHILD, 6, 146, 52, 10, "Dateityp:"),
-    ];
     let mut v = Vec::new();
     // DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
     w32(&mut v, 0x80 | 0x40 | 0x800 | 0x8000_0000 | 0x00C0_0000 | 0x0008_0000);
     w32(&mut v, 0);
     w16(&mut v, items.len() as u16);
-    for x in [0i16, 0, 260, 166] {
+    for x in [0i16, 0, cx, cy] {
         w16(&mut v, x as u16);
     }
     w16(&mut v, 0); // kein Menü
@@ -450,7 +458,7 @@ fn template(title: &str, ok: &str) -> Vec<u8> {
     wstr(&mut v, title);
     w16(&mut v, 9);
     wstr(&mut v, "Segoe UI");
-    for (class, id, style, x, y, cx, cy, text) in items {
+    for &(class, id, style, x, y, cx, cy, text) in items {
         while v.len() % 4 != 0 {
             v.push(0);
         }

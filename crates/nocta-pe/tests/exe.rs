@@ -1040,9 +1040,14 @@ fn file_dialog_in_compositor() {
 
 /// Startet eine GUI-EXE im Compositor; Ausgabezeilen kommen über den Empfänger.
 fn spawn_gui(c: &Compositor, exe: &Path) -> (GuiProg, std::sync::mpsc::Receiver<String>) {
+    spawn_gui_args(c, exe, &[])
+}
+/// Wie [`spawn_gui`], mit Argumenten für das Programm
+fn spawn_gui_args(c: &Compositor, exe: &Path, args: &[&str]) -> (GuiProg, std::sync::mpsc::Receiver<String>) {
     use std::io::BufRead;
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
         .arg(exe)
+        .args(args)
         .env("XDG_RUNTIME_DIR", &c.runtime)
         .env("WAYLAND_DISPLAY", &c.socket)
         .stdout(std::process::Stdio::piped())
@@ -1843,4 +1848,34 @@ fn file_mapping_and_file_info() {
     for want in ["mapping=ok\n", "dateien=ok\n", "sicherheit=ok\n", "system=ok\n", "crt=ok\n", "fertig\n"] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
+}
+
+/// Zwischenablage über Wayland zwischen zwei Windows-Programmen; SHBrowseForFolder mit
+/// Rückruf (Startordner per BFFM_SETSELECTION), Eingabetaste bestätigt
+#[test]
+fn clipboard_and_folder_dialog() {
+    let Some(exe) = build("clipboard", "clipboard", &["-mwindows", "-lshell32", "-lole32"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let (_setter, rx1) = spawn_gui_args(&c, &exe, &["setze"]);
+    let mut seen1 = Vec::new();
+    wait_line(&rx1, &mut seen1, "gesetzt");
+    assert!(seen1.iter().any(|l| l == "intern=ok"), "{seen1:?}");
+    let (_reader, rx2) = spawn_gui_args(&c, &exe, &["lies"]);
+    let mut seen2 = Vec::new();
+    wait_line(&rx2, &mut seen2, "gelesen=");
+    assert!(seen2.iter().any(|l| l == "gelesen=Grüße aus Nocta ✓"), "{seen2:?}");
+    // Ordnerdialog
+    let (_dlg, rx3) = spawn_gui_args(&c, &exe, &["ordner"]);
+    let mut seen3 = Vec::new();
+    wait_line(&rx3, &mut seen3, "init");
+    find_window(&c, "Ordner suchen");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 28, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 28, "state": "release"}));
+    wait_line(&rx3, &mut seen3, "ordner=");
+    let line = seen3.iter().find(|l| l.starts_with("ordner=")).unwrap();
+    assert!(line.ends_with("\\ziel anzeige=ziel"), "{seen3:?}");
+    assert!(seen3.iter().any(|l| l.starts_with("wechsel=") && l.ends_with("\\ziel")), "{seen3:?}");
 }

@@ -95,6 +95,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 147) => Some("VariantChangeTypeEx"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
+        ("comctl32", 17) => Some("InitCommonControls"),
         _ => None,
     }
 }
@@ -165,7 +166,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "imm32" => Some(desktop::imm32_exports()),
         // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
         "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
-        "shell32" => Some(shell32::exports()),
+        "shell32" => {
+            let mut t = shell32::exports();
+            t.extend(user32::folderdlg_exports());
+            Some(t)
+        }
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
         "advapi32" | "api-ms-win-core-registry-l1-1-0" => {

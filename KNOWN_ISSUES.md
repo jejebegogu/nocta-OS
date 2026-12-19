@@ -3,6 +3,13 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
+- **KI-PE-021** · Zwischenablage und Ordnerdialog (seit 2026-12-19): Nur Text geht über die
+  Wayland-Auswahl zu anderen Programmen; andere Formate (Bilder, Dateilisten, eigene Formate)
+  bleiben im Prozess. Wayland erlaubt Setzen und Lesen nur mit Tastaturfokus: ohne Fokus
+  gesetzter Text wird beim nächsten Fokus angeboten, Lesen wartet bis zu 1 s auf den Fokus.
+  Keine Zwischenablage-Betrachter (SetClipboardViewer/AddClipboardFormatListener), keine
+  WM_RENDERALLFORMATS beim Beenden. SHBrowseForFolder zeigt statt eines Baums den aktuellen
+  Ordner mit Unterordnern; BIF_BROWSEINCLUDEFILES (Dateien wählen) und eine Statuszeile fehlen.
 - **KI-PE-019** · Dateiabbildungen (seit 2026-12-19): Namen gelten nur im eigenen Prozess,
   zwei Windows-Programme können also keinen benannten Speicher teilen; SEC_IMAGE/SEC_LARGE_PAGES
   werden nicht ausgewertet; UnmapViewOfFile nimmt nur die Basisadresse einer Ansicht.

@@ -12,11 +12,14 @@
 //! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
 
 mod caret;
+mod clipboard;
 mod commctl;
 mod controls;
 mod dialogs;
 mod filedlg;
+mod folderdlg;
 pub use filedlg::comdlg32_exports;
+pub use folderdlg::shell32_exports as folderdlg_exports;
 mod hooks;
 mod ipc;
 mod lists;
@@ -2610,6 +2613,7 @@ pub fn exports() -> ExportTable {
         GetWindowTextLengthA,
         GetWindowTextLengthW,
         CheckDlgButton,
+        CheckRadioButton,
         IsDlgButtonChecked,
         SendDlgItemMessageA,
         SendDlgItemMessageW,
@@ -2661,6 +2665,7 @@ pub fn exports() -> ExportTable {
     v.extend(scroll::exports());
     v.extend(wndmisc::exports());
     v.extend(caret::exports());
+    v.extend(clipboard::exports());
     v.extend(hooks::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
@@ -2698,6 +2703,13 @@ extern "win64" fn SendDlgItemMessageA(dlg: usize, id: i32, msg: u32, wp: usize, 
 }
 extern "win64" fn SendDlgItemMessageW(dlg: usize, id: i32, msg: u32, wp: usize, lp: isize) -> isize {
     send_checked(GetDlgItem(dlg, id), msg, wp, lp, true)
+}
+/// Setzt in der Gruppe first..=last genau `check` (Doku: übrige werden abgewählt)
+extern "win64" fn CheckRadioButton(dlg: usize, first: i32, last: i32, check: i32) -> i32 {
+    for id in first.min(last)..=first.max(last) {
+        CheckDlgButton(dlg, id, (id == check) as u32);
+    }
+    1
 }
 extern "win64" fn CheckDlgButton(dlg: usize, id: i32, check: u32) -> i32 {
     SendDlgItemMessageW(dlg, id, 0x00F1, check as usize, 0);

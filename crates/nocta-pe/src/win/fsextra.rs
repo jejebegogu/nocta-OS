@@ -109,6 +109,74 @@ extern "win64" fn SetProcessAffinityMask(h: usize, mask: usize) -> Bool {
     TRUE
 }
 
+// ---- Prioritätsklassen ---------------------------------------------------------------------
+
+const IDLE_PRIORITY_CLASS: u32 = 0x40;
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+const NORMAL_PRIORITY_CLASS: u32 = 0x20;
+const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x8000;
+const HIGH_PRIORITY_CLASS: u32 = 0x80;
+const REALTIME_PRIORITY_CLASS: u32 = 0x100;
+
+/// Prioritätsklasse → nice-Wert (kleiner = wichtiger)
+fn class_to_nice(c: u32) -> Option<i32> {
+    match c {
+        IDLE_PRIORITY_CLASS => Some(19),
+        BELOW_NORMAL_PRIORITY_CLASS => Some(10),
+        NORMAL_PRIORITY_CLASS => Some(0),
+        ABOVE_NORMAL_PRIORITY_CLASS => Some(-5),
+        HIGH_PRIORITY_CLASS => Some(-10),
+        REALTIME_PRIORITY_CLASS => Some(-20),
+        _ => None,
+    }
+}
+
+/// Linux setzt nice je Thread: alle laufenden Threads des Prozesses bekommen den Wert.
+/// Höhere Priorität als normal braucht unter Linux CAP_SYS_NICE; ohne meldet die Funktion
+/// ERROR_PRIVILEGE_NOT_HELD statt still nichts zu tun.
+extern "win64" fn SetPriorityClass(h: usize, class: u32) -> Bool {
+    if !is_current_process(h) {
+        teb::set_last_error(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    // PROCESS_MODE_BACKGROUND_BEGIN/END (E/A-Priorität) wird nicht nachgebildet
+    let Some(nice) = class_to_nice(class) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let Ok(dir) = std::fs::read_dir("/proc/self/task") else {
+        teb::set_last_error(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    };
+    for t in dir.flatten() {
+        if let Some(tid) = t.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) {
+            // SAFETY: einfacher Systemaufruf
+            if unsafe { libc::setpriority(libc::PRIO_PROCESS, tid, nice) } != 0 {
+                let e = errno();
+                teb::set_last_error(if e == libc::EACCES || e == libc::EPERM { 1314 } else { errno_to_win(e, None) });
+                return FALSE;
+            }
+        }
+    }
+    TRUE
+}
+extern "win64" fn GetPriorityClass(h: usize) -> u32 {
+    if !is_current_process(h) {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+    // SAFETY: einfacher Systemaufruf; -1 ist ein gültiger nice-Wert, daher errno nicht nötig
+    let n = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    match n {
+        i32::MIN..=-15 => REALTIME_PRIORITY_CLASS,
+        -14..=-8 => HIGH_PRIORITY_CLASS,
+        -7..=-1 => ABOVE_NORMAL_PRIORITY_CLASS,
+        0..=4 => NORMAL_PRIORITY_CLASS,
+        5..=14 => BELOW_NORMAL_PRIORITY_CLASS,
+        _ => IDLE_PRIORITY_CLASS,
+    }
+}
+
 /// Große Seiten (MEM_LARGE_PAGES) unterstützt VirtualAlloc nicht; laut Doku bedeutet 0 genau das.
 extern "win64" fn GetLargePageMinimum() -> usize {
     0
@@ -412,6 +480,8 @@ pub fn exports() -> super::ExportTable {
         SetThreadAffinityMask,
         SetProcessAffinityMask,
         GetLargePageMinimum,
+        SetPriorityClass,
+        GetPriorityClass,
         GetProcessTimes,
         GlobalMemoryStatusEx,
         GlobalMemoryStatus,

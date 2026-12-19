@@ -335,6 +335,12 @@ extern "win64" fn _get_osfhandle(fd: i32) -> isize {
     }
     handles::find_fd(fd).unwrap_or_else(|| handles::insert(Object::Fd { fd, owned: false })) as isize
 }
+/// Aufruf einer rein virtuellen Funktion: wie die CRT mit Meldung (R6025) abbrechen
+extern "win64" fn _purecall() -> i32 {
+    super::stdio::flush_all();
+    eprintln!("nocta-pe: R6025 – Aufruf einer rein virtuellen Funktion (_purecall)");
+    std::process::exit(3)
+}
 /// Destruktor von `type_info` (vtable-Eintrag): nocta-pe legt keine Namenspuffer an
 extern "win64" fn type_info_dtor(_this: usize) {}
 
@@ -835,7 +841,7 @@ pub fn exports() -> ExportTable {
         _snprintf,
     ];
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
-    v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle]);
+    v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle, _purecall]);
     v.push(("??1type_info@@UEAA@XZ", type_info_dtor as *const () as usize));
     v.push(("?terminate@@YAXXZ", super::cxxeh::__std_terminate as *const () as usize));
     // Altes msvcrt.dll (x64): gleiche FuncInfo-Struktur wie __CxxFrameHandler3
