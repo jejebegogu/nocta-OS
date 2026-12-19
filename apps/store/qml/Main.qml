@@ -47,7 +47,7 @@ Window {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd; spacing: 2
                 Text { text: "Software"; color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Repeater {
-                    model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" } ]
+                    model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" }, { n: "Windows-Apps", g: "desktop" } ]
                     delegate: Rectangle {
                         required property var modelData
                         required property int index
@@ -80,7 +80,7 @@ Window {
 
             // Ohne PackageKit
             Column {
-                visible: !pk.available; anchors.centerIn: parent; spacing: 8; width: 420
+                visible: !pk.available && win.page < 2; anchors.centerIn: parent; spacing: 8; width: 420
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "PackageKit ist nicht erreichbar"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: "Ohne den Paketdienst (packagekit, System-D-Bus) kann hier nichts gesucht oder installiert werden."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             }
@@ -211,6 +211,12 @@ Window {
                         }
                     }
                 }
+            }
+
+            // Windows-Apps (WinGet-Katalog über nocta-winget)
+            WinPage {
+                visible: win.page === 2
+                anchors.fill: parent
             }
 
             // Meldungen

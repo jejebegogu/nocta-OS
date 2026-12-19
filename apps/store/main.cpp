@@ -1,5 +1,6 @@
 // nocta-store: Software (Qt 6 / QML, D-006) über PackageKit. Transparenter Grund, Glas vom Compositor.
 #include "pk.h"
+#include "winget.h"
 #include <QDir>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -14,7 +15,9 @@ int main(int argc, char *argv[]) {
     engine.addImportPath(NOCTA_QML_DIR);
     Pk pk;
     engine.rootContext()->setContextProperty("pk", &pk);
-    engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : 0);
+    WinGet winget;
+    engine.rootContext()->setContextProperty("winget", &winget);
+    engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : (app.arguments().contains("--windows") ? 2 : 0));
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();

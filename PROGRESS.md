@@ -20,6 +20,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- Software-Center: Seite „Windows-Apps“ (Suche, Detailkarte mit Lizenz/Installer/Größe, Installieren-Knopf
+  wird zur Fortschrittsleiste mit Stufe und Prozent, Fehleranzeige, Zustand „nocta-winget fehlt“). Brücke
+  apps/store/winget.h ruft `nocta-winget --json`; ctest `winget-test` gegen ein Fake-Backend grün,
+  im Compositor per Klick durchgespielt. Echtes Backend braucht noch die JSON-Ausgabe (KI-WG-001).
 - **WinGet (W8, D-032):** neue Kiste `nocta-winget` – Index aus `microsoft/winget-pkgs` (Git-Klon
   ohne Inhalte, 17 463 Pakete in Sekunden), Suche, Anzeige, Download mit SHA256-Prüfung, stille
   Installation über nocta-pe. In der Wegwerf-Umgebung nachgewiesen: `nocta-winget install

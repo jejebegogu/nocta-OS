@@ -1,0 +1,21 @@
+#!/bin/sh
+# Test-Ersatz für nocta-winget --json (Format wie mit dem Kern-Thread vereinbart).
+[ "$1" = "--json" ] || { echo "nur --json" >&2; exit 2; }
+shift
+case "$1" in
+  search)
+    case "$2" in
+      nichts) echo '[]' ;;
+      *) echo '[{"id":"JRSoftware.InnoSetup","name":"Inno Setup","publisher":"jrsoftware.org","version":"6.7.3"},{"id":"Notepad++.Notepad++","name":"Notepad++","publisher":"Notepad++ Team","version":"8.8.1"}]' ;;
+    esac ;;
+  show)
+    echo "{\"id\":\"$2\",\"name\":\"Inno Setup\",\"publisher\":\"jrsoftware.org\",\"version\":\"6.7.3\",\"description\":\"Kostenloser Installer für Windows-Programme.\",\"homepage\":\"https://jrsoftware.org\",\"license\":\"Inno Setup License\",\"installer_type\":\"inno\",\"size\":5242880}" ;;
+  install)
+    [ "$2" = "Kaputt.Paket" ] && { echo '{"stage":"download","progress":0.1,"message":"Lade Installer"}'; echo '{"error":"SHA256 stimmt nicht"}'; exit 1; }
+    for p in 0.2 0.5 0.8; do echo "{\"stage\":\"download\",\"progress\":$p,\"message\":\"Lade Installer\"}"; sleep "${FAKE_DELAY:-0}"; done
+    echo '{"stage":"verify","progress":0.9,"message":"Prüfe SHA256"}'
+    echo '{"stage":"install","progress":0.95,"message":"Installiere still über nocta-pe"}'; sleep "${FAKE_DELAY:-0}"
+    echo '{"stage":"done","progress":1,"message":"Installiert"}' ;;
+  update) echo '{"stage":"done","progress":1,"message":"Katalog aktualisiert"}' ;;
+  *) echo "unbekannt" >&2; exit 2 ;;
+esac

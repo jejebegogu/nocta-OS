@@ -79,7 +79,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Stichwörter; keine Liste installierter Pakete, keine Updates und keine Deinstallation über
   nocta-winget (die Deinstaller der Programme selbst laufen); nur Installer-Arten inno, nullsoft
   und exe mit Silent-Schalter (MSI, MSIX, ZIP, Portable, Burn werden mit Meldung abgelehnt);
-  Abhängigkeiten aus Manifesten werden nicht aufgelöst; noch keine Oberfläche im Software-Center.
+  Abhängigkeiten aus Manifesten werden nicht aufgelöst. Die Seite „Windows-Apps“ im Software-Center
+  erwartet `nocta-winget --json` (Format in apps/store/winget.h); solange das Backend nur Text ausgibt,
+  zeigt sie eine Fehlermeldung statt Treffern. Getestet ist sie bisher nur gegen
+  apps/store/tests/fake-nocta-winget.
   Programme werden bei `install` ohne Rückfrage ausgeführt – wie `winget install`.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
