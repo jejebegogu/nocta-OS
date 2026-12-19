@@ -106,7 +106,7 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
         let locked = self.is_locked();
-        if self.pointer_fx.key(code.raw(), pressed, self.pointer_location) {
+        if self.pointer_fx.key(code.raw(), pressed, self.pointer_location, time) {
             self.needs_redraw = true;
         }
         let action = self.seat.get_keyboard().unwrap().input::<Action, _>(self, code, key_state, serial, time, |_, mods, handle| {

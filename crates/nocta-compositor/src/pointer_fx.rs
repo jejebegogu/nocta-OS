@@ -139,7 +139,8 @@ pub struct PointerFx {
     shake_until: Option<Instant>,
     /// Vergrößerung des Zeigers (1 = normal)
     size: Anim,
-    ctrl_down: Option<Instant>,
+    /// Zeitstempel (ms, aus dem Eingabeereignis) des Strg-Drückens
+    ctrl_down: Option<u32>,
     other_keys: u32,
     /// Laufende Tropfen: Startzeit und Ort (global, logisch)
     ripples: Vec<(Instant, Point<f64, Logical>)>,
@@ -198,15 +199,16 @@ impl PointerFx {
         }
     }
 
-    /// Jede Taste (xkb-Keycode); true, wenn ein Tropfen ausgelöst wurde.
-    pub fn key(&mut self, code: u32, pressed: bool, pointer: Point<f64, Logical>) -> bool {
-        let now = Instant::now();
+    /// Jede Taste (xkb-Keycode, `time` = Zeitstempel des Ereignisses in ms); true, wenn ein
+    /// Tropfen ausgelöst wurde. Die Tipp-Dauer kommt aus den Ereigniszeiten, nicht aus der
+    /// Uhr beim Verarbeiten – ein beschäftigter Compositor macht aus einem Tippen kein Halten.
+    pub fn key(&mut self, code: u32, pressed: bool, pointer: Point<f64, Logical>, time: u32) -> bool {
         if CTRL_KEYS.contains(&code) {
             if pressed {
-                self.ctrl_down = (self.other_keys == 0).then_some(now);
+                self.ctrl_down = (self.other_keys == 0).then_some(time);
             } else if let Some(t) = self.ctrl_down.take() {
-                if self.config.ripple && now.duration_since(t) <= MAX_TAP {
-                    self.ripples.push((now, pointer));
+                if self.config.ripple && time.wrapping_sub(t) as u128 <= MAX_TAP.as_millis() {
+                    self.ripples.push((Instant::now(), pointer));
                     self.drops += 1;
                     return true;
                 }
@@ -756,22 +758,25 @@ mod tests {
     fn ctrl_tap_drops_only_alone_and_short() {
         let mut fx = PointerFx { config: Config::default(), ..Default::default() };
         fx.config.theme = None;
-        assert!(!fx.key(37, true, pt(10.0, 10.0)));
-        assert!(fx.key(37, false, pt(10.0, 10.0)), "Strg tippen löst aus");
+        assert!(!fx.key(37, true, pt(10.0, 10.0), 0));
+        assert!(fx.key(37, false, pt(10.0, 10.0), 0), "Strg tippen löst aus");
         assert_eq!(fx.ripple_count(), 1);
         // Strg+C: kein Tropfen
-        fx.key(37, true, pt(0.0, 0.0));
-        fx.key(54, true, pt(0.0, 0.0));
-        fx.key(54, false, pt(0.0, 0.0));
-        assert!(!fx.key(37, false, pt(0.0, 0.0)));
+        fx.key(37, true, pt(0.0, 0.0), 0);
+        fx.key(54, true, pt(0.0, 0.0), 0);
+        fx.key(54, false, pt(0.0, 0.0), 0);
+        assert!(!fx.key(37, false, pt(0.0, 0.0), 0));
         // Strg + Klick: kein Tropfen
-        fx.key(105, true, pt(0.0, 0.0));
+        fx.key(105, true, pt(0.0, 0.0), 0);
         fx.cancel_tap();
-        assert!(!fx.key(105, false, pt(0.0, 0.0)));
+        assert!(!fx.key(105, false, pt(0.0, 0.0), 0));
+        // Zu lange gehalten (Ereigniszeiten): kein Tropfen
+        fx.key(37, true, pt(0.0, 0.0), 1000);
+        assert!(!fx.key(37, false, pt(0.0, 0.0), 1600));
         // Abgeschaltet: kein Tropfen
         fx.config.ripple = false;
-        fx.key(37, true, pt(0.0, 0.0));
-        assert!(!fx.key(37, false, pt(0.0, 0.0)));
+        fx.key(37, true, pt(0.0, 0.0), 0);
+        assert!(!fx.key(37, false, pt(0.0, 0.0), 0));
         assert_eq!(fx.ripple_count(), 1);
     }
 

@@ -583,19 +583,17 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     assert_eq!((r["shake"].as_bool(), r["ripple"].as_bool()), (Some(true), Some(true)), "{r}");
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400, "y": 300}));
     // Strg allein kurz tippen: ein Tropfen; Strg+C: keiner
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
-    // Gezählt wird über "drops" (gesamt): ein laufender Tropfen kann auf langsamen Rechnern
-    // schon abgelaufen sein, bevor die nächste Abfrage kommt
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29})); // Tippen: Drücken + Loslassen
+                                                            // Gezählt wird über "drops" (gesamt): ein laufender Tropfen kann auf langsamen Rechnern
+                                                            // schon abgelaufen sein, bevor die nächste Abfrage kommt
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["drops"], 1);
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 46}));
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pointer_fx"}))["drops"], 1);
     // Für das Bild mit laufender Welle einen frischen Tropfen auslösen
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
-    // Ein Bild mit laufender Welle lässt sich zeichnen (Sichtprüfung: GIF im Thread)
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29})); // Tippen: Drücken + Loslassen
+                                                            // Ein Bild mit laufender Welle lässt sich zeichnen (Sichtprüfung: GIF im Thread)
     std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().pointer.ripple_duration as u64 / 2));
     let shot = c.runtime.join("fx.png");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
@@ -604,8 +602,7 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     assert_eq!(r["ok"], true, "{r}");
     let saved = std::fs::read_to_string(c.runtime.join("nocta/pointer")).unwrap();
     assert!(saved.contains("ripple=off") && saved.contains("shake=on"), "{saved}");
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "key", "code": 29, "state": "release"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 29})); // Tippen: Drücken + Loslassen
     let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx"}));
     assert_eq!((r["ripples"].as_u64(), r["drops"].as_u64()), (Some(0), Some(2)), "abgeschaltet: alle Tropfen weg, kein neuer: {r}");
 }
