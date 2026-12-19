@@ -10,7 +10,7 @@
 
 use super::*;
 
-pub const TOOLTIP_ATOM: u16 = 0xC103;
+pub const TOOLTIP_ATOM: u16 = 0xC104;
 
 const LPSTR_TEXTCALLBACK: usize = usize::MAX;
 const TTF_IDISHWND: u32 = 0x0001;

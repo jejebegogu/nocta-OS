@@ -15,7 +15,7 @@ use super::super::gdi32::{DT_SINGLELINE, DT_VCENTER};
 use super::controls::{disabled, font_of, info, invalidate, paint, Info, BORDER, TEXT, TEXT_DISABLED};
 use super::*;
 
-pub const STATUS_ATOM: u16 = 0xC104;
+pub const STATUS_ATOM: u16 = 0xC105;
 
 const WM_DRAWITEM: u32 = 0x002B;
 const CCS_TOP: u32 = 0x0001;

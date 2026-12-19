@@ -16,7 +16,7 @@ use super::super::gdi32::{DT_SINGLELINE, DT_VCENTER};
 use super::controls::{disabled, font_of, info, invalidate, paint, Info, ACCENT, BORDER, FACE, TEXT, TEXT_DISABLED};
 use super::*;
 
-pub const TAB_ATOM: u16 = 0xC102;
+pub const TAB_ATOM: u16 = 0xC103;
 
 const WM_NOTIFY: u32 = 0x004E;
 const WM_DRAWITEM: u32 = 0x002B;

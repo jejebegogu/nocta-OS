@@ -1167,3 +1167,17 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("richedit", 0xBF13, super::richedit::richedit_proc as *const () as usize, 0),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    /// Jede eingebaute Klasse braucht ein eigenes Atom: wow32.rs und WM_NOTIFY-Umsetzung
+    /// erkennen Steuerelemente am Atom (eine Dopplung machte TVM_GETITEM in 32-Bit-Programmen kaputt).
+    #[test]
+    fn atome_eindeutig() {
+        let mut atoms: Vec<u16> = super::builtin_classes().iter().map(|c| c.1).collect();
+        let n = atoms.len();
+        atoms.sort_unstable();
+        atoms.dedup();
+        assert_eq!(atoms.len(), n, "doppeltes Atom in builtin_classes");
+    }
+}
