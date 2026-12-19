@@ -1,6 +1,7 @@
 // Tests: Parser für /proc und echtes Beenden eines Kindprozesses.
 #include "procs.h"
 #include <QProcess>
+#include <QThread>
 #include <QtTest>
 
 class ProcsTest : public QObject {
@@ -28,10 +29,16 @@ private slots:
         Procs p;
         QProcess child; child.start("sleep", {"30"}); QVERIFY(child.waitForStarted());
         const int pid = int(child.processId());
+        // Direkt nach fork kann der Kindprozess noch vor exec stehen (Name/Speicher des Elternteils):
+        // bis zu 2 s auf „sleep“ warten statt nur einmal zu lesen
         p.refresh();
-        const QVariantList l = p.refresh();
+        QVariantList l;
         bool found = false;
-        for (const QVariant &v : l) { const auto m = v.toMap(); if (m["pid"].toInt() == pid) { found = m["name"] == "sleep" && m["own"].toBool() && m["mem"].toLongLong() > 0; } }
+        for (int n = 0; n < 40 && !found; ++n) {
+            if (n) QThread::msleep(50);
+            l = p.refresh();
+            for (const QVariant &v : l) { const auto m = v.toMap(); if (m["pid"].toInt() == pid) { found = m["name"] == "sleep" && m["own"].toBool() && m["mem"].toLongLong() > 0; } }
+        }
         QVERIFY(found);
         // Kernel-Threads markiert (kthreadd hat PID 2, sofern sichtbar)
         for (const QVariant &v : l) { const auto m = v.toMap(); if (m["pid"].toInt() == 2) QVERIFY(m["kernel"].toBool()); }
