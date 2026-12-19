@@ -20,6 +20,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: shlwapi.dll mit 38 Pfad- und Textfunktionen (A/W), Verhalten nach Microsoft-Doku.
+  Nachweis: Test `shlwapi_paths` und Unit-Test, 64 und 32 Bit grün. MessageBox ohne Compositor
+  wartet nicht mehr ewig, sondern meldet sich auf stderr und gibt 0 zurück.
 - nocta-pe: Fensternachrichten zwischen Prozessen (systemweit eindeutige HWNDs, Socket je
   Prozess). Damit läuft der Inno-Deinstaller vollständig: Die zweite Phase meldet sich per
   SendNotifyMessage bei der ersten, beide beenden sich, der Programmordner ist danach weg.

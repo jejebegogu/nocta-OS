@@ -384,6 +384,19 @@ fn kernel_misc() {
     }
 }
 
+/// shlwapi.dll: Pfad- und Zeichenkettenhelfer
+#[test]
+fn shlwapi_paths() {
+    let Some(exe) = build("shlwapi", "shlwapi", &["-lshlwapi"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["pfade=ok\n", "ansi=ok\n", "dateisystem=ok\n", "zeichen=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 /// Fensternachrichten zwischen zwei Prozessen (FindWindow, SendMessage, WM_COPYDATA,
 /// SendNotifyMessage, PostMessage); Fenster werden nie angezeigt.
 #[test]

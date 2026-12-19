@@ -38,6 +38,7 @@ pub mod seh;
 pub mod seh32;
 pub mod shell32;
 pub mod shelllink;
+mod shlwapi;
 pub mod stdio;
 pub mod sync;
 pub mod sysinfo;
@@ -127,6 +128,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "oleaut32" => Some(oleaut32::exports()),
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
+        "shlwapi" => Some(shlwapi::exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
         "uxtheme" => Some(desktop::uxtheme_exports()),
         "dwmapi" => Some(desktop::dwmapi_exports()),

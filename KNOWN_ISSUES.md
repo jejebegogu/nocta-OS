@@ -60,7 +60,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   wParam/lParam werden außer bei WM_COPYDATA nicht übertragen (z. B. WM_SETTEXT/WM_GETTEXT an
   fremde Fenster), EnumWindows sieht nur eigene Fenster, Atome als Klassenname wirken nur im
   eigenen Prozess, HWND_BROADCAST erreicht nur eigene Fenster. Ohne Compositor
-  wartet eine MessageBox unbegrenzt. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
+  zeigt MessageBox nichts, schreibt Titel und Text auf stderr und gibt 0 zurück
+  (ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION); Programme, die eine Antwort brauchen, sehen das
+  als Fehler. shlwapi: nur die in COMPATIBILITY.md genannten Pfad- und Textfunktionen,
+  SHAutoComplete gibt E_NOTIMPL, Pfadfunktionen kennen keine „\\\\?\\“-Langpfade. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und

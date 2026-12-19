@@ -390,6 +390,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   FindWindowA/W/FindWindowExA/W (oberste Fenster) über Prozessgrenzen. Grenzen: KI-PE-018.
   Nachweis: Test `window_messages_between_processes` (64 und 32 Bit); manuell: der
   Inno-Deinstaller läuft vollständig durch (Ordner entfernt, beide Phasen beendet).
+- **shlwapi.dll (Pfade und Text):** PathFileExists, PathIsDirectory, PathIsRelative, PathIsUNC,
+  PathFindFileName, PathFindExtension, PathAddBackslash, PathRemoveBackslash, PathRemoveFileSpec,
+  PathStripPath, PathRemoveExtension, PathRenameExtension, PathAppend, PathCombine,
+  PathQuoteSpaces, PathUnquoteSpaces (je A/W); StrCmpIW, StrCmpNIW/A, StrStrIW/A;
+  SHAutoComplete → E_NOTIMPL. Grenzen: KI-PE-018. Nachweis: Test `shlwapi_paths` (64 und 32 Bit).
+- **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
+  ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

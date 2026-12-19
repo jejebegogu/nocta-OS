@@ -1042,6 +1042,13 @@ pub(super) fn message_box(owner: usize, text: String, caption: Option<String>, t
     // Standardknopf: MB_DEFBUTTON2/3 (0x100/0x200)
     let def = (((typ >> 8) & 0xF) as usize).min(buttons.len() - 1);
     let caption = caption.unwrap_or_else(|| "Fehler".into());
+    if !ui(super::ensure_wl) {
+        // Ohne Compositor kann niemand antworten: wie Windows ohne interaktiven Desktop
+        // scheitert MessageBox (Rückgabe 0); der Text landet auf stderr statt verloren zu gehen.
+        eprintln!("nocta-pe: MessageBox ohne Anzeige – „{caption}“: {text}");
+        teb::set_last_error(1459); // ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION
+        return 0;
+    }
 
     // Text messen
     let dc = g::memory_dc();
