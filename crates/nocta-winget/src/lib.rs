@@ -116,6 +116,170 @@ impl Index {
     }
 }
 
+/// Name und Herausgeber je Paket (aus der Sprachdatei der neuesten Version)
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Names {
+    pub name: String,
+    pub publisher: String,
+}
+
+const NAMES_FILE: &str = "nocta-names.tsv";
+
+impl Index {
+    /// Namen aller Pakete holen (bei `update`): Sprachdateien der neuesten Versionen in einem Rutsch
+    /// nachladen (`fetch --stdin`) und lesen. Ergebnis in `nocta-names.tsv` neben dem Index.
+    pub fn build_names(&self, mut progress: impl FnMut(f64)) -> Result<usize> {
+        let list = git(Some(&self.dir), &["ls-tree", "-r", INDEX_REF, "manifests"])?;
+        // Pfad → Objekt
+        let mut oid: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        for l in list.lines() {
+            if let Some((meta, path)) = l.split_once('\t') {
+                if let Some(o) = meta.split_whitespace().nth(2) {
+                    oid.insert(path, o);
+                }
+            }
+        }
+        let entries = entries_from_paths(oid.keys().copied());
+        // Erste Sprachdatei je Versionsordner (für Pakete ohne en-US)
+        let mut any_locale: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        for (p, o) in &oid {
+            if let Some(i) = p.find(".locale.") {
+                any_locale.entry(&p[..i]).or_insert(o);
+            }
+        }
+        // Je Paket: en-US-Sprachdatei, sonst irgendeine, sonst die Einzeldatei
+        let mut want: Vec<(String, String, String)> = Vec::new(); // (Kennung, Version, Objekt)
+        for e in &entries {
+            let Some(v) = e.versions.last() else { continue };
+            let dir = format!("{}/{v}/{}", e.path, e.id);
+            let pick = oid
+                .get(format!("{dir}.locale.en-US.yaml").as_str())
+                .or_else(|| any_locale.get(dir.as_str()))
+                .or_else(|| oid.get(format!("{dir}.yaml").as_str()));
+            if let Some(o) = pick {
+                want.push((e.id.clone(), v.clone(), o.to_string()));
+            }
+        }
+        // Fehlende Objekte gesammelt holen (ohne Verhandlung, nur diese Objekte)
+        let have: std::collections::HashSet<String> = Command::new("git")
+            .arg("-C")
+            .arg(&self.dir)
+            .args(["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect())
+            .unwrap_or_default();
+        let missing: Vec<&str> = want.iter().map(|w| w.2.as_str()).filter(|o| !have.contains(*o)).collect();
+        let chunks: Vec<&[&str]> = missing.chunks(4000).collect();
+        for (i, c) in chunks.iter().enumerate() {
+            pipe_git(
+                &self.dir,
+                &["-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "--no-tags", "--filter=blob:none", "origin", "--stdin"],
+                &c.join("\n"),
+            )?;
+            progress(0.8 * (i + 1) as f64 / chunks.len() as f64);
+        }
+        // Inhalte lesen
+        let objs: Vec<&str> = want.iter().map(|w| w.2.as_str()).collect();
+        let raw = pipe_git_bytes(&self.dir, &["cat-file", "--batch"], &objs.join("\n"))?;
+        let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut pos = 0;
+        while pos < raw.len() {
+            let Some(nl) = raw[pos..].iter().position(|&b| b == b'\n') else { break };
+            let head = String::from_utf8_lossy(&raw[pos..pos + nl]).into_owned();
+            pos += nl + 1;
+            let f: Vec<&str> = head.split(' ').collect();
+            if f.len() == 3 && f[1] == "blob" {
+                let n: usize = f[2].parse().unwrap_or(0);
+                let body = String::from_utf8_lossy(&raw[pos..(pos + n).min(raw.len())]).into_owned();
+                texts.insert(f[0].to_string(), body);
+                pos += n + 1;
+            }
+        }
+        let mut out = String::new();
+        for (id, v, o) in &want {
+            let (name, publisher) = texts.get(o).map(|t| names_from_yaml(t)).unwrap_or_default();
+            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+            out.push_str(&format!("{id}\t{v}\t{}\t{}\n", clean(&name), clean(&publisher)));
+        }
+        std::fs::write(self.dir.join(NAMES_FILE), out).map_err(|e| e.to_string())?;
+        progress(1.0);
+        Ok(want.len())
+    }
+
+    /// Namen aus `nocta-names.tsv` (leer, wenn noch nicht erzeugt)
+    pub fn names(&self) -> std::collections::HashMap<String, Names> {
+        let mut m = std::collections::HashMap::new();
+        if let Ok(t) = std::fs::read_to_string(self.dir.join(NAMES_FILE)) {
+            for l in t.lines() {
+                let f: Vec<&str> = l.split('\t').collect();
+                if f.len() == 4 {
+                    m.insert(f[0].to_lowercase(), Names { name: f[2].to_string(), publisher: f[3].to_string() });
+                }
+            }
+        }
+        m
+    }
+}
+
+/// PackageName und Publisher aus einer Manifestdatei
+pub fn names_from_yaml(t: &str) -> (String, String) {
+    match serde_yaml::from_str::<serde_yaml::Value>(t) {
+        Ok(v) => (s(&v, "PackageName").unwrap_or_default(), s(&v, "Publisher").unwrap_or_default()),
+        Err(_) => Default::default(),
+    }
+}
+
+fn pipe_git_bytes(dir: &Path, args: &[&str], input: &str) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git nicht ausführbar: {e}"))?;
+    let mut stdin = child.stdin.take().unwrap();
+    let data = format!("{input}\n");
+    // Schreiben in eigenem Thread, damit große Ausgaben nicht blockieren
+    let w = std::thread::spawn(move || {
+        let _ = stdin.write_all(data.as_bytes());
+    });
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let _ = w.join();
+    if !out.status.success() {
+        return Err(format!("git {} fehlgeschlagen: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(out.stdout)
+}
+fn pipe_git(dir: &Path, args: &[&str], input: &str) -> Result<()> {
+    pipe_git_bytes(dir, args, input).map(|_| ())
+}
+
+/// Suche in Kennungen und (falls vorhanden) Namen; Treffer am Anfang eines Teils zuerst
+pub fn search_with_names<'a>(entries: &'a [Entry], names: &std::collections::HashMap<String, Names>, q: &str) -> Vec<&'a Entry> {
+    let q = q.to_lowercase();
+    let mut hits: Vec<(u8, &Entry)> = entries
+        .iter()
+        .filter_map(|e| {
+            let id = e.id.to_lowercase();
+            let name = names.get(&id).map(|n| n.name.to_lowercase()).unwrap_or_default();
+            if id == q || name == q {
+                Some((0, e))
+            } else if id.split('.').any(|p| p.starts_with(&q)) || name.split_whitespace().any(|w| w.starts_with(&q)) {
+                Some((1, e))
+            } else if id.contains(&q) || name.contains(&q) {
+                Some((2, e))
+            } else {
+                None
+            }
+        })
+        .collect();
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.to_lowercase().cmp(&b.1.id.to_lowercase())));
+    hits.into_iter().map(|h| h.1).collect()
+}
+
 /// Pakete aus Pfaden wie `manifests/j/JRSoftware/InnoSetup/6.7.3/JRSoftware.InnoSetup.yaml`:
 /// Die Versions- bzw. Einzeldatei heißt `<Kennung>.yaml`, ihr Ordner ist die Version.
 pub fn entries_from_paths<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<Entry> {
@@ -153,8 +317,11 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let pb: Vec<&str> = b.split(['.', '-', '+']).collect();
     for i in 0..pa.len().max(pb.len()) {
         let (x, y) = (pa.get(i).copied().unwrap_or("0"), pb.get(i).copied().unwrap_or("0"));
+        // Zahlen vor Text, damit die Ordnung vollständig ist (sort verlangt das)
         let o = match (x.parse::<u64>(), y.parse::<u64>()) {
             (Ok(m), Ok(n)) => m.cmp(&n),
+            (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+            (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
             _ => x.to_lowercase().cmp(&y.to_lowercase()),
         };
         if o != std::cmp::Ordering::Equal {
@@ -164,26 +331,9 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-/// Suche in Kennungen (ohne Beachtung der Schreibweise); Treffer am Anfang eines Teils zuerst
+/// Suche nur in Kennungen
 pub fn search<'a>(entries: &'a [Entry], q: &str) -> Vec<&'a Entry> {
-    let q = q.to_lowercase();
-    let mut hits: Vec<(u8, &Entry)> = entries
-        .iter()
-        .filter_map(|e| {
-            let id = e.id.to_lowercase();
-            if id == q {
-                Some((0, e))
-            } else if id.split('.').any(|p| p.starts_with(&q)) {
-                Some((1, e))
-            } else if id.contains(&q) {
-                Some((2, e))
-            } else {
-                None
-            }
-        })
-        .collect();
-    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.to_lowercase().cmp(&b.1.id.to_lowercase())));
-    hits.into_iter().map(|h| h.1).collect()
+    search_with_names(entries, &std::collections::HashMap::new(), q)
 }
 
 // ---- Manifest -------------------------------------------------------------------------------------
@@ -208,6 +358,7 @@ pub struct Manifest {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub license: Option<String>,
+    pub homepage: Option<String>,
     pub installers: Vec<Installer>,
 }
 
@@ -269,6 +420,7 @@ impl Manifest {
             publisher: s(&loc, "Publisher"),
             description: s(&loc, "ShortDescription"),
             license: s(&loc, "License"),
+            homepage: s(&loc, "PackageUrl"),
             installers,
         })
     }
@@ -365,6 +517,21 @@ pub fn sha256_file(p: &Path) -> Result<String> {
 
 /// Lädt nach `dir` (curl) und prüft die SHA256 aus dem Manifest
 pub fn download(i: &Installer, dir: &Path) -> Result<PathBuf> {
+    download_with(i, dir, |_| {})
+}
+
+/// Gesamtgröße laut Server (Kopfzeilen der letzten Weiterleitung), falls bekannt
+pub fn remote_size(url: &str) -> Option<u64> {
+    let out = Command::new("curl").args(["-sIL", "--proto", "=https", url]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_string()))
+        .filter_map(|v| v.parse().ok())
+        .last()
+}
+
+/// Wie [`download`], meldet den Fortschritt (0..1) etwa alle 200 ms, wenn die Größe bekannt ist
+pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -> Result<PathBuf> {
     if !i.url.starts_with("https://") {
         return Err(format!("nur https-Adressen werden geladen: {}", i.url));
     }
@@ -376,12 +543,22 @@ pub fn download(i: &Installer, dir: &Path) -> Result<PathBuf> {
         return Ok(target);
     }
     let part = target.with_extension("part");
-    let st = Command::new("curl")
+    let total = remote_size(&i.url);
+    let mut child = Command::new("curl")
         .args(["-fsSL", "--retry", "3", "--proto", "=https", "-o"])
         .arg(&part)
         .arg(&i.url)
-        .status()
+        .spawn()
         .map_err(|e| format!("curl nicht ausführbar: {e}"))?;
+    let st = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st;
+        }
+        if let (Some(t), Ok(m)) = (total, std::fs::metadata(&part)) {
+            progress((m.len() as f64 / t.max(1) as f64).min(1.0));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
     if !st.success() {
         let _ = std::fs::remove_file(&part);
         return Err(format!("Herunterladen fehlgeschlagen: {}", i.url));
@@ -398,7 +575,15 @@ pub fn download(i: &Installer, dir: &Path) -> Result<PathBuf> {
 /// Installer still über nocta-run ausführen; Ok(Exitcode), wenn er als Erfolg gilt
 pub fn run_installer(nocta_run: &Path, exe: &Path, i: &Installer) -> Result<i32> {
     let args = silent_args(i);
-    let st = Command::new(nocta_run).arg(exe).args(&args).status().map_err(|e| format!("{}: {e}", nocta_run.display()))?;
+    // Ausgaben des Installers auf stderr, damit stdout (JSON fürs Software-Center) sauber bleibt
+    use std::os::fd::AsFd;
+    let to_err = std::io::stderr().as_fd().try_clone_to_owned().map_err(|e| e.to_string())?;
+    let st = Command::new(nocta_run)
+        .arg(exe)
+        .args(&args)
+        .stdout(std::process::Stdio::from(to_err))
+        .status()
+        .map_err(|e| format!("{}: {e}", nocta_run.display()))?;
     let code = st.code().unwrap_or(-1);
     let ok = code == 0 || i.success_codes.contains(&(code as i64));
     if ok {

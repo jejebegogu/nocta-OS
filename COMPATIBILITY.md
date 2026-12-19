@@ -452,10 +452,11 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 
 ## WinGet
 `nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
-`search <Begriff>` (Kennungen), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
+`search <Begriff>` (Kennung und Name), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
 `install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
 Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `exe` mit
-Silent-Schalter. Grenzen: KI-WG-001. Nachweis: 6 Tests in `crates/nocta-winget/tests/winget.rs`
+Silent-Schalter. `--json` für das Software-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
+Grenzen: KI-WG-001. Nachweis: 7 Tests in `crates/nocta-winget/tests/winget.rs`
 (echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
 Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
 von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten

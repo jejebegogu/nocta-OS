@@ -54,6 +54,19 @@ fn einzeldatei_manifest() {
 }
 
 #[test]
+fn versionsvergleich_ist_eine_ordnung() {
+    use std::cmp::Ordering::*;
+    assert_eq!(version_cmp("6.10.0", "6.9.1"), Greater);
+    assert_eq!(version_cmp("1.0", "1.0.0"), Equal);
+    assert_eq!(version_cmp("2.0-beta", "2.0.1"), Greater); // Text nach Zahl
+    let mut v = vec!["1.a", "1.2", "1.b", "1.10", "1", "latest", "1.2-rc1", "0.9", "1.A"];
+    v.sort_by(|a, b| version_cmp(a, b)); // darf nicht abbrechen
+    for w in v.windows(2) {
+        assert_ne!(version_cmp(w[0], w[1]), Greater, "{v:?}");
+    }
+}
+
+#[test]
 fn versionen_und_suche() {
     let paths = [
         "manifests/j/JRSoftware/InnoSetup/6.10.0/JRSoftware.InnoSetup.yaml",

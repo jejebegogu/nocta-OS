@@ -20,6 +20,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-winget: Namenssuche (Namen aller 17 463 Pakete werden beim `update` gesammelt geholt,
+  ~6 s) und `--json` im mit dem Software-Center vereinbarten Format (search/show/install/update,
+  Download-Fortschritt, Fehler als {"error"}). In der Wegwerf-Umgebung: `--json install
+  JRSoftware.InnoSetup` liefert die Schritt-Zeilen bis „done“, Installation Code 0; Suche
+  „inno setup“ findet Inno Setup 6 und 7. Versionsvergleich ist jetzt eine vollständige Ordnung
+  (vorher Absturz beim Sortieren möglich, Test ergänzt).
 - Software-Center: Seite „Windows-Apps“ (Suche, Detailkarte mit Lizenz/Installer/Größe, Installieren-Knopf
   wird zur Fortschrittsleiste mit Stufe und Prozent, Fehleranzeige, Zustand „nocta-winget fehlt“). Brücke
   apps/store/winget.h ruft `nocta-winget --json`; ctest `winget-test` gegen ein Fake-Backend grün,
