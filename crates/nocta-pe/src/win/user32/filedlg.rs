@@ -428,7 +428,7 @@ fn template(title: &str, ok: &str) -> Vec<u8> {
     // (Klasse, Kennung, Stil, x, y, cx, cy, Text) – Reihenfolge = Tab-Reihenfolge
     let items: [(u16, usize, u32, i16, i16, i16, i16, &str); 9] = [
         (0x81, ID_NAME, CHILD | TAB | BORDER | 0x80, 60, 126, 140, 12, ""),
-        (0x85, ID_TYPE, CHILD | TAB | 0x3, 60, 144, 140, 80, ""),
+        (0x85, ID_TYPE, CHILD | TAB | VSCROLL | 0x3, 60, 144, 140, 80, ""),
         (0x80, IDOK, CHILD | TAB | 0x1, 206, 124, 48, 14, ok),
         (0x80, IDCANCEL, CHILD | TAB, 206, 142, 48, 14, "Abbrechen"),
         (0x83, ID_LIST, CHILD | TAB | BORDER | VSCROLL | 0x1, 6, 22, 248, 98, ""),

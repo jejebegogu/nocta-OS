@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: COMBOBOX mit WS_VSCROLL zeigte neben dem Feld eine überflüssige Bildlaufleiste;
+  der Stil gilt jetzt nur der aufgeklappten Liste (Bildschirmfoto geprüft, Suiten grün).
 - nocta-pe: Datei-öffnen/speichern-Dialoge (comdlg32). Nachweis: Test im Headless-Compositor
   per Tastatur (Ordner wechseln, Namen tippen, Standarderweiterung, Escape), 64 und 32 Bit;
   Suite 43/43 auf beiden, Lib-Tests 63/63. Bildschirmfoto geprüft.

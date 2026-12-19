@@ -774,6 +774,8 @@ unsafe fn create_window(
         teb::set_last_error(ERROR_CANNOT_FIND_WND_CLASS);
         return 0;
     };
+    // COMBOBOX: WS_VSCROLL/WS_HSCROLL gelten der aufgeklappten Liste, nicht dem Feld selbst
+    let style = if cls.atom == 0x85 { style & !(scroll::WS_VSCROLL | scroll::WS_HSCROLL) } else { style };
     let (fl, ft, fr, fb) = nc_size(style);
     // Top-Level: hMenu ist ein Menü (sonst das Klassenmenü); Kind: hMenu ist die Kennung
     let top_menu = if style & WS_CHILD == 0 {
