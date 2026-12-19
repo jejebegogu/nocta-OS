@@ -579,7 +579,7 @@ unsafe extern "win64" fn SearchPathA(
 
 // ---- Kopieren, Verschieben, Attribute, Zeiten ----------------------------------------------
 
-fn copy_file(from: Option<String>, to: Option<String>, fail_if_exists: bool) -> Bool {
+pub(crate) fn copy_file(from: Option<String>, to: Option<String>, fail_if_exists: bool) -> Bool {
     let (Some(a), Some(b)) = (from.and_then(|n| unix(&n)), to.and_then(|n| unix(&n))) else {
         teb::set_last_error(ERROR_FILE_NOT_FOUND);
         return FALSE;

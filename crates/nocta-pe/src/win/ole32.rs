@@ -49,6 +49,59 @@ extern "win64" fn OleUninitialize() {
     uninit()
 }
 
+// ---- Ziel für Ziehen & Ablegen (RegisterDragDrop) ----------------------------------------------
+// Die Registrierung ist echt: das IDropTarget wird je Fenster gehalten (AddRef/Release laut Doku).
+// Ablegen aus anderen Wayland-Programmen wird noch nicht an diese Ziele zugestellt (KI-PE-023);
+// DoDragDrop (Ziehen aus dem Programm heraus) fehlt und bricht beim Aufruf ehrlich ab.
+
+const DRAGDROP_E_NOTREGISTERED: i32 = 0x8004_0100u32 as i32;
+const DRAGDROP_E_ALREADYREGISTERED: i32 = 0x8004_0101u32 as i32;
+const DRAGDROP_E_INVALIDHWND: i32 = 0x8004_0102u32 as i32;
+const E_OUTOFMEMORY: i32 = 0x8007_000Eu32 as i32;
+
+static DROP_TARGETS: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// Ruft IUnknown::AddRef (Platz 1) bzw. Release (Platz 2) eines Programmobjekts auf.
+fn unknown_call(obj: usize, slot: usize) {
+    // SAFETY: obj ist ein COM-Objekt des Programms; Vtable-Zeiger am Anfang, Platz `slot`
+    // ist laut IUnknown AddRef/Release mit nur dem this-Zeiger als Argument
+    unsafe {
+        let ps = crate::wow::ptr_size();
+        let vt = crate::wow::get_ptr(obj as *const u8);
+        let f = crate::wow::get_ptr((vt + slot * ps) as *const u8);
+        crate::wow::call_app(f, &[obj]);
+    }
+}
+
+extern "win64" fn RegisterDragDrop(hwnd: usize, target: usize) -> i32 {
+    if target == 0 {
+        return E_INVALIDARG;
+    }
+    if !super::user32::is_window(hwnd) {
+        return DRAGDROP_E_INVALIDHWND;
+    }
+    if INIT.with(|c| c.get()) == 0 {
+        return E_OUTOFMEMORY; // Doku: ohne OleInitialize
+    }
+    let mut t = DROP_TARGETS.lock().unwrap();
+    if t.iter().any(|&(h, _)| h == hwnd) {
+        return DRAGDROP_E_ALREADYREGISTERED;
+    }
+    t.push((hwnd, target));
+    drop(t);
+    unknown_call(target, 1);
+    S_OK
+}
+
+extern "win64" fn RevokeDragDrop(hwnd: usize) -> i32 {
+    let mut t = DROP_TARGETS.lock().unwrap();
+    let Some(i) = t.iter().position(|&(h, _)| h == hwnd) else { return DRAGDROP_E_NOTREGISTERED };
+    let (_, target) = t.remove(i);
+    drop(t);
+    unknown_call(target, 2);
+    S_OK
+}
+
 fn guid_string(g: *const u8) -> String {
     if g.is_null() {
         return "(null)".into();
@@ -235,6 +288,8 @@ pub fn exports() -> super::ExportTable {
         CoGetMalloc,
         CLSIDFromString,
         IIDFromString,
+        RegisterDragDrop,
+        RevokeDragDrop,
     ]
 }
 

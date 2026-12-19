@@ -357,6 +357,7 @@ pub fn exports() -> super::ExportTable {
             v.push((alias, a));
         }
     }
+    v.extend(super::user32::subclass_exports());
     v
 }
 

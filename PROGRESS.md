@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- Notepad++ 8.9.9.1 (x64, über `nocta-winget install Notepad++.Notepad++`, NSIS still, Code 0)
+  startet in der Wegwerf-Umgebung im headless-Compositor: Hauptfenster mit vollständiger
+  Menüleiste erscheint, kein Abbruch. Noch ohne Registerkarten, Werkzeugleiste und sichtbare
+  Editorfläche (fehlendes Tab-Steuerelement, KI-PE-024). Dafür rund 80 neue Funktionen
+  (COMPATIBILITY.md), Test `notepadpp_parts` (64 und 32 Bit).
 - 7-Zip 26.06 (x64, über `nocta-winget install 7zip.7zip`) läuft: Archive im 7z- und ZIP-Format
   anlegen, testen, auflisten, entpacken; entpackte Dateien byte-gleich, ZIP auch mit Pythons
   zipfile unabhängig geprüft. Dafür neu: Dateiabbildungen, GetFileInformationByHandle, harte

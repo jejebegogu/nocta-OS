@@ -485,6 +485,31 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - Korrektur: GetSystemTimeAsFileTime schrieb in 32-Bit-Programmen auf unausgerichtete Adressen
   (Absturz), jetzt unausgerichtet sicher.
 
+- **Für Notepad++ 8.9.9.1 (2026-12-19, Test `notepadpp_parts`, 64 und 32 Bit):**
+  **comctl32:** SetWindowSubclass, GetWindowSubclass, RemoveWindowSubclass, DefSubclassProc
+  (auch Ordinale 410–413). **bcrypt:** HMAC (BCRYPT_ALG_HANDLE_HMAC_FLAG, Geheimnis bei
+  BCryptCreateHash; RFC 4231 geprüft), Hashes MD5/SHA-1/SHA-256/384/512 mit BCryptGetProperty,
+  CreateHash, HashData, FinishHash, DuplicateHash, DestroyHash, BCryptHash. **wintrust:**
+  WinVerifyTrust (meldet ehrlich TRUST_E_PROVIDER_UNKNOWN, KI-PE-022). **ole32:**
+  RegisterDragDrop, RevokeDragDrop (KI-PE-023). **user32:** AddClipboardFormatListener,
+  RemoveClipboardFormatListener (WM_CLIPBOARDUPDATE), GetAncestor, BringWindowToTop,
+  LockWindowUpdate, ChildWindowFromPointEx, Begin/Defer/EndDeferWindowPos,
+  ChangeWindowMessageFilter(Ex), NotifyWinEvent, FlashWindow(Ex), ShowCursor,
+  IsCharAlphaW/AlphaNumericW/LowerW/UpperW, GetDCEx, DrawTextExA/W; weitere
+  SystemParametersInfo-Abfragen (Maus-Sonar/-Klicksperre/-Verschwinden, Hot-Tracking).
+  **gdi32:** CreateBitmap, CreateBitmapIndirect (1/16/24/32 Bit), GetTextExtentExPointA/W.
+  **kernel32:** LocaleNameToLCID, LCIDToLocaleName, GetLocaleInfoEx, GetDateFormatEx,
+  GetTimeFormatA/W/Ex, CompareStringEx, LCMapStringEx, LCMapStringA, GetStringTypeW/A/ExW/ExA,
+  EnumSystemLocalesW, GetFileAttributesExA/W, GetFileInformationByHandleEx (Klassen 0, 1, 2, 9,
+  0x12), FindFirstFileExA/W, ReplaceFileA/W, CopyFileExA/W, CancelIo,
+  QueryFullProcessImageNameA/W, InitOnceInitialize/BeginInitialize/Complete/ExecuteOnce,
+  Encode/DecodePointer, SetStdHandle, GetProductInfo, Register/UnregisterApplicationRestart,
+  GetApplicationRestartSettings. **shlwapi:** PathIsNetworkPathA/W, PathGetDriveNumberA/W,
+  PathMatchSpecA/W, PathCanonicalizeA/W, PathCompactPathExW, PathCreateFromUrlW,
+  AssocQueryStringW, ColorRGBToHLS, ColorHLSToRGB, ColorAdjustLuma.
+- Korrektur: SetFocus auf das schon fokussierte Fenster schickte erneut WM_SETFOCUS – mit
+  Scintilla/Notepad++ eine Endlosschleife (Editor meldet Fokus → Hauptfenster setzt Fokus …).
+
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
 

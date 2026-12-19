@@ -370,6 +370,261 @@ extern "win64" fn SHAutoComplete(_hwnd: usize, _flags: u32) -> u32 {
     E_NOTIMPL
 }
 
+// ---- Weitere Pfadfunktionen (Bedarf von Notepad++) ----------------------------------------------
+
+unsafe fn wstring(p: *const u16) -> String {
+    String::from_utf16_lossy(&read(p))
+}
+unsafe fn put_wz(p: *mut u16, s: &str) {
+    let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
+    std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+}
+
+/// Netzwerkpfad: UNC (\\server\…). Laufwerksbuchstaben sind hier nie Netzlaufwerke.
+unsafe extern "win64" fn PathIsNetworkPathW(p: *const u16) -> Bool {
+    is_unc(p)
+}
+unsafe extern "win64" fn PathIsNetworkPathA(p: *const u8) -> Bool {
+    is_unc(p)
+}
+unsafe fn drive_number<T: Unit>(p: *const T) -> i32 {
+    let v = read(p);
+    if v.len() >= 2 && v[1] == c(b':') {
+        let l = v[0].into();
+        if (b'A' as u32..=b'Z' as u32).contains(&l) {
+            return (l - b'A' as u32) as i32;
+        }
+        if (b'a' as u32..=b'z' as u32).contains(&l) {
+            return (l - b'a' as u32) as i32;
+        }
+    }
+    -1
+}
+unsafe extern "win64" fn PathGetDriveNumberW(p: *const u16) -> i32 {
+    drive_number(p)
+}
+unsafe extern "win64" fn PathGetDriveNumberA(p: *const u8) -> i32 {
+    drive_number(p)
+}
+
+/// Mehrere Muster durch „;“ getrennt; ohne Beachtung der Schreibweise
+fn match_spec(file: &str, spec: &str) -> bool {
+    let name = file.rsplit(['\\', '/']).next().unwrap_or(file);
+    spec.split(';').map(str::trim).filter(|s| !s.is_empty()).any(|s| {
+        super::paths::wildcard_match(&s.to_lowercase(), &name.to_lowercase())
+            || super::paths::wildcard_match(&s.to_lowercase(), &file.to_lowercase())
+    })
+}
+unsafe extern "win64" fn PathMatchSpecW(file: *const u16, spec: *const u16) -> Bool {
+    match_spec(&wstring(file), &wstring(spec)) as Bool
+}
+unsafe extern "win64" fn PathMatchSpecA(file: *const u8, spec: *const u8) -> Bool {
+    match_spec(&to_string(&read(file)), &to_string(&read(spec))) as Bool
+}
+
+/// „.“ und „..“ auflösen, ohne über die Wurzel hinauszugehen
+fn canonicalize(s: &str) -> String {
+    let v: Vec<u16> = s.encode_utf16().collect();
+    let r = root_len(&v);
+    let (root, rest) = s.split_at(String::from_utf16_lossy(&v[..r]).len());
+    let mut parts: Vec<&str> = Vec::new();
+    for p in rest.split('\\') {
+        match p {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            x => parts.push(x),
+        }
+    }
+    let mut out = root.to_string() + &parts.join("\\");
+    if rest.ends_with('\\') && !parts.is_empty() {
+        out.push('\\');
+    }
+    if out.is_empty() {
+        out.push('\\');
+    }
+    out
+}
+unsafe extern "win64" fn PathCanonicalizeW(dst: *mut u16, src: *const u16) -> Bool {
+    if dst.is_null() || src.is_null() {
+        return FALSE;
+    }
+    let out = canonicalize(&wstring(src));
+    let w: Vec<u16> = out.encode_utf16().collect();
+    write(dst, &w) as Bool
+}
+unsafe extern "win64" fn PathCanonicalizeA(dst: *mut u8, src: *const u8) -> Bool {
+    if dst.is_null() || src.is_null() {
+        return FALSE;
+    }
+    let out = canonicalize(&to_string(&read(src)));
+    write(dst, out.as_bytes()) as Bool
+}
+
+/// Kürzt auf `max` Zeichen (mit Nullzeichen): Anfang + „...\“ + Dateiname
+fn compact(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if max == 0 {
+        return String::new();
+    }
+    if n < max {
+        return s.to_string();
+    }
+    let name = s.rsplit('\\').next().unwrap_or(s);
+    let nlen = name.chars().count();
+    let room = max - 1; // Platz ohne Nullzeichen
+    if nlen + 4 > room {
+        // Schon der Dateiname passt nicht: kürzen und „...“ anhängen
+        if room <= 3 {
+            return ".".repeat(room);
+        }
+        return name.chars().take(room - 3).collect::<String>() + "...";
+    }
+    let head: String = s.chars().take(room - nlen - 4).collect();
+    format!("{head}...\\{name}")
+}
+unsafe extern "win64" fn PathCompactPathExW(out: *mut u16, src: *const u16, max: u32, _flags: u32) -> Bool {
+    if out.is_null() || src.is_null() {
+        return FALSE;
+    }
+    put_wz(out, &compact(&wstring(src), max as usize));
+    TRUE
+}
+
+/// file:-Adresse → Pfad (%XX dekodiert als UTF-8)
+fn path_from_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file:")?;
+    let rest = rest.trim_start_matches('/');
+    let mut bytes = Vec::new();
+    let b = rest.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).ok()?, 16) {
+                bytes.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(if b[i] == b'/' { b'\\' } else { b[i] });
+        i += 1;
+    }
+    let p = String::from_utf8(bytes).ok()?;
+    // Ohne Laufwerk: Rechnername → UNC
+    if p.len() >= 2 && p.as_bytes()[1] == b':' {
+        Some(p)
+    } else {
+        Some(format!("\\\\{p}"))
+    }
+}
+unsafe extern "win64" fn PathCreateFromUrlW(url: *const u16, out: *mut u16, cch: *mut u32, _res: u32) -> u32 {
+    let Some(p) = path_from_url(&wstring(url)) else { return 0x8007_0057 }; // E_INVALIDARG
+    let w: Vec<u16> = p.encode_utf16().collect();
+    if cch.is_null() || out.is_null() || (*cch as usize) < w.len() + 1 {
+        if !cch.is_null() {
+            *cch = w.len() as u32 + 1;
+        }
+        return 0x8007_007A; // HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)
+    }
+    put_wz(out, &p);
+    *cch = w.len() as u32;
+    0
+}
+
+/// Dateizuordnungen werden nicht ausgewertet: „keine Zuordnung“ (HRESULT_FROM_WIN32(1155))
+unsafe extern "win64" fn AssocQueryStringW(
+    _flags: u32,
+    _what: u32,
+    _assoc: *const u16,
+    _extra: *const u16,
+    _out: *mut u16,
+    _cch: *mut u32,
+) -> u32 {
+    0x8007_0483
+}
+
+// ---- Farben (HLS mit Wertebereich 0…240, wie in der Windows-Farbauswahl) -----------------------
+
+const HLSMAX: i32 = 240;
+
+fn rgb_to_hls(rgb: u32) -> (i32, i32, i32) {
+    let (r, g, b) = ((rgb & 0xFF) as i32, ((rgb >> 8) & 0xFF) as i32, ((rgb >> 16) & 0xFF) as i32);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let l = ((mx + mn) * HLSMAX + 255) / 510;
+    if mx == mn {
+        return (160, l, 0); // unbunt: Farbton laut Doku 160 (2/3 von HLSMAX)
+    }
+    let d = mx - mn;
+    let s = if l <= HLSMAX / 2 { (d * HLSMAX + (mx + mn) / 2) / (mx + mn) } else { (d * HLSMAX + (510 - mx - mn) / 2) / (510 - mx - mn) };
+    let rd = ((mx - r) * (HLSMAX / 6) + d / 2) / d;
+    let gd = ((mx - g) * (HLSMAX / 6) + d / 2) / d;
+    let bd = ((mx - b) * (HLSMAX / 6) + d / 2) / d;
+    let mut h = if r == mx {
+        bd - gd
+    } else if g == mx {
+        HLSMAX / 3 + rd - bd
+    } else {
+        2 * HLSMAX / 3 + gd - rd
+    };
+    if h < 0 {
+        h += HLSMAX;
+    }
+    if h > HLSMAX {
+        h -= HLSMAX;
+    }
+    (h, l, s)
+}
+fn hue_to_rgb(n1: i32, n2: i32, mut h: i32) -> i32 {
+    if h < 0 {
+        h += HLSMAX;
+    }
+    if h > HLSMAX {
+        h -= HLSMAX;
+    }
+    if h < HLSMAX / 6 {
+        n1 + ((n2 - n1) * h + HLSMAX / 12) / (HLSMAX / 6)
+    } else if h < HLSMAX / 2 {
+        n2
+    } else if h < 2 * HLSMAX / 3 {
+        n1 + ((n2 - n1) * (2 * HLSMAX / 3 - h) + HLSMAX / 12) / (HLSMAX / 6)
+    } else {
+        n1
+    }
+}
+fn hls_to_rgb(h: i32, l: i32, s: i32) -> u32 {
+    let (r, g, b) = if s == 0 {
+        let v = l * 255 / HLSMAX;
+        (v, v, v)
+    } else {
+        let m2 = if l <= HLSMAX / 2 { (l * (HLSMAX + s) + HLSMAX / 2) / HLSMAX } else { l + s - (l * s + HLSMAX / 2) / HLSMAX };
+        let m1 = 2 * l - m2;
+        let f = |x: i32| ((hue_to_rgb(m1, m2, x) * 255 + HLSMAX / 2) / HLSMAX).clamp(0, 255);
+        (f(h + HLSMAX / 3), f(h), f(h - HLSMAX / 3))
+    };
+    r as u32 | (g as u32) << 8 | (b as u32) << 16
+}
+unsafe extern "win64" fn ColorRGBToHLS(rgb: u32, h: *mut u16, l: *mut u16, s: *mut u16) {
+    let (hh, ll, ss) = rgb_to_hls(rgb);
+    for (p, v) in [(h, hh), (l, ll), (s, ss)] {
+        if !p.is_null() {
+            *p = v as u16;
+        }
+    }
+}
+extern "win64" fn ColorHLSToRGB(h: u16, l: u16, s: u16) -> u32 {
+    hls_to_rgb(h as i32, l as i32, s as i32)
+}
+/// Helligkeit ändern: `n` in Promille; relativ zur aktuellen Helligkeit, wenn `scale`, sonst von HLSMAX
+extern "win64" fn ColorAdjustLuma(rgb: u32, n: i32, scale: Bool) -> u32 {
+    if n == 0 {
+        return rgb;
+    }
+    let (h, l, s) = rgb_to_hls(rgb);
+    let l = if scale != 0 { l + l * n / 1000 } else { l + HLSMAX * n / 1000 };
+    hls_to_rgb(h, l.clamp(0, HLSMAX), s)
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -413,12 +668,43 @@ pub fn exports() -> super::ExportTable {
         StrStrIW,
         StrStrIA,
         SHAutoComplete,
+        PathIsNetworkPathW,
+        PathIsNetworkPathA,
+        PathGetDriveNumberW,
+        PathGetDriveNumberA,
+        PathMatchSpecW,
+        PathMatchSpecA,
+        PathCanonicalizeW,
+        PathCanonicalizeA,
+        PathCompactPathExW,
+        PathCreateFromUrlW,
+        AssocQueryStringW,
+        ColorRGBToHLS,
+        ColorHLSToRGB,
+        ColorAdjustLuma,
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pfade_farben_adressen() {
+        assert_eq!(canonicalize("C:\\a\\.\\b\\..\\c"), "C:\\a\\c");
+        assert_eq!(canonicalize("C:\\.."), "C:\\");
+        assert_eq!(compact("C:\\Programme\\Notepad++\\notepad++.exe", 25), "C:\\Prog...\\notepad++.exe");
+        assert!(match_spec("C:\\x\\Brief.TXT", "*.doc;*.txt"));
+        assert_eq!(path_from_url("file:///C:/a%20b/c.txt").as_deref(), Some("C:\\a b\\c.txt"));
+        for rgb in [0x000000, 0xFFFFFF, 0x0000FF, 0x00FF00, 0xFF0000, 0x336699] {
+            let (h, l, s) = rgb_to_hls(rgb);
+            let back = hls_to_rgb(h, l, s);
+            for k in 0..3 {
+                let d = ((back >> (8 * k)) & 0xFF) as i32 - ((rgb >> (8 * k)) & 0xFF) as i32;
+                assert!(d.abs() <= 2, "{rgb:06x} → {h},{l},{s} → {back:06x}");
+            }
+        }
+        assert_eq!(rgb_to_hls(0x0000FF), (0, 120, 240));
+    }
 
     fn w(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()

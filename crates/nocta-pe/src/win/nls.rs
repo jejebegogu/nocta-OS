@@ -1035,6 +1035,377 @@ unsafe extern "win64" fn DosDateTimeToFileTime(date: u16, time: u16, ft: *mut u6
     SystemTimeToFileTime(&st, ft)
 }
 
+// ---- Gebietsschema-Namen und Ex-Varianten ---------------------------------------------------
+
+/// Bekannte Gebietsschema-Namen ↔ LCID
+const LOCALE_NAMES: [(&str, u32); 10] = [
+    ("de-DE", 0x0407),
+    ("en-US", 0x0409),
+    ("en-GB", 0x0809),
+    ("de-AT", 0x0C07),
+    ("de-CH", 0x0807),
+    ("fr-FR", 0x040C),
+    ("es-ES", 0x0C0A),
+    ("it-IT", 0x0410),
+    ("nl-NL", 0x0413),
+    ("pl-PL", 0x0415),
+];
+
+/// LCID zu einem Namen: NULL = Benutzerstandard, "" = invariant, "!x-sys-default-locale" = System
+unsafe fn lcid_of(name: *const u16) -> Option<u32> {
+    let Some(n) = str_w(name) else { return Some(LOCALE_USER_DEFAULT) };
+    match n.as_str() {
+        "" => Some(LOCALE_INVARIANT),
+        "!x-sys-default-locale" => Some(LOCALE_SYSTEM_DEFAULT),
+        _ => LOCALE_NAMES.iter().find(|(k, _)| k.eq_ignore_ascii_case(&n) || k[..2].eq_ignore_ascii_case(&n)).map(|(_, l)| *l),
+    }
+}
+fn bad_locale() -> i32 {
+    teb::set_last_error(ERROR_INVALID_PARAMETER);
+    0
+}
+
+unsafe extern "win64" fn LocaleNameToLCID(name: *const u16, _flags: u32) -> u32 {
+    lcid_of(name).map(resolve).unwrap_or_else(|| {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        0
+    })
+}
+unsafe extern "win64" fn LCIDToLocaleName(lcid: u32, buf: *mut u16, cap: i32, _flags: u32) -> i32 {
+    GetLocaleInfoW(lcid, 0x5C, buf, cap)
+}
+unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mut u16, cap: i32) -> i32 {
+    match lcid_of(name) {
+        Some(l) => GetLocaleInfoW(l, lctype, buf, cap),
+        None => bad_locale(),
+    }
+}
+unsafe extern "win64" fn GetDateFormatEx(
+    name: *const u16,
+    flags: u32,
+    st: *const u16,
+    pic: *const u16,
+    buf: *mut u16,
+    cap: i32,
+    _cal: usize,
+) -> i32 {
+    match lcid_of(name) {
+        Some(l) => GetDateFormatW(l, flags, st, pic, buf, cap),
+        None => bad_locale(),
+    }
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn CompareStringEx(
+    name: *const u16,
+    flags: u32,
+    a: *const u16,
+    na: i32,
+    b: *const u16,
+    nb: i32,
+    _ver: usize,
+    _res: usize,
+    _param: isize,
+) -> i32 {
+    match lcid_of(name) {
+        Some(l) => CompareStringW(l, flags, a, na, b, nb),
+        None => bad_locale(),
+    }
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn LCMapStringEx(
+    name: *const u16,
+    flags: u32,
+    src: *const u16,
+    n: i32,
+    dst: *mut u16,
+    cap: i32,
+    _ver: usize,
+    _res: usize,
+    _param: isize,
+) -> i32 {
+    match lcid_of(name) {
+        Some(l) => LCMapStringW(l, flags, src, n, dst, cap),
+        None => bad_locale(),
+    }
+}
+/// A-Fassung: Text ist UTF-8 (ANSI-Codepage von nocta-pe)
+unsafe extern "win64" fn LCMapStringA(lcid: u32, flags: u32, src: *const u8, n: i32, dst: *mut u8, cap: i32) -> i32 {
+    if src.is_null() {
+        return bad_locale();
+    }
+    let bytes = if n < 0 { super::cstr_bytes(src) } else { std::slice::from_raw_parts(src, n as usize) };
+    let w: Vec<u16> = String::from_utf8_lossy(bytes).encode_utf16().collect();
+    let mut out = vec![0u16; w.len() + 1];
+    let k = LCMapStringW(lcid, flags, w.as_ptr(), w.len() as i32, out.as_mut_ptr(), out.len() as i32);
+    if k == 0 {
+        return 0;
+    }
+    let mut a = String::from_utf16_lossy(&out[..k as usize]).into_bytes();
+    if n < 0 {
+        a.push(0);
+    }
+    if cap == 0 {
+        return a.len() as i32;
+    }
+    if (cap as usize) < a.len() || dst.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(a.as_ptr(), dst, a.len());
+    a.len() as i32
+}
+
+// ---- Uhrzeit formatieren ----------------------------------------------------------------------
+
+const TIME_NOMINUTESORSECONDS: u32 = 1;
+const TIME_NOSECONDS: u32 = 2;
+const TIME_NOTIMEMARKER: u32 = 4;
+const TIME_FORCE24HOURFORMAT: u32 = 8;
+
+/// Zeitbild (h, hh, H, HH, m, mm, s, ss, t, tt, 'Text') anwenden
+fn format_time(lcid: u32, pic: &str, t: SysTime, flags: u32) -> Option<String> {
+    let (h, m, sec) = (t.0[4] as u32, t.0[5] as u32, t.0[6] as u32);
+    if h > 23 || m > 59 || sec > 59 {
+        return None;
+    }
+    let de = german(lcid);
+    let chars: Vec<char> = pic.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            i += 1;
+            while i < chars.len() && chars[i] != '\'' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        let mut n = 1;
+        while i + n < chars.len() && chars[i + n] == c {
+            n += 1;
+        }
+        // Weggelassene Teile nehmen das Trennzeichen davor mit (Doku zu TIME_NOSECONDS)
+        let skip = match c {
+            'm' => flags & TIME_NOMINUTESORSECONDS != 0,
+            's' => flags & (TIME_NOSECONDS | TIME_NOMINUTESORSECONDS) != 0,
+            't' => flags & (TIME_NOTIMEMARKER | TIME_FORCE24HOURFORMAT) != 0,
+            _ => false,
+        };
+        if skip {
+            while out.ends_with([':', '.', ' ']) {
+                out.pop();
+            }
+            i += n;
+            continue;
+        }
+        let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+        let force24 = flags & TIME_FORCE24HOURFORMAT != 0;
+        match c {
+            'h' if !force24 => out += &if n == 1 { h12.to_string() } else { format!("{h12:02}") },
+            'h' | 'H' => out += &if n == 1 { h.to_string() } else { format!("{h:02}") },
+            'm' => out += &if n == 1 { m.to_string() } else { format!("{m:02}") },
+            's' => out += &if n == 1 { sec.to_string() } else { format!("{sec:02}") },
+            't' => {
+                let mark = if de {
+                    ""
+                } else if h < 12 {
+                    "AM"
+                } else {
+                    "PM"
+                };
+                out += if n == 1 { &mark[..mark.len().min(1)] } else { mark };
+            }
+            _ => (0..n).for_each(|_| out.push(c)),
+        }
+        i += n;
+    }
+    Some(out.trim_end().to_string())
+}
+
+unsafe fn time_string(lcid: u32, flags: u32, st: *const u16, pic: Option<String>) -> Option<String> {
+    let t = if st.is_null() {
+        local_now()
+    } else {
+        let mut v = [0u16; 8];
+        std::ptr::copy_nonoverlapping(st, v.as_mut_ptr(), 8);
+        SysTime(v)
+    };
+    let picture = pic.unwrap_or_else(|| locale_value(lcid, 0x1003).unwrap_or_else(|| "HH:mm:ss".into()));
+    format_time(lcid, &picture, t, flags)
+}
+unsafe extern "win64" fn GetTimeFormatW(lcid: u32, flags: u32, st: *const u16, pic: *const u16, buf: *mut u16, cap: i32) -> i32 {
+    let Some(s) = time_string(lcid, flags, st, str_w(pic)) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let need = s.encode_utf16().count() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    put_w(&s, buf, cap as u32);
+    need
+}
+unsafe extern "win64" fn GetTimeFormatA(lcid: u32, flags: u32, st: *const u16, pic: *const u8, buf: *mut u8, cap: i32) -> i32 {
+    let Some(s) = time_string(lcid, flags, st, super::fs::str_a(pic)) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let need = s.len() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    super::fs::put_a(&s, buf, cap as u32);
+    need
+}
+unsafe extern "win64" fn GetTimeFormatEx(name: *const u16, flags: u32, st: *const u16, pic: *const u16, buf: *mut u16, cap: i32) -> i32 {
+    match lcid_of(name) {
+        Some(l) => GetTimeFormatW(l, flags, st, pic, buf, cap),
+        None => bad_locale(),
+    }
+}
+
+// ---- Zeichenklassen (GetStringType) ---------------------------------------------------------
+
+const C1_UPPER: u16 = 0x1;
+const C1_LOWER: u16 = 0x2;
+const C1_DIGIT: u16 = 0x4;
+const C1_SPACE: u16 = 0x8;
+const C1_PUNCT: u16 = 0x10;
+const C1_CNTRL: u16 = 0x20;
+const C1_BLANK: u16 = 0x40;
+const C1_XDIGIT: u16 = 0x80;
+const C1_ALPHA: u16 = 0x100;
+const C1_DEFINED: u16 = 0x200;
+
+/// Klassen nach den Unicode-Eigenschaften von Rust (CT_CTYPE1 genau, CTYPE2/3 vereinfacht)
+fn char_type(kind: u32, c: char) -> u16 {
+    let punct = !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control();
+    match kind {
+        1 => {
+            let mut t = C1_DEFINED;
+            for (yes, bit) in [
+                (c.is_uppercase(), C1_UPPER),
+                (c.is_lowercase(), C1_LOWER),
+                (c.is_ascii_digit(), C1_DIGIT),
+                (c.is_whitespace(), C1_SPACE),
+                (matches!(c, ' ' | '\t' | '\u{A0}' | '\u{3000}'), C1_BLANK),
+                (c.is_control(), C1_CNTRL),
+                (c.is_ascii_hexdigit(), C1_XDIGIT),
+                (c.is_alphabetic(), C1_ALPHA),
+                (punct, C1_PUNCT),
+            ] {
+                if yes {
+                    t |= bit;
+                }
+            }
+            t
+        }
+        // CT_CTYPE2: Leserichtung – L, EN, WS, ON, sonst „nicht zutreffend“
+        2 => {
+            if c.is_alphabetic() {
+                1
+            } else if c.is_ascii_digit() {
+                3
+            } else if c.is_whitespace() {
+                0xA
+            } else if !c.is_control() {
+                0xB
+            } else {
+                0
+            }
+        }
+        // CT_CTYPE3: nur C3_ALPHA (0x8000) und C3_SYMBOL (0x8)
+        4 => {
+            if c.is_alphabetic() {
+                0x8000
+            } else if punct {
+                0x8
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+unsafe extern "win64" fn GetStringTypeW(kind: u32, src: *const u16, n: i32, out: *mut u16) -> Bool {
+    if !matches!(kind, 1 | 2 | 4) || src.is_null() || out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let len = if n < 0 { super::wstr_len(src) + 1 } else { n as usize };
+    let units = std::slice::from_raw_parts(src, len);
+    // Je UTF-16-Einheit ein Eintrag; Ersatzpaare bekommen die Klasse des ganzen Zeichens
+    let mut i = 0;
+    while i < len {
+        let c = char::decode_utf16(units[i..].iter().copied()).next().and_then(|r| r.ok());
+        let w = c.map_or(1, |c| c.len_utf16());
+        let t = c.map_or(0, |c| char_type(kind, c));
+        for k in 0..w.min(len - i) {
+            *out.add(i + k) = t;
+        }
+        i += w;
+    }
+    1
+}
+unsafe extern "win64" fn GetStringTypeExW(_lcid: u32, kind: u32, src: *const u16, n: i32, out: *mut u16) -> Bool {
+    GetStringTypeW(kind, src, n, out)
+}
+/// A-Fassung: je Byte ein Eintrag. Text ist UTF-8; Bytes eines Mehrbytezeichens bekommen
+/// die Klasse des ganzen Zeichens.
+unsafe extern "win64" fn GetStringTypeExA(_lcid: u32, kind: u32, src: *const u8, n: i32, out: *mut u16) -> Bool {
+    if !matches!(kind, 1 | 2 | 4) || src.is_null() || out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let bytes = if n < 0 { super::cstr_bytes(src) } else { std::slice::from_raw_parts(src, n as usize) };
+    let mut i = 0;
+    while i < bytes.len() {
+        let w = match bytes[i] {
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        }
+        .min(bytes.len() - i);
+        let t = std::str::from_utf8(&bytes[i..i + w]).ok().and_then(|s| s.chars().next()).map_or(0, |c| char_type(kind, c));
+        for k in 0..w {
+            *out.add(i + k) = t;
+        }
+        i += w;
+    }
+    if n < 0 {
+        *out.add(bytes.len()) = char_type(kind, '\0');
+    }
+    1
+}
+unsafe extern "win64" fn GetStringTypeA(lcid: u32, kind: u32, src: *const u8, n: i32, out: *mut u16) -> Bool {
+    GetStringTypeExA(lcid, kind, src, n, out)
+}
+
+/// Ruft den Rückruf mit jeder bekannten LCID als achtstellige Hexzahl auf
+unsafe extern "win64" fn EnumSystemLocalesW(proc_: usize, _flags: u32) -> Bool {
+    for (_, l) in LOCALE_NAMES {
+        // Rust-Heap liegt bei 32-Bit-Programmen unter 2 GiB (D-030)
+        let s: Vec<u16> = format!("{l:08X}").encode_utf16().chain([0]).collect();
+        if crate::wow::call_app(proc_, &[s.as_ptr() as usize]) as u32 == 0 {
+            break;
+        }
+    }
+    1
+}
+
 pub fn kernel32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -1051,6 +1422,21 @@ pub fn kernel32_exports() -> super::ExportTable {
         CompareStringW,
         CompareStringA,
         LCMapStringW,
+        LCMapStringA,
+        LCMapStringEx,
+        CompareStringEx,
+        GetLocaleInfoEx,
+        GetDateFormatEx,
+        GetTimeFormatW,
+        GetTimeFormatA,
+        GetTimeFormatEx,
+        GetStringTypeW,
+        GetStringTypeExW,
+        GetStringTypeExA,
+        GetStringTypeA,
+        EnumSystemLocalesW,
+        LocaleNameToLCID,
+        LCIDToLocaleName,
         GetLocalTime,
         FileTimeToSystemTime,
         SystemTimeToFileTime,

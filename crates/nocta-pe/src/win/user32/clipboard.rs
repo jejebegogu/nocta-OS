@@ -30,6 +30,8 @@ struct Clip {
     foreign: Option<String>,
     /// Format, das gerade per WM_RENDERFORMAT angefordert wird
     rendering: Option<u32>,
+    /// Fenster aus AddClipboardFormatListener
+    listeners: Vec<usize>,
 }
 static CLIP: Mutex<Option<Clip>> = Mutex::new(None);
 
@@ -133,16 +135,21 @@ extern "win64" fn CloseClipboard() -> Bool {
         teb::set_last_error(ERROR_CLIPBOARD_NOT_OPEN);
         return FALSE;
     }
-    let publish = clip(|c| {
+    let (publish, notify) = clip(|c| {
         c.open = None;
         if !std::mem::take(&mut c.dirty) {
-            return None;
+            return (None, Vec::new());
         }
         // SAFETY: Blöcke der Zwischenablage
-        [CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT]
+        let t = [CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT]
             .iter()
-            .find_map(|f| c.data.get(f).filter(|h| **h != 0).and_then(|h| unsafe { text_of(*f, *h) }))
+            .find_map(|f| c.data.get(f).filter(|h| **h != 0).and_then(|h| unsafe { text_of(*f, *h) }));
+        (t, c.listeners.clone())
     });
+    // Inhalt geändert: WM_CLIPBOARDUPDATE an alle eingetragenen Fenster (Doku: nach dem Schließen)
+    for w in notify {
+        super::PostMessageW(w, WM_CLIPBOARDUPDATE, 0, 0);
+    }
     if let Some(t) = publish {
         let shown = ui(|u| u.wl.as_mut().map(|wl| wl.set_clipboard_text(t.clone())));
         if shown == Some(true) {
@@ -300,6 +307,38 @@ extern "win64" fn GetClipboardSequenceNumber() -> u32 {
     clip(|c| c.seq)
 }
 
+const WM_CLIPBOARDUPDATE: u32 = 0x031D;
+
+/// Meldet Änderungen, die über diese Zwischenablage laufen. Änderungen der Wayland-Auswahl durch
+/// andere Programme lösen noch keine Meldung aus (KI-PE-021).
+extern "win64" fn AddClipboardFormatListener(hwnd: usize) -> Bool {
+    if !super::is_window(hwnd) {
+        teb::set_last_error(1400); // ERROR_INVALID_WINDOW_HANDLE
+        return FALSE;
+    }
+    clip(|c| {
+        if !c.listeners.contains(&hwnd) {
+            c.listeners.push(hwnd);
+        }
+    });
+    TRUE
+}
+extern "win64" fn RemoveClipboardFormatListener(hwnd: usize) -> Bool {
+    let found = clip(|c| {
+        let n = c.listeners.len();
+        c.listeners.retain(|&w| w != hwnd);
+        c.listeners.len() != n
+    });
+    if !found {
+        teb::set_last_error(87);
+    }
+    if found {
+        TRUE
+    } else {
+        FALSE
+    }
+}
+
 pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -317,5 +356,7 @@ pub(super) fn exports() -> ExportTable {
         GetClipboardOwner,
         GetOpenClipboardWindow,
         GetClipboardSequenceNumber,
+        AddClipboardFormatListener,
+        RemoveClipboardFormatListener,
     ]
 }

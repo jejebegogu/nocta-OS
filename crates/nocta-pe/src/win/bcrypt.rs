@@ -7,6 +7,8 @@
 //! Die Kurvenarithmetik kommt aus der Rust-Bibliothek `p256` (RustCrypto, D-031).
 //! Schlüsselformat laut Microsoft-Doku „BCRYPT_ECCKEY_BLOB“: dwMagic, cbKey, dann X, Y (und d).
 //! Signaturen sind wie unter Windows r‖s (je 32 Byte, big-endian).
+//! Dazu Hashwerte (MD5, SHA-1, SHA-256/384/512) über BCryptCreateHash/HashData/FinishHash;
+//! HMAC (BCRYPT_ALG_HANDLE_HMAC_FLAG, Geheimnis bei BCryptCreateHash) nach RFC 2104.
 //! Andere Algorithmen liefern STATUS_NOT_FOUND mit Meldung statt einer Attrappe.
 
 use super::fs::str_w;
@@ -38,6 +40,9 @@ enum Obj {
     Public(VerifyingKey),
     /// Von BCryptGenerateKeyPair erzeugt, vor BCryptFinalizeKeyPair
     Pending(SigningKey),
+    /// Hash-Algorithmus (Vorlage) bzw. laufende Hash-Berechnung
+    HashAlg(super::hashes::Hasher, bool),
+    Hash(super::hashes::Mac),
 }
 
 struct Table {
@@ -81,16 +86,21 @@ fn blob_type(p: *const u16) -> Option<String> {
     unsafe { str_w(p) }
 }
 
-unsafe extern "win64" fn BCryptOpenAlgorithmProvider(out: *mut u8, alg: *const u16, _impl: *const u16, _flags: u32) -> NtStatus {
+unsafe extern "win64" fn BCryptOpenAlgorithmProvider(out: *mut u8, alg: *const u16, _impl: *const u16, flags: u32) -> NtStatus {
     if out.is_null() || alg.is_null() {
         return STATUS_INVALID_PARAMETER;
     }
     let name = str_w(alg).unwrap_or_default();
+    if let Some(h) = super::hashes::Hasher::by_name(&name) {
+        // BCRYPT_ALG_HANDLE_HMAC_FLAG
+        wow::put_ptr(out, insert(Obj::HashAlg(h, flags & 0x8 != 0)));
+        return STATUS_SUCCESS;
+    }
     let id: &'static str = match name.to_ascii_uppercase().as_str() {
         "ECDSA_P256" => "ECDSA_P256",
         "RNG" => "RNG",
         _ => {
-            eprintln!("nocta-pe: bcrypt-Algorithmus „{name}“ wird nicht unterstützt (nur ECDSA_P256, RNG)");
+            eprintln!("nocta-pe: bcrypt-Algorithmus „{name}“ wird nicht unterstützt (nur ECDSA_P256, RNG, MD5, SHA1, SHA256/384/512)");
             return STATUS_NOT_FOUND;
         }
     };
@@ -339,6 +349,126 @@ unsafe extern "win64" fn BCryptGenRandom(alg: usize, buf: *mut u8, len: u32, fla
     }
 }
 
+// ---- Hashwerte ----------------------------------------------------------------------------------
+
+/// Eigenschaften: HashDigestLength, ObjectLength (Puffer, den das Programm bereitstellen darf),
+/// HashBlockLength, AlgorithmName. Alle als DWORD bzw. Zeichenkette.
+unsafe extern "win64" fn BCryptGetProperty(h: usize, prop: *const u16, out: *mut u8, cb: u32, result: *mut u32, _flags: u32) -> NtStatus {
+    let Some(name) = str_w(prop) else { return STATUS_INVALID_PARAMETER };
+    let t = TABLE.lock().unwrap();
+    let (len, block) = match t.objs.get(&h) {
+        Some(Obj::HashAlg(x, _)) => (x.len(), x.block_len()),
+        Some(Obj::Hash(x)) => (x.len(), x.block_len()),
+        Some(_) => return STATUS_NOT_SUPPORTED,
+        None => return STATUS_INVALID_HANDLE,
+    };
+    drop(t);
+    let bytes: Vec<u8> = match name.as_str() {
+        "HashDigestLength" => (len as u32).to_le_bytes().to_vec(),
+        "ObjectLength" => 64u32.to_le_bytes().to_vec(), // Zustand liegt bei nocta-pe; Puffer wird nicht benutzt
+        "HashBlockLength" => (block as u32).to_le_bytes().to_vec(),
+        _ => return STATUS_NOT_SUPPORTED,
+    };
+    if !result.is_null() {
+        *result = bytes.len() as u32;
+    }
+    if out.is_null() {
+        return STATUS_SUCCESS;
+    }
+    if (cb as usize) < bytes.len() {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+    STATUS_SUCCESS
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn BCryptCreateHash(
+    alg: usize,
+    out: *mut u8,
+    _obj: *mut u8,
+    _cb_obj: u32,
+    secret: *const u8,
+    cb_secret: u32,
+    _flags: u32,
+) -> NtStatus {
+    if out.is_null() {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let h = match TABLE.lock().unwrap().objs.get(&alg) {
+        // Ohne HMAC-Kennung wird das Geheimnis laut Doku nicht beachtet
+        Some(Obj::HashAlg(x, false)) => super::hashes::Mac::new(x, None),
+        Some(Obj::HashAlg(x, true)) => {
+            let key: &[u8] = if secret.is_null() { &[] } else { std::slice::from_raw_parts(secret, cb_secret as usize) };
+            super::hashes::Mac::new(x, Some(key))
+        }
+        Some(_) => return STATUS_NOT_SUPPORTED,
+        None => return STATUS_INVALID_HANDLE,
+    };
+    wow::put_ptr(out, insert(Obj::Hash(h)));
+    STATUS_SUCCESS
+}
+unsafe extern "win64" fn BCryptHashData(h: usize, data: *const u8, cb: u32, _flags: u32) -> NtStatus {
+    match TABLE.lock().unwrap().objs.get_mut(&h) {
+        Some(Obj::Hash(x)) => {
+            if cb > 0 {
+                if data.is_null() {
+                    return STATUS_INVALID_PARAMETER;
+                }
+                x.update(std::slice::from_raw_parts(data, cb as usize));
+            }
+            STATUS_SUCCESS
+        }
+        _ => STATUS_INVALID_HANDLE,
+    }
+}
+unsafe extern "win64" fn BCryptFinishHash(h: usize, out: *mut u8, cb: u32, _flags: u32) -> NtStatus {
+    let mut t = TABLE.lock().unwrap();
+    let Some(Obj::Hash(x)) = t.objs.get(&h) else { return STATUS_INVALID_HANDLE };
+    if out.is_null() || cb as usize != x.len() {
+        return STATUS_INVALID_PARAMETER; // Doku: Länge muss genau der Hashlänge entsprechen
+    }
+    let Some(Obj::Hash(x)) = t.objs.remove(&h) else { return STATUS_INVALID_HANDLE };
+    let d = x.finish();
+    std::ptr::copy_nonoverlapping(d.as_ptr(), out, d.len());
+    // Das Handle bleibt bis BCryptDestroyHash gültig, ist aber verbraucht
+    t.objs.insert(h, Obj::Alg("FINISHED"));
+    STATUS_SUCCESS
+}
+unsafe extern "win64" fn BCryptDuplicateHash(h: usize, out: *mut u8, _obj: *mut u8, _cb: u32, _flags: u32) -> NtStatus {
+    let x = match TABLE.lock().unwrap().objs.get(&h) {
+        Some(Obj::Hash(x)) => x.clone(),
+        _ => return STATUS_INVALID_HANDLE,
+    };
+    wow::put_ptr(out, insert(Obj::Hash(x)));
+    STATUS_SUCCESS
+}
+extern "win64" fn BCryptDestroyHash(h: usize) -> NtStatus {
+    close(h)
+}
+/// Einmal-Hash (Windows 10), mit Geheimnis bei HMAC-Algorithmen
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn BCryptHash(
+    alg: usize,
+    secret: *const u8,
+    cb_secret: u32,
+    data: *const u8,
+    cb: u32,
+    out: *mut u8,
+    cb_out: u32,
+) -> NtStatus {
+    let mut h = 0usize;
+    let st = BCryptCreateHash(alg, &mut h as *mut usize as *mut u8, std::ptr::null_mut(), 0, secret, cb_secret, 0);
+    if st != STATUS_SUCCESS {
+        return st;
+    }
+    // In 32-Bit-Programmen schreibt put_ptr nur 4 Byte; die oberen sind 0
+    let st = BCryptHashData(h, data, cb, 0);
+    let st = if st == STATUS_SUCCESS { BCryptFinishHash(h, out, cb_out, 0) } else { st };
+    close(h);
+    st
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -354,6 +484,13 @@ pub fn exports() -> super::ExportTable {
         BCryptSignHash,
         BCryptVerifySignature,
         BCryptGenRandom,
+        BCryptGetProperty,
+        BCryptCreateHash,
+        BCryptHashData,
+        BCryptFinishHash,
+        BCryptDuplicateHash,
+        BCryptDestroyHash,
+        BCryptHash,
     ]
 }
 

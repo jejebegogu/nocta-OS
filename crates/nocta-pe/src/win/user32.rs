@@ -26,6 +26,8 @@ mod lists;
 mod menus;
 mod richedit;
 mod scroll;
+mod subclass;
+pub use subclass::exports as subclass_exports;
 mod treeview;
 mod wndmisc;
 mod wow32;
@@ -96,7 +98,7 @@ const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 
 const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
-const GWLP_WNDPROC: i32 = -4;
+pub(super) const GWLP_WNDPROC: i32 = -4;
 const GWLP_HINSTANCE: i32 = -6;
 const GWLP_HWNDPARENT: i32 = -8;
 const GWLP_ID: i32 = -12;
@@ -2156,7 +2158,7 @@ extern "win64" fn GetWindowTextLengthW(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.encode_utf16().count())) as i32
 }
 
-fn get_long(hwnd: usize, idx: i32) -> isize {
+pub(super) fn get_long(hwnd: usize, idx: i32) -> isize {
     ui(|u| {
         let Some(w) = u.wnds.get(&hwnd) else {
             teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
@@ -2183,7 +2185,7 @@ fn get_long(hwnd: usize, idx: i32) -> isize {
         }
     })
 }
-fn set_long(hwnd: usize, idx: i32, v: isize, size: usize) -> isize {
+pub(super) fn set_long(hwnd: usize, idx: i32, v: isize, size: usize) -> isize {
     ui(|u| {
         let Some(w) = u.wnds.get_mut(&hwnd) else {
             teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
@@ -2255,7 +2257,11 @@ extern "win64" fn GetFocus() -> usize {
 }
 extern "win64" fn SetFocus(hwnd: usize) -> usize {
     let old = ui(|u| std::mem::replace(&mut u.focus, hwnd));
-    if old != 0 && old != hwnd {
+    if old == hwnd {
+        // Hat schon den Fokus: Windows schickt dann keine Nachrichten
+        return old;
+    }
+    if old != 0 {
         send(old, WM_KILLFOCUS, hwnd, 0);
     }
     if hwnd != 0 {

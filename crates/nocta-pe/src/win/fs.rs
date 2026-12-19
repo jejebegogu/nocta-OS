@@ -383,7 +383,7 @@ unsafe extern "win64" fn MoveFileW(a: *const u16, b: *const u16) -> Bool {
     move_file(str_w(a), str_w(b))
 }
 
-fn attributes_of(p: &Path, meta: &std::fs::Metadata) -> u32 {
+pub(crate) fn attributes_of(p: &Path, meta: &std::fs::Metadata) -> u32 {
     let mut a = if meta.is_dir() { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE };
     if meta.permissions().readonly() {
         a |= FILE_ATTRIBUTE_READONLY;
@@ -598,7 +598,7 @@ unsafe extern "win64" fn GetModuleFileNameA(h: usize, buf: *mut u8, size: u32) -
         n as u32
     }
 }
-unsafe extern "win64" fn GetModuleFileNameW(h: usize, buf: *mut u16, size: u32) -> u32 {
+pub(crate) unsafe extern "win64" fn GetModuleFileNameW(h: usize, buf: *mut u16, size: u32) -> u32 {
     let Some(s) = module_path(h) else { return 0 };
     if size == 0 || buf.is_null() {
         teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
@@ -747,7 +747,7 @@ fn with_entry<R>(h: usize, idx: usize, f: impl FnOnce(&Entry) -> R) -> Option<R>
     g.as_ref()?.get(&h).and_then(|(v, _)| v.get(idx)).map(f)
 }
 
-unsafe extern "win64" fn FindFirstFileA(p: *const u8, out: *mut FindDataA) -> usize {
+pub(crate) unsafe extern "win64" fn FindFirstFileA(p: *const u8, out: *mut FindDataA) -> usize {
     match find_first(str_a(p)) {
         Some((h, i)) => {
             with_entry(h, i, |e| fill_a(e, out));
@@ -756,7 +756,7 @@ unsafe extern "win64" fn FindFirstFileA(p: *const u8, out: *mut FindDataA) -> us
         None => INVALID_HANDLE_VALUE,
     }
 }
-unsafe extern "win64" fn FindFirstFileW(p: *const u16, out: *mut FindDataW) -> usize {
+pub(crate) unsafe extern "win64" fn FindFirstFileW(p: *const u16, out: *mut FindDataW) -> usize {
     match find_first(str_w(p)) {
         Some((h, i)) => {
             with_entry(h, i, |e| fill_w(e, out));

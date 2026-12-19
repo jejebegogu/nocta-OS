@@ -256,11 +256,33 @@ extern "win64" fn SetLastError(v: u32) {
 
 // ---- Konsole / Dateien -----------------------------------------------------------------
 
+/// SetStdHandle: ersetzte Standard-Handles (0 = ursprüngliches)
+static STD_OVERRIDE: [std::sync::atomic::AtomicUsize; 3] =
+    [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
+
+extern "win64" fn SetStdHandle(which: u32, h: usize) -> Bool {
+    let i = match which as i32 {
+        -10 => 0,
+        -11 => 1,
+        -12 => 2,
+        _ => {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+    };
+    STD_OVERRIDE[i].store(h, std::sync::atomic::Ordering::Relaxed);
+    TRUE
+}
+
 extern "win64" fn GetStdHandle(which: u32) -> usize {
+    let std = |i: usize| match STD_OVERRIDE[i].load(std::sync::atomic::Ordering::Relaxed) {
+        0 => handles::std_handle(i),
+        h => h,
+    };
     match which as i32 {
-        -10 => handles::std_handle(0),
-        -11 => handles::std_handle(1),
-        -12 => handles::std_handle(2),
+        -10 => std(0),
+        -11 => std(1),
+        -12 => std(2),
         _ => {
             teb::set_last_error(ERROR_INVALID_PARAMETER);
             INVALID_HANDLE_VALUE
@@ -898,6 +920,7 @@ pub fn exports() -> ExportTable {
         GetLastError,
         SetLastError,
         GetStdHandle,
+        SetStdHandle,
         WriteFile,
         ReadFile,
         CloseHandle,

@@ -1015,6 +1015,65 @@ unsafe extern "win64" fn GetTextExtentPoint32W(hdc: usize, s: *const u16, n: i32
     text_extent(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, n.max(0) as usize)), size)
 }
 
+/// GetTextExtentExPoint: Breite jedes Anfangsstücks (alpDx, in UTF-16-Einheiten des Aufrufers)
+/// und wie viele Zeichen in `max` Pixel passen (lpnFit).
+unsafe fn text_extent_ex(hdc: usize, units: &[u16], max: i32, fit: *mut i32, dx: *mut i32, size: *mut [i32; 2]) -> i32 {
+    let r = gdi(|g| {
+        let dc = g.dcs.get(&hdc)?;
+        let fi = dc_font(&g.objs, dc);
+        let mut widths = Vec::with_capacity(units.len());
+        let mut prefix = String::new();
+        let mut it = char::decode_utf16(units.iter().copied()).peekable();
+        while let Some(c) = it.next() {
+            let c = c.unwrap_or('\u{FFFD}');
+            prefix.push(c);
+            let w = text_width(fi, &prefix);
+            widths.push(w);
+            if c.len_utf16() == 2 {
+                widths.push(w); // zweite Hälfte eines Ersatzpaars
+            }
+        }
+        Some((widths, metrics(fi).1))
+    });
+    let Some((widths, h)) = r else { return 0 };
+    if !fit.is_null() {
+        *fit = widths.iter().take_while(|&&w| w <= max).count() as i32;
+    }
+    if !dx.is_null() {
+        std::ptr::copy_nonoverlapping(widths.as_ptr(), dx, widths.len());
+    }
+    if !size.is_null() {
+        *size = [widths.last().copied().unwrap_or(0), h];
+    }
+    1
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn GetTextExtentExPointW(
+    hdc: usize,
+    s: *const u16,
+    n: i32,
+    max: i32,
+    fit: *mut i32,
+    dx: *mut i32,
+    size: *mut [i32; 2],
+) -> i32 {
+    text_extent_ex(hdc, std::slice::from_raw_parts(s, n.max(0) as usize), max, fit, dx, size)
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn GetTextExtentExPointA(
+    hdc: usize,
+    s: *const u8,
+    n: i32,
+    max: i32,
+    fit: *mut i32,
+    dx: *mut i32,
+    size: *mut [i32; 2],
+) -> i32 {
+    // Ein Byte je Zeichen (Latin-1): alpDx bleibt bytegenau
+    let units: Vec<u16> = std::slice::from_raw_parts(s, n.max(0) as usize).iter().map(|&b| b as u16).collect();
+    text_extent_ex(hdc, &units, max, fit, dx, size)
+}
+
 unsafe fn text_metrics(hdc: usize, out: *mut u8, wide: bool) -> i32 {
     let Some(fi) = gdi(|g| g.dcs.get(&hdc).map(|d| dc_font(&g.objs, d))) else { return 0 };
     font_metrics(fi, out, wide);
@@ -1233,6 +1292,48 @@ unsafe extern "win64" fn DrawTextW(hdc: usize, s: *const u16, n: i32, r: *mut Re
     draw_text(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, len)), r, flags)
 }
 
+/// DrawTextEx: wie DrawText, zusätzlich linker/rechter Rand aus DRAWTEXTPARAMS
+/// {cbSize, iTabLength, iLeftMargin, iRightMargin, uiLengthDrawn}. Eigene Tabulatorweiten
+/// (DT_TABSTOP) werden nicht beachtet.
+unsafe extern "win64" fn DrawTextExW(hdc: usize, s: *mut u16, n: i32, r: *mut Rect, flags: u32, p: *mut u32) -> i32 {
+    if s.is_null() || r.is_null() {
+        return 0;
+    }
+    let len = if n < 0 { super::wstr_len(s) } else { n as usize };
+    let (lm, rm) = if p.is_null() { (0, 0) } else { (*p.add(2) as i32, *p.add(3) as i32) };
+    (*r).l += lm;
+    (*r).r -= rm;
+    let h = draw_text(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, len)), r, flags);
+    (*r).l -= lm;
+    (*r).r += rm;
+    if !p.is_null() {
+        *p.add(4) = len as u32;
+    }
+    h
+}
+unsafe extern "win64" fn DrawTextExA(hdc: usize, s: *mut u8, n: i32, r: *mut Rect, flags: u32, p: *mut u32) -> i32 {
+    if s.is_null() {
+        return 0;
+    }
+    let len = if n < 0 { std::ffi::CStr::from_ptr(s as *const std::ffi::c_char).to_bytes().len() } else { n as usize };
+    let mut w: Vec<u16> = String::from_utf8_lossy(std::slice::from_raw_parts(s, len)).encode_utf16().collect();
+    let wl = w.len() as i32;
+    DrawTextExW(hdc, w.as_mut_ptr(), wl, r, flags, p)
+}
+/// GetDCEx: DCX_WINDOW (0x1) wie GetWindowDC, sonst wie GetDC. Zusätzliche Beschneidung
+/// (DCX_INTERSECTRGN/DCX_EXCLUDERGN) kann nocta-pe noch nicht (keine Clip-Regionen, KI-PE-024).
+extern "win64" fn GetDCEx(hwnd: usize, rgn: usize, flags: u32) -> usize {
+    if rgn != 0 && flags & 0xC0 != 0 {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| eprintln!("nocta-pe: GetDCEx: Beschneidung mit Region wird nicht unterstützt (KI-PE-024)"));
+    }
+    if flags & 0x1 != 0 {
+        GetWindowDC(hwnd)
+    } else {
+        GetDC(hwnd)
+    }
+}
+
 // ---- Bitmaps ---------------------------------------------------------------------------------
 
 extern "win64" fn CreateCompatibleBitmap(_hdc: usize, w: i32, h: i32) -> usize {
@@ -1245,6 +1346,64 @@ extern "win64" fn CreateCompatibleBitmap(_hdc: usize, w: i32, h: i32) -> usize {
         g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
         b
     })
+}
+
+/// CreateBitmap: geräteabhängiges Bitmap, Zeilen von oben, auf WORD (2 Byte) ausgerichtet.
+/// 1 Bit: 0 = Schwarz, 1 = Weiß (Monochrom-Bitmap); 16 Bit 5-5-5, 24 und 32 Bit BGR(A).
+/// 4/8 Bit bräuchten die Systempalette des Geräts und melden einen Fehler.
+unsafe extern "win64" fn CreateBitmap(w: i32, h: i32, planes: u32, bpp: u32, bits: *const u8) -> usize {
+    if w <= 0 || h <= 0 || (w as i64 * h as i64) > 1 << 28 || planes != 1 {
+        crate::teb::set_last_error(87);
+        return 0;
+    }
+    if !matches!(bpp, 1 | 16 | 24 | 32) {
+        eprintln!("nocta-pe: CreateBitmap mit {bpp} Bit je Pixel wird nicht unterstützt (Gerätepalette fehlt)");
+        crate::teb::set_last_error(87);
+        return 0;
+    }
+    let (wu, hu) = (w as usize, h as usize);
+    let mut px = vec![0u32; wu * hu];
+    if !bits.is_null() {
+        let stride = (wu * bpp as usize).div_ceil(16) * 2;
+        for y in 0..hu {
+            let row = std::slice::from_raw_parts(bits.add(y * stride), stride);
+            for x in 0..wu {
+                px[y * wu + x] = match bpp {
+                    1 => {
+                        if (row[x / 8] >> (7 - x % 8)) & 1 != 0 {
+                            0xFFFFFF
+                        } else {
+                            0
+                        }
+                    }
+                    16 => {
+                        let v = u16::from_le_bytes([row[2 * x], row[2 * x + 1]]) as u32;
+                        let c = |sh: u32| ((v >> sh) & 0x1F) * 255 / 31;
+                        c(10) << 16 | c(5) << 8 | c(0)
+                    }
+                    24 => (row[3 * x + 2] as u32) << 16 | (row[3 * x + 1] as u32) << 8 | row[3 * x] as u32,
+                    _ => u32::from_le_bytes([row[4 * x], row[4 * x + 1], row[4 * x + 2], row[4 * x + 3]]),
+                };
+            }
+        }
+    }
+    let mem = Box::leak(px.into_boxed_slice());
+    gdi(|g| {
+        let b = new_handle(g);
+        g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
+        b
+    })
+}
+/// CreateBitmapIndirect: BITMAP {bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes, bmBitsPixel, bmBits}
+unsafe extern "win64" fn CreateBitmapIndirect(bm: *const u8) -> usize {
+    if bm.is_null() {
+        return 0;
+    }
+    let rd = |o: usize| std::ptr::read_unaligned(bm.add(o) as *const i32);
+    let planes = std::ptr::read_unaligned(bm.add(16) as *const u16) as u32;
+    let bpp = std::ptr::read_unaligned(bm.add(18) as *const u16) as u32;
+    let bits = crate::wow::get_ptr(bm.add(if crate::wow::active() { 20 } else { 24 })) as *const u8;
+    CreateBitmap(rd(4), rd(8), planes, bpp, bits)
 }
 
 /// DIB_PAL_COLORS: Farbtabelle aus Indizes in die Palette des DC – nicht unterstützt
@@ -1869,9 +2028,13 @@ pub fn exports() -> ExportTable {
         TextOutW,
         GetTextExtentPoint32A,
         GetTextExtentPoint32W,
+        GetTextExtentExPointW,
+        GetTextExtentExPointA,
         GetTextMetricsA,
         GetTextMetricsW,
         CreateCompatibleBitmap,
+        CreateBitmap,
+        CreateBitmapIndirect,
         CreateDIBSection,
         EnumFontsW,
         EnumFontsA,
@@ -1903,7 +2066,20 @@ pub fn user32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    let mut v = t![GetDC, GetWindowDC, ReleaseDC, FillRect, FrameRect, DrawTextA, DrawTextW, GetSysColor, GetSysColorBrush];
+    let mut v = t![
+        GetDC,
+        GetWindowDC,
+        GetDCEx,
+        ReleaseDC,
+        FillRect,
+        FrameRect,
+        DrawTextA,
+        DrawTextW,
+        DrawTextExA,
+        DrawTextExW,
+        GetSysColor,
+        GetSysColorBrush
+    ];
     v.extend(frames::exports());
     v
 }

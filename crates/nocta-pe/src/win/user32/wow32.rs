@@ -144,15 +144,32 @@ fn snapshot(lp32: usize, layout: &[u8]) -> Vec<u64> {
 /// Ruft eine Fensterprozedur auf – eingebaute (win64) direkt, die eines 32-Bit-Programms über
 /// den Kompatibilitätsmodus, mit umgesetzter lParam-Struktur.
 pub(super) fn call_proc(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    call_proc_ex(f, hwnd, msg, wp, lp, None)
+}
+
+/// Wie `call_proc`, aber mit zwei Zusatzargumenten (SUBCLASSPROC: uIdSubclass, dwRefData).
+pub(super) fn call_proc_ex(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize, extra: Option<(usize, usize)>) -> isize {
     type WndProc = extern "win64" fn(usize, u32, usize, isize) -> isize;
+    type SubProc = extern "win64" fn(usize, u32, usize, isize, usize, usize) -> isize;
     let raw = RAW.with(|r| r.replace(false));
     let native = if wow::active() { wow::native_of(f) } else { Some(f) };
     if let Some(n) = native {
+        if let Some((id, rd)) = extra {
+            // SAFETY: Unterklassen-Prozedur eines 64-Bit-Programms (bzw. eingebaut), sechs Argumente
+            let p: SubProc = unsafe { std::mem::transmute(n) };
+            return p(hwnd, msg, wp, lp, id, rd);
+        }
         // SAFETY: eingebaute Fensterprozedur bzw. die eines 64-Bit-Programms
         let p: WndProc = unsafe { std::mem::transmute(n) };
         return p(hwnd, msg, wp, lp);
     }
-    let call = |lp: usize| wow::call32(f as u32, &[hwnd as u32, msg, wp as u32, lp as u32]) as u32 as i32 as isize;
+    let call = |lp: usize| {
+        let mut a = vec![hwnd as u32, msg, wp as u32, lp as u32];
+        if let Some((id, rd)) = extra {
+            a.extend([id as u32, rd as u32]);
+        }
+        wow::call32(f as u32, &a) as u32 as i32 as isize
+    };
     let layout = if raw { None } else { msg_layout(msg, lp) };
     let Some(layout) = layout else { return call(lp as usize) };
     let mut buf = vec![0u64; wow::layout_size(layout, false).div_ceil(8)];
@@ -169,7 +186,7 @@ pub(super) fn call_proc(f: usize, hwnd: usize, msg: u32, wp: usize, lp: isize) -
 
 /// Bekommt eine eingebaute Funktion (DefWindowProc …) vom 32-Bit-Programm den lParam einer
 /// umgesetzten Nachricht zurück, arbeitet sie mit dem 64-Bit-Original.
-fn with_native_lp(msg: u32, lp: isize, f: impl FnOnce(isize) -> isize) -> isize {
+pub(super) fn with_native_lp(msg: u32, lp: isize, f: impl FnOnce(isize) -> isize) -> isize {
     let hit = MAPPED.with(|m| {
         let mut m = m.borrow_mut();
         let e = m.iter_mut().rev().find(|e| e.msg == msg && e.lp32 == lp as usize)?;

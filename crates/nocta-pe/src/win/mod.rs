@@ -23,9 +23,11 @@ pub mod fs;
 mod fsextra;
 pub mod gdi32;
 pub mod handles;
+pub mod hashes;
 pub mod heap;
 pub mod icons;
 pub mod kernel32;
+mod kernelx;
 pub mod keyboard;
 pub mod msvcrt;
 pub mod nls;
@@ -48,6 +50,7 @@ pub mod sync;
 pub mod sysinfo;
 pub mod sysmisc;
 pub mod sysparams;
+mod trust;
 pub mod ucrt;
 pub mod user32;
 mod version;
@@ -96,6 +99,10 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
+        ("comctl32", 410) => Some("SetWindowSubclass"),
+        ("comctl32", 411) => Some("GetWindowSubclass"),
+        ("comctl32", 412) => Some("RemoveWindowSubclass"),
+        ("comctl32", 413) => Some("DefSubclassProc"),
         _ => None,
     }
 }
@@ -111,6 +118,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(fs::exports());
             t.extend(filemap::exports());
             t.extend(fsextra::exports());
+            t.extend(kernelx::exports());
             t.extend(sync::exports());
             t.extend(process::exports());
             t.extend(seh::kernel32_exports());
@@ -164,6 +172,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),
+        "wintrust" => Some(trust::wintrust_exports()),
         // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
         "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
         "shell32" => {

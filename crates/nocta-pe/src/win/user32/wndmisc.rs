@@ -745,11 +745,234 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
     1
 }
 
+// ---- Weitere Fensterverwaltung (Notepad++) -----------------------------------------------------
+
+/// GetAncestor: GA_PARENT (1) liefert für Top-Level-Fenster das Desktop-Fenster, GA_ROOT (2)
+/// das oberste Elternfenster, GA_ROOTOWNER (3) zusätzlich die Besitzerkette hinauf.
+extern "win64" fn GetAncestor(hwnd: usize, flags: u32) -> usize {
+    ui(|u| {
+        let Some(w) = u.wnds.get(&hwnd) else { return 0 };
+        let root = |mut h: usize| {
+            while let Some(w) = u.wnds.get(&h) {
+                if !is_child(w) || !u.wnds.contains_key(&w.parent) {
+                    break;
+                }
+                h = w.parent;
+            }
+            h
+        };
+        match flags {
+            1 => {
+                if is_child(w) {
+                    w.parent
+                } else {
+                    super::GetDesktopWindow()
+                }
+            }
+            2 => root(hwnd),
+            3 => {
+                let mut h = root(hwnd);
+                let mut guard = 0;
+                while let Some(o) = u.wnds.get(&h).map(|w| w.parent).filter(|o| *o != 0 && u.wnds.contains_key(o)) {
+                    h = root(o);
+                    guard += 1;
+                    if guard > 64 {
+                        break;
+                    }
+                }
+                h
+            }
+            _ => 0,
+        }
+    })
+}
+
+/// nocta-pe führt keine Z-Reihenfolge (siehe Kopf der Datei) und Wayland lässt Programme
+/// ihre Fenster nicht selbst nach vorn holen: gültige Fenster werden bestätigt, sonst Fehler.
+extern "win64" fn BringWindowToTop(hwnd: usize) -> i32 {
+    if super::is_window(hwnd) {
+        1
+    } else {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        0
+    }
+}
+
+static LOCKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// LockWindowUpdate: höchstens ein gesperrtes Fenster (Doku). Beim Entsperren wird es neu
+/// gezeichnet. Zeichnen während der Sperre wird nicht unterdrückt – das ändert nur, wie oft
+/// gezeichnet wird, nicht das Ergebnis.
+unsafe extern "win64" fn LockWindowUpdate(hwnd: usize) -> i32 {
+    use std::sync::atomic::Ordering::SeqCst;
+    if hwnd == 0 {
+        let old = LOCKED.swap(0, SeqCst);
+        if old != 0 && super::is_window(old) {
+            RedrawWindow(old, std::ptr::null(), 0, 0x1 | 0x4 | 0x80); // RDW_INVALIDATE|ERASE|ALLCHILDREN
+        }
+        return 1;
+    }
+    if !super::is_window(hwnd) {
+        return 0;
+    }
+    if LOCKED.compare_exchange(0, hwnd, SeqCst, SeqCst).is_ok() {
+        1
+    } else {
+        0
+    }
+}
+
+/// ChildWindowFromPointEx mit CWP_SKIPINVISIBLE (1), CWP_SKIPDISABLED (2),
+/// CWP_SKIPTRANSPARENT (4, WS_EX_TRANSPARENT).
+extern "win64" fn ChildWindowFromPointEx(parent: usize, pt: u64, flags: u32) -> usize {
+    let (x, y) = point(pt);
+    ui(|u| {
+        let Some(p) = u.wnds.get(&parent) else { return 0 };
+        if x < 0 || y < 0 || x >= p.cw || y >= p.ch {
+            return 0;
+        }
+        siblings(u, Some(parent))
+            .into_iter()
+            .find(|c| {
+                let w = &u.wnds[c];
+                if flags & 1 != 0 && !w.visible
+                    || flags & 2 != 0 && w.style & controls_ws_disabled() != 0
+                    || flags & 4 != 0 && w.exstyle & 0x20 != 0
+                {
+                    return false;
+                }
+                x >= w.x && y >= w.y && x < w.x + w.cw && y < w.y + w.ch
+            })
+            .unwrap_or(parent)
+    })
+}
+
+// DeferWindowPos: Änderungen sammeln und bei EndDeferWindowPos der Reihe nach anwenden.
+type DeferList = Vec<(usize, usize, i32, i32, i32, i32, u32)>;
+static DEFER: std::sync::Mutex<Vec<(usize, DeferList)>> = std::sync::Mutex::new(Vec::new());
+static DEFER_NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0xD0F0);
+
+extern "win64" fn BeginDeferWindowPos(n: i32) -> usize {
+    if n < 0 {
+        teb::set_last_error(87);
+        return 0;
+    }
+    let h = DEFER_NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed);
+    DEFER.lock().unwrap().push((h, Vec::with_capacity(n as usize)));
+    h
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn DeferWindowPos(h: usize, hwnd: usize, after: usize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> usize {
+    if !super::is_window(hwnd) {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return 0;
+    }
+    let mut d = DEFER.lock().unwrap();
+    let Some((_, list)) = d.iter_mut().find(|(k, _)| *k == h) else {
+        teb::set_last_error(1405); // ERROR_INVALID_DWP_HANDLE
+        return 0;
+    };
+    // Ein Fenster nur einmal je Liste: spätere Angaben ersetzen frühere
+    list.retain(|e| e.0 != hwnd);
+    list.push((hwnd, after, x, y, cx, cy, flags));
+    h
+}
+extern "win64" fn EndDeferWindowPos(h: usize) -> i32 {
+    let list = {
+        let mut d = DEFER.lock().unwrap();
+        let Some(i) = d.iter().position(|(k, _)| *k == h) else {
+            teb::set_last_error(1405); // ERROR_INVALID_DWP_HANDLE
+            return 0;
+        };
+        d.remove(i).1
+    };
+    let mut ok = 1;
+    for (hwnd, after, x, y, cx, cy, flags) in list {
+        if super::SetWindowPos(hwnd, after, x, y, cx, cy, flags) == 0 {
+            ok = 0;
+        }
+    }
+    ok
+}
+
+/// User Interface Privilege Isolation gibt es unter nocta-pe nicht: jede Nachricht kommt an.
+/// CHANGEFILTERSTRUCT.ExtStatus = MSGFLTINFO_NONE.
+unsafe extern "win64" fn ChangeWindowMessageFilterEx(hwnd: usize, _msg: u32, action: u32, p: *mut u32) -> i32 {
+    if !super::is_window(hwnd) || !(0..=2).contains(&action) {
+        teb::set_last_error(87);
+        return 0;
+    }
+    if !p.is_null() {
+        *p.add(1) = 0;
+    }
+    1
+}
+extern "win64" fn ChangeWindowMessageFilter(_msg: u32, flag: u32) -> i32 {
+    (flag == 1 || flag == 2) as i32
+}
+
+/// Ohne Bedienungshilfen-Schnittstelle (MSAA/UI Automation, KI-PE-024) gibt es keine Empfänger;
+/// die Meldung hat laut Doku keinen Rückgabewert.
+extern "win64" fn NotifyWinEvent(_event: u32, _hwnd: usize, _obj: i32, _child: i32) {}
+
+/// FlashWindowEx: Rückgabe wie dokumentiert (war das Fenster aktiv?). Das Aufblinken selbst
+/// zeigt die Nocta-Shell noch nicht an (KI-PE-024).
+unsafe extern "win64" fn FlashWindowEx(p: *const u8) -> i32 {
+    if p.is_null() {
+        return 0;
+    }
+    let hwnd = crate::wow::get_ptr(p.add(crate::wow::ptr_size()));
+    ui(|u| (u.active == hwnd && hwnd != 0) as i32)
+}
+extern "win64" fn FlashWindow(hwnd: usize, _invert: i32) -> i32 {
+    ui(|u| (u.active == hwnd && hwnd != 0) as i32)
+}
+
+static CURSOR_COUNT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+/// ShowCursor führt den Anzeigezähler wie Windows; das Ausblenden des Zeigers unter Wayland
+/// fehlt noch (KI-PE-024).
+extern "win64" fn ShowCursor(show: i32) -> i32 {
+    let d = if show != 0 { 1 } else { -1 };
+    CURSOR_COUNT.fetch_add(d, std::sync::atomic::Ordering::Relaxed) + d
+}
+
+fn wchar(c: u16) -> Option<char> {
+    char::from_u32(c as u32)
+}
+extern "win64" fn IsCharAlphaW(c: u16) -> i32 {
+    wchar(c).is_some_and(|c| c.is_alphabetic()) as i32
+}
+extern "win64" fn IsCharAlphaNumericW(c: u16) -> i32 {
+    wchar(c).is_some_and(|c| c.is_alphanumeric()) as i32
+}
+extern "win64" fn IsCharLowerW(c: u16) -> i32 {
+    wchar(c).is_some_and(|c| c.is_lowercase()) as i32
+}
+extern "win64" fn IsCharUpperW(c: u16) -> i32 {
+    wchar(c).is_some_and(|c| c.is_uppercase()) as i32
+}
+
 pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetAncestor,
+        BringWindowToTop,
+        LockWindowUpdate,
+        ChildWindowFromPointEx,
+        BeginDeferWindowPos,
+        DeferWindowPos,
+        EndDeferWindowPos,
+        ChangeWindowMessageFilterEx,
+        ChangeWindowMessageFilter,
+        NotifyWinEvent,
+        FlashWindowEx,
+        FlashWindow,
+        ShowCursor,
+        IsCharAlphaW,
+        IsCharAlphaNumericW,
+        IsCharLowerW,
+        IsCharUpperW,
         SetRect,
         SetRectEmpty,
         CopyRect,

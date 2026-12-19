@@ -3,11 +3,26 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
+- **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft keine
+  Authenticode-Signaturen und meldet TRUST_E_PROVIDER_UNKNOWN (einmalige Meldung auf stderr);
+  Programme, die nur signierte DLLs laden wollen, lehnen sie deshalb ab. Register-
+  ApplicationRestart meldet E_NOTIMPL, AssocQueryString HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
+- **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
+  registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
+  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
+- **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): GetDCEx ignoriert
+  DCX_INTERSECTRGN/DCX_EXCLUDERGN (keine Clip-Regionen); LockWindowUpdate unterdrückt das
+  Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
+  aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation); BringWindowToTop ändert
+  keine Reihenfolge (nocta-pe führt keine Z-Ordnung). CreateBitmap kann 4/8 Bit nicht (keine
+  Gerätepalette). Kein Tab-Steuerelement (SysTabControl32) – Notepad++ startet deshalb ohne
+  Registerkarten und Editorfläche.
 - **KI-PE-021** · Zwischenablage und Ordnerdialog (seit 2026-12-19): Nur Text geht über die
   Wayland-Auswahl zu anderen Programmen; andere Formate (Bilder, Dateilisten, eigene Formate)
   bleiben im Prozess. Wayland erlaubt Setzen und Lesen nur mit Tastaturfokus: ohne Fokus
   gesetzter Text wird beim nächsten Fokus angeboten, Lesen wartet bis zu 1 s auf den Fokus.
-  Keine Zwischenablage-Betrachter (SetClipboardViewer/AddClipboardFormatListener), keine
+  AddClipboardFormatListener meldet nur Änderungen über diese Zwischenablage, nicht Änderungen
+  der Wayland-Auswahl durch andere Programme; SetClipboardViewer fehlt; keine
   WM_RENDERALLFORMATS beim Beenden. SHBrowseForFolder zeigt statt eines Baums den aktuellen
   Ordner mit Unterordnern; BIF_BROWSEINCLUDEFILES (Dateien wählen) und eine Statuszeile fehlen.
 - **KI-PE-019** · Dateiabbildungen (seit 2026-12-19): Namen gelten nur im eigenen Prozess,

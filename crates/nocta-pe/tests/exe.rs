@@ -1881,3 +1881,30 @@ fn clipboard_and_folder_dialog() {
     assert!(line.ends_with("\\ziel anzeige=ziel"), "{seen3:?}");
     assert!(seen3.iter().any(|l| l.starts_with("wechsel=") && l.ends_with("\\ziel")), "{seen3:?}");
 }
+
+/// Was Notepad++ beim Start braucht: Unterklassen, Fokus ohne Doppelmeldung, DeferWindowPos,
+/// Zwischenablage-Listener, RegisterDragDrop, HMAC, CreateBitmap, Textmessung, Gebietsschemata
+#[test]
+fn notepadpp_parts() {
+    let Some(exe) = build("npp_parts", "npp_parts", &["-lcomctl32", "-lbcrypt", "-lole32", "-lshlwapi", "-lgdi32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "unterklassen=ok\n",
+        "fokus=ok\n",
+        "fenster=ok\n",
+        "zwischenablage=ok\n",
+        "ziehen=ok\n",
+        "hmac=ok\n",
+        "gdi=ok\n",
+        "gebietsschema=ok\n",
+        "dateien=ok\n",
+        "kernel=ok\n",
+        "shlwapi=ok\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
