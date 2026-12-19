@@ -82,8 +82,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   und exe mit Silent-Schalter (MSI, MSIX, ZIP, Portable, Burn werden mit Meldung abgelehnt);
   Abhängigkeiten aus Manifesten werden nicht aufgelöst; der Fortschritt der Installation selbst
   ist nicht messbar (nur Beginn und Ende). `--json` liefert das mit der Seite „Windows-Apps“
-  vereinbarte Format (apps/store/tests/fake-nocta-winget); die Seite gegen das echte Backend zu
-  prüfen steht noch aus. Programme werden bei `install` ohne Rückfrage ausgeführt – wie
+  vereinbarte Format (apps/store/tests/fake-nocta-winget); gegen das echte Backend geprüft
+  sind dort Suche, Details und „Nicht installierbar“ samt Grund; die Installation aus der
+  Oberfläche nur gegen das Fake-Backend (das Backend selbst installiert echt). Programme werden bei `install` ohne Rückfrage ausgeführt – wie
   `winget install`.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
