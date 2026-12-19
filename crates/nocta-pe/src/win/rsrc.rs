@@ -447,6 +447,17 @@ fn id_arg(id: &Id, wide: bool, keep: &mut Vec<Vec<u8>>) -> usize {
     }
 }
 
+/// Namen/Kennungen aller Ressourcen eines Typs in Dateireihenfolge (wie EnumResourceNames)
+pub(crate) fn names(module: usize, typ: &Id) -> Vec<Id> {
+    let base = module_base(module);
+    // SAFETY: das Image ist geladen; Offsets bleiben innerhalb von .rsrc
+    unsafe {
+        let Some((root, _)) = rsrc_dir(base) else { return Vec::new() };
+        let Some(dir) = subdir(root, root, typ) else { return Vec::new() };
+        dir_entries(root, dir).into_iter().map(|(id, _)| id).collect()
+    }
+}
+
 /// Gemeinsamer Ablauf; `level`: 0 Typen, 1 Namen (von `typ`), 2 Sprachen (von `typ`/`name`)
 unsafe fn enum_res(module: usize, typ: Option<Id>, name: Option<Id>, f: usize, lp: usize, wide: bool) -> i32 {
     let base = module_base(module);

@@ -349,6 +349,151 @@ extern "win64" fn CopyImage(h: usize, kind: u32, cx: i32, cy: i32, flags: u32) -
     r
 }
 
+// ---- ExtractIcon (shell32) -------------------------------------------------------------------
+
+/// Herkunft der Symbole einer Datei
+enum IconFile {
+    /// .exe/.dll: als Datendatei geladen, Gruppen (RT_GROUP_ICON) in Dateireihenfolge
+    Module(usize, Vec<super::rsrc::Id>),
+    /// .ico: ein Symbol mit mehreren Größen
+    Ico(Vec<u8>),
+}
+
+impl Drop for IconFile {
+    fn drop(&mut self) {
+        if let IconFile::Module(m, _) = self {
+            crate::modules::free(*m);
+        }
+    }
+}
+
+impl IconFile {
+    /// None = Datei fehlt oder ist weder PE noch .ico (ExtractIcon liefert dann 1)
+    fn open(path: &str) -> Option<IconFile> {
+        let host = super::paths::to_unix(path).ok()?;
+        let head = std::fs::read(&host).ok()?;
+        if head.len() >= 6 && head[..4] == [0, 0, 1, 0] {
+            return Some(IconFile::Ico(head));
+        }
+        if !head.starts_with(b"MZ") {
+            return None;
+        }
+        let m = crate::modules::load_datafile(path, None).ok()?;
+        Some(IconFile::Module(m, super::rsrc::names(m, &super::rsrc::Id::Num(14))))
+    }
+    fn count(&self) -> usize {
+        match self {
+            IconFile::Module(_, g) => g.len(),
+            IconFile::Ico(d) => (u16::from_le_bytes([d[4], d[5]]) > 0) as usize,
+        }
+    }
+    /// Symbol `index` (≥ 0: Position, < 0: Ressourcenkennung −index) in der Wunschgröße
+    fn icon(&self, index: i32, size: i32) -> Option<usize> {
+        match self {
+            IconFile::Ico(d) => {
+                if index != 0 {
+                    return None;
+                }
+                let n = u16::from_le_bytes([d[4], d[5]]) as usize;
+                // ICONDIRENTRY: 16 Byte, Breite/Höhe 0 = 256, Größe und Versatz der Bilddaten
+                let best = (0..n)
+                    .filter_map(|i| {
+                        let e = d.get(6 + 16 * i..22 + 16 * i)?;
+                        let w = if e[0] == 0 { 256 } else { e[0] as i32 };
+                        let bits = u16::from_le_bytes([e[6], e[7]]);
+                        let len = u32::from_le_bytes([e[8], e[9], e[10], e[11]]) as usize;
+                        let off = u32::from_le_bytes([e[12], e[13], e[14], e[15]]) as usize;
+                        Some(((w - size).abs(), std::cmp::Reverse(bits), off, len))
+                    })
+                    .min()?;
+                from_resource_bits(d.get(best.2..best.2 + best.3)?, true)
+            }
+            IconFile::Module(m, groups) => {
+                use super::rsrc::{find, Id};
+                let id = if index >= 0 {
+                    match groups.get(index as usize)? {
+                        Id::Num(k) => Id::Num(*k),
+                        Id::Name(s) => Id::Name(s.clone()),
+                    }
+                } else {
+                    Id::Num(u16::try_from(-(index as i64)).ok()?)
+                };
+                let (p, len) = find(*m, &Id::Num(14), &id, None)?;
+                // SAFETY: Ressourcendaten des geladenen Images
+                let dir = unsafe { std::slice::from_raw_parts(p as *const u8, len as usize) };
+                let rid = best_in_group(dir, size, size, true)?;
+                let (p, len) = find(*m, &Id::Num(3), &Id::Num(rid), None)?;
+                // SAFETY: wie oben
+                from_resource_bits(unsafe { std::slice::from_raw_parts(p as *const u8, len as usize) }, true)
+            }
+        }
+    }
+}
+
+/// ExtractIconW(hInst, Datei, Index): Index −1 = Anzahl; 1 = keine Symboldatei; 0 = kein Symbol
+unsafe extern "win64" fn ExtractIconW(_inst: usize, file: *const u16, index: u32) -> usize {
+    extract_icon(super::fs::str_w(file), index as i32)
+}
+unsafe extern "win64" fn ExtractIconA(_inst: usize, file: *const u8, index: u32) -> usize {
+    extract_icon(super::fs::str_a(file), index as i32)
+}
+fn extract_icon(file: Option<String>, index: i32) -> usize {
+    let Some(f) = file.as_deref().and_then(IconFile::open) else { return 1 };
+    if index == -1 {
+        return f.count();
+    }
+    f.icon(index, 32).unwrap_or(0)
+}
+
+/// ExtractIconExW(Datei, Index, groß[], klein[], Anzahl) → Zahl der gelieferten Symbole;
+/// Index −1 ohne Felder = Gesamtzahl. Groß = 32, klein = 16 Pixel (SM_CXICON/SM_CXSMICON).
+unsafe extern "win64" fn ExtractIconExW(file: *const u16, index: i32, large: *mut u8, small: *mut u8, n: u32) -> u32 {
+    extract_icon_ex(super::fs::str_w(file), index, large, small, n)
+}
+unsafe extern "win64" fn ExtractIconExA(file: *const u8, index: i32, large: *mut u8, small: *mut u8, n: u32) -> u32 {
+    extract_icon_ex(super::fs::str_a(file), index, large, small, n)
+}
+unsafe fn extract_icon_ex(file: Option<String>, index: i32, large: *mut u8, small: *mut u8, n: u32) -> u32 {
+    let Some(f) = file.as_deref().and_then(IconFile::open) else { return 0 };
+    if index == -1 && large.is_null() && small.is_null() {
+        return f.count() as u32;
+    }
+    let ps = wow::ptr_size();
+    let mut got = 0;
+    for k in 0..n as i32 {
+        // Negative Kennung: nur genau dieses eine Symbol
+        let i = if index < 0 {
+            if k > 0 {
+                break;
+            }
+            index
+        } else {
+            index + k
+        };
+        let (l, s) = (f.icon(i, 32), f.icon(i, 16));
+        if l.is_none() && s.is_none() {
+            break;
+        }
+        if !large.is_null() {
+            wow::put_ptr(large.add(k as usize * ps), l.unwrap_or(0));
+        }
+        if !small.is_null() {
+            wow::put_ptr(small.add(k as usize * ps), s.unwrap_or(0));
+        }
+        got += 1;
+    }
+    got
+}
+
+pub fn shell32_exports() -> super::ExportTable {
+    vec![
+        ("ExtractIconW", ExtractIconW as *const () as usize),
+        ("ExtractIconA", ExtractIconA as *const () as usize),
+        ("ExtractIconExW", ExtractIconExW as *const () as usize),
+        ("ExtractIconExA", ExtractIconExA as *const () as usize),
+    ]
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };

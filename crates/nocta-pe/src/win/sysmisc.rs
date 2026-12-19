@@ -453,6 +453,64 @@ extern "win64" fn SuspendThread(_h: usize) -> u32 {
 
 /// DLL-Suchreihenfolge: eingebaute DLLs sind immer „System“-DLLs, fremde DLLs sucht LoadLibrary
 /// ohnehin nur neben der EXE und im angegebenen Pfad – die Einschränkung ist damit erfüllt.
+/// SetDllDirectoryW(Pfad): NULL = Standard-Suchreihenfolge, "" = ohne aktuellen Ordner,
+/// sonst Ordner statt des aktuellen Ordners (nach dem Programmordner)
+unsafe extern "win64" fn SetDllDirectoryW(p: *const u16) -> Bool {
+    set_dll_dir(if p.is_null() { None } else { super::fs::str_w(p) })
+}
+unsafe extern "win64" fn SetDllDirectoryA(p: *const u8) -> Bool {
+    set_dll_dir(if p.is_null() { None } else { super::fs::str_a(p) })
+}
+fn set_dll_dir(p: Option<String>) -> Bool {
+    let v = match p {
+        None => None,
+        Some(s) if s.is_empty() => Some(None),
+        Some(s) => match super::paths::to_unix(&s) {
+            Ok(d) => Some(Some(d)),
+            Err(_) => {
+                teb::set_last_error(ERROR_INVALID_PARAMETER);
+                return FALSE;
+            }
+        },
+    };
+    *crate::modules::DLL_DIR.lock().unwrap() = v;
+    TRUE
+}
+/// GetDllDirectoryW(Länge, Puffer): Länge ohne Null, bzw. nötige Größe mit Null
+unsafe extern "win64" fn GetDllDirectoryW(len: u32, buf: *mut u16) -> u32 {
+    let d = crate::modules::DLL_DIR.lock().unwrap().clone().flatten();
+    let s: Vec<u16> = d.map(|d| super::paths::to_windows(&d)).unwrap_or_default().encode_utf16().collect();
+    if (len as usize) <= s.len() || buf.is_null() {
+        return s.len() as u32 + 1;
+    }
+    std::ptr::copy_nonoverlapping(s.as_ptr(), buf, s.len());
+    *buf.add(s.len()) = 0;
+    s.len() as u32
+}
+/// AddDllDirectory(Pfad) → Kennung (DLL_DIRECTORY_COOKIE); nocta-pe durchsucht diese Ordner bei
+/// jedem Laden (Windows nur mit LOAD_LIBRARY_SEARCH_USER_DIRS bzw. SetDefaultDllDirectories)
+unsafe extern "win64" fn AddDllDirectory(p: *const u16) -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x1000);
+    let Some(d) = super::fs::str_w(p).filter(|s| s.len() > 2 && s.as_bytes()[1] == b':').and_then(|s| super::paths::to_unix(&s).ok())
+    else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::modules::ADDED_DIRS.lock().unwrap().push((id, d));
+    id
+}
+extern "win64" fn RemoveDllDirectory(cookie: usize) -> Bool {
+    let mut v = crate::modules::ADDED_DIRS.lock().unwrap();
+    let n = v.len();
+    v.retain(|(id, _)| *id != cookie);
+    if v.len() == n {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    TRUE
+}
+
 extern "win64" fn SetDefaultDllDirectories(flags: u32) -> Bool {
     if flags == 0 {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -857,6 +915,11 @@ pub fn exports() -> super::ExportTable {
         VirtualQueryEx,
         SuspendThread,
         SetDefaultDllDirectories,
+        SetDllDirectoryW,
+        SetDllDirectoryA,
+        GetDllDirectoryW,
+        AddDllDirectory,
+        RemoveDllDirectory,
         SetSearchPathMode,
         SetProcessDEPPolicy,
         IsWow64Process,

@@ -20,6 +20,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinMerge 2.16.60.2 (über `nocta-winget install WinMerge.WinMerge`, Inno Setup 5.5.9 still)
+  installiert in der Wegwerf-Umgebung mit Code 0: 71 MB unter
+  `C:\Users\<Name>\AppData\Local\Programs\WinMerge` (WinMergeU.exe, Frhed, WinIMerge,
+  Merge7z, Plugins …); nur die Registrierung der Explorer-Erweiterung schlägt fehl (kein
+  regsvr32). Ursache des früheren Abbruchs „Cannot Import WIZARDNOICONS“: Codepage 1252 fehlte
+  (Delphi-Konstanten). WinMerge selbst startet noch nicht (GDI+ fehlt, KI-PE-029). Neues
+  Diagnosewerkzeug `NOCTA_PE_CALLTRACE=1` (jeder API-Aufruf aus 32-Bit-Code). Test
+  `winmerge_parts` (64 und 32 Bit).
 - Notepad++ öffnet und sucht: Strg+O öffnet den Datei-Dialog, `C:\lesen.txt` wird geladen;
   Strg+F öffnet den Suchen-Dialog (mit Schieberegler für die Transparenz), „suchwort“ + Enter
   markiert den Treffer in Zeile 2 (Bildschirmfotos, Wegwerf-Umgebung). Neu: Schieberegler

@@ -276,11 +276,23 @@ unsafe extern "win64" fn CharToOemA(src: *const u8, dst: *mut u8) -> Bool {
     TRUE
 }
 
+/// GetKeyboardType: 0 = Typ (4: erweiterte 101/102-Tasten-Tastatur, wie jede PC-Tastatur unter
+/// Linux/evdev), 1 = Untertyp (0, herstellerabhängig), 2 = Anzahl Funktionstasten (12)
+extern "win64" fn GetKeyboardType(which: i32) -> i32 {
+    match which {
+        0 => 4,
+        1 => 0,
+        2 => 12,
+        _ => 0,
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetKeyboardType,
         GetKeyboardLayout,
         GetKeyboardLayoutList,
         GetKeyboardLayoutNameW,

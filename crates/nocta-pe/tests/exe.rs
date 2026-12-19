@@ -1962,3 +1962,17 @@ fn notepadpp_parts() {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
+
+/// Inno-Setup-5-Installer und WinMerge-Start: Codepage 1252, IsBad*Ptr, ExtractIcon(Ex),
+/// DLL-Suchordner, GetKeyboardType, AppUserModelID, GetTextExtentPointW, Interlocked*
+#[test]
+fn winmerge_parts() {
+    let Some(exe) = build("winmerge_parts", "winmerge_parts", &["-lshell32", "-lgdi32", "-lole32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["codepage=ok\n", "zeiger=ok\n", "symbole=ok\n", "dllordner=ok\n", "sonstiges=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

@@ -434,6 +434,8 @@ struct Thunks {
     native: std::collections::BTreeMap<u32, usize>,
     /// nächste Sprungstelle sichert eax (siehe new_stub)
     save_eax: bool,
+    /// Index → „dll!Name“ für NOCTA_PE_CALLTRACE
+    names: std::collections::BTreeMap<u32, String>,
 }
 static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
     targets: Vec::new(),
@@ -442,7 +444,15 @@ static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
     cache: std::collections::BTreeMap::new(),
     native: std::collections::BTreeMap::new(),
     save_eax: false,
+    names: std::collections::BTreeMap::new(),
 });
+
+/// NOCTA_PE_CALLTRACE=1: jeden Aufruf einer eingebauten Funktion aus 32-Bit-Code mit
+/// Stapelargumenten und Rückgabe auf stderr (Fehlersuche bei Programmen ohne Meldung)
+fn calltrace() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
+}
 const STUB: usize = 24;
 
 fn new_stub(t: &mut Thunks, target: Target) -> u32 {
@@ -514,6 +524,8 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
     t.save_eax = name.starts_with("__CxxFrameHandler");
     let s = new_stub(&mut t, target);
     t.save_eax = false;
+    let idx = t.targets.len() as u32 - 1;
+    t.names.insert(idx, format!("{}!{name}", crate::win::normalize_dll(dll)));
     t.cache.insert((addr, stdcall), s);
     if native {
         t.native.insert(s, addr);
@@ -725,6 +737,13 @@ fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
             let mut xmm0 = 0u64;
             // SAFETY: win64-Funktion aus der Exporttabelle mit passender Argumentzahl
             let r = unsafe { call_win64(addr, v.as_ptr(), n, &mut xmm0) };
+            if calltrace() {
+                let name = THUNKS.lock().unwrap().names.get(&index).cloned().unwrap_or_else(|| format!("#{index}"));
+                let a: Vec<String> = v[..n].iter().map(|x| format!("{:#x}", *x as u32)).collect();
+                // SAFETY: Rücksprungadresse liegt direkt vor den Argumenten auf dem 32-Bit-Stapel
+                let ret_at = unsafe { (frame.add(FRAME_ARGS - 4) as *const u32).read_unaligned() };
+                eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}", a.join(", "), r as u32);
+            }
             let pop = if stdcall { s * 4 } else { 0 } as u64;
             match ret {
                 b'd' => Ret { val: xmm0, ctl: pop | 0x10000 },

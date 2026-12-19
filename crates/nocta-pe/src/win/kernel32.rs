@@ -102,6 +102,92 @@ unsafe fn sl_depth(h: *mut u8) -> *mut u16 {
 unsafe extern "win64" fn InitializeSListHead(h: *mut u8) {
     std::ptr::write_bytes(h, 0, 2 * crate::wow::ptr_size());
 }
+// ---- IsBad*Ptr: prüfen den Speicherzustand (Windows rät davon ab, alte Programme nutzen sie) ----
+
+/// Ist [p, p+len) vollständig belegt und mit `ok` (Schutzbits) zugänglich? Ohne PAGE_GUARD.
+fn range_ok(p: usize, len: usize, ok: &[u32]) -> bool {
+    if len == 0 {
+        return true;
+    }
+    if p == 0 {
+        return false;
+    }
+    let Some(end) = p.checked_add(len) else { return false };
+    let mut at = p;
+    while at < end {
+        let r = mem::query(at);
+        if r.state != mem::MEM_COMMIT || r.protect & 0x100 != 0 || !ok.contains(&(r.protect & 0xFF)) || r.size == 0 {
+            return false;
+        }
+        at = r.base + r.size;
+    }
+    true
+}
+const READABLE: &[u32] = &[0x02, 0x04, 0x08, 0x20, 0x40, 0x80];
+const WRITABLE: &[u32] = &[0x04, 0x08, 0x40, 0x80];
+const EXECUTABLE: &[u32] = &[0x10, 0x20, 0x40, 0x80];
+
+extern "win64" fn IsBadReadPtr(p: usize, len: usize) -> Bool {
+    (!range_ok(p, len, READABLE)) as Bool
+}
+extern "win64" fn IsBadWritePtr(p: usize, len: usize) -> Bool {
+    (!range_ok(p, len, WRITABLE)) as Bool
+}
+extern "win64" fn IsBadCodePtr(p: usize) -> Bool {
+    (!range_ok(p, 1, EXECUTABLE)) as Bool
+}
+/// Prüft bis zum Nullzeichen bzw. höchstens `max` Zeichen
+unsafe extern "win64" fn IsBadStringPtrA(p: *const u8, max: usize) -> Bool {
+    let mut k = 0;
+    while k < max {
+        if !range_ok(p as usize + k, 1, READABLE) {
+            return TRUE;
+        }
+        if *p.add(k) == 0 {
+            break;
+        }
+        k += 1;
+    }
+    FALSE
+}
+unsafe extern "win64" fn IsBadStringPtrW(p: *const u16, max: usize) -> Bool {
+    let mut k = 0;
+    while k < max {
+        if !range_ok(p as usize + 2 * k, 2, READABLE) {
+            return TRUE;
+        }
+        if *p.add(k) == 0 {
+            break;
+        }
+        k += 1;
+    }
+    FALSE
+}
+
+// Die x86-kernel32 exportiert die Interlocked-Grundfunktionen (x64: nur Compiler-Intrinsics).
+// LONG-Werte, sequentiell konsistent wie die lock-Befehle unter Windows.
+fn atomic<'a>(p: *mut i32) -> &'a std::sync::atomic::AtomicI32 {
+    // SAFETY: Aufrufer übergibt laut API eine gültige, 4-Byte-ausgerichtete LONG-Adresse
+    unsafe { std::sync::atomic::AtomicI32::from_ptr(p) }
+}
+extern "win64" fn InterlockedIncrement(p: *mut i32) -> i32 {
+    atomic(p).fetch_add(1, std::sync::atomic::Ordering::SeqCst).wrapping_add(1)
+}
+extern "win64" fn InterlockedDecrement(p: *mut i32) -> i32 {
+    atomic(p).fetch_sub(1, std::sync::atomic::Ordering::SeqCst).wrapping_sub(1)
+}
+extern "win64" fn InterlockedExchange(p: *mut i32, v: i32) -> i32 {
+    atomic(p).swap(v, std::sync::atomic::Ordering::SeqCst)
+}
+extern "win64" fn InterlockedExchangeAdd(p: *mut i32, v: i32) -> i32 {
+    atomic(p).fetch_add(v, std::sync::atomic::Ordering::SeqCst)
+}
+extern "win64" fn InterlockedCompareExchange(p: *mut i32, v: i32, cmp: i32) -> i32 {
+    match atomic(p).compare_exchange(cmp, v, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst) {
+        Ok(o) | Err(o) => o,
+    }
+}
+
 unsafe extern "win64" fn InterlockedPushEntrySList(h: *mut u8, e: *mut u8) -> usize {
     let _g = SLIST.lock().unwrap();
     let old = crate::wow::get_ptr(h);
@@ -456,6 +542,14 @@ unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32,
         return 0;
     }
     let p = p as usize;
+    if addr != 0 && p != mem::align_down(addr, mem::PAGE_SIZE) {
+        // Ältere Kernel kennen MAP_FIXED_NOREPLACE nicht und nehmen die Adresse nur als Hinweis.
+        // Windows liefert dann NULL – Speicherverwalter (z. B. FastMM) verlassen sich darauf.
+        // SAFETY: gerade eben selbst abgebildet
+        libc::munmap(p as *mut _, len);
+        teb::set_last_error(487); // ERROR_INVALID_ADDRESS
+        return 0;
+    }
     let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
     mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
     p
@@ -782,7 +876,32 @@ const CP_UTF8: u32 = 65001;
 const MB_ERR_INVALID_CHARS: u32 = 0x8;
 
 fn codepage_supported(cp: u32) -> bool {
-    matches!(cp, CP_ACP | CP_OEMCP | CP_UTF8 | 20127 /* US-ASCII */)
+    matches!(cp, CP_ACP | CP_OEMCP | CP_UTF8 | 20127 /* US-ASCII */) || sbcs_decode(cp).is_some()
+}
+
+/// Windows-1252 0x80…0x9F (übrige Bytes = Latin-1). Nicht belegte Stellen (81, 8D, 8F, 90, 9D)
+/// bildet Windows auf das gleichnamige Steuerzeichen ab.
+const CP1252_HIGH: [u16; 32] = [
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, //
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+];
+
+/// Einbyte-Codepages: Byte → UTF-16 (Programme mit Zeichenketten in Windows-1252, z. B. Delphi-
+/// AnsiString-Konstanten, die ihre Codepage mitbringen)
+fn sbcs_decode(cp: u32) -> Option<fn(u8) -> u16> {
+    match cp {
+        1252 => Some(|b| if (0x80..0xA0).contains(&b) { CP1252_HIGH[(b - 0x80) as usize] } else { b as u16 }),
+        28591 => Some(|b| b as u16),
+        _ => None,
+    }
+}
+
+fn sbcs_encode(cp: u32, u: u16) -> Option<u8> {
+    let dec = sbcs_decode(cp)?;
+    if u < 0x80 || (u < 0x100 && dec(u as u8) == u) {
+        return Some(u as u8);
+    }
+    (0x80..=0xFFu8).find(|&b| dec(b) == u)
 }
 
 extern "win64" fn GetACP() -> u32 {
@@ -818,6 +937,19 @@ unsafe extern "win64" fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8
     } else {
         std::slice::from_raw_parts(src, len as usize)
     };
+    if let Some(dec) = sbcs_decode(cp) {
+        if cap == 0 {
+            return bytes.len() as i32;
+        }
+        if bytes.len() > cap as usize {
+            teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        for (k, &b) in bytes.iter().enumerate() {
+            *dst.add(k) = dec(b);
+        }
+        return bytes.len() as i32;
+    }
     let text = match std::str::from_utf8(bytes) {
         Ok(s) => std::borrow::Cow::Borrowed(s),
         Err(_) if flags & MB_ERR_INVALID_CHARS != 0 => {
@@ -845,7 +977,7 @@ unsafe extern "win64" fn WideCharToMultiByte(
     len: i32,
     dst: *mut u8,
     cap: i32,
-    _default_char: *const u8,
+    default_char: *const u8,
     used_default: *mut Bool,
 ) -> i32 {
     if !codepage_supported(cp) || src.is_null() || cap < 0 {
@@ -854,6 +986,32 @@ unsafe extern "win64" fn WideCharToMultiByte(
     }
     let n = if len < 0 { super::wstr_len(src) + 1 } else { len as usize };
     let units = std::slice::from_raw_parts(src, n);
+    if sbcs_decode(cp).is_some() {
+        // Nicht darstellbare Zeichen → Ersatzzeichen (lpDefaultChar bzw. '?')
+        let fallback = if default_char.is_null() { b'?' } else { *default_char };
+        let mut used = false;
+        let out: Vec<u8> = units
+            .iter()
+            .map(|&u| {
+                sbcs_encode(cp, u).unwrap_or_else(|| {
+                    used = true;
+                    fallback
+                })
+            })
+            .collect();
+        if !used_default.is_null() {
+            *used_default = used as Bool;
+        }
+        if cap == 0 {
+            return out.len() as i32;
+        }
+        if out.len() > cap as usize {
+            teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        std::ptr::copy_nonoverlapping(out.as_ptr(), dst, out.len());
+        return out.len() as i32;
+    }
     let s = String::from_utf16_lossy(units);
     if !used_default.is_null() {
         *used_default = FALSE;
@@ -947,6 +1105,16 @@ pub fn exports() -> ExportTable {
         InterlockedPushEntrySList,
         InterlockedPopEntrySList,
         InterlockedFlushSList,
+        InterlockedIncrement,
+        IsBadReadPtr,
+        IsBadWritePtr,
+        IsBadCodePtr,
+        IsBadStringPtrA,
+        IsBadStringPtrW,
+        InterlockedDecrement,
+        InterlockedExchange,
+        InterlockedExchangeAdd,
+        InterlockedCompareExchange,
         QueryDepthSList,
         InterlockedPushListSListEx,
         TlsAlloc,

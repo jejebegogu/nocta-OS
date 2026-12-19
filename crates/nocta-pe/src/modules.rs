@@ -94,6 +94,11 @@ pub fn find_loaded(name: &str) -> Option<usize> {
     MODULES.lock().unwrap().iter().find(|m| m.name == key).map(|m| m.base)
 }
 
+/// SetDllDirectory: None = Standard; Some(None) = aktueller Ordner entfernt; Some(Some(d)) = d
+/// statt des aktuellen Ordners. AddDllDirectory: zusätzliche Ordner (Kennung, Pfad).
+pub static DLL_DIR: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
+pub static ADDED_DIRS: Mutex<Vec<(usize, PathBuf)>> = Mutex::new(Vec::new());
+
 fn search(name: &str, from: Option<&Path>) -> Option<PathBuf> {
     let has_path = name.contains(['\\', '/']);
     let mut file = name.to_string();
@@ -113,8 +118,15 @@ fn search(name: &str, from: Option<&Path>) -> Option<PathBuf> {
     if let Some(f) = from {
         dirs.push(f.to_path_buf());
     }
-    if let Ok(c) = std::env::current_dir() {
-        dirs.push(c);
+    dirs.extend(ADDED_DIRS.lock().unwrap().iter().map(|(_, d)| d.clone()));
+    match DLL_DIR.lock().unwrap().clone() {
+        None => {
+            if let Ok(c) = std::env::current_dir() {
+                dirs.push(c);
+            }
+        }
+        Some(Some(d)) => dirs.push(d),
+        Some(None) => {}
     }
     for sys in ["C:\\Windows\\System32", "C:\\Windows"] {
         if let Ok(p) = crate::win::paths::to_unix(sys) {

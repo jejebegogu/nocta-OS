@@ -558,6 +558,16 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Maus und Tastatur mit WM_HSCROLL/WM_VSCROLL und TB_*-Codes). **user32:** GetComboBoxInfo.
   **gdi32/msimg32:** GdiAlphaBlend und AlphaBlend (konstante Deckkraft und vormultipliziertes
   ARGB, gestreckt). Notepad++ öffnet damit den Suchen-Dialog und findet Text.
+- **Inno Setup 5 und WinMerge-Start (2026-12-19, Test `winmerge_parts` 64/32 Bit):**
+  **kernel32:** MultiByteToWideChar/WideCharToMultiByte für die Codepages 1252 (Windows Latin 1)
+  und 28591 (ISO 8859-1) mit Ersatzzeichen und lpUsedDefaultChar; IsBadReadPtr, IsBadWritePtr,
+  IsBadCodePtr, IsBadStringPtrA/W (über den Speicherzustand); SetDllDirectoryA/W,
+  GetDllDirectoryW, AddDllDirectory, RemoveDllDirectory; x86: InterlockedIncrement/-Decrement/
+  -Exchange/-ExchangeAdd/-CompareExchange. VirtualAlloc mit Wunschadresse liefert NULL, wenn der
+  Kernel eine andere Adresse vergibt. **user32:** GetKeyboardType. **gdi32:**
+  GetTextExtentPointA/W als eigene Funktionen (32-Bit-Signatur). **shell32:** ExtractIconA/W,
+  ExtractIconExA/W (.exe/.dll über RT_GROUP_ICON, .ico-Dateien), Set-/
+  GetCurrentProcessExplicitAppUserModelID.
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

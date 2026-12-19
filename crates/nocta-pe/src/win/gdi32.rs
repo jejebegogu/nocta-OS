@@ -2152,11 +2152,18 @@ pub fn exports() -> ExportTable {
     ];
     v.extend(region::exports());
     v.extend(shapes::exports());
-    let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32A").unwrap().1;
-    v.push(("GetTextExtentPointA", a));
-    let a = v.iter().find(|(n, _)| *n == "GetTextExtentPoint32W").unwrap().1;
-    v.push(("GetTextExtentPointW", a));
+    // Eigene Funktionen statt Alias: die 32-Bit-Signatur kommt über den Namen
+    v.push(("GetTextExtentPointA", GetTextExtentPointA as *const () as usize));
+    v.push(("GetTextExtentPointW", GetTextExtentPointW as *const () as usize));
     v
+}
+
+/// Ältere Namen von GetTextExtentPoint32A/W (gleiches Verhalten)
+unsafe extern "win64" fn GetTextExtentPointA(hdc: usize, s: *const u8, n: i32, size: *mut [i32; 2]) -> i32 {
+    GetTextExtentPoint32A(hdc, s, n, size)
+}
+unsafe extern "win64" fn GetTextExtentPointW(hdc: usize, s: *const u16, n: i32, size: *mut [i32; 2]) -> i32 {
+    GetTextExtentPoint32W(hdc, s, n, size)
 }
 
 /// user32-Funktionen, die in gdi32.rs umgesetzt sind (DCs, Text, Rechtecke)

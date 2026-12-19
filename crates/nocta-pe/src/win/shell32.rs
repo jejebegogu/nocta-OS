@@ -765,11 +765,38 @@ extern "win64" fn SHGetImageList(list: i32, _riid: usize, out: *mut usize) -> u3
     0x8000_4001 // E_NOTIMPL
 }
 
+/// AppUserModelID des Prozesses (Taskleisten-Gruppierung unter Windows); nur gespeichert
+static APP_ID: std::sync::Mutex<Option<Vec<u16>>> = std::sync::Mutex::new(None);
+
+unsafe extern "win64" fn SetCurrentProcessExplicitAppUserModelID(id: *const u16) -> u32 {
+    let Some(s) = str_w(id).filter(|s| !s.is_empty() && s.len() <= 128) else {
+        return 0x8007_0057; // E_INVALIDARG
+    };
+    *APP_ID.lock().unwrap() = Some(s.encode_utf16().chain([0]).collect());
+    0
+}
+/// Liefert eine mit CoTaskMemAlloc angelegte Kopie; ohne gesetzte Kennung E_FAIL
+unsafe extern "win64" fn GetCurrentProcessExplicitAppUserModelID(out: *mut u8) -> u32 {
+    if out.is_null() {
+        return 0x8000_4003; // E_POINTER
+    }
+    let Some(w) = APP_ID.lock().unwrap().clone() else {
+        crate::wow::put_ptr(out, 0);
+        return 0x8000_4005; // E_FAIL
+    };
+    let m = super::heap::malloc(w.len() * 2) as *mut u16;
+    std::ptr::copy_nonoverlapping(w.as_ptr(), m, w.len());
+    crate::wow::put_ptr(out, m as usize);
+    0
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        SetCurrentProcessExplicitAppUserModelID,
+        GetCurrentProcessExplicitAppUserModelID,
         SHGetKnownFolderPath,
         SHGetMalloc,
         SHGetFolderPathA,
