@@ -523,11 +523,28 @@ pub fn download(i: &Installer, dir: &Path) -> Result<PathBuf> {
 /// Gesamtgröße laut Server (Kopfzeilen der letzten Weiterleitung), falls bekannt
 pub fn remote_size(url: &str) -> Option<u64> {
     let out = Command::new("curl").args(["-sIL", "--proto", "=https", url]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_string()))
-        .filter_map(|v| v.parse().ok())
-        .last()
+    size_from_headers(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Liest Content-Length aus der letzten Antwort einer (umgeleiteten) HEAD-Kette.
+/// Nur eine 2xx-Antwort zählt; ein 403 vom Proxy liefert sonst die Länge seiner Fehlerseite.
+pub fn size_from_headers(headers: &str) -> Option<u64> {
+    let mut status_ok = false;
+    let mut size = None;
+    for l in headers.lines() {
+        let l = l.trim().to_ascii_lowercase();
+        if l.starts_with("http/") {
+            status_ok = l.split_whitespace().nth(1).is_some_and(|c| c.starts_with('2'));
+            size = None;
+        } else if let Some(v) = l.strip_prefix("content-length:") {
+            size = v.trim().parse().ok();
+        }
+    }
+    if status_ok {
+        size
+    } else {
+        None
+    }
 }
 
 /// Wie [`download`], meldet den Fortschritt (0..1) etwa alle 200 ms, wenn die Größe bekannt ist

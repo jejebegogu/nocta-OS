@@ -131,3 +131,14 @@ fn falsche_pruefsumme_wird_verworfen() {
     i.url = "http://example.invalid/x.exe".into();
     assert!(download(&i, &tmp).unwrap_err().contains("https"));
 }
+
+#[test]
+fn groesse_nur_bei_2xx() {
+    use nocta_winget::size_from_headers;
+    let ok = "HTTP/1.1 302 Found\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\ncontent-length: 10584112\r\n\r\n";
+    assert_eq!(size_from_headers(ok), Some(10584112));
+    let proxy = "HTTP/1.1 403 Forbidden\r\nContent-Length: 81\r\n\r\n";
+    assert_eq!(size_from_headers(proxy), None);
+    let spaet = "HTTP/1.1 301 Moved\r\nContent-Length: 5\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\n";
+    assert_eq!(size_from_headers(spaet), None);
+}
