@@ -598,6 +598,16 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   eigene Kopie, die beim Wiedereinfügen (auch TB_INSERTBUTTONA, wie MFC es tut) erkannt wird;
   Knöpfe mit I_IMAGENONE bekommen in TBSTYLE_LIST keinen Bildplatz; „&“ in Knopftexten ist
   Zugriffstasten-Präfix. Damit zeigt die WinMerge-Menüleiste ihre Einträge.
+- **WinMerge vergleicht Dateien (2026-12-19, Test `winmerge_start` Abschnitt „vergleich“, 64/32
+  Bit):** **shlwapi** (auch über shell32): StrSpnA/W, StrCSpnA/W, StrCSpnIA/W, StrPBrkA/W,
+  StrChrA/W, StrChrIA/W, StrRChrA/W, StrRChrIA/W, StrStrA/W, StrCmpW, StrCmpCA/W, StrCmpNA/W,
+  StrCmpNCA/W, StrCmpICA/W, StrCmpNICA/W, StrIsIntlEqualA/W, StrToIntA/W, StrToIntExA/W
+  (STIF_SUPPORT_HEX), StrTrimA/W, StrCpyW, StrCpyNW, StrCatW, StrCatBuffA/W, StrDupA/W,
+  PathCompactPathA/W (Pixelbreite mit der Schrift des DC). **oleaut32:** SystemTimeToVariantTime,
+  VariantTimeToSystemTime (auch Ordinalzahlen 184/185). **ole32:** CoLockObjectExternal.
+  **shell32:** SHAddToRecentDocs (→ `recently-used.xbel` des Linux-Desktops, KI-PE-034).
+  **user32:** Fenster dürfen 0×0 Pixel Clientfläche haben (MFC CSplitterWnd rechnet sonst ohne
+  Spalten-/Zeilentabelle).
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

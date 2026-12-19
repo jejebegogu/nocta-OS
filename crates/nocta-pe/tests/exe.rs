@@ -1994,6 +1994,7 @@ fn winmerge_start() {
         "zeichenbreite=ok\n",
         "profil=ok\n",
         "sonstiges=ok\n",
+        "vergleich=ok\n",
         "fertig\n",
     ] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");

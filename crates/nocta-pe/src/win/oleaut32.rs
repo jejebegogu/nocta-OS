@@ -753,11 +753,55 @@ unsafe extern "win64" fn LoadRegTypeLib(_guid: *const u8, major: u16, minor: u16
     TYPE_E_CANTLOADLIBRARY
 }
 
+// ---- Datum als VARIANT-Zeit (DATE: Tage seit 1899-12-30, Bruchteil = Tageszeit) ------------
+
+/// SystemTimeToVariantTime: Millisekunden werden wie unter Windows ignoriert; Jahre 100–9999
+unsafe extern "win64" fn SystemTimeToVariantTime(st: *const u16, out: *mut f64) -> i32 {
+    if st.is_null() || out.is_null() {
+        return 0;
+    }
+    let f = |i: usize| st.add(i).read_unaligned() as u32;
+    let (y, m, d, h, mi, s) = (f(0), f(1), f(3), f(4), f(5), f(6));
+    if !(100..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 59 {
+        return 0;
+    }
+    let days = (super::nls::days_from_civil(y as i64, m, d) - super::nls::days_from_civil(1899, 12, 30)) as f64;
+    let frac = (h * 3600 + mi * 60 + s) as f64 / 86400.0;
+    // Vor 1899-12-30 zählt der Bruchteil weiterhin vorwärts in den Tag: -1,25 = 29.12.1899 06:00
+    out.write_unaligned(if days < 0.0 { days - frac } else { days + frac });
+    1
+}
+/// VariantTimeToSystemTime: auf die Sekunde gerundet, Wochentag wird berechnet
+unsafe extern "win64" fn VariantTimeToSystemTime(v: f64, st: *mut u16) -> i32 {
+    if st.is_null() || !v.is_finite() || !(-657_434.0..=2_958_466.0).contains(&v) {
+        return 0;
+    }
+    let day = v.trunc();
+    let mut secs = ((v - day).abs() * 86400.0).round() as i64;
+    let mut dn = day as i64;
+    if secs >= 86400 {
+        secs -= 86400;
+        dn += if v < 0.0 { -1 } else { 1 };
+    }
+    let unix_days = dn + super::nls::days_from_civil(1899, 12, 30);
+    let (y, m, d) = super::nls::civil_from_days(unix_days);
+    let dow = (unix_days + 4).rem_euclid(7); // 1970-01-01 war ein Donnerstag
+    for (i, x) in [y as u16, m as u16, dow as u16, d as u16, (secs / 3600) as u16, (secs / 60 % 60) as u16, (secs % 60) as u16, 0]
+        .into_iter()
+        .enumerate()
+    {
+        st.add(i).write_unaligned(x);
+    }
+    1
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        SystemTimeToVariantTime,
+        VariantTimeToSystemTime,
         LoadTypeLib,
         LoadTypeLibEx,
         LoadRegTypeLib,

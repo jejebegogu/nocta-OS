@@ -861,7 +861,7 @@ extern "win64" fn SetThreadUILanguage(l: u16) -> u16 {
 const FT_UNIX_EPOCH: i64 = 11_644_473_600; // Sekunden von 1601 bis 1970
 
 /// Tage seit 1970-01-01 → (Jahr, Monat, Tag) (H. Hinnant, civil_from_days)
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub(super) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -873,7 +873,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + (m <= 2) as i64, m, d)
 }
 /// (Jahr, Monat, Tag) → Tage seit 1970-01-01 (H. Hinnant, days_from_civil)
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+pub(super) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

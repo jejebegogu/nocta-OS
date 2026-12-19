@@ -237,6 +237,49 @@ int main(void) {
     CoUninitialize();
     printf("sonstiges=ok\n");
 
+    /* Dateivergleich in WinMerge: shlwapi-Zeichenketten, PathCompactPath, VARIANT-Datum,
+     * Fenster mit 0×0 Clientfläche (MFC CSplitterWnd), CoLockObjectExternal */
+    PRUEFE(StrSpnW(L"  \tx", L" \t") == 3 && StrSpnA("abc", "xyz") == 0);
+    PRUEFE(StrCSpnW(L"abc;d", L";,") == 3 && StrCSpnIA("abcD", "d") == 3 && StrCSpnA("abc", "") == 3);
+    const WCHAR *wsx = L"a\\b\\c";
+    PRUEFE(StrPBrkW(wsx, L"\\") == wsx + 1 && StrPBrkA("abc", "xy") == NULL);
+    PRUEFE(StrChrW(wsx, L'\\') == wsx + 1 && StrRChrW(wsx, NULL, L'\\') == wsx + 3 && StrChrIA("ABC", 'b') != NULL);
+    PRUEFE(StrStrW(L"hallo welt", L"welt") != NULL && StrStrA("hallo", "Hallo") == NULL);
+    PRUEFE(StrCmpNW(L"abcd", L"abxx", 2) == 0 && StrCmpW(L"a", L"b") < 0 && StrCmpNICA("ABx", "aby", 2) == 0);
+    PRUEFE(StrIsIntlEqualW(FALSE, L"ABC", L"abd", 2) && !StrIsIntlEqualW(TRUE, L"ABC", L"abc", 2));
+    int iv = 0;
+    PRUEFE(StrToIntExW(L"  0x1F", STIF_SUPPORT_HEX, &iv) && iv == 31 && StrToIntW(L"-42abc") == -42 && !StrToIntExA("x", 0, &iv));
+    WCHAR tb[32];
+    wcscpy(tb, L"  mitte  ");
+    PRUEFE(StrTrimW(tb, L" ") && wcscmp(tb, L"mitte") == 0);
+    wcscpy(tb, L"ab");
+    PRUEFE(StrCatBuffW(tb, L"cdefgh", 5) == tb && wcscmp(tb, L"abcd") == 0);
+    WCHAR *dupl = StrDupW(L"kopie");
+    PRUEFE(dupl && wcscmp(dupl, L"kopie") == 0);
+    LocalFree(dupl);
+    HDC cdc = CreateCompatibleDC(NULL);
+    WCHAR lang[MAX_PATH] = L"C:\\Ordner\\Unterordner\\noch einer\\datei.txt";
+    WCHAR kurz[MAX_PATH] = L"C:\\a.txt";
+    PRUEFE(PathCompactPathW(cdc, kurz, 500) && wcscmp(kurz, L"C:\\a.txt") == 0);
+    PRUEFE(PathCompactPathW(cdc, lang, 120) && wcsstr(lang, L"...") && wcsstr(lang, L"datei.txt"));
+    DeleteDC(cdc);
+    SYSTEMTIME st0 = {2026, 12, 0, 19, 18, 30, 15, 999}, st1 = {0};
+    double vt = 0;
+    PRUEFE(SystemTimeToVariantTime(&st0, &vt) && vt > 46375.77 && vt < 46375.78);
+    PRUEFE(VariantTimeToSystemTime(vt, &st1) && st1.wYear == 2026 && st1.wMonth == 12 && st1.wDay == 19 &&
+           st1.wHour == 18 && st1.wMinute == 30 && st1.wSecond == 15 && st1.wDayOfWeek == 6);
+    PRUEFE(VariantTimeToSystemTime(-1.25, &st1) && st1.wYear == 1899 && st1.wDay == 29 && st1.wHour == 6);
+    HWND nullf = CreateWindowExW(0, L"MdiRahmen", L"null", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, NULL, NULL, hi, NULL);
+    HWND nullk = CreateWindowExW(0, L"STATIC", NULL, WS_CHILD, 0, 0, 0, 0, nullf, NULL, hi, NULL);
+    RECT nr = {1, 1, 1, 1};
+    PRUEFE(nullk && GetClientRect(nullk, &nr) && nr.right == 0 && nr.bottom == 0);
+    DestroyWindow(nullf);
+    IStream *lk = SHCreateMemStream(NULL, 0);
+    PRUEFE(CoLockObjectExternal((IUnknown *)lk, TRUE, TRUE) == S_OK && IStream_AddRef(lk) == 3);
+    PRUEFE(CoLockObjectExternal((IUnknown *)lk, FALSE, TRUE) == S_OK && IStream_Release(lk) == 1);
+    IStream_Release(lk);
+    printf("vergleich=ok\n");
+
     printf(fehler ? "FEHLGESCHLAGEN\n" : "fertig\n");
     return fehler;
 }

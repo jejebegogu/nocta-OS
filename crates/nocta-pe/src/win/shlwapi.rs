@@ -365,6 +365,290 @@ unsafe extern "win64" fn StrStrIA(h: *const u8, n: *const u8) -> *const u8 {
     str_str_i(h, n)
 }
 
+// ---- Zeichenketten (StrSpn, StrChr, StrCmp, StrToInt, StrTrim …) ---------------------------
+
+unsafe fn in_set<T: Unit>(set: &[T], x: T, ci: bool) -> bool {
+    if ci {
+        let f = fold(x.into());
+        set.iter().any(|&s| fold(s.into()) == f)
+    } else {
+        set.contains(&x)
+    }
+}
+/// Länge des Anfangsstücks, dessen Zeichen in `set` liegen (`inside`) bzw. nicht liegen
+unsafe fn span<T: Unit>(s: *const T, set: *const T, inside: bool, ci: bool) -> i32 {
+    if s.is_null() {
+        return 0;
+    }
+    let set = read(set);
+    let v = read(s);
+    v.iter().take_while(|&&x| in_set(&set, x, ci) == inside).count() as i32
+}
+unsafe extern "win64" fn StrSpnW(s: *const u16, set: *const u16) -> i32 {
+    span(s, set, true, false)
+}
+unsafe extern "win64" fn StrSpnA(s: *const u8, set: *const u8) -> i32 {
+    span(s, set, true, false)
+}
+unsafe extern "win64" fn StrCSpnW(s: *const u16, set: *const u16) -> i32 {
+    span(s, set, false, false)
+}
+unsafe extern "win64" fn StrCSpnA(s: *const u8, set: *const u8) -> i32 {
+    span(s, set, false, false)
+}
+unsafe extern "win64" fn StrCSpnIW(s: *const u16, set: *const u16) -> i32 {
+    span(s, set, false, true)
+}
+unsafe extern "win64" fn StrCSpnIA(s: *const u8, set: *const u8) -> i32 {
+    span(s, set, false, true)
+}
+unsafe fn pbrk<T: Unit>(s: *const T, set: *const T) -> *const T {
+    let n = span(s, set, false, false) as usize;
+    if s.is_null() || *s.add(n) == c(0) {
+        std::ptr::null()
+    } else {
+        s.add(n)
+    }
+}
+unsafe extern "win64" fn StrPBrkW(s: *const u16, set: *const u16) -> *const u16 {
+    pbrk(s, set)
+}
+unsafe extern "win64" fn StrPBrkA(s: *const u8, set: *const u8) -> *const u8 {
+    pbrk(s, set)
+}
+/// Erstes (oder mit `rev` letztes) Vorkommen von `ch` in [s, end) bzw. bis zum Nullzeichen
+unsafe fn chr<T: Unit>(s: *const T, end: *const T, ch: u32, ci: bool, rev: bool) -> *const T {
+    if s.is_null() {
+        return std::ptr::null();
+    }
+    let n = if end.is_null() { len(s) } else { (end.offset_from(s).max(0) as usize).min(len(s)) };
+    let hit = |i: &usize| {
+        let x: u32 = (*s.add(*i)).into();
+        if ci {
+            fold(x) == fold(ch)
+        } else {
+            x == ch
+        }
+    };
+    let pos = if rev { (0..n).rev().find(hit) } else { (0..n).find(hit) };
+    pos.map_or(std::ptr::null(), |i| s.add(i))
+}
+unsafe extern "win64" fn StrChrW(s: *const u16, ch: u32) -> *const u16 {
+    chr(s, std::ptr::null(), ch & 0xFFFF, false, false)
+}
+unsafe extern "win64" fn StrChrA(s: *const u8, ch: u32) -> *const u8 {
+    chr(s, std::ptr::null(), ch & 0xFF, false, false)
+}
+unsafe extern "win64" fn StrChrIW(s: *const u16, ch: u32) -> *const u16 {
+    chr(s, std::ptr::null(), ch & 0xFFFF, true, false)
+}
+unsafe extern "win64" fn StrChrIA(s: *const u8, ch: u32) -> *const u8 {
+    chr(s, std::ptr::null(), ch & 0xFF, true, false)
+}
+unsafe extern "win64" fn StrRChrW(s: *const u16, end: *const u16, ch: u32) -> *const u16 {
+    chr(s, end, ch & 0xFFFF, false, true)
+}
+unsafe extern "win64" fn StrRChrA(s: *const u8, end: *const u8, ch: u32) -> *const u8 {
+    chr(s, end, ch & 0xFF, false, true)
+}
+unsafe extern "win64" fn StrRChrIW(s: *const u16, end: *const u16, ch: u32) -> *const u16 {
+    chr(s, end, ch & 0xFFFF, true, true)
+}
+unsafe extern "win64" fn StrRChrIA(s: *const u8, end: *const u8, ch: u32) -> *const u8 {
+    chr(s, end, ch & 0xFF, true, true)
+}
+unsafe fn str_str<T: Unit>(h: *const T, n: *const T) -> *const T {
+    if h.is_null() || n.is_null() {
+        return std::ptr::null();
+    }
+    let (hs, ns) = (read(h), read(n));
+    if ns.is_empty() {
+        return h;
+    }
+    hs.windows(ns.len()).position(|w| w == ns.as_slice()).map_or(std::ptr::null(), |i| h.add(i))
+}
+unsafe extern "win64" fn StrStrW(h: *const u16, n: *const u16) -> *const u16 {
+    str_str(h, n)
+}
+unsafe extern "win64" fn StrStrA(h: *const u8, n: *const u8) -> *const u8 {
+    str_str(h, n)
+}
+/// Vergleich nach Codeeinheiten (StrCmpC, ordinal); Windows' StrCmp/StrCmpN vergleichen
+/// sprachabhängig, für ASCII stimmt die Reihenfolge überein
+unsafe fn cmp<T: Unit>(a: *const T, b: *const T, n: usize) -> i32 {
+    for i in 0..n {
+        let (x, y): (u32, u32) = ((*a.add(i)).into(), (*b.add(i)).into());
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            return 0;
+        }
+    }
+    0
+}
+unsafe extern "win64" fn StrCmpW(a: *const u16, b: *const u16) -> i32 {
+    cmp(a, b, usize::MAX)
+}
+unsafe extern "win64" fn StrCmpCW(a: *const u16, b: *const u16) -> i32 {
+    cmp(a, b, usize::MAX)
+}
+unsafe extern "win64" fn StrCmpCA(a: *const u8, b: *const u8) -> i32 {
+    cmp(a, b, usize::MAX)
+}
+unsafe extern "win64" fn StrCmpNW(a: *const u16, b: *const u16, n: i32) -> i32 {
+    cmp(a, b, n.max(0) as usize)
+}
+unsafe extern "win64" fn StrCmpNA(a: *const u8, b: *const u8, n: i32) -> i32 {
+    cmp(a, b, n.max(0) as usize)
+}
+unsafe extern "win64" fn StrCmpICW(a: *const u16, b: *const u16) -> i32 {
+    cmp_i(a, b, usize::MAX)
+}
+unsafe extern "win64" fn StrCmpICA(a: *const u8, b: *const u8) -> i32 {
+    cmp_i(a, b, usize::MAX)
+}
+/// StrIsIntlEqual: die ersten n Zeichen gleich (mit/ohne Groß-/Kleinschreibung)
+unsafe fn intl_equal<T: Unit>(case: Bool, a: *const T, b: *const T, n: i32) -> Bool {
+    let n = n.max(0) as usize;
+    (if case != 0 { cmp(a, b, n) } else { cmp_i(a, b, n) } == 0) as Bool
+}
+unsafe extern "win64" fn StrIsIntlEqualW(case: Bool, a: *const u16, b: *const u16, n: i32) -> Bool {
+    intl_equal(case, a, b, n)
+}
+unsafe extern "win64" fn StrIsIntlEqualA(case: Bool, a: *const u8, b: *const u8, n: i32) -> Bool {
+    intl_equal(case, a, b, n)
+}
+unsafe extern "win64" fn StrCmpNCW(a: *const u16, b: *const u16, n: i32) -> i32 {
+    cmp(a, b, n.max(0) as usize)
+}
+unsafe extern "win64" fn StrCmpNCA(a: *const u8, b: *const u8, n: i32) -> i32 {
+    cmp(a, b, n.max(0) as usize)
+}
+unsafe extern "win64" fn StrCmpNICW(a: *const u16, b: *const u16, n: i32) -> i32 {
+    cmp_i(a, b, n.max(0) as usize)
+}
+unsafe extern "win64" fn StrCmpNICA(a: *const u8, b: *const u8, n: i32) -> i32 {
+    cmp_i(a, b, n.max(0) as usize)
+}
+/// StrToIntEx: Dezimal mit Vorzeichen, mit STIF_SUPPORT_HEX (1) auch „0x…“; führende Leerzeichen
+/// werden übersprungen. Rückgabe: ob am Anfang eine Zahl stand
+unsafe fn to_int<T: Unit>(s: *const T, flags: u32) -> Option<i64> {
+    let v: Vec<u32> = read(s).into_iter().map(Into::into).collect();
+    let mut i = v.iter().take_while(|&&x| x == 0x20 || x == 0x09).count();
+    let neg = v.get(i) == Some(&('-' as u32));
+    if neg || v.get(i) == Some(&('+' as u32)) {
+        i += 1;
+    }
+    let hex = flags & 1 != 0 && v.get(i) == Some(&('0' as u32)) && matches!(v.get(i + 1), Some(&0x78) | Some(&0x58));
+    let (radix, start) = if hex { (16, i + 2) } else { (10, i) };
+    let mut val: i64 = 0;
+    let mut any = false;
+    for &x in &v[start.min(v.len())..] {
+        let Some(d) = char::from_u32(x).and_then(|ch| ch.to_digit(radix)) else { break };
+        val = val.wrapping_mul(radix as i64).wrapping_add(d as i64);
+        any = true;
+    }
+    any.then_some(if neg { -val } else { val })
+}
+unsafe extern "win64" fn StrToIntW(s: *const u16) -> i32 {
+    to_int(s, 0).unwrap_or(0) as i32
+}
+unsafe extern "win64" fn StrToIntA(s: *const u8) -> i32 {
+    to_int(s, 0).unwrap_or(0) as i32
+}
+unsafe extern "win64" fn StrToIntExW(s: *const u16, flags: u32, out: *mut i32) -> Bool {
+    let r = to_int(s, flags);
+    if !out.is_null() {
+        out.write_unaligned(r.unwrap_or(0) as i32);
+    }
+    r.is_some() as Bool
+}
+unsafe extern "win64" fn StrToIntExA(s: *const u8, flags: u32, out: *mut i32) -> Bool {
+    let r = to_int(s, flags);
+    if !out.is_null() {
+        out.write_unaligned(r.unwrap_or(0) as i32);
+    }
+    r.is_some() as Bool
+}
+/// StrTrim: Zeichen aus `set` vorn und hinten entfernen (am Ort); TRUE, wenn etwas entfernt wurde
+unsafe fn trim<T: Unit>(s: *mut T, set: *const T) -> Bool {
+    if s.is_null() {
+        return 0;
+    }
+    let set = read(set);
+    let v = read(s as *const T);
+    let a = v.iter().take_while(|&&x| set.contains(&x)).count();
+    let b = v.len() - v[a..].iter().rev().take_while(|&&x| set.contains(&x)).count();
+    if a == 0 && b == v.len() {
+        return 0;
+    }
+    std::ptr::copy(s.add(a), s, b - a);
+    *s.add(b - a) = c(0);
+    1
+}
+unsafe extern "win64" fn StrTrimW(s: *mut u16, set: *const u16) -> Bool {
+    trim(s, set)
+}
+unsafe extern "win64" fn StrTrimA(s: *mut u8, set: *const u8) -> Bool {
+    trim(s, set)
+}
+/// StrCpyN/StrCatBuff: höchstens n-1 Zeichen, immer mit Nullzeichen
+unsafe fn copy_n<T: Unit>(dst: *mut T, src: *const T, n: i32) -> *mut T {
+    if dst.is_null() || n <= 0 {
+        return dst;
+    }
+    let v = read(src);
+    let k = v.len().min(n as usize - 1);
+    std::ptr::copy_nonoverlapping(v.as_ptr(), dst, k);
+    *dst.add(k) = c(0);
+    dst
+}
+unsafe extern "win64" fn StrCpyW(dst: *mut u16, src: *const u16) -> *mut u16 {
+    copy_n(dst, src, i32::MAX)
+}
+unsafe extern "win64" fn StrCpyNW(dst: *mut u16, src: *const u16, n: i32) -> *mut u16 {
+    copy_n(dst, src, n)
+}
+unsafe extern "win64" fn StrCatW(dst: *mut u16, src: *const u16) -> *mut u16 {
+    if !dst.is_null() {
+        copy_n(dst.add(len(dst as *const u16)), src, i32::MAX);
+    }
+    dst
+}
+unsafe fn cat_buff<T: Unit>(dst: *mut T, src: *const T, size: i32) -> *mut T {
+    if dst.is_null() {
+        return dst;
+    }
+    let l = len(dst as *const T) as i32;
+    if l < size {
+        copy_n(dst.add(l as usize), src, size - l);
+    }
+    dst
+}
+unsafe extern "win64" fn StrCatBuffW(dst: *mut u16, src: *const u16, size: i32) -> *mut u16 {
+    cat_buff(dst, src, size)
+}
+unsafe extern "win64" fn StrCatBuffA(dst: *mut u8, src: *const u8, size: i32) -> *mut u8 {
+    cat_buff(dst, src, size)
+}
+/// StrDup: Kopie mit LocalAlloc (freigeben mit LocalFree)
+unsafe fn dup<T: Unit>(s: *const T) -> *mut T {
+    let v = read(s);
+    let p = super::sysinfo::LocalAlloc(0, (v.len() + 1) * std::mem::size_of::<T>()) as *mut T;
+    if !p.is_null() {
+        std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
+        *p.add(v.len()) = c(0);
+    }
+    p
+}
+unsafe extern "win64" fn StrDupW(s: *const u16) -> *mut u16 {
+    dup(s)
+}
+unsafe extern "win64" fn StrDupA(s: *const u8) -> *mut u8 {
+    dup(s)
+}
+
 /// Autovervollständigung in Textfeldern gibt es nicht: E_NOTIMPL (Programme laufen ohne weiter)
 extern "win64" fn SHAutoComplete(_hwnd: usize, _flags: u32) -> u32 {
     E_NOTIMPL
@@ -490,6 +774,42 @@ unsafe extern "win64" fn PathCompactPathExW(out: *mut u16, src: *const u16, max:
     }
     put_wz(out, &compact(&wstring(src), max as usize));
     TRUE
+}
+
+/// PathCompactPath: Pfad am Ort so kürzen („…\\Name“), dass er mit der Schrift von `hdc` in
+/// `dx` Pixel passt; TRUE, wenn er passt
+fn compact_px(hdc: usize, s: &str, dx: u32) -> (String, bool) {
+    let fits = |t: &str| super::gdi32::api::text_size(hdc, t).0 <= dx as i32;
+    if fits(s) {
+        return (s.to_string(), true);
+    }
+    let n = s.chars().count();
+    for room in (2..=n).rev() {
+        let c = compact(s, room);
+        if fits(&c) {
+            return (c, true);
+        }
+    }
+    (compact(s, 4), false)
+}
+unsafe extern "win64" fn PathCompactPathW(hdc: usize, path: *mut u16, dx: u32) -> Bool {
+    if path.is_null() {
+        return FALSE;
+    }
+    let (c, ok) = compact_px(hdc, &wstring(path), dx);
+    put_wz(path, &c);
+    ok as Bool
+}
+unsafe extern "win64" fn PathCompactPathA(hdc: usize, path: *mut u8, dx: u32) -> Bool {
+    if path.is_null() {
+        return FALSE;
+    }
+    let s = String::from_utf8_lossy(&read(path as *const u8)).into_owned();
+    let (c, ok) = compact_px(hdc, &s, dx);
+    let b: Vec<u8> = c.bytes().collect();
+    std::ptr::copy_nonoverlapping(b.as_ptr(), path, b.len());
+    *path.add(b.len()) = 0;
+    ok as Bool
 }
 
 /// file:-Adresse → Pfad (%XX dekodiert als UTF-8)
@@ -667,6 +987,50 @@ pub fn exports() -> super::ExportTable {
         StrCmpNIA,
         StrStrIW,
         StrStrIA,
+        StrSpnW,
+        StrSpnA,
+        StrCSpnW,
+        StrCSpnA,
+        StrCSpnIW,
+        StrCSpnIA,
+        StrPBrkW,
+        StrPBrkA,
+        StrChrW,
+        StrChrA,
+        StrChrIW,
+        StrChrIA,
+        StrRChrW,
+        StrRChrA,
+        StrRChrIW,
+        StrRChrIA,
+        StrStrW,
+        StrStrA,
+        StrCmpW,
+        StrCmpCW,
+        StrCmpCA,
+        StrCmpNW,
+        StrCmpNA,
+        StrCmpICW,
+        StrCmpICA,
+        StrToIntW,
+        StrToIntA,
+        StrToIntExW,
+        StrToIntExA,
+        StrTrimW,
+        StrTrimA,
+        StrCpyW,
+        StrCpyNW,
+        StrCatW,
+        StrCatBuffW,
+        StrCatBuffA,
+        StrDupW,
+        StrDupA,
+        StrIsIntlEqualW,
+        StrIsIntlEqualA,
+        StrCmpNCW,
+        StrCmpNCA,
+        StrCmpNICW,
+        StrCmpNICA,
         SHAutoComplete,
         PathIsNetworkPathW,
         PathIsNetworkPathA,
@@ -677,6 +1041,8 @@ pub fn exports() -> super::ExportTable {
         PathCanonicalizeW,
         PathCanonicalizeA,
         PathCompactPathExW,
+        PathCompactPathW,
+        PathCompactPathA,
         PathCreateFromUrlW,
         AssocQueryStringW,
         ColorRGBToHLS,

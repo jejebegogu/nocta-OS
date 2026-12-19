@@ -790,11 +790,117 @@ unsafe extern "win64" fn GetCurrentProcessExplicitAppUserModelID(out: *mut u8) -
     0
 }
 
+// ---- Zuletzt verwendete Dokumente ---------------------------------------------------------------
+
+/// SHAddToRecentDocs: Pfade (SHARD_PATHA 2, SHARD_PATHW 3) landen in der Liste zuletzt benutzter
+/// Dateien des Linux-Desktops (`$XDG_DATA_HOME/recently-used.xbel`, freedesktop „Desktop Bookmark
+/// Spec“), wo auch Dateiauswahl und Starter sie finden. NULL leert nur die Einträge, die nocta-pe
+/// selbst angelegt hat. SHARD_PIDL und die AppID-Varianten werden gemeldet und ignoriert.
+unsafe extern "win64" fn SHAddToRecentDocs(flags: u32, pv: usize) {
+    let path = match flags {
+        _ if pv == 0 => None,
+        2 => super::fs::str_a(pv as *const u8),
+        3 => str_w(pv as *const u16),
+        _ => {
+            eprintln!("nocta-pe: SHAddToRecentDocs: Art {flags} wird nicht unterstützt (nur Pfade)");
+            return;
+        }
+    };
+    let host = match &path {
+        Some(p) => match unix(&full_path(p)) {
+            Some(h) => Some(h),
+            None => return,
+        },
+        None => None,
+    };
+    let Some(file) = xbel_path() else { return };
+    if let Err(e) = recent_update(&file, host.as_deref()) {
+        eprintln!("nocta-pe: SHAddToRecentDocs: Liste nicht geschrieben: {e}");
+    }
+}
+
+fn xbel_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(base.join("recently-used.xbel"))
+}
+
+/// Datei-URI mit Prozentkodierung (RFC 8089)
+fn file_uri(p: &Path) -> String {
+    let mut out = String::from("file://");
+    for b in p.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Jetzt als UTC „JJJJ-MM-TTThh:mm:ssZ“
+fn utc_now() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let (y, m, d) = super::nls::civil_from_days(t.div_euclid(86400));
+    let s = t.rem_euclid(86400);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
+}
+
+const XBEL_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\"1.0\"\n      xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\"\n      xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\"\n>\n";
+const XBEL_APP: &str = "nocta-pe";
+
+/// Eintrag für `host` hinzufügen/erneuern (None: eigene Einträge entfernen). Bestehende Einträge
+/// anderer Programme bleiben Zeichen für Zeichen erhalten.
+fn recent_update(file: &Path, host: Option<&Path>) -> std::io::Result<()> {
+    let old = std::fs::read_to_string(file).unwrap_or_default();
+    let uri = host.map(file_uri);
+    // Vorhandene <bookmark>-Blöcke einsammeln
+    let mut blocks: Vec<String> = Vec::new();
+    let mut rest = old.as_str();
+    while let Some(a) = rest.find("<bookmark ") {
+        let Some(e) = rest[a..].find("</bookmark>") else { break };
+        blocks.push(rest[a..a + e + "</bookmark>".len()].to_string());
+        rest = &rest[a + e + "</bookmark>".len()..];
+    }
+    let ours = |b: &str| b.contains(&format!("bookmark:application name=\"{XBEL_APP}\""));
+    match &uri {
+        Some(u) => blocks.retain(|b| !b.contains(&format!("href=\"{}\"", xml_escape(u)))),
+        None => blocks.retain(|b| !ours(b)),
+    }
+    if let Some(u) = &uri {
+        let now = utc_now();
+        let exe = xml_escape(&std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+        blocks.push(format!(
+            "<bookmark href=\"{}\" added=\"{now}\" modified=\"{now}\" visited=\"{now}\">\n  <info>\n    <metadata owner=\"http://freedesktop.org\">\n      <mime:mime-type type=\"application/octet-stream\"/>\n      <bookmark:applications>\n        <bookmark:application name=\"{XBEL_APP}\" exec=\"&apos;{exe}&apos; %u\" modified=\"{now}\" count=\"1\"/>\n      </bookmark:applications>\n    </metadata>\n  </info>\n</bookmark>",
+            xml_escape(u)
+        ));
+    }
+    let mut out = String::from(XBEL_HEAD);
+    for b in &blocks {
+        out.push_str(b);
+        out.push('\n');
+    }
+    out.push_str("</xbel>\n");
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Atomar ersetzen, damit andere Leser nie eine halbe Datei sehen
+    let tmp = file.with_extension("xbel.nocta-tmp");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, file)
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        SHAddToRecentDocs,
         SetCurrentProcessExplicitAppUserModelID,
         GetCurrentProcessExplicitAppUserModelID,
         SHGetKnownFolderPath,
@@ -825,6 +931,23 @@ pub fn exports() -> super::ExportTable {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zuletzt_benutzt_xbel() {
+        let dir = std::env::temp_dir().join(format!("nocta-xbel-{}", std::process::id()));
+        let f = dir.join("recently-used.xbel");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fremd = "<bookmark href=\"file:///fremd\" added=\"x\"><info/></bookmark>";
+        std::fs::write(&f, format!("<?xml version=\"1.0\"?>\n<xbel version=\"1.0\">\n{fremd}\n</xbel>\n")).unwrap();
+        super::recent_update(&f, Some(std::path::Path::new("/tmp/a b&c.txt"))).unwrap();
+        super::recent_update(&f, Some(std::path::Path::new("/tmp/a b&c.txt"))).unwrap();
+        let s = std::fs::read_to_string(&f).unwrap();
+        assert!(s.contains(fremd));
+        assert_eq!(s.matches("href=\"file:///tmp/a%20b%26c.txt\"").count(), 1, "{s}");
+        super::recent_update(&f, None).unwrap();
+        let s = std::fs::read_to_string(&f).unwrap();
+        assert!(s.contains(fremd) && !s.contains("a%20b"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     use super::*;
 
     #[test]

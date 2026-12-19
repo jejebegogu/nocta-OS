@@ -20,6 +20,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinMerge vergleicht in der Wegwerf-Umgebung zwei Textdateien (`WinMergeU.exe C:\links.txt
+  C:\rechts.txt`): beide Seiten, geänderte und neue Zeilen farbig, Statuszeile „2 Differences
+  Found“ (Screenshot). Die Aufteilung der Fensterbereiche ist noch verschoben (KI-PE-029).
 - WinMerge 2.16 (64-Bit-MFC mit eigenen DLLs: WinIMergeLib, WinWebDiffLib, 7z, Plugins)
   startet in der Wegwerf-Umgebung bis zum Hauptfenster mit Titelzeile, Menüleiste und
   Symbolleiste (Screenshot); Vergleiche noch nicht versucht. Dazu: eigene

@@ -103,6 +103,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 161) => Some("LoadTypeLib"),
         ("oleaut32", 162) => Some("LoadRegTypeLib"),
         ("oleaut32", 183) => Some("LoadTypeLibEx"),
+        ("oleaut32", 184) => Some("SystemTimeToVariantTime"),
+        ("oleaut32", 185) => Some("VariantTimeToSystemTime"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
@@ -192,6 +194,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(user32::folderdlg_exports());
             t.extend(user32::shellitem_exports());
             t.extend(icons::shell32_exports());
+            // shell32 exportiert die Str*-Funktionen von shlwapi ebenfalls (Weiterleitungen)
+            t.extend(shlwapi::exports().into_iter().filter(|(n, _)| n.starts_with("Str")));
             Some(t)
         }
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)

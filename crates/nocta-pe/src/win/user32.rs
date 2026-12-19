@@ -814,8 +814,8 @@ unsafe fn create_window(
     let child = style & WS_CHILD != 0;
     let (dw, dh, dx, dy) = if child { (0, 0, 0, 0) } else { (800, 600, 100, 100) };
     let (ow, oh) = (if w == CW_USEDEFAULT { dw } else { w }, if h == CW_USEDEFAULT || w == CW_USEDEFAULT { dh } else { h });
-    let cw = (ow - fl - fr).max(1);
-    let ch = (oh - ft - fb - bar_h).max(1);
+    let cw = (ow - fl - fr).max(0);
+    let ch = (oh - ft - fb - bar_h).max(0);
     let (px, py) = (if x == CW_USEDEFAULT { dx } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { dy } else { y });
     let menu = if style & WS_CHILD == 0 { top_menu } else { menu };
     if ui(|u| u.next_hwnd == 0) {
@@ -2193,7 +2193,7 @@ extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repain
     let r = ui(|u| {
         let wnd = u.wnds.get_mut(&hwnd)?;
         let (l, t, rr, b) = nc_size(wnd.style);
-        let (cw, ch) = ((w - l - rr).max(1), (h - t - b).max(1));
+        let (cw, ch) = ((w - l - rr).max(0), (h - t - b).max(0));
         wnd.x = x;
         wnd.y = y;
         let resized = cw != wnd.cw || ch != wnd.ch;

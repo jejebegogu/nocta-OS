@@ -13,8 +13,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
   aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation). Z-Reihenfolge gibt es
-  nur unter Kindfenstern (Top-Level-Fenster ordnet der Compositor); Fenster haben mindestens
-  1×1 Pixel Clientfläche (Windows erlaubt 0×0). CreateBitmap kann 4/8 Bit nicht (keine
+  nur unter Kindfenstern (Top-Level-Fenster ordnet der Compositor). CreateBitmap kann 4/8 Bit nicht (keine
   Gerätepalette). Menü-Häkchen-Bitmaps (SetMenuItemBitmaps, MIIM_CHECKMARKS) und hbmpItem
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
@@ -23,7 +22,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   beendete Threads 0 (kein /proc-Eintrag mehr). SHCreateMemStream: LockRegion/UnlockRegion
   melden STG_E_INVALIDFUNCTION, Clone kopiert den Inhalt statt ihn zu teilen.
   GetCompressedFileSize meldet belegte Blöcke (wie bei dünn besetzten Dateien), Kompression gibt
-  es nicht. SetWindowsHookEx(WH_MSGFILTER) wird nur gewarnt.
+  es nicht. SetWindowsHookEx(WH_MSGFILTER) wird nur gewarnt. SHAddToRecentDocs nimmt nur Pfade
+  (SHARD_PATHA/W) und trägt sie mit MIME-Typ application/octet-stream in
+  `recently-used.xbel` ein; andere Elemente der Datei außer `<bookmark>` gehen beim Schreiben
+  verloren. StrCmp/StrCmpN vergleichen nach Codeeinheiten statt sprachabhängig.
 - **KI-PE-032** · MDI (seit 2026-12-19): Kinder sind immer bildschirmfüllend im Client
   („maximiert“); WM_MDITILE/-CASCADE/-ICONARRANGE/-MAXIMIZE/-RESTORE ändern nichts, eigene
   Titelleisten der Kinder werden nicht gezeichnet, das Fenstermenü bekommt keine Einträge
@@ -46,7 +48,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   mit LOAD_LIBRARY_SEARCH_USER_DIRS. Die AppUserModelID wird nur gespeichert. WinMerge-Setup
   kann die Explorer-Erweiterung nicht registrieren (kein regsvr32, kein Explorer), der Rest
   installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge startet
-  bis zum Hauptfenster mit Menüleiste und Symbolleiste; Dateivergleiche noch nicht versucht.
+  mit Menüleiste und Symbolleiste und vergleicht zwei Textdateien (Unterschiede markiert);
+  die Fensteraufteilung (Ortsleiste, Unterschiedsbereich unten) ist noch verschoben.
 - **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
   zeigt beim Ziehen keine Quickinfo (TBS_TOOLTIPS speichert nur das Fenster, KI-PE-025), sendet
   kein NM_CUSTOMDRAW und kein TRBN_THUMBPOSCHANGING (TBS_NOTIFYBEFOREMOVE). GetComboBoxInfo

@@ -300,12 +300,26 @@ unsafe extern "win64" fn CoRegisterMessageFilter(new: usize, old: *mut u8) -> u3
     0
 }
 
+/// CoLockObjectExternal: hält (fLock) bzw. gibt eine starke Referenz frei. Ohne Prozessgrenzen
+/// (kein DCOM) ist das genau ein AddRef/Release; fLastUnlockReleases ist damit ohne Wirkung
+unsafe extern "win64" fn CoLockObjectExternal(unk: usize, lock: Bool32, _last_unlock_releases: Bool32) -> u32 {
+    if unk == 0 {
+        return 0x8007_0057; // E_INVALIDARG
+    }
+    let vt = crate::wow::get_ptr(unk as *const u8);
+    let k = if lock != 0 { 1 } else { 2 };
+    crate::wow::call_app(crate::wow::get_ptr((vt + k * crate::wow::ptr_size()) as *const u8), &[unk]);
+    0
+}
+type Bool32 = i32;
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         CoRegisterMessageFilter,
+        CoLockObjectExternal,
         CoInitialize,
         CoInitializeEx,
         CoUninitialize,
