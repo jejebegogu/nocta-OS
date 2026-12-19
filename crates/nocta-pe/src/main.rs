@@ -106,6 +106,7 @@ fn main() -> ExitCode {
     match unsafe { loader::run(&img, args) } {
         Ok(code) => {
             nocta_pe::win::msvcrt::run_atexit();
+            nocta_pe::modules::process_detach();
             std::process::exit(code as i32)
         }
         Err(e) => {

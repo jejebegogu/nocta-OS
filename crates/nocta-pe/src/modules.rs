@@ -38,6 +38,8 @@ pub struct Module {
     pub no_thread_calls: bool,
     /// DLL_PROCESS_ATTACH ist gelaufen
     pub attached: bool,
+    /// Reihenfolge der Initialisierung (für DLL_PROCESS_DETACH beim Prozessende rückwärts)
+    pub attach_seq: u64,
 }
 
 static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
@@ -169,6 +171,7 @@ pub fn load(name: &str, from: Option<&Path>) -> Result<usize, u32> {
         refs: 1,
         no_thread_calls: false,
         attached: false,
+        attach_seq: 0,
     });
     let deferred = {
         let mut p = PENDING.lock().unwrap();
@@ -224,22 +227,44 @@ pub fn load_datafile(name: &str, from: Option<&Path>) -> Result<usize, u32> {
         refs: 1,
         no_thread_calls: true,
         attached: false,
+        attach_seq: 0,
     });
     Ok(base)
 }
 
 /// TLS-Callbacks und DllMain mit `reason` aufrufen; Rückgabe: Ergebnis von DllMain
 fn call_init(m: &Module, reason: u32) -> bool {
+    call_init_with(m, reason, 0)
+}
+/// `reserved`: lpReserved von DllMain (beim Prozessende ungleich 0, laut Doku)
+fn call_init_with(m: &Module, reason: u32, reserved: usize) -> bool {
     for &cb in &m.tls_callbacks {
         // SAFETY: Callback-Adressen wurden beim Laden geprüft (liegen im Image)
-        unsafe { crate::wow::call_app(cb, &[m.base, reason as usize, 0]) };
+        unsafe { crate::wow::call_app(cb, &[m.base, reason as usize, reserved]) };
     }
     if m.entry == 0 {
         return true;
     }
     // SAFETY: Einsprungpunkt der DLL (BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID))
-    let r = unsafe { crate::wow::call_app(m.entry, &[m.base, reason as usize, 0]) };
+    let r = unsafe { crate::wow::call_app(m.entry, &[m.base, reason as usize, reserved]) };
     r as u32 != 0
+}
+
+static ATTACH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static DETACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Prozessende (ExitProcess, exit, Rückkehr aus main): DLL_PROCESS_DETACH mit lpReserved ≠ 0
+/// an alle initialisierten DLLs, in umgekehrter Reihenfolge der Initialisierung. Nur einmal,
+/// auch wenn eine DllMain selbst ExitProcess aufruft.
+pub fn process_detach() {
+    if DETACHED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let mut list: Vec<Module> = MODULES.lock().unwrap().iter().filter(|m| m.attached).cloned().collect();
+    list.sort_by_key(|m| std::cmp::Reverse(m.attach_seq));
+    for m in list {
+        call_init_with(&m, DLL_PROCESS_DETACH, 1);
+    }
 }
 
 fn attach(base: usize) -> bool {
@@ -248,6 +273,7 @@ fn attach(base: usize) -> bool {
     if ok {
         if let Some(x) = MODULES.lock().unwrap().iter_mut().find(|x| x.base == base) {
             x.attached = true;
+            x.attach_seq = ATTACH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     } else {
         eprintln!("nocta-pe: DllMain von {} meldet einen Fehler (DLL_PROCESS_ATTACH)", m.name);

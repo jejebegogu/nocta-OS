@@ -201,6 +201,7 @@ fn run_exit() {
 }
 extern "win64" fn exit(code: i32) -> ! {
     run_exit();
+    crate::modules::process_detach();
     std::process::exit(code)
 }
 extern "win64" fn _cexit() {

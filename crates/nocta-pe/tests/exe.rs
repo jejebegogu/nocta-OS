@@ -366,6 +366,8 @@ fn app_dlls() {
     for want in ["import=5 42\n", "daten=42\n", "attach=1\n", "pfad=ok\n", "getprocaddress=ok\n", "threads=11\n", "fertig\n"] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}\nstderr:\n{stderr}");
     }
+    // Prozessende: DLL_PROCESS_DETACH, zuerst lib.dll, dann ihre Abhängigkeit
+    assert!(stdout.ends_with("fertig\nlib-detach\ndep-detach\n"), "{stdout}");
 }
 
 /// Kernfunktionen für ISCC und die MSVC-Laufzeit: Konsolenmodus, Umgebungsblock, Zeitgeber,

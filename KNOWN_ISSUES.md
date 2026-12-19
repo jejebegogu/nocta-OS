@@ -71,7 +71,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-018** · Mitgelieferte DLLs (seit 2026-12-19), Grenzen: `FreeLibrary` ruft
   DLL_PROCESS_DETACH, gibt den Speicher aber nicht frei; zyklische DLL-Abhängigkeiten werden
   abgelehnt; statisches TLS einer zur Laufzeit geladenen DLL bekommen nur der ladende und später
-  gestartete Threads; beim Prozessende bekommen DLLs kein DLL_PROCESS_DETACH;
+  gestartete Threads; beim Prozessende bekommen DLLs DLL_PROCESS_DETACH (seit 2026-12-19), bei abort()
+  wie unter Windows nicht;
   DONT_RESOLVE_DLL_REFERENCES lädt vollständig; Datendatei-Handles haben keine markierten
   unteren Bits. Fremde Prozesse (OpenProcess): Exitcode ist 0, weil Linux ihn nur dem
   Elternprozess meldet. Fensternachrichten zwischen Prozessen (seit 2026-12-19): Zeiger in

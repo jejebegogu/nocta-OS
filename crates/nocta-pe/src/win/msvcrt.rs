@@ -349,9 +349,13 @@ extern "win64" fn _cexit() {
 }
 extern "win64" fn exit(code: i32) -> ! {
     run_atexit();
+    crate::modules::process_detach();
     std::process::exit(code)
 }
+/// Ohne atexit-Funktionen, aber wie ExitProcess mit DLL_PROCESS_DETACH (Doku)
 extern "win64" fn _exit(code: i32) -> ! {
+    crate::modules::process_detach();
+    // SAFETY: beendet den Prozess sofort
     unsafe { libc::_exit(code) }
 }
 extern "win64" fn abort() -> ! {

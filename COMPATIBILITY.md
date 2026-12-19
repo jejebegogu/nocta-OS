@@ -478,6 +478,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (InitCommonControls).
 - Korrektur: PeekMessage las bei Wartezeit 0 die Wayland-Verbindung nicht – Programme mit reiner
   PeekMessage-Schleife bekamen keine Konfiguration, keinen Fokus und keine Eingaben.
+- **Prozessende mit DLLs:** ExitProcess, exit, _exit und die Rückkehr aus main rufen DllMain aller
+  initialisierten DLLs mit DLL_PROCESS_DETACH und lpReserved ≠ NULL, in umgekehrter
+  Initialisierungsreihenfolge (Test `app_dlls`).
 - **oleaut32 per Ordinalzahl:** 2–10, 12, 147, 149, 150 (SysAllocString-Familie, Variant*).
 - Korrektur: GetSystemTimeAsFileTime schrieb in 32-Bit-Programmen auf unausgerichtete Adressen
   (Absturz), jetzt unausgerichtet sicher.

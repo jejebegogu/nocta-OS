@@ -59,6 +59,7 @@ fn last_errno() -> i32 {
 
 pub extern "win64" fn ExitProcess(code: u32) -> ! {
     super::msvcrt::run_atexit();
+    crate::modules::process_detach();
     std::process::exit(code as i32)
 }
 

@@ -16,7 +16,6 @@ int nocta_threads(void) { return thread_attach * 10 + thread_detach; }
 const char *nocta_path(void) { return my_path; }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved) {
-    (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         attach_count++;
         GetModuleFileNameA(h, my_path, sizeof my_path);
@@ -24,6 +23,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved) {
         thread_attach++;
     } else if (reason == DLL_THREAD_DETACH) {
         thread_detach++;
+    } else if (reason == DLL_PROCESS_DETACH && reserved != NULL) {
+        DWORD n; /* Prozessende */
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "lib-detach\n", 11, &n, NULL);
     }
     return TRUE;
 }
