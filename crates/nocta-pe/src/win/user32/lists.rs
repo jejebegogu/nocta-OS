@@ -1383,3 +1383,28 @@ fn drop_down(hwnd: usize, i: &Info) {
     notify(i, hwnd, CBN_CLOSEUP);
     invalidate(hwnd);
 }
+
+/// GetComboBoxInfo(hwnd, COMBOBOXINFO*): Feld- und Pfeilrechteck, Zustand des Pfeils, Fenster.
+/// Die aufgeklappte Liste ist bei uns kein eigenes Fenster (xdg_popup), hwndList ist deshalb 0
+/// (KI-PE-028).
+///
+/// # Safety
+/// `cbi` zeigt auf eine COMBOBOXINFO des Programms (64 bzw. 52 Byte).
+pub(super) unsafe extern "win64" fn GetComboBoxInfo(hwnd: usize, cbi: *mut u8) -> i32 {
+    let is_combo = ui(|u| u.wnds.get(&hwnd).map(|w| w.class_atom)) == Some(0x85);
+    let Some(i) = info(hwnd).filter(|_| is_combo && !cbi.is_null()) else {
+        crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return 0;
+    };
+    let (edit, dropped) = list(hwnd, |l| (l.edit, l.dropped));
+    let rects = [3, 3, i.cw - ARROW_W - 1, i.ch.min(FIELD_H) - 3, i.cw - ARROW_W, 0, i.cw, i.ch.min(FIELD_H)];
+    std::ptr::copy_nonoverlapping(rects.as_ptr(), cbi.add(4) as *mut i32, 8);
+    let state: u32 = if dropped { 0x8 } else { 0 }; // STATE_SYSTEM_PRESSED
+    std::ptr::write_unaligned(cbi.add(36) as *mut u32, state);
+    let ps = crate::wow::ptr_size();
+    let base = 40; // nach stateButton (in 32 Bit ohnehin, in 64 Bit schon ausgerichtet)
+    crate::wow::put_ptr(cbi.add(base), hwnd);
+    crate::wow::put_ptr(cbi.add(base + ps), edit);
+    crate::wow::put_ptr(cbi.add(base + 2 * ps), 0);
+    1
+}

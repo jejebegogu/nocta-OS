@@ -1936,7 +1936,7 @@ fn clipboard_and_folder_dialog() {
 /// Zwischenablage-Listener, RegisterDragDrop, HMAC, CreateBitmap, Textmessung, Gebietsschemata
 #[test]
 fn notepadpp_parts() {
-    let Some(exe) = build("npp_parts", "npp_parts", &["-lcomctl32", "-lbcrypt", "-lole32", "-lshlwapi", "-lgdi32"]) else {
+    let Some(exe) = build("npp_parts", "npp_parts", &["-lcomctl32", "-lbcrypt", "-lole32", "-lshlwapi", "-lgdi32", "-lmsimg32"]) else {
         return;
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
@@ -1956,6 +1956,7 @@ fn notepadpp_parts() {
         "steuerelemente=ok\n",
         "werkzeugleiste=ok\n",
         "zeichnen=ok\n",
+        "suchdialog=ok\n",
         "fertig\n",
     ] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");

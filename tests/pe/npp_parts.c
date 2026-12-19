@@ -81,6 +81,12 @@ static BOOL CALLBACK once_fn(PINIT_ONCE o, PVOID p, PVOID *ctx) {
     return TRUE;
 }
 
+static int hs_code[16], hs_pos[16], nhs;
+static LRESULT CALLBACK regler_eltern(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_HSCROLL && nhs < 16) { hs_code[nhs] = LOWORD(w); hs_pos[nhs] = HIWORD(w); nhs++; (void)l; return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
 static void hex(const BYTE *b, int n, char *out) {
     for (int i = 0; i < n; i++) sprintf(out + 2 * i, "%02x", b[i]);
 }
@@ -467,6 +473,94 @@ int main(void) {
     ImageList_Destroy(iml);
     DeleteObject(bm2);
     printf("zeichnen=ok\n");
+
+    /* Suchen-Dialog von Notepad++: Schieberegler (Transparenz), GetComboBoxInfo, GdiAlphaBlend */
+    {
+        WNDCLASSW rk = {0};
+        rk.lpfnWndProc = regler_eltern;
+        rk.hInstance = hi;
+        rk.lpszClassName = L"ReglerEltern";
+        PRUEFE(RegisterClassW(&rk));
+        HWND re = CreateWindowExW(0, L"ReglerEltern", L"r", WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, NULL, NULL, hi, NULL);
+        HWND tb = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_AUTOTICKS, 50, 10, 200, 30, re, (HMENU)20, hi, NULL);
+        PRUEFE(tb != NULL);
+        PRUEFE(SendMessageW(tb, TBM_GETRANGEMIN, 0, 0) == 0 && SendMessageW(tb, TBM_GETRANGEMAX, 0, 0) == 100);
+        SendMessageW(tb, TBM_SETRANGE, FALSE, MAKELPARAM(20, 200));
+        SendMessageW(tb, TBM_SETPOS, TRUE, 500);
+        PRUEFE(SendMessageW(tb, TBM_GETPOS, 0, 0) == 200); /* auf den Bereich begrenzt */
+        SendMessageW(tb, TBM_SETPOS, TRUE, 150);
+        PRUEFE(SendMessageW(tb, TBM_GETPAGESIZE, 0, 0) == 36 && SendMessageW(tb, TBM_GETLINESIZE, 0, 0) == 1);
+        SendMessageW(tb, TBM_SETTICFREQ, 60, 0);
+        PRUEFE(SendMessageW(tb, TBM_GETNUMTICS, 0, 0) == 4); /* 20, 80, 140, 200 */
+        PRUEFE(SendMessageW(tb, TBM_GETTIC, 1, 0) == 140);
+        DWORD *tics = (DWORD *)SendMessageW(tb, TBM_GETPTICS, 0, 0);
+        PRUEFE(tics && tics[0] == 80 && tics[1] == 140);
+        PRUEFE(SendMessageW(tb, TBM_SETTIC, 0, 500) == FALSE);
+        RECT thr, chr;
+        SendMessageW(tb, TBM_GETTHUMBRECT, 0, (LPARAM)&thr);
+        SendMessageW(tb, TBM_GETCHANNELRECT, 0, (LPARAM)&chr);
+        PRUEFE(thr.right > thr.left && chr.right - chr.left > 150 && thr.left > chr.left && thr.right < chr.right);
+        /* Tastatur: Pfeil rechts = TB_LINEDOWN, Ende = TB_BOTTOM, Loslassen = TB_ENDTRACK */
+        SendMessageW(tb, WM_KEYDOWN, VK_RIGHT, 0);
+        PRUEFE(SendMessageW(tb, TBM_GETPOS, 0, 0) == 151);
+        SendMessageW(tb, WM_KEYDOWN, VK_END, 0);
+        SendMessageW(tb, WM_KEYUP, VK_END, 0);
+        PRUEFE(SendMessageW(tb, TBM_GETPOS, 0, 0) == 200);
+        PRUEFE(nhs == 3 && hs_code[0] == TB_LINEDOWN && hs_code[1] == TB_BOTTOM && hs_code[2] == TB_ENDTRACK);
+        /* Maus: Daumen ziehen meldet TB_THUMBTRACK mit Position, dann TB_THUMBPOSITION */
+        SendMessageW(tb, TBM_SETPOS, TRUE, 20);
+        SendMessageW(tb, TBM_GETTHUMBRECT, 0, (LPARAM)&thr);
+        int my = (thr.top + thr.bottom) / 2, mx = (thr.left + thr.right) / 2;
+        nhs = 0;
+        SendMessageW(tb, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(mx, my));
+        SendMessageW(tb, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(chr.right, my));
+        SendMessageW(tb, WM_LBUTTONUP, 0, MAKELPARAM(chr.right, my));
+        PRUEFE(SendMessageW(tb, TBM_GETPOS, 0, 0) == 200);
+        PRUEFE(nhs == 3 && hs_code[0] == TB_THUMBTRACK && hs_pos[0] == 200 && hs_code[1] == TB_THUMBPOSITION && hs_pos[1] == 200 && hs_code[2] == TB_ENDTRACK);
+        /* Partnerfenster rechts neben den Regler */
+        HWND bud = CreateWindowExW(0, L"STATIC", L"%", WS_CHILD | WS_VISIBLE, 0, 0, 20, 10, re, NULL, hi, NULL);
+        PRUEFE(SendMessageW(tb, TBM_SETBUDDY, FALSE, (LPARAM)bud) == 0);
+        PRUEFE((HWND)SendMessageW(tb, TBM_GETBUDDY, FALSE, 0) == bud);
+        RECT br;
+        GetWindowRect(bud, &br);
+        MapWindowPoints(NULL, re, (POINT *)&br, 2);
+        PRUEFE(br.left == 250 && br.top == 20);
+        /* Kombinationsfeld mit Textfeld */
+        HWND cb = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWN, 10, 100, 200, 200, re, (HMENU)21, hi, NULL);
+        COMBOBOXINFO ci = {sizeof ci};
+        PRUEFE(GetComboBoxInfo(cb, &ci));
+        PRUEFE(ci.hwndCombo == cb && ci.hwndItem == GetDlgItem(cb, 1001) && ci.rcButton.right > ci.rcItem.right);
+        PRUEFE(!GetComboBoxInfo(tb, &ci));
+        /* GdiAlphaBlend: konstante Deckkraft 50 % und vormultipliziertes ARGB */
+        HDC adc = CreateCompatibleDC(NULL);
+        BITMAPINFO abi = {{sizeof(BITMAPINFOHEADER), 2, 1, 1, 32, BI_RGB}};
+        DWORD *apx;
+        HBITMAP abm = CreateDIBSection(adc, &abi, DIB_RGB_COLORS, (void **)&apx, NULL, 0);
+        SelectObject(adc, abm);
+        apx[0] = 0x80800000; /* rot, halb deckend, vormultipliziert */
+        apx[1] = 0xFF0000FF; /* blau, deckend */
+        HDC bdc = CreateCompatibleDC(NULL);
+        HBITMAP bbm = CreateCompatibleBitmap(GetDC(NULL), 4, 1);
+        SelectObject(bdc, bbm);
+        RECT ar = {0, 0, 4, 1};
+        HBRUSH weiss = CreateSolidBrush(RGB(255, 255, 255));
+        FillRect(bdc, &ar, weiss);
+        BLENDFUNCTION bf = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        PRUEFE(GdiAlphaBlend(bdc, 0, 0, 2, 1, adc, 0, 0, 2, 1, bf));
+        COLORREF p0 = GetPixel(bdc, 0, 0), p1 = GetPixel(bdc, 1, 0);
+        PRUEFE(GetRValue(p0) == 255 && GetGValue(p0) >= 126 && GetGValue(p0) <= 128 && p1 == RGB(0, 0, 255));
+        BLENDFUNCTION halb = {AC_SRC_OVER, 0, 128, 0};
+        PRUEFE(GdiAlphaBlend(bdc, 2, 0, 1, 1, adc, 1, 0, 1, 1, halb));
+        COLORREF p2 = GetPixel(bdc, 2, 0);
+        PRUEFE(GetBValue(p2) == 255 && GetRValue(p2) >= 126 && GetRValue(p2) <= 128);
+        DeleteDC(adc);
+        DeleteDC(bdc);
+        DeleteObject(abm);
+        DeleteObject(bbm);
+        DeleteObject(weiss);
+        DestroyWindow(re);
+    }
+    printf("suchdialog=ok\n");
 
     DestroyWindow(top);
     DestroyWindow(cw);

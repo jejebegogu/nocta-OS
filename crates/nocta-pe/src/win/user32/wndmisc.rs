@@ -975,7 +975,7 @@ pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![
+    let mut v = t![
         GetUpdateRgn,
         GetAncestor,
         BringWindowToTop,
@@ -1045,5 +1045,7 @@ pub(super) fn exports() -> ExportTable {
         TrackMouseEvent,
         RegisterClipboardFormatW,
         RegisterClipboardFormatA,
-    ]
+    ];
+    v.push(("GetComboBoxInfo", super::lists::GetComboBoxInfo as *const () as usize));
+    v
 }

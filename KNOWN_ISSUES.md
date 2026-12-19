@@ -19,6 +19,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
+  zeigt beim Ziehen keine Quickinfo (TBS_TOOLTIPS speichert nur das Fenster, KI-PE-025), sendet
+  kein NM_CUSTOMDRAW und kein TRBN_THUMBPOSCHANGING (TBS_NOTIFYBEFOREMOVE). GetComboBoxInfo
+  liefert hwndList = 0, weil die aufgeklappte Liste kein eigenes Fenster ist (xdg_popup).
+  Im Suchen-Dialog von Notepad++ haben manche Beschriftungen eine graue statt weiße Fläche.
 - **KI-PE-027** · Datei-Dialoge über COM (seit 2026-12-19): Zusatz-Steuerelemente aus
   IFileDialogCustomize werden gespeichert, aber nicht angezeigt. Ereignisse OnSelectionChange,
   OnShareViolation und OnOverwrite kommen nicht. AddPlace, SetFilter und SetClientGuid wirken

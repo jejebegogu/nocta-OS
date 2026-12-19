@@ -253,6 +253,19 @@ impl Canvas<'_> {
     fn get(&self, x: i32, y: i32) -> Option<u32> {
         self.idx_dev(x + self.ox, y + self.oy).map(|i| self.px[i] & 0xFFFFFF)
     }
+    /// Pixel samt Alphabyte (32-Bit-DIB-Sections tragen es mit)
+    fn get_raw(&self, x: i32, y: i32) -> Option<u32> {
+        self.idx_dev(x + self.ox, y + self.oy).map(|i| self.px[i])
+    }
+    /// Pixel samt Alphabyte setzen (ohne R2-Mischung)
+    fn set_raw(&mut self, x: i32, y: i32, c: u32) {
+        let (x, y) = (x + self.ox, y + self.oy);
+        if self.visible(x, y) {
+            if let Some(i) = self.idx_dev(x, y) {
+                self.px[i] = c;
+            }
+        }
+    }
     fn blend(&mut self, x: i32, y: i32, c: u32, a: u8) {
         if a == 0 {
             return;
@@ -1725,6 +1738,82 @@ extern "win64" fn StretchBlt(
     })
     .is_some() as i32
 }
+/// AlphaBlend / GdiAlphaBlend: BLENDFUNCTION als Wert (BlendOp, BlendFlags, SourceConstantAlpha,
+/// AlphaFormat). Mit AC_SRC_ALPHA ist die Quelle vormultipliziertes ARGB (32 Bit), sonst wirkt nur
+/// die konstante Deckkraft. Strecken wie StretchBlt (nächster Nachbar).
+extern "win64" fn AlphaBlend(
+    dst: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    src: usize,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    blend: u32,
+) -> i32 {
+    let (op, sca, fmt) = (blend & 0xFF, (blend >> 16) & 0xFF, (blend >> 24) & 0xFF);
+    if op != 0 || dw < 0 || dh < 0 || sw < 0 || sh < 0 {
+        crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    let Some(pix) = draw(src, |_, _, c| {
+        let mut v = vec![0u32; (sw * sh) as usize];
+        for y in 0..sh {
+            for x in 0..sw {
+                v[(y * sw + x) as usize] = c.get_raw(sx + x, sy + y).unwrap_or(0);
+            }
+        }
+        v
+    }) else {
+        return 0;
+    };
+    let per_pixel = fmt & 1 != 0; // AC_SRC_ALPHA
+    draw(dst, |_, _, c| {
+        for y in 0..dh {
+            for x in 0..dw {
+                let ux = (x * sw / dw.max(1)).clamp(0, sw.max(1) - 1);
+                let uy = (y * sh / dh.max(1)).clamp(0, sh.max(1) - 1);
+                let s = pix.get((uy * sw + ux) as usize).copied().unwrap_or(0);
+                let Some(d) = c.get_raw(dx + x, dy + y) else { continue };
+                let ch = |v: u32, k: u32| (v >> k) & 0xFF;
+                let out = if per_pixel {
+                    // Ziel = Quelle·SCA + Ziel·(1 − Quellalpha·SCA)
+                    let a = ch(s, 24) * sca / 255;
+                    let mix = |k: u32| ((ch(s, k) * sca / 255 + ch(d, k) * (255 - a) / 255).min(255)) << k;
+                    mix(0) | mix(8) | mix(16) | mix(24)
+                } else {
+                    let mix = |k: u32| ((ch(s, k) * sca + ch(d, k) * (255 - sca)) / 255) << k;
+                    mix(0) | mix(8) | mix(16) | (d & 0xFF00_0000)
+                };
+                c.set_raw(dx + x, dy + y, out);
+            }
+        }
+    })
+    .is_some() as i32
+}
+/// gdi32-Name derselben Funktion (msimg32!AlphaBlend leitet unter Windows hierher)
+extern "win64" fn GdiAlphaBlend(
+    dst: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    src: usize,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    blend: u32,
+) -> i32 {
+    AlphaBlend(dst, dx, dy, dw, dh, src, sx, sy, sw, sh, blend)
+}
+/// msimg32.dll
+pub fn msimg32_exports() -> ExportTable {
+    vec![("AlphaBlend", AlphaBlend as *const () as usize)]
+}
 extern "win64" fn BitBlt(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32, rop: u32) -> i32 {
     StretchBlt(dst, x, y, w, h, src, sx, sy, w, h, rop)
 }
@@ -2055,6 +2144,7 @@ pub fn exports() -> ExportTable {
         GetObjectA,
         BitBlt,
         StretchBlt,
+        GdiAlphaBlend,
         StretchDIBits,
         SetDIBitsToDevice,
         GetDIBits,

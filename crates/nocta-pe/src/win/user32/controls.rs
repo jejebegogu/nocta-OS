@@ -1196,6 +1196,7 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("msctls_statusbar32", super::statusbar::STATUS_ATOM, super::statusbar::status_proc as *const () as usize, 0),
         ("toolbarwindow32", super::toolbar::TOOLBAR_ATOM, super::toolbar::toolbar_proc as *const () as usize, 0),
         ("rebarwindow32", super::rebar::REBAR_ATOM, super::rebar::rebar_proc as *const () as usize, 0),
+        ("msctls_trackbar32", super::trackbar::TRACKBAR_ATOM, super::trackbar::trackbar_proc as *const () as usize, 0),
         // RichEdit (riched20/msftedit, nur reiner Text – KI-PE-017)
         ("richedit50w", 0xBF10, super::richedit::richedit_proc as *const () as usize, 0),
         ("richedit20w", 0xBF11, super::richedit::richedit_proc as *const () as usize, 0),

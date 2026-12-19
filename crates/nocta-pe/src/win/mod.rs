@@ -163,6 +163,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             Some(t)
         }
         "gdi32" => Some(gdi32::exports()),
+        "msimg32" => Some(gdi32::msimg32_exports()),
         "comctl32" => Some(comctl32::exports()),
         "ole32" | "combase" => Some(ole32::exports()),
         "oleaut32" => Some(oleaut32::exports()),

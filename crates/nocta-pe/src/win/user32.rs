@@ -35,6 +35,7 @@ mod subclass;
 mod tabctl;
 mod toolbar;
 mod tooltip;
+mod trackbar;
 pub use subclass::exports as subclass_exports;
 mod treeview;
 mod wndmisc;
@@ -2096,7 +2097,7 @@ extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Rect {
     pub l: i32,
     pub t: i32,

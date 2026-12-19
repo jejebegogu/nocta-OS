@@ -549,6 +549,15 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   IEnumShellItems; **shell32:** SHCreateItemFromParsingName. Der Speichern-Dialog ignoriert
   FOS_FILEMUSTEXIST wie Windows. **user32:** TranslateMessage verliert keine Zeichen mehr, wenn
   dieselbe Taste innerhalb einer Millisekunde zweimal kommt.
+- **Suchen-Dialog von Notepad++ (2026-12-19, Test `notepadpp_parts` Abschnitt „suchdialog“,
+  64/32 Bit):** `msctls_trackbar32` (TBM_GET/SETPOS, TBM_SETPOSNOTIFY, TBM_SETRANGE/-MIN/-MAX,
+  TBM_GETRANGEMIN/MAX, TBM_SET/GETPAGESIZE, TBM_SET/GETLINESIZE, TBM_SETTIC, TBM_GETTIC,
+  TBM_GETPTICS, TBM_GETTICPOS, TBM_GETNUMTICS, TBM_SETTICFREQ, TBM_CLEARTICS, TBM_SETSEL/-START/
+  -END, TBM_GETSELSTART/END, TBM_CLEARSEL, TBM_GETTHUMBRECT, TBM_GETCHANNELRECT,
+  TBM_SET/GETTHUMBLENGTH, TBM_SET/GETBUDDY mit Platzierung, TBM_SET/GETTOOLTIPS, TBM_SETTIPSIDE;
+  Maus und Tastatur mit WM_HSCROLL/WM_VSCROLL und TB_*-Codes). **user32:** GetComboBoxInfo.
+  **gdi32/msimg32:** GdiAlphaBlend und AlphaBlend (konstante Deckkraft und vormultipliziertes
+  ARGB, gestreckt). Notepad++ öffnet damit den Suchen-Dialog und findet Text.
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;
