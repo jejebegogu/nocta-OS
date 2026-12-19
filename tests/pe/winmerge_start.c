@@ -9,6 +9,7 @@
 #include <objbase.h>
 #include <oleauto.h>
 #include <shlwapi.h>
+#include <commctrl.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -125,6 +126,24 @@ int main(void) {
     PRUEFE(TranslateMDISysAccel(g_client, NULL) == FALSE);
     DestroyWindow(frame);
     printf("mdi=ok\n");
+
+    /* Werkzeugleiste als Menüleiste (WinMerge/MFC): Text über Zeiger, TB_GETBUTTON liefert einen
+     * Zeiger auf die eigene Kopie, Wiedereinfügen über die A-Fassung behält den Text */
+    HWND tbw = CreateWindowExW(0, TOOLBARCLASSNAMEW, NULL, WS_CHILD | TBSTYLE_LIST | TBSTYLE_FLAT, 0, 0, 300, 24,
+                               CreateWindowExW(0, L"MdiRahmen", L"t", 0, 0, 0, 10, 10, NULL, NULL, hi, NULL), NULL, hi, NULL);
+    SendMessageW(tbw, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    WCHAR menutext[16];
+    wcscpy(menutext, L" &Datei ");
+    TBBUTTON tbb = {I_IMAGENONE, 10000, TBSTATE_ENABLED, BTNS_BUTTON | BTNS_DROPDOWN | BTNS_AUTOSIZE, {0}, 0, (INT_PTR)menutext};
+    PRUEFE(SendMessageW(tbw, TB_ADDBUTTONSW, 1, (LPARAM)&tbb));
+    wcscpy(menutext, L"weg");
+    TBBUTTON back = {0};
+    PRUEFE(SendMessageW(tbw, TB_GETBUTTON, 0, (LPARAM)&back) && back.iString > 0xFFFF);
+    PRUEFE(SendMessageW(tbw, TB_DELETEBUTTON, 0, 0) && SendMessageW(tbw, TB_INSERTBUTTONA, 0, (LPARAM)&back));
+    WCHAR got_text[32] = {0};
+    PRUEFE(SendMessageW(tbw, TB_GETBUTTONTEXTW, 10000, (LPARAM)got_text) == 8 && wcscmp(got_text, L" &Datei ") == 0);
+    DestroyWindow(GetParent(tbw));
+    printf("werkzeugleiste=ok\n");
 
     /* SHCreateMemStream */
     IStream *st = SHCreateMemStream((const BYTE *)"hallo", 5);

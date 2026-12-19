@@ -594,6 +594,10 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetCharWidth32A/W. **shlwapi:** SHCreateMemStream (auch Ordinalzahl 12, IStream im Speicher).
   **advapi32:** SystemFunction036 (RtlGenRandom). **ole32:** CoRegisterMessageFilter.
   **oleaut32:** LoadTypeLib/-Ex, LoadRegTypeLib (Fehler TYPE_E_CANTLOADLIBRARY, KI-PE-031).
+  **comctl32 (Werkzeugleiste):** TB_GETBUTTON liefert bei Text-Knöpfen einen Zeiger auf die
+  eigene Kopie, die beim Wiedereinfügen (auch TB_INSERTBUTTONA, wie MFC es tut) erkannt wird;
+  Knöpfe mit I_IMAGENONE bekommen in TBSTYLE_LIST keinen Bildplatz; „&“ in Knopftexten ist
+  Zugriffstasten-Präfix. Damit zeigt die WinMerge-Menüleiste ihre Einträge.
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

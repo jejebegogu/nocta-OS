@@ -1979,7 +1979,7 @@ fn winmerge_parts() {
 
 #[test]
 fn winmerge_start() {
-    let libs = ["-lshell32", "-lgdi32", "-lole32", "-loleaut32", "-lshlwapi", "-lgdiplus", "-ladvapi32", "-luuid"];
+    let libs = ["-lshell32", "-lgdi32", "-lole32", "-loleaut32", "-lshlwapi", "-lgdiplus", "-ladvapi32", "-luuid", "-lcomctl32"];
     let Some(exe) = build("winmerge_start", "winmerge_start", &libs) else {
         return;
     };

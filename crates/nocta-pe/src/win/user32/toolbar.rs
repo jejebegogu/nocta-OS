@@ -37,6 +37,8 @@ const BTNS_CHECK: u8 = 0x02;
 const BTNS_GROUP: u8 = 0x04;
 const BTNS_DROPDOWN: u8 = 0x08;
 const BTNS_AUTOSIZE: u8 = 0x10;
+/// iBitmap ohne Bild
+const I_IMAGENONE: i32 = -2;
 const BTNS_SHOWTEXT: u8 = 0x40;
 const BTNS_WHOLEDROPDOWN: u8 = 0x80;
 
@@ -95,6 +97,9 @@ struct Toolbar {
     tooltips: usize,
     notify: usize,
     width_limits: (i32, i32),
+    /// Eigene Kopien von Knopftexten für TB_GETBUTTON (iString zeigt wie unter Windows auf
+    /// den Text des Steuerelements); unter 2 GiB, freigegeben bei WM_NCDESTROY
+    str_copies: HashMap<(String, bool), usize>,
 }
 
 impl Default for Toolbar {
@@ -114,6 +119,7 @@ impl Default for Toolbar {
             tooltips: 0,
             notify: 0,
             width_limits: (0, 0),
+            str_copies: HashMap::new(),
         }
     }
 }
@@ -187,7 +193,10 @@ fn layout(hwnd: usize, t: &Toolbar, i: &Info) -> Layout {
             b.cx
         } else {
             let tw = if has_text(t, i, b) { g::text_size(dc, &label(t, b).replace('&', "")).0 } else { 0 };
-            let mut w = if list {
+            let mut w = if list && b.image == I_IMAGENONE && tw > 0 {
+                // ohne Bild (I_IMAGENONE) nur Text mit Rand
+                tw + t.padding.0 + 1
+            } else if list {
                 base_w + if tw > 0 { tw + 6 } else { 0 }
             } else if b.style & BTNS_AUTOSIZE != 0 || t.button.0 == 0 {
                 base_w.max(tw + 8)
@@ -275,12 +284,26 @@ unsafe fn read_button(p: *const u8, wide: bool) -> Button {
     let istr = crate::wow::get_ptr(p.add(os)) as isize;
     let istr = if crate::wow::active() { istr as i32 as isize } else { istr };
     // iString: kleine Werte sind Indizes, sonst ein Zeiger auf Text (Doku)
-    let (text, idx) = if istr > 0xFFFF {
+    let own = OWN_TEXTS.lock().unwrap().as_ref().and_then(|m| m.get(&(istr as usize)).cloned());
+    let (text, idx) = if let Some(s) = own {
+        (Some(s), -1)
+    } else if istr > 0xFFFF {
         let s = if wide { super::super::fs::str_w(istr as *const u16) } else { super::super::fs::str_a(istr as *const u8) };
         (Some(s.unwrap_or_default()), -1)
     } else {
         (None, istr)
     };
+    if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+        eprintln!(
+            "nocta-pe: Werkzeugleiste: Knopf id {} Bild {} Zustand {:#x} Stil {:#x} Text {:?}/{}",
+            (p.add(4) as *const i32).read_unaligned(),
+            (p as *const i32).read_unaligned(),
+            *p.add(8),
+            *p.add(9),
+            text,
+            idx
+        );
+    }
     Button {
         image: (p as *const i32).read_unaligned(),
         id: (p.add(4) as *const i32).read_unaligned(),
@@ -292,6 +315,29 @@ unsafe fn read_button(p: *const u8, wide: bool) -> Button {
         cx: 0,
     }
 }
+
+/// Dauerhafte, NUL-terminierte Kopie eines Knopftexts (UTF-16 oder ANSI)
+fn text_copy(t: &mut Toolbar, s: &str, wide: bool) -> usize {
+    if let Some(&p) = t.str_copies.get(&(s.to_string(), wide)) {
+        return p;
+    }
+    let bytes: Vec<u8> =
+        if wide { s.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect() } else { s.bytes().chain([0]).collect() };
+    // SAFETY: frisch angelegter Puffer passender Größe
+    let p = unsafe { super::super::heap::malloc(bytes.len()) };
+    if p.is_null() {
+        return 0;
+    }
+    // SAFETY: p hat bytes.len() Byte
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
+    t.str_copies.insert((s.to_string(), wide), p as usize);
+    OWN_TEXTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(p as usize, s.to_string());
+    p as usize
+}
+
+/// Zeiger aus TB_GETBUTTON → Text: Programme (MFC) fügen Knöpfe damit auch über die A-Fassung
+/// wieder ein; das Steuerelement erkennt seine eigenen Kopien
+static OWN_TEXTS: Mutex<Option<HashMap<usize, String>>> = Mutex::new(None);
 
 unsafe fn write_button(p: *mut u8, b: &Button) {
     let (_, od, os) = tbbutton_off();
@@ -430,8 +476,14 @@ pub extern "win64" fn toolbar_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
     }
     if let Some(r) = super::controls::common(hwnd, msg, wp, lp) {
         if msg == WM_NCDESTROY {
-            if let Some(m) = BARS.lock().unwrap().as_mut() {
-                m.remove(&hwnd);
+            if let Some(t) = BARS.lock().unwrap().as_mut().and_then(|m| m.remove(&hwnd)) {
+                for p in t.str_copies.into_values() {
+                    if let Some(m) = OWN_TEXTS.lock().unwrap().as_mut() {
+                        m.remove(&p);
+                    }
+                    // SAFETY: von heap::malloc in text_copy angelegt
+                    unsafe { super::super::heap::free(p as *mut u8) };
+                }
             }
         }
         return r;
@@ -629,7 +681,11 @@ pub extern "win64" fn toolbar_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) 
             }
             0x0417 => {
                 // TB_GETBUTTON(index, TBBUTTON*)
-                let Some(b) = tb(hwnd, |t| t.buttons.get(wp).cloned()) else { return 0 };
+                let Some(mut b) = tb(hwnd, |t| t.buttons.get(wp).cloned()) else { return 0 };
+                if let Some(s) = &b.text {
+                    // Text als Zeiger zurückgeben: MFC fügt Knöpfe mit diesen Daten neu ein
+                    b.string_idx = tb(hwnd, |t| text_copy(t, s, super::controls::wide())) as isize;
+                }
                 if lp != 0 {
                     write_button(lp as *mut u8, &b);
                 }
@@ -1010,7 +1066,9 @@ fn draw(dc: usize, i: &Info, t: &Toolbar, l: &Layout) {
         let arrow = b.style & BTNS_WHOLEDROPDOWN != 0 || (b.style & BTNS_DROPDOWN != 0 && ddarrows);
         let body_r = if arrow { c - DD_W } else { c };
         let off = if pressed { 1 } else { 0 };
-        let text = has_text(t, i, b).then(|| label(t, b));
+        // Zugriffstasten-Präfixe wie DrawText: „&&“ → „&“, einzelnes „&“ entfällt
+        let text = has_text(t, i, b).then(|| label(t, b).replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&"));
+        let noimg = b.image == I_IMAGENONE;
         // Bild: heiß/gedrückt/deaktiviert, falls vorhanden, sonst normal
         let list_h = if !enabled && t.lists[2] != 0 {
             t.lists[2]
@@ -1037,7 +1095,8 @@ fn draw(dc: usize, i: &Info, t: &Toolbar, l: &Layout) {
         if let Some(s) = text {
             g::text_color(dc, if enabled { TEXT } else { TEXT_DISABLED });
             if list {
-                g::text(dc, &s, img_x + bw + 4 + off, y0 + off, body_r - 2, y1, DT_SINGLELINE | DT_VCENTER);
+                let tx = if noimg { a + 3 } else { img_x + bw + 4 };
+                g::text(dc, &s, tx + off, y0 + off, body_r - 2, y1, DT_SINGLELINE | DT_VCENTER);
             } else {
                 g::text(dc, &s, a + 2 + off, img_y + bh + 1 + off, body_r - 2, y1 - 1, DT_SINGLELINE | 0x1);
             }

@@ -1769,8 +1769,49 @@ unsafe fn write_msg(out: *mut MSG, m: &Msg) {
     };
 }
 
+/// Diagnose `NOCTA_PE_WINDUMP=<Sekunden>`: einmal nach so vielen Sekunden Nachrichtenschleife
+/// den Fensterbaum (Klasse, Titel, Stil, Lage, Sichtbarkeit) auf stderr ausgeben
+fn windump_check() {
+    static START: std::sync::OnceLock<Option<(std::time::Instant, u64)>> = std::sync::OnceLock::new();
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let Some((t0, secs)) =
+        START.get_or_init(|| std::env::var("NOCTA_PE_WINDUMP").ok().and_then(|v| v.parse().ok()).map(|s| (std::time::Instant::now(), s)))
+    else {
+        return;
+    };
+    if t0.elapsed().as_secs() < *secs || DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    ui(|u| {
+        fn walk(u: &Ui, parent: usize, depth: usize) {
+            let mut kids: Vec<(&usize, &Wnd)> = u.wnds.iter().filter(|(_, w)| w.parent == parent).collect();
+            kids.sort_by_key(|(h, w)| (w.z, **h));
+            for (h, w) in kids {
+                let cls = u.classes.iter().find(|c| c.atom == w.class_atom).map(|c| c.name.as_str()).unwrap_or("?");
+                eprintln!(
+                    "nocta-pe/fenster {}{h:#x} {cls} {:?} Stil {:#x}/{:#x} {},{} {}×{}{}",
+                    "  ".repeat(depth),
+                    w.title,
+                    w.style,
+                    w.exstyle,
+                    w.x,
+                    w.y,
+                    w.cw,
+                    w.ch,
+                    if w.visible { "" } else { " (verborgen)" }
+                );
+                if depth < 12 {
+                    walk(u, *h, depth + 1);
+                }
+            }
+        }
+        walk(u, 0, 0);
+    });
+}
+
 unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
     loop {
+        windump_check();
         dispatch_sent();
         menus::refresh_bars();
         if let Some(m) = try_get(hwnd, min, max, true) {

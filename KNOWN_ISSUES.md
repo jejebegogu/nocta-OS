@@ -46,7 +46,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   mit LOAD_LIBRARY_SEARCH_USER_DIRS. Die AppUserModelID wird nur gespeichert. WinMerge-Setup
   kann die Explorer-Erweiterung nicht registrieren (kein regsvr32, kein Explorer), der Rest
   installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge startet
-  bis zum Hauptfenster mit Symbolleiste; die MFC-Menüleiste (CMFCMenuBar) bleibt leer.
+  bis zum Hauptfenster mit Menüleiste und Symbolleiste; Dateivergleiche noch nicht versucht.
 - **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
   zeigt beim Ziehen keine Quickinfo (TBS_TOOLTIPS speichert nur das Fenster, KI-PE-025), sendet
   kein NM_CUSTOMDRAW und kein TRBN_THUMBPOSCHANGING (TBS_NOTIFYBEFOREMOVE). GetComboBoxInfo
