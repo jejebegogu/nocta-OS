@@ -727,11 +727,40 @@ unsafe extern "win64" fn SafeArrayGetElemsize(psa: usize) -> u32 {
     }
 }
 
+// ---- Typbibliotheken -----------------------------------------------------------------------
+// ITypeLib/ITypeInfo sind nicht umgesetzt (KI-PE-031): Laden meldet ehrlich
+// TYPE_E_CANTLOADLIBRARY, wie bei einer fehlenden oder kaputten Typbibliothek.
+const TYPE_E_CANTLOADLIBRARY: u32 = 0x8002_9C4A;
+
+unsafe extern "win64" fn LoadTypeLibEx(file: *const u16, _kind: u32, out: *mut u8) -> u32 {
+    if !out.is_null() {
+        crate::wow::put_ptr(out, 0);
+    }
+    eprintln!(
+        "nocta-pe: LoadTypeLib({}): Typbibliotheken werden noch nicht unterstützt (KI-PE-031)",
+        super::fs::str_w(file).unwrap_or_default()
+    );
+    TYPE_E_CANTLOADLIBRARY
+}
+unsafe extern "win64" fn LoadTypeLib(file: *const u16, out: *mut u8) -> u32 {
+    LoadTypeLibEx(file, 0, out)
+}
+unsafe extern "win64" fn LoadRegTypeLib(_guid: *const u8, major: u16, minor: u16, _lcid: u32, out: *mut u8) -> u32 {
+    if !out.is_null() {
+        crate::wow::put_ptr(out, 0);
+    }
+    eprintln!("nocta-pe: LoadRegTypeLib(Version {major}.{minor}): Typbibliotheken werden noch nicht unterstützt (KI-PE-031)");
+    TYPE_E_CANTLOADLIBRARY
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        LoadTypeLib,
+        LoadTypeLibEx,
+        LoadRegTypeLib,
         SysAllocString,
         SysAllocStringLen,
         SysAllocStringByteLen,

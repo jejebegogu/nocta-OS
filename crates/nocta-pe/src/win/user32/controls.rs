@@ -1194,6 +1194,7 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("systabcontrol32", super::tabctl::TAB_ATOM, super::tabctl::tab_proc as *const () as usize, 0),
         ("tooltips_class32", super::tooltip::TOOLTIP_ATOM, super::tooltip::tooltip_proc as *const () as usize, 0),
         ("msctls_statusbar32", super::statusbar::STATUS_ATOM, super::statusbar::status_proc as *const () as usize, 0),
+        ("mdiclient", super::mdi::MDICLIENT_ATOM, super::mdi::mdiclient_proc as *const () as usize, 0),
         ("toolbarwindow32", super::toolbar::TOOLBAR_ATOM, super::toolbar::toolbar_proc as *const () as usize, 0),
         ("rebarwindow32", super::rebar::REBAR_ATOM, super::rebar::rebar_proc as *const () as usize, 0),
         ("msctls_trackbar32", super::trackbar::TRACKBAR_ATOM, super::trackbar::trackbar_proc as *const () as usize, 0),

@@ -355,11 +355,104 @@ extern "win64" fn CloseGestureInfoHandle(_h: usize) -> Bool {
     TRUE
 }
 
+// ---- Fensterstation und Desktop -------------------------------------------------------------
+// Es gibt genau eine Fensterstation „WinSta0“ mit dem Desktop „Default“ (die Wayland-Sitzung).
+// Die Handles sind feste Kennungen; Schließen ist erlaubt und folgenlos.
+
+const HWINSTA: usize = 0x5753_0010;
+const HDESK: usize = 0x4453_0010;
+
+extern "win64" fn GetProcessWindowStation() -> usize {
+    HWINSTA
+}
+extern "win64" fn GetThreadDesktop(tid: u32) -> usize {
+    if tid == 0 {
+        teb::set_last_error(87);
+        return 0;
+    }
+    HDESK
+}
+extern "win64" fn OpenInputDesktop(_flags: u32, _inherit: Bool, _access: u32) -> usize {
+    HDESK
+}
+unsafe extern "win64" fn OpenDesktopW(name: *const u16, _flags: u32, _inherit: Bool, _access: u32) -> usize {
+    match super::fs::str_w(name) {
+        Some(n) if n.eq_ignore_ascii_case("default") => HDESK,
+        _ => {
+            teb::set_last_error(2);
+            0
+        }
+    }
+}
+extern "win64" fn CloseDesktop(h: usize) -> Bool {
+    (h == HDESK) as Bool
+}
+extern "win64" fn SwitchDesktop(h: usize) -> Bool {
+    (h == HDESK) as Bool
+}
+extern "win64" fn SetThreadDesktop(h: usize) -> Bool {
+    (h == HDESK) as Bool
+}
+extern "win64" fn CloseWindowStation(h: usize) -> Bool {
+    (h == HWINSTA) as Bool
+}
+
+/// GetUserObjectInformationW(h, Index, Puffer, Länge, nötig*): UOI_FLAGS (1), UOI_NAME (2),
+/// UOI_TYPE (3), UOI_IO (6)
+unsafe extern "win64" fn GetUserObjectInformationW(h: usize, index: i32, buf: *mut u8, len: u32, needed: *mut u32) -> Bool {
+    let desk = match h {
+        HDESK => true,
+        HWINSTA => false,
+        _ => {
+            teb::set_last_error(6); // ERROR_INVALID_HANDLE
+            return FALSE;
+        }
+    };
+    let bytes: Vec<u8> = match index {
+        1 => {
+            // USEROBJECTFLAGS {fInherit, fReserved, dwFlags}; WSF_VISIBLE bei der Station
+            [0u32, 0, if desk { 0 } else { 1 }].iter().flat_map(|v| v.to_le_bytes()).collect()
+        }
+        2 | 3 => {
+            let s = match (index, desk) {
+                (2, true) => "Default",
+                (2, false) => "WinSta0",
+                (_, true) => "Desktop",
+                _ => "WindowStation",
+            };
+            s.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+        }
+        6 if desk => 1u32.to_le_bytes().to_vec(),
+        _ => {
+            teb::set_last_error(87);
+            return FALSE;
+        }
+    };
+    if !needed.is_null() {
+        *needed = bytes.len() as u32;
+    }
+    if buf.is_null() || (len as usize) < bytes.len() {
+        teb::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+    TRUE
+}
+
 pub fn user32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetProcessWindowStation,
+        GetThreadDesktop,
+        OpenInputDesktop,
+        OpenDesktopW,
+        CloseDesktop,
+        SwitchDesktop,
+        SetThreadDesktop,
+        CloseWindowStation,
+        GetUserObjectInformationW,
         GetDpiForWindow,
         GetDpiForSystem,
         SetProcessDPIAware,

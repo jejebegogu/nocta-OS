@@ -1425,6 +1425,27 @@ fn profile_write(sec: Option<String>, key: Option<String>, value: Option<String>
         }
     }
 }
+// GetProfile*/WriteProfile*: dieselben Funktionen auf C:\Windows\win.ini
+unsafe extern "win64" fn GetProfileIntW(sec: *const u16, key: *const u16, def: i32) -> u32 {
+    let (items, _) = profile_get(str_w(sec), str_w(key), None, None);
+    parse_profile_int(items.first().map(String::as_str).unwrap_or(""), def)
+}
+unsafe extern "win64" fn GetProfileIntA(sec: *const u8, key: *const u8, def: i32) -> u32 {
+    let (items, _) = profile_get(str_a(sec), str_a(key), None, None);
+    parse_profile_int(items.first().map(String::as_str).unwrap_or(""), def)
+}
+unsafe extern "win64" fn GetProfileStringW(sec: *const u16, key: *const u16, def: *const u16, buf: *mut u16, size: u32) -> u32 {
+    GetPrivateProfileStringW(sec, key, def, buf, size, std::ptr::null())
+}
+unsafe extern "win64" fn GetProfileStringA(sec: *const u8, key: *const u8, def: *const u8, buf: *mut u8, size: u32) -> u32 {
+    GetPrivateProfileStringA(sec, key, def, buf, size, std::ptr::null())
+}
+unsafe extern "win64" fn WriteProfileStringW(sec: *const u16, key: *const u16, val: *const u16) -> Bool {
+    profile_write(str_w(sec), str_w(key), str_w(val), None)
+}
+unsafe extern "win64" fn WriteProfileStringA(sec: *const u8, key: *const u8, val: *const u8) -> Bool {
+    profile_write(str_a(sec), str_a(key), str_a(val), None)
+}
 unsafe extern "win64" fn WritePrivateProfileStringW(sec: *const u16, key: *const u16, val: *const u16, file: *const u16) -> Bool {
     profile_write(str_w(sec), str_w(key), str_w(val), str_w(file))
 }
@@ -1592,6 +1613,12 @@ pub fn exports() -> super::ExportTable {
         GetPrivateProfileSectionW,
         GetPrivateProfileSectionA,
         GetPrivateProfileIntW,
+        GetProfileIntW,
+        GetProfileIntA,
+        GetProfileStringW,
+        GetProfileStringA,
+        WriteProfileStringW,
+        WriteProfileStringA,
         WritePrivateProfileStringA,
         WritePrivateProfileStringW,
     ]

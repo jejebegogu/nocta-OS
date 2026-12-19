@@ -19,13 +19,34 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-034** · Kleinkram für WinMerge (seit 2026-12-19): GetThreadTimes liefert für bereits
+  beendete Threads 0 (kein /proc-Eintrag mehr). SHCreateMemStream: LockRegion/UnlockRegion
+  melden STG_E_INVALIDFUNCTION, Clone kopiert den Inhalt statt ihn zu teilen.
+  GetCompressedFileSize meldet belegte Blöcke (wie bei dünn besetzten Dateien), Kompression gibt
+  es nicht. SetWindowsHookEx(WH_MSGFILTER) wird nur gewarnt.
+- **KI-PE-032** · MDI (seit 2026-12-19): Kinder sind immer bildschirmfüllend im Client
+  („maximiert“); WM_MDITILE/-CASCADE/-ICONARRANGE/-MAXIMIZE/-RESTORE ändern nichts, eigene
+  Titelleisten der Kinder werden nicht gezeichnet, das Fenstermenü bekommt keine Einträge
+  für die Kinder, Kennungen werden nach dem Schließen nicht neu nummeriert.
+  TranslateMDISysAccel kennt Strg+F4/Strg+F6 noch nicht.
+- **KI-PE-031** · Typbibliotheken und Aktivierungskontexte (seit 2026-12-19): LoadTypeLib,
+  LoadTypeLibEx und LoadRegTypeLib melden immer TYPE_E_CANTLOADLIBRARY (WinMerge-Plugins mit
+  Skripten laufen dadurch nicht). Aktivierungskontexte werden verwaltet (anlegen, aktivieren,
+  Stapel je Thread, Modul-Kontexte über QUERY_ACTCTX_FLAG_ACTCTX_IS_HMODULE/-IS_ADDRESS), aber
+  Manifeste werden nicht ausgewertet: FindActCtxSectionString findet nichts (ERROR_SXS_KEY_NOT_FOUND),
+  QueryActCtxW kann nur die Klassen 1 (Grunddaten) und 5 (Ausführungsebene „asInvoker“).
+- **KI-PE-030** · GDI+ (seit 2026-12-19): eigene Umsetzung der Flachschnittstelle. Bilddateien
+  nur PNG und BMP (laden und speichern), kein JPEG/GIF/TIFF/ICO. Kein Text, keine
+  Transformationen, kein Clipping, keine Verläufe, Strichmuster, Linienenden oder
+  ImageAttributes (werden ignoriert); Stiftbreite immer in Pixeln. Kantenglättung mit 4-facher
+  Unterabtastung.
 - **KI-PE-029** · Inno Setup 5 / WinMerge (seit 2026-12-19): Einbyte-Codepages nur 1252 und
   28591 (dazu UTF-8 und US-ASCII); andere (z. B. 1250, 1251, 437, 850) melden
   ERROR_INVALID_PARAMETER. AddDllDirectory-Ordner werden bei jedem Laden durchsucht, nicht nur
   mit LOAD_LIBRARY_SEARCH_USER_DIRS. Die AppUserModelID wird nur gespeichert. WinMerge-Setup
   kann die Explorer-Erweiterung nicht registrieren (kein regsvr32, kein Explorer), der Rest
-  installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge selbst
-  startet noch nicht: GDI+ (gdiplus.dll) fehlt.
+  installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge startet
+  bis zum Hauptfenster mit Symbolleiste; die MFC-Menüleiste (CMFCMenuBar) bleibt leer.
 - **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
   zeigt beim Ziehen keine Quickinfo (TBS_TOOLTIPS speichert nur das Fenster, KI-PE-025), sendet
   kein NM_CUSTOMDRAW und kein TRBN_THUMBPOSCHANGING (TBS_NOTIFYBEFOREMOVE). GetComboBoxInfo

@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinMerge 2.16 (64-Bit-MFC mit eigenen DLLs: WinIMergeLib, WinWebDiffLib, 7z, Plugins)
+  startet in der Wegwerf-Umgebung bis zum Hauptfenster mit Titelzeile und Symbolleiste
+  (Screenshot); die MFC-Menüleiste bleibt leer, Vergleiche noch nicht versucht. Dazu: eigene
+  GDI+-Umsetzung (PNG/BMP, Füllen, Pfade, Bilder zeichnen), MDI, Aktivierungskontexte der
+  Module, SHCreateMemStream, Desktop/Fensterstation, win.ini, GetCharWidth, GetThreadTimes,
+  RtlGenRandom. Test `winmerge_start` (64 und 32 Bit). Neues Diagnosewerkzeug: 64-Bit-Aufrufe
+  erscheinen jetzt auch in `NOCTA_PE_CALLTRACE=1` (ohne CRT-DLLs, ohne Rückgabewert).
 - WinMerge 2.16.60.2 (über `nocta-winget install WinMerge.WinMerge`, Inno Setup 5.5.9 still)
   installiert in der Wegwerf-Umgebung mit Code 0: 71 MB unter
   `C:\Users\<Name>\AppData\Local\Programs\WinMerge` (WinMergeU.exe, Frhed, WinIMerge,

@@ -194,6 +194,8 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
                     (None, Some(a)) => Some(crate::wow::thunk_for(&imp.dll, &label, a) as usize),
                     (None, None) => None,
                 }
+            } else if crate::calltrace64::enabled() && !is_crt_dll(&imp.dll) {
+                addr.map(|a| crate::calltrace64::wrap(full.clone(), a))
             } else {
                 addr
             };
@@ -408,4 +410,10 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     }
     let entry: extern "win64" fn() -> u32 = std::mem::transmute(img.entry);
     Ok(entry())
+}
+
+/// C-Laufzeit-DLLs exportieren auch Daten – deren Adressen dürfen nicht umgeleitet werden
+fn is_crt_dll(dll: &str) -> bool {
+    let d = win::normalize_dll(dll);
+    d.starts_with("msvcr") || d == "ucrtbase" || d.starts_with("api-ms-win-crt-") || d.starts_with("vcruntime") || d.starts_with("msvcp")
 }

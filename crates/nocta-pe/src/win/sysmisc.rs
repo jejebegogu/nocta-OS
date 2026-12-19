@@ -453,6 +453,145 @@ extern "win64" fn SuspendThread(_h: usize) -> u32 {
 
 /// DLL-Suchreihenfolge: eingebaute DLLs sind immer „System“-DLLs, fremde DLLs sucht LoadLibrary
 /// ohnehin nur neben der EXE und im angegebenen Pfad – die Einschränkung ist damit erfüllt.
+// ---- Aktivierungskontexte (Side-by-Side) ----------------------------------------------------
+// nocta-pe hat je DLL genau eine Fassung (z. B. comctl32 6), Manifeste wählen also nichts aus.
+// Kontexte werden trotzdem echt verwaltet (Handles, Stapel je Thread, Referenzen), damit
+// Programme wie MFC sie anlegen, aktivieren und abfragen können (KI-PE-031).
+
+static ACTCTX: std::sync::Mutex<Vec<(usize, u32)>> = std::sync::Mutex::new(Vec::new()); // (Handle, Referenzen)
+thread_local! {
+    static ACT_STACK: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) }; // (Handle, Cookie)
+}
+
+/// CreateActCtxW(ACTCTXW*) → Handle; cbSize muss stimmen
+unsafe extern "win64" fn CreateActCtxW(ctx: *const u8) -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x4143_0000);
+    if ctx.is_null() || *(ctx as *const u32) < 4 * 2 + wow::ptr_size() as u32 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return usize::MAX; // INVALID_HANDLE_VALUE
+    }
+    let h = NEXT.fetch_add(16, std::sync::atomic::Ordering::Relaxed);
+    ACTCTX.lock().unwrap().push((h, 1));
+    h
+}
+unsafe extern "win64" fn CreateActCtxA(ctx: *const u8) -> usize {
+    CreateActCtxW(ctx)
+}
+/// Aktivierungskontext eines Moduls (einmal angelegt, lebt bis zum Prozessende)
+fn module_actctx(base: usize) -> usize {
+    static MODS: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+    let mut m = MODS.lock().unwrap();
+    if let Some(e) = m.iter().find(|e| e.0 == base) {
+        return e.1;
+    }
+    // SAFETY: Kennung ohne Zeigerzugriff (ACTCTXW wird nur auf cbSize geprüft)
+    let mut fake = [0u8; 64];
+    fake[0] = 64;
+    let h = unsafe { CreateActCtxW(fake.as_ptr()) };
+    m.push((base, h));
+    h
+}
+fn actctx_known(h: usize) -> bool {
+    h == 0 || ACTCTX.lock().unwrap().iter().any(|e| e.0 == h)
+}
+extern "win64" fn AddRefActCtx(h: usize) {
+    if let Some(e) = ACTCTX.lock().unwrap().iter_mut().find(|e| e.0 == h) {
+        e.1 += 1;
+    }
+}
+extern "win64" fn ReleaseActCtx(h: usize) {
+    let mut v = ACTCTX.lock().unwrap();
+    if let Some(k) = v.iter().position(|e| e.0 == h) {
+        v[k].1 -= 1;
+        if v[k].1 == 0 {
+            v.remove(k);
+        }
+    }
+}
+unsafe extern "win64" fn ActivateActCtx(h: usize, cookie: *mut u8) -> Bool {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x100);
+    if !actctx_known(h) || cookie.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let c = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ACT_STACK.with(|s| s.borrow_mut().push((h, c)));
+    wow::put_ptr(cookie, c);
+    TRUE
+}
+/// DeactivateActCtx(Flags, Cookie): nur der oberste Kontext (oder mit DEACTIVATE_ACTCTX_FLAG_FORCE_EARLY_DEACTIVATION = 1 auch tiefere)
+extern "win64" fn DeactivateActCtx(flags: u32, cookie: usize) -> Bool {
+    ACT_STACK.with(|s| {
+        let mut s = s.borrow_mut();
+        match s.iter().rposition(|e| e.1 == cookie) {
+            Some(k) if k + 1 == s.len() || flags & 1 != 0 => {
+                s.truncate(k);
+                TRUE
+            }
+            _ => {
+                teb::set_last_error(14015); // ERROR_SXS_INVALID_DEACTIVATION
+                FALSE
+            }
+        }
+    })
+}
+unsafe extern "win64" fn GetCurrentActCtx(out: *mut u8) -> Bool {
+    if out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let h = ACT_STACK.with(|s| s.borrow().last().map_or(0, |e| e.0));
+    AddRefActCtx(h);
+    wow::put_ptr(out, h);
+    TRUE
+}
+/// QueryActCtxW: ActivationContextBasicInformation (1) und RunlevelInformationInActivationContext
+/// (5, immer „asInvoker“); andere Klassen melden ERROR_INVALID_PARAMETER (KI-PE-031)
+unsafe extern "win64" fn QueryActCtxW(flags: u32, h: usize, _sub: usize, class: u32, buf: *mut u8, len: usize, needed: *mut usize) -> Bool {
+    const QUERY_USE_ACTIVE: u32 = 0x4;
+    const QUERY_IS_HMODULE: u32 = 0x8;
+    const QUERY_IS_ADDRESS: u32 = 0x10;
+    let h = if flags & QUERY_USE_ACTIVE != 0 {
+        ACT_STACK.with(|s| s.borrow().last().map_or(0, |e| e.0))
+    } else if flags & (QUERY_IS_HMODULE | QUERY_IS_ADDRESS) != 0 {
+        // Kontext des Moduls (aus seinem Manifest): je Modul ein fester Kontext
+        let base = if flags & QUERY_IS_HMODULE != 0 { Some(h) } else { crate::modules::containing(h).map(|m| m.base) };
+        // Adressen außerhalb geladener DLLs gehören zum Hauptprogramm
+        let base = base.unwrap_or_else(|| *crate::win::kernel32::MAIN_IMAGE.lock().unwrap());
+        module_actctx(base)
+    } else {
+        h
+    };
+    let ps = wow::ptr_size();
+    let bytes: Vec<u8> = match class {
+        1 => {
+            let mut v = vec![0u8; 2 * ps];
+            v[..ps].copy_from_slice(&h.to_le_bytes()[..ps]);
+            v
+        }
+        5 => [0u32, 1, 0].iter().flat_map(|x| x.to_le_bytes()).collect(), // Flags, ACTCTX_RUN_LEVEL_AS_INVOKER, UiAccess
+        _ => {
+            eprintln!("nocta-pe: QueryActCtxW: Informationsklasse {class} wird nicht unterstützt (KI-PE-031)");
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+    };
+    if !needed.is_null() {
+        wow::put_ptr(needed as *mut u8, bytes.len());
+    }
+    if buf.is_null() || len < bytes.len() {
+        teb::set_last_error(122);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+    TRUE
+}
+/// Keine Side-by-Side-Abschnitte vorhanden
+extern "win64" fn FindActCtxSectionStringW(_f: u32, _g: usize, _id: u32, _s: usize, _out: usize) -> Bool {
+    teb::set_last_error(14007); // ERROR_SXS_KEY_NOT_FOUND
+    FALSE
+}
+
 /// SetDllDirectoryW(Pfad): NULL = Standard-Suchreihenfolge, "" = ohne aktuellen Ordner,
 /// sonst Ordner statt des aktuellen Ordners (nach dem Programmordner)
 unsafe extern "win64" fn SetDllDirectoryW(p: *const u16) -> Bool {
@@ -915,6 +1054,15 @@ pub fn exports() -> super::ExportTable {
         VirtualQueryEx,
         SuspendThread,
         SetDefaultDllDirectories,
+        CreateActCtxW,
+        CreateActCtxA,
+        AddRefActCtx,
+        ReleaseActCtx,
+        ActivateActCtx,
+        DeactivateActCtx,
+        GetCurrentActCtx,
+        QueryActCtxW,
+        FindActCtxSectionStringW,
         SetDllDirectoryW,
         SetDllDirectoryA,
         GetDllDirectoryW,

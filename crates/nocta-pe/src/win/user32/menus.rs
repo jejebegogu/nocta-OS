@@ -489,10 +489,10 @@ extern "win64" fn SetMenuItemBitmaps(h: usize, key: u32, flags: u32, unchecked: 
 
 // ---- Menüleiste am Fenster --------------------------------------------------------------------------
 
-extern "win64" fn GetMenu(hwnd: usize) -> usize {
+pub(super) extern "win64" fn GetMenu(hwnd: usize) -> usize {
     ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.menu))
 }
-extern "win64" fn SetMenu(hwnd: usize, menu: usize) -> i32 {
+pub(super) extern "win64" fn SetMenu(hwnd: usize, menu: usize) -> i32 {
     if menu != 0 && !is_menu(menu) {
         return 0;
     }
@@ -509,7 +509,7 @@ extern "win64" fn SetMenu(hwnd: usize, menu: usize) -> i32 {
     }
     ok as i32
 }
-extern "win64" fn DrawMenuBar(hwnd: usize) -> i32 {
+pub(super) extern "win64" fn DrawMenuBar(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get_mut(&hwnd).map(|w| w.bar_dirty = true));
     refresh_bar(hwnd);
     1

@@ -1,0 +1,1316 @@
+#![allow(non_snake_case)]
+//! gdiplus.dll (flache API, `Gdip*`) – eigene Umsetzung.
+//!
+//! Quellen: Microsoft-Dokumentation „GDI+ Flat API“, „Status enumeration“, „PixelFormat
+//! constants“, „BitmapData“, „ImageCodecInfo“, „GdiplusStartupInput/-Output“.
+//! Objekte (Bilder, Grafikkontexte, Stifte, Pinsel, Pfade) sind Kennungen in einer Tabelle.
+//! Gezeichnet wird mit eigener Rasterung (Polygone, Kantenglättung mit 4×4 Abtastungen) in
+//! Gerätekontexte (über gdi32) oder in Bilder (ARGB, nicht vormultipliziert gespeichert).
+//! Umgesetzt ist, was WinMerge braucht: Bitmaps (Scan0, HBITMAP, PNG/BMP aus Datei oder
+//! IStream), Sperren der Pixel, Klonen, Zeichnen von Bildern (gestreckt, Ausschnitt), Linien,
+//! Bézierkurven, Pfade (Linien, Bögen, Bézier), Rechtecke, Volltonpinsel, Stifte; Speichern als
+//! PNG/BMP. Nicht umgesetzt (klarer Status statt Attrappe, KI-PE-030): JPEG/GIF/TIFF/EMF,
+//! Text, Transformationen, Clipping-Regionen, Farbverläufe, Strichmuster, Linienenden.
+
+use crate::wow;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+// Status
+const OK: u32 = 0;
+const GENERIC_ERROR: u32 = 1;
+const INVALID_PARAMETER: u32 = 2;
+const NOT_IMPLEMENTED: u32 = 6;
+const WRONG_STATE: u32 = 8;
+const FILE_NOT_FOUND: u32 = 10;
+const UNKNOWN_IMAGE_FORMAT: u32 = 13;
+const UNSUPPORTED_VERSION: u32 = 17;
+const NOT_INITIALIZED: u32 = 18;
+
+// Pixelformate
+const PF_24RGB: u32 = 0x0002_1808;
+const PF_32RGB: u32 = 0x0002_2009;
+const PF_32ARGB: u32 = 0x0026_200A;
+const PF_32PARGB: u32 = 0x000E_200B;
+
+/// Bild: Pixel 0xAARRGGBB (nicht vormultipliziert), oben zuerst. `ext`: Speicher des Programms
+/// (GdipCreateBitmapFromScan0 mit Scan0) – dann wird nach jeder Änderung zurückgeschrieben.
+#[derive(Clone)]
+struct Img {
+    w: i32,
+    h: i32,
+    fmt: u32,
+    px: Vec<u32>,
+    ext: Option<(usize, i32)>,
+    /// laufende Sperre: (Puffer, eigener Puffer?, Rechteck, Format, Schreibmodus)
+    lock: Option<(usize, bool, (i32, i32, i32, i32), u32, bool, i32)>,
+}
+
+enum Target {
+    Dc(usize),
+    Image(usize),
+}
+
+struct Gfx {
+    target: Target,
+    smoothing: i32,
+    interp: i32,
+    pixel_offset: i32,
+    copy: bool,
+}
+
+#[derive(Clone)]
+struct Path {
+    figures: Vec<(Vec<(f32, f32)>, bool)>,
+    /// neue Figur beginnen (nach StartPathFigure/ClosePathFigure)
+    open_new: bool,
+    winding: bool,
+}
+
+enum Obj {
+    Image(Img),
+    Graphics(Gfx),
+    Pen(u32, f32),
+    Brush(u32),
+    Path(Path),
+}
+
+struct Table {
+    next: usize,
+    objs: HashMap<usize, Obj>,
+    started: usize,
+}
+
+static T: Mutex<Option<Table>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut Table) -> R) -> R {
+    let mut g = T.lock().unwrap();
+    f(g.get_or_insert_with(|| Table { next: 0x4750_0000, objs: HashMap::new(), started: 0 }))
+}
+
+fn add(o: Obj) -> usize {
+    with(|t| {
+        t.next += 16;
+        t.objs.insert(t.next, o);
+        t.next
+    })
+}
+
+/// Kennung ins Ausgabefeld des Programms schreiben
+unsafe fn out(p: *mut u8, v: usize) -> u32 {
+    if p.is_null() {
+        return INVALID_PARAMETER;
+    }
+    wow::put_ptr(p, v);
+    OK
+}
+
+fn started() -> bool {
+    with(|t| t.started > 0)
+}
+
+// ---- Start ---------------------------------------------------------------------------------
+
+extern "win64" fn notification_hook(token: *mut u8) -> u32 {
+    if !token.is_null() {
+        // SAFETY: Ausgabefeld des Programms
+        unsafe { wow::put_ptr(token, 1) };
+    }
+    OK
+}
+extern "win64" fn notification_unhook(_token: usize) {}
+
+/// GdiplusStartup(token*, GdiplusStartupInput*, GdiplusStartupOutput*)
+unsafe extern "win64" fn GdiplusStartup(token: *mut u8, input: *const u8, output: *mut u8) -> u32 {
+    if token.is_null() || input.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let version = *(input as *const u32);
+    if !(1..=3).contains(&version) {
+        return UNSUPPORTED_VERSION;
+    }
+    let ps = wow::ptr_size();
+    // {Version, DebugEventCallback, SuppressBackgroundThread, SuppressExternalCodecs}
+    let suppress = *(input.add(2 * ps) as *const i32) != 0;
+    if suppress {
+        if output.is_null() {
+            return INVALID_PARAMETER;
+        }
+        let (hook, unhook) = if wow::active() {
+            (
+                wow::native_thunk(notification_hook as *const () as usize, b"w") as usize,
+                wow::native_thunk(notification_unhook as *const () as usize, b"w") as usize,
+            )
+        } else {
+            (notification_hook as *const () as usize, notification_unhook as *const () as usize)
+        };
+        wow::put_ptr(output, hook);
+        wow::put_ptr(output.add(ps), unhook);
+    }
+    with(|t| t.started += 1);
+    wow::put_ptr(token, 0x4750_0001);
+    OK
+}
+
+extern "win64" fn GdiplusShutdown(_token: usize) {
+    with(|t| {
+        t.started = t.started.saturating_sub(1);
+        if t.started == 0 {
+            t.objs.clear();
+        }
+    });
+}
+
+unsafe extern "win64" fn GdipAlloc(n: usize) -> usize {
+    super::heap::malloc(n.max(1)) as usize
+}
+unsafe extern "win64" fn GdipFree(p: usize) {
+    if p != 0 {
+        super::heap::free(p as *mut u8);
+    }
+}
+
+// ---- Pixelformate --------------------------------------------------------------------------
+
+fn bytes_per_px(fmt: u32) -> Option<usize> {
+    match fmt {
+        PF_24RGB => Some(3),
+        PF_32RGB | PF_32ARGB | PF_32PARGB => Some(4),
+        _ => None,
+    }
+}
+
+/// Pixel im Format `fmt` lesen → 0xAARRGGBB (nicht vormultipliziert)
+unsafe fn read_px(p: *const u8, fmt: u32) -> u32 {
+    match fmt {
+        PF_24RGB => 0xFF00_0000 | (*p.add(2) as u32) << 16 | (*p.add(1) as u32) << 8 | *p as u32,
+        PF_32RGB => 0xFF00_0000 | (std::ptr::read_unaligned(p as *const u32) & 0xFF_FFFF),
+        PF_32PARGB => unpremul(std::ptr::read_unaligned(p as *const u32)),
+        _ => std::ptr::read_unaligned(p as *const u32),
+    }
+}
+unsafe fn write_px(p: *mut u8, fmt: u32, c: u32) {
+    match fmt {
+        PF_24RGB => {
+            *p = c as u8;
+            *p.add(1) = (c >> 8) as u8;
+            *p.add(2) = (c >> 16) as u8;
+        }
+        PF_32RGB => std::ptr::write_unaligned(p as *mut u32, c | 0xFF00_0000),
+        PF_32PARGB => std::ptr::write_unaligned(p as *mut u32, premul(c)),
+        _ => std::ptr::write_unaligned(p as *mut u32, c),
+    }
+}
+fn premul(c: u32) -> u32 {
+    let a = c >> 24;
+    let m = |k: u32| (((c >> k) & 0xFF) * a / 255) << k;
+    (a << 24) | m(16) | m(8) | m(0)
+}
+fn unpremul(c: u32) -> u32 {
+    let a = c >> 24;
+    if a == 0 {
+        return 0;
+    }
+    let m = |k: u32| ((((c >> k) & 0xFF) * 255 / a).min(255)) << k;
+    (a << 24) | m(16) | m(8) | m(0)
+}
+
+impl Img {
+    fn new(w: i32, h: i32, fmt: u32) -> Img {
+        let fill = if fmt == PF_32ARGB || fmt == PF_32PARGB { 0 } else { 0xFF00_0000 };
+        Img { w, h, fmt, px: vec![fill; (w.max(0) * h.max(0)) as usize], ext: None, lock: None }
+    }
+    /// Pixel aus dem Programmspeicher neu einlesen (Scan0-Bitmaps)
+    fn pull(&mut self) {
+        if let Some((p, stride)) = self.ext {
+            let bpp = bytes_per_px(self.fmt).unwrap_or(4);
+            for y in 0..self.h {
+                for x in 0..self.w {
+                    let at = (p as isize + y as isize * stride as isize + (x as usize * bpp) as isize) as *const u8;
+                    // SAFETY: Programmspeicher, laut GdipCreateBitmapFromScan0 h Zeilen zu stride Byte
+                    self.px[(y * self.w + x) as usize] = unsafe { read_px(at, self.fmt) };
+                }
+            }
+        }
+    }
+    fn push(&self) {
+        if let Some((p, stride)) = self.ext {
+            let bpp = bytes_per_px(self.fmt).unwrap_or(4);
+            for y in 0..self.h {
+                for x in 0..self.w {
+                    let at = (p as isize + y as isize * stride as isize + (x as usize * bpp) as isize) as *mut u8;
+                    // SAFETY: Programmspeicher (siehe pull)
+                    unsafe { write_px(at, self.fmt, self.px[(y * self.w + x) as usize]) };
+                }
+            }
+        }
+    }
+}
+
+fn img<R>(h: usize, f: impl FnOnce(&mut Img) -> R) -> Option<R> {
+    with(|t| match t.objs.get_mut(&h) {
+        Some(Obj::Image(i)) => Some(f(i)),
+        _ => None,
+    })
+}
+
+// ---- Bilder anlegen ------------------------------------------------------------------------
+
+unsafe extern "win64" fn GdipCreateBitmapFromScan0(w: i32, h: i32, stride: i32, fmt: u32, scan0: usize, outp: *mut u8) -> u32 {
+    if w <= 0 || h <= 0 || outp.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let Some(bpp) = bytes_per_px(fmt) else {
+        eprintln!("nocta-pe: GDI+: Pixelformat {fmt:#x} wird nicht unterstützt (KI-PE-030)");
+        return NOT_IMPLEMENTED;
+    };
+    let mut i = Img::new(w, h, fmt);
+    if scan0 != 0 {
+        if (stride.unsigned_abs() as usize) < w as usize * bpp {
+            return INVALID_PARAMETER;
+        }
+        i.ext = Some((scan0, stride));
+        i.pull();
+    }
+    out(outp, add(Obj::Image(i)))
+}
+
+unsafe extern "win64" fn GdipCreateBitmapFromHBITMAP(hbm: usize, _pal: usize, outp: *mut u8) -> u32 {
+    let Some((w, h, px)) = super::gdi32::api::bitmap_pixels(hbm) else { return INVALID_PARAMETER };
+    // Geräteabhängige Bitmaps haben kein Alpha: wie Windows als 32bppRGB
+    let px = px.into_iter().map(|c| c | 0xFF00_0000).collect();
+    out(outp, add(Obj::Image(Img { w, h, fmt: PF_32RGB, px, ext: None, lock: None })))
+}
+
+/// Bilddatei dekodieren: PNG und BMP
+fn decode(d: &[u8]) -> Result<Img, u32> {
+    if d.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let mut dec = png::Decoder::new(d);
+        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut r = dec.read_info().map_err(|_| GENERIC_ERROR)?;
+        let mut buf = vec![0; r.output_buffer_size()];
+        let info = r.next_frame(&mut buf).map_err(|_| GENERIC_ERROR)?;
+        let (w, h) = (info.width as i32, info.height as i32);
+        let b = &buf[..info.buffer_size()];
+        let (px, alpha): (Vec<u32>, bool) = match info.color_type {
+            png::ColorType::Rgba => {
+                (b.chunks(4).map(|c| (c[3] as u32) << 24 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect(), true)
+            }
+            png::ColorType::Rgb => {
+                (b.chunks(3).map(|c| 0xFF00_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect(), false)
+            }
+            png::ColorType::GrayscaleAlpha => (b.chunks(2).map(|c| (c[1] as u32) << 24 | (c[0] as u32) * 0x01_0101).collect(), true),
+            png::ColorType::Grayscale => (b.iter().map(|&g| 0xFF00_0000 | g as u32 * 0x01_0101).collect(), false),
+            _ => return Err(UNKNOWN_IMAGE_FORMAT),
+        };
+        return Ok(Img { w, h, fmt: if alpha { PF_32ARGB } else { PF_32RGB }, px, ext: None, lock: None });
+    }
+    if d.starts_with(b"BM") && d.len() > 54 {
+        // BITMAPFILEHEADER (14 Byte, bfOffBits bei 10), dann BITMAPINFOHEADER
+        let off = u32::from_le_bytes([d[10], d[11], d[12], d[13]]) as usize;
+        let hdr = &d[14..];
+        let w = i32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+        let hh = i32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]);
+        let bpp = u16::from_le_bytes([hdr[14], hdr[15]]);
+        let comp = u32::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19]]);
+        if w <= 0 || hh == 0 || !(bpp == 24 || bpp == 32) || !(comp == 0 || comp == 3) {
+            return Err(UNKNOWN_IMAGE_FORMAT);
+        }
+        let h = hh.abs();
+        let stride = ((w as usize * bpp as usize / 8) + 3) & !3;
+        let mut px = vec![0u32; (w * h) as usize];
+        for y in 0..h {
+            let row = if hh > 0 { h - 1 - y } else { y } as usize;
+            for x in 0..w as usize {
+                let at = off + row * stride + x * bpp as usize / 8;
+                let c = d.get(at..at + 3).ok_or(GENERIC_ERROR)?;
+                px[(y * w) as usize + x] = 0xFF00_0000 | (c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32;
+            }
+        }
+        return Ok(Img { w, h, fmt: PF_32RGB, px, ext: None, lock: None });
+    }
+    eprintln!("nocta-pe: GDI+: Bildformat wird nicht unterstützt – nur PNG und BMP (KI-PE-030)");
+    Err(UNKNOWN_IMAGE_FORMAT)
+}
+
+unsafe extern "win64" fn GdipCreateBitmapFromFile(file: *const u16, outp: *mut u8) -> u32 {
+    let Some(name) = super::fs::str_w(file) else { return INVALID_PARAMETER };
+    let Ok(host) = super::paths::to_unix(&name) else { return FILE_NOT_FOUND };
+    let Ok(d) = std::fs::read(super::paths::resolve_case(&host)) else { return FILE_NOT_FOUND };
+    match decode(&d) {
+        Ok(i) => out(outp, add(Obj::Image(i))),
+        Err(e) => e,
+    }
+}
+
+/// IStream-Methode `k` des Programms aufrufen
+unsafe fn stream_call(s: usize, k: usize, args: &[usize]) -> u32 {
+    let vt = wow::get_ptr(s as *const u8);
+    let f = wow::get_ptr((vt + k * wow::ptr_size()) as *const u8);
+    let mut a = vec![s];
+    a.extend_from_slice(args);
+    wow::call_app(f, &a) as u32
+}
+
+unsafe extern "win64" fn GdipCreateBitmapFromStream(stream: usize, outp: *mut u8) -> u32 {
+    if stream == 0 {
+        return INVALID_PARAMETER;
+    }
+    // ISequentialStream::Read (3) in Blöcken bis zum Ende; Puffer unter 2 GiB für 32 Bit
+    let chunk = 64 * 1024;
+    let buf = super::heap::malloc(chunk + 8);
+    let got = buf.add(chunk) as *mut u32;
+    let mut d = Vec::new();
+    loop {
+        *got = 0;
+        let hr = stream_call(stream, 3, &[buf as usize, chunk, got as usize]);
+        let n = *got as usize;
+        d.extend_from_slice(std::slice::from_raw_parts(buf, n.min(chunk)));
+        if hr & 0x8000_0000 != 0 || n < chunk {
+            break;
+        }
+    }
+    super::heap::free(buf);
+    match decode(&d) {
+        Ok(i) => out(outp, add(Obj::Image(i))),
+        Err(e) => e,
+    }
+}
+
+unsafe extern "win64" fn GdipCloneImage(h: usize, outp: *mut u8) -> u32 {
+    let Some(mut c) = img(h, |i| {
+        i.pull();
+        i.clone()
+    }) else {
+        return INVALID_PARAMETER;
+    };
+    c.ext = None;
+    c.lock = None;
+    out(outp, add(Obj::Image(c)))
+}
+
+unsafe extern "win64" fn GdipCloneBitmapAreaI(x: i32, y: i32, w: i32, h: i32, fmt: u32, src: usize, outp: *mut u8) -> u32 {
+    if bytes_per_px(fmt).is_none() {
+        return NOT_IMPLEMENTED;
+    }
+    let r = img(src, |i| {
+        i.pull();
+        if x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > i.w || y + h > i.h {
+            return None;
+        }
+        let mut n = Img::new(w, h, fmt);
+        for yy in 0..h {
+            for xx in 0..w {
+                let c = i.px[((y + yy) * i.w + x + xx) as usize];
+                n.px[(yy * w + xx) as usize] = if fmt == PF_32ARGB || fmt == PF_32PARGB { c } else { c | 0xFF00_0000 };
+            }
+        }
+        Some(n)
+    });
+    match r {
+        None => INVALID_PARAMETER,
+        Some(None) => INVALID_PARAMETER,
+        Some(Some(n)) => out(outp, add(Obj::Image(n))),
+    }
+}
+
+extern "win64" fn GdipDisposeImage(h: usize) -> u32 {
+    with(|t| match t.objs.remove(&h) {
+        Some(Obj::Image(i)) => {
+            if let Some((p, own, ..)) = i.lock {
+                if own {
+                    // SAFETY: Sperrpuffer aus heap::malloc
+                    unsafe { super::heap::free(p as *mut u8) };
+                }
+            }
+            OK
+        }
+        Some(o) => {
+            t.objs.insert(h, o);
+            INVALID_PARAMETER
+        }
+        None => INVALID_PARAMETER,
+    })
+}
+
+unsafe extern "win64" fn GdipGetImageWidth(h: usize, w: *mut u32) -> u32 {
+    match img(h, |i| i.w) {
+        Some(v) if !w.is_null() => {
+            *w = v as u32;
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    }
+}
+unsafe extern "win64" fn GdipGetImageHeight(h: usize, v: *mut u32) -> u32 {
+    match img(h, |i| i.h) {
+        Some(x) if !v.is_null() => {
+            *v = x as u32;
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    }
+}
+unsafe extern "win64" fn GdipGetImagePixelFormat(h: usize, v: *mut u32) -> u32 {
+    match img(h, |i| i.fmt) {
+        Some(x) if !v.is_null() => {
+            *v = x;
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    }
+}
+/// Nur Formate ohne Palette: ColorPalette {Flags, Count = 0, Entries[1]} = 12 Byte
+unsafe extern "win64" fn GdipGetImagePaletteSize(h: usize, size: *mut i32) -> u32 {
+    if img(h, |_| ()).is_none() || size.is_null() {
+        return INVALID_PARAMETER;
+    }
+    *size = 12;
+    OK
+}
+unsafe extern "win64" fn GdipGetImagePalette(h: usize, pal: *mut u32, size: i32) -> u32 {
+    if img(h, |_| ()).is_none() || pal.is_null() || size < 8 {
+        return INVALID_PARAMETER;
+    }
+    *pal = 0;
+    *pal.add(1) = 0;
+    OK
+}
+
+// ---- Pixel sperren -------------------------------------------------------------------------
+
+const LOCK_READ: u32 = 1;
+const LOCK_WRITE: u32 = 2;
+const LOCK_USER_BUF: u32 = 4;
+
+/// GdipBitmapLockBits(bitmap, rect*, flags, format, BitmapData*)
+/// BitmapData: {Width, Height, Stride, PixelFormat, Scan0, Reserved}
+unsafe extern "win64" fn GdipBitmapLockBits(h: usize, rect: *const i32, flags: u32, fmt: u32, data: *mut u8) -> u32 {
+    if data.is_null() || flags & (LOCK_READ | LOCK_WRITE) == 0 {
+        return INVALID_PARAMETER;
+    }
+    let Some(bpp) = bytes_per_px(fmt) else {
+        eprintln!("nocta-pe: GDI+: LockBits mit Pixelformat {fmt:#x} wird nicht unterstützt (KI-PE-030)");
+        return NOT_IMPLEMENTED;
+    };
+    let r = img(h, |i| {
+        if i.lock.is_some() {
+            return Err(WRONG_STATE);
+        }
+        i.pull();
+        let (x, y, w, hh) = if rect.is_null() { (0, 0, i.w, i.h) } else { (*rect, *rect.add(1), *rect.add(2), *rect.add(3)) };
+        if x < 0 || y < 0 || w <= 0 || hh <= 0 || x + w > i.w || y + hh > i.h {
+            return Err(INVALID_PARAMETER);
+        }
+        let (buf, own, stride) = if flags & LOCK_USER_BUF != 0 {
+            let p = wow::get_ptr(data.add(16));
+            (p, false, *(data.add(8) as *const i32))
+        } else {
+            let stride = ((w as usize * bpp + 3) & !3) as i32;
+            (super::heap::malloc(stride as usize * hh as usize) as usize, true, stride)
+        };
+        if buf == 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        if flags & LOCK_READ != 0 || own {
+            for yy in 0..hh {
+                for xx in 0..w {
+                    let at = (buf as isize + yy as isize * stride as isize + xx as isize * bpp as isize) as *mut u8;
+                    write_px(at, fmt, i.px[((y + yy) * i.w + x + xx) as usize]);
+                }
+            }
+        }
+        i.lock = Some((buf, own, (x, y, w, hh), fmt, flags & LOCK_WRITE != 0, stride));
+        Ok((w, hh, stride, buf))
+    });
+    match r {
+        None => INVALID_PARAMETER,
+        Some(Err(e)) => e,
+        Some(Ok((w, hh, stride, buf))) => {
+            *(data as *mut u32) = w as u32;
+            *(data.add(4) as *mut u32) = hh as u32;
+            *(data.add(8) as *mut i32) = stride;
+            *(data.add(12) as *mut u32) = fmt;
+            wow::put_ptr(data.add(16), buf);
+            OK
+        }
+    }
+}
+
+unsafe extern "win64" fn GdipBitmapUnlockBits(h: usize, _data: *mut u8) -> u32 {
+    let r = img(h, |i| {
+        let Some((buf, own, (x, y, w, hh), fmt, write, stride)) = i.lock.take() else { return WRONG_STATE };
+        let bpp = bytes_per_px(fmt).unwrap_or(4);
+        if write {
+            for yy in 0..hh {
+                for xx in 0..w {
+                    let at = (buf as isize + yy as isize * stride as isize + xx as isize * bpp as isize) as *const u8;
+                    let c = read_px(at, fmt);
+                    let keep_alpha = i.fmt == PF_32ARGB || i.fmt == PF_32PARGB;
+                    i.px[((y + yy) * i.w + x + xx) as usize] = if keep_alpha { c } else { c | 0xFF00_0000 };
+                }
+            }
+            i.push();
+        }
+        if own {
+            super::heap::free(buf as *mut u8);
+        }
+        OK
+    });
+    r.unwrap_or(INVALID_PARAMETER)
+}
+
+// ---- Speichern -----------------------------------------------------------------------------
+
+const CLSID_BMP: [u8; 16] = guid(0x557C_F400, 0x1A04, 0x11D3, [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E]);
+const CLSID_PNG: [u8; 16] = guid(0x557C_F406, 0x1A04, 0x11D3, [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E]);
+const FORMAT_BMP: [u8; 16] = guid(0xB96B_3CAB, 0x0728, 0x11D3, [0x9D, 0x7B, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E]);
+const FORMAT_PNG: [u8; 16] = guid(0xB96B_3CAF, 0x0728, 0x11D3, [0x9D, 0x7B, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E]);
+
+const fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> [u8; 16] {
+    let a = a.to_le_bytes();
+    let b = b.to_le_bytes();
+    let c = c.to_le_bytes();
+    [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]
+}
+
+/// (CLSID, FormatID, Name, Endungen, MIME)
+const ENCODERS: [([u8; 16], [u8; 16], &str, &str, &str); 2] = [
+    (CLSID_BMP, FORMAT_BMP, "Built-in BMP Codec", "*.BMP;*.DIB;*.RLE", "image/bmp"),
+    (CLSID_PNG, FORMAT_PNG, "Built-in PNG Codec", "*.PNG", "image/png"),
+];
+
+fn codec_size() -> usize {
+    if wow::ptr_size() == 4 {
+        76
+    } else {
+        104
+    }
+}
+fn encoders_bytes() -> usize {
+    let strings: usize = ENCODERS.iter().map(|e| (e.2.len() + e.3.len() + e.4.len() + 3 + "BMP".len() + 1) * 2).sum();
+    ENCODERS.len() * codec_size() + strings
+}
+
+unsafe extern "win64" fn GdipGetImageEncodersSize(num: *mut u32, size: *mut u32) -> u32 {
+    if num.is_null() || size.is_null() {
+        return INVALID_PARAMETER;
+    }
+    *num = ENCODERS.len() as u32;
+    *size = encoders_bytes() as u32;
+    OK
+}
+
+/// ImageCodecInfo-Feld; Zeichenketten folgen im selben Puffer
+unsafe extern "win64" fn GdipGetImageEncoders(num: u32, size: u32, out: *mut u8) -> u32 {
+    if out.is_null() || num as usize != ENCODERS.len() || (size as usize) < encoders_bytes() {
+        return INVALID_PARAMETER;
+    }
+    let ps = wow::ptr_size();
+    let mut strings = out.add(ENCODERS.len() * codec_size());
+    let mut put_str = |s: &str| -> usize {
+        let at = strings as usize;
+        for (k, u) in s.encode_utf16().chain([0]).enumerate() {
+            std::ptr::write_unaligned((strings as *mut u16).add(k), u);
+        }
+        strings = strings.add((s.len() + 1) * 2);
+        at
+    };
+    for (k, (clsid, fmt, name, ext, mime)) in ENCODERS.iter().enumerate() {
+        let e = out.add(k * codec_size());
+        std::ptr::copy_nonoverlapping(clsid.as_ptr(), e, 16);
+        std::ptr::copy_nonoverlapping(fmt.as_ptr(), e.add(16), 16);
+        let desc = &mime[6..].to_uppercase();
+        wow::put_ptr(e.add(32), put_str(name));
+        wow::put_ptr(e.add(32 + ps), 0); // DllName: eingebaut
+        wow::put_ptr(e.add(32 + 2 * ps), put_str(desc));
+        wow::put_ptr(e.add(32 + 3 * ps), put_str(ext));
+        wow::put_ptr(e.add(32 + 4 * ps), put_str(mime));
+        let d = e.add(32 + 5 * ps) as *mut u32;
+        *d = 0x1_0007; // Encoder | Decoder | SupportBitmap | Builtin
+        *d.add(1) = 1;
+        *d.add(2) = 0; // keine Signaturen angegeben
+        *d.add(3) = 0;
+        wow::put_ptr(e.add(32 + 5 * ps + 16), 0);
+        wow::put_ptr(e.add(32 + 6 * ps + 16), 0);
+    }
+    OK
+}
+
+fn encode(i: &Img, clsid: &[u8]) -> Option<Vec<u8>> {
+    if clsid == CLSID_PNG {
+        let mut v = Vec::new();
+        {
+            let mut e = png::Encoder::new(&mut v, i.w as u32, i.h as u32);
+            e.set_color(png::ColorType::Rgba);
+            e.set_depth(png::BitDepth::Eight);
+            let mut wr = e.write_header().ok()?;
+            let data: Vec<u8> = i.px.iter().flat_map(|&c| [(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]).collect();
+            wr.write_image_data(&data).ok()?;
+        }
+        return Some(v);
+    }
+    if clsid == CLSID_BMP {
+        // 32-Bit-BMP von unten nach oben, BITMAPINFOHEADER
+        let size = 14 + 40 + i.px.len() * 4;
+        let mut v = Vec::with_capacity(size);
+        v.extend_from_slice(b"BM");
+        v.extend_from_slice(&(size as u32).to_le_bytes());
+        v.extend_from_slice(&[0; 4]);
+        v.extend_from_slice(&54u32.to_le_bytes());
+        for x in [40u32, i.w as u32, i.h as u32] {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&32u16.to_le_bytes());
+        v.extend_from_slice(&[0; 24]);
+        for y in (0..i.h).rev() {
+            for x in 0..i.w {
+                v.extend_from_slice(&i.px[(y * i.w + x) as usize].to_le_bytes());
+            }
+        }
+        return Some(v);
+    }
+    None
+}
+
+unsafe extern "win64" fn GdipSaveImageToStream(h: usize, stream: usize, clsid: *const u8, _params: usize) -> u32 {
+    if stream == 0 || clsid.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let id = std::slice::from_raw_parts(clsid, 16);
+    let Some(enc) = img(h, |i| {
+        i.pull();
+        encode(i, id)
+    }) else {
+        return INVALID_PARAMETER;
+    };
+    let Some(bytes) = enc else {
+        eprintln!("nocta-pe: GDI+: Kodierer nicht vorhanden – nur PNG und BMP (KI-PE-030)");
+        return UNKNOWN_IMAGE_FORMAT;
+    };
+    let buf = super::heap::malloc(bytes.len() + 4);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
+    let written = buf.add(bytes.len()) as *mut u32;
+    let hr = stream_call(stream, 4, &[buf as usize, bytes.len(), written as usize]);
+    super::heap::free(buf);
+    if hr & 0x8000_0000 != 0 {
+        GENERIC_ERROR
+    } else {
+        OK
+    }
+}
+
+// ---- Grafikkontexte, Stifte, Pinsel --------------------------------------------------------
+
+unsafe extern "win64" fn GdipCreateFromHDC(hdc: usize, outp: *mut u8) -> u32 {
+    if hdc == 0 {
+        return INVALID_PARAMETER;
+    }
+    if !started() {
+        return NOT_INITIALIZED;
+    }
+    out(outp, add(Obj::Graphics(Gfx { target: Target::Dc(hdc), smoothing: 0, interp: 0, pixel_offset: 0, copy: false })))
+}
+unsafe extern "win64" fn GdipGetImageGraphicsContext(h: usize, outp: *mut u8) -> u32 {
+    if img(h, |_| ()).is_none() {
+        return INVALID_PARAMETER;
+    }
+    out(outp, add(Obj::Graphics(Gfx { target: Target::Image(h), smoothing: 0, interp: 0, pixel_offset: 0, copy: false })))
+}
+
+fn remove(h: usize, ok: impl Fn(&Obj) -> bool) -> u32 {
+    with(|t| match t.objs.get(&h) {
+        Some(o) if ok(o) => {
+            t.objs.remove(&h);
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    })
+}
+extern "win64" fn GdipDeleteGraphics(g: usize) -> u32 {
+    remove(g, |o| matches!(o, Obj::Graphics(_)))
+}
+fn gfx_set(g: usize, f: impl FnOnce(&mut Gfx)) -> u32 {
+    with(|t| match t.objs.get_mut(&g) {
+        Some(Obj::Graphics(x)) => {
+            f(x);
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    })
+}
+extern "win64" fn GdipSetSmoothingMode(g: usize, m: i32) -> u32 {
+    gfx_set(g, |x| x.smoothing = m)
+}
+extern "win64" fn GdipSetInterpolationMode(g: usize, m: i32) -> u32 {
+    gfx_set(g, |x| x.interp = m)
+}
+extern "win64" fn GdipSetPixelOffsetMode(g: usize, m: i32) -> u32 {
+    gfx_set(g, |x| x.pixel_offset = m)
+}
+extern "win64" fn GdipSetCompositingMode(g: usize, m: i32) -> u32 {
+    gfx_set(g, |x| x.copy = m == 1)
+}
+
+/// GdipCreatePen1(ARGB, Breite, Einheit, Stift*): Einheiten außer Pixel/Welt nicht umgesetzt
+unsafe extern "win64" fn GdipCreatePen1(argb: u32, width: f32, unit: i32, outp: *mut u8) -> u32 {
+    if !matches!(unit, 0 | 2) {
+        eprintln!("nocta-pe: GDI+: Stift-Einheit {unit} wird als Pixel behandelt (KI-PE-030)");
+    }
+    out(outp, add(Obj::Pen(argb, width)))
+}
+extern "win64" fn GdipDeletePen(p: usize) -> u32 {
+    remove(p, |o| matches!(o, Obj::Pen(..)))
+}
+unsafe extern "win64" fn GdipCreateSolidFill(argb: u32, outp: *mut u8) -> u32 {
+    out(outp, add(Obj::Brush(argb)))
+}
+unsafe extern "win64" fn GdipCloneBrush(b: usize, outp: *mut u8) -> u32 {
+    let c = with(|t| match t.objs.get(&b) {
+        Some(Obj::Brush(c)) => Some(*c),
+        _ => None,
+    });
+    match c {
+        Some(c) => out(outp, add(Obj::Brush(c))),
+        None => INVALID_PARAMETER,
+    }
+}
+extern "win64" fn GdipDeleteBrush(b: usize) -> u32 {
+    remove(b, |o| matches!(o, Obj::Brush(_)))
+}
+
+// ---- Pfade ---------------------------------------------------------------------------------
+
+unsafe extern "win64" fn GdipCreatePath(fill_mode: i32, outp: *mut u8) -> u32 {
+    out(outp, add(Obj::Path(Path { figures: Vec::new(), open_new: true, winding: fill_mode == 1 })))
+}
+extern "win64" fn GdipDeletePath(p: usize) -> u32 {
+    remove(p, |o| matches!(o, Obj::Path(_)))
+}
+fn path<R>(p: usize, f: impl FnOnce(&mut Path) -> R) -> Option<R> {
+    with(|t| match t.objs.get_mut(&p) {
+        Some(Obj::Path(x)) => Some(f(x)),
+        _ => None,
+    })
+}
+impl Path {
+    /// Punkte an die laufende Figur hängen (verbunden mit dem letzten Punkt)
+    fn extend(&mut self, pts: &[(f32, f32)]) {
+        if self.open_new || self.figures.is_empty() {
+            self.figures.push((Vec::new(), false));
+            self.open_new = false;
+        }
+        let fig = &mut self.figures.last_mut().unwrap().0;
+        for &p in pts {
+            if fig.last() != Some(&p) {
+                fig.push(p);
+            }
+        }
+    }
+}
+extern "win64" fn GdipAddPathLineI(p: usize, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    path(p, |x| x.extend(&[(x1 as f32, y1 as f32), (x2 as f32, y2 as f32)])).map_or(INVALID_PARAMETER, |_| OK)
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn GdipAddPathBezierI(p: usize, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+    let pts = bezier([(x1, y1), (x2, y2), (x3, y3), (x4, y4)].map(|(a, b)| (a as f32, b as f32)));
+    path(p, |x| x.extend(&pts)).map_or(INVALID_PARAMETER, |_| OK)
+}
+extern "win64" fn GdipAddPathArcI(p: usize, x: i32, y: i32, w: i32, h: i32, start: f32, sweep: f32) -> u32 {
+    if w <= 0 || h <= 0 {
+        return INVALID_PARAMETER;
+    }
+    let pts = arc(x as f32, y as f32, w as f32, h as f32, start, sweep);
+    path(p, |x| x.extend(&pts)).map_or(INVALID_PARAMETER, |_| OK)
+}
+extern "win64" fn GdipStartPathFigure(p: usize) -> u32 {
+    path(p, |x| x.open_new = true).map_or(INVALID_PARAMETER, |_| OK)
+}
+extern "win64" fn GdipClosePathFigure(p: usize) -> u32 {
+    path(p, |x| {
+        if let Some(f) = x.figures.last_mut() {
+            f.1 = true;
+        }
+        x.open_new = true;
+    })
+    .map_or(INVALID_PARAMETER, |_| OK)
+}
+
+/// Kubische Bézierkurve in Strecken
+fn bezier(p: [(f32, f32); 4]) -> Vec<(f32, f32)> {
+    let len =
+        (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1) + (p[2].0 - p[1].0).hypot(p[2].1 - p[1].1) + (p[3].0 - p[2].0).hypot(p[3].1 - p[2].1);
+    let n = (len / 3.0).clamp(4.0, 200.0) as usize;
+    (0..=n)
+        .map(|k| {
+            let t = k as f32 / n as f32;
+            let u = 1.0 - t;
+            let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+            (a * p[0].0 + b * p[1].0 + c * p[2].0 + d * p[3].0, a * p[0].1 + b * p[1].1 + c * p[2].1 + d * p[3].1)
+        })
+        .collect()
+}
+
+/// Ellipsenbogen im Rechteck; Winkel in Grad im Uhrzeigersinn ab der x-Achse (echter Winkel
+/// zum Mittelpunkt, nicht Parameterwinkel – wie GDI+)
+fn arc(x: f32, y: f32, w: f32, h: f32, start: f32, sweep: f32) -> Vec<(f32, f32)> {
+    let (rx, ry) = (w / 2.0, h / 2.0);
+    let (cx, cy) = (x + rx, y + ry);
+    let n = ((sweep.abs() / 360.0) * (rx + ry) * 0.8).clamp(4.0, 360.0) as usize;
+    (0..=n)
+        .map(|k| {
+            let a = (start + sweep * k as f32 / n as f32).to_radians();
+            let t = (rx * a.sin()).atan2(ry * a.cos());
+            (cx + rx * t.cos(), cy + ry * t.sin())
+        })
+        .collect()
+}
+
+// ---- Rasterung -----------------------------------------------------------------------------
+
+/// Polygone füllen; `plot(x, y, Deckung 0…1)`. Kantenglättung: 4 Teilzeilen × Spaltenanteil.
+fn fill_polys(polys: &[Vec<(f32, f32)>], winding: bool, aa: bool, bounds: (i32, i32, i32, i32), plot: &mut dyn FnMut(i32, i32, f32)) {
+    let mut edges = Vec::new();
+    let (mut miny, mut maxy) = (f32::MAX, f32::MIN);
+    for p in polys {
+        if p.len() < 2 {
+            continue;
+        }
+        for k in 0..p.len() {
+            let (a, b) = (p[k], p[(k + 1) % p.len()]);
+            if a.1 != b.1 {
+                edges.push((a, b));
+            }
+            miny = miny.min(a.1);
+            maxy = maxy.max(a.1);
+        }
+    }
+    if edges.is_empty() {
+        return;
+    }
+    let y0 = (miny.floor() as i32).max(bounds.1);
+    let y1 = (maxy.ceil() as i32).min(bounds.3);
+    let sub: &[f32] = if aa { &[0.125, 0.375, 0.625, 0.875] } else { &[0.5] };
+    let w = (bounds.2 - bounds.0).max(0) as usize;
+    let mut row = vec![0f32; w + 1];
+    for y in y0..y1 {
+        row.iter_mut().for_each(|v| *v = 0.0);
+        let (mut lo, mut hi) = (usize::MAX, 0usize);
+        for &s in sub {
+            let sy = y as f32 + s;
+            let mut xs: Vec<(f32, i32)> = edges
+                .iter()
+                .filter_map(|&(a, b)| {
+                    let (top, bot, dir) = if a.1 < b.1 { (a, b, 1) } else { (b, a, -1) };
+                    (sy >= top.1 && sy < bot.1).then(|| (top.0 + (sy - top.1) * (bot.0 - top.0) / (bot.1 - top.1), dir))
+                })
+                .collect();
+            xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut wind = 0;
+            for k in 0..xs.len().saturating_sub(1) {
+                wind += xs[k].1;
+                let inside = if winding { wind != 0 } else { (k + 1) % 2 == 1 };
+                if !inside {
+                    continue;
+                }
+                let (mut xa, mut xb) = (xs[k].0 - bounds.0 as f32, xs[k + 1].0 - bounds.0 as f32);
+                if !aa {
+                    xa = (xa - 0.5).ceil() + 0.0;
+                    xb = (xb - 0.5).ceil();
+                }
+                xa = xa.clamp(0.0, w as f32);
+                xb = xb.clamp(0.0, w as f32);
+                if xb <= xa {
+                    continue;
+                }
+                let weight = 1.0 / sub.len() as f32;
+                let (ia, ib) = (xa.floor() as usize, xb.floor() as usize);
+                lo = lo.min(ia);
+                hi = hi.max(ib + 1);
+                if ia == ib {
+                    row[ia] += (xb - xa) * weight;
+                } else {
+                    row[ia] += (1.0 - (xa - ia as f32)) * weight;
+                    for v in &mut row[ia + 1..ib] {
+                        *v += weight;
+                    }
+                    if ib < row.len() {
+                        row[ib] += (xb - ib as f32) * weight;
+                    }
+                }
+            }
+        }
+        for (x, &cov) in row.iter().enumerate().take(hi.min(w)).skip(if lo == usize::MAX { w } else { lo }) {
+            if cov > 0.003 {
+                plot(bounds.0 + x as i32, y, cov.min(1.0));
+            }
+        }
+    }
+}
+
+/// Linienzug als Polygone (Rechteck je Strecke, Gelenke als Achtecke) – Füllen mit Winding
+fn stroke(pts: &[(f32, f32)], closed: bool, width: f32) -> Vec<Vec<(f32, f32)>> {
+    let r = width.max(1.0) / 2.0;
+    let mut out = Vec::new();
+    let n = pts.len();
+    if n == 1 {
+        out.push(octagon(pts[0], r));
+    }
+    let segs = if closed && n > 2 { n } else { n.saturating_sub(1) };
+    for k in 0..segs {
+        let (a, b) = (pts[k], pts[(k + 1) % n]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        if len < 1e-6 {
+            continue;
+        }
+        let (nx, ny) = (-dy / len * r, dx / len * r);
+        out.push(vec![(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)]);
+        if r > 1.0 && (k + 1 < segs || closed) {
+            out.push(octagon(b, r));
+        }
+    }
+    out
+}
+fn octagon(c: (f32, f32), r: f32) -> Vec<(f32, f32)> {
+    (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).map(|a| (c.0 + r * a.cos(), c.1 + r * a.sin())).collect()
+}
+
+/// Ziel des Grafikkontexts ansteuern: `f(bounds, put(x, y, ARGB, Deckung))`
+fn render(g: usize, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i32, i32, u32, f32))) -> u32 {
+    let Some((target, aa, off, copy)) = with(|t| match t.objs.get(&g) {
+        Some(Obj::Graphics(x)) => Some((
+            match x.target {
+                Target::Dc(d) => Target::Dc(d),
+                Target::Image(i) => Target::Image(i),
+            },
+            matches!(x.smoothing, 2 | 4 | 5),
+            matches!(x.pixel_offset, 2 | 4),
+            x.copy,
+        )),
+        _ => None,
+    }) else {
+        return INVALID_PARAMETER;
+    };
+    let _ = off;
+    match target {
+        Target::Dc(hdc) => {
+            let ok = super::gdi32::api::raster(hdc, |b, put| {
+                let mut p = |x: i32, y: i32, c: u32, cov: f32| {
+                    let a = ((c >> 24) as f32 * cov).round() as u8;
+                    if copy && cov >= 0.999 {
+                        put(x, y, c & 0xFF_FFFF, 255, true);
+                    } else {
+                        put(x, y, c & 0xFF_FFFF, a, false);
+                    }
+                };
+                f(b, aa, &mut p)
+            });
+            if ok {
+                OK
+            } else {
+                INVALID_PARAMETER
+            }
+        }
+        Target::Image(h) => {
+            // Bild außerhalb der Tabellensperre bearbeiten (f kann nichts nachschlagen müssen)
+            let Some(mut im) = with(|t| match t.objs.get_mut(&h) {
+                Some(Obj::Image(i)) => {
+                    i.pull();
+                    Some(std::mem::replace(&mut i.px, Vec::new()))
+                }
+                _ => None,
+            }) else {
+                return INVALID_PARAMETER;
+            };
+            let (w, hh) = img(h, |i| (i.w, i.h)).unwrap_or((0, 0));
+            let alpha_img = img(h, |i| i.fmt == PF_32ARGB || i.fmt == PF_32PARGB).unwrap_or(true);
+            {
+                let mut p = |x: i32, y: i32, c: u32, cov: f32| {
+                    if x < 0 || y < 0 || x >= w || y >= hh {
+                        return;
+                    }
+                    let d = &mut im[(y * w + x) as usize];
+                    let sa = (c >> 24) as f32 / 255.0 * cov;
+                    if copy {
+                        let a = ((c >> 24) as f32 * cov).round() as u32;
+                        *d = (a << 24) | (c & 0xFF_FFFF);
+                    } else {
+                        *d = over(*d, c, sa);
+                    }
+                    if !alpha_img {
+                        *d |= 0xFF00_0000;
+                    }
+                };
+                f((0, 0, w, hh), aa, &mut p);
+            }
+            img(h, |i| {
+                i.px = im;
+                i.push();
+            });
+            OK
+        }
+    }
+}
+
+/// Quelle (Deckung `sa`) über Ziel mischen, beides nicht vormultipliziert
+fn over(d: u32, s: u32, sa: f32) -> u32 {
+    let da = (d >> 24) as f32 / 255.0;
+    let oa = sa + da * (1.0 - sa);
+    if oa <= 0.0 {
+        return 0;
+    }
+    let ch = |k: u32| {
+        let (sc, dc) = (((s >> k) & 0xFF) as f32, ((d >> k) & 0xFF) as f32);
+        (((sc * sa + dc * da * (1.0 - sa)) / oa).round() as u32).min(255) << k
+    };
+    ((oa * 255.0).round() as u32) << 24 | ch(16) | ch(8) | ch(0)
+}
+
+fn pen_of(p: usize) -> Option<(u32, f32)> {
+    with(|t| match t.objs.get(&p) {
+        Some(Obj::Pen(c, w)) => Some((*c, *w)),
+        _ => None,
+    })
+}
+fn brush_of(b: usize) -> Option<u32> {
+    with(|t| match t.objs.get(&b) {
+        Some(Obj::Brush(c)) => Some(*c),
+        _ => None,
+    })
+}
+
+/// Pixelmitten: ganzzahlige Koordinaten treffen Pixelmitten (+0,5), außer PixelOffsetMode Half
+fn draw_lines(g: usize, pen: usize, pts: Vec<(f32, f32)>, closed: bool) -> u32 {
+    let Some((c, w)) = pen_of(pen) else { return INVALID_PARAMETER };
+    let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x + 0.5, y + 0.5)).collect();
+    let polys = stroke(&pts, closed, w);
+    render(g, |b, aa, put| fill_polys(&polys, true, aa, b, &mut |x, y, cov| put(x, y, c, cov)))
+}
+
+extern "win64" fn GdipDrawLineI(g: usize, pen: usize, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    draw_lines(g, pen, vec![(x1 as f32, y1 as f32), (x2 as f32, y2 as f32)], false)
+}
+extern "win64" fn GdipDrawLine(g: usize, pen: usize, x1: f32, y1: f32, x2: f32, y2: f32) -> u32 {
+    draw_lines(g, pen, vec![(x1, y1), (x2, y2)], false)
+}
+unsafe extern "win64" fn GdipDrawLinesI(g: usize, pen: usize, pts: *const i32, n: i32) -> u32 {
+    if pts.is_null() || n < 2 {
+        return INVALID_PARAMETER;
+    }
+    let v = (0..n as usize).map(|k| (*pts.add(2 * k) as f32, *pts.add(2 * k + 1) as f32)).collect();
+    draw_lines(g, pen, v, false)
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn GdipDrawBezierI(g: usize, pen: usize, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+    let pts = bezier([(x1, y1), (x2, y2), (x3, y3), (x4, y4)].map(|(a, b)| (a as f32, b as f32)));
+    draw_lines(g, pen, pts, false)
+}
+extern "win64" fn GdipFillRectangleI(g: usize, brush: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
+    if w <= 0 || h <= 0 {
+        return OK;
+    }
+    let (x, y, r, b) = (x as f32, y as f32, (x + w) as f32, (y + h) as f32);
+    let poly = vec![vec![(x, y), (r, y), (r, b), (x, b)]];
+    render(g, |bd, aa, put| fill_polys(&poly, false, aa, bd, &mut |px, py, cov| put(px, py, c, cov)))
+}
+extern "win64" fn GdipFillPath(g: usize, brush: usize, p: usize) -> u32 {
+    let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
+    let Some((figs, winding)) = path(p, |x| (x.figures.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), x.winding)) else {
+        return INVALID_PARAMETER;
+    };
+    let figs: Vec<Vec<(f32, f32)>> = figs.into_iter().map(|f| f.into_iter().map(|(x, y)| (x + 0.5, y + 0.5)).collect()).collect();
+    render(g, |b, aa, put| fill_polys(&figs, winding, aa, b, &mut |x, y, cov| put(x, y, c, cov)))
+}
+extern "win64" fn GdipDrawPath(g: usize, pen: usize, p: usize) -> u32 {
+    let Some(figs) = path(p, |x| x.figures.clone()) else { return INVALID_PARAMETER };
+    for (pts, closed) in figs {
+        let r = draw_lines(g, pen, pts, closed);
+        if r != OK {
+            return r;
+        }
+    }
+    OK
+}
+
+// ---- Bilder zeichnen -----------------------------------------------------------------------
+
+/// Ausschnitt (sx, sy, sw, sh) des Bildes nach (dx, dy, dw, dh) zeichnen
+fn draw_image(g: usize, im: usize, d: (f32, f32, f32, f32), s: (f32, f32, f32, f32)) -> u32 {
+    let Some(src) = img(im, |i| {
+        i.pull();
+        (i.w, i.h, i.px.clone())
+    }) else {
+        return INVALID_PARAMETER;
+    };
+    let nearest = with(|t| match t.objs.get(&g) {
+        Some(Obj::Graphics(x)) => x.interp == 5,
+        _ => false,
+    });
+    if d.2 == 0.0 || d.3 == 0.0 || s.2 <= 0.0 || s.3 <= 0.0 {
+        return OK;
+    }
+    let (sw, sh, px) = src;
+    let sample = |u: f32, v: f32| -> u32 {
+        let at = |x: i32, y: i32| px[(y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) as usize];
+        if nearest {
+            return at(u.floor() as i32, v.floor() as i32);
+        }
+        // bilinear, mit vormultipliziertem Alpha
+        let (u, v) = (u - 0.5, v - 0.5);
+        let (x0, y0) = (u.floor() as i32, v.floor() as i32);
+        let (fx, fy) = (u - x0 as f32, v - y0 as f32);
+        let ps = [premul(at(x0, y0)), premul(at(x0 + 1, y0)), premul(at(x0, y0 + 1)), premul(at(x0 + 1, y0 + 1))];
+        let ws = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
+        let ch = |k: u32| (ps.iter().zip(ws).map(|(p, w)| ((p >> k) & 0xFF) as f32 * w).sum::<f32>().round() as u32).min(255) << k;
+        unpremul(ch(24) | ch(16) | ch(8) | ch(0))
+    };
+    render(g, |b, _aa, put| {
+        let (x0, x1) = (d.0.min(d.0 + d.2), d.0.max(d.0 + d.2));
+        let (y0, y1) = (d.1.min(d.1 + d.3), d.1.max(d.1 + d.3));
+        for y in (y0.floor() as i32).max(b.1)..(y1.ceil() as i32).min(b.3) {
+            for x in (x0.floor() as i32).max(b.0)..(x1.ceil() as i32).min(b.2) {
+                let u = s.0 + (x as f32 + 0.5 - d.0) / d.2 * s.2;
+                let v = s.1 + (y as f32 + 0.5 - d.1) / d.3 * s.3;
+                if u < s.0 || v < s.1 || u >= s.0 + s.2 || v >= s.1 + s.3 {
+                    continue;
+                }
+                put(x, y, sample(u, v), 1.0);
+            }
+        }
+    })
+}
+
+extern "win64" fn GdipDrawImageI(g: usize, im: usize, x: i32, y: i32) -> u32 {
+    let Some((w, h)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
+    draw_image(g, im, (x as f32, y as f32, w, h), (0.0, 0.0, w, h))
+}
+extern "win64" fn GdipDrawImageRectI(g: usize, im: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let Some((iw, ih)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
+    draw_image(g, im, (x as f32, y as f32, w as f32, h as f32), (0.0, 0.0, iw, ih))
+}
+/// …RectRectI(g, Bild, Ziel x/y/b/h, Quelle x/y/b/h, Einheit, ImageAttributes, Rückruf, Daten)
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn GdipDrawImageRectRectI(
+    g: usize,
+    im: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    unit: i32,
+    attrs: usize,
+    _cb: usize,
+    _cbdata: usize,
+) -> u32 {
+    if unit != 2 {
+        return NOT_IMPLEMENTED; // nur UnitPixel
+    }
+    if attrs != 0 {
+        eprintln!("nocta-pe: GDI+: ImageAttributes werden nicht ausgewertet (KI-PE-030)");
+    }
+    draw_image(g, im, (dx as f32, dy as f32, dw as f32, dh as f32), (sx as f32, sy as f32, sw as f32, sh as f32))
+}
+
+pub fn exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        GdiplusStartup,
+        GdiplusShutdown,
+        GdipAlloc,
+        GdipFree,
+        GdipCreateBitmapFromScan0,
+        GdipCreateBitmapFromHBITMAP,
+        GdipCreateBitmapFromFile,
+        GdipCreateBitmapFromStream,
+        GdipCloneImage,
+        GdipCloneBitmapAreaI,
+        GdipDisposeImage,
+        GdipGetImageWidth,
+        GdipGetImageHeight,
+        GdipGetImagePixelFormat,
+        GdipGetImagePaletteSize,
+        GdipGetImagePalette,
+        GdipBitmapLockBits,
+        GdipBitmapUnlockBits,
+        GdipGetImageEncodersSize,
+        GdipGetImageEncoders,
+        GdipSaveImageToStream,
+        GdipCreateFromHDC,
+        GdipGetImageGraphicsContext,
+        GdipDeleteGraphics,
+        GdipSetSmoothingMode,
+        GdipSetInterpolationMode,
+        GdipSetPixelOffsetMode,
+        GdipSetCompositingMode,
+        GdipCreatePen1,
+        GdipDeletePen,
+        GdipCreateSolidFill,
+        GdipCloneBrush,
+        GdipDeleteBrush,
+        GdipCreatePath,
+        GdipDeletePath,
+        GdipAddPathLineI,
+        GdipAddPathBezierI,
+        GdipAddPathArcI,
+        GdipStartPathFigure,
+        GdipClosePathFigure,
+        GdipDrawLineI,
+        GdipDrawLine,
+        GdipDrawLinesI,
+        GdipDrawBezierI,
+        GdipFillRectangleI,
+        GdipFillPath,
+        GdipDrawPath,
+        GdipDrawImageI,
+        GdipDrawImageRectI,
+        GdipDrawImageRectRectI,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rechteck_ohne_glaettung_deckt_genau() {
+        let mut hits = Vec::new();
+        fill_polys(&[vec![(1.0, 1.0), (4.0, 1.0), (4.0, 3.0), (1.0, 3.0)]], false, false, (0, 0, 10, 10), &mut |x, y, c| {
+            hits.push((x, y, c))
+        });
+        assert_eq!(hits.len(), 6);
+        assert!(hits.iter().all(|h| h.2 > 0.99 && (1..4).contains(&h.0) && (1..3).contains(&h.1)));
+    }
+
+    #[test]
+    fn halbe_pixel_mit_glaettung() {
+        let mut sum = 0.0;
+        fill_polys(&[vec![(0.5, 0.0), (2.0, 0.0), (2.0, 1.0), (0.5, 1.0)]], false, true, (0, 0, 4, 4), &mut |_, _, c| sum += c);
+        assert!((sum - 1.5).abs() < 0.05, "{sum}");
+    }
+
+    #[test]
+    fn mischen_und_vormultiplizieren() {
+        assert_eq!(over(0xFFFF_FFFF, 0xFF00_0000, 1.0), 0xFF00_0000);
+        let m = over(0xFFFF_FFFF, 0xFF00_0000, 0.5);
+        assert_eq!(m >> 24, 0xFF);
+        assert!(((m >> 16) & 0xFF).abs_diff(128) <= 1);
+        assert_eq!(unpremul(premul(0x80FF_0000)), 0x80FF_0000);
+    }
+
+    #[test]
+    fn bogen_beginnt_beim_startwinkel() {
+        let p = arc(0.0, 0.0, 20.0, 10.0, 90.0, 90.0);
+        assert!((p[0].0 - 10.0).abs() < 1e-3 && (p[0].1 - 10.0).abs() < 1e-3);
+        let l = p.last().unwrap();
+        assert!((l.0 - 0.0).abs() < 1e-3 && (l.1 - 5.0).abs() < 1e-3);
+    }
+}

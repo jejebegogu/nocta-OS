@@ -629,7 +629,7 @@ pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![
+    let mut v = t![
         PathFileExistsW,
         PathFileExistsA,
         PathIsDirectoryW,
@@ -682,7 +682,9 @@ pub fn exports() -> super::ExportTable {
         ColorRGBToHLS,
         ColorHLSToRGB,
         ColorAdjustLuma,
-    ]
+    ];
+    v.push(("SHCreateMemStream", super::memstream::SHCreateMemStream as *const () as usize));
+    v
 }
 
 #[cfg(test)]

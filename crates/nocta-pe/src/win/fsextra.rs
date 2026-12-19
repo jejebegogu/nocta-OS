@@ -188,16 +188,42 @@ fn timeval_100ns(t: libc::timeval) -> u64 {
     t.tv_sec as u64 * 10_000_000 + t.tv_usec as u64 * 10
 }
 
-/// Startzeit des eigenen Prozesses (Sekunden seit 1970) aus /proc
-fn process_start_unix() -> Option<(i64, i64)> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    // Feld 22 (starttime) nach dem schließenden ')' des Programmnamens
-    let rest = &stat[stat.rfind(')')? + 2..];
-    let ticks: u64 = rest.split_whitespace().nth(19)?.parse().ok()?;
+/// Startzeit (Sekunden, Nanosekunden seit 1970), Benutzer- und Systemzeit (Takte) aus einer
+/// /proc-stat-Datei (Prozess oder einzelner Thread)
+fn proc_stat_times(path: &str) -> Option<((i64, i64), u64, u64)> {
+    let stat = std::fs::read_to_string(path).ok()?;
+    // Felder nach dem schließenden ')' des Programmnamens: utime = 14, stime = 15, starttime = 22
+    let f: Vec<&str> = stat[stat.rfind(')')? + 2..].split_whitespace().collect();
+    let num = |i: usize| -> Option<u64> { f.get(i)?.parse().ok() };
+    let (utime, stime, ticks) = (num(11)?, num(12)?, num(19)?);
     let btime: i64 = std::fs::read_to_string("/proc/stat").ok()?.lines().find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
     // SAFETY: einfacher Systemaufruf
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
-    Some((btime + (ticks / hz) as i64, ((ticks % hz) * 1_000_000_000 / hz) as i64))
+    let start = (btime + (ticks / hz) as i64, ((ticks % hz) * 1_000_000_000 / hz) as i64);
+    Some((start, utime * 10_000_000 / hz, stime * 10_000_000 / hz))
+}
+/// Startzeit des eigenen Prozesses (Sekunden seit 1970) aus /proc
+fn process_start_unix() -> Option<(i64, i64)> {
+    proc_stat_times("/proc/self/stat").map(|t| t.0)
+}
+
+/// GetThreadTimes: Start-, End-, System- und Benutzerzeit eines Threads (aus /proc/self/task)
+unsafe extern "win64" fn GetThreadTimes(h: usize, create: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> Bool {
+    let tid = if h == usize::MAX - 1 { Some(libc::gettid() as u32) } else { super::sync::thread_tid(h) };
+    let Some(tid) = tid else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return FALSE;
+    };
+    // Beendete Threads haben keinen /proc-Eintrag mehr: Zeiten 0 (KI-PE-034)
+    let ((s, ns), ut, st) =
+        if tid == 0 { ((0, 0), 0, 0) } else { proc_stat_times(&format!("/proc/self/task/{tid}/stat")).unwrap_or(((0, 0), 0, 0)) };
+    let created = if s == 0 { 0 } else { filetime(s, ns) };
+    for (p, v) in [(create, created), (exit, 0), (kernel, st), (user, ut)] {
+        if !p.is_null() {
+            p.write_unaligned(v);
+        }
+    }
+    TRUE
 }
 
 unsafe extern "win64" fn GetProcessTimes(h: usize, create: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> Bool {
@@ -483,6 +509,7 @@ pub fn exports() -> super::ExportTable {
         SetPriorityClass,
         GetPriorityClass,
         GetProcessTimes,
+        GetThreadTimes,
         GlobalMemoryStatusEx,
         GlobalMemoryStatus,
         GetFileInformationByHandle,

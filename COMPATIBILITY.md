@@ -568,6 +568,32 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetTextExtentPointA/W als eigene Funktionen (32-Bit-Signatur). **shell32:** ExtractIconA/W,
   ExtractIconExA/W (.exe/.dll über RT_GROUP_ICON, .ico-Dateien), Set-/
   GetCurrentProcessExplicitAppUserModelID.
+- **WinMerge startet (2026-12-19, Test `winmerge_start` 64/32 Bit):** **gdiplus (neu, eigene
+  Umsetzung):** GdiplusStartup/-Shutdown (mit NotificationHook/-Unhook), GdipAlloc/GdipFree;
+  Bitmaps: GdipCreateBitmapFromScan0, -FromHBITMAP, -FromFile, -FromStream (PNG, BMP),
+  GdipCloneImage, GdipCloneBitmapAreaI, GdipDisposeImage, GdipGetImageWidth/-Height/
+  -PixelFormat, GdipGetImagePaletteSize/-Palette, GdipBitmapLockBits/-UnlockBits (24RGB, 32RGB,
+  32ARGB, 32PARGB), GdipGetImageEncodersSize/-Encoders (PNG, BMP), GdipSaveImageToStream;
+  Zeichnen: GdipCreateFromHDC, GdipGetImageGraphicsContext, GdipDeleteGraphics,
+  GdipSetSmoothingMode/-InterpolationMode/-PixelOffsetMode/-CompositingMode, GdipCreatePen1,
+  GdipDeletePen, GdipCreateSolidFill, GdipCloneBrush, GdipDeleteBrush, GdipCreatePath,
+  GdipDeletePath, GdipAddPathLineI/-BezierI/-ArcI, GdipStartPathFigure, GdipClosePathFigure,
+  GdipDrawLine(I), GdipDrawLinesI, GdipDrawBezierI, GdipFillRectangleI, GdipFillPath,
+  GdipDrawPath, GdipDrawImageI, GdipDrawImageRectI, GdipDrawImageRectRectI (KI-PE-030).
+  **user32:** MDI – Klasse `mdiclient` (WM_MDICREATE/-DESTROY/-ACTIVATE/-GETACTIVE/-NEXT/
+  -SETMENU/-REFRESHMENU, Fenstermenü-Befehle), DefFrameProcA/W, DefMDIChildProcA/W,
+  CreateMDIWindowA/W, TranslateMDISysAccel (KI-PE-032); GetProcessWindowStation,
+  GetThreadDesktop, OpenInputDesktop, OpenDesktopW, CloseDesktop, SwitchDesktop,
+  SetThreadDesktop, CloseWindowStation, GetUserObjectInformationW (UOI_FLAGS/-NAME/-TYPE/
+  -USER_SID-Länge). **kernel32:** CreateActCtxA/W, AddRefActCtx, ReleaseActCtx, ActivateActCtx,
+  DeactivateActCtx, GetCurrentActCtx, QueryActCtxW (Klassen 1 und 5, auch für Module),
+  FindActCtxSectionStringW (KI-PE-031); GetProfileIntA/W, GetProfileStringA/W,
+  WriteProfileStringA/W (C:\Windows\win.ini); GetThreadTimes; GetCompressedFileSizeA/W;
+  GetSystemTimePreciseAsFileTime. LoadLibrary mit relativem Pfad samt Ordner
+  (`darkmodelib\darkmode.dll`) sucht in allen Suchordnern. **gdi32:** GetCharWidthA/W,
+  GetCharWidth32A/W. **shlwapi:** SHCreateMemStream (auch Ordinalzahl 12, IStream im Speicher).
+  **advapi32:** SystemFunction036 (RtlGenRandom). **ole32:** CoRegisterMessageFilter.
+  **oleaut32:** LoadTypeLib/-Ex, LoadRegTypeLib (Fehler TYPE_E_CANTLOADLIBRARY, KI-PE-031).
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

@@ -276,11 +276,36 @@ unsafe extern "win64" fn IIDFromString(s: *const u16, out: *mut u8) -> i32 {
     }
 }
 
+/// IMessageFilter des Threads. COM-Aufrufe zwischen Apartments/Prozessen gibt es in nocta-pe
+/// nicht, der Filter wird daher nie gerufen – nur gespeichert und beim Ersetzen zurückgegeben
+/// (die Referenz geht wie unter Windows an den Aufrufer über).
+unsafe extern "win64" fn CoRegisterMessageFilter(new: usize, old: *mut u8) -> u32 {
+    thread_local! {
+        static FILTER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    if new != 0 {
+        // IUnknown::AddRef (Platz 1)
+        let vt = crate::wow::get_ptr(new as *const u8);
+        crate::wow::call_app(crate::wow::get_ptr((vt + crate::wow::ptr_size()) as *const u8), &[new]);
+    }
+    let prev = FILTER.with(|f| f.replace(new));
+    if old.is_null() {
+        if prev != 0 {
+            let vt = crate::wow::get_ptr(prev as *const u8);
+            crate::wow::call_app(crate::wow::get_ptr((vt + 2 * crate::wow::ptr_size()) as *const u8), &[prev]);
+        }
+    } else {
+        crate::wow::put_ptr(old, prev);
+    }
+    0
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        CoRegisterMessageFilter,
         CoInitialize,
         CoInitializeEx,
         CoUninitialize,

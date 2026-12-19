@@ -105,10 +105,14 @@ fn search(name: &str, from: Option<&Path>) -> Option<PathBuf> {
     if !file.rsplit(['\\', '/']).next().unwrap_or("").contains('.') {
         file.push_str(".dll");
     }
-    if has_path {
+    // Absolut (Laufwerk oder \\Server bzw. \ am Anfang): direkt. Relativ mit Ordner
+    // („sub\\x.dll“): wie Windows an jeden Ordner der Suchreihenfolge anhängen.
+    let absolute = file.as_bytes().get(1) == Some(&b':') || file.starts_with(['\\', '/']);
+    if has_path && absolute {
         let p = crate::win::paths::to_unix(&file).ok()?;
         return p.is_file().then_some(p);
     }
+    let file = file.replace('\\', "/");
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(exe) = crate::win::fs::EXE_PATH.lock().unwrap().clone() {
         if let Some(d) = exe.parent() {

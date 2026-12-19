@@ -411,6 +411,37 @@ unsafe extern "win64" fn GetFileAttributesW(n: *const u16) -> u32 {
     get_attributes(str_w(n))
 }
 
+/// GetCompressedFileSize: belegter Plattenplatz. Nicht komprimierte Dateien melden ihre Größe,
+/// dünn besetzte (sparse) Dateien nur die belegten Blöcke – wie unter Windows.
+fn compressed_size(name: Option<String>, high: *mut u32) -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    let Some(p) = name.and_then(|n| unix(&n)) else {
+        teb::set_last_error(3);
+        return u32::MAX;
+    };
+    match std::fs::metadata(&p) {
+        Ok(m) => {
+            let v = if m.is_dir() { 0 } else { m.len().min(m.blocks() * 512) };
+            if !high.is_null() {
+                // SAFETY: lpFileSizeHigh zeigt laut Vertrag auf ein DWORD
+                unsafe { *high = (v >> 32) as u32 };
+            }
+            teb::set_last_error(0);
+            v as u32
+        }
+        Err(e) => {
+            teb::set_last_error(errno_to_win(e.raw_os_error().unwrap_or(0), Some(&p)));
+            u32::MAX
+        }
+    }
+}
+unsafe extern "win64" fn GetCompressedFileSizeW(n: *const u16, high: *mut u32) -> u32 {
+    compressed_size(str_w(n), high)
+}
+unsafe extern "win64" fn GetCompressedFileSizeA(n: *const u8, high: *mut u32) -> u32 {
+    compressed_size(str_a(n), high)
+}
+
 // ---- Arbeitsverzeichnis ----------------------------------------------------------------------
 
 unsafe extern "win64" fn GetCurrentDirectoryA(size: u32, buf: *mut u8) -> u32 {
@@ -882,6 +913,8 @@ pub fn exports() -> super::ExportTable {
         MoveFileW,
         GetFileAttributesA,
         GetFileAttributesW,
+        GetCompressedFileSizeW,
+        GetCompressedFileSizeA,
         GetCurrentDirectoryA,
         GetCurrentDirectoryW,
         SetCurrentDirectoryA,

@@ -888,6 +888,14 @@ const CP1252_HIGH: [u16; 32] = [
 
 /// Einbyte-Codepages: Byte → UTF-16 (Programme mit Zeichenketten in Windows-1252, z. B. Delphi-
 /// AnsiString-Konstanten, die ihre Codepage mitbringen)
+/// Ein Byte der Codepage 1252 als UTF-16-Einheit
+pub(crate) fn cp1252_char(b: u8) -> u16 {
+    if (0x80..0xA0).contains(&b) {
+        CP1252_HIGH[(b - 0x80) as usize]
+    } else {
+        b as u16
+    }
+}
 fn sbcs_decode(cp: u32) -> Option<fn(u8) -> u16> {
     match cp {
         1252 => Some(|b| if (0x80..0xA0).contains(&b) { CP1252_HIGH[(b - 0x80) as usize] } else { b as u16 }),
@@ -1055,6 +1063,10 @@ unsafe extern "win64" fn GetSystemTimeAsFileTime(out: *mut u64) {
     const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
     out.write_unaligned(EPOCH_DIFF + ts.tv_sec as u64 * 10_000_000 + ts.tv_nsec as u64 / 100);
 }
+/// Gleiche Uhr; CLOCK_REALTIME ist ohnehin auf 100 ns genau
+unsafe extern "win64" fn GetSystemTimePreciseAsFileTime(out: *mut u64) {
+    GetSystemTimeAsFileTime(out)
+}
 
 pub fn exports() -> ExportTable {
     macro_rules! t {
@@ -1138,6 +1150,7 @@ pub fn exports() -> ExportTable {
         GetTickCount,
         GetTickCount64,
         GetSystemTimeAsFileTime,
+        GetSystemTimePreciseAsFileTime,
     ]
 }
 

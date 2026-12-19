@@ -26,6 +26,7 @@ pub use folderdlg::shell32_exports as folderdlg_exports;
 mod hooks;
 mod ipc;
 mod lists;
+mod mdi;
 mod menus;
 mod rebar;
 mod richedit;
@@ -2764,6 +2765,7 @@ pub fn exports() -> ExportTable {
     ];
     v.extend(dialogs::exports());
     v.extend(menus::exports());
+    v.extend(mdi::exports());
     v.extend(scroll::exports());
     v.extend(wndmisc::exports());
     v.extend(caret::exports());

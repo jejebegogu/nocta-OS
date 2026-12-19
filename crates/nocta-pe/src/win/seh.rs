@@ -440,6 +440,20 @@ pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
             }
             STATUS_INTEGER_DIVIDE_BY_ZERO => "Ganzzahldivision durch null".into(),
             STATUS_ILLEGAL_INSTRUCTION => "ungültiger Befehl".into(),
+            0xE06D_7363 if rec.nparams >= 4 && rec.info[2] != 0 => {
+                // C++-Ausnahme (MSVC, x64): ThrowInfo-RVAs relativ zu info[3]; erster fangbarer
+                // Typ = genauester Typ, TypeDescriptor-Name ab +16
+                let base = rec.info[3] as usize;
+                // SAFETY: Strukturen des werfenden Moduls (MSVC-ABI), nur gelesen
+                let name = unsafe {
+                    let ti = rec.info[2] as usize;
+                    let cta = base + std::ptr::read_unaligned((ti + 12) as *const u32) as usize;
+                    let ct = base + std::ptr::read_unaligned((cta + 4) as *const u32) as usize;
+                    let td = base + std::ptr::read_unaligned((ct + 4) as *const u32) as usize;
+                    String::from_utf8_lossy(super::cstr_bytes((td + 16) as *const u8)).into_owned()
+                };
+                format!("C++-Ausnahme {name}")
+            }
             c => format!("Ausnahme 0x{c:08X}"),
         };
         // Modul und Versatz nennen (hilft bei mitgelieferten DLLs)

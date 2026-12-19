@@ -23,6 +23,7 @@ mod filesec;
 pub mod fs;
 mod fsextra;
 pub mod gdi32;
+mod gdiplus;
 pub mod handles;
 pub mod hashes;
 pub mod heap;
@@ -30,6 +31,7 @@ pub mod icons;
 pub mod kernel32;
 mod kernelx;
 pub mod keyboard;
+mod memstream;
 pub mod msvcrt;
 pub mod nls;
 pub mod ole32;
@@ -87,6 +89,7 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
 pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     match (normalize_dll(dll).as_str(), ordinal) {
         ("oleaut32", 2) => Some("SysAllocString"),
+        ("shlwapi", 12) => Some("SHCreateMemStream"),
         ("oleaut32", 3) => Some("SysReAllocString"),
         ("oleaut32", 4) => Some("SysAllocStringLen"),
         ("oleaut32", 5) => Some("SysReAllocStringLen"),
@@ -97,6 +100,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 10) => Some("VariantCopy"),
         ("oleaut32", 12) => Some("VariantChangeType"),
         ("oleaut32", 147) => Some("VariantChangeTypeEx"),
+        ("oleaut32", 161) => Some("LoadTypeLib"),
+        ("oleaut32", 162) => Some("LoadRegTypeLib"),
+        ("oleaut32", 183) => Some("LoadTypeLibEx"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
@@ -164,6 +170,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         "gdi32" => Some(gdi32::exports()),
         "msimg32" => Some(gdi32::msimg32_exports()),
+        "gdiplus" => Some(gdiplus::exports()),
         "comctl32" => Some(comctl32::exports()),
         "ole32" | "combase" => Some(ole32::exports()),
         "oleaut32" => Some(oleaut32::exports()),
@@ -189,10 +196,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
-        "advapi32" | "api-ms-win-core-registry-l1-1-0" => {
+        "advapi32" | "api-ms-win-core-registry-l1-1-0" | "api-ms-win-security-systemfunctions-l1-1-0" | "cryptbase" => {
             let mut t = advapi32::exports();
             t.extend(security::exports());
             t.extend(filesec::exports());
+            t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

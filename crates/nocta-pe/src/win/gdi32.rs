@@ -1039,6 +1039,39 @@ unsafe extern "win64" fn GetTextExtentPoint32W(hdc: usize, s: *const u16, n: i32
     text_extent(hdc, &String::from_utf16_lossy(std::slice::from_raw_parts(s, n.max(0) as usize)), size)
 }
 
+/// GetCharWidth(32)A/W: Vorschubbreite jedes Zeichens von `first` bis `last` (einschließlich)
+unsafe fn char_widths(hdc: usize, first: u32, last: u32, buf: *mut i32, wide: bool) -> i32 {
+    if buf.is_null() || last < first || last - first > 0x10000 {
+        crate::teb::set_last_error(87);
+        return 0;
+    }
+    for (i, code) in (first..=last).enumerate() {
+        let c = if wide { char::from_u32(code).unwrap_or('\u{FFFD}') } else { cp_ansi_char(code) };
+        let mut sz = [0i32; 2];
+        if text_extent(hdc, &c.to_string(), &mut sz) == 0 {
+            return 0;
+        }
+        *buf.add(i) = sz[0];
+    }
+    1
+}
+/// ANSI-Zeichen (Codepage 1252) als Unicode
+fn cp_ansi_char(code: u32) -> char {
+    char::from_u32(super::kernel32::cp1252_char(code as u8) as u32).unwrap_or('\u{FFFD}')
+}
+unsafe extern "win64" fn GetCharWidthW(hdc: usize, first: u32, last: u32, buf: *mut i32) -> i32 {
+    char_widths(hdc, first, last, buf, true)
+}
+unsafe extern "win64" fn GetCharWidth32W(hdc: usize, first: u32, last: u32, buf: *mut i32) -> i32 {
+    char_widths(hdc, first, last, buf, true)
+}
+unsafe extern "win64" fn GetCharWidthA(hdc: usize, first: u32, last: u32, buf: *mut i32) -> i32 {
+    char_widths(hdc, first, last, buf, false)
+}
+unsafe extern "win64" fn GetCharWidth32A(hdc: usize, first: u32, last: u32, buf: *mut i32) -> i32 {
+    char_widths(hdc, first, last, buf, false)
+}
+
 /// GetTextExtentExPoint: Breite jedes Anfangsstücks (alpDx, in UTF-16-Einheiten des Aufrufers)
 /// und wie viele Zeichen in `max` Pixel passen (lpnFit).
 unsafe fn text_extent_ex(hdc: usize, units: &[u16], max: i32, fit: *mut i32, dx: *mut i32, size: *mut [i32; 2]) -> i32 {
@@ -2125,6 +2158,10 @@ pub fn exports() -> ExportTable {
         TextOutW,
         GetTextExtentPoint32A,
         GetTextExtentPoint32W,
+        GetCharWidthW,
+        GetCharWidth32W,
+        GetCharWidthA,
+        GetCharWidth32A,
         GetTextExtentExPointW,
         GetTextExtentExPointA,
         GetTextMetricsA,
@@ -2427,5 +2464,21 @@ pub(crate) mod api {
     }
     pub fn sys_px(i: usize) -> u32 {
         sys_color(i)
+    }
+    /// Eigene Rasterung (GDI+): `f` bekommt die logischen Grenzen (l, t, r, b) der Fläche und
+    /// eine Zeichenfunktion (x, y, Farbe 0xRRGGBB, Deckung 0…255, ersetzen statt mischen).
+    pub fn raster(hdc: usize, f: impl FnOnce((i32, i32, i32, i32), &mut dyn FnMut(i32, i32, u32, u8, bool))) -> bool {
+        draw(hdc, |_, _, cv| {
+            let b = (-cv.ox, -cv.oy, cv.w - cv.ox, cv.h - cv.oy);
+            let mut put = |x: i32, y: i32, c: u32, a: u8, copy: bool| {
+                if copy {
+                    cv.set(x, y, c)
+                } else {
+                    cv.blend(x, y, c, a)
+                }
+            };
+            f(b, &mut put)
+        })
+        .is_some()
     }
 }

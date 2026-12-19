@@ -1976,3 +1976,26 @@ fn winmerge_parts() {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
+
+#[test]
+fn winmerge_start() {
+    let libs = ["-lshell32", "-lgdi32", "-lole32", "-loleaut32", "-lshlwapi", "-lgdiplus", "-ladvapi32", "-luuid"];
+    let Some(exe) = build("winmerge_start", "winmerge_start", &libs) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in [
+        "aktkontext=ok\n",
+        "desktop=ok\n",
+        "mdi=ok\n",
+        "speicherstrom=ok\n",
+        "gdiplus=ok\n",
+        "zeichenbreite=ok\n",
+        "profil=ok\n",
+        "sonstiges=ok\n",
+        "fertig\n",
+    ] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

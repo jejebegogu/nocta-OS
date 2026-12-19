@@ -349,6 +349,15 @@ unsafe extern "win64" fn BCryptGenRandom(alg: usize, buf: *mut u8, len: u32, fla
     }
 }
 
+/// RtlGenRandom (advapi32!SystemFunction036): Zufallsbytes des Systems; TRUE bei Erfolg
+#[allow(non_snake_case)]
+pub(super) unsafe extern "win64" fn SystemFunction036(buf: *mut u8, len: u32) -> u8 {
+    if buf.is_null() {
+        return (len == 0) as u8;
+    }
+    random_bytes(std::slice::from_raw_parts_mut(buf, len as usize)) as u8
+}
+
 // ---- Hashwerte ----------------------------------------------------------------------------------
 
 /// Eigenschaften: HashDigestLength, ObjectLength (Puffer, den das Programm bereitstellen darf),
