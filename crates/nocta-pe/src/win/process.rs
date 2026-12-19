@@ -201,6 +201,12 @@ unsafe fn read_env(env: *const u8, unicode: bool) -> Vec<(String, String)> {
     out
 }
 
+/// „regsvr32“, „regsvr32.exe“ oder ein Pfad darauf (z. B. C:\\Windows\\System32\\regsvr32.exe)
+fn is_regsvr32(name: &str) -> bool {
+    let base = name.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    base == "regsvr32" || base == "regsvr32.exe"
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn create_process(
     app: Option<String>,
@@ -225,11 +231,17 @@ pub(crate) unsafe fn create_process(
         Some(a) => a.clone(),
         None => split_command_line(&cmdline).into_iter().next().unwrap_or_default(),
     };
-    let Some(exe) = find_exe(&exe_name) else {
-        teb::set_last_error(ERROR_FILE_NOT_FOUND);
-        return FALSE;
+    // regsvr32.exe gibt es nicht als Datei: eingebautes regsvr32 von nocta-run (KI-PE-037)
+    let regsvr = find_exe(&exe_name).is_none() && is_regsvr32(&exe_name);
+    let exe = match find_exe(&exe_name) {
+        Some(e) => e,
+        None if regsvr => PathBuf::from("--regsvr32"),
+        None => {
+            teb::set_last_error(ERROR_FILE_NOT_FOUND);
+            return FALSE;
+        }
     };
-    if !is_pe(&exe) {
+    if !regsvr && !is_pe(&exe) {
         teb::set_last_error(ERROR_BAD_EXE_FORMAT);
         return FALSE;
     }

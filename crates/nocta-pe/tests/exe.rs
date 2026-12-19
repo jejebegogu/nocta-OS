@@ -2016,3 +2016,18 @@ fn listview() {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
+
+/// WinSCP-Bausteine: Winsock (Verbindung über 127.0.0.1, select, WSAEventSelect), crypt32 und
+/// CryptoAPI, Tool Help/psapi, Shell-Namensraum, System-Bildliste, ImageList_Write/Read, msi
+#[test]
+fn netz_und_shell() {
+    let libs = ["-lws2_32", "-lcrypt32", "-ladvapi32", "-lpsapi", "-lshell32", "-lole32", "-lshlwapi", "-lcomctl32", "-lmsi", "-luuid"];
+    let Some(exe) = build("netshell", "netshell", &libs) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["netz=ok\n", "krypto=ok\n", "prozesse=ok\n", "shell=ok\n", "sonstiges=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

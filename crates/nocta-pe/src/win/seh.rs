@@ -454,6 +454,10 @@ pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
                 };
                 format!("C++-Ausnahme {name}")
             }
+            0x0EED_FADE if rec.nparams >= 2 => match delphi_exception(rec.info[1] as usize) {
+                Some((cls, msg)) => format!("Delphi-Ausnahme {cls}: „{msg}“"),
+                None => "Delphi-Ausnahme (Objekt unlesbar)".into(),
+            },
             c => format!("Ausnahme 0x{c:08X}"),
         };
         // Modul und Versatz nennen (hilft bei mitgelieferten DLLs)
@@ -466,6 +470,43 @@ pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
     super::stdio::flush_all();
     // Windows: Exitcode des Prozesses = Ausnahmecode
     unsafe { libc::_exit(rec.code as i32) }
+}
+
+/// Liest Speicher des eigenen Prozesses ohne Absturzgefahr (ungültige Adressen → None)
+pub(crate) fn read_safe(addr: usize, buf: &mut [u8]) -> Option<()> {
+    let local = libc::iovec { iov_base: buf.as_mut_ptr() as *mut _, iov_len: buf.len() };
+    let remote = libc::iovec { iov_base: addr as *mut _, iov_len: buf.len() };
+    // SAFETY: process_vm_readv auf den eigenen Prozess prüft die Quelladressen selbst.
+    let n = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
+    (n == buf.len() as isize).then_some(())
+}
+
+fn read_u32_safe(addr: usize) -> Option<u32> {
+    let mut b = [0u8; 4];
+    read_safe(addr, &mut b)?;
+    Some(u32::from_le_bytes(b))
+}
+
+/// Delphi/C++Builder (32 Bit): Objekt → VMT; Klassenname als ShortString bei VMT-0x38,
+/// Exception.FMessage (UnicodeString, Länge bei -4) bei Objekt+4. Nur zur Diagnose.
+fn delphi_exception(obj: usize) -> Option<(String, String)> {
+    let vmt = read_u32_safe(obj)? as usize;
+    let name_p = read_u32_safe(vmt.checked_sub(0x38)?)? as usize;
+    let mut len = [0u8; 1];
+    read_safe(name_p, &mut len)?;
+    let mut name = vec![0u8; len[0] as usize];
+    read_safe(name_p + 1, &mut name)?;
+    let msg_p = read_u32_safe(obj + 4)? as usize;
+    let msg = if msg_p == 0 {
+        String::new()
+    } else {
+        let n = (read_u32_safe(msg_p - 4)? as usize).min(1024);
+        let mut b = vec![0u8; n * 2];
+        read_safe(msg_p, &mut b)?;
+        let w: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&w)
+    };
+    Some((String::from_utf8_lossy(&name).into_owned(), msg))
 }
 
 fn debug() -> bool {

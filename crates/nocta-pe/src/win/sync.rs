@@ -397,7 +397,11 @@ unsafe extern "win64" fn CreateEventA(_sa: usize, manual: Bool, initial: Bool, n
 unsafe extern "win64" fn CreateEventW(_sa: usize, manual: Bool, initial: Bool, name: *const u16) -> usize {
     create_named(name_w(name), Obj::Event { manual: manual != 0, set: initial != 0 })
 }
-fn set_event(h: usize, v: bool) -> Bool {
+/// Unbenanntes Event für andere Module (ws2_32: WSACreateEvent)
+pub(crate) fn create_event(manual: bool, initial: bool) -> usize {
+    create_named(None, Obj::Event { manual, set: initial })
+}
+pub(crate) fn set_event(h: usize, v: bool) -> Bool {
     with_obj(h, |o| match o {
         Obj::Event { set, .. } => {
             *set = v;

@@ -122,6 +122,25 @@ unsafe extern "win64" fn PathIsDirectoryW(p: *const u16) -> Bool {
 unsafe extern "win64" fn PathIsDirectoryA(p: *const u8) -> Bool {
     is_directory(p)
 }
+/// PathSkipRoot: Zeiger hinter den Wurzelteil („C:\\“, „\\\\server\\share\\“), NULL ohne Wurzel
+unsafe fn skip_root<T: Unit>(p: *const T) -> usize {
+    if p.is_null() {
+        return 0;
+    }
+    let r = root_len(&read(p));
+    if r == 0 {
+        0
+    } else {
+        // SAFETY: r ≤ Länge der Zeichenkette
+        p.add(r) as usize
+    }
+}
+unsafe extern "win64" fn PathSkipRootW(p: *const u16) -> usize {
+    skip_root(p)
+}
+unsafe extern "win64" fn PathSkipRootA(p: *const u8) -> usize {
+    skip_root(p)
+}
 unsafe fn is_relative<T: Unit>(p: *const T) -> Bool {
     let v = read(p);
     (root_len(&v) == 0) as Bool
@@ -997,6 +1016,8 @@ pub fn exports() -> super::ExportTable {
         PathIsDirectoryW,
         PathIsDirectoryA,
         PathIsRelativeW,
+        PathSkipRootW,
+        PathSkipRootA,
         PathIsRelativeA,
         PathIsUNCW,
         PathIsUNCA,

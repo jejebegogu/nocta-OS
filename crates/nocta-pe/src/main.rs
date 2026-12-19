@@ -2,6 +2,9 @@
 //!
 //! Benutzung: `nocta-run [--strict] [--report] [--open] programm.exe [argumente…]`
 //!
+//! `nocta-run --regsvr32 [/s] [/u] datei.dll`: eingebautes regsvr32 (Windows hat es als
+//! eigenes Programm; CreateProcess auf `regsvr32.exe` landet hier, KI-PE-037).
+//!
 //! `--open` (Doppelklick im Dateimanager, nocta-run.desktop): Konsolenprogramme bekommen wie unter
 //! Windows ein eigenes Konsolenfenster (nocta-terminal), wenn keines da ist.
 
@@ -19,6 +22,10 @@ fn main() -> ExitCode {
     let mut report = false;
     let mut force_relocate = false;
     let mut open = false;
+    if args.first().map(String::as_str) == Some("--regsvr32") {
+        nocta_pe::win::sysinfo::register_pending_ops_at_exit();
+        return regsvr32(&args[1..]);
+    }
     while let Some(a) = args.first() {
         match a.as_str() {
             "--strict" => policy = MissingPolicy::Strict,
@@ -112,6 +119,73 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("nocta-run: {e}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Eingebautes regsvr32: DLL laden, DllRegisterServer bzw. (mit /u) DllUnregisterServer rufen.
+/// Exitcodes wie das Original: 0 Erfolg, 1 falsche Argumente, 3 Laden fehlgeschlagen,
+/// 4 Einsprungpunkt fehlt, 5 die Funktion meldete einen Fehler. Meldungen gehen auf stderr
+/// (statt eines Meldungsfensters ohne /s). /i und /n (DllInstall) werden nicht unterstützt.
+fn regsvr32(args: &[String]) -> ExitCode {
+    let mut unregister = false;
+    let mut dll = None;
+    for a in args {
+        let l = a.to_ascii_lowercase();
+        match l.as_str() {
+            "/s" | "-s" => {}
+            "/u" | "-u" => unregister = true,
+            x if x.starts_with("/i") || x.starts_with("-i") || x == "/n" || x == "-n" => {
+                eprintln!("regsvr32 (nocta-pe): {a} (DllInstall) wird nicht unterstützt (KI-PE-037)");
+                return ExitCode::from(1);
+            }
+            _ => dll = Some(a.clone()),
+        }
+    }
+    let Some(dll) = dll else {
+        eprintln!("regsvr32 (nocta-pe): keine DLL angegeben");
+        return ExitCode::from(1);
+    };
+    let unix = if dll.contains(':') || dll.contains('\\') {
+        nocta_pe::win::paths::to_unix(&dll).ok()
+    } else {
+        Some(std::path::PathBuf::from(&dll))
+    };
+    let Some(data) = unix.as_ref().and_then(|p| std::fs::read(p).ok()) else {
+        eprintln!("regsvr32 (nocta-pe): {dll} nicht gefunden");
+        return ExitCode::from(3);
+    };
+    let pe = match PeFile::parse(&data) {
+        Ok(p) if p.is_dll() => p,
+        _ => {
+            eprintln!("regsvr32 (nocta-pe): {dll} ist keine DLL");
+            return ExitCode::from(3);
+        }
+    };
+    let p = unix.unwrap();
+    *nocta_pe::win::fs::EXE_PATH.lock().unwrap() = Some(p.canonicalize().unwrap_or(p));
+    nocta_pe::modules::defer_init();
+    let img = match loader::load(&pe, MissingPolicy::LazyFail) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("regsvr32 (nocta-pe): {dll}: {e}");
+            return ExitCode::from(3);
+        }
+    };
+    let export = if unregister { "DllUnregisterServer" } else { "DllRegisterServer" };
+    // SAFETY: frisch geladenes Modul; die Funktionen haben laut Doku keine Parameter
+    match unsafe { loader::run_dll_export(&img, &dll, export) } {
+        Ok(0) => {
+            nocta_pe::modules::process_detach();
+            std::process::exit(0)
+        }
+        Ok(hr) => {
+            eprintln!("regsvr32 (nocta-pe): {export} in {dll} meldet 0x{hr:08x}");
+            std::process::exit(5)
+        }
+        Err(e) => {
+            eprintln!("regsvr32 (nocta-pe): {e}");
+            ExitCode::from(4)
         }
     }
 }

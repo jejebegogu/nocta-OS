@@ -599,7 +599,7 @@ unsafe extern "win64" fn SetEnvironmentVariableW(n: *const u16, v: *const u16) -
 
 // ---- Modulpfad ------------------------------------------------------------------------------
 
-fn module_path(h: usize) -> Option<String> {
+pub(crate) fn module_path(h: usize) -> Option<String> {
     let main = *super::kernel32::MAIN_IMAGE.lock().unwrap();
     if h != 0 && h != main {
         if let Some(m) = crate::modules::by_base(h) {

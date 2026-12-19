@@ -137,6 +137,10 @@ unsafe extern "win64" fn GetVersionExA(p: *mut u8) -> Bool {
 unsafe extern "win64" fn GetVersionExW(p: *mut u8) -> Bool {
     fill_version(p, true)
 }
+/// SetHandleCount: seit Win32 ohne Wirkung, liefert laut Doku die übergebene Zahl
+extern "win64" fn SetHandleCount(n: u32) -> u32 {
+    n
+}
 extern "win64" fn GetVersion() -> u32 {
     // Bit 31 = 0 (NT), Build in den oberen 16 Bit, Minor/Major unten
     (VERSION.2 << 16) | (VERSION.1 << 8) | VERSION.0
@@ -1538,6 +1542,7 @@ pub fn exports() -> super::ExportTable {
         GetVersionExA,
         GetVersionExW,
         GetVersion,
+        SetHandleCount,
         GetUserDefaultUILanguage,
         GetSystemDefaultUILanguage,
         GetUserDefaultLangID,

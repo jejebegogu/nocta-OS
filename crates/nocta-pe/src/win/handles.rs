@@ -15,6 +15,8 @@ pub enum Object {
     Token,
     /// Dateiabbildung (CreateFileMapping); Zustand in `filemap.rs`.
     Mapping,
+    /// Momentaufnahme (CreateToolhelp32Snapshot); Inhalt in `toolhelp.rs`.
+    Snapshot,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -78,6 +80,10 @@ pub fn close(h: usize) -> bool {
         }
         Some(Object::Sync) => {
             super::sync::forget(h);
+            true
+        }
+        Some(Object::Snapshot) => {
+            super::toolhelp::forget(h);
             true
         }
         None => false,

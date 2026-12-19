@@ -10,10 +10,13 @@
 
 pub mod advapi32;
 mod bcrypt;
+mod capi;
+mod changenotify;
 pub mod comctl32;
 mod console;
 pub mod crtmath;
 pub mod crtmisc;
+mod crypt32;
 pub mod cxxeh;
 mod cxxeh32;
 mod dbghelp;
@@ -32,6 +35,7 @@ pub mod kernel32;
 mod kernelx;
 pub mod keyboard;
 mod memstream;
+mod msi;
 pub mod msvcrt;
 pub mod nls;
 pub mod ole32;
@@ -47,19 +51,24 @@ pub mod security;
 pub mod seh;
 pub mod seh32;
 pub mod shell32;
+mod shellfolder;
 pub mod shelllink;
 mod shlwapi;
 pub mod stdio;
 pub mod sync;
+mod sysicons;
 pub mod sysinfo;
 pub mod sysmisc;
 pub mod sysparams;
+mod toolhelp;
 mod trust;
 pub mod ucrt;
 pub mod user32;
 mod version;
+mod winmm;
 pub mod wl;
 mod wow32k;
+mod ws2_32;
 
 use std::sync::Mutex;
 
@@ -88,7 +97,19 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
 /// Name einer eingebauten Funktion, die Programme per Ordinalzahl importieren.
 /// Die Ordinalzahlen von oleaut32 sind seit Windows NT fest und stehen in den Importbibliotheken.
 pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
-    match (normalize_dll(dll).as_str(), ordinal) {
+    let d = normalize_dll(dll);
+    if d == "ws2_32" || d == "wsock32" {
+        return ws2_32::ordinal_name(ordinal);
+    }
+    match (d.as_str(), ordinal) {
+        // msi.dll: Zuordnung aus dem Aufruf von WinSCP erschlossen (Upgrade-Code, 0, 0, Puffer =
+        // MsiEnumRelatedProductsW); Microsoft veröffentlicht die Ordinalzahlen nicht (KI-PE-039)
+        ("msi", 205) => Some("MsiEnumRelatedProductsW"),
+        // shell32: Ordinalzahlen laut Microsoft-Dokumentation der jeweiligen Funktion
+        ("shell32", 2) => Some("SHChangeNotifyRegister"),
+        ("shell32", 4) => Some("SHChangeNotifyDeregister"),
+        ("shell32", 644) => Some("SHChangeNotification_Lock"),
+        ("shell32", 645) => Some("SHChangeNotification_Unlock"),
         ("oleaut32", 2) => Some("SysAllocString"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
         ("oleaut32", 3) => Some("SysReAllocString"),
@@ -132,6 +153,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(fsextra::exports());
             t.extend(kernelx::exports());
             t.extend(sync::exports());
+            t.extend(toolhelp::exports());
             t.extend(process::exports());
             t.extend(seh::kernel32_exports());
             t.extend(crtmisc::kernel32_exports());
@@ -180,7 +202,16 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
         "propsys" => Some(propsys::exports()),
-        "shlwapi" => Some(shlwapi::exports()),
+        "ws2_32" | "wsock32" => Some(ws2_32::exports()),
+        "msi" => Some(msi::exports()),
+        "winmm" => Some(winmm::exports()),
+        "psapi" => Some(toolhelp::psapi_exports()),
+        "crypt32" | "dpapi" => Some(crypt32::exports()),
+        "shlwapi" => {
+            let mut t = shlwapi::exports();
+            t.extend(shellfolder::shlwapi_exports());
+            Some(t)
+        }
         "comdlg32" => Some(user32::comdlg32_exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
         "uxtheme" => Some(desktop::uxtheme_exports()),
@@ -196,6 +227,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(user32::folderdlg_exports());
             t.extend(user32::shellitem_exports());
             t.extend(icons::shell32_exports());
+            t.extend(shellfolder::shell32_exports());
+            t.extend(changenotify::exports());
             // shell32 exportiert die Str*-Funktionen von shlwapi ebenfalls (Weiterleitungen)
             t.extend(shlwapi::exports().into_iter().filter(|(n, _)| n.starts_with("Str")));
             Some(t)
@@ -207,6 +240,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(security::exports());
             t.extend(filesec::exports());
             t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
+            t.extend(capi::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

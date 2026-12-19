@@ -918,6 +918,15 @@ extern "win64" fn LineTo(hdc: usize, x: i32, y: i32) -> i32 {
 extern "win64" fn SetPixel(hdc: usize, x: i32, y: i32, c: u32) -> u32 {
     draw(hdc, |_, _, cv| cv.set(x, y, px(c))).map_or(0xFFFF_FFFF, |_| c)
 }
+/// SetPixelV: wie SetPixel, liefert aber nur Erfolg (BOOL)
+extern "win64" fn SetPixelV(hdc: usize, x: i32, y: i32, c: u32) -> i32 {
+    draw(hdc, |_, _, cv| cv.set(x, y, px(c))).is_some() as i32
+}
+/// GetNearestColor: unsere DCs sind Echtfarben-Flächen, jede Farbe ist direkt darstellbar
+extern "win64" fn GetNearestColor(_hdc: usize, c: u32) -> u32 {
+    c & 0x00FF_FFFF
+}
+
 extern "win64" fn GetPixel(hdc: usize, x: i32, y: i32) -> u32 {
     draw(hdc, |_, _, cv| cv.get(x, y)).flatten().map_or(0xFFFF_FFFF, colorref)
 }
@@ -2182,6 +2191,8 @@ pub fn exports() -> ExportTable {
         LineTo,
         SetPixel,
         GetPixel,
+        GetNearestColor,
+        SetPixelV,
         TextOutA,
         TextOutW,
         GetTextExtentPoint32A,

@@ -442,7 +442,7 @@ fn is_fifo(fd: i32) -> bool {
 }
 const ERROR_BROKEN_PIPE: u32 = 109;
 
-extern "win64" fn CloseHandle(h: usize) -> Bool {
+pub(super) extern "win64" fn CloseHandle(h: usize) -> Bool {
     if handles::close(h) {
         TRUE
     } else {

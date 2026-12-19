@@ -453,6 +453,14 @@ fn calltrace() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
 }
+/// NOCTA_PE_CALLTRACE_SKIP=Name1,Name2: diese Funktionen nicht protokollieren (häufige Schleifen)
+fn calltrace_skip(name: &str) -> bool {
+    static S: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let skip = S.get_or_init(|| {
+        std::env::var("NOCTA_PE_CALLTRACE_SKIP").unwrap_or_default().split(',').filter(|x| !x.is_empty()).map(String::from).collect()
+    });
+    skip.iter().any(|x| name.ends_with(x.as_str()))
+}
 const STUB: usize = 24;
 
 fn new_stub(t: &mut Thunks, target: Target) -> u32 {
@@ -739,10 +747,12 @@ fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
             let r = unsafe { call_win64(addr, v.as_ptr(), n, &mut xmm0) };
             if calltrace() {
                 let name = THUNKS.lock().unwrap().names.get(&index).cloned().unwrap_or_else(|| format!("#{index}"));
-                let a: Vec<String> = v[..n].iter().map(|x| format!("{:#x}", *x as u32)).collect();
-                // SAFETY: Rücksprungadresse liegt direkt vor den Argumenten auf dem 32-Bit-Stapel
-                let ret_at = unsafe { (frame.add(FRAME_ARGS - 4) as *const u32).read_unaligned() };
-                eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}", a.join(", "), r as u32);
+                if !calltrace_skip(&name) {
+                    let a: Vec<String> = v[..n].iter().map(|x| format!("{:#x}", *x as u32)).collect();
+                    // SAFETY: Rücksprungadresse liegt direkt vor den Argumenten auf dem 32-Bit-Stapel
+                    let ret_at = unsafe { (frame.add(FRAME_ARGS - 4) as *const u32).read_unaligned() };
+                    eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}", a.join(", "), r as u32);
+                }
             }
             let pop = if stdcall { s * 4 } else { 0 } as u64;
             match ret {
@@ -766,6 +776,23 @@ fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
         Target::Missing(what) => {
             // Wie bei 64-Bit-Programmen (win::missing_called): Meldung und Exitcode 127
             eprintln!("nocta-pe: Programm rief nicht implementierte Funktion {what} auf – Abbruch.");
+            if calltrace() {
+                // Bei Importen per Ordinalzahl helfen die Argumente beim Zuordnen
+                // SAFETY: Stapelplätze des 32-Bit-Aufrufers direkt hinter der Rücksprungadresse
+                let a: Vec<String> =
+                    (0..6).map(|i| format!("{:#x}", unsafe { (frame.add(FRAME_ARGS + i * 4) as *const u32).read_unaligned() })).collect();
+                eprintln!("nocta-pe/call   Stapel: {}", a.join(", "));
+                for i in 0..6 {
+                    // SAFETY: wie oben
+                    let p = unsafe { (frame.add(FRAME_ARGS + i * 4) as *const u32).read_unaligned() } as usize;
+                    let mut b = [0u8; 160];
+                    if p > 0x10000 && crate::win::seh::read_safe(p, &mut b).is_some() {
+                        let w: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                        let n = b.iter().take_while(|&&c| c != 0).count();
+                        eprintln!("nocta-pe/call   Arg {i}: W„{}“ A„{}“", String::from_utf16_lossy(&w), String::from_utf8_lossy(&b[..n]));
+                    }
+                }
+            }
             eprintln!("nocta-pe: Bitte in COMPATIBILITY.md eintragen, damit sie implementiert wird.");
             std::process::exit(127)
         }

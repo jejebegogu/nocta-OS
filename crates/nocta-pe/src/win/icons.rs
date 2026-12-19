@@ -430,6 +430,20 @@ impl IconFile {
     }
 }
 
+/// Erstes Symbol einer EXE/DLL/ICO als Pixel (0xAARRGGBB) in der Wunschgröße
+pub(crate) fn file_icon_pixels(path: &str, size: i32) -> Option<Vec<u32>> {
+    let f = IconFile::open(path)?;
+    let h = f.icon(0, size)?;
+    let px = pixels(h, size, size);
+    destroy(h);
+    px
+}
+
+/// Neues Symbol (HICON) aus Pixeln 0xAARRGGBB, oben zuerst
+pub(crate) fn icon_from_pixels(w: i32, h: i32, px: Vec<u32>) -> usize {
+    insert(Icon { w, h, hot: (w / 2, h / 2), is_icon: true, px })
+}
+
 /// ExtractIconW(hInst, Datei, Index): Index −1 = Anzahl; 1 = keine Symboldatei; 0 = kein Symbol
 unsafe extern "win64" fn ExtractIconW(_inst: usize, file: *const u16, index: u32) -> usize {
     extract_icon(super::fs::str_w(file), index as i32)

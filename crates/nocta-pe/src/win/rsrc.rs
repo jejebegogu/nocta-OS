@@ -65,7 +65,9 @@ fn module_base(module: usize) -> usize {
 
 /// (Adresse, Größe) des Ressourcenverzeichnisses
 unsafe fn rsrc_dir(base: usize) -> Option<(usize, u32)> {
-    if base == 0 || rd16(base) != 0x5A4D {
+    // Ungültige Handles (Programmfehler, Pseudo-Handles ohne Speicher) nicht anfassen
+    let mut probe = [0u8; 2];
+    if base == 0 || super::seh::read_safe(base, &mut probe).is_none() || rd16(base) != 0x5A4D {
         return None; // eingebaute DLLs (Pseudo-Handles) haben keine Ressourcen
     }
     let nt = base + rd32(base + 0x3C) as usize;

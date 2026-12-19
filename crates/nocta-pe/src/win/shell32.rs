@@ -119,41 +119,22 @@ unsafe extern "win64" fn SHGetSpecialFolderPathA(_hwnd: usize, buf: *mut u8, csi
 
 // ---- ITEMIDLIST ----------------------------------------------------------------------------
 
-const PIDL_MAGIC: &[u8; 4] = b"NOCT";
-
-/// Ein Element: cb (u16), Kennung, Pfad als UTF-16 mit NUL; danach Abschluss (cb = 0).
+/// Absolute PIDL zu einem Windows-Pfad (ein SHITEMID je Bestandteil, siehe shellfolder.rs)
 pub fn make_pidl(path: &str) -> *mut u8 {
-    let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let cb = 2 + 4 + w.len() * 2;
-    // SAFETY: frischer Block passender Größe; wird per CoTaskMemFree/ILFree (free) freigegeben.
-    unsafe {
-        let p = super::heap::malloc(cb + 2);
-        if p.is_null() {
-            return p;
-        }
-        (p as *mut u16).write_unaligned(cb as u16);
-        std::ptr::copy_nonoverlapping(PIDL_MAGIC.as_ptr(), p.add(2), 4);
-        std::ptr::copy_nonoverlapping(w.as_ptr() as *const u8, p.add(6), w.len() * 2);
-        (p.add(cb) as *mut u16).write_unaligned(0);
-        p
-    }
+    super::shellfolder::make(&super::shellfolder::split_path(path))
 }
 
-/// Pfad aus einer eigenen PIDL; fremde PIDLs werden nicht verstanden.
+/// Pfad aus einer eigenen PIDL; die leere Liste ist der Desktop. Fremde PIDLs werden nicht
+/// verstanden.
 ///
 /// # Safety
 /// `p` ist NULL oder zeigt auf eine gültige ITEMIDLIST.
 pub unsafe fn pidl_path(p: *const u8) -> Option<String> {
-    if p.is_null() {
-        return None;
+    let v = super::shellfolder::items(p)?;
+    if v.is_empty() {
+        return csidl_path(0x10);
     }
-    let cb = (p as *const u16).read_unaligned() as usize;
-    if cb < 8 || std::slice::from_raw_parts(p.add(2), 4) != PIDL_MAGIC {
-        return None;
-    }
-    let n = (cb - 6) / 2;
-    let w: Vec<u16> = (0..n).map(|i| (p.add(6 + 2 * i) as *const u16).read_unaligned()).take_while(|&c| c != 0).collect();
-    Some(String::from_utf16_lossy(&w))
+    Some(super::shellfolder::join_path(&v))
 }
 
 unsafe extern "win64" fn SHGetSpecialFolderLocation(_hwnd: usize, csidl: i32, out: *mut *mut u8) -> i32 {
@@ -261,20 +242,19 @@ const SHGFI_SYSICONINDEX: u32 = 0x4000;
 const SHGFI_USEFILEATTRIBUTES: u32 = 0x10;
 const SHGFI_PIDL: u32 = 0x8;
 
-/// SHFILEINFOW: hIcon@0, iIcon@8, dwAttributes@12, szDisplayName[260]@16, szTypeName[80]@536.
-pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
-    let name = if flags & SHGFI_PIDL != 0 { pidl_path(path as *const u8) } else { str_w(path) };
-    let Some(name) = name else { return 0 };
-    if flags & (SHGFI_ICON | SHGFI_SYSICONINDEX | SHGFI_ICONLOCATION) != 0 {
-        // Symbole und die System-Bildliste gibt es noch nicht (KI-PE-013).
-        eprintln!("nocta-pe: SHGetFileInfo: Symbole werden noch nicht unterstützt (Flags {flags:#x})");
-        return 0;
-    }
+const SHGFI_SMALLICON: u32 = 0x1;
+const SHGFI_OPENICON: u32 = 0x2;
+
+/// SHFILEINFO(W/A): HICON hIcon; int iIcon; DWORD dwAttributes; szDisplayName[260];
+/// szTypeName[80] – Versätze hängen an der Zeigergröße (x64: iIcon@8, x86: iIcon@4)
+unsafe fn file_info(name: String, attrs: u32, info: *mut u8, size: u32, flags: u32, wide: bool) -> usize {
     let is_dir = if flags & SHGFI_USEFILEATTRIBUTES != 0 {
         attrs & super::fs::FILE_ATTRIBUTE_DIRECTORY != 0
     } else {
         match unix(&name) {
             Some(p) if p.exists() => p.is_dir(),
+            // Laufwerkswurzel „C:“ ohne Schrägstrich
+            _ if name.len() == 2 && name.as_bytes()[1] == b':' => true,
             _ => return 0,
         }
     };
@@ -287,16 +267,41 @@ pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32,
         let ver = 0x0A00usize; // Windows 10
         return if gui { (ver << 16) | 0x4550 } else { 0x4550 };
     }
-    if info.is_null() || (size as usize) < 696 {
+    let ps = crate::wow::ptr_size();
+    let cw = if wide { 2 } else { 1 };
+    let (o_icon, o_attr, o_name) = (ps, ps + 4, ps + 8);
+    let o_type = o_name + 260 * cw;
+    let total = o_type + 80 * cw;
+    let kind = super::sysicons::kind_for(&name, is_dir, flags & SHGFI_OPENICON != 0);
+    if info.is_null() || (size as usize) < total {
+        // Nur die Bildliste erfragt (laut Doku darf psfi dann fehlen)
+        if flags & SHGFI_SYSICONINDEX != 0 && info.is_null() {
+            let which = if flags & SHGFI_SMALLICON != 0 { super::sysicons::SHIL_SMALL } else { super::sysicons::SHIL_LARGE };
+            super::sysicons::index(&kind);
+            return super::sysicons::list(which).unwrap_or(0);
+        }
         return 0;
     }
-    std::ptr::write_bytes(info, 0, 696);
+    std::ptr::write_bytes(info, 0, total);
+    let put = |off: usize, s: &str, cap: usize| {
+        if wide {
+            let w: Vec<u16> = s.encode_utf16().take(cap - 1).collect();
+            std::ptr::copy_nonoverlapping(w.as_ptr(), info.add(off) as *mut u16, w.len());
+        } else {
+            let b = &s.as_bytes()[..s.len().min(cap - 1)];
+            std::ptr::copy_nonoverlapping(b.as_ptr(), info.add(off), b.len());
+        }
+    };
     let short = name.trim_end_matches('\\').rsplit(['\\', '/']).next().unwrap_or(&name).to_string();
     if flags & SHGFI_DISPLAYNAME != 0 {
-        put_path(if short.is_empty() { &name } else { &short }, info.add(16) as *mut u16);
+        let shown =
+            if kind == super::sysicons::Kind::Drive { format!("Laufwerk ({})", name.trim_end_matches('\\')) } else { short.clone() };
+        put(o_name, if shown.is_empty() { &name } else { &shown }, 260);
     }
     if flags & SHGFI_TYPENAME != 0 {
-        let t = if is_dir {
+        let t = if kind == super::sysicons::Kind::Drive {
+            "Lokaler Datenträger".to_string()
+        } else if is_dir {
             "Dateiordner".to_string()
         } else {
             match short.rsplit_once('.') {
@@ -304,8 +309,7 @@ pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32,
                 _ => "Datei".into(),
             }
         };
-        let w: Vec<u16> = t.encode_utf16().take(79).collect();
-        std::ptr::copy_nonoverlapping(w.as_ptr(), info.add(536) as *mut u16, w.len());
+        put(o_type, &t, 80);
     }
     if flags & SHGFI_ATTRIBUTES != 0 {
         // SFGAO_FILESYSTEM | SFGAO_FOLDER (bei Ordnern) | SFGAO_CANCOPY/MOVE/DELETE/RENAME
@@ -313,9 +317,40 @@ pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32,
         if is_dir {
             a |= 0x2000_0000;
         }
-        *(info.add(12) as *mut u32) = a;
+        (info.add(o_attr) as *mut u32).write_unaligned(a);
     }
-    1
+    let mut ret = 1usize;
+    if flags & (SHGFI_ICON | SHGFI_SYSICONINDEX) != 0 {
+        let idx = super::sysicons::index(&kind);
+        (info.add(o_icon) as *mut i32).write_unaligned(idx);
+        if flags & SHGFI_SYSICONINDEX != 0 {
+            let which = if flags & SHGFI_SMALLICON != 0 { super::sysicons::SHIL_SMALL } else { super::sysicons::SHIL_LARGE };
+            ret = super::sysicons::list(which).unwrap_or(0);
+        }
+        if flags & SHGFI_ICON != 0 {
+            let sz = if flags & SHGFI_SMALLICON != 0 { 16 } else { 32 };
+            let h = super::icons::icon_from_pixels(sz, sz, super::sysicons::render(&kind, sz));
+            crate::wow::put_ptr(info, h);
+        }
+    } else if flags & SHGFI_ICONLOCATION != 0 {
+        // Nur Dateien mit eigenen Symbolen haben einen Ort; gezeichnete Symbole nicht
+        if let super::sysicons::Kind::OwnIcon(_) = kind {
+            put(o_name, &name, 260);
+        }
+    }
+    ret
+}
+
+pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
+    let name = if flags & SHGFI_PIDL != 0 { pidl_path(path as *const u8) } else { str_w(path) };
+    let Some(name) = name else { return 0 };
+    file_info(name, attrs, info, size, flags, true)
+}
+
+unsafe extern "win64" fn SHGetFileInfoA(path: *const u8, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
+    let name = if flags & SHGFI_PIDL != 0 { pidl_path(path) } else { super::fs::str_a(path) };
+    let Some(name) = name else { return 0 };
+    file_info(name, attrs, info, size, flags, false)
 }
 
 // ---- SHFileOperation -----------------------------------------------------------------------
@@ -755,14 +790,21 @@ unsafe extern "win64" fn SHGetStockIconInfo(siid: i32, flags: u32, info: *mut u8
     0
 }
 
-/// SHGetImageList: Die System-Bildliste (Datei- und Ordnersymbole des Explorers) gibt es nicht
+/// SHGetImageList: System-Bildliste der Größe SHIL_*. Geliefert wird das HIMAGELIST-Handle
+/// (Programme nutzen es mit den ImageList_*-Funktionen); die IImageList-Methoden selbst gibt es
+/// noch nicht (KI-PE-044).
 extern "win64" fn SHGetImageList(list: i32, _riid: usize, out: *mut usize) -> u32 {
-    eprintln!("nocta-pe: SHGetImageList({list}): System-Bildliste wird noch nicht unterstützt");
-    if !out.is_null() {
-        // SAFETY: Ausgabezeiger des Aufrufers
-        unsafe { crate::wow::put_ptr(out as *mut u8, 0) };
+    if out.is_null() {
+        return 0x8007_0057; // E_INVALIDARG
     }
-    0x8000_4001 // E_NOTIMPL
+    let h = super::sysicons::list(list);
+    // SAFETY: Ausgabezeiger des Aufrufers
+    unsafe { crate::wow::put_ptr(out as *mut u8, h.unwrap_or(0)) };
+    if h.is_some() {
+        0
+    } else {
+        0x8007_0057
+    }
 }
 
 /// AppUserModelID des Prozesses (Taskleisten-Gruppierung unter Windows); nur gespeichert
@@ -922,6 +964,7 @@ pub fn exports() -> super::ExportTable {
         CommandLineToArgvW,
         SHChangeNotify,
         SHGetFileInfoW,
+        SHGetFileInfoA,
         SHFileOperationW,
         ShellExecuteExW,
         ShellExecuteW,

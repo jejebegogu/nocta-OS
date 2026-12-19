@@ -547,6 +547,27 @@ unsafe extern "win64" fn RegCreateKeyA(hkey: usize, sub: *const u8, out: *mut us
     open_api(hkey, arg_a(sub), out, true, std::ptr::null_mut())
 }
 
+/// Standardwert (REG_SZ) eines Schlüssels lesen, z. B. HKCR\<ProgID>\CLSID; None, wenn es ihn nicht gibt
+pub(crate) fn default_string(root: usize, path: &str) -> Option<String> {
+    let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut key = 0usize;
+    // SAFETY: lokale Puffer; Schlüssel wird wieder geschlossen
+    unsafe {
+        if RegOpenKeyExW(root, w.as_ptr(), 0, 0x20019, &mut key) != 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut cb = (buf.len() * 2) as u32;
+        let mut typ = 0u32;
+        let r = RegQueryValueExW(key, std::ptr::null(), 0, &mut typ, buf.as_mut_ptr() as *mut u8, &mut cb);
+        RegCloseKey(key);
+        if r != 0 || (typ != 1 && typ != 2) {
+            return None;
+        }
+        let n = (cb as usize / 2).min(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').to_string())
+    }
+}
 extern "win64" fn RegCloseKey(hkey: usize) -> i32 {
     if predefined(hkey) & !0xF == 0x8000_0000 {
         return ERROR_SUCCESS;

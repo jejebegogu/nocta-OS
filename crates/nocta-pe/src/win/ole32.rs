@@ -117,6 +117,40 @@ fn guid_string(g: *const u8) -> String {
     )
 }
 
+/// StringFromGUID2: schreibt "{XXXXXXXX-...}" (39 Zeichen inkl. NUL); liefert die Länge inkl. NUL oder 0
+unsafe extern "win64" fn StringFromGUID2(g: *const u8, out: *mut u16, cch: i32) -> i32 {
+    if g.is_null() || out.is_null() {
+        return 0;
+    }
+    let s: Vec<u16> = guid_string(g).encode_utf16().chain([0]).collect();
+    if (cch as usize) < s.len() {
+        return 0;
+    }
+    // SAFETY: Puffer laut Aufrufer cch Zeichen groß, oben geprüft.
+    std::ptr::copy_nonoverlapping(s.as_ptr(), out, s.len());
+    s.len() as i32
+}
+
+/// StringFromCLSID/StringFromIID: Zeichenkette über CoTaskMemAlloc
+unsafe extern "win64" fn StringFromCLSID(g: *const u8, out: *mut usize) -> i32 {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    let s: Vec<u16> = guid_string(g).encode_utf16().chain([0]).collect();
+    let p = CoTaskMemAlloc(s.len() * 2) as *mut u16;
+    if p.is_null() {
+        return E_OUTOFMEMORY;
+    }
+    // SAFETY: p wurde eben mit passender Größe angelegt.
+    std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
+    crate::wow::put_ptr(out as *mut u8, p as usize);
+    S_OK
+}
+
+unsafe extern "win64" fn StringFromIID(g: *const u8, out: *mut usize) -> i32 {
+    StringFromCLSID(g, out)
+}
+
 unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
     if out.is_null() {
         return E_POINTER;
@@ -266,6 +300,28 @@ unsafe extern "win64" fn CLSIDFromString(s: *const u16, out: *mut u8) -> i32 {
         _ => 0x8004_01F3u32 as i32, // CO_E_CLASSSTRING
     }
 }
+/// CLSIDFromProgID: HKEY_CLASSES_ROOT\<ProgID>\CLSID aus der Registry (wie Windows); ohne
+/// Eintrag CO_E_CLASSSTRING. Eine ProgID in Klammerform „{…}“ wird direkt gelesen.
+unsafe extern "win64" fn CLSIDFromProgID(s: *const u16, out: *mut u8) -> i32 {
+    if s.is_null() || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let prog = super::fs::str_w(s).unwrap_or_default();
+    let found = parse_guid(&prog).or_else(|| {
+        let v = super::advapi32::default_string(0x8000_0000, &format!("{prog}\\CLSID"))?;
+        parse_guid(&v)
+    });
+    match found {
+        Some(g) => {
+            std::ptr::copy_nonoverlapping(g.as_ptr(), out, 16);
+            S_OK
+        }
+        None => 0x8004_01F3u32 as i32, // CO_E_CLASSSTRING
+    }
+}
+unsafe extern "win64" fn CLSIDFromProgIDEx(s: *const u16, out: *mut u8) -> i32 {
+    CLSIDFromProgID(s, out)
+}
 unsafe extern "win64" fn IIDFromString(s: *const u16, out: *mut u8) -> i32 {
     match super::fs::str_w(s).as_deref().and_then(parse_guid) {
         Some(g) if !out.is_null() => {
@@ -331,6 +387,11 @@ pub fn exports() -> super::ExportTable {
         CoTaskMemFree,
         CoGetMalloc,
         CLSIDFromString,
+        CLSIDFromProgID,
+        CLSIDFromProgIDEx,
+        StringFromGUID2,
+        StringFromCLSID,
+        StringFromIID,
         IIDFromString,
         RegisterDragDrop,
         RevokeDragDrop,

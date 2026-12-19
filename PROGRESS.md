@@ -20,6 +20,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinSCP 6.7.2 (32 Bit) installiert sich über nocta-winget in der Wegwerf-Umgebung
+  („Installation process succeeded“, DragExt64.dll per eingebautem regsvr32 registriert) und
+  startet bis zu seinen eigenen, sauber gezeichneten Fehlerdialogen. Das Hauptfenster erscheint
+  noch nicht (die Menüleiste der TBX-Bibliothek bekommt keine Zeichenfläche). Dafür neu:
+  Winsock auf Linux-Sockets, CryptoAPI-Grundlagen, Tool Help/psapi, Shell-Namensraum
+  (IShellFolder), System-Bildliste mit Symbolen, ImageList_Read/Write, msi-Abfragen, PlaySound
+  über PipeWire, Dateiänderungs-Meldungen über inotify, Strukturumsetzung für überklassierte
+  Steuerelemente in 32-Bit-Programmen. Test `netz_und_shell` (64 und 32 Bit, auch Debug):
+  TCP-Verbindung über 127.0.0.1 mit select, WSAEventSelect (FD_READ/FD_CLOSE), WSASend,
+  getaddrinfo, inet_pton/ntop; Base64, CryptGenRandom, CryptProtectMemory; eigener Prozess in
+  der Prozessliste, GetModuleFileNameEx/GetModuleInformation; ParseDisplayName/BindToObject/
+  EnumObjects/GetDisplayNameOf/ILCombine; System-Bildliste und ImageList_Write/Read im
+  Speicherstrom; msi-Abfragen.
 - WinMerge vergleicht Ordner (`WinMergeU.exe C:\ordnerA C:\ordnerB`, Wegwerf-Umgebung): die
   virtuelle Liste zeigt alle drei Dateien mit Symbolen und Ergebnis („Text files are
   different/identical“, „Left only“), Klick auf „Comparison Result“ sortiert um, Klick wählt

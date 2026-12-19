@@ -18,6 +18,51 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
+  angemeldete Ordner mit inotify (rekursiv bis 4096 Unterordner) und meldet CREATE/DELETE/MKDIR/
+  RMDIR/RENAMEITEM/RENAMEFOLDER/UPDATEITEM. Meldungen anderer Quellen (Laufwerke, Netzwerk,
+  Dateizuordnungen, SHChangeNotify anderer Programme) gibt es nicht. Die Zustellung per
+  Fensternachricht ist bisher nur gebaut, nicht mit einem Programm nachgewiesen.
+- **KI-PE-044** · System-Bildliste (seit 2026-12-19): Ordner, Laufwerke und Dateien bekommen
+  gezeichnete Symbole in den Farben der eingebauten Steuerelemente, EXE/DLL/ICO ihr eigenes
+  erstes Symbol. Dateitypen haben noch keine eigenen Symbole (keine Zuordnung über
+  Desktop-Dateien/MIME), keine Überlagerungen (Verknüpfungspfeil). SHGetImageList liefert das
+  HIMAGELIST-Handle; die COM-Methoden von IImageList gibt es nicht.
+- **KI-PE-043** · ImageList_Read/Write (seit 2026-12-19): Das Stream-Format ist aus
+  Formulardaten echter Programme abgeleitet (Kopf „IL“, Bild- und Masken-BMP, 4 Spalten).
+  Gelesen werden unkomprimierte DIBs (1–32 Bit); geschrieben wird immer 32 Bit + 1-Bit-Maske.
+  ImageList_ReadEx/WriteEx fehlen.
+- **KI-PE-042** · Klänge (seit 2026-12-19): PlaySound/sndPlaySound spielen WAV-Dateien und
+  WAV-Daten im Speicher über `pw-play` (ersatzweise `paplay`, `aplay`). Systemklänge per Alias
+  (SND_ALIAS, SND_ALIAS_ID) und Ressourcen (SND_RESOURCE) liefern FALSE; waveOut*, MCI und
+  die übrigen winmm-Funktionen fehlen.
+- **KI-PE-041** · Shell-Namensraum (seit 2026-12-19): IShellFolder/IEnumIDList nur für das
+  Dateisystem. Der Desktop enthält direkt die Laufwerke (kein „Dieser PC“, kein Papierkorb, keine
+  Bibliotheken), Kinder des Desktops sind absolute PIDLs. CreateViewObject und BindToStorage
+  liefern E_NOTIMPL, GetUIObjectOf (Kontextmenü, Symbol, Datenobjekt, Ablageziel)
+  E_NOINTERFACE, IShellFolder2 gibt es nicht. Versteckt = Name beginnt mit Punkt. Fremde PIDLs
+  (nicht von nocta-pe erzeugt) werden nicht verstanden.
+- **KI-PE-040** · Prozesslisten (seit 2026-12-19): CreateToolhelp32Snapshot/psapi lesen /proc.
+  Module gibt es nur für den eigenen Prozess (fremde: ERROR_ACCESS_DENIED), keine Heap-Listen;
+  GetMappedFileName und EnumDeviceDrivers melden ERROR_NOT_SUPPORTED (Gerätepfade und Treiber
+  gibt es nicht). GetProcessMemoryInfo: Arbeitsmenge = VmRSS, Spitze = VmHWM, privat ≈
+  VmData + VmStk; Auslagerungsfelder 0.
+- **KI-PE-039** · Windows Installer (seit 2026-12-19): msi.dll beantwortet nur Abfragen, und zwar
+  wahrheitsgemäß mit „keine Produkte“ (MsiEnumRelatedProducts/MsiEnumProducts →
+  ERROR_NO_MORE_ITEMS, MsiQueryProductState → INSTALLSTATE_UNKNOWN). MSI-Pakete installieren
+  geht nicht. Ordinalzahl 205 ist aus dem Aufruf von WinSCP erschlossen (Microsoft
+  veröffentlicht die msi-Ordinalzahlen nicht).
+- **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
+  AF_UNIX; TCP/UDP). Nicht umgesetzt: überlappte E/A (OVERLAPPED, Completion-Routinen, I/O
+  Completion Ports), Erweiterungsfunktionen (AcceptEx, ConnectEx, TransmitFile), WSAPROTOCOL_INFO,
+  QoS, Namensraum-Anbieter (WSALookupService*), getservbyname/getprotobyname. WSAAsyncSelect/
+  WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
+- **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
+  Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
+  CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
+  Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
+  Schlüssel, Hashes oder Container; Zertifikate fehlen ganz. Das eingebaute regsvr32 kennt /s
+  und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
   Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
   nicht (Meldung, Rückgabe 0). Doppelklicks (WM_xBUTTONDBLCLK) entstehen wie unter Windows nur

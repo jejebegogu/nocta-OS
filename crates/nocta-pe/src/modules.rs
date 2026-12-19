@@ -83,6 +83,11 @@ pub fn by_base(base: usize) -> Option<Module> {
     MODULES.lock().unwrap().iter().find(|m| m.base == base).cloned()
 }
 
+/// Alle geladenen Module (für CreateToolhelp32Snapshot)
+pub fn snapshot() -> Vec<Module> {
+    MODULES.lock().unwrap().clone()
+}
+
 /// Modul, in dessen Image die Adresse liegt
 pub fn containing(addr: usize) -> Option<Module> {
     MODULES.lock().unwrap().iter().find(|m| addr >= m.base && addr < m.base + m.size).cloned()

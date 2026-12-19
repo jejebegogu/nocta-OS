@@ -613,6 +613,40 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   SetWindowPos/MoveWindow/DeferWindowPos senden WM_WINDOWPOSCHANGING (Programm darf Lage,
   Größe, Flags ändern; SWP_NOSENDCHANGING) und WM_WINDOWPOSCHANGED; WM_SIZE/WM_MOVE erzeugt
   erst DefWindowProc daraus (SWP_NOCLIENTSIZE/-MOVE, wie unter Windows).
+- **WinSCP 6.7.2 (2026-12-19, Test `netz_und_shell` 64/32 Bit):** Installer (Inno Setup,
+  32 Bit) läuft über nocta-winget durch („Installation process succeeded“), WinSCP startet bis
+  zu eigenen Dialogen. Neu: **ws2_32/wsock32** (`win/ws2_32.rs`): WSAStartup/Cleanup,
+  WSAGet/SetLastError, socket, WSASocketA/W, closesocket, bind, listen, accept, connect (nicht
+  blockierend → WSAEWOULDBLOCK), send, sendto, recv, recvfrom, shutdown, getsockname,
+  getpeername, set-/getsockopt (SOL_SOCKET, IPPROTO_TCP/IP/IPV6), ioctlsocket (FIONBIO, FIONREAD,
+  SIOCATMARK), WSAIoctl (dieselben + SIO_KEEPALIVE_VALS), WSASend/WSARecv (ohne OVERLAPPED),
+  select, __WSAFDIsSet, WSAAsyncSelect, WSAEventSelect, WSAEnumNetworkEvents, WSACreate-/Close-/
+  Set-/ResetEvent, WSAWaitForMultipleEvents, getaddrinfo, GetAddrInfoW, freeaddrinfo,
+  FreeAddrInfoW, getnameinfo, GetNameInfoW, gethostname, GetHostNameW, gethostbyname, inet_addr,
+  inet_ntoa, inet_pton/InetPtonA/W, inet_ntop/InetNtopA/W, WSAAddressToStringA/W, htons, ntohs,
+  htonl, ntohl, Ordinalzahlen der Winsock-1.1-Exporte. **advapi32:** CryptAcquireContextA/W,
+  CryptReleaseContext, CryptContextAddRef, CryptGenRandom. **crypt32/dpapi:**
+  CryptStringToBinaryA/W, CryptBinaryToStringA/W, CryptProtectMemory, CryptUnprotectMemory.
+  **ole32:** CLSIDFromProgID(Ex), StringFromGUID2, StringFromCLSID, StringFromIID. **kernel32:**
+  SetHandleCount, CreateToolhelp32Snapshot, Process32First/Next(W), Module32First/Next(W),
+  Thread32First/Next, K32GetModuleFileNameExA/W, K32GetModuleBaseNameA/W, K32EnumProcesses,
+  K32EnumProcessModules(Ex), K32GetModuleInformation, K32GetProcessMemoryInfo,
+  K32EmptyWorkingSet, K32GetMappedFileNameA/W, K32EnumDeviceDrivers (alle auch ohne „K32“ in
+  **psapi.dll**). **user32:** CharUpperBuffA, CharLowerBuffA. **gdi32:** GetNearestColor,
+  SetPixelV. **shlwapi:** PathSkipRootA/W, StrRetToStrW, StrRetToBufA/W. **shell32:**
+  SHGetDesktopFolder (IShellFolder: ParseDisplayName, EnumObjects, BindToObject, CompareIDs,
+  GetAttributesOf, GetDisplayNameOf, SetNameOf; IEnumIDList), SHBindToParent,
+  SHParseDisplayName, ILGetSize, ILGetNext, ILClone, ILCloneFirst, ILCombine, ILFindLastID,
+  ILRemoveLastID, ILIsEqual, ILIsParent, ILFindChild, ILCreateFromPathA/W (PIDLs jetzt ein
+  Eintrag je Pfadteil), SHGetFileInfoA, SHGetFileInfoW mit SHGFI_SYSICONINDEX/ICON/
+  ICONLOCATION (System-Bildliste, auch 32-Bit-SHFILEINFO), SHGetImageList,
+  SHChangeNotifyRegister/Deregister (Ordinal 2/4), SHChangeNotification_Lock/Unlock (644/645).
+  **comctl32:** ImageList_Read, ImageList_Write. **msi:** MsiEnumRelatedProductsA/W
+  (Ordinal 205), MsiEnumProductsA/W, MsiQueryProductStateA/W. **winmm:** PlaySoundA/W,
+  sndPlaySoundA/W. **regsvr32.exe** eingebaut (CreateProcess startet nocta-run --regsvr32:
+  DllRegisterServer/DllUnregisterServer). Überklassierte eingebaute Steuerelemente (VCL: eigene
+  Klasse, CallWindowProc an die eingebaute Prozedur) bekommen in 32-Bit-Programmen jetzt die
+  umgesetzten Strukturen (TCITEM, LVITEM, TVITEM …) und Benachrichtigungen.
 - **WinMerge-Ordnervergleich (2026-12-19, Test `listview` 64/32 Bit):** **comctl32:**
   `SysListView32` neu (`user32/listview.rs`): Spalten liegen in einer echten Kopfzeile
   (LVM_GETHEADER, LVM_GET/SETCOLUMN A/W mit LVCF_FMT/WIDTH/TEXT/SUBITEM/IMAGE/ORDER,

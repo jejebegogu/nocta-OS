@@ -356,6 +356,55 @@ pub static THREAD_SETUP: std::sync::OnceLock<ThreadSetup> = std::sync::OnceLock:
 /// # Safety
 /// Führt fremden Maschinencode aus.
 pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError> {
+    init_main(img, args)?;
+    const DLL_PROCESS_ATTACH: u32 = 1;
+    if img.is32 {
+        let t = crate::wow::thread();
+        for &cb in &img.tls_callbacks {
+            crate::wow::call32(cb as u32, &[img.base as u32, DLL_PROCESS_ATTACH, 0]);
+        }
+        let peb = (t.teb as *const u32).add(0x30 / 4).read();
+        return Ok(crate::wow::call32(img.entry as u32, &[peb]) as u32);
+    }
+    for &cb in &img.tls_callbacks {
+        let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
+        f(img.base, DLL_PROCESS_ATTACH, 0);
+    }
+    let entry: extern "win64" fn() -> u32 = std::mem::transmute(img.entry);
+    Ok(entry())
+}
+
+/// Für das eingebaute regsvr32: eine DLL als Hauptmodul laden lassen, DllMain(PROCESS_ATTACH)
+/// rufen und dann die parameterlose Funktion `export` (DllRegisterServer/DllUnregisterServer);
+/// Rückgabe ihr HRESULT.
+pub unsafe fn run_dll_export(img: &LoadedImage, path: &str, export: &str) -> Result<u32, LoadError> {
+    init_main(img, vec![path.to_string()])?;
+    const DLL_PROCESS_ATTACH: usize = 1;
+    let call = |f: usize, a: &[usize]| -> usize {
+        if img.is32 {
+            let v: Vec<u32> = a.iter().map(|&x| x as u32).collect();
+            crate::wow::call32(f as u32, &v) as u32 as usize
+        } else {
+            match a.len() {
+                0 => std::mem::transmute::<usize, extern "win64" fn() -> usize>(f)(),
+                _ => std::mem::transmute::<usize, extern "win64" fn(usize, usize, usize) -> usize>(f)(a[0], a[1], a[2]),
+            }
+        }
+    };
+    for &cb in &img.tls_callbacks {
+        call(cb, &[img.base, DLL_PROCESS_ATTACH, 0]);
+    }
+    if img.entry != 0 && call(img.entry, &[img.base, DLL_PROCESS_ATTACH, 0]) as u32 == 0 {
+        return Err(LoadError::MissingDll(format!("{path}: DllMain meldet einen Fehler")));
+    }
+    let Some(f) = crate::modules::export_address(img.base, &crate::modules::Sym::Name(export)) else {
+        return Err(LoadError::MissingDll(format!("{path}: Einsprungpunkt {export} nicht gefunden")));
+    };
+    Ok(call(f, &[]) as u32)
+}
+
+/// Gemeinsame Vorbereitung des Hauptmoduls: Befehlszeile, TEB/PEB, SEH, DLL-Initialisierung
+unsafe fn init_main(img: &LoadedImage, args: Vec<String>) -> Result<(), LoadError> {
     *win::kernel32::MAIN_IMAGE.lock().unwrap() = img.base;
     if let Some(exe) = args.first() {
         let p = std::path::Path::new(exe);
@@ -386,30 +435,15 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
     });
     teb::init_peb(img.base);
     teb::init_thread(img.tls_array)?;
-    const DLL_PROCESS_ATTACH: u32 = 1;
     if img.is32 {
-        // 32 Bit: TEB32/Stapel anlegen, TLS-Callbacks und Einsprung über call32
-        let t = crate::wow::thread();
-        win::seh::install();
-        if let Err(d) = crate::modules::init_pending() {
-            return Err(LoadError::MissingDll(format!("{d} (Initialisierung fehlgeschlagen)")));
-        }
-        for &cb in &img.tls_callbacks {
-            crate::wow::call32(cb as u32, &[img.base as u32, DLL_PROCESS_ATTACH, 0]);
-        }
-        let peb = (t.teb as *const u32).add(0x30 / 4).read();
-        return Ok(crate::wow::call32(img.entry as u32, &[peb]) as u32);
+        // 32 Bit: TEB32/Stapel anlegen (vor der Initialisierung der DLLs)
+        let _ = crate::wow::thread();
     }
     win::seh::install();
     if let Err(d) = crate::modules::init_pending() {
         return Err(LoadError::MissingDll(format!("{d} (Initialisierung fehlgeschlagen)")));
     }
-    for &cb in &img.tls_callbacks {
-        let f: extern "win64" fn(usize, u32, usize) = std::mem::transmute(cb);
-        f(img.base, DLL_PROCESS_ATTACH, 0);
-    }
-    let entry: extern "win64" fn() -> u32 = std::mem::transmute(img.entry);
-    Ok(entry())
+    Ok(())
 }
 
 /// C-Laufzeit-DLLs exportieren auch Daten – deren Adressen dürfen nicht umgeleitet werden

@@ -31,6 +31,10 @@ mod listview;
 mod mdi;
 mod menus;
 mod nm;
+
+/// Farben der eingebauten Steuerelemente für andere Module (Systemsymbole in sysicons.rs):
+/// Akzent, Text, Rahmen, Fläche (0xRRGGBB)
+pub(crate) const UI_COLORS: [u32; 4] = [controls::ACCENT, controls::TEXT, controls::BORDER, controls::FACE];
 mod rebar;
 mod richedit;
 mod scroll;
@@ -705,7 +709,7 @@ pub fn send(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     })
 }
 
-fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
+pub(crate) fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
     let ok = ui(|u| {
         let t = if hwnd == 0 {
             tid()

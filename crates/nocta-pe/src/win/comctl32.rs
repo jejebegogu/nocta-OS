@@ -120,7 +120,15 @@ extern "win64" fn ImageList_Create(cx: i32, cy: i32, flags: u32, _initial: i32, 
         l.next
     })
 }
+/// Bild (Pixel 0xAARRGGBB, cx × cy) anhängen; Index oder −1
+pub(crate) fn push_image(h: usize, img: Vec<u32>) -> i32 {
+    append(h, vec![img])
+}
 extern "win64" fn ImageList_Destroy(h: usize) -> Bool {
+    if super::sysicons::is_system(h) {
+        // Die System-Bildliste gehört der Shell, nicht dem Programm
+        return TRUE;
+    }
     let Some(old) = lists(|l| l.map.remove(&h)) else { return FALSE };
     free_info(old.info_bmps);
     TRUE
@@ -391,9 +399,228 @@ unsafe extern "win64" fn LoadIconMetric(inst: usize, name: usize, lims: i32, out
     LoadIconWithScaleDown(inst, name, s, s, out)
 }
 
+// ---- ImageList_Read/Write ----------------------------------------------------------------------
+//
+// Stream-Format, abgeleitet aus Formulardaten (DFM) echter Programme, die ImageList_Write
+// erzeugt hat: 28 Byte Kopf (u16 „IL“ = 0x4C49, u16 Version 0x0101, u16 Bildzahl, u16
+// Kapazität, u16 Wachstum, u16 cx, u16 cy, u32 Hintergrundfarbe, u16 ILC-Flags, 4 × i16
+// Überlagerungsbilder), danach eine BMP-Datei mit den Bildern in Zeilen zu je 4 Spalten und bei
+// ILC_MASK eine zweite mit der Maske. bfSize im BMP-Kopf ist dort oft nur die Kopfgröße, daher
+// wird die Länge aus dem BITMAPINFOHEADER berechnet (KI-PE-043).
+
+const IL_MAGIC: u16 = 0x4C49;
+const IL_COLS: i32 = 4;
+
+/// IStream::Read (Platz 3) bzw. ::Write (Platz 4) über einen Puffer unter 2 GiB
+unsafe fn stream_io(stream: usize, slot: usize, buf: &mut [u8]) -> bool {
+    if stream == 0 {
+        return false;
+    }
+    let tmp = super::heap::malloc(buf.len().max(1) + 4);
+    if tmp.is_null() {
+        return false;
+    }
+    if slot == 4 {
+        std::ptr::copy_nonoverlapping(buf.as_ptr(), tmp, buf.len());
+    }
+    let done = tmp.add(buf.len()) as *mut u32;
+    done.write_unaligned(0);
+    let ps = crate::wow::ptr_size();
+    let vt = crate::wow::get_ptr(stream as *const u8);
+    let f = crate::wow::get_ptr((vt + slot * ps) as *const u8);
+    let hr = crate::wow::call_app(f, &[stream, tmp as usize, buf.len(), done as usize]) as i32;
+    let n = done.read_unaligned() as usize;
+    if slot == 3 {
+        std::ptr::copy_nonoverlapping(tmp, buf.as_mut_ptr(), n.min(buf.len()));
+    }
+    super::heap::free(tmp);
+    hr >= 0 && n == buf.len()
+}
+
+/// Eine BMP-Datei aus dem Stream lesen; liefert die gepackte DIB (ohne BITMAPFILEHEADER)
+unsafe fn read_bmp(stream: usize) -> Option<Vec<u8>> {
+    let mut fh = [0u8; 14 + 40];
+    if !stream_io(stream, 3, &mut fh) || &fh[0..2] != b"BM" {
+        return None;
+    }
+    let u32_at = |o: usize| u32::from_le_bytes([fh[o], fh[o + 1], fh[o + 2], fh[o + 3]]);
+    let hs = u32_at(14) as usize;
+    if hs < 40 {
+        return None;
+    }
+    let w = u32_at(18) as i32;
+    let h = (u32_at(22) as i32).abs();
+    let bpp = u16::from_le_bytes([fh[28], fh[29]]) as usize;
+    let comp = u32_at(30);
+    let used = u32_at(46) as usize;
+    let pal = if bpp <= 8 {
+        if used > 0 {
+            used
+        } else {
+            1 << bpp
+        }
+    } else {
+        used
+    } * 4;
+    let masks = if comp == 3 && hs == 40 { 12 } else { 0 };
+    let stride = ((w as usize * bpp).div_ceil(8) + 3) & !3;
+    let rest = (hs - 40) + masks + pal + stride * h as usize;
+    if rest > 64 << 20 {
+        return None;
+    }
+    let mut dib = fh[14..].to_vec();
+    let mut more = vec![0u8; rest];
+    if !stream_io(stream, 3, &mut more) {
+        return None;
+    }
+    dib.extend(more);
+    Some(dib)
+}
+
+unsafe extern "win64" fn ImageList_Read(stream: usize) -> usize {
+    let mut head = [0u8; 28];
+    if !stream_io(stream, 3, &mut head) {
+        return 0;
+    }
+    let u16_at = |o: usize| u16::from_le_bytes([head[o], head[o + 1]]);
+    if u16_at(0) != IL_MAGIC {
+        return 0;
+    }
+    let count = u16_at(4) as usize;
+    let (cx, cy) = (u16_at(10) as i32, u16_at(12) as i32);
+    let bk = u32::from_le_bytes([head[14], head[15], head[16], head[17]]);
+    let flags = u16_at(18) as u32;
+    let Some(img) = read_bmp(stream).and_then(|d| super::gdi32::decode_dib(&d)) else { return 0 };
+    let mask = if flags & ILC_MASK != 0 {
+        match read_bmp(stream).and_then(|d| super::gdi32::decode_dib(&d)) {
+            Some(m) => Some(m),
+            None => return 0,
+        }
+    } else {
+        None
+    };
+    let (w, h, pix) = img;
+    let has_alpha = pix.iter().any(|p| p >> 24 != 0);
+    let cols = (w / cx.max(1)).max(1);
+    let mut images = Vec::with_capacity(count);
+    for i in 0..count as i32 {
+        let (ox, oy) = ((i % cols) * cx, (i / cols) * cy);
+        let mut im = vec![0u32; (cx * cy) as usize];
+        for y in 0..cy {
+            for x in 0..cx {
+                let (sx, sy) = (ox + x, oy + y);
+                if sx >= w || sy >= h {
+                    continue;
+                }
+                let p = pix[(sy * w + sx) as usize];
+                let transparent =
+                    mask.as_ref().is_some_and(|(mw, mh, m)| sx < *mw && sy < *mh && m[(sy * mw + sx) as usize] & 0xFFFFFF != 0);
+                let a = if transparent {
+                    0
+                } else if has_alpha {
+                    p >> 24
+                } else {
+                    255
+                };
+                im[(y * cx + x) as usize] = a << 24 | (p & 0xFFFFFF);
+            }
+        }
+        images.push(im);
+    }
+    let il = ImageList_Create(cx, cy, flags, count as i32, 4);
+    if il == 0 {
+        return 0;
+    }
+    with(il, |l| {
+        l.bk = bk;
+        l.images = images;
+    });
+    il
+}
+
+/// BMP-Datei (32 Bit von unten nach oben bzw. 1-Bit-Maske) aus Pixeln von oben nach unten
+fn bmp_bytes(w: i32, h: i32, pix: &[u32], mono: bool) -> Vec<u8> {
+    let bpp: u16 = if mono { 1 } else { 32 };
+    let stride = ((w as usize * bpp as usize).div_ceil(8) + 3) & !3;
+    let pal = if mono { 8 } else { 0 };
+    let size = 14 + 40 + pal + stride * h as usize;
+    let mut v = Vec::with_capacity(size);
+    v.extend_from_slice(b"BM");
+    v.extend_from_slice(&(size as u32).to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(&((14 + 40 + pal) as u32).to_le_bytes());
+    for x in [40u32, w as u32, h as u32] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&bpp.to_le_bytes());
+    for x in [0u32, (stride * h as usize) as u32, 0, 0, if mono { 2 } else { 0 }, 0] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    if mono {
+        v.extend_from_slice(&[0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0]);
+    }
+    for y in (0..h).rev() {
+        let mut row = vec![0u8; stride];
+        for x in 0..w {
+            let p = pix[(y * w + x) as usize];
+            if mono {
+                if p != 0 {
+                    row[x as usize / 8] |= 0x80 >> (x % 8);
+                }
+            } else {
+                row[4 * x as usize..4 * x as usize + 4].copy_from_slice(&p.to_le_bytes());
+            }
+        }
+        v.extend(row);
+    }
+    v
+}
+
+/// Kopf und Bitmaps im Format von ImageList_Read
+fn serialize(l: &ImageList) -> Vec<u8> {
+    let n = l.images.len() as i32;
+    let rows = ((n + IL_COLS - 1) / IL_COLS).max(1);
+    let (w, h) = (IL_COLS * l.cx, rows * l.cy);
+    let mut pix = vec![0u32; (w * h) as usize];
+    let mut mask = vec![0u32; (w * h) as usize];
+    for (i, im) in l.images.iter().enumerate() {
+        let (ox, oy) = ((i as i32 % IL_COLS) * l.cx, (i as i32 / IL_COLS) * l.cy);
+        for y in 0..l.cy {
+            for x in 0..l.cx {
+                let p = im[(y * l.cx + x) as usize];
+                let at = ((oy + y) * w + ox + x) as usize;
+                pix[at] = p;
+                mask[at] = (p >> 24 == 0) as u32;
+            }
+        }
+    }
+    let mut v = Vec::new();
+    for x in [IL_MAGIC, 0x0101, n as u16, (n + 4) as u16, 4, l.cx as u16, l.cy as u16] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&l.bk.to_le_bytes());
+    v.extend_from_slice(&(l.flags as u16).to_le_bytes());
+    for _ in 0..4 {
+        v.extend_from_slice(&(-1i16).to_le_bytes());
+    }
+    v.extend(bmp_bytes(w, h, &pix, false));
+    if l.flags & ILC_MASK != 0 {
+        v.extend(bmp_bytes(w, h, &mask, true));
+    }
+    v
+}
+
+unsafe extern "win64" fn ImageList_Write(h: usize, stream: usize) -> Bool {
+    let Some(mut data) = with(h, |l| serialize(l)) else { return FALSE };
+    stream_io(stream, 4, &mut data) as Bool
+}
+
 pub fn exports() -> super::ExportTable {
     let mut v: super::ExportTable = vec![
         ("ImageList_Create", ImageList_Create as *const () as usize),
+        ("ImageList_Read", ImageList_Read as *const () as usize),
+        ("ImageList_Write", ImageList_Write as *const () as usize),
         ("ImageList_Destroy", ImageList_Destroy as *const () as usize),
         ("ImageList_GetImageCount", ImageList_GetImageCount as *const () as usize),
         ("ImageList_GetImageInfo", ImageList_GetImageInfo as *const () as usize),

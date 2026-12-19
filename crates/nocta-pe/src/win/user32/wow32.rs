@@ -132,7 +132,7 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY aus nocta-pe: lParam zeigt auf eine NMHDR (64 Bit)
             let (from, code) = unsafe { (*(lp as *const usize), *((lp as *const u8).add(16) as *const i32)) };
-            let atom = ui(|u| u.wnds.get(&from).map_or(0, |w| w.class_atom));
+            let atom = eff_atom(from);
             Some(if atom == treeview::TREEVIEW_ATOM {
                 match code {
                     -403 | -404 | -452 | -453 => NMTVDISPINFO_L,
@@ -256,12 +256,39 @@ extern "win64" fn DefDlgProcA32(h: usize, msg: u32, wp: usize, lp: isize) -> isi
 extern "win64" fn DefDlgProcW32(h: usize, msg: u32, wp: usize, lp: isize) -> isize {
     with_native_lp(msg, lp, |lp| dialogs::DefDlgProcW(h, msg, wp, lp))
 }
+/// Überklassierte eingebaute Steuerelemente (VCL, ATL: eigene Klasse, deren Prozedur per
+/// CallWindowProc an die eingebaute weitergibt): Fenster → Atom der eingebauten Klasse. Wird
+/// beim ersten CallWindowProc auf die eingebaute Prozedur gemerkt.
+static BASE_ATOM: std::sync::Mutex<Option<std::collections::HashMap<usize, u16>>> = std::sync::Mutex::new(None);
+
+/// Atom der eingebauten Klasse eines Fensters (eigene Klasse oder Basis der Überklasse)
+pub(super) fn eff_atom(h: usize) -> u16 {
+    let atom = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
+    if controls::builtin_classes().iter().any(|c| c.1 == atom) {
+        return atom;
+    }
+    BASE_ATOM.lock().unwrap().as_ref().and_then(|m| m.get(&h).copied()).unwrap_or(atom)
+}
+
 extern "win64" fn CallWindowProc32(f: usize, h: usize, msg: u32, wp: usize, lp: isize) -> isize {
+    let native = wow::native_of(f).unwrap_or(f);
+    if let Some(c) = controls::builtin_classes().into_iter().find(|c| c.2 == native) {
+        let own = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
+        if own != c.1 {
+            BASE_ATOM.lock().unwrap().get_or_insert_with(Default::default).entry(h).or_insert(c.1);
+            // Nachricht mit Zeiger-Struktur des Programms: wie bei SendMessage umsetzen
+            let mapped = MAPPED.with(|m| m.borrow().iter().any(|e| e.msg == msg && e.lp32 == lp as usize));
+            if !mapped {
+                if let Some(r) = app_struct_call(c.1, msg, lp, &mut |lp| call_proc(f, h, msg, wp, lp)) {
+                    return r;
+                }
+            }
+        }
+    }
     with_native_lp(msg, lp, |lp| call_proc(f, h, msg, wp, lp))
 }
 /// Struktur hinter dem lParam einer Nachricht des Programms an ein eingebautes Steuerelement
-fn app_msg_layout(h: usize, msg: u32) -> Option<&'static [u8]> {
-    let atom = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
+fn app_msg_layout(atom: u16, msg: u32) -> Option<&'static [u8]> {
     if atom == listview::LISTVIEW_ATOM {
         return match msg {
             0x1005 | 0x104B | 0x1006 | 0x104C | 0x1007 | 0x104D | 0x102B | 0x102D | 0x1073 | 0x102E | 0x1074 => Some(LVITEM_L),
@@ -295,36 +322,44 @@ fn app_msg_layout(h: usize, msg: u32) -> Option<&'static [u8]> {
 
 /// Nachricht des Programms an ein Steuerelement mit Zeiger-Struktur: 32 → 64 → 32 umsetzen
 fn send_app_struct(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> Option<isize> {
+    // Nur Fenster der eingebauten Klasse selbst; Überklassen setzt CallWindowProc32 um
+    let atom = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
+    app_struct_call(atom, msg, lp, &mut |lp| send_checked(h, msg, wp, lp, wide))
+}
+
+/// Struktur des Programms (32 Bit) für den Aufruf `call` in 64-Bit-Form umsetzen und Ergebnisse
+/// zurückschreiben; None = Nachricht ohne bekannte Struktur
+fn app_struct_call(atom: u16, msg: u32, lp: isize, call: &mut dyn FnMut(isize) -> isize) -> Option<isize> {
     if lp == 0 {
         return None;
     }
-    if msg == TVM_GETITEMRECT && ui(|u| u.wnds.get(&h).is_some_and(|w| w.class_atom == treeview::TREEVIEW_ATOM)) {
+    if msg == TVM_GETITEMRECT && atom == treeview::TREEVIEW_ATOM {
         // *(HTREEITEM*)lParam hinein, RECT heraus
         // SAFETY: Programm übergibt einen RECT (16 Byte), vorne das Element
         let mut b = [unsafe { (lp as *const i32).read_unaligned() } as i64 as u64, 0];
-        let r = send_checked(h, msg, wp, b.as_mut_ptr() as isize, wide);
+        let r = call(b.as_mut_ptr() as isize);
         // SAFETY: wie oben
         unsafe { std::ptr::copy_nonoverlapping(b.as_ptr() as *const u8, lp as *mut u8, 16) };
         return Some(r);
     }
-    if msg == 0x1205 && ui(|u| u.wnds.get(&h).is_some_and(|w| w.class_atom == header::HEADER_ATOM)) {
+    if msg == 0x1205 && atom == header::HEADER_ATOM {
         // HDM_LAYOUT: HDLAYOUT { RECT *prc; WINDOWPOS *pwpos } – RECT ist gleich, WINDOWPOS nicht
         // SAFETY: Programm übergibt eine HDLAYOUT mit zwei 32-Bit-Zeigern
         let (rc, wpos32) = unsafe { ((lp as *const u32).read_unaligned() as usize, (lp as *const u32).add(1).read_unaligned() as usize) };
         let mut wpos = [0u64; 5];
         let hl = [rc as u64, wpos.as_mut_ptr() as u64];
-        let r = send_checked(h, msg, wp, hl.as_ptr() as isize, wide);
+        let r = call(hl.as_ptr() as isize);
         if wpos32 != 0 {
             // SAFETY: WINDOWPOS des Programms (hwnd, after, x, y, cx, cy, flags je 4 Byte)
             unsafe { wow::convert(b"ppwwwww", wpos.as_ptr() as *const u8, true, wpos32 as *mut u8) };
         }
         return Some(r);
     }
-    let layout = app_msg_layout(h, msg)?;
+    let layout = app_msg_layout(atom, msg)?;
     let mut b = vec![0u64; wow::layout_size(layout, true).div_ceil(8)];
     // SAFETY: lParam zeigt auf die 32-Bit-Struktur des Programms
     unsafe { wow::convert(layout, lp as *const u8, false, b.as_mut_ptr() as *mut u8) };
-    let r = send_checked(h, msg, wp, b.as_mut_ptr() as isize, wide);
+    let r = call(b.as_mut_ptr() as isize);
     // SAFETY: wie oben; das Steuerelement kann Felder gefüllt haben (GETITEM …)
     unsafe { wow::convert(layout, b.as_ptr() as *const u8, true, lp as *mut u8) };
     Some(r)

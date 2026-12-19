@@ -451,6 +451,25 @@ unsafe extern "win64" fn CharLowerA(p: usize) -> usize {
     char_case_a(p, false)
 }
 
+/// CharUpperBuffA/CharLowerBuffA: n Bytes an Ort und Stelle (ASCII-Bereich wie CharUpperA)
+unsafe fn char_case_buff_a(p: *mut u8, n: u32, up: bool) -> u32 {
+    if p.is_null() {
+        return 0;
+    }
+    // SAFETY: Puffer laut Aufrufer n Bytes lang.
+    let b = std::slice::from_raw_parts_mut(p, n as usize);
+    for c in b {
+        *c = if up { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() };
+    }
+    n
+}
+unsafe extern "win64" fn CharUpperBuffA(p: *mut u8, n: u32) -> u32 {
+    char_case_buff_a(p, n, true)
+}
+unsafe extern "win64" fn CharLowerBuffA(p: *mut u8, n: u32) -> u32 {
+    char_case_buff_a(p, n, false)
+}
+
 // ---- Datum und Uhrzeit ---------------------------------------------------------------------
 
 /// SYSTEMTIME: 8 WORDs (Jahr, Monat, Wochentag, Tag, Stunde, Minute, Sekunde, Millisekunde)
@@ -1465,7 +1484,7 @@ pub fn user32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![CharUpperW, CharLowerW, CharUpperBuffW, CharLowerBuffW, CharUpperA, CharLowerA]
+    t![CharUpperW, CharLowerW, CharUpperBuffW, CharLowerBuffW, CharUpperA, CharLowerA, CharUpperBuffA, CharLowerBuffA]
 }
 
 #[cfg(test)]
