@@ -171,6 +171,49 @@ struct State {
     entries: Vec<Entry>,
     initial_name: String,
     result: Option<String>,
+    events: Option<Events>,
+}
+
+/// Ereignisse für die COM-Schnittstelle IFileDialog (filedlgcom.rs)
+pub(super) enum Event<'a> {
+    /// Dialogfenster ist angelegt
+    Init(usize),
+    /// In einen anderen Ordner gewechselt
+    Folder(&'a str),
+    /// Anderer Dateityp gewählt (Index ab 0)
+    Type(usize),
+    /// Benutzer hat bestätigt (voller Pfad, Typ-Index ab 0); false = Dialog bleibt offen
+    Ok(&'a str, usize),
+}
+pub(super) type Events = Box<dyn Fn(Event) -> bool>;
+
+/// Ereignis melden; ohne Empfänger true. Der Empfänger läuft ohne Sperre (er darf den Dialog
+/// über die Zugriffsfunktionen unten abfragen).
+fn fire(dlg: usize, ev: Event) -> bool {
+    let e = with_state(dlg, |s| s.events.take()).flatten();
+    let r = e.as_ref().is_none_or(|f| f(ev));
+    if let Some(e) = e {
+        with_state(dlg, |s| s.events = Some(e));
+    }
+    r
+}
+
+/// Aktueller Ordner eines offenen Dialogs
+pub(super) fn dialog_dir(dlg: usize) -> Option<String> {
+    with_state(dlg, |s| s.dir.clone())
+}
+/// Ordner eines offenen Dialogs wechseln
+pub(super) fn set_dialog_dir(dlg: usize, dir: &str) {
+    if with_state(dlg, |s| s.dir = dir.to_string()).is_some() {
+        refresh(dlg);
+    }
+}
+/// Inhalt des Namensfelds eines offenen Dialogs
+pub(super) fn dialog_name(dlg: usize) -> String {
+    get_text(GetDlgItem(dlg, ID_NAME as i32))
+}
+pub(super) fn set_dialog_name(dlg: usize, name: &str) {
+    set_text(GetDlgItem(dlg, ID_NAME as i32), name);
 }
 
 /// Offene Dialoge: (Dialogfenster, Zeiger auf den State in run_dialog)
@@ -291,14 +334,18 @@ fn accept(dlg: usize, text: &str) -> Step {
     };
     let unix = super::super::paths::to_unix(&full).ok();
     if unix.as_ref().is_some_and(|p| p.is_dir()) {
-        with_state(dlg, |s| {
+        let dir = with_state(dlg, |s| {
             s.dir = full.trim_end_matches('\\').to_string();
             if s.dir.len() == 2 {
                 s.dir.push('\\');
             }
+            s.dir.clone()
         });
         set_text(GetDlgItem(dlg, ID_NAME as i32), "");
         refresh(dlg);
+        if let Some(d) = dir {
+            fire(dlg, Event::Folder(&d));
+        }
         return Step::Stay;
     }
     // Standarderweiterung, wenn der Name keine hat
@@ -335,6 +382,10 @@ fn accept(dlg: usize, text: &str) -> Step {
             return Step::Stay;
         }
     }
+    let filter = with_state(dlg, |s| s.filter).unwrap_or(0);
+    if !fire(dlg, Event::Ok(&full, filter)) {
+        return Step::Stay;
+    }
     with_state(dlg, |s| s.result = Some(full));
     Step::Done
 }
@@ -357,6 +408,7 @@ extern "win64" fn file_dlg_proc(dlg: usize, msg: u32, wp: usize, lp: isize) -> i
             }
             set_text(GetDlgItem(dlg, ID_NAME as i32), &name);
             refresh(dlg);
+            fire(dlg, Event::Init(dlg));
             1
         }
         WM_COMMAND => {
@@ -396,6 +448,7 @@ extern "win64" fn file_dlg_proc(dlg: usize, msg: u32, wp: usize, lp: isize) -> i
                             s.typed = None;
                         });
                         refresh(dlg);
+                        fire(dlg, Event::Type(i as usize));
                     }
                 }
                 _ => {}
@@ -478,6 +531,61 @@ pub(super) fn dialog_template(title: &str, cx: i16, cy: i16, items: &[Item]) -> 
 
 // ---- Ablauf --------------------------------------------------------------------------------------
 
+/// Was der Dialog anzeigen soll (aus OPENFILENAME oder IFileDialog)
+pub(super) struct Request {
+    pub save: bool,
+    /// OFN_*-Bits (die gleichnamigen FOS_*-Bits haben dieselben Werte)
+    pub flags: u32,
+    pub owner: usize,
+    pub dir: String,
+    pub name: String,
+    pub filters: Vec<(String, String)>,
+    pub filter: usize,
+    pub def_ext: Option<String>,
+    pub title: String,
+    pub ok_label: Option<String>,
+    pub events: Option<Events>,
+}
+
+/// Modalen Dialog zeigen. Ok(None) = abgebrochen, Ok(Some((Pfad, Typ-Index ab 0))),
+/// Err(CDERR_*) = nicht anzeigbar.
+pub(super) fn show(req: Request) -> Result<Option<(String, usize)>, u32> {
+    let name = if req.save { "GetSaveFileName" } else { "GetOpenFileName" };
+    if req.flags & OFN_ALLOWMULTISELECT != 0 {
+        eprintln!("nocta-pe: {name}: Mehrfachauswahl wird nicht unterstützt (eine Datei wählbar)");
+    }
+    if !ui(super::ensure_wl) {
+        eprintln!("nocta-pe: {name} ohne Anzeige (kein Wayland-Compositor)");
+        return Err(CDERR_INITIALIZATION);
+    }
+    let dir = if req.dir.len() == 2 { format!("{}\\", req.dir) } else { req.dir };
+    let filter = if req.filter < req.filters.len() { req.filter } else { 0 };
+    let tpl = template(&req.title, req.ok_label.as_deref().unwrap_or(if req.save { "Speichern" } else { "Öffnen" }));
+    let mut state = Box::new(State {
+        save: req.save,
+        flags: req.flags,
+        dir,
+        filters: req.filters,
+        filter,
+        typed: None,
+        def_ext: req.def_ext,
+        entries: Vec::new(),
+        initial_name: req.name,
+        result: None,
+        events: req.events,
+    });
+    let sp = &mut *state as *mut State as usize;
+    // SAFETY: tpl ist eine gültige Dialogvorlage, der State lebt bis nach dem modalen Dialog
+    let r = unsafe {
+        super::dialogs::DialogBoxIndirectParamW(0, tpl.as_ptr() as usize, req.owner, file_dlg_proc as *const () as usize, sp as isize)
+    };
+    STATES.lock().unwrap().retain(|e| e.1 != sp);
+    if r == -1 {
+        return Err(CDERR_INITIALIZATION);
+    }
+    Ok(state.result.clone().filter(|_| r == IDOK as isize).map(|p| (p, state.filter)))
+}
+
 unsafe fn run_dialog(ofn: usize, wide: bool, save: bool) -> i32 {
     LAST_ERROR.store(0, Ordering::Relaxed);
     let (o, min_size) = off();
@@ -492,14 +600,6 @@ unsafe fn run_dialog(ofn: usize, wide: bool, save: bool) -> i32 {
     let name = if save { "GetSaveFileName" } else { "GetOpenFileName" };
     if flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 {
         eprintln!("nocta-pe: {name}: Hook-Prozedur bzw. eigene Vorlage werden nicht unterstützt (Dialog ohne sie)");
-    }
-    if flags & OFN_ALLOWMULTISELECT != 0 {
-        eprintln!("nocta-pe: {name}: Mehrfachauswahl wird nicht unterstützt (eine Datei wählbar)");
-    }
-    if !ui(super::ensure_wl) {
-        eprintln!("nocta-pe: {name} ohne Anzeige (kein Wayland-Compositor)");
-        LAST_ERROR.store(CDERR_INITIALIZATION, Ordering::Relaxed);
-        return 0;
     }
     let file_buf = ptr(o.file);
     let max_file = rd32(o.max_file) as usize;
@@ -517,35 +617,32 @@ unsafe fn run_dialog(ofn: usize, wide: bool, save: bool) -> i32 {
     let dir = dir
         .or_else(|| read_str(ptr(o.initial_dir), wide).filter(|s| !s.is_empty()))
         .unwrap_or_else(super::super::paths::current_dir_windows);
-    let dir = if dir.len() == 2 { format!("{dir}\\") } else { dir };
     let list = read_multi(ptr(o.filter), wide);
     let filters: Vec<(String, String)> = list.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0].clone(), c[1].clone())).collect();
     let fi = rd32(o.filter_index) as usize;
     let filter = if fi >= 1 && fi <= filters.len() { fi - 1 } else { 0 };
-    let state = State {
+    let title = read_str(ptr(o.title), wide).unwrap_or_else(|| if save { "Speichern unter".into() } else { "Öffnen".into() });
+    let req = Request {
         save,
         flags,
+        owner,
         dir,
+        name: init_name,
         filters,
         filter,
-        typed: None,
         def_ext: read_str(ptr(o.def_ext), wide),
-        entries: Vec::new(),
-        initial_name: init_name,
-        result: None,
+        title,
+        ok_label: None,
+        events: None,
     };
-    let title = read_str(ptr(o.title), wide).unwrap_or_else(|| if save { "Speichern unter".into() } else { "Öffnen".into() });
-    let tpl = template(&title, if save { "Speichern" } else { "Öffnen" });
-    let mut state = Box::new(state);
-    let sp = &mut *state as *mut State as usize;
-    let r = super::dialogs::DialogBoxIndirectParamW(0, tpl.as_ptr() as usize, owner, file_dlg_proc as *const () as usize, sp as isize);
-    STATES.lock().unwrap().retain(|e| e.1 != sp);
-    if r == -1 {
-        LAST_ERROR.store(CDERR_INITIALIZATION, Ordering::Relaxed);
-        return 0;
-    }
-    let Some(full) = state.result.clone().filter(|_| r == IDOK as isize) else { return 0 };
-    let st = &*state;
+    let (full, filter) = match show(req) {
+        Err(e) => {
+            LAST_ERROR.store(e, Ordering::Relaxed);
+            return 0;
+        }
+        Ok(None) => return 0,
+        Ok(Some(r)) => r,
+    };
     if let Err(need) = write_str(file_buf, max_file, &full, wide) {
         // Doku: die ersten zwei Byte enthalten die benötigte Größe in Zeichen
         *(file_buf as *mut u16) = need.min(0xFFFF) as u16;
@@ -561,7 +658,7 @@ unsafe fn run_dialog(ofn: usize, wide: bool, save: bool) -> i32 {
     };
     *((ofn + o.file_offset) as *mut u16) = off_units as u16;
     *((ofn + o.file_offset + 2) as *mut u16) = ext_units as u16;
-    *((ofn + o.filter_index) as *mut u32) = st.filter as u32 + 1;
+    *((ofn + o.filter_index) as *mut u32) = filter as u32 + 1;
     let ft = ptr(o.file_title);
     if ft != 0 {
         let _ = write_str(ft, rd32(o.max_file_title) as usize, title_part, wide);

@@ -206,23 +206,31 @@ unsafe fn browse(bi: usize, wide: bool) -> usize {
     if flags & BIF_BROWSEINCLUDEFILES != 0 {
         eprintln!("nocta-pe: SHBrowseForFolder: BIF_BROWSEINCLUDEFILES wird nicht unterstützt (nur Ordner wählbar)");
     }
-    if !ui(super::ensure_wl) {
-        eprintln!("nocta-pe: SHBrowseForFolder ohne Anzeige (kein Wayland-Compositor)");
-        return 0;
-    }
     let start = super::super::shell32::pidl_path(root as *const u8).unwrap_or_else(super::super::paths::current_dir_windows);
     let title = read_str(title, wide).unwrap_or_default();
-    let mut state = Box::new(State { dir: start, folders: Vec::new(), callback, data, result: None });
-    let sp = &mut *state as *mut State as usize;
-    let tpl = template(&title);
-    let r = super::dialogs::DialogBoxIndirectParamW(0, tpl.as_ptr() as usize, owner, folder_dlg_proc as *const () as usize, sp as isize);
-    STATES.lock().unwrap().retain(|e| e.1 != sp);
-    let Some(path) = state.result.take().filter(|_| r == IDOK as isize) else { return 0 };
+    let Some(path) = pick(owner, start, &title, callback, data) else { return 0 };
     if display != 0 {
         let name = path.trim_end_matches('\\').rsplit('\\').next().unwrap_or(&path).to_string();
         let _ = write_str(display, 260, &name, wide); // MAX_PATH laut Doku
     }
     super::super::shell32::make_pidl(&path) as usize
+}
+
+/// Ordner wählen (auch für IFileDialog mit FOS_PICKFOLDERS); None = abgebrochen/keine Anzeige
+pub(super) fn pick(owner: usize, start: String, title: &str, callback: usize, data: usize) -> Option<String> {
+    if !ui(super::ensure_wl) {
+        eprintln!("nocta-pe: Ordnerauswahl ohne Anzeige (kein Wayland-Compositor)");
+        return None;
+    }
+    let mut state = Box::new(State { dir: start, folders: Vec::new(), callback, data, result: None });
+    let sp = &mut *state as *mut State as usize;
+    let tpl = template(title);
+    // SAFETY: tpl ist eine gültige Dialogvorlage, der State lebt bis nach dem modalen Dialog
+    let r = unsafe {
+        super::dialogs::DialogBoxIndirectParamW(0, tpl.as_ptr() as usize, owner, folder_dlg_proc as *const () as usize, sp as isize)
+    };
+    STATES.lock().unwrap().retain(|e| e.1 != sp);
+    state.result.take().filter(|_| r == IDOK as isize)
 }
 
 unsafe extern "win64" fn SHBrowseForFolderW(bi: usize) -> usize {

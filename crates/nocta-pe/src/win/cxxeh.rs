@@ -158,7 +158,7 @@ extern "win64" fn prepare_throw(obj: u64, info: u64) -> *const u64 {
 /// `_CxxThrowException(pExceptionObject, pThrowInfo)`: springt mit unverändertem Stack in
 /// RaiseException, damit der erfasste Kontext der des werfenden Programmcodes ist.
 #[unsafe(naked)]
-pub extern "win64" fn _CxxThrowException(_obj: u64, _info: u64) -> ! {
+pub extern "win64" fn _CxxThrowException(_obj: usize, _info: usize) -> ! {
     std::arch::naked_asm!(
         "sub rsp, 0x28",
         "call {prep}",
@@ -362,13 +362,14 @@ pub(crate) fn prune(target_rsp: u64) {
 
 pub unsafe extern "win64" fn __CxxFrameHandler3(
     rec: *mut ExceptionRecord,
-    establisher: u64,
+    // usize statt u64: die 32-Bit-Fassung (cxxeh32) erbt diese Signatur über den Namen
+    establisher: usize,
     ctx: *mut Context,
     dc: *mut DispatcherContext,
 ) -> u32 {
     let r = &mut *rec;
     let d = &*dc;
-    let Some(f) = analyze(establisher, d) else {
+    let Some(f) = analyze(establisher as u64, d) else {
         return DISPOSITION_CONTINUE_SEARCH;
     };
     let state = current_state(&f, d.control_pc);

@@ -19,13 +19,18 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-027** · Datei-Dialoge über COM (seit 2026-12-19): Zusatz-Steuerelemente aus
+  IFileDialogCustomize werden gespeichert, aber nicht angezeigt. Ereignisse OnSelectionChange,
+  OnShareViolation und OnOverwrite kommen nicht. AddPlace, SetFilter und SetClientGuid wirken
+  nicht; keine Eigenschaftsspeicher (SetProperties/SetCollectedProperties). Mehrfachauswahl
+  liefert eine Datei. IShellItem kennt nur Dateisystempfade (keine virtuellen Ordner).
 - **KI-PE-026** · Werkzeugleiste, Rebar, WM_PRINT (seit 2026-12-19): Werkzeugleiste ohne
   Anpassen-Dialog (TB_CUSTOMIZE), ohne Ziehen von Schaltflächen und ohne Quickinfos (KI-PE-025);
   TBSTYLE_WRAPABLE bricht nicht in mehrere Zeilen um. Rebar: Bänder lassen sich nicht mit der
   Maus verschieben, Chevron (RBBS_USECHEVRON) wird nicht gezeigt, Bandtexte/-bilder werden nur
   gespeichert. WM_PRINT zeichnet weder Nicht-Client-Bereich (PRF_NONCLIENT) noch Kindfenster
-  (PRF_CHILDREN). Einmal beobachtet: `file_dialog_headless` (32 Bit) schlug im vollen Lauf fehl,
-  in drei Wiederholungen nicht mehr – Ursache unbekannt.
+  (PRF_CHILDREN). (Der einmal beobachtete Fehlschlag von `file_dialog_headless` lag am Test:
+  zwei Tests bauten gleichzeitig dieselbe EXE; seit 2026-12-19 getrennte Namen.)
 - **KI-PE-025** · Quickinfos (seit 2026-12-19): `tooltips_class32` verwaltet Werkzeuge, Texte,
   Zeiten und Farben echt, blendet die Quickinfo aber nicht ein (unter Wayland fehlt noch ein
   Popup ohne Eingabe-Grab). TTM_TRACKACTIVATE, TTM_POPUP, Statusleisten-Quickinfos: ohne Anzeige.

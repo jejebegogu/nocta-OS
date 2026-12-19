@@ -17,8 +17,11 @@ mod commctl;
 mod controls;
 mod dialogs;
 mod filedlg;
+mod filedlgcom;
 mod folderdlg;
 pub use filedlg::comdlg32_exports;
+pub use filedlgcom::create as file_dialog_create;
+pub use filedlgcom::shell32_exports as shellitem_exports;
 pub use folderdlg::shell32_exports as folderdlg_exports;
 mod hooks;
 mod ipc;
@@ -248,7 +251,9 @@ struct Ui {
     active: usize,
     capture: usize,
     /// WM_CHAR-Text zum zuletzt eingereihten WM_KEYDOWN (für TranslateMessage)
-    pending_chars: HashMap<(u32, usize, u32), String>,
+    /// Text zu WM_KEYDOWN-Nachrichten für TranslateMessage, je (Zeit, Taste, Fenster) in
+    /// Reihenfolge – gleiche Taste mehrfach in derselben Millisekunde geht so nicht verloren
+    pending_chars: HashMap<(u32, usize, u32), std::collections::VecDeque<String>>,
     /// Gedrückte bzw. gezogene Bildlaufleiste
     sb_drag: Option<scroll::Drag>,
     /// Thread-übergreifend gesendete Nachrichten, je Zielthread (SendMessage wartet auf Antwort)
@@ -1433,7 +1438,7 @@ fn translate_events(u: &mut Ui) {
                 if let Some(t) = text.filter(|t| !t.is_empty() && pressed) {
                     let mt = u.queues.get(&u.wnds[&target].tid).and_then(|q| q.back()).map_or(0, |m| m.time);
                     let _ = time;
-                    u.pending_chars.insert((mt, vk, target as u32), t);
+                    u.pending_chars.entry((mt, vk, target as u32)).or_default().push_back(t);
                 }
             }
         }
@@ -1868,7 +1873,15 @@ unsafe extern "win64" fn TranslateMessage(m: *const MSG) -> i32 {
     if m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN {
         return 0;
     }
-    let text = ui(|u| u.pending_chars.remove(&(m.time, m.wparam, m.hwnd as u32)));
+    let key = (m.time, m.wparam, m.hwnd as u32);
+    let text = ui(|u| {
+        let q = u.pending_chars.get_mut(&key)?;
+        let t = q.pop_front();
+        if q.is_empty() {
+            u.pending_chars.remove(&key);
+        }
+        t
+    });
     let Some(text) = text else { return 0 };
     let cm = if m.message == WM_SYSKEYDOWN { WM_SYSCHAR } else { WM_CHAR };
     for c in text.encode_utf16() {

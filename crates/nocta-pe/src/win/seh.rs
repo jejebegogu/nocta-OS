@@ -308,8 +308,9 @@ extern "win64" fn RtlUnwindEx(_frame: u64, _ip: u64, _rec: *mut ExceptionRecord,
 }
 
 /// RtlUnwind (ältere Form ohne Kontextpuffer).
-extern "win64" fn RtlUnwind(frame: u64, ip: u64, rec: *mut ExceptionRecord, ret: u64) {
-    RtlUnwindEx(frame, ip, rec, ret, std::ptr::null_mut(), 0)
+// usize statt u64: die 32-Bit-Fassung (seh32::RtlUnwind32) erbt diese Signatur über den Namen
+extern "win64" fn RtlUnwind(frame: usize, ip: usize, rec: *mut ExceptionRecord, ret: usize) {
+    RtlUnwindEx(frame as u64, ip as u64, rec, ret as u64, std::ptr::null_mut(), 0)
 }
 
 // ---- Verteilung ---------------------------------------------------------------------------

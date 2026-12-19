@@ -977,7 +977,7 @@ fn caret_is_drawn_and_hidden() {
 /// Datei-Dialoge ohne Anzeige: klare Fehler; GetFileTitle
 #[test]
 fn file_dialog_headless() {
-    let Some(exe) = build("filedlg", "filedlg", &["-lcomdlg32"]) else {
+    let Some(exe) = build("filedlg", "filedlg_a", &["-lcomdlg32"]) else {
         return;
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
@@ -991,7 +991,7 @@ fn file_dialog_headless() {
 #[test]
 fn file_dialog_in_compositor() {
     use std::io::BufRead;
-    let Some(exe) = build("filedlg", "filedlg", &["-lcomdlg32"]) else {
+    let Some(exe) = build("filedlg", "filedlg_b", &["-lcomdlg32"]) else {
         return;
     };
     let c = start_compositor();
@@ -1038,6 +1038,56 @@ fn file_dialog_in_compositor() {
     typ(&[1]);
     wait_line(&rx, &mut seen, "abbruch=");
     assert!(seen.iter().any(|l| l == "abbruch=0 0"), "{seen:?}");
+}
+
+/// IFileSaveDialog/IFileOpenDialog ohne Anzeige: Methoden, Zusatz-Steuerelemente, Shell-Elemente
+#[test]
+fn file_dialog_com_headless() {
+    let Some(exe) = build("filedlgcom", "filedlgcom_a", &["-lole32", "-lshell32", "-luuid"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(stdout.contains("ohneanzeige=ok\n"), "{stdout}");
+}
+
+/// IFileSaveDialog im Compositor mit IFileDialogEvents (OnFileOk lehnt einmal ab), danach
+/// IFileOpenDialog mit GetResults
+#[test]
+fn file_dialog_com_in_compositor() {
+    let Some(exe) = build("filedlgcom", "filedlgcom_b", &["-lole32", "-lshell32", "-luuid"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let work = c.runtime.join("komarbeit");
+    std::fs::create_dir_all(&work).unwrap();
+    let win_dir = format!("Z:{}", work.to_string_lossy().replace('/', "\\"));
+    let (_prog, rx) = spawn_gui_args(&c, &exe, &[&win_dir]);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "bereit");
+    find_window(&c, "KomSpeichern");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let typ = |codes: &[u32]| {
+        for &k in codes {
+            ipc(&c, serde_json::json!({"cmd": "key", "code": k, "state": "press"}));
+            ipc(&c, serde_json::json!({"cmd": "key", "code": k, "state": "release"}));
+        }
+    };
+    // „neu“ + Enter (OnFileOk lehnt ab, Dialog bleibt), dann nochmals Enter
+    typ(&[49, 18, 22, 28]);
+    wait_line(&rx, &mut seen, "imok=");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    typ(&[28]);
+    wait_line(&rx, &mut seen, "speichern=");
+    let line = seen.iter().find(|l| l.starts_with("speichern=")).unwrap();
+    assert_eq!(line, "speichern=0 \\neu.txt ok=2 ordner=1 typ=1", "{seen:?}");
+    assert!(!seen.iter().any(|l| l.starts_with("FEHLER")), "{seen:?}");
+    wait_line(&rx, &mut seen, "zweiter");
+    find_window(&c, "KomOeffnen");
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    typ(&[49, 18, 22, 52, 20, 45, 20, 28]); // neu.txt
+    wait_line(&rx, &mut seen, "oeffnen=");
+    assert!(seen.iter().any(|l| l == "oeffnen=0 1 \\neu.txt"), "{seen:?}");
 }
 
 /// Startet eine GUI-EXE im Compositor; Ausgabezeilen kommen über den Empfänger.

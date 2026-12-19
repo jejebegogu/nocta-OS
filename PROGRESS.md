@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- Notepad++ speichert: Strg+S öffnet „Speichern unter“ über IFileSaveDialog (COM), Eingabe
+  `C:\notiz.txt` legt die Datei an (28 Byte, Inhalt wie getippt), der Titel wechselt auf
+  „C:\notiz.txt - Notepad++“ (Wegwerf-Umgebung, headless-Compositor, Tasten über IPC). Neu:
+  COM-Datei-Dialoge, IShellItem, SHCreateItemFromParsingName; Tests `file_dialog_com_*`
+  (64 und 32 Bit). Behoben: verlorene Tastenanschläge bei schneller Wiederholung, falsche
+  32-Bit-Signatur von `__CxxFrameHandler3`/`RtlUnwind`. Nicht geprüft: Öffnen-Dialog in
+  Notepad++, Suchen, Plugins.
 - Notepad++ 8.9.9.1 ist benutzbar: Menüleiste, Werkzeugleiste mit Symbolen, Registerkarte
   „new 1“, Editor (Scintilla) mit Zeilennummern und Hervorhebung der aktuellen Zeile,
   Statusleiste (Länge, Zeile/Spalte, Zeilenende, Kodierung). Getippter Text erscheint im Editor,

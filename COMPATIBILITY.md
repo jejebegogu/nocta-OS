@@ -537,6 +537,22 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Mausziel, GetWindow und ChildWindowFromPoint folgen ihr); CW_USEDEFAULT bei Kindfenstern ergibt
   Position 0,0 und Mindestgröße 1×1. **comctl32:** ImageList_GetImageInfo. 32-Bit: NMTOOLBAR
   wird für TBN_DROPDOWN/TBN_GETBUTTONINFO/TBN_BEGINDRAG/TBN_ENDDRAG umgesetzt.
+- **Datei-Dialoge über COM (2026-12-19, Tests `file_dialog_com_headless` und
+  `file_dialog_com_in_compositor` 64/32 Bit):** CoCreateInstance für CLSID_FileOpenDialog und
+  CLSID_FileSaveDialog mit IFileDialog/IFileOpenDialog/IFileSaveDialog (Show, SetFileTypes,
+  Set/GetFileTypeIndex, Advise/Unadvise mit IFileDialogEvents: OnFileOk, OnFolderChanging,
+  OnFolderChange, OnTypeChange; Set/GetOptions inkl. FOS_PICKFOLDERS, FOS_NOCHANGEDIR,
+  FOS_FILEMUSTEXIST; SetFolder/SetDefaultFolder/GetFolder/GetCurrentSelection, SetFileName/
+  GetFileName, SetTitle, SetOkButtonLabel, SetFileNameLabel, GetResult, GetResults,
+  SetDefaultExtension, Close, SetSaveAsItem), IFileDialogCustomize (Zustand wird gespeichert),
+  IOleWindow, IShellItem (GetDisplayName, GetParent, Compare, GetAttributes), IShellItemArray,
+  IEnumShellItems; **shell32:** SHCreateItemFromParsingName. Der Speichern-Dialog ignoriert
+  FOS_FILEMUSTEXIST wie Windows. **user32:** TranslateMessage verliert keine Zeichen mehr, wenn
+  dieselbe Taste innerhalb einer Millisekunde zweimal kommt.
+- **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
+  Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
+  (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;
+  ein Unit-Test prüft jetzt, dass alle 32-Bit-Ersatzfunktionen nur Wortargumente haben.
 
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:

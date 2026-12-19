@@ -1055,3 +1055,20 @@ pub fn data_import(dll: &str, name: &str) -> Option<usize> {
     }
     crate::win::msvcrt::data32(name)
 }
+
+#[cfg(test)]
+mod override_sig_tests {
+    /// 32-Bit-Fassungen (override32) erben die Signatur der 64-Bit-Funktion über den Namen.
+    /// Ein `u64`/`f64` dort würde zwei Stapelplätze lesen und alle folgenden Argumente
+    /// verschieben (so geschehen bei __CxxFrameHandler3 und RtlUnwind).
+    #[test]
+    fn overrides_haben_nur_wortargumente() {
+        for &(name, args, _) in super::sigs::SIGS {
+            for dll in ["kernel32", "user32", "shell32", "msvcrt"] {
+                if crate::win::override32(dll, name).is_some() {
+                    assert!(args.iter().all(|&a| a == b'w'), "{dll}!{name}: Signatur {:?}", std::str::from_utf8(args));
+                }
+            }
+        }
+    }
+}

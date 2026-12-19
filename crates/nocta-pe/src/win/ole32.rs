@@ -125,7 +125,12 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
     if !clsid.is_null() && std::slice::from_raw_parts(clsid, 16) == super::shelllink::CLSID_SHELLLINK {
         return super::shelllink::create(iid, out);
     }
-    eprintln!("nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher nur ShellLink).", guid_string(clsid));
+    if !clsid.is_null() {
+        if let Some(r) = super::user32::file_dialog_create(std::slice::from_raw_parts(clsid, 16), iid, out) {
+            return r;
+        }
+    }
+    eprintln!("nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog).", guid_string(clsid));
     REGDB_E_CLASSNOTREG
 }
 

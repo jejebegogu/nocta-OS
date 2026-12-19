@@ -182,6 +182,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "shell32" => {
             let mut t = shell32::exports();
             t.extend(user32::folderdlg_exports());
+            t.extend(user32::shellitem_exports());
             Some(t)
         }
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
