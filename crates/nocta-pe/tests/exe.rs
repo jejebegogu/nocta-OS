@@ -384,6 +384,19 @@ fn kernel_misc() {
     }
 }
 
+/// 3D-Ränder, Standardsymbole, Fokusrahmen, GetDIBits/SetDIBits
+#[test]
+fn frames_and_dibits() {
+    let Some(exe) = build("frames", "frames", &["-lgdi32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["rand=ok\n", "symbole=ok\n", "fokus=ok\n", "dibits=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 /// shlwapi.dll: Pfad- und Zeichenkettenhelfer
 #[test]
 fn shlwapi_paths() {

@@ -7,6 +7,7 @@
 //! abgebildet (Proportional: Inter/DejaVu Sans, Festbreite: JetBrains Mono/DejaVu Sans Mono).
 
 mod dib;
+mod frames;
 mod region;
 mod shapes;
 
@@ -1646,6 +1647,141 @@ unsafe extern "win64" fn SetDIBitsToDevice(
     StretchDIBits(hdc, dx, dy, w as i32, h as i32, sx, sy, w as i32, h as i32, bits, bmi, usage, SRCCOPY)
 }
 
+/// Pixel einer Bitmap (Zeilen oben zuerst über `row_of`) bearbeiten; DIB-Sections mit eigenem
+/// Format werden vorher/nachher mit dem Schattenpuffer abgeglichen
+fn with_bitmap<R>(hbm: usize, f: impl FnOnce(&mut [u32], i32, i32, bool) -> R) -> Option<R> {
+    gdi(|g| match g.objs.get(&hbm) {
+        Some(Obj::Bitmap { w, h, ptr, bottom_up }) => {
+            // SAFETY: Bitmapspeicher mit w*h Pixeln (siehe with_canvas)
+            let s = unsafe { std::slice::from_raw_parts_mut(*ptr as *mut u32, (*w * *h) as usize) };
+            let shadow = dib::info(hbm).is_some_and(|(_, bits)| bits != *ptr);
+            if shadow {
+                dib::sync_in(hbm, s);
+            }
+            let r = f(s, *w, *h, *bottom_up);
+            if shadow {
+                dib::sync_out(hbm, s);
+            }
+            Some(r)
+        }
+        _ => None,
+    })
+}
+
+/// GetDIBits: Bitmap in ein DIB-Format kopieren. Mit `bits` = NULL oder biBitCount = 0 wird nur
+/// der Kopf (Größe, 32 Bit, biSizeImage) ausgefüllt. Ziel 1/4/8 Bit: Graustufen-Farbtabelle
+/// (1 Bit: Schwarz/Weiß), Pixel auf den nächsten Eintrag gerundet.
+unsafe extern "win64" fn GetDIBits(_hdc: usize, hbm: usize, start: u32, lines: u32, bits: *mut u8, bmi: *mut u8, usage: u32) -> i32 {
+    if bmi.is_null() || std::ptr::read_unaligned(bmi as *const u32) < 40 {
+        return 0;
+    }
+    let Some((bw, bh, _)) = api::bitmap_pixels(hbm).map(|(w, h, _)| (w, h, ())) else {
+        return 0;
+    };
+    let wr32 = |o: usize, v: u32| std::ptr::write_unaligned(bmi.add(o) as *mut u32, v);
+    let bpp = std::ptr::read_unaligned(bmi.add(14) as *const u16);
+    if bits.is_null() || bpp == 0 {
+        if bpp == 0 {
+            wr32(4, bw as u32);
+            wr32(8, bh as u32);
+            std::ptr::write_unaligned(bmi.add(12) as *mut u16, 1);
+            std::ptr::write_unaligned(bmi.add(14) as *mut u16, 32);
+            wr32(16, 0);
+        }
+        let w = std::ptr::read_unaligned(bmi.add(4) as *const i32);
+        let b = std::ptr::read_unaligned(bmi.add(14) as *const u16) as usize;
+        wr32(20, ((w as usize * b).div_ceil(32) * 4 * bh as usize) as u32);
+        return bh;
+    }
+    if usage != 0 {
+        eprintln!("nocta-pe: GetDIBits mit DIB_PAL_COLORS wird noch nicht unterstützt");
+        return 0;
+    }
+    if bpp <= 8 {
+        // Farbtabelle schreiben, bevor Fmt::parse sie liest
+        let n = 1usize << bpp;
+        let size = std::ptr::read_unaligned(bmi as *const u32) as usize;
+        for i in 0..n {
+            let v = (i * 255 / (n - 1)) as u32;
+            std::ptr::write_unaligned(bmi.add(size + i * 4) as *mut u32, v << 16 | v << 8 | v);
+        }
+        wr32(32, 0);
+    }
+    let fmt = match dib::Fmt::parse(bmi) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("nocta-pe: GetDIBits: {e} wird nicht unterstützt");
+            return 0;
+        }
+    };
+    let plain32 = fmt.bpp == 32 && fmt.masks == [0xFF0000, 0xFF00, 0xFF];
+    let mut cache = HashMap::new();
+    with_bitmap(hbm, |px, w, h, bottom_up| {
+        let mut n = 0;
+        for s in start..(start + lines).min(fmt.h as u32) {
+            // Speicherzeile s der DIB ↔ sichtbare Zeile y
+            let y = if fmt.bottom_up { fmt.h - 1 - s as i32 } else { s as i32 };
+            if y >= h {
+                continue;
+            }
+            let src = if bottom_up { h - 1 - y } else { y };
+            let row = s as i32 - start as i32;
+            for x in 0..fmt.w.min(w) {
+                let v = px[(src * w + x) as usize];
+                if plain32 {
+                    // Alpha bleibt erhalten (Symbole mit Transparenz)
+                    std::ptr::write_unaligned(bits.add(row as usize * fmt.stride + x as usize * 4) as *mut u32, v);
+                } else {
+                    fmt.put(bits, x, row, v, &mut cache);
+                }
+            }
+            n += 1;
+        }
+        n
+    })
+    .unwrap_or(0)
+}
+
+/// SetDIBits: DIB-Zeilen `start..start+lines` in eine Bitmap übertragen
+unsafe extern "win64" fn SetDIBits(_hdc: usize, hbm: usize, start: u32, lines: u32, bits: *const u8, bmi: *const u8, usage: u32) -> i32 {
+    if bits.is_null() || bmi.is_null() {
+        return 0;
+    }
+    let fmt = match dib::Fmt::parse(bmi) {
+        Ok(f) if usage == 0 || f.bpp > 8 => f,
+        Ok(_) => {
+            eprintln!("nocta-pe: SetDIBits mit DIB_PAL_COLORS wird noch nicht unterstützt");
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("nocta-pe: SetDIBits: {e} wird nicht unterstützt");
+            return 0;
+        }
+    };
+    let plain32 = fmt.bpp == 32 && fmt.masks == [0xFF0000, 0xFF00, 0xFF];
+    with_bitmap(hbm, |px, w, h, bottom_up| {
+        let mut n = 0;
+        for s in start..(start + lines).min(fmt.h as u32) {
+            let y = if fmt.bottom_up { fmt.h - 1 - s as i32 } else { s as i32 };
+            if y >= h {
+                continue;
+            }
+            let dst = if bottom_up { h - 1 - y } else { y };
+            let row = s as i32 - start as i32;
+            for x in 0..fmt.w.min(w) {
+                px[(dst * w + x) as usize] = if plain32 {
+                    std::ptr::read_unaligned(bits.add(row as usize * fmt.stride + x as usize * 4) as *const u32)
+                } else {
+                    fmt.get(bits, x, row)
+                };
+            }
+            n += 1;
+        }
+        n
+    })
+    .unwrap_or(0)
+}
+
 /// GetDeviceCaps: Werte eines Bildschirm-Gerätekontexts (96 dpi, 32 Bit Farbe, Größe wie
 /// GetSystemMetrics). Drucker-Kontexte gibt es nicht.
 extern "win64" fn GetDeviceCaps(_hdc: usize, index: i32) -> i32 {
@@ -1749,6 +1885,8 @@ pub fn exports() -> ExportTable {
         StretchBlt,
         StretchDIBits,
         SetDIBitsToDevice,
+        GetDIBits,
+        SetDIBits,
     ];
     v.extend(region::exports());
     v.extend(shapes::exports());
@@ -1764,7 +1902,9 @@ pub fn user32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![GetDC, GetWindowDC, ReleaseDC, FillRect, FrameRect, DrawTextA, DrawTextW, GetSysColor, GetSysColorBrush]
+    let mut v = t![GetDC, GetWindowDC, ReleaseDC, FillRect, FrameRect, DrawTextA, DrawTextW, GetSysColor, GetSysColorBrush];
+    v.extend(frames::exports());
+    v
 }
 
 #[cfg(test)]

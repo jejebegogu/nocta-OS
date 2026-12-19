@@ -395,6 +395,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   PathStripPath, PathRemoveExtension, PathRenameExtension, PathAppend, PathCombine,
   PathQuoteSpaces, PathUnquoteSpaces (je A/W); StrCmpIW, StrCmpNIW/A, StrStrIW/A;
   SHAutoComplete → E_NOTIMPL. Grenzen: KI-PE-018. Nachweis: Test `shlwapi_paths` (64 und 32 Bit).
+- **3D-Ränder und Standardsymbole (user32):** DrawEdge (BDR_*/EDGE_*, BF_RECT-Seiten, BF_MIDDLE,
+  BF_ADJUST, BF_FLAT, BF_MONO), DrawFrameControl (DFC_BUTTON Druckknopf/Kästchen/Optionsfeld,
+  DFC_CAPTION Schließen/Min/Max/Wiederherstellen/Hilfe, DFC_SCROLL Pfeile/Größengriff,
+  DFC_MENU/DFC_POPUPMENU Pfeil/Haken/Punkt), DrawFocusRect (XOR, zweimal = weg), InvertRect.
+  Grenzen: KI-PE-018. Nachweis: Test `frames_and_dibits` (64 und 32 Bit), Unit-Test.
+- **GetDIBits/SetDIBits (gdi32):** Kopfabfrage (bits = NULL / biBitCount = 0), alle
+  unkomprimierten Formate, Zeilenbereiche, beide Zeilenrichtungen; 32 Bit behält Alpha.
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`

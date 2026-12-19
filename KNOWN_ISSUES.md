@@ -63,7 +63,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   zeigt MessageBox nichts, schreibt Titel und Text auf stderr und gibt 0 zurück
   (ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION); Programme, die eine Antwort brauchen, sehen das
   als Fehler. shlwapi: nur die in COMPATIBILITY.md genannten Pfad- und Textfunktionen,
-  SHAutoComplete gibt E_NOTIMPL, Pfadfunktionen kennen keine „\\\\?\\“-Langpfade. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
+  SHAutoComplete gibt E_NOTIMPL, DrawEdge ohne BF_DIAGONAL (meldet Fehler), DrawFrameControl-Symbole sind
+  eigene Pixelmuster, nicht die Windows-Glyphen; GetDIBits nach 1/4/8 Bit schreibt eine
+  Graustufen-Farbtabelle, DIB_PAL_COLORS fehlt. Pfadfunktionen kennen keine „\\\\?\\“-Langpfade. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und

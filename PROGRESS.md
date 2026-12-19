@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: DrawEdge, DrawFrameControl, DrawFocusRect, InvertRect, GetDIBits, SetDIBits.
+  Nachweis: Test `frames_and_dibits` (64 und 32 Bit) und Unit-Test grün.
 - nocta-pe: shlwapi.dll mit 38 Pfad- und Textfunktionen (A/W), Verhalten nach Microsoft-Doku.
   Nachweis: Test `shlwapi_paths` und Unit-Test, 64 und 32 Bit grün. MessageBox ohne Compositor
   wartet nicht mehr ewig, sondern meldet sich auf stderr und gibt 0 zurück.
