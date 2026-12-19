@@ -449,7 +449,7 @@ static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
 
 /// NOCTA_PE_CALLTRACE=1: jeden Aufruf einer eingebauten Funktion aus 32-Bit-Code mit
 /// Stapelargumenten und Rückgabe auf stderr (Fehlersuche bei Programmen ohne Meldung)
-fn calltrace() -> bool {
+pub(crate) fn calltrace() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
 }

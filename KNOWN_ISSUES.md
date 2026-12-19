@@ -18,6 +18,15 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-047** · Infobereich (seit 2026-12-19): Nocta hat noch keinen Infobereich (Tray) in der
+  Leiste. Shell_NotifyIconA/W schlagen deshalb fehl (FALSE, ERROR_NOT_SUPPORTED); Programme
+  laufen weiter, zeigen aber kein Tray-Symbol und keine Sprechblasen. Lösung: Brücke zu
+  StatusNotifierItem bzw. eigener Infobereich in nocta-shell.
+- **KI-PE-046** · Ordner- und Geräteüberwachung (seit 2026-12-19): FindFirstChangeNotification nutzt
+  inotify (Unterordner bis 4096); FILE_NOTIFY_CHANGE_SECURITY wird auf Attributänderungen
+  abgebildet. ReadDirectoryChangesW fehlt noch. RegisterDeviceNotification nimmt Anmeldungen an,
+  es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden). SuspendThread
+  bleibt unmöglich (KI-PE-015); die Meldung erscheint jetzt nur einmal je Prozess.
 - **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
   angemeldete Ordner mit inotify (rekursiv bis 4096 Unterordner) und meldet CREATE/DELETE/MKDIR/
   RMDIR/RENAMEITEM/RENAMEFOLDER/UPDATEITEM. Meldungen anderer Quellen (Laufwerke, Netzwerk,
@@ -243,7 +252,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
   URL-Erkennung fehlen, EM_SETCHARFORMAT/EM_SETPARAFORMAT melden 0); GDI kennt keine Schraffur-
   und Musterpinsel (CreateHatchBrush meldet einen Fehler), nur MM_TEXT, MaskBlt nur ohne Maske,
-  keine Pfade/Transformationen; Owner-Draw-Kombinationsfelder fehlen, LB_FINDSTRING in Listen ohne
+  keine Pfade/Transformationen, LB_FINDSTRING in Listen ohne
   Zeichenketten vergleicht nur die Elementdaten (ohne WM_COMPAREITEM); bcrypt kann nur ECDSA P-256
   und Zufallszahlen (andere Algorithmen: STATUS_NOT_FOUND mit Meldung), Signaturen sind
   deterministisch (RFC 6979). Der Rechnername ist der Linux-Hostname (NetBIOS: groß, 15 Zeichen).
@@ -302,7 +311,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
 - **KI-PE-009** · Windows-GUI (W6), Grenzen: (a) BUTTON/EDIT/STATIC und MessageBox gibt es (W6b);
   Bildlaufleisten gibt es seit W6f (ohne Wiederholung beim Gedrückthalten; die aufgeklappte
-  Kombinationsliste hat nur die schmale Anzeige); es fehlen CBS_SIMPLE, Owner-Draw-Kombinationsfelder (Owner-Draw-Listenfelder gibt es seit 2026-12-18), die meisten Common Controls (comctl32, siehe KI-PE-013), Menüs in Dialogvorlagen,
+  Kombinationsliste hat nur die schmale Anzeige); es fehlt CBS_SIMPLE (Owner-Draw-Listenfelder gibt es seit 2026-12-18, Owner-Draw-Kombinationsfelder seit 2026-12-19; deren aufgeklappte Liste ist kein eigenes Fenster, WM_DRAWITEM nennt dort das Kombinationsfeld als hwndItem), die meisten Common Controls (comctl32, siehe KI-PE-013), Menüs in Dialogvorlagen,
   Alt allein bzw. F10 klappt gleich das erste Menü auf (Windows markiert nur die Leiste), Owner-Draw- und Bitmap-Menüeinträge, Bitmaps/Symbole
   aus den Ressourcen (Dialoge und LoadString gibt es seit W6c),
   Zwischenablage, Symbole in der MessageBox, blinkende Einfügemarke, Maus-Hover-Effekte – fehlende

@@ -21,6 +21,7 @@ pub mod cxxeh;
 mod cxxeh32;
 mod dbghelp;
 pub mod desktop;
+mod dirwatch;
 pub mod filemap;
 mod filesec;
 pub mod fs;
@@ -154,6 +155,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(kernelx::exports());
             t.extend(sync::exports());
             t.extend(toolhelp::exports());
+            t.extend(dirwatch::kernel32_exports());
             t.extend(process::exports());
             t.extend(seh::kernel32_exports());
             t.extend(crtmisc::kernel32_exports());
@@ -183,6 +185,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         "user32" => {
             let mut t = user32::exports();
+            t.extend(dirwatch::user32_exports());
             t.extend(gdi32::user32_exports());
             t.extend(rsrc::user32_exports());
             t.extend(sysinfo::user32_exports());

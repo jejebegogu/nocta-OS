@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinSCP 6.7.2 zeigt jetzt Hauptfenster und Anmeldedialog (Screenshot im Headless-Compositor).
+  Ursache der „Canvas does not allow drawing“-Dialoge: BeginPaint schickte WM_ERASEBKGND mit
+  wParam 0 statt dem Zeichen-DC. Dazu Owner-Draw-Kombinationsfelder, FindFirstChangeNotification,
+  CreateDIBitmap, RegisterDeviceNotification, Shell_NotifyIcon (ehrlicher Fehler: kein Tray).
+  Nachweis: Test `netz_und_shell` (64/32 Bit, Debug) prüft Owner-Draw-Feld, CreateDIBitmap und
+  Ordnerüberwachung. Offen: Im Anmeldedialog fehlen Seitenleiste und Eingabefelder, eine
+  Verbindung zu einem Server wurde noch nicht versucht.
 - WinSCP 6.7.2 (32 Bit) installiert sich über nocta-winget in der Wegwerf-Umgebung
   („Installation process succeeded“, DragExt64.dll per eingebautem regsvr32 registriert) und
   startet bis zu seinen eigenen, sauber gezeichneten Fehlerdialogen. Das Hauptfenster erscheint

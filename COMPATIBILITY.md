@@ -613,6 +613,15 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   SetWindowPos/MoveWindow/DeferWindowPos senden WM_WINDOWPOSCHANGING (Programm darf Lage,
   Größe, Flags ändern; SWP_NOSENDCHANGING) und WM_WINDOWPOSCHANGED; WM_SIZE/WM_MOVE erzeugt
   erst DefWindowProc daraus (SWP_NOCLIENTSIZE/-MOVE, wie unter Windows).
+- **WinSCP-Hauptfenster (2026-12-19, Test `netz_und_shell` 64/32 Bit):** WinSCP zeigt Hauptfenster
+  (Commander-Ansicht, TBX-Werkzeugleisten, Menüs) und den Anmeldedialog. Neu: **kernel32:**
+  FindFirstChangeNotificationA/W, FindNextChangeNotification, FindCloseChangeNotification
+  (inotify). **user32:** RegisterDeviceNotificationA/W, UnregisterDeviceNotification (ohne
+  Ereignisse, KI-PE-046); COMBOBOX mit CBS_OWNERDRAWFIXED/-VARIABLE (WM_MEASUREITEM für Feld und
+  Einträge, WM_DRAWITEM mit ODS_COMBOBOXEDIT, Liste vom Besitzer gezeichnet, CB_GET/SETITEMHEIGHT);
+  BeginPaint schickt WM_ERASEBKGND jetzt mit dem Zeichen-DC und beschneidet ihn auf den ungültigen
+  Bereich (VCL/TBX zeichnen den Hintergrund selbst in diesen DC). **gdi32:** CreateDIBitmap.
+  **shell32:** Shell_NotifyIconA/W (scheitert mangels Infobereich, KI-PE-047).
 - **WinSCP 6.7.2 (2026-12-19, Test `netz_und_shell` 64/32 Bit):** Installer (Inno Setup,
   32 Bit) läuft über nocta-winget durch („Installation process succeeded“), WinSCP startet bis
   zu eigenen Dialogen. Neu: **ws2_32/wsock32** (`win/ws2_32.rs`): WSAStartup/Cleanup,

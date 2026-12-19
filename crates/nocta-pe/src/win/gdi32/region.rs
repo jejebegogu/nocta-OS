@@ -426,7 +426,7 @@ fn logical_rect(off: (i32, i32), l: i32, t: i32, r: i32, b: i32) -> R {
     let n = norm((l, t, r, b));
     (n.0 + off.0, n.1 + off.1, n.2 + off.0, n.3 + off.1)
 }
-extern "win64" fn IntersectClipRect(hdc: usize, l: i32, t: i32, r: i32, b: i32) -> i32 {
+pub(super) extern "win64" fn IntersectClipRect(hdc: usize, l: i32, t: i32, r: i32, b: i32) -> i32 {
     update_clip(hdc, |cur, (w, h), off| {
         let cur = cur.unwrap_or_else(|| vec![(0, 0, w, h)]);
         Some(intersect(&cur, &[logical_rect(off, l, t, r, b)]))

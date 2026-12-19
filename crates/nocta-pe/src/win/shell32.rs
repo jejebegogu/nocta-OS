@@ -793,6 +793,20 @@ unsafe extern "win64" fn SHGetStockIconInfo(siid: i32, flags: u32, info: *mut u8
 /// SHGetImageList: System-Bildliste der Größe SHIL_*. Geliefert wird das HIMAGELIST-Handle
 /// (Programme nutzen es mit den ImageList_*-Funktionen); die IImageList-Methoden selbst gibt es
 /// noch nicht (KI-PE-044).
+/// Symbole im Infobereich: Nocta hat noch keinen Infobereich (Taskleisten-Tray), daher
+/// schlägt der Aufruf wahrheitsgemäß fehl (FALSE). Programme zeigen dann kein Tray-Symbol
+/// (KI-PE-047). Quelle: Microsoft-Dokumentation „Shell_NotifyIconW“.
+extern "win64" fn Shell_NotifyIconW(msg: u32, _data: usize) -> i32 {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        eprintln!("nocta-pe: Shell_NotifyIcon ({msg}): kein Infobereich vorhanden – Tray-Symbol wird nicht angezeigt (KI-PE-047)")
+    });
+    crate::teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+    0
+}
+extern "win64" fn Shell_NotifyIconA(msg: u32, data: usize) -> i32 {
+    Shell_NotifyIconW(msg, data)
+}
 extern "win64" fn SHGetImageList(list: i32, _riid: usize, out: *mut usize) -> u32 {
     if out.is_null() {
         return 0x8007_0057; // E_INVALIDARG
@@ -965,6 +979,8 @@ pub fn exports() -> super::ExportTable {
         SHChangeNotify,
         SHGetFileInfoW,
         SHGetFileInfoA,
+        Shell_NotifyIconW,
+        Shell_NotifyIconA,
         SHFileOperationW,
         ShellExecuteExW,
         ShellExecuteW,

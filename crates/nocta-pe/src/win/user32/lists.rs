@@ -7,8 +7,9 @@
 //! Owner-Draw-Listenfelder (LBS_OWNERDRAWFIXED/-VARIABLE, mit und ohne LBS_HASSTRINGS): die
 //! Zeilen zeichnet der Besitzer über WM_DRAWITEM, Höhen kommen aus WM_MEASUREITEM, sortierte
 //! Listen ohne Zeichenketten fragen WM_COMPAREITEM, entfernte Einträge melden WM_DELETEITEM.
-//! Nicht umgesetzt (klarer Fehler statt Attrappe): CBS_SIMPLE, Owner-Draw-Kombinationsfelder,
-//! LB_DIR/CB_DIR, mehrspaltige Listen, Bildlaufleiste zum Ziehen (Rad und Tasten gehen).
+//! Owner-Draw-Kombinationsfelder (CBS_OWNERDRAWFIXED/-VARIABLE, mit und ohne CBS_HASSTRINGS):
+//! Feld (ODS_COMBOBOXEDIT) und aufgeklappte Liste zeichnet der Besitzer über WM_DRAWITEM.
+//! Nicht umgesetzt (klarer Fehler statt Attrappe): CBS_SIMPLE, LB_DIR/CB_DIR, mehrspaltige Listen, Bildlaufleiste zum Ziehen (Rad und Tasten gehen).
 
 use super::super::gdi32::api as g;
 use super::super::gdi32::{DT_SINGLELINE, DT_VCENTER};
@@ -58,6 +59,18 @@ const WM_MEASUREITEM: u32 = 0x002C;
 const WM_DELETEITEM: u32 = 0x002D;
 const WM_COMPAREITEM: u32 = 0x0039;
 const ODT_LISTBOX: u32 = 2;
+const ODT_COMBOBOX: u32 = 3;
+const ODS_COMBOBOXEDIT: u32 = 0x1000;
+const CBS_HASSTRINGS: u32 = 0x200;
+
+/// CtlType für WM_MEASUREITEM/WM_DRAWITEM/…: Kombinationsfeld oder Listenfeld
+fn odt(hwnd: usize) -> u32 {
+    if ui(|u| u.wnds.get(&hwnd).map(|w| w.class_atom)) == Some(0x85) {
+        ODT_COMBOBOX
+    } else {
+        ODT_LISTBOX
+    }
+}
 const ODA_DRAWENTIRE: u32 = 1;
 const ODS_SELECTED: u32 = 0x1;
 const ODS_DISABLED: u32 = 0x4;
@@ -106,6 +119,8 @@ struct List {
     item_h: i32,
     /// LBS_OWNERDRAWVARIABLE: Höhe je Eintrag
     heights: Vec<i32>,
+    /// Owner-Draw-Kombinationsfeld: Höhe des Auswahlfelds aus WM_MEASUREITEM (itemID -1)
+    field_h: i32,
 }
 
 impl List {
@@ -393,7 +408,7 @@ fn measure(hwnd: usize, item: usize, data: isize) -> i32 {
     let p = m.as_mut_ptr() as *mut u32;
     // SAFETY: lokale Struktur passender Größe
     unsafe {
-        *p = ODT_LISTBOX;
+        *p = odt(hwnd);
         *p.add(1) = i.id as u32;
         *p.add(2) = item as u32;
         *p.add(3) = i.cw as u32;
@@ -422,7 +437,7 @@ fn compare_pos(hwnd: usize, data: isize) -> usize {
         let p = c.as_mut_ptr() as *mut u32;
         // SAFETY: lokale Struktur passender Größe
         unsafe {
-            *p = ODT_LISTBOX;
+            *p = odt(hwnd);
             *p.add(1) = i.id as u32;
         }
         c[1] = hwnd as u64;
@@ -453,7 +468,7 @@ fn delete_items(hwnd: usize, which: Option<usize>) {
         let p = s.as_mut_ptr() as *mut u32;
         // SAFETY: lokale Struktur passender Größe
         unsafe {
-            *p = ODT_LISTBOX;
+            *p = odt(hwnd);
             *p.add(1) = i.id as u32;
             *p.add(2) = k as u32;
         }
@@ -461,6 +476,31 @@ fn delete_items(hwnd: usize, which: Option<usize>) {
         s[3] = d as u64;
         send(i.parent, WM_DELETEITEM, i.id, s.as_mut_ptr() as isize);
     }
+}
+
+/// Einen Eintrag per WM_DRAWITEM vom Besitzer zeichnen lassen (item: usize::MAX = keiner)
+fn draw_item(hwnd: usize, i: &Info, dc: usize, item: usize, state: u32, rc: (i32, i32, i32, i32), data: isize) {
+    // DRAWITEMSTRUCT (64 Bit): CtlType, CtlID, itemID, itemAction, itemState, hwndItem@24,
+    // hDC@32, rcItem@40, itemData@56
+    let mut d = [0u64; 8];
+    let p = d.as_mut_ptr() as *mut u32;
+    // SAFETY: lokale Struktur passender Größe
+    unsafe {
+        *p = odt(hwnd);
+        *p.add(1) = i.id as u32;
+        *p.add(2) = item as u32;
+        *p.add(3) = ODA_DRAWENTIRE;
+        *p.add(4) = state;
+        let r = p.add(10) as *mut i32;
+        *r = rc.0;
+        *r.add(1) = rc.1;
+        *r.add(2) = rc.2;
+        *r.add(3) = rc.3;
+    }
+    d[3] = hwnd as u64;
+    d[4] = dc as u64;
+    d[7] = data as u64;
+    send(i.parent, WM_DRAWITEM, i.id, d.as_mut_ptr() as isize);
 }
 
 /// Owner-Draw: jede sichtbare Zeile per WM_DRAWITEM vom Besitzer zeichnen lassen
@@ -969,9 +1009,25 @@ pub extern "win64" fn combobox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize)
     let Some(i) = info(hwnd) else { return 0 };
     let kind = i.style & CBS_TYPEMASK;
     if msg == WM_CREATE {
-        if kind == CBS_SIMPLE || i.style & CBS_OWNERDRAW != 0 {
-            eprintln!("nocta-pe: COMBOBOX mit CBS_SIMPLE oder Owner-Draw wird nicht unterstützt (KI-PE-009)");
+        if kind == CBS_SIMPLE {
+            eprintln!("nocta-pe: COMBOBOX mit CBS_SIMPLE (Stil {:#x}) wird nicht unterstützt (KI-PE-009)", i.style);
             return -1;
+        }
+        let owner = i.style & CBS_OWNERDRAW;
+        let owner = if owner & LBS_OWNERDRAWVARIABLE != 0 { LBS_OWNERDRAWVARIABLE } else { owner };
+        if owner != 0 {
+            list(hwnd, |l| {
+                l.owner = owner;
+                l.data_only = i.style & CBS_HASSTRINGS == 0;
+            });
+            // Windows fragt beim Erzeugen die Höhe des Felds (itemID -1) und – bei fester
+            // Höhe – die der Listeneinträge ab
+            let field = measure(hwnd, u32::MAX as usize, 0);
+            let item = if owner == LBS_OWNERDRAWFIXED { measure(hwnd, 0, 0) } else { 0 };
+            list(hwnd, |l| {
+                l.field_h = field;
+                l.item_h = item;
+            });
         }
         let drop_h = i.ch.max(FIELD_H + 60);
         list(hwnd, |l| l.drop_h = drop_h);
@@ -1084,7 +1140,38 @@ pub extern "win64" fn combobox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize)
                 send(e, 0x00B1, (lp & 0xFFFF) as i16 as isize as usize, ((lp >> 16) & 0xFFFF) as i16 as isize)
             }
         }
-        0x0154 | 0x0153 => FIELD_H as isize, // CB_GETITEMHEIGHT / CB_SETITEMHEIGHT
+        0x0154 => {
+            // CB_GETITEMHEIGHT: wp -1 = Auswahlfeld, sonst Listeneintrag
+            let (owner, field) = list(hwnd, |l| (l.owner, l.field_h));
+            if wp as isize == -1 {
+                if owner != 0 && field > 0 {
+                    field as isize
+                } else {
+                    FIELD_H as isize - 6
+                }
+            } else if owner == LBS_OWNERDRAWVARIABLE {
+                list(hwnd, |l| l.heights.get(wp).copied()).map_or(LB_ERR, |h| h as isize)
+            } else {
+                row_h(hwnd) as isize
+            }
+        }
+        0x0153 => {
+            // CB_SETITEMHEIGHT
+            let h = (lp as i32).clamp(1, 255);
+            list(hwnd, |l| {
+                if wp as isize == -1 {
+                    l.field_h = h;
+                } else if l.owner == LBS_OWNERDRAWVARIABLE {
+                    if let Some(x) = l.heights.get_mut(wp) {
+                        *x = h;
+                    }
+                } else {
+                    l.item_h = h;
+                }
+            });
+            invalidate(hwnd);
+            0
+        }
         WM_GETTEXT => {
             let t = combo_text(hwnd, &i);
             // SAFETY: Puffer des Programms mit wp Zeichen
@@ -1138,7 +1225,19 @@ pub extern "win64" fn combobox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize)
                 let editable = kind == CBS_DROPDOWN;
                 let bg = if editable { 0xFFFFFF } else { FACE };
                 g::round_rect(dc, 0, 0, i.cw, i.ch, 4.0, Some(bg), Some(if i.focused { ACCENT } else { BORDER }));
-                if !editable {
+                let (owner, cur, data) = list(hwnd, |l| (l.owner, l.cur, l.cur.map_or(0, |c| l.items[c].1)));
+                if !editable && owner != 0 {
+                    // Feld zeichnet der Besitzer (ODS_COMBOBOXEDIT)
+                    let mut state = ODS_COMBOBOXEDIT;
+                    if i.focused {
+                        state |= ODS_SELECTED | ODS_FOCUS;
+                    }
+                    if !enabled {
+                        state |= ODS_DISABLED;
+                    }
+                    let rc = (3, 3, i.cw - ARROW_W - 1, i.ch - 3);
+                    draw_item(hwnd, i, dc, cur.unwrap_or(usize::MAX), state, rc, data);
+                } else if !editable {
                     let t = combo_text(hwnd, i);
                     if i.focused {
                         g::round_rect(dc, 3, 3, i.cw - ARROW_W - 1, i.ch - 3, 3.0, Some(0xE5F1FB), None);
@@ -1262,8 +1361,9 @@ fn drop_down(hwnd: usize, i: &Info) {
     notify(i, hwnd, CBN_DROPDOWN);
     let rh = row_h(hwnd);
     let (top, ox, oy) = offset_in_toplevel(hwnd);
-    let (n, drop_h, before) = list(hwnd, |l| (l.items.len(), l.drop_h, l.cur));
-    let h = ((n as i32) * rh + 4).min((drop_h - FIELD_H).max(rh * 3 + 4));
+    let (n, drop_h, before, owner) = list(hwnd, |l| (l.items.len(), l.drop_h, l.cur, l.owner));
+    let total: i32 = list(hwnd, |l| (0..n).map(|k| l.h(k, rh)).sum());
+    let h = (total + 4).min((drop_h - FIELD_H).max(rh * 3 + 4));
     let w = i.cw;
     let popup = ui(|u| {
         let xdg = u.wnds.get(&top)?.toplevel.as_ref()?.xdg_surface().clone();
@@ -1274,7 +1374,7 @@ fn drop_down(hwnd: usize, i: &Info) {
     });
     let Some(popup) = popup else { return };
     let sid = wl::surface_id(popup.wl_surface());
-    let rows = ((h - 4) / rh).max(1) as usize;
+    let rows = list(hwnd, |l| l.rows_fit(h, rh));
     list(hwnd, |l| {
         l.dropped = true;
         ensure_visible(l, rows);
@@ -1287,8 +1387,24 @@ fn drop_down(hwnd: usize, i: &Info) {
         let dc = g::pixels_dc(&mut px, w, h);
         g::select(dc, font);
         g::transparent(dc);
-        g::round_rect(dc, 0, 0, w, h, 0.0, None, Some(BORDER));
-        draw_rows(dc, &l, w, h, rh, true, true, hot.or(l.cur));
+        if owner != 0 {
+            // Einträge zeichnet der Besitzer; markiert ist die Zeile unter Zeiger/Tastatur
+            let sel = hot.or(l.cur);
+            let mut y = 2;
+            for k in l.top..l.items.len() {
+                if y >= h - 2 {
+                    break;
+                }
+                let rhk = l.h(k, rh);
+                let state = if sel == Some(k) { ODS_SELECTED | ODS_FOCUS } else { 0 };
+                draw_item(hwnd, i, dc, k, state, (1, y, w - 1, y + rhk), l.items[k].1);
+                y += rhk;
+            }
+            g::round_rect(dc, 0, 0, w, h, 0.0, None, Some(BORDER));
+        } else {
+            g::round_rect(dc, 0, 0, w, h, 0.0, None, Some(BORDER));
+            draw_rows(dc, &l, w, h, rh, true, true, hot.or(l.cur));
+        }
         draw_indicator(dc, &l, w, h, rh);
         g::release_pixels(dc);
         ui(|u| {
@@ -1297,11 +1413,7 @@ fn drop_down(hwnd: usize, i: &Info) {
             }
         });
     };
-    let row_at = |y: f64| -> Option<usize> {
-        let t = list(hwnd, |l| l.top);
-        let k = t + ((y as i32 - 2).max(0) / rh) as usize;
-        (k < n).then_some(k)
-    };
+    let row_at = |y: f64| -> Option<usize> { list(hwnd, |l| l.row_at((y as i32 - 2).max(0), rh)) };
     let mut hot: Option<usize> = None;
     let mut chosen: Option<Option<usize>> = None; // Some(x) = beendet; x = gewählter Eintrag
     let mut deferred = Vec::new();

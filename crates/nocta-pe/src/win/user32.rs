@@ -2019,6 +2019,9 @@ unsafe fn dispatch(m: *const MSG) -> isize {
     if m.hwnd == 0 {
         return 0;
     }
+    if crate::wow::calltrace() {
+        eprintln!("nocta-pe/msg {:#x} {:#06x} wp={:#x} lp={:#x}", m.hwnd, m.message, m.wparam, m.lparam);
+    }
     let r = hooks::dispatching(|| send(m.hwnd, m.message, m.wparam, m.lparam));
     if m.message == WM_PAINT {
         // Hat die Prozedur nicht gezeichnet (kein BeginPaint), gilt das Fenster trotzdem als gültig
@@ -2652,14 +2655,16 @@ pub unsafe extern "win64" fn BeginPaint(hwnd: usize, ps: *mut u8) -> usize {
         })
     });
     let Some((r, erase)) = info else { return 0 };
+    let dc = super::gdi32::window_dc(hwnd, true);
+    // Wie unter Windows ist der Zeichen-DC auf den ungültigen Bereich beschnitten; sonst wäre
+    // nach ScrollWindowEx der verschobene Inhalt weg
+    super::gdi32::clip_dc(dc, r);
     if erase {
-        // Hintergrund nur im ungültigen Bereich löschen (Windows beschneidet den DC darauf);
-        // sonst wäre nach ScrollWindowEx der verschobene Inhalt weg
+        // WM_ERASEBKGND bekommt den Zeichen-DC in wParam (VCL/TBX zeichnen damit selbst)
         ERASE_RECT.with(|e| e.set(Some(r)));
-        send(hwnd, WM_ERASEBKGND, 0, 0);
+        send(hwnd, WM_ERASEBKGND, dc, 0);
         ERASE_RECT.with(|e| e.set(None));
     }
-    let dc = super::gdi32::window_dc(hwnd, true);
     if !ps.is_null() {
         std::ptr::write_bytes(ps, 0, 72);
         *(ps as *mut usize) = dc;

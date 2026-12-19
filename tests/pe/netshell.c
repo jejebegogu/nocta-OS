@@ -204,7 +204,91 @@ static int shell(void) {
     return 0;
 }
 
+static int od_measured_field, od_measured_item, od_drawn_field;
+static LONG_PTR od_field_data = -1;
+static LRESULT CALLBACK od_owner(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_MEASUREITEM) {
+        MEASUREITEMSTRUCT *mi = (MEASUREITEMSTRUCT *)lp;
+        if (mi->CtlType == ODT_COMBOBOX && mi->itemID == (UINT)-1) { od_measured_field++; mi->itemHeight = 21; }
+        else if (mi->CtlType == ODT_COMBOBOX) { od_measured_item++; mi->itemHeight = 18; }
+        return TRUE;
+    }
+    if (m == WM_DRAWITEM) {
+        DRAWITEMSTRUCT *di = (DRAWITEMSTRUCT *)lp;
+        if (di->CtlType == ODT_COMBOBOX && (di->itemState & ODS_COMBOBOXEDIT) && di->hDC) {
+            od_drawn_field++;
+            od_field_data = (LONG_PTR)di->itemData;
+            FillRect(di->hDC, &di->rcItem, GetStockObject(BLACK_BRUSH));
+        }
+        return TRUE;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
 static int sonstiges(void) {
+    /* Owner-Draw-Kombinationsfeld (VCL csOwnerDrawFixed) */
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = od_owner;
+    wc.lpszClassName = L"NoctaOdOwner";
+    CHECK(RegisterClassW(&wc), "RegisterClass");
+    HWND top = CreateWindowExW(0, L"NoctaOdOwner", L"Besitzer", WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, NULL, NULL, NULL, NULL);
+    HWND cb = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED, 0, 0, 150, 200, top,
+                              (HMENU)5, NULL, NULL);
+    CHECK(top && cb, "Owner-Draw-COMBOBOX");
+    CHECK(od_measured_field == 1 && od_measured_item == 1, "WM_MEASUREITEM Feld/Eintrag");
+    CHECK(SendMessageW(cb, CB_GETITEMHEIGHT, (WPARAM)-1, 0) == 21 && SendMessageW(cb, CB_GETITEMHEIGHT, 0, 0) == 18, "CB_GETITEMHEIGHT");
+    SendMessageW(cb, CB_ADDSTRING, 0, 111);
+    SendMessageW(cb, CB_ADDSTRING, 0, 222);
+    CHECK(SendMessageW(cb, CB_GETITEMDATA, 1, 0) == 222, "Elementdaten");
+    SendMessageW(cb, CB_SETCURSEL, 1, 0);
+    SendMessageW(cb, WM_PAINT, 0, 0);
+    CHECK(od_drawn_field >= 1 && od_field_data == 222, "WM_DRAWITEM ODS_COMBOBOXEDIT");
+
+    /* CreateDIBitmap mit CBM_INIT */
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = 2;
+    bi.bmiHeader.biHeight = -2;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD px[4] = {0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF};
+    HDC screen = GetDC(NULL);
+    HBITMAP bm = CreateDIBitmap(screen, &bi.bmiHeader, CBM_INIT, px, &bi, DIB_RGB_COLORS);
+    CHECK(bm != NULL, "CreateDIBitmap");
+    HDC mdc = CreateCompatibleDC(screen);
+    SelectObject(mdc, bm);
+    CHECK(GetPixel(mdc, 0, 0) == RGB(255, 0, 0) && GetPixel(mdc, 0, 1) == RGB(0, 0, 255), "CreateDIBitmap Pixel");
+    DeleteDC(mdc);
+    DeleteObject(bm);
+    ReleaseDC(NULL, screen);
+
+    /* FindFirstChangeNotification */
+    char dir[MAX_PATH], file[MAX_PATH];
+    GetTempPathA(sizeof dir, dir);
+    snprintf(dir + strlen(dir), sizeof dir - strlen(dir), "nocta_watch_%lu", GetCurrentProcessId());
+    CHECK(CreateDirectoryA(dir, NULL), "CreateDirectory");
+    HANDLE w = FindFirstChangeNotificationA(dir, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME);
+    CHECK(w != INVALID_HANDLE_VALUE, "FindFirstChangeNotification");
+    CHECK(WaitForSingleObject(w, 0) == WAIT_TIMEOUT, "noch keine Änderung");
+    snprintf(file, sizeof file, "%s\\neu.txt", dir);
+    HANDLE f = CreateFileA(file, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    CHECK(f != INVALID_HANDLE_VALUE, "CreateFile");
+    CloseHandle(f);
+    CHECK(WaitForSingleObject(w, 5000) == WAIT_OBJECT_0, "Änderung gemeldet");
+    CHECK(FindNextChangeNotification(w), "FindNextChangeNotification");
+    CHECK(WaitForSingleObject(w, 300) == WAIT_TIMEOUT, "zurückgestellt");
+    DeleteFileA(file);
+    CHECK(WaitForSingleObject(w, 5000) == WAIT_OBJECT_0, "Löschen gemeldet");
+    CHECK(FindCloseChangeNotification(w), "FindCloseChangeNotification");
+    CHECK(FindFirstChangeNotificationA(file, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME) == INVALID_HANDLE_VALUE, "fehlender Ordner");
+    RemoveDirectoryA(dir);
+
+    /* Kein Infobereich: Shell_NotifyIcon scheitert wahrheitsgemäß */
+    NOTIFYICONDATAW nid = {sizeof nid};
+    nid.hWnd = top;
+    CHECK(!Shell_NotifyIconW(NIM_ADD, &nid), "Shell_NotifyIcon");
+    DestroyWindow(top);
+
     WCHAR prod[39];
     CHECK(MsiEnumRelatedProductsW(L"{029F9450-CFEF-4408-A2BB-B69ECE29EB18}", 0, 0, prod) == ERROR_NO_MORE_ITEMS, "MsiEnumRelatedProducts");
     CHECK(MsiQueryProductStateW(L"{029F9450-CFEF-4408-A2BB-B69ECE29EB18}") == INSTALLSTATE_UNKNOWN, "MsiQueryProductState");

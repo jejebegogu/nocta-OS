@@ -405,6 +405,10 @@ fn new_dc(g: &mut Gdi, target: Target) -> usize {
 pub fn window_dc(hwnd: usize, _paint: bool) -> usize {
     gdi(|g| new_dc(g, Target::Window(hwnd)))
 }
+/// Zeichen-DC auf ein Rechteck beschneiden (BeginPaint: nur der ungültige Bereich)
+pub(crate) fn clip_dc(hdc: usize, r: (i32, i32, i32, i32)) {
+    region::IntersectClipRect(hdc, r.0, r.1, r.2, r.3);
+}
 /// DC freigeben (EndPaint/ReleaseDC).
 /// Für user32: Region auf ein Rechteck setzen (GetUpdateRgn)
 pub(crate) fn region_set_rect(h: usize, r: Option<(i32, i32, i32, i32)>) -> i32 {
@@ -2065,6 +2069,27 @@ unsafe extern "win64" fn GetDIBits(_hdc: usize, hbm: usize, start: u32, lines: u
     .unwrap_or(0)
 }
 
+/// CreateDIBitmap: Farb-Bitmap in der Größe aus dem BITMAPINFOHEADER; mit CBM_INIT (4) werden
+/// die DIB-Daten wie bei SetDIBits übertragen. (Windows erzeugt das Format des DCs; bei uns sind
+/// Bitmaps immer 32 Bit, ein Monochrom-DC ergibt also ebenfalls ein Farb-Bitmap.)
+unsafe extern "win64" fn CreateDIBitmap(hdc: usize, bih: *const u8, init: u32, bits: *const u8, bmi: *const u8, usage: u32) -> usize {
+    if bih.is_null() {
+        return CreateCompatibleBitmap(hdc, 1, 1);
+    }
+    let size = std::ptr::read_unaligned(bih as *const u32);
+    let (w, h) = if size == 12 {
+        // BITMAPCOREHEADER
+        (std::ptr::read_unaligned(bih.add(4) as *const u16) as i32, std::ptr::read_unaligned(bih.add(6) as *const u16) as i32)
+    } else {
+        (std::ptr::read_unaligned(bih.add(4) as *const i32), std::ptr::read_unaligned(bih.add(8) as *const i32))
+    };
+    let hbm = CreateCompatibleBitmap(hdc, w, h.abs());
+    if hbm != 0 && init & 4 != 0 && !bits.is_null() && !bmi.is_null() {
+        SetDIBits(hdc, hbm, 0, h.unsigned_abs(), bits, bmi, usage);
+    }
+    hbm
+}
+
 /// SetDIBits: DIB-Zeilen `start..start+lines` in eine Bitmap übertragen
 unsafe extern "win64" fn SetDIBits(_hdc: usize, hbm: usize, start: u32, lines: u32, bits: *const u8, bmi: *const u8, usage: u32) -> i32 {
     if bits.is_null() || bmi.is_null() {
@@ -2209,6 +2234,7 @@ pub fn exports() -> ExportTable {
         CreateBitmap,
         CreateBitmapIndirect,
         CreateDIBSection,
+        CreateDIBitmap,
         EnumFontsW,
         EnumFontsA,
         EnumFontFamiliesW,
