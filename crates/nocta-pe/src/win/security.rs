@@ -491,7 +491,11 @@ unsafe extern "win64" fn GetSecurityDescriptorLength(sd: *mut u8) -> u32 {
 /// Teil einer selbstbezogenen Beschreibung (0 Besitzer, 1 Gruppe, 2 SACL, 3 DACL) oder 0
 unsafe fn rel_part(sd: *mut u8, slot: usize) -> usize {
     let off = std::ptr::read_unaligned(sd.add(4 + 4 * slot) as *const u32);
-    if off == 0 { 0 } else { sd as usize + off as usize }
+    if off == 0 {
+        0
+    } else {
+        sd as usize + off as usize
+    }
 }
 unsafe fn absolute(sd: *mut u8) -> bool {
     if !sd_ok(sd) {
