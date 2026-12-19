@@ -20,6 +20,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- WinMerge vergleicht Ordner (`WinMergeU.exe C:\ordnerA C:\ordnerB`, Wegwerf-Umgebung): die
+  virtuelle Liste zeigt alle drei Dateien mit Symbolen und Ergebnis („Text files are
+  different/identical“, „Left only“), Klick auf „Comparison Result“ sortiert um, Klick wählt
+  aus („1 item selected“), Doppelklick öffnet den Dateivergleich („Selected files are
+  identical“). Dafür neu: Listenansicht mit echter Kopfzeile (`SysHeader32`), LVS_OWNERDATA,
+  LVN_GETDISPINFO, Bildlisten, Sortieren, Trefferprüfung, Kästchen; propsys.dll; StrCmpLogicalW;
+  CreateDC für den Bildschirm; Doppelklicks (CS_DBLCLKS) und WM_CONTEXTMENU. Test `listview`
+  (64 und 32 Bit, auch Debug) prüft Spalten, Rückfragen, Sortieren, 100 000 virtuelle Zeilen,
+  Kopf-Klick und -Ziehen, Kontextmenü, Löschen und die propsys-Funktionen. Screenshots
+  `2026-12-19-winmerge-ordnervergleich.png`, `-ordner-sortiert.png`, `-ordner-doppelklick.png`.
 - WinMerge vergleicht in der Wegwerf-Umgebung zwei Textdateien (`WinMergeU.exe C:\links.txt
   C:\rechts.txt`): beide Seiten, geänderte und neue Zeilen farbig, Statuszeile „2 Differences
   Found“ (Screenshot). Kindfenster werden jetzt an der Clientfläche ihres Elternfensters

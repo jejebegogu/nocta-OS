@@ -18,6 +18,20 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
   Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
   waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
+  Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
+  nicht (Meldung, Rückgabe 0). Doppelklicks (WM_xBUTTONDBLCLK) entstehen wie unter Windows nur
+  für Klassen mit CS_DBLCLKS; von den eingebauten Klassen haben das bisher nur Listenansicht,
+  Baumansicht und Kopfzeile (Knöpfe, Listenfelder u. a. bekommen zwei Einzelklicks).
+  WM_CONTEXTMENU kommt nach WM_RBUTTONUP über DefWindowProc (Kindfenster reichen es an das
+  Elternfenster weiter); Umschalt+F10 und die Menütaste lösen es noch nicht aus.
+- **KI-PE-035** · Eigenschaftssystem propsys (seit 2026-12-19): feste Tabelle mit 27 häufigen
+  Systemeigenschaften (Name, Schlüssel, Typ, englischer Anzeigename); unbekannte Namen →
+  TYPE_E_ELEMENTNOTFOUND. Keine Eigenschafts-Schemata (.propdesc), keine Übersetzung, relative
+  Beschreibungen, Sortierbeschriftungen und Aufzählungslisten melden E_NOTIMPL. Datumswerte
+  werden als „JJJJ-MM-TT hh:mm“ (UTC) formatiert, Größen wie im Explorer als aufgerundete KB.
+  Eigenschaftswerte von Dateien (SHGetPropertyStoreFromParsingName/IPropertyStore) gibt es
+  noch nicht.
 - **KI-PE-034** · Kleinkram für WinMerge (seit 2026-12-19): GetThreadTimes liefert für bereits
   beendete Threads 0 (kein /proc-Eintrag mehr). SHCreateMemStream: LockRegion/UnlockRegion
   melden STG_E_INVALIDFUNCTION, Clone kopiert den Inhalt statt ihn zu teilen.
@@ -25,7 +39,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   es nicht. SetWindowsHookEx(WH_MSGFILTER) wird nur gewarnt. SHAddToRecentDocs nimmt nur Pfade
   (SHARD_PATHA/W) und trägt sie mit MIME-Typ application/octet-stream in
   `recently-used.xbel` ein; andere Elemente der Datei außer `<bookmark>` gehen beim Schreiben
-  verloren. StrCmp/StrCmpN vergleichen nach Codeeinheiten statt sprachabhängig.
+  verloren. StrCmp/StrCmpN vergleichen nach Codeeinheiten statt sprachabhängig;
+  StrCmpLogicalW vergleicht Ziffernfolgen als Zahlen und den Rest ohne Groß-/Kleinschreibung,
+  aber nicht sprachabhängig.
 - **KI-PE-032** · MDI (seit 2026-12-19): Kinder sind immer bildschirmfüllend im Client
   („maximiert“); WM_MDITILE/-CASCADE/-ICONARRANGE/-MAXIMIZE/-RESTORE ändern nichts, eigene
   Titelleisten der Kinder werden nicht gezeichnet, das Fenstermenü bekommt keine Einträge
@@ -205,9 +221,14 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   grafische NSIS-Oberfläche (Ordner-Seite, Installationsseite mit Fortschrittsbalken und
   Detail-Liste) laufen (Tests `nsis_installer_silent_install_and_uninstall`,
   `nsis_installer_gui_click_through`), ebenso die Komponentenseite (`nsis_installer_components_page`).
-  comctl32 hat bisher `msctls_progress32`, `SysListView32` (Berichtsansicht ohne Symbole/
-  Bildlisten, ohne Sortieren per Kopfzeile, ohne Bearbeiten; Symbol-/Listenansicht werden
-  einspaltig gezeichnet), `SysTreeView32` (ohne Beschriftung bearbeiten, Ziehen und Ablegen,
+  comctl32 hat bisher `msctls_progress32`, `SysListView32` (seit 2026-12-19 mit echter
+  Kopfzeile `SysHeader32`, virtuellen Listen, Rückfragen, Bildlisten, Sortieren, Kästchen; es
+  fehlen Gruppen, Kacheln, Bearbeiten von Beschriftungen, Hintergrundbilder, NM_CUSTOMDRAW,
+  Ziehen von Elementen (LVN_BEGINDRAG), Quickinfos; Symbol-/Listen-/Kachelansicht werden
+  einspaltig mit Symbol gezeichnet; LVM_SETCALLBACKMASK wird gespeichert und fragt Zustände
+  nur beim Zeichnen ab; LVN_ODFINDITEM nur für Tastatursuche und LVM_FINDITEM),
+  `SysHeader32` (ohne Umsortieren per Ziehen, Filterleiste, HDF_OWNERDRAW – wird normal
+  gezeichnet –, Text per LPSTR_TEXTCALLBACK, Mauszeiger-Wechsel am Trenner), `SysTreeView32` (ohne Beschriftung bearbeiten, Ziehen und Ablegen,
   Sortieren, I_CHILDRENCALLBACK/I_IMAGECALLBACK, Tooltips; TVIS_BOLD nur angenähert durch
   versetztes Doppelzeichnen; Dialog-Steuerelemente senden W-Benachrichtigungen, auch in
   A-Dialogen) und Bildlisten (ohne HICON – ImageList_AddIcon/ReplaceIcon melden einen Fehler –,

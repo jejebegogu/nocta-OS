@@ -343,6 +343,48 @@ unsafe fn cmp_i<T: Unit>(a: *const T, b: *const T, n: usize) -> i32 {
 unsafe extern "win64" fn StrCmpIW(a: *const u16, b: *const u16) -> i32 {
     cmp_i(a, b, usize::MAX)
 }
+/// StrCmpLogicalW: wie die Sortierung im Explorer – Ziffernfolgen werden als Zahlen verglichen
+/// („Datei2“ vor „Datei10“), übriger Text ohne Beachtung der Groß-/Kleinschreibung.
+unsafe extern "win64" fn StrCmpLogicalW(a: *const u16, b: *const u16) -> i32 {
+    let a = if a.is_null() { String::new() } else { wstring(a) };
+    let b = if b.is_null() { String::new() } else { wstring(b) };
+    logical_cmp(&a, &b)
+}
+fn logical_cmp(a: &str, b: &str) -> i32 {
+    use std::cmp::Ordering as O;
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let (si, sj) = (i, j);
+            while i < a.len() && a[i].is_ascii_digit() {
+                i += 1;
+            }
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            // führende Nullen zählen nicht für den Wert
+            let x: String = a[si..i].iter().skip_while(|c| **c == '0').collect();
+            let y: String = b[sj..j].iter().skip_while(|c| **c == '0').collect();
+            let o = x.len().cmp(&y.len()).then_with(|| x.cmp(&y));
+            if o != O::Equal {
+                return if o == O::Less { -1 } else { 1 };
+            }
+            continue;
+        }
+        let (x, y) = (a[i].to_lowercase().next().unwrap_or(a[i]), b[j].to_lowercase().next().unwrap_or(b[j]));
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        i += 1;
+        j += 1;
+    }
+    match (a.len() - i).cmp(&(b.len() - j)) {
+        O::Less => -1,
+        O::Equal => 0,
+        O::Greater => 1,
+    }
+}
 unsafe extern "win64" fn StrCmpNIW(a: *const u16, b: *const u16, n: i32) -> i32 {
     cmp_i(a, b, n.max(0) as usize)
 }
@@ -983,6 +1025,7 @@ pub fn exports() -> super::ExportTable {
         PathUnquoteSpacesW,
         PathUnquoteSpacesA,
         StrCmpIW,
+        StrCmpLogicalW,
         StrCmpNIW,
         StrCmpNIA,
         StrStrIW,
@@ -1056,6 +1099,15 @@ pub fn exports() -> super::ExportTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logischer_vergleich() {
+        assert_eq!(logical_cmp("Datei2", "Datei10"), -1);
+        assert_eq!(logical_cmp("datei10", "Datei2"), 1);
+        assert_eq!(logical_cmp("a01", "a1"), 0);
+        assert_eq!(logical_cmp("abc", "ABD"), -1);
+        assert_eq!(logical_cmp("ab", "abc"), -1);
+    }
     #[test]
     fn pfade_farben_adressen() {
         assert_eq!(canonicalize("C:\\a\\.\\b\\..\\c"), "C:\\a\\c");

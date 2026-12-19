@@ -1189,7 +1189,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
         // comctl32 (W7)
         ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),
-        ("syslistview32", super::commctl::LISTVIEW_ATOM, super::commctl::listview_proc as *const () as usize, 0),
+        ("syslistview32", super::listview::LISTVIEW_ATOM, super::listview::listview_proc as *const () as usize, 0),
+        ("sysheader32", super::header::HEADER_ATOM, super::header::header_proc as *const () as usize, 0),
         ("systreeview32", super::treeview::TREEVIEW_ATOM, super::treeview::treeview_proc as *const () as usize, 0),
         ("systabcontrol32", super::tabctl::TAB_ATOM, super::tabctl::tab_proc as *const () as usize, 0),
         ("tooltips_class32", super::tooltip::TOOLTIP_ATOM, super::tooltip::tooltip_proc as *const () as usize, 0),

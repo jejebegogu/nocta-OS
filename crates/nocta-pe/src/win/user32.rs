@@ -23,11 +23,14 @@ pub use filedlg::comdlg32_exports;
 pub use filedlgcom::create as file_dialog_create;
 pub use filedlgcom::shell32_exports as shellitem_exports;
 pub use folderdlg::shell32_exports as folderdlg_exports;
+mod header;
 mod hooks;
 mod ipc;
 mod lists;
+mod listview;
 mod mdi;
 mod menus;
+mod nm;
 mod rebar;
 mod richedit;
 mod scroll;
@@ -93,6 +96,8 @@ pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const WM_USER: u32 = 0x0400;
+pub const WM_CONTEXTMENU: u32 = 0x007B;
+const CS_DBLCLKS: u32 = 0x0008;
 
 const SC_CLOSE: usize = 0xF060;
 const VK_MENU: usize = 0x12;
@@ -244,6 +249,8 @@ struct Ui {
     alt: bool,
     /// Alt wurde ohne weitere Taste gedrückt (Loslassen öffnet das Menü)
     alt_alone: bool,
+    /// Letzter Mausklick für Doppelklicks: (Fenster, Taste, Bildschirm-x, -y, Zeitpunkt)
+    last_click: Option<(usize, u32, f64, f64, std::time::Instant)>,
     /// Tastenzustand der zuletzt abgeholten Eingabe-Nachricht (siehe Msg::mods)
     msg_mods: u8,
     /// Zeigerposition und Zeit der zuletzt abgeholten Nachricht (GetMessagePos/GetMessageTime)
@@ -290,7 +297,9 @@ fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
         let mut u = Ui { next_hwnd: 0, next_atom: 0xC000, ..Default::default() };
         // Eingebaute Steuerelemente (BUTTON, EDIT, STATIC) und interne Klassen
         for (name, atom, wndproc, wnd_extra) in controls::builtin_classes() {
-            u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra, instance: 0, background: 0, cursor: 0, icon: 0 });
+            // CS_DBLCLKS für die eingebauten Klassen, die WM_LBUTTONDBLCLK auswerten
+            let style = if matches!(name, "syslistview32" | "systreeview32" | "sysheader32") { CS_DBLCLKS } else { 0 };
+            u.classes.push(Class { name: name.into(), atom, wndproc, style, wnd_extra, instance: 0, background: 0, cursor: 0, icon: 0 });
         }
         u
     });
@@ -1056,6 +1065,22 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             // Titel steht schon im Fenster
             1
         }
+        // Rechte Maustaste losgelassen: WM_CONTEXTMENU mit Bildschirmkoordinaten; ein
+        // Kindfenster reicht WM_CONTEXTMENU an sein Elternfenster weiter (wie Windows).
+        WM_RBUTTONUP => {
+            let mut p = [(lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32];
+            // SAFETY: lokaler Punkt
+            unsafe { ClientToScreen(hwnd, &mut p) };
+            send(hwnd, WM_CONTEXTMENU, hwnd, mk_lparam(p[0], p[1]));
+            0
+        }
+        WM_CONTEXTMENU => {
+            let parent = ui(|u| u.wnds.get(&hwnd).filter(|w| w.style & WS_CHILD != 0).map_or(0, |w| w.parent));
+            if parent != 0 {
+                send(parent, WM_CONTEXTMENU, wp, lp);
+            }
+            0
+        }
         WM_CLOSE => {
             destroy(hwnd);
             0
@@ -1390,7 +1415,31 @@ fn translate_events(u: &mut Ui) {
                     }
                 }
                 let ks = key_state(u);
-                enqueue(u, h, if pressed { down } else { up }, ks, mk_lparam(lx, ly));
+                let mut msg = if pressed { down } else { up };
+                if pressed {
+                    // Doppelklick wie Windows: Klasse mit CS_DBLCLKS, gleiches Fenster und gleiche
+                    // Taste, innerhalb von GetDoubleClickTime und SM_CXDOUBLECLK/SM_CYDOUBLECLK
+                    let dbl = u
+                        .wnds
+                        .get(&h)
+                        .and_then(|w| u.classes.iter().find(|c| c.atom == w.class_atom))
+                        .is_some_and(|c| c.style & CS_DBLCLKS != 0);
+                    let now = std::time::Instant::now();
+                    let hit = u.last_click.is_some_and(|(lh, lb, px, py, t)| {
+                        lh == h
+                            && lb == button
+                            && (px - x).abs() <= 2.0
+                            && (py - y).abs() <= 2.0
+                            && now.duration_since(t).as_millis() <= GetDoubleClickTime() as u128
+                    });
+                    if dbl && hit {
+                        msg = down + 2; // WM_xBUTTONDBLCLK
+                        u.last_click = None;
+                    } else {
+                        u.last_click = Some((h, button, x, y, now));
+                    }
+                }
+                enqueue(u, h, msg, ks, mk_lparam(lx, ly));
             }
             Event::Wheel { surface, x, y, delta } => {
                 let top = hwnd_for_surface(u, surface);

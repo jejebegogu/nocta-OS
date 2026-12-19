@@ -239,7 +239,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (Berichtsansicht: Spalten einfügen/ändern/löschen, Breite inkl. LVSCW_AUTOSIZE(_USEHEADER),
   Elemente einfügen/ändern/löschen, Unterelement-Texte, Zustände/Auswahl, GETNEXTITEM,
   ENSUREVISIBLE, Farben, LVS_EX_FULLROWSELECT/GRIDLINES, Tastatur, Rad, Bildlaufleiste,
-  WM_NOTIFY mit NM_CLICK/NM_DBLCLK/NM_RCLICK/LVN_ITEMCHANGED; A- und W-Nachrichten) und
+  WM_NOTIFY mit NM_CLICK/NM_DBLCLK/NM_RCLICK/LVN_ITEMCHANGED; A- und W-Nachrichten; seit
+  2026-12-19 deutlich erweitert, siehe „WinMerge-Ordnervergleich“) und
   `SysTreeView32` (TVM_INSERTITEM mit TVI_FIRST/LAST/SORT, DELETEITEM, EXPAND inkl. TOGGLE/
   COLLAPSERESET, GETITEM/SETITEM A/W, GETNEXTITEM (ROOT/NEXT/PREVIOUS/PARENT/CHILD/FIRSTVISIBLE/
   NEXTVISIBLE/PREVIOUSVISIBLE/CARET/LASTVISIBLE), SELECTITEM, HITTEST mit allen TVHT_*-Flags,
@@ -612,6 +613,38 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   SetWindowPos/MoveWindow/DeferWindowPos senden WM_WINDOWPOSCHANGING (Programm darf Lage,
   Größe, Flags ändern; SWP_NOSENDCHANGING) und WM_WINDOWPOSCHANGED; WM_SIZE/WM_MOVE erzeugt
   erst DefWindowProc daraus (SWP_NOCLIENTSIZE/-MOVE, wie unter Windows).
+- **WinMerge-Ordnervergleich (2026-12-19, Test `listview` 64/32 Bit):** **comctl32:**
+  `SysListView32` neu (`user32/listview.rs`): Spalten liegen in einer echten Kopfzeile
+  (LVM_GETHEADER, LVM_GET/SETCOLUMN A/W mit LVCF_FMT/WIDTH/TEXT/SUBITEM/IMAGE/ORDER,
+  LVM_GET/SETCOLUMNORDERARRAY, LVN_COLUMNCLICK, Weiterreichen der HDN_*-Meldungen),
+  LVS_OWNERDATA (LVM_SETITEMCOUNT, Zustände intern, LVN_ODCACHEHINT, LVN_ODSTATECHANGED,
+  LVN_ODFINDITEM), LVN_GETDISPINFO A/W für LPSTR_TEXTCALLBACK, I_IMAGECALLBACK und virtuelle
+  Elemente (LVIF_DI_SETITEM, LVIF_NORECOMPUTE), Bildlisten (LVSIL_NORMAL/SMALL/STATE, Symbole in
+  der ersten Spalte, Einzug), LVS_EX_CHECKBOXES (Klick und Leertaste), LVM_SORTITEMS/-EX
+  (stabil, auch bei widersprüchlichen Vergleichen), LVM_FINDITEM A/W (LVFI_PARAM/STRING/PARTIAL/
+  WRAP), Tastatursuche, LVM_HITTEST/SUBITEMHITTEST, LVM_GETITEMRECT/GETSUBITEMRECT/
+  GETITEMPOSITION, LVM_GET/SETSELECTIONMARK, LVM_GET/SETVIEW, LVM_ISITEMVISIBLE,
+  LVM_GETSTRINGWIDTH, LVM_SET/GETCALLBACKMASK, LVM_SET/GETUNICODEFORMAT, WM_NOTIFYFORMAT,
+  waagerechter Bildlauf, Mehrfachauswahl mit Umschalt/Strg, LVN_ITEMCHANGING, LVN_INSERTITEM,
+  LVN_DELETEITEM/DELETEALLITEMS (auch beim Zerstören), LVN_KEYDOWN, LVN_ITEMACTIVATE,
+  NM_RETURN, NM_SETFOCUS/KILLFOCUS, NMITEMACTIVATE mit Unterelement und Tasten,
+  LVS_OWNERDRAWFIXED (WM_MEASUREITEM/WM_DRAWITEM mit ODT_LISTVIEW). Gruppen, Kacheln,
+  Bearbeiten melden einen Fehler (KI-PE-013). `SysHeader32` neu (`user32/header.rs`):
+  HDM_GETITEMCOUNT, INSERTITEM/GETITEM/SETITEM A/W (HDI_WIDTH/TEXT/FORMAT/LPARAM/IMAGE/BITMAP/
+  ORDER), DELETEITEM, LAYOUT, HITTEST, GETITEMRECT, SET/GETIMAGELIST, ORDERTOINDEX,
+  GET/SETORDERARRAY, SET/GETUNICODEFORMAT; Ausrichtung, Bild und Sortierpfeil (HDF_SORTUP/
+  -DOWN); Klick (HDS_BUTTONS → HDN_ITEMCLICK), Doppelklick, Breite ziehen am Trenner
+  (HDN_BEGINTRACK/ITEMCHANGING/ITEMCHANGED/ENDTRACK), HDN_DIVIDERDBLCLICK, NM_RCLICK. Für
+  32-Bit-Programme werden LVITEM (mit iIndent), LVCOLUMN (mit iImage/iOrder), LVFINDINFO,
+  HDITEM, HDLAYOUT, NMLVDISPINFO, NMLVCACHEHINT, NMLVODSTATECHANGE, NMLVKEYDOWN, NMLVFINDITEM
+  und NMHEADER umgesetzt. **propsys.dll (neu, KI-PE-035):** PSGetPropertyKeyFromName,
+  PSGetNameFromPropertyKey, PSGetPropertyDescription, PSGetPropertyDescriptionByName,
+  PSEnumeratePropertyDescriptions (IPropertyDescription, IPropertyDescriptionList),
+  PSFormatForDisplayAlloc, PropVariantCompareEx, InitPropVariantFromBuffer. **shlwapi:**
+  StrCmpLogicalW. **gdi32:** CreateDCA/W, CreateICA/W (nur Bildschirm, KI-PE-036).
+  **user32:** WM_LBUTTONDBLCLK/RBUTTONDBLCLK/MBUTTONDBLCLK für Klassen mit CS_DBLCLKS
+  (GetDoubleClickTime, ±2 Pixel); DefWindowProc macht aus WM_RBUTTONUP ein WM_CONTEXTMENU und
+  reicht es von Kind- an Elternfenster weiter.
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

@@ -2002,3 +2002,17 @@ fn winmerge_start() {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
+
+/// Listenansicht mit Kopfzeile (W7): Spalten, Rückfragen, Sortieren, virtuelle Liste,
+/// Trefferprüfung, Kopf-Klick und -Ziehen, Bildliste, Kontrollkästchen, Suche, Löschen
+#[test]
+fn listview() {
+    let Some(exe) = build("listview", "listview", &["-lcomctl32", "-lgdi32", "-lshlwapi", "-lpropsys", "-lole32", "-luuid"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["bericht=ok\n", "virtuell=ok\n", "sonstiges=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

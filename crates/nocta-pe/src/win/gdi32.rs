@@ -438,6 +438,30 @@ extern "win64" fn GetDC(hwnd: usize) -> usize {
     }
     window_dc(hwnd, false)
 }
+/// CreateDC/CreateIC: nur für den Bildschirm („DISPLAY“ bzw. „\\\\.\\DISPLAYn“), wie GetDC(0) ein
+/// Speicher-DC; Drucker gibt es nicht (Fehlermeldung, Rückgabe 0).
+fn create_dc(driver: Option<String>, device: Option<String>) -> usize {
+    let is_display = |s: &Option<String>| {
+        s.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("DISPLAY") || d.to_ascii_uppercase().starts_with("\\\\.\\DISPLAY"))
+    };
+    if is_display(&driver) || (driver.is_none() && is_display(&device)) {
+        return CreateCompatibleDC(0);
+    }
+    eprintln!("nocta-pe: CreateDC({driver:?}, {device:?}): Drucker-Gerätekontexte werden nicht unterstützt (KI-PE-036)");
+    0
+}
+unsafe extern "win64" fn CreateDCW(driver: *const u16, device: *const u16, _port: *const u16, _devmode: usize) -> usize {
+    create_dc(super::fs::str_w(driver), super::fs::str_w(device))
+}
+unsafe extern "win64" fn CreateDCA(driver: *const u8, device: *const u8, _port: *const u8, _devmode: usize) -> usize {
+    create_dc(super::fs::str_a(driver), super::fs::str_a(device))
+}
+unsafe extern "win64" fn CreateICW(driver: *const u16, device: *const u16, port: *const u16, devmode: usize) -> usize {
+    CreateDCW(driver, device, port, devmode)
+}
+unsafe extern "win64" fn CreateICA(driver: *const u8, device: *const u8, port: *const u8, devmode: usize) -> usize {
+    CreateDCA(driver, device, port, devmode)
+}
 extern "win64" fn GetWindowDC(hwnd: usize) -> usize {
     GetDC(hwnd)
 }
@@ -2128,6 +2152,10 @@ pub fn exports() -> ExportTable {
         GetSystemPaletteEntries,
         GetNearestPaletteIndex,
         CreateCompatibleDC,
+        CreateDCW,
+        CreateDCA,
+        CreateICW,
+        CreateICA,
         DeleteDC,
         SaveDC,
         RestoreDC,

@@ -28,14 +28,26 @@ const NMTREEVIEW_L: &[u8] = b"ppwawawpwwpwwwwpawpwwpwwwwpww";
 const NMTVDISPINFO_L: &[u8] = b"ppwawpwwpwwwwp";
 const NMTVKEYDOWN_L: &[u8] = b"ppwaww";
 const NMITEMACTIVATE_L: &[u8] = b"ppwawwwwwwwpw";
+/// Listenansicht: NMLVDISPINFO (NMHDR + LVITEM), NMLVCACHEHINT, NMLVODSTATECHANGE,
+/// NMLVKEYDOWN (gepackt, wVKey und flags als zwei Wörter kopiert), NMLVFINDITEM
+const NMLVDISPINFO_L: &[u8] = b"ppwawwwwwpwwpw";
+const NMLVCACHEHINT_L: &[u8] = b"ppwaww";
+const NMLVODSTATE_L: &[u8] = b"ppwawwww";
+const NMLVKEYDOWN_L: &[u8] = b"ppwaww";
+const NMLVFINDITEM_L: &[u8] = b"ppwawawppwww";
+/// Kopfzeile: NMHEADER (NMHDR, iItem, iButton, pitem – die HDITEM legt header.rs schon in
+/// 32-Bit-Form an)
+const NMHEADER_L: &[u8] = b"ppwawwp";
 /// NMTOOLBAR: NMHDR, iItem, TBBUTTON (iBitmap, idCommand, fsState/fsStyle/bReserved, dwData,
 /// iString), cchText, pszText, rcButton
 const NMTOOLBAR_L: &[u8] = b"ppwawawwwppwpwwww";
 
 /// Vom Programm an Steuerelemente: LVITEM (bis lParam), LVCOLUMN (bis iSubItem),
 /// TVINSERTSTRUCT, TVITEM, TVHITTESTINFO
-const LVITEM_L: &[u8] = b"wwwwwpwwp";
-const LVCOLUMN_L: &[u8] = b"wwwpww";
+const LVITEM_L: &[u8] = b"wwwwwpwwpw";
+const LVCOLUMN_L: &[u8] = b"wwwpwwww";
+/// LVFINDINFO (flags, psz, lParam, pt, vkDirection)
+const LVFINDINFO_L: &[u8] = b"wppwww";
 const TVITEM_L: &[u8] = b"wpwwpwwwwp";
 const TVINSERT_L: &[u8] = b"ppwpwwpwwwwp";
 const TVHITTEST_L: &[u8] = b"wwwp";
@@ -134,8 +146,22 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
                     -700 | -701 | -702 | -710 | -720 => NMTOOLBAR_L,
                     _ => NMHDR_L,
                 }
-            } else if atom == commctl::LISTVIEW_ATOM {
-                NMITEMACTIVATE_L
+            } else if atom == listview::LISTVIEW_ATOM {
+                match code {
+                    -150 | -151 | -177 | -178 | -175 | -176 | -105 | -106 => NMLVDISPINFO_L,
+                    -113 => NMLVCACHEHINT_L,
+                    -115 => NMLVODSTATE_L,
+                    -155 => NMLVKEYDOWN_L,
+                    -152 | -179 => NMLVFINDITEM_L,
+                    // NM_RETURN, NM_SETFOCUS, NM_KILLFOCUS, NM_RELEASEDCAPTURE: nur NMHDR
+                    -4 | -7 | -8 | -16 => NMHDR_L,
+                    _ => NMITEMACTIVATE_L,
+                }
+            } else if atom == header::HEADER_ATOM {
+                match code {
+                    -399..=-300 => NMHEADER_L,
+                    _ => NMHDR_L,
+                }
             } else {
                 NMHDR_L
             })
@@ -236,10 +262,17 @@ extern "win64" fn CallWindowProc32(f: usize, h: usize, msg: u32, wp: usize, lp: 
 /// Struktur hinter dem lParam einer Nachricht des Programms an ein eingebautes Steuerelement
 fn app_msg_layout(h: usize, msg: u32) -> Option<&'static [u8]> {
     let atom = ui(|u| u.wnds.get(&h).map_or(0, |w| w.class_atom));
-    if atom == commctl::LISTVIEW_ATOM {
+    if atom == listview::LISTVIEW_ATOM {
         return match msg {
             0x1005 | 0x104B | 0x1006 | 0x104C | 0x1007 | 0x104D | 0x102B | 0x102D | 0x1073 | 0x102E | 0x1074 => Some(LVITEM_L),
-            0x1018 | 0x105F | 0x101A | 0x1060 | 0x101B | 0x1061 => Some(LVCOLUMN_L),
+            0x1019 | 0x105F | 0x101A | 0x1060 | 0x101B | 0x1061 => Some(LVCOLUMN_L),
+            0x100D | 0x1053 => Some(LVFINDINFO_L),
+            _ => None,
+        };
+    }
+    if atom == header::HEADER_ATOM {
+        return match msg {
+            0x1201 | 0x120A | 0x1203 | 0x120B | 0x1204 | 0x120C => Some(header::HDITEM_L),
             _ => None,
         };
     }
@@ -272,6 +305,19 @@ fn send_app_struct(h: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> Opti
         let r = send_checked(h, msg, wp, b.as_mut_ptr() as isize, wide);
         // SAFETY: wie oben
         unsafe { std::ptr::copy_nonoverlapping(b.as_ptr() as *const u8, lp as *mut u8, 16) };
+        return Some(r);
+    }
+    if msg == 0x1205 && ui(|u| u.wnds.get(&h).is_some_and(|w| w.class_atom == header::HEADER_ATOM)) {
+        // HDM_LAYOUT: HDLAYOUT { RECT *prc; WINDOWPOS *pwpos } – RECT ist gleich, WINDOWPOS nicht
+        // SAFETY: Programm übergibt eine HDLAYOUT mit zwei 32-Bit-Zeigern
+        let (rc, wpos32) = unsafe { ((lp as *const u32).read_unaligned() as usize, (lp as *const u32).add(1).read_unaligned() as usize) };
+        let mut wpos = [0u64; 5];
+        let hl = [rc as u64, wpos.as_mut_ptr() as u64];
+        let r = send_checked(h, msg, wp, hl.as_ptr() as isize, wide);
+        if wpos32 != 0 {
+            // SAFETY: WINDOWPOS des Programms (hwnd, after, x, y, cx, cy, flags je 4 Byte)
+            unsafe { wow::convert(b"ppwwwww", wpos.as_ptr() as *const u8, true, wpos32 as *mut u8) };
+        }
         return Some(r);
     }
     let layout = app_msg_layout(h, msg)?;

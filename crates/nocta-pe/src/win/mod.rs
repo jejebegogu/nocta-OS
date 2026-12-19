@@ -39,6 +39,7 @@ pub mod oleaut32;
 pub mod paths;
 pub mod printf;
 pub mod process;
+mod propsys;
 mod resupdate;
 pub mod rsrc;
 pub mod scanf;
@@ -178,6 +179,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "oleaut32" => Some(oleaut32::exports()),
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
+        "propsys" => Some(propsys::exports()),
         "shlwapi" => Some(shlwapi::exports()),
         "comdlg32" => Some(user32::comdlg32_exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
