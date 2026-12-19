@@ -216,6 +216,13 @@ unsafe extern "win64" fn GetWindowsDirectoryA(buf: *mut u8, size: u32) -> u32 {
 unsafe extern "win64" fn GetWindowsDirectoryW(buf: *mut u16, size: u32) -> u32 {
     put_dir_w("C:\\Windows", buf, size)
 }
+/// 64-Bit-Windows hat für 32-Bit-Programme SysWOW64; nocta-pe gibt sich als 64-Bit-Windows aus
+unsafe extern "win64" fn GetSystemWow64DirectoryW(buf: *mut u16, size: u32) -> u32 {
+    put_dir_w("C:\\Windows\\SysWOW64", buf, size)
+}
+unsafe extern "win64" fn GetSystemWow64DirectoryA(buf: *mut u8, size: u32) -> u32 {
+    put_dir_a("C:\\Windows\\SysWOW64", buf, size)
+}
 unsafe extern "win64" fn GetSystemDirectoryA(buf: *mut u8, size: u32) -> u32 {
     put_dir_a("C:\\Windows\\System32", buf, size)
 }
@@ -1480,6 +1487,8 @@ pub fn exports() -> super::ExportTable {
         GetSystemWindowsDirectoryW,
         GetSystemDirectoryA,
         GetSystemDirectoryW,
+        GetSystemWow64DirectoryW,
+        GetSystemWow64DirectoryA,
         GetTempPathA,
         GetTempPathW,
         GetTempPath2W,

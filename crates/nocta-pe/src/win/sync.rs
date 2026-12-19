@@ -651,6 +651,7 @@ fn thread_main(h: usize, start: usize, param: usize) {
     // SAFETY: Führt den Thread-Code des Programms aus; `start` stammt vom Programm selbst.
     let code = unsafe { thread_trampoline(start, param, slot) };
     EXIT_SLOT.with(|s| s.set(0));
+    super::kernel32::fls_thread_exit();
     tls_callbacks(DLL_THREAD_DETACH);
     super::stdio::flush_all();
     finish(h, code);

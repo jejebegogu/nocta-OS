@@ -703,6 +703,68 @@ unsafe extern "win64" fn SHGetKnownFolderPath(id: *const [u8; 16], _flags: u32, 
     }
 }
 
+/// SHPathPrepareForWrite: Pfad muss erreichbar sein; SHPPFW_DIRCREATE (1) legt Ordner an,
+/// SHPPFW_IGNOREFILENAME (4) nimmt den letzten Teil als Dateinamen
+unsafe fn path_prepare(path: Option<String>, flags: u32) -> u32 {
+    let Some(mut p) = path else { return 0x8007_0057 };
+    if flags & 4 != 0 {
+        if let Some(i) = p.rfind(['\\', '/']) {
+            p.truncate(i);
+        }
+    }
+    let Ok(u) = super::paths::to_unix(&p) else { return 0x8007_0003 };
+    if u.is_dir() {
+        return 0;
+    }
+    if flags & 1 != 0 && std::fs::create_dir_all(&u).is_ok() {
+        return 0;
+    }
+    0x8007_0003 // HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)
+}
+unsafe extern "win64" fn SHPathPrepareForWriteW(_hwnd: usize, _unk: usize, path: *const u16, flags: u32) -> u32 {
+    path_prepare(super::fs::str_w(path), flags)
+}
+unsafe extern "win64" fn SHPathPrepareForWriteA(_hwnd: usize, _unk: usize, path: *const u8, flags: u32) -> u32 {
+    path_prepare(super::fs::str_a(path), flags)
+}
+
+/// SHGetStockIconInfo: Standardsymbole. Abgebildet auf die Systemsymbole von LoadIcon(NULL, IDI_*)
+/// (gleiche Pseudo-Handles): Programm, Hilfe, Schild, Warnung, Info, Fehler. Andere melden E_NOTIMPL.
+unsafe extern "win64" fn SHGetStockIconInfo(siid: i32, flags: u32, info: *mut u8) -> u32 {
+    let idi: u16 = match siid {
+        2 => 32512,  // SIID_APPLICATION → IDI_APPLICATION
+        23 => 32514, // SIID_HELP → IDI_QUESTION
+        77 => 32518, // SIID_SHIELD → IDI_SHIELD
+        78 => 32515, // SIID_WARNING → IDI_WARNING
+        79 => 32516, // SIID_INFO → IDI_INFORMATION
+        80 => 32513, // SIID_ERROR → IDI_ERROR
+        _ => {
+            eprintln!("nocta-pe: SHGetStockIconInfo({siid}) wird noch nicht unterstützt");
+            return 0x8000_4001; // E_NOTIMPL
+        }
+    };
+    if info.is_null() {
+        return 0x8007_0057;
+    }
+    let ps = crate::wow::ptr_size();
+    let base = info.add(ps); // hinter cbSize (ausgerichtet)
+    crate::wow::put_ptr(base, if flags & 0x100 != 0 { super::rsrc::image_handle(1, &super::rsrc::Id::Num(idi)) } else { 0 });
+    std::ptr::write_unaligned(base.add(ps) as *mut i32, -1); // iSysImageIndex: keine Systembildliste
+    std::ptr::write_unaligned(base.add(ps + 4) as *mut i32, 0);
+    *(base.add(ps + 8) as *mut u16) = 0; // szPath: keine Symboldatei
+    0
+}
+
+/// SHGetImageList: Die System-Bildliste (Datei- und Ordnersymbole des Explorers) gibt es nicht
+extern "win64" fn SHGetImageList(list: i32, _riid: usize, out: *mut usize) -> u32 {
+    eprintln!("nocta-pe: SHGetImageList({list}): System-Bildliste wird noch nicht unterstützt");
+    if !out.is_null() {
+        // SAFETY: Ausgabezeiger des Aufrufers
+        unsafe { crate::wow::put_ptr(out as *mut u8, 0) };
+    }
+    0x8000_4001 // E_NOTIMPL
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -712,6 +774,10 @@ pub fn exports() -> super::ExportTable {
         SHGetMalloc,
         SHGetFolderPathA,
         SHGetFolderPathW,
+        SHPathPrepareForWriteW,
+        SHPathPrepareForWriteA,
+        SHGetStockIconInfo,
+        SHGetImageList,
         SHGetSpecialFolderPathA,
         SHGetSpecialFolderPathW,
         SHGetSpecialFolderLocation,

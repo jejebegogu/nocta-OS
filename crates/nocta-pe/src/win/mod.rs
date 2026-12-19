@@ -31,6 +31,7 @@ pub mod oleaut32;
 pub mod paths;
 pub mod printf;
 pub mod process;
+mod resupdate;
 pub mod rsrc;
 pub mod scanf;
 pub mod security;
@@ -88,6 +89,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(seh::kernel32_exports());
             t.extend(crtmisc::kernel32_exports());
             t.extend(rsrc::kernel32_exports());
+            t.extend(resupdate::exports());
             t.extend(sysinfo::exports());
             t.extend(sysmisc::exports());
             t.extend(console::exports());

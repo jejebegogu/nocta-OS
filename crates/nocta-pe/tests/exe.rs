@@ -410,6 +410,19 @@ fn window_hooks() {
     }
 }
 
+/// Ressourcen in einer Kopie des Programms ändern, aufzählen, Kopie starten; FLS; Pfad-Hilfen
+#[test]
+fn update_resources_fls_paths() {
+    let Some(exe) = build("resupdate", "resupdate", &["-lshell32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["ressourcen=ok\n", "lauffaehig=ok\n", "fls=ok\n", "pfade=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 /// shlwapi.dll: Pfad- und Zeichenkettenhelfer
 #[test]
 fn shlwapi_paths() {

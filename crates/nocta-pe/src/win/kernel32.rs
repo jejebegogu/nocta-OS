@@ -580,6 +580,110 @@ thread_local! {
     static TLS_VALUES: RefCell<Vec<usize>> = RefCell::new(vec![0; TLS_SLOTS]);
 }
 
+// ---- Fiber-lokaler Speicher (FLS) -----------------------------------------------------------------
+// Ohne Fibers (ConvertThreadToFiber fehlt) ist FLS pro Thread – wie unter Windows für Threads, die
+// keine Fibers benutzen. Rückruffunktionen laufen beim Thread-Ende und bei FlsFree für Werte ≠ 0.
+
+const FLS_OUT_OF_INDEXES: u32 = u32::MAX;
+const FLS_SLOTS: usize = 4080; // FLS_MAXIMUM_AVAILABLE ab Windows 10
+/// Belegte Slots mit Rückruf (0 = keiner)
+static FLS: Mutex<Vec<Option<usize>>> = Mutex::new(Vec::new());
+/// Werte je (Thread, Slot)
+static FLS_VALUES: Mutex<Vec<(u32, u32, usize)>> = Mutex::new(Vec::new());
+
+fn fls_cb(slot: u32) -> Option<usize> {
+    FLS.lock().unwrap().get(slot as usize).copied().flatten()
+}
+fn call_fls(cb: usize, v: usize) {
+    if cb != 0 && v != 0 {
+        // SAFETY: Rückruf des Programms (PFLS_CALLBACK_FUNCTION(PVOID))
+        unsafe { crate::wow::call_app(cb, &[v]) };
+    }
+}
+extern "win64" fn FlsAlloc(cb: usize) -> u32 {
+    let mut t = FLS.lock().unwrap();
+    let i = match t.iter().position(|x| x.is_none()) {
+        Some(i) => i,
+        None if t.len() < FLS_SLOTS => {
+            t.push(None);
+            t.len() - 1
+        }
+        None => {
+            teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+            return FLS_OUT_OF_INDEXES;
+        }
+    };
+    t[i] = Some(cb);
+    i as u32
+}
+extern "win64" fn FlsFree(i: u32) -> Bool {
+    let cb = {
+        let mut t = FLS.lock().unwrap();
+        match t.get_mut(i as usize) {
+            Some(x @ Some(_)) => x.take().unwrap(),
+            _ => {
+                teb::set_last_error(87);
+                return FALSE;
+            }
+        }
+    };
+    let vals: Vec<usize> = {
+        let mut v = FLS_VALUES.lock().unwrap();
+        let out = v.iter().filter(|e| e.1 == i).map(|e| e.2).collect();
+        v.retain(|e| e.1 != i);
+        out
+    };
+    for v in vals {
+        call_fls(cb, v);
+    }
+    TRUE
+}
+extern "win64" fn FlsSetValue(i: u32, val: usize) -> Bool {
+    if fls_cb(i).is_none() {
+        teb::set_last_error(87);
+        return FALSE;
+    }
+    let me = GetCurrentThreadId();
+    let mut v = FLS_VALUES.lock().unwrap();
+    v.retain(|e| !(e.0 == me && e.1 == i));
+    if val != 0 {
+        v.push((me, i, val));
+    }
+    TRUE
+}
+extern "win64" fn FlsGetValue(i: u32) -> usize {
+    if fls_cb(i).is_none() {
+        teb::set_last_error(87);
+        return 0;
+    }
+    teb::set_last_error(0);
+    let me = GetCurrentThreadId();
+    FLS_VALUES.lock().unwrap().iter().find(|e| e.0 == me && e.1 == i).map_or(0, |e| e.2)
+}
+/// FlsGetValue2: wie FlsGetValue, ohne den letzten Fehler zu ändern
+extern "win64" fn FlsGetValue2(i: u32) -> usize {
+    let me = GetCurrentThreadId();
+    FLS_VALUES.lock().unwrap().iter().find(|e| e.0 == me && e.1 == i).map_or(0, |e| e.2)
+}
+extern "win64" fn IsThreadAFiber() -> Bool {
+    FALSE
+}
+/// Beim Thread-Ende: Rückrufe für die Werte dieses Threads
+pub(crate) fn fls_thread_exit() {
+    let me = GetCurrentThreadId();
+    let vals: Vec<(u32, usize)> = {
+        let mut v = FLS_VALUES.lock().unwrap();
+        let out = v.iter().filter(|e| e.0 == me).map(|e| (e.1, e.2)).collect();
+        v.retain(|e| e.0 != me);
+        out
+    };
+    for (slot, val) in vals {
+        if let Some(cb) = fls_cb(slot) {
+            call_fls(cb, val);
+        }
+    }
+}
+
 extern "win64" fn TlsAlloc() -> u32 {
     let mut used = TLS_USED.lock().unwrap();
     if used.is_empty() {
@@ -807,6 +911,12 @@ pub fn exports() -> ExportTable {
         QueryDepthSList,
         InterlockedPushListSListEx,
         TlsAlloc,
+        FlsAlloc,
+        FlsFree,
+        FlsSetValue,
+        FlsGetValue,
+        FlsGetValue2,
+        IsThreadAFiber,
         TlsFree,
         TlsGetValue,
         TlsSetValue,

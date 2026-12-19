@@ -20,6 +20,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- **WinGet (W8, D-032):** neue Kiste `nocta-winget` – Index aus `microsoft/winget-pkgs` (Git-Klon
+  ohne Inhalte, 17 463 Pakete in Sekunden), Suche, Anzeige, Download mit SHA256-Prüfung, stille
+  Installation über nocta-pe. In der Wegwerf-Umgebung nachgewiesen: `nocta-winget install
+  JRSoftware.InnoSetup` installiert Inno Setup 6.7.3 (Code 0); dessen ISCC baut ein Setup, das
+  installiert (byte-gleich) und deinstalliert. Dafür in nocta-pe: Ressourcen ändern
+  (Begin/Update/EndUpdateResource), Ressourcen aufzählen, FLS, GetFinalPathNameByHandle,
+  SHPathPrepareForWrite, SHGetStockIconInfo, GetSystemWow64Directory. Tests: 6 in nocta-winget,
+  `update_resources_fls_paths` (64 und 32 Bit); Suiten 44/44 auf beiden, Lib-Tests 65/65.
 - nocta-pe: System-Bitmaps OBM_* und weitere SystemParametersInfo-Abfragen (u. a. 0x201C).
   Nachweis: Test `frames_and_dibits` (64 und 32 Bit), Unit-Test.
 - nocta-pe: COMBOBOX mit WS_VSCROLL zeigte neben dem Feld eine überflüssige Bildlaufleiste;

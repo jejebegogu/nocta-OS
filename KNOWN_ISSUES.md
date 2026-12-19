@@ -68,11 +68,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Graustufen-Farbtabelle, DIB_PAL_COLORS fehlt. Datei-Dialoge: keine Mehrfachauswahl (eine Datei, gemeldet), Hook-Prozeduren und
   eigene Vorlagen (OFN_ENABLEHOOK/OFN_ENABLETEMPLATE) werden nicht aufgerufen (gemeldet), kein
   Laufwerkswechsel über die Liste (Pfad mit Laufwerk eintippen geht), keine Vorschau oder
-  Explorer-Seitenleiste; der aktuelle Ordner bleibt immer unverändert. Hooks wirken nur im eigenen Prozess (dwThreadId = 0
+  Explorer-Seitenleiste; der aktuelle Ordner bleibt immer unverändert. SHGetImageList (System-Bildliste) fehlt, SHGetStockIconInfo kennt nur sechs Symbole;
+  EndUpdateResource braucht Platz für einen weiteren Abschnittseintrag, wenn .rsrc nicht der letzte
+  Abschnitt ist. Hooks wirken nur im eigenen Prozess (dwThreadId = 0
   heißt: alle Threads dieses Programms); Low-Level-, Journal-, Shell- und Nachrichtenfilter-Hooks
   fehlen, WH_CBT meldet nur HCBT_CREATEWND/HCBT_DESTROYWND. Die Einfügemarke blinkt nicht (GetCaretBlinkTime
   liefert nur den gespeicherten Wert). Pfadfunktionen kennen keine „\\\\?\\“-Langpfade. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
+- **KI-WG-001** · nocta-winget (D-032): Suche nur über Paketkennungen, nicht über Namen oder
+  Stichwörter; keine Liste installierter Pakete, keine Updates und keine Deinstallation über
+  nocta-winget (die Deinstaller der Programme selbst laufen); nur Installer-Arten inno, nullsoft
+  und exe mit Silent-Schalter (MSI, MSIX, ZIP, Portable, Burn werden mit Meldung abgelehnt);
+  Abhängigkeiten aus Manifesten werden nicht aufgelöst; noch keine Oberfläche im Software-Center.
+  Programme werden bei `install` ohne Rückfrage ausgeführt – wie `winget install`.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
   beim Einlesen auf Text reduziert; Schriften, Farben, Absatzformate, Hintergrundfarbe und
   URL-Erkennung fehlen, EM_SETCHARFORMAT/EM_SETPARAFORMAT melden 0); GDI kennt keine Schraffur-

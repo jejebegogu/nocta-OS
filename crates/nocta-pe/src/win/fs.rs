@@ -807,11 +807,62 @@ extern "win64" fn FindClose(h: usize) -> Bool {
     }
 }
 
+/// GetFinalPathNameByHandle: Pfad zu einem Datei-Handle (über /proc/self/fd). VOLUME_NAME_DOS (0)
+/// liefert „\\?\\C:\\…“, VOLUME_NAME_NONE (4) den Pfad ohne Laufwerk; GUID/NT-Namen fehlen.
+fn final_path(h: usize, flags: u32) -> Result<String, u32> {
+    let fd = fd_of(h).ok_or(ERROR_INVALID_HANDLE)?;
+    let p = std::fs::read_link(format!("/proc/self/fd/{fd}")).map_err(|_| ERROR_INVALID_HANDLE)?;
+    let win = super::paths::to_windows(&p);
+    match flags & 0x7 {
+        0 => Ok(format!("\\\\?\\{win}")),
+        4 => Ok(win.get(2..).unwrap_or("").to_string()),
+        v => {
+            eprintln!("nocta-pe: GetFinalPathNameByHandle mit VOLUME_NAME {v} wird nicht unterstützt");
+            Err(87)
+        }
+    }
+}
+unsafe extern "win64" fn GetFinalPathNameByHandleW(h: usize, buf: *mut u16, size: u32, flags: u32) -> u32 {
+    match final_path(h, flags) {
+        Ok(s) => {
+            let w: Vec<u16> = s.encode_utf16().collect();
+            if buf.is_null() || w.len() + 1 > size as usize {
+                return w.len() as u32 + 1;
+            }
+            std::ptr::copy_nonoverlapping(w.as_ptr(), buf, w.len());
+            *buf.add(w.len()) = 0;
+            w.len() as u32
+        }
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn GetFinalPathNameByHandleA(h: usize, buf: *mut u8, size: u32, flags: u32) -> u32 {
+    match final_path(h, flags) {
+        Ok(s) => {
+            if buf.is_null() || s.len() + 1 > size as usize {
+                return s.len() as u32 + 1;
+            }
+            std::ptr::copy_nonoverlapping(s.as_ptr(), buf, s.len());
+            *buf.add(s.len()) = 0;
+            s.len() as u32
+        }
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetFinalPathNameByHandleW,
+        GetFinalPathNameByHandleA,
         CreateFileA,
         CreateFileW,
         GetFileSize,

@@ -329,3 +329,20 @@ NTSTATUS-Werte) nachgebaut; die Mathematik kommt aus den geprüften RustCrypto-B
 (`p256`, `ecdsa`). Kein Wine-Code. Zufall aus `/dev/urandom`. Neue Algorithmen nur mit Test.
 **Folgen:** Zusätzliche Abhängigkeit (reines Rust, MIT/Apache-2.0). Signaturen sind
 deterministisch nach RFC 6979 – für Prüfer nicht unterscheidbar von zufälligen Nonces.
+
+## D-032 · 2026-12-19 · angenommen · WinGet-Index als Git-Klon ohne Inhalte, Installer per curl
+**Kontext:** D-008 sah vor, WinGet-Manifeste zu lesen, sobald nocta-pe Installer ausführen kann –
+das ist seit NSIS und Inno Setup der Fall. Der offizielle WinGet-Client nutzt eine vorgefertigte
+Index-Datenbank (`source.msix`) vom Microsoft-CDN; deren Format ist nicht dokumentiert und der
+Host in der Entwicklungsumgebung nicht erreichbar, also nicht testbar.
+**Entscheidung:** `nocta-winget` (eigene Kiste) klont `microsoft/winget-pkgs` flach und ohne
+Dateiinhalte (`git clone --bare --depth 1 --filter=blob:none`, wenige Sekunden). Die Dateiliste
+liefert Kennungen und Versionen (die Datei `<Kennung>.yaml` im Versionsordner), Manifeste werden
+einzeln nachgeladen (`git cat-file`). Installer lädt `curl` (nur https), die SHA256 aus dem
+Manifest muss stimmen, sonst wird die Datei verworfen. Ausgeführt wird über `nocta-run` mit den
+stillen Schaltern aus dem Manifest bzw. den Standardschaltern der Installer-Art.
+**Folgen:** Abhängigkeiten `git` und `curl` im Image. Suche nur über Kennungen (Namen stehen in den
+Manifestinhalten). Nur Installer-Arten, die nocta-pe kann (inno, nullsoft, exe mit Silent-Schalter);
+MSI/MSIX/ZIP/Portable werden klar abgelehnt. Das Software-Center (Design-Thread) kann die
+Bibliothek bzw. die Befehlszeile nutzen.
+

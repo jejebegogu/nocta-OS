@@ -263,7 +263,7 @@ const LR_LOADFROMFILE: u32 = 0x10;
 /// Symbole und Zeiger sind (noch) Pseudo-Handles wie bei LoadIcon/LoadCursor: Fenstersymbole
 /// zeichnet der Compositor, eigene Mauszeiger der Programme fehlen (KI-PE-013). Wir prüfen
 /// aber, dass die Ressource wirklich existiert – sonst Fehler wie unter Windows.
-fn image_handle(kind: u32, id: &Id) -> usize {
+pub(crate) fn image_handle(kind: u32, id: &Id) -> usize {
     let tag = match id {
         Id::Num(n) => *n as usize,
         Id::Name(s) => s.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)) & 0xFFFF,
@@ -406,11 +406,136 @@ extern "win64" fn DestroyCursor(h: usize) -> i32 {
     super::icons::destroy(h) as i32
 }
 
+// ---- Aufzählen (EnumResourceTypes/Names/Languages) --------------------------------------------------
+
+/// Einträge eines Verzeichnisses: (Name oder Nummer, Offset-Wert)
+unsafe fn dir_entries(root: usize, dir: usize) -> Vec<(Id, u32)> {
+    let n = rd16(dir + 12) as usize + rd16(dir + 14) as usize;
+    (0..n)
+        .map(|i| {
+            let e = dir + 16 + i * 8;
+            let (name, off) = (rd32(e), rd32(e + 4));
+            let id = if name & 0x8000_0000 != 0 {
+                let p = root + (name & 0x7FFF_FFFF) as usize;
+                let len = rd16(p) as usize;
+                Id::Name(String::from_utf16_lossy(&(0..len).map(|k| rd16(p + 2 + 2 * k)).collect::<Vec<u16>>()))
+            } else {
+                Id::Num(name as u16)
+            };
+            (id, off)
+        })
+        .collect()
+}
+
+/// Unterverzeichnis zu `id` (None, wenn es fehlt)
+unsafe fn subdir(root: usize, dir: usize, id: &Id) -> Option<usize> {
+    let off = lookup(root, dir, Some(id))?;
+    (off & 0x8000_0000 != 0).then(|| root + (off & 0x7FFF_FFFF) as usize)
+}
+
+/// Id als Argument für den Rückruf: Nummer direkt, Name als Zeichenkette (A oder W) in `keep`
+fn id_arg(id: &Id, wide: bool, keep: &mut Vec<Vec<u8>>) -> usize {
+    match id {
+        Id::Num(n) => *n as usize,
+        Id::Name(s) => {
+            let mut b: Vec<u8> = if wide { s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect() } else { s.as_bytes().to_vec() };
+            b.extend_from_slice(if wide { &[0, 0] } else { &[0] });
+            let p = b.as_ptr() as usize;
+            keep.push(b);
+            p
+        }
+    }
+}
+
+/// Gemeinsamer Ablauf; `level`: 0 Typen, 1 Namen (von `typ`), 2 Sprachen (von `typ`/`name`)
+unsafe fn enum_res(module: usize, typ: Option<Id>, name: Option<Id>, f: usize, lp: usize, wide: bool) -> i32 {
+    let base = module_base(module);
+    let not_found = |e: u32| {
+        teb::set_last_error(e);
+        0
+    };
+    let Some((root, _)) = rsrc_dir(base) else { return not_found(1812) }; // ERROR_RESOURCE_DATA_NOT_FOUND
+    let mut keep = Vec::new();
+    let (dir, err) = match (&typ, &name) {
+        (None, _) => (Some(root), 1813),
+        (Some(t), None) => (subdir(root, root, t), 1813),
+        (Some(t), Some(n)) => (subdir(root, root, t).and_then(|d| subdir(root, d, n)), 1814),
+    };
+    let Some(dir) = dir else { return not_found(err) };
+    let list = dir_entries(root, dir);
+    if list.is_empty() {
+        return not_found(if name.is_some() { 1815 } else { err });
+    }
+    let t_arg = typ.as_ref().map_or(0, |t| id_arg(t, wide, &mut keep));
+    let n_arg = name.as_ref().map_or(0, |n| id_arg(n, wide, &mut keep));
+    for (id, _) in list {
+        let a = id_arg(&id, wide, &mut keep);
+        let go = match (&typ, &name) {
+            (None, _) => crate::wow::call_app(f, &[module, a, lp]),
+            (Some(_), None) => crate::wow::call_app(f, &[module, t_arg, a, lp]),
+            (Some(_), Some(_)) => {
+                let lang = if let Id::Num(l) = id { l as usize } else { 0 };
+                crate::wow::call_app(f, &[module, t_arg, n_arg, lang, lp])
+            }
+        };
+        if go as u32 == 0 {
+            break; // Rückruf bricht ab: Windows liefert dann trotzdem TRUE
+        }
+    }
+    1
+}
+unsafe extern "win64" fn EnumResourceTypesW(m: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, None, None, f, lp, true)
+}
+unsafe extern "win64" fn EnumResourceTypesA(m: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, None, None, f, lp, false)
+}
+unsafe extern "win64" fn EnumResourceNamesW(m: usize, t: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, Some(Id::from_w(t)), None, f, lp, true)
+}
+unsafe extern "win64" fn EnumResourceNamesA(m: usize, t: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, Some(Id::from_a(t)), None, f, lp, false)
+}
+unsafe extern "win64" fn EnumResourceLanguagesW(m: usize, t: usize, n: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, Some(Id::from_w(t)), Some(Id::from_w(n)), f, lp, true)
+}
+unsafe extern "win64" fn EnumResourceLanguagesA(m: usize, t: usize, n: usize, f: usize, lp: usize) -> i32 {
+    enum_res(m, Some(Id::from_a(t)), Some(Id::from_a(n)), f, lp, false)
+}
+/// Ex-Fassungen: MUI-Flags und Sprachfilter werden nicht ausgewertet (alle Sprachen der Datei)
+unsafe extern "win64" fn EnumResourceLanguagesExW(m: usize, t: usize, n: usize, f: usize, lp: usize, _fl: u32, _lang: u16) -> i32 {
+    EnumResourceLanguagesW(m, t, n, f, lp)
+}
+unsafe extern "win64" fn EnumResourceNamesExW(m: usize, t: usize, f: usize, lp: usize, _fl: u32, _lang: u16) -> i32 {
+    EnumResourceNamesW(m, t, f, lp)
+}
+unsafe extern "win64" fn EnumResourceTypesExW(m: usize, f: usize, lp: usize, _fl: u32, _lang: u16) -> i32 {
+    EnumResourceTypesW(m, f, lp)
+}
+
 pub fn kernel32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![FindResourceA, FindResourceW, FindResourceExA, FindResourceExW, LoadResource, LockResource, SizeofResource, FreeResource]
+    t![
+        FindResourceA,
+        FindResourceW,
+        FindResourceExA,
+        FindResourceExW,
+        LoadResource,
+        LockResource,
+        SizeofResource,
+        FreeResource,
+        EnumResourceTypesW,
+        EnumResourceTypesA,
+        EnumResourceNamesW,
+        EnumResourceNamesA,
+        EnumResourceLanguagesW,
+        EnumResourceLanguagesA,
+        EnumResourceLanguagesExW,
+        EnumResourceNamesExW,
+        EnumResourceTypesExW,
+    ]
 }
 pub fn user32_exports() -> ExportTable {
     macro_rules! t {

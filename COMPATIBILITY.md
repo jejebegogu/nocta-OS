@@ -53,6 +53,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/sysinfo.c` (mingw, Konsole, shell32) | Windows-/System-/Temp-Ordner, GetVersionExW (10.0.19045), MulDiv-Rundung, ExpandEnvironmentStrings mit unbekannter Variable, GetFullPathName mit `.`/`..` und Dateinamenteil, GetTempFileName legt Datei an, INI schreiben/lesen (Schreibweise egal, Vorgabe ohne Leerzeichen am Ende, Schlüsselliste mit doppeltem NUL), CopyFile mit failIfExists (Fehler 80), MoveFileEx mit/ohne Ersetzen (Fehler 183), SHGetFolderPath (Programme, AppData mit CSIDL_FLAG_CREATE), SHFileOperation (Ordner kopieren, löschen), lstrcmp/lstrcmpi, CommandLineToArgvW, wvsprintfW | ✅ | dito | 2026-12-18 |
 | **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller, CreateShortcut im Startmenü (→ Starter-Eintrag mit Name, Beschreibung, Befehl). Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner, Verknüpfung (Starter-Eintrag verschwindet) und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
 | **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
+| **Inno Setup 6.7.3** über `nocta-winget install JRSoftware.InnoSetup` (32 Bit) | Download aus dem WinGet-Manifest, stille Benutzer-Installation, Compil32 /ASSOC, ISCC kompiliert ein Setup (Ressourcen werden aktualisiert), Setup installiert byte-gleich, Deinstaller entfernt alles | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -426,6 +427,17 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   melden einen Fehler. SystemParametersInfo zusätzlich: SPI_GETMOUSEWHEELROUTING (2, Zeiger),
   SPI_GETFOREGROUNDLOCKTIMEOUT, SPI_GETFOREGROUNDFLASHCOUNT, SPI_GETMOUSECLICKLOCKTIME,
   SPI_GETFONTSMOOTHINGCONTRAST/-ORIENTATION. Nachweis: Test `frames_and_dibits`, Unit-Test.
+- **Ressourcen ändern (kernel32):** BeginUpdateResourceA/W, UpdateResourceA/W (Hinzufügen,
+  Ersetzen, Löschen; Namen und Nummern), EndUpdateResourceA/W (Baum neu geschrieben, letzter
+  Abschnitt ersetzt bzw. neuer angehängt, Overlay bleibt, PE-Prüfsumme neu);
+  EnumResourceTypes/Names/LanguagesA/W (+ Ex-Fassungen ohne MUI-Filter). Nachweis: Test
+  `update_resources_fls_paths` (geänderte Kopie startet), Unit-Test; ISCC 6.7.3 baut damit Setups.
+- **Fiber-lokaler Speicher:** FlsAlloc, FlsFree, FlsGetValue, FlsGetValue2, FlsSetValue
+  (Rückrufe beim Thread-Ende und bei FlsFree), IsThreadAFiber. Nachweis: dito.
+- **Pfade:** GetFinalPathNameByHandleA/W (VOLUME_NAME_DOS/NONE), GetSystemWow64DirectoryA/W,
+  SHPathPrepareForWriteA/W (SHPPFW_DIRCREATE, SHPPFW_IGNOREFILENAME), SHGetStockIconInfo
+  (Programm, Hilfe, Schild, Warnung, Info, Fehler wie LoadIcon), SHGetImageList → E_NOTIMPL.
+  Nachweis: dito.
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
@@ -439,5 +451,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | kernel32!Beep | Testprogramm (absichtlich) | niedrig |
 
 ## WinGet
-Recherche abgeschlossen (D-008): Manifeste aus `microsoft/winget-pkgs` sind nutzbar, sobald
-`nocta-pe` Installer ausführen kann. Noch keine Integration.
+`nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
+`search <Begriff>` (Kennungen), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
+`install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
+Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `exe` mit
+Silent-Schalter. Grenzen: KI-WG-001. Nachweis: 6 Tests in `crates/nocta-winget/tests/winget.rs`
+(echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
+Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
+von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten
+ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses installiert
+(Dateien byte-gleich) und wieder deinstalliert.
