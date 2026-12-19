@@ -919,6 +919,33 @@ fn win32_window_paints_and_reacts() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(7));
 }
 
+/// Einfügemarke: wird über das Bild gelegt (invertiert) und verschwindet mit HideCaret
+#[test]
+fn caret_is_drawn_and_hidden() {
+    let Some(exe) = build("caret", "caret", &["-mwindows"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let (_prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "bereit");
+    assert!(seen.iter().any(|l| l == "api=ok"), "{seen:?}");
+    let win = find_window(&c, "Nocta Caret Test");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    // Marke 4×20 bei (50, 40): Weiß invertiert = Schwarz; daneben Weiß
+    assert_eq!(pixel(&c, x + 52, y + 50), [0, 0, 0]);
+    assert_eq!(pixel(&c, x + 60, y + 50), [255, 255, 255]);
+    for (ch, line, want) in [(35, "versteckt", [255, 255, 255]), (31, "gezeigt", [0, 0, 0])] {
+        // evdev 35 = H, 31 = S
+        ipc(&c, serde_json::json!({"cmd": "key", "code": ch, "state": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": ch, "state": "release"}));
+        wait_line(&rx, &mut seen, line);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(pixel(&c, x + 52, y + 50), want, "nach {line}");
+    }
+}
+
 /// Startet eine GUI-EXE im Compositor; Ausgabezeilen kommen über den Empfänger.
 fn spawn_gui(c: &Compositor, exe: &Path) -> (GuiProg, std::sync::mpsc::Receiver<String>) {
     use std::io::BufRead;

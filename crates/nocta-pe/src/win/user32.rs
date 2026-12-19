@@ -11,6 +11,7 @@
 //! aus CreateWindow die Außengröße; der Client-Bereich ist um die Windows-Standardmaße
 //! (AdjustWindowRect) kleiner – so bleibt die Rechnung der Programme stimmig.
 
+mod caret;
 mod commctl;
 mod controls;
 mod dialogs;
@@ -1449,6 +1450,7 @@ fn present(u: &mut Ui, top: usize) {
         o
     };
     compose_children(u, top, 0, 0, &mut out, cw, ch);
+    caret::overlay(u, top, &mut out, cw, ch);
     let w = u.wnds.get(&top).unwrap();
     if vs > 0 || hs > 0 {
         scroll::blit_bars(w, &mut out, cw, ch, 0, 0);
@@ -2630,6 +2632,7 @@ pub fn exports() -> ExportTable {
     v.extend(menus::exports());
     v.extend(scroll::exports());
     v.extend(wndmisc::exports());
+    v.extend(caret::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),

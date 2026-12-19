@@ -402,6 +402,10 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Grenzen: KI-PE-018. Nachweis: Test `frames_and_dibits` (64 und 32 Bit), Unit-Test.
 - **GetDIBits/SetDIBits (gdi32):** Kopfabfrage (bits = NULL / biBitCount = 0), alle
   unkomprimierten Formate, Zeilenbereiche, beide Zeilenrichtungen; 32 Bit behält Alpha.
+- **Einfügemarke (user32):** CreateCaret (voll, grau, Bitmap), DestroyCaret, ShowCaret/HideCaret
+  (Zähler), SetCaretPos, GetCaretPos, Get/SetCaretBlinkTime; eine Marke je Thread, beim Anzeigen
+  invertiert über das Fensterbild gelegt. Grenzen: KI-PE-018. Nachweis: Test
+  `caret_is_drawn_and_hidden` im Compositor (64 und 32 Bit, Pixel geprüft).
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`

@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: Einfügemarke (Caret-API). Nachweis: Test `caret_is_drawn_and_hidden` im
+  Headless-Compositor, Pixel vor/nach HideCaret/ShowCaret geprüft (64 und 32 Bit).
 - nocta-pe: DrawEdge, DrawFrameControl, DrawFocusRect, InvertRect, GetDIBits, SetDIBits.
   Nachweis: Test `frames_and_dibits` (64 und 32 Bit) und Unit-Test grün.
 - nocta-pe: shlwapi.dll mit 38 Pfad- und Textfunktionen (A/W), Verhalten nach Microsoft-Doku.
