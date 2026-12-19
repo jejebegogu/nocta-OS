@@ -25,7 +25,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
   Found“ (Screenshot). Kindfenster werden jetzt an der Clientfläche ihres Elternfensters
   abgeschnitten (vorher ragten sie z. B. über die Symbolleiste). Mit
   WM_WINDOWPOSCHANGING/-CHANGED stimmt auch die Aufteilung der MFC-Andockfenster
-  (Ortsleiste links, Unterschiedsbereich unten über die volle Breite).
+  (Ortsleiste links, Unterschiedsbereich unten über die volle Breite). Bedienung per Tastatur
+  nachgewiesen: Alt+↓ (nächster Unterschied), Alt+→ (links nach rechts übernehmen), Strg+S –
+  `rechts.txt` enthält danach die übernommene Zeile, Statuszeile „1 Difference Found“.
 - WinMerge 2.16 (64-Bit-MFC mit eigenen DLLs: WinIMergeLib, WinWebDiffLib, 7z, Plugins)
   startet in der Wegwerf-Umgebung bis zum Hauptfenster mit Titelzeile, Menüleiste und
   Symbolleiste (Screenshot); Vergleiche noch nicht versucht. Dazu: eigene

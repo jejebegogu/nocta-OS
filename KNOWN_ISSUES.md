@@ -51,7 +51,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   kann die Explorer-Erweiterung nicht registrieren (kein regsvr32, kein Explorer), der Rest
   installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge startet
   mit Menüleiste und Symbolleiste und vergleicht zwei Textdateien (Unterschiede markiert);
-  Bedienung (Unterschiede auswählen, übernehmen, speichern) ist noch nicht durchprobiert.
+  Unterschiede auswählen, übernehmen und speichern geht (Tastatur); Ordnervergleich, Plugins
+  mit Skripten (Typbibliotheken) und Bilder-/Webvergleich sind nicht durchprobiert.
   WM_NCCALCSIZE wird nicht gesendet: eigene Nicht-Client-Bereiche (z. B. Griffleisten von
   Andockfenstern) gibt es nicht.
 - **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
