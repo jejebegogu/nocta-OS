@@ -130,6 +130,12 @@ unsafe extern "win64" fn SystemParametersInfoW(action: u32, uparam: u32, pv: *mu
         0x2006 => put_u32(1),              // SPI_GETCARETWIDTH
         0x200E | 0x2010 => put_u32(1),     // SPI_GETFOCUSBORDERWIDTH/HEIGHT
         0x2016 => put_u32(5000),           // SPI_GETMESSAGEDURATION
+        0x201C => put_u32(2),              // SPI_GETMOUSEWHEELROUTING: an das Fenster unter dem Zeiger
+        0x2000 => put_u32(200_000),        // SPI_GETFOREGROUNDLOCKTIMEOUT
+        0x2004 => put_u32(3),              // SPI_GETFOREGROUNDFLASHCOUNT
+        0x2008 => put_u32(1200),           // SPI_GETMOUSECLICKLOCKTIME
+        0x200C => put_u32(1400),           // SPI_GETFONTSMOOTHINGCONTRAST
+        0x2012 => put_u32(1),              // SPI_GETFONTSMOOTHINGORIENTATION: RGB
         0x0010 => put_bool(false),         // SPI_GETSCREENSAVEACTIVE
         0x000E => put_u32(900),            // SPI_GETSCREENSAVETIMEOUT
         0x005B => put_bool(false),         // SPI_GETSNAPTODEFBUTTON

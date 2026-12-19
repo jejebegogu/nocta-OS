@@ -420,6 +420,12 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   CDERR_INITIALIZATION. CommDlgExtendedError, GetFileTitleA/W. Grenzen: KI-PE-018. Nachweis:
   Tests `file_dialog_in_compositor` (Tastatur: Ordner wechseln, Namen tippen, Escape) und
   `file_dialog_headless` (64 und 32 Bit).
+- **System-Bitmaps (OBM_*):** LoadBitmap/LoadImage mit hInstance = NULL für OBM_CLOSE, OBM_REDUCE,
+  OBM_ZOOM, OBM_RESTORE (auch …D), Pfeile OBM_UP/DN/RG/LFARROW (auch …D, …I), OBM_COMBO,
+  OBM_SIZE/OBM_BTSIZE, OBM_MNARROW, OBM_CHECK; gezeichnet wie DrawFrameControl. Andere OBM_*
+  melden einen Fehler. SystemParametersInfo zusätzlich: SPI_GETMOUSEWHEELROUTING (2, Zeiger),
+  SPI_GETFOREGROUNDLOCKTIMEOUT, SPI_GETFOREGROUNDFLASHCOUNT, SPI_GETMOUSECLICKLOCKTIME,
+  SPI_GETFONTSMOOTHINGCONTRAST/-ORIENTATION. Nachweis: Test `frames_and_dibits`, Unit-Test.
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`

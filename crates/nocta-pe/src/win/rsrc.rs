@@ -329,10 +329,15 @@ unsafe fn load_image_sized(inst: usize, name: Id, path: Option<String>, kind: u3
         // Systemressourcen (OIC_*, OCR_*, OBM_*)
         return match kind {
             IMAGE_ICON | IMAGE_CURSOR => image_handle(kind, &name),
-            _ => {
-                eprintln!("nocta-pe: LoadImage: System-Bitmaps (OBM_*) gibt es noch nicht");
-                0
-            }
+            IMAGE_BITMAP => match name {
+                Id::Num(n) => super::gdi32::system_bitmap(n).unwrap_or_else(|| {
+                    eprintln!("nocta-pe: System-Bitmap {n} (OBM_*) wird noch nicht unterstützt");
+                    crate::teb::set_last_error(1814);
+                    0
+                }),
+                Id::Name(_) => 0,
+            },
+            _ => 0,
         };
     }
     let typ = match kind {

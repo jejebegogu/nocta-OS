@@ -386,6 +386,43 @@ unsafe extern "win64" fn InvertRect(hdc: usize, rc: *const Rect) -> i32 {
     .is_some() as i32
 }
 
+/// System-Bitmaps OBM_* (LoadBitmap mit hInstance = NULL), gezeichnet wie DrawFrameControl.
+/// None für unbekannte bzw. nicht unterstützte Kennungen.
+pub(crate) fn system_bitmap(id: u16) -> Option<usize> {
+    // (Art, Zustand, Breite, Höhe); Zustand: DFCS_PUSHED (…D) bzw. DFCS_INACTIVE (…I)
+    let (kind, state, w, h) = match id {
+        32754 => (DFC_CAPTION, 0, 16, 14),               // OBM_CLOSE
+        32749 => (DFC_CAPTION, 1, 16, 14),               // OBM_REDUCE
+        32748 => (DFC_CAPTION, 2, 16, 14),               // OBM_ZOOM
+        32747 => (DFC_CAPTION, 3, 16, 14),               // OBM_RESTORE
+        32746 => (DFC_CAPTION, 1 | DFCS_PUSHED, 16, 14), // OBM_REDUCED
+        32745 => (DFC_CAPTION, 2 | DFCS_PUSHED, 16, 14), // OBM_ZOOMD
+        32744 => (DFC_CAPTION, 3 | DFCS_PUSHED, 16, 14), // OBM_RESTORED
+        32753 => (DFC_SCROLL, 0, 16, 16),                // OBM_UPARROW
+        32752 => (DFC_SCROLL, 1, 16, 16),                // OBM_DNARROW
+        32751 => (DFC_SCROLL, 3, 16, 16),                // OBM_RGARROW
+        32750 => (DFC_SCROLL, 2, 16, 16),                // OBM_LFARROW
+        32743 => (DFC_SCROLL, DFCS_PUSHED, 16, 16),      // OBM_UPARROWD
+        32742 => (DFC_SCROLL, 1 | DFCS_PUSHED, 16, 16),
+        32741 => (DFC_SCROLL, 3 | DFCS_PUSHED, 16, 16),
+        32740 => (DFC_SCROLL, 2 | DFCS_PUSHED, 16, 16),
+        32737 => (DFC_SCROLL, DFCS_INACTIVE, 16, 16), // OBM_UPARROWI
+        32736 => (DFC_SCROLL, 1 | DFCS_INACTIVE, 16, 16),
+        32735 => (DFC_SCROLL, 3 | DFCS_INACTIVE, 16, 16),
+        32734 => (DFC_SCROLL, 2 | DFCS_INACTIVE, 16, 16),
+        32738 => (DFC_SCROLL, 5, 16, 16),         // OBM_COMBO
+        32766 | 32761 => (DFC_SCROLL, 8, 16, 16), // OBM_SIZE, OBM_BTSIZE
+        32739 => (DFC_MENU, 0, 16, 16),           // OBM_MNARROW
+        32760 => (DFC_MENU, 1, 16, 16),           // OBM_CHECK
+        _ => return None,
+    };
+    let mut px = vec![sys_color(C_BTNFACE); (w * h) as usize];
+    let mut c = Canvas::new(&mut px, w, h, false);
+    frame_control(&mut c, Rect { l: 0, t: 0, r: w, b: h }, kind, state)?;
+    // Bitmaps speichern 0xAARRGGBB, deckend
+    Some(api::bitmap_from_pixels(w, h, px.into_iter().map(|p| p | 0xFF00_0000).collect()))
+}
+
 pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -414,5 +451,13 @@ mod tests {
         c.rop2 = 6;
         c.fill(0, 0, 1, 1, 0);
         assert_eq!(c.get(0, 0), Some(sys_color(C_LIGHT) ^ 0xFFFFFF));
+    }
+    #[test]
+    fn system_bitmaps() {
+        let b = system_bitmap(32754).expect("OBM_CLOSE");
+        let (w, h, px) = api::bitmap_pixels(b).unwrap();
+        assert_eq!((w, h), (16, 14));
+        assert!(px.iter().any(|p| p & 0xFFFFFF == sys_color(C_BTNTEXT)));
+        assert!(system_bitmap(32759).is_none()); // OBM_CHECKBOXES
     }
 }

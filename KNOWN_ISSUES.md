@@ -63,7 +63,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   zeigt MessageBox nichts, schreibt Titel und Text auf stderr und gibt 0 zurück
   (ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION); Programme, die eine Antwort brauchen, sehen das
   als Fehler. shlwapi: nur die in COMPATIBILITY.md genannten Pfad- und Textfunktionen,
-  SHAutoComplete gibt E_NOTIMPL, DrawEdge ohne BF_DIAGONAL (meldet Fehler), DrawFrameControl-Symbole sind
+  SHAutoComplete gibt E_NOTIMPL, OBM_CHECKBOXES, OBM_BTNCORNERS und die OBM_OLD_* fehlen. DrawEdge ohne BF_DIAGONAL (meldet Fehler), DrawFrameControl-Symbole sind
   eigene Pixelmuster, nicht die Windows-Glyphen; GetDIBits nach 1/4/8 Bit schreibt eine
   Graustufen-Farbtabelle, DIB_PAL_COLORS fehlt. Datei-Dialoge: keine Mehrfachauswahl (eine Datei, gemeldet), Hook-Prozeduren und
   eigene Vorlagen (OFN_ENABLEHOOK/OFN_ENABLETEMPLATE) werden nicht aufgerufen (gemeldet), kein

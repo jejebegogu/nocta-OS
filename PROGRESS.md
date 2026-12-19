@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: System-Bitmaps OBM_* und weitere SystemParametersInfo-Abfragen (u. a. 0x201C).
+  Nachweis: Test `frames_and_dibits` (64 und 32 Bit), Unit-Test.
 - nocta-pe: COMBOBOX mit WS_VSCROLL zeigte neben dem Feld eine überflüssige Bildlaufleiste;
   der Stil gilt jetzt nur der aufgeklappten Liste (Bildschirmfoto geprüft, Suiten grün).
 - nocta-pe: Datei-öffnen/speichern-Dialoge (comdlg32). Nachweis: Test im Headless-Compositor

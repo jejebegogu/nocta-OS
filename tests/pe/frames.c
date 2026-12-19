@@ -1,4 +1,5 @@
 /* 3D-Ränder, Standardsymbole, Fokusrahmen und DIB-Kopien (user32/gdi32). */
+#define OEMRESOURCE
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,6 +66,13 @@ int main(void) {
     PRUEFE(SetDIBits(dc, bmp, 0, 30, px, &bi, DIB_RGB_COLORS) == 30);
     PRUEFE(GetPixel(dc, 1, 29) == RGB(50, 100, 200));
     printf("dibits=%s\n", fehler ? "FEHLER" : "ok");
+    HBITMAP obm = LoadBitmapW(NULL, MAKEINTRESOURCEW(OBM_CLOSE));
+    BITMAP bm;
+    PRUEFE(obm && GetObjectW(obm, sizeof bm, &bm) && bm.bmWidth == 16 && bm.bmHeight == 14);
+    PRUEFE(LoadBitmapW(NULL, MAKEINTRESOURCEW(OBM_DNARROW)) != NULL);
+    UINT routing = 99;
+    PRUEFE(SystemParametersInfoW(0x201C, 0, &routing, 0) && routing == 2); /* SPI_GETMOUSEWHEELROUTING */
+    printf("systembitmaps=%s\n", fehler ? "FEHLER" : "ok");
     printf("fertig\n");
     DeleteDC(dc);
     DeleteObject(bmp);

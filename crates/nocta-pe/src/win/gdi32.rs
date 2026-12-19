@@ -8,6 +8,7 @@
 
 mod dib;
 mod frames;
+pub(crate) use frames::system_bitmap;
 mod region;
 mod shapes;
 

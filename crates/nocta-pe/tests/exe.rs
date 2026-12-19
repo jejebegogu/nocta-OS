@@ -392,7 +392,7 @@ fn frames_and_dibits() {
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
-    for want in ["rand=ok\n", "symbole=ok\n", "fokus=ok\n", "dibits=ok\n", "fertig\n"] {
+    for want in ["rand=ok\n", "symbole=ok\n", "fokus=ok\n", "dibits=ok\n", "systembitmaps=ok\n", "fertig\n"] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
