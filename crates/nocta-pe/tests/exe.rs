@@ -1955,6 +1955,7 @@ fn notepadpp_parts() {
         "shlwapi=ok\n",
         "steuerelemente=ok\n",
         "werkzeugleiste=ok\n",
+        "fensterlage=ok\n",
         "zeichnen=ok\n",
         "suchdialog=ok\n",
         "fertig\n",

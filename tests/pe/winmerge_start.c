@@ -55,6 +55,24 @@ static LRESULT CALLBACK rahmen_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefFrameProcW(h, g_client, m, w, l);
 }
 
+/* WM_WINDOWPOSCHANGING/-CHANGED: Breite auf höchstens 100 begrenzen, WM_SIZE zählen; im Modus
+ * „schlucken“ wird WM_WINDOWPOSCHANGED nicht an DefWindowProc weitergegeben (dann kein WM_SIZE) */
+static int pos_changing = 0, pos_changed = 0, pos_size = 0, pos_schlucken = 0, pos_breite = 0;
+static LRESULT CALLBACK pos_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_WINDOWPOSCHANGING) {
+        WINDOWPOS *p = (WINDOWPOS *)l;
+        pos_changing++;
+        if (!(p->flags & SWP_NOSIZE) && p->cx > 100) p->cx = 100;
+    } else if (m == WM_WINDOWPOSCHANGED) {
+        pos_changed++;
+        if (pos_schlucken) return 0;
+    } else if (m == WM_SIZE) {
+        pos_size++;
+        pos_breite = LOWORD(l);
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
 /* Erster Pixel (BGRA) einer GDI+-Bitmap */
 static DWORD pixel(void *bmp, int x, int y) {
     GpRect r = {x, y, 1, 1};
@@ -132,6 +150,22 @@ int main(void) {
     PRUEFE(TranslateMDISysAccel(g_client, NULL) == FALSE);
     DestroyWindow(frame);
     printf("mdi=ok\n");
+
+    /* SetWindowPos: CHANGING darf ändern, CHANGED → WM_SIZE über DefWindowProc */
+    wc.lpfnWndProc = pos_proc; wc.lpszClassName = L"PosTest";
+    PRUEFE(RegisterClassW(&wc));
+    HWND pf = CreateWindowExW(0, L"MdiRahmen", L"p", WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, NULL, NULL, hi, NULL);
+    HWND pw = CreateWindowExW(0, L"PosTest", NULL, WS_CHILD, 0, 0, 50, 50, pf, NULL, hi, NULL);
+    pos_changing = pos_changed = pos_size = 0;
+    PRUEFE(SetWindowPos(pw, NULL, 5, 6, 300, 40, SWP_NOZORDER));
+    GetClientRect(pw, &r);
+    PRUEFE(pos_changing == 1 && pos_changed == 1 && pos_size == 1 && pos_breite == 100 && r.right == 100 && r.bottom == 40);
+    PRUEFE(SetWindowPos(pw, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) && pos_size == 1);
+    pos_schlucken = 1;
+    PRUEFE(MoveWindow(pw, 0, 0, 80, 20, TRUE) && pos_changed == 3 && pos_size == 1);
+    pos_schlucken = 0;
+    DestroyWindow(pf);
+    printf("fensterlage=ok\n");
 
     /* Werkzeugleiste als Menüleiste (WinMerge/MFC): Text über Zeiger, TB_GETBUTTON liefert einen
      * Zeiger auf die eigene Kopie, Wiedereinfügen über die A-Fassung behält den Text */

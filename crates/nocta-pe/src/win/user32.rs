@@ -1045,6 +1045,13 @@ fn destroy(hwnd: usize) -> bool {
 
 fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
     match msg {
+        WM_WINDOWPOSCHANGED if lp != 0 => {
+            let ps = crate::wow::ptr_size();
+            // SAFETY: lp zeigt laut Vertrag auf eine WINDOWPOS (flags nach hwnd, after und 4 int)
+            let flags = unsafe { ((lp as usize + 2 * ps + 16) as *const u32).read_unaligned() };
+            windowpos_changed(hwnd, flags);
+            0
+        }
         WM_NCCREATE => {
             // Titel steht schon im Fenster
             1
@@ -2189,57 +2196,125 @@ unsafe extern "win64" fn AdjustWindowRectEx(r: *mut Rect, style: u32, menu: i32,
 }
 
 extern "win64" fn MoveWindow(hwnd: usize, x: i32, y: i32, w: i32, h: i32, repaint: i32) -> i32 {
+    const SWP_NOZORDER: u32 = 4;
+    const SWP_NOACTIVATE: u32 = 0x10;
+    const SWP_NOREDRAW: u32 = 8;
+    set_window_pos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | if repaint == 0 { SWP_NOREDRAW } else { 0 })
+}
+
+const WM_WINDOWPOSCHANGING: u32 = 0x0046;
+const WM_WINDOWPOSCHANGED: u32 = 0x0047;
+const SWP_NOSIZE: u32 = 1;
+const SWP_NOMOVE: u32 = 2;
+const SWP_NOZORDER: u32 = 4;
+const SWP_NOREDRAW: u32 = 8;
+const SWP_SHOWWINDOW: u32 = 0x40;
+const SWP_HIDEWINDOW: u32 = 0x80;
+const SWP_NOSENDCHANGING: u32 = 0x400;
+const SWP_NOCLIENTSIZE: u32 = 0x800;
+const SWP_NOCLIENTMOVE: u32 = 0x1000;
+
+/// WINDOWPOS im Speicherlayout des Programms (unter 2 GiB für 32 Bit): Zeiger, Feld-Versätze
+struct WinPos(*mut u8);
+impl WinPos {
+    fn new(hwnd: usize, after: usize, r: (i32, i32, i32, i32), flags: u32) -> Option<WinPos> {
+        // SAFETY: 40 Byte vom Heap des Programms, danach nur über die Versätze unten beschrieben
+        let p = unsafe { super::heap::malloc(40) };
+        if p.is_null() {
+            return None;
+        }
+        let w = WinPos(p);
+        w.set(hwnd, after, r, flags);
+        Some(w)
+    }
+    fn off(&self) -> (usize, usize) {
+        let ps = crate::wow::ptr_size();
+        (2 * ps, 2 * ps + 16) // x, y, cx, cy ab 2*ps; flags danach
+    }
+    fn set(&self, hwnd: usize, after: usize, r: (i32, i32, i32, i32), flags: u32) {
+        let ps = crate::wow::ptr_size();
+        let (o, of) = self.off();
+        // SAFETY: Puffer aus new() (40 Byte)
+        unsafe {
+            crate::wow::put_ptr(self.0, hwnd);
+            crate::wow::put_ptr(self.0.add(ps), after);
+            for (i, v) in [r.0, r.1, r.2, r.3].into_iter().enumerate() {
+                (self.0.add(o + 4 * i) as *mut i32).write_unaligned(v);
+            }
+            (self.0.add(of) as *mut u32).write_unaligned(flags);
+        }
+    }
+    fn get(&self) -> ((i32, i32, i32, i32), u32, usize) {
+        let ps = crate::wow::ptr_size();
+        let (o, of) = self.off();
+        // SAFETY: Puffer aus new()
+        unsafe {
+            let v = |i: usize| (self.0.add(o + 4 * i) as *const i32).read_unaligned();
+            ((v(0), v(1), v(2), v(3)), (self.0.add(of) as *const u32).read_unaligned(), crate::wow::get_ptr(self.0.add(ps)))
+        }
+    }
+}
+impl Drop for WinPos {
+    fn drop(&mut self) {
+        // SAFETY: aus heap::malloc
+        unsafe { super::heap::free(self.0) };
+    }
+}
+
+/// Gemeinsamer Kern von SetWindowPos/MoveWindow/EndDeferWindowPos wie unter Windows:
+/// WM_WINDOWPOSCHANGING (das Programm darf Lage, Größe und Flags ändern), anwenden,
+/// WM_WINDOWPOSCHANGED; DefWindowProc macht daraus WM_SIZE/WM_MOVE.
+fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
     if std::env::var_os("NOCTA_PE_TRACE").is_some_and(|v| v == "2") {
         let c = ui(|u| {
             u.wnds.get(&hwnd).map(|w| u.classes.iter().find(|c| c.atom == w.class_atom).map(|c| c.name.clone()).unwrap_or_default())
         });
-        eprintln!("nocta-pe: MoveWindow({hwnd:#x} {}) → {x},{y} {w}×{h}", c.unwrap_or_default());
+        eprintln!("nocta-pe: SetWindowPos({hwnd:#x} {}) → {x},{y} {w}×{h} Flags {flags:#x}", c.unwrap_or_default());
     }
-    let r = ui(|u| {
-        let wnd = u.wnds.get_mut(&hwnd)?;
-        let (l, t, rr, b) = nc_size(wnd.style);
-        let (cw, ch) = ((w - l - rr).max(0), (h - t - b).max(0));
-        wnd.x = x;
-        wnd.y = y;
-        let resized = cw != wnd.cw || ch != wnd.ch;
-        if resized {
-            wnd.cw = cw;
-            wnd.ch = ch;
-            wnd.buf = vec![0xFFFFFF; (cw * ch) as usize];
-        }
-        if repaint != 0 || resized {
-            wnd.invalid = Some((0, 0, cw, ch));
-            wnd.erase = true;
-        }
-        Some((resized, cw, ch))
-    });
-    match r {
-        Some((resized, cw, ch)) => {
-            if resized {
-                send(hwnd, WM_SIZE, 0, mk_lparam(cw, ch));
-            }
-            send(hwnd, WM_MOVE, 0, mk_lparam(x, y));
-            1
-        }
-        None => 0,
-    }
-}
-extern "win64" fn SetWindowPos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
-    const SWP_NOSIZE: u32 = 1;
-    const SWP_NOMOVE: u32 = 2;
-    const SWP_SHOWWINDOW: u32 = 0x40;
-    const SWP_HIDEWINDOW: u32 = 0x80;
     let cur = ui(|u| {
         u.wnds.get(&hwnd).map(|wn| {
             let (l, t, r, b) = nc_size(wn.style);
             (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
         })
     });
-    let Some((cx, cy, cw, ch)) = cur else { return 0 };
+    let Some((cx, cy, cw, ch)) = cur else {
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return 0;
+    };
     let (nx, ny) = if flags & SWP_NOMOVE != 0 { (cx, cy) } else { (x, y) };
-    let (nw, nh) = if flags & SWP_NOSIZE != 0 { (cw, ch) } else { (w, h) };
-    MoveWindow(hwnd, nx, ny, nw, nh, 1);
-    const SWP_NOZORDER: u32 = 4;
+    let (nw, nh) = if flags & SWP_NOSIZE != 0 { (cw, ch) } else { (w.max(0), h.max(0)) };
+    let wp = WinPos::new(hwnd, after, (nx, ny, nw, nh), flags);
+    let ((nx, ny, nw, nh), flags, after) = match &wp {
+        Some(p) if flags & SWP_NOSENDCHANGING == 0 => {
+            send(hwnd, WM_WINDOWPOSCHANGING, 0, p.0 as isize);
+            let (r, f, a) = p.get();
+            // Was das Programm nicht ändern soll, bleibt
+            let (rx, ry) = if f & SWP_NOMOVE != 0 { (cx, cy) } else { (r.0, r.1) };
+            let (rw, rh) = if f & SWP_NOSIZE != 0 { (cw, ch) } else { (r.2.max(0), r.3.max(0)) };
+            ((rx, ry, rw, rh), f, a)
+        }
+        _ => ((nx, ny, nw, nh), flags, after),
+    };
+    let r = ui(|u| {
+        let wnd = u.wnds.get_mut(&hwnd)?;
+        let (l, t, rr, b) = nc_size(wnd.style);
+        let (ncw, nch) = ((nw - l - rr).max(0), (nh - t - b).max(0));
+        let moved = nx != wnd.x || ny != wnd.y;
+        wnd.x = nx;
+        wnd.y = ny;
+        let resized = ncw != wnd.cw || nch != wnd.ch;
+        if resized {
+            wnd.cw = ncw;
+            wnd.ch = nch;
+            wnd.buf = vec![0xFFFFFF; (ncw * nch) as usize];
+        }
+        if flags & SWP_NOREDRAW == 0 || resized {
+            wnd.invalid = Some((0, 0, ncw, nch));
+            wnd.erase = true;
+        }
+        Some((moved, resized))
+    });
+    let Some((moved, resized)) = r else { return 0 };
     if flags & SWP_NOZORDER == 0 {
         ui(|u| set_z(u, hwnd, after));
         flush_window(hwnd);
@@ -2250,7 +2325,30 @@ extern "win64" fn SetWindowPos(hwnd: usize, after: usize, x: i32, y: i32, w: i32
     if flags & SWP_HIDEWINDOW != 0 {
         show(hwnd, false);
     }
+    let done = flags | if resized { 0 } else { SWP_NOCLIENTSIZE } | if moved { 0 } else { SWP_NOCLIENTMOVE };
+    match &wp {
+        Some(p) => {
+            p.set(hwnd, after, (nx, ny, nw, nh), done);
+            send(hwnd, WM_WINDOWPOSCHANGED, 0, p.0 as isize);
+        }
+        None => windowpos_changed(hwnd, done),
+    }
     1
+}
+
+/// DefWindowProc(WM_WINDOWPOSCHANGED): WM_SIZE und WM_MOVE mit Clientgröße bzw. -ursprung
+fn windowpos_changed(hwnd: usize, flags: u32) {
+    let Some((cw, ch, x, y)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.cw, w.ch, w.x, w.y))) else { return };
+    if flags & SWP_NOCLIENTSIZE == 0 {
+        send(hwnd, WM_SIZE, 0, mk_lparam(cw, ch));
+    }
+    if flags & SWP_NOCLIENTMOVE == 0 {
+        send(hwnd, WM_MOVE, 0, mk_lparam(x, y));
+    }
+}
+
+extern "win64" fn SetWindowPos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
+    set_window_pos(hwnd, after, x, y, w, h, flags)
 }
 
 unsafe extern "win64" fn SetWindowTextA(hwnd: usize, t: *const u8) -> i32 {
