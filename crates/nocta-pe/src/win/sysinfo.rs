@@ -625,7 +625,7 @@ const MOVEFILE_REPLACE_EXISTING: u32 = 1;
 const MOVEFILE_COPY_ALLOWED: u32 = 2;
 const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 4;
 
-fn move_file_ex(from: Option<String>, to: Option<String>, flags: u32) -> Bool {
+pub(crate) fn move_file_ex(from: Option<String>, to: Option<String>, flags: u32) -> Bool {
     if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
         return queue_pending(from, to);
     }

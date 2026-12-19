@@ -768,6 +768,18 @@ extern "win64" fn GetACP() -> u32 {
 extern "win64" fn GetOEMCP() -> u32 {
     CP_UTF8
 }
+/// ANSI- und OEM-Codepage sind beide UTF-8 (GetACP/GetOEMCP): Umschalten ändert nichts an der
+/// Umsetzung, der Zustand wird nur für AreFileApisANSI gemerkt
+static FILE_APIS_OEM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+extern "win64" fn SetFileApisToOEM() {
+    FILE_APIS_OEM.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+extern "win64" fn SetFileApisToANSI() {
+    FILE_APIS_OEM.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+extern "win64" fn AreFileApisANSI() -> Bool {
+    (!FILE_APIS_OEM.load(std::sync::atomic::Ordering::Relaxed)) as Bool
+}
 extern "win64" fn IsDBCSLeadByteEx(_cp: u32, _b: u8) -> Bool {
     // UTF-8 ist keine DBCS-Codepage.
     FALSE
@@ -860,7 +872,7 @@ unsafe extern "win64" fn GetSystemTimeAsFileTime(out: *mut u64) {
     let mut ts: libc::timespec = std::mem::zeroed();
     libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts);
     const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
-    *out = EPOCH_DIFF + ts.tv_sec as u64 * 10_000_000 + ts.tv_nsec as u64 / 100;
+    out.write_unaligned(EPOCH_DIFF + ts.tv_sec as u64 * 10_000_000 + ts.tv_nsec as u64 / 100);
 }
 
 pub fn exports() -> ExportTable {
@@ -871,6 +883,9 @@ pub fn exports() -> ExportTable {
         ExitProcess,
         GetCurrentProcessId,
         GetCurrentThreadId,
+        SetFileApisToOEM,
+        SetFileApisToANSI,
+        AreFileApisANSI,
         GetCurrentProcess,
         GetCurrentThread,
         GetCommandLineA,

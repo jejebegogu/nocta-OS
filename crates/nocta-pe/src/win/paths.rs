@@ -29,6 +29,11 @@ fn drive_root(letter: char) -> Option<PathBuf> {
     }
 }
 
+/// Vorhandene Laufwerksbuchstaben: C, Z und jedes X mit gesetztem `NOCTA_PE_DRIVE_X`
+pub fn drive_letters() -> Vec<char> {
+    ('A'..='Z').filter(|l| matches!(l, 'C' | 'Z') || std::env::var_os(format!("NOCTA_PE_DRIVE_{l}")).is_some()).collect()
+}
+
 /// Fehler bei der Übersetzung: unbekanntes Laufwerk.
 #[derive(Debug, PartialEq, Eq)]
 pub struct UnknownDrive(pub char);

@@ -54,6 +54,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **NSIS 3.09** (`tests/pe/nsis/test.nsi`, makensis, amd64-unicode) | Echter NSIS-Installer still (`SilentInstall`): Datei nach `C:\Program Files\NoctaTest`, CopyFiles in Unterordner, WriteINIStr, WriteRegStr HKCU, WriteUninstaller, CreateShortcut im Startmenü (→ Starter-Eintrag mit Name, Beschreibung, Befehl). Danach das erzeugte `uninstall.exe`: kopiert sich nach %TEMP%, startet die Kopie (CreateProcess), entfernt Dateien, Ordner, Verknüpfung (Starter-Eintrag verschwindet) und Registry-Schlüssel; die per MoveFileEx „beim Neustart“ vorgemerkte Temp-Kopie verschwindet beim Ende | ✅ | dito | 2026-12-18 |
 | **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
 | **Inno Setup 6.7.3** über `nocta-winget install JRSoftware.InnoSetup` (32 Bit) | Download aus dem WinGet-Manifest, stille Benutzer-Installation, Compil32 /ASSOC, ISCC kompiliert ein Setup (Ressourcen werden aktualisiert), Setup installiert byte-gleich, Deinstaller entfernt alles | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
+| `tests/pe/filemap.c` | Dateiabbildungen (benannt, per Datei, Rechte je Handle, Ausrichtung), GetFileInformationByHandle mit hartem Link, MoveFileWithProgress, Datenströme, Get/SetFileSecurity, Laufwerksliste, GlobalMemoryStatusEx, GetProcessTimes, Thread-Affinität, `_get_osfhandle`/`_isatty` | ✅ (64 und 32 Bit) | `file_mapping_and_file_info` | 2026-12-19 |
+| **7-Zip 26.06 x64** über `nocta-winget install 7zip.7zip` (NSIS-artiger `/S`-Installer, msvcrt-Programm) | `7z a` (7z, LZMA2 -mx9 -mmt4), `7z a -tzip`, `7z t`, `7z l`, `7z x`: entpackte Dateien byte-gleich, ZIP zusätzlich mit Pythons zipfile geprüft | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -442,6 +444,26 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
+
+- **Dateiabbildungen (kernel32):** CreateFileMappingA/W (Datei oder Auslagerungsdatei über
+  memfd, Datei wächst auf die Abbildungsgröße, ERROR_ALREADY_EXISTS bei gleichem Namen),
+  OpenFileMappingA/W (Rechte je Handle), MapViewOfFile/Ex (FILE_MAP_READ/WRITE/COPY/EXECUTE,
+  64-KiB-Ausrichtung, 32-Bit-Programme unter 2 GiB, VirtualQuery meldet MEM_MAPPED),
+  UnmapViewOfFile, FlushViewOfFile. Grenzen: KI-PE-019.
+- **Dateien, Prozess, System (kernel32):** GetFileInformationByHandle (Kennung = Inode,
+  Linkzahl), CreateHardLinkA/W, MoveFileWithProgressA/W, FindFirstStreamW/FindNextStreamW (keine
+  Ströme), GetLogicalDrives, GetLogicalDriveStringsA/W, DeviceIoControl (zwei Codes),
+  GetProcessTimes, GlobalMemoryStatus/Ex, SetThreadAffinityMask, SetProcessAffinityMask,
+  GetLargePageMinimum (0), SetFileApisToOEM/ANSI, AreFileApisANSI. Grenzen: KI-PE-020.
+- **advapi32:** GetFileSecurityA/W, SetFileSecurityA/W über Linux-Rechte;
+  GetSecurityDescriptorOwner/Group/Dacl/Sacl und GetSecurityDescriptorLength verstehen jetzt
+  auch selbstbezogene Beschreibungen. Grenzen: KI-PE-020.
+- **msvcrt:** `_isatty`, `_get_osfhandle`, `_iob` (64 Bit), `_c_exit`, `__dllonexit`,
+  `_XcptFilter` (weitersuchen), `?terminate@@YAXXZ`, `??1type_info@@UEAA@XZ`,
+  `__CxxFrameHandler` (wie `__CxxFrameHandler3`).
+- **oleaut32 per Ordinalzahl:** 2–10, 12, 147, 149, 150 (SysAllocString-Familie, Variant*).
+- Korrektur: GetSystemTimeAsFileTime schrieb in 32-Bit-Programmen auf unausgerichtete Adressen
+  (Absturz), jetzt unausgerichtet sicher.
 
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:

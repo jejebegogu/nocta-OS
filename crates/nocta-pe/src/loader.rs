@@ -174,7 +174,11 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
                 ImportName::Name { name, .. } => {
                     (name.clone(), table.as_ref().and_then(|t| t.iter().find(|(n, _)| n == name).map(|(_, a)| *a)))
                 }
-                ImportName::Ordinal(o) => (format!("#{o}"), None),
+                ImportName::Ordinal(o) => match win::ordinal_name(&imp.dll, *o) {
+                    // Bekannte Ordinalzahl: unter ihrem Namen auflösen (auch für 32-Bit-Signaturen)
+                    Some(n) => (n.to_string(), table.as_ref().and_then(|t| t.iter().find(|(m, _)| *m == n).map(|(_, a)| *a))),
+                    None => (format!("#{o}"), None),
+                },
             };
             let full = format!("{}!{}", win::normalize_dll(&imp.dll), label);
             // 32 Bit: Datenexporte als eigene Kopien, Funktionen über Sprungstellen

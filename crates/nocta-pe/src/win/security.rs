@@ -31,7 +31,7 @@ const SE_GROUP_INTEGRITY: u32 = 0x20;
 const SE_GROUP_INTEGRITY_ENABLED: u32 = 0x40;
 
 /// SID als (Autorität, Unterautoritäten)
-fn sid_bytes(auth: u64, subs: &[u32]) -> Vec<u8> {
+pub(super) fn sid_bytes(auth: u64, subs: &[u32]) -> Vec<u8> {
     let mut b = vec![1, subs.len() as u8];
     b.extend_from_slice(&auth.to_be_bytes()[2..]);
     for s in subs {
@@ -41,7 +41,7 @@ fn sid_bytes(auth: u64, subs: &[u32]) -> Vec<u8> {
 }
 
 /// Benutzer-SID: S-1-5-21-a-b-c-RID mit a/b/c aus dem Rechnernamen, RID = 1000 + UID
-fn user_sid() -> Vec<u8> {
+pub(super) fn user_sid() -> Vec<u8> {
     let host = std::fs::read_to_string("/etc/machine-id").unwrap_or_else(|_| "nocta".into());
     let h = host.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3));
     // SAFETY: getuid hat keine Vorbedingungen
@@ -475,9 +475,23 @@ unsafe extern "win64" fn GetSecurityDescriptorLength(sd: *mut u8) -> u32 {
         return 0;
     }
     if sd_control(sd) & SE_SELF_RELATIVE != 0 {
-        return 20; // nur die leeren Beschreibungen aus ConvertStringSecurityDescriptor…
+        // Kopf plus das am weitesten hinten liegende Teil (SIDs: 8 + 4·n, ACLs: AclSize)
+        let mut end = 20usize;
+        for slot in 0..4 {
+            let p = rel_part(sd, slot);
+            if p != 0 {
+                let len = if slot < 2 { sid_len(p as *const u8) } else { std::ptr::read_unaligned((p + 2) as *const u16) as usize };
+                end = end.max(p - sd as usize + len);
+            }
+        }
+        return end as u32;
     }
     sd_slot(4) as u32
+}
+/// Teil einer selbstbezogenen Beschreibung (0 Besitzer, 1 Gruppe, 2 SACL, 3 DACL) oder 0
+unsafe fn rel_part(sd: *mut u8, slot: usize) -> usize {
+    let off = std::ptr::read_unaligned(sd.add(4 + 4 * slot) as *const u32);
+    if off == 0 { 0 } else { sd as usize + off as usize }
 }
 unsafe fn absolute(sd: *mut u8) -> bool {
     if !sd_ok(sd) {
@@ -518,7 +532,7 @@ unsafe fn get_acl(
     }
     let c = sd_control(sd);
     *present = (c & present_bit != 0) as Bool;
-    let a = if c & SE_SELF_RELATIVE != 0 { 0 } else { wow::get_ptr(sd.add(sd_slot(slot))) };
+    let a = if c & SE_SELF_RELATIVE != 0 { rel_part(sd, slot) } else { wow::get_ptr(sd.add(sd_slot(slot))) };
     if !acl.is_null() {
         wow::put_ptr(acl, a);
     }
@@ -552,7 +566,7 @@ unsafe fn get_sid(sd: *mut u8, slot: usize, bit: u16, sid: *mut u8, defaulted: *
         return FALSE;
     }
     let c = sd_control(sd);
-    wow::put_ptr(sid, if c & SE_SELF_RELATIVE != 0 { 0 } else { wow::get_ptr(sd.add(sd_slot(slot))) });
+    wow::put_ptr(sid, if c & SE_SELF_RELATIVE != 0 { rel_part(sd, slot) } else { wow::get_ptr(sd.add(sd_slot(slot))) });
     if !defaulted.is_null() {
         *defaulted = (c & bit != 0) as Bool;
     }

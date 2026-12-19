@@ -299,6 +299,45 @@ extern "win64" fn atexit(f: usize) -> i32 {
     ATEXIT.lock().unwrap().push(f);
     0
 }
+/// Wie `_cexit`, aber ohne atexit-Funktionen: nur Ströme leeren (Doku)
+extern "win64" fn _c_exit() {
+    super::stdio::flush_all();
+}
+/// DLL-eigene onexit-Tabelle: nocta-pe entlädt DLLs erst bei Prozessende, daher landen die
+/// Funktionen in der Tabelle des Prozesses und laufen bei `exit`.
+extern "win64" fn __dllonexit(f: usize, _begin: usize, _end: usize) -> usize {
+    ATEXIT.lock().unwrap().push(f);
+    f
+}
+/// Ausnahmefilter des alten CRT-Startcodes: wendet per `signal` gesetzte Handler an. Für
+/// Hardware-Ausnahmen verteilt nocta-pe Signale selbst; hier bleibt nur „weitersuchen“.
+extern "win64" fn _XcptFilter(_code: u32, _ep: usize) -> i32 {
+    0 // EXCEPTION_CONTINUE_SEARCH
+}
+extern "win64" fn _isatty(fd: i32) -> i32 {
+    // SAFETY: einfacher Systemaufruf
+    if unsafe { libc::isatty(fd) } == 1 {
+        0x40
+    } else {
+        0
+    }
+}
+/// Betriebssystem-Handle zu einem CRT-Deskriptor (= Linux-Deskriptor, siehe _fileno)
+extern "win64" fn _get_osfhandle(fd: i32) -> isize {
+    use super::handles::{self, Object};
+    // SAFETY: prüft nur, ob der Deskriptor offen ist
+    if fd < 0 || unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+        set_errno(libc::EBADF);
+        return -1;
+    }
+    if (0..3).contains(&fd) {
+        return handles::std_handle(fd as usize) as isize;
+    }
+    handles::find_fd(fd).unwrap_or_else(|| handles::insert(Object::Fd { fd, owned: false })) as isize
+}
+/// Destruktor von `type_info` (vtable-Eintrag): nocta-pe legt keine Namenspuffer an
+extern "win64" fn type_info_dtor(_this: usize) {}
+
 extern "win64" fn _cexit() {
     run_atexit();
 }
@@ -796,6 +835,13 @@ pub fn exports() -> ExportTable {
         _snprintf,
     ];
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
+    v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle]);
+    v.push(("??1type_info@@UEAA@XZ", type_info_dtor as *const () as usize));
+    v.push(("?terminate@@YAXXZ", super::cxxeh::__std_terminate as *const () as usize));
+    // Altes msvcrt.dll (x64): gleiche FuncInfo-Struktur wie __CxxFrameHandler3
+    v.push(("__CxxFrameHandler", super::cxxeh::__CxxFrameHandler3 as *const () as usize));
+    // SAFETY: nur die Adresse wird genommen
+    v.push(("_iob", &raw const IOB as usize));
     // Datenexporte: der IAT-Eintrag erhält die Adresse der Variablen.
     v.push(("_commode", &raw mut _commode as usize));
     v.push(("_fmode", &raw mut _fmode as usize));

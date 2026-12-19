@@ -3,6 +3,17 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
+- **KI-PE-019** · Dateiabbildungen (seit 2026-12-19): Namen gelten nur im eigenen Prozess,
+  zwei Windows-Programme können also keinen benannten Speicher teilen; SEC_IMAGE/SEC_LARGE_PAGES
+  werden nicht ausgewertet; UnmapViewOfFile nimmt nur die Basisadresse einer Ansicht.
+  GlobalMemoryStatusEx meldet freien Adressraum ohne Abzug des belegten.
+- **KI-PE-020** · Dateien (seit 2026-12-19): MoveFileWithProgress ruft den Fortschritts-Rückruf
+  nie auf; benannte NTFS-Datenströme gibt es nicht (FindFirstStreamW → ERROR_HANDLE_EOF wie auf
+  FAT); SetProcessAffinityMask setzt die Maske nur für zu diesem Zeitpunkt laufende Threads
+  (spätere erben sie). Get/SetFileSecurity bilden nur Besitzer/Gruppe/Jeder auf rwx ab: fremde
+  SIDs bekommen keine Rechte, verweigernde Einträge und Besitzerwechsel werden abgelehnt, SACL
+  braucht ein Recht, das das Token nicht hat (ERROR_PRIVILEGE_NOT_HELD). DeviceIoControl kennt nur
+  FSCTL_SET_SPARSE und IOCTL_DISK_GET_LENGTH_INFO.
 - **KI-PE-001** · SEH (W5) funktioniert seit 2026-12-17 (`tests/pe/seh.c`, `cxx_exceptions.cpp`,
   `unhandled.c`). Offen: (a) `longjmp` springt ohne Abwickeln (kein `__finally`/Destruktor zwischen
   setjmp und longjmp); (b) Stapelüberlauf (STATUS_STACK_OVERFLOW) und Guard-Pages werden nicht

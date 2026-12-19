@@ -20,6 +20,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- 7-Zip 26.06 (x64, über `nocta-winget install 7zip.7zip`) läuft: Archive im 7z- und ZIP-Format
+  anlegen, testen, auflisten, entpacken; entpackte Dateien byte-gleich, ZIP auch mit Pythons
+  zipfile unabhängig geprüft. Dafür neu: Dateiabbildungen, GetFileInformationByHandle, harte
+  Links, Get/SetFileSecurity über Linux-Rechte, Prozesszeiten, Speicherstatus, Affinität,
+  Laufwerksliste, oleaut32-Importe per Ordinalzahl, fehlende alte msvcrt-Funktionen. Test
+  `file_mapping_and_file_info` (64 und 32 Bit), Suiten 45/45 je Architektur. Die
+  7-Zip-Oberfläche (7zFM/7zG) ist noch nicht geprüft.
+- nocta-winget: Downloadgröße nur noch aus 2xx-Antworten (Proxy-403 lieferte vorher 81 Byte).
 - nocta-winget: Namenssuche (Namen aller 17 463 Pakete werden beim `update` gesammelt geholt,
   ~6 s) und `--json` im mit dem Software-Center vereinbarten Format (search/show/install/update,
   Download-Fortschritt, Fehler als {"error"}). In der Wegwerf-Umgebung: `--json install

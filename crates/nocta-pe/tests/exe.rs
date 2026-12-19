@@ -1831,3 +1831,16 @@ fn wow32_structured_exceptions() {
          raise code=E0000001 n=2 p=7,9\nkette=r2\nreihenfolge=123\nveh E0000002\nfertig\n"
     );
 }
+
+/// Dateiabbildungen, Dateikennung, harte Links, Dateisicherheit, Laufwerke und Systemstatus
+#[test]
+fn file_mapping_and_file_info() {
+    let Some(exe) = build("filemap", "filemap", &["-ladvapi32"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["mapping=ok\n", "dateien=ok\n", "sicherheit=ok\n", "system=ok\n", "crt=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}

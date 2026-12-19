@@ -17,7 +17,10 @@ pub mod crtmisc;
 pub mod cxxeh;
 mod cxxeh32;
 pub mod desktop;
+pub mod filemap;
+mod filesec;
 pub mod fs;
+mod fsextra;
 pub mod gdi32;
 pub mod handles;
 pub mod heap;
@@ -75,6 +78,27 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
     }
 }
 
+/// Name einer eingebauten Funktion, die Programme per Ordinalzahl importieren.
+/// Die Ordinalzahlen von oleaut32 sind seit Windows NT fest und stehen in den Importbibliotheken.
+pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
+    match (normalize_dll(dll).as_str(), ordinal) {
+        ("oleaut32", 2) => Some("SysAllocString"),
+        ("oleaut32", 3) => Some("SysReAllocString"),
+        ("oleaut32", 4) => Some("SysAllocStringLen"),
+        ("oleaut32", 5) => Some("SysReAllocStringLen"),
+        ("oleaut32", 6) => Some("SysFreeString"),
+        ("oleaut32", 7) => Some("SysStringLen"),
+        ("oleaut32", 8) => Some("VariantInit"),
+        ("oleaut32", 9) => Some("VariantClear"),
+        ("oleaut32", 10) => Some("VariantCopy"),
+        ("oleaut32", 12) => Some("VariantChangeType"),
+        ("oleaut32", 147) => Some("VariantChangeTypeEx"),
+        ("oleaut32", 149) => Some("SysStringByteLen"),
+        ("oleaut32", 150) => Some("SysAllocStringByteLen"),
+        _ => None,
+    }
+}
+
 pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     let n = normalize_dll(dll);
     // API-Sets der Kernfunktionen (api-ms-win-core-*) zeigen auf kernel32, wie unter Windows
@@ -84,6 +108,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "kernel32" | "kernelbase" => {
             let mut t = kernel32::exports();
             t.extend(fs::exports());
+            t.extend(filemap::exports());
+            t.extend(fsextra::exports());
             t.extend(sync::exports());
             t.extend(process::exports());
             t.extend(seh::kernel32_exports());
@@ -145,6 +171,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "advapi32" | "api-ms-win-core-registry-l1-1-0" => {
             let mut t = advapi32::exports();
             t.extend(security::exports());
+            t.extend(filesec::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

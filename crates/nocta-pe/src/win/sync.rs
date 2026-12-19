@@ -176,6 +176,15 @@ fn current_thread_object() -> usize {
     h
 }
 
+/// Linux-Thread-ID eines Thread-Handles (0, solange der Thread noch nicht läuft)
+pub(crate) fn thread_tid(h: usize) -> Option<u32> {
+    let canon = resolve(h);
+    match table().as_ref().unwrap().objs.get(&canon) {
+        Some(Obj::Thread { tid, .. }) => Some(*tid),
+        _ => None,
+    }
+}
+
 /// Weiteres Handle auf dasselbe Sync-Objekt (DuplicateHandle).
 pub(crate) fn duplicate(h: usize) -> Option<usize> {
     let canon = resolve(h);

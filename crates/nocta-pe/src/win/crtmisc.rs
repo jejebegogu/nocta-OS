@@ -423,6 +423,7 @@ unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: 
         CURRENT_PROCESS => super::sync::duplicate(super::sync::own_process_object()),
         h => match handles::get(h) {
             Some(Object::Sync) => super::sync::duplicate(h),
+            Some(Object::Mapping) => super::filemap::duplicate(h),
             Some(Object::Fd { fd, .. }) => {
                 let d = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3);
                 (d >= 0).then(|| handles::insert(Object::Fd { fd: d, owned: true }))

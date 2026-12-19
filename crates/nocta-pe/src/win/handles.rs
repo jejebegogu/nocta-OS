@@ -13,6 +13,8 @@ pub enum Object {
     Sync,
     /// Zugriffstoken (OpenProcessToken); Inhalt in `security.rs`.
     Token,
+    /// Dateiabbildung (CreateFileMapping); Zustand in `filemap.rs`.
+    Mapping,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -51,6 +53,11 @@ pub fn insert(o: Object) -> usize {
     })
 }
 
+/// Vorhandenes Handle auf einen Linux-Deskriptor (für `_get_osfhandle`)
+pub fn find_fd(fd: i32) -> Option<usize> {
+    with(|t| t.map.iter().filter(|(_, o)| matches!(o, Object::Fd { fd: f, .. } if *f == fd)).map(|(h, _)| *h).min())
+}
+
 pub fn get(h: usize) -> Option<Object> {
     with(|t| t.map.get(&h).copied())
 }
@@ -65,6 +72,10 @@ pub fn close(h: usize) -> bool {
             true
         }
         Some(Object::Find) | Some(Object::Token) => true,
+        Some(Object::Mapping) => {
+            super::filemap::forget(h);
+            true
+        }
         Some(Object::Sync) => {
             super::sync::forget(h);
             true

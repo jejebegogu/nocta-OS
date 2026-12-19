@@ -1,0 +1,311 @@
+//! kernel32: Dateiabbildungen (CreateFileMapping, OpenFileMapping, MapViewOfFile, …).
+//!
+//! Quelle: Microsoft-Dokumentation zu „File Mapping“ (learn.microsoft.com).
+//! Umsetzung: Eine Abbildung hält einen eigenen Linux-Deskriptor – ein Duplikat der Datei oder
+//! für Abbildungen der Auslagerungsdatei (`INVALID_HANDLE_VALUE`) ein `memfd`. Ansichten sind
+//! `mmap` darauf: `MAP_SHARED` für Lesen/Schreiben, `MAP_PRIVATE` für FILE_MAP_COPY.
+//! Namen gelten nur innerhalb des Prozesses (KI-PE-019): Linux kennt keine Kernel-Objekte, die
+//! mit dem letzten Handle aller Prozesse verschwinden, und Reste in /dev/shm wollen wir nicht.
+
+#![allow(non_snake_case)]
+
+use super::fs::{errno, errno_to_win, fd_of, str_a, str_w};
+use super::handles::{self, Object, INVALID_HANDLE_VALUE};
+use super::kernel32::{Bool, FALSE, TRUE};
+use crate::{mem, teb};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_ALREADY_EXISTS: u32 = 183;
+const ERROR_INVALID_ADDRESS: u32 = 487;
+const ERROR_FILE_INVALID: u32 = 1006;
+const ERROR_MAPPED_ALIGNMENT: u32 = 1132;
+
+const PAGE_READONLY: u32 = 0x02;
+const PAGE_READWRITE: u32 = 0x04;
+const PAGE_WRITECOPY: u32 = 0x08;
+const PAGE_EXECUTE_READ: u32 = 0x20;
+const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
+const FILE_MAP_COPY: u32 = 0x01;
+const FILE_MAP_WRITE: u32 = 0x02;
+const FILE_MAP_READ: u32 = 0x04;
+const FILE_MAP_EXECUTE: u32 = 0x20;
+const FILE_MAP_ALL_ACCESS: u32 = 0x000F_001F;
+const MEM_MAPPED: u32 = 0x40000;
+const GRANULARITY: u64 = 0x10000;
+
+struct Section {
+    fd: i32,
+    size: u64,
+    protect: u32,
+}
+impl Drop for Section {
+    fn drop(&mut self) {
+        // SAFETY: eigener Deskriptor, nur hier geschlossen
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// Handle → (Abschnitt, Zugriffsrechte des Handles)
+    handles: HashMap<usize, (Arc<Section>, u32)>,
+    names: HashMap<String, std::sync::Weak<Section>>,
+    /// Ansichten: Basis → (Länge, Abschnitt; hält den Deskriptor bis UnmapViewOfFile)
+    views: HashMap<usize, (usize, Arc<Section>)>,
+}
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    f(STATE.lock().unwrap().get_or_insert_with(State::default))
+}
+
+/// Von handles::close aufgerufen
+pub(crate) fn forget(h: usize) {
+    with(|s| s.handles.remove(&h));
+}
+
+/// Weiteres Handle auf dieselbe Abbildung (DuplicateHandle)
+pub(crate) fn duplicate(h: usize) -> Option<usize> {
+    let (sec, access) = with(|s| s.handles.get(&h).cloned())?;
+    Some(new_handle(sec, access))
+}
+
+fn key(name: &str) -> String {
+    let n = name.strip_prefix("Local\\").or_else(|| name.strip_prefix("Global\\")).unwrap_or(name);
+    n.to_lowercase()
+}
+
+fn new_handle(sec: Arc<Section>, access: u32) -> usize {
+    let h = handles::insert(Object::Mapping);
+    with(|s| s.handles.insert(h, (sec, access)));
+    h
+}
+
+fn create(file: usize, protect: u32, size: u64, name: Option<String>) -> usize {
+    let page = protect & 0xFF;
+    if ![PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY].contains(&page) {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if let Some(n) = name.as_deref().filter(|n| !n.is_empty()) {
+        if let Some(sec) = with(|s| s.names.get(&key(n)).and_then(|w| w.upgrade())) {
+            // Gleichnamige Abbildung besteht: Handle darauf, Fehlercode zeigt das an (Doku)
+            let h = new_handle(sec, FILE_MAP_ALL_ACCESS);
+            teb::set_last_error(ERROR_ALREADY_EXISTS);
+            return h;
+        }
+    }
+    let pagefile = file == INVALID_HANDLE_VALUE || file as u32 == u32::MAX;
+    let (fd, size) = if pagefile {
+        if size == 0 {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return 0;
+        }
+        // SAFETY: Name ist ein gültiger C-String; Rückgabe wird geprüft
+        let fd = unsafe { libc::memfd_create(c"nocta-pe-section".as_ptr(), libc::MFD_CLOEXEC) };
+        // SAFETY: eigener, frischer Deskriptor
+        if fd < 0 || unsafe { libc::ftruncate(fd, size as i64) } != 0 {
+            teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+            if fd >= 0 {
+                // SAFETY: eigener Deskriptor
+                unsafe { libc::close(fd) };
+            }
+            return 0;
+        }
+        (fd, size)
+    } else {
+        let Some(src) = fd_of(file) else { return 0 };
+        // SAFETY: gültiger Deskriptor aus der Handle-Tabelle
+        let fd = unsafe { libc::fcntl(src, libc::F_DUPFD_CLOEXEC, 3) };
+        if fd < 0 {
+            teb::set_last_error(errno_to_win(errno(), None));
+            return 0;
+        }
+        // SAFETY: eben dupliziert
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        unsafe { libc::fstat(fd, &mut st) };
+        let cur = st.st_size as u64;
+        let writable = matches!(page, PAGE_READWRITE | PAGE_EXECUTE_READWRITE);
+        let size = if size == 0 { cur } else { size };
+        let fail = |e: u32| {
+            // SAFETY: eigener Deskriptor
+            unsafe { libc::close(fd) };
+            teb::set_last_error(e);
+            0
+        };
+        if size == 0 {
+            return fail(ERROR_FILE_INVALID); // leere Datei ohne Größenangabe (Doku)
+        }
+        if size > cur {
+            if !writable {
+                return fail(ERROR_ACCESS_DENIED);
+            }
+            // Windows vergrößert die Datei auf die Abbildungsgröße
+            // SAFETY: eigener Deskriptor
+            if unsafe { libc::ftruncate(fd, size as i64) } != 0 {
+                return fail(errno_to_win(errno(), None));
+            }
+        }
+        (fd, size)
+    };
+    let sec = Arc::new(Section { fd, size, protect: page });
+    if let Some(n) = name.as_deref().filter(|n| !n.is_empty()) {
+        with(|s| s.names.insert(key(n), Arc::downgrade(&sec)));
+    }
+    teb::set_last_error(0);
+    new_handle(sec, FILE_MAP_ALL_ACCESS)
+}
+
+unsafe extern "win64" fn CreateFileMappingW(file: usize, _sa: usize, protect: u32, hi: u32, lo: u32, name: *const u16) -> usize {
+    create(file, protect, (hi as u64) << 32 | lo as u64, str_w(name))
+}
+unsafe extern "win64" fn CreateFileMappingA(file: usize, _sa: usize, protect: u32, hi: u32, lo: u32, name: *const u8) -> usize {
+    create(file, protect, (hi as u64) << 32 | lo as u64, str_a(name))
+}
+
+fn open(access: u32, name: Option<String>) -> usize {
+    let Some(n) = name.filter(|n| !n.is_empty()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    match with(|s| s.names.get(&key(&n)).and_then(|w| w.upgrade())) {
+        Some(sec) => new_handle(sec, access),
+        None => {
+            teb::set_last_error(ERROR_FILE_NOT_FOUND);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn OpenFileMappingW(access: u32, _inherit: Bool, name: *const u16) -> usize {
+    open(access, str_w(name))
+}
+unsafe extern "win64" fn OpenFileMappingA(access: u32, _inherit: Bool, name: *const u8) -> usize {
+    open(access, str_a(name))
+}
+
+unsafe extern "win64" fn MapViewOfFileEx(h: usize, access: u32, hi: u32, lo: u32, bytes: usize, base: usize) -> usize {
+    let Some((sec, granted)) = with(|s| s.handles.get(&h).cloned()) else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return 0;
+    };
+    let off = (hi as u64) << 32 | lo as u64;
+    if off % GRANULARITY != 0 || base % GRANULARITY as usize != 0 {
+        teb::set_last_error(ERROR_MAPPED_ALIGNMENT);
+        return 0;
+    }
+    if off >= sec.size || bytes as u64 > sec.size - off {
+        teb::set_last_error(ERROR_ACCESS_DENIED);
+        return 0;
+    }
+    let len = if bytes == 0 { (sec.size - off) as usize } else { bytes };
+    let copy = access & FILE_MAP_COPY != 0 && access & FILE_MAP_WRITE == 0;
+    let write = access & FILE_MAP_WRITE != 0 || copy;
+    let exec = access & FILE_MAP_EXECUTE != 0;
+    let sec_writes = matches!(sec.protect, PAGE_READWRITE | PAGE_EXECUTE_READWRITE);
+    let sec_copies = matches!(sec.protect, PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY);
+    let sec_exec = sec.protect >= PAGE_EXECUTE_READ;
+    if (write && !copy && !sec_writes) || (copy && !sec_writes && !sec_copies) || (exec && !sec_exec) {
+        teb::set_last_error(ERROR_ACCESS_DENIED);
+        return 0;
+    }
+    // Rechte des Handles (OpenFileMapping): Schreiben braucht FILE_MAP_WRITE, Kopie/Lesen FILE_MAP_READ
+    let want = if write && !copy { FILE_MAP_WRITE } else { 0 } | if exec { FILE_MAP_EXECUTE } else { 0 };
+    let read_ok = granted & (FILE_MAP_READ | FILE_MAP_WRITE) != 0;
+    if granted & want != want || !read_ok {
+        teb::set_last_error(ERROR_ACCESS_DENIED);
+        return 0;
+    }
+    let private = copy || sec_copies;
+    let mut prot = if access & (FILE_MAP_READ | FILE_MAP_WRITE | FILE_MAP_COPY) != 0 { libc::PROT_READ } else { libc::PROT_NONE };
+    if write {
+        prot |= libc::PROT_WRITE;
+    }
+    if exec {
+        prot |= libc::PROT_EXEC | libc::PROT_READ;
+    }
+    let flags = if private { libc::MAP_PRIVATE } else { libc::MAP_SHARED };
+    let at = if base != 0 {
+        Some((base, libc::MAP_FIXED_NOREPLACE))
+    } else if crate::wow::active() {
+        // 32-Bit-Programme: Platz unter 2 GiB reservieren, dann darüber abbilden (D-030)
+        match crate::wow::low_map(len, libc::PROT_NONE) {
+            Some(p) => Some((p, libc::MAP_FIXED)),
+            None => {
+                teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+                return 0;
+            }
+        }
+    } else {
+        None
+    };
+    let (addr, extra) = at.unwrap_or((0, 0));
+    let p = libc::mmap(addr as *mut _, len, prot, flags | extra, sec.fd, off as i64);
+    if p == libc::MAP_FAILED || (base != 0 && p as usize != base) {
+        teb::set_last_error(if base != 0 { ERROR_INVALID_ADDRESS } else { ERROR_NOT_ENOUGH_MEMORY });
+        return 0;
+    }
+    let p = p as usize;
+    let win = match (write, private, exec) {
+        (true, true, false) => PAGE_WRITECOPY,
+        (true, true, true) => PAGE_EXECUTE_WRITECOPY,
+        (true, false, false) => PAGE_READWRITE,
+        (true, false, true) => PAGE_EXECUTE_READWRITE,
+        (false, _, true) => PAGE_EXECUTE_READ,
+        (false, _, false) => PAGE_READONLY,
+    };
+    let rounded = mem::align_up(len, mem::PAGE_SIZE);
+    mem::track(p, rounded, win, MEM_MAPPED, p);
+    with(|s| s.views.insert(p, (rounded, sec)));
+    p
+}
+unsafe extern "win64" fn MapViewOfFile(h: usize, access: u32, hi: u32, lo: u32, bytes: usize) -> usize {
+    MapViewOfFileEx(h, access, hi, lo, bytes, 0)
+}
+
+unsafe extern "win64" fn UnmapViewOfFile(base: usize) -> Bool {
+    let Some((len, _sec)) = with(|s| s.views.remove(&base)) else {
+        teb::set_last_error(ERROR_INVALID_ADDRESS);
+        return FALSE;
+    };
+    libc::munmap(base as *mut _, len);
+    mem::untrack(base, len);
+    TRUE
+}
+
+unsafe extern "win64" fn FlushViewOfFile(addr: usize, bytes: usize) -> Bool {
+    let view = with(|s| s.views.iter().find(|(b, (l, _))| addr >= **b && addr < **b + *l).map(|(b, (l, _))| (*b, *l)));
+    let Some((b, l)) = view else {
+        teb::set_last_error(ERROR_INVALID_ADDRESS);
+        return FALSE;
+    };
+    let start = mem::align_down(addr, mem::PAGE_SIZE);
+    let end = if bytes == 0 { b + l } else { (addr + bytes).min(b + l) };
+    if libc::msync(start as *mut _, end - start, libc::MS_SYNC) != 0 {
+        teb::set_last_error(errno_to_win(errno(), None));
+        return FALSE;
+    }
+    TRUE
+}
+
+pub fn exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        CreateFileMappingW,
+        CreateFileMappingA,
+        OpenFileMappingW,
+        OpenFileMappingA,
+        MapViewOfFile,
+        MapViewOfFileEx,
+        UnmapViewOfFile,
+        FlushViewOfFile
+    ]
+}
