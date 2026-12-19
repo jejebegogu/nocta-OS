@@ -375,6 +375,29 @@ fn update_clip(hdc: usize, f: impl FnOnce(Option<Vec<R>>, (i32, i32), (i32, i32)
     k
 }
 
+/// Für GetDCEx: Region (um dx/dy verschoben) mit dem Ausschneidebereich verknüpfen;
+/// `exclude` = DCX_EXCLUDERGN, sonst DCX_INTERSECTRGN
+pub(crate) fn clip_with(hdc: usize, h: usize, dx: i32, dy: i32, exclude: bool) -> i32 {
+    if !is_region(h) {
+        return 0;
+    }
+    let moved: Vec<R> = rects(h).iter().map(|r| (r.0 + dx, r.1 + dy, r.2 + dx, r.3 + dy)).collect();
+    let tmp = new_region(moved);
+    let k = ExtSelectClipRgn(hdc, tmp, if exclude { RGN_DIFF } else { RGN_AND });
+    free(tmp);
+    gdi(|g| g.objs.remove(&tmp));
+    k
+}
+/// Region auf ein Rechteck (bzw. leer) setzen; Rückgabe Regionsart oder 0 (keine Region)
+pub(crate) fn set_rect(h: usize, r: Option<R>) -> i32 {
+    if !is_region(h) {
+        return 0;
+    }
+    let v = r.map(|r| vec![norm(r)]).unwrap_or_default();
+    set(h, v.clone());
+    kind(&rects(h))
+}
+
 pub(super) fn select_clip(hdc: usize, h: usize) -> i32 {
     ExtSelectClipRgn(hdc, h, RGN_COPY)
 }

@@ -552,6 +552,22 @@ unsafe extern "win64" fn GetUpdateRect(hwnd: usize, r: *mut Rect, _erase: i32) -
     inv.is_some_and(|(l, t, r, b)| l < r && t < b) as i32
 }
 
+/// GetUpdateRgn: ungültiger Bereich als Region (Client-Koordinaten). nocta-pe führt ihn als ein
+/// Rechteck. bErase: steht das Löschen des Hintergrunds noch aus, wird WM_ERASEBKGND geschickt.
+extern "win64" fn GetUpdateRgn(hwnd: usize, rgn: usize, erase: i32) -> i32 {
+    let Some((inv, pending)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.invalid, w.erase))) else { return 0 };
+    let inv = inv.filter(|&(l, t, r, b)| l < r && t < b);
+    let k = crate::win::gdi32::region_set_rect(rgn, inv);
+    if erase != 0 && pending && inv.is_some() {
+        let dc = crate::win::gdi32::api::get_dc(hwnd);
+        if send(hwnd, WM_ERASEBKGND, dc, 0) != 0 {
+            ui(|u| u.wnds.get_mut(&hwnd).map(|w| w.erase = false));
+        }
+        crate::win::gdi32::api::release_dc(hwnd, dc);
+    }
+    k
+}
+
 // ---- Nachrichten -----------------------------------------------------------------------------
 
 /// SendNotifyMessage: im eigenen Thread wie SendMessage, sonst einreihen ohne zu warten.
@@ -956,6 +972,7 @@ pub(super) fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetUpdateRgn,
         GetAncestor,
         BringWindowToTop,
         LockWindowUpdate,

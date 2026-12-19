@@ -39,12 +39,16 @@ const ROW: i32 = 28;
 const SEP: i32 = 9;
 const PAD: i32 = 6;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Item {
     id: usize,
     text: String,
     flags: u32,
     sub: usize,
+    /// dwItemData, Häkchen-Bitmaps (unchecked, checked), hbmpItem aus MENUITEMINFO
+    data: usize,
+    check_bmps: (usize, usize),
+    bmp: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -145,7 +149,7 @@ fn item_from(flags: u32, id_or_sub: usize, text: String) -> Item {
         eprintln!("nocta-pe: Menüeintrag als Bitmap/Owner-Draw wird als Text ohne Inhalt gezeigt (KI-PE-009)");
     }
     let popup = flags & MF_POPUP != 0;
-    Item { id: if popup { 0 } else { id_or_sub & 0xFFFF_FFFF }, text, flags, sub: if popup { id_or_sub } else { 0 } }
+    Item { id: if popup { 0 } else { id_or_sub & 0xFFFF_FFFF }, text, flags, sub: if popup { id_or_sub } else { 0 }, ..Default::default() }
 }
 unsafe fn text_arg(flags: u32, p: usize, wide: bool) -> String {
     if flags & (MF_SEPARATOR | MF_BITMAP | MF_OWNERDRAW) != 0 || p == 0 {
@@ -287,6 +291,200 @@ unsafe extern "win64" fn GetMenuStringA(h: usize, key: u32, buf: usize, max: i32
 }
 unsafe extern "win64" fn GetMenuStringW(h: usize, key: u32, buf: usize, max: i32, flags: u32) -> i32 {
     get_string(h, key, buf, max, flags, true)
+}
+
+// ---- MENUITEMINFO (Get/SetMenuItemInfo, InsertMenuItem) -------------------------------------
+// Die Struktur kommt in der Form des Programms (32-Bit-Programme ohne Umsetzung).
+
+const MIIM_STATE: u32 = 0x1;
+const MIIM_ID: u32 = 0x2;
+const MIIM_SUBMENU: u32 = 0x4;
+const MIIM_CHECKMARKS: u32 = 0x8;
+const MIIM_TYPE: u32 = 0x10;
+const MIIM_DATA: u32 = 0x20;
+const MIIM_STRING: u32 = 0x40;
+const MIIM_BITMAP: u32 = 0x80;
+const MIIM_FTYPE: u32 = 0x100;
+/// fType- und fState-Bits (stimmen mit den MF_*-Bits überein)
+const TYPE_BITS: u32 = 0x6B64;
+const STATE_BITS: u32 = 0x108B;
+
+/// Versätze: (hSubMenu, hbmpChecked, hbmpUnchecked, dwItemData, dwTypeData, cch, hbmpItem)
+fn mii_off() -> [usize; 7] {
+    if crate::wow::active() {
+        [20, 24, 28, 32, 36, 40, 44]
+    } else {
+        [24, 32, 40, 48, 56, 64, 72]
+    }
+}
+
+unsafe fn mii_text(p: *const u8, wide: bool) -> String {
+    let t = crate::wow::get_ptr(p.add(mii_off()[4]));
+    if t == 0 {
+        String::new()
+    } else if wide {
+        str_w(t as *const u16)
+    } else {
+        str_a(t as *const u8)
+    }
+}
+
+/// Eintrag gemäß fMask ändern
+unsafe fn apply_mii(it: &mut Item, p: *const u8, wide: bool) {
+    let o = mii_off();
+    let cb = (p as *const u32).read_unaligned() as usize;
+    let mask = (p.add(4) as *const u32).read_unaligned();
+    let ftype = (p.add(8) as *const u32).read_unaligned();
+    let gp = |k: usize| crate::wow::get_ptr(p.add(o[k]));
+    if mask & (MIIM_FTYPE | MIIM_TYPE) != 0 {
+        it.flags = (it.flags & !TYPE_BITS) | (ftype & TYPE_BITS);
+    }
+    if mask & MIIM_TYPE != 0 && ftype & (0x800 | 0x4 | 0x100) == 0 || mask & MIIM_STRING != 0 {
+        it.text = mii_text(p, wide);
+    }
+    if mask & MIIM_STATE != 0 {
+        let st = (p.add(12) as *const u32).read_unaligned();
+        it.flags = (it.flags & !STATE_BITS) | (st & STATE_BITS);
+    }
+    if mask & MIIM_ID != 0 {
+        it.id = (p.add(16) as *const u32).read_unaligned() as usize;
+    }
+    if mask & MIIM_SUBMENU != 0 {
+        it.sub = gp(0);
+        if it.sub != 0 {
+            it.flags |= MF_POPUP;
+        } else {
+            it.flags &= !MF_POPUP;
+        }
+    }
+    if mask & MIIM_CHECKMARKS != 0 {
+        it.check_bmps = (gp(2), gp(1));
+    }
+    if mask & MIIM_DATA != 0 {
+        it.data = gp(3);
+    }
+    if mask & MIIM_BITMAP != 0 && cb > o[6] {
+        it.bmp = gp(6);
+    }
+}
+
+unsafe fn item_info(h: usize, key: u32, by_pos: i32, p: *mut u8, wide: bool) -> i32 {
+    if p.is_null() {
+        teb::set_last_error(87);
+        return 0;
+    }
+    let flags = if by_pos != 0 { MF_BYPOSITION } else { 0 };
+    let Some(it) = menus(|m| locate(m, h, key as usize, flags).map(|(mh, i)| m[&mh].items[i].clone())) else {
+        teb::set_last_error(1456); // ERROR_MENU_ITEM_NOT_FOUND
+        return 0;
+    };
+    let o = mii_off();
+    let cb = (p as *const u32).read_unaligned() as usize;
+    let mask = (p.add(4) as *const u32).read_unaligned();
+    if mask & (MIIM_FTYPE | MIIM_TYPE) != 0 {
+        (p.add(8) as *mut u32).write_unaligned(it.flags & TYPE_BITS);
+    }
+    if mask & MIIM_STATE != 0 {
+        (p.add(12) as *mut u32).write_unaligned(it.flags & STATE_BITS);
+    }
+    if mask & MIIM_ID != 0 {
+        (p.add(16) as *mut u32).write_unaligned(it.id as u32);
+    }
+    if mask & MIIM_SUBMENU != 0 {
+        crate::wow::put_ptr(p.add(o[0]), it.sub);
+    }
+    if mask & MIIM_CHECKMARKS != 0 {
+        crate::wow::put_ptr(p.add(o[1]), it.check_bmps.1);
+        crate::wow::put_ptr(p.add(o[2]), it.check_bmps.0);
+    }
+    if mask & MIIM_DATA != 0 {
+        crate::wow::put_ptr(p.add(o[3]), it.data);
+    }
+    if mask & MIIM_BITMAP != 0 && cb > o[6] {
+        crate::wow::put_ptr(p.add(o[6]), it.bmp);
+    }
+    if mask & (MIIM_STRING | MIIM_TYPE) != 0 {
+        // dwTypeData = Puffer (cch Zeichen); ohne Puffer nur die Länge in cch
+        let buf = crate::wow::get_ptr(p.add(o[4]));
+        let cch = (p.add(o[5]) as *const u32).read_unaligned() as usize;
+        let is_text = it.flags & (MF_SEPARATOR | MF_BITMAP | MF_OWNERDRAW) == 0;
+        let len = if wide { it.text.encode_utf16().count() } else { it.text.len() };
+        if !is_text {
+            if mask & MIIM_STRING != 0 {
+                (p.add(o[5]) as *mut u32).write_unaligned(0);
+            }
+        } else if buf == 0 || cch == 0 {
+            (p.add(o[5]) as *mut u32).write_unaligned(len as u32);
+        } else {
+            let n = copy_text_out(&it.text, buf, cch, wide);
+            (p.add(o[5]) as *mut u32).write_unaligned(n as u32);
+        }
+    }
+    1
+}
+unsafe extern "win64" fn GetMenuItemInfoW(h: usize, key: u32, by_pos: i32, p: *mut u8) -> i32 {
+    item_info(h, key, by_pos, p, true)
+}
+unsafe extern "win64" fn GetMenuItemInfoA(h: usize, key: u32, by_pos: i32, p: *mut u8) -> i32 {
+    item_info(h, key, by_pos, p, false)
+}
+unsafe fn set_item_info(h: usize, key: u32, by_pos: i32, p: *const u8, wide: bool) -> i32 {
+    if p.is_null() {
+        teb::set_last_error(87);
+        return 0;
+    }
+    let flags = if by_pos != 0 { MF_BYPOSITION } else { 0 };
+    let ok = menus(|m| match locate(m, h, key as usize, flags) {
+        Some((mh, i)) => {
+            apply_mii(&mut m.get_mut(&mh).unwrap().items[i], p, wide);
+            true
+        }
+        None => false,
+    });
+    if !ok {
+        teb::set_last_error(1456);
+    }
+    ok as i32
+}
+unsafe extern "win64" fn SetMenuItemInfoW(h: usize, key: u32, by_pos: i32, p: *const u8) -> i32 {
+    set_item_info(h, key, by_pos, p, true)
+}
+unsafe extern "win64" fn SetMenuItemInfoA(h: usize, key: u32, by_pos: i32, p: *const u8) -> i32 {
+    set_item_info(h, key, by_pos, p, false)
+}
+/// InsertMenuItem: vor dem Eintrag `key` (Position oder Befehl); unbekannt bzw. -1 = ans Ende
+unsafe fn insert_item(h: usize, key: u32, by_pos: i32, p: *const u8, wide: bool) -> i32 {
+    if p.is_null() || !is_menu(h) {
+        teb::set_last_error(87);
+        return 0;
+    }
+    let mut it = Item::default();
+    apply_mii(&mut it, p, wide);
+    let flags = if by_pos != 0 { MF_BYPOSITION } else { 0 };
+    menus(|m| {
+        let at = if key == u32::MAX { None } else { locate(m, h, key as usize, flags) };
+        match at {
+            Some((mh, i)) => m.get_mut(&mh).unwrap().items.insert(i, it),
+            None => m.get_mut(&h).unwrap().items.push(it),
+        }
+    });
+    1
+}
+unsafe extern "win64" fn InsertMenuItemW(h: usize, key: u32, by_pos: i32, p: *const u8) -> i32 {
+    insert_item(h, key, by_pos, p, true)
+}
+unsafe extern "win64" fn InsertMenuItemA(h: usize, key: u32, by_pos: i32, p: *const u8) -> i32 {
+    insert_item(h, key, by_pos, p, false)
+}
+/// Häkchen-Bitmaps werden gespeichert; gezeichnet wird das eingebaute Häkchen (KI-PE-024)
+extern "win64" fn SetMenuItemBitmaps(h: usize, key: u32, flags: u32, unchecked: usize, checked: usize) -> i32 {
+    menus(|m| match locate(m, h, key as usize, flags) {
+        Some((mh, i)) => {
+            m.get_mut(&mh).unwrap().items[i].check_bmps = (unchecked, checked);
+            1
+        }
+        None => 0,
+    })
 }
 
 // ---- Menüleiste am Fenster --------------------------------------------------------------------------
@@ -848,9 +1046,9 @@ unsafe fn parse_menu(p: &mut usize, h: usize) {
         if flags & MF_POPUP as u16 != 0 {
             let sub = new_menu();
             parse_menu(p, sub);
-            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id: 0, text, flags: f, sub }));
+            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id: 0, text, flags: f, sub, ..Default::default() }));
         } else {
-            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f, sub: 0 }));
+            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f, sub: 0, ..Default::default() }));
         }
         if flags & MF_END != 0 {
             break;
@@ -878,9 +1076,9 @@ unsafe fn parse_menuex(p: &mut usize, h: usize) {
             let _help = rd32(p);
             let sub = new_menu();
             parse_menuex(p, sub);
-            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f | MF_POPUP, sub }));
+            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f | MF_POPUP, sub, ..Default::default() }));
         } else {
-            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f, sub: 0 }));
+            menus(|m| m.get_mut(&h).unwrap().items.push(Item { id, text, flags: f, sub: 0, ..Default::default() }));
         }
         if res & 0x80 != 0 {
             break;
@@ -1056,7 +1254,7 @@ fn new_system_menu() -> usize {
         let menu = m.get_mut(&h).unwrap();
         for (id, text) in items {
             let flags = if id == 0 { MF_SEPARATOR } else { 0 };
-            menu.items.push(Item { id, text: text.to_string(), flags, sub: 0 });
+            menu.items.push(Item { id, text: text.to_string(), flags, sub: 0, ..Default::default() });
         }
     });
     h
@@ -1107,6 +1305,13 @@ pub(super) fn exports() -> ExportTable {
         GetMenuState,
         GetMenuStringA,
         GetMenuStringW,
+        GetMenuItemInfoW,
+        GetMenuItemInfoA,
+        SetMenuItemInfoW,
+        SetMenuItemInfoA,
+        InsertMenuItemW,
+        InsertMenuItemA,
+        SetMenuItemBitmaps,
         GetMenu,
         SetMenu,
         DrawMenuBar,

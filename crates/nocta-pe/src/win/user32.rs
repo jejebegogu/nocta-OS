@@ -26,7 +26,10 @@ mod lists;
 mod menus;
 mod richedit;
 mod scroll;
+mod statusbar;
 mod subclass;
+mod tabctl;
+mod tooltip;
 pub use subclass::exports as subclass_exports;
 mod treeview;
 mod wndmisc;
@@ -885,6 +888,9 @@ unsafe fn create_window(
         }
         destroy(hwnd);
         return 0;
+    }
+    if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+        eprintln!("nocta-pe: CreateWindowEx({}) = {hwnd:#x}, Eltern {parent:#x}, Stil {style:#x}, {px},{py} {cw}×{ch}", cls.name);
     }
     send(hwnd, WM_SIZE, 0, ((ch as isize) << 16) | (cw as isize & 0xFFFF));
     send(hwnd, WM_MOVE, 0, ((py as isize & 0xFFFF) << 16) | (px as isize & 0xFFFF));
@@ -2475,6 +2481,10 @@ fn client_origin(u: &Ui, mut h: usize) -> (i32, i32) {
         h = w.parent;
     }
     (x, y)
+}
+/// Lage des Client-Bereichs in Bildschirmkoordinaten (für gdi32)
+pub(crate) fn screen_offset(hwnd: usize) -> (i32, i32) {
+    ui(|u| client_origin(u, hwnd))
 }
 unsafe extern "win64" fn ScreenToClient(hwnd: usize, p: *mut [i32; 2]) -> i32 {
     if p.is_null() {

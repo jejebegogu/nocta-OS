@@ -10,13 +10,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
   noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
-- **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): GetDCEx ignoriert
-  DCX_INTERSECTRGN/DCX_EXCLUDERGN (keine Clip-Regionen); LockWindowUpdate unterdrückt das
+- **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
   aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation); BringWindowToTop ändert
   keine Reihenfolge (nocta-pe führt keine Z-Ordnung). CreateBitmap kann 4/8 Bit nicht (keine
-  Gerätepalette). Kein Tab-Steuerelement (SysTabControl32) – Notepad++ startet deshalb ohne
-  Registerkarten und Editorfläche.
+  Gerätepalette). Menü-Häkchen-Bitmaps (SetMenuItemBitmaps, MIIM_CHECKMARKS) und hbmpItem
+  werden gespeichert, gezeichnet wird das eingebaute Häkchen bzw. nur der Text.
+  Registerkarten (SysTabControl32): mehrzeilig ohne Umsortieren der Zeilen, TCS_VERTICAL wird
+  waagerecht gezeichnet, keine Zusatzbytes über LPARAM-Größe.
+- **KI-PE-025** · Quickinfos (seit 2026-12-19): `tooltips_class32` verwaltet Werkzeuge, Texte,
+  Zeiten und Farben echt, blendet die Quickinfo aber nicht ein (unter Wayland fehlt noch ein
+  Popup ohne Eingabe-Grab). TTM_TRACKACTIVATE, TTM_POPUP, Statusleisten-Quickinfos: ohne Anzeige.
 - **KI-PE-021** · Zwischenablage und Ordnerdialog (seit 2026-12-19): Nur Text geht über die
   Wayland-Auswahl zu anderen Programmen; andere Formate (Bilder, Dateilisten, eigene Formate)
   bleiben im Prozess. Wayland erlaubt Setzen und Lesen nur mit Tastaturfokus: ohne Fokus

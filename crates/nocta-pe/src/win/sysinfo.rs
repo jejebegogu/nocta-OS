@@ -1340,6 +1340,48 @@ unsafe extern "win64" fn GetPrivateProfileStringA(
     std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
     profile_ret(out.len(), size, multi && items.iter().map(|s| s.len() + 1).sum::<usize>() + 1 > size as usize)
 }
+/// Abschnittsnamen als Liste mit doppeltem NUL (wie GetPrivateProfileString mit NULL-Abschnitt)
+unsafe extern "win64" fn GetPrivateProfileSectionNamesW(buf: *mut u16, size: u32, file: *const u16) -> u32 {
+    GetPrivateProfileStringW(std::ptr::null(), std::ptr::null(), std::ptr::null(), buf, size, file)
+}
+unsafe extern "win64" fn GetPrivateProfileSectionNamesA(buf: *mut u8, size: u32, file: *const u8) -> u32 {
+    GetPrivateProfileStringA(std::ptr::null(), std::ptr::null(), std::ptr::null(), buf, size, file)
+}
+/// Alle „Schlüssel=Wert“-Zeilen eines Abschnitts, Liste mit doppeltem NUL
+fn section_lines(sec: Option<String>, file: Option<String>) -> Vec<String> {
+    let ini = ini_path(file).map(|p| ini_load(&p)).unwrap_or_default();
+    sec.and_then(|s| ini.section(&s).map(|k| k.iter().map(|(k, v)| format!("{k}={v}")).collect())).unwrap_or_default()
+}
+unsafe extern "win64" fn GetPrivateProfileSectionW(sec: *const u16, buf: *mut u16, size: u32, file: *const u16) -> u32 {
+    if buf.is_null() || size == 0 {
+        return 0;
+    }
+    let items = section_lines(str_w(sec), str_w(file));
+    let out = profile_out(&items, true, size as usize);
+    std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
+    profile_ret(out.len(), size, items.iter().map(|s| s.encode_utf16().count() + 1).sum::<usize>() + 1 > size as usize)
+}
+unsafe extern "win64" fn GetPrivateProfileSectionA(sec: *const u8, buf: *mut u8, size: u32, file: *const u8) -> u32 {
+    if buf.is_null() || size == 0 {
+        return 0;
+    }
+    let items = section_lines(str_a(sec), str_a(file));
+    let mut out: Vec<u8> = Vec::new();
+    for it in &items {
+        out.extend_from_slice(it.as_bytes());
+        out.push(0);
+    }
+    let truncated = out.len() + 1 > size as usize;
+    if truncated {
+        out.truncate((size as usize).saturating_sub(2));
+        out.extend_from_slice(&[0, 0]);
+        out.truncate(size as usize);
+    } else {
+        out.push(0);
+    }
+    std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
+    profile_ret(out.len(), size, truncated)
+}
 unsafe extern "win64" fn GetPrivateProfileIntW(sec: *const u16, key: *const u16, def: i32, file: *const u16) -> u32 {
     let (items, _) = profile_get(str_w(sec), str_w(key), None, str_w(file));
     parse_profile_int(items.first().map(String::as_str).unwrap_or(""), def)
@@ -1545,6 +1587,10 @@ pub fn exports() -> super::ExportTable {
         GetPrivateProfileStringA,
         GetPrivateProfileStringW,
         GetPrivateProfileIntA,
+        GetPrivateProfileSectionNamesW,
+        GetPrivateProfileSectionNamesA,
+        GetPrivateProfileSectionW,
+        GetPrivateProfileSectionA,
         GetPrivateProfileIntW,
         WritePrivateProfileStringA,
         WritePrivateProfileStringW,

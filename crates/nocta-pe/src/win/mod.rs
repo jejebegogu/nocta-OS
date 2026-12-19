@@ -16,6 +16,7 @@ pub mod crtmath;
 pub mod crtmisc;
 pub mod cxxeh;
 mod cxxeh32;
+mod dbghelp;
 pub mod desktop;
 pub mod filemap;
 mod filesec;
@@ -99,6 +100,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
+        ("comctl32", 380) => Some("LoadIconMetric"),
+        ("comctl32", 381) => Some("LoadIconWithScaleDown"),
         ("comctl32", 410) => Some("SetWindowSubclass"),
         ("comctl32", 411) => Some("GetWindowSubclass"),
         ("comctl32", 412) => Some("RemoveWindowSubclass"),
@@ -169,6 +172,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "comdlg32" => Some(user32::comdlg32_exports()),
         "wtsapi32" => Some(sysmisc::wtsapi32_exports()),
         "uxtheme" => Some(desktop::uxtheme_exports()),
+        "dbghelp" | "imagehlp" => Some(dbghelp::exports()),
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),

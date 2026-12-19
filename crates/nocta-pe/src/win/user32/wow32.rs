@@ -37,6 +37,8 @@ const TVITEM_L: &[u8] = b"wpwwpwwwwp";
 const TVINSERT_L: &[u8] = b"ppwpwwpwwwwp";
 const TVHITTEST_L: &[u8] = b"wwwp";
 const TVM_GETITEMRECT: u32 = 0x1104;
+/// TCITEM (mask, dwState, dwStateMask, pszText, cchTextMax, iImage, lParam)
+const TCITEM_L: &[u8] = b"wwwpwwp";
 
 const WM_CREATE: u32 = 0x0001;
 const WM_NCCREATE: u32 = 0x0081;
@@ -229,6 +231,12 @@ fn app_msg_layout(h: usize, msg: u32) -> Option<&'static [u8]> {
         return match msg {
             0x1005 | 0x104B | 0x1006 | 0x104C | 0x1007 | 0x104D | 0x102B | 0x102D | 0x1073 | 0x102E | 0x1074 => Some(LVITEM_L),
             0x1018 | 0x105F | 0x101A | 0x1060 | 0x101B | 0x1061 => Some(LVCOLUMN_L),
+            _ => None,
+        };
+    }
+    if atom == tabctl::TAB_ATOM {
+        return match msg {
+            0x1305 | 0x133C | 0x1306 | 0x133D | 0x1307 | 0x133E => Some(TCITEM_L),
             _ => None,
         };
     }

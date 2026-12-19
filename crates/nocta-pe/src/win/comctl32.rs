@@ -312,6 +312,34 @@ unsafe extern "win64" fn ImageList_LoadImageA(inst: usize, name: usize, cx: i32,
     load_image_list(super::rsrc::LoadImageA(inst, name, kind, 0, 0, flags), cx, mask)
 }
 
+// ---- Symbole in Systemgröße (LoadIconMetric, LoadIconWithScaleDown) -------------------------
+
+const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+const HRESULT_NOT_FOUND: i32 = 0x8007_0716u32 as i32; // HRESULT_FROM_WIN32(ERROR_RESOURCE_NAME_NOT_FOUND)
+
+/// Symbol aus den Ressourcen in genau der gewünschten Größe laden (Ordinal 381)
+unsafe extern "win64" fn LoadIconWithScaleDown(inst: usize, name: usize, cx: i32, cy: i32, out: *mut u8) -> i32 {
+    if out.is_null() || cx <= 0 || cy <= 0 {
+        return E_INVALIDARG;
+    }
+    let h = super::rsrc::LoadImageW(inst, name, 1, cx, cy, 0); // IMAGE_ICON
+    crate::wow::put_ptr(out, h);
+    if h == 0 {
+        HRESULT_NOT_FOUND
+    } else {
+        0
+    }
+}
+/// LIM_SMALL (0) = SM_CXSMICON, LIM_LARGE (1) = SM_CXICON (Ordinal 380)
+unsafe extern "win64" fn LoadIconMetric(inst: usize, name: usize, lims: i32, out: *mut u8) -> i32 {
+    let s = match lims {
+        0 => 16,
+        1 => 32,
+        _ => return E_INVALIDARG,
+    };
+    LoadIconWithScaleDown(inst, name, s, s, out)
+}
+
 pub fn exports() -> super::ExportTable {
     let mut v: super::ExportTable = vec![
         ("ImageList_Create", ImageList_Create as *const () as usize),
@@ -357,6 +385,8 @@ pub fn exports() -> super::ExportTable {
             v.push((alias, a));
         }
     }
+    v.push(("LoadIconWithScaleDown", LoadIconWithScaleDown as *const () as usize));
+    v.push(("LoadIconMetric", LoadIconMetric as *const () as usize));
     v.extend(super::user32::subclass_exports());
     v
 }

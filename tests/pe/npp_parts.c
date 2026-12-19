@@ -49,6 +49,22 @@ static ULONG STDMETHODCALLTYPE z_add(IDropTarget *t) { return ++((Ziel *)t)->ref
 static ULONG STDMETHODCALLTYPE z_rel(IDropTarget *t) { return --((Ziel *)t)->ref; }
 static IDropTargetVtbl zvt = {z_qi, z_add, z_rel, NULL, NULL, NULL, NULL};
 
+static int tcn_changing, tcn_change, tab_drawn, sb_drawn;
+static LRESULT CALLBACK eltern(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NOTIFY) {
+        NMHDR *n = (NMHDR *)l;
+        if (n->code == TCN_SELCHANGING) { tcn_changing++; return FALSE; }
+        if (n->code == TCN_SELCHANGE) tcn_change++;
+    }
+    if (m == WM_DRAWITEM) {
+        DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)l;
+        if (d->CtlType == ODT_TAB && d->itemData == 0x77) tab_drawn++;
+        if (d->CtlType != ODT_TAB && d->itemData == 0x99) sb_drawn++;
+        return TRUE;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
 static int once_runs;
 static BOOL CALLBACK once_fn(PINIT_ONCE o, PVOID p, PVOID *ctx) {
     (void)o; (void)p;
@@ -262,6 +278,94 @@ int main(void) {
     PRUEFE(hue == 0 && lum == 120 && sat == 240);
     PRUEFE(ColorHLSToRGB(0, 120, 240) == RGB(255, 0, 0));
     printf("shlwapi=ok\n");
+
+    /* Registerkarten, Statusleiste, Quickinfos, Menüeinträge, GetUpdateRgn */
+    wc.lpfnWndProc = eltern; wc.lpszClassName = "NppEltern";
+    RegisterClassA(&wc);
+    HWND el = CreateWindowExA(0, "NppEltern", "el", WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, NULL, NULL, hi, NULL);
+    HWND tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | TCS_OWNERDRAWFIXED, 0, 0, 300, 200, el, (HMENU)5, hi, NULL);
+    PRUEFE(tab != NULL);
+    TCITEMW ti = {0};
+    ti.mask = TCIF_TEXT | TCIF_PARAM;
+    ti.pszText = L"eins"; ti.lParam = 0x77;
+    PRUEFE(SendMessageW(tab, TCM_INSERTITEMW, 0, (LPARAM)&ti) == 0);
+    ti.pszText = L"zwei"; ti.lParam = 0x78;
+    PRUEFE(SendMessageW(tab, TCM_INSERTITEMW, 1, (LPARAM)&ti) == 1);
+    PRUEFE(SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0) == 2 && SendMessageW(tab, TCM_GETCURSEL, 0, 0) == 0);
+    WCHAR tb[16];
+    TCITEMW q = {0};
+    q.mask = TCIF_TEXT | TCIF_PARAM; q.pszText = tb; q.cchTextMax = 16;
+    PRUEFE(SendMessageW(tab, TCM_GETITEMW, 1, (LPARAM)&q) && lstrcmpW(tb, L"zwei") == 0 && q.lParam == 0x78);
+    RECT r1;
+    PRUEFE(SendMessageW(tab, TCM_GETITEMRECT, 1, (LPARAM)&r1) && r1.right > r1.left && r1.bottom > 0);
+    TCHITTESTINFO ht = {{(r1.left + r1.right) / 2, (r1.top + r1.bottom) / 2}, 0};
+    PRUEFE(SendMessageW(tab, TCM_HITTEST, 0, (LPARAM)&ht) == 1 && ht.flags == TCHT_ONITEM);
+    PRUEFE(SendMessageW(tab, TCM_SETCURSEL, 1, 0) == 0 && tcn_change == 0); /* ohne Benachrichtigung */
+    SendMessageW(tab, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(2, r1.bottom / 2)); /* Klick auf Karte 0 */
+    PRUEFE(tcn_changing == 1 && tcn_change == 1 && SendMessageW(tab, TCM_GETCURSEL, 0, 0) == 0);
+    RECT ar = {0, 0, 300, 200};
+    SendMessageW(tab, TCM_ADJUSTRECT, FALSE, (LPARAM)&ar);
+    PRUEFE(ar.top >= r1.bottom && ar.bottom < 200);
+    SendMessageW(tab, TCM_ADJUSTRECT, TRUE, (LPARAM)&ar);
+    PRUEFE(ar.left == 0 && ar.top == 0 && ar.right == 300 && ar.bottom == 200);
+    UpdateWindow(tab);
+    PRUEFE(tab_drawn == 1);
+    PRUEFE(SendMessageW(tab, TCM_DELETEITEM, 0, 0) && SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0) == 1);
+
+    HWND sb = CreateWindowExW(0, STATUSCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, el, (HMENU)6, hi, NULL);
+    PRUEFE(sb != NULL);
+    RECT er, sr;
+    GetClientRect(el, &er);
+    GetWindowRect(sb, &sr);
+    MapWindowPoints(NULL, el, (POINT *)&sr, 2);
+    PRUEFE(sr.bottom == er.bottom && sr.right - sr.left == er.right && sr.bottom - sr.top > 10);
+    int kanten[3] = {100, 200, -1};
+    PRUEFE(SendMessageW(sb, SB_SETPARTS, 3, (LPARAM)kanten));
+    PRUEFE(SendMessageW(sb, SB_SETTEXTW, 1, (LPARAM)L"Zeile 1"));
+    PRUEFE(SendMessageW(sb, SB_GETTEXTLENGTHW, 1, 0) == 7);
+    PRUEFE(SendMessageW(sb, SB_GETTEXTW, 1, (LPARAM)tb) == 7 && lstrcmpW(tb, L"Zeile 1") == 0);
+    PRUEFE(SendMessageW(sb, SB_GETPARTS, 0, 0) == 3);
+    PRUEFE(SendMessageW(sb, SB_SETTEXTW, 2 | SBT_OWNERDRAW, 0x99));
+    UpdateWindow(sb);
+    PRUEFE(sb_drawn == 1);
+
+    HWND tt = CreateWindowExW(0, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP, 0, 0, 0, 0, el, NULL, hi, NULL);
+    PRUEFE(tt != NULL);
+    TTTOOLINFOW tool = {0};
+    tool.cbSize = sizeof tool; tool.uFlags = TTF_SUBCLASS; tool.hwnd = el; tool.uId = 3;
+    tool.rect.right = 50; tool.rect.bottom = 50; tool.lpszText = L"Hilfe";
+    PRUEFE(SendMessageW(tt, TTM_ADDTOOLW, 0, (LPARAM)&tool));
+    PRUEFE(SendMessageW(tt, TTM_GETTOOLCOUNT, 0, 0) == 1);
+    WCHAR tip[80] = {0};
+    TTTOOLINFOW g2 = {0};
+    g2.cbSize = sizeof g2; g2.hwnd = el; g2.uId = 3; g2.lpszText = tip;
+    PRUEFE(SendMessageW(tt, TTM_GETTOOLINFOW, 0, (LPARAM)&g2) && lstrcmpW(tip, L"Hilfe") == 0 && g2.rect.right == 50);
+    SendMessageW(tt, TTM_DELTOOLW, 0, (LPARAM)&g2);
+    PRUEFE(SendMessageW(tt, TTM_GETTOOLCOUNT, 0, 0) == 0);
+
+    HMENU mn = CreatePopupMenu();
+    MENUITEMINFOW mi = {0};
+    mi.cbSize = sizeof mi; mi.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_STATE;
+    mi.wID = 40; mi.dwTypeData = L"Öffnen"; mi.dwItemData = 0xABC; mi.fState = MFS_CHECKED;
+    PRUEFE(InsertMenuItemW(mn, 0, TRUE, &mi));
+    MENUITEMINFOW mo = {0};
+    WCHAR mt[32];
+    mo.cbSize = sizeof mo; mo.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_STATE; mo.dwTypeData = mt; mo.cch = 32;
+    PRUEFE(GetMenuItemInfoW(mn, 40, FALSE, &mo) && mo.wID == 40 && mo.dwItemData == 0xABC && (mo.fState & MFS_CHECKED) && lstrcmpW(mt, L"Öffnen") == 0 && mo.cch == 6);
+    mi.fMask = MIIM_STRING; mi.dwTypeData = L"Zu";
+    PRUEFE(SetMenuItemInfoW(mn, 0, TRUE, &mi));
+    PRUEFE(GetMenuStringW(mn, 40, mt, 32, MF_BYCOMMAND) == 2);
+    PRUEFE(SetMenuItemBitmaps(mn, 40, MF_BYCOMMAND, NULL, NULL));
+    DestroyMenu(mn);
+
+    HRGN rg = CreateRectRgn(0, 0, 0, 0);
+    InvalidateRect(el, NULL, FALSE);
+    PRUEFE(GetUpdateRgn(el, rg, FALSE) == SIMPLEREGION);
+    ValidateRect(el, NULL);
+    PRUEFE(GetUpdateRgn(el, rg, FALSE) == NULLREGION);
+    DeleteObject(rg);
+    DestroyWindow(el);
+    printf("steuerelemente=ok\n");
 
     DestroyWindow(top);
     DestroyWindow(cw);

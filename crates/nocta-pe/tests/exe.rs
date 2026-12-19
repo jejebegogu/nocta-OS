@@ -1903,6 +1903,7 @@ fn notepadpp_parts() {
         "dateien=ok\n",
         "kernel=ok\n",
         "shlwapi=ok\n",
+        "steuerelemente=ok\n",
         "fertig\n",
     ] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");

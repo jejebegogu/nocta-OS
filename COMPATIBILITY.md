@@ -507,6 +507,17 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetApplicationRestartSettings. **shlwapi:** PathIsNetworkPathA/W, PathGetDriveNumberA/W,
   PathMatchSpecA/W, PathCanonicalizeA/W, PathCompactPathExW, PathCreateFromUrlW,
   AssocQueryStringW, ColorRGBToHLS, ColorHLSToRGB, ColorAdjustLuma.
+- **Steuerelemente für Notepad++ (2026-12-19, Test `notepadpp_parts`):** `SysTabControl32`
+  (TCM_INSERT/GET/SET/DELETEITEM A/W, Auswahl mit TCN_SELCHANGING/TCN_SELCHANGE, Maus und
+  Pfeiltasten, TCM_GETITEMRECT, TCM_HITTEST, TCM_ADJUSTRECT, TCM_SETITEMSIZE, TCM_SETPADDING,
+  TCM_SETMINTABWIDTH, Bildlisten, Owner-Draw mit WM_DRAWITEM/ODT_TAB, mehrzeilig, unten,
+  Schaltflächen-Stil, Blätterpfeile), `msctls_statusbar32` (Abschnitte, Texte A/W mit
+  Tabulator-Ausrichtung, Owner-Draw, einfacher Modus, Symbole, Größengriff, Ausrichtung am
+  Elternfenster), `tooltips_class32` (Verwaltung, ohne Anzeige: KI-PE-025). **user32:**
+  Get/SetMenuItemInfoA/W, InsertMenuItemA/W, SetMenuItemBitmaps, GetUpdateRgn; GetDCEx
+  verknüpft jetzt DCX_INTERSECTRGN/DCX_EXCLUDERGN mit dem Ausschneidebereich. **comctl32:**
+  LoadIconWithScaleDown (Ordinal 381), LoadIconMetric (380). **dbghelp/imagehlp:**
+  ImageNtHeader. **kernel32:** GetPrivateProfileSectionNamesA/W, GetPrivateProfileSectionA/W.
 - Korrektur: SetFocus auf das schon fokussierte Fenster schickte erneut WM_SETFOCUS – mit
   Scintilla/Notepad++ eine Endlosschleife (Editor meldet Fokus → Hauptfenster setzt Fokus …).
 

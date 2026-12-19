@@ -1157,6 +1157,9 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),
         ("syslistview32", super::commctl::LISTVIEW_ATOM, super::commctl::listview_proc as *const () as usize, 0),
         ("systreeview32", super::treeview::TREEVIEW_ATOM, super::treeview::treeview_proc as *const () as usize, 0),
+        ("systabcontrol32", super::tabctl::TAB_ATOM, super::tabctl::tab_proc as *const () as usize, 0),
+        ("tooltips_class32", super::tooltip::TOOLTIP_ATOM, super::tooltip::tooltip_proc as *const () as usize, 0),
+        ("msctls_statusbar32", super::statusbar::STATUS_ATOM, super::statusbar::status_proc as *const () as usize, 0),
         // RichEdit (riched20/msftedit, nur reiner Text – KI-PE-017)
         ("richedit50w", 0xBF10, super::richedit::richedit_proc as *const () as usize, 0),
         ("richedit20w", 0xBF11, super::richedit::richedit_proc as *const () as usize, 0),

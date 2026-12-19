@@ -393,6 +393,10 @@ pub fn window_dc(hwnd: usize, _paint: bool) -> usize {
     gdi(|g| new_dc(g, Target::Window(hwnd)))
 }
 /// DC freigeben (EndPaint/ReleaseDC).
+/// Für user32: Region auf ein Rechteck setzen (GetUpdateRgn)
+pub(crate) fn region_set_rect(h: usize, r: Option<(i32, i32, i32, i32)>) -> i32 {
+    region::set_rect(h, r)
+}
 pub fn release_dc(hdc: usize) {
     gdi(|g| {
         drop_dc(g, hdc);
@@ -1320,18 +1324,15 @@ unsafe extern "win64" fn DrawTextExA(hdc: usize, s: *mut u8, n: i32, r: *mut Rec
     let wl = w.len() as i32;
     DrawTextExW(hdc, w.as_mut_ptr(), wl, r, flags, p)
 }
-/// GetDCEx: DCX_WINDOW (0x1) wie GetWindowDC, sonst wie GetDC. Zusätzliche Beschneidung
-/// (DCX_INTERSECTRGN/DCX_EXCLUDERGN) kann nocta-pe noch nicht (keine Clip-Regionen, KI-PE-024).
+/// GetDCEx: DCX_WINDOW (0x1) wie GetWindowDC, sonst wie GetDC. DCX_INTERSECTRGN (0x80) bzw.
+/// DCX_EXCLUDERGN (0x40) verknüpfen die Region (Bildschirmkoordinaten) mit dem Ausschneidebereich.
 extern "win64" fn GetDCEx(hwnd: usize, rgn: usize, flags: u32) -> usize {
-    if rgn != 0 && flags & 0xC0 != 0 {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| eprintln!("nocta-pe: GetDCEx: Beschneidung mit Region wird nicht unterstützt (KI-PE-024)"));
+    let dc = if flags & 0x1 != 0 { GetWindowDC(hwnd) } else { GetDC(hwnd) };
+    if dc != 0 && rgn > 1 && flags & 0xC0 != 0 {
+        let (ox, oy) = user32::screen_offset(hwnd);
+        region::clip_with(dc, rgn, -ox, -oy, flags & 0x40 != 0);
     }
-    if flags & 0x1 != 0 {
-        GetWindowDC(hwnd)
-    } else {
-        GetDC(hwnd)
-    }
+    dc
 }
 
 // ---- Bitmaps ---------------------------------------------------------------------------------
@@ -2245,6 +2246,12 @@ pub(crate) mod api {
     /// BitBlt (SRCCOPY) für andere Module
     pub fn blit(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32) -> bool {
         BitBlt(dst, x, y, w, h, src, sx, sy, SRCCOPY) != 0
+    }
+    pub fn get_dc(hwnd: usize) -> usize {
+        GetDC(hwnd)
+    }
+    pub fn release_dc(hwnd: usize, hdc: usize) {
+        ReleaseDC(hwnd, hdc);
     }
     pub fn memory_dc() -> usize {
         CreateCompatibleDC(0)
