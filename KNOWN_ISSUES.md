@@ -65,7 +65,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   als Fehler. shlwapi: nur die in COMPATIBILITY.md genannten Pfad- und Textfunktionen,
   SHAutoComplete gibt E_NOTIMPL, DrawEdge ohne BF_DIAGONAL (meldet Fehler), DrawFrameControl-Symbole sind
   eigene Pixelmuster, nicht die Windows-Glyphen; GetDIBits nach 1/4/8 Bit schreibt eine
-  Graustufen-Farbtabelle, DIB_PAL_COLORS fehlt. Die Einfügemarke blinkt nicht (GetCaretBlinkTime
+  Graustufen-Farbtabelle, DIB_PAL_COLORS fehlt. Hooks wirken nur im eigenen Prozess (dwThreadId = 0
+  heißt: alle Threads dieses Programms); Low-Level-, Journal-, Shell- und Nachrichtenfilter-Hooks
+  fehlen, WH_CBT meldet nur HCBT_CREATEWND/HCBT_DESTROYWND. Die Einfügemarke blinkt nicht (GetCaretBlinkTime
   liefert nur den gespeicherten Wert). Pfadfunktionen kennen keine „\\\\?\\“-Langpfade. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird

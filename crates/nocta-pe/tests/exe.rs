@@ -397,6 +397,19 @@ fn frames_and_dibits() {
     }
 }
 
+/// Fenster-Hooks (SetWindowsHookEx) im eigenen Prozess
+#[test]
+fn window_hooks() {
+    let Some(exe) = build("hooks", "hooks", &[]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["cbt=ok\n", "callwndproc=ok\n", "getmessage=ok\n", "tastatur=ok\n", "abgelehnt=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+
 /// shlwapi.dll: Pfad- und Zeichenkettenhelfer
 #[test]
 fn shlwapi_paths() {

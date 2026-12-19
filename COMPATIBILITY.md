@@ -406,6 +406,12 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (Zähler), SetCaretPos, GetCaretPos, Get/SetCaretBlinkTime; eine Marke je Thread, beim Anzeigen
   invertiert über das Fensterbild gelegt. Grenzen: KI-PE-018. Nachweis: Test
   `caret_is_drawn_and_hidden` im Compositor (64 und 32 Bit, Pixel geprüft).
+- **Fenster-Hooks (user32):** SetWindowsHookExA/W, SetWindowsHookA/W, UnhookWindowsHookEx,
+  CallNextHookEx (Ketten, neuester zuerst) für WH_GETMESSAGE (darf MSG ändern), WH_KEYBOARD und
+  WH_MOUSE (Rückgabe ≠ 0 verwirft), WH_CALLWNDPROC/WH_CALLWNDPROCRET (nur gesendete
+  Nachrichten), WH_CBT (HCBT_CREATEWND verhindert das Fenster, HCBT_DESTROYWND). Andere Arten:
+  NULL mit ERROR_INVALID_HOOK_FILTER und Meldung. Grenzen: KI-PE-018. Nachweis: Test
+  `window_hooks` (64 und 32 Bit).
 - **MessageBox ohne Anzeige:** ohne Wayland-Compositor Ausgabe auf stderr, Rückgabe 0 mit
   ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION statt endlosen Wartens.
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`

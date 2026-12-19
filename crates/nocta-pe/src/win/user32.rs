@@ -15,6 +15,7 @@ mod caret;
 mod commctl;
 mod controls;
 mod dialogs;
+mod hooks;
 mod ipc;
 mod lists;
 mod menus;
@@ -663,10 +664,12 @@ pub fn send(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
         teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;
     };
-    if proc_ == 0 {
-        return def_window_proc(hwnd, msg, wp, lp, false);
-    }
-    wow32::call_proc(proc_, hwnd, msg, wp, lp)
+    hooks::around_send(hwnd, msg, wp, lp, |hwnd, msg, wp, lp| {
+        if proc_ == 0 {
+            return def_window_proc(hwnd, msg, wp, lp, false);
+        }
+        wow32::call_proc(proc_, hwnd, msg, wp, lp)
+    })
 }
 
 fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
@@ -853,6 +856,13 @@ unsafe fn create_window(
     let lp = &cs as *const CreateStruct as isize;
     // Zeichensatz des Aufrufs (CreateWindowExA/W) gilt für die Erzeugungsnachrichten; eingebaute
     // Steuerelemente merken ihn sich z. B. für ihre WM_NOTIFY-Codes (A- oder W-Variante).
+    if hooks::cbt_create(hwnd, lp) {
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() {
+            eprintln!("nocta-pe: CreateWindowEx({}): CBT-Hook lehnt ab", cls.name);
+        }
+        ui(|u| u.wnds.remove(&hwnd));
+        return 0;
+    }
     if controls::with_charset(wide, || send(hwnd, WM_NCCREATE, 0, lp)) == 0 {
         if std::env::var_os("NOCTA_PE_TRACE").is_some() {
             eprintln!("nocta-pe: CreateWindowEx({}): WM_NCCREATE lehnt ab", cls.name);
@@ -970,6 +980,9 @@ fn destroy(hwnd: usize) -> bool {
     // Kinder zuerst
     let children: Vec<usize> =
         ui(|u| u.wnds.iter().filter(|(_, w)| w.parent == hwnd && w.style & WS_CHILD != 0).map(|(h, _)| *h).collect());
+    if hooks::cbt_destroy(hwnd) {
+        return false;
+    }
     send(hwnd, WM_DESTROY, 0, 0);
     for c in children {
         destroy(c);
@@ -1678,7 +1691,11 @@ unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
         dispatch_sent();
         menus::refresh_bars();
         if let Some(m) = try_get(hwnd, min, max, true) {
+            if hooks::filter_input(&m, true) {
+                continue; // vom Tastatur-/Maus-Hook verworfen
+            }
             write_msg(out, &m);
+            hooks::get_message(out, true);
             return if m.message == WM_QUIT { 0 } else { 1 };
         }
         wait_for_message();
@@ -1693,12 +1710,19 @@ unsafe extern "win64" fn GetMessageW(out: *mut MSG, hwnd: usize, min: u32, max: 
 unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
     dispatch_sent();
     menus::refresh_bars();
-    match try_get(hwnd, min, max, flags & PM_REMOVE != 0) {
-        Some(m) => {
-            write_msg(out, &m);
-            1
-        }
-        None => 0,
+    let remove = flags & PM_REMOVE != 0;
+    loop {
+        return match try_get(hwnd, min, max, remove) {
+            Some(m) => {
+                if hooks::filter_input(&m, remove) {
+                    continue; // vom Tastatur-/Maus-Hook verworfen
+                }
+                write_msg(out, &m);
+                hooks::get_message(out, remove);
+                1
+            }
+            None => 0,
+        };
     }
 }
 unsafe extern "win64" fn PeekMessageW(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
@@ -1798,7 +1822,7 @@ unsafe fn dispatch(m: *const MSG) -> isize {
     if m.hwnd == 0 {
         return 0;
     }
-    let r = send(m.hwnd, m.message, m.wparam, m.lparam);
+    let r = hooks::dispatching(|| send(m.hwnd, m.message, m.wparam, m.lparam));
     if m.message == WM_PAINT {
         // Hat die Prozedur nicht gezeichnet (kein BeginPaint), gilt das Fenster trotzdem als gültig
         ui(|u| {
@@ -2633,6 +2657,7 @@ pub fn exports() -> ExportTable {
     v.extend(scroll::exports());
     v.extend(wndmisc::exports());
     v.extend(caret::exports());
+    v.extend(hooks::exports());
     for (n, a) in [
         ("IsDialogMessageA", controls::IsDialogMessageA as *const () as usize),
         ("IsDialogMessageW", controls::IsDialogMessageW as *const () as usize),

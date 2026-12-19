@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: Fenster-Hooks (WH_GETMESSAGE, WH_KEYBOARD, WH_MOUSE, WH_CALLWNDPROC(RET), WH_CBT).
+  Nachweis: Test `window_hooks`; ganze Suite 41/41 auf 64 und 32 Bit, Lib-Tests 62/62.
 - nocta-pe: Einfügemarke (Caret-API). Nachweis: Test `caret_is_drawn_and_hidden` im
   Headless-Compositor, Pixel vor/nach HideCaret/ShowCaret geprüft (64 und 32 Bit).
 - nocta-pe: DrawEdge, DrawFrameControl, DrawFocusRect, InvertRect, GetDIBits, SetDIBits.
