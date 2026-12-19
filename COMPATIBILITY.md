@@ -607,7 +607,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   VariantTimeToSystemTime (auch Ordinalzahlen 184/185). **ole32:** CoLockObjectExternal.
   **shell32:** SHAddToRecentDocs (→ `recently-used.xbel` des Linux-Desktops, KI-PE-034).
   **user32:** Fenster dürfen 0×0 Pixel Clientfläche haben (MFC CSplitterWnd rechnet sonst ohne
-  Spalten-/Zeilentabelle).
+  Spalten-/Zeilentabelle); Kindfenster werden an der Clientfläche des Elternfensters
+  abgeschnitten; maximierte MDI-Kinder mit Rahmen decken den MDI-Client ganz ab.
 - **32-Bit-Ausnahmen (2026-12-19):** `__CxxFrameHandler3` und `RtlUnwind` bekamen in 32 Bit die
   Signatur ihrer 64-Bit-Fassung mit `u64`-Argumenten und lasen dadurch falsche Stapelplätze
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;

@@ -193,17 +193,18 @@ pub(super) fn nc_bars(style: u32) -> (i32, i32) {
 }
 
 /// Leisten eines Fensters (Nicht-Client) in `out` zeichnen; (bx, by) ist der Client-Ursprung
-pub(super) fn blit_bars(w: &Wnd, out: &mut [u32], ow: i32, oh: i32, bx: i32, by: i32) {
+pub(super) fn blit_bars(w: &Wnd, out: &mut [u32], ow: i32, oh: i32, bx: i32, by: i32, clip: (i32, i32, i32, i32)) {
     let (vs, hs) = nc_bars(w.style);
+    let (cl, ct, cr, cb) = (clip.0.max(0), clip.1.max(0), clip.2.min(ow), clip.3.min(oh));
     let mut put = |px: &[u32], x0: i32, y0: i32, pw: i32, ph: i32| {
         for y in 0..ph {
             let ty = y0 + y;
-            if ty < 0 || ty >= oh {
+            if ty < ct || ty >= cb {
                 continue;
             }
             for x in 0..pw {
                 let tx = x0 + x;
-                if tx >= 0 && tx < ow {
+                if tx >= cl && tx < cr {
                     out[(ty * ow + tx) as usize] = px[(y * pw + x) as usize];
                 }
             }

@@ -1515,11 +1515,11 @@ fn present(u: &mut Ui, top: usize) {
         }
         o
     };
-    compose_children(u, top, 0, 0, &mut out, cw, ch);
+    compose_children(u, top, 0, 0, &mut out, cw, ch, (0, 0, cw, ch));
     caret::overlay(u, top, &mut out, cw, ch);
     let w = u.wnds.get(&top).unwrap();
     if vs > 0 || hs > 0 {
-        scroll::blit_bars(w, &mut out, cw, ch, 0, 0);
+        scroll::blit_bars(w, &mut out, cw, ch, 0, 0, (0, 0, i32::MAX, i32::MAX));
     }
     let (out, ch) = if w.menu != 0 {
         // Menüleiste oben; ist sie noch nicht in dieser Breite gezeichnet, schlicht füllen
@@ -1549,30 +1549,35 @@ fn present(u: &mut Ui, top: usize) {
     }
 }
 
-fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow: i32, oh: i32) {
+/// Kinder von `parent` in `out` zeichnen. `clip` (l, t, r, b in `out`-Koordinaten) ist die
+/// Clientfläche des Elternfensters: wie unter Windows ragt nichts darüber hinaus.
+#[allow(clippy::too_many_arguments)]
+fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow: i32, oh: i32, clip: (i32, i32, i32, i32)) {
     let mut kids: Vec<usize> =
         u.wnds.iter().filter(|(_, w)| w.parent == parent && w.style & WS_CHILD != 0 && w.visible).map(|(h, _)| *h).collect();
     // Von unten nach oben zeichnen; Gruppenfelder liegen immer zuunterst
     kids.sort_by_key(|h| (!is_group_box(&u.wnds[h]), std::cmp::Reverse(u.wnds[h].z)));
+    let (cl, ct, cr, cb) = (clip.0.max(0), clip.1.max(0), clip.2.min(ow), clip.3.min(oh));
     for k in kids {
         let c = &u.wnds[&k];
         let (bx, by) = (ox + c.x, oy + c.y);
         for y in 0..c.ch {
             let ty = by + y;
-            if ty < 0 || ty >= oh {
+            if ty < ct || ty >= cb {
                 continue;
             }
             for x in 0..c.cw {
                 let tx = bx + x;
-                if tx >= 0 && tx < ow {
+                if tx >= cl && tx < cr {
                     out[(ty * ow + tx) as usize] = c.buf[(y * c.cw + x) as usize];
                 }
             }
         }
-        compose_children(u, k, bx, by, out, ow, oh);
+        let inner = (bx.max(cl), by.max(ct), (bx + c.cw).min(cr), (by + c.ch).min(cb));
+        compose_children(u, k, bx, by, out, ow, oh, inner);
         let (vs, hs) = scroll::nc_bars(c.style);
         if vs > 0 || hs > 0 {
-            scroll::blit_bars(c, out, ow, oh, bx, by);
+            scroll::blit_bars(c, out, ow, oh, bx, by, (cl, ct, cr, cb));
         }
     }
 }

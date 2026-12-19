@@ -67,12 +67,23 @@ fn active(client: usize) -> usize {
     mdi(client, |m| m.children.last().copied().unwrap_or(0))
 }
 
-/// Kind auf die volle Client-Fläche setzen
-fn fit(client: usize, child: usize) {
+/// Lage eines maximierten Kindes: die Clientfläche des Kindes deckt den MDI-Client genau ab.
+/// Windows legt dazu den Rahmen außerhalb (-Rand, -Titel); hier liegt bei Kindfenstern der
+/// Client an der Fensterposition (Rahmen von Kindfenstern werden nicht gezeichnet), also 0,0 und
+/// nur die Größe um den Rahmen erweitert (KI-PE-032).
+fn max_rect(client: usize, style: u32) -> (i32, i32, i32, i32) {
     let mut r = Rect::default();
     // SAFETY: lokales RECT
     unsafe { GetClientRect(client, &mut r) };
-    SetWindowPos(child, 0, 0, 0, r.r - r.l, r.b - r.t, 0x0004 | 0x0010); // NOZORDER|NOACTIVATE
+    let (l, t, rr, b) = nc_size(style);
+    (0, 0, r.r - r.l + l + rr, r.b - r.t + t + b)
+}
+
+/// Kind auf die volle Client-Fläche setzen
+fn fit(client: usize, child: usize) {
+    let style = ui(|u| u.wnds.get(&child).map_or(0, |w| w.style));
+    let (x, y, w, h) = max_rect(client, style);
+    SetWindowPos(child, 0, x, y, w, h, 0x0004 | 0x0010); // NOZORDER|NOACTIVATE
 }
 
 /// Ein Kind aktivieren: nach oben in der Reihenfolge, dann benachrichtigen
@@ -130,18 +141,17 @@ unsafe fn create_child(client: usize, cs: *const u8, wide: bool) -> usize {
     let style = *(cs.add(3 * p + 16) as *const u32);
     let id = mdi(client, |m| m.first_id + m.children.len() as u32);
     let title_s = if wide { str_w(title as *const u16) } else { str_a(title as *const u8) };
-    let mut r = Rect::default();
-    GetClientRect(client, &mut r);
     let st = (style | WS_CHILD | WS_CLIPSIBLINGS | WS_MAXIMIZE) & !WS_VISIBLE;
+    let (x, y, w, h) = max_rect(client, st);
     let h = create_window(
         WS_EX_MDICHILD,
         class_name(class, wide),
         title_s,
         st,
-        0,
-        0,
-        r.r - r.l,
-        r.b - r.t,
+        x,
+        y,
+        w,
+        h,
         client,
         id as usize,
         owner,

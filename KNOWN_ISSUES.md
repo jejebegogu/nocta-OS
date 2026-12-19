@@ -29,7 +29,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-032** · MDI (seit 2026-12-19): Kinder sind immer bildschirmfüllend im Client
   („maximiert“); WM_MDITILE/-CASCADE/-ICONARRANGE/-MAXIMIZE/-RESTORE ändern nichts, eigene
   Titelleisten der Kinder werden nicht gezeichnet, das Fenstermenü bekommt keine Einträge
-  für die Kinder, Kennungen werden nach dem Schließen nicht neu nummeriert.
+  für die Kinder, Kennungen werden nach dem Schließen nicht neu nummeriert. Ein maximiertes Kind
+  liegt bei 0,0 (unter Windows bei -Rand,-Titel), weil Rahmen von Kindfenstern nicht gezeichnet
+  werden; die Clientfläche ist dieselbe.
   TranslateMDISysAccel kennt Strg+F4/Strg+F6 noch nicht.
 - **KI-PE-031** · Typbibliotheken und Aktivierungskontexte (seit 2026-12-19): LoadTypeLib,
   LoadTypeLibEx und LoadRegTypeLib melden immer TYPE_E_CANTLOADLIBRARY (WinMerge-Plugins mit
@@ -49,7 +51,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   kann die Explorer-Erweiterung nicht registrieren (kein regsvr32, kein Explorer), der Rest
   installiert. Die System-Bitmap OBM_CHECKBOXES fehlt (Warnung, kein Abbruch). WinMerge startet
   mit Menüleiste und Symbolleiste und vergleicht zwei Textdateien (Unterschiede markiert);
-  die Fensteraufteilung (Ortsleiste, Unterschiedsbereich unten) ist noch verschoben.
+  der untere Unterschiedsbereich (MFC-Andockfenster) ist noch zu schmal.
 - **KI-PE-028** · Schieberegler und Kombinationsfeld (seit 2026-12-19): `msctls_trackbar32`
   zeigt beim Ziehen keine Quickinfo (TBS_TOOLTIPS speichert nur das Fenster, KI-PE-025), sendet
   kein NM_CUSTOMDRAW und kein TRBN_THUMBPOSCHANGING (TBS_NOTIFYBEFOREMOVE). GetComboBoxInfo

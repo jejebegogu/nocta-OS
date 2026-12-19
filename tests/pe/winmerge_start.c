@@ -119,6 +119,12 @@ int main(void) {
     RECT r;
     GetClientRect(k1, &r);
     PRUEFE(r.right == 250 && r.bottom == 120);
+    /* Kind mit Rahmen und Titel: die Clientfläche deckt den MDI-Client trotzdem ganz ab */
+    HWND k3 = CreateMDIWindowW(L"MdiKind", L"drei", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, g_client, hi, 0);
+    GetClientRect(k3, &r);
+    PRUEFE(k3 && r.right == 250 && r.bottom == 120);
+    SendMessageW(g_client, WM_MDIDESTROY, (WPARAM)k3, 0);
+    PRUEFE((HWND)SendMessageW(g_client, WM_MDIGETACTIVE, 0, 0) == k2);
     SendMessageW(g_client, WM_MDIDESTROY, (WPARAM)k2, 0);
     PRUEFE(!IsWindow(k2) && (HWND)SendMessageW(g_client, WM_MDIGETACTIVE, 0, 0) == k1);
     SendMessageW(k1, WM_CLOSE, 0, 0);
