@@ -312,10 +312,19 @@ unsafe extern "win64" fn GetWindowThreadProcessId(hwnd: usize, pid: *mut u32) ->
             }
             t
         }
-        None => {
-            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
-            0
-        }
+        None => match super::ipc::foreign_slot(hwnd).and_then(|n| super::ipc::info(n, hwnd)) {
+            // Fenster eines anderen nocta-pe-Prozesses
+            Some((p, t)) => {
+                if !pid.is_null() {
+                    *pid = p;
+                }
+                t
+            }
+            None => {
+                teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+                0
+            }
+        },
     }
 }
 
@@ -363,25 +372,24 @@ unsafe fn find(parent: Option<usize>, after: usize, class: usize, title: usize, 
     } else {
         Some(str_a(title as *const u8))
     };
-    ui(|u| {
+    let local = ui(|u| {
         let list = siblings(u, parent);
         let start = if after == 0 { 0 } else { list.iter().position(|&h| h == after).map_or(list.len(), |i| i + 1) };
-        list[start..]
-            .iter()
-            .copied()
-            .find(|h| {
-                let w = &u.wnds[h];
-                let class_ok = match &class {
-                    None => true,
-                    Some(Err(atom)) => w.class_atom == *atom,
-                    Some(Ok(name)) => u.classes.iter().any(|c| c.atom == w.class_atom && c.name == name.to_lowercase()),
-                };
-                class_ok && title.as_ref().is_none_or(|t| *t == w.title)
-            })
-            .unwrap_or_else(|| {
-                teb::set_last_error(1400);
-                0
-            })
+        list[start..].iter().copied().find(|h| {
+            let w = &u.wnds[h];
+            let class_ok = match &class {
+                None => true,
+                Some(Err(atom)) => w.class_atom == *atom,
+                Some(Ok(name)) => u.classes.iter().any(|c| c.atom == w.class_atom && c.name == name.to_lowercase()),
+            };
+            class_ok && title.as_ref().is_none_or(|t| *t == w.title)
+        })
+    });
+    // Oberste Fenster anderer nocta-pe-Prozesse (FindWindow über Prozessgrenzen)
+    let found = local.or_else(|| if parent.is_none() && after == 0 { super::ipc::find(&class, &title) } else { None });
+    found.unwrap_or_else(|| {
+        teb::set_last_error(1400);
+        0
     })
 }
 unsafe extern "win64" fn FindWindowW(class: usize, title: usize) -> usize {
@@ -557,6 +565,8 @@ extern "win64" fn SendNotifyMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize
         return 1;
     }
     match ui(|u| u.wnds.get(&hwnd).map(|w| w.tid)) {
+        // Fenster eines anderen Prozesses: wie bei einem anderen Thread ohne Warten zustellen
+        None if super::ipc::foreign_slot(hwnd).is_some() => post(hwnd, msg, wp, lp) as i32,
         None => {
             teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
             0

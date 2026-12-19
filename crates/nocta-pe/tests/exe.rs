@@ -384,6 +384,21 @@ fn kernel_misc() {
     }
 }
 
+/// Fensternachrichten zwischen zwei Prozessen (FindWindow, SendMessage, WM_COPYDATA,
+/// SendNotifyMessage, PostMessage); Fenster werden nie angezeigt.
+#[test]
+fn window_messages_between_processes() {
+    let Some(exe) = build("ipc", "ipc", &[]) else {
+        return;
+    };
+    let rt = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ipc_rt");
+    std::fs::create_dir_all(&rt).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&exe).env("XDG_RUNTIME_DIR", &rt).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(stdout.contains("kind=ok\n") && stdout.contains("eltern=ok\n"), "stdout:\n{stdout}\nstderr:\n{stderr}");
+}
+
 #[test]
 fn processes_and_pipes() {
     let Some(exe) = build("proc", "proc", &[]) else {

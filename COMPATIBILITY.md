@@ -383,6 +383,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (64 und 32 Bit); manuell: das installierte Inno-Setup-`ISCC.exe` kompiliert ein Skript mit
   LZMA2 (ISCmplr.dll, ISPP.dll, islzma.dll), das erzeugte Setup installiert die Dateien
   byte-gleich.
+- **Fensternachrichten zwischen Prozessen (2026-12-19):** HWNDs sind systemweit eindeutig
+  (Prozessplatz im HWND, Sperrdatei und Socket im Laufzeitordner des Benutzers). PostMessageA/W,
+  SendMessageA/W, SendMessageTimeoutA/W, SendNotifyMessageA/W an Fenster anderer
+  nocta-pe-Prozesse; WM_COPYDATA wird umkopiert; IsWindow, GetWindowThreadProcessId und
+  FindWindowA/W/FindWindowExA/W (oberste Fenster) über Prozessgrenzen. Grenzen: KI-PE-018.
+  Nachweis: Test `window_messages_between_processes` (64 und 32 Bit); manuell: der
+  Inno-Deinstaller läuft vollständig durch (Ordner entfernt, beide Phasen beendet).
 - **Für mingw-WinMain:** `_acmdln`/`_wcmdln`, `__p__acmdln`/`__p__wcmdln`, `_ismbblead`/`_ismbbtrail`
   (UTF-8 hat keine DBCS-Lead-Bytes) (msvcrt); GetStartupInfoA/W (kernel32).
 

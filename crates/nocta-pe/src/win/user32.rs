@@ -14,6 +14,7 @@
 mod commctl;
 mod controls;
 mod dialogs;
+mod ipc;
 mod lists;
 mod menus;
 mod richedit;
@@ -259,7 +260,8 @@ thread_local! {
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
     let mut g = UI.lock().unwrap();
     let u = g.get_or_insert_with(|| {
-        let mut u = Ui { next_hwnd: 0x10010, next_atom: 0xC000, ..Default::default() };
+        // next_hwnd = 0: der erste CreateWindow belegt den Prozessplatz für HWNDs (ipc.rs)
+        let mut u = Ui { next_hwnd: 0, next_atom: 0xC000, ..Default::default() };
         // Eingebaute Steuerelemente (BUTTON, EDIT, STATIC) und interne Klassen
         for (name, atom, wndproc, wnd_extra) in controls::builtin_classes() {
             u.classes.push(Class { name: name.into(), atom, wndproc, style: 0, wnd_extra, instance: 0, background: 0, cursor: 0, icon: 0 });
@@ -682,6 +684,12 @@ fn post(hwnd: usize, msg: u32, wp: usize, lp: isize) -> bool {
     });
     if ok {
         wake();
+    } else if let Some(n) = ipc::foreign_slot(hwnd) {
+        // Fenster eines anderen nocta-pe-Prozesses
+        if ipc::post(n, hwnd, msg, wp, lp) {
+            return true;
+        }
+        teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
     } else {
         teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
     }
@@ -777,6 +785,15 @@ unsafe fn create_window(
     let ch = (oh - ft - fb - bar_h).max(1);
     let (px, py) = (if x == CW_USEDEFAULT { 100 } else { x }, if y == CW_USEDEFAULT || x == CW_USEDEFAULT { 100 } else { y });
     let menu = if style & WS_CHILD == 0 { top_menu } else { menu };
+    if ui(|u| u.next_hwnd == 0) {
+        // Systemweit eindeutige HWNDs (Platz des Prozesses, ipc.rs) – außerhalb der Sperre belegen
+        let first = ipc::first_hwnd();
+        ui(|u| {
+            if u.next_hwnd == 0 {
+                u.next_hwnd = first;
+            }
+        });
+    }
     let hwnd = ui(|u| {
         let h = u.next_hwnd;
         u.next_hwnd += 2;
@@ -1876,10 +1893,13 @@ fn dispatch_sent() {
 fn send_timeout(hwnd: usize, msg: u32, wp: usize, lp: isize, timeout_ms: u32, result: *mut usize, wide: bool) -> isize {
     let owner = ui(|u| u.wnds.get(&hwnd).map(|w| w.tid));
     let r = match owner {
-        None => {
-            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
-            return 0;
-        }
+        None => match ipc::foreign_slot(hwnd) {
+            Some(n) => ipc::send(n, hwnd, msg, wp, lp, wide, Some(Duration::from_millis(timeout_ms.max(1) as u64))),
+            None => {
+                teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+                return 0;
+            }
+        },
         Some(t) if t != tid() => send_to_thread(t, hwnd, msg, wp, lp, wide, Some(Duration::from_millis(timeout_ms as u64))),
         Some(_) => Some(controls::with_charset(wide, || send(hwnd, msg, wp, lp))),
     };
@@ -1907,10 +1927,13 @@ extern "win64" fn SendMessageTimeoutA(hwnd: usize, msg: u32, wp: usize, lp: isiz
 fn send_checked(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
     let owner = ui(|u| u.wnds.get(&hwnd).map(|w| w.tid));
     match owner {
-        None => {
-            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
-            0
-        }
+        None => match ipc::foreign_slot(hwnd) {
+            Some(n) => ipc::send(n, hwnd, msg, wp, lp, wide, None).unwrap_or(0),
+            None => {
+                teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+                0
+            }
+        },
         Some(t) if t != tid() => send_to_thread(t, hwnd, msg, wp, lp, wide, None).unwrap_or(0),
         Some(_) => controls::with_charset(wide, || send(hwnd, msg, wp, lp)),
     }
@@ -1951,7 +1974,7 @@ extern "win64" fn DestroyWindow(hwnd: usize) -> i32 {
     destroy(hwnd) as i32
 }
 extern "win64" fn IsWindow(hwnd: usize) -> i32 {
-    ui(|u| u.wnds.contains_key(&hwnd)) as i32
+    is_window(hwnd) as i32
 }
 extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.visible)) as i32
@@ -2489,7 +2512,7 @@ extern "win64" fn GetDoubleClickTime() -> u32 {
 }
 
 pub(crate) fn is_window(hwnd: usize) -> bool {
-    ui(|u| u.wnds.contains_key(&hwnd))
+    ui(|u| u.wnds.contains_key(&hwnd)) || ipc::foreign_slot(hwnd).is_some_and(|n| ipc::info(n, hwnd).is_some())
 }
 
 pub fn exports() -> ExportTable {

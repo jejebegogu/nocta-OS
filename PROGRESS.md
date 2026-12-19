@@ -20,6 +20,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-19
+- nocta-pe: Fensternachrichten zwischen Prozessen (systemweit eindeutige HWNDs, Socket je
+  Prozess). Damit läuft der Inno-Deinstaller vollständig: Die zweite Phase meldet sich per
+  SendNotifyMessage bei der ersten, beide beenden sich, der Programmordner ist danach weg.
+  Kompletter Kreislauf in der Wegwerf-Umgebung nachgewiesen: Inno Setup installieren → mit
+  ISCC ein Setup bauen → installieren (byte-gleich) → deinstallieren. Nachweis: Test
+  `window_messages_between_processes` (64 und 32 Bit), beide Suite-Läufe grün.
 - nocta-pe: **mitgelieferte DLLs** (PE-DLL-Lader) und Konsolen-API. Ergebnis in der
   Wegwerf-Umgebung: Das mit nocta-pe installierte Inno Setup 6.4.3 läuft selbst – `Compil32.exe
   /ASSOC` trägt die .iss-Zuordnung ein, `ISCC.exe` kompiliert ein eigenes Skript („Successful

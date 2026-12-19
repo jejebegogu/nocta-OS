@@ -56,9 +56,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   gestartete Threads; beim Prozessende bekommen DLLs kein DLL_PROCESS_DETACH;
   DONT_RESOLVE_DLL_REFERENCES lädt vollständig; Datendatei-Handles haben keine markierten
   unteren Bits. Fremde Prozesse (OpenProcess): Exitcode ist 0, weil Linux ihn nur dem
-  Elternprozess meldet. **Fensternachrichten zwischen Prozessen fehlen** (HWNDs gelten nur im
-  eigenen Prozess): der Inno-Deinstaller entfernt deshalb alle Dateien, aber seine erste Phase
-  wartet auf eine Nachricht der zweiten und `unins000.exe` bleibt liegen. Ohne Compositor
+  Elternprozess meldet. Fensternachrichten zwischen Prozessen (seit 2026-12-19): Zeiger in
+  wParam/lParam werden außer bei WM_COPYDATA nicht übertragen (z. B. WM_SETTEXT/WM_GETTEXT an
+  fremde Fenster), EnumWindows sieht nur eigene Fenster, Atome als Klassenname wirken nur im
+  eigenen Prozess, HWND_BROADCAST erreicht nur eigene Fenster. Ohne Compositor
   wartet eine MessageBox unbegrenzt. Konsole: Cursorposition unbekannt, keine Konsolenpuffer
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-PE-017** · Inno-Setup-Teil 3 (2026-12-18), Grenzen: RichEdit zeigt nur Text (RTF wird
