@@ -132,7 +132,7 @@ unsafe extern "win64" fn read(this: usize, pv: *mut u8, cb: u32, done: *mut u32)
     std::ptr::copy_nonoverlapping(data.as_ptr().add(start), pv, n);
     *pos = (start + n) as u64;
     if !done.is_null() {
-        *done = n as u32;
+        done.write_unaligned(n as u32);
     }
     if n < cb as usize {
         S_FALSE
@@ -156,7 +156,7 @@ unsafe extern "win64" fn write(this: usize, pv: *const u8, cb: u32, done: *mut u
     std::ptr::copy_nonoverlapping(pv, data.as_mut_ptr().add(*pos as usize), cb as usize);
     *pos = end;
     if !done.is_null() {
-        *done = cb;
+        done.write_unaligned(cb);
     }
     S_OK
 }

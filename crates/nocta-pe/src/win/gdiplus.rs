@@ -689,10 +689,12 @@ unsafe extern "win64" fn GdipSaveImageToStream(h: usize, stream: usize, clsid: *
         eprintln!("nocta-pe: GDI+: Kodierer nicht vorhanden – nur PNG und BMP (KI-PE-030)");
         return UNKNOWN_IMAGE_FORMAT;
     };
-    let buf = super::heap::malloc(bytes.len() + 4);
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len());
-    let written = buf.add(bytes.len()) as *mut u32;
-    let hr = stream_call(stream, 4, &[buf as usize, bytes.len(), written as usize]);
+    // Zählerfeld vorn (ausgerichtet), Daten dahinter; alles unter 2 GiB für 32 Bit
+    let buf = super::heap::malloc(bytes.len() + 8);
+    let written = buf as *mut u32;
+    let data = buf.add(8);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+    let hr = stream_call(stream, 4, &[data as usize, bytes.len(), written as usize]);
     super::heap::free(buf);
     if hr & 0x8000_0000 != 0 {
         GENERIC_ERROR
