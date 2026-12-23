@@ -47,7 +47,7 @@ Window {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd; spacing: 2
                 Text { text: "Software"; color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Repeater {
-                    model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" }, { n: "Windows-Apps", g: "desktop" } ]
+                    model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" }, { n: "Windows-Apps", g: "desktop" }, { n: "Flathub", g: "globe" } ]
                     delegate: Rectangle {
                         required property var modelData
                         required property int index
@@ -217,6 +217,19 @@ Window {
             WinPage {
                 visible: win.page === 2
                 anchors.fill: parent
+            }
+
+            // Flathub-Apps (D-044): Discord, Spotify & Co. über nocta-flatpak ins eigene Konto
+            WinPage {
+                visible: win.page === 3
+                anchors.fill: parent
+                src: flathub
+                unavailableTitle: "Flathub ist nicht verfügbar"
+                unavailableText: "nocta-flatpak oder flatpak wurde nicht gefunden."
+                searchName: "Flathub-Apps suchen"
+                searchHint: "Apps suchen – z. B. Discord, Spotify, OBS"
+                searching: "Suche auf Flathub …"
+                intro: "Apps von Flathub – laufen abgeschottet im eigenen Konto, Updates täglich automatisch"
             }
 
             // Meldungen

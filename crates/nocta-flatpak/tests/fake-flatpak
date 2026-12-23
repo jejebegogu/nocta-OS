@@ -1,0 +1,11 @@
+#!/bin/sh
+# Test-Ersatz für flatpak (Ausgabe wie flatpak 1.16 ohne Terminal)
+case "$1" in
+  search) printf 'com.spotify.Client\tSpotify\tOnline music streaming service\t1.2.31\tflathub\n' ;;
+  remote-info) printf 'Spotify - Online music streaming service\n\n     Version: 1.2.31\n     License: LicenseRef-proprietary\n    Download: 190.5 MB\n' ;;
+  list) printf 'org.mozilla.firefox\n' ;;
+  install)
+    [ "$6" = kaputt ] && { echo "error: Nothing matches kaputt in remote flathub" >&2; exit 1; }
+    echo "Installing runtime/org.freedesktop.Platform"; echo "Installing app/$6"; exit 0 ;;
+  *) exit 2 ;;
+esac

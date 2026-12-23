@@ -25,9 +25,12 @@ class WinGet : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QStringList installed READ installed NOTIFY changed)
 public:
-    explicit WinGet(QObject *parent = nullptr) : QObject(parent) {
-        m_bin = qEnvironmentVariable("NOCTA_WINGET");
-        if (m_bin.isEmpty()) m_bin = QStandardPaths::findExecutable("nocta-winget");
+    // Gleiche JSON-Schnittstelle bedienen nocta-winget (Windows-Apps) und nocta-flatpak
+    // (Flathub, D-044); prog/envVar wählen das Programm.
+    explicit WinGet(QObject *parent = nullptr, const QString &prog = "nocta-winget", const char *envVar = "NOCTA_WINGET")
+        : QObject(parent), m_prog(prog) {
+        m_bin = qEnvironmentVariable(envVar);
+        if (m_bin.isEmpty()) m_bin = QStandardPaths::findExecutable(prog);
     }
     bool available() const { return !m_bin.isEmpty(); }
     bool busy() const { return m_proc != nullptr; }
@@ -94,12 +97,13 @@ private:
                 const auto doc = QJsonDocument::fromJson(m_buf);
                 m_detail = doc.isObject() ? doc.object().toVariantMap() : QVariantMap();
                 ok = doc.isObject();
+                if (ok && m_detail.value("installed").toBool() && !m_installed.contains(m_target)) m_installed << m_target;
             } else if (!m_buf.trimmed().isEmpty()) {
                 feedLine(m_buf);
             }
             if (ok && m_action == "install" && !m_installed.contains(m_target)) m_installed << m_target;
             if (!ok && m_error.isEmpty())
-                m_error = err.isEmpty() ? QStringLiteral("nocta-winget ist mit Fehler %1 beendet").arg(code) : QString::fromUtf8(err.split('\n').last());
+                m_error = err.isEmpty() ? QStringLiteral("%1 ist mit Fehler %2 beendet").arg(m_prog).arg(code) : QString::fromUtf8(err.split('\n').last());
             m_proc->deleteLater();
             m_proc = nullptr;
             const QString a = m_action;
@@ -111,7 +115,7 @@ private:
         return true;
     }
 
-    QString m_bin, m_action, m_target, m_stage, m_message, m_error;
+    QString m_prog, m_bin, m_action, m_target, m_stage, m_message, m_error;
     QVariantList m_results;
     QVariantMap m_detail;
     QStringList m_installed;

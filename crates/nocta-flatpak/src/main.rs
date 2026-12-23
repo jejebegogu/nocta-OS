@@ -1,0 +1,197 @@
+//! Brücke vom Software-Center zu Flathub (D-044). Gleiche Schnittstelle wie nocta-winget, damit
+//! die Store-Seite beide gleich bedient:
+//!
+//! - `nocta-flatpak --json search BEGRIFF` → JSON-Liste `[{"id","name","publisher","version","summary"}]`
+//! - `nocta-flatpak --json show ID` → JSON-Objekt mit `description`, `license`, `size`, `installed`
+//! - `nocta-flatpak --json install ID` → JSON-Zeilen `{"stage","progress","message"}` bzw. `{"error"}`
+//! - `nocta-flatpak --json update` → Apps und Laufzeiten aktualisieren
+//!
+//! Installiert wird ins Benutzerkonto (`--user`, ohne Passwort); die Quelle „flathub“ trägt
+//! nocta-session ein. `NOCTA_FLATPAK_BIN` ersetzt das flatpak-Programm (Tests).
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
+const REMOTE: &str = "flathub";
+
+fn flatpak() -> Command {
+    Command::new(std::env::var("NOCTA_FLATPAK_BIN").unwrap_or_else(|_| "flatpak".into()))
+}
+
+/// Tabellen-Ausgabe von flatpak (ohne Terminal tab-getrennt) in Spalten
+fn rows(out: &str) -> Vec<Vec<String>> {
+    out.lines().filter(|l| !l.trim().is_empty()).map(|l| l.split('\t').map(|c| c.trim().to_string()).collect()).collect()
+}
+
+/// Suchtreffer: nur Apps von Flathub, je ID einmal (Zweige stable/beta)
+pub fn parse_search(out: &str) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut list = Vec::new();
+    for r in rows(out) {
+        let [id, name, summary, version, remotes, ..] = r.as_slice() else { continue };
+        if !remotes.split(',').any(|x| x.trim() == REMOTE) || !seen.insert(id.clone()) {
+            continue;
+        }
+        list.push(json!({"id": id, "name": name, "summary": summary, "version": version, "publisher": "Flathub"}));
+    }
+    list
+}
+
+/// `flatpak remote-info`: erste Zeile „Name - Zusammenfassung“, dann „Schlüssel: Wert“
+pub fn parse_info(id: &str, out: &str) -> Value {
+    let mut lines = out.lines().map(str::trim).filter(|l| !l.is_empty());
+    let head = lines.next().unwrap_or_default();
+    let (name, summary) = head.split_once(" - ").unwrap_or((head, ""));
+    let mut o = json!({"id": id, "name": name, "description": summary, "publisher": "Flathub", "installable": true});
+    for l in lines {
+        let Some((k, v)) = l.split_once(':') else { continue };
+        let v = v.trim();
+        match k.trim() {
+            "Version" => o["version"] = json!(v),
+            "License" | "Lizenz" => o["license"] = json!(v),
+            "Download" | "Herunterladen" => {
+                if let Some(b) = parse_size(v) {
+                    o["size"] = json!(b);
+                }
+            }
+            "Runtime" | "Laufzeitumgebung" => o["installer_type"] = json!(format!("Flatpak ({v})")),
+            _ => {}
+        }
+    }
+    o
+}
+
+/// „71.2 MB“, „1,3 GB“, „900 kB“ → Bytes
+pub fn parse_size(v: &str) -> Option<u64> {
+    let v = v.replace('\u{a0}', " ").replace(',', ".");
+    let (num, unit) = v.trim().split_once(' ')?;
+    let n: f64 = num.parse().ok()?;
+    let f = match unit.trim() {
+        "bytes" | "B" => 1.0,
+        "kB" | "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        _ => return None,
+    };
+    Some((n * f) as u64)
+}
+
+fn installed() -> Vec<String> {
+    match flatpak().args(["list", "--app", "--columns=application"]).output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn fail(msg: &str) -> ! {
+    println!("{}", json!({"error": msg}));
+    std::process::exit(1);
+}
+
+fn line(stage: &str, progress: f64, message: &str) {
+    println!("{}", json!({"stage": stage, "progress": progress, "message": message}));
+    let _ = std::io::stdout().flush();
+}
+
+/// install/update: flatpak-Ausgabe zeilenweise in Fortschritt übersetzen
+fn run_with_progress(args: &[&str], done: &str) {
+    line("download", 0.05, "Verbinde mit Flathub");
+    let mut child = match flatpak().args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(c) => c,
+        Err(e) => fail(&format!("flatpak nicht startbar: {e}")),
+    };
+    let mut steps = 0.0;
+    let mut last_err = String::new();
+    if let Some(out) = child.stdout.take() {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            let l = l.trim();
+            if l.starts_with("Installing") || l.starts_with("Updating") || l.starts_with("Installiere") || l.starts_with("Aktualisiere") {
+                steps += 1.0;
+                // Anzahl der Teile (App, Laufzeit, Treiber) ist vorab unbekannt: nähert sich 90 %
+                line("install", 0.1 + 0.8 * (1.0 - 0.6f64.powf(steps)), l);
+            }
+        }
+    }
+    if let Some(err) = child.stderr.take() {
+        for l in BufReader::new(err).lines().map_while(Result::ok) {
+            if !l.trim().is_empty() {
+                last_err = l.trim().to_string();
+            }
+        }
+    }
+    match child.wait() {
+        Ok(s) if s.success() => line("done", 1.0, done),
+        _ => fail(if last_err.is_empty() { "flatpak ist mit Fehler beendet" } else { &last_err }),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let rest = match args.as_slice() {
+        ["--json", rest @ ..] => rest,
+        _ => {
+            eprintln!("Aufruf: nocta-flatpak --json search|show|install|update …");
+            std::process::exit(2);
+        }
+    };
+    match rest {
+        ["search", q] => {
+            let o = flatpak()
+                .args(["search", "--columns=application,name,description,version,remotes", q])
+                .output()
+                .unwrap_or_else(|e| fail(&format!("flatpak nicht startbar: {e}")));
+            if !o.status.success() {
+                fail(String::from_utf8_lossy(&o.stderr).trim());
+            }
+            println!("{}", Value::Array(parse_search(&String::from_utf8_lossy(&o.stdout))));
+        }
+        ["show", id] => {
+            let o = flatpak()
+                .args(["remote-info", "--user", REMOTE, id])
+                .output()
+                .unwrap_or_else(|e| fail(&format!("flatpak nicht startbar: {e}")));
+            if !o.status.success() {
+                fail(String::from_utf8_lossy(&o.stderr).trim());
+            }
+            let mut v = parse_info(id, &String::from_utf8_lossy(&o.stdout));
+            v["installed"] = json!(installed().iter().any(|i| i == id));
+            println!("{v}");
+        }
+        ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], "Installiert"),
+        ["update"] => run_with_progress(&["update", "--user", "-y", "--noninteractive"], "Alles aktuell"),
+        _ => {
+            eprintln!("unbekannter Befehl");
+            std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_keeps_flathub_apps_once() {
+        let out = "com.discordapp.Discord\tDiscord\tMessaging, voice and video\t0.0.80\tflathub\n\
+                   com.discordapp.Discord\tDiscord\tMessaging\t0.0.81\tflathub-beta\n\
+                   org.example.Other\tOther\tx\t1\tfremd\n";
+        let l = parse_search(out);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0]["id"], "com.discordapp.Discord");
+        assert_eq!(l[0]["version"], "0.0.80");
+    }
+
+    #[test]
+    fn info_fields_and_sizes() {
+        let out = "Discord - Messaging, voice and video client\n\n          ID: com.discordapp.Discord\n         Ref: app/com.discordapp.Discord/x86_64/stable\n     Version: 0.0.80\n     License: LicenseRef-proprietary\n    Download: 98.1 MB\n     Runtime: org.freedesktop.Platform/x86_64/24.08\n";
+        let v = parse_info("com.discordapp.Discord", out);
+        assert_eq!(v["name"], "Discord");
+        assert_eq!(v["description"], "Messaging, voice and video client");
+        assert_eq!(v["version"], "0.0.80");
+        assert_eq!(v["size"], 98_100_000);
+        assert_eq!(parse_size("1,5\u{a0}GB"), Some(1_500_000_000));
+        assert_eq!(parse_size("??"), None);
+    }
+}

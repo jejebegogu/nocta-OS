@@ -1,0 +1,8 @@
+[Unit]
+Description=Flathub-Apps aktualisieren (D-044)
+ConditionPathExists=/usr/bin/flatpak
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/bin/flatpak update --user -y --noninteractive

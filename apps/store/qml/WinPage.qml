@@ -1,4 +1,4 @@
-// Windows-Apps: Suche im offiziellen WinGet-Katalog, Details und stille Installation über
+// Windows-Apps und Flathub-Apps: Suche im offiziellen WinGet-Katalog, Details und stille Installation über
 // nocta-winget (nocta-pe, ohne Wine). Alles, was hier steht, kommt aus dem echten Katalog.
 import QtQuick
 import QtQuick.Layouts
@@ -6,6 +6,14 @@ import Nocta.Design
 
 Item {
     id: page
+    // Quelle: winget (Windows-Apps) oder flathub (D-044); beide mit gleicher Schnittstelle
+    property var src: winget
+    property string unavailableTitle: "Windows-Apps sind nicht verfügbar"
+    property string unavailableText: "nocta-winget wurde nicht gefunden. Ohne es lassen sich keine Windows-Programme suchen oder installieren."
+    property string searchName: "Windows-Programme suchen"
+    property string searchHint: "Windows-Programme suchen – z. B. notepad, 7zip, inno"
+    property string searching: page.searching
+    property string intro: page.intro
     property string query: ""
     property string selected: ""
     readonly property var palette: ["#5EE8D2", "#C4644D", "#B8963A", "#8CCBF2", "#E07A93", "#2A9D8F"]
@@ -14,21 +22,21 @@ Item {
     readonly property var stageText: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", done: "Installiert" })
 
     Connections {
-        target: winget
+        target: page.src
         function onFinished(action, ok) {
-            if (action === "install" && ok) winget.show(page.selected)
+            if (action === "install" && ok) page.src.show(page.selected)
         }
     }
 
     // Ohne nocta-winget
     Column {
-        visible: !winget.available; anchors.centerIn: parent; spacing: 8; width: 440
-        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Windows-Apps sind nicht verfügbar"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
-        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: "nocta-winget wurde nicht gefunden. Ohne es lassen sich keine Windows-Programme suchen oder installieren."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+        visible: !page.src.available; anchors.centerIn: parent; spacing: 8; width: 440
+        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: page.unavailableTitle; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: page.unavailableText; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
     }
 
     RowLayout {
-        visible: winget.available
+        visible: page.src.available
         anchors.fill: parent; anchors.margins: Theme.spacingXl; spacing: Theme.spacingLg
 
         ColumnLayout {
@@ -42,20 +50,20 @@ Item {
                     id: ws
                     anchors.left: wg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     color: Theme.colorTextPrimary; clip: true; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
-                    Accessible.name: "Windows-Programme suchen"
-                    onAccepted: if (text.trim() && !winget.busy) { page.query = text.trim(); winget.search(page.query) }
-                    Text { visible: !parent.text; text: "Windows-Programme suchen – z. B. notepad, 7zip, inno"; color: Theme.colorTextTertiary; font: parent.font }
+                    Accessible.name: page.searchName
+                    onAccepted: if (text.trim() && !page.src.busy) { page.query = text.trim(); page.src.search(page.query) }
+                    Text { visible: !parent.text; text: page.searchHint; color: Theme.colorTextTertiary; font: parent.font }
                 }
             }
             Text {
-                text: winget.busy && winget.action === "search" ? "Suche im WinGet-Katalog …"
-                    : page.query ? (winget.results.length + " Treffer für „" + page.query + "“")
-                    : "Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine über Nocta"
+                text: page.src.busy && page.src.action === "search" ? page.searching
+                    : page.query ? (page.src.results.length + " Treffer für „" + page.query + "“")
+                    : page.intro
                 color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
             }
             ListView {
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
-                model: winget.results
+                model: page.src.results
                 delegate: Rectangle {
                     id: r
                     required property var modelData
@@ -98,10 +106,10 @@ Item {
                     Column {
                         anchors.left: tile.right; anchors.leftMargin: 14; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                         Text { width: parent.width; elide: Text.ElideRight; text: r.modelData.name || r.modelData.id; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
-                        Text { width: parent.width; elide: Text.ElideRight; text: (r.modelData.publisher || "") + " · " + (r.modelData.version || "") + (winget.installed.indexOf(r.modelData.id) >= 0 ? " · installiert" : ""); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
+                        Text { width: parent.width; elide: Text.ElideRight; text: (r.modelData.publisher || "") + " · " + (r.modelData.version || "") + (page.src.installed.indexOf(r.modelData.id) >= 0 ? " · installiert" : ""); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
                     }
-                    MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !winget.busy
-                        onClicked: { page.selected = r.modelData.id; winget.show(r.modelData.id) } }
+                    MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !page.src.busy
+                        onClicked: { page.selected = r.modelData.id; page.src.show(r.modelData.id) } }
                 }
             }
         }
@@ -112,10 +120,10 @@ Item {
             visible: page.selected !== ""
             Layout.preferredWidth: 320; Layout.fillHeight: true
             radius: Theme.radiusXl; color: Theme.colorSurfaceRaised; border.width: 1; border.color: Theme.colorEdgeLight
-            readonly property var d: winget.detail && winget.detail.id === page.selected ? winget.detail : ({})
-            readonly property bool loading: winget.busy && winget.action === "show"
-            readonly property bool installing: winget.busy && winget.action === "install" && winget.target === page.selected
-            readonly property bool done: winget.installed.indexOf(page.selected) >= 0
+            readonly property var d: page.src.detail && page.src.detail.id === page.selected ? page.src.detail : ({})
+            readonly property bool loading: page.src.busy && page.src.action === "show"
+            readonly property bool installing: page.src.busy && page.src.action === "install" && page.src.target === page.selected
+            readonly property bool done: page.src.installed.indexOf(page.selected) >= 0
             // nocta-winget meldet installable=false samt Grund (z. B. MSI, nur ARM64)
             readonly property bool blocked: card.d.installable === false
             ColumnLayout {
@@ -153,20 +161,20 @@ Item {
                     Rectangle {
                         visible: card.installing
                         height: parent.height; radius: parent.radius; color: Theme.colorAccentSubtle
-                        width: parent.width * Math.max(0.06, winget.progress)
+                        width: parent.width * Math.max(0.06, page.src.progress)
                         Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     }
                     Text {
                         anchors.centerIn: parent
-                        text: card.installing ? (page.stageText[winget.stage] || "Bitte warten") + " · " + Math.round(winget.progress * 100) + " %"
+                        text: card.installing ? (page.stageText[page.src.stage] || "Bitte warten") + " · " + Math.round(page.src.progress * 100) + " %"
                             : card.done ? "Installiert" : card.blocked ? "Nicht installierbar" : "Installieren"
                         color: card.blocked ? Theme.colorTextTertiary : card.installing || card.done ? Theme.colorTextPrimary : Theme.colorTextOnAccent
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
                     }
                     Accessible.role: Accessible.Button; Accessible.name: "Installieren: " + (card.d.name || page.selected)
-                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: !winget.busy && !card.done && !card.loading && !card.blocked
+                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: !page.src.busy && !card.done && !card.loading && !card.blocked
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: winget.install(page.selected) }
+                        onClicked: page.src.install(page.selected) }
                 }
                 Text {
                     visible: card.blocked && !!card.d.reason
@@ -174,9 +182,9 @@ Item {
                     text: card.d.reason || ""; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
                 }
                 Text {
-                    visible: winget.error !== "" && winget.target === page.selected
+                    visible: page.src.error !== "" && page.src.target === page.selected
                     Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: winget.error; color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                    text: page.src.error; color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
                 }
             }
         }

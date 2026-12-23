@@ -113,3 +113,5 @@ xdg-desktop-portal-gtk
 grim
 slurp
 wl-clipboard
+# Apps von Flathub neben APT (D-044)
+flatpak

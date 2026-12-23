@@ -34,6 +34,15 @@ chroot "$R" dpkg-query -W -f='32 Bit: ${Package}:${Architecture} ${Version}\n' \
     libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386
 chroot "$R" apt-get clean
 
+# Flathub (D-044): Quelldatei (enthält Flathubs Signaturschlüssel) beim Bau laden, systemweit
+# eintragen und für die Benutzer bereitlegen; nocta-session trägt sie je Benutzer ein, damit Apps
+# ohne Passwort im eigenen Konto landen.
+mkdir -p "$R/usr/share/nocta"
+curl -fsSL --retry 4 -o "$R/usr/share/nocta/flathub.flatpakrepo" https://dl.flathub.org/repo/flathub.flatpakrepo
+grep -q '^GPGKey=' "$R/usr/share/nocta/flathub.flatpakrepo" || { echo "Flathub-Quelldatei ohne Schlüssel" >&2; exit 1; }
+chroot "$R" flatpak remote-add --system --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo
+chroot "$R" systemctl --global enable nocta-flatpak-update.timer >/dev/null 2>&1
+
 # NVIDIA-Treiber für RTX 20 bis 50 (D-037): Debian 13 hat nur 550, die RTX 50 braucht 570+ mit
 # offenen Kernelmodulen. Quelle ist NVIDIAs signierte Paketquelle für debian13 (cuda-keyring);
 # das Modul wird per DKMS für den Abbild-Kernel gebaut und muss danach da sein, sonst bricht der

@@ -1,0 +1,9 @@
+[package]
+name = "nocta-flatpak"
+description = "Flathub-Apps für das Software-Center: Suche, Details, Installation über flatpak (D-044)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"

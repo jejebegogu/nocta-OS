@@ -5,6 +5,12 @@
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland
+# Flatpak-Apps (D-044) im Starter: ihre Desktop-Dateien liegen unter exports/share
+FP_USER="${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share"
+export XDG_DATA_DIRS="$FP_USER:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# Flathub für diesen Benutzer (Installationen ohne Passwort ins eigene Konto)
+[ -f /usr/share/nocta/flathub.flatpakrepo ] && command -v flatpak >/dev/null && \
+    flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo 2>/dev/null
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
 # Zeiger: Nocta zeichnet ihn selbst; Apps, die noch eigene Cursor-Bilder laden (XCursor),
 # bekommen dieselben Formen als Theme. Ein anderes Theme wählt man unter Einstellungen →
@@ -20,5 +26,5 @@ export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # brauchen WAYLAND_DISPLAY und XDG_CURRENT_DESKTOP; deshalb zuerst die Umgebung übergeben.
 # Der polkit-Agent (D-022) fragt nach dem Passwort, wenn Systemänderungen eine Anmeldung brauchen.
 exec /usr/lib/nocta/compositor-start --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
-    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE NOCTA_IPC; nocta-notifyd & nocta-update-check & nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & exec ${NOCTA_TERMINAL:-foot}" \
+    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS NOCTA_IPC; nocta-notifyd & nocta-update-check & nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & exec ${NOCTA_TERMINAL:-foot}" \
     2>"${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"

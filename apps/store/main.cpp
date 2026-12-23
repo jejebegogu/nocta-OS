@@ -17,7 +17,9 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("pk", &pk);
     WinGet winget;
     engine.rootContext()->setContextProperty("winget", &winget);
-    engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : (app.arguments().contains("--windows") ? 2 : 0));
+    WinGet flathub(nullptr, "nocta-flatpak", "NOCTA_FLATPAK");
+    engine.rootContext()->setContextProperty("flathub", &flathub);
+    engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : (app.arguments().contains("--windows") ? 2 : (app.arguments().contains("--flathub") ? 3 : 0)));
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();

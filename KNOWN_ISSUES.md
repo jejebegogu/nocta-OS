@@ -532,3 +532,13 @@ grim auf virtio-gpu im VM-Test (`screencopy=ok`). Die Kette Portal → PipeWire 
 nur konfiguriert, nicht getestet. Offen: Zeiger fehlt in der Aufnahme, kein dmabuf (jede Aufnahme
 liest die GPU über die CPU aus), einzelne Fenster teilen geht nicht (nur ganze Bildschirme), jede
 App darf ohne Rückfrage aufnehmen.
+
+## KI-FLAT-001 · Flathub: erster Umfang (2026-12-23)
+`nocta-flatpak` ist mit einem Ersatz-flatpak getestet (`crates/nocta-flatpak/tests`), die Store-Seite
+im Headless-Compositor mit denselben Testdaten durchgeklickt (Suche, Details; Bildschirmfoto
+docs/screenshots/2026-12-23-store-flathub-testdaten.png, Daten sind Testdaten). Gegen das echte
+Flathub ungetestet, weil die Entwicklungsumgebung Flathub nicht erreicht; der VM-Test protokolliert,
+ob Flathub erreichbar ist. Offen: keine App-Symbole (Anfangsbuchstabe statt Icon), Entfernen von
+Flatpak-Apps nur per `flatpak uninstall`, Updates nur über den täglichen Timer (nicht auf der
+Seite „Updates“), Fortschritt beim Installieren ist eine Schätzung (flatpak meldet ohne Terminal
+keine Prozente).

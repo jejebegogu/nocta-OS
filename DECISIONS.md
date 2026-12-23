@@ -526,3 +526,19 @@ noch wlr-screencopy); eigenes Portal (verworfen: portal-wlr ist erprobt).
 **Folgen:** Jede Wayland-App darf den Bildschirm aufnehmen, ohne zu fragen (wie bei sway); nur
 über das Portal gibt es eine Auswahl. Aufnahme über die CPU (Auslesen und Kopieren), ohne Zeiger
 und ohne dmabuf: bei 4K und 60 fps spürbare Last (KI-CAST-001).
+
+## D-044 · 2026-12-23 · angenommen · Flatpak mit Flathub neben APT
+**Kontext:** Discord, Spotify und viele andere Alltags-Apps gibt es nicht in Debian. Der
+Auftraggeber hat am 2026-12-23 entschieden: Flathub zusätzlich zu APT.
+**Entscheidung:** Das Abbild bringt `flatpak` mit, Flathub ist systemweit eingetragen
+(Quelldatei samt Flathubs Signaturschlüssel wird beim Bau geladen und liegt unter
+`/usr/share/nocta/flathub.flatpakrepo`). nocta-session trägt Flathub zusätzlich für jeden
+Benutzer ein; das Software-Center installiert über `nocta-flatpak` ins Benutzerkonto (`--user`,
+kein Passwort) und zeigt Flathub als eigene Seite (gleiche Oberfläche wie Windows-Apps).
+Updates: Benutzer-Timer `nocta-flatpak-update.timer` täglich. Das System selbst (Kernel, Treiber,
+Nocta) bleibt bei APT.
+**Alternativen:** Flatpak systemweit mit Passwortabfrage (verworfen: unnötige Rückfragen);
+gnome-software (verworfen: eigene Oberfläche Nocta-Store).
+**Folgen:** Flatpak-Apps laufen in einer Sandbox und brauchen für NVIDIA die passende
+GL-Erweiterung von Flathub (holt flatpak selbst passend zur Treiberversion). Speicherbedarf der
+Laufzeiten (einige hundert MB je Laufzeit).

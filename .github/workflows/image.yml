@@ -37,7 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Nocta-Binärdateien bauen
-        run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget
+        run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget -p nocta-flatpak
       - name: Qt-Apps bauen (Einstellungen, Dateien, Aufgaben, Software-Center)
         run: |
           for app in settings files tasks store polkit-agent installer; do
