@@ -346,3 +346,17 @@ Manifestinhalten). Nur Installer-Arten, die nocta-pe kann (inno, nullsoft, exe m
 MSI/MSIX/ZIP/Portable werden klar abgelehnt. Das Software-Center (Design-Thread) kann die
 Bibliothek bzw. die Befehlszeile nutzen.
 
+
+## D-033 · 2026-12-23 · angenommen · Zusätzlich eine Live-ISO mit squashfs
+**Kontext:** D-027 hat bewusst nur ein Rohabbild vorgesehen. Gewünscht ist aber eine ISO, die
+man in VMs als CD einhängen und mit üblichen Werkzeugen auf DVD oder Stick schreiben kann.
+**Entscheidung:** `image/build.sh` baut mit `NOCTA_ISO=Pfad` aus demselben Root-Baum zusätzlich
+`nocta/root.squashfs` und eine ISO (xorriso, Datenträgerbezeichnung `NOCTA_ISO`). Gestartet wird
+nur per UEFI: systemd-boot, Kernel und initrd liegen in einem FAT-Abbild, das zugleich El-Torito-
+Startdatei und angehängte GPT-Partition ist (CD und USB-Stick). Das initramfs-Startskript
+`scripts/nocta-iso` (Kernelparameter `boot=nocta-iso`) sucht das Medium, hängt das squashfs unter
+`/run/nocta-live` ein und legt wie D-027 ein tmpfs-Overlay darüber; mit `nocta.live` gelten
+Live-Sitzung und Installer unverändert. losetup kommt per initramfs-Hook dazu.
+**Folgen:** Kein eigenes Root-Format für den Installer nötig (er kopiert aus /run/nocta-live).
+Kein BIOS-Start. Der Bau braucht squashfs-tools und xorriso; der CI-Lauf startet die ISO als CD
+und als USB-Stick bis zur Anmeldung.

@@ -32,4 +32,9 @@ if [[ "$FS" == btrfs ]]; then
 else
     mkfs.ext4 -q -L nocta-root -E root_owner=0:0 -d "$R" "$WORK/root.img" "${MB}M"
 fi
+# ISO (D-033): dasselbe System zusätzlich als squashfs (ohne /home-Inhalt, der Live-Benutzer
+# bekommt ein frisches Zuhause)
+if [[ -n "${NOCTA_SQUASHFS:-}" ]]; then
+    mksquashfs "$R" "$NOCTA_SQUASHFS" -comp zstd -noappend -quiet -no-progress
+fi
 rm -rf "$TOP"

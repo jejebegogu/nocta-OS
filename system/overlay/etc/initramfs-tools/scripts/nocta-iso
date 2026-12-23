@@ -1,0 +1,55 @@
+# Start von der Nocta-ISO (Kernelparameter boot=nocta-iso, D-033): Das Medium (Datenträger-
+# bezeichnung NOCTA_ISO, CD/DVD oder USB-Stick) wird schreibgeschützt eingehängt, darauf liegt
+# das System als squashfs (nocta/root.squashfs). Wie im Live-Modus des Rohabbilds (D-027) kommt
+# das unveränderte System nach /run/nocta-live, darüber ein Overlay mit tmpfs als /.
+# init hängt /run samt diesen Einhängungen ins neue Root um.
+
+nocta_iso_device() {
+    for d in /dev/disk/by-label/NOCTA_ISO /dev/sr0 /dev/sr1 /dev/sd? /dev/vd? /dev/nvme?n1; do
+        [ -b "$d" ] || continue
+        if [ "$d" != /dev/disk/by-label/NOCTA_ISO ]; then
+            # Ohne udev-Link (CD-Laufwerk, USB-Stick mit GPT): per Probe-Mount nach dem System suchen
+            mount -t iso9660 -o ro "$d" /run/nocta-iso 2>/dev/null || continue
+            if [ -f /run/nocta-iso/nocta/root.squashfs ]; then umount /run/nocta-iso; echo "$d"; return 0; fi
+            umount /run/nocta-iso
+            continue
+        fi
+        echo "$d"
+        return 0
+    done
+    return 1
+}
+
+mount_top() { :; }
+mount_premount() { :; }
+# local-bottom (nocta-live für das Rohabbild) gilt hier nicht
+mount_bottom() { :; }
+
+mountroot() {
+    log_begin_msg "Nocta-ISO: System vom Startmedium laden"
+    for m in isofs squashfs loop overlay; do modprobe "$m" 2>/dev/null; done
+    mkdir -p /run/nocta-iso /run/nocta-live /run/nocta-overlay
+    wait_for_udev 10
+    dev=""
+    i=0
+    while [ "$i" -lt 60 ]; do
+        dev="$(nocta_iso_device)" && break
+        sleep 1
+        i=$((i + 1))
+    done
+    [ -n "$dev" ] || panic "Nocta-ISO: Startmedium (NOCTA_ISO) nicht gefunden"
+    mount -t iso9660 -o ro "$dev" /run/nocta-iso || panic "Nocta-ISO: $dev lässt sich nicht einhängen"
+    loopdev="$(losetup -f --show -r /run/nocta-iso/nocta/root.squashfs)" || panic "Nocta-ISO: kein Loop-Gerät"
+    mount -t squashfs -o ro "$loopdev" /run/nocta-live || panic "Nocta-ISO: squashfs lässt sich nicht einhängen"
+    mount -t tmpfs -o mode=0755,size=75% nocta-overlay /run/nocta-overlay
+    mkdir -p /run/nocta-overlay/upper /run/nocta-overlay/work
+    mount -t overlay -o lowerdir=/run/nocta-live,upperdir=/run/nocta-overlay/upper,workdir=/run/nocta-overlay/work \
+        nocta-live "${rootmnt}" || panic "Nocta-ISO: Overlay gescheitert"
+    # Einträge für das Btrfs-Root des Rohabbilds (/home, /.snapshots) gibt es hier nicht
+    while IFS= read -r line; do
+        case "$line" in *LABEL=nocta-root*) ;; *) printf '%s\n' "$line" ;; esac
+    done < "${rootmnt}/etc/fstab" > /run/nocta-overlay/fstab
+    cat /run/nocta-overlay/fstab > "${rootmnt}/etc/fstab"
+    rm -f /run/nocta-overlay/fstab
+    log_end_msg
+}

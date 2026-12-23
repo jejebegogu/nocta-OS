@@ -10,6 +10,8 @@
 # Root-Dateisystem: Btrfs mit Subvolumes @ (Standard), @home, @snapshots (D-009, D-024).
 # Optional: NOCTA_BIN_DIR=Verzeichnis mit fertig gebauten Nocta-Binärdateien (z. B. target/release).
 # Reproduzierbarkeit: SOURCE_DATE_EPOCH und NOCTA_SNAPSHOT (snapshot.debian.org-Zeitstempel) setzen.
+# Optional: NOCTA_ISO=Pfad – zusätzlich eine startfähige ISO (UEFI, CD/DVD und USB-Stick, Live-
+# System mit Installer, D-033). Benötigt dann squashfs-tools und xorriso.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,7 +63,9 @@ mmdebstrap --mode="${NOCTA_MMDEBSTRAP_MODE:-unshare}" --variant=important \
 ROOTFS="${NOCTA_ROOTFS:-btrfs}"
 echo "==> $ROOTFS-Dateisystem erzeugen"
 ROOT_MB=$((SIZE_MB - ESP_MB - 2))
-unshare --map-root-user --map-auto bash "$STAGE/image/mkroot.sh" "$WORK" "$ROOTFS_TAR" "$ROOTFS" "$ROOT_MB"
+SQUASH=""
+[[ -n "${NOCTA_ISO:-}" ]] && SQUASH="$WORK/root.squashfs"
+NOCTA_SQUASHFS="$SQUASH" unshare --map-root-user --map-auto bash "$STAGE/image/mkroot.sh" "$WORK" "$ROOTFS_TAR" "$ROOTFS" "$ROOT_MB"
 rm -f "$ROOTFS_TAR"
 
 echo "==> EFI-Systempartition (systemd-boot)"
@@ -91,3 +95,28 @@ SFDISK
 dd if="$WORK/esp.fat" of="$OUT" bs=1M seek=1 conv=notrunc status=none
 dd if="$WORK/root.img" of="$OUT" bs=1M seek=$((1 + ESP_MB)) conv=notrunc status=none
 echo "==> Fertig: $OUT (Kernel $KVER)"
+
+if [[ -n "${NOCTA_ISO:-}" ]]; then
+    echo "==> ISO (D-033)"
+    # UEFI-Startdatei (El Torito, zugleich GPT-Partition für USB-Sticks): systemd-boot, Kernel, initrd
+    K=$(stat -c %s "$WORK/boot/vmlinuz-$KVER") I=$(stat -c %s "$WORK/boot/initrd.img-$KVER")
+    EFI_KB=$(( (K + I) / 1024 + 8192 ))
+    mkfs.fat -F 32 -n NOCTA-EFI -C "$WORK/efiboot.img" "$EFI_KB" >/dev/null
+    mmd -i "$WORK/efiboot.img" ::/EFI ::/EFI/BOOT ::/loader ::/loader/entries ::/nocta
+    mcopy -i "$WORK/efiboot.img" "$WORK/boot/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+    mcopy -i "$WORK/efiboot.img" "$WORK/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
+    mcopy -i "$WORK/efiboot.img" "$WORK/boot/initrd.img-$KVER" ::/nocta/initrd.img
+    printf 'default nocta-iso.conf\ntimeout 3\nconsole-mode keep\n' > "$WORK/iso-loader.conf"
+    printf 'title   Nocta Live (ausprobieren und installieren)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions boot=nocta-iso nocta.live quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta-iso.conf"
+    mcopy -i "$WORK/efiboot.img" "$WORK/iso-loader.conf" ::/loader/loader.conf
+    mcopy -i "$WORK/efiboot.img" "$WORK/nocta-iso.conf" ::/loader/entries/nocta-iso.conf
+    mkdir -p "$WORK/iso/nocta"
+    mv "$SQUASH" "$WORK/iso/nocta/root.squashfs"
+    printf 'Nocta %s (Kernel %s)\n' "$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo ?)" "$KVER" > "$WORK/iso/nocta/version.txt"
+    mkdir -p "$(dirname "$NOCTA_ISO")"
+    xorriso -as mkisofs -quiet -iso-level 3 -V NOCTA_ISO -R -J -o "$NOCTA_ISO" \
+        -partition_offset 16 -append_partition 2 0xef "$WORK/efiboot.img" -appended_part_as_gpt \
+        -e --interval:appended_partition_2:all:: -no-emul-boot \
+        "$WORK/iso"
+    echo "==> Fertig: $NOCTA_ISO"
+fi

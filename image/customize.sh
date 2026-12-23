@@ -46,7 +46,11 @@ if ! grep -qx btrfs "$R/etc/initramfs-tools/modules"; then
 fi
 # Live-Modus (D-027): Overlay-Treiber und Skript scripts/local-bottom/nocta-live (aus dem Overlay)
 grep -qx overlay "$R/etc/initramfs-tools/modules" || echo overlay >> "$R/etc/initramfs-tools/modules"
-chmod 0755 "$R/etc/initramfs-tools/scripts/local-bottom/nocta-live" "$R"/usr/lib/nocta/*
+# ISO-Start (D-033): CD-Dateisystem, squashfs und Loop-Geräte im initramfs
+for m in isofs squashfs loop; do
+    grep -qx "$m" "$R/etc/initramfs-tools/modules" || echo "$m" >> "$R/etc/initramfs-tools/modules"
+done
+chmod 0755 "$R/etc/initramfs-tools/scripts/local-bottom/nocta-live" "$R/etc/initramfs-tools/hooks/nocta-iso" "$R"/usr/lib/nocta/*
 chroot "$R" update-initramfs -u -k all >/dev/null
 
 echo nocta > "$R/etc/hostname"

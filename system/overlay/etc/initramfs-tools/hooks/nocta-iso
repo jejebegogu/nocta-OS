@@ -1,0 +1,8 @@
+#!/bin/sh
+# initramfs-Hook für den ISO-Start (scripts/nocta-iso): losetup aus util-linux, denn das mount
+# von klibc kann keine Loop-Geräte anlegen.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/sbin/losetup /sbin/losetup

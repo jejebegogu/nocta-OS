@@ -9,7 +9,7 @@ concurrency:
 jobs:
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Abhängigkeiten
@@ -18,7 +18,8 @@ jobs:
           sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools fdisk qemu-system-x86 ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
             libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
-            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64
+            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64 \
+            squashfs-tools xorriso
           # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
@@ -44,9 +45,14 @@ jobs:
         env:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
           NOCTA_EXTRA_ROOT: ${{ github.workspace }}/build/extra-root
+          NOCTA_ISO: ${{ github.workspace }}/build/nocta.iso
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
         run: image/run-qemu.sh build/nocta.img --test
+      - name: ISO-Test in QEMU (als CD und als USB-Stick bis zur Anmeldung)
+        run: |
+          image/run-qemu-iso.sh build/nocta.iso --test
+          image/run-qemu-iso.sh build/nocta.iso --test --usb
       - name: Bildschirmfoto ins Log (base64, für Umgebungen ohne Artefakt-Download)
         if: always()
         run: |
@@ -69,3 +75,9 @@ jobs:
           name: nocta-image
           path: build/nocta.img.zst
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocta-iso
+          path: build/nocta.iso
+          retention-days: 14
+          compression-level: 0
