@@ -19,6 +19,8 @@ const WNDCLASSEX_L: &[u8] = b"wwpwwppppppp";
 const PAINT_L: &[u8] = b"pwwwwwwwwwwwwwww";
 const CREATE_L: &[u8] = b"ppppwwwwwppw";
 const NMHDR_L: &[u8] = b"ppwa";
+/// NMBCDROPDOWN: NMHDR, rcButton
+const NMBCDROPDOWN_L: &[u8] = b"ppwawwww";
 /// Owner-Draw: DRAWITEMSTRUCT, MEASUREITEMSTRUCT, COMPAREITEMSTRUCT, DELETEITEMSTRUCT
 const DRAWITEM_L: &[u8] = b"wwwwwppwwwwp";
 const MEASUREITEM_L: &[u8] = b"wwwwwp";
@@ -157,6 +159,8 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
                     -4 | -7 | -8 | -16 => NMHDR_L,
                     _ => NMITEMACTIVATE_L,
                 }
+            } else if atom == 0x80 && code == -1248 {
+                NMBCDROPDOWN_L
             } else if atom == header::HEADER_ATOM {
                 match code {
                     -399..=-300 => NMHEADER_L,

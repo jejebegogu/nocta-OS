@@ -751,7 +751,16 @@ fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
                     let a: Vec<String> = v[..n].iter().map(|x| format!("{:#x}", *x as u32)).collect();
                     // SAFETY: Rücksprungadresse liegt direkt vor den Argumenten auf dem 32-Bit-Stapel
                     let ret_at = unsafe { (frame.add(FRAME_ARGS - 4) as *const u32).read_unaligned() };
-                    eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}", a.join(", "), r as u32);
+                    // Rechteck-Ausgaben (GetClientRect, GetWindowRect …) mit Inhalt zeigen
+                    let mut extra = String::new();
+                    if name.ends_with("Rect") && n >= 2 {
+                        let mut b = [0u8; 16];
+                        if v[1] as usize > 0x10000 && crate::win::seh::read_safe(v[1] as usize, &mut b).is_some() {
+                            let q: Vec<i32> = b.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                            extra = format!(" → ({},{},{},{})", q[0], q[1], q[2], q[3]);
+                        }
+                    }
+                    eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}{extra}", a.join(", "), r as u32);
                 }
             }
             let pop = if stdcall { s * 4 } else { 0 } as u64;

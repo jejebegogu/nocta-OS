@@ -2021,9 +2021,8 @@ fn listview() {
 /// CryptoAPI, Tool Help/psapi, Shell-Namensraum, System-Bildliste, ImageList_Write/Read, msi
 #[test]
 fn netz_und_shell() {
-    let libs = [
-        "-lws2_32", "-lcrypt32", "-ladvapi32", "-lpsapi", "-lshell32", "-lole32", "-lshlwapi", "-lcomctl32", "-lmsi", "-luuid", "-lgdi32",
-    ];
+    let libs =
+        ["-lws2_32", "-lcrypt32", "-ladvapi32", "-lpsapi", "-lshell32", "-lole32", "-lshlwapi", "-lcomctl32", "-lmsi", "-luuid", "-lgdi32"];
     let Some(exe) = build("netshell", "netshell", &libs) else {
         return;
     };

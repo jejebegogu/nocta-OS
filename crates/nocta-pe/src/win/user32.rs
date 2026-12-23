@@ -1897,6 +1897,7 @@ unsafe extern "win64" fn GetMessageW(out: *mut MSG, hwnd: usize, min: u32, max: 
     get_message(out, hwnd, min, max)
 }
 unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
+    windump_check();
     dispatch_sent();
     menus::refresh_bars();
     let remove = flags & PM_REMOVE != 0;
@@ -2227,8 +2228,16 @@ unsafe extern "win64" fn GetClientRect(hwnd: usize, r: *mut Rect) -> i32 {
         }
     }
 }
+/// GetWindowRect: Bildschirmkoordinaten wie unter Windows – bei Kindfenstern also samt der Lage
+/// des Eltern-Client-Bereichs (VCL rechnet die Lage verschachtelter Steuerelemente mit
+/// MapWindowPoints daraus zurück; Elternlage vergessen = negative Koordinaten).
 unsafe extern "win64" fn GetWindowRect(hwnd: usize, r: *mut Rect) -> i32 {
-    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.x, w.y, w.cw, w.ch, w.style, w.menu))) {
+    match ui(|u| {
+        u.wnds.get(&hwnd).map(|w| {
+            let (ox, oy) = if w.style & WS_CHILD != 0 { client_origin(u, w.parent) } else { (0, 0) };
+            (w.x + ox, w.y + oy, w.cw, w.ch, w.style, w.menu)
+        })
+    }) {
         Some((x, y, cw, ch, st, menu)) => {
             let (l, t, rr, b) = nc_size(st);
             let bar = if menu != 0 { menus::MENU_H } else { 0 };

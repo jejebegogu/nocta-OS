@@ -42,6 +42,17 @@ const BS_RADIOBUTTON: u32 = 4;
 const BS_AUTO3STATE: u32 = 6;
 const BS_GROUPBOX: u32 = 7;
 const BS_AUTORADIOBUTTON: u32 = 9;
+/// Teilknöpfe (comctl32 6): Druckknopf mit eigenem Pfeilbereich rechts
+const BS_SPLITBUTTON: u32 = 0xC;
+const BS_DEFSPLITBUTTON: u32 = 0xD;
+/// Breite des Pfeilbereichs eines Teilknopfs
+const SPLIT_W: i32 = 18;
+/// BCN_DROPDOWN = BCN_FIRST (-1250) + 2
+const BCN_DROPDOWN: i32 = -1248;
+const WM_NOTIFY: u32 = 0x004E;
+const BCM_SETDROPDOWNSTATE: u32 = 0x1606;
+const BCM_SETSPLITINFO: u32 = 0x1607;
+const BCM_GETSPLITINFO: u32 = 0x1608;
 
 const SS_TYPEMASK: u32 = 0x1F;
 const SS_CENTER: u32 = 1;
@@ -102,6 +113,8 @@ struct Ctl {
     font: usize,
     /// Knopf: gedrückt (Maus), Haken (0/1/2)
     pressed: bool,
+    /// Teilknopf: Pfeilbereich gedrückt (BCN_DROPDOWN läuft / BCM_SETDROPDOWNSTATE)
+    dropped: bool,
     check: usize,
     /// Textfeld: Einfügemarke und Auswahlanker (Zeichenindex), Grenze, Bildlauf
     caret: usize,
@@ -109,6 +122,9 @@ struct Ctl {
     limit: usize,
     scroll: i32,
     readonly: Option<bool>,
+    /// Textfeld: Ränder (EM_SETMARGINS) und Formatierungsrechteck (EM_SETRECT/EM_SETRECTNP)
+    margins: (i32, i32),
+    fmt_rect: Option<(i32, i32, i32, i32)>,
 }
 
 static CTL: Mutex<Option<HashMap<usize, Ctl>>> = Mutex::new(None);
@@ -317,11 +333,54 @@ pub extern "win64" fn button_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
         WM_GETDLGCODE => {
             // DLGC_BUTTON | DLGC_DEFPUSHBUTTON/UNDEFPUSHBUTTON | DLGC_RADIOBUTTON
             match kind {
-                BS_DEFPUSHBUTTON => 0x2010,
-                BS_PUSHBUTTON => 0x2020,
+                BS_DEFPUSHBUTTON | BS_DEFSPLITBUTTON => 0x2010,
+                BS_PUSHBUTTON | BS_SPLITBUTTON => 0x2020,
                 BS_RADIOBUTTON | BS_AUTORADIOBUTTON => 0x2040,
                 _ => 0x2000,
             }
+        }
+        WM_LBUTTONDOWN
+            if (kind == BS_SPLITBUTTON || kind == BS_DEFSPLITBUTTON) && !disabled(&i) && (lp & 0xFFFF) as i16 as i32 >= i.cw - SPLIT_W =>
+        {
+            // Pfeilbereich: BCN_DROPDOWN mit NMBCDROPDOWN (NMHDR, rcButton) an den Besitzer
+            SetFocus(hwnd);
+            ctl(hwnd, |c| c.dropped = true);
+            invalidate(hwnd);
+            if i.parent != 0 {
+                let nm = super::nm::Buf::notify(hwnd, i.id, BCN_DROPDOWN, super::nm::HDR + 16);
+                nm.put_i32(super::nm::HDR, 0);
+                nm.put_i32(super::nm::HDR + 4, 0);
+                nm.put_i32(super::nm::HDR + 8, i.cw);
+                nm.put_i32(super::nm::HDR + 12, i.ch);
+                send(i.parent, WM_NOTIFY, i.id, nm.addr() as isize);
+            }
+            ctl(hwnd, |c| c.dropped = false);
+            invalidate(hwnd);
+            0
+        }
+        BCM_SETDROPDOWNSTATE => {
+            ctl(hwnd, |c| c.dropped = wp != 0);
+            invalidate(hwnd);
+            1
+        }
+        BCM_SETSPLITINFO | BCM_GETSPLITINFO => {
+            // BUTTON_SPLITINFO: mask, himlGlyph, uSplitStyle, size – Glyphen und Größe fest
+            // (Pfeil, 18 px); GET meldet das, SET nimmt die Angaben an, ändert aber nichts
+            if msg == BCM_GETSPLITINFO && lp != 0 {
+                let ps = crate::wow::ptr_size();
+                // SAFETY: BUTTON_SPLITINFO des Programms
+                unsafe {
+                    let p = lp as *mut u8;
+                    let mask = std::ptr::read_unaligned(p as *const u32);
+                    if mask & 0x8 != 0 {
+                        // BCSIF_SIZE
+                        let off = 4 + if ps == 8 { 4 + 8 } else { 4 } + 4;
+                        std::ptr::write_unaligned(p.add(off) as *mut i32, SPLIT_W);
+                        std::ptr::write_unaligned(p.add(off + 4) as *mut i32, i.ch);
+                    }
+                }
+            }
+            1
         }
         WM_LBUTTONDOWN if kind != BS_GROUPBOX && !disabled(&i) => {
             ctl(hwnd, |c| c.pressed = true);
@@ -418,15 +477,16 @@ fn radio_group(hwnd: usize, parent: usize) -> Vec<usize> {
 }
 
 fn paint_button(hwnd: usize, dc: usize, i: &Info) {
-    let (pressed, check) = ctl(hwnd, |c| (c.pressed, c.check));
+    let (pressed, check, dropped) = ctl(hwnd, |c| (c.pressed, c.check, c.dropped));
     let off = disabled(i);
     let label = i.title.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
     let (w, h) = (i.cw, i.ch);
     match i.style & BS_TYPEMASK {
-        BS_PUSHBUTTON | BS_DEFPUSHBUTTON => {
+        kind @ (BS_PUSHBUTTON | BS_DEFPUSHBUTTON | BS_SPLITBUTTON | BS_DEFSPLITBUTTON) => {
             let bg = ctl_color(i, hwnd, WM_CTLCOLORBTN, dc);
             g::fill_brush(dc, 0, 0, w, h, bg);
-            let def = i.style & BS_TYPEMASK == BS_DEFPUSHBUTTON;
+            let def = kind == BS_DEFPUSHBUTTON || kind == BS_DEFSPLITBUTTON;
+            let split = kind == BS_SPLITBUTTON || kind == BS_DEFSPLITBUTTON;
             let (face, border, fg) = match (def && !off, pressed) {
                 (true, false) => (ACCENT, ACCENT, 0xFFFFFF),
                 (true, true) => (0x1975C5, 0x1975C5, 0xE0ECF8),
@@ -438,7 +498,20 @@ fn paint_button(hwnd: usize, dc: usize, i: &Info) {
                 g::round_rect(dc, 0, 0, w, h, 4.0, None, Some(ACCENT));
             }
             g::text_color(dc, if off { TEXT_DISABLED } else { fg });
-            g::text(dc, &label, 2, 0, w - 2, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            let tw = if split { w - SPLIT_W } else { w - 2 };
+            g::text(dc, &label, 2, 0, tw, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if split {
+                // Trennlinie und Pfeil nach unten im Pfeilbereich
+                let x0 = w - SPLIT_W;
+                let col = if off { TEXT_DISABLED } else { fg };
+                if dropped {
+                    g::round_rect(dc, x0, 1, w - 1, h - 1, 3.0, Some(if def { 0x1975C5 } else { FACE_PRESSED }), None);
+                }
+                g::fill(dc, x0, 5, x0 + 1, h - 5, if def && !off { 0x7FB4E3 } else { BORDER });
+                let (cx, cy) = (x0 + SPLIT_W / 2, h / 2);
+                g::line(dc, cx - 4, cy - 2, cx, cy + 2, 2, col);
+                g::line(dc, cx, cy + 2, cx + 4, cy - 2, 2, col);
+            }
         }
         BS_GROUPBOX => {
             let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
@@ -725,6 +798,49 @@ pub extern "win64" fn edit_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> 
             }
             0
         }
+        EM_SETRECT | EM_SETRECTNP => {
+            // lParam: RECT* (NULL = Vorgabe); NP = ohne Neuzeichnen
+            let r = if lp == 0 {
+                None
+            } else {
+                // SAFETY: RECT des Programms (vier i32, in 32 und 64 Bit gleich)
+                let q = unsafe { std::ptr::read_unaligned(lp as *const [i32; 4]) };
+                Some((q[0], q[1], q[2], q[3]))
+            };
+            ctl(hwnd, |c| c.fmt_rect = r);
+            if msg == EM_SETRECT {
+                invalidate(hwnd);
+            }
+            0
+        }
+        EM_GETRECT => {
+            if lp != 0 {
+                let span = text_span(hwnd, &i);
+                let r = ctl(hwnd, |c| c.fmt_rect).unwrap_or((span.0, 1, span.1, i.ch - 1));
+                // SAFETY: RECT des Programms
+                unsafe { std::ptr::write_unaligned(lp as *mut [i32; 4], [r.0, r.1, r.2, r.3]) };
+            }
+            0
+        }
+        EM_SETMARGINS => {
+            // EC_LEFTMARGIN 1, EC_RIGHTMARGIN 2, EC_USEFONTINFO 0xFFFF (→ kleiner Standardrand)
+            let (l, r) = ((lp & 0xFFFF) as u16, ((lp >> 16) & 0xFFFF) as u16);
+            let val = |v: u16| if wp & 0xFFFF == 0xFFFF { 0 } else { v as i32 };
+            ctl(hwnd, |c| {
+                if wp & 1 != 0 || wp & 0xFFFF == 0xFFFF {
+                    c.margins.0 = val(l);
+                }
+                if wp & 2 != 0 || wp & 0xFFFF == 0xFFFF {
+                    c.margins.1 = val(r);
+                }
+            });
+            invalidate(hwnd);
+            0
+        }
+        EM_GETMARGINS => {
+            let m = ctl(hwnd, |c| c.margins);
+            ((m.0 as u16 as u32) | (m.1 as u16 as u32) << 16) as isize
+        }
         EM_GETSEL => {
             let (c, a) = ctl(hwnd, |c| (c.caret, c.anchor));
             let (s, e) = (c.min(a), c.max(a));
@@ -808,6 +924,29 @@ fn changed(hwnd: usize, i: &Info, t: Vec<char>, caret: usize) {
 }
 
 const PAD: i32 = 6;
+const EM_GETRECT: u32 = 0x00B2;
+const EM_SETRECT: u32 = 0x00B3;
+const EM_SETRECTNP: u32 = 0x00B4;
+const EM_SETMARGINS: u32 = 0x00D3;
+const EM_GETMARGINS: u32 = 0x00D4;
+
+/// Waagerechter Textbereich eines Textfelds: Formatierungsrechteck oder Rand + Ränder
+fn text_span(hwnd: usize, i: &Info) -> (i32, i32) {
+    let (m, r) = ctl(hwnd, |c| (c.margins, c.fmt_rect));
+    match r {
+        Some((l, _, rr, _)) => (l + 2, rr.min(i.cw) - 2),
+        None => (PAD + m.0, i.cw - PAD - m.1),
+    }
+}
+
+/// Linker Beginn einer Zeile der Breite `w` je nach ES_LEFT/ES_CENTER/ES_RIGHT
+fn line_x(i: &Info, span: (i32, i32), w: i32) -> i32 {
+    match i.style & 3 {
+        ES_CENTER => span.0 + ((span.1 - span.0 - w) / 2).max(0),
+        ES_RIGHT => span.0 + (span.1 - span.0 - w).max(0),
+        _ => span.0,
+    }
+}
 
 /// Zeichenindex unter (x, y)
 fn hit(hwnd: usize, i: &Info, x: i32, y: i32) -> usize {
@@ -821,9 +960,12 @@ fn hit(hwnd: usize, i: &Info, x: i32, y: i32) -> usize {
     let (a, b) = ls[l];
     let mut best = a;
     let mut best_d = i32::MAX;
+    let span = text_span(hwnd, i);
+    let lw = g::text_size(dc, &t[a..b].iter().collect::<String>()).0;
+    let x0 = line_x(i, span, lw) - scroll;
     for k in a..=b {
         let s: String = t[a..k].iter().collect();
-        let px = PAD - scroll + g::text_size(dc, &s).0;
+        let px = x0 + g::text_size(dc, &s).0;
         let d = (px - x).abs();
         if d < best_d {
             best_d = d;
@@ -857,9 +999,10 @@ fn paint_edit(hwnd: usize, dc: usize, i: &Info) {
     let multi = i.style & ES_MULTILINE != 0;
     let width_to = |a: usize, b: usize| g::text_size(dc, &t[a..b].iter().collect::<String>()).0;
     // Einzeilig: waagerecht so verschieben, dass die Einfügemarke sichtbar bleibt
+    let span = text_span(hwnd, i);
     if !multi {
         let cx = width_to(0, caret);
-        let vis = i.cw - 2 * PAD;
+        let vis = span.1 - span.0;
         if cx - scroll > vis {
             scroll = cx - vis;
         } else if cx < scroll {
@@ -877,7 +1020,7 @@ fn paint_edit(hwnd: usize, dc: usize, i: &Info) {
             break;
         }
         let line: String = t[*a..*b].iter().collect();
-        let x0 = PAD - scroll;
+        let x0 = line_x(i, span, width_to(*a, *b)) - scroll;
         // Auswahl hinterlegen
         let (s, e) = (sa.max(*a), sb.min(*b));
         if s < e && i.focused {
@@ -885,12 +1028,8 @@ fn paint_edit(hwnd: usize, dc: usize, i: &Info) {
             let xe = x0 + width_to(*a, e);
             g::fill(dc, xs, y, xe, y + lh, ACCENT);
         }
-        let align = match i.style & 3 {
-            ES_CENTER => DT_CENTER,
-            ES_RIGHT => DT_RIGHT,
-            _ => 0,
-        };
-        g::text(dc, &line, x0, y, i.cw - PAD + scroll, y + lh, DT_SINGLELINE | align);
+        // Ausrichtung steckt schon in x0; rechts am Textbereich abschneiden
+        g::text(dc, &line, x0, y, span.1.max(x0), y + lh, DT_SINGLELINE);
         if s < e && i.focused {
             // ausgewählten Teil hell darüber
             let xs = x0 + width_to(*a, s);

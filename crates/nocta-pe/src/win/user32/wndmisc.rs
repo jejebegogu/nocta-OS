@@ -490,6 +490,9 @@ unsafe extern "win64" fn GetWindowPlacement(hwnd: usize, p: *mut WindowPlacement
         return 0;
     }
     let st = ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.style));
+    // Kindfenster: rcNormalPosition in Client-Koordinaten des Elternfensters
+    let (ox, oy) = ui(|u| u.wnds.get(&hwnd).filter(|w| w.style & WS_CHILD != 0).map_or((0, 0), |w| client_origin(u, w.parent)));
+    r = Rect { l: r.l - ox, t: r.t - oy, r: r.r - ox, b: r.b - oy };
     let p = &mut *p;
     p.flags = 0;
     // SW_SHOWMINIMIZED 2, SW_SHOWMAXIMIZED 3, SW_SHOWNORMAL 1
