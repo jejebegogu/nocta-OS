@@ -731,6 +731,19 @@ where
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
+        if full && (geo.size.w < out_geo.size.w || geo.size.h < out_geo.size.h) {
+            // Letterbox: Vollbild kleiner als der Bildschirm (16:9 auf Breitbild) bekommt schwarze Ränder
+            use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+            struct LetterboxId(smithay::backend::renderer::element::Id);
+            let id = window.user_data().get_or_insert(|| LetterboxId(smithay::backend::renderer::element::Id::new())).0.clone();
+            group.push(NoctaElement::Solid(SolidColorRenderElement::new(
+                id,
+                Rectangle::from_size(phys),
+                smithay::backend::renderer::utils::CommitCounter::default(),
+                [0.0, 0.0, 0.0, 1.0],
+                Kind::Unspecified,
+            )));
+        }
         if let Some(sh) = shadow {
             group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
         }

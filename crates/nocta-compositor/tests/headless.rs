@@ -1119,3 +1119,26 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     assert_ne!(p(x0 + 20 + track / 3), hex_rgb("accent"));
     let _ = std::fs::remove_dir_all(&bin);
 }
+
+#[test]
+fn widescreen_fullscreen_16_9_is_centered_with_black_bars() {
+    // 21:9-Bildschirm (3440×1440), App bleibt im Vollbild bei 1920×1080 (wie ein 16:9-Video/Spiel)
+    let c = start_with_size("ultrawide", "3440x1440");
+    let outs = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!((outs["outputs"][0]["width"].as_i64(), outs["outputs"][0]["height"].as_i64()), (Some(3440), Some(1440)));
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Film", 0xFF2040C0);
+    win.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (3440, 1440));
+    win.draw(&conn, &mut q, &mut st, 1920, 1080);
+    let w = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "Film" && w["width"] == 1920));
+    let film = w.iter().find(|w| w["title"] == "Film").unwrap();
+    assert_eq!(xy(film), ((3440 - 1920) / 2, (1440 - 1080) / 2), "mittig, nicht gestreckt");
+    let shot = c.runtime.join("uw.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let px = |x, y| pixel(shot.to_str().unwrap(), x, y);
+    assert_eq!(px(100, 720)[..3], [0, 0, 0], "linker Rand schwarz");
+    assert_eq!(px(3340, 720)[..3], [0, 0, 0], "rechter Rand schwarz");
+    assert_eq!(px(1720, 100)[..3], [0, 0, 0], "oberer Rand schwarz");
+    let mid = px(1720, 720);
+    assert!(mid[2] > 180 && mid[0] < 50, "Inhalt in der Mitte: {mid:?}");
+}

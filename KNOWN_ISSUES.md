@@ -564,3 +564,11 @@ Einblendung headless, die Seite Einstellungen → Ton headless mit echtem PipeWi
 (App auf 49 %, Raste rastet bei 100 % ein, Stumm). Noch offen: Mixer im Kontrollzentrum, Regler im Kontrollzentrum geht noch nur bis 100 %, keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
 über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
+
+## KI-COMP-013 · Breitbild: erster Umfang (2026-12-23)
+16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
+`widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim
+Start (`drm::best_mode`) ist gebaut, aber nur mit der QEMU-GPU gelaufen, nicht mit einem echten
+Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe als den Bildschirm
+setzen, werden noch nicht mittig gesetzt (nur Wayland-Fenster). Fehlt: Vollbild-Skalierung mit
+Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).

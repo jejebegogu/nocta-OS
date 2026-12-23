@@ -258,7 +258,7 @@ fn add_connector(
         .flat_map(|enc| res.filter_crtcs(enc.possible_crtcs()))
         .find(|c| !used.contains(c))
         .ok_or("kein freier CRTC")?;
-    let mode = info.modes().iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(info.modes()[0]);
+    let mode = best_mode(info.modes());
     let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
     let (pw, ph) = info.size().unwrap_or((0, 0));
     let output = Output::new(
@@ -553,4 +553,14 @@ impl DrmBackend {
         use smithay::backend::renderer::ImportDma;
         self.renderer.import_dmabuf(dmabuf, None).is_ok()
     }
+}
+
+/// Startmodus eines Bildschirms ohne gespeicherte Einstellung: die bevorzugte (native) Auflösung
+/// mit der höchsten Bildrate, die der Bildschirm dafür anbietet. Breitbild- und Gaming-Monitore
+/// melden als „bevorzugt“ oft nur 60 Hz, obwohl 144 Hz oder mehr gehen. Zeilensprung nie.
+pub fn best_mode(modes: &[smithay::reexports::drm::control::Mode]) -> smithay::reexports::drm::control::Mode {
+    let preferred = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(modes[0]);
+    let interlaced =
+        |m: &smithay::reexports::drm::control::Mode| m.flags().contains(smithay::reexports::drm::control::ModeFlags::INTERLACE);
+    modes.iter().filter(|m| m.size() == preferred.size() && !interlaced(m)).max_by_key(|m| m.vrefresh()).copied().unwrap_or(preferred)
 }

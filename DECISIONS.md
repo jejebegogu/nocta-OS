@@ -597,3 +597,14 @@ ein neuer Druck geht darüber.
 **Alternativen:** libpipewire direkt (verworfen vorerst: mehr Code, die Werkzeuge sind ohnehin da),
 pactl (verworfen: braucht pipewire-pulse und kennt keine Standardgeräte-Metadaten).
 **Folgen:** Mixer-Oberfläche in Einstellungen und Kontrollzentrum folgt (KI-AUDIO-001).
+
+## D-049 · 2026-12-23 · angenommen · Breitbild (21:9, 32:9): Startmodus und 16:9-Vollbild
+**Kontext:** Der Auftraggeber braucht Breitbild-Unterstützung. Breitbild- und Gaming-Monitore
+melden als „bevorzugten“ Modus oft 60 Hz, obwohl die native Auflösung mit 144 Hz und mehr geht.
+16:9-Inhalte im Vollbild (Spiele, Videos) lagen bisher oben links statt mittig.
+**Entscheidung:** Ohne gespeicherte Einstellung startet ein Bildschirm in seiner bevorzugten
+Auflösung mit der höchsten dafür angebotenen Bildrate (nie Zeilensprung); die Wahl in
+Einstellungen → Anzeige (D-035) hat Vorrang. Ein Vollbildfenster, das kleiner bleibt als der
+Bildschirm, wird mittig gesetzt und bekommt schwarze Ränder (Letterbox), es wird nie
+gestreckt. Einrasten in Hälften, Dritteln und Vierteln rechnet ohnehin anteilig.
+**Folgen:** Echte Breitbildmonitore sind ungeprüft (KI-COMP-013).
