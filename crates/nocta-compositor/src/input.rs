@@ -276,6 +276,11 @@ impl Nocta {
             pointer.frame(self);
             return;
         }
+        // Kontextmenüs der Shell (Layer-Namensraum „nocta-…-menu“) schließen bei einem Klick
+        // außerhalb – wie ein Popup-Grab, ohne dass die Shell dafür xdg_popup braucht.
+        if state == ButtonState::Pressed {
+            self.close_shell_menus_except(pos);
+        }
         // Shell-Flächen (Leiste, Dock) über allem: Klick geht nur an sie, Fensterfokus bleibt.
         let on_shell = {
             use smithay::wayland::shell::wlr_layer::Layer;
@@ -377,6 +382,24 @@ impl Nocta {
 }
 
 impl Nocta {
+    /// Alle Shell-Menüs schließen, die nicht unter `pos` liegen
+    pub fn close_shell_menus_except(&mut self, pos: Point<f64, Logical>) {
+        use smithay::desktop::layer_map_for_output;
+        for o in self.space.outputs().cloned().collect::<Vec<_>>() {
+            let Some(geo) = self.space.output_geometry(&o) else { continue };
+            let map = layer_map_for_output(&o);
+            for l in map.layers() {
+                if !(l.namespace().starts_with("nocta-") && l.namespace().ends_with("-menu")) {
+                    continue;
+                }
+                let inside = map.layer_geometry(l).is_some_and(|g| g.to_f64().contains(pos - geo.loc.to_f64()));
+                if !inside {
+                    l.layer_surface().send_close();
+                }
+            }
+        }
+    }
+
     /// Fenster auf den Nachbarbildschirm schieben (Reihenfolge nach x-Position). Die relative Lage
     /// bleibt erhalten; maximierte Fenster werden dort neu maximiert.
     pub fn move_to_output(&mut self, window: &smithay::desktop::Window, dir: i32) {

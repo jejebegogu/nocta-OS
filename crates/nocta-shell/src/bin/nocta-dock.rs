@@ -31,6 +31,21 @@ use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+
+/// Offenes Kontextmenü (eigene Layer-Fläche `nocta-dock-menu`; der Compositor schließt sie bei
+/// einem Klick daneben)
+struct Menu {
+    layer: LayerSurface,
+    key: String,
+    title: String,
+    items: Vec<(dock::MenuAction, &'static str)>,
+    hover: Option<usize>,
+    pressed: Option<usize>,
+    anims: Vec<Anim>,
+    configured: bool,
+    frame_pending: bool,
+}
 
 struct Dock {
     registry_state: RegistryState,
@@ -39,6 +54,9 @@ struct Dock {
     shm: Shm,
     pool: SlotPool,
     layer: LayerSurface,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
+    menu: Option<Menu>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
     apps_loaded: Instant,
@@ -143,6 +161,115 @@ impl Dock {
         }
     }
 
+    /// Kontextmenü über dem Symbol `i` öffnen
+    fn open_menu(&mut self, i: usize) {
+        let Some(e) = self.entries.get(i).cloned() else { return };
+        let items = dock::menu_items(&e);
+        if items.is_empty() {
+            return;
+        }
+        if let Some(m) = self.menu.take() {
+            drop(m.layer);
+        }
+        let (mw, mh) = dock::menu_size(items.len());
+        let l = Layout::new(&self.entries);
+        let (dw, dh) = l.size();
+        let t = nocta_design::tokens();
+        // Lage: mittig über dem Symbol, im Bildschirm gehalten
+        let out_w = self
+            .output_state
+            .outputs()
+            .next()
+            .and_then(|o| self.output_state.info(&o))
+            .and_then(|i| i.logical_size)
+            .map(|s| s.0)
+            .unwrap_or(dw);
+        let dock_x = (out_w - dw) / 2;
+        let cx = dock_x as f32 + l.x(i) + l.icon / 2.0;
+        let left = ((cx - mw as f32 / 2.0).round() as i32).clamp(8, (out_w - mw - 8).max(8));
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-menu"), None);
+        layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT);
+        layer.set_margin(0, 0, t.dock.margin as i32 + dh + t.spacing("sm") as i32, left);
+        layer.set_size(mw as u32, mh as u32);
+        // Ränder ab Bildschirmkante, nicht ab der Sperrzone des Docks
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        let anims = items.iter().map(|_| Anim::still(0.0)).collect();
+        self.menu = Some(Menu {
+            layer,
+            key: e.key.clone(),
+            title: e.label.clone(),
+            items,
+            hover: None,
+            pressed: None,
+            anims,
+            configured: false,
+            frame_pending: false,
+        });
+        self.hover = None;
+    }
+
+    fn draw_menu(&mut self) {
+        let Some(m) = self.menu.as_mut() else { return };
+        if !m.configured {
+            return;
+        }
+        let mt = &nocta_design::tokens().motion;
+        for (i, a) in m.anims.iter_mut().enumerate() {
+            let on = m.hover == Some(i);
+            // schnell hinein, weich hinaus
+            if on {
+                a.retarget(1.0, mt.hover, mt.ease_out);
+            } else {
+                a.retarget(0.0, mt.normal, mt.ease_out);
+            }
+        }
+        let hov: Vec<f32> = m.anims.iter().map(|a| a.value()).collect();
+        let animating = m.anims.iter().any(|a| !a.done());
+        let (w, h, px) = dock::render_menu(&m.title, &m.items, &hov);
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..px.len()].copy_from_slice(&px);
+        let s = m.layer.wl_surface();
+        s.damage_buffer(0, 0, w, h);
+        if animating && !m.frame_pending {
+            s.frame(&self.qh, s.clone());
+            m.frame_pending = true;
+        }
+        if buffer.attach_to(s).is_ok() {
+            m.layer.commit();
+        }
+    }
+
+    fn menu_action(&mut self, idx: usize) {
+        let Some(m) = self.menu.take() else { return };
+        let Some((a, _)) = m.items.get(idx).copied() else { return };
+        let e = self.entries.iter().find(|e| e.key == m.key).cloned();
+        drop(m.layer);
+        let Some(e) = e else { return };
+        match a {
+            dock::MenuAction::Pin | dock::MenuAction::Unpin => {
+                if let Err(err) = dock::set_pinned(&self.apps, &e.key, a == dock::MenuAction::Pin) {
+                    eprintln!("nocta-dock: Dock-Liste nicht gespeichert: {err}");
+                }
+            }
+            dock::MenuAction::NewWindow => {
+                if let Some(app) = &e.app {
+                    if let Err(err) = desktop::launch(app) {
+                        eprintln!("nocta-dock: {} konnte nicht gestartet werden: {err}", app.name);
+                    }
+                }
+            }
+            dock::MenuAction::Quit => {
+                for id in &e.windows {
+                    nocta_shell::ipc(&serde_json::json!({"cmd": "close_app", "app_id": id}));
+                }
+            }
+        }
+        self.refresh();
+    }
+
     fn click(&mut self, i: usize) {
         let Some(e) = self.entries.get(i).cloned() else { return };
         if let Some(id) = e.windows.first() {
@@ -180,6 +307,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool: SlotPool::new(1024 * 128 * 4, &shm)?,
         shm,
         layer,
+        compositor,
+        layer_shell,
+        menu: None,
         pointer: None,
         apps,
         apps_loaded: Instant::now(),
@@ -215,11 +345,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 impl LayerShellHandler for Dock {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface) {
+        // Menü geschlossen (Klick daneben): nur das Menü verwerfen
+        if self.menu.as_ref().is_some_and(|m| &m.layer == l) {
+            self.menu = None;
+            return;
+        }
         self.exit = true;
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+        if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == l) {
+            m.configured = true;
+            self.draw_menu();
+            return;
+        }
         let size = if c.new_size.0 == 0 || c.new_size.1 == 0 { self.requested } else { c.new_size };
         self.configured = Some(size);
         self.shown = None;
@@ -230,6 +370,31 @@ impl LayerShellHandler for Dock {
 impl PointerHandler for Dock {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
+            if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == &ev.surface) {
+                let n = m.items.len();
+                match ev.kind {
+                    PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                        m.hover = dock::menu_hit(n, ev.position.0, ev.position.1)
+                    }
+                    PointerEventKind::Leave { .. } => {
+                        m.hover = None;
+                        m.pressed = None;
+                    }
+                    PointerEventKind::Press { button: BTN_LEFT | BTN_RIGHT, .. } => {
+                        m.pressed = dock::menu_hit(n, ev.position.0, ev.position.1)
+                    }
+                    PointerEventKind::Release { button: BTN_LEFT | BTN_RIGHT, .. } => {
+                        let hit = dock::menu_hit(n, ev.position.0, ev.position.1);
+                        if hit.is_some() && hit == m.pressed.take() {
+                            self.menu_action(hit.unwrap());
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
+                self.draw_menu();
+                continue;
+            }
             let l = Layout::new(&self.entries);
             match ev.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
@@ -239,7 +404,15 @@ impl PointerHandler for Dock {
                     self.hover = None;
                     self.pressed = None;
                 }
-                PointerEventKind::Press { button: BTN_LEFT, .. } => self.pressed = l.hit(ev.position.0, ev.position.1),
+                PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                    self.menu = None;
+                    self.pressed = l.hit(ev.position.0, ev.position.1)
+                }
+                PointerEventKind::Press { button: BTN_RIGHT, .. } => {
+                    if let Some(i) = l.hit(ev.position.0, ev.position.1) {
+                        self.open_menu(i);
+                    }
+                }
                 PointerEventKind::Release { button: BTN_LEFT, .. } => {
                     let target = l.hit(ev.position.0, ev.position.1);
                     let was = self.pressed.take();
@@ -279,7 +452,12 @@ impl SeatHandler for Dock {
 impl CompositorHandler for Dock {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == surface) {
+            m.frame_pending = false;
+            self.draw_menu();
+            return;
+        }
         self.frame_pending = false;
         self.redraw();
     }

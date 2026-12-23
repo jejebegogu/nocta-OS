@@ -374,9 +374,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-COMP-006** · Bildschirmskalierung: 100/125/150/175/200/250/300 % (Einstellungen → Anzeige, gespeichert in `~/.config/nocta/display`, ein Wert für alle Bildschirme). Gebrochene Werte über wp_fractional_scale_v1 + wp_viewporter; Chrom wird mit aufgerundetem Faktor gerastert und verkleinert. Headless bei 150 % und 200 % per Screenshot geprüft (Titelleiste scharf, Glas-Ausschnitt passt, Hintergrund deckungsgleich). Offen: je Bildschirm eigene Skalierung, auf echter Hardware (DRM) und mit dem eingebauten Mauszeiger noch nicht getestet (Zeiger wird nur unter DRM gezeichnet), Clients ohne Fractional-Scale (z. B. nocta-terminal, ältere Qt) rendern mit 2× und werden verkleinert (minimal weicher). Beim Umschalten werden Fenster in den Bildschirm geschoben und, wenn sie nicht mehr passen, verkleinert (Test `scale_up_with_large_window_does_not_panic`).
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).
 
-## KI-SHELL-001 · Dock ohne Namens-Tooltip und ohne Kontextmenü
-Hover zeigt nur die Glaskachel, nicht den App-Namen; Anheften/Lösen geht nur über
-`~/.config/nocta/dock`. Tooltip braucht eine eigene Popup-Fläche (xdg_popup an der Layer-Surface).
+## KI-SHELL-001 · Dock ohne Namens-Tooltip
+Hover zeigt nur die Glaskachel, nicht den App-Namen (der steht im Rechtsklick-Menü als Titel).
+Das Kontextmenü (Im Dock behalten/entfernen, Neues Fenster, Beenden) ist eine eigene Layer-Fläche
+`nocta-dock-menu`; der Compositor schließt `nocta-*-menu`-Flächen bei einem Klick daneben. Es öffnet
+auf dem ersten Bildschirm (wie das Dock selbst) und ist nicht per Tastatur bedienbar.
 
 ## KI-SHELL-002 · Shell-Flächen pollen den Compositor
 Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser

@@ -187,11 +187,7 @@ pub fn render(entries: &[Entry], icons: &[Pixmap], hover: &[f32], press: &[f32])
 
 /// Angeheftete Apps aus `~/.config/nocta/dock` (eine Desktop-ID je Zeile); sonst Vorgabe.
 pub fn pinned(apps: &[App]) -> Vec<String> {
-    let cfg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
-        .map(|d| d.join("nocta/dock"));
-    if let Some(s) = cfg.and_then(|p| std::fs::read_to_string(p).ok()) {
+    if let Some(s) = dock_config().and_then(|p| std::fs::read_to_string(p).ok()) {
         return s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect();
     }
     const DEFAULT: &[&str] =
@@ -199,8 +195,126 @@ pub fn pinned(apps: &[App]) -> Vec<String> {
     DEFAULT.iter().filter(|id| apps.iter().any(|a| a.id == **id)).map(|s| s.to_string()).collect()
 }
 
+// ---- Kontextmenü (Rechtsklick) ------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    Pin,
+    Unpin,
+    NewWindow,
+    Quit,
+}
+
+/// Menüpunkte für einen Eintrag
+pub fn menu_items(e: &Entry) -> Vec<(MenuAction, &'static str)> {
+    let mut v = Vec::new();
+    if e.app.is_some() {
+        if e.running() {
+            v.push((MenuAction::NewWindow, "Neues Fenster"));
+        }
+        v.push(if e.pinned { (MenuAction::Unpin, "Aus dem Dock entfernen") } else { (MenuAction::Pin, "Im Dock behalten") });
+    }
+    if e.running() {
+        v.push((MenuAction::Quit, if e.windows.len() > 1 { "Alle Fenster schließen" } else { "Beenden" }));
+    }
+    v
+}
+
+pub const MENU_W: i32 = 216;
+const MENU_PAD: f32 = 6.0;
+const MENU_HEAD: f32 = 34.0;
+const MENU_ROW: f32 = 34.0;
+
+pub fn menu_size(n: usize) -> (i32, i32) {
+    (MENU_W, (2.0 * MENU_PAD + MENU_HEAD + n as f32 * MENU_ROW).ceil() as i32)
+}
+
+/// Zeile unter (x, y) im Menü
+pub fn menu_hit(n: usize, x: f64, y: f64) -> Option<usize> {
+    if x < 0.0 || x >= MENU_W as f64 {
+        return None;
+    }
+    let y = y - (MENU_PAD + MENU_HEAD) as f64;
+    (y >= 0.0).then(|| (y / MENU_ROW as f64) as usize).filter(|i| *i < n)
+}
+
+/// Menü zeichnen (ARGB8888, transparent; Glas vom Compositor, Namensraum `nocta-dock-menu`).
+/// `hover[i]` animiert 0..1: Füllung wächst von links (DESIGN.md: gerichtete Füllung).
+pub fn render_menu(title: &str, items: &[(MenuAction, &str)], hover: &[f32]) -> (i32, i32, Vec<u8>) {
+    use crate::text::{self, Weight};
+    let t = tokens();
+    let (w, h) = menu_size(items.len());
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let body = t.typography.size_body as f32;
+    let px = t.spacing("md") as f32;
+    let head = text::ellipsize(title, body - 1.0, Weight::SemiBold, w as f32 - 2.0 * px);
+    text::draw(&mut pm, &head, body - 1.0, Weight::SemiBold, px, MENU_PAD + MENU_HEAD / 2.0, t.color("text-tertiary"));
+    if let Some(r) = tiny_skia::Rect::from_xywh(px, MENU_PAD + MENU_HEAD - 1.0, w as f32 - 2.0 * px, 1.0) {
+        pm.fill_rect(r, &paint(t.color("divider"), 1.0), Transform::identity(), None);
+    }
+    for (i, (a, label)) in items.iter().enumerate() {
+        let y = MENU_PAD + MENU_HEAD + i as f32 * MENU_ROW;
+        let hv = hover.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+        let danger = *a == MenuAction::Quit;
+        if hv > 0.001 {
+            let full = w as f32 - 2.0 * MENU_PAD;
+            if let Some(p) = icons::rounded(MENU_PAD, y + 2.0, full * (0.35 + 0.65 * hv), MENU_ROW - 4.0, t.radius("md") as f32) {
+                let c = if danger { t.color("danger") } else { t.color("state-hover") };
+                pm.fill_path(&p, &paint(c, if danger { 0.85 * hv } else { hv }), tiny_skia::FillRule::Winding, Transform::identity(), None);
+            }
+        }
+        let color = if danger && hv > 0.5 {
+            t.color("text-on-danger")
+        } else if danger {
+            t.color("danger")
+        } else {
+            t.color("text-primary")
+        };
+        text::draw(&mut pm, label, body, Weight::Medium, px + 2.0 * hv, y + MENU_ROW / 2.0, color);
+    }
+    let mut out = pm.data().to_vec();
+    for p in out.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    (w, h, out)
+}
+
+fn dock_config() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
+        .map(|d| d.join("nocta/dock"))
+}
+
+/// Anheften bzw. lösen und `~/.config/nocta/dock` schreiben (Reihenfolge bleibt, neu ans Ende)
+pub fn set_pinned(apps: &[App], id: &str, on: bool) -> std::io::Result<Vec<String>> {
+    let mut list = pinned(apps);
+    list.retain(|x| x != id);
+    if on {
+        list.push(id.to_string());
+    }
+    if let Some(p) = dock_config() {
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(p, list.iter().map(|l| format!("{l}\n")).collect::<String>())?;
+    }
+    Ok(list)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn menu_rows_are_hit_below_the_title() {
+        let (w, h) = menu_size(3);
+        assert_eq!(w, MENU_W);
+        assert_eq!(menu_hit(3, 10.0, 20.0), None, "Titelzeile ist kein Menüpunkt");
+        assert_eq!(menu_hit(3, 10.0, 6.0 + 34.0 + 1.0), Some(0));
+        assert_eq!(menu_hit(3, 10.0, h as f64 - 7.0), Some(2));
+        assert_eq!(menu_hit(3, 10.0, h as f64 - 1.0), None);
+        assert_eq!(menu_hit(3, -1.0, 50.0), None);
+    }
+
     use super::*;
     use crate::desktop::parse;
 

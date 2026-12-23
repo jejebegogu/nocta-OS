@@ -296,6 +296,23 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 None => json!({"ok": false, "error": "kein Fenster mit dieser app_id"}),
             },
         },
+        Some("close_app") => match req.get("app_id").and_then(Value::as_str) {
+            None => json!({"ok": false, "error": "app_id fehlt"}),
+            Some(id) => {
+                // Alle Fenster der App (auch minimierte) höflich schließen; die App darf nachfragen
+                let list: Vec<_> = state
+                    .space
+                    .elements()
+                    .chain(state.minimized.iter().map(|(w, _)| w))
+                    .filter(|w| Nocta::app_id_of(w) == id)
+                    .cloned()
+                    .collect();
+                for w in &list {
+                    state.request_close(w);
+                }
+                json!({"ok": !list.is_empty(), "closed": list.len()})
+            }
+        },
         Some("launcher") => {
             state.toggle_launcher();
             json!({"ok": true})

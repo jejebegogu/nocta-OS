@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Dock-Rechtsklick-Menü: Titel mit App-Namen, „Neues Fenster“ (laufende Apps), „Im Dock behalten“ bzw.
+  „Aus dem Dock entfernen“ (schreibt `~/.config/nocta/dock`), „Beenden“/„Alle Fenster schließen“ über
+  neues IPC `close_app` (höfliches Schließen aller Fenster der App, auch minimierte). Klick daneben
+  schließt (Compositor). Nachweis headless mit foot: Neues Fenster 1→2, Beenden 2→0, Entfernen
+  schreibt die Liste; Unit-Test für die Trefferzonen.
 - Pin in der Titelleiste: Fenster immer im Vordergrund (KI-COMP-017).
 - Fenster einrasten wie gewünscht: Ränder und Ecken, Layout-Auswahl beim Ziehen nach oben,
   Super+Pfeile (KI-COMP-016); Test und Bildschirmfotos.
