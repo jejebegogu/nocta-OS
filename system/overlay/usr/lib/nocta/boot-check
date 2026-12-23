@@ -338,6 +338,11 @@ drm_check() {
         tail -n 25 /run/nocta-drm.log | sed 's/^/NOCTA-DRM-LOG: /' > /dev/ttyS0 2>/dev/null
     fi
     echo "$windows" | grep -q '"app_id":"foot"' && msg="$msg drmwin=ok"
+    # Leerlauf: Wie viele Bilder zeichnet der Compositor in 10 s ohne Eingaben (Akku)? Nur Messung.
+    p1=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
+    sleep 10
+    p2=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
+    log "NOCTA-DRM-LOG: idle: $((${p2:-0} - ${p1:-0})) Bilder in 10 s ohne Eingabe"
     layers=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"layers"}' 2>/dev/null)
     log "NOCTA-DRM-LOG: layers=$layers"
     if echo "$layers" | grep -q '"namespace":"nocta-panel"'; then
