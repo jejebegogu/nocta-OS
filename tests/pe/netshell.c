@@ -244,6 +244,29 @@ static int sonstiges(void) {
     SendMessageW(cb, WM_PAINT, 0, 0);
     CHECK(od_drawn_field >= 1 && od_field_data == 222, "WM_DRAWITEM ODS_COMBOBOXEDIT");
 
+    /* Drehfeld mit Partner-Textfeld (UDS_AUTOBUDDY, UDS_SETBUDDYINT, UDS_ALIGNRIGHT) */
+    HWND ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE, 0, 40, 100, 24, top, (HMENU)6, NULL, NULL);
+    HWND ud = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT, 0, 0, 16, 0, top,
+                              (HMENU)7, NULL, NULL);
+    CHECK(ed && ud && (HWND)SendMessageW(ud, UDM_GETBUDDY, 0, 0) == ed, "UDS_AUTOBUDDY");
+    RECT er, ur;
+    GetWindowRect(ed, &er);
+    GetWindowRect(ud, &ur);
+    CHECK(ur.left < er.right + 2 && ur.left >= er.right - 4 && ur.top == er.top, "UDS_ALIGNRIGHT");
+    SendMessageW(ud, UDM_SETRANGE32, 0, 1000);
+    SendMessageW(ud, UDM_SETPOS32, 0, 1234);
+    WCHAR et[32];
+    GetWindowTextW(ed, et, 32);
+    CHECK(SendMessageW(ud, UDM_GETPOS32, 0, 0) == 1000 && wcscmp(et, L"1.000") == 0, "UDM_SETPOS32 + Partnertext");
+    int udh = ur.bottom - ur.top;
+    SendMessageW(ud, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(4, udh - 3));
+    SendMessageW(ud, WM_LBUTTONUP, 0, MAKELPARAM(4, udh - 3));
+    GetWindowTextW(ed, et, 32);
+    CHECK(SendMessageW(ud, UDM_GETPOS32, 0, 0) == 999 && wcscmp(et, L"999") == 0, "Klick auf Pfeil nach unten");
+    SetWindowTextW(ed, L"42");
+    BOOL bad = TRUE;
+    CHECK(SendMessageW(ud, UDM_GETPOS32, 0, (LPARAM)&bad) == 42 && !bad, "Position aus dem Partner");
+
     /* CreateDIBitmap mit CBM_INIT */
     BITMAPINFO bi = {0};
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;

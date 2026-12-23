@@ -44,6 +44,7 @@ mod tabctl;
 mod toolbar;
 mod tooltip;
 mod trackbar;
+mod updown;
 pub use subclass::exports as subclass_exports;
 mod treeview;
 mod wndmisc;
