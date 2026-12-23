@@ -495,6 +495,11 @@ nach dem Wiederherstellungsschlüssel), Windows verkleinern, Touch-Bedienung im 
 - Touchscreen, Stift, Tablet-Modus und automatisches Drehen: Compositor verarbeitet keine
   Touch-Ereignisse.
 - Eigene Nocta-Teile bekommen noch keine Updates (nur Debian-Pakete über PackageKit).
+- VirtualBox 7.2 (Windows, EFI, VMSVGA): erster Start der ISO blieb einmal schwarz, auch auf
+  Strg+Alt+F2; nach Neustart lief sie. Ursache unbekannt. Seitdem: Startmeldungen auf dem
+  Bildschirm statt nur seriell, Einträge „sicherer Grafikmodus“ und „nur Textkonsole“,
+  Software-Rendering als Rückfall (compositor-start), CI-Start wie VirtualBox (Q35/AHCI,
+  VMware-SVGA) mit Bildschirmfoto.
 
 ## KI-REC-001 · Wiederherstellung: Umfang und Lücken
 Kann: Einstellungen → Wiederherstellung listet die Wiederherstellungspunkte (nocta-snapshot, D-024;

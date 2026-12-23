@@ -17,6 +17,6 @@ CURSOR_THEME=$(sed -n 's/^theme=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/po
 export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # Systemleiste (nocta-panel) und Dock (nocta-dock) finden den Compositor über NOCTA_IPC (setzt der Compositor selbst).
 # Der polkit-Agent (D-022) fragt nach dem Passwort, wenn Systemänderungen eine Anmeldung brauchen.
-exec nocta-compositor --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
+exec /usr/lib/nocta/compositor-start --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
     -c "nocta-notifyd & nocta-update-check & nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & exec ${NOCTA_TERMINAL:-foot}" \
     2>"${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"

@@ -4,6 +4,6 @@
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland
 mkdir -p "$HOME/.local/state/nocta"
-exec nocta-compositor --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
+exec /usr/lib/nocta/compositor-start --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
     -c "nocta-notifyd & nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & nocta-installer" \
     2>"$HOME/.local/state/nocta/session.log"

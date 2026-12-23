@@ -6,5 +6,5 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR:-/nonexistent}" ];
     export XDG_RUNTIME_DIR=/run/nocta-greeter
 fi
 export XDG_SESSION_TYPE=wayland
-exec nocta-compositor --backend drm --ipc /run/nocta-greeter/ipc.sock \
+exec /usr/lib/nocta/compositor-start --backend drm --ipc /run/nocta-greeter/ipc.sock \
     --exit-with-command -c "nocta-greeter --cmd nocta-session" 2>/run/nocta-greeter/compositor.log

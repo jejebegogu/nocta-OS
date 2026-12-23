@@ -53,6 +53,7 @@ jobs:
         run: |
           image/run-qemu-iso.sh build/nocta.iso --test
           image/run-qemu-iso.sh build/nocta.iso --test --usb
+          image/run-qemu-iso.sh build/nocta.iso --test --vbox
       - name: Bildschirmfoto ins Log (base64, für Umgebungen ohne Artefakt-Download)
         if: always()
         run: |

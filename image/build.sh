@@ -106,10 +106,18 @@ if [[ -n "${NOCTA_ISO:-}" ]]; then
     mcopy -i "$WORK/efiboot.img" "$WORK/boot/systemd-bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
     mcopy -i "$WORK/efiboot.img" "$WORK/boot/vmlinuz-$KVER" ::/nocta/vmlinuz
     mcopy -i "$WORK/efiboot.img" "$WORK/boot/initrd.img-$KVER" ::/nocta/initrd.img
-    printf 'default nocta-iso.conf\ntimeout 3\nconsole-mode keep\n' > "$WORK/iso-loader.conf"
-    printf 'title   Nocta Live (ausprobieren und installieren)\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions boot=nocta-iso nocta.live quiet console=tty0 console=ttyS0,115200\n' > "$WORK/nocta-iso.conf"
+    printf 'default nocta-iso.conf\ntimeout 5\nconsole-mode keep\n' > "$WORK/iso-loader.conf"
+    # Bildschirm (tty0) als letzte, also Hauptkonsole: Startmeldungen, Fehler und eine Notfall-
+    # Shell erscheinen sichtbar, nicht nur auf der seriellen Schnittstelle. Ohne quiet, damit man
+    # beim Ausprobieren auf fremder Hardware sieht, wo es hängt.
+    ISO_OPTS="boot=nocta-iso nocta.live console=ttyS0,115200 console=tty0"
+    entry() { printf 'title   %s\nsort-key %s\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions %s\n' "$1" "$2" "$3" > "$WORK/$4"; mcopy -i "$WORK/efiboot.img" "$WORK/$4" "::/loader/entries/$4"; }
+    entry "Nocta Live (ausprobieren und installieren)" a "$ISO_OPTS" nocta-iso.conf
+    # Rückfall bei Grafikproblemen: nur Firmware-Framebuffer (simpledrm), Software-Rendering
+    entry "Nocta Live (sicherer Grafikmodus)" b "$ISO_OPTS nomodeset nocta.softgl" nocta-iso-safe.conf
+    # Ohne Oberfläche, Anmeldung auf der Textkonsole (Fehlersuche)
+    entry "Nocta Live (nur Textkonsole)" c "$ISO_OPTS systemd.unit=multi-user.target" nocta-iso-text.conf
     mcopy -i "$WORK/efiboot.img" "$WORK/iso-loader.conf" ::/loader/loader.conf
-    mcopy -i "$WORK/efiboot.img" "$WORK/nocta-iso.conf" ::/loader/entries/nocta-iso.conf
     mkdir -p "$WORK/iso/nocta"
     mv "$SQUASH" "$WORK/iso/nocta/root.squashfs"
     printf 'Nocta %s (Kernel %s)\n' "$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo ?)" "$KVER" > "$WORK/iso/nocta/version.txt"

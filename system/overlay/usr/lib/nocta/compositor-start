@@ -1,0 +1,18 @@
+#!/bin/sh
+# Startet nocta-compositor mit den übergebenen Argumenten und fängt Grafikprobleme ab:
+# - Kernelparameter nocta.softgl (Starteintrag „sicherer Grafikmodus“): gleich Software-Rendering.
+# - Endet der Compositor innerhalb von 20 s mit Fehler (z. B. kein passender GL-Treiber, wie bei
+#   VirtualBox ohne 3D), wird er einmal mit Software-Rendering (Mesa llvmpipe über GBM) neu
+#   gestartet. Fehlermeldungen gehen nach stderr (Aufrufer leitet ins Sitzungsprotokoll um).
+soft() { export GBM_ALWAYS_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1; }
+case " $(cat /proc/cmdline 2>/dev/null) " in *" nocta.softgl "*) soft; exec nocta-compositor "$@" ;; esac
+start=$(date +%s)
+nocta-compositor "$@"
+rc=$?
+[ "$rc" -eq 0 ] && exit 0
+if [ $(($(date +%s) - start)) -lt 20 ] && [ -z "${GBM_ALWAYS_SOFTWARE:-}" ]; then
+    echo "nocta-compositor-start: Compositor endete sofort (Code $rc), neuer Versuch mit Software-Rendering" >&2
+    soft
+    exec nocta-compositor "$@"
+fi
+exit "$rc"
