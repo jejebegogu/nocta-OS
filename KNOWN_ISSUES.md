@@ -457,3 +457,12 @@ der Person (privater Teil als CI-Secret NOCTA_APT_SIGNING_KEY, von ihr selbst an
 `/etc/apt/sources.list.d/nocta.sources`. Bis dahin veröffentlicht die CI nichts. Systeme, die
 vorher installiert wurden, brauchen Schlüssel und Quelle einmal von Hand. Ein echtes Upgrade
 von nocta-desktop ist noch nicht vorgeführt.
+
+## KI-HW-002 · NVIDIA-Treiber auf echter Karte ungeprüft (2026-12-23)
+nvidia-open kommt aus NVIDIAs Paketquelle ins Abbild, die CI prüft nur, dass die Module für den
+Abbild-Kernel gebaut sind (D-037). Nicht geprüft, weil keine Karte da ist: Laden auf RTX 50,
+Rendern über NVIDIA-GBM/EGL, Modeset und Bildwiederholrate, Hardware-Zeiger, Standby/Aufwachen.
+Explizite Synchronisierung (linux-drm-syncobj-v1) bietet der Compositor noch nicht an; NVIDIA
+empfiehlt sie für flackerfreie Wayland-Apps. Fällt der Treiber aus: Starteintrag „sicherer
+Grafikmodus“. Windows erscheint im Nocta-Startmenü nur, wenn seine EFI-Partition auf derselben
+Platte liegt; sonst über das Bootmenü des Mainboards.
