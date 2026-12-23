@@ -458,6 +458,18 @@ unsafe extern "win64" fn setlocale(_cat: i32, loc: *const u8) -> *const u8 {
         _ => std::ptr::null(),
     }
 }
+unsafe extern "win64" fn _wsetlocale(_cat: i32, loc: *const u16) -> *const u16 {
+    // Statische UTF-16-Fassung von "C"
+    static C: [u8; 4] = *b"C\0\0\0";
+    let c = crate::wow::low_static(&C) as *const u16;
+    if loc.is_null() {
+        return c;
+    }
+    match super::fs::str_w(loc).as_deref() {
+        Some("" | "C" | "POSIX") => c,
+        _ => std::ptr::null(),
+    }
+}
 extern "win64" fn localeconv() -> *const Lconv {
     if crate::wow::active() {
         // 32 Bit: 10 Zeiger zu je 4 Byte + 8 char, alles unter 2 GiB
@@ -895,6 +907,7 @@ pub fn exports() -> ExportTable {
     v.push(("__p__acmdln", __p__acmdln as *const () as usize));
     v.push(("__p__fmode", __p__fmode as *const () as usize));
     v.push(("setlocale", setlocale as *const () as usize));
+    v.push(("_wsetlocale", _wsetlocale as *const () as usize));
     v.push(("__p__commode", __p__commode as *const () as usize));
     v.push(("__p__wcmdln", __p__wcmdln as *const () as usize));
     v

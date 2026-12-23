@@ -1,0 +1,311 @@
+#![allow(non_snake_case)]
+//! crypt32.dll: Zertifikatspeicher (nur lesend).
+//!
+//! Quellen: Microsoft-Dokumentation „CertOpenSystemStoreW“, „CertOpenStore“,
+//! „CertEnumCertificatesInStore“, „CERT_CONTEXT“, „CERT_INFO“, „CertGetEnhancedKeyUsage“;
+//! RFC 5280 (Aufbau eines X.509-Zertifikats).
+//!
+//! Der Speicher „ROOT“ liefert die Stammzertifikate des Systems (ca-certificates) – damit prüfen
+//! Programme wie Python oder curl HTTPS-Verbindungen. „CA“ und „MY“ sind leer. Prüfen von
+//! Zertifikatsketten (CertGetCertificateChain) und PFX-Dateien gibt es nicht (KI-PE-037).
+
+use crate::{teb, wow};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_NOT_SUPPORTED: u32 = 50;
+const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
+const X509_ASN_ENCODING: u32 = 1;
+
+const BUNDLES: &[&str] = &["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"];
+
+/// Stammzertifikate des Systems als DER
+fn system_roots() -> Vec<Vec<u8>> {
+    let Some(text) = BUNDLES.iter().find_map(|p| std::fs::read_to_string(p).ok()) else {
+        eprintln!("nocta-pe: keine Stammzertifikate gefunden (Paket ca-certificates)");
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for part in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
+        let body = part.split("-----END").next().unwrap_or("");
+        out.extend(super::crypt32::b64_decode(body));
+    }
+    out
+}
+
+// ---- DER --------------------------------------------------------------------------------------
+
+/// Ein Element: (Kennung, Inhalt, ganzes Element, Rest dahinter)
+type Tlv<'a> = (u8, &'a [u8], &'a [u8], &'a [u8]);
+
+fn tlv(b: &[u8]) -> Option<Tlv<'_>> {
+    let (&tag, &l) = (b.first()?, b.get(1)?);
+    let (head, len) = if l < 0x80 {
+        (2, l as usize)
+    } else {
+        let n = (l & 0x7F) as usize;
+        if n == 0 || n > 4 {
+            return None;
+        }
+        (2 + n, b.get(2..2 + n)?.iter().fold(0usize, |a, &x| a << 8 | x as usize))
+    };
+    let all = b.get(..head.checked_add(len)?)?;
+    Some((tag, &all[head..], all, &b[all.len()..]))
+}
+
+#[derive(Debug, PartialEq)]
+struct Parsed<'a> {
+    serial: &'a [u8],
+    issuer: &'a [u8],
+    not_before: u64,
+    not_after: u64,
+    subject: &'a [u8],
+}
+
+/// UTCTime (0x17) bzw. GeneralizedTime (0x18) → FILETIME
+fn der_time(tag: u8, b: &[u8]) -> Option<u64> {
+    let s = std::str::from_utf8(b).ok()?.strip_suffix('Z')?;
+    let (y, r) = if tag == 0x17 {
+        let y: i64 = s.get(..2)?.parse().ok()?;
+        (if y >= 50 { 1900 + y } else { 2000 + y }, s.get(2..)?)
+    } else {
+        (s.get(..4)?.parse().ok()?, s.get(4..)?)
+    };
+    let p = |i: usize| r.get(i..i + 2)?.parse::<i64>().ok();
+    let (m, d, hh, mm, ss) = (p(0)?, p(2)?, p(4)?, p(6)?, p(8)?);
+    // Tage seit 1970 (gregorianisch)
+    let (yy, mo) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = yy.div_euclid(400);
+    let yoe = yy.rem_euclid(400);
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mo + 2) / 5 + d - 1 - 719_468;
+    Some(super::fs::filetime(days * 86400 + hh * 3600 + mm * 60 + ss, 0))
+}
+
+fn parse(der: &[u8]) -> Option<Parsed<'_>> {
+    let (_, cert, ..) = tlv(der)?;
+    let (_, mut rest, ..) = tlv(cert)?; // tbsCertificate
+    if rest.first() == Some(&0xA0) {
+        rest = tlv(rest)?.3; // [0] version
+    }
+    let (_, serial, _, r) = tlv(rest)?;
+    let (.., r) = tlv(r)?; // signature
+    let (_, _, issuer, r) = tlv(r)?;
+    let (_, validity, _, r) = tlv(r)?;
+    let (_, _, subject, _) = tlv(r)?;
+    let (t1, a, _, v) = tlv(validity)?;
+    let (t2, b, ..) = tlv(v)?;
+    Some(Parsed { serial, issuer, not_before: der_time(t1, a)?, not_after: der_time(t2, b)?, subject })
+}
+
+// ---- Kontexte ---------------------------------------------------------------------------------
+
+struct Context {
+    refs: u32,
+    /// Position im Speicher, für CertEnumCertificatesInStore
+    index: usize,
+    /// Speicher des Kontexts samt Zertifikat; Adressen darin stehen in der Struktur
+    _block: Box<[u64]>,
+}
+#[derive(Default)]
+struct State {
+    next: usize,
+    stores: HashMap<usize, Vec<Vec<u8>>>,
+    contexts: HashMap<usize, Context>,
+}
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    f(STATE.lock().unwrap().get_or_insert_with(State::default))
+}
+
+/// CERT_CONTEXT { DWORD Encoding; BYTE* pbCert; DWORD cbCert; CERT_INFO* pInfo; HCERTSTORE store }
+/// mit CERT_INFO und den Zertifikatbytes in einem Block. In CERT_INFO stehen Seriennummer,
+/// Aussteller, Gültigkeit und Inhaber; die übrigen Felder bleiben 0.
+fn new_context(s: &mut State, store: usize, index: usize) -> usize {
+    let der = &s.stores[&store][index];
+    let ps = wow::ptr_size();
+    let info_at = 5 * ps;
+    let der_at = info_at + 208;
+    let mut serial: Vec<u8> = Vec::new();
+    let p = parse(der);
+    if let Some(p) = &p {
+        serial.extend(p.serial.iter().rev()); // CRYPT_INTEGER_BLOB: niedrigstes Byte zuerst
+    }
+    let serial_at = der_at + der.len();
+    let mut block = vec![0u64; (serial_at + serial.len()).div_ceil(8) + 1].into_boxed_slice();
+    let base = block.as_mut_ptr() as usize;
+    // SAFETY: alle Adressen liegen im gerade angelegten Block
+    unsafe {
+        let put = |at: usize, v: usize| wow::put_ptr((base + at) as *mut u8, v);
+        let put32 = |at: usize, v: u32| ((base + at) as *mut u32).write_unaligned(v);
+        put32(0, X509_ASN_ENCODING);
+        put(ps, base + der_at);
+        put32(2 * ps, der.len() as u32);
+        put(3 * ps, base + info_at);
+        put(4 * ps, store);
+        std::ptr::copy_nonoverlapping(der.as_ptr(), (base + der_at) as *mut u8, der.len());
+        std::ptr::copy_nonoverlapping(serial.as_ptr(), (base + serial_at) as *mut u8, serial.len());
+        if let Some(p) = &p {
+            // CERT_INFO: Version, Serial{cb,p}, Algorithmus{OID, {cb,p}}, Issuer{cb,p},
+            // NotBefore, NotAfter, Subject{cb,p}; DWORDs auf Zeigergröße aufgefüllt
+            let i = info_at;
+            let inside = |x: &[u8]| base + der_at + (x.as_ptr() as usize - der.as_ptr() as usize);
+            put32(i, 2);
+            put32(i + ps, serial.len() as u32);
+            put(i + 2 * ps, base + serial_at);
+            put32(i + 6 * ps, p.issuer.len() as u32);
+            put(i + 7 * ps, inside(p.issuer));
+            ((base + i + 8 * ps) as *mut u64).write_unaligned(p.not_before);
+            ((base + i + 8 * ps + 8) as *mut u64).write_unaligned(p.not_after);
+            put32(i + 8 * ps + 16, p.subject.len() as u32);
+            put(i + 9 * ps + 16, inside(p.subject));
+        }
+    }
+    s.contexts.insert(base, Context { refs: 1, index, _block: block });
+    base
+}
+
+fn open(name: &str) -> usize {
+    let list = match name.to_ascii_uppercase().rsplit('\\').next().unwrap_or("") {
+        "ROOT" => system_roots(),
+        "CA" | "MY" | "TRUST" | "DISALLOWED" => Vec::new(),
+        _ => {
+            teb::set_last_error(ERROR_FILE_NOT_FOUND);
+            return 0;
+        }
+    };
+    new_store(list)
+}
+fn new_store(list: Vec<Vec<u8>>) -> usize {
+    with(|s| {
+        s.next += 8;
+        let h = 0x4353_0000 + s.next;
+        s.stores.insert(h, list);
+        h
+    })
+}
+
+unsafe extern "win64" fn CertOpenSystemStoreW(_prov: usize, name: *const u16) -> usize {
+    open(&super::fs::str_w(name).unwrap_or_default())
+}
+unsafe extern "win64" fn CertOpenSystemStoreA(_prov: usize, name: *const u8) -> usize {
+    open(&super::fs::str_a(name).unwrap_or_default())
+}
+/// CERT_STORE_PROV_MEMORY 2, _SYSTEM_A 9, _SYSTEM_W 10
+unsafe extern "win64" fn CertOpenStore(provider: usize, _enc: u32, _prov: usize, _flags: u32, para: usize) -> usize {
+    match provider {
+        2 => new_store(Vec::new()),
+        9 => CertOpenSystemStoreA(0, para as *const u8),
+        10 => CertOpenSystemStoreW(0, para as *const u16),
+        _ => {
+            teb::set_last_error(ERROR_NOT_SUPPORTED);
+            0
+        }
+    }
+}
+/// Kontexte bleiben gültig, bis sie freigegeben werden (sie enthalten ihre Daten selbst)
+extern "win64" fn CertCloseStore(store: usize, _flags: u32) -> i32 {
+    if store != 0 && with(|s| s.stores.remove(&store)).is_none() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    1
+}
+
+fn release(s: &mut State, ctx: usize) {
+    if let Some(c) = s.contexts.get_mut(&ctx) {
+        c.refs -= 1;
+        if c.refs == 0 {
+            s.contexts.remove(&ctx);
+        }
+    }
+}
+
+/// Nächstes Zertifikat; der vorige Kontext wird dabei freigegeben
+extern "win64" fn CertEnumCertificatesInStore(store: usize, prev: usize) -> usize {
+    with(|s| {
+        let i = if prev == 0 { 0 } else { s.contexts.get(&prev).map_or(usize::MAX - 1, |c| c.index) + 1 };
+        release(s, prev);
+        if s.stores.get(&store).is_none_or(|l| i >= l.len()) {
+            teb::set_last_error(CRYPT_E_NOT_FOUND);
+            return 0;
+        }
+        new_context(s, store, i)
+    })
+}
+extern "win64" fn CertDuplicateCertificateContext(ctx: usize) -> usize {
+    with(|s| {
+        if let Some(c) = s.contexts.get_mut(&ctx) {
+            c.refs += 1;
+        }
+    });
+    ctx
+}
+extern "win64" fn CertFreeCertificateContext(ctx: usize) -> i32 {
+    with(|s| release(s, ctx));
+    1
+}
+/// Zusätzliche Eigenschaften (Schlüsselverweis, Anzeigename …) haben Systemzertifikate nicht
+extern "win64" fn CertGetCertificateContextProperty(_ctx: usize, _id: u32, _out: usize, _len: usize) -> i32 {
+    teb::set_last_error(CRYPT_E_NOT_FOUND);
+    0
+}
+/// Stammzertifikate des Systems sind ohne Einschränkung des Zwecks vertrauenswürdig: Mit einem
+/// Flag (nur Erweiterung bzw. nur Eigenschaft) fehlt die Angabe, ohne ist die Liste leer
+unsafe extern "win64" fn CertGetEnhancedKeyUsage(_ctx: usize, flags: u32, usage: *mut u8, len: *mut u32) -> i32 {
+    teb::set_last_error(CRYPT_E_NOT_FOUND);
+    if flags != 0 {
+        return 0;
+    }
+    let need = 2 * wow::ptr_size(); // CTL_USAGE { cUsageIdentifier, rgpszUsageIdentifier }
+    if len.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if !usage.is_null() {
+        if (len.read_unaligned() as usize) < need {
+            teb::set_last_error(234);
+            return 0;
+        }
+        std::ptr::write_bytes(usage, 0, need);
+    }
+    len.write_unaligned(need as u32);
+    1
+}
+
+pub fn exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        CertOpenSystemStoreW,
+        CertOpenSystemStoreA,
+        CertOpenStore,
+        CertCloseStore,
+        CertEnumCertificatesInStore,
+        CertDuplicateCertificateContext,
+        CertFreeCertificateContext,
+        CertGetCertificateContextProperty,
+        CertGetEnhancedKeyUsage,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeiten() {
+        assert_eq!(der_time(0x17, b"700101000000Z"), Some(116_444_736_000_000_000));
+        assert_eq!(der_time(0x18, b"20240229120000Z"), Some(116_444_736_000_000_000 + 1_709_208_000 * 10_000_000));
+        assert_eq!(der_time(0x17, b"kaputt"), None);
+    }
+
+    #[test]
+    fn beschaedigte_daten() {
+        assert_eq!(parse(&[0x30, 0x82, 0xFF, 0xFF, 0x30]), None);
+        assert_eq!(tlv(&[0x30]), None);
+    }
+}

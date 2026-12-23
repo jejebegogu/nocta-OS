@@ -17,6 +17,10 @@ pub enum Object {
     Mapping,
     /// Momentaufnahme (CreateToolhelp32Snapshot); Inhalt in `toolhelp.rs`.
     Snapshot,
+    /// Completion Port; Warteschlange in `aio.rs`.
+    Port,
+    /// Job-Objekt; Zustand in `jobs.rs`.
+    Job,
 }
 
 pub const INVALID_HANDLE_VALUE: usize = usize::MAX;
@@ -68,6 +72,8 @@ pub fn get(h: usize) -> Option<Object> {
 pub fn close(h: usize) -> bool {
     match with(|t| t.map.remove(&h)) {
         Some(Object::Fd { fd, owned }) => {
+            super::aio::forget(h);
+            super::ntfile::forget(h);
             if owned {
                 unsafe { libc::close(fd) };
             }
@@ -84,6 +90,14 @@ pub fn close(h: usize) -> bool {
         }
         Some(Object::Snapshot) => {
             super::toolhelp::forget(h);
+            true
+        }
+        Some(Object::Port) => {
+            super::aio::forget_port(h);
+            true
+        }
+        Some(Object::Job) => {
+            super::jobs::forget(h);
             true
         }
         None => false,

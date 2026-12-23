@@ -376,10 +376,9 @@ extern "win64" fn GetStdHandle(which: u32) -> usize {
     }
 }
 
-unsafe extern "win64" fn WriteFile(h: usize, buf: *const u8, len: u32, written: *mut u32, overlapped: usize) -> Bool {
-    if overlapped != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone E/A noch nicht unterstützt
-        return FALSE;
+pub(super) unsafe extern "win64" fn WriteFile(h: usize, buf: *const u8, len: u32, written: *mut u32, overlapped: usize) -> Bool {
+    if overlapped != 0 || super::aio::is_pipe(h) {
+        return super::aio::read_write(h, true, buf as usize, len as usize, written, overlapped);
     }
     let Some(Object::Fd { fd, .. }) = handles::get(h) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
@@ -406,10 +405,9 @@ unsafe extern "win64" fn WriteFile(h: usize, buf: *const u8, len: u32, written: 
     TRUE
 }
 
-unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u32, overlapped: usize) -> Bool {
-    if overlapped != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return FALSE;
+pub(super) unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u32, overlapped: usize) -> Bool {
+    if overlapped != 0 || super::aio::is_pipe(h) {
+        return super::aio::read_write(h, false, buf as usize, len as usize, read, overlapped);
     }
     let Some(Object::Fd { fd, .. }) = handles::get(h) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
@@ -427,7 +425,7 @@ unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, read: *mut u
         if !read.is_null() {
             *read = n as u32;
         }
-        if n == 0 && len > 0 && is_fifo(fd) {
+        if n == 0 && len > 0 && (is_fifo(fd) || super::aio::is_unix_socket(fd)) {
             // Windows: Lesen aus einer Pipe ohne Schreiber meldet ERROR_BROKEN_PIPE
             teb::set_last_error(ERROR_BROKEN_PIPE);
             return FALSE;
@@ -1048,7 +1046,7 @@ unsafe extern "win64" fn QueryPerformanceFrequency(out: *mut i64) -> Bool {
     *out = 1_000_000_000;
     TRUE
 }
-extern "win64" fn GetTickCount() -> u32 {
+pub(super) extern "win64" fn GetTickCount() -> u32 {
     GetTickCount64() as u32
 }
 extern "win64" fn GetTickCount64() -> u64 {

@@ -32,7 +32,7 @@ const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x4;
 const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
 /// Terminal-Deskriptor hinter einem Handle (nur wenn es wirklich ein Terminal ist)
-fn tty(h: usize) -> Option<i32> {
+pub(super) fn tty(h: usize) -> Option<i32> {
     match handles::get(h) {
         // SAFETY: isatty hat keine Vorbedingungen
         Some(Object::Fd { fd, .. }) if unsafe { libc::isatty(fd) } == 1 => Some(fd),
@@ -109,7 +109,7 @@ unsafe extern "win64" fn SetConsoleMode(h: usize, mode: u32) -> Bool {
     TRUE
 }
 
-fn write_all(fd: i32, b: &[u8]) -> bool {
+pub(super) fn write_all(fd: i32, b: &[u8]) -> bool {
     let mut done = 0;
     while done < b.len() {
         // SAFETY: Puffer gültig, Deskriptor geprüft
@@ -196,7 +196,7 @@ unsafe extern "win64" fn ReadConsoleA(h: usize, buf: *mut u8, n: u32, read: *mut
     TRUE
 }
 
-fn winsize(fd: i32) -> (i16, i16) {
+pub(super) fn winsize(fd: i32) -> (i16, i16) {
     // SAFETY: TIOCGWINSZ füllt eine winsize-Struktur
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) } == 0 && ws.ws_col > 0 {
@@ -207,6 +207,9 @@ fn winsize(fd: i32) -> (i16, i16) {
 }
 
 static ATTR: Mutex<u16> = Mutex::new(0x07);
+pub(super) fn current_attribute() -> u16 {
+    *ATTR.lock().unwrap()
+}
 
 /// CONSOLE_SCREEN_BUFFER_INFO: dwSize, dwCursorPosition, wAttributes, srWindow, dwMaximumWindowSize.
 /// Die Cursorposition ist nicht bekannt (Terminal) und wird als (0, Zeilen − 1) gemeldet.

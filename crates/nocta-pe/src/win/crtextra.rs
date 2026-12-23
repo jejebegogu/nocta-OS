@@ -725,6 +725,12 @@ unsafe extern "win64" fn _recalloc(p: *mut u8, n: usize, size: usize) -> *mut u8
     r
 }
 /// new-Handler gibt es nicht: 0 = Speicheranforderung schlägt fehl (operator new wirft bad_alloc)
+/// Behandlung bei Speichermangel; `_callnewh` ruft sie nicht auf, weil malloc hier nie wegen
+/// eines vollen Heaps scheitert, sondern höchstens am ganzen Adressraum
+extern "win64" fn _set_new_handler(f: usize) -> usize {
+    static H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    H.swap(f, std::sync::atomic::Ordering::SeqCst)
+}
 extern "win64" fn _callnewh(_size: usize) -> i32 {
     0
 }
@@ -1391,6 +1397,7 @@ pub fn exports() -> ExportTable {
         _msize,
         _recalloc,
         _callnewh,
+        _set_new_handler,
         _invoke_watson,
         _wassert,
         _assert,

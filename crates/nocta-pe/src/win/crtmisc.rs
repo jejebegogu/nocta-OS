@@ -414,7 +414,11 @@ unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: 
             Some(Object::Mapping) => super::filemap::duplicate(h),
             Some(Object::Fd { fd, .. }) => {
                 let d = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3);
-                (d >= 0).then(|| handles::insert(Object::Fd { fd: d, owned: true }))
+                (d >= 0).then(|| {
+                    let n = handles::insert(Object::Fd { fd: d, owned: true });
+                    super::aio::duplicated(h, n);
+                    n
+                })
             }
             _ => None,
         },

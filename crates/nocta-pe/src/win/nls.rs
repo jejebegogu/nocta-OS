@@ -718,7 +718,7 @@ fn rule_time(t: i64, offset_before: i32) -> [u16; 8] {
 }
 
 /// TIME_ZONE_INFORMATION (172 Byte) aus der Linux-Zeitzone des laufenden Jahres
-unsafe fn fill_tz(out: *mut u8) -> u32 {
+pub(super) unsafe fn fill_tz(out: *mut u8) -> u32 {
     std::ptr::write_bytes(out, 0, 172);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let year_start = now - now.rem_euclid(365 * 86400);

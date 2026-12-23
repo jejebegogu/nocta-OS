@@ -635,6 +635,23 @@ unsafe extern "win64" fn ShellExecuteW(
     }
 }
 
+unsafe extern "win64" fn ShellExecuteA(
+    _hwnd: usize,
+    verb: *const u8,
+    file: *const u8,
+    params: *const u8,
+    dir: *const u8,
+    _show: i32,
+) -> usize {
+    let Some(f) = super::fs::str_a(file) else { return 2 };
+    let s = |p| super::fs::str_a(p);
+    match shell_execute(s(verb), &f, s(params), s(dir), false) {
+        Ok(_) => 33,
+        Err(e @ (2 | 3)) => e as usize,
+        Err(_) => 31,
+    }
+}
+
 /// IsUserAnAdmin: Nocta-Programme laufen als normaler Benutzer.
 extern "win64" fn IsUserAnAdmin() -> Bool {
     FALSE
@@ -984,6 +1001,7 @@ pub fn exports() -> super::ExportTable {
         SHFileOperationW,
         ShellExecuteExW,
         ShellExecuteW,
+        ShellExecuteA,
         IsUserAnAdmin,
     ]
 }

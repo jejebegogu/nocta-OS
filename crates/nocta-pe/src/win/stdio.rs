@@ -393,7 +393,7 @@ unsafe extern "win64" fn _wfopen(name: *const u16, mode: *const u16) -> usize {
     open(&wstr(name), &wstr(mode))
 }
 
-unsafe extern "win64" fn fclose(f: usize) -> i32 {
+pub(super) unsafe extern "win64" fn fclose(f: usize) -> i32 {
     let s = STREAMS.lock().unwrap().as_mut().and_then(|m| m.remove(&f));
     let Some(mut s) = s else {
         if super::msvcrt::std_fd(f).is_some() {

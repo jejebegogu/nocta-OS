@@ -105,7 +105,7 @@ extern "win64" fn GetErrorMode() -> u32 {
 pub(crate) const VERSION: (u32, u32, u32) = (10, 0, 19045);
 
 /// OSVERSIONINFO(EX)A/W: Größe steht im ersten Feld.
-unsafe fn fill_version(p: *mut u8, wide: bool) -> Bool {
+pub(super) unsafe fn fill_version(p: *mut u8, wide: bool) -> Bool {
     if p.is_null() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -1502,6 +1502,9 @@ unsafe extern "win64" fn CharPrevA(start: *const u8, p: *const u8) -> *const u8 
     }
     q
 }
+unsafe extern "win64" fn CharPrevExA(_cp: u16, start: *const u8, p: *const u8, _flags: u32) -> *const u8 {
+    CharPrevA(start, p)
+}
 /// UTF-16: Ersatzpaare zählen als ein Zeichen.
 unsafe extern "win64" fn CharNextW(p: *const u16) -> *const u16 {
     if p.is_null() || *p == 0 {
@@ -1529,7 +1532,7 @@ pub fn user32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![wvsprintfA, wvsprintfW, wsprintfA, wsprintfW, CharNextA, CharNextW, CharPrevA, CharPrevW]
+    t![wvsprintfA, wvsprintfW, wsprintfA, wsprintfW, CharNextA, CharNextW, CharPrevA, CharPrevW, CharPrevExA]
 }
 
 pub fn exports() -> super::ExportTable {

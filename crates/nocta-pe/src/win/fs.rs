@@ -127,14 +127,16 @@ pub(crate) unsafe fn put_w(s: &str, buf: *mut u16, size: u32) -> u32 {
 
 // ---- CreateFile ----------------------------------------------------------------------------
 
-fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) -> usize {
+pub(super) fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) -> usize {
     let Some(name) = name else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return INVALID_HANDLE_VALUE;
     };
-    if flags & FILE_FLAG_OVERLAPPED != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone E/A: noch nicht unterstützt
-        return INVALID_HANDLE_VALUE;
+    if let Some(pipe) = super::aio::pipe_name(&name) {
+        return super::aio::open_pipe(&pipe, flags & FILE_FLAG_OVERLAPPED != 0).unwrap_or_else(|e| {
+            teb::set_last_error(e);
+            INVALID_HANDLE_VALUE
+        });
     }
     // Gerätenamen
     let upper = name.to_ascii_uppercase();
@@ -192,7 +194,11 @@ fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) 
     }
     // Windows setzt bei CREATE_ALWAYS/OPEN_ALWAYS auf bestehender Datei ERROR_ALREADY_EXISTS
     teb::set_last_error(if existed && (disposition == 2 || disposition == 4) { ERROR_ALREADY_EXISTS } else { 0 });
-    handles::insert(Object::Fd { fd, owned: true })
+    let h = handles::insert(Object::Fd { fd, owned: true });
+    if flags & FILE_FLAG_OVERLAPPED != 0 {
+        super::aio::mark_overlapped(h);
+    }
+    h
 }
 
 unsafe extern "win64" fn CreateFileA(name: *const u8, access: u32, _share: u32, _sec: usize, disp: u32, flags: u32, _tmpl: usize) -> usize {
@@ -246,7 +252,7 @@ unsafe extern "win64" fn GetFileSizeEx(h: usize, out: *mut i64) -> Bool {
     TRUE
 }
 
-unsafe extern "win64" fn GetFileType(h: usize) -> u32 {
+pub(super) unsafe extern "win64" fn GetFileType(h: usize) -> u32 {
     let Some(st) = fd_of(h).and_then(|fd| fstat(fd)) else { return 0 };
     match st.st_mode & libc::S_IFMT {
         libc::S_IFCHR => 2,                  // FILE_TYPE_CHAR
@@ -351,7 +357,7 @@ fn create_dir(name: Option<String>) -> Bool {
 unsafe extern "win64" fn CreateDirectoryA(n: *const u8, _sec: usize) -> Bool {
     create_dir(str_a(n))
 }
-unsafe extern "win64" fn CreateDirectoryW(n: *const u16, _sec: usize) -> Bool {
+pub(super) unsafe extern "win64" fn CreateDirectoryW(n: *const u16, _sec: usize) -> Bool {
     create_dir(str_w(n))
 }
 unsafe extern "win64" fn RemoveDirectoryA(n: *const u8) -> Bool {

@@ -227,14 +227,6 @@ unsafe extern "win64" fn CopyFileExA(a: *const u8, b: *const u8, _cb: usize, _da
     copy_ex(str_a(a), str_a(b), cancel, flags)
 }
 
-/// Ohne überlappende E/A (KI-PE-007) gibt es nichts abzubrechen
-extern "win64" fn CancelIo(h: usize) -> Bool {
-    if fd_of(h).is_none() {
-        return FALSE;
-    }
-    TRUE
-}
-
 // ---- Prozessname -----------------------------------------------------------------------------
 
 unsafe fn own_image(h: usize) -> Option<String> {
@@ -459,7 +451,6 @@ pub fn exports() -> super::ExportTable {
         ReplaceFileA,
         CopyFileExW,
         CopyFileExA,
-        CancelIo,
         QueryFullProcessImageNameW,
         QueryFullProcessImageNameA,
         InitOnceBeginInitialize,

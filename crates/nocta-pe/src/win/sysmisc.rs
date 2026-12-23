@@ -178,7 +178,7 @@ unsafe extern "win64" fn GetDriveTypeA(root: *const u8) -> u32 {
 /// GetVolumeInformationW: Bezeichnung „Nocta“, Dateisystem „NTFS“ (Programme prüfen oft darauf;
 /// das darunterliegende Linux-Dateisystem wird nicht gemeldet), Seriennummer aus dem Pfad
 #[allow(clippy::too_many_arguments)]
-unsafe extern "win64" fn GetVolumeInformationW(
+pub(super) unsafe extern "win64" fn GetVolumeInformationW(
     root: *const u16,
     name: *mut u16,
     name_len: u32,

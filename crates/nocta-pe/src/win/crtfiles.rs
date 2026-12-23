@@ -802,11 +802,117 @@ unsafe extern "win64" fn _wremove(name: *const u16) -> i32 {
     _wunlink(name)
 }
 
+// ---- _popen, Tastatur --------------------------------------------------------------------------
+
+/// Offene _popen-Ströme: FILE* → Prozess-Handle
+static POPEN: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn popen(cmd: &str, mode: &str) -> usize {
+    use super::handles::{self, Object};
+    let read = mode.starts_with('r');
+    if !read && !mode.starts_with('w') {
+        set_errno(EINVAL);
+        return 0;
+    }
+    let mut fds = [0i32; 2];
+    // SAFETY: neue Pipe, eigene Deskriptoren; STARTUPINFO (x64-Aufbau, wie create_process es
+    // liest) liegt auf dem Stapel
+    unsafe {
+        if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+            set_errno(libc::EMFILE);
+            return 0;
+        }
+        let (mine, theirs) = if read { (fds[0], fds[1]) } else { (fds[1], fds[0]) };
+        let child = handles::insert(Object::Fd { fd: theirs, owned: true });
+        let mut si = [0usize; 13];
+        (si.as_mut_ptr() as *mut u8).add(60).cast::<u32>().write_unaligned(0x100); // STARTF_USESTDHANDLES
+        si[10] = if read { handles::std_handle(0) } else { child };
+        si[11] = if read { child } else { handles::std_handle(1) };
+        si[12] = handles::std_handle(2);
+        let mut pi = [0usize; 3];
+        let ok = super::process::create_process(
+            None,
+            Some(cmd.to_string()),
+            0,
+            std::ptr::null(),
+            None,
+            si.as_ptr() as *const u8,
+            pi.as_mut_ptr(),
+        );
+        handles::close(child);
+        if ok == 0 {
+            libc::close(mine);
+            set_errno(libc::ENOENT);
+            return 0;
+        }
+        handles::close(pi[1]);
+        let f = super::stdio::open_fd(mine, mode);
+        POPEN.lock().unwrap().push((f, pi[0]));
+        f
+    }
+}
+unsafe extern "win64" fn _popen(cmd: *const u8, mode: *const u8) -> usize {
+    popen(&super::fs::str_a(cmd).unwrap_or_default(), &super::fs::str_a(mode).unwrap_or_default())
+}
+unsafe extern "win64" fn _wpopen(cmd: *const u16, mode: *const u16) -> usize {
+    popen(&super::fs::str_w(cmd).unwrap_or_default(), &super::fs::str_w(mode).unwrap_or_default())
+}
+/// Schließt den Strom, wartet auf das Programm und liefert dessen Exitcode
+unsafe extern "win64" fn _pclose(f: usize) -> i32 {
+    let mut p = POPEN.lock().unwrap();
+    let Some(i) = p.iter().position(|e| e.0 == f) else {
+        set_errno(EINVAL);
+        return -1;
+    };
+    let h = p.remove(i).1;
+    drop(p);
+    super::stdio::fclose(f);
+    super::sync::wait(&[h], false, u32::MAX);
+    let code = super::sync::process_state(h).map_or(-1, |s| s.2 as i32);
+    super::handles::close(h);
+    code
+}
+
+/// _getch: ein Zeichen ohne Echo und ohne auf die Eingabetaste zu warten
+extern "win64" fn _getch() -> i32 {
+    // SAFETY: Terminalzustand wird gelesen und danach wiederhergestellt
+    unsafe {
+        let mut old: libc::termios = std::mem::zeroed();
+        let tty = libc::tcgetattr(0, &mut old) == 0;
+        if tty {
+            let mut t = old;
+            t.c_lflag &= !(libc::ICANON | libc::ECHO);
+            libc::tcsetattr(0, libc::TCSANOW, &t);
+        }
+        let mut b = 0u8;
+        let n = libc::read(0, &mut b as *mut u8 as *mut _, 1);
+        if tty {
+            libc::tcsetattr(0, libc::TCSANOW, &old);
+        }
+        match (n, b) {
+            (1, b'\n') => 13, // die Eingabetaste liefert unter Windows CR
+            (1, b) => b as i32,
+            _ => -1,
+        }
+    }
+}
+/// Liegt eine Taste an?
+extern "win64" fn _kbhit() -> i32 {
+    let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+    // SAFETY: ein pollfd auf dem Stapel
+    unsafe { (libc::poll(&mut p, 1, 0) > 0) as i32 }
+}
+
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        _popen,
+        _wpopen,
+        _pclose,
+        _getch,
+        _kbhit,
         _open,
         _wopen,
         _sopen,

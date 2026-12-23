@@ -17,8 +17,9 @@
 //! meldet FD_READ/WRITE/ACCEPT/CONNECT/CLOSE/OOB als Fensternachricht bzw. setzt das Event.
 //! Wie unter Windows wird jedes Ereignis erst nach der „wieder aktivierenden“ Funktion erneut
 //! gemeldet (recv → FD_READ, accept → FD_ACCEPT, send mit WSAEWOULDBLOCK → FD_WRITE).
-//! Nicht umgesetzt (KI-PE-038): überlappte E/A (OVERLAPPED, Completion-Routinen, AcceptEx und
-//! andere Erweiterungsfunktionen), WSAPROTOCOL_INFO, QoS, Namensräume.
+//! Überlappte E/A (WSASend/WSARecv mit OVERLAPPED, AcceptEx, ConnectEx, DisconnectEx) führt
+//! `aio.rs` aus. Nicht umgesetzt (KI-PE-038): TransmitFile, WSASendMsg/WSARecvMsg,
+//! WSAPROTOCOL_INFO, QoS, Namensräume.
 
 use super::{handles, heap};
 use crate::teb;
@@ -96,7 +97,7 @@ fn errno() -> i32 {
 }
 
 /// Linux-errno → WSAE*
-fn wsa_code(e: i32) -> u32 {
+pub(super) fn wsa_code(e: i32) -> u32 {
     match e {
         libc::EINTR => WSAEINTR,
         libc::EBADF => WSAEBADF,
@@ -163,6 +164,11 @@ fn af_from_linux(af: i32) -> i32 {
 
 // ---- Verwaltungsdaten je Socket -----------------------------------------------------------
 
+/// ConnectEx ist fertig: Ereignisse wie nach connect scharf schalten
+pub(super) fn connected(s: Socket) {
+    rearm(s, FD_CONNECT | FD_WRITE | FD_READ | FD_CLOSE | FD_OOB);
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Notify {
     /// WSAAsyncSelect: Fenster und Nachricht
@@ -227,6 +233,7 @@ fn rearm(s: Socket, ev: u32) {
 fn new_socket(fd: i32) -> Socket {
     let h = handles::insert(handles::Object::Fd { fd, owned: true });
     with_socks(|m| m.insert(h, Sock::new(fd)));
+    super::aio::mark_overlapped(h);
     h
 }
 
@@ -438,7 +445,7 @@ extern "win64" fn socket(af: i32, ty: i32, proto: i32) -> Socket {
 }
 
 /// WSASocketW/A: ohne WSAPROTOCOL_INFO wie socket(); WSA_FLAG_OVERLAPPED wird hingenommen,
-/// überlappte Aufrufe selbst lehnen wir ab (KI-PE-038)
+/// denn unter Linux kann jeder Socket überlappt benutzt werden
 extern "win64" fn WSASocketW(af: i32, ty: i32, proto: i32, info: usize, _g: u32, _flags: u32) -> Socket {
     if info != 0 {
         teb::set_last_error(WSAEINVAL);
@@ -475,7 +482,7 @@ unsafe fn sa_in(sa: *const u8, len: i32) -> Option<(libc::sockaddr_storage, libc
 }
 
 /// Linux-sockaddr → Puffer des Programms (namelen ein/aus wie bei Windows)
-unsafe fn sa_out(st: &libc::sockaddr_storage, len: libc::socklen_t, out: *mut u8, outlen: *mut i32) -> bool {
+pub(super) unsafe fn sa_out(st: &libc::sockaddr_storage, len: libc::socklen_t, out: *mut u8, outlen: *mut i32) -> bool {
     if out.is_null() || outlen.is_null() {
         return true;
     }
@@ -891,7 +898,7 @@ unsafe extern "win64" fn ioctlsocket(s: Socket, cmd: i32, arg: *mut u32) -> i32 
 const SIO_KEEPALIVE_VALS: u32 = 0x9800_0004;
 
 /// WSAIoctl: FIONBIO/FIONREAD/SIOCATMARK wie ioctlsocket, SIO_KEEPALIVE_VALS; alles andere
-/// (Erweiterungsfunktionen wie AcceptEx/ConnectEx) gibt es nicht (KI-PE-038)
+/// außer den Erweiterungsfunktionen (AcceptEx/ConnectEx …) gibt es nicht (KI-PE-038)
 unsafe extern "win64" fn WSAIoctl(
     s: Socket,
     code: u32,
@@ -947,11 +954,40 @@ unsafe extern "win64" fn WSAIoctl(
             }
             0
         }
+        // Zeiger auf eine Erweiterungsfunktion holen: Eingabe = GUID
+        0xC800_0006 => {
+            let ps = wow::ptr_size();
+            if inb.is_null() || inlen < 16 || outb.is_null() || (outlen as usize) < ps {
+                return fail(WSAEFAULT);
+            }
+            let guid: [u8; 16] = std::slice::from_raw_parts(inb, 16).try_into().unwrap();
+            let Some((f, args)) = extension(&guid) else { return fail(WSAEINVAL) };
+            wow::put_ptr(outb, wow::proc_for_app(f, args));
+            if !ret.is_null() {
+                ret.write_unaligned(ps as u32);
+            }
+            0
+        }
+        // SIO_BASE_HANDLE: ohne zwischengeschaltete Anbieter ist es der Socket selbst
+        0x4800_0022 => {
+            let ps = wow::ptr_size();
+            if outb.is_null() || (outlen as usize) < ps {
+                return fail(WSAEFAULT);
+            }
+            wow::put_ptr(outb, s);
+            if !ret.is_null() {
+                ret.write_unaligned(ps as u32);
+            }
+            0
+        }
+        // SIO_UDP_CONNRESET / SIO_UDP_NETRESET: nicht verbundene UDP-Sockets melden unter Linux
+        // ohnehin keine ICMP-Fehler; FALSE ist also schon der Zustand
+        0x9800_000C | 0x9800_000F if !inb.is_null() && inlen >= 1 && *inb == 0 => 0,
         _ => fail(WSAEOPNOTSUPP),
     }
 }
 
-// ---- WSASend/WSARecv (ohne OVERLAPPED) ----------------------------------------------------
+// ---- WSASend/WSARecv ----------------------------------------------------
 
 /// WSABUF { ULONG len; CHAR* buf } → iovec
 unsafe fn wsabufs(b: *const u8, n: u32) -> Vec<libc::iovec> {
@@ -965,15 +1001,55 @@ unsafe fn wsabufs(b: *const u8, n: u32) -> Vec<libc::iovec> {
         .collect()
 }
 
-unsafe extern "win64" fn WSASend(s: Socket, bufs: *const u8, n: u32, sent: *mut u32, flags: u32, ov: usize, _cr: usize) -> i32 {
-    if ov != 0 {
-        return fail(WSAEOPNOTSUPP);
+/// Programmseitige Puffer als (Adresse, Länge) für überlappte Aufrufe
+unsafe fn wsabuf_list(b: *const u8, n: u32) -> Vec<(usize, usize)> {
+    wsabufs(b, n).iter().map(|v| (v.iov_base as usize, v.iov_len)).collect()
+}
+
+/// Ergebnis eines überlappten Aufrufs in Winsock-Form bringen
+unsafe fn overlapped_done(r: (u32, usize), count: *mut u32) -> i32 {
+    if !count.is_null() && r.0 != super::aio::ERROR_IO_PENDING {
+        count.write_unaligned(r.1 as u32);
     }
+    if r.0 != 0 {
+        return fail(r.0); // WSA_IO_PENDING = ERROR_IO_PENDING
+    }
+    0
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn WSASendTo(
+    s: Socket,
+    bufs: *const u8,
+    n: u32,
+    sent: *mut u32,
+    flags: u32,
+    sa: *const u8,
+    salen: i32,
+    ov: usize,
+    routine: usize,
+) -> i32 {
     let Some(fd) = fd_of(s) else { return SOCKET_ERROR };
+    let to = if sa.is_null() {
+        None
+    } else {
+        match sa_in(sa, salen) {
+            Some(a) => Some(a),
+            None => return SOCKET_ERROR,
+        }
+    };
+    if ov != 0 {
+        let kind = super::aio::Kind::Send { to, flags: msg_flags(flags as i32) };
+        return overlapped_done(super::aio::submit(s, fd, kind, wsabuf_list(bufs, n), ov, routine, true), sent);
+    }
     let mut iov = wsabufs(bufs, n);
     let mut mh: libc::msghdr = std::mem::zeroed();
     mh.msg_iov = iov.as_mut_ptr();
     mh.msg_iovlen = iov.len() as _;
+    if let Some((st, l)) = &to {
+        mh.msg_name = st as *const _ as *mut _;
+        mh.msg_namelen = *l;
+    }
     let r = libc::sendmsg(fd, &mh, msg_flags(flags as i32) | libc::MSG_NOSIGNAL);
     if r < 0 {
         let e = errno();
@@ -987,22 +1063,43 @@ unsafe extern "win64" fn WSASend(s: Socket, bufs: *const u8, n: u32, sent: *mut 
     }
     0
 }
+unsafe extern "win64" fn WSASend(s: Socket, bufs: *const u8, n: u32, sent: *mut u32, flags: u32, ov: usize, routine: usize) -> i32 {
+    WSASendTo(s, bufs, n, sent, flags, std::ptr::null(), 0, ov, routine)
+}
 
-unsafe extern "win64" fn WSARecv(s: Socket, bufs: *const u8, n: u32, got: *mut u32, flags: *mut u32, ov: usize, _cr: usize) -> i32 {
-    if ov != 0 {
-        return fail(WSAEOPNOTSUPP);
-    }
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn WSARecvFrom(
+    s: Socket,
+    bufs: *const u8,
+    n: u32,
+    got: *mut u32,
+    flags: *mut u32,
+    sa: *mut u8,
+    salen: *mut i32,
+    ov: usize,
+    routine: usize,
+) -> i32 {
     let Some(fd) = fd_of(s) else { return SOCKET_ERROR };
+    let f = if flags.is_null() { 0 } else { flags.read_unaligned() as i32 };
+    if ov != 0 {
+        let kind = super::aio::Kind::Recv { from: sa as usize, fromlen: salen as usize, flags_out: flags as usize, flags: msg_flags(f) };
+        return overlapped_done(super::aio::submit(s, fd, kind, wsabuf_list(bufs, n), ov, routine, true), got);
+    }
     let mut iov = wsabufs(bufs, n);
+    let mut st: libc::sockaddr_storage = std::mem::zeroed();
     let mut mh: libc::msghdr = std::mem::zeroed();
     mh.msg_iov = iov.as_mut_ptr();
     mh.msg_iovlen = iov.len() as _;
-    let f = if flags.is_null() { 0 } else { flags.read_unaligned() as i32 };
+    mh.msg_name = &mut st as *mut _ as *mut _;
+    mh.msg_namelen = std::mem::size_of_val(&st) as u32;
     let r = libc::recvmsg(fd, &mut mh, msg_flags(f));
     let e = errno();
     rearm(s, FD_READ);
     if r < 0 {
         return fail(wsa_code(e));
+    }
+    if !sa_out(&st, mh.msg_namelen, sa, salen) {
+        return SOCKET_ERROR;
     }
     if !got.is_null() {
         got.write_unaligned(r as u32);
@@ -1010,7 +1107,219 @@ unsafe extern "win64" fn WSARecv(s: Socket, bufs: *const u8, n: u32, got: *mut u
     if !flags.is_null() {
         flags.write_unaligned(0);
     }
+    if mh.msg_flags & libc::MSG_TRUNC != 0 {
+        return fail(WSAEMSGSIZE);
+    }
     0
+}
+unsafe extern "win64" fn WSARecv(s: Socket, bufs: *const u8, n: u32, got: *mut u32, flags: *mut u32, ov: usize, routine: usize) -> i32 {
+    WSARecvFrom(s, bufs, n, got, flags, std::ptr::null_mut(), std::ptr::null_mut(), ov, routine)
+}
+
+unsafe extern "win64" fn WSAGetOverlappedResult(s: Socket, ov: usize, bytes: *mut u32, wait: i32, flags: *mut u32) -> i32 {
+    if fd_of(s).is_none() {
+        return 0;
+    }
+    if ov == 0 {
+        teb::set_last_error(WSAEFAULT);
+        return 0;
+    }
+    let Some((code, n)) = super::aio::overlapped_result(ov, if wait != 0 { u32::MAX } else { 0 }, false) else {
+        teb::set_last_error(996); // WSA_IO_INCOMPLETE
+        return 0;
+    };
+    if !bytes.is_null() {
+        bytes.write_unaligned(n as u32);
+    }
+    if !flags.is_null() {
+        flags.write_unaligned(0);
+    }
+    if code != 0 {
+        teb::set_last_error(super::aio::win32_to_wsa(code));
+        return 0;
+    }
+    1
+}
+
+// ---- Erweiterungsfunktionen (mswsock.h), abrufbar über WSAIoctl ------------------------------
+
+/// Länge einer Windows-Adresse steht am Ende ihres Bereichs (Microsoft gibt das Format nicht
+/// vor; gelesen wird es nur mit GetAcceptExSockaddrs)
+unsafe fn put_accept_address(fd: i32, peer: bool, at: usize, size: usize) {
+    let mut st: libc::sockaddr_storage = std::mem::zeroed();
+    let mut l = std::mem::size_of_val(&st) as libc::socklen_t;
+    let p = &mut st as *mut _ as *mut libc::sockaddr;
+    if (if peer { libc::getpeername(fd, p, &mut l) } else { libc::getsockname(fd, p, &mut l) }) != 0 {
+        l = 0;
+    }
+    let mut n = size.saturating_sub(4) as i32;
+    if size >= 4 {
+        let ok = sa_out(&st, l, at as *mut u8, &mut n);
+        ((at + size - 4) as *mut i32).write_unaligned(if ok && l > 0 { n } else { 0 });
+    }
+}
+pub(super) unsafe fn put_accept_addresses(fd: i32, at: usize, local: usize, remote: usize) {
+    put_accept_address(fd, false, at, local);
+    put_accept_address(fd, true, at + local, remote);
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn AcceptEx(ls: Socket, s: Socket, out: usize, data: u32, local: u32, remote: u32, got: *mut u32, ov: usize) -> i32 {
+    let (Some(lfd), Some(fd)) = (fd_of(ls), fd_of(s)) else { return 0 };
+    // Platzbedarf laut Doku: größte Adresse des Protokolls + 16
+    if out == 0 || ov == 0 || local < 32 || remote < 32 {
+        teb::set_last_error(WSAEINVAL);
+        return 0;
+    }
+    let nonblocking = with_socks(|m| m.get(&s).is_some_and(|x| x.nonblocking));
+    let kind =
+        super::aio::Kind::Accept { target: fd, nonblocking, out, data: data as usize, local: local as usize, remote: remote as usize };
+    (overlapped_done(super::aio::submit(ls, lfd, kind, Vec::new(), ov, 0, true), got) == 0) as i32
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn GetAcceptExSockaddrs(
+    out: usize,
+    data: u32,
+    local: u32,
+    remote: u32,
+    la: *mut u8,
+    lal: *mut i32,
+    ra: *mut u8,
+    ral: *mut i32,
+) {
+    let at = out + data as usize;
+    for (p, size, a, l) in [(at, local, la, lal), (at + local as usize, remote, ra, ral)] {
+        if size >= 4 && !a.is_null() && !l.is_null() {
+            wow::put_ptr(a, p);
+            l.write_unaligned(((p + size as usize - 4) as *const i32).read_unaligned());
+        }
+    }
+}
+
+unsafe extern "win64" fn ConnectEx(s: Socket, sa: *const u8, len: i32, buf: usize, n: u32, sent: *mut u32, ov: usize) -> i32 {
+    let Some(fd) = fd_of(s) else { return 0 };
+    let Some((st, l)) = sa_in(sa, len) else { return 0 };
+    if ov == 0 {
+        teb::set_last_error(WSAEINVAL);
+        return 0;
+    }
+    let nonblocking = with_socks(|m| m.get(&s).is_some_and(|x| x.nonblocking));
+    set_nonblocking(fd, true);
+    if libc::connect(fd, &st as *const _ as *const libc::sockaddr, l) != 0 && errno() != libc::EINPROGRESS {
+        let e = errno();
+        set_nonblocking(fd, nonblocking);
+        fail(wsa_code(e));
+        return 0;
+    }
+    let bufs = if buf != 0 && n > 0 { vec![(buf, n as usize)] } else { Vec::new() };
+    (overlapped_done(super::aio::submit(s, fd, super::aio::Kind::Connect { nonblocking }, bufs, ov, 0, true), sent) == 0) as i32
+}
+
+const TF_REUSE_SOCKET: u32 = 2;
+
+/// DisconnectEx; TF_REUSE_SOCKET: danach ist der Socket wieder für AcceptEx/ConnectEx brauchbar
+unsafe extern "win64" fn DisconnectEx(s: Socket, ov: usize, flags: u32, _reserved: u32) -> i32 {
+    let Some(fd) = fd_of(s) else { return 0 };
+    if libc::shutdown(fd, libc::SHUT_RDWR) != 0 {
+        fail_errno();
+        return 0;
+    }
+    if flags & TF_REUSE_SOCKET != 0 {
+        let get = |o: i32| {
+            let mut v = 0i32;
+            let mut l = 4 as libc::socklen_t;
+            libc::getsockopt(fd, libc::SOL_SOCKET, o, &mut v as *mut i32 as *mut _, &mut l);
+            v
+        };
+        let n = libc::socket(get(libc::SO_DOMAIN), get(libc::SO_TYPE) | libc::SOCK_CLOEXEC, get(libc::SO_PROTOCOL));
+        if n < 0 {
+            fail_errno();
+            return 0;
+        }
+        libc::dup3(n, fd, libc::O_CLOEXEC);
+        libc::close(n);
+        let nb = with_socks(|m| m.get(&s).is_some_and(|x| x.nonblocking));
+        set_nonblocking(fd, nb);
+    }
+    if ov != 0 {
+        // Ohne Puffer ist das Senden sofort fertig: meldet nur den Abschluss
+        super::aio::finished(s, ov);
+    }
+    1
+}
+
+/// GUID einer Erweiterungsfunktion (mswsock.h) → Funktion und 32-Bit-Signatur
+fn extension(guid: &[u8; 16]) -> Option<(usize, &'static [u8])> {
+    // d1-d2-d3 als kleinere Bytefolge gespeichert, der Rest unverändert
+    const ACCEPT_TAIL: [u8; 12] = [0xac, 0xcb, 0xcf, 0x11, 0x95, 0xca, 0x00, 0x80, 0x5f, 0x48, 0xa1, 0x92];
+    const CONNECT_TAIL: [u8; 12] = [0xf3, 0xdd, 0x60, 0x46, 0x8e, 0xe9, 0x76, 0xe5, 0x8c, 0x74, 0x06, 0x3e];
+    const DISCONNECT_TAIL: [u8; 12] = [0x30, 0x86, 0x6f, 0x43, 0xa0, 0x31, 0xf5, 0x36, 0xa6, 0xee, 0xc1, 0x57];
+    let d1 = u32::from_le_bytes(guid[..4].try_into().unwrap());
+    let tail: [u8; 12] = guid[4..].try_into().unwrap();
+    Some(match (d1, tail) {
+        (0xb536_7df1, ACCEPT_TAIL) => (AcceptEx as *const () as usize, b"wwwwwwww"),
+        (0xb536_7df2, ACCEPT_TAIL) => (GetAcceptExSockaddrs as *const () as usize, b"wwwwwwww"),
+        (0x25a2_07b9, CONNECT_TAIL) => (ConnectEx as *const () as usize, b"wwwwwww"),
+        (0x7fda_2e11, DISCONNECT_TAIL) => (DisconnectEx as *const () as usize, b"wwww"),
+        _ => return None,
+    })
+}
+
+/// WSAPoll: struct { SOCKET fd; SHORT events; SHORT revents; }
+unsafe extern "win64" fn WSAPoll(fds: *mut u8, n: u32, ms: i32) -> i32 {
+    // POLLRDNORM 0x100, POLLRDBAND 0x200, POLLWRNORM 0x10, POLLERR 1, POLLHUP 2, POLLNVAL 4
+    let ps = wow::ptr_size();
+    let step = if ps == 8 { 16 } else { 8 };
+    if fds.is_null() || n == 0 {
+        return fail(WSAEINVAL);
+    }
+    let mut v: Vec<libc::pollfd> = Vec::with_capacity(n as usize);
+    for i in 0..n as usize {
+        let e = fds.add(i * step);
+        let s = wow::get_ptr(e) as u32 as usize;
+        let want = (e.add(ps) as *const i16).read_unaligned();
+        let fd = with_socks(|m| m.get(&s).map(|x| x.fd)).unwrap_or(-1);
+        let mut ev = 0;
+        if want & 0x100 != 0 {
+            ev |= libc::POLLIN;
+        }
+        if want & 0x200 != 0 {
+            ev |= libc::POLLPRI;
+        }
+        if want & 0x10 != 0 {
+            ev |= libc::POLLOUT;
+        }
+        v.push(libc::pollfd { fd, events: ev, revents: 0 });
+    }
+    if v.iter().all(|p| p.fd < 0) {
+        return fail(WSAENOTSOCK);
+    }
+    if libc::poll(v.as_mut_ptr(), v.len() as libc::nfds_t, ms) < 0 {
+        return fail_errno();
+    }
+    let mut count = 0;
+    for (i, p) in v.iter().enumerate() {
+        let r = p.revents;
+        let mut o = 0i16;
+        for (l, w) in [(libc::POLLIN, 0x100), (libc::POLLPRI, 0x200), (libc::POLLOUT, 0x10), (libc::POLLERR, 1), (libc::POLLHUP, 2)] {
+            if r & l != 0 {
+                o |= w;
+            }
+        }
+        // Negative Deskriptoren überspringt poll wie WSAPoll einen INVALID_SOCKET
+        let e = fds.add(i * step);
+        if p.fd < 0 && wow::get_ptr(e) as u32 != u32::MAX {
+            o = 4;
+        }
+        (e.add(ps + 2) as *mut i16).write_unaligned(o);
+        count += (o != 0) as i32;
+    }
+    count
+}
+
+pub fn mswsock_exports() -> super::ExportTable {
+    vec![("AcceptEx", AcceptEx as *const () as usize), ("GetAcceptExSockaddrs", GetAcceptExSockaddrs as *const () as usize)]
 }
 
 // ---- select -------------------------------------------------------------------------------
@@ -1767,7 +2076,11 @@ pub fn exports() -> super::ExportTable {
         ioctlsocket,
         WSAIoctl,
         WSASend,
+        WSASendTo,
         WSARecv,
+        WSARecvFrom,
+        WSAGetOverlappedResult,
+        WSAPoll,
         select,
         __WSAFDIsSet,
         WSAAsyncSelect,
@@ -1832,7 +2145,12 @@ pub fn ordinal_name(n: u16) -> Option<&'static str> {
         21 => "setsockopt",
         22 => "shutdown",
         23 => "socket",
+        51 => "gethostbyaddr",
         52 => "gethostbyname",
+        53 => "getprotobyname",
+        54 => "getprotobynumber",
+        55 => "getservbyname",
+        56 => "getservbyport",
         57 => "gethostname",
         101 => "WSAAsyncSelect",
         111 => "WSAGetLastError",

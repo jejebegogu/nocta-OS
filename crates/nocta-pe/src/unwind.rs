@@ -87,6 +87,24 @@ pub fn register_image(t: ImageTable) {
     IMAGES.lock().unwrap().push(t);
 }
 
+/// Tabelle eines Laufzeit-Übersetzers (RtlAddFunctionTable); eine frühere derselben Adresse entfällt
+pub fn register_dynamic(t: ImageTable) {
+    let mut g = IMAGES.lock().unwrap();
+    g.retain(|i| i.pdata != t.pdata);
+    g.push(t);
+}
+pub fn remove_dynamic(pdata: usize) -> bool {
+    let mut g = IMAGES.lock().unwrap();
+    let n = g.len();
+    g.retain(|i| i.pdata != pdata);
+    g.len() != n
+}
+pub fn grow_dynamic(pdata: usize, count: usize) {
+    if let Some(i) = IMAGES.lock().unwrap().iter_mut().find(|i| i.pdata == pdata) {
+        i.count = count;
+    }
+}
+
 pub fn image_for(pc: u64) -> Option<ImageTable> {
     IMAGES.lock().unwrap().iter().copied().find(|i| (pc as usize) >= i.base && (pc as usize) < i.base + i.size)
 }
