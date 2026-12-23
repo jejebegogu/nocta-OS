@@ -69,6 +69,20 @@ pub fn std_file(i: usize) -> usize {
 pub fn set_errno_pub(e: i32) {
     set_errno(e)
 }
+pub fn errno_pub() -> i32 {
+    // SAFETY: Zelle des aktuellen Threads
+    unsafe { *errno_ptr() }
+}
+/// Befehlszeile (UTF-8, UTF-16) wie `_acmdln`/`_wcmdln`
+pub(crate) fn command_line() -> (*const u8, *const u16) {
+    // SAFETY: einmalig vor dem Programmstart gesetzt (set_cmdln)
+    unsafe {
+        (
+            super::super::wow::get_ptr(acmdln_ptr() as *const u8) as *const u8,
+            super::super::wow::get_ptr(wcmdln_ptr() as *const u8) as *const u16,
+        )
+    }
+}
 /// Aktueller Wert von `_fmode` (Standard-Textmodus für fopen).
 ///
 /// # Safety
@@ -90,7 +104,24 @@ fn errno_ptr() -> *mut i32 {
         ERRNO.with(|c| c.as_ptr())
     }
 }
+/// Bis 34 zählen Linux und Windows gleich, danach nicht mehr (Werte aus <errno.h> der UCRT)
+fn windows_errno(e: i32) -> i32 {
+    match e {
+        libc::EDEADLK => 36,
+        libc::ENAMETOOLONG => 38,
+        libc::ENOLCK => 39,
+        libc::ENOSYS => 40,
+        libc::ENOTEMPTY => 41,
+        libc::EILSEQ => 42,
+        libc::ELOOP => 114,
+        libc::EOVERFLOW => 132,
+        libc::ETIMEDOUT => 138,
+        libc::ENOTSUP => 129,
+        _ => e,
+    }
+}
 fn set_errno(e: i32) {
+    let e = windows_errno(e);
     // SAFETY: Zelle des aktuellen Threads
     unsafe { *errno_ptr() = e };
 }
@@ -844,6 +875,9 @@ pub fn exports() -> ExportTable {
         snprintf,
         _snprintf,
     ];
+    v.push(("putc", fputc as *const () as usize));
+    v.push(("_fwrite_nolock", fwrite as *const () as usize));
+    v.push(("_fputc_nolock", fputc as *const () as usize));
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
     v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle, _purecall]);
     v.push(("??1type_info@@UEAA@XZ", type_info_dtor as *const () as usize));

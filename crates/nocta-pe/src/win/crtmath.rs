@@ -219,7 +219,7 @@ unsafe extern "win64" fn strtof(s: *const libc::c_char, end: *mut *mut libc::c_c
 unsafe extern "win64" fn atof(s: *const libc::c_char) -> f64 {
     libc::strtod(s, std::ptr::null_mut())
 }
-unsafe extern "win64" fn strtoll(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> i64 {
+pub(super) unsafe extern "win64" fn strtoll(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> i64 {
     *libc::__errno_location() = 0;
     let mut e = std::ptr::null_mut();
     let r = libc::strtoll(s, &mut e, base);
@@ -227,7 +227,7 @@ unsafe extern "win64" fn strtoll(s: *const libc::c_char, end: *mut *mut libc::c_
     set_errno_from_libc();
     r
 }
-unsafe extern "win64" fn strtoull(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u64 {
+pub(super) unsafe extern "win64" fn strtoull(s: *const libc::c_char, end: *mut *mut libc::c_char, base: i32) -> u64 {
     *libc::__errno_location() = 0;
     let mut e = std::ptr::null_mut();
     let r = libc::strtoull(s, &mut e, base);
@@ -330,7 +330,7 @@ extern "win64" fn iswdigit(c: u16) -> i32 {
 extern "win64" fn iswalpha(c: u16) -> i32 {
     char::from_u32(c as u32).is_some_and(char::is_alphabetic) as i32
 }
-extern "win64" fn towupper(c: u16) -> u16 {
+pub(super) extern "win64" fn towupper(c: u16) -> u16 {
     char::from_u32(c as u32).map_or(c, |ch| {
         let mut u = ch.to_uppercase();
         match (u.next(), u.next()) {
@@ -339,7 +339,7 @@ extern "win64" fn towupper(c: u16) -> u16 {
         }
     })
 }
-extern "win64" fn towlower(c: u16) -> u16 {
+pub(super) extern "win64" fn towlower(c: u16) -> u16 {
     char::from_u32(c as u32).map_or(c, |ch| {
         let mut l = ch.to_lowercase();
         match (l.next(), l.next()) {

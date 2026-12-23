@@ -114,25 +114,13 @@ unsafe extern "win64" fn _i64toa(v: i64, buf: *mut c_char, radix: i32) -> *mut c
     }
 }
 
-/// _read auf einem CRT-Dateideskriptor (= Linux-Deskriptor, siehe _fileno). Textmodus:
-/// CRLF → LF für Deskriptoren, die nicht 0 sind, wird hier nicht umgesetzt (KI-PE-008).
-unsafe extern "win64" fn _read(fd: i32, buf: *mut u8, n: u32) -> i32 {
-    let r = libc::read(fd, buf as *mut _, n as usize);
-    if r < 0 {
-        super::msvcrt::set_errno_pub(*libc::__errno_location());
-        -1
-    } else {
-        r as i32
-    }
-}
-
 // ---- setjmp / longjmp ----------------------------------------------------------------------
 // _JUMP_BUFFER (x64): Frame 0, Rbx 8, Rsp 0x10, Rbp 0x18, Rsi 0x20, Rdi 0x28, R12–R15 0x30–0x48,
 // Rip 0x50, MxCsr 0x58, FpCsr 0x5C, Xmm6–Xmm15 ab 0x60.
 // longjmp springt direkt zurück; Abwickeln über Frame (__finally/Destruktoren) fehlt (KI-PE-001).
 
 #[unsafe(naked)]
-extern "win64" fn _setjmp(_buf: *mut u8, _frame: usize) -> i32 {
+pub(super) extern "win64" fn _setjmp(_buf: *mut u8, _frame: usize) -> i32 {
     std::arch::naked_asm!(
         "mov [rcx], rdx",
         "mov [rcx+0x08], rbx",
@@ -476,7 +464,7 @@ pub fn msvcrt_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![getenv, _putenv, memchr, _strdup, _ultoa, _ui64toa, _itoa, _ltoa, _i64toa, _read, _setjmp, longjmp, _ismbblead, _ismbbtrail]
+    t![getenv, _putenv, memchr, _strdup, _ultoa, _ui64toa, _itoa, _ltoa, _i64toa, _setjmp, longjmp, _ismbblead, _ismbbtrail]
 }
 
 /// STARTUPINFOA/W (104 Bytes): keine Vorgaben vom Elternprozess (dwFlags = 0),

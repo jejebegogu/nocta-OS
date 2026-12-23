@@ -26,6 +26,7 @@ pub const EXCEPTION_NONCONTINUABLE: u32 = 0x1;
 pub const EXCEPTION_UNWINDING: u32 = 0x2;
 pub const EXCEPTION_EXIT_UNWIND: u32 = 0x4;
 pub const EXCEPTION_TARGET_UNWIND: u32 = 0x20;
+const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const EXCEPTION_COLLIDED_UNWIND: u32 = 0x40;
 
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
@@ -625,13 +626,13 @@ unsafe fn unwind_core(
                 let mut fin = unsafe { (*ctxbuf).clone() };
                 fin.set_reg(0, ret);
                 fin.set_rip(dc.target_ip);
-                restore(&fin);
+                finish_unwind(fin, rec);
             }
         } else if is_target {
             let mut fin = pre;
             fin.set_reg(0, ret);
             fin.set_rip(ip);
-            restore(&fin);
+            finish_unwind(fin, rec);
         }
         if frame != 0 && res.establisher_frame > frame {
             fatal("Ziel-Frame beim Abwickeln übersprungen");
@@ -641,6 +642,29 @@ unsafe fn unwind_core(
         }
         let _ = EXCEPTION_COLLIDED_UNWIND;
     }
+}
+
+/// Ende einer Abwicklung im Ziel-Frame. Bei STATUS_UNWIND_CONSOLIDATE nennt der erste Parameter
+/// eine Funktion, die vorher läuft und die Fortsetzungsadresse liefert (Doku RtlRestoreContext).
+/// So ruft die statisch gelinkte C++-Laufzeit von MSVC ihre catch-Blöcke auf.
+fn finish_unwind(mut fin: Context, rec: &mut ExceptionRecord) -> ! {
+    if rec.code == STATUS_UNWIND_CONSOLIDATE && rec.nparams >= 1 {
+        let marker = 0u8;
+        // Ausnahmen aus dem Rückruf laufen beim Ziel-Frame weiter
+        push_active(Active {
+            unwinding: false,
+            fault: fin.clone(),
+            frame: fin.clone(),
+            after: fin.clone(),
+            marker: &marker as *const u8 as usize,
+        });
+        // SAFETY: Rückruf der C-Laufzeit des Programms: PVOID (*)(EXCEPTION_RECORD*)
+        let f: extern "win64" fn(*mut ExceptionRecord) -> u64 = unsafe { std::mem::transmute(rec.info[0]) };
+        let ip = f(rec);
+        pop_active();
+        fin.set_rip(ip);
+    }
+    restore(&fin)
 }
 
 fn fatal(msg: &str) -> ! {

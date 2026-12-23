@@ -405,6 +405,22 @@ extern "win64" fn DecodePointer(p: usize) -> usize {
     }
 }
 
+/// Alter des Prozesses in Millisekunden (für `clock()`)
+pub(crate) fn process_age_ms() -> u64 {
+    // Feld 22 in /proc/self/stat: Startzeit in Ticks seit dem Systemstart
+    let ticks = std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|s| s.rsplit(')').next()?.split_whitespace().nth(19)?.parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: gültiger Zeiger; sysconf hat keine Vorbedingungen
+    let hz = unsafe {
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now);
+        libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64
+    };
+    (now.tv_sec as u64 * 1000 + now.tv_nsec as u64 / 1_000_000).saturating_sub(ticks * 1000 / hz)
+}
+
 // ---- Neustart, Produkt -------------------------------------------------------------------------
 
 /// Neustart nach Absturz übernimmt unter Windows die Fehlerberichterstattung; die gibt es

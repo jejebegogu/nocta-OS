@@ -13,8 +13,8 @@
 //!    try-Block abwickeln, Ausnahmeobjekt in das catch-Objekt kopieren, catch-Funclet rufen,
 //!    Ausnahmeobjekt zerstören und an der vom Funclet gelieferten Adresse fortsetzen.
 //!
-//! Offen (KI-PE-001): `__CxxFrameHandler4` (vcruntime140_1, kompaktes Format neuerer MSVC),
-//! Ausnahmespezifikationen, WinRT-Ausnahmen, `std::current_exception`.
+//! Das kompakte Format neuerer MSVC-Versionen (`__CxxFrameHandler4`) steht in cxxeh4.rs.
+//! Offen (KI-PE-001): Ausnahmespezifikationen, WinRT-Ausnahmen, `std::current_exception`.
 
 use super::seh::{self, Active, DispatcherContext, ExceptionRecord, EXCEPTION_UNWINDING};
 use crate::unwind::Context;
@@ -75,17 +75,17 @@ struct TryBlock {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct HandlerType {
-    adjectives: u32,
-    type_desc: u32,
-    disp_catch_obj: i32,
-    handler: u32,
-    disp_frame: u32,
+pub(super) struct HandlerType {
+    pub(super) adjectives: u32,
+    pub(super) type_desc: u32,
+    pub(super) disp_catch_obj: i32,
+    pub(super) handler: u32,
+    pub(super) disp_frame: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct ThrowInfo {
+pub(super) struct ThrowInfo {
     attributes: u32,
     unwind: u32,
     forward_compat: u32,
@@ -94,7 +94,7 @@ struct ThrowInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Pmd {
+pub(super) struct Pmd {
     mdisp: i32,
     pdisp: i32,
     vdisp: i32,
@@ -102,7 +102,7 @@ struct Pmd {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CatchableType {
+pub(super) struct CatchableType {
     properties: u32,
     type_desc: u32,
     this_disp: Pmd,
@@ -112,18 +112,24 @@ struct CatchableType {
 
 /// Gerade behandelte Ausnahme (für `throw;` und das Zerstören nach dem catch).
 #[derive(Clone, Copy)]
-struct Current {
-    obj: u64,
-    info: u64,
-    base: u64,
+pub(super) struct Current {
+    pub(super) obj: u64,
+    pub(super) info: u64,
+    pub(super) base: u64,
+    /// EXCEPTION_RECORD; liegt auf dem Stapel unterhalb des laufenden catch-Blocks
+    pub(super) record: usize,
     /// Stackadresse des Rust-Frames, in dem das catch-Funclet läuft
-    marker: usize,
+    pub(super) marker: usize,
     /// Objekt wird von einem äußeren catch weiterbehandelt (rethrow) – nicht hier zerstören
-    transferred: bool,
+    pub(super) transferred: bool,
+    /// Kompaktes Format: Rahmen des catch und dessen Zustand außerhalb des try-Blocks
+    pub(super) parent: Option<(u64, i32)>,
 }
 
 thread_local! {
     static CURRENT: RefCell<Vec<Current>> = const { RefCell::new(Vec::new()) };
+    /// Geworfene, noch nicht gefangene Ausnahmen (std::uncaught_exceptions)
+    static UNCAUGHT: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     static PARAMS: RefCell<[u64; 4]> = const { RefCell::new([0; 4]) };
 }
 
@@ -148,6 +154,7 @@ extern "win64" fn prepare_throw(obj: u64, info: u64) -> *const u64 {
         }
         (obj, info, base)
     };
+    UNCAUGHT.set(UNCAUGHT.get() + 1);
     PARAMS.with(|p| {
         let mut p = p.borrow_mut();
         *p = [MAGIC1, obj, info, base];
@@ -177,7 +184,7 @@ pub extern "win64" fn __std_terminate() -> ! {
     terminate("std::terminate aufgerufen")
 }
 
-fn terminate(why: &str) -> ! {
+pub(super) fn terminate(why: &str) -> ! {
     eprintln!("nocta-pe: {why} – Programm wird beendet (abort).");
     super::stdio::flush_all();
     unsafe { libc::_exit(3) }
@@ -278,8 +285,8 @@ unsafe fn c_name(desc: u64) -> &'static [u8] {
 }
 
 /// Passt der geworfene CatchableType `ct` zum Handler `ht`?
-unsafe fn type_match(f: &Frame, ht: &HandlerType, ct: &CatchableType, ti: &ThrowInfo, exc_base: u64) -> bool {
-    let hdesc = f.base + ht.type_desc as u64;
+unsafe fn type_match(base: u64, ht: &HandlerType, ct: &CatchableType, ti: &ThrowInfo, exc_base: u64) -> bool {
+    let hdesc = base + ht.type_desc as u64;
     let tdesc = exc_base + ct.type_desc as u64;
     if hdesc != tdesc && c_name(hdesc) != c_name(tdesc) {
         return false;
@@ -296,6 +303,63 @@ unsafe fn type_match(f: &Frame, ht: &HandlerType, ct: &CatchableType, ti: &Throw
     true
 }
 
+/// Fängt der Handler die Ausnahme? `Some(None)` = catch(...), sonst der passende Typ.
+pub(super) unsafe fn find_match(base: u64, ht: &HandlerType, ti: Option<&ThrowInfo>, exc_base: u64) -> Option<Option<CatchableType>> {
+    if ht.type_desc == 0 || c_name(base + ht.type_desc as u64).is_empty() {
+        return Some(None);
+    }
+    let ti = ti?;
+    let cta = exc_base + ti.catchable_types as u64;
+    let n: i32 = rd(cta);
+    (0..n.max(0) as u64)
+        .map(|k| rd::<CatchableType>(exc_base + rd::<u32>(cta + 4 + 4 * k) as u64))
+        .find(|ct| type_match(base, ht, ct, ti, exc_base))
+        .map(Some)
+}
+
+pub(super) fn is_cxx(r: &ExceptionRecord) -> bool {
+    r.code == CXX_EXCEPTION && r.nparams >= 3 && (MAGIC1..=MAGIC3).contains(&r.info[0])
+}
+
+pub(super) fn uncaught() -> i32 {
+    UNCAUGHT.get()
+}
+pub(super) fn uncaught_cell() -> *mut i32 {
+    UNCAUGHT.with(|u| u.as_ptr())
+}
+/// EXCEPTION_RECORD der gerade behandelten Ausnahme (`__current_exception`, für
+/// `std::current_exception`); 0 außerhalb von catch-Blöcken
+pub(super) fn current_record() -> usize {
+    CURRENT.with(|c| c.borrow().last().map_or(0, |e| e.record))
+}
+
+/// Zustand eines Rahmens, dessen catch-Block gerade läuft (kompaktes Format).
+pub(super) fn parent_state(frame: u64) -> Option<i32> {
+    CURRENT.with(|c| c.borrow().iter().rev().filter_map(|e| e.parent).find(|p| p.0 == frame).map(|p| p.1))
+}
+
+/// Beginn eines catch-Blocks; dieselbe weitergeworfene Ausnahme gehört nun dem neuen Block.
+pub(super) fn enter_catch(cur: Current) {
+    if cur.obj != 0 {
+        UNCAUGHT.set((UNCAUGHT.get() - 1).max(0));
+    }
+    CURRENT.with(|c| {
+        let mut c = c.borrow_mut();
+        for e in c.iter_mut().filter(|e| e.obj == cur.obj) {
+            e.transferred = true;
+        }
+        c.push(cur);
+    });
+}
+
+/// Ende eines catch-Blocks: Ausnahmeobjekt zerstören, außer es lebt nach `throw;` weiter.
+pub(super) unsafe fn leave_catch() {
+    let cur = CURRENT.with(|c| c.borrow_mut().pop());
+    if let Some(cur) = cur.filter(|c| !c.transferred) {
+        destroy(&cur);
+    }
+}
+
 unsafe fn adjust(p: u64, d: Pmd) -> u64 {
     let mut r = p.wrapping_add(d.mdisp as i64 as u64);
     if d.pdisp >= 0 {
@@ -307,17 +371,17 @@ unsafe fn adjust(p: u64, d: Pmd) -> u64 {
 }
 
 /// Ausnahmeobjekt in das catch-Objekt der Elternfunktion übernehmen.
-unsafe fn copy_catch_object(f: &Frame, ht: &HandlerType, ct: &CatchableType, exc_base: u64, obj: u64) {
+pub(super) unsafe fn copy_catch_object(base: u64, parent: u64, ht: &HandlerType, ct: &CatchableType, exc_base: u64, obj: u64) {
     if ht.type_desc == 0 || ht.disp_catch_obj == 0 {
         return;
     }
-    let dest = f.parent.wrapping_add(ht.disp_catch_obj as i64 as u64);
+    let dest = parent.wrapping_add(ht.disp_catch_obj as i64 as u64);
     if ht.adjectives & HT_REFERENCE != 0 {
         std::ptr::write_unaligned(dest as *mut u64, adjust(obj, ct.this_disp));
     } else if ct.properties & CT_SIMPLE_TYPE != 0 {
         std::ptr::copy_nonoverlapping(obj as *const u8, dest as *mut u8, ct.size.max(0) as usize);
         // Zeiger auf Klassen: Zielzeiger auf die Basisklasse verschieben
-        let name = c_name(f.base + ht.type_desc as u64);
+        let name = c_name(base + ht.type_desc as u64);
         if ct.size == 8 && (name.starts_with(b".PE") || name.starts_with(b".QE") || name.starts_with(b".P")) {
             let p: u64 = rd(dest);
             if p != 0 {
@@ -387,7 +451,7 @@ pub unsafe extern "win64" fn __CxxFrameHandler3(
         return DISPOSITION_CONTINUE_SEARCH;
     }
 
-    let is_cxx = r.code == CXX_EXCEPTION && r.nparams >= 3 && (MAGIC1..=MAGIC3).contains(&r.info[0]);
+    let is_cxx = is_cxx(r);
     if !is_cxx && f.fi.eh_flags & 1 != 0 {
         // /EHs: SEH-Ausnahmen werden von catch(...) nicht gefangen
         return DISPOSITION_CONTINUE_SEARCH;
@@ -402,21 +466,7 @@ pub unsafe extern "win64" fn __CxxFrameHandler3(
         }
         for j in 0..tb.n_catches.max(0) as usize {
             let ht = handler_type(&f, &tb, j);
-            let mut matched: Option<Option<CatchableType>> = None;
-            if ht.type_desc == 0 || c_name(f.base + ht.type_desc as u64).is_empty() {
-                matched = Some(None); // catch(...)
-            } else if let Some(ti) = &ti {
-                let cta = exc_base + ti.catchable_types as u64;
-                let n: i32 = rd(cta);
-                for k in 0..n.max(0) as u64 {
-                    let ct: CatchableType = rd(exc_base + rd::<u32>(cta + 4 + 4 * k) as u64);
-                    if type_match(&f, &ht, &ct, ti, exc_base) {
-                        matched = Some(Some(ct));
-                        break;
-                    }
-                }
-            }
-            if let Some(ct) = matched {
+            if let Some(ct) = find_match(f.base, &ht, ti.as_ref(), exc_base) {
                 catch_it(&f, &tb, &ht, ct, r, &*ctx, obj, info, exc_base);
             }
         }
@@ -446,31 +496,28 @@ unsafe fn catch_it(
     set_unwind_help(f, unwind_entry(f, tb.try_low).to_state);
     // 3. catch-Objekt anlegen
     if let Some(ct) = ct {
-        copy_catch_object(f, ht, &ct, exc_base, obj);
+        copy_catch_object(f.base, f.parent, ht, &ct, exc_base, obj);
     }
     // 4. catch-Funclet aufrufen; Ausnahmen daraus gehen oberhalb des Elternframes weiter
     let mut after = target.clone();
     let _ = crate::unwind::step(crate::unwind::UNW_FLAG_EHANDLER, &mut after);
     let marker = 0u8;
     let marker_addr = &marker as *const u8 as usize;
-    CURRENT.with(|c| {
-        let mut c = c.borrow_mut();
-        for e in c.iter_mut().filter(|e| e.obj == obj) {
-            e.transferred = true;
-        }
-        c.push(Current { obj, info, base: exc_base, marker: marker_addr, transferred: false });
+    enter_catch(Current {
+        obj,
+        info,
+        base: exc_base,
+        record: rec as *const _ as usize,
+        marker: marker_addr,
+        transferred: false,
+        parent: None,
     });
     seh::push_active(Active { unwinding: false, fault: target.clone(), frame: target.clone(), after, marker: marker_addr });
     let funclet: extern "win64" fn(u64, u64) -> u64 = std::mem::transmute(f.base + ht.handler as u64);
     let cont = funclet(f.base + ht.handler as u64, f.parent);
     seh::pop_active();
     // 5. Ausnahmeobjekt zerstören (außer es wurde weitergeworfen und lebt weiter)
-    let cur = CURRENT.with(|c| c.borrow_mut().pop());
-    if let Some(cur) = cur {
-        if !cur.transferred {
-            destroy(&cur);
-        }
-    }
+    leave_catch();
     let _ = (EH_NONCONTINUABLE, &rec);
     // 6. In der Elternfunktion hinter dem try/catch fortsetzen
     set_unwind_help(f, -2);
@@ -483,6 +530,7 @@ pub fn vcruntime_exports() -> super::ExportTable {
     vec![
         ("_CxxThrowException", _CxxThrowException as *const () as usize),
         ("__CxxFrameHandler3", __CxxFrameHandler3 as *const () as usize),
+        ("__CxxFrameHandler4", super::cxxeh4::__CxxFrameHandler4 as *const () as usize),
         ("__std_terminate", __std_terminate as *const () as usize),
     ]
 }

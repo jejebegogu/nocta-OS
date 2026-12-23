@@ -283,6 +283,17 @@ extern "win64" fn _set_invalid_parameter_handler(h: usize) -> usize {
 extern "win64" fn _get_invalid_parameter_handler() -> usize {
     INVALID_PARAM_HANDLER.load(Ordering::Relaxed)
 }
+pub(super) fn invalid_parameter() {
+    _invalid_parameter_noinfo()
+}
+/// (Versatz der Normalzeit in Sekunden, Sommerzeit vorhanden)
+pub(super) fn zone() -> (i32, i32) {
+    // SAFETY: eigene Zellen
+    unsafe {
+        _tzset();
+        (*__timezone(), *__daylight())
+    }
+}
 extern "win64" fn _invalid_parameter_noinfo() {
     let h = INVALID_PARAM_HANDLER.load(Ordering::Relaxed);
     if h != 0 {
@@ -466,7 +477,16 @@ thread_local! {
     static CURRENT_EXCEPTION_CONTEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 extern "win64" fn __current_exception() -> *mut usize {
-    CURRENT_EXCEPTION.with(|c| c.as_ptr())
+    // Zeiger auf die Zelle des Threads; ihr Inhalt folgt den laufenden catch-Blöcken
+    CURRENT_EXCEPTION.with(|c| {
+        let rec = super::cxxeh::current_record();
+        if rec != 0 {
+            c.set(rec);
+        } else if c.get() != 0 {
+            c.set(0);
+        }
+        c.as_ptr()
+    })
 }
 extern "win64" fn __current_exception_context() -> *mut usize {
     CURRENT_EXCEPTION_CONTEXT.with(|c| c.as_ptr())
@@ -490,6 +510,9 @@ pub fn exports() -> ExportTable {
     v.extend(super::crtmath::exports());
     v.extend(super::scanf::msvcrt_exports());
     v.extend(super::scanf::ucrt_exports());
+    v.extend(super::crtmisc::msvcrt_exports());
+    v.extend(super::crtextra::exports());
+    v.extend(super::crtfiles::exports());
     v.extend(t![
         _configure_narrow_argv,
         _configure_wide_argv,
@@ -536,7 +559,13 @@ pub fn exports() -> ExportTable {
         __stdio_common_vfwprintf,
         __stdio_common_vsprintf,
         __stdio_common_vsprintf_s,
+        __stdio_common_vswprintf,
+        __stdio_common_vswprintf_s,
+        __stdio_common_vsnprintf_s,
+        __stdio_common_vsnwprintf_s,
     ]);
+    v.push(("__stdio_common_vfprintf_s", __stdio_common_vfprintf as *const () as usize));
+    v.push(("__stdio_common_vfwprintf_s", __stdio_common_vfwprintf as *const () as usize));
     v
 }
 
@@ -547,12 +576,129 @@ pub fn vcruntime_exports() -> ExportTable {
     let mut v: ExportTable = super::msvcrt::exports()
         .into_iter()
         .filter(|(n, _)| {
-            matches!(*n, "memcpy" | "memmove" | "memset" | "memcmp" | "strchr" | "strrchr" | "strstr" | "__C_specific_handler")
+            matches!(
+                *n,
+                "wcschr"
+                    | "wcsrchr"
+                    | "wcsstr"
+                    | "_purecall"
+                    | "memcpy"
+                    | "memmove"
+                    | "memset"
+                    | "memcmp"
+                    | "strchr"
+                    | "strrchr"
+                    | "strstr"
+                    | "__C_specific_handler"
+            )
         })
         .collect();
     v.extend(t![__current_exception, __current_exception_context, __std_type_info_destroy_list, __vcrt_initialize]);
     v.extend(super::cxxeh::vcruntime_exports());
+    v.extend(super::vcrt::exports());
+    v.extend(super::crtmisc::msvcrt_exports().into_iter().filter(|(n, _)| matches!(*n, "memchr" | "longjmp")));
+    v.push(("__intrinsic_setjmp", super::crtmisc::_setjmp as *const () as usize));
     v
+}
+
+unsafe fn wide_fmt(options: u64, f: *const u16, va: *const u64) -> Vec<u16> {
+    let narrow = String::from_utf16_lossy(std::slice::from_raw_parts(f, super::wstr_len(f))).into_bytes();
+    String::from_utf8_lossy(&fmt(options, &narrow, va, true)).encode_utf16().collect()
+}
+unsafe extern "win64" fn __stdio_common_vswprintf(
+    options: u64,
+    buf: *mut u16,
+    count: usize,
+    f: *const u16,
+    _loc: usize,
+    va: *const u64,
+) -> i32 {
+    let out = wide_fmt(options, f, va);
+    if buf.is_null() {
+        return out.len() as i32;
+    }
+    if out.len() < count {
+        std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
+        *buf.add(out.len()) = 0;
+        return out.len() as i32;
+    }
+    if count > 0 {
+        let n = if options & (STANDARD_SNPRINTF_BEHAVIOR | LEGACY_VSPRINTF_NULL_TERMINATION) != 0 { count - 1 } else { count };
+        std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);
+        if n < count {
+            *buf.add(n) = 0;
+        }
+    }
+    if options & STANDARD_SNPRINTF_BEHAVIOR != 0 {
+        out.len() as i32
+    } else {
+        -1
+    }
+}
+/// `_snprintf_s`/`_snwprintf_s`: höchstens `max` Zeichen (_TRUNCATE = so viel wie passt); -1 bei
+/// Kürzung. Passt das Ergebnis trotz `max` nicht in den Puffer, ist es ein Parameterfehler.
+unsafe fn store_s<T: Copy + Default>(out: &[T], buf: *mut T, size: usize, max: usize) -> i32 {
+    if buf.is_null() || size == 0 {
+        if buf.is_null() && size == 0 && max == 0 {
+            return 0;
+        }
+        _invalid_parameter_noinfo();
+        return -1;
+    }
+    let fits = out.len() < size;
+    if out.len() > max || (!fits && max == usize::MAX) {
+        let n = max.min(size - 1);
+        if max != usize::MAX && max >= size {
+            *buf = T::default();
+            _invalid_parameter_noinfo();
+            return -1;
+        }
+        std::ptr::copy_nonoverlapping(out.as_ptr(), buf, n);
+        *buf.add(n) = T::default();
+        return -1;
+    }
+    if !fits {
+        *buf = T::default();
+        _invalid_parameter_noinfo();
+        return -1;
+    }
+    std::ptr::copy_nonoverlapping(out.as_ptr(), buf, out.len());
+    *buf.add(out.len()) = T::default();
+    out.len() as i32
+}
+unsafe extern "win64" fn __stdio_common_vsnprintf_s(
+    options: u64,
+    buf: *mut u8,
+    size: usize,
+    max: usize,
+    f: *const u8,
+    _loc: usize,
+    va: *const u64,
+) -> i32 {
+    store_s(&fmt(options, super::cstr_bytes(f), va, false), buf, size, max)
+}
+unsafe extern "win64" fn __stdio_common_vsnwprintf_s(
+    options: u64,
+    buf: *mut u16,
+    size: usize,
+    max: usize,
+    f: *const u16,
+    _loc: usize,
+    va: *const u64,
+) -> i32 {
+    store_s(&wide_fmt(options, f, va), buf, size, max)
+}
+unsafe extern "win64" fn __stdio_common_vswprintf_s(
+    options: u64,
+    buf: *mut u16,
+    size: usize,
+    f: *const u16,
+    _loc: usize,
+    va: *const u64,
+) -> i32 {
+    // Wie store_s, nur ist Überlänge hier immer ein Parameterfehler
+    let out = wide_fmt(options, f, va);
+    store_s(&out, buf, size, out.len())
 }
 
 /// Ist `dll` (normalisiert) ein Name der UCRT?

@@ -312,6 +312,21 @@ pub(crate) unsafe fn create_process(
     TRUE
 }
 
+/// Befehlszeile starten und auf das Ende warten (`system`); `None`, wenn nichts startet.
+pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
+    let mut pi = [0usize; 3];
+    // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), None, std::ptr::null(), pi.as_mut_ptr()) };
+    if ok == FALSE {
+        return None;
+    }
+    sync::wait(&[pi[0]], false, u32::MAX);
+    let code = sync::process_state(pi[0]).map_or(-1, |s| s.2 as i32);
+    handles::close(pi[0]);
+    handles::close(pi[1]);
+    Some(code)
+}
+
 /// Exitcodes aus TerminateProcess (das Kind stirbt per SIGKILL und kann ihn nicht selbst melden).
 static TERMINATED: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 fn terminated_code(pid: u32) -> Option<u32> {

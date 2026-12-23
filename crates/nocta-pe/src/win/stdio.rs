@@ -264,32 +264,104 @@ fn parse_mode(mode: &str) -> Option<(i32, bool)> {
     Some((flags, text))
 }
 
-fn open(name: &str, mode: &str) -> usize {
+pub(super) fn open(name: &str, mode: &str) -> usize {
+    let Some((fd, text)) = open_file(name, mode) else { return 0 };
+    new_stream(fd, text)
+}
+
+/// Öffnet die Datei: (Deskriptor, Textmodus); bei Fehlern errno
+fn open_file(name: &str, mode: &str) -> Option<(i32, bool)> {
     let Some((flags, text)) = parse_mode(mode) else {
         super::msvcrt::set_errno_pub(libc::EINVAL);
-        return 0;
+        return None;
     };
     let Ok(p) = paths::to_unix(name) else {
         super::msvcrt::set_errno_pub(libc::ENOENT);
-        return 0;
+        return None;
     };
     let Ok(c) = CString::new(p.as_os_str().as_bytes()) else {
         super::msvcrt::set_errno_pub(libc::EINVAL);
-        return 0;
+        return None;
     };
     let fd = unsafe { libc::open(c.as_ptr(), flags | libc::O_CLOEXEC, 0o666) };
     if fd < 0 {
         set_errno_last();
-        return 0;
+        return None;
     }
     if unsafe { libc::isatty(fd) } == 0 {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(fd, &mut st) } == 0 && st.st_mode & libc::S_IFMT == libc::S_IFDIR {
             unsafe { libc::close(fd) };
             super::msvcrt::set_errno_pub(libc::EACCES); // msvcrt meldet Verzeichnisse als EACCES
-            return 0;
+            return None;
         }
     }
+    Some((fd, text))
+}
+
+/// `_fdopen`: Strom auf einem vorhandenen Deskriptor
+pub(super) fn open_fd(fd: i32, mode: &str) -> usize {
+    let Some((_, text)) = parse_mode(mode) else {
+        super::msvcrt::set_errno_pub(libc::EINVAL);
+        return 0;
+    };
+    // SAFETY: prüft nur, ob der Deskriptor offen ist
+    if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+        super::msvcrt::set_errno_pub(libc::EBADF);
+        return 0;
+    }
+    new_stream(fd, text)
+}
+
+/// `freopen`: Der Strom behält FILE* und Deskriptornummer (so folgen auch Kindprozesse der
+/// Umleitung von stdout). Klappt das Öffnen nicht, ist der Strom geschlossen.
+pub(super) fn reopen(name: &str, mode: &str, f: usize) -> usize {
+    let Some(fd) = with(f, |s| {
+        s.flush_w();
+        s.fd
+    }) else {
+        super::msvcrt::set_errno_pub(libc::EBADF);
+        return 0;
+    };
+    let Some((new, text)) = open_file(name, mode) else { return 0 };
+    // SAFETY: beide Deskriptoren sind offen
+    unsafe {
+        libc::dup2(new, fd);
+        libc::close(new);
+    }
+    with(f, |s| *s = Stream::new(fd, text, true, s.owned));
+    f
+}
+
+pub(super) fn tell(f: usize) -> i64 {
+    with(f, |s| s.tell()).unwrap_or(-1)
+}
+pub(super) fn seek(f: usize, off: i64, whence: i32) -> i32 {
+    with(f, |s| s.seek(off, whence)).unwrap_or(-1)
+}
+/// `_setmode` auf dem Deskriptor eines offenen Stroms
+pub(super) fn set_text_mode(fd: i32, text: bool) {
+    if let Some(m) = STREAMS.lock().unwrap().as_mut() {
+        m.values_mut().filter(|s| s.fd == fd && s.owned).for_each(|s| s.text = text);
+    }
+}
+/// `_lock_file`/`_unlock_file`: rekursive Sperre des Stroms. Die Standardströme haben keine
+/// CRITICAL_SECTION hinter ihrem FILE und benutzen je eine eigene.
+pub(super) unsafe fn lock(f: usize, on: bool) {
+    static STD: std::sync::OnceLock<[usize; 3]> = std::sync::OnceLock::new();
+    let m = match super::msvcrt::std_fd(f) {
+        Some(i) => STD.get_or_init(|| std::array::from_fn(|_| super::kernel32::new_recursive_mutex() as usize))[i.clamp(0, 2) as usize],
+        None if STREAMS.lock().unwrap().as_ref().is_some_and(|s| s.contains_key(&f)) => *(f as *const usize).add(6),
+        None => return,
+    } as *mut libc::pthread_mutex_t;
+    if on {
+        libc::pthread_mutex_lock(m);
+    } else {
+        libc::pthread_mutex_unlock(m);
+    }
+}
+
+fn new_stream(fd: i32, text: bool) -> usize {
     // FILE (48 Bytes) + CRITICAL_SECTION (40 Bytes), erstes Feld der Sektion = rekursiver Mutex
     let block = Box::into_raw(Box::new(FileX([0; FILEX_WORDS]))) as usize;
     // SAFETY: frisch angelegter, ausreichend großer Block; Wort 6 = Beginn der CRITICAL_SECTION.
@@ -519,6 +591,13 @@ unsafe extern "win64" fn rename(from: *const u8, to: *const u8) -> i32 {
         super::msvcrt::set_errno_pub(libc::ENOENT);
         return -1;
     };
+    rename_path(Some(a), Some(b))
+}
+pub(super) unsafe fn rename_path(from: Option<CString>, to: Option<CString>) -> i32 {
+    let (Some(a), Some(b)) = (from, to) else {
+        super::msvcrt::set_errno_pub(libc::ENOENT);
+        return -1;
+    };
     // msvcrt-rename überschreibt nie (EACCES, wie unter Windows)
     if libc::access(b.as_ptr(), libc::F_OK) == 0 {
         super::msvcrt::set_errno_pub(libc::EACCES);
@@ -540,6 +619,19 @@ pub fn exports() -> ExportTable {
         fflush, setvbuf, _fileno, remove, rename,
     ];
     v.push(("getc", fgetc as *const () as usize));
+    for (n, f) in [
+        ("_fgetc_nolock", "fgetc"),
+        ("_getc_nolock", "fgetc"),
+        ("_fread_nolock", "fread"),
+        ("_fclose_nolock", "fclose"),
+        ("_fflush_nolock", "fflush"),
+        ("_ungetc_nolock", "ungetc"),
+        ("_ftelli64_nolock", "_ftelli64"),
+        ("_fseeki64_nolock", "_fseeki64"),
+    ] {
+        let a = v.iter().find(|e| e.0 == f).unwrap().1;
+        v.push((n, a));
+    }
     v.push(("_unlink", remove as *const () as usize));
     v.push(("fileno", _fileno as *const () as usize));
     v

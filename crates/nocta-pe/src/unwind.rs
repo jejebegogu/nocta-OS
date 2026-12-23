@@ -120,6 +120,24 @@ pub fn lookup(pc: u64) -> Option<(*const RuntimeFunction, usize)> {
     None
 }
 
+/// Beginn (RVA) des Funktionsstücks `entry` und der Primärfunktion, zu der es über verkettete
+/// UNWIND_INFO-Einträge gehört.
+///
+/// # Safety
+/// `entry` muss ein gültiger `.pdata`-Eintrag des Images bei `base` sein.
+pub unsafe fn function_starts(base: usize, entry: *const RuntimeFunction) -> (u32, u32) {
+    let mut e = entry.read_unaligned();
+    let chunk = e.begin;
+    loop {
+        let info = base + e.unwind as usize;
+        if rd8(info) >> 3 & UNW_FLAG_CHAININFO == 0 {
+            return (chunk, e.begin);
+        }
+        let count = rd8(info + 2) as usize;
+        e = ((info + 4 + 2 * ((count + 1) & !1)) as *const RuntimeFunction).read_unaligned();
+    }
+}
+
 // ---- UNWIND_INFO ---------------------------------------------------------------------------
 
 pub const UNW_FLAG_EHANDLER: u8 = 1;
