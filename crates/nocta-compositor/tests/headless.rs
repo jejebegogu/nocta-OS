@@ -469,11 +469,13 @@ fn maximize_button_toggles_maximized() {
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
     let tb = nocta_design::tokens().window.titlebar_height as i32;
-    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (800, 600 - tb));
-    win.draw(&conn, &mut q, &mut st, 800, 600 - tb);
+    // Maximiert bleibt ein gleichmäßiger Rand (spacing.sm), das Fenster bleibt rund
+    let g = nocta_design::tokens().spacing("sm") as i32;
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (800 - 2 * g, 600 - tb - 2 * g));
+    win.draw(&conn, &mut q, &mut st, 800 - 2 * g, 600 - tb - 2 * g);
     let m = window_by_title(&c, "Max");
     assert_eq!(m["maximized"], true);
-    assert_eq!(xy(&m), (0, tb as i64));
+    assert_eq!(xy(&m), (g as i64, (tb + g) as i64));
     // Nochmal klicken: Wiederherstellen auf Ursprungsgröße
     let (bx, by) = button_pos(&m, 1);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));

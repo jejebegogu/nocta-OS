@@ -235,7 +235,7 @@ where
         let raw = raw.get_or_insert_with(crop);
         // Weichzeichnen mit Rand, damit die gewölbte Kante Hintergrund von außerhalb brechen kann
         let r = chrome::window_radius(maximized);
-        let m = if maximized { 0 } else { t.window.refraction.ceil() as i32 + 1 };
+        let m = t.window.refraction.ceil() as i32 + 1;
         let kf = k as f32;
         let padded = crate::glass::frost(
             scene,
@@ -248,7 +248,7 @@ where
         );
         let lens = crate::glass::Lens {
             radius: r * kf,
-            bevel: if maximized { 0.0 } else { t.window.bevel as f32 * kf },
+            bevel: t.window.bevel as f32 * kf,
             refraction: t.window.refraction * kf,
             light: if active { 56.0 } else { 34.0 },
         };

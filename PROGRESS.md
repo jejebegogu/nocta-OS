@@ -20,6 +20,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Runde Ecken überall: Maximierte Fenster liegen jetzt mit demselben Rand (spacing.sm) wie eingerastete
+  im nutzbaren Bereich, behalten Radius, Glaskante und Schatten. Fensterradius `radius.lg` 14 → 18
+  (auch QML-Theme, Einrast-Vorschau). Nachweis headless: Super+Hoch und Super+Links, Ecken bündig mit
+  der Leiste; Test maximize_button_toggles_maximized prüft Rand und Größe.
 - Dock-Rechtsklick-Menü: Titel mit App-Namen, „Neues Fenster“ (laufende Apps), „Im Dock behalten“ bzw.
   „Aus dem Dock entfernen“ (schreibt `~/.config/nocta/dock`), „Beenden“/„Alle Fenster schließen“ über
   neues IPC `close_app` (höfliches Schließen aller Fenster der App, auch minimierte). Klick daneben

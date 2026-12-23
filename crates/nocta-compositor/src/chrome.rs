@@ -383,12 +383,10 @@ fn radial(cx: f32, cy: f32, r: f32, inner: Color) -> Paint<'static> {
 }
 
 /// Fensterradius (0 bei maximierten Fenstern).
-pub fn window_radius(maximized: bool) -> f32 {
-    if maximized {
-        0.0
-    } else {
-        tokens().radius("lg") as f32
-    }
+/// Fensterradius. Maximierte und eingerastete Fenster bleiben rund: Sie liegen mit einem
+/// gleichmäßigen Abstand (spacing.sm) im nutzbaren Bereich, wie Leiste und Dock frei schwebend.
+pub fn window_radius(_maximized: bool) -> f32 {
+    tokens().radius("lg") as f32
 }
 
 /// ARGB8888-Puffer (deckend) als Pixmap übernehmen.
@@ -746,9 +744,7 @@ pub fn frame(key: &FrameKey) -> Frame {
         &["window-inactive-far", "window-inactive", "window-contact"]
     };
     let (w, h) = (key.width.max(1), key.height.max(1));
-    let pad = if key.maximized {
-        1
-    } else {
+    let pad = {
         names
             .iter()
             .map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs() + t.shadows[*n].0.spread.max(0.0)).ceil() as i32)
@@ -761,7 +757,7 @@ pub fn frame(key: &FrameKey) -> Frame {
     let (pw, ph) = ((w + 2 * pad) * k, (h + 2 * pad) * k);
     let r = window_radius(key.maximized);
     let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Rahmen > 0");
-    if !key.maximized {
+    {
         for n in names {
             let (s, c) = &t.shadows[*n];
             shadow_layer(&mut pm, pad * k, w, h, r, s, *c, kf);
@@ -883,8 +879,8 @@ mod tests {
     }
 
     #[test]
-    fn maximized_titlebar_is_square() {
-        assert_eq!(px(&titlebar(&key(300, "", false, true), None), 300, 0, 0)[3], 255);
+    fn maximized_titlebar_keeps_round_corners() {
+        assert_eq!(px(&titlebar(&key(300, "", false, true), None), 300, 0, 0)[3], 0);
     }
 
     #[test]

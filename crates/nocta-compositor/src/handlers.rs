@@ -345,9 +345,15 @@ impl Nocta {
             return;
         };
         // Nutzbarer Bereich (ohne Leiste), sonst läge die Titelleiste unter der Leiste
-        let Some(out) = self.usable_area(&output).or_else(|| self.space.output_geometry(&output)) else {
+        let Some(area) = self.usable_area(&output).or_else(|| self.space.output_geometry(&output)) else {
             return;
         };
+        // Gleicher Rand wie eingerastete Fenster: rund und frei schwebend, nicht randlos
+        let g = nocta_design::tokens().spacing("sm") as i32;
+        let out = Rectangle::<i32, smithay::utils::Logical>::new(
+            (area.loc.x + g, area.loc.y + g).into(),
+            (area.size.w - 2 * g, area.size.h - 2 * g).into(),
+        );
         let data = WindowData::get(window);
         let tb = decorations::titlebar_height();
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
