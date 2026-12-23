@@ -127,3 +127,10 @@ mpv
 featherpad
 lxqt-archiver
 galculator
+# Drucken (D-052): CUPS mit treiberlosem IPP (Netzwerk und USB), Druckersuche, Oberfläche
+cups
+cups-browsed
+ipp-usb
+avahi-daemon
+system-config-printer
+printer-driver-gutenprint

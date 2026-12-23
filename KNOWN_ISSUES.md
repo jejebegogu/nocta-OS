@@ -584,3 +584,8 @@ Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-
 durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Gegen echtes
 NetworkManager mit echtem WLAN ungeprüft (die Test-VM hat kein WLAN). Fehlt: versteckte Netze,
 WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
+
+## KI-PRINT-001 · Drucken: erster Umfang (2026-12-23)
+Nur geprüft, dass der Druckdienst in der VM läuft und die Verwaltung startet; mit einem echten
+Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Nocta aus. Scannen
+(sane-airscan) fehlt noch.

@@ -259,6 +259,29 @@ Window {
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
 
+                // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
+                NGroup {
+                    title: "Drucker"
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Drucker"
+                        subtitle: ctl.installed("system-config-printer")
+                            ? "Netzwerk- und USB-Drucker werden meist automatisch erkannt. Hier lassen sie sich hinzufügen und verwalten."
+                            : "Druckerverwaltung (system-config-printer) ist nicht installiert."
+                        divider: false
+                        Rectangle {
+                            implicitWidth: pt.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 30; radius: Theme.radiusMd
+                            enabled: ctl.installed("system-config-printer")
+                            opacity: enabled ? 1 : 0.45
+                            color: pm.pressed ? Theme.colorStatePressed : pm.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+                            border.width: 1; border.color: Theme.colorEdgeLightSoft
+                            Text { id: pt; anchors.centerIn: parent; text: "Drucker verwalten"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; enabled: parent.enabled; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("system-config-printer") }
+                        }
+                    }
+                }
+
                 // Zeiger finden (Compositor, pointer_fx)
                 NGroup {
                     title: "Mauszeiger"

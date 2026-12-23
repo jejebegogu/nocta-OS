@@ -632,3 +632,12 @@ nicht.“). Einstellungen → Netzwerk zeigt Kabel, WLAN-Schalter und die Netzli
 Signalbalken, Verbinden/Trennen/Vergessen und aufklappendem Passwortfeld; die Qt-App ruft
 `nocta-ctl wifi …` im Hintergrund auf, damit die Oberfläche beim Verbinden nicht hängt.
 **Folgen:** Lücken in KI-NET-001.
+
+## D-052 · 2026-12-23 · angenommen · Drucken
+**Kontext:** Drucken gehört zu jedem Alltagssystem; Nocta hatte kein Drucksystem.
+**Entscheidung:** CUPS mit treiberlosem Drucken (IPP Everywhere/AirPrint): cups-browsed und
+avahi finden Netzwerkdrucker, ipp-usb macht USB-Drucker mit IPP-über-USB nutzbar, Gutenprint
+deckt ältere Geräte ab. Verwalten über system-config-printer, erreichbar unter Einstellungen →
+Eingabe & Geräte → Drucker. Der Benutzer ist in `lpadmin` (Image und Installer). Boot-Test
+`print=ok`: Druckdienst läuft, Gruppe stimmt, Verwaltung installiert.
+**Folgen:** Kein echter Drucker getestet; Scannen fehlt (KI-PRINT-001).

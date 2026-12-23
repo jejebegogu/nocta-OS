@@ -684,7 +684,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     // Entwicklungsbenutzer des Images (KI-IMG-001) gehört nicht ins installierte System
     // (heißt der neue Benutzer ebenfalls nocta, wird er unten frisch angelegt)
     let _ = r.chroot(&["userdel", "nocta"], None);
-    r.chroot(&["useradd", "-m", "-s", "/usr/bin/fish", "-G", "sudo,video,input,render", "-c", &plan.fullname, &plan.user], None)?;
+    r.chroot(&["useradd", "-m", "-s", "/usr/bin/fish", "-G", "sudo,video,input,render,lpadmin", "-c", &plan.fullname, &plan.user], None)?;
     r.chroot(&["chpasswd"], Some(&format!("{}:{}\n", plan.user, plan.password)))?;
     // Boot-Test-Dienst des Entwicklungsimages abschalten
     let _ = r.chroot(&["systemctl", "disable", "nocta-boot-check.service"], None);

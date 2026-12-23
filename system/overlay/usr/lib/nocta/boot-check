@@ -522,6 +522,10 @@ drm_check() {
     done
     log "NOCTA-DRM-LOG: openwith:$ow_log"
     [ "$ow_ok" = 1 ] && msg="$msg openwith=ok"
+    # Drucken (D-052): CUPS läuft, Druckersuche aktiv, Benutzer darf Drucker einrichten
+    pr_sched=$(timeout 20 lpstat -r 2>&1)
+    log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
+    echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

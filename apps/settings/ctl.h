@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QVariantMap>
 
 class Ctl : public QObject {
@@ -61,6 +62,9 @@ public:
         p->write((input + "\n").toUtf8());
         p->closeWriteChannel();
     }
+    // Programm unabhängig starten (z. B. die Druckerverwaltung); false, wenn es fehlt
+    Q_INVOKABLE bool launch(const QString &program) { return QProcess::startDetached(program, {}); }
+    Q_INVOKABLE bool installed(const QString &program) { return !QStandardPaths::findExecutable(program).isEmpty(); }
 signals:
     void stateChanged();
     void done(const QString &tag, const QVariantMap &result);
