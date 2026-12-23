@@ -23,6 +23,17 @@ if compgen -G "$SRC/deb/*.deb" >/dev/null; then
     rm -f "$R"/tmp/nocta-desktop_*.deb
 fi
 
+# 32-Bit-Grafik für Steam und ältere Spiele (D-041): i386 als Fremdarchitektur, Mesa (OpenGL und
+# Vulkan) in 64 und 32 Bit. Steam selbst kommt erst auf Wunsch (nocta-steam-install, Lizenz).
+chroot "$R" dpkg --add-architecture i386
+chroot "$R" apt-get update -qq
+chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    libvulkan1 mesa-vulkan-drivers libgl1:i386 libgl1-mesa-dri:i386 libglx-mesa0:i386 libegl1:i386 \
+    libvulkan1:i386 mesa-vulkan-drivers:i386 >/dev/null
+chroot "$R" dpkg-query -W -f='32 Bit: ${Package}:${Architecture} ${Version}\n' \
+    libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386
+chroot "$R" apt-get clean
+
 # NVIDIA-Treiber für RTX 20 bis 50 (D-037): Debian 13 hat nur 550, die RTX 50 braucht 570+ mit
 # offenen Kernelmodulen. Quelle ist NVIDIAs signierte Paketquelle für debian13 (cuda-keyring);
 # das Modul wird per DKMS für den Abbild-Kernel gebaut und muss danach da sein, sonst bricht der
@@ -38,6 +49,9 @@ if [[ -f "$SRC/nvidia" ]]; then
     chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         linux-headers-amd64 "linux-headers-$KV" dkms >/dev/null
     chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-open >/dev/null
+    # 32-Bit-Bibliotheken desselben Treibers (Steam, 32-Bit-Spiele; NVIDIA-Doku „Optional Components“)
+    chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-driver-libs:i386 >/dev/null
+    chroot "$R" dpkg-query -W -f='NVIDIA 32 Bit: ${Package}:${Architecture} ${Version}\n' nvidia-driver-libs:i386
     chroot "$R" dkms autoinstall -k "$KV" >/dev/null 2>&1 || true
     chroot "$R" dpkg-query -W -f='NVIDIA: ${Package} ${Version}\n' nvidia-open nvidia-kernel-open-dkms nvidia-driver 2>/dev/null || true
     chroot "$R" dkms status

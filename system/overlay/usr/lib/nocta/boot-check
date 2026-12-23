@@ -307,6 +307,65 @@ greeter_check() {
 }
 greeter_check
 
+# X11-Programme über Xwayland (D-040) und 32-Bit-Grafik (D-041). Läuft im DRM-Test-Compositor.
+# Steam nur auf Anforderung des CI-Laufs (QEMU fw_cfg opt/nocta/steam): braucht Netz, lädt rund
+# 500 MB von Valve und nimmt Valves Lizenz an. Das geschieht nur in dieser Wegwerf-VM; auf echten
+# Rechnern bestätigt der Benutzer die Lizenz selbst (nocta-steam-install).
+x11_check() {
+    v=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"version"}' 2>/dev/null)
+    xd=$(echo "$v" | sed -n 's/.*"xdisplay":\([0-9]*\).*/\1/p')
+    log "NOCTA-DRM-LOG: xwayland: $v"
+    if [ -n "$xd" ]; then
+        DISPLAY=":$xd" xmessage -name nocta-x11-test "Hallo aus X11" >/run/nocta-xmessage.log 2>&1 &
+        xm_pid=$!
+        i=0
+        while [ $i -lt 20 ]; do
+            sleep 1; i=$((i + 1))
+            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -q '"x11":true' && break
+        done
+        xw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+        echo "$xw" | grep -q '"x11":true' && msg="$msg x11=ok" || log "NOCTA-DRM-LOG: x11: windows=$xw $(head -c 300 /run/nocta-xmessage.log)"
+        kill "$xm_pid" 2>/dev/null
+    fi
+    if dpkg --print-foreign-architectures | grep -qx i386 \
+        && dpkg-query -W -f='${Status}' libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386 2>/dev/null | grep -q 'installed.*installed'; then
+        msg="$msg multiarch=ok"
+    else
+        log "NOCTA-DRM-LOG: multiarch: $(dpkg --print-foreign-architectures | tr '\n' ' ')"
+    fi
+    modprobe qemu_fw_cfg 2>/dev/null
+    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && steam_check
+}
+
+steam_check() {
+    log "NOCTA-DRM-LOG: steam: Installation startet"
+    echo 'steam steam/question select I AGREE' | debconf-set-selections
+    echo 'steam steam/license note ' | debconf-set-selections
+    timeout 300 apt-get update -q >/run/nocta-steam-apt.log 2>&1
+    DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q steam-installer >>/run/nocta-steam-apt.log 2>&1
+    log "NOCTA-DRM-LOG: steam: apt rc=$? $(tail -n 3 /run/nocta-steam-apt.log | tr '\n' '|')"
+    command -v steam >/dev/null 2>&1 || [ -x /usr/games/steam ] || return
+    # Als normaler Benutzer (Steam als root ist nicht vorgesehen); X-Socket ist für alle offen
+    runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
+    st_pid=$!
+    i=0
+    while [ $i -lt 40 ]; do
+        sleep 15; i=$((i + 1))
+        sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+        # Schlüssel kommen alphabetisch: … "title":"…","width":…,"x":…,"x11":true
+        titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+        log "NOCTA-DRM-LOG: steam: nach $((i * 15)) s: ${titles:-kein X11-Fenster}"
+        # Anmeldefenster erreicht: weiter kommt man ohne Konto nicht
+        echo "$titles" | grep -qi 'sign in\|anmelden\|login' && { msg="$msg steamlogin=ok"; break; }
+        kill -0 "$st_pid" 2>/dev/null || { log "NOCTA-DRM-LOG: steam: beendet"; break; }
+    done
+    tail -n 15 /run/nocta-steam.log | sed 's/^/NOCTA-DRM-LOG: steam: /' > /dev/ttyS0 2>/dev/null
+    [ -n "$titles" ] && msg="$msg steamwin=ok"
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-steam.png"}' | grep -q '"ok":true' \
+        && send_shot 10 /run/nocta-steam.png && msg="$msg steamshot=ok"
+    pkill -u nocta -f steam 2>/dev/null
+}
+
 # Compositor direkt auf der (virtuellen) Grafikkarte: DRM/KMS, Seitenwechsel, echter Client.
 drm_check() {
     [ -e /dev/dri/card0 ] || { log "NOCTA-DRM-LOG: keine GPU (/dev/dri/card0 fehlt)"; return; }
@@ -411,6 +470,7 @@ drm_check() {
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
+    x11_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

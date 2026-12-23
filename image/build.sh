@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 SUITE="${NOCTA_SUITE:-trixie}"
 # NVIDIA-Treiber (D-037): Standard an; NOCTA_NVIDIA=0 baut ohne (kleiner, schneller, offline)
 NVIDIA="${NOCTA_NVIDIA:-1}"
-if [[ "$NVIDIA" == 1 ]]; then SIZE_MB="${NOCTA_SIZE_MB:-7168}"; else SIZE_MB="${NOCTA_SIZE_MB:-4096}"; fi
+if [[ "$NVIDIA" == 1 ]]; then SIZE_MB="${NOCTA_SIZE_MB:-8704}"; else SIZE_MB="${NOCTA_SIZE_MB:-5120}"; fi
 ESP_MB=256
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT_DIR" log -1 --format=%ct 2>/dev/null || date +%s)}"
 

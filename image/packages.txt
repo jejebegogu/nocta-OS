@@ -75,6 +75,7 @@ libnotify-bin
 # Shell und Terminal (D-013)
 fish
 foot
+x11-utils
 fonts-inter
 fonts-jetbrains-mono
 # Schriften für Webseiten und alle Schriftsysteme (/etc/fonts/local.conf, D-039)

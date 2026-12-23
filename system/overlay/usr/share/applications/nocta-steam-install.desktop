@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Steam installieren
+Name[en]=Install Steam
+Comment=Steam aus der Debian-Paketquelle installieren
+Exec=foot --title "Steam installieren" /usr/bin/nocta-steam-install
+Icon=steam
+Terminal=false
+Categories=Game;
+Keywords=steam;spiele;games;

@@ -510,3 +510,9 @@ Protokolle für X11-Spiele, das ist aber nur über den Protokollweg abgedeckt, n
 X11-Spiel geprüft. Fokuswechsel per Tastatur gibt den Zeiger frei. Offen: Einsperr-Regionen werden
 nur an der Zielposition geprüft (kein Gleiten entlang des Rands wie bei KWin), in der VM mit
 Tablet-Zeiger (absolute Position) gibt es keine relative Bewegung.
+
+## KI-STEAM-001 · Steam: Installationsweg da, Lauf nur in der VM geprüft (2026-12-23)
+„Steam installieren“ ruft `nocta-steam-install` (apt, Lizenz bestätigt der Benutzer). Die
+32-Bit-Treiber kommen mit dem Abbild. Ob Steam startet, prüft nur der optionale CI-Lauf mit
+`steam=true` in QEMU (virtio-gpu, Software-Rendering, 2 GB RAM) bis zum Anmeldefenster. Auf der
+RTX 5070 Ti ungeprüft. Spiele selbst sind nirgends geprüft.

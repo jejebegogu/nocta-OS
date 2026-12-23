@@ -1,0 +1,35 @@
+#!/bin/sh
+# Steam installieren (D-041): Debians Paket steam-installer aus „contrib“. Läuft in einem
+# Terminalfenster, damit der Benutzer sein Passwort eingibt und Valves Lizenz selbst bestätigt;
+# Nocta nimmt keine Lizenz stellvertretend an. Die 32-Bit-Grafiktreiber (i386) bringt das Abbild mit.
+set -u
+if command -v steam >/dev/null 2>&1; then
+    echo "Steam ist schon installiert und startet jetzt."
+    exec steam
+fi
+echo "Steam wird aus der Debian-Paketquelle (contrib) installiert."
+echo "Gleich fragt sudo nach deinem Passwort, danach zeigt Debian Valves Lizenz zum Bestätigen."
+echo
+ok=1
+if ! dpkg --print-foreign-architectures | grep -qx i386; then
+    sudo dpkg --add-architecture i386 || ok=0
+fi
+[ "$ok" = 1 ] && { sudo apt-get update || ok=0; }
+[ "$ok" = 1 ] && { sudo apt-get install steam-installer || ok=0; }
+echo
+if [ "$ok" = 1 ] && command -v steam >/dev/null 2>&1; then
+    # Den Eintrag „Steam installieren“ für diesen Benutzer ausblenden (XDG: Hidden im eigenen
+    # Anwendungsordner überdeckt den Systemeintrag); ab jetzt gibt es den Steam-Eintrag des Pakets.
+    dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=Steam installieren\nHidden=true\n' \
+        > "$dir/nocta-steam-install.desktop"
+    echo "Fertig. Steam lädt beim ersten Start noch sein eigenes Programm herunter (etwa 500 MB)."
+    printf "Jetzt starten? [J/n] "
+    read -r a
+    case "$a" in n|N|nein) exit 0 ;; esac
+    exec steam
+else
+    echo "Steam wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter."
+    read -r _
+    exit 1
+fi

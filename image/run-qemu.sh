@@ -30,11 +30,15 @@ if [[ "$MODE" == "--test" ]]; then
     image/make-dual-disk.sh "$DUAL" "$DPARTS"
     image/make-dual-disk.sh --free "$FREE" "$FPARTS"
     image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
-    # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung
-    truncate -s 160M "$XFER"
+    # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung,
+    # 10 Steam (nur mit NOCTA_STEAM_TEST=1)
+    truncate -s 176M "$XFER"
     truncate -s 20G "$TARGET"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
-    timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
+    # Steam-Probe (D-041) nur auf Wunsch: Netz, Download von Valve, Lizenz in der Wegwerf-VM
+    STEAM=()
+    [[ "${NOCTA_STEAM_TEST:-0}" == 1 ]] && { STEAM=(-fw_cfg name=opt/nocta/steam,string=1); : "${NOCTA_BOOT_TIMEOUT:=3600}"; }
+    timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" "${STEAM[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
         -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual \
@@ -50,7 +54,7 @@ if [[ "$MODE" == "--test" ]]; then
             # Bildschirmfotos von der Transferplatte holen (Platz n bei n*16 MiB), Prüfsummen vergleichen
             SHOT_DIR="${NOCTA_SHOT_DIR:-build}"
             slot=0
-            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot live-result:- live-screenshot:liveshot; do
+            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot live-result:- live-screenshot:liveshot steam-screenshot:steamshot; do
                 name=${spec%%:*} flag=${spec##*:}
                 magic="" size="" sum=""
                 read -r magic size sum < <(dd if="$XFER" bs=1M skip=$((slot * 16)) count=1 status=none | head -c 512 | tr -d '\0' | head -n1) || true
@@ -120,7 +124,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

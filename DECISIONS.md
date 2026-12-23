@@ -475,3 +475,21 @@ Kompatibilitätsschicht. Die Regel „kein Wine/Proton“ betrifft Noctas eigene
 Funktionsumfang); X11 gar nicht unterstützen (verworfen: kein Steam).
 **Folgen:** `wlr-data-control` erlaubt jeder Wayland-App, die Zwischenablage zu lesen (wie bei
 sway/KDE üblich). Lücken siehe KI-X11-001.
+
+## D-041 · 2026-12-23 · angenommen · 32-Bit-Grafik im Abbild, Steam auf Wunsch aus Debian
+**Kontext:** Steam und viele Spiele brauchen 32-Bit-Bibliotheken für OpenGL und Vulkan, auf der
+RTX 5070 Ti des Auftraggebers zusätzlich NVIDIAs 32-Bit-Treiberteile.
+**Entscheidung:** Das Abbild aktiviert i386 als Fremdarchitektur und bringt Mesa (OpenGL, Vulkan)
+in 64 und 32 Bit mit, mit NVIDIA zusätzlich `nvidia-driver-libs:i386` aus derselben NVIDIA-Quelle
+(NVIDIA-Doku „Optional Components“, Debian 12/13). Steam selbst ist nicht im Abbild: der Eintrag
+„Steam installieren“ (`nocta-steam-install`) installiert Debians `steam-installer` (contrib) in
+einem Terminal, wo der Benutzer sein Passwort eingibt und Valves Lizenz selbst bestätigt. Danach
+blendet er sich für diesen Benutzer aus. Der CI-Lauf kann Steam auf Wunsch (`steam=true`) in der
+Wegwerf-VM installieren und starten und protokolliert, wie weit es kommt; nur dort wird die
+Lizenz automatisch angenommen.
+**Alternativen:** Steam vorinstallieren (verworfen: Lizenz würde ohne den Benutzer angenommen,
++500 MB); Flatpak-Steam (verworfen vorerst: zweite Paketwelt neben APT, NVIDIA-Treiber müssen
+dort als Flatpak-Erweiterung passend zur Version vorliegen).
+**Abgrenzung:** Steam Play/Proton (Windows-Spiele in Steam) ist eine Einstellung in Steam, keine
+Nocta-Funktion; ob das zur Regel „kein Wine/Proton“ passt, entscheidet der Auftraggeber.
+**Folgen:** Abbild wächst (Standardgröße 8704 MB mit NVIDIA, 5120 MB ohne).
