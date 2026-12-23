@@ -11,7 +11,8 @@
 # Windows liegt auf 5 (statt der Wiederherstellung). Der Installer muss die Windows-ESP nehmen
 # und 1 bitgenau unverändert lassen.
 # Braucht sfdisk, mkfs.vfat, mtools, mkntfs (ntfs-3g), mkfs.ext4; kein root.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "make-dual-disk.sh: Abbruch in Zeile $LINENO: $BASH_COMMAND" >&2' ERR
 VERIFY="" FREE="" TWO=""
 while [[ "${1:-}" == --* ]]; do
     case "$1" in --verify) VERIFY=1 ;; --free) FREE=1 ;; --two-esp) TWO=1 ;; esac
