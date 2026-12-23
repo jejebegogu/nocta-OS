@@ -578,3 +578,9 @@ Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
 qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Eine Seite
 „Standard-Apps“ in den Einstellungen fehlt noch; ändern geht nur über `~/.config/mimeapps.list`
 oder „Öffnen mit“ in Programmen, die das anbieten.
+
+## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
+Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
+durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Gegen echtes
+NetworkManager mit echtem WLAN ungeprüft (die Test-VM hat kein WLAN). Fehlt: versteckte Netze,
+WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.

@@ -42,8 +42,28 @@ public:
             return {{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}};
         return doc.toVariant().toMap();
     }
+    // Wie run, aber im Hintergrund (für Langsames wie WLAN-Verbinden); `input` geht auf stdin
+    // (z. B. ein Passwort, das nicht in der Prozessliste stehen soll). Ergebnis über done(tag, …).
+    Q_INVOKABLE void runAsync(const QString &tag, const QStringList &args, const QString &input = QString()) {
+        auto *p = new QProcess(this);
+        connect(p, &QProcess::finished, this, [this, p, tag](int, QProcess::ExitStatus) {
+            const auto doc = QJsonDocument::fromJson(p->readAllStandardOutput());
+            emit done(tag, doc.isObject() ? doc.toVariant().toMap()
+                                          : QVariantMap{{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}});
+            p->deleteLater();
+        });
+        connect(p, &QProcess::errorOccurred, this, [this, p, tag](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart) return;
+            emit done(tag, {{"ok", false}, {"error", QStringLiteral("nocta-ctl nicht gefunden")}});
+            p->deleteLater();
+        });
+        p->start(program(), args);
+        p->write((input + "\n").toUtf8());
+        p->closeWriteChannel();
+    }
 signals:
     void stateChanged();
+    void done(const QString &tag, const QVariantMap &result);
 
 private:
     static QString program() {

@@ -1,6 +1,9 @@
 //! nocta-ctl: Systemzustand lesen und setzen – gemeinsames Backend für Kontrollzentrum und
 //! Einstellungen (die Qt-App ruft es auf, damit es nur eine Umsetzung gibt).
 //!
+//! nocta-ctl wifi [rescan]               → WLAN-Netze, Zustand, Kabel (JSON)
+//! nocta-ctl wifi connect SSID           → verbinden; Passwort (falls nötig) als erste Zeile auf stdin
+//! nocta-ctl wifi disconnect | forget SSID
 //! nocta-ctl audio                      → Ausgabe-/Eingabegeräte und App-Ströme mit Lautstärke (JSON)
 //! nocta-ctl set node_volume ID 0.0–1.5 | node_mute ID on|off|toggle | default ID (Mixer, Geräte)
 //! nocta-ctl media volume-up|volume-down|mute|mic-mute|play-pause|next|previous|brightness-up|
@@ -173,6 +176,7 @@ fn main() {
         }
         ["set", "default", id] => id.parse().is_ok_and(audio::set_default),
         ["media", key] => media(key),
+        ["wifi", rest @ ..] => wifi(rest),
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
@@ -264,6 +268,37 @@ fn media(key: &str) -> bool {
                 "next" => nocta_shell::mpris::skip(&c, &name, "Next"),
                 _ => nocta_shell::mpris::skip(&c, &name, "Previous"),
             }
+        }
+        _ => false,
+    }
+}
+
+/// WLAN-Befehle; Antworten als JSON auf stdout
+fn wifi(args: &[&str]) -> bool {
+    use nocta_shell::network;
+    match args {
+        [] | ["rescan"] => {
+            println!("{}", network::state_json(args == ["rescan"]));
+            true
+        }
+        ["connect", ssid] => {
+            // Passwort aus der Standardeingabe (leer = offenes oder gespeichertes Netz)
+            let mut pw = String::new();
+            let _ = std::io::stdin().read_line(&mut pw);
+            let pw = pw.trim_end_matches(['\r', '\n']);
+            let (ok, message) = network::connect(ssid, (!pw.is_empty()).then_some(pw));
+            println!("{}", json!({"ok": ok, "message": message}));
+            ok
+        }
+        ["disconnect"] => {
+            let ok = network::disconnect();
+            println!("{}", json!({"ok": ok}));
+            ok
+        }
+        ["forget", ssid] => {
+            let ok = network::forget(ssid);
+            println!("{}", json!({"ok": ok}));
+            ok
         }
         _ => false,
     }

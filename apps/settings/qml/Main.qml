@@ -175,15 +175,11 @@ Window {
                     color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
 
-                // WLAN
-                NGroup {
+                // Netzwerk: Kabel, WLAN-Netze mit Passwort (Network.qml)
+                Network {
                     visible: win.page === 0
-                    NRow {
-                        title: "WLAN"
-                        subtitle: !win.st.wifi ? "NetworkManager (nmcli) nicht gefunden" : (win.st.wifi.enabled ? (win.st.wifi.ssid ? "Verbunden mit " + win.st.wifi.ssid : "Eingeschaltet, nicht verbunden") : "Ausgeschaltet")
-                        divider: false
-                        NSwitch { enabled: !!win.st.wifi; checked: !!win.st.wifi && win.st.wifi.enabled; onToggled: ctl.set("wifi", checked ? "on" : "off") }
-                    }
+                    active: win.page === 0 && win.visible
+                    Layout.fillWidth: true
                 }
 
                 // Ton: Geräte, Gesamtlautstärke bis 150 %, Mixer pro App, Mikrofon (Audio.qml)

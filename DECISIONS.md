@@ -621,3 +621,14 @@ Der Boot-Test prüft für neun Dateiarten, dass das Standardprogramm installiert
 **Alternativen:** Eigene Nocta-Betrachter (später, wenn das Design es verlangt), GNOME-Apps
 (verworfen: zieht GNOME-Bibliotheken und passt optisch nicht).
 **Folgen:** Die Programme sehen nach Qt/GTK-Standard aus, nicht nach Nocta (KI-APPS-001).
+
+## D-051 · 2026-12-23 · angenommen · WLAN auswählen und verbinden
+**Kontext:** WLAN ließ sich nur an- und ausschalten; ein Netz auswählen ging nur im Terminal.
+**Entscheidung:** `nocta-shell::network` über NetworkManager (`nmcli -t`): Netze in Reichweite
+(Zugangspunkte gleicher SSID zusammengefasst, versteckte ausgeblendet), gespeicherte Profile,
+Kabelgeräte. Verbinden mit `nmcli --ask dev wifi connect`, das Passwort geht über die
+Standardeingabe, nie als Argument. Fehler werden in Sätze übersetzt („Das Passwort stimmt
+nicht.“). Einstellungen → Netzwerk zeigt Kabel, WLAN-Schalter und die Netzliste mit Schloss,
+Signalbalken, Verbinden/Trennen/Vergessen und aufklappendem Passwortfeld; die Qt-App ruft
+`nocta-ctl wifi …` im Hintergrund auf, damit die Oberfläche beim Verbinden nicht hängt.
+**Folgen:** Lücken in KI-NET-001.

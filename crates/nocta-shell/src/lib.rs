@@ -16,6 +16,7 @@ pub mod launcher;
 pub mod lock;
 pub mod menu;
 pub mod mpris;
+pub mod network;
 pub mod notify;
 pub mod pam;
 pub mod sysinfo;
