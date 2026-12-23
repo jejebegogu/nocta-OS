@@ -63,9 +63,11 @@ pub struct WindowData {
     /// Knopf unter dem Zeiger (für Hover-Symbole).
     pub hover: Cell<Option<Button>>,
     /// Hover-Animation je Knopf (Minimieren, Maximieren, Schließen): (Zoom, Füllung)
-    pub btn_anim: RefCell<[(Anim, Anim); 3]>,
+    pub btn_anim: RefCell<[(Anim, Anim); 4]>,
+    /// Immer im Vordergrund
+    pub pinned: Cell<bool>,
     /// Zuletzt gerasterte Hover-Pillen: Schlüssel (Zoom, Füllung, maximiert, Skalierung) und Puffer
-    btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 3]>,
+    btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 4]>,
     glass: RefCell<Option<GlassCache>>,
     rim: RefCell<Option<(RimKey, MemoryRenderBuffer)>>,
     frame: RefCell<Option<(FrameKey, MemoryRenderBuffer, (i32, i32))>>,
@@ -97,8 +99,9 @@ impl WindowData {
             restore: Cell::new(None),
             snapped: Cell::new(None),
             hover: Cell::new(None),
-            btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 3]),
-            btn_buf: RefCell::new([None, None, None]),
+            btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 4]),
+            pinned: Cell::new(false),
+            btn_buf: RefCell::new([None, None, None, None]),
             glass: RefCell::new(None),
             rim: RefCell::new(None),
             frame: RefCell::new(None),
@@ -220,6 +223,7 @@ where
         // Hover zeichnet eine eigene, animierte Pille darüber (button_overlay)
         hover: None,
         maximized,
+        pinned: data.pinned.get(),
         backdrop: crate::glass::hash(&raw),
         scale: k,
     };
@@ -294,15 +298,16 @@ where
     {
         let anims = data.btn_anim.borrow();
         let mut bufs = data.btn_buf.borrow_mut();
-        for (i, b) in [Button::Minimize, Button::Maximize, Button::Close].into_iter().enumerate() {
+        for (i, b) in chrome::BUTTONS.into_iter().enumerate() {
+            let on = if b == Button::Pin { data.pinned.get() } else { maximized };
             let (zoom, fill) = (anims[i].0.value(), anims[i].1.value());
             if zoom < 0.01 && fill < 0.01 {
                 bufs[i] = None;
                 continue;
             }
-            let bk = ((zoom * 200.0).round() as i32, (fill * 200.0).round() as i32, maximized, k);
+            let bk = ((zoom * 200.0).round() as i32, (fill * 200.0).round() as i32, on, k);
             if bufs[i].as_ref().is_none_or(|(ok, _, _)| *ok != bk) {
-                let (px, sz, off) = chrome::button_overlay(b, maximized, zoom, fill, k);
+                let (px, sz, off) = chrome::button_overlay(b, on, zoom, fill, k);
                 bufs[i] = Some((bk, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, sz, k, Transform::Normal, None), off));
             }
             if let Some((_, buf, off)) = bufs[i].as_ref() {

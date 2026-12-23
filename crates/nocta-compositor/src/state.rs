@@ -337,6 +337,8 @@ impl Nocta {
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
         }
+        // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
+        self.restack_pinned();
         if crate::outputs::animating(self) || crate::snap::animating(self) {
             self.needs_redraw = true;
         }
@@ -403,8 +405,39 @@ impl Nocta {
         }
     }
 
+    /// Immer im Vordergrund umschalten (Pin in der Titelleiste)
+    pub fn toggle_pin(&mut self, window: &Window) {
+        let d = crate::decorations::WindowData::get(window);
+        d.pinned.set(!d.pinned.get());
+        self.restack_pinned();
+        self.needs_redraw = true;
+    }
+
+    /// Angeheftete Fenster über alle anderen heben (Reihenfolge untereinander bleibt).
+    /// Nur wenn nötig: liegt ein nicht angeheftetes Fenster über einem angehefteten?
+    pub fn restack_pinned(&mut self) {
+        let pinned = |w: &Window| crate::decorations::WindowData::get(w).pinned.get();
+        let mut seen_pinned = false;
+        let wrong = self.space.elements().any(|w| {
+            if pinned(w) {
+                seen_pinned = true;
+                false
+            } else {
+                seen_pinned
+            }
+        });
+        if wrong {
+            let list: Vec<Window> = self.space.elements().filter(|w| pinned(w)).cloned().collect();
+            for w in list {
+                self.space.raise_element(&w, false);
+            }
+            self.needs_redraw = true;
+        }
+    }
+
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
         self.space.raise_element(window, true);
+        self.restack_pinned();
         if self.is_locked() {
             // Gesperrt: Stapelreihenfolge darf sich ändern, der Tastaturfokus nicht.
             self.needs_redraw = true;

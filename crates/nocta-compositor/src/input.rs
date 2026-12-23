@@ -230,9 +230,7 @@ impl Nocta {
                 // Zoom schnell, dann langsam; die Farbe läuft langsamer hinterher (DESIGN.md)
                 let m = &nocta_design::tokens().motion;
                 let mut a = d.btn_anim.borrow_mut();
-                for (i, b) in
-                    [crate::chrome::Button::Minimize, crate::chrome::Button::Maximize, crate::chrome::Button::Close].into_iter().enumerate()
-                {
+                for (i, b) in crate::chrome::BUTTONS.into_iter().enumerate() {
                     if want == Some(b) {
                         a[i].0.retarget(1.0, m.normal, m.ease_out);
                         a[i].1.retarget(1.0, m.slow + m.normal, m.ease_out);
@@ -306,6 +304,7 @@ impl Nocta {
                             self.set_maximized(&window, !max);
                         }
                         crate::chrome::Button::Minimize => self.minimize_window(&window),
+                        crate::chrome::Button::Pin => self.toggle_pin(&window),
                     }
                     return;
                 }

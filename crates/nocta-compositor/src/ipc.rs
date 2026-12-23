@@ -120,6 +120,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "title": title, "app_id": app_id,
                         "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
                         "focused": focused.as_ref() == Some(t.wl_surface()),
+                        "pinned": WindowData::get(w).pinned.get(),
                         "maximized": maximized,
                         "minimized": minimized,
                     }))

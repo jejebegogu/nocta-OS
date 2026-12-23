@@ -20,6 +20,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Pin in der Titelleiste: Fenster immer im Vordergrund (KI-COMP-017).
 - Fenster einrasten wie gewünscht: Ränder und Ecken, Layout-Auswahl beim Ziehen nach oben,
   Super+Pfeile (KI-COMP-016); Test und Bildschirmfotos.
 - Nachtlicht (Gamma-Rampe, 1900–6500 K, Überblendung, Zeitplan) und VRR je Bildschirm in den

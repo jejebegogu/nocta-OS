@@ -15,13 +15,18 @@ use tiny_skia::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
+    /// Immer im Vordergrund (Pin)
+    Pin,
     Minimize,
     Maximize,
     Close,
 }
 
+/// Alle Knöpfe von links nach rechts
+pub const BUTTONS: [Button; 4] = [Button::Pin, Button::Minimize, Button::Maximize, Button::Close];
+
 /// Geometrie der Steuerkapsel rechts in der Titelleiste: (Knopf, x0, x1) je Segment sowie y0, y1.
-pub fn capsule(w: i32) -> ([(Button, f32, f32); 3], f32, f32) {
+pub fn capsule(w: i32) -> ([(Button, f32, f32); 4], f32, f32) {
     let t = tokens();
     let h = t.window.titlebar_height as f32;
     let cw = t.window.control_width as f32;
@@ -30,6 +35,7 @@ pub fn capsule(w: i32) -> ([(Button, f32, f32); 3], f32, f32) {
     let y0 = (h - ch) / 2.0;
     (
         [
+            (Button::Pin, right - 4.0 * cw, right - 3.0 * cw),
             (Button::Minimize, right - 3.0 * cw, right - 2.0 * cw),
             (Button::Maximize, right - 2.0 * cw, right - cw),
             (Button::Close, right - cw, right),
@@ -182,9 +188,37 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
 
 /// Symbol eines Fensterknopfs mit Mittelpunkt (cx, cy) und halber Größe `s` (logisch).
 #[allow(clippy::too_many_arguments)]
-fn glyph(pm: &mut Pixmap, b: Button, maximized: bool, cx: f32, cy: f32, s: f32, color: Color, sym: &Stroke, tf: Transform) {
+/// `on`: Maximieren → „Wiederherstellen“-Symbol, Pin → angeheftet (aufrecht, gefüllt)
+fn glyph(pm: &mut Pixmap, b: Button, on: bool, cx: f32, cy: f32, s: f32, color: Color, sym: &Stroke, tf: Transform) {
+    let maximized = on;
     let mut pb = PathBuilder::new();
     match b {
+        Button::Pin => {
+            // Reißzwecke: Kopfleiste, Körper, Nadel; lose = schräg, angeheftet = aufrecht und gefüllt
+            let mut head = PathBuilder::new();
+            head.move_to(cx - 0.55 * s, cy - 1.05 * s);
+            head.line_to(cx + 0.55 * s, cy - 1.05 * s);
+            head.line_to(cx + 0.7 * s, cy + 0.2 * s);
+            head.line_to(cx - 0.7 * s, cy + 0.2 * s);
+            head.close();
+            let rot = if on { Transform::identity() } else { Transform::from_rotate_at(40.0, cx, cy) };
+            let ptf = tf.pre_concat(rot);
+            if let Some(p) = head.finish() {
+                if on {
+                    pm.fill_path(&p, &paint(color), FillRule::Winding, ptf, None);
+                }
+                pm.stroke_path(&p, &paint(color), sym, ptf, None);
+            }
+            let mut pb2 = PathBuilder::new();
+            pb2.move_to(cx - 1.0 * s, cy + 0.2 * s);
+            pb2.line_to(cx + 1.0 * s, cy + 0.2 * s);
+            pb2.move_to(cx, cy + 0.2 * s);
+            pb2.line_to(cx, cy + 1.3 * s);
+            if let Some(p) = pb2.finish() {
+                pm.stroke_path(&p, &paint(color), sym, ptf, None);
+            }
+            return;
+        }
         Button::Close => {
             pb.move_to(cx - s, cy - s);
             pb.line_to(cx + s, cy + s);
@@ -224,7 +258,8 @@ fn glyph(pm: &mut Pixmap, b: Button, maximized: bool, cx: f32, cy: f32, s: f32, 
 /// 110 % wachsen (Kante und Symbol folgen), `fill` 0…1 füllt sie von unten nach oben mit Farbe.
 /// Liefert Pixel (ARGB, Gerätepixel), Größe und Versatz (logisch; x ab dem rechten Rand der
 /// Titelleiste, y ab ihrer Oberkante).
-pub fn button_overlay(b: Button, maximized: bool, zoom: f32, fill: f32, k: i32) -> (Vec<u8>, (i32, i32), (i32, i32)) {
+/// `on`: Maximieren → maximiert, Pin → angeheftet
+pub fn button_overlay(b: Button, on: bool, zoom: f32, fill: f32, k: i32) -> (Vec<u8>, (i32, i32), (i32, i32)) {
     let t = tokens();
     let (segs, cy0, cy1) = capsule(1000);
     let (_, x0, x1) = segs.iter().copied().find(|(sb, _, _)| *sb == b).unwrap();
@@ -273,10 +308,11 @@ pub fn button_overlay(b: Button, maximized: bool, zoom: f32, fill: f32, k: i32) 
     sym.line_join = tiny_skia::LineJoin::Round;
     let color = match b {
         Button::Close if fill > 0.5 => t.color("text-on-danger"),
+        Button::Pin if on => t.color("accent"),
         _ => t.color("text-primary"),
     };
     let gs = 3.5 * (1.0 + 0.14 * zoom.clamp(0.0, 1.2));
-    glyph(&mut pm, b, maximized, cx.round(), cy.round(), gs, with_alpha(color, zoom.clamp(0.0, 1.0)), &sym, tf);
+    glyph(&mut pm, b, on, cx.round(), cy.round(), gs, with_alpha(color, zoom.clamp(0.0, 1.0)), &sym, tf);
     // Versatz x relativ zum rechten Rand der Titelleiste (capsule hängt nur von ihm ab)
     let off = ((x0 - M - 1000.0).floor() as i32, (cy0 - M).floor() as i32);
     (to_argb8888(&pm), (w * k, h * k), off)
@@ -291,6 +327,8 @@ pub struct TitlebarKey {
     pub active: bool,
     pub hover: Option<Button>,
     pub maximized: bool,
+    /// Immer im Vordergrund (Pin-Symbol angeheftet, in Akzentfarbe)
+    pub pinned: bool,
     /// Prüfsumme des Hintergrunds hinter dem Glas (ändert sich → neu zeichnen).
     pub backdrop: u64,
     /// Ganzzahlige Ausgabe-Skalierung: gerastert wird in Gerätepixeln (HiDPI)
@@ -474,11 +512,13 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
         let s = 3.5;
         let color = match (key.hover == Some(b), b) {
             (true, Button::Close) => t.color("text-on-danger"),
+            (_, Button::Pin) if key.pinned => t.color("accent"),
             (true, _) => t.color("text-primary"),
             _ if key.active => t.color("text-secondary"),
             _ => t.color("text-tertiary"),
         };
-        glyph(&mut pm, b, key.maximized, cx, cy, s, color, &sym, tf);
+        let on = if b == Button::Pin { key.pinned } else { key.maximized };
+        glyph(&mut pm, b, on, cx, cy, s, color, &sym, tf);
     }
 
     // 5. Titel linksbündig; aktives Fenster mit leuchtendem Lagunen-Punkt
@@ -773,7 +813,7 @@ mod tests {
     }
 
     fn key(w: i32, title: &str, active: bool, maximized: bool) -> TitlebarKey {
-        TitlebarKey { width: w, title: title.into(), active, hover: None, maximized, backdrop: 0, scale: 1 }
+        TitlebarKey { width: w, title: title.into(), active, hover: None, maximized, pinned: false, backdrop: 0, scale: 1 }
     }
 
     #[test]
@@ -831,7 +871,8 @@ mod tests {
     fn hover_close_turns_danger() {
         let h = tokens().window.titlebar_height as i32;
         let (segs, _, _) = capsule(400);
-        let cx = ((segs[2].1 + segs[2].2) / 2.0) as i32 + 6;
+        let close = segs.iter().find(|s| s.0 == Button::Close).unwrap();
+        let cx = ((close.1 + close.2) / 2.0) as i32 + 6;
         let mut k = key(400, "", true, false);
         let plain = titlebar(&k, None);
         k.hover = Some(Button::Close);
