@@ -377,3 +377,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 ### Widescreen 21:9 und 32:9 (Design-Durchgang)
 - Bei 3440x1440 und 5120x1440 headless geprüft: Leiste, Dock, Launcher, Kontrollzentrum, Sperrbildschirm und Anmeldung (greeter) sitzen mittig bzw. am rechten Rand und skalieren nicht mit.
 - Hintergrundbild: Leuchtflecken waren rund (keine Verzerrung), wuchsen aber mit der langen Diagonale und färbten auf 32:9 alles ein. Jetzt misst die Größe an einem Bezugsrahmen zwischen 16:9 und der echten Breite; 16:9 bleibt unverändert. Test `ultrawide_keeps_glow_size_of_same_height`.
+
+### Alt+Tab-Umschalter überarbeitet (Design-Durchgang)
+- Auswahl nicht mehr als volle Akzentfläche, sondern zartes Akzentglas mit Haarlinie, Glanz und kurzer Leuchtmarke links; Text bleibt in seiner Farbe.
+- Jede Zeile hat eine Monogramm-Kachel der App (Farbe fest aus dem App-Namen wie das Ersatz-Icon im Dock, Präfixe wie „nocta-“ und Reverse-DNS entfernt). Echte App-Icons bräuchten einen SVG-Lader im Compositor und fehlen noch.
+- Titel gleich App-Name: nur eine Zeile statt doppelt „foot / foot“.
+- Headless-Test prüft jetzt die Leuchtmarke statt der vollen Akzentzeile.

@@ -1073,8 +1073,11 @@ pub fn switcher_size(n: usize) -> (i32, i32) {
     (SWITCHER_WIDTH, rows * SWITCHER_ROW + 2 * SWITCHER_PAD)
 }
 
-/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster (Titel, darunter die App),
-/// die Auswahl als Akzent-Kapsel. Minimierte Fenster stehen gedämpft mit „minimiert“ da.
+/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster: links eine Monogramm-Kachel
+/// der App (Farbe fest aus dem App-Namen, wie das Ersatz-Icon im Dock), daneben Titel und App.
+/// Die Auswahl ist zartes Akzentglas mit Akzent-Haarlinie und einer kurzen Leuchtmarke links,
+/// keine volle Akzentfläche: Der Text bleibt in seiner Farbe und lesbar.
+/// Minimierte Fenster stehen gedämpft mit „minimiert“ da.
 /// `entries`: (Titel, App, minimiert); `sel`: Index der Auswahl.
 pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> Frame {
     let t = tokens();
@@ -1085,18 +1088,65 @@ pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> F
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
     // Sichtbares Fenster der Liste so wählen, dass die Auswahl drin liegt
     let first = sel.saturating_sub(SWITCHER_MAX_ROWS - 1).min(entries.len().saturating_sub(SWITCHER_MAX_ROWS));
-    let r = t.radius("lg") as f32;
+    let r = t.radius("md") as f32;
+    let hair = Stroke { width: 1.0, ..Stroke::default() };
     for (row, (i, (title, app, minimized))) in entries.iter().enumerate().skip(first).take(SWITCHER_MAX_ROWS).enumerate() {
         let y = (SWITCHER_PAD + row as i32 * SWITCHER_ROW) as f32;
         let (x0, x1) = (SWITCHER_PAD as f32, (w - SWITCHER_PAD) as f32);
+        let rh = SWITCHER_ROW as f32 - 4.0;
         if i == sel {
-            if let Some(p) = rounded_rect(x0, y + 2.0, x1 - x0, SWITCHER_ROW as f32 - 4.0, [r; 4]) {
+            if let Some(p) = rounded_rect(x0, y + 2.0, x1 - x0, rh, [r; 4]) {
+                pm.fill_path(&p, &paint(t.color("state-selected")), FillRule::Winding, tf, None);
+                pm.fill_path(
+                    &p,
+                    &vgradient(y + 2.0, y + 2.0 + rh, with_alpha(t.color("sheen"), 0.35), with_alpha(t.color("sheen"), 0.0)),
+                    FillRule::Winding,
+                    tf,
+                    None,
+                );
+            }
+            if let Some(p) = rounded_rect(x0 + 0.5, y + 2.5, x1 - x0 - 1.0, rh - 1.0, [r - 0.5; 4]) {
+                pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.55)), &hair, tf, None);
+            }
+            if let Some(p) = rounded_rect(x0 + 3.0, y + 2.0 + rh * 0.3, 3.0, rh * 0.4, [1.5; 4]) {
                 pm.fill_path(&p, &paint(t.color("accent")), FillRule::Winding, tf, None);
             }
         }
-        let (c1, c2) = if i == sel {
-            (t.color("text-on-accent"), with_alpha(t.color("text-on-accent"), 0.75))
-        } else if *minimized {
+        // Monogramm-Kachel
+        let name = if app.is_empty() { title.as_str() } else { app.as_str() };
+        let hues = ["glow-lagoon", "glow-coral", "glow-sun", "info"];
+        let hash = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+        let base = t.color(hues[(hash as usize) % hues.len()]);
+        let (ix, is) = (x0 + 12.0, 28.0);
+        let iy = y + (SWITCHER_ROW as f32 - is) / 2.0;
+        let dim = if *minimized { 0.45 } else { 1.0 };
+        if let Some(p) = rounded_rect(ix, iy, is, is, [is * 0.26; 4]) {
+            pm.fill_path(
+                &p,
+                &vgradient(iy, iy + is, with_alpha(lighten(base, 0.18), dim), with_alpha(darken(base, 0.18), dim)),
+                FillRule::Winding,
+                tf,
+                None,
+            );
+            pm.stroke_path(&p, &paint(with_alpha(t.color("edge-light-soft"), dim)), &hair, tf, None);
+        }
+        // Monogramm aus dem eigentlichen App-Namen: „org.codeberg.dnkl.foot“ → f, „nocta-files“ → f
+        let short = name.rsplit('.').next().unwrap_or(name);
+        let short = short.strip_prefix("nocta-").unwrap_or(short);
+        let initial: String = short.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+        let ox = pad as f32 * kf;
+        let oy = pad as f32 * kf;
+        draw_text(
+            &mut pm,
+            &initial,
+            14.0 * kf,
+            ox + ix * kf,
+            ox + (ix + is) * kf,
+            oy + (iy + is / 2.0) * kf,
+            with_alpha(t.color("text-primary"), dim),
+            true,
+        );
+        let (c1, c2) = if *minimized {
             (t.color("text-tertiary"), t.color("text-tertiary"))
         } else {
             (t.color("text-primary"), t.color("text-secondary"))
@@ -1107,10 +1157,8 @@ pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> F
             (true, false) => format!("{app} · minimiert"),
             (false, _) => app.clone(),
         };
-        let ox = pad as f32 * kf;
-        let oy = pad as f32 * kf;
-        let (tx0, tx1) = (ox + (x0 + 14.0) * kf, ox + (x1 - 14.0) * kf);
-        if sub.is_empty() {
+        let (tx0, tx1) = (ox + (ix + is + 12.0) * kf, ox + (x1 - 14.0) * kf);
+        if sub.is_empty() || sub == label {
             draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + SWITCHER_ROW as f32 / 2.0) * kf, c1, false);
         } else {
             draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + 16.0) * kf, c1, false);

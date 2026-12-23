@@ -1014,14 +1014,17 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     let titles: Vec<&str> = sw["windows"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect();
     assert_eq!(titles, ["Drittes", "Zweites", "Erstes"]);
     assert_eq!(sw["selected"], 1);
-    // Die Liste ist zu sehen: Auswahlzeile in Akzentfarbe, mittig im nutzbaren Bereich
+    // Die Liste ist zu sehen, mittig im nutzbaren Bereich: Die Auswahlzeile trägt links die
+    // Leuchtmarke in Akzentfarbe, die Zeile darüber nicht
     let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
     let (ux, uy, uw, uh) = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap()).into();
     let h = 3 * 44 + 20;
     let row_y = uy + (uh - h) / 2 + 10 + 44 + 22;
     let shot = c.runtime.join("alttab.png");
     ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-    assert_eq!(pixel(shot.to_str().unwrap(), (ux + uw / 2 + 150) as u32, row_y as u32)[..3], hex_rgb("accent"));
+    let mark_x = (ux + (uw - 480) / 2 + 10 + 4) as u32;
+    assert_eq!(pixel(shot.to_str().unwrap(), mark_x, row_y as u32)[..3], hex_rgb("accent"));
+    assert_ne!(pixel(shot.to_str().unwrap(), mark_x, (row_y - 44) as u32)[..3], hex_rgb("accent"));
     key(&c, TAB, "press");
     key(&c, TAB, "release");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 2);
