@@ -8,6 +8,11 @@
 set -euo pipefail
 DIR=$1
 TAG=apt
+KEYRING="$(git rev-parse --show-toplevel)/system/overlay/usr/share/keyrings/nocta-archive-keyring.gpg"
+if [[ ! -f "$KEYRING" ]]; then
+    echo "::notice::Nocta-Paketquelle nicht veröffentlicht: öffentlicher Schlüssel fehlt im Abbild (KI-UPD-001)"
+    exit 0
+fi
 if [[ -z "${NOCTA_APT_SIGNING_KEY:-}" ]]; then
     echo "::notice::Nocta-Paketquelle nicht veröffentlicht: Secret NOCTA_APT_SIGNING_KEY fehlt (KI-UPD-001)"
     exit 0
@@ -25,7 +30,7 @@ apt-ftparchive -o APT::FTPArchive::Release::Origin=Nocta -o APT::FTPArchive::Rel
 gpg --batch --yes --clearsign -o InRelease Release
 gpg --batch --yes --armor --detach-sign -o Release.gpg Release
 # Gegenprobe mit dem öffentlichen Schlüssel aus dem Abbild
-gpgv --keyring "$(git rev-parse --show-toplevel)/system/overlay/usr/share/keyrings/nocta-archive-keyring.gpg" InRelease
+gpgv --keyring "$KEYRING" InRelease
 if ! gh release view "$TAG" >/dev/null 2>&1; then
     gh release create "$TAG" --prerelease --title "Nocta-Paketquelle" \
         --notes "Automatisch gepflegt (packaging/publish-apt.sh, D-036). Nicht von Hand ändern." >/dev/null

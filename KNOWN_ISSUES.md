@@ -447,85 +447,10 @@ kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdate
 wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
 Terminal; foot bleibt danach als Rückfall in der Paketliste.
 
-## KI-UPD-001 · Update-Manager: Umfang und Lücken
-Kann: Store-Seite „Updates“ mit Gesamtgröße, Größe je Paket, Änderungsprotokoll je Paket
-(erst beim Aufklappen geladen, weil APT es aus dem Netz holt), Hinweis „Neustart nötig“
-(PackageKit RequireRestart oder /run/reboot-required) mit Neustart über logind;
-Hintergrunddienst `nocta-update-check` (in nocta-session gestartet: erste Prüfung nach 5 min,
-danach alle 6 h, Mitteilung nur bei geänderter Anzahl, Klick öffnet den Store auf „Updates“);
-Schalter in Einstellungen → System und `nocta-ctl set update_check on|off`.
-Geprüft im Container mit echtem packagekitd (APT-Backend, 157 echte Updates): Größen,
-Änderungsprotokoll, Mitteilung und Klick darauf im Headless-Compositor.
-Fehlt noch: Sicherheitsupdates werden nicht gesondert gezählt (das APT-Backend von PackageKit
-liefert diese Einstufung nicht, Zähler bleibt 0); keine automatische Installation (gewollt,
-installiert wird nur nach Klick); Btrfs-Snapshot vor dem Update wird erst erwähnt, wenn der
-Kern-Thread `rollback=ok` meldet; Neustart-Hinweis nur mit Container-Daten geprüft, nicht
-nach echtem Kernel-Update im Image.
-
-## KI-INST-001 · Installer-Oberfläche: Umfang und Lücken
-Kann: sechs Schritte (Willkommen, Sprache/Tastatur/Zeitzone, Festplatte mit Belegungsbalken,
-Konto mit Prüfung von Benutzername/Gerätename/Passwort, Überblick mit Löschwarnung und
-Bestätigungsschalter, Fortschritt mit Phasen); Plan geht über stdin an `nocta-install`,
-`check` läuft vor dem Überblick; Fenster lässt sich während der Installation nicht schließen.
-Geprüft im Headless-Compositor durchgeklickt mit dem echten `nocta-install` im Trockenlauf
-(`NOCTA_INSTALL_DRYRUN`, Platten aus Datei) bis „Nocta ist installiert“, Fehlerweg mit
-Testdouble; 6 Qt-Tests (`installer-test`).
-Backend in der VM nachgewiesen (Lauf zu 5d94a8c, `install=ok installboot=ok`): `nocta-install run`
-auf eine leere 20-GiB-Platte, danach startet die VM nur von dieser Platte bis zur Anmeldung
-(„nocta-inst login:“). Die Oberfläche selbst lief dabei nicht mit (Plan direkt an das Backend).
-Live-Modus (D-027): Eintrag „Nocta Live (installieren)“ im Startmenü, Overlay im Arbeitsspeicher,
-Installer öffnet sich nach automatischer Anmeldung. In der VM nachgewiesen (Lauf zu 1959caf,
-`live=ok livedisks=ok liveinstaller=ok`): / ist das Overlay, das Medium liegt schreibgeschützt
-unter /run/nocta-live, Schreiben erreicht es nicht; Foto der Live-Sitzung im Lauf zu c5460df, `disks` markiert es als System, Fenster
-„Nocta installieren“ ist offen. Nicht nachgewiesen: Installation aus der Live-Sitzung über die
-Oberfläche (der Installationstest läuft weiter im normalen Start mit Plan direkt ans Backend).
-Fehlt noch: Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
-Oberfläche nur auf Deutsch; keine Verschlüsselung; Tastaturnamen kommen englisch aus XKB.
-Dual Boot (D-034, 2026-12-23): eine Partition ersetzen oder freien Platz nutzen, Windows-Teile
-gesperrt. Nachgewiesen bisher nur im Trockenlauf (Unit-Tests `dual_boot_partition`,
-`dual_boot_free_space`) und das Partitionieren per sfdisk an einem Abbild; der VM-Test
-(`dual*`, `free*` in image.yml) muss in CI erst grün werden. Noch nicht: Platten ohne eigene
-ESP, Secure Boot (nichts signiert, muss im BIOS aus sein; mit BitLocker fragt Windows danach
-nach dem Wiederherstellungsschlüssel), Windows verkleinern, Touch-Bedienung im Installer.
-
-## KI-HW-001 · Echte Hardware: bekannte Lücken (2026-12-23)
-- NVIDIA RTX 50 (Blackwell): Debian 13 hat nur Treiber 550, der diese Karten nicht kennt;
-  nouveau in Kernel 6.12 auch nicht. Ohne zusätzlichen Treiber nur einfacher Framebuffer.
-- Framework Laptop 12 mit Intel Core Series 3 (Wildcat Lake) braucht laut Hersteller Kernel 7.1+;
-  Debian 13 hat 6.12. Das Modell mit 13. Generation sollte passen (nicht geprüft).
-- Touchscreen, Stift, Tablet-Modus und automatisches Drehen: Compositor verarbeitet keine
-  Touch-Ereignisse.
-- Eigene Nocta-Teile bekommen noch keine Updates (nur Debian-Pakete über PackageKit). Weg dafür
-  steht (D-036), siehe KI-UPD-001.
-- VirtualBox 7.2 (Windows, EFI, VMSVGA): erster Start der ISO blieb einmal schwarz, auch auf
-  Strg+Alt+F2; nach Neustart lief sie. Ursache unbekannt. Seitdem: Startmeldungen auf dem
-  Bildschirm statt nur seriell, Einträge „sicherer Grafikmodus“ und „nur Textkonsole“,
-  Software-Rendering als Rückfall (compositor-start), CI-Start wie VirtualBox (Q35/AHCI,
-  VMware-SVGA) mit Bildschirmfoto. Mit 4 CPUs meldete der Kernel RCU-Stalls (VirtualBox lief laut
-  Statusleiste über Hyper-V, sehr langsame Zeitgeber); mit 1 CPU startete das installierte System.
-  Oberfläche flackerte (Ursache ungeklärt; Vermutung Overlay-/Cursor-Ebenen von vmwgfx, seither
-  bei virtuellen GPUs nur Hauptebene, NOCTA_DRM_PLANES). Uhr der Live-Sitzung stand auf UTC
-  (behoben: Europe/Berlin). Neben Windows schreibt der Installer /etc/adjtime mit LOCAL.
-- Firmware (WLAN, Bluetooth, Ton, Grafik), Microcode, fwupd und iio-sensor-proxy seit 2026-12-23
-  im Abbild; auf echter Hardware noch nicht geprüft.
-
-## KI-REC-001 · Wiederherstellung: Umfang und Lücken
-Kann: Einstellungen → Wiederherstellung listet die Wiederherstellungspunkte (nocta-snapshot, D-024;
-erst auf Knopfdruck, weil das Administrator-Passwort nötig ist), legt neue an und setzt nach
-Rückfrage auf einen zurück (danach „Jetzt neu starten“). Der Store legt vor „Alle
-aktualisieren“ einen Punkt an (Schalter, Standard an); abgelehntes Passwort bricht ab, fehlt
-Btrfs, wird mit Hinweis aktualisiert. Zurücksetzen selbst ist in der VM nachgewiesen (Kern-Thread,
-rollback=ok). Die Oberfläche ist im Headless-Compositor mit nocta-snapshot im Testmodus
-(NOCTA_SYSCONF_ROOT) durchgeklickt: anlegen, zurücksetzen, Neustart-Hinweis.
-Fehlt noch: Store-Weg „Punkt angelegt → Updates installieren“ nicht vorgeführt (hätte den
-Container wirklich aktualisiert), nur der Abbruchweg; keine Anzeige, welche Pakete sich zwischen
-zwei Punkten unterscheiden; Löschen einzelner Punkte fehlt (snapper räumt nach Anzahl auf);
-Zeitangaben werden als UTC gelesen.
-
-
 ## KI-UPD-001 · Nocta-Paketquelle noch nicht aktiv (2026-12-23)
-Paket nocta-desktop wird gebaut und im Abbild registriert, Quelle und öffentlicher Schlüssel
-liegen im System (D-036). Veröffentlicht wird erst, wenn das CI-Secret NOCTA_APT_SIGNING_KEY
-gesetzt ist (aus der Agenten-Umgebung nicht möglich). Bis dahin meldet `apt update` für die
-Nocta-Quelle einen Fehler (404), Debian-Updates laufen trotzdem. Ein echtes Upgrade von
-nocta-desktop auf einem installierten System ist noch nicht vorgeführt.
+Paket nocta-desktop wird gebaut und im Abbild registriert (D-036). Es fehlen der Signierschlüssel
+der Person (privater Teil als CI-Secret NOCTA_APT_SIGNING_KEY, von ihr selbst angelegt) und der
+öffentliche Teil im Abbild (`/usr/share/keyrings/nocta-archive-keyring.gpg`) samt Quelle
+`/etc/apt/sources.list.d/nocta.sources`. Bis dahin veröffentlicht die CI nichts. Systeme, die
+vorher installiert wurden, brauchen Schlüssel und Quelle einmal von Hand. Ein echtes Upgrade
+von nocta-desktop ist noch nicht vorgeführt.
