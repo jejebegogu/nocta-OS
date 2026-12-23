@@ -40,6 +40,50 @@ impl CompositorHandler for Nocta {
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
+    fn new_surface(&mut self, surface: &WlSurface) {
+        // GPU-Puffer erst übernehmen, wenn die App fertig gezeichnet hat: mit expliziter
+        // Synchronisierung über den Acquire-Punkt, sonst über die implizite Fence des dmabuf.
+        // Ohne das zeigt der Compositor halbfertige Bilder (Flackern, v. a. mit NVIDIA).
+        smithay::wayland::compositor::add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            use smithay::wayland::compositor::{add_blocker, BufferAssignment, SurfaceAttributes};
+            let mut acquire = None;
+            let dmabuf = with_states(surface, |data| {
+                acquire
+                    .clone_from(&data.cached_state.get::<smithay::wayland::drm_syncobj::DrmSyncobjCachedState>().pending().acquire_point);
+                data.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref().and_then(|b| match b {
+                    BufferAssignment::NewBuffer(buffer) => smithay::wayland::dmabuf::get_dmabuf(buffer).cloned().ok(),
+                    _ => None,
+                })
+            });
+            let Some(dmabuf) = dmabuf else { return };
+            let Some(client) = surface.client() else { return };
+            if let Some(point) = acquire {
+                if let Ok((blocker, source)) = point.generate_blocker() {
+                    let c = client.clone();
+                    let res = state.loop_handle.insert_source(source, move |_, _, st: &mut Nocta| {
+                        let dh = st.display_handle.clone();
+                        st.client_compositor_state(&c).blocker_cleared(st, &dh);
+                        Ok(())
+                    });
+                    if res.is_ok() {
+                        add_blocker(surface, blocker);
+                        return;
+                    }
+                }
+            }
+            if let Ok((blocker, source)) = dmabuf.generate_blocker(smithay::reexports::calloop::Interest::READ) {
+                let res = state.loop_handle.insert_source(source, move |_, _, st: &mut Nocta| {
+                    let dh = st.display_handle.clone();
+                    st.client_compositor_state(&client).blocker_cleared(st, &dh);
+                    Ok(())
+                });
+                if res.is_ok() {
+                    add_blocker(surface, blocker);
+                }
+            }
+        });
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
@@ -73,6 +117,39 @@ impl ShmHandler for Nocta {
 
 delegate_compositor!(Nocta);
 delegate_shm!(Nocta);
+
+// ---- linux-dmabuf und explizite Synchronisierung -------------------------------------------
+
+impl smithay::wayland::dmabuf::DmabufHandler for Nocta {
+    fn dmabuf_state(&mut self) -> &mut smithay::wayland::dmabuf::DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    fn dmabuf_imported(
+        &mut self,
+        _global: &smithay::wayland::dmabuf::DmabufGlobal,
+        dmabuf: smithay::backend::allocator::dmabuf::Dmabuf,
+        notifier: smithay::wayland::dmabuf::ImportNotifier,
+    ) {
+        let ok = match &mut self.backend {
+            crate::state::Backend::Drm(b) => b.import_dmabuf(&dmabuf),
+            _ => false,
+        };
+        if ok {
+            let _ = notifier.successful::<Nocta>();
+        } else {
+            notifier.failed();
+        }
+    }
+}
+smithay::delegate_dmabuf!(Nocta);
+
+impl smithay::wayland::drm_syncobj::DrmSyncobjHandler for Nocta {
+    fn drm_syncobj_state(&mut self) -> Option<&mut smithay::wayland::drm_syncobj::DrmSyncobjState> {
+        self.syncobj_state.as_mut()
+    }
+}
+smithay::delegate_drm_syncobj!(Nocta);
 
 // ---- xdg_shell ----------------------------------------------------------------------------
 

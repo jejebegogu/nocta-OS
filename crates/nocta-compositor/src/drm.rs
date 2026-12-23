@@ -169,6 +169,30 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         return Err("kein angeschlossener Bildschirm gefunden".into());
     }
 
+    // GPU-Puffer der Apps (linux-dmabuf v4 mit Feedback: nennt den Apps die Render-GPU; ohne das
+    // fallen Mesa- und NVIDIA-EGL-Apps auf Software-Rendering zurück)
+    {
+        use smithay::backend::drm::NodeType;
+        use smithay::backend::renderer::ImportDma;
+        use smithay::wayland::dmabuf::DmabufFeedbackBuilder;
+        let render_node = node.node_with_type(NodeType::Render).and_then(Result::ok).unwrap_or(node);
+        let formats = renderer.dmabuf_formats();
+        match DmabufFeedbackBuilder::new(render_node.dev_id(), formats).build() {
+            Ok(feedback) => {
+                let global = state.dmabuf_state.create_global_with_default_feedback::<Nocta>(&state.display_handle, &feedback);
+                state.dmabuf_global = Some(global);
+                tracing::info!(node = %render_node, "linux-dmabuf angeboten");
+            }
+            Err(e) => tracing::warn!("linux-dmabuf nicht angeboten: {e}"),
+        }
+        // Explizite Synchronisierung nur, wenn der Treiber syncobj_eventfd kann (NVIDIA ab 555, Mesa)
+        if smithay::wayland::drm_syncobj::supports_syncobj_eventfd(&fd) {
+            state.syncobj_state = Some(smithay::wayland::drm_syncobj::DrmSyncobjState::new::<Nocta>(&state.display_handle, fd.clone()));
+            tracing::info!("linux-drm-syncobj-v1 angeboten");
+        } else {
+            tracing::info!("linux-drm-syncobj-v1 nicht verfügbar (Treiber ohne syncobj_eventfd)");
+        }
+    }
     state.backend = Backend::Drm(Box::new(DrmBackend { session: session.clone(), renderer, drm, surfaces, node }));
     state.pointer_location = state
         .space
@@ -395,4 +419,12 @@ pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
     })();
     state.backend = Backend::Drm(b);
     result
+}
+
+impl DrmBackend {
+    /// Einen App-Puffer (dmabuf) probeweise importieren: Erfolg = die GPU kann ihn darstellen.
+    pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
+        use smithay::backend::renderer::ImportDma;
+        self.renderer.import_dmabuf(dmabuf, None).is_ok()
+    }
 }

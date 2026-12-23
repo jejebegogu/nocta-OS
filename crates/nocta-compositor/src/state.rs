@@ -36,6 +36,7 @@ pub struct Nocta {
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
     pub loop_signal: LoopSignal,
+    pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, Nocta>,
 
     pub space: Space<Window>,
     pub popups: PopupManager,
@@ -72,6 +73,12 @@ pub struct Nocta {
     #[allow(dead_code)] // Global muss leben, solange der Compositor läuft
     pub xdg_decoration_state: XdgDecorationState,
     pub shm_state: ShmState,
+    /// linux-dmabuf (GPU-Puffer der Apps); Global nur mit GPU-Backend (drm.rs)
+    pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
+    pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
+    /// linux-drm-syncobj-v1 (explizite Synchronisierung, v. a. für NVIDIA); nur wenn der
+    /// DRM-Treiber syncobj_eventfd kann
+    pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub layer_shell_state: WlrLayerShellState,
     #[allow(dead_code)]
     pub output_manager_state: OutputManagerState,
@@ -95,7 +102,11 @@ pub struct Nocta {
 }
 
 impl Nocta {
-    pub fn new(event_loop: &mut EventLoop<Nocta>, display: Display<Nocta>, opts: &Options) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(
+        event_loop: &mut EventLoop<'static, Nocta>,
+        display: Display<Nocta>,
+        opts: &Options,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -139,6 +150,7 @@ impl Nocta {
             socket_name,
             display_handle: dh,
             loop_signal: event_loop.get_signal(),
+            loop_handle: event_loop.handle(),
             space: Space::default(),
             popups: PopupManager::default(),
             backend: Backend::None,
@@ -160,6 +172,9 @@ impl Nocta {
             xdg_shell_state,
             xdg_decoration_state,
             shm_state,
+            dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
+            dmabuf_global: None,
+            syncobj_state: None,
             layer_shell_state,
             output_manager_state,
             seat_state,

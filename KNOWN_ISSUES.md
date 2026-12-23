@@ -464,7 +464,10 @@ von nocta-desktop ist noch nicht vorgeführt.
 nvidia-open kommt aus NVIDIAs Paketquelle ins Abbild, die CI prüft nur, dass die Module für den
 Abbild-Kernel gebaut sind (D-037). Nicht geprüft, weil keine Karte da ist: Laden auf RTX 50,
 Rendern über NVIDIA-GBM/EGL, Modeset und Bildwiederholrate, Hardware-Zeiger, Standby/Aufwachen.
-Explizite Synchronisierung (linux-drm-syncobj-v1) bietet der Compositor noch nicht an; NVIDIA
-empfiehlt sie für flackerfreie Wayland-Apps. Fällt der Treiber aus: Starteintrag „sicherer
+Seit 2026-12-23 bietet der Compositor im DRM-Betrieb linux-dmabuf v4 (mit Feedback; vorher
+renderten GL-Apps wie Firefox mangels GPU-Puffer in Software) und linux-drm-syncobj-v1 an
+(nur wenn der Treiber syncobj_eventfd kann); App-Puffer werden erst nach ihrer Fence bzw. dem
+Acquire-Punkt übernommen. Nur gebaut und im QEMU-Test protokolliert, mit echten GPU-Apps
+ungeprüft. Fällt der Treiber aus: Starteintrag „sicherer
 Grafikmodus“. Windows erscheint im Nocta-Startmenü nur, wenn seine EFI-Partition auf derselben
 Platte liegt; sonst über das Bootmenü des Mainboards.

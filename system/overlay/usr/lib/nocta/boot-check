@@ -342,7 +342,9 @@ drm_check() {
     p1=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
     sleep 10
     p2=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
-    log "NOCTA-DRM-LOG: idle: $((${p2:-0} - ${p1:-0})) Bilder in 10 s ohne Eingabe"
+    log "NOCTA-DRM-LOG: idle: $((${p2:-0} - ${p1:-0})) Bilder in 10 s ohne Eingabe, Glas-Aufnahmen gesamt: $(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"stats"}' 2>/dev/null)"
+    # GPU-Puffer und explizite Synchronisierung (D-037): nur Protokoll, hängt vom Treiber ab
+    grep -aE "linux-dmabuf|syncobj" /run/nocta-drm.log | sed 's/\x1b\[[0-9;]*m//g; s/^/NOCTA-DRM-LOG: /' | head -n 4 > /dev/ttyS0 2>/dev/null
     layers=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"layers"}' 2>/dev/null)
     log "NOCTA-DRM-LOG: layers=$layers"
     if echo "$layers" | grep -q '"namespace":"nocta-panel"'; then
