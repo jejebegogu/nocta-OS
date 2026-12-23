@@ -456,3 +456,22 @@ Einstellungen).
 **Folgen:** Headerbar-Apps (GTK mit eigener Kopfleiste) zeigen weiter ihre Kopfleiste unter der
 Nocta-Titelleiste, aber ohne eigene Fensterknöpfe. Abbild wächst um die Noto-CJK-Schriften
 (rund 100 MB). Nachweis mit echtem Firefox steht aus (im Container nicht installiert).
+
+## D-040 · 2026-12-23 · angenommen · Xwayland für X11-Programme (Steam, ältere Linux-Spiele)
+**Kontext:** Steam für Linux und viele Linux-Spiele sind X11-Programme. Ohne X-Server starten sie
+unter Nocta gar nicht.
+**Entscheidung:** Der Compositor startet Xwayland selbst (smithay `XWayland` + `X11Wm`, Modul
+`xwayland.rs`) und setzt `DISPLAY` für alles, was er startet. X11-Fenster bekommen keine
+Nocta-Titelleiste (sie zeichnen meist eigene oder keine), werden mittig auf dem aktiven Bildschirm
+geöffnet und nehmen am normalen Fokus, Vollbild, Maximieren, Minimieren und Schließen teil.
+Tastaturfokus läuft über die Wayland-Fläche plus `SetInputFocus` über eine eigene X-Verbindung.
+Zwischenablage (Clipboard und Primary) wird in beide Richtungen vermittelt. Dazu bietet der
+Compositor `wlr-data-control` an, damit Zwischenablage-Werkzeuge (wl-copy/wl-paste, Verläufe)
+funktionieren. `NOCTA_XWAYLAND=0` schaltet Xwayland ab.
+**Abgrenzung:** Xwayland ist der X-Server von X.Org (Linux-Grafikstapel), keine Windows-
+Kompatibilitätsschicht. Die Regel „kein Wine/Proton“ betrifft Noctas eigene EXE-Unterstützung
+(nocta-pe) und wird davon nicht berührt.
+**Alternativen:** XWayland-Satellite als eigener Prozess (verworfen: zusätzlicher Dienst, gleicher
+Funktionsumfang); X11 gar nicht unterstützen (verworfen: kein Steam).
+**Folgen:** `wlr-data-control` erlaubt jeder Wayland-App, die Zwischenablage zu lesen (wie bei
+sway/KDE üblich). Lücken siehe KI-X11-001.

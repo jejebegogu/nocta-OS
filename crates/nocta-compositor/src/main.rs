@@ -31,6 +31,7 @@ mod screenshot;
 mod snap;
 mod state;
 mod watchdog;
+mod xwayland;
 use nocta_design::wallpaper;
 mod winit;
 
@@ -150,6 +151,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     outputs::init(&mut event_loop, &mut state)?;
+    // Xwayland vor dem Startbefehl, damit gestartete Programme DISPLAY erben
+    xwayland::start(&mut event_loop, &mut state);
     night::init(&mut event_loop, &mut state)?;
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;

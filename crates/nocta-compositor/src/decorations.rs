@@ -120,6 +120,9 @@ pub fn titlebar_rect(content_loc: Point<i32, Logical>, content_size: Size<i32, L
 }
 
 pub fn window_title(window: &Window) -> String {
+    if let Some(x) = window.x11_surface() {
+        return x.title();
+    }
     window
         .toplevel()
         .map(|t| {

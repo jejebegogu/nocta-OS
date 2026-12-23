@@ -528,6 +528,18 @@ where
         let (window, loc) = (window, *loc);
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
+        // X11-Fenster (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
+        if window.x11_surface().is_some() {
+            if genie.is_some() {
+                continue;
+            }
+            let render_loc = (loc - window.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
+            let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), xf.alpha);
+            let group: Vec<NoctaElement<R>> = elems.into_iter().map(NoctaElement::Surface).collect();
+            let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
+            acc.splice(0..0, apply_xform(group, &rel, scale));
+            continue;
+        }
         let Some(toplevel) = window.toplevel() else {
             continue;
         };

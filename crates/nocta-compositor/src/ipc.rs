@@ -93,7 +93,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
         }
         Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
-        Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
+        Some("version") => {
+            json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "xdisplay": state.xdisplay, "xwm": state.xwm.is_some()})
+        }
         Some("windows") => {
             let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
             let shown = state
@@ -105,6 +107,21 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let list: Vec<Value> = shown
                 .chain(hidden)
                 .filter_map(|(w, loc, minimized)| {
+                    if let Some(x) = w.x11_surface() {
+                        if x.is_override_redirect() {
+                            return None;
+                        }
+                        let size = x.geometry().size;
+                        return Some(json!({
+                            "title": x.title(), "app_id": x.class(), "x11": true,
+                            "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
+                            "focused": x.wl_surface().is_some() && x.wl_surface() == focused,
+                            "pinned": WindowData::get(w).pinned.get(),
+                            "maximized": x.is_maximized(),
+                            "fullscreen": x.is_fullscreen(),
+                            "minimized": minimized,
+                        }));
+                    }
                     let t = w.toplevel()?;
                     let size = w.geometry().size;
                     let (title, app_id) = with_states(t.wl_surface(), |s| {

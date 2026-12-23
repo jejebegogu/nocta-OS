@@ -54,6 +54,7 @@ fn start_backend_env(name: &str, backend: &str, size: &str, envs: &[(&str, &str)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("XDG_CONFIG_HOME", &runtime) // set_scale speichert, nie in die echte Konfiguration
         .env("RUST_LOG", "warn")
+        .env("NOCTA_XWAYLAND", "0") // nur der X11-Test braucht Xwayland
         .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .spawn()
@@ -831,4 +832,99 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy, "button": "release"}));
     let third_x = ux + g + ((2.0 / 3.0) * (800 - g) as f64).round() as i64;
     assert_eq!(xy(&window_by_title(&c, "Rast")), (third_x, uy + g + tb));
+}
+
+// ---- Xwayland ------------------------------------------------------------------------------
+
+/// Wartet, bis `cond` auf die IPC-Fensterliste zutrifft (höchstens 10 s).
+fn wait_windows(c: &Compositor, cond: impl Fn(&[serde_json::Value]) -> bool) -> Vec<serde_json::Value> {
+    for _ in 0..100 {
+        let list = ipc(c, serde_json::json!({"cmd": "windows"}))["windows"].as_array().cloned().unwrap_or_default();
+        if cond(&list) {
+            return list;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("Bedingung nicht erreicht: {:?}", ipc(c, serde_json::json!({"cmd": "windows"})));
+}
+
+/// Beendet ein im Test gestartetes Programm sicher.
+struct Kill(Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// X11-Programme (Steam, ältere Spiele) laufen über Xwayland: Fenster erscheinen, bekommen
+/// Fokus, Vollbild deckt die Ausgabe, und die Zwischenablage geht in beide Richtungen.
+/// Braucht Xwayland, xterm, xclip und wl-clipboard (CI installiert sie).
+#[test]
+fn x11_window_focus_fullscreen_and_clipboard() {
+    let c = start_backend_env("x11", "headless", "1024x768", &[("NOCTA_XWAYLAND", "1")]);
+    let mut xdisplay = None;
+    for _ in 0..100 {
+        let v = ipc(&c, serde_json::json!({"cmd": "version"}));
+        if v["xwm"] == true {
+            xdisplay = v["xdisplay"].as_u64();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let display = format!(":{}", xdisplay.expect("Xwayland startet (ist das Paket xwayland installiert?)"));
+    let run = |prog: &str, args: &[&str]| {
+        Command::new(prog)
+            .args(args)
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", &c.runtime)
+            .env("WAYLAND_DISPLAY", &c.socket)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| panic!("{prog} fehlt: {e}"))
+    };
+
+    // Fenster erscheint als X11-Fenster, mittig und fokussiert
+    let _term = Kill(run("xterm", &["-T", "x11-test", "-geometry", "40x10", "-e", "sleep 60"]));
+    let list = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-test" && w["focused"] == true));
+    let w = list.iter().find(|w| w["title"] == "x11-test").unwrap();
+    assert_eq!(w["x11"], true);
+    assert_eq!(w["app_id"], "XTerm");
+
+    // Vollbild deckt die ganze Ausgabe
+    let _full = Kill(run("xterm", &["-T", "x11-voll", "-fullscreen", "-e", "sleep 60"]));
+    let list = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-voll" && w["fullscreen"] == true));
+    let w = list.iter().find(|w| w["title"] == "x11-voll").unwrap();
+    assert_eq!((w["x"].as_i64(), w["y"].as_i64(), w["width"].as_i64(), w["height"].as_i64()), (Some(0), Some(0), Some(1024), Some(768)));
+
+    // Zwischenablage X11 -> Wayland
+    let mut xclip = Kill(run("xclip", &["-selection", "clipboard", "-loops", "1"]));
+    {
+        let mut stdin = xclip.0.stdin.take().unwrap();
+        stdin.write_all(b"aus-x11").unwrap();
+    }
+    let mut got = String::new();
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let out = run("wl-paste", &["-n"]).wait_with_output().unwrap();
+        got = String::from_utf8_lossy(&out.stdout).into_owned();
+        if got == "aus-x11" {
+            break;
+        }
+    }
+    assert_eq!(got, "aus-x11");
+
+    // Zwischenablage Wayland -> X11 (wl-copy bleibt im Hintergrund, bis jemand anderes kopiert)
+    let _copy = Kill(run("wl-copy", &["--foreground", "aus-wayland"]));
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let out = run("xclip", &["-o", "-selection", "clipboard", "-t", "UTF8_STRING"]).wait_with_output().unwrap();
+        got = String::from_utf8_lossy(&out.stdout).into_owned();
+        if got == "aus-wayland" {
+            break;
+        }
+    }
+    assert_eq!(got, "aus-wayland");
 }

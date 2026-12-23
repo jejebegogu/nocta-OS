@@ -15,6 +15,7 @@ use smithay::wayland::compositor::{
     get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler, CompositorState,
 };
 use smithay::wayland::output::OutputHandler;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
     set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
 };
@@ -37,6 +38,9 @@ impl CompositorHandler for Nocta {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        if let Some(x) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            return &x.compositor_state;
+        }
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
@@ -183,7 +187,7 @@ impl XdgShellHandler for Nocta {
             }
             self.space.unmap_elem(&w);
         }
-        self.minimized.retain(|(w, _)| w.toplevel().is_none_or(|t| t.wl_surface() != surface.wl_surface()));
+        self.minimized.retain(|(w, _)| w.wl_surface().is_none_or(|s| &*s != surface.wl_surface()));
         // Fokus an das oberste verbleibende Fenster geben.
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus_window(&top, smithay::utils::SERIAL_COUNTER.next_serial());
@@ -548,9 +552,11 @@ impl SeatHandler for Nocta {
         set_primary_focus(dh, seat, client);
         // Aktivierungszustand der Fenster nachführen (für aktive/inaktive Titelleisten).
         for w in self.space.elements() {
-            let active = w.toplevel().is_some_and(|t| Some(t.wl_surface()) == focused);
+            let active = w.wl_surface().is_some_and(|s| Some(&*s) == focused);
             if w.set_activated(active) {
-                w.toplevel().unwrap().send_pending_configure();
+                if let Some(t) = w.toplevel() {
+                    t.send_pending_configure();
+                }
             }
         }
         self.needs_redraw = true;
@@ -564,7 +570,43 @@ smithay::delegate_cursor_shape!(Nocta);
 
 impl SelectionHandler for Nocta {
     type SelectionUserData = ();
+
+    /// Eine Wayland-App hat kopiert: Xwayland erfährt es, damit X-Programme einfügen können.
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        _seat: smithay::input::Seat<Self>,
+    ) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.new_selection(ty, source.map(|s| s.mime_types())) {
+                tracing::warn!("Zwischenablage an X11 nicht weitergegeben: {e}");
+            }
+        }
+    }
+
+    /// Eine Wayland-App fügt ein, was ein X-Programm kopiert hat.
+    fn send_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        mime_type: String,
+        fd: std::os::unix::io::OwnedFd,
+        _seat: smithay::input::Seat<Self>,
+        _user_data: &(),
+    ) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(e) = xwm.send_selection(ty, mime_type, fd, self.loop_handle.clone()) {
+                tracing::warn!("Zwischenablage aus X11 nicht lesbar: {e}");
+            }
+        }
+    }
 }
+impl smithay::wayland::selection::wlr_data_control::DataControlHandler for Nocta {
+    fn data_control_state(&self) -> &smithay::wayland::selection::wlr_data_control::DataControlState {
+        &self.data_control_state
+    }
+}
+smithay::delegate_data_control!(Nocta);
 impl DataDeviceHandler for Nocta {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state

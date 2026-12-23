@@ -5,7 +5,7 @@ dokumentierter manueller Test mit Datum.
 
 ## Linux-Anwendungen
 Debian-Basis (D-002): alle Debian-Pakete über APT/DPKG. Wayland-Apps nativ, X11-Apps über
-Xwayland (sobald der Compositor M1 erreicht). Noch kein bootfähiges Nocta-Image – Stand siehe PROGRESS.md.
+Xwayland (D-040, Lücken in KI-X11-001). Noch kein bootfähiges Nocta-Image – Stand siehe PROGRESS.md.
 
 ## Windows-Anwendungen (`nocta-pe`, ohne Wine)
 

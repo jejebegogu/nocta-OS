@@ -491,3 +491,13 @@ Acquire-Punkt übernommen. Nur gebaut und im QEMU-Test protokolliert, mit echten
 ungeprüft. Fällt der Treiber aus: Starteintrag „sicherer
 Grafikmodus“. Windows erscheint im Nocta-Startmenü nur, wenn seine EFI-Partition auf derselben
 Platte liegt; sonst über das Bootmenü des Mainboards.
+
+## KI-X11-001 · Xwayland: erster Umfang (2026-12-23)
+Geprüft im Test `x11_window_focus_fullscreen_and_clipboard` (headless, echtes Xwayland mit xterm,
+xclip, wl-clipboard): Fenster erscheinen, bekommen Fokus, Vollbild deckt die Ausgabe,
+Zwischenablage in beide Richtungen. Maximieren/Wiederherstellen per `_NET_WM_STATE` von Hand
+geprüft. Offen: Größe ändern per Maus über `_NET_WM_MOVERESIZE` (Anfrage wird ignoriert; Verschieben
+geht), X11-Fenster haben keine Nocta-Titelleiste und kein Glas, bei Skalierung >1 werden X11-Fenster
+hochgerechnet und sind daher unscharf, Ziehen und
+Ablegen zwischen X11 und Wayland fehlt, Zwischenablage bietet X-Programmen nur `UTF8_STRING`
+(nicht das alte `STRING`). Mit Steam, echten Spielen und auf echter Hardware ungeprüft.

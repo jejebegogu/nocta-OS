@@ -1,0 +1,341 @@
+//! Xwayland: X11-Programme (z. B. Steam, ältere Spiele) als Fenster im Compositor.
+//!
+//! Der Compositor startet Xwayland selbst (smithay `XWayland::spawn`), setzt `DISPLAY` für
+//! seine Kindprozesse und führt als X11-Fenstermanager (smithay `X11Wm`): Fenster werden wie
+//! Wayland-Fenster in den Space gelegt, Menüs/Tooltips (override-redirect) an ihrer Lage,
+//! Vollbild deckt den Bildschirm, die Zwischenablage wird in beide Richtungen weitergereicht.
+//! X11-Fenster bekommen keine Nocta-Titelleiste (sie zeichnen ihren Rahmen meist selbst).
+//! Tastaturfokus: Wayland-Fokus auf die Fläche plus X-Eingabefokus (`focus_x11`).
+
+use crate::decorations::WindowData;
+use crate::state::Nocta;
+use smithay::desktop::Window;
+use smithay::reexports::calloop::EventLoop;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Rectangle};
+use smithay::wayland::selection::data_device::{
+    clear_data_device_selection, current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection,
+};
+use smithay::wayland::selection::primary_selection::{
+    clear_primary_selection, current_primary_selection_userdata, request_primary_client_selection, set_primary_selection,
+};
+use smithay::wayland::selection::SelectionTarget;
+use smithay::wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState};
+use smithay::xwayland::xwm::{Reorder, ResizeEdge, XwmId};
+use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler};
+use std::os::unix::io::OwnedFd;
+
+/// Xwayland starten. `DISPLAY` gilt sofort (die Sockets lauschen schon; X-Programme, die vor
+/// „bereit“ verbinden, warten einfach). Fehlt Xwayland, läuft der Compositor ohne X11 weiter.
+pub fn start(event_loop: &mut EventLoop<'static, Nocta>, state: &mut Nocta) {
+    if std::env::var("NOCTA_XWAYLAND").is_ok_and(|v| v == "0") {
+        return;
+    }
+    let (xwayland, client) = match XWayland::spawn(
+        &state.display_handle,
+        None,
+        std::iter::empty::<(String, String)>(),
+        true,
+        std::process::Stdio::null(),
+        std::process::Stdio::null(),
+        |_| (),
+    ) {
+        Ok(x) => x,
+        Err(e) => {
+            tracing::warn!("Xwayland nicht gestartet (X11-Programme gehen nicht): {e}");
+            return;
+        }
+    };
+    let xdisp = xwayland.display_number();
+    // SAFETY: single-threaded beim Start; DISPLAY gilt für danach gestartete Kindprozesse.
+    unsafe { std::env::set_var("DISPLAY", format!(":{xdisp}")) };
+    state.xdisplay = Some(xdisp);
+    let res = event_loop.handle().insert_source(xwayland, move |event, _, state: &mut Nocta| match event {
+        XWaylandEvent::Ready { x11_socket, display_number } => {
+            match X11Wm::start_wm(state.loop_handle.clone(), x11_socket, client.clone()) {
+                Ok(wm) => {
+                    state.xwm = Some(wm);
+                    tracing::info!("Xwayland bereit auf :{display_number}");
+                }
+                Err(e) => tracing::warn!("X11-Fenstermanager nicht gestartet: {e}"),
+            }
+        }
+        XWaylandEvent::Error => tracing::warn!("Xwayland ist beim Start abgestürzt"),
+    });
+    if let Err(e) = res {
+        tracing::warn!("Xwayland-Ereignisquelle: {e}");
+    }
+    tracing::info!("Xwayland gestartet auf :{xdisp}");
+}
+
+/// X-Eingabefokus auf ein X11-Fenster setzen (der Wayland-Fokus allein reicht Xwayland nicht).
+/// Eigene, schlanke X-Verbindung; schlägt sie fehl, bleibt es beim Wayland-Fokus.
+pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
+    use smithay::reexports::x11rb::connection::Connection;
+    use smithay::reexports::x11rb::protocol::xproto::{ConnectionExt, InputFocus};
+    if state.x11_focus_conn.is_none() {
+        let Some(d) = state.xdisplay else { return };
+        match smithay::reexports::x11rb::rust_connection::RustConnection::connect(Some(&format!(":{d}"))) {
+            Ok((c, _)) => state.x11_focus_conn = Some(c),
+            Err(e) => {
+                tracing::debug!("X-Fokusverbindung: {e}");
+                return;
+            }
+        }
+    }
+    if let Some(c) = &state.x11_focus_conn {
+        let ok = c.set_input_focus(InputFocus::POINTER_ROOT, x.window_id(), smithay::reexports::x11rb::CURRENT_TIME).is_ok()
+            && c.flush().is_ok();
+        if !ok {
+            state.x11_focus_conn = None;
+        }
+    }
+    if let Some(wm) = state.xwm.as_mut() {
+        let _ = wm.raise_window(x);
+    }
+}
+
+fn window_of(state: &Nocta, x: &X11Surface) -> Option<Window> {
+    state.space.elements().find(|w| w.x11_surface() == Some(x)).cloned()
+}
+
+impl Nocta {
+    /// Lage für ein neues X11-Fenster: mittig auf dem Bildschirm unter dem Mauszeiger
+    fn x11_placement(&self, x: &X11Surface) -> Rectangle<i32, Logical> {
+        let mut geo = x.geometry();
+        if let Some(out) = self.active_output().and_then(|o| self.space.output_geometry(&o)) {
+            if x.is_fullscreen() {
+                return out;
+            }
+            geo.size.w = geo.size.w.clamp(1, out.size.w);
+            geo.size.h = geo.size.h.clamp(1, out.size.h);
+            // Programme, die eine eigene Lage wünschen (≠ 0,0 und auf dem Bildschirm), behalten sie
+            if geo.loc == (0, 0).into() || !out.overlaps(geo) {
+                geo.loc = (out.loc.x + (out.size.w - geo.size.w) / 2, out.loc.y + (out.size.h - geo.size.h) / 2).into();
+            }
+        }
+        geo
+    }
+
+    fn x11_set_fullscreen(&mut self, x: &X11Surface, on: bool) {
+        let Some(window) = window_of(self, x) else { return };
+        let data = WindowData::get(&window);
+        if on {
+            let Some(out) = self.output_of_window(&window).or_else(|| self.active_output()) else { return };
+            let Some(geo) = self.space.output_geometry(&out) else { return };
+            if data.fullscreen.get().is_none() {
+                let loc = self.space.element_location(&window).unwrap_or_default();
+                data.fullscreen.set(Some(Rectangle::new(loc, x.geometry().size)));
+            }
+            let _ = x.set_fullscreen(true);
+            let _ = x.configure(geo);
+            self.space.map_element(window.clone(), geo.loc, true);
+        } else {
+            let _ = x.set_fullscreen(false);
+            if let Some(back) = data.fullscreen.take() {
+                let _ = x.configure(back);
+                self.space.map_element(window.clone(), back.loc, true);
+            }
+        }
+        self.needs_redraw = true;
+    }
+}
+
+impl XWaylandShellHandler for Nocta {
+    fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
+        &mut self.xwayland_shell_state
+    }
+
+    /// Erst jetzt hat das X-Fenster eine Wayland-Fläche, die Tastaturfokus bekommen kann.
+    fn surface_associated(&mut self, _xwm: XwmId, _wl: WlSurface, surface: X11Surface) {
+        if surface.is_override_redirect() {
+            return;
+        }
+        if let Some(w) = window_of(self, &surface) {
+            self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+    }
+}
+smithay::delegate_xwayland_shell!(Nocta);
+
+impl XwmHandler for Nocta {
+    fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
+        self.xwm.as_mut().expect("X11-Fenstermanager läuft")
+    }
+
+    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+
+    fn map_window_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        if let Err(e) = x.set_mapped(true) {
+            tracing::warn!("X11-Fenster nicht abbildbar: {e}");
+            return;
+        }
+        let geo = self.x11_placement(&x);
+        let _ = x.configure(geo);
+        let window = Window::new_x11_window(x.clone());
+        WindowData::get(&window).placed.set(true);
+        if x.is_fullscreen() {
+            WindowData::get(&window).fullscreen.set(Some(geo));
+        }
+        self.space.map_element(window.clone(), geo.loc, true);
+        if !x.is_override_redirect() {
+            self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+        self.needs_redraw = true;
+    }
+
+    fn mapped_override_redirect_window(&mut self, _xwm: XwmId, x: X11Surface) {
+        let loc = x.geometry().loc;
+        let window = Window::new_x11_window(x);
+        WindowData::get(&window).placed.set(true);
+        self.space.map_element(window, loc, true);
+        self.needs_redraw = true;
+    }
+
+    fn unmapped_window(&mut self, _xwm: XwmId, x: X11Surface) {
+        if let Some(w) = window_of(self, &x) {
+            self.space.unmap_elem(&w);
+        }
+        if !x.is_override_redirect() {
+            let _ = x.set_mapped(false);
+        }
+        // Fokus an das oberste verbleibende Fenster
+        let top = self.space.elements().rev().find(|w| w.x11_surface().is_none_or(|s| !s.is_override_redirect())).cloned();
+        if let Some(top) = top {
+            self.focus_window(&top, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+        self.needs_redraw = true;
+    }
+
+    fn destroyed_window(&mut self, _xwm: XwmId, _x: X11Surface) {}
+
+    fn configure_request(
+        &mut self,
+        _xwm: XwmId,
+        x: X11Surface,
+        px: Option<i32>,
+        py: Option<i32>,
+        w: Option<u32>,
+        h: Option<u32>,
+        _reorder: Option<Reorder>,
+    ) {
+        // Vollbild bleibt Vollbild; sonst Größe (und vor dem Abbilden auch Lage) zulassen
+        if let Some(win) = window_of(self, &x) {
+            if crate::decorations::is_fullscreen(&win) {
+                let _ = x.configure(x.geometry());
+                return;
+            }
+        }
+        let mut geo = x.geometry();
+        if let Some(w) = w {
+            geo.size.w = w as i32;
+        }
+        if let Some(h) = h {
+            geo.size.h = h as i32;
+        }
+        if window_of(self, &x).is_none() {
+            if let Some(px) = px {
+                geo.loc.x = px;
+            }
+            if let Some(py) = py {
+                geo.loc.y = py;
+            }
+        }
+        let _ = x.configure(geo);
+    }
+
+    fn configure_notify(&mut self, _xwm: XwmId, x: X11Surface, geometry: Rectangle<i32, Logical>, _above: Option<u32>) {
+        if let Some(w) = window_of(self, &x) {
+            self.space.map_element(w, geometry.loc, false);
+            self.needs_redraw = true;
+        }
+    }
+
+    fn maximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        let Some(w) = window_of(self, &x) else { return };
+        let Some(area) = self.output_of_window(&w).and_then(|o| self.usable_area(&o)) else { return };
+        let data = WindowData::get(&w);
+        if data.restore.get().is_none() {
+            data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
+        }
+        let _ = x.set_maximized(true);
+        let _ = x.configure(area);
+        self.space.map_element(w, area.loc, true);
+    }
+
+    fn unmaximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        let Some(w) = window_of(self, &x) else { return };
+        let _ = x.set_maximized(false);
+        if let Some(back) = WindowData::get(&w).restore.take() {
+            let _ = x.configure(back);
+            self.space.map_element(w, back.loc, true);
+        }
+    }
+
+    fn fullscreen_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        self.x11_set_fullscreen(&x, true);
+    }
+
+    fn unfullscreen_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        self.x11_set_fullscreen(&x, false);
+    }
+
+    fn minimize_request(&mut self, _xwm: XwmId, x: X11Surface) {
+        if let Some(w) = window_of(self, &x) {
+            self.minimize_window(&w);
+        }
+    }
+
+    fn resize_request(&mut self, _xwm: XwmId, _x: X11Surface, _button: u32, _edge: ResizeEdge) {
+        // Größe ziehen für X11-Fenster ohne Nocta-Rahmen: noch nicht unterstützt (KI-X11-001)
+    }
+
+    fn move_request(&mut self, _xwm: XwmId, x: X11Surface, _button: u32) {
+        let Some(w) = window_of(self, &x) else { return };
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let Some(start) = pointer.grab_start_data() else { return };
+        crate::grabs::start_move(self, &pointer, w, start, smithay::utils::SERIAL_COUNTER.next_serial());
+    }
+
+    fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
+        // Nur das X-Programm mit dem Tastaturfokus darf die Zwischenablage lesen
+        let focused = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        self.space
+            .elements()
+            .filter_map(|w| w.x11_surface())
+            .any(|s| s.xwm_id() == Some(xwm) && s.wl_surface().is_some() && s.wl_surface() == focused)
+    }
+
+    fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
+        let r = match selection {
+            SelectionTarget::Clipboard => request_data_device_client_selection(&self.seat, mime_type, fd).map_err(|e| e.to_string()),
+            SelectionTarget::Primary => request_primary_client_selection(&self.seat, mime_type, fd).map_err(|e| e.to_string()),
+        };
+        if let Err(e) = r {
+            tracing::debug!("Zwischenablage für X11 nicht lesbar: {e}");
+        }
+    }
+
+    fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+        match selection {
+            SelectionTarget::Clipboard => set_data_device_selection(&self.display_handle, &self.seat, mime_types, ()),
+            SelectionTarget::Primary => set_primary_selection(&self.display_handle, &self.seat, mime_types, ()),
+        }
+    }
+
+    fn cleared_selection(&mut self, _xwm: XwmId, selection: SelectionTarget) {
+        match selection {
+            SelectionTarget::Clipboard => {
+                if current_data_device_selection_userdata(&self.seat).is_some() {
+                    clear_data_device_selection(&self.display_handle, &self.seat)
+                }
+            }
+            SelectionTarget::Primary => {
+                if current_primary_selection_userdata(&self.seat).is_some() {
+                    clear_primary_selection(&self.display_handle, &self.seat)
+                }
+            }
+        }
+    }
+}

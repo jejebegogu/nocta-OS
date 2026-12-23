@@ -22,7 +22,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
 - [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)
-- [ ] Xwayland
+- [x] Xwayland (Fenster, Fokus, Vollbild, Zwischenablage; Lücken: KI-X11-001)
 **Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.
 
 ## M2 – Effekte und Performance (Q2 bis Q3 2027)

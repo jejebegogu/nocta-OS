@@ -13,6 +13,7 @@ use smithay::reexports::wayland_server::{Display, DisplayHandle};
 use smithay::utils::{Logical, Point};
 use smithay::wayland::compositor::{with_states, CompositorClientState, CompositorState};
 use smithay::wayland::output::OutputManagerState;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
@@ -81,12 +82,19 @@ pub struct Nocta {
     /// linux-drm-syncobj-v1 (explizite Synchronisierung, v. a. für NVIDIA); nur wenn der
     /// DRM-Treiber syncobj_eventfd kann
     pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
+    /// Xwayland (xwayland.rs): Fenstermanager, Displaynummer, eigene X-Verbindung für den Fokus
+    pub xwm: Option<smithay::xwayland::X11Wm>,
+    pub xdisplay: Option<u32>,
+    pub x11_focus_conn: Option<smithay::reexports::x11rb::rust_connection::RustConnection>,
+    pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     pub layer_shell_state: WlrLayerShellState,
     #[allow(dead_code)]
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Nocta>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: smithay::wayland::selection::primary_selection::PrimarySelectionState,
+    /// wlr-data-control: Zwischenablage-Werkzeuge (wl-copy/wl-paste, Verlaufsdienste) ohne Fokus
+    pub data_control_state: smithay::wayland::selection::wlr_data_control::DataControlState,
     /// Gebrochene Skalierung für Clients (wp_fractional_scale_v1 + wp_viewporter)
     // Nur am Leben halten: die Globals verschwinden, wenn der Zustand fällt
     pub _fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
@@ -110,6 +118,7 @@ impl Nocta {
         opts: &Options,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let dh = display.handle();
+        let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
@@ -122,6 +131,8 @@ impl Nocta {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
+        let data_control_state =
+            smithay::wayland::selection::wlr_data_control::DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let fractional_scale_state = smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let cursor_shape_state = smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
@@ -182,11 +193,16 @@ impl Nocta {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_global: None,
             syncobj_state: None,
+            xwm: None,
+            xdisplay: None,
+            x11_focus_conn: None,
+            xwayland_shell_state,
             layer_shell_state,
             output_manager_state,
             seat_state,
             data_device_state,
             primary_selection_state,
+            data_control_state,
             _fractional_scale_state: fractional_scale_state,
             _viewporter_state: viewporter_state,
             seat,
@@ -261,7 +277,7 @@ impl Nocta {
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.space.elements().find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface)).cloned()
+        self.space.elements().find(|w| w.wl_surface().is_some_and(|s| &*s == surface)).cloned()
     }
 
     /// Fenster in den Vordergrund holen und Tastaturfokus geben.
@@ -301,6 +317,9 @@ impl Nocta {
     /// `None`, wenn die App kein Fenster hat (dann startet das Dock sie).
     pub fn activate_app(&mut self, app_id: &str) -> Option<&'static str> {
         let id_of = |w: &Window| {
+            if let Some(x) = w.x11_surface() {
+                return x.class();
+            }
             w.toplevel()
                 .and_then(|t| {
                     with_states(t.wl_surface(), |s| {
@@ -314,7 +333,7 @@ impl Nocta {
         let focused = self.seat.get_keyboard().and_then(|k| k.current_focus());
         let visible: Vec<Window> = self.space.elements().filter(|w| id_of(w) == app_id).cloned().collect();
         if let Some(top) = visible.last() {
-            let is_focused = top.toplevel().is_some_and(|t| focused.as_ref() == Some(t.wl_surface()));
+            let is_focused = top.wl_surface().is_some_and(|s| focused.as_ref() == Some(&*s));
             if is_focused {
                 self.minimize_window(&top.clone());
                 return Some("minimized");
@@ -332,6 +351,9 @@ impl Nocta {
 
     /// app_id eines Fensters (leer, wenn unbekannt)
     pub fn app_id_of(w: &Window) -> String {
+        if let Some(x) = w.x11_surface() {
+            return x.class();
+        }
         w.toplevel()
             .and_then(|t| {
                 with_states(t.wl_surface(), |s| {
@@ -390,6 +412,8 @@ impl Nocta {
             if d.close_pending.replace(false) {
                 if let Some(t) = w.toplevel() {
                     t.send_close();
+                } else if let Some(x) = w.x11_surface() {
+                    let _ = x.close();
                 }
             }
             // Fenster lebt nach 2 s noch (z. B. „Änderungen speichern?“): Standbild verwerfen
@@ -485,6 +509,12 @@ impl Nocta {
         if let Some(t) = window.toplevel() {
             let kb = self.seat.get_keyboard().unwrap();
             kb.set_focus(self, Some(t.wl_surface().clone()), serial);
+        } else if let Some(x) = window.x11_surface() {
+            if let Some(s) = x.wl_surface() {
+                let kb = self.seat.get_keyboard().unwrap();
+                kb.set_focus(self, Some(s), serial);
+            }
+            crate::xwayland::focus_x11(self, x);
         }
         self.needs_redraw = true;
     }
