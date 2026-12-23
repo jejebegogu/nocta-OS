@@ -8,6 +8,7 @@
 
 mod anim;
 mod chrome;
+mod constraints;
 mod cursor;
 mod decorations;
 mod display;

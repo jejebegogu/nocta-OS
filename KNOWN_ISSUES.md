@@ -497,7 +497,16 @@ Geprüft im Test `x11_window_focus_fullscreen_and_clipboard` (headless, echtes X
 xclip, wl-clipboard): Fenster erscheinen, bekommen Fokus, Vollbild deckt die Ausgabe,
 Zwischenablage in beide Richtungen. Maximieren/Wiederherstellen per `_NET_WM_STATE` von Hand
 geprüft. Offen: Größe ändern per Maus über `_NET_WM_MOVERESIZE` (Anfrage wird ignoriert; Verschieben
-geht), X11-Fenster haben keine Nocta-Titelleiste und kein Glas, bei Skalierung >1 werden X11-Fenster
+auf Anfrage des Programms ist eingebaut, aber ungetestet), X11-Fenster haben keine Nocta-Titelleiste und kein Glas, bei Skalierung >1 werden X11-Fenster
 hochgerechnet und sind daher unscharf, Ziehen und
 Ablegen zwischen X11 und Wayland fehlt, Zwischenablage bietet X-Programmen nur `UTF8_STRING`
 (nicht das alte `STRING`). Mit Steam, echten Spielen und auf echter Hardware ungeprüft.
+
+## KI-COMP-011 · Spiele-Zeiger: Festhalten und Einsperren (2026-12-23)
+pointer-constraints-v1 und relative-pointer-v1 sind da und mit einem echten Wayland-Client
+getestet (`tests/pointer_lock.rs`: festgehaltener Zeiger bleibt stehen, das Spiel bekommt jede
+rohe Bewegung; eingesperrter Zeiger verlässt das Fenster nicht). Xwayland nutzt dieselben
+Protokolle für X11-Spiele, das ist aber nur über den Protokollweg abgedeckt, nicht mit einem echten
+X11-Spiel geprüft. Fokuswechsel per Tastatur gibt den Zeiger frei. Offen: Einsperr-Regionen werden
+nur an der Zielposition geprüft (kein Gleiten entlang des Rands wie bei KWin), in der VM mit
+Tablet-Zeiger (absolute Position) gibt es keine relative Bewegung.

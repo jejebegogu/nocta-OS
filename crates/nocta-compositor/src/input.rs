@@ -56,13 +56,7 @@ impl Nocta {
                 self.pointer_moved(pos, event.time_msec());
             }
             InputEvent::PointerMotion { event, .. } => {
-                // Relative Bewegung (echte Mäuse/Touchpads über libinput): auf die Bildschirme begrenzen
-                let bounds = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).reduce(|a, b| a.merge(b));
-                let Some(bounds) = bounds else { return };
-                let mut pos = self.pointer_location + event.delta();
-                pos.x = pos.x.clamp(bounds.loc.x as f64, (bounds.loc.x + bounds.size.w - 1) as f64);
-                pos.y = pos.y.clamp(bounds.loc.y as f64, (bounds.loc.y + bounds.size.h - 1) as f64);
-                self.pointer_moved(pos, event.time_msec());
+                self.pointer_relative(event.delta(), event.delta_unaccel(), event.time(), event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
@@ -167,6 +161,23 @@ impl Nocta {
         }
     }
 
+    /// Relative Bewegung (echte Mäuse/Touchpads über libinput): auf die Bildschirme begrenzen.
+    /// Spiele bekommen die rohe Bewegung immer; festgehaltener/eingesperrter Zeiger bleibt stehen.
+    pub fn pointer_relative(&mut self, delta: Point<f64, Logical>, delta_unaccel: Point<f64, Logical>, utime: u64, time: u32) {
+        let bounds = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).reduce(|a, b| a.merge(b));
+        let Some(bounds) = bounds else { return };
+        let mut pos = self.pointer_location + delta;
+        pos.x = pos.x.clamp(bounds.loc.x as f64, (bounds.loc.x + bounds.size.w - 1) as f64);
+        pos.y = pos.y.clamp(bounds.loc.y as f64, (bounds.loc.y + bounds.size.h - 1) as f64);
+        match self.constrain_motion(delta, delta_unaccel, utime, pos) {
+            crate::constraints::Motion::Free => self.pointer_moved(pos, time),
+            crate::constraints::Motion::Hold => {
+                let pointer = self.seat.get_pointer().unwrap();
+                pointer.frame(self);
+            }
+        }
+    }
+
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
@@ -192,6 +203,7 @@ impl Nocta {
             pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         }
         pointer.frame(self);
+        self.maybe_activate_constraint();
     }
 
     /// Fenster, dessen Titelleiste unter dem Punkt liegt (oberstes zuerst).

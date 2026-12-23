@@ -290,6 +290,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 state.pointer_moved((x, y).into(), time);
             }
+            // Relative Bewegung wie von einer echten Maus (Spiele: Festhalten/Einsperren)
+            if let (Some(dx), Some(dy)) = (req.get("dx").and_then(Value::as_f64), req.get("dy").and_then(Value::as_f64)) {
+                let d = (dx, dy).into();
+                state.pointer_relative(d, d, time as u64 * 1000, time);
+            }
             // evdev: BTN_LEFT 0x110, BTN_RIGHT 0x111, BTN_MIDDLE 0x112
             let btn = match req.get("which").and_then(Value::as_str) {
                 None | Some("left") => 0x110,
@@ -304,7 +309,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 None => {}
             }
             let _ = state.display_handle.flush_clients();
-            json!({"ok": true})
+            json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
         }
         Some("activate_app") => match req.get("app_id").and_then(Value::as_str) {
             None => json!({"ok": false, "error": "app_id fehlt"}),

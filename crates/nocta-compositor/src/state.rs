@@ -95,6 +95,11 @@ pub struct Nocta {
     pub primary_selection_state: smithay::wayland::selection::primary_selection::PrimarySelectionState,
     /// wlr-data-control: Zwischenablage-Werkzeuge (wl-copy/wl-paste, Verlaufsdienste) ohne Fokus
     pub data_control_state: smithay::wayland::selection::wlr_data_control::DataControlState,
+    /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
+    #[allow(dead_code)] // hält nur das Global am Leben
+    pub pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState,
+    #[allow(dead_code)] // hält nur das Global am Leben
+    pub relative_pointer_state: smithay::wayland::relative_pointer::RelativePointerManagerState,
     /// Gebrochene Skalierung für Clients (wp_fractional_scale_v1 + wp_viewporter)
     // Nur am Leben halten: die Globals verschwinden, wenn der Zustand fällt
     pub _fractional_scale_state: smithay::wayland::fractional_scale::FractionalScaleManagerState,
@@ -131,6 +136,8 @@ impl Nocta {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
+        let pointer_constraints_state = smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
+        let relative_pointer_state = smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);
         let data_control_state =
             smithay::wayland::selection::wlr_data_control::DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
         let fractional_scale_state = smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
@@ -203,6 +210,8 @@ impl Nocta {
             data_device_state,
             primary_selection_state,
             data_control_state,
+            pointer_constraints_state,
+            relative_pointer_state,
             _fractional_scale_state: fractional_scale_state,
             _viewporter_state: viewporter_state,
             seat,
@@ -494,6 +503,13 @@ impl Nocta {
     }
 
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
+        // Ein Spiel mit festgehaltenem Zeiger gibt die Maus frei, sobald ein anderes Fenster
+        // den Fokus bekommt (Super+Tab, Launcher), sonst bliebe sie gefangen.
+        if let Some(focus) = self.seat.get_pointer().and_then(|p| p.current_focus()) {
+            if window.wl_surface().is_none_or(|s| *s != focus) {
+                self.release_constraint(&focus);
+            }
+        }
         self.space.raise_element(window, true);
         self.restack_pinned();
         if self.is_locked() {
