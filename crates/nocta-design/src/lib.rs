@@ -480,7 +480,7 @@ mod tests {
         let q = tokens().to_qml();
         assert!(q.contains("pragma Singleton"));
         assert!(q.contains("readonly property color colorAccent: \"#ff5ee8d2\""));
-        assert!(q.contains("readonly property int radiusLg: 14"));
+        assert!(q.contains("readonly property int radiusLg: 18"));
         assert!(q.contains("durationNormal: 220"));
     }
 }
