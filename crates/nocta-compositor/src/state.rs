@@ -48,6 +48,9 @@ pub struct Nocta {
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     /// Form, die der Compositor selbst vorgibt (Fensterkanten, Ziehen); hat Vorrang
     pub cursor_override: Option<crate::cursor::Shape>,
+    /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
+    pub super_tap: bool,
+    pub super_launch: bool,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
     pub pointer_over_client: bool,
     pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
@@ -138,6 +141,8 @@ impl Nocta {
             pointer_fx: Default::default(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             cursor_override: None,
+            super_tap: false,
+            super_launch: false,
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,

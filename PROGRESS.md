@@ -26,6 +26,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
   Stelle, Split-Knöpfe, Port mit Auf/Ab-Feld (msctls_updown32 neu). Test `netz_und_shell`.
 - Installer: Dual Boot neben Windows (D-034), Partition ersetzen oder freien Platz nutzen.
   Nachweis bisher: Unit-Tests im Trockenlauf und sfdisk am Abbild; VM-Test in CI ausstehend.
+- Alltag: Super kurz antippen öffnet den Starter (im Headless-Compositor per IPC-Tasten geprüft:
+  Antippen öffnet, Super+Leertaste schließt, Super+Taste öffnet nicht). Energieknöpfe im
+  Kontrollzentrum (Sperren, Standby, Neustart, Aus) und auf Anmelde-/Sperrbildschirm (Standby,
+  Neustart, Ausschalten) mit Maus; Bildschirmfoto docs/screenshots/2026-12-23-anmeldung-energieknoepfe.png.
+  Ausgelöst wurden die Aktionen selbst nicht (systemctl über logind). Firefox ESR (deutsch) ab Werk.
 ### 2026-12-19
 - WinSCP 6.7.2 zeigt jetzt Hauptfenster und Anmeldedialog (Screenshot im Headless-Compositor).
   Ursache der „Canvas does not allow drawing“-Dialoge: BeginPaint schickte WM_ERASEBKGND mit

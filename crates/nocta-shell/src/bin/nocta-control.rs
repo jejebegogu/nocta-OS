@@ -152,6 +152,10 @@ impl Control {
             wifi_fill: self.wifi_fill.value(),
             volume: vm,
             brightness: bm,
+            power: match self.hover {
+                Some(Hit::Power(i)) => Some(i),
+                _ => None,
+            },
         };
         let animating = !self.wifi_anim.done() || !self.mute_anim.done() || !self.wifi_fill.done() || va || ba;
         let px = control::render(&self.state, amount);
@@ -179,6 +183,11 @@ impl Control {
                     vol.level = v; // sofort zeigen, Backend folgt
                 }
                 control::set_volume(v)
+            }
+            Hit::Power(i) if release => {
+                // Kontrollzentrum zuerst schließen, damit es nach dem Aufwachen nicht offen steht
+                self.exit = true;
+                control::power(control::POWER[i].1)
             }
             Hit::Brightness(v) => {
                 self.sliders[1].dragged(v);
@@ -311,7 +320,11 @@ impl PointerHandler for Control {
                         _ => {}
                     }
                     let kind = |x: Option<Hit>| x.map(|h| std::mem::discriminant(&h));
-                    if kind(h) != kind(self.hover) {
+                    let differs = match (h, self.hover) {
+                        (Some(Hit::Power(a)), Some(Hit::Power(b))) => a != b,
+                        _ => kind(h) != kind(self.hover),
+                    };
+                    if differs {
                         self.hover = h;
                         self.draw();
                     }
@@ -331,6 +344,7 @@ impl PointerHandler for Control {
                         let end = match (start, h) {
                             (Hit::Volume(_), Some(Hit::Volume(v))) => Hit::Volume(v),
                             (Hit::Brightness(_), Some(Hit::Brightness(v))) => Hit::Brightness(v),
+                            (Hit::Power(a), Some(Hit::Power(b))) if a != b => continue,
                             (s, Some(e)) if std::mem::discriminant(&s) == std::mem::discriminant(&e) => e,
                             _ => continue,
                         };

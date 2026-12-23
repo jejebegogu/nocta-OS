@@ -11,16 +11,18 @@ use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_registry, delegate_seat, delegate_shm,
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
         Capability, SeatHandler, SeatState,
     },
     shell::{
@@ -42,6 +44,9 @@ struct Greeter {
     size: (u32, u32),
     bg: Option<Pixmap>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    pointer: Option<wl_pointer::WlPointer>,
+    /// Energieknopf unter dem Zeiger (unten rechts)
+    power_hover: Option<usize>,
     /// Anmeldbare Benutzer; leer → Name wird eingetippt
     users: Vec<String>,
     current: usize,
@@ -90,7 +95,7 @@ impl Greeter {
         };
         let bg = self.bg.get_or_insert_with(|| lock::background(w as i32, h as i32));
         let mode = Mode::Login { can_switch: self.users.len() > 1 };
-        let px = lock::render(bg, &user, &time, &date, self.password.chars().count(), &self.status, true, mode);
+        let px = lock::render(bg, &user, &time, &date, self.password.chars().count(), &self.status, true, mode, self.power_hover);
         let (w, h) = (w as i32, h as i32);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
@@ -245,6 +250,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         size: (0, 0),
         bg: None,
         keyboard: None,
+        pointer: None,
+        power_hover: None,
         users,
         current: 0,
         typed_user: String::new(),
@@ -297,12 +304,41 @@ impl KeyboardHandler for Greeter {
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: Modifiers, _: u32) {}
 }
 
+impl PointerHandler for Greeter {
+    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        for ev in events {
+            let (w, h) = self.size;
+            let hit = lock::power_hit(w as f32, h as f32, ev.position.0 as f32, ev.position.1 as f32);
+            match ev.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } | PointerEventKind::Leave { .. } => {
+                    let hit = if matches!(ev.kind, PointerEventKind::Leave { .. }) { None } else { hit };
+                    if hit != self.power_hover {
+                        self.power_hover = hit;
+                        self.draw();
+                    }
+                }
+                PointerEventKind::Release { button: 0x110, .. } => {
+                    if let Some(i) = hit {
+                        if !nocta_shell::control::power(lock::POWER[i].1) {
+                            eprintln!("nocta: {} fehlgeschlagen", lock::POWER[i].0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 impl SeatHandler for Greeter {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+        }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
@@ -346,5 +382,6 @@ delegate_output!(Greeter);
 delegate_shm!(Greeter);
 delegate_seat!(Greeter);
 delegate_keyboard!(Greeter);
+delegate_pointer!(Greeter);
 delegate_layer!(Greeter);
 delegate_registry!(Greeter);

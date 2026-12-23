@@ -17,6 +17,13 @@ const PAD: f32 = 16.0;
 const TILE_H: f32 = 64.0;
 const SLIDER_H: f32 = 56.0;
 const LINE_H: f32 = 36.0;
+const POWER_H: f32 = 36.0;
+const POWER_GAP: f32 = 8.0;
+
+/// Breite eines Energieknopfs
+fn power_w() -> f32 {
+    (WIDTH as f32 - 2.0 * PAD - POWER_GAP * (POWER.len() as f32 - 1.0)) / POWER.len() as f32
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Volume {
@@ -134,6 +141,32 @@ pub enum Hit {
     Mute,
     Volume(f32),
     Brightness(f32),
+    /// Energieknopf (Index in POWER)
+    Power(usize),
+}
+
+/// Energieknöpfe unten im Kontrollzentrum: (Beschriftung, Aktion)
+pub const POWER: [(&str, PowerAction); 4] =
+    [("Sperren", PowerAction::Lock), ("Standby", PowerAction::Suspend), ("Neustart", PowerAction::Reboot), ("Aus", PowerAction::PowerOff)];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PowerAction {
+    Lock,
+    Suspend,
+    Reboot,
+    PowerOff,
+}
+
+/// Energieaktion ausführen. Sperren geht über den Compositor (wie Super+L), der Rest über
+/// logind (für die aktive lokale Sitzung ohne Passwort, polkit-Standard).
+pub fn power(a: PowerAction) -> bool {
+    let arg = match a {
+        PowerAction::Lock => return crate::ipc(&serde_json::json!({"cmd": "lock"})).is_some(),
+        PowerAction::Suspend => "suspend",
+        PowerAction::Reboot => "reboot",
+        PowerAction::PowerOff => "poweroff",
+    };
+    std::process::Command::new("systemctl").arg(arg).status().is_ok_and(|s| s.success())
 }
 
 /// Senkrechte Abschnitte (Art, y0, y1) in Zeichenreihenfolge.
@@ -144,6 +177,7 @@ enum Part {
     Brightness,
     Battery,
     Empty,
+    Power,
 }
 
 fn parts(s: &State) -> Vec<(Part, f32, f32)> {
@@ -163,6 +197,7 @@ fn parts(s: &State) -> Vec<(Part, f32, f32)> {
     if want.is_empty() {
         want.push((Part::Empty, 72.0));
     }
+    want.push((Part::Power, POWER_H));
     let mut y = PAD;
     want.into_iter()
         .map(|(p, h)| {
@@ -196,6 +231,11 @@ pub fn hit(s: &State, x: f32, y: f32) -> Option<Hit> {
             Part::Volume if x < TRACK_X0 - 6.0 => Some(Hit::Mute),
             Part::Volume => Some(Hit::Volume(level)),
             Part::Brightness if x >= TRACK_X0 - 6.0 => Some(Hit::Brightness(level)),
+            Part::Power if x >= PAD && x < WIDTH as f32 - PAD => {
+                let i = ((x - PAD) / (power_w() + POWER_GAP)) as usize;
+                let inside = x - PAD - i as f32 * (power_w() + POWER_GAP) <= power_w();
+                (inside && i < POWER.len()).then_some(Hit::Power(i))
+            }
             _ => None,
         };
     }
@@ -396,6 +436,8 @@ pub struct HoverAmount {
     pub wifi_fill: f32,
     pub volume: SliderMotion,
     pub brightness: SliderMotion,
+    /// Energieknopf unter dem Zeiger
+    pub power: Option<usize>,
 }
 
 pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
@@ -483,6 +525,25 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let vw = text::measure(&val, body, Weight::Medium);
                 text::draw(&mut pm, &val, body, Weight::Medium, TRACK_X1 - vw, cy, t.color("text-primary"));
             }
+            Part::Power => {
+                let small = t.typography.size_caption as f32 + 1.0;
+                for (i, (label, a)) in POWER.iter().enumerate() {
+                    let x0 = PAD + i as f32 * (power_w() + POWER_GAP);
+                    let hot = hover.power == Some(i);
+                    if let Some(r) = icons::rounded(x0, y0, power_w(), y1 - y0, t.radius("md") as f32) {
+                        let bg = match (hot, a) {
+                            (true, PowerAction::PowerOff) => with(t.color("danger"), 0.28),
+                            (true, _) => t.color("state-hover"),
+                            _ => with(t.color("state-hover"), 0.5),
+                        };
+                        pm.fill_path(&r, &paint(bg, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                        pm.stroke_path(&r, &paint(t.color("border"), 1.0), &stroke(1.0), Transform::identity(), None);
+                    }
+                    let col = if hot { t.color("text-primary") } else { t.color("text-secondary") };
+                    let lw = text::measure(label, small, Weight::SemiBold);
+                    text::draw(&mut pm, label, small, Weight::SemiBold, x0 + (power_w() - lw) / 2.0, (y0 + y1) / 2.0 - small * 0.45, col);
+                }
+            }
             Part::Empty => {
                 let msg = "Keine Regler verfügbar";
                 let mw = text::measure(msg, body, Weight::Medium);
@@ -556,7 +617,7 @@ mod tests {
     #[test]
     fn missing_backends_mean_missing_controls() {
         let empty = State::default();
-        assert_eq!(parts(&empty).len(), 1, "nur der Hinweis");
+        assert_eq!(parts(&empty).len(), 2, "nur der Hinweis und die Energieknöpfe");
         assert!(hit(&empty, 100.0, 40.0).is_none());
         let full = State {
             volume: Some(Volume { level: 0.5, muted: false }),
@@ -570,6 +631,13 @@ mod tests {
         assert_eq!(hit(&full, TRACK_X1, track_y(vol.1)), Some(Hit::Volume(1.0)));
         assert_eq!(hit(&full, PAD + 5.0, track_y(vol.1)), Some(Hit::Mute));
         assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Wifi));
+        // Energieknöpfe ganz unten, auch ohne andere Regler
+        let py = height(&full) as f32 - PAD - POWER_H / 2.0;
+        assert_eq!(hit(&full, PAD + 2.0, py), Some(Hit::Power(0)));
+        assert_eq!(hit(&full, WIDTH as f32 - PAD - 2.0, py), Some(Hit::Power(3)));
+        assert_eq!(hit(&full, PAD + power_w() + POWER_GAP / 2.0, py), None, "Lücke zwischen Knöpfen");
+        let empty = State::default();
+        assert_eq!(hit(&empty, PAD + 2.0, height(&empty) as f32 - PAD - 4.0), Some(Hit::Power(0)));
         let img = render(&full, HoverAmount::default());
         assert_eq!(img.len(), (WIDTH * height(&full) * 4) as usize);
         assert_eq!(img[3], 0, "Grund transparent");

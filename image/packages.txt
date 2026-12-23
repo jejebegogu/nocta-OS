@@ -97,3 +97,5 @@ intel-microcode
 amd64-microcode
 fwupd
 iio-sensor-proxy
+firefox-esr
+firefox-esr-l10n-de

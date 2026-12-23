@@ -53,7 +53,39 @@ pub enum Mode {
 
 /// Sperr-/Anmeldebildschirm zeichnen: Uhr, Datum, Glaskarte mit Avatar, Name, Passwortfeld, Status.
 #[allow(clippy::too_many_arguments)]
-pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, status: &Status, caret: bool, mode: Mode) -> Vec<u8> {
+/// Energieknöpfe unten rechts auf Anmelde- und Sperrbildschirm
+pub const POWER: [(&str, crate::control::PowerAction); 3] = [
+    ("Standby", crate::control::PowerAction::Suspend),
+    ("Neustart", crate::control::PowerAction::Reboot),
+    ("Ausschalten", crate::control::PowerAction::PowerOff),
+];
+const POWER_BW: f32 = 116.0;
+const POWER_BH: f32 = 38.0;
+
+/// Lage der Energieknöpfe (x, y, b, h) bei Bildschirmgröße w×h
+pub fn power_rects(w: f32, h: f32) -> Vec<(f32, f32, f32, f32)> {
+    let n = POWER.len() as f32;
+    let x0 = w - 28.0 - n * POWER_BW - (n - 1.0) * 10.0;
+    (0..POWER.len()).map(|i| (x0 + i as f32 * (POWER_BW + 10.0), h - 28.0 - POWER_BH, POWER_BW, POWER_BH)).collect()
+}
+
+/// Energieknopf an (x, y)
+pub fn power_hit(w: f32, h: f32, x: f32, y: f32) -> Option<usize> {
+    power_rects(w, h).iter().position(|&(rx, ry, rw, rh)| x >= rx && x < rx + rw && y >= ry && y < ry + rh)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render(
+    bg: &Pixmap,
+    user: &str,
+    time: &str,
+    date: &str,
+    typed: usize,
+    status: &Status,
+    caret: bool,
+    mode: Mode,
+    power_hover: Option<usize>,
+) -> Vec<u8> {
     let t = tokens();
     let mut pm = bg.clone();
     let (w, h) = (pm.width() as f32, pm.height() as f32);
@@ -231,6 +263,31 @@ pub fn render(bg: &Pixmap, user: &str, time: &str, date: &str, typed: usize, sta
     let mw = text::measure(&msg, ms, Weight::Medium);
     text::draw(&mut pm, &msg, ms, Weight::Medium, (w - mw) / 2.0, fy + fh + 22.0, col);
 
+    // Energieknöpfe unten rechts
+    let bs = t.typography.size_body as f32;
+    for (i, &(rx, ry, rw, rh)) in power_rects(w, h).iter().enumerate() {
+        let hot = power_hover == Some(i);
+        if let Some(r) = icons::rounded(rx, ry, rw, rh, rh / 2.0) {
+            let bg = match (hot, POWER[i].1) {
+                (true, crate::control::PowerAction::PowerOff) => t.color("danger"),
+                (true, _) => t.color("state-hover"),
+                _ => t.color("surface"),
+            };
+            pm.fill_path(&r, &paint(bg, if hot { 0.45 } else { 0.7 }), tiny_skia::FillRule::Winding, Transform::identity(), None);
+            pm.stroke_path(
+                &r,
+                &paint(t.color("edge-light"), 0.8),
+                &tiny_skia::Stroke { width: 1.0, ..Default::default() },
+                Transform::identity(),
+                None,
+            );
+        }
+        let label = POWER[i].0;
+        let lw = text::measure(label, bs, Weight::SemiBold);
+        let col = if hot { t.color("text-primary") } else { t.color("text-secondary") };
+        text::draw(&mut pm, label, bs, Weight::SemiBold, rx + (rw - lw) / 2.0, ry + rh / 2.0 - bs * 0.45, col);
+    }
+
     let mut out = pm.data().to_vec();
     for p in out.chunks_exact_mut(4) {
         p.swap(0, 2);
@@ -245,16 +302,21 @@ mod tests {
     #[test]
     fn lock_is_opaque_and_never_shows_the_password() {
         let bg = background(800, 600);
-        let a = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock);
+        let a = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock, None);
         assert!(a.chunks(4).all(|p| p[3] == 255), "Sperrbildschirm muss deckend sein");
         // Gleiche Länge, gleiche Punkte – egal was getippt wurde (nur die Anzahl zählt)
-        let b = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock);
+        let b = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock, None);
         assert_eq!(a, b);
-        let c = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 6, &Status::Idle, false, Mode::Unlock);
+        let c = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 6, &Status::Idle, false, Mode::Unlock, None);
         assert_ne!(a, c, "Eingabe sichtbar als Punkte");
-        let f = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Failed("Falsches Passwort".into()), false, Mode::Unlock);
-        assert_ne!(f, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Unlock));
-        let l = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: true });
-        assert_ne!(l, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: false }));
+        let f = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Failed("Falsches Passwort".into()), false, Mode::Unlock, None);
+        assert_ne!(f, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Unlock, None));
+        let l = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: true }, None);
+        assert_ne!(l, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 0, &Status::Idle, false, Mode::Login { can_switch: false }, None));
+        // Energieknöpfe: Treffer unten rechts, Hover sichtbar
+        let (x, y, bw, bh) = power_rects(800.0, 600.0)[2];
+        assert_eq!(power_hit(800.0, 600.0, x + bw / 2.0, y + bh / 2.0), Some(2));
+        assert_eq!(power_hit(800.0, 600.0, 400.0, 300.0), None);
+        assert_ne!(a, render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock, Some(2)));
     }
 }

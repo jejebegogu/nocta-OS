@@ -6,7 +6,7 @@
 //! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
 //! - Super+Umschalt+E: Sitzung beenden
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
-//! - Super+Leertaste: Launcher öffnen/schließen
+//! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 
 use crate::decorations::{self, WindowData};
@@ -109,8 +109,27 @@ impl Nocta {
         if self.pointer_fx.key(code.raw(), pressed, self.pointer_location, time) {
             self.needs_redraw = true;
         }
-        let action = self.seat.get_keyboard().unwrap().input::<Action, _>(self, code, key_state, serial, time, |_, mods, handle| {
+        let action = self.seat.get_keyboard().unwrap().input::<Action, _>(self, code, key_state, serial, time, |st, mods, handle| {
             let sym = handle.modified_sym().raw();
+            // Super allein antippen (drücken und loslassen ohne andere Taste) öffnet den Launcher
+            let is_super = matches!(handle.raw_syms().first().map(|k| k.raw()), Some(keysyms::KEY_Super_L | keysyms::KEY_Super_R));
+            let tap = if is_super {
+                if pressed {
+                    st.super_tap = true;
+                    false
+                } else {
+                    std::mem::take(&mut st.super_tap)
+                }
+            } else {
+                if pressed {
+                    st.super_tap = false;
+                }
+                false
+            };
+            if tap && !locked {
+                // Loslassen trotzdem an den Client geben (sonst bliebe Super dort „gedrückt“)
+                st.super_launch = true;
+            }
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                 return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
             }
@@ -138,6 +157,9 @@ impl Nocta {
         });
         if let Some(a) = action {
             self.run_action(a);
+        }
+        if std::mem::take(&mut self.super_launch) {
+            self.run_action(Action::Launcher);
         }
     }
 
@@ -236,6 +258,7 @@ impl Nocta {
 
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
         self.pointer_fx.cancel_tap();
+        self.super_tap = false;
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
