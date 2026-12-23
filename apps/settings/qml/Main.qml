@@ -186,26 +186,11 @@ Window {
                     }
                 }
 
-                // Ton
-                NGroup {
+                // Ton: Geräte, Gesamtlautstärke bis 150 %, Mixer pro App, Mikrofon (Audio.qml)
+                Audio {
                     visible: win.page === 1
-                    title: "Ausgabe"
-                    NRow {
-                        title: "Lautstärke"
-                        subtitle: !win.st.volume ? "PipeWire (wpctl) nicht gefunden" : (win.st.volume.muted ? "Stumm" : win.pct(win.st.volume.level))
-                        NSlider {
-                            id: vol
-                            enabled: !!win.st.volume
-                            from: 0; to: 1
-                            value: win.st.volume ? win.st.volume.level : 0
-                            onMoved: volSet.restart()
-                            Timer { id: volSet; interval: 60; onTriggered: ctl.set("volume", vol.value.toFixed(2)) }
-                        }
-                    }
-                    NRow {
-                        title: "Stumm"; divider: false
-                        NSwitch { enabled: !!win.st.volume; checked: !!win.st.volume && win.st.volume.muted; onToggled: ctl.set("mute", "toggle") }
-                    }
+                    active: win.page === 1 && win.visible
+                    Layout.fillWidth: true
                 }
 
                 // Leiste: Bausteine anordnen
