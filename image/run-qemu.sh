@@ -75,7 +75,7 @@ if [[ "$MODE" == "--test" ]]; then
                     if grep -q 'nocta-inst login:' "$LOG2"; then ok2=1; break; fi
                     sleep 2
                 done
-                kill "$P2" 2>/dev/null; wait "$P2" 2>/dev/null || true
+                kill "$P2" 2>/dev/null || true; wait "$P2" 2>/dev/null || true
                 if [[ -n "$ok2" ]]; then
                     line="$line installboot=ok"
                 else
@@ -103,14 +103,14 @@ if [[ "$MODE" == "--test" ]]; then
                     if grep -q "nocta-$name login:" "$LOG3"; then ok3=1; break; fi
                     sleep 2
                 done
-                kill "$P3" 2>/dev/null; wait "$P3" 2>/dev/null || true
+                kill "$P3" 2>/dev/null || true; wait "$P3" 2>/dev/null || true
                 # Menütext steht zwischen Steuerzeichen; zum Suchen herausfiltern
                 if tr -cd '[:print:]\n' < "$LOG3" | grep -q 'Windows Boot Manager'; then line="$line ${name}win=ok"; fi
                 if [[ -n "$ok3" ]]; then
                     line="$line ${name}boot=ok"
                 else
                     echo "Dual-Boot-System ($name) kam nicht bis zur Anmeldung. Letzte Zeilen:" >&2
-                    tail -40 "$LOG3" >&2
+                    tr -cd "[:print:]\n" < "$LOG3" | tail -60 >&2
                 fi
                 rm -f "$LOG3"
             done
