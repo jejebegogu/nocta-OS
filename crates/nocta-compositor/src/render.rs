@@ -496,16 +496,19 @@ where
         let alpha = xf.alpha;
         decorations::ELEMENT_ALPHA.with(|a| a.set(alpha));
 
-        let mut shadow = decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active);
+        let full = decorations::is_fullscreen(window);
+        let mut shadow = if full { None } else { decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active) };
         if xf.is_identity() && genie.is_none() {
             if let Some(sh) = shadow.take() {
                 acc.insert(0, NoctaElement::Memory(sh));
             }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
-        let cache = window.user_data().get_or_insert(SceneCache::default);
-        let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
-        let (above, below) = {
+        let (above, below) = if full {
+            (Vec::new(), Vec::new())
+        } else {
+            let cache = window.user_data().get_or_insert(SceneCache::default);
+            let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
             let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
                 (Some((k, p)), _) => (p, *k),
                 (None, Some((w, _))) => (&w.pixels, 0),
@@ -575,7 +578,9 @@ where
     }
     // Shell-Flächen (Top, dann Overlay) von unten nach oben; `nocta-*` bekommen echtes Glas.
     let map = layer_map_for_output(output);
-    for layer in [Layer::Top, Layer::Overlay] {
+    // Vollbild oben: Leiste und Dock treten zurück, Overlay (Menüs, Mitteilungen) bleibt
+    let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
+    for &layer in shell {
         let ls: Vec<_> = map.layers_on(layer).cloned().collect();
         for l in ls.iter().rev() {
             let Some(geo) = map.layer_geometry(l) else { continue };

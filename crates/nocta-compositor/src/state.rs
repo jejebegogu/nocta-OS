@@ -223,13 +223,25 @@ impl Nocta {
             .or_else(|| self.primary_output())
     }
 
+    /// Shell-Ebenen über den Fenstern an einer Position: Im Vollbild verschwindet `Top`
+    /// (Leiste, Dock), `Overlay` (Menüs, Mitteilungen) bleibt bedienbar.
+    pub fn shell_layers_at(&self, pos: Point<f64, Logical>) -> &'static [smithay::wayland::shell::wlr_layer::Layer] {
+        use smithay::wayland::shell::wlr_layer::Layer;
+        let full = self.space.output_under(pos).next().is_some_and(|o| self.fullscreen_on(o).is_some());
+        if full {
+            &[Layer::Overlay]
+        } else {
+            &[Layer::Overlay, Layer::Top]
+        }
+    }
+
     /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         use smithay::wayland::shell::wlr_layer::Layer;
         if self.is_locked() {
             return self.lock_surface_under(pos);
         }
-        if let Some(hit) = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]) {
+        if let Some(hit) = self.layer_surface_under(pos, self.shell_layers_at(pos)) {
             return Some(hit);
         }
         let win = self.space.element_under(pos).and_then(|(window, location)| {

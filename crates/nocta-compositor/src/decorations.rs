@@ -66,6 +66,8 @@ pub struct WindowData {
     pub btn_anim: RefCell<[(Anim, Anim); 4]>,
     /// Immer im Vordergrund
     pub pinned: Cell<bool>,
+    /// Vollbild: Lage und Größe davor (maximiert bleibt als Zustand gesetzt)
+    pub fullscreen: Cell<Option<Rectangle<i32, Logical>>>,
     /// Zuletzt gerasterte Hover-Pillen: Schlüssel (Zoom, Füllung, maximiert, Skalierung) und Puffer
     btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 4]>,
     glass: RefCell<Option<GlassCache>>,
@@ -101,6 +103,7 @@ impl WindowData {
             hover: Cell::new(None),
             btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 4]),
             pinned: Cell::new(false),
+            fullscreen: Cell::new(None),
             btn_buf: RefCell::new([None, None, None, None]),
             glass: RefCell::new(None),
             rim: RefCell::new(None),
@@ -125,6 +128,11 @@ pub fn window_title(window: &Window) -> String {
             })
         })
         .unwrap_or_default()
+}
+
+/// Echtes Vollbild (Videos, Spiele): randlos, ohne Titelleiste, Schatten und Glas
+pub fn is_fullscreen(window: &Window) -> bool {
+    window.user_data().get::<WindowData>().is_some_and(|d| d.fullscreen.get().is_some())
 }
 
 pub fn is_maximized(window: &Window) -> bool {

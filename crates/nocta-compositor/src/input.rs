@@ -199,7 +199,7 @@ impl Nocta {
         self.space
             .elements()
             .rev()
-            .filter(|w| WindowData::get(w).placed.get())
+            .filter(|w| WindowData::get(w).placed.get() && !decorations::is_fullscreen(w))
             .find(|w| {
                 let Some(loc) = self.space.element_location(w) else {
                     return false;
@@ -251,7 +251,7 @@ impl Nocta {
         if self.space.element_under(pos).is_some() || self.titlebar_under(pos).is_some() {
             return None;
         }
-        self.space.elements().rev().filter(|w| WindowData::get(w).placed.get()).find_map(|w| {
+        self.space.elements().rev().filter(|w| WindowData::get(w).placed.get() && !decorations::is_fullscreen(w)).find_map(|w| {
             let loc = self.space.element_location(w)?;
             let e = decorations::resize_edges_at(loc, w.geometry().size, pos);
             (e != 0).then(|| (w.clone(), e))
@@ -282,10 +282,7 @@ impl Nocta {
             self.close_shell_menus_except(pos);
         }
         // Shell-Flächen (Leiste, Dock) über allem: Klick geht nur an sie, Fensterfokus bleibt.
-        let on_shell = {
-            use smithay::wayland::shell::wlr_layer::Layer;
-            self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]).is_some()
-        };
+        let on_shell = { self.layer_surface_under(pos, self.shell_layers_at(pos)).is_some() };
         if state == ButtonState::Pressed && !pointer.is_grabbed() && !on_shell {
             const BTN_LEFT: u32 = 0x110;
             if button == BTN_LEFT {

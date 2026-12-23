@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Echtes Vollbild (xdg_toplevel set_fullscreen, z. B. Videos, F11): Fenster deckt den ganzen Bildschirm,
+  ohne Titelleiste, Glas und Schatten; Leiste und Dock (Layer Top) weichen und nehmen keine Klicks an,
+  Overlay (Menüs, Mitteilungen) bleibt. Zurück an alte Lage und Größe; Start im Vollbild (`foot
+  --fullscreen`) merkt sich eine mittige Lage. Nachweis: Headless-Test
+  fullscreen_covers_output_without_frame_and_restores, Bildschirmfoto mit foot.
 - Runde Ecken überall: Maximierte Fenster liegen jetzt mit demselben Rand (spacing.sm) wie eingerastete
   im nutzbaren Bereich, behalten Radius, Glaskante und Schatten. Fensterradius `radius.lg` 14 → 18
   (auch QML-Theme, Einrast-Vorschau). Nachweis headless: Super+Hoch und Super+Links, Ecken bündig mit

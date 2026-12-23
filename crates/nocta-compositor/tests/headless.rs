@@ -345,6 +345,28 @@ fn glass_reuses_backdrop_while_nothing_below_changes() {
 }
 
 #[test]
+fn fullscreen_covers_output_without_frame_and_restores() {
+    let c = start("fullscreen");
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Voll", 0xFF2040C0);
+    let before = xy(&window_by_title(&c, "Voll"));
+    win.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (800, 600));
+    win.draw(&conn, &mut q, &mut st, 800, 600);
+    assert_eq!(xy(&window_by_title(&c, "Voll")), (0, 0), "Vollbild deckt den ganzen Bildschirm");
+    let shot = c.runtime.join("voll.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    // Ecke und oberer Rand gehören dem Inhalt: keine Titelleiste, keine runde Ecke
+    for (x, y) in [(0, 0), (400, 2), (799, 599)] {
+        let p = pixel(shot.to_str().unwrap(), x, y);
+        assert!(p[2] > 180 && p[0] < 50, "Inhalt erwartet bei {x},{y}: {p:?}");
+    }
+    win.toplevel.unset_fullscreen();
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
+    win.draw(&conn, &mut q, &mut st, W, H);
+    assert_eq!(xy(&window_by_title(&c, "Voll")), before, "zurück an die alte Stelle");
+}
+
+#[test]
 fn second_window_takes_focus_and_is_cascaded() {
     let c = start("focus");
     let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF00FF00);

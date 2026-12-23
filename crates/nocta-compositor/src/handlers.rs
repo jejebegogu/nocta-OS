@@ -7,7 +7,7 @@ use smithay::desktop::{find_popup_root_surface, get_popup_toplevel_coords, Popup
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_seat, wl_surface::WlSurface};
+use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_output, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
@@ -259,6 +259,19 @@ impl XdgShellHandler for Nocta {
         }
     }
 
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            let o = output.as_ref().and_then(smithay::output::Output::from_resource);
+            self.set_fullscreen(&w, true, o);
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for_surface(surface.wl_surface()) {
+            self.set_fullscreen(&w, false, None);
+        }
+    }
+
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
             self.set_maximized(&w, false);
@@ -323,8 +336,20 @@ impl Nocta {
         let Some(out) = self.space.output_geometry(&output) else {
             return;
         };
-        let size = window.geometry().size;
         let tb = decorations::titlebar_height();
+        let data = WindowData::get(window);
+        if data.fullscreen.get().is_some() {
+            // Startet im Vollbild (vor dem ersten Buffer angefragt): ganzer Bildschirm; für später
+            // eine mittige Lage mit zwei Dritteln der Fläche merken
+            let (w, h) = (out.size.w * 2 / 3, out.size.h * 2 / 3);
+            let back = Rectangle::new((out.loc.x + (out.size.w - w) / 2, out.loc.y + (out.size.h - h + tb) / 2).into(), (w, h - tb).into());
+            data.fullscreen.set(Some(back));
+            data.placed.set(true);
+            self.space.map_element(window.clone(), out.loc, true);
+            self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+            return;
+        }
+        let size = window.geometry().size;
         let step = 28 * (self.cascade % 6);
         self.cascade += 1;
         let x = out.loc.x + ((out.size.w - size.w) / 2).max(0) + step;
@@ -333,6 +358,48 @@ impl Nocta {
         WindowData::get(window).anim.start(crate::anim::Kind::Open);
         self.space.map_element(window.clone(), (x, y), true);
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+    }
+
+    /// Vollbild: deckt den ganzen Bildschirm (auch Leiste und Dock), ohne Titelleiste und Rand.
+    /// Zurück an die alte Lage und Größe; ein maximiertes Fenster bleibt maximiert.
+    pub fn set_fullscreen(&mut self, window: &Window, on: bool, output: Option<smithay::output::Output>) {
+        let Some(toplevel) = window.toplevel() else { return };
+        let data = WindowData::get(window);
+        if on {
+            let Some(output) = output.or_else(|| self.output_of_window(window)) else { return };
+            let Some(geo) = self.space.output_geometry(&output) else { return };
+            if data.fullscreen.get().is_none() {
+                let loc = self.space.element_location(window).unwrap_or_default();
+                data.fullscreen.set(Some(Rectangle::new(loc, window.geometry().size)));
+            }
+            toplevel.with_pending_state(|s| {
+                s.states.set(xdg_toplevel::State::Fullscreen);
+                s.size = Some(geo.size);
+            });
+            data.anim.clear();
+            self.space.map_element(window.clone(), geo.loc, true);
+        } else {
+            let Some(r) = data.fullscreen.take() else { return };
+            toplevel.with_pending_state(|s| {
+                s.states.unset(xdg_toplevel::State::Fullscreen);
+                s.size = Some(r.size);
+            });
+            self.space.map_element(window.clone(), r.loc, true);
+        }
+        toplevel.send_pending_configure();
+        self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+        self.needs_redraw = true;
+    }
+
+    /// Oberstes Fenster eines Bildschirms, wenn es im Vollbild ist (Leiste und Dock weichen dann)
+    pub fn fullscreen_on(&self, output: &smithay::output::Output) -> Option<Window> {
+        let geo = self.space.output_geometry(output)?;
+        let top = self
+            .space
+            .elements()
+            .rev()
+            .find(|w| self.space.element_location(w).is_some_and(|l| Rectangle::new(l, w.geometry().size).overlaps(geo)))?;
+        decorations::is_fullscreen(top).then(|| top.clone())
     }
 
     /// Maximieren: füllt den nutzbaren Bereich (unter der Leiste), Titelleiste eingeschlossen.
