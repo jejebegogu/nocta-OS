@@ -72,6 +72,8 @@ pub struct Nocta {
     pub xdg_shell_state: XdgShellState,
     #[allow(dead_code)] // Global muss leben, solange der Compositor läuft
     pub xdg_decoration_state: XdgDecorationState,
+    /// KDE-Server-Decoration (GTK 3, z. B. Firefox mit Systemtitelleiste, verzichtet dann auf CSD)
+    pub kde_decoration_state: smithay::wayland::shell::kde::decoration::KdeDecorationState,
     pub shm_state: ShmState,
     /// linux-dmabuf (GPU-Puffer der Apps); Global nur mit GPU-Backend (drm.rs)
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -111,6 +113,10 @@ impl Nocta {
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
+        let kde_decoration_state = smithay::wayland::shell::kde::decoration::KdeDecorationState::new::<Self>(
+            &dh,
+            smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode::Server,
+        );
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
@@ -171,6 +177,7 @@ impl Nocta {
             compositor_state,
             xdg_shell_state,
             xdg_decoration_state,
+            kde_decoration_state,
             shm_state,
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_global: None,

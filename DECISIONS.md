@@ -437,3 +437,22 @@ Hintergrund gerastert und nur bei Größen- oder Titelwechsel neu. Alles wird nu
 wenn sich die Szene darunter ändert. Pixman und `NOCTA_GLASS=cpu` behalten den CPU-Weg.
 **Folgen:** Kein Auslesen der Szene mehr im DRM-Betrieb. Körnung ist ein anderes, gleich starkes
 Rauschen als auf der CPU. Optik im Test bis auf weichere Kanten gleich.
+
+## D-039 · 2026-12-23 · angenommen · GTK-Apps und Firefox mit Nocta-Titelleiste, dunkel, mit vollständigen Schriften
+**Kontext:** Firefox zeigte zwei Schließen-Knöpfe (eigene Tabs-in-Titelleiste-Knöpfe plus
+Nocta-Titelleiste), startete hell und Webseiten fielen auf DejaVu zurück. GTK 3 kennt das
+xdg-decoration-Protokoll nicht und zeichnet ohne Absprache immer selbst (CSD).
+**Entscheidung:** Der Compositor bietet zusätzlich KDEs `org_kde_kwin_server_decoration_manager`
+(Standard und Antwort immer „Server“), damit GTK 3 auf CSD verzichtet, wo die App es erlaubt.
+Firefox bekommt Voreinstellungen in `/etc/firefox-esr/nocta.js` (Systemtitelleiste, dunkles Thema,
+`prefers-color-scheme: dark`), GTK 3/4 in `/etc/xdg/gtk-*/settings.ini` (dunkel, Inter,
+`gtk-decoration-layout=menu:` blendet CSD-Knöpfe von Headerbar-Apps aus). Schriften: Noto (alle
+Schriftsysteme, Emoji), Liberation (metrisch wie Arial/Times), Fontconfig-Standards und Umlenkungen
+fremder Systemschriften (Segoe UI, San Francisco, Roboto → Inter) in `/etc/fonts/local.conf`.
+**Alternativen:** Client-Side-Decorations zulassen und Noctas Titelleiste je Fenster abschalten
+(verworfen vorerst: uneinheitliches Aussehen, großer Umbau aller Stellen, die mit der
+Titelleistenhöhe rechnen); Firefox-Policies (`policies.json`) statt Prefs (zu starr, sperrt
+Einstellungen).
+**Folgen:** Headerbar-Apps (GTK mit eigener Kopfleiste) zeigen weiter ihre Kopfleiste unter der
+Nocta-Titelleiste, aber ohne eigene Fensterknöpfe. Abbild wächst um die Noto-CJK-Schriften
+(rund 100 MB). Nachweis mit echtem Firefox steht aus (im Container nicht installiert).

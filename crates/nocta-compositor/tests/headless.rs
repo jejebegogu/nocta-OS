@@ -85,6 +85,8 @@ struct Client {
     closed: bool,
     /// Größe aus dem letzten xdg_toplevel.configure (0 = Client wählt).
     configured_size: (i32, i32),
+    /// Angebotene Globals (Schnittstellennamen)
+    globals: Vec<String>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for Client {
@@ -96,6 +98,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
                 _ => {}
             }
+            st.globals.push(interface.clone());
         }
     }
 }
@@ -364,6 +367,16 @@ fn fullscreen_covers_output_without_frame_and_restores() {
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
     win.draw(&conn, &mut q, &mut st, W, H);
     assert_eq!(xy(&window_by_title(&c, "Voll")), before, "zurück an die alte Stelle");
+}
+
+#[test]
+fn offers_xdg_and_kde_server_decorations() {
+    // GTK 3 (z. B. Firefox) verzichtet nur mit KDEs server-decoration auf eigene Titelleisten
+    let c = start("decoglobals");
+    let (_conn, _q, st, _t) = open_window(&c.runtime, &c.socket, "Deko", 0xFF101010);
+    for g in ["zxdg_decoration_manager_v1", "org_kde_kwin_server_decoration_manager"] {
+        assert!(st.globals.iter().any(|x| x == g), "{g} fehlt: {:?}", st.globals);
+    }
 }
 
 #[test]

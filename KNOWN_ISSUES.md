@@ -402,6 +402,15 @@ Tastaturbelegungsanzeige. Verlangt PAM nach dem Passwort eine zweite geheime Ein
 abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab statt sie abzufragen.
 
 
+## KI-SHELL-007 · Firefox und GTK-Apps: Titelleiste, Thema, Schriften (D-039)
+KDE-server-decoration ist im Compositor (Test `offers_xdg_and_kde_server_decorations`), die
+Firefox-, GTK- und Fontconfig-Voreinstellungen liegen im Overlay; Fontconfig-Zuordnung mit
+`fc-match` geprüft (sans-serif/Segoe UI/system-ui → Inter, monospace → JetBrains Mono, Arial →
+Liberation Sans). Nicht geprüft: echter Firefox im Abbild (zwei Knöpfe weg? dunkel beim ersten
+Start?). Wer in Firefox „Titelleiste“ wieder ausschaltet (Tabs in der Titelleiste), sieht dessen
+eigene Knöpfe nur, wenn GTK sie trotz `gtk-decoration-layout=menu:` zeichnet. Bestehende Profile
+behalten ihre Werte (Voreinstellungen gelten nur, wo nichts gesetzt ist).
+
 ## KI-SHELL-006 · Obere Leiste: Bausteine
 Belegbar mit Aktives Fenster, Uhrzeit, Datum, Statussymbolen, WLAN, Lautstärke, Akku, CPU und RAM,
 Medien und Ein/Aus in drei Bereichen (`~/.config/nocta/panel`, Rechtsklick-Menü, Einstellungen →

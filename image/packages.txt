@@ -77,6 +77,11 @@ fish
 foot
 fonts-inter
 fonts-jetbrains-mono
+# Schriften für Webseiten und alle Schriftsysteme (/etc/fonts/local.conf, D-039)
+fonts-noto-core
+fonts-noto-cjk
+fonts-noto-color-emoji
+fonts-liberation2
 # Werkzeuge
 less
 nano

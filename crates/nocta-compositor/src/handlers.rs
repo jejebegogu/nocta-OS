@@ -497,6 +497,34 @@ impl XdgDecorationHandler for Nocta {
 }
 delegate_xdg_decoration!(Nocta);
 
+// GTK 3 kennt xdg-decoration nicht, aber KDEs älteres server-decoration-Protokoll. Wie bei
+// xdg-decoration bleibt Nocta bei Server-Side, damit alle Fenster gleich aussehen.
+impl smithay::wayland::shell::kde::decoration::KdeDecorationHandler for Nocta {
+    fn kde_decoration_state(&self) -> &smithay::wayland::shell::kde::decoration::KdeDecorationState {
+        &self.kde_decoration_state
+    }
+    fn new_decoration(
+        &mut self,
+        _surface: &WlSurface,
+        decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
+    ) {
+        decoration
+            .mode(smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode::Server);
+    }
+    fn request_mode(
+        &mut self,
+        _surface: &WlSurface,
+        decoration: &smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
+        _mode: smithay::reexports::wayland_server::WEnum<
+            smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode,
+        >,
+    ) {
+        decoration
+            .mode(smithay::reexports::wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::Mode::Server);
+    }
+}
+smithay::delegate_kde_decoration!(Nocta);
+
 // ---- wl_seat / data_device / output ------------------------------------------------------------
 
 impl SeatHandler for Nocta {

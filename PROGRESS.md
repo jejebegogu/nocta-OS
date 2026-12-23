@@ -20,6 +20,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Firefox/GTK (D-039): Compositor bietet KDE-server-decoration (GTK 3 verzichtet dann auf CSD),
+  Firefox-Voreinstellungen (Systemtitelleiste, dunkel), GTK 3/4 dunkel ohne CSD-Knöpfe, Schriften
+  Noto/Liberation und `/etc/fonts/local.conf`. Nachweis: Headless-Test für das Global, `fc-match` mit
+  der neuen Konfiguration; echter Firefox im Abbild noch offen (KI-SHELL-007).
 - Statussymbole in der Leiste (StatusNotifierItem): Nocta übernimmt `org.kde.StatusNotifierWatcher`
   auf dem Sitzungsbus (sonst Host am fremden Watcher), zeigt IconPixmap bzw. IconName, Klick ruft
   `Activate`, Rechtsklick zeigt das DBusMenu der App in Noctas Menü und löst Einträge per `Event` aus.
