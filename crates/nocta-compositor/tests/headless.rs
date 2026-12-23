@@ -1145,3 +1145,40 @@ fn widescreen_fullscreen_16_9_is_centered_with_black_bars() {
     let mid = px(1720, 720);
     assert!(mid[2] > 180 && mid[0] < 50, "Inhalt in der Mitte: {mid:?}");
 }
+
+#[test]
+fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
+    let bin = std::env::temp_dir().join(format!("nocta-test-filesbin-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let marker = bin.join("gestartet");
+    let script = bin.join("nocta-files");
+    std::fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let c = start_backend_env("superd", "headless", "1024x768", &[("PATH", &path)]);
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zwei", 0xFF0000FF);
+    let combo = |code: u32| {
+        key(&c, 125, "press");
+        key(&c, code, "press");
+        key(&c, code, "release");
+        key(&c, 125, "release");
+    };
+    combo(32); // D
+    assert_eq!(window_by_title(&c, "Eins")["minimized"], true);
+    assert_eq!(window_by_title(&c, "Zwei")["minimized"], true);
+    combo(32);
+    assert_eq!(window_by_title(&c, "Eins")["minimized"], false);
+    assert_eq!(window_by_title(&c, "Zwei")["minimized"], false);
+    assert_eq!(focused_title(&c), "Zwei", "oberstes Fenster wieder vorn");
+    combo(18); // E
+    for _ in 0..40 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(marker.exists(), "Super+E startet nocta-files");
+    let _ = std::fs::remove_dir_all(&bin);
+}

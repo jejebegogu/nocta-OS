@@ -59,6 +59,8 @@ pub struct Nocta {
     pub switch_release: bool,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
+    /// Von Super+D versteckte Fenster (unten zuerst)
+    pub desktop_shown: Vec<Window>,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
     pub pointer_over_client: bool,
     pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
@@ -201,6 +203,7 @@ impl Nocta {
             switcher: None,
             switch_release: false,
             osd: None,
+            desktop_shown: Vec::new(),
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,
@@ -330,6 +333,34 @@ impl Nocta {
         } else {
             let kb = self.seat.get_keyboard().unwrap();
             kb.set_focus(self, None, serial);
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Super+D: alle sichtbaren Fenster minimieren und merken; nochmal drücken holt genau diese
+    /// zurück (in alter Stapelreihenfolge). Wurde inzwischen etwas geöffnet, gilt es als neu.
+    pub fn toggle_desktop(&mut self) {
+        let visible: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| crate::decorations::WindowData::get(w).placed.get() && w.x11_surface().is_none_or(|x| !x.is_override_redirect()))
+            .cloned()
+            .collect();
+        if visible.is_empty() {
+            let back = std::mem::take(&mut self.desktop_shown);
+            for w in back {
+                if let Some(i) = self.minimized.iter().position(|(m, _)| m == &w) {
+                    let (window, loc) = self.minimized.remove(i);
+                    self.space.map_element(window.clone(), loc, true);
+                    self.start_restore_anim(&window);
+                    self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+                }
+            }
+        } else {
+            for w in &visible {
+                self.minimize_window(w);
+            }
+            self.desktop_shown = visible;
         }
         self.needs_redraw = true;
     }

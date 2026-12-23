@@ -11,6 +11,7 @@
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 //! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
 //! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
+//! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück (wie Windows)
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -48,6 +49,10 @@ enum Action {
     SwitchCancel,
     /// Medientaste: Argument für `nocta-ctl media`
     Media(&'static str),
+    /// Super+E: Dateimanager öffnen
+    Files,
+    /// Super+D: Schreibtisch zeigen (alle Fenster weg) bzw. zurückholen
+    ShowDesktop,
 }
 
 /// Medientaste → Befehl für `nocta-ctl media`
@@ -197,6 +202,9 @@ impl Nocta {
                 match handle.modified_sym().raw() {
                     keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                     keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
+                    // Wie Windows: Super+E Dateimanager, Super+D Schreibtisch
+                    keysyms::KEY_e if !mods.shift => return FilterResult::Intercept(Action::Files),
+                    keysyms::KEY_d | keysyms::KEY_D => return FilterResult::Intercept(Action::ShowDesktop),
                     keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
                     keysyms::KEY_Up => return FilterResult::Intercept(Action::Snap(0, -1)),
                     keysyms::KEY_Down => return FilterResult::Intercept(Action::Snap(0, 1)),
@@ -420,6 +428,16 @@ impl Nocta {
         match a {
             Action::Switch(dir) => return self.switch_step(dir),
             Action::SwitchCancel => return self.switch_cancel(),
+            Action::Files => {
+                match std::process::Command::new("nocta-files").spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => tracing::warn!("nocta-files nicht startbar: {e}"),
+                }
+                return;
+            }
+            Action::ShowDesktop => return self.toggle_desktop(),
             Action::Media(key) => {
                 // nocta-ctl führt aus und meldet die Einblendung per IPC; Kind im Hintergrund abwarten
                 match std::process::Command::new("nocta-ctl").args(["media", key]).spawn() {
@@ -479,6 +497,8 @@ impl Nocta {
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
             Action::Restore
             | Action::Media(_)
+            | Action::Files
+            | Action::ShowDesktop
             | Action::SwitchVt(_)
             | Action::Quit
             | Action::Launcher
