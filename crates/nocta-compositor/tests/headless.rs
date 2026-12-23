@@ -326,9 +326,18 @@ fn glass_reuses_backdrop_while_nothing_below_changes() {
     let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Oben", 0x00000000);
     let shot = c.runtime.join("idle.png");
     let captures = || ipc(&c, serde_json::json!({"cmd": "stats"}))["glass_captures"].as_u64().unwrap();
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
-    let before = captures();
-    assert!(before > 0, "Glas muss die Szene mindestens einmal aufnehmen");
+    // Öffnen-Animationen abwarten: bis zwei Bilder hintereinander nichts mehr aufnehmen
+    let mut before = u64::MAX;
+    for _ in 0..60 {
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+        let now = captures();
+        if now == before {
+            break;
+        }
+        before = now;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(before > 0 && before != u64::MAX, "Glas muss die Szene mindestens einmal aufnehmen");
     for _ in 0..5 {
         assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
     }
