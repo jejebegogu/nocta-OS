@@ -428,6 +428,16 @@ pub fn trial_left(state: &Nocta) -> Option<f64> {
 /// Gespeicherte Konfiguration anwenden und den Taktgeber für Probezeit und Kennzeichnung
 /// starten. Nach dem Backend aufrufen.
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
+    apply_saved(state);
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(250)), |_, _, state: &mut Nocta| {
+        tick(state);
+        TimeoutAction::ToDuration(Duration::from_millis(250))
+    })?;
+    Ok(())
+}
+
+/// Gespeicherte Anordnung auf die vorhandenen Bildschirme anwenden (Start und Anstecken).
+pub fn apply_saved(state: &mut Nocta) {
     let mut conf = saved();
     // Bildschirme ohne Eintrag (neu angeschlossen) rechts an die gespeicherten anhängen
     let names: Vec<String> = state.space.outputs().map(|o| o.name()).collect();
@@ -460,11 +470,6 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
             tracing::warn!("Gespeicherte Bildschirm-Konfiguration nicht anwendbar: {e}");
         }
     }
-    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(250)), |_, _, state: &mut Nocta| {
-        tick(state);
-        TimeoutAction::ToDuration(Duration::from_millis(250))
-    })?;
-    Ok(())
 }
 
 fn tick(state: &mut Nocta) {

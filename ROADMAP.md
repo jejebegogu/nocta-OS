@@ -21,7 +21,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [ ] Snapping an Bildschirmhälften
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
-- [ ] Multi-Monitor (Hotplug, Anordnung, Skalierung)
+- [~] Multi-Monitor: Anordnung, Modi und Skalierung (D-035), An- und Abstecken (D-046, auf echter Hardware ungeprüft)
 - [x] Xwayland (Fenster, Fokus, Vollbild, Zwischenablage; Lücken: KI-X11-001)
 **Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.
 

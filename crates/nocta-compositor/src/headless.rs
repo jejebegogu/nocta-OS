@@ -21,6 +21,8 @@ struct Screen {
     output: Output,
     age: usize,
     size: (i32, i32),
+    /// wl_output-Global (beim Abstecken entfernen)
+    global: smithay::reexports::wayland_server::backend::GlobalId,
     /// Angebotene Modi: Startgröße bei 60 und 120 Hz und gängige kleinere Größen. Ein Wechsel
     /// legt den Speicherpuffer wirklich in der neuen Größe an (Tests der Bildschirmeinstellungen).
     modes: Vec<Mode>,
@@ -36,31 +38,11 @@ pub struct HeadlessBackend {
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32, i32)]) -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = PixmanRenderer::new()?;
     let mut screens = Vec::new();
-    let scale = crate::display::initial();
     let mut x = 0;
     for (i, &size) in sizes.iter().enumerate() {
-        let buffer: Image<'static, 'static> = renderer.create_buffer(Fourcc::Argb8888, size.into())?;
-        let output = Output::new(
-            format!("HEADLESS-{}", i + 1),
-            PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
-        );
-        let mode = Mode { size: size.into(), refresh: 60_000 };
-        output.create_global::<Nocta>(&state.display_handle);
-        output.change_current_state(Some(mode), Some(Transform::Normal), scale, Some((x, 0).into()));
-        output.set_preferred(mode);
-        state.space.map_output(&output, (x, 0));
-        x += (size.0 as f64 / output.current_scale().fractional_scale()).round() as i32;
-        let mut modes = vec![mode, Mode { size: size.into(), refresh: 120_000 }];
-        for (w, h) in [(1920, 1080), (1600, 900), (1280, 720), (1024, 768)] {
-            if w < size.0 && h < size.1 {
-                modes.push(Mode { size: (w, h).into(), refresh: 60_000 });
-            }
-        }
-        for m in &modes {
-            output.add_mode(*m);
-        }
-        let damage = OutputDamageTracker::from_output(&output);
-        screens.push(Screen { buffer, damage, output, age: 0, size, modes });
+        let sc = new_screen(&mut renderer, state, format!("HEADLESS-{}", i + 1), size, x)?;
+        x += (size.0 as f64 / sc.output.current_scale().fractional_scale()).round() as i32;
+        screens.push(sc);
     }
     state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, frames: 0 }));
 
@@ -110,6 +92,73 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
         state.lock_frame_rendered(output);
         render::send_frames(state, output);
     }
+    Ok(())
+}
+
+fn new_screen(
+    renderer: &mut PixmanRenderer,
+    state: &mut Nocta,
+    name: String,
+    size: (i32, i32),
+    x: i32,
+) -> Result<Screen, Box<dyn std::error::Error>> {
+    let buffer: Image<'static, 'static> = renderer.create_buffer(Fourcc::Argb8888, size.into())?;
+    let output = Output::new(
+        name,
+        PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
+    );
+    let mode = Mode { size: size.into(), refresh: 60_000 };
+    let global = output.create_global::<Nocta>(&state.display_handle);
+    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
+    output.set_preferred(mode);
+    state.space.map_output(&output, (x, 0));
+    let mut modes = vec![mode, Mode { size: size.into(), refresh: 120_000 }];
+    for (w, h) in [(1920, 1080), (1600, 900), (1280, 720), (1024, 768)] {
+        if w < size.0 && h < size.1 {
+            modes.push(Mode { size: (w, h).into(), refresh: 60_000 });
+        }
+    }
+    for m in &modes {
+        output.add_mode(*m);
+    }
+    let damage = OutputDamageTracker::from_output(&output);
+    Ok(Screen { buffer, damage, output, age: 0, size, global, modes })
+}
+
+/// Bildschirm anstecken (Test von hotplug.rs): neuer Ausgang `name` rechts von allen
+pub fn plug(state: &mut Nocta, name: &str, size: (i32, i32)) -> Result<(), String> {
+    let Backend::Headless(mut hb) = std::mem::replace(&mut state.backend, Backend::None) else {
+        return Err("nur im headless-Backend".into());
+    };
+    let x = state.right_edge();
+    let r = if hb.screens.iter().any(|s| s.output.name() == name) {
+        Err("Bildschirm gibt es schon".to_string())
+    } else {
+        new_screen(&mut hb.renderer, state, name.into(), size, x).map_err(|e| e.to_string())
+    };
+    let out = r.map(|sc| {
+        let o = sc.output.clone();
+        hb.screens.push(sc);
+        o
+    });
+    state.backend = Backend::Headless(hb);
+    let o = out?;
+    state.output_added(&o);
+    Ok(())
+}
+
+/// Bildschirm abstecken (Test von hotplug.rs)
+pub fn unplug(state: &mut Nocta, name: &str) -> Result<(), String> {
+    let Backend::Headless(hb) = &mut state.backend else {
+        return Err("nur im headless-Backend".into());
+    };
+    if hb.screens.len() <= 1 {
+        return Err("letzter Bildschirm bleibt".into());
+    }
+    let i = hb.screens.iter().position(|s| s.output.name() == name).ok_or("Bildschirm unbekannt")?;
+    let sc = hb.screens.remove(i);
+    state.output_removed(&sc.output);
+    state.display_handle.remove_global::<Nocta>(sc.global);
     Ok(())
 }
 

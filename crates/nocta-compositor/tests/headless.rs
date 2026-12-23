@@ -928,3 +928,43 @@ fn x11_window_focus_fullscreen_and_clipboard() {
     }
     assert_eq!(got, "aus-wayland");
 }
+
+/// Bildschirm abstecken: Fenster wandert auf den verbleibenden und bleibt maximiert; Zeiger folgt.
+/// Wieder anstecken: neuer Ausgang rechts daneben.
+#[test]
+fn unplugging_output_moves_windows_to_primary() {
+    let c = start_with_size("hotplug", "800x600,1024x768");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1200.0, "y": 300.0}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Weg", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Gross", 0xFF0000FF);
+    assert!(xy(&window_by_title(&c, "Weg")).0 >= 800);
+    // „Gross“ maximieren (Super+↑)
+    for (code, state) in [(125, "press"), (103, "press"), (103, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": state}));
+    }
+    assert_eq!(window_by_title(&c, "Gross")["maximized"], true);
+
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-2"}))["ok"], true);
+    let outs = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!(outs["outputs"].as_array().unwrap().len(), 1);
+    let w = window_by_title(&c, "Weg");
+    let (x, y) = xy(&w);
+    assert!((0..800).contains(&x) && (0..600).contains(&y), "Fenster nicht auf dem ersten Bildschirm: {w}");
+    let g = window_by_title(&c, "Gross");
+    assert_eq!(g["maximized"], true);
+    assert!(g["width"].as_i64().unwrap() <= 800, "maximiert auf dem kleinen Bildschirm: {g}");
+    let p = ipc(&c, serde_json::json!({"cmd": "pointer"}));
+    assert!(p["x"].as_f64().unwrap() < 800.0);
+
+    assert_eq!(
+        ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "add", "name": "HEADLESS-3", "width": 640, "height": 480}))["ok"],
+        true
+    );
+    let outs = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    let list = outs["outputs"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1]["x"].as_i64(), Some(800));
+    // Letzter Bildschirm bleibt
+    ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-3"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-1"}))["ok"], false);
+}

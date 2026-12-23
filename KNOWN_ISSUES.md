@@ -549,3 +549,11 @@ Erkennung aus lsblk mit Testdaten wie auf dem PC des Auftraggebers geprüft (`fs
 Das Anklicken in nocta-files selbst ist nicht automatisiert geprüft. Offen: kein automatisches
 Öffnen beim Einstecken, keine Benachrichtigung, Laufwerksliste wird alle 3 s neu gelesen statt
 auf udisks-Signale zu hören, verschlüsselte Laufwerke (LUKS, BitLocker) werden nicht angezeigt.
+
+## KI-COMP-012 · Bildschirm-Hotplug: erster Umfang (2026-12-23)
+Fensterumzug beim Abstecken und Anordnung beim Anstecken sind headless getestet
+(`unplugging_output_moves_windows_to_primary`). Der udev-Weg im DRM-Betrieb ist gebaut, aber in
+QEMU nicht prüfbar (virtio-gpu steckt keine Bildschirme ab) und auf echter Hardware ungeprüft.
+Offen: Fenster kehren beim Wiederanstecken nicht auf ihren Bildschirm zurück, X11-Vollbildfenster
+werden nur verschoben, nicht neu auf Vollbild gesetzt, Leiste und Dock für neue Bildschirme
+hängen davon ab, dass die Shell-Programme neue wl_outputs selbst bemerken.

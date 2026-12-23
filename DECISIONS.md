@@ -555,3 +555,16 @@ Windows) mit Passwortabfrage über den Nocta-polkit-Agenten.
 Einstecken (verworfen vorerst: erst beim Öffnen, wie bei Windows mit Laufwerksbuchstaben-Klick).
 **Folgen:** Eine Windows-Partition mit aktivem „Schnellstart“ lässt Linux nur mit Fehler
 einhängen; nocta-files sagt dann, was zu tun ist.
+
+## D-046 · 2026-12-23 · angenommen · Bildschirme an- und abstecken im laufenden Betrieb
+**Kontext:** Bisher wurden Bildschirme nur beim Start erkannt. Am Haupt-PC (Monitor wechseln,
+Fernseher anstecken) muss das zur Laufzeit gehen.
+**Entscheidung:** Der DRM-Betrieb hört auf udev-Änderungen der GPU und prüft dann die Anschlüsse
+neu (auch nach einem VT-Wechsel). Neue Bildschirme kommen rechts dazu, danach gilt die
+gespeicherte Anordnung (D-035). Beim Abstecken ziehen Fenster anteilig auf den Hauptbildschirm,
+maximierte bleiben maximiert, Vollbild bleibt Vollbild, minimierte bekommen eine neue Position,
+der Zeiger springt mit. Der letzte Bildschirm wird nie abgemeldet. Headless simuliert An- und
+Abstecken per IPC `{"cmd":"hotplug"}` für Tests.
+**Alternativen:** Fenster auf dem verschwundenen Bildschirm lassen und beim Wiederanstecken
+zurückholen (verworfen vorerst: unsichtbare Fenster sind schlimmer als verschobene).
+**Folgen:** Fenster kehren beim Wiederanstecken nicht automatisch zurück (KI-COMP-012).

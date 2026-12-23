@@ -93,6 +93,23 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
         }
         Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
+        // Bildschirm an-/abstecken simulieren (headless, Tests von hotplug.rs)
+        Some("hotplug") => {
+            let name = req.get("name").and_then(Value::as_str).unwrap_or("");
+            let r = match req.get("action").and_then(Value::as_str) {
+                Some("add") => {
+                    let w = req.get("width").and_then(Value::as_i64).unwrap_or(1280) as i32;
+                    let h = req.get("height").and_then(Value::as_i64).unwrap_or(800) as i32;
+                    crate::headless::plug(state, name, (w, h))
+                }
+                Some("remove") => crate::headless::unplug(state, name),
+                _ => Err("action: add oder remove".into()),
+            };
+            match r {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
         // Leerlauf (idle.rs): lesen; mit "screen_off"/"lock" (Sekunden, 0 = nie) setzen und speichern
         Some("idle") => {
             let mut c = state.idle.config;

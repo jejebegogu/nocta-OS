@@ -20,6 +20,7 @@ mod grabs;
 mod handlers;
 mod headless;
 mod headless_gles;
+mod hotplug;
 mod idle;
 mod input;
 mod ipc;
