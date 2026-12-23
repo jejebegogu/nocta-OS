@@ -29,6 +29,13 @@ if [[ "$FS" == btrfs ]]; then
     LIB="$R/usr/lib/x86_64-linux-gnu"
     "$LIB/ld-linux-x86-64.so.2" --library-path "$LIB" "$MKFS" -q -L nocta-root --rootdir "$TOP" \
         --subvol default:@ --subvol rw:@home --subvol rw:@snapshots "$WORK/root.img"
+    # mkfs.btrfs vergrößert die Datei still, wenn der Inhalt nicht passt; dann startet das Abbild
+    # nicht (Btrfs größer als die Partition). Lieber hier abbrechen.
+    got=$(stat -c %s "$WORK/root.img")
+    if (( got > MB * 1024 * 1024 )); then
+        echo "Root-Dateisystem passt nicht: $((got >> 20)) MiB > ${MB} MiB (NOCTA_SIZE_MB erhöhen)" >&2
+        exit 1
+    fi
 else
     mkfs.ext4 -q -L nocta-root -E root_owner=0:0 -d "$R" "$WORK/root.img" "${MB}M"
 fi
