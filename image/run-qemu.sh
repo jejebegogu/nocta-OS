@@ -26,7 +26,10 @@ if [[ "$MODE" == "--test" ]]; then
     DUAL="$(mktemp)"; DPARTS="$(mktemp -d)"; FREE="$(mktemp)"; FPARTS="$(mktemp -d)"
     # esp2: zwei ESPs (deepin auf 1, Windows auf 5) wie möglicherweise beim PC
     ESP2="$(mktemp)"; EPARTS="$(mktemp -d)"
-    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
+    # USB-Stick (D-045): FAT mit Bezeichnung NOCTASTICK und einer Datei, als USB-Massenspeicher
+    STICK="$(mktemp)"; truncate -s 64M "$STICK"; mkfs.fat -n NOCTASTICK "$STICK" >/dev/null
+    echo "Hallo vom Stick" > "$EPARTS.stick.txt"; MTOOLS_SKIP_CHECK=1 mcopy -i "$STICK" "$EPARTS.stick.txt" ::/hallo.txt; rm -f "$EPARTS.stick.txt"
+    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "$STICK" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
     image/make-dual-disk.sh "$DUAL" "$DPARTS"
     image/make-dual-disk.sh --free "$FREE" "$FPARTS"
     image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
@@ -40,6 +43,7 @@ if [[ "$MODE" == "--test" ]]; then
     [[ "${NOCTA_STEAM_TEST:-0}" == 1 ]] && { STEAM=(-fw_cfg name=opt/nocta/steam,string=1); : "${NOCTA_BOOT_TIMEOUT:=3600}"; }
     timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" "${STEAM[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
+        -device qemu-xhci,id=xhci -drive file="$STICK",format=raw,if=none,id=stick -device usb-storage,bus=xhci.0,drive=stick,removable=on \
         -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
         -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual \
         -drive file="$FREE",format=raw,if=none,id=free,snapshot=off -device virtio-blk-pci,drive=free,serial=noctafree \
@@ -124,7 +128,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

@@ -4,6 +4,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <functional>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QStandardPaths>
@@ -32,12 +37,89 @@ QVariantList Fs::places() const {
     std(QStandardPaths::MoviesLocation, "Videos", "video");
     add("Papierkorb", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Trash/files", "trash");
     add("Dateisystem", "/", "drive");
-    for (const QStorageInfo &s : QStorageInfo::mountedVolumes()) {
-        const QString r = s.rootPath();
-        if (s.isValid() && s.isReady() && (r.startsWith("/media/") || r.startsWith("/run/media/")))
-            add(s.displayName(), r, "drive");
-    }
     return out;
+}
+
+// GPT-Typen, die niemand im Dateimanager sehen will: EFI, Microsoft reserviert, Windows-
+// Wiederherstellung, XBOOTLDR, Swap
+static bool hiddenPartType(const QString &t) {
+    static const QStringList hidden = {"c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+                                       "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "bc13c2ff-59e6-4262-a352-b275fd6f7172",
+                                       "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f"};
+    return hidden.contains(t.toLower());
+}
+
+QVariantList Fs::parseDrives(const QByteArray &json) {
+    static const QStringList fsTypes = {"vfat", "exfat", "ntfs", "ntfs3", "ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs", "iso9660", "udf"};
+    QVariantList out;
+    std::function<void(const QJsonArray &, bool)> walk = [&](const QJsonArray &arr, bool parentRemovable) {
+        for (const auto &v : arr) {
+            const QJsonObject o = v.toObject();
+            const bool rm = parentRemovable || o["rm"].toBool() || o["hotplug"].toBool();
+            const QString fstype = o["fstype"].toString();
+            QString mp = o["mountpoint"].toString();
+            if (mp.isEmpty() && o["mountpoints"].isArray())
+                for (const auto &m : o["mountpoints"].toArray())
+                    if (!m.toString().isEmpty()) { mp = m.toString(); break; }
+            const bool system = !mp.isEmpty() && !mp.startsWith("/media/") && !mp.startsWith("/run/media/") && !mp.startsWith("/mnt/");
+            if (fsTypes.contains(fstype) && !system && !hiddenPartType(o["parttype"].toString())) {
+                QString name = o["label"].toString();
+                if (name.isEmpty()) name = fstype.startsWith("ntfs") ? "Windows-Laufwerk" : (rm ? "USB-Laufwerk" : "Laufwerk");
+                const QString size = o["size"].toVariant().toString();
+                if (!size.isEmpty()) name += " (" + size + ")";
+                out.append(QVariantMap{{"name", name}, {"path", mp}, {"glyph", "drive"}, {"device", o["path"].toString()},
+                                       {"mounted", !mp.isEmpty()}, {"removable", rm}});
+            }
+            if (o["children"].isArray()) walk(o["children"].toArray(), rm);
+        }
+    };
+    walk(QJsonDocument::fromJson(json).object()["blockdevices"].toArray(), false);
+    return out;
+}
+
+QVariantList Fs::drives() const {
+    QProcess p;
+    p.start("lsblk", {"-J", "-o", "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,RM,HOTPLUG,TYPE,PARTTYPE"});
+    if (!p.waitForFinished(3000) || p.exitCode() != 0) return {};
+    return parseDrives(p.readAllStandardOutput());
+}
+
+QString Fs::mount(const QString &device) {
+    m_error.clear();
+    QProcess p;
+    p.start("udisksctl", {"mount", "-b", device});
+    // Interne Platten fragen per polkit nach dem Passwort: großzügig warten
+    if (!p.waitForFinished(120000)) { m_error = "Einhängen dauert zu lange"; return {}; }
+    const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    if (p.exitCode() != 0) {
+        m_error = QString::fromUtf8(p.readAllStandardError()).trimmed().section('\n', -1);
+        if (m_error.contains("hibernat", Qt::CaseInsensitive) || m_error.contains("dirty", Qt::CaseInsensitive))
+            m_error = "Windows ist nicht ganz heruntergefahren (Schnellstart). In Windows „Schnellstart“ ausschalten oder neu starten.";
+        if (m_error.isEmpty()) m_error = "Einhängen fehlgeschlagen";
+        return {};
+    }
+    // „Mounted /dev/sdb1 at /media/nocta/STICK“
+    const int at = out.lastIndexOf(" at ");
+    return at >= 0 ? out.mid(at + 4).remove(QRegularExpression("\\.$")) : QString();
+}
+
+bool Fs::eject(const QString &device, bool powerOff) {
+    m_error.clear();
+    QProcess p;
+    p.start("udisksctl", {"unmount", "-b", device});
+    if (!p.waitForFinished(30000) || p.exitCode() != 0) {
+        m_error = QString::fromUtf8(p.readAllStandardError()).trimmed();
+        if (m_error.contains("busy", Qt::CaseInsensitive)) m_error = "Laufwerk wird noch benutzt";
+        if (m_error.isEmpty()) m_error = "Aushängen fehlgeschlagen";
+        return false;
+    }
+    if (powerOff) {
+        // Ganze Platte ausschalten (Stick kann gezogen werden); scheitert harmlos bei Kartenlesern
+        QProcess q;
+        q.start("udisksctl", {"power-off", "-b", device});
+        q.waitForFinished(15000);
+    }
+    return true;
 }
 
 QString Fs::kind(const QString &path) const {

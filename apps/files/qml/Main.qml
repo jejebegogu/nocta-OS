@@ -24,6 +24,22 @@ Window {
     property string renaming: ""
     property string message: ""
     readonly property var places: fs.places()
+    // Laufwerke (USB-Sticks, Windows-Partition): alle 3 s neu, damit eingesteckte Sticks erscheinen
+    property var drives: fs.drives()
+    Timer { interval: 3000; running: true; repeat: true; onTriggered: win.drives = fs.drives() }
+    function openDrive(d) {
+        if (d.mounted) { go(d.path); return }
+        say("Wird eingehängt …")
+        const p = fs.mount(d.device)
+        drives = fs.drives()
+        if (p) go(p); else say(fs.lastError())
+    }
+    function ejectDrive(d) {
+        if (dir === d.path || dir.startsWith(d.path + "/")) go(fs.home())
+        if (fs.eject(d.device, d.removable)) say(d.removable ? "Kann jetzt entfernt werden" : "Ausgehängt")
+        else say(fs.lastError())
+        drives = fs.drives()
+    }
 
     function go(p, keepHistory) {
         if (p === dir) return
@@ -110,6 +126,43 @@ Window {
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                    }
+                }
+                Text {
+                    visible: win.drives.length > 0
+                    text: "Laufwerke"; color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingMd
+                    font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+                }
+                Repeater {
+                    model: win.drives
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool sel: modelData.mounted && win.dir === modelData.path
+                        width: parent.width; height: 32; radius: Theme.radiusMd
+                        color: sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
+                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                        border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
+                        NGlyph { id: dg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: "drive"; color: sel ? Theme.colorAccent : Theme.colorTextSecondary; opacity: modelData.mounted ? 1 : 0.6 }
+                        Text {
+                            anchors.left: dg.right; anchors.leftMargin: 10; anchors.right: ej.left; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name; elide: Text.ElideRight
+                            color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
+                        }
+                        MouseArea { id: dm; anchors.fill: parent; hoverEnabled: true; onClicked: win.openDrive(modelData)
+                            Accessible.role: Accessible.Button; Accessible.name: (modelData.mounted ? "Öffnen: " : "Einhängen: ") + modelData.name }
+                        // Auswerfen (nur eingehängt)
+                        Rectangle {
+                            id: ej
+                            visible: modelData.mounted
+                            anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                            width: visible ? 24 : 0; height: 24; radius: Theme.radiusSm
+                            color: em.containsMouse ? Theme.colorStateHover : "transparent"
+                            NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "up"; color: Theme.colorTextSecondary }
+                            MouseArea { id: em; anchors.fill: parent; hoverEnabled: true; onClicked: win.ejectDrive(modelData)
+                                Accessible.role: Accessible.Button; Accessible.name: "Auswerfen: " + modelData.name }
+                        }
                     }
                 }
             }

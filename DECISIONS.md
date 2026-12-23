@@ -542,3 +542,16 @@ gnome-software (verworfen: eigene Oberfläche Nocta-Store).
 **Folgen:** Flatpak-Apps laufen in einer Sandbox und brauchen für NVIDIA die passende
 GL-Erweiterung von Flathub (holt flatpak selbst passend zur Treiberversion). Speicherbedarf der
 Laufzeiten (einige hundert MB je Laufzeit).
+
+## D-045 · 2026-12-23 · angenommen · Laufwerke im Dateimanager über udisks2
+**Kontext:** USB-Sticks und die Windows-Partition (C:) sollen im Dateimanager auftauchen und sich
+mit einem Klick öffnen lassen.
+**Entscheidung:** udisks2 im Abbild (dazu exfatprogs, ntfs-3g). nocta-files listet Laufwerke aus
+`lsblk -J` (nur bekannte Dateisysteme, ohne System-, EFI-, MSR-, Wiederherstellungs- und
+Swap-Partitionen), hängt per `udisksctl mount` ein und wirft per `udisksctl unmount`/`power-off`
+aus. Rechte regelt udisks2 über polkit: Wechseldatenträger ohne Passwort, interne Platten (z. B.
+Windows) mit Passwortabfrage über den Nocta-polkit-Agenten.
+**Alternativen:** GVfs (verworfen: GNOME-Stapel, unnötig); automatisches Einhängen beim
+Einstecken (verworfen vorerst: erst beim Öffnen, wie bei Windows mit Laufwerksbuchstaben-Klick).
+**Folgen:** Eine Windows-Partition mit aktivem „Schnellstart“ lässt Linux nur mit Fehler
+einhängen; nocta-files sagt dann, was zu tun ist.

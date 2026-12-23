@@ -542,3 +542,10 @@ ob Flathub erreichbar ist. Offen: keine App-Symbole (Anfangsbuchstabe statt Icon
 Flatpak-Apps nur per `flatpak uninstall`, Updates nur über den täglichen Timer (nicht auf der
 Seite „Updates“), Fortschritt beim Installieren ist eine Schätzung (flatpak meldet ohne Terminal
 keine Prozente).
+
+## KI-FILES-004 · Laufwerke: erster Umfang (2026-12-23)
+Erkennung aus lsblk mit Testdaten wie auf dem PC des Auftraggebers geprüft (`fs-test`
+`drivesFromLsblk`), Einhängen/Lesen/Aushängen eines USB-Sticks per udisks im VM-Test (`usb=ok`).
+Das Anklicken in nocta-files selbst ist nicht automatisiert geprüft. Offen: kein automatisches
+Öffnen beim Einstecken, keine Benachrichtigung, Laufwerksliste wird alle 3 s neu gelesen statt
+auf udisks-Signale zu hören, verschlüsselte Laufwerke (LUKS, BitLocker) werden nicht angezeigt.

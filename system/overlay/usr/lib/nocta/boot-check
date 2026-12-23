@@ -494,6 +494,18 @@ drm_check() {
     gs=$(stat -c %s /run/nocta-grim.png 2>/dev/null)
     log "NOCTA-DRM-LOG: grim: rc=$? bytes=${gs:-0} $(head -c 200 /run/nocta-grim.log)"
     [ "${gs:-0}" -gt 10000 ] && msg="$msg screencopy=ok"
+    # USB-Stick (D-045): lsblk erkennt ihn als entfernbar, udisks hängt ein, Datei lesbar, aushängen
+    sdev=$(lsblk -nrpo PATH,LABEL,RM | awk '$2=="NOCTASTICK" && $3=="1" {print $1}' | head -n1)
+    if [ -n "$sdev" ]; then
+        um=$(timeout 30 udisksctl mount --no-user-interaction -b "$sdev" 2>&1)
+        smp=$(echo "$um" | sed -n 's/.* at \(.*\)$/\1/p' | sed 's/\.$//')
+        sf=$(cat "$smp/hallo.txt" 2>/dev/null)
+        uu=$(timeout 30 udisksctl unmount --no-user-interaction -b "$sdev" 2>&1)
+        log "NOCTA-DRM-LOG: usb: $sdev mount=$um datei=$sf unmount=$uu"
+        [ "$sf" = "Hallo vom Stick" ] && echo "$uu" | grep -qi unmounted && msg="$msg usb=ok"
+    else
+        log "NOCTA-DRM-LOG: usb: Stick nicht gefunden: $(lsblk -nrpo PATH,LABEL,RM,TRAN | tr '\n' '|')"
+    fi
     # Flathub (D-044): Quelle eingetragen; Netzabfrage nur protokolliert (Netz in CI schwankt)
     flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub && [ -x /usr/bin/nocta-flatpak ] \
         && [ -e /etc/systemd/user/timers.target.wants/nocta-flatpak-update.timer ] && msg="$msg flatpak=ok"

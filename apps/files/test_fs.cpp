@@ -51,6 +51,29 @@ private slots:
         QCOMPARE(fs.humanBytes(1536), QString("1,5 KB"));
         QCOMPARE(fs.humanBytes(12), QString("12 Byte"));
     }
+    // lsblk-Ausgabe wie auf dem PC des Auftraggebers: Windows-Platte (EFI, MSR, C:, Wiederherstellung),
+    // Nocta-Root und ein eingesteckter USB-Stick
+    void drivesFromLsblk() {
+        const QByteArray j = R"({"blockdevices":[
+          {"name":"nvme0n1","path":"/dev/nvme0n1","label":null,"fstype":null,"size":"1.8T","mountpoints":[null],"rm":false,"hotplug":false,"type":"disk","parttype":null,
+           "children":[
+            {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","label":null,"fstype":"vfat","size":"100M","mountpoints":["/boot/efi"],"rm":false,"hotplug":false,"type":"part","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
+            {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","label":null,"fstype":null,"size":"16M","mountpoints":[null],"rm":false,"hotplug":false,"type":"part","parttype":"e3c9e316-0b5c-4db8-817d-f92df00215ae"},
+            {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","label":"Windows","fstype":"ntfs","size":"1.7T","mountpoints":[null],"rm":false,"hotplug":false,"type":"part","parttype":"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"},
+            {"name":"nvme0n1p4","path":"/dev/nvme0n1p4","label":null,"fstype":"ntfs","size":"700M","mountpoints":[null],"rm":false,"hotplug":false,"type":"part","parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac"},
+            {"name":"nvme0n1p5","path":"/dev/nvme0n1p5","label":"nocta-root","fstype":"btrfs","size":"100G","mountpoints":["/","/home"],"rm":false,"hotplug":false,"type":"part","parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4"}]},
+          {"name":"sdb","path":"/dev/sdb","label":null,"fstype":null,"size":"58.6G","mountpoints":[null],"rm":true,"hotplug":true,"type":"disk","parttype":null,
+           "children":[{"name":"sdb1","path":"/dev/sdb1","label":"STICK","fstype":"exfat","size":"58.6G","mountpoints":["/media/nocta/STICK"],"rm":true,"hotplug":true,"type":"part","parttype":null}]}]})";
+        const QVariantList d = Fs::parseDrives(j);
+        QCOMPARE(d.size(), 2);
+        const QVariantMap win = d[0].toMap(), stick = d[1].toMap();
+        QCOMPARE(win["name"].toString(), QString("Windows (1.7T)"));
+        QCOMPARE(win["device"].toString(), QString("/dev/nvme0n1p3"));
+        QCOMPARE(win["mounted"].toBool(), false);
+        QCOMPARE(win["removable"].toBool(), false);
+        QCOMPARE(stick["path"].toString(), QString("/media/nocta/STICK"));
+        QCOMPARE(stick["removable"].toBool(), true);
+    }
 };
 QTEST_GUILESS_MAIN(FsTest)
 #include "test_fs.moc"

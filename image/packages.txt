@@ -115,3 +115,7 @@ slurp
 wl-clipboard
 # Apps von Flathub neben APT (D-044)
 flatpak
+# USB-Sticks und Windows-Partition im Dateimanager (udisks2, D-045)
+udisks2
+exfatprogs
+ntfs-3g

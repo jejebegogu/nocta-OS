@@ -27,8 +27,18 @@ public:
     Q_INVOKABLE int paste(const QStringList &paths, const QString &dir, bool move) const;
     Q_INVOKABLE bool open(const QString &path) const;
     Q_INVOKABLE QString humanBytes(qint64 b) const;
+    // Laufwerke (USB-Sticks, Windows-Partition …) aus `lsblk -J`: {name, path, glyph, device,
+    // mounted, removable}; nicht eingehängte haben path "". Einhängen/Auswerfen über udisks2
+    // (udisksctl; Passwortabfrage bei internen Platten über den polkit-Agenten).
+    Q_INVOKABLE QVariantList drives() const;
+    static QVariantList parseDrives(const QByteArray &lsblkJson);
+    // Liefert den Einhängepunkt oder "" (Fehlertext in lastError)
+    Q_INVOKABLE QString mount(const QString &device);
+    Q_INVOKABLE bool eject(const QString &device, bool powerOff);
+    Q_INVOKABLE QString lastError() const { return m_error; }
 
 private:
+    QString m_error;
     static bool copyRecursive(const QString &from, const QString &to);
     static QString freeName(const QString &dir, const QString &name, const QString &suffix);
 };
