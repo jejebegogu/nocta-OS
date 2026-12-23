@@ -561,7 +561,8 @@ hängen davon ab, dass die Shell-Programme neue wl_outputs selbst bemerken.
 ## KI-AUDIO-001 · Ton: erster Umfang (2026-12-23)
 Backend und Medientasten sind gegen echtes PipeWire (Null-Senken, App-Strom) geprüft, die
 Einblendung headless, die Seite Einstellungen → Ton headless mit echtem PipeWire durchgeklickt
-(App auf 49 %, Raste rastet bei 100 % ein, Stumm). Noch offen: Mixer im Kontrollzentrum, Regler im Kontrollzentrum geht noch nur bis 100 %, keine App-Symbole (Einstellungen
+(App auf 49 %, Raste rastet bei 100 % ein, Stumm). Das Kontrollzentrum zeigt Gesamt- und bis zu vier App-Regler bis 150 % (headless mit echtem
+PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
 über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
 
