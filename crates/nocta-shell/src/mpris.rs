@@ -63,3 +63,8 @@ pub fn current(c: &zbus::blocking::Connection) -> Option<(String, Media)> {
 pub fn play_pause(c: &zbus::blocking::Connection, name: &str) -> bool {
     proxy(c, name).is_some_and(|p| p.call_method("PlayPause", &()).is_ok())
 }
+
+/// Nächster (`"Next"`) bzw. vorheriger (`"Previous"`) Titel
+pub fn skip(c: &zbus::blocking::Connection, name: &str, method: &str) -> bool {
+    proxy(c, name).is_some_and(|p| p.call_method(method, &()).is_ok())
+}

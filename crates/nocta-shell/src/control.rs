@@ -112,8 +112,9 @@ pub fn read() -> State {
     }
 }
 
+/// Gesamtlautstärke, bis 150 % (crate::audio::MAX_VOLUME)
 pub fn set_volume(level: f32) -> bool {
-    run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", level.clamp(0.0, 1.0))]).is_some()
+    crate::audio::set_volume("@DEFAULT_AUDIO_SINK@", level)
 }
 
 pub fn toggle_mute() -> bool {

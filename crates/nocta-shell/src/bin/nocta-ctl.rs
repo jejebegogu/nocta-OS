@@ -1,6 +1,10 @@
 //! nocta-ctl: Systemzustand lesen und setzen – gemeinsames Backend für Kontrollzentrum und
 //! Einstellungen (die Qt-App ruft es auf, damit es nur eine Umsetzung gibt).
 //!
+//! nocta-ctl audio                      → Ausgabe-/Eingabegeräte und App-Ströme mit Lautstärke (JSON)
+//! nocta-ctl set node_volume ID 0.0–1.5 | node_mute ID on|off|toggle | default ID (Mixer, Geräte)
+//! nocta-ctl media volume-up|volume-down|mute|mic-mute|play-pause|next|previous|brightness-up|
+//!                 brightness-down  → Medientaste ausführen, Einblendung über die Compositor-IPC
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
 //!                | update_check on|off (Hintergrundsuche nach Updates)
@@ -16,7 +20,7 @@
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
-use nocta_shell::{control, notify, sysinfo};
+use nocta_shell::{audio, control, notify, sysinfo};
 use serde_json::json;
 
 fn main() {
@@ -159,6 +163,16 @@ fn main() {
             }
         }
         ["set", "volume", v] => v.parse().map(control::set_volume).unwrap_or(false),
+        ["audio"] => {
+            println!("{}", audio::state_json());
+            true
+        }
+        ["set", "node_volume", id, v] => id.parse::<u32>().is_ok() && v.parse().is_ok_and(|l| audio::set_volume(id, l)),
+        ["set", "node_mute", id, m @ ("on" | "off" | "toggle")] => {
+            id.parse::<u32>().is_ok() && audio::set_mute(id, if *m == "toggle" { None } else { Some(*m == "on") })
+        }
+        ["set", "default", id] => id.parse().is_ok_and(audio::set_default),
+        ["media", key] => media(key),
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
@@ -193,4 +207,64 @@ fn main() {
         }
     };
     std::process::exit(if ok { 0 } else { 1 });
+}
+
+/// Zeitpunkt des letzten Lautstärkeschritts (für die Raste bei 100 %)
+fn last_step_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into())).join("nocta-volume-step")
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Medientaste ausführen (vom Compositor gestartet) und die Einblendung zeigen lassen.
+fn media(key: &str) -> bool {
+    const SINK: &str = "@DEFAULT_AUDIO_SINK@";
+    const SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
+    let osd = |kind: &str, level: Option<f32>, muted: bool| {
+        nocta_shell::ipc(&json!({"cmd": "osd", "kind": kind, "level": level, "muted": muted, "max": audio::MAX_VOLUME}));
+    };
+    match key {
+        "volume-up" | "volume-down" => {
+            let Some(v) = audio::volume(SINK) else { return false };
+            let up = key == "volume-up";
+            let last = std::fs::read_to_string(last_step_file()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let now = now_ms();
+            let _ = std::fs::write(last_step_file(), now.to_string());
+            let next = if up && audio::hold_at_full(v.level, last, now, 450) { v.level } else { audio::step_level(v.level, up) };
+            let ok = audio::set_volume(SINK, next) && (!up || audio::set_mute(SINK, Some(false)));
+            osd("volume", Some(next), !up && v.muted);
+            ok
+        }
+        "mute" => {
+            let ok = audio::set_mute(SINK, None);
+            let v = audio::volume(SINK);
+            osd("volume", v.as_ref().map(|v| v.level), v.is_some_and(|v| v.muted));
+            ok
+        }
+        "mic-mute" => {
+            let ok = audio::set_mute(SOURCE, None);
+            let v = audio::volume(SOURCE);
+            osd("mic", v.as_ref().map(|v| v.level), v.is_some_and(|v| v.muted));
+            ok
+        }
+        "brightness-up" | "brightness-down" => {
+            let Some(b) = control::read().brightness else { return false };
+            let next = if key == "brightness-up" { (b + 0.05).min(1.0) } else { (b - 0.05).max(0.02) };
+            let ok = control::set_brightness(next);
+            osd("brightness", Some(next), false);
+            ok
+        }
+        "play-pause" | "next" | "previous" => {
+            let Some(c) = nocta_shell::mpris::connect() else { return false };
+            let Some((name, _)) = nocta_shell::mpris::current(&c) else { return false };
+            match key {
+                "play-pause" => nocta_shell::mpris::play_pause(&c, &name),
+                "next" => nocta_shell::mpris::skip(&c, &name, "Next"),
+                _ => nocta_shell::mpris::skip(&c, &name, "Previous"),
+            }
+        }
+        _ => false,
+    }
 }
