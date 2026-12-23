@@ -28,6 +28,8 @@ pub fn start_move(state: &mut Nocta, pointer: &PointerHandle<Nocta>, window: Win
     }) {
         state.set_maximized(&window, false);
     }
+    // Eingerastete Fenster bekommen ihre alte Größe zurück und bleiben unter dem Zeiger
+    state.unsnap_window(&window, Some(start.location));
     let initial = state.space.element_location(&window).unwrap_or(initial);
     pointer.set_grab(state, MoveGrab { start, window, initial }, serial, Focus::Clear);
 }
@@ -46,6 +48,7 @@ impl PointerGrab<Nocta> for MoveGrab {
         // Titelleiste darf nicht über den oberen Bildschirmrand geschoben werden.
         new.y = new.y.max(crate::decorations::titlebar_height());
         data.space.map_element(self.window.clone(), new, true);
+        crate::snap::drag_motion(data, &self.window, event.location);
         data.needs_redraw = true;
     }
     fn relative_motion(
@@ -61,6 +64,7 @@ impl PointerGrab<Nocta> for MoveGrab {
         handle.button(data, event);
         const BTN_LEFT: u32 = 0x110;
         if !handle.current_pressed().contains(&BTN_LEFT) {
+            crate::snap::drag_end(data, true);
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }
@@ -97,7 +101,10 @@ impl PointerGrab<Nocta> for MoveGrab {
     fn start_data(&self) -> &GrabStartData<Nocta> {
         &self.start
     }
-    fn unset(&mut self, _data: &mut Nocta) {}
+    fn unset(&mut self, data: &mut Nocta) {
+        // Abgebrochen (z. B. Fenster geschlossen): Auswahl und Vorschau verschwinden ohne Einrasten
+        crate::snap::drag_end(data, false);
+    }
 }
 
 // ---- Größe ändern ----------------------------------------------------------------------------

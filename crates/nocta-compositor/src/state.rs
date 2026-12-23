@@ -90,6 +90,8 @@ pub struct Nocta {
     pub outputs_ui: crate::outputs::OutputsUi,
     /// Nachtlicht (night.rs)
     pub night: crate::night::NightLight,
+    /// Einrasten während des Ziehens (snap.rs)
+    pub snap: Option<crate::snap::SnapUi>,
 }
 
 impl Nocta {
@@ -170,6 +172,7 @@ impl Nocta {
             lock: Default::default(),
             outputs_ui: Default::default(),
             night: Default::default(),
+            snap: None,
         })
     }
 
@@ -334,7 +337,7 @@ impl Nocta {
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
         }
-        if crate::outputs::animating(self) {
+        if crate::outputs::animating(self) || crate::snap::animating(self) {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

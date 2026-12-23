@@ -27,6 +27,7 @@ mod outputs;
 mod pointer_fx;
 mod render;
 mod screenshot;
+mod snap;
 mod state;
 mod watchdog;
 use nocta_design::wallpaper;

@@ -2,7 +2,8 @@
 //!
 //! Tastenkürzel (Super = Logo-Taste):
 //! - Super+Q: Fenster schließen
-//! - Super+↑: Maximieren umschalten
+//! - Super+←/→: Fenster in die linke/rechte Hälfte einrasten; Super+↑/↓: ins obere/untere
+//!   Viertel bzw. maximieren / alte Größe (snap.rs)
 //! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
 //! - Super+Umschalt+E: Sitzung beenden
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
@@ -17,13 +18,11 @@ use smithay::backend::input::{
 };
 use smithay::input::keyboard::{keysyms, FilterResult};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
     CloseWindow,
-    ToggleMaximize,
     Minimize,
     Restore,
     /// Wechsel auf virtuelles Terminal n (Strg+Alt+F1…F12, nur DRM-Backend)
@@ -36,6 +35,8 @@ enum Action {
     Lock,
     /// Fenster auf den benachbarten Bildschirm (-1 links, 1 rechts)
     MoveToOutput(i32),
+    /// Einrasten per Super+Pfeil (snap.rs)
+    Snap(i32, i32),
 }
 
 impl Nocta {
@@ -142,7 +143,10 @@ impl Nocta {
                     keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                     keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
                     keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
-                    keysyms::KEY_Up => return FilterResult::Intercept(Action::ToggleMaximize),
+                    keysyms::KEY_Up => return FilterResult::Intercept(Action::Snap(0, -1)),
+                    keysyms::KEY_Down => return FilterResult::Intercept(Action::Snap(0, 1)),
+                    keysyms::KEY_Left if !mods.shift => return FilterResult::Intercept(Action::Snap(-1, 0)),
+                    keysyms::KEY_Right if !mods.shift => return FilterResult::Intercept(Action::Snap(1, 0)),
                     keysyms::KEY_Left if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(-1)),
                     keysyms::KEY_Right if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(1)),
                     keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
@@ -365,12 +369,9 @@ impl Nocta {
         };
         match a {
             Action::CloseWindow => self.request_close(&window),
-            Action::ToggleMaximize => {
-                let max = window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)));
-                self.set_maximized(&window, !max);
-            }
             Action::Minimize => self.minimize_window(&window),
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
+            Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
             Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock => {}
         }
     }

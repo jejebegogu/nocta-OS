@@ -58,6 +58,8 @@ pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, 
 pub struct WindowData {
     pub placed: Cell<bool>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
+    /// Eingerastet (snap.rs); alte Größe steht in `restore`
+    pub snapped: Cell<Option<crate::snap::Slot>>,
     /// Knopf unter dem Zeiger (für Hover-Symbole).
     pub hover: Cell<Option<Button>>,
     /// Hover-Animation je Knopf (Minimieren, Maximieren, Schließen): (Zoom, Füllung)
@@ -93,6 +95,7 @@ impl WindowData {
             last_frame: RefCell::new(None),
             last_frame_at: Cell::new(None),
             restore: Cell::new(None),
+            snapped: Cell::new(None),
             hover: Cell::new(None),
             btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 3]),
             btn_buf: RefCell::new([None, None, None]),

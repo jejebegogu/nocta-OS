@@ -967,3 +967,81 @@ pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scal
     draw_text(&mut pm, name, 12.0 * kf, x0, x1, oy + (hf - 22.0) * kf, t.color("text-tertiary"), true);
     Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
 }
+
+// ---- Einrasten -------------------------------------------------------------------------------
+
+/// Vorschau der Zielfläche beim Einrasten: zartes Akzentglas mit Lichtkante (ARGB8888 in
+/// Gerätepixeln, `w`×`h` logisch). Liegt hinter dem gezogenen Fenster.
+pub fn snap_preview(w: i32, h: i32, scale: i32) -> Vec<u8> {
+    let t = tokens();
+    let (mut pm, tf) = canvas(w, h, scale);
+    let (wf, hf) = (w as f32, h as f32);
+    let r = window_radius(false);
+    if let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [r; 4]) {
+        pm.fill_path(&shape, &paint(with_alpha(t.color("surface-raised"), 0.55)), FillRule::Winding, tf, None);
+        pm.fill_path(&shape, &paint(with_alpha(t.color("accent"), 0.16)), FillRule::Winding, tf, None);
+        let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+        mask.fill_path(&shape, FillRule::Winding, true, tf);
+        if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
+            pm.fill_rect(rect, &radial(wf * 0.15, 0.0, wf.max(hf) * 0.8, with_alpha(t.color("sheen"), 0.5)), tf, Some(&mask));
+        }
+    }
+    let mut s = Stroke::default();
+    s.width = 2.0;
+    if let Some(p) = rounded_rect(1.0, 1.0, wf - 2.0, hf - 2.0, [(r - 1.0).max(0.0); 4]) {
+        pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.85)), &s, tf, None);
+    }
+    to_argb8888(&pm)
+}
+
+/// Layout-Auswahl beim Ziehen an den oberen Rand: schwebende Glasleiste mit Mini-Bildschirmen,
+/// deren Felder unter dem Zeiger sich mit Akzent füllen. Schwebt → weicher Schatten.
+pub fn snap_chooser(w: i32, h: i32, hover: Option<(usize, usize)>, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let radius = t.radius("xl") as f32;
+    let names = ["window-contact", "window-active"];
+    let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
+    let (pw, ph) = ((w + 2 * pad) * k, (h + 2 * pad) * k);
+    let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Fläche > 0");
+    for n in names {
+        let (sh, c) = &t.shadows[n];
+        shadow_layer(&mut pm, pad * k, w, h, radius, sh, *c, kf);
+    }
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    let (wf, hf) = (w as f32, h as f32);
+    if let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) {
+        let mut clear = Paint::default();
+        clear.blend_mode = tiny_skia::BlendMode::Clear;
+        clear.anti_alias = true;
+        pm.fill_path(&shape, &clear, FillRule::Winding, tf, None);
+        pm.fill_path(&shape, &paint(t.color("background")), FillRule::Winding, tf, None);
+        pm.fill_path(&shape, &paint(t.color("surface-raised")), FillRule::Winding, tf, None);
+        let mut s = Stroke::default();
+        s.width = 1.0;
+        if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [radius - 0.5; 4]) {
+            pm.stroke_path(&p, &paint(t.color("border")), &s, tf, None);
+            let e = t.color("edge-light");
+            pm.stroke_path(&p, &vgradient(0.0, hf, e, with_alpha(e, 0.1)), &s, tf, None);
+        }
+    }
+    for (l, zones) in crate::snap::LAYOUTS.iter().enumerate() {
+        let hovered_layout = hover.is_some_and(|(hl, _)| hl == l);
+        for z in 0..zones.len() {
+            let r = crate::snap::cell_zone(l, z);
+            let on = hover == Some((l, z));
+            let fill = if on {
+                t.color("accent")
+            } else if hovered_layout {
+                with_alpha(t.color("text-primary"), 0.22)
+            } else {
+                with_alpha(t.color("text-primary"), 0.12)
+            };
+            if let Some(p) = rounded_rect(r.loc.x, r.loc.y, r.size.w, r.size.h, [5.0; 4]) {
+                pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+            }
+        }
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
+}

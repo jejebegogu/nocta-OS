@@ -676,3 +676,46 @@ fn night_light_settings_persist_and_report_support() {
     let r = ipc(&c, serde_json::json!({"cmd": "night_light", "schedule": null, "temperature": 99999}));
     assert_eq!((r["from"].is_null(), r["temperature"].as_u64()), (true, Some(6500)), "{r}");
 }
+
+#[test]
+fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
+    let c = start("snap");
+    let (_c, _q, _s, _t) = open_window(&c.runtime, &c.socket, "Rast", 0xFF0055AA);
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    let g = *nocta_design::tokens().spacing.get("sm").unwrap() as i64;
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uy) = (usable["x"].as_i64().unwrap(), usable["y"].as_i64().unwrap());
+    let drag = |from: (i64, i64), to: (i64, i64)| {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": from.0, "y": from.1, "button": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": (from.0 + to.0) / 2, "y": (from.1 + to.1) / 2}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": to.0, "y": to.1}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": to.0, "y": to.1, "button": "release"}));
+    };
+    // An den linken Rand ziehen: linke Hälfte mit Abstand
+    let (x, y) = xy(&window_by_title(&c, "Rast"));
+    drag((x + 40, y - tb / 2), (1, 300));
+    assert_eq!(xy(&window_by_title(&c, "Rast")), (ux + g, uy + g + tb));
+    // Super+→: rechte Hälfte (800 px breit: (800 - g) / 2 + g)
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 106}));
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "release"}));
+    assert_eq!(xy(&window_by_title(&c, "Rast")).0, ux + g + (800 - g) / 2);
+    // Herausziehen gibt die alte Größe zurück, dann über die Layout-Auswahl ins rechte Drittel
+    let (x, y) = xy(&window_by_title(&c, "Rast"));
+    drag((x + 40, y - tb / 2), (400, 300));
+    let n = 6i64;
+    let (cell_w, cell_h, gap_c, pad) = (84i64, 54i64, 10i64, 12i64);
+    let cw = 2 * pad + n * cell_w + (n - 1) * gap_c;
+    let cx = ux + (800 - cw) / 2;
+    let cy = uy + 14;
+    // Layout 2 (Drittel), Zone 2: rechtes Drittel der Kachel
+    let zx = cx + pad + 2 * (cell_w + gap_c) + cell_w * 5 / 6;
+    let zy = cy + pad + cell_h / 2;
+    let (x, y) = xy(&window_by_title(&c, "Rast"));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy + 60}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy, "button": "release"}));
+    let third_x = ux + g + ((2.0 / 3.0) * (800 - g) as f64).round() as i64;
+    assert_eq!(xy(&window_by_title(&c, "Rast")), (third_x, uy + g + tb));
+}
