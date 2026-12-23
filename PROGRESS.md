@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
+  alles in ein Loch in der Mitte (Kern mit Lagunen-Ring), innen zuerst. 470 ms, nur Verschiebung und
+  Größe je Kachel (keine Shader). Nachweis: Unit-Test `black_hole_starts_whole_and_ends_empty`,
+  Aufnahme headless mit NOCTA_ANIM_SLOW=12 (Videos Echtzeit und Zeitlupe).
+- Dateien: Ordner öffnen zoomt aus der Kachel, Kacheln erscheinen gestaffelt, Symbole schweben.
 - Einstellungen → Energie: Gruppe „Bildschirm und Sperre“ (Bildschirm aus, automatisch sperren; 1 min
   bis 1 h oder nie) über neues `nocta-ctl idle` → IPC `idle` (D-042). Nachweis headless: Auswahl zeigt
   gespeicherte Werte, `nocta-ctl idle lock=300` schreibt `~/.config/nocta/idle`.

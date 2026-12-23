@@ -132,6 +132,7 @@ where
 {
     let (p, target) = match anim {
         crate::anim::SnapAnim::Genie(p, target) => (p, target),
+        crate::anim::SnapAnim::Hole(t) => return hole_elements(renderer, buf, rect, t, out_loc, scale),
         crate::anim::SnapAnim::Fade { alpha, scale: s, dy } => {
             let (w, h) = (rect.size.w * s, rect.size.h * s);
             let x = rect.loc.x + (rect.size.w - w) / 2.0 - out_loc.x as f64;
@@ -181,6 +182,116 @@ where
             }
         }
     }
+    out
+}
+
+thread_local! {
+    /// Bild des schwarzen Lochs (einmal gerastert, Größe in physischen Pixeln)
+    static HOLE_BUF: std::cell::RefCell<Option<(i32, MemoryRenderBuffer)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Schwarzes Loch: dunkler Kern, Ereignishorizont und ein Leuchtring in Lagune/Koralle
+fn hole_image(px: i32) -> Vec<u8> {
+    let t = nocta_design::tokens();
+    let mut pm = tiny_skia::Pixmap::new(px as u32, px as u32).unwrap();
+    let r = px as f32 / 2.0;
+    let col = |c: nocta_design::Color, a: f32| tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (255.0 * a) as u8);
+    let (lagoon, coral, bg) = (t.color("accent"), t.color("glow-coral"), t.color("background"));
+    let stops = vec![
+        tiny_skia::GradientStop::new(0.0, tiny_skia::Color::from_rgba8(0, 0, 0, 255)),
+        tiny_skia::GradientStop::new(0.42, tiny_skia::Color::from_rgba8(0, 0, 0, 255)),
+        tiny_skia::GradientStop::new(0.5, col(bg, 1.0)),
+        tiny_skia::GradientStop::new(0.56, col(lagoon, 0.85)),
+        tiny_skia::GradientStop::new(0.68, col(coral, 0.35)),
+        tiny_skia::GradientStop::new(1.0, col(coral, 0.0)),
+    ];
+    let mut paint = tiny_skia::Paint::default();
+    paint.anti_alias = true;
+    if let Some(sh) =
+        tiny_skia::RadialGradient::new((r, r).into(), (r, r).into(), r, stops, tiny_skia::SpreadMode::Pad, tiny_skia::Transform::identity())
+    {
+        paint.shader = sh;
+    }
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.push_circle(r, r, r);
+    if let Some(p) = pb.finish() {
+        pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+    }
+    let mut out = pm.data().to_vec();
+    for p in out.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    out
+}
+
+/// Schließen als schwarzes Loch: Kacheln des Standbilds (anim::hole_tiles), darüber das Loch
+fn hole_elements<R>(
+    renderer: &mut R,
+    buf: &MemoryRenderBuffer,
+    rect: Rectangle<f64, smithay::utils::Logical>,
+    t: f32,
+    out_loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    scale: f64,
+) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let o = out_loc.to_f64();
+    let (bw, bh) = (rect.size.w * scale, rect.size.h * scale);
+    let mut out = Vec::new();
+    let hr = crate::anim::hole_radius(rect, t);
+    if hr > 0.5 {
+        // Ring außen ist doppelt so groß wie der Kern
+        let size = (hr * 2.6 * scale).round() as i32;
+        let px = 160;
+        HOLE_BUF.with(|b| {
+            let mut b = b.borrow_mut();
+            if b.is_none() {
+                *b = Some((px, MemoryRenderBuffer::from_slice(&hole_image(px), Fourcc::Argb8888, (px, px), 1, Transform::Normal, None)));
+            }
+            let (_, hb) = b.as_ref().unwrap();
+            let cx = (rect.loc.x + rect.size.w / 2.0 - o.x) * scale;
+            let cy = (rect.loc.y + rect.size.h / 2.0 - o.y) * scale;
+            let lsize = ((size as f64 / scale).round() as i32).max(1);
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                ((cx - size as f64 / 2.0).round(), (cy - size as f64 / 2.0).round()),
+                hb,
+                None,
+                // ganzer Puffer als Quelle, sonst wird nur beschnitten statt skaliert
+                Some(Rectangle::from_size((px as f64, px as f64).into())),
+                Some((lsize, lsize).into()),
+                Kind::Unspecified,
+            ) {
+                out.push(NoctaElement::Memory(e));
+            }
+        });
+    }
+    let hole: Vec<NoctaElement<R>> = std::mem::take(&mut out);
+    for k in crate::anim::hole_tiles(rect, t) {
+        let src = Rectangle::new((k.src.0 * bw, k.src.1 * bh).into(), ((k.src.2 - k.src.0) * bw, (k.src.3 - k.src.1) * bh).into());
+        let x = ((k.dst.loc.x - o.x) * scale).round();
+        let y = ((k.dst.loc.y - o.y) * scale).round();
+        let size = (k.dst.size.w.round().max(1.0) as i32, k.dst.size.h.round().max(1.0) as i32);
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (x, y),
+            buf,
+            (k.alpha < 0.999).then_some(k.alpha),
+            Some(src),
+            Some(size.into()),
+            Kind::Unspecified,
+        ) {
+            Ok(e) => out.push(NoctaElement::Memory(e)),
+            Err(e) => {
+                tracing::warn!("Kachel nicht importierbar: {e:?}");
+                break;
+            }
+        }
+    }
+    // Loch über den Kacheln
+    out.splice(0..0, hole);
     out
 }
 
