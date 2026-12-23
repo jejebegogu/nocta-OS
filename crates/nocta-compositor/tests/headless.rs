@@ -862,6 +862,14 @@ impl Drop for Kill {
 /// Braucht Xwayland, xterm, xclip und wl-clipboard (CI installiert sie).
 #[test]
 fn x11_window_focus_fullscreen_and_clipboard() {
+    // Ohne Xwayland und xterm/xclip (z. B. in schlanken Entwicklungscontainern) gibt es nichts zu
+    // prüfen; die CI installiert beides, dort läuft der Test immer.
+    let have =
+        |p: &str| std::process::Command::new("sh").args(["-c", &format!("command -v {p}")]).output().is_ok_and(|o| o.status.success());
+    if std::env::var_os("CI").is_none() && !["Xwayland", "xterm", "xclip"].iter().all(|p| have(p)) {
+        eprintln!("übersprungen: Xwayland, xterm oder xclip fehlt");
+        return;
+    }
     let c = start_backend_env("x11", "headless", "1024x768", &[("NOCTA_XWAYLAND", "1")]);
     let mut xdisplay = None;
     for _ in 0..100 {
