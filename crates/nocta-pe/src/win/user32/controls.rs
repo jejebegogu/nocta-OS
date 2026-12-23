@@ -269,6 +269,13 @@ fn print_client(hwnd: usize, dc: usize) -> isize {
 pub(super) fn common(hwnd: usize, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     match msg {
         WM_PRINTCLIENT => Some(print_client(hwnd, wp)),
+        // WM_PAINT mit DC in wParam (VCL-Doppelpuffer: DefaultHandler ruft die Klassenprozedur mit
+        // einem Speicher-DC auf): in diesen DC zeichnen statt selbst BeginPaint auszuführen
+        // (die eigene WM_PAINT-Behandlung läuft gleich weiter und nimmt den DC aus PRINT_DC)
+        WM_PAINT if wp != 0 => {
+            PRINT_DC.with(|p| p.set(wp));
+            None
+        }
         WM_SETFONT => {
             ctl(hwnd, |c| c.font = if wp == 0 { g::default_font() } else { wp });
             if lp != 0 {
