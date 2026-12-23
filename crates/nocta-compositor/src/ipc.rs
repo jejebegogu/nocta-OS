@@ -194,6 +194,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .collect();
             json!({"ok": true, "windows": list})
         }
+        Some("switcher") => match state.switch_state() {
+            Some((list, sel)) => json!({
+                "ok": true, "active": true, "selected": sel,
+                "windows": list.into_iter().map(|(t, a, m)| json!({"title": t, "app_id": a, "minimized": m})).collect::<Vec<_>>(),
+            }),
+            None => json!({"ok": true, "active": false}),
+        },
         Some("layers") => {
             let mut list = Vec::new();
             for o in state.space.outputs() {

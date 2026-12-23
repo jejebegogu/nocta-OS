@@ -569,3 +569,16 @@ Abstecken per IPC `{"cmd":"hotplug"}` für Tests.
 **Alternativen:** Fenster auf dem verschwundenen Bildschirm lassen und beim Wiederanstecken
 zurückholen (verworfen vorerst: unsichtbare Fenster sind schlimmer als verschobene).
 **Folgen:** Fenster kehren beim Wiederanstecken nicht automatisch zurück (KI-COMP-012).
+
+## D-047 · 2026-12-23 · angenommen · Fensterwechsel mit Alt+Tab
+**Kontext:** Jedes verbreitete System wechselt mit Alt+Tab zwischen Fenstern. Nocta hatte nur
+Dock-Klicks und Super+M.
+**Entscheidung:** Der Compositor zeigt beim Halten von Alt eine Liste aller Fenster (zuletzt
+benutzte zuerst, minimierte am Ende und gedämpft), mittig auf dem Bildschirm mit dem Zeiger.
+Tab und Umschalt+Tab wählen, das gewählte sichtbare Fenster kommt zur Vorschau nach vorn, Alt
+loslassen fokussiert es und holt minimierte zurück, Escape bricht ab. Die Liste rastert der
+Compositor selbst (gleiche Glaskachel wie „Bildschirme identifizieren“), damit sie ohne
+Shell-Prozess sofort da ist. IPC `{"cmd":"switcher"}` meldet den Zustand für Tests.
+**Alternativen:** Vorschaubilder der Fenster statt Titeln (später, Design-Thread); Liste als
+Layer-Shell-Programm (verworfen: Startverzögerung bei jedem Alt+Tab).
+**Folgen:** Wenn eine App Tastenkürzel abgegeben hat (VM, manche Spiele), geht Alt+Tab an die App.

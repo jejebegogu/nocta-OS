@@ -53,6 +53,10 @@ pub struct Nocta {
     /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
     pub super_tap: bool,
     pub super_launch: bool,
+    /// Laufender Alt+Tab-Wechsel (switcher.rs)
+    pub switcher: Option<crate::switcher::Switcher>,
+    /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
+    pub switch_release: bool,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
     pub pointer_over_client: bool,
     pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
@@ -192,6 +196,8 @@ impl Nocta {
             cursor_override: None,
             super_tap: false,
             super_launch: false,
+            switcher: None,
+            switch_release: false,
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,
@@ -394,7 +400,7 @@ impl Nocta {
         (out.loc.x as f64 + out.size.w as f64 / 2.0, (out.loc.y + out.size.h) as f64 - 30.0).into()
     }
 
-    fn start_restore_anim(&mut self, window: &Window) {
+    pub fn start_restore_anim(&mut self, window: &Window) {
         self.leaving.retain(|(w, _, _)| w != window);
         let from = self.dock_target(window);
         *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;

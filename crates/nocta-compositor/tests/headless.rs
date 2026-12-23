@@ -968,3 +968,97 @@ fn unplugging_output_moves_windows_to_primary() {
     ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-3"}));
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-1"}))["ok"], false);
 }
+
+// ---- Alt+Tab ---------------------------------------------------------------------------------
+
+fn key(c: &Compositor, code: u32, state: &str) {
+    ipc(c, serde_json::json!({"cmd": "key", "code": code, "state": state}));
+}
+
+fn focused_title(c: &Compositor) -> String {
+    let w = ipc(c, serde_json::json!({"cmd": "windows"}));
+    w["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["focused"] == true)
+        .map(|w| w["title"].as_str().unwrap().to_string())
+        .unwrap_or_default()
+}
+
+#[test]
+fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    const SHIFT: u32 = 42;
+    const ESC: u32 = 1;
+    let c = start("alttab");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Erstes", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zweites", 0xFF0000FF);
+    let (_c3, _q3, _s3, _t3) = open_window(&c.runtime, &c.socket, "Drittes", 0xFFFF0000);
+    assert_eq!(focused_title(&c), "Drittes");
+    // Alt halten, zweimal Tab: Liste zuletzt benutzt zuerst, Auswahl auf dem dritten Eintrag
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
+    assert_eq!(sw["active"], true);
+    let titles: Vec<&str> = sw["windows"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Drittes", "Zweites", "Erstes"]);
+    assert_eq!(sw["selected"], 1);
+    // Die Liste ist zu sehen: Auswahlzeile in Akzentfarbe, mittig im nutzbaren Bereich
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uy, uw, uh) = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap()).into();
+    let h = 3 * 44 + 20;
+    let row_y = uy + (uh - h) / 2 + 10 + 44 + 22;
+    let shot = c.runtime.join("alttab.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_eq!(pixel(shot.to_str().unwrap(), (ux + uw / 2 + 150) as u32, row_y as u32)[..3], hex_rgb("accent"));
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 2);
+    // Umschalt+Tab geht zurück
+    key(&c, SHIFT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, SHIFT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 1);
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    // Alt loslassen übernimmt
+    key(&c, ALT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
+    assert_eq!(focused_title(&c), "Erstes");
+    // Einmal Alt+Tab springt zum vorherigen Fenster zurück
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), "Zweites");
+    // Escape bricht ab
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, ESC, "press");
+    key(&c, ESC, "release");
+    key(&c, ALT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
+    assert_eq!(focused_title(&c), "Zweites");
+    // Minimierte Fenster stehen am Ende und kommen beim Wählen zurück
+    key(&c, 125, "press");
+    key(&c, 50, "press");
+    key(&c, 50, "release");
+    key(&c, 125, "release");
+    assert_eq!(window_by_title(&c, "Zweites")["minimized"], true);
+    key(&c, ALT, "press");
+    key(&c, SHIFT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, SHIFT, "release");
+    let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
+    let last = sw["windows"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["title"].as_str(), last["minimized"].as_bool()), (Some("Zweites"), Some(true)));
+    key(&c, ALT, "release");
+    assert_eq!(window_by_title(&c, "Zweites")["minimized"], false);
+    assert_eq!(focused_title(&c), "Zweites");
+}

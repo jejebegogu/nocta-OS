@@ -35,6 +35,7 @@ mod screencopy;
 mod screenshot;
 mod snap;
 mod state;
+mod switcher;
 mod watchdog;
 mod xwayland;
 use nocta_design::wallpaper;

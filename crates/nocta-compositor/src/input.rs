@@ -9,6 +9,7 @@
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
+//! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -40,6 +41,10 @@ enum Action {
     Screenshot(bool),
     /// Einrasten per Super+Pfeil (snap.rs)
     Snap(i32, i32),
+    /// Alt+Tab: nächstes (1) bzw. vorheriges (-1) Fenster wählen (switcher.rs)
+    Switch(i32),
+    /// Escape während Alt+Tab: Wechsel abbrechen
+    SwitchCancel,
 }
 
 impl Nocta {
@@ -147,6 +152,18 @@ impl Nocta {
                 }
                 return FilterResult::Forward;
             }
+            // Alt+Tab: Alt halten, Tab wählt, Loslassen übernimmt (das Loslassen geht trotzdem an die App)
+            let raw = handle.raw_syms().first().map(|k| k.raw());
+            if pressed && mods.alt && matches!(raw, Some(keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab)) {
+                return FilterResult::Intercept(Action::Switch(if mods.shift { -1 } else { 1 }));
+            }
+            if st.switcher.is_some() {
+                if !pressed && matches!(raw, Some(keysyms::KEY_Alt_L | keysyms::KEY_Alt_R | keysyms::KEY_Meta_L | keysyms::KEY_Meta_R)) {
+                    st.switch_release = true;
+                } else if pressed && raw == Some(keysyms::KEY_Escape) {
+                    return FilterResult::Intercept(Action::SwitchCancel);
+                }
+            }
             if pressed && handle.modified_sym().raw() == keysyms::KEY_Print {
                 return FilterResult::Intercept(Action::Screenshot(mods.shift));
             }
@@ -175,6 +192,9 @@ impl Nocta {
         });
         if let Some(a) = action {
             self.run_action(a);
+        }
+        if std::mem::take(&mut self.switch_release) {
+            self.switch_commit();
         }
         if std::mem::take(&mut self.super_launch) {
             self.run_action(Action::Launcher);
@@ -371,6 +391,11 @@ impl Nocta {
     }
 
     fn run_action(&mut self, a: Action) {
+        match a {
+            Action::Switch(dir) => return self.switch_step(dir),
+            Action::SwitchCancel => return self.switch_cancel(),
+            _ => {}
+        }
         if let Action::Restore = a {
             self.restore_minimized();
             return;
@@ -416,7 +441,14 @@ impl Nocta {
             Action::Minimize => self.minimize_window(&window),
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
-            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock | Action::Screenshot(_) => {}
+            Action::Restore
+            | Action::SwitchVt(_)
+            | Action::Quit
+            | Action::Launcher
+            | Action::Lock
+            | Action::Screenshot(_)
+            | Action::Switch(_)
+            | Action::SwitchCancel => {}
         }
     }
 }

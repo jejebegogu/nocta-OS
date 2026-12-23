@@ -18,7 +18,8 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
 - [x] Platzierung, Fokus, Verschieben, Maximieren
 - [x] Größe ändern (Kanten/Ecken, xdg resize_request)
-- [ ] Snapping an Bildschirmhälften
+- [x] Snapping an Bildschirmhälften (Super+Pfeile, Ziehen an den Rand)
+- [x] Fensterwechsel mit Alt+Tab (D-047)
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
 - [~] Multi-Monitor: Anordnung, Modi und Skalierung (D-035), An- und Abstecken (D-046, auf echter Hardware ungeprüft)
