@@ -8,6 +8,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
+use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement, RescaleRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
@@ -23,6 +24,7 @@ smithay::backend::renderer::element::render_elements! {
     pub WinElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Memory = MemoryRenderBufferRenderElement<R>,
+    Texture = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
 }
 
 smithay::backend::renderer::element::render_elements! {
@@ -30,6 +32,8 @@ smithay::backend::renderer::element::render_elements! {
     Surface = WaylandSurfaceRenderElement<R>,
     Memory = MemoryRenderBufferRenderElement<R>,
     Solid = smithay::backend::renderer::element::solid::SolidColorRenderElement,
+    /// GPU-Glas (gpu_glass.rs): Scheibe und Ecken als Textur
+    Texture = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     /// Animiertes Fenster/Panel: skaliert um einen Ursprung, dann verschoben (anim.rs)
     Anim = RelocateRenderElement<RescaleRenderElement<WinElement<R>>>,
 }
@@ -51,6 +55,7 @@ where
             let inner = match e {
                 NoctaElement::Surface(s) => WinElement::Surface(s),
                 NoctaElement::Memory(m) => WinElement::Memory(m),
+                NoctaElement::Texture(t) => WinElement::Texture(t),
                 other => return other,
             };
             let r = RescaleRenderElement::from_element(inner, origin, Scale { x: x.scale.0, y: x.scale.1 });
@@ -238,6 +243,19 @@ where
     fn capture_snapshot(&mut self, _elements: &[NoctaElement<Self>], _size: (i32, i32), _scale: f64) -> Option<Vec<u8>> {
         None
     }
+    /// Glas auf der GPU (gpu_glass.rs): Szene `elements` (Schlüssel `key`) als Textur,
+    /// weichgezeichnet, Scheibe und Ecken. None = Renderer kann es nicht, dann CPU-Glas.
+    fn gpu_glass(
+        &mut self,
+        _elements: &[NoctaElement<Self>],
+        _size: (i32, i32),
+        _scale: f64,
+        _key: u64,
+        _owner: &smithay::utils::user_data::UserDataMap,
+        _req: &crate::gpu_glass::Request,
+    ) -> Option<crate::gpu_glass::Output<<Self as smithay::backend::renderer::RendererSuper>::TextureId>> {
+        None
+    }
 }
 
 impl SceneCapture for PixmanRenderer {
@@ -278,6 +296,48 @@ impl SceneCapture for GlesRenderer {
     fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
         gles_capture(self, elements, size, scale, [0.0; 4], true)
     }
+    fn gpu_glass(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        size: (i32, i32),
+        scale: f64,
+        key: u64,
+        owner: &smithay::utils::user_data::UserDataMap,
+        req: &crate::gpu_glass::Request,
+    ) -> Option<crate::gpu_glass::Output<GlesTexture>> {
+        if gpu_glass_off() {
+            return None;
+        }
+        let cache = owner.get_or_insert(|| std::cell::RefCell::new(crate::gpu_glass::Cache::<GlesTexture>::default()));
+        crate::gpu_glass::run(self, cache, key, size, req, |r| {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
+            GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            gles_scene_texture(r, elements, size, scale, clear_color())
+        })
+    }
+}
+
+/// NOCTA_GLASS=cpu erzwingt das CPU-Glas (Vergleich, Fehlersuche)
+fn gpu_glass_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("NOCTA_GLASS").is_ok_and(|v| v == "cpu"))
+}
+
+/// GLES: Elemente offscreen in eine Textur zeichnen (ohne Auslesen).
+pub fn gles_scene_texture(
+    r: &mut GlesRenderer,
+    elements: &[NoctaElement<GlesRenderer>],
+    size: (i32, i32),
+    scale: f64,
+    clear: [f32; 4],
+) -> Option<GlesTexture> {
+    let mut tex: GlesTexture = r.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
+    let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
+    {
+        let mut fb = r.bind(&mut tex).ok()?;
+        dt.render_output(r, &mut fb, 0, elements, clear).ok()?;
+    }
+    Some(tex)
 }
 
 fn gles_capture(
@@ -288,13 +348,13 @@ fn gles_capture(
     clear: [f32; 4],
     keep_alpha: bool,
 ) -> Option<Vec<u8>> {
-    let mut tex: GlesTexture = r.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
-    let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
-    {
-        let mut fb = r.bind(&mut tex).ok()?;
-        dt.render_output(r, &mut fb, 0, elements, clear).ok()?;
-    }
-    let fb = r.bind(&mut tex).ok()?;
+    let mut tex = gles_scene_texture(r, elements, size, scale, clear)?;
+    gles_read(r, &mut tex, size, keep_alpha)
+}
+
+/// GLES-Textur auslesen: ARGB8888, oberste Zeile zuerst.
+pub fn gles_read(r: &mut GlesRenderer, tex: &mut GlesTexture, size: (i32, i32), keep_alpha: bool) -> Option<Vec<u8>> {
+    let fb = r.bind(tex).ok()?;
     let mapping = r.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Abgr8888).ok()?;
     drop(fb);
     let flipped = mapping.flipped();
@@ -324,7 +384,7 @@ pub static GLASS_CAPTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 
 /// Inhaltsschlüssel einer Elementliste – dieselben Merkmale, an denen smithays
 /// Schadensverfolgung Änderungen erkennt: Id, Commit-Zähler, Lage, Quelle, Drehung, Deckkraft.
-fn scene_key<R>(elements: &[NoctaElement<R>], size: (i32, i32), scale: f64) -> u64
+pub fn scene_key<R>(elements: &[NoctaElement<R>], size: (i32, i32), scale: f64) -> u64
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
@@ -504,8 +564,15 @@ where
             }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
-        let (above, below) = if full {
+        let gpu = if full {
+            None
+        } else {
+            decorations::gpu_glass_elements(renderer, window, loc, out_geo.loc, scale, active, &acc, (phys.w, phys.h))
+        };
+        let (above, below): (Vec<NoctaElement<R>>, Vec<NoctaElement<R>>) = if full {
             (Vec::new(), Vec::new())
+        } else if let Some(g) = gpu {
+            g
         } else {
             let cache = window.user_data().get_or_insert(SceneCache::default);
             let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
@@ -517,7 +584,8 @@ where
             if pixels.len() == (phys.w * phys.h * 4) as usize {
                 let scene =
                     Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
-                decorations::glass_elements(renderer, window, loc, out_geo.loc, scale, active, &scene)
+                let (a, b) = decorations::glass_elements(renderer, window, loc, out_geo.loc, scale, active, &scene);
+                (a.into_iter().map(NoctaElement::Memory).collect(), b.into_iter().map(NoctaElement::Memory).collect())
             } else {
                 (Vec::new(), Vec::new())
             }
@@ -533,11 +601,11 @@ where
                     .map(NoctaElement::Surface),
             );
         }
-        group.extend(above.into_iter().map(NoctaElement::Memory));
+        group.extend(above);
         let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
-        group.extend(below.into_iter().map(NoctaElement::Memory));
+        group.extend(below);
         if let Some(sh) = shadow {
             group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
         }
@@ -608,7 +676,14 @@ where
                 .into_iter()
                 .map(NoctaElement::Surface)
                 .collect();
-            if decorations::wants_glass(l.namespace()) {
+            let gpu = if decorations::wants_glass(l.namespace()) {
+                decorations::layer_gpu_glass_elements(renderer, l, geo.loc, geo.size, scale, &acc, (phys.w, phys.h))
+            } else {
+                None
+            };
+            if let Some(g) = gpu {
+                group.extend(g);
+            } else if decorations::wants_glass(l.namespace()) {
                 let cache = l.user_data().get_or_insert(SceneCache::default);
                 let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
                 let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {

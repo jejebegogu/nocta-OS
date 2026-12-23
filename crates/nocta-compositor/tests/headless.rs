@@ -612,6 +612,57 @@ fn gles_survives_client_exit() {
     assert_eq!(s["ok"], true, "{s}");
 }
 
+/// GPU-Glas (gpu_glass.rs) im GLES-Pfad: das grüne Fenster scheint durch das Glasfenster,
+/// getönt; in Ruhe wird die Szene nicht neu gezeichnet. Mit NOCTA_GLASS=cpu derselbe Aufbau als
+/// Vergleich (Bildschirmfotos gpu.png/cpu.png im Laufzeitordner). Ohne EGL übersprungen.
+#[test]
+fn gles_gpu_glass_shows_window_behind() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe2", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    for mode in ["gpu", "cpu"] {
+        let c = start_backend_env(&format!("gg{mode}"), "headless-gles", "800x600", &[("NOCTA_GLASS", mode)]);
+        let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
+        let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Glas", 0x00000000);
+        let shot = c.runtime.join(format!("{mode}.png"));
+        let captures = || ipc(&c, serde_json::json!({"cmd": "stats"}))["glass_captures"].as_u64().unwrap();
+        let mut before = u64::MAX;
+        for _ in 0..60 {
+            assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+            let now = captures();
+            if now == before {
+                break;
+            }
+            before = now;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if let Ok(dir) = std::env::var("NOCTA_TEST_SHOTS") {
+            let _ = std::fs::copy(&shot, std::path::Path::new(&dir).join(format!("glass-{mode}.png")));
+        }
+        let gruen = window_by_title(&c, "Grün");
+        let glas = window_by_title(&c, "Glas");
+        let (gx, gy) = xy(&gruen);
+        let (sx, sy) = xy(&glas);
+        let (cx, cy) = ((sx + W as i64 / 2) as u32, (sy + H as i64 / 2) as u32);
+        assert!(cx as i64 > gx && (cx as i64) < gx + W as i64 && cy as i64 > gy && (cy as i64) < gy + H as i64);
+        let p = pixel(shot.to_str().unwrap(), cx, cy);
+        assert!(p[1] > 90 && p[1] as i32 > p[0] as i32 + 40 && p[1] as i32 > p[2] as i32 + 30, "{mode}: Grün muss durchscheinen: {p:?}");
+        assert!(p[1] < 250, "{mode}: Glas muss tönen: {p:?}");
+        for _ in 0..5 {
+            assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+        }
+        assert_eq!(captures(), before, "{mode}: unveränderte Szene darf nicht neu gezeichnet werden");
+    }
+}
+
 /// set_scale 2 macht den Bildschirm logisch halb so groß: ein Fenster, das dann nicht mehr
 /// passt, darf den Compositor nicht abstürzen lassen (VM-Lauf zu 7202b7c) und wird verkleinert.
 #[test]

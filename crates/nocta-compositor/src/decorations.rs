@@ -291,6 +291,38 @@ where
     }
     let c = cache.as_ref().unwrap();
 
+    let (rim, buttons) = rim_and_buttons(renderer, window, pos, size, full_h, maximized, active, k, scale);
+    let mut above: Vec<_> = rim.into_iter().collect();
+    if let Some((l, r)) = &c.corners {
+        let rad = chrome::window_radius(maximized) as i32;
+        above.extend(element(renderer, (pos.x, pos.y + full_h - rad).into(), l, scale, "Ecke"));
+        above.extend(element(renderer, (pos.x + size.w - rad, pos.y + full_h - rad).into(), r, scale, "Ecke"));
+    }
+    above.extend(buttons);
+    above.extend(element(renderer, pos, &c.titlebar, scale, "Titelleiste"));
+    let below: Vec<_> = element(renderer, content_loc - output_loc, &c.body, scale, "Glaskörper").into_iter().collect();
+    (above, below)
+}
+
+/// Lichtkante und Hover-Pillen der Knöpfe eines Fensters (beide über dem Inhalt; gleich für
+/// CPU- und GPU-Glas).
+#[allow(clippy::too_many_arguments)]
+fn rim_and_buttons<R>(
+    renderer: &mut R,
+    window: &Window,
+    pos: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    full_h: i32,
+    maximized: bool,
+    active: bool,
+    k: i32,
+    scale: f64,
+) -> (Option<MemoryRenderBufferRenderElement<R>>, Vec<MemoryRenderBufferRenderElement<R>>)
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    let data = WindowData::get(window);
     let rkey = RimKey { width: size.w, height: full_h, active, maximized, scale: k };
     let mut rcache = data.rim.borrow_mut();
     if rcache.as_ref().is_none_or(|(rk, _)| *rk != rkey) {
@@ -298,13 +330,8 @@ where
         *rcache = Some((rkey, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w * k, full_h * k), k, Transform::Normal, None)));
     }
 
+    let rim = element(renderer, pos, &rcache.as_ref().unwrap().1, scale, "Lichtkante");
     let mut above = Vec::new();
-    above.extend(element(renderer, pos, &rcache.as_ref().unwrap().1, scale, "Lichtkante"));
-    if let Some((l, r)) = &c.corners {
-        let rad = chrome::window_radius(maximized) as i32;
-        above.extend(element(renderer, (pos.x, pos.y + full_h - rad).into(), l, scale, "Ecke"));
-        above.extend(element(renderer, (pos.x + size.w - rad, pos.y + full_h - rad).into(), r, scale, "Ecke"));
-    }
     // Hover-Pillen der Knöpfe (Zoom + einlaufende Füllung) über der Titelleiste
     {
         let anims = data.btn_anim.borrow();
@@ -327,9 +354,7 @@ where
             }
         }
     }
-    above.extend(element(renderer, pos, &c.titlebar, scale, "Titelleiste"));
-    let below: Vec<_> = element(renderer, content_loc - output_loc, &c.body, scale, "Glaskörper").into_iter().collect();
-    (above, below)
+    (rim, above)
 }
 
 /// Bekommt diese Layer-Surface Nocta-Glas? Alle Shell-Flächen mit Namensraum `nocta-…`
@@ -452,4 +477,194 @@ mod tests {
         assert_eq!(resize_edges_at(loc, size, (303.0, 203.0).into()), edge::BOTTOM | edge::RIGHT);
         assert_eq!(resize_edges_at(loc, size, (400.0, 150.0).into()), 0);
     }
+}
+
+// ---- GPU-Glas (gpu_glass.rs) -----------------------------------------------------------------
+
+/// Durchsichtige Chrom-Ebenen über der GPU-Scheibe (Titelleiste, Bauch), je Fenster
+#[derive(Default)]
+struct GpuChrome(RefCell<Option<((TitlebarKey, i32), MemoryRenderBuffer, MemoryRenderBuffer)>>);
+
+/// Textur als Element an `loc` (logisch, relativ zum Ausgang) mit logischer Größe `size`
+fn texture_element<R>(
+    renderer: &R,
+    tex: &(R::TextureId, smithay::backend::renderer::element::Id),
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+) -> smithay::backend::renderer::element::texture::TextureRenderElement<R::TextureId>
+where
+    R: Renderer,
+    R::TextureId: Clone + 'static,
+{
+    let alpha = ELEMENT_ALPHA.with(|a| a.get());
+    smithay::backend::renderer::element::texture::TextureRenderElement::from_static_texture(
+        tex.1.clone(),
+        renderer.context_id(),
+        loc.to_f64().to_physical(Scale::from(scale)),
+        tex.0.clone(),
+        1,
+        Transform::Normal,
+        (alpha < 1.0).then_some(alpha),
+        None,
+        Some(size),
+        None,
+        Kind::Unspecified,
+    )
+}
+
+/// Glas eines Fensters über die GPU. None: Renderer kann kein GPU-Glas → CPU-Weg
+/// (`glass_elements`). Aufteilung wie dort: (über dem Inhalt, unter dem Inhalt), oberstes zuerst.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn gpu_glass_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    content_loc: Point<i32, Logical>,
+    output_loc: Point<i32, Logical>,
+    scale: f64,
+    active: bool,
+    scene: &[crate::render::NoctaElement<R>],
+    phys: (i32, i32),
+) -> Option<(Vec<crate::render::NoctaElement<R>>, Vec<crate::render::NoctaElement<R>>)>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Send + Clone + 'static,
+{
+    use crate::render::NoctaElement;
+    let size = window.geometry().size;
+    if size.w <= 0 || size.h <= 0 {
+        return Some((Vec::new(), Vec::new()));
+    }
+    let t = tokens();
+    let tb = titlebar_rect(content_loc, size);
+    let maximized = is_maximized(window);
+    let pos = tb.loc - output_loc;
+    let full_h = size.h + tb.size.h;
+    let k = raster_scale(scale);
+    let r = chrome::window_radius(maximized);
+    let ph = |v: i32| (v as f64 * scale).round() as i32;
+    let pane = crate::gpu_glass::Pane {
+        x: ph(pos.x),
+        y: ph(pos.y),
+        w: ph(size.w),
+        h: ph(full_h),
+        radii: [r * scale as f32; 4],
+        bevel: if maximized { 0.0 } else { t.window.bevel as f32 * scale as f32 },
+        refraction: if maximized { 0.0 } else { t.window.refraction * scale as f32 },
+        light: if active { 56.0 } else { 34.0 },
+        saturation: t.blur.saturation,
+        tint: chrome::glass_tint_rgba(),
+        grain: t.window.grain,
+        grain_scale: k as f32 / scale as f32,
+    };
+    let rp = r as i32;
+    let corner = if rp > 0 && full_h >= rp && size.w >= 2 * rp { ph(rp) } else { 0 };
+    let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for(t.blur.radius_window as f32 * scale as f32), corner };
+    let key = crate::render::scene_key(scene, phys, scale);
+    let out = renderer.gpu_glass(scene, phys, scale, key, window.user_data(), &req)?;
+
+    // Chrom ohne Glasgrund: hängt nur von Titel, Zustand und Größe ab
+    let tkey = TitlebarKey {
+        width: size.w,
+        title: window_title(window),
+        active,
+        hover: None,
+        maximized,
+        pinned: WindowData::get(window).pinned.get(),
+        backdrop: 0,
+        scale: k,
+    };
+    let chrome_cache = window.user_data().get_or_insert(GpuChrome::default);
+    {
+        let mut c = chrome_cache.0.borrow_mut();
+        if c.as_ref().is_none_or(|(ck, _, _)| *ck != (tkey.clone(), size.h)) {
+            let pw = size.w * k;
+            let tpx = chrome::titlebar_overlay(&tkey);
+            let bpx = chrome::body_overlay(size.w, size.h, maximized, k);
+            let tbuf = MemoryRenderBuffer::from_slice(&tpx, Fourcc::Argb8888, (pw, tb.size.h * k), k, Transform::Normal, None);
+            let bbuf = MemoryRenderBuffer::from_slice(&bpx, Fourcc::Argb8888, (pw, size.h * k), k, Transform::Normal, None);
+            *c = Some(((tkey, size.h), tbuf, bbuf));
+        }
+    }
+    let c = chrome_cache.0.borrow();
+    let (_, tbuf, bbuf) = c.as_ref()?;
+
+    let (rim, buttons) = rim_and_buttons(renderer, window, pos, size, full_h, maximized, active, k, scale);
+    let mut above: Vec<NoctaElement<R>> = rim.into_iter().map(NoctaElement::Memory).collect();
+    if let Some((l, rr)) = &out.corners {
+        let lsz = Size::from((rp, rp));
+        above.push(NoctaElement::Texture(texture_element(renderer, l, (pos.x, pos.y + full_h - rp).into(), lsz, scale)));
+        above.push(NoctaElement::Texture(texture_element(renderer, rr, (pos.x + size.w - rp, pos.y + full_h - rp).into(), lsz, scale)));
+    }
+    above.extend(buttons.into_iter().map(NoctaElement::Memory));
+    above.extend(element(renderer, pos, tbuf, scale, "Titelleiste").map(NoctaElement::Memory));
+    let mut below: Vec<NoctaElement<R>> =
+        element(renderer, content_loc - output_loc, bbuf, scale, "Bauch").into_iter().map(NoctaElement::Memory).collect();
+    below.push(NoctaElement::Texture(texture_element(renderer, &out.pane, pos, (size.w, full_h).into(), scale)));
+    Some((above, below))
+}
+
+/// Glas einer Shell-Fläche über die GPU (sonst None → `layer_glass_elements`).
+#[allow(clippy::too_many_arguments)]
+pub fn layer_gpu_glass_elements<R>(
+    renderer: &mut R,
+    layer: &smithay::desktop::LayerSurface,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    scene: &[crate::render::NoctaElement<R>],
+    phys: (i32, i32),
+) -> Option<Vec<crate::render::NoctaElement<R>>>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Send + Clone + 'static,
+{
+    use crate::render::NoctaElement;
+    if size.w <= 0 || size.h <= 0 {
+        return Some(Vec::new());
+    }
+    let t = tokens();
+    let radius = (t.radius("xl") as f32).min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
+    let k = raster_scale(scale);
+    let ph = |v: i32| (v as f64 * scale).round() as i32;
+    let s = scale as f32;
+    let pane = crate::gpu_glass::Pane {
+        x: ph(loc.x),
+        y: ph(loc.y),
+        w: ph(size.w),
+        h: ph(size.h),
+        radii: [radius * s; 4],
+        bevel: (t.window.bevel as f32).min(size.h as f32 / 2.0) * s,
+        refraction: t.window.refraction.min(size.h as f32 / 4.0) * s,
+        light: 40.0,
+        saturation: t.blur.saturation,
+        tint: chrome::glass_tint_rgba(),
+        grain: t.window.grain,
+        grain_scale: k as f32 / s,
+    };
+    let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };
+    let key = crate::render::scene_key(scene, phys, scale);
+    let out = renderer.gpu_glass(scene, phys, scale, key, layer.user_data(), &req)?;
+
+    layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
+    let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
+    let mut c = cell.borrow_mut();
+    // Überzug und Schatten hängen nur von Größe und Skalierung ab (Schlüssel ohne Szene)
+    let ckey = (size.w, size.h * 8 + k, u64::MAX);
+    if c.key != Some(ckey) {
+        let px = chrome::panel_overlay(size.w, size.h, radius, k);
+        c.glass = Some(MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w * k, size.h * k), k, Transform::Normal, None));
+        let f = chrome::panel_shadow(size.w, size.h, radius, k);
+        c.shadow = Some((MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None), f.offset));
+        c.key = Some(ckey);
+    }
+    let mut v: Vec<NoctaElement<R>> = Vec::new();
+    if let Some(g) = &c.glass {
+        v.extend(element(renderer, loc, g, scale, "Shell-Glas").map(NoctaElement::Memory));
+    }
+    v.push(NoctaElement::Texture(texture_element(renderer, &out.pane, loc, size, scale)));
+    if let Some((s, off)) = &c.shadow {
+        v.extend(element(renderer, loc + Point::from(*off), s, scale, "Shell-Schatten").map(NoctaElement::Memory));
+    }
+    Some(v)
 }

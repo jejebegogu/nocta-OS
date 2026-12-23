@@ -445,6 +445,22 @@ fn glass_fill(raised: bool) -> Color {
 /// Titelleiste und Körper sind **eine** Glasscheibe: gleiche Tönung, keine Trennlinie. Die
 /// Knöpfe sind freistehende Glyphen; erst unter dem Zeiger hebt sich eine kleine Glaspille ab.
 pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
+    titlebar_impl(key, Some(backdrop))
+}
+
+/// Titelleiste ohne Glasgrund (durchsichtig): Grund, Tönung und Körnung zeichnet die GPU
+/// (gpu_glass.rs) darunter.
+pub fn titlebar_overlay(key: &TitlebarKey) -> Vec<u8> {
+    titlebar_impl(key, None)
+}
+
+/// Tönung des Glases als RGB (0..1) und Deckkraft – für den GPU-Weg (gleich `glass_fill(false)`).
+pub fn glass_tint_rgba() -> [f32; 4] {
+    let c = glass_fill(false);
+    [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0, c.a as f32 / 255.0]
+}
+
+fn titlebar_impl(key: &TitlebarKey, backdrop: Option<Option<&[u8]>>) -> Vec<u8> {
     let t = tokens();
     let h = t.window.titlebar_height as i32;
     let w = key.width.max(1);
@@ -455,9 +471,11 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [r, r, 0.0, 0.0]) else { return to_argb8888(&pm) };
 
     // 1. Glas: Szene dahinter (weichgezeichnet, gebrochen, gesättigt) + Tönung wie der Körper
-    fill_backdrop(&mut pm, &shape, backdrop, tf);
-    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
-    grain(&mut pm, t.window.grain);
+    if let Some(backdrop) = backdrop {
+        fill_backdrop(&mut pm, &shape, backdrop, tf);
+        pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
+        grain(&mut pm, t.window.grain);
+    }
     // 2a. Kopfzeile minimal heller als der Körper (gleiches Glas, nur etwas mehr Licht) und
     // eine hauchfeine Kante zum Inhalt, die zu den Seiten ausläuft – Unterschied ja, Deckel nein.
     let lift = with_alpha(t.color("sheen"), if key.active { 0.3 } else { 0.15 });
@@ -553,15 +571,26 @@ pub fn titlebar(key: &TitlebarKey, backdrop: Option<&[u8]>) -> Vec<u8> {
 /// Glas unter dem Client-Inhalt: Szene dahinter weichgezeichnet + Tönung + Glaskörper
 /// (dunkler Bauch unten, dunkle Unterkante). Untere Ecken gerundet.
 pub fn body(w: i32, h: i32, maximized: bool, backdrop: Option<&[u8]>, scale: i32) -> Vec<u8> {
+    body_impl(w, h, maximized, Some(backdrop), scale)
+}
+
+/// Körper ohne Glasgrund (nur der Bauch); Grund, Tönung, Körnung von der GPU.
+pub fn body_overlay(w: i32, h: i32, maximized: bool, scale: i32) -> Vec<u8> {
+    body_impl(w, h, maximized, None, scale)
+}
+
+fn body_impl(w: i32, h: i32, maximized: bool, backdrop: Option<Option<&[u8]>>, scale: i32) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (w.max(1), h.max(1));
     let (wf, hf) = (w as f32, h as f32);
     let (mut pm, tf) = canvas(w, h, scale);
     let r = window_radius(maximized);
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [0.0, 0.0, r, r]) else { return to_argb8888(&pm) };
-    fill_backdrop(&mut pm, &shape, backdrop, tf);
-    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
-    grain(&mut pm, tokens().window.grain);
+    if let Some(backdrop) = backdrop {
+        fill_backdrop(&mut pm, &shape, backdrop, tf);
+        pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
+        grain(&mut pm, tokens().window.grain);
+    }
     // Bauch: inset 0 -14px 24px -12px belly
     let belly = 14.0f32.min(hf);
     pm.fill_path(&shape, &vgradient(hf - belly, hf, with_alpha(t.color("belly"), 0.0), t.color("belly")), FillRule::Winding, tf, None);
@@ -634,15 +663,28 @@ pub fn rim(key: &RimKey) -> Vec<u8> {
 /// an der Kante gebrochener Hintergrund (`backdrop`, w×h), Tönung `surface`, Körnung,
 /// Glanzlicht oben links und Lichtkante – dasselbe Material wie die Fenster.
 pub fn panel(w: i32, h: i32, radius: f32, backdrop: &[u8], scale: i32) -> Vec<u8> {
+    panel_impl(w, h, radius, Some(backdrop), scale)
+}
+
+/// Shell-Glas ohne Grund, Tönung und Körnung (die kommen von der GPU darunter).
+pub fn panel_overlay(w: i32, h: i32, radius: f32, scale: i32) -> Vec<u8> {
+    panel_impl(w, h, radius, None, scale)
+}
+
+fn panel_impl(w: i32, h: i32, radius: f32, backdrop: Option<&[u8]>, scale: i32) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (w.max(1), h.max(1));
     let (wf, hf) = (w as f32, h as f32);
     let (mut pm, tf) = canvas(w, h, scale);
     let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) else { return to_argb8888(&pm) };
-    fill_backdrop(&mut pm, &shape, Some(backdrop), tf);
-    pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
+    if let Some(backdrop) = backdrop {
+        fill_backdrop(&mut pm, &shape, Some(backdrop), tf);
+        pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
+    }
     pm.fill_path(&shape, &paint(with_alpha(t.color("sheen"), 0.25)), FillRule::Winding, tf, None);
-    grain(&mut pm, t.window.grain);
+    if backdrop.is_some() {
+        grain(&mut pm, t.window.grain);
+    }
     let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
     mask.fill_path(&shape, FillRule::Winding, true, tf);
     if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {

@@ -424,3 +424,16 @@ bekommen den Eintrag über esp-sync. `NOCTA_NVIDIA=0` baut ohne.
 **Folgen:** Abbild etwa 2–3 GB größer (Standardgröße 7 GiB). Proprietärer Nutzerteil (libnvidia-*).
 Secure Boot muss aus bleiben (unsignierte DKMS-Module). Ohne echte Karte ungeprüft: Laden auf
 der Karte, GBM/EGL über NVIDIA, Modeset, Zeiger, Standby (KI-HW-002).
+
+## D-038 · 2026-12-23 · angenommen · Glas auf der GPU (Dual-Kawase und Glas-Shader)
+**Kontext:** Das Glas las die Szene hinter jedem Fenster voll aus und rechnete Blur und
+Lichtbrechung auf der CPU (KI-COMP-005). Auf Laptops kostet das Akku, unter Videos ruckelt es.
+**Entscheidung:** Mit GLES rendert der Compositor die Szene hinter einem Fenster bzw. einer
+Shell-Fläche in eine Textur, zeichnet sie per Dual-Kawase weich (Stufen aus blur.radius-*,
+abgeglichen mit dem CPU-Blur) und erzeugt die Scheibe in einem Shader (abgerundetes Rechteck,
+Brechung an der Kante, Licht von oben links, Sättigung, Tönung, Körnung). Ecken-Flicken kommen
+aus der scharfen Szenentextur. Der CPU-Teil (Titel, Knöpfe, Bauch, Glanz, Kanten) wird ohne
+Hintergrund gerastert und nur bei Größen- oder Titelwechsel neu. Alles wird nur neu berechnet,
+wenn sich die Szene darunter ändert. Pixman und `NOCTA_GLASS=cpu` behalten den CPU-Weg.
+**Folgen:** Kein Auslesen der Szene mehr im DRM-Betrieb. Körnung ist ein anderes, gleich starkes
+Rauschen als auf der CPU. Optik im Test bis auf weichere Kanten gleich.

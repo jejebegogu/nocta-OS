@@ -13,6 +13,7 @@ mod decorations;
 mod display;
 mod drm;
 mod glass;
+mod gpu_glass;
 mod grabs;
 mod handlers;
 mod headless;
