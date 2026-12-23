@@ -663,3 +663,16 @@ fn outputs_arrange_rotate_change_mode_and_revert_unconfirmed() {
     assert!(saved.contains("output HEADLESS-2 mode=1280x800@60000 pos=200,720 transform=90 primary"), "{saved}");
     assert!(saved.contains("output HEADLESS-1 mode=1280x720@60000 pos=0,0 transform=normal"), "{saved}");
 }
+
+#[test]
+fn night_light_settings_persist_and_report_support() {
+    let c = start("night");
+    let r = ipc(&c, serde_json::json!({"cmd": "night_light"}));
+    assert_eq!((r["on"].as_bool(), r["supported"].as_bool()), (Some(false), Some(false)), "headless hat keine Gamma-Tabelle: {r}");
+    let r = ipc(&c, serde_json::json!({"cmd": "night_light", "on": true, "temperature": 3400, "from": "20:00", "to": "07:00"}));
+    assert_eq!((r["ok"].as_bool(), r["temperature"].as_u64(), r["from"].as_str()), (Some(true), Some(3400), Some("20:00")), "{r}");
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/display")).unwrap();
+    assert!(saved.contains("night on temperature=3400 from=20:00 to=07:00"), "{saved}");
+    let r = ipc(&c, serde_json::json!({"cmd": "night_light", "schedule": null, "temperature": 99999}));
+    assert_eq!((r["from"].is_null(), r["temperature"].as_u64()), (true, Some(6500)), "{r}");
+}

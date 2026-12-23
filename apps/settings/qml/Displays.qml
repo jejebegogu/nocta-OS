@@ -25,7 +25,7 @@ ColumnLayout {
         for (const o of outs) {
             const p = pend[o.name]
             if (!p) continue
-            if (p.x !== o.x || p.y !== o.y || p.transform !== o.transform || p.primary !== o.primary) return true
+            if (p.x !== o.x || p.y !== o.y || p.transform !== o.transform || p.primary !== o.primary || p.vrr !== !!o.vrr) return true
             if (o.mode && (p.mode.width !== o.mode.width || p.mode.height !== o.mode.height || p.mode.refresh !== o.mode.refresh)) return true
         }
         return false
@@ -42,9 +42,25 @@ ColumnLayout {
         if (outs.length > 0) scale = outs[0].scale
         const p = {}
         for (const o of outs)
-            p[o.name] = { mode: o.mode, transform: o.transform, x: o.x, y: o.y, primary: o.primary }
+            p[o.name] = { mode: o.mode, transform: o.transform, x: o.x, y: o.y, primary: o.primary, vrr: !!o.vrr }
         pend = p
         if (!outs.some(o => o.name === sel)) sel = outs.length ? outs[0].name : ""
+        night = ctl.run(["night"])
+    }
+    property var night: ({})
+    function setNight(obj) {
+        const r = ctl.run(["night", JSON.stringify(obj)])
+        if (r.ok) night = r
+        else error = r.error || "Nachtlicht nicht setzbar"
+    }
+    // Zeitauswahl in halben Stunden
+    readonly property var halfHours: {
+        const l = []
+        for (let m = 0; m < 24 * 60; m += 30) {
+            const v = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")
+            l.push({ value: v, label: v + " Uhr" })
+        }
+        return l
     }
     onActiveChanged: {
         if (active) reload()
@@ -119,7 +135,7 @@ ColumnLayout {
     }
     function apply() {
         const list = outs.map(o => ({ name: o.name, mode: pend[o.name].mode, x: pend[o.name].x, y: pend[o.name].y,
-                                      transform: pend[o.name].transform, primary: pend[o.name].primary }))
+                                      transform: pend[o.name].transform, primary: pend[o.name].primary, vrr: pend[o.name].vrr }))
         const r = ctl.run(["outputs", "apply", JSON.stringify(list)])
         if (!r.ok) { error = r.error || "Übernehmen fehlgeschlagen"; return }
         reload()
@@ -370,6 +386,17 @@ ColumnLayout {
             }
         }
         NRow {
+            title: "Variable Bildwiederholrate"
+            subtitle: one.o.vrr_support === "unsupported" ? "Wird von diesem Bildschirm oder Anschluss nicht unterstützt."
+                : one.o.vrr_support === "modeset" ? "Gegen Ruckeln und Zerreißen in Spielen. Beim Umschalten wird der Bildschirm kurz schwarz."
+                : "Gegen Ruckeln und Zerreißen in Spielen und Videos."
+            NSwitch {
+                enabled: one.o.vrr_support !== undefined && one.o.vrr_support !== "unsupported"
+                checked: !!one.p.vrr
+                onToggled: d.setPend(d.sel, "vrr", checked)
+            }
+        }
+        NRow {
             title: "Hauptbildschirm"; divider: false
             subtitle: d.outs.length < 2 ? "Nur ein Bildschirm angeschlossen" : "Neue Fenster öffnen sich hier."
             NSwitch {
@@ -392,5 +419,48 @@ ColumnLayout {
         Item { Layout.fillWidth: true; visible: d.error === "" }
         Btn { text: "Verwerfen"; enabled: d.dirty; onClicked: d.reload() }
         Btn { text: "Übernehmen"; primary: true; enabled: d.dirty && d.trialLeft === 0; onClicked: d.apply() }
+    }
+
+    NGroup {
+        visible: d.available && d.night.ok === true
+        title: "Nachtlicht"
+        readonly property bool ok: d.night.supported === true
+        NRow {
+            title: "Nachtlicht"
+            subtitle: d.night.supported ? "Wärmere Farben schonen abends die Augen." : "Diese Grafik kann ihre Farbtabelle nicht ändern (z. B. in manchen virtuellen Maschinen)."
+            NSwitch { enabled: !!d.night.supported; checked: !!d.night.on; onToggled: d.setNight({ on: checked }) }
+        }
+        NRow {
+            title: "Farbtemperatur"
+            subtitle: (d.night.temperature || 0) + " K"
+            NSlider {
+                id: kel
+                enabled: !!d.night.supported && !!d.night.on
+                // links wärmer, rechts kühler
+                from: d.night.min || 1900; to: 6000
+                value: d.night.temperature || 3800
+                onMoved: kelSet.restart()
+                Timer { id: kelSet; interval: 120; onTriggered: d.setNight({ temperature: Math.round(kel.value / 100) * 100 }) }
+            }
+        }
+        NRow {
+            title: "Zeitplan"; divider: !!d.night.from
+            NSelect {
+                enabled: !!d.night.supported && !!d.night.on
+                model: [{ value: "always", label: "Immer" }, { value: "times", label: "Zu festen Zeiten" }]
+                current: d.night.from ? "times" : "always"
+                onPicked: (v) => d.setNight(v === "always" ? { schedule: null } : { from: "20:00", to: "07:00" })
+            }
+        }
+        NRow {
+            visible: !!d.night.from
+            title: "Von"
+            NSelect { enabled: !!d.night.supported && !!d.night.on; model: d.halfHours; current: d.night.from || ""; onPicked: (v) => d.setNight({ from: v, to: d.night.to }) }
+        }
+        NRow {
+            visible: !!d.night.from
+            title: "Bis"; divider: false
+            NSelect { enabled: !!d.night.supported && !!d.night.on; model: d.halfHours; current: d.night.to || ""; onPicked: (v) => d.setNight({ from: d.night.from, to: v }) }
+        }
     }
 }

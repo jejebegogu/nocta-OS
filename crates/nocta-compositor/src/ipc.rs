@@ -161,6 +161,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "mode": mode.map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh})),
                         "modes": modes, "transform": crate::outputs::transform_name(o.current_transform()), "primary": i == 0,
                         "number": numbers.iter().find(|(x, _)| x == o).map(|(_, n)| *n),
+                        "vrr": crate::outputs::vrr_enabled(state, o), "vrr_support": crate::outputs::vrr_support(state, o),
                         "make": phys.make, "model": phys.model, "size_mm": [phys.size.w, phys.size.h]}))
                 })
                 .collect();
@@ -189,6 +190,43 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             Ok(()) => json!({"ok": true}),
             Err(e) => json!({"ok": false, "error": e}),
         },
+        Some("night_light") => {
+            // Ohne Felder: lesen; mit "on"/"temperature"/"from"+"to" (oder "schedule": null): setzen
+            let mut c = state.night.conf.clone();
+            let mut change = false;
+            if let Some(v) = req.get("on").and_then(Value::as_bool) {
+                c.on = v;
+                change = true;
+            }
+            if let Some(v) = req.get("temperature").and_then(Value::as_u64) {
+                c.temperature = v as u32;
+                change = true;
+            }
+            if req.get("schedule").is_some_and(Value::is_null) {
+                c.schedule = None;
+                change = true;
+            }
+            let hm = |k: &str| {
+                req.get(k).and_then(Value::as_str).and_then(|v| {
+                    let (h, m) = v.split_once(':')?;
+                    let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
+                    (h < 24 && m < 60).then_some(h * 60 + m)
+                })
+            };
+            if let (Some(f), Some(t)) = (hm("from"), hm("to")) {
+                c.schedule = Some((f, t));
+                change = true;
+            }
+            let res = if change { crate::night::set(state, c) } else { Ok(()) };
+            let c = &state.night.conf;
+            match res {
+                Ok(()) => json!({"ok": true, "on": c.on, "temperature": c.temperature,
+                    "from": c.schedule.map(|s| crate::night::fmt_hhmm(s.0)), "to": c.schedule.map(|s| crate::night::fmt_hhmm(s.1)),
+                    "active": crate::night::active(state), "supported": crate::night::supported(state),
+                    "min": crate::night::MIN_K, "max": crate::night::NEUTRAL}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
         Some("identify_outputs") => {
             let on = req.get("on").and_then(Value::as_bool).unwrap_or(true);
             let app = req.get("app_id").and_then(Value::as_str).map(str::to_string);
@@ -356,7 +394,8 @@ fn parse_output_confs(req: &Value) -> Result<Vec<crate::outputs::OutputConf>, St
                 Some(t) => crate::outputs::parse_transform(t).ok_or(format!("Drehung {t} unbekannt"))?,
             };
             let primary = o.get("primary").and_then(Value::as_bool).unwrap_or(false);
-            Ok(crate::outputs::OutputConf { name, mode, pos, transform, primary })
+            let vrr = o.get("vrr").and_then(Value::as_bool).unwrap_or(false);
+            Ok(crate::outputs::OutputConf { name, mode, pos, transform, primary, vrr })
         })
         .collect()
 }

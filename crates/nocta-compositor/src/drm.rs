@@ -45,6 +45,8 @@ pub struct Surface {
     pub presented: u64,
     /// Modi laut Anschluss (EDID), für die Bildschirmeinstellungen (outputs.rs)
     modes: Vec<smithay::reexports::drm::control::Mode>,
+    /// Anschluss (für VRR-Abfrage)
+    conn: connector::Handle,
 }
 
 pub struct DrmBackend {
@@ -161,7 +163,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         )
         .map_err(|e| fail("DRM-Compositor", e))?;
         tracing::info!(output = %name, mode = ?wl_mode, "Bildschirm eingerichtet");
-        surfaces.push(Surface { crtc, output, compositor, pending: false, presented: 0, modes: info.modes().to_vec() });
+        surfaces.push(Surface { crtc, output, compositor, pending: false, presented: 0, modes: info.modes().to_vec(), conn: *conn });
     }
     if surfaces.is_empty() {
         return Err("kein angeschlossener Bildschirm gefunden".into());
@@ -226,6 +228,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
                     }
                 }
             }
+            crate::night::reapply(state);
             state.needs_redraw = true;
             render_all(state);
         }
@@ -318,6 +321,46 @@ pub fn set_mode(b: &mut DrmBackend, output: &Output, mode: WlMode) -> Result<(),
     s.compositor.use_mode(m).map_err(|e| format!("Modus nicht setzbar: {e}"))?;
     tracing::info!(output = %output.name(), ?mode, "Bildschirmmodus gewechselt");
     Ok(())
+}
+
+/// Hat mindestens ein CRTC eine Gamma-Tabelle? (Nachtlicht)
+pub fn gamma_supported(b: &DrmBackend) -> bool {
+    b.surfaces.iter().any(|s| b.drm.get_crtc(s.crtc).is_ok_and(|c| c.gamma_length() > 1))
+}
+
+/// Gamma-Rampe für eine Farbtemperatur auf alle Bildschirme setzen (night.rs)
+pub fn set_gamma(b: &mut DrmBackend, kelvin: f32) -> Result<(), String> {
+    for s in &b.surfaces {
+        let len = b.drm.get_crtc(s.crtc).map_err(|e| e.to_string())?.gamma_length() as usize;
+        if len < 2 {
+            continue;
+        }
+        let [r, g, bl] = crate::night::ramp(kelvin, len);
+        b.drm.set_gamma(s.crtc, &r, &g, &bl).map_err(|e| format!("{}: {e}", s.output.name()))?;
+    }
+    Ok(())
+}
+
+/// VRR-Fähigkeit: "supported", "modeset" (Umschalten braucht einen Modeset) oder "unsupported"
+pub fn vrr_support(b: &DrmBackend, output: &Output) -> &'static str {
+    use smithay::backend::drm::VrrSupport;
+    match b.surfaces.iter().find(|s| &s.output == output).map(|s| s.compositor.vrr_supported(s.conn)) {
+        Some(Ok(VrrSupport::Supported)) => "supported",
+        Some(Ok(VrrSupport::RequiresModeset)) => "modeset",
+        _ => "unsupported",
+    }
+}
+
+pub fn vrr_enabled(b: &DrmBackend, output: &Output) -> bool {
+    b.surfaces.iter().find(|s| &s.output == output).is_some_and(|s| s.compositor.vrr_enabled())
+}
+
+pub fn set_vrr(b: &mut DrmBackend, output: &Output, on: bool) -> Result<(), String> {
+    if on && vrr_support(b, output) == "unsupported" {
+        return Err(format!("{} unterstützt keine variable Bildwiederholrate", output.name()));
+    }
+    let s = b.surfaces.iter_mut().find(|s| &s.output == output).ok_or("Bildschirm unbekannt")?;
+    s.compositor.use_vrr(on).map_err(|e| format!("VRR nicht setzbar: {e}"))
 }
 
 /// Für IPC/Tests: Kurzbeschreibung der DRM-Bildschirme.

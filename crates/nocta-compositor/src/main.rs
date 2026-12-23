@@ -22,6 +22,7 @@ mod ipc;
 mod keymap;
 mod layers;
 mod lock;
+mod night;
 mod outputs;
 mod pointer_fx;
 mod render;
@@ -147,6 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     outputs::init(&mut event_loop, &mut state)?;
+    night::init(&mut event_loop, &mut state)?;
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;
         // SAFETY: single-threaded; Kindprozesse (Shell) finden den IPC-Socket über NOCTA_IPC.

@@ -1509,6 +1509,7 @@ dependencies = [
 name = "nocta-compositor"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "fontdue",
  "nocta-design",
  "png",

@@ -11,6 +11,8 @@
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
+//! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
+//!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
 use nocta_shell::{control, notify, sysinfo};
 use serde_json::json;
@@ -43,6 +45,32 @@ fn main() {
             });
             println!("{v}");
             true
+        }
+        ["night", rest @ ..] => {
+            let mut req = json!({"cmd": "night_light"});
+            if let [arg] = rest {
+                match serde_json::from_str::<serde_json::Value>(arg) {
+                    Ok(serde_json::Value::Object(m)) => {
+                        for (k, v) in m {
+                            req[k] = v;
+                        }
+                    }
+                    _ => {
+                        eprintln!("Aufruf: nocta-ctl night [JSON]");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            match nocta_shell::ipc_timeout(&req, 4000) {
+                Some(r) => {
+                    println!("{r}");
+                    r["ok"].as_bool() == Some(true)
+                }
+                None => {
+                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    false
+                }
+            }
         }
         ["outputs", rest @ ..] => {
             let req = match rest {

@@ -20,6 +20,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Nachtlicht (Gamma-Rampe, 1900–6500 K, Überblendung, Zeitplan) und VRR je Bildschirm in den
+  Einstellungen → Anzeige (KI-COMP-015); Tests grün, Hardware-Nachweis offen.
 - Einstellungen → Anzeige: Bildschirme anordnen (Ziehen, Einrasten an Kanten), Auflösung,
   Bildwiederholrate, Ausrichtung, Hauptbildschirm; Probe mit 15-s-Countdown (rollende Ziffer),
   „Beibehalten“/„Zurücksetzen“; „Bildschirme identifizieren“ als schwebende Kachel je Bildschirm

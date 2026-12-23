@@ -46,6 +46,8 @@ pub struct OutputConf {
     pub pos: (i32, i32),
     pub transform: Transform,
     pub primary: bool,
+    /// Variable Bildwiederholrate (nur DRM mit fähigem Bildschirm)
+    pub vrr: bool,
 }
 
 pub struct Trial {
@@ -109,10 +111,19 @@ pub fn parse(text: &str) -> Vec<OutputConf> {
             if it.next()? != "output" {
                 return None;
             }
-            let mut c = OutputConf { name: it.next()?.to_string(), mode: None, pos: (0, 0), transform: Transform::Normal, primary: false };
+            let mut c = OutputConf {
+                name: it.next()?.to_string(),
+                mode: None,
+                pos: (0, 0),
+                transform: Transform::Normal,
+                primary: false,
+                vrr: false,
+            };
             for tok in it {
                 if tok == "primary" {
                     c.primary = true;
+                } else if tok == "vrr" {
+                    c.vrr = true;
                 } else if let Some(v) = tok.strip_prefix("mode=") {
                     let (size, hz) = v.split_once('@')?;
                     let (w, h) = size.split_once('x')?;
@@ -140,6 +151,9 @@ pub fn format(confs: &[OutputConf]) -> String {
             l += &format!(" pos={},{} transform={}", c.pos.0, c.pos.1, transform_name(c.transform));
             if c.primary {
                 l += " primary";
+            }
+            if c.vrr {
+                l += " vrr";
             }
             l + "\n"
         })
@@ -193,9 +207,25 @@ pub fn current(state: &Nocta) -> Vec<OutputConf> {
                 pos: loc,
                 transform: o.current_transform(),
                 primary: i == 0,
+                vrr: vrr_enabled(state, o),
             }
         })
         .collect()
+}
+
+/// VRR-Fähigkeit eines Bildschirms ("supported", "modeset", "unsupported")
+pub fn vrr_support(state: &Nocta, output: &Output) -> &'static str {
+    match &state.backend {
+        Backend::Drm(b) => crate::drm::vrr_support(b, output),
+        _ => "unsupported",
+    }
+}
+
+pub fn vrr_enabled(state: &Nocta, output: &Output) -> bool {
+    match &state.backend {
+        Backend::Drm(b) => crate::drm::vrr_enabled(b, output),
+        _ => false,
+    }
 }
 
 /// Modi, die der Bildschirm kann (größte zuerst, je Größe höchste Rate zuerst)
@@ -320,7 +350,16 @@ pub fn apply(state: &mut Nocta, wanted: &[OutputConf]) -> Result<(), String> {
         if o.current_transform() != c.transform {
             o.change_current_state(None, Some(c.transform), None, None);
         }
+        if vrr_enabled(state, o) != c.vrr {
+            match &mut state.backend {
+                Backend::Drm(b) => crate::drm::set_vrr(b, o, c.vrr)?,
+                _ if c.vrr => return Err("Variable Bildwiederholrate gibt es nur direkt auf der Grafikkarte (DRM)".into()),
+                _ => {}
+            }
+        }
     }
+    // Moduswechsel kann die Gamma-Tabelle zurücksetzen
+    crate::night::reapply(state);
     // Neu einordnen: Reihenfolge im Space = Hauptbildschirm zuerst
     for (o, _) in &resolved {
         state.space.unmap_output(o);
@@ -406,7 +445,14 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         for o in state.space.outputs() {
             if !conf.iter().any(|c| c.name == o.name()) {
                 let w = state.space.output_geometry(o).map(|g| g.size.w).unwrap_or(0);
-                conf.push(OutputConf { name: o.name(), mode: None, pos: (right, 0), transform: Transform::Normal, primary: false });
+                conf.push(OutputConf {
+                    name: o.name(),
+                    mode: None,
+                    pos: (right, 0),
+                    transform: Transform::Normal,
+                    primary: false,
+                    vrr: false,
+                });
                 right += w;
             }
         }
@@ -558,8 +604,15 @@ mod tests {
     #[test]
     fn config_lines_roundtrip() {
         let c = vec![
-            OutputConf { name: "DP-1".into(), mode: Some((2560, 1440, 143912)), pos: (0, 0), transform: Transform::Normal, primary: true },
-            OutputConf { name: "HDMI-A-1".into(), mode: None, pos: (2560, -200), transform: Transform::_90, primary: false },
+            OutputConf {
+                name: "DP-1".into(),
+                mode: Some((2560, 1440, 143912)),
+                pos: (0, 0),
+                transform: Transform::Normal,
+                primary: true,
+                vrr: true,
+            },
+            OutputConf { name: "HDMI-A-1".into(), mode: None, pos: (2560, -200), transform: Transform::_90, primary: false, vrr: false },
         ];
         let text = format!("scale=1.5\n{}# Kommentar\noutput kaputt mode=abc\n", format(&c));
         let back = parse(&text);

@@ -88,6 +88,8 @@ pub struct Nocta {
     pub lock: crate::lock::LockData,
     /// Bildschirm-Probezeit und „Identifizieren“ (outputs.rs)
     pub outputs_ui: crate::outputs::OutputsUi,
+    /// Nachtlicht (night.rs)
+    pub night: crate::night::NightLight,
 }
 
 impl Nocta {
@@ -167,6 +169,7 @@ impl Nocta {
             session_lock_state,
             lock: Default::default(),
             outputs_ui: Default::default(),
+            night: Default::default(),
         })
     }
 
