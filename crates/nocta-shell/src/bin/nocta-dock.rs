@@ -4,6 +4,7 @@ use nocta_design::motion::Anim;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::dock::{self, Entry, Layout, Win};
 use nocta_shell::icons;
+use nocta_shell::menu;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
@@ -40,6 +41,7 @@ struct Menu {
     key: String,
     title: String,
     items: Vec<(dock::MenuAction, &'static str)>,
+    rows: Vec<menu::Row>,
     hover: Option<usize>,
     pressed: Option<usize>,
     anims: Vec<Anim>,
@@ -171,7 +173,9 @@ impl Dock {
         if let Some(m) = self.menu.take() {
             drop(m.layer);
         }
-        let (mw, mh) = dock::menu_size(items.len());
+        let rows: Vec<menu::Row> =
+            items.iter().map(|(a, l)| if *a == dock::MenuAction::Quit { menu::Row::danger(*l) } else { menu::Row::item(*l) }).collect();
+        let (mw, mh) = menu::size(Some(&e.label), &rows);
         let l = Layout::new(&self.entries);
         let (dw, dh) = l.size();
         let t = nocta_design::tokens();
@@ -202,6 +206,7 @@ impl Dock {
             key: e.key.clone(),
             title: e.label.clone(),
             items,
+            rows,
             hover: None,
             pressed: None,
             anims,
@@ -228,7 +233,7 @@ impl Dock {
         }
         let hov: Vec<f32> = m.anims.iter().map(|a| a.value()).collect();
         let animating = m.anims.iter().any(|a| !a.done());
-        let (w, h, px) = dock::render_menu(&m.title, &m.items, &hov);
+        let (w, h, px) = menu::render(Some(&m.title), &m.rows, &hov);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px);
         let s = m.layer.wl_surface();
@@ -371,22 +376,21 @@ impl PointerHandler for Dock {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
             if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == &ev.surface) {
-                let n = m.items.len();
                 match ev.kind {
                     PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                        m.hover = dock::menu_hit(n, ev.position.0, ev.position.1)
+                        m.hover = menu::hit(Some(&m.title), &m.rows, ev.position.0, ev.position.1)
                     }
                     PointerEventKind::Leave { .. } => {
                         m.hover = None;
                         m.pressed = None;
                     }
                     PointerEventKind::Press { button: BTN_LEFT | BTN_RIGHT, .. } => {
-                        m.pressed = dock::menu_hit(n, ev.position.0, ev.position.1)
+                        m.pressed = menu::hit(Some(&m.title), &m.rows, ev.position.0, ev.position.1)
                     }
                     PointerEventKind::Release { button: BTN_LEFT | BTN_RIGHT, .. } => {
-                        let hit = dock::menu_hit(n, ev.position.0, ev.position.1);
-                        if hit.is_some() && hit == m.pressed.take() {
-                            self.menu_action(hit.unwrap());
+                        let h = menu::hit(Some(&m.title), &m.rows, ev.position.0, ev.position.1);
+                        if h.is_some() && h == m.pressed.take() {
+                            self.menu_action(h.unwrap());
                             continue;
                         }
                     }

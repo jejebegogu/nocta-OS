@@ -20,6 +20,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Obere Leiste anpassbar: neun Bausteine (Aktives Fenster, Uhrzeit, Datum, WLAN, Lautstärke, Akku,
+  CPU und RAM, Medien über MPRIS, Ein/Aus mit Menü) in drei Bereichen. Rechtsklick auf die Leiste:
+  verschieben, entfernen, hinzufügen; Klick auf WLAN/Lautstärke/Akku öffnet das Kontrollzentrum,
+  Mausrad auf Lautstärke regelt. Einstellungen → Leiste: Bausteine zwischen links/Mitte/rechts ziehen,
+  × entfernt, Klick fügt hinzu (`nocta-ctl panel`). Gemeinsames Shell-Menü `menu.rs` für Dock und
+  Leiste. Standard: WLAN, Lautstärke, Akku, Datum rechts. Nachweis headless: Rechtsklick-Menü,
+  Hinzufügen von CPU/Ein-Aus, Ein/Aus-Menü, Ziehen in den Einstellungen schreibt die Datei;
+  Render-Test für alle Bausteine. `nocta-settings --page NAME` öffnet eine Seite direkt.
 - Echtes Vollbild (xdg_toplevel set_fullscreen, z. B. Videos, F11): Fenster deckt den ganzen Bildschirm,
   ohne Titelleiste, Glas und Schatten; Leiste und Dock (Layer Top) weichen und nehmen keine Klicks an,
   Overlay (Menüs, Mitteilungen) bleibt. Zurück an alte Lage und Größe; Start im Vollbild (`foot

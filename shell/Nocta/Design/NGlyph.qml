@@ -54,6 +54,7 @@ Canvas {
         case "trash": c.moveTo(3, 5); c.lineTo(15, 5); c.moveTo(7, 5); c.lineTo(7, 3); c.lineTo(11, 3); c.lineTo(11, 5);
             c.moveTo(4.5, 5); c.lineTo(5.5, 15.5); c.lineTo(12.5, 15.5); c.lineTo(13.5, 5); c.stroke(); break;
         case "drive": c.rect(2.5, 6.5, 13, 6); c.stroke(); c.beginPath(); c.arc(12.5, 9.5, 0.9, 0, Math.PI * 2); c.fill(); break;
+        case "panel": c.rect(2.5, 2.5, 13, 13); c.moveTo(2.5, 6.5); c.lineTo(15.5, 6.5); c.stroke(); break;
         case "plus": c.moveTo(9, 4); c.lineTo(9, 14); c.moveTo(4, 9); c.lineTo(14, 9); c.stroke(); break;
         case "gear":
             c.arc(9, 9, 2.6, 0, Math.PI * 2); c.stroke(); c.beginPath();

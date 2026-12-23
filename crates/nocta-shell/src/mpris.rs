@@ -1,0 +1,65 @@
+//! Medienwiedergabe über MPRIS (D-Bus, Sitzungsbus): Titel, Interpret, Status, Play/Pause.
+//! Fehlt der Sitzungsbus oder läuft kein Player, gibt es nichts anzuzeigen.
+
+use crate::bar::Media;
+use std::collections::HashMap;
+use zbus::zvariant::OwnedValue;
+
+const PREFIX: &str = "org.mpris.MediaPlayer2.";
+const PATH: &str = "/org/mpris/MediaPlayer2";
+const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+
+/// Verbindung zum Sitzungsbus (einmal öffnen, dann wiederverwenden)
+pub fn connect() -> Option<zbus::blocking::Connection> {
+    zbus::blocking::Connection::session().ok()
+}
+
+fn players(c: &zbus::blocking::Connection) -> Vec<String> {
+    let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(c) else { return Vec::new() };
+    let mut v: Vec<String> =
+        dbus.list_names().unwrap_or_default().into_iter().map(|n| n.to_string()).filter(|n| n.starts_with(PREFIX)).collect();
+    v.sort();
+    v
+}
+
+fn proxy<'a>(c: &'a zbus::blocking::Connection, name: &'a str) -> Option<zbus::blocking::Proxy<'a>> {
+    zbus::blocking::Proxy::new(c, name.to_string(), PATH, PLAYER).ok()
+}
+
+/// Titel und Interpret aus den MPRIS-Metadaten
+pub fn from_metadata(meta: &HashMap<String, OwnedValue>) -> (String, String) {
+    let title = meta.get("xesam:title").and_then(|v| v.try_clone().ok()).and_then(|v| String::try_from(v).ok()).unwrap_or_default();
+    let artist = meta
+        .get("xesam:artist")
+        .and_then(|v| v.try_clone().ok())
+        .and_then(|v| Vec::<String>::try_from(v).ok())
+        .map(|a| a.join(", "))
+        .unwrap_or_default();
+    (title, artist)
+}
+
+/// Aktueller Player: der erste, der spielt, sonst der erste pausierte (gestoppte zählen nicht)
+pub fn current(c: &zbus::blocking::Connection) -> Option<(String, Media)> {
+    let mut paused = None;
+    for name in players(c) {
+        let Some(p) = proxy(c, &name) else { continue };
+        let status: String = p.get_property("PlaybackStatus").unwrap_or_default();
+        if status != "Playing" && status != "Paused" {
+            continue;
+        }
+        let meta: HashMap<String, OwnedValue> = p.get_property("Metadata").unwrap_or_default();
+        let (title, artist) = from_metadata(&meta);
+        let title = if title.is_empty() { name.trim_start_matches(PREFIX).split('.').next().unwrap_or("").to_string() } else { title };
+        let m = Media { title, artist, playing: status == "Playing" };
+        if m.playing {
+            return Some((name.clone(), m));
+        }
+        paused.get_or_insert((name.clone(), m));
+    }
+    paused
+}
+
+/// Wiedergabe umschalten
+pub fn play_pause(c: &zbus::blocking::Connection, name: &str) -> bool {
+    proxy(c, name).is_some_and(|p| p.call_method("PlayPause", &()).is_ok())
+}

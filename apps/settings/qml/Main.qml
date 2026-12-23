@@ -14,6 +14,12 @@ Window {
     color: "transparent" // Glas kommt vom Compositor
 
     property int page: 0
+    // `nocta-settings --page NAME` öffnet direkt eine Seite (z. B. aus dem Leistenmenü)
+    // (erst nach dem ersten Bild umschalten; direkt in onCompleted stürzt Qt 6.4 unter Wayland ab)
+    Timer {
+        running: startPage !== ""; interval: 1
+        onTriggered: { const i = win.pages.findIndex(p => p.name === startPage); if (i >= 0) win.page = i }
+    }
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
     readonly property var pages: [
@@ -26,6 +32,7 @@ Window {
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
+        { name: "Leiste", glyph: "panel" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -199,6 +206,13 @@ Window {
                         title: "Stumm"; divider: false
                         NSwitch { enabled: !!win.st.volume; checked: !!win.st.volume && win.st.volume.muted; onToggled: ctl.set("mute", "toggle") }
                     }
+                }
+
+                // Leiste: Bausteine anordnen
+                PanelPage {
+                    visible: win.pages[win.page].name === "Leiste"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
                 }
 
                 // Anzeige: Bildschirme (Anordnung, Auflösung, Hz, Drehung, Identifizieren)

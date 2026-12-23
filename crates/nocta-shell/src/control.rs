@@ -253,7 +253,7 @@ fn stroke(w: f32) -> tiny_skia::Stroke {
     tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
 }
 
-fn glyph_speaker(pm: &mut Pixmap, x: f32, cy: f32, c: Color, muted: bool) {
+pub(crate) fn glyph_speaker(pm: &mut Pixmap, x: f32, cy: f32, c: Color, muted: bool) {
     let mut pb = tiny_skia::PathBuilder::new();
     pb.move_to(x, cy - 3.5);
     pb.line_to(x + 4.0, cy - 3.5);
@@ -291,7 +291,7 @@ fn glyph_sun(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
     }
 }
 
-fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+pub(crate) fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
     let mut pb = tiny_skia::PathBuilder::new();
     for r in [4.5f32, 9.0, 13.5] {
         let a0 = -std::f32::consts::FRAC_PI_4 * 3.0;

@@ -24,6 +24,10 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("sysconf", &sysconf);
     Snapshots snapshots;
     engine.rootContext()->setContextProperty("snapshots", &snapshots);
+    // --page NAME: Startseite (Name wie in der Seitenleiste)
+    const QStringList args = app.arguments();
+    const qsizetype pi = args.indexOf("--page");
+    engine.rootContext()->setContextProperty("startPage", pi >= 0 && pi + 1 < args.size() ? args.at(pi + 1) : QString());
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();

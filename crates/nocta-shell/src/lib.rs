@@ -13,6 +13,8 @@ pub mod greetd;
 pub mod icons;
 pub mod launcher;
 pub mod lock;
+pub mod menu;
+pub mod mpris;
 pub mod notify;
 pub mod pam;
 pub mod sysinfo;

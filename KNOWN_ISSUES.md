@@ -401,6 +401,14 @@ Ausgang eine Fläche, alle zeigen dieselbe Karte).
 Tastaturbelegungsanzeige. Verlangt PAM nach dem Passwort eine zweite geheime Eingabe (z. B.
 abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab statt sie abzufragen.
 
+
+## KI-SHELL-006 · Obere Leiste: Bausteine
+Belegbar mit Aktives Fenster, Uhrzeit, Datum, WLAN, Lautstärke, Akku, CPU und RAM, Medien und Ein/Aus
+in drei Bereichen (`~/.config/nocta/panel`, Rechtsklick-Menü, Einstellungen → Leiste). Offen:
+Statussymbole fremder Apps (StatusNotifierItem) fehlen noch; alle Bildschirme teilen eine Belegung;
+WLAN, Lautstärke und Akku hängen an `nmcli`, `wpctl` und `/sys/class/power_supply` (ohne sie bleibt
+der Baustein unsichtbar) und sind im Container nur als Render-Test geprüft, nicht auf Hardware;
+Medien braucht einen MPRIS-Player auf dem Sitzungsbus. Werte kommen alle 2 s (Polling).
 ## KI-APPS-001 · Einstellungen: erster Umfang
 WLAN kann nur ein- und ausgeschaltet werden (keine Netzliste, kein Verbinden mit Passwort). Keine
 Seiten für Bildschirmauflösung, Tastatur, Benutzer, Hintergrund. Technische Systemwerte

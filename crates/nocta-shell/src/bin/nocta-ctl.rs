@@ -11,6 +11,7 @@
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
+//! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
@@ -44,6 +45,38 @@ fn main() {
                 },
             });
             println!("{v}");
+            true
+        }
+        ["panel", rest @ ..] => {
+            // Belegung der oberen Leiste lesen oder setzen (die Leiste liest die Datei neu)
+            use nocta_shell::bar::{Config, Section, Widget};
+            let mut cfg = Config::load();
+            if let [arg] = rest {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(arg) else {
+                    eprintln!("Aufruf: nocta-ctl panel [JSON]");
+                    std::process::exit(2);
+                };
+                let mut next = Config { left: Vec::new(), center: Vec::new(), right: Vec::new() };
+                for sec in Section::ALL {
+                    for id in v[sec.id()].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                        if let Some(w) = Widget::from_id(id) {
+                            let n = next.section(sec).len();
+                            next.place(w, sec, n);
+                        }
+                    }
+                }
+                if let Err(e) = next.save() {
+                    println!("{}", json!({"ok": false, "error": format!("nicht gespeichert: {e}")}));
+                    std::process::exit(1);
+                }
+                cfg = next;
+            }
+            let ids = |s: Section| cfg.section(s).iter().map(|w| w.id()).collect::<Vec<_>>();
+            let widgets: Vec<_> = Widget::ALL.iter().map(|w| json!({"id": w.id(), "name": w.name()})).collect();
+            println!(
+                "{}",
+                json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets})
+            );
             true
         }
         ["night", rest @ ..] => {
