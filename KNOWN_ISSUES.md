@@ -573,3 +573,8 @@ Start (`drm::best_mode`) ist gebaut, aber nur mit der QEMU-GPU gelaufen, nicht m
 Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe als den Bildschirm
 setzen, werden noch nicht mittig gesetzt (nur Wayland-Fenster). Fehlt: Vollbild-Skalierung mit
 Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
+
+## KI-APPS-001 · Standardprogramme: fremde Optik, keine Einstellungsseite (2026-12-23)
+qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Eine Seite
+„Standard-Apps“ in den Einstellungen fehlt noch; ändern geht nur über `~/.config/mimeapps.list`
+oder „Öffnen mit“ in Programmen, die das anbieten.

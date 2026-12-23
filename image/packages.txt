@@ -121,3 +121,9 @@ flatpak
 udisks2
 exfatprogs
 ntfs-3g
+# Dateien öffnen (D-050): Bilder, Videos/Musik, Text, Archive, Rechner
+qimgv
+mpv
+featherpad
+lxqt-archiver
+galculator

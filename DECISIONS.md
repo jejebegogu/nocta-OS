@@ -608,3 +608,16 @@ Einstellungen → Anzeige (D-035) hat Vorrang. Ein Vollbildfenster, das kleiner 
 Bildschirm, wird mittig gesetzt und bekommt schwarze Ränder (Letterbox), es wird nie
 gestreckt. Einrasten in Hälften, Dritteln und Vierteln rechnet ohnehin anteilig.
 **Folgen:** Echte Breitbildmonitore sind ungeprüft (KI-COMP-013).
+
+## D-050 · 2026-12-23 · angenommen · Standardprogramme zum Öffnen von Dateien
+**Kontext:** Ein Doppelklick auf ein Bild, Video, Lied, eine Textdatei oder ein Archiv tat
+nichts, weil kein Programm dafür installiert war. Jedes verbreitete System bringt das mit.
+**Entscheidung:** Kleine, schnelle Debian-Programme ohne Desktopumgebung im Schlepptau:
+qimgv (Bilder), mpv (Videos und Musik), FeatherPad (Text), LXQt Archiver (Archive), galculator
+(Rechner); PDF und Webseiten öffnet Firefox, Ordner der Nocta-Dateimanager. Die Zuordnung steht
+systemweit in `/etc/xdg/mimeapps.list`, eigene Wahl in `~/.config/mimeapps.list` geht vor.
+Der Boot-Test prüft für neun Dateiarten, dass das Standardprogramm installiert ist
+(`openwith=ok`).
+**Alternativen:** Eigene Nocta-Betrachter (später, wenn das Design es verlangt), GNOME-Apps
+(verworfen: zieht GNOME-Bibliotheken und passt optisch nicht).
+**Folgen:** Die Programme sehen nach Qt/GTK-Standard aus, nicht nach Nocta (KI-APPS-001).
