@@ -584,6 +584,7 @@ where
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
     identify.extend(crate::outputs::identify_elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
+    identify.splice(0..0, crate::osd::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
     let wp_guard = wp_all.iter().find(|(w, _)| (w.width, w.height) == (phys.w, phys.h));
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());

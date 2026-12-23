@@ -557,3 +557,10 @@ QEMU nicht prüfbar (virtio-gpu steckt keine Bildschirme ab) und auf echter Hard
 Offen: Fenster kehren beim Wiederanstecken nicht auf ihren Bildschirm zurück, X11-Vollbildfenster
 werden nur verschoben, nicht neu auf Vollbild gesetzt, Leiste und Dock für neue Bildschirme
 hängen davon ab, dass die Shell-Programme neue wl_outputs selbst bemerken.
+
+## KI-AUDIO-001 · Ton: erster Umfang (2026-12-23)
+Backend und Medientasten sind gegen echtes PipeWire (Null-Senken, App-Strom) geprüft, die
+Einblendung headless. Noch offen: Mixer-Oberfläche in Einstellungen → Ton und im
+Kontrollzentrum, Regler im Kontrollzentrum geht noch nur bis 100 %, keine Symbole für Apps in
+der Einblendung, Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
+über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.

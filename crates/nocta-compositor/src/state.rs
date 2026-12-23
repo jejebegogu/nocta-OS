@@ -57,6 +57,8 @@ pub struct Nocta {
     pub switcher: Option<crate::switcher::Switcher>,
     /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
     pub switch_release: bool,
+    /// Einblendung nach Medientasten (osd.rs)
+    pub osd: Option<crate::osd::Osd>,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
     pub pointer_over_client: bool,
     pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
@@ -198,6 +200,7 @@ impl Nocta {
             super_launch: false,
             switcher: None,
             switch_release: false,
+            osd: None,
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,
@@ -423,7 +426,7 @@ impl Nocta {
         }
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
-        if crate::outputs::animating(self) || crate::snap::animating(self) {
+        if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

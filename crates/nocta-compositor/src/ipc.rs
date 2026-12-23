@@ -194,6 +194,12 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .collect();
             json!({"ok": true, "windows": list})
         }
+        Some("osd") => {
+            let kind = req["kind"].as_str().unwrap_or("volume");
+            let level = req["level"].as_f64().map(|l| l as f32);
+            state.show_osd(kind, level, req["muted"].as_bool().unwrap_or(false), req["max"].as_f64().unwrap_or(1.0) as f32);
+            json!({"ok": true})
+        }
         Some("switcher") => match state.switch_state() {
             Some((list, sel)) => json!({
                 "ok": true, "active": true, "selected": sel,

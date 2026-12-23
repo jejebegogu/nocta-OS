@@ -28,6 +28,7 @@ mod keymap;
 mod layers;
 mod lock;
 mod night;
+mod osd;
 mod outputs;
 mod pointer_fx;
 mod render;

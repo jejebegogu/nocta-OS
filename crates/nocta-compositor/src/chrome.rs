@@ -1120,6 +1120,74 @@ pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> F
     Frame { pixels: to_argb8888(&pm), size: ((w + 2 * pad) * k, (h + 2 * pad) * k), offset: (-pad, -pad) }
 }
 
+// ---- Einblendung für Medientasten ------------------------------------------------------------
+
+/// Logische Größe der Lautstärke-/Helligkeits-Einblendung (ohne Schatten).
+pub const OSD_SIZE: (i32, i32) = (320, 76);
+
+/// Einblendung nach einer Medientaste: Überschrift mit Prozentwert und ein Balken. Über 100 %
+/// (nur Lautstärke, bis `max`) wird der überstehende Teil in Warnfarbe gezeichnet, eine feine
+/// Marke zeigt die 100-%-Grenze. Stumm: Balken gedämpft, Text „Stumm“.
+pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = OSD_SIZE;
+    let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let max = max.max(1.0);
+    let lv = level.unwrap_or(0.0).clamp(0.0, max);
+    let pct = match (muted, level) {
+        (true, _) => "Stumm".to_string(),
+        (false, Some(l)) => format!("{} %", (l * 100.0).round() as i32),
+        (false, None) => String::new(),
+    };
+    let x0 = 20.0;
+    let x1 = w as f32 - 20.0;
+    draw_text(&mut pm, label, 14.0 * kf, ox + x0 * kf, ox + (x1 - 90.0) * kf, oy + 24.0 * kf, t.color("text-primary"), false);
+    if !pct.is_empty() {
+        let pw = 90.0;
+        let c = if muted {
+            t.color("text-tertiary")
+        } else if lv > 1.0 {
+            t.color("warning")
+        } else {
+            t.color("text-secondary")
+        };
+        // rechtsbündig: Text in einem Feld am rechten Rand zentriert ist ruhiger als springend
+        draw_text(&mut pm, &pct, 14.0 * kf, ox + (x1 - pw) * kf, ox + x1 * kf, oy + 24.0 * kf, c, true);
+    }
+    // Balken
+    let (by, bh) = (48.0, 8.0);
+    let tw = x1 - x0;
+    if let Some(p) = rounded_rect(x0, by, tw, bh, [bh / 2.0; 4]) {
+        pm.fill_path(&p, &paint(with_alpha(t.color("text-primary"), 0.12)), FillRule::Winding, tf, None);
+    }
+    if level.is_some() {
+        let full = tw / max; // Breite für 100 %
+        let fill = if muted { with_alpha(t.color("text-tertiary"), 0.6) } else { t.color("accent") };
+        let normal = lv.min(1.0) * full;
+        if normal > 0.5 {
+            if let Some(p) = rounded_rect(x0, by, normal.max(bh), bh, [bh / 2.0; 4]) {
+                pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+            }
+        }
+        if lv > 1.0 && !muted {
+            let over = (lv - 1.0) * full;
+            if let Some(p) = rounded_rect(x0 + full - bh / 2.0, by, over + bh / 2.0, bh, [0.0, bh / 2.0, bh / 2.0, 0.0]) {
+                pm.fill_path(&p, &paint(t.color("warning")), FillRule::Winding, tf, None);
+            }
+        }
+        if max > 1.0 {
+            if let Some(r) = tiny_skia::Rect::from_xywh(x0 + full - 0.75, by - 4.0, 1.5, bh + 8.0) {
+                pm.fill_rect(r, &paint(with_alpha(t.color("text-primary"), 0.55)), tf, None);
+            }
+        }
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
 // ---- Einrasten -------------------------------------------------------------------------------
 
 /// Vorschau der Zielfläche beim Einrasten: zartes Akzentglas mit Lichtkante (ARGB8888 in

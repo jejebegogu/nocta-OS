@@ -1070,3 +1070,52 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     assert_eq!(window_by_title(&c, "Zweites")["minimized"], false);
     assert_eq!(focused_title(&c), "Zweites");
 }
+
+// ---- Medientasten und Einblendung ------------------------------------------------------------
+
+#[test]
+fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
+    // Ersatz-nocta-ctl schreibt seine Argumente auf, damit nichts am echten Ton dreht
+    let bin = std::env::temp_dir().join(format!("nocta-test-mediabin-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let log = bin.join("args");
+    let script = bin.join("nocta-ctl");
+    std::fs::write(&script, format!("#!/bin/sh\necho \"$@\" >> {}\n", log.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let c = start_backend_env("media", "headless", "1280x800", &[("PATH", &path)]);
+    // Lauter (evdev 115), Stumm (113), Play/Pause (164)
+    for code in [115, 113, 164] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "release"}));
+    }
+    let mut got = String::new();
+    for _ in 0..50 {
+        got = std::fs::read_to_string(&log).unwrap_or_default();
+        if got.lines().count() >= 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(got.lines().collect::<Vec<_>>(), ["media volume-up", "media mute", "media play-pause"]);
+    // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe
+    ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let [ux, uy, uw, uh] = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap());
+    let (w, h) = (320i64, 76i64);
+    let (x0, y0) = (ux + (uw - w) / 2, uy + uh - h - 32);
+    let track = w - 40;
+    let bar_y = (y0 + 48 + 4) as u32;
+    let shot = c.runtime.join("osd.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let p = |x: i64| pixel(shot.to_str().unwrap(), x as u32, bar_y)[..3].to_vec();
+    assert_eq!(p(x0 + 20 + track / 3), hex_rgb("accent"));
+    assert_eq!(p(x0 + 20 + track * 4 / 5), hex_rgb("warning"));
+    // Nach Haltezeit und Ausblenden ist sie weg
+    std::thread::sleep(std::time::Duration::from_millis(1800));
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_ne!(p(x0 + 20 + track / 3), hex_rgb("accent"));
+    let _ = std::fs::remove_dir_all(&bin);
+}

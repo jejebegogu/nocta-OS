@@ -582,3 +582,18 @@ Shell-Prozess sofort da ist. IPC `{"cmd":"switcher"}` meldet den Zustand für Te
 **Alternativen:** Vorschaubilder der Fenster statt Titeln (später, Design-Thread); Liste als
 Layer-Shell-Programm (verworfen: Startverzögerung bei jedem Alt+Tab).
 **Folgen:** Wenn eine App Tastenkürzel abgegeben hat (VM, manche Spiele), geht Alt+Tab an die App.
+
+## D-048 · 2026-12-23 · angenommen · Ton: Medientasten, Verstärkung bis 150 %, Mixer pro App
+**Kontext:** Der Auftraggeber will Gesamt- und App-Lautstärke getrennt einstellen, beides auch
+über 100 %. Medientasten auf Tastaturen taten bisher nichts.
+**Entscheidung:** Backend in `nocta-shell::audio` über PipeWire-Werkzeuge (`pw-dump` lesen,
+`wpctl` setzen), Obergrenze 150 %. `nocta-ctl audio` liefert Geräte, Standardgeräte und
+App-Ströme; `nocta-ctl set node_volume|node_mute|default` setzt. Die App-Lautstärke merkt sich
+WirePlumber selbst (restore-stream), Nocta speichert dafür nichts doppelt. Medientasten fängt
+der Compositor immer ab (auch gesperrt) und startet `nocta-ctl media …`; das meldet das Ergebnis
+per IPC `osd`, der Compositor zeigt unten mittig eine Glaskachel mit Balken (über 100 % in
+Warnfarbe, Marke bei 100 %). Mit gehaltener Taste bleibt die Lautstärke bei 100 % stehen (Raste),
+ein neuer Druck geht darüber.
+**Alternativen:** libpipewire direkt (verworfen vorerst: mehr Code, die Werkzeuge sind ohnehin da),
+pactl (verworfen: braucht pipewire-pulse und kennt keine Standardgeräte-Metadaten).
+**Folgen:** Mixer-Oberfläche in Einstellungen und Kontrollzentrum folgt (KI-AUDIO-001).

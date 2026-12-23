@@ -10,6 +10,7 @@
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 //! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
+//! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -45,6 +46,24 @@ enum Action {
     Switch(i32),
     /// Escape während Alt+Tab: Wechsel abbrechen
     SwitchCancel,
+    /// Medientaste: Argument für `nocta-ctl media`
+    Media(&'static str),
+}
+
+/// Medientaste → Befehl für `nocta-ctl media`
+fn media_key(sym: u32) -> Option<&'static str> {
+    Some(match sym {
+        keysyms::KEY_XF86AudioRaiseVolume => "volume-up",
+        keysyms::KEY_XF86AudioLowerVolume => "volume-down",
+        keysyms::KEY_XF86AudioMute => "mute",
+        keysyms::KEY_XF86AudioMicMute => "mic-mute",
+        keysyms::KEY_XF86AudioPlay | keysyms::KEY_XF86AudioPause => "play-pause",
+        keysyms::KEY_XF86AudioNext => "next",
+        keysyms::KEY_XF86AudioPrev => "previous",
+        keysyms::KEY_XF86MonBrightnessUp => "brightness-up",
+        keysyms::KEY_XF86MonBrightnessDown => "brightness-down",
+        _ => return None,
+    })
 }
 
 impl Nocta {
@@ -141,6 +160,13 @@ impl Nocta {
             if tap && !locked {
                 // Loslassen trotzdem an den Client geben (sonst bliebe Super dort „gedrückt“)
                 st.super_launch = true;
+            }
+            // Medientasten gehen immer (auch gesperrt und bei abgegebenen Kürzeln), wie bei Windows
+            if let Some(m) = media_key(sym) {
+                if pressed {
+                    return FilterResult::Intercept(Action::Media(m));
+                }
+                return FilterResult::Forward;
             }
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                 return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
@@ -394,6 +420,16 @@ impl Nocta {
         match a {
             Action::Switch(dir) => return self.switch_step(dir),
             Action::SwitchCancel => return self.switch_cancel(),
+            Action::Media(key) => {
+                // nocta-ctl führt aus und meldet die Einblendung per IPC; Kind im Hintergrund abwarten
+                match std::process::Command::new("nocta-ctl").args(["media", key]).spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => tracing::warn!("nocta-ctl nicht startbar: {e}"),
+                }
+                return;
+            }
             _ => {}
         }
         if let Action::Restore = a {
@@ -442,6 +478,7 @@ impl Nocta {
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
             Action::Restore
+            | Action::Media(_)
             | Action::SwitchVt(_)
             | Action::Quit
             | Action::Launcher
