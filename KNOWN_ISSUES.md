@@ -479,8 +479,22 @@ unter /run/nocta-live, Schreiben erreicht es nicht; Foto der Live-Sitzung im Lau
 „Nocta installieren“ ist offen. Nicht nachgewiesen: Installation aus der Live-Sitzung über die
 Oberfläche (der Installationstest läuft weiter im normalen Start mit Plan direkt ans Backend).
 Fehlt noch: Fortschritt während rsync springt (keine Zwischenstände); Tastaturwahl gilt nur für das installierte System, nicht schon im Installer;
-Oberfläche nur auf Deutsch; keine Verschlüsselung, kein Parallelbetrieb (D-026); Tastaturnamen
-kommen englisch aus XKB.
+Oberfläche nur auf Deutsch; keine Verschlüsselung; Tastaturnamen kommen englisch aus XKB.
+Dual Boot (D-034, 2026-12-23): eine Partition ersetzen oder freien Platz nutzen, Windows-Teile
+gesperrt. Nachgewiesen bisher nur im Trockenlauf (Unit-Tests `dual_boot_partition`,
+`dual_boot_free_space`) und das Partitionieren per sfdisk an einem Abbild; der VM-Test
+(`dual*`, `free*` in image.yml) muss in CI erst grün werden. Noch nicht: Platten ohne eigene
+ESP, Secure Boot (nichts signiert, muss im BIOS aus sein; mit BitLocker fragt Windows danach
+nach dem Wiederherstellungsschlüssel), Windows verkleinern, Touch-Bedienung im Installer.
+
+## KI-HW-001 · Echte Hardware: bekannte Lücken (2026-12-23)
+- NVIDIA RTX 50 (Blackwell): Debian 13 hat nur Treiber 550, der diese Karten nicht kennt;
+  nouveau in Kernel 6.12 auch nicht. Ohne zusätzlichen Treiber nur einfacher Framebuffer.
+- Framework Laptop 12 mit Intel Core Series 3 (Wildcat Lake) braucht laut Hersteller Kernel 7.1+;
+  Debian 13 hat 6.12. Das Modell mit 13. Generation sollte passen (nicht geprüft).
+- Touchscreen, Stift, Tablet-Modus und automatisches Drehen: Compositor verarbeitet keine
+  Touch-Ereignisse.
+- Eigene Nocta-Teile bekommen noch keine Updates (nur Debian-Pakete über PackageKit).
 
 ## KI-REC-001 · Wiederherstellung: Umfang und Lücken
 Kann: Einstellungen → Wiederherstellung listet die Wiederherstellungspunkte (nocta-snapshot, D-024;

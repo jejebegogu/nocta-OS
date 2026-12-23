@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-23
+- Live-ISO (D-033) in CI nachgewiesen (Lauf 51399954235): startet als CD und als USB-Stick bis
+  zur Anmeldung „nocta-live login:“.
+- WinSCP-Anmeldedialog vollständig sichtbar: Seitenleiste mit „New Site“, Felder an der richtigen
+  Stelle, Split-Knöpfe, Port mit Auf/Ab-Feld (msctls_updown32 neu). Test `netz_und_shell`.
+- Installer: Dual Boot neben Windows (D-034), Partition ersetzen oder freien Platz nutzen.
+  Nachweis bisher: Unit-Tests im Trockenlauf und sfdisk am Abbild; VM-Test in CI ausstehend.
 ### 2026-12-19
 - WinSCP 6.7.2 zeigt jetzt Hauptfenster und Anmeldedialog (Screenshot im Headless-Compositor).
   Ursache der „Canvas does not allow drawing“-Dialoge: BeginPaint schickte WM_ERASEBKGND mit

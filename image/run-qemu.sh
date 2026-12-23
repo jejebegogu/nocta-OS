@@ -13,14 +13,20 @@ ACCEL=(-accel tcg)
 [[ -w /dev/kvm ]] && ACCEL=(-accel kvm -cpu host)
 COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
-    -drive if=pflash,format=raw,file="$VARS"
+    -drive if=pflash,format=raw,file="$VARS",snapshot=off
     -drive file="$IMG",format=raw,if=virtio)
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
     # Transferplatte für das Bildschirmfoto (nicht im Snapshot, damit der Inhalt bleibt)
     XFER="$(mktemp)"
     # Leere Zielplatte für den Installationstest (dünn belegt, Seriennummer noctatarget)
-    TARGET="$(mktemp)"; trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}"' EXIT
+    TARGET="$(mktemp)"
+    # Dual-Boot-Platte (D-034): wie ein PC mit Windows und deepin; nur deepin darf ersetzt werden
+    # (dual: deepin-Partition ersetzen, free: freier Platz wie beim Laptop)
+    DUAL="$(mktemp)"; DPARTS="$(mktemp -d)"; FREE="$(mktemp)"; FPARTS="$(mktemp -d)"
+    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS"' EXIT
+    image/make-dual-disk.sh "$DUAL" "$DPARTS"
+    image/make-dual-disk.sh --free "$FREE" "$FPARTS"
     # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung
     truncate -s 160M "$XFER"
     truncate -s 20G "$TARGET"
@@ -28,6 +34,8 @@ if [[ "$MODE" == "--test" ]]; then
     timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
+        -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual \
+        -drive file="$FREE",format=raw,if=none,id=free,snapshot=off -device virtio-blk-pci,drive=free,serial=noctafree \
         -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
@@ -75,9 +83,40 @@ if [[ "$MODE" == "--test" ]]; then
                     tail -40 "$LOG2" >&2
                 fi
             fi
+            # Dual Boot, zweiter Teil: Windows-Teile unverändert? Dann mit den UEFI-Variablen des
+            # ersten Laufs (dort steht der neue Eintrag „Nocta“) von der Platte starten; das
+            # Startmenü muss Windows anbieten, Nocta muss bis zur Anmeldung kommen.
+            # Beide Platten haben ihren NVRAM-Eintrag „Nocta“ in denselben Variablen; jeder Start
+            # bekommt nur seine Platte, die Firmware überspringt den Eintrag der fehlenden.
+            for spec in "dual:$DUAL:$DPARTS:" "free:$FREE:$FPARTS:--free"; do
+                IFS=: read -r name disk parts opt <<< "$spec"
+                [[ " $line " == *" $name=ok"* ]] || continue
+                # shellcheck disable=SC2086
+                if image/make-dual-disk.sh --verify $opt "$disk" "$parts"; then line="$line ${name}keep=ok"; fi
+                LOG3="$(mktemp)"
+                timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
+                    -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
+                    -drive file="$disk",format=raw,if=virtio -display none -vga none -serial file:"$LOG3" -monitor none &
+                P3=$!
+                ok3=""
+                while kill -0 "$P3" 2>/dev/null; do
+                    if grep -q "nocta-$name login:" "$LOG3"; then ok3=1; break; fi
+                    sleep 2
+                done
+                kill "$P3" 2>/dev/null; wait "$P3" 2>/dev/null || true
+                # Menütext steht zwischen Steuerzeichen; zum Suchen herausfiltern
+                if tr -cd '[:print:]\n' < "$LOG3" | grep -q 'Windows Boot Manager'; then line="$line ${name}win=ok"; fi
+                if [[ -n "$ok3" ]]; then
+                    line="$line ${name}boot=ok"
+                else
+                    echo "Dual-Boot-System ($name) kam nicht bis zur Anmeldung. Letzte Zeilen:" >&2
+                    tail -40 "$LOG3" >&2
+                fi
+                rm -f "$LOG3"
+            done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

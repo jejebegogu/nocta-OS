@@ -479,6 +479,35 @@ install_check() {
 }
 install_check
 
+# Dual Boot (D-034): Platten wie neben Windows (kleine ESP mit Windows-Bootmanager, MSR, NTFS,
+# Wiederherstellung). noctadual hat eine „deepin“-ext4-Partition, die ersetzt wird; noctafree hat
+# dort freien Platz (Laptop). Dass der Rest unverändert ist, prüft image/run-qemu.sh danach von außen.
+dual_check() { # SERIENNUMMER HOSTNAME FLAG
+    tgt=/dev/disk/by-id/virtio-$1
+    [ -b "$tgt" ] || return
+    dev=$(readlink -f "$tgt")
+    if [ "$3" = free ]; then
+        part=free:2336768 # Lage aus image/make-dual-disk.sh
+    else
+        part=$(lsblk -rno PATH,LABEL "$dev" | awk '$2=="deepin"{print $1; exit}')
+        [ -n "$part" ] || { log "NOCTA-DRM-LOG: $3: keine deepin-Partition auf $dev"; return; }
+    fi
+    plan="{\"disk\":\"$dev\",\"partition\":\"$part\",\"hostname\":\"$2\",\"user\":{\"name\":\"lina\",\"fullname\":\"Lina Test\",\"password\":\"test123\",\"autologin\":false},\"timezone\":\"Europe/Berlin\",\"language\":\"de_DE.UTF-8\",\"keyboard\":\"de\",\"serial_console\":true}"
+    # Gegenprobe: Windows-Partition, ESP und Wiederherstellung muss der Installer ablehnen
+    refused=1
+    for bad in $(lsblk -rno PATH,PARTTYPE,FSTYPE "$dev" | awk 'NR>1 && (tolower($2)=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b" || $3=="ntfs" || tolower($2)=="e3c9e316-0b5c-4db8-817d-f92df00215ae"){print $1}'); do
+        if echo "$plan" | sed "s#\"partition\":\"$part\"#\"partition\":\"$bad\"#" | nocta-install check >/dev/null 2>&1; then refused=0; log "NOCTA-DRM-LOG: $3: $bad NICHT abgelehnt"; fi
+    done
+    chk=$(echo "$plan" | nocta-install check 2>&1)
+    log "NOCTA-DRM-LOG: $3: part=$part refused=$refused check=$(echo "$chk" | head -c 500)"
+    echo "$plan" | nocta-install run >/run/nocta-$3.log 2>&1
+    rc=$?
+    log "NOCTA-DRM-LOG: $3: rc=$rc $(tail -n 4 /run/nocta-$3.log | tr '\n' ' ' | head -c 600) parts=$(lsblk -rno NAME,PARTTYPE,FSTYPE,LABEL "$dev" | tr '\n' ';')"
+    [ $rc = 0 ] && [ $refused = 1 ] && grep -q '"step":"done"' /run/nocta-$3.log && msg="$msg $3=ok"
+}
+dual_check noctadual nocta-dual dual
+dual_check noctafree nocta-free free
+
 # Ergebnis des Live-Starts (siehe oben)
 lr=$(live_slot)
 case "$lr" in NOCTALIVE*) msg="$msg${lr#NOCTALIVE}" ;; esac

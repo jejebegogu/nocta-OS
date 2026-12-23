@@ -4,7 +4,7 @@
 case "$1" in
 disks)
     cat <<'J'
-{"disks":[{"path":"/dev/vda","model":"QEMU HARDDISK","size":17179869184,"removable":false,"system":true,"partitions":[{"path":"/dev/vda1","size":536870912,"fstype":"vfat","label":"NOCTA-ESP"},{"path":"/dev/vda2","size":16642998272,"fstype":"btrfs","label":"nocta-root"}]},{"path":"/dev/vdb","model":"Samsung SSD 980 1TB","size":1000204886016,"removable":false,"system":false,"partitions":[{"path":"/dev/vdb1","size":104857600,"fstype":"vfat","label":"EFI"},{"path":"/dev/vdb2","size":499999997952,"fstype":"ntfs","label":"Windows"},{"path":"/dev/vdb3","size":300000000000,"fstype":"ext4","label":"Daten"}]},{"path":"/dev/sda","model":"SanDisk Ultra","size":30752000000,"removable":true,"system":false,"partitions":[]}]}
+{"disks":[{"path":"/dev/vda","model":"QEMU HARDDISK","size":17179869184,"removable":false,"system":true,"partitions":[{"path":"/dev/vda1","size":536870912,"fstype":"vfat","label":"NOCTA-ESP"},{"path":"/dev/vda2","size":16642998272,"fstype":"btrfs","label":"nocta-root"}]},{"path":"/dev/vdb","model":"Samsung SSD 980 1TB","size":1000204886016,"removable":false,"system":false,"partitions":[{"path":"/dev/vdb1","size":104857600,"fstype":"vfat","label":"EFI","esp":true,"mounted":false,"replaceable":false},{"path":"/dev/vdb2","size":499999997952,"fstype":"ntfs","label":"Windows","esp":false,"mounted":false,"replaceable":false},{"path":"/dev/vdb3","size":300000000000,"fstype":"ext4","label":"deepin","esp":false,"mounted":false,"replaceable":true}],"esp":"/dev/vdb1","free":[{"id":"free:1563000000","size":200000000000}]},{"path":"/dev/sda","model":"SanDisk Ultra","size":30752000000,"removable":true,"system":false,"partitions":[]}]}
 J
     ;;
 check)

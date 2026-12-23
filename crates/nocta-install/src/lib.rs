@@ -7,8 +7,17 @@
 //! Tastatur, Benutzer (der Entwicklungsbenutzer `nocta` des Images wird entfernt), automatische
 //! Anmeldung. Zum Schluss systemd-boot mit Kernel und initrd auf der ESP (wie image/build.sh).
 //!
+//! Neben Windows (Dual Boot, D-034): Mit `"partition"` im Plan wird nur diese eine Partition
+//! ersetzt. Sie wird in eine Boot-Partition (XBOOTLDR, 1 GiB, FAT32 – Kernel und Starteinträge)
+//! und das Btrfs-Root geteilt; alle anderen Partitionen bleiben unberührt. Auf die vorhandene ESP
+//! kommt nur systemd-boot (EFI/systemd/) samt loader.conf und ein Eintrag im UEFI-Startmenü;
+//! systemd-boot findet Windows (EFI/Microsoft/Boot/bootmgfw.efi) dort selbst. So reicht auch die
+//! übliche 100-MiB-ESP von Windows.
+//!
 //! Sicherheit: Die Platte, auf der das laufende System liegt, wird verweigert; ebenso Platten
-//! unter 16 GiB. Mit `NOCTA_INSTALL_DRYRUN=1` werden alle Befehle nur protokolliert (Tests).
+//! unter 16 GiB. Im Partitionsmodus werden ESP, Windows-Partitionen (NTFS, BitLocker, MSR,
+//! Wiederherstellung), eingehängte und zu kleine Partitionen verweigert.
+//! Mit `NOCTA_INSTALL_DRYRUN=1` werden alle Befehle nur protokolliert (Tests).
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -16,6 +25,19 @@ use std::process::{Command, Stdio};
 
 pub const MIN_SIZE: u64 = 16 * 1024 * 1024 * 1024;
 const ESP_MB: u64 = 512;
+/// Partitionsmodus: Größe der Boot-Partition (XBOOTLDR) in 512-Byte-Sektoren (1 GiB)
+const XBOOT_SECTORS: u64 = 2 * 1024 * 1024;
+pub const TYPE_ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+const TYPE_XBOOTLDR: &str = "BC13C2FF-59E6-4262-A352-B275FD95F72C";
+const TYPE_ROOT_X86_64: &str = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709";
+/// Partitionsarten, die nie ersetzt werden: ESP, Microsoft reserviert, Windows-Wiederherstellung,
+/// XBOOTLDR (eines anderen Systems)
+const PROTECTED_TYPES: &[&str] =
+    &[TYPE_ESP, "e3c9e316-0b5c-4db8-817d-f92df00215ae", "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "bc13c2ff-59e6-4262-a352-b275fd95f72c"];
+/// Dateisysteme, die nie ersetzt werden (Windows-Daten)
+const PROTECTED_FS: &[&str] = &["ntfs", "BitLocker", "exfat", "vfat", "refs"];
+/// Einhängepunkt der vorhandenen ESP im Partitionsmodus
+pub const ESP_MNT: &str = "/run/nocta-install/esp";
 /// Einhängepunkte während der Installation
 pub const TOP: &str = "/run/nocta-install/top";
 pub const TARGET: &str = "/run/nocta-install/target";
@@ -28,6 +50,18 @@ pub struct Part {
     pub size: u64,
     pub fstype: Option<String>,
     pub label: Option<String>,
+    /// GPT-Partitionsart (Kleinbuchstaben)
+    pub parttype: Option<String>,
+    /// Partitionsnummer und Beginn in 512-Byte-Sektoren
+    pub partn: u32,
+    pub start: u64,
+    pub mounted: bool,
+}
+
+impl Part {
+    fn is_esp(&self) -> bool {
+        self.parttype.as_deref() == Some(TYPE_ESP)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +72,16 @@ pub struct Disk {
     pub removable: bool,
     /// Trägt das laufende System (oder das Startmedium) – wird nie angefasst
     pub system: bool,
+    /// Art der Partitionstabelle („gpt“, „dos“)
+    pub pttype: Option<String>,
     pub partitions: Vec<Part>,
+}
+
+/// Freier, nicht zugeordneter Bereich einer Platte (512-Byte-Sektoren, auf 1 MiB ausgerichtet)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Free {
+    pub start: u64,
+    pub sectors: u64,
 }
 
 impl Disk {
@@ -46,9 +89,84 @@ impl Disk {
         json!({
             "path": self.path, "model": self.model, "size": self.size, "removable": self.removable,
             "system": self.system,
-            "partitions": self.partitions.iter().map(|p| json!({"path": p.path, "size": p.size, "fstype": p.fstype, "label": p.label})).collect::<Vec<_>>(),
+            "partitions": self.partitions.iter().map(|p| json!({
+                "path": p.path, "size": p.size, "fstype": p.fstype, "label": p.label, "esp": p.is_esp(), "mounted": p.mounted,
+                "replaceable": replace_refusal(self, p).is_none(),
+            })).collect::<Vec<_>>(),
+            "esp": self.esp().map(|e| e.path.clone()),
+            // Freier Platz, in den Nocta neben Windows passt (Auswahl als "free:START")
+            "free": self.free().iter().filter(|f| self.dual_refusal().is_none() && f.sectors * 512 >= MIN_SIZE + XBOOT_SECTORS * 512)
+                .map(|f| json!({"id": format!("free:{}", f.start), "size": f.sectors * 512})).collect::<Vec<_>>(),
         })
     }
+}
+
+impl Disk {
+    /// Erste EFI-Systempartition der Platte
+    pub fn esp(&self) -> Option<&Part> {
+        self.partitions.iter().find(|p| p.is_esp())
+    }
+
+    /// Warum auf dieser Platte kein Dual Boot geht (None = geht)
+    pub fn dual_refusal(&self) -> Option<String> {
+        if self.system {
+            return Some(format!("{} trägt das laufende System", self.path));
+        }
+        if self.pttype.as_deref() != Some("gpt") {
+            return Some(format!("{} hat keine GPT-Partitionstabelle (Windows im UEFI-Modus nutzt GPT)", self.path));
+        }
+        if self.esp().is_none() {
+            return Some(format!("{} hat keine EFI-Systempartition (Dual Boot braucht die vorhandene)", self.path));
+        }
+        if self.partitions.iter().any(|p| p.partn == 0 || p.start == 0) {
+            return Some(format!("Lage der Partitionen auf {} unbekannt (lsblk ohne PARTN/START)", self.path));
+        }
+        None
+    }
+
+    /// Nicht zugeordnete Bereiche (GPT: ab Sektor 2048 bis vor die Sicherungskopie am Ende)
+    pub fn free(&self) -> Vec<Free> {
+        const ALIGN: u64 = 2048;
+        let last = (self.size / 512).saturating_sub(34);
+        let mut used: Vec<(u64, u64)> = self.partitions.iter().map(|p| (p.start, p.start + p.size / 512)).collect();
+        used.sort();
+        let mut out = Vec::new();
+        let mut pos = ALIGN;
+        for (a, b) in used.into_iter().chain(std::iter::once((last, last))) {
+            let start = pos.div_ceil(ALIGN) * ALIGN;
+            if a > start {
+                let sectors = (a - start) / ALIGN * ALIGN;
+                if sectors >= ALIGN {
+                    out.push(Free { start, sectors });
+                }
+            }
+            pos = pos.max(b);
+        }
+        out
+    }
+}
+
+/// Warum diese Partition nicht ersetzt werden darf (None = darf)
+pub fn replace_refusal(disk: &Disk, p: &Part) -> Option<String> {
+    if disk.system {
+        return Some(format!("{} liegt auf der Platte des laufenden Systems", p.path));
+    }
+    if let Some(why) = disk.dual_refusal() {
+        return Some(why);
+    }
+    if p.parttype.as_deref().is_some_and(|t| PROTECTED_TYPES.contains(&t)) {
+        return Some(format!("{} ist eine System-Partition (EFI, Microsoft reserviert, Wiederherstellung oder Boot)", p.path));
+    }
+    if let Some(fs) = p.fstype.as_deref().filter(|f| PROTECTED_FS.iter().any(|x| x.eq_ignore_ascii_case(f))) {
+        return Some(format!("{} enthält {fs} (vermutlich Windows-Daten) und wird nicht angefasst", p.path));
+    }
+    if p.mounted {
+        return Some(format!("{} ist gerade eingehängt", p.path));
+    }
+    if p.size < MIN_SIZE + XBOOT_SECTORS * 512 {
+        return Some(format!("{} ist zu klein ({} GiB, mindestens 17 GiB)", p.path, p.size >> 30));
+    }
+    None
 }
 
 fn mounts_system(v: &Value) -> bool {
@@ -66,7 +184,7 @@ pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
     let mut out = Vec::new();
     for d in devs {
         let name = d["name"].as_str().unwrap_or("");
-        let size = d["size"].as_u64().unwrap_or(0);
+        let size = num(&d["size"]);
         if d["type"] != "disk" || size == 0 || name.starts_with("zram") || name.starts_with("loop") {
             continue;
         }
@@ -77,9 +195,13 @@ pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
                     .filter(|p| p["type"] == "part")
                     .map(|p| Part {
                         path: p["path"].as_str().unwrap_or("").to_string(),
-                        size: p["size"].as_u64().unwrap_or(0),
+                        size: num(&p["size"]),
                         fstype: p["fstype"].as_str().map(str::to_string),
                         label: p["label"].as_str().map(str::to_string),
+                        parttype: p["parttype"].as_str().map(str::to_ascii_lowercase),
+                        partn: num(&p["partn"]) as u32,
+                        start: num(&p["start"]),
+                        mounted: p["mountpoints"].as_array().is_some_and(|m| m.iter().any(|x| x.is_string())),
                     })
                     .collect()
             })
@@ -90,10 +212,16 @@ pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
             size,
             removable: d["rm"].as_bool().unwrap_or(false),
             system: mounts_system(d),
+            pttype: d["pttype"].as_str().map(str::to_string),
             partitions,
         });
     }
     Ok(out)
+}
+
+/// lsblk liefert Zahlen je nach Version als Zahl oder Zeichenkette
+fn num(v: &Value) -> u64 {
+    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0)
 }
 
 pub fn disks() -> Result<Vec<Disk>, String> {
@@ -102,7 +230,7 @@ pub fn disks() -> Result<Vec<Disk>, String> {
         return parse_lsblk(&std::fs::read_to_string(f).map_err(|e| e.to_string())?);
     }
     let o = Command::new("lsblk")
-        .args(["-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,RM,TYPE,FSTYPE,LABEL,MOUNTPOINTS"])
+        .args(["-J", "-b", "-o", "NAME,PATH,MODEL,SIZE,RM,TYPE,FSTYPE,LABEL,MOUNTPOINTS,PARTTYPE,PARTN,START,PTTYPE"])
         .output()
         .map_err(|e| format!("lsblk: {e}"))?;
     if !o.status.success() {
@@ -123,8 +251,27 @@ pub fn part_path(disk: &str, n: u32) -> String {
 // ---- Plan ----------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
+pub struct Dual {
+    /// Vorhandene Partition ersetzen (sonst: freien Platz nutzen, zwei neue Partitionen)
+    pub reuse: bool,
+    /// Nummer der Boot-Partition (vorhandene oder neue)
+    pub partn: u32,
+    /// Beginn und Größe in 512-Byte-Sektoren
+    pub start: u64,
+    pub sectors: u64,
+    pub esp: String,
+    pub esp_partn: u32,
+    /// Freie Nummer für die neue Root-Partition
+    pub root_partn: u32,
+}
+
+#[derive(Debug, Clone)]
 pub struct Plan {
     pub disk: String,
+    /// Dual Boot: nur diese Partition ersetzen (None = ganze Platte)
+    pub partition: Option<String>,
+    /// Daten zur Partition, von parse_plan aus der Plattenliste ergänzt
+    pub dual: Option<Dual>,
     pub hostname: String,
     pub user: String,
     pub fullname: String,
@@ -184,6 +331,8 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
     let u = &v["user"];
     let plan = Plan {
         disk: field(&v, "disk")?,
+        partition: v["partition"].as_str().filter(|p| !p.is_empty()).map(str::to_string),
+        dual: None,
         hostname: field(&v, "hostname")?,
         user: field(u, "name")?,
         fullname: u["fullname"].as_str().unwrap_or("").to_string(),
@@ -194,6 +343,7 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
         keyboard: field(&v, "keyboard")?,
         serial_console: v["serial_console"].as_bool().unwrap_or(false),
     };
+    let mut plan = plan;
     let disk = disks.iter().find(|d| d.path == plan.disk).ok_or_else(|| format!("Platte {} gibt es nicht", plan.disk))?;
     if disk.system {
         return Err(format!("{} trägt das laufende System und wird nicht überschrieben", disk.path));
@@ -226,7 +376,65 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
         return Err(format!("Tastaturbelegung „{}“ ungültig (z. B. de)", plan.keyboard));
     }
     let mut warnings = Vec::new();
-    if !disk.partitions.is_empty() {
+    if let Some(pp) = plan.partition.clone() {
+        let esp = disk.esp();
+        // sfdisk -N mit einer noch unbelegten Nummer nimmt die kleinste freie Nummer (geprüft mit
+        // sfdisk 2.41); deshalb planen wir genau diese und kontrollieren sie nach dem Anlegen
+        let used: Vec<u32> = disk.partitions.iter().map(|p| p.partn).collect();
+        let unused = |skip: u32| (1..).find(|n| !used.contains(n) && *n != skip).unwrap_or(1);
+        let label = |o: &Part| format!("{} ({})", o.path, o.label.clone().or_else(|| o.fstype.clone()).unwrap_or_default());
+        let keep: Vec<String>;
+        if let Some(start) = pp.strip_prefix("free:") {
+            // Freier Platz: nichts wird gelöscht, zwei neue Partitionen
+            if let Some(why) = disk.dual_refusal() {
+                return Err(why);
+            }
+            let start: u64 = start.parse().map_err(|_| format!("Ungültige Angabe {pp}"))?;
+            let f = disk
+                .free()
+                .into_iter()
+                .find(|f| f.start == start)
+                .ok_or_else(|| format!("Auf {} ist ab Sektor {start} kein freier Platz", disk.path))?;
+            if f.sectors * 512 < MIN_SIZE + XBOOT_SECTORS * 512 {
+                return Err(format!("Der freie Platz ist zu klein ({} GiB, mindestens 17 GiB)", (f.sectors * 512) >> 30));
+            }
+            let esp = esp.ok_or("keine EFI-Systempartition")?;
+            let boot_n = unused(0);
+            plan.dual = Some(Dual {
+                reuse: false,
+                partn: boot_n,
+                start: f.start,
+                sectors: f.sectors,
+                esp: esp.path.clone(),
+                esp_partn: esp.partn,
+                root_partn: unused(boot_n),
+            });
+            warnings.push(format!("Nocta kommt in den freien Platz ({} GB), es wird nichts gelöscht", f.sectors * 512 / 1_000_000_000));
+            keep = disk.partitions.iter().map(label).collect();
+        } else {
+            let p =
+                disk.partitions.iter().find(|p| p.path == pp).ok_or_else(|| format!("Partition {pp} gibt es auf {} nicht", disk.path))?;
+            if let Some(why) = replace_refusal(disk, p) {
+                return Err(why);
+            }
+            let esp = esp.ok_or("keine EFI-Systempartition")?;
+            plan.dual = Some(Dual {
+                reuse: true,
+                partn: p.partn,
+                start: p.start,
+                sectors: p.size / 512,
+                esp: esp.path.clone(),
+                esp_partn: esp.partn,
+                root_partn: unused(0),
+            });
+            let what = p.label.clone().or_else(|| p.fstype.clone()).unwrap_or_else(|| "ohne Dateisystem".into());
+            warnings.push(format!("Alle Daten auf {} ({what}, {} GB) werden gelöscht", p.path, p.size / 1_000_000_000));
+            keep = disk.partitions.iter().filter(|o| o.path != p.path).map(label).collect();
+        }
+        if !keep.is_empty() {
+            warnings.push(format!("Unverändert bleiben: {}", keep.join(", ")));
+        }
+    } else if !disk.partitions.is_empty() {
         warnings.push(format!("Alle Daten auf {} ({} Partitionen) werden gelöscht", disk.path, disk.partitions.len()));
     }
     if disk.removable {
@@ -241,17 +449,22 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
 pub struct Runner {
     pub dry: bool,
     pub log: Vec<String>,
+    /// Eingaben an sfdisk (für Tests; Passwörter landen hier nie)
+    pub tables: Vec<String>,
 }
 
 impl Runner {
     pub fn new(dry: bool) -> Self {
-        Runner { dry, log: Vec::new() }
+        Runner { dry, log: Vec::new(), tables: Vec::new() }
     }
 
     /// Befehl ausführen; stdin optional. Liefert stdout.
     pub fn run(&mut self, cmd: &str, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
         // Passwörter nie protokollieren
         self.log.push(format!("{cmd} {}{}", args.join(" "), if stdin.is_some() { " < (Eingabe)" } else { "" }));
+        if cmd == "sfdisk" {
+            self.tables.extend(stdin.map(str::to_string));
+        }
         if self.dry {
             return Ok(String::new());
         }
@@ -349,20 +562,25 @@ pub fn loader_entry(root_uuid: &str, serial: bool) -> String {
 }
 
 pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
-    let esp = part_path(&plan.disk, 1);
-    let root = part_path(&plan.disk, 2);
-
-    progress("partition", 2, &format!("Partitioniere {}", plan.disk));
-    r.run("wipefs", &["-a", &plan.disk], None)?;
-    let table = format!(
-        "label: gpt\nstart=2048, size={}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"ESP\"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=\"nocta-root\"\n",
-        ESP_MB * 2048
-    );
-    r.run("sfdisk", &["-q", "--wipe", "always", &plan.disk], Some(&table))?;
-    r.run("udevadm", &["settle"], None)?;
-
-    progress("format", 6, "Lege Dateisysteme an");
-    r.run("mkfs.fat", &["-F", "32", "-n", "NOCTA-ESP", &esp], None)?;
+    // ESP: im Partitionsmodus die neue Boot-Partition (XBOOTLDR) – unter /boot/efi eingehängt,
+    // damit esp-sync und Kernel-Updates unverändert funktionieren
+    let (esp, root) = match &plan.dual {
+        None => {
+            progress("partition", 2, &format!("Partitioniere {}", plan.disk));
+            r.run("wipefs", &["-a", &plan.disk], None)?;
+            let table = format!(
+                "label: gpt\nstart=2048, size={}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"ESP\"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=\"nocta-root\"\n",
+                ESP_MB * 2048
+            );
+            r.run("sfdisk", &["-q", "--wipe", "always", &plan.disk], Some(&table))?;
+            r.run("udevadm", &["settle"], None)?;
+            progress("format", 6, "Lege Dateisysteme an");
+            let esp = part_path(&plan.disk, 1);
+            r.run("mkfs.fat", &["-F", "32", "-n", "NOCTA-ESP", &esp], None)?;
+            (esp, part_path(&plan.disk, 2))
+        }
+        Some(d) => split_partition(plan, d, r)?,
+    };
     r.run("mkfs.btrfs", &["-f", "-q", "-L", "nocta-root", &root], None)?;
     r.run("mkdir", &["-p", TOP, TARGET], None)?;
     r.run("mount", &["-t", "btrfs", &root, TOP], None)?;
@@ -446,12 +664,18 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     let kver =
         if r.dry { "VERSION".to_string() } else { latest_kernel(&format!("{TARGET}/boot")).ok_or("Kein Kernel in /boot gefunden")? };
     let efi = format!("{TARGET}/boot/efi");
-    r.run("mkdir", &["-p", &format!("{efi}/EFI/BOOT"), &format!("{efi}/loader/entries"), &format!("{efi}/nocta")], None)?;
-    r.run("cp", &[&format!("{TARGET}/usr/lib/systemd/boot/efi/systemd-bootx64.efi"), &format!("{efi}/EFI/BOOT/BOOTX64.EFI")], None)?;
+    r.run("mkdir", &["-p", &format!("{efi}/loader/entries"), &format!("{efi}/nocta")], None)?;
+    if plan.dual.is_none() {
+        r.run("mkdir", &["-p", &format!("{efi}/EFI/BOOT")], None)?;
+        r.run("cp", &[&format!("{TARGET}/usr/lib/systemd/boot/efi/systemd-bootx64.efi"), &format!("{efi}/EFI/BOOT/BOOTX64.EFI")], None)?;
+    }
     r.run("cp", &[&format!("{TARGET}/boot/vmlinuz-{kver}"), &format!("{efi}/nocta/vmlinuz")], None)?;
     r.run("cp", &[&format!("{TARGET}/boot/initrd.img-{kver}"), &format!("{efi}/nocta/initrd.img")], None)?;
     r.write(&format!("{efi}/loader/loader.conf"), "default nocta.conf\ntimeout 2\nconsole-mode keep\n")?;
     r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid, plan.serial_console))?;
+    if let Some(d) = &plan.dual {
+        install_on_shared_esp(d, plan, r)?;
+    }
 
     progress("bootloader", 97, "Hänge die Platte aus");
     r.run("sync", &[], None)?;
@@ -461,6 +685,107 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         r.run("umount", &["-R", "-l", TARGET], None)?;
     }
     progress("done", 100, "Installation abgeschlossen");
+    Ok(())
+}
+
+/// Dual Boot: die gewählte Partition (nur sie) in Boot-Partition + Root teilen.
+/// Liefert (Boot-Partition, Root-Partition).
+fn split_partition(plan: &Plan, d: &Dual, r: &mut Runner) -> Result<(String, String), String> {
+    let old = part_path(&plan.disk, d.partn);
+    if d.reuse {
+        progress("partition", 2, &format!("Ersetze {old} (andere Partitionen bleiben unverändert)"));
+        // Nur die Signaturen dieser einen Partition löschen – nie die Partitionstabelle der Platte
+        r.run("wipefs", &["-a", &old], None)?;
+    } else {
+        progress("partition", 2, "Lege Partitionen im freien Platz an (vorhandene bleiben unverändert)");
+    }
+    let boot = format!("start={}, size={XBOOT_SECTORS}, type={TYPE_XBOOTLDR}, name=\"nocta-boot\"\n", d.start);
+    r.run("sfdisk", &["-q", "--no-reread", "-N", &d.partn.to_string(), &plan.disk], Some(&boot))?;
+    let root =
+        format!("start={}, size={}, type={TYPE_ROOT_X86_64}, name=\"nocta-root\"\n", d.start + XBOOT_SECTORS, d.sectors - XBOOT_SECTORS);
+    r.run("sfdisk", &["-q", "--no-reread", "-N", &d.root_partn.to_string(), &plan.disk], Some(&root))?;
+    // Lage nachprüfen, bevor irgendetwas formatiert wird: unter jeder Nummer muss genau die
+    // geplante Partition stehen (sonst träfe mkfs womöglich eine fremde Partition)
+    if !r.dry {
+        let dump = r.run("sfdisk", &["-d", &plan.disk], None)?;
+        for (n, st) in [(d.partn, d.start), (d.root_partn, d.start + XBOOT_SECTORS)] {
+            let found = dump_start(&dump, &part_path(&plan.disk, n));
+            if found != Some(st) {
+                return Err(format!(
+                    "Partition {n} liegt nach dem Anlegen nicht wie geplant bei Sektor {st} ({found:?}); abgebrochen, nichts formatiert"
+                ));
+            }
+        }
+    }
+    // Kernel über die geänderte und die neue Partition informieren (BLKPG, auch wenn andere
+    // Partitionen der Platte eingehängt sind)
+    // (partx -u ändert vorhandene, -a meldet neue an; beide melden Fehler für die jeweils andere Art)
+    let _ = r.run("partx", &["-u", &plan.disk], None);
+    let _ = r.run("partx", &["-a", &plan.disk], None);
+    r.run("udevadm", &["settle"], None)?;
+    let boot = part_path(&plan.disk, d.partn);
+    let root = part_path(&plan.disk, d.root_partn);
+    if !r.dry {
+        // Der Kernel muss die neue Lage kennen (Start und Größe aus /sys), sonst träfe mkfs die alte
+        let root_sectors = d.sectors - XBOOT_SECTORS;
+        for (dev, st, n) in [(&boot, d.start, XBOOT_SECTORS), (&root, d.start + XBOOT_SECTORS, root_sectors)] {
+            let name = dev.rsplit('/').next().unwrap_or("");
+            let read =
+                |f: &str| std::fs::read_to_string(format!("/sys/class/block/{name}/{f}")).ok().and_then(|v| v.trim().parse::<u64>().ok());
+            if read("start") != Some(st) || read("size") != Some(n) {
+                return Err(format!("Der Kernel kennt die neue Lage von {dev} noch nicht; bitte neu starten und die Installation wiederholen (nichts formatiert)"));
+            }
+        }
+    }
+    progress("format", 6, "Lege Dateisysteme an");
+    r.run("mkfs.fat", &["-F", "32", "-n", "NOCTA-BOOT", &boot], None)?;
+    Ok((boot, root))
+}
+
+/// Startsektor einer Partition aus `sfdisk -d`
+fn dump_start(dump: &str, dev: &str) -> Option<u64> {
+    dump.lines().find_map(|l| {
+        let (name, rest) = l.split_once(':')?;
+        if name.trim() != dev {
+            return None;
+        }
+        rest.split(',').find_map(|f| f.trim().strip_prefix("start=")).and_then(|v| v.trim().parse().ok())
+    })
+}
+
+/// Dual Boot: systemd-boot auf die vorhandene ESP legen, ohne dort etwas anderes zu ändern
+fn install_on_shared_esp(d: &Dual, plan: &Plan, r: &mut Runner) -> Result<(), String> {
+    r.run("mkdir", &["-p", ESP_MNT], None)?;
+    r.run("mount", &["-t", "vfat", &d.esp, ESP_MNT], None)?;
+    let res = (|| {
+        r.run("mkdir", &["-p", &format!("{ESP_MNT}/EFI/systemd"), &format!("{ESP_MNT}/loader")], None)?;
+        let sdboot = format!("{TARGET}/usr/lib/systemd/boot/efi/systemd-bootx64.efi");
+        r.run("cp", &[&sdboot, &format!("{ESP_MNT}/EFI/systemd/systemd-bootx64.efi")], None)?;
+        // Rückfallpfad nur anlegen, wenn er fehlt – einen vorhandenen (Windows, anderes System)
+        // überschreiben wir nicht
+        let fallback = format!("{ESP_MNT}/EFI/BOOT/BOOTX64.EFI");
+        if !r.dry && !std::path::Path::new(&fallback).exists() {
+            r.run("mkdir", &["-p", &format!("{ESP_MNT}/EFI/BOOT")], None)?;
+            r.run("cp", &[&sdboot, &fallback], None)?;
+        }
+        // systemd-boot liest loader.conf nur von der ESP; Einträge findet es auch auf XBOOTLDR,
+        // Windows (EFI/Microsoft/Boot/bootmgfw.efi) erkennt es selbst
+        r.write(&format!("{ESP_MNT}/loader/loader.conf"), "default nocta.conf\ntimeout 5\nconsole-mode keep\n")?;
+        r.run("sync", &[], None)?;
+        Ok::<(), String>(())
+    })();
+    let _ = r.run("umount", &[ESP_MNT], None);
+    res?;
+    // Eintrag im UEFI-Startmenü (NVRAM); fehlt efivarfs (z. B. BIOS-Start), bleibt der Rückfallpfad
+    let have_efivars = r.dry || std::path::Path::new("/sys/firmware/efi/efivars").exists();
+    if have_efivars {
+        let loader = "\\EFI\\systemd\\systemd-bootx64.efi";
+        r.run(
+            "efibootmgr",
+            &["-q", "--create", "--disk", &plan.disk, "--part", &d.esp_partn.to_string(), "--label", "Nocta", "--loader", loader],
+            None,
+        )?;
+    }
     Ok(())
 }
 
@@ -492,6 +817,7 @@ fn latest_kernel(boot: &str) -> Option<String> {
 
 /// Nach einem Fehler alles aushängen, damit die Platte nicht belegt bleibt
 pub fn cleanup(r: &mut Runner) {
+    let _ = r.run("umount", &[ESP_MNT], None);
     let _ = r.run("umount", &["-R", TARGET], None);
     let _ = r.run("umount", &[TOP], None);
 }
@@ -577,6 +903,113 @@ mod tests {
         assert!(loader_entry("R", false).contains("root=UUID=R rootfstype=btrfs rw quiet\n"));
         assert!(loader_entry("R", true).contains("console=ttyS0"));
         assert_eq!(strip_initial_session("[terminal]\nvt = 1\n[initial_session]\nuser = \"x\"\n"), "[terminal]\nvt = 1\n");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Platte wie bei Windows + deepin: kleine ESP, MSR, Windows, Wiederherstellung, deepin
+    const DUAL: &str = r#"{"blockdevices":[
+      {"name":"sda","path":"/dev/sda","model":"Live","size":8589934592,"rm":true,"type":"disk","fstype":null,"label":null,"mountpoints":[null],"partn":null,"start":null,
+       "children":[{"name":"sda1","path":"/dev/sda1","size":8589934592,"rm":true,"type":"part","fstype":"iso9660","label":"NOCTA_ISO","mountpoints":["/run/nocta-iso"],"parttype":null,"partn":1,"start":0}]},
+      {"name":"nvme0n1","path":"/dev/nvme0n1","model":"Samsung SSD","size":1000204886016,"rm":false,"type":"disk","pttype":"gpt","fstype":null,"label":null,"mountpoints":[null],
+       "children":[
+        {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","size":104857600,"type":"part","fstype":"vfat","label":"SYSTEM","mountpoints":[null],"parttype":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","partn":1,"start":2048},
+        {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","size":16777216,"type":"part","fstype":null,"label":null,"mountpoints":[null],"parttype":"e3c9e316-0b5c-4db8-817d-f92df00215ae","partn":2,"start":206848},
+        {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","size":700000000000,"type":"part","fstype":"ntfs","label":"Windows","mountpoints":[null],"parttype":"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7","partn":3,"start":239616},
+        {"name":"nvme0n1p4","path":"/dev/nvme0n1p4","size":681574400,"type":"part","fstype":"ntfs","label":null,"mountpoints":[null],"parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac","partn":4,"start":1367427072},
+        {"name":"nvme0n1p5","path":"/dev/nvme0n1p5","size":"298000000000","type":"part","fstype":"ext4","label":"Roota","mountpoints":[null],"parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","partn":"5","start":"1368758272"}]}
+    ]}"#;
+
+    #[test]
+    fn dual_boot_partition() {
+        let d = parse_lsblk(DUAL).unwrap();
+        let root = tzroot();
+        let nv = &d[1];
+        assert_eq!(nv.esp().unwrap().path, "/dev/nvme0n1p1");
+        // Geschützt: ESP, MSR, Windows (NTFS), Wiederherstellung
+        for n in 1..=4 {
+            assert!(replace_refusal(nv, &nv.partitions[n - 1]).is_some(), "Partition {n} muss geschützt sein");
+        }
+        assert!(replace_refusal(nv, &nv.partitions[4]).is_none());
+        let with = |part: &str| plan("/dev/nvme0n1").replacen("\"hostname\"", &format!("\"partition\":\"{part}\",\"hostname\""), 1);
+        for bad in ["/dev/nvme0n1p1", "/dev/nvme0n1p3", "/dev/nvme0n1p4", "/dev/sda1"] {
+            assert!(parse_plan(&with(bad), &d, &root).is_err(), "{bad} darf nicht ersetzt werden");
+        }
+        let (p, w) = parse_plan(&with("/dev/nvme0n1p5"), &d, &root).unwrap();
+        assert!(w[0].contains("/dev/nvme0n1p5 (Roota"));
+        assert!(w[1].contains("Unverändert bleiben") && w[1].contains("/dev/nvme0n1p3 (Windows)"));
+        let mut r = Runner::new(true);
+        run(&p, &mut r).unwrap();
+        let log = r.log.join("\n");
+        // Platte selbst nie löschen, ESP nie formatieren
+        assert!(!log.contains("wipefs -a /dev/nvme0n1\n") && !log.contains("--wipe"));
+        assert!(log.contains("wipefs -a /dev/nvme0n1p5"));
+        assert!(!log.contains("mkfs.fat -F 32 -n NOCTA-ESP"));
+        assert!(!log.lines().any(|l| l.starts_with("mkfs") && l.contains("nvme0n1p1")));
+        assert!(log.contains("mkfs.fat -F 32 -n NOCTA-BOOT /dev/nvme0n1p5"));
+        assert!(log.contains("mkfs.btrfs -f -q -L nocta-root /dev/nvme0n1p6"));
+        assert!(log.contains("sfdisk -q --no-reread -N 5 /dev/nvme0n1"));
+        assert!(log.contains("sfdisk -q --no-reread -N 6 /dev/nvme0n1"));
+        assert!(r.tables[0].starts_with("start=1368758272, size=2097152, type=BC13C2FF"));
+        assert!(r.tables[1].starts_with(&format!(
+            "start={}, size={}, type=4F68BCE3",
+            1368758272u64 + 2097152,
+            298000000000u64 / 512 - 2097152
+        )));
+        // Auf die geteilte ESP kommt nur systemd-boot + loader.conf, dazu der NVRAM-Eintrag
+        assert!(log.contains("mount -t vfat /dev/nvme0n1p1 /run/nocta-install/esp"));
+        assert!(log.contains("/run/nocta-install/esp/EFI/systemd/systemd-bootx64.efi"));
+        assert!(!log.contains("/run/nocta-install/esp/EFI/BOOT/BOOTX64.EFI"), "Rückfallpfad nie blind überschreiben");
+        assert!(log.contains("efibootmgr -q --create --disk /dev/nvme0n1 --part 1 --label Nocta"));
+        assert!(!log.contains("target/boot/efi/EFI/BOOT"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Laptop: Windows plus nicht zugeordneter Platz (512 GB, davon rund 250 GB frei)
+    const LAPTOP: &str = r#"{"blockdevices":[
+      {"name":"nvme0n1","path":"/dev/nvme0n1","model":"WD SN740","size":512110190592,"rm":false,"type":"disk","pttype":"gpt","fstype":null,"label":null,"mountpoints":[null],
+       "children":[
+        {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","size":272629760,"type":"part","fstype":"vfat","label":null,"mountpoints":[null],"parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partn":1,"start":2048},
+        {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","size":16777216,"type":"part","fstype":null,"label":null,"mountpoints":[null],"parttype":"e3c9e316-0b5c-4db8-817d-f92df00215ae","partn":2,"start":534528},
+        {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","size":250000000000,"type":"part","fstype":"BitLocker","label":null,"mountpoints":[null],"parttype":"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7","partn":3,"start":567296},
+        {"name":"nvme0n1p4","path":"/dev/nvme0n1p4","size":1048576000,"type":"part","fstype":"ntfs","label":null,"mountpoints":[null],"parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac","partn":4,"start":988848128}]}
+    ]}"#;
+
+    #[test]
+    fn dual_boot_free_space() {
+        let d = parse_lsblk(LAPTOP).unwrap();
+        let root = tzroot();
+        let nv = &d[0];
+        let free = nv.free();
+        // Lücke zwischen Windows (endet bei 567296 + 488281250) und der Wiederherstellung, Rest am Ende
+        let gap_start = (567296u64 + 250000000000 / 512).div_ceil(2048) * 2048;
+        assert_eq!(free[0], Free { start: gap_start, sectors: (988848128 - gap_start) / 2048 * 2048 });
+        let j = nv.to_json();
+        assert_eq!(j["free"].as_array().unwrap().len(), 1, "nur Lücken ab 17 GiB werden angeboten");
+        assert!(j["partitions"].as_array().unwrap().iter().all(|p| p["replaceable"] == false), "BitLocker, ESP & Co. gesperrt");
+        let with = |part: &str| plan("/dev/nvme0n1").replacen("\"hostname\"", &format!("\"partition\":\"{part}\",\"hostname\""), 1);
+        assert!(parse_plan(&with("free:12345"), &d, &root).is_err());
+        assert!(parse_plan(&with("/dev/nvme0n1p3"), &d, &root).unwrap_err().contains("BitLocker"));
+        let (p, w) = parse_plan(&with(&format!("free:{gap_start}")), &d, &root).unwrap();
+        assert!(w[0].contains("es wird nichts gelöscht"));
+        let mut r = Runner::new(true);
+        run(&p, &mut r).unwrap();
+        let log = r.log.join("\n");
+        assert!(!log.contains("wipefs"), "im freien Platz wird nichts gelöscht");
+        assert!(log.contains("sfdisk -q --no-reread -N 5 /dev/nvme0n1") && log.contains("sfdisk -q --no-reread -N 6 /dev/nvme0n1"));
+        assert!(r.tables[0].starts_with(&format!("start={gap_start}, size=2097152, type=BC13C2FF")));
+        assert!(log.contains("mkfs.fat -F 32 -n NOCTA-BOOT /dev/nvme0n1p5"));
+        assert!(log.contains("mkfs.btrfs -f -q -L nocta-root /dev/nvme0n1p6"));
+        let dump = "/dev/nvme0n1p4 : start=     2336768, size=     2097152, type=BC13\n/dev/nvme0n1p6 : start=4433920, size=1";
+        assert_eq!(dump_start(dump, "/dev/nvme0n1p4"), Some(2336768));
+        assert_eq!(dump_start(dump, "/dev/nvme0n1p6"), Some(4433920));
+        assert_eq!(dump_start(dump, "/dev/nvme0n1p5"), None);
+        // Lücke in der Nummerierung: neue Partitionen bekommen die kleinsten freien Nummern
+        let gaps = parse_lsblk(&LAPTOP.replace("\"partn\":2", "\"partn\":7")).unwrap();
+        let (p, _) = parse_plan(&with(&format!("free:{gap_start}")), &gaps, &root).unwrap();
+        assert_eq!((p.dual.as_ref().unwrap().partn, p.dual.as_ref().unwrap().root_partn), (2, 5));
+        // Ohne GPT kein Dual Boot
+        let mbr = parse_lsblk(&LAPTOP.replace("\"gpt\"", "\"dos\"")).unwrap();
+        assert!(parse_plan(&with(&format!("free:{gap_start}")), &mbr, &root).unwrap_err().contains("GPT"));
         let _ = std::fs::remove_dir_all(root);
     }
 }

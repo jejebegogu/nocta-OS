@@ -3,6 +3,7 @@
 systemd
 systemd-sysv
 systemd-boot-efi
+efibootmgr
 dbus
 dbus-user-session
 udev

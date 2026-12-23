@@ -23,6 +23,8 @@ Window {
     readonly property var keyboards: installer.keyboards()
     property string timezone: "Europe/Berlin"
     property string disk: ""
+    // Dual Boot: nur diese Partition ersetzen ("" = ganze Platte)
+    property string partition: ""
     property bool userEdited: false
     property bool hostEdited: false
     property bool confirmed: false
@@ -32,12 +34,26 @@ Window {
     property bool closeBlocked: false
 
     readonly property var selectedDisk: installer.disks.find(d => d.path === win.disk) || null
+    readonly property var selectedPart: selectedDisk && partition !== "" ? (selectedDisk.partitions || []).find(p => p.path === partition) || null : null
+    // Freier, nicht zugeordneter Platz ("free:START")
+    readonly property var selectedFree: selectedDisk && partition !== "" ? (selectedDisk.free || []).find(f => f.id === partition) || null : null
+    // Liegt Windows auf der Platte, ist „ganze Platte“ nur nach ausdrücklicher Wahl möglich
+    readonly property bool hasWindows: !!selectedDisk && (selectedDisk.partitions || []).some(p => p.fstype === "ntfs" || p.fstype === "BitLocker")
+    property bool wholeDisk: false
+    function partName(p) { return (p.label || p.fstype || p.path.replace("/dev/", "")) + (p.label && p.fstype ? " (" + p.fstype + ")" : "") }
+    function partWhy(p) {
+        if (p.esp) return "EFI-Systempartition, bleibt unverändert"
+        if (p.fstype === "ntfs" || p.fstype === "BitLocker") return "Windows, bleibt unverändert"
+        if (p.mounted) return "Gerade eingehängt"
+        if (!p.replaceable) return p.size < 17 * 1073741824 ? "Zu klein (mindestens 17 GiB)" : "Systempartition, bleibt unverändert"
+        return "Wird gelöscht. Nocta kommt hierher, alles andere bleibt."
+    }
     readonly property var reserved: ["root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp",
         "proxy", "www-data", "backup", "list", "irc", "nobody", "messagebus", "polkitd", "_greetd", "admin", "sudo"]
 
     function plan() {
         return {
-            disk: win.disk, hostname: hostF.text, timezone: win.timezone, language: win.language, keyboard: win.keyboard,
+            disk: win.disk, partition: win.partition, hostname: hostF.text, timezone: win.timezone, language: win.language, keyboard: win.keyboard,
             user: { name: userF.text, fullname: nameF.text.trim(), password: pwF.text, autologin: autoSw.checked }
         }
     }
@@ -60,7 +76,7 @@ Window {
     readonly property bool accountOk: userF.text !== "" && userErr === "" && hostF.text !== "" && hostErr === ""
         && pwF.text !== "" && pw2F.text === pwF.text
 
-    readonly property bool canNext: page === 0 || page === 1 || (page === 2 && !!selectedDisk && !selectedDisk.system) || (page === 3 && accountOk)
+    readonly property bool canNext: page === 0 || page === 1 || (page === 2 && !!selectedDisk && !selectedDisk.system && (partition !== "" ? (!!selectedPart && selectedPart.replaceable) || !!selectedFree : (wholeDisk || !hasWindows))) || (page === 3 && accountOk)
 
     function go(p) {
         page = p
@@ -198,7 +214,7 @@ Window {
                 Page {
                     index: 2
                     title: "Wohin soll Nocta?"
-                    subtitle: "Die gewählte Festplatte wird vollständig gelöscht und neu eingeteilt."
+                    subtitle: "Wähle die Festplatte und dann, ob Nocta die ganze Platte oder nur eine Partition bekommt. Neben Windows: eine Partition ersetzen."
                     Column {
                         width: parent.width; spacing: Theme.spacingMd
                         Text {
@@ -214,7 +230,45 @@ Window {
                                 width: parent.width
                                 disk: modelData
                                 selected: win.disk === modelData.path
-                                onPicked: win.disk = modelData.path
+                                onPicked: { if (win.disk !== modelData.path) { win.disk = modelData.path; win.partition = ""; win.wholeDisk = false } }
+                            }
+                        }
+                        // Was ersetzen? Ganze Platte oder eine Partition (Dual Boot)
+                        Text {
+                            visible: !!win.selectedDisk && (win.selectedDisk.partitions || []).length > 0
+                            text: "Wohin genau?"
+                            color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
+                        }
+                        NGroup {
+                            visible: !!win.selectedDisk && (win.selectedDisk.partitions || []).length > 0
+                            width: parent.width
+                            Repeater {
+                                model: win.selectedDisk ? win.selectedDisk.free || [] : []
+                                delegate: PartChoice {
+                                    required property var modelData
+                                    title: "Freier Platz · " + win.size(modelData.size)
+                                    subtitle: "Nichts wird gelöscht. Nocta kommt in den freien Platz, alles andere bleibt."
+                                    selected: win.partition === modelData.id
+                                    onPicked: { win.partition = modelData.id; win.wholeDisk = false }
+                                }
+                            }
+                            Repeater {
+                                model: win.selectedDisk ? win.selectedDisk.partitions || [] : []
+                                delegate: PartChoice {
+                                    required property var modelData
+                                    title: "Nur " + win.partName(modelData) + " · " + win.size(modelData.size) + " (" + modelData.path + ")"
+                                    subtitle: win.partWhy(modelData)
+                                    locked: !modelData.replaceable
+                                    selected: win.partition === modelData.path
+                                    onPicked: { win.partition = modelData.path; win.wholeDisk = false }
+                                }
+                            }
+                            PartChoice {
+                                title: "Die ganze Festplatte"
+                                subtitle: win.hasWindows ? "Löscht auch Windows und alle Daten darauf!" : "Alle Partitionen werden gelöscht."
+                                selected: win.partition === "" && (win.wholeDisk || !win.hasWindows)
+                                divider: false
+                                onPicked: { win.partition = ""; win.wholeDisk = true }
                             }
                         }
                         Btn { kind: "ghost"; text: "Neu einlesen"; onClicked: installer.refreshDisks() }
@@ -271,6 +325,8 @@ Window {
                             Repeater {
                                 model: [
                                     ["Festplatte", win.selectedDisk ? (win.selectedDisk.model || win.disk) + " · " + win.size(win.selectedDisk.size) + " (" + win.disk + ")" : "–"],
+                                    ["Ziel", win.selectedFree ? "Freier Platz (" + win.size(win.selectedFree.size) + "), nichts wird gelöscht"
+                                        : win.selectedPart ? win.partName(win.selectedPart) + " (" + win.partition + "), Rest bleibt" : "Die ganze Festplatte"],
                                     ["Konto", nameF.text.trim() !== "" ? nameF.text.trim() + " (" + userF.text + ")" : userF.text],
                                     ["Anmeldung", autoSw.checked ? "Automatisch" : "Mit Passwort"],
                                     ["Gerätename", hostF.text],
@@ -281,7 +337,7 @@ Window {
                                 delegate: NRow {
                                     required property var modelData
                                     required property int index
-                                    title: modelData[0]; divider: index < 6
+                                    title: modelData[0]; divider: index < 7
                                     Text { text: modelData[1]; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; elide: Text.ElideMiddle; width: Math.min(implicitWidth, 420) }
                                 }
                             }
@@ -305,12 +361,18 @@ Window {
                                 spacing: Theme.spacingLg
                                 Column {
                                     Layout.fillWidth: true; spacing: 2
-                                    Text { text: "Alle Daten auf " + win.disk + " werden gelöscht"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
+                                    Text { text: win.selectedFree ? "Nocta kommt in den freien Platz" : "Alle Daten auf " + (win.partition || win.disk) + " werden gelöscht"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
                                     Text {
                                         width: parent.width; wrapMode: Text.Wrap
                                         readonly property var parts: win.selectedDisk ? win.selectedDisk.partitions || [] : []
-                                        text: parts.length === 0 ? "Die Festplatte enthält keine Partitionen."
-                                            : "Darauf liegt jetzt: " + parts.map(p => (p.label || p.fstype || p.path) + (p.fstype && p.label ? " (" + p.fstype + ")" : "")).join(", ") + ". Das lässt sich nicht rückgängig machen."
+                                        readonly property var others: parts.filter(p => p.path !== win.partition)
+                                        text: win.selectedFree
+                                            ? "Unverändert bleiben: " + (parts.map(p => win.partName(p)).join(", ") || "–") + ". Im Startmenü kannst du danach zwischen Nocta und Windows wählen."
+                                            : win.selectedPart
+                                            ? "Darauf liegt jetzt: " + win.partName(win.selectedPart) + ". Unverändert bleiben: " + (others.map(p => win.partName(p)).join(", ") || "–")
+                                              + ". Im Startmenü kannst du danach zwischen Nocta und Windows wählen. Das Löschen lässt sich nicht rückgängig machen."
+                                            : parts.length === 0 ? "Die Festplatte enthält keine Partitionen."
+                                            : "Darauf liegt jetzt: " + parts.map(p => win.partName(p)).join(", ") + ". Das lässt sich nicht rückgängig machen."
                                         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                                     }
                                 }

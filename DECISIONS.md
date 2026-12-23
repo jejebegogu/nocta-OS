@@ -360,3 +360,23 @@ Live-Sitzung und Installer unverändert. losetup kommt per initramfs-Hook dazu.
 **Folgen:** Kein eigenes Root-Format für den Installer nötig (er kopiert aus /run/nocta-live).
 Kein BIOS-Start. Der Bau braucht squashfs-tools und xorriso; der CI-Lauf startet die ISO als CD
 und als USB-Stick bis zur Anmeldung.
+
+## D-034 · 2026-12-23 · angenommen · Dual Boot: eine Partition oder freien Platz neben Windows nutzen
+**Kontext:** D-026 hat nur „ganze Platte“ vorgesehen. Nocta soll aber als Alltagssystem neben
+Windows laufen (PC: deepin-Partition ersetzen; Laptop: Windows plus freier Platz). Die
+Windows-ESP ist oft nur 100 MiB groß, zu klein für Kernel und initrd.
+**Entscheidung:** Der Plan bekommt `"partition"`: einen Partitionspfad (wird ersetzt) oder
+`free:START` (nicht zugeordneter Bereich). `nocta-install` legt dort zwei Partitionen an: eine
+1-GiB-Boot-Partition (XBOOTLDR, FAT32; Kernel, initrd, Starteinträge, unter /boot/efi
+eingehängt, damit esp-sync unverändert bleibt) und das Btrfs-Root. Andere Partitionen werden nie
+angefasst: kein wipefs der Platte, kein neues Label, die ESP wird nicht formatiert. Auf die ESP
+kommt nur `EFI/systemd/systemd-bootx64.efi` und `loader/loader.conf` (timeout 5), dazu ein
+NVRAM-Eintrag „Nocta“ per efibootmgr; `EFI/BOOT/BOOTX64.EFI` wird nur angelegt, wenn es fehlt.
+systemd-boot findet den Windows-Bootmanager selbst. Gesperrt sind ESP, MSR, Windows-
+Wiederherstellung, fremde XBOOTLDR, NTFS/BitLocker/exFAT/FAT/ReFS, eingehängte Partitionen,
+alles unter 17 GiB, Platten ohne GPT oder ohne ESP. Nach dem Anlegen prüft der Installer per
+`sfdisk -d` und /sys Start und Größe der neuen Partitionen, bevor er formatiert.
+**Folgen:** Platten ohne ESP (z. B. zweite Platte, deren Windows die ESP der ersten nutzt) gehen
+noch nicht. Secure Boot muss aus sein (nichts signiert). Kein Verkleinern von Windows durch den
+Installer. VM-Test in `image.yml`: zwei Platten wie neben Windows (make-dual-disk.sh), danach
+Prüfsummen der Windows-Teile, Start nur über den NVRAM-Eintrag, Startmenü zeigt Windows.
