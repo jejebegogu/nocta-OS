@@ -633,6 +633,11 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.write(&format!("{TARGET}/etc/machine-id"), "")?;
     r.chroot(&["ln", "-sf", &format!("/usr/share/zoneinfo/{}", plan.timezone), "/etc/localtime"], None)?;
     r.write(&format!("{TARGET}/etc/timezone"), &format!("{}\n", plan.timezone))?;
+    // Neben Windows: Windows hält die Hardware-Uhr in Ortszeit. Nocta liest sie ebenso, sonst
+    // geht nach jedem Wechsel eine der beiden Uhren um die UTC-Abweichung falsch.
+    if plan.dual.is_some() {
+        r.write(&format!("{TARGET}/etc/adjtime"), "0.0 0 0.0\n0\nLOCAL\n")?;
+    }
     // Sprache: Locale erzeugen, falls nötig
     let lang_line = plan.language.replace(".UTF-8", ".UTF-8 UTF-8");
     r.chroot(&["sed", "-i", &format!("s/^# *{lang_line}/{lang_line}/"), "/etc/locale.gen"], None)?;
@@ -961,6 +966,7 @@ mod tests {
         assert!(!log.contains("/run/nocta-install/esp/EFI/BOOT/BOOTX64.EFI"), "Rückfallpfad nie blind überschreiben");
         assert!(log.contains("efibootmgr -q --create --disk /dev/nvme0n1 --part 1 --label Nocta"));
         assert!(!log.contains("target/boot/efi/EFI/BOOT"));
+        assert!(log.contains("/etc/adjtime"), "Hardware-Uhr in Ortszeit wie Windows");
         let _ = std::fs::remove_dir_all(root);
     }
 

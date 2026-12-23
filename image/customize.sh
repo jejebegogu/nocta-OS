@@ -68,6 +68,9 @@ OSR
 sed -i 's/^# *de_DE.UTF-8/de_DE.UTF-8/; s/^# *en_US.UTF-8/en_US.UTF-8/' "$R/etc/locale.gen"
 chroot "$R" locale-gen >/dev/null
 echo 'LANG=de_DE.UTF-8' > "$R/etc/default/locale"
+# Zeitzone des Abbilds und der Live-Sitzung (der Installer setzt danach die gewählte)
+ln -sf /usr/share/zoneinfo/Europe/Berlin "$R/etc/localtime"
+echo Europe/Berlin > "$R/etc/timezone"
 # Tastaturbelegung für Compositor und Anmeldung (änderbar in den Einstellungen, nocta-sysconf)
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="de"\nXKBVARIANT=""\nXKBOPTIONS=""\n' > "$R/etc/default/keyboard"
 

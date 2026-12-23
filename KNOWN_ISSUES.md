@@ -499,7 +499,13 @@ nach dem Wiederherstellungsschlüssel), Windows verkleinern, Touch-Bedienung im 
   Strg+Alt+F2; nach Neustart lief sie. Ursache unbekannt. Seitdem: Startmeldungen auf dem
   Bildschirm statt nur seriell, Einträge „sicherer Grafikmodus“ und „nur Textkonsole“,
   Software-Rendering als Rückfall (compositor-start), CI-Start wie VirtualBox (Q35/AHCI,
-  VMware-SVGA) mit Bildschirmfoto.
+  VMware-SVGA) mit Bildschirmfoto. Mit 4 CPUs meldete der Kernel RCU-Stalls (VirtualBox lief laut
+  Statusleiste über Hyper-V, sehr langsame Zeitgeber); mit 1 CPU startete das installierte System.
+  Oberfläche flackerte (Ursache ungeklärt; Vermutung Overlay-/Cursor-Ebenen von vmwgfx, seither
+  bei virtuellen GPUs nur Hauptebene, NOCTA_DRM_PLANES). Uhr der Live-Sitzung stand auf UTC
+  (behoben: Europe/Berlin). Neben Windows schreibt der Installer /etc/adjtime mit LOCAL.
+- Firmware (WLAN, Bluetooth, Ton, Grafik), Microcode, fwupd und iio-sensor-proxy seit 2026-12-23
+  im Abbild; auf echter Hardware noch nicht geprüft.
 
 ## KI-REC-001 · Wiederherstellung: Umfang und Lücken
 Kann: Einstellungen → Wiederherstellung listet die Wiederherstellungspunkte (nocta-snapshot, D-024;

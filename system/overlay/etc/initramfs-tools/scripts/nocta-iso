@@ -7,6 +7,9 @@
 nocta_iso_device() {
     for d in /dev/disk/by-label/NOCTA_ISO /dev/sr0 /dev/sr1 /dev/sd? /dev/vd? /dev/nvme?n1; do
         [ -b "$d" ] || continue
+        # Leeres Laufwerk (Medium ausgeworfen) gar nicht erst probieren
+        sz=$(cat "/sys/class/block/${d##*/}/size" 2>/dev/null || echo 1)
+        [ "$sz" != 0 ] || continue
         if [ "$d" != /dev/disk/by-label/NOCTA_ISO ]; then
             # Ohne udev-Link (CD-Laufwerk, USB-Stick mit GPT): per Probe-Mount nach dem System suchen
             mount -t iso9660 -o ro "$d" /run/nocta-iso 2>/dev/null || continue
@@ -33,11 +36,12 @@ mountroot() {
     dev=""
     i=0
     while [ "$i" -lt 60 ]; do
+        [ "$i" = 5 ] && echo "Nocta-ISO: warte auf das Startmedium …"
         dev="$(nocta_iso_device)" && break
         sleep 1
         i=$((i + 1))
     done
-    [ -n "$dev" ] || panic "Nocta-ISO: Startmedium (NOCTA_ISO) nicht gefunden"
+    [ -n "$dev" ] || panic "Nocta-ISO: Startmedium (NOCTA_ISO) nicht gefunden. Wurde die ISO bzw. der Stick während des Starts entfernt? Nach der Installation von der Festplatte starten (Medium vorher auswerfen)."
     mount -t iso9660 -o ro "$dev" /run/nocta-iso || panic "Nocta-ISO: $dev lässt sich nicht einhängen"
     loopdev="$(losetup -f --show -r /run/nocta-iso/nocta/root.squashfs)" || panic "Nocta-ISO: kein Loop-Gerät"
     mount -t squashfs -o ro "$loopdev" /run/nocta-live || panic "Nocta-ISO: squashfs lässt sich nicht einhängen"

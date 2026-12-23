@@ -24,6 +24,7 @@ use smithay::output::{Mode as WlMode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::drm::control::{connector, crtc, Device as ControlDevice, ModeTypeFlags};
+use smithay::reexports::drm::Device as BasicDevice;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Point, Transform};
@@ -78,6 +79,19 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     // SAFETY: der EGL-Kontext wird nur in diesem Thread benutzt und lebt so lange wie der Renderer.
     let renderer = unsafe { GlesRenderer::new(context) }.map_err(|e| fail("GLES-Renderer", e))?;
     let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
+    // Virtuelle Grafik (VirtualBox/VMware, QEMU, Firmware-Framebuffer): nur die Hauptebene nutzen.
+    // Overlay- und Cursor-Ebenen werden dort emuliert und flackerten in VirtualBox 7.2 (VMSVGA).
+    // NOCTA_DRM_PLANES=all|primary überschreibt die Erkennung.
+    let driver = drm.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+    let primary_only = match std::env::var("NOCTA_DRM_PLANES").as_deref() {
+        Ok("all") => false,
+        Ok("primary") => true,
+        _ => matches!(
+            driver.as_str(),
+            "vmwgfx" | "vboxvideo" | "virtio_gpu" | "qxl" | "bochs-drm" | "bochs" | "simpledrm" | "cirrus" | "efidrm" | "vesadrm"
+        ),
+    };
+    tracing::info!(%driver, primary_only, "DRM-Treiber");
 
     // Bildschirme: jeder angeschlossene Anschluss mit freiem CRTC, nebeneinander angeordnet
     let res = drm.resource_handles().map_err(|e| fail("DRM-Ressourcen", e))?;
@@ -122,7 +136,13 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         let surface = drm.create_surface(crtc, mode, &[*conn]).map_err(|e| fail("DRM-Oberfläche", e))?;
         let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
         let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(node));
-        let planes = drm.planes(&crtc).ok();
+        let planes = drm.planes(&crtc).ok().map(|mut p| {
+            if primary_only {
+                p.overlay.clear();
+                p.cursor.clear();
+            }
+            p
+        });
         let compositor = DrmCompositor::new(
             &output,
             surface,
