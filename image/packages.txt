@@ -76,6 +76,8 @@ libnotify-bin
 fish
 foot
 x11-utils
+# xrandr/xhost für X11-Spiele und den Steam-Test (D-040)
+x11-xserver-utils
 fonts-inter
 fonts-jetbrains-mono
 # Schriften für Webseiten und alle Schriftsysteme (/etc/fonts/local.conf, D-039)

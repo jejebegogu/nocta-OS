@@ -362,7 +362,10 @@ steam_check() {
     DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q steam-installer >>/run/nocta-steam-apt.log 2>&1
     log "NOCTA-DRM-LOG: steam: apt rc=$? $(tail -n 3 /run/nocta-steam-apt.log | tr '\n' '|')"
     command -v steam >/dev/null 2>&1 || [ -x /usr/games/steam ] || return
-    # Als normaler Benutzer (Steam als root ist nicht vorgesehen); X-Socket ist für alle offen
+    # Als normaler Benutzer (Steam als root ist nicht vorgesehen). Der Test-Compositor und damit
+    # Xwayland laufen hier als root: Benutzer nocta ausdrücklich zulassen (in der echten Sitzung
+    # laufen beide als derselbe Benutzer, dort ist das nicht nötig).
+    DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1 || log "NOCTA-DRM-LOG: steam: xhost fehlgeschlagen"
     runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
     st_pid=$!
     i=0
