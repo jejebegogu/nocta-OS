@@ -9,7 +9,7 @@
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
-//! - Druck: Bildschirmfoto, Umschalt+Druck: Bereich (nocta-screenshot)
+//! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
@@ -161,6 +161,8 @@ impl Nocta {
                     keysyms::KEY_Right if !mods.shift => return FilterResult::Intercept(Action::Snap(1, 0)),
                     keysyms::KEY_Left if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(-1)),
                     keysyms::KEY_Right if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(1)),
+                    // Wie Windows: Super+Umschalt+S = Bereich ausschneiden (Bildschirmfoto)
+                    keysyms::KEY_S | keysyms::KEY_s if mods.shift => return FilterResult::Intercept(Action::Screenshot(true)),
                     keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
                     keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
                     keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),

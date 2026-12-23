@@ -1,5 +1,6 @@
 #!/bin/sh
-# Bildschirmfoto (D-043): Druck = ganzer Bildschirm (unter dem Zeiger), Umschalt+Druck = Bereich
+# Bildschirmfoto (D-043): Druck = ganzer Bildschirm (unter dem Zeiger), Umschalt+Druck oder
+# Super+Umschalt+S (wie Windows) = Bereich
 # mit der Maus wählen. Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
 # Bild in die Zwischenablage. Nutzt grim/slurp über wlr-screencopy.
 set -u

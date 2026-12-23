@@ -520,7 +520,8 @@ an (`screencopy.rs`). `copy_with_damage` wartet auf das nächste gezeichnete Bil
 Portale: xdg-desktop-portal mit `nocta-portals.conf` (ScreenCast und Screenshot über
 xdg-desktop-portal-wlr, sonst GTK). Bildschirmwahl: ein Monitor wird direkt geteilt, sonst per
 Klick (slurp). Druck speichert ein Bildschirmfoto nach ~/Bilder/Bildschirmfotos und in die
-Zwischenablage, Umschalt+Druck einen Bereich (`nocta-screenshot`, grim/slurp).
+Zwischenablage, Umschalt+Druck oder Super+Umschalt+S (wie Windows, Wunsch des Auftraggebers) einen
+Bereich (`nocta-screenshot`, grim/slurp).
 **Alternativen:** ext-image-copy-capture-v1 (neuer, aber Debians grim 1.4/portal-wlr 0.7 nutzen
 noch wlr-screencopy); eigenes Portal (verworfen: portal-wlr ist erprobt).
 **Folgen:** Jede Wayland-App darf den Bildschirm aufnehmen, ohne zu fragen (wie bei sway); nur
