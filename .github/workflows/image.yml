@@ -37,6 +37,13 @@ jobs:
           done
           mkdir -p build/extra-root/usr/lib/nocta/qml/Nocta
           cp -r shell/Nocta/Design build/extra-root/usr/lib/nocta/qml/Nocta/
+      - name: Debian-Paket nocta-desktop (Update-Weg)
+        run: packaging/build-deb.sh target/release build/extra-root build/deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocta-deb
+          path: build/deb/*.deb
+          retention-days: 14
       - name: Windows-Testprogramm (für den Start per binfmt im Boot-Test)
         run: |
           mkdir -p build/extra-root/usr/lib/nocta/tests
