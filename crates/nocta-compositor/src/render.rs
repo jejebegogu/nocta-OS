@@ -329,18 +329,26 @@ where
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
     {
+        // Je Bildschirmgröße ein Hintergrundbild: bei mehreren Bildschirmen mit verschiedenen
+        // Auflösungen würde ein einzelner Zwischenspeicher sonst in jedem Bild neu erzeugt.
         let mut wp = state.wallpaper.borrow_mut();
-        if wp.as_ref().is_none_or(|(w, _)| (w.width, w.height) != (phys.w, phys.h)) {
+        if !wp.iter().any(|(w, _)| (w.width, w.height) == (phys.w, phys.h)) {
             let w = crate::wallpaper::generate(phys.w, phys.h);
             // Hintergrundbild in Gerätepixeln; beim Zeichnen auf die logische Ausgabegröße gesetzt
             let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
-            *wp = Some((w, buf));
+            if wp.len() >= 4 {
+                wp.remove(0);
+            }
+            wp.push((w, buf));
         }
     }
     if state.is_locked() {
         return locked_elements(renderer, state, output, phys);
     }
-    let wp_guard = state.wallpaper.borrow();
+    // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
+    let identify = crate::outputs::identify_elements(renderer, state, output);
+    let wp_all = state.wallpaper.borrow();
+    let wp_guard = wp_all.iter().find(|(w, _)| (w.width, w.height) == (phys.w, phys.h));
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
     use smithay::desktop::layer_map_for_output;
     use smithay::wayland::shell::wlr_layer::Layer;
@@ -360,7 +368,7 @@ where
 
     // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
     let mut acc: Vec<NoctaElement<R>> = layer_elems(renderer, &[Layer::Bottom, Layer::Background]);
-    if let Some((_, buf)) = wp_guard.as_ref() {
+    if let Some((_, buf)) = wp_guard {
         match MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             (0.0, 0.0),
@@ -433,7 +441,7 @@ where
             renderer.capture_scene(&acc, (phys.w, phys.h), scale)
         };
         let (above, below) = {
-            let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
+            let pixels: &[u8] = match (&captured, wp_guard) {
                 (Some(p), _) => p,
                 (None, Some((w, _))) => &w.pixels,
                 (None, None) => &[],
@@ -534,7 +542,7 @@ where
                     let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
                     renderer.capture_scene(&acc, (phys.w, phys.h), scale)
                 };
-                let pixels: &[u8] = match (&captured, wp_guard.as_ref()) {
+                let pixels: &[u8] = match (&captured, wp_guard) {
                     (Some(p), _) => p,
                     (None, Some((w, _))) => &w.pixels,
                     (None, None) => &[],
@@ -553,6 +561,8 @@ where
             acc.splice(0..0, apply_xform(group, &lx, scale));
         }
     }
+    // „Bildschirme identifizieren“ liegt über allem
+    acc.splice(0..0, identify);
     acc
 }
 

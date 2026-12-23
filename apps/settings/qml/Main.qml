@@ -201,9 +201,15 @@ Window {
                     }
                 }
 
-                // Anzeige
+                // Anzeige: Bildschirme (Anordnung, Auflösung, Hz, Drehung, Identifizieren)
+                Displays {
+                    visible: win.page === 2
+                    active: win.page === 2 && win.visible
+                    Layout.fillWidth: true
+                }
                 NGroup {
                     visible: win.page === 2
+                    title: "Helligkeit und Größe"
                     NRow {
                         title: "Helligkeit"
                         subtitle: win.st.brightness === null || win.st.brightness === undefined ? "Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)" : win.pct(win.st.brightness)

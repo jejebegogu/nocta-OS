@@ -21,6 +21,9 @@ struct Screen {
     output: Output,
     age: usize,
     size: (i32, i32),
+    /// Angebotene Modi: Startgröße bei 60 und 120 Hz und gängige kleinere Größen. Ein Wechsel
+    /// legt den Speicherpuffer wirklich in der neuen Größe an (Tests der Bildschirmeinstellungen).
+    modes: Vec<Mode>,
 }
 
 pub struct HeadlessBackend {
@@ -47,8 +50,17 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32,
         output.set_preferred(mode);
         state.space.map_output(&output, (x, 0));
         x += (size.0 as f64 / output.current_scale().fractional_scale()).round() as i32;
+        let mut modes = vec![mode, Mode { size: size.into(), refresh: 120_000 }];
+        for (w, h) in [(1920, 1080), (1600, 900), (1280, 720), (1024, 768)] {
+            if w < size.0 && h < size.1 {
+                modes.push(Mode { size: (w, h).into(), refresh: 60_000 });
+            }
+        }
+        for m in &modes {
+            output.add_mode(*m);
+        }
         let damage = OutputDamageTracker::from_output(&output);
-        screens.push(Screen { buffer, damage, output, age: 0, size });
+        screens.push(Screen { buffer, damage, output, age: 0, size, modes });
     }
     state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, frames: 0 }));
 
@@ -98,6 +110,22 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
         state.lock_frame_rendered(output);
         render::send_frames(state, output);
     }
+    Ok(())
+}
+
+pub fn modes(b: &HeadlessBackend, output: &Output) -> Vec<Mode> {
+    b.screens.iter().find(|s| &s.output == output).map(|s| s.modes.clone()).unwrap_or_default()
+}
+
+/// Modus wechseln: Puffer in neuer Größe anlegen
+pub fn set_mode(b: &mut HeadlessBackend, output: &Output, mode: Mode) -> Result<(), String> {
+    let sc = b.screens.iter_mut().find(|s| &s.output == output).ok_or("Bildschirm unbekannt")?;
+    if !sc.modes.contains(&mode) {
+        return Err("Modus wird nicht angeboten".into());
+    }
+    sc.buffer = b.renderer.create_buffer(Fourcc::Argb8888, (mode.size.w, mode.size.h).into()).map_err(|e| e.to_string())?;
+    sc.size = (mode.size.w, mode.size.h);
+    sc.age = 0;
     Ok(())
 }
 

@@ -65,8 +65,7 @@ pub struct Nocta {
     /// Dock-Symbole je app_id in globalen logischen Koordinaten (IPC `dock_icons` vom Dock)
     pub dock_icons: std::collections::HashMap<String, smithay::utils::Rectangle<f64, smithay::utils::Logical>>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
-    pub wallpaper:
-        std::cell::RefCell<Option<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
+    pub wallpaper: std::cell::RefCell<Vec<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -87,6 +86,8 @@ pub struct Nocta {
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// Sperrzustand (lock.rs)
     pub lock: crate::lock::LockData,
+    /// Bildschirm-Probezeit und „Identifizieren“ (outputs.rs)
+    pub outputs_ui: crate::outputs::OutputsUi,
 }
 
 impl Nocta {
@@ -165,6 +166,7 @@ impl Nocta {
             seat,
             session_lock_state,
             lock: Default::default(),
+            outputs_ui: Default::default(),
         })
     }
 
@@ -327,6 +329,9 @@ impl Nocta {
     pub fn tick_animations(&mut self) {
         let now = std::time::Instant::now();
         if self.pointer_fx.tick() {
+            self.needs_redraw = true;
+        }
+        if crate::outputs::animating(self) {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

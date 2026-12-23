@@ -43,6 +43,8 @@ pub struct Surface {
     pending: bool,
     /// Anzahl tatsächlich angezeigter Bilder (VBlank nach Seitenwechsel).
     pub presented: u64,
+    /// Modi laut Anschluss (EDID), für die Bildschirmeinstellungen (outputs.rs)
+    modes: Vec<smithay::reexports::drm::control::Mode>,
 }
 
 pub struct DrmBackend {
@@ -129,6 +131,9 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         let wl_mode = WlMode::from(mode);
         output.create_global::<Nocta>(&state.display_handle);
         output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
+        for m in info.modes() {
+            output.add_mode(WlMode::from(*m));
+        }
         output.set_preferred(wl_mode);
         state.space.map_output(&output, (x, 0));
         x += (wl_mode.size.w as f64 / output.current_scale().fractional_scale()).round() as i32;
@@ -156,7 +161,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         )
         .map_err(|e| fail("DRM-Compositor", e))?;
         tracing::info!(output = %name, mode = ?wl_mode, "Bildschirm eingerichtet");
-        surfaces.push(Surface { crtc, output, compositor, pending: false, presented: 0 });
+        surfaces.push(Surface { crtc, output, compositor, pending: false, presented: 0, modes: info.modes().to_vec() });
     }
     if surfaces.is_empty() {
         return Err("kein angeschlossener Bildschirm gefunden".into());
@@ -299,6 +304,20 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         return;
     }
     state.backend = Backend::Drm(b);
+}
+
+/// Modi eines Bildschirms (Auflösung + Bildwiederholrate)
+pub fn modes(b: &DrmBackend, output: &Output) -> Vec<WlMode> {
+    b.surfaces.iter().find(|s| &s.output == output).map(|s| s.modes.iter().map(|m| WlMode::from(*m)).collect()).unwrap_or_default()
+}
+
+/// Modus wechseln: Der DRM-Compositor setzt ihn mit dem nächsten Bild (atomarer Modeset).
+pub fn set_mode(b: &mut DrmBackend, output: &Output, mode: WlMode) -> Result<(), String> {
+    let s = b.surfaces.iter_mut().find(|s| &s.output == output).ok_or("Bildschirm unbekannt")?;
+    let m = *s.modes.iter().find(|m| WlMode::from(**m) == mode).ok_or("Modus wird vom Bildschirm nicht angeboten")?;
+    s.compositor.use_mode(m).map_err(|e| format!("Modus nicht setzbar: {e}"))?;
+    tracing::info!(output = %output.name(), ?mode, "Bildschirmmodus gewechselt");
+    Ok(())
 }
 
 /// Für IPC/Tests: Kurzbeschreibung der DRM-Bildschirme.

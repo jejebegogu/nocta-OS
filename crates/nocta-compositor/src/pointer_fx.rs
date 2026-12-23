@@ -279,7 +279,9 @@ where
         return None;
     }
     let mode = output.current_mode()?;
-    let (w, h) = (mode.size.w, mode.size.h);
+    // Gedrehte Bildschirme: die Szene liegt in logischer (gedrehter) Ausrichtung vor
+    let size = output.current_transform().transform_size(mode.size);
+    let (w, h) = (size.w, size.h);
     let px = renderer.capture_scene(scene, (w, h), output.current_scale().fractional_scale())?;
     Some((px, w, h))
 }

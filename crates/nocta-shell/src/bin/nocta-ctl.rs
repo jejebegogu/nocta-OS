@@ -7,6 +7,10 @@
 //!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
 //!                | shake_to_find on|off | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
+//! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
+//! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
+//!                                         ohne confirm zurück), Antwort als JSON
+//! nocta-ctl outputs confirm | revert | identify on|off
 
 use nocta_shell::{control, notify, sysinfo};
 use serde_json::json;
@@ -39,6 +43,34 @@ fn main() {
             });
             println!("{v}");
             true
+        }
+        ["outputs", rest @ ..] => {
+            let req = match rest {
+                [] => Some(json!({"cmd": "outputs"})),
+                ["apply", list] => serde_json::from_str::<serde_json::Value>(list)
+                    .ok()
+                    .map(|l| json!({"cmd": "apply_outputs", "outputs": l, "trial": true})),
+                ["confirm"] => Some(json!({"cmd": "confirm_outputs"})),
+                ["revert"] => Some(json!({"cmd": "revert_outputs"})),
+                ["identify", on @ ("on" | "off")] => {
+                    Some(json!({"cmd": "identify_outputs", "on": *on == "on", "app_id": "nocta-settings"}))
+                }
+                _ => None,
+            };
+            let Some(req) = req else {
+                eprintln!("Aufruf: nocta-ctl outputs [apply JSON | confirm | revert | identify on|off]");
+                std::process::exit(2);
+            };
+            match nocta_shell::ipc_timeout(&req, 8000) {
+                Some(r) => {
+                    println!("{r}");
+                    r["ok"].as_bool() == Some(true)
+                }
+                None => {
+                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    false
+                }
+            }
         }
         ["set", "volume", v] => v.parse().map(control::set_volume).unwrap_or(false),
         ["set", "mute", "toggle"] => control::toggle_mute(),

@@ -912,3 +912,58 @@ mod tests {
         assert!(px(&f.pixels, f.size.0, pad + 150, pad + h + 4)[3] > 0);
     }
 }
+
+// ---- Bildschirm identifizieren ----------------------------------------------------------------
+
+/// Logische Größe der Kennzeichnung (ohne Schatten).
+pub const IDENTIFY_SIZE: (i32, i32) = (232, 188);
+
+/// Kennzeichnung für „Bildschirme identifizieren“: schwebende Glaskachel mit großer Nummer
+/// und darunter Anschluss und Modus. Liegt schwebend über allem und hat deshalb einen weichen
+/// Schatten (DESIGN.md, Schattenregel). `primary` hebt die Nummer in Akzentfarbe hervor.
+pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = IDENTIFY_SIZE;
+    let (wf, hf) = (w as f32, h as f32);
+    let radius = t.radius("xl") as f32;
+    let names = ["window-contact", "window-active"];
+    let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
+    let (pw, ph) = ((w + 2 * pad) * k, (h + 2 * pad) * k);
+    let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Fläche > 0");
+    for n in names {
+        let (sh, c) = &t.shadows[n];
+        shadow_layer(&mut pm, pad * k, w, h, radius, sh, *c, kf);
+    }
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    if let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) {
+        // Schatten unter der Kachel ausstanzen, dann fast deckendes Glas (ohne Hintergrund-Blur:
+        // die Kachel muss auf jedem Bildinhalt lesbar sein)
+        let mut clear = Paint::default();
+        clear.blend_mode = tiny_skia::BlendMode::Clear;
+        clear.anti_alias = true;
+        pm.fill_path(&shape, &clear, FillRule::Winding, tf, None);
+        pm.fill_path(&shape, &paint(with_alpha(t.color("background"), 0.96)), FillRule::Winding, tf, None);
+        pm.fill_path(&shape, &paint(t.color("surface-raised")), FillRule::Winding, tf, None);
+        let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+        mask.fill_path(&shape, FillRule::Winding, true, tf);
+        if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
+            pm.fill_rect(rect, &radial(wf * 0.2, 0.0, wf * 0.9, with_alpha(t.color("sheen"), 0.55)), tf, Some(&mask));
+        }
+        let mut s = Stroke::default();
+        s.width = 1.0;
+        if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [(radius - 0.5).max(0.0); 4]) {
+            pm.stroke_path(&p, &paint(t.color("border")), &s, tf, None);
+            let e = t.color("edge-light");
+            pm.stroke_path(&p, &vgradient(0.0, hf, e, with_alpha(e, 0.1)), &s, tf, None);
+        }
+    }
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let num_color = if primary { t.color("accent") } else { t.color("text-primary") };
+    draw_text(&mut pm, &number.to_string(), 96.0 * kf, ox, ox + wf * kf, oy + 66.0 * kf, num_color, true);
+    let (x0, x1) = (ox + 14.0 * kf, ox + (wf - 14.0) * kf);
+    draw_text(&mut pm, mode, 15.0 * kf, x0, x1, oy + (hf - 42.0) * kf, t.color("text-primary"), true);
+    draw_text(&mut pm, name, 12.0 * kf, x0, x1, oy + (hf - 22.0) * kf, t.color("text-tertiary"), true);
+    Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
+}

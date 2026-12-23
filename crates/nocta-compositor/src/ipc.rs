@@ -3,6 +3,11 @@
 //! Befehle: `{"cmd":"version"}`, `{"cmd":"windows"}`, `{"cmd":"outputs"}`, `{"cmd":"backend"}`,
 //! `{"cmd":"screenshot","path":"/tmp/x.png"}`, `{"cmd":"restore"}` (zuletzt minimiertes Fenster),
 //! `{"cmd":"pointer_fx"}` (Zeiger finden lesen; mit `"shake"`/`"ripple"`: setzen),
+//! Bildschirme (outputs.rs): `{"cmd":"outputs"}` mit Modi, Drehung, Hauptbildschirm, Nummer;
+//! `{"cmd":"apply_outputs","outputs":[{"name","mode":{"width","height","refresh"},"x","y",
+//! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
+//! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
+//! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
 //! `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -137,17 +142,58 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             json!({"ok": true, "layers": list})
         }
         Some("outputs") => {
+            let numbers = crate::outputs::numbers(state);
             let list: Vec<Value> = state
                 .space
                 .outputs()
-                .filter_map(|o| {
+                .enumerate()
+                .filter_map(|(i, o)| {
                     let g = state.space.output_geometry(o)?;
                     let usable = state.usable_area(o).unwrap_or(g);
+                    let mode = o.current_mode();
+                    let phys = o.physical_properties();
+                    let modes: Vec<Value> = crate::outputs::modes(state, o)
+                        .iter()
+                        .map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh, "preferred": o.preferred_mode() == Some(*m)}))
+                        .collect();
                     Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale(),
-                        "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h}}))
+                        "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h},
+                        "mode": mode.map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh})),
+                        "modes": modes, "transform": crate::outputs::transform_name(o.current_transform()), "primary": i == 0,
+                        "number": numbers.iter().find(|(x, _)| x == o).map(|(_, n)| *n),
+                        "make": phys.make, "model": phys.model, "size_mm": [phys.size.w, phys.size.h]}))
                 })
                 .collect();
-            json!({"ok": true, "outputs": list})
+            json!({"ok": true, "outputs": list, "trial": crate::outputs::trial_left(state), "trial_secs": crate::outputs::trial_secs(),
+                "identify": crate::outputs::identifying(state)})
+        }
+        Some("apply_outputs") => match parse_output_confs(&req) {
+            Err(e) => json!({"ok": false, "error": e}),
+            Ok(confs) => {
+                let r = if req.get("trial").and_then(Value::as_bool).unwrap_or(true) {
+                    crate::outputs::apply_trial(state, &confs).map(Some)
+                } else {
+                    crate::outputs::apply(state, &confs).and_then(|_| crate::outputs::confirm(state)).map(|_| None)
+                };
+                match r {
+                    Ok(t) => json!({"ok": true, "trial": t}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+        },
+        Some("confirm_outputs") => match crate::outputs::confirm(state) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        Some("revert_outputs") => match crate::outputs::revert(state) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        Some("identify_outputs") => {
+            let on = req.get("on").and_then(Value::as_bool).unwrap_or(true);
+            let app = req.get("app_id").and_then(Value::as_str).map(str::to_string);
+            crate::outputs::set_identify(state, on, app);
+            json!({"ok": true, "identify": on})
         }
         Some("set_scale") => match req.get("scale").and_then(Value::as_f64) {
             None => json!({"ok": false, "error": "scale fehlt"}),
@@ -288,4 +334,29 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some(other) => json!({"ok": false, "error": format!("unbekannter Befehl: {other}")}),
         None => json!({"ok": false, "error": "cmd fehlt"}),
     }
+}
+
+/// `outputs`-Liste einer `apply_outputs`-Anfrage lesen
+fn parse_output_confs(req: &Value) -> Result<Vec<crate::outputs::OutputConf>, String> {
+    let list = req.get("outputs").and_then(Value::as_array).ok_or("outputs fehlt")?;
+    list.iter()
+        .map(|o| {
+            let name = o.get("name").and_then(Value::as_str).ok_or("name fehlt")?.to_string();
+            let mode = match o.get("mode") {
+                None | Some(Value::Null) => None,
+                Some(m) => {
+                    let g = |k: &str| m.get(k).and_then(Value::as_i64).map(|v| v as i32).ok_or(format!("mode.{k} fehlt"));
+                    Some((g("width")?, g("height")?, g("refresh")?))
+                }
+            };
+            let pos =
+                (o.get("x").and_then(Value::as_i64).ok_or("x fehlt")? as i32, o.get("y").and_then(Value::as_i64).ok_or("y fehlt")? as i32);
+            let transform = match o.get("transform").and_then(Value::as_str) {
+                None => smithay::utils::Transform::Normal,
+                Some(t) => crate::outputs::parse_transform(t).ok_or(format!("Drehung {t} unbekannt"))?,
+            };
+            let primary = o.get("primary").and_then(Value::as_bool).unwrap_or(false);
+            Ok(crate::outputs::OutputConf { name, mode, pos, transform, primary })
+        })
+        .collect()
 }

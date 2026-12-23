@@ -40,6 +40,10 @@ fn start_with_size(name: &str, size: &str) -> Compositor {
 }
 
 fn start_backend(name: &str, backend: &str, size: &str) -> Compositor {
+    start_backend_env(name, backend, size, &[])
+}
+
+fn start_backend_env(name: &str, backend: &str, size: &str, envs: &[(&str, &str)]) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
@@ -50,6 +54,7 @@ fn start_backend(name: &str, backend: &str, size: &str) -> Compositor {
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("XDG_CONFIG_HOME", &runtime) // set_scale speichert, nie in die echte Konfiguration
         .env("RUST_LOG", "warn")
+        .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .spawn()
         .expect("Compositor startet");
@@ -605,4 +610,56 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29})); // Tippen: Drücken + Loslassen
     let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx"}));
     assert_eq!((r["ripples"].as_u64(), r["drops"].as_u64()), (Some(0), Some(2)), "abgeschaltet: alle Tropfen weg, kein neuer: {r}");
+}
+
+#[test]
+fn outputs_arrange_rotate_change_mode_and_revert_unconfirmed() {
+    let c = start_backend_env("outputs", "headless", "1600x900,1280x800", &[("NOCTA_OUTPUT_TRIAL_SECS", "2")]);
+    let outs = |c: &Compositor| ipc(c, serde_json::json!({"cmd": "outputs"}));
+    let r = outs(&c);
+    let o = &r["outputs"];
+    assert_eq!(
+        (o[0]["name"].as_str(), o[0]["primary"].as_bool(), o[0]["number"].as_i64()),
+        (Some("HEADLESS-1"), Some(true), Some(1)),
+        "{r}"
+    );
+    assert!(o[1]["modes"].as_array().unwrap().len() >= 2, "{r}");
+    // Überlappung und Lücke werden abgelehnt
+    let bad = ipc(&c, serde_json::json!({"cmd": "apply_outputs", "outputs": [{"name": "HEADLESS-2", "x": 1500, "y": 0}]}));
+    assert!(bad["error"].as_str().unwrap().contains("überlappen"), "{bad}");
+    let gap = ipc(&c, serde_json::json!({"cmd": "apply_outputs", "outputs": [{"name": "HEADLESS-2", "x": 1700, "y": 0}]}));
+    assert!(gap["error"].as_str().unwrap().contains("berührt"), "{gap}");
+    // Probe: Bildschirm 2 gedreht unter Bildschirm 1, Hauptbildschirm, Bildschirm 1 mit 1280×720
+    let req = serde_json::json!({"cmd": "apply_outputs", "outputs": [
+        {"name": "HEADLESS-1", "mode": {"width": 1280, "height": 720, "refresh": 60000}, "x": 0, "y": 0},
+        {"name": "HEADLESS-2", "x": 200, "y": 720, "transform": "90", "primary": true}]});
+    assert_eq!(ipc(&c, req.clone())["ok"], true);
+    let r = outs(&c);
+    let o = &r["outputs"];
+    assert!(r["trial"].as_f64().unwrap() > 0.0, "{r}");
+    assert_eq!(o[0]["name"], "HEADLESS-2", "Hauptbildschirm zuerst: {r}");
+    assert_eq!(
+        (o[0]["x"].as_i64(), o[0]["y"].as_i64(), o[0]["width"].as_i64(), o[0]["height"].as_i64()),
+        (Some(200), Some(720), Some(800), Some(1280)),
+        "{r}"
+    );
+    assert_eq!((o[1]["width"].as_i64(), o[1]["height"].as_i64()), (Some(1280), Some(720)), "{r}");
+    // Kennzeichnung lässt sich zeichnen
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "identify_outputs", "on": true}))["ok"], true);
+    let shot = c.runtime.join("ident.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    // Ohne Bestätigung nach Ablauf zurück
+    std::thread::sleep(std::time::Duration::from_millis(2600));
+    let r = outs(&c);
+    assert!(r["trial"].is_null(), "{r}");
+    assert_eq!((r["outputs"][0]["name"].as_str(), r["outputs"][0]["width"].as_i64()), (Some("HEADLESS-1"), Some(1600)), "{r}");
+    assert!(!c.runtime.join("nocta/display").exists(), "Probe darf nichts speichern");
+    // Bestätigt: bleibt und wird gespeichert
+    assert_eq!(ipc(&c, req)["ok"], true);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "confirm_outputs"}))["ok"], true);
+    std::thread::sleep(std::time::Duration::from_millis(2600));
+    assert_eq!(outs(&c)["outputs"][0]["name"], "HEADLESS-2");
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/display")).unwrap();
+    assert!(saved.contains("output HEADLESS-2 mode=1280x800@60000 pos=200,720 transform=90 primary"), "{saved}");
+    assert!(saved.contains("output HEADLESS-1 mode=1280x720@60000 pos=0,0 transform=normal"), "{saved}");
 }

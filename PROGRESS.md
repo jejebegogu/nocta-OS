@@ -20,6 +20,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Einstellungen → Anzeige: Bildschirme anordnen (Ziehen, Einrasten an Kanten), Auflösung,
+  Bildwiederholrate, Ausrichtung, Hauptbildschirm; Probe mit 15-s-Countdown (rollende Ziffer),
+  „Beibehalten“/„Zurücksetzen“; „Bildschirme identifizieren“ als schwebende Kachel je Bildschirm
+  (D-035, KI-COMP-014). Compositor: outputs.rs, IPC apply/confirm/revert/identify_outputs,
+  DRM-Modusliste und `use_mode`, Drehung, Hintergrund je Bildschirmgröße zwischengespeichert.
+  Nachgewiesen headless (Test `outputs_arrange_rotate_change_mode_and_revert_unconfirmed`,
+  Klickdurchlauf in den Einstellungen); DRM-Moduswechsel auf Hardware noch offen.
 - Live-ISO (D-033) in CI nachgewiesen (Lauf 51399954235): startet als CD und als USB-Stick bis
   zur Anmeldung „nocta-live login:“.
 - WinSCP-Anmeldedialog vollständig sichtbar: Seitenleiste mit „New Site“, Felder an der richtigen

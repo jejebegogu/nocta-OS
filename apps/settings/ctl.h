@@ -30,6 +30,18 @@ public:
         refresh();
         return ok;
     }
+    // Beliebiger nocta-ctl-Aufruf mit JSON-Antwort auf stdout (z. B. „outputs apply …“).
+    // Ohne lesbare Antwort: {ok: false, error: …}
+    Q_INVOKABLE QVariantMap run(const QStringList &args) {
+        QProcess p;
+        p.start(program(), args);
+        if (!p.waitForFinished(10000))
+            return {{"ok", false}, {"error", QStringLiteral("nocta-ctl antwortet nicht")}};
+        const auto doc = QJsonDocument::fromJson(p.readAllStandardOutput());
+        if (!doc.isObject())
+            return {{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}};
+        return doc.toVariant().toMap();
+    }
 signals:
     void stateChanged();
 

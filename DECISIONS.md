@@ -380,3 +380,15 @@ alles unter 17 GiB, Platten ohne GPT oder ohne ESP. Nach dem Anlegen prüft der 
 noch nicht. Secure Boot muss aus sein (nichts signiert). Kein Verkleinern von Windows durch den
 Installer. VM-Test in `image.yml`: zwei Platten wie neben Windows (make-dual-disk.sh), danach
 Prüfsummen der Windows-Teile, Start nur über den NVRAM-Eintrag, Startmenü zeigt Windows.
+
+## D-035 · 2026-12-23 · angenommen · Bildschirm-Konfiguration im Compositor, Probezeit dort
+Kontext: Auflösung, Rate, Anordnung, Drehung und Hauptbildschirm sollen in den Einstellungen
+einstellbar sein; ein falscher Modus kann den Bildschirm schwarz lassen.
+Entscheidung: Der Compositor besitzt die Konfiguration (outputs.rs, IPC `apply_outputs`,
+`confirm_outputs`, `revert_outputs`), die Einstellungen schicken nur Wünsche über nocta-ctl.
+Jede Änderung aus der Oberfläche ist eine Probe; der Compositor stellt nach 15 s ohne
+Bestätigung selbst den alten Zustand her, unabhängig davon, ob die App noch läuft. Gespeichert
+wird erst bei Bestätigung, je Anschluss eine Zeile in `~/.config/nocta/display`. Hauptbildschirm
+= erster Ausgang im Space. Bildschirme müssen sich berühren und dürfen sich nicht überlappen.
+Verworfen: wlr-output-management (bräuchte einen eigenen Client und löst die Probezeit nicht);
+Zurücksetzen durch die App (bliebe bei einem Absturz oder schwarzem Bild aus).

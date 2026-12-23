@@ -69,12 +69,28 @@ pub fn configured_scale() -> f64 {
     config_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse(&t)).unwrap_or(1.0)
 }
 
-fn save(scale: f64) -> std::io::Result<()> {
+/// Inhalt von `~/.config/nocta/display` (auch die `output`-Zeilen aus outputs.rs)
+pub fn read_config() -> Option<String> {
+    std::fs::read_to_string(config_path()?).ok()
+}
+
+pub fn write_config(text: &str) -> std::io::Result<()> {
     let Some(p) = config_path() else { return Ok(()) };
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(p, format!("scale={scale}\n"))
+    std::fs::write(p, text)
+}
+
+/// `scale=` ersetzen, übrige Zeilen (Bildschirme) behalten
+fn save(scale: f64) -> std::io::Result<()> {
+    let old = read_config().unwrap_or_default();
+    let mut text = format!("scale={scale}\n");
+    for l in old.lines().filter(|l| !l.trim().starts_with("scale=") && !l.trim().is_empty()) {
+        text += l;
+        text.push('\n');
+    }
+    write_config(&text)
 }
 
 /// Skalierung beim Anlegen eines Ausgangs (None = 1, unverändert)
@@ -90,15 +106,38 @@ impl Nocta {
         if !valid(scale) {
             return Err(format!("Skalierung {scale} nicht erlaubt (erlaubt: {STEPS:?})"));
         }
-        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
-        let mut x = 0;
+        let old = current(self);
+        // Anordnung behalten: Positionen in Gerätepixeln bleiben gleich, logisch skalieren sie mit
+        let mut conf = crate::outputs::current(self);
+        for c in conf.iter_mut() {
+            c.pos = ((c.pos.0 as f64 * old / scale).round() as i32, (c.pos.1 as f64 * old / scale).round() as i32);
+        }
         use crate::watchdog::{stage, Stage};
-        for o in &outputs {
-            stage(Stage::ScaleOutputs);
+        stage(Stage::ScaleOutputs);
+        for o in self.space.outputs() {
             o.change_current_state(None, None, Some(to_scale(scale)), None);
-            self.space.map_output(o, (x, 0));
-            let w = o.current_mode().map(|m| m.size.w).unwrap_or(0);
-            x += (w as f64 / scale).round() as i32;
+        }
+        snap_edges(&mut conf, scale);
+        for c in &conf {
+            let found = self.space.outputs().find(|o| o.name() == c.name).cloned();
+            if let Some(o) = found {
+                o.change_current_state(None, None, None, Some(c.pos.into()));
+                self.space.map_output(&o, c.pos);
+            }
+        }
+        self.relayout_outputs();
+        stage(Stage::ScaleSave);
+        save(scale).map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
+    }
+
+    /// Nach jeder Änderung an Bildschirmen (Skalierung, Modus, Drehung, Anordnung): Shell-Flächen
+    /// neu anordnen, maximierte Fenster an den neuen nutzbaren Bereich anpassen, andere Fenster in
+    /// einen Bildschirm holen, Zeiger auf einen Bildschirm setzen.
+    pub fn relayout_outputs(&mut self) {
+        use crate::watchdog::{stage, Stage};
+        let scale = current(self);
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        for o in &outputs {
             stage(Stage::ScaleLayers);
             layer_map_for_output(o).arrange();
             for l in layer_map_for_output(o).layers() {
@@ -139,11 +178,40 @@ impl Nocta {
             }
         }
         // Hintergrundbild mit neuer Pufferskalierung erzeugen
-        *self.wallpaper.borrow_mut() = None;
+        self.wallpaper.borrow_mut().clear();
+        // Zeiger auf einem Bildschirm halten
+        if self.output_at(self.pointer_location).is_none() {
+            if let Some(g) = self.primary_output().and_then(|o| self.space.output_geometry(&o)) {
+                self.pointer_location = (g.loc + smithay::utils::Point::from((g.size.w / 2, g.size.h / 2))).to_f64();
+            }
+        }
         self.space.refresh();
         self.needs_redraw = true;
-        stage(Stage::ScaleSave);
-        save(scale).map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
+    }
+}
+
+/// Rundungslücken (≤ 2 px) zwischen benachbarten Bildschirmen nach dem Umskalieren schließen.
+fn snap_edges(conf: &mut [crate::outputs::OutputConf], scale: f64) {
+    let size = |c: &crate::outputs::OutputConf| {
+        let m = c.mode.map(|(w, h, _)| (w, h)).unwrap_or((0, 0));
+        crate::outputs::logical_size(m, c.transform, scale)
+    };
+    for i in 1..conf.len() {
+        for j in 0..i {
+            let (a, b) = (size(&conf[j]), size(&conf[i]));
+            let (ax, ay) = conf[j].pos;
+            let (bx, by) = &mut conf[i].pos;
+            if (*bx - (ax + a.w)).abs() <= 2 {
+                *bx = ax + a.w;
+            } else if (ax - (*bx + b.w)).abs() <= 2 {
+                *bx = ax - b.w;
+            }
+            if (*by - (ay + a.h)).abs() <= 2 {
+                *by = ay + a.h;
+            } else if (ay - (*by + b.h)).abs() <= 2 {
+                *by = ay - b.h;
+            }
+        }
     }
 }
 
