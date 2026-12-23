@@ -214,8 +214,10 @@ where
     // Die Szene liegt in Gerätepixeln vor; das Chrom wird in Gerätepixeln gerastert
     let k = raster_scale(scale);
 
-    // Hintergrund hinter dem Fenster: roh (für Ecken) und Prüfsumme (für den Cache)
-    let raw = scene.crop(pos.x * k, pos.y * k, size.w * k, full_h * k);
+    // Hintergrund hinter dem Fenster: roh (für Ecken) und Prüfsumme (für den Cache). Kennt die
+    // Szene ihren Inhalt (Schlüssel), wird nur bei einem Neuaufbau ausgeschnitten.
+    let crop = || scene.crop(pos.x * k, pos.y * k, size.w * k, full_h * k);
+    let mut raw = (scene.id == 0).then(crop);
     let key = TitlebarKey {
         width: size.w,
         title: window_title(window),
@@ -224,12 +226,13 @@ where
         hover: None,
         maximized,
         pinned: data.pinned.get(),
-        backdrop: crate::glass::hash(&raw),
+        backdrop: raw.as_deref().map_or(scene.id, crate::glass::hash),
         scale: k,
     };
     let mut cache = data.glass.borrow_mut();
     let ck = (key.clone(), size.h, (pos.x << 16) ^ pos.y);
     if cache.as_ref().is_none_or(|c| c.key != ck) {
+        let raw = raw.get_or_insert_with(crop);
         // Weichzeichnen mit Rand, damit die gewölbte Kante Hintergrund von außerhalb brechen kann
         let r = chrome::window_radius(maximized);
         let m = if maximized { 0 } else { t.window.refraction.ceil() as i32 + 1 };
@@ -359,8 +362,8 @@ where
     let mut c = cell.borrow_mut();
     let k = raster_scale(scale);
     let kf = k as f32;
-    let raw = scene.crop(loc.x * k, loc.y * k, size.w * k, size.h * k);
-    let key = (size.w, size.h * 8 + k, crate::glass::hash(&raw) ^ ((loc.x as u64) << 32) ^ loc.y as u64);
+    let backdrop = if scene.id != 0 { scene.id } else { crate::glass::hash(&scene.crop(loc.x * k, loc.y * k, size.w * k, size.h * k)) };
+    let key = (size.w, size.h * 8 + k, backdrop ^ ((loc.x as u64) << 32) ^ loc.y as u64);
     if c.key != Some(key) {
         let m = t.window.refraction.ceil() as i32 + 1;
         let padded = crate::glass::frost(

@@ -320,6 +320,22 @@ fn glass_shows_window_behind_blurred() {
 }
 
 #[test]
+fn glass_reuses_backdrop_while_nothing_below_changes() {
+    let c = start("glassidle");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Unten", 0xFF0000FF);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Oben", 0x00000000);
+    let shot = c.runtime.join("idle.png");
+    let captures = || ipc(&c, serde_json::json!({"cmd": "stats"}))["glass_captures"].as_u64().unwrap();
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    let before = captures();
+    assert!(before > 0, "Glas muss die Szene mindestens einmal aufnehmen");
+    for _ in 0..5 {
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    }
+    assert_eq!(captures(), before, "unveränderte Szene darf nicht neu aufgenommen werden");
+}
+
+#[test]
 fn second_window_takes_focus_and_is_cascaded() {
     let c = start("focus");
     let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF00FF00);

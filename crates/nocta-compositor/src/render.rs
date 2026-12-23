@@ -313,6 +313,70 @@ fn gles_capture(
     Some(out)
 }
 
+/// Zuletzt aufgenommene Szene hinter einem Fenster oder einer Shell-Fläche (in deren user_data):
+/// Schlüssel und Pixel. Solange sich darunter nichts ändert, wird weder neu gezeichnet noch
+/// ausgelesen (KI-COMP-005).
+#[derive(Default)]
+struct SceneCache(std::cell::RefCell<Option<(u64, Vec<u8>)>>);
+
+/// Wie oft für Glas eine Szene offscreen gezeichnet und ausgelesen wurde (IPC `stats`).
+pub static GLASS_CAPTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Inhaltsschlüssel einer Elementliste – dieselben Merkmale, an denen smithays
+/// Schadensverfolgung Änderungen erkennt: Id, Commit-Zähler, Lage, Quelle, Drehung, Deckkraft.
+fn scene_key<R>(elements: &[NoctaElement<R>], size: (i32, i32), scale: f64) -> u64
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    use smithay::backend::renderer::element::Element;
+    use std::hash::{Hash, Hasher};
+    struct W<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+    impl std::fmt::Write for W<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (size, scale.to_bits(), elements.len()).hash(&mut h);
+    let sc = Scale::from(scale);
+    for e in elements {
+        e.id().hash(&mut h);
+        // CommitCounter hat kein Hash, aber Debug
+        let _ = std::fmt::Write::write_fmt(&mut W(&mut h), format_args!("{:?}{:?}", e.current_commit(), e.transform()));
+        let g = e.geometry(sc);
+        (g.loc.x, g.loc.y, g.size.w, g.size.h).hash(&mut h);
+        let s = e.src();
+        (s.loc.x.to_bits(), s.loc.y.to_bits(), s.size.w.to_bits(), s.size.h.to_bits(), e.alpha().to_bits()).hash(&mut h);
+    }
+    h.finish().max(1)
+}
+
+/// Szene hinter `owner` liefern: aus dem Cache, wenn der Schlüssel passt, sonst neu aufnehmen.
+fn backdrop<'c, R>(
+    renderer: &mut R,
+    cache: &'c SceneCache,
+    acc: &[NoctaElement<R>],
+    phys: (i32, i32),
+    scale: f64,
+) -> std::cell::Ref<'c, Option<(u64, Vec<u8>)>>
+where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    let key = scene_key(acc, phys, scale);
+    if cache.0.borrow().as_ref().is_none_or(|(k, _)| *k != key) {
+        let captured = {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
+            renderer.capture_scene(acc, phys, scale)
+        };
+        GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        *cache.0.borrow_mut() = captured.map(|p| (key, p));
+    }
+    cache.0.borrow()
+}
+
 /// Alle Elemente eines Ausgangs, oberstes zuerst.
 ///
 /// Aufbau von unten nach oben: Hintergrund → je Fenster (Schatten, Glaskörper, Inhalt,
@@ -439,18 +503,17 @@ where
             }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
-        let captured = {
-            let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
-            renderer.capture_scene(&acc, (phys.w, phys.h), scale)
-        };
+        let cache = window.user_data().get_or_insert(SceneCache::default);
+        let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
         let (above, below) = {
-            let pixels: &[u8] = match (&captured, wp_guard) {
-                (Some(p), _) => p,
-                (None, Some((w, _))) => &w.pixels,
-                (None, None) => &[],
+            let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
+                (Some((k, p)), _) => (p, *k),
+                (None, Some((w, _))) => (&w.pixels, 0),
+                (None, None) => (&[], 0),
             };
             if pixels.len() == (phys.w * phys.h * 4) as usize {
-                let scene = Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32 };
+                let scene =
+                    Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
                 decorations::glass_elements(renderer, window, loc, out_geo.loc, scale, active, &scene)
             } else {
                 (Vec::new(), Vec::new())
@@ -541,18 +604,16 @@ where
                 .map(NoctaElement::Surface)
                 .collect();
             if decorations::wants_glass(l.namespace()) {
-                let captured = {
-                    let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
-                    renderer.capture_scene(&acc, (phys.w, phys.h), scale)
-                };
-                let pixels: &[u8] = match (&captured, wp_guard) {
-                    (Some(p), _) => p,
-                    (None, Some((w, _))) => &w.pixels,
-                    (None, None) => &[],
+                let cache = l.user_data().get_or_insert(SceneCache::default);
+                let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
+                let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
+                    (Some((k, p)), _) => (p, *k),
+                    (None, Some((w, _))) => (&w.pixels, 0),
+                    (None, None) => (&[], 0),
                 };
                 if pixels.len() == (phys.w * phys.h * 4) as usize {
                     let scene =
-                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32 };
+                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
                     group.extend(
                         decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
                             .into_iter()

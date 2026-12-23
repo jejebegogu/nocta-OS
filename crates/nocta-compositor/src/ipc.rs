@@ -8,7 +8,7 @@
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
-//! `{"cmd":"quit"}`.
+//! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
 use crate::decorations::WindowData;
@@ -92,6 +92,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }
         }
+        Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
         Some("version") => json!({"ok": true, "version": env!("CARGO_PKG_VERSION")}),
         Some("windows") => {
             let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
