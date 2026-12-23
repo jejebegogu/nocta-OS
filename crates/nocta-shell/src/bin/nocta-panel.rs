@@ -54,7 +54,7 @@ struct Bar {
 }
 
 /// Was ein Menüpunkt tut
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Act {
     Move(Widget, Section),
     Shift(Widget, i32),
@@ -62,6 +62,8 @@ enum Act {
     Add(Widget, Section, usize),
     Settings,
     Power(PowerAction),
+    /// Eintrag im DBusMenu eines Statussymbols (Item, Menü-ID)
+    Tray(nocta_shell::tray::Item, i32),
 }
 
 struct Menu {
@@ -84,6 +86,7 @@ struct Sys {
     battery: Option<control::Battery>,
     load: Option<Load>,
     media: Option<(String, Media)>,
+    tray: Vec<nocta_shell::tray::Item>,
 }
 
 struct Panel {
@@ -101,6 +104,7 @@ struct Panel {
     cfg_mtime: Option<SystemTime>,
     sys: Arc<Mutex<Sys>>,
     menu: Option<Menu>,
+    tray: Option<Arc<nocta_shell::tray::Host>>,
 }
 
 fn cfg_mtime() -> Option<SystemTime> {
@@ -108,7 +112,7 @@ fn cfg_mtime() -> Option<SystemTime> {
 }
 
 /// Hintergrundfaden: alle 2 s Systemwerte lesen (nur für belegte Bausteine)
-fn spawn_sys(sys: Arc<Mutex<Sys>>) {
+fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
     std::thread::spawn(move || {
         let bus = nocta_shell::mpris::connect();
         let mut last_cpu: Option<(u64, u64)> = None;
@@ -137,6 +141,9 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>) {
             if used(Widget::Media) {
                 s.media = bus.as_ref().and_then(nocta_shell::mpris::current);
             }
+            if let Some(h) = tray.as_ref().filter(|_| used(Widget::Tray)) {
+                s.tray = h.read(bar::TRAY_PX);
+            }
             *sys.lock().unwrap() = s;
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -148,7 +155,17 @@ impl Panel {
         let (time, date) = bar::clock(&chrono::Local::now());
         let title = if self.cfg.find(Widget::Title).is_some() { nocta_shell::focused_title().unwrap_or_default() } else { String::new() };
         let s = self.sys.lock().unwrap().clone();
-        Model { title, time, date, wifi: s.wifi, volume: s.volume, battery: s.battery, load: s.load, media: s.media.map(|(_, m)| m) }
+        Model {
+            title,
+            time,
+            date,
+            wifi: s.wifi,
+            volume: s.volume,
+            battery: s.battery,
+            load: s.load,
+            media: s.media.map(|(_, m)| m),
+            tray: s.tray.iter().map(|t| t.icon.clone().unwrap_or_else(|| tray_fallback(&t.title))).collect(),
+        }
     }
 
     fn add_bar(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
@@ -268,6 +285,16 @@ impl Panel {
                     self.update();
                 }
             }
+            Widget::Tray => {
+                let items = self.sys.lock().unwrap().tray.clone();
+                if let (Some(h), Some(it)) = (&self.tray, bar::tray_index(&slot, items.len(), x).and_then(|k| items.get(k))) {
+                    let (sx, sy) = self.screen_pos(i, x);
+                    if !h.activate(it, sx, sy) {
+                        // Manche Apps haben nur ein Menü
+                        self.tray_menu(i, x, it.clone());
+                    }
+                }
+            }
             Widget::Power => {
                 let rows: Vec<(Row, Option<Act>)> = control::POWER
                     .iter()
@@ -298,9 +325,48 @@ impl Panel {
         }
     }
 
+    /// Ungefähre Bildschirmposition (für Apps, die ihr eigenes Menü dort öffnen)
+    fn screen_pos(&self, _i: usize, x: f64) -> (i32, i32) {
+        (bar::margin() + x as i32, bar::margin() + bar::height())
+    }
+
+    /// Menü eines Statussymbols: DBusMenu der App in Noctas Menü, sonst ihr eigenes
+    fn tray_menu(&mut self, i: usize, x: f64, it: nocta_shell::tray::Item) {
+        let Some(h) = self.tray.clone() else { return };
+        let entries = h.menu(&it);
+        if entries.is_empty() {
+            let (sx, sy) = self.screen_pos(i, x);
+            h.context_menu(&it, sx, sy);
+            return;
+        }
+        let rows: Vec<(Row, Option<Act>)> = entries
+            .into_iter()
+            .map(|e| match e {
+                nocta_shell::tray::MenuEntry::Separator => (Row::Separator, None),
+                nocta_shell::tray::MenuEntry::Item { id, label, enabled, depth } => {
+                    let label = format!("{}{label}", "   ".repeat(depth));
+                    if enabled {
+                        (Row::item(label), Some(Act::Tray(it.clone(), id)))
+                    } else {
+                        (Row::Heading(label), None)
+                    }
+                }
+            })
+            .collect();
+        self.open_menu(i, x, it.title.clone(), rows);
+    }
+
     /// Rechtsklick: Baustein verschieben/entfernen oder hinzufügen
     fn context_menu(&mut self, i: usize, x: f64) {
         let slot = bar::hit(&self.slots(i), x);
+        // Rechtsklick auf ein Statussymbol gehört der App
+        if let Some(s) = slot.filter(|s| s.widget == Widget::Tray) {
+            let items = self.sys.lock().unwrap().tray.clone();
+            if let Some(it) = bar::tray_index(&s, items.len(), x).and_then(|k| items.get(k)).cloned() {
+                self.tray_menu(i, x, it);
+                return;
+            }
+        }
         let mut rows: Vec<(Row, Option<Act>)> = Vec::new();
         let (title, add_to, add_at) = match slot {
             Some(s) => {
@@ -399,6 +465,12 @@ impl Panel {
         self.menu = None;
         let mut cfg = self.cfg.clone();
         match a {
+            Act::Tray(it, id) => {
+                if let Some(h) = &self.tray {
+                    h.menu_click(&it, id);
+                }
+                return;
+            }
             Act::Power(p) => {
                 if !control::power(p) {
                     eprintln!("nocta-panel: Energieaktion {p:?} fehlgeschlagen");
@@ -433,6 +505,13 @@ impl Panel {
     }
 }
 
+/// Ersatzsymbol für Items ohne lesbares Symbol: Anfangsbuchstabe in einem Kreis
+fn tray_fallback(title: &str) -> Vec<u8> {
+    let n = bar::TRAY_PX;
+    let name = title.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    nocta_shell::icons::fallback(&name, n).data().to_vec()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
@@ -443,7 +522,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = SlotPool::new((1920 * bar::height() * 4) as usize, &shm)?;
     let sys = Arc::new(Mutex::new(Sys::default()));
-    spawn_sys(sys.clone());
+    // Statussymbole: Nocta ist Watcher auf dem Sitzungsbus (ohne Bus: kein Tray)
+    let tray = zbus::blocking::Connection::session().ok().map(|c| Arc::new(nocta_shell::tray::Host::start(c)));
+    spawn_sys(sys.clone(), tray.clone());
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
@@ -459,6 +540,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg_mtime: cfg_mtime(),
         sys,
         menu: None,
+        tray,
     };
 
     let mut event_loop: EventLoop<Panel> = EventLoop::try_new()?;
@@ -570,7 +652,7 @@ impl PointerHandler for Panel {
                     PointerEventKind::Press { button: BTN_LEFT | BTN_RIGHT, .. } => m.pressed = at,
                     PointerEventKind::Release { button: BTN_LEFT | BTN_RIGHT, .. } => {
                         if at.is_some() && at == m.pressed.take() {
-                            if let Some(a) = at.and_then(|i| m.acts.get(i).copied().flatten()) {
+                            if let Some(a) = at.and_then(|i| m.acts.get(i).cloned().flatten()) {
                                 self.run_act(a);
                                 continue;
                             }

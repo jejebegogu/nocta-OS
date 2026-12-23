@@ -19,6 +19,7 @@ pub mod notify;
 pub mod pam;
 pub mod sysinfo;
 pub mod text;
+pub mod tray;
 pub mod updates;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.

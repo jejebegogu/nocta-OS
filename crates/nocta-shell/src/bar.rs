@@ -31,13 +31,15 @@ pub enum Widget {
     Cpu,
     Media,
     Power,
+    Tray,
 }
 
 impl Widget {
-    pub const ALL: [Widget; 9] = [
+    pub const ALL: [Widget; 10] = [
         Widget::Title,
         Widget::Clock,
         Widget::Date,
+        Widget::Tray,
         Widget::Wifi,
         Widget::Volume,
         Widget::Battery,
@@ -57,6 +59,7 @@ impl Widget {
             Widget::Cpu => "cpu",
             Widget::Media => "media",
             Widget::Power => "power",
+            Widget::Tray => "tray",
         }
     }
 
@@ -72,6 +75,7 @@ impl Widget {
             Widget::Cpu => "CPU und RAM",
             Widget::Media => "Medien",
             Widget::Power => "Ein/Aus",
+            Widget::Tray => "Statussymbole",
         }
     }
 
@@ -118,7 +122,7 @@ impl Default for Config {
         Config {
             left: vec![Widget::Title],
             center: vec![Widget::Clock],
-            right: vec![Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date],
+            right: vec![Widget::Tray, Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date],
         }
     }
 }
@@ -231,6 +235,19 @@ pub struct Model {
     pub battery: Option<Battery>,
     pub load: Option<Load>,
     pub media: Option<Media>,
+    /// Statussymbole fremder Apps: RGBA (vormultipliziert) in TRAY_PX×TRAY_PX
+    pub tray: Vec<Vec<u8>>,
+}
+
+/// Kantenlänge eines Statussymbols
+pub const TRAY_PX: u32 = 18;
+const TRAY_GAP: f32 = 8.0;
+
+/// Welches Statussymbol liegt unter x (innerhalb des Tray-Bausteins)?
+pub fn tray_index(slot: &Slot, n: usize, x: f64) -> Option<usize> {
+    let rel = x - slot.x0 as f64 + TRAY_GAP as f64 / 2.0;
+    let i = (rel / (TRAY_PX as f64 + TRAY_GAP as f64)).floor();
+    (i >= 0.0 && (i as usize) < n).then_some(i as usize)
 }
 
 const WEEKDAYS: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
@@ -314,6 +331,14 @@ fn natural(w: Widget, m: &Model) -> f32 {
             m.media.as_ref().map_or(0.0, |md| (16.0 + gap + text::measure(&media_label(md), size, Weight::Medium)).min(MEDIA_MAX))
         }
         Widget::Power => 16.0,
+        Widget::Tray => {
+            let n = m.tray.len() as f32;
+            if n == 0.0 {
+                0.0
+            } else {
+                n * TRAY_PX as f32 + (n - 1.0) * TRAY_GAP
+            }
+        }
     }
 }
 
@@ -513,6 +538,16 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)]) 
                 text::draw(&mut pm, &label, size, Weight::Medium, lx, cy, if md.playing { primary } else { secondary });
             }
             Widget::Power => glyph_power(&mut pm, x + 8.0, cy, primary),
+            Widget::Tray => {
+                let mut ix = x;
+                for icon in &m.tray {
+                    if let Some(src) = tiny_skia::Pixmap::from_vec(icon.clone(), tiny_skia::IntSize::from_wh(TRAY_PX, TRAY_PX).unwrap()) {
+                        let y = (cy - TRAY_PX as f32 / 2.0).round() as i32;
+                        pm.draw_pixmap(ix.round() as i32, y, src.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    }
+                    ix += TRAY_PX as f32 + TRAY_GAP;
+                }
+            }
         }
     }
     let mut out = pm.data().to_vec();
@@ -660,11 +695,12 @@ mod tests {
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),
             media: Some(Media { title: "Nachtlied".into(), artist: "Lagune".into(), playing: true }),
+            tray: vec![[200u8, 40, 40, 255].repeat((TRAY_PX * TRAY_PX) as usize); 2],
         };
         let cfg = Config {
             left: vec![Widget::Title, Widget::Media],
             center: vec![Widget::Clock],
-            right: vec![Widget::Cpu, Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date, Widget::Power],
+            right: vec![Widget::Tray, Widget::Cpu, Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date, Widget::Power],
         };
         let (w, h) = (1400, 30);
         let img = render(w, h, &cfg, &m, &[(Widget::Volume, 1.0)]);
@@ -679,7 +715,10 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 9);
+        assert_eq!(slots.len(), 10);
+        let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
+        assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
+        assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));
         for s in slots {
             let ink = (s.x0 as i32..s.x1 as i32)
                 .flat_map(|x| (0..h).map(move |y| (x, y)))

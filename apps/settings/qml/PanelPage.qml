@@ -19,7 +19,7 @@ ColumnLayout {
     // Hinweise zu Bausteinen, die nur mit passender Hardware oder Wiedergabe erscheinen
     readonly property var notes: ({
         wifi: "nur mit NetworkManager", battery: "nur mit Akku", volume: "nur mit PipeWire",
-        media: "nur während etwas spielt", cpu: "Auslastung alle 2 s"
+        media: "nur während etwas spielt", cpu: "Auslastung alle 2 s", tray: "Symbole von Apps wie Steam oder Discord"
     })
 
     onActiveChanged: if (active) reload()

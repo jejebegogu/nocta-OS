@@ -403,9 +403,12 @@ abgelaufenes Passwort ändern), bricht er mit „Anmeldung nicht möglich“ ab 
 
 
 ## KI-SHELL-006 · Obere Leiste: Bausteine
-Belegbar mit Aktives Fenster, Uhrzeit, Datum, WLAN, Lautstärke, Akku, CPU und RAM, Medien und Ein/Aus
-in drei Bereichen (`~/.config/nocta/panel`, Rechtsklick-Menü, Einstellungen → Leiste). Offen:
-Statussymbole fremder Apps (StatusNotifierItem) fehlen noch; alle Bildschirme teilen eine Belegung;
+Belegbar mit Aktives Fenster, Uhrzeit, Datum, Statussymbolen, WLAN, Lautstärke, Akku, CPU und RAM,
+Medien und Ein/Aus in drei Bereichen (`~/.config/nocta/panel`, Rechtsklick-Menü, Einstellungen →
+Leiste). Statussymbole: Nocta ist StatusNotifierWatcher; Klick → `Activate`, Rechtsklick → DBusMenu
+der App in Noctas Menü (Untermenüs eingerückt, keine Häkchen/Optionsfelder, keine Symbole im Menü),
+ohne Menü → `ContextMenu`. Neue Symbole erscheinen mit bis zu 2 s Verzögerung (kein Signal-Abo).
+Alte XEmbed-Trays (X11) gibt es nicht. Offen: alle Bildschirme teilen eine Belegung;
 WLAN, Lautstärke und Akku hängen an `nmcli`, `wpctl` und `/sys/class/power_supply` (ohne sie bleibt
 der Baustein unsichtbar) und sind im Container nur als Render-Test geprüft, nicht auf Hardware;
 Medien braucht einen MPRIS-Player auf dem Sitzungsbus. Werte kommen alle 2 s (Polling).

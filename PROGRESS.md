@@ -20,6 +20,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Statussymbole in der Leiste (StatusNotifierItem): Nocta übernimmt `org.kde.StatusNotifierWatcher`
+  auf dem Sitzungsbus (sonst Host am fremden Watcher), zeigt IconPixmap bzw. IconName, Klick ruft
+  `Activate`, Rechtsklick zeigt das DBusMenu der App in Noctas Menü und löst Einträge per `Event` aus.
+  Nachweis: Test `host_sees_item_activates_and_reads_menu` auf eigenem dbus-daemon (Anmelden, Symbol,
+  Klick, Menü, Verschwinden), live headless mit `examples/tray_demo.rs` (Activate und Menüeintrag kamen
+  an, Bildschirmfoto). Standardbelegung rechts: Statussymbole, WLAN, Lautstärke, Akku, Datum.
 - Obere Leiste anpassbar: neun Bausteine (Aktives Fenster, Uhrzeit, Datum, WLAN, Lautstärke, Akku,
   CPU und RAM, Medien über MPRIS, Ein/Aus mit Menü) in drei Bereichen. Rechtsklick auf die Leiste:
   verschieben, entfernen, hinzufügen; Klick auf WLAN/Lautstärke/Akku öffnet das Kontrollzentrum,
