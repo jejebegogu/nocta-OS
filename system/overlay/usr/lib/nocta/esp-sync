@@ -45,6 +45,14 @@ fi
 # Nur das eigene Layout anfassen (image/build.sh, nocta-install)
 [ -f "$esp/loader/entries/nocta.conf" ] && [ -d "$esp/nocta" ] || { say "übersprungen (kein Nocta-Layout auf der ESP)"; exit 0; }
 
+# Rückfall-Eintrag ohne Grafiktreiber (nocta-install::SAFE_OPTS) für ältere Installationen nachrüsten
+if [ ! -f "$esp/loader/entries/nocta-safe.conf" ]; then
+    sed -e 's#^title .*#title   Nocta (sicherer Grafikmodus)#' -e '/^sort-key /d' \
+        -e 's#^options \(.*\) quiet#options \1 nomodeset module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nocta.softgl#' \
+        "$esp/loader/entries/nocta.conf" > "$esp/loader/entries/nocta-safe.conf.new" \
+        && mv "$esp/loader/entries/nocta-safe.conf.new" "$esp/loader/entries/nocta-safe.conf"
+fi
+
 if cmp -s "$kernel" "$esp/nocta/vmlinuz" && cmp -s "$initrd" "$esp/nocta/initrd.img"; then
     say "aktuell ($kver)"; exit 0
 fi
@@ -52,7 +60,7 @@ fi
 if [ -f "$esp/nocta/vmlinuz" ] && ! cmp -s "$kernel" "$esp/nocta/vmlinuz"; then
     cp "$esp/nocta/vmlinuz" "$esp/nocta/vmlinuz.old"
     cp "$esp/nocta/initrd.img" "$esp/nocta/initrd.img.old"
-    sed -e 's#^title .*#title   Nocta (vorheriger Kernel)#' -e 's#^linux .*#linux   /nocta/vmlinuz.old#' \
+    sed -e 's#^title .*#title   Nocta (vorheriger Kernel)#' -e '/^sort-key /d' -e 's#^linux .*#linux   /nocta/vmlinuz.old#' \
         -e 's#^initrd .*#initrd  /nocta/initrd.img.old#' "$esp/loader/entries/nocta.conf" > "$esp/loader/entries/nocta-old.conf"
 fi
 cp "$kernel" "$esp/nocta/vmlinuz.new"

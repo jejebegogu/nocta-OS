@@ -6,6 +6,20 @@
 #   gestartet. Fehlermeldungen gehen nach stderr (Aufrufer leitet ins Sitzungsprotokoll um).
 soft() { export GBM_ALWAYS_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1; }
 case " $(cat /proc/cmdline 2>/dev/null) " in *" nocta.softgl "*) soft; exec nocta-compositor "$@" ;; esac
+# NVIDIA: Das Modul lädt beim Start etwas später als simpledrm. Ohne Warten nähme der Compositor
+# den einfachen Bildspeicher (keine GPU, keine Hz-Wahl). Höchstens 15 s auf nvidia-drm warten.
+for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    case " $(cat /proc/cmdline 2>/dev/null) " in *module_blacklist=*nvidia*) break ;; esac
+    modinfo nvidia-drm >/dev/null 2>&1 || break  # Treiber nicht installiert
+    i=0
+    while [ ! -d /sys/module/nvidia_drm ] || ! ls "$d"/drm/card* >/dev/null 2>&1; do
+        i=$((i + 1)); [ "$i" -gt 150 ] && { echo "nocta-compositor-start: nvidia-drm nach 15 s nicht bereit" >&2; break; }
+        sleep 0.1
+    done
+    break
+done
 start=$(date +%s)
 nocta-compositor "$@"
 rc=$?

@@ -23,6 +23,36 @@ if compgen -G "$SRC/deb/*.deb" >/dev/null; then
     rm -f "$R"/tmp/nocta-desktop_*.deb
 fi
 
+# NVIDIA-Treiber für RTX 20 bis 50 (D-037): Debian 13 hat nur 550, die RTX 50 braucht 570+ mit
+# offenen Kernelmodulen. Quelle ist NVIDIAs signierte Paketquelle für debian13 (cuda-keyring);
+# das Modul wird per DKMS für den Abbild-Kernel gebaut und muss danach da sein, sonst bricht der
+# Bau ab. Auf Rechnern ohne NVIDIA lädt nichts davon. Rückfall: Starteintrag „sicherer Grafikmodus“.
+if [[ -f "$SRC/nvidia" ]]; then
+    curl -fsSL --retry 4 -o "$R/tmp/cuda-keyring.deb" \
+        https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb
+    chroot "$R" dpkg -i /tmp/cuda-keyring.deb >/dev/null
+    rm -f "$R/tmp/cuda-keyring.deb"
+    KV="$(ls "$R/boot" | sed -n 's/^vmlinuz-//p' | sort -V | tail -1)"
+    chroot "$R" apt-get update -qq
+    # Kernel-Header für DKMS (auch für spätere Kernel-Updates), dann Treiber mit offenen Modulen
+    chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+        linux-headers-amd64 "linux-headers-$KV" dkms >/dev/null
+    chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-open >/dev/null
+    chroot "$R" dkms autoinstall -k "$KV" >/dev/null 2>&1 || true
+    chroot "$R" dpkg-query -W -f='NVIDIA: ${Package} ${Version}\n' nvidia-open nvidia-kernel-open-dkms nvidia-driver 2>/dev/null || true
+    chroot "$R" dkms status
+    for m in nvidia nvidia-drm nvidia-modeset; do
+        chroot "$R" modinfo -k "$KV" -F version "$m" >/dev/null \
+            || { echo "NVIDIA-Modul $m fehlt für Kernel $KV" >&2; exit 1; }
+    done
+    echo "NVIDIA-Module für $KV: $(chroot "$R" modinfo -k "$KV" -F version nvidia) ($(chroot "$R" modinfo -k "$KV" -F license nvidia))"
+    # Standby/Ruhezustand: Grafikspeicher sichern (sonst schwarzer Bildschirm nach dem Aufwachen)
+    for u in nvidia-suspend nvidia-resume nvidia-hibernate nvidia-suspend-then-hibernate; do
+        chroot "$R" systemctl enable "$u.service" >/dev/null 2>&1 || true
+    done
+    chroot "$R" apt-get clean
+fi
+
 # Desktop-Dateien eigener Rust-Programme (z. B. nocta-terminal), nur wenn das Programm da ist
 for d in "$SRC"/desktop/*.desktop; do
     [[ -f "$d" ]] || continue

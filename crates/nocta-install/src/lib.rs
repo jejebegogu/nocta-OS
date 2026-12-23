@@ -558,7 +558,20 @@ pub fn fstab(root_uuid: &str, esp_uuid: &str) -> String {
 /// Loader-Eintrag für systemd-boot
 pub fn loader_entry(root_uuid: &str, serial: bool) -> String {
     let extra = if serial { " console=tty0 console=ttyS0,115200" } else { "" };
-    format!("title   Nocta\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw quiet{extra}\n")
+    format!(
+        "title   Nocta\nsort-key a\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw quiet{extra}\n"
+    )
+}
+
+/// Rückfall-Eintrag: ohne Grafiktreiber (NVIDIA gesperrt, kein Modeset), Software-Rendering.
+/// Für den Fall, dass der Grafiktreiber nach einem Update oder auf neuer Hardware nicht lädt.
+pub const SAFE_OPTS: &str = "nomodeset module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nocta.softgl";
+
+pub fn loader_entry_safe(root_uuid: &str, serial: bool) -> String {
+    let extra = if serial { " console=tty0 console=ttyS0,115200" } else { "" };
+    format!(
+        "title   Nocta (sicherer Grafikmodus)\nsort-key b\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw {SAFE_OPTS}{extra}\n"
+    )
 }
 
 pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
@@ -678,6 +691,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.run("cp", &[&format!("{TARGET}/boot/initrd.img-{kver}"), &format!("{efi}/nocta/initrd.img")], None)?;
     r.write(&format!("{efi}/loader/loader.conf"), "default nocta.conf\ntimeout 2\nconsole-mode keep\n")?;
     r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid, plan.serial_console))?;
+    r.write(&format!("{efi}/loader/entries/nocta-safe.conf"), &loader_entry_safe(&root_uuid, plan.serial_console))?;
     if let Some(d) = &plan.dual {
         install_on_shared_esp(d, plan, r)?;
     }

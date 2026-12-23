@@ -409,3 +409,18 @@ mit Signed-By. Unsignierte Quellen (trusted=yes) werden nicht verwendet. Den
 Wiederherstellungspunkt vor dem Update legt snapper über seinen APT-Haken bzw. der Store an.
 **Folgen:** Ohne das Secret veröffentlicht die CI nichts (Hinweis im Lauf). /etc-Dateien sind
 nicht im Paket; Änderungen dort brauchen später Migrationen im postinst.
+
+## D-037 · 2026-12-23 · angenommen · NVIDIA-Treiber (offene Module) aus NVIDIAs Debian-Quelle im Abbild
+**Kontext:** Erstes Ziel ist ein PC mit RTX 5070 Ti. Debian 13 liefert nur Treiber 550 (auch sid,
+Stand 2026-12-23); RTX 50 (Blackwell) braucht 570+ mit offenen Kernelmodulen. Ohne Treiber
+bleibt nur der einfache Bildspeicher mit Software-Rendering.
+**Entscheidung:** Das Abbild bindet NVIDIAs signierte Paketquelle für debian13 ein (Paket
+cuda-keyring) und installiert `nvidia-open` mit DKMS samt Kernel-Headern; die CI prüft, dass
+nvidia, nvidia-drm und nvidia-modeset für den Abbild-Kernel gebaut sind. Updates kommen über
+apt, Kernel-Updates bauen das Modul per DKMS neu. nvidia-drm mit modeset=1 fbdev=1, Standby mit
+gesichertem Grafikspeicher. Rückfall in jedem Startmenü (installiert und ISO): „sicherer
+Grafikmodus“ mit `nomodeset module_blacklist=nvidia,… nocta.softgl`. Ältere Installationen
+bekommen den Eintrag über esp-sync. `NOCTA_NVIDIA=0` baut ohne.
+**Folgen:** Abbild etwa 2–3 GB größer (Standardgröße 7 GiB). Proprietärer Nutzerteil (libnvidia-*).
+Secure Boot muss aus bleiben (unsignierte DKMS-Module). Ohne echte Karte ungeprüft: Laden auf
+der Karte, GBM/EGL über NVIDIA, Modeset, Zeiger, Standby (KI-HW-002).

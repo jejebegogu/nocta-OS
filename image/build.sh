@@ -19,7 +19,9 @@ OUT="${1:-$ROOT_DIR/build/nocta.img}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nocta-image.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 SUITE="${NOCTA_SUITE:-trixie}"
-SIZE_MB="${NOCTA_SIZE_MB:-4096}"
+# NVIDIA-Treiber (D-037): Standard an; NOCTA_NVIDIA=0 baut ohne (kleiner, schneller, offline)
+NVIDIA="${NOCTA_NVIDIA:-1}"
+if [[ "$NVIDIA" == 1 ]]; then SIZE_MB="${NOCTA_SIZE_MB:-7168}"; else SIZE_MB="${NOCTA_SIZE_MB:-4096}"; fi
 ESP_MB=256
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT_DIR" log -1 --format=%ct 2>/dev/null || date +%s)}"
 
@@ -36,6 +38,7 @@ mkdir -p "$STAGE/image" "$STAGE/system" "$STAGE/bin" "$STAGE/desktop"
 cp "$ROOT_DIR"/crates/*/*.desktop "$STAGE/desktop/" 2>/dev/null || true
 cp "$ROOT_DIR/image/customize.sh" "$ROOT_DIR/image/mkroot.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
+[[ "$NVIDIA" == 1 ]] && touch "$STAGE/nvidia"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
     for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
@@ -119,7 +122,7 @@ if [[ -n "${NOCTA_ISO:-}" ]]; then
     entry() { printf 'title   %s\nsort-key %s\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions %s\n' "$1" "$2" "$3" > "$WORK/$4"; mcopy -i "$WORK/efiboot.img" "$WORK/$4" "::/loader/entries/$4"; }
     entry "Nocta Live (ausprobieren und installieren)" a "$ISO_OPTS" nocta-iso.conf
     # Rückfall bei Grafikproblemen: nur Firmware-Framebuffer (simpledrm), Software-Rendering
-    entry "Nocta Live (sicherer Grafikmodus)" b "$ISO_OPTS nomodeset nocta.softgl" nocta-iso-safe.conf
+    entry "Nocta Live (sicherer Grafikmodus)" b "$ISO_OPTS nomodeset module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nocta.softgl" nocta-iso-safe.conf
     # Ohne Oberfläche, Anmeldung auf der Textkonsole (Fehlersuche)
     entry "Nocta Live (nur Textkonsole)" c "$ISO_OPTS systemd.unit=multi-user.target" nocta-iso-text.conf
     mcopy -i "$WORK/efiboot.img" "$WORK/iso-loader.conf" ::/loader/loader.conf

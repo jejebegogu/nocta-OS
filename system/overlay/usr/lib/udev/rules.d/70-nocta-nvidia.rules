@@ -1,0 +1,4 @@
+# Nocta (D-037): nvidia-drm wird nicht über die PCI-Kennung geladen. Bei einer NVIDIA-Grafikkarte
+# (Hersteller 0x10de, Klasse 0x03xxxx) deshalb ausdrücklich laden. Im „sicheren Grafikmodus“
+# verhindert module_blacklist= das Laden; ohne installierten Treiber schlägt modprobe still fehl.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x03*", RUN+="/sbin/modprobe -q nvidia-drm"
