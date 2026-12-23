@@ -512,6 +512,7 @@ dual_check() { # SERIENNUMMER HOSTNAME FLAG
 }
 dual_check noctadual nocta-dual dual
 dual_check noctafree nocta-free free
+dual_check noctaesp2 nocta-esp2 esp2 # zwei ESPs: Installer muss die mit Windows nehmen
 
 # Ergebnis des Live-Starts (siehe oben)
 lr=$(live_slot)

@@ -56,6 +56,9 @@ pub struct Part {
     pub partn: u32,
     pub start: u64,
     pub mounted: bool,
+    /// ESP mit Windows-Start-Manager (EFI/Microsoft/Boot/bootmgfw.efi); nur ermittelt, wenn eine
+    /// Platte mehrere ESPs hat (`disks`)
+    pub windows_boot: bool,
 }
 
 impl Part {
@@ -103,8 +106,11 @@ impl Disk {
 
 impl Disk {
     /// Erste EFI-Systempartition der Platte
+    /// Die ESP für den Bootloader: bei mehreren (z. B. Windows und ein anderes Linux) die mit
+    /// dem Windows-Start-Manager, damit systemd-boot Windows im Menü zeigt; sonst die erste.
+    /// Die übrigen ESPs bleiben unberührt.
     pub fn esp(&self) -> Option<&Part> {
-        self.partitions.iter().find(|p| p.is_esp())
+        self.partitions.iter().find(|p| p.is_esp() && p.windows_boot).or_else(|| self.partitions.iter().find(|p| p.is_esp()))
     }
 
     /// Warum auf dieser Platte kein Dual Boot geht (None = geht)
@@ -202,6 +208,7 @@ pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
                         partn: num(&p["partn"]) as u32,
                         start: num(&p["start"]),
                         mounted: p["mountpoints"].as_array().is_some_and(|m| m.iter().any(|x| x.is_string())),
+                        windows_boot: false,
                     })
                     .collect()
             })
@@ -236,7 +243,20 @@ pub fn disks() -> Result<Vec<Disk>, String> {
     if !o.status.success() {
         return Err(format!("lsblk: {}", String::from_utf8_lossy(&o.stderr).trim()));
     }
-    parse_lsblk(&String::from_utf8_lossy(&o.stdout))
+    let mut disks = parse_lsblk(&String::from_utf8_lossy(&o.stdout))?;
+    for d in &mut disks {
+        if d.partitions.iter().filter(|p| p.is_esp()).count() > 1 {
+            for p in d.partitions.iter_mut().filter(|p| p.is_esp()) {
+                // Nur lesen, ohne Einhängen (mtools); ohne Rechte oder mtools bleibt es bei „nein“
+                p.windows_boot = Command::new("mdir")
+                    .args(["-i", &p.path, "::/EFI/Microsoft/Boot/bootmgfw.efi"])
+                    .env("MTOOLS_SKIP_CHECK", "1")
+                    .output()
+                    .is_ok_and(|o| o.status.success());
+            }
+        }
+    }
+    Ok(disks)
 }
 
 /// Partitionspfad: /dev/vda → /dev/vda1, /dev/nvme0n1 → /dev/nvme0n1p1
@@ -981,6 +1001,33 @@ mod tests {
         assert!(log.contains("efibootmgr -q --create --disk /dev/nvme0n1 --part 1 --label Nocta"));
         assert!(!log.contains("target/boot/efi/EFI/BOOT"));
         assert!(log.contains("/etc/adjtime"), "Hardware-Uhr in Ortszeit wie Windows");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Zwei ESPs auf einer Platte (z. B. Windows und deepin): Bootloader auf die mit Windows,
+    /// die andere bleibt unberührt und geschützt
+    #[test]
+    fn dual_boot_two_esps() {
+        let two = DUAL.replacen(
+            r#""fstype":"ntfs","label":null,"mountpoints":[null],"parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac""#,
+            r#""fstype":"vfat","label":null,"mountpoints":[null],"parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b""#,
+            1,
+        );
+        let mut d = parse_lsblk(&two).unwrap();
+        assert_eq!(d[1].esp().unwrap().path, "/dev/nvme0n1p1", "ohne Hinweis die erste ESP");
+        d[1].partitions[3].windows_boot = true;
+        let nv = &d[1];
+        assert_eq!(nv.esp().unwrap().path, "/dev/nvme0n1p4");
+        assert!(replace_refusal(nv, &nv.partitions[0]).is_some() && replace_refusal(nv, &nv.partitions[3]).is_some());
+        let root = tzroot();
+        let txt = plan("/dev/nvme0n1").replacen("\"hostname\"", "\"partition\":\"/dev/nvme0n1p5\",\"hostname\"", 1);
+        let (p, _) = parse_plan(&txt, &d, &root).unwrap();
+        let mut r = Runner::new(true);
+        run(&p, &mut r).unwrap();
+        let log = r.log.join("\n");
+        assert!(log.contains("mount -t vfat /dev/nvme0n1p4 /run/nocta-install/esp"));
+        assert!(!log.contains("/dev/nvme0n1p1 "), "die andere ESP wird nicht angefasst:\n{log}");
+        assert!(log.contains("efibootmgr -q --create --disk /dev/nvme0n1 --part 4 --label Nocta"));
         let _ = std::fs::remove_dir_all(root);
     }
 

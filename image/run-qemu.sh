@@ -24,9 +24,12 @@ if [[ "$MODE" == "--test" ]]; then
     # Dual-Boot-Platte (D-034): wie ein PC mit Windows und deepin; nur deepin darf ersetzt werden
     # (dual: deepin-Partition ersetzen, free: freier Platz wie beim Laptop)
     DUAL="$(mktemp)"; DPARTS="$(mktemp -d)"; FREE="$(mktemp)"; FPARTS="$(mktemp -d)"
-    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS"' EXIT
+    # esp2: zwei ESPs (deepin auf 1, Windows auf 5) wie möglicherweise beim PC
+    ESP2="$(mktemp)"; EPARTS="$(mktemp -d)"
+    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
     image/make-dual-disk.sh "$DUAL" "$DPARTS"
     image/make-dual-disk.sh --free "$FREE" "$FPARTS"
+    image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
     # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung
     truncate -s 160M "$XFER"
     truncate -s 20G "$TARGET"
@@ -36,6 +39,7 @@ if [[ "$MODE" == "--test" ]]; then
         -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
         -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual \
         -drive file="$FREE",format=raw,if=none,id=free,snapshot=off -device virtio-blk-pci,drive=free,serial=noctafree \
+        -drive file="$ESP2",format=raw,if=none,id=esp2,snapshot=off -device virtio-blk-pci,drive=esp2,serial=noctaesp2 \
         -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
@@ -88,7 +92,7 @@ if [[ "$MODE" == "--test" ]]; then
             # Startmenü muss Windows anbieten, Nocta muss bis zur Anmeldung kommen.
             # Beide Platten haben ihren NVRAM-Eintrag „Nocta“ in denselben Variablen; jeder Start
             # bekommt nur seine Platte, die Firmware überspringt den Eintrag der fehlenden.
-            for spec in "dual:$DUAL:$DPARTS:" "free:$FREE:$FPARTS:--free"; do
+            for spec in "dual:$DUAL:$DPARTS:" "free:$FREE:$FPARTS:--free" "esp2:$ESP2:$EPARTS:--two-esp"; do
                 IFS=: read -r name disk parts opt <<< "$spec"
                 [[ " $line " == *" $name=ok"* ]] || continue
                 # shellcheck disable=SC2086
@@ -116,7 +120,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0
