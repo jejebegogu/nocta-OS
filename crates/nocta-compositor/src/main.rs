@@ -6,6 +6,7 @@
 //! - `drm`: läuft direkt auf der Grafikkarte (echte Hardware, VM mit virtio-gpu)
 //! - `udev`: echte Hardware über DRM/KMS – folgt (ROADMAP M1)
 
+mod activation;
 mod anim;
 mod chrome;
 mod constraints;
@@ -19,6 +20,7 @@ mod grabs;
 mod handlers;
 mod headless;
 mod headless_gles;
+mod idle;
 mod input;
 mod ipc;
 mod keymap;
@@ -154,6 +156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     outputs::init(&mut event_loop, &mut state)?;
     // Xwayland vor dem Startbefehl, damit gestartete Programme DISPLAY erben
     xwayland::start(&mut event_loop, &mut state);
+    idle::init(&mut event_loop);
     night::init(&mut event_loop, &mut state)?;
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;

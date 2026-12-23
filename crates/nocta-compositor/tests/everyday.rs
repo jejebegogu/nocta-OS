@@ -1,0 +1,348 @@
+//! Alltags-Protokolle gegen den headless-Compositor mit echtem Wayland-Client:
+//! Leerlauf (Bildschirm aus, idle-inhibit), xdg-activation, keyboard-shortcuts-inhibit.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1};
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1, zwp_keyboard_shortcuts_inhibitor_v1,
+};
+use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+struct Compositor {
+    child: Child,
+    ipc: PathBuf,
+    runtime: PathBuf,
+}
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.runtime);
+    }
+}
+
+fn start(name: &str) -> Compositor {
+    let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&runtime).unwrap();
+    let ipc = runtime.join("ipc.sock");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless", "--size", "800x600", "--socket", "wl", "--ipc"])
+        .arg(&ipc)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_CONFIG_HOME", &runtime)
+        .env("RUST_LOG", "warn")
+        .env("NOCTA_XWAYLAND", "0")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("Compositor startet");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.starts_with("WAYLAND_DISPLAY="), "unerwartete Ausgabe: {line}");
+    Compositor { child, ipc, runtime }
+}
+
+fn ipc(c: &Compositor, req: serde_json::Value) -> serde_json::Value {
+    let mut s = UnixStream::connect(&c.ipc).expect("IPC-Verbindung");
+    writeln!(s, "{req}").unwrap();
+    let mut line = String::new();
+    BufReader::new(&s).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+#[derive(Default)]
+struct St {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    wm: Option<xdg_wm_base::XdgWmBase>,
+    seat: Option<wl_seat::WlSeat>,
+    idle: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
+    activation: Option<xdg_activation_v1::XdgActivationV1>,
+    shortcuts: Option<zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1>,
+    configured: bool,
+    frame_done: bool,
+    closed: bool,
+    /// Seriennummer des letzten keyboard.enter (für Aktivierungs-Token)
+    enter_serial: Option<u32>,
+    token: Option<String>,
+    shortcuts_active: bool,
+    /// Tasten, die beim Client ankamen (evdev-Code)
+    keys: Vec<u32>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for St {
+    fn event(st: &mut Self, reg: &wl_registry::WlRegistry, ev: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_registry::Event::Global { name, interface, .. } = ev {
+            match interface.as_str() {
+                "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
+                "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
+                "xdg_wm_base" => st.wm = Some(reg.bind(name, 2, qh, ())),
+                "wl_seat" => st.seat = Some(reg.bind(name, 5, qh, ())),
+                "zwp_idle_inhibit_manager_v1" => st.idle = Some(reg.bind(name, 1, qh, ())),
+                "xdg_activation_v1" => st.activation = Some(reg.bind(name, 1, qh, ())),
+                "zwp_keyboard_shortcuts_inhibit_manager_v1" => st.shortcuts = Some(reg.bind(name, 1, qh, ())),
+                _ => {}
+            }
+        }
+    }
+}
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for St {
+    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, ev: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = ev {
+            wm.pong(serial);
+        }
+    }
+}
+impl Dispatch<xdg_surface::XdgSurface, ()> for St {
+    fn event(st: &mut Self, s: &xdg_surface::XdgSurface, ev: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_surface::Event::Configure { serial } = ev {
+            s.ack_configure(serial);
+            st.configured = true;
+        }
+    }
+}
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for St {
+    fn event(st: &mut Self, _: &xdg_toplevel::XdgToplevel, ev: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_toplevel::Event::Close = ev {
+            st.closed = true;
+        }
+    }
+}
+impl Dispatch<wl_callback::WlCallback, ()> for St {
+    fn event(st: &mut Self, _: &wl_callback::WlCallback, ev: wl_callback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_callback::Event::Done { .. } = ev {
+            st.frame_done = true;
+        }
+    }
+}
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for St {
+    fn event(st: &mut Self, _: &wl_keyboard::WlKeyboard, ev: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            wl_keyboard::Event::Enter { serial, .. } => st.enter_serial = Some(serial),
+            wl_keyboard::Event::Leave { .. } => st.enter_serial = None,
+            wl_keyboard::Event::Key { key, state: wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => st.keys.push(key),
+            _ => {}
+        }
+    }
+}
+impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, ()> for St {
+    fn event(
+        st: &mut Self,
+        _: &xdg_activation_token_v1::XdgActivationTokenV1,
+        ev: xdg_activation_token_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = ev {
+            st.token = Some(token);
+        }
+    }
+}
+impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1, ()> for St {
+    fn event(
+        st: &mut Self,
+        _: &zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+        ev: zwp_keyboard_shortcuts_inhibitor_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match ev {
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Active => st.shortcuts_active = true,
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => st.shortcuts_active = false,
+            _ => {}
+        }
+    }
+}
+macro_rules! ignore {
+    ($($t:ty),*) => {$(
+        impl Dispatch<$t, ()> for St {
+            fn event(_: &mut Self, _: &$t, _: <$t as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wl_surface::WlSurface,
+    wl_seat::WlSeat,
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+    zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+    xdg_activation_v1::XdgActivationV1,
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1
+);
+
+fn until(conn: &Connection, q: &mut EventQueue<St>, st: &mut St, cond: impl Fn(&St) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !cond(st) {
+        assert!(Instant::now() < deadline, "Zeitüberschreitung beim Warten auf den Compositor");
+        conn.flush().unwrap();
+        q.roundtrip(st).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+struct App {
+    conn: Connection,
+    q: EventQueue<St>,
+    st: St,
+    surface: wl_surface::WlSurface,
+}
+
+impl App {
+    fn sync(&mut self) {
+        self.conn.flush().unwrap();
+        self.q.roundtrip(&mut self.st).unwrap();
+    }
+}
+
+/// Öffnet ein Fenster mit Tastatur und wartet, bis es den Tastaturfokus hat.
+fn open_app(c: &Compositor, title: &str) -> App {
+    let conn = Connection::from_socket(UnixStream::connect(c.runtime.join("wl")).unwrap()).unwrap();
+    let mut q = conn.new_event_queue();
+    let qh = q.handle();
+    conn.display().get_registry(&qh, ());
+    let mut st = St::default();
+    q.roundtrip(&mut st).unwrap();
+    st.seat.clone().expect("wl_seat").get_keyboard(&qh, ());
+    let surface = st.compositor.clone().unwrap().create_surface(&qh, ());
+    let xdg = st.wm.clone().unwrap().get_xdg_surface(&surface, &qh, ());
+    let top = xdg.get_toplevel(&qh, ());
+    top.set_title(title.into());
+    surface.commit();
+    until(&conn, &mut q, &mut st, |s| s.configured);
+    let (w, h) = (200, 150);
+    let path = c.runtime.join(format!("shm-{title}"));
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    (&file).write_all(&vec![0xffu8; (w * h * 4) as usize]).unwrap();
+    let pool = st.shm.clone().unwrap().create_pool(file.as_fd(), w * h * 4, &qh, ());
+    let buf = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &qh, ());
+    surface.attach(Some(&buf), 0, 0);
+    surface.damage_buffer(0, 0, w, h);
+    surface.frame(&qh, ());
+    surface.commit();
+    until(&conn, &mut q, &mut st, |s| s.frame_done && s.enter_serial.is_some());
+    std::mem::forget(file);
+    App { conn, q, st, surface }
+}
+
+fn focused_title(c: &Compositor) -> String {
+    let list = ipc(c, serde_json::json!({"cmd": "windows"}));
+    list["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["focused"] == true)
+        .map(|w| w["title"].as_str().unwrap().to_string())
+        .unwrap_or_default()
+}
+
+fn wait_idle(c: &Compositor, cond: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        let v = ipc(c, serde_json::json!({"cmd": "idle"}));
+        if cond(&v) {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "Leerlauf-Zustand nicht erreicht: {v}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn screen_goes_off_when_idle_unless_an_app_inhibits() {
+    let c = start("idle");
+    let mut a = open_app(&c, "video");
+    // Bildschirm nach 1 s aus; Eingabe schaltet ihn wieder ein
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "idle", "screen_off": 1, "save": false}))["ok"], true);
+    wait_idle(&c, |v| v["screen_is_off"] == true);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 10.0, "y": 10.0}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "idle"}))["screen_is_off"], false);
+
+    // Video läuft (idle-inhibit): Bildschirm bleibt an
+    let qh = a.q.handle();
+    let inhibitor = a.st.idle.clone().expect("zwp_idle_inhibit_manager_v1").create_inhibitor(&a.surface, &qh, ());
+    a.sync();
+    wait_idle(&c, |v| v["inhibited"] == true);
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "idle"}))["screen_is_off"], false);
+
+    // Video vorbei: Leerlauf zählt wieder
+    inhibitor.destroy();
+    a.sync();
+    wait_idle(&c, |v| v["screen_is_off"] == true);
+}
+
+#[test]
+fn activation_token_raises_window_only_from_focused_app() {
+    let c = start("activate");
+    let mut a = open_app(&c, "firefox");
+    let mut b = open_app(&c, "discord");
+    a.sync();
+    assert_eq!(focused_title(&c), "discord");
+
+    // Hintergrund-App ohne Fokus will sich vordrängen: abgelehnt
+    let qh = a.q.handle();
+    let t = a.st.activation.clone().expect("xdg_activation_v1").get_activation_token(&qh, ());
+    t.set_surface(&a.surface);
+    t.commit();
+    until(&a.conn, &mut a.q, &mut a.st, |s| s.token.is_some());
+    a.st.activation.clone().unwrap().activate(a.st.token.take().unwrap(), &a.surface);
+    a.sync();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(focused_title(&c), "discord");
+
+    // Discord (fokussiert) öffnet einen Link: Token mit seiner Eingabe, Firefox kommt nach vorne
+    let qh = b.q.handle();
+    let serial = b.st.enter_serial.unwrap();
+    let t = b.st.activation.clone().unwrap().get_activation_token(&qh, ());
+    t.set_serial(serial, b.st.seat.as_ref().unwrap());
+    t.set_surface(&b.surface);
+    t.commit();
+    until(&b.conn, &mut b.q, &mut b.st, |s| s.token.is_some());
+    let token = b.st.token.take().unwrap();
+    a.st.activation.clone().unwrap().activate(token, &a.surface);
+    a.sync();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while focused_title(&c) != "firefox" {
+        assert!(Instant::now() < deadline, "Firefox kam nicht nach vorne");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn game_can_take_super_shortcuts() {
+    const KEY_LEFTMETA: u64 = 125;
+    const KEY_Q: u64 = 16;
+    let c = start("shortcuts");
+    let mut g = open_app(&c, "vm");
+    let super_q = |c: &Compositor| {
+        ipc(c, serde_json::json!({"cmd": "key", "code": KEY_LEFTMETA, "state": "press"}));
+        ipc(c, serde_json::json!({"cmd": "key", "code": KEY_Q}));
+        ipc(c, serde_json::json!({"cmd": "key", "code": KEY_LEFTMETA, "state": "release"}));
+    };
+    let qh = g.q.handle();
+    g.st.shortcuts.clone().expect("zwp_keyboard_shortcuts_inhibit_manager_v1").inhibit_shortcuts(
+        &g.surface,
+        g.st.seat.as_ref().unwrap(),
+        &qh,
+        (),
+    );
+    until(&g.conn, &mut g.q, &mut g.st, |s| s.shortcuts_active);
+    // Super+Q geht an die App statt das Fenster zu schließen
+    super_q(&c);
+    until(&g.conn, &mut g.q, &mut g.st, |s| s.keys.contains(&(KEY_Q as u32)));
+    assert!(!g.st.closed, "Nocta hat Super+Q selbst ausgewertet");
+}

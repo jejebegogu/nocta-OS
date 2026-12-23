@@ -41,6 +41,9 @@ enum Action {
 
 impl Nocta {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        if !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) {
+            self.note_activity();
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 self.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
@@ -101,6 +104,12 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
         let locked = self.is_locked();
+        // Spiel oder VM im Vordergrund will alle Tasten (keyboard-shortcuts-inhibit): Nocta-Kürzel aus
+        let shortcuts_off = {
+            use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;
+            let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+            focus.is_some_and(|s| self.seat.keyboard_shortcuts_inhibitor_for_surface(&s).is_some_and(|i| i.is_active()))
+        };
         if self.pointer_fx.key(code.raw(), pressed, self.pointer_location, time) {
             self.needs_redraw = true;
         }
@@ -128,8 +137,11 @@ impl Nocta {
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                 return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
             }
-            if locked {
-                // Gesperrt: keine Kürzel, alles geht an die Lock-Surface.
+            if locked || shortcuts_off {
+                // Gesperrt: keine Kürzel, alles geht an die Lock-Surface. Kürzel abgegeben: an die App.
+                if shortcuts_off {
+                    st.super_launch = false;
+                }
                 return FilterResult::Forward;
             }
             if pressed && mods.logo {

@@ -516,3 +516,12 @@ Tablet-Zeiger (absolute Position) gibt es keine relative Bewegung.
 32-Bit-Treiber kommen mit dem Abbild. Ob Steam startet, prüft nur der optionale CI-Lauf mit
 `steam=true` in QEMU (virtio-gpu, Software-Rendering, 2 GB RAM) bis zum Anmeldefenster. Auf der
 RTX 5070 Ti ungeprüft. Spiele selbst sind nirgends geprüft.
+
+## KI-IDLE-001 · Leerlauf: erster Umfang (2026-12-23)
+Bildschirm aus, Sperre nach Leerlauf, idle-inhibit, xdg-activation und keyboard-shortcuts-inhibit
+sind in `tests/everyday.rs` mit echtem Wayland-Client geprüft (die Tests schlagen ohne die
+jeweilige Funktion fehl); DPMS-aus und wieder an auf virtio-gpu prüft der VM-Test (`idle=ok`).
+Offen: Einstellungsseite in „Einstellungen“ fehlt (nur Datei und IPC), Bereitschaft nach
+Leerlauf (`power.idle_action`) wirkt nicht, weil Nocta logind keinen Leerlauf meldet, X11-Spiele
+halten den Bildschirm nicht an (Xwayland kennt idle-inhibit nicht; nur Wayland-Apps und Apps mit
+Portal), presentation-time fehlt noch. Auf echten Monitoren ungeprüft.

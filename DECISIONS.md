@@ -493,3 +493,21 @@ dort als Flatpak-Erweiterung passend zur Version vorliegen).
 **Abgrenzung:** Steam Play/Proton (Windows-Spiele in Steam) ist eine Einstellung in Steam, keine
 Nocta-Funktion; ob das zur Regel „kein Wine/Proton“ passt, entscheidet der Auftraggeber.
 **Folgen:** Abbild wächst (Standardgröße 8704 MB mit NVIDIA, 5120 MB ohne).
+
+## D-042 · 2026-12-23 · angenommen · Leerlauf im Compositor, Alltags-Protokolle für Apps
+**Kontext:** Für den Alltag fehlten: Bildschirm aus nach Leerlauf (und nicht während Videos und
+Spielen), Fenster nach vorne holen (Link aus Discord öffnet Firefox), Tastenkürzel an Spiele und
+VMs abgeben. loginds `IdleAction` greift bei grafischen Sitzungen nur, wenn die Sitzung ihren
+Leerlauf meldet, was Nocta nicht tut.
+**Entscheidung:** Der Compositor zählt den Leerlauf selbst (`idle.rs`): nach `screen_off` Sekunden
+(Standard 600) gehen die Bildschirme per DPMS aus (DRM `clear`), nach `lock` Sekunden (Standard 0 =
+nie) startet die Sperre. Eingabe schaltet wieder ein. Apps verhindern das über idle-inhibit-v1;
+ext-idle-notify-v1 für Leerlauf-Dienste. xdg-activation-v1 holt ein Fenster nur nach vorne, wenn
+das Token höchstens 10 s alt ist und von einer Eingabe der gerade fokussierten App stammt (sonst
+könnten sich Hintergrund-Apps vordrängen). keyboard-shortcuts-inhibit-v1 wird gewährt; Strg+Alt+Fn
+bleibt beim System. Einstellungen in `~/.config/nocta/idle`, IPC `{"cmd":"idle"}`.
+**Alternativen:** logind-Leerlauf über SetIdleHint (verworfen vorerst: DBus-Anbindung im
+Compositor, und das Abschalten des Bildschirms muss trotzdem der Compositor machen); Sperre
+standardmäßig an (verworfen vorerst: Auftraggeber nutzt einen Heim-PC, Sperre bleibt einstellbar).
+**Folgen:** `power.idle_action` (Bereitschaft nach Leerlauf über logind) bleibt ohne Wirkung, bis
+Nocta den Leerlauf an logind meldet (KI-IDLE-001).

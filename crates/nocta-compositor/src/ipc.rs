@@ -93,6 +93,37 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
         }
         Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
+        // Leerlauf (idle.rs): lesen; mit "screen_off"/"lock" (Sekunden, 0 = nie) setzen und speichern
+        Some("idle") => {
+            let mut c = state.idle.config;
+            let mut changed = false;
+            for (key, slot) in [("screen_off", &mut c.screen_off), ("lock", &mut c.lock)] {
+                if let Some(v) = req.get(key) {
+                    match v.as_u64() {
+                        Some(n) => {
+                            *slot = n;
+                            changed = true;
+                        }
+                        None => return json!({"ok": false, "error": format!("{key}: Sekunden als Zahl erwartet")}),
+                    }
+                }
+            }
+            if changed {
+                state.idle.config = c;
+                if req.get("save").and_then(Value::as_bool).unwrap_or(true) {
+                    if let Err(e) = crate::idle::save(c) {
+                        return json!({"ok": false, "error": format!("Speichern: {e}")});
+                    }
+                }
+            }
+            json!({
+                "ok": true,
+                "screen_off": c.screen_off, "lock": c.lock,
+                "idle_seconds": state.idle.last_activity.elapsed().as_secs_f64(),
+                "inhibited": state.idle.inhibited(),
+                "screen_is_off": state.idle.screen_off,
+            })
+        }
         Some("version") => {
             json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "xdisplay": state.xdisplay, "xwm": state.xwm.is_some()})
         }
@@ -287,6 +318,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("pointer") => {
             use smithay::backend::input::ButtonState;
             let time = state.start_time.elapsed().as_millis() as u32;
+            state.note_activity();
             if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 state.pointer_moved((x, y).into(), time);
             }
@@ -356,6 +388,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             };
             let time = state.start_time.elapsed().as_millis() as u32;
             let kc = smithay::input::keyboard::Keycode::new(code as u32 + 8);
+            state.note_activity();
             match req.get("state").and_then(Value::as_str) {
                 Some("press") => state.keyboard_key(kc, KeyState::Pressed, time),
                 Some("release") => state.keyboard_key(kc, KeyState::Released, time),

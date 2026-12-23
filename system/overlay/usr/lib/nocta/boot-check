@@ -337,6 +337,23 @@ x11_check() {
     [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && steam_check
 }
 
+# Leerlauf (D-042) auf echter (virtueller) GPU: Bildschirm aus (DPMS), Eingabe schaltet ihn
+# wieder ein und es werden wieder Bilder gezeigt.
+idle_check() {
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"idle","screen_off":1,"save":false}' >/dev/null 2>&1
+    sleep 3
+    off=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"idle"}' 2>/dev/null)
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"idle","screen_off":0,"save":false}' >/dev/null 2>&1
+    p1=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
+    nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"pointer","x":300,"y":300}' >/dev/null 2>&1
+    sleep 2
+    on=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"idle"}' 2>/dev/null)
+    p2=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"backend"}' 2>/dev/null | grep -o '"presented":[0-9]*' | head -n1 | cut -d: -f2)
+    log "NOCTA-DRM-LOG: idle: aus=$off an=$on Bilder danach=$((${p2:-0} - ${p1:-0}))"
+    echo "$off" | grep -q '"screen_is_off":true' && echo "$on" | grep -q '"screen_is_off":false' \
+        && [ "$((${p2:-0} - ${p1:-0}))" -ge 1 ] && msg="$msg idle=ok"
+}
+
 steam_check() {
     log "NOCTA-DRM-LOG: steam: Installation startet"
     echo 'steam steam/question select I AGREE' | debconf-set-selections
@@ -374,7 +391,7 @@ drm_check() {
     seatd -g root >/run/nocta-seatd.log 2>&1 &
     seatd_pid=$!
     sleep 1
-    XDG_RUNTIME_DIR=$rt LIBSEAT_BACKEND=seatd LIBGL_ALWAYS_SOFTWARE=1 RUST_LOG=info \
+    XDG_RUNTIME_DIR=$rt LIBSEAT_BACKEND=seatd LIBGL_ALWAYS_SOFTWARE=1 RUST_LOG=info NOCTA_IDLE=0 \
         nocta-compositor --backend drm --socket wl-test --ipc "$rt/ipc.sock" >/run/nocta-drm.log 2>&1 &
     comp_pid=$!
     i=0
@@ -471,6 +488,7 @@ drm_check() {
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
     x11_check
+    idle_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

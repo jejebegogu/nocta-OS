@@ -96,6 +96,12 @@ pub struct Nocta {
     /// wlr-data-control: Zwischenablage-Werkzeuge (wl-copy/wl-paste, Verlaufsdienste) ohne Fokus
     pub data_control_state: smithay::wayland::selection::wlr_data_control::DataControlState,
     /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
+    /// Leerlauf: Bildschirm aus, Sperren, idle-inhibit/-notify (idle.rs)
+    pub idle: crate::idle::Idle,
+    pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
+    pub keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
+    #[allow(dead_code)] // hält nur das Global am Leben
+    pub idle_inhibit_state: smithay::wayland::idle_inhibit::IdleInhibitManagerState,
     #[allow(dead_code)] // hält nur das Global am Leben
     pub pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState,
     #[allow(dead_code)] // hält nur das Global am Leben
@@ -172,7 +178,7 @@ impl Nocta {
         Ok(Nocta {
             start_time: Instant::now(),
             socket_name,
-            display_handle: dh,
+            display_handle: dh.clone(),
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             space: Space::default(),
@@ -212,6 +218,10 @@ impl Nocta {
             data_control_state,
             pointer_constraints_state,
             relative_pointer_state,
+            idle: crate::idle::Idle::new(&dh, event_loop.handle()),
+            xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
+            keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),
+            idle_inhibit_state: smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh),
             _fractional_scale_state: fractional_scale_state,
             _viewporter_state: viewporter_state,
             seat,

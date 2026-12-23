@@ -275,7 +275,34 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     Ok(())
 }
 
+/// Leerlauf (idle.rs): alle Bildschirme aus (DPMS aus, Ebenen leer). Ohne DRM nichts zu tun.
+pub fn screens_off(state: &mut Nocta) {
+    if let Backend::Drm(b) = &mut state.backend {
+        for s in b.surfaces.iter_mut() {
+            if let Err(e) = s.compositor.clear() {
+                tracing::warn!("Bildschirm ausschalten: {e}");
+            }
+            s.pending = false;
+        }
+    }
+}
+
+/// Bildschirme wieder an: der nächste queue_frame schaltet sie ein, Zustand neu aufbauen.
+pub fn screens_on(state: &mut Nocta) {
+    if let Backend::Drm(b) = &mut state.backend {
+        for s in b.surfaces.iter_mut() {
+            if let Err(e) = s.compositor.reset_state() {
+                tracing::warn!("Bildschirm einschalten: {e}");
+            }
+            s.pending = false;
+        }
+    }
+}
+
 fn render_all(state: &mut Nocta) {
+    if state.idle.screen_off {
+        return;
+    }
     let crtcs: Vec<crtc::Handle> = match &state.backend {
         Backend::Drm(b) => b.surfaces.iter().filter(|s| !s.pending).map(|s| s.crtc).collect(),
         _ => return,
