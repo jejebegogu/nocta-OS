@@ -9,13 +9,15 @@ concurrency:
 jobs:
   image:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # Nocta-Paketquelle als Release-Anhänge (D-035)
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Abhängigkeiten
         run: |
           sudo apt-get update
-          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g fdisk qemu-system-x86 ovmf \
+          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g apt-utils fdisk qemu-system-x86 ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
             libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
             libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64 \
@@ -52,6 +54,7 @@ jobs:
         env:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
           NOCTA_EXTRA_ROOT: ${{ github.workspace }}/build/extra-root
+          NOCTA_DEB_DIR: ${{ github.workspace }}/build/deb
           NOCTA_ISO: ${{ github.workspace }}/build/nocta.iso
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
@@ -89,3 +92,9 @@ jobs:
           path: build/nocta.iso
           retention-days: 14
           compression-level: 0
+      - name: Nocta-Paketquelle aktualisieren (nur main, nach allen Tests)
+        if: github.ref == 'refs/heads/main' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOCTA_APT_SIGNING_KEY: ${{ secrets.NOCTA_APT_SIGNING_KEY }}
+        run: packaging/publish-apt.sh build/deb

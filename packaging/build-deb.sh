@@ -3,11 +3,12 @@
 # Rust-Programme, Qt-Apps samt QML-Modul und die Systemdateien unter /usr aus system/overlay.
 # /etc bleibt draußen (Konfiguration gehört dem System; Änderungen dort kommen über Migrationen).
 #   packaging/build-deb.sh BIN_DIR EXTRA_ROOT AUSGABE_VERZ [VERSION]
-# Ohne VERSION: 0.JJJJMMTT.HHMM+git<kurz>. Braucht dpkg-deb, kein root (--root-owner-group).
+# Ohne VERSION: 0.JJJJMMTT.HHMMSS (steigt mit jedem Bau; ohne „+“, das GitHub in Dateinamen von
+# Release-Anhängen ersetzt). Braucht dpkg-deb, kein root (--root-owner-group).
 set -euo pipefail
 BIN=$1 EXTRA=$2 OUT=$3
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=${4:-0.$(date -u +%Y%m%d.%H%M)+git$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo 0)}
+VERSION=${4:-0.$(date -u +%Y%m%d.%H%M%S)}
 P="$(mktemp -d)"; trap 'rm -rf "$P"' EXIT
 D="$P/nocta-desktop"
 mkdir -p "$D/DEBIAN" "$D/usr/bin" "$OUT"

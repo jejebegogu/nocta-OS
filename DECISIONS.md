@@ -392,3 +392,20 @@ wird erst bei Bestätigung, je Anschluss eine Zeile in `~/.config/nocta/display`
 = erster Ausgang im Space. Bildschirme müssen sich berühren und dürfen sich nicht überlappen.
 Verworfen: wlr-output-management (bräuchte einen eigenen Client und löst die Probezeit nicht);
 Zurücksetzen durch die App (bliebe bei einem Absturz oder schwarzem Bild aus).
+
+## D-036 · 2026-12-23 · angenommen · Nocta-Updates als Paket nocta-desktop aus eigener apt-Quelle
+**Kontext:** Bisher kamen nur Debian-Pakete als Update; eigene Teile (Compositor, Shell, Apps,
+Windows-Schicht) lagen unverpackt im Abbild. Für den Alltag braucht es Updates ohne
+Neuinstallation, mit Wiederherstellungspunkt davor. Die Person hat entschieden: Repo bleibt
+öffentlich, Updates einrichten. GitHub Pages und Secrets lassen sich aus der Agenten-Umgebung
+nicht einschalten.
+**Entscheidung:** `packaging/build-deb.sh` baut `nocta-desktop` (Version 0.JJJJMMTT.HHMMSS). Das
+Abbild installiert es per dpkg, damit spätere Versionen als normales Upgrade erscheinen. Die CI
+veröffentlicht nach allen Tests auf main ein flaches apt-Repository als Anhänge des Releases
+`apt` (`packaging/publish-apt.sh`): Packages, Release, InRelease/Release.gpg, nur das neueste
+Paket. Signiert mit eigenem Ed25519-Schlüssel (Secret `NOCTA_APT_SIGNING_KEY`), öffentlicher Teil
+in `/usr/share/keyrings/nocta-archive-keyring.gpg`, Quelle `/etc/apt/sources.list.d/nocta.sources`
+mit Signed-By. Unsignierte Quellen (trusted=yes) werden nicht verwendet. Den
+Wiederherstellungspunkt vor dem Update legt snapper über seinen APT-Haken bzw. der Store an.
+**Folgen:** Ohne das Secret veröffentlicht die CI nichts (Hinweis im Lauf). /etc-Dateien sind
+nicht im Paket; Änderungen dort brauchen später Migrationen im postinst.

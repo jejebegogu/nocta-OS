@@ -15,6 +15,14 @@ for b in "$SRC"/bin/*; do
     [[ -f "$b" ]] && install -m 0755 "$b" "$R/usr/bin/$(basename "$b")"
 done
 
+# Paket nocta-desktop registrieren (D-036): dieselben Dateien wie oben, aber dpkg kennt sie jetzt,
+# und neuere Versionen aus der Nocta-Paketquelle kommen als normales Update
+if compgen -G "$SRC/deb/*.deb" >/dev/null; then
+    cp "$SRC"/deb/*.deb "$R/tmp/"
+    chroot "$R" sh -c 'dpkg -i /tmp/nocta-desktop_*.deb' >/dev/null
+    rm -f "$R"/tmp/nocta-desktop_*.deb
+fi
+
 # Desktop-Dateien eigener Rust-Programme (z. B. nocta-terminal), nur wenn das Programm da ist
 for d in "$SRC"/desktop/*.desktop; do
     [[ -f "$d" ]] || continue

@@ -43,6 +43,11 @@ if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
 fi
 # Optional: NOCTA_EXTRA_ROOT=Verzeichnisbaum, der so ins Root-Dateisystem kommt (z. B. per
 # „cmake --install“ mit DESTDIR gebaute Qt-Apps wie nocta-settings samt QML-Modul).
+# Optional: NOCTA_DEB_DIR=Verzeichnis mit nocta-desktop_*.deb (packaging/build-deb.sh). Das Paket
+# wird im Abbild per dpkg registriert, damit spätere Versionen als Update kommen (D-036).
+if [[ -n "${NOCTA_DEB_DIR:-}" && -d "$NOCTA_DEB_DIR" ]]; then
+    mkdir -p "$STAGE/deb" && cp "$NOCTA_DEB_DIR"/*.deb "$STAGE/deb/"
+fi
 if [[ -n "${NOCTA_EXTRA_ROOT:-}" && -d "$NOCTA_EXTRA_ROOT" ]]; then
     cp -r "$NOCTA_EXTRA_ROOT" "$STAGE/extra"
 fi

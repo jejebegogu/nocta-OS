@@ -1,0 +1,6 @@
+# Nocta-Paketquelle (D-036): eigene Teile (Compositor, Shell, Apps, Windows-Schicht) als Paket
+# nocta-desktop. Flaches Repository als Release-Anhänge auf GitHub, signiert.
+Types: deb
+URIs: https://github.com/jejebegogu/nocta-OS/releases/download/apt/
+Suites: ./
+Signed-By: /usr/share/keyrings/nocta-archive-keyring.gpg

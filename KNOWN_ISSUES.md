@@ -495,7 +495,8 @@ nach dem Wiederherstellungsschlüssel), Windows verkleinern, Touch-Bedienung im 
   Debian 13 hat 6.12. Das Modell mit 13. Generation sollte passen (nicht geprüft).
 - Touchscreen, Stift, Tablet-Modus und automatisches Drehen: Compositor verarbeitet keine
   Touch-Ereignisse.
-- Eigene Nocta-Teile bekommen noch keine Updates (nur Debian-Pakete über PackageKit).
+- Eigene Nocta-Teile bekommen noch keine Updates (nur Debian-Pakete über PackageKit). Weg dafür
+  steht (D-036), siehe KI-UPD-001.
 - VirtualBox 7.2 (Windows, EFI, VMSVGA): erster Start der ISO blieb einmal schwarz, auch auf
   Strg+Alt+F2; nach Neustart lief sie. Ursache unbekannt. Seitdem: Startmeldungen auf dem
   Bildschirm statt nur seriell, Einträge „sicherer Grafikmodus“ und „nur Textkonsole“,
@@ -521,3 +522,10 @@ Container wirklich aktualisiert), nur der Abbruchweg; keine Anzeige, welche Pake
 zwei Punkten unterscheiden; Löschen einzelner Punkte fehlt (snapper räumt nach Anzahl auf);
 Zeitangaben werden als UTC gelesen.
 
+
+## KI-UPD-001 · Nocta-Paketquelle noch nicht aktiv (2026-12-23)
+Paket nocta-desktop wird gebaut und im Abbild registriert, Quelle und öffentlicher Schlüssel
+liegen im System (D-036). Veröffentlicht wird erst, wenn das CI-Secret NOCTA_APT_SIGNING_KEY
+gesetzt ist (aus der Agenten-Umgebung nicht möglich). Bis dahin meldet `apt update` für die
+Nocta-Quelle einen Fehler (404), Debian-Updates laufen trotzdem. Ein echtes Upgrade von
+nocta-desktop auf einem installierten System ist noch nicht vorgeführt.
