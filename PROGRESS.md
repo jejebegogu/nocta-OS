@@ -26,6 +26,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
   Stelle, Split-Knöpfe, Port mit Auf/Ab-Feld (msctls_updown32 neu). Test `netz_und_shell`.
 - Installer: Dual Boot neben Windows (D-034), Partition ersetzen oder freien Platz nutzen.
   Nachweis bisher: Unit-Tests im Trockenlauf und sfdisk am Abbild; VM-Test in CI ausstehend.
+  Erster CI-Lauf (c006a1b): Installation auf beide Testplatten erfolgreich, Start danach nicht. Ursache
+  per QEMU/OVMF mit systemd-boot nachgestellt: falsche Partitionsart-GUID für XBOOTLDR
+  (…b275fd95f72c statt …b275fd6f7172), systemd-boot fand die Boot-Partition deshalb nicht. Mit
+  korrigierter GUID zeigt das Startmenü „Nocta“ und „Windows Boot Manager“.
 - Alltag: Super kurz antippen öffnet den Starter (im Headless-Compositor per IPC-Tasten geprüft:
   Antippen öffnet, Super+Leertaste schließt, Super+Taste öffnet nicht). Energieknöpfe im
   Kontrollzentrum (Sperren, Standby, Neustart, Aus) und auf Anmelde-/Sperrbildschirm (Standby,

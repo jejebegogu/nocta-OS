@@ -28,12 +28,12 @@ const ESP_MB: u64 = 512;
 /// Partitionsmodus: Größe der Boot-Partition (XBOOTLDR) in 512-Byte-Sektoren (1 GiB)
 const XBOOT_SECTORS: u64 = 2 * 1024 * 1024;
 pub const TYPE_ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
-const TYPE_XBOOTLDR: &str = "BC13C2FF-59E6-4262-A352-B275FD95F72C";
+const TYPE_XBOOTLDR: &str = "BC13C2FF-59E6-4262-A352-B275FD6F7172";
 const TYPE_ROOT_X86_64: &str = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709";
 /// Partitionsarten, die nie ersetzt werden: ESP, Microsoft reserviert, Windows-Wiederherstellung,
 /// XBOOTLDR (eines anderen Systems)
 const PROTECTED_TYPES: &[&str] =
-    &[TYPE_ESP, "e3c9e316-0b5c-4db8-817d-f92df00215ae", "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "bc13c2ff-59e6-4262-a352-b275fd95f72c"];
+    &[TYPE_ESP, "e3c9e316-0b5c-4db8-817d-f92df00215ae", "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "bc13c2ff-59e6-4262-a352-b275fd6f7172"];
 /// Dateisysteme, die nie ersetzt werden (Windows-Daten)
 const PROTECTED_FS: &[&str] = &["ntfs", "BitLocker", "exfat", "vfat", "refs"];
 /// Einhängepunkt der vorhandenen ESP im Partitionsmodus
