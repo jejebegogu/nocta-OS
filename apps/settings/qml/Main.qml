@@ -327,7 +327,44 @@ Window {
                     Layout.fillWidth: true
                 }
 
-                // Energie
+                // Energie: Leerlauf (Compositor, D-042)
+                NGroup {
+                    id: idleGroup
+                    title: "Bildschirm und Sperre"
+                    visible: win.page === 4
+                    property var cfg: ({})
+                    onVisibleChanged: if (visible) cfg = ctl.run(["idle"])
+                    readonly property var choices: [
+                        { value: "60", label: "1 Minute" }, { value: "120", label: "2 Minuten" }, { value: "300", label: "5 Minuten" },
+                        { value: "600", label: "10 Minuten" }, { value: "900", label: "15 Minuten" }, { value: "1800", label: "30 Minuten" },
+                        { value: "3600", label: "1 Stunde" }, { value: "0", label: "Nie" }
+                    ]
+                    function set(key, v) {
+                        const r = ctl.run(["idle", key + "=" + v])
+                        if (r.ok) cfg = r
+                    }
+                    NRow {
+                        title: "Bildschirm ausschalten"
+                        subtitle: idleGroup.cfg.ok ? "nach dieser Zeit ohne Eingabe" : "Nur innerhalb der Nocta-Sitzung einstellbar"
+                        NSelect {
+                            enabled: !!idleGroup.cfg.ok
+                            model: idleGroup.choices
+                            current: idleGroup.cfg.ok ? String(idleGroup.cfg.screen_off) : ""
+                            onPicked: (v) => idleGroup.set("screen_off", v)
+                        }
+                    }
+                    NRow {
+                        title: "Automatisch sperren"
+                        subtitle: "Sperrt die Sitzung nach dieser Zeit ohne Eingabe"
+                        divider: false
+                        NSelect {
+                            enabled: !!idleGroup.cfg.ok
+                            model: idleGroup.choices
+                            current: idleGroup.cfg.ok ? String(idleGroup.cfg.lock) : ""
+                            onPicked: (v) => idleGroup.set("lock", v)
+                        }
+                    }
+                }
                 NGroup {
                     title: "Akku"
                     visible: win.page === 4

@@ -20,6 +20,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Einstellungen → Energie: Gruppe „Bildschirm und Sperre“ (Bildschirm aus, automatisch sperren; 1 min
+  bis 1 h oder nie) über neues `nocta-ctl idle` → IPC `idle` (D-042). Nachweis headless: Auswahl zeigt
+  gespeicherte Werte, `nocta-ctl idle lock=300` schreibt `~/.config/nocta/idle`.
 - Firefox/GTK (D-039): Compositor bietet KDE-server-decoration (GTK 3 verzichtet dann auf CSD),
   Firefox-Voreinstellungen (Systemtitelleiste, dunkel), GTK 3/4 dunkel ohne CSD-Knöpfe, Schriften
   Noto/Liberation und `/etc/fonts/local.conf`. Nachweis: Headless-Test für das Global, `fc-match` mit

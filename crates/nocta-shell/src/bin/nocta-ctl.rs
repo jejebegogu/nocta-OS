@@ -12,6 +12,7 @@
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
+//! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
@@ -78,6 +79,30 @@ fn main() {
                 json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets})
             );
             true
+        }
+        ["idle", rest @ ..] => {
+            // Leerlauf: Bildschirm aus / Sperre nach Sekunden (0 = nie), Compositor speichert
+            let mut req = json!({"cmd": "idle"});
+            for kv in rest {
+                let parsed = kv.split_once('=').and_then(|(k, v)| v.parse::<u64>().ok().map(|n| (k, n)));
+                match parsed {
+                    Some((k @ ("screen_off" | "lock"), n)) => req[k] = json!(n),
+                    _ => {
+                        eprintln!("Aufruf: nocta-ctl idle [screen_off=SEK] [lock=SEK]");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            match nocta_shell::ipc_timeout(&req, 4000) {
+                Some(r) => {
+                    println!("{r}");
+                    r["ok"].as_bool() == Some(true)
+                }
+                None => {
+                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    false
+                }
+            }
         }
         ["night", rest @ ..] => {
             let mut req = json!({"cmd": "night_light"});
