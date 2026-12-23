@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use wayland_client::protocol::wl_output;
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1};
@@ -16,6 +17,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
 };
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols_wlr::screencopy::v1::client::{zwlr_screencopy_frame_v1, zwlr_screencopy_manager_v1};
 
 struct Compositor {
     child: Child,
@@ -67,6 +69,12 @@ struct St {
     idle: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
     activation: Option<xdg_activation_v1::XdgActivationV1>,
     shortcuts: Option<zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1>,
+    screencopy: Option<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1>,
+    output: Option<wl_output::WlOutput>,
+    /// screencopy: angebotener Puffer (Breite, Höhe, Zeilenlänge), fertig, fehlgeschlagen
+    sc_buffer: Option<(u32, u32, u32)>,
+    sc_ready: bool,
+    sc_failed: bool,
     configured: bool,
     frame_done: bool,
     closed: bool,
@@ -89,6 +97,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for St {
                 "zwp_idle_inhibit_manager_v1" => st.idle = Some(reg.bind(name, 1, qh, ())),
                 "xdg_activation_v1" => st.activation = Some(reg.bind(name, 1, qh, ())),
                 "zwp_keyboard_shortcuts_inhibit_manager_v1" => st.shortcuts = Some(reg.bind(name, 1, qh, ())),
+                "zwlr_screencopy_manager_v1" => st.screencopy = Some(reg.bind(name, 3, qh, ())),
+                "wl_output" if st.output.is_none() => st.output = Some(reg.bind(name, 1, qh, ())),
                 _ => {}
             }
         }
@@ -163,6 +173,23 @@ impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitor
         }
     }
 }
+impl Dispatch<zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, ()> for St {
+    fn event(
+        st: &mut Self,
+        _: &zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
+        ev: zwlr_screencopy_frame_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match ev {
+            zwlr_screencopy_frame_v1::Event::Buffer { width, height, stride, .. } => st.sc_buffer = Some((width, height, stride)),
+            zwlr_screencopy_frame_v1::Event::Ready { .. } => st.sc_ready = true,
+            zwlr_screencopy_frame_v1::Event::Failed => st.sc_failed = true,
+            _ => {}
+        }
+    }
+}
 macro_rules! ignore {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for St {
@@ -180,7 +207,9 @@ ignore!(
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
     zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
     xdg_activation_v1::XdgActivationV1,
-    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+    zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+    wl_output::WlOutput
 );
 
 fn until(conn: &Connection, q: &mut EventQueue<St>, st: &mut St, cond: impl Fn(&St) -> bool) {
@@ -345,4 +374,44 @@ fn game_can_take_super_shortcuts() {
     super_q(&c);
     until(&g.conn, &mut g.q, &mut g.st, |s| s.keys.contains(&(KEY_Q as u32)));
     assert!(!g.st.closed, "Nocta hat Super+Q selbst ausgewertet");
+}
+
+/// Bildschirmfreigabe/Screenshot (wlr-screencopy): Ausschnitt mit dem Fensterinhalt kommt an,
+/// `copy_with_damage` liefert auch bei stehendem Bild (spätestens nach 1 s).
+#[test]
+fn screencopy_delivers_window_pixels() {
+    let c = start("screencopy");
+    let mut a = open_app(&c, "inhalt");
+    let list = ipc(&c, serde_json::json!({"cmd": "windows"}));
+    let w = &list["windows"][0];
+    let (wx, wy) = (w["x"].as_i64().unwrap() as i32, w["y"].as_i64().unwrap() as i32);
+    let qh = a.q.handle();
+    let mgr = a.st.screencopy.clone().expect("zwlr_screencopy_manager_v1");
+    let out = a.st.output.clone().expect("wl_output");
+    for damage in [false, true] {
+        a.st.sc_buffer = None;
+        a.st.sc_ready = false;
+        let f = mgr.capture_output_region(0, &out, wx + 20, wy + 20, 40, 30, &qh, ());
+        until(&a.conn, &mut a.q, &mut a.st, |s| s.sc_buffer.is_some() || s.sc_failed);
+        let (bw, bh, stride) = a.st.sc_buffer.expect("Puffer angeboten");
+        assert_eq!((bw, bh), (40, 30));
+        let path = c.runtime.join(format!("sc-{damage}"));
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+        file.set_len((stride * bh) as u64).unwrap();
+        let pool = a.st.shm.clone().unwrap().create_pool(file.as_fd(), (stride * bh) as i32, &qh, ());
+        let buf = pool.create_buffer(0, bw as i32, bh as i32, stride as i32, wl_shm::Format::Xrgb8888, &qh, ());
+        let t = Instant::now();
+        if damage {
+            f.copy_with_damage(&buf);
+        } else {
+            f.copy(&buf);
+        }
+        until(&a.conn, &mut a.q, &mut a.st, |s| s.sc_ready || s.sc_failed);
+        assert!(!a.st.sc_failed, "Aufnahme fehlgeschlagen");
+        assert!(t.elapsed() < Duration::from_millis(1800));
+        // Fensterinhalt ist weiß (0xffffffff)
+        let px = std::fs::read(&path).unwrap();
+        assert_eq!(&px[0..3], &[0xff, 0xff, 0xff], "Pixel: {:?}", &px[0..4]);
+        assert_eq!(&px[px.len() - 4..px.len() - 1], &[0xff, 0xff, 0xff]);
+    }
 }

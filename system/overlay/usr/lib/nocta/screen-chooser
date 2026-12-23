@@ -1,0 +1,10 @@
+#!/bin/sh
+# Welcher Bildschirm wird geteilt? (xdg-desktop-portal-wlr, D-043) Ein Monitor: dieser.
+# Mehrere: der Benutzer klickt ihn an (slurp). Ausgabe: Name des Ausgangs.
+names=$(nocta-compositor ipc "${NOCTA_IPC:-${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock}" '{"cmd":"outputs"}' 2>/dev/null \
+    | grep -o '"name":"[^"]*"' | sed 's/"name":"//; s/"$//')
+if [ "$(printf '%s\n' "$names" | grep -c .)" = 1 ]; then
+    printf '%s\n' "$names"
+else
+    slurp -f %o -or
+fi

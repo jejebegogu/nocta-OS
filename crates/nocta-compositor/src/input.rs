@@ -9,6 +9,7 @@
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
+//! - Druck: Bildschirmfoto, Umschalt+Druck: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
@@ -35,6 +36,8 @@ enum Action {
     Lock,
     /// Fenster auf den benachbarten Bildschirm (-1 links, 1 rechts)
     MoveToOutput(i32),
+    /// Druck: Bildschirmfoto (true = Bereich wählen, Umschalt+Druck)
+    Screenshot(bool),
     /// Einrasten per Super+Pfeil (snap.rs)
     Snap(i32, i32),
 }
@@ -143,6 +146,9 @@ impl Nocta {
                     st.super_launch = false;
                 }
                 return FilterResult::Forward;
+            }
+            if pressed && handle.modified_sym().raw() == keysyms::KEY_Print {
+                return FilterResult::Intercept(Action::Screenshot(mods.shift));
             }
             if pressed && mods.logo {
                 match handle.modified_sym().raw() {
@@ -371,6 +377,17 @@ impl Nocta {
             self.spawn_locker();
             return;
         }
+        if let Action::Screenshot(region) = a {
+            // nocta-screenshot (System): grim/slurp, Datei in ~/Bilder/Bildschirmfotos, Zwischenablage
+            let mut cmd = std::process::Command::new("nocta-screenshot");
+            if region {
+                cmd.arg("--bereich");
+            }
+            if let Err(e) = cmd.spawn() {
+                tracing::warn!("nocta-screenshot nicht startbar: {e}");
+            }
+            return;
+        }
         if let Action::Launcher = a {
             self.toggle_launcher();
             return;
@@ -397,7 +414,7 @@ impl Nocta {
             Action::Minimize => self.minimize_window(&window),
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
-            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock => {}
+            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock | Action::Screenshot(_) => {}
         }
     }
 }

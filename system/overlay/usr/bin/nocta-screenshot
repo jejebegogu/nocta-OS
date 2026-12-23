@@ -1,0 +1,20 @@
+#!/bin/sh
+# Bildschirmfoto (D-043): Druck = ganzer Bildschirm (unter dem Zeiger), Umschalt+Druck = Bereich
+# mit der Maus wählen. Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
+# Bild in die Zwischenablage. Nutzt grim/slurp über wlr-screencopy.
+set -u
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Bilder")/Bildschirmfotos"
+mkdir -p "$dir" || exit 1
+file="$dir/Bildschirmfoto $(date '+%Y-%m-%d %H-%M-%S').png"
+if [ "${1:-}" = "--bereich" ]; then
+    geo=$(slurp -d) || exit 0   # Esc: abgebrochen
+    grim -g "$geo" "$file" || exit 1
+else
+    # Bildschirm unter dem Zeiger (mehrere Monitore); ohne Angabe alle
+    out=$(nocta-compositor ipc "${NOCTA_IPC:-}" '{"cmd":"outputs"}' 2>/dev/null \
+        | grep -o '"name":"[^"]*","pointer":true' | sed 's/"name":"//; s/",.*//')
+    if [ -n "$out" ]; then grim -o "$out" "$file" || exit 1; else grim "$file" || exit 1; fi
+fi
+wl-copy --type image/png < "$file" 2>/dev/null &
+notify-send -a Bildschirmfoto -i "$file" "Bildschirmfoto gespeichert" "$(basename "$file") – auch in der Zwischenablage" 2>/dev/null
+exit 0

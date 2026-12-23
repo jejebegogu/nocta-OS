@@ -429,20 +429,29 @@ pub fn describe(b: &DrmBackend) -> Vec<serde_json::Value> {
 /// Bildschirminhalt des ersten DRM-Bildschirms als RGBA8 (ohne Zeiger) – über dieselbe
 /// Offscreen-Auslesung wie das Glas. Für IPC `screenshot` und den VM-Test.
 pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
+    let (w, h, bgra) = capture_output(state, None)?;
+    Ok((w, h, bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()))
+}
+
+/// Bildinhalt eines Bildschirms (ohne: des ersten) in Gerätepixeln als B, G, R, A (wie
+/// ARGB8888/XRGB8888 im Speicher). Für Screenshots und Bildschirmfreigabe (screencopy.rs).
+pub fn capture_output(state: &mut Nocta, output: Option<&Output>) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::render::SceneCapture;
     let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
         return Err("kein DRM-Backend".into());
     };
     let _w = crate::watchdog::enter(crate::watchdog::Stage::Capture);
     let result = (|| {
-        let output = b.surfaces.first().map(|s| s.output.clone()).ok_or("kein Bildschirm")?;
+        let output = match output {
+            Some(o) => o.clone(),
+            None => b.surfaces.first().map(|s| s.output.clone()).ok_or("kein Bildschirm")?,
+        };
         let mode = output.current_mode().ok_or("kein Modus")?;
         let (w, h) = (mode.size.w, mode.size.h);
         let elements = render::output_elements(&mut b.renderer, state, &output);
-        let argb =
+        let bgra =
             b.renderer.capture_scene(&elements, (w, h), output.current_scale().fractional_scale()).ok_or("Auslesen fehlgeschlagen")?;
-        let rgba = argb.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-        Ok((w as u32, h as u32, rgba))
+        Ok((w as u32, h as u32, bgra))
     })();
     state.backend = Backend::Drm(b);
     result

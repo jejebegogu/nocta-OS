@@ -511,3 +511,18 @@ Compositor, und das Abschalten des Bildschirms muss trotzdem der Compositor mach
 standardmäßig an (verworfen vorerst: Auftraggeber nutzt einen Heim-PC, Sperre bleibt einstellbar).
 **Folgen:** `power.idle_action` (Bereitschaft nach Leerlauf über logind) bleibt ohne Wirkung, bis
 Nocta den Leerlauf an logind meldet (KI-IDLE-001).
+
+## D-043 · 2026-12-23 · angenommen · Bildschirmfreigabe und Screenshots über wlr-screencopy und Portale
+**Kontext:** Discord, OBS, Firefox und Teams teilen den Bildschirm unter Wayland über
+xdg-desktop-portal (ScreenCast, PipeWire); Screenshots brauchen ein Aufnahme-Protokoll.
+**Entscheidung:** Der Compositor bietet wlr-screencopy-unstable-v1 (v3, Shared-Memory-Puffer)
+an (`screencopy.rs`). `copy_with_damage` wartet auf das nächste gezeichnete Bild, höchstens 1 s.
+Portale: xdg-desktop-portal mit `nocta-portals.conf` (ScreenCast und Screenshot über
+xdg-desktop-portal-wlr, sonst GTK). Bildschirmwahl: ein Monitor wird direkt geteilt, sonst per
+Klick (slurp). Druck speichert ein Bildschirmfoto nach ~/Bilder/Bildschirmfotos und in die
+Zwischenablage, Umschalt+Druck einen Bereich (`nocta-screenshot`, grim/slurp).
+**Alternativen:** ext-image-copy-capture-v1 (neuer, aber Debians grim 1.4/portal-wlr 0.7 nutzen
+noch wlr-screencopy); eigenes Portal (verworfen: portal-wlr ist erprobt).
+**Folgen:** Jede Wayland-App darf den Bildschirm aufnehmen, ohne zu fragen (wie bei sway); nur
+über das Portal gibt es eine Auswahl. Aufnahme über die CPU (Auslesen und Kopieren), ohne Zeiger
+und ohne dmabuf: bei 4K und 60 fps spürbare Last (KI-CAST-001).

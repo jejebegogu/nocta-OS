@@ -1,0 +1,6 @@
+# Bildschirmfreigabe (D-043): Bei einem Monitor wird er sofort geteilt, bei mehreren klickt man
+# den gewünschten an (nocta-screen-chooser, slurp).
+[screencast]
+chooser_type=simple
+chooser_cmd=/usr/lib/nocta/screen-chooser
+max_fps=60

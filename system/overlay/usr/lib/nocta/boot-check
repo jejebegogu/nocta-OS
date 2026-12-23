@@ -489,6 +489,11 @@ drm_check() {
     app_check nocta-store store 7
     x11_check
     idle_check
+    # Bildschirmaufnahme (D-043): grim über wlr-screencopy auf der virtuellen GPU
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test timeout 20 grim /run/nocta-grim.png >/run/nocta-grim.log 2>&1
+    gs=$(stat -c %s /run/nocta-grim.png 2>/dev/null)
+    log "NOCTA-DRM-LOG: grim: rc=$? bytes=${gs:-0} $(head -c 200 /run/nocta-grim.log)"
+    [ "${gs:-0}" -gt 10000 ] && msg="$msg screencopy=ok"
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

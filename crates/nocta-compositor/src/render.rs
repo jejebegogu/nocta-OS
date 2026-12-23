@@ -724,6 +724,7 @@ where
 
 /// Frame-Callbacks an alle sichtbaren Fenster senden.
 pub fn send_frames(state: &Nocta, output: &Output) {
+    state.screencopy.rendered(output);
     let time = state.start_time.elapsed();
     for window in state.space.elements() {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));

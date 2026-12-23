@@ -106,3 +106,10 @@ fwupd
 iio-sensor-proxy
 firefox-esr
 firefox-esr-l10n-de
+# Bildschirmfreigabe und Screenshots (D-043): Portale, grim/slurp, Zwischenablage
+xdg-desktop-portal
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+grim
+slurp
+wl-clipboard

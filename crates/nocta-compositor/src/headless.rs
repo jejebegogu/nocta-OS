@@ -129,6 +129,21 @@ pub fn set_mode(b: &mut HeadlessBackend, output: &Output, mode: Mode) -> Result<
     Ok(())
 }
 
+/// Ein Bildschirm als B, G, R, A (Gerätepixel), für screencopy.rs.
+pub fn capture_output(state: &mut Nocta, output: &Output) -> Result<(u32, u32, Vec<u8>), String> {
+    render_headless(state).map_err(|e| e.to_string())?;
+    let Backend::Headless(hb) = &mut state.backend else {
+        return Err("kein headless-Backend".into());
+    };
+    let sc = hb.screens.iter_mut().find(|s| &s.output == output).ok_or("Bildschirm unbekannt")?;
+    let (w, h) = sc.size;
+    let fb = hb.renderer.bind(&mut sc.buffer).map_err(|e| e.to_string())?;
+    let mapping = hb.renderer.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Argb8888).map_err(|e| e.to_string())?;
+    drop(fb);
+    let bytes = hb.renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
+    Ok((w as u32, h as u32, bytes.to_vec()))
+}
+
 /// Aktuellen Bildinhalt als RGBA8 auslesen (Breite, Höhe, Pixel). Mehrere Ausgänge werden in
 /// Gerätepixeln nebeneinandergesetzt, oben bündig.
 pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {

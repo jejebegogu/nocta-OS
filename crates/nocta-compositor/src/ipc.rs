@@ -210,6 +210,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h},
                         "mode": mode.map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh})),
                         "modes": modes, "transform": crate::outputs::transform_name(o.current_transform()), "primary": i == 0,
+                        "pointer": g.to_f64().contains(state.pointer_location),
                         "number": numbers.iter().find(|(x, _)| x == o).map(|(_, n)| *n),
                         "vrr": crate::outputs::vrr_enabled(state, o), "vrr_support": crate::outputs::vrr_support(state, o),
                         "make": phys.make, "model": phys.model, "size_mm": [phys.size.w, phys.size.h]}))

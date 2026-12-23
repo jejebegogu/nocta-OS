@@ -525,3 +525,10 @@ Offen: Einstellungsseite in „Einstellungen“ fehlt (nur Datei und IPC), Berei
 Leerlauf (`power.idle_action`) wirkt nicht, weil Nocta logind keinen Leerlauf meldet, X11-Spiele
 halten den Bildschirm nicht an (Xwayland kennt idle-inhibit nicht; nur Wayland-Apps und Apps mit
 Portal), presentation-time fehlt noch. Auf echten Monitoren ungeprüft.
+
+## KI-CAST-001 · Bildschirmfreigabe: erster Umfang (2026-12-23)
+wlr-screencopy ist in `tests/everyday.rs` geprüft (Pixel stimmen, `copy` und `copy_with_damage`),
+grim auf virtio-gpu im VM-Test (`screencopy=ok`). Die Kette Portal → PipeWire → Discord/OBS ist
+nur konfiguriert, nicht getestet. Offen: Zeiger fehlt in der Aufnahme, kein dmabuf (jede Aufnahme
+liest die GPU über die CPU aus), einzelne Fenster teilen geht nicht (nur ganze Bildschirme), jede
+App darf ohne Rückfrage aufnehmen.

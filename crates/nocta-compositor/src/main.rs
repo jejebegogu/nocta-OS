@@ -30,6 +30,7 @@ mod night;
 mod outputs;
 mod pointer_fx;
 mod render;
+mod screencopy;
 mod screenshot;
 mod snap;
 mod state;
@@ -157,6 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Xwayland vor dem Startbefehl, damit gestartete Programme DISPLAY erben
     xwayland::start(&mut event_loop, &mut state);
     idle::init(&mut event_loop);
+    screencopy::init(&state.display_handle.clone(), &mut event_loop);
     night::init(&mut event_loop, &mut state)?;
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;

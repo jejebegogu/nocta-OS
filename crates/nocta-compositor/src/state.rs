@@ -96,6 +96,8 @@ pub struct Nocta {
     /// wlr-data-control: Zwischenablage-Werkzeuge (wl-copy/wl-paste, Verlaufsdienste) ohne Fokus
     pub data_control_state: smithay::wayland::selection::wlr_data_control::DataControlState,
     /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
+    /// Bildschirmaufnahme und -freigabe (screencopy.rs)
+    pub screencopy: crate::screencopy::ScreencopyState,
     /// Leerlauf: Bildschirm aus, Sperren, idle-inhibit/-notify (idle.rs)
     pub idle: crate::idle::Idle,
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
@@ -218,6 +220,7 @@ impl Nocta {
             data_control_state,
             pointer_constraints_state,
             relative_pointer_state,
+            screencopy: Default::default(),
             idle: crate::idle::Idle::new(&dh, event_loop.handle()),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),
