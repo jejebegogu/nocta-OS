@@ -918,11 +918,12 @@ mod tests {
         let (segs, _, _) = capsule(500);
         let h = tokens().window.titlebar_height as f64;
         let mid = |i: usize| ((segs[i].1 + segs[i].2) / 2.0) as f64;
-        assert_eq!(button_at(500, mid(2), h / 2.0), Some(Button::Close));
-        assert_eq!(button_at(500, mid(0), h / 2.0), Some(Button::Minimize));
-        assert_eq!(button_at(500, mid(1), 2.0), Some(Button::Maximize));
+        assert_eq!(button_at(500, mid(3), h / 2.0), Some(Button::Close));
+        assert_eq!(button_at(500, mid(0), h / 2.0), Some(Button::Pin));
+        assert_eq!(button_at(500, mid(1), h / 2.0), Some(Button::Minimize));
+        assert_eq!(button_at(500, mid(2), 2.0), Some(Button::Maximize));
         assert_eq!(button_at(500, 20.0, h / 2.0), None);
-        assert_eq!(button_at(500, mid(2), h + 1.0), None);
+        assert_eq!(button_at(500, mid(3), h + 1.0), None);
     }
 
     #[test]
