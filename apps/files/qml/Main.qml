@@ -41,8 +41,16 @@ Window {
         drives = fs.drives()
     }
 
-    function go(p, keepHistory) {
+    // Richtung des Ordnerwechsels für die Animation: +1 hinein (aus der Kachel heraus zoomen),
+    // -1 hinaus (zurückzoomen), 0 seitwärts (Seitenleiste, Pfad). navFrom: Kachelmitte im Raster.
+    property int navDir: 0
+    property point navFrom: Qt.point(-1, -1)
+    property double navAt: 0
+    function go(p, keepHistory, how) {
         if (p === dir) return
+        navDir = how !== undefined ? how : (p.startsWith(dir === "/" ? "/" : dir + "/") ? 1 : (dir.startsWith(p === "/" ? "/" : p + "/") ? -1 : 0))
+        if (navDir !== 1 || how === undefined) navFrom = Qt.point(-1, -1)
+        navAt = Date.now()
         if (!keepHistory) { back = back.concat([dir]); fwd = [] }
         dir = p; clearSel(); search.text = ""; renaming = ""
     }
@@ -55,7 +63,7 @@ Window {
         selected = s; selCount = Object.keys(s).length; anchorPath = p
     }
     function selPaths() { return Object.keys(selected) }
-    function activate(p, isDir) { if (isDir) go(p); else if (!fs.open(p)) say("Keine App zum Öffnen gefunden") }
+    function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say("Keine App zum Öffnen gefunden") }
     function say(t) { message = t; msgTimer.restart() }
     function doTrash() {
         const ps = selPaths(); if (!ps.length) return
@@ -275,21 +283,35 @@ Window {
                 keyNavigationEnabled: true
                 highlightFollowsCurrentItem: false
                 currentIndex: -1
-                // Ordnerwechsel: Inhalt blendet ein und rückt 8 px nach oben
+                // Ordnerwechsel (DESIGN.md: schnell hinein, weich hinaus; nur Transform und Deckkraft,
+                // damit es auch mit Software-Rendering flüssig bleibt):
+                // hinein → der neue Inhalt wächst aus der geöffneten Kachel, hinaus → er sinkt von
+                // etwas größer zurück, seitwärts → kurzes Einblenden mit kleinem Versatz.
+                // Dazu erscheinen die Kacheln gestaffelt (siehe Delegate).
                 property string shownDir: win.dir
-                onShownDirChanged: dirIn.restart()
-                transform: Translate { id: dirShift }
+                onShownDirChanged: {
+                    const o = win.navFrom.x >= 0 ? win.navFrom : Qt.point(width / 2, height / 3)
+                    dirScale.origin.x = o.x; dirScale.origin.y = o.y
+                    dirScale.xScale = dirScale.yScale = win.navDir > 0 ? 0.86 : win.navDir < 0 ? 1.08 : 1
+                    dirShift.x = win.navDir === 0 ? 14 : 0
+                    dirIn.restart()
+                }
+                transform: [Scale { id: dirScale }, Translate { id: dirShift }]
                 ParallelAnimation {
                     id: dirIn
-                    NumberAnimation { target: grid; property: "opacity"; from: 0.2; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
-                    NumberAnimation { target: dirShift; property: "y"; from: 8; to: 0; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    NumberAnimation { target: grid; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    NumberAnimation { target: dirScale; properties: "xScale,yScale"; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: win.navDir > 0 ? Theme.easeSpring : Theme.easeOut }
+                    NumberAnimation { target: dirShift; property: "x"; to: 0; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
                 }
                 // neue/entfernte Dateien gleiten an ihren Platz
                 displaced: Transition { NumberAnimation { properties: "x,y"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 Accessible.role: Accessible.List; Accessible.name: "Dateien in " + fs.nameOf(win.dir)
                 onCurrentIndexChanged: if (currentIndex >= 0 && !(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
 
-                Keys.onReturnPressed: if (currentIndex >= 0) win.activate(model.get(currentIndex, "filePath"), model.get(currentIndex, "fileIsDir"))
+                Keys.onReturnPressed: if (currentIndex >= 0) {
+                    const it = itemAtIndex(currentIndex)
+                    win.activate(model.get(currentIndex, "filePath"), model.get(currentIndex, "fileIsDir"), it ? it.mapToItem(grid, it.width / 2, it.height / 2) : undefined)
+                }
                 Keys.onPressed: (e) => {
                     if (e.key === Qt.Key_Backspace) { win.go(fs.parentOf(win.dir)); e.accepted = true }
                     else if (e.key === Qt.Key_Delete) { win.doTrash(); e.accepted = true }
@@ -317,13 +339,37 @@ Window {
                     required property int index
                     readonly property bool sel: !!win.selected[filePath]
                     width: 112; height: 112
+                    // Gestaffeltes Erscheinen direkt nach einem Ordnerwechsel (beim Scrollen nicht)
+                    property real appear: 1
+                    opacity: appear
+                    transform: Translate { y: (1 - cell.appear) * 10 }
+                    Component.onCompleted: if (Date.now() - win.navAt < 250) { appear = 0; appearAnim.start() }
+                    SequentialAnimation {
+                        id: appearAnim
+                        PauseAnimation { duration: Math.max(0, Math.min(cell.index, 20)) * 14 }
+                        NumberAnimation { target: cell; property: "appear"; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    }
+                    // Hover: Symbol schwebt leicht an (DESIGN.md: schweben statt aufhellen)
+                    property real lift: dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
+                    Behavior on lift { NumberAnimation { duration: dm.containsMouse ? Theme.durationHover : Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
                     }
-                    FileIcon { id: fi; anchors.horizontalCenter: parent.horizontalCenter; y: 12; width: 52; height: 52; kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix }
+                    // Weicher Schatten unter dem schwebenden Symbol
+                    Rectangle {
+                        anchors.horizontalCenter: fi.horizontalCenter; y: fi.y + fi.height - 6 + 4 * cell.lift
+                        width: 34 + 6 * cell.lift; height: 8; radius: 4
+                        color: Qt.rgba(0, 0, 0, 0.22 * cell.lift)
+                        visible: cell.lift > 0.01
+                    }
+                    FileIcon {
+                        id: fi; anchors.horizontalCenter: parent.horizontalCenter; y: 12 - 3 * cell.lift; width: 52; height: 52
+                        scale: 1 + 0.05 * cell.lift
+                        kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix
+                    }
                     Text {
                         visible: win.renaming !== cell.filePath
                         anchors.top: fi.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
@@ -358,7 +404,7 @@ Window {
                             win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
                             grid.currentIndex = cell.index
                         }
-                        onDoubleClicked: win.activate(cell.filePath, cell.fileIsDir)
+                        onDoubleClicked: win.activate(cell.filePath, cell.fileIsDir, cell.mapToItem(grid, cell.width / 2, cell.height / 2))
                     }
                 }
 
