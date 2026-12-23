@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      iso:
+        description: "Auch die Installations-ISO bauen, testen und hochladen"
+        type: boolean
+        default: false
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false  # laufende VM-Tests zu Ende bringen; GitHub hält nur den neuesten wartenden Lauf
@@ -55,11 +60,13 @@ jobs:
           NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
           NOCTA_EXTRA_ROOT: ${{ github.workspace }}/build/extra-root
           NOCTA_DEB_DIR: ${{ github.workspace }}/build/deb
-          NOCTA_ISO: ${{ github.workspace }}/build/nocta.iso
+          # ISO nur auf ausdrücklichen Wunsch (Start von Hand mit iso=true)
+          NOCTA_ISO: ${{ inputs.iso && format('{0}/build/nocta.iso', github.workspace) || '' }}
         run: image/build.sh build/nocta.img
       - name: Boot-Test in QEMU
         run: image/run-qemu.sh build/nocta.img --test
       - name: ISO-Test in QEMU (als CD und als USB-Stick bis zur Anmeldung)
+        if: inputs.iso
         run: |
           image/run-qemu-iso.sh build/nocta.iso --test
           image/run-qemu-iso.sh build/nocta.iso --test --usb
@@ -87,6 +94,7 @@ jobs:
           path: build/nocta.img.zst
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: inputs.iso
         with:
           name: nocta-iso
           path: build/nocta.iso
