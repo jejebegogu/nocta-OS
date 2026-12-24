@@ -2280,6 +2280,20 @@ fn thread_pool() {
     assert_eq!((o.status.code(), out.trim()), (Some(0), "alles in Ordnung"), "{err}");
 }
 
+/// Gespeicherte Zugangsdaten: verschlüsselt auf der Platte, dazu Dateilisten und Formatnamen
+#[test]
+fn stored_credentials() {
+    let Some(exe) = build("zugangsdaten", "zugangsdaten", &["-ladvapi32", "-lshell32", "-loleaut32"]) else { return };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zugangsdaten-{}", std::process::id()));
+    let run = dir.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+    let o = c.arg(&exe).env("NOCTA_PE_REGISTRY", dir.join("reg")).env("XDG_RUNTIME_DIR", &run).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success() && text.contains("alles in Ordnung"), "{text}\n{}", String::from_utf8_lossy(&o.stderr));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Systemteile, die Steam und Chromium beim Start brauchen
 #[test]
 fn system_parts() {

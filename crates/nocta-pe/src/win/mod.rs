@@ -24,6 +24,7 @@ pub mod comctl32;
 mod coninput;
 mod console;
 mod cputopo;
+mod credentials;
 mod crl;
 mod crtextra;
 mod crtfiles;
@@ -39,6 +40,7 @@ mod devices;
 mod dirwatch;
 mod display;
 mod dpapi;
+mod dropfiles;
 mod dwrite;
 mod eventlog;
 mod fiber;
@@ -65,6 +67,7 @@ mod mf;
 mod mmdevapi;
 mod modhead;
 pub(crate) mod msi;
+mod msisign;
 pub mod msvcrt;
 mod ncrypt;
 mod netapi;
@@ -112,7 +115,7 @@ pub mod ucrt;
 pub mod user32;
 mod vcrt;
 pub(crate) mod version;
-mod vulkan;
+pub mod vulkan;
 mod waveout;
 mod winhttp;
 mod winmm;
@@ -394,6 +397,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(icons::shell32_exports());
             t.extend(shellfolder::shell32_exports());
             t.extend(changenotify::exports());
+            t.extend(dropfiles::exports());
             // shell32 exportiert die Str*-Funktionen von shlwapi ebenfalls (Weiterleitungen)
             t.extend(shlwapi::exports().into_iter().filter(|(n, _)| n.starts_with("Str")));
             Some(t)
@@ -409,6 +413,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(capi::exports());
             t.extend(eventlog::exports());
             t.extend(services::exports());
+            t.extend(credentials::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

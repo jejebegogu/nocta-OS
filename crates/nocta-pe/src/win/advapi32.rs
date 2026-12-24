@@ -714,6 +714,35 @@ unsafe extern "win64" fn RegCreateKeyA(hkey: usize, sub: *const u8, out: *mut us
     open_api(hkey, arg_a(sub), out, true, std::ptr::null_mut())
 }
 
+// Mehrere Änderungen auf einmal gültig machen (Transaktionen) kann die Registry von Nocta nicht
+extern "win64" fn RegCreateKeyTransactedW(
+    _key: usize,
+    _sub: usize,
+    _res: u32,
+    _class: usize,
+    _opt: u32,
+    _sam: u32,
+    _sec: usize,
+    _out: usize,
+    _disp: usize,
+    _transaction: usize,
+    _ext: usize,
+) -> i32 {
+    ERROR_CALL_NOT_IMPLEMENTED
+}
+extern "win64" fn RegOpenKeyTransactedW(
+    _key: usize,
+    _sub: usize,
+    _opt: u32,
+    _sam: u32,
+    _out: usize,
+    _transaction: usize,
+    _ext: usize,
+) -> i32 {
+    ERROR_CALL_NOT_IMPLEMENTED
+}
+const ERROR_CALL_NOT_IMPLEMENTED: i32 = 120;
+
 /// Standardwert (REG_SZ) eines Schlüssels lesen, z. B. HKCR\<ProgID>\CLSID; None, wenn es ihn nicht gibt
 pub(crate) fn default_string(root: usize, path: &str) -> Option<String> {
     let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
@@ -1048,6 +1077,8 @@ pub fn exports() -> ExportTable {
         RegOpenKeyW,
         RegOpenKeyA,
         RegCreateKeyExW,
+        RegCreateKeyTransactedW,
+        RegOpenKeyTransactedW,
         RegCreateKeyExA,
         RegCreateKeyW,
         RegCreateKeyA,

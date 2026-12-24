@@ -1664,6 +1664,7 @@ dependencies = [
 name = "nocta-pe"
 version = "0.1.0"
 dependencies = [
+ "cfb",
  "dlmalloc",
  "fontdue",
  "libc",

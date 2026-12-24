@@ -145,7 +145,7 @@ enum Answer {
     Moved(String),
 }
 
-/// Eine Anfrage. HTTP/1.0, damit die Antwort ohne Stückelung kommt und mit der Verbindung endet.
+/// Eine Anfrage je Verbindung. HTTP/1.1, denn manche Rechner lehnen das ältere 1.0 ab (Status 426).
 fn request(url: &str, until: Instant) -> Option<Answer> {
     let (address, host, path) = split(url)?;
     let proxy = super::winhttp::http_proxy_for(&address);
@@ -157,7 +157,7 @@ fn request(url: &str, until: Instant) -> Option<Answer> {
     let mut s = to.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, left()?).ok())?;
     s.set_write_timeout(left()).ok()?;
     // In einem Stück: write! schickte jeden Teil einzeln
-    let request = format!("GET {target} HTTP/1.0\r\nHost: {host}\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+    let request = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nAccept: */*\r\nConnection: close\r\n\r\n");
     s.write_all(request.as_bytes()).ok()?;
     let mut all = Vec::new();
     let mut part = [0u8; 16384];
@@ -181,6 +181,10 @@ fn request(url: &str, until: Instant) -> Option<Answer> {
         hit.map(|(_, v)| v.trim().to_string())
     };
     match code {
+        "200" if field("transfer-encoding").is_some() => {
+            let chunked = field("transfer-encoding")?.eq_ignore_ascii_case("chunked");
+            Some(Answer::Body(chunked.then(|| join_chunks(&body))??))
+        }
         // Eine abgerissene Übertragung ist keine Liste
         "200" if field("content-length").is_none_or(|n| n.parse() == Ok(body.len())) => Some(Answer::Body(body)),
         "301" | "302" | "303" | "307" | "308" => Some(Answer::Moved(field("location")?)),
@@ -188,10 +192,33 @@ fn request(url: &str, until: Instant) -> Option<Answer> {
     }
 }
 
+/// Gestückelte Übertragung zusammensetzen (RFC 9112, Abschnitt 7.1); ohne Schlussstück ist sie abgerissen
+fn join_chunks(mut b: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let end = b.windows(2).position(|w| w == b"\r\n")?;
+        let size = std::str::from_utf8(&b[..end]).ok()?.split(';').next()?.trim();
+        let size = usize::from_str_radix(size, 16).ok()?;
+        b = &b[end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        out.extend_from_slice(b.get(..size)?);
+        b = b[size..].strip_prefix(b"\r\n")?;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn gestueckelt() {
+        assert_eq!(join_chunks(b"3\r\nabc\r\nA;x=1\r\n0123456789\r\n0\r\n\r\n"), Some(b"abc0123456789".to_vec()));
+        assert_eq!(join_chunks(b"3\r\nabc\r\n"), None, "abgerissen");
+        assert_eq!(join_chunks(b"ffffffffffffffff\r\nabc"), None);
+        assert_eq!(join_chunks(b"3\r\nabcd\r\n0\r\n"), None);
+    }
     #[test]
     fn adressen() {
         let ok = |u| split(u).map(|(a, h, p)| (a, h.to_string(), p));

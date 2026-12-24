@@ -842,7 +842,7 @@ extern "win64" fn GlobalDeleteAtom(a: u16) -> u16 {
 extern "win64" fn DeleteAtom(a: u16) -> u16 {
     delete_atom(a)
 }
-unsafe extern "win64" fn GlobalGetAtomNameW(a: u16, buf: *mut u16, size: i32) -> u32 {
+pub(super) unsafe extern "win64" fn GlobalGetAtomNameW(a: u16, buf: *mut u16, size: i32) -> u32 {
     let Some(s) = atom_text(a) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;

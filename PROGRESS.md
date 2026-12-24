@@ -27,6 +27,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/boot/run.py` (18 Startfälle in QEMU mit OVMF, darunter Absturz, fehlendes systemd-boot, BitLocker mit
   TPM), `tests/system/test_boot_menu.sh`, `cargo test -p nocta-boot -p nocta-sysconf -p nocta-install`; im Image-Test
   `dualmenu`, `freemenu`, `esp2menu`. Auf echter Hardware noch nicht geprüft.
+### 2026-12-24 · Alle 18 ArtCraft-Apps als Windows-Programme installiert (Windows-Thread, D-078)
+- Die offizielle Windows-Fassung des ArtCraft Launchers läuft, lädt alle 18 ArtCraft-Apps, prüft Signatur und Sperrlisten und
+  installiert sie. Jede App startet bis zum Hauptfenster (von Hand headless, Software-Vulkan).
+- Neu: Signaturen von .msi-Dateien, Zugangsdaten-Speicher (Cred*), Dateilisten (HDROP), Vulkan als Vorgabe für wgpu.
+- Behoben: Sperrlisten kamen von Microsofts Servern nie an, weil die HTTP/1.0 ablehnen; jetzt HTTP/1.1.
+- Nachweis: `stored_credentials` (64 und 32 Bit), `signatures_with_own_certificates`, `microsoft_root_is_the_published_one`.
 ### 2026-12-24 · Steam für Windows zeigt sein Anmeldefenster (Windows-Thread, D-076, D-077)
 - Der echte Steam-Installer und die Selbstaktualisierung laufen durch, der Steam-Dienst wird eingerichtet und gestartet,
   das Anmeldefenster bleibt stabil und nimmt Tastatur und Maus an. Anmelden ist ungeprüft (KI-PE-071).

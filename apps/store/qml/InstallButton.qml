@@ -146,16 +146,18 @@ Item {
                 scale: om.pressed ? 0.94 : 1
                 color: Qt.rgba(1, 1, 1, b.canOpen ? 0.08 : 0.04)
                 border.width: 1; border.color: openPill.hov ? Theme.colorEdgeLight : Theme.colorBorder
-                clip: true
                 Behavior on y { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 Behavior on scale { NumberAnimation { duration: Theme.durationPress; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
-                // Füllung wächst von links unten (DESIGN.md: gerichtete Füllungen)
+                // Füllung wächst von links (DESIGN.md: gerichtete Füllungen). Eine eigene Pille mit
+                // gleichem Radius statt eines großen Kreises: clip schneidet nur rechteckig zu, der
+                // Kreis füllte sonst die Ecken außerhalb der Rundung (eckiger Rand beim Überfahren).
                 Rectangle {
-                    width: parent.width * 2.2; height: width; radius: width / 2
-                    x: -width / 2; y: parent.height - width / 2
+                    height: parent.height; radius: body.radius
+                    width: openPill.hov ? parent.width : parent.height
                     color: Theme.colorAccentSubtle
-                    scale: openPill.hov ? 1 : 0
-                    Behavior on scale { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    opacity: openPill.hov ? 1 : 0
+                    Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.durationNormal } }
                 }
                 Text {
                     id: ot; anchors.centerIn: parent
