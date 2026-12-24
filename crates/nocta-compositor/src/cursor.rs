@@ -14,6 +14,79 @@ use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder
 
 /// Kantenlänge der Zeichenfläche in logischen Pixeln
 pub const CANVAS: f32 = 32.0;
+
+/// Farbe der Nocta-Zeiger (Einstellungen → Eingabe & Geräte → Zeigerfarbe, `color=` in
+/// ~/.config/nocta/pointer). Gilt für den selbst gezeichneten Zeiger, den Wackel-Zeiger und das
+/// XCursor-Theme „nocta-zeiger“ für Apps mit eigenen Zeigerbildern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Style {
+    /// Hell mit sanftem Verlauf und dunkler Kontur (Vorgabe)
+    #[default]
+    Nocta,
+    White,
+    Black,
+    /// Schwarz mit breiter weißer Kontur, ohne Verlauf
+    Contrast,
+    /// Eigene Füllfarbe; die Kontur wird je nach Helligkeit schwarz oder weiß
+    Custom(Color),
+}
+
+impl Style {
+    pub fn parse(s: &str) -> Style {
+        match s.trim() {
+            "white" => Style::White,
+            "black" => Style::Black,
+            "contrast" => Style::Contrast,
+            hex if hex.starts_with('#') && hex.len() == 7 => {
+                let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+                match (c(1), c(3), c(5)) {
+                    (Some(r), Some(g), Some(b)) => Style::Custom(Color { r, g, b, a: 255 }),
+                    _ => Style::Nocta,
+                }
+            }
+            _ => Style::Nocta,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Style::Nocta => "nocta".into(),
+            Style::White => "white".into(),
+            Style::Black => "black".into(),
+            Style::Contrast => "contrast".into(),
+            Style::Custom(c) => format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b),
+        }
+    }
+}
+
+static STYLE: std::sync::Mutex<Style> = std::sync::Mutex::new(Style::Nocta);
+
+/// Zeigerfarbe für alle folgenden `draw`-Aufrufe setzen
+pub fn set_style(s: Style) {
+    *STYLE.lock().unwrap_or_else(|e| e.into_inner()) = s;
+}
+
+pub fn style() -> Style {
+    *STYLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Kontur, Füllung oben/unten und Konturbreite der aktuellen Zeigerfarbe
+fn palette(t: &nocta_design::Tokens) -> (Color, Color, Color, f32) {
+    let rgb = |r, g, b| Color { r, g, b, a: 255 };
+    match style() {
+        Style::Nocta => {
+            (t.color("background"), t.color("text-primary"), mix(t.color("text-primary"), t.color("text-secondary"), 0.35), 2.3)
+        }
+        Style::White => (rgb(18, 18, 20), rgb(255, 255, 255), rgb(236, 236, 238), 2.3),
+        Style::Black => (rgb(250, 250, 250), rgb(34, 34, 38), rgb(6, 6, 8), 2.3),
+        Style::Contrast => (rgb(255, 255, 255), rgb(0, 0, 0), rgb(0, 0, 0), 3.6),
+        Style::Custom(c) => {
+            let lum = 0.2126 * c.r as f32 + 0.7152 * c.g as f32 + 0.0722 * c.b as f32;
+            let ink = if lum > 150.0 { rgb(18, 18, 20) } else { rgb(250, 250, 250) };
+            (ink, c, mix(c, rgb(0, 0, 0), 0.18), 2.3)
+        }
+    }
+}
 /// Neigung der Pfeilachse gegen die Senkrechte (Grad)
 const ARROW_TILT: f32 = 20.0;
 
@@ -279,9 +352,7 @@ pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
     let side = (CANVAS * k).ceil() as u32;
     let mut pm = Pixmap::new(side, side).unwrap();
     let tf = Transform::from_scale(k, k);
-    let ink = t.color("background");
-    let body_top = t.color("text-primary");
-    let body_bottom = mix(t.color("text-primary"), t.color("text-secondary"), 0.35);
+    let (ink, body_top, body_bottom, outline_w) = palette(t);
     let ps = parts(shape);
     let rule = if matches!(shape, Shape::NotAllowed | Shape::Wait) { FillRule::EvenOdd } else { FillRule::Winding };
 
@@ -297,7 +368,8 @@ pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
         }
     }
     // 2. Kontur (alle Teile), danach 3. Füllung darüber: es bleibt nur die äußere Kontur
-    let outline = Stroke { width: 2.3, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+    let outline =
+        Stroke { width: outline_w, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
     for p in &ps {
         pm.stroke_path(p, &paint(ink, 1.0), &outline, tf, None);
     }
@@ -605,6 +677,43 @@ mod tests {
         write_xcursor_theme(&dir).unwrap();
         assert!(dir.join("cursors/left_ptr").exists() && dir.join("cursors/pointer").exists() && dir.join("cursors/xterm").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn styles_parse_and_change_colors() {
+        assert_eq!(Style::parse("#ff8800"), Style::Custom(Color { r: 255, g: 136, b: 0, a: 255 }));
+        assert_eq!(Style::parse("#ff8800").name(), "#ff8800");
+        assert_eq!(Style::parse("quatsch"), Style::Nocta);
+        for s in [Style::White, Style::Black, Style::Contrast] {
+            assert_eq!(Style::parse(&s.name()), s);
+        }
+        // Mitte des Pfeilkörpers: Schwarz dunkel, Weiß hell, eigene Farbe rot
+        let center = |s: Style| {
+            set_style(s);
+            let img = draw(Shape::Arrow, 2.0, 0.0);
+            let (w, h) = img.size;
+            // Schwerpunkt der deckenden Pixel liegt im Pfeilkörper
+            let (mut sx, mut sy, mut n) = (0i64, 0i64, 0i64);
+            for y in 0..h {
+                for x in 0..w {
+                    if img.pixels[((y * w + x) * 4 + 3) as usize] == 255 {
+                        sx += x as i64;
+                        sy += y as i64;
+                        n += 1;
+                    }
+                }
+            }
+            let i = (((sy / n) as i32 * w + (sx / n) as i32) * 4) as usize;
+            let p = &img.pixels[i..i + 4]; // ARGB8888 little endian: B G R A
+            (p[2], p[1], p[0])
+        };
+        let (r, g, b) = center(Style::Black);
+        assert!(r < 60 && g < 60 && b < 60, "schwarz: {r} {g} {b}");
+        let (r, g, b) = center(Style::White);
+        assert!(r > 220 && g > 220 && b > 220, "weiß: {r} {g} {b}");
+        let (r, g, b) = center(Style::Custom(Color { r: 230, g: 30, b: 40, a: 255 }));
+        assert!(r > 180 && g < 80 && b < 80, "rot: {r} {g} {b}");
+        set_style(Style::Nocta);
     }
 
     #[test]
