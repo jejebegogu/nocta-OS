@@ -57,7 +57,12 @@ Window {
             user: { name: userF.text, fullname: nameF.text.trim(), password: pwF.text, autologin: autoSw.checked }
         }
     }
-    function size(b) { const gb = b / 1e9; return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale("de_DE"), "f", 1) + " TB" : Math.round(gb) + " GB" }
+    // Wie DiskCard: unter 10 GB eine Nachkommastelle, damit 0,2-GB- und 0,5-GB-Partitionen nicht als 0 bzw. 1 GB erscheinen
+    function size(b) {
+        const gb = b / 1e9
+        return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale("de_DE"), "f", 1) + " TB"
+             : gb >= 10 ? Math.round(gb) + " GB" : gb.toLocaleString(Qt.locale("de_DE"), "f", 1) + " GB"
+    }
     // „Jürgen Groß“ → „juergen“
     function slug(s) {
         return s.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
