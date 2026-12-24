@@ -82,6 +82,25 @@ fn main() {
                 }
             }
         }
+        ["icons", rest @ ..] => {
+            // Echte Symbole der beliebten Apps (D-057): zwischengespeicherte zeigen bzw. laden
+            use nocta_shell::brand;
+            let fetch = match rest {
+                [] => false,
+                ["fetch"] => true,
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl icons [fetch]");
+                    std::process::exit(2);
+                }
+            };
+            let mut m = serde_json::Map::new();
+            for b in brand::BRANDS {
+                let p = if fetch { brand::fetch(b) } else { brand::cached(b.id) };
+                m.insert(b.id.into(), p.map(|p| json!(p.to_string_lossy())).unwrap_or(serde_json::Value::Null));
+            }
+            println!("{}", serde_json::Value::Object(m));
+            true
+        }
         ["panel", rest @ ..] => {
             // Belegung der oberen Leiste lesen oder setzen (die Leiste liest die Datei neu)
             use nocta_shell::bar::{Config, Section, Widget};
@@ -219,6 +238,21 @@ fn main() {
                 false
             }
         },
+        // Eigenes Konto: Name und Passwort; Passwörter kommen zeilenweise über stdin
+        ["account"] => {
+            println!("{}", nocta_shell::account::info_json());
+            true
+        }
+        ["account", "password"] => {
+            let l = stdin_lines(2);
+            report(nocta_shell::account::set_password(&l[0], &l[1]))
+        }
+        ["account", "name", name] => {
+            let l = stdin_lines(1);
+            report(nocta_shell::account::set_name(&l[0], name))
+        }
+        // Willkommen-Rundgang (D-083): erledigt markieren, damit er nicht mehr von selbst startet
+        ["welcome", "done"] => report(welcome_done()),
         // Standard-Apps und Autostart (Einstellungen → Apps)
         ["apps", "defaults"] => {
             println!("{}", nocta_shell::apps::defaults_json());
@@ -384,4 +418,20 @@ fn report(r: Result<(), String>) -> bool {
             false
         }
     }
+}
+
+/// Liest `n` Zeilen von stdin (fehlende als leer), ohne Zeilenende.
+fn stdin_lines(n: usize) -> Vec<String> {
+    let mut out: Vec<String> = std::io::stdin().lines().take(n).map(|l| l.unwrap_or_default()).collect();
+    out.resize(n, String::new());
+    out
+}
+
+fn welcome_done() -> Result<(), String> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+        .join("nocta");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("welcome-done"), "").map_err(|e| e.to_string())
 }

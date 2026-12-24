@@ -696,8 +696,16 @@ Erkennung nicht: Es unterscheidet Musik nicht von Video und sagt nicht, welches 
 (`nocta-app-install discord|spotify|obsidian`, ins Benutzerkonto, flatpak zeigt die
 Berechtigungen). WhatsApp hat keine offizielle Linux-App; statt eines inoffiziellen Programms
 startet `nocta-webapp whatsapp` WhatsApp Web in Firefox mit eigenem Profil, ohne Leisten
-(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab) und eigenem Symbol
-(bewusst nicht das WhatsApp-Logo). Mitteilungen kommen über Firefox, wenn man sie auf der Seite
+(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab).
+**Nachtrag 2026-12-24 (Symbole):** Der Nutzer will die echten Symbole (WhatsApp, Discord,
+Spotify, Claude, ChatGPT …). Damit keine fremden Logos im Repository liegen, lädt
+`nocta-ctl icons fetch` (nocta-shell `brand.rs`) sie zur Laufzeit aus der offiziellen Quelle
+und speichert sie in `~/.cache/nocta/brand-icons/`: Flathub-Katalog (Steam, Discord, Spotify,
+Obsidian), Webseite des Herstellers über `apple-touch-icon` bzw. Web-App-Manifest (WhatsApp Web,
+Claude, ChatGPT), GitHub-Profil des Herstellers (ArtCraft). Nocta-eigene Einträge
+(`nocta-whatsapp`, „… installieren“) bekommen eine Benutzerkopie mit dem Bildpfad, damit Dock,
+Starter und Alt+Tab das Symbol zeigen. Ohne Internet bleibt das eigene Symbol bzw. die
+Buchstabenkachel. Die Sitzung lädt 20 s nach dem Start nach, das App-Center beim Öffnen. Mitteilungen kommen über Firefox, wenn man sie auf der Seite
 erlaubt.
 **Folgen:** KI-APPS-003.
 
@@ -803,3 +811,21 @@ Apps, die sich selbst eintragen (Discord, Steam, Solaar), ohne Zutun funktionier
 schreibt eine Benutzerkopie mit `Hidden=true`, Systemeinträge lassen sich nicht löschen, nur
 abschalten. nocta-session startet die aktiven Einträge (`nocta-ctl autostart run`), wobei
 OnlyShowIn/NotShowIn mit dem Namen „Nocta“ und TryExec gelten.
+
+## D-082 · 2026-12-24 · angenommen · Konto: Name und Passwort über chfn und passwd
+Einstellungen → System → Konto ändert den angezeigten Namen und das Passwort mit den
+setuid-Programmen `chfn` und `passwd` statt mit AccountsService oder eigenem Schreiben von
+/etc/shadow. So gelten Debians PAM-Regeln (aktuelles Passwort, Qualitätsprüfung) unverändert,
+die Einstellungen laufen ohne Root, und es kommt kein weiterer Dienst ins System. Die Passwörter
+gehen über stdin an PAM, nie als Argument. Damit Benutzer ihren Namen ändern dürfen, setzt
+das Image `CHFN_RESTRICT frwh` (Debian: `rwh`). Die Meldungen von PAM werden auf Deutsch
+übersetzt; Unbekanntes erscheint mit dem Originaltext.
+
+## D-083 · 2026-12-24 · angenommen · Willkommen-Rundgang beim ersten Anmelden
+Wie bei Mint, Ubuntu und Fedora zeigt Nocta beim ersten Anmelden einen kurzen Rundgang (Bildschirm,
+Apps, Updates, Tastenkürzel). Er ist ein zweites Fenster von nocta-settings (`--welcome`), damit
+er dieselben echten Einstellungen und Hilfsfunktionen nutzt statt eine weitere App. Gestartet
+wird er über einen normalen XDG-Autostart-Eintrag (D-081) und das Skript nocta-welcome, das
+nichts tut, sobald ~/.config/nocta/welcome-done existiert („Los geht’s“). Im Starter heißt er
+„Erste Schritte“ und lässt sich jederzeit wieder öffnen. Die Live-Sitzung startet keinen
+Autostart, dort bleibt der Installer vorn.

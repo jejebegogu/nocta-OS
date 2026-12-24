@@ -671,10 +671,11 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-STORE-001 · Windows-Apps im App-Center: kein Öffnen/Deinstallieren
-nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
-Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
-Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).
+## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
+Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
+installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
+aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
+bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
@@ -684,10 +685,21 @@ Debian-Pakete in /etc/xdg/autostart mitbringen (z. B. Solaar startet dann verste
 Hintergrund) und ob einer davon doppelt zu Nocta-eigenen Diensten läuft. Kein Start mit
 Verzögerung, kein `X-GNOME-Autostart-Phase`.
 
-## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt (Qt 6.4, 2026-12-24)
+## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt, nur mit Qt 6.4 (2026-12-24)
 Mit Qt 6.4 (Entwicklungscontainer) und dem threaded Renderloop zeichnen Nocta-Einstellungen nach
 Super+↑ den großen Inhalt, schicken aber kein neues `set_window_geometry`; der Compositor hält
-das Fenster deshalb für 880×580 (Rahmen und Schatten alt). Mit `QSG_RENDER_LOOP=basic` oder
-langsamer Ausführung (WAYLAND_DEBUG) tritt es nicht auf, foot ist nicht betroffen. Ob Qt 6.8
-im Image das auch tut, ist ungeprüft; falls ja: Ausweichlösung im Compositor oder `basic` für
-die eigenen Qt-Apps.
+das Fenster deshalb für 880×580. Mit Qt 6.8.2 (wie im Image, Debian 13), getestet über PySide6
+mit derselben Main.qml, kommt die neue Größe sofort (1384 breit). Für Nocta also nur ein
+Problem des Entwicklungscontainers; headless-Tests mit Qt-Apps dort mit `QSG_RENDER_LOOP=basic`.
+
+## KI-APPS-005 · Konto: erster Umfang (2026-12-24)
+Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passwort, zu kurz,
+Erfolg). Mit dem echten passwd/chfn prüft es erst der Boot-Test im Image (`account=ok`). Fehlt:
+Benutzerbild, weitere Benutzer anlegen/entfernen, automatische Anmeldung je Benutzer (die
+gibt es systemweit unter Sitzung).
+
+## KI-APPS-006 · Willkommen-Rundgang: erster Umfang (2026-12-24)
+Headless durchgeklickt (alle fünf Schritte, „Los geht’s“ legt welcome-done an, danach startet
+nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmelden erscheint (der
+Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
+Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).

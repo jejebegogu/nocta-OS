@@ -25,6 +25,8 @@ int main(int argc, char *argv[]) {
     Popular popular;
     engine.rootContext()->setContextProperty("popular", &popular);
     WinGet winget;
+    // Entfernen kann nocta-winget nur für selbst installierte Pakete; sonst meldet es den Grund
+    winget.setVerbs({"install"}, {"uninstall"}, true);
     engine.rootContext()->setContextProperty("winget", &winget);
     WinGet flathub(nullptr, "nocta-flatpak", "NOCTA_FLATPAK");
     flathub.setVerbs({"install"}, {"uninstall"}, true);
