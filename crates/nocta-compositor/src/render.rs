@@ -923,7 +923,7 @@ where
             let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), xf.alpha);
             group.extend(elems.into_iter().map(NoctaElement::Surface));
             if full {
-                group.extend(letterbox(window, window.geometry().size, out_geo.size, phys));
+                group.extend(letterbox(window, Rectangle::new(loc, window.geometry().size), out_geo, phys));
             } else if !plain {
                 let active = window.wl_surface().is_some_and(|s| focused.as_ref() == Some(&*s));
                 group.extend(decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active));
@@ -1012,7 +1012,7 @@ where
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
         if full {
-            group.extend(letterbox(window, geo.size, out_geo.size, phys));
+            group.extend(letterbox(window, Rectangle::new(loc, geo.size), out_geo, phys));
         }
         if let Some(sh) = shadow {
             group.push(sh); // nur bei Animation: Schatten wandert mit
@@ -1072,18 +1072,19 @@ where
 }
 
 /// Letterbox (D-049): Ist ein Vollbild kleiner als der Bildschirm (16:9 auf Breitbild), liegt
-/// darunter eine schwarze Fläche über den ganzen Bildschirm (`phys`, Gerätepixel).
+/// darunter eine schwarze Fläche über den ganzen Bildschirm (`phys`, Gerätepixel). Nur auf dem
+/// Bildschirm, auf dem das Vollbild liegt: Die anderen zeigen weiter ihre eigenen Fenster.
 fn letterbox<R>(
     window: &smithay::desktop::Window,
-    size: smithay::utils::Size<i32, smithay::utils::Logical>,
-    out: smithay::utils::Size<i32, smithay::utils::Logical>,
+    rect: Rectangle<i32, smithay::utils::Logical>,
+    out: Rectangle<i32, smithay::utils::Logical>,
     phys: smithay::utils::Size<i32, smithay::utils::Physical>,
 ) -> Option<NoctaElement<R>>
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    if size.w >= out.w && size.h >= out.h {
+    if !rect.overlaps(out) || (rect.size.w >= out.size.w && rect.size.h >= out.size.h) {
         return None;
     }
     use smithay::backend::renderer::element::solid::SolidColorRenderElement;

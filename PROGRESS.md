@@ -26,9 +26,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Zeigerbewegung allein löst ein Bild aus; verlorene VBlanks und Zeichenfehler lassen das Bild nicht mehr stehen.
 - Angeheftete Fenster flackern nicht mehr, wenn dahinter ein Fenster gezogen wird.
 - Glas an Leiste und Dock mischt am Bildschirmrand keine Farben vom gegenüberliegenden Rand mehr ein.
+- Vollbild auf einem kleineren zweiten Bildschirm malte seine schwarzen Balken auch über den ersten; jetzt nur über den eigenen.
 - Neu: Einstellungen → System → Diagnose (Grafiktreiber, „Bericht erstellen“), `nocta-ctl report`.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
-  `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`.
+  `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
+  `fullscreen_on_second_output_leaves_first_visible`.
+### 2026-12-24 · Zeigerfarben (Design-Thread)
+- Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
+  oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für
+  den selbst gezeichneten Zeiger und den Wackel-Zeiger (headless geprüft: schwarz/weiß, rot);
+  das XCursor-Theme nocta-zeiger wird in ~/.local/share/icons neu geschrieben (Datei geprüft: rot),
+  Apps mit eigenen Zeigerbildern übernehmen es beim nächsten Start.
+- Fix: gespeicherte Wackel-Empfindlichkeit galt erst nach einer Änderung, jetzt schon beim Start.
 ### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
 - Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
 - „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.

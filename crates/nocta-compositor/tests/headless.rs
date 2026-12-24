@@ -1235,6 +1235,98 @@ fn alt_tab_keeps_stacking_order_of_skipped_windows() {
     assert_eq!(focused_title(&c), "A");
 }
 
+/// Alt+Tab als Ganzes: Antippen, langes Blättern, minimierte und maximierte Fenster, ein Fenster
+/// schließt sich während des Wechsels, zweiter Bildschirm, schnelles Tippen.
+#[test]
+fn alt_tab_full_sequence() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    const SHIFT: u32 = 42;
+    const SUPER: u32 = 125;
+    let c = start_with_size("alttabfull", "1280x800");
+    let tab = |c: &Compositor| {
+        key(c, TAB, "press");
+        key(c, TAB, "release");
+    };
+    let combo = |c: &Compositor, k: u32| {
+        key(c, SUPER, "press");
+        key(c, k, "press");
+        key(c, k, "release");
+        key(c, SUPER, "release");
+    };
+    let sw = |c: &Compositor| ipc(c, serde_json::json!({"cmd": "switcher"}));
+    let mut wins: Vec<Option<_>> = ["A", "B", "C"].iter().map(|t| Some(open_window(&c.runtime, &c.socket, t, 0xFF224466))).collect();
+    // C minimieren (Super+M), D öffnen und maximieren (Super+↑)
+    combo(&c, 50);
+    assert_eq!(window_by_title(&c, "C")["minimized"], true);
+    wins.push(Some(open_window(&c.runtime, &c.socket, "D", 0xFF664422)));
+    combo(&c, 103);
+    assert_eq!(window_by_title(&c, "D")["maximized"], true);
+    assert_eq!(focused_title(&c), "D");
+    // Antippen: zum zuvor benutzten Fenster und zurück
+    key(&c, ALT, "press");
+    tab(&c);
+    key(&c, ALT, "release");
+    let prev = focused_title(&c);
+    assert_ne!(prev, "D");
+    key(&c, ALT, "press");
+    tab(&c);
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), "D", "zweimal Antippen führt zurück");
+    assert_eq!(window_by_title(&c, "D")["maximized"], true, "maximiert bleibt maximiert");
+    // Langes Blättern vor und zurück, dann das minimierte (letzter Eintrag) per Umschalt+Tab
+    key(&c, ALT, "press");
+    for _ in 0..7 {
+        tab(&c);
+    }
+    let list = sw(&c);
+    let n = list["windows"].as_array().unwrap().len();
+    assert_eq!(n, 4);
+    assert_eq!(list["selected"], 7 % 4);
+    let last = list["windows"][3].clone();
+    assert_eq!((last["title"].as_str(), last["minimized"].as_bool()), (Some("C"), Some(true)));
+    while sw(&c)["selected"] != 0 {
+        tab(&c);
+    }
+    key(&c, SHIFT, "press");
+    tab(&c);
+    key(&c, SHIFT, "release");
+    assert_eq!(sw(&c)["selected"], 3);
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), "C");
+    assert_eq!(window_by_title(&c, "C")["minimized"], false);
+    // Ein Fenster schließt sich, während es ausgewählt ist
+    key(&c, ALT, "press");
+    tab(&c);
+    let gone = sw(&c)["windows"][1]["title"].as_str().unwrap().to_string();
+    let i = ["A", "B", "C", "D"].iter().position(|t| *t == gone).unwrap();
+    drop(wins[i].take());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let shot = c.runtime.join("alttab-close.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    tab(&c);
+    key(&c, ALT, "release");
+    assert_eq!(sw(&c)["active"], false);
+    let f = focused_title(&c);
+    assert!(!f.is_empty() && f != gone, "Fokus auf einem lebenden Fenster: {f}");
+    // Zweiter Bildschirm: Wechsel geht weiter
+    ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "add", "name": "HEADLESS-2", "width": 1280, "height": 800}));
+    let before = focused_title(&c);
+    key(&c, ALT, "press");
+    tab(&c);
+    key(&c, ALT, "release");
+    assert_ne!(focused_title(&c), before);
+    // Schnelles Tippen: 10× Tab bei 3 Fenstern landet auf Eintrag 10 % 3
+    key(&c, ALT, "press");
+    tab(&c);
+    let order: Vec<String> = sw(&c)["windows"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap().to_string()).collect();
+    for _ in 0..9 {
+        tab(&c);
+    }
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), order[10 % order.len()]);
+}
+
 // ---- Medientasten und Einblendung ------------------------------------------------------------
 
 #[test]
@@ -1318,6 +1410,36 @@ fn widescreen_fullscreen_16_9_is_centered_with_black_bars() {
     assert_eq!(px(1720, 100)[..3], [0, 0, 0], "oberer Rand schwarz");
     let mid = px(1720, 720);
     assert!(mid[2] > 180 && mid[0] < 50, "Inhalt in der Mitte: {mid:?}");
+}
+
+/// Vollbild (YouTube) auf dem kleineren zweiten Bildschirm: Wird es angeklickt, darf der erste
+/// nicht schwarz werden. Vorher lagen die schwarzen Balken des Vollbilds auf jedem Bildschirm.
+#[test]
+fn fullscreen_on_second_output_leaves_first_visible() {
+    let c = start_with_size("fs2", "1280x800,640x480");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1500, "y": 200}));
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Video", 0xFF2040C0);
+    win.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (640, 480));
+    win.draw(&conn, &mut q, &mut st, 640, 480);
+    wait_windows(&c, |l| l.iter().any(|w| w["title"] == "Video" && w["width"] == 640));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400, "y": 400}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Arbeit", 0xFF00FF00);
+    let work = window_by_title(&c, "Arbeit");
+    let (x, y) = xy(&work);
+    assert!(x < 1280, "Fenster auf dem ersten Bildschirm: {work}");
+    // In das Vollbild klicken
+    for state in ["press", "release"] {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1500, "y": 200, "button": state}));
+    }
+    assert_eq!(window_by_title(&c, "Video")["focused"], true);
+    settled_frames(&c);
+    let shot = c.runtime.join("fs2.png");
+    let r = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_eq!(r["width"], 1920, "Aufnahme zeigt beide Bildschirme nebeneinander");
+    let p = pixel(shot.to_str().unwrap(), x as u32 + 40, y as u32 + 40);
+    assert_eq!(p[..3], [0, 255, 0], "Fenster auf dem ersten Bildschirm bleibt sichtbar");
+    assert_ne!(pixel(shot.to_str().unwrap(), 200, 700)[..3], [0, 0, 0], "Hintergrund bleibt sichtbar");
 }
 
 #[test]

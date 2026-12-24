@@ -49,11 +49,13 @@ pub struct Config {
     pub ripple: bool,
     /// Zeiger-Theme (XCursor-Ordnername); None = Nocta-Formen
     pub theme: Option<String>,
+    /// Farbe der Nocta-Formen
+    pub color: crate::cursor::Style,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None }
+        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
     }
 }
 
@@ -75,6 +77,7 @@ pub fn parse(text: &str) -> Config {
                     c.shake_wiggles = n.clamp(*WIGGLES.start(), *WIGGLES.end());
                 }
             }
+            Some(("color", v)) => c.color = crate::cursor::Style::parse(v),
             Some(("theme", v)) => c.theme = Some(v.trim().to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger"),
             _ => {}
         }
@@ -95,13 +98,31 @@ fn save(c: &Config) -> std::io::Result<()> {
     std::fs::write(
         p,
         format!(
-            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\n",
+            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\ncolor={}\n",
             on(c.shake),
             c.shake_wiggles,
             on(c.ripple),
-            c.theme.as_deref().unwrap_or("nocta-zeiger")
+            c.theme.as_deref().unwrap_or("nocta-zeiger"),
+            c.color.name()
         ),
     )
+}
+
+/// XCursor-Theme „nocta-zeiger“ in der neuen Farbe für diesen Benutzer schreiben
+/// (~/.local/share/icons hat Vorrang vor /usr/share/icons). Apps mit eigenen Zeigerbildern
+/// übernehmen es beim nächsten Start; im Hintergrund, weil alle Formen und Größen gerastert werden.
+fn write_user_theme() {
+    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if let Err(e) = crate::cursor::write_xcursor_theme(&dir.join("icons").join("nocta-zeiger")) {
+            tracing::warn!("Zeiger-Theme nicht geschrieben: {e}");
+        }
+    });
 }
 
 /// Erkennt Schütteln aus der Folge von Zeigerpositionen. Gezählt wird je Achse: ein Wackler ist
@@ -187,9 +208,11 @@ pub struct PointerFx {
 
 impl Default for PointerFx {
     fn default() -> Self {
+        let config = load();
+        crate::cursor::set_style(config.color);
         PointerFx {
-            config: load(),
-            shake: ShakeDetector::default(),
+            shake: ShakeDetector::with_wiggles(config.shake_wiggles),
+            config,
             shake_until: None,
             size: Anim::still(1.0),
             ctrl_down: None,
@@ -206,6 +229,10 @@ impl Default for PointerFx {
 
 impl PointerFx {
     pub fn set_config(&mut self, c: Config) -> Result<(), String> {
+        if c.color != self.config.color {
+            crate::cursor::set_style(c.color);
+            write_user_theme();
+        }
         self.config = c.clone();
         self.cursor_buf.borrow_mut().take();
         if c.shake_wiggles != self.shake.wiggles {
@@ -755,9 +782,18 @@ mod tests {
 
     #[test]
     fn config_parse_defaults_and_off() {
-        assert_eq!(parse(""), Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None });
-        assert_eq!(parse("shake=off\nripple=on\n"), Config { shake: false, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None });
-        assert_eq!(parse("ripple = off"), Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: false, theme: None });
+        assert_eq!(
+            parse(""),
+            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+        );
+        assert_eq!(
+            parse("shake=off\nripple=on\n"),
+            Config { shake: false, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+        );
+        assert_eq!(
+            parse("ripple = off"),
+            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: false, theme: None, color: crate::cursor::Style::Nocta }
+        );
         assert_eq!(parse("theme=Bibata\n").theme.as_deref(), Some("Bibata"));
         assert_eq!(parse("theme=nocta-zeiger\n").theme, None);
     }
