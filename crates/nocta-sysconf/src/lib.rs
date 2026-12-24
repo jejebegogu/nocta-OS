@@ -11,12 +11,14 @@
 //! - Automatische Anmeldung: `[initial_session]` in `/etc/greetd/config.toml`
 //! - Firewall (nftables mit Nocta-Regeln) und Bluetooth (bluez): systemd-Dienste
 //! - Snapshots (D-024): APT-Snapshots an/aus (`/etc/default/snapper`), Anzahl (`/etc/snapper/configs/root`)
+//! - Startmenü (D-096): EFI-Variable `NoctaBootConfig`, siehe boot.rs
 //!
 //! Nur Werte aus der Liste werden angenommen; freie Texte (Hostname, Zeitzone) werden streng
 //! geprüft. Schreiben braucht root – die Kommandozeile holt sich die Rechte über pkexec/polkit.
 //! Mit `NOCTA_SYSCONF_ROOT=/pfad` arbeitet alles in einem Testverzeichnis und führt keine
 //! Systembefehle aus.
 
+pub mod boot;
 pub mod snapshot;
 
 use std::collections::BTreeMap;
@@ -48,6 +50,8 @@ pub enum Backend {
     ShellVar(&'static str, &'static str, Option<(&'static str, &'static str)>),
     /// Automatische Updates: APT::Periodic in /etc/apt/apt.conf.d/20auto-upgrades (unattended-upgrades)
     AptPeriodic,
+    /// Einstellung des Startmenüs (EFI-Variablen, boot.rs)
+    Boot(boot::Field),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -333,6 +337,64 @@ pub const SETTINGS: &[Setting] = &[
         default: "50",
         backend: Backend::ShellVar("/etc/default/zramswap", "PERCENT", None),
     },
+    Setting {
+        key: "boot.mode",
+        group: "Boot-Manager",
+        label: "Beim Einschalten",
+        help: "Beim Überspringen zeigt eine Taste direkt nach dem Einschalten das Menü trotzdem.",
+        kind: Kind::Choice(&[
+            ("timer", "Countdown, dann Start"),
+            ("wait", "Kein Timer, ich wähle selbst"),
+            ("direct", "Menü überspringen"),
+        ]),
+        default: "timer",
+        backend: Backend::Boot(boot::Field::Mode),
+    },
+    Setting {
+        key: "boot.timeout",
+        group: "Boot-Manager",
+        label: "Länge des Countdowns",
+        help: "Jede Taste hält den Countdown an.",
+        kind: Kind::Int { min: 1, max: 120, unit: "s" },
+        default: "5",
+        backend: Backend::Boot(boot::Field::Timeout),
+    },
+    Setting {
+        key: "boot.default",
+        group: "Boot-Manager",
+        label: "Standard-System",
+        help: "Startet nach dem Countdown und ist im Menü vorausgewählt.",
+        kind: Kind::Text,
+        default: "nocta.conf",
+        backend: Backend::Boot(boot::Field::Default),
+    },
+    Setting {
+        key: "boot.next",
+        group: "Boot-Manager",
+        label: "Nur beim nächsten Start",
+        help: "Startet einmalig dieses System ohne Menü, danach gilt wieder alles wie eingestellt.",
+        kind: Kind::Text,
+        default: "none",
+        backend: Backend::Boot(boot::Field::Next),
+    },
+    Setting {
+        key: "boot.animations",
+        group: "Boot-Manager",
+        label: "Animationen im Menü",
+        help: "Aus: alles steht sofort da.",
+        kind: Kind::Bool,
+        default: "true",
+        backend: Backend::Boot(boot::Field::Animations),
+    },
+    Setting {
+        key: "boot.graphical",
+        group: "Boot-Manager",
+        label: "Grafischer Boot-Manager",
+        help: "Aus: das schlichte Textmenü übernimmt.",
+        kind: Kind::Bool,
+        default: "true",
+        backend: Backend::Boot(boot::Field::Graphical),
+    },
 ];
 
 const AUTO_UPGRADES: &str = "/etc/apt/apt.conf.d/20auto-upgrades";
@@ -401,6 +463,7 @@ pub fn validate(s: &Setting, value: &str) -> Result<String, String> {
                     Err(format!("Unbekannte Zeitzone „{value}“"))
                 }
             }
+            Backend::Boot(f) => boot::validate(f, value),
             _ => Err("interner Fehler: Textwert ohne Prüfung".into()),
         },
     }
@@ -556,6 +619,7 @@ pub fn get(s: &Setting) -> String {
             None => v,
         }),
         Backend::AptPeriodic => std::fs::read_to_string(path(AUTO_UPGRADES)).ok().and_then(|t| apt_periodic(&t)).map(|b| b.to_string()),
+        Backend::Boot(f) => Some(boot::get(f)),
         Backend::Service(unit) => {
             if test_mode() {
                 Some(path(&format!("/etc/nocta-test-service-{unit}")).exists().to_string())
@@ -782,6 +846,7 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        Backend::Boot(f) => boot::set(f, &value),
         Backend::AptPeriodic => {
             if !path("/usr/bin/unattended-upgrade").exists() {
                 return Err("unattended-upgrades ist nicht installiert".into());
@@ -902,6 +967,9 @@ pub fn describe_all() -> serde_json::Value {
                 Kind::Bool => o["type"] = "bool".into(),
                 Kind::Text => o["type"] = "text".into(),
             }
+            if let Backend::Boot(f) = s.backend {
+                boot::describe(f, &mut o);
+            }
             o
         })
         .collect();
@@ -914,7 +982,7 @@ mod tests {
     use std::sync::Mutex;
     static ENV: Mutex<()> = Mutex::new(());
 
-    fn with_root<R>(f: impl FnOnce(&Path) -> R) -> R {
+    pub(crate) fn with_root<R>(f: impl FnOnce(&Path) -> R) -> R {
         let _g = ENV.lock().unwrap();
         let dir = std::env::temp_dir().join(format!("nocta-sysconf-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -32,6 +32,7 @@ Window {
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
+        { name: "Boot-Manager", glyph: "power" },
         { name: "Leiste", glyph: "panel" },
         { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
@@ -44,7 +45,7 @@ Window {
     // Gruppen, die keiner Seite zugeordnet sind, landen unter „Leistung“ (nichts geht verloren,
     // wenn nocta-sysconf neue Gruppen bekommt).
     readonly property var extraGroups: {
-        const known = [].concat(...pages.map(p => p.groups || []));
+        const known = ["Boot-Manager"].concat(...pages.map(p => p.groups || []));
         const out = [];
         for (const s of sysconf.settings) if (known.indexOf(s.group) < 0 && out.indexOf(s.group) < 0) out.push(s.group);
         return out;
@@ -426,6 +427,11 @@ Window {
                     }
                 }
 
+                // Boot-Manager (D-096): Standard-System, Countdown, einmaliger Start (Boot.qml)
+                Boot {
+                    visible: win.pages[win.page].name === "Boot-Manager"
+                    Layout.fillWidth: true
+                }
                 Restore {
                     visible: win.pages[win.page].name === "Wiederherstellung"
                     Layout.fillWidth: true

@@ -155,7 +155,7 @@ impl Canvas {
             let ly = y - r.y;
             let mid = ly >= band && ly < r.h - band;
             let row = self.row(y, k.x, k.x + k.w);
-            for i in 0..row.len() {
+            for (i, d) in row.iter_mut().enumerate() {
                 let x = k.x + i as i32 - r.x;
                 if mid && x >= t && x < r.w - t {
                     continue;
@@ -163,7 +163,7 @@ impl Canvas {
                 let cov = round_cov(x, ly, r.w, r.h, radius)
                     - round_cov(x - t, ly - t, r.w - 2 * t, r.h - 2 * t, (radius - t).max(0)).min(round_cov(x, ly, r.w, r.h, radius));
                 if cov > 0 {
-                    row[i] = blend(row[i], p, a * cov / 255);
+                    *d = blend(*d, p, a * cov / 255);
                 }
             }
         }
@@ -257,7 +257,7 @@ impl Canvas {
         for y in r.y..r.y + r.h {
             let o = (y * self.w + r.x) as usize;
             for (d, &s) in out.row(y, r.x, r.x + r.w).iter_mut().zip(&self.px[o..o + r.w as usize]) {
-                *d = ((s & 0xff00ff) * t >> 8 & 0xff00ff) | ((s & 0xff00) * t >> 8 & 0xff00);
+                *d = ((((s & 0xff00ff) * t) >> 8) & 0xff00ff) | ((((s & 0xff00) * t) >> 8) & 0xff00);
             }
         }
     }

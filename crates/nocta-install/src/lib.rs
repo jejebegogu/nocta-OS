@@ -719,6 +719,8 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.write(&format!("{efi}/loader/entries/nocta-safe.conf"), &loader_entry_safe(&root_uuid, plan.serial_console))?;
     if let Some(d) = &plan.dual {
         install_on_shared_esp(d, plan, r)?;
+    } else if copy_boot_menu(&efi, r) {
+        register_boot_menu(&plan.disk, 1, r);
     }
 
     progress("bootloader", 97, "Hänge die Platte aus");
@@ -797,6 +799,36 @@ fn dump_start(dump: &str, dev: &str) -> Option<u64> {
     })
 }
 
+/// Grafisches Startmenü (nocta-boot, D-096) neben systemd-boot auf die ESP `mnt` legen. Es ist eine
+/// Zugabe: Fehlt es im System oder klappt etwas nicht, startet Nocta über systemd-boot.
+/// Liefert, ob das Programm auf der ESP liegt.
+fn copy_boot_menu(mnt: &str, r: &mut Runner) -> bool {
+    let src = format!("{TARGET}/usr/lib/nocta/nocta-boot.efi");
+    if !r.dry && !std::path::Path::new(&src).exists() {
+        return false;
+    }
+    r.run("mkdir", &["-p", &format!("{mnt}/EFI/nocta")], None).is_ok()
+        && r.run("cp", &[&src, &format!("{mnt}/EFI/nocta/nocta-boot.efi")], None).is_ok()
+}
+
+fn have_efivars(r: &Runner) -> bool {
+    r.dry || std::path::Path::new("/sys/firmware/efi/efivars").exists()
+}
+
+/// UEFI-Eintrag für das Startmenü an erster Stelle. Der Dienst nocta-boot-menu holt ihn beim
+/// ersten Start nach, falls es hier nicht geht.
+fn register_boot_menu(disk: &str, esp_partn: u32, r: &mut Runner) {
+    if have_efivars(r) {
+        let part = esp_partn.to_string();
+        let loader = "\\EFI\\nocta\\nocta-boot.efi";
+        let _ = r.run(
+            "efibootmgr",
+            &["-q", "--create", "--disk", disk, "--part", &part, "--label", "Nocta Boot Manager", "--loader", loader],
+            None,
+        );
+    }
+}
+
 /// Dual Boot: systemd-boot auf die vorhandene ESP legen, ohne dort etwas anderes zu ändern
 fn install_on_shared_esp(d: &Dual, plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.run("mkdir", &["-p", ESP_MNT], None)?;
@@ -815,20 +847,23 @@ fn install_on_shared_esp(d: &Dual, plan: &Plan, r: &mut Runner) -> Result<(), St
         // systemd-boot liest loader.conf nur von der ESP; Einträge findet es auch auf XBOOTLDR,
         // Windows (EFI/Microsoft/Boot/bootmgfw.efi) erkennt es selbst
         r.write(&format!("{ESP_MNT}/loader/loader.conf"), "default nocta.conf\ntimeout 5\nconsole-mode keep\n")?;
+        let menu = copy_boot_menu(ESP_MNT, r);
         r.run("sync", &[], None)?;
-        Ok::<(), String>(())
+        Ok::<bool, String>(menu)
     })();
     let _ = r.run("umount", &[ESP_MNT], None);
-    res?;
+    let menu = res?;
     // Eintrag im UEFI-Startmenü (NVRAM); fehlt efivarfs (z. B. BIOS-Start), bleibt der Rückfallpfad
-    let have_efivars = r.dry || std::path::Path::new("/sys/firmware/efi/efivars").exists();
-    if have_efivars {
+    if have_efivars(r) {
         let loader = "\\EFI\\systemd\\systemd-bootx64.efi";
         r.run(
             "efibootmgr",
             &["-q", "--create", "--disk", &plan.disk, "--part", &d.esp_partn.to_string(), "--label", "Nocta", "--loader", loader],
             None,
         )?;
+    }
+    if menu {
+        register_boot_menu(&plan.disk, d.esp_partn, r);
     }
     Ok(())
 }
@@ -1004,6 +1039,10 @@ mod tests {
         assert!(log.contains("/run/nocta-install/esp/EFI/systemd/systemd-bootx64.efi"));
         assert!(!log.contains("/run/nocta-install/esp/EFI/BOOT/BOOTX64.EFI"), "Rückfallpfad nie blind überschreiben");
         assert!(log.contains("efibootmgr -q --create --disk /dev/nvme0n1 --part 1 --label Nocta"));
+        // Das Startmenü wird zuletzt angemeldet und steht damit vor systemd-boot
+        assert!(log.contains("/run/nocta-install/esp/EFI/nocta/nocta-boot.efi"));
+        let (old, menu) = (log.find("--label Nocta --loader").unwrap(), log.find("--label Nocta Boot Manager").unwrap());
+        assert!(old < menu);
         assert!(!log.contains("target/boot/efi/EFI/BOOT"));
         assert!(log.contains("/etc/adjtime"), "Hardware-Uhr in Ortszeit wie Windows");
         let _ = std::fs::remove_dir_all(root);

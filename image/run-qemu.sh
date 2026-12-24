@@ -127,8 +127,12 @@ if [[ "$MODE" == "--test" ]]; then
                     sleep 2
                 done
                 kill "$P3" 2>/dev/null || true; wait "$P3" 2>/dev/null || true
-                # Menütext steht zwischen Steuerzeichen; zum Suchen herausfiltern
-                if tr -cd '[:print:]\n' < "$LOG3" | grep -q 'Windows Boot Manager'; then line="$line ${name}win=ok"; fi
+                # Unser Boot-Manager (D-096) meldet seine Einträge auf der Konsole; er muss Windows
+                # gefunden haben und selbst Nocta gestartet haben. Steuerzeichen herausfiltern.
+                menu="$(tr -cd '[:print:]\n' < "$LOG3" | grep 'nocta-boot: ' || true)"
+                sed "s/^/$name: /" <<< "$menu"
+                if grep -q 'Eintrag auto-windows ' <<< "$menu"; then line="$line ${name}win=ok"; fi
+                if grep -q 'starte nocta.conf' <<< "$menu"; then line="$line ${name}menu=ok"; fi
                 if [[ -n "$ok3" ]]; then
                     line="$line ${name}boot=ok"
                 else
@@ -139,7 +143,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok keyring=ok autostart=ok account=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualmenu=ok dualboot=ok free=ok freekeep=ok freewin=ok freemenu=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2menu=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok keyring=ok autostart=ok account=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

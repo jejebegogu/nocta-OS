@@ -1110,3 +1110,24 @@ initramfs-Teilen läuft update-initramfs.
 überschreiben. Nicht abgedeckt: Änderungen, die image/customize.sh per Befehl macht (Dienste
 aktivieren, Zeilen anhängen); die brauchen weiter einen Schritt im postinst. Neue systemd-Dienste
 werden angelegt, aber nicht eingeschaltet.
+
+## D-096 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
+**Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
+Auftraggeber wünscht ein schönes, einstellbares Menü: Standard-System nach Ablauf, Länge des
+Countdowns, wahlweise gar kein Timer.
+**Entscheidung:** `nocta-boot` ist ein eigenes UEFI-Programm in Rust (crates/nocta-boot), das vor
+systemd-boot läuft. Nocta startet es weiterhin über systemd-boot, Windows und andere Systeme direkt.
+rEFInd oder GRUB mit Thema schieden aus: beide ersetzen den bewährten Startweg und sehen nicht wie
+Nocta aus. systemd-boot, loader.conf und der alte UEFI-Eintrag bleiben unverändert dahinter.
+- *Notausgänge:* Kommt das Programm nicht bis zum ersten Bild, stürzt es ab oder fehlt die
+  Grafikausgabe, übernimmt systemd-boot. Taste M zeigt dessen Menü jederzeit.
+- *Einstellungen* stehen in der EFI-Variablen `NoctaBootConfig`, weil das Menü keine
+  Nocta-Partition lesen kann (Btrfs) und die ESP Windows gehören darf. Gesetzt über nocta-sysconf
+  (`boot.*`), Seite „Boot-Manager“ in den Einstellungen.
+- *BitLocker:* Ist die Windows-Partition verschlüsselt und ein TPM da, startet Windows über
+  `BootNext` und einen Neustart. Ein direkter Start würde nach dem Wiederherstellungsschlüssel fragen.
+- *Verteilung:* `/usr/lib/nocta/boot-menu` (postinst und nocta-boot-menu.service) kopiert das Programm
+  auf die ESP, von der gestartet wurde, und trägt es direkt vor dem bisherigen Eintrag ins UEFI ein.
+  Eine im BIOS geänderte Reihenfolge bleibt.
+**Folgen:** Braucht wie bisher ausgeschaltetes Secure Boot (nichts ist signiert). ISO und Live-Stick
+behalten das Menü von systemd-boot.

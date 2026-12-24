@@ -64,6 +64,8 @@ set -e
 [ -x /usr/lib/nocta/etc-sync ] && /usr/lib/nocta/etc-sync || true
 # Kernel-Abbild auf der ESP/Boot-Partition aktuell halten und Dienste neu einlesen
 [ -x /usr/lib/nocta/esp-sync ] && /usr/lib/nocta/esp-sync >/dev/null 2>&1 || true
+# Grafisches Startmenü (D-096) auf der EFI-Partition aktualisieren und beim UEFI anmelden
+[ -x /usr/lib/nocta/boot-menu ] && /usr/lib/nocta/boot-menu || true
 command -v systemctl >/dev/null && systemctl daemon-reload >/dev/null 2>&1 || true
 exit 0
 S
