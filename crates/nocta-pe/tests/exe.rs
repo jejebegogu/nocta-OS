@@ -2296,6 +2296,79 @@ fn display_keyboard_and_internal_paint() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
 }
 
+/// DPAPI, Aufwecken, Handles zwischen Prozessen, Zeiten beendeter Prozesse, Angaben zu Handles
+#[test]
+fn services_for_browsers() {
+    let Some(exe) = build("dienste", "dienste", &["-lcrypt32", "-lws2_32"]) else { return };
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dienste-home");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(&exe)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_RUNTIME_DIR", &home)
+        .output()
+        .unwrap();
+    let want = "schuetzen 1, im Klartext 0
+oeffnen 1, geheim, Testdaten
+falsches Salz 0
+veraendert 0
+geweckt 300, zuegig 1
+vererbt: Gruss vom Kind
+verdoppelt: 42, Code 7
+zeiten 1, gerechnet 1, Ende nach Anfang 1
+art 0 Event
+hstring Nocta 5, weg 0
+protokolle -1 10055 4
+";
+    let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
+    assert_eq!((out.status.code(), text.as_str()), (Some(0), want), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// Selbst gezeichnetes Aufklappfenster: richtige Stelle, durchsichtig, Mauseinfang; ein zweiter
+/// Prozess malt in das Fenster
+#[test]
+fn overlay_window_and_foreign_drawing() {
+    let Some(exe) = build("aufklapp", "aufklapp", &["-lgdi32"]) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "bereit");
+    let win = find_window(&c, "Nocta Aufklapp Test");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    let (red, blue, green) = ([255, 0, 0], [0, 0, 255], [0, 200, 0]);
+    wait_pixel(&c, x + 150, y + 150, blue, "Fenster");
+    click(&c, x + 20, y + 20);
+    wait_line(&rx, &mut seen, "setzen 1");
+    wait_line(&rx, &mut seen, "offen, unter dem Punkt 1");
+    wait_pixel(&c, x + 110, y + 80, red, "deckende Hälfte");
+    assert_eq!(pixel(&c, x + 160, y + 80), blue, "durchsichtige Hälfte");
+    // Klick im Popup: Koordinaten zählen ab seiner Ecke; danach rückt es nach 10,100
+    motion(&c, x + 110, y + 70);
+    click(&c, x + 110, y + 70);
+    wait_line(&rx, &mut seen, "popup 10,20 im Fenster 110,70 drin 1");
+    wait_pixel(&c, x + 20, y + 130, red, "verschoben");
+    assert_eq!(pixel(&c, x + 110, y + 80), blue, "alte Stelle");
+    // Klick daneben: kommt wegen SetCapture trotzdem beim Popup an, das sich dann schließt
+    motion(&c, x + 250, y + 30);
+    click(&c, x + 250, y + 30);
+    wait_line(&rx, &mut seen, "popup 240,-70 im Fenster 250,30 drin 0");
+    wait_pixel(&c, x + 20, y + 130, blue, "geschlossen");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 20, "y": y + 20, "button": "press", "which": "right"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 20, "y": y + 20, "button": "release", "which": "right"}));
+    wait_line(&rx, &mut seen, "fremd 1 300x200, modus 1, welt 1");
+    wait_line(&rx, &mut seen, "gemalt");
+    wait_pixel(&c, x + 240, y + 50, green, "vom zweiten Prozess");
+    wait_pixel(&c, x + 220, y + 120, green, "mit verschobenen Weltkoordinaten");
+    assert_eq!(pixel(&c, x + 150, y + 150), blue);
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
 /// DirectWrite: Systemschriften, Schriftdatei, Zeichen und Maße
 #[test]
 fn directwrite_fonts() {
