@@ -2319,3 +2319,76 @@ ende
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }
+
+/// Eigener Tonserver mit Ausgabe ins Leere, damit Tests ohne Lautsprecher Töne mitschneiden können
+struct SoundServer(std::process::Child, PathBuf);
+impl SoundServer {
+    fn start() -> Option<SoundServer> {
+        let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ton-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let child = Command::new("pulseaudio")
+            .args(["-n", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1", "--disable-shm=yes"])
+            .arg("--load=module-null-sink sink_name=leer")
+            .arg(format!("--load=module-native-protocol-unix auth-anonymous=1 socket={}", d.join("s").display()))
+            .env("HOME", &d)
+            .env("XDG_RUNTIME_DIR", &d)
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match child {
+            Ok(c) => {
+                let s = SoundServer(c, d);
+                for _ in 0..500 {
+                    if s.1.join("s").exists() {
+                        return Some(s);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("Tonserver startet nicht");
+            }
+            Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("pulseaudio fehlt"),
+            Err(_) => {
+                eprintln!("ÜBERSPRUNGEN: pulseaudio nicht installiert");
+                None
+            }
+        }
+    }
+}
+impl Drop for SoundServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+/// Gespielte Töne kommen mit richtiger Höhe, Länge und Lautstärke beim Tonserver an
+#[test]
+fn sound_playback_and_loopback() {
+    let Some(exe) = build("ton", "ton", &["-lole32", "-lwinmm", "-lm"]) else { return };
+    let Some(server) = SoundServer::start() else { return };
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(&exe)
+        .env("PULSE_SERVER", format!("unix:{}", server.1.join("s").display()))
+        .output()
+        .unwrap();
+    let want = "1 x Lautsprecher (Nocta Audio), Richtung 0, Zustand 1
+1 x Mikrofon (Nocta Audio), Richtung 1, Zustand 1
+Mischformat 0xfffe, 2 Kanaele, 48000 Hz, 32 Bit
+zweimal: 0x88890002, ohne Ereignis: 0x88890014
+Puffer 2205, Lautstaerke 1.00, gespielt 0.5 s
+nach Reset 0
+WASAPI: gehoert
+zweimal: 0x88890002, ohne Ereignis: 0x88890014
+Puffer 2205, Lautstaerke 0.50, gespielt 0.5 s
+nach Reset 0
+WASAPI halb so laut: gehoert
+Mischformat 0xfffe, 2 Kanaele, 48000 Hz, 32 Bit
+waveOut: 1 Geraet, 2 Kanaele
+schliessen beim Spielen: 33
+fertig 4, Stelle 11024, Kennzeichen 0x3
+waveOut ueber das Mikrofon: gehoert
+Takt stimmt, danach 0
+";
+    let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
+    assert_eq!(text, want, "{}", String::from_utf8_lossy(&out.stderr));
+}

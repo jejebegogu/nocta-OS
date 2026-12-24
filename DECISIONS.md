@@ -831,6 +831,17 @@ Datei-Dialoge ohne Vorgabe beginnen bei den Dokumenten.
 der Starter kümmert).
 **Folgen:** Windows-Programme sehen diese Ordner; über Laufwerk Z: sahen sie sie schon vorher.
 
+## D-068 · 2026-12-24 · angenommen · Ton für Windows-Programme über libpulse-simple
+**Kontext:** nocta-pe kannte nur PlaySound. Musikprogramme, Spiele und Browser spielen über WASAPI oder
+waveOut und nehmen über WASAPI auf.
+**Entscheidung:** `win/audio.rs` lädt libpulse-simple zur Laufzeit und spricht so mit pipewire-pulse.
+Darauf sitzen `win/mmdevapi.rs` (WASAPI) und `win/waveout.rs`. Es gibt je Richtung ein Gerät, die Vorgabe
+von Nocta; Umrechnen und Mischen macht der Server. Programme stehen mit ihrem Namen im Lautstärkeregler je
+App. Das Mikrofon ist nur offen, solange ein Programm wirklich aufnimmt.
+**Alternativen:** libpipewire direkt (verworfen: viel größere Schnittstelle ohne Gewinn für den gemeinsamen
+Modus); ALSA (verworfen: kein Name und keine Lautstärke je App).
+**Folgen:** rund 50 ms Verzögerung. Exklusiver Modus, Geräteauswahl und MIDI fehlen (KI-PE-042, KI-PE-056).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

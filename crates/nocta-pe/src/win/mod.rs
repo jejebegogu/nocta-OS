@@ -11,6 +11,7 @@
 mod absent;
 pub mod advapi32;
 mod aio;
+mod audio;
 mod bcrypt;
 mod capi;
 mod certchain;
@@ -53,6 +54,7 @@ mod kernelx;
 pub mod keyboard;
 mod keymap;
 mod memstream;
+mod mmdevapi;
 pub(crate) mod msi;
 pub mod msvcrt;
 mod netdb;
@@ -92,6 +94,7 @@ pub mod user32;
 mod vcrt;
 pub(crate) mod version;
 mod vulkan;
+mod waveout;
 mod winmm;
 pub mod wl;
 mod wow32k;
@@ -291,7 +294,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "secur32" | "sspicli" => Some(secur32::exports()),
         "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),
-        "winmm" => Some(winmm::exports()),
+        "mmdevapi" => Some(mmdevapi::exports()),
+        "avrt" => Some(mmdevapi::avrt_exports()),
+        "winmm" => {
+            let mut t = winmm::exports();
+            t.extend(waveout::exports());
+            Some(t)
+        }
         "vulkan-1" if vulkan::available() => Some(vulkan::exports()),
         "psapi" => Some(toolhelp::psapi_exports()),
         "crypt32" | "dpapi" => {

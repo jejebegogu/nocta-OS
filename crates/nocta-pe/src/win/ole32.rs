@@ -117,7 +117,7 @@ extern "win64" fn RevokeDragDrop(hwnd: usize) -> i32 {
     S_OK
 }
 
-fn guid_string(g: *const u8) -> String {
+pub(super) fn guid_string(g: *const u8) -> String {
     if g.is_null() {
         return "(null)".into();
     }
@@ -179,7 +179,13 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
             return r;
         }
     }
-    eprintln!("nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog).", guid_string(clsid));
+    if !clsid.is_null() && (clsid as *const [u8; 16]).read_unaligned() == super::mmdevapi::CLSID_ENUMERATOR {
+        return super::mmdevapi::create(iid, out);
+    }
+    eprintln!(
+        "nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator).",
+        guid_string(clsid)
+    );
     REGDB_E_CLASSNOTREG
 }
 
