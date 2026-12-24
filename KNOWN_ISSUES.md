@@ -665,3 +665,8 @@ in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netz
 Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
 Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
 (schließen sich sofort nach dem Öffnen) schließen still.
+
+## KI-STORE-001 · Windows-Apps im App-Center: kein Öffnen/Deinstallieren
+nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
+Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
+Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).

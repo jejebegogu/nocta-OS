@@ -4,7 +4,7 @@
 //!                                  `interval_hours`; Ein/Aus in Einstellungen → System)
 //!   nocta-update-check --once   → einmal prüfen, Ergebnis als JSON ausgeben
 //!
-//! Klick auf die Mitteilung öffnet das Software-Center auf der Update-Seite. Installiert wird
+//! Klick auf die Mitteilung öffnet das App-Center auf der Update-Seite. Installiert wird
 //! nichts automatisch.
 
 use nocta_shell::updates;
@@ -20,14 +20,14 @@ fn notify(found: &updates::Found, replaces: u32) -> Option<u32> {
             "/org/freedesktop/Notifications",
             Some("org.freedesktop.Notifications"),
             "Notify",
-            &("Software", replaces, "nocta-store", summary, body, vec!["default", "Anzeigen"], hints, -1i32),
+            &("App-Center", replaces, "nocta-store", summary, body, vec!["default", "Anzeigen"], hints, -1i32),
         )
         .map_err(|e| eprintln!("nocta-update-check: Mitteilung nicht gesendet: {e}"))
         .ok()?;
     reply.body().deserialize::<u32>().ok()
 }
 
-/// Auf Klicks auf die eigene Mitteilung warten und dann das Software-Center öffnen.
+/// Auf Klicks auf die eigene Mitteilung warten und dann das App-Center öffnen.
 fn listen_for_clicks(current: std::sync::Arc<std::sync::atomic::AtomicU32>) {
     std::thread::spawn(move || {
         let Ok(bus) = zbus::blocking::Connection::session() else { return };

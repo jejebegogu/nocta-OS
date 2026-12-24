@@ -44,7 +44,7 @@ erforderlich. Funktionierende Komponenten werden nicht unnötig neu entwickelt.
   Fensterdekorationen, Interaktionszustände.
 
 ## 5. Systemanwendungen (langfristig, eigene Oberflächen)
-Dateimanager, Systemeinstellungen, Terminal, Software-Center, Task-Manager, Update-Manager,
+Dateimanager, Systemeinstellungen, Terminal, App-Center, Task-Manager, Update-Manager,
 Application Launcher, Kontrollzentrum, Benachrichtigungszentrum, Sperrbildschirm,
 Anmeldeoberfläche, Installationsassistent, Systemwiederherstellung.
 Bestehende Backends erlaubt, sichtbare Oberfläche folgt eigener Designsprache.

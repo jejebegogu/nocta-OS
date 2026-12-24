@@ -12,19 +12,19 @@ Item {
     property string unavailableText: "nocta-winget wurde nicht gefunden. Ohne es lassen sich keine Windows-Programme suchen oder installieren."
     property string searchName: "Windows-Programme suchen"
     property string searchHint: "Windows-Programme suchen – z. B. notepad, 7zip, inno"
-    property string searching: page.searching
-    property string intro: page.intro
+    property string searching: "Suche im WinGet-Katalog …"
+    property string intro: "Windows-Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine"
     property string query: ""
     property string selected: ""
     readonly property var palette: ["#5EE8D2", "#C4644D", "#B8963A", "#8CCBF2", "#E07A93", "#2A9D8F"]
     function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
     function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
-    readonly property var stageText: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", done: "Installiert" })
+    readonly property var stageText: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })
 
     Connections {
         target: page.src
         function onFinished(action, ok) {
-            if (action === "install" && ok) page.src.show(page.selected)
+            if ((action === "install" || action === "remove") && ok) page.src.show(page.selected)
         }
     }
 
@@ -122,8 +122,11 @@ Item {
             radius: Theme.radiusXl; color: Theme.colorSurfaceRaised; border.width: 1; border.color: Theme.colorEdgeLight
             readonly property var d: page.src.detail && page.src.detail.id === page.selected ? page.src.detail : ({})
             readonly property bool loading: page.src.busy && page.src.action === "show"
-            readonly property bool installing: page.src.busy && page.src.action === "install" && page.src.target === page.selected
+            readonly property bool installing: page.src.busy && (page.src.action === "install" || page.src.action === "remove") && page.src.target === page.selected
             readonly property bool done: page.src.installed.indexOf(page.selected) >= 0
+            // Desktop-Eintrag: von der letzten Installation, bei Flathub aus den Exporten
+            readonly property string desktop: !done ? "" : (page.src.target === page.selected && page.src.desktop !== "" ? page.src.desktop
+                : (page.src === flathub ? actions.desktopForFlatpak(page.selected) : ""))
             // nocta-winget meldet installable=false samt Grund (z. B. MSI, nur ARM64)
             readonly property bool blocked: card.d.installable === false
             ColumnLayout {
@@ -146,35 +149,23 @@ Item {
                         Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.v; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
                     }
                 }
-                // Installieren: Knopf, der sich beim Installieren in einen Fortschrittsbalken
-                // verwandelt; die Füllung läuft weich hinterher
-                Rectangle {
+                // Installieren → Fortschritt → Haken → Öffnen und Drei-Punkte-Menü (InstallButton)
+                InstallButton {
                     id: ib
-                    Layout.fillWidth: true; Layout.preferredHeight: 40; radius: 20
-                    readonly property bool hov: im.containsMouse && !card.installing
-                    color: card.installing ? Theme.colorSurfaceSunken : (card.done || card.blocked ? Qt.rgba(1, 1, 1, 0.06) : Theme.colorAccent)
-                    border.width: card.installing || card.done || card.blocked ? 1 : 0; border.color: Theme.colorBorder
-                    scale: hov ? 1.03 : 1
-                    Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                    Behavior on color { ColorAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                    clip: true
-                    Rectangle {
-                        visible: card.installing
-                        height: parent.height; radius: parent.radius; color: Theme.colorAccentSubtle
-                        width: parent.width * Math.max(0.06, page.src.progress)
-                        Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                    }
-                    Text {
-                        anchors.centerIn: parent
-                        text: card.installing ? (page.stageText[page.src.stage] || "Bitte warten") + " · " + Math.round(page.src.progress * 100) + " %"
-                            : card.done ? "Installiert" : card.blocked ? "Nicht installierbar" : "Installieren"
-                        color: card.blocked ? Theme.colorTextTertiary : card.installing || card.done ? Theme.colorTextPrimary : Theme.colorTextOnAccent
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
-                    }
-                    Accessible.role: Accessible.Button; Accessible.name: "Installieren: " + (card.d.name || page.selected)
-                    MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; enabled: !page.src.busy && !card.done && !card.loading && !card.blocked
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: page.src.install(page.selected) }
+                    Layout.alignment: Qt.AlignRight
+                    working: card.installing
+                    installed: card.done
+                    progress: card.installing ? page.src.progress : -1
+                    stage: page.stageText[page.src.stage] || ""
+                    busyElsewhere: page.src.busy && !card.installing || card.loading
+                    installLabel: card.blocked ? "Nicht installierbar" : "Installieren"
+                    enabled: !card.blocked
+                    opacity: card.blocked ? 0.5 : 1
+                    canOpen: card.desktop !== ""
+                    hasMenu: card.desktop !== "" || page.src.canRemove
+                    onInstall: page.src.install(page.selected)
+                    onOpen: actions.launch(card.desktop)
+                    onMenu: anchor => win.openMenu(anchor, card.desktop, page.src.canRemove, () => page.src.remove(page.selected))
                 }
                 Text {
                     visible: card.blocked && !!card.d.reason
