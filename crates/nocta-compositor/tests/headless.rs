@@ -1140,7 +1140,8 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     for _ in 0..12 {
         std::thread::sleep(std::time::Duration::from_millis(100));
         ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-        if near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec()) {
+        let full = near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec());
+        if full && near(p(x0 + bx + track * 4 / 5), hex_rgb("warning").to_vec()) {
             break;
         }
     }
