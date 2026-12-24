@@ -359,6 +359,13 @@ impl Nocta {
         // Nutzbarer Bereich (ohne Leiste und Dock). Zu große Fenster (Electron-Apps merken sich
         // ihre letzte Größe, oft von einem anderen Bildschirm) werden passend verkleinert.
         let area = self.usable_area(&output).unwrap_or(out);
+        // Abstand zu Leiste, Dock und Rand wie bei eingerasteten Fenstern
+        let g = nocta_design::tokens().spacing("sm") as i32;
+        let area = if area.size.w > 4 * g && area.size.h > 4 * g {
+            Rectangle::new((area.loc.x + g, area.loc.y + g).into(), (area.size.w - 2 * g, area.size.h - 2 * g).into())
+        } else {
+            area
+        };
         let mut size = window.geometry().size;
         let (max_w, max_h) = (area.size.w, (area.size.h - tb).max(1));
         if size.w > max_w || size.h > max_h {
