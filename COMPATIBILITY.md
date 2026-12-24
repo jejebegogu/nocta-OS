@@ -804,13 +804,23 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **ole32, oleaut32, shell32, winmm:** CoInitializeSecurity, SetErrorInfo, GetErrorInfo,
     ShellExecuteA, timeGetTime, timeBeginPeriod, timeEndPeriod.
 
+- **Eingabeaufforderung (2026-12-24, D-055, Tests `batch_language`, `cmd_from_programs` 64/32 Bit):**
+  `cmd.exe` mit /c /k /s /q /v und Stapeldateien (.bat, .cmd): Variablen mit Teilstrings und
+  Ersetzen, `%~dp0`-Zusätze, verzögerte Ersetzung, setlocal, if/else, for (auch /d /f /l /r),
+  call, goto, shift, exit /b, set /a und /p, Pipes, Umleitungen, &&, ||, Klammern. Befehle: cd,
+  cls, copy, date /t, del, dir, echo, md, mklink, move, path, pause, popd, prompt, pushd, rd, ren,
+  start, time /t, title, type, ver, vol. Dazu als eigene Programme in System32: attrib, chcp,
+  choice, find, findstr, hostname, more, sort, taskkill, timeout, where, whoami, xcopy.
+  `system`, `_wsystem`, `_popen` und CreateProcess auf Stapeldateien laufen darüber.
+
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
 | Programm | Geprüft | Ergebnis |
 |---|---|---|
 | Node.js 22 | HTTP-Server und -Client, Kindprozesse, benannte Pipe, Dateien, crypto | läuft |
 | Python 3.15 | Ausnahmen, subprocess, asyncio, Threads, ssl/HTTPS, mmap, sqlite3, winreg | läuft; `multiprocessing` nicht (KI-PE-007) |
-| CMake mit Ninja | Projekt einrichten und erzeugen | läuft; Bauen braucht cmd.exe |
+| CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
+| npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |
 | SQLite, ripgrep, clang-format, flatc, Cppcheck, Graphviz | je eine echte Aufgabe | läuft |
 | curl (Schannel) | HTTPS-Abruf | scheitert (KI-PE-048) |

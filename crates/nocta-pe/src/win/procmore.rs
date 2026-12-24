@@ -308,7 +308,7 @@ unsafe extern "win64" fn _cwait(status: *mut i32, h: isize, _action: i32) -> isi
 }
 unsafe extern "win64" fn _wsystem(cmd: *const u16) -> i32 {
     let Some(cmd) = str_w(cmd) else { return super::process::shell_available() };
-    super::process::run_and_wait(&cmd).unwrap_or_else(|| {
+    super::process::run_and_wait(&super::process::shell_command(&cmd)).unwrap_or_else(|| {
         set_errno(libc::ENOENT);
         -1
     })

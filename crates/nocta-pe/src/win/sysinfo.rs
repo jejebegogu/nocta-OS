@@ -75,6 +75,8 @@ pub fn windows_env(name: &str) -> Option<String> {
         "COMPUTERNAME" | "USERDOMAIN" => host_name(),
         "OS" => "Windows_NT".into(),
         "COMSPEC" => "C:\\Windows\\System32\\cmd.exe".into(),
+        // Ein Linux-PATH (vom Aufrufer) nützt Windows-Programmen nichts
+        "PATH" => "C:\\Windows\\System32;C:\\Windows".into(),
         "PATHEXT" => ".COM;.EXE;.BAT;.CMD".into(),
         "PROCESSOR_ARCHITECTURE" => "AMD64".into(),
         "NUMBER_OF_PROCESSORS" => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).to_string(),

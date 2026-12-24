@@ -12,7 +12,9 @@
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 compile_error!("nocta-pe unterstützt nur x86-64-Linux");
 
+pub mod builtin;
 pub mod calltrace64;
+pub mod cmd;
 pub mod icon;
 pub mod loader;
 pub mod mem;

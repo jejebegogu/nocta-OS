@@ -195,12 +195,15 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
-- **KI-PE-007** · Prozesse, Grenzen: kein CREATE_SUSPENDED, keine Handle-Vererbung außer den drei
-  Standard-Handles (STARTF_USESTDHANDLES), keine Suche über `PATH`, Startinfo-Felder für Fenster
-  werden ignoriert. DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
+- **KI-PE-007** · Prozesse, Grenzen: keine Handle-Vererbung außer den drei
+  Standard-Handles (STARTF_USESTDHANDLES), Startinfo-Felder für Fenster
+  werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
   scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
-  braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016). cmd.exe gibt
-  es nicht, daher laufen `system()` und .bat-Dateien nicht.
+  braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-050** · Eingabeaufforderung (seit 2026-12-24): assoc, ftype, das Stellen von Datum und
+  Uhrzeit sowie weitere System32-Programme (robocopy, reg, sc, ping, tasklist, PowerShell) fehlen.
+  Die Eingabe hat keinen Verlauf und keine Ergänzung mit Tab. copy fragt vor dem Überschreiben
+  nicht nach.
 - **KI-PE-008** · UCRT-Lücken: wscanf-Varianten und andere Gebietsschemas als „C“ fehlen – Programme brechen
   beim Aufruf mit `DLL!Name` ab.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch

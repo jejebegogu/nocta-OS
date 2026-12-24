@@ -584,7 +584,7 @@ unsafe fn shell_execute(
             _ => return Err(2),
         }
     };
-    match std::process::Command::new("xdg-open").arg(&target).spawn() {
+    match super::host_command("xdg-open").arg(&target).spawn() {
         Ok(_) => Ok(0),
         Err(_) => Err(1155),
     }

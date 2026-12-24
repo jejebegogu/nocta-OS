@@ -11,7 +11,7 @@
 //! Die waveOut-/MCI-Schnittstellen fehlen ganz.
 
 use super::fs::{str_a, str_w, unix};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -30,7 +30,7 @@ static GEN: AtomicU64 = AtomicU64::new(0);
 
 fn player(file: &std::path::Path) -> Option<Child> {
     for p in ["pw-play", "paplay", "aplay"] {
-        let mut c = Command::new(p);
+        let mut c = super::host_command(p);
         if p == "aplay" {
             c.arg("-q");
         }

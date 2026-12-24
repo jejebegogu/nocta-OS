@@ -496,7 +496,7 @@ unsafe extern "win64" fn GetEnvironmentVariableW(n: *const u16, buf: *mut u16, s
 }
 /// Umgebungsblock wie unter Windows: „NAME=Wert\0…\0\0“, ohne Beachtung der Schreibweise
 /// sortiert. Windows-Variablen (Profil, SystemRoot …) ersetzen gleichnamige Linux-Variablen.
-fn env_block() -> Vec<(String, String)> {
+pub(crate) fn env_block() -> Vec<(String, String)> {
     const WINDOWS_VARS: &[&str] = &[
         "ALLUSERSPROFILE",
         "APPDATA",
@@ -510,6 +510,7 @@ fn env_block() -> Vec<(String, String)> {
         "LOCALAPPDATA",
         "NUMBER_OF_PROCESSORS",
         "OS",
+        "PATH",
         "PATHEXT",
         "PROCESSOR_ARCHITECTURE",
         "PROGRAMDATA",

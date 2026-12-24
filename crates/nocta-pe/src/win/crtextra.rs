@@ -812,9 +812,9 @@ unsafe extern "win64" fn _get_narrow_winmain_command_line() -> *const u8 {
 /// Programmaufruf direkt; `system(NULL)` meldet „kein Befehlsinterpreter“.
 unsafe extern "win64" fn system(cmd: *const u8) -> i32 {
     if cmd.is_null() {
-        return 0;
+        return super::process::shell_available();
     }
-    super::process::run_and_wait(&String::from_utf8_lossy(bytes(cmd))).unwrap_or_else(|| {
+    super::process::run_and_wait(&super::process::shell_command(&String::from_utf8_lossy(bytes(cmd)))).unwrap_or_else(|| {
         set_errno(libc::ENOENT);
         -1
     })

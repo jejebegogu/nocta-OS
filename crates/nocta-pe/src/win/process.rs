@@ -102,39 +102,47 @@ pub fn split_command_line(cmd: &str) -> Vec<String> {
     out
 }
 
+/// Gegenstück zu [`split_command_line`]: Argumente so in Anführungszeichen setzen, dass sie dort
+/// wieder genauso herauskommen
+pub fn join_command_line(args: &[String]) -> String {
+    let quote = |a: &String| {
+        if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+            return a.clone();
+        }
+        let mut out = String::from("\"");
+        let mut slashes = 0;
+        for c in a.chars() {
+            match c {
+                '\\' => slashes += 1,
+                '"' => out.push_str(&"\\".repeat(std::mem::take(&mut slashes) + 1)),
+                _ => slashes = 0,
+            }
+            out.push(c);
+        }
+        out.push_str(&"\\".repeat(slashes));
+        out.push('"');
+        out
+    };
+    args.iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
+/// Stapeldatei (.bat, .cmd)? Die führt CreateProcess über cmd.exe aus.
+pub fn is_batch(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
+pub fn batch_command_line(cmdline: &str) -> String {
+    format!("cmd.exe /s /c \"{cmdline}\"")
+}
+
 /// Sucht das Programm wie Windows: mit Pfad direkt, sonst Programmverzeichnis des Aufrufers,
-/// dann aktuelles Verzeichnis. Fehlt die Endung, wird `.exe` angehängt.
+/// aktuelles Verzeichnis, System- und Windows-Ordner, PATH. Fehlt die Endung, wird `.exe` angehängt.
 fn find_exe(name: &str) -> Option<PathBuf> {
     let has_ext = Path::new(&name.replace('\\', "/")).extension().is_some();
     let names: Vec<String> = if has_ext { vec![name.to_string()] } else { vec![format!("{name}.exe"), name.to_string()] };
-    let has_dir = name.contains('\\') || name.contains('/') || name.contains(':');
-    for n in &names {
-        if has_dir {
-            if let Ok(p) = paths::to_unix(n) {
-                if p.is_file() {
-                    return Some(p);
-                }
-            }
-            continue;
-        }
-        let mut dirs = Vec::new();
-        if let Some(exe) = super::fs::EXE_PATH.lock().unwrap().clone() {
-            if let Some(d) = exe.parent() {
-                dirs.push(d.to_path_buf());
-            }
-        }
-        dirs.push(PathBuf::from("."));
-        for d in dirs {
-            let p = paths::resolve_case(&d.join(n));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
+    names.iter().find_map(|n| super::sysinfo::search_path(None, n, None)).and_then(|w| paths::to_unix(&w).ok()).filter(|p| p.is_file())
 }
 
-fn is_pe(p: &Path) -> bool {
+pub(crate) fn is_pe(p: &Path) -> bool {
     use std::io::Read;
     let mut b = [0u8; 2];
     std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"MZ"
@@ -236,7 +244,8 @@ pub(crate) unsafe fn create_process(
             return FALSE;
         }
     };
-    if !regsvr && !is_pe(&exe) {
+    let batch = !regsvr && is_batch(&exe);
+    if !regsvr && !batch && !is_pe(&exe) {
         teb::set_last_error(ERROR_BAD_EXE_FORMAT);
         return FALSE;
     }
@@ -401,7 +410,11 @@ pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
 
 /// `system(NULL)`: Gibt es einen Befehlsinterpreter?
 pub(crate) fn shell_available() -> i32 {
-    0
+    1
+}
+/// Befehlszeile für `system` und `_popen`: läuft wie in der Microsoft-Laufzeit über cmd.exe
+pub(crate) fn shell_command(cmd: &str) -> String {
+    format!("cmd.exe /c {cmd}")
 }
 
 /// Exitcodes aus TerminateProcess (das Kind stirbt per SIGKILL und kann ihn nicht selbst melden).

@@ -665,3 +665,15 @@ VirtualAlloc führt Bereiche statt einzelner Seiten und richtet Reservierungen w
 späteres Ereignis warten, blockieren sich selbst); io_uring (verworfen vorerst: in Containern und
 gehärteten Systemen oft gesperrt).
 **Folgen:** Handles lassen sich weiterhin nicht zwischen beliebigen Prozessen teilen (KI-PE-007).
+
+## D-055 · 2026-12-24 · angenommen · Eigene Eingabeaufforderung in nocta-run
+**Kontext:** npm, Ninja, CMake, viele Installer und `system()` rufen `cmd.exe` oder starten
+Stapeldateien. Das Original darf Nocta nicht mitliefern.
+**Entscheidung:** nocta-run enthält ein eigenes cmd (`src/cmd/`) samt kleinen Hilfsprogrammen wie
+where und findstr. In `C:\Windows\System32` liegen dafür Platzhalter mit gültigem PE-Kopf und
+einer Kennung; nocta-run erkennt sie und führt die eigene Umsetzung aus. So finden auch Programme
+sie, die selbst nach der Datei suchen. Vorhandene Dateien werden nie überschrieben.
+**Alternativen:** Befehle an eine Linux-Shell übergeben (verworfen: andere Sprache, andere Pfade);
+cmd aus ReactOS (verworfen: GPL-Code und fremde Codebasis, D-007).
+**Folgen:** Windows-Programme bekommen einen Windows-PATH; der Linux-PATH bleibt in
+`NOCTA_HOST_PATH` für die eigenen Aufrufe (xdg-open, pw-play, Terminal).

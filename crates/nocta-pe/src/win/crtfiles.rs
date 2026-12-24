@@ -880,7 +880,7 @@ fn popen(cmd: &str, mode: &str) -> usize {
         let mut pi = [0usize; 3];
         let ok = super::process::create_process(
             None,
-            Some(cmd.to_string()),
+            Some(super::process::shell_command(cmd)),
             0,
             std::ptr::null(),
             None,

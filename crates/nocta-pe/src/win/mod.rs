@@ -95,6 +95,24 @@ use std::sync::Mutex;
 /// Ein exportiertes Symbol: Funktion oder Datenobjekt (Adresse).
 pub type ExportTable = Vec<(&'static str, usize)>;
 
+/// PATH des Linux-Systems merken: Windows-Programme setzen PATH auf ihre eigenen Ordner, wir
+/// brauchen aber weiter `xdg-open`, `pw-play` und das Terminal.
+pub fn remember_host_path() {
+    if std::env::var_os("NOCTA_HOST_PATH").is_none() {
+        if let Some(p) = std::env::var_os("PATH") {
+            std::env::set_var("NOCTA_HOST_PATH", p);
+        }
+    }
+}
+/// Linux-Programm starten, unabhängig von dem PATH, den das Windows-Programm gesetzt hat
+pub fn host_command(program: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    if let Some(p) = std::env::var_os("NOCTA_HOST_PATH") {
+        c.env("PATH", p);
+    }
+    c
+}
+
 /// Normalisiert DLL-Namen: Kleinbuchstaben, ohne `.dll`.
 pub fn normalize_dll(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
