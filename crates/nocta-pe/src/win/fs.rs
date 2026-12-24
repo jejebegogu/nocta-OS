@@ -613,13 +613,9 @@ fn env_set(name: Option<String>, value: Option<String>) -> Bool {
     };
     match value {
         Some(v) => std::env::set_var(&name, v),
-        None => {
-            if env_get(Some(name.clone())).is_none() {
-                teb::set_last_error(ERROR_ENVVAR_NOT_FOUND);
-                return FALSE;
-            }
-            std::env::remove_var(&name)
-        }
+        // Auch eine Variable, die es nicht gibt, lässt sich löschen: Rusts `remove_var` verlässt
+        // sich darauf und bricht das Programm sonst ab (codex.exe)
+        None => std::env::remove_var(&name),
     }
     TRUE
 }

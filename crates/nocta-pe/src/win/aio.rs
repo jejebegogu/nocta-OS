@@ -1410,6 +1410,30 @@ fn is_listening(path: &std::path::Path) -> bool {
 
 /// Pfad des Sockets. Der Name darf fast beliebig lang sein, ein Socketpfad nur 107 Bytes: Hash
 fn socket_path(name: &str) -> Option<PathBuf> {
+    let mut h = super::hashes::Hasher::by_name("SHA256")?;
+    h.update(name.as_bytes());
+    let hex: String = h.finish()[..16].iter().map(|b| format!("{b:02x}")).collect();
+    Some(pipe_dir()?.join(hex))
+}
+
+/// Pipes von Seitenprozessen eines Browsers: Der Schutzzaun lässt sie nur in diesem Ordner etwas
+/// anlegen, damit sie Pipes anderer Prozesse weder entfernen noch besetzen können.
+pub fn fenced_pipe_dir() -> Option<PathBuf> {
+    let d = pipe_dir()?.join("seiten");
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&d).ok()?;
+    Some(d)
+}
+/// Eine vorhandene Pipe suchen: Die des Programms geht vor der eines Seitenprozesses
+fn find_pipe(name: &str) -> Option<PathBuf> {
+    let p = socket_path(name)?;
+    if p.exists() {
+        return Some(p);
+    }
+    Some(p.parent()?.join("seiten").join(p.file_name()?)).filter(|q| q.exists()).or(Some(p))
+}
+
+fn pipe_dir() -> Option<PathBuf> {
     // SAFETY: getuid hat keine Vorbedingungen
     let uid = unsafe { libc::getuid() };
     let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/tmp/nocta-pe-{uid}")));
@@ -1420,10 +1444,7 @@ fn socket_path(name: &str) -> Option<PathBuf> {
     if std::fs::symlink_metadata(&dir).ok().filter(|m| m.is_dir() && m.uid() == uid).is_none() {
         return None;
     }
-    let mut h = super::hashes::Hasher::by_name("SHA256")?;
-    h.update(name.as_bytes());
-    let hex: String = h.finish()[..16].iter().map(|b| format!("{b:02x}")).collect();
-    Some(dir.join(hex))
+    Some(dir)
 }
 
 fn sockaddr(path: &std::path::Path) -> (libc::sockaddr_un, libc::socklen_t) {
@@ -1440,7 +1461,13 @@ fn sockaddr(path: &std::path::Path) -> (libc::sockaddr_un, libc::socklen_t) {
 
 fn listener(name: &str, message: bool, max: u32) -> Result<Listener, u32> {
     use std::os::unix::fs::OpenOptionsExt;
-    let path = socket_path(name).ok_or(ERROR_ACCESS_DENIED)?;
+    let mut path = socket_path(name).ok_or(ERROR_ACCESS_DENIED)?;
+    if crate::fence::active() {
+        if path.exists() {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        path = path.with_file_name("seiten").join(path.file_name().unwrap_or_default());
+    }
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1551,7 +1578,7 @@ unsafe extern "win64" fn CreateNamedPipeA(
 
 /// CreateFile auf einen Pipe-Namen (Client)
 pub(super) fn open_pipe(name: &str, overlapped: bool) -> Result<usize, u32> {
-    let path = socket_path(name).ok_or(ERROR_FILE_NOT_FOUND)?;
+    let path = find_pipe(name).ok_or(ERROR_FILE_NOT_FOUND)?;
     let (a, l) = sockaddr(&path);
     for ty in [libc::SOCK_STREAM, libc::SOCK_SEQPACKET] {
         // SAFETY: neuer Socket, Adresse auf dem Stapel
@@ -1671,7 +1698,7 @@ extern "win64" fn DisconnectNamedPipe(h: usize) -> Bool {
 fn wait_pipe(name: Option<String>, ms: u32) -> Bool {
     result((|| {
         let n = name.as_deref().and_then(pipe_name).ok_or(161u32)?; // ERROR_BAD_PATHNAME
-        let path = socket_path(&n).ok_or(ERROR_FILE_NOT_FOUND)?;
+        let path = find_pipe(&n).ok_or(ERROR_FILE_NOT_FOUND)?;
         // Der lauschende Socket nimmt Verbindungen immer an; es gibt also nichts zu warten,
         // solange ein Server da ist. Ohne Server kehrt WaitNamedPipe sofort zurück.
         let _ = ms;

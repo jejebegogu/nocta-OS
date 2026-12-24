@@ -11,7 +11,7 @@
 mod absent;
 mod aclapi;
 pub mod advapi32;
-mod aio;
+pub mod aio;
 mod audio;
 pub mod authenticode;
 mod bcrypt;
@@ -20,7 +20,9 @@ mod certchain;
 mod certfind;
 mod certstore;
 mod changenotify;
+mod chromium;
 pub mod comctl32;
+mod comrest;
 mod coninput;
 mod console;
 mod cputopo;
@@ -112,6 +114,7 @@ mod threadpool;
 mod toolhelp;
 mod trust;
 pub mod ucrt;
+mod unsupported;
 pub mod user32;
 mod vcrt;
 pub(crate) mod version;
@@ -180,11 +183,14 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         // shell32: Ordinalzahlen laut Microsoft-Dokumentation der jeweiligen Funktion
         ("shell32", 2) => Some("SHChangeNotifyRegister"),
         ("shell32", 4) => Some("SHChangeNotifyDeregister"),
+        ("shell32", 155) => Some("ILFree"),
+        ("shell32", 190) => Some("ILCreateFromPathW"),
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
         ("oleaut32", 2) => Some("SysAllocString"),
         ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
+        ("shlwapi", 219) => Some("QISearch"),
         ("shlwapi", 437) => Some("IsOS"),
         ("oleaut32", 3) => Some("SysReAllocString"),
         ("oleaut32", 4) => Some("SysAllocStringLen"),
@@ -205,6 +211,23 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 201) => Some("SetErrorInfo"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
+        ("oleaut32", 15) => Some("SafeArrayCreate"),
+        ("oleaut32", 16) => Some("SafeArrayDestroy"),
+        ("oleaut32", 17) => Some("SafeArrayGetDim"),
+        ("oleaut32", 18) => Some("SafeArrayGetElemsize"),
+        ("oleaut32", 19) => Some("SafeArrayGetUBound"),
+        ("oleaut32", 20) => Some("SafeArrayGetLBound"),
+        ("oleaut32", 21) => Some("SafeArrayLock"),
+        ("oleaut32", 22) => Some("SafeArrayUnlock"),
+        ("oleaut32", 23) => Some("SafeArrayAccessData"),
+        ("oleaut32", 24) => Some("SafeArrayUnaccessData"),
+        ("oleaut32", 25) => Some("SafeArrayGetElement"),
+        ("oleaut32", 26) => Some("SafeArrayPutElement"),
+        ("oleaut32", 27) => Some("SafeArrayCopy"),
+        ("oleaut32", 77) => Some("SafeArrayGetVartype"),
+        ("oleaut32", 148) => Some("SafeArrayPtrOfIndex"),
+        ("oleaut32", 314) => Some("VarBstrCmp"),
+        ("oleaut32", 411) => Some("SafeArrayCreateVector"),
         ("comctl32", 17) => Some("InitCommonControls"),
         ("comctl32", 380) => Some("LoadIconMetric"),
         ("comctl32", 381) => Some("LoadIconWithScaleDown"),
@@ -226,10 +249,16 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     } else {
         n
     };
+    let n = if ["core-registry-", "security-", "eventing-"].iter().any(|g| n.strip_prefix("api-ms-win-").is_some_and(|r| r.starts_with(g)))
+    {
+        "advapi32".to_string()
+    } else {
+        n
+    };
     let n = if n.starts_with("api-ms-win-shcore-") { "shcore".to_string() } else { n };
     let n = if n.starts_with("api-ms-win-power-") { "powrprof".to_string() } else { n };
     let n = if n.starts_with("api-ms-win-downlevel-shell32-") { "shell32".to_string() } else { n };
-    match n.as_str() {
+    let table = match n.as_str() {
         "kernel32" | "kernelbase" => {
             let mut t = kernel32::exports();
             t.extend(fs::exports());
@@ -259,12 +288,14 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(sysmisc::exports());
             t.extend(console::exports());
             t.extend(nls::kernel32_exports());
+            t.extend(chromium::exports());
             Some(t)
         }
         "ntdll" => {
             let mut t = seh::kernel32_exports();
             t.extend(aio::ntdll_exports());
             t.extend(kernelmore::ntdll_exports());
+            t.extend(filemap::ntdll_exports());
             t.extend(ntfile::exports());
             t.extend(advapi32::ntdll_exports());
             t.extend(objinfo::exports());
@@ -314,6 +345,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = ole32::exports();
             t.extend(absent::winrt_exports());
             t.extend(hstring::exports());
+            t.extend(comrest::exports());
             Some(t)
         }
         "dwrite" => Some(dwrite::exports()),
@@ -334,7 +366,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         "winhttp" => Some(winhttp::exports()),
         "rpcrt4" => Some(rpcrt4::exports()),
-        "secur32" | "sspicli" => Some(secur32::exports()),
+        "secur32" | "sspicli" => {
+            let mut t = secur32::exports();
+            t.extend(chromium::secur32_exports());
+            Some(t)
+        }
         "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),
         "mmdevapi" => Some(mmdevapi::exports()),
@@ -354,7 +390,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(certfind::exports());
             Some(t)
         }
-        "userenv" => Some(kernelmore::userenv_exports()),
+        "userenv" => {
+            let mut t = kernelmore::userenv_exports();
+            t.extend(chromium::userenv_exports());
+            Some(t)
+        }
         "bcryptprimitives" => Some(kernelmore::bcryptprimitives_exports()),
         "shlwapi" => {
             let mut t = shlwapi::exports();
@@ -398,13 +438,14 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(shellfolder::shell32_exports());
             t.extend(changenotify::exports());
             t.extend(dropfiles::exports());
+            t.extend(chromium::shell32_exports());
             // shell32 exportiert die Str*-Funktionen von shlwapi ebenfalls (Weiterleitungen)
             t.extend(shlwapi::exports().into_iter().filter(|(n, _)| n.starts_with("Str")));
             Some(t)
         }
         // shfolder.dll: nur SHGetFolderPathA/W (Weiterleitung an shell32)
         "shfolder" => Some(shell32::exports().into_iter().filter(|(n, _)| n.starts_with("SHGetFolderPath")).collect()),
-        "advapi32" | "api-ms-win-core-registry-l1-1-0" | "api-ms-win-security-systemfunctions-l1-1-0" | "cryptbase" => {
+        "advapi32" | "cryptbase" => {
             let mut t = advapi32::exports();
             t.extend(security::exports());
             t.extend(filesec::exports());
@@ -414,6 +455,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(eventlog::exports());
             t.extend(services::exports());
             t.extend(credentials::exports());
+            t.extend(chromium::advapi32_exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {
@@ -423,7 +465,23 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,
+    };
+    // Dazu, was es ausdrücklich nicht gibt; manche DLLs bestehen nur daraus
+    let extra = unsupported::exports(match n.as_str() {
+        "kernelbase" => "kernel32",
+        "bthprops.cpl" => "bthprops",
+        "sspicli" => "secur32",
+        "imagehlp" => "dbghelp",
+        "wsock32" => "ws2_32",
+        "cryptbase" => "advapi32",
+        n => n,
+    });
+    if extra.is_empty() {
+        return table;
     }
+    let mut table = table.unwrap_or_default();
+    table.extend(extra);
+    Some(table)
 }
 
 /// Ist die DLL eingebaut (auch wenn einzelne Funktionen fehlen)?

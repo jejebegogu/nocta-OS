@@ -262,6 +262,7 @@ fn system_message(id: u32) -> Option<&'static str> {
         145 => "The directory is not empty.",
         183 => "Cannot create a file when that file already exists.",
         193 => "%1 is not a valid Win32 application.",
+        203 => "The system could not find the environment option that was entered.",
         206 => "The filename or extension is too long.",
         234 => "More data is available.",
         258 => "The wait operation timed out.",

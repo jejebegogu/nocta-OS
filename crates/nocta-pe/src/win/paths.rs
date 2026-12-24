@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-fn drive_root(letter: char) -> Option<PathBuf> {
+pub(super) fn drive_root(letter: char) -> Option<PathBuf> {
     let l = letter.to_ascii_uppercase();
     if let Some(v) = std::env::var_os(format!("NOCTA_PE_DRIVE_{l}")) {
         return Some(PathBuf::from(v));
@@ -40,7 +40,7 @@ pub struct UnknownDrive(pub char);
 
 /// Übersetzt einen Windows-Pfad in einen Linux-Pfad (ohne Schreibweisen-Auflösung).
 pub fn to_unix_raw(win: &str) -> Result<PathBuf, UnknownDrive> {
-    let mut s = win.replace('\\', "/");
+    let mut s = super::chromium::from_volume(win).as_deref().unwrap_or(win).replace('\\', "/");
     if let Some(rest) = s.strip_prefix("//?/") {
         s = rest.to_string();
     }

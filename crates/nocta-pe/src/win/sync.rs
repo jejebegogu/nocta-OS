@@ -1120,7 +1120,7 @@ extern "win64" fn ResumeThread(h: usize) -> u32 {
     .unwrap_or(u32::MAX)
 }
 
-extern "win64" fn GetThreadId(h: usize) -> u32 {
+pub(super) extern "win64" fn GetThreadId(h: usize) -> u32 {
     if h == CURRENT_THREAD {
         return tid();
     }

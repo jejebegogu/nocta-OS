@@ -2704,6 +2704,35 @@ schnitt 0, em 2048, A 1, fehlt 0, breite 1
 pfad 0, laenge stimmt 1, datei da 1
 strom 0, kopf 1, gross 1
 hinter dem Ende abgelehnt 1
+verweis 0 0, lokal 1, gross 1
+gleich 1, fett 700, schritt 1, A da 1, fest 0, farbig 0, paletten 0
+modus 0 5 1, schriftsatz 0x80004001
+ende
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
+}
+
+/// Was neuere Chromium-Fassungen (ChatGPT) beim Start brauchen
+#[test]
+fn chromium_start() {
+    let Some(exe) = build("chromium", "chromium", &["-lole32", "-luuid", "-lws2_32"]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "ohne 0x800401f0
+sta 0 3, wechsel 0x80010106
+frei 0 1
+unbekannt 0x80040154
+eigene 0, gebaut 1
+speicher 0, 11 geschrieben, Hallo Strom
+gelesen 0 Hallo
+abgemeldet 1
+band 1, form 1
+zurueck 1 C:\\
+darunter 1
+zahl -1.234.567,89
+ziffern 34
+abschnitt 0, gross 1, geteilt
+weg 0
+name 0, 127.0.0.1:80
 ende
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");

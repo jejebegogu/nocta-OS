@@ -439,6 +439,61 @@ unsafe extern "win64" fn FlushViewOfFile(addr: usize, bytes: usize) -> Bool {
     TRUE
 }
 
+/// ZwMapViewOfSection, nur für den eigenen Prozess. SECTION_MAP_* sind dieselben Werte wie FILE_MAP_*.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn NtMapViewOfSection(
+    section: usize,
+    process: usize,
+    base: *mut u8,
+    _zero_bits: usize,
+    _commit: usize,
+    offset: *mut u64,
+    size: *mut u8,
+    _inherit: u32,
+    _kind: u32,
+    protect: u32,
+) -> u32 {
+    if base.is_null() || size.is_null() {
+        return 0xC000_000D; // STATUS_INVALID_PARAMETER
+    }
+    if super::process::GetProcessId(process) != libc::getpid() as u32 {
+        return 0xC000_00BB; // STATUS_NOT_SUPPORTED
+    }
+    let access = match protect {
+        PAGE_READWRITE => FILE_MAP_WRITE | FILE_MAP_READ,
+        PAGE_WRITECOPY => FILE_MAP_COPY,
+        PAGE_EXECUTE_READWRITE => FILE_MAP_WRITE | FILE_MAP_READ | FILE_MAP_EXECUTE,
+        PAGE_EXECUTE_WRITECOPY => FILE_MAP_COPY | FILE_MAP_EXECUTE,
+        PAGE_EXECUTE_READ => FILE_MAP_READ | FILE_MAP_EXECUTE,
+        _ => FILE_MAP_READ,
+    };
+    let off = if offset.is_null() { 0 } else { offset.read_unaligned() };
+    let bytes = crate::wow::get_ptr(size);
+    let p = MapViewOfFileEx(section, access, (off >> 32) as u32, off as u32, bytes, crate::wow::get_ptr(base));
+    if p == 0 {
+        return super::aio::status_of(teb::last_error());
+    }
+    crate::wow::put_ptr(base, p);
+    crate::wow::put_ptr(size, crate::mem::tracked_extent(p));
+    0
+}
+unsafe extern "win64" fn NtUnmapViewOfSection(process: usize, base: usize) -> u32 {
+    if super::process::GetProcessId(process) != libc::getpid() as u32 {
+        return 0xC000_00BB;
+    }
+    if UnmapViewOfFile(base) != 0 {
+        0
+    } else {
+        0xC000_0019 // STATUS_NOT_MAPPED_VIEW
+    }
+}
+pub fn ntdll_exports() -> super::ExportTable {
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![NtMapViewOfSection, NtUnmapViewOfSection]
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
