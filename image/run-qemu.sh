@@ -119,7 +119,7 @@ if [[ "$MODE" == "--test" ]]; then
                 LOG3="$(mktemp)"
                 timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
                     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
-                    -drive file="$disk",format=raw,if=virtio -display none -vga none -serial file:"$LOG3" -monitor none &
+                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" -monitor none &
                 P3=$!
                 ok3=""
                 while kill -0 "$P3" 2>/dev/null; do
