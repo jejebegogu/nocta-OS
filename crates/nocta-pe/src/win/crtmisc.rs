@@ -265,7 +265,7 @@ unsafe extern "win64" fn LoadLibraryExA(n: *const u8, _f: usize, fl: u32) -> usi
 unsafe extern "win64" fn LoadLibraryExW(n: *const u16, _f: usize, fl: u32) -> usize {
     load_library(super::fs::str_w(n), fl)
 }
-extern "win64" fn FreeLibrary(h: usize) -> i32 {
+pub(super) extern "win64" fn FreeLibrary(h: usize) -> i32 {
     if h >= pseudo_base() && h < pseudo_base() + 256 * 0x10000 {
         return 1; // eingebaute DLLs bleiben immer geladen
     }
@@ -535,7 +535,22 @@ pub fn msvcrt_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![getenv, _putenv, memchr, _strdup, _ultoa, _ui64toa, _itoa, _ltoa, _i64toa, _setjmp, longjmp, _ismbblead, _ismbbtrail]
+    t![
+        getenv,
+        _putenv,
+        memchr,
+        _strdup,
+        _ultoa,
+        _ui64toa,
+        _itoa,
+        _ltoa,
+        _i64toa,
+        _setjmp,
+        longjmp,
+        _ismbblead,
+        _ismbbtrail,
+        __crtGetShowWindowMode
+    ]
 }
 
 /// STARTUPINFOA/W (104 Bytes): keine Vorgaben vom Elternprozess (dwFlags = 0),
@@ -546,6 +561,11 @@ pub(crate) unsafe extern "win64" fn GetStartupInfoA(si: *mut u8) {
 }
 unsafe extern "win64" fn GetStartupInfoW(si: *mut u8) {
     GetStartupInfoA(si)
+}
+
+/// Laufzeit 2012/2013: nCmdShow für WinMain; ohne Vorgabe des Elternprozesses SW_SHOWDEFAULT
+extern "win64" fn __crtGetShowWindowMode() -> i32 {
+    10
 }
 
 pub fn kernel32_exports() -> ExportTable {

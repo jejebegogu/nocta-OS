@@ -10,6 +10,7 @@ mod dib;
 mod frames;
 pub(crate) use frames::system_bitmap;
 mod advanced;
+mod privfonts;
 mod region;
 mod shapes;
 
@@ -29,6 +30,8 @@ enum Obj {
         px: f32,
         mono: bool,
         weight: i32,
+        /// Vom Programm mitgebrachte Schrift statt der eingebauten
+        own: Option<&'static privfonts::Face>,
     },
     Bitmap {
         w: i32,
@@ -151,16 +154,16 @@ fn gdi<R>(f: impl FnOnce(&mut Gdi) -> R) -> R {
             (6, Obj::Pen { width: 1, color: Some(0xFFFFFF) }),
             (7, Obj::Pen { width: 1, color: Some(0x000000) }),
             (8, Obj::Pen { width: 1, color: None }),
-            (10, Obj::Font { px: 13.0, mono: true, weight: 400 }),
-            (11, Obj::Font { px: 13.0, mono: true, weight: 400 }),
-            (12, Obj::Font { px: 12.0, mono: false, weight: 400 }),
-            (13, Obj::Font { px: 13.0, mono: false, weight: 700 }),
+            (10, Obj::Font { px: 13.0, mono: true, weight: 400, own: None }),
+            (11, Obj::Font { px: 13.0, mono: true, weight: 400, own: None }),
+            (12, Obj::Font { px: 12.0, mono: false, weight: 400, own: None }),
+            (13, Obj::Font { px: 13.0, mono: false, weight: 700, own: None }),
         ];
         for (i, o) in stock {
             objs.insert(STOCK_BASE + i, o);
         }
-        objs.insert(STOCK_BASE + 16, Obj::Font { px: 12.0, mono: false, weight: 400 }); // SYSTEM_FIXED_FONT
-        objs.insert(STOCK_BASE + 17, Obj::Font { px: 12.0, mono: false, weight: 400 }); // DEFAULT_GUI_FONT
+        objs.insert(STOCK_BASE + 16, Obj::Font { px: 12.0, mono: false, weight: 400, own: None }); // SYSTEM_FIXED_FONT
+        objs.insert(STOCK_BASE + 17, Obj::Font { px: 12.0, mono: false, weight: 400, own: None }); // DEFAULT_GUI_FONT
         objs.insert(STOCK_BASE + DC_BRUSH, Obj::Brush(Some(0xFFFFFF)));
         objs.insert(STOCK_BASE + DC_PEN, Obj::Pen { width: 1, color: Some(0) });
         objs.insert(STOCK_BASE + DEFAULT_PALETTE, Obj::Palette);
@@ -613,9 +616,11 @@ fn font_obj(height: i32, weight: i32, pitch: u32, face: &str) -> usize {
         h if h < 0 => (-h) as f32,
         h => h as f32 / 1.2,
     };
+    let own = privfonts::find(face, weight);
+    let mono = own.map_or(mono, |o| o.mono);
     gdi(|g| {
         let h = new_handle(g);
-        g.objs.insert(h, Obj::Font { px, mono, weight: if weight == 0 { 400 } else { weight } });
+        g.objs.insert(h, Obj::Font { px, mono, weight: if weight == 0 { 400 } else { weight }, own });
         h
     })
 }
@@ -959,8 +964,11 @@ fn load_font(cands: &[&str]) -> Option<LoadedFont> {
         Some((p.into(), f))
     })
 }
-fn font_file(mono: bool, bold: bool) -> Option<&'static fontdue::Font> {
-    loaded_font(mono, bold).map(|f| &f.1)
+fn font_file(fi: FontInfo) -> Option<&'static fontdue::Font> {
+    match fi.own {
+        Some(o) => Some(&o.font),
+        None => loaded_font(fi.mono, fi.bold).map(|f| &f.1),
+    }
 }
 /// Für DirectWrite: Datei hinter einem Schriftnamen, wie GDI sie wählt
 pub(crate) fn face_path(name: &str, bold: bool) -> Option<std::path::PathBuf> {
@@ -976,7 +984,12 @@ pub(crate) fn dc_font_path(hdc: usize) -> Option<std::path::PathBuf> {
 /// Ohne Puffer die Größe, bei Fehlern GDI_ERROR.
 unsafe extern "win64" fn GetFontData(hdc: usize, table: u32, offset: u32, buf: *mut u8, size: u32) -> u32 {
     const GDI_ERROR: u32 = u32::MAX;
-    let Some(file) = dc_font_path(hdc).and_then(|p| std::fs::read(p).ok()) else { return GDI_ERROR };
+    let own = gdi(|g| g.dcs.get(&hdc).and_then(|d| dc_font(&g.objs, d).own));
+    let file = match own {
+        Some(o) => Some(o.file.to_vec()),
+        None => dc_font_path(hdc).and_then(|p| std::fs::read(p).ok()),
+    };
+    let Some(file) = file else { return GDI_ERROR };
     let data = if table == 0 {
         Some(&file[..])
     } else {
@@ -1031,22 +1044,23 @@ struct FontInfo {
     px: f32,
     mono: bool,
     bold: bool,
+    own: Option<&'static privfonts::Face>,
 }
 fn dc_font(objs: &HashMap<usize, Obj>, dc: &Dc) -> FontInfo {
     match objs.get(&dc.font) {
-        Some(Obj::Font { px, mono, weight }) => FontInfo { px: *px, mono: *mono, bold: *weight >= 600 },
-        _ => FontInfo { px: 12.0, mono: false, bold: false },
+        Some(Obj::Font { px, mono, weight, own }) => FontInfo { px: *px, mono: *mono, bold: *weight >= 600, own: *own },
+        _ => FontInfo { px: 12.0, mono: false, bold: false, own: None },
     }
 }
 /// (Aufstieg, Zellenhöhe)
 fn metrics(fi: FontInfo) -> (i32, i32) {
-    match font_file(fi.mono, fi.bold).and_then(|f| f.horizontal_line_metrics(fi.px)) {
+    match font_file(fi).and_then(|f| f.horizontal_line_metrics(fi.px)) {
         Some(m) => (m.ascent.ceil() as i32, (m.ascent - m.descent).ceil() as i32),
         None => ((fi.px * 0.8) as i32, (fi.px * 1.2) as i32),
     }
 }
 fn text_width(fi: FontInfo, s: &str) -> i32 {
-    let Some(f) = font_file(fi.mono, fi.bold) else { return (s.chars().count() as f32 * fi.px * 0.55) as i32 };
+    let Some(f) = font_file(fi) else { return (s.chars().count() as f32 * fi.px * 0.55) as i32 };
     s.chars().map(|c| f.metrics(c, fi.px).advance_width).sum::<f32>().round() as i32
 }
 
@@ -1056,7 +1070,7 @@ fn render_line(c: &mut Canvas, fi: FontInfo, s: &str, x: i32, y: i32, color: u32
     if let Some(b) = bk {
         c.fill(x, y, x + text_width(fi, s), y + h, b);
     }
-    let Some(f) = font_file(fi.mono, fi.bold) else {
+    let Some(f) = font_file(fi) else {
         if !s.is_empty() {
             eprintln!("nocta-pe: keine Schrift installiert – Text „{s}“ wird nicht gezeichnet");
         }
@@ -1255,12 +1269,17 @@ const TRUETYPE_FONTTYPE: usize = 4;
 /// `ex`: EnumFontFamiliesEx-Form (ENUMLOGFONTEX/NEWTEXTMETRICEX mit Voll- und Stilname).
 unsafe fn enum_fonts(face: Option<String>, proc_: usize, lp: usize, wide: bool, ex: bool) -> i32 {
     let mut last = 1;
-    for (name, mono) in FACES {
+    let built_in = FACES.iter().flat_map(|&(name, mono)| [false, true].map(|bold| (name, FontInfo { px: 16.0, mono, bold, own: None })));
+    let own = privfonts::listed().into_iter().map(|o| {
+        let fi = FontInfo { px: 16.0, mono: o.mono, bold: o.weight >= 600, own: Some(o) };
+        (o.family.as_str(), fi)
+    });
+    for (name, fi) in built_in.chain(own) {
         if face.as_ref().is_some_and(|f| !f.is_empty() && !f.eq_ignore_ascii_case(name)) {
             continue;
         }
-        for bold in [false, true] {
-            let fi = FontInfo { px: 16.0, mono, bold };
+        {
+            let FontInfo { mono, bold, .. } = fi;
             let (_, h) = metrics(fi);
             let cw = if wide { 2 } else { 1 };
             // LOGFONT + elfFullName[64] + elfStyle[32] + elfScript[32]
@@ -1784,18 +1803,18 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
             b.extend_from_slice(&0i32.to_le_bytes());
             b.extend_from_slice(&colorref(color.unwrap_or(0)).to_le_bytes());
         }
-        Some(Obj::Font { px, mono, weight }) => {
+        Some(Obj::Font { px, mono, weight, own }) => {
             b.extend_from_slice(&(-(px.round() as i32)).to_le_bytes());
             b.extend_from_slice(&[0u8; 12]);
             b.extend_from_slice(&weight.to_le_bytes());
             b.extend_from_slice(&[0, 0, 0, 1, 0, 0, 5, if mono { 1 } else { 0 }]);
-            let face = if mono { "Consolas" } else { "Segoe UI" };
+            let face = own.map_or(if mono { "Consolas" } else { "Segoe UI" }, |o| o.family.as_str());
             if wide {
-                let mut w: Vec<u16> = face.encode_utf16().collect();
+                let mut w: Vec<u16> = face.encode_utf16().take(31).collect();
                 w.resize(32, 0);
                 w.iter().for_each(|c| b.extend_from_slice(&c.to_le_bytes()));
             } else {
-                let mut a = face.as_bytes().to_vec();
+                let mut a: Vec<u8> = face.bytes().take(31).collect();
                 a.resize(32, 0);
                 b.extend_from_slice(&a);
             }
@@ -1955,9 +1974,107 @@ extern "win64" fn GdiAlphaBlend(
 ) -> i32 {
     AlphaBlend(dst, dx, dy, dw, dh, src, sx, sy, sw, sh, blend)
 }
+/// Strecken mit einer durchsichtigen Farbe (COLORREF); das Alphabyte der Quelle zählt nicht
+extern "win64" fn TransparentBlt(
+    dst: usize,
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+    src: usize,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    key: u32,
+) -> i32 {
+    if dw < 0 || dh < 0 || sw <= 0 || sh <= 0 {
+        crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    let Some(pix) = raw_pixels(src, sx, sy, sw, sh) else { return 0 };
+    let key = px(key) & 0xFF_FFFF;
+    draw(dst, |_, _, c| {
+        for y in 0..dh {
+            for x in 0..dw {
+                let s = pix[(y * sh / dh * sw + x * sw / dw) as usize];
+                if s & 0xFF_FFFF != key {
+                    c.set_raw(dx + x, dy + y, s);
+                }
+            }
+        }
+    })
+    .is_some() as i32
+}
+/// Farbverlauf über Rechtecke (GRADIENT_FILL_RECT_H 0, _V 1) oder Dreiecke (2).
+/// TRIVERTEX { LONG x, y; COLOR16 Red, Green, Blue, Alpha } (16 Bytes); das Netz nennt je Figur
+/// zwei bzw. drei Eckpunkte. Der rechte und der untere Rand gehören nicht dazu.
+unsafe extern "win64" fn GradientFill(hdc: usize, vertices: *const u8, n: u32, mesh: *const u32, figures: u32, mode: u32) -> i32 {
+    let corners = if mode == 2 { 3 } else { 2 };
+    let invalid = || {
+        crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        0
+    };
+    if vertices.is_null() || mesh.is_null() || mode > 2 {
+        return invalid();
+    }
+    type Vertex = (i32, i32, [f32; 4]);
+    let vertex = |i: u32| -> Vertex {
+        let p = vertices.add(16 * i as usize);
+        let [x, y] = (p as *const [i32; 2]).read_unaligned();
+        (x, y, (p.add(8) as *const [u16; 4]).read_unaligned().map(|c| c as f32 / 256.0))
+    };
+    let index: Vec<u32> = (0..figures as usize * corners).map(|i| mesh.add(i).read_unaligned()).collect();
+    if index.iter().any(|i| *i >= n) {
+        return invalid();
+    }
+    let color = |v: [f32; 4]| {
+        let [r, g, b, a] = v.map(|c| c.clamp(0.0, 255.0) as u32);
+        a << 24 | r << 16 | g << 8 | b
+    };
+    draw(hdc, |_, _, c| {
+        for f in index.chunks_exact(corners) {
+            if mode < 2 {
+                let (mut p, mut q) = (vertex(f[0]), vertex(f[1]));
+                if if mode == 0 { p.0 > q.0 } else { p.1 > q.1 } {
+                    std::mem::swap(&mut p, &mut q);
+                }
+                let (from, len) = if mode == 0 { (p.0, q.0 - p.0) } else { (p.1, q.1 - p.1) };
+                for y in p.1.min(q.1)..p.1.max(q.1) {
+                    for x in p.0.min(q.0)..p.0.max(q.0) {
+                        let t = (if mode == 0 { x } else { y } - from) as f32 / len.max(1) as f32;
+                        c.set_raw(x, y, color(std::array::from_fn(|k| p.2[k] + (q.2[k] - p.2[k]) * t)));
+                    }
+                }
+            } else {
+                let [p, q, r]: [Vertex; 3] = std::array::from_fn(|k| vertex(f[k]));
+                let area = ((q.0 - p.0) * (r.1 - p.1) - (r.0 - p.0) * (q.1 - p.1)) as f32;
+                if area == 0.0 {
+                    continue;
+                }
+                for y in p.1.min(q.1).min(r.1)..p.1.max(q.1).max(r.1) {
+                    for x in p.0.min(q.0).min(r.0)..p.0.max(q.0).max(r.0) {
+                        // Baryzentrische Gewichte
+                        let u = ((x - p.0) * (r.1 - p.1) - (r.0 - p.0) * (y - p.1)) as f32 / area;
+                        let v = ((q.0 - p.0) * (y - p.1) - (x - p.0) * (q.1 - p.1)) as f32 / area;
+                        let w = 1.0 - u - v;
+                        if u >= 0.0 && v >= 0.0 && w >= 0.0 {
+                            c.set_raw(x, y, color(std::array::from_fn(|k| p.2[k] * w + q.2[k] * u + r.2[k] * v)));
+                        }
+                    }
+                }
+            }
+        }
+    })
+    .is_some() as i32
+}
 /// msimg32.dll
 pub fn msimg32_exports() -> ExportTable {
-    vec![("AlphaBlend", AlphaBlend as *const () as usize)]
+    vec![
+        ("AlphaBlend", AlphaBlend as *const () as usize),
+        ("GradientFill", GradientFill as *const () as usize),
+        ("TransparentBlt", TransparentBlt as *const () as usize),
+    ]
 }
 extern "win64" fn BitBlt(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32, rop: u32) -> i32 {
     StretchBlt(dst, x, y, w, h, src, sx, sy, w, h, rop)
@@ -2333,6 +2450,7 @@ pub fn exports() -> ExportTable {
     ];
     v.extend(region::exports());
     v.extend(shapes::exports());
+    v.extend(privfonts::exports());
     v.extend(advanced::exports());
     // Eigene Funktionen statt Alias: die 32-Bit-Signatur kommt über den Namen
     v.push(("GetTextExtentPointA", GetTextExtentPointA as *const () as usize));

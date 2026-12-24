@@ -98,7 +98,7 @@ fn fstat(fd: i32) -> Option<libc::stat> {
 // ---- Öffnen -----------------------------------------------------------------------------------
 
 /// Name und Wurzel aus OBJECT_ATTRIBUTES { Length, RootDirectory, ObjectName*, Attributes … }
-unsafe fn object_name(oa: *const u8) -> Option<(usize, String)> {
+pub(super) unsafe fn object_name(oa: *const u8) -> Option<(usize, String)> {
     let ps = wow::ptr_size();
     let root = wow::get_ptr(oa.add(ps));
     let us = wow::get_ptr(oa.add(2 * ps)) as *const u8;
@@ -704,7 +704,7 @@ unsafe extern "win64" fn NtCancelIoFileEx(h: usize, target: usize, io: *mut u8) 
 }
 
 extern "win64" fn NtClose(h: usize) -> u32 {
-    if handles::close(h) {
+    if handles::close(h) || super::advapi32::RegCloseKey(h) == 0 {
         0
     } else {
         STATUS_INVALID_HANDLE

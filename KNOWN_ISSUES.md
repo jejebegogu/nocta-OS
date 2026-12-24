@@ -9,10 +9,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Kerberos melden SEC_E_SECPKG_NOT_FOUND. Eine Liste erlaubter Verfahren in SCHANNEL_CRED wird übergangen.
 - **KI-PE-049** · Job-Objekte (seit 2026-12-24): gelten nur im Prozess, der sie anlegt.
   Grenzen für Speicher, Rechenzeit oder Prozesszahl werden mit ERROR_NOT_SUPPORTED abgelehnt.
-- **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft keine
-  Authenticode-Signaturen und meldet TRUST_E_PROVIDER_UNKNOWN (einmalige Meldung auf stderr);
-  Programme, die nur signierte DLLs laden wollen, lehnen sie deshalb ab. Register-
-  ApplicationRestart meldet E_NOTIMPL, AssocQueryString HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
+- **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft seit 2026-12-24
+  Programmdateien (D-077). Es fehlen Kataloge, MSI, CAB und Skripte (TRUST_E_SUBJECT_FORM_UNKNOWN) und die
+  Wurzeln von Microsoft, die Linux nicht mitbringt. SHA-1 allein gilt nicht. WTHelper* nennt nur den
+  Unterzeichner, keine Gegenzeichner. RegisterApplicationRestart meldet E_NOTIMPL, AssocQueryString
+  HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
   noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
@@ -210,6 +211,22 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-071** · Steam (seit 2026-12-24): Das Anmeldefenster steht und lässt sich bedienen, Anmelden und alles
+  danach ist ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar). Spiele brauchen meist
+  Direct3D, das fehlt. In den alten Meldungsfenstern von Steam (VGUI) fehlt der Text.
+- **KI-PE-070** · Kein Schlüsselspeicher (seit 2026-12-24): ncrypt.dll kann nichts dauerhaft speichern, weder im
+  TPM noch auf der Platte. NCryptOpenStorageProvider meldet das, gerätegebundene Anmeldungen fallen weg.
+- **KI-PE-069** · Media Foundation fehlt (seit 2026-12-24): MFStartup meldet E_NOTIMPL. Chromium spielt dann nur,
+  was es selbst dekodiert.
+- **KI-PE-068** · Threadvorrat (seit 2026-12-24): Eigene Vorräte (CreateThreadpool) begrenzen die Zahl der Threads
+  nicht, alle Aufträge laufen im gemeinsamen Vorrat; Vorrang und Kulanzfenster der Zeitgeber werden übergangen.
+- **KI-PE-067** · Drucken fehlt (seit 2026-12-24): EnumPrinters liefert eine leere Liste, OpenPrinter
+  ERROR_INVALID_PRINTER_NAME.
+- **KI-PE-066** · Windows-Dienste (seit 2026-12-24, D-076): Sie laufen mit den Rechten des Benutzers und starten nicht
+  von selbst, auch nicht bei Starttyp „automatisch“; Regeln für den Neustart nach einem Absturz
+  werden abgelehnt.
+- **KI-PE-065** · Mitgebrachte Schriften (seit 2026-12-24): AddFontResource wirkt nur im eigenen Programm, auch ohne
+  FR_PRIVATE.
 - **KI-PE-064** · Squirrel-Programme (seit 2026-12-24): Sie aktualisieren sich nicht selbst (`Update.exe --update`
   meldet einen Fehler); eine neue Version kommt über ihren Installer. Desktop- und Startmenü-Verknüpfung ergeben zwei
   Einträge im Starter. Ein zweiter Start gibt an das laufende Programm ab, das Fenster kommt aber nicht
@@ -218,7 +235,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Programm nichts davon (Wayland meldet es nicht). Holt das Programm ein minimiertes Fenster selbst zurück,
   bekommt es ein neues Nocta-Fenster und dadurch eine neue Lage. WM_ENTERSIZEMOVE, WM_SIZING und WM_MOVING fehlen,
   Rechtsklick auf eine eigene Titelleiste öffnet kein Systemmenü.
-- **KI-PE-062** · Electron (seit 2026-12-24): Seiten werden in Software gezeichnet, weil Direct3D und OpenGL
+- **KI-PE-062** · Electron und CEF (seit 2026-12-24): Seiten werden in Software gezeichnet, weil Direct3D und OpenGL
   fehlen; der Grafikprozess gibt deshalb beim Start zweimal auf, bevor Chromium umschaltet. Statt
   der Chromium-Sandbox sperrt Nocta die Seitenprozesse ein (D-072); Grafik-, Netzwerk- und Hilfsprozesse sind
   nicht eingesperrt. Absturzberichte entstehen nicht (NtSuspendProcess meldet STATUS_NOT_SUPPORTED). Ungeprüft:

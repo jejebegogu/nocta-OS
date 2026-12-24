@@ -50,7 +50,21 @@ struct Table {
     objs: HashMap<usize, Obj>,
 }
 
-static TABLE: std::sync::LazyLock<Mutex<Table>> = std::sync::LazyLock::new(|| Mutex::new(Table { next: 0xB_C000, objs: HashMap::new() }));
+static TABLE: std::sync::LazyLock<Mutex<Table>> = std::sync::LazyLock::new(|| Mutex::new(Table { next: 0xB_C000, objs: fixed_handles() }));
+
+/// Feste Handles, die ohne BCryptOpenAlgorithmProvider gelten (Doku „CNG Algorithm Pseudo-handles“,
+/// Werte aus bcrypt.h). Geschlossen werden sie nie.
+fn fixed_handles() -> HashMap<usize, Obj> {
+    let mut m = HashMap::from([(0x81, Obj::Alg("RNG")), (0x2E1, Obj::Alg("ECDSA_P256"))]);
+    for (i, name) in ["MD5", "SHA1", "SHA256", "SHA384", "SHA512"].iter().enumerate() {
+        for (first, hmac) in [(0x21, false), (0x91, true)] {
+            if let Some(h) = super::hashes::Hasher::by_name(name) {
+                m.insert(first + 0x10 * i, Obj::HashAlg(h, hmac));
+            }
+        }
+    }
+    m
+}
 
 fn insert(o: Obj) -> usize {
     let mut t = TABLE.lock().unwrap();
@@ -109,6 +123,9 @@ unsafe extern "win64" fn BCryptOpenAlgorithmProvider(out: *mut u8, alg: *const u
 }
 
 fn close(h: usize) -> NtStatus {
+    if h < 0x1000 {
+        return STATUS_INVALID_HANDLE;
+    }
     match TABLE.lock().unwrap().objs.remove(&h) {
         Some(_) => STATUS_SUCCESS,
         None => STATUS_INVALID_HANDLE,

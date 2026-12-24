@@ -686,7 +686,7 @@ unsafe extern "win64" fn EnterCriticalSection(cs: *mut usize) {
 unsafe extern "win64" fn TryEnterCriticalSection(cs: *mut usize) -> Bool {
     (libc::pthread_mutex_trylock(cs_mutex(cs)) == 0) as Bool
 }
-unsafe extern "win64" fn LeaveCriticalSection(cs: *mut usize) {
+pub(super) unsafe extern "win64" fn LeaveCriticalSection(cs: *mut usize) {
     libc::pthread_mutex_unlock(cs_mutex(cs));
 }
 unsafe extern "win64" fn DeleteCriticalSection(cs: *mut usize) {

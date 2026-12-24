@@ -520,8 +520,55 @@ unsafe extern "win64" fn GetUserProfileDirectoryW(_token: usize, buf: *mut u16, 
     put_w(&p, buf, cap);
     TRUE
 }
+/// Umgebungsblock in UTF-16: NAME=WERT, je mit NUL, am Ende ein weiteres. Alle Token sind derselbe
+/// Benutzer, also ist es immer die eigene Umgebung.
+unsafe extern "win64" fn CreateEnvironmentBlock(out: *mut u8, _token: usize, _inherit: Bool) -> Bool {
+    if out.is_null() {
+        return err(ERROR_INVALID_PARAMETER);
+    }
+    let mut w: Vec<u16> = Vec::new();
+    for (k, v) in super::fs::env_block() {
+        w.extend(format!("{k}={v}\0").encode_utf16());
+    }
+    w.push(0);
+    let p = super::heap::malloc(w.len() * 2);
+    if p.is_null() {
+        return err(8); // ERROR_NOT_ENOUGH_MEMORY
+    }
+    std::ptr::copy_nonoverlapping(w.as_ptr() as *const u8, p, w.len() * 2);
+    wow::put_ptr(out, p as usize);
+    TRUE
+}
+unsafe extern "win64" fn DestroyEnvironmentBlock(p: *mut u8) -> Bool {
+    super::heap::free(p);
+    TRUE
+}
+/// Gruppenrichtlinien gibt es nicht: Die Sperre ist immer frei, Änderungen kommen nie
+extern "win64" fn EnterCriticalPolicySection(_machine: Bool) -> usize {
+    sync::create_event(true, false)
+}
+extern "win64" fn LeaveCriticalPolicySection(h: usize) -> Bool {
+    handles::close(h) as Bool
+}
+extern "win64" fn RegisterGPNotification(_event: usize, _machine: Bool) -> Bool {
+    TRUE
+}
+extern "win64" fn UnregisterGPNotification(_event: usize) -> Bool {
+    TRUE
+}
 pub fn userenv_exports() -> super::ExportTable {
-    vec![("GetUserProfileDirectoryW", GetUserProfileDirectoryW as *const () as usize)]
+    macro_rules! t {
+        ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
+    }
+    t![
+        GetUserProfileDirectoryW,
+        CreateEnvironmentBlock,
+        DestroyEnvironmentBlock,
+        EnterCriticalPolicySection,
+        LeaveCriticalPolicySection,
+        RegisterGPNotification,
+        UnregisterGPNotification
+    ]
 }
 
 unsafe extern "win64" fn ProcessPrng(buf: *mut u8, len: usize) -> Bool {
@@ -532,15 +579,6 @@ pub fn bcryptprimitives_exports() -> super::ExportTable {
 }
 
 // ---- Rückrufe in eigenen Threads --------------------------------------------------------------
-
-/// QueueUserWorkItem: Windows nimmt Threads aus einem Vorrat, hier bekommt jeder Auftrag einen
-unsafe extern "win64" fn QueueUserWorkItem(f: usize, ctx: usize, _flags: u32) -> Bool {
-    sync::spawn_app_thread(move || {
-        // SAFETY: LPTHREAD_START_ROUTINE des Programms
-        unsafe { wow::call_app(f, &[ctx]) };
-    });
-    TRUE
-}
 
 struct Registered {
     /// Event, das den Wartethread beendet
@@ -913,6 +951,20 @@ extern "win64" fn RtlGetLastNtStatus() -> u32 {
     s
 }
 
+/// Liste entladener DLLs für Absturzberichte: Zeiger auf Eintragsgröße (RTL_UNLOAD_EVENT_TRACE),
+/// Anzahl und Feld. Nocta führt sie nicht, das Feld hat also null Einträge.
+unsafe extern "win64" fn RtlGetUnloadEventTraceEx(size: *mut u8, count: *mut u8, trace: *mut u8) {
+    static CELLS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let at = *CELLS.get_or_init(|| {
+        let b: &'static mut [u32] = Box::leak(vec![0u32; 4].into_boxed_slice());
+        b[0] = if wow::active() { 0x54 } else { 0x68 };
+        b.as_ptr() as usize
+    });
+    wow::put_ptr(size, at);
+    wow::put_ptr(count, at + 4);
+    wow::put_ptr(trace, at + 8); // Zeiger auf das Feld: NULL
+}
+
 pub fn ntdll_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -921,6 +973,7 @@ pub fn ntdll_exports() -> super::ExportTable {
         NtReadFile,
         NtWriteFile,
         RtlGetLastNtStatus,
+        RtlGetUnloadEventTraceEx,
         RtlAddFunctionTable,
         RtlDeleteFunctionTable,
         RtlAddGrowableFunctionTable,
@@ -965,7 +1018,6 @@ pub fn exports() -> super::ExportTable {
         HeapSetInformation,
         GetProcessIoCounters,
         QueryThreadCycleTime,
-        QueueUserWorkItem,
         RegisterWaitForSingleObject,
         UnregisterWait,
         UnregisterWaitEx,

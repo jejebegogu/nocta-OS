@@ -278,6 +278,9 @@ pub(crate) unsafe fn create_process(
     if AS_ADMIN.get() {
         c.env(super::security::ADMIN_ENV, "1");
     }
+    if let Some((k, v)) = EXTRA_ENV.take() {
+        c.env(k, v);
+    }
     if let Some(d) = cwd.filter(|d| !d.is_empty()) {
         match paths::to_unix(&d) {
             Ok(p) if p.is_dir() => {
@@ -371,12 +374,21 @@ pub(crate) unsafe fn create_process(
 
 thread_local! {
     static AS_ADMIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static EXTRA_ENV: std::cell::Cell<Option<(&'static str, String)>> = const { std::cell::Cell::new(None) };
 }
 /// Prozesse, die `f` startet, laufen wie nach „Als Administrator ausführen“ (Verb „runas“, D-064)
 pub(super) fn as_admin<R>(yes: bool, f: impl FnOnce() -> R) -> R {
     let before = AS_ADMIN.replace(yes);
     let r = f();
     AS_ADMIN.set(before);
+    r
+}
+
+/// Der Prozess, den `f` startet, bekommt zusätzlich diese Umgebungsvariable
+pub(super) fn with_env<R>(name: &'static str, value: &str, f: impl FnOnce() -> R) -> R {
+    EXTRA_ENV.set(Some((name, value.into())));
+    let r = f();
+    EXTRA_ENV.set(None);
     r
 }
 

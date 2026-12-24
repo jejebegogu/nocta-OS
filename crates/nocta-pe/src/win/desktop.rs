@@ -419,6 +419,13 @@ unsafe extern "win64" fn OpenDesktopW(name: *const u16, _flags: u32, _inherit: B
         }
     }
 }
+unsafe extern "win64" fn OpenDesktopA(name: *const u8, _flags: u32, _inherit: Bool, _access: u32) -> usize {
+    if !name.is_null() && super::cstr_bytes(name).eq_ignore_ascii_case(b"default") {
+        return HDESK;
+    }
+    teb::set_last_error(2);
+    0
+}
 extern "win64" fn CloseDesktop(h: usize) -> Bool {
     (h == HDESK) as Bool
 }
@@ -483,6 +490,7 @@ pub fn user32_exports() -> super::ExportTable {
         GetThreadDesktop,
         OpenInputDesktop,
         OpenDesktopW,
+        OpenDesktopA,
         CloseDesktop,
         SwitchDesktop,
         SetThreadDesktop,
@@ -546,12 +554,63 @@ extern "win64" fn ImmGetDefaultIMEWnd(_hwnd: usize) -> usize {
     0
 }
 
+// Eingabemethoden laufen über den Compositor; ein IMM-Kontext entsteht nie, also gibt es auch nie
+// Vorschlagslisten oder einen halbfertigen Text darin.
+extern "win64" fn ImmCreateContext() -> usize {
+    0
+}
+extern "win64" fn ImmDestroyContext(_c: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmNotifyIME(_c: usize, _action: u32, _index: u32, _value: u32) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetCompositionStringW(_c: usize, _index: u32, _out: usize, _size: u32) -> i32 {
+    0
+}
+extern "win64" fn ImmSetCompositionStringW(_c: usize, _index: u32, _comp: usize, _n: u32, _read: usize, _m: u32) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetCandidateListW(_c: usize, _index: u32, _out: usize, _size: u32) -> u32 {
+    0
+}
+extern "win64" fn ImmGetCandidateListCountW(_c: usize, _count: usize) -> u32 {
+    0
+}
+extern "win64" fn ImmSetCandidateWindow(_c: usize, _form: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetCompositionFontW(_c: usize, _font: usize) -> Bool {
+    FALSE
+}
+extern "win64" fn ImmGetProperty(_hkl: usize, _index: u32) -> u32 {
+    0
+}
+extern "win64" fn ImmGetIMEFileNameW(_hkl: usize, _out: usize, _n: u32) -> u32 {
+    0
+}
+extern "win64" fn ImmGetIMEFileNameA(_hkl: usize, _out: usize, _n: u32) -> u32 {
+    0
+}
+
 pub fn imm32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         ImmGetContext,
+        ImmCreateContext,
+        ImmDestroyContext,
+        ImmNotifyIME,
+        ImmGetCompositionStringW,
+        ImmSetCompositionStringW,
+        ImmGetCandidateListW,
+        ImmGetCandidateListCountW,
+        ImmSetCandidateWindow,
+        ImmGetCompositionFontW,
+        ImmGetProperty,
+        ImmGetIMEFileNameA,
+        ImmGetIMEFileNameW,
         ImmReleaseContext,
         ImmIsIME,
         ImmAssociateContext,

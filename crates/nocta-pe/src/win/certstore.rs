@@ -84,7 +84,7 @@ pub(super) struct Parsed<'a> {
 }
 
 /// UTCTime (0x17) bzw. GeneralizedTime (0x18) → FILETIME
-fn der_time(tag: u8, b: &[u8]) -> Option<u64> {
+pub(super) fn der_time(tag: u8, b: &[u8]) -> Option<u64> {
     let s = std::str::from_utf8(b).ok()?.strip_suffix('Z')?;
     let (y, r) = if tag == 0x17 {
         let y: i64 = s.get(..2)?.parse().ok()?;

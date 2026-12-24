@@ -280,6 +280,10 @@ extern "win64" fn EnumWindows(f: usize, lp: usize) -> i32 {
     enum_call(list, f, lp);
     1
 }
+/// Es gibt nur einen Desktop, also dieselben Fenster wie EnumWindows
+extern "win64" fn EnumDesktopWindows(_desktop: usize, f: usize, lp: usize) -> i32 {
+    EnumWindows(f, lp)
+}
 extern "win64" fn EnumChildWindows(parent: usize, f: usize, lp: usize) -> i32 {
     let list = ui(|u| {
         let mut v = Vec::new();
@@ -1071,6 +1075,7 @@ pub(super) fn exports() -> ExportTable {
         GetTopWindow,
         GetNextWindow,
         EnumWindows,
+        EnumDesktopWindows,
         EnumChildWindows,
         EnumThreadWindows,
         GetWindowThreadProcessId,

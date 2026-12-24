@@ -111,6 +111,19 @@ unsafe extern "win64" fn GetRawInputDeviceList(_list: usize, n: *mut u32, _size:
     n.write_unaligned(0);
     0
 }
+extern "win64" fn GetRawInputDeviceInfoA(_device: usize, _cmd: u32, _data: usize, _size: usize) -> u32 {
+    fail(ERROR_INVALID_HANDLE);
+    u32::MAX
+}
+/// Es wartet nie eine rohe Eingabe: benötigter Platz 0, 0 Einträge
+unsafe extern "win64" fn GetRawInputBuffer(_data: usize, size: *mut u32, _header: u32) -> u32 {
+    if size.is_null() {
+        fail(ERROR_INVALID_PARAMETER);
+        return u32::MAX;
+    }
+    size.write_unaligned(0);
+    0
+}
 extern "win64" fn DefRawInputProc(_input: usize, _n: i32, _header: u32) -> isize {
     -1
 }
@@ -131,6 +144,16 @@ extern "win64" fn RegisterPointerDeviceNotifications(_hwnd: usize, _range: i32) 
 extern "win64" fn GetPointerType(_id: u32, _out: usize) -> i32 {
     fail(ERROR_INVALID_PARAMETER)
 }
+extern "win64" fn GetPointerInfo(_id: u32, _out: usize) -> i32 {
+    fail(ERROR_INVALID_PARAMETER)
+}
+/// Künstliche Berührungen fehlen wie künstliche Tasten (SendInput)
+extern "win64" fn InitializeTouchInjection(_max: u32, _mode: u32) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
+extern "win64" fn InjectTouchInput(_n: u32, _contacts: usize) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
 extern "win64" fn GetPointerPenInfo(_id: u32, _out: usize) -> i32 {
     fail(ERROR_INVALID_PARAMETER)
 }
@@ -142,6 +165,59 @@ extern "win64" fn CloseTouchInputHandle(_h: usize) -> i32 {
 
 fn exists(hwnd: usize) -> bool {
     ui(|u| u.wnds.contains_key(&hwnd))
+}
+/// WINDOWINFO (60 Bytes): Rahmen, Client-Bereich, Stile, Randbreiten und Klasse
+unsafe extern "win64" fn GetWindowInfo(hwnd: usize, out: *mut u8) -> i32 {
+    if out.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let Some((style, ex, atom)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.style, w.exstyle, w.class_atom))) else {
+        return fail(ERROR_INVALID_WINDOW_HANDLE);
+    };
+    let zero = || super::Rect { l: 0, t: 0, r: 0, b: 0 };
+    let (mut outer, mut client) = (zero(), zero());
+    super::GetWindowRect(hwnd, &mut outer);
+    super::GetClientRect(hwnd, &mut client);
+    let mut at = [0i32; 2];
+    super::ClientToScreen(hwnd, &mut at);
+    let (border_x, border_y) = ((at[0] - outer.l).max(0), (outer.b - at[1] - client.b).max(0));
+    let active = super::GetForegroundWindow() == hwnd;
+    let fields = [
+        outer.l,
+        outer.t,
+        outer.r,
+        outer.b,
+        at[0],
+        at[1],
+        at[0] + client.r,
+        at[1] + client.b,
+        style as i32,
+        ex as i32,
+        active as i32, // WS_ACTIVECAPTION
+        border_x,
+        border_y,
+        // atomWindowType und wCreatorVersion (Windows 10)
+        (atom as u32 | 0x0A00 << 16) as i32,
+    ];
+    (out.add(4) as *mut [i32; 14]).write_unaligned(fields);
+    1
+}
+extern "win64" fn GetClassWord(hwnd: usize, idx: i32) -> u16 {
+    super::class_long_api(hwnd, idx, 2, None) as u16
+}
+/// Die Oberfläche von Nocta ist kein Windows-Fenster
+extern "win64" fn GetShellWindow() -> usize {
+    0
+}
+/// Fokus und Tastenzustand gelten bei Nocta ohnehin für alle Threads des Programms
+extern "win64" fn AttachThreadInput(from: u32, to: u32, _attach: i32) -> i32 {
+    // SAFETY: Signal 0 prüft nur, ob es den Thread in diesem Prozess gibt
+    let own = |t: u32| unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), t as libc::c_int, 0) == 0 };
+    if from != to && own(from) && own(to) {
+        1
+    } else {
+        fail(ERROR_INVALID_PARAMETER)
+    }
 }
 /// Welches Fenster vorn ist, entscheidet der Compositor
 extern "win64" fn AllowSetForegroundWindow(_pid: u32) -> i32 {
@@ -207,6 +283,13 @@ extern "win64" fn SetWinEventHook(_min: u32, _max: u32, _module: usize, _f: usiz
 extern "win64" fn UnhookWinEvent(_h: usize) -> i32 {
     fail(ERROR_INVALID_HOOK_HANDLE)
 }
+/// Herunterfahren aufhalten können Programme in Nocta nicht
+extern "win64" fn ShutdownBlockReasonCreate(_hwnd: usize, _reason: usize) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
+extern "win64" fn ShutdownBlockReasonDestroy(_hwnd: usize) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
 /// Bescheid über Ruhezustand und Akku bekommen Windows-Programme noch nicht
 extern "win64" fn RegisterSuspendResumeNotification(_h: usize, _flags: u32) -> usize {
     fail(ERROR_NOT_SUPPORTED) as usize
@@ -250,6 +333,17 @@ pub fn exports() -> crate::win::ExportTable {
         GetPointerType,
         GetPointerPenInfo,
         CloseTouchInputHandle,
+        GetRawInputDeviceInfoA,
+        GetRawInputBuffer,
+        GetPointerInfo,
+        InitializeTouchInjection,
+        InjectTouchInput,
+        GetWindowInfo,
+        GetClassWord,
+        GetShellWindow,
+        AttachThreadInput,
+        ShutdownBlockReasonCreate,
+        ShutdownBlockReasonDestroy,
         AllowSetForegroundWindow,
         IsWindowArranged,
         GetWindowDisplayAffinity,

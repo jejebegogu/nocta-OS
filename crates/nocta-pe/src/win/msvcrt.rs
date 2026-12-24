@@ -134,6 +134,7 @@ extern "win64" fn _errno() -> *mut i32 {
 static mut _commode: i32 = 0;
 static mut _fmode: i32 = 0;
 static mut __initenv: *mut *mut c_char = std::ptr::null_mut();
+static mut __winitenv: usize = 0;
 /// Datenexporte `_acmdln`/`_wcmdln` (mingw-WinMain liest daraus lpCmdLine).
 static mut _acmdln: *const u8 = std::ptr::null();
 static mut _wcmdln: *const u16 = std::ptr::null();
@@ -195,6 +196,7 @@ pub(crate) fn data32(name: &str) -> Option<usize> {
         "_commode" => Some(d.commode),
         "_fmode" => Some(d.fmode),
         "__initenv" => Some(d.initenv),
+        "__winitenv" => Some(d.commode + 24),
         "_acmdln" => Some(d.acmdln),
         "_wcmdln" => Some(d.wcmdln),
         "_iob" => Some(iob().0),
@@ -281,6 +283,20 @@ unsafe extern "win64" fn __getmainargs(
     match DATA32.get() {
         Some(d) => *(d.initenv as *mut u32) = env as u32,
         None => __initenv = env,
+    }
+    0
+}
+
+/// Wie `__getmainargs`, mit UTF-16 (Programme mit wmain)
+unsafe extern "win64" fn __wgetmainargs(argc: *mut i32, argv: *mut u8, envp: *mut u8, _wildcard: i32, _startinfo: usize) -> i32 {
+    let args = args();
+    *argc = args.len() as i32;
+    crate::wow::put_ptr(argv, super::ucrt::leak_wstrs(args.into_iter()));
+    let env = super::ucrt::leak_wstrs(env_entries().into_iter().map(|e| String::from_utf8_lossy(&e).into_owned()));
+    crate::wow::put_ptr(envp, env);
+    match data32("__winitenv") {
+        Some(cell) => *(cell as *mut u32) = env as u32,
+        None => __winitenv = env,
     }
     0
 }
@@ -836,6 +852,7 @@ pub fn exports() -> ExportTable {
     let mut v = t![
         _errno,
         __getmainargs,
+        __wgetmainargs,
         __set_app_type,
         __setusermatherr,
         _initterm,
@@ -914,6 +931,7 @@ pub fn exports() -> ExportTable {
     v.push(("_commode", &raw mut _commode as usize));
     v.push(("_fmode", &raw mut _fmode as usize));
     v.push(("__initenv", &raw mut __initenv as usize));
+    v.push(("__winitenv", &raw mut __winitenv as usize));
     v.push(("_acmdln", &raw mut _acmdln as usize));
     v.push(("_wcmdln", &raw mut _wcmdln as usize));
     v.push(("__p__acmdln", __p__acmdln as *const () as usize));

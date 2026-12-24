@@ -23,7 +23,7 @@ fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut policy = MissingPolicy::LazyFail;
     // Muss vor dem ersten Thread kommen
-    nocta_pe::fence::prepare(&args);
+    nocta_pe::fence::prepare(&mut args);
     nocta_pe::win::xproc::start();
     nocta_pe::win::process::wait_for_resume();
     nocta_pe::win::process::report_exit_code();

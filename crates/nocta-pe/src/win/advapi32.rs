@@ -15,6 +15,9 @@
 
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
+mod nt;
+pub use nt::exports as ntdll_exports;
+
 use super::ExportTable;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -334,7 +337,7 @@ fn from_ansi(d: &[u8]) -> Vec<u8> {
 }
 
 /// %VAR% aus der Umgebung einsetzen (REG_EXPAND_SZ in RegGetValue)
-fn expand(s: &str) -> String {
+pub(super) fn expand(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(a) = rest.find('%') {
@@ -622,6 +625,14 @@ pub(crate) fn sz(s: &str) -> Vec<u8> {
     utf16(s)
 }
 
+/// Schlüssel unter HKEY_LOCAL_MACHINE samt allem darunter löschen
+pub(super) fn remove_tree(key: &str) -> Result<(), i32> {
+    match delete_key(HKEY_LOCAL_MACHINE, key, true) {
+        ERROR_SUCCESS => Ok(()),
+        e => Err(e),
+    }
+}
+
 // ---- API: Schlüssel ----------------------------------------------------------------------------
 
 unsafe fn open_api(hkey: usize, sub: String, out: *mut usize, create: bool, disp: *mut u32) -> i32 {
@@ -724,7 +735,7 @@ pub(crate) fn default_string(root: usize, path: &str) -> Option<String> {
         Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').to_string())
     }
 }
-extern "win64" fn RegCloseKey(hkey: usize) -> i32 {
+pub(super) extern "win64" fn RegCloseKey(hkey: usize) -> i32 {
     if predefined(hkey) & !0xF == 0x8000_0000 {
         return ERROR_SUCCESS;
     }

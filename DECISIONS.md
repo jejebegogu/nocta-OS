@@ -896,6 +896,8 @@ System, Programmordner, C:\Windows, Registry und Schriften; nichts schreiben; ke
 starten, keine fremden Prozesse untersuchen, nur Unix-Sockets).
 **Alternativen:** `--no-sandbox` ohne Ersatz (verworfen: Webinhalte hätten den vollen Zugriff des Benutzers);
 Chromiums Sandbox nachbilden (verworfen: sie überschreibt Systemaufrufe in ntdll).
+**Ergänzung 2026-12-24:** Dasselbe gilt für Programme mit CEF (Steam): Der Hauptprozess bekommt `--no-sandbox`,
+jeder Seitenprozess den Zaun.
 **Folgen:** Grafik-, Netzwerk- und Hilfsprozesse laufen ohne Zaun (KI-PE-062). Fehlt Landlock im Kernel, meldet
 nocta-run das auf stderr.
 
@@ -935,6 +937,28 @@ Stammzertifikate des Systems.
 C-Bibliothek; wieder prüfen, wenn Server ihn verlangen); Sperrprüfung als „offline“ melden (verworfen: curl
 bricht dann jede Verbindung ab).
 **Folgen:** KI-PE-048 und KI-PE-037 schrumpfen. TLS 1.0 und 1.1 gibt es nicht.
+
+## D-076 · 2026-12-24 · angenommen · Windows-Dienste als gewöhnliche Prozesse
+**Kontext:** Steam, Updater und viele Installer richten einen Windows-Dienst ein und brechen ab, wenn das
+nicht geht. Bisher meldete der Dienstmanager immer „Zugriff verweigert“.
+**Entscheidung:** Die Dienste stehen wie unter Windows in der Registry (`HKLM\SYSTEM\CurrentControlSet\Services`).
+StartService startet das Programm als gewöhnlichen Prozess des Benutzers; Steuerbefehle und Status laufen über
+einen Unix-Socket im Laufzeitverzeichnis. Anlegen, Ändern und Löschen verlangt wie unter Windows ein als
+Administrator gestartetes Programm.
+**Alternativen:** systemd-Benutzereinheiten (verworfen: Das Dienstprotokoll mit Prüfpunkten und eigenen
+Befehlen lässt sich darauf nicht abbilden, und fremde Installer würden Einheiten anlegen).
+**Folgen:** Dienste haben genau die Rechte des Benutzers, nie mehr. Beim Anmelden startet keiner von selbst
+(KI-PE-066).
+
+## D-077 · 2026-12-24 · angenommen · Authenticode selbst prüfen
+**Kontext:** WinVerifyTrust meldete immer, es gebe keinen Prüfer. Steam lädt deshalb seinen Dienst nicht.
+**Entscheidung:** `win/authenticode.rs` prüft Prüfsumme, Unterschrift, Zertifikatskette (derselbe Code wie bei
+crypt32) und Zeitstempel (RFC 3161 und PKCS #9). Die Rechenarbeit macht ring, das schon im Projekt steckt.
+Als Wurzeln gelten die Stammzertifikate des Systems. Was das Modul nicht versteht, ist nie gültig; SHA-1
+allein genügt nicht.
+**Alternativen:** immer „gültig“ melden (verworfen: vorgetäuschte Sicherheit); die Wurzeln von Microsoft
+mitliefern (offen; Programme mit Microsofts eigener Signatur gelten bis dahin als nicht vertraut).
+**Folgen:** KI-PE-022 schrumpft. Kataloge, MSI, CAB und Skripte lassen sich noch nicht prüfen.
 
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches

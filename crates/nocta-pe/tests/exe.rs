@@ -2253,6 +2253,66 @@ fn inherited_pipe_server() {
     assert_eq!(parent, ["Name frei 0", "1 Kast 1", "1 Kast 2", "1 Kast 3", "Kind endet mit 7, danach frei 1"], "{err}");
 }
 
+/// Ein Programm legt sich selbst als Windows-Dienst an, startet und steuert ihn (D-076)
+#[test]
+fn windows_services() {
+    let Some(exe) = build("dienst", "dienst", &["-municode", "-ladvapi32"]) else { return };
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("dienst-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(&exe)
+        .env("NOCTA_PE_REGISTRY", d.join("reg"))
+        .env("XDG_RUNTIME_DIR", &d)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!((o.status.code(), out.trim()), (Some(0), "alles in Ordnung"), "{err}");
+}
+
+/// Threadvorrat: Arbeit, Zeitgeber, Warten, Aufräumgruppen, Zeitgeber-Warteschlangen
+#[test]
+fn thread_pool() {
+    let Some(exe) = build("threadvorrat", "threadvorrat", &[]) else { return };
+    let o = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&exe).output().unwrap();
+    let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!((o.status.code(), out.trim()), (Some(0), "alles in Ordnung"), "{err}");
+}
+
+/// Systemteile, die Steam und Chromium beim Start brauchen
+#[test]
+fn system_parts() {
+    let libs = ["-lbcrypt", "-liphlpapi", "-lnetapi32", "-lwinmm", "-luserenv", "-lwinspool", "-lmsimg32", "-lgdi32", "-ladvapi32"];
+    let Some(exe) = build("systemteile", "systemteile", &libs) else { return };
+    let reg = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("systemteile-reg-{}", std::process::id()));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+    c.arg(&exe).env("NOCTA_PE_REGISTRY", &reg);
+    // Schrift unter einem Namen, den es im System nicht gibt
+    let font = reg.with_extension("ttf");
+    match std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf") {
+        Ok(mut f) => {
+            let (from, to) = (b"DejaVu Sans Mono", b"Nocta Testletter");
+            // Namen stehen einfach (Mac) und als UTF-16 (Windows) in der Datei
+            for step in [1, 2] {
+                for i in 1..f.len() - from.len() * step {
+                    if (0..from.len()).all(|k| f[i + k * step] == from[k]) {
+                        (0..to.len()).for_each(|k| f[i + k * step] = to[k]);
+                    }
+                }
+            }
+            std::fs::write(&font, f).unwrap();
+            c.env("NOCTA_SCHRIFT", format!("Z:{}", font.display()).replace('/', "\\"));
+        }
+        Err(_) => eprintln!("DejaVu Sans Mono fehlt, mitgebrachte Schriften bleiben ungeprüft"),
+    }
+    let o = c.output().unwrap();
+    let _ = std::fs::remove_dir_all(&reg);
+    let _ = std::fs::remove_file(&font);
+    let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!((o.status.code(), out.trim()), (Some(0), "alles in Ordnung"), "{err}");
+}
+
 /// openssl s_server auf einem freien Port; endet mit dem Test
 struct TlsServer {
     child: std::process::Child,

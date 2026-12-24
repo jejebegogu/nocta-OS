@@ -13,6 +13,7 @@ mod aclapi;
 pub mod advapi32;
 mod aio;
 mod audio;
+pub mod authenticode;
 mod bcrypt;
 mod capi;
 mod certchain;
@@ -60,12 +61,16 @@ mod kernelx;
 pub mod keyboard;
 mod keymap;
 mod memstream;
+mod mf;
 mod mmdevapi;
 mod modhead;
 pub(crate) mod msi;
 pub mod msvcrt;
+mod ncrypt;
+mod netapi;
 mod netchange;
 mod netdb;
+mod netinfo;
 pub mod nls;
 mod ntfile;
 mod objinfo;
@@ -88,6 +93,7 @@ mod secur32;
 pub mod security;
 pub mod seh;
 pub mod seh32;
+pub mod services;
 mod shared;
 pub mod shell32;
 mod shellfolder;
@@ -99,6 +105,7 @@ mod sysicons;
 pub mod sysinfo;
 pub mod sysmisc;
 pub mod sysparams;
+mod threadpool;
 mod toolhelp;
 mod trust;
 pub mod ucrt;
@@ -232,6 +239,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(cputopo::exports());
             t.extend(coninput::exports());
             t.extend(procmore::exports());
+            t.extend(threadpool::exports());
             t.extend(dirwatch::changes_exports());
             t.extend(pathcch::exports());
             t.extend(kernelx::exports());
@@ -255,6 +263,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(aio::ntdll_exports());
             t.extend(kernelmore::ntdll_exports());
             t.extend(ntfile::exports());
+            t.extend(advapi32::ntdll_exports());
             t.extend(objinfo::exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
@@ -368,6 +377,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),
+        "netapi32" => Some(netapi::netapi32_exports()),
+        "dhcpcsvc" => Some(netapi::dhcpcsvc_exports()),
+        "wevtapi" => Some(netapi::wevtapi_exports()),
+        "winspool.drv" | "winspool" => Some(netapi::winspool_exports()),
+        "mfplat" => Some(mf::exports()),
+        "ncrypt" => Some(ncrypt::exports()),
+        "credui" => Some(netapi::credui_exports()),
         "wintrust" => Some(trust::wintrust_exports()),
         // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
         "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
@@ -392,6 +408,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
             t.extend(capi::exports());
             t.extend(eventlog::exports());
+            t.extend(services::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

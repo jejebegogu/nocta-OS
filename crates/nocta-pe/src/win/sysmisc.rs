@@ -923,7 +923,7 @@ fn host_name() -> String {
 }
 
 /// NetBIOS-Name wie unter Windows: Großbuchstaben, höchstens 15 Zeichen
-fn netbios_name() -> String {
+pub(super) fn netbios_name() -> String {
     host_name().to_uppercase().chars().take(15).collect()
 }
 

@@ -799,7 +799,7 @@ unsafe extern "win64" fn CreateMutexW(sa: usize, own: Bool, name: *const u16) ->
     let me = if own != 0 { tid() } else { 0 };
     super::kernelmore::created(create_named(name_w(name), Obj::Mutex { owner: me, count: (own != 0) as u32, abandoned: false }), sa)
 }
-extern "win64" fn ReleaseMutex(h: usize) -> Bool {
+pub(super) extern "win64" fn ReleaseMutex(h: usize) -> Bool {
     let me = tid();
     let r = with_obj(h, |o| match o {
         Obj::Mutex { owner, count, .. } => {
@@ -834,7 +834,7 @@ unsafe extern "win64" fn CreateSemaphoreW(sa: usize, initial: i32, max: i32, nam
     }
     super::kernelmore::created(create_named(name_w(name), Obj::Semaphore { count: initial, max }), sa)
 }
-unsafe extern "win64" fn ReleaseSemaphore(h: usize, n: i32, prev: *mut i32) -> Bool {
+pub(super) unsafe extern "win64" fn ReleaseSemaphore(h: usize, n: i32, prev: *mut i32) -> Bool {
     let r = with_obj(h, |o| match o {
         Obj::Semaphore { count, max } => {
             if n <= 0 || *count + n > *max {

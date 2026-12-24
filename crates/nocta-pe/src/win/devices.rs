@@ -22,6 +22,89 @@ fn fail(e: u32) -> i32 {
     0
 }
 
+// Die A-Fassungen: Ohne Geräte gibt es auch nichts umzuwandeln
+extern "win64" fn SetupDiGetClassDevsA(_class: usize, _enumerator: usize, _hwnd: usize, _flags: u32) -> usize {
+    EMPTY_LIST
+}
+extern "win64" fn SetupDiGetDeviceInterfaceDetailA(
+    _list: usize,
+    _interface: usize,
+    _out: usize,
+    _size: u32,
+    _needed: usize,
+    _dev: usize,
+) -> i32 {
+    fail(ERROR_NO_SUCH_DEVINST)
+}
+extern "win64" fn SetupDiGetDeviceRegistryPropertyA(
+    _list: usize,
+    _dev: usize,
+    _property: u32,
+    _kind: usize,
+    _out: usize,
+    _size: u32,
+    _needed: usize,
+) -> i32 {
+    fail(ERROR_NO_SUCH_DEVINST)
+}
+/// Geräteklassen, die Windows laut Doku („System-Defined Device Setup Classes“) immer kennt
+fn class_guid(name: &str) -> Option<[u8; 16]> {
+    let (a, b, c, d): (u32, u16, u16, [u8; 8]) = match name.to_ascii_lowercase().as_str() {
+        "hidclass" => (0x745A_17A0, 0x74D3, 0x11D0, [0xB6, 0xFE, 0x00, 0xA0, 0xC9, 0x0F, 0x57, 0xDA]),
+        "bluetooth" => (0xE0CB_F06C, 0xCD8B, 0x4647, [0xBB, 0x8A, 0x26, 0x3B, 0x43, 0xF0, 0xF9, 0x74]),
+        n => {
+            let id = match n {
+                "display" => 0xE968,
+                "keyboard" => 0xE96B,
+                "monitor" => 0xE96E,
+                "mouse" => 0xE96F,
+                "media" => 0xE96C,
+                "net" => 0xE972,
+                "ports" => 0xE978,
+                "printer" => 0xE979,
+                "system" => 0xE97D,
+                "usb" => return Some([0x60, 0x99, 0xFC, 0x36, 0x67, 0xC4, 0xCF, 0x11, 0x80, 0x36, 0x44, 0x45, 0x53, 0x54, 0, 0]),
+                _ => return None,
+            };
+            (0x4D36_0000 | id, 0xE325, 0x11CE, [0xBF, 0xC1, 0x08, 0x00, 0x2B, 0xE1, 0x03, 0x18])
+        }
+    };
+    let mut g = [0u8; 16];
+    g[..4].copy_from_slice(&a.to_le_bytes());
+    g[4..6].copy_from_slice(&b.to_le_bytes());
+    g[6..8].copy_from_slice(&c.to_le_bytes());
+    g[8..].copy_from_slice(&d);
+    Some(g)
+}
+unsafe fn class_guids(name: Option<String>, out: *mut [u8; 16], cap: u32, needed: *mut u32) -> i32 {
+    let Some(name) = name.filter(|_| !needed.is_null()) else { return fail(87) }; // ERROR_INVALID_PARAMETER
+    let guid = class_guid(&name);
+    needed.write_unaligned(guid.is_some() as u32);
+    match guid {
+        Some(_) if out.is_null() || cap == 0 => fail(122), // ERROR_INSUFFICIENT_BUFFER
+        Some(g) => {
+            out.write_unaligned(g);
+            1
+        }
+        None => 1,
+    }
+}
+unsafe extern "win64" fn SetupDiClassGuidsFromNameA(name: *const u8, out: *mut [u8; 16], cap: u32, needed: *mut u32) -> i32 {
+    class_guids(super::fs::str_a(name), out, cap, needed)
+}
+unsafe extern "win64" fn SetupDiClassGuidsFromNameW(name: *const u16, out: *mut [u8; 16], cap: u32, needed: *mut u32) -> i32 {
+    class_guids(super::fs::str_w(name), out, cap, needed)
+}
+extern "win64" fn SetupDiGetDeviceInstanceIdA(_list: usize, _dev: usize, _out: usize, _size: u32, _needed: usize) -> i32 {
+    fail(ERROR_NO_SUCH_DEVINST)
+}
+extern "win64" fn CM_Locate_DevNodeA(_out: usize, _id: usize, _flags: u32) -> u32 {
+    CR_NO_SUCH_DEVNODE
+}
+extern "win64" fn CM_Get_Device_IDA(_node: u32, _out: usize, _size: u32, _flags: u32) -> u32 {
+    CR_NO_SUCH_DEVNODE
+}
+
 // ---- setupapi ----------------------------------------------------------------------------------
 
 extern "win64" fn SetupDiGetClassDevsW(_class: usize, _enumerator: usize, _hwnd: usize, _flags: u32) -> usize {
@@ -165,6 +248,16 @@ extern "win64" fn HidD_GetAttributes(_h: usize, _out: usize) -> u8 {
 extern "win64" fn HidD_GetPreparsedData(_h: usize, _out: usize) -> u8 {
     fail(ERROR_INVALID_HANDLE) as u8
 }
+/// Schnittstellenklasse der HID-Geräte, laut Doku fest: 4D1E55B2-F16F-11CF-88CB-001111000030
+unsafe extern "win64" fn HidD_GetHidGuid(out: *mut [u8; 16]) {
+    *out = [0xB2, 0x55, 0x1E, 0x4D, 0x6F, 0xF1, 0xCF, 0x11, 0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30];
+}
+extern "win64" fn HidD_FreePreparsedData(_data: usize) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidP_GetCaps(_data: usize, _out: usize) -> u32 {
+    0xC011_0001 // HIDP_STATUS_INVALID_PREPARSED_DATA
+}
 extern "win64" fn WinUsb_Initialize(_device: usize, _out: usize) -> i32 {
     fail(ERROR_INVALID_HANDLE)
 }
@@ -185,11 +278,21 @@ pub fn setupapi_exports() -> super::ExportTable {
         SetupDiOpenDevRegKey,
         SetupDiOpenDeviceInfoW,
         SetupDiOpenDeviceInterfaceW,
+        SetupDiGetClassDevsA,
+        SetupDiClassGuidsFromNameA,
+        SetupDiClassGuidsFromNameW,
+        SetupDiGetDeviceInterfaceDetailA,
+        SetupDiGetDeviceRegistryPropertyA,
+        SetupDiGetDeviceInstanceIdA,
+        CM_Locate_DevNodeA,
+        CM_Get_DevNode_Status,
     ]
 }
 pub fn cfgmgr32_exports() -> super::ExportTable {
     t![
         CM_Locate_DevNodeW,
+        CM_Locate_DevNodeA,
+        CM_Get_Device_IDA,
         CM_Get_Parent,
         CM_Get_Child,
         CM_Get_Sibling,
@@ -206,7 +309,7 @@ pub fn bluetooth_exports() -> super::ExportTable {
     t![BluetoothFindFirstRadio, BluetoothFindRadioClose, BluetoothFindFirstDevice, BluetoothFindNextDevice, BluetoothFindDeviceClose]
 }
 pub fn hid_exports() -> super::ExportTable {
-    t![HidD_GetAttributes, HidD_GetPreparsedData]
+    t![HidD_GetAttributes, HidD_GetPreparsedData, HidD_GetHidGuid, HidD_FreePreparsedData, HidP_GetCaps]
 }
 pub fn winusb_exports() -> super::ExportTable {
     t![WinUsb_Initialize]

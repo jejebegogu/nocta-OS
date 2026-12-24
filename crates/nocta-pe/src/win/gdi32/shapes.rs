@@ -233,24 +233,6 @@ extern "win64" fn CreateHalftonePalette(_hdc: usize) -> usize {
     // SAFETY: vollständiges LOGPALETTE
     unsafe { CreatePalette(lp.as_ptr()) }
 }
-/// Eigene Schriftdateien kann der Textsatz (zwei feste Familien) noch nicht laden.
-unsafe extern "win64" fn AddFontResourceW(p: *const u16) -> i32 {
-    eprintln!(
-        "nocta-pe: AddFontResource({}) – zusätzliche Schriften werden noch nicht unterstützt",
-        super::super::fs::str_w(p).unwrap_or_default()
-    );
-    0
-}
-unsafe extern "win64" fn AddFontResourceExW(p: *const u16, _fl: u32, _r: usize) -> i32 {
-    AddFontResourceW(p)
-}
-extern "win64" fn RemoveFontResourceW(_p: usize) -> i32 {
-    0
-}
-extern "win64" fn RemoveFontResourceExW(_p: usize, _fl: u32, _r: usize) -> i32 {
-    0
-}
-
 // ---- Rasteroperationen ------------------------------------------------------------------------
 
 /// ROP3: Bit i des Codes ist das Ergebnis für (Muster P, Quelle S, Ziel D) = Bits (2, 1, 0) von i.
@@ -710,10 +692,6 @@ pub(super) fn exports() -> ExportTable {
         GdiFlush,
         UnrealizeObject,
         CreateHalftonePalette,
-        AddFontResourceW,
-        AddFontResourceExW,
-        RemoveFontResourceW,
-        RemoveFontResourceExW,
         PatBlt,
         MaskBlt,
         Polygon,
