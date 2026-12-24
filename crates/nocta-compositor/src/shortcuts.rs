@@ -31,6 +31,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ("desktop", "super+d"),
     ("clipboard", "super+v"),
     ("emoji", "super+period"),
+    ("calculator", "super+c"),
     ("lock", "super+l"),
     ("screenshot-area", "super+shift+s"),
     ("minimize", "super+m"),

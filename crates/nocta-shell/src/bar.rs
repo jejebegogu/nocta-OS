@@ -3,7 +3,9 @@
 //! die Leiste und in den Einstellungen. Ein Baustein ohne Backend (kein Akku, kein `nmcli`)
 //! nimmt keinen Platz ein, statt etwas vorzutäuschen.
 
+use crate::canvas::{Canvas, Rect};
 use crate::control::{Battery, Volume, Wifi};
+use crate::devices::{Device, Kind};
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
 use tiny_skia::{Pixmap, Transform};
@@ -32,17 +34,33 @@ pub enum Widget {
     Media,
     Power,
     Tray,
+    /// Lebendige Insel mit Medien, Timer, Rechner … (`island.rs`)
+    Island,
+    /// Akkus verbundener Geräte
+    Devices,
+    /// Lauftext mit den Terminen von heute
+    Agenda,
+    /// Trennstrich. Jeder trägt eine Nummer, damit mehrere nebeneinander bestehen können.
+    Separator(u8),
 }
 
+/// So viele Trennstriche passen in die Leiste
+pub const SEPARATORS: u8 = 8;
+const SEP_IDS: [&str; SEPARATORS as usize] = ["sep1", "sep2", "sep3", "sep4", "sep5", "sep6", "sep7", "sep8"];
+
 impl Widget {
-    pub const ALL: [Widget; 10] = [
+    /// Alle Bausteine außer den Trennstrichen
+    pub const ALL: [Widget; 13] = [
         Widget::Title,
+        Widget::Island,
         Widget::Clock,
         Widget::Date,
         Widget::Tray,
         Widget::Wifi,
         Widget::Volume,
         Widget::Battery,
+        Widget::Devices,
+        Widget::Agenda,
         Widget::Cpu,
         Widget::Media,
         Widget::Power,
@@ -60,6 +78,10 @@ impl Widget {
             Widget::Media => "media",
             Widget::Power => "power",
             Widget::Tray => "tray",
+            Widget::Island => "island",
+            Widget::Devices => "devices",
+            Widget::Agenda => "agenda",
+            Widget::Separator(n) => SEP_IDS[(n.clamp(1, SEPARATORS) - 1) as usize],
         }
     }
 
@@ -76,11 +98,23 @@ impl Widget {
             Widget::Media => "Medien",
             Widget::Power => "Ein/Aus",
             Widget::Tray => "Statussymbole",
+            Widget::Island => "Insel",
+            Widget::Devices => "Geräte-Akkus",
+            Widget::Agenda => "Kalender-Lauftext",
+            Widget::Separator(_) => "Trennstrich",
         }
     }
 
     pub fn from_id(s: &str) -> Option<Widget> {
-        Widget::ALL.into_iter().find(|w| w.id() == s)
+        let sep = SEP_IDS.iter().position(|x| *x == s).map(|i| Widget::Separator(i as u8 + 1));
+        sep.or_else(|| Widget::ALL.into_iter().find(|w| w.id() == s))
+    }
+}
+
+impl Widget {
+    /// Bekommt beim Überfahren die Hover-Pille
+    pub fn clickable(self) -> bool {
+        !matches!(self, Widget::Title | Widget::Island | Widget::Separator(_))
     }
 }
 
@@ -121,8 +155,8 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             left: vec![Widget::Title],
-            center: vec![Widget::Clock],
-            right: vec![Widget::Tray, Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date],
+            center: vec![Widget::Clock, Widget::Island],
+            right: vec![Widget::Tray, Widget::Wifi, Widget::Volume, Widget::Devices, Widget::Battery, Widget::Separator(1), Widget::Date],
         }
     }
 }
@@ -156,15 +190,18 @@ impl Config {
         let v = self.section_mut(section);
         v.insert(index.min(v.len()), w);
     }
-    /// Nicht belegte Bausteine
+    /// Nicht belegte Bausteine, dazu immer ein weiterer Trennstrich (solange Nummern frei sind)
     pub fn hidden(&self) -> Vec<Widget> {
-        Widget::ALL.into_iter().filter(|w| self.find(*w).is_none()).collect()
+        let sep = (1..=SEPARATORS).map(Widget::Separator).find(|w| self.find(*w).is_none());
+        Widget::ALL.into_iter().filter(|w| self.find(*w).is_none()).chain(sep).collect()
     }
 
     /// `left=title` / `center=clock` / `right=wifi,volume,battery,date`; Unbekanntes wird übergangen.
-    /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig).
+    /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig). Dateien ohne
+    /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus: Sie bekommen beide einmal dazu.
     pub fn parse(s: &str) -> Config {
         let mut c = Config::default();
+        let old = !s.lines().any(|l| l.trim() == "v=2");
         for line in s.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let Some(sec) = Section::ALL.into_iter().find(|x| x.id() == k.trim()) else { continue };
@@ -176,14 +213,24 @@ impl Config {
                 }
             }
         }
+        if old && c.find(Widget::Island).is_none() {
+            c.center.push(Widget::Island);
+        }
+        if old && c.find(Widget::Devices).is_none() {
+            let (s, i) = c.find(Widget::Battery).unwrap_or((Section::Right, 0));
+            c.place(Widget::Devices, s, i);
+        }
         c
     }
 
     pub fn format(&self) -> String {
-        Section::ALL
-            .into_iter()
-            .map(|s| format!("{}={}\n", s.id(), self.section(s).iter().map(|w| w.id()).collect::<Vec<_>>().join(",")))
-            .collect()
+        let head = std::iter::once("v=2\n".to_string());
+        head.chain(
+            Section::ALL
+                .into_iter()
+                .map(|s| format!("{}={}\n", s.id(), self.section(s).iter().map(|w| w.id()).collect::<Vec<_>>().join(","))),
+        )
+        .collect()
     }
 
     pub fn path() -> Option<std::path::PathBuf> {
@@ -237,6 +284,33 @@ pub struct Model {
     pub media: Option<Media>,
     /// Statussymbole fremder Apps: RGBA (vormultipliziert) in TRAY_PX×TRAY_PX
     pub tray: Vec<Vec<u8>>,
+    /// Platz, den die Insel gerade braucht (0: keine)
+    pub island: f32,
+    pub devices: Vec<Device>,
+    pub agenda: Option<Ticker>,
+}
+
+/// Lauftext: Termine laufen, eine Meldung („Heute keine Termine“) steht still
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Ticker {
+    pub text: String,
+    pub scroll: bool,
+}
+
+/// Breite des Lauftexts, Lücke bis zur Wiederholung und Tempo in px je Sekunde
+const TICKER_W: f32 = 230.0;
+const TICKER_GAP: f32 = 56.0;
+pub const TICKER_SPEED: f32 = 30.0;
+
+/// Farbe eines Akkustands: rot unter 10 %, gelb unter 25 %, grün beim Laden, sonst `normal`
+pub fn battery_color(percent: u32, charging: bool, normal: Color) -> Color {
+    let t = tokens();
+    match percent {
+        _ if charging => t.color("success"),
+        0..=9 => t.color("danger"),
+        10..=24 => t.color("warning"),
+        _ => normal,
+    }
 }
 
 /// Kantenlänge eines Statussymbols
@@ -339,12 +413,40 @@ fn natural(w: Widget, m: &Model) -> f32 {
                 n * TRAY_PX as f32 + (n - 1.0) * TRAY_GAP
             }
         }
+        Widget::Island => m.island,
+        Widget::Devices => {
+            m.devices.iter().map(|d| device_width(d) + DEVICE_GAP).sum::<f32>() - if m.devices.is_empty() { 0.0 } else { DEVICE_GAP }
+        }
+        Widget::Agenda => m.agenda.as_ref().map_or(0.0, |a| 22.0 + text::measure(&a.text, size, Weight::Medium).min(TICKER_W)),
+        Widget::Separator(_) => 2.0,
     }
+}
+
+const DEVICE_GAP: f32 = 12.0;
+
+/// Gerätesymbol, Batterie, Prozent
+fn device_width(d: &Device) -> f32 {
+    18.0 + 24.0 + 4.0 + text::measure(&format!("{} %", d.percent), body(), Weight::Medium)
 }
 
 fn load_text(l: &Load) -> String {
     let pct = if l.mem_total_kb > 0 { l.mem_used_kb as f64 / l.mem_total_kb as f64 * 100.0 } else { 0.0 };
     format!("CPU {} %  RAM {} %", l.cpu, pct.round() as u32)
+}
+
+/// Trennstriche ohne Nachbarn fallen weg (am Rand oder doppelt, weil ein Baustein gerade leer ist)
+fn tidy(v: Vec<(Widget, f32)>) -> Vec<(Widget, f32)> {
+    let sep = |w: &(Widget, f32)| matches!(w.0, Widget::Separator(_));
+    let mut out: Vec<(Widget, f32)> = Vec::new();
+    for x in v {
+        if !(sep(&x) && out.last().is_none_or(sep)) {
+            out.push(x);
+        }
+    }
+    if out.last().is_some_and(sep) {
+        out.pop();
+    }
+    out
 }
 
 /// Bausteine anordnen. Mitte bleibt mittig; links und rechts wachsen vom Rand nach innen.
@@ -354,11 +456,14 @@ pub fn layout(w: i32, cfg: &Config, m: &Model) -> Vec<Slot> {
     let pad = t.spacing("lg") as f32;
     let gap = t.spacing("md") as f32 + 4.0;
     let wf = w as f32;
-    let widths = |list: &[Widget]| -> Vec<(Widget, f32)> { list.iter().map(|x| (*x, natural(*x, m))).filter(|(_, n)| *n > 0.0).collect() };
+    let widths =
+        |list: &[Widget]| -> Vec<(Widget, f32)> { tidy(list.iter().map(|x| (*x, natural(*x, m))).filter(|(_, n)| *n > 0.0).collect()) };
     let row = |v: &[(Widget, f32)]| v.iter().map(|(_, n)| n).sum::<f32>() + gap * (v.len().saturating_sub(1)) as f32;
     let (l, c, r) = (widths(&cfg.left), widths(&cfg.center), widths(&cfg.right));
     let cw = row(&c);
-    let cx0 = (wf - cw) / 2.0;
+    // Mittig, bis es rechts eng wird: Dann weicht die Mitte nach links aus (mehrere Pillen der Insel)
+    let right = wf - pad - row(&r);
+    let cx0 = if r.is_empty() { (wf - cw) / 2.0 } else { ((wf - cw) / 2.0).min(right - gap - cw).max(pad) };
     let mut out = Vec::new();
     let put = |v: &[(Widget, f32)], sec: Section, mut x: f32, out: &mut Vec<Slot>| {
         for (wd, n) in v {
@@ -408,27 +513,108 @@ fn stroke(w: f32) -> tiny_skia::Stroke {
     tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
 }
 
-fn glyph_battery(pm: &mut Pixmap, x: f32, cy: f32, b: &Battery, c: Color) {
+/// Batterie mit echtem Füllstand: Farbe nach Stand, beim Laden mit Blitz
+fn glyph_battery(cv: &mut Canvas, x: f32, cy: f32, percent: u32, charging: bool, c: Color) {
     let t = tokens();
     let (w, h) = (20.0, 10.0);
-    if let Some(p) = crate::icons::rounded(x + 0.5, cy - h / 2.0, w, h, 3.0) {
-        pm.stroke_path(&p, &paint(c, 0.9), &stroke(1.2), Transform::identity(), None);
+    let fill = battery_color(percent, charging, c);
+    // Bei wenig Akku warnt auch der Rahmen, sonst übersieht man den kleinen Rest
+    let frame = if percent < 25 && !charging { fill } else { c };
+    cv.outline(Rect::new(x + 0.5, cy - h / 2.0, w, h), 3.0, 1.2, crate::canvas::fade(frame, 0.9));
+    cv.rrect(Rect::new(x + w + 1.5, cy - 2.0, 1.8, 4.0), 0.9, crate::canvas::fade(frame, 0.9));
+    let fw = ((w - 4.0) * percent as f32 / 100.0).max(1.5);
+    cv.rrect(Rect::new(x + 2.5, cy - h / 2.0 + 2.0, fw, h - 4.0), 1.5, fill);
+    if charging {
+        let mx = x + 10.5;
+        let bolt = [
+            (mx + 1.6, cy - 6.5),
+            (mx - 3.4, cy + 0.9),
+            (mx - 0.3, cy + 0.9),
+            (mx - 1.6, cy + 6.5),
+            (mx + 3.4, cy - 0.9),
+            (mx + 0.3, cy - 0.9),
+        ];
+        cv.solid(&bolt, 2.2, t.color("surface-sunken"));
+        cv.solid(&bolt, 0.4, t.color("text-primary"));
     }
-    if let Some(p) = crate::icons::rounded(x + w + 1.5, cy - 2.0, 1.8, 4.0, 0.9) {
-        pm.fill_path(&p, &paint(c, 0.9), tiny_skia::FillRule::Winding, Transform::identity(), None);
+}
+
+/// Symbol eines Geräts um (x, cy), 14 px groß
+fn glyph_device(cv: &mut Canvas, k: Kind, x: f32, cy: f32, c: Color) {
+    let w = 1.4;
+    match k {
+        Kind::Mouse => {
+            cv.outline(Rect::new(x - 4.0, cy - 6.0, 8.0, 12.0), 4.0, w, c);
+            cv.line(&[(x, cy - 3.4), (x, cy - 1.4)], w, c);
+        }
+        Kind::Keyboard => {
+            cv.outline(Rect::new(x - 7.0, cy - 4.5, 14.0, 9.0), 2.2, w, c);
+            for dx in [-3.6, 0.0, 3.6] {
+                cv.circle(x + dx, cy - 1.4, 0.8, c);
+            }
+            cv.line(&[(x - 2.6, cy + 1.8), (x + 2.6, cy + 1.8)], w, c);
+        }
+        Kind::Headphones => {
+            cv.arc(x, cy + 1.0, 5.6, 0.75, 1.0, w, c);
+            cv.arc(x, cy + 1.0, 5.6, 0.0, 0.25, w, c);
+            for dx in [-5.2, 5.2] {
+                cv.rrect(Rect::new(x + dx - 1.6, cy + 0.6, 3.2, 5.4), 1.5, c);
+            }
+        }
+        Kind::Gamepad => {
+            cv.outline(Rect::new(x - 7.0, cy - 4.0, 14.0, 8.6), 4.2, w, c);
+            cv.line(&[(x - 4.6, cy + 0.2), (x - 1.8, cy + 0.2)], 1.2, c);
+            cv.line(&[(x - 3.2, cy - 1.2), (x - 3.2, cy + 1.6)], 1.2, c);
+            cv.circle(x + 3.4, cy + 0.2, 1.1, c);
+        }
+        Kind::Phone => {
+            cv.outline(Rect::new(x - 3.8, cy - 6.2, 7.6, 12.4), 2.0, w, c);
+            cv.line(&[(x - 0.8, cy + 3.8), (x + 0.8, cy + 3.8)], 1.2, c);
+        }
+        Kind::Other => {
+            // Stecker
+            cv.line(&[(x - 2.2, cy - 6.0), (x - 2.2, cy - 2.6)], w, c);
+            cv.line(&[(x + 2.2, cy - 6.0), (x + 2.2, cy - 2.6)], w, c);
+            cv.outline(Rect::new(x - 4.4, cy - 2.6, 8.8, 5.4), 2.4, w, c);
+            cv.line(&[(x, cy + 2.8), (x, cy + 6.0)], w, c);
+        }
     }
-    let low = b.percent <= 15 && !b.charging;
-    let fill = if low {
-        t.color("danger")
-    } else if b.charging {
-        t.color("success")
+}
+
+/// Trennstrich: feine Linie, die nach oben und unten ausläuft, mit einem Lichtpunkt in der Mitte
+fn glyph_separator(cv: &mut Canvas, x: f32, cy: f32, h: f32) {
+    let (ink, accent) = (tokens().color("text-primary"), tokens().color("accent"));
+    let n = h as i32;
+    for i in 0..n {
+        let y = i as f32 + 0.5 - h / 2.0;
+        let a = 1.0 - (2.0 * y / h).powi(4);
+        let c = crate::canvas::mix(ink, accent, 1.0 - (y.abs() / (h * 0.3)).min(1.0));
+        cv.rrect(Rect::new(x - 0.75, cy + y - 0.5, 1.5, 1.0), 0.0, crate::canvas::fade(c, 0.75 * a));
+    }
+}
+
+/// Lauftext: nahtlose Schleife, an beiden Seiten weich ausgeblendet
+fn draw_ticker(cv: &mut Canvas, a: &Ticker, r: Rect, seconds: f32, c: Color) {
+    let size = body();
+    let w = text::measure(&a.text, size, Weight::Medium);
+    let mut strip = Canvas::new(r.w, r.h, 1.0);
+    if a.scroll {
+        let period = w + TICKER_GAP;
+        let mut x = 14.0 - (seconds * TICKER_SPEED) % period;
+        while x < r.w {
+            if x + w > 0.0 {
+                strip.text(&a.text, size, Weight::Medium, x.round(), r.h / 2.0, c);
+            }
+            strip.circle((x + w + TICKER_GAP / 2.0).round(), r.h / 2.0, 1.6, tokens().color("accent"));
+            x += period;
+        }
+        strip.fade_sides(Rect::new(0.0, 0.0, r.w, r.h), 14.0);
     } else {
-        c
-    };
-    let fw = ((w - 4.0) * b.percent as f32 / 100.0).max(1.5);
-    if let Some(p) = crate::icons::rounded(x + 2.5, cy - h / 2.0 + 2.0, fw, h - 4.0, 1.5) {
-        pm.fill_path(&p, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        let s = text::ellipsize(&a.text, size, Weight::Medium, r.w + 1.0);
+        strip.text(&s, size, Weight::Medium, 0.0, r.h / 2.0, c);
     }
+    let paint = tiny_skia::PixmapPaint::default();
+    cv.pm.draw_pixmap(r.x.round() as i32, r.y.round() as i32, strip.pm.as_ref(), &paint, Transform::identity(), None);
 }
 
 fn glyph_power(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
@@ -472,21 +658,22 @@ fn glyph_play(pm: &mut Pixmap, x: f32, cy: f32, playing: bool, c: Color) {
 
 /// Inhalt der Leiste (ARGB8888, vormultipliziert) in der Größe w×h; der Grund bleibt
 /// transparent, damit das Compositor-Glas sichtbar ist. `hover`: (Baustein, 0..1) für die
-/// Hover-Pille (wächst aus der Mitte, DESIGN.md „kleine Bedienelemente zoomen“).
-pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)]) -> Vec<u8> {
+/// Hover-Pille (wächst aus der Mitte, DESIGN.md „kleine Bedienelemente zoomen“). `seconds`: Zeit
+/// für den Lauftext.
+pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], seconds: f32) -> Vec<u8> {
     let t = tokens();
-    let mut pm = Pixmap::new(w.max(1) as u32, h.max(1) as u32).unwrap();
+    let mut cv = Canvas::new(w.max(1) as f32, h.max(1) as f32, 1.0);
     let cy = h as f32 / 2.0;
     let size = body();
     let slots = layout(w, cfg, m);
     for s in &slots {
         let k = hover.iter().find(|(x, _)| *x == s.widget).map_or(0.0, |(_, k)| *k);
-        if k > 0.001 && s.widget != Widget::Title {
+        if k > 0.001 && s.widget.clickable() {
             let px = t.spacing("sm") as f32;
             let (pw, ph) = ((s.x1 - s.x0 + 2.0 * px) * (0.8 + 0.2 * k), (h as f32 - 6.0) * (0.8 + 0.2 * k));
             let mx = (s.x0 + s.x1) / 2.0;
             if let Some(p) = crate::icons::rounded(mx - pw / 2.0, cy - ph / 2.0, pw, ph, ph / 2.0) {
-                pm.fill_path(&p, &paint(t.color("state-hover"), k), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                cv.pm.fill_path(&p, &paint(t.color("state-hover"), k), tiny_skia::FillRule::Winding, Transform::identity(), None);
             }
         }
         let x = s.x0;
@@ -495,66 +682,88 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)]) 
         match s.widget {
             Widget::Title => {
                 let lx = x + 14.0;
-                paint_dot(&mut pm, x + 3.0, cy, 3.0);
+                paint_dot(&mut cv.pm, x + 3.0, cy, 3.0);
                 let (label, color) = if m.title.is_empty() { ("Nocta".to_string(), secondary) } else { (m.title.clone(), primary) };
                 let label = text::ellipsize(&label, size, Weight::SemiBold, (s.x1 - lx).max(0.0));
-                text::draw(&mut pm, &label, size, Weight::SemiBold, lx, cy, color);
+                text::draw(&mut cv.pm, &label, size, Weight::SemiBold, lx, cy, color);
             }
-            Widget::Clock => text::draw(&mut pm, &m.time, size, Weight::SemiBold, x, cy, primary),
-            Widget::Date => text::draw(&mut pm, &m.date, size, Weight::Medium, x, cy, secondary),
+            Widget::Clock => text::draw(&mut cv.pm, &m.time, size, Weight::SemiBold, x, cy, primary),
+            Widget::Date => text::draw(&mut cv.pm, &m.date, size, Weight::Medium, x, cy, secondary),
             Widget::Wifi => {
                 let wf = m.wifi.as_ref().unwrap();
                 let on = wf.enabled && wf.ssid.is_some();
                 let c = if on { primary } else { t.color("text-tertiary") };
-                crate::control::glyph_wifi(&mut pm, x + 10.0, cy - 1.0, c);
+                crate::control::glyph_wifi(&mut cv.pm, x + 10.0, cy - 1.0, c);
                 if !wf.enabled {
                     let mut pb = tiny_skia::PathBuilder::new();
                     pb.move_to(x + 3.0, cy - 7.0);
                     pb.line_to(x + 17.0, cy + 7.0);
                     if let Some(p) = pb.finish() {
-                        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+                        cv.pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
                     }
                 }
             }
             Widget::Volume => {
                 let v = m.volume.as_ref().unwrap();
-                crate::control::glyph_speaker(&mut pm, x, cy, if v.muted { t.color("text-tertiary") } else { primary }, v.muted);
+                crate::control::glyph_speaker(&mut cv.pm, x, cy, if v.muted { t.color("text-tertiary") } else { primary }, v.muted);
             }
             Widget::Battery => {
                 let b = m.battery.as_ref().unwrap();
-                glyph_battery(&mut pm, x, cy, b, primary);
+                glyph_battery(&mut cv, x, cy, b.percent, b.charging, primary);
                 let gap = t.spacing("sm") as f32;
-                text::draw(&mut pm, &format!("{} %", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
+                text::draw(&mut cv.pm, &format!("{} %", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
             }
             Widget::Cpu => {
                 let l = m.load.as_ref().unwrap();
-                text::draw(&mut pm, &load_text(l), size, Weight::Medium, x, cy, secondary);
+                text::draw(&mut cv.pm, &load_text(l), size, Weight::Medium, x, cy, secondary);
             }
             Widget::Media => {
                 let md = m.media.as_ref().unwrap();
-                glyph_play(&mut pm, x, cy, md.playing, primary);
+                glyph_play(&mut cv.pm, x, cy, md.playing, primary);
                 let lx = x + 16.0 + t.spacing("sm") as f32;
                 let label = text::ellipsize(&media_label(md), size, Weight::Medium, (s.x1 - lx).max(0.0));
-                text::draw(&mut pm, &label, size, Weight::Medium, lx, cy, if md.playing { primary } else { secondary });
+                text::draw(&mut cv.pm, &label, size, Weight::Medium, lx, cy, if md.playing { primary } else { secondary });
             }
-            Widget::Power => glyph_power(&mut pm, x + 8.0, cy, primary),
+            // Die Insel zeichnet sich auf ihrer eigenen Fläche, die Leiste hält nur den Platz frei
+            Widget::Island => {}
+            Widget::Devices => {
+                let mut dx = x;
+                for d in &m.devices {
+                    glyph_device(&mut cv, d.kind, dx + 7.0, cy, secondary);
+                    glyph_battery(&mut cv, dx + 18.0, cy, d.percent, d.charging, primary);
+                    let c = battery_color(d.percent, false, secondary);
+                    text::draw(&mut cv.pm, &format!("{} %", d.percent), size, Weight::Medium, dx + 46.0, cy, c);
+                    dx += device_width(d) + DEVICE_GAP;
+                }
+            }
+            Widget::Agenda => {
+                if let Some(a) = &m.agenda {
+                    crate::pages::glyph(&mut cv, crate::pages::Glyph::Calendar, x + 7.0, cy, 0.85, t.color("accent"));
+                    draw_ticker(&mut cv, a, Rect::new(x + 22.0, 0.0, s.x1 - x - 22.0, h as f32), seconds, primary);
+                }
+            }
+            Widget::Separator(_) => glyph_separator(&mut cv, x + 1.0, cy, 18.0),
+            Widget::Power => glyph_power(&mut cv.pm, x + 8.0, cy, primary),
             Widget::Tray => {
                 let mut ix = x;
                 for icon in &m.tray {
                     if let Some(src) = tiny_skia::Pixmap::from_vec(icon.clone(), tiny_skia::IntSize::from_wh(TRAY_PX, TRAY_PX).unwrap()) {
                         let y = (cy - TRAY_PX as f32 / 2.0).round() as i32;
-                        pm.draw_pixmap(ix.round() as i32, y, src.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                        cv.pm.draw_pixmap(
+                            ix.round() as i32,
+                            y,
+                            src.as_ref(),
+                            &tiny_skia::PixmapPaint::default(),
+                            Transform::identity(),
+                            None,
+                        );
                     }
                     ix += TRAY_PX as f32 + TRAY_GAP;
                 }
             }
         }
     }
-    let mut out = pm.data().to_vec();
-    for p in out.chunks_exact_mut(4) {
-        p.swap(0, 2);
-    }
-    out
+    cv.into_argb()
 }
 
 fn paint_dot(pm: &mut Pixmap, x: f32, y: f32, r: f32) {
@@ -604,7 +813,7 @@ mod tests {
     fn background_stays_transparent_and_text_is_drawn() {
         let (w, h) = (800, 30);
         let m = Model { title: "nocta@nocta: ~".into(), time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
-        let img = render(w, h, &Config::default(), &m, &[]);
+        let img = render(w, h, &Config::default(), &m, &[], 0.0);
         assert_eq!(img[3], 0, "Ecke transparent – das Glas kommt vom Compositor");
         if text::font(Weight::Medium).is_none() {
             eprintln!("ÜBERSPRUNGEN: keine Schrift installiert");
@@ -627,7 +836,7 @@ mod tests {
         let base = Model { title: String::new(), time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
         let long = Model { title: "Ein unglaublich langer Fenstertitel ".repeat(10), ..base.clone() };
         let cfg = Config::default();
-        let (a, b) = (render(w, h, &cfg, &base, &[]), render(w, h, &cfg, &long, &[]));
+        let (a, b) = (render(w, h, &cfg, &base, &[], 0.0), render(w, h, &cfg, &long, &[], 0.0));
         let tx = ((w as f32 - text::measure("15:04", 13.0, Weight::SemiBold)) / 2.0) as i32;
         for y in 0..h {
             for x in (tx - 8)..(w - 10) {
@@ -642,9 +851,9 @@ mod tests {
         let d = Config::default();
         assert_eq!(Config::parse(&d.format()), d);
         assert!(d.find(Widget::Wifi).is_some() && d.find(Widget::Battery).is_some() && d.find(Widget::Volume).is_some());
-        let c = Config::parse("left=title,cpu\nright=power,unbekannt,power\n");
+        let c = Config::parse("v=2\nleft=title,cpu\nright=power,unbekannt,power\n");
         assert_eq!(c.left, vec![Widget::Title, Widget::Cpu]);
-        assert_eq!(c.center, vec![Widget::Clock], "fehlende Zeile: Standard");
+        assert_eq!(c.center, vec![Widget::Clock, Widget::Island], "fehlende Zeile: Standard");
         assert_eq!(c.right, vec![Widget::Power], "Unbekanntes und Doppeltes fallen weg");
         let mut c = Config::default();
         c.place(Widget::Wifi, Section::Left, 0);
@@ -653,6 +862,46 @@ mod tests {
         c.remove(Widget::Date);
         assert!(c.hidden().contains(&Widget::Date));
         assert_eq!(Config::parse("left=\n").left, Vec::<Widget>::new(), "leerer Bereich bleibt leer");
+    }
+
+    #[test]
+    fn old_files_get_island_and_devices_once() {
+        let c = Config::parse("left=title\ncenter=clock\nright=wifi,battery,date\n");
+        assert_eq!(c.center, [Widget::Clock, Widget::Island]);
+        assert_eq!(c.right, [Widget::Wifi, Widget::Devices, Widget::Battery, Widget::Date]);
+        let mut c = Config::parse(&c.format());
+        c.remove(Widget::Island);
+        c.remove(Widget::Devices);
+        assert_eq!(Config::parse(&c.format()), c, "einmal entfernt bleibt entfernt");
+    }
+
+    #[test]
+    fn separators_can_repeat_and_never_dangle() {
+        let mut c = Config { left: vec![], center: vec![], right: vec![Widget::Date] };
+        for _ in 0..3 {
+            let next = *c.hidden().last().unwrap();
+            assert!(matches!(next, Widget::Separator(_)));
+            c.place(next, Section::Right, usize::MAX);
+        }
+        assert_eq!(c.right[1..], [Widget::Separator(1), Widget::Separator(2), Widget::Separator(3)]);
+        assert_eq!(Config::parse(&c.format()), c);
+        let m = Model { time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
+        assert_eq!(layout(900, &c, &m).len(), 1, "am Rand und doppelt: unsichtbar");
+        c.place(Widget::Clock, Section::Right, 2);
+        let v: Vec<Widget> = layout(900, &c, &m).iter().map(|s| s.widget).collect();
+        assert_eq!(v, [Widget::Date, Widget::Separator(1), Widget::Clock]);
+    }
+
+    #[test]
+    fn battery_colors_follow_the_limits() {
+        let t = tokens();
+        let n = t.color("text-primary");
+        for (p, want) in
+            [(100, n), (25, n), (24, t.color("warning")), (10, t.color("warning")), (9, t.color("danger")), (0, t.color("danger"))]
+        {
+            assert_eq!(battery_color(p, false, n), want, "{p} %");
+        }
+        assert_eq!(battery_color(5, true, n), t.color("success"), "beim Laden grün");
     }
 
     #[test]
@@ -674,10 +923,14 @@ mod tests {
             ..m
         };
         let slots = layout(900, &Config::default(), &m);
-        assert_eq!(slots.iter().filter(|s| s.section == Section::Right).count(), 4);
+        assert_eq!(slots.iter().filter(|s| s.section == Section::Right).count(), 5, "samt Trennstrich vor dem Datum");
         let title = slots.iter().find(|s| s.widget == Widget::Title).unwrap();
         let clock = slots.iter().find(|s| s.widget == Widget::Clock).unwrap();
         assert!(title.x1 < clock.x0, "Titel endet vor der Uhr");
+        let wide = layout(900, &Config::default(), &Model { island: 420.0, ..m.clone() });
+        for p in wide.windows(2).filter(|p| p[0].section == Section::Center) {
+            assert!(p[0].x1 < p[1].x0, "eine breite Insel schiebt sich nicht über die Symbole: {p:?}");
+        }
         assert_eq!(hit(&slots, ((clock.x0 + clock.x1) / 2.0) as f64).map(|s| s.widget), Some(Widget::Clock));
     }
 
@@ -696,14 +949,31 @@ mod tests {
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),
             media: Some(Media { title: "Nachtlied".into(), artist: "Lagune".into(), playing: true }),
             tray: vec![[200u8, 40, 40, 255].repeat((TRAY_PX * TRAY_PX) as usize); 2],
+            island: 0.0,
+            devices: vec![
+                Device { name: "MX Master 3S".into(), kind: Kind::Mouse, percent: 72, charging: false },
+                Device { name: "MX Keys".into(), kind: Kind::Keyboard, percent: 18, charging: false },
+                Device { name: "Kopfhörer".into(), kind: Kind::Headphones, percent: 7, charging: false },
+                Device { name: "Controller".into(), kind: Kind::Gamepad, percent: 45, charging: true },
+            ],
+            agenda: Some(Ticker { text: "in 20 Min. Teamrunde   ·   18:30 Weihnachtsessen bei Oma".into(), scroll: true }),
         };
         let cfg = Config {
-            left: vec![Widget::Title, Widget::Media],
+            left: vec![Widget::Title, Widget::Media, Widget::Separator(2), Widget::Agenda],
             center: vec![Widget::Clock],
-            right: vec![Widget::Tray, Widget::Cpu, Widget::Wifi, Widget::Volume, Widget::Battery, Widget::Date, Widget::Power],
+            right: vec![
+                Widget::Devices,
+                Widget::Tray,
+                Widget::Cpu,
+                Widget::Wifi,
+                Widget::Volume,
+                Widget::Battery,
+                Widget::Date,
+                Widget::Power,
+            ],
         };
-        let (w, h) = (1400, 30);
-        let img = render(w, h, &cfg, &m, &[(Widget::Volume, 1.0)]);
+        let (w, h) = (1900, 30);
+        let img = render(w, h, &cfg, &m, &[(Widget::Volume, 1.0)], 3.0);
         if let Some(p) = std::env::var_os("NOCTA_DUMP_BAR") {
             let f = std::fs::File::create(p).unwrap();
             let mut e = png::Encoder::new(f, w as u32, h as u32);
@@ -715,7 +985,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 10);
+        assert_eq!(slots.len(), 13);
         let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
         assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
         assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));

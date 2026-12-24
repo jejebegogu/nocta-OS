@@ -6,15 +6,21 @@ use std::collections::HashMap;
 use zbus::zvariant::OwnedValue;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
-const PATH: &str = "/org/mpris/MediaPlayer2";
-const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+pub(crate) const PATH: &str = "/org/mpris/MediaPlayer2";
+pub(crate) const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
 /// Verbindung zum Sitzungsbus (einmal öffnen, dann wiederverwenden)
 pub fn connect() -> Option<zbus::blocking::Connection> {
-    zbus::blocking::Connection::session().ok()
+    // Ein hängender Player darf Leiste und Insel nicht länger als eine Sekunde aufhalten
+    zbus::blocking::connection::Builder::session().ok()?.method_timeout(std::time::Duration::from_secs(1)).build().ok()
 }
 
-fn players(c: &zbus::blocking::Connection) -> Vec<String> {
+/// „org.mpris.MediaPlayer2.firefox.instance_1_42“ → „firefox“
+pub(crate) fn short_name(bus: &str) -> String {
+    bus.trim_start_matches(PREFIX).split('.').next().unwrap_or("").to_string()
+}
+
+pub(crate) fn players(c: &zbus::blocking::Connection) -> Vec<String> {
     let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(c) else { return Vec::new() };
     let mut v: Vec<String> =
         dbus.list_names().unwrap_or_default().into_iter().map(|n| n.to_string()).filter(|n| n.starts_with(PREFIX)).collect();
@@ -49,7 +55,7 @@ pub fn current(c: &zbus::blocking::Connection) -> Option<(String, Media)> {
         }
         let meta: HashMap<String, OwnedValue> = p.get_property("Metadata").unwrap_or_default();
         let (title, artist) = from_metadata(&meta);
-        let title = if title.is_empty() { name.trim_start_matches(PREFIX).split('.').next().unwrap_or("").to_string() } else { title };
+        let title = if title.is_empty() { short_name(&name) } else { title };
         let m = Media { title, artist, playing: status == "Playing" };
         if m.playing {
             return Some((name.clone(), m));

@@ -33,6 +33,7 @@ Window {
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Leiste", glyph: "panel" },
+        { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
         { name: "Animationen", glyph: "video" },
@@ -213,6 +214,13 @@ Window {
                 // Leiste: Bausteine anordnen
                 PanelPage {
                     visible: win.pages[win.page].name === "Leiste"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Insel, Desktop-Widgets, Wetter und Kalender
+                WidgetsPage {
+                    visible: win.pages[win.page].name === "Widgets"
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }

@@ -6,30 +6,42 @@
 //! (D-015).
 
 pub mod account;
+pub mod agenda;
 pub mod apps;
 pub mod audio;
 pub mod bar;
 pub mod brand;
+pub mod calc;
+pub mod canvas;
 pub mod control;
 pub mod desktop;
+pub mod devices;
 pub mod dock;
 pub mod greetd;
 pub mod icons;
+pub mod island;
 pub mod launcher;
+pub mod levels;
+pub mod live;
 pub mod lock;
 pub mod logi;
 pub mod menu;
 pub mod mpris;
 pub mod network;
 pub mod notify;
+pub mod pages;
 pub mod pam;
 pub mod picker;
+pub mod player;
 pub mod shortcuts;
 pub mod sounds;
 pub mod sysinfo;
 pub mod text;
+pub mod timers;
 pub mod tray;
 pub mod updates;
+pub mod weather;
+pub mod widgets;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
 pub fn ipc(req: &serde_json::Value) -> Option<serde_json::Value> {
@@ -49,6 +61,13 @@ pub fn ipc_timeout(req: &serde_json::Value, millis: u64) -> Option<serde_json::V
     serde_json::from_str(&line).ok()
 }
 
+/// Befehls-Socket der Leiste dieser Sitzung (`nocta-ctl island …`)
+pub fn panel_socket() -> Option<std::path::PathBuf> {
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+    let name = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::Path::new(&d).join(format!("nocta-panel-{name}.sock")))
+}
+
 /// Alle Fenster (inkl. minimierter) laut Compositor.
 pub fn windows() -> Vec<serde_json::Value> {
     ipc(&serde_json::json!({"cmd": "windows"})).and_then(|v| v["windows"].as_array().cloned()).unwrap_or_default()
@@ -60,4 +79,22 @@ pub fn focused_title() -> Option<String> {
         .iter()
         .find(|w| w["focused"].as_bool() == Some(true) && w["minimized"].as_bool() != Some(true))
         .and_then(|w| w["title"].as_str().map(str::to_string))
+}
+
+/// Datei in einem Zug ersetzen, damit andere Nocta-Prozesse nie eine halbe Datei lesen.
+pub fn write_atomic(path: &std::path::Path, data: &str) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(tmp, path)
+}
+
+/// Ordner für Einstellungen (`~/.config/nocta`)
+pub fn config_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
+        .map(|d| d.join("nocta"))
 }

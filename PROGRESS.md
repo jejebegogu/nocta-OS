@@ -66,6 +66,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
 
+### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-090, D-091, D-092)
+- Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
+  eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →
+  Widgets. Leiste: Akkus verbundener Geräte (gelb unter 25 %, rot unter 10 %), Trennstriche,
+  Kalender-Lauftext mit Klick zu Google Kalender.
+- `nocta-widgets`: zehn Widgets für den Schreibtisch (Uhr, Medien, Wetter, Monatsblatt, Termine,
+  Timer, Pomodoro, Notizzettel, Auslastung, Taschenrechner).
+- Nebenbei behoben: `pw-dump` liefert mehrere Listen, wenn sich der Tongraph gerade ändert; Mixer
+  und Player zeigten dann kurz falsche Lautstärken.
+- Nachweis: Unit-Tests in `nocta-shell` (u. a. kein Riss im Umriss in jedem Augenblick, Rechner,
+  iCal, Pillen der Timer, ohne Bewegung sofort am Ziel), Bedienung im headless-Compositor mit echtem
+  PipeWire, Schlüsselbund und MPRIS (mpv). Grenzen: KI-SHELL-006.
+
 ### 2026-12-24 · Systemklänge (D-062)
 - 25 Klänge in drei Tonlagen für Sitzung, Fenster, Meldungen und Geräte; Einstellungen →
   Systemklänge mit Ton, eigener Datei, Lautstärke und Schalter je Aktion. Nachweis: Unit-Tests in
