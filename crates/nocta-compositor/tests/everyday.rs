@@ -33,6 +33,10 @@ impl Drop for Compositor {
 }
 
 fn start(name: &str) -> Compositor {
+    start_env(name, &[])
+}
+
+fn start_env(name: &str, envs: &[(&str, &std::path::Path)]) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
@@ -43,6 +47,7 @@ fn start(name: &str) -> Compositor {
         .env("XDG_CONFIG_HOME", &runtime)
         .env("RUST_LOG", "warn")
         .env("NOCTA_XWAYLAND", "0")
+        .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .spawn()
         .expect("Compositor startet");
@@ -414,4 +419,59 @@ fn screencopy_delivers_window_pixels() {
         assert_eq!(&px[0..3], &[0xff, 0xff, 0xff], "Pixel: {:?}", &px[0..4]);
         assert_eq!(&px[px.len() - 4..px.len() - 1], &[0xff, 0xff, 0xff]);
     }
+}
+
+/// Taste mit gehaltener Super-Taste (evdev-Codes)
+fn super_key(c: &Compositor, code: u32) {
+    for (code, state) in [(125, "press"), (code, "press"), (code, "release"), (125, "release")] {
+        assert_eq!(ipc(c, serde_json::json!({"cmd": "key", "code": code, "state": state}))["ok"], true);
+    }
+}
+
+#[test]
+fn window_actions_play_their_sound_once() {
+    use std::os::unix::fs::PermissionsExt;
+    // Ersatz für nocta-ctl: schreibt auf, was gespielt werden soll
+    let dir = std::env::temp_dir().join(format!("nocta-klang-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (cmd, log) = (dir.join("ctl"), dir.join("log"));
+    std::fs::write(&cmd, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display())).unwrap();
+    std::fs::set_permissions(&cmd, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let c = start_env("klang", &[("NOCTA_SOUND_CMD", &cmd)]);
+    let played = |want: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let got = std::fs::read_to_string(&log).unwrap_or_default().replace("sound play ", "");
+            let got = got.split_whitespace().collect::<Vec<_>>().join(" ");
+            if got == want {
+                // Es darf auch nichts mehr nachkommen
+                std::thread::sleep(Duration::from_millis(250));
+                assert_eq!(std::fs::read_to_string(&log).unwrap_or_default().lines().count(), want.split(' ').count());
+                std::fs::remove_file(&log).unwrap();
+                return;
+            }
+            assert!(Instant::now() < deadline, "gespielt: {got:?}, erwartet: {want:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let a = open_app(&c, "eins");
+    played("window-open");
+    let _b = open_app(&c, "zwei");
+    played("window-open");
+    let (up, down, left, d) = (103, 108, 105, 32);
+    super_key(&c, up);
+    played("maximize");
+    super_key(&c, down);
+    played("unmaximize");
+    super_key(&c, up);
+    played("maximize");
+    super_key(&c, left); // aus dem Vollbild eingerastet: nur das Einrasten klingt
+    played("snap");
+    super_key(&c, d); // zwei Fenster, ein Klang
+    played("minimize");
+    super_key(&c, d);
+    played("restore");
+    a.conn.flush().unwrap();
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
 }

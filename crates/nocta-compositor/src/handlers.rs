@@ -186,6 +186,7 @@ impl XdgShellHandler for Nocta {
             if let (true, Some(loc)) = (snap, self.space.element_location(&w)) {
                 self.leaving.retain(|(x, _, _)| x != &w);
                 self.leaving.push((w.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Close)));
+                self.queue_sound("window-close");
             }
             self.space.unmap_elem(&w);
         }
@@ -362,6 +363,7 @@ impl Nocta {
         let y = out.loc.y + ((out.size.h - size.h - tb) / 2).max(0) + tb + step;
         WindowData::get(window).placed.set(true);
         WindowData::get(window).anim.start(crate::anim::Kind::Open);
+        self.queue_sound("window-open");
         self.space.map_element(window.clone(), (x, y), true);
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
     }
@@ -448,6 +450,10 @@ impl Nocta {
         let data = WindowData::get(window);
         let tb = decorations::titlebar_height();
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
+        let was = toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
+        if was != on && data.placed.get() {
+            self.queue_sound(if on { "maximize" } else { "unmaximize" });
+        }
         if on {
             if data.restore.get().is_none() {
                 let loc = self.space.element_location(window).unwrap_or_default();

@@ -180,6 +180,7 @@ impl XwmHandler for Nocta {
         }
         self.space.map_element(window.clone(), geo.loc, true);
         if !x.is_override_redirect() {
+            self.queue_sound("window-open");
             self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         }
         self.needs_redraw = true;
@@ -196,6 +197,9 @@ impl XwmHandler for Nocta {
     fn unmapped_window(&mut self, _xwm: XwmId, x: X11Surface) {
         if let Some(w) = window_of(self, &x) {
             self.space.unmap_elem(&w);
+            if !x.is_override_redirect() {
+                self.queue_sound("window-close");
+            }
         }
         if !x.is_override_redirect() {
             let _ = x.set_mapped(false);
@@ -259,6 +263,9 @@ impl XwmHandler for Nocta {
         if data.restore.get().is_none() {
             data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
         }
+        if !x.is_maximized() {
+            self.queue_sound("maximize");
+        }
         let _ = x.set_maximized(true);
         let _ = x.configure(area);
         self.space.map_element(w, area.loc, true);
@@ -266,6 +273,9 @@ impl XwmHandler for Nocta {
 
     fn unmaximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
         let Some(w) = window_of(self, &x) else { return };
+        if x.is_maximized() {
+            self.queue_sound("unmaximize");
+        }
         let _ = x.set_maximized(false);
         if let Some(back) = WindowData::get(&w).restore.take() {
             let _ = x.configure(back);

@@ -281,6 +281,7 @@ impl Nocta {
     /// Fenster in eine Fläche (logisch, inkl. Titelleiste) setzen; alte Größe merken.
     pub fn snap_window(&mut self, window: &Window, r: Rectangle<i32, Logical>, slot: Slot) {
         let Some(toplevel) = window.toplevel() else { return };
+        self.queue_sound("snap");
         let data = WindowData::get(window);
         let tb = decorations::titlebar_height();
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));

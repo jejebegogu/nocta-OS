@@ -33,6 +33,7 @@ Window {
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Leiste", glyph: "panel" },
+        { name: "Systemklänge", glyph: "audio" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -50,6 +51,7 @@ Window {
 
     Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
 
+    Item { id: overlayRoot; anchors.fill: parent; z: 10 }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+Down"; onActivated: win.page = Math.min(win.page + 1, win.pages.length - 1) }
     Shortcut { sequence: "Ctrl+Up"; onActivated: win.page = Math.max(win.page - 1, 0) }
@@ -186,6 +188,22 @@ Window {
                 Audio {
                     visible: win.page === 1
                     active: win.page === 1 && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Systemklänge (D-062): Ton und Lautstärke je Aktion, eigene Dateien (Sounds.qml)
+                NGroup {
+                    visible: win.page === 1
+                    NRow {
+                        title: "Systemklänge"; divider: false
+                        subtitle: "Töne beim Herunterfahren, für Fenster, Mitteilungen und Fehler, auch eigene Dateien"
+                        TextButton { text: "Klänge einstellen"; onClicked: win.page = win.pages.findIndex(p => p.name === "Systemklänge") }
+                    }
+                }
+                Sounds {
+                    visible: win.pages[win.page].name === "Systemklänge"
+                    active: visible && win.visible
+                    overlay: overlayRoot
                     Layout.fillWidth: true
                 }
 

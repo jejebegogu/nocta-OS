@@ -203,6 +203,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Programm nach 3 s nicht, wird „Sofort beenden“ angeboten.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
+## Klang (D-062)
+Rund und tief wie eine Marimba mit weichem Schlägel, nie Glocke oder Piepen: weiche Anschläge,
+Schwerpunkt unter 400 Hz, praktisch nichts über 2 kHz, alles in D-Dur-Pentatonik. Gegenteile sind
+Spiegelbilder (maximieren steigt, verkleinern fällt). Häufige Klänge (Fenster, Lautstärke) sind leiser
+als Meldungen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
+
 ## Barrierefreiheit
 Kontraste wie oben, Tastatur vollständig bedienbar, Screenreader über AT-SPI (Qt),
 skalierbare Schrift (Einstellung multipliziert die Größen-Skala).

@@ -13,7 +13,7 @@ P="$(mktemp -d)"; trap 'rm -rf "$P"' EXIT
 D="$P/nocta-desktop"
 mkdir -p "$D/DEBIAN" "$D/usr/bin" "$OUT"
 # Dieselbe Liste wie image/build.sh
-for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak; do
+for b in nocta-compositor nocta-run nocta-panel nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-sounds nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak; do
     [[ -x "$BIN/$b" ]] && install -m 0755 "$BIN/$b" "$D/usr/bin/$b" && { strip --strip-unneeded "$D/usr/bin/$b" 2>/dev/null || true; }
 done
 # Systemdateien unter /usr (Skripte, Startdienste, Symbole …)
@@ -33,6 +33,7 @@ Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
 Depends: greetd, fish, foot, seatd, qt6-svg-plugins
+Recommends: ffmpeg
 Section: x11
 Priority: optional
 Description: Nocta-Oberfläche: Compositor, Shell, Apps und Windows-Schicht

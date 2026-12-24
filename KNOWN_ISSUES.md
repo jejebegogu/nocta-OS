@@ -655,3 +655,11 @@ Schalter (F-Tasten) und Auswahl (DPI 3200) kommen bei `solaar config` an. Mit ec
 nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Nocta nicht; dafür und
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
+
+## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
+Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
+headless durchgeklickt, Herunterfahren/Ruhemodus gegen ein nachgestelltes logind getestet. Noch nicht
+in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netzteil, Akkuwarnung,
+Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
+Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
+(schließen sich sofort nach dem Öffnen) schließen still.

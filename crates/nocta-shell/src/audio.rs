@@ -64,7 +64,8 @@ pub fn parse_dump(text: &str) -> Graph {
             Some("Audio/Source") if !name.ends_with(".monitor") => {
                 g.sources.push(Node { id: id as u32, name, label: desc, icon: String::new() })
             }
-            Some("Stream/Output/Audio") => {
+            // Systemklänge haben eigene Regler (sounds.rs) und würden hier nur kurz aufblitzen
+            Some("Stream/Output/Audio") if p["application.name"] != crate::sounds::STREAM_NAME => {
                 let label = [&p["application.name"], &p["media.name"], &p["node.name"]]
                     .into_iter()
                     .map(s)
