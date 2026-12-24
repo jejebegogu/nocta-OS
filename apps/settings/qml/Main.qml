@@ -260,6 +260,13 @@ Window {
                 }
 
                 // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
+                // Logitech-Mäuse und -Tastaturen über Solaar (Logitech.qml)
+                Logitech {
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
                 NGroup {
                     title: "Drucker"
                     visible: win.pages[win.page].name === "Eingabe & Geräte"

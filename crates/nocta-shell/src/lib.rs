@@ -14,6 +14,7 @@ pub mod greetd;
 pub mod icons;
 pub mod launcher;
 pub mod lock;
+pub mod logi;
 pub mod menu;
 pub mod mpris;
 pub mod network;

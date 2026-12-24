@@ -709,3 +709,15 @@ bei der Anmeldung über greetd (Debian trägt das Modul per pam-auth-update in c
 Benutzer ist in der Gruppe kvm (Abbild und Installer). `nocta-app-install claude` trägt zusätzlich
 vhost_vsock in /etc/modules-load.d ein. Das GlobalShortcuts-Portal für Claudes Schnellzugriff hat
 Nocta noch nicht (KI-APPS-002).
+
+## D-059 · 2026-12-24 · angenommen · Logitech-Geräte über Solaar statt Logi Options+
+**Kontext:** Logi Options+ gibt es nicht für Linux. Kandidaten: Solaar (Debian-Paket, HID++ für
+Unifying/Bolt/Bluetooth, Akku, Geräteeinstellungen, Regel-Editor für Tasten und Apps, udev-Regeln
+für den Benutzer) und logiops/logid (Debian-Paket, Root-Dienst mit Konfigurationsdatei, stark bei
+MX-Gesten, kein Akkustand, keine Abfrage möglicher Werte).
+**Entscheidung:** Solaar. Einstellungen → Eingabe & Geräte zeigt je Gerät Akku und alle Schalter-
+und Auswahl-Einstellungen, die das Gerät meldet (DPI, feines Scrollen, Rasten/Freilauf, F-Tasten
+…; häufige mit deutschem Namen), über `nocta-ctl logi` / `nocta-ctl logi set SERIE NAME WERT`
+(logi.rs liest `solaar show` und `solaar config`). Tastenbelegung, Gesten und Regeln je App öffnen
+Solaars eigenes Fenster.
+**Folgen:** KI-INPUT-001.
