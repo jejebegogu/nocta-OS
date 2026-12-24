@@ -512,7 +512,7 @@ standardmäßig an (verworfen vorerst: Auftraggeber nutzt einen Heim-PC, Sperre 
 **Folgen:** `power.idle_action` (Bereitschaft nach Leerlauf über logind) bleibt ohne Wirkung, bis
 Nocta den Leerlauf an logind meldet (KI-IDLE-001).
 
-## D-043 · 2026-12-23 · angenommen · Bildschirmfreigabe und Screenshots über wlr-screencopy und Portale
+## D-043 · 2026-12-23 · Freigabe ersetzt durch D-134 · Bildschirmfreigabe und Screenshots über wlr-screencopy und Portale
 **Kontext:** Discord, OBS, Firefox und Teams teilen den Bildschirm unter Wayland über
 xdg-desktop-portal (ScreenCast, PipeWire); Screenshots brauchen ein Aufnahme-Protokoll.
 **Entscheidung:** Der Compositor bietet wlr-screencopy-unstable-v1 (v3, Shared-Memory-Puffer)

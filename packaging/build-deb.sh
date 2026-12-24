@@ -14,7 +14,7 @@ P="$(mktemp -d)"; trap 'rm -rf "$P"' EXIT
 D="$P/nocta-desktop"
 mkdir -p "$D/DEBIAN" "$D/usr/bin" "$OUT"
 # Dieselbe Liste wie image/build.sh
-for b in nocta-compositor nocta-run nocta-panel nocta-widgets nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-sounds nocta-notifications nocta-lock nocta-shot nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak; do
+for b in nocta-compositor nocta-run nocta-panel nocta-widgets nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-sounds nocta-notifications nocta-lock nocta-shot nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak nocta-portal; do
     [[ -x "$BIN/$b" ]] && install -m 0755 "$BIN/$b" "$D/usr/bin/$b" && { strip --strip-unneeded "$D/usr/bin/$b" 2>/dev/null || true; }
 done
 # Systemdateien unter /usr (Skripte, Startdienste, Symbole …)
@@ -50,7 +50,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
-Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream
+Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream, xdg-desktop-portal, pipewire, wireplumber, libpipewire-0.3-0t64
 Recommends: ffmpeg
 Section: x11
 Priority: optional

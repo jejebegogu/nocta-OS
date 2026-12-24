@@ -120,6 +120,8 @@ pub struct Nocta {
     /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
     /// Bildschirmaufnahme und -freigabe (screencopy.rs)
     pub screencopy: crate::screencopy::ScreencopyState,
+    /// Bildschirme und einzelne Fenster teilen (capture.rs)
+    pub capture: crate::capture::CaptureState,
     /// Standbild fürs Bildschirmfoto (freeze.rs)
     pub freeze: Option<crate::freeze::Freeze>,
     /// Zuletzt geöffnetes Menü mit Zeigergriff (Serial des Griffs)
@@ -268,6 +270,7 @@ impl Nocta {
             pointer_constraints_state,
             relative_pointer_state,
             screencopy: Default::default(),
+            capture: crate::capture::CaptureState::new(&dh),
             freeze: None,
             popup_grab: None,
             idle: crate::idle::Idle::new(&dh, event_loop.handle()),

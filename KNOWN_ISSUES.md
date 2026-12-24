@@ -654,12 +654,14 @@ Leerlauf (`power.idle_action`) wirkt nicht, weil Nocta logind keinen Leerlauf me
 halten den Bildschirm nicht an (Xwayland kennt idle-inhibit nicht; nur Wayland-Apps und Apps mit
 Portal), presentation-time fehlt noch. Auf echten Monitoren ungeprüft.
 
-## KI-CAST-001 · Bildschirmfreigabe: erster Umfang (2026-12-23)
-wlr-screencopy ist in `tests/everyday.rs` geprüft (Pixel stimmen, `copy` und `copy_with_damage`),
-grim auf virtio-gpu im VM-Test (`screencopy=ok`). Die Kette Portal → PipeWire → Discord/OBS ist
-nur konfiguriert, nicht getestet. Offen: Zeiger fehlt in der Aufnahme, kein dmabuf (jede Aufnahme
-liest die GPU über die CPU aus), einzelne Fenster teilen geht nicht (nur ganze Bildschirme), jede
-App darf ohne Rückfrage aufnehmen.
+## KI-CAST-001 · Bildschirmfreigabe: Grenzen (2026-12-24)
+Bildschirme und einzelne Fenster teilen geht über `nocta-portal` (D-134), geprüft mit
+`tests/system/test_screencast.sh` (Portal, PipeWire, Pixelvergleich) und von Hand mit Chromium.
+Offen: mit dem echten Discord, auf der echten NVIDIA-Karte und mit den Paketen aus Debian 13 nicht
+geprüft (Test und CI laufen mit Ubuntu 24.04). Kein dmabuf: Jedes Bild geht über die CPU, bei
+hoher Auflösung und 60 fps spürbare Last. Der Ton der geteilten App wird nicht mitgegeben (das
+Portal kennt keinen Ton). Jede Wayland-App darf weiterhin über die Aufnahme-Protokolle ohne
+Rückfrage aufnehmen; nur über das Portal wird gefragt.
 
 ## KI-FLAT-001 · Flathub: erster Umfang (2026-12-23)
 `nocta-flatpak` ist mit einem Ersatz-flatpak getestet (`crates/nocta-flatpak/tests`), die Store-Seite

@@ -1,0 +1,21 @@
+[package]
+name = "nocta-portal"
+description = "Freigabe-Dienst: Bildschirm oder Fenster in Discord, OBS und Browsern teilen (xdg-desktop-portal, PipeWire)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nocta-design = { path = "../nocta-design" }
+nocta-shell = { path = "../nocta-shell" }
+smithay-client-toolkit = "0.19"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+pipewire = "0.10"
+tiny-skia = "0.11"
+memmap2 = "0.9"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+async-channel = "2"
