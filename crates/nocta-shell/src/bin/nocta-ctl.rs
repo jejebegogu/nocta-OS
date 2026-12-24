@@ -12,13 +12,14 @@
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
 //!                | update_check on|off (Hintergrundsuche nach Updates)
 //!                | pip on|off (Bild-in-Bild beim Minimieren von Videos)
-//!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
+//!                | scale 0.5…3 (Zoom aller Bildschirme, über die Compositor-IPC)
 //!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 //!                | cursor_color nocta|white|black|contrast|#rrggbb (Farbe der Nocta-Zeiger)
 //! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
+//! nocta-ctl outputs zoom DP-1 0.8       → Zoom eines Bildschirms, gilt sofort
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl project [internal|mirror|extend|external] → Bildschirme umschalten wie Super+P (JSON)
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…],
@@ -82,7 +83,7 @@ fn main() {
                 "pip": pip_path().is_none_or(|p| std::fs::read_to_string(p).map_or(true, |s| s.trim() != "off")),
                 // Wahl je App (D-106): Apps, die schon einmal ein Bild-in-Bild bekommen hätten
                 "pip_apps": pip_apps(),
-                // Skalierung des ersten Ausgangs (alle Ausgänge teilen sie); null ohne Compositor
+                // Skalierung des Hauptbildschirms; null ohne Compositor
                 "scale": nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000)
                     .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
                 // Zeiger finden (Schütteln, Strg-Tropfen); null ohne Compositor
@@ -384,6 +385,9 @@ fn main() {
                 ["apply", list] => serde_json::from_str::<serde_json::Value>(list)
                     .ok()
                     .map(|l| json!({"cmd": "apply_outputs", "outputs": l, "trial": true})),
+                ["zoom", name, v] => {
+                    v.replace(',', ".").parse::<f64>().ok().map(|s| json!({"cmd": "set_scale", "scale": s, "output": name}))
+                }
                 ["confirm"] => Some(json!({"cmd": "confirm_outputs"})),
                 ["revert"] => Some(json!({"cmd": "revert_outputs"})),
                 ["identify", on @ ("on" | "off")] => {
@@ -392,7 +396,7 @@ fn main() {
                 _ => None,
             };
             let Some(req) = req else {
-                eprintln!("Aufruf: nocta-ctl outputs [apply JSON | confirm | revert | identify on|off]");
+                eprintln!("Aufruf: nocta-ctl outputs [apply JSON | zoom BILDSCHIRM 0.5-3 | confirm | revert | identify on|off]");
                 std::process::exit(2);
             };
             match nocta_shell::ipc_timeout(&req, 8000) {
@@ -583,7 +587,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

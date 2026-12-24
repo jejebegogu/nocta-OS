@@ -302,7 +302,7 @@ fn add_connector(
     );
     let wl_mode = WlMode::from(mode);
     let global = crate::hotplug::show_global(&state.display_handle, &output);
-    output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
+    output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(&name), Some((x, 0).into()));
     for m in info.modes() {
         output.add_mode(WlMode::from(*m));
     }

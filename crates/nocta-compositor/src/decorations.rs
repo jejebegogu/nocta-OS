@@ -70,6 +70,8 @@ pub struct WindowData {
     /// z. B. Electron-Apps ohne Systemrahmen): kein Nocta-Rahmen, nur Schatten und runde Ecken
     pub csd: Cell<bool>,
     pub placed: Cell<bool>,
+    /// Zuletzt mitgeteilte Skalierung (display.rs), 0 = noch keine
+    pub scale: Cell<f64>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Eingerastet (snap.rs); alte Größe steht in `restore`
     pub snapped: Cell<Option<crate::snap::Slot>>,
@@ -111,6 +113,7 @@ impl WindowData {
         window.user_data().insert_if_missing(|| WindowData {
             csd: Cell::new(false),
             placed: Cell::new(false),
+            scale: Cell::new(0.0),
             anim: Default::default(),
             genie: RefCell::new(None),
             close_pending: Cell::new(false),

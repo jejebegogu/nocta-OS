@@ -1,7 +1,8 @@
 //! Inhalte der Insel und der Desktop-Widgets. Jede Seite zeichnet sich in ein Rechteck und meldet
 //! ihre Klickflächen ([`Hit`]); ausgeführt werden sie in `live.rs`.
 
-use crate::canvas::{fade, mix, rgb, smooth, Rect, Ui};
+use crate::calc;
+use crate::canvas::{fade, mix, rgb, smooth, Fx, Rect, Ui};
 use crate::levels::BANDS;
 use crate::live::Live;
 use crate::text::Weight::{self, Light, Medium, SemiBold};
@@ -37,6 +38,10 @@ pub enum Hit {
     PomoSkip,
     PomoStop,
     Key(char),
+    /// Mathe-Teil des Rechners auf- und zuklappen
+    Math,
+    /// Grad oder Bogenmaß
+    Angle,
     Copy,
     Month(i8),
     Setup,
@@ -362,7 +367,7 @@ pub fn draw(ui: &mut Ui<Hit>, p: Page, r: Rect, live: &Live, f: &Frame) {
         Page::Media => media(ui, r, live, f),
         Page::Timer => timer(ui, r, live, f),
         Page::Pomodoro => pomodoro(ui, r, live),
-        Page::Calc => calc(ui, r, live),
+        Page::Calc => calculator(ui, r, live),
         Page::Weather => weather(ui, r, live, f),
         Page::Agenda => agenda(ui, r, live),
     }
@@ -604,56 +609,161 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
 }
 
 const KEYS: [[char; 4]; 5] = [['c', '(', ')', '÷'], ['7', '8', '9', '×'], ['4', '5', '6', '−'], ['1', '2', '3', '+'], ['0', ',', '%', '=']];
+const MATH: [[(char, &str); 6]; 2] = [
+    [('²', "x²"), ('^', "xʸ"), ('√', "√"), ('∛', "³√"), (calc::INVERSE, "1/x"), ('!', "n!")],
+    [(calc::SIN, "sin"), (calc::COS, "cos"), (calc::TAN, "tan"), (calc::LN, "ln"), (calc::LOG, "log"), ('π', "π")],
+];
+const MATH_KEY: f32 = 28.0;
+/// So viel höher wird der Rechner mit ausgeklapptem Mathe-Teil
+pub const MATH_H: f32 = MATH.len() as f32 * (MATH_KEY + 6.0);
 
-fn calc(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
+/// 0…1: wie weit der Mathe-Teil gerade offen ist
+pub fn math_open(fx: &mut Fx<Hit>, live: &Live) -> f32 {
+    let m = &tokens().motion;
+    fx.glide("math", live.math as u8 as f32, m.slow, m.ease_standard)
+}
+
+/// Lange Zahl auf höchstens drei Zeilen in Dreiergruppen; `None`, wenn sie auch so nicht passt
+fn number_lines(c: &C, s: &str, room: f32) -> Option<(f32, Vec<String>)> {
+    let (sign, digits) = s.strip_prefix('−').map_or(("", s), |d| ("−", d));
+    if digits.len() < 16 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let first = (digits.len() - 1) % 3 + 1;
+    let mut groups = vec![format!("{sign}{}", &digits[..first])];
+    groups.extend(digits.as_bytes()[first..].chunks(3).map(|g| g.iter().map(|b| *b as char).collect()));
+    for (size, most) in [(20.0, 1), (16.0, 2), (12.5, 3)] {
+        let mut lines: Vec<String> = Vec::new();
+        for g in &groups {
+            match lines.last_mut() {
+                Some(l) if c.width(&format!("{l}\u{2009}{g}"), size, Medium) <= room => *l = format!("{l}\u{2009}{g}"),
+                _ => lines.push(g.clone()),
+            }
+        }
+        if lines.len() <= most {
+            return Some((size, lines));
+        }
+    }
+    None
+}
+
+/// Kleiner Schalter in der Anzeige des Rechners; liefert seine rechte Kante
+fn chip(ui: &mut Ui<Hit>, x: f32, cy: f32, label: &str, arrow: Option<f32>, h: Hit, a: f32) -> f32 {
+    let w = ui.c.width(label, SMALL, SemiBold) + if arrow.is_some() { 30.0 } else { 18.0 };
+    let r = Rect::new(x, cy - 10.0, w, 20.0);
+    if a > 0.5 {
+        ui.zone(r, h);
+    }
+    let (hv, pr) = (ui.fx.hovered(h), ui.fx.press(h));
+    let on = arrow.unwrap_or(0.0);
+    let col = mix(mix(dim(), ink(), hv), accent(), on);
+    let q = r.scaled(1.0 - 0.06 * pr);
+    ui.c.rrect(q, q.h / 2.0, fade(mix(ink(), accent(), on), (0.07 + 0.07 * hv + 0.06 * on) * a));
+    ui.c.text(label, SMALL, SemiBold, x + 9.0, cy, fade(col, a));
+    if let Some(p) = arrow {
+        // Pfeil klappt mit: ausgeklappt zeigt er nach oben
+        let (ax, d) = (x + w - 13.0, 2.0 - 4.0 * p);
+        ui.c.line(&[(ax - 3.5, cy - d), (ax, cy + d), (ax + 3.5, cy - d)], 1.5, fade(col, a));
+    }
+    x + w
+}
+
+fn calculator(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let c = &live.calc;
     let t = tokens();
+    let open = math_open(ui.fx, live);
     // Anzeige: oben die Rechnung bzw. das Zwischenergebnis, unten groß die Eingabe
-    let small = if c.error { "Das geht so nicht".into() } else { c.preview().map(|p| format!("= {p}")).unwrap_or_else(|| c.last.clone()) };
+    let mut left = chip(ui, r.x, r.y + 9.0, "Mathe", Some(open), Hit::Math, 1.0);
+    if open > 0.0 {
+        left = left.max(chip(ui, left + 6.0, r.y + 9.0, if c.rad { "Rad" } else { "Grad" }, None, Hit::Angle, open));
+    }
     let x1 = r.x + r.w - 34.0;
+    let space = x1 - left - 8.0;
+    let small = if c.error {
+        "Das geht so nicht".into()
+    } else if let Some(v) = c.preview() {
+        let s = format!("= {}", calc::pretty(&v.text()));
+        if ui.c.width(&s, BODY, Medium) > space {
+            format!("≈ {}", calc::pretty(&v.short()))
+        } else {
+            s
+        }
+    } else {
+        calc::pretty(&c.last)
+    };
     let col = if c.error { t.color("danger") } else { faint() };
-    let small = ui.c.ellipsize(&small, BODY, Medium, r.w - 70.0);
+    let small = ui.c.ellipsize(&small, BODY, Medium, space);
     ui.c.right(&small, BODY, Medium, x1, r.y + 9.0, col);
-    let main = if c.expr.is_empty() { "0".to_string() } else { c.expr.clone() };
-    let mut size = 30.0;
-    while size > 15.0 && ui.c.width(&main, size, Light) > r.w - 74.0 {
-        size -= 1.0;
+    let room = r.w - 74.0;
+    let lines = number_lines(ui.c, &c.expr, room);
+    if let Some((size, lines)) = lines.filter(|_| c.done) {
+        let step = size + 2.0;
+        for (i, l) in lines.iter().enumerate() {
+            let y = r.y + 40.0 + (i as f32 - (lines.len() as f32 - 1.0) / 2.0) * step;
+            ui.c.right(l, size, Medium, x1, y, ink());
+        }
+    } else {
+        let mut main = if c.expr.is_empty() { "0".to_string() } else { calc::pretty(&c.expr) };
+        if c.done && ui.c.width(&main, 15.0, Light) > room {
+            // Selbst auf drei Zeilen zu lang: gerundet zeigen, kopiert werden alle Stellen
+            main = calc::eval(&c.expr, c.rad).map_or(main, |v| format!("≈ {}", calc::pretty(&v.short())));
+        }
+        let mut size = 30.0;
+        while size > 15.0 && ui.c.width(&main, size, Light) > room {
+            size -= 1.0;
+        }
+        // Zu lang: das Ende zählt
+        let mut tail: Vec<char> = main.chars().collect();
+        while tail.len() > 1 && ui.c.width(&tail.iter().collect::<String>(), size, Light) > room {
+            tail.remove(0);
+        }
+        let shown: String = tail.into_iter().collect();
+        ui.c.right(&shown, size, Light, x1, r.y + 38.0, if c.expr.is_empty() { faint() } else { ink() });
     }
-    // Zu lang: das Ende zählt
-    let mut tail: Vec<char> = main.chars().collect();
-    while tail.len() > 1 && ui.c.width(&tail.iter().collect::<String>(), size, Light) > r.w - 74.0 {
-        tail.remove(0);
-    }
-    let shown: String = tail.into_iter().collect();
-    ui.c.right(&shown, size, Light, x1, r.y + 38.0, if c.expr.is_empty() { faint() } else { ink() });
     if c.done {
         let copied = live.copied.is_some_and(|t| t.elapsed().as_secs() < 2);
-        let z = ui.round(r.x + 13.0, r.y + 36.0, 14.0, Hit::Copy, None).0;
-        glyph(ui.c, if copied { Glyph::Check } else { Glyph::Copy }, r.x + 13.0, r.y + 36.0, z, if copied { accent() } else { dim() });
+        let z = ui.round(r.x + 13.0, r.y + 40.0, 14.0, Hit::Copy, None).0;
+        glyph(ui.c, if copied { Glyph::Check } else { Glyph::Copy }, r.x + 13.0, r.y + 40.0, z, if copied { accent() } else { dim() });
     }
     let z = ui.round(r.x + r.w - 12.0, r.y + 38.0, 14.0, Hit::Key('<'), None).0;
     glyph(ui.c, Glyph::Erase, r.x + r.w - 12.0, r.y + 38.0, z, dim());
 
-    let top = r.y + 64.0;
     let gap = 6.0;
-    let (w, h) = ((r.w - 3.0 * gap) / 4.0, (r.h - 64.0 - 4.0 * gap) / 5.0);
+    let key = |ui: &mut Ui<Hit>, q: Rect, k: char, label: &str, size: f32, a: f32| {
+        let hit = Hit::Key(k);
+        if a > 0.5 {
+            ui.zone(q, hit);
+        }
+        let (hv, pr) = (ui.fx.hovered(hit), ui.fx.press(hit));
+        let q = q.scaled(1.0 + 0.03 * hv - 0.07 * pr);
+        let (bg, fg) = match k {
+            '=' => (mix(accent(), t.color("accent-hover"), hv), t.color("text-on-accent")),
+            '÷' | '×' | '−' | '+' => (fade(accent(), 0.16 + 0.12 * hv), accent()),
+            '0'..='9' | ',' => (fade(ink(), 0.10 + 0.09 * hv), ink()),
+            _ => (fade(ink(), 0.05 + 0.08 * hv), dim()),
+        };
+        ui.c.rrect(q, q.h / 2.0, fade(bg, a));
+        ui.c.center(label, size, SemiBold, q.cx(), q.cy(), fade(fg, a));
+    };
+    let top = r.y + 64.0;
+    if open > 0.0 {
+        // Der Mathe-Teil schiebt die Ziffern nach unten, jede Reihe kommt etwas später
+        let w = (r.w - 5.0 * gap) / 6.0;
+        for (j, line) in MATH.iter().enumerate() {
+            let a = smooth(0.15 + 0.3 * j as f32, 0.6 + 0.4 * j as f32, open);
+            for (i, (k, label)) in line.iter().enumerate() {
+                let y = top + j as f32 * (MATH_KEY + gap) * open;
+                key(ui, Rect::new(r.x + i as f32 * (w + gap), y, w, MATH_KEY), *k, label, 13.0, a);
+            }
+        }
+    }
+    let top = top + MATH_H * open;
+    let (w, h) = ((r.w - 3.0 * gap) / 4.0, (Page::Calc.height() - 64.0 - 4.0 * gap) / 5.0);
     for (j, line) in KEYS.iter().enumerate() {
         for (i, k) in line.iter().enumerate() {
             let q = Rect::new(r.x + i as f32 * (w + gap), top + j as f32 * (h + gap), w, h);
-            let hit = Hit::Key(*k);
-            ui.zone(q, hit);
-            let (hv, pr) = (ui.fx.hovered(hit), ui.fx.press(hit));
-            let q = q.scaled(1.0 + 0.03 * hv - 0.07 * pr);
-            let op = matches!(k, '÷' | '×' | '−' | '+');
-            let (bg, fg) = match k {
-                '=' => (mix(accent(), t.color("accent-hover"), hv), t.color("text-on-accent")),
-                _ if op => (fade(accent(), 0.16 + 0.12 * hv), accent()),
-                'c' | '(' | ')' | '%' => (fade(ink(), 0.05 + 0.08 * hv), dim()),
-                _ => (fade(ink(), 0.10 + 0.09 * hv), ink()),
-            };
-            ui.c.rrect(q, q.h / 2.0, bg);
             let label = if *k == 'c' { "C".into() } else { k.to_string() };
-            ui.c.center(&label, 15.0, SemiBold, q.cx(), q.cy(), fg);
+            key(ui, q, *k, &label, 15.0, 1.0);
         }
     }
 }
@@ -926,7 +1036,7 @@ pub fn until_next_minute() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canvas::{Canvas, Fx};
+    use crate::canvas::Canvas;
     use crate::player;
 
     fn paint(p: Page, live: &Live) -> (Vec<(Rect, Hit)>, usize) {
@@ -956,6 +1066,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn math_part_adds_its_keys_below_the_display() {
+        let mut live = Live::new(player::Handle::fixed(None));
+        let keys = |live: &Live| paint(Page::Calc, live).0.len();
+        let closed = keys(&live);
+        live.math = true;
+        assert_eq!(keys(&live), closed + 13, "zwölf Tasten und das Winkelmaß");
+        for e in ["340282366920938463463374607431768211456", "−5", &"9".repeat(300)] {
+            (live.calc.expr, live.calc.done) = (e.into(), true);
+            for (r, h) in paint(Page::Calc, &live).0 {
+                assert!(r.y + r.h < Page::Calc.height() + MATH_H + 12.0, "{h:?} ragt hinaus");
+            }
+        }
+        let c = Canvas::new(1.0, 1.0, 1.0);
+        let (_, lines) = number_lines(&c, "340282366920938463463374607431768211456", WIDTH - 74.0).unwrap();
+        assert_eq!(lines.concat().replace('\u{2009}', ""), "340282366920938463463374607431768211456");
+        assert_eq!(number_lines(&c, &"9".repeat(300), WIDTH), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! Bildschirme (outputs.rs): `{"cmd":"outputs"}` mit Modi, Drehung, Hauptbildschirm, Nummer;
 //! `{"cmd":"apply_outputs","outputs":[{"name","mode":{"width","height","refresh"},"x","y",
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
+//! `{"cmd":"set_scale","scale":0.8,"output":"DP-1"}` (Zoom, ohne `output` für alle Bildschirme),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
@@ -282,7 +283,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         .iter()
                         .map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh, "preferred": o.preferred_mode() == Some(*m)}))
                         .collect();
-                    Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale(),
+                    Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale(), "scales": crate::display::STEPS,
                         "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h},
                         "mode": mode.map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh})),
                         "modes": modes, "transform": crate::outputs::transform_name(o.current_transform()), "primary": i == 0,
@@ -375,7 +376,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         }
         Some("set_scale") => match req.get("scale").and_then(Value::as_f64) {
             None => json!({"ok": false, "error": "scale fehlt"}),
-            Some(s) => match state.set_scale(s) {
+            Some(s) => match state.set_scale(s, req.get("output").and_then(Value::as_str)) {
                 Ok(()) => json!({"ok": true, "scale": s}),
                 Err(e) => json!({"ok": false, "error": e}),
             },
@@ -657,7 +658,7 @@ fn parse_output_confs(req: &Value) -> Result<Vec<crate::outputs::OutputConf>, St
             };
             let primary = o.get("primary").and_then(Value::as_bool).unwrap_or(false);
             let vrr = o.get("vrr").and_then(Value::as_bool).unwrap_or(false);
-            Ok(crate::outputs::OutputConf { name, mode, pos, transform, primary, vrr })
+            Ok(crate::outputs::OutputConf { name, mode, pos, transform, scale: None, primary, vrr })
         })
         .collect()
 }

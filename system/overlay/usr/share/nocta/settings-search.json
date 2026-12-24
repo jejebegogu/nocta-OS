@@ -12,7 +12,7 @@
     { "page": "Anzeige", "words": "bildschirm monitor display auflösung hertz hz bildwiederholrate breitbild ultrawide widescreen skalierung größe dpi zoom" },
     { "page": "Anzeige", "title": "Mehrere Bildschirme", "words": "super p projizieren beamer fernseher tv duplizieren spiegeln erweitern zweiter monitor abschalten" },
     { "page": "Anzeige", "title": "Nachtlicht", "words": "blaulicht blaufilter abends augen warm gelb nachtmodus" },
-    { "page": "Anzeige", "title": "Skalierung", "words": "größe zoom text größer kleiner dpi hidpi 4k" },
+    { "page": "Anzeige", "title": "Zoom", "words": "größe skalierung dock leiste zoom text größer kleiner dpi hidpi 4k" },
     { "page": "Anzeige", "title": "Variable Bildwiederholrate", "words": "vrr freesync g-sync gsync adaptive sync gaming ruckeln tearing" },
     { "page": "Anzeige", "title": "Körnung", "words": "rauschen grain glas look aussehen" },
     { "page": "Hintergrund", "words": "hintergrundbild wallpaper desktop schreibtisch foto bild background tapete aussehen design" },

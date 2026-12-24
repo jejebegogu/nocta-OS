@@ -106,6 +106,12 @@ impl Kind {
         ((w + 2.0 * PAD) as i32, (h + 2.0 * PAD) as i32)
     }
 
+    /// Größe mit allem, was gerade ausgeklappt ist
+    pub fn full_size(self, live: &Live) -> (i32, i32) {
+        let (w, h) = self.size();
+        (w, if self == Kind::Calc && live.math { h + pages::MATH_H as i32 } else { h })
+    }
+
     /// Nimmt Tasten an, wenn man hineinklickt
     pub fn typing(self) -> bool {
         matches!(self, Kind::Notes | Kind::Calc)
@@ -189,6 +195,12 @@ impl Layout {
         let n = self.items.len() as i32;
         spots.find(|(x, y)| !hit(*x, *y)).unwrap_or_else(|| clamp((4 * GRID + n * 3 * GRID, TOP + GRID + n * 3 * GRID), (w, h), (sw, sh)))
     }
+}
+
+/// Stelle eines Widgets: am gespeicherten Platz, ausgeklappt nur so weit höher wie nötig
+pub fn place(i: &Item, (_, h): (i32, i32), screen: (i32, i32)) -> (i32, i32) {
+    let (x, y) = clamp((i.x, i.y), i.kind.size(), screen);
+    (x, y.min((screen.1 - h).max(0)))
 }
 
 /// Auf den Bildschirm und ins Raster holen; unter die Leiste, aber gern an jeden Rand
@@ -286,10 +298,11 @@ pub struct View<'a> {
 
 /// Inhalt eines Widgets; liefert Bild und Klickflächen
 pub fn draw(v: &View, fx: &mut Fx<Hit>, k: f32) -> (Canvas, Vec<(Rect, Hit)>) {
-    let (w, h) = v.kind.size();
     let t = tokens();
-    let mut c = Canvas::new(w as f32, h as f32, k);
     fx.begin();
+    let (w, h) = v.kind.size();
+    let h = if v.kind == Kind::Calc { h + (pages::MATH_H * pages::math_open(fx, v.live)).round() as i32 } else { h };
+    let mut c = Canvas::new(w as f32, h as f32, k);
     let lift = fx.glide("lift", v.lifted as u8 as f32, t.motion.normal, t.motion.ease_out);
     let focus = fx.glide("focus", v.focus as u8 as f32, t.motion.normal, t.motion.ease_out);
     let edge = Rect::new(1.0, 1.0, w as f32 - 2.0, h as f32 - 2.0);
@@ -376,6 +389,16 @@ mod tests {
             l.add(Kind::Media, "A", (1280, 720), None, |_| false);
         }
         assert!(l.items.iter().all(|i| i.x + i.kind.size().0 <= 1920 && i.y >= TOP - GRID), "auch übervoll bleibt alles sichtbar");
+    }
+
+    #[test]
+    fn unfolded_widget_moves_up_only_at_the_bottom_edge() {
+        let mut i = Item { id: 1, kind: Kind::Calc, output: String::new(), x: 80, y: 80 };
+        let (w, h) = i.kind.size();
+        assert_eq!(place(&i, (w, h + 68), (1920, 1080)), (80, 80));
+        i.y = 1080;
+        assert_eq!(place(&i, (w, h + 68), (1920, 1080)).1, 1080 - h - 68);
+        assert_eq!(i.y, 1080, "der gespeicherte Platz bleibt");
     }
 
     #[test]

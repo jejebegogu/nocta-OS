@@ -75,9 +75,9 @@ pub enum Role {
 }
 
 /// Platz eines Fensters vor dem Umschalten
-struct Home {
-    window: Window,
-    output: String,
+pub struct Home {
+    pub window: Window,
+    pub output: String,
     offset: Point<i32, Logical>,
 }
 
@@ -384,7 +384,7 @@ fn close_gaps(state: &mut Nocta) {
     }
 }
 
-fn homes(state: &Nocta) -> Vec<Home> {
+pub fn homes(state: &Nocta) -> Vec<Home> {
     let shown = state.space.elements().filter_map(|w| Some((w, state.space.element_location(w)?, state.output_of_window(w)?)));
     let hidden = state.minimized.iter().filter_map(|(w, loc)| Some((w, *loc, state.output_at(loc.to_f64())?)));
     shown
@@ -394,7 +394,7 @@ fn homes(state: &Nocta) -> Vec<Home> {
 }
 
 /// Fenster an ihren gemerkten Platz setzen
-fn go_home(state: &mut Nocta, homes: Vec<Home>) {
+pub fn go_home(state: &mut Nocta, homes: Vec<Home>) {
     for h in homes.into_iter().filter(|h| h.window.alive()) {
         let Some(o) = state.space.outputs().find(|o| o.name() == h.output).cloned() else { continue };
         let Some(geo) = state.space.output_geometry(&o) else { continue };
@@ -435,7 +435,7 @@ pub fn layout_to_save(state: &mut Nocta, current: Vec<OutputConf>) -> Vec<Output
     }
     for c in state.projection.layout.iter_mut() {
         if let Some(n) = current.iter().find(|n| n.name == c.name) {
-            (c.mode, c.transform, c.vrr) = (n.mode, n.transform, n.vrr);
+            (c.mode, c.transform, c.vrr, c.scale) = (n.mode, n.transform, n.vrr, n.scale);
         }
     }
     state.projection.layout.clone()
