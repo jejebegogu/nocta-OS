@@ -20,6 +20,13 @@ fi
 cd "$DIR"
 deb=$(ls nocta-desktop_*_amd64.deb | sort -V | tail -n1)
 [[ -n "$deb" ]] || { echo "kein Paket in $DIR" >&2; exit 1; }
+# Läufe können sich überholen (Start von Hand neben einem Push): nie ein neueres Paket durch ein
+# älteres ersetzen. Die Version ist der Bauzeitpunkt.
+live=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep '^nocta-desktop_.*_amd64\.deb$' | sort -V | tail -n1 || true)
+if [[ -n "$live" && "$live" != "$deb" && "$(printf '%s\n' "$live" "$deb" | sort -V | tail -n1)" == "$live" ]]; then
+    echo "::notice::Paketquelle hat schon das neuere $live, $deb wird nicht veröffentlicht"
+    exit 0
+fi
 GNUPGHOME="$(mktemp -d)"; export GNUPGHOME; trap 'rm -rf "$GNUPGHOME"' EXIT
 printf '%s\n' "$NOCTA_APT_SIGNING_KEY" | gpg --batch --quiet --import
 apt-ftparchive packages "$deb" > Packages
