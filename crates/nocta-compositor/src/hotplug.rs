@@ -50,7 +50,7 @@ impl Nocta {
         for (w, full, max) in states {
             let Some(loc) = self.space.element_location(&w) else { continue };
             let new = map_point(loc, w.geometry().size.w, w.geometry().size.h, from, to);
-            self.space.map_element(w.clone(), new, false);
+            self.relocate(&w, new);
             if let Some(x) = w.x11_surface() {
                 let _ = x.configure(Rectangle::new(new, x.geometry().size));
             }

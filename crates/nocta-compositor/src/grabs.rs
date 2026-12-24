@@ -329,7 +329,7 @@ pub fn handle_resize_commit(state: &mut Nocta, surface: &WlSurface) {
             moved = true;
         }
         if moved {
-            state.space.map_element(window, loc, false);
+            state.relocate(&window, loc);
         }
     }
 }

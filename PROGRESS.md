@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-099)
+### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-100)
 - Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
   maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
   Einstellungen überfahren 179 → 25 ms (Glasaufnahmen dabei 60 → 0). Auf der echten NVIDIA-Karte noch nicht gemessen.

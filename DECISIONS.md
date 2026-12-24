@@ -1188,7 +1188,20 @@ stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren)
 Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
 kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
-## D-099 · 2026-12-24 · angenommen · Keine Bildarbeit in Fenstergröße auf dem Prozessor, Glas nur bei Änderung in Reichweite
+## D-099 — Nur das oberste Fenster an einer Stelle zählt; Neu-Setzen der Lage ändert den Stapel nicht
+
+**Kontext:** Ein Klick auf eine Stelle, hinter der die Titelleiste eines verdeckten Fensters lag,
+holte dieses Fenster nach vorn (Titelleisten wurden von oben nach unten geprüft, ohne den Inhalt
+der Fenster davor). Außerdem legt smithays `map_element` ein Fenster immer ganz nach oben, auch mit
+`activate = false`; jede neue Größe oder Lage (X11-ConfigureNotify von Electron-Apps wie Claude,
+Maximieren, Vollbild, Einrasten, Bildschirmwechsel) schob es so über alle anderen.
+**Entscheidung:** `Nocta::window_at` liefert das oberste Fenster unter dem Zeiger, Inhalt und
+Nocta-Titelleiste zusammen gerechnet. Klick, Zeigerfokus, Zeigerform, Greifränder,
+Titelleistenknöpfe und Super+Ziehen gehen nur noch über diese Funktion. Lageänderungen bereits
+abgebildeter Fenster laufen über `Nocta::relocate`, das die Stapelreihenfolge erhält; nur Öffnen,
+Wiederherstellen und Fokussieren holen ein Fenster nach vorn.
+
+## D-100 · 2026-12-24 · angenommen · Keine Bildarbeit in Fenstergröße auf dem Prozessor, Glas nur bei Änderung in Reichweite
 **Kontext:** Auf dem echten PC (RTX 5070 Ti, 3440×1440) stand das Bild beim Öffnen jedes Fensters
 und bei Super etwa eine halbe Sekunde; Überfahren der Einstellungen ruckelte. Gemessen: Der
 Fensterschatten wurde bei jeder Größen- und Fokusänderung in voller Größe auf dem Prozessor
