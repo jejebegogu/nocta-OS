@@ -240,6 +240,8 @@ pub struct Msg {
     /// Tastenzustand pro Nachricht: GetKeyState liefert den Stand der zuletzt abgeholten.
     pub mods: u8,
 }
+/// Bit in `Msg::mods`: Taste von der Tastatur, ihr Ziel steht erst beim Abholen fest ([`aim_keys`])
+const TYPED: u8 = 0x40;
 
 #[repr(C)]
 struct MSG {
@@ -293,7 +295,6 @@ struct Ui {
     focus: usize,
     active: usize,
     capture: usize,
-    /// WM_CHAR-Text zum zuletzt eingereihten WM_KEYDOWN (für TranslateMessage)
     /// Text zu WM_KEYDOWN-Nachrichten für TranslateMessage, je (Zeit, Taste, Fenster) in
     /// Reihenfolge – gleiche Taste mehrfach in derselben Millisekunde geht so nicht verloren
     pending_chars: HashMap<(u32, usize, u32), std::collections::VecDeque<String>>,
@@ -1688,6 +1689,9 @@ fn translate_events(u: &mut Ui) {
                 let lp = 1 | ((scan as isize) << 16) | ((extended as isize) << 24) | if pressed { 0 } else { (1 << 30) | (1 << 31) };
                 let lp = lp as u32 as i32 as isize;
                 enqueue(u, target, msg, vk, lp);
+                if let Some(m) = u.queues.get_mut(&u.wnds[&target].tid).and_then(|q| q.back_mut()) {
+                    m.mods |= TYPED;
+                }
                 if let Some(t) = text.filter(|t| !t.is_empty() && pressed) {
                     let mt = u.queues.get(&u.wnds[&target].tid).and_then(|q| q.back()).map_or(0, |m| m.time);
                     let _ = time;
@@ -2036,6 +2040,33 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
     }
     m
 }
+/// Eingereihte Tasten gehen an das Fenster, das jetzt den Fokus hat. Ein Klick davor in der
+/// Warteschlange kann ihn verschoben haben, seit sie eintrafen (Microsoft, „Keyboard Input“: Die
+/// Taste kommt in die Warteschlange des Threads und von dort an das Fenster mit dem Fokus).
+fn aim_keys(u: &mut Ui, me: u32) {
+    let focus = u.focus;
+    if u.wnds.get(&focus).map(|w| w.tid) != Some(me) {
+        return;
+    }
+    let Some(q) = u.queues.get_mut(&me) else { return };
+    for m in q
+        .iter_mut()
+        .filter(|m| m.mods & TYPED != 0 && m.hwnd != focus && matches!(m.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP))
+    {
+        // Der Text für TranslateMessage hängt am Fenster und zieht mit um
+        if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+            let old = (m.time, m.wparam, m.hwnd as u32);
+            if let Some(texts) = u.pending_chars.get_mut(&old) {
+                let text = texts.pop_front();
+                if texts.is_empty() {
+                    u.pending_chars.remove(&old);
+                }
+                u.pending_chars.entry((m.time, m.wparam, focus as u32)).or_default().extend(text);
+            }
+        }
+        m.hwnd = focus;
+    }
+}
 fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
     let me = tid();
     ui(|u| {
@@ -2046,6 +2077,7 @@ fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
         }
         translate_events(u);
         drain_wake();
+        aim_keys(u, me);
         // 1. eingereihte Nachrichten
         if let Some(q) = u.queues.get_mut(&me) {
             if let Some(i) = q.iter().position(|m| filter_ok(m, hwnd, min, max)) {

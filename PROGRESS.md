@@ -91,6 +91,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-24 · Windows-Programme verlieren keine frühen Tasten mehr (Windows-Thread)
+- War ein Programm beschäftigt, gingen Tasten nach einem Klick ins alte Fenster statt ins angeklickte Textfeld. Ihr Ziel
+  steht jetzt wie unter Windows erst fest, wenn das Programm sie abholt.
+- Nachweis: `win32_controls_and_message_box` staut Klick und Tasten absichtlich (vorher rot, jetzt grün, 64 und 32 Bit).
 ### 2026-12-24 · Go-Programme laufen, Threads lassen sich anhalten (Windows-Thread, D-121)
 - Oh My Posh (in Go geschrieben) läuft. Ein Go-Testprogramm besteht Dateien, Netz, Unterprozesse, 2000 Go-Routinen,
   Ausnahmen und Speicherbereinigung trotz Endlosschleife, in 64 und 32 Bit.
