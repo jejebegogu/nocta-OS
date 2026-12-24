@@ -1339,3 +1339,14 @@ Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
 Hintergrund in den runden Ecken. Bereiche über mehrere Bildschirme mit verschiedener Skalierung rechnet
 weiter grim um. slurp bleibt als Ersatz, falls `nocta-shot` nicht startet, und für die Fensterauswahl
 des Portals. Druck nimmt wie bisher sofort den Bildschirm unter dem Zeiger auf.
+
+## D-105 · 2026-12-24 · angenommen · Claude bekommt trotz eigener Titelleiste den Nocta-Rahmen
+**Kontext:** Claude Desktop zeichnet unter Linux eine eigene Titelleiste, bietet dort aber nur ein
+Schließen-Kreuz. Mit D-094 fehlten deshalb Minimieren, Maximieren und Anheften, die Ecken wirkten
+auf dem echten PC eckig (Meldung des Nutzers, auch im VM-Bild sichtbar).
+**Entscheidung:** Eine kurze Liste (`decorations::incomplete_own_controls`, derzeit Claude) bekommt
+den Nocta-Rahmen, auch wenn die App „clientseitig“ wünscht (Wayland: Antwort „serverseitig“;
+X11: Motif-Dekoration wird übergangen). Apps mit vollständigem eigenem Knopfsatz (Obsidian,
+ArtCraft, ChatGPT) bleiben bei D-094.
+**Folgen:** Claude hat Nocta-Kopfzeile mit allen Knöpfen und runde Ecken; sein eigenes Kreuz in der
+App-Leiste bleibt zusätzlich sichtbar (zeichnet die App selbst).

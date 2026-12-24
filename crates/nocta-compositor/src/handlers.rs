@@ -561,7 +561,13 @@ impl XdgDecorationHandler for Nocta {
         // Wünscht eine App ausdrücklich „clientseitig“ (Electron ohne Systemrahmen zeichnet eigene
         // Knöpfe), bekommt sie keinen zweiten Nocta-Rahmen, sondern Schatten und runde Ecken
         // (D-094). Alle anderen bleiben bei Server-Side, damit Fenster einheitlich aussehen.
-        let csd = mode == DecorationMode::ClientSide;
+        // Apps mit unvollständigem eigenem Knopfsatz (Claude) bekommen trotzdem den Nocta-Rahmen
+        // (D-105): dann auch „serverseitig“ melden, damit sie keinen eigenen Rahmen zeichnen.
+        let app_id = smithay::wayland::compositor::with_states(toplevel.wl_surface(), |s| {
+            s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
+        })
+        .unwrap_or_default();
+        let csd = mode == DecorationMode::ClientSide && !decorations::incomplete_own_controls(&app_id);
         if let Some(w) = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)) {
             WindowData::get(w).csd.set(csd);
             self.needs_redraw = true;
