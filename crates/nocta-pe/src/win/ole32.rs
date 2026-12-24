@@ -19,7 +19,7 @@ thread_local! {
     static INIT: Cell<u32> = const { Cell::new(0) };
 }
 
-fn init() -> i32 {
+pub(super) fn init() -> i32 {
     INIT.with(|c| {
         c.set(c.get() + 1);
         if c.get() == 1 {
@@ -29,7 +29,7 @@ fn init() -> i32 {
         }
     })
 }
-fn uninit() {
+pub(super) fn uninit() {
     INIT.with(|c| c.set(c.get().saturating_sub(1)));
 }
 
@@ -384,12 +384,57 @@ unsafe extern "win64" fn CoLockObjectExternal(unk: usize, lock: Bool32, _last_un
 }
 type Bool32 = i32;
 
+unsafe extern "win64" fn CoCreateGuid(out: *mut u8) -> i32 {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    super::rpcrt4::UuidCreate(out)
+}
+/// Hält COM für den Prozess am Leben; das Kennzeichen braucht nur CoDecrementMTAUsage
+unsafe extern "win64" fn CoIncrementMTAUsage(cookie: *mut u8) -> i32 {
+    if cookie.is_null() {
+        return E_INVALIDARG;
+    }
+    crate::wow::put_ptr(cookie, 1);
+    S_OK
+}
+extern "win64" fn CoDecrementMTAUsage(_cookie: usize) -> i32 {
+    S_OK
+}
+/// Wert freigeben und auf VT_EMPTY setzen
+unsafe extern "win64" fn PropVariantClear(v: *mut u8) -> i32 {
+    if v.is_null() {
+        return S_OK;
+    }
+    let ps = crate::wow::ptr_size();
+    match (v as *const u16).read_unaligned() {
+        // VT_LPSTR, VT_LPWSTR, VT_CLSID: Speicher von CoTaskMemAlloc
+        30 | 31 | 72 => CoTaskMemFree(crate::wow::get_ptr(v.add(8)) as *mut u8),
+        // VT_BLOB { Größe, Zeiger }
+        65 => CoTaskMemFree(crate::wow::get_ptr(v.add(8 + ps)) as *mut u8),
+        // Übrige Typen teilt PROPVARIANT mit VARIANT; Vektoren und Ströme gibt es hier nicht
+        0..=28 => {
+            super::oleaut32::VariantClear(v);
+        }
+        t => {
+            eprintln!("nocta-pe: PropVariantClear: Typ {t} wird nicht freigegeben");
+            return 0x8003_0057u32 as i32; // STG_E_INVALIDPARAMETER
+        }
+    }
+    std::ptr::write_bytes(v, 0, 8 + 2 * ps);
+    S_OK
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         CoRegisterMessageFilter,
+        CoCreateGuid,
+        CoIncrementMTAUsage,
+        CoDecrementMTAUsage,
+        PropVariantClear,
         CoLockObjectExternal,
         CoInitialize,
         CoInitializeEx,

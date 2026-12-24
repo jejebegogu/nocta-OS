@@ -1090,6 +1090,13 @@ unsafe extern "win64" fn LocaleNameToLCID(name: *const u16, _flags: u32) -> u32 
         0
     })
 }
+/// Sprachname zu einer Kennung, z. B. 0x407 → „de-DE“
+pub(super) fn locale_of(lcid: u32) -> Option<String> {
+    let mut buf = [0u16; 85];
+    // SAFETY: Puffer und angegebene Länge stimmen überein
+    let n = unsafe { GetLocaleInfoW(lcid, 0x5C, buf.as_mut_ptr(), 85) };
+    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+}
 unsafe extern "win64" fn LCIDToLocaleName(lcid: u32, buf: *mut u16, cap: i32, _flags: u32) -> i32 {
     GetLocaleInfoW(lcid, 0x5C, buf, cap)
 }

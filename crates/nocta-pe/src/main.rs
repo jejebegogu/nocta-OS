@@ -28,6 +28,7 @@ fn main() -> ExitCode {
         nocta_pe::msi::apply_environment();
     }
     nocta_pe::builtin::install();
+    nocta_pe::win::sysinfo::link_user_folders();
     let mut report = false;
     let mut force_relocate = false;
     let mut open = false;

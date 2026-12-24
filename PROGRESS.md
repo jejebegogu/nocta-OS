@@ -84,6 +84,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   (D-064), `nocta-winget uninstall` und `list`. Nachweis: `crates/nocta-pe/tests/msi.rs` (5 Tests,
   64 und 32 Bit) mit eigenen Paketen samt Abbruch und Rückweg; von Hand Node 22 (MSI), Notepad++
   (NSIS) und WinMerge (Inno Setup) über nocta-winget installiert und entfernt.
+- PhotoCraft aus dem ArtCraft Launcher läuft als Windows-Programm: neues Bild, Tippen, Malen und Speichern.
+  Dafür neu: Zertifikatsketten (D-066), DirectWrite-Schriften, Bildschirme und Tastaturbelegung aus der
+  Sitzung, bestellte Bilder (RDW_INTERNALPAINT), Benutzerordner (D-067). Dialoge ohne verstellbaren Rand
+  behalten ihre Größe. Nachweis: Tests `certificate_chains`, `display_keyboard_and_internal_paint`,
+  `directwrite_fonts` in 64 und 32 Bit; PhotoCraft von Hand headless mit Software-Vulkan. Offen: echte
+  Grafikkarte, Direct3D (KI-PE-053), der Launcher selbst.
 
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel

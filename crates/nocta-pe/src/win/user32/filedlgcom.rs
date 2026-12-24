@@ -601,8 +601,10 @@ fn notify(base: usize, i: usize, item: Option<&str>) -> Vec<i32> {
         .collect()
 }
 
+/// Ohne Vorgabe des Programms beginnt der Dialog wie unter Windows bei den Dokumenten
 fn start_dir(d: &Dlg) -> String {
-    d.folder.clone().or_else(|| d.default_folder.clone()).unwrap_or_else(super::super::paths::current_dir_windows)
+    let documents = || super::super::shell32::csidl_path(0x05).unwrap_or_else(super::super::paths::current_dir_windows);
+    d.folder.clone().or_else(|| d.default_folder.clone()).unwrap_or_else(documents)
 }
 
 unsafe extern "win64" fn fd_qi(this: usize, iid: usize, out: usize) -> i32 {

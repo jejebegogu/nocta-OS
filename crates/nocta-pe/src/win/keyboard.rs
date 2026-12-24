@@ -3,15 +3,15 @@
 //! Quelle: Microsoft-Dokumentation zu GetKeyboardLayout, LoadKeyboardLayoutW, MapVirtualKeyW,
 //! GetKeyNameTextW, GetKeyboardState und den Scancodes (Satz 1). Die Linux-evdev-Codes, die
 //! nocta-pe aus dem Compositor bekommt, entsprechen für die Haupttastatur den Satz-1-Codes.
-//! Das Layout ist das der Sitzung (Sprache aus LANG); die Zuordnung Taste → virtueller Code folgt
-//! der US-Anordnung (KI-PE-015).
+//! Die Belegung ist die der Sitzung (`keymap.rs`), die Kennung nennt die Sprache aus LANG.
 
 #![allow(non_snake_case)]
 
 use super::kernel32::{Bool, TRUE};
+use super::keymap;
 use crate::{teb, wow};
 
-/// (virtueller Code, Scancode, Name)
+/// (virtueller Code auf einer US-Tastatur, Scancode, Name)
 const KEYS: &[(u8, u16, &str)] = &[
     (0x1B, 1, "Esc"),
     (0x31, 2, "1"),
@@ -161,38 +161,11 @@ extern "win64" fn ActivateKeyboardLayout(h: usize, _flags: u32) -> usize {
     }
 }
 
-fn vk_to_scan(vk: u32) -> u32 {
-    let vk = match vk {
-        0xA0 => 0x10,
-        0xA2 | 0xA3 => 0x11,
-        0xA4 | 0xA5 => 0x12,
-        v => v,
-    };
-    KEYS.iter().chain(EXTENDED).find(|k| k.0 as u32 == vk).map_or(0, |k| k.1 as u32)
-}
-
 extern "win64" fn MapVirtualKeyW(code: u32, kind: u32) -> u32 {
     match kind {
-        0 | 4 => vk_to_scan(code),                                                          // MAPVK_VK_TO_VSC(_EX)
-        1 | 3 => KEYS.iter().find(|k| k.1 as u32 == code & 0xFF).map_or(0, |k| k.0 as u32), // VSC_TO_VK(_EX)
-        2 => match code {
-            0x41..=0x5A | 0x30..=0x39 | 0x20 => code,
-            0x08 | 0x09 | 0x0D | 0x1B => code,
-            0xBD => '-' as u32,
-            0xBB => '=' as u32,
-            0xBC => ',' as u32,
-            0xBE => '.' as u32,
-            0xBF => '/' as u32,
-            0xBA => ';' as u32,
-            0xDE => '\'' as u32,
-            0xC0 => '`' as u32,
-            0xDB => '[' as u32,
-            0xDD => ']' as u32,
-            0xDC | 0xE2 => '\\' as u32,
-            0x6A..=0x6F => b"*+,-./"[(code - 0x6A) as usize] as u32,
-            0x60..=0x69 => '0' as u32 + code - 0x60,
-            _ => 0,
-        },
+        0 | 4 => keymap::vk_to_scan(code, kind == 4), // MAPVK_VK_TO_VSC(_EX)
+        1 | 3 => keymap::scan_to_vk(code, kind == 3), // MAPVK_VSC_TO_VK(_EX)
+        2 => keymap::vk_to_char(code),                // MAPVK_VK_TO_CHAR
         _ => 0,
     }
 }
@@ -201,6 +174,68 @@ extern "win64" fn MapVirtualKeyA(code: u32, kind: u32) -> u32 {
 }
 extern "win64" fn MapVirtualKeyExW(code: u32, kind: u32, _hkl: usize) -> u32 {
     MapVirtualKeyW(code, kind)
+}
+extern "win64" fn MapVirtualKeyExA(code: u32, kind: u32, _hkl: usize) -> u32 {
+    MapVirtualKeyW(code, kind)
+}
+
+/// Zeichen einer Taste beim Tastaturzustand `state` (256 Byte, Bit 7 gedrückt, Bit 0 eingerastet).
+/// Rückgabe: Zahl der Zeichen, -1 für eine Tottaste (ihr Zeichen steht im Puffer), 0 für keins.
+/// Eine Tottaste wirkt hier nicht auf den nächsten Aufruf; fertig zusammengesetzte Zeichen kommen
+/// über WM_CHAR (KI-PE-015).
+unsafe extern "win64" fn ToUnicodeEx(vk: u32, scan: u32, state: *const u8, buf: *mut u16, len: i32, _flags: u32, _hkl: usize) -> i32 {
+    // Bit 15 im Scancode: Taste losgelassen, liefert nie ein Zeichen
+    if buf.is_null() || len <= 0 || scan & 0x8000 != 0 {
+        return 0;
+    }
+    let key = |vk: usize| if state.is_null() { 0 } else { *state.add(vk) };
+    let down = |vks: [usize; 3]| vks.iter().any(|&v| key(v) & 0x80 != 0);
+    let (ctrl, alt) = (down([0x11, 0xA2, 0xA3]), down([0x12, 0xA4, 0xA5]));
+    let mut mods = 0;
+    if down([0x10, 0xA0, 0xA1]) {
+        mods |= keymap::SHIFT;
+    }
+    if key(0x14) & 1 != 0 {
+        mods |= keymap::CAPS;
+    }
+    if ctrl && alt {
+        mods |= keymap::ALTGR; // Windows meldet AltGr als Strg+Alt
+    }
+    let (c, n) = match keymap::translate(vk, scan, mods, ctrl && !alt) {
+        keymap::Out::None => return 0,
+        keymap::Out::Char(c) => (c, 0),
+        keymap::Out::Dead(c) => (c, -1),
+    };
+    let mut units = [0u16; 2];
+    let units = c.encode_utf16(&mut units);
+    if units.len() > len as usize {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(units.as_ptr(), buf, units.len());
+    if len as usize > units.len() {
+        *buf.add(units.len()) = 0;
+    }
+    if n < 0 {
+        n
+    } else {
+        units.len() as i32
+    }
+}
+unsafe extern "win64" fn ToUnicode(vk: u32, scan: u32, state: *const u8, buf: *mut u16, len: i32, flags: u32) -> i32 {
+    ToUnicodeEx(vk, scan, state, buf, len, flags, 0)
+}
+/// VkKeyScan: Taste im unteren, Umschalttasten (1 Umschalt, 2 Strg, 4 Alt) im oberen Byte
+extern "win64" fn VkKeyScanExW(c: u16, _hkl: usize) -> i16 {
+    keymap::find(char::from_u32(c as u32).unwrap_or('\0'))
+}
+extern "win64" fn VkKeyScanW(c: u16) -> i16 {
+    VkKeyScanExW(c, 0)
+}
+extern "win64" fn VkKeyScanExA(c: u8, _hkl: usize) -> i16 {
+    keymap::find(char::from_u32(super::kernel32::cp1252_char(c) as u32).unwrap_or('\0'))
+}
+extern "win64" fn VkKeyScanA(c: u8) -> i16 {
+    VkKeyScanExA(c, 0)
 }
 
 fn key_name(lparam: i32) -> Option<&'static str> {
@@ -303,6 +338,13 @@ pub fn exports() -> super::ExportTable {
         MapVirtualKeyW,
         MapVirtualKeyA,
         MapVirtualKeyExW,
+        MapVirtualKeyExA,
+        ToUnicodeEx,
+        ToUnicode,
+        VkKeyScanExW,
+        VkKeyScanExA,
+        VkKeyScanW,
+        VkKeyScanA,
         GetKeyNameTextW,
         GetKeyNameTextA,
         GetKeyboardState,

@@ -244,6 +244,10 @@ mod tests {
         for e in extra {
             v.extend_from_slice(&e.to_le_bytes());
         }
+        if bpp <= 8 {
+            // biClrUsed 0 heißt: volle Farbtabelle. Sie muss auch dastehen, sonst liest `parse` dahinter
+            v.resize(v.len().max(40 + (4 << bpp)), 0);
+        }
         v
     }
 

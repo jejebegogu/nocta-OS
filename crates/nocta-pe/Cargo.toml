@@ -8,9 +8,16 @@ license.workspace = true
 [dependencies]
 libc = "0.2"
 smithay-client-toolkit = { version = "0.19", default-features = false, features = ["xkbcommon"] }
+# Tastaturbelegung der Sitzung für ToUnicodeEx und MapVirtualKey (dieselbe Fassung wie im Toolkit)
+xkbcommon = { version = "0.7", default-features = false }
+# Zertifikatsketten für crypt32.dll prüfen (D-066)
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = "1"
 # Vulkan braucht wl_display/wl_surface der C-Bibliothek (D-065); sie wird erst zur Laufzeit geladen
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 fontdue = "0.9"
+# DirectWrite: Namen, Maße und Zeichen der Schriftdateien (steckt schon in fontdue)
+ttf-parser = "0.25"
 serde_json = "1"
 png = "0.17"
 dlmalloc = "0.2"

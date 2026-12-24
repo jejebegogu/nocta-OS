@@ -40,6 +40,51 @@ pub fn ensure_dir(win: &str) {
     }
 }
 
+/// Ordner des Windows-Profils und ihr Name in `user-dirs.dirs`. Der Desktop fehlt mit Absicht:
+/// Installer legen dort Verknüpfungen ab, um die sich `shelllink` kümmert.
+const USER_FOLDERS: [(&str, &str); 5] = [
+    ("Documents", "XDG_DOCUMENTS_DIR"),
+    ("Pictures", "XDG_PICTURES_DIR"),
+    ("Music", "XDG_MUSIC_DIR"),
+    ("Videos", "XDG_VIDEOS_DIR"),
+    ("Downloads", "XDG_DOWNLOAD_DIR"),
+];
+
+/// Ordner aus `~/.config/user-dirs.dirs` (freedesktop.org, xdg-user-dirs): `NAME="$HOME/…"` oder
+/// `NAME="/…"`. Zeigt ein Eintrag auf das Home-Verzeichnis selbst, gilt er als abgeschaltet.
+fn parse_user_dir(text: &str, name: &str, home: &Path) -> Option<PathBuf> {
+    let line = text.lines().rev().find_map(|l| l.trim().strip_prefix(name)?.trim_start().strip_prefix('='))?;
+    let v = line.trim().trim_matches('"');
+    let p = match v.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(v),
+    };
+    (p.is_absolute() && p != home && p.parent().is_some()).then_some(p)
+}
+
+/// Dokumente, Bilder, Musik, Videos und Downloads des Windows-Profils sind die Ordner des
+/// Benutzers: Was ein Windows-Programm dort speichert, soll im Dateimanager zu finden sein.
+/// Ein Ordner, in dem schon etwas liegt, bleibt wie er ist.
+pub fn link_user_folders() {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let Ok(text) = std::fs::read_to_string(config.join("user-dirs.dirs")) else { return };
+    let Ok(profile) = paths::to_unix(&profile_dir()) else { return };
+    for (win, xdg) in USER_FOLDERS {
+        let link = profile.join(win);
+        if link.is_symlink() {
+            continue;
+        }
+        let Some(target) = parse_user_dir(&text, xdg, &home).filter(|t| t.is_dir()) else { continue };
+        // remove_dir entfernt nur leere Ordner
+        if link.exists() && std::fs::remove_dir(&link).is_err() {
+            continue;
+        }
+        let _ = std::fs::create_dir_all(&profile);
+        let _ = std::os::unix::fs::symlink(&target, &link);
+    }
+}
+
 fn host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: gethostname schreibt höchstens buf.len() Bytes in den eigenen Puffer.
@@ -101,6 +146,21 @@ extern "win64" fn SetErrorMode(mode: u32) -> u32 {
 }
 extern "win64" fn GetErrorMode() -> u32 {
     ERROR_MODE.load(Ordering::Relaxed)
+}
+
+thread_local! {
+    static THREAD_ERROR_MODE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+/// Wie SetErrorMode, nur für den laufenden Thread; `old` darf NULL sein
+unsafe extern "win64" fn SetThreadErrorMode(mode: u32, old: *mut u32) -> Bool {
+    let was = THREAD_ERROR_MODE.replace(mode);
+    if !old.is_null() {
+        old.write_unaligned(was);
+    }
+    TRUE
+}
+extern "win64" fn GetThreadErrorMode() -> u32 {
+    THREAD_ERROR_MODE.get()
 }
 
 /// Gemeldete Version: Windows 10 22H2 (passt zur Registry, D-028).
@@ -1544,6 +1604,8 @@ pub fn exports() -> super::ExportTable {
     t![
         SetErrorMode,
         GetErrorMode,
+        SetThreadErrorMode,
+        GetThreadErrorMode,
         GetVersionExA,
         GetVersionExW,
         GetVersion,
@@ -1640,6 +1702,17 @@ unsafe extern "win64" fn GetSystemWindowsDirectoryW(buf: *mut u16, size: u32) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn user_dirs_file() {
+        let home = std::path::Path::new("/home/x");
+        let t = "# Kommentar\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\nXDG_MUSIC_DIR=\"/daten/Musik\"\nXDG_VIDEOS_DIR=\"$HOME/\"\n";
+        let dir = |n| super::parse_user_dir(t, n, home);
+        assert_eq!(dir("XDG_DOCUMENTS_DIR"), Some("/home/x/Dokumente".into()));
+        assert_eq!(dir("XDG_MUSIC_DIR"), Some("/daten/Musik".into()));
+        assert_eq!(dir("XDG_VIDEOS_DIR"), None);
+        assert_eq!(dir("XDG_PICTURES_DIR"), None);
+    }
+
     use super::*;
 
     #[test]
