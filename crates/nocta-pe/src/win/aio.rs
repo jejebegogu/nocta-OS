@@ -95,7 +95,9 @@ pub(crate) fn status_of(win32: u32) -> u32 {
 pub(crate) fn win32_of(status: u32) -> u32 {
     match STATUS.iter().find(|p| p.0 == status) {
         Some(p) => p.1,
-        None if status & 0xFFFF_0000 == 0xC007_0000 => status & 0xFFFF,
+        // Einrichtung NTWIN32 mit jedem Schweregrad: libuv (Node, Electron) bildet solche Werte
+        // selbst als Warnung (0x8007xxxx), das Makro NTSTATUS_FROM_WIN32 als Fehler (0xC007xxxx)
+        None if status & 0x3FFF_0000 == 0x0007_0000 => status & 0xFFFF,
         // ERROR_MR_MID_NOT_FOUND: so meldet Windows Werte ohne Entsprechung
         None => 317,
     }
@@ -1846,6 +1848,8 @@ mod tests {
             assert_eq!(win32_of(status_of(c)), c);
         }
         assert_eq!(status_of(ERROR_OPERATION_ABORTED), 0xC000_0120);
+        // so legt libuv (Node, Electron) einen Win32-Fehler im OVERLAPPED ab
+        assert_eq!(win32_of(0x8007_006D), ERROR_BROKEN_PIPE);
         assert_eq!(win32_to_wsa(wsa_to_win32(10061)), 10061);
         assert_eq!(win32_to_wsa(10040), 10040);
     }

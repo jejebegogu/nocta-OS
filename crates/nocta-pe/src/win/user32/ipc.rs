@@ -429,9 +429,8 @@ fn answer(req: &[u8]) -> Option<Vec<u8>> {
             let class = r.opt()?;
             let title = r.opt()?;
             let h = ui(|u| {
-                let mut tops: Vec<usize> = u.wnds.iter().filter(|(_, w)| w.parent == 0).map(|(h, _)| *h).collect();
-                tops.sort_unstable_by(|a, b| b.cmp(a));
-                tops.into_iter().find(|h| {
+                // auch Fenster mit Besitzer und reine Nachrichtenfenster (HWND_MESSAGE)
+                wndmisc::siblings(u, None).into_iter().find(|h| {
                     let w = &u.wnds[h];
                     let class_ok = class.as_ref().is_none_or(|c| u.classes.iter().any(|k| k.atom == w.class_atom && k.name == *c));
                     class_ok && title.as_ref().is_none_or(|t| *t == w.title)

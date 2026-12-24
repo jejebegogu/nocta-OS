@@ -13,6 +13,7 @@ use crate::wow;
 const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
 const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 const FILE_GENERIC_READ: u32 = 0x12_0089;
 const FILE_GENERIC_WRITE: u32 = 0x12_0116;
 const CURRENT_PROCESS: usize = usize::MAX;
@@ -100,6 +101,20 @@ unsafe extern "win64" fn NtQueryObject(h: usize, class: u32, out: *mut u8, len: 
     0
 }
 
+/// Fremde Prozesse halten wir nicht an: Bliebe der Aufrufer danach stehen, käme das angehaltene
+/// Programm nie wieder zurück. Der Absturzmelder von Chromium (crashpad) ruft beide Funktionen ohne
+/// Prüfung auf ihr Vorhandensein; mit einem Fehler verzichtet er auf seinen Bericht.
+extern "win64" fn NtSuspendProcess(_process: usize) -> u32 {
+    STATUS_NOT_SUPPORTED
+}
+extern "win64" fn NtResumeProcess(_process: usize) -> u32 {
+    STATUS_NOT_SUPPORTED
+}
+
 pub fn exports() -> super::ExportTable {
-    vec![("NtQueryObject", NtQueryObject as *const () as usize)]
+    vec![
+        ("NtQueryObject", NtQueryObject as *const () as usize),
+        ("NtSuspendProcess", NtSuspendProcess as *const () as usize),
+        ("NtResumeProcess", NtResumeProcess as *const () as usize),
+    ]
 }
