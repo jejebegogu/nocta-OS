@@ -54,9 +54,43 @@ pub fn init_peb(image_base: usize) -> usize {
             *(pp as *mut u32) = 0x400;
             *((pp + 4) as *mut u32) = 0x400;
             *((pp + 8) as *mut u32) = 1;
+            // LoaderLock @0x110 → RTL_CRITICAL_SECTION in derselben Seite
+            *((peb + 0x110) as *mut usize) = peb + 0xE00;
+            init_loader_lock(peb + 0xE00);
         }
         peb
     })
+}
+
+/// PEB.LoaderLock als RTL_CRITICAL_SECTION. Chromiums Absturzmelder liest daraus, ob der Thread
+/// gerade in einer DllMain steckt. Die Sperre selbst nehmen nur wir; Programme lesen den Besitzer.
+static LOADER_LOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// # Safety
+/// `at` zeigt auf genullten, beschreibbaren Speicher von mindestens 40 Byte.
+pub unsafe fn init_loader_lock(at: usize) {
+    // LockCount steht hinter dem Zeiger DebugInfo; -1 heißt frei
+    ((at + crate::wow::ptr_size()) as *mut i32).write_unaligned(-1);
+    LOADER_LOCK.store(at, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Trägt den Besitzer der Ladesperre ein (0 = niemand) und liefert den vorigen
+pub fn set_loader_lock_owner(thread: usize) -> usize {
+    let at = LOADER_LOCK.load(std::sync::atomic::Ordering::SeqCst);
+    if at == 0 {
+        return 0;
+    }
+    // OwningThread steht hinter DebugInfo, LockCount und RecursionCount
+    let ps = crate::wow::ptr_size();
+    let field = (at + ps + 8) as *mut u8;
+    // SAFETY: eigene RTL_CRITICAL_SECTION in der Seite des PEB, Feld in Zeigergröße
+    unsafe {
+        let old = crate::wow::get_ptr(field);
+        crate::wow::put_ptr(field, thread);
+        ((at + ps) as *mut i32).write_unaligned(if thread == 0 { -1 } else { -2 });
+        ((at + ps + 4) as *mut i32).write_unaligned((thread != 0) as i32);
+        old
+    }
 }
 
 /// Liefert den TEB des aktuellen Threads (0, falls keiner gesetzt ist).

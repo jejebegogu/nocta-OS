@@ -2321,6 +2321,8 @@ zeiten 1, gerechnet 1, Ende nach Anfang 1
 art 0 Event
 hstring Nocta 5, weg 0
 protokolle -1 10055 4
+beschreibung 0 0, gueltig 1, laenge 1 1, besitzer 1, liste 1 1
+ladesperre 1, besitzer 0
 ";
     let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
     assert_eq!((out.status.code(), text.as_str()), (Some(0), want), "{}", String::from_utf8_lossy(&out.stderr));
@@ -2365,6 +2367,72 @@ fn overlay_window_and_foreign_drawing() {
     for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
         ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
     }
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
+/// Eigene Titelleiste (WM_NCHITTEST): ziehen, maximieren, zurück, minimieren und zurückholen
+#[test]
+fn own_title_bar() {
+    let Some(exe) = build("rahmen", "rahmen", &["-lgdi32"]) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "Punkt daneben 0");
+    wait_line(&rx, &mut seen, "bereit");
+    let title = "Nocta Rahmen Test";
+    let place = |c: &Compositor| {
+        let w = find_window(c, title);
+        let n = |k: &str| w[k].as_u64().unwrap() as u32;
+        (n("x"), n("y"), n("width"), n("height"))
+    };
+    let (x, y, w, h) = place(&c);
+    wait_pixel(&c, x + 200, y + 150, [0, 0, 255], "Fenster");
+    // Durchsichtiges Kindfenster: der Klick landet beim Elternfenster, in dessen Koordinaten
+    motion(&c, x + 60, y + 110);
+    wait_line(&rx, &mut seen, "ueber dem Inhalt");
+    click(&c, x + 60, y + 110);
+    wait_line(&rx, &mut seen, "Klick bei 60,110");
+    motion(&c, x + 50, y + 10);
+    wait_line(&rx, &mut seen, "Inhalt verlassen");
+    wait_line(&rx, &mut seen, "ueber dem Titel 2");
+    // Am Titel ziehen
+    let button = |c: &Compositor, x: u32, y: u32, how: &str| ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": how}));
+    button(&c, x + 50, y + 10, "press");
+    let until = |what: &str, ok: &dyn Fn((u32, u32, u32, u32)) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !ok(place(&c)) {
+            assert!(std::time::Instant::now() < end, "{what}: {:?}", place(&c));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    // Bis der Compositor die Bitte des Programms bekommen hat, bewegt sich noch nichts
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    motion(&c, x + 70, y + 30);
+    motion(&c, x + 90, y + 50);
+    button(&c, x + 90, y + 50, "release");
+    until("gezogen", &|p| p == (x + 40, y + 40, w, h));
+    let (x, y) = (x + 40, y + 40);
+    motion(&c, x + 145, y + 10);
+    click(&c, x + 145, y + 10);
+    wait_line(&rx, &mut seen, "neue Lage passt 1");
+    wait_line(&rx, &mut seen, "Groesse Art 2, zoom 1, klein 0, zeigen 3, normal 300");
+    until("maximiert", &|p| p.2 > w && p.3 > h);
+    let (mx, my, ..) = place(&c);
+    motion(&c, mx + 145, my + 10);
+    click(&c, mx + 145, my + 10);
+    wait_line(&rx, &mut seen, "Groesse Art 0, zoom 0, klein 0, zeigen 1, normal 300");
+    until("wieder normal", &|p| p == (x, y, w, h));
+    motion(&c, x + 115, y + 10);
+    click(&c, x + 115, y + 10);
+    wait_line(&rx, &mut seen, "Groesse Art 1, zoom 0, klein 1, zeigen 2");
+    seen.clear();
+    wait_line(&rx, &mut seen, "zurueckholen 1");
+    wait_line(&rx, &mut seen, "Groesse Art 0, zoom 0, klein 0, zeigen 1, normal 300");
+    let (x, y, nw, nh) = place(&c);
+    assert_eq!((nw, nh), (w, h));
+    wait_pixel(&c, x + 200, y + 150, [0, 0, 255], "wieder da");
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 16}));
     wait_line(&rx, &mut seen, "ende");
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
 }

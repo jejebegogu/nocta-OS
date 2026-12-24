@@ -60,6 +60,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **7-Zip 26.06 x64, 7zG** (Oberfläche) | Im headless-Compositor: „Add to Archive“ (`7zG a -ad`) zeigt alle Felder samt Speicherbedarf, Eingabetaste erzeugt ein gültiges Archiv (`7z t`: Everything is Ok); `7zG a`/`7zG x` mit Fortschrittsfenster, Ergebnis byte-gleich | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/dienste.c` | DPAPI (Rundlauf, falsches Salz, veränderte Daten), 300 Runden MsgWaitForMultipleObjects ohne Wartezeit, vererbte Pipe und verdoppelte Dateiabbildung im Kindprozess, Zeiten eines beendeten Kindes, NtQueryObject, HSTRING, WSAEnumProtocolsW | ✅ (64 und 32 Bit) | `services_for_browsers` | 2026-12-24 |
 | `tests/pe/aufklapp.c` | Selbst gezeichnetes Aufklappfenster (UpdateLayeredWindow mit Deckkraft je Pixel, Lage, Mauseinfang, Verschieben, Schließen); zweiter Prozess malt in das Fenster, auch mit verschobenen Weltkoordinaten | ✅ (64 und 32 Bit) | `overlay_window_and_foreign_drawing` | 2026-12-24 |
+| `tests/pe/rahmen.c` | Eigene Titelleiste (WM_NCHITTEST): durchsichtiges Kindfenster, Ziehen, Maximieren und zurück, Minimieren, Zurückholen, WM_NCMOUSELEAVE, GetWindowPlacement | ✅ (64 und 32 Bit) | `own_title_bar` | 2026-12-24 |
+| Claude für Windows 0.14.10 (Electron, von Anthropic) | Start, Fenster, Menü, Maximieren, Minimieren, Ziehen an der eigenen Titelleiste; mit `--no-sandbox`. Die Seite selbst und das Anmelden sind ungeprüft: claude.ai war aus der Testumgebung nicht erreichbar | 🟡 | von Hand im Compositor | 2026-12-24 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -846,7 +848,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 
 - **Für Browser und Electron (2026-12-24, D-069, D-070), 64 und 32 Bit:**
   - **advapi32:** BuildExplicitAccessWithNameW, BuildTrusteeWithSidW, GetAce, GetNamedSecurityInfoW,
-    GetSecurityInfo, MapGenericMask, SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo.
+    BuildSecurityDescriptorW, GetSecurityInfo, MapGenericMask, SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo.
   - **combase, ole32:** RoActivateInstance, WindowsCreateString, WindowsCreateStringReference,
     WindowsDeleteString, WindowsDuplicateString, WindowsGetStringLen, WindowsGetStringRawBuffer,
     WindowsIsStringEmpty.

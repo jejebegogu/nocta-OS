@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Claude für Windows startet, eigene Titelleisten gehen (Windows-Thread, D-071)
+- Das echte Claude 0.14.10 öffnet sein Fenster samt Menü. Dafür nötig: BuildSecurityDescriptorW und die
+  Ladesperre im PEB (beides braucht Chromiums Absturzmelder). Anmelden ist ungeprüft.
+- WM_NCHITTEST und WM_NC-Mausnachrichten, Maximieren, Minimieren und Zurückholen durch das Programm. Electron-Inhalte
+  ordnen sich jetzt neu an, wenn Nocta die Fenstergröße ändert.
+- Fehlt eine nachgeladene Funktion (/DELAYLOAD), steht ihr Name auf stderr.
+- Nachweis: `own_title_bar`, `services_for_browsers` (64 und 32 Bit), Claude von Hand.
 ### 2026-12-24 · Körnung regelbar (Design-Thread)
 - Einstellungen → Anzeige → Glas → Körnung (0–100 %, Vorgabe unverändert 100 % = window.grain 6).
   `nocta-ctl set grain N`, Datei ~/.config/nocta/look (nocta-design::look). Der Compositor

@@ -19,6 +19,7 @@ mod dialogs;
 mod filedlg;
 mod filedlgcom;
 mod folderdlg;
+mod frame;
 pub use filedlg::comdlg32_exports;
 pub use filedlgcom::create as file_dialog_create;
 pub use filedlgcom::shell32_exports as shellitem_exports;
@@ -218,6 +219,10 @@ pub struct Wnd {
     drawn: bool,
     /// Durchsichtigkeit (WS_EX_LAYERED)
     layer: popups::Layer,
+    /// Clientgröße vor dem Maximieren
+    normal: Option<(i32, i32)>,
+    /// Ein eigener Wunsch (Maximieren, Zurückholen) wartet auf das configure
+    state_due: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -294,7 +299,12 @@ struct Ui {
     /// Thread-übergreifend gesendete Nachrichten, je Zielthread (SendMessage wartet auf Antwort)
     sent: HashMap<u32, VecDeque<Sent>>,
     /// TrackMouseEvent(TME_LEAVE): je Thread das Fenster, das WM_MOUSELEAVE erwartet
-    track_leave: HashMap<u32, usize>,
+    /// (true: im Nicht-Client-Bereich, WM_NCMOUSELEAVE)
+    track_leave: HashMap<u32, (usize, bool)>,
+    /// Eigene Titelleisten: gedrückter Knopf, letzter Klick
+    frame: frame::Track,
+    /// Fenster, deren Größe der Compositor geändert hat (und ob auch ihren Zustand)
+    resized: Vec<(usize, bool)>,
     /// Flächen des Grafiktreibers, deren Fenster schon zu ist
     gpu_orphans: Vec<(usize, wl::GpuSurface)>,
 }
@@ -937,6 +947,8 @@ unsafe fn create_window(
                 bars: scroll::nc_bars(style),
                 drawn: false,
                 layer: Default::default(),
+                normal: None,
+                state_due: false,
             },
         );
         h
@@ -1060,6 +1072,12 @@ fn show(hwnd: usize, visible: bool) -> bool {
                 let wl = u.wl.as_mut().unwrap();
                 let win = popups::Shell::Window(wl.create_window(&title, &app_id(), MIN_SIZE));
                 let w = u.wnds.get_mut(&hwnd).unwrap();
+                if w.style & frame::WS_MAXIMIZE != 0 {
+                    if let Some(x) = win.window() {
+                        x.set_maximized();
+                    }
+                    w.state_due = true;
+                }
                 w.surface = wl::surface_id(win.surface());
                 w.toplevel = Some(win);
             }
@@ -1092,9 +1110,13 @@ fn show(hwnd: usize, visible: bool) -> bool {
         send(hwnd, WM_SHOWWINDOW, visible as usize, 0);
         if visible {
             ui(|u| {
-                if u.active == 0 {
+                // Kindfenster werden nie von selbst aktiv
+                if u.active == 0 && u.wnds.get(&hwnd).is_some_and(is_toplevel) {
                     u.active = hwnd;
-                    u.focus = hwnd;
+                    // Dialoge haben ihrem ersten Feld den Fokus oft schon gegeben
+                    if !is_descendant(u, u.focus, hwnd) {
+                        u.focus = hwnd;
+                    }
                 }
             });
         }
@@ -1220,6 +1242,29 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
         }
         WM_SYSCOMMAND if wp & 0xFFF0 == menus::SC_MOUSEMENU => {
             menus::track_bar(hwnd, lp as usize);
+            0
+        }
+        frame::WM_NCHITTEST => frame::hit_test(hwnd, lp),
+        frame::WM_NCLBUTTONDOWN | frame::WM_NCLBUTTONUP | frame::WM_NCLBUTTONDBLCLK => {
+            frame::nc_button(hwnd, msg, wp);
+            0
+        }
+        WM_SYSCOMMAND if matches!(wp & 0xFFF0, frame::SC_MOVE | frame::SC_SIZE) => {
+            frame::drag(hwnd, (wp & 0xFFF0 == frame::SC_SIZE).then_some(wp & 0xF));
+            0
+        }
+        WM_SYSCOMMAND if matches!(wp & 0xFFF0, frame::SC_MAXIMIZE | frame::SC_MINIMIZE | frame::SC_RESTORE) => {
+            // SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE; Kindfenster behandelt MDI selbst
+            if ui(|u| u.wnds.get(&hwnd).is_some_and(is_toplevel)) {
+                ShowWindow(
+                    hwnd,
+                    match wp & 0xFFF0 {
+                        frame::SC_MAXIMIZE => 3,
+                        frame::SC_MINIMIZE => 6,
+                        _ => 9,
+                    },
+                );
+            }
             0
         }
         WM_SYSCOMMAND if wp & 0xFFF0 == SC_CLOSE => {
@@ -1419,17 +1464,23 @@ fn translate_events(u: &mut Ui) {
     };
     for e in events {
         match e {
-            Event::Configure { surface, width, height } => {
+            Event::Configure { surface, width, height, maximized } => {
                 let h = hwnd_for_surface(u, surface);
                 let Some(w) = u.wnds.get_mut(&h) else { continue };
                 let first = !w.mapped;
                 w.mapped = true;
+                let state_changed = frame::configured(w, maximized);
                 let bar_h = if w.menu != 0 { menus::MENU_H } else { 0 };
                 // Fensterleisten liegen mit auf der Surface (rechts/unten)
                 let (vs, hs) = w.bars;
                 // 0 = Größe wählt das Programm (erste Konfiguration)
                 let height = if height == 0 { 0 } else { (height as i32 - bar_h - hs).max(1) as u32 };
                 let width = if width == 0 { 0 } else { (width as i32 - vs).max(1) as u32 };
+                // Zurück zur normalen Größe, die Nocta nicht (mehr) kennt
+                let (width, height) = match w.normal.filter(|_| state_changed && !maximized && (width == 0 || height == 0)) {
+                    Some((nw, nh)) => (nw as u32, nh as u32),
+                    None => (width, height),
+                };
                 if width > 0 && height > 0 && (width as i32 != w.cw || height as i32 != w.ch) {
                     let (nw, nh) = (width as i32, height as i32);
                     let mut nb = vec![0xFFFFFFu32; (nw * nh) as usize];
@@ -1443,10 +1494,13 @@ fn translate_events(u: &mut Ui) {
                     w.ch = nh;
                     w.invalid = Some((0, 0, nw, nh));
                     w.erase = true;
-                    enqueue(u, h, WM_SIZE, 0, mk_lparam(nw, nh));
-                } else if first {
+                    u.resized.push((h, state_changed));
+                } else if first || state_changed {
                     w.invalid = Some((0, 0, w.cw, w.ch));
                     w.erase = true;
+                    if state_changed {
+                        u.resized.push((h, true));
+                    }
                 }
             }
             Event::Close { surface } => {
@@ -1468,7 +1522,6 @@ fn translate_events(u: &mut Ui) {
                 if top != 0 && y >= 0.0 {
                     let (h, lx, ly) = if u.capture != 0 { captured(u) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
-                    wndmisc::pointer_over(u, Some(h));
                     enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
                 }
             }
@@ -1561,6 +1614,7 @@ fn translate_events(u: &mut Ui) {
             Event::KeyboardEnter { surface } => {
                 let h = hwnd_for_surface(u, surface);
                 if h != 0 {
+                    frame::brought_back(u, h);
                     u.active = h;
                     if u.focus == 0 || !is_descendant(u, u.focus, h) {
                         u.focus = h;
@@ -1945,6 +1999,14 @@ fn filter_ok(m: &Msg, hwnd: usize, min: u32, max: u32) -> bool {
 
 /// Eine Nachricht holen (ohne zu warten). `remove`: aus der Warteschlange nehmen.
 fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
+    let m = next_message(hwnd, min, max, remove);
+    // Beim Verarbeiten der neuen Größe schicken sich Programme selbst Nachrichten
+    if frame::tell_resized() && m.is_none() {
+        return next_message(hwnd, min, max, remove);
+    }
+    m
+}
+fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
     let me = tid();
     ui(|u| {
         if let Some(wl) = u.wl.as_mut() {
@@ -2126,6 +2188,7 @@ unsafe fn get_message(out: *mut MSG, hwnd: usize, min: u32, max: u32) -> i32 {
             if hooks::filter_input(&m, true) {
                 continue; // vom Tastatur-/Maus-Hook verworfen
             }
+            let m = frame::retarget(m, true);
             write_msg(out, &m);
             hooks::get_message(out, true);
             return if m.message == WM_QUIT { 0 } else { 1 };
@@ -2150,6 +2213,7 @@ unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max:
                 if hooks::filter_input(&m, remove) {
                     continue; // vom Tastatur-/Maus-Hook verworfen
                 }
+                let m = frame::retarget(m, remove);
                 write_msg(out, &m);
                 hooks::get_message(out, remove);
                 1
@@ -2445,8 +2509,7 @@ extern "win64" fn CallWindowProcA(f: usize, hwnd: usize, msg: u32, wp: usize, lp
 // ---- Fensterverwaltung -------------------------------------------------------------------------
 
 extern "win64" fn ShowWindow(hwnd: usize, cmd: i32) -> i32 {
-    // SW_HIDE = 0, sonst anzeigen (Minimieren/Maximieren regelt der Compositor)
-    show(hwnd, cmd != 0) as i32
+    frame::show_command(hwnd, cmd) as i32
 }
 extern "win64" fn UpdateWindow(hwnd: usize) -> i32 {
     let invalid = ui(|u| u.wnds.get(&hwnd).map(|w| w.invalid.is_some() && w.visible));
@@ -2709,7 +2772,8 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
 fn windowpos_changed(hwnd: usize, flags: u32) {
     let Some((cw, ch, x, y)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.cw, w.ch, w.x, w.y))) else { return };
     if flags & SWP_NOCLIENTSIZE == 0 {
-        send(hwnd, WM_SIZE, 0, mk_lparam(cw, ch));
+        let kind = ui(|u| u.wnds.get(&hwnd).map_or(0, frame::size_kind));
+        send(hwnd, WM_SIZE, kind, mk_lparam(cw, ch));
     }
     if flags & SWP_NOCLIENTMOVE == 0 {
         send(hwnd, WM_MOVE, 0, mk_lparam(x, y));

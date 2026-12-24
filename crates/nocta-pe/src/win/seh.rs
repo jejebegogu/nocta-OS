@@ -388,11 +388,33 @@ extern "win64" fn RtlUnwind(frame: usize, ip: usize, rec: *mut ExceptionRecord, 
 
 pub(crate) static VECTORED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new()); // (id, handler)
 
+/// Nachgeladene Importe (/DELAYLOAD) melden Fehlendes als Ausnahme mit DelayLoadInfo. Meist fängt sie
+/// niemand, und das Programm endet stumm; der Name gehört deshalb auf stderr.
+pub(super) fn report_delay_load(code: u32, info: usize) {
+    const MODULE_NOT_FOUND: u32 = 0xC06D_007E;
+    const PROC_NOT_FOUND: u32 = 0xC06D_007F;
+    if info == 0 || !matches!(code, MODULE_NOT_FOUND | PROC_NOT_FOUND) {
+        return;
+    }
+    let ps = crate::wow::ptr_size();
+    // SAFETY: Der Lader des Programms übergibt eine DelayLoadInfo: cb, pidd, ppfn, szDll,
+    // fImportByName, Name oder Ordinalzahl, je auf Zeigergröße ausgerichtet
+    let (dll, name) = unsafe {
+        let field = |i: usize| (info + i * ps) as *const u8;
+        let text = |p: *const u8| super::fs::str_a(crate::wow::get_ptr(p) as *const u8).unwrap_or_default();
+        let by_name = (field(4) as *const u32).read_unaligned() != 0;
+        (text(field(3)), if by_name { text(field(5)) } else { format!("#{}", (field(5) as *const u32).read_unaligned()) })
+    };
+    let what = if code == MODULE_NOT_FOUND { "DLL fehlt" } else { "Funktion fehlt" };
+    eprintln!("nocta-pe: Programm wollte {dll}!{name} nachladen, {what}. Bitte in COMPATIBILITY.md eintragen.");
+}
+
 extern "sysv64" fn raise_impl(ctx: *mut Context, code: u32, flags: u32, n: u32, args: *const u64) {
     // SAFETY: ctx zeigt auf den im Assembler-Rahmen erfassten Kontext.
     let ctx = unsafe { &mut *ctx };
     let params: Vec<u64> =
         if args.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(args, n.min(15) as usize).to_vec() } };
+    report_delay_load(code, params.first().map_or(0, |p| *p as usize));
     let mut rec = ExceptionRecord::new(code, flags & EXCEPTION_NONCONTINUABLE, ctx.rip(), &params);
     dispatch(&mut rec, ctx);
 }

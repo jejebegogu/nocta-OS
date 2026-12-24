@@ -209,6 +209,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse lassen sich seit 2026-12-24 vererben und zwischen Prozessen verdoppeln (D-069),
   Synchronisationsobjekte und Threads nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-063** · Fensterzustand (seit 2026-12-24): Minimiert der Nutzer über den Rahmen von Nocta, erfährt das
+  Programm nichts davon (Wayland meldet es nicht). Holt das Programm ein minimiertes Fenster selbst zurück,
+  bekommt es ein neues Nocta-Fenster und dadurch eine neue Lage. WM_ENTERSIZEMOVE, WM_SIZING und WM_MOVING fehlen,
+  Rechtsklick auf eine eigene Titelleiste öffnet kein Systemmenü.
 - **KI-PE-062** · Electron (seit 2026-12-24): Seiten werden in Software gezeichnet, weil Direct3D und OpenGL
   fehlen; der Grafikprozess gibt deshalb beim Start zweimal auf, bevor Chromium umschaltet. Die
   Chromium-Sandbox ist nicht geprüft (Tests mit `--no-sandbox`), ebenso Videos, Ton und Ziehen mit der Maus.
@@ -231,7 +235,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   IAudioMeterInformation fehlen (E_NOINTERFACE), DirectSound und XAudio2 auch. avrt vergibt keinen
   höheren Vorrang für Audio-Threads.
 - **KI-PE-055** · Doppelte Titelleiste (seit 2026-12-24): Programme mit eigener Titelleiste
-  (WM_NCCALCSIZE, z. B. PhotoCraft) zeigen ihre und zusätzlich die von Nocta.
+  (WM_NCCALCSIZE, z. B. PhotoCraft und Claude) zeigen ihre und zusätzlich die von Nocta. Beide
+  funktionieren (D-071).
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
   auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
   Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL.

@@ -870,6 +870,18 @@ wie bei unseren eigenen Menüs (verworfen: Klicks daneben kämen beim Programm n
 **Folgen:** Menüs sitzen richtig und sind durchsichtig. Ohne ein angezeigtes Fenster darunter bleibt es ein
 normales Fenster (Startbilder).
 
+## D-071 · 2026-12-24 · angenommen · Eigene Titelleisten bedient der Compositor
+**Kontext:** Programme mit eigener Titelleiste (Claude, PhotoCraft) sagen über WM_NCHITTEST, wo Titel, Kanten und
+Knöpfe liegen. Unter Windows zieht DefWindowProc das Fenster dann selbst.
+**Entscheidung:** WM_NCHITTEST geht bei jeder echten Mausnachricht an das Fenster, wenn das Programm sie abholt; daraus
+werden die WM_NC-Nachrichten. SC_MOVE, SC_SIZE, SC_MAXIMIZE und SC_MINIMIZE werden zu Anfragen an `xdg_toplevel`,
+Einrasten und Animationen kommen also von Nocta. Der Zustand (WS_MAXIMIZE) gilt sofort, wie ShowWindow es
+verspricht, und wird mit dem nächsten configure abgeglichen. Neue Größen vom Compositor kommen als gesendetes
+WM_WINDOWPOSCHANGED an, nicht mehr als eingereihtes WM_SIZE.
+**Alternativen:** Fenster selbst per Mausbewegung verschieben (nicht möglich: Wayland verrät und ändert keine Lage).
+**Folgen:** Auch Programme, die ihr Fenster über `SendMessage(WM_NCLBUTTONDOWN, HTCAPTION)` ziehen, gehen.
+Zurückholen aus dem Dock heraus durch das Programm braucht ein neues Fenster (KI-PE-063).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

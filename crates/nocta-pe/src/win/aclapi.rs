@@ -135,6 +135,71 @@ unsafe extern "win64" fn SetEntriesInAclW(n: u32, entries: *const u8, old: *cons
         None => ERROR_INVALID_PARAMETER,
     }
 }
+
+/// Selbstbezogene Beschreibung aus Besitzer, Gruppe und Zugriffslisten; Teile, die der Aufruf nicht
+/// nennt, kommen aus `old`. Das Programm gibt sie mit LocalFree frei.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn BuildSecurityDescriptorW(
+    owner: *const u8,
+    group: *const u8,
+    access: u32,
+    access_list: *const u8,
+    audit: u32,
+    audit_list: *const u8,
+    old: *mut u8,
+    size: *mut u32,
+    out: *mut u8,
+) -> u32 {
+    if out.is_null() || size.is_null() {
+        return ERROR_INVALID_PARAMETER;
+    }
+    // Überwacht wird nichts (kein Ereignisprotokoll für Zugriffe)
+    if audit != 0 && !audit_list.is_null() {
+        return ERROR_NOT_SUPPORTED;
+    }
+    let old_part = |slot: usize| if old.is_null() { 0 } else { security::descriptor_part(old, slot) };
+    let sid = |t: *const u8, slot: usize| match (t.is_null(), old_part(slot)) {
+        (false, _) => trustee_sid(t).map(Some),
+        (true, 0) => Ok(None),
+        (true, p) => Ok(Some(filesec::sid_vec(p as *const u8))),
+    };
+    let (owner, group) = match (sid(owner, 0), sid(group, 1)) {
+        (Ok(o), Ok(g)) => (o, g),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let old_acl = old_part(3);
+    let mut acl = None;
+    if access > 0 || old_acl != 0 {
+        let mut p = 0usize;
+        // `p` ist breit genug: put_ptr schreibt je nach Programm 4 oder 8 Byte
+        let e = SetEntriesInAclW(access, access_list, old_acl as *const u8, &mut p as *mut usize as *mut u8);
+        if e != 0 {
+            return e;
+        }
+        let len = (p as *const u16).add(1).read_unaligned() as usize;
+        acl = Some(std::slice::from_raw_parts(p as *const u8, len).to_vec());
+        heap::free(p as *mut u8);
+    }
+    let mut sd = vec![0u8; 20];
+    sd[0] = 1;
+    let control: u16 = 0x8000 | if acl.is_some() { 4 } else { 0 }; // SE_SELF_RELATIVE, SE_DACL_PRESENT
+    sd[2..4].copy_from_slice(&control.to_le_bytes());
+    for (at, part) in [(4, owner), (8, group), (16, acl)] {
+        if let Some(d) = part {
+            let off = sd.len() as u32;
+            sd[at..at + 4].copy_from_slice(&off.to_le_bytes());
+            sd.extend_from_slice(&d);
+        }
+    }
+    let p = heap::malloc(sd.len());
+    if p.is_null() {
+        return 14; // ERROR_OUTOFMEMORY
+    }
+    std::ptr::copy_nonoverlapping(sd.as_ptr(), p, sd.len());
+    size.write_unaligned(sd.len() as u32);
+    wow::put_ptr(out, p as usize);
+    0
+}
 unsafe extern "win64" fn BuildTrusteeWithSidW(t: *mut u8, sid: usize) {
     if t.is_null() {
         return;
@@ -313,6 +378,7 @@ pub fn exports() -> super::ExportTable {
     }
     t![
         SetEntriesInAclW,
+        BuildSecurityDescriptorW,
         BuildTrusteeWithSidW,
         BuildExplicitAccessWithNameW,
         GetAce,
