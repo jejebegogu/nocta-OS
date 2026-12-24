@@ -112,6 +112,9 @@ fwupd
 iio-sensor-proxy
 firefox-esr
 firefox-esr-l10n-de
+# E-Mail (Standard-App für mailto, wie bei Ubuntu, Mint und Fedora)
+thunderbird
+thunderbird-l10n-de
 # Bildschirmfreigabe und Screenshots (D-043): Portale, grim/slurp, Zwischenablage
 xdg-desktop-portal
 xdg-desktop-portal-wlr
