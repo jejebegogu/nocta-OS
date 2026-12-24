@@ -212,7 +212,7 @@ unsafe fn clear(v: *mut u8) -> HResult {
     S_OK
 }
 
-unsafe extern "win64" fn VariantClear(v: *mut u8) -> HResult {
+pub(super) unsafe extern "win64" fn VariantClear(v: *mut u8) -> HResult {
     if v.is_null() {
         return E_INVALIDARG;
     }

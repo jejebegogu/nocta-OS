@@ -112,6 +112,9 @@ const VK_F10: usize = 0x79;
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
+/// Kleinste Größe eines Wayland-Fensters
+const MIN_SIZE: (u32, u32) = (120, 80);
 const WS_THICKFRAME: u32 = 0x0004_0000;
 const WS_BORDER: u32 = 0x0080_0000;
 const WS_POPUP: u32 = 0x8000_0000;
@@ -180,6 +183,11 @@ pub struct Wnd {
     pub buf: Vec<u32>,
     /// Ungültiger Bereich (l, t, r, b) und ob der Hintergrund gelöscht werden muss
     pub invalid: Option<(i32, i32, i32, i32)>,
+    /// RedrawWindow(RDW_INTERNALPAINT): WM_PAINT schicken, auch wenn nichts ungültig ist
+    pub internal_paint: bool,
+    /// BeginPaint/ValidateRect kam seit dem letzten WM_PAINT. Was danach ungültig wurde, gehört
+    /// schon zum nächsten Bild und darf nicht verworfen werden.
+    pub painted: bool,
     pub erase: bool,
     pub background: usize,
     toplevel: Option<smithay_client_toolkit::shell::xdg::window::Window>,
@@ -869,6 +877,8 @@ unsafe fn create_window(
                 visible: false,
                 buf: vec![0xFFFFFF; (cw * ch) as usize],
                 invalid: None,
+                internal_paint: false,
+                painted: false,
                 erase: false,
                 background: cls.background,
                 toplevel: None,
@@ -986,7 +996,7 @@ fn show(hwnd: usize, visible: bool) -> bool {
                 return Some(was);
             }
             let wl = u.wl.as_mut().unwrap();
-            let win = wl.create_window(&title, &app_id(), (120, 80));
+            let win = wl.create_window(&title, &app_id(), MIN_SIZE);
             let sid = wl::surface_id(smithay_client_toolkit::shell::WaylandSurface::wl_surface(&win));
             let w = u.wnds.get_mut(&hwnd).unwrap();
             w.surface = sid;
@@ -1510,7 +1520,8 @@ fn translate_events(u: &mut Ui) {
                     (false, false) => WM_KEYUP,
                     (false, true) => WM_SYSKEYUP,
                 };
-                let lp = 1 | ((raw as isize & 0xFF) << 16) | if pressed { 0 } else { (1 << 30) | (1 << 31) };
+                let (scan, extended) = super::keymap::scancode(raw);
+                let lp = 1 | ((scan as isize) << 16) | ((extended as isize) << 24) | if pressed { 0 } else { (1 << 30) | (1 << 31) };
                 let lp = lp as u32 as i32 as isize;
                 enqueue(u, target, msg, vk, lp);
                 if let Some(t) = text.filter(|t| !t.is_empty() && pressed) {
@@ -1538,11 +1549,25 @@ fn is_descendant(u: &Ui, mut h: usize, top: usize) -> bool {
     false
 }
 
-/// Virtueller Tastencode aus X-Keysym (bzw. evdev-Code)
+/// Virtueller Tastencode aus X-Keysym bzw. evdev-Code. Bei Zeichen zählt die Taste nach der
+/// Belegung der Sitzung, bei Ziffernblock- und Sondertasten das Keysym (NumLock ist darin schon
+/// berücksichtigt).
 fn vk_from(keysym: u32, raw: u32) -> usize {
     match keysym {
         0x61..=0x7a => (keysym - 0x20) as usize,
         0x41..=0x5a | 0x30..=0x39 | 0x20 => keysym as usize,
+        0xffb0..=0xffb9 => (0x60 + keysym - 0xffb0) as usize, // Ziffernblock
+        0xffac | 0xffae => 0x6E,
+        0xffaa..=0xffaf => (0x60 + (keysym & 0xF)) as usize,
+        0xff95 => 0x24,
+        0xff96..=0xff99 => (0x25 + keysym - 0xff96) as usize,
+        0xff9a => 0x21,
+        0xff9b => 0x22,
+        0xff9c => 0x23,
+        0xff9d => 0x0C,
+        0xff9e => 0x2D,
+        0xff9f => 0x2E,
+        0xfe20 => 0x09, // Umschalt+Tab
         0xff08 => 0x08,
         0xff09 => 0x09,
         0xff0d | 0xff8d => 0x0D,
@@ -1561,12 +1586,7 @@ fn vk_from(keysym: u32, raw: u32) -> usize {
         0xffe3 | 0xffe4 => 0x11,
         0xffe9 | 0xffea => 0x12,
         0xffbe..=0xffc9 => (0x70 + keysym - 0xffbe) as usize,
-        _ => match raw {
-            // evdev-Ziffernreihe, falls das Layout andere Zeichen liefert
-            2..=10 => 0x31 + (raw - 2) as usize,
-            11 => 0x30,
-            _ => 0,
-        },
+        _ => super::keymap::vk_of(raw, true) as usize,
     }
 }
 
@@ -1714,6 +1734,12 @@ fn present(u: &mut Ui, top: usize) {
         (out, ch)
     };
     if let (Some(wl), Some(tl)) = (u.wl.as_mut(), w.toplevel.as_ref()) {
+        // Dialoge ohne verstellbaren Rand behalten ihre Größe. Rahmenlose Fenster (Spiele) nicht:
+        // sie sollen den ganzen Bildschirm füllen dürfen.
+        let fixed = w.style & WS_CAPTION == WS_CAPTION && w.style & (WS_THICKFRAME | WS_MAXIMIZEBOX) == 0;
+        let size = (cw as u32, ch as u32);
+        tl.set_min_size(Some(if fixed { size } else { MIN_SIZE }));
+        tl.set_max_size(fixed.then_some(size));
         if let Err(e) = wl.present(tl, &out, cw as u32, ch as u32) {
             eprintln!("nocta-pe: Anzeigen fehlgeschlagen: {e}");
         }
@@ -1848,10 +1874,14 @@ fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
             return Some(Msg { hwnd: 0, message: WM_QUIT, wparam: code as usize, lparam: 0, time: now_ms(), pt: u.pointer, mods: 0 });
         }
         // 3. WM_PAINT für ungültige Fenster dieses Threads
-        let paint = u.wnds.iter().filter(|(_, w)| w.tid == me && w.visible && w.invalid.is_some()).map(|(h, _)| *h).min();
+        let paint =
+            u.wnds.iter().filter(|(_, w)| w.tid == me && w.visible && (w.invalid.is_some() || w.internal_paint)).map(|(h, _)| *h).min();
         if let Some(h) = paint {
             let m = Msg { hwnd: h, message: WM_PAINT, wparam: 0, lparam: 0, time: now_ms(), pt: u.pointer, mods: 0 };
             if filter_ok(&m, hwnd, min, max) {
+                if remove {
+                    u.wnds.get_mut(&h).unwrap().internal_paint = false;
+                }
                 return Some(m);
             }
         }
@@ -2134,15 +2164,25 @@ unsafe fn dispatch(m: *const MSG) -> isize {
     if crate::wow::calltrace() {
         eprintln!("nocta-pe/msg {:#x} {:#06x} wp={:#x} lp={:#x}", m.hwnd, m.message, m.wparam, m.lparam);
     }
-    let r = hooks::dispatching(|| send(m.hwnd, m.message, m.wparam, m.lparam));
     if m.message == WM_PAINT {
-        // Hat die Prozedur nicht gezeichnet (kein BeginPaint), gilt das Fenster trotzdem als gültig
-        ui(|u| {
-            if let Some(w) = u.wnds.get_mut(&m.hwnd) {
-                w.invalid = None;
-            }
-        });
+        return hooks::dispatching(|| send_paint(m.hwnd, m.wparam, m.lparam));
     }
+    hooks::dispatching(|| send(m.hwnd, m.message, m.wparam, m.lparam))
+}
+/// WM_PAINT schicken. Hat die Prozedur nicht gezeichnet (kein BeginPaint), gilt das Fenster
+/// trotzdem als gültig, sonst liefe die Nachrichtenschleife heiß.
+fn send_paint(hwnd: usize, wp: usize, lp: isize) -> isize {
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            w.painted = false;
+        }
+    });
+    let r = send(hwnd, WM_PAINT, wp, lp);
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd).filter(|w| !w.painted) {
+            w.invalid = None;
+        }
+    });
     r
 }
 unsafe extern "win64" fn DispatchMessageA(m: *const MSG) -> isize {
@@ -2297,12 +2337,7 @@ extern "win64" fn UpdateWindow(hwnd: usize) -> i32 {
     match invalid {
         None => 0,
         Some(true) => {
-            send(hwnd, WM_PAINT, 0, 0);
-            ui(|u| {
-                if let Some(w) = u.wnds.get_mut(&hwnd) {
-                    w.invalid = None;
-                }
-            });
+            send_paint(hwnd, 0, 0);
             1
         }
         Some(false) => 1,
@@ -2756,10 +2791,19 @@ unsafe extern "win64" fn InvalidateRect(hwnd: usize, r: *const Rect, erase: i32)
     wake();
     ok as i32
 }
+/// Region als umschließendes Rechteck: `invalid` kennt nur Rechtecke, es wird höchstens zu viel gemalt
+unsafe extern "win64" fn InvalidateRgn(hwnd: usize, rgn: usize, erase: i32) -> i32 {
+    match super::gdi32::region_box(rgn) {
+        None => InvalidateRect(hwnd, std::ptr::null(), erase),
+        Some(r) if r.0 >= r.2 || r.1 >= r.3 => is_window(hwnd) as i32,
+        Some(r) => InvalidateRect(hwnd, &Rect { l: r.0, t: r.1, r: r.2, b: r.3 }, erase),
+    }
+}
 unsafe extern "win64" fn ValidateRect(hwnd: usize, _r: *const Rect) -> i32 {
     ui(|u| {
         if let Some(w) = u.wnds.get_mut(&hwnd) {
             w.invalid = None;
+            w.painted = true;
         }
     });
     1
@@ -2769,6 +2813,7 @@ unsafe extern "win64" fn ValidateRect(hwnd: usize, _r: *const Rect) -> i32 {
 pub unsafe extern "win64" fn BeginPaint(hwnd: usize, ps: *mut u8) -> usize {
     let info = ui(|u| {
         u.wnds.get_mut(&hwnd).map(|w| {
+            w.painted = true;
             let r = w.invalid.take().unwrap_or((0, 0, w.cw, w.ch));
             let erase = std::mem::take(&mut w.erase);
             (r, erase)
@@ -2839,6 +2884,14 @@ pub(crate) unsafe fn adjust_window_rect(r: *mut u8, style: u32, menu: i32, ex: u
 pub(crate) fn screen_size() -> (i32, i32) {
     (GetSystemMetrics(0), GetSystemMetrics(1))
 }
+/// Größe des Hauptbildschirms und des Rechtecks um alle Bildschirme: (x, y, Breite, Höhe)
+fn virtual_screen() -> (i32, i32, i32, i32) {
+    let all = super::display::screens();
+    let min = |f: fn(&super::display::Screen) -> i32| all.iter().map(f).min().unwrap_or(0);
+    let max = |f: fn(&super::display::Screen) -> i32| all.iter().map(f).max().unwrap_or(0);
+    let (x, y) = (min(|s| s.x), min(|s| s.y));
+    (x, y, max(|s| s.x + s.w) - x, max(|s| s.y + s.h) - y)
+}
 /// Breite der Bildlaufleisten
 pub(crate) fn scroll_size() -> i32 {
     scroll::SB_SIZE
@@ -2846,24 +2899,25 @@ pub(crate) fn scroll_size() -> i32 {
 
 extern "win64" fn GetSystemMetrics(i: i32) -> i32 {
     match i {
-        0 => 1920, // SM_CXSCREEN (Wayland verrät Programmen die Ausgabegröße nicht direkt)
-        1 => 1080, // SM_CYSCREEN
+        0 | 16 => super::display::screens()[0].w, // SM_CXSCREEN, SM_CXFULLSCREEN
+        1 => super::display::screens()[0].h,      // SM_CYSCREEN
         4 => SM_CYCAPTION,
-        5 | 6 => 1,    // SM_CXBORDER/SM_CYBORDER
-        7 | 8 => 3,    // SM_CXFIXEDFRAME
-        32 | 33 => 4,  // SM_CXFRAME
-        11 | 12 => 32, // SM_CXICON
-        13 | 14 => 32, // SM_CXCURSOR
-        49 | 50 => 16, // SM_CXSMICON
-        16 => 1920,    // SM_CXFULLSCREEN
-        17 => 1080 - SM_CYCAPTION,
-        78 => 1920, // SM_CXVIRTUALSCREEN
-        79 => 1080,
-        80 => 1,                            // SM_CMONITORS
-        19 => 1,                            // SM_MOUSEPRESENT
-        43 => 3,                            // SM_CMOUSEBUTTONS
-        2 | 3 | 20 | 21 => scroll::SB_SIZE, // SM_CXVSCROLL, SM_CYHSCROLL, SM_CYVSCROLL, SM_CXHSCROLL
-        9 | 10 => scroll::SB_SIZE,          // SM_CYVTHUMB, SM_CXHTHUMB
+        5 | 6 => 1,                                          // SM_CXBORDER/SM_CYBORDER
+        7 | 8 => 3,                                          // SM_CXFIXEDFRAME
+        32 | 33 => 4,                                        // SM_CXFRAME
+        11 | 12 => 32,                                       // SM_CXICON
+        13 | 14 => 32,                                       // SM_CXCURSOR
+        49 | 50 => 16,                                       // SM_CXSMICON
+        17 => super::display::screens()[0].h - SM_CYCAPTION, // SM_CYFULLSCREEN
+        76 => virtual_screen().0,                            // SM_XVIRTUALSCREEN
+        77 => virtual_screen().1,
+        78 => virtual_screen().2, // SM_CXVIRTUALSCREEN
+        79 => virtual_screen().3,
+        80 => super::display::screens().len() as i32, // SM_CMONITORS
+        19 => 1,                                      // SM_MOUSEPRESENT
+        43 => 3,                                      // SM_CMOUSEBUTTONS
+        2 | 3 | 20 | 21 => scroll::SB_SIZE,           // SM_CXVSCROLL, SM_CYHSCROLL, SM_CYVSCROLL, SM_CXHSCROLL
+        9 | 10 => scroll::SB_SIZE,                    // SM_CYVTHUMB, SM_CXHTHUMB
         _ => 0,
     }
 }
@@ -2875,6 +2929,16 @@ unsafe extern "win64" fn GetCursorPos(p: *mut [i32; 2]) -> i32 {
     let (x, y) = ui(|u| u.pointer);
     *p = [x, y];
     1
+}
+/// Rohe Mausdaten (WM_INPUT) gibt es noch nicht (KI-PE-052); Programme nehmen dann die üblichen
+/// Mausnachrichten
+extern "win64" fn RegisterRawInputDevices(_devices: usize, _n: u32, _size: u32) -> i32 {
+    teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+    0
+}
+/// Programme sehen durchgehend 96 dpi: physische und logische Koordinaten sind gleich
+unsafe extern "win64" fn GetPhysicalCursorPos(p: *mut [i32; 2]) -> i32 {
+    GetCursorPos(p)
 }
 /// Lage des Client-Bereichs von `h` in „Bildschirm“-Koordinaten. Unter Wayland gibt es keine
 /// Bildschirmkoordinaten; als Bildschirm gilt der Client-Bereich des obersten Fensters (dort führt
@@ -3071,6 +3135,7 @@ pub fn exports() -> ExportTable {
         EnableWindow,
         IsWindowEnabled,
         InvalidateRect,
+        InvalidateRgn,
         ValidateRect,
         BeginPaint,
         EndPaint,
@@ -3079,6 +3144,8 @@ pub fn exports() -> ExportTable {
         GetSystemMetrics,
         SetCursor,
         GetCursorPos,
+        GetPhysicalCursorPos,
+        RegisterRawInputDevices,
         ScreenToClient,
         GetMessagePos,
         GetMessageTime,

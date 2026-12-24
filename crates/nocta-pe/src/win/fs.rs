@@ -719,6 +719,11 @@ pub struct FindDataW {
     alt_name: [u16; 14],
 }
 
+/// Jetzige Zeit als FILETIME
+pub(crate) fn now_filetime() -> u64 {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    filetime(d.as_secs() as i64, d.subsec_nanos() as i64)
+}
 pub(crate) fn filetime(unix_secs: i64, nsec: i64) -> u64 {
     const EPOCH_DIFF: u64 = 116_444_736_000_000_000;
     EPOCH_DIFF.wrapping_add((unix_secs as u64).wrapping_mul(10_000_000)).wrapping_add(nsec as u64 / 100)

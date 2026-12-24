@@ -11,7 +11,7 @@ const RPC_S_OUT_OF_MEMORY: i32 = 14;
 const RPC_S_INVALID_STRING_UUID: i32 = 1705;
 
 /// Zufällige Kennung (Version 4)
-unsafe extern "win64" fn UuidCreate(out: *mut u8) -> i32 {
+pub(super) unsafe extern "win64" fn UuidCreate(out: *mut u8) -> i32 {
     let mut b = [0u8; 16];
     if libc::getrandom(b.as_mut_ptr() as *mut _, b.len(), 0) != b.len() as isize {
         return RPC_S_OUT_OF_MEMORY;

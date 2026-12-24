@@ -8,10 +8,12 @@
 //! **nicht** still mit Erfolg beantwortet. Fehlende Importe werden beim Laden mit einem Stub
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
+mod absent;
 pub mod advapi32;
 mod aio;
 mod bcrypt;
 mod capi;
+mod certchain;
 mod certstore;
 mod changenotify;
 pub mod comctl32;
@@ -29,6 +31,8 @@ mod cxxeh4;
 mod dbghelp;
 pub mod desktop;
 mod dirwatch;
+mod display;
+mod dwrite;
 mod eventlog;
 mod fiber;
 pub mod filemap;
@@ -47,6 +51,7 @@ pub mod kernel32;
 mod kernelmore;
 mod kernelx;
 pub mod keyboard;
+mod keymap;
 mod memstream;
 pub(crate) mod msi;
 pub mod msvcrt;
@@ -187,6 +192,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     let n = normalize_dll(dll);
     // API-Sets der Kernfunktionen (api-ms-win-core-*) zeigen auf kernel32, wie unter Windows
     // auf kernelbase; die Registry-Gruppe gehört zu advapi32 (eigener Eintrag unten)
+    let n = if n.starts_with("api-ms-win-core-winrt-") || n.starts_with("api-ms-win-core-com-") { "combase".to_string() } else { n };
     let n = if n.starts_with("api-ms-win-core-") && !n.starts_with("api-ms-win-core-registry-") { "kernel32".to_string() } else { n };
     match n.as_str() {
         "kernel32" | "kernelbase" => {
@@ -251,15 +257,26 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(nls::user32_exports());
             t.extend(sysparams::exports());
             t.extend(keyboard::exports());
+            t.extend(display::exports());
             t.extend(icons::exports());
             t.extend(desktop::user32_exports());
             Some(t)
         }
-        "gdi32" => Some(gdi32::exports()),
+        "gdi32" => {
+            let mut t = gdi32::exports();
+            t.extend(absent::gdi32_exports());
+            Some(t)
+        }
+        "mscms" => Some(absent::mscms_exports()),
         "msimg32" => Some(gdi32::msimg32_exports()),
         "gdiplus" => Some(gdiplus::exports()),
         "comctl32" => Some(comctl32::exports()),
-        "ole32" | "combase" => Some(ole32::exports()),
+        "ole32" | "combase" => {
+            let mut t = ole32::exports();
+            t.extend(absent::winrt_exports());
+            Some(t)
+        }
+        "dwrite" => Some(dwrite::exports()),
         "oleaut32" => Some(oleaut32::exports()),
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
@@ -280,6 +297,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "crypt32" | "dpapi" => {
             let mut t = crypt32::exports();
             t.extend(certstore::exports());
+            t.extend(certchain::exports());
             Some(t)
         }
         "userenv" => Some(kernelmore::userenv_exports()),
@@ -294,6 +312,9 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "uxtheme" => Some(desktop::uxtheme_exports()),
         "dbghelp" | "imagehlp" => Some(dbghelp::exports()),
         "dwmapi" => Some(desktop::dwmapi_exports()),
+        "dxgi" => Some(absent::dxgi_exports()),
+        "d3d11" => Some(absent::d3d11_exports()),
+        "uiautomationcore" => Some(absent::uia_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "wintrust" => Some(trust::wintrust_exports()),

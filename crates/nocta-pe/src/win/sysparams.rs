@@ -192,8 +192,8 @@ unsafe extern "win64" fn SystemParametersInfoA(action: u32, uparam: u32, pv: *mu
 }
 
 // ---- Bildschirme (Monitore) ------------------------------------------------------------------
-// Windows-Programme sehen einen Bildschirm in der Größe von GetSystemMetrics.
 
+/// HMONITOR des ersten Bildschirms; die übrigen folgen fortlaufend
 const HMONITOR: usize = 0x0001_0001;
 
 unsafe fn put_rect(p: *mut u8, r: [i32; 4]) {
@@ -201,58 +201,90 @@ unsafe fn put_rect(p: *mut u8, r: [i32; 4]) {
         std::ptr::write_unaligned(p.add(4 * i) as *mut i32, *v);
     }
 }
-fn screen_rect() -> [i32; 4] {
-    let (w, h) = super::user32::screen_size();
-    [0, 0, w, h]
+fn screen_rects() -> Vec<[i32; 4]> {
+    super::display::screens().iter().map(|s| [s.x, s.y, s.x + s.w, s.y + s.h]).collect()
+}
+/// Bildschirm mit der größten Überdeckung bzw. nach MONITOR_DEFAULTTONULL (0), -PRIMARY (1), -NEAREST (2)
+fn monitor_at(r: [i32; 4], flags: u32) -> usize {
+    let all = screen_rects();
+    let cover = |s: &[i32; 4]| {
+        let (w, h) = (r[2].min(s[2]) - r[0].max(s[0]), r[3].min(s[3]) - r[1].max(s[1]));
+        if w > 0 && h > 0 {
+            w as i64 * h as i64
+        } else {
+            0
+        }
+    };
+    if let Some((i, _)) = all.iter().enumerate().filter(|(_, s)| cover(s) > 0).max_by_key(|(i, s)| (cover(s), usize::MAX - i)) {
+        return HMONITOR + i;
+    }
+    let gap = |a: i32, b: i32, lo: i32, hi: i32| (lo - b).max(a - hi).max(0) as i64;
+    match flags {
+        0 => 0,
+        2 => {
+            let far = |s: &[i32; 4]| gap(r[0], r[2], s[0], s[2]).pow(2) + gap(r[1], r[3], s[1], s[3]).pow(2);
+            HMONITOR + (0..all.len()).min_by_key(|&i| far(&all[i])).unwrap_or(0)
+        }
+        _ => HMONITOR,
+    }
 }
 
-unsafe extern "win64" fn EnumDisplayMonitors(_hdc: usize, _clip: *const u8, proc_: usize, lp: usize) -> Bool {
+unsafe extern "win64" fn EnumDisplayMonitors(_hdc: usize, clip: *const i32, proc_: usize, lp: usize) -> Bool {
     if proc_ == 0 {
         return FALSE;
     }
     // RECT für den Rückruf unter 2 GiB (32-Bit-Programme)
     let r = super::heap::malloc(16);
-    put_rect(r, screen_rect());
-    let ok = wow::call_app(proc_, &[HMONITOR, 0, r as usize, lp]);
+    let mut go = true;
+    for (i, s) in screen_rects().into_iter().enumerate() {
+        let hit = clip.is_null() || {
+            let c = [0, 1, 2, 3].map(|k| clip.add(k).read_unaligned());
+            c[0] < s[2] && c[2] > s[0] && c[1] < s[3] && c[3] > s[1]
+        };
+        if hit && go {
+            put_rect(r, s);
+            go = wow::call_app(proc_, &[HMONITOR + i, 0, r as usize, lp]) as u32 != 0;
+        }
+    }
     super::heap::free(r);
-    let _ = ok;
-    TRUE
+    go as Bool
 }
+/// Wayland verrät nicht, wo ein Fenster liegt; gemeldet wird der Hauptbildschirm
 extern "win64" fn MonitorFromWindow(_hwnd: usize, _flags: u32) -> usize {
     HMONITOR
 }
 extern "win64" fn MonitorFromPoint(pt: u64, flags: u32) -> usize {
     let (x, y) = (pt as u32 as i32, (pt >> 32) as u32 as i32);
-    let r = screen_rect();
-    if (r[0]..r[2]).contains(&x) && (r[1]..r[3]).contains(&y) || flags != 0 {
-        HMONITOR
-    } else {
-        0 // MONITOR_DEFAULTTONULL
-    }
+    monitor_at([x, y, x.saturating_add(1), y.saturating_add(1)], flags)
 }
-unsafe extern "win64" fn MonitorFromRect(_r: *const u8, _flags: u32) -> usize {
-    HMONITOR
+unsafe extern "win64" fn MonitorFromRect(r: *const i32, flags: u32) -> usize {
+    if r.is_null() {
+        return HMONITOR;
+    }
+    monitor_at([0, 1, 2, 3].map(|k| r.add(k).read_unaligned()), flags)
 }
 /// MONITORINFO (40 Byte) bzw. MONITORINFOEXW (104 Byte, mit Gerätename)
 unsafe fn monitor_info(h: usize, mi: *mut u8, wide: bool) -> Bool {
-    if h != HMONITOR || mi.is_null() {
+    let i = h.wrapping_sub(HMONITOR);
+    let Some(rect) = screen_rects().get(i).copied().filter(|_| !mi.is_null()) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
-    }
+    };
     let size = std::ptr::read_unaligned(mi as *const u32);
     let ex = if wide { 104 } else { 72 };
     if size != 40 && size != ex {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    put_rect(mi.add(4), screen_rect());
-    put_rect(mi.add(20), screen_rect());
-    std::ptr::write_unaligned(mi.add(36) as *mut u32, 1); // MONITORINFOF_PRIMARY
+    put_rect(mi.add(4), rect);
+    put_rect(mi.add(20), rect);
+    std::ptr::write_unaligned(mi.add(36) as *mut u32, (i == 0) as u32); // MONITORINFOF_PRIMARY
     if size == ex {
+        let name = super::display::device_name(i);
         if wide {
-            super::fs::put_w("\\\\.\\DISPLAY1", mi.add(40) as *mut u16, 32);
+            super::fs::put_w(&name, mi.add(40) as *mut u16, 32);
         } else {
-            super::fs::put_a("\\\\.\\DISPLAY1", mi.add(40), 32);
+            super::fs::put_a(&name, mi.add(40), 32);
         }
     }
     TRUE

@@ -528,6 +528,51 @@ extern "win64" fn K32EnumDeviceDrivers(_out: *mut usize, _cb: u32, _needed: *mut
 }
 
 /// psapi.dll: dieselben Funktionen ohne „K32“ (Paare auch für die 32-Bit-Signaturen in build.rs)
+/// PERFORMANCE_INFORMATION: Speicherzahlen in Seiten, dann Anzahl Handles, Prozesse, Threads
+unsafe extern "win64" fn K32GetPerformanceInfo(out: *mut u8, cb: u32) -> i32 {
+    let ps = wow::ptr_size();
+    let size = 11 * ps + 12;
+    let size = size.next_multiple_of(ps);
+    if out.is_null() || (cb as usize) < size {
+        teb::set_last_error(24); // ERROR_BAD_LENGTH
+        return 0;
+    }
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    // Angaben in KiB → Seiten zu 4 KiB
+    let pages = |name: &str| {
+        let line = info.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'));
+        line.and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<usize>().ok()).unwrap_or(0) / 4
+    };
+    let commit = pages("Committed_AS");
+    let kernel = [pages("Slab"), pages("SReclaimable"), pages("SUnreclaim")];
+    let values = [
+        commit,
+        pages("CommitLimit"),
+        commit, // Höchststand führt Linux nicht; der jetzige Stand ist die untere Schranke
+        pages("MemTotal"),
+        pages("MemAvailable"),
+        pages("Cached") + pages("Buffers"),
+        kernel[0],
+        kernel[1],
+        kernel[2],
+        4096,
+    ];
+    std::ptr::write_bytes(out, 0, size);
+    (out as *mut u32).write_unaligned(size as u32);
+    for (i, v) in values.iter().enumerate() {
+        wow::put_ptr(out.add((i + 1) * ps), *v);
+    }
+    // „laufend/gesamt“ im vierten Feld zählt alle Threads
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let threads = load.split_whitespace().nth(3).and_then(|t| t.split('/').nth(1)?.parse::<u32>().ok()).unwrap_or(0);
+    let is_pid = |e: &std::fs::DirEntry| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit());
+    let processes = std::fs::read_dir("/proc").map_or(0, |d| d.flatten().filter(is_pid).count() as u32);
+    let files = std::fs::read_to_string("/proc/sys/fs/file-nr").unwrap_or_default();
+    let handles = files.split_whitespace().next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+    (out.add(11 * ps) as *mut [u32; 3]).write_unaligned([handles, processes, threads]);
+    1
+}
+
 const PSAPI_ALIASES: &[(&str, &str)] = &[
     ("GetModuleFileNameExW", "K32GetModuleFileNameExW"),
     ("GetModuleFileNameExA", "K32GetModuleFileNameExA"),
@@ -538,6 +583,7 @@ const PSAPI_ALIASES: &[(&str, &str)] = &[
     ("EnumProcessModulesEx", "K32EnumProcessModulesEx"),
     ("GetModuleInformation", "K32GetModuleInformation"),
     ("GetProcessMemoryInfo", "K32GetProcessMemoryInfo"),
+    ("GetPerformanceInfo", "K32GetPerformanceInfo"),
     ("EmptyWorkingSet", "K32EmptyWorkingSet"),
     ("GetMappedFileNameW", "K32GetMappedFileNameW"),
     ("GetMappedFileNameA", "K32GetMappedFileNameA"),
@@ -574,6 +620,7 @@ pub fn exports() -> super::ExportTable {
         K32EnumProcessModulesEx,
         K32GetModuleInformation,
         K32GetProcessMemoryInfo,
+        K32GetPerformanceInfo,
         K32EmptyWorkingSet,
         K32GetMappedFileNameW,
         K32GetMappedFileNameA,
