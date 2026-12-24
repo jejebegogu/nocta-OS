@@ -334,7 +334,7 @@ x11_check() {
         log "NOCTA-DRM-LOG: multiarch: $(dpkg --print-foreign-architectures | tr '\n' ' ')"
     fi
     modprobe qemu_fw_cfg 2>/dev/null
-    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { steam_check; apps_check; }
+    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { grow_root; steam_check; apps_check; }
 }
 
 # Schlüsselbund (D-058): PAM-Modul eingetragen, Benutzer in der Gruppe kvm
@@ -377,6 +377,22 @@ apt_nocta_check() {
     out=$(timeout 180 apt-get update -q 2>&1 | grep -i "nocta\|github\|^E:\|^W:" | tail -n 4 | tr '\n' '|')
     log "NOCTA-DRM-LOG: aptnocta: $out kandidat=$(apt-cache policy nocta-desktop 2>/dev/null | sed -n 's/ *Candidate: //p')"
     apt-cache policy nocta-desktop 2>/dev/null | grep -q "releases/download/apt" && msg="$msg aptnocta=ok"
+}
+
+# Nur im App-Lauf: die Testplatte ist größer als das Abbild (run-qemu.sh); letzte Partition
+# (Root) bis ans Ende ziehen und btrfs vergrößern, sonst ist nach Steam und Electron-Apps kein
+# Platz mehr für Flatpak (Wegwerf-VM)
+grow_root() {
+    local src part disk num
+    src=$(findmnt -no SOURCE / | sed 's/\[.*//')
+    part=$(basename "$src"); disk=$(lsblk -no PKNAME "$src" | head -n1)
+    num=$(cat "/sys/class/block/$part/partition" 2>/dev/null)
+    [ -n "$disk" ] && [ -n "$num" ] || { log "NOCTA-DRM-LOG: grow_root: Root $src nicht gefunden"; return; }
+    sfdisk --relocate gpt-bak-std "/dev/$disk" >/dev/null 2>&1
+    echo ", +" | sfdisk -q --no-reread -N "$num" "/dev/$disk" >/dev/null 2>&1
+    partx -u "/dev/$disk" 2>/dev/null
+    btrfs filesystem resize max / >/dev/null 2>&1
+    log "NOCTA-DRM-LOG: grow_root: $(df -h / | tail -n1)"
 }
 
 keyring_check() {

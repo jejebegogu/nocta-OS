@@ -33,7 +33,7 @@ if [[ "$MODE" == "--test" ]]; then
     # (gleiches Muster wie make-dual-disk.sh: mkfs.vfat -C legt die Datei selbst an)
     STICK="$(mktemp -u)"; mkfs.vfat -C -n NOCTASTICK "$STICK" $((64 * 1024))
     echo "Hallo vom Stick" > "$EPARTS.stick.txt"; MTOOLS_SKIP_CHECK=1 mcopy -i "$STICK" "$EPARTS.stick.txt" ::/hallo.txt; rm -f "$EPARTS.stick.txt"
-    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "$STICK" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
+    trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "$STICK" "${LOG3:-}" "${BIG:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
     image/make-dual-disk.sh "$DUAL" "$DPARTS"
     image/make-dual-disk.sh --free "$FREE" "$FPARTS"
     image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
@@ -45,6 +45,13 @@ if [[ "$MODE" == "--test" ]]; then
     # Steam-Probe (D-041) nur auf Wunsch: Netz, Download von Valve, Lizenz in der Wegwerf-VM
     STEAM=()
     [[ "${NOCTA_STEAM_TEST:-0}" == 1 ]] && { STEAM=(-fw_cfg name=opt/nocta/steam,string=1); : "${NOCTA_BOOT_TIMEOUT:=3600}"; }
+    # Mit App-Installationen (Steam, Flatpak-Runtimes, Electron-Apps) reicht das Abbild nicht:
+    # größere Platte als qcow2-Überlagerung, die VM vergrößert Partition und btrfs (grow_root)
+    if [[ "${NOCTA_STEAM_TEST:-0}" == 1 ]]; then
+        BIG="$(mktemp --suffix=.qcow2)"
+        qemu-img create -q -f qcow2 -F raw -b "$(realpath "$IMG")" "$BIG" 24G
+        COMMON=("${COMMON[@]/file=$IMG,format=raw,if=virtio/file=$BIG,format=qcow2,if=virtio}")
+    fi
     timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" "${STEAM[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -device qemu-xhci,id=xhci -drive file="$STICK",format=raw,if=none,id=stick -device usb-storage,bus=xhci.0,drive=stick,removable=on \
