@@ -32,6 +32,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   genau das auf dem PC passiert ist, zeigt erst sein Sitzungsprotokoll.
 - Behoben (zugleich mit Super+P): Bildschirme werden erst abgemeldet und später gelöscht. Test `dock_survives_a_flapping_screen` (vorher rot).
 - Neu: `/usr/lib/nocta/keep` startet Leiste, Dock, Widgets und Mitteilungsdienst nach einem Absturz neu (von Hand geprüft).
+### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
+- Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
+  68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Hintergrund wird auf allen Prozessorkernen gerechnet; er hielt das erste Bild bei 3440×1440 rund 0,4 s auf.
+- Nachweis: `second_output_keeps_window_glass_cached`.
+
 ### 2026-12-24 · Super+P schaltet Bildschirme um (D-112)
 - Karte mit „Nur Hauptbildschirm“, „Duplizieren“, „Erweitern“, „Nur zweiter Bildschirm“: Super halten und P tippen,
   loslassen übernimmt; oder einmal Super+P und mit Pfeilen, 1–4, Eingabe oder Maus wählen. Kürzel änderbar, Auswahl auch
@@ -82,6 +88,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Bildschirmfoto: abgedunkelt, Auswahl hell; Ruckeln nachgemessen
+- Beim Auswählen wird alles dunkler, hell bleibt nur Ausschnitt, Fenster, Bildschirm oder freie Form.
+  Fotos bleiben pixelgleich mit dem Bild vom Tastendruck (Pixman mit zwei Bildschirmen, GLES bei 100 %
+  und 150 %).
+- Gemeldet: beim Auswählen 0,5 Bilder/s am echten PC. Mit dem Stand von PR 20 genau so nachgestellt
+  (3440×1440 + 2560×1440, headless): Zeigerbewegung forderte kein Bild an, und im Standbild bewegt
+  sich sonst nichts. D-100 behebt es: 124 Bilder/s, beim Ziehen mit Abdunkelung 67 (Software-Rendering).
+  Einfrieren beider Bildschirme: 125 ms. Test in `shot_selection_gets_frozen_windows_…` ergänzt.
 
 ### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
 - Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein

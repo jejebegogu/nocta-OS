@@ -706,9 +706,30 @@ Window {
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
-                        title: "Bild-in-Bild beim Minimieren"; divider: false
+                        title: "Bild-in-Bild beim Minimieren"
                         subtitle: "Läuft in einem Fenster ein Video, schwebt es nach dem Minimieren klein über allem weiter."
                         NSwitch { checked: win.st.pip !== false; onToggled: ctl.set("pip", checked ? "on" : "off") }
+                    }
+                    // Je App (D-106): Apps erscheinen hier, sobald sie einmal eins bekommen hätten.
+                    // Musik-Player und Spiele sind von sich aus aus.
+                    Repeater {
+                        model: win.st.pip !== false ? (win.st.pip_apps || []) : []
+                        delegate: NRow {
+                            required property var modelData
+                            required property int index
+                            title: modelData.name
+                            subtitle: index === 0 ? "Bild-in-Bild für diese App" : ""
+                            NSwitch {
+                                checked: modelData.on
+                                onToggled: { ctl.run(["set", "pip_app", modelData.id, checked ? "on" : "off"]); ctl.refresh() }
+                            }
+                        }
+                    }
+                    NRow {
+                        visible: win.st.pip !== false && (win.st.pip_apps || []).length === 0
+                        divider: false
+                        title: "Noch keine Apps"
+                        subtitle: "Apps erscheinen hier nach dem ersten Minimieren mit laufendem Bild. Musik-Player und Spiele sind von sich aus aus."
                     }
                 }
 

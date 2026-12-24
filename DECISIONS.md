@@ -1291,6 +1291,10 @@ liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert z
 **Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
 rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
 `nocta-ctl report` (Einstellungen → System → Diagnose).
+Nachtrag: Mit zwei Bildschirmen teilten sich beide den Glas-Zwischenspeicher je Fenster und
+verdrängten ihn bei jedem Bild gegenseitig (jede Mausbewegung rechnete das Glas aller Fenster neu).
+Der Speicher ist jetzt nach Bildschirm getrennt, und Fenster werden nur auf Bildschirmen gezeichnet,
+die sie berühren. Frame-Callbacks kommen nur noch vom Bildschirm mit dem größten Fensteranteil.
 
 ## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
 **Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und
@@ -1354,6 +1358,9 @@ Standbild, die Leiste kann deshalb nicht darauf sein. Liegt der Bereich auf eine
 in Gerätepixeln zugeschnitten: grim rechnet bei 125 % oder 150 % sonst zwischen den Pixeln um. Ein
 offenes App-Menü schließt der Compositor beim Einfrieren, sonst hielte es Zeiger und Tastatur fest;
 auf dem Standbild und dem Foto bleibt es zu sehen.
+Alles außer der Auswahl ist abgedunkelt (`overlay`), nur in der Anzeige. Das machen vier gestreckte
+1×1-Flächen (Unterflächen mit wp_viewporter): Beim Ziehen ändern sich nur Lage und Größe, statt je
+Bewegung Millionen Pixel neu zu rechnen und hochzuladen.
 **Alternativen:** slurp mit vorgegebenen Rechtecken (verworfen: keine Leiste, keine freie Form);
 Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
 **Folgen:** Ein Fenster kommt so aufs Foto, wie es zu sehen war, samt dem, was es verdeckt, und mit
@@ -1390,6 +1397,19 @@ laufen, wenn Bildschirme verschwinden).
 **Folgen:** Zu einem zurückgezogenen `wl_output` darf nichts mehr gemeldet werden, sonst stürzt
 Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
 Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
+
+## D-106 · 2026-12-24 · angenommen · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
+**Kontext:** Spotify bekam beim Minimieren ein Bild-in-Bild: Seine Animationen liefern mehr als
+15 Bilder je Sekunde (D-056 zählt nur die Bildrate). Vorschlag, Videos am Herunterladen zu
+erkennen: geht nicht, die Verbindungen sind verschlüsselt, und Spotify lädt auch kurze Videos.
+Ton aus derselben App hilft ebenfalls nicht, Musik-Player spielen ja Ton.
+**Entscheidung:** Zur Bildrate kommt eine Vorgabe je App: kein Bild-in-Bild für Musik-Player
+(Liste bekannter Player sowie Desktop-Kategorie Audio oder Music ohne Video) und Spiele (Kategorie
+Game). Browser und Videoplayer bleiben an. Jede App, die einmal eins bekommen hätte, landet mit
+ihrer Vorgabe in `~/.config/nocta/pip-apps` und ist unter Einstellungen → Eingabe & Geräte →
+Videos einzeln schaltbar (`nocta-ctl set pip_app ID on|off`).
+**Folgen:** KI-COMP-015 (Animationen in anderen Apps) wird kleiner; einmal falsch erkannt, schaltet
+man die App in den Einstellungen ab.
 
 ## D-119 · 2026-12-24 · angenommen · Dock direkt am Dock bearbeiten
 **Kontext:** Reihenfolge, Widgets und Lage ließen sich nur in den Einstellungen ändern. Gewünscht: im
