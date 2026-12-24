@@ -2,12 +2,13 @@
 //! wl_shm ihn erwartet). Der Fenstergrund bleibt durchsichtig: Das Glas zeichnet der Compositor
 //! (wie bei den anderen Nocta-Fenstern); nur Zellen mit eigener Hintergrundfarbe werden gefüllt.
 
-use crate::font::Mono;
+use crate::font::{Glyph, Mono};
 use crate::palette;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use alacritty_terminal::Term;
+use nocta_design::Color as Token;
 
 pub struct Canvas<'a> {
     pub data: &'a mut [u8],
@@ -45,27 +46,73 @@ impl Canvas<'_> {
     #[allow(clippy::too_many_arguments)] // Zeichen, Lage, Farbe – ein Struct brächte nichts
     fn glyph(&mut self, mono: &mut Mono, ch: char, bold: bool, x: i32, top: i32, c: Rgb, alpha: f32) {
         let baseline = top + mono.baseline;
-        let g = mono.glyph(ch, bold);
+        self.coverage(mono.glyph(ch, bold), x, baseline, c, alpha);
+    }
+
+    /// Gerasterte Glyphe auf die Grundlinie setzen
+    pub fn coverage(&mut self, g: &Glyph, x: i32, baseline: i32, c: Rgb, alpha: f32) {
         let (gx, gy) = (x + g.left, baseline - g.top);
-        let (w, h) = (g.width, g.height);
-        // Abdeckung kopieren, damit `self` frei ist (Glyphen sind klein)
-        let cov = g.coverage.clone();
-        for row in 0..h {
+        for row in 0..g.height {
             let yy = gy + row as i32;
             if yy < 0 || yy as usize >= self.height {
                 continue;
             }
-            for col in 0..w {
+            for col in 0..g.width {
                 let xx = gx + col as i32;
                 if xx < 0 || xx as usize >= self.width {
                     continue;
                 }
-                let a = cov[row * w + col] as f32 / 255.0 * alpha;
+                let a = g.coverage[row * g.width + col] as f32 / 255.0 * alpha;
                 if a > 0.0 {
                     self.blend(xx as usize, yy as usize, c, a);
                 }
             }
         }
+    }
+
+    /// Fläche mit geglätteter Kante: `dist` ist der Abstand zur Form (innen negativ)
+    fn shape(&mut self, (x0, y0, x1, y1): (f32, f32, f32, f32), c: Token, alpha: f32, dist: impl Fn(f32, f32) -> f32) {
+        let c = Rgb { r: c.r, g: c.g, b: c.b };
+        let (xa, xb) = ((x0 - 1.0).max(0.0) as usize, ((x1 + 1.0).max(0.0) as usize).min(self.width));
+        let (ya, yb) = ((y0 - 1.0).max(0.0) as usize, ((y1 + 1.0).max(0.0) as usize).min(self.height));
+        for y in ya..yb {
+            for x in xa..xb {
+                let a = (0.5 - dist(x as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0) * alpha.min(1.0);
+                if a > 0.0 {
+                    self.blend(x, y, c, a);
+                }
+            }
+        }
+    }
+
+    /// Rechteck mit runden Ecken (Gerätepixel, Zwischenwerte erlaubt); die Deckkraft kommt aus
+    /// `alpha`, nicht aus der Farbe.
+    #[allow(clippy::too_many_arguments)] // Lage, Radius, Farbe – ein Struct brächte nichts
+    pub fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Token, alpha: f32) {
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let r = r.min(w / 2.0).min(h / 2.0);
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        self.shape((x, y, x + w, y + h), c, alpha, |px, py| {
+            let (dx, dy) = ((px - cx).abs() - (w / 2.0 - r), (py - cy).abs() - (h / 2.0 - r));
+            dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r
+        });
+    }
+
+    /// Linienzug mit runden Enden
+    pub fn stroke(&mut self, pts: &[(f32, f32)], width: f32, c: Token, alpha: f32) {
+        let r = width / 2.0;
+        let min = pts.iter().fold((f32::MAX, f32::MAX), |m, p| (m.0.min(p.0), m.1.min(p.1)));
+        let max = pts.iter().fold((f32::MIN, f32::MIN), |m, p| (m.0.max(p.0), m.1.max(p.1)));
+        self.shape((min.0 - r, min.1 - r, max.0 + r, max.1 + r), c, alpha, |px, py| {
+            let segment = |a: (f32, f32), b: (f32, f32)| {
+                let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+                let t = (((px - a.0) * vx + (py - a.1) * vy) / (vx * vx + vy * vy).max(1e-6)).clamp(0.0, 1.0);
+                (px - a.0 - t * vx).hypot(py - a.1 - t * vy)
+            };
+            pts.windows(2).map(|w| segment(w[0], w[1])).fold(f32::MAX, f32::min) - r
+        });
     }
 }
 
@@ -157,51 +204,6 @@ pub fn render<T: alacritty_terminal::event::EventListener>(
     }
 }
 
-/// Höhe der Tableiste (logisch); erscheint erst ab zwei Tabs.
-pub const TAB_H: usize = 30;
-
-/// Tab unter x (Gerätepixel) in einer Leiste der Breite `width` mit `n` Tabs.
-pub fn tab_at(x: usize, width: usize, n: usize, scale: usize) -> Option<usize> {
-    let tw = tab_width(width, n, scale);
-    (n > 0 && tw > 0).then(|| x / tw).filter(|i| *i < n)
-}
-
-fn tab_width(width: usize, n: usize, scale: usize) -> usize {
-    (width / n.max(1)).min(220 * scale)
-}
-
-/// Tableiste oben im Fenster: aktiver Tab als helle Glasfläche mit Akzentstrich, Titel gekürzt.
-pub fn tab_bar(canvas: &mut Canvas, mono: &mut Mono, titles: &[String], active: usize, scale: usize) {
-    let s = scale as i32;
-    let h = (TAB_H * scale) as i32;
-    let tw = tab_width(canvas.width, titles.len(), scale) as i32;
-    // feine Trennlinie zum Terminalbereich
-    canvas.fill(0, h - s, canvas.width as i32, s, palette::FOREGROUND, 0.08);
-    for (i, t) in titles.iter().enumerate() {
-        let x = i as i32 * tw;
-        if i == active {
-            canvas.fill(x + 4 * s, 4 * s, tw - 8 * s, h - 8 * s, palette::FOREGROUND, 0.09);
-            canvas.fill(x + 12 * s, h - 3 * s, tw - 24 * s, 2 * s, palette::CURSOR, 1.0);
-        } else if i + 1 != active && i + 1 < titles.len() {
-            canvas.fill(x + tw - s, 9 * s, s, h - 18 * s, palette::FOREGROUND, 0.12);
-        }
-        // Titel: so viele Zeichen, wie hineinpassen, sonst mit „…“ gekürzt
-        let pad = 14 * s;
-        let room = ((tw - 2 * pad).max(0) / mono.cell_w as i32) as usize;
-        let chars: Vec<char> = t.chars().collect();
-        let text: String = if chars.len() > room && room > 1 {
-            chars[..room - 1].iter().collect::<String>() + "…"
-        } else {
-            chars.iter().take(room).collect()
-        };
-        let top = (h - mono.cell_h as i32) / 2;
-        let alpha = if i == active { 1.0 } else { 0.6 };
-        for (k, c) in text.chars().enumerate() {
-            canvas.glyph(mono, c, false, x + pad + k as i32 * mono.cell_w as i32, top, palette::FOREGROUND, alpha);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,14 +253,6 @@ mod tests {
         assert_eq!(mid, [green.b, green.g, green.r, 255]);
         // Hintergrund außerhalb bleibt durchsichtig (Glas vom Compositor)
         assert_eq!(px(&buf, w, w - 2, h - 2), [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn tab_hit_testing() {
-        assert_eq!(tab_at(10, 800, 3, 1), Some(0));
-        assert_eq!(tab_at(230, 800, 3, 1), Some(1));
-        assert_eq!(tab_at(700, 800, 3, 1), None); // rechts neben dem letzten Tab
-        assert_eq!(tab_at(500, 800, 3, 2), Some(1));
     }
 
     #[test]
