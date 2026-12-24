@@ -114,6 +114,10 @@ void main() {
     vec3 col = texture2D(tex, uv).rgb;
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = vec3(l) + (col - vec3(l)) * glass.w;
+    // Helles dahinter dämpfen, damit die helle Schrift lesbar bleibt (Werte wie glass::calm)
+    if (l > 0.48) {
+        col *= (0.48 + 0.05 * (1.0 - exp((0.48 - l) / 0.05))) / l;
+    }
     float facing = dot(e.yz, vec2(-0.70710678, -0.70710678));
     float shade = glass.z * pow(t, 1.5) * (facing > 0.0 ? facing : facing * 0.6);
     col = clamp(col + shade / 255.0, 0.0, 1.0);

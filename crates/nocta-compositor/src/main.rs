@@ -9,6 +9,7 @@
 mod activation;
 mod anim;
 mod app_icon;
+mod background;
 mod chrome;
 mod constraints;
 mod cursor;
@@ -44,9 +45,8 @@ mod sound;
 mod state;
 mod switcher;
 mod watchdog;
-mod xwayland;
-use nocta_design::wallpaper;
 mod winit;
+mod xwayland;
 
 use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_server::Display;

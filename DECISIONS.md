@@ -1249,3 +1249,20 @@ Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: To
 Downloads würden stocken).
 **Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
 zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
+
+## D-105 · 2026-12-24 · angenommen · Hintergrundbild einstellbar, geladen außerhalb der Hauptschleife
+**Kontext:** Der Hintergrund war fest eingebaut. Der Auftraggeber will ihn anpassen; das Glas liest
+ihn, und Hänger der Hauptschleife (D-100) darf es dabei nicht wieder geben.
+**Entscheidung:** `~/.config/nocta/wallpaper` nennt einen Hintergrund für alle Bildschirme und
+Ausnahmen je Anschluss. `nocta-ctl wallpaper` liest eigene Bilder (JPG, PNG, WebP, EXIF-Drehung) ein
+und legt sie als PNG mit höchstens 5120 px Kante unter `~/.local/share/nocta/wallpapers` ab, dazu eine
+kleine Fassung für Vorschau und Sperrbildschirm. Der Compositor liest nur diese PNGs, in einem eigenen
+Thread; das alte Bild steht, bis das neue fertig ist, dann Überblendung (Bereich „shell“). Beim Start
+liegt zuerst eine kleine, hochgezogene Fassung. Glasshaus bleibt Vorgabe, fünf weitere Motive sind
+gerechnet (`[wallpapers.*]` in den Tokens), keine Fotos, also keine Lizenzfragen. Hinter Glas werden
+Stellen über 48 % Helligkeit weich auf höchstens 53 % gedämpft, damit helle Schrift auch vor einem
+weißen Foto lesbar bleibt; der Standard-Hintergrund liegt darunter.
+**Alternativen:** Bilder direkt im Compositor dekodieren (verworfen: ein Fehler im Bildleser würde die
+Sitzung beenden); Originalpfad merken (verworfen: verschobene Datei oder USB-Stick weg = kein Bild).
+**Folgen:** Der Anmeldebildschirm läuft als anderer Benutzer und zeigt weiter Glasshaus. Die Dämpfung
+gilt auch für Glas vor hellen Fenstern.

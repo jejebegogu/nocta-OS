@@ -47,6 +47,7 @@ Canvas {
         case "doc": c.moveTo(4.5, 2.5); c.lineTo(10.5, 2.5); c.lineTo(13.5, 5.5); c.lineTo(13.5, 15.5); c.lineTo(4.5, 15.5); c.closePath();
             c.moveTo(7, 9); c.lineTo(11, 9); c.moveTo(7, 12); c.lineTo(11, 12); c.stroke(); break;
         case "download": c.moveTo(9, 2.5); c.lineTo(9, 11); c.moveTo(5, 7.5); c.lineTo(9, 11.5); c.lineTo(13, 7.5); c.moveTo(3, 15); c.lineTo(15, 15); c.stroke(); break;
+        case "folder": c.moveTo(2.5, 14.5); c.lineTo(2.5, 3.5); c.lineTo(7, 3.5); c.lineTo(8.5, 5.5); c.lineTo(15.5, 5.5); c.lineTo(15.5, 14.5); c.closePath(); c.stroke(); break;
         case "image": c.rect(2.5, 3.5, 13, 11); c.moveTo(4, 13); c.lineTo(8, 8.5); c.lineTo(11, 11.5); c.lineTo(12.5, 10); c.lineTo(15, 12.5); c.stroke(); break;
         case "audio": c.moveTo(7, 13); c.lineTo(7, 3.5); c.lineTo(14, 2.5); c.lineTo(14, 11.5); c.stroke();
             c.beginPath(); c.arc(5.5, 13.5, 2, 0, Math.PI * 2); c.arc(12.5, 12, 2, 0, Math.PI * 2); c.fill(); break;

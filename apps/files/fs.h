@@ -25,6 +25,8 @@ public:
     Q_INVOKABLE bool trash(const QStringList &paths) const;
     // Kopieren/Verschieben nach dir; bei Namensgleichheit „Name (Kopie)“. Liefert Anzahl erfolgreicher
     Q_INVOKABLE int paste(const QStringList &paths, const QString &dir, bool move) const;
+    // Bild als Hintergrund setzen (nocta-ctl liest es im Hintergrund ein); Ergebnis über notice()
+    Q_INVOKABLE void setWallpaper(const QString &path);
     Q_INVOKABLE bool open(const QString &path) const;
     Q_INVOKABLE QString humanBytes(qint64 b) const;
     // Laufwerke (USB-Sticks, Windows-Partition …) aus `lsblk -J`: {name, path, glyph, device,
@@ -36,6 +38,8 @@ public:
     Q_INVOKABLE QString mount(const QString &device);
     Q_INVOKABLE bool eject(const QString &device, bool powerOff);
     Q_INVOKABLE QString lastError() const { return m_error; }
+signals:
+    void notice(const QString &text);
 
 private:
     QString m_error;

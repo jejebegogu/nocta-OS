@@ -14,6 +14,7 @@
     { "page": "Anzeige", "title": "Skalierung", "words": "größe zoom text größer kleiner dpi hidpi 4k" },
     { "page": "Anzeige", "title": "Variable Bildwiederholrate", "words": "vrr freesync g-sync gsync adaptive sync gaming ruckeln tearing" },
     { "page": "Anzeige", "title": "Körnung", "words": "rauschen grain glas look aussehen" },
+    { "page": "Hintergrund", "words": "hintergrundbild wallpaper desktop schreibtisch foto bild background tapete aussehen design" },
     { "page": "Eingabe & Geräte", "title": "Mauszeiger", "words": "cursor maus zeiger pfeil größe" },
     { "page": "Mitteilungen", "words": "benachrichtigungen notifications hinweise popup meldungen" },
     { "page": "Mitteilungen", "title": "Nicht stören", "words": "ruhe stumm fokus do not disturb dnd" },

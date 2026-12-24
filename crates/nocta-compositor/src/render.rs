@@ -702,7 +702,7 @@ fn shell_elements<R>(
     acc: &mut Vec<NoctaElement<R>>,
     scale: f64,
     phys: smithay::utils::Size<i32, smithay::utils::Physical>,
-    wallpaper: Option<&crate::wallpaper::Wallpaper>,
+    wallpaper: Option<&nocta_design::wallpaper::Wallpaper>,
     now: std::time::Instant,
 ) where
     R: SceneCapture,
@@ -784,31 +784,17 @@ where
     };
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
-    // Körnung geändert (Einstellungen → Anzeige): Hintergrund und Fensterrahmen neu rastern
+    // Körnung geändert (Einstellungen → Anzeige): Fensterrahmen neu rastern (Hintergrund: background.rs)
     {
         thread_local! { static LOOK: std::cell::Cell<Option<nocta_design::look::Look>> = const { std::cell::Cell::new(None) }; }
         let now_look = nocta_design::look::look();
         if LOOK.with(|l| l.replace(Some(now_look))).is_some_and(|old| old != now_look) {
-            state.wallpaper.borrow_mut().clear();
             for w in state.space.elements() {
                 decorations::forget_chrome(w);
             }
         }
     }
-    {
-        // Je Bildschirmgröße ein Hintergrundbild: bei mehreren Bildschirmen mit verschiedenen
-        // Auflösungen würde ein einzelner Zwischenspeicher sonst in jedem Bild neu erzeugt.
-        let mut wp = state.wallpaper.borrow_mut();
-        if !wp.iter().any(|(w, _)| (w.width, w.height) == (phys.w, phys.h)) {
-            let w = crate::wallpaper::generate(phys.w, phys.h);
-            // Hintergrundbild in Gerätepixeln; beim Zeichnen auf die logische Ausgabegröße gesetzt
-            let buf = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, (w.width, w.height), 1, Transform::Normal, None);
-            if wp.len() >= 4 {
-                wp.remove(0);
-            }
-            wp.push((w, buf));
-        }
-    }
+    state.wallpaper.borrow_mut().ensure(&output.name(), (phys.w, phys.h));
     if state.is_locked() {
         return locked_elements(renderer, state, output, phys);
     }
@@ -823,20 +809,21 @@ where
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
-    let wp_guard = wp_all.iter().find(|(w, _)| (w.width, w.height) == (phys.w, phys.h));
+    let backgrounds = wp_all.layers(&output.name(), std::time::Instant::now());
+    let wp_guard = backgrounds.first().map(|(p, _)| &p.wp);
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
     use smithay::desktop::layer_map_for_output;
     use smithay::wayland::shell::wlr_layer::Layer;
     // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
     let mut acc: Vec<NoctaElement<R>> = Vec::new();
-    if let Some((_, buf)) = wp_guard {
+    for (p, alpha) in &backgrounds {
         match MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             (0.0, 0.0),
-            buf,
-            None,
+            &p.buf,
+            Some(*alpha),
             // ganzer Puffer (Quelle) auf die logische Ausgabegröße – passt bei jeder Skalierung
-            Some(Rectangle::from_size((phys.w as f64, phys.h as f64).into())),
+            Some(Rectangle::from_size((p.wp.width as f64, p.wp.height as f64).into())),
             Some(out_geo.size),
             Kind::Unspecified,
         ) {
@@ -846,7 +833,7 @@ where
     }
     let now = std::time::Instant::now();
     // Unter den Fenstern: Hintergrundflächen und Desktop-Widgets, ebenfalls aus Glas
-    shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard.map(|(w, _)| w), now);
+    shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
     // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
     type Genie = Option<crate::anim::SnapAnim>;
     let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Genie)> = Vec::new();
@@ -894,7 +881,7 @@ where
                 let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
                 let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
                     (Some((k, p)), _) => (p, *k),
-                    (None, Some((w, _))) => (&w.pixels, 0),
+                    (None, Some(w)) => (&w.pixels, 0),
                     (None, None) => (&[], 0),
                 };
                 if pixels.len() == (phys.w * phys.h * 4) as usize {
@@ -987,7 +974,7 @@ where
             let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
             let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
                 (Some((k, p)), _) => (p, *k),
-                (None, Some((w, _))) => (&w.pixels, 0),
+                (None, Some(w)) => (&w.pixels, 0),
                 (None, None) => (&[], 0),
             };
             if pixels.len() == (phys.w * phys.h * 4) as usize {
@@ -1069,7 +1056,7 @@ where
     // Vollbild oben: Leiste und Dock treten zurück, Overlay (Menüs, Mitteilungen) bleibt
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
     drop(map);
-    shell_elements(renderer, output, shell, &mut acc, scale, phys, wp_guard.map(|(w, _)| w), now);
+    shell_elements(renderer, output, shell, &mut acc, scale, phys, wp_guard, now);
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc

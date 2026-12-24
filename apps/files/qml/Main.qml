@@ -64,6 +64,7 @@ Window {
     }
     function selPaths() { return Object.keys(selected) }
     function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say("Keine App zum Öffnen gefunden") }
+    Connections { target: fs; function onNotice(text) { win.say(text) } }
     function say(t) { message = t; msgTimer.restart() }
     function doTrash() {
         const ps = selPaths(); if (!ps.length) return
@@ -469,11 +470,12 @@ Window {
             const one = win.selCount === 1
             items = t ? [
                 { label: "Öffnen", on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
+            ].concat(one && fs.kind(t) === "image" ? [{ label: "Als Hintergrund festlegen", on: true, act: () => { win.say("Hintergrund wird gesetzt …"); fs.setWallpaper(t) } }] : []).concat([
                 { label: "Umbenennen", key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
                 { label: "Kopieren", key: "Strg+C", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: false }) },
                 { label: "Ausschneiden", key: "Strg+X", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: true }) },
                 { label: "In den Papierkorb", key: "Entf", on: true, danger: true, act: () => win.doTrash() }
-            ] : [
+            ]) : [
                 { label: "Neuer Ordner", key: "Strg+⇧+N", on: true, act: () => win.newFolder() },
                 { label: "Einfügen", key: "Strg+V", on: win.clip.paths.length > 0, act: () => win.doPaste() },
                 { label: hiddenToggle.on ? "Versteckte ausblenden" : "Versteckte anzeigen", key: "Strg+H", on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
