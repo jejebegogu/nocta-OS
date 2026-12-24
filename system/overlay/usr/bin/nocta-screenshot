@@ -16,9 +16,10 @@ if [ -z "${NOCTA_FROZEN:-}" ] && [ -n "${NOCTA_IPC:-}" ]; then
 fi
 if [ "$area" = true ]; then
     # Leiste oben: Ausschnitt, Fenster, Bildschirm, alle Bildschirme, freie Form (D-111).
-    # Leere Antwort: abgebrochen. Kann nocta-shot nicht starten, bleibt slurp für den Ausschnitt;
-    # ohne Schleier, damit jeder Pixel bleibt, wie er war. Rahmen im Akzent (tokens.toml)
-    wahl=$(nocta-shot) || wahl="bereich $(slurp -d -b 00000000 -s 00000000 -c 5EE8D2FF -w 2)"
+    # Leere Antwort: abgebrochen. Kann nocta-shot nicht starten, bleibt slurp für den Ausschnitt.
+    # Abdunkelung und Rahmen wie dort (overlay und accent in tokens.toml); das Foto kommt aus dem
+    # Standbild und bleibt davon unberührt.
+    wahl=$(nocta-shot) || wahl="bereich $(slurp -d -b 0000008C -s 00000000 -c 5EE8D2FF -w 2 </dev/null)"
     was=${wahl%% *}
     rest=${wahl#* }
     case "$was" in

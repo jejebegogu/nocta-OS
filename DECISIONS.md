@@ -1296,6 +1296,9 @@ Standbild, die Leiste kann deshalb nicht darauf sein. Liegt der Bereich auf eine
 in Gerätepixeln zugeschnitten: grim rechnet bei 125 % oder 150 % sonst zwischen den Pixeln um. Ein
 offenes App-Menü schließt der Compositor beim Einfrieren, sonst hielte es Zeiger und Tastatur fest;
 auf dem Standbild und dem Foto bleibt es zu sehen.
+Alles außer der Auswahl ist abgedunkelt (`overlay`), nur in der Anzeige. Das machen vier gestreckte
+1×1-Flächen (Unterflächen mit wp_viewporter): Beim Ziehen ändern sich nur Lage und Größe, statt je
+Bewegung Millionen Pixel neu zu rechnen und hochzuladen.
 **Alternativen:** slurp mit vorgegebenen Rechtecken (verworfen: keine Leiste, keine freie Form);
 Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
 **Folgen:** Ein Fenster kommt so aufs Foto, wie es zu sehen war, samt dem, was es verdeckt, und mit
