@@ -32,7 +32,8 @@ case "$app" in
     obsidian) name="Obsidian"; fp=md.obsidian.Obsidian ;;
     obs) name="OBS Studio"; fp=com.obsproject.Studio ;;
     gimp) name="GIMP"; fp=org.gimp.GIMP ;;
-    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft|discord|spotify|obsidian|obs|gimp" >&2; exit 2 ;;
+    azahar) name="Azahar"; fp=org.azahar_emu.Azahar ;;
+    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft|discord|spotify|obsidian|obs|gimp|azahar" >&2; exit 2 ;;
 esac
 
 # Flathub-Apps: installiert heißt „flatpak info“ kennt sie; gestartet wird über flatpak run

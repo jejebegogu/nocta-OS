@@ -8,6 +8,7 @@
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
+//! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -68,17 +69,25 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let mut c = state.pointer_fx.config.clone();
             let shake = req.get("shake").and_then(Value::as_bool);
             let ripple = req.get("ripple").and_then(Value::as_bool);
+            let wiggles = req
+                .get("shake_wiggles")
+                .and_then(Value::as_u64)
+                .map(|n| (n.min(255) as u8).clamp(*crate::pointer_fx::WIGGLES.start(), *crate::pointer_fx::WIGGLES.end()));
             // "theme": Ordnername eines XCursor-Themes, "" oder "nocta-zeiger" = Nocta
             let theme = req.get("theme").and_then(Value::as_str);
+            // "color": nocta | white | black | contrast | #rrggbb
+            let color = req.get("color").and_then(Value::as_str).map(crate::cursor::Style::parse);
             let mut err = None;
             if let Some(t) = theme.filter(|t| !t.is_empty() && *t != "nocta-zeiger") {
                 if !crate::cursor::installed_themes().iter().any(|i| i == t) {
                     err = Some(format!("Zeiger-Theme „{t}“ ist nicht installiert"));
                 }
             }
-            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some()) {
+            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some() || color.is_some()) {
                 c.shake = shake.unwrap_or(c.shake);
                 c.ripple = ripple.unwrap_or(c.ripple);
+                c.shake_wiggles = wiggles.unwrap_or(c.shake_wiggles);
+                c.color = color.unwrap_or(c.color);
                 if let Some(t) = theme {
                     c.theme = Some(t.to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger");
                 }
@@ -86,13 +95,27 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 state.needs_redraw = true;
             }
             match err {
-                None => json!({"ok": true, "shake": c.shake, "ripple": c.ripple,
+                None => json!({"ok": true, "shake": c.shake, "shake_wiggles": c.shake_wiggles, "color": c.color.name(), "ripple": c.ripple,
                     "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
                     "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }
         }
-        Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
+        Some("stats") => {
+            let graphics = match &mut state.backend {
+                crate::state::Backend::Drm(b) => Some(crate::drm::graphics(b)),
+                _ => None,
+            };
+            json!({
+                "ok": true,
+                "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed),
+                "snapshot_reads": crate::render::SNAPSHOT_READS.load(std::sync::atomic::Ordering::Relaxed),
+                "frames": state.screencopy.total_renders(),
+                "stalls": crate::watchdog::stats(),
+                "driver": graphics.as_ref().map(|g| g.0.clone()),
+                "renderer": graphics.as_ref().map(|g| g.1.clone()),
+            })
+        }
         // Bildschirm an-/abstecken simulieren (headless, Tests von hotplug.rs)
         Some("hotplug") => {
             let name = req.get("name").and_then(Value::as_str).unwrap_or("");
@@ -351,6 +374,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Ok((w, h)) => json!({"ok": true, "path": path, "width": w, "height": h}),
                 Err(e) => json!({"ok": false, "error": e}),
             }
+        }
+        // Standbild fürs Bildschirmfoto (freeze.rs), solange Prozess `pid` läuft
+        Some("freeze") => {
+            let Some(pid) = req.get("pid").and_then(Value::as_u64) else {
+                return json!({"ok": false, "error": "pid fehlt"});
+            };
+            json!({"ok": state.freeze_screens(req.get("area").and_then(Value::as_bool).unwrap_or(false), Some(pid as u32))})
         }
         // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.
         Some("pointer") => {

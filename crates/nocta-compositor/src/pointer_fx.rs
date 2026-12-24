@@ -2,7 +2,7 @@
 //! auf Strg lässt an seiner Stelle einen Wassertropfen fallen, von dem Wellen ausgehen.
 //!
 //! Beides ist pro Benutzer abschaltbar: `~/.config/nocta/pointer` (Zeilen `shake=on|off`,
-//! `ripple=on|off`), zur Laufzeit über die IPC `pointer_fx` (Einstellungen → Eingabe & Geräte
+//! `shake_wiggles=2…6` (ab dem wievielten Hin und Her der Zeiger groß wird), `ripple=on|off`), zur Laufzeit über die IPC `pointer_fx` (Einstellungen → Eingabe & Geräte
 //! über nocta-ctl). Maße und Zeiten stehen in `[pointer]` der Design-Tokens.
 //!
 //! Gezeichnet wird alles hier: im DRM-Backend der Zeiger selbst (eingebauter Pfeil, skaliert),
@@ -25,14 +25,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
 
-/// Fenster, in dem Richtungswechsel und Weg gezählt werden
-const WINDOW: Duration = Duration::from_millis(700);
-/// So viele Richtungswechsel im Fenster gelten als Schütteln …
-const MIN_REVERSALS: usize = 4;
-/// … wenn dabei mindestens so viel Weg (logische Pixel) zurückgelegt wurde
-const MIN_PATH: f64 = 700.0;
+/// Zeit je Hin und Her, in der die Wackler gezählt werden (Fenster = Wackler × dieser Wert)
+const WINDOW_PER_WIGGLE: Duration = Duration::from_millis(350);
+/// Weg (logische Pixel) je Wackler, der mindestens zurückgelegt sein muss
+const PATH_PER_WIGGLE: f64 = 230.0;
 /// Kürzere Hin- oder Herbewegungen zählen nicht als Richtungswechsel (Zittern)
-const MIN_SEGMENT: f64 = 28.0;
+const MIN_SEGMENT: f64 = 40.0;
+/// Vorgabe: ab dem dritten Hin und Her (Nutzerwunsch 2026-12-24, vorher reichten zwei)
+pub const DEFAULT_WIGGLES: u8 = 3;
+/// Bereich des Reglers in den Einstellungen
+pub const WIGGLES: std::ops::RangeInclusive<u8> = 2..=6;
 /// Strg länger gehalten (oder mit anderer Taste/Klick kombiniert) ist kein Tippen
 const MAX_TAP: Duration = Duration::from_millis(450);
 
@@ -42,14 +44,18 @@ const CTRL_KEYS: [u32; 2] = [37, 105];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub shake: bool,
+    /// Ab dem wievielten Hin und Her (auf einer Achse) der Zeiger groß wird
+    pub shake_wiggles: u8,
     pub ripple: bool,
     /// Zeiger-Theme (XCursor-Ordnername); None = Nocta-Formen
     pub theme: Option<String>,
+    /// Farbe der Nocta-Formen
+    pub color: crate::cursor::Style,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { shake: true, ripple: true, theme: None }
+        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
     }
 }
 
@@ -66,6 +72,12 @@ pub fn parse(text: &str) -> Config {
         match line.split_once('=').map(|(k, v)| (k.trim(), v)) {
             Some(("shake", v)) => c.shake = v.trim() != "off",
             Some(("ripple", v)) => c.ripple = v.trim() != "off",
+            Some(("shake_wiggles", v)) => {
+                if let Ok(n) = v.trim().parse::<u8>() {
+                    c.shake_wiggles = n.clamp(*WIGGLES.start(), *WIGGLES.end());
+                }
+            }
+            Some(("color", v)) => c.color = crate::cursor::Style::parse(v),
             Some(("theme", v)) => c.theme = Some(v.trim().to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger"),
             _ => {}
         }
@@ -83,20 +95,55 @@ fn save(c: &Config) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let on = |b: bool| if b { "on" } else { "off" };
-    std::fs::write(p, format!("shake={}\nripple={}\ntheme={}\n", on(c.shake), on(c.ripple), c.theme.as_deref().unwrap_or("nocta-zeiger")))
+    std::fs::write(
+        p,
+        format!(
+            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\ncolor={}\n",
+            on(c.shake),
+            c.shake_wiggles,
+            on(c.ripple),
+            c.theme.as_deref().unwrap_or("nocta-zeiger"),
+            c.color.name()
+        ),
+    )
 }
 
-/// Erkennt Schütteln aus der Folge von Zeigerpositionen.
+/// XCursor-Theme „nocta-zeiger“ in der neuen Farbe für diesen Benutzer schreiben
+/// (~/.local/share/icons hat Vorrang vor /usr/share/icons). Apps mit eigenen Zeigerbildern
+/// übernehmen es beim nächsten Start; im Hintergrund, weil alle Formen und Größen gerastert werden.
+fn write_user_theme() {
+    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if let Err(e) = crate::cursor::write_xcursor_theme(&dir.join("icons").join("nocta-zeiger")) {
+            tracing::warn!("Zeiger-Theme nicht geschrieben: {e}");
+        }
+    });
+}
+
+/// Erkennt Schütteln aus der Folge von Zeigerpositionen. Gezählt wird je Achse: ein Wackler ist
+/// ein volles Hin und Her, n Wackler sind 2n−1 Richtungswechsel auf derselben Achse. Früher
+/// zählten Wechsel beider Achsen zusammen, dadurch löste schon ein schneller Bogen aus.
 #[derive(Default)]
 struct ShakeDetector {
+    /// 0 = DEFAULT_WIGGLES
+    wiggles: u8,
     last: Option<(Instant, Point<f64, Logical>)>,
     dir: [i8; 2],
     seg: [f64; 2],
-    reversals: VecDeque<Instant>,
+    reversals: [VecDeque<Instant>; 2],
     path: VecDeque<(Instant, f64)>,
 }
 
 impl ShakeDetector {
+    fn with_wiggles(n: u8) -> Self {
+        ShakeDetector { wiggles: n, ..Default::default() }
+    }
+
     /// Neue Position; true, solange geschüttelt wird.
     fn feed(&mut self, now: Instant, pos: Point<f64, Logical>) -> bool {
         let Some((t0, p0)) = self.last.replace((now, pos)) else {
@@ -104,7 +151,7 @@ impl ShakeDetector {
         };
         if now.duration_since(t0) > Duration::from_millis(250) {
             // Pause: neu anfangen
-            *self = ShakeDetector { last: Some((now, pos)), ..Default::default() };
+            *self = ShakeDetector { wiggles: self.wiggles, last: Some((now, pos)), ..Default::default() };
             return false;
         }
         let d = [pos.x - p0.x, pos.y - p0.y];
@@ -115,7 +162,7 @@ impl ShakeDetector {
             let s = d[a].signum() as i8;
             if s != self.dir[a] {
                 if self.dir[a] != 0 && self.seg[a] >= MIN_SEGMENT {
-                    self.reversals.push_back(now);
+                    self.reversals[a].push_back(now);
                 }
                 self.dir[a] = s;
                 self.seg[a] = 0.0;
@@ -123,13 +170,18 @@ impl ShakeDetector {
             self.seg[a] += d[a].abs();
         }
         self.path.push_back((now, d[0].hypot(d[1])));
-        while self.reversals.front().is_some_and(|t| now.duration_since(*t) > WINDOW) {
-            self.reversals.pop_front();
+        let n = if self.wiggles == 0 { DEFAULT_WIGGLES } else { self.wiggles };
+        let window = WINDOW_PER_WIGGLE * n as u32;
+        for r in &mut self.reversals {
+            while r.front().is_some_and(|t| now.duration_since(*t) > window) {
+                r.pop_front();
+            }
         }
-        while self.path.front().is_some_and(|(t, _)| now.duration_since(*t) > WINDOW) {
+        while self.path.front().is_some_and(|(t, _)| now.duration_since(*t) > window) {
             self.path.pop_front();
         }
-        self.reversals.len() >= MIN_REVERSALS && self.path.iter().map(|(_, l)| l).sum::<f64>() >= MIN_PATH
+        let need = 2 * n as usize - 1;
+        self.reversals.iter().any(|r| r.len() >= need) && self.path.iter().map(|(_, l)| l).sum::<f64>() >= PATH_PER_WIGGLE * n as f64
     }
 }
 
@@ -156,9 +208,11 @@ pub struct PointerFx {
 
 impl Default for PointerFx {
     fn default() -> Self {
+        let config = load();
+        crate::cursor::set_style(config.color);
         PointerFx {
-            config: load(),
-            shake: ShakeDetector::default(),
+            shake: ShakeDetector::with_wiggles(config.shake_wiggles),
+            config,
             shake_until: None,
             size: Anim::still(1.0),
             ctrl_down: None,
@@ -175,8 +229,15 @@ impl Default for PointerFx {
 
 impl PointerFx {
     pub fn set_config(&mut self, c: Config) -> Result<(), String> {
+        if c.color != self.config.color {
+            crate::cursor::set_style(c.color);
+            write_user_theme();
+        }
         self.config = c.clone();
         self.cursor_buf.borrow_mut().take();
+        if c.shake_wiggles != self.shake.wiggles {
+            self.shake = ShakeDetector::with_wiggles(c.shake_wiggles);
+        }
         if !c.shake {
             self.shake_until = None;
             self.size = Anim::still(1.0);
@@ -721,9 +782,18 @@ mod tests {
 
     #[test]
     fn config_parse_defaults_and_off() {
-        assert_eq!(parse(""), Config { shake: true, ripple: true, theme: None });
-        assert_eq!(parse("shake=off\nripple=on\n"), Config { shake: false, ripple: true, theme: None });
-        assert_eq!(parse("ripple = off"), Config { shake: true, ripple: false, theme: None });
+        assert_eq!(
+            parse(""),
+            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+        );
+        assert_eq!(
+            parse("shake=off\nripple=on\n"),
+            Config { shake: false, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+        );
+        assert_eq!(
+            parse("ripple = off"),
+            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: false, theme: None, color: crate::cursor::Style::Nocta }
+        );
         assert_eq!(parse("theme=Bibata\n").theme.as_deref(), Some("Bibata"));
         assert_eq!(parse("theme=nocta-zeiger\n").theme, None);
     }
@@ -754,6 +824,42 @@ mod tests {
             hit |= d.feed(t0 + Duration::from_millis(i * 8), pt(500.0 + 120.0 * phase.sin(), 300.0));
         }
         assert!(hit, "Schütteln erkannt");
+    }
+
+    /// Ein schnelles Hin und Her an der Kante x = 500…740 mit `strokes` Strichen à 60 ms
+    fn strokes(d: &mut ShakeDetector, strokes: u64) -> bool {
+        let t0 = Instant::now();
+        let mut hit = false;
+        for i in 0..strokes * 6 {
+            let k = i / 6;
+            let f = (i % 6) as f64 / 6.0;
+            let x = if k % 2 == 0 { 500.0 + 240.0 * f } else { 740.0 - 240.0 * f };
+            hit |= d.feed(t0 + Duration::from_millis(i * 10), pt(x, 300.0));
+        }
+        hit
+    }
+
+    #[test]
+    fn shake_needs_the_third_wiggle_by_default() {
+        // Zwei volle Wackler (vier Striche) reichen nicht mehr
+        assert!(!strokes(&mut ShakeDetector::default(), 4), "zwei Wackler lösen nicht aus");
+        // Beim dritten (sechster Strich beginnt nach dem fünften Wechsel) wird der Zeiger groß
+        assert!(strokes(&mut ShakeDetector::default(), 6), "drei Wackler lösen aus");
+        // Einstellbar: mit 2 schon nach zwei, mit 5 erst nach fünf
+        assert!(strokes(&mut ShakeDetector::with_wiggles(2), 4));
+        assert!(!strokes(&mut ShakeDetector::with_wiggles(5), 6));
+        assert!(strokes(&mut ShakeDetector::with_wiggles(5), 10));
+        // Ein schneller Kreis (je Achse nur ein Wechsel pro Runde) ist kein Schütteln mehr
+        let t0 = Instant::now();
+        let mut d = ShakeDetector::default();
+        let mut any = false;
+        for i in 0..40u64 {
+            let a = i as f64 / 40.0 * std::f64::consts::TAU;
+            any |= d.feed(t0 + Duration::from_millis(i * 10), pt(600.0 + 150.0 * a.cos(), 400.0 + 150.0 * a.sin()));
+        }
+        assert!(!any, "ein Kreis ist kein Schütteln");
+        assert_eq!(parse("shake_wiggles=9\n").shake_wiggles, 6);
+        assert_eq!(parse("").shake_wiggles, DEFAULT_WIGGLES);
     }
 
     #[test]

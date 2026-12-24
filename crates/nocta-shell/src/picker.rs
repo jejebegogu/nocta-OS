@@ -268,7 +268,14 @@ pub fn load(mode: Mode) -> Vec<App> {
             .map(|o| parse_cliphist(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or_default(),
         Mode::Emoji => emoji_entries(),
-        Mode::Apps => crate::desktop::load_all(),
+        Mode::Apps => {
+            // Apps plus einzelne Einstellungen (D-097): „lautstärke“ findet auch Ton → Lautstärke
+            let mut apps = crate::desktop::load_all();
+            if let Ok(json) = std::fs::read_to_string(crate::launcher::SETTINGS_SEARCH) {
+                apps.extend(crate::launcher::settings_entries(&json));
+            }
+            apps
+        }
     }
 }
 

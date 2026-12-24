@@ -29,7 +29,7 @@ struct Screen {
 }
 
 pub struct HeadlessBackend {
-    renderer: PixmanRenderer,
+    pub renderer: PixmanRenderer,
     screens: Vec<Screen>,
     pub frames: u64,
 }

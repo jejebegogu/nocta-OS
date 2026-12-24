@@ -28,7 +28,7 @@ use smithay::reexports::drm::Device as BasicDevice;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Point, Transform};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
@@ -39,8 +39,10 @@ pub struct Surface {
     pub crtc: crtc::Handle,
     pub output: Output,
     compositor: Compositor,
-    /// Ein Bild ist an die Hardware übergeben und wartet auf VBlank.
-    pending: bool,
+    /// Seit wann ein Bild an die Hardware übergeben ist und auf VBlank wartet (None = keins).
+    pending: Option<Instant>,
+    /// Letztes Zeichnen, das eine Mausbewegung angestoßen hat (Begrenzung, siehe `kick_pointer`)
+    kicked: Instant,
     /// Anzahl tatsächlich angezeigter Bilder (VBlank nach Seitenwechsel).
     pub presented: u64,
     /// Modi laut Anschluss (EDID), für die Bildschirmeinstellungen (outputs.rs)
@@ -53,7 +55,7 @@ pub struct Surface {
 
 pub struct DrmBackend {
     pub session: LibSeatSession,
-    renderer: GlesRenderer,
+    pub renderer: GlesRenderer,
     drm: DrmDevice,
     pub surfaces: Vec<Surface>,
     pub node: DrmNode,
@@ -156,7 +158,9 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
                     if let Err(e) = s.compositor.frame_submitted() {
                         tracing::warn!("frame_submitted: {e}");
                     }
-                    s.pending = false;
+                    if let Some(t) = s.pending.take() {
+                        crate::watchdog::flip(t.elapsed());
+                    }
                     s.presented += 1;
                 }
             }
@@ -171,7 +175,9 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     let input_backend = LibinputInputBackend::new(libinput.clone());
     event_loop.handle().insert_source(input_backend, |event, _, state: &mut Nocta| {
         let _w = crate::watchdog::enter(crate::watchdog::Stage::Input);
-        state.process_input_event(event)
+        crate::watchdog::input(&event);
+        state.process_input_event(event);
+        kick_pointer(state);
     })?;
 
     // Bildschirme an- und abstecken (D-046): udev meldet Änderungen an der GPU
@@ -206,7 +212,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
                     tracing::error!("DRM aktivieren: {e}");
                 }
                 for s in b.surfaces.iter_mut() {
-                    s.pending = false;
+                    s.pending = None;
                     if let Err(e) = s.compositor.reset_state() {
                         tracing::warn!("Zustand zurücksetzen: {e}");
                     }
@@ -222,6 +228,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
 
     // Taktgeber: zeichnet Bildschirme ohne ausstehendes Bild, wenn sich etwas geändert hat
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
+        recover_lost_vblank(state);
         if state.needs_redraw {
             render_all(state);
         }
@@ -313,7 +320,8 @@ fn add_connector(
         crtc,
         output: output.clone(),
         compositor,
-        pending: false,
+        pending: None,
+        kicked: Instant::now(),
         presented: 0,
         modes: info.modes().to_vec(),
         conn,
@@ -372,7 +380,7 @@ pub fn screens_off(state: &mut Nocta) {
             if let Err(e) = s.compositor.clear() {
                 tracing::warn!("Bildschirm ausschalten: {e}");
             }
-            s.pending = false;
+            s.pending = None;
         }
     }
 }
@@ -384,7 +392,7 @@ pub fn screens_on(state: &mut Nocta) {
             if let Err(e) = s.compositor.reset_state() {
                 tracing::warn!("Bildschirm einschalten: {e}");
             }
-            s.pending = false;
+            s.pending = None;
         }
     }
 }
@@ -394,14 +402,60 @@ fn render_all(state: &mut Nocta) {
         return;
     }
     let crtcs: Vec<crtc::Handle> = match &state.backend {
-        Backend::Drm(b) => b.surfaces.iter().filter(|s| !s.pending).map(|s| s.crtc).collect(),
+        Backend::Drm(b) => b.surfaces.iter().filter(|s| s.pending.is_none()).map(|s| s.crtc).collect(),
         _ => return,
     };
+    // Vor dem Zeichnen zurücksetzen: schlägt ein Bild fehl, bleibt der neue Wunsch bestehen
+    state.needs_redraw = false;
     for c in crtcs {
         render_crtc(state, c);
     }
-    state.needs_redraw = false;
     state.tick_animations();
+}
+
+/// Nach einer Eingabe den Bildschirm unter dem Zeiger sofort zeichnen, statt bis zu 16 ms auf den
+/// Taktgeber zu warten: sonst liefe der Zeiger auf einem 144-Hz-Bildschirm nur mit 60 Hz.
+/// Höchstens alle 4 ms und nie, solange noch ein Bild auf VBlank wartet; `needs_redraw` bleibt
+/// für die übrigen Bildschirme stehen.
+fn kick_pointer(state: &mut Nocta) {
+    if !state.needs_redraw || state.idle.screen_off {
+        return;
+    }
+    let output = state.output_at(state.pointer_location);
+    let now = Instant::now();
+    let crtc = match (&mut state.backend, output) {
+        (Backend::Drm(b), Some(o)) => b
+            .surfaces
+            .iter_mut()
+            .find(|s| s.output == o && s.pending.is_none() && now.duration_since(s.kicked) >= Duration::from_millis(4))
+            .map(|s| {
+                s.kicked = now;
+                s.crtc
+            }),
+        _ => None,
+    };
+    if let Some(c) = crtc {
+        render_crtc(state, c);
+    }
+}
+
+/// Bleibt die VBlank-Meldung zu einem übergebenen Bild aus (Treiber, Moduswechsel), würde dieser
+/// Bildschirm nie wieder gezeichnet. Nach einer Sekunde gilt das Bild als angezeigt.
+fn recover_lost_vblank(state: &mut Nocta) {
+    let Backend::Drm(b) = &mut state.backend else { return };
+    if !b.session.is_active() {
+        return;
+    }
+    for s in b.surfaces.iter_mut() {
+        if s.pending.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
+            crate::watchdog::note("VBlank fehlt", 1000, &s.output.name());
+            s.pending = None;
+            if let Err(e) = s.compositor.frame_submitted() {
+                tracing::warn!("frame_submitted: {e}");
+            }
+            state.needs_redraw = true;
+        }
+    }
 }
 
 fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
@@ -413,7 +467,7 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         return;
     }
     let DrmBackend { renderer, surfaces, .. } = &mut *b;
-    if let Some(s) = surfaces.iter_mut().find(|s| s.crtc == crtc && !s.pending) {
+    if let Some(s) = surfaces.iter_mut().find(|s| s.crtc == crtc && s.pending.is_none()) {
         let mut elements: Vec<NoctaElement<GlesRenderer>> = Vec::new();
         // Zeiger obenauf (eigener Pfeil, beim Schütteln vergrößert) und Strg-Tropfen
         // (pointer_fx.rs); Client-Cursor folgen – KI-DRM-003
@@ -434,12 +488,19 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
                 if !result.is_empty {
                     let _w = crate::watchdog::enter(crate::watchdog::Stage::QueueFrame);
                     match s.compositor.queue_frame(()) {
-                        Ok(()) => s.pending = true,
-                        Err(e) => tracing::warn!("queue_frame: {e}"),
+                        Ok(()) => s.pending = Some(Instant::now()),
+                        // Nicht angenommen: gleich noch einmal, sonst stünde das Bild bis zur nächsten Änderung
+                        Err(e) => {
+                            crate::watchdog::note("queue_frame", 0, &e.to_string());
+                            state.needs_redraw = true;
+                        }
                     }
                 }
             }
-            Err(e) => tracing::warn!("render_frame: {e}"),
+            Err(e) => {
+                crate::watchdog::note("render_frame", 0, &e.to_string());
+                state.needs_redraw = true;
+            }
         }
         let output = s.output.clone();
         state.backend = Backend::Drm(b);
@@ -504,6 +565,24 @@ pub fn set_vrr(b: &mut DrmBackend, output: &Output, on: bool) -> Result<(), Stri
     s.compositor.use_vrr(on).map_err(|e| format!("VRR nicht setzbar: {e}"))
 }
 
+/// Kernel-Treiber und OpenGL-Renderer, z. B. („nvidia-drm“, „NVIDIA GeForce RTX …“): zeigt, ob die
+/// Grafikkarte zeichnet oder Mesa in Software (llvmpipe).
+pub fn graphics(b: &mut DrmBackend) -> (String, String) {
+    let driver = b.drm.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+    let gl = b.renderer.with_context(|gl| {
+        // SAFETY: Kontext ist aktiv; glGetString liefert NULL oder einen statischen C-String.
+        unsafe {
+            let p = gl.GetString(smithay::backend::renderer::gles::ffi::RENDERER);
+            if p.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(p.cast()).to_string_lossy().into_owned()
+            }
+        }
+    });
+    (driver, gl.unwrap_or_default())
+}
+
 /// Für IPC/Tests: Kurzbeschreibung der DRM-Bildschirme.
 pub fn describe(b: &DrmBackend) -> Vec<serde_json::Value> {
     b.surfaces
@@ -526,7 +605,6 @@ pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
 /// Bildinhalt eines Bildschirms (ohne: des ersten) in Gerätepixeln als B, G, R, A (wie
 /// ARGB8888/XRGB8888 im Speicher). Für Screenshots und Bildschirmfreigabe (screencopy.rs).
 pub fn capture_output(state: &mut Nocta, output: Option<&Output>) -> Result<(u32, u32, Vec<u8>), String> {
-    use crate::render::SceneCapture;
     let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
         return Err("kein DRM-Backend".into());
     };
@@ -536,11 +614,9 @@ pub fn capture_output(state: &mut Nocta, output: Option<&Output>) -> Result<(u32
             Some(o) => o.clone(),
             None => b.surfaces.first().map(|s| s.output.clone()).ok_or("kein Bildschirm")?,
         };
-        let mode = output.current_mode().ok_or("kein Modus")?;
-        let (w, h) = (mode.size.w, mode.size.h);
-        let elements = render::output_elements(&mut b.renderer, state, &output);
-        let bgra =
-            b.renderer.capture_scene(&elements, (w, h), output.current_scale().fractional_scale()).ok_or("Auslesen fehlgeschlagen")?;
+        // Gedrehter Bildschirm: aufrecht zeichnen, dann in die Ausrichtung des Modus drehen
+        let (size, px) = crate::freeze::capture_upright(&mut b.renderer, state, &output).ok_or("Auslesen fehlgeschlagen")?;
+        let (w, h, bgra) = crate::freeze::to_mode_orientation(px, size, output.current_transform());
         Ok((w as u32, h as u32, bgra))
     })();
     state.backend = Backend::Drm(b);

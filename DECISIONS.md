@@ -1050,6 +1050,35 @@ Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelege
 zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
 Neu ist Super+Eingabe für das Terminal.
 
+
+## D-086 · 2026-12-24 · angenommen · Dunkles Farbschema für fremde Apps über das Desktop-Portal
+
+**Kontext:** Nocta ist dunkel, aber Electron-Apps (Claude, Discord), libadwaita und Flatpaks
+fragen das Portal `org.freedesktop.appearance color-scheme`. xdg-desktop-portal-gtk liest dafür
+GSettings `org.gnome.desktop.interface color-scheme`, dessen Vorgabe „default“ = keine Vorliebe
+ist. Claude startete deshalb auf dem echten PC hell.
+**Entscheidung:** `90_nocta.gschema.override` setzt `prefer-dark`; dconf-gsettings-backend
+speichert Änderungen. Einstellungen → Anzeige → Erscheinungsbild (Dunkel, Hell, Wie die App
+will) über `nocta-ctl set color_scheme`. Nocta-eigene Apps bleiben dunkel.
+**Nachweis:** Electron 45 unter Wayland mit xdg-desktop-portal 1.18 und der Nocta-Portalwahl:
+`nativeTheme.shouldUseDarkColors` ist bei „default“ false, bei `prefer-dark` true und folgt dem
+Umschalten live.
+**Alternativen:** eigenes Settings-Portal (unnötig, portal-gtk reicht); Startparameter je App
+(`--force-dark-mode`, verworfen: wirkt nicht auf Flatpaks und muss pro App gepflegt werden).
+
+
+## D-087 · 2026-12-24 · angenommen · App-Center zeigt Debian-Pakete mit AppStream-Namen und -Symbolen
+
+**Kontext:** Unter „Empfohlen“ und in der Suche standen nackte Paketnamen („obs-studio“),
+Anfangsbuchstaben statt Logos und Versionsnummern mit „debian-stable-main“.
+**Entscheidung:** Das App-Center liest die DEP-11-Daten, die apt mit dem Paket appstream lädt
+(/var/lib/swcatalog/yaml, Symbole unter …/icons, 64/128 px über
+/etc/apt/apt.conf.d/51nocta-appstream-icons), eigener kleiner Leser in apps/store/appstream.h im
+Hintergrund (~1 s). Name und Beschreibung deutsch, wo vorhanden. Version und Quelle stehen nur
+noch auf der Updates-Seite. Was unter „Beliebt“ steht, taucht unter „Empfohlen“ nicht doppelt auf.
+**Alternativen:** libappstream-qt (zusätzliche Bibliothek, für drei Felder unnötig);
+`appstreamcli` je Paket aufrufen (zu langsam für Suchergebnisse).
+
 ## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
 „Dynamic Island“, mit aufwendigen Animationen und frei wählbar.
@@ -1154,3 +1183,82 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+Nachtrag: `gnome-keyring-daemon --unlock` mit leerer Eingabe legt keinen Schlüsselbund an (im
+VM-Lauf fehlte `keyringauto=ok`, lokal nachgestellt). keyring-setup schreibt deshalb selbst einen
+leeren Schlüsselbund im Klartextformat (Rechte 600), wie GNOME es bei leerem Passwort tut; er
+öffnet sich in jeder Sitzung ohne Nachfrage.
+
+## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
+**Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
+mehreren Threads dazu; eine handgepflegte Liste aller Zeilen würde schnell veralten.
+**Entscheidung:** Suchfeld oben in der Seitenleiste (Strg+F). Der Suchindex entsteht beim Tippen
+aus dem Inhalt selbst: jede NRow (Titel, Untertitel) und jede NGroup-Überschrift unter einem
+obersten Block mit `objectName` = Seitenname, dazu alle nocta-sysconf-Einstellungen (Gruppe →
+Seite) und die Alltagswörter aus `/usr/share/nocta/settings-search.json` („blaulicht“ →
+Nachtlicht, „kopfhörer“ → Bluetooth). Treffer öffnen die Seite, scrollen zur Zeile und lassen sie
+kurz aufleuchten. Der Starter (Super) liest dieselbe Datei und zeigt ab zwei Buchstaben auch
+Einstellungen; sie öffnen `nocta-settings --page SEITE --find TITEL`.
+**Folgen:** Neue Seite auffindbar machen: `objectName: "Seitenname"` auf ihren obersten Block in
+Main.qml; Alltagswörter optional in settings-search.json.
+
+## D-098 · 2026-12-24 · angenommen · Einrasten erst nach Halten, größere Greifzonen, Alt+Tab ohne Umstapeln
+**Kontext:** Rückmeldungen vom echten PC: Die Layout-Auswahl erschien schon 56 px unter der
+Leiste, Fenster ließen sich kaum in der Größe ändern (7 px Greifrand), Alt+Tab holte jedes
+durchblätterte Fenster nach vorn.
+**Entscheidung:** Oben gegen den Bildschirmrand ziehen zeigt sofort Maximieren (bleibt die
+Vorgabe beim Loslassen); erst nach `motion.hold` (400 ms) Halten kommt die Layout-Auswahl.
+Seitenränder rasten wie bisher nur direkt am Rand ein. Greifrand außen 12 px, Ecken greifen
+entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an den Kanten bleibt das
+Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
+nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
+kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).
+Nachtrag: Ein Klick auf die Titelleiste ändert Größe und Lage nicht mehr; maximierte und
+eingerastete Fenster lösen sich erst, wenn der Zeiger `spacing.sm` weit gezogen wurde (vorher
+stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren). Doppelklick auf die
+Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
+kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
+
+## D-099 — Nur das oberste Fenster an einer Stelle zählt; Neu-Setzen der Lage ändert den Stapel nicht
+
+**Kontext:** Ein Klick auf eine Stelle, hinter der die Titelleiste eines verdeckten Fensters lag,
+holte dieses Fenster nach vorn (Titelleisten wurden von oben nach unten geprüft, ohne den Inhalt
+der Fenster davor). Außerdem legt smithays `map_element` ein Fenster immer ganz nach oben, auch mit
+`activate = false`; jede neue Größe oder Lage (X11-ConfigureNotify von Electron-Apps wie Claude,
+Maximieren, Vollbild, Einrasten, Bildschirmwechsel) schob es so über alle anderen.
+**Entscheidung:** `Nocta::window_at` liefert das oberste Fenster unter dem Zeiger, Inhalt und
+Nocta-Titelleiste zusammen gerechnet. Klick, Zeigerfokus, Zeigerform, Greifränder,
+Titelleistenknöpfe und Super+Ziehen gehen nur noch über diese Funktion. Lageänderungen bereits
+abgebildeter Fenster laufen über `Nocta::relocate`, das die Stapelreihenfolge erhält; nur Öffnen,
+Wiederherstellen und Fokussieren holen ein Fenster nach vorn.
+
+## D-100 · 2026-12-24 · angenommen · Keine Bildarbeit in Fenstergröße auf dem Prozessor, Glas nur bei Änderung in Reichweite
+**Kontext:** Auf dem echten PC (RTX 5070 Ti, 3440×1440) stand das Bild beim Öffnen jedes Fensters
+und bei Super etwa eine halbe Sekunde; Überfahren der Einstellungen ruckelte. Gemessen: Der
+Fensterschatten wurde bei jeder Größen- und Fokusänderung in voller Größe auf dem Prozessor
+weichgezeichnet (3420×1360: 1047 ms). Jede Zeichnung eines Fensters ließ das Glas von Leiste und
+Dock neu rechnen, und jede Sekunde wurde je Fenster der ganze Bildschirm von der GPU zurückgelesen.
+**Entscheidung:** Schatten werden einmal klein gerechnet und gestreckt (Ecken fest, Kanten und
+Mitte gedehnt; bildgleich bis auf eine Rundungsstufe), der Bauch ist nur noch ein Streifen am
+unteren Rand. Glas nimmt nur die Elemente in Reichweite seines Weichzeichners auf und rechnet nur
+neu, wenn sich dort etwas ändert. Standbilder für selbst schließende Apps bleiben auf der GPU und
+werden erst beim Schließen gelesen. Zeigerbewegung fordert selbst ein Bild an. Angeheftete Fenster
+liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert zu werden.
+**Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
+rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
+`nocta-ctl report` (Einstellungen → System → Diagnose).
+
+## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und
+genau das zeigen, was beim Drücken des Kürzels zu sehen war. Bisher lief alles weiter, und grim nahm
+erst nach der Auswahl auf.
+**Entscheidung:** Der Compositor nimmt beim Tastendruck alle Bildschirme auf, bevor er
+`nocta-screenshot` startet (`freeze.rs`), zeigt diese Aufnahme 1:1 und legt nur die Auswahl von slurp
+und den Zeiger darüber. wlr-screencopy liefert so lange dieselben Pixel. Beim Bereich läuft der
+Bildschirm nach der Auswahl weiter, beim ganzen Bildschirm nach 0,3 s; die Aufnahme bleibt, bis das
+Skript fertig ist. Klicks und Kürzel erreichen in der Zeit nur die Auswahl (außer Medientasten,
+Sperren, VT-Wechsel, Abmelden). Der helle Schleier von slurp entfällt, der Rahmen ist im Akzent.
+**Alternativen:** wayfreeze/hyprpicker als eigenes Programm (verworfen: startet erst nach dem
+Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: Ton, Anrufe und
+Downloads würden stocken).
+**Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
+zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.

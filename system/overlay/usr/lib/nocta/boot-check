@@ -402,15 +402,17 @@ keyring_check() {
     # Wie bei automatischer Anmeldung (ohne PAM-Passwort): keyring-setup legt den Schlüsselbund an,
     # secret-tool speichert und liest ohne Passwortabfrage (D-096; wie die Kalender-Adresse der Insel)
     command -v dbus-run-session >/dev/null 2>&1 || return 0
-    install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg
-    out=$(timeout 60 runuser -u nocta -- env HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg \
+    # Eigener, frischer Benutzerordner: in /home/nocta liegt schon der Schlüsselbund, den
+    # pam_gnome_keyring bei der Anmeldung mit Passwort angelegt hat
+    install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg /run/nocta-kr-home
+    out=$(timeout 60 runuser -u nocta -- env HOME=/run/nocta-kr-home XDG_RUNTIME_DIR=/run/nocta-user-xdg \
         dbus-run-session -- sh -c '/usr/lib/nocta/keyring-setup
             printf geheim | timeout 20 secret-tool store --label "Nocta-Test" nocta boot-check 2>&1
             timeout 20 secret-tool lookup nocta boot-check 2>&1' 2>&1)
-    if [ "$(echo "$out" | tail -n1)" = geheim ] && [ -e /home/nocta/.local/share/keyrings/login.keyring ]; then
+    if [ "$(echo "$out" | tail -n1)" = geheim ] && [ -e /run/nocta-kr-home/.local/share/keyrings/login.keyring ]; then
         msg="$msg keyringauto=ok"
     else
-        log "NOCTA-DRM-LOG: keyring auto: $(echo "$out" | tr '\n' '|' | cut -c1-300) $(ls /home/nocta/.local/share/keyrings 2>&1 | tr '\n' ' ')"
+        log "NOCTA-DRM-LOG: keyring auto: $(echo "$out" | tr '\n' '|' | cut -c1-300) $(ls /run/nocta-kr-home/.local/share/keyrings 2>&1 | tr '\n' ' ')"
     fi
 }
 

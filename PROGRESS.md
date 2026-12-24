@@ -27,6 +27,45 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Fenster wuchs, wenn ein Programm die Titelleiste während SetWindowPos aus dem Stil nahm; Sprungstellen für
   32 Bit räumten bei gemeinsam genutzten Methoden die falsche Zahl Argumente ab; SAFEARRAY las in 64 Bit am falschen Platz.
 - Nachweis: `chromium_start`, `directwrite_fonts` (64 und 32 Bit), von Hand headless mit dem echten Programm.
+### 2026-12-24 · App-Center: ganze Seite scrollt, schöne Debian-Einträge, Azahar (Design-Thread)
+- Entdecken: Beliebt und Empfohlen scrollen gemeinsam, nur die Suche bleibt oben; Updates-Kopf
+  scrollt mit. Doppelte Einträge (OBS, GIMP) unter Empfohlen ausgeblendet.
+- D-087: AppStream-Namen, deutsche Beschreibungen und Logos für Debian-Pakete; Test appstream-test.
+  Headless mit echtem PackageKit (Ubuntu-Container) geprüft: Audacity, Inkscape, Kdenlive, Krita,
+  LibreOffice, Thunderbird, VLC mit Logos. Auf Debian trixie noch nicht auf Hardware gesehen.
+- Azahar (Flathub org.azahar_emu.Azahar, Manifest im Flathub-Repo geprüft) unter Beliebt.
+### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-100)
+- Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
+  maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
+  Einstellungen überfahren 179 → 25 ms (Glasaufnahmen dabei 60 → 0). Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Zeigerbewegung allein löst ein Bild aus; verlorene VBlanks und Zeichenfehler lassen das Bild nicht mehr stehen.
+- Angeheftete Fenster flackern nicht mehr, wenn dahinter ein Fenster gezogen wird.
+- Glas an Leiste und Dock mischt am Bildschirmrand keine Farben vom gegenüberliegenden Rand mehr ein.
+- Vollbild auf einem kleineren zweiten Bildschirm malte seine schwarzen Balken auch über den ersten; jetzt nur über den eigenen.
+- Neu: Einstellungen → System → Diagnose (Grafiktreiber, „Bericht erstellen“), `nocta-ctl report`.
+- Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
+  `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
+  `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
+- Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
+  Bildschirme werden unter DRM jetzt in richtiger Ausrichtung aufgenommen.
+- Nachweis: zwei neue Tests in `tests/everyday.rs`; Durchlauf mit echtem slurp/grim und einem
+  Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
+  dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
+
+### 2026-12-24 · Zeigerfarben (Design-Thread)
+- Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
+  oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für
+  den selbst gezeichneten Zeiger und den Wackel-Zeiger (headless geprüft: schwarz/weiß, rot);
+  das XCursor-Theme nocta-zeiger wird in ~/.local/share/icons neu geschrieben (Datei geprüft: rot),
+  Apps mit eigenen Zeigerbildern übernehmen es beim nächsten Start.
+- Fix: gespeicherte Wackel-Empfindlichkeit galt erst nach einer Änderung, jetzt schon beim Start.
+### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
+- Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
+- „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.
+- D-086: Portal meldet `prefer-dark`; Umschalter unter Anzeige → Erscheinungsbild. Electron
+  folgt nachweislich live (siehe D-086). Mit der echten Claude-App noch nicht auf Hardware geprüft.
 ### 2026-12-24 · Alle 18 ArtCraft-Apps als Windows-Programme installiert (Windows-Thread, D-078)
 - Die offizielle Windows-Fassung des ArtCraft Launchers läuft, lädt alle 18 ArtCraft-Apps, prüft Signatur und Sperrlisten und
   installiert sie. Jede App startet bis zum Hauptfenster (von Hand headless, Software-Vulkan).

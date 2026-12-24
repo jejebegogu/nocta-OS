@@ -37,6 +37,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ("minimize", "super+m"),
     ("restore", "super+shift+m"),
     ("terminal", "super+return"),
+    ("tasks", "ctrl+shift+escape"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]

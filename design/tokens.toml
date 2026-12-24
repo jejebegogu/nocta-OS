@@ -104,6 +104,8 @@ hover    = 160   # Hover-/Auswahl-Füllung: schnell an, weich auslaufen (ease-ou
 press    = 90    # Drücken: fast sofort
 open     = 280   # Fenster/Panels öffnen (ease-spring, leichtes Nachfedern)
 close    = 190   # Schließen/Minimieren (ease-accelerate, kürzer als Öffnen)
+hold     = 400   # Fenster oben am Rand so lange halten, bis die Einrast-Auswahl erscheint
+double-click = 400 # zwei Klicks auf die Titelleiste in dieser Zeit = maximieren
 # Kurven als kubische Bézier (x1, y1, x2, y2)
 ease-out        = [0.16, 1.0, 0.3, 1.0]   # startet steil, bremst lang ab – für Hover und Füllungen
 ease-spring     = [0.34, 1.32, 0.64, 1.0] # schießt ~4 % über und federt zurück – für Öffnen
@@ -120,7 +122,7 @@ border-width    = 1
 control-width   = 26   # Segment eines Knopfs in der Steuerkapsel (rechts)
 control-height  = 20   # Höhe der Steuerkapsel
 glass-tint      = 1.0  # Faktor auf die Deckkraft von surface/surface-raised über dem Blur
-resize-margin   = 6
+resize-margin   = 12   # Greifrand außen; Ecken greifen zusätzlich entlang der Kanten und innen im runden Eckstück
 # Glaskörper (DESIGN.md „Kante bricht Licht“): Breite der gewölbten Glaskante in px,
 # wie weit sie den Hintergrund versetzt (Lichtbrechung) und Körnung des Mattglases (8-Bit-Stufen).
 bevel           = 14
