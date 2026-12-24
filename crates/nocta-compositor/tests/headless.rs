@@ -274,6 +274,7 @@ fn open_resizable(
     let xdg = st.wm_base.clone().unwrap().get_xdg_surface(&surface, &qh, ());
     let toplevel = xdg.get_toplevel(&qh, ());
     toplevel.set_title(title.into());
+    toplevel.set_app_id("nocta.video".into());
     surface.commit();
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
     let win = TestWindow { surface, shm: st.shm.clone().unwrap(), qh, runtime: runtime.to_path_buf(), argb, toplevel };
@@ -1673,6 +1674,19 @@ fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
     assert_eq!(window_by_title(&c, "Video")["minimized"], false);
     assert_eq!(focused_title(&c), "Video");
+    // Die App steht danach mit ihrer Vorgabe in der Liste je App (Einstellungen)
+    let apps = std::fs::read_to_string(home.join(".config/nocta/pip-apps")).unwrap();
+    assert_eq!(apps, "nocta.video on\n");
+    // Für diese App abgeschaltet: kein Bild-in-Bild
+    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video off\n").unwrap();
+    for _ in 0..30 {
+        win.draw(&conn, &mut q, &mut st, W, H);
+    }
+    super_m(&c);
+    assert_eq!(window_by_title(&c, "Video")["minimized"], true);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], true);
+    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video on\n").unwrap();
     // Abgeschaltet in den Einstellungen: kein Bild-in-Bild mehr
     std::fs::create_dir_all(home.join(".config/nocta")).unwrap();
     std::fs::write(home.join(".config/nocta/pip"), "off\n").unwrap();
