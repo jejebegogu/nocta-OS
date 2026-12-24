@@ -29,35 +29,85 @@ ColumnLayout {
         }
     }
 
-    NGroup {
-        title: "Standard-Apps"
+    // Erklärung oben: worum es auf der Seite geht
+    Text {
+        Layout.fillWidth: true; wrapMode: Text.Wrap
+        text: "Lege fest, welche App eine Datei öffnet, wenn du sie doppelt anklickst, und welche Apps nach dem Anmelden von selbst starten."
+        color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+    }
+
+    Text {
+        text: "Öffnen mit"
+        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+        leftPadding: Theme.spacingXs
+    }
+    Text {
+        visible: !page.defs
+        text: "Wird geladen …"
+        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+    }
+    // Je Dateiart eine Kachel: Symbol der Art, Name, darunter die gewählte App
+    GridLayout {
+        id: grid
+        visible: !!page.defs
         Layout.fillWidth: true
-        NRow {
-            visible: !page.defs
-            title: "Wird geladen …"
-            divider: false
-        }
+        columns: width > 760 ? 3 : 2
+        columnSpacing: Theme.spacingMd; rowSpacing: Theme.spacingMd
+        readonly property var glyphs: ({ browser: "globe", mail: "user", video: "video", music: "audio", image: "image", pdf: "doc", text: "keyboard", archive: "drive", files: "home" })
         Repeater {
             model: page.defs ? page.defs.categories : []
-            NRow {
-                id: catRow
+            Rectangle {
+                id: card
                 required property var modelData
                 required property int index
-                title: modelData.name
-                subtitle: modelData.apps.length === 0 ? "Keine passende App installiert" : ""
-                divider: index < page.defs.categories.length - 1
+                readonly property var cur: modelData.apps.find(a => a.id === modelData.current) || null
+                readonly property bool none: modelData.apps.length === 0
+                Layout.fillWidth: true; Layout.preferredWidth: 1
+                implicitHeight: 104
+                radius: Theme.radiusLg
+                color: hov.hovered ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.16)
+                border.width: 1; border.color: hov.hovered ? Theme.colorEdgeLight : Theme.colorEdgeLightSoft
+                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                HoverHandler { id: hov }
+                Rectangle { // Art-Symbol in einer Akzentkachel
+                    id: kind
+                    x: Theme.spacingMd; y: Theme.spacingMd
+                    width: 32; height: 32; radius: Theme.radiusMd
+                    color: card.none ? Qt.rgba(1, 1, 1, 0.06) : Theme.colorAccentSubtle
+                    NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: grid.glyphs[card.modelData.id] || "doc"; color: card.none ? Theme.colorTextTertiary : Theme.colorAccent }
+                }
+                Text {
+                    anchors.left: kind.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: Theme.spacingMd
+                    anchors.verticalCenter: kind.verticalCenter
+                    text: card.modelData.name; elide: Text.ElideRight
+                    color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
+                }
+                // Gewählte App bzw. Auswahl
                 NSelect {
-                    visible: catRow.modelData.apps.length > 0
-                    // Aktuelle Wahl immer sichtbar, auch ohne Eintrag in der Liste
+                    visible: !card.none
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
+                    implicitWidth: 0
                     model: {
-                        const m = catRow.modelData.apps.map(a => ({ value: a.id, label: a.name }));
-                        const cur = catRow.modelData.current;
-                        if (!cur) m.unshift({ value: "", label: "Nicht festgelegt" });
+                        const m = card.modelData.apps.map(a => ({ value: a.id, label: a.name }));
+                        const cur = card.modelData.current;
+                        if (!cur) m.unshift({ value: "", label: "Automatisch (erste passende App)" });
                         else if (!m.some(a => a.value === cur)) m.unshift({ value: cur, label: cur.replace(/\.desktop$/, "") });
                         return m;
                     }
-                    current: catRow.modelData.current
-                    onPicked: (v) => ctl.runAsync("apps-set:" + catRow.modelData.id, ["apps", "default", catRow.modelData.id, v])
+                    current: card.modelData.current
+                    onPicked: (v) => ctl.runAsync("apps-set:" + card.modelData.id, ["apps", "default", card.modelData.id, v])
+                }
+                // Keine passende App: Weg ins App-Center statt einer leeren Zeile
+                Rectangle {
+                    visible: card.none
+                    anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
+                    width: ac.implicitWidth + 28; height: 30; radius: 15
+                    color: am.containsMouse ? Theme.colorAccentSubtle : Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1; border.color: am.containsMouse ? Theme.colorEdgeLight : Theme.colorBorder
+                    Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    Text { id: ac; anchors.centerIn: parent; text: "Keine App · im App-Center suchen"; color: am.containsMouse ? Theme.colorAccent : Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.DemiBold }
+                    MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("nocta-store") }
                 }
             }
         }
@@ -68,8 +118,8 @@ ColumnLayout {
         Layout.fillWidth: true
         NRow {
             visible: !!page.auto && page.auto.entries.length === 0
-            title: "Noch keine Programme"
-            subtitle: "Unten eine App wählen, die nach dem Anmelden von selbst startet."
+            title: "Noch keine Apps"
+            subtitle: "Wähle unten eine App, die nach dem Anmelden von selbst startet."
         }
         Repeater {
             model: page.auto ? page.auto.entries : []
@@ -77,7 +127,8 @@ ColumnLayout {
                 id: autoRow
                 required property var modelData
                 title: modelData.name
-                subtitle: modelData.system ? "Vom System eingerichtet" : ""
+                icon: modelData.icon || modelData.id.replace(/\.desktop$/, "")
+                subtitle: modelData.system ? "Vom System eingerichtet · lässt sich nur abschalten" : (modelData.enabled ? "Startet nach dem Anmelden" : "Ausgeschaltet")
                 RowLayout {
                     spacing: 10
                     NSwitch {
@@ -103,7 +154,7 @@ ColumnLayout {
             divider: false
             subtitle: page.error
             NSelect {
-                model: [{ value: "", label: "App wählen …" }].concat(page.defs ? page.defs.all.filter(a => !page.auto || !page.auto.entries.some(e => e.id === a.id)).map(a => ({ value: a.id, label: a.name })) : [])
+                model: [{ value: "", label: "+ App hinzufügen …" }].concat(page.defs ? page.defs.all.filter(a => !page.auto || !page.auto.entries.some(e => e.id === a.id)).map(a => ({ value: a.id, label: a.name })) : [])
                 current: ""
                 onPicked: (v) => { if (v) ctl.runAsync("auto-set:" + v, ["autostart", "add", v]) }
             }

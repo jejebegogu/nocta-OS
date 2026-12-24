@@ -66,9 +66,9 @@ Item {
                 }
                 Behavior on width { enabled: b.progress >= 0; NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 SequentialAnimation on x {
-                    running: b.phase === "working" && b.progress < 0; loops: Animation.Infinite
-                    NumberAnimation { from: 0; to: 176 * 0.62; duration: 800; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 176 * 0.62; to: 0; duration: 800; easing.type: Easing.InOutSine }
+                    running: b.phase === "working" && b.progress < 0 && Theme.motionFactor > 0; loops: Animation.Infinite
+                    NumberAnimation { from: 0; to: 176 * 0.62; duration: 800 * Theme.motionFactor; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 176 * 0.62; to: 0; duration: 800 * Theme.motionFactor; easing.type: Easing.InOutSine }
                 }
                 onVisibleChanged: x = 0
             }
@@ -108,12 +108,12 @@ Item {
     SequentialAnimation {
         id: jump
         ParallelAnimation {
-            NumberAnimation { target: hop; property: "y"; from: 0; to: -7; duration: 140; easing.type: Easing.OutQuad }
-            NumberAnimation { target: tick; property: "scale"; from: 0; to: 1.3; duration: 180; easing.type: Easing.OutBack }
+            NumberAnimation { target: hop; property: "y"; from: 0; to: -7; duration: 140 * Theme.motionFactor; easing.type: Easing.OutQuad }
+            NumberAnimation { target: tick; property: "scale"; from: 0; to: 1.3; duration: 180 * Theme.motionFactor; easing.type: Easing.OutBack }
         }
         ParallelAnimation {
-            NumberAnimation { target: hop; property: "y"; to: 0; duration: 260; easing.type: Easing.OutBounce }
-            NumberAnimation { target: tick; property: "scale"; to: 1; duration: 240; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
+            NumberAnimation { target: hop; property: "y"; to: 0; duration: 260 * Theme.motionFactor; easing.type: Easing.OutBounce }
+            NumberAnimation { target: tick; property: "scale"; to: 1; duration: 240 * Theme.motionFactor; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
         }
     }
 

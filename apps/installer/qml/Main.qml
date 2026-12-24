@@ -132,9 +132,9 @@ Window {
                             }
                             Rectangle { anchors.centerIn: parent; width: 30; height: 30; radius: 15; color: Theme.colorTextPrimary; opacity: 0.9 }
                             SequentialAnimation on scale {
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 1.05; duration: 1800; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
+                                loops: Animation.Infinite; running: Theme.motionFactor > 0
+                                NumberAnimation { to: 1.05; duration: 1800 * Theme.motionFactor; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1.0; duration: 1800 * Theme.motionFactor; easing.type: Easing.InOutSine }
                             }
                         }
                         Text { text: "Willkommen bei Nocta"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
@@ -412,7 +412,7 @@ Window {
                                         GradientStop { position: 0.5; color: Theme.colorSheen }
                                         GradientStop { position: 1; color: "transparent" }
                                     }
-                                    NumberAnimation on x { from: -80; to: fill.width; duration: 1600; loops: Animation.Infinite; running: installer.running }
+                                    NumberAnimation on x { from: -80; to: fill.width; duration: 1600 * Theme.motionFactor; loops: Animation.Infinite; running: installer.running && Theme.motionFactor > 0 }
                                 }
                             }
                         }
@@ -436,10 +436,10 @@ Window {
                                         border.color: ph.isActive ? (installer.error !== "" ? Theme.colorDanger : Theme.colorAccent) : Theme.colorEdgeLightSoft
                                         NGlyph { anchors.centerIn: parent; name: "check"; width: 14; height: 14; color: Theme.colorTextOnAccent; visible: ph.isDone }
                                         SequentialAnimation on opacity {
-                                            running: ph.isActive && installer.running; loops: Animation.Infinite
+                                            running: ph.isActive && installer.running && Theme.motionFactor > 0; loops: Animation.Infinite
                                             onStopped: parent.opacity = 1
-                                            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
-                                            NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 0.35; duration: 700 * Theme.motionFactor; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 1; duration: 700 * Theme.motionFactor; easing.type: Easing.InOutSine }
                                         }
                                     }
                                     Column {

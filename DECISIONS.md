@@ -847,6 +847,34 @@ nichts tut, sobald ~/.config/nocta/welcome-done existiert („Los geht’s“). 
 „Erste Schritte“ und lässt sich jederzeit wieder öffnen. Die Live-Sitzung startet keinen
 Autostart, dort bleibt der Installer vorn.
 
+## D-084 · 2026-12-24 · angenommen · Animationen: Tempo, alles aus, einzelne Bereiche
+**Kontext:** Der Nutzer will Animationen schneller stellen, insgesamt abschalten und einzelne
+abschalten können (DESIGN.md nennt „Bewegung reduzieren“).
+**Entscheidung:** Eine Datei `~/.config/nocta/motion` (`speed=0.5…3`, `all=on|off`,
+`off=bereich,…`) für alles. Rust liest sie über `nocta_design::motion::prefs()` (höchstens
+einmal pro Sekunde neu, nach Änderungsdatum); `scaled(bereich, ms)` liefert die Dauer, null
+heißt ohne Bewegung. Der Compositor nutzt die Bereiche open, close, minimize, maximize,
+switcher und shell (Layer-Einblendung), Shell-Clients setzen per `set_area("shell")` ihren Bereich,
+die Insel "island". Qt-Apps bekommen über apps/shared/motion.h ein globales `NoctaMotion`
+(Dateiüberwachung) und Theme.qml rechnet alle `duration*` mit `motionFactor`. Bereiche der Apps:
+files, appcenter, apps. Bedienung unter Einstellungen → Animationen, gespeichert über
+`nocta-ctl set motion_speed|motion_all|motion_area`.
+**Folgen:** OSD, Nachtlicht-Überblendung, Bildschirm-Probe und Zeiger-Effekte folgen nur
+NOCTA_ANIM_SLOW, nicht der Einstellung (KI-DESIGN-002).
+## D-085 · 2026-12-24 · angenommen · Eigene Tastenkürzel und umbelegbare Nocta-Kürzel
+Einstellungen → Tastenkürzel schreibt ~/.config/nocta/shortcuts.json, der Compositor liest sie
+bei Änderung neu (höchstens alle 500 ms geprüft). Ein Kürzel ist eine Folge von Schritten
+(Modifikatoren plus Taste, xkb-Name ohne Umschalt-Ebene), damit auch „Strg halten und g h g d
+tippen“ geht, auch mit doppelten Tasten; zwischen zwei Schritten höchstens 2 s. Nur die letzte
+Taste eines erkannten Kürzels wird der App vorenthalten. Die Tasten davor gehen weiter an
+die App, weil das Zurückhalten jede Eingabe blockieren würde, die mit derselben Taste beginnt;
+die Einstellungen weisen darauf hin. Aktionen: App öffnen (Desktop-ID über `nocta-ctl launch`),
+Befehl (`sh -c`), Bildschirmfoto, Einstellung (`nocta-ctl set`), Nocta-Funktion. Die
+Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelegen oder abschalten.
+Überschneidungen mit üblichen Programm-Kürzeln (Strg+Y = Wiederholen …) und Doppelbelegungen
+zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
+Neu ist Super+Eingabe für das Terminal.
+
 ## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
 „Dynamic Island“, mit aufwendigen Animationen und frei wählbar.

@@ -1328,3 +1328,52 @@ fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Eigene Tastenkürzel (D-085): lange Folge mit wiederholter Taste startet einen Befehl,
+/// das umbelegte Terminal-Kürzel (Strg+Y) startet das Terminal, die abgeschaltete Vorgabe
+/// (Super+Eingabe) nicht mehr.
+#[test]
+fn custom_shortcuts_sequences_and_rebound_builtins() {
+    let mark = std::env::temp_dir().join(format!("nocta-kuerzel-{}", std::process::id()));
+    std::fs::create_dir_all(&mark).unwrap();
+    let term = format!("touch {}/terminal", mark.display());
+    let c = start_backend_env("kuerzel", "headless", "800x600", &[("NOCTA_TERMINAL", &term)]);
+    std::fs::create_dir_all(c.runtime.join("nocta")).unwrap();
+    let cfg = serde_json::json!({
+        "custom": [{"keys": ["ctrl+g", "ctrl+h", "ctrl+g", "ctrl+d"], "action": "command", "arg": format!("touch {}/folge", mark.display())}],
+        "builtin": {"terminal": ["Strg+Y"]}
+    });
+    std::fs::write(c.runtime.join("nocta/shortcuts.json"), cfg.to_string()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let tap = |code: u32| {
+        key(&c, code, "press");
+        key(&c, code, "release");
+    };
+    let wait = |f: &str| {
+        (0..30).any(|_| {
+            mark.join(f).exists() || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                false
+            }
+        })
+    };
+    // Super+Eingabe (Vorgabe) ist durch Strg+Y ersetzt: kein Terminal
+    key(&c, 125, "press");
+    tap(28);
+    key(&c, 125, "release");
+    assert!(!wait("terminal"), "Vorgabe Super+Eingabe hätte abgeschaltet sein müssen");
+    // Strg halten, g h g d: Folge mit doppeltem g
+    key(&c, 29, "press");
+    for k in [34, 35, 34] {
+        tap(k);
+    }
+    assert!(!mark.join("folge").exists(), "zu früh ausgelöst");
+    tap(32);
+    key(&c, 29, "release");
+    assert!(wait("folge"), "Folge Strg+G H G D nicht erkannt");
+    key(&c, 29, "press");
+    tap(21);
+    key(&c, 29, "release");
+    assert!(wait("terminal"), "Strg+Y hat das Terminal nicht gestartet");
+    let _ = std::fs::remove_dir_all(&mark);
+}

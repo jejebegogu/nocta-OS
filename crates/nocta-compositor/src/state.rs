@@ -52,6 +52,8 @@ pub struct Nocta {
     pub cursor_override: Option<crate::cursor::Shape>,
     /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
     pub super_tap: bool,
+    /// Eigene und umbelegte Tastenkürzel (shortcuts.rs, D-085)
+    pub shortcuts: crate::shortcuts::Shortcuts,
     pub super_launch: bool,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
@@ -205,6 +207,7 @@ impl Nocta {
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             cursor_override: None,
             super_tap: false,
+            shortcuts: Default::default(),
             super_launch: false,
             switcher: None,
             switch_swallow_release: None,

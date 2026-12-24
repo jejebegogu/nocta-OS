@@ -37,6 +37,7 @@ mod pointer_fx;
 mod render;
 mod screencopy;
 mod screenshot;
+mod shortcuts;
 mod snap;
 mod sound;
 mod state;

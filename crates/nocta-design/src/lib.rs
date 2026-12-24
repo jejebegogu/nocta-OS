@@ -400,6 +400,8 @@ impl Tokens {
         }
         s += &format!("    readonly property real lineHeight: {}\n", t.line_height);
         let m = &self.motion;
+        // Einstellungen → Animationen: Faktor aus apps/shared/motion.h (0 = ohne Bewegung)
+        s += "    readonly property real motionFactor: typeof NoctaMotion !== \"undefined\" && NoctaMotion !== null ? NoctaMotion.factor : 1\n";
         for (k, v) in [
             ("Instant", m.instant),
             ("Fast", m.fast),
@@ -410,7 +412,7 @@ impl Tokens {
             ("Open", m.open),
             ("Close", m.close),
         ] {
-            s += &format!("    readonly property int duration{k}: {v}\n");
+            s += &format!("    readonly property int duration{k}: Math.round({v} * motionFactor)\n");
         }
         for (k, c) in [
             ("Standard", m.ease_standard),
@@ -481,6 +483,6 @@ mod tests {
         assert!(q.contains("pragma Singleton"));
         assert!(q.contains("readonly property color colorAccent: \"#ff5ee8d2\""));
         assert!(q.contains("readonly property int radiusLg: 18"));
-        assert!(q.contains("durationNormal: 220"));
+        assert!(q.contains("durationNormal: Math.round(220 * motionFactor)"));
     }
 }

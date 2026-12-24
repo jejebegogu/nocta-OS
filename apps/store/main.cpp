@@ -1,5 +1,6 @@
 // nocta-store: App-Center (Qt 6 / QML, D-006) über PackageKit, Flathub, WinGet und die
 // Herstellerquellen. Transparenter Grund, Glas vom Compositor.
+#include "motion.h"
 #include "appactions.h"
 #include "iconprovider.h"
 #include "pk.h"
@@ -18,6 +19,8 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);
+    NoctaMotion motion("appcenter"); // Einstellungen → Animationen
+    motion.install(engine);
     engine.addImageProvider("appicon", new AppIconProvider);
     AppActions actions;
     engine.rootContext()->setContextProperty("actions", &actions);

@@ -1,4 +1,5 @@
 // nocta-installer: Installationsassistent (Qt 6 / QML, D-026). Oberfläche hier, Backend nocta-install.
+#include "motion.h"
 #include "installer.h"
 #include <QDir>
 #include <QGuiApplication>
@@ -12,6 +13,8 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);
+    NoctaMotion motion("apps"); // Einstellungen → Animationen
+    motion.install(engine);
     Installer installer;
     installer.refreshDisks();
     engine.rootContext()->setContextProperty("installer", &installer);

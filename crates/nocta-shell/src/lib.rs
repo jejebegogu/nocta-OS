@@ -33,6 +33,7 @@ pub mod pages;
 pub mod pam;
 pub mod picker;
 pub mod player;
+pub mod shortcuts;
 pub mod sounds;
 pub mod sysinfo;
 pub mod text;

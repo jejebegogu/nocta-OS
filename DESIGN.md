@@ -89,7 +89,7 @@ Rust `nocta_design::motion`):
 ### Bewegungsprinzipien (verbindlich für jedes Element, auch neue)
 Nocta wirkt **verspielt und flüssig**. Diese Regeln gelten ohne Rückfrage für alles, was neu
 dazukommt; ein neues Element bekommt eine eigene Animation, die diesen Regeln folgt. Nichts
-springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren“).
+springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren“ unter Einstellungen → Animationen, D-084).
 1. **Schnell rein, sanft abbremsen.** Reaktionen auf Hover und Klick starten sofort und steil
    (`ease-out`) und laufen weich aus. Kurz halten (`hover`/`normal`), nie träge.
 2. **Schweben statt Aufhellen.** Hover hebt ein Element an: ein paar Pixel nach oben und leicht
