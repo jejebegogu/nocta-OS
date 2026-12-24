@@ -679,3 +679,9 @@ das Fenster deshalb für 880×580 (Rahmen und Schatten alt). Mit `QSG_RENDER_LOO
 langsamer Ausführung (WAYLAND_DEBUG) tritt es nicht auf, foot ist nicht betroffen. Ob Qt 6.8
 im Image das auch tut, ist ungeprüft; falls ja: Ausweichlösung im Compositor oder `basic` für
 die eigenen Qt-Apps.
+
+## KI-APPS-005 · Konto: erster Umfang (2026-12-24)
+Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passwort, zu kurz,
+Erfolg). Mit dem echten passwd/chfn prüft es erst der Boot-Test im Image (`account=ok`). Fehlt:
+Benutzerbild, weitere Benutzer anlegen/entfernen, automatische Anmeldung je Benutzer (die
+gibt es systemweit unter Sitzung).

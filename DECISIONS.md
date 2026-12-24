@@ -765,3 +765,12 @@ Apps, die sich selbst eintragen (Discord, Steam, Solaar), ohne Zutun funktionier
 schreibt eine Benutzerkopie mit `Hidden=true`, Systemeinträge lassen sich nicht löschen, nur
 abschalten. nocta-session startet die aktiven Einträge (`nocta-ctl autostart run`), wobei
 OnlyShowIn/NotShowIn mit dem Namen „Nocta“ und TryExec gelten.
+
+## D-082 · 2026-12-24 · angenommen · Konto: Name und Passwort über chfn und passwd
+Einstellungen → System → Konto ändert den angezeigten Namen und das Passwort mit den
+setuid-Programmen `chfn` und `passwd` statt mit AccountsService oder eigenem Schreiben von
+/etc/shadow. So gelten Debians PAM-Regeln (aktuelles Passwort, Qualitätsprüfung) unverändert,
+die Einstellungen laufen ohne Root, und es kommt kein weiterer Dienst ins System. Die Passwörter
+gehen über stdin an PAM, nie als Argument. Damit Benutzer ihren Namen ändern dürfen, setzt
+das Image `CHFN_RESTRICT frwh` (Debian: `rwh`). Die Meldungen von PAM werden auf Deutsch
+übersetzt; Unbekanntes erscheint mit dem Originaltext.

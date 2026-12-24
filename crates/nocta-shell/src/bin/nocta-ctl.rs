@@ -219,6 +219,19 @@ fn main() {
                 false
             }
         },
+        // Eigenes Konto: Name und Passwort; Passwörter kommen zeilenweise über stdin
+        ["account"] => {
+            println!("{}", nocta_shell::account::info_json());
+            true
+        }
+        ["account", "password"] => {
+            let l = stdin_lines(2);
+            report(nocta_shell::account::set_password(&l[0], &l[1]))
+        }
+        ["account", "name", name] => {
+            let l = stdin_lines(1);
+            report(nocta_shell::account::set_name(&l[0], name))
+        }
         // Standard-Apps und Autostart (Einstellungen → Apps)
         ["apps", "defaults"] => {
             println!("{}", nocta_shell::apps::defaults_json());
@@ -384,4 +397,11 @@ fn report(r: Result<(), String>) -> bool {
             false
         }
     }
+}
+
+/// Liest `n` Zeilen von stdin (fehlende als leer), ohne Zeilenende.
+fn stdin_lines(n: usize) -> Vec<String> {
+    let mut out: Vec<String> = std::io::stdin().lines().take(n).map(|l| l.unwrap_or_default()).collect();
+    out.resize(n, String::new());
+    out
 }
