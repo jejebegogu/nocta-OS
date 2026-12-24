@@ -557,8 +557,10 @@ Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, 
 Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
 Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
 HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
-Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓, Klick wählt, Mittelklick schließt; Leiste erst ab zwei
-Tabs; endet das Programm eines Tabs, schließt der Tab).
+Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓; endet das Programm eines Tabs, schließt der Tab) mit
+ausklappbarer Anzeige: Griff „Tabs“ oben rechts, darin Klick wählt, × oder Mittelklick schließt,
+Plus öffnet. Beim zweiten Tab klappt sie von selbst auf, beim letzten verbliebenen zu; dazwischen
+bleibt sie, wie der Benutzer sie gestellt hat (nicht über das Fenster hinaus gespeichert).
 Fehlt noch: gebrochene Skalierung (der Compositor bietet wp_fractional_scale inzwischen an, das Terminal nutzt es noch nicht und rundet auf),
 Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
 verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
