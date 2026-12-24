@@ -66,6 +66,12 @@ if [[ "$MODE" == "--test" ]]; then
             grep 'NOCTA-DRM-LOG' "$LOG" || true
             line="$(grep 'NOCTA-BOOT-OK' "$LOG" | tail -n1)"
             kill "$PID"; wait "$PID" 2>/dev/null || true
+            # Boot-Manager auf einem schon installierten System (D-110): Das Abbild startet zuerst nur
+            # über systemd-boot. Meldet sich nach einem der Neustarts nocta-boot, hat boot-menu das
+            # Programm auf die ESP gelegt und den UEFI-Eintrag davor gesetzt, wie nach einem Update.
+            menu="$(tr -cd '[:print:]\n' < "$LOG" | grep 'nocta-boot: ' || true)"
+            grep -v 'Eintrag' <<< "$menu" | sed 's/^/update: /' || true
+            if grep -q 'starte nocta.conf' <<< "$menu"; then line="$line bootmenu=ok"; fi
             # Bildschirmfotos von der Transferplatte holen (Platz n bei n*16 MiB), Prüfsummen vergleichen
             SHOT_DIR="${NOCTA_SHOT_DIR:-build}"
             slot=0
@@ -119,7 +125,7 @@ if [[ "$MODE" == "--test" ]]; then
                 LOG3="$(mktemp)"
                 timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
                     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
-                    -drive file="$disk",format=raw,if=virtio -display none -vga none -serial file:"$LOG3" -monitor none &
+                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" -monitor none &
                 P3=$!
                 ok3=""
                 while kill -0 "$P3" 2>/dev/null; do
@@ -127,8 +133,12 @@ if [[ "$MODE" == "--test" ]]; then
                     sleep 2
                 done
                 kill "$P3" 2>/dev/null || true; wait "$P3" 2>/dev/null || true
-                # Menütext steht zwischen Steuerzeichen; zum Suchen herausfiltern
-                if tr -cd '[:print:]\n' < "$LOG3" | grep -q 'Windows Boot Manager'; then line="$line ${name}win=ok"; fi
+                # Unser Boot-Manager (D-110) meldet seine Einträge auf der Konsole; er muss Windows
+                # gefunden haben und selbst Nocta gestartet haben. Steuerzeichen herausfiltern.
+                menu="$(tr -cd '[:print:]\n' < "$LOG3" | grep 'nocta-boot: ' || true)"
+                sed "s/^/$name: /" <<< "$menu"
+                if grep -q 'Eintrag auto-windows ' <<< "$menu"; then line="$line ${name}win=ok"; fi
+                if grep -q 'starte nocta.conf' <<< "$menu"; then line="$line ${name}menu=ok"; fi
                 if [[ -n "$ok3" ]]; then
                     line="$line ${name}boot=ok"
                 else
@@ -139,7 +149,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok keyring=ok autostart=ok account=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok bootmenu=ok dualmenu=ok dualboot=ok free=ok freekeep=ok freewin=ok freemenu=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2menu=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok keyring=ok autostart=ok account=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0

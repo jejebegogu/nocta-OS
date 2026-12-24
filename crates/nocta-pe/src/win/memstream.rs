@@ -7,8 +7,9 @@
 //! Nicht umgesetzt (KI-PE-033): LockRegion/UnlockRegion (STG_E_INVALIDFUNCTION, wie bei den
 //! Speicherströmen von Windows); Clone kopiert den Inhalt, statt ihn zu teilen.
 
+use super::heap;
 use crate::wow;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 const S_OK: i32 = 0;
@@ -33,6 +34,10 @@ struct Stream {
     refs: AtomicU32,
     /// Inhalt und Position
     st: Mutex<(Vec<u8>, u64)>,
+    /// HGLOBAL für GetHGlobalFromStream und ob der Strom ihn am Ende freigibt
+    global: Mutex<Option<(usize, bool)>>,
+    /// Es wurde geschrieben, seit der Strom besteht
+    dirty: AtomicBool,
 }
 
 /// Funktionszeigertabelle (in 32-Bit-Programmen Sprungstellen, D-030)
@@ -87,7 +92,46 @@ fn vtbl() -> *const usize {
 
 /// Neuer Strom mit Inhalt `data`, Position 0, Referenzzähler 1
 pub fn new(data: Vec<u8>) -> usize {
-    Box::into_raw(Box::new(Stream { vtbl: vtbl(), refs: AtomicU32::new(1), st: Mutex::new((data, 0)) })) as usize
+    create(data, None)
+}
+fn create(data: Vec<u8>, global: Option<(usize, bool)>) -> usize {
+    Box::into_raw(Box::new(Stream {
+        vtbl: vtbl(),
+        refs: AtomicU32::new(1),
+        st: Mutex::new((data, 0)),
+        global: Mutex::new(global),
+        dirty: AtomicBool::new(false),
+    })) as usize
+}
+
+/// Strom über einem HGLOBAL (0 = neu). Der Inhalt liegt im Strom; in den Speicherblock kommt er
+/// mit GetHGlobalFromStream und beim letzten Release.
+pub fn on_global(data: Vec<u8>, h: usize, delete: bool) -> usize {
+    create(data, Some((h, delete)))
+}
+
+/// Inhalt in den HGLOBAL schreiben und diesen liefern; reicht der Block nicht, wird er vergrößert
+/// (seine Adresse ändert sich dann, wie bei GlobalReAlloc)
+///
+/// # Safety
+/// `this` stammt von [`new`] oder [`on_global`].
+pub unsafe fn global(this: usize) -> Option<usize> {
+    let vt = vtbl();
+    if *(this as *const *const usize) != vt {
+        return None;
+    }
+    let o = obj(this);
+    let mut g = o.global.lock().unwrap();
+    let (h, delete) = (*g)?;
+    let st = o.st.lock().unwrap();
+    let n = st.0.len();
+    let p = if h != 0 && heap::size(h as *const u8) >= n { h as *mut u8 } else { heap::realloc(h as *mut u8, n.max(1)) };
+    if p.is_null() {
+        return None;
+    }
+    std::ptr::copy_nonoverlapping(st.0.as_ptr(), p, n);
+    *g = Some((p as usize, delete));
+    Some(p as usize)
 }
 
 unsafe fn obj<'a>(this: usize) -> &'a Stream {
@@ -117,6 +161,17 @@ unsafe extern "win64" fn add(this: usize) -> u32 {
 unsafe extern "win64" fn rel(this: usize) -> u32 {
     let n = obj(this).refs.fetch_sub(1, Ordering::SeqCst) - 1;
     if n == 0 {
+        let g = *obj(this).global.lock().unwrap();
+        match g {
+            Some((h, true)) if h != 0 => heap::free(h as *mut u8),
+            // Ohne fDeleteOnRelease gehört der Block dem Programm: Geschriebenes hinterlassen
+            Some((h, false)) if h != 0 && obj(this).dirty.load(Ordering::SeqCst) => {
+                let st = obj(this).st.lock().unwrap();
+                let n = st.0.len().min(heap::size(h as *const u8));
+                std::ptr::copy_nonoverlapping(st.0.as_ptr(), h as *mut u8, n);
+            }
+            _ => {}
+        }
         drop(Box::from_raw(this as *mut Stream));
     }
     n
@@ -146,6 +201,7 @@ unsafe extern "win64" fn write(this: usize, pv: *const u8, cb: u32, done: *mut u
     }
     let mut st = obj(this).st.lock().unwrap();
     let (data, pos) = &mut *st;
+    obj(this).dirty.store(true, Ordering::SeqCst);
     let end = *pos + cb as u64;
     if end > MAX {
         return STG_E_MEDIUMFULL;
@@ -189,6 +245,7 @@ unsafe extern "win64" fn set_size(this: usize, size: u64) -> i32 {
     if size > MAX {
         return STG_E_MEDIUMFULL;
     }
+    obj(this).dirty.store(true, Ordering::SeqCst);
     obj(this).st.lock().unwrap().0.resize(size as usize, 0);
     S_OK
 }

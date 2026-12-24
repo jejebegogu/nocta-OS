@@ -87,34 +87,15 @@ pub(crate) fn record(code: u32, flags: u32, address: u32, params: &[u32]) -> [u3
 /// # Safety
 /// `uc` ist der ucontext eines Signals aus dem 32-Bit-Code dieses Threads.
 pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u64]) {
-    let g = &mut uc.uc_mcontext.gregs;
-    let reg = |r: i32| g[r as usize] as u32;
-    let esp = reg(libc::REG_RSP);
-    let eip = reg(libc::REG_RIP);
+    let esp = uc.uc_mcontext.gregs[libc::REG_RSP as usize] as u32;
+    let eip = uc.uc_mcontext.gregs[libc::REG_RIP as usize] as u32;
     // Abstand zum Stapel des Programms (Windows legt die Strukturen ebenso darunter)
     let ctx = (esp as usize - 512 - CONTEXT_SIZE) & !15;
     let rec = (ctx - RECORD_SIZE) & !15;
     let new_sp = (rec - 64) & !15;
-    std::ptr::write_bytes(ctx as *mut u8, 0, CONTEXT_SIZE);
-    wr(ctx, C_FLAGS, CONTEXT_FULL_I386);
-    for (off, r) in [
-        (C_EDI, libc::REG_RDI),
-        (C_ESI, libc::REG_RSI),
-        (C_EBX, libc::REG_RBX),
-        (C_EDX, libc::REG_RDX),
-        (C_ECX, libc::REG_RCX),
-        (C_EAX, libc::REG_RAX),
-        (C_EBP, libc::REG_RBP),
-        (C_EFLAGS, libc::REG_EFL),
-    ] {
-        wr(ctx, off, reg(r));
-    }
-    wr(ctx, C_EIP, eip);
-    wr(ctx, C_ESP, esp);
+    context_of(uc, ctx);
     segments(ctx);
-    if !uc.uc_mcontext.fpregs.is_null() {
-        save_fpu(ctx, uc.uc_mcontext.fpregs as *const u8);
-    }
+    let g = &mut uc.uc_mcontext.gregs;
     let p: Vec<u32> = params.iter().map(|&v| v as u32).collect();
     let r = record(code, 0, eip, &p);
     std::ptr::copy_nonoverlapping(r.as_ptr() as *const u8, rec as *mut u8, RECORD_SIZE);
@@ -125,6 +106,82 @@ pub(crate) unsafe fn redirect(uc: &mut libc::ucontext_t, code: u32, params: &[u6
     g[libc::REG_RSP as usize] = new_sp as i64;
     g[libc::REG_RDI as usize] = rec as i64;
     g[libc::REG_RSI as usize] = ctx as i64;
+}
+
+/// Lage der Register im CONTEXT (x86) und im Signalrahmen
+const REGISTERS: [(usize, i32); 10] = [
+    (C_EDI, libc::REG_RDI),
+    (C_ESI, libc::REG_RSI),
+    (C_EBX, libc::REG_RBX),
+    (C_EDX, libc::REG_RDX),
+    (C_ECX, libc::REG_RCX),
+    (C_EAX, libc::REG_RAX),
+    (C_EBP, libc::REG_RBP),
+    (C_EFLAGS, libc::REG_EFL),
+    (C_EIP, libc::REG_RIP),
+    (C_ESP, libc::REG_RSP),
+];
+
+/// CONTEXT (x86) aus einem Signalrahmen, ohne Segmente
+unsafe fn context_of(uc: &libc::ucontext_t, ctx: usize) {
+    std::ptr::write_bytes(ctx as *mut u8, 0, CONTEXT_SIZE);
+    wr(ctx, C_FLAGS, CONTEXT_FULL_I386);
+    for (off, r) in REGISTERS {
+        wr(ctx, off, uc.uc_mcontext.gregs[r as usize] as u32);
+    }
+    if !uc.uc_mcontext.fpregs.is_null() {
+        save_fpu(ctx, uc.uc_mcontext.fpregs as *const u8);
+    }
+}
+
+/// Teile des CONTEXT (x86) je ContextFlags: (Bit, Lage, Länge)
+const PARTS: [(u32, usize, usize); 6] = [
+    (1, C_EBP, 24),          // CONTROL: Ebp, Eip, SegCs, EFlags, Esp, SegSs
+    (2, C_EDI, 24),          // INTEGER: Edi bis Eax
+    (4, C_GS, 16),           // SEGMENTS: Gs, Fs, Es, Ds
+    (8, C_FLOAT, 112),       // FLOATING_POINT
+    (0x20, C_EXTENDED, 512), // EXTENDED_REGISTERS
+    (0x10, 4, 24),           // DEBUG_REGISTERS: Dr0 bis Dr7, immer 0
+];
+
+/// GetThreadContext eines angehaltenen Threads. `caller` ist der Stand beim Aufruf einer eingebauten
+/// Funktion, falls er gerade in einer steht.
+///
+/// # Safety
+/// `uc` ist der Signalrahmen des Threads, `out` ein CONTEXT mit gesetzten ContextFlags.
+pub(super) unsafe fn read_context(uc: &libc::ucontext_t, caller: usize, out: usize) -> bool {
+    let mut own = vec![0u32; CONTEXT_SIZE / 4];
+    let from = if uc.uc_mcontext.gregs[libc::REG_CSGSFS as usize] as u16 == 0x23 {
+        context_of(uc, own.as_mut_ptr() as usize);
+        segments(own.as_ptr() as usize);
+        own.as_ptr() as usize
+    } else {
+        caller
+    };
+    for (bit, at, len) in PARTS {
+        if rd(out, C_FLAGS) & bit != 0 {
+            std::ptr::copy_nonoverlapping((from + at) as *const u8, (out + at) as *mut u8, len);
+        }
+    }
+    true
+}
+
+/// SetThreadContext: Register, die ContextFlags nennt, in den Signalrahmen schreiben
+///
+/// # Safety
+/// Wie [`read_context`]; der Thread steht im 32-Bit-Code.
+pub(super) unsafe fn write_context(uc: &mut libc::ucontext_t, ctx: usize) {
+    let flags = rd(ctx, C_FLAGS);
+    for (off, r) in REGISTERS {
+        let bit = if off < C_EBP { 2 } else { 1 };
+        if flags & bit != 0 {
+            uc.uc_mcontext.gregs[r as usize] = rd(ctx, off) as i64;
+        }
+    }
+    if flags & 0x20 != 0 && !uc.uc_mcontext.fpregs.is_null() {
+        // Bytes 464 bis 511 gehören dem Kernel
+        std::ptr::copy_nonoverlapping((ctx + C_EXTENDED) as *const u8, uc.uc_mcontext.fpregs as *mut u8, 464);
+    }
 }
 
 /// Gleitkomma-/SSE-Zustand aus dem Signalrahmen (FXSAVE-Abbild) in den x86-CONTEXT übernehmen
@@ -216,11 +273,8 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
         }
         // 1. Vektor-Handler (EXCEPTION_POINTERS)
         let ptrs = [rec as u32, ctx as u32];
-        let handlers: Vec<usize> = super::seh::VECTORED.lock().unwrap().iter().map(|&(_, h)| h).collect();
-        for h in handlers {
-            if wow::call32(h as u32, &[ptrs.as_ptr() as u32]) as i32 == -1 {
-                continue_with(rec, ctx);
-            }
+        if call_vectored(&super::seh::VECTORED, &ptrs) {
+            continue_with(rec, ctx);
         }
         // 2. Kette ab FS:[0]
         let teb = wow::thread().teb;
@@ -246,12 +300,19 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
     }
 }
 
+/// Ruft die Handler einer Liste auf, bis einer EXCEPTION_CONTINUE_EXECUTION meldet
+unsafe fn call_vectored(list: &std::sync::Mutex<Vec<(usize, usize)>>, ptrs: &[u32; 2]) -> bool {
+    let handlers: Vec<usize> = list.lock().unwrap().iter().map(|&(_, h)| h).collect();
+    handlers.into_iter().any(|h| wow::call32(h as u32, &[ptrs.as_ptr() as u32]) as i32 == -1)
+}
+
 /// „Weiter ausführen“ – außer bei nicht fortsetzbaren Ausnahmen
 unsafe fn continue_with(rec: usize, ctx: usize) -> ! {
     if rd(rec, 4) & EXCEPTION_NONCONTINUABLE != 0 {
         eprintln!("nocta-pe: Programm wollte eine nicht fortsetzbare Ausnahme fortsetzen");
         exit_with(rec, true)
     }
+    call_vectored(&super::seh::CONTINUE, &[rec as u32, ctx as u32]);
     wow::restore32(ctx as *const u8)
 }
 
@@ -260,10 +321,13 @@ unsafe fn unhandled(rec: usize, ctx: usize) -> ! {
     if filter != 0 {
         let ptrs = [rec as u32, ctx as u32];
         match wow::call32(filter as u32, &[ptrs.as_ptr() as u32]) as i32 {
-            -1 => wow::restore32(ctx as *const u8), // EXCEPTION_CONTINUE_EXECUTION
-            1 => exit_with(rec, false),             // EXCEPTION_EXECUTE_HANDLER: still beenden
+            -1 => continue_with(rec, ctx), // EXCEPTION_CONTINUE_EXECUTION
+            1 => exit_with(rec, false),    // EXCEPTION_EXECUTE_HANDLER: still beenden
             _ => {}
         }
+    }
+    if call_vectored(&super::seh::CONTINUE, &[rec as u32, ctx as u32]) {
+        wow::restore32(ctx as *const u8);
     }
     exit_with(rec, true)
 }

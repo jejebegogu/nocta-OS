@@ -64,7 +64,7 @@ pub extern "win64" fn ExitProcess(code: u32) -> ! {
 }
 
 /// Ehrliche CPU-Abfrage (cpuid über std); unbekannte Merkmale → FALSE.
-extern "win64" fn IsProcessorFeaturePresent(f: u32) -> Bool {
+pub(super) extern "win64" fn IsProcessorFeaturePresent(f: u32) -> Bool {
     let yes = match f {
         0 => false,                                              // PF_FLOATING_POINT_PRECISION_ERRATA
         1 => false,                                              // PF_FLOATING_POINT_EMULATED
@@ -1063,7 +1063,7 @@ unsafe extern "win64" fn QueryPerformanceCounter(out: *mut i64) -> Bool {
     out.write_unaligned(ts.tv_sec * 1_000_000_000 + ts.tv_nsec);
     TRUE
 }
-unsafe extern "win64" fn QueryPerformanceFrequency(out: *mut i64) -> Bool {
+pub(super) unsafe extern "win64" fn QueryPerformanceFrequency(out: *mut i64) -> Bool {
     out.write_unaligned(1_000_000_000);
     TRUE
 }

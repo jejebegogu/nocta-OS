@@ -20,6 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: x86_64-unknown-uefi
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo build --workspace --locked
@@ -62,6 +63,12 @@ jobs:
           gpgv --keyring system/overlay/usr/share/keyrings/nocta-archive-keyring.gpg probe.asc
           rm -rf "$GNUPGHOME" probe probe.asc
       - run: tests/system/test_limp.sh
+      - run: tests/system/test_boot_menu.sh
+      - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
+        run: |
+          sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
+          tests/boot/run.py
       - name: Qt-Apps bauen und testen (ohne Display)
         env:
           QT_QPA_PLATFORM: offscreen

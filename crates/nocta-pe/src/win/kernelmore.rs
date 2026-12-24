@@ -507,7 +507,15 @@ unsafe extern "win64" fn QueryThreadCycleTime(_h: usize, out: *mut u64) -> Bool 
 }
 
 unsafe extern "win64" fn GetUserProfileDirectoryW(_token: usize, buf: *mut u16, size: *mut u32) -> Bool {
-    let p = super::sysinfo::windows_env("USERPROFILE").unwrap_or_default();
+    put_directory(&super::sysinfo::windows_env("USERPROFILE").unwrap_or_default(), buf, size)
+}
+/// Ordner, in dem die Benutzerordner liegen (C:\Users)
+unsafe extern "win64" fn GetProfilesDirectoryW(buf: *mut u16, size: *mut u32) -> Bool {
+    let own = super::sysinfo::windows_env("USERPROFILE").unwrap_or_default();
+    put_directory(own.rsplit_once('\\').map_or("", |p| p.0), buf, size)
+}
+/// `size` in Zeichen samt NUL, zurück kommt immer der Bedarf
+unsafe fn put_directory(p: &str, buf: *mut u16, size: *mut u32) -> Bool {
     let need = p.encode_utf16().count() as u32 + 1;
     if size.is_null() {
         return err(ERROR_INVALID_PARAMETER);
@@ -517,7 +525,7 @@ unsafe extern "win64" fn GetUserProfileDirectoryW(_token: usize, buf: *mut u16, 
     if buf.is_null() || cap < need {
         return err(ERROR_INSUFFICIENT_BUFFER);
     }
-    put_w(&p, buf, cap);
+    put_w(p, buf, cap);
     TRUE
 }
 /// Umgebungsblock in UTF-16: NAME=WERT, je mit NUL, am Ende ein weiteres. Alle Token sind derselbe
@@ -562,6 +570,7 @@ pub fn userenv_exports() -> super::ExportTable {
     }
     t![
         GetUserProfileDirectoryW,
+        GetProfilesDirectoryW,
         CreateEnvironmentBlock,
         DestroyEnvironmentBlock,
         EnterCriticalPolicySection,

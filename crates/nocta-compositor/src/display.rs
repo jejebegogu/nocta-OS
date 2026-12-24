@@ -109,9 +109,11 @@ impl Nocta {
         let old = current(self);
         // Anordnung behalten: Positionen in Gerätepixeln bleiben gleich, logisch skalieren sie mit
         let mut conf = crate::outputs::current(self);
-        for c in conf.iter_mut() {
+        let remembered = crate::projection::remembered_layout(self);
+        for c in conf.iter_mut().chain(remembered.iter_mut()) {
             c.pos = ((c.pos.0 as f64 * old / scale).round() as i32, (c.pos.1 as f64 * old / scale).round() as i32);
         }
+        snap_edges(remembered, scale);
         use crate::watchdog::{stage, Stage};
         stage(Stage::ScaleOutputs);
         for o in self.space.outputs() {

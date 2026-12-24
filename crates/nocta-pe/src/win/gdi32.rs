@@ -702,7 +702,7 @@ extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
 pub(crate) fn delete_object(h: usize) -> bool {
     DeleteObject(h) != 0
 }
-extern "win64" fn DeleteObject(h: usize) -> i32 {
+pub(super) extern "win64" fn DeleteObject(h: usize) -> i32 {
     if (STOCK_BASE..STOCK_BASE + 0x100).contains(&h) {
         return 1; // Standardobjekte werden nie gelöscht
     }

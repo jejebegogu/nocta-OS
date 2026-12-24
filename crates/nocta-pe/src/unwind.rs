@@ -68,6 +68,27 @@ impl Context {
     pub fn as_mut_ptr(&mut self) -> *mut u8 {
         self.0.as_mut_ptr()
     }
+    /// Überträgt die Teile, die `flags` (ContextFlags) nennt, nach `to`: CONTROL (1), INTEGER (2),
+    /// SEGMENTS (4), FLOATING_POINT (8)
+    pub fn copy_parts(&self, flags: u32, to: &mut Context) {
+        // RBP gehört in x64 zu INTEGER, RSP und RIP zu CONTROL
+        const PARTS: [(u32, usize, usize); 9] = [
+            (1, CTX_SEGCS, 2),
+            (1, CTX_SEGSS, 2),
+            (1, CTX_EFLAGS, 4),
+            (1, CTX_RSP, 8),
+            (1, CTX_RIP, 8),
+            (2, CTX_RAX, 32),
+            (2, CTX_RSP + 8, 88),
+            (4, CTX_SEGCS + 2, 8),
+            (8, CTX_MXCSR, 4),
+        ];
+        for (bit, at, len) in PARTS.into_iter().chain([(8, CTX_FLTSAVE, 512)]) {
+            if flags & bit != 0 {
+                to.0[at..at + len].copy_from_slice(&self.0[at..at + len]);
+            }
+        }
+    }
 }
 
 // ---- Registrierte Images -------------------------------------------------------------------

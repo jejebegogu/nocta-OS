@@ -59,18 +59,21 @@ pub fn score(app: &App, q: &str) -> Option<u32> {
     if q.is_empty() {
         return (!setting).then_some(1);
     }
-    // Einstellungen erst ab zwei Zeichen und hinter gleich guten Apps
+    // Einstellungsseiten erst ab zwei Zeichen und immer hinter allen passenden Apps (Apps haben
+    // mindestens 20). Gezählt wird nur der eigene Name der Seite bzw. Zeile, nicht der Zusatz
+    // „– Einstellungen“, sonst träfe „ein“ jede Seite.
     if setting {
         if q.chars().count() < 2 {
             return None;
         }
         let name = app.name.to_lowercase();
-        return if name.starts_with(q) {
-            Some(90)
-        } else if name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
-            Some(70)
+        let own = name.trim_end_matches(" – einstellungen");
+        return if own.starts_with(q) {
+            Some(15)
+        } else if own.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
+            Some(12)
         } else if app.keywords.iter().any(|k| k.to_lowercase().starts_with(q)) {
-            Some(30)
+            Some(5)
         } else {
             None
         };
@@ -276,6 +279,12 @@ mod tests {
         let hits = search(&apps, "wlan");
         assert!(hits.iter().any(|a| a.name == "WLAN (Netzwerk)"));
         assert_eq!(search(&apps, "f")[0].name, "Firefox");
+        // Die App „Einstellungen“ steht vor allen Seiten; Seiten passen nicht über den Zusatz
+        apps.push(App { keywords: vec!["einstellungen".into()], ..app("nocta-settings", "Settings", "nocta-settings") });
+        let hits = search(&apps, "ein");
+        assert_eq!(hits[0].id, "nocta-settings");
+        assert!(!hits.iter().any(|a| a.name == "Animationen – Einstellungen"), "{:?}", hits.iter().map(|a| &a.name).collect::<Vec<_>>());
+        assert!(hits.iter().any(|a| a.name.starts_with("Eingabe")));
     }
 
     #[test]

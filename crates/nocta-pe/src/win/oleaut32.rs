@@ -248,7 +248,7 @@ unsafe fn copy_into(dst: *mut u8, src: *const u8) -> HResult {
     S_OK
 }
 
-unsafe extern "win64" fn VariantCopy(dst: *mut u8, src: *const u8) -> HResult {
+pub(super) unsafe extern "win64" fn VariantCopy(dst: *mut u8, src: *const u8) -> HResult {
     if dst.is_null() || src.is_null() {
         return E_INVALIDARG;
     }
@@ -413,6 +413,11 @@ const FADF_UNKNOWN: u16 = 0x200;
 const FADF_DISPATCH: u16 = 0x400;
 const FADF_VARIANT: u16 = 0x800;
 
+/// Versatz von pvData: 12 in 32 Bit, 16 in 64 Bit (natürliche Ausrichtung des Zeigers)
+fn data_off() -> usize {
+    12usize.next_multiple_of(wow::ptr_size())
+}
+
 struct Sa(usize);
 impl Sa {
     unsafe fn dims(&self) -> usize {
@@ -428,14 +433,14 @@ impl Sa {
         (self.0 + 8) as *mut u32
     }
     unsafe fn data_slot(&self) -> *mut u8 {
-        (self.0 + 12) as *mut u8
+        (self.0 + data_off()) as *mut u8
     }
     unsafe fn data(&self) -> usize {
         wow::get_ptr(self.data_slot())
     }
     /// (cElements, lLbound) der Dimension im Speicher (0 = rechte)
     unsafe fn bound(&self, i: usize) -> (u32, i32) {
-        let b = self.0 + 12 + wow::ptr_size() + 8 * i;
+        let b = self.0 + data_off() + wow::ptr_size() + 8 * i;
         (std::ptr::read_unaligned(b as *const u32), std::ptr::read_unaligned((b + 4) as *const i32))
     }
     unsafe fn count(&self) -> usize {
@@ -477,7 +482,7 @@ unsafe extern "win64" fn SafeArrayCreate(t: u16, dims: u32, bounds: *const u8) -
     }
     let ps = wow::ptr_size();
     // 4 Byte vor der Struktur: VARTYPE (FADF_HAVEVARTYPE), wie unter Windows
-    let head = 16 + 12 + ps + 8 * dims as usize;
+    let head = 16 + data_off() + ps + 8 * dims as usize;
     let block = heap::calloc(1, head);
     if block.is_null() {
         return 0;
@@ -499,7 +504,7 @@ unsafe extern "win64" fn SafeArrayCreate(t: u16, dims: u32, bounds: *const u8) -
     for i in 0..dims as usize {
         // Eingabe: linke Dimension zuerst → im Speicher umgekehrt ablegen
         let src = bounds.add(8 * i);
-        let dst = sa + 12 + ps + 8 * (dims as usize - 1 - i);
+        let dst = sa + data_off() + ps + 8 * (dims as usize - 1 - i);
         std::ptr::copy_nonoverlapping(src, dst as *mut u8, 8);
         total = total.saturating_mul(std::ptr::read_unaligned(src as *const u32) as usize);
     }
@@ -508,7 +513,7 @@ unsafe extern "win64" fn SafeArrayCreate(t: u16, dims: u32, bounds: *const u8) -
         heap::free(block);
         return 0;
     }
-    wow::put_ptr((sa + 12) as *mut u8, d as usize);
+    wow::put_ptr((sa + data_off()) as *mut u8, d as usize);
     sa
 }
 
@@ -758,6 +763,29 @@ unsafe extern "win64" fn SafeArrayGetElemsize(psa: usize) -> u32 {
     }
 }
 
+unsafe extern "win64" fn SafeArrayGetVartype(psa: usize, out: *mut u16) -> HResult {
+    if psa == 0 || out.is_null() {
+        return E_INVALIDARG;
+    }
+    let t = vartype_of(&Sa(psa));
+    if t == 0 {
+        return E_INVALIDARG;
+    }
+    out.write_unaligned(t);
+    S_OK
+}
+
+/// VARCMP_LT 0, _EQ 1, _GT 2; ein leerer Zeiger gilt als leerer Text
+unsafe extern "win64" fn VarBstrCmp(a: *const u16, b: *const u16, lcid: u32, flags: u32) -> HResult {
+    let len = |p| SysStringLen(p) as i32;
+    match (len(a), len(b)) {
+        (0, 0) => 1,
+        (0, _) => 0,
+        (_, 0) => 2,
+        (x, y) => (super::nls::CompareStringW(lcid, flags, a, x, b, y) - 1) as HResult,
+    }
+}
+
 // ---- Typbibliotheken -----------------------------------------------------------------------
 // ITypeLib/ITypeInfo sind nicht umgesetzt (KI-PE-031): Laden meldet ehrlich
 // TYPE_E_CANTLOADLIBRARY, wie bei einer fehlenden oder kaputten Typbibliothek.
@@ -831,6 +859,8 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        SafeArrayGetVartype,
+        VarBstrCmp,
         SystemTimeToVariantTime,
         VariantTimeToSystemTime,
         LoadTypeLib,

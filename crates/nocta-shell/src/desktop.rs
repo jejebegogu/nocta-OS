@@ -98,9 +98,19 @@ pub fn dirs() -> Vec<PathBuf> {
     home.into_iter().chain(data.split(':').filter(|s| !s.is_empty()).map(PathBuf::from)).map(|d| d.join("applications")).collect()
 }
 
-/// Sprache für lokalisierte Namen aus `LANG` (z. B. `de_DE.UTF-8` → `de`).
+/// Sprache für lokalisierte Namen wie bei gettext: `LC_ALL`, `LC_MESSAGES`, dann `LANG`
+/// (z. B. `de_DE.UTF-8` → `de`); „C“ und „POSIX“ zählen nicht.
 pub fn lang() -> String {
-    std::env::var("LANG").unwrap_or_default().split(['_', '.']).next().unwrap_or("").to_string()
+    lang_from(|k| std::env::var(k).ok())
+}
+
+fn lang_from(get: impl Fn(&str) -> Option<String>) -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|k| get(k))
+        .map(|v| v.split(['_', '.', '@']).next().unwrap_or("").to_string())
+        .find(|l| !l.is_empty() && l != "C" && l != "POSIX")
+        .unwrap_or_default()
 }
 
 /// Alle Anwendungen; frühere Verzeichnisse überschreiben spätere (gleiche ID).
@@ -157,6 +167,16 @@ mod tests {
     fn rejects_non_apps_and_hidden() {
         assert!(parse("l", "[Desktop Entry]\nType=Link\nName=x\nExec=y\n", "de").is_none());
         assert!(parse("h", "[Desktop Entry]\nType=Application\nName=x\nExec=y\nHidden=true\n", "de").is_none());
+    }
+
+    #[test]
+    fn language_like_gettext() {
+        let env =
+            |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        assert_eq!(lang_from(env(&[("LANG", "de_DE.UTF-8")])), "de");
+        assert_eq!(lang_from(env(&[("LANG", "en_US.UTF-8"), ("LC_MESSAGES", "de_DE.UTF-8")])), "de");
+        assert_eq!(lang_from(env(&[("LC_ALL", "C.UTF-8"), ("LANG", "de_AT.UTF-8")])), "de");
+        assert_eq!(lang_from(env(&[])), "");
     }
 
     #[test]

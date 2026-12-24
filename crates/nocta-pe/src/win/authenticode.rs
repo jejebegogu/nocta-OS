@@ -1,4 +1,4 @@
-//! Authenticode: Signaturen in Programmdateien und Installationspaketen prüfen (D-077, D-078).
+//! Authenticode: Signaturen in Programmdateien und Installationspaketen prüfen (D-077, D-078, D-120).
 //!
 //! Geprüft wird alles, was Windows bei `WINTRUST_ACTION_GENERIC_VERIFY_V2` prüft: Prüfsumme der
 //! Datei, Unterschrift über die Prüfsumme, Zertifikatskette bis zu einer vertrauten Wurzel mit dem
@@ -13,7 +13,7 @@
 
 use super::certchain::{self, Revocation, Usage};
 use super::certstore::{self, parse, tlv};
-use super::msisign;
+use super::{certfind, msisign, msixsign};
 use ring::signature::{self as sig, UnparsedPublicKey, VerificationAlgorithm};
 use sha2::Digest;
 use std::cell::RefCell;
@@ -54,17 +54,28 @@ pub(super) fn verify(file: &[u8], revocation: Option<Revocation>) -> (Option<Sig
     verify_with(file, revocation, &code_roots(), super::fs::now_filetime())
 }
 
-/// Wurzeln für signierte Programme: die des Systems und die von Microsofts Signaturdienst. Linux
-/// bringt sie nicht mit, weil sie nur für Programme gilt; für HTTPS zählt sie deshalb auch hier nicht.
+/// Gültige Signatur eines Pakets; Ergebnis sind die Angaben zum Inhaber (Name, Firma, Ort …)
+pub(crate) fn signed_by(file: &[u8]) -> Result<Vec<String>, u32> {
+    match verify(file, None) {
+        (Some(s), 0) => Ok(s.chain.first().map(|c| certfind::subject_values(c)).unwrap_or_default()),
+        (_, e) => Err(e),
+    }
+}
+
+/// Wurzeln für signierte Programme: die des Systems und die von Microsoft. Linux bringt sie nicht mit,
+/// weil sie nur für Programme gelten; für HTTPS zählen sie deshalb auch hier nicht.
 fn code_roots() -> Vec<Vec<u8>> {
     let mut roots = certstore::system_roots();
     roots.extend(certstore::pem(include_str!("../../certs/microsoft-identity-2020.pem")));
+    roots.extend(certstore::pem(include_str!("../../certs/microsoft-root-2010-2011.pem")));
     roots
 }
 
 fn verify_with(file: &[u8], revocation: Option<Revocation>, roots: &[Vec<u8>], now: u64) -> (Option<Signer>, u32) {
     let subject = if msisign::is_compound(file) {
         msisign::Package::parse(file).map(|p| Subject::Msi(RefCell::new(p)))
+    } else if file.starts_with(b"PK\x03\x04") {
+        msixsign::Package::parse(file).map(Subject::Msix)
     } else {
         Pe::parse(file).map(Subject::Pe)
     };
@@ -87,18 +98,21 @@ enum Subject<'a> {
     Pe(Pe<'a>),
     /// Lesen verschiebt die Position in der Verbunddatei
     Msi(RefCell<msisign::Package<'a>>),
+    Msix(msixsign::Package<'a>),
 }
 impl Subject<'_> {
     fn signature(&self) -> Option<Vec<u8>> {
         match self {
             Subject::Pe(pe) => pe.signature().map(<[u8]>::to_vec),
             Subject::Msi(p) => p.borrow_mut().signature(),
+            Subject::Msix(p) => p.signature(),
         }
     }
     fn digest(&self, alg: Hash) -> Option<Vec<u8>> {
         match self {
             Subject::Pe(pe) => pe.digest(alg),
             Subject::Msi(p) => p.borrow_mut().digest(|parts| alg.digest(parts)),
+            Subject::Msix(p) => p.digest(|parts| alg.digest(parts)),
         }
     }
 }
@@ -156,7 +170,7 @@ impl<'a> Pe<'a> {
 // ---- Algorithmen ---------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hash {
+pub(super) enum Hash {
     Sha256,
     Sha384,
     Sha512,
@@ -185,7 +199,7 @@ impl Hash {
     }
 }
 /// Verfahren passend zum Schlüssel im Zertifikat
-fn algorithm(key_alg: &[u8], h: Hash) -> Option<&'static dyn VerificationAlgorithm> {
+pub(super) fn algorithm(key_alg: &[u8], h: Hash) -> Option<&'static dyn VerificationAlgorithm> {
     let (_, seq, ..) = tlv(key_alg)?;
     let (_, id, _, rest) = tlv(seq)?;
     Some(match (id, h) {
@@ -204,7 +218,7 @@ fn algorithm(key_alg: &[u8], h: Hash) -> Option<&'static dyn VerificationAlgorit
     })
 }
 /// (AlgorithmIdentifier, Schlüssel) aus einem Zertifikat
-fn public_key(cert: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(super) fn public_key(cert: &[u8]) -> Option<(&[u8], &[u8])> {
     let (_, tbs, ..) = tlv(tlv(cert)?.1)?;
     let mut rest = tbs;
     // [0] Fassung, dann Nummer, Verfahren, Aussteller, Gültigkeit, Inhaber
@@ -588,6 +602,33 @@ mod tests {
         assert_eq!(check(&build(b"EINS", "/a", Some(&sig), None), now), TRUST_E_BAD_DIGEST);
         assert_eq!(check(&build(b"eins", "/a", Some(&sig), Some(&[0; 32])), now), TRUST_E_BAD_DIGEST);
         assert_eq!(check(&plain[..600], now), TRUST_E_SUBJECT_FORM_UNKNOWN);
+
+        // MSIX-Paket: Die Signatur ist der letzte Eintrag, unterschrieben sind mehrere Prüfsummen
+        let build = |text: &[u8], sig: &[u8]| {
+            let mut files = vec![
+                ("a.txt", text, true),
+                ("AppxBlockMap.xml", &b"<BlockMap/>"[..], true),
+                ("[Content_Types].xml", &b"<Types/>"[..], false),
+            ];
+            if !sig.is_empty() {
+                files.push(("AppxSignature.p7x", sig, true));
+            }
+            crate::zip::build(&files)
+        };
+        let sum = msixsign::Package::parse(&build(b"eins", b"PKCX")).unwrap().digest(|p| Hash::Sha256.digest(p)).unwrap();
+        assert_eq!(sum.len(), 4 + 4 * 36);
+        // Ohne Signatur ist das Paket genau die Datei, über die unterschrieben wird
+        let bare = build(b"eins", b"");
+        let zip = crate::zip::Zip::open(&bare).unwrap();
+        assert_eq!(sum[8..40], Hash::Sha256.digest(&[&bare[..zip.directory.0]]));
+        assert_eq!(sum[44..76], Hash::Sha256.digest(&[&bare[zip.directory.0..]]));
+        let kind = tlv(&content).unwrap().2.to_vec();
+        let content = [kind, der(0x30, &[&sha256, &der(4, &[&sum])])].concat();
+        std::fs::write(d.join("inhalt"), &content).unwrap();
+        let sig = [b"PKCX".to_vec(), assemble(&sign("code"), &content, None)].concat();
+        assert_eq!(check(&bare, now), TRUST_E_NOSIGNATURE);
+        assert_eq!(check(&build(b"eins", &sig), now), 0);
+        assert_eq!(check(&build(b"EINS", &sig), now), TRUST_E_BAD_DIGEST);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -598,6 +639,10 @@ mod tests {
         let print: String = sha1::Sha1::digest(&roots[0]).iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!((roots.len(), print.as_str()), (1, "f40042e2e5f7e8ef8189fed15519aece42c3bfa2"));
         assert!(!certstore::system_roots().contains(&roots[0]), "nicht für HTTPS");
+        let roots = certstore::pem(include_str!("../../certs/microsoft-root-2010-2011.pem"));
+        let prints: Vec<String> = roots.iter().map(|r| sha1::Sha1::digest(r).iter().map(|b| format!("{b:02x}")).collect()).collect();
+        assert_eq!(prints, ["3b1efd3a66ea28b16697394703a72ca340a05bd5", "8f43288ad272f3103b6fb1428485ea3014c0bcfe"]);
+        assert!(roots.iter().all(|r| !certstore::system_roots().contains(r)), "nicht für HTTPS");
     }
 
     /// Echte Datei von Hand prüfen: NOCTA_PE_SIGNED=/pfad/zur.exe

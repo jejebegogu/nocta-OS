@@ -13,6 +13,7 @@
 //! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
 //! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück, Super+V: Zwischenablage-Verlauf,
 //!   Super+.: Emoji (wie Windows), Super+C oder Rechner-Taste: Taschenrechner in der Insel
+//! - Super+P: Bildschirme umschalten (projection.rs), mit Umschalt rückwärts blättern
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -65,6 +66,10 @@ enum Action {
     Terminal,
     /// Strg+Umschalt+Esc: Aufgabenverwaltung (wie Windows)
     Tasks,
+    /// Super+P: Bildschirme umschalten bzw. weiterblättern (-1 rückwärts, projection.rs)
+    Project(i32),
+    /// Taste bei offener Karte oder Nachfrage
+    ProjectKey(crate::projection::Key),
     /// Eigenes oder umbelegtes Kürzel (shortcuts.rs)
     Custom(crate::shortcuts::Target),
 }
@@ -86,6 +91,7 @@ impl Action {
             Action::Restore => "restore",
             Action::Terminal => "terminal",
             Action::Tasks => "tasks",
+            Action::Project(_) => "project",
             _ => return None,
         })
     }
@@ -105,6 +111,7 @@ impl Action {
             "restore" => Action::Restore,
             "terminal" => Action::Terminal,
             "tasks" => Action::Tasks,
+            "project" => Action::Project(1),
             _ => return None,
         })
     }
@@ -337,6 +344,31 @@ impl Nocta {
                     return FilterResult::Intercept(Action::SwitchCancel);
                 }
             }
+            // Super+P: Karte offen bzw. Nachfrage nach „nur zweiter Bildschirm“
+            if st.projection_cycled() && !pressed && is_super {
+                st.projection.release = true;
+            }
+            if pressed && (st.projection_picking() || st.projection_asking()) {
+                use crate::projection::Key;
+                let picking = st.projection_picking();
+                let plain = !mods.logo && !mods.ctrl && !mods.alt;
+                let key = match raw {
+                    Some(keysyms::KEY_Escape) => Some(Key::Cancel),
+                    Some(keysyms::KEY_Return | keysyms::KEY_KP_Enter) => Some(Key::Commit),
+                    Some(keysyms::KEY_Left | keysyms::KEY_Up) if picking => Some(Key::Step(-1)),
+                    Some(keysyms::KEY_Right | keysyms::KEY_Down | keysyms::KEY_Tab) if picking => Some(Key::Step(1)),
+                    Some(keysyms::KEY_p) if picking && plain => Some(Key::Step(if mods.shift { -1 } else { 1 })),
+                    Some(n @ keysyms::KEY_1..=keysyms::KEY_4) if picking && plain => Some(Key::Pick((n - keysyms::KEY_1) as usize)),
+                    _ => None,
+                };
+                if let Some(k) = key {
+                    return FilterResult::Intercept(Action::ProjectKey(k));
+                }
+                // Weitergetippt: die Taste ist für die App, die Karte geht weg
+                if picking && plain && !handle.raw_latin_sym_or_raw_current_sym().is_some_and(crate::shortcuts::is_modifier) {
+                    st.projection_dismiss();
+                }
+            }
             if pressed && handle.modified_sym().raw() == keysyms::KEY_XF86Calculator {
                 return FilterResult::Intercept(Action::Island("calc"));
             }
@@ -370,6 +402,7 @@ impl Nocta {
                     keysyms::KEY_v | keysyms::KEY_V => found = Some(Action::Picker("--zwischenablage")),
                     keysyms::KEY_period | keysyms::KEY_semicolon => found = Some(Action::Picker("--emoji")),
                     keysyms::KEY_l | keysyms::KEY_L => found = Some(Action::Lock),
+                    keysyms::KEY_p | keysyms::KEY_P => found = Some(Action::Project(if mods.shift { -1 } else { 1 })),
                     keysyms::KEY_Up => found = Some(Action::Snap(0, -1)),
                     keysyms::KEY_Down => found = Some(Action::Snap(0, 1)),
                     keysyms::KEY_Left if !mods.shift => found = Some(Action::Snap(-1, 0)),
@@ -401,6 +434,9 @@ impl Nocta {
         }
         if std::mem::take(&mut self.switch_release) {
             self.switch_commit();
+        }
+        if std::mem::take(&mut self.projection.release) {
+            self.projection_commit();
         }
         if std::mem::take(&mut self.super_launch) {
             self.run_action(Action::Launcher);
@@ -435,6 +471,7 @@ impl Nocta {
         let frozen = self.is_frozen();
         if !frozen {
             self.switch_pointer_motion(pos);
+            self.projection_motion(pos);
             if self.pip_motion(pos) {
                 return;
             }
@@ -566,6 +603,11 @@ impl Nocta {
         if self.is_frozen() {
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
+            return;
+        }
+        // Super+P-Karte bzw. Nachfrage: Klick wählt oder schließt, das Loslassen geht an niemanden
+        if state == ButtonState::Pressed && self.projection_click(pos) {
+            self.switch_swallow_release = Some(button);
             return;
         }
         // Bild-in-Bild liegt über allem (außer dem Umschalter)
@@ -701,7 +743,12 @@ impl Nocta {
         if self.is_frozen() && !matches!(a, Action::Media(_) | Action::SwitchVt(_) | Action::Quit | Action::Lock) {
             return;
         }
+        if !matches!(a, Action::Project(_) | Action::ProjectKey(_) | Action::Custom(_) | Action::Media(_)) {
+            self.projection_dismiss();
+        }
         match a {
+            Action::Project(dir) => return self.projection_press(dir),
+            Action::ProjectKey(k) => return self.projection_key(k),
             Action::Switch(dir) => return self.switch_step(dir),
             Action::SwitchCancel => return self.switch_cancel(),
             Action::Files => {
@@ -822,6 +869,8 @@ impl Nocta {
             | Action::Switch(_)
             | Action::SwitchCancel
             | Action::Tasks
+            | Action::Project(_)
+            | Action::ProjectKey(_)
             | Action::Terminal
             | Action::Custom(_) => {}
         }

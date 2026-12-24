@@ -10,6 +10,7 @@
 //! nicht kennt, macht die Kette ungültig. Sperrungen fragt es auf Wunsch über Sperrlisten ab
 //! (`crl.rs`, D-075); ohne passende Liste steht im Ergebnis „unbekannt“, nie „nicht gesperrt“.
 
+use super::appchain::{self, Fault};
 use super::{certstore, crl};
 use crate::{teb, wow};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
@@ -98,6 +99,19 @@ pub(super) fn check(
         // Das Zertifikat ist selbst eine vertraute Wurzel: nur die Gültigkeit zählt
         let valid = parsed.is_some_and(|p| (p.not_before..=p.not_after).contains(&now));
         return (chain, if valid { 0 } else { NOT_TIME_VALID });
+    }
+    if usage.all && appchain::applies(end) {
+        let status = match appchain::check(&chain, roots, now, &usage.oids) {
+            Ok(()) => 0,
+            Err(Fault::Signature) => NOT_SIGNATURE_VALID,
+            Err(Fault::Time) => NOT_TIME_VALID,
+            Err(Fault::Usage) => NOT_VALID_FOR_USAGE,
+            Err(Fault::Extension) => INVALID_EXTENSION,
+            Err(Fault::Chain) => PARTIAL_CHAIN,
+        };
+        // Sperrlisten fragt dieser Weg nicht ab und sagt das auch
+        let unknown = if revocation.is_some() { REVOCATION_UNKNOWN | OFFLINE_REVOCATION } else { 0 };
+        return (chain, status | unknown);
     }
     let end_der = CertificateDer::from(end);
     let Ok(cert) = EndEntityCert::try_from(&end_der) else { return (chain, NOT_SIGNATURE_VALID | PARTIAL_CHAIN) };

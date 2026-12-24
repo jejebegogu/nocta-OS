@@ -72,9 +72,15 @@ pub(super) unsafe extern "win64" fn RoActivateInstance(class: usize, out: *mut u
 pub(super) extern "win64" fn RoOriginateErrorW(_error: i32, _len: u32, _text: usize) -> i32 {
     0
 }
-/// RO_INIT_SINGLETHREADED bzw. _MULTITHREADED: dieselbe Zählung wie CoInitializeEx
-pub(super) extern "win64" fn RoInitialize(_kind: u32) -> i32 {
-    super::ole32::init()
+pub(super) extern "win64" fn RoOriginateError(_error: i32, _text: usize) -> i32 {
+    0
+}
+pub(super) extern "win64" fn RoOriginateLanguageException(_error: i32, _text: usize, _exception: usize) -> i32 {
+    0
+}
+/// RO_INIT_SINGLETHREADED 0, _MULTITHREADED 1: dieselbe Zählung wie CoInitializeEx
+pub(super) extern "win64" fn RoInitialize(kind: u32) -> i32 {
+    super::ole32::init(if kind == 0 { 2 } else { 0 })
 }
 pub(super) extern "win64" fn RoUninitialize() {
     super::ole32::uninit();
@@ -272,7 +278,16 @@ pub fn d3d11_exports() -> super::ExportTable {
     t![D3D11CreateDevice]
 }
 pub fn winrt_exports() -> super::ExportTable {
-    t![RoGetActivationFactory, RoActivateInstance, RoOriginateErrorW, RoInitialize, RoUninitialize, CoCreateFreeThreadedMarshaler]
+    t![
+        RoOriginateError,
+        RoOriginateLanguageException,
+        RoGetActivationFactory,
+        RoActivateInstance,
+        RoOriginateErrorW,
+        RoInitialize,
+        RoUninitialize,
+        CoCreateFreeThreadedMarshaler
+    ]
 }
 pub fn oleacc_exports() -> super::ExportTable {
     t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]

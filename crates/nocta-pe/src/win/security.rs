@@ -105,7 +105,7 @@ unsafe extern "win64" fn OpenThreadToken(_thread: usize, _access: u32, _self: Bo
     FALSE
 }
 
-fn is_token(h: usize) -> bool {
+pub(super) fn is_token(h: usize) -> bool {
     // Pseudo-Handle GetCurrentProcessToken() = -4
     h as isize == -4 || h as u32 as i32 == -4 || handles::get(h) == Some(Object::Token)
 }
@@ -912,6 +912,44 @@ unsafe extern "win64" fn InitializeAcl(acl: *mut u8, size: u32, rev: u32) -> Boo
     std::ptr::write_unaligned(acl.add(2) as *mut u16, (size & !3) as u16);
     TRUE
 }
+/// AclRevisionInformation (1) und AclSizeInformation (2: Anzahl, belegt, frei)
+unsafe extern "win64" fn GetAclInformation(acl: *const u8, out: *mut u32, len: u32, class: i32) -> Bool {
+    if acl.is_null() || out.is_null() || !matches!(class, 1 | 2) {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if len < if class == 1 { 4 } else { 12 } {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    if class == 1 {
+        out.write_unaligned(*acl as u32);
+        return TRUE;
+    }
+    let word = |i: usize| (acl.add(i) as *const u16).read_unaligned() as usize;
+    let (size, count) = (word(2), word(4));
+    let mut used = 8;
+    for _ in 0..count {
+        if used + 4 > size {
+            break;
+        }
+        used += word(used + 2); // AceSize
+    }
+    out.write_unaligned(count as u32);
+    out.add(1).write_unaligned(used as u32);
+    out.add(2).write_unaligned(size.saturating_sub(used) as u32);
+    TRUE
+}
+/// Nur die Bits zur Vererbung (SE_DACL_AUTO_INHERIT_REQ … SE_SACL_PROTECTED) lassen sich so setzen
+unsafe extern "win64" fn SetSecurityDescriptorControl(sd: *mut u8, mask: u16, bits: u16) -> Bool {
+    if sd.is_null() || mask & !0x3F00 != 0 || bits & !mask != 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let c = sd.add(2) as *mut u16;
+    c.write_unaligned(c.read_unaligned() & !mask | bits);
+    TRUE
+}
 unsafe extern "win64" fn IsValidAcl(acl: *mut u8) -> Bool {
     (!acl.is_null() && (2..=4).contains(&*acl) && std::ptr::read_unaligned(acl.add(2) as *const u16) >= 8) as Bool
 }
@@ -1013,6 +1051,8 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetAclInformation,
+        SetSecurityDescriptorControl,
         OpenProcessToken,
         ImpersonateAnonymousToken,
         RevertToSelf,

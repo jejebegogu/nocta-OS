@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
@@ -88,12 +88,52 @@ struct Client {
     configured_size: (i32, i32),
     /// Angebotene Globals (Schnittstellennamen)
     globals: Vec<String>,
+    /// Ausgänge mit der Nummer ihres Globals
+    outputs: Vec<(u32, wl_output::WlOutput)>,
+    /// Ausgänge, die ihre Werte schon gemeldet haben
+    described: Vec<wl_output::WlOutput>,
+    /// Meldungen, an denen Qt 6.4 abstürzt: alles zu einem Ausgang, der schon zurückgezogen ist
+    too_late: Vec<String>,
+}
+
+impl Client {
+    fn check(&mut self, o: &wl_output::WlOutput, what: &str) {
+        if !self.outputs.iter().any(|(_, k)| k == o) {
+            self.too_late.push(what.into());
+        }
+    }
+}
+impl Dispatch<wl_output::WlOutput, ()> for Client {
+    fn event(st: &mut Self, o: &wl_output::WlOutput, ev: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        st.check(o, &format!("{ev:?}"));
+        if let wl_output::Event::Done = ev {
+            st.described.push(o.clone());
+        }
+    }
+}
+impl Dispatch<wl_surface::WlSurface, ()> for Client {
+    fn event(st: &mut Self, _: &wl_surface::WlSurface, ev: wl_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            wl_surface::Event::Enter { output } => st.check(&output, "enter"),
+            wl_surface::Event::Leave { output } => st.check(&output, "leave"),
+            _ => {}
+        }
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for Client {
     fn event(st: &mut Self, reg: &wl_registry::WlRegistry, ev: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_registry::Event::GlobalRemove { name } = ev {
+            if let Some(i) = st.outputs.iter().position(|(n, _)| *n == name) {
+                let (_, o) = st.outputs.remove(i);
+                if !st.described.contains(&o) {
+                    st.too_late.push("zurückgezogen, bevor die Werte da waren".into());
+                }
+            }
+        }
         if let wl_registry::Event::Global { name, interface, .. } = ev {
             match interface.as_str() {
+                "wl_output" => st.outputs.push((name, reg.bind(name, 2, qh, ()))),
                 "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
                 "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
                 "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
@@ -141,7 +181,7 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(wl_compositor::WlCompositor, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wl_surface::WlSurface);
+ignore!(wl_compositor::WlCompositor, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer);
 
 fn roundtrip_until(conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, cond: impl Fn(&Client) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -1919,4 +1959,226 @@ fn click_never_hits_covered_titlebar() {
         ipc(&c, serde_json::json!({"cmd": "pointer", "x": right, "y": py, "button": "release"}));
         assert_eq!(stack(&c), ["Vorne", "Hinten"]);
     }
+}
+
+// ---- Bildschirme umschalten (Super+P, D-112) --------------------------------------------------
+
+const KEY_SUPER: u32 = 125;
+const KEY_P: u32 = 25;
+
+fn tap(c: &Compositor, code: u32) {
+    key(c, code, "press");
+    key(c, code, "release");
+}
+
+fn projection(c: &Compositor) -> serde_json::Value {
+    ipc(c, serde_json::json!({"cmd": "projection"}))
+}
+
+fn project(c: &Compositor, mode: &str) -> serde_json::Value {
+    ipc(c, serde_json::json!({"cmd": "projection", "mode": mode}))
+}
+
+/// Eingeschaltete Bildschirme als (Name, x)
+fn screens(c: &Compositor) -> Vec<(String, i64)> {
+    let r = ipc(c, serde_json::json!({"cmd": "outputs"}));
+    let mut v: Vec<_> =
+        r["outputs"].as_array().unwrap().iter().map(|o| (o["name"].as_str().unwrap().to_string(), o["x"].as_i64().unwrap())).collect();
+    v.sort();
+    v
+}
+
+fn wait_mode(c: &Compositor, mode: &str) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while projection(c)["mode"] != mode {
+        assert!(Instant::now() < end, "erwartet {mode}: {}", projection(c));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn super_p_cycles_while_held_and_release_applies() {
+    let c = start_with_size("proj-keys", "800x600,640x480");
+    let extended = screens(&c);
+    // Einmal drücken und loslassen: Karte bleibt offen, nichts ändert sich
+    key(&c, KEY_SUPER, "press");
+    tap(&c, KEY_P);
+    key(&c, KEY_SUPER, "release");
+    let p = projection(&c);
+    assert_eq!((p["mode"].as_str(), p["picker"].as_str()), (Some("extend"), Some("extend")), "{p}");
+    // Esc schließt ohne Wirkung
+    tap(&c, 1);
+    assert!(projection(&c)["picker"].is_null());
+    // Halten und dreimal P: extend → external → internal, Loslassen übernimmt
+    key(&c, KEY_SUPER, "press");
+    tap(&c, KEY_P);
+    tap(&c, KEY_P);
+    tap(&c, KEY_P);
+    assert_eq!(projection(&c)["picker"], "internal");
+    key(&c, KEY_SUPER, "release");
+    let p = projection(&c);
+    assert_eq!((p["mode"].as_str(), p["picker"].is_null()), (Some("internal"), true), "{p}");
+    assert_eq!(screens(&c), [("HEADLESS-1".to_string(), 0)]);
+    // Karte offen, Pfeil nach rechts, Eingabe: duplizieren
+    key(&c, KEY_SUPER, "press");
+    tap(&c, KEY_P);
+    key(&c, KEY_SUPER, "release");
+    tap(&c, 106);
+    tap(&c, 28);
+    let p = projection(&c);
+    assert_eq!((p["mode"].as_str(), p["mirrors"].as_i64()), (Some("mirror"), Some(1)), "{p}");
+    // Klick auf „Erweitern“ (drittes Feld), alte Anordnung ist wieder da
+    key(&c, KEY_SUPER, "press");
+    tap(&c, KEY_P);
+    key(&c, KEY_SUPER, "release");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400 + 86, "y": 300, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
+    assert_eq!(projection(&c)["mode"], "extend");
+    assert_eq!(screens(&c), extended);
+}
+
+#[test]
+fn super_p_can_be_rebound() {
+    let c = start_with_size("proj-bind", "800x600,640x480");
+    std::fs::create_dir_all(c.runtime.join("nocta")).unwrap();
+    std::fs::write(c.runtime.join("nocta/shortcuts.json"), r#"{"builtin":{"project":["ctrl+f8"]}}"#).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    key(&c, KEY_SUPER, "press");
+    tap(&c, KEY_P);
+    key(&c, KEY_SUPER, "release");
+    assert!(projection(&c)["picker"].is_null(), "Vorgabe hätte abgeschaltet sein müssen");
+    key(&c, 29, "press");
+    tap(&c, 66);
+    key(&c, 29, "release");
+    assert_eq!(projection(&c)["picker"], "extend");
+}
+
+#[test]
+fn mirror_shows_the_same_picture_letterboxed() {
+    let c = start_with_size("proj-mirror", "800x600,800x400");
+    let (_c, _q, _s, _t) = open_window(&c.runtime, &c.socket, "Spiegel", 0xFFFF0000);
+    let (x, y) = xy(&window_by_title(&c, "Spiegel"));
+    assert_eq!(project(&c, "mirror")["mirrors"], 1);
+    let shot = c.runtime.join("mirror.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    let px = |x: i64, y: i64| {
+        let p = pixel(shot.to_str().unwrap(), x as u32, y as u32);
+        (p[0], p[1], p[2])
+    };
+    let (wx, wy) = (x + W as i64 / 2, y + H as i64 / 2);
+    assert_eq!(px(wx, wy), (255, 0, 0));
+    // 800×600 in 800×400: Faktor 2/3, 533 px breit, 133 px Rand links
+    assert_eq!(px(800 + 133 + wx * 2 / 3, wy * 2 / 3), (255, 0, 0), "Fenster auch auf dem zweiten Bildschirm");
+    assert_eq!(px(800 + 60, 200), (0, 0, 0), "Rand schwarz");
+    // Für Apps und den Zeiger gibt es nur einen Bildschirm
+    assert_eq!(screens(&c).len(), 1);
+}
+
+#[test]
+fn external_only_moves_windows_over_and_back() {
+    let c = start_with_size("proj-ext", "800x600,1024x768");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 300.0, "y": 300.0}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Links", 0xFF00FF00);
+    let before = xy(&window_by_title(&c, "Links"));
+    assert_eq!(project(&c, "external")["mode"], "external");
+    assert_eq!(screens(&c), [("HEADLESS-2".to_string(), 0)], "verbleibender Bildschirm beginnt bei 0");
+    let (x, _) = xy(&window_by_title(&c, "Links"));
+    assert!((0..1024).contains(&x));
+    // Unbekannter Bildschirm: Nachfrage, Eingabe bestätigt und wird gemerkt
+    assert_eq!(projection(&c)["asking"], true);
+    tap(&c, 28);
+    assert_eq!(projection(&c)["asking"], false);
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/display")).unwrap();
+    assert!(saved.contains("projection-seen HEADLESS-2") && !saved.contains("projection external"), "{saved}");
+    // Ein Fenster, das erst jetzt aufgeht, gehört dem zweiten Bildschirm und wandert mit ihm
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Rechts", 0xFF0000FF);
+    let (rx, ry) = xy(&window_by_title(&c, "Rechts"));
+    // Zurück: Anordnung und Fensterplatz wie vorher
+    assert_eq!(project(&c, "extend")["mode"], "extend");
+    assert_eq!(screens(&c), [("HEADLESS-1".to_string(), 0), ("HEADLESS-2".to_string(), 800)]);
+    assert_eq!(xy(&window_by_title(&c, "Links")), before);
+    assert_eq!(xy(&window_by_title(&c, "Rechts")), (rx + 800, ry));
+    // Beim zweiten Mal keine Nachfrage mehr
+    assert_eq!(project(&c, "external")["asking"], false);
+}
+
+/// Qt 6.4 stürzt ab, wenn zu einem zurückgezogenen wl_output noch etwas ankommt oder wenn er
+/// verschwindet, bevor seine Werte da waren. Beides passierte beim Umschalten.
+#[test]
+fn switching_screens_never_talks_about_removed_outputs() {
+    let c = start_with_size("proj-late", "800x600,1024x768");
+    let (_c1, mut q, mut st, _t1) = open_window(&c.runtime, &c.socket, "App", 0xFF00FF00);
+    for mode in ["mirror", "extend", "external", "internal", "external", "mirror", "extend"] {
+        assert_eq!(project(&c, mode)["mode"], mode);
+        // Zweimal: erst binden, dann die Werte des neuen Ausgangs lesen
+        q.roundtrip(&mut st).unwrap();
+        q.roundtrip(&mut st).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(1300));
+    q.roundtrip(&mut st).unwrap();
+    q.roundtrip(&mut st).unwrap();
+    assert_eq!(st.too_late, Vec::<String>::new());
+    assert_eq!(st.outputs.len(), 2, "alte Ausgänge sind zurückgezogen");
+}
+
+#[test]
+fn dark_or_unanswered_second_screen_switches_back() {
+    let c = start_backend_env("proj-dark", "headless", "800x600", &[("NOCTA_OUTPUT_TRIAL_SECS", "2")]);
+    assert_eq!(project(&c, "external")["ok"], false, "ohne zweiten Bildschirm geht nichts");
+    // Ein Bildschirm, der nie ein Bild zeigt
+    ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "add", "name": "TOT", "width": 640, "height": 480, "dead": true}));
+    assert_eq!(project(&c, "external")["mode"], "external");
+    tap(&c, 28); // selbst eine blinde Bestätigung hält den schwarzen Bildschirm nicht fest
+    wait_mode(&c, "extend");
+    assert!(projection(&c)["notice"].as_str().unwrap().contains("kein Bild"));
+    ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "TOT"}));
+    // Bild kommt an, aber niemand antwortet
+    ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "add", "name": "TV", "width": 640, "height": 480}));
+    project(&c, "external");
+    wait_mode(&c, "extend");
+    assert!(projection(&c)["notice"].as_str().unwrap().contains("geantwortet"));
+}
+
+#[test]
+fn unplugging_never_leaves_everything_dark() {
+    let c = start_with_size("proj-unplug", "800x600,640x480");
+    let hotplug = |action: &str, name: &str| {
+        let r = ipc(&c, serde_json::json!({"cmd": "hotplug", "action": action, "name": name, "width": 640, "height": 480}));
+        assert_eq!(r["ok"], true, "{r}");
+    };
+    // Einziger eingeschalteter Bildschirm wird abgezogen: Hauptbildschirm geht an
+    project(&c, "external");
+    hotplug("remove", "HEADLESS-2");
+    assert_eq!(screens(&c), [("HEADLESS-1".to_string(), 0)]);
+    // Wieder da: „nur zweiter“ kommt nicht von selbst zurück
+    hotplug("add", "HEADLESS-2");
+    assert_eq!((projection(&c)["mode"].as_str(), screens(&c).len()), (Some("extend"), 2));
+    // Dupliziert, Hauptbildschirm abgezogen: der andere wird ein eigener Bildschirm
+    project(&c, "mirror");
+    hotplug("remove", "HEADLESS-1");
+    let p = projection(&c);
+    assert_eq!((p["mirrors"].as_i64(), screens(&c).len()), (Some(0), 1), "{p}");
+    // Kommt er zurück, wird wieder dupliziert; ein fremder dazu schaltet auf erweitern
+    hotplug("add", "HEADLESS-1");
+    assert_eq!((projection(&c)["mode"].as_str(), screens(&c)), (Some("mirror"), vec![("HEADLESS-1".to_string(), 0)]));
+    hotplug("add", "NEU");
+    assert_eq!((projection(&c)["mode"].as_str(), screens(&c).len()), (Some("extend"), 3));
+}
+
+#[test]
+fn projection_survives_a_restart_without_breaking_the_layout() {
+    let c = start_with_size("proj-save", "800x600,640x480");
+    project(&c, "internal");
+    // Speichern der Bildschirm-Einstellungen im Einzelbetrieb behält die Lage des anderen
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "confirm_outputs"}))["ok"], true);
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/display")).unwrap();
+    assert!(saved.contains("projection internal main=HEADLESS-1 known=HEADLESS-1,HEADLESS-2"), "{saved}");
+    assert!(saved.contains("output HEADLESS-2 mode=640x480@60000 pos=800,0"), "{saved}");
+    let conf = c.runtime.join("conf");
+    std::fs::create_dir_all(conf.join("nocta")).unwrap();
+    std::fs::copy(c.runtime.join("nocta/display"), conf.join("nocta/display")).unwrap();
+    let d = start_backend_env("proj-load", "headless", "800x600,640x480", &[("XDG_CONFIG_HOME", conf.to_str().unwrap())]);
+    assert_eq!((projection(&d)["mode"].as_str(), screens(&d).len()), (Some("internal"), 1));
+    project(&d, "extend");
+    assert_eq!(screens(&d), [("HEADLESS-1".to_string(), 0), ("HEADLESS-2".to_string(), 800)]);
 }

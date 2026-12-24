@@ -81,6 +81,10 @@ fn main() -> ExitCode {
         eprintln!("Benutzung: nocta-run [--strict] [--report] [--open] [--force-relocate] programm.exe [argumente…]");
         return ExitCode::from(2);
     };
+    // Paket aus dem Microsoft Store oder von einer Webseite; oft fast ein Gigabyte groß
+    if nocta_pe::msix::is_package(std::path::Path::new(&path)) {
+        std::process::exit(nocta_pe::msix::open(std::path::Path::new(&path), &args[1..]));
+    }
     let data = match std::fs::read(&path) {
         Ok(d) => d,
         Err(e) => {
@@ -113,6 +117,11 @@ fn main() -> ExitCode {
             // Update.exe im Ordner eines Programms: arbeitet dort, wo die Datei liegt
             let args = nocta_pe::win::process::split_command_line(&line);
             std::process::exit(nocta_pe::squirrel::update(std::path::Path::new(&path), args.get(1..).unwrap_or(&[])));
+        }
+        if name == "msix" {
+            // Entfernen: Das Programm liegt im Ordner des Pakets
+            let args = nocta_pe::win::process::split_command_line(&line);
+            std::process::exit(nocta_pe::msix::remove(std::path::Path::new(&path), args.get(1..).unwrap_or(&[])));
         }
         std::process::exit(nocta_pe::builtin::run(&name, &line));
     }

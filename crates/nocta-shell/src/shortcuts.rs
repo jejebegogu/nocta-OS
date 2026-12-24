@@ -18,6 +18,7 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     ("emoji", "super+period", "Emoji"),
     ("calculator", "super+c", "Taschenrechner in der Insel"),
     ("screenshot-area", "super+shift+s", "Bildschirmfoto eines Bereichs"),
+    ("project", "super+p", "Bildschirme umschalten"),
     ("lock", "super+l", "Sperren"),
     ("tasks", "ctrl+shift+escape", "Aufgabenverwaltung öffnen"),
 ];

@@ -1335,10 +1335,13 @@ pub fn switcher(
 /// Auswahlmarke des Umschalters in Zellgröße: state-selected mit leichtem Glanz und 1 px
 /// Akzent-Haarlinie (55 %), keine volle Akzentfläche. Gleitet beim Wechsel (switcher.rs).
 pub fn switcher_mark(scale: i32) -> Frame {
+    selection_mark(SwitcherGrid::cell_size(), scale)
+}
+
+fn selection_mark((cw, ch): (i32, i32), scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
-    let (cw, ch) = SwitcherGrid::cell_size();
     let mut pm = Pixmap::new((cw * k) as u32, (ch * k) as u32).expect("Fläche > 0");
     let tf = Transform::from_scale(kf, kf);
     let r = t.radius("lg") as f32;
@@ -1358,6 +1361,114 @@ pub fn switcher_mark(scale: i32) -> Frame {
         pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.55)), &hair, tf, None);
     }
     Frame { pixels: to_argb8888(&pm), size: (cw * k, ch * k), offset: (0, 0) }
+}
+
+// ---- Bildschirme umschalten (Super+P) ---------------------------------------------------------
+
+const PROJECTION_TILE: (i32, i32) = (176, 124);
+const PROJECTION_PAD: i32 = 16;
+const PROJECTION_GAP: i32 = 8;
+/// Logische Größe der Karte (ohne Schatten): vier Felder, darunter eine Hinweiszeile
+pub const PROJECTION_SIZE: (i32, i32) =
+    (2 * PROJECTION_PAD + 4 * PROJECTION_TILE.0 + 3 * PROJECTION_GAP, 2 * PROJECTION_PAD + PROJECTION_TILE.1 + 28);
+/// Logische Größe von Nachfrage und Hinweis
+pub const MESSAGE_SIZE: (i32, i32) = (460, 92);
+
+/// Feld `i` der Karte (x, y, w, h)
+pub fn projection_tile(i: usize) -> (i32, i32, i32, i32) {
+    let (w, h) = PROJECTION_TILE;
+    (PROJECTION_PAD + i as i32 * (w + PROJECTION_GAP), PROJECTION_PAD, w, h)
+}
+
+pub fn projection_hit(x: f64, y: f64) -> Option<usize> {
+    (0..4).find(|&i| {
+        let (tx, ty, w, h) = projection_tile(i);
+        x >= tx as f64 && x < (tx + w) as f64 && y >= ty as f64 && y < (ty + h) as f64
+    })
+}
+
+pub fn projection_mark(scale: i32) -> Frame {
+    selection_mark(PROJECTION_TILE, scale)
+}
+
+/// Karte mit den vier Arten, mehrere Bildschirme zu nutzen (Reihenfolge projection::MODES). Das
+/// Bild je Feld zeigt zwei Monitore: leuchtend = an, blass = aus; der helle Balken ist die
+/// Arbeitsfläche (doppelt beim Duplizieren, durchgehend beim Erweitern). Unter dem geltenden
+/// Modus steht „Aktiv“, nicht wählbare Felder sind gedämpft.
+pub fn projection_card(labels: [&str; 4], current: usize, hover: Option<usize>, enabled: [bool; 4], hint: &str, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = PROJECTION_SIZE;
+    let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let line = Stroke { width: 1.75, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
+    for (i, label) in labels.iter().enumerate() {
+        let (tx, ty, tw, th) = projection_tile(i);
+        let (tx, ty, tw, th) = (tx as f32, ty as f32, tw as f32, th as f32);
+        let dim = if enabled[i] { 1.0 } else { 0.35 };
+        if hover == Some(i) && enabled[i] {
+            if let Some(p) = rounded_rect(tx, ty, tw, th, [t.radius("lg") as f32; 4]) {
+                pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
+            }
+        }
+        let accent = t.color("accent");
+        let (mw, mh, gap) = (50.0, 34.0, 8.0);
+        let (gx, gy) = (tx + (tw - 2.0 * mw - gap) / 2.0, ty + 20.0);
+        for (side, on) in [(0.0, i != 3), (1.0, i != 0)] {
+            let x = gx + side * (mw + gap);
+            let col = if on { with_alpha(accent, dim) } else { with_alpha(t.color("text-tertiary"), 0.45 * dim) };
+            if let Some(p) = rounded_rect(x, gy, mw, mh, [6.0; 4]) {
+                if on {
+                    pm.fill_path(&p, &paint(with_alpha(accent, 0.18 * dim)), FillRule::Winding, tf, None);
+                }
+                pm.stroke_path(&p, &paint(col), &line, tf, None);
+            }
+            let mut pb = PathBuilder::new();
+            pb.move_to(x + mw / 2.0, gy + mh + 1.0);
+            pb.line_to(x + mw / 2.0, gy + mh + 6.0);
+            pb.move_to(x + mw / 2.0 - 8.0, gy + mh + 6.0);
+            pb.line_to(x + mw / 2.0 + 8.0, gy + mh + 6.0);
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &paint(col), &line, tf, None);
+            }
+        }
+        let right = gx + mw + gap;
+        let content: &[(f32, f32)] = match i {
+            0 => &[(gx + 12.0, mw - 24.0)],
+            1 => &[(gx + 12.0, mw - 24.0), (right + 12.0, mw - 24.0)],
+            2 => &[(gx + 12.0, 2.0 * mw + gap - 24.0)],
+            _ => &[(right + 12.0, mw - 24.0)],
+        };
+        for (x, cw) in content {
+            if let Some(p) = rounded_rect(*x, gy + 13.0, *cw, 8.0, [4.0; 4]) {
+                pm.fill_path(&p, &paint(with_alpha(t.color("text-primary"), 0.9 * dim)), FillRule::Winding, tf, None);
+            }
+        }
+        let (x0, x1) = (ox + (tx + 6.0) * kf, ox + (tx + tw - 6.0) * kf);
+        draw_text(&mut pm, label, 13.0 * kf, x0, x1, oy + (ty + 84.0) * kf, with_alpha(t.color("text-primary"), dim), true);
+        if i == current {
+            draw_text(&mut pm, "Aktiv", 11.0 * kf, x0, x1, oy + (ty + 103.0) * kf, accent, true);
+        }
+    }
+    let cy = oy + (h - PROJECTION_PAD - 4) as f32 * kf;
+    draw_text(&mut pm, hint, 12.0 * kf, ox, ox + w as f32 * kf, cy, t.color("text-secondary"), true);
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Kleine Karte mit Überschrift und einer Zeile Text
+pub fn message_card(title: &str, text: &str, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = MESSAGE_SIZE;
+    let (mut pm, pad) = floating_card(w, h, k);
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let (x0, x1) = (ox + 16.0 * kf, ox + (w as f32 - 16.0) * kf);
+    draw_text(&mut pm, title, 16.0 * kf, x0, x1, oy + 32.0 * kf, t.color("text-primary"), true);
+    draw_text(&mut pm, text, 13.0 * kf, x0, x1, oy + 60.0 * kf, t.color("text-secondary"), true);
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
 // ---- Bild-in-Bild ----------------------------------------------------------------------------

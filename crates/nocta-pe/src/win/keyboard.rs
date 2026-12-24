@@ -302,6 +302,14 @@ unsafe extern "win64" fn CharToOemBuffA(src: *const u8, dst: *mut u8, n: u32) ->
     std::ptr::copy(src, dst, n as usize);
     TRUE
 }
+unsafe extern "win64" fn CharToOemBuffW(src: *const u16, dst: *mut u8, n: u32) -> Bool {
+    let s = String::from_utf16_lossy(std::slice::from_raw_parts(src, n as usize));
+    // Der Zielpuffer hat nur `n` Bytes: Zeichen außerhalb von ASCII werden zu „?“
+    for (i, c) in s.chars().take(n as usize).enumerate() {
+        *dst.add(i) = if c.is_ascii() { c as u8 } else { b'?' };
+    }
+    TRUE
+}
 unsafe extern "win64" fn OemToCharA(src: *const u8, dst: *mut u8) -> Bool {
     std::ptr::copy(src, dst, super::cstr_bytes(src).len() + 1);
     TRUE
@@ -350,6 +358,7 @@ pub fn exports() -> super::ExportTable {
         GetKeyboardState,
         OemToCharBuffA,
         CharToOemBuffA,
+        CharToOemBuffW,
         OemToCharA,
         CharToOemA,
     ]
