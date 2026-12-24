@@ -755,6 +755,23 @@ cmd aus ReactOS (verworfen: GPL-Code und fremde Codebasis, D-007).
 **Folgen:** Windows-Programme bekommen einen Windows-PATH; der Linux-PATH bleibt in
 `NOCTA_HOST_PATH` für die eigenen Aufrufe (xdg-open, pw-play, Terminal).
 
+## D-062 · 2026-12-24 · angenommen · Systemklänge
+**Kontext:** Nocta war stumm. Gewünscht sind runde, tiefe Klänge für alle Aktionen, eigene Dateien in
+vielen Formaten und eine Lautstärke je Aktion.
+**Entscheidung:** 25 Klänge, berechnet von `design/sounds/generate.py` (keine fremden Aufnahmen; das
+Skript prüft Höhen, Pegel und Hörbarkeit auf kleinen Boxen) in drei Tonlagen: tief (Vorgabe), noch
+tiefer, hoch. `nocta-shell::sounds` kennt Aktionen, Einstellungen (`~/.config/nocta/sounds.json`) und
+Abspielen über `pw-play`; alles andere ruft `nocta-ctl sound play AKTION`. Der Compositor merkt sich
+je Bild nur die letzte Fensteraktion (sound.rs), damit Super+D einmal klingt. Eigene Dateien wandelt
+ffmpeg beim Hinzufügen in WAV (alles, was ffmpeg liest; ohne Stille am Anfang, höchstens 15 s, auf
+gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Eine Verzögerungssperre
+hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
+höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
+Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
+**Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
+Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
+**Folgen:** KI-AUDIO-002.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

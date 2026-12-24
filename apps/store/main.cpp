@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QProcess>
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -35,6 +36,14 @@ int main(int argc, char *argv[]) {
     appinst.setVerbs({}, {"--remove"}, true);
     engine.rootContext()->setContextProperty("appinst", &appinst);
     engine.rootContext()->setContextProperty("flathub", &flathub);
+    // Klang, wenn etwas fertig ist (D-062); Suchen und Nachsehen bleiben still
+    const auto chime = [](bool ok) { QProcess::startDetached("nocta-ctl", {"sound", "play", ok ? "success" : "error"}); };
+    QObject::connect(&pk, &Pk::finished, &app, [chime](const QString &a, bool ok) {
+        if (a == "install" || a == "remove" || a == "update") chime(ok);
+    });
+    // „update“ frischt hier nur das Verzeichnis auf
+    for (WinGet *w : {&winget, &flathub, &appinst})
+        QObject::connect(w, &WinGet::finished, &app, [chime](const QString &a, bool ok) { if (a == "install" || a == "remove") chime(ok); });
     engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : (app.arguments().contains("--windows") ? 2 : (app.arguments().contains("--flathub") ? 3 : 0)));
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;

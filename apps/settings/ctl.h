@@ -3,7 +3,9 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QProcess>
+#include <QDir>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QVariantMap>
 
 class Ctl : public QObject {
@@ -62,6 +64,41 @@ public:
         p->write((input + "\n").toUtf8());
         p->closeWriteChannel();
     }
+    // Klang probehören; ein noch laufender hört dabei auf. Leer = nur anhalten.
+    // Fehler (z. B. „kein lesbarer Ton“) kommen über done("play", …).
+    Q_INVOKABLE void play(const QStringList &args) {
+        if (m_player) {
+            // SIGTERM reicht bis zum Abspieler durch; das Objekt räumt sich nach dem Ende selbst weg
+            m_player->disconnect(this);
+            connect(m_player, &QProcess::finished, m_player, &QObject::deleteLater);
+            m_player->terminate();
+            m_player = nullptr;
+        }
+        if (args.isEmpty()) return;
+        auto *p = m_player = new QProcess(this);
+        connect(p, &QProcess::finished, this, [this, p] {
+            m_player = nullptr;
+            p->deleteLater();
+            const auto doc = QJsonDocument::fromJson(p->readAllStandardOutput());
+            emit done(QStringLiteral("play"), doc.isObject() ? doc.toVariant().toMap() : QVariantMap{{"ok", true}});
+        });
+        p->start(program(), args);
+    }
+    // Übliche Ordner für die Dateiauswahl, nur vorhandene: [{name, url}]
+    Q_INVOKABLE QVariantList folders() const {
+        QVariantList out;
+        const auto add = [&out](const QString &name, QStandardPaths::StandardLocation where) {
+            const QString dir = QStandardPaths::writableLocation(where);
+            if (!dir.isEmpty() && QDir(dir).exists() && (where == QStandardPaths::HomeLocation || dir != QDir::homePath()))
+                out << QVariantMap{{"name", name}, {"url", QUrl::fromLocalFile(dir)}};
+        };
+        add(QStringLiteral("Musik"), QStandardPaths::MusicLocation);
+        add(QStringLiteral("Downloads"), QStandardPaths::DownloadLocation);
+        add(QStringLiteral("Schreibtisch"), QStandardPaths::DesktopLocation);
+        add(QStringLiteral("Videos"), QStandardPaths::MoviesLocation);
+        add(QStringLiteral("Persönlicher Ordner"), QStandardPaths::HomeLocation);
+        return out;
+    }
     // Programm unabhängig starten (z. B. die Druckerverwaltung); false, wenn es fehlt
     Q_INVOKABLE bool launch(const QString &program) { return QProcess::startDetached(program, {}); }
     Q_INVOKABLE bool launchWith(const QString &program, const QStringList &args) { return QProcess::startDetached(program, args); }
@@ -77,4 +114,5 @@ private:
     }
     QVariantMap m_state;
     bool m_available = false;
+    QProcess *m_player = nullptr;
 };

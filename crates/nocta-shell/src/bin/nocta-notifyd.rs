@@ -32,7 +32,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 enum Ev {
-    Notify(Note, i32),
+    /// Mitteilung, Anzeigedauer, Klang (sounds.rs)
+    Notify(Note, i32, Option<&'static str>),
     Close(u32),
 }
 
@@ -65,6 +66,11 @@ impl Server {
     ) -> u32 {
         let id = if replaces_id != 0 { replaces_id } else { self.next.fetch_add(1, Ordering::SeqCst) };
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v).ok()).unwrap_or(1);
+        let sound = nocta_shell::sounds::for_notification(
+            urgency,
+            hints.get("sound-name").and_then(|v| <&str>::try_from(v).ok()),
+            hints.get("suppress-sound").and_then(|v| bool::try_from(v).ok()).unwrap_or(false),
+        );
         let n = Note {
             id,
             app: app_name,
@@ -74,7 +80,7 @@ impl Server {
             time: now(),
             urgency,
         };
-        let _ = self.tx.lock().unwrap().send(Ev::Notify(n, expire_timeout));
+        let _ = self.tx.lock().unwrap().send(Ev::Notify(n, expire_timeout, sound));
         id
     }
 
@@ -102,6 +108,8 @@ struct Daemon {
     toast: Option<(LayerSurface, bool)>,
     current: Vec<Note>,
     expiry: Option<RegistrationToken>,
+    /// Mehrere Mitteilungen auf einmal klingen nur einmal
+    last_sound: Option<std::time::Instant>,
 }
 
 impl Daemon {
@@ -115,12 +123,18 @@ impl Daemon {
         );
     }
 
-    fn show(&mut self, n: Note, expire: i32) {
+    fn show(&mut self, n: Note, expire: i32, sound: Option<&str>) {
         let mut h = notify::load_history();
         notify::push(&mut h, n.clone());
         notify::save_history(&h);
         if notify::dnd() && n.urgency < 2 {
             return; // still im Verlauf, kein Toast (kritische kommen trotzdem)
+        }
+        // Eine Mitteilung, die nur ihren Text ändert (z. B. Fortschritt), klingt nicht noch einmal
+        let update = self.current.iter().any(|x| x.id == n.id);
+        if let Some(id) = sound.filter(|_| !update && self.last_sound.is_none_or(|t| t.elapsed() > Duration::from_millis(250))) {
+            nocta_shell::sounds::play(id);
+            self.last_sound = Some(std::time::Instant::now());
         }
         self.current.retain(|x| x.id != n.id);
         self.current.insert(0, n.clone());
@@ -220,12 +234,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         toast: None,
         current: Vec::new(),
         expiry: None,
+        last_sound: None,
     };
     WaylandSource::new(conn, event_queue).insert(event_loop.handle()).map_err(|e| format!("Wayland-Quelle: {e}"))?;
     event_loop
         .handle()
         .insert_source(rx, |ev, _, d: &mut Daemon| match ev {
-            ChanEvent::Msg(Ev::Notify(n, e)) => d.show(n, e),
+            ChanEvent::Msg(Ev::Notify(n, e, s)) => d.show(n, e, s),
             ChanEvent::Msg(Ev::Close(id)) => {
                 if d.current.iter().any(|n| n.id == id) {
                     d.hide();

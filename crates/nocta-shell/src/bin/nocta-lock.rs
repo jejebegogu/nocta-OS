@@ -105,6 +105,7 @@ impl Locker {
     fn auth_result(&mut self, r: Result<(), pam::AuthError>) {
         match r {
             Ok(()) => {
+                nocta_shell::sounds::play("unlock");
                 if let Some(s) = self.session.take() {
                     s.unlock();
                 }
@@ -112,6 +113,7 @@ impl Locker {
                 self.exit = true;
             }
             Err(e) => {
+                nocta_shell::sounds::play("error");
                 self.status = Status::Failed(match e {
                     pam::AuthError::Denied(_) => "Falsches Passwort".into(),
                     pam::AuthError::System(m) => {
@@ -187,6 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 impl SessionLockHandler for Locker {
     fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, session: SessionLock) {
+        nocta_shell::sounds::play("lock");
         for output in self.output_state.outputs() {
             let surface = self.compositor.create_surface(qh);
             let lock = session.create_lock_surface(surface, &output, qh);

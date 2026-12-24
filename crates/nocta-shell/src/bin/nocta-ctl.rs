@@ -20,6 +20,12 @@
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
+//! nocta-ctl sound                      → Systemklänge: Aktionen, Lautstärken, eigene Klänge (JSON)
+//! nocta-ctl sound play AKTION          → Klang einer Aktion spielen (still, wenn ausgeschaltet)
+//! nocta-ctl sound preview AKTION | try DATEI → probehören (auch wenn ausgeschaltet)
+//! nocta-ctl sound set all on|off | all volume N | all pitch tief|tiefer|hoch | all reset
+//! nocta-ctl sound set AKTION on|off | volume N | source builtin:AKTION|own:NAME | reset
+//! nocta-ctl sound import DATEI | remove NAME → eigenen Klang hinzufügen (jedes Format, das ffmpeg liest) bzw. löschen
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
@@ -222,6 +228,7 @@ fn main() {
         }
         ["set", "default", id] => id.parse().is_ok_and(audio::set_default),
         ["media", key] => media(key),
+        ["sound", rest @ ..] => sound(rest),
         ["wifi", rest @ ..] => wifi(rest),
         // Logitech-Geräte über Solaar (D-059): Geräte, Akku, Einstellungen; setzen per Seriennummer
         ["logi"] => {
@@ -336,6 +343,10 @@ fn media(key: &str) -> bool {
             let next = if up && audio::hold_at_full(v.level, last, now, 450) { v.level } else { audio::step_level(v.level, up) };
             let ok = audio::set_volume(SINK, next) && (!up || audio::set_mute(SINK, Some(false)));
             osd("volume", Some(next), !up && v.muted);
+            // Gehaltene Taste: nicht für jeden Schritt ein Klang
+            if ok && now.saturating_sub(last) > 90 && (up || !v.muted) {
+                nocta_shell::sounds::play("volume");
+            }
             ok
         }
         "mute" => {
@@ -367,6 +378,41 @@ fn media(key: &str) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+/// Systemklänge (D-062); Antworten als JSON auf stdout
+fn sound(args: &[&str]) -> bool {
+    use nocta_shell::sounds;
+    use std::os::unix::process::CommandExt;
+    let answer = |r: Result<serde_json::Value, String>| {
+        let ok = r.is_ok();
+        println!("{}", r.unwrap_or_else(|e| json!({"ok": false, "error": e})));
+        ok
+    };
+    // Dieser Prozess wird zum Abspieler: kein zweiter Prozess, der warten müsste
+    let become_player = |mut p: sounds::Player| {
+        eprintln!("nocta-ctl: Klang nicht abspielbar: {}", p.cmd.exec());
+        false
+    };
+    match args {
+        [] => answer(Ok(sounds::state_json())),
+        ["play", id] => match sounds::player_for(id) {
+            Some(p) => become_player(p),
+            None => sounds::event(id).is_some(),
+        },
+        ["preview", id] => sounds::preview(id).is_some_and(become_player),
+        ["try", file] => match sounds::preview_file(std::path::Path::new(file)) {
+            Ok(p) => become_player(p),
+            Err(e) => answer(Err(e)),
+        },
+        ["set", rest @ ..] => answer(sounds::change(rest).map(|_| sounds::state_json())),
+        ["import", file] => answer(
+            sounds::import(std::path::Path::new(file))
+                .map(|(name, cut)| json!({"ok": true, "source": format!("own:{name}"), "name": name, "cut": cut})),
+        ),
+        ["remove", name] => answer(sounds::remove(name).map(|_| sounds::state_json())),
+        _ => answer(Err("Aufruf: nocta-ctl sound [play AKTION | preview AKTION | try DATEI | set … | import DATEI | remove NAME]".into())),
     }
 }
 

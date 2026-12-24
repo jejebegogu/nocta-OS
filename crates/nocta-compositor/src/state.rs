@@ -73,6 +73,8 @@ pub struct Nocta {
     /// Zeigerposition (für Backends ohne Host-Cursor und relative Mausbewegung).
     pub pointer_location: smithay::utils::Point<f64, smithay::utils::Logical>,
     /// Minimierte Fenster mit ihrer letzten Position (zuletzt minimiert = zuletzt in der Liste).
+    /// Klang der letzten Fensteraktion, wird nach dem nächsten Bild gespielt (sound.rs)
+    pub pending_sound: Option<&'static str>,
     pub minimized: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>)>,
     /// Fenster, die gerade ins Dock fliegen (schon aus dem Space, nur noch gezeichnet)
     pub leaving: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>, crate::anim::WinAnim)>,
@@ -214,6 +216,7 @@ impl Nocta {
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,
             pointer_location: Default::default(),
+            pending_sound: None,
             minimized: Vec::new(),
             leaving: Vec::new(),
             dock_icons: Default::default(),
@@ -334,6 +337,7 @@ impl Nocta {
         self.leaving.retain(|(w, _, _)| w != window);
         self.leaving.push((window.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Minimize { target })));
         self.pip_on_minimize(window);
+        self.queue_sound("minimize");
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus_window(&top, serial);
@@ -446,6 +450,7 @@ impl Nocta {
         let from = self.dock_target(window);
         *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;
         crate::decorations::WindowData::get(window).anim.start(crate::anim::Kind::Restore { from });
+        self.queue_sound("restore");
         self.needs_redraw = true;
     }
 
@@ -458,6 +463,7 @@ impl Nocta {
 
     /// Nach jedem Bild: fertige Animationen abräumen; solange etwas läuft, weiter zeichnen.
     pub fn tick_animations(&mut self) {
+        self.flush_sound();
         let now = std::time::Instant::now();
         if self.pointer_fx.tick() {
             self.needs_redraw = true;

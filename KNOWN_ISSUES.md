@@ -577,6 +577,14 @@ PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
 über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
 
+## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
+Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
+headless durchgeklickt, Herunterfahren/Ruhemodus gegen ein nachgestelltes logind getestet. Noch nicht
+in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netzteil, Akkuwarnung,
+Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
+Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
+(schließen sich sofort nach dem Öffnen) schließen still.
+
 ## KI-COMP-013 · Breitbild: erster Umfang (2026-12-23)
 16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
 `widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim

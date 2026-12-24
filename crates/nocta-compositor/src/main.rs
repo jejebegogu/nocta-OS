@@ -38,6 +38,7 @@ mod render;
 mod screencopy;
 mod screenshot;
 mod snap;
+mod sound;
 mod state;
 mod switcher;
 mod watchdog;
