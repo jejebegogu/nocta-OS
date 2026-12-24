@@ -181,9 +181,14 @@ const EMOJI: &[(&str, &str)] = &[
 
 /// Emoji-Liste; ohne zeichenbare Schrift für ein Emoji fällt es weg (sonst stünde ein leerer Kasten da).
 pub fn emoji_entries() -> Vec<App> {
+    emoji_entries_where(|e| e.chars().next().is_some_and(crate::text::renders))
+}
+
+/// Emoji-Einträge, die `keep` besteht (Tests ohne Schriftfilter: CI hat keine Symbola).
+fn emoji_entries_where(keep: impl Fn(&str) -> bool) -> Vec<App> {
     EMOJI
         .iter()
-        .filter(|(e, _)| e.chars().next().is_some_and(crate::text::renders))
+        .filter(|(e, _)| keep(e))
         .map(|(e, k)| entry(e.to_string(), k.to_string(), k.split(' ').map(str::to_string).collect()))
         .collect()
 }
@@ -282,7 +287,7 @@ mod tests {
 
     #[test]
     fn emoji_search_by_german_word_keeps_order() {
-        let e = emoji_entries();
+        let e = emoji_entries_where(|_| true);
         let hits = search_ordered(&e, "herz");
         assert!(hits.len() > 5);
         assert!(hits[0].keywords.iter().any(|k| k.starts_with("herz")), "Wortanfang zuerst");
