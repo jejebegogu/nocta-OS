@@ -362,7 +362,7 @@ where
     let origin = geo.loc.to_f64();
 
     fx.cursor_animating.set(false);
-    if with_cursor && geo.to_f64().contains(state.pointer_location) {
+    if with_cursor && !state.touch.active && geo.to_f64().contains(state.pointer_location) {
         use smithay::input::pointer::CursorImageStatus;
         let p = state.pointer_location - origin;
         let shaking = fx.cursor_scale() > 1.02;

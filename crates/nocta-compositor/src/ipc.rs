@@ -390,6 +390,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             use smithay::backend::input::ButtonState;
             let time = state.start_time.elapsed().as_millis() as u32;
             state.note_activity();
+            state.mouse_used();
             if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 state.pointer_moved((x, y).into(), time);
             }
@@ -413,6 +414,105 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             let _ = state.display_handle.flush_clients();
             json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
+        }
+        // Testhilfe wie `pointer`: Finger `id` auf/bewegen/ab. Mit "panel": true sind x/y Anteile
+        // (0…1) der ungedrehten Panelfläche, wie sie der Touchscreen meldet.
+        Some("touch") => {
+            let time = state.start_time.elapsed().as_millis() as u32;
+            let slot = Some(req.get("id").and_then(Value::as_u64).unwrap_or(0) as u32).into();
+            let pos = match (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
+                (Some(x), Some(y)) if req.get("panel").and_then(Value::as_bool) == Some(true) => state.map_builtin((x, y)),
+                (Some(x), Some(y)) => Some((x, y).into()),
+                _ => None,
+            };
+            state.note_activity();
+            match (req.get("action").and_then(Value::as_str), pos) {
+                (Some("down"), Some(p)) => state.touch_down(slot, p, time),
+                (Some("move"), Some(p)) => state.touch_motion(slot, p, time),
+                (Some("up"), _) => state.touch_up(slot, time),
+                (Some("cancel"), _) => state.touch_cancel(time),
+                _ => return json!({"ok": false, "error": "action: down, move (mit x, y), up oder cancel"}),
+            }
+            state.touch_frame();
+            let _ = state.display_handle.flush_clients();
+            json!({"ok": true, "x": pos.map(|p| p.x), "y": pos.map(|p| p.y)})
+        }
+        // Testhilfe: Stift. "near": false = weg; "tip": true/false = aufsetzen/abheben
+        Some("pen") => {
+            use smithay::backend::input::{TabletToolCapabilities, TabletToolDescriptor, TabletToolType};
+            let time = state.start_time.elapsed().as_millis() as u32;
+            let tablet = smithay::wayland::tablet_manager::TabletDescriptor { name: "Teststift".into(), usb_id: None, syspath: None };
+            let tool = TabletToolDescriptor {
+                tool_type: TabletToolType::Pen,
+                hardware_serial: 1,
+                hardware_id_wacom: 0,
+                capabilities: TabletToolCapabilities::PRESSURE | TabletToolCapabilities::TILT,
+            };
+            state.add_pen_device(&tablet);
+            if let (Some(x), Some(y)) = (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
+                let axes = crate::pen::Axes { pressure: req.get("pressure").and_then(Value::as_f64), ..Default::default() };
+                state.pen_motion(&tablet, &tool, (x, y).into(), axes, time);
+            }
+            if let Some(tip) = req.get("tip").and_then(Value::as_bool) {
+                state.pen_tip(&tool, tip, time);
+            }
+            if req.get("near").and_then(Value::as_bool) == Some(false) {
+                state.pen_leave(&tool, time);
+            }
+            let _ = state.display_handle.flush_clients();
+            json!({"ok": true})
+        }
+        // Touch und Tablet-Modus (Einstellungen): lesen; mit "rotate"/"osk" setzen und speichern.
+        // "folded" und "orientation" stellen Schalter und Sensor nach (Tests).
+        Some("tablet") => {
+            let mut c = state.tablet.config;
+            let rotate = req.get("rotate").and_then(Value::as_bool);
+            let osk = match req.get("osk").and_then(Value::as_str) {
+                Some(v) => match crate::tablet::OskMode::parse(v) {
+                    Some(m) => Some(m),
+                    None => return json!({"ok": false, "error": "osk: auto, always oder off"}),
+                },
+                None => None,
+            };
+            if rotate.is_some() || osk.is_some() {
+                c.rotate = rotate.unwrap_or(c.rotate);
+                c.osk = osk.unwrap_or(c.osk);
+                if let Err(e) = state.set_touch_config(c) {
+                    return json!({"ok": false, "error": e});
+                }
+            }
+            if let Some(on) = req.get("folded").and_then(Value::as_bool) {
+                state.set_folded(on);
+            }
+            if let Some(t) = req.get("orientation").and_then(Value::as_str) {
+                match crate::tablet::parse_orientation(t) {
+                    Some(t) => state.set_orientation(t),
+                    None => return json!({"ok": false, "error": "orientation: normal, left-up, right-up oder bottom-up"}),
+                }
+            }
+            json!({"ok": true, "touch": state.touch.present, "folded": state.tablet.folded, "tablet_mode": state.tablet_like(),
+                "rotate": c.rotate, "osk": c.osk.name(),
+                "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
+        }
+        // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
+        Some("osk") => {
+            match req.get("show").and_then(Value::as_bool) {
+                Some(true) => state.osk_show(true),
+                Some(false) => state.osk_dismiss(),
+                None => {}
+            }
+            let rect = |r: smithay::utils::Rectangle<i32, smithay::utils::Logical>| json!([r.loc.x, r.loc.y, r.size.w, r.size.h]);
+            let o = state.osk_rect();
+            let keys: Vec<Value> = state
+                .osk_keys()
+                .into_iter()
+                .filter_map(|k| {
+                    let r = o?;
+                    Some(json!({"code": k.code, "label": k.label, "on": k.on,
+                        "x": r.loc.x as f32 + k.rect.0 + k.rect.2 / 2.0, "y": r.loc.y as f32 + k.rect.1 + k.rect.3 / 2.0}))
+                })
+                .collect();
+            json!({"ok": true, "visible": state.osk.visible, "rect": o.map(rect), "button": state.osk_button_rect().map(rect), "keys": keys})
         }
         Some("activate_app") => match req.get("app_id").and_then(Value::as_str) {
             None => json!({"ok": false, "error": "app_id fehlt"}),

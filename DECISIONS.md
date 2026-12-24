@@ -1263,6 +1263,25 @@ Downloads würden stocken).
 **Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
 zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
 
+## D-101 · 2026-12-24 · angenommen · Touch, Drehung, Stift und Bildschirmtastatur für Umklapp-Laptops
+**Kontext:** Nocta soll auf dem Framework Laptop 12 des Auftraggebers laufen: Touchscreen, um 360° umklappbar,
+Stift. Bisher kannte der Compositor nur Maus, Touchpad und Tastatur.
+**Entscheidung:**
+- Finger (`touch.rs`): Programme, die `wl_touch` anfordern, bekommen echte Berührungen. Fensterrahmen, Shell
+  und alle anderen Programme bekommen Mausereignisse: Tippen = Klick, lange drücken = Rechtsklick,
+  senkrecht wischen in Shell-Listen und Terminal = Bildlauf, sonst Ziehen. Der Zeiger ist dabei aus.
+- `wl_touch`, `text-input-v3` und `tablet-v2` gibt es erst, wenn ein passendes Gerät da ist. Auf Rechnern
+  ohne Touchscreen ändert sich für Programme nichts.
+- Drehung (`tablet.rs`): nur umgeklappt (Schalter `SW_TABLET_MODE`), Lage aus iio-sensor-proxy. Gespeichert wird
+  immer die eingestellte Drehung. Aufgeklappt kehren Bild und Fenster zurück.
+- Tastatur (`osk.rs`): zeichnet der Compositor selbst und tippt über denselben Weg wie eine echte Tastatur.
+  Sie erscheint beim Antippen eines Textfelds; für Apps, die Textfelder nicht melden, gibt es einen Knopf.
+- Stift (`pen.rs`): Druck und Neigung über `tablet-v2`, sonst wie eine Maus. Ist der Stift nah, zählt kein Finger.
+- Framework 12: Lagesensor nur per Abfrage (udev-Regel 81), Umklapp-Schalter lädt nach dem Chipsatz-Treiber.
+**Alternativen:** wvkbd/squeekboard als Tastatur (verworfen: erscheint nicht auf Sperrbildschirm und Anmeldung,
+eigenes Aussehen); Smithays text-input (verworfen: verwirft Anfragen ohne laufende Eingabemethode).
+**Folgen:** Zoomen mit zwei Fingern macht jede App selbst. Am echten Gerät noch nicht geprüft (KI-INPUT-003).
+
 ## D-104 · 2026-12-24 · angenommen · Dock je Bildschirm, Randstreifen statt eigener Zone
 **Kontext:** Das Dock war eine Fläche auf dem ersten Bildschirm und blieb dort, auch wenn ein anderer
 zum Hauptbildschirm wurde. Gewünscht: ein Dock nur dort, gespiegelt oder je Bildschirm eigen, dazu
