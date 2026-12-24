@@ -68,22 +68,24 @@ pub fn start(event_loop: &mut EventLoop<'static, Nocta>, state: &mut Nocta) {
     tracing::info!("Xwayland gestartet auf :{xdisp}");
 }
 
+/// Eigene, schlanke X-Verbindung für Fokus und Eigenschaften, die smithay nicht liest
+fn x11_conn(state: &mut Nocta) -> Option<&smithay::reexports::x11rb::rust_connection::RustConnection> {
+    if state.x11_focus_conn.is_none() {
+        let d = state.xdisplay?;
+        match smithay::reexports::x11rb::rust_connection::RustConnection::connect(Some(&format!(":{d}"))) {
+            Ok((c, _)) => state.x11_focus_conn = Some(c),
+            Err(e) => tracing::debug!("X-Verbindung: {e}"),
+        }
+    }
+    state.x11_focus_conn.as_ref()
+}
+
 /// X-Eingabefokus auf ein X11-Fenster setzen (der Wayland-Fokus allein reicht Xwayland nicht).
-/// Eigene, schlanke X-Verbindung; schlägt sie fehl, bleibt es beim Wayland-Fokus.
+/// Schlägt die Verbindung fehl, bleibt es beim Wayland-Fokus.
 pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
     use smithay::reexports::x11rb::connection::Connection;
     use smithay::reexports::x11rb::protocol::xproto::{ConnectionExt, InputFocus};
-    if state.x11_focus_conn.is_none() {
-        let Some(d) = state.xdisplay else { return };
-        match smithay::reexports::x11rb::rust_connection::RustConnection::connect(Some(&format!(":{d}"))) {
-            Ok((c, _)) => state.x11_focus_conn = Some(c),
-            Err(e) => {
-                tracing::debug!("X-Fokusverbindung: {e}");
-                return;
-            }
-        }
-    }
-    if let Some(c) = &state.x11_focus_conn {
+    if let Some(c) = x11_conn(state) {
         let ok = c.set_input_focus(InputFocus::POINTER_ROOT, x.window_id(), smithay::reexports::x11rb::CURRENT_TIME).is_ok()
             && c.flush().is_ok();
         if !ok {
@@ -118,6 +120,25 @@ fn x11_wants_frame(x: &X11Surface) -> bool {
         && !x.is_fullscreen()
 }
 
+/// Randloses X11-Fenster? Spiele im „randlosen Fenstermodus“ nehmen einfach die Bildschirmgröße an,
+/// ohne Vollbild zu verlangen.
+fn x11_borderless(x: &X11Surface) -> bool {
+    use smithay::xwayland::xwm::WmWindowType as T;
+    matches!(x.window_type(), None | Some(T::Normal)) && !x.is_override_redirect() && x.is_decorated()
+}
+
+/// Steht Vollbild schon vor dem Abbilden in `_NET_WM_STATE`? So startet Wine/Proton Spiele. smithay
+/// liest die Eigenschaft nicht, sondern kennt nur spätere Anfragen. Erst nach `set_mapped` aufrufen:
+/// Vorher hält der Fenstermanager den X-Server noch gesperrt, und das Lesen würde hängen.
+fn x11_wants_fullscreen(state: &mut Nocta, x: &X11Surface) -> bool {
+    use smithay::reexports::x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let Some(c) = x11_conn(state) else { return false };
+    let atom = |name: &[u8]| c.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom);
+    let (Some(prop), Some(full)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_FULLSCREEN")) else { return false };
+    let reply = c.get_property(false, x.window_id(), prop, AtomEnum::ATOM, 0, 64).ok().and_then(|r| r.reply().ok());
+    reply.and_then(|r| r.value32().map(|mut v| v.any(|a| a == full))).unwrap_or(false)
+}
+
 fn window_of(state: &Nocta, x: &X11Surface) -> Option<Window> {
     state.space.elements().find(|w| w.x11_surface() == Some(x)).cloned()
 }
@@ -127,7 +148,9 @@ impl Nocta {
     /// Bildschirms unter dem Mauszeiger, mit Platz für die Nocta-Titelleiste, falls es eine bekommt.
     fn x11_placement(&self, x: &X11Surface) -> Rectangle<i32, Logical> {
         let mut geo = x.geometry();
-        let Some(out) = self.active_output() else { return geo };
+        // Vollbild genau auf einem Bildschirm verlangt: dort bleibt es, auch wenn der Zeiger woanders ist
+        let exact = || self.space.outputs().find(|o| self.space.output_geometry(o) == Some(geo)).cloned();
+        let Some(out) = x.is_fullscreen().then(exact).flatten().or_else(|| self.active_output()) else { return geo };
         let Some(full) = self.space.output_geometry(&out) else { return geo };
         if x.is_fullscreen() {
             return full;
@@ -194,6 +217,7 @@ impl Nocta {
             self.relocate(&window, geo.loc);
         } else {
             let _ = x.set_fullscreen(false);
+            data.fullscreen_auto.set(false);
             if let Some(back) = data.fullscreen.take() {
                 let _ = x.configure(back);
                 self.relocate(&window, back.loc);
@@ -233,12 +257,19 @@ impl XwmHandler for Nocta {
             tracing::warn!("X11-Fenster nicht abbildbar: {e}");
             return;
         }
+        let auto =
+            x11_borderless(&x) && self.space.outputs().any(|o| self.space.output_geometry(o).is_some_and(|g| g.size == x.geometry().size));
+        let before = x.geometry();
+        if !x.is_fullscreen() && (x11_wants_fullscreen(self, &x) || auto) {
+            let _ = x.set_fullscreen(true);
+        }
         let geo = self.x11_placement(&x);
         let _ = x.configure(geo);
         let window = Window::new_x11_window(x.clone());
         WindowData::get(&window).placed.set(true);
         if x.is_fullscreen() {
-            WindowData::get(&window).fullscreen.set(Some(geo));
+            WindowData::get(&window).fullscreen.set(Some(before));
+            WindowData::get(&window).fullscreen_auto.set(auto);
         }
         self.space.map_element(window.clone(), geo.loc, true);
         if !x.is_override_redirect() {
@@ -290,6 +321,17 @@ impl XwmHandler for Nocta {
         // 3440×1440-Bildschirm), bekommt es die Größe und sitzt mittig; render.rs zeichnet
         // schwarze Ränder (D-049). Sonst Größe (und vor dem Abbilden auch Lage) zulassen.
         if let Some(win) = window_of(self, &x) {
+            let full = self.output_of_window(&win).and_then(|o| self.space.output_geometry(&o)).map(|g| g.size);
+            let size = (w.map_or(x.geometry().size.w, |w| w as i32), h.map_or(x.geometry().size.h, |h| h as i32));
+            let covers = full.is_some_and(|f| size == (f.w, f.h));
+            if !crate::decorations::is_fullscreen(&win) && covers && x11_borderless(&x) {
+                WindowData::get(&win).fullscreen_auto.set(true);
+                self.x11_set_fullscreen(&x, true);
+                return;
+            }
+            if WindowData::get(&win).fullscreen_auto.get() && !covers {
+                self.x11_set_fullscreen(&x, false);
+            }
             if crate::decorations::is_fullscreen(&win) {
                 let out = self.output_of_window(&win).and_then(|o| self.space.output_geometry(&o));
                 let geo = match (out, w, h) {

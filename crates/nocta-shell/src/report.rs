@@ -169,6 +169,10 @@ pub fn create() -> Result<PathBuf, String> {
         .map(|m| m.iter().map(|(k, v)| format!("{k}: {}×, längster {} ms\n", v["count"], v["worst_ms"])).collect::<String>());
     section("Aussetzer seit der Anmeldung", stalls.unwrap_or_else(|| "keine gemessen".into()));
     section("Bildschirme", serde_json::to_string_pretty(&screens["screens"]).unwrap_or_default());
+    section(
+        "Vollbild auf",
+        stats["fullscreen_on"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "),
+    );
     let mut sys = String::new();
     for (k, p) in [("Kernel", "/proc/sys/kernel/osrelease"), ("Mainboard", "/sys/class/dmi/id/board_name"), ("Last", "/proc/loadavg")] {
         sys += &format!("{k}: {}\n", read(p).trim());

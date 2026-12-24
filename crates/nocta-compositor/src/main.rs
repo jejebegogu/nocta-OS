@@ -37,6 +37,7 @@ mod night;
 mod osd;
 mod osk;
 mod outputs;
+mod pacing;
 mod pen;
 mod pip;
 mod pointer_fx;

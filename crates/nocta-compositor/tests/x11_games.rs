@@ -1,0 +1,161 @@
+//! Spiele über Xwayland: Vollbild so erkennen, wie Wine/Proton es verlangt (Eigenschaft schon vor dem
+//! Abbilden, randloses Fenster in Bildschirmgröße), und behalten, wenn Einblendungen darüberliegen.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::*;
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+struct Comp {
+    child: Child,
+    dir: std::path::PathBuf,
+}
+
+impl Drop for Comp {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn ipc(c: &Comp, req: serde_json::Value) -> serde_json::Value {
+    let mut s = std::os::unix::net::UnixStream::connect(c.dir.join("ipc.sock")).expect("IPC");
+    writeln!(s, "{req}").unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+fn window(c: &Comp, title: &str, want: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let mut last = serde_json::Value::Null;
+    for _ in 0..100 {
+        let v = ipc(c, serde_json::json!({"cmd": "windows"}));
+        if let Some(w) = v["windows"].as_array().and_then(|l| l.iter().find(|w| w["title"] == title)) {
+            if want(w) {
+                return w.clone();
+            }
+        }
+        last = v;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("„{title}“ nicht im erwarteten Zustand: {last}");
+}
+
+struct X(RustConnection, usize);
+
+impl X {
+    fn atom(&self, n: &str) -> u32 {
+        self.0.intern_atom(false, n.as_bytes()).unwrap().reply().unwrap().atom
+    }
+
+    fn open(&self, title: &str, (x, y, w, h): (i16, i16, u16, u16), borderless: bool, fullscreen: bool, popup: bool) -> u32 {
+        let screen = &self.0.setup().roots[self.1];
+        let id = self.0.generate_id().unwrap();
+        let aux = CreateWindowAux::new().background_pixel(0x00ff00).override_redirect(popup as u32);
+        self.0.create_window(0, id, screen.root, x, y, w, h, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+        self.0.change_property8(PropMode::REPLACE, id, AtomEnum::WM_NAME, AtomEnum::STRING, title.as_bytes()).unwrap();
+        if borderless {
+            let m = self.atom("_MOTIF_WM_HINTS");
+            self.0.change_property32(PropMode::REPLACE, id, m, m, &[2, 0, 0, 0, 0]).unwrap();
+        }
+        if fullscreen {
+            let f = self.atom("_NET_WM_STATE_FULLSCREEN");
+            self.0.change_property32(PropMode::REPLACE, id, self.atom("_NET_WM_STATE"), AtomEnum::ATOM, &[f]).unwrap();
+        }
+        self.0.map_window(id).unwrap();
+        self.0.flush().unwrap();
+        id
+    }
+
+    fn resize(&self, id: u32, w: u32, h: u32) {
+        self.0.configure_window(id, &ConfigureWindowAux::new().x(0).y(0).width(w).height(h)).unwrap();
+        self.0.flush().unwrap();
+    }
+}
+
+fn rect(w: &serde_json::Value) -> [i64; 4] {
+    ["x", "y", "width", "height"].map(|k| w[k].as_i64().unwrap())
+}
+
+#[test]
+fn proton_style_fullscreen_is_recognized() {
+    let have = Command::new("sh").args(["-c", "command -v Xwayland"]).output().is_ok_and(|o| o.status.success());
+    if std::env::var_os("CI").is_none() && !have {
+        eprintln!("übersprungen: Xwayland fehlt");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("nocta-x11spiele-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless", "--size", "1280x540,800x600", "--ipc"])
+        .arg(dir.join("ipc.sock"))
+        .env("XDG_RUNTIME_DIR", &dir)
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("NOCTA_XWAYLAND", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut c = Comp { child, dir };
+    let mut line = String::new();
+    BufReader::new(c.child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let mut display = None;
+    for _ in 0..100 {
+        let v = ipc(&c, serde_json::json!({"cmd": "version"}));
+        if v["xwm"] == true {
+            display = v["xdisplay"].as_u64();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let (conn, screen) = RustConnection::connect(Some(&format!(":{}", display.expect("Xwayland startet")))).unwrap();
+    let x = X(conn, screen);
+
+    // Wine setzt _NET_WM_STATE vor dem Abbilden, statt danach zu fragen. Zeiger auf Bildschirm 2:
+    // Das Spiel bleibt trotzdem auf dem, den es verlangt hat.
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1500.0, "y": 300.0}));
+    let a = x.open("eigenschaft", (0, 0, 1280, 540), true, true, false);
+    let w = window(&c, "eigenschaft", |w| w["fullscreen"] == true);
+    assert_eq!(rect(&w), [0, 0, 1280, 540]);
+    x.0.destroy_window(a).unwrap();
+
+    // Randlos in Bildschirmgröße, ohne Vollbild zu verlangen
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 100.0, "y": 100.0}));
+    let b = x.open("randlos", (0, 0, 1280, 540), true, false, false);
+    let w = window(&c, "randlos", |w| w["fullscreen"] == true);
+    assert_eq!(rect(&w), [0, 0, 1280, 540]);
+    // Eine Einblendung (Steam, Menü) über dem Spiel holt Leiste und Dock nicht zurück
+    let covered = |n: usize| {
+        for _ in 0..60 {
+            if ipc(&c, serde_json::json!({"cmd": "stats"}))["fullscreen_on"].as_array().unwrap().len() == n {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    };
+    assert!(covered(1));
+    let p = x.open("einblendung", (900, 400, 200, 100), false, false, true);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(covered(1), "Einblendung beendet das Vollbild");
+    x.0.destroy_window(p).unwrap();
+    // Kleiner werden beendet das selbst erkannte Vollbild, wieder groß stellt es her
+    x.resize(b, 640, 360);
+    let w = window(&c, "randlos", |w| w["fullscreen"] == false && w["width"] == 640);
+    assert_eq!(w["height"], 360);
+    x.resize(b, 1280, 540);
+    window(&c, "randlos", |w| w["fullscreen"] == true && w["width"] == 1280);
+
+    // Mit Rahmen und in Bildschirmgröße bleibt es ein normales Fenster
+    let d = x.open("gerahmt", (0, 0, 1280, 540), false, false, false);
+    let w = window(&c, "gerahmt", |w| w["width"].as_i64().is_some_and(|v| v > 0));
+    assert_eq!(w["fullscreen"], false);
+    assert!(covered(0), "normales Fenster darüber: Leiste und Dock kommen zurück");
+    x.0.destroy_window(d).unwrap();
+    x.0.flush().unwrap();
+}
