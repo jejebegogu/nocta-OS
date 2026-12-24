@@ -18,10 +18,62 @@ pub fn height() -> i32 {
     (p + FIELD_H + p + ROWS as f32 * ROW_H + p).ceil() as i32
 }
 
+/// Suchwörter der Einstellungen (D-097), dieselbe Datei wie in nocta-settings.
+pub const SETTINGS_SEARCH: &str = "/usr/share/nocta/settings-search.json";
+const SETTINGS_PREFIX: &str = "nocta-settings:";
+
+/// Einträge „Einstellung (Seite)“ aus settings-search.json; öffnen nocta-settings direkt an der
+/// Stelle (`--page SEITE --find TITEL`). Ohne Suchtext erscheinen sie nicht (siehe `score`).
+pub fn settings_entries(json: &str) -> Vec<App> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    let quote = |s: &str| format!("'{}'", s.replace('\'', ""));
+    let mut out: Vec<App> = Vec::new();
+    for e in v["entries"].as_array().into_iter().flatten() {
+        let Some(page) = e["page"].as_str() else { continue };
+        let title = e["title"].as_str();
+        let name = match title {
+            Some(t) => format!("{t} ({page})"),
+            None => format!("{page} – Einstellungen"),
+        };
+        let mut exec = format!("nocta-settings --page {}", quote(page));
+        if let Some(t) = title {
+            exec.push_str(&format!(" --find {}", quote(t)));
+        }
+        let mut keywords: Vec<String> = e["words"].as_str().unwrap_or("").split_whitespace().map(str::to_string).collect();
+        keywords.push(page.to_string());
+        if let Some(t) = title {
+            keywords.extend(t.split_whitespace().map(str::to_string));
+        }
+        let id = format!("{SETTINGS_PREFIX}{page}/{}", title.unwrap_or(""));
+        if out.iter().any(|a| a.id == id) {
+            continue;
+        }
+        out.push(App { id, name, icon: "nocta-settings".into(), exec, wm_class: None, no_display: false, keywords });
+    }
+    out
+}
+
 /// Trefferwert einer App für `q` (kleingeschrieben); `None` = kein Treffer.
 pub fn score(app: &App, q: &str) -> Option<u32> {
+    let setting = app.id.starts_with(SETTINGS_PREFIX);
     if q.is_empty() {
-        return Some(1);
+        return (!setting).then_some(1);
+    }
+    // Einstellungen erst ab zwei Zeichen und hinter gleich guten Apps
+    if setting {
+        if q.chars().count() < 2 {
+            return None;
+        }
+        let name = app.name.to_lowercase();
+        return if name.starts_with(q) {
+            Some(90)
+        } else if name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
+            Some(70)
+        } else if app.keywords.iter().any(|k| k.to_lowercase().starts_with(q)) {
+            Some(30)
+        } else {
+            None
+        };
     }
     let name = app.name.to_lowercase();
     if name.starts_with(q) {
@@ -205,6 +257,25 @@ mod tests {
         assert_eq!(names("shell"), ["Terminal"]);
         assert_eq!(names("").len(), 4);
         assert!(names("zzz").is_empty());
+    }
+
+    #[test]
+    fn settings_entries_from_search_file() {
+        let json =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../system/overlay/usr/share/nocta/settings-search.json"))
+                .unwrap();
+        let mut apps = settings_entries(&json);
+        assert!(apps.len() > 30);
+        let vol = apps.iter().find(|a| a.name == "Lautstärke (Ton)").unwrap();
+        assert_eq!(vol.exec, "nocta-settings --page 'Ton' --find 'Lautstärke'");
+        apps.push(app("firefox", "Firefox", "web"));
+        // ohne Suchtext nur Apps, mit Alltagswort die Einstellung
+        assert_eq!(search(&apps, "").len(), 1);
+        let hits = search(&apps, "blaulicht");
+        assert_eq!(hits[0].name, "Nachtlicht (Anzeige)");
+        let hits = search(&apps, "wlan");
+        assert!(hits.iter().any(|a| a.name == "WLAN (Netzwerk)"));
+        assert_eq!(search(&apps, "f")[0].name, "Firefox");
     }
 
     #[test]

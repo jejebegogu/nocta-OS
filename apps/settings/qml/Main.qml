@@ -18,7 +18,10 @@ Window {
     // (erst nach dem ersten Bild umschalten; direkt in onCompleted stürzt Qt 6.4 unter Wayland ab)
     Timer {
         running: startPage !== ""; interval: 1
-        onTriggered: { const i = win.pages.findIndex(p => p.name === startPage); if (i >= 0) win.page = i }
+        onTriggered: {
+            const i = win.pages.findIndex(p => p.name === startPage); if (i >= 0) win.page = i
+            if (startFind !== "") { jumpTimer.target = startFind; jumpTimer.tries = 0; jumpTimer.restart() }
+        }
     }
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
@@ -53,10 +56,105 @@ Window {
     function gb(b) { return b === undefined || b === null ? "–" : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1).replace(".", ",") + " GB" }
     function pct(v) { return Math.round(v * 100) + " %" }
 
+    // Suche (D-097): findet Seiten, jede Zeile (NRow-Titel und -Untertitel, von selbst aus dem
+    // Inhalt gelesen), die Systemeinstellungen von nocta-sysconf und Alltagswörter aus
+    // /usr/share/nocta/settings-search.json. Neue Seiten brauchen nur objectName = Seitenname
+    // auf ihrem obersten Block, dann sind ihre Zeilen auffindbar.
+    property string query: ""
+    property int sel: 0
+    readonly property var results: query.trim() === "" ? [] : search(query)
+    onResultsChanged: sel = 0
+    function fold(t) {
+        return String(t || "").toLowerCase().replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "ss")
+    }
+    function collect(item, page, out) {
+        const ch = item.children || []
+        for (let i = 0; i < ch.length; i++) {
+            const c = ch[i]
+            if (typeof c.title === "string" && c.title !== "" && c.subtitle !== undefined && c.control !== undefined)
+                out.push({ page: page, title: c.title, sub: typeof c.subtitle === "string" ? c.subtitle : "", words: "" })
+            else if (typeof c.title === "string" && c.title !== "" && c.rows !== undefined) // Gruppenüberschrift
+                out.push({ page: page, title: c.title, sub: "", words: "" })
+            collect(c, page, out)
+        }
+    }
+    function buildIndex() {
+        const out = pages.map(p => ({ page: p.name, title: p.name, sub: "", words: "", isPage: true }))
+        for (let i = 0; i < content.children.length; i++) { const c = content.children[i]; if (c.objectName) collect(c, c.objectName, out) }
+        for (const s of sysconf.settings) {
+            const p = pages.find(p => (p.groups || []).indexOf(s.group) >= 0)
+            out.push({ page: p ? p.name : "Leistung", title: s.label, sub: s.group, words: s.key || "" })
+        }
+        // Doppelte (gleiche Seite und Titel) zusammenfassen
+        const seen = {}, idx = []
+        for (const e of out) {
+            const k = e.page + "\u0000" + e.title
+            if (seen[k]) { if (!seen[k].sub) seen[k].sub = e.sub; continue }
+            seen[k] = e; idx.push(e)
+        }
+        for (const w of searchWords) {
+            let t = null
+            if (w.title) t = idx.find(e => !e.isPage && fold(e.title) === fold(w.title)) || idx.find(e => fold(e.title) === fold(w.title))
+            if (!t && w.title) { t = { page: w.page, title: w.title, sub: "", words: "" }; idx.push(t) }
+            if (!t) t = idx.find(e => e.isPage && e.page === w.page)
+            if (t) t.words += " " + w.words
+        }
+        return idx
+    }
+    function search(q) {
+        const terms = fold(q).split(/\s+/).filter(t => t !== "")
+        const hits = []
+        for (const e of buildIndex()) {
+            const title = fold(e.title), hay = title + " " + fold(e.sub) + " " + fold(e.page) + " " + fold(e.words)
+            if (!terms.every(t => hay.indexOf(t) >= 0)) continue
+            const q0 = terms.join(" ")
+            const score = title.startsWith(q0) ? 0 : title.indexOf(q0) >= 0 ? 1 : terms.every(t => title.indexOf(t) >= 0) ? 2 : 3
+            hits.push({ page: e.page, title: e.title, sub: e.sub, isPage: !!e.isPage, score: score })
+        }
+        hits.sort((a, b) => a.score - b.score || (a.isPage ? -1 : 0) - (b.isPage ? -1 : 0) || a.title.length - b.title.length)
+        return hits.slice(0, 40)
+    }
+    // Zur Einstellung springen: Seite öffnen, Zeile suchen, hinscrollen und kurz aufleuchten lassen
+    function openResult(r) {
+        if (!r) return
+        const i = pages.findIndex(p => p.name === r.page)
+        if (i >= 0) page = i
+        query = ""; searchField.text = ""
+        flick.contentY = 0
+        if (!r.isPage) jumpTimer.target = r.title, jumpTimer.tries = 0, jumpTimer.restart()
+    }
+    function findRow(item, title) {
+        const ch = item.children || []
+        for (let i = 0; i < ch.length; i++) {
+            const c = ch[i]
+            if (c.visible && typeof c.title === "string" && c.title === title && (c.control !== undefined || c.rows !== undefined)) return c
+            const f = findRow(c, title)
+            if (f) return f
+        }
+        return null
+    }
+    Timer { // Seite und Wiederholer brauchen einen Moment, bis die Zeilen stehen
+        id: jumpTimer
+        property string target: ""
+        property int tries: 0
+        interval: 60
+        onTriggered: {
+            const row = win.findRow(content, target)
+            // erst springen, wenn das Layout die Zeile platziert hat (beim Start bis zu ~3 s)
+            if (!row || row.width <= 0) { if (++tries < 50) restart(); return }
+            const pos = row.mapToItem(content, 0, 0)
+            flick.contentY = Math.max(0, Math.min(pos.y + Theme.spacingXl - flick.height / 3, flick.contentHeight - flick.height))
+            flash.x = pos.x + Theme.spacingXl - 4; flash.y = pos.y + Theme.spacingXl - 2
+            flash.width = row.width + 8; flash.height = row.height + 4
+            flashAnim.restart()
+        }
+    }
+
     Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
 
     Item { id: overlayRoot; anchors.fill: parent; z: 10 }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { searchField.forceActiveFocus(); searchField.selectAll() } }
     Shortcut { sequence: "Ctrl+Down"; onActivated: win.page = Math.min(win.page + 1, win.pages.length - 1) }
     Shortcut { sequence: "Ctrl+Up"; onActivated: win.page = Math.max(win.page - 1, 0) }
 
@@ -78,6 +176,31 @@ Window {
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
                     Layout.leftMargin: Theme.spacingSm; Layout.topMargin: Theme.spacingXs; Layout.bottomMargin: Theme.spacingMd
                 }
+                NTextField {
+                    id: searchField
+                    Layout.fillWidth: true; Layout.bottomMargin: Theme.spacingSm
+                    leftPadding: 34
+                    placeholderText: "Suchen"
+                    Accessible.name: "Einstellungen durchsuchen"
+                    onTextChanged: win.query = text
+                    Keys.onEscapePressed: text = ""
+                    Keys.onDownPressed: win.sel = Math.min(win.sel + 1, win.results.length - 1)
+                    Keys.onUpPressed: win.sel = Math.max(win.sel - 1, 0)
+                    Keys.onReturnPressed: win.openResult(win.results[win.sel])
+                    Keys.onEnterPressed: win.openResult(win.results[win.sel])
+                    NGlyph { x: 11; anchors.verticalCenter: parent.verticalCenter; width: 15; height: 15; name: "search"; color: Theme.colorTextTertiary }
+                }
+                // Seitenliste scrollt, wenn das Fenster niedriger ist als alle Seiten
+                Flickable {
+                    id: sideList
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    contentHeight: sideCol.implicitHeight + 8
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: sideCol
+                        x: 4; y: 4; width: sideList.width - 8
+                        spacing: 2
                 Repeater {
                     model: win.pages
                     delegate: Rectangle {
@@ -86,7 +209,7 @@ Window {
                         required property int index
                         readonly property bool sel: win.page === index
                         readonly property bool hov: ma.containsMouse
-                        Layout.fillWidth: true
+                        width: sideCol.width
                         height: 36; radius: Theme.radiusMd
                         color: sel ? Theme.colorStateSelected : "transparent"
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
@@ -146,15 +269,39 @@ Window {
                         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: win.page = index }
                     }
                 }
-                Item { Layout.fillHeight: true }
+                    }
+                }
             }
+        }
+
+        // Suchergebnisse statt der Seite, solange gesucht wird
+        SearchResults {
+            visible: win.query.trim() !== ""
+            Layout.fillWidth: true; Layout.fillHeight: true
+            query: win.query
+            results: win.results
+            selected: win.sel
+            onChosen: (i) => win.openResult(win.results[i])
         }
 
         // Inhalt
         Flickable { id: flick
+            visible: win.query.trim() === ""
             Layout.fillWidth: true; Layout.fillHeight: true
             contentHeight: content.implicitHeight + 2 * Theme.spacingXl
             clip: true
+            Rectangle { // Aufleuchten der gefundenen Zeile
+                id: flash
+                z: 5; radius: Theme.radiusMd; opacity: 0
+                color: Theme.colorAccentSubtle
+                border.width: 1; border.color: Theme.colorAccent
+                SequentialAnimation {
+                    id: flashAnim
+                    NumberAnimation { target: flash; property: "opacity"; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                    PauseAnimation { duration: Theme.durationSlow * 3 }
+                    NumberAnimation { target: flash; property: "opacity"; to: 0; duration: Theme.durationSlow * 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+                }
+            }
             ColumnLayout {
                 id: content
                 x: Theme.spacingXl; y: Theme.spacingXl
@@ -183,6 +330,7 @@ Window {
 
                 // Netzwerk: Kabel, WLAN-Netze mit Passwort (Network.qml)
                 Network {
+                    objectName: "Netzwerk" // Seite für die Suche (D-097)
                     visible: win.page === 0
                     active: win.page === 0 && win.visible
                     Layout.fillWidth: true
@@ -190,6 +338,7 @@ Window {
 
                 // Ton: Geräte, Gesamtlautstärke bis 150 %, Mixer pro App, Mikrofon (Audio.qml)
                 Audio {
+                    objectName: "Ton" // Seite für die Suche (D-097)
                     visible: win.page === 1
                     active: win.page === 1 && win.visible
                     Layout.fillWidth: true
@@ -197,6 +346,7 @@ Window {
 
                 // Systemklänge (D-062): Ton und Lautstärke je Aktion, eigene Dateien (Sounds.qml)
                 NGroup {
+                    objectName: "Ton" // Seite für die Suche (D-097)
                     visible: win.page === 1
                     NRow {
                         title: "Systemklänge"; divider: false
@@ -205,6 +355,7 @@ Window {
                     }
                 }
                 Sounds {
+                    objectName: "Systemklänge" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Systemklänge"
                     active: visible && win.visible
                     overlay: overlayRoot
@@ -213,6 +364,7 @@ Window {
 
                 // Leiste: Bausteine anordnen
                 PanelPage {
+                    objectName: "Leiste" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Leiste"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -220,6 +372,7 @@ Window {
 
                 // Insel, Desktop-Widgets, Wetter und Kalender
                 WidgetsPage {
+                    objectName: "Widgets" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Widgets"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -227,12 +380,14 @@ Window {
 
                 // Animationen: Tempo, Bewegung reduzieren, einzelne aus (AnimationsPage.qml)
                 AnimationsPage {
+                    objectName: "Animationen" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Animationen"
                     Layout.fillWidth: true
                 }
 
                 // Tastenkürzel: eigene und umbelegte (Shortcuts.qml)
                 Shortcuts {
+                    objectName: "Tastenkürzel" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Tastenkürzel"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -240,6 +395,7 @@ Window {
 
                 // Apps: Standard-Apps und Autostart (AppsPage.qml)
                 AppsPage {
+                    objectName: "Apps" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Apps"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -247,6 +403,7 @@ Window {
 
                 // Anzeige: Bildschirme (Anordnung, Auflösung, Hz, Drehung, Identifizieren)
                 Displays {
+                    objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.page === 2
                     active: win.page === 2 && win.visible
                     Layout.fillWidth: true
@@ -269,6 +426,7 @@ Window {
                 }
                 // Körnung des Mattglases (nocta-design::look, ~/.config/nocta/look)
                 NGroup {
+                    objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.page === 2 && !!win.st.look
                     title: "Glas"
                     Layout.fillWidth: true
@@ -294,6 +452,7 @@ Window {
                     }
                 }
                 NGroup {
+                    objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.page === 2
                     title: "Helligkeit und Größe"
                     NRow {
@@ -326,6 +485,7 @@ Window {
 
                 // Mitteilungen
                 NGroup {
+                    objectName: "Mitteilungen" // Seite für die Suche (D-097)
                     visible: win.page === 3
                     NRow {
                         title: "Nicht stören"; divider: false
@@ -337,6 +497,7 @@ Window {
                 // Technische Einstellungen aus nocta-sysconf (D-020), nach Gruppen
                 // System: eigenes Konto (Account.qml)
                 Account {
+                    objectName: "System" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "System"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -359,6 +520,7 @@ Window {
                 // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
                 // Logitech-Mäuse und -Tastaturen über Solaar (Logitech.qml)
                 Logitech {
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     active: visible && win.visible
                     Layout.fillWidth: true
@@ -366,6 +528,7 @@ Window {
 
                 NGroup {
                     title: "Drucker"
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
@@ -389,6 +552,7 @@ Window {
                 // Zeiger finden (Compositor, pointer_fx)
                 NGroup {
                     title: "Mauszeiger"
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
@@ -440,6 +604,7 @@ Window {
                 // Bild-in-Bild (Compositor, pip.rs)
                 NGroup {
                     title: "Videos"
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
@@ -452,6 +617,7 @@ Window {
                 // Updates (nocta-update-check in der Sitzung, Einstellung pro Benutzer)
                 NGroup {
                     title: "Updates"
+                    objectName: "System" // Seite für die Suche (D-097)
                     visible: win.page === 5
                     Layout.fillWidth: true
                     NRow {
@@ -462,6 +628,7 @@ Window {
                 }
 
                 Restore {
+                    objectName: "Wiederherstellung" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Wiederherstellung"
                     Layout.fillWidth: true
                 }
@@ -470,6 +637,7 @@ Window {
                 NGroup {
                     id: idleGroup
                     title: "Bildschirm und Sperre"
+                    objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.page === 4
                     property var cfg: ({})
                     onVisibleChanged: if (visible) cfg = ctl.run(["idle"])
@@ -506,6 +674,7 @@ Window {
                 }
                 NGroup {
                     title: "Akku"
+                    objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.page === 4
                     NRow {
                         title: "Akku"; divider: false
@@ -521,6 +690,7 @@ Window {
 
                 // Über dieses System
                 ColumnLayout {
+                    objectName: "Über dieses System" // Seite für die Suche (D-097)
                     visible: win.page === win.aboutPage
                     Layout.fillWidth: true
                     spacing: Theme.spacingLg
