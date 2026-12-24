@@ -624,3 +624,10 @@ Boot-Test mit `steam=true` (`claudeinst/claudewin`, `chatgptinst/chatgptwin`,
 braucht unter Wayland das GlobalShortcuts-Portal, das Nocta noch nicht hat; Claude Cowork braucht
 KVM und die Gruppe kvm. Der Programmname des ArtCraft-Pakets ist nicht dokumentiert und wird aus
 dem Paket gelesen. Was der ArtCraft Launcher danach selbst installiert, ist ungetestet.
+
+## KI-COMP-014 · Alt+Tab-Miniaturen: Grenzen (2026-12-24)
+Headless geprüft (Farbfenster im Test, Klick übernimmt; mpv-Video läuft in der Miniatur weiter,
+auch minimiert). Die Miniaturen haben noch eckige statt runder Ecken (radius.md), weil die
+Live-Oberflächen nicht maskiert werden. Popups und Unteroberflächen außerhalb der Fenstergeometrie
+können über den Rand der Vorschaufläche ragen. Auf echter GPU (GLES) und mit Xwayland-Fenstern
+noch nicht angesehen.

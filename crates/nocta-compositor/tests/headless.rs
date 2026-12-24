@@ -1000,7 +1000,7 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     const TAB: u32 = 15;
     const SHIFT: u32 = 42;
     const ESC: u32 = 1;
-    let c = start("alttab");
+    let c = start_with_size("alttab", "1280x800");
     let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Erstes", 0xFF00FF00);
     let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zweites", 0xFF0000FF);
     let (_c3, _q3, _s3, _t3) = open_window(&c.runtime, &c.socket, "Drittes", 0xFFFF0000);
@@ -1014,17 +1014,20 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     let titles: Vec<&str> = sw["windows"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect();
     assert_eq!(titles, ["Drittes", "Zweites", "Erstes"]);
     assert_eq!(sw["selected"], 1);
-    // Die Liste ist zu sehen, mittig im nutzbaren Bereich: Die Auswahlzeile trägt links die
-    // Leuchtmarke in Akzentfarbe, die Zeile darüber nicht
+    // Das Raster ist zu sehen, mittig im nutzbaren Bereich: drei Zellen nebeneinander, in jeder
+    // die Live-Miniatur des Fensters in seiner Farbe (Zelle 252×198, Abstand 8, Rand 14,
+    // Vorschaufläche 232×144 mit 10 Innenabstand)
     let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
     let (ux, uy, uw, uh) = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap()).into();
-    let h = 3 * 44 + 20;
-    let row_y = uy + (uh - h) / 2 + 10 + 44 + 22;
+    let (gw, gh) = (3 * 252 + 2 * 8 + 28, 198 + 28);
+    let (ox, oy) = (ux + (uw - gw) / 2, uy + (uh - gh) / 2);
+    let thumb_center = |i: i64| ((ox + 14 + i * 260 + 10 + 116) as u32, (oy + 14 + 10 + 72) as u32);
     let shot = c.runtime.join("alttab.png");
     ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-    let mark_x = (ux + (uw - 480) / 2 + 10 + 4) as u32;
-    assert_eq!(pixel(shot.to_str().unwrap(), mark_x, row_y as u32)[..3], hex_rgb("accent"));
-    assert_ne!(pixel(shot.to_str().unwrap(), mark_x, (row_y - 44) as u32)[..3], hex_rgb("accent"));
+    for (i, rgb) in [(0, [255u8, 0, 0]), (1, [0, 0, 255]), (2, [0, 255, 0])] {
+        let (x, y) = thumb_center(i);
+        assert_eq!(pixel(shot.to_str().unwrap(), x, y)[..3], rgb, "Miniatur {i}");
+    }
     key(&c, TAB, "press");
     key(&c, TAB, "release");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 2);
@@ -1072,6 +1075,24 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     key(&c, ALT, "release");
     assert_eq!(window_by_title(&c, "Zweites")["minimized"], false);
     assert_eq!(focused_title(&c), "Zweites");
+    // Mit der Maus: Alt+Tab öffnen, auf die dritte Zelle klicken übernimmt sofort
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    let order: Vec<String> = ipc(&c, serde_json::json!({"cmd": "switcher"}))["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["title"].as_str().unwrap().to_string())
+        .collect();
+    let (x, y) = thumb_center(2);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "release"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
+    assert_eq!(focused_title(&c), order[2]);
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), order[2], "Alt loslassen danach ändert nichts mehr");
 }
 
 // ---- Medientasten und Einblendung ------------------------------------------------------------

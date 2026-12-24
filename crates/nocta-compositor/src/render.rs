@@ -855,6 +855,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     for window in state.space.elements() {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
+    state.switch_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
