@@ -23,7 +23,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] Fensterwechsel mit Alt+Tab (D-047)
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
-- [~] Multi-Monitor: Anordnung, Modi und Skalierung (D-035), An- und Abstecken (D-046, auf echter Hardware ungeprüft)
+- [~] Multi-Monitor: Anordnung, Modi (D-035), Zoom je Bildschirm (D-132), An- und Abstecken (D-046, auf echter Hardware ungeprüft)
 - [x] Xwayland (Fenster, Fokus, Vollbild, Zwischenablage; Lücken: KI-X11-001)
 **Abnahme:** Firefox, foot und eine Qt-App laufen in QEMU mit virtio-gpu stabil.
 

@@ -1,21 +1,25 @@
 //! Bildschirmskalierung (HiDPI, KI-COMP-006).
 //!
-//! Skalierung 1–3 für alle Ausgänge, ganzzahlig oder in Viertelschritten (1,25 / 1,5 / 1,75 /
-//! 2,5). Gebrochene Werte bekommen Clients über wp_fractional_scale_v1; Clients ohne das
-//! Protokoll rendern mit aufgerundeter Ganzzahl und werden verkleinert. Quelle beim Start: `NOCTA_SCALE` (Tests),
-//! sonst `~/.config/nocta/display` (Zeile `scale=N`), sonst 1. Zur Laufzeit setzt die IPC
-//! `set_scale` (Einstellungen → Anzeige über nocta-ctl) den Wert sofort und speichert ihn.
+//! Jeder Ausgang hat seinen eigenen Zoom ([`STEPS`], D-132). Unter 100 % ist alles kleiner als
+//! gezeichnet. Gebrochene Werte bekommen Clients über wp_fractional_scale_v1, Fenster immer den
+//! ihres Bildschirms; Clients ohne das Protokoll rendern mit aufgerundeter Ganzzahl und werden
+//! verkleinert. Quelle beim Start: `NOCTA_SCALE` (Tests, für alle), sonst in
+//! `~/.config/nocta/display` das `scale=N` in der `output`-Zeile des Bildschirms (outputs.rs),
+//! sonst die Zeile `scale=N` für alle, sonst 1. Zur Laufzeit setzt die IPC `set_scale`
+//! (Einstellungen → Anzeige über nocta-ctl) den Wert sofort und speichert ihn.
 //! Chrom und Glas werden in Gerätepixeln gerastert (decorations::raster_scale).
 
+use crate::outputs::{conf_size, rearrange, OutputConf};
 use crate::state::Nocta;
 use smithay::desktop::layer_map_for_output;
 use smithay::output::{Output, Scale};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::Rectangle;
 use smithay::wayland::compositor::{with_surface_tree_downward, TraversalAction};
 use std::path::PathBuf;
 
-/// Erlaubte Werte (Viertel: exakt als f64 darstellbar, keine Rundungsfehler bei Pixeln)
-pub const STEPS: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+/// Erlaubte Werte, alle in 1/120 darstellbar (wp_fractional_scale_v1)
+pub const STEPS: [f64; 12] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
 fn valid(s: f64) -> bool {
     STEPS.iter().any(|v| (v - s).abs() < 1e-6)
@@ -30,9 +34,10 @@ pub fn to_scale(s: f64) -> Scale {
     }
 }
 
-/// Aktuelle Skalierung (erster Ausgang)
-pub fn current(state: &Nocta) -> f64 {
-    state.space.outputs().next().map(|o| o.current_scale().fractional_scale()).unwrap_or(1.0)
+/// Skalierung eines Ausgangs; ist er nicht an, die eingestellte
+pub fn scale_of(state: &Nocta, name: &str) -> f64 {
+    let on = state.space.outputs().find(|o| o.name() == name);
+    on.map(|o| o.current_scale().fractional_scale()).unwrap_or_else(|| configured_scale(name))
 }
 
 /// Einer Oberfläche (samt Unteroberflächen) die bevorzugte Skalierung mitteilen.
@@ -57,16 +62,29 @@ fn config_path() -> Option<PathBuf> {
     Some(base.join("nocta").join("display"))
 }
 
-fn parse(text: &str) -> Option<f64> {
-    text.lines().filter_map(|l| l.trim().strip_prefix("scale=")).filter_map(|v| v.trim().replace(',', ".").parse().ok()).find(|s| valid(*s))
+/// Wert aus der Konfigurationsdatei, wenn er erlaubt ist
+pub fn parse_scale(v: &str) -> Option<f64> {
+    v.trim().replace(',', ".").parse().ok().filter(|s| valid(*s))
 }
 
-/// Skalierung für neue Ausgänge.
-pub fn configured_scale() -> f64 {
-    if let Some(s) = std::env::var("NOCTA_SCALE").ok().and_then(|v| v.parse().ok()).filter(|s| valid(*s)) {
-        return s;
-    }
-    config_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse(&t)).unwrap_or(1.0)
+/// Zeile `scale=N` (alle Bildschirme ohne eigenen Wert)
+fn parse(text: &str) -> Option<f64> {
+    text.lines().filter_map(|l| l.trim().strip_prefix("scale=")).find_map(parse_scale)
+}
+
+/// Vorgabe für Tests, gilt vor allem Gespeicherten
+pub fn env_scale() -> Option<f64> {
+    std::env::var("NOCTA_SCALE").ok().and_then(|v| parse_scale(&v))
+}
+
+/// Gespeicherte Skalierung eines Ausgangs
+pub fn configured_scale(name: &str) -> f64 {
+    let saved = || {
+        let text = read_config()?;
+        let own = crate::outputs::parse(&text).into_iter().find(|c| c.name == name).and_then(|c| c.scale);
+        own.or_else(|| parse(&text))
+    };
+    env_scale().or_else(saved).unwrap_or(1.0)
 }
 
 /// Inhalt von `~/.config/nocta/display` (auch die `output`-Zeilen aus outputs.rs)
@@ -83,7 +101,7 @@ pub fn write_config(text: &str) -> std::io::Result<()> {
 }
 
 /// `scale=` ersetzen, übrige Zeilen (Bildschirme) behalten
-fn save(scale: f64) -> std::io::Result<()> {
+fn save_all(scale: f64) -> std::io::Result<()> {
     let old = read_config().unwrap_or_default();
     let mut text = format!("scale={scale}\n");
     for l in old.lines().filter(|l| !l.trim().starts_with("scale=") && !l.trim().is_empty()) {
@@ -94,42 +112,89 @@ fn save(scale: f64) -> std::io::Result<()> {
 }
 
 /// Skalierung beim Anlegen eines Ausgangs (None = 1, unverändert)
-pub fn initial() -> Option<Scale> {
-    let s = configured_scale();
+pub fn initial(name: &str) -> Option<Scale> {
+    let s = configured_scale(name);
     (s != 1.0).then(|| to_scale(s))
 }
 
 impl Nocta {
-    /// Skalierung aller Ausgänge ändern: Ausgänge neu anordnen, Shell-Flächen und maximierte
-    /// Fenster an die neue logische Größe anpassen, Wert speichern.
-    pub fn set_scale(&mut self, scale: f64) -> Result<(), String> {
+    /// Zoom eines Ausgangs ändern (`only`), ohne Namen aller: Ausgänge neu anordnen, Shell-Flächen
+    /// und maximierte Fenster an die neue logische Größe anpassen, Wert speichern. Jedes Fenster
+    /// bleibt auf seinem Bildschirm.
+    pub fn set_scale(&mut self, scale: f64, only: Option<&str>) -> Result<(), String> {
         if !valid(scale) {
             return Err(format!("Skalierung {scale} nicht erlaubt (erlaubt: {STEPS:?})"));
         }
-        let old = current(self);
-        // Anordnung behalten: Positionen in Gerätepixeln bleiben gleich, logisch skalieren sie mit
-        let mut conf = crate::outputs::current(self);
-        let remembered = crate::projection::remembered_layout(self);
-        for c in conf.iter_mut().chain(remembered.iter_mut()) {
-            c.pos = ((c.pos.0 as f64 * old / scale).round() as i32, (c.pos.1 as f64 * old / scale).round() as i32);
+        if self.outputs_ui.trial.is_some() {
+            return Err("Erst die laufende Änderung an den Bildschirmen beibehalten oder zurücksetzen".into());
         }
-        snap_edges(remembered, scale);
+        if let Some(n) = only.filter(|n| !self.space.outputs().any(|o| o.name() == *n)) {
+            return Err(format!("Bildschirm {n} ist nicht an"));
+        }
+        let mut conf = crate::outputs::current(self);
+        rescale(self, &mut conf, scale, only);
+        let mut remembered = std::mem::take(crate::projection::remembered_layout(self));
+        rescale(self, &mut remembered, scale, only);
+        *crate::projection::remembered_layout(self) = remembered;
+        let homes = crate::projection::homes(self);
         use crate::watchdog::{stage, Stage};
         stage(Stage::ScaleOutputs);
-        for o in self.space.outputs() {
-            o.change_current_state(None, None, Some(to_scale(scale)), None);
-        }
-        snap_edges(&mut conf, scale);
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
         for c in &conf {
-            let found = self.space.outputs().find(|o| o.name() == c.name).cloned();
-            if let Some(o) = found {
-                o.change_current_state(None, None, None, Some(c.pos.into()));
-                self.space.map_output(&o, c.pos);
+            let (Some(o), Some(s)) = (outputs.iter().find(|o| o.name() == c.name), c.scale) else { continue };
+            o.change_current_state(None, None, Some(to_scale(s)), Some(c.pos.into()));
+            self.space.map_output(o, c.pos);
+        }
+        // Ein Fenster ist jetzt vielleicht breiter als sein Bildschirm und ragt überwiegend auf
+        // den Nachbarn: Bis es angepasst ist, zählt der Bildschirm von vorher
+        self.window_homes =
+            homes.iter().filter_map(|h| Some((h.window.clone(), outputs.iter().find(|o| o.name() == h.output)?.clone()))).collect();
+        crate::projection::go_home(self, homes);
+        self.relayout_outputs();
+        self.window_homes.clear();
+        stage(Stage::ScaleSave);
+        let saved = if only.is_none() { save_all(scale) } else { Ok(()) };
+        saved
+            .map_err(|e| e.to_string())
+            .and_then(|_| crate::outputs::confirm(self))
+            .map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
+    }
+
+    /// Skalierung für eine Oberfläche: die des Bildschirms, auf dem ihr Fenster, ihre
+    /// Shell-Fläche oder ihr Sperrbild liegt. Noch nirgends: der Bildschirm mit dem Zeiger.
+    pub fn scale_for_surface(&self, surface: &WlSurface) -> f64 {
+        use smithay::desktop::{find_popup_root_surface, WindowSurfaceType};
+        let mut root = surface.clone();
+        while let Some(p) = smithay::wayland::compositor::get_parent(&root) {
+            root = p;
+        }
+        if let Some(p) = self.popups.find_popup(&root) {
+            root = find_popup_root_surface(&p).unwrap_or(root);
+        }
+        let layer = |o: &&Output| layer_map_for_output(o).layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).is_some();
+        // Neue Fenster liegen bis zu ihrem ersten Bild vorläufig am Ursprung
+        let window = self.window_for_surface(&root).filter(|w| crate::decorations::WindowData::get(w).placed.get());
+        window
+            .and_then(|w| self.output_of_window(&w))
+            .or_else(|| self.space.outputs().find(layer).cloned())
+            .or_else(|| self.lock.output_of(&root))
+            .or_else(|| self.active_output())
+            .map_or(1.0, |o| o.current_scale().fractional_scale())
+    }
+
+    /// Fenstern, die auf einen Bildschirm mit anderem Zoom gewandert sind, den neuen mitteilen.
+    pub fn announce_window_scales(&self) {
+        for w in self.space.elements() {
+            let data = crate::decorations::WindowData::get(w);
+            let (Some(t), true) = (w.toplevel(), data.placed.get()) else { continue };
+            let Some(scale) = self.output_of_window(w).map(|o| o.current_scale().fractional_scale()) else { continue };
+            if data.scale.replace(scale) != scale {
+                announce(t.wl_surface(), scale);
+                for (p, _) in smithay::desktop::PopupManager::popups_for_surface(t.wl_surface()) {
+                    announce(p.wl_surface(), scale);
+                }
             }
         }
-        self.relayout_outputs();
-        stage(Stage::ScaleSave);
-        save(scale).map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
     }
 
     /// Nach jeder Änderung an Bildschirmen (Skalierung, Modus, Drehung, Anordnung): Shell-Flächen
@@ -137,10 +202,10 @@ impl Nocta {
     /// einen Bildschirm holen, Zeiger auf einen Bildschirm setzen.
     pub fn relayout_outputs(&mut self) {
         use crate::watchdog::{stage, Stage};
-        let scale = current(self);
         let outputs: Vec<Output> = self.space.outputs().cloned().collect();
         for o in &outputs {
             stage(Stage::ScaleLayers);
+            let scale = o.current_scale().fractional_scale();
             layer_map_for_output(o).arrange();
             for l in layer_map_for_output(o).layers() {
                 announce(l.wl_surface(), scale);
@@ -175,10 +240,10 @@ impl Nocta {
                 }
             }
             if let Some(t) = w.toplevel() {
-                announce(t.wl_surface(), scale);
                 t.send_pending_configure();
             }
         }
+        self.announce_window_scales();
         // Zeiger auf einem Bildschirm halten
         if self.output_at(self.pointer_location).is_none() {
             if let Some(g) = self.primary_output().and_then(|o| self.space.output_geometry(&o)) {
@@ -190,28 +255,15 @@ impl Nocta {
     }
 }
 
-/// Rundungslücken (≤ 2 px) zwischen benachbarten Bildschirmen nach dem Umskalieren schließen.
-fn snap_edges(conf: &mut [crate::outputs::OutputConf], scale: f64) {
-    let size = |c: &crate::outputs::OutputConf| {
-        let m = c.mode.map(|(w, h, _)| (w, h)).unwrap_or((0, 0));
-        crate::outputs::logical_size(m, c.transform, scale)
-    };
-    for i in 1..conf.len() {
-        for j in 0..i {
-            let (a, b) = (size(&conf[j]), size(&conf[i]));
-            let (ax, ay) = conf[j].pos;
-            let (bx, by) = &mut conf[i].pos;
-            if (*bx - (ax + a.w)).abs() <= 2 {
-                *bx = ax + a.w;
-            } else if (ax - (*bx + b.w)).abs() <= 2 {
-                *bx = ax - b.w;
-            }
-            if (*by - (ay + a.h)).abs() <= 2 {
-                *by = ay + a.h;
-            } else if (ay - (*by + b.h)).abs() <= 2 {
-                *by = ay - b.h;
-            }
-        }
+/// Zoom in einer Anordnung ändern und die Bildschirme wieder aneinanderlegen
+fn rescale(state: &Nocta, conf: &mut [OutputConf], scale: f64, only: Option<&str>) {
+    let old: Vec<_> = conf.iter().map(|c| Rectangle::new(c.pos.into(), conf_size(state, c))).collect();
+    for c in conf.iter_mut().filter(|c| only.is_none_or(|n| n == c.name)) {
+        c.scale = Some(scale);
+    }
+    let sizes: Vec<_> = conf.iter().map(|c| conf_size(state, c)).collect();
+    for (c, p) in conf.iter_mut().zip(rearrange(&old, &sizes)) {
+        c.pos = p;
     }
 }
 

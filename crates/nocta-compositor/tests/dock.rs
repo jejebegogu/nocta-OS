@@ -114,6 +114,42 @@ impl Setup {
 const A: &str = "HEADLESS-1";
 const B: &str = "HEADLESS-2";
 
+/// Zoom je Bildschirm (D-132): Der zweite wird kleiner gestellt, nur dort ändern sich Platz und
+/// Dock. Der Nachbar rückt mit, der Wert übersteht Speichern und Wiederanstecken.
+#[test]
+fn zoom_applies_to_one_screen_only() {
+    let Some(mut s) = Setup::new("zoom") else { return };
+    s.config(json!({"screens": "mirror"}));
+    s.wait("Dock auf beiden", |s| s.on(&[A, B]) && s.usable(B)["height"].as_i64() < Some(480));
+    let out = |s: &Setup, n: &str| {
+        let r = s.ipc(json!({"cmd": "outputs"}));
+        let o = r["outputs"].as_array().unwrap().iter().find(|o| o["name"] == n).unwrap().clone();
+        ["x", "y", "width", "height"].map(|k| o[k].as_i64().unwrap())
+    };
+    let before = s.docks();
+    let r = s.ipc(json!({"cmd": "set_scale", "scale": 0.8, "output": B}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(out(&s, A), [0, 0, 800, 600], "der erste bleibt, wie er war");
+    assert_eq!(out(&s, B), [800, 0, 800, 600], "640×480 bei 80 %");
+    // Dock gleich groß in logischen Pixeln (also 20 % kleiner), wieder unten am Rand
+    s.wait("Dock am neuen Rand", |s| {
+        let d = s.docks();
+        d.len() == 2 && d[0] == before[0] && d[1].3 == before[1].3 && d[1].2 == before[1].2 + 120
+    });
+    // Der erste größer: der zweite rückt lückenlos nach
+    s.ipc(json!({"cmd": "set_scale", "scale": 2, "output": A}));
+    assert_eq!((out(&s, A), out(&s, B)), ([0, 0, 400, 300], [400, 0, 800, 600]));
+    // Falscher Name und falscher Wert ändern nichts
+    for bad in [json!({"cmd": "set_scale", "scale": 1, "output": "X"}), json!({"cmd": "set_scale", "scale": 0.1, "output": A})] {
+        assert_eq!(s.ipc(bad)["ok"], false);
+    }
+    let saved = std::fs::read_to_string(s.runtime.join("nocta/display")).unwrap();
+    assert!(saved.contains("output HEADLESS-2 mode=640x480@60000 pos=400,0 transform=normal scale=0.8"), "{saved}");
+    s.ipc(json!({"cmd": "hotplug", "action": "remove", "name": B}));
+    s.ipc(json!({"cmd": "hotplug", "action": "add", "name": B, "width": 640, "height": 480}));
+    assert_eq!(out(&s, B), [400, 0, 800, 600], "nach dem Wiederanstecken");
+}
+
 #[test]
 fn dock_follows_the_primary_screen_and_can_be_everywhere() {
     let Some(mut s) = Setup::new("screens") else { return };

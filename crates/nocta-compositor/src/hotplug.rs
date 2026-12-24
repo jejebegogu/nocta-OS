@@ -37,7 +37,7 @@ impl Nocta {
     /// zeigen. Danach `output_added` aufrufen.
     pub fn unmirror_output(&mut self, output: &Output) -> GlobalId {
         let x = self.right_edge();
-        let scale = crate::display::to_scale(crate::display::current(self));
+        let scale = crate::display::to_scale(crate::display::configured_scale(&output.name()));
         output.change_current_state(None, None, Some(scale), Some((x, 0).into()));
         self.space.map_output(output, (x, 0));
         show_global(&self.display_handle, output)

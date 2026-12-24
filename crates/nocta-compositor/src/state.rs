@@ -144,6 +144,8 @@ pub struct Nocta {
     pub lock: crate::lock::LockData,
     /// Bildschirm-Probezeit und „Identifizieren“ (outputs.rs)
     pub outputs_ui: crate::outputs::OutputsUi,
+    /// Während der Zoom wechselt: wohin Fenster gehören, unabhängig von ihrer Fläche (display.rs)
+    pub window_homes: Vec<(Window, Output)>,
     /// Bildschirme umschalten mit Super+P (projection.rs)
     pub projection: crate::projection::Projection,
     /// Nachtlicht (night.rs)
@@ -280,6 +282,7 @@ impl Nocta {
             session_lock_state,
             lock: Default::default(),
             outputs_ui: Default::default(),
+            window_homes: Vec::new(),
             projection: Default::default(),
             night: Default::default(),
             snap: None,
@@ -308,6 +311,9 @@ impl Nocta {
 
     /// Ausgang eines Fensters: der mit der größten Überdeckung, sonst der erste
     pub fn output_of_window(&self, window: &Window) -> Option<Output> {
+        if let Some((_, o)) = self.window_homes.iter().find(|(w, _)| w == window) {
+            return Some(o.clone());
+        }
         let Some(loc) = self.space.element_location(window) else {
             return self.primary_output();
         };
@@ -530,6 +536,7 @@ impl Nocta {
     pub fn tick_animations(&mut self) {
         self.flush_sound();
         self.osk_tick();
+        self.announce_window_scales();
         let now = std::time::Instant::now();
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
