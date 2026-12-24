@@ -48,6 +48,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
 
+### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
+- Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein
+  Bildschirm / Alle Bildschirme) und Freie Form. Tasten 1–5 und Tab wählen, Esc oder Rechtsklick
+  bricht ab. Die Leiste wandert mit dem Zeiger auf den anderen Bildschirm und ist beim Ziehen weg.
+- Nachweis: `shot_selection_gets_frozen_windows_and_the_pointer_without_motion`, fünf Tests in
+  `shot.rs`; Durchlauf mit echtem grim (Pixman mit zwei Bildschirmen, GLES bei 100 % und 150 %): Fotos
+  pixelgleich mit dem Bild vom Tastendruck, Leiste nie darauf. Auf echter Hardware (DRM) nicht geprüft.
+
 ### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
 - Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
   Bildschirme werden unter DRM jetzt in richtiger Ausrichtung aufgenommen.

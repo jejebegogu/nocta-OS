@@ -310,6 +310,7 @@ impl XdgShellHandler for Nocta {
                 return;
             }
             pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+            self.popup_grab = Some((grab, serial));
         }
     }
 }
