@@ -755,3 +755,11 @@ in Qt kennt Buchstaben, Ziffern, F-Tasten und gängige Sondertasten; Umschalt mi
 Satzzeichen kann je nach Belegung anders heißen als im Compositor. Super-Kürzel, die Nocta
 selbst belegt, lassen sich nicht aufnehmen, solange die Vorgabe aktiv ist (erst „Aus“). Super+Pfeile,
 Alt+Tab und Medientasten sind nicht umbelegbar.
+
+## KI-COMP-017 · GTK4-Programme über X11: schwarze Ecken möglich (2026-12-24)
+Zwingt man ein GTK4-Programm auf X11 (`GDK_BACKEND=x11`), liefert Xwayland mit dem GL-Renderer
+von GTK manchmal Puffer ohne Alphakanal (XRGB), obwohl das Fenster 32 Bit tief ist. Die runden
+Ecken erscheinen dann schwarz. Nachgestellt mit zenity 4 und `GSK_RENDERER=gl`. In der
+Sitzung nutzen GTK4-Programme Wayland (dort sauber, mit Nocta-Rahmen); das VM-Bild vom
+„Steam installer“ mit schwarzen Ecken kam vom Testaufbau, der Apps nur mit Xwayland startete.
+Eine Abhilfe im Compositor für erzwungenes X11 fehlt noch.

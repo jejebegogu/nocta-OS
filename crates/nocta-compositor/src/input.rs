@@ -360,7 +360,7 @@ impl Nocta {
         self.space
             .elements()
             .rev()
-            .filter(|w| WindowData::get(w).placed.get() && !decorations::is_fullscreen(w))
+            .filter(|w| WindowData::get(w).placed.get() && decorations::has_frame(w))
             .find(|w| {
                 let Some(loc) = self.space.element_location(w) else {
                     return false;
@@ -461,6 +461,18 @@ impl Nocta {
         let on_shell = { self.layer_surface_under(pos, self.shell_layers_at(pos)).is_some() };
         if state == ButtonState::Pressed && !pointer.is_grabbed() && !on_shell {
             const BTN_LEFT: u32 = 0x110;
+            // Super + Ziehen verschiebt jedes Fenster, auch eines ohne (sichtbare) Titelleiste
+            let logo = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().logo);
+            if button == BTN_LEFT && logo {
+                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+                    if !decorations::is_fullscreen(&window) {
+                        self.focus_window(&window, serial);
+                        let start = GrabStartData { focus: None, button, location: pos };
+                        crate::grabs::start_move(self, &pointer, window, start, serial);
+                        return;
+                    }
+                }
+            }
             if button == BTN_LEFT {
                 if let Some((window, edges)) = self.resize_edge_under(pos) {
                     self.focus_window(&window, serial);

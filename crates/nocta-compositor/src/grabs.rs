@@ -46,7 +46,7 @@ impl PointerGrab<Nocta> for MoveGrab {
         let delta = event.location - self.start.location;
         let mut new: Point<i32, Logical> = (self.initial.to_f64() + delta).to_i32_round();
         // Titelleiste darf nicht über den oberen Bildschirmrand geschoben werden.
-        let top = if self.window.x11_surface().is_some() { 0 } else { crate::decorations::titlebar_height() };
+        let top = crate::decorations::frame_top(&self.window);
         new.y = new.y.max(top);
         data.space.map_element(self.window.clone(), new, true);
         if let Some(x) = self.window.x11_surface() {

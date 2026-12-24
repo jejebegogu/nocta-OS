@@ -100,26 +100,74 @@ pub fn fullscreen_centered(out: Rectangle<i32, Logical>, size: smithay::utils::S
     (out.loc.x + (out.size.w - size.w).max(0) / 2, out.loc.y + (out.size.h - size.h).max(0) / 2).into()
 }
 
+/// Wie `decorations::has_frame`, aber schon vor dem Abbilden (ohne `Window`)
+fn x11_wants_frame(x: &X11Surface) -> bool {
+    use smithay::xwayland::xwm::WmWindowType as T;
+    matches!(x.window_type(), None | Some(T::Normal | T::Dialog | T::Utility | T::Toolbar))
+        && !x.is_override_redirect()
+        && !x.is_decorated()
+        && !x.is_fullscreen()
+}
+
 fn window_of(state: &Nocta, x: &X11Surface) -> Option<Window> {
     state.space.elements().find(|w| w.x11_surface() == Some(x)).cloned()
 }
 
 impl Nocta {
-    /// Lage für ein neues X11-Fenster: mittig auf dem Bildschirm unter dem Mauszeiger
+    /// Lage für ein neues X11-Fenster: im nutzbaren Bereich (ohne Leiste und Dock) des
+    /// Bildschirms unter dem Mauszeiger, mit Platz für die Nocta-Titelleiste, falls es eine bekommt.
     fn x11_placement(&self, x: &X11Surface) -> Rectangle<i32, Logical> {
         let mut geo = x.geometry();
-        if let Some(out) = self.active_output().and_then(|o| self.space.output_geometry(&o)) {
-            if x.is_fullscreen() {
-                return out;
-            }
-            geo.size.w = geo.size.w.clamp(1, out.size.w);
-            geo.size.h = geo.size.h.clamp(1, out.size.h);
-            // Programme, die eine eigene Lage wünschen (≠ 0,0 und auf dem Bildschirm), behalten sie
-            if geo.loc == (0, 0).into() || !out.overlaps(geo) {
-                geo.loc = (out.loc.x + (out.size.w - geo.size.w) / 2, out.loc.y + (out.size.h - geo.size.h) / 2).into();
-            }
+        let Some(out) = self.active_output() else { return geo };
+        let Some(full) = self.space.output_geometry(&out) else { return geo };
+        if x.is_fullscreen() {
+            return full;
+        }
+        if x.is_override_redirect() {
+            return geo;
+        }
+        let area = self.usable_area(&out).unwrap_or(full);
+        let top = if x11_wants_frame(x) { crate::decorations::titlebar_height() } else { 0 };
+        let area = Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into());
+        geo.size.w = geo.size.w.clamp(1, area.size.w);
+        geo.size.h = geo.size.h.clamp(1, area.size.h);
+        // Programme, die eine eigene Lage wünschen (≠ 0,0 und ganz im nutzbaren Bereich), behalten sie
+        if geo.loc == (0, 0).into() || !area.contains_rect(geo) {
+            geo.loc = (area.loc.x + (area.size.w - geo.size.w) / 2, area.loc.y + (area.size.h - geo.size.h) / 2).into();
         }
         geo
+    }
+
+    /// Maximieren in den nutzbaren Bereich, unter der Nocta-Titelleiste (falls vorhanden)
+    pub fn x11_maximize(&mut self, x: &X11Surface) {
+        let Some(w) = window_of(self, x) else { return };
+        let Some(area) = self.output_of_window(&w).and_then(|o| self.usable_area(&o)) else { return };
+        let top = crate::decorations::frame_top(&w);
+        let area = Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, area.size.h - top).into());
+        let data = WindowData::get(&w);
+        if data.restore.get().is_none() {
+            data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
+        }
+        if !x.is_maximized() {
+            self.queue_sound("maximize");
+        }
+        let _ = x.set_maximized(true);
+        let _ = x.configure(area);
+        self.space.map_element(w, area.loc, true);
+        self.needs_redraw = true;
+    }
+
+    pub fn x11_unmaximize(&mut self, x: &X11Surface) {
+        let Some(w) = window_of(self, x) else { return };
+        if x.is_maximized() {
+            self.queue_sound("unmaximize");
+        }
+        let _ = x.set_maximized(false);
+        if let Some(back) = WindowData::get(&w).restore.take() {
+            let _ = x.configure(back);
+            self.space.map_element(w, back.loc, true);
+        }
+        self.needs_redraw = true;
     }
 
     fn x11_set_fullscreen(&mut self, x: &X11Surface, on: bool) {
@@ -275,30 +323,11 @@ impl XwmHandler for Nocta {
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
-        let Some(w) = window_of(self, &x) else { return };
-        let Some(area) = self.output_of_window(&w).and_then(|o| self.usable_area(&o)) else { return };
-        let data = WindowData::get(&w);
-        if data.restore.get().is_none() {
-            data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
-        }
-        if !x.is_maximized() {
-            self.queue_sound("maximize");
-        }
-        let _ = x.set_maximized(true);
-        let _ = x.configure(area);
-        self.space.map_element(w, area.loc, true);
+        self.x11_maximize(&x);
     }
 
     fn unmaximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
-        let Some(w) = window_of(self, &x) else { return };
-        if x.is_maximized() {
-            self.queue_sound("unmaximize");
-        }
-        let _ = x.set_maximized(false);
-        if let Some(back) = WindowData::get(&w).restore.take() {
-            let _ = x.configure(back);
-            self.space.map_element(w, back.loc, true);
-        }
+        self.x11_unmaximize(&x);
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, x: X11Surface) {

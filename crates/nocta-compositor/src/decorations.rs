@@ -49,7 +49,7 @@ thread_local! {
 
 /// Sichtbares Rechteck eines Fensters (Inhalt plus Titelleiste) in logischen Koordinaten.
 pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, Logical> {
-    let tb = titlebar_height() as f64;
+    let tb = frame_top(window) as f64;
     let g = window.geometry();
     Rectangle::new((loc.x as f64, loc.y as f64 - tb).into(), (g.size.w as f64, g.size.h as f64 + tb).into())
 }
@@ -136,12 +136,39 @@ pub fn window_title(window: &Window) -> String {
         .unwrap_or_default()
 }
 
+/// Bekommt das Fenster Nocta-Rahmen (Titelleiste, Schatten, Glas)? Wayland-Fenster immer;
+/// X11-Fenster nur, wenn sie Fensterdekoration wünschen (_MOTIF_WM_HINTS) – Programme mit
+/// eigener Titelleiste (GTK-Dialoge, viele Electron-Apps) zeichnen sie selbst.
+pub fn has_frame(window: &Window) -> bool {
+    match window.x11_surface() {
+        Some(x) => {
+            use smithay::xwayland::xwm::WmWindowType as T;
+            // `is_decorated()` heißt bei smithay: „dekoriert sich selbst“ (Motif-Dekoration 0)
+            let plain = matches!(x.window_type(), None | Some(T::Normal | T::Dialog | T::Utility | T::Toolbar));
+            plain && !x.is_override_redirect() && !x.is_decorated() && !is_fullscreen(window)
+        }
+        None => true,
+    }
+}
+
+/// Höhe der Nocta-Titelleiste über dem Inhalt (0 bei X11-Fenstern ohne Rahmen)
+pub fn frame_top(window: &Window) -> i32 {
+    if has_frame(window) {
+        titlebar_height()
+    } else {
+        0
+    }
+}
+
 /// Echtes Vollbild (Videos, Spiele): randlos, ohne Titelleiste, Schatten und Glas
 pub fn is_fullscreen(window: &Window) -> bool {
     window.user_data().get::<WindowData>().is_some_and(|d| d.fullscreen.get().is_some())
 }
 
 pub fn is_maximized(window: &Window) -> bool {
+    if let Some(x) = window.x11_surface() {
+        return x.is_maximized();
+    }
     window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)))
 }
 

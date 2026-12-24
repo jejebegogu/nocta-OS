@@ -950,3 +950,15 @@ Google Kalender im Browser oder als eigenes Fenster (wählbar).
 einen geheimen Schlüssel im offenen Quelltext).
 **Folgen:** Nur lesen, Termine erscheinen nach dem nächsten Abruf (alle 10 Minuten); wie schnell
 Google Änderungen in die iCal-Datei schreibt, bestimmt Google.
+
+## D-093 · 2026-12-24 · angenommen · X11-Fenster: Nocta-Rahmen, wenn sie keinen eigenen haben
+**Kontext:** Electron-Apps über Xwayland (Claude im VM-Lauf) wünschen Fensterdekoration vom
+Fenstermanager, bekamen aber keine: kein Schließen-Knopf, keine Titelleiste, und neue Fenster
+lagen bildschirmhoch unter Leiste und Dock.
+**Entscheidung:** X11-Fenster ohne eigene Titelleiste (Motif-Hinweis, normale Fenster, Dialoge,
+Werkzeugfenster) bekommen denselben Rahmen wie Wayland-Fenster (`decorations::has_frame`).
+Programme mit eigener Titelleiste (GTK-CSD, Motif-Dekoration 0) bleiben ohne. Neue X11-Fenster
+werden im nutzbaren Bereich unter Leiste, über Dock und mit Platz für die Titelleiste
+platziert; Maximieren ebenso. Super + linke Maustaste verschiebt jedes Fenster.
+**Folgen:** Der App-Test in der VM startet Apps jetzt wie die Sitzung mit Wayland und Xwayland
+(vorher nur Xwayland, daher die X11-Bilder).

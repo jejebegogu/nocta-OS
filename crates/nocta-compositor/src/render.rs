@@ -18,7 +18,9 @@ use smithay::backend::renderer::{Bind, ExportMem, ImportAll, ImportMem, Offscree
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
 use smithay::reexports::pixman::Image;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Rectangle, Scale, Transform};
+use smithay::wayland::seat::WaylandFocus;
 
 smithay::backend::renderer::element::render_elements! {
     pub WinElement<R> where R: ImportAll + ImportMem;
@@ -677,8 +679,8 @@ where
         let (window, loc) = (window, *loc);
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
-        // X11-Fenster (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
-        if window.x11_surface().is_some() {
+        // X11-Fenster mit eigener Titelleiste (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
+        if window.x11_surface().is_some() && !decorations::has_frame(window) {
             if genie.is_some() {
                 continue;
             }
@@ -692,7 +694,8 @@ where
             acc.splice(0..0, apply_xform(group, &rel, scale));
             continue;
         }
-        let Some(toplevel) = window.toplevel() else {
+        // Wayland-Fenster oder X11-Fenster, das einen Nocta-Rahmen wünscht
+        let Some(surface) = window.wl_surface() else {
             continue;
         };
         // Genie mit vorhandenem Standbild: nur noch Streifen zeichnen
@@ -712,7 +715,7 @@ where
             }
             continue;
         }
-        let surface = toplevel.wl_surface();
+        let surface: &WlSurface = &surface;
         let active = focused.as_ref() == Some(surface);
         let geo = window.geometry();
         // Für das Standbild wird das Fenster unverändert (deckend, ohne Transformation) gezeichnet
@@ -799,7 +802,11 @@ where
             // Standbild für die Schließen-Animation, danach erst den Client bitten zu schließen
             *data.genie.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
             data.close_snap_at.set(Some(std::time::Instant::now()));
-            toplevel.send_close();
+            if let Some(t) = window.toplevel() {
+                t.send_close();
+            } else if let Some(x) = window.x11_surface() {
+                let _ = x.close();
+            }
         } else if xf.is_identity()
             && idle_snapshots()
             && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0)
