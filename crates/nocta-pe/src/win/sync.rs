@@ -16,7 +16,7 @@ use super::handles::{self, Object};
 use super::ExportTable;
 use crate::teb;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +28,7 @@ const FALSE: Bool = 0;
 const INFINITE: u32 = 0xFFFF_FFFF;
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_ABANDONED_0: u32 = 0x80;
+const WAIT_IO_COMPLETION: u32 = 0xC0;
 const WAIT_TIMEOUT: u32 = 0x102;
 const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 const STILL_ACTIVE: u32 = 259;
@@ -114,14 +115,25 @@ struct Table {
     alias: HashMap<usize, usize>,
     /// Offene Handles je Objekt, falls mehr als eins (fehlt = 1).
     refs: HashMap<usize, u32>,
+    /// Wartende APCs je Thread-ID (QueueUserAPC, Abschlussroutinen).
+    apcs: HashMap<u32, VecDeque<Apc>>,
 }
+
+/// Asynchroner Prozeduraufruf: Funktion des Programms mit bis zu vier Argumenten
+type Apc = (usize, Vec<usize>);
 
 static SYNC: Mutex<Option<Table>> = Mutex::new(None);
 static CHANGED: Condvar = Condvar::new();
 
 fn table() -> std::sync::MutexGuard<'static, Option<Table>> {
     let mut g = SYNC.lock().unwrap();
-    g.get_or_insert_with(|| Table { objs: HashMap::new(), names: HashMap::new(), alias: HashMap::new(), refs: HashMap::new() });
+    g.get_or_insert_with(|| Table {
+        objs: HashMap::new(),
+        names: HashMap::new(),
+        alias: HashMap::new(),
+        refs: HashMap::new(),
+        apcs: HashMap::new(),
+    });
     g
 }
 
@@ -208,6 +220,70 @@ pub(crate) fn own_process_object() -> usize {
 // ---- Warten --------------------------------------------------------------------------------
 
 pub(crate) fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
+    wait_ex(hs, all, ms, false)
+}
+
+/// APC für einen Thread einreihen; er läuft, sobald der Thread alarmierbar wartet
+pub(crate) fn queue_apc(tid: u32, f: usize, args: Vec<usize>) {
+    table().as_mut().unwrap().apcs.entry(tid).or_default().push_back((f, args));
+    CHANGED.notify_all();
+}
+
+/// Alle wartenden APCs dieses Threads ausführen; `true`, wenn es welche gab
+pub(crate) fn run_apcs() -> bool {
+    let me = tid();
+    let mut any = false;
+    loop {
+        // Einzeln entnehmen: ein APC darf selbst alarmierbar warten
+        let next = table().as_mut().unwrap().apcs.get_mut(&me).and_then(|q| q.pop_front());
+        let Some((f, args)) = next else { return any };
+        any = true;
+        // SAFETY: vom Programm übergebene Rückruffunktion mit passender Argumentzahl
+        unsafe { crate::wow::call_app(f, &args) };
+    }
+}
+
+/// SleepEx: alarmierbar schlafen
+extern "win64" fn SleepEx(ms: u32, alertable: Bool) -> u32 {
+    if alertable == 0 {
+        if ms == 0 {
+            std::thread::yield_now();
+        } else if ms == INFINITE {
+            loop {
+                std::thread::park();
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(ms as u64));
+        }
+        return 0;
+    }
+    let me = tid();
+    let deadline = (ms != INFINITE).then(|| Instant::now() + Duration::from_millis(ms as u64));
+    let mut g = table();
+    loop {
+        if g.as_ref().unwrap().apcs.get(&me).is_some_and(|q| !q.is_empty()) {
+            drop(g);
+            run_apcs();
+            return WAIT_IO_COMPLETION;
+        }
+        let left = deadline.map_or(Duration::from_secs(3600), |d| d.saturating_duration_since(Instant::now()));
+        if left.is_zero() {
+            return 0;
+        }
+        g = CHANGED.wait_timeout(g, left).unwrap().0;
+    }
+}
+
+extern "win64" fn QueueUserAPC(f: usize, thread: usize, data: usize) -> u32 {
+    let Some(t) = thread_tid(thread).filter(|t| *t != 0) else {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return 0;
+    };
+    queue_apc(t, f, vec![data]);
+    1
+}
+
+fn wait_ex(hs: &[usize], all: bool, ms: u32, alertable: bool) -> u32 {
     if hs.is_empty() || hs.len() > MAXIMUM_WAIT_OBJECTS as usize {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return WAIT_FAILED;
@@ -217,6 +293,11 @@ pub(crate) fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
     let hs: Vec<usize> = hs.iter().map(|&h| resolve(h)).collect();
     let mut g = table();
     loop {
+        if alertable && g.as_ref().unwrap().apcs.get(&me).is_some_and(|q| !q.is_empty()) {
+            drop(g);
+            run_apcs();
+            return WAIT_IO_COMPLETION;
+        }
         let t = g.as_mut().unwrap();
         if hs.iter().any(|h| !t.objs.contains_key(h)) {
             teb::set_last_error(ERROR_INVALID_HANDLE);
@@ -254,20 +335,20 @@ pub(crate) fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
 extern "win64" fn WaitForSingleObject(h: usize, ms: u32) -> u32 {
     wait(&[h], false, ms)
 }
-extern "win64" fn WaitForSingleObjectEx(h: usize, ms: u32, _alertable: Bool) -> u32 {
-    wait(&[h], false, ms)
+extern "win64" fn WaitForSingleObjectEx(h: usize, ms: u32, alertable: Bool) -> u32 {
+    wait_ex(&[h], false, ms, alertable != 0)
 }
 unsafe extern "win64" fn WaitForMultipleObjects(n: u32, hs: *const usize, all: Bool, ms: u32) -> u32 {
+    WaitForMultipleObjectsEx(n, hs, all, ms, FALSE)
+}
+unsafe extern "win64" fn WaitForMultipleObjectsEx(n: u32, hs: *const usize, all: Bool, ms: u32, alertable: Bool) -> u32 {
     if hs.is_null() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return WAIT_FAILED;
     }
     // Handle-Feld in Zeigerbreite des Programms (D-030)
     let v: Vec<usize> = (0..n as usize).map(|i| crate::wow::get_ptr((hs as *const u8).add(i * crate::wow::ptr_size()))).collect();
-    wait(&v, all != 0, ms)
-}
-unsafe extern "win64" fn WaitForMultipleObjectsEx(n: u32, hs: *const usize, all: Bool, ms: u32, _al: Bool) -> u32 {
-    WaitForMultipleObjects(n, hs, all, ms)
+    wait_ex(&v, all != 0, ms, alertable != 0)
 }
 
 fn with_obj<R>(h: usize, f: impl FnOnce(&mut Obj) -> Option<R>) -> Option<R> {
@@ -449,18 +530,13 @@ fn due_in(due: i64) -> std::time::Duration {
     std::time::Duration::from_nanos((diff.max(0) as u128 * 100).min(u64::MAX as u128) as u64)
 }
 
-unsafe extern "win64" fn SetWaitableTimer(h: usize, due: *const i64, period: i32, routine: usize, _arg: usize, _resume: Bool) -> Bool {
+unsafe extern "win64" fn SetWaitableTimer(h: usize, due: *const i64, period: i32, routine: usize, arg: usize, _resume: Bool) -> Bool {
     if due.is_null() || period < 0 {
         teb::set_last_error(87);
         return FALSE;
     }
-    if routine != 0 {
-        // Abschlussroutinen laufen unter Windows als APC in alarmierbaren Wartezuständen,
-        // die nocta-pe noch nicht hat
-        eprintln!("nocta-pe: SetWaitableTimer mit Abschlussroutine (APC) wird nicht unterstützt");
-        teb::set_last_error(50);
-        return FALSE;
-    }
+    // Die Abschlussroutine läuft als APC im Thread, der den Zeitgeber gestellt hat
+    let owner = tid();
     let id = resolve(h);
     let Some(gen) = with_obj(id, |o| match o {
         Obj::Timer { set, gen, .. } => {
@@ -484,6 +560,12 @@ unsafe extern "win64" fn SetWaitableTimer(h: usize, due: *const i64, period: i32
             }
             CHANGED.notify_all();
             drop(g);
+            if routine != 0 {
+                // TimerAPCProc(lpArg, dwTimerLowValue, dwTimerHighValue)
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                let ft = super::fs::filetime(now.as_secs() as i64, now.subsec_nanos() as i64);
+                queue_apc(owner, routine, vec![arg, ft as u32 as usize, (ft >> 32) as usize]);
+            }
             if period == 0 {
                 return;
             }
@@ -670,6 +752,41 @@ fn thread_main(h: usize, start: usize, param: usize) {
     finish(h, code);
 }
 
+/// Rückrufe des Programms in einem eigenen Thread ausführen (TEB, TLS und DLL-Meldungen wie bei
+/// CreateThread)
+pub(crate) fn spawn_app_thread(f: impl FnOnce() + Send + 'static) {
+    let tmpl = crate::loader::THREAD_SETUP.get().and_then(|s| s.tls_template.clone()).unwrap_or_default();
+    std::thread::Builder::new()
+        .name("win-callback".into())
+        .stack_size(1 << 20)
+        .spawn(move || {
+            if let Err(e) = teb::init_thread(crate::loader::new_tls_array(&tmpl)) {
+                eprintln!("nocta-pe: TEB für Rückruf-Thread fehlgeschlagen: {e}");
+                return;
+            }
+            super::seh::init_thread_signals();
+            tls_callbacks(DLL_THREAD_ATTACH);
+            f();
+            super::kernel32::fls_thread_exit();
+            tls_callbacks(DLL_THREAD_DETACH);
+        })
+        .expect("nocta-pe: Thread für Rückruf");
+}
+
+/// OpenThread: weiteres Handle auf einen Thread dieses Prozesses
+extern "win64" fn OpenThread(_access: u32, _inherit: Bool, id: u32) -> usize {
+    let found = table().as_ref().unwrap().objs.iter().find(|(_, o)| matches!(o, Obj::Thread { tid, .. } if *tid == id)).map(|(h, _)| *h);
+    let h = match found {
+        Some(h) => Some(h),
+        None if id == tid() => Some(current_thread_object()),
+        None => None,
+    };
+    h.and_then(duplicate).unwrap_or_else(|| {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        0
+    })
+}
+
 /// Einstieg eines 32-Bit-Threads: `arg` = Box mit (Startfunktion, Parameter)
 extern "win64" fn start32(arg: usize) -> u32 {
     // SAFETY: von thread_main angelegt und nur hier verbraucht
@@ -740,7 +857,7 @@ extern "win64" fn FreeLibraryAndExitThread(module: usize, code: u32) -> ! {
     }
     ExitThread(code)
 }
-extern "win64" fn ExitThread(code: u32) -> ! {
+pub(super) extern "win64" fn ExitThread(code: u32) -> ! {
     let saved = EXIT_SLOT.with(|s| s.get());
     if saved == 0 {
         // Hauptthread: ohne eigene Rückkehradresse beenden wir den Prozess (KI-PE-006).
@@ -764,6 +881,10 @@ unsafe extern "win64" fn GetExitCodeThread(h: usize, out: *mut u32) -> Bool {
 }
 
 extern "win64" fn ResumeThread(h: usize) -> u32 {
+    // Hauptthread eines mit CREATE_SUSPENDED gestarteten Kindes
+    if let Some((pid, ..)) = process_state(h) {
+        return super::process::resume(pid);
+    }
     with_obj(h, |o| match o {
         Obj::Thread { suspend, .. } => {
             let prev = *suspend;
@@ -801,6 +922,33 @@ unsafe extern "win64" fn _beginthreadex(_sa: usize, stack: u32, start: usize, ar
 }
 extern "win64" fn _endthreadex(code: u32) -> ! {
     ExitThread(code)
+}
+
+/// Startadresse und Argument für `_beginthread` (Aufrufkonvention __cdecl)
+struct Begin(usize, usize);
+extern "win64" fn begin_thread(b: usize) -> u32 {
+    // SAFETY: von _beginthread angelegt, genau einmal übernommen
+    let b = unsafe { Box::from_raw(b as *mut Begin) };
+    // SAFETY: Startroutine des Programms mit einem Argument
+    unsafe { crate::wow::call_app(b.0, &[b.1]) };
+    0
+}
+/// Anders als bei _beginthreadex gehört das Handle dem Thread und wird mit ihm geschlossen
+unsafe extern "win64" fn _beginthread(start: usize, stack: u32, arg: usize) -> usize {
+    if crate::wow::active() {
+        // 32 Bit: __cdecl statt __stdcall ist egal, call32 setzt den Stapel danach zurück
+        return _beginthreadex(0, stack, start, arg, 0, std::ptr::null_mut());
+    }
+    let b = Box::into_raw(Box::new(Begin(start, arg)));
+    let h = _beginthreadex(0, stack, begin_thread as *const () as usize, b as usize, 0, std::ptr::null_mut());
+    if h == 0 {
+        drop(Box::from_raw(b));
+        return usize::MAX; // -1
+    }
+    h
+}
+extern "win64" fn _endthread() -> ! {
+    ExitThread(0)
 }
 
 // ---- SRW-Sperren -------------------------------------------------------------------------
@@ -969,6 +1117,9 @@ pub fn exports() -> ExportTable {
         OpenSemaphoreW,
         OpenSemaphoreA,
         ReleaseMutex,
+        SleepEx,
+        OpenThread,
+        QueueUserAPC,
         CreateSemaphoreA,
         CreateSemaphoreW,
         CreateWaitableTimerW,
@@ -1001,5 +1152,10 @@ pub fn exports() -> ExportTable {
 }
 
 pub fn msvcrt_exports() -> ExportTable {
-    vec![("_beginthreadex", _beginthreadex as *const () as usize), ("_endthreadex", _endthreadex as *const () as usize)]
+    vec![
+        ("_beginthreadex", _beginthreadex as *const () as usize),
+        ("_endthreadex", _endthreadex as *const () as usize),
+        ("_beginthread", _beginthread as *const () as usize),
+        ("_endthread", _endthread as *const () as usize),
+    ]
 }

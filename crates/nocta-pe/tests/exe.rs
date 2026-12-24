@@ -153,11 +153,11 @@ fn missing_function_fails_loudly_when_called() {
     let (code, out, err) = run(&exe, &[], &[]);
     assert_eq!(out, "vor dem Aufruf\n");
     assert_eq!(code, 127);
-    assert!(err.contains("kernel32!Beep"), "{err}");
+    assert!(err.contains("kernel32!GetTapeStatus"), "{err}");
     // Im strikten Modus wird schon das Laden abgelehnt.
     let (code, _, err) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 2);
-    assert!(err.contains("kernel32!Beep"), "{err}");
+    assert!(err.contains("kernel32!GetTapeStatus"), "{err}");
 }
 
 #[test]
@@ -384,6 +384,34 @@ fn kernel_misc() {
     {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
+}
+
+/// Überlappte E/A: Datei, benannte Pipe am Completion Port, Netzwerk, Ordnerüberwachung
+#[test]
+fn overlapped_io() {
+    let Some(exe) = build("overlapped", "overlapped", &["-lws2_32"]) else {
+        return;
+    };
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("overlapped");
+    std::fs::create_dir_all(&work).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).current_dir(&work).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n");
+    assert_eq!(out, "datei=ok\npipe=ok\nabbrechen=ok\nnetz=ok\nordner=ok\nfertig\n", "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(0));
+}
+
+/// Speicherverwaltung, Jobs, angehaltene Prozesse, Fasern, WaitOnAddress, CancelSynchronousIo
+#[test]
+fn runtime_services() {
+    let Some(exe) = build("runtime", "runtime", &["-lsynchronization", "-lrpcrt4"]) else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(
+        out, "speicher=ok\nangehalten\nkind laeuft\njob=ok\nwarten=ok\nabbruch=ok\nsystem=ok\nfasern=ok\nfertig\n",
+        "stderr:\n{err}"
+    );
+    assert_eq!(code, 0);
 }
 
 /// 3D-Ränder, Standardsymbole, Fokusrahmen, GetDIBits/SetDIBits
@@ -789,7 +817,7 @@ fn msvc_cxx_exceptions() {
     assert_eq!(code, 0, "stderr: {err}");
     assert_eq!(
         out,
-        "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\n"
+        "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\nverschachtelt 42\n~Copyable\n~Guard tief0\naus Funktion\nweiter 21\n~Guard im catch\nwieder 21\nersetzt 5\n"
     );
 }
 
@@ -2031,4 +2059,92 @@ fn netz_und_shell() {
     for want in ["netz=ok\n", "krypto=ok\n", "prozesse=ok\n", "shell=ok\n", "sonstiges=ok\n", "fertig\n"] {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
+}
+
+/// Sprachumfang der eingebauten Eingabeaufforderung anhand einer Stapeldatei
+#[test]
+fn batch_language() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cmd-sprache");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("c")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg(src_dir().join("sprache.bat"))
+        .args(["eins", "zwei drei"])
+        .env("NOCTA_PE_DRIVE_C", dir.join("c"))
+        .env("TEMP", "C:\\")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    let expected = "1:Hallo Nocta Welt eins zwei drei [eins \"zwei drei\"]
+2:sprache.bat
+3:gleich
+4:a 
+4:b
+5:1 rot 0
+5:2 gr un 0
+5:3 blau 0
+6:10
+6:5
+6:0
+7:x z rest;ende
+8:zwei
+18::unter drei vier fuenf innen
+19:fuenf
+9:zurueck 7
+eins
+zwei
+10:2 Zeilen mit e
+a b.txt
+11:nicht gefunden 0 9009
+a 
+b
+c 
+12:20 2
+13:kopiert
+14:C:\\t 
+15:kopie.txt 12
+16:weg
+17:<>& \"a & b\" 100%
+
+20:Hallo Welt
+21:Hallo Welt []
+22:Rest 
+";
+    // „popd“ und „cd u“ laufen in derselben Shell, %CD% wird beim Lesen der Zeile ersetzt
+    let expected =
+        expected.replace("14:C:\\t ", &format!("14:Z:{} ", dir.canonicalize().unwrap().display().to_string().replace('/', "\\")));
+    assert_eq!(text, expected, "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(42));
+}
+
+/// cmd aus Programmen heraus: system, _popen, ComSpec, Stapeldateien über CreateProcess
+#[test]
+fn cmd_from_programs() {
+    let Some(exe) = build("cmdstart", "cmdstart", &[]) else { return };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cmd-start");
+    std::fs::create_dir_all(dir.join("c")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .arg("--strict")
+        .arg(&exe)
+        .env("NOCTA_PE_DRIVE_C", dir.join("c"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    let expected = "shell 1
+direkt 
+system 5
+popen a
+popen b
+pclose 0
+comspec 1
+\"zwei Worte\" & mehr
+app 0
+Stapel x y z
+bat 9
+C:\\Windows\\System32\\cmd.exe
+where 0
+";
+    assert_eq!(text, expected, "stderr: {}", String::from_utf8_lossy(&out.stderr));
 }

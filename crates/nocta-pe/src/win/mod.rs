@@ -9,19 +9,28 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 pub mod advapi32;
+mod aio;
 mod bcrypt;
 mod capi;
+mod certstore;
 mod changenotify;
 pub mod comctl32;
+mod coninput;
 mod console;
+mod cputopo;
+mod crtextra;
+mod crtfiles;
 pub mod crtmath;
 pub mod crtmisc;
 mod crypt32;
 pub mod cxxeh;
 mod cxxeh32;
+mod cxxeh4;
 mod dbghelp;
 pub mod desktop;
 mod dirwatch;
+mod eventlog;
+mod fiber;
 pub mod filemap;
 mod filesec;
 pub mod fs;
@@ -32,22 +41,31 @@ pub mod handles;
 pub mod hashes;
 pub mod heap;
 pub mod icons;
+mod iphlpapi;
+mod jobs;
 pub mod kernel32;
+mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod memstream;
 mod msi;
 pub mod msvcrt;
+mod netdb;
 pub mod nls;
+mod ntfile;
 pub mod ole32;
 pub mod oleaut32;
+mod pathcch;
 pub mod paths;
 pub mod printf;
 pub mod process;
+mod procmore;
 mod propsys;
 mod resupdate;
+mod rpcrt4;
 pub mod rsrc;
 pub mod scanf;
+mod secur32;
 pub mod security;
 pub mod seh;
 pub mod seh32;
@@ -65,6 +83,7 @@ mod toolhelp;
 mod trust;
 pub mod ucrt;
 pub mod user32;
+mod vcrt;
 mod version;
 mod winmm;
 pub mod wl;
@@ -75,6 +94,24 @@ use std::sync::Mutex;
 
 /// Ein exportiertes Symbol: Funktion oder Datenobjekt (Adresse).
 pub type ExportTable = Vec<(&'static str, usize)>;
+
+/// PATH des Linux-Systems merken: Windows-Programme setzen PATH auf ihre eigenen Ordner, wir
+/// brauchen aber weiter `xdg-open`, `pw-play` und das Terminal.
+pub fn remember_host_path() {
+    if std::env::var_os("NOCTA_HOST_PATH").is_none() {
+        if let Some(p) = std::env::var_os("PATH") {
+            std::env::set_var("NOCTA_HOST_PATH", p);
+        }
+    }
+}
+/// Linux-Programm starten, unabhängig von dem PATH, den das Windows-Programm gesetzt hat
+pub fn host_command(program: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    if let Some(p) = std::env::var_os("NOCTA_HOST_PATH") {
+        c.env("PATH", p);
+    }
+    c
+}
 
 /// Normalisiert DLL-Namen: Kleinbuchstaben, ohne `.dll`.
 pub fn normalize_dll(name: &str) -> String {
@@ -128,6 +165,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 183) => Some("LoadTypeLibEx"),
         ("oleaut32", 184) => Some("SystemTimeToVariantTime"),
         ("oleaut32", 185) => Some("VariantTimeToSystemTime"),
+        ("oleaut32", 200) => Some("GetErrorInfo"),
+        ("oleaut32", 201) => Some("SetErrorInfo"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
@@ -152,6 +191,15 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(fs::exports());
             t.extend(filemap::exports());
             t.extend(fsextra::exports());
+            t.extend(aio::exports());
+            t.extend(jobs::exports());
+            t.extend(kernelmore::exports());
+            t.extend(fiber::exports());
+            t.extend(cputopo::exports());
+            t.extend(coninput::exports());
+            t.extend(procmore::exports());
+            t.extend(dirwatch::changes_exports());
+            t.extend(pathcch::exports());
             t.extend(kernelx::exports());
             t.extend(sync::exports());
             t.extend(toolhelp::exports());
@@ -169,6 +217,9 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         "ntdll" => {
             let mut t = seh::kernel32_exports();
+            t.extend(aio::ntdll_exports());
+            t.extend(kernelmore::ntdll_exports());
+            t.extend(ntfile::exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
         }
@@ -179,6 +230,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(crtmath::exports());
             t.extend(scanf::msvcrt_exports());
             t.extend(crtmisc::msvcrt_exports());
+            t.extend(crtextra::exports());
+            t.extend(vcrt::exports());
+            t.extend(crtfiles::exports());
+            t.extend(coninput::crt_exports());
+            t.extend(procmore::crt_exports());
             t.extend(cxxeh::vcruntime_exports());
             t.extend(seh32::x86_crt_exports());
             Some(t)
@@ -205,11 +261,25 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "version" => Some(version::exports()),
         "bcrypt" => Some(bcrypt::exports()),
         "propsys" => Some(propsys::exports()),
-        "ws2_32" | "wsock32" => Some(ws2_32::exports()),
+        "ws2_32" | "wsock32" => {
+            let mut t = ws2_32::exports();
+            t.extend(netdb::exports());
+            Some(t)
+        }
+        "iphlpapi" => Some(iphlpapi::exports()),
+        "rpcrt4" => Some(rpcrt4::exports()),
+        "secur32" | "sspicli" => Some(secur32::exports()),
+        "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),
         "winmm" => Some(winmm::exports()),
         "psapi" => Some(toolhelp::psapi_exports()),
-        "crypt32" | "dpapi" => Some(crypt32::exports()),
+        "crypt32" | "dpapi" => {
+            let mut t = crypt32::exports();
+            t.extend(certstore::exports());
+            Some(t)
+        }
+        "userenv" => Some(kernelmore::userenv_exports()),
+        "bcryptprimitives" => Some(kernelmore::bcryptprimitives_exports()),
         "shlwapi" => {
             let mut t = shlwapi::exports();
             t.extend(shellfolder::shlwapi_exports());
@@ -244,6 +314,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(filesec::exports());
             t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
             t.extend(capi::exports());
+            t.extend(eventlog::exports());
             Some(t)
         }
         "vcruntime140" | "vcruntime140_1" => {

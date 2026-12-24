@@ -28,6 +28,11 @@ const ARCH_GET_GS: i32 = 0x1004;
 
 static PEB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
+/// Adresse des PEB (0, solange noch keiner angelegt ist)
+pub fn peb() -> usize {
+    PEB.get().copied().unwrap_or(0)
+}
+
 fn zeroed_block(size: usize) -> usize {
     // Bewusst nie freigegeben: lebt so lange wie der Prozess/Thread.
     let v = vec![0u8; size].into_boxed_slice();

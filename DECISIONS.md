@@ -721,3 +721,28 @@ und Auswahl-Einstellungen, die das Gerät meldet (DPI, feines Scrollen, Rasten/F
 (logi.rs liest `solaar show` und `solaar config`). Tastenbelegung, Gesten und Regeln je App öffnen
 Solaars eigenes Fenster.
 **Folgen:** KI-INPUT-001.
+
+## D-060 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
+**Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
+Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige
+Buchführung je Speicherseite sprengte.
+**Entscheidung:** Nocta führt überlappte Aufträge selbst aus (`win/aio.rs`) und stellt die
+Ergebnisse über Ereignis, APC oder Completion Port zu. Benannte Pipes sind lokale Unix-Sockets.
+VirtualAlloc führt Bereiche statt einzelner Seiten und richtet Reservierungen wie Windows auf
+64 KiB aus. Grundlage ist allein die öffentliche Microsoft-Dokumentation.
+**Alternativen:** Überlappte Aufrufe synchron ausführen (verworfen: Programme, die auf ein
+späteres Ereignis warten, blockieren sich selbst); io_uring (verworfen vorerst: in Containern und
+gehärteten Systemen oft gesperrt).
+**Folgen:** Handles lassen sich weiterhin nicht zwischen beliebigen Prozessen teilen (KI-PE-007).
+
+## D-061 · 2026-12-24 · angenommen · Eigene Eingabeaufforderung in nocta-run
+**Kontext:** npm, Ninja, CMake, viele Installer und `system()` rufen `cmd.exe` oder starten
+Stapeldateien. Das Original darf Nocta nicht mitliefern.
+**Entscheidung:** nocta-run enthält ein eigenes cmd (`src/cmd/`) samt kleinen Hilfsprogrammen wie
+where und findstr. In `C:\Windows\System32` liegen dafür Platzhalter mit gültigem PE-Kopf und
+einer Kennung; nocta-run erkennt sie und führt die eigene Umsetzung aus. So finden auch Programme
+sie, die selbst nach der Datei suchen. Vorhandene Dateien werden nie überschrieben.
+**Alternativen:** Befehle an eine Linux-Shell übergeben (verworfen: andere Sprache, andere Pfade);
+cmd aus ReactOS (verworfen: GPL-Code und fremde Codebasis, D-007).
+**Folgen:** Windows-Programme bekommen einen Windows-PATH; der Linux-PATH bleibt in
+`NOCTA_HOST_PATH` für die eigenen Aufrufe (xdg-open, pw-play, Terminal).

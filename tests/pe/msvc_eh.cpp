@@ -34,6 +34,19 @@ extern "C" void start() {
   int n = 0;
   for (int i = 0; i < 200; i++) { try { throw i; } catch (int v) { n += v == i; } }
   out("schleife "); num(n); out("\n");
+  // try innerhalb eines catch-Blocks: eigener Rahmen, neue Ausnahme und Weiterwerfen der alten
+  try {
+    try { throw 21; } catch (int a) {
+      Guard g{"im catch"};
+      try { throw Copyable(a); } catch (Copyable& c) { out("verschachtelt "); num(c.v + a); out("\n"); }
+      try { deep(0); } catch (Base&) { out("aus Funktion\n"); }
+      out("weiter "); num(a); out("\n");
+      throw;
+    }
+  } catch (int v) { out("wieder "); num(v); out("\n"); }
+  try {
+    try { throw 1; } catch (int) { throw 2.5; }
+  } catch (double d) { out("ersetzt "); num((int)(d * 2)); out("\n"); }
   ExitProcess(0);
 }
 extern "C" int _fltused = 0;

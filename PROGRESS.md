@@ -33,6 +33,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
 
+### 2026-12-24 · Windows-Programme
+- Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-060). Neu sind die restliche
+  C-Laufzeit, C++-Ausnahmen nach FH4, überlappte E/A mit Completion Ports, benannte Pipes,
+  Job-Objekte, Fasern (64 Bit), Konsolentasten, Ordnerüberwachung und lesbare Zertifikatsspeicher.
+  Nachweis: Testsuite von nocta-pe in 64 und 32 Bit, neue Testprogramme `tests/pe/overlapped.c`,
+  `runtime.c` und `msvc_eh.cpp`. Von Hand in einer Wegwerf-Umgebung liefen Node 22, Python 3.15,
+  CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Offen:
+  Windows-eigenes TLS (KI-PE-048).
+- Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
+  `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
+  `cmake --build` mit Ninja.
+
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
   alles in ein Loch in der Mitte (Kern mit Lagunen-Ring), innen zuerst. 470 ms, nur Verschiebung und

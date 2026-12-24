@@ -54,9 +54,9 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 ## W – Windows-Kompatibilität `nocta-pe` (fortlaufend, Forschungstrack)
 - [x] W1: PE32+-Parser (Header, Sektionen, Importe, Relokationen)
 - [x] W2: Loader + minimale kernel32/msvcrt → einfache Konsolen-EXE (mingw) läuft
-- [~] W3: TEB/PEB über GS ✓, TLS-Callbacks ✓, MSVC-CRT-Start (ucrtbase/vcruntime) ✓; Mathe ✓, scanf ✓; offen: Locale (KI-PE-008), Test mit echter MSVC-EXE
+- [~] W3: TEB/PEB über GS ✓, TLS-Callbacks ✓, MSVC-CRT-Start (ucrtbase/vcruntime) ✓; Mathe ✓, scanf ✓; echte MSVC-Programme (Node, Python, Cppcheck) ✓ 2026-12-24; offen: Locale (KI-PE-008)
 - [x] W4: Dateisystem-API, Umgebungsvariablen, C-Dateiströme, Threads, Synchronisation, Prozesse + Pipes (Grenzen: KI-PE-006/007)
-- [x] W5: SEH/Unwinding (`.pdata`), mingw-g++- und MSVC-C++-Exceptions (FH3) (offen: `__CxxFrameHandler4`, longjmp-Unwind, siehe KI-PE-001)
+- [x] W5: SEH/Unwinding (`.pdata`), mingw-g++- und MSVC-C++-Exceptions (FH3, FH4) (offen: longjmp-Unwind, siehe KI-PE-001)
 - [x] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife (2026-12-17, `tests/pe/gui.c`; W6b Steuerelemente + MessageBox: `tests/pe/controls.c`; W6c Ressourcen + Dialogvorlagen: `tests/pe/dialog.c`; W6d Menüs + Tastenkürzel: `tests/pe/menu.c`; W6e Listen- und Kombinationsfelder: `tests/pe/lists.c`; W6f Bildlaufleisten: `tests/pe/scroll.c`; comctl32 offen → KI-PE-009)
 - [x] W7: Registry ✓ (D-028, `tests/pe/registry.c`), NSIS still ✓ (Installation + Deinstallation), NSIS-Oberfläche klassisch ✓ (Fortschrittsbalken, ListView, Klick-Test), Verknüpfungen ✓ (IShellLink → Einträge im Nocta-Starter), EXE-Symbole im Starter ✓, Komponentenseite ✓ (TreeView + Bildlisten, Klick-/Tastatur-Test), Inno Setup ✓ 2026-12-19 (Installation, ISCC-Kompilieren, gebautes Setup, Deinstallation – in der Wegwerf-Umgebung), Desktop-Integration ✓ (binfmt_misc in der VM nachgewiesen, .desktop)
 - [~] W8: WinGet-Manifeste im Software-Center – Backend `nocta-winget` ✓ 2026-12-19 (Suche, Installation, Inno Setup 6.7.3 echt installiert); offen: Oberfläche im Software-Center, Namenssuche, Deinstallation/Updates (KI-WG-001)

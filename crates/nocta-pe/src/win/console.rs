@@ -32,7 +32,7 @@ const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x4;
 const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
 /// Terminal-Deskriptor hinter einem Handle (nur wenn es wirklich ein Terminal ist)
-fn tty(h: usize) -> Option<i32> {
+pub(super) fn tty(h: usize) -> Option<i32> {
     match handles::get(h) {
         // SAFETY: isatty hat keine Vorbedingungen
         Some(Object::Fd { fd, .. }) if unsafe { libc::isatty(fd) } == 1 => Some(fd),
@@ -109,7 +109,7 @@ unsafe extern "win64" fn SetConsoleMode(h: usize, mode: u32) -> Bool {
     TRUE
 }
 
-fn write_all(fd: i32, b: &[u8]) -> bool {
+pub(super) fn write_all(fd: i32, b: &[u8]) -> bool {
     let mut done = 0;
     while done < b.len() {
         // SAFETY: Puffer gültig, Deskriptor geprüft
@@ -196,7 +196,7 @@ unsafe extern "win64" fn ReadConsoleA(h: usize, buf: *mut u8, n: u32, read: *mut
     TRUE
 }
 
-fn winsize(fd: i32) -> (i16, i16) {
+pub(super) fn winsize(fd: i32) -> (i16, i16) {
     // SAFETY: TIOCGWINSZ füllt eine winsize-Struktur
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) } == 0 && ws.ws_col > 0 {
@@ -207,6 +207,9 @@ fn winsize(fd: i32) -> (i16, i16) {
 }
 
 static ATTR: Mutex<u16> = Mutex::new(0x07);
+pub(super) fn current_attribute() -> u16 {
+    *ATTR.lock().unwrap()
+}
 
 /// CONSOLE_SCREEN_BUFFER_INFO: dwSize, dwCursorPosition, wAttributes, srWindow, dwMaximumWindowSize.
 /// Die Cursorposition ist nicht bekannt (Terminal) und wird als (0, Zeilen − 1) gemeldet.
@@ -230,16 +233,25 @@ fn ansi_color(bits: u16) -> u16 {
     (bits & 2) | ((bits & 1) << 2) | ((bits & 4) >> 2)
 }
 
+/// Steuerfolge für ein Farbattribut
+pub(super) fn color_sequence(attr: u16) -> String {
+    let fg = ansi_color(attr & 7) + if attr & 8 != 0 { 90 } else { 30 };
+    let bg = ansi_color((attr >> 4) & 7) + if attr & 0x80 != 0 { 100 } else { 40 };
+    // Standardfarben (Grau auf Schwarz) als Terminal-Standard ausgeben, damit Themes erhalten bleiben
+    if attr & 0xFF == 0x07 {
+        "\x1b[0m".to_string()
+    } else {
+        format!("\x1b[0;{fg};{bg}m")
+    }
+}
+
 unsafe extern "win64" fn SetConsoleTextAttribute(h: usize, attr: u16) -> Bool {
     let Some(fd) = tty(h) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
         return FALSE;
     };
     *ATTR.lock().unwrap() = attr;
-    let fg = ansi_color(attr & 7) + if attr & 8 != 0 { 90 } else { 30 };
-    let bg = ansi_color((attr >> 4) & 7) + if attr & 0x80 != 0 { 100 } else { 40 };
-    // Standardfarben (Grau auf Schwarz) als Terminal-Standard ausgeben, damit Themes erhalten bleiben
-    let seq = if attr & 0xFF == 0x07 { "\x1b[0m".to_string() } else { format!("\x1b[0;{fg};{bg}m") };
+    let seq = color_sequence(attr);
     super::stdio::flush_all();
     write_all(fd, seq.as_bytes());
     TRUE
@@ -318,29 +330,6 @@ unsafe extern "win64" fn GetConsoleTitleW(buf: *mut u16, n: u32) -> u32 {
     std::ptr::copy_nonoverlapping(w.as_ptr(), buf, k);
     *buf.add(k) = 0;
     k as u32
-}
-
-unsafe extern "win64" fn FlushConsoleInputBuffer(h: usize) -> Bool {
-    let Some(fd) = tty(h) else {
-        teb::set_last_error(ERROR_INVALID_HANDLE);
-        return FALSE;
-    };
-    libc::tcflush(fd, libc::TCIFLUSH);
-    TRUE
-}
-
-/// Anzahl wartender Eingabeereignisse: hier die Zahl lesbarer Bytes
-unsafe extern "win64" fn GetNumberOfConsoleInputEvents(h: usize, n: *mut u32) -> Bool {
-    let Some(fd) = tty(h) else {
-        teb::set_last_error(ERROR_INVALID_HANDLE);
-        return FALSE;
-    };
-    let mut k: libc::c_int = 0;
-    libc::ioctl(fd, libc::FIONREAD, &mut k);
-    if !n.is_null() {
-        *n = k.max(0) as u32;
-    }
-    TRUE
 }
 
 // ---- Strg+C ----------------------------------------------------------------------------------
@@ -450,8 +439,6 @@ pub fn exports() -> super::ExportTable {
         SetConsoleTitleW,
         SetConsoleTitleA,
         GetConsoleTitleW,
-        FlushConsoleInputBuffer,
-        GetNumberOfConsoleInputEvents,
         SetConsoleCtrlHandler,
     ]
 }

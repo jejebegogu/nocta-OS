@@ -327,6 +327,33 @@ unsafe extern "win64" fn GetLengthSid(p: *const u8) -> u32 {
     }
 }
 
+unsafe extern "win64" fn CopySid(n: u32, to: *mut u8, from: *const u8) -> Bool {
+    if !valid_sid(from) {
+        teb::set_last_error(ERROR_INVALID_SID);
+        return FALSE;
+    }
+    let len = sid_len(from);
+    if (n as usize) < len {
+        teb::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(from, to, len);
+    TRUE
+}
+// Zeiger in die SID: Kennung der Autorität @2, Anzahl der Unterautoritäten @1, diese ab @8
+extern "win64" fn GetSidIdentifierAuthority(p: usize) -> usize {
+    p + 2
+}
+extern "win64" fn GetSidSubAuthorityCount(p: usize) -> usize {
+    p + 1
+}
+extern "win64" fn GetSidSubAuthority(p: usize, i: u32) -> usize {
+    p + 8 + 4 * i as usize
+}
+extern "win64" fn LsaNtStatusToWinError(status: u32) -> u32 {
+    super::aio::win32_of(status)
+}
+
 unsafe extern "win64" fn EqualSid(a: *const u8, b: *const u8) -> Bool {
     if !valid_sid(a) || !valid_sid(b) {
         teb::set_last_error(ERROR_INVALID_SID);
@@ -707,6 +734,11 @@ pub fn exports() -> super::ExportTable {
         IsValidSid,
         GetLengthSid,
         EqualSid,
+        CopySid,
+        GetSidIdentifierAuthority,
+        GetSidSubAuthorityCount,
+        GetSidSubAuthority,
+        LsaNtStatusToWinError,
         ConvertSidToStringSidW,
         ConvertSidToStringSidA,
         ConvertStringSecurityDescriptorToSecurityDescriptorW,

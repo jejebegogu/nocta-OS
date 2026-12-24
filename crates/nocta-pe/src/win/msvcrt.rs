@@ -69,6 +69,20 @@ pub fn std_file(i: usize) -> usize {
 pub fn set_errno_pub(e: i32) {
     set_errno(e)
 }
+pub fn errno_pub() -> i32 {
+    // SAFETY: Zelle des aktuellen Threads
+    unsafe { *errno_ptr() }
+}
+/// Befehlszeile (UTF-8, UTF-16) wie `_acmdln`/`_wcmdln`
+pub(crate) fn command_line() -> (*const u8, *const u16) {
+    // SAFETY: einmalig vor dem Programmstart gesetzt (set_cmdln)
+    unsafe {
+        (
+            super::super::wow::get_ptr(acmdln_ptr() as *const u8) as *const u8,
+            super::super::wow::get_ptr(wcmdln_ptr() as *const u8) as *const u16,
+        )
+    }
+}
 /// Aktueller Wert von `_fmode` (Standard-Textmodus für fopen).
 ///
 /// # Safety
@@ -90,7 +104,24 @@ fn errno_ptr() -> *mut i32 {
         ERRNO.with(|c| c.as_ptr())
     }
 }
+/// Bis 34 zählen Linux und Windows gleich, danach nicht mehr (Werte aus <errno.h> der UCRT)
+fn windows_errno(e: i32) -> i32 {
+    match e {
+        libc::EDEADLK => 36,
+        libc::ENAMETOOLONG => 38,
+        libc::ENOLCK => 39,
+        libc::ENOSYS => 40,
+        libc::ENOTEMPTY => 41,
+        libc::EILSEQ => 42,
+        libc::ELOOP => 114,
+        libc::EOVERFLOW => 132,
+        libc::ETIMEDOUT => 138,
+        libc::ENOTSUP => 129,
+        _ => e,
+    }
+}
 fn set_errno(e: i32) {
+    let e = windows_errno(e);
     // SAFETY: Zelle des aktuellen Threads
     unsafe { *errno_ptr() = e };
 }
@@ -427,6 +458,18 @@ unsafe extern "win64" fn setlocale(_cat: i32, loc: *const u8) -> *const u8 {
         _ => std::ptr::null(),
     }
 }
+unsafe extern "win64" fn _wsetlocale(_cat: i32, loc: *const u16) -> *const u16 {
+    // Statische UTF-16-Fassung von "C"
+    static C: [u8; 4] = *b"C\0\0\0";
+    let c = crate::wow::low_static(&C) as *const u16;
+    if loc.is_null() {
+        return c;
+    }
+    match super::fs::str_w(loc).as_deref() {
+        Some("" | "C" | "POSIX") => c,
+        _ => std::ptr::null(),
+    }
+}
 extern "win64" fn localeconv() -> *const Lconv {
     if crate::wow::active() {
         // 32 Bit: 10 Zeiger zu je 4 Byte + 8 char, alles unter 2 GiB
@@ -448,7 +491,7 @@ extern "win64" fn localeconv() -> *const Lconv {
 // ---- Signale -----------------------------------------------------------------------------
 // Handler werden gespeichert; Zustellung von Signalen an Windows-Programme folgt mit SEH (W5).
 static SIGNALS: Mutex<[usize; 32]> = Mutex::new([0; 32]);
-extern "win64" fn signal(sig: i32, handler: usize) -> usize {
+pub(super) extern "win64" fn signal(sig: i32, handler: usize) -> usize {
     match SIGNALS.lock().unwrap().get_mut(sig as usize) {
         Some(slot) => std::mem::replace(slot, handler),
         None => {
@@ -456,6 +499,17 @@ extern "win64" fn signal(sig: i32, handler: usize) -> usize {
             usize::MAX // SIG_ERR
         }
     }
+}
+
+/// Handler für `raise` entnehmen; danach gilt wieder die Vorgabe (0 = SIG_DFL)
+pub(super) fn take_signal(sig: i32) -> usize {
+    SIGNALS.lock().unwrap().get_mut(sig as usize).map_or(0, std::mem::take)
+}
+
+/// Bytes eines statischen Werts, für `wow::low_static`
+pub(super) fn as_bytes(v: &'static i32) -> &'static [u8] {
+    // SAFETY: i32 hat keine Füllbytes und lebt ewig
+    unsafe { std::slice::from_raw_parts(v as *const i32 as *const u8, 4) }
 }
 
 pub(crate) use super::seh::__C_specific_handler;
@@ -626,7 +680,7 @@ unsafe extern "win64" fn wcsstr(h: *const u16, n: *const u16) -> *mut u16 {
 
 /// Windows-Fehlertexte entsprechen für die klassischen errno-Werte (1–42) denen von glibc
 /// nicht exakt; wir liefern die msvcrt-Texte für die gängigen Codes.
-extern "win64" fn strerror(e: i32) -> *const u8 {
+pub(super) extern "win64" fn strerror(e: i32) -> *const u8 {
     let s: &'static [u8] = match e {
         0 => b"No error\0",
         1 => b"Operation not permitted\0",
@@ -844,6 +898,9 @@ pub fn exports() -> ExportTable {
         snprintf,
         _snprintf,
     ];
+    v.push(("putc", fputc as *const () as usize));
+    v.push(("_fwrite_nolock", fwrite as *const () as usize));
+    v.push(("_fputc_nolock", fputc as *const () as usize));
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
     v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle, _purecall]);
     v.push(("??1type_info@@UEAA@XZ", type_info_dtor as *const () as usize));
@@ -861,6 +918,7 @@ pub fn exports() -> ExportTable {
     v.push(("__p__acmdln", __p__acmdln as *const () as usize));
     v.push(("__p__fmode", __p__fmode as *const () as usize));
     v.push(("setlocale", setlocale as *const () as usize));
+    v.push(("_wsetlocale", _wsetlocale as *const () as usize));
     v.push(("__p__commode", __p__commode as *const () as usize));
     v.push(("__p__wcmdln", __p__wcmdln as *const () as usize));
     v

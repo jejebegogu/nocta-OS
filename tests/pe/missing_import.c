@@ -4,7 +4,7 @@
 int main(void) {
     printf("vor dem Aufruf\n");
     fflush(stdout);
-    Beep(440, 100);
+    GetTapeStatus(NULL);
     printf("nach dem Aufruf (darf nicht erscheinen)\n");
     return 0;
 }

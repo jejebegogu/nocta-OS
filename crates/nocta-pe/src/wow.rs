@@ -934,6 +934,13 @@ pub fn thread() -> Thread32 {
     t
 }
 
+/// (StackBase, StackLimit) des 32-Bit-Stapels dieses Threads
+pub fn stack_limits() -> (usize, usize) {
+    let t = thread();
+    // SAFETY: eigener TEB32
+    unsafe { (*((t.teb + 4) as *const u32) as usize, *((t.teb + 8) as *const u32) as usize) }
+}
+
 /// Ruft 32-Bit-Code `f` mit Argumenten auf (stdcall und cdecl gleichermaßen: der Stapel wird
 /// danach ohnehin zurückgesetzt). Rückgabe edx:eax.
 pub fn call32(f: u32, args: &[u32]) -> u64 {

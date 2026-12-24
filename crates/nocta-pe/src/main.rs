@@ -19,6 +19,9 @@ static ALLOC: nocta_pe::wow::Alloc = nocta_pe::wow::Alloc;
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut policy = MissingPolicy::LazyFail;
+    nocta_pe::win::process::wait_for_resume();
+    nocta_pe::win::remember_host_path();
+    nocta_pe::builtin::install();
     let mut report = false;
     let mut force_relocate = false;
     let mut open = false;
@@ -55,6 +58,18 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Platzhalter für cmd.exe & Co. und Stapeldateien führt nocta-run selbst aus
+    let batch = nocta_pe::win::process::is_batch(std::path::Path::new(&path));
+    if let Some(name) = nocta_pe::builtin::name_of(&data).or_else(|| batch.then(|| "cmd".into())) {
+        if open && in_console(&args) {
+            return ExitCode::from(2);
+        }
+        let given = std::env::var(nocta_pe::win::process::CMDLINE_ENV).ok();
+        std::env::remove_var(nocta_pe::win::process::CMDLINE_ENV);
+        let line = given.unwrap_or_else(|| nocta_pe::win::process::join_command_line(&args));
+        let line = if batch { nocta_pe::win::process::batch_command_line(&line) } else { line };
+        std::process::exit(nocta_pe::builtin::run(&name, &line));
+    }
     let pe = match PeFile::parse(&data) {
         Ok(p) => p,
         Err(e) => {
@@ -66,14 +81,8 @@ fn main() -> ExitCode {
         eprintln!("nocta-run: {path} ist eine DLL, kein Programm");
         return ExitCode::from(2);
     }
-    // IMAGE_SUBSYSTEM_WINDOWS_CUI = 3; ohne Terminal ein Konsolenfenster öffnen
-    // SAFETY: isatty hat keine Vorbedingungen.
-    if open && pe.subsystem == 3 && unsafe { libc::isatty(1) } == 0 {
-        use std::os::unix::process::CommandExt;
-        let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "nocta-terminal".into());
-        let me = std::env::current_exe().unwrap_or_else(|_| "nocta-run".into());
-        let err = std::process::Command::new(&term).arg("-e").arg(me).args(&args).exec();
-        eprintln!("nocta-run: Konsolenfenster ({term}) nicht startbar: {err}");
+    // IMAGE_SUBSYSTEM_WINDOWS_CUI = 3
+    if open && pe.subsystem == 3 && in_console(&args) {
         return ExitCode::from(2);
     }
     if force_relocate {
@@ -121,6 +130,21 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Ohne Terminal ein Konsolenfenster öffnen und dieses Programm darin starten. Kommt nur mit
+/// `true` zurück, wenn das Fenster nicht startbar ist, sonst mit `false` (Terminal vorhanden).
+fn in_console(args: &[String]) -> bool {
+    // SAFETY: isatty hat keine Vorbedingungen.
+    if unsafe { libc::isatty(1) } != 0 {
+        return false;
+    }
+    use std::os::unix::process::CommandExt;
+    let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "nocta-terminal".into());
+    let me = std::env::current_exe().unwrap_or_else(|_| "nocta-run".into());
+    let err = nocta_pe::win::host_command(&term).arg("-e").arg(me).args(args).exec();
+    eprintln!("nocta-run: Konsolenfenster ({term}) nicht startbar: {err}");
+    true
 }
 
 /// Eingebautes regsvr32: DLL laden, DllRegisterServer bzw. (mit /u) DllUnregisterServer rufen.

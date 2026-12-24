@@ -84,6 +84,31 @@ unsafe extern "win64" fn SysAllocString(s: *const u16) -> *mut u16 {
 unsafe extern "win64" fn SysAllocStringLen(s: *const u16, len: u32) -> *mut u16 {
     bstr_alloc(s, len as usize)
 }
+thread_local! {
+    /// Fehlerobjekt des Threads (IErrorInfo), mit eigener Referenz
+    static ERROR_INFO: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+unsafe extern "win64" fn SetErrorInfo(_res: u32, info: usize) -> i32 {
+    if info != 0 {
+        let vt = wow::get_ptr(info as *const u8);
+        wow::call_app(wow::get_ptr((vt + wow::ptr_size()) as *const u8), &[info]);
+        // AddRef
+    }
+    let old = ERROR_INFO.with(|c| c.replace(info));
+    if old != 0 {
+        let vt = wow::get_ptr(old as *const u8);
+        wow::call_app(wow::get_ptr((vt + 2 * wow::ptr_size()) as *const u8), &[old]);
+        // Release
+    }
+    0
+}
+/// Gibt das Fehlerobjekt samt Referenz ab; S_FALSE = keins gesetzt
+unsafe extern "win64" fn GetErrorInfo(_res: u32, out: *mut u8) -> i32 {
+    let p = ERROR_INFO.with(|c| c.replace(0));
+    wow::put_ptr(out, p);
+    (p == 0) as i32
+}
+
 unsafe extern "win64" fn SysAllocStringByteLen(s: *const u8, len: u32) -> *mut u16 {
     let p = heap::malloc(len as usize + 6);
     if p.is_null() {
@@ -808,6 +833,8 @@ pub fn exports() -> super::ExportTable {
         SysAllocString,
         SysAllocStringLen,
         SysAllocStringByteLen,
+        SetErrorInfo,
+        GetErrorInfo,
         SysFreeString,
         SysStringLen,
         SysStringByteLen,

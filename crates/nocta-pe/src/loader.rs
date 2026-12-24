@@ -124,7 +124,10 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
     // Relokationen
     let delta = (base as u64).wrapping_sub(pe.image_base);
     if delta != 0 {
-        if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 {
+        // Ohne Tabelle, aber auch ohne RELOCS_STRIPPED: Es gibt nichts anzupassen (reine
+        // Weiterleitungs-DLLs wie python3.dll)
+        const RELOCS_STRIPPED: u16 = 1;
+        if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 && pe.characteristics & RELOCS_STRIPPED != 0 {
             return Err(LoadError::Layout("Image kann nicht an seiner Wunschadresse liegen und hat keine Relokationen".into()));
         }
         for r in pe.relocations()? {

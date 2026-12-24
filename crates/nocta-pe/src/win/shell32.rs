@@ -584,7 +584,7 @@ unsafe fn shell_execute(
             _ => return Err(2),
         }
     };
-    match std::process::Command::new("xdg-open").arg(&target).spawn() {
+    match super::host_command("xdg-open").arg(&target).spawn() {
         Ok(_) => Ok(0),
         Err(_) => Err(1155),
     }
@@ -631,6 +631,23 @@ unsafe extern "win64" fn ShellExecuteW(
         Ok(_) => 33,
         Err(2) => 2,
         Err(3) => 3,
+        Err(_) => 31,
+    }
+}
+
+unsafe extern "win64" fn ShellExecuteA(
+    _hwnd: usize,
+    verb: *const u8,
+    file: *const u8,
+    params: *const u8,
+    dir: *const u8,
+    _show: i32,
+) -> usize {
+    let Some(f) = super::fs::str_a(file) else { return 2 };
+    let s = |p| super::fs::str_a(p);
+    match shell_execute(s(verb), &f, s(params), s(dir), false) {
+        Ok(_) => 33,
+        Err(e @ (2 | 3)) => e as usize,
         Err(_) => 31,
     }
 }
@@ -984,6 +1001,7 @@ pub fn exports() -> super::ExportTable {
         SHFileOperationW,
         ShellExecuteExW,
         ShellExecuteW,
+        ShellExecuteA,
         IsUserAnAdmin,
     ]
 }
