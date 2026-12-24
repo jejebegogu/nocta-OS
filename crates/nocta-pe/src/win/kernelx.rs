@@ -117,7 +117,8 @@ unsafe extern "win64" fn GetFileInformationByHandleEx(h: usize, class: u32, out:
         }
         2 => {
             // Pfad ohne Laufwerksbuchstaben, Länge in Bytes, ohne NUL
-            let win = link.as_ref().map(|p| super::paths::to_windows(p)).unwrap_or_default();
+            let pipe = super::aio::pipe_file_name(h);
+            let win = pipe.or_else(|| link.as_ref().map(|p| super::paths::to_windows(p))).unwrap_or_default();
             let rest = if win.len() >= 2 && win.as_bytes()[1] == b':' { &win[2..] } else { &win[..] };
             let w: Vec<u16> = rest.encode_utf16().collect();
             if !need(4) {

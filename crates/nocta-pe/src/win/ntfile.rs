@@ -343,6 +343,9 @@ unsafe extern "win64" fn NtQueryInformationFile(h: usize, io: *mut u8, out: *mut
     let mode = if sync { 0x20 } else { 0 }; // FILE_SYNCHRONOUS_IO_NONALERT
     let pos = libc::lseek(fd, 0, libc::SEEK_CUR).max(0) as u64;
     let name = || {
+        if let Some(n) = super::aio::pipe_file_name(h) {
+            return n;
+        }
         let w = path_of(fd).map(|p| super::paths::to_windows(&p)).unwrap_or_default();
         w.get(2..).unwrap_or("").to_string()
     };
