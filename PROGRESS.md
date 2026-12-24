@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,6 +19,20 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Alltagstauglichkeit (Lückenliste: /mnt/project-files/nocta/alltag-luecken.md)
+- VM-Lauf 81a6b8f (QEMU, virtio-gpu) grün mit neuen Prüfungen: Bildschirm geht nach Leerlauf aus
+  und bei Eingabe an (`idle=ok`), grim nimmt über wlr-screencopy ein Bild auf (`screencopy=ok`),
+  USB-Stick wird über udisks eingehängt, gelesen und ausgeworfen (`usb=ok`), Flathub eingetragen
+  und erreichbar (3606 Apps, `flatpak=ok`), Xwayland und 32-Bit-Bibliotheken (`x11=ok`,
+  `multiarch=ok`). Der Boot-Test meldet Abbrüche jetzt mit Zeile (ERR-Trap).
+- Alt+Tab (D-047), Medientasten mit Einblendung, Lautstärke bis 150 % mit Raste, Mixer pro App in
+  Einstellungen und Kontrollzentrum (D-048), Breitbild: höchste Bildrate, 16:9-Vollbild mittig mit
+  schwarzen Rändern (D-049), Standardprogramme für Dateien (D-050), WLAN wählen mit Passwort
+  (D-051), Drucken mit CUPS (D-052), Super+E/D/V/. (D-053). Nachweise: headless-Tests im
+  Compositor, Ton mit echtem PipeWire, WLAN mit Ersatz-nmcli, Verlauf mit echtem cliphist; in der
+  VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
+- Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
+
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
   alles in ein Loch in der Mitte (Kern mit Lagunen-Ring), innen zuerst. 470 ms, nur Verschiebung und
