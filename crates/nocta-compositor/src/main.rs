@@ -8,6 +8,7 @@
 
 mod activation;
 mod anim;
+mod app_icon;
 mod chrome;
 mod constraints;
 mod cursor;

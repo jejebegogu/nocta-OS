@@ -1063,6 +1063,8 @@ fn floating_card(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
 /// Breite der Umschalter-Liste und Höhe einer Zeile (logisch).
 pub const SWITCHER_WIDTH: i32 = 480;
 pub const SWITCHER_ROW: i32 = 44;
+/// Kantenlänge des App-Icons je Zeile (logisch).
+pub const SWITCHER_ICON: i32 = 28;
 const SWITCHER_PAD: i32 = 10;
 /// Mehr Zeilen zeigt der Umschalter nicht auf einmal (die Auswahl bleibt immer sichtbar).
 pub const SWITCHER_MAX_ROWS: usize = 9;
@@ -1073,13 +1075,14 @@ pub fn switcher_size(n: usize) -> (i32, i32) {
     (SWITCHER_WIDTH, rows * SWITCHER_ROW + 2 * SWITCHER_PAD)
 }
 
-/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster: links eine Monogramm-Kachel
-/// der App (Farbe fest aus dem App-Namen, wie das Ersatz-Icon im Dock), daneben Titel und App.
+/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster: links das App-Icon (`icons`,
+/// je Eintrag in Gerätepixeln `SWITCHER_ICON`·scale), ohne Icon eine Monogramm-Kachel (Farbe fest
+/// aus dem App-Namen, wie das Ersatz-Icon im Dock), daneben Titel und App.
 /// Die Auswahl ist zartes Akzentglas mit Akzent-Haarlinie und einer kurzen Leuchtmarke links,
 /// keine volle Akzentfläche: Der Text bleibt in seiner Farbe und lesbar.
 /// Minimierte Fenster stehen gedämpft mit „minimiert“ da.
 /// `entries`: (Titel, App, minimiert); `sel`: Index der Auswahl.
-pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> Frame {
+pub fn switcher(entries: &[(String, String, bool)], icons: &[Option<Pixmap>], sel: usize, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
@@ -1112,40 +1115,18 @@ pub fn switcher(entries: &[(String, String, bool)], sel: usize, scale: i32) -> F
                 pm.fill_path(&p, &paint(t.color("accent")), FillRule::Winding, tf, None);
             }
         }
-        // Monogramm-Kachel
-        let name = if app.is_empty() { title.as_str() } else { app.as_str() };
-        let hues = ["glow-lagoon", "glow-coral", "glow-sun", "info"];
-        let hash = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-        let base = t.color(hues[(hash as usize) % hues.len()]);
-        let (ix, is) = (x0 + 12.0, 28.0);
+        let (ix, is) = (x0 + 12.0, SWITCHER_ICON as f32);
         let iy = y + (SWITCHER_ROW as f32 - is) / 2.0;
         let dim = if *minimized { 0.45 } else { 1.0 };
-        if let Some(p) = rounded_rect(ix, iy, is, is, [is * 0.26; 4]) {
-            pm.fill_path(
-                &p,
-                &vgradient(iy, iy + is, with_alpha(lighten(base, 0.18), dim), with_alpha(darken(base, 0.18), dim)),
-                FillRule::Winding,
-                tf,
-                None,
-            );
-            pm.stroke_path(&p, &paint(with_alpha(t.color("edge-light-soft"), dim)), &hair, tf, None);
-        }
-        // Monogramm aus dem eigentlichen App-Namen: „org.codeberg.dnkl.foot“ → f, „nocta-files“ → f
-        let short = name.rsplit('.').next().unwrap_or(name);
-        let short = short.strip_prefix("nocta-").unwrap_or(short);
-        let initial: String = short.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
         let ox = pad as f32 * kf;
         let oy = pad as f32 * kf;
-        draw_text(
-            &mut pm,
-            &initial,
-            14.0 * kf,
-            ox + ix * kf,
-            ox + (ix + is) * kf,
-            oy + (iy + is / 2.0) * kf,
-            with_alpha(t.color("text-primary"), dim),
-            true,
-        );
+        if let Some(Some(icon)) = icons.get(i) {
+            let p = tiny_skia::PixmapPaint { opacity: dim, quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+            let s = is * kf / icon.width().max(1) as f32;
+            pm.draw_pixmap(0, 0, icon.as_ref(), &p, Transform::from_row(s, 0.0, 0.0, s, ox + ix * kf, oy + iy * kf), None);
+        } else {
+            monogram(&mut pm, title, app, ix, iy, is, dim, ox, oy, kf, tf);
+        }
         let (c1, c2) = if *minimized {
             (t.color("text-tertiary"), t.color("text-tertiary"))
         } else {
@@ -1234,6 +1215,41 @@ pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -
         }
     }
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Monogramm-Kachel für Apps ohne Icon im Alt+Tab-Umschalter (logische Koordinaten).
+#[allow(clippy::too_many_arguments)]
+fn monogram(pm: &mut Pixmap, title: &str, app: &str, ix: f32, iy: f32, is: f32, dim: f32, ox: f32, oy: f32, kf: f32, tf: Transform) {
+    let t = tokens();
+    let hair = Stroke { width: 1.0, ..Stroke::default() };
+    let name = if app.is_empty() { title } else { app };
+    let hues = ["glow-lagoon", "glow-coral", "glow-sun", "info"];
+    let hash = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let base = t.color(hues[(hash as usize) % hues.len()]);
+    if let Some(p) = rounded_rect(ix, iy, is, is, [is * 0.26; 4]) {
+        pm.fill_path(
+            &p,
+            &vgradient(iy, iy + is, with_alpha(lighten(base, 0.18), dim), with_alpha(darken(base, 0.18), dim)),
+            FillRule::Winding,
+            tf,
+            None,
+        );
+        pm.stroke_path(&p, &paint(with_alpha(t.color("edge-light-soft"), dim)), &hair, tf, None);
+    }
+    // Monogramm aus dem eigentlichen App-Namen: „org.codeberg.dnkl.foot“ → f, „nocta-files“ → f
+    let short = name.rsplit('.').next().unwrap_or(name);
+    let short = short.strip_prefix("nocta-").unwrap_or(short);
+    let initial: String = short.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    draw_text(
+        pm,
+        &initial,
+        14.0 * kf,
+        ox + ix * kf,
+        ox + (ix + is) * kf,
+        oy + (iy + is / 2.0) * kf,
+        with_alpha(t.color("text-primary"), dim),
+        true,
+    );
 }
 
 // ---- Einrasten -------------------------------------------------------------------------------

@@ -380,6 +380,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ### Alt+Tab-Umschalter überarbeitet (Design-Durchgang)
 - Auswahl nicht mehr als volle Akzentfläche, sondern zartes Akzentglas mit Haarlinie, Glanz und kurzer Leuchtmarke links; Text bleibt in seiner Farbe.
-- Jede Zeile hat eine Monogramm-Kachel der App (Farbe fest aus dem App-Namen wie das Ersatz-Icon im Dock, Präfixe wie „nocta-“ und Reverse-DNS entfernt). Echte App-Icons bräuchten einen SVG-Lader im Compositor und fehlen noch.
+- Jede Zeile zeigt das echte App-Icon (neues Modul app_icon.rs: `app_id` → Desktop-Eintrag → Icon aus Nocta/hicolor/Pixmaps, PNG oder SVG über resvg, je App zwischengespeichert) und darunter den Anzeigenamen aus dem Desktop-Eintrag („Dateien“ statt „nocta-files“). Ohne Icon eine Monogramm-Kachel in fester Farbe aus dem App-Namen.
 - Titel gleich App-Name: nur eine Zeile statt doppelt „foot / foot“.
 - Headless-Test prüft jetzt die Leuchtmarke statt der vollen Akzentzeile.

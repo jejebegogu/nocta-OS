@@ -141,7 +141,14 @@ where
     let key = format!("{}|{entries:?}", sw.sel);
     let mut cache = sw.cache.borrow_mut();
     if cache.0 != key || cache.1 != k {
-        let f = crate::chrome::switcher(&entries, sw.sel, k);
+        let px = (crate::chrome::SWITCHER_ICON * k) as u32;
+        let icons: Vec<_> = entries.iter().map(|(_, app, _)| crate::app_icon::for_app_id(app, px)).collect();
+        // Unter dem Titel der Anzeigename aus dem Desktop-Eintrag („Dateien“ statt „nocta-files“)
+        let shown: Vec<Entry> = entries
+            .iter()
+            .map(|(title, app, m)| (title.clone(), crate::app_icon::name_for_app_id(app).unwrap_or_else(|| app.clone()), *m))
+            .collect();
+        let f = crate::chrome::switcher(&shown, &icons, sw.sel, k);
         cache.2 = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
         cache.0 = key;
         cache.1 = k;

@@ -1539,6 +1539,7 @@ dependencies = [
  "fontdue",
  "nocta-design",
  "png",
+ "resvg",
  "serde",
  "serde_json",
  "smithay",
