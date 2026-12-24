@@ -1,4 +1,4 @@
-//! Einstellungen des Startmenüs (nocta-boot, D-099). Sie stehen in EFI-Variablen, weil das Menü
+//! Einstellungen des Startmenüs (nocta-boot, D-110). Sie stehen in EFI-Variablen, weil das Menü
 //! läuft, bevor irgendeine Nocta-Partition lesbar ist, und weil sie so auch gelten, wenn die ESP
 //! Windows gehört. Lesen geht ohne Rechte, Schreiben braucht root.
 use crate::{path, test_mode};

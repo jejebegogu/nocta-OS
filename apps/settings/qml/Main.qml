@@ -684,7 +684,7 @@ Window {
                     }
                 }
 
-                // Boot-Manager (D-099): Standard-System, Countdown, einmaliger Start (Boot.qml)
+                // Boot-Manager (D-110): Standard-System, Countdown, einmaliger Start (Boot.qml)
                 Boot {
                     objectName: "Boot-Manager" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Boot-Manager"

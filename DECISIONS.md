@@ -1157,6 +1157,10 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+Nachtrag: `gnome-keyring-daemon --unlock` mit leerer Eingabe legt keinen Schlüsselbund an (im
+VM-Lauf fehlte `keyringauto=ok`, lokal nachgestellt). keyring-setup schreibt deshalb selbst einen
+leeren Schlüsselbund im Klartextformat (Rechte 600), wie GNOME es bei leerem Passwort tut; er
+öffnet sich in jeder Sitzung ohne Nachfrage.
 
 ## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
 **Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
@@ -1188,7 +1192,7 @@ stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren)
 Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
 kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
-## D-099 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
+## D-110 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
 **Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
 Auftraggeber wünscht ein schönes, einstellbares Menü: Standard-System nach Ablauf, Länge des
 Countdowns, wahlweise gar kein Timer.
@@ -1208,3 +1212,16 @@ Nocta aus. systemd-boot, loader.conf und der alte UEFI-Eintrag bleiben unveränd
   Eine im BIOS geänderte Reihenfolge bleibt.
 **Folgen:** Braucht wie bisher ausgeschaltetes Secure Boot (nichts ist signiert). ISO und Live-Stick
 behalten das Menü von systemd-boot.
+
+## D-099 — Nur das oberste Fenster an einer Stelle zählt; Neu-Setzen der Lage ändert den Stapel nicht
+
+**Kontext:** Ein Klick auf eine Stelle, hinter der die Titelleiste eines verdeckten Fensters lag,
+holte dieses Fenster nach vorn (Titelleisten wurden von oben nach unten geprüft, ohne den Inhalt
+der Fenster davor). Außerdem legt smithays `map_element` ein Fenster immer ganz nach oben, auch mit
+`activate = false`; jede neue Größe oder Lage (X11-ConfigureNotify von Electron-Apps wie Claude,
+Maximieren, Vollbild, Einrasten, Bildschirmwechsel) schob es so über alle anderen.
+**Entscheidung:** `Nocta::window_at` liefert das oberste Fenster unter dem Zeiger, Inhalt und
+Nocta-Titelleiste zusammen gerechnet. Klick, Zeigerfokus, Zeigerform, Greifränder,
+Titelleistenknöpfe und Super+Ziehen gehen nur noch über diese Funktion. Lageänderungen bereits
+abgebildeter Fenster laufen über `Nocta::relocate`, das die Stapelreihenfolge erhält; nur Öffnen,
+Wiederherstellen und Fokussieren holen ein Fenster nach vorn.

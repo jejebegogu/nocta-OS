@@ -366,19 +366,9 @@ impl Nocta {
         self.maybe_activate_constraint();
     }
 
-    /// Fenster, dessen Titelleiste unter dem Punkt liegt (oberstes zuerst).
+    /// Fenster, dessen Titelleiste unter dem Punkt liegt, nur wenn kein anderes Fenster davor liegt.
     fn titlebar_under(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {
-        self.space
-            .elements()
-            .rev()
-            .filter(|w| WindowData::get(w).placed.get() && decorations::has_frame(w))
-            .find(|w| {
-                let Some(loc) = self.space.element_location(w) else {
-                    return false;
-                };
-                decorations::titlebar_rect(loc, w.geometry().size).to_f64().contains(pos)
-            })
-            .cloned()
+        self.window_at(pos).filter(|(_, content)| !content).map(|(w, _)| w)
     }
 
     /// Knopf (und Fenster) unter dem Punkt.
@@ -421,8 +411,7 @@ impl Nocta {
     /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
     fn resize_edge_under(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, u32)> {
         // Über einem Fenster greift nur sein abgerundetes Eckstück (resize_edges_at)
-        let top = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos));
-        if let Some(w) = top {
+        if let Some((w, _)) = self.window_at(pos) {
             if !WindowData::get(&w).placed.get() || decorations::is_fullscreen(&w) || decorations::is_maximized(&w) {
                 return None;
             }
@@ -482,7 +471,7 @@ impl Nocta {
             // Super + Ziehen verschiebt jedes Fenster, auch eines ohne (sichtbare) Titelleiste
             let logo = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().logo);
             if button == BTN_LEFT && logo {
-                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+                if let Some((window, _)) = self.window_at(pos) {
                     if !decorations::is_fullscreen(&window) {
                         self.focus_window(&window, serial);
                         let start = GrabStartData { focus: None, button, location: pos };
@@ -494,7 +483,7 @@ impl Nocta {
             // Super + rechte Maustaste: Größe ändern an der nächstgelegenen Ecke (wie Super + Ziehen)
             const BTN_RIGHT: u32 = 0x111;
             if button == BTN_RIGHT && logo {
-                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos)) {
+                if let Some((window, _)) = self.window_at(pos) {
                     if !decorations::is_fullscreen(&window) && !decorations::is_maximized(&window) {
                         if let Some(loc) = self.space.element_location(&window) {
                             use crate::grabs::edge;
@@ -565,7 +554,7 @@ impl Nocta {
                 }
                 return;
             }
-            if let Some((window, _)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
+            if let Some((window, _)) = self.window_at(pos) {
                 self.focus_window(&window, serial);
             } else {
                 // Freier Schreibtisch: Fokus weg, außer ein Widget (Notizzettel) will ihn

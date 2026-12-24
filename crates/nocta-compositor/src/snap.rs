@@ -336,7 +336,7 @@ impl Nocta {
             s.size = Some((r.size.w, r.size.h - tb).into());
         });
         toplevel.send_pending_configure();
-        self.space.map_element(window.clone(), (r.loc.x, r.loc.y + tb), true);
+        self.relocate(&window, (r.loc.x, r.loc.y + tb));
         if let (Some(from), Some(l)) = (from, self.space.element_location(window)) {
             let to = decorations::visual_rect(window, l);
             data.anim.start(crate::anim::Kind::Resize { from, to });
@@ -364,7 +364,7 @@ impl Nocta {
             }
             _ => restore.loc,
         };
-        self.space.map_element(window.clone(), loc, true);
+        self.relocate(&window, loc);
         if let (Some(from), Some(l)) = (from, self.space.element_location(window)) {
             data.anim.start(crate::anim::Kind::Resize { from, to: decorations::visual_rect(window, l) });
         }
