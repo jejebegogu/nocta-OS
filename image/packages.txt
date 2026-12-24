@@ -134,3 +134,6 @@ ipp-usb
 avahi-daemon
 system-config-printer
 printer-driver-gutenprint
+# Zwischenablage-Verlauf und Emoji (D-053)
+cliphist
+fonts-symbola

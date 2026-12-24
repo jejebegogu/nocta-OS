@@ -1,10 +1,12 @@
 //! nocta-launcher: App-Starter (wlr-layer-shell Overlay, Namensraum `nocta-launcher`,
 //! exklusive Tastatur). Öffnen/Schließen mit Super+Leertaste (Compositor).
+//! `--zwischenablage`: Verlauf (Super+V), `--emoji`: Emoji-Auswahl (Super+.), siehe picker.rs.
 
 use nocta_design::motion::Anim;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::icons;
 use nocta_shell::launcher::{self, ICON, ROWS, WIDTH};
+use nocta_shell::picker;
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
@@ -42,6 +44,8 @@ struct Launcher {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
+    /// Apps, Zwischenablage-Verlauf (Super+V) oder Emoji (Super+.)
+    mode: picker::Mode,
     icons: HashMap<String, Pixmap>,
     query: String,
     selected: usize,
@@ -57,7 +61,10 @@ struct Launcher {
 
 impl Launcher {
     fn hits(&self) -> Vec<usize> {
-        let found = launcher::search(&self.apps, &self.query);
+        let found = match self.mode {
+            picker::Mode::Apps => launcher::search(&self.apps, &self.query),
+            _ => picker::search_ordered(&self.apps, &self.query),
+        };
         found.iter().map(|a| self.apps.iter().position(|b| b.id == a.id).unwrap()).collect()
     }
 
@@ -70,14 +77,19 @@ impl Launcher {
         self.first = launcher::scroll(self.selected, self.first);
         for &i in idx.iter().skip(self.first).take(ROWS) {
             let a = &self.apps[i];
-            self.icons.entry(a.id.clone()).or_insert_with(|| icons::for_app(&a.icon, &a.name, ICON));
+            let mode = self.mode;
+            self.icons.entry(a.id.clone()).or_insert_with(|| match mode {
+                picker::Mode::Apps => icons::for_app(&a.icon, &a.name, ICON),
+                picker::Mode::Clipboard => icons::fallback("Z", ICON),
+                picker::Mode::Emoji => picker::emoji_icon(&a.id, ICON),
+            });
         }
         let fallback = icons::fallback("?", ICON);
         let hits: Vec<(&App, &Pixmap)> =
             idx.iter().map(|&i| (&self.apps[i], self.icons.get(&self.apps[i].id).unwrap_or(&fallback))).collect();
         let m = &nocta_design::tokens().motion;
         self.sel_anim.retarget(self.selected as f32, m.normal, m.ease_out);
-        let px = launcher::render(&self.query, &hits, self.selected, self.sel_anim.value(), self.first, true);
+        let px = launcher::render_with(self.mode.placeholder(), &self.query, &hits, self.selected, self.sel_anim.value(), self.first, true);
         let (w, h) = (WIDTH, launcher::height());
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
@@ -94,8 +106,12 @@ impl Launcher {
 
     fn launch(&mut self, row: usize) {
         if let Some(&i) = self.hits().get(row) {
-            if let Err(e) = desktop::launch(&self.apps[i]) {
-                eprintln!("nocta-launcher: {} konnte nicht gestartet werden: {e}", self.apps[i].name);
+            let r = match self.mode {
+                picker::Mode::Apps => desktop::launch(&self.apps[i]),
+                m => picker::choose(m, &self.apps[i]),
+            };
+            if let Err(e) = r {
+                eprintln!("nocta-launcher: {} fehlgeschlagen: {e}", self.apps[i].name);
             }
             self.exit = true;
         }
@@ -110,6 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
     let surface = compositor.create_surface(&qh);
+    let mode = picker::Mode::from_args(&std::env::args().skip(1).collect::<Vec<_>>());
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("nocta-launcher"), None);
     // Oben mittig im oberen Drittel (wie eine Suchleiste), nicht exakt zentriert
     layer.set_anchor(Anchor::TOP);
@@ -128,9 +145,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layer,
         keyboard: None,
         pointer: None,
-        apps: desktop::load_all(),
+        apps: picker::load(mode),
+        mode,
         icons: HashMap::new(),
-        query: std::env::args().nth(1).unwrap_or_default(),
+        query: std::env::args().skip(1).find(|a| !a.starts_with("--")).unwrap_or_default(),
         selected: 0,
         sel_anim: Anim::still(0.0),
         frame_pending: false,

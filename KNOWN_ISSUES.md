@@ -589,3 +589,10 @@ WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
 Nur geprüft, dass der Druckdienst in der VM läuft und die Verwaltung startet; mit einem echten
 Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Nocta aus. Scannen
 (sane-airscan) fehlt noch.
+
+## KI-SHELL-005 · Zwischenablage-Verlauf und Emoji: erster Umfang (2026-12-24)
+Headless mit echtem cliphist/wl-clipboard geprüft (drei Texte kopiert, zweiten gewählt, liegt
+danach in der Zwischenablage; Emoji „he“ → 😍 kopiert). Einfügen passiert nicht automatisch
+(Strg+V nötig). Emoji sind einfarbig (Symbola), neuere Emoji (z. B. 🥰, 🥲) fehlen mangels
+Schrift. Bilder im Verlauf stehen nur als „Bild oder Datei“ da, ohne Vorschau. Der Verlauf
+liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
