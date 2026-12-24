@@ -137,6 +137,34 @@ glow-2 = { x = 0.88, y = 0.46, radius = 0.40, alpha = 0.88, color = "#C4644D" }
 glow-3 = { x = 0.42, y = 0.98, radius = 0.38, alpha = 0.85, color = "#B8963A" }
 glow-4 = { x = 0.60, y = 0.30, radius = 0.13, alpha = 0.75, color = "#2A9D8F" }
 
+# Weitere mitgelieferte Hintergründe (Einstellungen → Hintergrund), alle gerechnet, keine Fotos.
+# colors: Reihenfolge je Motiv in crates/nocta-design/src/wallpaper.rs beschrieben
+[wallpapers.nordlicht]
+name = "Nordlicht"
+order = 1
+kind = "aurora"
+colors = ["#04090F", "#0D2A38", "#38E0B0", "#6B6BE8", "#02060A"]
+[wallpapers.seide]
+name = "Seide"
+order = 2
+kind = "silk"
+colors = ["#0A1218", "#17525A", "#5FD3C4", "#E8A18E"]
+[wallpapers.duenen]
+name = "Dünen"
+order = 3
+kind = "dunes"
+colors = ["#1B2440", "#E58F72", "#F6CF95", "#B5604C", "#2A1626"]
+[wallpapers.bergnebel]
+name = "Bergnebel"
+order = 4
+kind = "ridges"
+colors = ["#22405A", "#E9C3A6", "#FFF0D8", "#7FA3AE", "#081419"]
+[wallpapers.tiefsee]
+name = "Tiefsee"
+order = 5
+kind = "deep"
+colors = ["#3FB6C4", "#0D4F6B", "#020C16", "#B8F5EE"]
+
 [dock]
 icon-size   = 48
 padding     = 8

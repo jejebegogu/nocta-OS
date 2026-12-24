@@ -83,6 +83,7 @@ enum Act {
     Add(Kind),
     Remove(u32),
     Settings,
+    Wallpaper,
 }
 
 struct Menu {
@@ -428,6 +429,7 @@ impl App {
         let mut rows: Vec<(Row, Option<Act>)> = Kind::ALL.into_iter().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
         rows.push((Row::Separator, None));
         rows.push((Row::item("Widgets einstellen …"), Some(Act::Settings)));
+        rows.push((Row::item("Hintergrund ändern …"), Some(Act::Wallpaper)));
         self.open_menu(output, at, "Widget hinzufügen".into(), rows);
     }
 
@@ -496,6 +498,7 @@ impl App {
         let Some(m) = self.menu.take() else { return };
         match a {
             Act::Settings => nocta_shell::live::settings("Widgets"),
+            Act::Wallpaper => nocta_shell::live::settings("Hintergrund"),
             Act::Remove(id) => {
                 self.layout.remove(id);
                 self.save();

@@ -2,6 +2,7 @@
 //! nur noch diese Flächen; entsperrt wird ausschließlich nach erfolgreicher PAM-Prüfung
 //! (Dienst `nocta-lock`). Stürzt der Client ab, bleibt die Sitzung laut Protokoll gesperrt.
 
+use nocta_design::wallpaper::Choice;
 use nocta_shell::bar;
 use nocta_shell::lock::{self, Mode, Status};
 use nocta_shell::pam;
@@ -32,6 +33,8 @@ use tiny_skia::Pixmap;
 
 struct Surface {
     lock: SessionLockSurface,
+    /// Hintergrund dieses Bildschirms (Einstellungen → Hintergrund)
+    wallpaper: Choice,
     size: (u32, u32),
     bg: Option<Pixmap>,
 }
@@ -73,7 +76,7 @@ impl Locker {
             if w == 0 || h == 0 {
                 continue;
             }
-            let bg = s.bg.get_or_insert_with(|| lock::background(w as i32, h as i32));
+            let bg = s.bg.get_or_insert_with(|| lock::background(w as i32, h as i32, &s.wallpaper));
             let px = lock::render(bg, &self.user, &time, &date, typed, &self.status, true, Mode::Unlock, self.power_hover);
             let (w, h) = (w as i32, h as i32);
             let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { continue };
@@ -190,10 +193,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl SessionLockHandler for Locker {
     fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, session: SessionLock) {
         nocta_shell::sounds::play("lock");
+        let setting = nocta_design::wallpaper::Setting::load();
         for output in self.output_state.outputs() {
+            let name = self.output_state.info(&output).and_then(|i| i.name).unwrap_or_default();
+            let wallpaper = setting.for_output(&name).clone();
             let surface = self.compositor.create_surface(qh);
             let lock = session.create_lock_surface(surface, &output, qh);
-            self.surfaces.push(Surface { lock, size: (0, 0), bg: None });
+            self.surfaces.push(Surface { lock, wallpaper, size: (0, 0), bg: None });
         }
     }
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {

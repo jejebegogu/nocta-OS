@@ -253,3 +253,20 @@ bool Fs::open(const QString &path) const {
         return QProcess::startDetached("nocta-run", {"--open", path});
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
+
+void Fs::setWallpaper(const QString &path) {
+    const QString env = qEnvironmentVariable("NOCTA_CTL");
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p] {
+        const QJsonObject r = QJsonDocument::fromJson(p->readAllStandardOutput()).object();
+        const QString error = r.value("error").toString("Hintergrund konnte nicht gesetzt werden");
+        emit notice(r.value("ok").toBool() ? QStringLiteral("Hintergrund gesetzt") : error);
+        p->deleteLater();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        emit notice("nocta-ctl nicht gefunden");
+        p->deleteLater();
+    });
+    p->start(env.isEmpty() ? QStringLiteral("nocta-ctl") : env, {"wallpaper", "use", "all", path});
+}

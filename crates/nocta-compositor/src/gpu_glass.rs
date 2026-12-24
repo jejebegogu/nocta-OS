@@ -114,6 +114,10 @@ void main() {
     vec3 col = texture2D(tex, uv).rgb;
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = vec3(l) + (col - vec3(l)) * glass.w;
+    // Helles dahinter dämpfen, damit die helle Schrift lesbar bleibt (Werte wie glass::calm)
+    if (l > 0.48) {
+        col *= (0.48 + 0.05 * (1.0 - exp((0.48 - l) / 0.05))) / l;
+    }
     float facing = dot(e.yz, vec2(-0.70710678, -0.70710678));
     float shade = glass.z * pow(t, 1.5) * (facing > 0.0 ? facing : facing * 0.6);
     col = clamp(col + shade / 255.0, 0.0, 1.0);
@@ -514,6 +518,50 @@ mod tests {
         }
     }
 
+    /// Skalierung über 100 %: Das Element zeigt die ganze Textur, nicht nur ihre obere linke Ecke
+    #[test]
+    fn texture_element_uses_whole_texture_when_scaled() {
+        use smithay::backend::renderer::element::{Element, Id};
+        let Some(mut r) = renderer() else {
+            eprintln!("ÜBERSPRUNGEN: kein Software-EGL-Gerät");
+            return;
+        };
+        let tex = (scene(&mut r, &[255; 150 * 90 * 4], (150, 90)), Id::new());
+        let e = crate::decorations::texture_element(&r, &tex, (10, 20).into(), (100, 60).into(), 1.5);
+        assert_eq!(e.src(), Rectangle::from_size((150.0, 90.0).into()));
+        assert_eq!(e.geometry(1.5.into()), Rectangle::new((15, 30).into(), (150, 90).into()));
+    }
+
+    /// Auf der GPU gestreckter Schatten = auf der CPU gestreckter, auch bei doppeltem Raster
+    /// (Skalierung über 100 %)
+    #[test]
+    fn composed_shadow_matches_cpu() {
+        use crate::render::SceneCapture;
+        let Some(mut r) = renderer() else {
+            eprintln!("ÜBERSPRUNGEN: kein Software-EGL-Gerät");
+            return;
+        };
+        for scale in [1, 2] {
+            for active in [true, false] {
+                let key = crate::chrome::FrameKey { width: 700, height: 532, active, maximized: false, scale };
+                let st = crate::chrome::frame_stretch(&key).unwrap();
+                let mut tex = r.compose(&st).expect("Schatten");
+                let gpu = gles_read(&mut r, &mut tex, st.size, true).unwrap();
+                let cpu = st.expand();
+                let (at, worst) = gpu.iter().zip(&cpu).map(|(a, b)| a.abs_diff(*b)).enumerate().max_by_key(|(_, d)| *d).unwrap();
+                let px = at as i32 / 4;
+                assert!(
+                    worst <= 2,
+                    "Skalierung {scale}: Abweichung {worst} bei {},{} von {:?}, Schnitt {:?}",
+                    px % st.size.0,
+                    px / st.size.0,
+                    st.size,
+                    st.cut
+                );
+            }
+        }
+    }
+
     /// Lage und Farbe bleiben erhalten: oben rot, unten blau, links grün in der Szene muss in der
     /// Scheibe genauso liegen (kein Spiegeln über Offscreen-Texturen hinweg)
     #[test]
@@ -527,7 +575,7 @@ mod tests {
             .flat_map(|i| {
                 let (x, y) = (i % w, i / w);
                 if x < 32 {
-                    [0u8, 255, 0, 255]
+                    [0u8, 160, 0, 255] // dunkel genug, dass `glass::calm` nichts dämpft
                 } else if y < 64 {
                     [0u8, 0, 255, 255]
                 } else {
@@ -547,7 +595,7 @@ mod tests {
         let left = at(2, 60);
         assert!(top[2] > 200 && top[0] < 40, "oben rot erwartet: {top:?}");
         assert!(bottom[0] > 200 && bottom[2] < 40, "unten blau erwartet: {bottom:?}");
-        assert!(left[1] > 200, "links grün erwartet: {left:?}");
+        assert!(left[1] > 130 && left[0].max(left[2]) < 40, "links grün erwartet: {left:?}");
     }
 
     /// Ergebnis ähnelt dem CPU-Weg (glass::frost + glass::refract) auf einer weichen Szene
