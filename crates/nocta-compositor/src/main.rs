@@ -15,6 +15,7 @@ mod cursor;
 mod decorations;
 mod display;
 mod drm;
+mod freeze;
 mod glass;
 mod gpu_glass;
 mod grabs;

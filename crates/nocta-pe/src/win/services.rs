@@ -486,8 +486,14 @@ fn start(h: usize, args: Vec<String>) -> Result<(), u32> {
     if c.start == SERVICE_DISABLED {
         return Err(ERROR_SERVICE_DISABLED);
     }
-    if ask(&name, 0).is_some() {
-        return Err(ERROR_SERVICE_ALREADY_RUNNING);
+    // Meldet der Dienst „beendet“, sein Prozess räumt aber noch auf, darf er wie unter Windows neu
+    // starten: kurz warten, bis der alte Prozess weg ist
+    let gone = Instant::now() + START_TIMEOUT;
+    while let Some((e, s)) = ask(&name, 0) {
+        if e != 0 || s[1] != SERVICE_STOPPED || Instant::now() > gone {
+            return Err(ERROR_SERVICE_ALREADY_RUNNING);
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
     let env = serde_json::json!([name, args]).to_string();
     let mut pi = [0usize; 3];

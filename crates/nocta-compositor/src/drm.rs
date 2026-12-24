@@ -53,7 +53,7 @@ pub struct Surface {
 
 pub struct DrmBackend {
     pub session: LibSeatSession,
-    renderer: GlesRenderer,
+    pub renderer: GlesRenderer,
     drm: DrmDevice,
     pub surfaces: Vec<Surface>,
     pub node: DrmNode,
@@ -526,7 +526,6 @@ pub fn capture(state: &mut Nocta) -> Result<(u32, u32, Vec<u8>), String> {
 /// Bildinhalt eines Bildschirms (ohne: des ersten) in Gerätepixeln als B, G, R, A (wie
 /// ARGB8888/XRGB8888 im Speicher). Für Screenshots und Bildschirmfreigabe (screencopy.rs).
 pub fn capture_output(state: &mut Nocta, output: Option<&Output>) -> Result<(u32, u32, Vec<u8>), String> {
-    use crate::render::SceneCapture;
     let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
         return Err("kein DRM-Backend".into());
     };
@@ -536,11 +535,9 @@ pub fn capture_output(state: &mut Nocta, output: Option<&Output>) -> Result<(u32
             Some(o) => o.clone(),
             None => b.surfaces.first().map(|s| s.output.clone()).ok_or("kein Bildschirm")?,
         };
-        let mode = output.current_mode().ok_or("kein Modus")?;
-        let (w, h) = (mode.size.w, mode.size.h);
-        let elements = render::output_elements(&mut b.renderer, state, &output);
-        let bgra =
-            b.renderer.capture_scene(&elements, (w, h), output.current_scale().fractional_scale()).ok_or("Auslesen fehlgeschlagen")?;
+        // Gedrehter Bildschirm: aufrecht zeichnen, dann in die Ausrichtung des Modus drehen
+        let (size, px) = crate::freeze::capture_upright(&mut b.renderer, state, &output).ok_or("Auslesen fehlgeschlagen")?;
+        let (w, h, bgra) = crate::freeze::to_mode_orientation(px, size, output.current_transform());
         Ok((w as u32, h as u32, bgra))
     })();
     state.backend = Backend::Drm(b);

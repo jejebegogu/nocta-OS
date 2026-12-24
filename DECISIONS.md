@@ -1204,3 +1204,19 @@ Nocta-Titelleiste zusammen gerechnet. Klick, Zeigerfokus, Zeigerform, Greifränd
 Titelleistenknöpfe und Super+Ziehen gehen nur noch über diese Funktion. Lageänderungen bereits
 abgebildeter Fenster laufen über `Nocta::relocate`, das die Stapelreihenfolge erhält; nur Öffnen,
 Wiederherstellen und Fokussieren holen ein Fenster nach vorn.
+
+## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und
+genau das zeigen, was beim Drücken des Kürzels zu sehen war. Bisher lief alles weiter, und grim nahm
+erst nach der Auswahl auf.
+**Entscheidung:** Der Compositor nimmt beim Tastendruck alle Bildschirme auf, bevor er
+`nocta-screenshot` startet (`freeze.rs`), zeigt diese Aufnahme 1:1 und legt nur die Auswahl von slurp
+und den Zeiger darüber. wlr-screencopy liefert so lange dieselben Pixel. Beim Bereich läuft der
+Bildschirm nach der Auswahl weiter, beim ganzen Bildschirm nach 0,3 s; die Aufnahme bleibt, bis das
+Skript fertig ist. Klicks und Kürzel erreichen in der Zeit nur die Auswahl (außer Medientasten,
+Sperren, VT-Wechsel, Abmelden). Der helle Schleier von slurp entfällt, der Rahmen ist im Akzent.
+**Alternativen:** wayfreeze/hyprpicker als eigenes Programm (verworfen: startet erst nach dem
+Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: Ton, Anrufe und
+Downloads würden stocken).
+**Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
+zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
