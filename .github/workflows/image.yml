@@ -13,7 +13,8 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: image-${{ github.ref }}
+  # Handgestartete Läufe (z. B. steam=true) in eigener Gruppe: Pushes verdrängen sie sonst, solange sie warten
+  group: image-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false  # laufende VM-Tests zu Ende bringen; GitHub hält nur den neuesten wartenden Lauf
 jobs:
   image:
