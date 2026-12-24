@@ -215,11 +215,11 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Klang (D-062)
-Rund und tief wie eine Marimba mit weichem Schlägel, nie Glocke oder Piepen: weiche Anschläge,
-Schwerpunkt unter 400 Hz, praktisch nichts über 2 kHz, alles in D-Dur-Pentatonik. Gegenteile sind
-Spiegelbilder (maximieren steigt, verkleinern fällt). Häufige Klänge (Fenster, Lautstärke) sind leiser
-als Meldungen. Meldungen klingen dunkel und
-gleichmäßig: weicher Einsatz statt Anschlag, keine hellen Obertöne, keine Lautstärkespitzen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
+Rund, tief und flach: Jeder Klang ist ein einziger weicher Lautstärkebogen. Melodien gleiten von Ton zu
+Ton, statt jede Note neu anzuschlagen. Höhen sind hart abgeschnitten (tief: über 300 Hz ist nichts).
+Alles in D-Dur-Pentatonik. Gegenteile sind Spiegelbilder (maximieren steigt, verkleinern fällt).
+Häufige Klänge (Fenster, Lautstärke) sind leiser als Meldungen. Neue Klänge nur über
+`design/sounds/generate.py`, nie als fremde Aufnahme.
 
 ## Barrierefreiheit
 Kontraste wie oben, Tastatur vollständig bedienbar, Screenreader über AT-SPI (Qt),

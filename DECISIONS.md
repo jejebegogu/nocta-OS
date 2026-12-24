@@ -768,9 +768,9 @@ gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Ein
 hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
 höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
 Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
-**Nachtrag 2026-12-24:** Auf guten Kopfhörern klangen Mitteilungen noch zu hell (Oktave um 500 Hz, harter
-Einsatz). Obertöne fallen jetzt in allen Klängen ab 380 Hz („hoch“: 640) steil ab, Meldungen setzen
-weicher ein und halten ihre Lautstärke; `generate.py` prüft beides.
+**Nachtrag 2026-12-24:** Die Klänge hatten für den Auftraggeber noch Höhen und Spitzen (Herunterfahren
+drei Anschläge). Jetzt ist jeder Klang ein einziger Lautstärkebogen, Melodien gleiten ohne neuen Anschlag,
+und oberhalb von 300 Hz („hoch“ 600, „tiefer“ 260) ist alles herausgeschnitten. `generate.py` prüft beides.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.
