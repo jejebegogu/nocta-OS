@@ -28,6 +28,20 @@ jobs:
         env:
           NOCTA_PE_TEST_ARCH: i686
         run: cargo test -p nocta-pe --test exe --locked
+      # Echte App-Symbole (D-057, nocta-ctl icons fetch) von Flathub und den Herstellerseiten:
+      # nur hier im Netz prüfbar. Fremde Seiten können zeitweise blocken, deshalb kein harter
+      # Fehler für den ganzen Lauf; das Ergebnis steht als Warnung im Log.
+      - name: App-Symbole laden (Netz)
+        continue-on-error: true
+        run: |
+          export XDG_CACHE_HOME="$(mktemp -d)" HOME="$(mktemp -d)"
+          out=$(target/debug/nocta-ctl icons fetch)
+          echo "$out"
+          missing=$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(k for k,v in d.items() if not v))')
+          for f in "$XDG_CACHE_HOME"/nocta/brand-icons/*.png; do
+            [ -e "$f" ] && echo "$(basename "$f"): $(file -b "$f" | cut -c1-60)"
+          done
+          if [ -n "$missing" ]; then echo "::warning::App-Symbole fehlen: $missing"; exit 1; fi
       - run: tests/system/test_limp.sh
       - name: Qt-Apps bauen und testen (ohne Display)
         env:

@@ -30,7 +30,13 @@ int main(int argc, char *argv[]) {
     const QStringList args = app.arguments();
     const qsizetype pi = args.indexOf("--page");
     engine.rootContext()->setContextProperty("startPage", pi >= 0 && pi + 1 < args.size() ? args.at(pi + 1) : QString());
-    engine.load(QUrl("qrc:/qml/Main.qml"));
+    // --welcome: Rundgang beim ersten Anmelden (D-083) statt der Einstellungen
+    const bool welcome = args.contains("--welcome");
+    if (welcome) {
+        app.setApplicationName("Willkommen");
+        app.setDesktopFileName("nocta-welcome");
+    }
+    engine.load(QUrl(welcome ? "qrc:/qml/Welcome.qml" : "qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();
 }

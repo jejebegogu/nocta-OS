@@ -14,7 +14,8 @@ Item {
     Image {
         id: img
         anchors.fill: parent
-        source: a.icon !== "" ? "image://appicon/" + a.icon : ""
+        // absoluter Pfad (z. B. zwischengespeichertes Herstellersymbol) direkt, sonst Theme
+        source: a.icon === "" ? "" : a.icon.startsWith("/") ? "file://" + a.icon : "image://appicon/" + a.icon
         sourceSize: Qt.size(a.width * 2, a.height * 2)
         smooth: true; mipmap: true
         visible: a.real

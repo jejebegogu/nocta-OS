@@ -577,6 +577,14 @@ PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
 über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
 
+## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
+Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
+headless durchgeklickt, Herunterfahren/Ruhemodus gegen ein nachgestelltes logind getestet. Noch nicht
+in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netzteil, Akkuwarnung,
+Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
+Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
+(schließen sich sofort nach dem Öffnen) schließen still.
+
 ## KI-COMP-013 · Breitbild: erster Umfang (2026-12-23)
 16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
 `widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim
@@ -659,18 +667,11 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
-Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
-headless durchgeklickt, Herunterfahren/Ruhemodus gegen ein nachgestelltes logind getestet. Noch nicht
-in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netzteil, Akkuwarnung,
-Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
-Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
-(schließen sich sofort nach dem Öffnen) schließen still.
-
-## KI-STORE-001 · Windows-Apps im App-Center: kein Öffnen/Deinstallieren
-nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
-Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
-Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).
+## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
+Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
+installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
+aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
+bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
@@ -692,3 +693,9 @@ Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passw
 Erfolg). Mit dem echten passwd/chfn prüft es erst der Boot-Test im Image (`account=ok`). Fehlt:
 Benutzerbild, weitere Benutzer anlegen/entfernen, automatische Anmeldung je Benutzer (die
 gibt es systemweit unter Sitzung).
+
+## KI-APPS-006 · Willkommen-Rundgang: erster Umfang (2026-12-24)
+Headless durchgeklickt (alle fünf Schritte, „Los geht’s“ legt welcome-done an, danach startet
+nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmelden erscheint (der
+Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
+Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).

@@ -190,7 +190,7 @@ Window {
                             AppIcon {
                                 id: cic
                                 x: Theme.spacingMd; y: Theme.spacingMd; width: 36; height: 36
-                                icon: card.desktop !== "" ? actions.iconOf(card.desktop) : card.modelData.icon
+                                icon: card.modelData.icon.startsWith("/") || card.desktop === "" ? card.modelData.icon : actions.iconOf(card.desktop)
                                 name: card.modelData.name
                                 // schwebt beim Darüberfahren leicht an
                                 scale: ch.hovered ? 1.06 : 1

@@ -758,7 +758,7 @@ where
             let slot = l.user_data().get_or_insert(|| {
                 let s = crate::anim::AnimSlot::default();
                 if decorations::wants_glass(l.namespace()) {
-                    s.start(crate::anim::Kind::Open);
+                    s.start_shell(crate::anim::Kind::Open);
                 }
                 s
             });

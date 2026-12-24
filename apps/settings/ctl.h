@@ -101,6 +101,7 @@ public:
     }
     // Programm unabhängig starten (z. B. die Druckerverwaltung); false, wenn es fehlt
     Q_INVOKABLE bool launch(const QString &program) { return QProcess::startDetached(program, {}); }
+    Q_INVOKABLE bool launchWith(const QString &program, const QStringList &args) { return QProcess::startDetached(program, args); }
     Q_INVOKABLE bool installed(const QString &program) { return !QStandardPaths::findExecutable(program).isEmpty(); }
 signals:
     void stateChanged();

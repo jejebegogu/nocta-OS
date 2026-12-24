@@ -6,6 +6,8 @@
 #pragma once
 #include "appactions.h"
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QProcess>
 #include <QStandardPaths>
@@ -16,7 +18,11 @@ class Popular : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList apps READ apps NOTIFY changed)
 public:
-    explicit Popular(QObject *parent = nullptr) : QObject(parent) {}
+    explicit Popular(QObject *parent = nullptr) : QObject(parent) {
+        // Echte Symbole (D-057): erst die zwischengespeicherten, dann im Hintergrund nachladen
+        readBrands({}, false);
+        readBrands({"fetch"}, true);
+    }
 
     QVariantList apps() const {
         QVariantList out;
@@ -28,7 +34,8 @@ public:
             const bool inst = installed(e);
             m["installed"] = inst;
             m["desktop"] = inst ? desktopOf(e) : QString();
-            m["icon"] = e.icon;
+            // Herstellersymbol (zwischengespeichert), sonst Icon-Name aus dem Theme
+            m["icon"] = m_brand.value(e.id).toString().isEmpty() ? e.icon : m_brand.value(e.id).toString();
             // Steam braucht Terminal (Lizenz, Passwort), WhatsApp ist Teil von Nocta
             m["terminal"] = e.id == "steam";
             m["removable"] = e.id != "steam" && e.id != "whatsapp";
@@ -65,6 +72,21 @@ signals:
     void changed();
 
 private:
+    QVariantMap m_brand;
+    // nocta-ctl icons [fetch] → {"claude": "/…/claude.png", "steam": null, …}
+    void readBrands(const QStringList &args, bool async) {
+        auto *p = new QProcess(this);
+        connect(p, &QProcess::finished, this, [this, p] {
+            const auto doc = QJsonDocument::fromJson(p->readAllStandardOutput());
+            if (doc.isObject() && doc.object().toVariantMap() != m_brand) {
+                m_brand = doc.object().toVariantMap();
+                emit changed();
+            }
+            p->deleteLater();
+        });
+        p->start(qEnvironmentVariable("NOCTA_CTL", "nocta-ctl"), QStringList{"icons"} + args);
+        if (!async) p->waitForFinished(2000);
+    }
     struct Entry { QString id, name, summary, cmd, flatpak, icon; };
     static QList<Entry> entries() {
         return {

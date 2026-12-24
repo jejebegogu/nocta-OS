@@ -31,6 +31,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   installierte Apps mit Desktop-Eintrag.
 - Mitteilung „<App> ist installiert“ über org.freedesktop.Notifications.
 - Echte App-Symbole in den Listen (image://appicon), sonst Kachel mit Anfangsbuchstaben.
+- Herstellersymbole der beliebten Apps zur Laufzeit (D-057, `nocta-ctl icons fetch`): Nachweis
+  mit claude.ai (Symbol geladen, „Claude installieren“-Eintrag bekommt es); Flathub, WhatsApp,
+  ChatGPT und GitHub-Profile sind aus der Entwicklungsumgebung nicht erreichbar, dort ungeprüft.
 - Nachweis: headless-Aufnahme mit nocta-notifyd und einem Testdouble für nocta-app-install
   (Installieren → Haken → Mitteilung → Öffnen → Menü → Verknüpfung → Deinstallieren);
   Verknüpfung lag danach in ~/Desktop. PackageKit-Zeilen und Flathub-Karte nur per qmllint
