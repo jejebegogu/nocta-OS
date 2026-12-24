@@ -1,4 +1,4 @@
-// Seite „Dock“ (D-097): Aussehen, Lage, Verstecken, Inhalt und Verteilung auf mehrere Bildschirme.
+// Seite „Dock“ (D-099): Aussehen, Lage, Verstecken, Inhalt und Verteilung auf mehrere Bildschirme.
 // Jede Änderung geht sofort über `nocta-ctl dock save`; das Dock liest die Dateien binnen einer
 // halben Sekunde neu.
 import QtQuick

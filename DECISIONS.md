@@ -1182,3 +1182,19 @@ entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an de
 Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
 nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
 kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).
+
+## D-099 · 2026-12-24 · angenommen · Dock je Bildschirm, Randstreifen statt eigener Zone
+**Kontext:** Das Dock war eine Fläche auf dem ersten Bildschirm und blieb dort, auch wenn ein anderer
+zum Hauptbildschirm wurde. Gewünscht: ein Dock nur dort, gespiegelt oder je Bildschirm eigen, dazu
+Größe, Rand, Verstecken und Fenster neben, unter oder über dem Dock.
+**Entscheidung:** Ein Prozess `nocta-dock` zeichnet beliebig viele Docks. Jedes besteht aus der
+sichtbaren Fläche `nocta-dock` (ohne exklusive Zone, Ränder selbst berechnet) und einem unsichtbaren
+Streifen `nocta-dock-edge` über die ganze Kante. Der Streifen hält den reservierten Platz und merkt,
+wenn der Zeiger den Rand berührt; so gleitet das Dock, ohne dass Fenster springen. Die Leiste macht es
+mit `nocta-panel-edge` genauso. Der Compositor zeichnet unter `nocta-*-edge` kein Glas. Den
+Hauptbildschirm nennt die IPC-Antwort `windows` (`primary`). Aussehen und Verteilung stehen in
+`~/.config/nocta/dock.json`, der Inhalt weiter in `~/.config/nocta/dock` (Desktop-ID,
+`widget:NAME` oder `---` je Zeile), damit alte Docks unverändert bleiben.
+**Folgen:** Ändert sich der freie Platz, passt der Compositor maximierte und eingerastete Fenster neu
+ein. `dock_icons` nennt jetzt den Bildschirm; Minimieren zielt auf das Dock beim Fenster. Kein Dock
+oben, dort sitzt die Leiste.

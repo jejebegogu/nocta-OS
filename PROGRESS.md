@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-099)
+- Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
+  Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
+- Neu: Dock nur auf dem Hauptbildschirm, gespiegelt oder je Bildschirm eigen; Größe, Rand, Ausrichtung, Strecken,
+  Verstecken (immer oder nur bei Bedarf), Fenster neben, unter oder über dem Dock, Widgets (Starter, Uhr, Wetter, Medien,
+  Timer, Auslastung, Papierkorb). Die Leiste kann sich verstecken. Seite „Dock“ in den Einstellungen.
+- Maximierte und eingerastete Fenster passen sich an, wenn sich der freie Platz ändert.
+- Nachweis: `crates/nocta-compositor/tests/dock.rs` (echtes Dock, zwei Bildschirme), Unit-Tests in nocta-shell,
+  Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
 ### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
 - Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
 - „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.

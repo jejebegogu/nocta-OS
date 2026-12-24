@@ -1,4 +1,4 @@
-//! Dock im Zusammenspiel mit dem Compositor (D-097): echtes `nocta-dock` gegen den headless-
+//! Dock im Zusammenspiel mit dem Compositor (D-099): echtes `nocta-dock` gegen den headless-
 //! Compositor mit zwei Bildschirmen. Geprüft werden Umzug mit dem Hauptbildschirm, Spiegeln,
 //! eigenes Dock je Bildschirm, reservierter Platz und das Verstecken am Rand.
 
