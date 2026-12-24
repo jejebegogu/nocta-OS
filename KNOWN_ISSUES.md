@@ -32,8 +32,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-046** · Ordner- und Geräteüberwachung (seit 2026-12-19): FindFirstChangeNotification nutzt
   inotify (Unterordner bis 4096); FILE_NOTIFY_CHANGE_SECURITY wird auf Attributänderungen
   abgebildet. ReadDirectoryChangesW gibt es seit 2026-12-24. RegisterDeviceNotification nimmt Anmeldungen an,
-  es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden). SuspendThread
-  bleibt unmöglich (KI-PE-015); die Meldung erscheint jetzt nur einmal je Prozess.
+  es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden).
 - **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
   angemeldete Ordner mit inotify (rekursiv bis 4096 Unterordner) und meldet CREATE/DELETE/MKDIR/
   RMDIR/RENAMEITEM/RENAMEFOLDER/UPDATEITEM. Meldungen anderer Quellen (Laufwerke, Netzwerk,
@@ -202,8 +201,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).
-- **KI-PE-006** · Threads, Grenzen: `SuspendThread`, `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
-  ab); TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
+- **KI-PE-006** · Threads, Grenzen: `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
+  ab); `SuspendThread` geht seit 2026-12-24 (D-121) nur bei Threads des eigenen Prozesses. Rechnet ein Thread
+  länger als etwa 80 ms in einer eingebauten Funktion, scheitert der Aufruf. Seine Register lassen sich dort lesen,
+  aber nicht setzen; TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
@@ -211,6 +212,16 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
+  startet bis zur Anmeldung; alles danach ist ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
+  Programme aus MSIX-Paketen laufen ohne Paketidentität; Dienste, Dateizuordnungen, Befehlsnamen und Autostart aus dem
+  Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
+  UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.
+- **KI-PE-073** · Nur dem Namen nach vorhanden (seit 2026-12-24): Rund 220 Funktionen melden „nicht unterstützt“, damit
+  Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, WinHTTP, ESE-Datenbank,
+  Windows-Firewall, HID- und USB-Geräte, TPM, eingeschränkte Token. Eigene COM-Klassen gelten nur im selben Prozess,
+  Ziehen und Ablegen bricht sofort ab, FoldStringW wandelt nur Ziffern, WSASendMsg ignoriert ECN und Absenderadresse,
+  SetMenuInfo ändert die Darstellung nicht.
 - **KI-PE-072** · Craft-Apps (seit 2026-12-24): Die Farbauswahl von Windows (ChooseColor) fehlt und meldet
   CDERR_DIALOGFAILURE. Der ArtCraft Launcher zeigt kein Tray-Symbol (KI-PE-047); ob er sich selbst aktualisieren kann,
   ist ungeprüft. Auf Rechnern ohne Vulkan-Treiber starten er und seine Apps nicht.
@@ -266,7 +277,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   funktionieren (D-071).
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
   auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
-  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL.
+  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL. Senkrechte Ersatzzeichen (GSUB „vert“) kennt es nicht.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Direct3D/DXGI, WinRT-Klassen und
   UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie
@@ -289,7 +300,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
-  SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
+  Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
   Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
   Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
   GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
@@ -332,8 +343,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   en-US-Sprachdatei der neuesten Version, sonst irgendeiner), nicht über Stichwörter oder
   Beschreibungen; keine Updates. Entfernen lassen sich nur Pakete, die nocta-winget seit dem
   2026-12-24 selbst installiert hat, und nur, wenn ihr Installer einen Eintrag unter „Programme
-  und Features“ anlegt. Installer-Arten msi, wix, inno, nullsoft und exe mit Silent-Schalter (MSIX,
-  ZIP, Portable, Burn werden mit Meldung abgelehnt);
+  und Features“ anlegt. Installer-Arten msi, wix, msix, appx, inno, nullsoft und exe mit Silent-Schalter (ZIP,
+  Portable, Burn werden mit Meldung abgelehnt);
   Abhängigkeiten aus Manifesten werden nicht aufgelöst; der Fortschritt der Installation selbst
   ist nicht messbar (nur Beginn und Ende). `--json` liefert das mit der Seite „Windows-Apps“
   vereinbarte Format (apps/store/tests/fake-nocta-winget); gegen das echte Backend geprüft

@@ -77,6 +77,27 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-24 · Go-Programme laufen, Threads lassen sich anhalten (Windows-Thread, D-121)
+- Oh My Posh (in Go geschrieben) läuft. Ein Go-Testprogramm besteht Dateien, Netz, Unterprozesse, 2000 Go-Routinen,
+  Ausnahmen und Speicherbereinigung trotz Endlosschleife, in 64 und 32 Bit.
+- Neu: SuspendThread samt Registern, Fortsetzungs-Handler, die Seite KUSER_SHARED_DATA, Ordnerinhalt über das Handle.
+- Behoben: Ein Thread verlor sein Objekt, wenn das Programm sein Handle früh schloss; GetLastError-Wert steht in 32 Bit
+  jetzt im TEB; Ausnahmen brauchen vor den vektorisierten Handlern kaum noch Stapel.
+- App-Center: Windows-Treffer mit Kurzbeschreibung (nach dem nächsten Aktualisieren der Liste), MSIX-Pakete installierbar.
+- Nachweis: `language_runtimes`, alle Tests in 64 und 32 Bit; Go und Oh My Posh von Hand in der Wegwerf-Umgebung.
+### 2026-12-24 · MSIX-Pakete per Doppelklick installieren (Windows-Thread, D-120)
+- Das offizielle ChatGPT-Paket (855 MB) ist mit einem Klick eingerichtet, steht im Starter, startet und lässt sich wieder
+  entfernen. Ein verändertes Paket lehnt Nocta ab.
+- Neu: Signaturen von MSIX-Paketen, ZIP64, Zertifikate aus dem Microsoft Store, Microsofts Wurzeln von 2010 und 2011.
+- Nachweis: Modultests in `msix`, `appchain`, `authenticode`; von Hand headless mit dem echten Paket.
+### 2026-12-24 · ChatGPT für Windows startet bis zur Anmeldung (Windows-Thread, D-079)
+- Das offizielle Paket (Chrome 159) öffnet sein Fenster, zeigt die Anmeldeseite mit richtigen Schriften und reagiert auf
+  Klicks. Ein zweiter Start gibt an das laufende Programm ab. Anmelden ist ungeprüft (KI-PE-074).
+- Neu: eigene COM-Klassen und Wohnungen, Laufwerksnamen (`\\?\Volume{…}`), Zahlenformate, Abbilder über ntdll,
+  Namensauflösung mit GetAddrInfoEx, UDP in Stücken, IDWriteFontFace3; rund 220 Funktionen melden „nicht unterstützt“.
+- Behoben: Fenster wuchs, wenn ein Programm die Titelleiste während SetWindowPos aus dem Stil nahm; Sprungstellen für
+  32 Bit räumten bei gemeinsam genutzten Methoden die falsche Zahl Argumente ab; SAFEARRAY las in 64 Bit am falschen Platz.
+- Nachweis: `chromium_start`, `directwrite_fonts` (64 und 32 Bit), von Hand headless mit dem echten Programm.
 ### 2026-12-24 · Zeigerfarben (Design-Thread)
 - Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
   oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für

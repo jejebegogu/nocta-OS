@@ -1063,6 +1063,56 @@ unsafe extern "win64" fn WSASendTo(
     }
     0
 }
+/// WSASendMsg mit WSAMSG { name, namelen, lpBuffers, dwBufferCount, Control { len, buf }, dwFlags }.
+/// Aus den Zusatzdaten wirkt UDP_SEND_MSG_SIZE (Paketgröße, in die der Inhalt zerlegt wird);
+/// ECN-Markierung und Absenderadresse sind nur Wünsche und entfallen (KI-PE-073).
+unsafe extern "win64" fn WSASendMsg(s: Socket, msg: *const u8, flags: u32, sent: *mut u32, ov: usize, routine: usize) -> i32 {
+    if msg.is_null() {
+        return fail(WSAEINVAL);
+    }
+    let ps = wow::ptr_size();
+    let u = |o: usize| (msg.add(o) as *const u32).read_unaligned();
+    let (name, name_len) = (wow::get_ptr(msg) as *const u8, u(ps) as i32);
+    let (bufs, n) = (wow::get_ptr(msg.add(2 * ps)) as *const u8, u(3 * ps));
+    let (ctl_len, ctl) = (u(4 * ps) as usize, wow::get_ptr(msg.add(5 * ps)) as *const u8);
+    // WSACMSGHDR { SIZE_T len; INT level; INT type }, Daten dahinter ausgerichtet
+    let head = (ps + 8).next_multiple_of(ps);
+    let mut segment = 0usize;
+    let mut at = 0;
+    while !ctl.is_null() && at + head <= ctl_len {
+        let len = wow::get_ptr(ctl.add(at));
+        if len < head || at + len > ctl_len {
+            break;
+        }
+        let i = |o: usize| (ctl.add(at + o) as *const u32).read_unaligned();
+        if (i(ps), i(ps + 4)) == (17, 2) && len >= head + 4 {
+            segment = i(head) as usize; // IPPROTO_UDP, UDP_SEND_MSG_SIZE
+        }
+        at += len.next_multiple_of(ps);
+    }
+    if segment == 0 {
+        return WSASendTo(s, bufs, n, sent, flags, name, name_len, ov, routine);
+    }
+    if ov != 0 {
+        return fail(WSAEOPNOTSUPP);
+    }
+    let all: Vec<u8> =
+        wsabufs(bufs, n).iter().flat_map(|v| std::slice::from_raw_parts(v.iov_base as *const u8, v.iov_len).to_vec()).collect();
+    for part in all.chunks(segment) {
+        // WSABUF { ULONG len; CHAR* buf }
+        let mut b = [0u8; 16];
+        (b.as_mut_ptr() as *mut u32).write_unaligned(part.len() as u32);
+        wow::put_ptr(b.as_mut_ptr().add(ps), part.as_ptr() as usize);
+        let r = WSASendTo(s, b.as_ptr(), 1, std::ptr::null_mut(), flags, name, name_len, 0, 0);
+        if r != 0 {
+            return r;
+        }
+    }
+    if !sent.is_null() {
+        sent.write_unaligned(all.len() as u32);
+    }
+    0
+}
 unsafe extern "win64" fn WSASend(s: Socket, bufs: *const u8, n: u32, sent: *mut u32, flags: u32, ov: usize, routine: usize) -> i32 {
     WSASendTo(s, bufs, n, sent, flags, std::ptr::null(), 0, ov, routine)
 }
@@ -1341,7 +1391,7 @@ unsafe extern "win64" fn WSAPoll(fds: *mut u8, n: u32, ms: i32) -> i32 {
     if v.iter().all(|p| p.fd < 0) {
         return fail(WSAENOTSOCK);
     }
-    if libc::poll(v.as_mut_ptr(), v.len() as libc::nfds_t, ms) < 0 {
+    if super::aio::poll(&mut v, ms) < 0 {
         return fail_errno();
     }
     let mut count = 0;
@@ -1420,7 +1470,7 @@ unsafe extern "win64" fn select(_nfds: i32, rd: *mut u8, wr: *mut u8, ex: *mut u
     } else {
         (tv.read_unaligned() as i64 * 1000 + tv.add(1).read_unaligned() as i64 / 1000).clamp(0, i32::MAX as i64) as i32
     };
-    let n = libc::poll(pfd.as_mut_ptr(), pfd.len() as libc::nfds_t, ms);
+    let n = super::aio::poll(&mut pfd, ms);
     if n < 0 {
         return fail_errno();
     }
@@ -1713,6 +1763,82 @@ unsafe extern "win64" fn GetAddrInfoW(node: *const u16, service: *const u16, hin
 
 unsafe extern "win64" fn freeaddrinfo(p: usize) {
     free_chain(p)
+}
+
+/// GetAddrInfoExW: löst sofort auf, auch wenn OVERLAPPED angegeben ist. Ein sofortiges Ergebnis
+/// ist laut Dokumentation erlaubt; Ereignis und Rückruf bleiben dann aus. Nur NS_ALL (0) und
+/// NS_DNS (12).
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn GetAddrInfoExW(
+    node: *const u16,
+    service: *const u16,
+    namespace: u32,
+    _provider: usize,
+    hints: *const u8,
+    out: *mut usize,
+    _timeout: usize,
+    _overlapped: usize,
+    _callback: usize,
+    handle: *mut u8,
+) -> i32 {
+    if !handle.is_null() {
+        wow::put_ptr(handle, 0);
+    }
+    if out.is_null() || !matches!(namespace, 0 | 12) {
+        teb::set_last_error(WSAEINVAL);
+        return WSAEINVAL as i32;
+    }
+    // Die ersten vier Felder von ADDRINFOEXW sind die von ADDRINFOW
+    let mut list = 0usize;
+    let r = addrinfo(cstr_w(node), cstr_w(service), hints, &mut list, true);
+    wow::put_ptr(out as *mut u8, 0);
+    if r != 0 {
+        return r;
+    }
+    // ADDRINFOEXW hat vor ai_next noch ai_blob, ai_bloblen und ai_provider. Die einfachen
+    // Einträge bleiben für Name und Adresse stehen; ein letztes, verborgenes Feld merkt sie.
+    let ps = wow::ptr_size();
+    let (plain, ex) = (16 + 3 * ps, 16 + 7 * ps);
+    let mut cur = wow::get_ptr(&list as *const usize as *const u8);
+    let mut link = out as *mut u8;
+    while cur != 0 {
+        let blk = heap::calloc(1, ex + ps);
+        if blk.is_null() {
+            free_chain(cur);
+            teb::set_last_error(WSA_NOT_ENOUGH_MEMORY);
+            return WSA_NOT_ENOUGH_MEMORY as i32;
+        }
+        std::ptr::copy_nonoverlapping(cur as *const u8, blk, plain);
+        wow::put_ptr(blk.add(ex), cur);
+        wow::put_ptr(link, blk as usize);
+        link = blk.add(16 + 6 * ps);
+        let next = wow::get_ptr((cur as *const u8).add(plain));
+        wow::put_ptr((cur as *mut u8).add(plain), 0);
+        cur = next;
+    }
+    0
+}
+unsafe extern "win64" fn FreeAddrInfoExW(mut p: usize) {
+    let ps = wow::ptr_size();
+    while p != 0 {
+        let next = wow::get_ptr((p as *const u8).add(16 + 6 * ps));
+        free_chain(wow::get_ptr((p as *const u8).add(16 + 7 * ps)));
+        heap::free(p as *mut u8);
+        p = next;
+    }
+}
+/// Es läuft nie eine Abfrage im Hintergrund
+extern "win64" fn GetAddrInfoExCancel(_handle: usize) -> i32 {
+    6 // WSA_INVALID_HANDLE
+}
+/// Verzeichnis der Namensdienste: leer, gefragt wird immer das System
+unsafe extern "win64" fn WSAEnumNameSpaceProvidersW(len: *mut u32, _buf: usize) -> i32 {
+    if len.is_null() {
+        teb::set_last_error(10014); // WSAEFAULT
+        return -1;
+    }
+    len.write_unaligned(0);
+    0
 }
 
 /// NI_*-Flags Windows → Linux
@@ -2136,6 +2262,7 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        WSASendMsg,
         WSAStartup,
         WSACleanup,
         WSAGetLastError,
@@ -2176,6 +2303,10 @@ pub fn exports() -> super::ExportTable {
         WSAWaitForMultipleEvents,
         getaddrinfo,
         GetAddrInfoW,
+        GetAddrInfoExW,
+        FreeAddrInfoExW,
+        GetAddrInfoExCancel,
+        WSAEnumNameSpaceProvidersW,
         freeaddrinfo,
         getnameinfo,
         GetNameInfoW,

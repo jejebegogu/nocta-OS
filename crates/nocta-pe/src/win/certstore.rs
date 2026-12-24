@@ -134,6 +134,8 @@ struct Context {
 struct State {
     next: usize,
     stores: HashMap<usize, Vec<Vec<u8>>>,
+    /// Weitere Verweise auf einen Speicher (CertDuplicateStore)
+    shared: HashMap<usize, u32>,
     contexts: HashMap<usize, Context>,
 }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -308,7 +310,20 @@ pub(super) fn close_store(store: usize) {
     with(|s| s.stores.remove(&store));
 }
 /// Kontexte bleiben gültig, bis sie freigegeben werden (sie enthalten ihre Daten selbst)
+/// Derselbe Speicher mit einem Verweis mehr; er bleibt bis zum letzten CertCloseStore
+extern "win64" fn CertDuplicateStore(store: usize) -> usize {
+    with(|s| {
+        if s.stores.contains_key(&store) {
+            *s.shared.entry(store).or_insert(0) += 1;
+        }
+    });
+    store
+}
 extern "win64" fn CertCloseStore(store: usize, _flags: u32) -> i32 {
+    let more = with(|s| s.shared.get_mut(&store).filter(|n| **n > 0).map(|n| *n -= 1)).is_some();
+    if more {
+        return 1;
+    }
     if store != 0 && with(|s| s.stores.remove(&store)).is_none() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -489,6 +504,7 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        CertDuplicateStore,
         CertOpenSystemStoreW,
         CertOpenSystemStoreA,
         CertOpenStore,

@@ -148,6 +148,29 @@ extern "win64" fn GetErrorMode() -> u32 {
     ERROR_MODE.load(Ordering::Relaxed)
 }
 
+static WER_FLAGS: AtomicU32 = AtomicU32::new(0);
+
+/// Einstellungen der Fehlerberichte. Nocta verschickt keine Berichte; der Wert wird nur
+/// gespeichert und zurückgegeben (Go-Programme setzen ihn beim Start).
+extern "win64" fn WerSetFlags(flags: u32) -> i32 {
+    WER_FLAGS.store(flags, Ordering::Relaxed);
+    0
+}
+/// Nur für den eigenen Prozess; Einstellungen fremder Prozesse kennt Nocta nicht (E_NOTIMPL)
+unsafe extern "win64" fn WerGetFlags(process: usize, flags: *mut u32) -> i32 {
+    if flags.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    match super::process::GetProcessId(process) {
+        0 => 0x8007_0006u32 as i32, // ungültiges Handle
+        pid if pid == std::process::id() => {
+            flags.write_unaligned(WER_FLAGS.load(Ordering::Relaxed));
+            0
+        }
+        _ => 0x8000_4001u32 as i32,
+    }
+}
+
 thread_local! {
     static THREAD_ERROR_MODE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -1604,6 +1627,8 @@ pub fn exports() -> super::ExportTable {
     t![
         SetErrorMode,
         GetErrorMode,
+        WerSetFlags,
+        WerGetFlags,
         SetThreadErrorMode,
         GetThreadErrorMode,
         GetVersionExA,

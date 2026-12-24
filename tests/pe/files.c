@@ -80,6 +80,7 @@ int main(void) {
     printf("env=%s\n", buf);
     CHECK(GetEnvironmentVariableA("NOCTA_TEST", buf, 2) == 3); /* zu klein → benötigte Größe */
     CHECK(SetEnvironmentVariableA("NOCTA_TEST", NULL));
+    CHECK(SetEnvironmentVariableA("NOCTA_TEST", NULL)); /* fehlt schon: trotzdem gelungen */
     CHECK(GetEnvironmentVariableA("NOCTA_TEST", buf, sizeof buf) == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND);
 
     /* Modulpfad */

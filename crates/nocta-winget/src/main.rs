@@ -8,7 +8,7 @@
 //! nocta-winget list                 Über nocta-winget installierte Pakete
 //!
 //! `--json`: maschinenlesbar für das Software-Center. search: Liste
-//! [{id, name, publisher, version}]; show: Objekt; update/install: eine JSON-Zeile je Schritt
+//! [{id, name, publisher, version, summary}]; show: Objekt; update/install: eine JSON-Zeile je Schritt
 //! ({"stage": "index|names|download|verify|install|remove|done", "progress": 0..1, "message": …}),
 //! Fehler als {"error": …}. Die done-Zeile von install trägt zusätzlich "desktop" (Pfad des
 //! Starter-Eintrags) und "exec" (Startbefehl), jeweils null, wenn das Programm keinen anlegt.
@@ -84,7 +84,7 @@ fn main() -> ExitCode {
                         .take(200)
                         .map(|e| {
                             let n = n_of(e);
-                            json!({"id": e.id, "name": n.name, "publisher": n.publisher, "version": e.versions.last()})
+                            json!({"id": e.id, "name": n.name, "publisher": n.publisher, "version": e.versions.last(), "summary": n.summary})
                         })
                         .collect();
                     println!("{}", serde_json::Value::Array(v));

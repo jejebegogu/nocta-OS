@@ -55,7 +55,7 @@ pub fn name_of(data: &[u8]) -> Option<String> {
     let r = data.get(MARK_AT..)?.strip_prefix(MARK)?;
     let end = r.iter().position(|b| *b == 0)?;
     let n = std::str::from_utf8(&r[..end]).ok()?;
-    (matches!(n, "cmd" | "msiexec" | "squirrel") || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
+    (matches!(n, "cmd" | "msiexec" | "squirrel" | "msix") || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
 }
 
 /// Platzhalter anlegen, soweit sie fehlen
