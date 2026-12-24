@@ -686,7 +686,10 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     let _ = r.chroot(&["userdel", "nocta"], None);
     // kvm: virtuelle Maschinen (z. B. Claude Cowork, D-058); Gruppe sicherheitshalber anlegen
     let _ = r.chroot(&["groupadd", "-f", "-r", "kvm"], None);
-    r.chroot(&["useradd", "-m", "-s", "/usr/bin/fish", "-G", "sudo,video,input,render,lpadmin,kvm", "-c", &plan.fullname, &plan.user], None)?;
+    r.chroot(
+        &["useradd", "-m", "-s", "/usr/bin/fish", "-G", "sudo,video,input,render,lpadmin,kvm", "-c", &plan.fullname, &plan.user],
+        None,
+    )?;
     r.chroot(&["chpasswd"], Some(&format!("{}:{}\n", plan.user, plan.password)))?;
     // Boot-Test-Dienst des Entwicklungsimages abschalten
     let _ = r.chroot(&["systemctl", "disable", "nocta-boot-check.service"], None);
