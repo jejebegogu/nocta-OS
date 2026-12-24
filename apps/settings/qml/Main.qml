@@ -251,6 +251,32 @@ Window {
                     active: win.page === 2 && win.visible
                     Layout.fillWidth: true
                 }
+                // Körnung des Mattglases (nocta-design::look, ~/.config/nocta/look)
+                NGroup {
+                    visible: win.page === 2 && !!win.st.look
+                    title: "Glas"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Körnung"
+                        subtitle: "Feines Rauschen auf Fenstern, Dock und Leiste. Ganz ohne bleibt im Hintergrund eine kaum sichtbare Restkörnung, sonst entstehen Farbringe."
+                        divider: false
+                        Row {
+                            spacing: 12
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Glatt"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            NSlider {
+                                id: grainSl
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 180
+                                from: 0; to: 100; stepSize: 5
+                                value: win.st.look ? win.st.look.grain : 100
+                                onPressedChanged: if (!pressed) ctl.set("grain", Math.round(value).toString())
+                                Accessible.name: "Körnung des Glases"
+                            }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Körnig"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            Text { anchors.verticalCenter: parent.verticalCenter; width: 40; horizontalAlignment: Text.AlignRight; text: Math.round(grainSl.value) + " %"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                        }
+                    }
+                }
                 NGroup {
                     visible: win.page === 2
                     title: "Helligkeit und Größe"

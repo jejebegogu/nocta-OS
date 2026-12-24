@@ -47,6 +47,17 @@ thread_local! {
     pub static ELEMENT_ALPHA: Cell<f32> = const { Cell::new(1.0) };
 }
 
+/// Zwischengespeicherte Rahmenbilder eines Fensters verwerfen (z. B. nach geänderter Körnung)
+pub fn forget_chrome(window: &Window) {
+    let data = WindowData::get(window);
+    *data.glass.borrow_mut() = None;
+    *data.rim.borrow_mut() = None;
+    *data.frame.borrow_mut() = None;
+    if let Some(c) = window.user_data().get::<GpuChrome>() {
+        *c.0.borrow_mut() = None;
+    }
+}
+
 /// Sichtbares Rechteck eines Fensters (Inhalt plus Titelleiste) in logischen Koordinaten.
 pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, Logical> {
     let tb = frame_top(window) as f64;
@@ -591,7 +602,7 @@ where
         light: if active { 56.0 } else { 34.0 },
         saturation: t.blur.saturation,
         tint: chrome::glass_tint_rgba(),
-        grain: t.window.grain,
+        grain: nocta_design::look::look().window_grain(),
         grain_scale: k as f32 / scale as f32,
     };
     let rp = r as i32;
@@ -676,7 +687,7 @@ where
         light: 40.0,
         saturation: t.blur.saturation,
         tint: chrome::glass_tint_rgba(),
-        grain: t.window.grain,
+        grain: nocta_design::look::look().window_grain(),
         grain_scale: k as f32 / s,
     };
     let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };
