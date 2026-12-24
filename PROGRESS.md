@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-097)
+- Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
+  Bildschirme werden unter DRM jetzt in richtiger Ausrichtung aufgenommen.
+- Nachweis: zwei neue Tests in `tests/everyday.rs`; Durchlauf mit echtem slurp/grim und einem
+  Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
+  dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
+
 ### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
 - Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
 - „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.

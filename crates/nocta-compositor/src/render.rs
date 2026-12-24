@@ -640,6 +640,10 @@ where
     if state.is_locked() {
         return locked_elements(renderer, state, output, phys);
     }
+    // Bildschirmfoto: alles steht, darüber nur die Auswahl
+    if let Some(still) = crate::freeze::elements(renderer, state, output) {
+        return still;
+    }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
     identify.extend(crate::outputs::identify_elements(renderer, state, output));
