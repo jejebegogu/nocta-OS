@@ -97,9 +97,11 @@ pub enum Event {
         ctrl: bool,
         alt: bool,
     },
-    /// Popup darf jetzt Inhalt zeigen
+    /// Popup darf jetzt Inhalt zeigen; (x, y) ist seine Lage auf der Elternfläche
     PopupConfigure {
         surface: u32,
+        x: i32,
+        y: i32,
     },
     /// Compositor hat das Popup geschlossen (Klick außerhalb)
     PopupDone {
@@ -379,8 +381,7 @@ impl Wl {
                 );
             }
         }
-        let surface = smithay_client_toolkit::compositor::Surface::new(&self.compositor, &self.qh).map_err(|e| e.to_string())?;
-        let popup = Popup::from_surface(Some(parent), &pos, &self.qh, surface, &self.xdg).map_err(|e| e.to_string())?;
+        let popup = self.popup_on(parent, &pos)?;
         if let Some(seat) = &self.state.seat {
             popup.xdg_popup().grab(seat, self.state.last_serial);
         }
@@ -389,33 +390,57 @@ impl Wl {
         Ok(popup)
     }
 
-    /// Zeigt `pixels` (0x00RRGGBB, `w`×`h`) auf einer beliebigen Surface an.
-    pub fn present_surface(&mut self, s: &wl_surface::WlSurface, pixels: &[u32], w: u32, h: u32) -> Result<(), String> {
-        if w == 0 || h == 0 {
-            return Ok(());
-        }
-        let need = (w * h * 4) as usize;
-        let pool = match &mut self.state.pool {
-            Some(p) => p,
-            None => {
-                self.state.pool = Some(SlotPool::new(need.max(1 << 20), &self.state.shm).map_err(|e| e.to_string())?);
-                self.state.pool.as_mut().unwrap()
-            }
-        };
-        let (buffer, canvas) =
-            pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?;
-        for (dst, src) in canvas.chunks_exact_mut(4).zip(pixels.iter()) {
-            dst.copy_from_slice(&(src | 0xFF00_0000).to_le_bytes());
-        }
-        s.damage_buffer(0, 0, w as i32, h as i32);
-        buffer.attach_to(s).map_err(|e| e.to_string())?;
-        s.commit();
-        let _ = self.conn.flush();
-        Ok(())
+    fn popup_on(&mut self, parent: &xdg_surface_proto::XdgSurface, pos: &XdgPositioner) -> Result<Popup, String> {
+        let surface = smithay_client_toolkit::compositor::Surface::new(&self.compositor, &self.qh).map_err(|e| e.to_string())?;
+        Popup::from_surface(Some(parent), pos, &self.qh, surface, &self.xdg).map_err(|e| e.to_string())
     }
 
-    /// Zeigt `pixels` (0x00RRGGBB, `w`×`h`) im Fenster an.
-    pub fn present(&mut self, win: &Window, pixels: &[u32], w: u32, h: u32) -> Result<(), String> {
+    /// Lage, die ein Programm selbst gewählt hat; am Bildschirmrand schiebt der Compositor es herein
+    fn overlay_positioner(&self, (x, y): (i32, i32), (w, h): (i32, i32)) -> Result<XdgPositioner, String> {
+        use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{Anchor, ConstraintAdjustment, Gravity};
+        let pos = XdgPositioner::new(&self.xdg).map_err(|e| e.to_string())?;
+        pos.set_size(w.max(1), h.max(1));
+        pos.set_anchor_rect(x, y, 1, 1);
+        pos.set_anchor(Anchor::TopLeft);
+        pos.set_gravity(Gravity::BottomRight);
+        pos.set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
+        Ok(pos)
+    }
+
+    /// Popup für ein Fenster, das ein Programm selbst zeichnet, ohne Grab
+    pub fn create_overlay(&mut self, parent: &xdg_surface_proto::XdgSurface, at: (i32, i32), size: (i32, i32)) -> Result<Popup, String> {
+        let pos = self.overlay_positioner(at, size)?;
+        let popup = self.popup_on(parent, &pos)?;
+        popup.wl_surface().commit();
+        let _ = self.conn.flush();
+        Ok(popup)
+    }
+
+    /// Popup an eine andere Stelle setzen; `false`, wenn der Compositor das nicht kann
+    pub fn move_overlay(&mut self, popup: &Popup, at: (i32, i32), size: (i32, i32)) -> bool {
+        if popup.xdg_popup().version() < 3 {
+            return false;
+        }
+        let Ok(pos) = self.overlay_positioner(at, size) else { return false };
+        popup.xdg_popup().reposition(&pos, 0);
+        let _ = self.conn.flush();
+        true
+    }
+
+    /// Zeigt `pixels` (0x00RRGGBB, `w`×`h`) deckend auf einer beliebigen Surface an.
+    pub fn present_surface(&mut self, s: &wl_surface::WlSurface, pixels: &[u32], w: u32, h: u32) -> Result<(), String> {
+        self.present_with(s, pixels, w, h, |p| p | 0xFF00_0000)
+    }
+
+    /// Zeigt `pixels` an; `convert` macht daraus 0xAARRGGBB mit eingerechneter Deckkraft.
+    pub fn present_with(
+        &mut self,
+        s: &wl_surface::WlSurface,
+        pixels: &[u32],
+        w: u32,
+        h: u32,
+        convert: impl Fn(u32) -> u32,
+    ) -> Result<(), String> {
         if w == 0 || h == 0 {
             return Ok(());
         }
@@ -430,9 +455,8 @@ impl Wl {
         let (buffer, canvas) =
             pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?;
         for (dst, src) in canvas.chunks_exact_mut(4).zip(pixels.iter()) {
-            dst.copy_from_slice(&(src | 0xFF00_0000).to_le_bytes());
+            dst.copy_from_slice(&convert(*src).to_le_bytes());
         }
-        let s = win.wl_surface();
         s.damage_buffer(0, 0, w as i32, h as i32);
         buffer.attach_to(s).map_err(|e| e.to_string())?;
         s.commit();
@@ -522,8 +546,9 @@ impl WindowHandler for State {
 }
 
 impl PopupHandler for State {
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, p: &Popup, _: PopupConfigure) {
-        self.events.push(Event::PopupConfigure { surface: surface_id(p.wl_surface()) });
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, p: &Popup, c: PopupConfigure) {
+        let (x, y) = c.position;
+        self.events.push(Event::PopupConfigure { surface: surface_id(p.wl_surface()), x, y });
     }
     fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, p: &Popup) {
         self.events.push(Event::PopupDone { surface: surface_id(p.wl_surface()) });

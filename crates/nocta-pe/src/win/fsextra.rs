@@ -226,15 +226,46 @@ unsafe extern "win64" fn GetThreadTimes(h: usize, create: *mut u64, exit: *mut u
     TRUE
 }
 
+/// Start, Ende, System- und Benutzerzeit (100 ns)
+type Times = [u64; 4];
+/// Zeiten beendeter Prozesse: Windows gibt sie heraus, solange es ein Handle gibt, /proc nur bis zum Abholen
+static FINISHED: std::sync::Mutex<std::collections::BTreeMap<u32, Times>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn process_times(pid: u32) -> Option<Times> {
+    let ((s, ns), user, kernel) = proc_stat_times(&format!("/proc/{pid}/stat"))?;
+    Some([filetime(s, ns), 0, kernel, user])
+}
+/// Rechenzeit (100 ns) eines beendeten Prozesses, 0 wenn unbekannt
+pub(super) fn kept_cpu_time(pid: u32) -> u64 {
+    FINISHED.lock().unwrap().get(&pid).map_or(0, |t| t[2] + t[3])
+}
+/// Hält die Zeiten eines eben beendeten, noch nicht abgeholten Prozesses fest
+pub(super) fn remember_times(pid: u32) {
+    if let Some(mut t) = process_times(pid) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        t[1] = filetime(now.as_secs() as i64, now.subsec_nanos() as i64);
+        FINISHED.lock().unwrap().insert(pid, t);
+    }
+}
+
 unsafe extern "win64" fn GetProcessTimes(h: usize, create: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> Bool {
-    if !is_current_process(h) {
+    let times = if is_current_process(h) {
+        let mut ru: libc::rusage = std::mem::zeroed();
+        libc::getrusage(libc::RUSAGE_SELF, &mut ru);
+        let (s, ns) = process_start_unix().unwrap_or((0, 0));
+        Some([filetime(s, ns), 0, timeval_100ns(ru.ru_stime), timeval_100ns(ru.ru_utime)])
+    } else {
+        super::sync::process_state(h).map(|(pid, done, _)| {
+            let kept = || FINISHED.lock().unwrap().get(&pid).copied();
+            // Fremde Prozesse kann schon ihr Elternprozess abgeholt haben: dann Zeiten 0 (KI-PE-034)
+            if done { kept() } else { process_times(pid).or_else(kept) }.unwrap_or_default()
+        })
+    };
+    let Some(times) = times else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
         return FALSE;
-    }
-    let mut ru: libc::rusage = std::mem::zeroed();
-    libc::getrusage(libc::RUSAGE_SELF, &mut ru);
-    let (s, ns) = process_start_unix().unwrap_or((0, 0));
-    for (p, v) in [(create, filetime(s, ns)), (exit, 0), (kernel, timeval_100ns(ru.ru_stime)), (user, timeval_100ns(ru.ru_utime))] {
+    };
+    for (p, v) in [create, exit, kernel, user].into_iter().zip(times) {
         if !p.is_null() {
             p.write_unaligned(v);
         }

@@ -19,23 +19,20 @@ use std::sync::Mutex;
 /// von Anfang an registriert; der Aufruf hat nichts zu tun.
 extern "win64" fn InitCommonControls() {}
 
-/// TRUE nur, wenn alle angefragten Klassengruppen eingebaut sind: Standardklassen,
-/// ListView, TreeView und Fortschrittsbalken (ICC_PROGRESS_CLASS).
+/// TRUE, wenn die angefragten Klassengruppen eingebaut sind. In der Sammelgruppe
+/// ICC_WIN95_CLASSES (0xFF) fehlen Tastenkürzelfeld (0x40) und Animation (0x80); sie gilt trotzdem
+/// als vorhanden, weil Programme sie für die übrigen Klassen verlangen. Ein Fenster der beiden
+/// fehlenden Klassen lässt sich nicht erzeugen (KI-PE-057).
 unsafe extern "win64" fn InitCommonControlsEx(icc: *const u32) -> Bool {
-    const ICC_LISTVIEW_CLASSES: u32 = 0x1;
-    const ICC_TREEVIEW_CLASSES: u32 = 0x2;
-    const ICC_PROGRESS_CLASS: u32 = 0x20;
-    const ICC_STANDARD_CLASSES: u32 = 0x4000;
-    const KNOWN: u32 = ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES;
-    if icc.is_null() {
+    // Listen, Bäume, Leisten, Register, Drehfeld, Fortschritt, Rebar, Standardklassen
+    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x400 | 0x4000;
+    const WIN95: u32 = 0xFF;
+    if icc.is_null() || icc.read_unaligned() != 8 {
         return FALSE;
     }
-    let flags = *icc.add(1);
-    if flags & !KNOWN == 0 {
-        TRUE
-    } else {
-        FALSE
-    }
+    let flags = icc.add(1).read_unaligned();
+    let known = if flags & WIN95 == WIN95 { KNOWN | WIN95 } else { KNOWN };
+    (flags & !known == 0) as Bool
 }
 
 // ---- Bildlisten -------------------------------------------------------------------------------

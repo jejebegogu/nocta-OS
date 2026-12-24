@@ -71,18 +71,18 @@ fn active(client: usize) -> usize {
 /// Windows legt dazu den Rahmen außerhalb (-Rand, -Titel); hier liegt bei Kindfenstern der
 /// Client an der Fensterposition (Rahmen von Kindfenstern werden nicht gezeichnet), also 0,0 und
 /// nur die Größe um den Rahmen erweitert (KI-PE-032).
-fn max_rect(client: usize, style: u32) -> (i32, i32, i32, i32) {
+fn max_rect(client: usize, style: u32, bars: (i32, i32)) -> (i32, i32, i32, i32) {
     let mut r = Rect::default();
     // SAFETY: lokales RECT
     unsafe { GetClientRect(client, &mut r) };
-    let (l, t, rr, b) = nc_size(style);
+    let (l, t, rr, b) = nc_size(style, bars);
     (0, 0, r.r - r.l + l + rr, r.b - r.t + t + b)
 }
 
 /// Kind auf die volle Client-Fläche setzen
 fn fit(client: usize, child: usize) {
-    let style = ui(|u| u.wnds.get(&child).map_or(0, |w| w.style));
-    let (x, y, w, h) = max_rect(client, style);
+    let (style, bars) = ui(|u| u.wnds.get(&child).map_or((0, (0, 0)), |w| (w.style, w.bars)));
+    let (x, y, w, h) = max_rect(client, style, bars);
     SetWindowPos(child, 0, x, y, w, h, 0x0004 | 0x0010); // NOZORDER|NOACTIVATE
 }
 
@@ -142,7 +142,7 @@ unsafe fn create_child(client: usize, cs: *const u8, wide: bool) -> usize {
     let id = mdi(client, |m| m.first_id + m.children.len() as u32);
     let title_s = if wide { str_w(title as *const u16) } else { str_a(title as *const u8) };
     let st = (style | WS_CHILD | WS_CLIPSIBLINGS | WS_MAXIMIZE) & !WS_VISIBLE;
-    let (x, y, w, h) = max_rect(client, st);
+    let (x, y, w, h) = max_rect(client, st, scroll::nc_bars(st));
     let h = create_window(
         WS_EX_MDICHILD,
         class_name(class, wide),

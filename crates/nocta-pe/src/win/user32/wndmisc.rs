@@ -679,6 +679,9 @@ fn window_at(u: &Ui, top: usize, x: i32, y: i32) -> usize {
 extern "win64" fn WindowFromPoint(pt: u64) -> usize {
     let (x, y) = point(pt);
     ui(|u| {
+        if let Some(p) = popups::at(u, x, y) {
+            return window_at(u, p, x, y);
+        }
         let top = if u.active != 0 { u.active } else { siblings(u, None).into_iter().find(|h| u.wnds[h].visible).unwrap_or(0) };
         if top == 0 {
             return 0;
@@ -714,6 +717,12 @@ extern "win64" fn ChildWindowFromPoint(parent: usize, pt: u64) -> usize {
 static CURSOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x50);
 pub(super) fn set_cursor(c: usize) -> usize {
     CURSOR.swap(c, std::sync::atomic::Ordering::Relaxed)
+}
+pub(super) fn cursor() -> usize {
+    CURSOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub(super) fn cursor_shown() -> bool {
+    CURSOR_COUNT.load(std::sync::atomic::Ordering::Relaxed) >= 0
 }
 extern "win64" fn GetCursor() -> usize {
     CURSOR.load(std::sync::atomic::Ordering::Relaxed)

@@ -116,6 +116,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   behalten ihre Größe. Nachweis: Tests `certificate_chains`, `display_keyboard_and_internal_paint`,
   `directwrite_fonts` in 64 und 32 Bit; PhotoCraft von Hand headless mit Software-Vulkan. Offen: echte
   Grafikkarte, Direct3D (KI-PE-053), der Launcher selbst.
+- Electron, der Unterbau von Claude und ChatGPT, läuft als Windows-Programm: Seite anzeigen, tippen, klicken,
+  HTTPS, Menüs, schließen. Dafür neu: Handles zwischen Prozessen (D-069), Zeichnen in fremde Fenster,
+  Aufklappfenster (D-070), DPAPI, DirectWrite-Schriftanalyse, statisches TLS für laufende Threads, sofortiges
+  Aufwecken. WordCraft und VectorCraft laufen auch. Nachweis: Tests `services_for_browsers` und
+  `overlay_window_and_foreign_drawing`, alle Tests von nocta-pe in 64 und 32 Bit; Electron 37.2 von Hand headless
+  mit eigener Testseite (10 von 10 Starts). Offen: Claude, ChatGPT und Steam selbst, Sandbox, Grafikkarte (KI-PE-062).
 
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel

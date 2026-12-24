@@ -25,7 +25,26 @@ fn err(code: u32) -> Bool {
 
 // ---- Attributlisten (STARTUPINFOEX) ---------------------------------------------------------------
 
-/// Der Aufbau ist nicht öffentlich: hier Anzahl der Plätze, danach nichts Nennenswertes.
+const ATTRIBUTE_HANDLE_LIST: u32 = 2;
+
+/// Handles aus PROC_THREAD_ATTRIBUTE_HANDLE_LIST; None, wenn die Liste das Attribut nicht enthält
+///
+/// # Safety
+/// `list` ist 0 oder eine mit InitializeProcThreadAttributeList angelegte Liste, deren Werte noch
+/// gültig sind.
+pub(super) unsafe fn handle_list(list: usize) -> Option<Vec<usize>> {
+    if list == 0 {
+        return None;
+    }
+    let used = ((list + 4) as *const u32).read_unaligned() as usize;
+    let entry = |i: usize| std::array::from_fn::<usize, 3, _>(|k| ((list + 24 + 24 * i + 8 * k) as *const usize).read_unaligned());
+    let [_, value, size] = (0..used).map(entry).find(|e| e[0] as u32 == ATTRIBUTE_HANDLE_LIST)?;
+    let n = wow::ptr_size();
+    Some((0..size / n).map(|i| wow::get_ptr((value + i * n) as *const u8)).collect())
+}
+
+/// Der Aufbau ist nicht öffentlich: hier Plätze (u32), belegt (u32), ab Byte 24 je Eintrag
+/// Attribut, Zeiger auf den Wert und Größe (je 8 Byte).
 unsafe extern "win64" fn InitializeProcThreadAttributeList(list: *mut u8, count: u32, _flags: u32, size: *mut u8) -> Bool {
     let need = 24 + 24 * count as usize;
     let have = wow::get_ptr(size);
@@ -41,18 +60,21 @@ unsafe extern "win64" fn UpdateProcThreadAttribute(
     list: *mut u8,
     _flags: u32,
     attribute: usize,
-    _value: usize,
-    _size: usize,
+    value: usize,
+    size: usize,
     _prev: usize,
     _ret: usize,
 ) -> Bool {
     match attribute & 0xFFFF {
-        // HANDLE_LIST: vererbt werden ohnehin nur die Standard-Handles; Vorgaben zu Prozessor-
-        // gruppe, Knoten, Prozessor und Schutzmaßnahmen sind Hinweise
+        // HANDLE_LIST wertet CreateProcess aus; Vorgaben zu Prozessorgruppe, Knoten, Prozessor
+        // und Schutzmaßnahmen sind Hinweise
         2..=5 | 7 => {
             let (max, used) = ((list as *const u32).read_unaligned(), (list.add(4) as *const u32).read_unaligned());
             if used >= max {
                 return err(ERROR_INSUFFICIENT_BUFFER);
+            }
+            for (k, v) in [attribute & 0xFFFF, value, size].into_iter().enumerate() {
+                (list.add(24 + 24 * used as usize + 8 * k) as *mut usize).write_unaligned(v);
             }
             (list.add(4) as *mut u32).write_unaligned(used + 1);
             TRUE
@@ -255,6 +277,7 @@ unsafe fn spawn(mode: i32, path: *const u16, argv: *const u8, envp: *const u8) -
         None,
         std::ptr::null(),
         pi.as_mut_ptr(),
+        false,
     ) == FALSE
     {
         set_errno(match teb::last_error() {

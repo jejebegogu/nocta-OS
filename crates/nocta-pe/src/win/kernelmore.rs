@@ -54,11 +54,29 @@ unsafe extern "win64" fn CreateFile2(name: *const u16, access: u32, share: u32, 
 
 // ---- Handles ----------------------------------------------------------------------------------
 
-/// Vermerkte Eigenschaften (HANDLE_FLAG_INHERIT 1, HANDLE_FLAG_PROTECT_FROM_CLOSE 2). Geerbt
-/// werden nur die drei Standard-Handles aus STARTUPINFO (KI-PE-007).
+/// Vermerkte Eigenschaften (HANDLE_FLAG_INHERIT 1, HANDLE_FLAG_PROTECT_FROM_CLOSE 2). Vererbt
+/// wird nur, was HANDLE_FLAG_INHERIT trägt (xproc.rs).
 static FLAGS: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
+const HANDLE_FLAG_INHERIT: u32 = 1;
 
-extern "win64" fn SetHandleInformation(h: usize, mask: u32, flags: u32) -> Bool {
+/// Handles, die ein Kind mit bInheritHandles bekommt
+pub(super) fn inheritable() -> Vec<usize> {
+    FLAGS.lock().unwrap().iter().filter(|e| e.1 & HANDLE_FLAG_INHERIT != 0 && handles::get(e.0).is_some()).map(|e| e.0).collect()
+}
+
+/// Neues Handle nach den SECURITY_ATTRIBUTES { nLength, lpSecurityDescriptor, bInheritHandle }
+/// seines Erzeugers als vererbbar vermerken; liefert `h` unverändert zurück.
+///
+/// # Safety
+/// `sa` ist 0 oder zeigt auf SECURITY_ATTRIBUTES des Programms.
+pub(super) unsafe fn created(h: usize, sa: usize) -> usize {
+    if sa != 0 && handles::get(h).is_some() && ((sa + 2 * wow::ptr_size()) as *const i32).read_unaligned() != 0 {
+        SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    }
+    h
+}
+
+pub(super) extern "win64" fn SetHandleInformation(h: usize, mask: u32, flags: u32) -> Bool {
     if handles::get(h).is_none() {
         return err(ERROR_INVALID_HANDLE);
     }

@@ -168,9 +168,8 @@ fn attach(hwnd: usize, i: &Info, buddy: usize) {
     if buddy == 0 || i.style & (UDS_ALIGNLEFT | UDS_ALIGNRIGHT) == 0 {
         return;
     }
-    let b = ui(|u| u.wnds.get(&buddy).filter(|w| w.parent == i.parent).map(|w| (w.x, w.y, w.cw, w.ch, w.style)));
-    let Some((bx, by, bcw, bch, bst)) = b else { return };
-    let (l, t, r, bb) = nc_size(bst);
+    let b = ui(|u| u.wnds.get(&buddy).filter(|w| w.parent == i.parent).map(|w| (w.x, w.y, w.cw, w.ch, nc_size(w.style, w.bars))));
+    let Some((bx, by, bcw, bch, (l, t, r, bb))) = b else { return };
     let (bw, bh) = (bcw + l + r, bch + t + bb);
     let w = i.cw.max(1);
     // Windows verkleinert den Partner um die Breite des Drehfelds und setzt es bündig daneben

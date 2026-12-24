@@ -1028,11 +1028,24 @@ extern "win64" fn WTSUnRegisterSessionNotification(_hwnd: usize) -> Bool {
     TRUE
 }
 
+/// Der Dienst für Remotedesktop-Sitzungen fehlt (KI-PE-057)
+unsafe extern "win64" fn WTSQuerySessionInformationW(_server: usize, _session: u32, _class: u32, out: *mut u8, bytes: *mut u32) -> Bool {
+    if !out.is_null() {
+        crate::wow::put_ptr(out, 0);
+    }
+    if !bytes.is_null() {
+        bytes.write_unaligned(0);
+    }
+    teb::set_last_error(ERROR_NOT_SUPPORTED);
+    FALSE
+}
+extern "win64" fn WTSFreeMemory(_p: usize) {}
+
 pub fn wtsapi32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![WTSRegisterSessionNotification, WTSUnRegisterSessionNotification]
+    t![WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, WTSQuerySessionInformationW, WTSFreeMemory]
 }
 
 pub fn exports() -> super::ExportTable {

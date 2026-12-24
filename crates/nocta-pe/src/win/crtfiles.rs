@@ -886,6 +886,7 @@ fn popen(cmd: &str, mode: &str) -> usize {
             None,
             si.as_ptr() as *const u8,
             pi.as_mut_ptr(),
+            false,
         );
         handles::close(child);
         if ok == 0 {

@@ -10,7 +10,6 @@ use super::super::gdi32::{DT_RIGHT, DT_SINGLELINE, DT_VCENTER};
 use super::super::rsrc::{self, Id};
 use super::*;
 use smithay_client_toolkit::shell::xdg::popup::Popup;
-use smithay_client_toolkit::shell::xdg::XdgSurface;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const MENU_H: i32 = 26;
@@ -765,7 +764,7 @@ fn run(hwnd: usize, src: Source, first: Option<Open>) -> Option<usize> {
         let Some(events) = events else { break };
         for e in events {
             match e {
-                Event::PopupConfigure { surface } => {
+                Event::PopupConfigure { surface, .. } => {
                     if let Some(o) = stack.iter_mut().find(|o| o.sid == surface) {
                         o.configured = true;
                         draw(o);

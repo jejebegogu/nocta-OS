@@ -1057,7 +1057,7 @@ unsafe extern "win64" fn DosDateTimeToFileTime(date: u16, time: u16, ft: *mut u6
 // ---- Gebietsschema-Namen und Ex-Varianten ---------------------------------------------------
 
 /// Bekannte Gebietsschema-Namen ↔ LCID
-const LOCALE_NAMES: [(&str, u32); 10] = [
+static LOCALE_NAMES: [(&str, u32); 10] = [
     ("de-DE", 0x0407),
     ("en-US", 0x0409),
     ("en-GB", 0x0809),
@@ -1070,6 +1070,9 @@ const LOCALE_NAMES: [(&str, u32); 10] = [
     ("pl-PL", 0x0415),
 ];
 
+pub(super) fn locale_names() -> impl Iterator<Item = &'static str> {
+    LOCALE_NAMES.iter().map(|(n, _)| *n)
+}
 /// LCID zu einem Namen: NULL = Benutzerstandard, "" = invariant, "!x-sys-default-locale" = System
 unsafe fn lcid_of(name: *const u16) -> Option<u32> {
     let Some(n) = str_w(name) else { return Some(LOCALE_USER_DEFAULT) };
@@ -1099,6 +1102,15 @@ pub(super) fn locale_of(lcid: u32) -> Option<String> {
 }
 unsafe extern "win64" fn LCIDToLocaleName(lcid: u32, buf: *mut u16, cap: i32, _flags: u32) -> i32 {
     GetLocaleInfoW(lcid, 0x5C, buf, cap)
+}
+unsafe extern "win64" fn GetUserDefaultLocaleName(buf: *mut u16, cap: i32) -> i32 {
+    GetLocaleInfoW(LOCALE_USER_DEFAULT, 0x5C, buf, cap)
+}
+unsafe extern "win64" fn GetSystemDefaultLocaleName(buf: *mut u16, cap: i32) -> i32 {
+    GetLocaleInfoW(LOCALE_SYSTEM_DEFAULT, 0x5C, buf, cap)
+}
+unsafe extern "win64" fn IsValidLocaleName(name: *const u16) -> Bool {
+    (!name.is_null() && lcid_of(name).is_some()) as Bool
 }
 unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mut u16, cap: i32) -> i32 {
     match lcid_of(name) {
@@ -1429,7 +1441,7 @@ unsafe extern "win64" fn GetStringTypeA(lcid: u32, kind: u32, src: *const u8, n:
 
 /// Ruft den Rückruf mit jeder bekannten LCID als achtstellige Hexzahl auf
 unsafe extern "win64" fn EnumSystemLocalesW(proc_: usize, _flags: u32) -> Bool {
-    for (_, l) in LOCALE_NAMES {
+    for (_, l) in &LOCALE_NAMES {
         // Rust-Heap liegt bei 32-Bit-Programmen unter 2 GiB (D-030)
         let s: Vec<u16> = format!("{l:08X}").encode_utf16().chain([0]).collect();
         if crate::wow::call_app(proc_, &[s.as_ptr() as usize]) as u32 == 0 {
@@ -1471,6 +1483,9 @@ pub fn kernel32_exports() -> super::ExportTable {
         EnumSystemLocalesW,
         LocaleNameToLCID,
         LCIDToLocaleName,
+        GetUserDefaultLocaleName,
+        GetSystemDefaultLocaleName,
+        IsValidLocaleName,
         GetLocalTime,
         FileTimeToSystemTime,
         SystemTimeToFileTime,

@@ -341,6 +341,17 @@ unsafe fn file_info(name: String, attrs: u32, info: *mut u8, size: u32, flags: u
     ret
 }
 
+/// Leisten am Bildschirmrand: Die Nocta-Leiste ist kein Windows-Fenster; 0 heißt „keine Leiste“
+extern "win64" fn SHAppBarMessage(_message: u32, _data: usize) -> usize {
+    0
+}
+/// Eigenschaften eines Fensters für die Taskleiste von Windows (KI-PE-057)
+unsafe extern "win64" fn SHGetPropertyStoreForWindow(_hwnd: usize, _iid: usize, out: *mut u8) -> i32 {
+    if !out.is_null() {
+        crate::wow::put_ptr(out, 0);
+    }
+    0x8000_4001_u32 as i32 // E_NOTIMPL
+}
 pub(crate) unsafe extern "win64" fn SHGetFileInfoW(path: *const u16, attrs: u32, info: *mut u8, size: u32, flags: u32) -> usize {
     let name = if flags & SHGFI_PIDL != 0 { pidl_path(path as *const u8) } else { str_w(path) };
     let Some(name) = name else { return 0 };
@@ -566,7 +577,7 @@ unsafe fn shell_execute(
             let mut pi = [0usize; 3];
             let si = [0u8; 104];
             let started = process::as_admin(verb == "runas", || {
-                process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr())
+                process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr(), false)
             });
             if started == FALSE {
                 return Err(teb::last_error());
@@ -1024,6 +1035,8 @@ pub fn exports() -> super::ExportTable {
         CommandLineToArgvW,
         SHChangeNotify,
         SHGetFileInfoW,
+        SHAppBarMessage,
+        SHGetPropertyStoreForWindow,
         SHGetFileInfoA,
         Shell_NotifyIconW,
         Shell_NotifyIconA,

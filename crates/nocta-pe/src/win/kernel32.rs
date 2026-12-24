@@ -489,7 +489,7 @@ pub(crate) unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryB
     std::mem::size_of::<MemoryBasicInformation>()
 }
 
-unsafe extern "win64" fn VirtualProtect(addr: usize, len: usize, new: u32, old: *mut u32) -> Bool {
+pub(super) unsafe extern "win64" fn VirtualProtect(addr: usize, len: usize, new: u32, old: *mut u32) -> Bool {
     if old.is_null() {
         teb::set_last_error(998); // ERROR_NOACCESS, wie Windows bei NULL
         return FALSE;
@@ -515,7 +515,7 @@ fn mem_error(e: i32) -> u32 {
     }
 }
 
-unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize {
+pub(super) unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize {
     const MEM_RESET: u32 = 0x80000;
     const MEM_RESET_UNDO: u32 = 0x1000000;
     if alloc_type & (MEM_RESET | MEM_RESET_UNDO) != 0 {
@@ -574,7 +574,7 @@ unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32,
     p
 }
 
-unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_type: u32) -> Bool {
+pub(super) unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_type: u32) -> Bool {
     const MEM_RELEASE: u32 = 0x8000;
     const MEM_DECOMMIT: u32 = 0x4000;
     if free_type & MEM_RELEASE != 0 {

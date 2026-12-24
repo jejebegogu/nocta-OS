@@ -355,7 +355,11 @@ extern "win64" fn FrameRgn(hdc: usize, h: usize, brush: usize, w: i32, hh: i32) 
 
 /// Größe der Zielfläche des DC (Fenster-Client bzw. Bitmap)
 fn target_size(hdc: usize) -> Option<(i32, i32)> {
-    draw(hdc, |_, _, c| (c.w, c.h))
+    // Die Frage allein gilt nicht als Zeichnen (siehe `Wnd::drawn`)
+    match gdi(|g| g.dcs.get(&hdc).map(|d| d.target))? {
+        Target::Window(hwnd) => user32::drawing_size(hwnd),
+        Target::Bitmap(_) => draw(hdc, |_, _, c| (c.w, c.h)),
+    }
 }
 /// Aktuellen Ausschneidebereich (Gerät) durch `f` ersetzen; None = ganze Fläche
 fn update_clip(hdc: usize, f: impl FnOnce(Option<Vec<R>>, (i32, i32), (i32, i32)) -> Option<Vec<R>>) -> i32 {

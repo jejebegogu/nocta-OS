@@ -65,6 +65,9 @@ pub(super) unsafe extern "win64" fn RoGetActivationFactory(_class: usize, _iid: 
         E_POINTER
     }
 }
+pub(super) unsafe extern "win64" fn RoActivateInstance(class: usize, out: *mut u8) -> i32 {
+    RoGetActivationFactory(class, 0, out)
+}
 /// Fehlertexte für einen Debugger; ohne einen bleibt der Aufruf wirkungslos und meldet FALSE
 pub(super) extern "win64" fn RoOriginateErrorW(_error: i32, _len: u32, _text: usize) -> i32 {
     0
@@ -108,6 +111,67 @@ unsafe extern "win64" fn UiaGetReservedNotSupportedValue(out: *mut u8) -> i32 {
 unsafe extern "win64" fn UiaGetReservedMixedAttributeValue(out: *mut u8) -> i32 {
     null_out(out);
     E_NOTIMPL
+}
+
+extern "win64" fn UiaRaiseStructureChangedEvent(_provider: usize, _kind: u32, _runtime_id: usize, _n: i32) -> i32 {
+    0
+}
+extern "win64" fn UiaDisconnectAllProviders() -> i32 {
+    0
+}
+
+// ---- Bedienungshilfen (oleacc): niemand fragt ab, was in einem Fenster steht ----------------------------
+
+unsafe extern "win64" fn CreateStdAccessibleObject(_hwnd: usize, _id: i32, _iid: usize, out: *mut u8) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+unsafe extern "win64" fn AccessibleObjectFromWindow(_hwnd: usize, _id: u32, _iid: usize, out: *mut u8) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+unsafe extern "win64" fn AccessibleChildren(_parent: usize, _start: i32, _n: i32, _out: usize, got: *mut i32) -> i32 {
+    if !got.is_null() {
+        got.write_unaligned(0);
+    }
+    E_NOTIMPL
+}
+unsafe extern "win64" fn WindowFromAccessibleObject(_object: usize, out: *mut u8) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+/// Antwort auf WM_GETOBJECT; ein Fehlercode heißt „kein Objekt“
+extern "win64" fn LresultFromObject(_iid: usize, _wp: usize, _object: usize) -> isize {
+    E_NOTIMPL as isize
+}
+
+// ---- Sicherheitszonen des Internet Explorers -----------------------------------------------------------
+
+unsafe extern "win64" fn CoInternetCreateSecurityManager(_provider: usize, out: *mut u8, _reserved: u32) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+
+// ---- Leistungszähler -----------------------------------------------------------------------------------
+
+unsafe extern "win64" fn PdhOpenQueryW(_source: usize, _user: usize, out: *mut u8) -> u32 {
+    const PDH_CSTATUS_NO_MACHINE: u32 = 0x8000_07D0;
+    null_out(out);
+    PDH_CSTATUS_NO_MACHINE
+}
+/// Es gibt keine offenen Abfragen: jedes Handle ist ungültig
+const PDH_INVALID_HANDLE: u32 = 0xC000_0BBC;
+extern "win64" fn PdhAddEnglishCounterW(_query: usize, _path: usize, _user: usize, _counter: usize) -> u32 {
+    PDH_INVALID_HANDLE
+}
+extern "win64" fn PdhCollectQueryData(_query: usize) -> u32 {
+    PDH_INVALID_HANDLE
+}
+extern "win64" fn PdhGetFormattedCounterValue(_counter: usize, _format: u32, _kind: usize, _value: usize) -> u32 {
+    PDH_INVALID_HANDLE
+}
+extern "win64" fn PdhCloseQuery(_query: usize) -> u32 {
+    PDH_INVALID_HANDLE
 }
 
 // ---- Farbprofile: Nocta verwaltet keine ----------------------------------------------------------------
@@ -164,10 +228,21 @@ pub fn d3d11_exports() -> super::ExportTable {
     t![D3D11CreateDevice]
 }
 pub fn winrt_exports() -> super::ExportTable {
-    t![RoGetActivationFactory, RoOriginateErrorW, RoInitialize, RoUninitialize]
+    t![RoGetActivationFactory, RoActivateInstance, RoOriginateErrorW, RoInitialize, RoUninitialize]
+}
+pub fn oleacc_exports() -> super::ExportTable {
+    t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]
+}
+pub fn urlmon_exports() -> super::ExportTable {
+    t![CoInternetCreateSecurityManager]
+}
+pub fn pdh_exports() -> super::ExportTable {
+    t![PdhOpenQueryW, PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhCloseQuery]
 }
 pub fn uia_exports() -> super::ExportTable {
     t![
+        UiaRaiseStructureChangedEvent,
+        UiaDisconnectAllProviders,
         UiaClientsAreListening,
         UiaLookupId,
         UiaRaiseAutomationEvent,

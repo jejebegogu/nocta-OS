@@ -2,11 +2,12 @@
 //! Rasteroperationen (ROP3 für PatBlt/BitBlt), Polygone, Bézierkurven, Bögen, Rundrechtecke,
 //! Füllen, ExtTextOut.
 
+use super::advanced::AD_COUNTERCLOCKWISE;
 use super::*;
 
 // ---- Ursprünge, Modi -------------------------------------------------------------------------
 
-fn with_dc<T>(hdc: usize, f: impl FnOnce(&mut Dc) -> T) -> Option<T> {
+pub(super) fn with_dc<T>(hdc: usize, f: impl FnOnce(&mut Dc) -> T) -> Option<T> {
     gdi(|g| g.dcs.get_mut(&hdc).map(f))
 }
 unsafe fn put_point(p: *mut [i32; 2], v: (i32, i32)) {
@@ -448,6 +449,18 @@ unsafe extern "win64" fn PolyBezierTo(hdc: usize, p: *const [i32; 2], n: u32) ->
     r
 }
 
+/// Bogen im Drehsinn des DC (SetArcDirection)
+#[allow(clippy::too_many_arguments)]
+fn dc_arc(hdc: usize, l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> Vec<(i32, i32)> {
+    if with_dc(hdc, |d| d.advanced.arc_direction).unwrap_or(AD_COUNTERCLOCKWISE) == AD_COUNTERCLOCKWISE {
+        return arc_points(l, t, r, b, xs, ys, xe, ye);
+    }
+    // Im Uhrzeigersinn: derselbe Bogen rückwärts durchlaufen
+    let mut v = arc_points(l, t, r, b, xe, ye, xs, ys);
+    v.reverse();
+    v
+}
+
 /// Punkte einer Ellipse (Rahmen l,t,r,b) vom Strahl zu (xs, ys) gegen den Uhrzeigersinn bis
 /// zum Strahl zu (xe, ye); gleiche Strahlen = volle Ellipse
 fn arc_points(l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> Vec<(i32, i32)> {
@@ -468,23 +481,23 @@ fn arc_points(l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32
         .collect()
 }
 extern "win64" fn Arc(hdc: usize, l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> i32 {
-    shape(hdc, &arc_points(l, t, r, b, xs, ys, xe, ye), false, false)
+    shape(hdc, &dc_arc(hdc, l, t, r, b, xs, ys, xe, ye), false, false)
 }
 extern "win64" fn ArcTo(hdc: usize, l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> i32 {
     let Some(pos) = with_dc(hdc, |d| d.pos) else { return 0 };
     let mut v = vec![pos];
-    v.extend(arc_points(l, t, r, b, xs, ys, xe, ye));
+    v.extend(dc_arc(hdc, l, t, r, b, xs, ys, xe, ye));
     let res = shape(hdc, &v, false, false);
     with_dc(hdc, |d| d.pos = *v.last().unwrap());
     res
 }
 extern "win64" fn Pie(hdc: usize, l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> i32 {
     let mut v = vec![((l + r) / 2, (t + b) / 2)];
-    v.extend(arc_points(l, t, r, b, xs, ys, xe, ye));
+    v.extend(dc_arc(hdc, l, t, r, b, xs, ys, xe, ye));
     shape(hdc, &v, true, true)
 }
 extern "win64" fn Chord(hdc: usize, l: i32, t: i32, r: i32, b: i32, xs: i32, ys: i32, xe: i32, ye: i32) -> i32 {
-    shape(hdc, &arc_points(l, t, r, b, xs, ys, xe, ye), true, true)
+    shape(hdc, &dc_arc(hdc, l, t, r, b, xs, ys, xe, ye), true, true)
 }
 /// AngleArc: Linie von der aktuellen Position zum Bogenanfang, Bogen (Grad, gegen den Uhrzeigersinn)
 extern "win64" fn AngleArc(hdc: usize, x: i32, y: i32, radius: u32, start: f32, sweep: f32) -> i32 {

@@ -9,12 +9,14 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 mod absent;
+mod aclapi;
 pub mod advapi32;
 mod aio;
 mod audio;
 mod bcrypt;
 mod capi;
 mod certchain;
+mod certfind;
 mod certstore;
 mod changenotify;
 pub mod comctl32;
@@ -31,8 +33,10 @@ mod cxxeh32;
 mod cxxeh4;
 mod dbghelp;
 pub mod desktop;
+mod devices;
 mod dirwatch;
 mod display;
+mod dpapi;
 mod dwrite;
 mod eventlog;
 mod fiber;
@@ -45,6 +49,7 @@ mod gdiplus;
 pub mod handles;
 pub mod hashes;
 pub mod heap;
+mod hstring;
 pub mod icons;
 mod iphlpapi;
 mod jobs;
@@ -55,17 +60,21 @@ pub mod keyboard;
 mod keymap;
 mod memstream;
 mod mmdevapi;
+mod modhead;
 pub(crate) mod msi;
 pub mod msvcrt;
+mod netchange;
 mod netdb;
 pub mod nls;
 mod ntfile;
+mod objinfo;
 pub mod ole32;
 pub mod oleaut32;
 mod pathcch;
 pub mod paths;
 pub mod printf;
 pub mod process;
+mod procinfo;
 mod procmore;
 mod propstore;
 mod propsys;
@@ -95,10 +104,13 @@ mod vcrt;
 pub(crate) mod version;
 mod vulkan;
 mod waveout;
+mod winhttp;
 mod winmm;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
+mod wsacat;
+pub mod xproc;
 
 use std::sync::Mutex;
 
@@ -196,7 +208,14 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
     // API-Sets der Kernfunktionen (api-ms-win-core-*) zeigen auf kernel32, wie unter Windows
     // auf kernelbase; die Registry-Gruppe gehört zu advapi32 (eigener Eintrag unten)
     let n = if n.starts_with("api-ms-win-core-winrt-") || n.starts_with("api-ms-win-core-com-") { "combase".to_string() } else { n };
-    let n = if n.starts_with("api-ms-win-core-") && !n.starts_with("api-ms-win-core-registry-") { "kernel32".to_string() } else { n };
+    let n = if (n.starts_with("api-ms-win-core-") || n.starts_with("api-ms-win-appmodel-")) && !n.starts_with("api-ms-win-core-registry-") {
+        "kernel32".to_string()
+    } else {
+        n
+    };
+    let n = if n.starts_with("api-ms-win-shcore-") { "shcore".to_string() } else { n };
+    let n = if n.starts_with("api-ms-win-power-") { "powrprof".to_string() } else { n };
+    let n = if n.starts_with("api-ms-win-downlevel-shell32-") { "shell32".to_string() } else { n };
     match n.as_str() {
         "kernel32" | "kernelbase" => {
             let mut t = kernel32::exports();
@@ -213,6 +232,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(dirwatch::changes_exports());
             t.extend(pathcch::exports());
             t.extend(kernelx::exports());
+            t.extend(procinfo::exports());
             t.extend(sync::exports());
             t.extend(toolhelp::exports());
             t.extend(dirwatch::kernel32_exports());
@@ -232,6 +252,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(aio::ntdll_exports());
             t.extend(kernelmore::ntdll_exports());
             t.extend(ntfile::exports());
+            t.extend(objinfo::exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
         }
@@ -277,6 +298,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "ole32" | "combase" => {
             let mut t = ole32::exports();
             t.extend(absent::winrt_exports());
+            t.extend(hstring::exports());
             Some(t)
         }
         "dwrite" => Some(dwrite::exports()),
@@ -287,9 +309,15 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "ws2_32" | "wsock32" => {
             let mut t = ws2_32::exports();
             t.extend(netdb::exports());
+            t.extend(wsacat::exports());
             Some(t)
         }
-        "iphlpapi" => Some(iphlpapi::exports()),
+        "iphlpapi" => {
+            let mut t = iphlpapi::exports();
+            t.extend(netchange::exports());
+            Some(t)
+        }
+        "winhttp" => Some(winhttp::exports()),
         "rpcrt4" => Some(rpcrt4::exports()),
         "secur32" | "sspicli" => Some(secur32::exports()),
         "mswsock" => Some(ws2_32::mswsock_exports()),
@@ -305,8 +333,10 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "psapi" => Some(toolhelp::psapi_exports()),
         "crypt32" | "dpapi" => {
             let mut t = crypt32::exports();
+            t.extend(dpapi::exports());
             t.extend(certstore::exports());
             t.extend(certchain::exports());
+            t.extend(certfind::exports());
             Some(t)
         }
         "userenv" => Some(kernelmore::userenv_exports()),
@@ -323,7 +353,16 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "dxgi" => Some(absent::dxgi_exports()),
         "d3d11" => Some(absent::d3d11_exports()),
+        "oleacc" => Some(absent::oleacc_exports()),
+        "urlmon" => Some(absent::urlmon_exports()),
+        "pdh" => Some(absent::pdh_exports()),
         "uiautomationcore" => Some(absent::uia_exports()),
+        "powrprof" => Some(procinfo::power_exports()),
+        "setupapi" => Some(devices::setupapi_exports()),
+        "cfgmgr32" => Some(devices::cfgmgr32_exports()),
+        "bthprops.cpl" | "bthprops" => Some(devices::bluetooth_exports()),
+        "hid" => Some(devices::hid_exports()),
+        "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "wintrust" => Some(trust::wintrust_exports()),
@@ -346,6 +385,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = advapi32::exports();
             t.extend(security::exports());
             t.extend(filesec::exports());
+            t.extend(aclapi::exports());
             t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
             t.extend(capi::exports());
             t.extend(eventlog::exports());

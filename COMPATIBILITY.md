@@ -58,6 +58,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **7-Zip 26.06 x64** über `nocta-winget install 7zip.7zip` (NSIS-artiger `/S`-Installer, msvcrt-Programm) | `7z a` (7z, LZMA2 -mx9 -mmt4), `7z a -tzip`, `7z t`, `7z l`, `7z x`: entpackte Dateien byte-gleich, ZIP zusätzlich mit Pythons zipfile geprüft | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/clipboard.c` (`-mwindows`) | Zwei Programme im headless-Compositor: das eine kopiert „Grüße aus Nocta ✓“ (CF_UNICODETEXT, CF_TEXT abgeleitet, Formate zählen/aufzählen, Fehler bei geschlossener Ablage), das andere liest den Text über die Wayland-Auswahl; SHBrowseForFolderW mit Rückruf (BFFM_INITIALIZED → BFFM_SETSELECTIONW, BFFM_SELCHANGED mit PIDL), Eingabetaste → Pfad und Anzeigename | ✅ (64 und 32 Bit) | `clipboard_and_folder_dialog` | 2026-12-19 |
 | **7-Zip 26.06 x64, 7zG** (Oberfläche) | Im headless-Compositor: „Add to Archive“ (`7zG a -ad`) zeigt alle Felder samt Speicherbedarf, Eingabetaste erzeugt ein gültiges Archiv (`7z t`: Everything is Ok); `7zG a`/`7zG x` mit Fortschrittsfenster, Ergebnis byte-gleich | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
+| `tests/pe/dienste.c` | DPAPI (Rundlauf, falsches Salz, veränderte Daten), 300 Runden MsgWaitForMultipleObjects ohne Wartezeit, vererbte Pipe und verdoppelte Dateiabbildung im Kindprozess, Zeiten eines beendeten Kindes, NtQueryObject, HSTRING, WSAEnumProtocolsW | ✅ (64 und 32 Bit) | `services_for_browsers` | 2026-12-24 |
+| `tests/pe/aufklapp.c` | Selbst gezeichnetes Aufklappfenster (UpdateLayeredWindow mit Deckkraft je Pixel, Lage, Mauseinfang, Verschieben, Schließen); zweiter Prozess malt in das Fenster, auch mit verschobenen Weltkoordinaten | ✅ (64 und 32 Bit) | `overlay_window_and_foreign_drawing` | 2026-12-24 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -842,6 +844,78 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     RoGetActivationFactory, Uia-Funktionen, WcsGetDefaultColorProfile(Size). Dazu RoInitialize,
     RoUninitialize, RoOriginateErrorW, WcsGetUsePerUserProfiles, GetColorDirectoryW.
 
+- **Für Browser und Electron (2026-12-24, D-069, D-070), 64 und 32 Bit:**
+  - **advapi32:** BuildExplicitAccessWithNameW, BuildTrusteeWithSidW, GetAce, GetNamedSecurityInfoW,
+    GetSecurityInfo, MapGenericMask, SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo.
+  - **combase, ole32:** RoActivateInstance, WindowsCreateString, WindowsCreateStringReference,
+    WindowsDeleteString, WindowsDuplicateString, WindowsGetStringLen, WindowsGetStringRawBuffer,
+    WindowsIsStringEmpty.
+  - **crypt32, dpapi:** CertAddCertificateContextToStore, CertCompareCertificateName, CertControlStore,
+    CertFindCertificateInStore, CertFindChainInStore, CertGetIntendedKeyUsage, CertGetNameStringW,
+    CertVerifyTimeValidity, CryptAcquireCertificatePrivateKey, CryptMsgClose, CryptMsgGetParam,
+    CryptProtectData, CryptQueryObject, CryptUnprotectData, CryptVerifyCertificateSignatureEx.
+  - **dwmapi:** DwmEnableBlurBehindWindow, DwmGetCompositionTimingInfo.
+  - **gdi32:** ChoosePixelFormat, DescribePixelFormat, GetArcDirection, GetCurrentObject, GetGraphicsMode,
+    GetPixelFormat, GetWorldTransform, ModifyWorldTransform, SetArcDirection, SetGraphicsMode,
+    SetPixelFormat, SetWorldTransform, SwapBuffers.
+  - **iphlpapi:** CancelIPChangeNotify, GetInterfaceInfo, IpReleaseAddress, IpRenewAddress,
+    NotifyAddrChange.
+  - **kernel32:** CheckRemoteDebuggerPresent, CompareObjectHandles, CreateRemoteThread,
+    CreateRemoteThreadEx, DiscardVirtualMemory, EnumSystemLocalesEx, GetCurrentPackageFamilyName,
+    GetCurrentPackageFullName, GetMaximumProcessorCount, GetMaximumProcessorGroupCount,
+    GetPackageFamilyName, GetProcessHandleCount, GetProcessHeaps, GetProcessInformation,
+    GetProcessMitigationPolicy, GetSystemDefaultLocaleName, GetSystemPowerStatus, GetThreadDescription,
+    GetThreadInformation, GetThreadPriorityBoost, GetUserDefaultLocaleName, HeapLock, HeapUnlock, HeapWalk,
+    IsValidLocaleName, PowerClearRequest, PowerCreateRequest, PowerSetRequest, PrefetchVirtualMemory,
+    QueryProcessCycleTime, QueryUnbiasedInterruptTime, QueryUnbiasedInterruptTimePrecise,
+    SetProcessInformation, SetProcessMitigationPolicy, SetProcessShutdownParameters, SetThreadDescription,
+    SetThreadInformation, SetThreadPriorityBoost, VirtualAllocEx, VirtualFreeEx, VirtualProtectEx,
+    WerRegisterRuntimeExceptionModule, WerUnregisterRuntimeExceptionModule.
+  - **ntdll:** NtQueryObject, NtQuerySection.
+  - **powrprof:** CallNtPowerInformation, PowerDeterminePlatformRoleEx.
+  - **shell32:** SHAppBarMessage, SHGetPropertyStoreForWindow.
+  - **user32:** AllowSetForegroundWindow, CloseTouchInputHandle, CreateDesktopW, CreateWindowStationW,
+    DefRawInputProc, EnableNonClientDpiScaling, GetCursorInfo, GetGuiResources, GetLastInputInfo,
+    GetLayeredWindowAttributes, GetPointerDevice, GetPointerDevices, GetPointerPenInfo, GetPointerType,
+    GetQueueStatus, GetRawInputData, GetRawInputDeviceInfoW, GetRawInputDeviceList,
+    GetWindowDisplayAffinity, GetWindowRgn, IsWindowArranged, PrintWindow, RegisterHotKey,
+    RegisterPointerDeviceNotifications, RegisterPowerSettingNotification, RegisterSuspendResumeNotification,
+    SendInput, SetKeyboardState, SetLayeredWindowAttributes, SetProcessWindowStation, SetWinEventHook,
+    SetWindowDisplayAffinity, SetWindowRgn, UnhookWinEvent, UnregisterHotKey,
+    UnregisterPowerSettingNotification, UnregisterSuspendResumeNotification, UpdateLayeredWindow,
+    UpdateLayeredWindowIndirect, WindowFromDC.
+  - **uxtheme:** GetThemeBackgroundContentRect, GetThemePartSize.
+  - **winhttp:** WinHttpCloseHandle, WinHttpGetDefaultProxyConfiguration,
+    WinHttpGetIEProxyConfigForCurrentUser, WinHttpGetProxyForUrl, WinHttpOpen, WinHttpSetTimeouts.
+  - **ws2_32:** WSADuplicateSocketW, WSAEnumProtocolsW, WSALookupServiceBeginW, WSALookupServiceEnd,
+    WSALookupServiceNextW, WSASetServiceW.
+  - **wtsapi32:** WTSFreeMemory, WTSQuerySessionInformationW.
+  - DirectWrite zusätzlich: IDWriteFactory3, Schriftanalyse (Zeichenbilder und Umrisse), Schriftlader und
+    Schriftsammlungen des Programms. Statisches TLS spät geladener DLLs in allen Threads. Zeichnen in
+    Fenster anderer Prozesse. CreateProcess vererbt Handles, DuplicateHandle arbeitet zwischen Prozessen.
+  - Wünsche, die Nocta nicht erfüllt, melden das (KI-PE-057): RegisterHotKey, SendInput, CreateDesktopW,
+    SetWinEventHook, SetProcessMitigationPolicy, PowerSetRequest, SHGetPropertyStoreForWindow,
+    WTSQuerySessionInformationW, WSALookupServiceBeginW und verwandte. OpenGL-Pixelformate gibt es nicht
+    (KI-PE-061).
+- **Vorhanden, finden aber nichts (KI-PE-053, KI-PE-057):**
+  - **bthprops.cpl:** BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
+    BluetoothFindNextDevice, BluetoothFindRadioClose.
+  - **cfgmgr32:** CM_Get_Child, CM_Get_DevNode_PropertyW, CM_Get_DevNode_Registry_PropertyW,
+    CM_Get_DevNode_Status, CM_Get_Device_IDW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW,
+    CM_Get_Parent, CM_Get_Sibling, CM_Locate_DevNodeW, CM_Open_DevNode_Key.
+  - **hid:** HidD_GetAttributes, HidD_GetPreparsedData.
+  - **oleacc:** AccessibleChildren, AccessibleObjectFromWindow, CreateStdAccessibleObject,
+    LresultFromObject, WindowFromAccessibleObject.
+  - **pdh:** PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterValue,
+    PdhOpenQueryW.
+  - **setupapi:** SetupDiCreateDeviceInfoList, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
+    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    SetupDiGetDevicePropertyW, SetupDiGetDeviceRegistryPropertyW, SetupDiOpenDevRegKey,
+    SetupDiOpenDeviceInfoW, SetupDiOpenDeviceInterfaceW.
+  - **uiautomationcore:** UiaDisconnectAllProviders, UiaRaiseStructureChangedEvent.
+  - **urlmon:** CoInternetCreateSecurityManager.
+  - **winusb:** WinUsb_Initialize.
+
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
 | Programm | Geprüft | Ergebnis |
@@ -850,6 +924,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Python 3.15 | Ausnahmen, subprocess, asyncio, Threads, ssl/HTTPS, mmap, sqlite3, winreg | läuft; `multiprocessing` nicht (KI-PE-007) |
 | PhotoCraft 0.24.6 (ArtCraft, selbst gebaut) | neues Bild, Namen tippen, Pinselstrich, als PSD speichern, Öffnen-Dialog | läuft mit Software-Vulkan; CPU-Modus nicht (KI-PE-053) |
 | SoundCraft 0.21.0 (ArtCraft, selbst gebaut) | WAV importieren und abspielen, auf neuer Spur aufnehmen | läuft mit Software-Vulkan; MIDI-Geräte nicht (KI-PE-042) |
+| WordCraft (ArtCraft, selbst gebaut) | Text tippen, als .docx speichern | läuft mit Software-Vulkan |
+| VectorCraft (ArtCraft, selbst gebaut) | neues Dokument, Rechteck zeichnen | läuft mit Software-Vulkan |
+| Electron 37.2 (64 Bit, `--no-sandbox`) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts | läuft, zeichnet in Software (KI-PE-062) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |

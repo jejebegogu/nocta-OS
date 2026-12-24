@@ -15,7 +15,6 @@ use super::super::gdi32::api as g;
 use super::super::gdi32::{DT_SINGLELINE, DT_VCENTER};
 use super::controls::{ctl_color, disabled, info, invalidate, notify, paint, wide, Info, ACCENT, BORDER, FACE, TEXT, TEXT_DISABLED};
 use super::*;
-use smithay_client_toolkit::shell::xdg::XdgSurface;
 
 const LB_ERR: isize = -1;
 
@@ -1428,7 +1427,7 @@ fn drop_down(hwnd: usize, i: &Info) {
         let Some(events) = events else { break };
         for e in events {
             match e {
-                Event::PopupConfigure { surface } if surface == sid => draw(hot),
+                Event::PopupConfigure { surface, .. } if surface == sid => draw(hot),
                 Event::PopupDone { surface } if surface == sid => chosen = Some(None),
                 Event::PointerEnter { surface, y, .. } | Event::PointerMotion { surface, y, .. } if surface == sid => {
                     let k = row_at(y);
