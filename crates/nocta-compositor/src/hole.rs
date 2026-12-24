@@ -12,6 +12,8 @@
 //! abgetastet; die Zielauflösung folgt einem Pixelbudget und die Arbeit verteilt sich auf bis
 //! zu vier Threads, damit es auch auf schwacher Hardware flüssig bleibt.
 
+use std::f32::consts::PI;
+
 /// Höchstzahl Zielpixel je Bild (darüber wird das Ergebnis mit geringerer Auflösung gerechnet
 /// und hochskaliert gezeichnet; beim Schrumpfen fällt das nicht auf).
 pub const PIXEL_BUDGET: usize = 380_000;
@@ -170,6 +172,10 @@ struct Geo {
     amp: f32,
     shade: f32,
     pleat: f32,
+    /// Facetten (Papier): Zellgröße in Quellpixeln, Stärke, Verschiebung des Musters
+    facet: f32,
+    facet_k: f32,
+    drift: f32,
 }
 
 /// Anzahl der Hauptfalten rundherum
@@ -193,11 +199,16 @@ fn geo(w: i32, h: i32, p: &Params) -> Geo {
         rs: (r0 * p.scale).max(1e-3),
         // < 1: Die Mitte wird zuerst verschluckt, der Rand folgt (Trichter)
         gamma: 1.0 / (1.0 + 1.3 * p.pull),
-        // Knüllfalten: etwa fünf über die halbe Diagonale
-        cell: (r0 / 5.0).max(8.0),
-        amp: 0.03 * r0 * p.crumple,
-        shade: 0.75 * p.crumple,
+        // Knüllfalten werden mit dem Sog immer dichter und tiefer (bis zum kleinen Knäuel)
+        cell: (r0 / (5.0 + 7.0 * p.pull)).max(6.0),
+        amp: 0.03 * r0 * p.crumple * (1.0 + 0.7 * p.pull),
+        shade: 0.45 * p.crumple,
         pleat: p.pleat,
+        // Facetten auf dem Bildschirm (gerade Kanten wie bei Papier), schrumpfen mit dem Tuch,
+        // werden dabei dichter, aber nie kleiner als ~14 Pixel (sonst rauscht es nur noch)
+        facet: (r0 * p.scale / (2.6 + 4.5 * p.pull)).max(14.0),
+        facet_k: p.crumple * (0.3 + 0.25 * p.pull),
+        drift: 2.5 * p.pull,
     }
 }
 
@@ -291,7 +302,7 @@ pub fn warp(mips: &Mips, t: f32) -> Option<Warped> {
                             // am Scheibenrand genau rechnen
                             _ => map_point(g, &p, pxx, py),
                         };
-                        if let Some(c) = m.and_then(|(sx, sy, li)| finish(mips, &p, level, sx, sy, li)) {
+                        if let Some(c) = m.and_then(|(sx, sy, li)| finish(mips, g, &p, level, sx, sy, li, dx, dy)) {
                             px.copy_from_slice(&c);
                         }
                     }
@@ -319,8 +330,18 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     // Inseln vom Tuch. Ganz innen ebenfalls weich, damit kein harter Stern entsteht.
     let ps = g.pleat * (1.0 - rho).powf(0.5).max(0.25) * smoothstep(0.0, 0.14, rho);
     let rim = 1.0 - smoothstep(0.86, 1.0, rho);
+    // Dreieckswelle statt Sinus: Falten mit Kanten, der Rand wird eckig gezackt. Mit dem Sog
+    // kommt ein zweiter, feinerer Faltensatz dazu.
     let pa = pleat_angle(theta, rho);
-    let (ps_sin, ps_cos) = pa.sin_cos();
+    let tri = |a: f32| (2.0 / PI) * a.sin().asin();
+    let dtri = |a: f32| {
+        let c = a.cos();
+        c / (c * c + 0.015).sqrt()
+    };
+    let fine = g.pleat * smoothstep(0.3, 0.9, g.gamma.recip() - 1.0);
+    let pb = 1.62 * pa + 0.9;
+    let ps_sin = (tri(pa) + 0.45 * fine * tri(pb)) / (1.0 + 0.45 * fine);
+    let ps_cos = (dtri(pa) + 0.45 * fine * dtri(pb)) / (1.0 + 0.45 * fine);
     let a = theta + ps * 0.075 * ps_cos;
     let rho_s = (rho.powf(g.gamma) * (1.0 + ps * rim * 0.09 * (ps_sin - 1.0) * 0.5)).max(0.0);
     let (mut sx, mut sy) = (g.cx + a.cos() * rho_s * g.r0, g.cy + a.sin() * rho_s * g.r0);
@@ -335,7 +356,7 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     // Knüllen: unregelmäßige Falten als Höhenfeld auf der Quelle; das Material wird zu den
     // Graten gezogen, die Neigung bestimmt Licht (oben links) und Schatten
     if p.crumple > 0.001 {
-        let (nx, ny) = (sx / g.cell, sy / g.cell);
+        let (nx, ny) = (sx / g.cell + g.drift, sy / g.cell - 0.6 * g.drift);
         let e = 0.08;
         let h0 = crease_height(nx, ny);
         let gx = (crease_height(nx + e, ny) - h0) / e;
@@ -345,7 +366,7 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
         let gl = (gx * gx + gy * gy).sqrt();
         let k = if gl > 1.5 { 1.5 / gl } else { 1.0 };
         let edge = sx.min(sy).min(g.cx * 2.0 - sx).min(g.cy * 2.0 - sy);
-        let fade = smoothstep(0.0, 3.0 * g.amp.max(1.0), edge) * rim;
+        let fade = smoothstep(0.0, 4.0 * g.amp.max(1.0), edge) * rim;
         sx -= gx * k * g.amp * fade;
         sy -= gy * k * g.amp * fade;
         // Licht von oben links: zum Licht geneigte Flächen heller, abgewandte dunkler
@@ -359,12 +380,48 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     Some((sx, sy, light))
 }
 
+/// Papierfacetten: Zellen (Worley) mit je eigener, ebener Neigung; an den Zellgrenzen scharfe
+/// Knicke (helle Grate bzw. dunkle Kniffe). In Zielkoordinaten (`dx`, `dy` relativ zur Mitte)
+/// und je Pixel gerechnet, damit die Kanten gerade und scharf bleiben.
+fn facet_light(g: &Geo, dx: f32, dy: f32) -> f32 {
+    let (x, y) = (dx / g.facet + 0.37, dy / g.facet + 0.61);
+    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+    let (mut d1, mut d2, mut best) = (f32::MAX, f32::MAX, (0, 0));
+    for j in -1..=1 {
+        for i in -1..=1 {
+            let (cx, cy) = (ix + i, iy + j);
+            let px = cx as f32 + 0.15 + 0.7 * hash(cx, cy);
+            let py = cy as f32 + 0.15 + 0.7 * hash(cy.wrapping_add(911), cx.wrapping_mul(3));
+            let d = (px - x).powi(2) + (py - y).powi(2);
+            if d < d1 {
+                d2 = d1;
+                d1 = d;
+                best = (cx, cy);
+            } else if d < d2 {
+                d2 = d;
+            }
+        }
+    }
+    // Neigung der Facette: fester Zufallswinkel je Zelle, Licht von oben links
+    let a = hash(best.0.wrapping_mul(7), best.1.wrapping_add(13)) * 2.0 * PI;
+    let tilt = hash(best.1.wrapping_mul(5), best.0.wrapping_add(29));
+    let lit = (a.cos() * -0.6 + a.sin() * -0.8) * (0.35 + 0.65 * tilt);
+    let edge = d2.sqrt() - d1.sqrt();
+    // Knick: schmale Linie an der Grenze (etwa 1 px), abwechselnd Grat (hell) und Kniff (dunkel)
+    let w = 1.2 / g.facet;
+    let crease = 1.0 - smoothstep(0.0, w, edge);
+    let ridge = if (best.0 + best.1) & 1 == 0 { 0.7 } else { -0.9 };
+    1.0 + g.facet_k * (1.0 * lit + ridge * crease)
+}
+
 /// Farbe aus Quellstelle und Licht, `None` = durchsichtig.
-fn finish(mips: &Mips, p: &Params, level: usize, sx: f32, sy: f32, light: f32) -> Option<[u8; 4]> {
+#[allow(clippy::too_many_arguments)]
+fn finish(mips: &Mips, g: &Geo, p: &Params, level: usize, sx: f32, sy: f32, light: f32, dx: f32, dy: f32) -> Option<[u8; 4]> {
     let c = mips.sample(level, sx, sy);
     if c[3] <= 0.5 {
         return None;
     }
+    let light = if g.facet_k > 0.001 { light * facet_light(g, dx, dy) } else { light };
     let al = p.alpha;
     let lit = |v: f32| (v * light * al).clamp(0.0, c[3] * al);
     Some([lit(c[0]) as u8, lit(c[1]) as u8, lit(c[2]) as u8, (c[3] * al) as u8])
