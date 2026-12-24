@@ -600,4 +600,5 @@ liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
 ## KI-DESIGN-001 · Qt-Apps zeigen keine App-Icons (2026-12-24)
 - Einstellungen → Ton listet App-Ströme nur mit Namen und Lautsprecher-Symbol. Die Qt-Apps haben
   keinen Icon-Lader (kein `QQuickImageProvider`), und die Nocta-Icons sind SVG, wofür das Image
-  zusätzlich `qt6-svg-plugins` bräuchte. Alt+Tab und Kontrollzentrum zeigen echte Icons (Rust, resvg).
+  zusätzlich `qt6-svg-plugins` bräuchte (seit 2026-12-24 im Image und als Abhängigkeit von
+  nocta-desktop; der Icon-Lader fehlt noch). Alt+Tab und Kontrollzentrum zeigen echte Icons (Rust, resvg).

@@ -32,7 +32,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
-Depends: greetd, fish, foot, seatd
+Depends: greetd, fish, foot, seatd, qt6-svg-plugins
 Section: x11
 Priority: optional
 Description: Nocta-Oberfläche: Compositor, Shell, Apps und Windows-Schicht
