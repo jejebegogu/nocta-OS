@@ -104,6 +104,8 @@ impl Nocta {
         let released = map
             .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
             .is_some_and(|l| l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None);
+        let start_menu =
+            exclusive && map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| l.namespace() == "nocta-launcher");
         drop(map);
         if zone_changed {
             self.refit_windows(&output);
@@ -112,6 +114,9 @@ impl Nocta {
             let kb = self.seat.get_keyboard().unwrap();
             if kb.current_focus().as_ref() != Some(surface) {
                 kb.set_focus(self, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());
+            }
+            if start_menu {
+                self.release_start_keys();
             }
         } else if released && !self.is_locked() {
             let kb = self.seat.get_keyboard().unwrap();

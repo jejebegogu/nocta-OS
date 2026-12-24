@@ -1467,6 +1467,11 @@ fn drop_down(hwnd: usize, i: &Info) {
                 },
                 Event::Key { .. } | Event::Button { .. } | Event::PointerLeave { .. } | Event::Wheel { .. } => {}
                 Event::PointerEnter { .. } | Event::PointerMotion { .. } | Event::PopupConfigure { .. } | Event::PopupDone { .. } => {}
+                // Fenster soll zu: erst die Liste, dann bekommt es WM_CLOSE
+                Event::Close { .. } => {
+                    chosen.get_or_insert(None);
+                    deferred.push(e);
+                }
                 other => deferred.push(other),
             }
         }

@@ -182,7 +182,7 @@ Window {
                 Layout.fillWidth: true
                 Repeater {
                     model: [
-                        [["Super", "Leertaste"], "Apps suchen und starten"],
+                        [["Super"], "Startmenü öffnen, einfach lostippen sucht"],
                         [["Alt", "Tab"], "Zwischen Fenstern wechseln, mit Vorschau"],
                         [["Super", "← → ↑ ↓"], "Fenster einrasten, maximieren, minimieren"],
                         [["Super", "E"], "Dateien"],

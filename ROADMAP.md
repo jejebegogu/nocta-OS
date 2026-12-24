@@ -35,7 +35,7 @@ Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
 
 ## M3 – Shell (Q3 2027 bis Q1 2028)
 - [x] Compositor-Seite: wlr-layer-shell mit exklusiven Zonen
-- [x] Systemleiste, Dock, Launcher, Kontrollzentrum, Mitteilungen (Rust, D-015)
+- [x] Systemleiste, Dock, Launcher, Kontrollzentrum, Mitteilungen (Rust, D-015); Startmenü auf Super (D-131)
 - [x] Dock und Leiste frei einstellbar, auch je Bildschirm und direkt am Dock (D-104, D-119; auf echter Hardware offen, KI-SHELL-008)
 - [x] Bildschirme umschalten mit Super+P (D-112; auf echter Hardware offen, KI-COMP-023)
 - [x] Insel mit Medien, Timern, Rechner, Wetter, Terminen und Desktop-Widgets (D-090 bis D-092; echte Geräte und Dienste offen, KI-SHELL-006)

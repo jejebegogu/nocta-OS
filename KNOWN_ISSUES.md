@@ -505,9 +505,13 @@ Verstecken, neben/unter/über, Einstellungsseite), auf echter Hardware noch nich
 Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser
 wäre ein Ereignis-Abo (IPC `subscribe`) oder ext-foreign-toplevel-list.
 
-## KI-SHELL-003 · Launcher und Sperrbildschirm ohne Tastenwiederholung
-Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich im Launcher und in `nocta-lock` nicht; dafür fehlt noch
+## KI-SHELL-003 · Zwischenablage, Emoji und Sperrbildschirm ohne Tastenwiederholung
+Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich in diesen Flächen nicht (im Startmenü schon); dafür fehlt
 die Wiederholungslogik von sctk (`get_keyboard_with_repeat`) in der Ereignisschleife.
+
+## KI-SHELL-009 · Startmenü: Grenzen (D-131, 2026-12-24)
+Keine Ordner und keine zuletzt benutzten Dateien. Verschieben per Ziehen nur innerhalb der angehefteten Apps. Auf
+echter Hardware noch nicht gesehen.
 
 ## KI-SHELL-004 · Sperrbildschirm: kein Ausweichen bei fehlendem PAM-Dienst
 Fehlt `/etc/pam.d/nocta-lock`, fällt PAM auf `other` zurück (unter Debian meist Verweigerung); der

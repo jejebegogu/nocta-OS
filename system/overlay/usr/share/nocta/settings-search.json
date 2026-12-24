@@ -43,6 +43,7 @@
     { "page": "Dock", "words": "taskleiste unten symbole angeheftet favoriten apps anpinnen launcher platzhalter lücke abstand verschieben sortieren" },
     { "page": "Dock", "title": "Dock zeigen", "words": "zweiter bildschirm monitor hauptbildschirm spiegeln beide" },
     { "page": "Dock", "title": "Verstecken", "words": "ausblenden autohide automatisch einklappen ausklappen" },
+    { "page": "Dock", "title": "Startmenü öffnen", "words": "starter launcher windows taste super startknopf position ort" },
     { "page": "Dock", "title": "Position", "words": "links rechts unten seite rand" },
     { "page": "Widgets", "words": "insel dynamic island wetter kalender google termine schreibtisch desktop widgets uhr timer pomodoro" },
     { "page": "Widgets", "title": "Google Kalender", "words": "termine kalender ical verbinden google" },

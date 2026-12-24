@@ -55,6 +55,10 @@ pub struct Nocta {
     /// Eigene und umbelegte Tastenkürzel (shortcuts.rs, D-085)
     pub shortcuts: crate::shortcuts::Shortcuts,
     pub super_launch: bool,
+    /// Tasten, die auf das gerade aufgehende Startmenü warten (None: es geht keines auf)
+    pub start_keys: Option<Vec<(smithay::input::keyboard::Keycode, smithay::backend::input::KeyState)>>,
+    /// Zählt die Aufrufe, damit nur der Zeitgeber des letzten die Tasten freigibt
+    pub start_wait: u64,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
     /// Bild-in-Bild (pip.rs)
@@ -225,6 +229,8 @@ impl Nocta {
             super_tap: false,
             shortcuts: Default::default(),
             super_launch: false,
+            start_keys: None,
+            start_wait: 0,
             switcher: None,
             switch_swallow_release: None,
             pip: None,

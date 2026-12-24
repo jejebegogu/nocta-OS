@@ -59,6 +59,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
 - Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
   headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
+### 2026-12-24 · Startmenü auf der Super-Taste (D-131)
+- Super antippen öffnet ein Startmenü: angeheftete Apps, alle Apps, Suche beim Lostippen, Einstellungen, Sperren und
+  Ein/Aus mit Neustart. Rechtsklick heftet an, löst und legt ins Dock; angeheftete Apps lassen sich ziehen.
+- Ort unter Einstellungen → Dock → „Startmenü öffnen“ oder `nocta-ctl start position dock|left|right|center`. Liegt das
+  Dock an der Seite, geht es daneben auf.
+- Tasten direkt nach Super gehen nicht mehr verloren, auch wenn das Menü noch startet. Kürzel mit Super, Ziehen mit
+  Super und Strg+Super öffnen nichts.
+- Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
+  headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
+- Behoben: Super+Q, Einrasten und Minimieren taten nichts, solange im Fenster ein Menü oder eine Klappliste offen war
+  (`super_q_closes_the_window_under_an_open_list`).
+
 ### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
 - Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
   Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
