@@ -834,6 +834,38 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     assert_eq!(xy(&window_by_title(&c, "Rast")), (third_x, uy + g + tb));
 }
 
+/// Auf dem Breitbild (21:9) schaltet mehrfaches Super+← Hälfte → Drittel → zwei Drittel, und
+/// Super+→ aus dem linken Drittel führt ins mittlere Drittel.
+#[test]
+fn super_arrows_snap_to_thirds_on_ultrawide() {
+    let c = start_with_size("drittel", "3440x1440");
+    let (_c, _q, _s, _t) = open_window(&c.runtime, &c.socket, "Drittel", 0xFF0055AA);
+    let g = *nocta_design::tokens().spacing.get("sm").unwrap() as i64;
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uw) = (usable["x"].as_i64().unwrap(), usable["width"].as_i64().unwrap());
+    let super_key = |code: u32| {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "release"}));
+    };
+    let at = |f: f64| ux + g + (f * (uw - g) as f64).round() as i64;
+    let x = || xy(&window_by_title(&c, "Drittel")).0;
+    // Rechts: Hälfte → Drittel → zwei Drittel → Hälfte (Testfenster ändert seine Puffergröße
+    // nicht, deshalb wird die Lage geprüft)
+    super_key(106);
+    assert_eq!(x(), at(0.5));
+    super_key(106);
+    assert_eq!(x(), at(2.0 / 3.0));
+    super_key(106);
+    assert_eq!(x(), at(1.0 / 3.0));
+    super_key(106);
+    assert_eq!(x(), at(0.5));
+    // Aus dem rechten Drittel zur Mitte hin: mittleres Drittel
+    super_key(106);
+    super_key(105);
+    assert_eq!(x(), at(1.0 / 3.0));
+}
+
 // ---- Xwayland ------------------------------------------------------------------------------
 
 /// Wartet, bis `cond` auf die IPC-Fensterliste zutrifft (höchstens 10 s).

@@ -54,6 +54,12 @@ pub enum Slot {
     TopRight,
     BottomLeft,
     BottomRight,
+    /// Drittel und Zweidrittel (Breitbild, Super+Pfeil mehrfach)
+    LeftThird,
+    CenterThird,
+    RightThird,
+    LeftTwoThirds,
+    RightTwoThirds,
     /// Feld aus der Layout-Auswahl
     Zone,
 }
@@ -67,6 +73,11 @@ impl Slot {
             Slot::TopRight => (0.5, 0.0, 0.5, 0.5),
             Slot::BottomLeft => (0.0, 0.5, 0.5, 0.5),
             Slot::BottomRight => (0.5, 0.5, 0.5, 0.5),
+            Slot::LeftThird => (0.0, 0.0, 1.0 / 3.0, 1.0),
+            Slot::CenterThird => (1.0 / 3.0, 0.0, 1.0 / 3.0, 1.0),
+            Slot::RightThird => (2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0),
+            Slot::LeftTwoThirds => (0.0, 0.0, 2.0 / 3.0, 1.0),
+            Slot::RightTwoThirds => (1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0),
             Slot::Zone => (0.0, 0.0, 1.0, 1.0),
         }
     }
@@ -336,18 +347,7 @@ impl Nocta {
         let Some(area) = self.usable_area(&output) else { return };
         let maximized = window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)));
         let cur = WindowData::get(window).snapped.get();
-        use Slot::*;
-        let next = match (cur, dir) {
-            (_, (-1, 0)) => Some(Left),
-            (_, (1, 0)) => Some(Right),
-            (Some(Left), (0, -1)) => Some(TopLeft),
-            (Some(Right), (0, -1)) => Some(TopRight),
-            (Some(Left), (0, 1)) => Some(BottomLeft),
-            (Some(Right), (0, 1)) => Some(BottomRight),
-            (Some(BottomLeft), (0, -1)) | (Some(TopLeft), (0, 1)) => Some(Left),
-            (Some(BottomRight), (0, -1)) | (Some(TopRight), (0, 1)) => Some(Right),
-            _ => None,
-        };
+        let next = next_slot(cur, dir, area.size.w as f64 / area.size.h.max(1) as f64 >= ULTRAWIDE);
         match (next, dir) {
             (Some(slot), _) => {
                 if maximized {
@@ -366,6 +366,36 @@ impl Nocta {
             (None, (0, 1)) => self.minimize_window(window),
             _ => {}
         }
+    }
+}
+
+/// Ab diesem Seitenverhältnis der nutzbaren Fläche gibt es Drittel per Tastatur (21:9 ≈ 2,3;
+/// 16:9 ≈ 1,8 bleibt bei Hälften und Vierteln).
+const ULTRAWIDE: f64 = 2.0;
+
+/// Nächste Stelle für Super+Pfeil. Auf Breitbild wechselt mehrfaches Super+← zwischen Hälfte,
+/// Drittel und zwei Dritteln; aus einem Drittel führt der Pfeil zur Mitte hin ins mittlere Drittel.
+fn next_slot(cur: Option<Slot>, dir: (i32, i32), wide: bool) -> Option<Slot> {
+    use Slot::*;
+    match (cur, dir, wide) {
+        (Some(Left), (-1, 0), true) => Some(LeftThird),
+        (Some(LeftThird), (-1, 0), true) => Some(LeftTwoThirds),
+        (Some(LeftTwoThirds), (-1, 0), true) => Some(Left),
+        (Some(Right), (1, 0), true) => Some(RightThird),
+        (Some(RightThird), (1, 0), true) => Some(RightTwoThirds),
+        (Some(RightTwoThirds), (1, 0), true) => Some(Right),
+        (Some(RightThird), (-1, 0), true) | (Some(LeftThird), (1, 0), true) => Some(CenterThird),
+        (Some(CenterThird), (-1, 0), true) => Some(LeftThird),
+        (Some(CenterThird), (1, 0), true) => Some(RightThird),
+        (_, (-1, 0), _) => Some(Left),
+        (_, (1, 0), _) => Some(Right),
+        (Some(Left), (0, -1), _) => Some(TopLeft),
+        (Some(Right), (0, -1), _) => Some(TopRight),
+        (Some(Left), (0, 1), _) => Some(BottomLeft),
+        (Some(Right), (0, 1), _) => Some(BottomRight),
+        (Some(BottomLeft), (0, -1), _) | (Some(TopLeft), (0, 1), _) => Some(Left),
+        (Some(BottomRight), (0, -1), _) | (Some(TopRight), (0, 1), _) => Some(Right),
+        _ => None,
     }
 }
 
@@ -470,6 +500,23 @@ mod tests {
         assert_eq!(40 + 860 - (l.loc.y + l.size.h), g, "Rand unten");
         let thirds: Vec<_> = LAYOUTS[2].iter().map(|f| zone_rect(area, *f)).collect();
         assert!(thirds.windows(2).all(|w| w[1].loc.x - (w[0].loc.x + w[0].size.w) == g));
+    }
+
+    #[test]
+    fn super_arrows_cycle_thirds_only_on_ultrawide() {
+        use Slot::*;
+        // 16:9: immer Hälften
+        assert_eq!(next_slot(Some(Left), (-1, 0), false), Some(Left));
+        // 21:9: Hälfte → Drittel → zwei Drittel → Hälfte
+        assert_eq!(next_slot(None, (-1, 0), true), Some(Left));
+        assert_eq!(next_slot(Some(Left), (-1, 0), true), Some(LeftThird));
+        assert_eq!(next_slot(Some(LeftThird), (-1, 0), true), Some(LeftTwoThirds));
+        assert_eq!(next_slot(Some(LeftTwoThirds), (-1, 0), true), Some(Left));
+        // Zur Mitte hin: mittleres Drittel
+        assert_eq!(next_slot(Some(LeftThird), (1, 0), true), Some(CenterThird));
+        assert_eq!(next_slot(Some(CenterThird), (1, 0), true), Some(RightThird));
+        let (x, _, w, _) = CenterThird.fraction();
+        assert!((x - 1.0 / 3.0).abs() < 1e-6 && (w - 1.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]

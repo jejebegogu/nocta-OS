@@ -746,3 +746,11 @@ sie, die selbst nach der Datei suchen. Vorhandene Dateien werden nie überschrie
 cmd aus ReactOS (verworfen: GPL-Code und fremde Codebasis, D-007).
 **Folgen:** Windows-Programme bekommen einen Windows-PATH; der Linux-PATH bleibt in
 `NOCTA_HOST_PATH` für die eigenen Aufrufe (xdg-open, pw-play, Terminal).
+
+## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
+Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
+Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
+Aus einem äußeren Drittel führt der Pfeil zur Mitte ins mittlere Drittel. Auf 16:9 bleibt alles
+wie bisher (Hälften, Viertel per ↑/↓), weil Drittel dort zu schmal sind. Drittel per Maus gab es
+schon in der Layout-Auswahl am oberen Rand. Xwayland-Vollbild in kleinerer Größe sitzt mittig
+mit schwarzen Rändern wie bei Wayland-Fenstern (D-049).
