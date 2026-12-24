@@ -122,6 +122,9 @@ fn main() -> ExitCode {
     if open && pe.subsystem == 3 && in_console(&args) {
         return ExitCode::from(2);
     }
+    if nocta_pe::icon::wants_admin(&pe) {
+        nocta_pe::win::security::become_admin();
+    }
     if force_relocate {
         unsafe {
             libc::mmap(

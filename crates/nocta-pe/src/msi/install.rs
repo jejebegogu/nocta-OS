@@ -1433,6 +1433,7 @@ impl Engine {
                 None => String::new(),
             };
             let link = shelllink::Link {
+                props: Vec::new(),
                 path: path.clone(),
                 args: self.format(&r.s("Arguments")),
                 workdir: r.opt("WkDir").map(|w| self.directory(&w, 0).trim_end_matches('\\').to_string()).unwrap_or_default(),

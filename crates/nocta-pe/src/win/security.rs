@@ -4,7 +4,8 @@
 //! TOKEN_GROUPS, SID-Aufbau (Revision, Anzahl, Autorität[6], Unterautoritäten), AdjustTokenPrivileges,
 //! ConvertStringSecurityDescriptorToSecurityDescriptorW.
 //!
-//! Modell: Ein Windows-Programm läuft als gewöhnlicher Benutzer ohne Administratorrechte und ohne
+//! Modell: Ein Windows-Programm läuft als gewöhnlicher Benutzer ohne Administratorrechte (außer
+//! sein Manifest oder das Verb „runas“ verlangt sie, D-064) und ohne
 //! Erhöhung (UAC). Die Benutzer-SID wird aus der Linux-UID gebildet. Zugriffsrechte (ACLs) setzt
 //! nocta-pe nicht durch; Sicherheitsbeschreibungen werden angenommen, aber nicht angewendet
 //! (KI-PE-015).
@@ -49,16 +50,35 @@ pub(super) fn user_sid() -> Vec<u8> {
     sid_bytes(5, &[21, h as u32 & 0x7FFF_FFFF, (h >> 32) as u32 & 0x7FFF_FFFF, 0x4E4F_4354 & 0x7FFF_FFFF, 1000 + uid])
 }
 
-/// Gruppen des Tokens: Jeder, Benutzer, Interaktiv, Authentifizierte Benutzer (keine Administratoren)
+/// Gesetzt, wenn das Programm erhöht läuft; Kinder erben es wie unter Windows (D-064)
+pub const ADMIN_ENV: &str = "NOCTA_PE_ADMIN";
+
+/// Läuft das Programm „als Administrator“? Das betrifft nur, was es über sich selbst erfährt:
+/// Laufwerk C: und die Registry gehören dem Benutzer ohnehin ganz, echte Rechte im
+/// Linux-System kommen keine dazu.
+pub(crate) fn is_admin() -> bool {
+    std::env::var_os(ADMIN_ENV).is_some()
+}
+/// Das Manifest des Programms verlangt Administratorrechte
+pub fn become_admin() {
+    std::env::set_var(ADMIN_ENV, "1");
+}
+
+/// Gruppen des Tokens: Jeder, Benutzer, Interaktiv, Authentifizierte Benutzer, erhöht zusätzlich
+/// die Administratoren
 fn groups() -> Vec<(Vec<u8>, u32)> {
     let on = SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED;
-    vec![
+    let mut v = vec![
         (sid_bytes(1, &[0]), on),                           // S-1-1-0 Jeder
         (sid_bytes(5, &[32, 545]), on),                     // S-1-5-32-545 Benutzer
         (sid_bytes(5, &[4]), on),                           // S-1-5-4 Interaktiv
         (sid_bytes(5, &[11]), on),                          // S-1-5-11 Authentifizierte Benutzer
         (sid_bytes(5, &[5, 0, 1]), on | SE_GROUP_LOGON_ID), // Anmeldesitzung
-    ]
+    ];
+    if is_admin() {
+        v.push((sid_bytes(5, &[32, 544]), on)); // S-1-5-32-544 Administratoren
+    }
+    v
 }
 
 unsafe fn sid_len(p: *const u8) -> usize {
@@ -124,11 +144,12 @@ fn token_info(class: u32) -> Option<Vec<u8>> {
                 out.extend_from_slice(sid);
             }
         }
-        18 => out.extend_from_slice(&1u32.to_le_bytes()), // TokenElevationType: Default (keine UAC)
-        20 => out.extend_from_slice(&0u32.to_le_bytes()), // TokenElevation: nicht erhöht
+        // TokenElevationType: 1 Default (keine UAC), 2 Full
+        18 => out.extend_from_slice(&(1 + is_admin() as u32).to_le_bytes()),
+        20 => out.extend_from_slice(&(is_admin() as u32).to_le_bytes()), // TokenElevation
         25 => {
-            // TokenIntegrityLevel: TOKEN_MANDATORY_LABEL {SID_AND_ATTRIBUTES}, S-1-16-8192 (mittel)
-            let sid = sid_bytes(16, &[0x2000]);
+            // TokenIntegrityLevel: TOKEN_MANDATORY_LABEL {SID_AND_ATTRIBUTES}, S-1-16-8192 (mittel) oder 12288 (hoch)
+            let sid = sid_bytes(16, &[if is_admin() { 0x3000 } else { 0x2000 }]);
             let head = 2 * ps.max(4);
             put_ptr_off(&mut out, head);
             out.extend_from_slice(&(SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED).to_le_bytes());
@@ -1030,7 +1051,7 @@ mod tests {
         let s = sid_bytes(5, &[32, 544]);
         // SAFETY: SID im Vec
         assert_eq!(unsafe { sid_string(s.as_ptr()) }, "S-1-5-32-544");
-        // Kein Administrator in den Gruppen
+        // Ohne Erhöhung kein Administrator in den Gruppen
         assert!(!groups().iter().any(|(g, _)| *g == s));
         let mut buf = [0u8; 256];
         let mut n = 0u32;

@@ -892,13 +892,13 @@ unsafe fn disk_space_ex(root: Option<String>, avail: *mut u64, total: *mut u64, 
     match disk_space(root) {
         Ok((a, t, f, _)) => {
             if !avail.is_null() {
-                *avail = a;
+                avail.write_unaligned(a);
             }
             if !total.is_null() {
-                *total = t;
+                total.write_unaligned(t);
             }
             if !free.is_null() {
-                *free = f;
+                free.write_unaligned(f);
             }
             TRUE
         }

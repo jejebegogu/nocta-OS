@@ -741,7 +741,7 @@ unsafe extern "win64" fn _wfreopen_s(out: *mut usize, name: *const u16, mode: *c
 unsafe extern "win64" fn fgetpos(f: usize, pos: *mut i64) -> i32 {
     match stdio::tell(f) {
         p if p >= 0 => {
-            *pos = p;
+            pos.write_unaligned(p);
             0
         }
         _ => {
@@ -751,7 +751,7 @@ unsafe extern "win64" fn fgetpos(f: usize, pos: *mut i64) -> i32 {
     }
 }
 unsafe extern "win64" fn fsetpos(f: usize, pos: *const i64) -> i32 {
-    stdio::seek(f, *pos, libc::SEEK_SET)
+    stdio::seek(f, pos.read_unaligned(), libc::SEEK_SET)
 }
 /// Zeiger auf Puffer, Position und Rest im FILE. Unsere Puffer liegen nicht im FILE; die Zellen
 /// dort sind 0 („Puffer leer“), dann nimmt die C++-Bibliothek den Weg über fgetc/fputc.

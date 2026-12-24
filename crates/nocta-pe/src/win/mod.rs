@@ -60,6 +60,7 @@ pub mod paths;
 pub mod printf;
 pub mod process;
 mod procmore;
+mod propstore;
 mod propsys;
 mod resupdate;
 mod rpcrt4;
@@ -149,7 +150,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
         ("oleaut32", 2) => Some("SysAllocString"),
+        ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
+        ("shlwapi", 437) => Some("IsOS"),
         ("oleaut32", 3) => Some("SysReAllocString"),
         ("oleaut32", 4) => Some("SysAllocStringLen"),
         ("oleaut32", 5) => Some("SysReAllocStringLen"),

@@ -4,7 +4,8 @@
 //!   `$NOCTA_PE_REGISTRY` bzw. `~/.local/share/nocta/registry`. HKLM ist damit pro Benutzer
 //!   (wie die UAC-Virtualisierung von Windows); Schreiben braucht keine Administratorrechte.
 //! - HKEY_CLASSES_ROOT = HKLM\Software\Classes (ohne Überlagerung durch HKCU\Software\Classes).
-//! - HKEY_USERS, HKEY_CURRENT_CONFIG und HKEY_PERFORMANCE_DATA gibt es nicht: klare Meldung,
+//! - HKEY_USERS: der angemeldete Benutzer ist HKEY_CURRENT_USER, der Rest liegt in `hkusers.json`.
+//! - HKEY_CURRENT_CONFIG und HKEY_PERFORMANCE_DATA gibt es nicht: klare Meldung,
 //!   Fehlercode ERROR_ACCESS_DENIED.
 //! - Werte liegen wie unter Windows als Bytes vor; Zeichenketten (REG_SZ/EXPAND_SZ/MULTI_SZ) als
 //!   UTF-16LE. Die A-Funktionen wandeln von/nach UTF-8 (ANSI-Codepage von Nocta, siehe kernel32).
@@ -42,11 +43,14 @@ const REG_QWORD: u32 = 11;
 const HKEY_CLASSES_ROOT: usize = 0x8000_0000;
 const HKEY_CURRENT_USER: usize = 0x8000_0001;
 const HKEY_LOCAL_MACHINE: usize = 0x8000_0002;
+const HKEY_USERS: usize = 0x8000_0003;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hive {
     User,
     Machine,
+    /// HKEY_USERS ohne den angemeldeten Benutzer (der ist HKEY_CURRENT_USER)
+    Users,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -85,6 +89,7 @@ fn file(h: Hive) -> PathBuf {
     dir().join(match h {
         Hive::User => "hkcu.json",
         Hive::Machine => "hklm.json",
+        Hive::Users => "hkusers.json",
     })
 }
 
@@ -174,13 +179,23 @@ fn load(h: Hive) -> Store {
                 eprintln!("nocta-pe: Registry-Datei {} ist beschädigt, beginne leer", f.display());
             }
             s.keys.entry(String::new()).or_default();
-            if h == Hive::Machine {
-                seed(&mut s);
+            match h {
+                Hive::Machine => seed(&mut s),
+                Hive::User => {}
+                // Standardprofil und die Konten SYSTEM, Lokaler Dienst, Netzwerkdienst
+                Hive::Users => [".DEFAULT", "S-1-5-18", "S-1-5-19", "S-1-5-20"].iter().for_each(|k| {
+                    ensure(&mut s, k);
+                }),
             }
         }
     }
-    if h == Hive::Machine {
-        hardware(&mut s);
+    match h {
+        Hive::Machine => hardware(&mut s),
+        Hive::User => {}
+        // Taucht beim Aufzählen auf; Zugriffe darauf leitet `locate` nach HKEY_CURRENT_USER um
+        Hive::Users => {
+            ensure(&mut s, &super::security::user_sid_text());
+        }
     }
     s.loaded = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
     s
@@ -218,7 +233,7 @@ fn with<R>(f: impl FnOnce(&mut Reg) -> R) -> R {
     let mut g = REG.lock().unwrap();
     let r = g.get_or_insert_with(|| Reg { next: 0x2000_0000, ..Default::default() });
     // Von anderen Prozessen geänderte Dateien neu einlesen
-    for h in [Hive::User, Hive::Machine] {
+    for h in [Hive::User, Hive::Machine, Hive::Users] {
         let stamp = std::fs::metadata(file(h)).and_then(|m| m.modified()).ok();
         let stale = r.hives.get(&h).is_none_or(|s| s.loaded != stamp || stamp.is_none() && s.keys.is_empty());
         if stale {
@@ -244,14 +259,30 @@ fn base(r: &Reg, hkey: usize) -> Result<(Hive, String), i32> {
         HKEY_CLASSES_ROOT => Ok((Hive::Machine, "Software\\Classes".into())),
         HKEY_CURRENT_USER => Ok((Hive::User, String::new())),
         HKEY_LOCAL_MACHINE => Ok((Hive::Machine, String::new())),
+        HKEY_USERS => Ok((Hive::Users, String::new())),
         h if h & !0xF == 0x8000_0000 => {
-            eprintln!(
-                "nocta-pe: Registry-Wurzel 0x{h:08X} (HKEY_USERS/CURRENT_CONFIG/PERFORMANCE_DATA) wird nicht unterstützt (KI-PE-010)"
-            );
+            eprintln!("nocta-pe: Registry-Wurzel 0x{h:08X} (HKEY_CURRENT_CONFIG/PERFORMANCE_DATA) wird nicht unterstützt (KI-PE-010)");
             Err(ERROR_ACCESS_DENIED)
         }
         h => r.handles.get(&h).cloned().ok_or(ERROR_INVALID_HANDLE),
     }
+}
+
+/// Unterschlüssel eines Handles → (Hive, Pfad); HKEY_USERS\\<SID des Benutzers> ist HKEY_CURRENT_USER
+fn locate(r: &Reg, hkey: usize, sub: &str) -> Result<(Hive, String), i32> {
+    let (h, p) = base(r, hkey)?;
+    let path = join(&p, sub);
+    if h == Hive::Users {
+        let (first, rest) = path.split_once('\\').unwrap_or((&path, ""));
+        let sid = super::security::user_sid_text();
+        if first.eq_ignore_ascii_case(&sid) {
+            return Ok((Hive::User, rest.into()));
+        }
+        if first.eq_ignore_ascii_case(&format!("{sid}_Classes")) {
+            return Ok((Hive::User, join("Software\\Classes", rest)));
+        }
+    }
+    Ok((h, path))
 }
 
 fn exists(r: &Reg, h: Hive, path: &str) -> bool {
@@ -336,8 +367,7 @@ fn expand(s: &str) -> String {
 
 fn open(hkey: usize, sub: &str, create: bool) -> Result<(usize, bool), i32> {
     with(|r| {
-        let (h, p) = base(r, hkey)?;
-        let path = join(&p, sub);
+        let (h, path) = locate(r, hkey, sub)?;
         let existed = exists(r, h, &path);
         if !existed {
             if !create {
@@ -353,8 +383,8 @@ fn open(hkey: usize, sub: &str, create: bool) -> Result<(usize, bool), i32> {
 
 fn query(hkey: usize, sub: &str, name: &str) -> Result<(u32, Vec<u8>), i32> {
     with(|r| {
-        let (h, p) = base(r, hkey)?;
-        let path = lower(&join(&p, sub));
+        let (h, path) = locate(r, hkey, sub)?;
+        let path = lower(&path);
         let k = r.hives[&h].keys.get(&path).ok_or(ERROR_FILE_NOT_FOUND)?;
         k.values.get(&lower(name)).map(|(_, t, d)| (*t, d.clone())).ok_or(ERROR_FILE_NOT_FOUND)
     })
@@ -362,11 +392,10 @@ fn query(hkey: usize, sub: &str, name: &str) -> Result<(u32, Vec<u8>), i32> {
 
 fn set(hkey: usize, sub: &str, name: &str, t: u32, d: Vec<u8>) -> i32 {
     with(|r| {
-        let (h, p) = match base(r, hkey) {
+        let (h, path) = match locate(r, hkey, sub) {
             Ok(b) => b,
             Err(e) => return e,
         };
-        let path = join(&p, sub);
         if sub.is_empty() && !exists(r, h, &path) {
             return ERROR_FILE_NOT_FOUND; // Schlüssel wurde inzwischen gelöscht
         }
@@ -430,11 +459,10 @@ unsafe fn put<T>(p: *mut T, v: T) {
 
 fn delete_key(hkey: usize, sub: &str, tree: bool) -> i32 {
     with(|r| {
-        let (h, p) = match base(r, hkey) {
+        let (h, path) = match locate(r, hkey, sub) {
             Ok(b) => b,
             Err(e) => return e,
         };
-        let path = join(&p, sub);
         let lp = lower(&path);
         if !exists(r, h, &path) {
             return ERROR_FILE_NOT_FOUND;

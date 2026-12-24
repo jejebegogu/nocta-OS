@@ -58,6 +58,18 @@ impl Res<'_> {
     }
 }
 
+/// Verlangt das Manifest der EXE (RT_MANIFEST) Administratorrechte, wo der Benutzer sie hat?
+pub fn wants_admin(pe: &PeFile) -> bool {
+    const RT_MANIFEST: u32 = 24;
+    let dir = pe.dir(2);
+    let Some(base) = (dir.rva != 0).then(|| pe.rva_to_offset(dir.rva)).flatten() else { return false };
+    let res = Res { base, pe };
+    let Some(xml) = res.of_type(RT_MANIFEST).first().and_then(|e| res.first_data(e.1)) else { return false };
+    let xml = String::from_utf8_lossy(xml);
+    let Some(level) = xml.split_once("requestedExecutionLevel").and_then(|(_, r)| r.split_once('>')).map(|r| r.0) else { return false };
+    level.contains("requireAdministrator") || level.contains("highestAvailable")
+}
+
 /// Größtes Symbol der ersten Symbolgruppe einer EXE als PNG (RGBA).
 pub fn exe_icon_png(exe: &[u8]) -> Option<Vec<u8>> {
     let pe = PeFile::parse(exe).ok()?;

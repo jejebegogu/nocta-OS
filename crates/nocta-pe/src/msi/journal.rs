@@ -89,7 +89,7 @@ impl Journal {
         std::fs::create_dir(&p)?;
         self.undo.push(Undo::MadeDir(p));
         // Ordner, die zu Windows gehören, bleiben nach der Deinstallation stehen
-        if !is_system_dir(win) {
+        if !crate::win::shell32::is_system_dir(win) {
             product.dirs.push(win.to_string());
         }
         Ok(())
@@ -155,19 +155,6 @@ impl Journal {
             let _ = std::fs::remove_dir(d);
         }
     }
-}
-
-/// Gehört der Ordner (oder ein Ordner darunter) zur Grundausstattung, z. B. „C:\\Program Files“?
-fn is_system_dir(win: &str) -> bool {
-    // CSIDL: Startmenü, Desktop, Autostart, AppData, Schriften, Windows, Programme, gemeinsame Dateien
-    const KNOWN: [u32; 19] =
-        [0x00, 0x02, 0x05, 0x07, 0x0B, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2B, 0x2C];
-    let inside = format!("{}\\", win.to_lowercase());
-    KNOWN
-        .iter()
-        .filter_map(|id| crate::win::shell32::csidl_path(*id))
-        .chain(crate::win::shell32::csidl_path(0x1C).map(|local| format!("{local}\\Programs\\Common")))
-        .any(|known| format!("{}\\", known.trim_end_matches('\\').to_lowercase()).starts_with(&inside))
 }
 
 /// Registry innerhalb eines Zugs, jede Änderung wird für den Rückweg vermerkt

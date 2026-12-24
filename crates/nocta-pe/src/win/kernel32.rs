@@ -1060,11 +1060,11 @@ unsafe extern "win64" fn WideCharToMultiByte(
 unsafe extern "win64" fn QueryPerformanceCounter(out: *mut i64) -> Bool {
     let mut ts: libc::timespec = std::mem::zeroed();
     libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
-    *out = ts.tv_sec * 1_000_000_000 + ts.tv_nsec;
+    out.write_unaligned(ts.tv_sec * 1_000_000_000 + ts.tv_nsec);
     TRUE
 }
 unsafe extern "win64" fn QueryPerformanceFrequency(out: *mut i64) -> Bool {
-    *out = 1_000_000_000;
+    out.write_unaligned(1_000_000_000);
     TRUE
 }
 pub(super) extern "win64" fn GetTickCount() -> u32 {

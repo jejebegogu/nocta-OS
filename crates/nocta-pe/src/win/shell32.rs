@@ -565,7 +565,10 @@ unsafe fn shell_execute(
             let cmd = format!("\"{exe}\" {}", params.unwrap_or_default());
             let mut pi = [0usize; 3];
             let si = [0u8; 104];
-            if process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr()) == FALSE {
+            let started = process::as_admin(verb == "runas", || {
+                process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr())
+            });
+            if started == FALSE {
                 return Err(teb::last_error());
             }
             super::handles::close(pi[1]);
@@ -652,9 +655,22 @@ unsafe extern "win64" fn ShellExecuteA(
     }
 }
 
-/// IsUserAnAdmin: Nocta-Programme laufen als normaler Benutzer.
+/// Gehört der Ordner (oder ein Ordner darunter) zur Grundausstattung, z. B. „C:\\Program Files“?
+pub(crate) fn is_system_dir(win: &str) -> bool {
+    // CSIDL: Startmenü, Desktop, Autostart, AppData, Schriften, Windows, Programme, gemeinsame Dateien
+    const KNOWN: [u32; 19] =
+        [0x00, 0x02, 0x05, 0x07, 0x0B, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2B, 0x2C];
+    let inside = format!("{}\\", win.trim_end_matches('\\').to_lowercase());
+    KNOWN
+        .iter()
+        .filter_map(|id| csidl_path(*id))
+        .chain(csidl_path(0x1C).map(|local| format!("{local}\\Programs\\Common")))
+        .any(|known| format!("{}\\", known.trim_end_matches('\\').to_lowercase()).starts_with(&inside))
+}
+
+/// IsUserAnAdmin: nur erhöht gestartete Programme (D-064)
 extern "win64" fn IsUserAnAdmin() -> Bool {
-    FALSE
+    Bool::from(super::security::is_admin())
 }
 
 // ---- Bekannte Ordner (KNOWNFOLDERID, Vista und neuer) ---------------------------------------

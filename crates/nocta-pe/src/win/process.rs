@@ -268,6 +268,9 @@ pub(crate) unsafe fn create_process(
         }
         c.envs(block).env(CMDLINE_ENV, &cmdline);
     }
+    if AS_ADMIN.get() {
+        c.env(super::security::ADMIN_ENV, "1");
+    }
     if let Some(d) = cwd.filter(|d| !d.is_empty()) {
         match paths::to_unix(&d) {
             Ok(p) if p.is_dir() => {
@@ -349,6 +352,17 @@ pub(crate) unsafe fn create_process(
     *(pi.add(2) as *mut u32) = pid;
     *(pi.add(2) as *mut u32).add(1) = pid;
     TRUE
+}
+
+thread_local! {
+    static AS_ADMIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Prozesse, die `f` startet, laufen wie nach „Als Administrator ausführen“ (Verb „runas“, D-064)
+pub(super) fn as_admin<R>(yes: bool, f: impl FnOnce() -> R) -> R {
+    let before = AS_ADMIN.replace(yes);
+    let r = f();
+    AS_ADMIN.set(before);
+    r
 }
 
 /// Umgebungsvariable mit dem Deskriptor, über den ein Kind seinen vollen Exitcode meldet

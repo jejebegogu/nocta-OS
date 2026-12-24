@@ -308,11 +308,17 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
         teb::set_last_error(127);
         return 0;
     }
-    if (name as usize) < 0x10000 {
-        teb::set_last_error(127); // Ordinale eingebauter DLLs: nicht unterstützt
-        return 0;
-    }
-    let Ok(sym) = CStr::from_ptr(name as *const c_char).to_str() else {
+    let sym = if (name as usize) < 0x10000 {
+        // Ordinalzahl einer eingebauten DLL: nur die dokumentierten sind bekannt
+        let dll = h.checked_sub(pseudo_base()).and_then(|o| MODULES.lock().unwrap().get(o / 0x10000).cloned());
+        dll.and_then(|d| super::ordinal_name(&d, name as usize as u16))
+    } else {
+        CStr::from_ptr(name as *const c_char).to_str().ok()
+    };
+    let Some(sym) = sym else {
+        if std::env::var_os("NOCTA_PE_TRACE").is_some() && (name as usize) < 0x10000 {
+            eprintln!("nocta-pe: GetProcAddress(#{}) → Ordinalzahl unbekannt", name as usize);
+        }
         teb::set_last_error(127);
         return 0;
     };
