@@ -1,0 +1,17 @@
+#!/bin/sh
+# Schlüsselbund für die Sitzung (D-096), aufgerufen von nocta-session vor dem Compositor.
+# - Meldet man sich mit Passwort an, legt pam_gnome_keyring den Schlüsselbund „login“ mit diesem
+#   Passwort an und entsperrt ihn; hier ist dann nichts zu tun.
+# - Bei automatischer Anmeldung gibt es kein Passwort. Fehlt der Schlüsselbund noch, entsteht er
+#   mit leerem Passwort: gnome-keyring speichert ihn dann unverschlüsselt im eigenen Benutzerordner
+#   und öffnet ihn ohne Nachfrage (wie bei GNOME mit automatischer Anmeldung). Wer das nicht will,
+#   schaltet die automatische Anmeldung ab und setzt in „Passwörter und Schlüssel“ ein Passwort.
+# Danach läuft der Secret-Service-Teil, damit Apps (libsecret, Electron) ihn auf dem Sitzungsbus finden.
+command -v gnome-keyring-daemon >/dev/null 2>&1 || exit 0
+kr="${XDG_DATA_HOME:-$HOME/.local/share}/keyrings"
+if [ ! -e "$kr/login.keyring" ]; then
+    mkdir -p "$kr" && chmod 700 "$kr"
+    printf '' | gnome-keyring-daemon --unlock >/dev/null 2>&1
+fi
+gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1
+exit 0
