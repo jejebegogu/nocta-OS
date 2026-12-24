@@ -8,6 +8,9 @@ Jeder Klang entsteht in drei Tonlagen, umschaltbar in den Einstellungen: „hoch
 
 Klangregeln, die am Ende jedes Laufs geprüft werden (Abbruch bei Verstoß):
 - rund: weiche Anschläge (keine Knackser), Schwerpunkt unter 400 Hz („hoch“: 700), praktisch nichts über 2 kHz
+- dunkel: Obertöne fallen ab DUNKEL Hz steil ab; Mitteilungen lagen mit ihrer Oktave (500 Hz) auf guten
+  Kopfhörern noch zu hell. Nur Papier und Auslöser dürfen etwas heller rascheln (HELLER)
+- flach: Meldungen setzen in mindestens 15 ms ein und halten ihre Lautstärke, statt anzuschlagen und zu verklingen
 - hörbar auf kleinen Lautsprechern: genug sanfte Obertöne über 200 Hz, auch wenn der Grundton fehlt
 - gleich laut: jeder Klang wird auf eine Ziellautheit gebracht (halbe A-Bewertung, 50-ms-Fenster);
   häufige Klänge (Fenster, Lautstärke) liegen bewusst einige dB leiser als Meldungen
@@ -128,6 +131,12 @@ def paper(dur, amp=1.0):
 
 
 # ---- die Klänge ------------------------------------------------------------------------------
+# Ab hier (Hz) fallen Obertöne mit 24 dB je Oktave ab
+DUNKEL = {"hoch": 640, "tief": 380, "tiefer": 380}
+# Geräusche statt Töne: ganz ohne Mitten wären sie nur ein Rumpeln
+HELLER = {"window-close": 1.8, "screenshot": 1.8}
+# Meldungen mit gleichmäßigem Lautstärkeverlauf (even)
+FLACH = {"notification", "warning", "error", "success", "battery-low", "device-in", "device-out", "power-in", "power-out"}
 # Name: (Funktion, Hall 0..1, Lautheit relativ zu Meldungen in dB)
 def pair_max(up):
     a, b = (A3, A4) if up else (A4, A3)
@@ -149,7 +158,7 @@ SOUNDS = {
     # Sitzung: Herunterfahren sinkt und endet tief; Neustart beginnt gleich, dreht aber wieder nach oben
     "shutdown": (lambda: mix((0, bell(A4, 0.7)), (0.15, bell(FS4, 0.7)), (0.30, bell(D4, 0.8, decay=0.26)), (0.30, pad(D3, 0.85, 0.08, 0.35, 0.8))), 0.30, 0),
     "reboot": (lambda: mix((0, bell(A4, 0.6)), (0.15, bell(D4, 0.6)), (0.33, bell(FS4, 0.6)), (0.48, bell(A4, 0.65, decay=0.26)), (0.33, pad(D4, 0.8, 0.10, 0.3, 0.4))), 0.30, 0),
-    "suspend": (lambda: mix((0, bell(FS4, 0.8, 0.03, 0.26, 0.4)), (0.24, bell(D4, 0.85, 0.04, 0.30, 0.3)), (0, pad(D3, 1.05, 0.25, 0.35, 0.6))), 0.38, -2),
+    "suspend": (lambda: mix((0, bell(FS4, 0.8, 0.03, 0.26, 0.4)), (0.24, bell(D4, 0.85, 0.04, 0.30, 0.8)), (0, pad(D3, 1.05, 0.25, 0.35, 0.6))), 0.38, -2),
     "wake": (lambda: mix((0, bell(D4, 0.8, 0.03, 0.26, 0.4)), (0.20, bell(FS4, 0.9, 0.03, 0.30, 0.5)), (0, pad(D4, 1.05, 0.25, 0.35, 0.35))), 0.38, -2),
     "login": (lambda: mix(*[(i * 0.11, bell(f, 1.2, 0.012, 0.36, 0.7)) for i, f in enumerate((D4, A4, D5, FS5))], (0, pad(D3, 1.5, 0.3, 0.5, 0.8)), (0.1, pad(A3, 1.4, 0.3, 0.5, 0.5))), 0.42, 0),
     "lock": (lambda: mix((0, bell(A4, 0.4, 0.005, 0.07, 0.6)), (0.09, bell(D4, 0.5, 0.005, 0.12, 0.6)), (0.09, bell(D3, 0.4, 0.006, 0.08, 0.3, 0.7))), 0.18, -3),
@@ -163,16 +172,16 @@ SOUNDS = {
     "unmaximize": (lambda: pair_max(False), 0.16, -5),
     "snap": (lambda: mix((0, bell(D4, 0.25, 0.004, 0.045, 0.5)), (0.045, bell(FS4, 0.3, 0.004, 0.06, 0.5, 0.8)), (0, air(0.05, 300, 1500, 0.004, 0.012, 0.25))), 0.12, -6),
     # Meldungen
-    "notification": (lambda: mix((0, bell(FS4, 0.7, 0.007, 0.18)), (0.13, bell(B4, 0.95, 0.007, 0.30))), 0.30, 0),
-    "warning": (lambda: mix((0, bell(A4, 0.5, 0.01, 0.13, 0.7)), (0.20, bell(A4, 0.5, 0.01, 0.13, 0.7)), (0.20, bell(E4, 0.7, 0.01, 0.2, 0.5, 0.8))), 0.22, 1),
-    "error": (lambda: mix((0, bell(D4, 0.45, 0.012, 0.13, 0.8)), (0.17, bell(A3 * 1.0595, 0.75, 0.012, 0.22, 0.9)), (0.17, pad(D3 * 0.7937, 0.6, 0.03, 0.16, 0.5))), 0.20, 0),
-    "success": (lambda: mix(*[(i * 0.085, bell(f, 0.6 + 0.15 * i, 0.007, 0.13 + 0.05 * i)) for i, f in enumerate((D4, FS4, A4, D5))]), 0.30, -1),
+    "notification": (lambda: mix((0, bell(D4, 0.6, 0.045, 0.13, 0.6)), (0.17, bell(FS4, 0.95, 0.05, 0.30, 0.6))), 0.30, 0),
+    "warning": (lambda: mix((0, bell(A4, 0.5, 0.045, 0.11, 0.6)), (0.20, bell(A4, 0.5, 0.045, 0.11, 0.6)), (0.20, bell(E4, 0.7, 0.045, 0.2, 0.5, 0.8))), 0.22, 1),
+    "error": (lambda: mix((0, bell(D4, 0.45, 0.045, 0.11, 0.6)), (0.17, bell(A3 * 1.0595, 0.75, 0.045, 0.22, 0.6)), (0.17, pad(D3 * 0.7937, 0.6, 0.03, 0.16, 0.5))), 0.20, 0),
+    "success": (lambda: mix(*[(i * 0.1, bell(f, 0.6 + 0.15 * i, 0.045, 0.11 + 0.05 * i, 0.6)) for i, f in enumerate((A3, D4, FS4, A4))]), 0.30, -1),
     # Geräte und Bedienung
-    "device-in": (lambda: notes((D4, A4), 0.10, dur=0.5, decay=0.12), 0.18, -3),
-    "device-out": (lambda: notes((A4, D4), 0.10, dur=0.5, decay=0.12), 0.18, -3),
-    "power-in": (lambda: mix((0, glide(D3, D4, 0.34, 0.03, 0.12, 0.8, hold=0.08)), (0.16, bell(FS4, 0.6, 0.01, 0.18))), 0.24, -3),
-    "power-out": (lambda: mix((0, bell(FS4, 0.5, 0.01, 0.12)), (0.10, glide(D4, D3, 0.4, 0.03, 0.12, 0.8, hold=0.08))), 0.24, -3),
-    "battery-low": (lambda: mix((0, bell(FS4, 0.5, 0.012, 0.14, 0.6)), (0.19, bell(E4, 0.5, 0.012, 0.14, 0.6)), (0.38, bell(D4 * 0.8409, 0.8, 0.012, 0.26, 0.6))), 0.22, 1),
+    "device-in": (lambda: notes((D4, A4), 0.10, dur=0.5, attack=0.045, decay=0.12), 0.18, -3),
+    "device-out": (lambda: notes((A4, D4), 0.10, dur=0.5, attack=0.045, decay=0.12), 0.18, -3),
+    "power-in": (lambda: mix((0, glide(D3, D4, 0.34, 0.05, 0.12, 0.8, hold=0.08)), (0.16, bell(FS4, 0.6, 0.045, 0.18))), 0.24, -3),
+    "power-out": (lambda: mix((0, bell(FS4, 0.5, 0.045, 0.12)), (0.10, glide(D4, D3, 0.4, 0.03, 0.12, 0.8, hold=0.08))), 0.24, -3),
+    "battery-low": (lambda: mix((0, bell(FS4, 0.5, 0.045, 0.12, 0.6)), (0.19, bell(E4, 0.5, 0.045, 0.12, 0.6)), (0.38, bell(D4 * 0.8409, 0.8, 0.045, 0.26, 0.6))), 0.22, 1),
     "volume": (lambda: glide(FS4, A4, 0.10, 0.006, 0.03, 1.0), 0.05, -8),
     "screenshot": (lambda: mix((0, air(0.06, 250, 1300, 0.004, 0.014, 0.8)), (0.075, air(0.08, 200, 1000, 0.005, 0.02, 0.9)), (0.075, bell(D5, 0.4, 0.008, 0.10, 0.5, 0.4))), 0.16, -4),
 }
@@ -209,12 +218,30 @@ def loudness(x):
     return 10 * np.log10(p.max() + 1e-20)
 
 
+def level(m, width=0.03):
+    """Lautstärkeverlauf: Effektivwert, über `width` Sekunden beidseitig weich gemittelt."""
+    w = np.hanning(int(2 * width * SR) | 1)
+    return np.sqrt(np.convolve(m**2, w / w.sum(), "same") + 1e-12)
+
+
+def even(y, amount=0.8, reach=0.12):
+    """Verlauf glätten: Leiseres anheben (bis `reach` des lautesten Moments), Übergänge bleiben weich."""
+    e = level(y.mean(1), 0.05)
+    e = np.maximum(e / e.max(), reach)
+    start = np.argmax(e > 0.7)
+    e[:start] = e[start]  # den Einsatz nicht anheben, sonst wird er wieder härter
+    return y * (e**-amount)[:, None]
+
+
 TARGET = -23.5
 
 
-def finish(x, wet, offset):
+def finish(name, x, wet, offset):
     y = reverb(x, wet)
-    y = np.stack([band(y[:, c], 45, 1500 if LAGE != "hoch" else 2200, 3) for c in (0, 1)], 1)
+    top = DUNKEL[LAGE] * HELLER.get(name, 1.0)
+    y = np.stack([band(y[:, c], 45, top, 4) for c in (0, 1)], 1)
+    if name in FLACH:
+        y = even(y)
     y *= 10 ** ((TARGET + offset - loudness(y)) / 20)
     # leises Ende abschneiden und weich ausblenden
     loud = np.nonzero(np.abs(y).max(1) > 10 ** (-62 / 20))[0]
@@ -233,6 +260,12 @@ def check(name, y):
     harsh = 10 * np.log10(spec[(f > 2000) & (f < 6000)].sum() / spec.sum() + 1e-12)
     peak = 20 * np.log10(np.abs(y).max())
     centroid = (spec * f).sum() / spec.sum()
+    split = {"hoch": 1200, "tief": 600, "tiefer": 600}[LAGE]
+    bright = 10 * np.log10(spec[f > split].sum() / spec.sum() + 1e-12)
+    e = level(m, 0.01)
+    on = np.argmax(e > 0.5 * e.max()) - np.argmax(e > 0.05 * e.max())
+    e = level(m, 0.04)  # so träge wie das Ohr Lautstärke zusammenfasst
+    crest = 20 * np.log10(e.max() / np.sqrt((e[e > 0.25 * e.max()] ** 2).mean()))
     bad = []
     small = loudness(np.stack([band(m, 200, 20000, 3)] * 2, 1)) - loudness(y)
     if high > -45:
@@ -243,9 +276,13 @@ def check(name, y):
         bad.append("zu hoch")
     if small < -14:
         bad.append("auf kleinen Lautsprechern unhörbar")
+    if bright > (-9 if name in HELLER else -35):
+        bad.append("zu helle Obertöne")
+    if name in FLACH and (crest > 3.5 or on < 0.015 * SR):
+        bad.append("Verlauf nicht flach")
     if peak > -6:
         bad.append("Spitze zu hoch")
-    print(f"{name:14} {len(y) / SR:5.2f} s  Spitze {peak:6.1f} dB  laut {loudness(y):6.1f} dB  2-6 kHz {harsh:6.1f} dB  >4 kHz {high:6.1f} dB  Schwerpunkt {centroid:4.0f} Hz  kleine Box {small:5.1f} dB  {', '.join(bad)}")
+    print(f"{name:14} {len(y) / SR:5.2f} s  Spitze {peak:6.1f} dB  laut {loudness(y):6.1f} dB  2-6 kHz {harsh:6.1f} dB  >4 kHz {high:6.1f} dB  Schwerpunkt {centroid:4.0f} Hz  >{split} Hz {bright:6.1f} dB  Verlauf {crest:3.1f} dB  Einsatz {on / SR * 1000:3.0f} ms  kleine Box {small:5.1f} dB  {', '.join(bad)}")
     return not bad
 
 
@@ -259,7 +296,7 @@ def main():
         out = base / LAGE
         out.mkdir(parents=True, exist_ok=True)
         for name, (make, wet, offset) in SOUNDS.items():
-            y = finish(make(), wet, offset)
+            y = finish(name, make(), wet, offset)
             ok &= check(name, y)
             with wave.open(str(out / f"{name}.wav"), "wb") as w:
                 w.setnchannels(2)
