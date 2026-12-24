@@ -180,6 +180,21 @@ fn main() {
         ["set", "default", id] => id.parse().is_ok_and(audio::set_default),
         ["media", key] => media(key),
         ["wifi", rest @ ..] => wifi(rest),
+        // Logitech-Geräte über Solaar (D-059): Geräte, Akku, Einstellungen; setzen per Seriennummer
+        ["logi"] => {
+            println!("{}", nocta_shell::logi::state_json());
+            true
+        }
+        ["logi", "set", serial, name, value] => match nocta_shell::logi::set(serial, name, value) {
+            Ok(()) => {
+                println!("{}", json!({"ok": true}));
+                true
+            }
+            Err(e) => {
+                println!("{}", json!({"ok": false, "error": e}));
+                false
+            }
+        },
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
