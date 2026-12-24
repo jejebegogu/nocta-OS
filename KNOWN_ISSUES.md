@@ -508,7 +508,7 @@ wäre ein Ereignis-Abo (IPC `subscribe`) oder ext-foreign-toplevel-list.
 Gedrückt gehaltene Tasten (z. B. Rücktaste) wiederholen sich in diesen Flächen nicht (im Startmenü schon); dafür fehlt
 die Wiederholungslogik von sctk (`get_keyboard_with_repeat`) in der Ereignisschleife.
 
-## KI-SHELL-009 · Startmenü: Grenzen (D-130, 2026-12-24)
+## KI-SHELL-009 · Startmenü: Grenzen (D-131, 2026-12-24)
 Keine Ordner und keine zuletzt benutzten Dateien. Verschieben per Ziehen nur innerhalb der angehefteten Apps. Auf
 echter Hardware noch nicht gesehen.
 

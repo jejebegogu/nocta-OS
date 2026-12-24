@@ -1411,7 +1411,7 @@ Videos einzeln schaltbar (`nocta-ctl set pip_app ID on|off`).
 **Folgen:** KI-COMP-015 (Animationen in anderen Apps) wird kleiner; einmal falsch erkannt, schaltet
 man die App in den Einstellungen ab.
 
-## D-130 · 2026-12-24 · angenommen · Startmenü auf Super, Ort einstellbar
+## D-131 · 2026-12-24 · angenommen · Startmenü auf Super, Ort einstellbar
 **Kontext:** Super antippen öffnete nur ein Suchfeld. Erwartet wird ein Startmenü wie unter Windows, dessen Ort man
 selbst wählt.
 **Entscheidung:** `nocta-launcher` zeigt ohne Argument das Startmenü (`start.rs`, `menu.rs`) und löst die reine Suche ab;

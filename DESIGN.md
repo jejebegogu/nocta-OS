@@ -175,7 +175,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Bildschirme umschalten** (Super+P, vom Compositor gezeichnet): Karte wie bei Alt+Tab mit vier Feldern. Jedes zeigt
   zwei Monitore: `accent` = an, blass = aus, heller Balken = Arbeitsfläche. Darunter der Name, beim geltenden Modus
   „Aktiv“. Nachfrage und Hinweise als kleine Karte in der Mitte.
-- **Startmenü** (`nocta-launcher`, Super antippen; D-130): Glasfläche 640×524 px auf der Overlay-Ebene mit
+- **Startmenü** (`nocta-launcher`, Super antippen; D-131): Glasfläche 640×524 px auf der Overlay-Ebene mit
   exklusiver Tastatur, 10 px Abstand zu Dock und Rand. Steigt beim Öffnen kurz auf, die Kacheln kommen gestaffelt nach.
   Oben das Suchfeld als eingelassenes Glas (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor. Darunter
   „Angeheftet“ (sechs Spalten, Symbol mit Name auf höchstens zwei Zeilen) oder per Pille „Alle Apps“ (Liste mit

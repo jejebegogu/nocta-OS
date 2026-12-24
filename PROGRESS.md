@@ -37,7 +37,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
 - Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
   headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
-### 2026-12-24 · Startmenü auf der Super-Taste (D-130)
+### 2026-12-24 · Startmenü auf der Super-Taste (D-131)
 - Super antippen öffnet ein Startmenü: angeheftete Apps, alle Apps, Suche beim Lostippen, Einstellungen, Sperren und
   Ein/Aus mit Neustart. Rechtsklick heftet an, löst und legt ins Dock; angeheftete Apps lassen sich ziehen.
 - Ort unter Einstellungen → Dock → „Startmenü öffnen“ oder `nocta-ctl start position dock|left|right|center`. Liegt das

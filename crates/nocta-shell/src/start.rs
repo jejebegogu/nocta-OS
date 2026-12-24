@@ -1,4 +1,4 @@
-//! Startmenü (D-130): öffnet mit der Super-Taste. Oben die Suche, darunter angeheftete Apps als
+//! Startmenü (D-131): öffnet mit der Super-Taste. Oben die Suche, darunter angeheftete Apps als
 //! Kacheln oder alle Apps von A bis Z, unten Konto, Einstellungen, Sperren und Ein/Aus. Wer
 //! lostippt, sucht (Treffer und Reihenfolge wie bisher aus `launcher.rs`).
 //!

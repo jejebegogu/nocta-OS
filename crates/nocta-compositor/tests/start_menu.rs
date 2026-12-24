@@ -1,4 +1,4 @@
-//! Startmenü auf der Super-Taste (D-130): echter `nocta-launcher` gegen den headless-Compositor.
+//! Startmenü auf der Super-Taste (D-131): echter `nocta-launcher` gegen den headless-Compositor.
 //! Geprüft werden Antippen, sofort Lostippen, der eingestellte Ort und dass Super als Teil von
 //! Kürzeln, Ziehen nichts öffnet.
 
