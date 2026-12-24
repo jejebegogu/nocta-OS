@@ -6,6 +6,7 @@ use nocta_boot::config::{
     valid_id, Config, Mode, DEFAULT_ID, LAST_ID, LOADER_VENDOR, VAR_CONFIG, VAR_ENTRIES, VAR_TRY, VENDOR, WINDOWS_ID,
 };
 use std::io::{ErrorKind, Write};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,10 +34,27 @@ fn read_var(name: &str, vendor: &str) -> Option<Vec<u8>> {
     std::fs::read(var_path(name, vendor)).ok().filter(|d| d.len() > 4).map(|d| d[4..].to_vec())
 }
 
-/// efivarfs schützt vorhandene Variablen mit dem Attribut „unveränderlich“
+extern "C" {
+    fn ioctl(fd: std::ffi::c_int, request: std::ffi::c_ulong, ...) -> std::ffi::c_int;
+}
+
+/// efivarfs schützt vorhandene Variablen mit dem Attribut „unveränderlich“ (wie `chattr -i`).
+/// Klappt das nicht, meldet das folgende Schreiben oder Löschen den Fehler.
 fn unlock(p: &Path) {
-    if !test_mode() && p.exists() {
-        let _ = std::process::Command::new("chattr").arg("-i").arg(p).status();
+    const FS_IOC_GETFLAGS: std::ffi::c_ulong = 0x8008_6601;
+    const FS_IOC_SETFLAGS: std::ffi::c_ulong = 0x4008_6602;
+    const FS_IMMUTABLE_FL: std::ffi::c_long = 0x10;
+    if test_mode() {
+        return;
+    }
+    let Ok(f) = std::fs::File::open(p) else { return };
+    let mut flags: std::ffi::c_long = 0;
+    // SAFETY: gültiger Dateideskriptor; der Kernel liest und schreibt höchstens ein long
+    unsafe {
+        if ioctl(f.as_raw_fd(), FS_IOC_GETFLAGS, &mut flags) == 0 && flags & FS_IMMUTABLE_FL != 0 {
+            flags &= !FS_IMMUTABLE_FL;
+            ioctl(f.as_raw_fd(), FS_IOC_SETFLAGS, &flags);
+        }
     }
 }
 

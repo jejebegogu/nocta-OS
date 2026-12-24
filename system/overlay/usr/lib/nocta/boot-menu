@@ -22,12 +22,16 @@ fi
 # Platten oder einer von Windows angelegten ESP wäre alles andere geraten.
 var="$VARS/LoaderDevicePartUUID-$LOADER"
 [ -r "$var" ] || { say "übersprungen (nicht mit systemd-boot gestartet)"; exit 0; }
-uuid=$(tail -c +5 "$var" | tr -d '\0' | tr 'A-F' 'a-f')
+# (über cat, weil efivarfs kein Springen erlaubt und tail sonst abbricht)
+# shellcheck disable=SC2002
+uuid=$(cat "$var" | tail -c +5 | tr -d '\0' | tr 'A-F' 'a-f')
 case "$uuid" in *[!0-9a-f-]* | "") say "übersprungen (ESP unbekannt)"; exit 0 ;; esac
 
 if [ -n "${NOCTA_ESP:-}" ]; then
     esp=$NOCTA_ESP disk=/dev/null partn=1
 else
+    # Früh beim Start kann die Platte noch fehlen, wenn sonst nichts von ihr gebraucht wird
+    udevadm wait --timeout=15 "/dev/disk/by-partuuid/$uuid" 2>/dev/null || true
     dev=$(readlink -f "/dev/disk/by-partuuid/$uuid")
     [ -b "$dev" ] || { say "übersprungen (ESP $uuid nicht gefunden)"; exit 0; }
     disk=/dev/$(lsblk -dno PKNAME "$dev")
