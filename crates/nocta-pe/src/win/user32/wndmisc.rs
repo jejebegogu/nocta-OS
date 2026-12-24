@@ -745,6 +745,17 @@ unsafe extern "win64" fn RegisterClipboardFormatA(s: usize) -> u32 {
     super::super::sysmisc::register_message(s, false)
 }
 
+/// Name eines selbst angemeldeten Formats; die festen (unter 0xC000) haben keinen
+unsafe extern "win64" fn GetClipboardFormatNameW(format: u32, out: *mut u16, size: i32) -> i32 {
+    match u16::try_from(format) {
+        Ok(f @ 0xC000..) => super::super::sysmisc::GlobalGetAtomNameW(f, out, size) as i32,
+        _ => {
+            crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+            0
+        }
+    }
+}
+
 // ---- TrackMouseEvent ---------------------------------------------------------------------------
 
 #[repr(C)]
@@ -1109,6 +1120,7 @@ pub(super) fn exports() -> ExportTable {
         GetCursor,
         TrackMouseEvent,
         RegisterClipboardFormatW,
+        GetClipboardFormatNameW,
         RegisterClipboardFormatA,
     ];
     v.push(("GetComboBoxInfo", super::lists::GetComboBoxInfo as *const () as usize));

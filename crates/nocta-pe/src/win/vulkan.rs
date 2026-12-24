@@ -225,6 +225,19 @@ fn host() -> Option<(GetProc, usize)> {
 pub fn available() -> bool {
     host().is_some()
 }
+/// Programme mit der Grafikbibliothek wgpu wählen unter Windows gern nur Direct3D und OpenGL, die
+/// Nocta nicht hat, obwohl sie Vulkan mitbringen. wgpu liest dafür die dokumentierte Variable
+/// `WGPU_BACKEND`; ohne Vorgabe des Nutzers steht dort Vulkan (D-078).
+pub fn prefer_for_wgpu(program: &[u8]) {
+    const NAME: &str = "WGPU_BACKEND";
+    if std::env::var_os(NAME).is_none() && mentions(program, NAME.as_bytes()) && available() {
+        std::env::set_var(NAME, "vulkan");
+    }
+}
+fn mentions(data: &[u8], word: &[u8]) -> bool {
+    // SAFETY: beide Bereiche sind gültige Slices, memmem liest nur in ihren Längen
+    unsafe { !libc::memmem(data.as_ptr().cast(), data.len(), word.as_ptr().cast(), word.len()).is_null() }
+}
 /// Funktion der Vulkan-Bibliothek, unverändert (System-V-Aufruf). Sie verteilt selbst auf den
 /// Treiber, zu dem das erste Argument gehört.
 fn raw(name: &CStr) -> usize {

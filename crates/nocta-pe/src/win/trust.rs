@@ -225,9 +225,50 @@ extern "win64" fn WTHelperGetProvCertFromChain(signer: usize, index: u32) -> usi
     s.and_then(|s| s.certs.get(index as usize).copied()).unwrap_or(0)
 }
 
+// Kataloge (Signaturen für Dateien ohne eigene) liest Nocta nicht (KI-PE-022): Der Dienst lässt sich
+// nicht öffnen, alle übrigen Aufrufe treffen deshalb auf ein ungültiges Handle.
+unsafe extern "win64" fn CryptCATAdminAcquireContext2(out: *mut u8, _subsystem: usize, _hash: usize, _policy: usize, _flags: u32) -> i32 {
+    if !out.is_null() {
+        wow::put_ptr(out, 0);
+    }
+    crate::teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+    0
+}
+extern "win64" fn CryptCATAdminCalcHashFromFileHandle2(_admin: usize, _file: usize, _size: usize, _hash: usize, _flags: u32) -> i32 {
+    no_catalog() as i32
+}
+extern "win64" fn CryptCATAdminEnumCatalogFromHash(_admin: usize, _hash: usize, _size: u32, _flags: u32, _previous: usize) -> usize {
+    no_catalog()
+}
+extern "win64" fn CryptCATCatalogInfoFromContext(_catalog: usize, _info: usize, _flags: u32) -> i32 {
+    no_catalog() as i32
+}
+extern "win64" fn CryptCATAdminReleaseCatalogContext(_admin: usize, _catalog: usize, _flags: u32) -> i32 {
+    no_catalog() as i32
+}
+extern "win64" fn CryptCATAdminReleaseContext(_admin: usize, _flags: u32) -> i32 {
+    no_catalog() as i32
+}
+fn no_catalog() -> usize {
+    crate::teb::set_last_error(6); // ERROR_INVALID_HANDLE
+    0
+}
+
 pub fn wintrust_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![WinVerifyTrust, WinVerifyTrustEx, WTHelperProvDataFromStateData, WTHelperGetProvSignerFromChain, WTHelperGetProvCertFromChain,]
+    t![
+        WinVerifyTrust,
+        WinVerifyTrustEx,
+        WTHelperProvDataFromStateData,
+        WTHelperGetProvSignerFromChain,
+        WTHelperGetProvCertFromChain,
+        CryptCATAdminAcquireContext2,
+        CryptCATAdminCalcHashFromFileHandle2,
+        CryptCATAdminEnumCatalogFromHash,
+        CryptCATCatalogInfoFromContext,
+        CryptCATAdminReleaseCatalogContext,
+        CryptCATAdminReleaseContext,
+    ]
 }

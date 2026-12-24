@@ -157,6 +157,20 @@ extern "win64" fn InjectTouchInput(_n: u32, _contacts: usize) -> i32 {
 extern "win64" fn GetPointerPenInfo(_id: u32, _out: usize) -> i32 {
     fail(ERROR_INVALID_PARAMETER)
 }
+extern "win64" fn GetPointerPenInfoHistory(_id: u32, _count: usize, _out: usize) -> i32 {
+    fail(ERROR_INVALID_PARAMETER)
+}
+/// Berührungen kommen bisher als Mausereignisse an, WM_TOUCH gibt es nicht (KI-PE-057)
+extern "win64" fn RegisterTouchWindow(_hwnd: usize, _flags: u32) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
+extern "win64" fn GetTouchInputInfo(_h: usize, _count: u32, _out: usize, _size: i32) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+/// Den Zeiger des Systems bestimmt der Nutzer
+extern "win64" fn SetSystemCursor(_cursor: usize, _id: u32) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
 extern "win64" fn CloseTouchInputHandle(_h: usize) -> i32 {
     fail(ERROR_INVALID_HANDLE)
 }
@@ -333,6 +347,10 @@ pub fn exports() -> crate::win::ExportTable {
         GetPointerType,
         GetPointerPenInfo,
         CloseTouchInputHandle,
+        GetPointerPenInfoHistory,
+        RegisterTouchWindow,
+        GetTouchInputInfo,
+        SetSystemCursor,
         GetRawInputDeviceInfoA,
         GetRawInputBuffer,
         GetPointerInfo,

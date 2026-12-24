@@ -512,6 +512,12 @@ unsafe extern "win64" fn SafeArrayCreate(t: u16, dims: u32, bounds: *const u8) -
     sa
 }
 
+/// Eindimensionales Feld ab `low` mit `count` Elementen
+unsafe extern "win64" fn SafeArrayCreateVector(t: u16, low: i32, count: u32) -> usize {
+    let bound = [count.to_le_bytes(), low.to_le_bytes()]; // SAFEARRAYBOUND
+    SafeArrayCreate(t, 1, bound.as_ptr() as *const u8)
+}
+
 unsafe fn vartype_of(sa: &Sa) -> u16 {
     let f = sa.features();
     if f & FADF_HAVEVARTYPE != 0 {
@@ -846,6 +852,7 @@ pub fn exports() -> super::ExportTable {
         VariantChangeType,
         VariantChangeTypeEx,
         SafeArrayCreate,
+        SafeArrayCreateVector,
         SafeArrayDestroy,
         SafeArrayCopy,
         SafeArrayAccessData,

@@ -1,4 +1,4 @@
-//! Authenticode: Signaturen in Programmdateien prüfen (D-077).
+//! Authenticode: Signaturen in Programmdateien und Installationspaketen prüfen (D-077, D-078).
 //!
 //! Geprüft wird alles, was Windows bei `WINTRUST_ACTION_GENERIC_VERIFY_V2` prüft: Prüfsumme der
 //! Datei, Unterschrift über die Prüfsumme, Zertifikatskette bis zu einer vertrauten Wurzel mit dem
@@ -13,8 +13,10 @@
 
 use super::certchain::{self, Revocation, Usage};
 use super::certstore::{self, parse, tlv};
+use super::msisign;
 use ring::signature::{self as sig, UnparsedPublicKey, VerificationAlgorithm};
 use sha2::Digest;
+use std::cell::RefCell;
 
 pub(super) const TRUST_E_NOSIGNATURE: u32 = 0x800B_0100;
 pub(super) const TRUST_E_SUBJECT_FORM_UNKNOWN: u32 = 0x800B_0003;
@@ -49,13 +51,27 @@ pub(super) struct Signer {
 /// Prüft eine Programmdatei. Der Unterzeichner steht auch bei einem Fehler im Ergebnis, sofern er
 /// sich bestimmen lässt.
 pub(super) fn verify(file: &[u8], revocation: Option<Revocation>) -> (Option<Signer>, u32) {
-    verify_with(file, revocation, &certstore::system_roots(), super::fs::now_filetime())
+    verify_with(file, revocation, &code_roots(), super::fs::now_filetime())
+}
+
+/// Wurzeln für signierte Programme: die des Systems und die von Microsofts Signaturdienst. Linux
+/// bringt sie nicht mit, weil sie nur für Programme gilt; für HTTPS zählt sie deshalb auch hier nicht.
+fn code_roots() -> Vec<Vec<u8>> {
+    let mut roots = certstore::system_roots();
+    roots.extend(certstore::pem(include_str!("../../certs/microsoft-identity-2020.pem")));
+    roots
 }
 
 fn verify_with(file: &[u8], revocation: Option<Revocation>, roots: &[Vec<u8>], now: u64) -> (Option<Signer>, u32) {
-    let Some(pe) = Pe::parse(file) else { return (None, TRUST_E_SUBJECT_FORM_UNKNOWN) };
-    let Some(first) = pe.signature() else { return (None, TRUST_E_NOSIGNATURE) };
-    let env = Env { pe, roots, now, revocation };
+    let subject = if msisign::is_compound(file) {
+        msisign::Package::parse(file).map(|p| Subject::Msi(RefCell::new(p)))
+    } else {
+        Pe::parse(file).map(Subject::Pe)
+    };
+    let Some(subject) = subject else { return (None, TRUST_E_SUBJECT_FORM_UNKNOWN) };
+    let Some(first) = subject.signature() else { return (None, TRUST_E_NOSIGNATURE) };
+    let first = first.as_slice();
+    let env = Env { subject, roots, now, revocation };
     let main = env.signature(first);
     if main.1 == 0 {
         return main;
@@ -63,6 +79,28 @@ fn verify_with(file: &[u8], revocation: Option<Revocation>, roots: &[Vec<u8>], n
     // Zweite Signatur mit stärkerer Prüfsumme (doppelt signierte Dateien)
     let nested = nested(first).into_iter().map(|s| env.signature(s)).find(|r| r.1 == 0);
     nested.unwrap_or(main)
+}
+
+// ---- Geprüfte Datei ------------------------------------------------------------------------------
+
+enum Subject<'a> {
+    Pe(Pe<'a>),
+    /// Lesen verschiebt die Position in der Verbunddatei
+    Msi(RefCell<msisign::Package<'a>>),
+}
+impl Subject<'_> {
+    fn signature(&self) -> Option<Vec<u8>> {
+        match self {
+            Subject::Pe(pe) => pe.signature().map(<[u8]>::to_vec),
+            Subject::Msi(p) => p.borrow_mut().signature(),
+        }
+    }
+    fn digest(&self, alg: Hash) -> Option<Vec<u8>> {
+        match self {
+            Subject::Pe(pe) => pe.digest(alg),
+            Subject::Msi(p) => p.borrow_mut().digest(|parts| alg.digest(parts)),
+        }
+    }
 }
 
 // ---- Programmdatei -------------------------------------------------------------------------------
@@ -301,7 +339,7 @@ fn nested(der: &[u8]) -> Vec<&[u8]> {
 }
 
 struct Env<'a> {
-    pe: Pe<'a>,
+    subject: Subject<'a>,
     roots: &'a [Vec<u8>],
     now: u64,
     revocation: Option<Revocation>,
@@ -340,7 +378,7 @@ impl Env<'_> {
             Some((alg, digest))
         };
         let (alg, digest) = read().ok_or(CRYPT_E_ASN1_BADTAG)?;
-        if self.pe.digest(Hash::from(alg)?).is_some_and(|d| d == digest) {
+        if self.subject.digest(Hash::from(alg)?).is_some_and(|d| d == digest) {
             Ok(())
         } else {
             Err(TRUST_E_BAD_DIGEST)
@@ -520,7 +558,46 @@ mod tests {
         let (signer, error) = verify_with(&stamped, None, &roots, now + 30 * day);
         assert_eq!(error, 0);
         assert!(signer.unwrap().time.abs_diff(now) < day);
+
+        // Installationspaket: Inhalt, Namen und Zeiten gehören zur Prüfsumme
+        let build = |text: &[u8], name: &str, sig: Option<&[u8]>, facts: Option<&[u8]>| {
+            let mut c = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+            c.create_storage("/ordner").unwrap();
+            for (path, data) in [
+                (name, Some(text)),
+                ("/ordner/b", Some(&b"zwei"[..])),
+                ("/\u{5}DigitalSignature", sig),
+                ("/\u{5}MsiDigitalSignatureEx", facts),
+            ] {
+                if let Some(data) = data {
+                    std::io::Write::write_all(&mut c.create_stream(path).unwrap(), data).unwrap();
+                }
+            }
+            c.set_created_time("/ordner", std::time::UNIX_EPOCH).unwrap();
+            c.set_modified_time("/ordner", std::time::UNIX_EPOCH).unwrap();
+            c.into_inner().into_inner()
+        };
+        let digest = |f: &[u8]| msisign::Package::parse(f).unwrap().digest(|p| Hash::Sha256.digest(p));
+        let plain = build(b"eins", "/a", None, None);
+        let sum = digest(&plain).unwrap();
+        let n = content.len();
+        std::fs::write(d.join("inhalt"), [&content[..n - 32], &sum].concat()).unwrap();
+        let sig = assemble(&sign("code"), &std::fs::read(d.join("inhalt")).unwrap(), None);
+        assert_eq!(check(&plain, now), TRUST_E_NOSIGNATURE);
+        assert_eq!(check(&build(b"eins", "/a", Some(&sig), None), now), 0);
+        assert_eq!(check(&build(b"EINS", "/a", Some(&sig), None), now), TRUST_E_BAD_DIGEST);
+        assert_eq!(check(&build(b"eins", "/a", Some(&sig), Some(&[0; 32])), now), TRUST_E_BAD_DIGEST);
+        assert_eq!(check(&plain[..600], now), TRUST_E_SUBJECT_FORM_UNKNOWN);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Mitgelieferte Wurzel: Fingerabdruck, wie ihn Microsoft veröffentlicht
+    #[test]
+    fn microsoft_root_is_the_published_one() {
+        let roots = certstore::pem(include_str!("../../certs/microsoft-identity-2020.pem"));
+        let print: String = sha1::Sha1::digest(&roots[0]).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!((roots.len(), print.as_str()), (1, "f40042e2e5f7e8ef8189fed15519aece42c3bfa2"));
+        assert!(!certstore::system_roots().contains(&roots[0]), "nicht für HTTPS");
     }
 
     /// Echte Datei von Hand prüfen: NOCTA_PE_SIGNED=/pfad/zur.exe
