@@ -399,6 +399,11 @@ pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
     Some(code)
 }
 
+/// `system(NULL)`: Gibt es einen Befehlsinterpreter?
+pub(crate) fn shell_available() -> i32 {
+    0
+}
+
 /// Exitcodes aus TerminateProcess (das Kind stirbt per SIGKILL und kann ihn nicht selbst melden).
 static TERMINATED: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 fn terminated_code(pid: u32) -> Option<u32> {

@@ -413,9 +413,14 @@ pub(super) unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, r
         teb::set_last_error(ERROR_INVALID_HANDLE);
         return FALSE;
     };
+    let guard = super::procmore::Blocking::new();
     loop {
         let n = libc::read(fd, buf as *mut _, len as usize);
         if n < 0 && last_errno() == libc::EINTR {
+            if guard.cancelled() {
+                teb::set_last_error(995); // ERROR_OPERATION_ABORTED
+                return FALSE;
+            }
             continue;
         }
         if n < 0 {
@@ -439,6 +444,7 @@ fn is_fifo(fd: i32) -> bool {
     unsafe { libc::fstat(fd, &mut st) == 0 && st.st_mode & libc::S_IFMT == libc::S_IFIFO }
 }
 const ERROR_BROKEN_PIPE: u32 = 109;
+const ERROR_INVALID_ADDRESS: u32 = 487;
 
 pub(super) extern "win64" fn CloseHandle(h: usize) -> Bool {
     if handles::close(h) {
@@ -494,89 +500,104 @@ unsafe extern "win64" fn VirtualProtect(addr: usize, len: usize, new: u32, old: 
             TRUE
         }
         Err(e) => {
-            teb::set_last_error(if e == libc::EINVAL { ERROR_INVALID_PARAMETER } else { errno_to_win(e) });
+            teb::set_last_error(mem_error(e));
             FALSE
         }
     }
 }
 
+fn mem_error(e: i32) -> u32 {
+    match e {
+        libc::EFAULT => ERROR_INVALID_ADDRESS,
+        libc::EINVAL => ERROR_INVALID_PARAMETER,
+        libc::ENOMEM => ERROR_NOT_ENOUGH_MEMORY,
+        e => errno_to_win(e),
+    }
+}
+
 unsafe extern "win64" fn VirtualAlloc(addr: usize, size: usize, alloc_type: u32, protect: u32) -> usize {
-    let Some(prot) = mem::win_to_prot(protect) else {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
+    const MEM_RESET: u32 = 0x80000;
+    const MEM_RESET_UNDO: u32 = 0x1000000;
+    if alloc_type & (MEM_RESET | MEM_RESET_UNDO) != 0 {
+        // Reiner Hinweis, der Inhalt darf erhalten bleiben. Nichts tun ist erlaubt; der Schutz
+        // darf sich dabei nicht ändern.
+        return mem::align_down(addr, mem::PAGE_SIZE);
+    }
+    let (Some(prot), true) = (mem::win_to_prot(protect), size != 0 && size < 1 << 47) else {
+        teb::set_last_error(if size >= 1 << 47 { ERROR_NOT_ENOUGH_MEMORY } else { ERROR_INVALID_PARAMETER });
         return 0;
     };
+    let committed = alloc_type & mem::MEM_COMMIT != 0;
     if addr != 0 && alloc_type & mem::MEM_RESERVE == 0 {
         // Commit innerhalb eines bereits reservierten Bereichs
-        return match mem::protect(addr, size, protect) {
-            Ok(_) => mem::align_down(addr, mem::PAGE_SIZE),
+        return match mem::commit(addr, size, protect) {
+            Ok(()) => mem::align_down(addr, mem::PAGE_SIZE),
             Err(e) => {
-                teb::set_last_error(errno_to_win(e));
+                teb::set_last_error(mem_error(e));
                 0
             }
         };
     }
-    let len = mem::align_up(size.max(1), mem::PAGE_SIZE);
-    let init_prot = if alloc_type & mem::MEM_COMMIT != 0 { prot } else { libc::PROT_NONE };
-    if addr == 0 && crate::wow::active() {
+    let init_prot = if committed { prot } else { libc::PROT_NONE };
+    let (p, len) = if addr == 0 {
+        let len = mem::align_up(size, mem::PAGE_SIZE);
         // 32-Bit-Programme: nur unter 2 GiB (D-030)
-        let Some(p) = crate::wow::low_map(len, init_prot) else {
+        let p = if crate::wow::active() { crate::wow::low_map(len, init_prot) } else { mem::map_aligned(len, init_prot) };
+        let Some(p) = p else {
             teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
             return 0;
         };
-        let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
-        mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
-        return p;
+        (p, len)
+    } else {
+        // Windows rundet die Basis auf 64 KiB ab
+        let at = mem::align_down(addr, mem::GRANULARITY);
+        let len = mem::align_up(addr + size, mem::PAGE_SIZE) - at;
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE;
+        let p = libc::mmap(at as *mut _, len, init_prot, flags, -1, 0);
+        // Windows liefert bei belegter Adresse NULL – Speicherverwalter (z. B. FastMM) verlassen
+        // sich darauf. Ältere Kernel nehmen die Adresse nur als Hinweis.
+        if p == libc::MAP_FAILED || p as usize != at {
+            if p != libc::MAP_FAILED {
+                // SAFETY: gerade eben selbst abgebildet
+                libc::munmap(p, len);
+            }
+            teb::set_last_error(ERROR_INVALID_ADDRESS);
+            return 0;
+        }
+        (at, len)
+    };
+    if committed {
+        mem::track(p, len, protect, mem::MEM_PRIVATE, p);
+    } else {
+        mem::track_reserved(p, len, protect);
     }
-    let p = libc::mmap(
-        addr as *mut _,
-        len,
-        if alloc_type & mem::MEM_COMMIT != 0 { prot } else { libc::PROT_NONE },
-        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | if addr != 0 { libc::MAP_FIXED_NOREPLACE } else { 0 },
-        -1,
-        0,
-    );
-    if p == libc::MAP_FAILED {
-        teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
-        return 0;
-    }
-    let p = p as usize;
-    if addr != 0 && p != mem::align_down(addr, mem::PAGE_SIZE) {
-        // Ältere Kernel kennen MAP_FIXED_NOREPLACE nicht und nehmen die Adresse nur als Hinweis.
-        // Windows liefert dann NULL – Speicherverwalter (z. B. FastMM) verlassen sich darauf.
-        // SAFETY: gerade eben selbst abgebildet
-        libc::munmap(p as *mut _, len);
-        teb::set_last_error(487); // ERROR_INVALID_ADDRESS
-        return 0;
-    }
-    let tracked = if alloc_type & mem::MEM_COMMIT != 0 { protect } else { mem::PAGE_NOACCESS };
-    mem::track(p, len, tracked, mem::MEM_PRIVATE, p);
     p
 }
 
 unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_type: u32) -> Bool {
     const MEM_RELEASE: u32 = 0x8000;
     const MEM_DECOMMIT: u32 = 0x4000;
-    let r = mem::query(addr);
     if free_type & MEM_RELEASE != 0 {
-        if size != 0 || r.allocation_base != addr {
-            teb::set_last_error(ERROR_INVALID_PARAMETER);
-            return FALSE;
-        }
-        // Gesamte Allokation freigeben – nur unsere eigenen Seiten (siehe mem::tracked_extent);
-        // früher lief die Suche über /proc/self/maps in benachbarte Heap-Abbildungen hinein und
-        // gab Speicher von nocta-pe selbst frei.
-        let len = mem::tracked_extent(addr);
+        // Gesamte Allokation freigeben – nur unsere eigenen Seiten (siehe mem::tracked_extent)
+        let len = if size == 0 { mem::tracked_extent(addr) } else { 0 };
         if len == 0 {
-            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            teb::set_last_error(if size != 0 { ERROR_INVALID_PARAMETER } else { ERROR_INVALID_ADDRESS });
             return FALSE;
         }
-        libc::munmap(addr as *mut _, len);
+        // Erst austragen: nach munmap kann ein anderer Thread die Adresse sofort neu bekommen
         mem::untrack(addr, len);
+        // low_map vergibt ganze 64-KiB-Blöcke
+        let mapped = if crate::wow::active() { mem::align_up(len, mem::GRANULARITY) } else { len };
+        libc::munmap(addr as *mut _, mapped);
         TRUE
     } else if free_type & MEM_DECOMMIT != 0 {
-        libc::madvise(addr as *mut _, size, libc::MADV_DONTNEED);
-        let _ = mem::protect(addr, size, mem::PAGE_NOACCESS);
-        TRUE
+        match mem::decommit(addr, size) {
+            Ok(()) => TRUE,
+            Err(e) => {
+                teb::set_last_error(mem_error(e));
+                FALSE
+            }
+        }
     } else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         FALSE

@@ -4,7 +4,7 @@
 //! Quellen: Microsoft-Dokumentation „InitSecurityInterfaceW“, „SecurityFunctionTableW“,
 //! „QuerySecurityPackageInfoW“. Programme holen beim Start die Funktionstabelle und fragen dann,
 //! welche Pakete (NTLM, Kerberos, Schannel) da sind. nocta-pe hat keine: Jede Abfrage meldet
-//! SEC_E_SECPKG_NOT_FOUND, alles andere SEC_E_UNSUPPORTED_FUNCTION (KI-PE-040). Programme mit
+//! SEC_E_SECPKG_NOT_FOUND, alles andere SEC_E_UNSUPPORTED_FUNCTION (KI-PE-048). Programme mit
 //! eigener Verschlüsselung (OpenSSL) laufen damit; solche, die Schannel brauchen, sagen es klar.
 
 use crate::wow;

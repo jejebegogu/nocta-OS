@@ -39,6 +39,21 @@ extern "win64" fn CoInitialize(_reserved: usize) -> i32 {
 extern "win64" fn CoInitializeEx(_reserved: usize, _model: u32) -> i32 {
     init()
 }
+/// Sicherheitsvorgaben gelten für Aufrufe über Prozessgrenzen; die gibt es nicht
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn CoInitializeSecurity(
+    _sd: usize,
+    _count: i32,
+    _services: usize,
+    _res: usize,
+    _authn: u32,
+    _imp: u32,
+    _list: usize,
+    _caps: u32,
+    _res3: usize,
+) -> i32 {
+    0
+}
 extern "win64" fn CoUninitialize() {
     uninit()
 }
@@ -378,6 +393,7 @@ pub fn exports() -> super::ExportTable {
         CoLockObjectExternal,
         CoInitialize,
         CoInitializeEx,
+        CoInitializeSecurity,
         CoUninitialize,
         OleInitialize,
         OleUninitialize,

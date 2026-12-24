@@ -1099,6 +1099,13 @@ unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mu
         None => bad_locale(),
     }
 }
+/// Auflösen heißt hier: bekannte Namen unverändert, unbekannte mit Region auf die Sprache kürzen
+unsafe extern "win64" fn ResolveLocaleName(name: *const u16, buf: *mut u16, cap: i32) -> i32 {
+    match lcid_of(name) {
+        Some(l) => GetLocaleInfoW(l, 0x5C, buf, cap), // LOCALE_SNAME
+        None => bad_locale(),
+    }
+}
 unsafe extern "win64" fn GetDateFormatEx(
     name: *const u16,
     flags: u32,
@@ -1445,6 +1452,7 @@ pub fn kernel32_exports() -> super::ExportTable {
         LCMapStringEx,
         CompareStringEx,
         GetLocaleInfoEx,
+        ResolveLocaleName,
         GetDateFormatEx,
         GetTimeFormatW,
         GetTimeFormatA,

@@ -120,6 +120,25 @@ fn seed(s: &mut Store) {
     ensure(s, "Software\\Classes");
 }
 
+/// HARDWARE\DESCRIPTION: unter Windows bei jedem Start neu erzeugt, hier bei jedem Laden
+fn hardware(s: &mut Store) {
+    let info = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    for (i, cpu) in info.split("\n\n").filter(|c| c.contains("processor")).enumerate() {
+        let get = |k: &str| {
+            let line = cpu.lines().find(|l| l.split(':').next().is_some_and(|n| n.trim() == k));
+            line.and_then(|l| l.split_once(':')).map(|v| v.1.trim().to_string()).unwrap_or_default()
+        };
+        let mhz = get("cpu MHz").parse::<f64>().unwrap_or(0.0) as u32;
+        let id = format!("Intel64 Family {} Model {} Stepping {}", get("cpu family"), get("model"), get("stepping"));
+        let key = ensure(s, &format!("Hardware\\Description\\System\\CentralProcessor\\{i}"));
+        let mut set = |n: &str, t: u32, d: Vec<u8>| key.values.insert(lower(n), (n.to_string(), t, d));
+        set("ProcessorNameString", REG_SZ, utf16(&get("model name")));
+        set("VendorIdentifier", REG_SZ, utf16(&get("vendor_id")));
+        set("Identifier", REG_SZ, utf16(&id));
+        set("~MHz", REG_DWORD, mhz.to_le_bytes().to_vec());
+    }
+}
+
 /// Schlüssel samt Eltern anlegen
 fn ensure<'a>(s: &'a mut Store, path: &str) -> &'a mut Key {
     let path = norm(path);
@@ -159,6 +178,9 @@ fn load(h: Hive) -> Store {
                 seed(&mut s);
             }
         }
+    }
+    if h == Hive::Machine {
+        hardware(&mut s);
     }
     s.loaded = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
     s
@@ -507,6 +529,26 @@ unsafe extern "win64" fn RegOpenKeyExW(hkey: usize, sub: *const u16, _opt: u32, 
 }
 unsafe extern "win64" fn RegOpenKeyExA(hkey: usize, sub: *const u8, _opt: u32, _sam: u32, out: *mut usize) -> i32 {
     open_api(hkey, arg_a(sub), out, false, std::ptr::null_mut())
+}
+/// Andere Rechner sind nicht erreichbar; NULL meint den eigenen
+unsafe extern "win64" fn RegConnectRegistryW(machine: *const u16, hkey: usize, out: *mut u8) -> i32 {
+    if !arg_w(machine).is_empty() {
+        return 53; // ERROR_BAD_NETPATH
+    }
+    crate::wow::put_ptr(out, hkey);
+    0
+}
+/// Registry-Dateien laden und sichern darf auch unter Windows nur, wer das Vorrecht dazu hat
+const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+extern "win64" fn RegLoadKeyW(_hkey: usize, _sub: usize, _file: usize) -> i32 {
+    ERROR_PRIVILEGE_NOT_HELD
+}
+extern "win64" fn RegSaveKeyW(_hkey: usize, _file: usize, _sec: usize) -> i32 {
+    ERROR_PRIVILEGE_NOT_HELD
+}
+/// Änderungen an der Registry werden nicht gemeldet (KI-PE-010)
+extern "win64" fn RegNotifyChangeKeyValue(_hkey: usize, _tree: i32, _filter: u32, _event: usize, _async: i32) -> i32 {
+    120 // ERROR_CALL_NOT_IMPLEMENTED
 }
 unsafe extern "win64" fn RegOpenKeyW(hkey: usize, sub: *const u16, out: *mut usize) -> i32 {
     open_api(hkey, arg_w(sub), out, false, std::ptr::null_mut())
@@ -872,7 +914,7 @@ pub fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
-        RegOpenKeyExW,
+        RegConnectRegistryW, RegLoadKeyW, RegSaveKeyW, RegNotifyChangeKeyValue, RegOpenKeyExW,
         RegOpenKeyExA,
         RegOpenKeyW,
         RegOpenKeyA,

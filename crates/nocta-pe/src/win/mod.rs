@@ -25,7 +25,11 @@ pub mod cxxeh;
 mod cxxeh32;
 mod cxxeh4;
 mod dbghelp;
+mod fiber;
+mod rpcrt4;
 pub mod desktop;
+mod coninput;
+mod procmore;
 mod dirwatch;
 mod eventlog;
 pub mod filemap;
@@ -142,6 +146,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 183) => Some("LoadTypeLibEx"),
         ("oleaut32", 184) => Some("SystemTimeToVariantTime"),
         ("oleaut32", 185) => Some("VariantTimeToSystemTime"),
+        ("oleaut32", 200) => Some("GetErrorInfo"),
+        ("oleaut32", 201) => Some("SetErrorInfo"),
         ("oleaut32", 149) => Some("SysStringByteLen"),
         ("oleaut32", 150) => Some("SysAllocStringByteLen"),
         ("comctl32", 17) => Some("InitCommonControls"),
@@ -169,6 +175,10 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(aio::exports());
             t.extend(jobs::exports());
             t.extend(kernelmore::exports());
+            t.extend(fiber::exports());
+            t.extend(coninput::exports());
+            t.extend(procmore::exports());
+            t.extend(dirwatch::changes_exports());
             t.extend(pathcch::exports());
             t.extend(kernelx::exports());
             t.extend(sync::exports());
@@ -203,6 +213,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(crtextra::exports());
             t.extend(vcrt::exports());
             t.extend(crtfiles::exports());
+            t.extend(coninput::crt_exports());
+            t.extend(procmore::crt_exports());
             t.extend(cxxeh::vcruntime_exports());
             t.extend(seh32::x86_crt_exports());
             Some(t)
@@ -235,6 +247,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             Some(t)
         }
         "iphlpapi" => Some(iphlpapi::exports()),
+        "rpcrt4" => Some(rpcrt4::exports()),
         "secur32" | "sspicli" => Some(secur32::exports()),
         "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),

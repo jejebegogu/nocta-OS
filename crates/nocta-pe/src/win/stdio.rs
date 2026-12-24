@@ -560,6 +560,9 @@ unsafe extern "win64" fn setvbuf(f: usize, _buf: *mut u8, mode: i32, _size: usiz
     })
     .unwrap_or(-1)
 }
+unsafe extern "win64" fn setbuf(f: usize, buf: *mut u8) {
+    setvbuf(f, buf, if buf.is_null() { 4 } else { 0 }, 512);
+}
 unsafe extern "win64" fn _fileno(f: usize) -> i32 {
     with(f, |s| s.fd).unwrap_or(-1)
 }
@@ -616,7 +619,7 @@ pub fn exports() -> ExportTable {
     }
     let mut v = t![
         fopen, _wfopen, fclose, fread, fgetc, getchar, fgets, ungetc, fseek, _fseeki64, ftell, _ftelli64, rewind, feof, ferror, clearerr,
-        fflush, setvbuf, _fileno, remove, rename,
+        fflush, setvbuf, setbuf, _fileno, remove, rename,
     ];
     v.push(("getc", fgetc as *const () as usize));
     for (n, f) in [

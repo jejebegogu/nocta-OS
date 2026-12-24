@@ -513,6 +513,58 @@ unsafe extern "win64" fn _chdir(name: *const u8) -> i32 {
 unsafe extern "win64" fn _wchdir(name: *const u16) -> i32 {
     chdir(&str16(name))
 }
+/// __utimbuf64: Zugriffs- und Änderungszeit; NULL = jetzt
+unsafe fn utime64(name: &str, t: *const i64) -> i32 {
+    let now = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_NOW };
+    let ts = if t.is_null() {
+        [now, now]
+    } else {
+        [0, 1].map(|i| libc::timespec { tv_sec: t.add(i).read_unaligned(), tv_nsec: 0 })
+    };
+    with_path(name, |c| libc::utimensat(libc::AT_FDCWD, c.as_ptr(), ts.as_ptr(), 0))
+}
+unsafe extern "win64" fn _utime64(name: *const u8, t: *const i64) -> i32 {
+    utime64(&str8(name), t)
+}
+unsafe extern "win64" fn _wutime64(name: *const u16, t: *const i64) -> i32 {
+    utime64(&str16(name), t)
+}
+/// _locking: Bereich ab der Dateiposition sperren (LK_LOCK 1 und LK_RLCK 3 versuchen es zehnmal im
+/// Abstand einer Sekunde, LK_NBLCK 2 und LK_NBRLCK 4 einmal, LK_UNLCK 0 gibt frei)
+unsafe extern "win64" fn _locking(fd: i32, mode: i32, n: i32) -> i32 {
+    if !(0..=4).contains(&mode) || n < 0 {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let mut l: libc::flock = std::mem::zeroed();
+    l.l_type = if mode == 0 { libc::F_UNLCK } else { libc::F_WRLCK } as _;
+    l.l_whence = libc::SEEK_CUR as _;
+    l.l_len = n as _;
+    // Sperren je Dateibeschreibung (OFD), wie unter Windows auch innerhalb eines Prozesses. Auf
+    // nur lesbar geöffneten Dateien kennt Linux nur die Lesesperre.
+    if mode != 0 && libc::fcntl(fd, libc::F_GETFL) & libc::O_ACCMODE == libc::O_RDONLY {
+        l.l_type = libc::F_RDLCK as _;
+    }
+    for i in 0..10 {
+        if libc::fcntl(fd, libc::F_OFD_SETLK, &l) == 0 {
+            return 0;
+        }
+        let e = super::fs::errno();
+        if e != libc::EAGAIN && e != libc::EACCES {
+            set_errno(e);
+            return -1;
+        }
+        if mode % 2 == 0 {
+            set_errno(libc::EACCES);
+            return -1;
+        }
+        if i < 9 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
+    set_errno(36); // EDEADLOCK der Windows-Laufzeit
+    -1
+}
 unsafe extern "win64" fn _wunlink(name: *const u16) -> i32 {
     with_path(&str16(name), |c| libc::unlink(c.as_ptr()))
 }
@@ -873,36 +925,6 @@ unsafe extern "win64" fn _pclose(f: usize) -> i32 {
     code
 }
 
-/// _getch: ein Zeichen ohne Echo und ohne auf die Eingabetaste zu warten
-extern "win64" fn _getch() -> i32 {
-    // SAFETY: Terminalzustand wird gelesen und danach wiederhergestellt
-    unsafe {
-        let mut old: libc::termios = std::mem::zeroed();
-        let tty = libc::tcgetattr(0, &mut old) == 0;
-        if tty {
-            let mut t = old;
-            t.c_lflag &= !(libc::ICANON | libc::ECHO);
-            libc::tcsetattr(0, libc::TCSANOW, &t);
-        }
-        let mut b = 0u8;
-        let n = libc::read(0, &mut b as *mut u8 as *mut _, 1);
-        if tty {
-            libc::tcsetattr(0, libc::TCSANOW, &old);
-        }
-        match (n, b) {
-            (1, b'\n') => 13, // die Eingabetaste liefert unter Windows CR
-            (1, b) => b as i32,
-            _ => -1,
-        }
-    }
-}
-/// Liegt eine Taste an?
-extern "win64" fn _kbhit() -> i32 {
-    let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
-    // SAFETY: ein pollfd auf dem Stapel
-    unsafe { (libc::poll(&mut p, 1, 0) > 0) as i32 }
-}
-
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -911,8 +933,6 @@ pub fn exports() -> ExportTable {
         _popen,
         _wpopen,
         _pclose,
-        _getch,
-        _kbhit,
         _open,
         _wopen,
         _sopen,
@@ -956,6 +976,9 @@ pub fn exports() -> ExportTable {
         _wrmdir,
         _chdir,
         _wchdir,
+        _utime64,
+        _locking,
+        _wutime64,
         _wunlink,
         _wremove,
         _wrename,

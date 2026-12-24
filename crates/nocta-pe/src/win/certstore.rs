@@ -193,10 +193,10 @@ unsafe extern "win64" fn CertOpenSystemStoreW(_prov: usize, name: *const u16) ->
 unsafe extern "win64" fn CertOpenSystemStoreA(_prov: usize, name: *const u8) -> usize {
     open(&super::fs::str_a(name).unwrap_or_default())
 }
-/// CERT_STORE_PROV_MEMORY 2, _SYSTEM_A 9, _SYSTEM_W 10
+/// CERT_STORE_PROV_MEMORY 2, _COLLECTION 11, _SYSTEM_A 9, _SYSTEM_W 10
 unsafe extern "win64" fn CertOpenStore(provider: usize, _enc: u32, _prov: usize, _flags: u32, para: usize) -> usize {
     match provider {
-        2 => new_store(Vec::new()),
+        2 | 11 => new_store(Vec::new()),
         9 => CertOpenSystemStoreA(0, para as *const u8),
         10 => CertOpenSystemStoreW(0, para as *const u16),
         _ => {
@@ -204,6 +204,27 @@ unsafe extern "win64" fn CertOpenStore(provider: usize, _enc: u32, _prov: usize,
             0
         }
     }
+}
+/// Sammelspeicher: übernimmt die Zertifikate des Mitglieds zum Zeitpunkt des Aufrufs
+extern "win64" fn CertAddStoreToCollection(collection: usize, member: usize, _flags: u32, _priority: u32) -> i32 {
+    with(|s| {
+        // NULL als Mitglied prüft laut Dokumentation nur, ob es ein Sammelspeicher ist
+        let list = if member == 0 { Some(Vec::new()) } else { s.stores.get(&member).cloned() };
+        let (Some(list), true) = (list, s.stores.contains_key(&collection)) else {
+            teb::set_last_error(ERROR_INVALID_PARAMETER);
+            return 0;
+        };
+        s.stores.entry(collection).or_default().extend(list);
+        1
+    })
+}
+/// Sperrlisten gibt es in keinem Speicher
+extern "win64" fn CertEnumCRLsInStore(_store: usize, _prev: usize) -> usize {
+    teb::set_last_error(CRYPT_E_NOT_FOUND);
+    0
+}
+extern "win64" fn CertFreeCRLContext(_ctx: usize) -> i32 {
+    1
 }
 /// Kontexte bleiben gültig, bis sie freigegeben werden (sie enthalten ihre Daten selbst)
 extern "win64" fn CertCloseStore(store: usize, _flags: u32) -> i32 {
@@ -284,6 +305,9 @@ pub fn exports() -> super::ExportTable {
         CertOpenSystemStoreA,
         CertOpenStore,
         CertCloseStore,
+        CertAddStoreToCollection,
+        CertEnumCRLsInStore,
+        CertFreeCRLContext,
         CertEnumCertificatesInStore,
         CertDuplicateCertificateContext,
         CertFreeCertificateContext,

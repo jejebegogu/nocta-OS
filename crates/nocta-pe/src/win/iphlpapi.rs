@@ -4,7 +4,7 @@
 //! Quellen: Microsoft-Dokumentation „GetAdaptersAddresses“, „IP_ADAPTER_ADDRESSES_LH“,
 //! „IP_ADAPTER_UNICAST_ADDRESS_LH“, „if_nametoindex“, „ConvertInterfaceIndexToLuid“, „NET_LUID“.
 //! Daten kommen aus getifaddrs, /sys/class/net und /etc/resolv.conf. Meldungen über Änderungen
-//! (NotifyIpInterfaceChange) und Routen (GetBestRoute2) gibt es nicht (KI-PE-038);
+//! (NotifyIpInterfaceChange) gibt es nicht (KI-PE-038);
 //! GetAdaptersAddresses kennt nur den Aufbau für 64-Bit-Programme.
 
 use super::fs::put_w;
@@ -293,6 +293,57 @@ unsafe extern "win64" fn ConvertInterfaceLuidToNameW(l: *const u64, out: *mut u1
     0
 }
 
+/// Route zu einer Adresse: Der Kernel wählt sie, wenn man einen Datagramm-Socket verbindet (dabei
+/// geht nichts hinaus). MIB_IPFORWARD_ROW2 (104 Bytes): LUID @0, Index @8, Ziel @12 (Präfixlänge
+/// @40), nächster Sprung @44; dazu die beste Quelladresse (SOCKADDR_INET, 28 Bytes).
+unsafe extern "win64" fn GetBestRoute2(
+    _luid: usize,
+    _index: u32,
+    _source: usize,
+    dest: *const u8,
+    _options: u32,
+    route: *mut u8,
+    best_source: *mut u8,
+) -> u32 {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
+    if dest.is_null() || route.is_null() || best_source.is_null() {
+        return ERROR_INVALID_PARAMETER;
+    }
+    let ip: IpAddr = match (dest as *const u16).read_unaligned() {
+        2 => Ipv4Addr::from((dest.add(4) as *const [u8; 4]).read_unaligned()).into(),
+        23 => Ipv6Addr::from((dest.add(8) as *const [u8; 16]).read_unaligned()).into(),
+        _ => return ERROR_INVALID_PARAMETER,
+    };
+    let any: IpAddr = if ip.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+    let own = UdpSocket::bind((any, 0)).and_then(|s| s.connect((ip, 53)).and_then(|_| s.local_addr()));
+    let Ok(own) = own else { return 1231 }; // ERROR_NETWORK_UNREACHABLE
+    let sockaddr = |ip: IpAddr| {
+        let mut b = [0u8; 28];
+        match ip {
+            IpAddr::V4(a) => {
+                b[0] = 2;
+                b[4..8].copy_from_slice(&a.octets());
+            }
+            IpAddr::V6(a) => {
+                b[0] = 23;
+                b[8..24].copy_from_slice(&a.octets());
+            }
+        }
+        b
+    };
+    let source = sockaddr(own.ip());
+    std::ptr::copy_nonoverlapping(source.as_ptr(), best_source, 28);
+    let at = if ip.is_ipv4() { 4..8 } else { 8..24 };
+    let index = adapters(0).iter().find(|a| a.addrs.iter().any(|(s, _)| s.get(at.clone()) == source.get(at.clone()))).map_or(0, |a| a.index);
+    let mut row = [0u8; 104];
+    row[8..12].copy_from_slice(&index.to_le_bytes());
+    row[12..40].copy_from_slice(&sockaddr(ip));
+    row[40] = if ip.is_ipv4() { 32 } else { 128 };
+    row[44..72].copy_from_slice(&sockaddr(any));
+    std::ptr::copy_nonoverlapping(row.as_ptr(), route, row.len());
+    0
+}
+
 fn unsupported(what: &str) -> u32 {
     eprintln!("nocta-pe: {what} wird nicht unterstützt (KI-PE-038)");
     teb::set_last_error(ERROR_NOT_SUPPORTED);
@@ -311,6 +362,7 @@ pub fn exports() -> super::ExportTable {
     }
     t![
         GetAdaptersAddresses,
+        GetBestRoute2,
         if_nametoindex,
         if_indextoname,
         ConvertInterfaceIndexToLuid,

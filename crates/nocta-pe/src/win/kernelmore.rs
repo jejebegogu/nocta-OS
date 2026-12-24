@@ -33,10 +33,25 @@ fn os_err() -> Bool {
     err(errno_to_win(errno(), None))
 }
 
+/// Grenzen des Stapels (aus dem TEB; bei Fasern also die der laufenden Faser)
+unsafe extern "win64" fn GetCurrentThreadStackLimits(low: *mut u8, high: *mut u8) {
+    let t = teb::current_teb();
+    // 32-Bit-Programme laufen auf einem eigenen Stapel; dessen Grenzen stehen in ihrem TEB
+    let (base, limit) = if wow::active() { wow::stack_limits() } else { (*((t + teb::TEB_STACK_BASE) as *const usize), *((t + teb::TEB_STACK_LIMIT) as *const usize)) };
+    wow::put_ptr(low, limit);
+    wow::put_ptr(high, base);
+}
+
+/// CREATEFILE2_EXTENDED_PARAMETERS: dwSize, dwFileAttributes, dwFileFlags, dwSecurityQosFlags …
+unsafe extern "win64" fn CreateFile2(name: *const u16, access: u32, share: u32, disp: u32, ext: *const u32) -> usize {
+    let flags = if ext.is_null() { 0 } else { ext.add(1).read_unaligned() | ext.add(2).read_unaligned() };
+    super::fs::CreateFileW(name, access, share, 0, disp, flags, 0)
+}
+
 // ---- Handles ----------------------------------------------------------------------------------
 
 /// Vermerkte Eigenschaften (HANDLE_FLAG_INHERIT 1, HANDLE_FLAG_PROTECT_FROM_CLOSE 2). Geerbt
-/// werden nur die drei Standard-Handles aus STARTUPINFO (KI-PE-016).
+/// werden nur die drei Standard-Handles aus STARTUPINFO (KI-PE-007).
 static FLAGS: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
 
 extern "win64" fn SetHandleInformation(h: usize, mask: u32, flags: u32) -> Bool {
@@ -946,6 +961,8 @@ pub fn exports() -> super::ExportTable {
         SetConsoleScreenBufferSize,
         GenerateConsoleCtrlEvent,
         DebugBreak,
+        GetCurrentThreadStackLimits,
+        CreateFile2,
         GetDynamicTimeZoneInformation,
         GetVolumeInformationA,
     ]

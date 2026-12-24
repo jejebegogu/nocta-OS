@@ -220,7 +220,7 @@ unsafe fn copy_ex(a: Option<String>, b: Option<String>, cancel: *const i32, flag
     }
     super::sysinfo::copy_file(a, b, flags & 1 != 0) // COPY_FILE_FAIL_IF_EXISTS
 }
-unsafe extern "win64" fn CopyFileExW(a: *const u16, b: *const u16, _cb: usize, _data: usize, cancel: *const i32, flags: u32) -> Bool {
+pub(super) unsafe extern "win64" fn CopyFileExW(a: *const u16, b: *const u16, _cb: usize, _data: usize, cancel: *const i32, flags: u32) -> Bool {
     copy_ex(str_w(a), str_w(b), cancel, flags)
 }
 unsafe extern "win64" fn CopyFileExA(a: *const u8, b: *const u8, _cb: usize, _data: usize, cancel: *const i32, flags: u32) -> Bool {

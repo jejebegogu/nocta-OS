@@ -958,6 +958,28 @@ unsafe fn static_buf() -> *mut u8 {
     }
     BUF.with(|b| *b) as *mut u8
 }
+/// _timeb: Sekunden, Millisekunden, Minuten westlich von UTC (Normalzeit), Sommerzeit-Kennzeichen
+unsafe extern "win64" fn _ftime64(out: *mut u8) {
+    let mut ts: libc::timespec = std::mem::zeroed();
+    libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts);
+    let mut tm: libc::tm = std::mem::zeroed();
+    libc::localtime_r(&ts.tv_sec, &mut tm);
+    let dst = tm.tm_isdst > 0;
+    (out as *mut i64).write_unaligned(ts.tv_sec);
+    (out.add(8) as *mut u16).write_unaligned((ts.tv_nsec / 1_000_000) as u16);
+    (out.add(10) as *mut i16).write_unaligned((-tm.tm_gmtoff / 60 + if dst { 60 } else { 0 }) as i16);
+    (out.add(12) as *mut i16).write_unaligned(dst as i16);
+}
+unsafe extern "win64" fn _ftime64_s(out: *mut u8) -> i32 {
+    if out.is_null() {
+        return libc::EINVAL;
+    }
+    _ftime64(out);
+    0
+}
+unsafe extern "win64" fn strncat(d: *mut u8, s: *const u8, n: usize) -> *mut u8 {
+    libc::strncat(d as *mut _, s as *const _, n) as *mut u8
+}
 unsafe extern "win64" fn _time64(out: *mut i64) -> i64 {
     let t = libc::time(std::ptr::null_mut());
     if !out.is_null() {
@@ -1321,6 +1343,9 @@ pub fn exports() -> ExportTable {
         strcat_s,
         strncpy_s,
         strncat_s,
+        strncat,
+        _ftime64,
+        _ftime64_s,
         wcscpy_s,
         wcscat_s,
         wcsncpy_s,

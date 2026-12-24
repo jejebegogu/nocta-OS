@@ -233,16 +233,21 @@ fn ansi_color(bits: u16) -> u16 {
     (bits & 2) | ((bits & 1) << 2) | ((bits & 4) >> 2)
 }
 
+/// Steuerfolge für ein Farbattribut
+pub(super) fn color_sequence(attr: u16) -> String {
+    let fg = ansi_color(attr & 7) + if attr & 8 != 0 { 90 } else { 30 };
+    let bg = ansi_color((attr >> 4) & 7) + if attr & 0x80 != 0 { 100 } else { 40 };
+    // Standardfarben (Grau auf Schwarz) als Terminal-Standard ausgeben, damit Themes erhalten bleiben
+    if attr & 0xFF == 0x07 { "\x1b[0m".to_string() } else { format!("\x1b[0;{fg};{bg}m") }
+}
+
 unsafe extern "win64" fn SetConsoleTextAttribute(h: usize, attr: u16) -> Bool {
     let Some(fd) = tty(h) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
         return FALSE;
     };
     *ATTR.lock().unwrap() = attr;
-    let fg = ansi_color(attr & 7) + if attr & 8 != 0 { 90 } else { 30 };
-    let bg = ansi_color((attr >> 4) & 7) + if attr & 0x80 != 0 { 100 } else { 40 };
-    // Standardfarben (Grau auf Schwarz) als Terminal-Standard ausgeben, damit Themes erhalten bleiben
-    let seq = if attr & 0xFF == 0x07 { "\x1b[0m".to_string() } else { format!("\x1b[0;{fg};{bg}m") };
+    let seq = color_sequence(attr);
     super::stdio::flush_all();
     write_all(fd, seq.as_bytes());
     TRUE
@@ -321,29 +326,6 @@ unsafe extern "win64" fn GetConsoleTitleW(buf: *mut u16, n: u32) -> u32 {
     std::ptr::copy_nonoverlapping(w.as_ptr(), buf, k);
     *buf.add(k) = 0;
     k as u32
-}
-
-unsafe extern "win64" fn FlushConsoleInputBuffer(h: usize) -> Bool {
-    let Some(fd) = tty(h) else {
-        teb::set_last_error(ERROR_INVALID_HANDLE);
-        return FALSE;
-    };
-    libc::tcflush(fd, libc::TCIFLUSH);
-    TRUE
-}
-
-/// Anzahl wartender Eingabeereignisse: hier die Zahl lesbarer Bytes
-unsafe extern "win64" fn GetNumberOfConsoleInputEvents(h: usize, n: *mut u32) -> Bool {
-    let Some(fd) = tty(h) else {
-        teb::set_last_error(ERROR_INVALID_HANDLE);
-        return FALSE;
-    };
-    let mut k: libc::c_int = 0;
-    libc::ioctl(fd, libc::FIONREAD, &mut k);
-    if !n.is_null() {
-        *n = k.max(0) as u32;
-    }
-    TRUE
 }
 
 // ---- Strg+C ----------------------------------------------------------------------------------
@@ -453,8 +435,6 @@ pub fn exports() -> super::ExportTable {
         SetConsoleTitleW,
         SetConsoleTitleA,
         GetConsoleTitleW,
-        FlushConsoleInputBuffer,
-        GetNumberOfConsoleInputEvents,
         SetConsoleCtrlHandler,
     ]
 }

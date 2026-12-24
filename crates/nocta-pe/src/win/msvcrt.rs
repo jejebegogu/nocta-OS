@@ -491,7 +491,7 @@ extern "win64" fn localeconv() -> *const Lconv {
 // ---- Signale -----------------------------------------------------------------------------
 // Handler werden gespeichert; Zustellung von Signalen an Windows-Programme folgt mit SEH (W5).
 static SIGNALS: Mutex<[usize; 32]> = Mutex::new([0; 32]);
-extern "win64" fn signal(sig: i32, handler: usize) -> usize {
+pub(super) extern "win64" fn signal(sig: i32, handler: usize) -> usize {
     match SIGNALS.lock().unwrap().get_mut(sig as usize) {
         Some(slot) => std::mem::replace(slot, handler),
         None => {
@@ -499,6 +499,17 @@ extern "win64" fn signal(sig: i32, handler: usize) -> usize {
             usize::MAX // SIG_ERR
         }
     }
+}
+
+/// Handler für `raise` entnehmen; danach gilt wieder die Vorgabe (0 = SIG_DFL)
+pub(super) fn take_signal(sig: i32) -> usize {
+    SIGNALS.lock().unwrap().get_mut(sig as usize).map_or(0, std::mem::take)
+}
+
+/// Bytes eines statischen Werts, für `wow::low_static`
+pub(super) fn as_bytes(v: &'static i32) -> &'static [u8] {
+    // SAFETY: i32 hat keine Füllbytes und lebt ewig
+    unsafe { std::slice::from_raw_parts(v as *const i32 as *const u8, 4) }
 }
 
 pub(crate) use super::seh::__C_specific_handler;
@@ -669,7 +680,7 @@ unsafe extern "win64" fn wcsstr(h: *const u16, n: *const u16) -> *mut u16 {
 
 /// Windows-Fehlertexte entsprechen für die klassischen errno-Werte (1–42) denen von glibc
 /// nicht exakt; wir liefern die msvcrt-Texte für die gängigen Codes.
-extern "win64" fn strerror(e: i32) -> *const u8 {
+pub(super) extern "win64" fn strerror(e: i32) -> *const u8 {
     let s: &'static [u8] = match e {
         0 => b"No error\0",
         1 => b"Operation not permitted\0",

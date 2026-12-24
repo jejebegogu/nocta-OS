@@ -124,7 +124,7 @@ fn ov_status(ov: usize) -> &'static AtomicU32 {
     // mindestens 4-Byte-ausgerichtet und wird nur atomar angefasst.
     unsafe { &*(ov as *const AtomicU32) }
 }
-unsafe fn ov_offset(ov: usize) -> u64 {
+pub(super) unsafe fn ov_offset(ov: usize) -> u64 {
     ((ov + 2 * wow::ptr_size()) as *const u64).read_unaligned()
 }
 unsafe fn ov_event(ov: usize) -> usize {
@@ -169,6 +169,14 @@ pub(super) enum Kind {
     },
     /// ConnectNamedPipe
     PipeConnect,
+    /// TransmitFile: `bufs` sind Kopf und Schluss, dazwischen `len` Bytes der Datei ab `at`
+    Transmit {
+        file: std::fs::File,
+        at: u64,
+        len: usize,
+    },
+    /// ReadDirectoryChangesW; der Zustand steht in `State::watches`
+    Watch,
     /// IOCTL_AFD_POLL: Ereignisse eines Sockets, Ausgabestruktur, Ablaufzeit
     AfdPoll {
         sock: usize,
@@ -198,7 +206,7 @@ struct Op {
 
 impl Op {
     fn reading(&self) -> bool {
-        matches!(self.kind, Kind::Read | Kind::Recv { .. } | Kind::Accept { .. } | Kind::PipeConnect)
+        matches!(self.kind, Kind::Read | Kind::Recv { .. } | Kind::Accept { .. } | Kind::PipeConnect | Kind::Watch)
     }
 }
 
@@ -256,6 +264,7 @@ struct State {
     ops: Vec<Op>,
     listeners: HashMap<String, Listener>,
     ports: HashMap<usize, VecDeque<Packet>>,
+    watches: HashMap<usize, super::dirwatch::Changes>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -295,10 +304,11 @@ pub(super) fn duplicated(from: usize, to: usize) {
 pub(super) fn forget(h: usize) {
     let mut g = state();
     let s = g.as_mut().unwrap();
-    if !s.info.contains_key(&h) && s.ops.is_empty() {
+    if !s.info.contains_key(&h) && s.ops.is_empty() && !s.watches.contains_key(&h) {
         return;
     }
     cancel(s, |o| o.handle == h);
+    s.watches.remove(&h);
     // Wer auf Ereignisse dieses Sockets wartet, erfährt vom Schließen
     while let Some(i) = s.ops.iter().position(|o| matches!(o.kind, Kind::AfdPoll { sock, .. } if sock == h)) {
         let op = s.ops.remove(i);
@@ -561,6 +571,47 @@ fn try_op(s: &mut State, op: &mut Op) -> Tried {
                 try_op(s, op)
             }
             Kind::PipeConnect => settle(s, op.handle, op.fd).then_some((0, 0)),
+            Kind::Transmit { file, at, len } => {
+                use std::os::unix::fs::FileExt;
+                let (head, tail) = (op.bufs[0], op.bufs[1]);
+                let mut chunk = Vec::new();
+                loop {
+                    let d = op.done;
+                    let (p, n) = if d < head.1 {
+                        (head.0 + d, head.1 - d)
+                    } else if d < head.1 + len {
+                        let off = d - head.1;
+                        chunk.resize((len - off).min(64 * 1024), 0);
+                        match file.read_at(&mut chunk, at + off as u64) {
+                            Ok(0) => return Some((ERROR_HANDLE_EOF, d)), // Datei inzwischen kürzer
+                            Ok(n) => (chunk.as_ptr() as usize, n),
+                            Err(e) => return Some((errno_to_win(e.raw_os_error().unwrap_or(libc::EIO), None), d)),
+                        }
+                    } else {
+                        let off = d - head.1 - len;
+                        if off >= tail.1 {
+                            return Some((0, d));
+                        }
+                        (tail.0 + off, tail.1 - off)
+                    };
+                    let n = libc::send(op.fd, p as *const _, n, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL);
+                    if n < 0 {
+                        return match errno() {
+                            libc::EAGAIN => None,
+                            libc::EINTR => continue,
+                            e => Some((super::ws2_32::wsa_code(e), d)),
+                        };
+                    }
+                    op.done += n as usize;
+                }
+            }
+            Kind::Watch => {
+                let (buf, len) = op.bufs[0];
+                match s.watches.get_mut(&op.handle) {
+                    Some(w) => w.take(buf, len).map(|n| (0, n)),
+                    None => Some((ERROR_OPERATION_ABORTED, 0)),
+                }
+            }
             &Kind::AfdPoll { events, out, until, .. } => try_afd_poll(op.fd, events, out, until),
         }
     }
@@ -861,6 +912,32 @@ pub(super) fn submit(h: usize, fd: i32, kind: Kind, bufs: Vec<Buf>, ov: usize, r
     start(Op { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), handle: h, fd, kind, bufs, done: 0, ov, event, context, routine, winsock, tid })
 }
 
+/// ReadDirectoryChangesW: Beobachtung des Handles beim ersten Aufruf anlegen, dann lesen
+pub(super) fn watch(
+    h: usize,
+    make: impl FnOnce() -> Option<super::dirwatch::Changes>,
+    buf: Buf,
+    ov: usize,
+    routine: usize,
+) -> (u32, usize) {
+    let fd = {
+        let mut g = state();
+        let w = &mut g.as_mut().unwrap().watches;
+        if let Some(c) = w.get(&h) {
+            c.fd
+        } else {
+            let Some(c) = make() else { return (ERROR_INVALID_PARAMETER, 0) };
+            let fd = c.fd;
+            w.insert(h, c);
+            fd
+        }
+    };
+    if ov == 0 {
+        return blocking(h, fd, Kind::Watch, buf);
+    }
+    submit(h, fd, Kind::Watch, vec![buf], ov, routine, false)
+}
+
 /// IOCTL_AFD_POLL (ntfile.rs): `block` ist der IO_STATUS_BLOCK, `context` geht an den Port.
 /// Rückgabe NTSTATUS
 #[allow(clippy::too_many_arguments)]
@@ -964,7 +1041,11 @@ fn blocking(h: usize, fd: i32, kind: Kind, buf: Buf) -> (u32, usize) {
     let mut op =
         Op { id: 0, handle: h, fd, kind, bufs: vec![buf], done: 0, ov: 0, event: 0, context: 0, routine: 0, winsock: false, tid: 0 };
     let ev = if op.reading() { libc::POLLIN } else { libc::POLLOUT };
+    let guard = super::procmore::Blocking::new();
     loop {
+        if guard.cancelled() {
+            return (ERROR_OPERATION_ABORTED, op.done);
+        }
         {
             let mut g = state();
             let s = g.as_mut().unwrap();
@@ -1429,7 +1510,22 @@ pub(super) fn open_pipe(name: &str, overlapped: bool) -> Result<usize, u32> {
 /// (Deskriptor, Serverinstanz?) eines Pipe-Handles, sonst Fehlercode
 fn pipe_of(h: usize) -> Result<(i32, Pipe), u32> {
     let Some(Object::Fd { fd, .. }) = handles::get(h) else { return Err(ERROR_INVALID_HANDLE) };
-    let p = state().as_ref().unwrap().info.get(&h).and_then(|i| i.pipe.clone()).ok_or(ERROR_INVALID_HANDLE)?;
+    let mut g = state();
+    let known = g.as_ref().unwrap().info.get(&h).and_then(|i| i.pipe.clone());
+    if let Some(p) = known {
+        return Ok((fd, p));
+    }
+    // Geerbte Standard-Handles und anonyme Pipes (CreatePipe) sind noch nicht vermerkt
+    if mode_of(fd) != libc::S_IFIFO && !is_unix_socket(fd) {
+        return Err(ERROR_INVALID_HANDLE);
+    }
+    let mut ty = 0i32;
+    let mut l = 4 as libc::socklen_t;
+    // SAFETY: int-Ausgabe auf dem Stapel; bei FIFOs scheitert der Aufruf und ty bleibt 0
+    unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_TYPE, &mut ty as *mut i32 as *mut _, &mut l) };
+    let message = ty == libc::SOCK_SEQPACKET;
+    let p = Pipe { server: None, state: PipeState::Connected, message, read_message: false, nowait: false, rest: Vec::new() };
+    g.as_mut().unwrap().info.entry(h).or_default().pipe = Some(p.clone());
     Ok((fd, p))
 }
 
@@ -1512,18 +1608,9 @@ unsafe extern "win64" fn WaitNamedPipeA(name: *const u8, ms: u32) -> Bool {
 
 unsafe extern "win64" fn SetNamedPipeHandleState(h: usize, mode: *const u32, _max: *const u32, _timeout: *const u32) -> Bool {
     result((|| {
-        let Some(Object::Fd { fd, .. }) = handles::get(h) else { return Err(ERROR_INVALID_HANDLE) };
+        pipe_of(h)?;
         let mut g = state();
-        let Some(p) = g.as_mut().unwrap().info.get_mut(&h).and_then(|i| i.pipe.as_mut()) else {
-            // Anonyme Pipe (CreatePipe): nur PIPE_NOWAIT/PIPE_WAIT hat eine Wirkung
-            if mode_of(fd) != libc::S_IFIFO {
-                return Err(ERROR_INVALID_HANDLE);
-            }
-            if !mode.is_null() {
-                set_blocking(fd, *mode & PIPE_NOWAIT == 0);
-            }
-            return Ok(());
-        };
+        let Some(p) = g.as_mut().unwrap().info.get_mut(&h).and_then(|i| i.pipe.as_mut()) else { return Err(ERROR_INVALID_HANDLE) };
         if !mode.is_null() {
             if *mode & PIPE_READMODE_MESSAGE != 0 && !p.message {
                 return Err(ERROR_INVALID_PARAMETER);

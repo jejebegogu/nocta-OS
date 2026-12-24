@@ -857,7 +857,7 @@ extern "win64" fn FreeLibraryAndExitThread(module: usize, code: u32) -> ! {
     }
     ExitThread(code)
 }
-extern "win64" fn ExitThread(code: u32) -> ! {
+pub(super) extern "win64" fn ExitThread(code: u32) -> ! {
     let saved = EXIT_SLOT.with(|s| s.get());
     if saved == 0 {
         // Hauptthread: ohne eigene Rückkehradresse beenden wir den Prozess (KI-PE-006).
@@ -922,6 +922,33 @@ unsafe extern "win64" fn _beginthreadex(_sa: usize, stack: u32, start: usize, ar
 }
 extern "win64" fn _endthreadex(code: u32) -> ! {
     ExitThread(code)
+}
+
+/// Startadresse und Argument für `_beginthread` (Aufrufkonvention __cdecl)
+struct Begin(usize, usize);
+extern "win64" fn begin_thread(b: usize) -> u32 {
+    // SAFETY: von _beginthread angelegt, genau einmal übernommen
+    let b = unsafe { Box::from_raw(b as *mut Begin) };
+    // SAFETY: Startroutine des Programms mit einem Argument
+    unsafe { crate::wow::call_app(b.0, &[b.1]) };
+    0
+}
+/// Anders als bei _beginthreadex gehört das Handle dem Thread und wird mit ihm geschlossen
+unsafe extern "win64" fn _beginthread(start: usize, stack: u32, arg: usize) -> usize {
+    if crate::wow::active() {
+        // 32 Bit: __cdecl statt __stdcall ist egal, call32 setzt den Stapel danach zurück
+        return _beginthreadex(0, stack, start, arg, 0, std::ptr::null_mut());
+    }
+    let b = Box::into_raw(Box::new(Begin(start, arg)));
+    let h = _beginthreadex(0, stack, begin_thread as *const () as usize, b as usize, 0, std::ptr::null_mut());
+    if h == 0 {
+        drop(Box::from_raw(b));
+        return usize::MAX; // -1
+    }
+    h
+}
+extern "win64" fn _endthread() -> ! {
+    ExitThread(0)
 }
 
 // ---- SRW-Sperren -------------------------------------------------------------------------
@@ -1125,5 +1152,7 @@ pub fn exports() -> ExportTable {
 }
 
 pub fn msvcrt_exports() -> ExportTable {
-    vec![("_beginthreadex", _beginthreadex as *const () as usize), ("_endthreadex", _endthreadex as *const () as usize)]
+    vec![("_beginthreadex", _beginthreadex as *const () as usize), ("_endthreadex", _endthreadex as *const () as usize),
+        ("_beginthread", _beginthread as *const () as usize),
+        ("_endthread", _endthread as *const () as usize),]
 }

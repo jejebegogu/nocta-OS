@@ -8,7 +8,7 @@
 //! Umgesetzt: Zuordnung, gemeinsames Beenden (auch der Nachkommen), Beenden beim Schließen
 //! (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, auch am Programmende), Meldungen an einen Completion
 //! Port, Abfragen. Echte Obergrenzen für Speicher, Rechenzeit oder Prozesszahl werden abgelehnt
-//! statt still hingenommen (KI-PE-041). Jobs gelten nur innerhalb des anlegenden Prozesses.
+//! statt still hingenommen (KI-PE-049). Jobs gelten nur innerhalb des anlegenden Prozesses.
 
 use super::handles::{self, Object};
 use super::kernel32::{Bool, FALSE, TRUE};
@@ -150,7 +150,7 @@ pub(super) fn process_ended(pid: u32, _code: u32) {
 
 fn create(named: bool) -> usize {
     if named {
-        eprintln!("nocta-pe: benannte Job-Objekte gelten nur in diesem Prozess (KI-PE-041)");
+        eprintln!("nocta-pe: benannte Job-Objekte gelten nur in diesem Prozess (KI-PE-049)");
     }
     static HOOK: std::sync::Once = std::sync::Once::new();
     // SAFETY: Rückruf ohne Vorbedingungen
@@ -232,7 +232,7 @@ unsafe extern "win64" fn SetInformationJobObject(job: usize, class: u32, info: *
             let flags = (info.add(16) as *const u32).read_unaligned();
             let known = LIMIT_BREAKAWAY_OK | LIMIT_SILENT_BREAKAWAY_OK | LIMIT_DIE_ON_UNHANDLED_EXCEPTION | LIMIT_KILL_ON_JOB_CLOSE;
             if flags & !known != 0 {
-                eprintln!("nocta-pe: Job-Grenzen 0x{:x} werden nicht unterstützt (KI-PE-041)", flags & !known);
+                eprintln!("nocta-pe: Job-Grenzen 0x{:x} werden nicht unterstützt (KI-PE-049)", flags & !known);
                 return err(ERROR_NOT_SUPPORTED);
             }
             match with(|m| m.get_mut(&job).map(|j| j.limits = flags)) {
@@ -259,7 +259,7 @@ unsafe extern "win64" fn SetInformationJobObject(job: usize, class: u32, info: *
             done.map_or_else(|| err(ERROR_INVALID_HANDLE), |()| TRUE)
         }
         _ => {
-            eprintln!("nocta-pe: SetInformationJobObject, Klasse {class}: nicht unterstützt (KI-PE-041)");
+            eprintln!("nocta-pe: SetInformationJobObject, Klasse {class}: nicht unterstützt (KI-PE-049)");
             err(ERROR_NOT_SUPPORTED)
         }
     }

@@ -205,7 +205,7 @@ unsafe extern "win64" fn CreateFileA(name: *const u8, access: u32, _share: u32, 
     create_file(str_a(name), access, disp, flags)
 }
 
-unsafe extern "win64" fn CreateFileW(
+pub(super) unsafe extern "win64" fn CreateFileW(
     name: *const u16,
     access: u32,
     _share: u32,
@@ -467,6 +467,9 @@ unsafe extern "win64" fn SetCurrentDirectoryW(n: *const u16) -> Bool {
 
 pub(crate) fn env_get(name: Option<String>) -> Option<String> {
     let name = name?;
+    if drive_var(&name) {
+        return DRIVE_DIRS.lock().unwrap().iter().find(|e| e.0.eq_ignore_ascii_case(&name)).map(|e| e.1.clone());
+    }
     if let Some(v) = super::sysinfo::windows_env(&name) {
         return Some(v);
     }
@@ -579,7 +582,20 @@ unsafe extern "win64" fn FreeEnvironmentStringsA(p: *mut u8) -> Bool {
     TRUE
 }
 
+/// Aktueller Ordner je Laufwerk in versteckten Variablen („=Z:“), die Laufzeitbibliotheken nach
+/// jedem Ordnerwechsel setzen. Linux erlaubt „=“ in Namen nicht, daher eigene Ablage.
+static DRIVE_DIRS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+fn drive_var(name: &str) -> bool {
+    matches!(name.as_bytes(), [b'=', d, b':'] if d.is_ascii_alphabetic())
+}
+
 fn env_set(name: Option<String>, value: Option<String>) -> Bool {
+    if let Some(n) = name.as_ref().filter(|n| drive_var(n)) {
+        let mut d = DRIVE_DIRS.lock().unwrap();
+        d.retain(|e| !e.0.eq_ignore_ascii_case(n));
+        d.extend(value.map(|v| (n.clone(), v)));
+        return TRUE;
+    }
     let Some(name) = name.filter(|n| !n.is_empty() && !n.contains('=')) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;

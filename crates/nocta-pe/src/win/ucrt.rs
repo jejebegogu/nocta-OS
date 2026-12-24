@@ -513,6 +513,8 @@ pub fn exports() -> ExportTable {
     v.extend(super::crtmisc::msvcrt_exports());
     v.extend(super::crtextra::exports());
     v.extend(super::crtfiles::exports());
+    v.extend(super::coninput::crt_exports());
+    v.extend(super::procmore::crt_exports());
     v.extend(t![
         _configure_narrow_argv,
         _configure_wide_argv,

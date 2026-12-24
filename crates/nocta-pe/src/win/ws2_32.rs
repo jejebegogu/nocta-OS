@@ -1249,6 +1249,49 @@ unsafe extern "win64" fn DisconnectEx(s: Socket, ov: usize, flags: u32, _reserve
     1
 }
 
+/// TransmitFile: Datei samt Kopf und Schluss (TRANSMIT_FILE_BUFFERS) senden
+unsafe extern "win64" fn TransmitFile(s: Socket, file: usize, n: u32, _per_send: u32, ov: usize, bufs: *const u8, flags: u32) -> i32 {
+    use std::os::fd::FromRawFd;
+    const TF_DISCONNECT: u32 = 1;
+    let Some(fd) = fd_of(s) else { return 0 };
+    let ps = wow::ptr_size();
+    let part = |i: usize| {
+        if bufs.is_null() {
+            return (0, 0);
+        }
+        let p = bufs.add(2 * i * ps);
+        (wow::get_ptr(p), (p.add(ps) as *const u32).read_unaligned() as usize)
+    };
+    let src = if file == 0 { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) } else {
+        let Some(f) = super::fs::fd_of(file) else { return 0 };
+        libc::fcntl(f, libc::F_DUPFD_CLOEXEC, 3)
+    };
+    if src < 0 {
+        fail_errno();
+        return 0;
+    }
+    let f = std::fs::File::from_raw_fd(src);
+    let at = if ov != 0 { super::aio::ov_offset(ov) } else { libc::lseek(src, 0, libc::SEEK_CUR).max(0) as u64 };
+    let rest = f.metadata().map_or(0, |m| m.len()).saturating_sub(at) as usize;
+    let len = if n == 0 { rest } else { n as usize };
+    // Ohne OVERLAPPED ein eigenes; das niedrigste Bit in hEvent unterdrückt das Paket an den Port
+    let mut own = [0u32; 8];
+    own[2 * ps / 4 + 2] = 1;
+    let block = if ov != 0 { ov } else { own.as_mut_ptr() as usize };
+    let kind = super::aio::Kind::Transmit { file: f, at, len };
+    let mut r = super::aio::submit(s, fd, kind, vec![part(0), part(1)], block, 0, true);
+    if ov == 0 {
+        if r.0 == super::aio::ERROR_IO_PENDING {
+            r = super::aio::overlapped_result(block, u32::MAX, false).unwrap_or((0, 0));
+            r.0 = super::aio::win32_to_wsa(r.0);
+        }
+        if r.0 == 0 && flags & TF_DISCONNECT != 0 {
+            libc::shutdown(fd, libc::SHUT_RDWR);
+        }
+    }
+    (overlapped_done(r, std::ptr::null_mut()) == 0) as i32
+}
+
 /// GUID einer Erweiterungsfunktion (mswsock.h) → Funktion und 32-Bit-Signatur
 fn extension(guid: &[u8; 16]) -> Option<(usize, &'static [u8])> {
     // d1-d2-d3 als kleinere Bytefolge gespeichert, der Rest unverändert
@@ -1258,6 +1301,7 @@ fn extension(guid: &[u8; 16]) -> Option<(usize, &'static [u8])> {
     let d1 = u32::from_le_bytes(guid[..4].try_into().unwrap());
     let tail: [u8; 12] = guid[4..].try_into().unwrap();
     Some(match (d1, tail) {
+        (0xb536_7df0, ACCEPT_TAIL) => (TransmitFile as *const () as usize, b"wwwwwww"),
         (0xb536_7df1, ACCEPT_TAIL) => (AcceptEx as *const () as usize, b"wwwwwwww"),
         (0xb536_7df2, ACCEPT_TAIL) => (GetAcceptExSockaddrs as *const () as usize, b"wwwwwwww"),
         (0x25a2_07b9, CONNECT_TAIL) => (ConnectEx as *const () as usize, b"wwwwwww"),
@@ -1319,7 +1363,7 @@ unsafe extern "win64" fn WSAPoll(fds: *mut u8, n: u32, ms: i32) -> i32 {
 }
 
 pub fn mswsock_exports() -> super::ExportTable {
-    vec![("AcceptEx", AcceptEx as *const () as usize), ("GetAcceptExSockaddrs", GetAcceptExSockaddrs as *const () as usize)]
+    vec![("TransmitFile", TransmitFile as *const () as usize), ("AcceptEx", AcceptEx as *const () as usize), ("GetAcceptExSockaddrs", GetAcceptExSockaddrs as *const () as usize)]
 }
 
 // ---- select -------------------------------------------------------------------------------
@@ -1930,6 +1974,39 @@ unsafe extern "win64" fn inet_pton(af: i32, src: *const u8, dst: *mut u8) -> i32
     pton(af, &s.to_string_lossy(), dst)
 }
 
+/// Adresse mit optionalem Port („1.2.3.4:80“, „[::1]:80“) → sockaddr
+unsafe extern "win64" fn WSAStringToAddressW(s: *const u16, af: i32, _info: usize, out: *mut u8, len: *mut i32) -> i32 {
+    use std::net::{IpAddr, SocketAddr};
+    let Some(s) = cstr_w(s) else { return fail(WSAEFAULT) };
+    let s = s.to_string_lossy();
+    let addr = s.parse::<SocketAddr>().ok().or_else(|| s.trim_matches(['[', ']']).parse::<IpAddr>().ok().map(|a| (a, 0).into()));
+    let mut b = [0u8; 28];
+    let n = match (addr, af) {
+        (Some(SocketAddr::V4(a)), AF_INET) => {
+            b[4..8].copy_from_slice(&a.ip().octets());
+            16
+        }
+        (Some(SocketAddr::V6(a)), AF_INET6_WIN) => {
+            b[8..24].copy_from_slice(&a.ip().octets());
+            b[24..28].copy_from_slice(&a.scope_id().to_le_bytes());
+            28
+        }
+        _ => return fail(WSAEINVAL),
+    };
+    b[0] = af as u8;
+    b[2..4].copy_from_slice(&addr.map_or(0, |a| a.port()).to_be_bytes());
+    if len.is_null() || out.is_null() || *len < n {
+        return fail(WSAEFAULT);
+    }
+    *len = n;
+    std::ptr::copy_nonoverlapping(b.as_ptr(), out, n as usize);
+    0
+}
+/// WSAConnect: die Zusatzdaten (Aufrufer-/Gegenstellendaten, Dienstgüte) nutzt TCP/IP nicht
+unsafe extern "win64" fn WSAConnect(s: Socket, sa: *const u8, len: i32, _caller: usize, _callee: usize, _q: usize, _g: usize) -> i32 {
+    connect(s, sa, len)
+}
+
 unsafe extern "win64" fn InetPtonW(af: i32, src: *const u16, dst: *mut u8) -> i32 {
     let Some(s) = cstr_w(src) else { return fail(WSAEFAULT) };
     if dst.is_null() {
@@ -2114,6 +2191,8 @@ pub fn exports() -> super::ExportTable {
     ];
     v.push(("WSASocketA", WSASocketW as *const () as usize));
     v.push(("FreeAddrInfoW", freeaddrinfo as *const () as usize));
+    v.push(("WSAStringToAddressW", WSAStringToAddressW as *const () as usize));
+    v.push(("WSAConnect", WSAConnect as *const () as usize));
     v.push(("InetPtonA", inet_pton as *const () as usize));
     v.push(("InetNtopA", inet_ntop as *const () as usize));
     v
