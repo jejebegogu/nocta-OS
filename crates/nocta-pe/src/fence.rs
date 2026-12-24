@@ -1,9 +1,9 @@
-//! Zaun um die Seitenprozesse von Electron-Programmen.
+//! Zaun um die Seitenprozesse von Electron- und CEF-Programmen.
 //!
 //! Chromiums Windows-Sandbox beruht auf eingeschränkten Token, Desktops und Eingriffen in ntdll, die
 //! der Windows-Kern durchsetzt. Das kann nocta-pe nicht, und so zu tun, als gäbe es sie, wäre
 //! gelogen. Electron darf deshalb ohne sie starten (ELECTRON_DISABLE_SANDBOX, von Electron so
-//! vorgesehen), und Prozesse, die fremde Seiten anzeigen, sperrt Nocta selbst ein, bevor sie die erste
+//! vorgesehen), Programme mit CEF (Steam) bekommen --no-sandbox, und Prozesse, die fremde Seiten anzeigen, sperrt Nocta selbst ein, bevor sie die erste
 //! Zeile Programmcode ausführen: Landlock erlaubt nur Lesen von System und Programmordner, seccomp
 //! verbietet Netzwerk, neue Programme und Eingriffe in andere Prozesse. Was eine Seite braucht,
 //! bekommt sie wie unter Windows als Handle vom Hauptprozess.
@@ -14,24 +14,54 @@
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-/// Liegt neben der EXE die Laufzeit von Electron?
-fn is_electron(exe: &Path) -> bool {
-    let Some(dir) = exe.parent() else { return false };
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Browser {
+    Electron,
+    /// Chromium Embedded Framework, z. B. in Steam
+    Cef,
+}
+
+/// Welche Chromium-Laufzeit liegt neben der EXE?
+fn browser(exe: &Path) -> Option<Browser> {
+    let dir = exe.parent()?;
+    if !dir.join("icudtl.dat").exists() {
+        return None;
+    }
     let r = dir.join("resources");
-    dir.join("icudtl.dat").exists() && ["app.asar", "app", "default_app.asar"].iter().any(|n| r.join(n).exists())
+    if ["app.asar", "app", "default_app.asar"].iter().any(|n| r.join(n).exists()) {
+        return Some(Browser::Electron);
+    }
+    dir.join("libcef.dll").exists().then_some(Browser::Cef)
+}
+
+/// Verlangt dieser Prozess einen Zaun? Electron gibt nur Seiten ohne eigenen Dateizugriff
+/// --enable-sandbox mit; die übrigen (nodeIntegration) haben auch unter Windows alle Rechte. Bei CEF
+/// ist jeder Seitenprozess eingesperrt.
+fn needs_fence(kind: Browser, args: &[String]) -> bool {
+    let has = |s: &str| args.iter().any(|a| a == s);
+    has("--type=renderer") && (kind == Browser::Cef || has("--enable-sandbox"))
 }
 
 /// Vor allem anderen in `main` aufrufen, solange der Prozess nur einen Thread hat: Beide Sperren
 /// gelten nur für den aufrufenden Thread und alles, was er danach startet.
-pub fn prepare(args: &[String]) {
-    let Some(exe) = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from).filter(|e| is_electron(e)) else { return };
-    if std::env::var_os("ELECTRON_DISABLE_SANDBOX").is_none() {
-        std::env::set_var("ELECTRON_DISABLE_SANDBOX", "1");
+pub fn prepare(args: &mut Vec<String>) {
+    let Some(exe) = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from) else { return };
+    let Some(kind) = browser(&exe) else { return };
+    match kind {
+        Browser::Electron if std::env::var_os("ELECTRON_DISABLE_SANDBOX").is_none() => {
+            std::env::set_var("ELECTRON_DISABLE_SANDBOX", "1");
+        }
+        // CEF kennt dafür nur den Schalter; Kindprozesse bekommen ihn vom Hauptprozess
+        Browser::Cef if !args.iter().any(|a| a.starts_with("--type=") || a == "--no-sandbox") => {
+            args.push("--no-sandbox".into());
+            // Startet ein Windows-Programm den Prozess, zählt die unveränderte Befehlszeile
+            if let Ok(line) = std::env::var(crate::win::process::CMDLINE_ENV) {
+                std::env::set_var(crate::win::process::CMDLINE_ENV, format!("{line} --no-sandbox"));
+            }
+        }
+        _ => {}
     }
-    // Seiten, die das Programm selbst mit Dateizugriff ausstattet (nodeIntegration), tragen
-    // --enable-sandbox nicht; sie haben auch unter Windows alle Rechte
-    let has = |s: &str| args.iter().any(|a| a == s);
-    if has("--type=renderer") && has("--enable-sandbox") {
+    if needs_fence(kind, args) {
         if let Err(e) = enclose(&exe) {
             eprintln!("nocta-pe: Seitenprozess läuft ohne Schutzzaun: {e}");
         }
@@ -182,7 +212,28 @@ fn filter_syscalls() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{browser, needs_fence, Browser};
     use std::path::Path;
+
+    #[test]
+    fn finds_browsers_and_their_pages() {
+        let dir = std::env::temp_dir().join(format!("nocta-zaun-art-{}", std::process::id()));
+        let exe = dir.join("app.exe");
+        std::fs::create_dir_all(dir.join("resources")).unwrap();
+        std::fs::write(dir.join("libcef.dll"), "").unwrap();
+        assert_eq!(browser(&exe), None, "ohne icudtl.dat ist es kein Chromium");
+        std::fs::write(dir.join("icudtl.dat"), "").unwrap();
+        assert_eq!(browser(&exe), Some(Browser::Cef));
+        std::fs::write(dir.join("resources/app.asar"), "").unwrap();
+        assert_eq!(browser(&exe), Some(Browser::Electron));
+        std::fs::remove_dir_all(dir).unwrap();
+
+        let args = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(needs_fence(Browser::Cef, &args("app.exe --type=renderer --no-sandbox")));
+        assert!(!needs_fence(Browser::Electron, &args("app.exe --type=renderer")));
+        assert!(needs_fence(Browser::Electron, &args("app.exe --type=renderer --enable-sandbox")));
+        assert!(!needs_fence(Browser::Cef, &args("app.exe --type=gpu-process")));
+    }
 
     /// Der Zaun gilt für einen Thread und alles darunter, der Testprozess selbst bleibt frei
     #[test]
