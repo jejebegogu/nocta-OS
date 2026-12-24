@@ -101,6 +101,28 @@ fn closed_path(pts: &[Point]) -> Option<Path> {
     pb.finish()
 }
 
+/// Flächen von `screen` außerhalb von `hole`, ohne Überlappung (oben, unten, links, rechts);
+/// ohne `hole` der ganze Bildschirm.
+pub fn around(screen: Rect, hole: Option<Rect>) -> [Option<Rect>; 4] {
+    let Some(h) = hole.and_then(|h| intersect(h, screen)) else { return [Some(screen), None, None, None] };
+    let (right, bottom) = (screen.x + screen.w, screen.y + screen.h);
+    [
+        Rect::new(screen.x, screen.y, screen.w, h.y - screen.y),
+        Rect::new(screen.x, h.y + h.h, screen.w, bottom - h.y - h.h),
+        Rect::new(screen.x, h.y, h.x - screen.x, h.h),
+        Rect::new(h.x + h.w, h.y, right - h.x - h.w, h.h),
+    ]
+    .map(|r| (r.w > 0.0 && r.h > 0.0).then_some(r))
+}
+
+/// Alles außerhalb der Form mit `c` füllen, die Form selbst bleibt durchsichtig
+pub fn shade_outside(img: &mut Pixmap, k: f32, pts: &[Point], c: Color) {
+    img.fill(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, c.a));
+    let Some(path) = closed_path(pts) else { return };
+    let clear = tiny_skia::Paint { blend_mode: tiny_skia::BlendMode::Clear, ..Default::default() };
+    img.fill_path(&path, &clear, FillRule::Winding, Transform::from_scale(k, k), None);
+}
+
 /// Punkte relativ zu `r` als Text: `x,y;x,y;…`
 pub fn points_to_text(pts: &[Point], r: Rect) -> String {
     pts.iter().map(|p| format!("{:.1},{:.1}", p.0 - r.x, p.1 - r.y)).collect::<Vec<_>>().join(";")
@@ -252,6 +274,15 @@ impl Bar {
         !(self.enter.done() && self.pill.0.done() && self.pill.1.done() && self.hover.iter().all(Anim::done))
     }
 
+    /// 0…1 beim Hereinkommen; im selben Takt wird der Bildschirm dunkel
+    pub fn shown(&self) -> f32 {
+        self.enter.value().clamp(0.0, 1.0)
+    }
+
+    pub fn entering(&self) -> bool {
+        !self.enter.done()
+    }
+
     /// Versatz beim Hereinkommen (nach oben)
     pub fn lift(&self) -> f32 {
         ((1.0 - self.enter.value()) * -(TOP + HEIGHT)).round()
@@ -383,6 +414,23 @@ mod tests {
         assert_eq!(img.pixel(10, 10).unwrap().alpha(), 255);
         assert_eq!(img.pixel(36, 36).unwrap().alpha(), 0);
         assert_eq!(points_from_text("1,2;x"), None);
+    }
+
+    #[test]
+    fn shade_covers_everything_but_the_selection_once() {
+        let screen = Rect::new(100.0, 0.0, 40.0, 30.0);
+        let covered = |hole: Option<Rect>, x: f32, y: f32| around(screen, hole).iter().flatten().filter(|r| r.has(x, y)).count();
+        // mittendrin, am Rand, über den Rand hinaus, auf einem anderen Bildschirm
+        for h in [(110.0, 5.0, 10.0, 8.0), (100.0, 0.0, 40.0, 30.0), (90.0, 20.0, 25.0, 90.0), (0.0, 0.0, 50.0, 30.0)] {
+            let hole = Rect::new(h.0, h.1, h.2, h.3);
+            for (x, y) in (0..30).flat_map(|y| (100..140).map(move |x| (x as f32 + 0.5, y as f32 + 0.5))) {
+                assert_eq!(covered(Some(hole), x, y), usize::from(!hole.has(x, y)), "{h:?} {x},{y}");
+            }
+        }
+        assert_eq!(covered(None, 120.5, 9.5), 1);
+        let mut img = Pixmap::new(20, 20).unwrap();
+        shade_outside(&mut img, 2.0, &[(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)], Color { r: 0, g: 0, b: 0, a: 140 });
+        assert_eq!((img.pixel(3, 3).unwrap().alpha(), img.pixel(17, 17).unwrap().alpha()), (0, 140));
     }
 
     #[test]
