@@ -407,7 +407,7 @@ pub fn apply_trial(state: &mut Nocta, wanted: &[OutputConf]) -> Result<u64, Stri
 /// Probe bestätigen und speichern (ohne Probe: aktuellen Zustand speichern).
 pub fn confirm(state: &mut Nocta) -> Result<(), String> {
     state.outputs_ui.trial = None;
-    save(&current(state)).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
+    save(&state.without_auto_rotation(current(state))).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
 }
 
 /// Probe verwerfen: vorigen Zustand wiederherstellen.
@@ -470,6 +470,8 @@ pub fn apply_saved(state: &mut Nocta) {
             tracing::warn!("Gespeicherte Bildschirm-Konfiguration nicht anwendbar: {e}");
         }
     }
+    // Umgeklappt: die automatische Drehung gilt weiter
+    state.apply_rotation();
 }
 
 fn tick(state: &mut Nocta) {

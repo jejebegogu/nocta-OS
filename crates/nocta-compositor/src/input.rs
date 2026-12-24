@@ -19,11 +19,14 @@ use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
-    PointerButtonEvent, PointerMotionEvent,
+    PointerButtonEvent, PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TabletToolButtonEvent, TabletToolEvent,
+    TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState, TouchEvent,
 };
+use smithay::backend::input::{Device, DeviceCapability, ProximityState};
 use smithay::input::keyboard::{keysyms, FilterResult};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
+use smithay::wayland::tablet_manager::TabletDescriptor;
 
 #[derive(Debug, Clone)]
 enum Action {
@@ -123,12 +126,99 @@ fn media_key(sym: u32) -> Option<&'static str> {
     })
 }
 
+/// Absolute Position als Anteil der Panelfläche (0…1 je Achse)
+fn normalized<I: InputBackend>(e: &impl AbsolutePositionEvent<I>) -> (f64, f64) {
+    const FULL: i32 = 1 << 16;
+    let p = e.position_transformed((FULL, FULL).into());
+    (p.x / FULL as f64, p.y / FULL as f64)
+}
+
 impl Nocta {
+    /// Maus oder Touchpad wurde benutzt: Zeiger wieder da, Knopf der Bildschirmtastatur weg
+    pub fn mouse_used(&mut self) {
+        if self.touch.active || self.touch.direct {
+            self.touch.active = false;
+            self.touch.direct = false;
+            self.needs_redraw = true;
+        }
+    }
+
+    /// Lage und Achsen eines Stiftereignisses weitergeben
+    fn pen_event<I: InputBackend>(&mut self, e: &impl TabletToolEvent<I>, time: &impl Event<I>) {
+        let Some(pos) = self.map_builtin(normalized(e)) else { return };
+        let axes = crate::pen::Axes {
+            pressure: e.pressure_has_changed().then(|| e.pressure()),
+            distance: e.distance_has_changed().then(|| e.distance()),
+            tilt: e.tilt_has_changed().then(|| e.tilt()),
+            rotation: e.rotation_has_changed().then(|| e.rotation()),
+            slider: e.slider_has_changed().then(|| e.slider_position()),
+            wheel: e.wheel_has_changed().then(|| (e.wheel_delta(), e.wheel_delta_discrete())),
+        };
+        self.pen_motion(&TabletDescriptor::from(&time.device()), &e.tool(), pos, axes, time.time_msec());
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         if !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) {
             self.note_activity();
         }
+        // Maus oder Touchpad: Zeiger wieder zeigen
+        let mouse = matches!(
+            event,
+            InputEvent::PointerMotion { .. }
+                | InputEvent::PointerMotionAbsolute { .. }
+                | InputEvent::PointerButton { .. }
+                | InputEvent::PointerAxis { .. }
+        );
+        if mouse {
+            self.mouse_used();
+        }
         match event {
+            InputEvent::DeviceAdded { device } => {
+                if device.has_capability(DeviceCapability::Touch) {
+                    self.ensure_touch();
+                }
+                if device.has_capability(DeviceCapability::TabletTool) {
+                    self.add_pen_device(&TabletDescriptor::from(&device));
+                }
+            }
+            InputEvent::DeviceRemoved { device } => {
+                if device.has_capability(DeviceCapability::TabletTool) {
+                    self.remove_pen_device(&TabletDescriptor::from(&device));
+                }
+            }
+            InputEvent::SwitchToggle { event } => {
+                if event.switch() == Some(Switch::TabletMode) {
+                    self.set_folded(event.state() == SwitchState::On);
+                }
+            }
+            InputEvent::TouchDown { event } => {
+                if let Some(pos) = self.map_builtin(normalized(&event)) {
+                    self.touch_down(event.slot(), pos, event.time_msec());
+                }
+            }
+            InputEvent::TouchMotion { event } => {
+                if let Some(pos) = self.map_builtin(normalized(&event)) {
+                    self.touch_motion(event.slot(), pos, event.time_msec());
+                }
+            }
+            InputEvent::TouchUp { event } => self.touch_up(event.slot(), event.time_msec()),
+            InputEvent::TouchCancel { event } => self.touch_cancel(event.time_msec()),
+            InputEvent::TouchFrame { .. } => self.touch_frame(),
+            InputEvent::TabletToolProximity { event } => {
+                let tool = event.tool();
+                match event.state() {
+                    ProximityState::In => self.pen_event(&event, &event),
+                    ProximityState::Out => self.pen_leave(&tool, event.time_msec()),
+                }
+            }
+            InputEvent::TabletToolAxis { event } => self.pen_event(&event, &event),
+            InputEvent::TabletToolTip { event } => {
+                self.pen_event(&event, &event);
+                self.pen_tip(&event.tool(), event.tip_state() == TabletToolTipState::Down, event.time_msec());
+            }
+            InputEvent::TabletToolButton { event } => {
+                self.pen_button(&event.tool(), event.button(), event.button_state(), event.time_msec());
+            }
             InputEvent::Keyboard { event, .. } => {
                 self.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
             }
@@ -390,6 +480,15 @@ impl Nocta {
 
     fn update_button_hover(&mut self, pos: Point<f64, Logical>) {
         let hit = self.button_under(pos);
+        self.set_button_hover(hit);
+    }
+
+    /// Kein Knopf ist hervorgehoben (Finger abgehoben)
+    pub fn clear_button_hover(&mut self) {
+        self.set_button_hover(None);
+    }
+
+    fn set_button_hover(&mut self, hit: Option<(smithay::desktop::Window, crate::chrome::Button)>) {
         let mut changed = false;
         for w in self.space.elements() {
             let want = hit.as_ref().filter(|(hw, _)| hw == w).map(|(_, b)| *b);
@@ -440,6 +539,17 @@ impl Nocta {
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         let pos = pointer.current_location();
+        // Bildschirmtastatur mit der Maus bedient
+        if button == 0x110 {
+            if state == ButtonState::Pressed && !pointer.is_grabbed() && self.osk_down(None, pos, time) {
+                self.osk_swallow = true;
+                return;
+            }
+            if state == ButtonState::Released && std::mem::take(&mut self.osk_swallow) {
+                self.osk_up(None, time);
+                return;
+            }
+        }
         if self.is_locked() {
             // Gesperrt: Klick fokussiert höchstens die Lock-Surface dieses Ausgangs.
             if state == ButtonState::Pressed {
@@ -546,7 +656,7 @@ impl Nocta {
                     && self.last_title_click.as_ref().is_some_and(|(w, t, p)| {
                         w == &window
                             && now.duration_since(*t).as_millis() as u32 <= nocta_design::tokens().motion.double_click
-                            && (p.x - pos.x).hypot(p.y - pos.y) < 8.0
+                            && (p.x - pos.x).hypot(p.y - pos.y) < if self.touch.active { 24.0 } else { 8.0 }
                     });
                 if double {
                     self.last_title_click = None;

@@ -24,6 +24,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
 - Hintergrund wird auf allen Prozessorkernen gerechnet; er hielt das erste Bild bei 3440×1440 rund 0,4 s auf.
 - Nachweis: `second_output_keeps_window_glass_cached`.
+
+### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
+- Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
+  Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
+- Nachweis: `cargo test -p nocta-compositor --test touch` (12 Tests mit echtem Wayland-Client). Von Hand headless:
+  Tastatur erscheint und tippt „hOö“ in Qt 6.8.2, GTK 3 und GTK 4; Terminal, Dateien, Einstellungen, hochkant.
+- Ein verstecktes Dock kommt beim Wischen vom Rand und bleibt, bis man woanders tippt (`tests/dock.rs`).
+- Auf dem Framework Laptop 12 noch nicht getestet (KI-INPUT-003).
+
 ### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
 - WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
   Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten

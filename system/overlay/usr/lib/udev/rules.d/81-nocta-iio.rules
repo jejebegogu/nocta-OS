@@ -1,0 +1,4 @@
+# Nocta (D-101): Lagesensor im Framework Laptop 12. Über den Puffer liefert der Sensor des
+# Framework-Controllers oft keine Werte, direkt abgefragt schon (iio-sensor-proxy #411). Muss nach
+# 80-iio-sensor-proxy.rules laufen: dort werden beide Wege eingetragen, hier bleibt nur die Abfrage.
+ACTION!="remove", SUBSYSTEM=="iio", ATTR{[dmi/id]sys_vendor}=="Framework", ATTR{name}=="cros-ec-accel*", TEST=="in_accel_x_raw", ENV{IIO_SENSOR_PROXY_TYPE}="iio-poll-accel"
