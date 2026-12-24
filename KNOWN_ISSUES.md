@@ -895,5 +895,6 @@ verschiedenen Seitenverhältnissen mit schwarzen Balken.
 Sofortiges Zeichnen (D-135) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
 angezeigt, jetzt alle) und läuft im QEMU-Boot-Test mit; die Wirkung auf NVIDIA ist nicht gemessen.
 Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht mit Proton selbst.
-The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen (Verdacht: NVIDIA-Treiber
-mit vkd3d, siehe Fehlerbericht, Zeilen mit „Xid“).
+The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
+Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
+gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
