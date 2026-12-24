@@ -6,6 +6,9 @@
 Zwei Stile, umschaltbar in den Einstellungen: „stadion“ (Vorgabe: Kick, Wusch und warmer Synthton wie in
 Fußballspiel-Menüs) und „flach“ (ein gleitender Ton, ein einziger flacher Bogen).
 
+Für den dritten Stil „Selbst gemischt“ entstehen nur Spuren (Kick, Wusch, warmer und glatter Ton); mischen
+tut sie nocta-shell (sounds/mix.rs) nach den Reglern in den Einstellungen.
+
 Jeder Klang entsteht in drei Tonlagen, umschaltbar in den Einstellungen: „hoch“ wie unten notiert,
 „tief“ (Vorgabe) eine Oktave darunter, „tiefer“ eine Oktave und eine Quarte darunter.
 
@@ -20,6 +23,7 @@ Klangregeln, die am Ende jedes Laufs geprüft werden (Abbruch bei Verstoß):
   anstecken/abziehen, sperren/entsperren, Ruhemodus/aufwachen
 - alles in D-Dur-Pentatonik, damit auch überlagerte Klänge zusammenpassen
 """
+import json
 import sys
 import wave
 from pathlib import Path
@@ -345,6 +349,55 @@ def check(style, name, y):
     return not bad
 
 
+def write(path, y, channels):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        # Über 2 kHz ist nichts drin: 16 kHz reichen und dritteln die Dateien
+        w.setframerate(SR // 3)
+        w.writeframes((np.clip(y[::3], -1, 1) * 32767).round().astype("<i2").tobytes())
+
+
+def stems(out):
+    """Spuren für „Selbst gemischt“: die Zutaten von „stadion“ einzeln, dazu der Ton von „flach“."""
+    global RNG, mix, LAGE
+    LAGE = "tief"
+    out.mkdir(parents=True, exist_ok=True)
+    kinds = {"kick": "kick", "tap": "kick", "swish": "wusch", "tone": "ton"}
+    made, whole = {}, mix
+    parts_of = {}
+
+    def tagged(name, fn):
+        def run(*a, **kw):
+            x = fn(*a, **kw)
+            made[id(x)] = (kinds[name], x)
+            return x
+
+        return run
+
+    def split(*parts):
+        for at, x in parts:
+            parts_of.setdefault(made[id(x)][0], []).append((at, x))
+        return whole(*parts)
+
+    originals = {n: globals()[n] for n in kinds}
+    globals().update({n: tagged(n, fn) for n, fn in originals.items()})
+    mix = split
+    for name, (make, *_) in STADION.items():
+        RNG = np.random.default_rng(20261224)
+        made.clear()
+        parts_of.clear()
+        make()
+        flat, _, rise, hold = FLACH[name]
+        tracks = {k: 0.6 * whole(*p) for k, p in parts_of.items()}
+        tracks["glatt"] = 1.5 * finish_flach(flat(), 0, rise, hold)[:, 0]
+        for k, x in tracks.items():
+            write(out / f"{name}.{k}.wav", cut(x, 3000), 1)
+    globals().update(originals)
+    mix = whole
+    (out / "pegel.json").write_text(json.dumps({n: s[1] for n, s in STADION.items()}, indent=1) + "\n")
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     global LAGE, RNG
@@ -359,12 +412,8 @@ def main():
                 RNG = np.random.default_rng(20261224)  # jeder Klang unabhängig von den anderen
                 y = finish(make(), *how)
                 ok &= check(style, name, y)
-                with wave.open(str(out / f"{name}.wav"), "wb") as w:
-                    w.setnchannels(2)
-                    w.setsampwidth(2)
-                    # Über 2 kHz ist nichts drin: 16 kHz reichen und dritteln die Dateien
-                    w.setframerate(SR // 3)
-                    w.writeframes((np.clip(y[::3], -1, 1) * 32767).round().astype("<i2").tobytes())
+                write(out / f"{name}.wav", y, 2)
+    stems(base / "mix")
     sys.exit(0 if ok else "Klangregeln verletzt")
 
 
