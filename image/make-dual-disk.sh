@@ -86,4 +86,5 @@ for e in "${LAYOUT[@]}"; do
 done
 : > "$W/esp.files"
 for f in ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Boot/bootx64.efi; do echo "$f $(fattype "$f")" >> "$W/esp.files"; done
-sfdisk -d "$DISK" | grep -E "^$DISK[0-9]" > "$W/table.before"
+sfdisk -d "$DISK" > "$W/table.dump" || { echo "Dual-Boot-Platte: sfdisk -d fehlgeschlagen" >&2; df -h "$(dirname "$DISK")" "$W" >&2; exit 1; }
+grep -E "^$DISK[0-9]" "$W/table.dump" > "$W/table.before" || { echo "Dual-Boot-Platte ohne Partitionen:" >&2; cat "$W/table.dump" >&2; df -h "$(dirname "$DISK")" "$W" >&2; exit 1; }
