@@ -18,13 +18,21 @@ pub struct App {
 impl App {
     /// Gehört ein Fenster mit dieser Wayland-`app_id` zu dieser App?
     pub fn matches(&self, app_id: &str) -> bool {
+        self.match_rank(app_id).is_some()
+    }
+
+    /// Wie genau passt die `app_id`? 0 Desktop-ID, 1 StartupWMClass, 2 Icon, 3 Programmname aus
+    /// `Exec`. Kleiner ist genauer: Starter wie „foot --title … nocta-steam-install“ passen über
+    /// den Programmnamen auf jedes Terminalfenster, die eigene Starterdatei des Terminals gewinnt.
+    pub fn match_rank(&self, app_id: &str) -> Option<u8> {
         if app_id.is_empty() {
-            return false;
+            return None;
         }
         let bin = self.exec.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("");
         [self.id.as_str(), self.wm_class.as_deref().unwrap_or(""), self.icon.as_str(), bin]
             .iter()
-            .any(|c| !c.is_empty() && c.eq_ignore_ascii_case(app_id))
+            .position(|c| !c.is_empty() && c.eq_ignore_ascii_case(app_id))
+            .map(|i| i as u8)
     }
 
     /// Befehlszeile ohne Feldcodes (%f, %U, …), bereit für `sh -c`.
@@ -161,5 +169,13 @@ mod tests {
         let a = parse("a", "[Desktop Entry]\nType=Application\nName=A\nExec=/usr/bin/app-x --flag %% %f\n", "de").unwrap();
         assert!(a.matches("app-x"));
         assert_eq!(a.command(), "/usr/bin/app-x --flag %");
+        // Ein Installer, der im Terminal läuft, passt nur über den Programmnamen
+        let inst = parse(
+            "nocta-steam-install",
+            "[Desktop Entry]\nType=Application\nName=Steam installieren\nIcon=steam\nExec=foot --title x /usr/bin/nocta-steam-install\n",
+            "de",
+        )
+        .unwrap();
+        assert_eq!((inst.match_rank("foot"), foot.match_rank("foot")), (Some(3), Some(2)));
     }
 }

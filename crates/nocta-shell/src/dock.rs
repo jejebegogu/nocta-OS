@@ -21,8 +21,15 @@ pub struct Win {
 
 /// App eines Fensters: über die app_id; passt nur eine versteckte Starterdatei (NoDisplay, z. B.
 /// org.gnome.Zenity) oder keine, zählt der Titel (zenity-Dialog „Steam installer“ → Steam).
+/// Mehrere Treffer: genaueste Zuordnung zuerst (Desktop-ID vor Programmname), außer der Titel
+/// nennt genau eine der passenden Apps (Installer im Terminal: „Steam installieren“).
 fn app_for<'a>(apps: &'a [App], w: &Win) -> Option<&'a App> {
-    let by_id = apps.iter().filter(|a| a.matches(&w.app_id)).min_by_key(|a| a.no_display);
+    let titled =
+        apps.iter().find(|a| !a.no_display && a.matches(&w.app_id) && !w.title.is_empty() && a.name.eq_ignore_ascii_case(w.title.trim()));
+    if titled.is_some() {
+        return titled;
+    }
+    let by_id = apps.iter().filter_map(|a| Some((a, a.match_rank(&w.app_id)?))).min_by_key(|(a, r)| (a.no_display, *r)).map(|(a, _)| a);
     match by_id {
         Some(a) if !a.no_display => Some(a),
         hidden => app_by_title(apps, &w.title).or(hidden),
@@ -82,7 +89,15 @@ pub fn entries(pinned: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
         let idx = out.iter().position(|e| {
             e.app.as_ref().is_some_and(|a| match own {
                 // Pinned-Eintrag derselben App, auch wenn mehrere Starterdateien passen
-                Some(o) => o.id == a.id || (!o.no_display && a.matches(&w.app_id)),
+                Some(o) => {
+                    // Andere Starterdatei: nur ein angepinnter Eintrag, der mindestens so genau
+                    // passt, und nicht, wenn der Fenstertitel die eigene App nennt (Installer)
+                    o.id == a.id
+                        || (e.pinned
+                            && !o.no_display
+                            && !o.name.eq_ignore_ascii_case(w.title.trim())
+                            && a.match_rank(&w.app_id).is_some_and(|r| o.match_rank(&w.app_id).is_some_and(|ro| r <= ro)))
+                }
                 None => false,
             }) || e.key == format!("window:{}", w.app_id)
         });
@@ -301,6 +316,34 @@ mod tests {
         assert!(!e[1].running());
         assert!(!e[2].pinned && e[2].running());
         assert_eq!(Layout::new(&e).divider, Some(2));
+    }
+
+    #[test]
+    fn terminal_windows_keep_terminal_icon_installer_window_its_own() {
+        // Installer, die über foot starten, stehen alphabetisch oft vor foot
+        let mut inst = parse(
+            "nocta-steam-install",
+            "[Desktop Entry]\nType=Application\nName=Steam installieren\nIcon=steam\nExec=foot --title \"Steam installieren\" /usr/bin/nocta-steam-install\n",
+            "de",
+        )
+        .unwrap();
+        inst.name = "Steam installieren".into();
+        let apps = vec![inst, app("org.codeberg.dnkl.foot", "foot")];
+        let wins = vec![
+            Win { app_id: "foot".into(), focused: true, minimized: false, title: "~".into() },
+            Win { app_id: "foot".into(), focused: false, minimized: false, title: "Steam installieren".into() },
+        ];
+        let e = entries(&[], &apps, &wins);
+        assert_eq!(
+            e.iter().map(|e| (e.key.as_str(), e.icon.as_str())).collect::<Vec<_>>(),
+            [("org.codeberg.dnkl.foot", "foot"), ("nocta-steam-install", "steam")]
+        );
+        // Angepinnter Installer sammelt keine fremden Terminalfenster ein
+        let e = entries(&["nocta-steam-install".into()], &apps, &wins[..1]);
+        assert_eq!(
+            e.iter().map(|e| (e.key.as_str(), e.windows.len())).collect::<Vec<_>>(),
+            [("nocta-steam-install", 0), ("org.codeberg.dnkl.foot", 1)]
+        );
     }
 
     #[test]
