@@ -30,6 +30,8 @@ fn power_w() -> f32 {
 pub struct AppVolume {
     pub id: u32,
     pub label: String,
+    /// Symbol- oder Programmname für das App-Icon vor dem Namen
+    pub icon: String,
     pub level: f32,
     pub muted: bool,
 }
@@ -124,7 +126,7 @@ pub fn read() -> State {
             .into_iter()
             .filter_map(|n| {
                 let v = crate::audio::volume(&n.id.to_string())?;
-                Some(AppVolume { id: n.id, label: n.label, level: v.level, muted: v.muted })
+                Some(AppVolume { id: n.id, label: n.label, icon: n.icon, level: v.level, muted: v.muted })
             })
             .take(MAX_APPS)
             .collect(),
@@ -429,10 +431,31 @@ fn draw_glyph_scaled(pm: &mut Pixmap, ch: char, size: f32, x: f32, cy: f32, sy: 
 
 /// Regler; `max` > 1 heißt Verstärkung: Marke bei 100 %, Überstand in Warnfarbe.
 #[allow(clippy::too_many_arguments)]
-fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, max: f32, dim: bool, motion: SliderMotion) {
+/// Kantenlänge des App-Icons vor dem Namen eines App-Reglers.
+const APP_ICON: u32 = 16;
+
+thread_local! {
+    static APP_ICONS: std::cell::RefCell<std::collections::HashMap<(String, String), Pixmap>> = Default::default();
+}
+
+/// App-Icon (oder Ersatz-Icon im Nocta-Stil), je Name einmal geladen.
+fn app_icon(icon: &str, label: &str) -> Pixmap {
+    let key = (icon.to_string(), label.to_string());
+    APP_ICONS.with(|c| c.borrow_mut().entry(key).or_insert_with(|| icons::for_app(icon, label, APP_ICON)).clone())
+}
+
+/// Regler mit Beschriftung, rollender Prozentzahl und Spur. `icon`: App-Icon vor der Beschriftung.
+#[allow(clippy::too_many_arguments)]
+fn slider(pm: &mut Pixmap, y0: f32, label: &str, icon: Option<&Pixmap>, level: f32, max: f32, dim: bool, motion: SliderMotion) {
     let t = tokens();
     let body = t.typography.size_body as f32;
-    text::draw(pm, label, body, Weight::Medium, TRACK_X0, y0 + 12.0, t.color("text-secondary"));
+    let mut lx = TRACK_X0;
+    if let Some(ic) = icon {
+        let p = tiny_skia::PixmapPaint { opacity: if dim { 0.45 } else { 1.0 }, ..Default::default() };
+        pm.draw_pixmap(TRACK_X0 as i32, (y0 + 12.0 - APP_ICON as f32 / 2.0).round() as i32, ic.as_ref(), &p, Transform::identity(), None);
+        lx += APP_ICON as f32 + 6.0;
+    }
+    text::draw(pm, label, body, Weight::Medium, lx, y0 + 12.0, t.color("text-secondary"));
     let now = (level * 100.0).round() as u32;
     let mut clip = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
     if let Some(r) = tiny_skia::Rect::from_xywh(TRACK_X0, y0 + 2.0, TRACK_X1 - TRACK_X0, 20.0) {
@@ -570,6 +593,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                     &mut pm,
                     y0,
                     if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" },
+                    None,
                     v.level.min(max),
                     max,
                     v.muted,
@@ -581,13 +605,14 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let hot = hover.app_mute == Some(i);
                 let c = if hot { t.color("text-primary") } else { t.color("text-tertiary") };
                 glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, a.muted);
-                let label = text::ellipsize(&a.label, body, Weight::Medium, TRACK_X1 - TRACK_X0 - 60.0);
+                let label = text::ellipsize(&a.label, body, Weight::Medium, TRACK_X1 - TRACK_X0 - 60.0 - APP_ICON as f32 - 6.0);
                 let max = crate::audio::MAX_VOLUME;
-                slider(&mut pm, y0, &label, a.level.min(max), max, a.muted, SliderMotion::default());
+                let ic = app_icon(&a.icon, &a.label);
+                slider(&mut pm, y0, &label, Some(&ic), a.level.min(max), max, a.muted, SliderMotion::default());
             }
             Part::Brightness => {
                 glyph_sun(&mut pm, PAD + 11.0, track_y(y0), t.color("text-secondary"));
-                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), 1.0, false, hover.brightness);
+                slider(&mut pm, y0, "Helligkeit", None, s.brightness.unwrap(), 1.0, false, hover.brightness);
             }
             Part::Battery => {
                 let b = s.battery.as_ref().unwrap();
@@ -701,7 +726,7 @@ mod tests {
         assert!(hit(&empty, 100.0, 40.0).is_none());
         let full = State {
             volume: Some(Volume { level: 0.5, muted: false }),
-            apps: vec![AppVolume { id: 52, label: "Firefox".into(), level: 1.3, muted: false }],
+            apps: vec![AppVolume { id: 52, label: "Firefox".into(), icon: "firefox".into(), level: 1.3, muted: false }],
             brightness: Some(0.3),
             wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
             battery: Some(Battery { percent: 50, charging: false }),

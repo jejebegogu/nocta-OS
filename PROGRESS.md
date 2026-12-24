@@ -383,3 +383,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 - Jede Zeile zeigt das echte App-Icon (neues Modul app_icon.rs: `app_id` → Desktop-Eintrag → Icon aus Nocta/hicolor/Pixmaps, PNG oder SVG über resvg, je App zwischengespeichert) und darunter den Anzeigenamen aus dem Desktop-Eintrag („Dateien“ statt „nocta-files“). Ohne Icon eine Monogramm-Kachel in fester Farbe aus dem App-Namen.
 - Titel gleich App-Name: nur eine Zeile statt doppelt „foot / foot“.
 - Headless-Test prüft jetzt die Leuchtmarke statt der vollen Akzentzeile.
+
+### Lautstärke-Einblendung und Mixer nachpoliert (Design-Durchgang)
+- Einblendung (chrome::osd): Symbol links in runder Mulde (Lautsprecher mit 0–3 Wellen je Pegel, Kreuz bei stumm, Sonne für Helligkeit, Mikrofon), Prozentzahl bündig mit dem Balkenende, Balken als eingelassene Rinne mit Lichtkante in der Füllung. Headless-Test misst den Balken an der neuen Stelle mit Toleranz.
+- Kontrollzentrum: App-Regler zeigen das App-Icon (16 px, aus dem PipeWire-Symbolnamen, sonst Ersatz-Icon) vor dem Namen, gedimmt wenn stumm.

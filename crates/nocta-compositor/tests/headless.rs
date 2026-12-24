@@ -1102,24 +1102,26 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(got.lines().collect::<Vec<_>>(), ["media volume-up", "media mute", "media play-pause"]);
-    // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe
+    // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe (Füllung mit Lichtkante
+    // oben, daher nahe der Unterkante mit etwas Toleranz gemessen)
     ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
     std::thread::sleep(std::time::Duration::from_millis(400));
     let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
     let [ux, uy, uw, uh] = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap());
     let (w, h) = (320i64, 76i64);
     let (x0, y0) = (ux + (uw - w) / 2, uy + uh - h - 32);
-    let track = w - 40;
-    let bar_y = (y0 + 48 + 4) as u32;
+    let (bx, track) = (70, w - 92);
+    let bar_y = (y0 + 44 + 6) as u32;
     let shot = c.runtime.join("osd.png");
     ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
     let p = |x: i64| pixel(shot.to_str().unwrap(), x as u32, bar_y)[..3].to_vec();
-    assert_eq!(p(x0 + 20 + track / 3), hex_rgb("accent"));
-    assert_eq!(p(x0 + 20 + track * 4 / 5), hex_rgb("warning"));
+    let near = |a: Vec<u8>, b: Vec<u8>| a.iter().zip(&b).all(|(x, y)| (*x as i32 - *y as i32).abs() <= 24);
+    assert!(near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec()), "{:?}", p(x0 + bx + track / 3));
+    assert!(near(p(x0 + bx + track * 4 / 5), hex_rgb("warning").to_vec()), "{:?}", p(x0 + bx + track * 4 / 5));
     // Nach Haltezeit und Ausblenden ist sie weg
     std::thread::sleep(std::time::Duration::from_millis(1800));
     ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-    assert_ne!(p(x0 + 20 + track / 3), hex_rgb("accent"));
+    assert!(!near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec()));
     let _ = std::fs::remove_dir_all(&bin);
 }
 
