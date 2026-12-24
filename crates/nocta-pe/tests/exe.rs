@@ -1476,6 +1476,30 @@ fn win32_listbox_and_combobox() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(4));
 }
 
+/// Super+Q wirkt auch, solange eine Klappliste offen ist: Die Tastatur gehört dann dem Popup,
+/// gemeint ist das Fenster darunter.
+#[test]
+fn super_q_closes_the_window_under_an_open_list() {
+    let Some(exe) = build("lists", "lists_popup", &["-mwindows"]) else {
+        return;
+    };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "create");
+    let win = find_window(&c, "Listen");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    click(&c, x + 330, y + 23);
+    wait_line(&rx, &mut seen, "cb auf");
+    wait_pixel(&c, x + 330, y + 36 + 1, [0xFF, 0xFF, 0xFF], "aufgeklappte Liste");
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "quit 4");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(4));
+}
+
 #[test]
 fn win32_scrollbars() {
     let Some(exe) = build("scroll", "scroll", &["-mwindows"]) else {

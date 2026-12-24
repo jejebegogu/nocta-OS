@@ -68,6 +68,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Super und Strg+Super öffnen nichts.
 - Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
   headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
+- Behoben: Super+Q, Einrasten und Minimieren taten nichts, solange im Fenster ein Menü oder eine Klappliste offen war
+  (`super_q_closes_the_window_under_an_open_list`).
 
 ### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
 - Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
