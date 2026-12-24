@@ -22,6 +22,8 @@ static ALLOC: nocta_pe::wow::Alloc = nocta_pe::wow::Alloc;
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut policy = MissingPolicy::LazyFail;
+    // Muss vor dem ersten Thread kommen
+    nocta_pe::fence::prepare(&args);
     nocta_pe::win::xproc::start();
     nocta_pe::win::process::wait_for_resume();
     nocta_pe::win::process::report_exit_code();
@@ -107,6 +109,11 @@ fn main() -> ExitCode {
             nocta_pe::win::process::join_command_line(&args)
         });
         let line = if batch { nocta_pe::win::process::batch_command_line(&line) } else { line };
+        if name == "squirrel" {
+            // Update.exe im Ordner eines Programms: arbeitet dort, wo die Datei liegt
+            let args = nocta_pe::win::process::split_command_line(&line);
+            std::process::exit(nocta_pe::squirrel::update(std::path::Path::new(&path), args.get(1..).unwrap_or(&[])));
+        }
         std::process::exit(nocta_pe::builtin::run(&name, &line));
     }
     let pe = match PeFile::parse(&data) {
@@ -116,6 +123,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(pack) = nocta_pe::squirrel::package(&pe) {
+        std::process::exit(nocta_pe::squirrel::setup(pack, &args[1..]));
+    }
     if pe.is_dll() {
         eprintln!("nocta-run: {path} ist eine DLL, kein Programm");
         return ExitCode::from(2);

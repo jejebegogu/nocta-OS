@@ -209,13 +209,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse lassen sich seit 2026-12-24 vererben und zwischen Prozessen verdoppeln (D-069),
   Synchronisationsobjekte und Threads nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-064** · Squirrel-Programme (seit 2026-12-24): Sie aktualisieren sich nicht selbst (`Update.exe --update`
+  meldet einen Fehler); eine neue Version kommt über ihren Installer. Desktop- und Startmenü-Verknüpfung ergeben zwei
+  Einträge im Starter. Ein zweiter Start gibt an das laufende Programm ab, das Fenster kommt aber nicht
+  nach vorne, wenn es verdeckt ist: SetForegroundWindow bräuchte ein Aktivierungs-Token des Starters.
 - **KI-PE-063** · Fensterzustand (seit 2026-12-24): Minimiert der Nutzer über den Rahmen von Nocta, erfährt das
   Programm nichts davon (Wayland meldet es nicht). Holt das Programm ein minimiertes Fenster selbst zurück,
   bekommt es ein neues Nocta-Fenster und dadurch eine neue Lage. WM_ENTERSIZEMOVE, WM_SIZING und WM_MOVING fehlen,
   Rechtsklick auf eine eigene Titelleiste öffnet kein Systemmenü.
 - **KI-PE-062** · Electron (seit 2026-12-24): Seiten werden in Software gezeichnet, weil Direct3D und OpenGL
-  fehlen; der Grafikprozess gibt deshalb beim Start zweimal auf, bevor Chromium umschaltet. Die
-  Chromium-Sandbox ist nicht geprüft (Tests mit `--no-sandbox`), ebenso Videos, Ton und Ziehen mit der Maus.
+  fehlen; der Grafikprozess gibt deshalb beim Start zweimal auf, bevor Chromium umschaltet. Statt
+  der Chromium-Sandbox sperrt Nocta die Seitenprozesse ein (D-072); Grafik-, Netzwerk- und Hilfsprozesse sind
+  nicht eingesperrt. Absturzberichte entstehen nicht (NtSuspendProcess meldet STATUS_NOT_SUPPORTED). Ungeprüft:
+  Videos, Ton und Ziehen mit der Maus.
 - **KI-PE-061** · OpenGL über WGL fehlt (seit 2026-12-24): ChoosePixelFormat und Verwandte melden, dass es kein
   Pixelformat gibt. Programme weichen auf Vulkan oder eigenes Zeichnen aus oder starten nicht.
 - **KI-PE-060** · Weltkoordinaten (seit 2026-12-24): SetWorldTransform kann nur verschieben; Drehen, Scheren und

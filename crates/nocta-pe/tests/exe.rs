@@ -2533,3 +2533,126 @@ Takt stimmt, danach 0
     let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
     assert_eq!(text, want, "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// ZIP mit unverdichteten Einträgen
+fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let crc =
+        |d: &[u8]| !d.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 != 0 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }));
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    for (name, d) in files {
+        // gemeinsamer Teil beider Köpfe: Version, Kennzeichen, Verfahren, Zeit, Summe, Größen, Längen
+        let mut head = [20u16, 0, 0, 0, 0].map(u16::to_le_bytes).concat();
+        head.extend([crc(d), d.len() as u32, d.len() as u32, name.len() as u32].map(u32::to_le_bytes).concat());
+        let at = out.len() as u32;
+        out.extend([&b"PK\x03\x04"[..], &head, name.as_bytes(), d].concat());
+        dir.extend([&b"PK\x01\x02\x14\x00"[..], &head, &[0; 10], &at.to_le_bytes(), name.as_bytes()].concat());
+    }
+    let n = (files.len() as u16).to_le_bytes();
+    let (size, at) = ((dir.len() as u32).to_le_bytes(), (out.len() as u32).to_le_bytes());
+    [&out[..], &dir, b"PK\x05\x06\0\0\0\0", &n, &n, &size, &at, &[0, 0]].concat()
+}
+
+fn windres(rc: &Path, res: &Path) -> bool {
+    match Command::new(mingw("windres")).arg(rc).args(["-O", "coff", "-o"]).arg(res).status() {
+        Ok(s) if s.success() => true,
+        Ok(s) => panic!("windres fehlgeschlagen: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("windres fehlt"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: windres nicht installiert");
+            false
+        }
+    }
+}
+
+/// Setup der Bauart Squirrel: einrichten, auf eine neue Version bringen, starten, entfernen
+#[test]
+fn squirrel_setup() {
+    use sha1::Digest;
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("squirrel-{}", mingw("gcc")));
+    let _ = std::fs::remove_dir_all(&work);
+    let home = work.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let res = work.join("probe.o");
+    if !windres(&src_dir().join("squirrel.rc"), &res) {
+        return;
+    }
+    let Some(app) = build("squirrel", "squirrel_probe", &[&res.to_string_lossy()]) else { return };
+    let app = std::fs::read(app).unwrap();
+    let setup = |version: &str, damaged: bool| {
+        let spec = format!(
+            "<package><metadata><id>NoctaProbe</id><version>{version}</version><title>Nocta Probe</title><authors>Nocta</authors></metadata></package>"
+        );
+        let pack = stored_zip(&[("NoctaProbe.nuspec", spec.as_bytes()), ("lib/net45/probe.exe", &app), ("lib/net45/da%20ten/x.txt", b"x")]);
+        let sum: String = sha1::Sha1::digest(&pack).iter().map(|b| format!("{b:02X}")).collect();
+        let name = format!("NoctaProbe-{version}-full.nupkg");
+        let releases = format!("{} {name} {}", if damaged { "0".repeat(40) } else { sum }, pack.len());
+        let zip = work.join(format!("paket-{version}-{damaged}.zip"));
+        std::fs::write(&zip, stored_zip(&[("RELEASES", releases.as_bytes()), (&name, &pack)])).unwrap();
+        let rc = zip.with_extension("rc");
+        std::fs::write(&rc, format!("131 DATA \"{}\"\n", zip.display())).unwrap();
+        let o = zip.with_extension("o");
+        windres(&rc, &o);
+        build("squirrel", &format!("squirrel_setup_{version}_{damaged}"), &[&o.to_string_lossy()]).unwrap()
+    };
+    let nocta = |exe: &Path, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .arg(exe)
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let c = home.join(".local/share/nocta/c");
+    let events = || std::fs::read_to_string(c.join("ereignisse.txt")).unwrap_or_default().replace('\r', "");
+    let links = || {
+        let mut v = Vec::new();
+        let mut open = vec![c.join("Users")];
+        while let Some(d) = open.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                match e.path() {
+                    p if p.is_dir() => open.push(p),
+                    p if p.extension().is_some_and(|x| x == "lnk") => v.push(e.file_name().to_string_lossy().into_owned()),
+                    _ => {}
+                }
+            }
+        }
+        v
+    };
+    let starters = || std::fs::read_dir(home.join(".local/share/applications")).map_or(0, |d| d.count());
+
+    let (code, err) = nocta(&setup("1.2.0", true), &["--silent"]);
+    assert!(code == 1 && err.contains("Prüfsumme"), "{code} {err}");
+
+    // Mit --silent startet das Programm nicht von selbst
+    let (code, err) = nocta(&setup("1.2.0", false), &["--silent"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(events(), "--squirrel-install 1.2.0 0\n", "{err}");
+    let user = std::fs::read_dir(c.join("Users")).unwrap().flatten().find(|e| e.path().join("AppData/Local/NoctaProbe").is_dir());
+    let root = user.expect("Programmordner fehlt").path().join("AppData/Local/NoctaProbe");
+    assert_eq!(std::fs::read(root.join("app-1.2.0/da ten/x.txt")).unwrap(), b"x");
+    assert_eq!(links(), ["Nocta Probe.lnk", "Nocta Probe.lnk"]);
+    assert!(starters() > 0, "kein Eintrag im Starter");
+
+    // Zweites Setup: neue Version; ohne --silent startet sie danach
+    let (code, err) = nocta(&setup("1.10.0", false), &[]);
+    assert_eq!(code, 0, "{err}");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !events().contains("ohne") && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(events().ends_with("--squirrel-obsolete 1.2.0 0\n--squirrel-updated 1.10.0 0\nohne - 0\n"), "{}\n{err}", events());
+
+    // Update.exe startet die neueste Version und reicht Argumente durch
+    let update = root.join("Update.exe");
+    let (code, err) = nocta(&update, &["--processStartAndWait", "probe.exe", "-a", "--squirrel-firstrun"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(events().ends_with("--squirrel-firstrun - -1\n"), "{}\n{err}", events());
+
+    let (code, err) = nocta(&update, &["--uninstall"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(events().ends_with("--squirrel-uninstall 1.10.0 0\n"), "{}\n{err}", events());
+    assert!(!root.exists() && links().is_empty() && starters() == 0, "Reste: {:?}, {} Einträge", links(), starters());
+}

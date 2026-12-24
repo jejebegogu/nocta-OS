@@ -182,10 +182,16 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
     if !clsid.is_null() && (clsid as *const [u8; 16]).read_unaligned() == super::mmdevapi::CLSID_ENUMERATOR {
         return super::mmdevapi::create(iid, out);
     }
-    eprintln!(
-        "nocta-pe: COM-Klasse {} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator).",
-        guid_string(clsid)
-    );
+    // Manche Programme fragen im Sekundentakt nach: jede Klasse nur einmal melden
+    static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let name = guid_string(clsid);
+    let mut told = TOLD.lock().unwrap();
+    if !told.contains(&name) {
+        eprintln!(
+            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator)."
+        );
+        told.push(name);
+    }
     REGDB_E_CLASSNOTREG
 }
 

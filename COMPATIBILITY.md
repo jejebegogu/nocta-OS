@@ -61,7 +61,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/dienste.c` | DPAPI (Rundlauf, falsches Salz, veränderte Daten), 300 Runden MsgWaitForMultipleObjects ohne Wartezeit, vererbte Pipe und verdoppelte Dateiabbildung im Kindprozess, Zeiten eines beendeten Kindes, NtQueryObject, HSTRING, WSAEnumProtocolsW | ✅ (64 und 32 Bit) | `services_for_browsers` | 2026-12-24 |
 | `tests/pe/aufklapp.c` | Selbst gezeichnetes Aufklappfenster (UpdateLayeredWindow mit Deckkraft je Pixel, Lage, Mauseinfang, Verschieben, Schließen); zweiter Prozess malt in das Fenster, auch mit verschobenen Weltkoordinaten | ✅ (64 und 32 Bit) | `overlay_window_and_foreign_drawing` | 2026-12-24 |
 | `tests/pe/rahmen.c` | Eigene Titelleiste (WM_NCHITTEST): durchsichtiges Kindfenster, Ziehen, Maximieren und zurück, Minimieren, Zurückholen, WM_NCMOUSELEAVE, GetWindowPlacement | ✅ (64 und 32 Bit) | `own_title_bar` | 2026-12-24 |
-| Claude für Windows 0.14.10 (Electron, von Anthropic) | Start, Fenster, Menü, Maximieren, Minimieren, Ziehen an der eigenen Titelleiste; mit `--no-sandbox`. Die Seite selbst und das Anmelden sind ungeprüft: claude.ai war aus der Testumgebung nicht erreichbar | 🟡 | von Hand im Compositor | 2026-12-24 |
+| `tests/pe/squirrel.c` | Setup der Bauart Squirrel: Prüfsumme, Einrichten, Ereignisse, Verknüpfungen, neue Version, Start über Update.exe, Entfernen (D-073) | ✅ (64 und 32 Bit) | `squirrel_setup` | 2026-12-24 |
+| Claude für Windows 0.14.10 (Electron, von Anthropic) | Start, Fenster, Menü, Maximieren, Minimieren, Ziehen an der eigenen Titelleiste; ohne Zusatzschalter (Seitenprozesse im Zaun, D-072). Der echte ClaudeSetup richtet ein, legt Verknüpfungen an und startet; Deinstallieren entfernt das Programm; ein zweiter Start gibt an das laufende ab. Die Seite selbst und das Anmelden sind ungeprüft: claude.ai war aus der Testumgebung nicht erreichbar | 🟡 | von Hand im Compositor | 2026-12-24 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
 ### Implementierte API (Stand 2026-12-17)
@@ -873,7 +874,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     SetProcessInformation, SetProcessMitigationPolicy, SetProcessShutdownParameters, SetThreadDescription,
     SetThreadInformation, SetThreadPriorityBoost, VirtualAllocEx, VirtualFreeEx, VirtualProtectEx,
     WerRegisterRuntimeExceptionModule, WerUnregisterRuntimeExceptionModule.
-  - **ntdll:** NtQueryObject, NtQuerySection.
+  - **ntdll:** NtQueryObject, NtQuerySection. NtSuspendProcess und NtResumeProcess melden STATUS_NOT_SUPPORTED.
   - **powrprof:** CallNtPowerInformation, PowerDeterminePlatformRoleEx.
   - **shell32:** SHAppBarMessage, SHGetPropertyStoreForWindow.
   - **user32:** AllowSetForegroundWindow, CloseTouchInputHandle, CreateDesktopW, CreateWindowStationW,
@@ -928,7 +929,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | SoundCraft 0.21.0 (ArtCraft, selbst gebaut) | WAV importieren und abspielen, auf neuer Spur aufnehmen | läuft mit Software-Vulkan; MIDI-Geräte nicht (KI-PE-042) |
 | WordCraft (ArtCraft, selbst gebaut) | Text tippen, als .docx speichern | läuft mit Software-Vulkan |
 | VectorCraft (ArtCraft, selbst gebaut) | neues Dokument, Rechteck zeichnen | läuft mit Software-Vulkan |
-| Electron 37.2 (64 Bit, `--no-sandbox`) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts | läuft, zeichnet in Software (KI-PE-062) |
+| Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |

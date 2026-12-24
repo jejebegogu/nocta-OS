@@ -58,14 +58,45 @@ impl Res<'_> {
     }
 }
 
+/// Ressourcenverzeichnis einer EXE, wenn sie eins hat
+fn resources<'a>(pe: &'a PeFile<'a>) -> Option<Res<'a>> {
+    let dir = pe.dir(2);
+    let base = (dir.rva != 0).then(|| pe.rva_to_offset(dir.rva)).flatten()?;
+    Some(Res { pe, base })
+}
+
+fn manifest_of(pe: &PeFile) -> Option<String> {
+    const RT_MANIFEST: u32 = 24;
+    let res = resources(pe)?;
+    let xml = res.first_data(res.of_type(RT_MANIFEST).first()?.1)?;
+    Some(String::from_utf8_lossy(xml).into_owned())
+}
+/// Manifest (RT_MANIFEST) einer EXE
+pub fn manifest(exe: &[u8]) -> Option<String> {
+    manifest_of(&PeFile::parse(exe).ok()?)
+}
+
+/// Ressource mit eigenem Typnamen („DATA“) und Kennung, erste Sprache
+pub fn named_resource<'a>(pe: &PeFile<'a>, typ: &str, id: u32) -> Option<&'a [u8]> {
+    let res = resources(pe)?;
+    let d = pe.data;
+    let count = u16_at(d, res.base + 12)? as usize;
+    let sub = (0..count).find_map(|i| {
+        let e = res.base + 16 + 8 * i;
+        let at = res.base + (u32_at(d, e)? & 0x7FFF_FFFF) as usize;
+        let len = u16_at(d, at)? as usize;
+        let name: Vec<u16> = (0..len).filter_map(|k| u16_at(d, at + 2 + 2 * k)).collect();
+        String::from_utf16_lossy(&name).eq_ignore_ascii_case(typ).then(|| u32_at(d, e + 4)).flatten()
+    })?;
+    let list = if sub & 0x8000_0000 != 0 { res.entries((sub & 0x7FFF_FFFF) as usize) } else { return None };
+    let found = res.first_data(list.iter().find(|e| e.0 == Some(id))?.1)?;
+    let start = found.as_ptr() as usize - d.as_ptr() as usize;
+    d.get(start..start + found.len())
+}
+
 /// Verlangt das Manifest der EXE (RT_MANIFEST) Administratorrechte, wo der Benutzer sie hat?
 pub fn wants_admin(pe: &PeFile) -> bool {
-    const RT_MANIFEST: u32 = 24;
-    let dir = pe.dir(2);
-    let Some(base) = (dir.rva != 0).then(|| pe.rva_to_offset(dir.rva)).flatten() else { return false };
-    let res = Res { base, pe };
-    let Some(xml) = res.of_type(RT_MANIFEST).first().and_then(|e| res.first_data(e.1)) else { return false };
-    let xml = String::from_utf8_lossy(xml);
+    let Some(xml) = manifest_of(pe) else { return false };
     let Some(level) = xml.split_once("requestedExecutionLevel").and_then(|(_, r)| r.split_once('>')).map(|r| r.0) else { return false };
     level.contains("requireAdministrator") || level.contains("highestAvailable")
 }
