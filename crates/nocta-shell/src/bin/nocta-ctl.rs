@@ -79,6 +79,8 @@ fn main() {
                 "update_check": nocta_shell::updates::load().check,
                 // Bild-in-Bild beim Minimieren von Videos (Compositor liest ~/.config/nocta/pip)
                 "pip": pip_path().is_none_or(|p| std::fs::read_to_string(p).map_or(true, |s| s.trim() != "off")),
+                // Wahl je App (D-106): Apps, die schon einmal ein Bild-in-Bild bekommen hätten
+                "pip_apps": pip_apps(),
                 // Skalierung des ersten Ausgangs (alle Ausgänge teilen sie); null ohne Compositor
                 "scale": nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000)
                     .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
@@ -490,6 +492,7 @@ fn main() {
         ["set", "pip", on @ ("on" | "off")] => pip_path().is_some_and(|p| {
             p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&p, format!("{on}\n")).is_ok()
         }),
+        ["set", "pip_app", id, on @ ("on" | "off")] => set_pip_app(id, on),
         ["set", "update_check", on @ ("on" | "off")] => {
             let mut c = nocta_shell::updates::load();
             c.check = *on == "on";
@@ -725,6 +728,47 @@ fn wifi(args: &[&str]) -> bool {
 }
 
 /// Schalter für Bild-in-Bild (gelesen vom Compositor, pip.rs)
+fn pip_apps_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip-apps"))
+}
+
+/// Einträge aus ~/.config/nocta/pip-apps (`app_id on|off`, der Compositor trägt neue Apps mit
+/// ihrer Vorgabe ein) mit Anzeigenamen aus den Starterdateien.
+fn pip_apps() -> serde_json::Value {
+    let text = pip_apps_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let apps = nocta_shell::desktop::load_all();
+    let list: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let (id, v) = (it.next()?, it.next()?);
+            let name = apps.iter().find(|a| a.matches(id)).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
+            Some(json!({"id": id, "name": name, "on": v != "off"}))
+        })
+        .collect();
+    json!(list)
+}
+
+fn set_pip_app(id: &str, on: &str) -> bool {
+    let Some(p) = pip_apps_path() else { return false };
+    let text = std::fs::read_to_string(&p).unwrap_or_default();
+    let mut found = false;
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| match l.split_whitespace().next() {
+            Some(a) if a.eq_ignore_ascii_case(id) => {
+                found = true;
+                format!("{a} {on}")
+            }
+            _ => l.to_string(),
+        })
+        .collect();
+    if !found {
+        out.push(format!("{id} {on}"));
+    }
+    p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&p, out.join("\n") + "\n").is_ok()
+}
+
 fn pip_path() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip"))
 }

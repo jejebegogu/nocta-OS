@@ -274,6 +274,7 @@ fn open_resizable(
     let xdg = st.wm_base.clone().unwrap().get_xdg_surface(&surface, &qh, ());
     let toplevel = xdg.get_toplevel(&qh, ());
     toplevel.set_title(title.into());
+    toplevel.set_app_id("nocta.video".into());
     surface.commit();
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
     let win = TestWindow { surface, shm: st.shm.clone().unwrap(), qh, runtime: runtime.to_path_buf(), argb, toplevel };
@@ -1585,6 +1586,26 @@ fn fullscreen_on_second_output_leaves_first_visible() {
     assert_ne!(pixel(shot.to_str().unwrap(), 200, 700)[..3], [0, 0, 0], "Hintergrund bleibt sichtbar");
 }
 
+/// Zwei Bildschirme: Mausbewegung über freier Fläche darf kein Glas neu rechnen. Vorher teilten
+/// sich beide einen Zwischenspeicher und verdrängten ihn gegenseitig, bei jedem Bild.
+#[test]
+fn second_output_keeps_window_glass_cached() {
+    let c = start_with_size("glass2", "1280x800,640x480");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 20, "y": 700}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Links", 0x00000000);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1300, "y": 460}));
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Rechts", 0x00000000);
+    settled_frames(&c);
+    let (captures, frames) = (stat(&c, "glass_captures"), stat(&c, "frames"));
+    assert!(captures > 0);
+    for i in 0..10 {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 20 + i * 5, "y": 780}));
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert!(stat(&c, "frames") > frames + 5, "Bewegung zeichnet Bilder");
+    assert_eq!(stat(&c, "glass_captures"), captures, "Glas bleibt im Zwischenspeicher");
+}
+
 #[test]
 fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
     let bin = std::env::temp_dir().join(format!("nocta-test-filesbin-{}", std::process::id()));
@@ -1673,6 +1694,19 @@ fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
     assert_eq!(window_by_title(&c, "Video")["minimized"], false);
     assert_eq!(focused_title(&c), "Video");
+    // Die App steht danach mit ihrer Vorgabe in der Liste je App (Einstellungen)
+    let apps = std::fs::read_to_string(home.join(".config/nocta/pip-apps")).unwrap();
+    assert_eq!(apps, "nocta.video on\n");
+    // Für diese App abgeschaltet: kein Bild-in-Bild
+    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video off\n").unwrap();
+    for _ in 0..30 {
+        win.draw(&conn, &mut q, &mut st, W, H);
+    }
+    super_m(&c);
+    assert_eq!(window_by_title(&c, "Video")["minimized"], true);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], true);
+    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video on\n").unwrap();
     // Abgeschaltet in den Einstellungen: kein Bild-in-Bild mehr
     std::fs::create_dir_all(home.join(".config/nocta")).unwrap();
     std::fs::write(home.join(".config/nocta/pip"), "off\n").unwrap();

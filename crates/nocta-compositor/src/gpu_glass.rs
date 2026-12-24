@@ -203,6 +203,32 @@ pub struct Output<T> {
 
 type CornerTex<T> = Option<((T, smithay::backend::renderer::element::Id), (T, smithay::backend::renderer::element::Id))>;
 
+/// Zwischenspeicher getrennt nach Bildschirm (Hash des Namens): Ein Fenster über zwei
+/// Bildschirmen hat auf jedem ein anderes Glas.
+pub struct PerOutput<C>(std::cell::RefCell<Vec<(u64, std::rc::Rc<std::cell::RefCell<C>>)>>);
+
+impl<C> Default for PerOutput<C> {
+    fn default() -> Self {
+        Self(std::cell::RefCell::new(Vec::new()))
+    }
+}
+
+impl<C: Default> PerOutput<C> {
+    pub fn of(&self, output: u64) -> std::rc::Rc<std::cell::RefCell<C>> {
+        let mut v = self.0.borrow_mut();
+        if let Some((_, c)) = v.iter().find(|(o, _)| *o == output) {
+            return c.clone();
+        }
+        let c = std::rc::Rc::new(std::cell::RefCell::new(C::default()));
+        v.push((output, c.clone()));
+        c
+    }
+
+    pub fn forget(&self, output: u64) {
+        self.0.borrow_mut().retain(|(o, _)| *o != output);
+    }
+}
+
 /// Zwischenspeicher je Fenster bzw. Shell-Fläche (in deren user_data)
 pub struct Cache<T> {
     scene: Option<(u64, T)>,

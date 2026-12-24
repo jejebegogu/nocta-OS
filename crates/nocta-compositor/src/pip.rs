@@ -124,6 +124,73 @@ fn enabled() -> bool {
     !std::fs::read_to_string(p).is_ok_and(|s| s.trim() == "off")
 }
 
+/// Musik-Player: zeichnen beim Abspielen eigene Animationen (Spotify mit über 15 Bildern je
+/// Sekunde), zeigen aber kein Video. Ohne eigene Wahl bekommen sie kein Bild-in-Bild (D-106).
+const MUSIC_APPS: &[&str] = &[
+    "spotify",
+    "com.spotify.client",
+    "rhythmbox",
+    "org.gnome.rhythmbox3",
+    "lollypop",
+    "org.gnome.lollypop",
+    "amberol",
+    "io.bassi.amberol",
+    "elisa",
+    "org.kde.elisa",
+    "strawberry",
+    "org.strawberrymusicplayer.strawberry",
+    "clementine",
+    "audacious",
+    "deadbeef",
+    "quodlibet",
+    "io.github.quodlibet.quodlibet",
+    "gnome-music",
+    "org.gnome.music",
+    "g4music",
+    "com.github.neithern.g4music",
+    "tidal-hifi",
+    "deezer",
+    "deezer-desktop",
+    "youtube-music",
+    "com.github.th_ch.youtube_music",
+    "cider",
+    "sh.cider.cider",
+    "feishin",
+    "nuclear",
+    "tauon",
+    "plexamp",
+];
+
+/// Datei mit der Wahl je App: Zeilen `app_id on|off` (Einstellungen → Eingabe & Geräte → Videos)
+fn apps_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip-apps"))
+}
+
+/// Vorgabe ohne eigene Wahl: kein Bild-in-Bild für Musik-Player (Liste oder Desktop-Kategorie
+/// Audio/Music ohne Video) und Spiele (Kategorie Game; minimiert man ein Spiel, will man es weg).
+pub fn default_allowed(app_id: &str, categories: &str) -> bool {
+    let id = app_id.to_ascii_lowercase();
+    let cats: Vec<&str> = categories.split(';').map(str::trim).collect();
+    let has = |c: &str| cats.iter().any(|x| x.eq_ignore_ascii_case(c));
+    let music = MUSIC_APPS.contains(&id.as_str()) || ((has("Audio") || has("Music")) && !has("Video"));
+    !music && !has("Game")
+}
+
+/// Darf diese App Bild-in-Bild bekommen? Eigene Wahl aus `text` geht vor, sonst
+/// `default_allowed`. Zweiter Wert: ob die App schon in der Datei steht.
+pub fn app_allowed(text: &str, app_id: &str, categories: &str) -> (bool, bool) {
+    let id = app_id.to_ascii_lowercase();
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        if let (Some(a), Some(v)) = (it.next(), it.next()) {
+            if a.eq_ignore_ascii_case(&id) {
+                return (v != "off", true);
+            }
+        }
+    }
+    (default_allowed(&id, categories), false)
+}
+
 impl Nocta {
     /// Beim Minimieren: läuft im Fenster ein Video, als Bild-in-Bild weiterzeigen.
     pub fn pip_on_minimize(&mut self, window: &Window) {
@@ -131,6 +198,25 @@ impl Nocta {
         let size = window.geometry().size;
         if rate < VIDEO_FPS || size.w < 200 || size.h < 120 || !enabled() {
             return;
+        }
+        // Wahl je App; neue Apps landen mit ihrer Vorgabe in der Datei, damit man sie in den
+        // Einstellungen umschalten kann
+        let app_id = Nocta::app_id_of(window);
+        if !app_id.is_empty() {
+            if let Some(path) = apps_file() {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let (allowed, listed) = app_allowed(&text, &app_id, &crate::app_icon::categories_for_app_id(&app_id));
+                if !listed {
+                    use std::io::Write;
+                    let _ = path.parent().map(std::fs::create_dir_all);
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                        let _ = writeln!(f, "{} {}", app_id, if allowed { "on" } else { "off" });
+                    }
+                }
+                if !allowed {
+                    return;
+                }
+            }
         }
         let Some(output) = self.primary_output() else { return };
         let Some(area) = self.usable_area(&output) else { return };
@@ -318,6 +404,17 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_apps_off_unless_chosen() {
+        assert_eq!(app_allowed("", "Spotify", ""), (false, false));
+        assert_eq!(app_allowed("", "firefox", "Network;WebBrowser;"), (true, false));
+        assert_eq!(app_allowed("", "neuplayer", "AudioVideo;Audio;Player;"), (false, false));
+        assert_eq!(app_allowed("", "mpv", "AudioVideo;Audio;Video;Player;TV;"), (true, false));
+        assert_eq!(app_allowed("", "spiel", "Game;"), (false, false));
+        assert_eq!(app_allowed("spotify on\nfirefox off\n", "spotify", ""), (true, true));
+        assert_eq!(app_allowed("spotify on\nfirefox off\n", "Firefox", ""), (false, true));
+    }
 
     #[test]
     fn commit_rate_counts_last_second_only() {

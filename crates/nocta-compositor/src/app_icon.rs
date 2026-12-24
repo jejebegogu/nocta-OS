@@ -35,6 +35,15 @@ pub fn name_for_app_id(app_id: &str) -> Option<String> {
 struct Entry {
     icon: String,
     name: String,
+    categories: String,
+}
+
+/// `Categories` aus dem Desktop-Eintrag der App (z. B. `Audio;Music;Player;`), leer ohne Eintrag.
+pub fn categories_for_app_id(app_id: &str) -> String {
+    if app_id.is_empty() {
+        return String::new();
+    }
+    find_entry(&data_dirs(), app_id).map(|e| e.categories).unwrap_or_default()
 }
 
 fn lang() -> String {
@@ -104,6 +113,7 @@ fn find_entry(dirs: &[PathBuf], app_id: &str) -> Option<Entry> {
 fn match_entry(id: &str, text: &str, app_id: &str, lang: &str) -> Option<(usize, Entry)> {
     let (mut icon, mut wm, mut bin) = (String::new(), String::new(), String::new());
     let (mut name, mut name_loc) = (String::new(), None);
+    let mut categories = String::new();
     let loc_key = format!("Name[{lang}]");
     let mut in_main = false;
     for line in text.lines() {
@@ -121,13 +131,14 @@ fn match_entry(id: &str, text: &str, app_id: &str, lang: &str) -> Option<(usize,
                 "Name" => name = v.trim().to_string(),
                 k if !lang.is_empty() && k == loc_key => name_loc = Some(v.trim().to_string()),
                 "StartupWMClass" => wm = v.trim().to_string(),
+                "Categories" => categories = v.trim().to_string(),
                 "Exec" => bin = v.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string(),
                 _ => {}
             }
         }
     }
     let rank = [id, wm.as_str(), icon.as_str(), bin.as_str()].iter().position(|c| !c.is_empty() && c.eq_ignore_ascii_case(app_id))?;
-    Some((rank, Entry { icon, name: name_loc.unwrap_or(name) }))
+    Some((rank, Entry { icon, name: name_loc.unwrap_or(name), categories }))
 }
 
 fn lookup(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
