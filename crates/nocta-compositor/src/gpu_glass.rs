@@ -505,7 +505,7 @@ mod tests {
             .flat_map(|i| {
                 let (x, y) = (i % w, i / w);
                 if x < 32 {
-                    [0u8, 255, 0, 255]
+                    [0u8, 160, 0, 255] // dunkel genug, dass `glass::calm` nichts dämpft
                 } else if y < 64 {
                     [0u8, 0, 255, 255]
                 } else {
@@ -525,7 +525,7 @@ mod tests {
         let left = at(2, 60);
         assert!(top[2] > 200 && top[0] < 40, "oben rot erwartet: {top:?}");
         assert!(bottom[0] > 200 && bottom[2] < 40, "unten blau erwartet: {bottom:?}");
-        assert!(left[1] > 200, "links grün erwartet: {left:?}");
+        assert!(left[1] > 130 && left[0].max(left[2]) < 40, "links grün erwartet: {left:?}");
     }
 
     /// Ergebnis ähnelt dem CPU-Weg (glass::frost + glass::refract) auf einer weichen Szene
