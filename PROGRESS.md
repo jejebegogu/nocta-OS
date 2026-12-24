@@ -19,15 +19,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Startmenü auf der Super-Taste (D-130)
-- Super antippen öffnet ein Startmenü: angeheftete Apps, alle Apps, Suche beim Lostippen, Einstellungen, Sperren und
-  Ein/Aus mit Neustart. Rechtsklick heftet an, löst und legt ins Dock; angeheftete Apps lassen sich ziehen.
-- Ort unter Einstellungen → Dock → „Startmenü öffnen“ oder `nocta-ctl start position dock|left|right|center`. Liegt das
-  Dock an der Seite, geht es daneben auf.
-- Tasten direkt nach Super gehen nicht mehr verloren, auch wenn das Menü noch startet. Kürzel mit Super, Ziehen mit
-  Super und Strg+Super öffnen nichts.
-- Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
-  headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
+### 2026-12-24 · Fensterschatten und Glas bei Skalierung über 100 %
+- Bei jeder Skalierung außer 100 % zeigten auf der GPU erzeugte Texturen (Fensterschatten, Glas der Titelleiste) nur ihre obere linke Ecke, vergrößert: Schatten mit sichtbarer Kante und am falschen Platz, Glas grob. Ursache: `texture_element` gab keine Quelle an, smithay nimmt dann die logische Zielgröße. Jetzt ist die ganze Textur die Quelle.
+- Nachweis: Test `texture_element_uses_whole_texture_when_scaled`, dazu `composed_shadow_matches_cpu` (gestreckter Schatten GPU = CPU, einfach und doppelt); Headless-Bilder bei 150 % vorher und nachher verglichen. Auf dem echten PC noch ungesehen.
 
 ### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
 - Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
@@ -43,6 +37,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
 - Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
   headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
+### 2026-12-24 · Startmenü auf der Super-Taste (D-130)
+- Super antippen öffnet ein Startmenü: angeheftete Apps, alle Apps, Suche beim Lostippen, Einstellungen, Sperren und
+  Ein/Aus mit Neustart. Rechtsklick heftet an, löst und legt ins Dock; angeheftete Apps lassen sich ziehen.
+- Ort unter Einstellungen → Dock → „Startmenü öffnen“ oder `nocta-ctl start position dock|left|right|center`. Liegt das
+  Dock an der Seite, geht es daneben auf.
+- Tasten direkt nach Super gehen nicht mehr verloren, auch wenn das Menü noch startet. Kürzel mit Super, Ziehen mit
+  Super und Strg+Super öffnen nichts.
+- Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
+  headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
+
 ### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
 - Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
   Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
