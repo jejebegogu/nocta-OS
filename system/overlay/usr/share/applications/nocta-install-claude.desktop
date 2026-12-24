@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Claude installieren
+Name[en]=Install Claude
+Comment=Claude, die KI von Anthropic (offizielle Linux-App, Beta)
+Exec=foot --title "Claude installieren" /usr/bin/nocta-app-install claude
+Icon=system-software-install
+Terminal=false
+Categories=Network;
+Keywords=claude;ki;ai;anthropic;chat;

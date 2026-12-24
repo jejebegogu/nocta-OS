@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       steam:
-        description: "Steam in der Test-VM installieren und starten (Download von Valve, Lizenz nur in der Wegwerf-VM)"
+        description: "Steam, Claude, ChatGPT und ArtCraft in der Test-VM installieren und starten (Downloads der Hersteller, Lizenz nur in der Wegwerf-VM)"
         type: boolean
         default: false
 concurrency:

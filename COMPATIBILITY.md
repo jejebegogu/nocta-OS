@@ -731,7 +731,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     __RTDynamicCast, __RTtypeid, __RTCastToVoid, __uncaught_exceptions, __uncaught_exception,
     __processing_throw, _set_purecall_handler, _get_purecall_handler, _set_se_translator,
     __CxxFrameHandler4 (FH4 für 64 Bit; verschachtelte catch-Blöcke auch mit FH3).
-  - **Überlappte E/A, Completion Ports, benannte Pipes (kernel32, D-054):** RtlNtStatusToDosError,
+  - **Überlappte E/A, Completion Ports, benannte Pipes (kernel32, D-060):** RtlNtStatusToDosError,
     GetOverlappedResult, GetOverlappedResultEx, CancelIoEx, ReadFileEx, WriteFileEx,
     CreateIoCompletionPort, PostQueuedCompletionStatus, GetQueuedCompletionStatus,
     GetQueuedCompletionStatusEx, SetFileCompletionNotificationModes, CreateNamedPipeW,
@@ -804,7 +804,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **ole32, oleaut32, shell32, winmm:** CoInitializeSecurity, SetErrorInfo, GetErrorInfo,
     ShellExecuteA, timeGetTime, timeBeginPeriod, timeEndPeriod.
 
-- **Eingabeaufforderung (2026-12-24, D-055, Tests `batch_language`, `cmd_from_programs` 64/32 Bit):**
+- **Eingabeaufforderung (2026-12-24, D-061, Tests `batch_language`, `cmd_from_programs` 64/32 Bit):**
   `cmd.exe` mit /c /k /s /q /v und Stapeldateien (.bat, .cmd): Variablen mit Teilstrings und
   Ersetzen, `%~dp0`-Zusätze, verzögerte Ersetzung, setlocal, if/else, for (auch /d /f /l /r),
   call, goto, shift, exit /b, set /a und /p, Pipes, Umleitungen, &&, ||, Klammern. Befehle: cd,

@@ -1,0 +1,96 @@
+#!/bin/sh
+# Beliebte Apps mit offizieller Linux-Version installieren (D-054): Claude, ChatGPT, ArtCraft
+# Launcher. Jede App kommt aus der Quelle des Herstellers, so wie dessen Anleitung es beschreibt;
+# Updates laufen danach über APT (Claude, ChatGPT: signierte Herstellerquelle) bzw. den Launcher
+# selbst. Läuft in einem Terminalfenster, damit der Benutzer sein Passwort für sudo eingibt.
+# NOCTA_APP_INSTALL_YES=1 (nur Boot-Test in der Wegwerf-VM, als root): ohne Rückfragen.
+set -u
+app="${1:-}"
+yes="${NOCTA_APP_INSTALL_YES:-0}"
+SUDO=sudo; [ "$(id -u)" = 0 ] && SUDO=
+APT_Y=; [ "$yes" = 1 ] && APT_Y=-y
+arch=$(dpkg --print-architecture)
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+case "$app" in
+    claude) name="Claude"; cmd=claude-desktop ;;
+    chatgpt) name="ChatGPT"; cmd=chatgpt ;;
+    artcraft) name="ArtCraft Launcher"; cmd=artcraft-launcher ;;
+    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft" >&2; exit 2 ;;
+esac
+
+finish() {
+    echo
+    if [ "$1" = 0 ] && command -v "$cmd" >/dev/null 2>&1; then
+        # Eintrag „… installieren“ für diesen Benutzer ausblenden (wie nocta-steam-install)
+        dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+        mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=%s installieren\nHidden=true\n' \
+            "$name" > "$dir/nocta-install-$app.desktop"
+        echo "Fertig: $name ist installiert und steht jetzt im Starter."
+        [ "$yes" = 1 ] && exit 0
+        printf "Jetzt starten? [J/n] "
+        read -r a
+        case "$a" in n|N|nein) exit 0 ;; esac
+        nohup "$cmd" >/dev/null 2>&1 &
+        exit 0
+    fi
+    echo "$name wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter."
+    [ "$yes" = 1 ] || read -r _
+    exit 1
+}
+
+if command -v "$cmd" >/dev/null 2>&1; then
+    echo "$name ist schon installiert und startet jetzt."
+    exec "$cmd"
+fi
+echo "$name wird aus der offiziellen Quelle des Herstellers installiert."
+[ -n "$SUDO" ] && echo "Gleich fragt sudo nach deinem Passwort."
+echo
+
+case "$app" in
+claude)
+    # https://code.claude.com/docs/en/desktop-linux – Schlüssel laden und Fingerabdruck prüfen,
+    # bevor die Quelle eingetragen wird (signed-by, keine ungeprüfte Quelle).
+    fpr=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+    curl -fsSLo "$tmp/key.asc" https://downloads.claude.ai/claude-desktop/key.asc || finish 1
+    # Genau ein Hauptschlüssel, und dessen Fingerabdruck (erste fpr-Zeile) muss stimmen.
+    cols=$(gpg --show-keys --with-colons "$tmp/key.asc" 2>/dev/null)
+    got=$(echo "$cols" | awk -F: '$1=="fpr"{print $10; exit}')
+    if [ "$(echo "$cols" | grep -c '^pub:')" != 1 ] || [ "$got" != "$fpr" ]; then
+        echo "Der heruntergeladene Schlüssel gehört nicht Anthropic (erwartet $fpr, bekommen: ${got:-nichts})."
+        finish 1
+    fi
+    $SUDO install -m 644 "$tmp/key.asc" /usr/share/keyrings/claude-desktop-archive-keyring.asc || finish 1
+    echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+        | $SUDO tee /etc/apt/sources.list.d/claude-desktop.list >/dev/null || finish 1
+    $SUDO apt-get update || finish 1
+    # gnome-keyring: ohne Schlüsselbund merkt sich Claude die Anmeldung nicht (Herstellerdoku).
+    $SUDO apt-get install $APT_Y claude-desktop gnome-keyring || finish 1
+    finish 0
+    ;;
+chatgpt)
+    # https://learn.chatgpt.com/docs/linux/linux-app – das Paket richtet selbst OpenAIs
+    # signierte Paketquelle für Updates ein.
+    curl -fL --progress-bar -o "$tmp/chatgpt_$arch.deb" \
+        "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$arch.deb" || finish 1
+    $SUDO apt-get install $APT_Y "$tmp/chatgpt_$arch.deb" || finish 1
+    finish 0
+    ;;
+artcraft)
+    # https://github.com/storytold/craft-launcher – neueste Veröffentlichung, .deb passend zur
+    # Architektur (artcraft-launcher-<ver>-linux-x86_64.deb bzw. -aarch64.deb).
+    case "$arch" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) a=$arch ;; esac
+    url=$(curl -fsSL https://api.github.com/repos/storytold/craft-launcher/releases/latest \
+        | grep -o '"browser_download_url": *"[^"]*-linux-'"$a"'\.deb"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')
+    [ -n "$url" ] || { echo "Keine .deb für $a in der neuesten Veröffentlichung gefunden."; finish 1; }
+    case "$url" in https://github.com/storytold/craft-launcher/releases/download/*) ;; *)
+        echo "Unerwartete Download-Adresse: $url"; finish 1 ;; esac
+    curl -fL --progress-bar -o "$tmp/artcraft-launcher.deb" "$url" || finish 1
+    $SUDO apt-get install $APT_Y "$tmp/artcraft-launcher.deb" || finish 1
+    # Der Programmname im Paket ist nicht dokumentiert: aus dem Paket lesen.
+    cmd=$(dpkg -L "$(dpkg-deb -f "$tmp/artcraft-launcher.deb" Package)" 2>/dev/null | grep -m1 '^/usr/bin/') || true
+    cmd=${cmd:-artcraft-launcher}
+    finish 0
+    ;;
+esac

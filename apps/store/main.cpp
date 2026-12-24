@@ -1,5 +1,6 @@
 // nocta-store: Software (Qt 6 / QML, D-006) über PackageKit. Transparenter Grund, Glas vom Compositor.
 #include "pk.h"
+#include "popular.h"
 #include "winget.h"
 #include <QDir>
 #include <QGuiApplication>
@@ -15,6 +16,8 @@ int main(int argc, char *argv[]) {
     engine.addImportPath(NOCTA_QML_DIR);
     Pk pk;
     engine.rootContext()->setContextProperty("pk", &pk);
+    Popular popular;
+    engine.rootContext()->setContextProperty("popular", &popular);
     WinGet winget;
     engine.rootContext()->setContextProperty("winget", &winget);
     WinGet flathub(nullptr, "nocta-flatpak", "NOCTA_FLATPAK");

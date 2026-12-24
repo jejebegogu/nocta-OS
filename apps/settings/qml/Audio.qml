@@ -79,6 +79,7 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 title: modelData.label
+                icon: modelData.icon || ""
                 subtitle: !modelData.volume ? "" : (modelData.volume.muted ? "Stumm" : page.pct(modelData.volume.level))
                 divider: index < page.audio.streams.length - 1
                 RowLayout {
@@ -94,6 +95,9 @@ ColumnLayout {
                     NVolumeSlider {
                         id: appVol
                         value: modelData.volume ? modelData.volume.level : 1
+                        // stumm: Regler gedämpft wie im Kontrollzentrum, bleibt aber bedienbar
+                        opacity: modelData.volume && modelData.volume.muted ? 0.45 : 1
+                        Behavior on opacity { NumberAnimation { duration: Theme.durationFast } }
                         onPressedChanged: page.dragging = pressed
                         onMoved: appSet.restart()
                         Timer { id: appSet; interval: 60; onTriggered: page.setVolume(modelData.id, appVol.value) }

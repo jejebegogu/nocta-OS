@@ -34,14 +34,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
 
 ### 2026-12-24 · Windows-Programme
-- Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-054). Neu sind die restliche
+- Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-060). Neu sind die restliche
   C-Laufzeit, C++-Ausnahmen nach FH4, überlappte E/A mit Completion Ports, benannte Pipes,
   Job-Objekte, Fasern (64 Bit), Konsolentasten, Ordnerüberwachung und lesbare Zertifikatsspeicher.
   Nachweis: Testsuite von nocta-pe in 64 und 32 Bit, neue Testprogramme `tests/pe/overlapped.c`,
   `runtime.c` und `msvc_eh.cpp`. Von Hand in einer Wegwerf-Umgebung liefen Node 22, Python 3.15,
   CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Offen:
   Windows-eigenes TLS (KI-PE-048).
-- Eigene Eingabeaufforderung mit Stapeldateien (D-055). Nachweis: Tests `batch_language` und
+- Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
   `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
   `cmake --build` mit Ninja.
 
@@ -413,3 +413,4 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Lautstärke-Einblendung und Mixer nachpoliert (Design-Durchgang)
 - Einblendung (chrome::osd): Symbol links in runder Mulde (Lautsprecher mit 0–3 Wellen je Pegel, Kreuz bei stumm, Sonne für Helligkeit, Mikrofon), Prozentzahl bündig mit dem Balkenende, Balken als eingelassene Rinne mit Lichtkante in der Füllung. Headless-Test misst den Balken an der neuen Stelle mit Toleranz.
 - Kontrollzentrum: App-Regler zeigen das App-Icon (16 px, aus dem PipeWire-Symbolnamen, sonst Ersatz-Icon) vor dem Namen, gedimmt wenn stumm.
+- Einstellungen → Ton: App-Zeilen mit App-Icon (neuer Bildlieferant `appicon` in nocta-settings, NRow mit optionalem `icon` und Monogramm-Kachel als Ersatz), stumme App-Regler gedämpft. Headless mit nachgestellten `nocta-ctl audio`-Daten geprüft.

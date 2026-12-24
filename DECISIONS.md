@@ -653,7 +653,20 @@ zeichenbare Schrift fallen aus der Liste. Nach der Wahl sagt eine Mitteilung „
 einfügen“: Nocta tippt (noch) nicht selbst in fremde Fenster.
 **Folgen:** KI-SHELL-005.
 
-## D-054 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
+## D-054 · 2026-12-24 · angenommen · Beliebte Apps aus den Quellen der Hersteller
+**Kontext:** Gewünscht sind Claude, ChatGPT, Steam und der ArtCraft Launcher. Die Windows-Versionen
+sind Ziel der Windows-Schicht; bis dahin gibt es offizielle Linux-Versionen.
+**Entscheidung:** Software → Entdecken zeigt oben „Beliebt“ (popular.h) mit Steam, Claude, ChatGPT
+und ArtCraft; ein Klick installiert in einem Terminalfenster (sudo-Passwort) oder öffnet die App,
+wenn sie schon da ist. Dazu Starter-Einträge „… installieren“. `nocta-app-install` folgt genau den
+Anleitungen der Hersteller: Claude aus Anthropics APT-Quelle (Schlüssel geladen, Fingerabdruck
+31DDDE24…1A7ECACE geprüft, `signed-by`), dazu gnome-keyring, damit die Anmeldung bleibt;
+ChatGPT als .deb von OpenAI (richtet selbst die signierte Quelle ein); ArtCraft als .deb der
+neuesten GitHub-Veröffentlichung von storytold/craft-launcher (nur Adressen unter dessen
+releases/download). Nichts davon liegt im Abbild, nichts wird ohne Klick geladen.
+**Folgen:** KI-APPS-002. Prüfung im Boot-Test nur mit `steam=true` (Netz, Downloads).
+
+## D-060 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
 **Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
 Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige
 Buchführung je Speicherseite sprengte.
@@ -666,7 +679,7 @@ späteres Ereignis warten, blockieren sich selbst); io_uring (verworfen vorerst:
 gehärteten Systemen oft gesperrt).
 **Folgen:** Handles lassen sich weiterhin nicht zwischen beliebigen Prozessen teilen (KI-PE-007).
 
-## D-055 · 2026-12-24 · angenommen · Eigene Eingabeaufforderung in nocta-run
+## D-061 · 2026-12-24 · angenommen · Eigene Eingabeaufforderung in nocta-run
 **Kontext:** npm, Ninja, CMake, viele Installer und `system()` rufen `cmd.exe` oder starten
 Stapeldateien. Das Original darf Nocta nicht mitliefern.
 **Entscheidung:** nocta-run enthält ein eigenes cmd (`src/cmd/`) samt kleinen Hilfsprogrammen wie
