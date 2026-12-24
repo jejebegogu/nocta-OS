@@ -708,6 +708,18 @@ fn shot_selection_gets_frozen_windows_and_the_pointer_without_motion() {
     sel.commit();
     until(&conn, &mut q, &mut st, |s| s.pointer_on.as_ref() == Some(&sel));
 
+    // Im Standbild bewegt sich sonst nichts: Jede Zeigerbewegung muss selbst ein Bild auslösen,
+    // sonst ruckelt der Zeiger beim Auswählen (am echten PC waren es 0,5 Bilder je Sekunde)
+    std::thread::sleep(Duration::from_millis(200));
+    let frames = || ipc(&c, serde_json::json!({"cmd": "stats"}))["frames"].as_u64().unwrap();
+    let before = frames();
+    for i in 0..10 {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 100 + i * 20, "y": 500}));
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert!(frames() >= before + 8, "nur {} Bilder bei 10 Bewegungen", frames() - before);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": n("x") + 50.0, "y": n("y") + 50.0}));
+
     late_top.destroy();
     late_xdg.destroy();
     late.destroy();

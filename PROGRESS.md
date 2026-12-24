@@ -28,6 +28,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   `late_result_of_an_older_choice_is_not_shown`, `bright_backdrops_are_calmed_dark_ones_untouched`;
   Bedienung headless mit 3440×1440 und 1920×1080 durchgeklickt. Auf echter Hardware nicht geprüft.
 
+### 2026-12-24 · Fensterschatten und Glas bei Skalierung über 100 %
+- Bei jeder Skalierung außer 100 % zeigten auf der GPU erzeugte Texturen (Fensterschatten, Glas der Titelleiste) nur ihre obere linke Ecke, vergrößert: Schatten mit sichtbarer Kante und am falschen Platz, Glas grob. Ursache: `texture_element` gab keine Quelle an, smithay nimmt dann die logische Zielgröße. Jetzt ist die ganze Textur die Quelle.
+- Nachweis: Test `texture_element_uses_whole_texture_when_scaled`, dazu `composed_shadow_matches_cpu` (gestreckter Schatten GPU = CPU, einfach und doppelt); Headless-Bilder bei 150 % vorher und nachher verglichen. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
 - Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
   68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
@@ -84,6 +88,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Bildschirmfoto: abgedunkelt, Auswahl hell; Ruckeln nachgemessen
+- Beim Auswählen wird alles dunkler, hell bleibt nur Ausschnitt, Fenster, Bildschirm oder freie Form.
+  Fotos bleiben pixelgleich mit dem Bild vom Tastendruck (Pixman mit zwei Bildschirmen, GLES bei 100 %
+  und 150 %).
+- Gemeldet: beim Auswählen 0,5 Bilder/s am echten PC. Mit dem Stand von PR 20 genau so nachgestellt
+  (3440×1440 + 2560×1440, headless): Zeigerbewegung forderte kein Bild an, und im Standbild bewegt
+  sich sonst nichts. D-100 behebt es: 124 Bilder/s, beim Ziehen mit Abdunkelung 67 (Software-Rendering).
+  Einfrieren beider Bildschirme: 125 ms. Test in `shot_selection_gets_frozen_windows_…` ergänzt.
 
 ### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
 - Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein

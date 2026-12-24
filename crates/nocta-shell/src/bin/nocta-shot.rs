@@ -6,6 +6,9 @@
 //! - `bereich X,Y BxH`, `form X,Y BxH x,y;…`: über mehrere Bildschirme, logische Pixel
 //! - `bildschirm NAME`, `alles`
 //!
+//! Alles außer der Auswahl ist abgedunkelt. Das machen vier gestreckte 1×1-Flächen unter der
+//! eigentlichen Fläche: Beim Ziehen ändern sich nur Lage und Größe, kein Bild wird neu gerechnet.
+//!
 //! Ohne Ausgabe: abgebrochen. Das Foto macht danach grim aus dem Standbild, die Leiste kann also
 //! nie darauf sein. Zuschneiden, damit bei 125 % oder 150 % kein Pixel umgerechnet wird:
 //! `grim -t ppm -o NAME - | nocta-shot --teil DATEI X Y B H [x,y;…]`; die freie Form aus einem
@@ -19,12 +22,15 @@ use nocta_shell::shot::{self, Bar, Button, Mode, Point};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::protocol::{
+    wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_subsurface::WlSubsurface, wl_surface,
+};
+use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
+use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
+    compositor::{CompositorHandler, CompositorState, Region},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
-    delegate_shm,
+    delegate_shm, delegate_subcompositor,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -41,7 +47,9 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
         Shm, ShmHandler,
     },
+    subcompositor::SubcompositorState,
 };
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// Rahmenstärke der Auswahl
@@ -60,12 +68,22 @@ enum Item {
     Image(Area, Vec<u8>),
 }
 
+/// Gestreckte 1×1-Fläche, die einen Teil des Bildschirms abdunkelt
+struct Shade {
+    surface: wl_surface::WlSurface,
+    sub: WlSubsurface,
+    viewport: WpViewport,
+    /// Gezeigte Lage und Deckkraft
+    shown: Option<(Rect, u8)>,
+}
+
 struct Screen {
     name: String,
     rect: Rect,
     /// Gerätepixel je logischem Pixel (für die Größenanzeige)
     scale: f32,
     layer: LayerSurface,
+    shades: Vec<Shade>,
     /// Puffer mit den Bereichen, die darin bemalt sind: Nur sie werden gelöscht und neu gezeichnet
     bufs: Vec<(Buffer, Vec<Area>)>,
     /// Bemalte Bereiche des zuletzt gezeigten Bilds
@@ -83,6 +101,8 @@ struct App {
     compositor: CompositorState,
     shm: Shm,
     pool: SlotPool,
+    /// 1×1-Puffer der Abdunkelung je Deckkraft
+    shade_px: HashMap<u8, Buffer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<ThemedPointer>,
     cursor: Option<CursorIcon>,
@@ -123,6 +143,61 @@ impl App {
 
     fn redraw(&mut self) {
         self.screens.iter_mut().for_each(|s| s.dirty = true);
+    }
+
+    /// Farbe der Abdunkelung; wird mit dem Hereinkommen der Leiste dunkel
+    fn shade(&self) -> Color {
+        fade(tokens().color("overlay"), self.bar.shown())
+    }
+
+    /// Was auf dem Bildschirm hell bleibt (bei der freien Form das Rechteck darum)
+    fn bright(&self, s: &Screen) -> Option<Rect> {
+        if let (Some(a), Some(b)) = (self.drag.first(), self.drag.last()) {
+            return match self.mode {
+                Mode::Free => shot::bounds(&self.drag).map(|b| b.grow(LINE * 2.0)),
+                _ => Some(shot::span(*a, *b)),
+            };
+        }
+        let p = self.at.filter(|p| self.over_bar(*p).is_none())?;
+        match self.mode {
+            Mode::Window => self.window_at(p),
+            Mode::Screen => Some(s.rect).filter(|r| r.has(p.0, p.1)),
+            _ => None,
+        }
+    }
+
+    /// Abdunkelung nachführen; gilt mit dem nächsten Bild der Fläche darüber
+    fn place_shades(&mut self, i: usize) {
+        let c = self.shade();
+        let s = &self.screens[i];
+        let parts = shot::around(s.rect, self.bright(s));
+        let px = match self.shade_px.entry(c.a) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let Ok((b, canvas)) = self.pool.create_buffer(1, 1, 4, wl_shm::Format::Argb8888) else { return };
+                canvas[..4].copy_from_slice(&premul(c));
+                e.insert(b)
+            }
+        };
+        let s = &mut self.screens[i];
+        for (d, part) in s.shades.iter_mut().zip(parts) {
+            let want = part.map(|r| (r, c.a));
+            if d.shown == want {
+                continue;
+            }
+            if let Some((r, a)) = want {
+                d.sub.set_position((r.x - s.rect.x) as i32, (r.y - s.rect.y) as i32);
+                d.viewport.set_destination(r.w as i32, r.h as i32);
+                if d.shown.is_none_or(|(_, old)| old != a) {
+                    d.surface.attach(Some(px.wl_buffer()), 0, 0);
+                    d.surface.damage_buffer(0, 0, 1, 1);
+                }
+            } else {
+                d.surface.attach(None, 0, 0);
+            }
+            d.surface.commit();
+            d.shown = want;
+        }
     }
 
     /// Alles, was über dem Standbild liegt, in globalen logischen Koordinaten
@@ -170,6 +245,7 @@ impl App {
                 if let Some(b) = shot::bounds(&self.drag).and_then(|b| shot::intersect(b.grow(LINE * 2.0), s.rect)) {
                     let mut c = Canvas::new(b.w, b.h, k);
                     let pts: Vec<Point> = self.drag.iter().map(|p| (p.0 - b.x, p.1 - b.y)).collect();
+                    shot::shade_outside(&mut c.pm, k, &pts, self.shade());
                     c.line(&[pts[pts.len() - 1], pts[0]], 1.0, fade(accent, 0.6));
                     c.line(&pts, LINE, accent);
                     v.push(image(b, c));
@@ -177,12 +253,10 @@ impl App {
             }
             (Mode::Window, Some(p)) if self.over_bar(p).is_none() => {
                 if let Some(r) = self.window_at(p) {
-                    v.push(Item::Fill(area(r), premul(t.color("accent-subtle"))));
                     frame(&mut v, r);
                 }
             }
             (Mode::Screen, Some(p)) if self.over_bar(p).is_none() && s.rect.has(p.0, p.1) => {
-                v.push(Item::Fill(area(s.rect), premul(t.color("accent-subtle"))));
                 frame(&mut v, s.rect.grow(-2.0 * LINE));
             }
             _ => {}
@@ -202,7 +276,7 @@ impl App {
         }
         let (w, h) = (s.rect.w as i32 * s.k, s.rect.h as i32 * s.k);
         let items = self.items(s);
-        let moving = self.bar.moving() && i == self.bar_on && self.drag.is_empty();
+        let moving = self.bar.entering() || self.bar.moving() && i == self.bar_on && self.drag.is_empty();
         let s = &mut self.screens[i];
         let free = s.bufs.iter().position(|(b, _)| b.canvas(&mut self.pool).is_some());
         let n = match free {
@@ -243,6 +317,9 @@ impl App {
             }
             painted.push((x, y, aw, ah));
         }
+        self.place_shades(i);
+        let s = &mut self.screens[i];
+        let (buffer, painted) = &s.bufs[n];
         let surface = s.layer.wl_surface();
         for &(x, y, aw, ah) in s.shown.iter().chain(painted.iter()) {
             surface.damage_buffer(x, y, aw, ah);
@@ -424,12 +501,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let qh: QueueHandle<App> = queue.handle();
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
+    let viewporter: WpViewporter = globals.bind(&qh, 1..=1, ()).map_err(|_| "wp_viewporter fehlt")?;
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
         compositor: CompositorState::bind(&globals, &qh).map_err(|_| "wl_compositor fehlt")?,
         pool: SlotPool::new(1920 * 1080 * 4, &shm)?,
+        shade_px: HashMap::new(),
         shm,
         keyboard: None,
         pointer: None,
@@ -445,6 +524,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drag: Vec::new(),
         done: None,
     };
+    let subs = SubcompositorState::bind(app.compositor.wl_compositor().clone(), &globals, &qh).map_err(|_| "wl_subcompositor fehlt")?;
+    let no_input = Region::new(&app.compositor)?;
     // Zwei Runden: erst die Bildschirme, dann ihre Lage (xdg-output)
     queue.roundtrip(&mut app)?;
     queue.roundtrip(&mut app)?;
@@ -460,12 +541,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layer.set_anchor(Anchor::all());
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        let shades = (0..4).map(|_| {
+            let (sub, surface) = subs.create_subsurface(layer.wl_surface().clone(), &qh);
+            sub.place_below(layer.wl_surface());
+            surface.set_input_region(Some(no_input.wl_region()));
+            let viewport = viewporter.get_viewport(&surface, &qh, ());
+            Shade { surface, sub, viewport, shown: None }
+        });
+        let shades = shades.collect();
         layer.commit();
         app.screens.push(Screen {
             name,
             rect: Rect::new(x as f32, y as f32, w as f32, h as f32),
             scale,
             layer,
+            shades,
             bufs: Vec::new(),
             shown: Vec::new(),
             k: (scale.ceil() as i32).clamp(1, 2),
@@ -639,7 +729,15 @@ impl ProvidesRegistryState for App {
     registry_handlers![OutputState, SeatState];
 }
 
+impl Dispatch<WpViewporter, ()> for App {
+    fn event(_: &mut Self, _: &WpViewporter, _: <WpViewporter as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+impl Dispatch<WpViewport, ()> for App {
+    fn event(_: &mut Self, _: &WpViewport, _: <WpViewport as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
 delegate_compositor!(App);
+delegate_subcompositor!(App);
 delegate_output!(App);
 delegate_shm!(App);
 delegate_seat!(App);
