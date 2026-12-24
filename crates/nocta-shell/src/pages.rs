@@ -558,9 +558,9 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let row = Rect::new(r.x, r.y + r.h - 32.0, r.w, 32.0);
     let Some(p) = &t.pomodoro else {
         let (fo, br, lo) = PLANS[t.plan];
-        glyph(ui.c, Glyph::Tomato, r.x + 24.0, r.y + 24.0, 2.4, phase_color(Phase::Focus));
-        ui.c.text(&format!("{fo} Minuten Fokus, {br} Minuten Pause"), 15.0, SemiBold, r.x + 58.0, r.y + 14.0, ink());
-        ui.c.text(&format!("Nach {ROUNDS} Runden {lo} Minuten lange Pause"), BODY, Medium, r.x + 58.0, r.y + 36.0, dim());
+        glyph(ui.c, Glyph::Tomato, r.x + 22.0, r.y + 24.0, 2.4, phase_color(Phase::Focus));
+        ui.c.text(&format!("{fo} Minuten Fokus, {br} Minuten Pause"), 15.0, SemiBold, r.x + 52.0, r.y + 14.0, ink());
+        ui.c.text(&format!("Nach {ROUNDS} Runden {lo} Minuten lange Pause"), BODY, Medium, r.x + 52.0, r.y + 36.0, dim());
         let w = (r.w - 16.0) / 3.0;
         for (i, (a, b, _)) in PLANS.iter().enumerate() {
             let h = Hit::Plan(i as u8);
@@ -661,8 +661,8 @@ fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     let (s, name) = describe(w.code);
     sky(ui.c, s, w.day, r.x + 38.0, r.y + 36.0, 34.0, f.time);
     let temp = degrees(w.temp);
-    ui.c.text(&temp, 44.0, Light, r.x + 92.0, r.y + 34.0, ink());
-    let tx = r.x + 92.0 + ui.c.width(&temp, 44.0, Light).max(70.0) + 18.0;
+    ui.c.text(&temp, 44.0, Light, r.x + 82.0, r.y + 34.0, ink());
+    let tx = r.x + 82.0 + ui.c.width(&temp, 44.0, Light).max(70.0) + 12.0;
     let room = r.x + r.w - tx;
     for (s, size, wt, y, c) in [
         (w.place.clone(), 15.0, SemiBold, 12.0, ink()),

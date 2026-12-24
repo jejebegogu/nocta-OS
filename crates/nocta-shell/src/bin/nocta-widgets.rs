@@ -441,7 +441,7 @@ impl App {
         layer.set_exclusive_zone(-1);
         layer.set_margin(y, 0, 0, x);
         layer.set_size(mw as u32, mh as u32);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
         let anims = rows.iter().map(|_| Anim::still(0.0)).collect();
         self.menu =
@@ -509,6 +509,12 @@ impl App {
     // ---- Tastatur --------------------------------------------------------------------------
 
     fn key(&mut self, ev: KeyEvent) {
+        if self.menu.is_some() {
+            if ev.keysym == Keysym::Escape {
+                self.menu = None;
+            }
+            return;
+        }
         let Some(i) = self.focus.and_then(|id| self.widgets.iter().position(|w| w.item.id == id)) else { return };
         if self.widgets[i].item.kind == Kind::Calc {
             match ev.keysym {
