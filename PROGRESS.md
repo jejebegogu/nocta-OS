@@ -301,6 +301,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
 
+### 2026-12-24 · Rechner mit Mathe-Teil (D-133)
+- Ausklappbar in Insel und Desktop-Widget: ², Hochzahlen, Wurzeln, Fakultät, Winkelfunktionen,
+  Logarithmen, π. 2¹²⁸ mit allen 39 Stellen. Rücktaste der Tastatur löscht jetzt wirklich ein Zeichen.
+- Nachweis: Unit-Tests in `nocta-shell::calc` und `pages`, Bedienung im headless-Compositor.
+
 ### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-090, D-091, D-092)
 - Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
   eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →

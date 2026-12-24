@@ -30,6 +30,10 @@ pub struct Live {
     pub timers: Timers,
     timers_seen: Option<SystemTime>,
     pub calc: Calc,
+    /// Mathe-Teil des Rechners ausgeklappt
+    pub math: bool,
+    /// Hier merkt sich der Rechner Mathe-Teil und Winkelmaß
+    calc_file: Option<std::path::PathBuf>,
     pub copied: Option<Instant>,
     pub slow: Arc<Mutex<Slow>>,
     /// Verlauf der Auslastung (CPU, RAM) in Prozent, neueste zuletzt
@@ -64,6 +68,8 @@ impl Live {
             timers: Timers::load(),
             timers_seen: mtime(),
             calc: Calc::default(),
+            math: false,
+            calc_file: None,
             copied: None,
             slow: Arc::default(),
             load: Vec::new(),
@@ -233,6 +239,19 @@ impl Live {
             }
             Hit::PomoStop => self.timers.pomodoro = None,
             Hit::Key(c) => self.key(c),
+            Hit::Math | Hit::Angle => {
+                if h == Hit::Math {
+                    self.math = !self.math;
+                } else {
+                    self.calc.rad = !self.calc.rad;
+                }
+                if let Some(p) = &self.calc_file {
+                    let s = format!("mathe={}\nbogenmass={}\n", self.math as u8, self.calc.rad as u8);
+                    if let Err(e) = crate::write_atomic(p, &s) {
+                        eprintln!("nocta: Rechner merkt sich die Ansicht nicht: {e}");
+                    }
+                }
+            }
             Hit::Copy => self.copy(),
             Hit::Month(d) => self.month = if d == 0 { 0 } else { self.month + d as i32 },
             Hit::Setup => settings("Widgets"),
@@ -276,7 +295,7 @@ impl Live {
                 let p = self.timers.pomodoro.map(|p| (timers::clock_text(p.count.left(now)), p.phase, p.count.running()));
                 format!("{p:?}{}{}", self.timers.plan, self.fill)
             }
-            Page::Calc => format!("{:?}{}", self.calc, self.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2))),
+            Page::Calc => format!("{:?}{}{}", self.calc, self.math, self.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2))),
             Page::Weather => {
                 let s = self.slow();
                 format!("{}{:?}", s.place, s.weather.map(|w| (w.place, w.temp, w.code, w.day)))
@@ -286,6 +305,14 @@ impl Live {
                 format!("{:?}{}", s.agenda, if open { now / 60_000 } else { 0 })
             }
         }
+    }
+
+    /// Ansicht des Rechners laden und künftig merken; `place` trennt Insel und Schreibtisch
+    pub fn remember_calc(&mut self, place: &str) {
+        self.calc_file = Timers::path().map(|p| p.with_file_name(format!("rechner-{place}")));
+        let s = self.calc_file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        self.math = s.lines().any(|l| l == "mathe=1");
+        self.calc.rad = s.lines().any(|l| l == "bogenmass=1");
     }
 
     pub fn key(&mut self, c: char) {

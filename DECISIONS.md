@@ -1474,3 +1474,14 @@ passt. Fenster bekommen über wp_fractional_scale_v1 den Wert ihres Bildschirms,
 Zoom als Teil von „Übernehmen“ mit 15 s Probe (verworfen: man probiert mehrere Werte durch).
 **Folgen:** Unter 100 % zeichnen Apps und Shell in 100 % und werden verkleinert. Die Shell bleibt bei
 ganzzahligen Puffern.
+
+## D-133 · 2026-12-24 · angenommen · Rechner rechnet ganze Zahlen genau (num-bigint)
+**Kontext:** Der Auftraggeber will Hochzahlen wie 2¹²⁸. Gleitkommazahlen haben nur rund 16 richtige
+Stellen, das Ergebnis hat 39.
+**Entscheidung:** Solange beide Seiten ganz sind, rechnet `nocta-shell::calc` mit
+[num-bigint](https://docs.rs/num-bigint) (MIT/Apache-2.0, reines Rust), auch bei Wurzeln aus
+Quadratzahlen, glatten Divisionen und Fakultäten. Grenze sind 1023 Bit (gut 300 Stellen), damit eine
+Eingabe wie 9^999999999 die Leiste nicht anhält. Passt ein Ergebnis nicht in die Anzeige, steht
+dort „≈“ mit gerundetem Wert; kopiert werden alle Stellen.
+**Alternativen:** eigene Langzahlen (verworfen: unnötiger Eigenbau); überall wissenschaftliche
+Schreibweise (verworfen: Stellen gehen verloren).
