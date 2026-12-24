@@ -21,6 +21,7 @@ pub mod mem;
 pub mod modules;
 pub mod msi;
 pub mod pe;
+pub mod programs;
 pub mod teb;
 pub mod unwind;
 pub mod win;

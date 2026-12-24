@@ -5,6 +5,8 @@
 //! Der Index ist ein flacher Git-Klon ohne Dateiinhalte (`--depth 1 --filter=blob:none`): Die
 //! Dateiliste liefert Paketkennungen und Versionen, Manifeste werden bei Bedarf einzeln geholt.
 
+pub mod installed;
+
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -350,7 +352,7 @@ pub struct Installer {
     pub success_codes: Vec<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Manifest {
     pub id: String,
     pub version: String,
@@ -429,7 +431,7 @@ impl Manifest {
 /// Installer-Arten, die nocta-pe still ausführen kann
 pub fn supported_kind(i: &Installer) -> bool {
     match i.kind.as_str() {
-        "inno" | "nullsoft" => true,
+        "inno" | "nullsoft" | "msi" | "wix" => true,
         // „exe“ nur mit bekanntem Schalter für die stille Installation
         "exe" => i.silent.is_some(),
         _ => false,
@@ -456,7 +458,7 @@ pub fn choose(m: &Manifest) -> Result<&Installer> {
         .ok_or_else(|| {
             let kinds: Vec<String> = m.installers.iter().map(|i| format!("{} {}", i.arch, i.kind)).collect();
             format!(
-                "{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: inno, nullsoft, exe mit Silent-Schalter)",
+                "{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: msi, wix, inno, nullsoft, exe mit Silent-Schalter)",
                 m.id,
                 m.version,
                 kinds.join(", ")
@@ -469,6 +471,7 @@ pub fn silent_args(i: &Installer) -> Vec<String> {
     let base = i.silent.clone().unwrap_or_else(|| match i.kind.as_str() {
         "inno" => "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-".into(),
         "nullsoft" => "/S".into(),
+        "msi" | "wix" => "/qn /norestart".into(),
         _ => String::new(),
     });
     let mut v = split_args(&base);
@@ -554,7 +557,8 @@ pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let name = i.url.rsplit('/').next().filter(|n| !n.is_empty() && !n.contains('?')).unwrap_or("installer.exe");
-    let name = if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") };
+    let ext = if matches!(i.kind.as_str(), "msi" | "wix") { ".msi" } else { ".exe" };
+    let name = if name.to_lowercase().ends_with(ext) { name.to_string() } else { format!("{name}{ext}") };
     let target = dir.join(name);
     if target.exists() && sha256_file(&target).ok().as_deref() == Some(i.sha256.as_str()) {
         return Ok(target);
@@ -592,17 +596,8 @@ pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -
 /// Installer still über nocta-run ausführen; Ok(Exitcode), wenn er als Erfolg gilt
 pub fn run_installer(nocta_run: &Path, exe: &Path, i: &Installer) -> Result<i32> {
     let args = silent_args(i);
-    // Ausgaben des Installers auf stderr, damit stdout (JSON fürs Software-Center) sauber bleibt
-    use std::os::fd::AsFd;
-    let to_err = std::io::stderr().as_fd().try_clone_to_owned().map_err(|e| e.to_string())?;
-    let st = Command::new(nocta_run)
-        .arg(exe)
-        .args(&args)
-        .stdout(std::process::Stdio::from(to_err))
-        .status()
-        .map_err(|e| format!("{}: {e}", nocta_run.display()))?;
-    let code = st.code().unwrap_or(-1);
-    let ok = code == 0 || i.success_codes.contains(&(code as i64));
+    let code = installed::run_windows(Command::new(nocta_run).arg(exe).args(&args))?;
+    let ok = installed::is_success(code) || i.success_codes.contains(&(code as i64));
     if ok {
         Ok(code)
     } else {

@@ -5,6 +5,9 @@
 //! `nocta-run --regsvr32 [/s] [/u] datei.dll`: eingebautes regsvr32 (Windows hat es als
 //! eigenes Programm; CreateProcess auf `regsvr32.exe` landet hier, KI-PE-037).
 //!
+//! `nocta-run --programs`: installierte Windows-Programme als JSON; `nocta-run --command "…"`:
+//! eine Windows-Befehlszeile ausführen (beides für nocta-winget).
+//!
 //! `--open` (Doppelklick im Dateimanager, nocta-run.desktop): Konsolenprogramme bekommen wie unter
 //! Windows ein eigenes Konsolenfenster (nocta-terminal), wenn keines da ist.
 
@@ -31,6 +34,22 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("--regsvr32") {
         nocta_pe::win::sysinfo::register_pending_ops_at_exit();
         return regsvr32(&args[1..]);
+    }
+    match args.first().map(String::as_str) {
+        Some("--programs") => {
+            println!("{}", nocta_pe::programs::list());
+            return ExitCode::SUCCESS;
+        }
+        Some("--command") => {
+            nocta_pe::win::sysinfo::register_pending_ops_at_exit();
+            let line = args.get(1).map_or("", String::as_str);
+            let Some(code) = nocta_pe::programs::command(line) else {
+                eprintln!("nocta-run: „{line}“ wurde nicht gefunden");
+                return ExitCode::from(2);
+            };
+            std::process::exit(code);
+        }
+        _ => {}
     }
     if args.first().map(String::as_str) == Some("--msi-aktion") {
         // DLL-Aktion eines Installationspakets, gestartet vom eingebauten msiexec

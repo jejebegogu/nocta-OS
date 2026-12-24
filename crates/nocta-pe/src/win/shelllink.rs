@@ -252,6 +252,7 @@ pub fn sync_desktop_entry(lnk_win: &str, l: &Link) {
     }
     if is_exe {
         exec.push("nocta-run".into());
+        exec.push("--open".into());
         exec.push(exec_quote(&target.to_string_lossy()));
         exec.extend(super::process::split_command_line(&l.args).iter().map(|a| exec_quote(a)));
     } else {

@@ -4,11 +4,15 @@
 //! nocta-winget search <Begriff>     Pakete suchen (Kennung und Name)
 //! nocta-winget show <Kennung> [--version V]
 //! nocta-winget install <Kennung> [--version V] [--download-only]
+//! nocta-winget uninstall <Kennung>  Installiertes Paket still entfernen
+//! nocta-winget list                 Über nocta-winget installierte Pakete
 //!
 //! `--json`: maschinenlesbar für das Software-Center. search: Liste
 //! [{id, name, publisher, version}]; show: Objekt; update/install: eine JSON-Zeile je Schritt
-//! ({"stage": "index|names|download|verify|install|done", "progress": 0..1, "message": …}),
-//! Fehler als {"error": …}.
+//! ({"stage": "index|names|download|verify|install|remove|done", "progress": 0..1, "message": …}),
+//! Fehler als {"error": …}. Die done-Zeile von install trägt zusätzlich "desktop" (Pfad des
+//! Starter-Eintrags) und "exec" (Startbefehl), jeweils null, wenn das Programm keinen anlegt.
+//! list: [{id, name, version, desktop, exec}]
 //!
 //! Umgebung: NOCTA_WINGET_INDEX (Indexordner), NOCTA_WINGET_REPO (Quelle),
 //! NOCTA_RUN (Pfad zu nocta-run).
@@ -20,7 +24,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("Aufruf: nocta-winget [--json] update | search <Begriff> | show <Kennung> [--version V] | install <Kennung> [--version V] [--download-only]");
+    eprintln!("Aufruf: nocta-winget [--json] update | search <Begriff> | show <Kennung> [--version V] | install <Kennung> [--version V] [--download-only] | uninstall <Kennung> | list");
     ExitCode::from(2)
 }
 
@@ -60,7 +64,9 @@ fn main() -> ExitCode {
         Ok(())
     };
     let r = (|| -> Result<()> {
-        if cmd != "update" && !index.exists() {
+        let store = installed::Store::default();
+        let run = std::env::var_os("NOCTA_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("nocta-run"));
+        if !matches!(cmd.as_str(), "update" | "uninstall" | "list") && !index.exists() {
             eprintln!("Index fehlt – wird geholt (einmalig) …");
             update(&Out { json: false, quiet: true })?;
         }
@@ -148,10 +154,41 @@ fn main() -> ExitCode {
                     out.step("done", 1.0, "Nur heruntergeladen.");
                     return Ok(());
                 }
-                let run = std::env::var_os("NOCTA_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("nocta-run"));
                 out.step("install", 0.0, &format!("Installiere still über nocta-pe: {}", silent_args(inst).join(" ")));
+                let before = installed::Snapshot::take(&run)?;
                 let code = run_installer(&run, &exe, inst)?;
-                out.step("done", 1.0, &format!("Fertig: {} {} installiert (Code {code}).", m.id, m.version));
+                let record = installed::record(&m, &inst.kind, &before, &installed::Snapshot::take(&run)?);
+                store.save(&record)?;
+                let message = format!("Fertig: {} {} installiert (Code {code}).", m.id, m.version);
+                if out.json {
+                    let done =
+                        json!({"stage": "done", "progress": 1.0, "message": message, "desktop": record.desktop, "exec": record.exec()});
+                    println!("{done}");
+                } else {
+                    println!("{message}");
+                }
+            }
+            "uninstall" => {
+                let id = args.get(1).ok_or("Kennung fehlt")?;
+                let r = store.find(id)?;
+                out.step("remove", 0.1, &format!("{} wird entfernt …", r.name));
+                installed::uninstall(&run, &r, |p| out.step("remove", p, ""))?;
+                store.remove(&r)?;
+                out.step("done", 1.0, &format!("{} ist entfernt.", r.name));
+            }
+            "list" => {
+                let all = store.all();
+                if out.json {
+                    let v: Vec<_> = all
+                        .iter()
+                        .map(|r| json!({"id": r.id, "name": r.name, "version": r.version, "desktop": r.desktop, "exec": r.exec()}))
+                        .collect();
+                    println!("{}", serde_json::Value::Array(v));
+                    return Ok(());
+                }
+                for r in all {
+                    println!("{:<45} {:<12} {}", r.id, r.version, r.name);
+                }
             }
             _ => return Err(format!("unbekannter Befehl „{cmd}“")),
         }
