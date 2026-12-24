@@ -116,6 +116,8 @@ pub struct Nocta {
     /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
     /// Bildschirmaufnahme und -freigabe (screencopy.rs)
     pub screencopy: crate::screencopy::ScreencopyState,
+    /// Standbild fürs Bildschirmfoto (freeze.rs)
+    pub freeze: Option<crate::freeze::Freeze>,
     /// Leerlauf: Bildschirm aus, Sperren, idle-inhibit/-notify (idle.rs)
     pub idle: crate::idle::Idle,
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
@@ -248,6 +250,7 @@ impl Nocta {
             pointer_constraints_state,
             relative_pointer_state,
             screencopy: Default::default(),
+            freeze: None,
             idle: crate::idle::Idle::new(&dh, event_loop.handle()),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),
@@ -312,6 +315,10 @@ impl Nocta {
         use smithay::wayland::shell::wlr_layer::Layer;
         if self.is_locked() {
             return self.lock_surface_under(pos);
+        }
+        // Standbild: die Apps dahinter sind nicht zu sehen und bekommen auch nichts ab
+        if self.is_frozen() {
+            return self.selection_under(pos);
         }
         if let Some(hit) = self.layer_surface_under(pos, self.shell_layers_at(pos)) {
             return Some(hit);

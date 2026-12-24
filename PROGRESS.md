@@ -31,6 +31,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
+- Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
+  Bildschirme werden unter DRM jetzt in richtiger Ausrichtung aufgenommen.
+- Nachweis: zwei neue Tests in `tests/everyday.rs`; Durchlauf mit echtem slurp/grim und einem
+  Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
+  dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
+
 ### 2026-12-24 · Zeigerfarben (Design-Thread)
 - Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
   oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für

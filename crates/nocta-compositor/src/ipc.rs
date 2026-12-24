@@ -8,6 +8,7 @@
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
+//! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -373,6 +374,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Ok((w, h)) => json!({"ok": true, "path": path, "width": w, "height": h}),
                 Err(e) => json!({"ok": false, "error": e}),
             }
+        }
+        // Standbild fürs Bildschirmfoto (freeze.rs), solange Prozess `pid` läuft
+        Some("freeze") => {
+            let Some(pid) = req.get("pid").and_then(Value::as_u64) else {
+                return json!({"ok": false, "error": "pid fehlt"});
+            };
+            json!({"ok": state.freeze_screens(req.get("area").and_then(Value::as_bool).unwrap_or(false), Some(pid as u32))})
         }
         // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.
         Some("pointer") => {

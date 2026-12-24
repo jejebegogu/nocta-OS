@@ -1157,6 +1157,10 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+Nachtrag: `gnome-keyring-daemon --unlock` mit leerer Eingabe legt keinen Schlüsselbund an (im
+VM-Lauf fehlte `keyringauto=ok`, lokal nachgestellt). keyring-setup schreibt deshalb selbst einen
+leeren Schlüsselbund im Klartextformat (Rechte 600), wie GNOME es bei leerem Passwort tut; er
+öffnet sich in jeder Sitzung ohne Nachfrage.
 
 ## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
 **Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
@@ -1216,3 +1220,19 @@ liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert z
 **Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
 rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
 `nocta-ctl report` (Einstellungen → System → Diagnose).
+
+## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und
+genau das zeigen, was beim Drücken des Kürzels zu sehen war. Bisher lief alles weiter, und grim nahm
+erst nach der Auswahl auf.
+**Entscheidung:** Der Compositor nimmt beim Tastendruck alle Bildschirme auf, bevor er
+`nocta-screenshot` startet (`freeze.rs`), zeigt diese Aufnahme 1:1 und legt nur die Auswahl von slurp
+und den Zeiger darüber. wlr-screencopy liefert so lange dieselben Pixel. Beim Bereich läuft der
+Bildschirm nach der Auswahl weiter, beim ganzen Bildschirm nach 0,3 s; die Aufnahme bleibt, bis das
+Skript fertig ist. Klicks und Kürzel erreichen in der Zeit nur die Auswahl (außer Medientasten,
+Sperren, VT-Wechsel, Abmelden). Der helle Schleier von slurp entfällt, der Rahmen ist im Akzent.
+**Alternativen:** wayfreeze/hyprpicker als eigenes Programm (verworfen: startet erst nach dem
+Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: Ton, Anrufe und
+Downloads würden stocken).
+**Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
+zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
