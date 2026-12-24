@@ -1250,6 +1250,22 @@ Downloads würden stocken).
 **Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
 zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
 
+## D-104 · 2026-12-24 · angenommen · Dock je Bildschirm, Randstreifen statt eigener Zone
+**Kontext:** Das Dock war eine Fläche auf dem ersten Bildschirm und blieb dort, auch wenn ein anderer
+zum Hauptbildschirm wurde. Gewünscht: ein Dock nur dort, gespiegelt oder je Bildschirm eigen, dazu
+Größe, Rand, Verstecken und Fenster neben, unter oder über dem Dock.
+**Entscheidung:** Ein Prozess `nocta-dock` zeichnet beliebig viele Docks. Jedes besteht aus der
+sichtbaren Fläche `nocta-dock` (ohne exklusive Zone, Ränder selbst berechnet) und einem unsichtbaren
+Streifen `nocta-dock-edge` über die ganze Kante. Der Streifen hält den reservierten Platz und merkt,
+wenn der Zeiger den Rand berührt; so gleitet das Dock, ohne dass Fenster springen. Die Leiste macht es
+mit `nocta-panel-edge` genauso. Der Compositor zeichnet unter `nocta-*-edge` kein Glas. Den
+Hauptbildschirm nennt die IPC-Antwort `windows` (`primary`). Aussehen und Verteilung stehen in
+`~/.config/nocta/dock.json`, der Inhalt weiter in `~/.config/nocta/dock` (Desktop-ID,
+`widget:NAME` oder `---` je Zeile), damit alte Docks unverändert bleiben.
+**Folgen:** Ändert sich der freie Platz, passt der Compositor maximierte und eingerastete Fenster neu
+ein. `dock_icons` nennt jetzt den Bildschirm; Minimieren zielt auf das Dock beim Fenster. Kein Dock
+oben, dort sitzt die Leiste.
+
 ## D-105 · 2026-12-24 · angenommen · Hintergrundbild einstellbar, geladen außerhalb der Hauptschleife
 **Kontext:** Der Hintergrund war fest eingebaut. Der Auftraggeber will ihn anpassen; das Glas liest
 ihn, und Hänger der Hauptschleife (D-100) darf es dabei nicht wieder geben.
@@ -1266,3 +1282,21 @@ weißen Foto lesbar bleibt; der Standard-Hintergrund liegt darunter.
 Sitzung beenden); Originalpfad merken (verworfen: verschobene Datei oder USB-Stick weg = kein Bild).
 **Folgen:** Der Anmeldebildschirm läuft als anderer Benutzer und zeigt weiter Glasshaus. Die Dämpfung
 gilt auch für Glas vor hellen Fenstern.
+
+## D-111 · 2026-12-24 · angenommen · Eigene Auswahlleiste fürs Bildschirmfoto (`nocta-shot`)
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto wie in Windows oben wählen können, ob der
+ganze Bildschirm, ein Fenster oder ein Ausschnitt aufgenommen wird. slurp kann nur Rechtecke ziehen.
+**Entscheidung:** Super+Umschalt+S öffnet `nocta-shot` (nocta-shell) über dem Standbild aus D-103:
+oben eine Leiste mit Ausschnitt (Vorgabe, sofort ziehen), Fenster, Ganzer Bildschirm und Freie Form;
+bei mehreren Bildschirmen stattdessen „Ein Bildschirm“ und „Alle Bildschirme“. Die Fenster kommen als
+Liste vom Tastendruck aus dem Compositor (`freeze_windows`). Das Foto macht weiter grim aus dem
+Standbild, die Leiste kann deshalb nicht darauf sein. Liegt der Bereich auf einem Bildschirm, wird er
+in Gerätepixeln zugeschnitten: grim rechnet bei 125 % oder 150 % sonst zwischen den Pixeln um. Ein
+offenes App-Menü schließt der Compositor beim Einfrieren, sonst hielte es Zeiger und Tastatur fest;
+auf dem Standbild und dem Foto bleibt es zu sehen.
+**Alternativen:** slurp mit vorgegebenen Rechtecken (verworfen: keine Leiste, keine freie Form);
+Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
+**Folgen:** Ein Fenster kommt so aufs Foto, wie es zu sehen war, samt dem, was es verdeckt, und mit
+Hintergrund in den runden Ecken. Bereiche über mehrere Bildschirme mit verschiedener Skalierung rechnet
+weiter grim um. slurp bleibt als Ersatz, falls `nocta-shot` nicht startet, und für die Fensterauswahl
+des Portals. Druck nimmt wie bisher sofort den Bildschirm unter dem Zeiger auf.

@@ -20,7 +20,10 @@
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
-//! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
+//! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…],
+//!                                         "autohide":true|false})
+//! nocta-ctl dock [list | pin ID | unpin ID] → angeheftete Apps
+//! nocta-ctl dock config | save JSON     → Aussehen, Verhalten und Inhalt der Docks (dock.rs)
 //! nocta-ctl island media|timer|pomodoro|calc|weather|agenda|toggle|close → Seite der Insel auf-/zuklappen
 //! nocta-ctl widgets [add ART | remove NUMMER | island JSON] → Desktop-Widgets und Inselseiten (JSON)
 //! nocta-ctl weather search NAME | set JSON | off → Ort fürs Wetter
@@ -93,6 +96,15 @@ fn main() {
             println!("{v}");
             true
         }
+        // Aussehen, Verhalten und Inhalt aller Docks (Einstellungen → Dock)
+        ["dock", "config"] => {
+            println!("{}", dock_json());
+            true
+        }
+        ["dock", "save", text] => match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(v) if v["look"].is_object() => report(nocta_shell::dock::save_json(&v).map_err(|e| format!("nicht gespeichert: {e}"))),
+            _ => report(Err("ungültige Dock-Einstellung".into())),
+        },
         ["dock", rest @ ..] => {
             // Angeheftete Apps im Dock: auflisten, anheften, lösen (das Dock liest die Datei neu)
             use nocta_shell::{desktop, dock};
@@ -102,7 +114,7 @@ fn main() {
                 ["pin", id] => dock::set_pinned(&apps, id, true),
                 ["unpin", id] => dock::set_pinned(&apps, id, false),
                 _ => {
-                    eprintln!("Aufruf: nocta-ctl dock [list | pin ID | unpin ID]");
+                    eprintln!("Aufruf: nocta-ctl dock [list | pin ID | unpin ID | config | save JSON]");
                     std::process::exit(2);
                 }
             };
@@ -145,7 +157,9 @@ fn main() {
                     eprintln!("Aufruf: nocta-ctl panel [JSON]");
                     std::process::exit(2);
                 };
-                let mut next = Config { left: Vec::new(), center: Vec::new(), right: Vec::new() };
+                // Ohne Angabe bleibt es beim Verstecken wie eingestellt
+                let autohide = v["autohide"].as_bool().unwrap_or(cfg.autohide);
+                let mut next = Config { left: Vec::new(), center: Vec::new(), right: Vec::new(), autohide };
                 for sec in Section::ALL {
                     for id in v[sec.id()].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
                         if let Some(w) = Widget::from_id(id) {
@@ -167,7 +181,7 @@ fn main() {
                 Widget::ALL.into_iter().chain(placed).chain(extra).map(|w| json!({"id": w.id(), "name": w.name()})).collect();
             println!(
                 "{}",
-                json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets})
+                json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets, "autohide": cfg.autohide})
             );
             true
         }
@@ -271,10 +285,7 @@ fn main() {
         }
         ["island", page] => {
             // Seite der Insel auf- oder zuklappen (Super+C öffnet so den Rechner)
-            use std::io::Write;
-            let sent = nocta_shell::panel_socket()
-                .and_then(|p| std::os::unix::net::UnixStream::connect(p).ok())
-                .is_some_and(|mut s| writeln!(s, "{page}").is_ok());
+            let sent = nocta_shell::island_command(page);
             if !sent {
                 eprintln!("Leiste nicht erreichbar (läuft nocta-panel?)");
             }
@@ -535,6 +546,33 @@ fn main() {
         }
     };
     std::process::exit(if ok { 0 } else { 1 });
+}
+
+/// Alles für die Einstellungsseite „Dock“: Einstellungen, Bildschirme, wählbare Apps und Widgets
+fn dock_json() -> serde_json::Value {
+    use nocta_shell::{desktop, dock, dock_widgets};
+    let apps = desktop::load_all();
+    let outs = nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000).and_then(|v| v["outputs"].as_array().cloned());
+    let screens: Vec<_> = outs
+        .unwrap_or_default()
+        .iter()
+        .map(|o| {
+            let s = |k: &str| o[k].as_str().unwrap_or("").trim().to_string();
+            json!({"name": s("name"), "label": format!("{} {}", s("make"), s("model")).trim(), "primary": o["primary"], "number": o["number"]})
+        })
+        .collect();
+    let mut v = dock::Settings::load().json();
+    v["ok"] = json!(true);
+    v["items"] = json!(dock::items(&apps));
+    v["outputs"] = json!(screens);
+    v["widgets"] =
+        json!(dock_widgets::Kind::ALL.iter().map(|k| json!({"id": format!("widget:{}", k.id()), "name": k.name()})).collect::<Vec<_>>());
+    v["separator"] = json!(dock::SEPARATOR);
+    v["sizes"] = json!([dock::MIN_SIZE, dock::MAX_SIZE]);
+    let mut list: Vec<_> = apps.iter().filter(|a| !a.no_display).collect();
+    list.sort_by_key(|a| a.name.to_lowercase());
+    v["apps"] = json!(list.iter().map(|a| json!({"id": a.id, "name": a.name, "icon": a.icon})).collect::<Vec<_>>());
+    v
 }
 
 /// Zeitpunkt des letzten Lautstärkeschritts (für die Raste bei 100 %)

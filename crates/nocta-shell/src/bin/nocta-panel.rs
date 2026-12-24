@@ -23,9 +23,10 @@ use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
 use nocta_shell::pages::{Hit, Page};
 use nocta_shell::player::{self, Cmd};
+use nocta_shell::reveal::{self, Reveal};
 use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
@@ -67,6 +68,13 @@ struct Bar {
     hover: Vec<(Widget, Anim)>,
     frame_pending: bool,
     isle: Option<Isle>,
+    /// Automatisch verstecken: Streifen am oberen Rand (`nocta-panel-edge`)
+    strip: Option<LayerSurface>,
+    /// Zuletzt gesetzter Eingabebereich des Streifens
+    strip_set: i32,
+    reveal: Reveal,
+    /// Zuletzt gesetzt: Verschiebung nach oben und freigehaltener Platz
+    placed: (i32, i32),
 }
 
 /// Die Insel über einer Leiste
@@ -110,6 +118,7 @@ enum Act {
 
 struct Menu {
     layer: LayerSurface,
+    output: wl_output::WlOutput,
     title: String,
     rows: Vec<Row>,
     acts: Vec<Option<Act>>,
@@ -143,6 +152,7 @@ struct Panel {
     shm: Shm,
     pool: SlotPool,
     qh: QueueHandle<Panel>,
+    handle: LoopHandle<'static, Panel>,
     bars: Vec<Bar>,
     cfg: Config,
     cfg_mtime: Option<SystemTime>,
@@ -276,7 +286,101 @@ impl Panel {
             hover: Vec::new(),
             frame_pending: false,
             isle: None,
+            strip: None,
+            strip_set: 0,
+            reveal: Reveal::default(),
+            placed: (0, h),
         });
+    }
+
+    // ---- Verstecken ------------------------------------------------------------------------
+
+    /// Entscheiden, ob die Leiste zu sehen ist, und sie (samt Insel) dorthin gleiten lassen
+    fn settle(&mut self, i: usize) {
+        let hide = self.cfg.autohide;
+        match (hide, self.bars[i].strip.is_some()) {
+            (true, false) => self.add_strip(i),
+            (false, true) => self.bars[i].strip = None,
+            _ => {}
+        }
+        let menu = self.menu.as_ref().is_some_and(|m| m.output == self.bars[i].output);
+        let m = bar::margin();
+        let b = &mut self.bars[i];
+        let open = b.isle.as_ref().is_some_and(|s| s.island.open.is_some());
+        b.reveal.show(!hide || menu || open || b.reveal.held());
+        let off = b.reveal.offset(bar::height() + m);
+        let zone = if hide { 0 } else { bar::height() };
+        let moving = !b.reveal.slide.done() && !b.frame_pending;
+        if b.placed != (off, zone) || moving {
+            b.placed = (off, zone);
+            b.layer.set_margin(m - off, m, 0, m);
+            b.layer.set_exclusive_zone(zone);
+            if moving {
+                let s = b.layer.wl_surface();
+                s.frame(&self.qh, s.clone());
+                b.frame_pending = true;
+            }
+            b.layer.commit();
+            if let Some(s) = &b.isle {
+                s.layer.set_margin(m - off, 0, 0, s.left);
+                s.layer.commit();
+            }
+        }
+        // Ausgeklappt gehört die Lücke zwischen Rand und Leiste dazu, sonst klappt sie darin zu
+        let input = if b.reveal.hidden() { reveal::STRIP } else { m };
+        if let Some(s) = b.strip.as_ref().filter(|_| b.strip_set != input) {
+            b.strip_set = input;
+            if let Ok(r) = Region::new(&self.compositor) {
+                r.add(0, 0, 1 << 16, input);
+                s.wl_surface().set_input_region(Some(r.wl_region()));
+            }
+            s.commit();
+        }
+        if let Some(t) = b.reveal.next().filter(|_| hide) {
+            let output = b.output.clone();
+            let _ = self.handle.insert_source(Timer::from_duration(t), move |_, _, p: &mut Panel| {
+                if let Some(i) = p.bars.iter().position(|b| b.output == output) {
+                    p.settle(i);
+                }
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    fn add_strip(&mut self, i: usize) {
+        let surface = self.compositor.create_surface(&self.qh);
+        let output = self.bars[i].output.clone();
+        let strip = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-panel-edge"), Some(&output));
+        strip.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+        strip.set_exclusive_zone(-1);
+        strip.set_size(0, bar::margin() as u32);
+        strip.set_keyboard_interactivity(KeyboardInteractivity::None);
+        strip.commit();
+        let b = &mut self.bars[i];
+        b.strip = Some(strip);
+        b.strip_set = 0;
+        // Gerade eingeschaltet: kurz stehen lassen, dann weggleiten
+        b.reveal.hold();
+    }
+
+    /// Unsichtbarer Inhalt für den Streifen (ohne Puffer gilt er nicht als vorhanden)
+    fn draw_strip(&mut self, i: usize, (w, h): (u32, u32)) {
+        let (w, h) = (w as i32, h as i32);
+        let Some(strip) = self.bars[i].strip.as_ref().filter(|_| w > 0 && h > 0) else { return };
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas.fill(0);
+        if buffer.attach_to(strip.wl_surface()).is_ok() {
+            strip.commit();
+        }
+    }
+
+    /// Menü weg; die Leiste darf danach wieder verschwinden
+    fn close_menu(&mut self) {
+        let Some(m) = self.menu.take() else { return };
+        if let Some(i) = self.bars.iter().position(|b| b.output == m.output) {
+            self.bars[i].reveal.hold();
+            self.settle(i);
+        }
     }
 
     fn update(&mut self) {
@@ -301,6 +405,7 @@ impl Panel {
                 (false, true) => self.bars[i].isle = None,
                 _ => {}
             }
+            self.settle(i);
             let island = self.bars[i].isle.as_ref().map_or(0.0, |s| s.island.slot());
             let want = Some((Model { island, ..m.clone() }, self.cfg.clone()));
             if self.bars[i].shown != want {
@@ -404,7 +509,7 @@ impl Panel {
         let left = (self.bars[i].size.0 as i32 - island::SURFACE_W) / 2 + bar::margin();
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
-        layer.set_margin(bar::margin(), 0, 0, left);
+        layer.set_margin(bar::margin() - self.bars[i].placed.0, 0, 0, left);
         layer.set_size(island::SURFACE_W as u32, island::SURFACE_H as u32);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         // Bis zum ersten Bild nichts abfangen
@@ -483,6 +588,7 @@ impl Panel {
         if keys {
             s.layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         }
+        self.settle(i);
         self.draw_isle(i);
     }
 
@@ -493,6 +599,8 @@ impl Panel {
         s.auto_until = None;
         s.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         self.live.seek = None;
+        self.bars[i].reveal.hold();
+        self.settle(i);
         self.draw_isle(i);
     }
 
@@ -541,6 +649,7 @@ impl Panel {
         let Some(x0) = self.slots(i).iter().find(|s| s.widget == Widget::Island).map(|s| s.x0 + margin as f32) else { return };
         let key = self.isle_key(self.bars[i].isle.as_ref().and_then(|s| s.island.open));
         let screen = self.bars[i].size.0 as f32 + 2.0 * margin as f32;
+        let off = self.bars[i].placed.0;
         let Some(s) = self.bars[i].isle.as_mut() else { return };
         s.key = key;
         let left = (x0 + slot / 2.0).round() as i32 - island::SURFACE_W / 2;
@@ -552,7 +661,7 @@ impl Panel {
         let sf = s.layer.wl_surface();
         if left != s.left {
             s.left = left;
-            s.layer.set_margin(margin, 0, 0, left);
+            s.layer.set_margin(margin - off, 0, 0, left);
         }
         if let Ok(r) = Region::new(&self.compositor) {
             for q in &d.input {
@@ -572,6 +681,11 @@ impl Panel {
     }
 
     fn isle_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        match ev.kind {
+            PointerEventKind::Enter { .. } => self.over(i, true),
+            PointerEventKind::Leave { .. } => self.over(i, false),
+            _ => {}
+        }
         let (x, y) = (ev.position.0 as f32, ev.position.1 as f32);
         let Some(s) = self.bars[i].isle.as_mut() else { return };
         match ev.kind {
@@ -622,6 +736,12 @@ impl Panel {
             _ => return,
         }
         self.draw_isle(i);
+    }
+
+    /// Zeiger auf Leiste oder Insel (sie liegen übereinander) bzw. nicht mehr
+    fn over(&mut self, i: usize, on: bool) {
+        self.bars[i].reveal.over(on);
+        self.settle(i);
     }
 
     fn isle_click(&mut self, i: usize, h: Hit, r: Rect, x: f32) {
@@ -858,7 +978,8 @@ impl Panel {
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let anims = rows.iter().map(|_| Anim::still(0.0)).collect();
-        self.menu = Some(Menu { layer, title, rows, acts, hover: None, pressed: None, anims, configured: false, frame_pending: false });
+        self.menu =
+            Some(Menu { layer, output, title, rows, acts, hover: None, pressed: None, anims, configured: false, frame_pending: false });
     }
 
     fn draw_menu(&mut self) {
@@ -891,7 +1012,7 @@ impl Panel {
     }
 
     fn run_act(&mut self, a: Act) {
-        self.menu = None;
+        self.close_menu();
         let mut cfg = self.cfg.clone();
         match a {
             Act::Tray(it, id) => {
@@ -976,6 +1097,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     listen(tx);
     let isle_cfg = island::Config::load();
     live.apply(&isle_cfg);
+    let mut event_loop: EventLoop<Panel> = EventLoop::try_new()?;
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
@@ -987,6 +1109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shm,
         pool,
         qh: qh.clone(),
+        handle: event_loop.handle(),
         bars: Vec::new(),
         cfg: Config::load(),
         cfg_mtime: cfg_mtime(),
@@ -1001,7 +1124,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ticker_at: None,
     };
 
-    let mut event_loop: EventLoop<Panel> = EventLoop::try_new()?;
     WaylandSource::new(conn, event_queue).insert(event_loop.handle()).map_err(|e| format!("Wayland-Quelle: {e}"))?;
     event_loop
         .handle()
@@ -1038,7 +1160,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl LayerShellHandler for Panel {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         if self.menu.as_ref().is_some_and(|m| &m.layer == layer) {
-            self.menu = None;
+            self.close_menu();
+            return;
+        }
+        if let Some(b) = self.bars.iter_mut().find(|b| b.strip.as_ref() == Some(layer)) {
+            b.strip = None;
             return;
         }
         if let Some(b) = self.bars.iter_mut().find(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
@@ -1059,6 +1185,10 @@ impl LayerShellHandler for Panel {
                 s.configured = true;
             }
             self.draw_isle(i);
+            return;
+        }
+        if let Some(i) = self.bars.iter().position(|b| b.strip.as_ref() == Some(layer)) {
+            self.draw_strip(i, c.new_size);
             return;
         }
         let Some(b) = self.bars.iter_mut().find(|b| &b.layer == layer) else { return };
@@ -1099,6 +1229,7 @@ impl CompositorHandler for Panel {
         }
         if let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == surface) {
             self.bars[i].frame_pending = false;
+            self.settle(i);
             // Den Lauftext treibt sein eigener Takt an
             if self.bars[i].hover.iter().any(|(_, a)| !a.done() || a.value() > 0.001) {
                 self.draw(i);
@@ -1200,9 +1331,24 @@ impl PointerHandler for Panel {
                 self.isle_pointer(i, ev);
                 continue;
             }
+            // Streifen am Rand: klappt die versteckte Leiste aus
+            if let Some(i) = self.bars.iter().position(|b| b.strip.as_ref().is_some_and(|s| s.wl_surface() == &ev.surface)) {
+                match ev.kind {
+                    PointerEventKind::Enter { .. } => self.bars[i].reveal.at_edge(true),
+                    PointerEventKind::Leave { .. } => self.bars[i].reveal.at_edge(false),
+                    _ => continue,
+                }
+                self.settle(i);
+                continue;
+            }
             // Leiste
             let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == &ev.surface) else { continue };
             let x = ev.position.0;
+            match ev.kind {
+                PointerEventKind::Enter { .. } => self.over(i, true),
+                PointerEventKind::Leave { .. } => self.over(i, false),
+                _ => {}
+            }
             match ev.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     self.bars[i].pointer = Some(x);

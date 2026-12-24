@@ -149,6 +149,8 @@ pub struct Config {
     pub left: Vec<Widget>,
     pub center: Vec<Widget>,
     pub right: Vec<Widget>,
+    /// Leiste versteckt sich und klappt am oberen Bildschirmrand aus
+    pub autohide: bool,
 }
 
 impl Default for Config {
@@ -157,6 +159,7 @@ impl Default for Config {
             left: vec![Widget::Title],
             center: vec![Widget::Clock, Widget::Island],
             right: vec![Widget::Tray, Widget::Wifi, Widget::Volume, Widget::Devices, Widget::Battery, Widget::Separator(1), Widget::Date],
+            autohide: false,
         }
     }
 }
@@ -204,6 +207,9 @@ impl Config {
         let old = !s.lines().any(|l| l.trim() == "v=2");
         for line in s.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
+            if k.trim() == "autohide" {
+                c.autohide = v.trim() == "on";
+            }
             let Some(sec) = Section::ALL.into_iter().find(|x| x.id() == k.trim()) else { continue };
             let list: Vec<Widget> = v.split(',').filter_map(|x| Widget::from_id(x.trim())).collect();
             *c.section_mut(sec) = Vec::new();
@@ -224,7 +230,7 @@ impl Config {
     }
 
     pub fn format(&self) -> String {
-        let head = std::iter::once("v=2\n".to_string());
+        let head = std::iter::once(format!("v=2\nautohide={}\n", if self.autohide { "on" } else { "off" }));
         head.chain(
             Section::ALL
                 .into_iter()
@@ -883,7 +889,7 @@ mod tests {
 
     #[test]
     fn separators_can_repeat_and_never_dangle() {
-        let mut c = Config { left: vec![], center: vec![], right: vec![Widget::Date] };
+        let mut c = Config { left: vec![], center: vec![], right: vec![Widget::Date], autohide: false };
         for _ in 0..3 {
             let next = *c.hidden().last().unwrap();
             assert!(matches!(next, Widget::Separator(_)));
@@ -965,6 +971,7 @@ mod tests {
             agenda: Some(Ticker { text: "in 20 Min. Teamrunde   ·   18:30 Weihnachtsessen bei Oma".into(), scroll: true }),
         };
         let cfg = Config {
+            autohide: false,
             left: vec![Widget::Title, Widget::Media, Widget::Separator(2), Widget::Agenda],
             center: vec![Widget::Clock],
             right: vec![

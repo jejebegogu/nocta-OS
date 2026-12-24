@@ -36,6 +36,7 @@ Window {
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Leiste", glyph: "panel" },
+        { name: "Dock", glyph: "dock" },
         { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
@@ -367,6 +368,14 @@ Window {
                 PanelPage {
                     objectName: "Leiste" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Leiste"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Dock: Größe, Lage, Verstecken, Inhalt, je Bildschirm (DockPage.qml)
+                DockPage {
+                    objectName: "Dock" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Dock"
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }
