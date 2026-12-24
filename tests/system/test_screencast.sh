@@ -10,7 +10,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BIN="$(cd "${1:-$ROOT/target/debug}" && pwd)"
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+# Der Dokumente-Dienst des Portals hängt run/doc per FUSE ein und beendet sich erst kurz nach dem Bus
+cleanup() {
+    for _ in $(seq 20); do
+        mountpoint -q "$T/run/doc" && { fusermount3 -uz "$T/run/doc" 2>/dev/null || true; }
+        rm -rf --one-file-system "$T" 2>/dev/null && return 0
+        sleep .25
+    done
+    echo "Hinweis: $T ließ sich nicht aufräumen" >&2
+}
+trap cleanup EXIT
 mkdir -p "$T/run" "$T/home" "$T/data/dbus-1/services" "$T/portals"
 chmod 700 "$T/run"
 cp "$ROOT"/system/overlay/usr/share/xdg-desktop-portal/portals/nocta.portal "$ROOT"/system/overlay/usr/share/xdg-desktop-portal/nocta-portals.conf "$T/portals/"
