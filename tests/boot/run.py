@@ -63,8 +63,8 @@ def fat(path, mib, files):
             if p.lower() not in made:
                 made.add(p.lower())
                 sh("mmd", "-i", path, "::/" + p)
-        if isinstance(src, str):
-            f = path.with_suffix(".tmp"); f.write_text(src); src = f
+        if isinstance(src, (str, bytes)):
+            f = path.with_suffix(".tmp"); f.write_bytes(src.encode() if isinstance(src, str) else src); src = f
         sh("mcopy", "-o", "-i", path, src, "::/" + name)
 
 
@@ -78,7 +78,8 @@ def make_disk(w, case):
         "loader/loader.conf": "default nocta.conf\ntimeout 2\nconsole-mode keep\n",
     }
     esp.update(case.get("esp", {}))
-    esp = {k: (fake if v == "FAKE" else v) for k, v in esp.items() if v is not None}
+    # („GRUB“, Text): Programm mit eingebautem Text, wie grub-install es ohne grub.cfg daneben anlegt
+    esp = {k: (fake if v == "FAKE" else fake.read_bytes() + v[1].encode() if isinstance(v, tuple) else v) for k, v in esp.items() if v is not None}
     entry = "title   Nocta{}\nsort-key {}\nlinux   /nocta/{}\noptions quiet\n"
     xboot = {
         "nocta/vmlinuz": fake, "nocta/safe": fake,
@@ -256,6 +257,19 @@ def t_foreign(vm, shots):
     vm.key("end", "ret"); started(vm, r"fedora\\+shimx64")
 
 
+def t_leftovers(vm, _):
+    # Garuda ist gelöscht, sein GRUB liegt noch da; openSUSE ist in den Einstellungen ausgeblendet
+    reached_menu(vm); t = vm.text()
+    assert "Eintrag efi-garuda" not in t and "übergangen: Garuda" in t, "gelöschtes System muss verschwinden"
+    assert "Eintrag efi-manjaro" in t and "Eintrag efi-opensuse" in t
+    vm.key("right", "right", "right", "ret"); started(vm, r"Manjaro\\+grubx64")
+
+
+def t_encrypted(vm, _):
+    # Mit LUKS ist das gesuchte Dateisystem nicht zu sehen: im Zweifel anzeigen
+    reached_menu(vm); assert "Eintrag efi-garuda" in vm.text()
+
+
 def t_broken_windows(vm, _):
     # Kaputter Windows-Bootloader: Menü kommt zurück, Nocta bleibt startbar
     reached_menu(vm); vm.key("right", "ret"); vm.wait("zurück im Menü"); time.sleep(1)
@@ -316,6 +330,13 @@ CASES = {
         esp={"EFI/deepin/grubx64.efi": "FAKE", "EFI/deepin/grub.cfg": DEAD, "EFI/fedora/shimx64.efi": "FAKE",
              "EFI/fedora/grub.cfg": f"search --no-floppy --fs-uuid --set=dev {LIVE_UUID}\n"},
         raw=[(0x438, b"\x53\xef"), (0x468, LIVE_UUID.bytes)]),
+    "geloeschtes-system": dict(
+        run=t_leftovers, vars=[config(timeout=60, hide="efi-opensuse,auto-windows")],
+        esp={"EFI/Garuda/grubx64.efi": ("GRUB", DEAD), "EFI/Manjaro/grubx64.efi": ("GRUB", f"search.fs_uuid {LIVE_UUID} root\n"),
+             "EFI/opensuse/grubx64.efi": "FAKE"},
+        raw=[(0x438, b"\x53\xef"), (0x468, LIVE_UUID.bytes)]),
+    "verschluesseltes-system": dict(
+        run=t_encrypted, vars=[config(timeout=60)], esp={"EFI/Garuda/grubx64.efi": ("GRUB", DEAD)}, raw=[(0, b"LUKS\xba\xbe")]),
     "windows-kaputt": dict(run=t_broken_windows, vars=[config(timeout=60)], esp={"EFI/Microsoft/Boot/bootmgfw.efi": "kein Programm"}),
     "bitlocker": dict(
         run=t_bitlocker, tpm=True, raw=[(3, b"-FVE-FS-")],

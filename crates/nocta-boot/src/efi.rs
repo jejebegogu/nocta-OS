@@ -222,8 +222,11 @@ fn discover(own: Handle) -> Found {
             }
             let Some(file) = loaders::FOREIGN.iter().find(|f| v.exists(&format!("\\EFI\\{dir}\\{f}"))) else { continue };
             // Überbleibsel gelöschter Systeme aussortieren
-            let uuid = v.read_text(&format!("\\EFI\\{dir}\\grub.cfg")).and_then(|t| loaders::grub_uuid(&t));
-            if uuid.is_some_and(|u| !heads.iter().any(|p| loaders::fs_uuid(p) == Some(u))) {
+            let uuid = v
+                .read_text(&format!("\\EFI\\{dir}\\grub.cfg"))
+                .and_then(|t| loaders::grub_uuid(&t))
+                .or_else(|| loaders::embedded_uuid(&v.read(&format!("\\EFI\\{dir}\\grubx64.efi"))?));
+            if loaders::is_stale(uuid, &heads) {
                 log!("übergangen: {dir} (Dateisystem gibt es nicht mehr)");
                 continue;
             }
@@ -473,7 +476,7 @@ fn run(own: Handle) -> Result<(), String> {
     let _ = boot::set_watchdog_timer(30, 0x1_0000, None);
 
     let clock = Clock::new();
-    let found = discover(own);
+    let mut found = discover(own);
     let mut list = String::new();
     for e in &found.entries {
         log!("Eintrag {} „{}“", e.id, e.title);
@@ -483,6 +486,8 @@ fn run(own: Handle) -> Result<(), String> {
     }
     del_var(config::VAR_ENTRIES, &NOCTA);
     set_var(config::VAR_ENTRIES, &NOCTA, VOLATILE, list.as_bytes());
+    // Ausgeblendetes steht weiter in der Liste für die Einstellungen, sonst käme es nie zurück
+    found.entries.retain(|e| !cfg.hidden.contains(&e.id));
     if !found.entries.iter().any(|e| e.kind.is_card()) {
         return Err("keine Systeme gefunden".into());
     }

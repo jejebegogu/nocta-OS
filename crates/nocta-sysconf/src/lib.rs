@@ -395,6 +395,15 @@ pub const SETTINGS: &[Setting] = &[
         default: "true",
         backend: Backend::Boot(boot::Field::Graphical),
     },
+    Setting {
+        key: "boot.hidden",
+        group: "Boot-Manager",
+        label: "Ausgeblendete Systeme",
+        help: "Kennungen mit Komma getrennt. Nocta und Windows bleiben immer im Menü.",
+        kind: Kind::Text,
+        default: "",
+        backend: Backend::Boot(boot::Field::Hidden),
+    },
 ];
 
 const AUTO_UPGRADES: &str = "/etc/apt/apt.conf.d/20auto-upgrades";

@@ -39,6 +39,7 @@
     { "page": "Boot-Manager", "title": "Länge des Countdowns", "words": "timer timeout sekunden zeit warten" },
     { "page": "Boot-Manager", "title": "Standard-System", "words": "windows nocta standard betriebssystem zuerst" },
     { "page": "Boot-Manager", "title": "Nur beim nächsten Start", "words": "windows neu starten in einmal" },
+    { "page": "Boot-Manager", "title": "Im Menü anzeigen", "words": "ausblenden verstecken entfernen altes gelöschtes system eintrag kachel linux" },
     { "page": "Leiste", "words": "taskleiste panel bar oben uhr symbole tray statusleiste menüleiste verstecken ausblenden autohide" },
     { "page": "Dock", "words": "taskleiste unten symbole angeheftet favoriten apps anpinnen launcher platzhalter lücke abstand verschieben sortieren" },
     { "page": "Dock", "title": "Dock zeigen", "words": "zweiter bildschirm monitor hauptbildschirm spiegeln beide" },
