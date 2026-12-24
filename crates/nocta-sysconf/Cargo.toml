@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 serde_json = "1"
+# Format der Startmenü-Einstellungen, gemeinsam mit dem UEFI-Programm
+nocta-boot = { path = "../nocta-boot" }
 
 [[bin]]
 name = "nocta-sysconf"

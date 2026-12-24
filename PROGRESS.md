@@ -116,6 +116,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Neu: Signaturen von .msi-Dateien, Zugangsdaten-Speicher (Cred*), Dateilisten (HDROP), Vulkan als Vorgabe für wgpu.
 - Behoben: Sperrlisten kamen von Microsofts Servern nie an, weil die HTTP/1.0 ablehnen; jetzt HTTP/1.1.
 - Nachweis: `stored_credentials` (64 und 32 Bit), `signatures_with_own_certificates`, `microsoft_root_is_the_published_one`.
+### 2026-12-24 · Grafischer Boot-Manager (D-110)
+- `nocta-boot`: UEFI-Programm im Nocta-Look mit Kacheln je System, Countdown, sicherem Modus, BIOS, Neustart, Ausschalten;
+  Bedienung per Tastatur, bis 3440×1440 geprüft. Seite „Boot-Manager“ in den Einstellungen (Standard-System, Countdown,
+  ohne Timer, überspringen, nur beim nächsten Start, Animationen, schlichtes Menü).
+- Kommt per Update auf installierte Systeme und mit dem Installer auf neue.
+- Nachweis: `tests/boot/run.py` (18 Startfälle in QEMU mit OVMF, darunter Absturz, fehlendes systemd-boot, BitLocker mit
+  TPM), `tests/system/test_boot_menu.sh`, `cargo test -p nocta-boot -p nocta-sysconf -p nocta-install`; im Image-Test
+  `dualmenu`, `freemenu`, `esp2menu`. Auf echter Hardware noch nicht geprüft.
 ### 2026-12-24 · Steam für Windows zeigt sein Anmeldefenster (Windows-Thread, D-076, D-077)
 - Der echte Steam-Installer und die Selbstaktualisierung laufen durch, der Steam-Dienst wird eingerichtet und gestartet,
   das Anmeldefenster bleibt stabil und nimmt Tastatur und Maus an. Anmelden ist ungeprüft (KI-PE-071).

@@ -45,6 +45,7 @@ Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 ## M4 – System-Apps (2028)
 - [~] fish als Standard-Shell mit Nocta-Farbschema und Prompt (D-013): fish ist Login-Shell im Image (QEMU-Boot-Test prüft es), Terminal-Farbschema (foot) sowie fish-Syntaxfarben und Prompt im Nocta-Schema liegen bei (`/etc/fish/conf.d/nocta.fish`, im QEMU-Boot-Test geprüft)
 - [~] Nocta-Terminal mit Token-Farbschema (`nocta-terminal`, Tabs, Auswahl, Maus; im Dock erst nach `terminal=ok` im Boot-Test, KI-TERM-001)
+- [~] Grafischer Boot-Manager `nocta-boot` mit Einstellungsseite (D-110); echte Hardware und Maus offen (KI-IMG-006)
 - [~] Update-Manager: Store-Seite „Updates“ + Hintergrundsuche `nocta-update-check` (KI-UPD-001); Btrfs-Snapshot vor Updates offen
 Einstellungen → Terminal → Dateimanager → App-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.

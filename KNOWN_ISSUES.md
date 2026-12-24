@@ -446,6 +446,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   der VM-Boot-Test prüft das (`polkitagent=ok`, Image-Lauf zu ff47760). Noch nicht automatisch
   durchgespielt: die Passwortabfrage für Nicht-Administratoren in der VM (bisher nur lokal).
 
+- **KI-IMG-006** · Boot-Manager (seit 2026-12-24, D-110): nur per Tastatur bedienbar, keine Maus. Auf echter
+  Hardware noch nicht geprüft; Notausgang ist das Menü von systemd-boot. Mit eingeschaltetem Secure Boot startet
+  er nicht (nichts von Nocta ist signiert). Andere Systeme erkennt er nur auf EFI-Partitionen, nicht reine BIOS-Installationen. ISO und Live-Stick zeigen weiter das Textmenü.
+
 - **KI-IMG-005** · Snapshots und Kernel (D-024): `/usr/lib/nocta/esp-sync` kopiert den neuesten
   Kernel aus /boot samt initrd auf die ESP (Hooks `/etc/kernel/postinst.d` und
   `/etc/initramfs/post-update.d`), behält den bisherigen als Eintrag „Nocta (vorheriger Kernel)“

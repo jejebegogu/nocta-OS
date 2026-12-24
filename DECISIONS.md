@@ -1242,6 +1242,27 @@ stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren)
 Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
 kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
+## D-110 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
+**Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
+Auftraggeber wünscht ein schönes, einstellbares Menü: Standard-System nach Ablauf, Länge des
+Countdowns, wahlweise gar kein Timer.
+**Entscheidung:** `nocta-boot` ist ein eigenes UEFI-Programm in Rust (crates/nocta-boot), das vor
+systemd-boot läuft. Nocta startet es weiterhin über systemd-boot, Windows und andere Systeme direkt.
+rEFInd oder GRUB mit Thema schieden aus: beide ersetzen den bewährten Startweg und sehen nicht wie
+Nocta aus. systemd-boot, loader.conf und der alte UEFI-Eintrag bleiben unverändert dahinter.
+- *Notausgänge:* Kommt das Programm nicht bis zum ersten Bild, stürzt es ab oder fehlt die
+  Grafikausgabe, übernimmt systemd-boot. Taste M zeigt dessen Menü jederzeit.
+- *Einstellungen* stehen in der EFI-Variablen `NoctaBootConfig`, weil das Menü keine
+  Nocta-Partition lesen kann (Btrfs) und die ESP Windows gehören darf. Gesetzt über nocta-sysconf
+  (`boot.*`), Seite „Boot-Manager“ in den Einstellungen.
+- *BitLocker:* Ist die Windows-Partition verschlüsselt und ein TPM da, startet Windows über
+  `BootNext` und einen Neustart. Ein direkter Start würde nach dem Wiederherstellungsschlüssel fragen.
+- *Verteilung:* `/usr/lib/nocta/boot-menu` (postinst und nocta-boot-menu.service) kopiert das Programm
+  auf die ESP, von der gestartet wurde, und trägt es direkt vor dem bisherigen Eintrag ins UEFI ein.
+  Eine im BIOS geänderte Reihenfolge bleibt.
+**Folgen:** Braucht wie bisher ausgeschaltetes Secure Boot (nichts ist signiert). ISO und Live-Stick
+behalten das Menü von systemd-boot.
+
 ## D-099 — Nur das oberste Fenster an einer Stelle zählt; Neu-Setzen der Lage ändert den Stapel nicht
 
 **Kontext:** Ein Klick auf eine Stelle, hinter der die Titelleiste eines verdeckten Fensters lag,
