@@ -91,6 +91,12 @@ claude)
     $SUDO apt-get update || finish 1
     # gnome-keyring: ohne Schlüsselbund merkt sich Claude die Anmeldung nicht (Herstellerdoku).
     $SUDO apt-get install $APT_Y claude-desktop gnome-keyring || finish 1
+    # Cowork (Herstellerdoku): KVM-Gruppe und vhost_vsock-Modul bei jedem Start
+    if [ "$(id -u)" != 0 ] && ! id -nG | tr ' ' '\n' | grep -qx kvm; then
+        $SUDO usermod -aG kvm "$(id -un)" && echo "Für Claude Cowork: einmal ab- und wieder anmelden (Gruppe kvm)."
+    fi
+    echo vhost_vsock | $SUDO tee /etc/modules-load.d/vhost_vsock.conf >/dev/null
+    $SUDO modprobe vhost_vsock 2>/dev/null || true
     finish 0
     ;;
 chatgpt)

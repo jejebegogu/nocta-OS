@@ -337,6 +337,13 @@ x11_check() {
     [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { steam_check; apps_check; }
 }
 
+# Schlüsselbund (D-058): PAM-Modul eingetragen, Benutzer in der Gruppe kvm
+keyring_check() {
+    grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
+        && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
+        || log "NOCTA-DRM-LOG: keyring: $(grep -l pam_gnome_keyring /etc/pam.d/* 2>/dev/null | tr '\n' ' ') gruppen=$(id -nG nocta)"
+}
+
 # Beliebte Apps (D-054) mit derselben Anforderung wie Steam: nocta-app-install lädt Claude,
 # ChatGPT und den ArtCraft Launcher aus den Quellen der Hersteller (nur in dieser Wegwerf-VM
 # ohne Rückfragen) und startet sie als Benutzer nocta über Xwayland. Erfolg: ein X11-Fenster.
@@ -592,6 +599,7 @@ drm_check() {
     pr_sched=$(timeout 20 lpstat -r 2>&1)
     log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
+    keyring_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

@@ -700,3 +700,12 @@ startet `nocta-webapp whatsapp` WhatsApp Web in Firefox mit eigenem Profil, ohne
 (bewusst nicht das WhatsApp-Logo). Mitteilungen kommen über Firefox, wenn man sie auf der Seite
 erlaubt.
 **Folgen:** KI-APPS-003.
+
+## D-058 · 2026-12-24 · angenommen · Schlüsselbund und KVM für Desktop-Apps
+**Kontext:** Claude Desktop (und Discord, Spotify u. a.) speichern Anmeldungen im Schlüsselbund;
+Claude Cowork braucht KVM, die Gruppe kvm und das Modul vhost_vsock (Herstellerdoku).
+**Entscheidung:** gnome-keyring und libpam-gnome-keyring im Abbild; PAM entsperrt den Schlüsselbund
+bei der Anmeldung über greetd (Debian trägt das Modul per pam-auth-update in common-* ein). Der
+Benutzer ist in der Gruppe kvm (Abbild und Installer). `nocta-app-install claude` trägt zusätzlich
+vhost_vsock in /etc/modules-load.d ein. Das GlobalShortcuts-Portal für Claudes Schnellzugriff hat
+Nocta noch nicht (KI-APPS-002).
