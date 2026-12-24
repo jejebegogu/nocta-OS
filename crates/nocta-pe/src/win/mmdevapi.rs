@@ -274,8 +274,8 @@ vtable!(ENUMERATOR, ENUMERATOR_S, 8, [
     enum_endpoints => "www",
     default_endpoint => "www",
     device_by_id => "ww",
-    accept => "w",
-    accept => "w",
+    ignore_events => "w",
+    ignore_events => "w",
 ]);
 vtable!(COLLECTION, COLLECTION_S, 5, [collection_count => "w", collection_item => "ww"]);
 vtable!(DEVICE, DEVICE_S, 7, [
@@ -334,8 +334,8 @@ vtable!(SESSION, SESSION_S, 12, [
     missing2 => "ww",
     missing1 => "w",
     missing2 => "ww",
-    accept => "w",
-    accept => "w",
+    ignore_events => "w",
+    ignore_events => "w",
 ]);
 vtable!(ACTIVATION, ACTIVATION_S, 4, [activation_result => "ww"]);
 
@@ -459,7 +459,7 @@ impl Drop for Data {
     }
 }
 /// An- und Abmelden von Benachrichtigungen: Es gibt nie eine
-extern "win64" fn accept(_this: usize, _p: usize) -> HResult {
+extern "win64" fn ignore_events(_this: usize, _p: usize) -> HResult {
     S_OK
 }
 extern "win64" fn missing1(_this: usize, _a: usize) -> HResult {
