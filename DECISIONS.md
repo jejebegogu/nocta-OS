@@ -1262,3 +1262,16 @@ Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: To
 Downloads würden stocken).
 **Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
 zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
+
+## D-120 · 2026-12-24 · angenommen · MSIX-Pakete selbst installieren, Microsofts Wurzeln von 2010 und 2011
+(Nummern D-120 bis D-139 gehören dem Windows-Thread.)
+**Kontext:** ChatGPT für Windows gibt es nur als MSIX-Paket. Der Microsoft Store unterschreibt solche Pakete mit
+Zertifikaten, die drei Tage gelten, unter der Wurzel von 2011; die Zeitstempel führen zur Wurzel von 2010.
+**Entscheidung:** `src/msix.rs` installiert nur gültig signierte Pakete. `win/msixsign.rs` rechnet die unterschriebenen
+Prüfsummen nach, beim Entpacken muss jede Datei zur Liste im Paket passen, und der Herausgeber im Manifest muss der
+Unterzeichner sein. Beide Wurzeln liegen bei, mit den Fingerabdrücken, die Microsoft veröffentlicht; sie gelten wie die
+von 2020 (D-078) nur für Programme. Die Zertifikate tragen eine kritische Erweiterung (Anwendungsrichtlinien), die webpki
+nicht kennt. Nur für solche Zertifikate prüft `win/appchain.rs` die Kette selbst und lehnt alles Unbekannte ab.
+**Alternativen:** nur entpacken, ohne zu prüfen (verworfen: unsicher); die Erweiterung übergehen (verworfen: „kritisch“ heißt,
+dass man sie auswerten muss); ein Installationsprogramm von Microsoft (nicht frei verfügbar).
+**Folgen:** Von Microsoft selbst signierte Programme gelten jetzt als vertraut. Grenzen in KI-PE-074.

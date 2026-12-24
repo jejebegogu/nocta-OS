@@ -211,9 +211,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
-- **KI-PE-074** · ChatGPT (seit 2026-12-24): Die Windows-Fassung startet bis zur Anmeldung; alles danach ist ungeprüft.
-  MSIX-Pakete kann Nocta noch nicht selbst installieren, für den Test war das Paket von Hand entpackt. Gezeichnet wird
-  in Software, weil Direct3D und EGL fehlen.
+- **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
+  startet bis zur Anmeldung; alles danach ist ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
+  Programme aus MSIX-Paketen laufen ohne Paketidentität; Dienste, Dateizuordnungen, Befehlsnamen und Autostart aus dem
+  Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
+  UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.
 - **KI-PE-073** · Nur dem Namen nach vorhanden (seit 2026-12-24): Rund 220 Funktionen melden „nicht unterstützt“, damit
   Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, WinHTTP, ESE-Datenbank,
   Windows-Firewall, HID- und USB-Geräte, TPM, eingeschränkte Token. Eigene COM-Klassen gelten nur im selben Prozess,

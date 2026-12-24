@@ -978,6 +978,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **dwrite:** IDWriteFontFace1, IDWriteFontFace2, IDWriteFontFace3 und IDWriteFontFaceReference samt
     CreateFontFaceReference. Schriften, die eine Windows-Schrift vertreten, nennen deren Namen mit.
   - Jedes Programm bekommt den Kopf von ntdll mit einer lesbaren Exportliste (nur 64 Bit).
+- **MSIX und AppX (2026-12-24, D-120):** .msix, .appx und Bündel daraus öffnen sich per Doppelklick. Nocta prüft Signatur
+  und jede Datei, entpackt nach `C:\Program Files\WindowsApps`, legt Einträge im Starter an und entfernt sie wieder. Nur
+  klassische Programme, keine UWP-Apps; Grenzen in KI-PE-074.
 - **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
   - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
     CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
@@ -1128,7 +1131,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
 | ArtCraft Launcher 0.21.2 (offizielle Windows-Fassung) | alle 18 ArtCraft-Apps laden, prüfen und installieren; AniCraft daraus öffnen | läuft mit Software-Vulkan; Selbstaktualisierung ungeprüft |
 | Offizielle Windows-Fassungen von AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, StencilCraft, TextureCraft, VectorCraft, WordCraft | starten bis zum Hauptfenster; in GridCraft Zellen gefüllt | starten alle mit Software-Vulkan; tiefer geprüft sind nur die eigenen Zeilen oben |
-| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026, von Hand entpackt) | Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Anmelden und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
+| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026) | Installieren, Entfernen, Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Anmelden und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
 | Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |

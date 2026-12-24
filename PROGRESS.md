@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · MSIX-Pakete per Doppelklick installieren (Windows-Thread, D-120)
+- Das offizielle ChatGPT-Paket (855 MB) ist mit einem Klick eingerichtet, steht im Starter, startet und lässt sich wieder
+  entfernen. Ein verändertes Paket lehnt Nocta ab.
+- Neu: Signaturen von MSIX-Paketen, ZIP64, Zertifikate aus dem Microsoft Store, Microsofts Wurzeln von 2010 und 2011.
+- Nachweis: Modultests in `msix`, `appchain`, `authenticode`; von Hand headless mit dem echten Paket.
 ### 2026-12-24 · ChatGPT für Windows startet bis zur Anmeldung (Windows-Thread, D-079)
 - Das offizielle Paket (Chrome 159) öffnet sein Fenster, zeigt die Anmeldeseite mit richtigen Schriften und reagiert auf
   Klicks. Ein zweiter Start gibt an das laufende Programm ab. Anmelden ist ungeprüft (KI-PE-074).

@@ -21,6 +21,7 @@ pub mod loader;
 pub mod mem;
 pub mod modules;
 pub mod msi;
+pub mod msix;
 pub mod pe;
 pub mod programs;
 pub mod squirrel;

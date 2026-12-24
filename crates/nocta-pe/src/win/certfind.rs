@@ -60,7 +60,7 @@ fn text(tag: u8, v: &[u8]) -> String {
     }
 }
 /// „2.5.4.3“ → Bytes, wie sie im Zertifikat stehen
-fn oid_bytes(s: &str) -> Option<Vec<u8>> {
+pub(super) fn oid_bytes(s: &str) -> Option<Vec<u8>> {
     let n: Vec<u32> = s.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
     let first = n.first()?.checked_mul(40)?.checked_add(*n.get(1)?)?;
     let mut out = Vec::new();
@@ -112,6 +112,11 @@ fn alt_name(der: &[u8], kind: u8) -> Option<String> {
         list = next;
     }
     None
+}
+
+/// Werte im Namen des Inhabers, in der Reihenfolge des Zertifikats
+pub(super) fn subject_values(der: &[u8]) -> Vec<String> {
+    certstore::parse(der).map(|p| name_parts(p.subject).into_iter().map(|n| n.1).collect()).unwrap_or_default()
 }
 
 /// CERT_NAME_EMAIL 1, _RDN 2, _ATTR 3, _SIMPLE_DISPLAY 4, _FRIENDLY_DISPLAY 5, _DNS 6
