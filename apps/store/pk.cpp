@@ -173,7 +173,9 @@ void Pk::onUpdateDetail(const QString &id, const QStringList &, const QStringLis
                         const QString &issued, const QString &) {
     QVariantMap m = infoFor(m_info, id);
     m["text"] = text.trimmed();
-    m["changelog"] = changelog.trimmed();
+    // Platzhalter des apt-Backends von PackageKit, wenn die Paketquelle keine Änderungsnotiz hat
+    // (englisch, keine echte Notiz): leer lassen, die Oberfläche sagt es dann selbst auf Deutsch
+    m["changelog"] = changelog.contains("Changelog for this version is not yet available") ? QString() : changelog.trimmed();
     m["restart"] = restart;
     m["cve"] = cve;
     m["issued"] = issued;
