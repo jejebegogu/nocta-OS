@@ -82,11 +82,24 @@ impl Nocta {
             l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::Exclusive
                 && matches!(l.layer(), Layer::Top | Layer::Overlay)
         });
+        // Fläche bleibt offen, braucht die Tastatur aber nicht mehr (Insel klappt zu)
+        let released = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| {
+            l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None
+        });
         drop(map);
         if exclusive && !self.is_locked() {
             let kb = self.seat.get_keyboard().unwrap();
             if kb.current_focus().as_ref() != Some(surface) {
                 kb.set_focus(self, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());
+            }
+        } else if released && !self.is_locked() {
+            let kb = self.seat.get_keyboard().unwrap();
+            if kb.current_focus().as_ref() == Some(surface) {
+                let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+                match self.space.elements().last().cloned() {
+                    Some(top) => self.focus_window(&top, serial),
+                    None => kb.set_focus(self, None, serial),
+                }
             }
         }
         self.needs_redraw = true;
@@ -106,6 +119,17 @@ impl Nocta {
         found
     }
 
+    /// Fläche unter den Fenstern (Desktop-Widget), die auf Klick die Tastatur haben will
+    pub fn desktop_focus_under(&self, pos: Point<f64, Logical>) -> Option<WlSurface> {
+        use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
+        let (s, _) = self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])?;
+        self.space.outputs().find_map(|o| {
+            let map = layer_map_for_output(o);
+            let l = map.layer_for_surface(&s, WindowSurfaceType::ALL)?;
+            (l.cached_state().keyboard_interactivity != KeyboardInteractivity::None).then(|| l.wl_surface().clone())
+        })
+    }
+
     /// Nutzbarer Bereich eines Ausgangs (ohne exklusive Zonen der Shell) in Space-Koordinaten.
     pub fn usable_area(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
         let geo = self.space.output_geometry(output)?;
@@ -119,11 +143,13 @@ impl Nocta {
         let output = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos)))?;
         let og = self.space.output_geometry(output)?;
         let map = layer_map_for_output(output);
+        let local_out = pos - og.loc.to_f64();
         for &layer in layers {
-            if let Some(l) = map.layer_under(layer, pos - og.loc.to_f64()) {
-                let lg = map.layer_geometry(l)?;
-                let local = pos - og.loc.to_f64() - lg.loc.to_f64();
-                if let Some((s, p)) = l.surface_under(local, WindowSurfaceType::ALL) {
+            // Alle Flächen der Ebene, oberste (zuletzt geöffnete) zuerst. Eine Fläche mit kleinerem
+            // Eingabebereich (z. B. die Insel) lässt Klicks daneben auf die Fläche darunter durch.
+            for l in map.layers_on(layer).rev() {
+                let Some(lg) = map.layer_geometry(l) else { continue };
+                if let Some((s, p)) = l.surface_under(local_out - lg.loc.to_f64(), WindowSurfaceType::ALL) {
                     return Some((s, (p + lg.loc + og.loc).to_f64()));
                 }
             }

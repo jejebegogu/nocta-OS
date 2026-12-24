@@ -362,8 +362,12 @@ where
 
 /// Bekommt diese Layer-Surface Nocta-Glas? Alle Shell-Flächen mit Namensraum `nocta-…`
 /// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
+///
+/// Ausnahme `nocta-island`: Die Insel zeichnet ihren fließenden Körper selbst (Verschmelzen und
+/// Teilen geht nicht mit einem rechteckigen Glas), und `nocta-desktop` ist eine unsichtbare
+/// Fläche, die nur Klicks auf den freien Schreibtisch fängt.
 pub fn wants_glass(namespace: &str) -> bool {
-    namespace.starts_with("nocta-")
+    namespace.starts_with("nocta-") && !matches!(namespace, "nocta-island" | "nocta-desktop")
 }
 
 /// Gecachtes Glas einer Shell-Fläche.
