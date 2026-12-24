@@ -399,6 +399,19 @@ keyring_check() {
     grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
         && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
         || log "NOCTA-DRM-LOG: keyring: $(grep -l pam_gnome_keyring /etc/pam.d/* 2>/dev/null | tr '\n' ' ') gruppen=$(id -nG nocta)"
+    # Wie bei automatischer Anmeldung (ohne PAM-Passwort): keyring-setup legt den Schlüsselbund an,
+    # secret-tool speichert und liest ohne Passwortabfrage (D-096; wie die Kalender-Adresse der Insel)
+    command -v dbus-run-session >/dev/null 2>&1 || return 0
+    install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg
+    out=$(timeout 60 runuser -u nocta -- env HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg \
+        dbus-run-session -- sh -c '/usr/lib/nocta/keyring-setup
+            printf geheim | timeout 20 secret-tool store --label "Nocta-Test" nocta boot-check 2>&1
+            timeout 20 secret-tool lookup nocta boot-check 2>&1' 2>&1)
+    if [ "$(echo "$out" | tail -n1)" = geheim ] && [ -e /home/nocta/.local/share/keyrings/login.keyring ]; then
+        msg="$msg keyringauto=ok"
+    else
+        log "NOCTA-DRM-LOG: keyring auto: $(echo "$out" | tr '\n' '|' | cut -c1-300) $(ls /home/nocta/.local/share/keyrings 2>&1 | tr '\n' ' ')"
+    fi
 }
 
 # Apps als Benutzer nocta wie in der echten Sitzung starten: mit Wayland (der Test-Compositor
@@ -408,7 +421,7 @@ user_session_env() {
     install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg
     chmod o+x "$rt"; chmod 666 "$rt/wl-test" 2>/dev/null
     DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1
-    echo "HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg WAYLAND_DISPLAY=$rt/wl-test DISPLAY=:$xd XDG_CURRENT_DESKTOP=Nocta XDG_SESSION_TYPE=wayland"
+    echo "HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg WAYLAND_DISPLAY=$rt/wl-test DISPLAY=:$xd XDG_CURRENT_DESKTOP=Nocta XDG_SESSION_TYPE=wayland GNOME_DESKTOP_SESSION_ID=this-is-deprecated"
 }
 # Wie nocta-session: eigener Sitzungsbus (Flatpak und Electron brauchen ihn)
 SESSION_BUS=""
@@ -441,7 +454,8 @@ apps_check() {
         msg="$msg ${id}inst=ok"
         before=$(win_count "$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)")
         # shellcheck disable=SC2086
-        runuser -u nocta -- env $uenv $SESSION_BUS "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
+        # Wie nocta-session: Schlüsselbund wie bei automatischer Anmeldung (D-096), dann die App
+        runuser -u nocta -- env $uenv $SESSION_BUS sh -c '/usr/lib/nocta/keyring-setup; exec "$0"' "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
         ap=$!
         i=0 titles=""
         while [ $i -lt 12 ]; do
@@ -458,9 +472,14 @@ apps_check() {
             msg="$msg ${id}win=ok"
             # Inhalt abwarten (Claude lädt seine Oberfläche nach dem ersten Fenster noch nach)
             sleep 25
-            # Der Test meldet nocta nicht über PAM an, daher fragt der Schlüsselbund nach dem
-            # Passwort (in der Sitzung entsperrt ihn die Anmeldung, keyring_check). Für das Bild schließen.
-            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
+            # Ohne PAM-Anmeldung (wie automatische Anmeldung) darf keine Passwortabfrage des
+            # Schlüsselbunds mehr kommen (D-096); falls doch, melden und fürs Bild schließen.
+            if nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -q '"app_id":"gcr-prompter"'; then
+                log "NOCTA-DRM-LOG: app $id: Schlüsselbund fragt nach Passwort"
+                nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
+            else
+                msg="$msg ${id}keyring=ok"
+            fi
             case $id in
                 claude) nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-apps.png"}' | grep -q '"ok":true' \
                     && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok" ;;
@@ -556,6 +575,8 @@ steam_check() {
             wx=$(num x) wy=$(num y) ww=$(num width) wh=$(num height)
             if [ -n "$wx" ] && [ -n "$wh" ]; then
                 cx=$((wx + ww * 3 / 4)) cy=$((wy + wh - 46))
+                log "NOCTA-DRM-LOG: steam: Starter: $(grep -il '^Exec=.*steam' /usr/share/applications/*.desktop 2>/dev/null | while read -r f; do echo "$f $(grep -m3 '^Name\|^NoDisplay\|^Icon' "$f" | tr '\n' ' ')"; done | tr '\n' '|' | cut -c1-400)"
+                log "NOCTA-DRM-LOG: steam: Fenster: $(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | cut -c1-500)"
                 log "NOCTA-DRM-LOG: steam: klicke Install bei $cx,$cy"
                 nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"pointer\",\"x\":$cx,\"y\":$cy}" >/dev/null 2>&1
                 nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"pointer","button":"press"}' >/dev/null 2>&1

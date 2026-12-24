@@ -1105,3 +1105,39 @@ Fenster behalten den Nocta-Rahmen (Qt, GTK, Firefox, Electron mit Systemrahmen).
 **Folgen:** Kein doppelter Knopfsatz mehr; schließen und verschieben über die Knöpfe der App,
 Super+Q und Super+Ziehen. Die Ecken-Flicken überdecken auch die schwarzen Ecken von
 GTK4-Dialogen über X11 (KI-COMP-017).
+
+## D-095 · 2026-12-24 · angenommen · /etc-Dateien von Nocta kommen über das Paket-Update
+**Kontext:** Das Paket nocta-desktop lieferte nur /usr aus. Änderungen an Nocta-Dateien unter /etc
+(Standard-Apps, Autostart, Paketquelle, polkit, Dienste) erreichten installierte Systeme nie.
+Echte dpkg-conffiles gehen nicht: die Dateien liegen auf ISO-Systemen schon da, ohne dass dpkg sie
+kennt, und der Installer ändert manche (greetd).
+**Entscheidung:** Das Paket bringt die /etc-Dateien aus system/overlay unter /usr/share/nocta/etc mit,
+dazu die Prüfsummen aller je ausgelieferten Fassungen aus der Git-Geschichte
+(/usr/share/nocta/etc-known.sha256; die CI klont dafür vollständig). `/usr/lib/nocta/etc-sync` im
+postinst ersetzt eine Datei nur, wenn sie einer früheren Nocta-Fassung gleicht. Selbst geänderte
+Dateien bleiben, die neue Fassung liegt als `.nocta-neu` daneben. Fehlende Dateien werden angelegt,
+außer sie wurden nach dem Anlegen gelöscht (/var/lib/nocta/etc-sync.list). Bei geänderten
+initramfs-Teilen läuft update-initramfs.
+**Folgen:** Nocta-Vorgaben unter /etc wandern mit jedem Update mit, ohne eigene Änderungen zu
+überschreiben. Nicht abgedeckt: Änderungen, die image/customize.sh per Befehl macht (Dienste
+aktivieren, Zeilen anhängen); die brauchen weiter einen Schritt im postinst. Neue systemd-Dienste
+werden angelegt, aber nicht eingeschaltet.
+
+## D-096 · 2026-12-24 · angenommen · Schlüsselbund auch bei automatischer Anmeldung und für Electron-Apps
+**Kontext:** Auf dem PC des Nutzers meldete Claude Desktop „no system keyring“: Anmeldung und
+Geheimnisse würden nicht gespeichert bzw. nicht verschlüsselt. gnome-keyring war installiert
+(D-058). Zwei Ursachen: Chromium/Electron wählt den Passwortspeicher nach der Desktop-Umgebung und
+nimmt bei unbekanntem XDG_CURRENT_DESKTOP („Nocta“) den Klartext-Speicher (base/nix/xdg_util.cc,
+Rückfall über DESKTOP_SESSION und GNOME_DESKTOP_SESSION_ID). Und bei automatischer Anmeldung gibt
+es kein Passwort für pam_gnome_keyring, der Schlüsselbund fehlt oder bleibt gesperrt (im Test kam
+jedes Mal die Passwortabfrage von gcr-prompter).
+**Entscheidung:** nocta-session setzt `GNOME_DESKTOP_SESSION_ID=this-is-deprecated` (nur Chromium
+und xdg-utils lesen das noch; XDG_CURRENT_DESKTOP bleibt „Nocta“, Qt, GTK und Portale verhalten
+sich nicht als GNOME). `/usr/lib/nocta/keyring-setup` legt bei automatischer Anmeldung den
+Schlüsselbund „login“ mit leerem Passwort an, wenn es noch keinen gibt (gnome-keyring öffnet ihn
+dann ohne Nachfrage, gespeichert unverschlüsselt im eigenen Benutzerordner, wie bei GNOME mit
+automatischer Anmeldung), und startet den Secret Service. Bei Anmeldung mit Passwort macht das
+weiter PAM, mit dem Anmeldepasswort.
+**Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
+Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
+Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.

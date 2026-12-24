@@ -4,6 +4,8 @@
 log() { echo "NOCTA-DRM-LOG: update: $*" > /dev/ttyS0 2>/dev/null; }
 ver() { dpkg-query -W -f='${Version}' nocta-desktop 2>/dev/null; }
 log "vorher $(ver)"
+# Eigene Änderung simulieren: etc-sync muss sie stehen lassen (D-095)
+echo "<!-- eigene Änderung (Update-Test) -->" >> /etc/fonts/local.conf
 i=0
 until getent hosts github.com >/dev/null 2>&1 || [ $i -ge 30 ]; do sleep 2; i=$((i + 1)); done
 timeout 300 apt-get update -q > /run/nocta-update-apt.log 2>&1
@@ -12,3 +14,5 @@ log "angeboten $(apt-cache policy nocta-desktop 2>/dev/null | grep -i 'kandidat\
 DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --only-upgrade \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold nocta-desktop >> /run/nocta-update-apt.log 2>&1
 log "install rc=$? nachher $(ver)"
+grep "nocta-etc-sync" /run/nocta-update-apt.log | while read -r l; do log "etc: $l"; done
+log "etc: webm=$(grep '^video/webm=' /etc/xdg/mimeapps.list) eigen=$(grep -c 'eigene Änderung' /etc/fonts/local.conf) neu=$(ls /etc/fonts/local.conf.nocta-neu 2>/dev/null) liste=$(wc -l < /var/lib/nocta/etc-sync.list 2>/dev/null)"

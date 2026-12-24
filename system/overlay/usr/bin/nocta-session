@@ -5,6 +5,11 @@
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland
+# Electron/Chromium wählt den Passwortspeicher nach der Desktop-Umgebung; „Nocta“ kennt es nicht
+# und speichert dann ungeschützt im Klartext („no system keyring“, D-096). Diese veraltete Variable
+# lässt es den Secret Service (gnome-keyring) nehmen, ohne dass sich Qt, GTK oder Portale als GNOME
+# verhalten (die lesen XDG_CURRENT_DESKTOP).
+export GNOME_DESKTOP_SESSION_ID=this-is-deprecated
 # Flatpak-Apps (D-044) im Starter: ihre Desktop-Dateien liegen unter exports/share
 FP_USER="${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share"
 export XDG_DATA_DIRS="$FP_USER:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -12,6 +17,8 @@ export XDG_DATA_DIRS="$FP_USER:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/
 [ -f /usr/share/nocta/flathub.flatpakrepo ] && command -v flatpak >/dev/null && \
     flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo 2>/dev/null
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
+# Schlüsselbund entsperren bzw. bei automatischer Anmeldung anlegen (D-096)
+[ -x /usr/lib/nocta/keyring-setup ] && /usr/lib/nocta/keyring-setup
 # Zeiger: Nocta zeichnet ihn selbst; Apps, die noch eigene Cursor-Bilder laden (XCursor),
 # bekommen dieselben Formen als Theme. Ein anderes Theme wählt man unter Einstellungen →
 # Eingabe & Geräte (Zeile theme= in ~/.config/nocta/pointer).
@@ -28,5 +35,5 @@ export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # ~/.config/autostart, die für Nocta gelten (OnlyShowIn/NotShowIn, TryExec).
 # Der polkit-Agent (D-022) fragt nach dem Passwort, wenn Systemänderungen eine Anmeldung brauchen.
 exec /usr/lib/nocta/compositor-start --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
-    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS NOCTA_IPC; nocta-notifyd & nocta-sounds & nocta-update-check & { sleep 20; nocta-ctl icons fetch >/dev/null 2>&1; } & { command -v cliphist >/dev/null && wl-paste --watch cliphist -max-items 200 store & } ;  nocta-panel & nocta-widgets & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & nocta-ctl autostart run >/dev/null & exec ${NOCTA_TERMINAL:-foot}" \
+    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS NOCTA_IPC GNOME_DESKTOP_SESSION_ID; nocta-notifyd & nocta-sounds & nocta-update-check & { sleep 20; nocta-ctl icons fetch >/dev/null 2>&1; } & { command -v cliphist >/dev/null && wl-paste --watch cliphist -max-items 200 store & } ;  nocta-panel & nocta-widgets & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & nocta-ctl autostart run >/dev/null & exec ${NOCTA_TERMINAL:-foot}" \
     2>"${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"
