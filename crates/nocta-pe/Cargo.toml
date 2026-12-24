@@ -23,6 +23,8 @@ png = "0.17"
 dlmalloc = "0.2"
 # bcrypt.dll: ECDSA P-256 (Inno-Setup-Signaturen), D-031
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+# DPAPI (CryptProtectData): AES-256-GCM; steckt schon in rustls-webpki
+ring = "0.17"
 # Hashfunktionen für bcrypt/advapi32 (CNG und CryptoAPI)
 sha2 = "0.10"
 sha1 = "0.10"

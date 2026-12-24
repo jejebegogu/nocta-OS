@@ -14,6 +14,7 @@ use super::handles::{self, Object, INVALID_HANDLE_VALUE};
 use super::kernel32::{Bool, FALSE, TRUE};
 use crate::{mem, teb};
 use std::collections::HashMap;
+use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::{Arc, Mutex};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -44,6 +45,8 @@ struct Section {
     fd: i32,
     size: u64,
     protect: u32,
+    /// Aus der Auslagerungsdatei statt aus einer Datei des Programms
+    pagefile: bool,
 }
 impl Drop for Section {
     fn drop(&mut self) {
@@ -71,10 +74,63 @@ pub(crate) fn forget(h: usize) {
     with(|s| s.handles.remove(&h));
 }
 
+/// Abbildung mit den verlangten Rechten; `wanted` ist None bei DUPLICATE_SAME_ACCESS. Mehr Rechte als das Ausgangshandle bekommt das neue nie, auch wenn
+/// Windows sie dem Besitzer ohne Zugriffsliste gewähren würde: Chromium verlässt sich darauf, dass
+/// ein nur lesbar weitergegebener Speicher nur lesbar bleibt.
+fn reduced(h: usize, wanted: Option<u32>) -> Result<(Arc<Section>, u32), u32> {
+    const GENERIC: [(u32, u32); 4] =
+        [(0x8000_0000, FILE_MAP_READ), (0x4000_0000, FILE_MAP_WRITE), (0x2000_0000, FILE_MAP_EXECUTE), (0x1000_0000, FILE_MAP_ALL_ACCESS)];
+    const MAP_RIGHTS: u32 = FILE_MAP_WRITE | FILE_MAP_READ | FILE_MAP_EXECUTE;
+    let (sec, access) = with(|s| s.handles.get(&h).cloned()).ok_or(ERROR_INVALID_HANDLE)?;
+    let Some(wanted) = wanted else { return Ok((sec, access)) };
+    let specific = GENERIC.iter().filter(|g| wanted & g.0 != 0).fold(wanted & 0x0FFF_FFFF, |a, g| a | g.1);
+    if specific & MAP_RIGHTS & !access != 0 {
+        return Err(ERROR_ACCESS_DENIED);
+    }
+    Ok((sec, specific))
+}
+
 /// Weiteres Handle auf dieselbe Abbildung (DuplicateHandle)
-pub(crate) fn duplicate(h: usize) -> Option<usize> {
-    let (sec, access) = with(|s| s.handles.get(&h).cloned())?;
-    Some(new_handle(sec, access))
+pub(crate) fn duplicate(h: usize, wanted: Option<u32>) -> Result<usize, u32> {
+    reduced(h, wanted).map(|(sec, access)| new_handle(sec, access))
+}
+
+/// Beschreibung und Deskriptor für einen anderen Prozess (xproc.rs). Darf der nur lesen, bekommt er
+/// auch von Linux nur einen lesbaren Deskriptor.
+pub(super) fn export(h: usize, wanted: Option<u32>) -> Result<(serde_json::Value, OwnedFd), u32> {
+    let (sec, access) = reduced(h, wanted)?;
+    let info = serde_json::json!({"size": sec.size, "protect": sec.protect, "pagefile": sec.pagefile, "access": access});
+    if access & FILE_MAP_WRITE == 0 {
+        if let Ok(f) = std::fs::File::open(format!("/proc/self/fd/{}", sec.fd)) {
+            return Ok((info, f.into()));
+        }
+    }
+    // SAFETY: gültiger Deskriptor des Abschnitts; das Duplikat gehört uns
+    match unsafe { libc::fcntl(sec.fd, libc::F_DUPFD_CLOEXEC, 3) } {
+        -1 => Err(errno_to_win(errno(), None)),
+        // SAFETY: eben dupliziert
+        fd => Ok((info, unsafe { OwnedFd::from_raw_fd(fd) })),
+    }
+}
+
+/// Gegenstück zu `export`: liefert den Schritt, der das fertige Handle mit der Abbildung verbindet
+pub(super) fn import(v: &serde_json::Value, fd: OwnedFd) -> Option<impl FnOnce(usize)> {
+    let number = |k: &str| v[k].as_u64();
+    let (size, protect, access) = (number("size")?, number("protect")? as u32, number("access")? as u32);
+    let sec = Arc::new(Section { fd: fd.into_raw_fd(), size, protect, pagefile: v["pagefile"] == true });
+    Some(move |h| {
+        with(|s| s.handles.insert(h, (sec, access)));
+    })
+}
+
+/// Rechte des Handles (NtQueryObject)
+pub(super) fn access(h: usize) -> Option<u32> {
+    with(|s| s.handles.get(&h).map(|(_, access)| *access))
+}
+
+/// Größe und Herkunft einer Abbildung (NtQuerySection)
+pub(super) fn describe(h: usize) -> Option<(u64, bool)> {
+    with(|s| s.handles.get(&h).map(|(sec, _)| (sec.size, sec.pagefile)))
 }
 
 fn key(name: &str) -> String {
@@ -155,7 +211,7 @@ fn create(file: usize, protect: u32, size: u64, name: Option<String>) -> usize {
         }
         (fd, size)
     };
-    let sec = Arc::new(Section { fd, size, protect: page });
+    let sec = Arc::new(Section { fd, size, protect: page, pagefile });
     if let Some(n) = name.as_deref().filter(|n| !n.is_empty()) {
         with(|s| s.names.insert(key(n), Arc::downgrade(&sec)));
     }
@@ -163,11 +219,11 @@ fn create(file: usize, protect: u32, size: u64, name: Option<String>) -> usize {
     new_handle(sec, FILE_MAP_ALL_ACCESS)
 }
 
-unsafe extern "win64" fn CreateFileMappingW(file: usize, _sa: usize, protect: u32, hi: u32, lo: u32, name: *const u16) -> usize {
-    create(file, protect, (hi as u64) << 32 | lo as u64, str_w(name))
+unsafe extern "win64" fn CreateFileMappingW(file: usize, sa: usize, protect: u32, hi: u32, lo: u32, name: *const u16) -> usize {
+    super::kernelmore::created(create(file, protect, (hi as u64) << 32 | lo as u64, str_w(name)), sa)
 }
-unsafe extern "win64" fn CreateFileMappingA(file: usize, _sa: usize, protect: u32, hi: u32, lo: u32, name: *const u8) -> usize {
-    create(file, protect, (hi as u64) << 32 | lo as u64, str_a(name))
+unsafe extern "win64" fn CreateFileMappingA(file: usize, sa: usize, protect: u32, hi: u32, lo: u32, name: *const u8) -> usize {
+    super::kernelmore::created(create(file, protect, (hi as u64) << 32 | lo as u64, str_a(name)), sa)
 }
 
 fn open(access: u32, name: Option<String>) -> usize {
@@ -243,10 +299,17 @@ unsafe extern "win64" fn MapViewOfFileEx(h: usize, access: u32, hi: u32, lo: u32
             }
         }
     } else {
-        None
+        // Windows legt Ansichten auf 64-KiB-Grenzen: Platz reservieren, dann darüber abbilden
+        mem::map_aligned(len, libc::PROT_NONE).map(|p| (p, libc::MAP_FIXED))
     };
-    let (addr, extra) = at.unwrap_or((0, 0));
+    let Some((addr, extra)) = at else {
+        teb::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    };
     let p = libc::mmap(addr as *mut _, len, prot, flags | extra, sec.fd, off as i64);
+    if p == libc::MAP_FAILED && base == 0 {
+        libc::munmap(addr as *mut _, len); // Reservierung zurückgeben
+    }
     if p == libc::MAP_FAILED || (base != 0 && p as usize != base) {
         teb::set_last_error(if base != 0 { ERROR_INVALID_ADDRESS } else { ERROR_NOT_ENOUGH_MEMORY });
         return 0;
@@ -274,8 +337,9 @@ unsafe extern "win64" fn UnmapViewOfFile(base: usize) -> Bool {
         teb::set_last_error(ERROR_INVALID_ADDRESS);
         return FALSE;
     };
-    libc::munmap(base as *mut _, len);
+    // Erst austragen: nach munmap kann ein anderer Thread die Adresse sofort neu bekommen
     mem::untrack(base, len);
+    libc::munmap(base as *mut _, len);
     TRUE
 }
 

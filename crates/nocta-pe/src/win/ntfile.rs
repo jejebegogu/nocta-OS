@@ -624,6 +624,30 @@ unsafe extern "win64" fn NtQueryInformationProcess(h: usize, class: u32, out: *m
 }
 
 /// RtlGetVersion(OSVERSIONINFO(EX)W*): wie GetVersionEx, liefert aber NTSTATUS
+/// SectionBasicInformation: Basisadresse (0, frei wählbar), Merkmale, Größe. Abbildungen von
+/// Programmdateien (SEC_IMAGE) legen wir nicht als Handle an, deshalb kommt das Merkmal nie vor.
+unsafe extern "win64" fn NtQuerySection(h: usize, class: u32, out: *mut u8, len: usize, ret: *mut u8) -> u32 {
+    const SECTION_BASIC_INFORMATION: u32 = 0;
+    const SEC_FILE: u32 = 0x80_0000;
+    const SEC_COMMIT: u32 = 0x800_0000;
+    if class != SECTION_BASIC_INFORMATION {
+        return STATUS_INVALID_INFO_CLASS;
+    }
+    // Zeiger, u32 und auf 8 Byte ausgerichtete Größe: 24 Byte bei 64 Bit, 16 bei 32 Bit
+    let ptr = wow::ptr_size();
+    let need = 2 * ptr + 8;
+    if out.is_null() || len != need {
+        return STATUS_INFO_LENGTH_MISMATCH;
+    }
+    let Some((size, pagefile)) = super::filemap::describe(h) else { return STATUS_INVALID_HANDLE };
+    std::ptr::write_bytes(out, 0, need);
+    (out.add(ptr) as *mut u32).write_unaligned(if pagefile { SEC_COMMIT } else { SEC_FILE });
+    (out.add(2 * ptr) as *mut u64).write_unaligned(size);
+    if !ret.is_null() {
+        wow::put_ptr(ret, need);
+    }
+    0
+}
 unsafe extern "win64" fn RtlGetVersion(p: *mut u8) -> u32 {
     if super::sysinfo::fill_version(p, true) == 0 {
         return STATUS_INVALID_PARAMETER;
@@ -698,6 +722,7 @@ pub fn exports() -> super::ExportTable {
         NtQueryDirectoryFile,
         NtQuerySystemInformation,
         NtQueryInformationProcess,
+        NtQuerySection,
         NtDeviceIoControlFile,
         NtCancelIoFileEx,
         NtClose,

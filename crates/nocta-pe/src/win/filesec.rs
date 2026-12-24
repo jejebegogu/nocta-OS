@@ -25,10 +25,10 @@ const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
 const ERROR_INVALID_ACL: u32 = 1336;
 const ERROR_INVALID_SECURITY_DESCR: u32 = 1338;
 
-const OWNER: u32 = 1;
-const GROUP: u32 = 2;
-const DACL: u32 = 4;
-const SACL: u32 = 8;
+pub(super) const OWNER: u32 = 1;
+pub(super) const GROUP: u32 = 2;
+pub(super) const DACL: u32 = 4;
+pub(super) const SACL: u32 = 8;
 
 const FILE_GENERIC_READ: u32 = 0x0012_0089;
 const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
@@ -118,7 +118,7 @@ pub(crate) fn descriptor(st: &libc::stat, info: u32) -> Vec<u8> {
     sd
 }
 
-fn stat_of(name: Option<String>) -> Result<(std::path::PathBuf, libc::stat), u32> {
+pub(super) fn stat_of(name: Option<String>) -> Result<(std::path::PathBuf, libc::stat), u32> {
     let p = name.and_then(|n| unix(&n)).ok_or(ERROR_FILE_NOT_FOUND)?;
     // SAFETY: Puffer passender Größe, gültiger C-String
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -174,7 +174,7 @@ unsafe fn part(sd: *const u8, idx: usize) -> *const u8 {
         crate::wow::get_ptr(sd.add(w + w * idx) as *const u8) as *const u8
     }
 }
-unsafe fn sid_vec(p: *const u8) -> Vec<u8> {
+pub(super) unsafe fn sid_vec(p: *const u8) -> Vec<u8> {
     std::slice::from_raw_parts(p, 8 + 4 * *p.add(1) as usize).to_vec()
 }
 
@@ -194,29 +194,41 @@ unsafe fn set(name: Option<String>, info: u32, sd: *const u8) -> Bool {
             return FALSE;
         }
     };
-    // Besitzer/Gruppe ändern hieße chown: nur erlaubt, wenn sie gleich bleiben
-    if info & OWNER != 0 {
-        let p = part(sd, 0);
-        if p.is_null() || sid_vec(p) != owner_sid(st.st_uid) {
-            teb::set_last_error(ERROR_INVALID_OWNER);
-            return FALSE;
+    let control = (sd.add(2) as *const u16).read_unaligned();
+    let acl = if control & 0x0004 == 0 { std::ptr::null() } else { part(sd, 3) };
+    match apply(&path, &st, info, part(sd, 0), part(sd, 1), acl) {
+        Ok(()) => TRUE,
+        Err(e) => {
+            teb::set_last_error(e);
+            FALSE
         }
     }
-    if info & GROUP != 0 {
-        let p = part(sd, 1);
-        if p.is_null() || sid_vec(p) != group_sid(st.st_gid) {
-            teb::set_last_error(ERROR_INVALID_PRIMARY_GROUP);
-            return FALSE;
-        }
+}
+
+/// Setzt, was `info` nennt. Ohne DACL (NULL) hat jeder vollen Zugriff (Doku).
+///
+/// # Safety
+/// Die Zeiger sind NULL oder zeigen auf SID bzw. ACL.
+pub(super) unsafe fn apply(
+    path: &std::path::Path,
+    st: &libc::stat,
+    info: u32,
+    owner: *const u8,
+    group: *const u8,
+    acl: *const u8,
+) -> Result<(), u32> {
+    // Besitzer/Gruppe ändern hieße chown: nur erlaubt, wenn sie gleich bleiben
+    if info & OWNER != 0 && (owner.is_null() || sid_vec(owner) != owner_sid(st.st_uid)) {
+        return Err(ERROR_INVALID_OWNER);
+    }
+    if info & GROUP != 0 && (group.is_null() || sid_vec(group) != group_sid(st.st_gid)) {
+        return Err(ERROR_INVALID_PRIMARY_GROUP);
     }
     if info & DACL == 0 {
-        return TRUE;
+        return Ok(());
     }
-    let control = (sd.add(2) as *const u16).read_unaligned();
-    let acl = part(sd, 3);
-    if control & 0x0004 == 0 || acl.is_null() {
-        // Keine DACL = Vollzugriff für alle (Doku)
-        return chmod(&path, (st.st_mode & 0o7000) | 0o777);
+    if acl.is_null() {
+        return chmod(path, (st.st_mode & 0o7000) | 0o777);
     }
     let count = (acl.add(4) as *const u16).read_unaligned();
     let total = (acl.add(2) as *const u16).read_unaligned() as usize;
@@ -225,15 +237,13 @@ unsafe fn set(name: Option<String>, info: u32, sd: *const u8) -> Bool {
     let mut at = 8usize;
     for _ in 0..count {
         if at + 8 > total {
-            teb::set_last_error(ERROR_INVALID_ACL);
-            return FALSE;
+            return Err(ERROR_INVALID_ACL);
         }
         let ace = acl.add(at);
         let (kind, size) = (*ace, (ace.add(2) as *const u16).read_unaligned() as usize);
         let mask = (ace.add(4) as *const u32).read_unaligned();
         if size < 16 || at + size > total {
-            teb::set_last_error(ERROR_INVALID_ACL);
-            return FALSE;
+            return Err(ERROR_INVALID_ACL);
         }
         let flags = *ace.add(1);
         at += size;
@@ -242,8 +252,7 @@ unsafe fn set(name: Option<String>, info: u32, sd: *const u8) -> Bool {
         }
         if kind != 0 {
             // Verweigernde oder Objekt-Einträge lassen sich in rwx nicht ausdrücken
-            teb::set_last_error(ERROR_NOT_SUPPORTED);
-            return FALSE;
+            return Err(ERROR_NOT_SUPPORTED);
         }
         let sid = sid_vec(ace.add(8));
         let bits = mask_to_bits(mask);
@@ -256,16 +265,15 @@ unsafe fn set(name: Option<String>, info: u32, sd: *const u8) -> Bool {
         }
         // Andere SIDs (z. B. SYSTEM, Administratoren) gibt es hier nicht; sie bekommen nichts.
     }
-    chmod(&path, (st.st_mode & 0o7000) | u << 6 | g << 3 | o)
+    chmod(path, (st.st_mode & 0o7000) | u << 6 | g << 3 | o)
 }
 
-fn chmod(p: &std::path::Path, mode: u32) -> Bool {
+fn chmod(p: &std::path::Path, mode: u32) -> Result<(), u32> {
     // SAFETY: gültiger C-String
     if unsafe { libc::chmod(cpath(p).as_ptr(), mode) } == 0 {
-        TRUE
+        Ok(())
     } else {
-        teb::set_last_error(errno_to_win(errno(), Some(p)));
-        FALSE
+        Err(errno_to_win(errno(), Some(p)))
     }
 }
 

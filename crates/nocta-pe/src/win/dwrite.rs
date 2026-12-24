@@ -6,17 +6,22 @@
 //! IDWriteLocalFontFileLoader, IDWriteFontFileStream, IDWriteGdiInterop, IDWriteFontFallback;
 //! OpenType-Spezifikation (Tabelle „name“).
 //!
-//! Umgesetzt ist, womit Programme ihre Schriftauswahl füllen und Schriftdateien selbst lesen:
-//! Familien, Schnitte, Namen, Maße, Zeichenvorrat, Tabellen, Dateipfade, Ersatzschriften. Text
-//! setzen und zeichnen (IDWriteTextFormat, IDWriteTextLayout, Glyphenbilder) sowie Schriften aus
-//! eigenen Ladern melden E_NOTIMPL (KI-PE-054).
+//! Umgesetzt ist, womit Programme ihre Schriftauswahl füllen, Schriftdateien selbst lesen und Text
+//! mit eigenem Satz zeichnen (Skia, Chromium): Familien, Schnitte, Namen, Maße, Zeichenvorrat,
+//! Tabellen, Dateipfade, Ersatzschriften, Sammlungen und Dateien aus eigenen Ladern (custom.rs),
+//! Umrisse und Glyphenbilder (draw.rs). Den Satz selbst (IDWriteTextFormat, IDWriteTextLayout,
+//! IDWriteTextAnalyzer) gibt es nicht; die Aufrufe melden E_NOTIMPL (KI-PE-054).
+
+mod custom;
+mod draw;
 
 use super::{fs, heap, paths};
 use crate::wow;
+use custom::CustomFile;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use ttf_parser::{name_id, Face, GlyphId, PlatformId, Tag};
 
 type HResult = i32;
@@ -35,8 +40,33 @@ const DWRITE_E_NOFONT: HResult = 0x8898_5002_u32 as i32;
 /// Texte je Sprache, Englisch zuerst
 type Names = Vec<(String, String)>;
 
+/// Woher der Inhalt einer Schrift kommt
+#[derive(Clone)]
+enum Source {
+    Local(PathBuf),
+    Custom(Arc<CustomFile>),
+}
+impl Source {
+    /// Inhalt der Datei. Bei `Custom` gilt er so lange wie das Objekt, das die Quelle hält.
+    fn data(&self) -> Option<&'static [u8]> {
+        match self {
+            Source::Local(p) => file_data(p),
+            Source::Custom(c) => c.data(),
+        }
+    }
+}
+impl PartialEq for Source {
+    fn eq(&self, other: &Source) -> bool {
+        match (self, other) {
+            (Source::Local(a), Source::Local(b)) => a == b,
+            (Source::Custom(a), Source::Custom(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
 struct FontRec {
-    path: PathBuf,
+    source: Source,
     index: u32,
     family: usize,
     faces: Names,
@@ -130,8 +160,9 @@ fn names(face: &Face, id: u16) -> Names {
     v
 }
 
-fn catalog() -> &'static Catalog {
-    static C: OnceLock<Catalog> = OnceLock::new();
+/// Schriften des Systems
+fn catalog() -> &'static Arc<Catalog> {
+    static C: OnceLock<Arc<Catalog>> = OnceLock::new();
     C.get_or_init(|| {
         let mut files = Vec::new();
         for d in font_dirs() {
@@ -139,9 +170,15 @@ fn catalog() -> &'static Catalog {
         }
         files.sort();
         files.dedup();
+        Arc::new(Catalog::new(files.into_iter().map(Source::Local)))
+    })
+}
+
+impl Catalog {
+    fn new(files: impl Iterator<Item = Source>) -> Catalog {
         let mut c = Catalog::default();
-        for path in files {
-            let Some(data) = file_data(&path) else { continue };
+        for source in files {
+            let Some(data) = source.data() else { continue };
             for index in 0..ttf_parser::fonts_in_collection(data).unwrap_or(1) {
                 let Ok(face) = Face::parse(data, index) else { continue };
                 let pick = |a, b| Some(names(&face, a)).filter(|n| !n.is_empty()).unwrap_or_else(|| names(&face, b));
@@ -153,7 +190,7 @@ fn catalog() -> &'static Catalog {
                 });
                 c.families[family].fonts.push(c.fonts.len());
                 c.fonts.push(FontRec {
-                    path: path.clone(),
+                    source: source.clone(),
                     index,
                     family,
                     faces: pick(name_id::TYPOGRAPHIC_SUBFAMILY, name_id::SUBFAMILY),
@@ -168,45 +205,51 @@ fn catalog() -> &'static Catalog {
             }
         }
         c
-    })
+    }
+
+    /// Nummer der Familie mit diesem Namen, Groß- und Kleinschreibung egal
+    fn find(&self, name: &str) -> Option<usize> {
+        let name = name.to_lowercase();
+        self.families.iter().position(|f| f.names.iter().any(|(_, n)| n.to_lowercase() == name))
+    }
+
+    /// Schnitte einer Familie, der passendste zuerst: Breite, dann Stil, dann Strichstärke
+    fn matching(&self, family: &Family, weight: u32, stretch: u32, style: u32) -> Vec<usize> {
+        let mut v = family.fonts.clone();
+        v.sort_by_key(|&i| {
+            let f = &self.fonts[i];
+            let slant = match (style, f.style) {
+                (a, b) if a == b => 0,
+                (0, _) | (_, 0) => 2,
+                _ => 1, // kursiv und schräggestellt vertreten einander
+            };
+            ((f.stretch as i32 - stretch as i32).abs(), slant, (f.weight as i32 - weight as i32).abs())
+        });
+        v
+    }
 }
 
 impl FontRec {
     fn face(&self) -> Option<Face<'static>> {
-        Face::parse(file_data(&self.path)?, self.index).ok()
+        Face::parse(self.source.data()?, self.index).ok()
     }
     fn has(&self, c: u32) -> bool {
         self.face().zip(char::from_u32(c)).is_some_and(|(f, c)| f.glyph_index(c).is_some())
     }
 }
 
-/// Schnitte einer Familie, der passendste zuerst: Breite, dann Stil, dann Strichstärke
-fn matching(family: &Family, weight: u32, stretch: u32, style: u32) -> Vec<usize> {
-    let mut v = family.fonts.clone();
-    v.sort_by_key(|&i| {
-        let f = &catalog().fonts[i];
-        let slant = match (style, f.style) {
-            (a, b) if a == b => 0,
-            (0, _) | (_, 0) => 2,
-            _ => 1, // kursiv und schräggestellt vertreten einander
-        };
-        ((f.stretch as i32 - stretch as i32).abs(), slant, (f.weight as i32 - weight as i32).abs())
-    });
-    v
-}
-
 // ---- COM-Objekte ------------------------------------------------------------------------------------
 
 enum Data {
     Factory,
-    Collection,
-    Family(usize),
+    Collection(Arc<Catalog>),
+    Family(Arc<Catalog>, usize),
     /// Liste von Schnitten (GetMatchingFonts)
-    List(Vec<usize>),
-    Font(usize),
+    List(Arc<Catalog>, Vec<usize>),
+    Font(Arc<Catalog>, usize),
     Strings(Names),
     Face {
-        path: PathBuf,
+        source: Source,
         index: u32,
         simulations: u32,
     },
@@ -214,10 +257,25 @@ enum Data {
     File {
         key: Box<[u16]>,
     },
+    /// Datei aus dem Lader eines Programms
+    Custom(Arc<CustomFile>),
     Loader,
     Stream(PathBuf),
     Interop,
     Fallback,
+    /// Ziffernersatz (IDWriteNumberSubstitution): hat keine eigenen Methoden
+    Numbers,
+    Params(draw::Params),
+    Analysis(draw::Analysis),
+}
+
+/// Argumente der Methoden einer Tabelle für 32-Bit-Programme
+#[derive(Clone, Copy)]
+enum Args {
+    /// Zahl der Wörter je Methode
+    Words(&'static [u8]),
+    /// Arten der Argumente je Methode (mit Gleitkommazahlen, siehe `com_vtable_sig`)
+    Kinds(&'static [&'static [u8]]),
 }
 #[repr(C)]
 struct Obj {
@@ -233,42 +291,59 @@ unsafe impl<const N: usize> Sync for Vtbl<N> {}
 /// Tabelle einer Schnittstelle: Methoden hinter IUnknown mit der Zahl ihrer 32-Bit-Argumentplätze
 macro_rules! vtable {
     ($name:ident, $argc:ident, $n:literal, [$($f:expr => $a:literal),* $(,)?]) => {
-        static $name: Vtbl<$n> = Vtbl([qi as *const (), add as *const (), rel as *const (), $($f as *const ()),*]);
-        const $argc: [u8; $n] = [3, 1, 1, $($a),*];
+        static $name: Vtbl<$n> = Vtbl([qi as *const (), add as *const (), rel as *const (), $($f as *const (),)*]);
+        const $argc: [u8; $n] = [3, 1, 1, $($a,)*];
+    };
+}
+/// Wie `vtable!`, mit den Arten der Argumente
+macro_rules! vtable_kinds {
+    ($name:ident, $kinds:ident, $n:literal, [$($f:expr => $a:literal),* $(,)?]) => {
+        static $name: Vtbl<$n> = Vtbl([qi as *const (), add as *const (), rel as *const (), $($f as *const (),)*]);
+        static $kinds: [&[u8]; $n] = [b"www", b"w", b"w", $($a,)*];
     };
 }
 
-vtable!(FACTORY, FACTORY_ARGC, 31, [
-    get_system_collection => 3,
-    missing => 5,
-    missing => 2,
-    missing => 2,
-    create_file_reference => 4,
-    missing => 5,
-    create_font_face => 7,
-    missing => 2,
-    missing => 3,
-    missing => 7,
-    missing => 2,
-    missing => 2,
-    missing => 9,
-    missing => 2,
-    get_gdi_interop => 2,
-    missing => 7,
-    missing => 10,
-    missing => 3,
-    missing => 2,
-    missing => 5,
-    missing => 9,
+vtable_kinds!(FACTORY, FACTORY_KINDS, 40, [
+    get_system_collection => b"www",
+    custom::create_collection => b"wwwww",
+    custom::register_loader => b"ww",
+    custom::unregister_loader => b"ww",
+    create_file_reference => b"wwww",
+    custom::create_file_reference => b"wwwww",
+    create_font_face => b"wwwwwww",
+    draw::create_params => b"ww",
+    draw::create_monitor_params => b"www",
+    draw::create_custom_params => b"wfffwww",
+    custom::register_loader => b"ww",
+    custom::unregister_loader => b"ww",
+    missing => b"wwwwwwwww", // CreateTextFormat
+    missing => b"ww",
+    get_gdi_interop => b"ww",
+    missing => b"wwwwwww", // CreateTextLayout
+    missing => b"wwwwwwwwww",
+    missing => b"www",
+    missing => b"ww", // CreateTextAnalyzer
+    number_substitution => b"wwwww",
+    draw::create_analysis => b"wwfwwwffw",
     // IDWriteFactory1
-    missing => 3,
-    missing => 8,
+    missing => b"www",
+    draw::create_custom_params1 => b"wffffwww",
     // IDWriteFactory2
-    get_fallback => 2,
-    missing => 2,
-    missing => 9,
-    missing => 9,
-    missing => 10,
+    get_fallback => b"ww",
+    missing => b"ww",
+    draw::translate_color_run => b"wffwwwwww",
+    draw::create_custom_params2 => b"wffffwwww",
+    draw::create_analysis2 => b"wwwwwwwffw",
+    // IDWriteFactory3: Schriftsätze und nachladbare Schriften gibt es nicht (KI-PE-054)
+    draw::create_analysis3 => b"wwwwwwwffw",
+    missing => b"wffffwwww",
+    missing => b"wwwww",
+    missing => b"wwwwww",
+    missing => b"ww", // GetSystemFontSet
+    missing => b"ww",
+    missing => b"www",
+    missing => b"wwww", // GetSystemFontCollection (IDWriteFontCollection1)
+    missing => b"ww",
 ]);
 vtable!(COLLECTION, COLLECTION_ARGC, 7, [
     family_count => 1,
@@ -312,22 +387,22 @@ vtable!(STRINGS, STRINGS_ARGC, 9, [
     strings_len => 3,
     strings_get => 4,
 ]);
-vtable!(FACE, FACE_ARGC, 18, [
-    face_type => 1,
-    face_files => 3,
-    face_index => 1,
-    face_simulations => 1,
-    face_symbol => 1,
-    face_metrics => 2,
-    face_glyph_count => 1,
-    face_glyph_metrics => 5,
-    face_glyph_indices => 4,
-    face_table => 6,
-    face_release_table => 2,
-    missing => 9,
-    missing => 6,
-    missing => 5,
-    missing => 9,
+vtable_kinds!(FACE, FACE_KINDS, 18, [
+    face_type => b"w",
+    face_files => b"www",
+    face_index => b"w",
+    face_simulations => b"w",
+    face_symbol => b"w",
+    face_metrics => b"ww",
+    face_glyph_count => b"w",
+    face_glyph_metrics => b"wwwww",
+    face_glyph_indices => b"wwww",
+    face_table => b"wwwwww",
+    face_release_table => b"ww",
+    draw::glyph_run_outline => b"wfwwwwwww",
+    draw::recommended_mode => b"wffwww",
+    draw::gdi_metrics => b"wffww",
+    draw::gdi_glyph_metrics => b"wffwwwwww",
 ]);
 vtable!(FILE, FILE_ARGC, 6, [
     file_key => 3,
@@ -366,6 +441,24 @@ vtable!(INTEROP, INTEROP_ARGC, 8, [
 ]);
 vtable!(FALLBACK, FALLBACK_ARGC, 4, [map_characters => 12]);
 
+vtable_kinds!(PARAMS, PARAMS_KINDS, 10, [
+    draw::params_gamma => b"w>f",
+    draw::params_contrast => b"w>f",
+    draw::params_clear_type => b"w>f",
+    draw::params_geometry => b"w",
+    draw::params_mode => b"w",
+    // IDWriteRenderingParams1
+    draw::params_gray_contrast => b"w>f",
+    // IDWriteRenderingParams2
+    draw::params_grid_fit => b"w",
+]);
+vtable!(NUMBERS, NUMBERS_ARGC, 3, []);
+vtable!(ANALYSIS, ANALYSIS_ARGC, 6, [
+    draw::analysis_bounds => 3,
+    draw::analysis_texture => 5,
+    draw::analysis_blend => 5,
+]);
+
 const fn guid(d1: u32, d2: u16, d3: u16, d4: u64) -> [u8; 16] {
     let (a, b, c, d) = (d1.to_le_bytes(), d2.to_le_bytes(), d3.to_le_bytes(), d4.to_be_bytes());
     [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]
@@ -373,6 +466,7 @@ const fn guid(d1: u32, d2: u16, d3: u16, d4: u64) -> [u8; 16] {
 const IUNKNOWN: [u8; 16] = guid(0, 0, 0, 0xC000_0000_0000_0046);
 const IFACTORY: [u8; 16] = guid(0xB859_EE5A, 0xD838, 0x4B5B, 0xA2E8_1ADC_7D93_DB48);
 const IFACTORY1: [u8; 16] = guid(0x3057_2F99, 0xDAC6, 0x41DB, 0xA16E_0486_307E_606A);
+const IFACTORY3: [u8; 16] = guid(0x9A1B_41C3, 0xD3BB, 0x466A, 0x87FC_FE67_556A_3B65);
 const IFACTORY2: [u8; 16] = guid(0x0439_FC60, 0xCA44, 0x4994, 0x8DEE_3A9A_F7B7_32EC);
 const ICOLLECTION: [u8; 16] = guid(0xA84C_EE02, 0x3EEA, 0x4EEE, 0xA827_87C1_A02A_0FCC);
 const IFAMILY: [u8; 16] = guid(0xDA20_D8EF, 0x812A, 0x4C43, 0x9802_62EC_4ABD_7ADD);
@@ -388,45 +482,63 @@ const ILOCAL: [u8; 16] = guid(0xB2D9_F3EC, 0xC9FE, 0x4A11, 0xA2EC_D862_08F7_C0A2
 const ISTREAM: [u8; 16] = guid(0x6D48_65FE, 0x0AB8, 0x4D91, 0x8F62_5DD6_BE34_A3E0);
 const IINTEROP: [u8; 16] = guid(0x1EDD_9491, 0x9853, 0x4299, 0x898F_6432_983B_6F3A);
 const IFALLBACK: [u8; 16] = guid(0xEFA0_08F9, 0xF7A1, 0x48BF, 0xB05C_F224_713C_C0FF);
+const IPARAMS: [u8; 16] = guid(0x2F0D_A53A, 0x2ADD, 0x47CD, 0x82EE_D9EC_3468_8E75);
+const IPARAMS1: [u8; 16] = guid(0x9441_3CF4, 0xA6FC, 0x4248, 0x8B50_6674_348F_CAD3);
+const IPARAMS2: [u8; 16] = guid(0xF9D7_11C3, 0x9777, 0x40AE, 0x87E8_3E5A_F9BF_0948);
+const INUMBERS: [u8; 16] = guid(0x1488_5CC9, 0xBAB0, 0x4F90, 0xB6ED_5C36_6A2C_D03D);
+const IANALYSIS: [u8; 16] = guid(0x7D97_DBF7, 0xE085, 0x42D4, 0x81E3_6A88_3BDE_D118);
 
 impl Data {
-    fn vtable(&self) -> (&'static [*const ()], &'static [u8]) {
+    fn vtable(&self) -> (&'static [*const ()], Args) {
         match self {
-            Data::Factory => (&FACTORY.0, &FACTORY_ARGC),
-            Data::Collection => (&COLLECTION.0, &COLLECTION_ARGC),
-            Data::Family(_) | Data::List(_) => (&FAMILY.0, &FAMILY_ARGC),
-            Data::Font(_) => (&FONT.0, &FONT_ARGC),
-            Data::Strings(_) => (&STRINGS.0, &STRINGS_ARGC),
-            Data::Face { .. } => (&FACE.0, &FACE_ARGC),
-            Data::File { .. } => (&FILE.0, &FILE_ARGC),
-            Data::Loader => (&LOADER.0, &LOADER_ARGC),
-            Data::Stream(_) if wow::active() => (&STREAM32.0, &STREAM32_ARGC),
-            Data::Stream(_) => (&STREAM.0, &STREAM_ARGC),
-            Data::Interop => (&INTEROP.0, &INTEROP_ARGC),
-            Data::Fallback => (&FALLBACK.0, &FALLBACK_ARGC),
+            Data::Factory => (&FACTORY.0, Args::Kinds(&FACTORY_KINDS)),
+            Data::Collection(_) => (&COLLECTION.0, Args::Words(&COLLECTION_ARGC)),
+            Data::Family(..) | Data::List(..) => (&FAMILY.0, Args::Words(&FAMILY_ARGC)),
+            Data::Font(..) => (&FONT.0, Args::Words(&FONT_ARGC)),
+            Data::Strings(_) => (&STRINGS.0, Args::Words(&STRINGS_ARGC)),
+            Data::Face { .. } => (&FACE.0, Args::Kinds(&FACE_KINDS)),
+            Data::File { .. } | Data::Custom(_) => (&FILE.0, Args::Words(&FILE_ARGC)),
+            Data::Loader => (&LOADER.0, Args::Words(&LOADER_ARGC)),
+            Data::Stream(_) if wow::active() => (&STREAM32.0, Args::Words(&STREAM32_ARGC)),
+            Data::Stream(_) => (&STREAM.0, Args::Words(&STREAM_ARGC)),
+            Data::Interop => (&INTEROP.0, Args::Words(&INTEROP_ARGC)),
+            Data::Fallback => (&FALLBACK.0, Args::Words(&FALLBACK_ARGC)),
+            Data::Numbers => (&NUMBERS.0, Args::Words(&NUMBERS_ARGC)),
+            Data::Params(_) => (&PARAMS.0, Args::Kinds(&PARAMS_KINDS)),
+            Data::Analysis(_) => (&ANALYSIS.0, Args::Words(&ANALYSIS_ARGC)),
         }
     }
     fn interfaces(&self) -> &'static [[u8; 16]] {
         match self {
-            Data::Factory => &[IFACTORY, IFACTORY1, IFACTORY2],
-            Data::Collection => &[ICOLLECTION],
-            Data::Family(_) => &[IFAMILY, ILIST],
-            Data::List(_) => &[ILIST],
-            Data::Font(_) => &[IFONT, IFONT1, IFONT2],
+            Data::Factory => &[IFACTORY, IFACTORY1, IFACTORY2, IFACTORY3],
+            Data::Collection(_) => &[ICOLLECTION],
+            Data::Family(..) => &[IFAMILY, ILIST],
+            Data::List(..) => &[ILIST],
+            Data::Font(..) => &[IFONT, IFONT1, IFONT2],
             Data::Strings(_) => &[ISTRINGS],
             Data::Face { .. } => &[IFACE],
-            Data::File { .. } => &[IFILE],
+            Data::File { .. } | Data::Custom(_) => &[IFILE],
             Data::Loader => &[ILOADER, ILOCAL],
             Data::Stream(_) => &[ISTREAM],
             Data::Interop => &[IINTEROP],
             Data::Fallback => &[IFALLBACK],
+            Data::Numbers => &[INUMBERS],
+            Data::Params(_) => &[IPARAMS, IPARAMS1, IPARAMS2],
+            Data::Analysis(_) => &[IANALYSIS],
         }
     }
 }
 
+/// Adresse der Methodentabelle, die das Programm sieht
+fn table(data: &Data) -> usize {
+    match data.vtable() {
+        (methods, _) if !wow::active() => methods.as_ptr() as usize,
+        (methods, Args::Words(n)) => wow::com_vtable(methods, n),
+        (methods, Args::Kinds(k)) => wow::com_vtable_sig(methods, k),
+    }
+}
 fn new(data: Data) -> usize {
-    let (methods, argc) = data.vtable();
-    let vtbl = if wow::active() { wow::com_vtable(methods, argc) as *const usize } else { methods.as_ptr() as *const usize };
+    let vtbl = table(&data) as *const usize;
     Box::into_raw(Box::new(Obj { vtbl, refs: AtomicU32::new(1), data })) as usize
 }
 /// Neues Objekt an den Aufrufer geben
@@ -452,12 +564,18 @@ unsafe fn ours<'a>(p: usize) -> Option<&'a Data> {
         return None;
     }
     let vt = wow::get_ptr(p as *const u8);
-    let face = Data::Face { path: PathBuf::new(), index: 0, simulations: 0 };
-    let kinds = [Data::Collection, Data::Family(0), Data::Font(0), Data::Loader, Data::File { key: Box::new([]) }, face];
-    let known = kinds.iter().any(|k| {
-        let (m, a) = k.vtable();
-        vt == if wow::active() { wow::com_vtable(m, a) } else { m.as_ptr() as usize }
-    });
+    let c = catalog();
+    let face = Data::Face { source: Source::Local(PathBuf::new()), index: 0, simulations: 0 };
+    let kinds = [
+        Data::Collection(c.clone()),
+        Data::Family(c.clone(), 0),
+        Data::Font(c.clone(), 0),
+        Data::Loader,
+        Data::File { key: Box::new([]) },
+        Data::Params(draw::Params::default()),
+        face,
+    ];
+    let known = kinds.iter().any(|k| vt == table(k));
     known.then(|| data(p))
 }
 
@@ -500,7 +618,7 @@ unsafe extern "win64" fn DWriteCreateFactory(_kind: u32, iid: *const [u8; 16], o
     r
 }
 unsafe extern "win64" fn get_system_collection(_this: usize, out: *mut u8, _update: i32) -> HResult {
-    give(out, Data::Collection)
+    give(out, Data::Collection(catalog().clone()))
 }
 unsafe extern "win64" fn get_gdi_interop(_this: usize, out: *mut u8) -> HResult {
     give(out, Data::Interop)
@@ -508,8 +626,27 @@ unsafe extern "win64" fn get_gdi_interop(_this: usize, out: *mut u8) -> HResult 
 unsafe extern "win64" fn get_fallback(_this: usize, out: *mut u8) -> HResult {
     give(out, Data::Fallback)
 }
-fn file_for(path: &Path) -> Data {
-    Data::File { key: paths::to_windows(path).encode_utf16().chain([0]).collect() }
+/// CreateNumberSubstitution: Ziffern bleiben immer, wie sie sind (Methode NONE); andere Ersetzungen
+/// wären erst beim Textsatz sichtbar, den es hier nicht gibt.
+unsafe extern "win64" fn number_substitution(_this: usize, method: u32, _locale: usize, _ignore: i32, out: *mut u8) -> HResult {
+    match method {
+        0..=4 => give(out, Data::Numbers),
+        _ => fail(out, E_INVALIDARG),
+    }
+}
+fn file_for(source: &Source) -> Data {
+    match source {
+        Source::Local(path) => Data::File { key: paths::to_windows(path).encode_utf16().chain([0]).collect() },
+        Source::Custom(c) => Data::Custom(c.clone()),
+    }
+}
+/// Quelle hinter einem IDWriteFontFile, das wir angelegt haben
+unsafe fn file_source(file: usize) -> Result<Source, HResult> {
+    match ours(file) {
+        Some(Data::File { key }) => key_path(key).map(Source::Local).ok_or(DWRITE_E_FILENOTFOUND),
+        Some(Data::Custom(c)) => Ok(Source::Custom(c.clone())),
+        _ => Err(E_INVALIDARG),
+    }
 }
 /// Eine fehlende Datei fällt wie unter Windows erst beim Lesen auf
 unsafe extern "win64" fn create_file_reference(_this: usize, path: *const u16, _time: usize, out: *mut u8) -> HResult {
@@ -533,66 +670,102 @@ unsafe extern "win64" fn create_font_face(
     if n != 1 || files.is_null() {
         return fail(out, E_INVALIDARG);
     }
-    let Some(Data::File { key }) = ours(wow::get_ptr(files)) else { return fail(out, E_NOTIMPL) };
-    let Some(path) = key_path(key) else { return fail(out, DWRITE_E_FILENOTFOUND) };
-    let Some(d) = file_data(&path) else { return fail(out, DWRITE_E_FILENOTFOUND) };
+    let source = match file_source(wow::get_ptr(files)) {
+        Ok(s) => s,
+        Err(e) => return fail(out, e),
+    };
+    let Some(d) = source.data() else { return fail(out, DWRITE_E_FILENOTFOUND) };
     if Face::parse(d, index).is_err() {
         return fail(out, DWRITE_E_FILEFORMAT);
     }
-    give(out, Data::Face { path, index, simulations })
+    give(out, Data::Face { source, index, simulations })
 }
 
 // ---- Sammlung und Familien -----------------------------------------------------------------------------
 
-extern "win64" fn family_count(_this: usize) -> u32 {
-    catalog().families.len() as u32
+/// Schriften, die auf jedem Windows liegen, mit freien Schriften gleicher Maße bzw. Art
+const STANDARD: [(&str, &[&str], bool); 14] = [
+    ("Segoe UI", &[], false),
+    ("Segoe UI Variable", &[], false),
+    ("Tahoma", &[], false),
+    ("Verdana", &["DejaVu Sans"], false),
+    ("Microsoft Sans Serif", &["Liberation Sans", "Arimo"], false),
+    ("Arial", &["Liberation Sans", "Arimo"], false),
+    ("Calibri", &["Carlito"], false),
+    ("Times New Roman", &["Liberation Serif", "Tinos", "DejaVu Serif"], false),
+    ("Cambria", &["Caladea", "Liberation Serif", "DejaVu Serif"], false),
+    ("Georgia", &["Gelasio", "DejaVu Serif"], false),
+    ("Courier New", &["Liberation Mono", "Cousine"], true),
+    ("Consolas", &[], true),
+    ("Lucida Console", &[], true),
+    ("Cascadia Mono", &[], true),
+];
+/// Ersatz für eine fehlende Windows-Schrift: Programme setzen voraus, dass es sie gibt (Chromium
+/// sucht ohne Segoe UI endlos nach einer Vorgabe). Sonst die Schrift, mit der GDI den Namen zeichnet.
+fn stand_in(c: &Catalog, name: &str) -> Option<usize> {
+    let (_, similar, mono) = STANDARD.iter().find(|s| s.0.eq_ignore_ascii_case(name))?;
+    similar.iter().find_map(|n| c.find(n)).or_else(|| {
+        let path = super::gdi32::face_path(if *mono { "Consolas" } else { "Segoe UI" }, false)?;
+        c.fonts.iter().find(|f| f.source == Source::Local(path.clone())).map(|f| f.family)
+    })
 }
-unsafe extern "win64" fn get_family(_this: usize, i: u32, out: *mut u8) -> HResult {
-    if i as usize >= catalog().families.len() {
+
+/// Schriften hinter einer Sammlung, Familie oder Liste
+unsafe fn list<'a>(this: usize) -> &'a Arc<Catalog> {
+    match data(this) {
+        Data::Collection(c) | Data::Family(c, _) | Data::List(c, _) | Data::Font(c, _) => c,
+        _ => catalog(),
+    }
+}
+unsafe extern "win64" fn family_count(this: usize) -> u32 {
+    list(this).families.len() as u32
+}
+unsafe extern "win64" fn get_family(this: usize, i: u32, out: *mut u8) -> HResult {
+    if i as usize >= list(this).families.len() {
         return fail(out, E_INVALIDARG);
     }
-    give(out, Data::Family(i as usize))
+    give(out, Data::Family(list(this).clone(), i as usize))
 }
-unsafe extern "win64" fn find_family(_this: usize, name: *const u16, index: *mut u32, exists: *mut i32) -> HResult {
+unsafe extern "win64" fn find_family(this: usize, name: *const u16, index: *mut u32, exists: *mut i32) -> HResult {
     if index.is_null() || exists.is_null() {
         return E_POINTER;
     }
-    let name = fs::str_w(name).unwrap_or_default().to_lowercase();
-    let i = catalog().families.iter().position(|f| f.names.iter().any(|(_, n)| n.to_lowercase() == name));
+    let (c, name) = (list(this), fs::str_w(name).unwrap_or_default());
+    let i = c.find(&name).or_else(|| if Arc::ptr_eq(c, catalog()) { stand_in(c, &name) } else { None });
     index.write_unaligned(i.map_or(u32::MAX, |i| i as u32));
     exists.write_unaligned(i.is_some() as i32);
     S_OK
 }
-unsafe extern "win64" fn font_from_face(_this: usize, face: usize, out: *mut u8) -> HResult {
-    let Some(Data::Face { path, index, .. }) = ours(face) else { return fail(out, E_INVALIDARG) };
-    match catalog().fonts.iter().position(|f| f.path == *path && f.index == *index) {
-        Some(i) => give(out, Data::Font(i)),
+unsafe extern "win64" fn font_from_face(this: usize, face: usize, out: *mut u8) -> HResult {
+    let Some(Data::Face { source, index, .. }) = ours(face) else { return fail(out, E_INVALIDARG) };
+    match list(this).fonts.iter().position(|f| f.source == *source && f.index == *index) {
+        Some(i) => give(out, Data::Font(list(this).clone(), i)),
         None => fail(out, DWRITE_E_NOFONT),
     }
 }
 
 unsafe fn members<'a>(this: usize) -> &'a [usize] {
     match data(this) {
-        Data::Family(f) => &catalog().families[*f].fonts,
-        Data::List(l) => l,
+        Data::Family(c, f) => &c.families[*f].fonts,
+        Data::List(_, l) => l,
         _ => &[],
     }
 }
-unsafe extern "win64" fn list_collection(_this: usize, out: *mut u8) -> HResult {
-    give(out, Data::Collection)
+unsafe extern "win64" fn list_collection(this: usize, out: *mut u8) -> HResult {
+    give(out, Data::Collection(list(this).clone()))
 }
 unsafe extern "win64" fn list_count(this: usize) -> u32 {
     members(this).len() as u32
 }
 unsafe extern "win64" fn list_font(this: usize, i: u32, out: *mut u8) -> HResult {
     match members(this).get(i as usize) {
-        Some(&f) => give(out, Data::Font(f)),
+        Some(&f) => give(out, Data::Font(list(this).clone(), f)),
         None => fail(out, E_INVALIDARG),
     }
 }
 unsafe fn family_of<'a>(this: usize) -> Option<&'a Family> {
     match data(this) {
-        Data::Family(f) => catalog().families.get(*f),
+        Data::Family(c, f) => c.families.get(*f),
         _ => None,
     }
 }
@@ -603,14 +776,14 @@ unsafe extern "win64" fn family_names(this: usize, out: *mut u8) -> HResult {
     }
 }
 unsafe extern "win64" fn first_matching(this: usize, weight: u32, stretch: u32, style: u32, out: *mut u8) -> HResult {
-    match family_of(this).and_then(|f| matching(f, weight, stretch, style).first().copied()) {
-        Some(i) => give(out, Data::Font(i)),
+    match family_of(this).and_then(|f| list(this).matching(f, weight, stretch, style).first().copied()) {
+        Some(i) => give(out, Data::Font(list(this).clone(), i)),
         None => fail(out, DWRITE_E_NOFONT),
     }
 }
 unsafe extern "win64" fn all_matching(this: usize, weight: u32, stretch: u32, style: u32, out: *mut u8) -> HResult {
     match family_of(this) {
-        Some(f) => give(out, Data::List(matching(f, weight, stretch, style))),
+        Some(f) => give(out, Data::List(list(this).clone(), list(this).matching(f, weight, stretch, style))),
         None => fail(out, E_NOTIMPL),
     }
 }
@@ -618,11 +791,11 @@ unsafe extern "win64" fn all_matching(this: usize, weight: u32, stretch: u32, st
 // ---- Schnitt ----------------------------------------------------------------------------------------------
 
 unsafe fn rec<'a>(this: usize) -> &'a FontRec {
-    let Data::Font(i) = data(this) else { unreachable!("Methodentabelle gehört zu Data::Font") };
-    &catalog().fonts[*i]
+    let Data::Font(c, i) = data(this) else { unreachable!("Methodentabelle gehört zu Data::Font") };
+    &c.fonts[*i]
 }
 unsafe extern "win64" fn font_family(this: usize, out: *mut u8) -> HResult {
-    give(out, Data::Family(rec(this).family))
+    give(out, Data::Family(list(this).clone(), rec(this).family))
 }
 unsafe extern "win64" fn font_weight(this: usize) -> u32 {
     rec(this).weight as u32
@@ -752,7 +925,7 @@ unsafe extern "win64" fn font_has_character(this: usize, c: u32, exists: *mut i3
 }
 unsafe extern "win64" fn font_create_face(this: usize, out: *mut u8) -> HResult {
     let r = rec(this);
-    give(out, Data::Face { path: r.path.clone(), index: r.index, simulations: 0 })
+    give(out, Data::Face { source: r.source.clone(), index: r.index, simulations: 0 })
 }
 
 // ---- Namenslisten --------------------------------------------------------------------------------------------
@@ -811,13 +984,13 @@ unsafe extern "win64" fn strings_get(this: usize, i: u32, buf: *mut u16, size: u
 // ---- Schriftseite (IDWriteFontFace) -----------------------------------------------------------------------------
 
 unsafe fn parsed(this: usize) -> Option<Face<'static>> {
-    let Data::Face { path, index, .. } = data(this) else { return None };
-    Face::parse(file_data(path)?, *index).ok()
+    let Data::Face { source, index, .. } = data(this) else { return None };
+    Face::parse(source.data()?, *index).ok()
 }
 /// DWRITE_FONT_FACE_TYPE: CFF 0, TRUETYPE 1, OPENTYPE_COLLECTION 2
 unsafe extern "win64" fn face_type(this: usize) -> u32 {
-    let Data::Face { path, .. } = data(this) else { return 0 };
-    match file_data(path) {
+    let Data::Face { source, .. } = data(this) else { return 0 };
+    match source.data() {
         Some(d) if d.starts_with(b"ttcf") => 2,
         Some(d) if d.starts_with(b"OTTO") => 0,
         _ => 1,
@@ -832,11 +1005,11 @@ unsafe extern "win64" fn face_files(this: usize, n: *mut u32, out: *mut u8) -> H
     if out.is_null() {
         return S_OK;
     }
-    let Data::Face { path, .. } = data(this) else { return E_INVALIDARG };
+    let Data::Face { source, .. } = data(this) else { return E_INVALIDARG };
     if have == 0 {
         return E_INVALIDARG;
     }
-    give(out, file_for(path))
+    give(out, file_for(source))
 }
 unsafe extern "win64" fn face_index(this: usize) -> u32 {
     let Data::Face { index, .. } = data(this) else { return 0 };
@@ -919,15 +1092,22 @@ unsafe extern "win64" fn face_release_table(_this: usize, ctx: usize) {
 // ---- Dateien ----------------------------------------------------------------------------------------------------
 
 unsafe extern "win64" fn file_key(this: usize, key: *mut u8, size: *mut u32) -> HResult {
-    let Data::File { key: k } = data(this) else { return E_INVALIDARG };
     if key.is_null() || size.is_null() {
         return E_POINTER;
     }
-    wow::put_ptr(key, k.as_ptr() as usize);
-    size.write_unaligned(2 * k.len() as u32);
+    let (p, n) = match data(this) {
+        Data::File { key: k } => (k.as_ptr() as usize, 2 * k.len()),
+        Data::Custom(c) => (c.key.as_ptr() as usize, c.key.len()),
+        _ => return E_INVALIDARG,
+    };
+    wow::put_ptr(key, p);
+    size.write_unaligned(n as u32);
     S_OK
 }
-unsafe extern "win64" fn file_loader(_this: usize, out: *mut u8) -> HResult {
+unsafe extern "win64" fn file_loader(this: usize, out: *mut u8) -> HResult {
+    if let Data::Custom(c) = data(this) {
+        return c.give_loader(out);
+    }
     give(out, Data::Loader)
 }
 /// Art der Datei: CFF 1, TRUETYPE 2, OPENTYPE_COLLECTION 3; Art der Seite wie [`face_type`]
@@ -935,8 +1115,7 @@ unsafe extern "win64" fn file_analyze(this: usize, supported: *mut i32, kind: *m
     if supported.is_null() || kind.is_null() || n.is_null() {
         return E_POINTER;
     }
-    let Data::File { key } = data(this) else { return E_INVALIDARG };
-    let Some(d) = key_path(key).and_then(|p| file_data(&p)) else { return DWRITE_E_FILENOTFOUND };
+    let Some(d) = file_source(this).ok().and_then(|s| s.data()) else { return DWRITE_E_FILENOTFOUND };
     let ok = Face::parse(d, 0).is_ok();
     let (k, f) = match d {
         _ if !ok => (0, 7), // UNKNOWN
@@ -1054,37 +1233,37 @@ unsafe extern "win64" fn interop_from_logfont(_this: usize, lf: *const u8, out: 
         w => w as u32,
     };
     let c = catalog();
-    let known = c.families.iter().find(|f| f.names.iter().any(|(_, n)| n.to_lowercase() == name));
-    let found = known.and_then(|f| matching(f, weight, 5, if *lf.add(20) != 0 { 2 } else { 0 }).first().copied()).or_else(|| {
+    let known = c.find(&name).map(|f| &c.families[f]);
+    let found = known.and_then(|f| c.matching(f, weight, 5, if *lf.add(20) != 0 { 2 } else { 0 }).first().copied()).or_else(|| {
         let p = super::gdi32::face_path(&name, weight >= 600)?;
-        c.fonts.iter().position(|f| f.path == p)
+        c.fonts.iter().position(|f| f.source == Source::Local(p.clone()))
     });
     match found {
-        Some(i) => give(out, Data::Font(i)),
+        Some(i) => give(out, Data::Font(c.clone(), i)),
         None => fail(out, DWRITE_E_NOFONT),
     }
 }
-unsafe fn put_logfont(r: &FontRec, lf: *mut u8) {
+unsafe fn put_logfont(c: &Catalog, r: &FontRec, lf: *mut u8) {
     std::ptr::write_bytes(lf, 0, 92);
     (lf.add(16) as *mut i32).write_unaligned(r.weight as i32);
     *lf.add(20) = (r.style != 0) as u8;
     *lf.add(23) = 1; // DEFAULT_CHARSET
-    let name: String = catalog().families[r.family].names[0].1.chars().take(31).collect();
+    let name: String = c.families[r.family].names[0].1.chars().take(31).collect();
     fs::put_w(&name, lf.add(28) as *mut u16, 32);
 }
 unsafe extern "win64" fn interop_to_logfont(_this: usize, font: usize, lf: *mut u8, system: *mut i32) -> HResult {
-    let Some(Data::Font(i)) = ours(font).filter(|_| !lf.is_null()) else { return E_INVALIDARG };
-    put_logfont(&catalog().fonts[*i], lf);
+    let Some(Data::Font(c, i)) = ours(font).filter(|_| !lf.is_null()) else { return E_INVALIDARG };
+    put_logfont(c, &c.fonts[*i], lf);
     if !system.is_null() {
-        system.write_unaligned(1);
+        system.write_unaligned(Arc::ptr_eq(c, catalog()) as i32);
     }
     S_OK
 }
 unsafe extern "win64" fn interop_face_to_logfont(_this: usize, face: usize, lf: *mut u8) -> HResult {
-    let Some(Data::Face { path, index, .. }) = ours(face).filter(|_| !lf.is_null()) else { return E_INVALIDARG };
-    match catalog().fonts.iter().find(|f| f.path == *path && f.index == *index) {
+    let Some(Data::Face { source, index, .. }) = ours(face).filter(|_| !lf.is_null()) else { return E_INVALIDARG };
+    match catalog().fonts.iter().find(|f| f.source == *source && f.index == *index) {
         Some(r) => {
-            put_logfont(r, lf);
+            put_logfont(catalog(), r, lf);
             S_OK
         }
         None => DWRITE_E_NOFONT,
@@ -1092,7 +1271,7 @@ unsafe extern "win64" fn interop_face_to_logfont(_this: usize, face: usize, lf: 
 }
 unsafe extern "win64" fn interop_from_hdc(_this: usize, hdc: usize, out: *mut u8) -> HResult {
     match super::gdi32::dc_font_path(hdc) {
-        Some(path) => give(out, Data::Face { path, index: 0, simulations: 0 }),
+        Some(path) => give(out, Data::Face { source: Source::Local(path), index: 0, simulations: 0 }),
         None => fail(out, E_INVALIDARG),
     }
 }
@@ -1141,7 +1320,8 @@ unsafe extern "win64" fn map_characters(
     let wish = fs::str_w(family).unwrap_or_default().to_lowercase();
     let mut order: Vec<&Family> = c.families.iter().collect();
     order.sort_by_key(|f| !f.names.iter().any(|(_, n)| n.to_lowercase() == wish));
-    let found = order.iter().find_map(|f| matching(f, weight, stretch, style).first().copied().filter(|&i| c.fonts[i].has(first.0 as u32)));
+    let found =
+        order.iter().find_map(|f| c.matching(f, weight, stretch, style).first().copied().filter(|&i| c.fonts[i].has(first.0 as u32)));
     let covered = |x: char| neutral(x) || found.is_some_and(|i| c.fonts[i].has(x as u32));
     // Ohne passende Schrift gilt das Ergebnis nur für das eine Zeichen
     let n: u32 = match found {
@@ -1150,7 +1330,7 @@ unsafe extern "win64" fn map_characters(
     };
     mapped.write_unaligned(n.max(1));
     match found {
-        Some(i) => give(font, Data::Font(i)),
+        Some(i) => give(font, Data::Font(c.clone(), i)),
         None => S_OK,
     }
 }
@@ -1176,7 +1356,7 @@ mod tests {
     #[test]
     fn beste_schnitte_zuerst() {
         for f in &catalog().families {
-            let best = matching(f, 700, 5, 0);
+            let best = catalog().matching(f, 700, 5, 0);
             assert_eq!(best.len(), f.fonts.len());
             if let Some(&i) = best.iter().find(|&&i| catalog().fonts[i].weight == 700 && catalog().fonts[i].style == 0) {
                 assert_eq!(catalog().fonts[best[0]].weight, catalog().fonts[i].weight, "{}", f.names[0].1);

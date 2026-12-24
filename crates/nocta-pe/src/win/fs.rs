@@ -201,20 +201,20 @@ pub(super) fn create_file(name: Option<String>, access: u32, disposition: u32, f
     h
 }
 
-unsafe extern "win64" fn CreateFileA(name: *const u8, access: u32, _share: u32, _sec: usize, disp: u32, flags: u32, _tmpl: usize) -> usize {
-    create_file(str_a(name), access, disp, flags)
+unsafe extern "win64" fn CreateFileA(name: *const u8, access: u32, _share: u32, sec: usize, disp: u32, flags: u32, _tmpl: usize) -> usize {
+    super::kernelmore::created(create_file(str_a(name), access, disp, flags), sec)
 }
 
 pub(super) unsafe extern "win64" fn CreateFileW(
     name: *const u16,
     access: u32,
     _share: u32,
-    _sec: usize,
+    sec: usize,
     disp: u32,
     flags: u32,
     _tmpl: usize,
 ) -> usize {
-    create_file(str_w(name), access, disp, flags)
+    super::kernelmore::created(create_file(str_w(name), access, disp, flags), sec)
 }
 
 pub(crate) fn fd_of(h: usize) -> Option<i32> {
@@ -877,19 +877,30 @@ extern "win64" fn FindClose(h: usize) -> Bool {
 }
 
 /// GetFinalPathNameByHandle: Pfad zu einem Datei-Handle (über /proc/self/fd). VOLUME_NAME_DOS (0)
-/// liefert „\\?\\C:\\…“, VOLUME_NAME_NONE (4) den Pfad ohne Laufwerk; GUID/NT-Namen fehlen.
+/// liefert „\\?\\C:\\…“, VOLUME_NAME_NONE (4) den Pfad ohne Laufwerk; VOLUME_NAME_NT (2)
+/// den Gerätenamen; Namen mit GUID fehlen.
 fn final_path(h: usize, flags: u32) -> Result<String, u32> {
     let fd = fd_of(h).ok_or(ERROR_INVALID_HANDLE)?;
     let p = std::fs::read_link(format!("/proc/self/fd/{fd}")).map_err(|_| ERROR_INVALID_HANDLE)?;
     let win = super::paths::to_windows(&p);
     match flags & 0x7 {
         0 => Ok(format!("\\\\?\\{win}")),
+        // dieselbe Zählung wie QueryDosDevice: A: ist das erste Laufwerk
+        2 if win.as_bytes().get(1) == Some(&b':') && win.as_bytes()[0].is_ascii_alphabetic() => {
+            let volume = win.as_bytes()[0].to_ascii_uppercase() - b'A' + 1;
+            Ok(format!("\\Device\\HarddiskVolume{volume}{}", &win[2..]))
+        }
         4 => Ok(win.get(2..).unwrap_or("").to_string()),
         v => {
             eprintln!("nocta-pe: GetFinalPathNameByHandle mit VOLUME_NAME {v} wird nicht unterstützt");
             Err(87)
         }
     }
+}
+/// Pfad mit Gerätenamen (NtQueryObject)
+pub(super) fn nt_path(h: usize) -> Option<String> {
+    const VOLUME_NAME_NT: u32 = 2;
+    final_path(h, VOLUME_NAME_NT).ok()
 }
 unsafe extern "win64" fn GetFinalPathNameByHandleW(h: usize, buf: *mut u16, size: u32, flags: u32) -> u32 {
     match final_path(h, flags) {

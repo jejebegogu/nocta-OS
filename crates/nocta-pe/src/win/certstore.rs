@@ -31,6 +31,9 @@ fn read_roots() -> Vec<Vec<u8>> {
         eprintln!("nocta-pe: keine Stammzertifikate gefunden (Paket ca-certificates)");
         return Vec::new();
     };
+    pem(&text)
+}
+fn pem(text: &str) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for part in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
         let body = part.split("-----END").next().unwrap_or("");
@@ -38,13 +41,22 @@ fn read_roots() -> Vec<Vec<u8>> {
     }
     out
 }
+/// Vom Verwalter dieses Rechners ergänzte Stammzertifikate. Es zählen nur Dateien, die
+/// update-ca-certificates auch übernommen hat; was dort fehlt, ist nicht vertrauenswürdig.
+fn local_roots() -> Vec<Vec<u8>> {
+    let roots = system_roots();
+    let dirs = ["/usr/local/share/ca-certificates", "/etc/pki/ca-trust/source/anchors"];
+    let files = dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
+    let all = files.filter_map(|f| std::fs::read_to_string(f.path()).ok()).flat_map(|t| pem(&t));
+    all.filter(|c| roots.contains(c)).collect()
+}
 
 // ---- DER --------------------------------------------------------------------------------------
 
 /// Ein Element: (Kennung, Inhalt, ganzes Element, Rest dahinter)
 type Tlv<'a> = (u8, &'a [u8], &'a [u8], &'a [u8]);
 
-fn tlv(b: &[u8]) -> Option<Tlv<'_>> {
+pub(super) fn tlv(b: &[u8]) -> Option<Tlv<'_>> {
     let (&tag, &l) = (b.first()?, b.get(1)?);
     let (head, len) = if l < 0x80 {
         (2, l as usize)
@@ -61,7 +73,7 @@ fn tlv(b: &[u8]) -> Option<Tlv<'_>> {
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Parsed<'a> {
-    serial: &'a [u8],
+    pub serial: &'a [u8],
     pub issuer: &'a [u8],
     /// Gültigkeit als FILETIME
     pub not_before: u64,
@@ -133,7 +145,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// Aussteller, Gültigkeit und Inhaber; die übrigen Felder bleiben 0.
 fn new_context(s: &mut State, der: Vec<u8>, store: usize, index: usize) -> usize {
     let ps = wow::ptr_size();
-    let info_at = 5 * ps;
+    let info_at = info_offset();
     let der_at = info_at + 208;
     let mut serial: Vec<u8> = Vec::new();
     let p = parse(&der);
@@ -174,6 +186,17 @@ fn new_context(s: &mut State, der: Vec<u8>, store: usize, index: usize) -> usize
     base
 }
 
+/// Abstand von CERT_CONTEXT zu seinem CERT_INFO
+pub(super) fn info_offset() -> usize {
+    5 * wow::ptr_size()
+}
+/// Platz eines Kontexts in seinem Speicher
+pub(super) fn position(ctx: usize) -> Option<usize> {
+    with(|s| s.contexts.get(&ctx).map(|c| c.index))
+}
+pub(super) fn context_in(der: Vec<u8>, store: usize, index: usize) -> usize {
+    with(|s| new_context(s, der, store, index))
+}
 /// Alle Zertifikate eines Speichers (leer bei unbekanntem Handle)
 pub(super) fn certificates(store: usize) -> Vec<Vec<u8>> {
     with(|s| s.stores.get(&store).cloned().unwrap_or_default())
@@ -216,12 +239,28 @@ unsafe extern "win64" fn CertOpenSystemStoreW(_prov: usize, name: *const u16) ->
 unsafe extern "win64" fn CertOpenSystemStoreA(_prov: usize, name: *const u8) -> usize {
     open(&super::fs::str_a(name).unwrap_or_default())
 }
-/// CERT_STORE_PROV_MEMORY 2, _COLLECTION 11, _SYSTEM_A 9, _SYSTEM_W 10
-unsafe extern "win64" fn CertOpenStore(provider: usize, _enc: u32, _prov: usize, _flags: u32, para: usize) -> usize {
+/// Nur was in der Registry dieses Orts steht (CERT_STORE_PROV_SYSTEM_REGISTRY): Browser holen sich
+/// damit selbst ergänzte Zertifikate, die mitgelieferten kennen sie schon.
+fn open_registry(name: &str, flags: u32) -> usize {
+    const LOCATION: u32 = 0x00FF_0000;
+    const LOCAL_MACHINE: u32 = 2 << 16;
+    match name.to_ascii_uppercase().as_str() {
+        "ROOT" if flags & LOCATION == LOCAL_MACHINE => new_store(local_roots()),
+        "ROOT" | "CA" | "MY" | "TRUST" | "DISALLOWED" | "TRUSTEDPEOPLE" => new_store(Vec::new()),
+        _ => {
+            teb::set_last_error(ERROR_FILE_NOT_FOUND);
+            0
+        }
+    }
+}
+/// CERT_STORE_PROV_MEMORY 2, _COLLECTION 11, _SYSTEM_A 9, _SYSTEM_W 10, _SYSTEM_REGISTRY_A 12, _W 13
+unsafe extern "win64" fn CertOpenStore(provider: usize, _enc: u32, _prov: usize, flags: u32, para: usize) -> usize {
     match provider {
         2 | 11 => new_store(Vec::new()),
         9 => CertOpenSystemStoreA(0, para as *const u8),
         10 => CertOpenSystemStoreW(0, para as *const u16),
+        12 => open_registry(&super::fs::str_a(para as *const u8).unwrap_or_default(), flags),
+        13 => open_registry(&super::fs::str_w(para as *const u16).unwrap_or_default(), flags),
         _ => {
             teb::set_last_error(ERROR_NOT_SUPPORTED);
             0
@@ -240,6 +279,19 @@ extern "win64" fn CertAddStoreToCollection(collection: usize, member: usize, _fl
         s.stores.entry(collection).or_default().extend(list);
         1
     })
+}
+/// Unsere Speicher ändern sich außerhalb des Programms nicht: Neu einlesen (CERT_STORE_CTRL_RESYNC,
+/// _AUTO_RESYNC) hat nichts zu tun, auf Änderungen warten (_NOTIFY_CHANGE) wird abgelehnt.
+extern "win64" fn CertControlStore(store: usize, _flags: u32, control: u32, _para: usize) -> i32 {
+    const RESYNC: u32 = 1;
+    const AUTO_RESYNC: u32 = 4;
+    let error = match control {
+        _ if !with(|s| s.stores.contains_key(&store)) => ERROR_INVALID_PARAMETER,
+        RESYNC | AUTO_RESYNC => return 1,
+        _ => ERROR_NOT_SUPPORTED,
+    };
+    teb::set_last_error(error);
+    0
 }
 /// Sperrlisten gibt es in keinem Speicher
 extern "win64" fn CertEnumCRLsInStore(_store: usize, _prev: usize) -> usize {
@@ -306,7 +358,7 @@ unsafe extern "win64" fn CertCreateCertificateContext(_enc: u32, data: *const u8
 }
 /// Zertifikat aufnehmen. Vorhandenes: CERT_STORE_ADD_NEW (1) lehnt ab, _USE_EXISTING (2) und
 /// _REPLACE_EXISTING (3) behalten eines, _ALWAYS (4) fügt es erneut an.
-unsafe extern "win64" fn CertAddEncodedCertificateToStore(
+pub(super) unsafe extern "win64" fn CertAddEncodedCertificateToStore(
     store: usize,
     _enc: u32,
     data: *const u8,
@@ -436,6 +488,7 @@ pub fn exports() -> super::ExportTable {
         CertOpenStore,
         CertCloseStore,
         CertAddStoreToCollection,
+        CertControlStore,
         CertEnumCRLsInStore,
         CertFreeCRLContext,
         CertEnumCertificatesInStore,

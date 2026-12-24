@@ -63,8 +63,13 @@ pub(crate) unsafe extern "win64" fn VirtualQuery32(addr: usize, info: *mut u8, l
 }
 
 /// STARTUPINFO hinein (32 → 64), PROCESS_INFORMATION heraus (64 → 32)
-unsafe fn create32(si: *const u8, pi: *mut usize, f: impl FnOnce(*const u8, *mut usize) -> i32) -> i32 {
-    let mut s = [0u64; 13];
+unsafe fn create32(si: *const u8, pi: *mut usize, flags: u32, f: impl FnOnce(*const u8, *mut usize) -> i32) -> i32 {
+    // Platz 13: Zeiger auf die Attributliste (STARTUPINFOEX)
+    let mut s = [0u64; 14];
+    const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
+    if !si.is_null() && flags & EXTENDED_STARTUPINFO_PRESENT != 0 {
+        s[13] = wow::get_ptr(si.add(wow::layout_size(STARTUPINFO_L, false))) as u64;
+    }
     if !si.is_null() {
         wow::convert(STARTUPINFO_L, si, false, s.as_mut_ptr() as *mut u8);
         *(s.as_mut_ptr() as *mut u32) = 104;
@@ -89,7 +94,7 @@ unsafe extern "win64" fn CreateProcessA32(
     si: *const u8,
     pi: *mut usize,
 ) -> i32 {
-    create32(si, pi, |si, pi| super::process::CreateProcessA(app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi))
+    create32(si, pi, flags, |si, pi| super::process::CreateProcessA(app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi))
 }
 #[allow(clippy::too_many_arguments)]
 unsafe extern "win64" fn CreateProcessW32(
@@ -104,7 +109,7 @@ unsafe extern "win64" fn CreateProcessW32(
     si: *const u8,
     pi: *mut usize,
 ) -> i32 {
-    create32(si, pi, |si, pi| super::process::CreateProcessW(app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi))
+    create32(si, pi, flags, |si, pi| super::process::CreateProcessW(app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi))
 }
 
 // ---- shell32 ------------------------------------------------------------------------------------

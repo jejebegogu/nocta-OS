@@ -124,6 +124,11 @@ type Apc = (usize, Vec<usize>);
 
 static SYNC: Mutex<Option<Table>> = Mutex::new(None);
 static CHANGED: Condvar = Condvar::new();
+/// Ein Objekt hat sich geändert: alle Wartenden prüfen neu, auch die in MsgWaitForMultipleObjects
+fn changed() {
+    CHANGED.notify_all();
+    super::user32::objects_changed();
+}
 
 fn table() -> std::sync::MutexGuard<'static, Option<Table>> {
     let mut g = SYNC.lock().unwrap();
@@ -211,6 +216,35 @@ pub(crate) fn duplicate(h: usize) -> Option<usize> {
     Some(nh)
 }
 
+/// Geerbtes Handle `at` auf dasselbe Objekt wie `h` zeigen lassen
+pub(super) fn alias(h: usize, at: usize) {
+    let canon = resolve(h);
+    handles::insert_at(at, Object::Sync);
+    let mut g = table();
+    let t = g.as_mut().unwrap();
+    t.alias.insert(at, canon);
+    *t.refs.entry(canon).or_insert(1) += 1;
+}
+
+/// Objektart, wie Windows sie nennt (NtQueryObject)
+pub(super) fn kind(h: usize) -> Option<&'static str> {
+    let canon = resolve(h);
+    Some(match table().as_ref()?.objs.get(&canon)? {
+        Obj::Thread { .. } => "Thread",
+        Obj::Event { .. } => "Event",
+        Obj::Mutex { .. } => "Mutant",
+        Obj::Semaphore { .. } => "Semaphore",
+        Obj::Timer { .. } => "Timer",
+        Obj::Process { .. } => "Process",
+    })
+}
+
+/// Zeigen beide Handles auf dasselbe Objekt?
+pub(crate) fn same_object(a: usize, b: usize) -> bool {
+    let (a, b) = (resolve(a), resolve(b));
+    a == b && table().as_ref().unwrap().objs.contains_key(&a)
+}
+
 /// Objekt für den eigenen Prozess (DuplicateHandle von GetCurrentProcess()).
 pub(crate) fn own_process_object() -> usize {
     static OWN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -226,7 +260,7 @@ pub(crate) fn wait(hs: &[usize], all: bool, ms: u32) -> u32 {
 /// APC für einen Thread einreihen; er läuft, sobald der Thread alarmierbar wartet
 pub(crate) fn queue_apc(tid: u32, f: usize, args: Vec<usize>) {
     table().as_mut().unwrap().apcs.entry(tid).or_default().push_back((f, args));
-    CHANGED.notify_all();
+    changed();
 }
 
 /// Alle wartenden APCs dieses Threads ausführen; `true`, wenn es welche gab
@@ -311,12 +345,12 @@ fn wait_ex(hs: &[usize], all: bool, ms: u32, alertable: bool) -> u32 {
                         abandoned = Some(i);
                     }
                 }
-                CHANGED.notify_all();
+                changed();
                 return abandoned.map_or(WAIT_OBJECT_0, |i| WAIT_ABANDONED_0 + i as u32);
             }
         } else if let Some(i) = hs.iter().position(|h| t.objs[h].signaled(me)) {
             let ab = t.objs.get_mut(&hs[i]).unwrap().acquire(me);
-            CHANGED.notify_all();
+            changed();
             return if ab { WAIT_ABANDONED_0 } else { WAIT_OBJECT_0 } + i as u32;
         }
         g = match deadline {
@@ -356,7 +390,7 @@ fn with_obj<R>(h: usize, f: impl FnOnce(&mut Obj) -> Option<R>) -> Option<R> {
     let mut g = table();
     let r = g.as_mut().unwrap().objs.get_mut(&h).and_then(f);
     if r.is_some() {
-        CHANGED.notify_all();
+        changed();
     } else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
     }
@@ -374,7 +408,7 @@ pub(crate) fn process_finished(h: usize, code: u32) {
         *done = true;
         *c = code;
     }
-    CHANGED.notify_all();
+    changed();
 }
 /// (pid, fertig, Exitcode) eines Prozess-Handles.
 pub(crate) fn process_state(h: usize) -> Option<(u32, bool, u32)> {
@@ -558,7 +592,7 @@ unsafe extern "win64" fn SetWaitableTimer(h: usize, due: *const i64, period: i32
                 Some(Obj::Timer { set, gen: cur, .. }) if *cur == gen => *set = true,
                 _ => return, // abgebrochen, neu gesetzt oder geschlossen
             }
-            CHANGED.notify_all();
+            changed();
             drop(g);
             if routine != 0 {
                 // TimerAPCProc(lpArg, dwTimerLowValue, dwTimerHighValue)
@@ -705,12 +739,8 @@ fn tls_callbacks(reason: u32) {
 }
 
 fn thread_main(h: usize, start: usize, param: usize) {
-    let tmpl = crate::loader::THREAD_SETUP.get().and_then(|s| s.tls_template.as_ref());
-    let tls = match tmpl {
-        Some(t) => crate::loader::new_tls_array(t),
-        None if !crate::modules::tls_templates().is_empty() => crate::loader::new_tls_array(&[]),
-        None => 0,
-    };
+    let tmpl = crate::loader::THREAD_SETUP.get().and_then(|s| s.tls_template.as_deref()).unwrap_or_default();
+    let tls = crate::loader::new_tls_array(tmpl);
     if let Err(e) = teb::init_thread(tls) {
         eprintln!("nocta-pe: TEB für neuen Thread fehlgeschlagen: {e}");
         finish(h, 1);
@@ -725,7 +755,7 @@ fn thread_main(h: usize, start: usize, param: usize) {
         if let Some(Obj::Thread { tid: t, .. }) = g.as_mut().unwrap().objs.get_mut(&h) {
             *t = me;
         }
-        CHANGED.notify_all();
+        changed();
         loop {
             match g.as_ref().unwrap().objs.get(&h) {
                 Some(Obj::Thread { suspend, .. }) if *suspend > 0 => g = CHANGED.wait(g).unwrap(),
@@ -748,6 +778,7 @@ fn thread_main(h: usize, start: usize, param: usize) {
     EXIT_SLOT.with(|s| s.set(0));
     super::kernel32::fls_thread_exit();
     tls_callbacks(DLL_THREAD_DETACH);
+    teb::retire_tls();
     super::stdio::flush_all();
     finish(h, code);
 }
@@ -769,6 +800,7 @@ pub(crate) fn spawn_app_thread(f: impl FnOnce() + Send + 'static) {
             f();
             super::kernel32::fls_thread_exit();
             tls_callbacks(DLL_THREAD_DETACH);
+            teb::retire_tls();
         })
         .expect("nocta-pe: Thread für Rückruf");
 }
@@ -811,7 +843,7 @@ fn finish(h: usize, code: u32) {
         *done = true;
         *c = code;
     }
-    CHANGED.notify_all();
+    changed();
 }
 
 fn create_thread(stack: usize, start: usize, param: usize, flags: u32, id_out: *mut u32) -> usize {

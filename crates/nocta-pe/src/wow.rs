@@ -545,11 +545,14 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
 /// Rückruf bekommt (z. B. die Fensterprozedur eines Steuerelements über GetWindowLong).
 /// `args`: Argumentarten wie in den Signaturen ('w', 'q', …).
 pub fn native_thunk(addr: usize, args: &'static [u8]) -> u32 {
+    native_thunk_ret(addr, args, b'w')
+}
+fn native_thunk_ret(addr: usize, args: &'static [u8], ret: u8) -> u32 {
     let mut t = THUNKS.lock().unwrap();
     if let Some(&s) = t.cache.get(&(addr, true)) {
         return s;
     }
-    let s = new_stub(&mut t, Target::Func { addr, args, ret: b'w', stdcall: true });
+    let s = new_stub(&mut t, Target::Func { addr, args, ret, stdcall: true });
     t.cache.insert((addr, true), s);
     t.native.insert(s, addr);
     s
@@ -572,13 +575,18 @@ pub fn com_vtable(methods: &[*const ()], argc: &[u8]) -> usize {
     p
 }
 
-/// Wie [`com_vtable`], mit den Arten der Argumente je Methode (samt `this`), z. B. b"wqf"
+/// Wie [`com_vtable`], mit den Arten der Argumente je Methode (samt `this`), z. B. b"wqf"; eine
+/// Rückgabe, die keine Ganzzahl ist, steht hinter `>` (b"w>f")
 pub fn com_vtable_sig(methods: &[*const ()], sigs: &[&'static [u8]]) -> usize {
     static TABLES: Mutex<std::collections::BTreeMap<usize, usize>> = Mutex::new(std::collections::BTreeMap::new());
     let key = methods.as_ptr() as usize;
     let mut t = TABLES.lock().unwrap();
     *t.entry(key).or_insert_with(|| {
-        let v: Vec<u32> = methods.iter().zip(sigs).map(|(&m, &s)| native_thunk(m as usize, s)).collect();
+        let thunk = |(&m, &s): (&*const (), &&'static [u8])| match s.iter().position(|&b| b == b'>') {
+            Some(i) => native_thunk_ret(m as usize, &s[..i], s[i + 1]),
+            None => native_thunk(m as usize, s),
+        };
+        let v: Vec<u32> = methods.iter().zip(sigs).map(thunk).collect();
         Box::leak(v.into_boxed_slice()).as_ptr() as usize
     })
 }
@@ -908,22 +916,9 @@ pub fn thread() -> Thread32 {
         w(0x20, std::process::id()); // ClientId.UniqueProcess
         w(0x24, libc::syscall(libc::SYS_gettid) as u32); // ClientId.UniqueThread
         w(0x30, PEB32.load(Ordering::Relaxed) as u32); // ProcessEnvironmentBlock
+                                                       // ThreadLocalStoragePointer: Feld von 4-Byte-Zeigern
         let exe_tls = TLS_TEMPLATE.lock().unwrap().clone();
-        let dll_tls = crate::modules::tls_templates();
-        if exe_tls.is_some() || !dll_tls.is_empty() {
-            // ThreadLocalStoragePointer: Feld von 4-Byte-Zeigern, Eintrag 0 = Kopie der Vorlage
-            // der EXE, weitere Einträge für DLLs mit statischem TLS
-            let mut arr = vec![0u32; 64];
-            if let Some(tmpl) = exe_tls {
-                arr[0] = Box::leak(tmpl.into_boxed_slice()).as_ptr() as u32;
-            }
-            for (slot, tmpl) in dll_tls {
-                if slot < arr.len() {
-                    arr[slot] = Box::leak(tmpl.into_boxed_slice()).as_ptr() as u32;
-                }
-            }
-            w(0x2C, Box::leak(arr.into_boxed_slice()).as_ptr() as u32);
-        }
+        w(0x2C, crate::modules::new_tls_array(exe_tls.as_deref(), 4) as u32);
         let mut base: u64 = 0;
         libc::syscall(libc::SYS_arch_prctl, 0x1003, &mut base as *mut u64); // ARCH_GET_FS
         (teb as *mut u8).add(TEB_FSBASE64).cast::<u64>().write_unaligned(base);

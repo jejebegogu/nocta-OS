@@ -186,8 +186,8 @@ extern "win64" fn longjmp(_buf: *const u8, _val: i32) -> ! {
 }
 
 // ---- Module der eingebauten DLLs ------------------------------------------------------------
-// Eingebaute DLLs haben kein Image im Speicher. Ihr Modul-Handle ist ein Pseudo-Wert aus einem
-// eigenen, nie gemappten Bereich; er taugt für GetProcAddress/FreeLibrary, nicht zum Lesen.
+// Eingebaute DLLs haben kein Image im Speicher. Ihr Modul-Handle liegt in einem eigenen Bereich;
+// dort steht nur ein PE-Kopf zum Lesen (modhead.rs).
 
 const PSEUDO_MODULE_BASE64: usize = 0x7FFF_F000_0000;
 /// Pseudo-Handles eingebauter DLLs; in 32-Bit-Programmen unter 2 GiB (D-030)
@@ -207,6 +207,7 @@ fn module_handle(dll: &str) -> Option<usize> {
     }
     let mut m = MODULES.lock().unwrap();
     let i = m.iter().position(|x| *x == n).unwrap_or_else(|| {
+        super::modhead::map(&n, pseudo_base() + m.len() * 0x10000);
         m.push(n);
         m.len() - 1
     });
@@ -353,7 +354,8 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
 
 /// Thread-Prioritäten werden gespeichert und zurückgegeben, ändern aber die Planung unter Linux
 /// nicht (ohne Rechte darf ein Prozess seine Priorität nur senken) – siehe KI-PE-006.
-static PRIORITIES: Mutex<Option<HashMap<usize, i32>>> = Mutex::new(None);
+/// Zu jedem Thread: Stufe und ob THREAD_MODE_BACKGROUND_BEGIN aktiv ist.
+static PRIORITIES: Mutex<Option<HashMap<usize, (i32, bool)>>> = Mutex::new(None);
 
 fn thread_key(h: usize) -> usize {
     if h == usize::MAX - 1 {
@@ -363,11 +365,33 @@ fn thread_key(h: usize) -> usize {
     }
 }
 extern "win64" fn GetThreadPriority(h: usize) -> i32 {
-    PRIORITIES.lock().unwrap().as_ref().and_then(|m| m.get(&thread_key(h)).copied()).unwrap_or(0)
+    match PRIORITIES.lock().unwrap().as_ref().and_then(|m| m.get(&thread_key(h)).copied()) {
+        // Im Hintergrundbetrieb meldet Windows die abgesenkte Grundstufe (4 statt 8)
+        Some((_, true)) => -4,
+        Some((p, false)) => p,
+        None => 0,
+    }
 }
 extern "win64" fn SetThreadPriority(h: usize, p: i32) -> i32 {
-    PRIORITIES.lock().unwrap().get_or_insert_with(HashMap::new).insert(thread_key(h), p);
-    1
+    let mut g = PRIORITIES.lock().unwrap();
+    let (level, background) = g.get_or_insert_with(HashMap::new).entry(thread_key(h)).or_insert((0, false));
+    let error = match p {
+        0x1_0000 | 0x2_0000 => {
+            let begin = p == 0x1_0000; // THREAD_MODE_BACKGROUND_BEGIN, sonst _END
+            match std::mem::replace(background, begin) == begin {
+                false => return 1,
+                true if begin => 400, // ERROR_THREAD_MODE_ALREADY_BACKGROUND
+                true => 401,          // ERROR_THREAD_MODE_NOT_BACKGROUND
+            }
+        }
+        -15..=15 => {
+            *level = p;
+            return 1;
+        }
+        _ => 87, // ERROR_INVALID_PARAMETER
+    };
+    teb::set_last_error(error);
+    0
 }
 
 unsafe extern "win64" fn GetProcessAffinityMask(_p: usize, proc_mask: *mut usize, sys_mask: *mut usize) -> i32 {
@@ -402,22 +426,56 @@ unsafe extern "win64" fn GetProcessAffinityMask(_p: usize, proc_mask: *mut usize
 const CURRENT_PROCESS: usize = usize::MAX;
 const CURRENT_THREAD: usize = usize::MAX - 1;
 
+/// DuplicateHandle mit einem fremden Prozess auf mindestens einer Seite: über dessen Vermittler
+unsafe fn duplicate_across(sp: usize, src: usize, tp: usize, out: *mut usize, access: u32, opts: u32) -> i32 {
+    const DUPLICATE_CLOSE_SOURCE: u32 = 1;
+    const DUPLICATE_SAME_ACCESS: u32 = 2;
+    let pid = |p: usize| if p == CURRENT_PROCESS { Some(std::process::id()) } else { super::sync::process_state(p).map(|s| s.0) };
+    let close = opts & DUPLICATE_CLOSE_SOURCE != 0;
+    // Ohne Zielprozess und Zielhandle wird die Quelle nur geschlossen
+    let keep = !out.is_null();
+    let (Some(source), Some(target)) = (pid(sp), if keep { pid(tp) } else { Some(std::process::id()) }) else {
+        teb::set_last_error(6); // ERROR_INVALID_HANDLE
+        return 0;
+    };
+    let access = (opts & DUPLICATE_SAME_ACCESS == 0).then_some(access);
+    match super::xproc::duplicate(source, src, target, access, close, keep) {
+        Ok(new) => {
+            if keep {
+                crate::wow::put_ptr(out as *mut u8, new);
+            }
+            1
+        }
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+
 /// DuplicateHandle innerhalb des eigenen Prozesses: Sync-Objekte bekommen ein zweites Handle
-/// auf dasselbe Objekt, Dateideskriptoren werden mit dup() verdoppelt. Prozessübergreifend
-/// (anderer Ziel-/Quellprozess) ist das ohne gemeinsamen Kernel nicht möglich → ERROR_NOT_SUPPORTED.
-unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: *mut usize, _access: u32, _inherit: i32, opts: u32) -> i32 {
+/// auf dasselbe Objekt, Dateideskriptoren werden mit dup() verdoppelt.
+unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: *mut usize, access: u32, inherit: i32, opts: u32) -> i32 {
     use super::handles::{self, Object};
     let own = |p: usize| p == CURRENT_PROCESS || super::sync::process_state(p).is_some_and(|s| s.0 == std::process::id());
     if !own(sp) || !own(tp) {
-        teb::set_last_error(50); // ERROR_NOT_SUPPORTED
-        return 0;
+        return duplicate_across(sp, src, tp, out, access, opts);
     }
     let new = match src {
         CURRENT_THREAD => super::sync::duplicate(CURRENT_THREAD),
         CURRENT_PROCESS => super::sync::duplicate(super::sync::own_process_object()),
         h => match handles::get(h) {
             Some(Object::Sync) => super::sync::duplicate(h),
-            Some(Object::Mapping) => super::filemap::duplicate(h),
+            Some(Object::Mapping) => {
+                const DUPLICATE_SAME_ACCESS: u32 = 2;
+                match super::filemap::duplicate(h, (opts & DUPLICATE_SAME_ACCESS == 0).then_some(access)) {
+                    Ok(new) => Some(new),
+                    Err(e) => {
+                        teb::set_last_error(e);
+                        return 0;
+                    }
+                }
+            }
             Some(Object::Fd { fd, .. }) => {
                 let d = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3);
                 (d >= 0).then(|| {
@@ -435,6 +493,9 @@ unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: 
     };
     if opts & 1 != 0 && src != CURRENT_THREAD && src != CURRENT_PROCESS {
         handles::close(src); // DUPLICATE_CLOSE_SOURCE
+    }
+    if inherit != 0 {
+        super::kernelmore::SetHandleInformation(new, 1, 1); // HANDLE_FLAG_INHERIT
     }
     if !out.is_null() {
         crate::wow::put_ptr(out as *mut u8, new);

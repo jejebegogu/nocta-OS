@@ -90,6 +90,22 @@ pub fn init_thread(tls_array: usize) -> std::io::Result<usize> {
     Ok(teb)
 }
 
+/// Threadende: das TLS-Array dieses Threads aus der Liste der lebenden nehmen
+pub fn retire_tls() {
+    let array = match crate::wow::thread_if_any() {
+        // SAFETY: TEB32 des Threads, ThreadLocalStoragePointer @0x2C
+        Some(t) => unsafe { ((t.teb + 0x2C) as *const u32).read_unaligned() as usize },
+        None => match current_teb() {
+            0 => 0,
+            // SAFETY: eigener TEB
+            teb => unsafe { *((teb + TEB_TLS_POINTER) as *const usize) },
+        },
+    };
+    if array != 0 {
+        crate::modules::retire_tls_array(array);
+    }
+}
+
 /// Stack-Grenzen des aktuellen Threads (niedrig, hoch).
 fn current_stack() -> (usize, usize) {
     unsafe {

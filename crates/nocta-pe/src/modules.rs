@@ -45,8 +45,16 @@ pub struct Module {
 static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
 /// Beim Programmstart geladene DLLs, deren Initialisierung noch aussteht (in Ladereihenfolge)
 static PENDING: Mutex<Option<Vec<usize>>> = Mutex::new(None);
-/// Statisches TLS der DLLs: (Index, Vorlage)
-static TLS: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
+/// Statisches TLS
+struct Tls {
+    /// Vorlagen der DLLs; Index = Platz + 1 (0 gehört der EXE)
+    templates: Vec<Vec<u8>>,
+    /// Arrays der laufenden Threads: (Adresse, Breite eines Eintrags)
+    arrays: Vec<(usize, usize)>,
+}
+static TLS: Mutex<Tls> = Mutex::new(Tls { templates: Vec::new(), arrays: Vec::new() });
+/// Einträge je Array: so viele DLLs mit statischem TLS sind möglich
+const TLS_SLOTS: usize = 64;
 
 thread_local! {
     /// Module, deren Importe gerade aufgelöst werden (Zyklen erkennen)
@@ -354,48 +362,57 @@ pub fn thread_notify(reason: u32) {
 
 // ---- Statisches TLS der DLLs -------------------------------------------------------------------
 
-/// Neuen TLS-Index für eine DLL vergeben (0 gehört der EXE)
+/// Legt eine Kopie der Vorlage an und trägt sie ein.
+///
+/// # Safety
+/// `array` muss ein lebendes Array mit `TLS_SLOTS` Einträgen der Breite `width` sein, `slot` darin liegen.
+unsafe fn fill_slot((array, width): (usize, usize), slot: usize, template: &[u8]) {
+    let block = Box::leak(template.to_vec().into_boxed_slice()).as_mut_ptr() as usize;
+    if width == 4 {
+        (array as *mut u32).add(slot).write_volatile(block as u32);
+    } else {
+        (array as *mut usize).add(slot).write_volatile(block);
+    }
+}
+
+/// Neuen TLS-Index für eine DLL vergeben. Wie bei Windows bekommen alle laufenden Threads ihren
+/// Block sofort: Code der DLL greift ohne Prüfung darauf zu, auch in Threads, die vor ihr da waren.
 pub fn add_tls(template: Vec<u8>) -> usize {
     let mut t = TLS.lock().unwrap();
-    let slot = t.len() + 1;
-    t.push((slot, template.clone()));
-    drop(t);
-    give_current_thread(slot, &template);
+    let slot = t.templates.len() + 1;
+    if slot >= TLS_SLOTS {
+        eprintln!("nocta-pe: zu viele DLLs mit statischem TLS (höchstens {})", TLS_SLOTS - 1);
+        std::process::exit(1);
+    }
+    for &a in &t.arrays {
+        // SAFETY: Arrays stehen nur in der Liste, solange sie leben (sie werden nie freigegeben)
+        unsafe { fill_slot(a, slot, &template) };
+    }
+    t.templates.push(template);
     slot
 }
 
-pub fn tls_templates() -> Vec<(usize, Vec<u8>)> {
-    TLS.lock().unwrap().clone()
+/// Array (ThreadLocalStoragePointer) eines neuen Threads mit frischen Kopien aller Vorlagen; `width` ist
+/// die Zeigerbreite des Programms. Es lebt so lange wie der Prozess (KI-PE-006).
+pub fn new_tls_array(exe: Option<&[u8]>, width: usize) -> usize {
+    let array = Box::leak(vec![0usize; TLS_SLOTS].into_boxed_slice()).as_ptr() as usize;
+    let mut t = TLS.lock().unwrap();
+    // SAFETY: eigenes Array, groß genug für beide Breiten; add_tls hält die Zahl der Vorlagen in Grenzen
+    unsafe {
+        if let Some(exe) = exe {
+            fill_slot((array, width), 0, exe);
+        }
+        for (i, template) in t.templates.iter().enumerate() {
+            fill_slot((array, width), i + 1, template);
+        }
+    }
+    t.arrays.push((array, width));
+    array
 }
 
-/// Der ladende Thread bekommt seinen Block sofort (falls er schon einen TEB hat)
-fn give_current_thread(slot: usize, template: &[u8]) {
-    let block = Box::leak(template.to_vec().into_boxed_slice()).as_mut_ptr() as usize;
-    if crate::wow::active() {
-        let Some(t) = crate::wow::thread_if_any() else { return };
-        // SAFETY: TEB32 des Threads; ThreadLocalStoragePointer @0x2C (Feld aus 64 Einträgen)
-        unsafe {
-            let p = (t.teb + 0x2C) as *mut u32;
-            if p.read_unaligned() == 0 {
-                p.write_unaligned(Box::leak(vec![0u32; 64].into_boxed_slice()).as_ptr() as u32);
-            }
-            let arr = p.read_unaligned() as usize as *mut u32;
-            *arr.add(slot) = block as u32;
-        }
-        return;
-    }
-    let teb = crate::teb::current_teb();
-    if teb == 0 {
-        return;
-    }
-    // SAFETY: TEB des Threads; ThreadLocalStoragePointer @0x58 (Feld aus 64 Einträgen)
-    unsafe {
-        let p = (teb + 0x58) as *mut usize;
-        if *p == 0 {
-            *p = Box::leak(vec![0usize; 64].into_boxed_slice()).as_ptr() as usize;
-        }
-        *(*p as *mut usize).add(slot) = block;
-    }
+/// Threadende: später geladene DLLs legen für das Array keine Blöcke mehr an
+pub fn retire_tls_array(array: usize) {
+    TLS.lock().unwrap().arrays.retain(|a| a.0 != array);
 }
 
 // ---- Exporte abgebildeter Images ---------------------------------------------------------------

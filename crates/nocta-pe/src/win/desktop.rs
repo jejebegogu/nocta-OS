@@ -47,6 +47,20 @@ extern "win64" fn OpenThemeDataEx(hwnd: usize, classes: usize, _flags: u32) -> u
 extern "win64" fn OpenThemeDataForDpi(hwnd: usize, classes: usize, _dpi: u32) -> usize {
     OpenThemeData(hwnd, classes)
 }
+/// Ohne Design gibt es keine gültigen Handles, nach denen sich fragen ließe
+extern "win64" fn GetThemePartSize(_h: usize, _dc: usize, _part: i32, _state: i32, _rect: usize, _kind: u32, _size: usize) -> HResult {
+    E_HANDLE
+}
+extern "win64" fn GetThemeBackgroundContentRect(
+    _h: usize,
+    _dc: usize,
+    _part: i32,
+    _state: i32,
+    _bounds: usize,
+    _content: usize,
+) -> HResult {
+    E_HANDLE
+}
 extern "win64" fn CloseThemeData(h: usize) -> HResult {
     if h == 0 {
         E_HANDLE
@@ -193,6 +207,8 @@ pub fn uxtheme_exports() -> super::ExportTable {
         OpenThemeDataEx,
         OpenThemeDataForDpi,
         CloseThemeData,
+        GetThemePartSize,
+        GetThemeBackgroundContentRect,
         GetWindowTheme,
         SetWindowTheme,
         EnableThemeDialogTexture,
@@ -231,14 +247,31 @@ extern "win64" fn DwmGetWindowAttribute(_hwnd: usize, _attr: u32, _p: usize, _n:
 extern "win64" fn DwmGetColorizationColor(_c: usize, _opaque: usize) -> HResult {
     DWM_E_COMPOSITIONDISABLED
 }
-extern "win64" fn DwmExtendFrameIntoClientArea(_hwnd: usize, _m: usize) -> HResult {
+/// Rahmen in den Client-Bereich ziehen. Rundum negativ heißt „alles“: Dann zählt die Deckkraft der
+/// Pixel. Das gibt es bei uns nur für Aufklappfenster, Rahmen und Titelleiste zeichnet Nocta selbst.
+unsafe extern "win64" fn DwmExtendFrameIntoClientArea(hwnd: usize, margins: *const [i32; 4]) -> HResult {
+    if margins.as_ref().is_some_and(|m| m.contains(&-1)) && super::user32::overlay_alpha(hwnd, true) {
+        return S_OK;
+    }
     DWM_E_COMPOSITIONDISABLED
+}
+/// DWM_BLURBEHIND { DWORD dwFlags; BOOL fEnable; HRGN; BOOL }. Weichgezeichnet wird nichts; die
+/// Deckkraft der Pixel gilt danach wie bei DwmExtendFrameIntoClientArea.
+unsafe extern "win64" fn DwmEnableBlurBehindWindow(hwnd: usize, blur: *const [u32; 2]) -> HResult {
+    const DWM_BB_ENABLE: u32 = 1;
+    match blur.as_ref() {
+        Some([flags, on]) if flags & DWM_BB_ENABLE != 0 && super::user32::overlay_alpha(hwnd, *on != 0) => S_OK,
+        _ => DWM_E_COMPOSITIONDISABLED,
+    }
 }
 unsafe extern "win64" fn DwmDefWindowProc(_hwnd: usize, _msg: u32, _wp: usize, _lp: isize, result: *mut u8) -> Bool {
     if !result.is_null() {
         wow::put_ptr(result, 0);
     }
     FALSE
+}
+extern "win64" fn DwmGetCompositionTimingInfo(_hwnd: usize, _info: usize) -> HResult {
+    DWM_E_COMPOSITIONDISABLED
 }
 extern "win64" fn DwmFlush() -> HResult {
     S_OK
@@ -252,8 +285,10 @@ pub fn dwmapi_exports() -> super::ExportTable {
         DwmIsCompositionEnabled,
         DwmSetWindowAttribute,
         DwmGetWindowAttribute,
+        DwmGetCompositionTimingInfo,
         DwmGetColorizationColor,
         DwmExtendFrameIntoClientArea,
+        DwmEnableBlurBehindWindow,
         DwmDefWindowProc,
         DwmFlush,
     ]

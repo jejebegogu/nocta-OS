@@ -9,6 +9,7 @@
 mod dib;
 mod frames;
 pub(crate) use frames::system_bitmap;
+mod advanced;
 mod region;
 mod shapes;
 
@@ -109,11 +110,13 @@ struct Dc {
     poly_fill: i32,
     /// Ausschneidebereich in Gerätekoordinaten: Schlüssel in region::REGIONS (0 = keiner)
     clip: usize,
+    advanced: advanced::Advanced,
 }
 
 impl Dc {
     fn offset(&self) -> (i32, i32) {
-        (self.vorg.0 - self.worg.0, self.vorg.1 - self.worg.1)
+        let world = self.advanced.world;
+        (world.0 + self.vorg.0 - self.worg.0, world.1 + self.vorg.1 - self.worg.1)
     }
 }
 
@@ -396,6 +399,7 @@ fn new_dc(g: &mut Gdi, target: Target) -> usize {
             stretch: 1,
             poly_fill: 1,
             clip: 0,
+            advanced: Default::default(),
         },
     );
     h
@@ -469,6 +473,13 @@ unsafe extern "win64" fn CreateICW(driver: *const u16, device: *const u16, port:
 }
 unsafe extern "win64" fn CreateICA(driver: *const u8, device: *const u8, port: *const u8, devmode: usize) -> usize {
     CreateDCA(driver, device, port, devmode)
+}
+/// 0 bei Speicher-DCs, auch beim Ersatz für den Bildschirm
+extern "win64" fn WindowFromDC(hdc: usize) -> usize {
+    gdi(|g| match g.dcs.get(&hdc).map(|d| d.target) {
+        Some(Target::Window(hwnd)) => hwnd,
+        _ => 0,
+    })
 }
 extern "win64" fn GetWindowDC(hwnd: usize) -> usize {
     GetDC(hwnd)
@@ -1836,19 +1847,6 @@ extern "win64" fn GetObjectType(h: usize) -> u32 {
 
 const SRCCOPY: u32 = 0x00CC_0020;
 
-/// Pixel aus einem Quell-DC lesen (Kopie, damit Quelle und Ziel gleich sein dürfen)
-fn read_area(src: usize, sx: i32, sy: i32, w: i32, h: i32) -> Option<Vec<u32>> {
-    draw(src, |_, _, c| {
-        let mut v = vec![0u32; (w.max(0) * h.max(0)) as usize];
-        for y in 0..h {
-            for x in 0..w {
-                v[(y * w + x) as usize] = c.get(sx + x, sy + y).unwrap_or(0);
-            }
-        }
-        v
-    })
-}
-
 extern "win64" fn StretchBlt(
     dst: usize,
     dx: i32,
@@ -1865,7 +1863,7 @@ extern "win64" fn StretchBlt(
     let code = (rop >> 16) as u8;
     let (dw, dh) = (dw.max(0), dh.max(0));
     let src_pix = if shapes::uses_source(code) {
-        let Some(pix) = read_area(src, sx, sy, sw, sh) else { return 0 };
+        let Some(pix) = raw_pixels(src, sx, sy, sw, sh) else { return 0 };
         Some(pix)
     } else {
         None
@@ -1880,14 +1878,20 @@ extern "win64" fn StretchBlt(
                     pix.get((uy * sw + ux) as usize).copied().unwrap_or(0)
                 });
                 if code == 0xCC {
-                    c.set(dx + x, dy + y, s);
+                    // SRCCOPY kopiert alle 32 Bit; der Strichmodus (SetROP2) gilt hier nicht
+                    c.set_raw(dx + x, dy + y, s);
                 } else if let Some(d) = c.get(dx + x, dy + y) {
-                    c.set(dx + x, dy + y, shapes::rop3(code, p, s, d));
+                    c.set(dx + x, dy + y, shapes::rop3(code, p, s & 0xFF_FFFF, d));
                 }
             }
         }
     })
     .is_some() as i32
+}
+/// Pixel eines DC samt oberstem Byte (Deckkraft), außerhalb 0. Eine Kopie, damit Quelle und Ziel
+/// gleich sein dürfen.
+pub(super) fn raw_pixels(hdc: usize, x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u32>> {
+    draw(hdc, |_, _, c| (0..h).flat_map(|j| (0..w).map(move |i| (i, j))).map(|(i, j)| c.get_raw(x + i, y + j).unwrap_or(0)).collect())
 }
 /// AlphaBlend / GdiAlphaBlend: BLENDFUNCTION als Wert (BlendOp, BlendFlags, SourceConstantAlpha,
 /// AlphaFormat). Mit AC_SRC_ALPHA ist die Quelle vormultipliziertes ARGB (32 Bit), sonst wirkt nur
@@ -1910,17 +1914,7 @@ extern "win64" fn AlphaBlend(
         crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
         return 0;
     }
-    let Some(pix) = draw(src, |_, _, c| {
-        let mut v = vec![0u32; (sw * sh) as usize];
-        for y in 0..sh {
-            for x in 0..sw {
-                v[(y * sw + x) as usize] = c.get_raw(sx + x, sy + y).unwrap_or(0);
-            }
-        }
-        v
-    }) else {
-        return 0;
-    };
+    let Some(pix) = raw_pixels(src, sx, sy, sw, sh) else { return 0 };
     let per_pixel = fmt & 1 != 0; // AC_SRC_ALPHA
     draw(dst, |_, _, c| {
         for y in 0..dh {
@@ -2339,6 +2333,7 @@ pub fn exports() -> ExportTable {
     ];
     v.extend(region::exports());
     v.extend(shapes::exports());
+    v.extend(advanced::exports());
     // Eigene Funktionen statt Alias: die 32-Bit-Signatur kommt über den Namen
     v.push(("GetTextExtentPointA", GetTextExtentPointA as *const () as usize));
     v.push(("GetTextExtentPointW", GetTextExtentPointW as *const () as usize));
@@ -2361,6 +2356,7 @@ pub fn user32_exports() -> ExportTable {
     let mut v = t![
         GetDC,
         GetWindowDC,
+        WindowFromDC,
         GetDCEx,
         ReleaseDC,
         FillRect,
@@ -2572,6 +2568,7 @@ pub(crate) mod api {
                 stretch: 1,
                 poly_fill: 1,
                 clip: 0,
+                advanced: Default::default(),
             };
             brush_color(&g.objs, &dc, brush)
         })

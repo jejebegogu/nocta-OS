@@ -329,7 +329,7 @@ unsafe extern "win64" fn FreeSid(p: *mut u8) -> usize {
     0
 }
 
-unsafe fn valid_sid(p: *const u8) -> bool {
+pub(super) unsafe fn valid_sid(p: *const u8) -> bool {
     !p.is_null() && *p == 1 && *p.add(1) <= 15
 }
 
@@ -627,6 +627,11 @@ unsafe extern "win64" fn LookupAccountSidA(
     lookup_sid(sid, name, cn, dom, cd, kind, false)
 }
 
+/// SID zu einem Kontonamen, auch mit vorangestellter Domäne
+pub(super) fn account_sid(account: &str) -> Option<Vec<u8>> {
+    let name = account.rsplit('\\').next().unwrap_or("").to_lowercase();
+    accounts().into_iter().find(|a| a.1.to_lowercase() == name).map(|a| a.0)
+}
 unsafe fn lookup_name(account: Option<String>, sid: *mut u8, cs: *mut u32, dom: usize, cd: *mut u32, kind: *mut u32, wide: bool) -> Bool {
     let Some(account) = account.filter(|_| !cs.is_null() && !cd.is_null()) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);

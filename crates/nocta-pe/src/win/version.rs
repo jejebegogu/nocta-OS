@@ -52,17 +52,92 @@ pub(crate) fn version_resource(bytes: &[u8]) -> Result<Vec<u8>, u32> {
     bytes.get(off..off + size as usize).map(|b| b.to_vec()).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)
 }
 
-unsafe fn read_file(path: *const u16) -> Result<Vec<u8>, u32> {
-    let p = str_w(path).ok_or(ERROR_INVALID_PARAMETER)?;
-    let unix = super::paths::to_unix(&p).map_err(|_| 3u32)?; // ERROR_PATH_NOT_FOUND
-    std::fs::read(unix).map_err(|_| ERROR_FILE_NOT_FOUND)
+/// Einen Knoten des Versionsbaums anhängen; `vlen` zählt bei Text Zeichen, sonst Bytes
+fn push_node(out: &mut Vec<u8>, key: &str, typ: u16, value: &[u8], vlen: u16, children: &[Vec<u8>]) {
+    let start = out.len();
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(&vlen.to_le_bytes());
+    out.extend_from_slice(&typ.to_le_bytes());
+    for c in key.encode_utf16().chain(std::iter::once(0)) {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out.resize(out.len().next_multiple_of(4), 0);
+    out.extend_from_slice(value);
+    out.resize(out.len().next_multiple_of(4), 0);
+    for c in children {
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend_from_slice(c);
+    }
+    let l = (out.len() - start) as u16;
+    out[start..start + 2].copy_from_slice(&l.to_le_bytes());
+}
+
+/// Versionsangaben unserer eingebauten DLLs. Sie liegen nicht als Datei im System32-Ordner,
+/// Programme fragen aber über sie nach der Windows-Version (Chromium: kernelbase.dll).
+fn builtin_version(path: &str) -> Option<Vec<u8>> {
+    let lower = path.to_ascii_lowercase().replace('/', "\\");
+    let (dir, name) = lower.rsplit_once('\\').unwrap_or(("", &lower));
+    let system = matches!(dir.rsplit('\\').next(), Some("" | "system32" | "syswow64"));
+    let dll = name.strip_suffix(".dll")?;
+    if !system || !super::is_builtin(dll) {
+        return None;
+    }
+    let (major, minor, build) = super::sysinfo::VERSION;
+    let high = major << 16 | minor;
+    let low = build << 16;
+    // VS_FIXEDFILEINFO: Kennung, Fassung 1.0, Datei- und Produktversion, Maske, keine Merkmale,
+    // VOS_NT_WINDOWS32, VFT_DLL, keine Unterart, kein Datum
+    let fixed: Vec<u8> =
+        [0xFEEF_04BD, 0x1_0000, high, low, high, low, 0x3F, 0, 0x4_0004, 2, 0, 0, 0].iter().flat_map(|v: &u32| v.to_le_bytes()).collect();
+    let version = format!("{major}.{minor}.{build}.0");
+    let strings: Vec<Vec<u8>> = [
+        ("CompanyName", "Nocta"),
+        ("FileDescription", "Windows-Schicht von Nocta OS"),
+        ("FileVersion", &version),
+        ("InternalName", dll),
+        ("OriginalFilename", name),
+        ("ProductName", "Nocta OS"),
+        ("ProductVersion", &version),
+    ]
+    .iter()
+    .map(|(key, text)| {
+        let value: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        let bytes: Vec<u8> = value.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let mut out = Vec::new();
+        push_node(&mut out, key, 1, &bytes, value.len() as u16, &[]);
+        out
+    })
+    .collect();
+    let parent = |key: &str, children: &[Vec<u8>]| {
+        let mut out = Vec::new();
+        push_node(&mut out, key, 1, &[], 0, children);
+        out
+    };
+    // Sprache 0x0407 (Deutsch), Zeichensatz 1200 (UTF-16)
+    let string_info = parent("StringFileInfo", &[parent("040704b0", &strings)]);
+    let mut translation = Vec::new();
+    push_node(&mut translation, "Translation", 0, &[0x07, 0x04, 0xB0, 0x04], 4, &[]);
+    let var_info = parent("VarFileInfo", &[translation]);
+    let mut root = Vec::new();
+    push_node(&mut root, "VS_VERSION_INFO", 0, &fixed, fixed.len() as u16, &[string_info, var_info]);
+    Some(root)
+}
+
+/// Versionsressource der Datei `path`, ersatzweise die einer eingebauten DLL
+unsafe fn load(path: *const u16) -> Result<Vec<u8>, u32> {
+    let name = str_w(path).ok_or(ERROR_INVALID_PARAMETER)?;
+    let unix = super::paths::to_unix(&name).map_err(|_| 3u32)?; // ERROR_PATH_NOT_FOUND
+    match std::fs::read(unix) {
+        Ok(b) => version_resource(&b),
+        Err(_) => builtin_version(&name).ok_or(ERROR_FILE_NOT_FOUND),
+    }
 }
 
 unsafe extern "win64" fn GetFileVersionInfoSizeW(path: *const u16, handle: *mut u32) -> u32 {
     if !handle.is_null() {
         *handle = 0;
     }
-    match read_file(path).and_then(|b| version_resource(&b)) {
+    match load(path) {
         Ok(v) => v.len() as u32,
         Err(e) => {
             teb::set_last_error(e);
@@ -75,7 +150,7 @@ unsafe extern "win64" fn GetFileVersionInfoW(path: *const u16, _handle: u32, len
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    match read_file(path).and_then(|b| version_resource(&b)) {
+    match load(path) {
         Ok(v) => {
             let n = v.len().min(len as usize);
             std::ptr::copy_nonoverlapping(v.as_ptr(), out, n);
@@ -178,25 +253,6 @@ pub fn exports() -> super::ExportTable {
 mod tests {
     use super::*;
 
-    fn push_node(out: &mut Vec<u8>, key: &str, typ: u16, value: &[u8], vlen: u16, children: &[Vec<u8>]) {
-        let start = out.len();
-        out.extend_from_slice(&[0, 0]);
-        out.extend_from_slice(&vlen.to_le_bytes());
-        out.extend_from_slice(&typ.to_le_bytes());
-        for c in key.encode_utf16().chain(std::iter::once(0)) {
-            out.extend_from_slice(&c.to_le_bytes());
-        }
-        out.resize(out.len().next_multiple_of(4), 0);
-        out.extend_from_slice(value);
-        out.resize(out.len().next_multiple_of(4), 0);
-        for c in children {
-            out.resize(out.len().next_multiple_of(4), 0);
-            out.extend_from_slice(c);
-        }
-        let l = (out.len() - start) as u16;
-        out[start..start + 2].copy_from_slice(&l.to_le_bytes());
-    }
-
     #[test]
     fn versionsbaum_durchsuchen() {
         let text: Vec<u8> = "6.4.3\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
@@ -213,5 +269,19 @@ mod tests {
         assert_eq!(n, 6);
         assert_eq!(&root[off..off + 10], &text[..10]);
         assert!(query(&root, "\\StringFileInfo\\040904B0\\ProductName").is_none());
+    }
+
+    #[test]
+    fn eingebaute_dlls() {
+        let v = builtin_version("C:\\Windows\\System32\\KernelBase.dll").unwrap();
+        let (at, n) = query(&v, "\\").unwrap();
+        assert_eq!((n, &v[at..at + 4]), (52, &0xFEEF_04BDu32.to_le_bytes()[..]));
+        assert_eq!(v[at + 14..at + 16], 19045u16.to_le_bytes());
+        let (at, n) = query(&v, "\\StringFileInfo\\040704b0\\ProductVersion").unwrap();
+        let text: Vec<u16> = v[at..at + 2 * n].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16_lossy(&text), "10.0.19045.0\0");
+        assert!(query(&v, "\\VarFileInfo\\Translation").is_some());
+        assert!(builtin_version("C:\\Programme\\kernel32.dll").is_none());
+        assert!(builtin_version("C:\\Windows\\System32\\gibtsnicht.dll").is_none());
     }
 }

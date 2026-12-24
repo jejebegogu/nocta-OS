@@ -25,6 +25,9 @@ const STILL_ACTIVE: u32 = 259;
 
 const CREATE_SUSPENDED: u32 = 0x4;
 const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
+/// STARTUPINFOEX: hinter STARTUPINFO (104 Bytes) steht der Zeiger auf die Attributliste
+const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
+const STARTUPINFO_SIZE: usize = 104;
 const STARTF_USESTDHANDLES: u32 = 0x100;
 
 /// Umgebungsvariable, über die ein Kind seine exakte Befehlszeile erhält.
@@ -224,6 +227,7 @@ pub(crate) unsafe fn create_process(
     cwd: Option<String>,
     si: *const u8,
     pi: *mut usize,
+    inherit: bool,
 ) -> Bool {
     if pi.is_null() || (app.is_none() && cmd.is_none()) {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -298,6 +302,13 @@ pub(crate) unsafe fn create_process(
             };
         }
     }
+    let inherited = match (inherit, flags & EXTENDED_STARTUPINFO_PRESENT != 0 && !si.is_null()) {
+        (false, _) => Vec::new(),
+        (true, true) => super::procmore::handle_list((si.add(STARTUPINFO_SIZE) as *const usize).read_unaligned())
+            .unwrap_or_else(super::kernelmore::inheritable),
+        (true, false) => super::kernelmore::inheritable(),
+    };
+    super::xproc::inherit(&mut c, &inherited);
     let gate = if flags & CREATE_SUSPENDED != 0 {
         match suspend_gate(&mut c) {
             Some(g) => Some(g),
@@ -329,6 +340,13 @@ pub(crate) unsafe fn create_process(
     let ht = sync::new_process_object(pid);
     std::thread::spawn(move || {
         use std::os::unix::process::ExitStatusExt;
+        // Erst nur auf das Ende warten: nach dem Abholen verschwinden die Prozesszeiten aus /proc.
+        // SAFETY: waitid schreibt nur in die eigene Struktur; WNOWAIT lässt den Prozess abholbar
+        unsafe {
+            let mut si: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, child.id(), &mut si, libc::WEXITED | libc::WNOWAIT);
+        }
+        super::fsextra::remember_times(child.id());
         let code = match child.wait() {
             Ok(st) => match (st.code(), st.signal()) {
                 (Some(c), _) => full_exit_code(exit.as_ref(), c) as u32,
@@ -478,7 +496,7 @@ pub(crate) fn resume(pid: u32) -> u32 {
 pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
     let mut pi = [0usize; 3];
     // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
-    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), None, std::ptr::null(), pi.as_mut_ptr()) };
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), None, std::ptr::null(), pi.as_mut_ptr(), false) };
     if ok == FALSE {
         return None;
     }
@@ -494,7 +512,7 @@ pub(crate) fn run(cmd: &str, cwd: Option<&str>, wait: bool) -> Option<u32> {
     let mut pi = [0usize; 3];
     let cwd = cwd.map(String::from);
     // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
-    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), cwd, std::ptr::null(), pi.as_mut_ptr()) };
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), cwd, std::ptr::null(), pi.as_mut_ptr(), false) };
     if ok == FALSE {
         return None;
     }
@@ -535,28 +553,28 @@ pub(crate) unsafe extern "win64" fn CreateProcessA(
     cmd: *mut u8,
     _psa: usize,
     _tsa: usize,
-    _inherit: Bool,
+    inherit: Bool,
     flags: u32,
     env: *const u8,
     cwd: *const u8,
     si: *const u8,
     pi: *mut usize,
 ) -> Bool {
-    create_process(opt_a(app), opt_a(cmd), flags, env, opt_a(cwd), si, pi)
+    create_process(opt_a(app), opt_a(cmd), flags, env, opt_a(cwd), si, pi, inherit != 0)
 }
 pub(crate) unsafe extern "win64" fn CreateProcessW(
     app: *const u16,
     cmd: *mut u16,
     _psa: usize,
     _tsa: usize,
-    _inherit: Bool,
+    inherit: Bool,
     flags: u32,
     env: *const u8,
     cwd: *const u16,
     si: *const u8,
     pi: *mut usize,
 ) -> Bool {
-    create_process(opt_w(app), opt_w(cmd), flags, env, opt_w(cwd), si, pi)
+    create_process(opt_w(app), opt_w(cmd), flags, env, opt_w(cwd), si, pi, inherit != 0)
 }
 
 unsafe extern "win64" fn GetExitCodeProcess(h: usize, out: *mut u32) -> Bool {
@@ -600,7 +618,7 @@ extern "win64" fn TerminateProcess(h: usize, code: u32) -> Bool {
     TRUE
 }
 
-extern "win64" fn GetProcessId(h: usize) -> u32 {
+pub(super) extern "win64" fn GetProcessId(h: usize) -> u32 {
     if h == usize::MAX {
         return unsafe { libc::getpid() as u32 };
     }
@@ -611,12 +629,19 @@ extern "win64" fn GetProcessId(h: usize) -> u32 {
 /// eines fremden Prozesses wird über pidfd erkannt; seinen Exitcode kann Linux nur dem
 /// Elternprozess melden – GetExitCodeProcess liefert dann 0 (KI-PE-018).
 extern "win64" fn OpenProcess(_access: u32, _inherit: Bool, pid: u32) -> usize {
+    open(pid).unwrap_or_else(|| {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        0
+    })
+}
+
+/// Prozess-Handle zu einer PID; None, wenn es den Prozess nicht gibt
+pub(super) fn open(pid: u32) -> Option<usize> {
     if pid == std::process::id() {
-        return sync::duplicate(sync::own_process_object()).unwrap_or(0);
+        return sync::duplicate(sync::own_process_object());
     }
     if pid == 0 || !std::path::Path::new(&format!("/proc/{pid}")).exists() {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return 0;
+        return None;
     }
     let h = sync::new_process_object(pid);
     std::thread::spawn(move || {
@@ -631,13 +656,14 @@ extern "win64" fn OpenProcess(_access: u32, _inherit: Bool, pid: u32) -> usize {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         }
+        super::fsextra::remember_times(pid);
         sync::process_finished(h, terminated_code(pid).unwrap_or(0));
     });
-    h
+    Some(h)
 }
 
 /// CreatePipe: anonyme Pipe, beide Enden als Handles.
-unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, _sa: usize, _size: u32) -> Bool {
+unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, sa: usize, _size: u32) -> Bool {
     if r.is_null() || w.is_null() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -647,8 +673,11 @@ unsafe extern "win64" fn CreatePipe(r: *mut usize, w: *mut usize, _sa: usize, _s
         teb::set_last_error(super::fs::errno_to_win_pub(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
         return FALSE;
     }
-    crate::wow::put_ptr(r as *mut u8, handles::insert(Object::Fd { fd: fds[0], owned: true }));
-    crate::wow::put_ptr(w as *mut u8, handles::insert(Object::Fd { fd: fds[1], owned: true }));
+    for (out, fd) in [(r, fds[0]), (w, fds[1])] {
+        let h = handles::insert(Object::Fd { fd, owned: true });
+        super::kernelmore::created(h, sa);
+        crate::wow::put_ptr(out as *mut u8, h);
+    }
     TRUE
 }
 

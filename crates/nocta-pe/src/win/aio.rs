@@ -300,6 +300,35 @@ pub(super) fn duplicated(from: usize, to: usize) {
     }
 }
 
+/// Eigenschaften für einen anderen Prozess (xproc.rs). Ein Completion Port bleibt hier.
+pub(super) fn export(h: usize) -> serde_json::Value {
+    settle_handle(h);
+    let g = state();
+    let Some(i) = g.as_ref().unwrap().info.get(&h) else { return serde_json::Value::Null };
+    let pipe = i
+        .pipe
+        .as_ref()
+        .filter(|p| p.state == PipeState::Connected)
+        .map(|p| serde_json::json!({"message": p.message, "read_message": p.read_message, "nowait": p.nowait, "rest": p.rest}));
+    serde_json::json!({"overlapped": i.overlapped, "pipe": pipe})
+}
+
+/// Gegenstück zu `export`. Das Ende gehört hier zu keiner eigenen Serverinstanz.
+pub(super) fn import(h: usize, v: &serde_json::Value) {
+    if v.is_null() {
+        return;
+    }
+    let pipe = v["pipe"].as_object().map(|p| Pipe {
+        server: None,
+        state: PipeState::Connected,
+        message: p["message"] == true,
+        read_message: p["read_message"] == true,
+        nowait: p["nowait"] == true,
+        rest: p["rest"].as_array().map(|a| a.iter().filter_map(|b| b.as_u64().map(|b| b as u8)).collect()).unwrap_or_default(),
+    });
+    state().as_mut().unwrap().info.insert(h, Info { overlapped: v["overlapped"] == true, pipe, ..Info::default() });
+}
+
 /// CloseHandle: offene Vorgänge abbrechen, Pipe-Instanz freigeben (Deskriptor ist noch offen)
 pub(super) fn forget(h: usize) {
     let mut g = state();
@@ -1452,9 +1481,9 @@ unsafe extern "win64" fn CreateNamedPipeW(
     _out: u32,
     _in: u32,
     _ms: u32,
-    _sa: usize,
+    sa: usize,
 ) -> usize {
-    handle_or(create_pipe(str_w(name), open, mode, max))
+    super::kernelmore::created(handle_or(create_pipe(str_w(name), open, mode, max)), sa)
 }
 #[allow(clippy::too_many_arguments)]
 unsafe extern "win64" fn CreateNamedPipeA(
@@ -1465,9 +1494,9 @@ unsafe extern "win64" fn CreateNamedPipeA(
     _out: u32,
     _in: u32,
     _ms: u32,
-    _sa: usize,
+    sa: usize,
 ) -> usize {
-    handle_or(create_pipe(str_a(name), open, mode, max))
+    super::kernelmore::created(handle_or(create_pipe(str_a(name), open, mode, max)), sa)
 }
 
 /// CreateFile auf einen Pipe-Namen (Client)

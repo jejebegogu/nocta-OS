@@ -291,7 +291,7 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
         } else {
             tls_array = new_tls_array(&tls_template);
         }
-    } else if !dll && !pe.is32 && !crate::modules::tls_templates().is_empty() {
+    } else if !dll && !pe.is32 {
         // EXE ohne eigenes TLS, aber DLLs mit statischem TLS: Feld trotzdem anlegen
         tls_array = new_tls_array(&[]);
     }
@@ -330,19 +330,13 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
     Ok(LoadedImage { base, size, entry: base + pe.entry_rva as usize, tls_callbacks, tls_array, tls_template, report, is32: pe.is32 })
 }
 
-/// Legt ein TLS-Array (ThreadLocalStoragePointer) an, dessen Eintrag [0] auf eine frische Kopie der
-/// Vorlage zeigt. Lebt so lange wie der Prozess (Threads geben es nicht frei, KI-PE-006).
+/// TLS-Array (ThreadLocalStoragePointer) für den TEB eines neuen Threads. 32-Bit-Programme sehen nur
+/// das Array ihres TEB32 (`wow::thread`).
 pub fn new_tls_array(template: &[u8]) -> usize {
-    let block = Box::leak(template.to_vec().into_boxed_slice());
-    let arr = Box::leak(vec![0usize; 64].into_boxed_slice());
-    arr[0] = block.as_mut_ptr() as usize;
-    // Statisches TLS mitgelieferter DLLs (eigene Indizes ab 1)
-    for (slot, t) in crate::modules::tls_templates() {
-        if slot < arr.len() {
-            arr[slot] = Box::leak(t.into_boxed_slice()).as_mut_ptr() as usize;
-        }
+    if crate::wow::active() {
+        return 0;
     }
-    arr.as_ptr() as usize
+    crate::modules::new_tls_array(Some(template), 8)
 }
 
 /// Was neue Threads des Programms brauchen (gesetzt von [`run`]).

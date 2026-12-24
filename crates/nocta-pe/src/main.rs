@@ -22,6 +22,7 @@ static ALLOC: nocta_pe::wow::Alloc = nocta_pe::wow::Alloc;
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut policy = MissingPolicy::LazyFail;
+    nocta_pe::win::xproc::start();
     nocta_pe::win::process::wait_for_resume();
     nocta_pe::win::process::report_exit_code();
     if nocta_pe::win::remember_host_path() {

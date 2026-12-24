@@ -59,6 +59,14 @@ pub fn insert(o: Object) -> usize {
     })
 }
 
+/// Geerbtes Handle unter seinem Wert aus dem Elternprozess eintragen
+pub(super) fn insert_at(h: usize, o: Object) {
+    with(|t| {
+        t.next = t.next.max(h + 4);
+        t.map.insert(h, o);
+    });
+}
+
 /// Vorhandenes Handle auf einen Linux-Deskriptor (für `_get_osfhandle`)
 pub fn find_fd(fd: i32) -> Option<usize> {
     with(|t| t.map.iter().filter(|(_, o)| matches!(o, Object::Fd { fd: f, .. } if *f == fd)).map(|(h, _)| *h).min())
@@ -66,6 +74,11 @@ pub fn find_fd(fd: i32) -> Option<usize> {
 
 pub fn get(h: usize) -> Option<Object> {
     with(|t| t.map.get(&h).copied())
+}
+
+/// Anzahl offener Handles
+pub fn count() -> usize {
+    with(|t| t.map.len())
 }
 
 /// Entfernt ein Handle. Liefert `false`, wenn es nicht existierte.

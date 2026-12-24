@@ -11,8 +11,15 @@
 //! GetWindowThreadProcessId und FindWindow über alle Prozesse. Zeiger in wParam/lParam lassen
 //! sich nicht übertragen; wie Windows wird WM_COPYDATA umkopiert, andere Nachrichten gehen als
 //! reine Zahlen.
+//!
+//! Auch zeichnen darf unter Windows jeder in jedes Fenster; Browser tun das, wenn die Grafikkarte
+//! fehlt: Der Anzeigeprozess kopiert fertige Bilder in das Fenster des Hauptprozesses. GetDC auf
+//! ein fremdes Fenster liefert deshalb ein leeres Blatt in dessen Größe; ReleaseDC schickt die
+//! bemalten Pixel zum Besitzer, der sie einträgt und anzeigt. Lesen lässt sich der Inhalt eines
+//! fremden Fensters nicht (KI-PE-018).
 
 use super::*;
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -165,6 +172,8 @@ const POST: u8 = 1;
 const SEND: u8 = 2;
 const INFO: u8 = 3;
 const FIND: u8 = 4;
+const STATE: u8 = 5;
+const PAINT: u8 = 6;
 
 // ---- Absenderseite -----------------------------------------------------------------------------
 
@@ -214,6 +223,77 @@ pub(super) fn info(n: usize, hwnd: usize) -> Option<(u32, u32)> {
     let r = call(n, W::default().u8(INFO).u64(hwnd as u64).0, Some(Duration::from_secs(2)))?;
     let mut rd = R(&r);
     (rd.u8()? == 1).then(|| Some((rd.u32()?, rd.u32()?))).flatten()
+}
+
+/// Was andere Prozesse über ein Fenster erfragen können
+pub(super) struct State {
+    pub client: (i32, i32),
+    /// Außenmaße auf dem Bildschirm (l, t, r, b)
+    pub outer: (i32, i32, i32, i32),
+    pub visible: bool,
+    pub style: u32,
+    pub exstyle: u32,
+    pub parent: usize,
+    pub class: String,
+    pub title: String,
+}
+
+/// Eigenschaften eines fremden Fensters; None bei eigenen und verschwundenen
+pub(super) fn state(hwnd: usize) -> Option<State> {
+    let n = foreign_slot(hwnd)?;
+    let r = call(n, W::default().u8(STATE).u64(hwnd as u64).0, Some(Duration::from_secs(2)))?;
+    let mut rd = R(&r);
+    if rd.u8()? != 1 {
+        return None;
+    }
+    let mut v = || rd.u32().map(|v| v as i32);
+    Some(State {
+        client: (v()?, v()?),
+        outer: (v()?, v()?, v()?, v()?),
+        visible: v()? != 0,
+        style: v()? as u32,
+        exstyle: v()? as u32,
+        parent: rd.u64()? as usize,
+        class: rd.opt()??,
+        title: rd.opt()??,
+    })
+}
+
+// ---- Zeichnen in fremde Fenster ------------------------------------------------------------------
+
+/// Pixel, die niemand bemalt hat. GDI schreibt das oberste Byte als 0 oder 255, nie als 1.
+const BLANK: u32 = 0x01A5_5A3C;
+
+struct Sheet {
+    w: i32,
+    h: i32,
+    px: Vec<u32>,
+}
+/// Begonnene Blätter: je fremdem Fenster höchstens eines
+static SHEETS: Mutex<BTreeMap<usize, Sheet>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn with_sheet<R>(hwnd: usize, f: impl FnOnce(&mut [u32], i32, i32) -> R) -> Option<R> {
+    if !SHEETS.lock().unwrap().contains_key(&hwnd) {
+        let (w, h) = state(hwnd)?.client;
+        let px = vec![BLANK; (w * h) as usize];
+        SHEETS.lock().unwrap().entry(hwnd).or_insert(Sheet { w, h, px });
+    }
+    SHEETS.lock().unwrap().get_mut(&hwnd).map(|s| f(&mut s.px, s.w, s.h))
+}
+
+/// Bemalte Pixel an den Besitzer schicken und das Blatt wegwerfen
+pub(super) fn send_sheet(hwnd: usize) {
+    let sheet = SHEETS.lock().unwrap().remove(&hwnd);
+    let (Some(s), Some(n)) = (sheet, foreign_slot(hwnd)) else { return };
+    let row = |y: i32| &s.px[(y * s.w) as usize..((y + 1) * s.w) as usize];
+    let used = |y: &i32| row(*y).iter().any(|p| *p != BLANK);
+    let (Some(top), Some(bottom)) = ((0..s.h).find(used), (0..s.h).rev().find(used)) else { return };
+    let mut data = Vec::with_capacity(((bottom - top + 1) * s.w * 4) as usize);
+    for p in &s.px[(top * s.w) as usize..((bottom + 1) * s.w) as usize] {
+        data.extend_from_slice(&p.to_le_bytes());
+    }
+    let req = W::default().u8(PAINT).u64(hwnd as u64).u32(s.w as u32).u32(top as u32).bytes(&data);
+    call(n, req.0, Some(Duration::from_secs(2)));
 }
 
 /// Oberstes Fenster mit Klasse/Titel in anderen nocta-pe-Prozessen (FindWindow)
@@ -307,6 +387,43 @@ fn answer(req: &[u8]) -> Option<Vec<u8>> {
                 Some(t) => W::default().u8(1).u32(std::process::id()).u32(t).0,
                 None => vec![0],
             })
+        }
+        STATE => {
+            let hwnd = r.u64()? as usize;
+            let mut o = Rect::default();
+            // SAFETY: lokales RECT; bei einem unbekannten Fenster bleibt es leer
+            unsafe { GetWindowRect(hwnd, &mut o) };
+            ui(|u| {
+                let w = u.wnds.get(&hwnd)?;
+                let class = u.classes.iter().find(|c| c.atom == w.class_atom).map(|c| c.name.clone()).unwrap_or_default();
+                let style = w.style | if w.visible { WS_VISIBLE } else { 0 };
+                let mut out = W::default().u8(1);
+                for v in [w.cw, w.ch, o.l, o.t, o.r, o.b, w.visible as i32, style as i32, w.exstyle as i32] {
+                    out = out.u32(v as u32);
+                }
+                Some(out.u64(w.parent as u64).opt(&Some(class)).opt(&Some(w.title.clone())).0)
+            })
+        }
+        PAINT => {
+            let (hwnd, w, top) = (r.u64()? as usize, r.u32()? as usize, r.u32()? as usize);
+            let data = r.bytes()?;
+            if w == 0 {
+                return None;
+            }
+            super::with_buffer(hwnd, |buf, cw, ch| {
+                let cw = cw as usize;
+                for (y, row) in data.chunks_exact(4 * w).enumerate().take((ch as usize).saturating_sub(top)) {
+                    let at = (top + y) * cw;
+                    for (d, s) in buf[at..at + cw].iter_mut().zip(row.chunks_exact(4)) {
+                        let p = u32::from_le_bytes(s.try_into().unwrap());
+                        if p != BLANK {
+                            *d = p;
+                        }
+                    }
+                }
+            })?;
+            super::flush_window(hwnd);
+            Some(vec![1])
         }
         FIND => {
             let class = r.opt()?;

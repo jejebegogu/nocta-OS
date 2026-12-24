@@ -194,7 +194,7 @@ pub(super) fn nc_bars(style: u32) -> (i32, i32) {
 
 /// Leisten eines Fensters (Nicht-Client) in `out` zeichnen; (bx, by) ist der Client-Ursprung
 pub(super) fn blit_bars(w: &Wnd, out: &mut [u32], ow: i32, oh: i32, bx: i32, by: i32, clip: (i32, i32, i32, i32)) {
-    let (vs, hs) = nc_bars(w.style);
+    let (vs, hs) = w.bars;
     let (cl, ct, cr, cb) = (clip.0.max(0), clip.1.max(0), clip.2.min(ow), clip.3.min(oh));
     let mut put = |px: &[u32], x0: i32, y0: i32, pw: i32, ph: i32| {
         for y in 0..ph {
@@ -228,7 +228,7 @@ pub(super) fn bar_at(w: &Wnd, lx: i32, ly: i32) -> Option<(usize, i32, i32, i32)
         let vertical = w.style & SBS_VERT != 0;
         return Some(if vertical { (2, ly, w.ch, w.cw) } else { (2, lx, w.cw, w.ch) });
     }
-    let (vs, hs) = nc_bars(w.style);
+    let (vs, hs) = w.bars;
     if vs > 0 && lx >= w.cw && lx < w.cw + vs && ly >= 0 && ly < w.ch {
         return Some((1, ly, w.ch, vs));
     }
@@ -378,9 +378,10 @@ fn set_style_bars(u: &mut Ui, hwnd: usize, mask: u32, on: bool) -> Option<(i32, 
     if new == old {
         return None;
     }
-    let (ov, oh) = nc_bars(old);
+    let (ov, oh) = w.bars;
     let (nv, nh) = nc_bars(new);
     w.style = new;
+    w.bars = (nv, nh);
     let (cw, ch) = ((w.cw + ov - nv).max(1), (w.ch + oh - nh).max(1));
     let mut nb = vec![0xFFFFFFu32; (cw * ch) as usize];
     for y in 0..ch.min(w.ch) {

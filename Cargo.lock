@@ -1627,6 +1627,7 @@ dependencies = [
  "msi",
  "p256",
  "png",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "serde_json",

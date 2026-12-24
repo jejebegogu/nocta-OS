@@ -35,6 +35,8 @@ mod nm;
 /// Farben der eingebauten Steuerelemente für andere Module (Systemsymbole in sysicons.rs):
 /// Akzent, Text, Rahmen, Fläche (0xRRGGBB)
 pub(crate) const UI_COLORS: [u32; 4] = [controls::ACCENT, controls::TEXT, controls::BORDER, controls::FACE];
+mod popups;
+mod queries;
 mod rebar;
 mod richedit;
 mod scroll;
@@ -81,6 +83,7 @@ pub const WM_SHOWWINDOW: u32 = 0x0018;
 pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_NCCREATE: u32 = 0x0081;
+const WM_NCCALCSIZE: u32 = 0x0083;
 pub const WM_NCDESTROY: u32 = 0x0082;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -190,7 +193,7 @@ pub struct Wnd {
     pub painted: bool,
     pub erase: bool,
     pub background: usize,
-    toplevel: Option<smithay_client_toolkit::shell::xdg::window::Window>,
+    toplevel: Option<popups::Shell>,
     surface: u32,
     mapped: bool,
     /// Fläche des Grafiktreibers (Vulkan) über der Clientfläche
@@ -207,6 +210,14 @@ pub struct Wnd {
     /// Z-Reihenfolge unter Geschwistern (kleiner = weiter oben). Neue Kindfenster kommen wie
     /// unter Windows nach unten, das zuerst erzeugte liegt also oben (Tab-Reihenfolge in Dialogen).
     pub z: i64,
+    /// Breite der senkrechten und Höhe der waagerechten Fensterleiste, wie sie beim letzten
+    /// WM_NCCALCSIZE vom Fenster abgezogen wurden (das Programm darf sie sich sparen)
+    bars: (i32, i32),
+    /// Ob je hineingezeichnet wurde. Vorher ist ein Kindfenster durchsichtig: unter Windows steht
+    /// an seiner Stelle weiter, was das Elternfenster gezeichnet hat.
+    drawn: bool,
+    /// Durchsichtigkeit (WS_EX_LAYERED)
+    layer: popups::Layer,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -334,19 +345,49 @@ fn now_ms() -> u32 {
 
 /// eventfd zum Aufwecken eines in GetMessage wartenden Threads (PostMessage aus anderem Thread).
 fn wake_fd() -> i32 {
-    static FD: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    // SAFETY: eventfd hat keine Vorbedingungen.
-    *FD.get_or_init(|| unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) })
+    WAKER.with(|w| w.0)
 }
+
+/// Wecker (eventfd) eines Threads, der auf Nachrichten wartet. Jeder hat seinen eigenen: Einen
+/// gemeinsamen könnte ein Thread leeren, bevor der gemeinte ihn gesehen hat.
+struct Waker(i32);
+static WAKERS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+thread_local! {
+    static WAKER: Waker = {
+        // SAFETY: eventfd hat keine Vorbedingungen.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+        WAKERS.lock().unwrap().push(fd);
+        Waker(fd)
+    };
+}
+impl Drop for Waker {
+    fn drop(&mut self) {
+        WAKERS.lock().unwrap().retain(|f| *f != self.0);
+        // SAFETY: eigener Deskriptor, ab hier nirgends mehr vermerkt
+        unsafe { libc::close(self.0) };
+    }
+}
+/// Alle Threads wecken, die auf Nachrichten warten; wen es nicht betrifft, wartet weiter
 fn wake() {
     let one: u64 = 1;
-    // SAFETY: 8 Bytes in ein eventfd schreiben.
-    unsafe { libc::write(wake_fd(), &one as *const u64 as *const _, 8) };
+    for fd in WAKERS.lock().unwrap().iter() {
+        // SAFETY: 8 Bytes in ein offenes eventfd schreiben.
+        unsafe { libc::write(*fd, &one as *const u64 as *const _, 8) };
+    }
 }
 fn drain_wake() {
     let mut v: u64 = 0;
     // SAFETY: nicht blockierendes eventfd.
     unsafe { libc::read(wake_fd(), &mut v as *mut u64 as *mut _, 8) };
+}
+
+/// Threads, die gerade auf Nachrichten und Objekte zugleich warten
+static OBJECT_WAITERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Von sync.rs: Ein Objekt wurde signalisiert
+pub(super) fn objects_changed() {
+    if OBJECT_WAITERS.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        wake();
+    }
 }
 
 /// App-ID für den Compositor: Programmname ohne .exe
@@ -681,7 +722,8 @@ unsafe extern "win64" fn GetClassNameW(hwnd: usize, buf: *mut u16, max: i32) -> 
     let Some(name) = ui(|u| {
         let atom = u.wnds.get(&hwnd)?.class_atom;
         u.classes.iter().find(|c| c.atom == atom).map(|c| c.name.clone())
-    }) else {
+    })
+    .or_else(|| ipc::state(hwnd).map(|s| s.class)) else {
         teb::set_last_error(1400); // ERROR_INVALID_WINDOW_HANDLE
         return 0;
     };
@@ -784,9 +826,8 @@ fn frame_size(style: u32) -> (i32, i32, i32, i32) {
 
 /// Rahmen wie frame_size, zusätzlich Bildlaufleisten rechts/unten (Außengröße ↔ Client-Größe).
 /// AdjustWindowRect rechnet wie unter Windows ohne Leisten.
-fn nc_size(style: u32) -> (i32, i32, i32, i32) {
+fn nc_size(style: u32, (vs, hs): (i32, i32)) -> (i32, i32, i32, i32) {
     let (l, t, r, b) = frame_size(style);
-    let (vs, hs) = scroll::nc_bars(style);
     (l, t, r + vs, b + hs)
 }
 
@@ -824,7 +865,7 @@ unsafe fn create_window(
     };
     // COMBOBOX: WS_VSCROLL/WS_HSCROLL gelten der aufgeklappten Liste, nicht dem Feld selbst
     let style = if cls.atom == 0x85 { style & !(scroll::WS_VSCROLL | scroll::WS_HSCROLL) } else { style };
-    let (fl, ft, fr, fb) = nc_size(style);
+    let (fl, ft, fr, fb) = nc_size(style, scroll::nc_bars(style));
     // Top-Level: hMenu ist ein Menü (sonst das Klassenmenü); Kind: hMenu ist die Kennung
     let top_menu = if style & WS_CHILD == 0 {
         if menu != 0 {
@@ -893,6 +934,9 @@ unsafe fn create_window(
                 bar_hot: None,
                 sb: Default::default(),
                 z: h as i64,
+                bars: scroll::nc_bars(style),
+                drawn: false,
+                layer: Default::default(),
             },
         );
         h
@@ -929,6 +973,23 @@ unsafe fn create_window(
         destroy(hwnd);
         return 0;
     }
+    let (cw, ch) = if style & (scroll::WS_VSCROLL | scroll::WS_HSCROLL) != 0 {
+        calc_bars(hwnd, px, py, ow, oh);
+        ui(|u| {
+            u.wnds.get_mut(&hwnd).map(|w| {
+                let (l, t, r, b) = nc_size(w.style, w.bars);
+                let size = ((ow - l - r).max(0), (oh - t - b - bar_h).max(0));
+                if size != (w.cw, w.ch) {
+                    (w.cw, w.ch) = size;
+                    w.buf = vec![0xFFFFFF; (size.0 * size.1) as usize];
+                }
+                size
+            })
+        })
+        .unwrap_or((cw, ch))
+    } else {
+        (cw, ch)
+    };
     if controls::with_charset(wide, || send(hwnd, WM_CREATE, 0, lp)) == -1 {
         if std::env::var_os("NOCTA_PE_TRACE").is_some() {
             eprintln!("nocta-pe: CreateWindowEx({}): WM_CREATE lehnt ab", cls.name);
@@ -990,18 +1051,18 @@ fn show(hwnd: usize, visible: bool) -> bool {
         let Some(w) = u.wnds.get(&hwnd) else { return None };
         let was = w.visible;
         let top = is_toplevel(w);
-        let (title, cw, ch) = (w.title.clone(), w.cw, w.ch);
+        let title = w.title.clone();
         if visible && top && w.toplevel.is_none() {
             if !ensure_wl(u) {
                 return Some(was);
             }
-            let wl = u.wl.as_mut().unwrap();
-            let win = wl.create_window(&title, &app_id(), MIN_SIZE);
-            let sid = wl::surface_id(smithay_client_toolkit::shell::WaylandSurface::wl_surface(&win));
-            let w = u.wnds.get_mut(&hwnd).unwrap();
-            w.surface = sid;
-            w.toplevel = Some(win);
-            let _ = (cw, ch);
+            if !popups::open(u, hwnd) {
+                let wl = u.wl.as_mut().unwrap();
+                let win = popups::Shell::Window(wl.create_window(&title, &app_id(), MIN_SIZE));
+                let w = u.wnds.get_mut(&hwnd).unwrap();
+                w.surface = wl::surface_id(win.surface());
+                w.toplevel = Some(win);
+            }
             if u.wnds.iter().any(|(h, w)| w.gpu.is_some() && toplevel_of(u, *h) == hwnd) {
                 map_now(u, hwnd);
                 present(u, hwnd);
@@ -1015,6 +1076,7 @@ fn show(hwnd: usize, visible: bool) -> bool {
         } else if top {
             // Verbergen: Wayland-Fenster schließen, beim nächsten Anzeigen neu anlegen
             detach_gpu(u, hwnd);
+            popups::close_over(u, hwnd);
             let w = u.wnds.get_mut(&hwnd).unwrap();
             w.toplevel = None;
             w.mapped = false;
@@ -1058,6 +1120,7 @@ fn destroy(hwnd: usize) -> bool {
     send(hwnd, WM_NCDESTROY, 0, 0);
     ui(|u| {
         detach_gpu(u, hwnd);
+        popups::close_over(u, hwnd);
         if let Some(g) = u.wnds.remove(&hwnd).and_then(|w| w.gpu) {
             // Der Treiber kann die Fläche noch benutzen, gpu_release räumt sie weg
             u.gpu_orphans.push((hwnd, g));
@@ -1089,6 +1152,20 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             // SAFETY: lp zeigt laut Vertrag auf eine WINDOWPOS (flags nach hwnd, after und 4 int)
             let flags = unsafe { ((lp as usize + 2 * ps + 16) as *const u32).read_unaligned() };
             windowpos_changed(hwnd, flags);
+            0
+        }
+        WM_NCCALCSIZE => {
+            if lp != 0 {
+                let Some((style, menu)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.style, w.menu))) else { return 0 };
+                let (l, t, r, b) = nc_size(style, scroll::nc_bars(style));
+                let rc = lp as *mut Rect;
+                // SAFETY: lp zeigt laut Vertrag auf ein RECT (auch vorn in NCCALCSIZE_PARAMS)
+                unsafe {
+                    let v = rc.read_unaligned();
+                    let top = v.t + t + if menu != 0 { menus::MENU_H } else { 0 };
+                    rc.write_unaligned(Rect { l: v.l + l, t: top, r: (v.r - r).max(v.l + l), b: (v.b - b).max(top) });
+                }
+            }
             0
         }
         WM_NCCREATE => {
@@ -1237,7 +1314,7 @@ unsafe fn copy_text_out(t: &str, buf: usize, max: usize, wide: bool) -> usize {
 fn set_title(hwnd: usize, t: String) {
     ui(|u| {
         if let Some(w) = u.wnds.get_mut(&hwnd) {
-            if let Some(tl) = &w.toplevel {
+            if let Some(tl) = w.toplevel.as_ref().and_then(|t| t.window()) {
                 tl.set_title(&t);
             }
             w.title = t;
@@ -1274,8 +1351,8 @@ fn child_at(u: &Ui, top: usize, x: i32, y: i32) -> (usize, i32, i32) {
                 && w.visible
                 && lx >= w.x
                 && ly >= w.y
-                && lx < w.x + w.cw + scroll::nc_bars(w.style).0
-                && ly < w.y + w.ch + scroll::nc_bars(w.style).1
+                && lx < w.x + w.cw + w.bars.0
+                && ly < w.y + w.ch + w.bars.1
         });
         let next = next.min_by_key(|(_, w)| w.z);
         match next {
@@ -1299,18 +1376,15 @@ const fn controls_ws_disabled() -> u32 {
     0x0800_0000
 }
 
-/// Mauskoordinaten (Client des Top-Levels) für das Fenster mit Mauseinfang umrechnen
-fn captured(u: &Ui, mut x: i32, mut y: i32) -> (usize, i32, i32) {
-    let mut h = u.capture;
-    while let Some(w) = u.wnds.get(&h) {
-        if w.style & WS_CHILD == 0 {
-            break;
-        }
-        x -= w.x;
-        y -= w.y;
-        h = w.parent;
-    }
-    (u.capture, x, y)
+/// Zeigerposition für das Fenster mit Mauseinfang umrechnen
+fn captured(u: &Ui) -> (usize, i32, i32) {
+    let (x, y) = client_origin(u, u.capture);
+    (u.capture, u.pointer.0 - x, u.pointer.1 - y)
+}
+/// Zeiger auf der Fläche von `top` → „Bildschirm“
+fn set_pointer(u: &mut Ui, top: usize, x: f64, y: f64) {
+    let (ox, oy) = client_origin(u, top);
+    u.pointer = (x as i32 + ox, y as i32 + oy);
 }
 
 fn enqueue(u: &mut Ui, hwnd: usize, msg: u32, wp: usize, lp: isize) {
@@ -1352,7 +1426,7 @@ fn translate_events(u: &mut Ui) {
                 w.mapped = true;
                 let bar_h = if w.menu != 0 { menus::MENU_H } else { 0 };
                 // Fensterleisten liegen mit auf der Surface (rechts/unten)
-                let (vs, hs) = scroll::nc_bars(w.style);
+                let (vs, hs) = w.bars;
                 // 0 = Größe wählt das Programm (erste Konfiguration)
                 let height = if height == 0 { 0 } else { (height as i32 - bar_h - hs).max(1) as u32 };
                 let width = if width == 0 { 0 } else { (width as i32 - vs).max(1) as u32 };
@@ -1385,14 +1459,14 @@ fn translate_events(u: &mut Ui) {
                 u.pointer_surface = surface;
                 let top = hwnd_for_surface(u, surface);
                 let y = y - bar_h(u, top) as f64;
-                u.pointer = (x as i32, y as i32);
+                set_pointer(u, top, x, y);
                 if let Some(p) = scroll::along(u, x as i32, y as i32) {
                     // Daumen wird gezogen: Bewegung gehört der Leiste
                     scroll::motion(u, p);
                     continue;
                 }
                 if top != 0 && y >= 0.0 {
-                    let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                    let (h, lx, ly) = if u.capture != 0 { captured(u) } else { child_at(u, top, x as i32, y as i32) };
                     let ks = key_state(u);
                     wndmisc::pointer_over(u, Some(h));
                     enqueue(u, h, WM_MOUSEMOVE, ks, mk_lparam(lx, ly));
@@ -1433,7 +1507,8 @@ fn translate_events(u: &mut Ui) {
                     scroll::release(u);
                     continue;
                 }
-                let (h, lx, ly) = if u.capture != 0 { captured(u, x as i32, y as i32) } else { child_at(u, top, x as i32, y as i32) };
+                set_pointer(u, top, x, y);
+                let (h, lx, ly) = if u.capture != 0 { captured(u) } else { child_at(u, top, x as i32, y as i32) };
                 // Linksklick auf eine Bildlaufleiste (Fensterrand oder SCROLLBAR): WM_VSCROLL/WM_HSCROLL
                 if pressed && button == 0x110 && u.capture == 0 {
                     if let Some((bar, p, len, thick)) = u.wnds.get(&h).and_then(|w| scroll::bar_at(w, lx, ly)) {
@@ -1477,7 +1552,10 @@ fn translate_events(u: &mut Ui) {
                 if top != 0 {
                     let d = (-delta * 120.0) as i32 as i16 as u16 as usize;
                     let ks = key_state(u);
-                    enqueue(u, u.focus.max(top), WM_MOUSEWHEEL, (d << 16) | ks, mk_lparam(x as i32, y as i32));
+                    set_pointer(u, top, x, y);
+                    // Aufklappfenster haben selten den Fokus, das Rad gilt trotzdem ihnen
+                    let to = if popups::base(u, top) != top { child_at(u, top, x as i32, y as i32).0 } else { u.focus.max(top) };
+                    enqueue(u, to, WM_MOUSEWHEEL, (d << 16) | ks, mk_lparam(u.pointer.0, u.pointer.1));
                 }
             }
             Event::KeyboardEnter { surface } => {
@@ -1500,7 +1578,8 @@ fn translate_events(u: &mut Ui) {
                     enqueue(u, h, WM_ACTIVATE, 0, 0);
                 }
             }
-            Event::PopupConfigure { .. } | Event::PopupDone { .. } => {}
+            Event::PopupConfigure { surface, x, y } => popups::configured(u, surface, x, y),
+            Event::PopupDone { .. } => {}
             Event::Modifiers { shift, ctrl, alt } => {
                 u.shift = shift;
                 u.ctrl = ctrl;
@@ -1508,7 +1587,8 @@ fn translate_events(u: &mut Ui) {
             }
             Event::Key { surface, raw, keysym, text, pressed, time } => {
                 let top = hwnd_for_surface(u, surface);
-                let target = if u.focus != 0 && is_descendant(u, u.focus, top) { u.focus } else { top };
+                // Ein Aufklappfenster kann den Fokus haben, die Tasten kommen dann über sein Fenster
+                let target = if u.focus != 0 && popups::base(u, toplevel_of(u, u.focus)) == top { u.focus } else { top };
                 if target == 0 {
                     continue;
                 }
@@ -1672,9 +1752,7 @@ fn place_gpu(u: &mut Ui, top: usize) {
             pos.1 += menus::MENU_H;
         }
         match (t.and_then(|t| t.toplevel.as_ref()), u.wl.as_mut()) {
-            (Some(tl), Some(wl)) if shown => {
-                wl.place_gpu_surface(&mut g, smithay_client_toolkit::shell::WaylandSurface::wl_surface(tl), pos)
-            }
+            (Some(tl), Some(wl)) if shown => wl.place_gpu_surface(&mut g, tl.surface(), pos),
             _ => g.detach(),
         }
         if let Some(w) = u.wnds.get_mut(&h) {
@@ -1693,7 +1771,7 @@ fn present(u: &mut Ui, top: usize) {
     }
     place_gpu(u, top);
     let Some(w) = u.wnds.get(&top) else { return };
-    let (vs, hs) = scroll::nc_bars(w.style);
+    let (vs, hs) = w.bars;
     let (ccw, cch) = (w.cw, w.ch);
     // Surface = Client + Fensterleisten rechts/unten
     let (cw, ch) = (ccw + vs, cch + hs);
@@ -1736,11 +1814,14 @@ fn present(u: &mut Ui, top: usize) {
     if let (Some(wl), Some(tl)) = (u.wl.as_mut(), w.toplevel.as_ref()) {
         // Dialoge ohne verstellbaren Rand behalten ihre Größe. Rahmenlose Fenster (Spiele) nicht:
         // sie sollen den ganzen Bildschirm füllen dürfen.
-        let fixed = w.style & WS_CAPTION == WS_CAPTION && w.style & (WS_THICKFRAME | WS_MAXIMIZEBOX) == 0;
-        let size = (cw as u32, ch as u32);
-        tl.set_min_size(Some(if fixed { size } else { MIN_SIZE }));
-        tl.set_max_size(fixed.then_some(size));
-        if let Err(e) = wl.present(tl, &out, cw as u32, ch as u32) {
+        if let Some(tl) = tl.window() {
+            let fixed = w.style & WS_CAPTION == WS_CAPTION && w.style & (WS_THICKFRAME | WS_MAXIMIZEBOX) == 0;
+            let size = (cw as u32, ch as u32);
+            tl.set_min_size(Some(if fixed { size } else { MIN_SIZE }));
+            tl.set_max_size(fixed.then_some(size));
+        }
+        let layer = w.layer;
+        if let Err(e) = wl.present_with(tl.surface(), &out, cw as u32, ch as u32, |p| layer.pixel(p)) {
             eprintln!("nocta-pe: Anzeigen fehlgeschlagen: {e}");
         }
     }
@@ -1758,7 +1839,7 @@ fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow
     for k in kids {
         let c = &u.wnds[&k];
         let (bx, by) = (ox + c.x, oy + c.y);
-        for y in 0..c.ch {
+        for y in 0..if c.drawn { c.ch } else { 0 } {
             let ty = by + y;
             if ty < ct || ty >= cb {
                 continue;
@@ -1766,13 +1847,13 @@ fn compose_children(u: &Ui, parent: usize, ox: i32, oy: i32, out: &mut [u32], ow
             for x in 0..c.cw {
                 let tx = bx + x;
                 if tx >= cl && tx < cr {
-                    out[(ty * ow + tx) as usize] = c.buf[(y * c.cw + x) as usize];
+                    out[(ty * ow + tx) as usize] = c.buf[(y * c.cw + x) as usize] | 0xFF00_0000;
                 }
             }
         }
         let inner = (bx.max(cl), by.max(ct), (bx + c.cw).min(cr), (by + c.ch).min(cb));
         compose_children(u, k, bx, by, out, ow, oh, inner);
-        let (vs, hs) = scroll::nc_bars(c.style);
+        let (vs, hs) = c.bars;
         if vs > 0 || hs > 0 {
             scroll::blit_bars(c, out, ow, oh, bx, by, (cl, ct, cr, cb));
         }
@@ -1822,17 +1903,38 @@ fn toplevel_of(u: &Ui, mut h: usize) -> usize {
     0
 }
 
+/// Für den Desktopfenster-Manager (dwmapi)
+pub fn overlay_alpha(hwnd: usize, on: bool) -> bool {
+    popups::set_alpha(hwnd, on)
+}
+
 /// Von gdi32 nach dem Zeichnen außerhalb von WM_PAINT (GetDC/ReleaseDC).
 pub fn flush_window(hwnd: usize) {
+    if ipc::foreign_slot(hwnd).is_some() {
+        return ipc::send_sheet(hwnd);
+    }
     ui(|u| {
         let top = toplevel_of(u, hwnd);
         present(u, top);
     });
 }
 
+/// Größe der Fläche, auf die ein DC des Fensters zeichnet, auch in einem anderen Prozess
+pub fn drawing_size(hwnd: usize) -> Option<(i32, i32)> {
+    client_size(hwnd).or_else(|| ipc::with_sheet(hwnd, |_, w, h| (w, h)))
+}
+
 /// Zugriff auf den Client-Puffer eines Fensters (für gdi32).
 pub fn with_buffer<R>(hwnd: usize, f: impl FnOnce(&mut [u32], i32, i32) -> R) -> Option<R> {
-    ui(|u| u.wnds.get_mut(&hwnd).map(|w| f(&mut w.buf, w.cw, w.ch)))
+    if ipc::foreign_slot(hwnd).is_some() {
+        return ipc::with_sheet(hwnd, f);
+    }
+    ui(|u| {
+        u.wnds.get_mut(&hwnd).map(|w| {
+            w.drawn = true;
+            f(&mut w.buf, w.cw, w.ch)
+        })
+    })
 }
 
 // ---- Nachrichtenschleife ----------------------------------------------------------------------
@@ -2066,23 +2168,34 @@ unsafe fn msg_wait(n: u32, hs: *const usize, all: bool, ms: u32) -> u32 {
     const WAIT_TIMEOUT: u32 = 0x102;
     let v: Vec<usize> = (0..n as usize).map(|i| crate::wow::get_ptr((hs as *const u8).add(i * crate::wow::ptr_size()))).collect();
     let deadline = (ms != u32::MAX).then(|| Instant::now() + Duration::from_millis(ms as u64));
+    struct Waiting;
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            OBJECT_WAITERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let _waiting = (!v.is_empty()).then(|| {
+        OBJECT_WAITERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Waiting
+    });
+    let signaled = || (!v.is_empty()).then(|| super::sync::wait(&v, all, 0)).filter(|r| *r != WAIT_TIMEOUT);
     loop {
-        if !v.is_empty() {
-            let r = super::sync::wait(&v, all, 0);
-            if r != WAIT_TIMEOUT {
-                return r;
-            }
+        if let Some(r) = signaled() {
+            return r;
         }
         dispatch_sent();
         if try_get(0, 0, 0, false).is_some() {
             return n;
         }
+        // try_get hat den Wecker geleert, vielleicht auch den eines eben signalisierten Objekts
+        if let Some(r) = signaled() {
+            return r;
+        }
         let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if left == Some(Duration::ZERO) {
             return WAIT_TIMEOUT;
         }
-        // Objekte werden nicht über den Wecker der Warteschlange gemeldet: in kurzen Abständen prüfen
-        let step = Duration::from_millis(if v.is_empty() { 1000 } else { 10 });
+        let step = Duration::from_secs(1);
         wait_for_message_for(Some(left.map_or(step, |l| l.min(step))));
     }
 }
@@ -2353,7 +2466,7 @@ extern "win64" fn IsWindow(hwnd: usize) -> i32 {
     is_window(hwnd) as i32
 }
 extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {
-    ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.visible)) as i32
+    ui(|u| u.wnds.get(&hwnd).map(|w| w.visible)).or_else(|| ipc::state(hwnd).map(|s| s.visible)).unwrap_or(false) as i32
 }
 
 #[repr(C)]
@@ -2366,7 +2479,7 @@ pub struct Rect {
 }
 
 unsafe extern "win64" fn GetClientRect(hwnd: usize, r: *mut Rect) -> i32 {
-    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.cw, w.ch))) {
+    match client_size(hwnd).or_else(|| ipc::state(hwnd).map(|s| s.client)) {
         Some((cw, ch)) => {
             *r = Rect { l: 0, t: 0, r: cw, b: ch };
             1
@@ -2384,16 +2497,21 @@ unsafe extern "win64" fn GetWindowRect(hwnd: usize, r: *mut Rect) -> i32 {
     match ui(|u| {
         u.wnds.get(&hwnd).map(|w| {
             let (ox, oy) = if w.style & WS_CHILD != 0 { client_origin(u, w.parent) } else { (0, 0) };
-            (w.x + ox, w.y + oy, w.cw, w.ch, w.style, w.menu)
+            (w.x + ox, w.y + oy, w.cw, w.ch, nc_size(w.style, w.bars), w.menu)
         })
     }) {
-        Some((x, y, cw, ch, st, menu)) => {
-            let (l, t, rr, b) = nc_size(st);
+        Some((x, y, cw, ch, (l, t, rr, b), menu)) => {
             let bar = if menu != 0 { menus::MENU_H } else { 0 };
             *r = Rect { l: x, t: y, r: x + cw + l + rr, b: y + ch + t + b + bar };
             1
         }
-        None => 0,
+        None => match ipc::state(hwnd).map(|s| s.outer) {
+            Some((l, t, rr, b)) => {
+                *r = Rect { l, t, r: rr, b };
+                1
+            }
+            None => 0,
+        },
     }
 }
 unsafe extern "win64" fn AdjustWindowRect(r: *mut Rect, style: u32, menu: i32) -> i32 {
@@ -2425,6 +2543,7 @@ const SWP_NOREDRAW: u32 = 8;
 const SWP_SHOWWINDOW: u32 = 0x40;
 const SWP_HIDEWINDOW: u32 = 0x80;
 const SWP_NOSENDCHANGING: u32 = 0x400;
+const SWP_FRAMECHANGED: u32 = 0x20;
 const SWP_NOCLIENTSIZE: u32 = 0x800;
 const SWP_NOCLIENTMOVE: u32 = 0x1000;
 
@@ -2475,6 +2594,36 @@ impl Drop for WinPos {
     }
 }
 
+/// WM_NCCALCSIZE für ein Fenster mit WS_VSCROLL/WS_HSCROLL und der künftigen Lage: Das Programm
+/// entscheidet, ob neben der Clientfläche Platz für die Leisten bleibt. Browser setzen die Stile nur,
+/// damit Touchpads Bildlauf schicken, und zeichnen ihre Leisten selbst.
+fn calc_bars(hwnd: usize, x: i32, y: i32, w: i32, h: i32) {
+    let Some((style, menu)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.style, w.menu))) else { return };
+    let (vs, hs) = scroll::nc_bars(style);
+    let mut bars = (vs, hs);
+    if bars != (0, 0) {
+        // RECT vorn in einem Block, den auch 32-Bit-Programme erreichen
+        let Some(p) = WinPos::new(0, 0, (0, 0, 0, 0), 0) else { return };
+        let rc = p.0 as *mut Rect;
+        let (l, t, r, b) = frame_size(style);
+        // SAFETY: 40 Byte vom Heap des Programms, RECT belegt die ersten 16
+        let inner = unsafe {
+            rc.write_unaligned(Rect { l: x, t: y, r: x + w, b: y + h });
+            send(hwnd, WM_NCCALCSIZE, 0, rc as isize);
+            rc.read_unaligned()
+        };
+        let bar_h = if menu != 0 { menus::MENU_H } else { 0 };
+        // Ohne den Rahmen, den Nocta selbst zeichnet
+        let left = (w - l - r - (inner.r - inner.l), h - t - b - bar_h - (inner.b - inner.t));
+        bars = (if left.0 >= vs { vs } else { 0 }, if left.1 >= hs { hs } else { 0 });
+    }
+    ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            w.bars = bars;
+        }
+    });
+}
+
 /// Gemeinsamer Kern von SetWindowPos/MoveWindow/EndDeferWindowPos wie unter Windows:
 /// WM_WINDOWPOSCHANGING (das Programm darf Lage, Größe und Flags ändern), anwenden,
 /// WM_WINDOWPOSCHANGED; DefWindowProc macht daraus WM_SIZE/WM_MOVE.
@@ -2487,7 +2636,7 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
     }
     let cur = ui(|u| {
         u.wnds.get(&hwnd).map(|wn| {
-            let (l, t, r, b) = nc_size(wn.style);
+            let (l, t, r, b) = nc_size(wn.style, wn.bars);
             (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
         })
     });
@@ -2509,9 +2658,12 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
         }
         _ => ((nx, ny, nw, nh), flags, after),
     };
+    if (nw, nh) != (cw, ch) || flags & SWP_FRAMECHANGED != 0 {
+        calc_bars(hwnd, nx, ny, nw, nh);
+    }
     let r = ui(|u| {
         let wnd = u.wnds.get_mut(&hwnd)?;
-        let (l, t, rr, b) = nc_size(wnd.style);
+        let (l, t, rr, b) = nc_size(wnd.style, wnd.bars);
         let (ncw, nch) = ((nw - l - rr).max(0), (nh - t - b).max(0));
         let moved = nx != wnd.x || ny != wnd.y;
         wnd.x = nx;
@@ -2525,6 +2677,9 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
         if flags & SWP_NOREDRAW == 0 || resized {
             wnd.invalid = Some((0, 0, ncw, nch));
             wnd.erase = true;
+        }
+        if moved || resized {
+            popups::moved(u, hwnd);
         }
         Some((moved, resized))
     });
@@ -2576,6 +2731,10 @@ unsafe extern "win64" fn SetWindowTextW(hwnd: usize, t: *const u16) -> i32 {
 fn own_window(hwnd: usize) -> bool {
     ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.tid == tid()))
 }
+/// Titel eines Fensters, auch aus einem anderen Prozess
+fn title_of(hwnd: usize) -> String {
+    ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).or_else(|| ipc::state(hwnd).map(|s| s.title)).unwrap_or_default()
+}
 unsafe extern "win64" fn GetWindowTextA(hwnd: usize, buf: *mut u8, max: i32) -> i32 {
     if own_window(hwnd) {
         if max <= 0 || buf.is_null() {
@@ -2583,7 +2742,7 @@ unsafe extern "win64" fn GetWindowTextA(hwnd: usize, buf: *mut u8, max: i32) -> 
         }
         return send_checked(hwnd, WM_GETTEXT, max as usize, buf as isize, false) as i32;
     }
-    let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+    let t = title_of(hwnd);
     copy_text_out(&t, buf as usize, max.max(0) as usize, false) as i32
 }
 unsafe extern "win64" fn GetWindowTextW(hwnd: usize, buf: *mut u16, max: i32) -> i32 {
@@ -2593,23 +2752,28 @@ unsafe extern "win64" fn GetWindowTextW(hwnd: usize, buf: *mut u16, max: i32) ->
         }
         return send_checked(hwnd, WM_GETTEXT, max as usize, buf as isize, true) as i32;
     }
-    let t = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+    let t = title_of(hwnd);
     copy_text_out(&t, buf as usize, max.max(0) as usize, true) as i32
 }
 extern "win64" fn GetWindowTextLengthA(hwnd: usize) -> i32 {
     if own_window(hwnd) {
         return send_checked(hwnd, WM_GETTEXTLENGTH, 0, 0, false) as i32;
     }
-    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.len())) as i32
+    title_of(hwnd).len() as i32
 }
 extern "win64" fn GetWindowTextLengthW(hwnd: usize) -> i32 {
     if own_window(hwnd) {
         return send_checked(hwnd, WM_GETTEXTLENGTH, 0, 0, true) as i32;
     }
-    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.title.encode_utf16().count())) as i32
+    title_of(hwnd).encode_utf16().count() as i32
 }
 
 pub(super) fn get_long(hwnd: usize, idx: i32) -> isize {
+    if matches!(idx, GWL_STYLE | GWL_EXSTYLE) {
+        if let Some(s) = ipc::state(hwnd) {
+            return if idx == GWL_STYLE { s.style } else { s.exstyle } as i32 as isize;
+        }
+    }
     ui(|u| {
         let Some(w) = u.wnds.get(&hwnd) else {
             teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
@@ -2695,7 +2859,7 @@ extern "win64" fn SetWindowLongA(hwnd: usize, idx: i32, v: i32) -> i32 {
 }
 
 extern "win64" fn GetParent(hwnd: usize) -> usize {
-    ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.parent))
+    ui(|u| u.wnds.get(&hwnd).map(|w| w.parent)).or_else(|| ipc::state(hwnd).map(|s| s.parent)).unwrap_or(0)
 }
 extern "win64" fn GetDlgCtrlID(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.id as i32))
@@ -2950,7 +3114,8 @@ fn client_origin(u: &Ui, mut h: usize) -> (i32, i32) {
     let (mut x, mut y) = (0, 0);
     while let Some(w) = u.wnds.get(&h) {
         if w.style & WS_CHILD == 0 {
-            break;
+            let (ox, oy) = popups::origin(w);
+            return (x + ox, y + oy);
         }
         x += w.x;
         y += w.y;
@@ -3161,6 +3326,8 @@ pub fn exports() -> ExportTable {
         GetDoubleClickTime,
     ];
     v.extend(dialogs::exports());
+    v.extend(popups::exports());
+    v.extend(queries::exports());
     v.extend(menus::exports());
     v.extend(mdi::exports());
     v.extend(scroll::exports());

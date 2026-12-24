@@ -423,7 +423,7 @@ extern "win64" fn WSAGetLastError() -> i32 {
     teb::last_error() as i32
 }
 
-extern "win64" fn WSASetLastError(e: i32) {
+pub(super) extern "win64" fn WSASetLastError(e: i32) {
     teb::set_last_error(e as u32)
 }
 
