@@ -26,9 +26,7 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::{
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell,
-};
+use smithay::{delegate_compositor, delegate_data_device, delegate_output, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
 
 // ---- wl_compositor ------------------------------------------------------------------------
 
@@ -221,6 +219,10 @@ impl XdgShellHandler for Nocta {
         let Some(window) = self.window_for_surface(surface.wl_surface()) else {
             return;
         };
+        if let Some((p, start)) = self.touch_to_drag(surface.wl_surface(), serial) {
+            crate::grabs::start_move(self, &p, window, start, serial);
+            return;
+        }
         let pointer = seat.get_pointer().unwrap();
         if !pointer.has_grab(serial) {
             return;
@@ -241,6 +243,10 @@ impl XdgShellHandler for Nocta {
         let Some(window) = self.window_for_surface(surface.wl_surface()) else {
             return;
         };
+        if let Some((p, start)) = self.touch_to_drag(surface.wl_surface(), serial) {
+            crate::grabs::start_resize(self, &p, window, edges as u32, start, serial);
+            return;
+        }
         let pointer = seat.get_pointer().unwrap();
         if !pointer.has_grab(serial) {
             return;
@@ -623,6 +629,8 @@ impl SeatHandler for Nocta {
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+        self.text_inputs.focus(focused);
+        self.osk.focus_changed();
         // Aktivierungszustand der Fenster nachführen (für aktive/inaktive Titelleisten).
         for w in self.space.elements() {
             let active = w.wl_surface().is_some_and(|s| Some(&*s) == focused);
@@ -635,7 +643,63 @@ impl SeatHandler for Nocta {
         self.needs_redraw = true;
     }
 }
-delegate_seat!(Nocta);
+
+// Wie `delegate_seat!`, aber mit eigenem wl_seat: Nocta merkt sich, welche Programme `wl_touch`
+// anfordern. Alle anderen bekommen Touch als Maus übersetzt (touch.rs).
+use smithay::reexports::wayland_server::protocol::{wl_keyboard, wl_pointer, wl_touch};
+use smithay::reexports::wayland_server::{
+    delegate_dispatch, delegate_global_dispatch, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New,
+};
+use smithay::wayland::seat::{KeyboardUserData, PointerUserData, SeatGlobalData, SeatUserData, TouchUserData};
+delegate_global_dispatch!(Nocta: [wl_seat::WlSeat: SeatGlobalData<Nocta>] => SeatState<Nocta>);
+delegate_dispatch!(Nocta: [wl_pointer::WlPointer: PointerUserData<Nocta>] => SeatState<Nocta>);
+delegate_dispatch!(Nocta: [wl_keyboard::WlKeyboard: KeyboardUserData<Nocta>] => SeatState<Nocta>);
+delegate_dispatch!(Nocta: [wl_touch::WlTouch: TouchUserData<Nocta>] => SeatState<Nocta>);
+
+impl Dispatch<wl_seat::WlSeat, SeatUserData<Nocta>> for Nocta {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        seat: &wl_seat::WlSeat,
+        request: wl_seat::Request,
+        data: &SeatUserData<Nocta>,
+        dh: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        if let (wl_seat::Request::GetTouch { .. }, Some(c)) = (&request, client.get_data::<ClientState>()) {
+            c.touch.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        <SeatState<Nocta> as Dispatch<wl_seat::WlSeat, SeatUserData<Nocta>, Nocta>>::request(state, client, seat, request, data, dh, init)
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        id: smithay::reexports::wayland_server::backend::ClientId,
+        seat: &wl_seat::WlSeat,
+        data: &SeatUserData<Nocta>,
+    ) {
+        <SeatState<Nocta> as Dispatch<wl_seat::WlSeat, SeatUserData<Nocta>, Nocta>>::destroyed(state, id, seat, data)
+    }
+}
+
+// Stift: ebenso merken, wer `tablet-v2` spricht (pen.rs)
+use smithay::reexports::wayland_protocols::wp::tablet::zv2::server::{
+    zwp_tablet_manager_v2::ZwpTabletManagerV2, zwp_tablet_seat_v2::ZwpTabletSeatV2, zwp_tablet_tool_v2::ZwpTabletToolV2,
+    zwp_tablet_v2::ZwpTabletV2,
+};
+use smithay::wayland::tablet_manager::{TabletManagerState, TabletSeatUserData, TabletToolUserData, TabletUserData};
+impl GlobalDispatch<ZwpTabletManagerV2, ()> for Nocta {
+    fn bind(state: &mut Self, dh: &DisplayHandle, client: &Client, r: New<ZwpTabletManagerV2>, data: &(), init: &mut DataInit<'_, Self>) {
+        if let Some(c) = client.get_data::<ClientState>() {
+            c.tablet.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        <TabletManagerState as GlobalDispatch<ZwpTabletManagerV2, (), Nocta>>::bind(state, dh, client, r, data, init)
+    }
+}
+delegate_dispatch!(Nocta: [ZwpTabletManagerV2: ()] => TabletManagerState);
+delegate_dispatch!(Nocta: [ZwpTabletSeatV2: TabletSeatUserData] => TabletManagerState);
+delegate_dispatch!(Nocta: [ZwpTabletToolV2: TabletToolUserData] => TabletManagerState);
+delegate_dispatch!(Nocta: [ZwpTabletV2: TabletUserData] => TabletManagerState);
 
 // Cursor-Formen (wp_cursor_shape_v1): Apps nennen eine Form, Nocta zeichnet sie selbst
 impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {}

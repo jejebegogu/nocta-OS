@@ -135,6 +135,10 @@ impl Nocta {
         let geo = self.space.output_geometry(output)?;
         let mut zone = layer_map_for_output(output).non_exclusive_zone();
         zone.loc += geo.loc;
+        // Bildschirmtastatur: Fenster bekommen nur den Platz darüber
+        if let Some(r) = self.osk_rect().filter(|r| !self.is_locked() && geo.overlaps(*r)) {
+            zone.size.h = zone.size.h.min((r.loc.y - zone.loc.y).max(1));
+        }
         Some(zone)
     }
 

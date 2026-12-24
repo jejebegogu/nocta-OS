@@ -638,7 +638,9 @@ where
         }
     }
     if state.is_locked() {
-        return locked_elements(renderer, state, output, phys);
+        let mut v = crate::osk::elements(renderer, state, output);
+        v.extend(locked_elements(renderer, state, output, phys));
+        return v;
     }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
@@ -646,6 +648,7 @@ where
     identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
+    identify.splice(0..0, crate::osk::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
     let wp_guard = wp_all.iter().find(|(w, _)| (w.width, w.height) == (phys.w, phys.h));
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
