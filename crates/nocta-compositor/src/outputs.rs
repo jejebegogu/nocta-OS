@@ -594,7 +594,7 @@ where
     .collect()
 }
 
-fn empty_buffer() -> MemoryRenderBuffer {
+pub fn empty_buffer() -> MemoryRenderBuffer {
     MemoryRenderBuffer::new(Fourcc::Argb8888, (1, 1), 1, Transform::Normal, None)
 }
 

@@ -175,37 +175,18 @@ Window {
                     color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
 
-                // WLAN
-                NGroup {
+                // Netzwerk: Kabel, WLAN-Netze mit Passwort (Network.qml)
+                Network {
                     visible: win.page === 0
-                    NRow {
-                        title: "WLAN"
-                        subtitle: !win.st.wifi ? "NetworkManager (nmcli) nicht gefunden" : (win.st.wifi.enabled ? (win.st.wifi.ssid ? "Verbunden mit " + win.st.wifi.ssid : "Eingeschaltet, nicht verbunden") : "Ausgeschaltet")
-                        divider: false
-                        NSwitch { enabled: !!win.st.wifi; checked: !!win.st.wifi && win.st.wifi.enabled; onToggled: ctl.set("wifi", checked ? "on" : "off") }
-                    }
+                    active: win.page === 0 && win.visible
+                    Layout.fillWidth: true
                 }
 
-                // Ton
-                NGroup {
+                // Ton: Geräte, Gesamtlautstärke bis 150 %, Mixer pro App, Mikrofon (Audio.qml)
+                Audio {
                     visible: win.page === 1
-                    title: "Ausgabe"
-                    NRow {
-                        title: "Lautstärke"
-                        subtitle: !win.st.volume ? "PipeWire (wpctl) nicht gefunden" : (win.st.volume.muted ? "Stumm" : win.pct(win.st.volume.level))
-                        NSlider {
-                            id: vol
-                            enabled: !!win.st.volume
-                            from: 0; to: 1
-                            value: win.st.volume ? win.st.volume.level : 0
-                            onMoved: volSet.restart()
-                            Timer { id: volSet; interval: 60; onTriggered: ctl.set("volume", vol.value.toFixed(2)) }
-                        }
-                    }
-                    NRow {
-                        title: "Stumm"; divider: false
-                        NSwitch { enabled: !!win.st.volume; checked: !!win.st.volume && win.st.volume.muted; onToggled: ctl.set("mute", "toggle") }
-                    }
+                    active: win.page === 1 && win.visible
+                    Layout.fillWidth: true
                 }
 
                 // Leiste: Bausteine anordnen
@@ -276,6 +257,29 @@ Window {
                 Repeater {
                     model: win.pages[win.page].name === "Leistung" ? win.extraGroups : []
                     delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                }
+
+                // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
+                NGroup {
+                    title: "Drucker"
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Drucker"
+                        subtitle: ctl.installed("system-config-printer")
+                            ? "Netzwerk- und USB-Drucker werden meist automatisch erkannt. Hier lassen sie sich hinzufügen und verwalten."
+                            : "Druckerverwaltung (system-config-printer) ist nicht installiert."
+                        divider: false
+                        Rectangle {
+                            implicitWidth: pt.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 30; radius: Theme.radiusMd
+                            enabled: ctl.installed("system-config-printer")
+                            opacity: enabled ? 1 : 0.45
+                            color: pm.pressed ? Theme.colorStatePressed : pm.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
+                            border.width: 1; border.color: Theme.colorEdgeLightSoft
+                            Text { id: pt; anchors.centerIn: parent; text: "Drucker verwalten"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; enabled: parent.enabled; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("system-config-printer") }
+                        }
+                    }
                 }
 
                 // Zeiger finden (Compositor, pointer_fx)

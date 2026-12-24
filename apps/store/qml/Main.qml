@@ -81,6 +81,13 @@ Window {
             // Ohne PackageKit
             Column {
                 visible: !pk.available && win.page < 2; anchors.centerIn: parent; spacing: 8; width: 420
+                Rectangle { // schwebende Glaskachel mit Symbol, damit der leere Zustand nicht flach wirkt
+                    anchors.horizontalCenter: parent.horizontalCenter; width: 64; height: 64; radius: Theme.radiusLg
+                    color: Theme.colorSurfaceRaised; border.width: 1; border.color: Theme.colorBorder
+                    Rectangle { anchors.fill: parent; anchors.topMargin: 10; z: -1; radius: parent.radius; color: "#000000"; opacity: 0.22; scale: 0.92 }
+                    NGlyph { anchors.centerIn: parent; width: 28; height: 28; name: "download"; color: Theme.colorTextTertiary }
+                }
+                Item { width: 1; height: 6 }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "PackageKit ist nicht erreichbar"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: "Ohne den Paketdienst (packagekit, System-D-Bus) kann hier nichts gesucht oder installiert werden."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             }

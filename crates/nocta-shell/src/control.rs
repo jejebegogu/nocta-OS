@@ -25,6 +25,18 @@ fn power_w() -> f32 {
     (WIDTH as f32 - 2.0 * PAD - POWER_GAP * (POWER.len() as f32 - 1.0)) / POWER.len() as f32
 }
 
+/// Lautstärke einer App (PipeWire-Strom)
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppVolume {
+    pub id: u32,
+    pub label: String,
+    pub level: f32,
+    pub muted: bool,
+}
+
+/// So viele App-Regler zeigt das Kontrollzentrum höchstens (mehr in Einstellungen → Ton).
+pub const MAX_APPS: usize = 4;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Volume {
     pub level: f32,
@@ -46,6 +58,8 @@ pub struct Battery {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct State {
     pub volume: Option<Volume>,
+    /// Apps, die gerade Ton ausgeben (Mixer, höchstens [`MAX_APPS`] sichtbar)
+    pub apps: Vec<AppVolume>,
     pub brightness: Option<f32>,
     pub wifi: Option<Wifi>,
     pub battery: Option<Battery>,
@@ -105,6 +119,15 @@ pub fn read() -> State {
     let root = Path::new("/");
     State {
         volume: run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(parse_wpctl),
+        apps: crate::audio::graph()
+            .streams
+            .into_iter()
+            .filter_map(|n| {
+                let v = crate::audio::volume(&n.id.to_string())?;
+                Some(AppVolume { id: n.id, label: n.label, level: v.level, muted: v.muted })
+            })
+            .take(MAX_APPS)
+            .collect(),
         brightness: read_backlight(root),
         wifi: run("nmcli", &["-t", "-f", "WIFI", "radio"])
             .map(|r| parse_nmcli(&r, &run("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default())),
@@ -112,8 +135,9 @@ pub fn read() -> State {
     }
 }
 
+/// Gesamtlautstärke, bis 150 % (crate::audio::MAX_VOLUME)
 pub fn set_volume(level: f32) -> bool {
-    run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", level.clamp(0.0, 1.0))]).is_some()
+    crate::audio::set_volume("@DEFAULT_AUDIO_SINK@", level)
 }
 
 pub fn toggle_mute() -> bool {
@@ -140,6 +164,10 @@ pub enum Hit {
     Wifi,
     Mute,
     Volume(f32),
+    /// App-Regler (Index in State::apps, Lautstärke)
+    AppVolume(usize, f32),
+    /// Lautsprecher-Symbol einer App: stumm schalten
+    AppMute(usize),
     Brightness(f32),
     /// Energieknopf (Index in POWER)
     Power(usize),
@@ -174,6 +202,7 @@ pub fn power(a: PowerAction) -> bool {
 enum Part {
     Tiles,
     Volume,
+    App(usize),
     Brightness,
     Battery,
     Empty,
@@ -187,6 +216,9 @@ fn parts(s: &State) -> Vec<(Part, f32, f32)> {
     }
     if s.volume.is_some() {
         want.push((Part::Volume, SLIDER_H));
+        for i in 0..s.apps.len().min(MAX_APPS) {
+            want.push((Part::App(i), SLIDER_H));
+        }
     }
     if s.brightness.is_some() {
         want.push((Part::Brightness, SLIDER_H));
@@ -212,6 +244,15 @@ pub fn height(s: &State) -> i32 {
     parts(s).last().map_or(100.0, |p| p.2 + PAD).ceil() as i32
 }
 
+/// Raste bei 100 %: Werte zwischen 97 und 103 % werden zu genau 100 %.
+pub fn snap_full(level: f32) -> f32 {
+    if ((level * 100.0).round() - 100.0).abs() <= 3.0 {
+        1.0
+    } else {
+        level
+    }
+}
+
 const TRACK_X0: f32 = PAD + 34.0;
 const TRACK_X1: f32 = WIDTH as f32 - PAD - 10.0;
 
@@ -222,6 +263,8 @@ fn track_y(y0: f32) -> f32 {
 /// Treffer an (x, y). Regler liefern den Wert an der x-Position.
 pub fn hit(s: &State, x: f32, y: f32) -> Option<Hit> {
     let level = ((x - TRACK_X0) / (TRACK_X1 - TRACK_X0)).clamp(0.0, 1.0);
+    // Lautstärke bis 150 % mit Raste bei 100 % (±3 %)
+    let loud = snap_full(level * crate::audio::MAX_VOLUME);
     for (p, y0, y1) in parts(s) {
         if y < y0 - 4.0 || y > y1 + 4.0 {
             continue;
@@ -229,7 +272,9 @@ pub fn hit(s: &State, x: f32, y: f32) -> Option<Hit> {
         return match p {
             Part::Tiles if x < WIDTH as f32 / 2.0 => Some(Hit::Wifi),
             Part::Volume if x < TRACK_X0 - 6.0 => Some(Hit::Mute),
-            Part::Volume => Some(Hit::Volume(level)),
+            Part::Volume => Some(Hit::Volume(loud)),
+            Part::App(i) if x < TRACK_X0 - 6.0 => Some(Hit::AppMute(i)),
+            Part::App(i) => Some(Hit::AppVolume(i, loud)),
             Part::Brightness if x >= TRACK_X0 - 6.0 => Some(Hit::Brightness(level)),
             Part::Power if x >= PAD && x < WIDTH as f32 - PAD => {
                 let i = ((x - PAD) / (power_w() + POWER_GAP)) as usize;
@@ -382,7 +427,9 @@ fn draw_glyph_scaled(pm: &mut Pixmap, ch: char, size: f32, x: f32, cy: f32, sy: 
     pm.draw_pixmap(0, 0, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), tf, None);
 }
 
-fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool, motion: SliderMotion) {
+/// Regler; `max` > 1 heißt Verstärkung: Marke bei 100 %, Überstand in Warnfarbe.
+#[allow(clippy::too_many_arguments)]
+fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, max: f32, dim: bool, motion: SliderMotion) {
     let t = tokens();
     let body = t.typography.size_body as f32;
     text::draw(pm, label, body, Weight::Medium, TRACK_X0, y0 + 12.0, t.color("text-secondary"));
@@ -399,10 +446,23 @@ fn slider(pm: &mut Pixmap, y0: f32, label: &str, level: f32, dim: bool, motion: 
     if let Some(track) = icons::rounded(TRACK_X0, ty - 3.0, TRACK_X1 - TRACK_X0, 6.0, 3.0) {
         pm.fill_path(&track, &paint(t.color("surface-sunken"), 0.7), tiny_skia::FillRule::Winding, Transform::identity(), None);
     }
-    let kx = TRACK_X0 + (TRACK_X1 - TRACK_X0) * level.clamp(0.0, 1.0);
+    let max = max.max(1.0);
+    let span = TRACK_X1 - TRACK_X0;
+    let kx = TRACK_X0 + span * (level / max).clamp(0.0, 1.0);
+    let full_x = TRACK_X0 + span / max;
     let fill = if dim { t.color("text-tertiary") } else { t.color("accent") };
-    if let Some(f) = icons::rounded(TRACK_X0, ty - 3.0, (kx - TRACK_X0).max(6.0), 6.0, 3.0) {
+    if let Some(f) = icons::rounded(TRACK_X0, ty - 3.0, (kx.min(full_x) - TRACK_X0).max(6.0), 6.0, 3.0) {
         pm.fill_path(&f, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    if kx > full_x && !dim {
+        if let Some(f) = icons::rounded(full_x - 3.0, ty - 3.0, kx - full_x + 3.0, 6.0, 3.0) {
+            pm.fill_path(&f, &paint(t.color("warning"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    if max > 1.0 {
+        if let Some(r) = icons::rounded(full_x - 0.75, ty - 7.0, 1.5, 14.0, 0.75) {
+            pm.fill_path(&r, &paint(t.color("text-tertiary"), 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        }
     }
     // Knopf: kleine Glasperle mit Lichtkante; beim schnellen Ziehen in Zugrichtung gedehnt
     // (vorne läuft er voraus, hinten zieht er nach)
@@ -438,6 +498,8 @@ pub struct HoverAmount {
     pub brightness: SliderMotion,
     /// Energieknopf unter dem Zeiger
     pub power: Option<usize>,
+    /// App-Lautsprecher unter dem Zeiger
+    pub app_mute: Option<usize>,
 }
 
 pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
@@ -503,11 +565,29 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let v = s.volume.as_ref().unwrap();
                 let c = mix(t.color("text-secondary"), t.color("text-primary"), hover.mute);
                 glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, v.muted);
-                slider(&mut pm, y0, if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" }, v.level.min(1.0), v.muted, hover.volume);
+                let max = crate::audio::MAX_VOLUME;
+                slider(
+                    &mut pm,
+                    y0,
+                    if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" },
+                    v.level.min(max),
+                    max,
+                    v.muted,
+                    hover.volume,
+                );
+            }
+            Part::App(i) => {
+                let a = &s.apps[i];
+                let hot = hover.app_mute == Some(i);
+                let c = if hot { t.color("text-primary") } else { t.color("text-tertiary") };
+                glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, a.muted);
+                let label = text::ellipsize(&a.label, body, Weight::Medium, TRACK_X1 - TRACK_X0 - 60.0);
+                let max = crate::audio::MAX_VOLUME;
+                slider(&mut pm, y0, &label, a.level.min(max), max, a.muted, SliderMotion::default());
             }
             Part::Brightness => {
                 glyph_sun(&mut pm, PAD + 11.0, track_y(y0), t.color("text-secondary"));
-                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), false, hover.brightness);
+                slider(&mut pm, y0, "Helligkeit", s.brightness.unwrap(), 1.0, false, hover.brightness);
             }
             Part::Battery => {
                 let b = s.battery.as_ref().unwrap();
@@ -621,6 +701,7 @@ mod tests {
         assert!(hit(&empty, 100.0, 40.0).is_none());
         let full = State {
             volume: Some(Volume { level: 0.5, muted: false }),
+            apps: vec![AppVolume { id: 52, label: "Firefox".into(), level: 1.3, muted: false }],
             brightness: Some(0.3),
             wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
             battery: Some(Battery { percent: 50, charging: false }),
@@ -628,7 +709,15 @@ mod tests {
         assert!(height(&full) > height(&empty));
         let p = parts(&full);
         let vol = p.iter().find(|x| x.0 == Part::Volume).unwrap();
-        assert_eq!(hit(&full, TRACK_X1, track_y(vol.1)), Some(Hit::Volume(1.0)));
+        assert_eq!(hit(&full, TRACK_X1, track_y(vol.1)), Some(Hit::Volume(crate::audio::MAX_VOLUME)));
+        // Raste: zwei Drittel der Spur sind 100 %, knapp daneben rastet ebenfalls ein
+        let two_thirds = TRACK_X0 + (TRACK_X1 - TRACK_X0) / crate::audio::MAX_VOLUME;
+        assert_eq!(hit(&full, two_thirds + 4.0, track_y(vol.1)), Some(Hit::Volume(1.0)));
+        // App-Regler unter der Gesamtlautstärke, Lautsprecher links schaltet stumm
+        let app = p.iter().find(|x| x.0 == Part::App(0)).unwrap();
+        assert!(app.1 > vol.1);
+        assert_eq!(hit(&full, PAD + 5.0, track_y(app.1)), Some(Hit::AppMute(0)));
+        assert!(matches!(hit(&full, TRACK_X0 + 10.0, track_y(app.1)), Some(Hit::AppVolume(0, l)) if l < 0.2));
         assert_eq!(hit(&full, PAD + 5.0, track_y(vol.1)), Some(Hit::Mute));
         assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Wifi));
         // Energieknöpfe ganz unten, auch ohne andere Regler

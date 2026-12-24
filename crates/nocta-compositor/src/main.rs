@@ -8,6 +8,7 @@
 
 mod activation;
 mod anim;
+mod app_icon;
 mod chrome;
 mod constraints;
 mod cursor;
@@ -28,6 +29,7 @@ mod keymap;
 mod layers;
 mod lock;
 mod night;
+mod osd;
 mod outputs;
 mod pointer_fx;
 mod render;
@@ -35,6 +37,7 @@ mod screencopy;
 mod screenshot;
 mod snap;
 mod state;
+mod switcher;
 mod watchdog;
 mod xwayland;
 use nocta_design::wallpaper;

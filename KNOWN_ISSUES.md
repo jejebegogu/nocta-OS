@@ -557,3 +557,35 @@ QEMU nicht prüfbar (virtio-gpu steckt keine Bildschirme ab) und auf echter Hard
 Offen: Fenster kehren beim Wiederanstecken nicht auf ihren Bildschirm zurück, X11-Vollbildfenster
 werden nur verschoben, nicht neu auf Vollbild gesetzt, Leiste und Dock für neue Bildschirme
 hängen davon ab, dass die Shell-Programme neue wl_outputs selbst bemerken.
+
+## KI-AUDIO-001 · Ton: erster Umfang (2026-12-23)
+Backend und Medientasten sind gegen echtes PipeWire (Null-Senken, App-Strom) geprüft, die
+Einblendung headless, die Seite Einstellungen → Ton headless mit echtem PipeWire durchgeklickt
+(App auf 49 %, Raste rastet bei 100 % ein, Stumm). Das Kontrollzentrum zeigt Gesamt- und bis zu vier App-Regler bis 150 % (headless mit echtem
+PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
+zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
+über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
+
+## KI-COMP-013 · Breitbild: erster Umfang (2026-12-23)
+16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
+`widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim
+Start (`drm::best_mode`) ist gebaut, aber nur mit der QEMU-GPU gelaufen, nicht mit einem echten
+Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe als den Bildschirm
+setzen, werden noch nicht mittig gesetzt (nur Wayland-Fenster). Fehlt: Vollbild-Skalierung mit
+Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
+
+## KI-APPS-001 · Standardprogramme: fremde Optik, keine Einstellungsseite (2026-12-23)
+qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Eine Seite
+„Standard-Apps“ in den Einstellungen fehlt noch; ändern geht nur über `~/.config/mimeapps.list`
+oder „Öffnen mit“ in Programmen, die das anbieten.
+
+## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
+Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
+durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Gegen echtes
+NetworkManager mit echtem WLAN ungeprüft (die Test-VM hat kein WLAN). Fehlt: versteckte Netze,
+WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
+
+## KI-PRINT-001 · Drucken: erster Umfang (2026-12-23)
+Nur geprüft, dass der Druckdienst in der VM läuft und die Verwaltung startet; mit einem echten
+Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Nocta aus. Scannen
+(sane-airscan) fehlt noch.

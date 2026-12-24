@@ -5,6 +5,7 @@
 //! Layer-Surface mit Namensraum `nocta-…` – so sehen Fenster und Shell aus einem Guss aus
 //! (D-015).
 
+pub mod audio;
 pub mod bar;
 pub mod control;
 pub mod desktop;
@@ -15,6 +16,7 @@ pub mod launcher;
 pub mod lock;
 pub mod menu;
 pub mod mpris;
+pub mod network;
 pub mod notify;
 pub mod pam;
 pub mod sysinfo;

@@ -20,6 +20,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 
 ## Verlauf
 ### 2026-12-23
+- Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
+  alles in ein Loch in der Mitte (Kern mit Lagunen-Ring), innen zuerst. 470 ms, nur Verschiebung und
+  Größe je Kachel (keine Shader). Nachweis: Unit-Test `black_hole_starts_whole_and_ends_empty`,
+  Aufnahme headless mit NOCTA_ANIM_SLOW=12 (Videos Echtzeit und Zeitlupe).
+- Dateien: Ordner öffnen zoomt aus der Kachel, Kacheln erscheinen gestaffelt, Symbole schweben.
 - Einstellungen → Energie: Gruppe „Bildschirm und Sperre“ (Bildschirm aus, automatisch sperren; 1 min
   bis 1 h oder nie) über neues `nocta-ctl idle` → IPC `idle` (D-042). Nachweis headless: Auswahl zeigt
   gespeicherte Werte, `nocta-ctl idle lock=300` schreibt `~/.config/nocta/idle`.
@@ -368,3 +373,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 - Kern-Thread: nocta-pe W6/W6b – Windows-Fensterprogramme als Nocta-Fenster (user32/gdi32 in Software, D-021), eingebaute Steuerelemente BUTTON/EDIT/STATIC, MessageBox, IsDialogMessage, Ressourcen (LoadString) und Dialoge aus .rc-Vorlagen (W6c), Menüleisten, Kontextmenüs und Tastenkürzel (W6d, aufgeklappte Menüs als `xdg_popup` mit Grab; dafür hat der Compositor jetzt echte Popup-Grabs), Listen- und Kombinationsfelder (W6e). Nachweis: `tests/pe/gui.c`, `controls.c`, `dialog.c`, `menu.c` und `lists.c` laufen im headless-Compositor (Pixel, Klick, Tippen, MessageBox mit Eingabetaste, Schließen mit Exitcode). nocta-sysconf um Tastaturbelegung (Compositor übernimmt sie im Betrieb, Test `keymap`), Sprache, automatische Anmeldung, Firewall (nftables) und Bluetooth erweitert (Unit-Tests im Testverzeichnis; Firewall/Tastatur/Sprache zusätzlich als `sysconf2` im VM-Boot-Test).
 - Kern-Thread (2026-12-17, Abend): Btrfs-Root mit @/@home/@snapshots, snapper, `nocta-snapshot` (D-024) – Zurücksetzen in der VM nachgewiesen (`rollback=ok`: Snapshot, Änderung, restore, Neustart, alter Stand, /home unberührt). Installer-Backend `nocta-install` (D-026) – Installation auf zweite Platte und Start davon in der VM nachgewiesen (`install=ok installboot=ok`). nocta-pe W6d/W6e: Menüs (Maus, Tastatur, Kürzel, Kontextmenü), LISTBOX/COMBOBOX (Tests `menu.c`, `lists.c`).
 - Kern-Thread (2026-12-23): Steam-Vorbereitung. Xwayland im Compositor (D-040: X11-Fenster, Fokus, Vollbild, Maximieren, Zwischenablage beidseitig, wlr-data-control; Test `x11_window_focus_fullscreen_and_clipboard` mit echtem Xwayland, VM-Prüfung `x11=ok`). pointer-constraints und relative-pointer für Spiele (`tests/pointer_lock.rs`). 32-Bit-Mesa/Vulkan und `nvidia-driver-libs:i386` im Abbild, „Steam installieren“ mit Lizenzbestätigung durch den Benutzer (D-041, VM-Prüfung `multiarch=ok`, Steam-Lauf optional per CI `steam=true`). Lücken: KI-X11-001, KI-COMP-011, KI-STEAM-001.
+
+### Widescreen 21:9 und 32:9 (Design-Durchgang)
+- Bei 3440x1440 und 5120x1440 headless geprüft: Leiste, Dock, Launcher, Kontrollzentrum, Sperrbildschirm und Anmeldung (greeter) sitzen mittig bzw. am rechten Rand und skalieren nicht mit.
+- Hintergrundbild: Leuchtflecken waren rund (keine Verzerrung), wuchsen aber mit der langen Diagonale und färbten auf 32:9 alles ein. Jetzt misst die Größe an einem Bezugsrahmen zwischen 16:9 und der echten Breite; 16:9 bleibt unverändert. Test `ultrawide_keeps_glow_size_of_same_height`.
+
+### Alt+Tab-Umschalter überarbeitet (Design-Durchgang)
+- Auswahl nicht mehr als volle Akzentfläche, sondern zartes Akzentglas mit Haarlinie, Glanz und kurzer Leuchtmarke links; Text bleibt in seiner Farbe.
+- Jede Zeile zeigt das echte App-Icon (neues Modul app_icon.rs: `app_id` → Desktop-Eintrag → Icon aus Nocta/hicolor/Pixmaps, PNG oder SVG über resvg, je App zwischengespeichert) und darunter den Anzeigenamen aus dem Desktop-Eintrag („Dateien“ statt „nocta-files“). Ohne Icon eine Monogramm-Kachel in fester Farbe aus dem App-Namen.
+- Titel gleich App-Name: nur eine Zeile statt doppelt „foot / foot“.
+- Headless-Test prüft jetzt die Leuchtmarke statt der vollen Akzentzeile.

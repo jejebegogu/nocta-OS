@@ -156,6 +156,10 @@ impl Control {
                 Some(Hit::Power(i)) => Some(i),
                 _ => None,
             },
+            app_mute: match self.hover {
+                Some(Hit::AppMute(i)) => Some(i),
+                _ => None,
+            },
         };
         let animating = !self.wifi_anim.done() || !self.mute_anim.done() || !self.wifi_fill.done() || va || ba;
         let px = control::render(&self.state, amount);
@@ -184,6 +188,14 @@ impl Control {
                 }
                 control::set_volume(v)
             }
+            Hit::AppVolume(i, v) => match self.state.apps.get_mut(i) {
+                Some(a) => {
+                    a.level = v;
+                    nocta_shell::audio::set_volume(&a.id.to_string(), v)
+                }
+                None => true,
+            },
+            Hit::AppMute(i) if release => self.state.apps.get(i).is_some_and(|a| nocta_shell::audio::set_mute(&a.id.to_string(), None)),
             Hit::Power(i) if release => {
                 // Kontrollzentrum zuerst schließen, damit es nach dem Aufwachen nicht offen steht
                 self.exit = true;
@@ -317,11 +329,13 @@ impl PointerHandler for Control {
                     match (self.dragging, h) {
                         (Some(Hit::Volume(_)), Some(Hit::Volume(v))) => self.apply(Hit::Volume(v), false),
                         (Some(Hit::Brightness(_)), Some(Hit::Brightness(v))) => self.apply(Hit::Brightness(v), false),
+                        (Some(Hit::AppVolume(a, _)), Some(Hit::AppVolume(b, v))) if a == b => self.apply(Hit::AppVolume(b, v), false),
                         _ => {}
                     }
                     let kind = |x: Option<Hit>| x.map(|h| std::mem::discriminant(&h));
                     let differs = match (h, self.hover) {
                         (Some(Hit::Power(a)), Some(Hit::Power(b))) => a != b,
+                        (Some(Hit::AppMute(a)), Some(Hit::AppMute(b))) => a != b,
                         _ => kind(h) != kind(self.hover),
                     };
                     if differs {
@@ -335,7 +349,7 @@ impl PointerHandler for Control {
                 }
                 PointerEventKind::Press { button: 0x110, .. } => {
                     self.dragging = h;
-                    if let Some(h @ (Hit::Volume(_) | Hit::Brightness(_))) = h {
+                    if let Some(h @ (Hit::Volume(_) | Hit::Brightness(_) | Hit::AppVolume(..))) = h {
                         self.apply(h, false);
                     }
                 }
@@ -344,6 +358,7 @@ impl PointerHandler for Control {
                         let end = match (start, h) {
                             (Hit::Volume(_), Some(Hit::Volume(v))) => Hit::Volume(v),
                             (Hit::Brightness(_), Some(Hit::Brightness(v))) => Hit::Brightness(v),
+                            (Hit::AppVolume(a, _), Some(Hit::AppVolume(b, v))) if a == b => Hit::AppVolume(b, v),
                             (Hit::Power(a), Some(Hit::Power(b))) if a != b => continue,
                             (s, Some(e)) if std::mem::discriminant(&s) == std::mem::discriminant(&e) => e,
                             _ => continue,

@@ -100,6 +100,7 @@ impl CompositorHandler for Nocta {
                 if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
                     self.place_new_window(&window);
                 }
+                self.center_fullscreen(&window);
             }
         }
         self.handle_layer_commit(surface);
@@ -393,6 +394,24 @@ impl Nocta {
         toplevel.send_pending_configure();
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
         self.needs_redraw = true;
+    }
+
+    /// Vollbild mit kleinerem Puffer als der Bildschirm (z. B. 16:9-Spiel oder -Video auf 21:9
+    /// oder 32:9): mittig setzen, die Ränder werden schwarz (render.rs, Letterbox). Nie strecken.
+    pub fn center_fullscreen(&mut self, window: &Window) {
+        if WindowData::get(window).fullscreen.get().is_none() || window.toplevel().is_none() {
+            return;
+        }
+        let Some(output) = self.output_of_window(window) else { return };
+        let Some(geo) = self.space.output_geometry(&output) else { return };
+        let size = window.geometry().size;
+        if size.w <= 0 || size.h <= 0 {
+            return;
+        }
+        let want = geo.loc + smithay::utils::Point::from(((geo.size.w - size.w).max(0) / 2, (geo.size.h - size.h).max(0) / 2));
+        if self.space.element_location(window) != Some(want) {
+            self.space.map_element(window.clone(), want, false);
+        }
     }
 
     /// Oberstes Fenster eines Bildschirms, wenn es im Vollbild ist (Leiste und Dock weichen dann)

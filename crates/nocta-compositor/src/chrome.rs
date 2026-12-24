@@ -1007,6 +1007,23 @@ pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scal
     let kf = k as f32;
     let (w, h) = IDENTIFY_SIZE;
     let (wf, hf) = (w as f32, h as f32);
+    let (mut pm, pad) = floating_card(w, h, k);
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let num_color = if primary { t.color("accent") } else { t.color("text-primary") };
+    draw_text(&mut pm, &number.to_string(), 96.0 * kf, ox, ox + wf * kf, oy + 66.0 * kf, num_color, true);
+    let (x0, x1) = (ox + 14.0 * kf, ox + (wf - 14.0) * kf);
+    draw_text(&mut pm, mode, 15.0 * kf, x0, x1, oy + (hf - 42.0) * kf, t.color("text-primary"), true);
+    draw_text(&mut pm, name, 12.0 * kf, x0, x1, oy + (hf - 22.0) * kf, t.color("text-tertiary"), true);
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Schwebende Glaskachel `w`×`h` (logisch) mit weichem Schatten, Lichtkante und Glanz. Gibt die
+/// Fläche in Gerätepixeln und den Schattenrand (logisch) zurück. Fast deckend und ohne
+/// Hintergrund-Blur, damit sie auf jedem Bildinhalt lesbar bleibt.
+fn floating_card(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
+    let t = tokens();
+    let kf = k as f32;
+    let (wf, hf) = (w as f32, h as f32);
     let radius = t.radius("xl") as f32;
     let names = ["window-contact", "window-active"];
     let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
@@ -1018,8 +1035,7 @@ pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scal
     }
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
     if let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) {
-        // Schatten unter der Kachel ausstanzen, dann fast deckendes Glas (ohne Hintergrund-Blur:
-        // die Kachel muss auf jedem Bildinhalt lesbar sein)
+        // Schatten unter der Kachel ausstanzen, dann fast deckendes Glas
         let mut clear = Paint::default();
         clear.blend_mode = tiny_skia::BlendMode::Clear;
         clear.anti_alias = true;
@@ -1039,13 +1055,201 @@ pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scal
             pm.stroke_path(&p, &vgradient(0.0, hf, e, with_alpha(e, 0.1)), &s, tf, None);
         }
     }
+    (pm, pad)
+}
+
+// ---- Fensterwechsel (Alt+Tab) ----------------------------------------------------------------
+
+/// Breite der Umschalter-Liste und Höhe einer Zeile (logisch).
+pub const SWITCHER_WIDTH: i32 = 480;
+pub const SWITCHER_ROW: i32 = 44;
+/// Kantenlänge des App-Icons je Zeile (logisch).
+pub const SWITCHER_ICON: i32 = 28;
+const SWITCHER_PAD: i32 = 10;
+/// Mehr Zeilen zeigt der Umschalter nicht auf einmal (die Auswahl bleibt immer sichtbar).
+pub const SWITCHER_MAX_ROWS: usize = 9;
+
+/// Logische Größe der Liste für `n` Einträge (ohne Schatten).
+pub fn switcher_size(n: usize) -> (i32, i32) {
+    let rows = n.clamp(1, SWITCHER_MAX_ROWS) as i32;
+    (SWITCHER_WIDTH, rows * SWITCHER_ROW + 2 * SWITCHER_PAD)
+}
+
+/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster: links das App-Icon (`icons`,
+/// je Eintrag in Gerätepixeln `SWITCHER_ICON`·scale), ohne Icon eine Monogramm-Kachel (Farbe fest
+/// aus dem App-Namen, wie das Ersatz-Icon im Dock), daneben Titel und App.
+/// Die Auswahl ist zartes Akzentglas mit Akzent-Haarlinie und einer kurzen Leuchtmarke links,
+/// keine volle Akzentfläche: Der Text bleibt in seiner Farbe und lesbar.
+/// Minimierte Fenster stehen gedämpft mit „minimiert“ da.
+/// `entries`: (Titel, App, minimiert); `sel`: Index der Auswahl.
+pub fn switcher(entries: &[(String, String, bool)], icons: &[Option<Pixmap>], sel: usize, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = switcher_size(entries.len());
+    let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    // Sichtbares Fenster der Liste so wählen, dass die Auswahl drin liegt
+    let first = sel.saturating_sub(SWITCHER_MAX_ROWS - 1).min(entries.len().saturating_sub(SWITCHER_MAX_ROWS));
+    let r = t.radius("md") as f32;
+    let hair = Stroke { width: 1.0, ..Stroke::default() };
+    for (row, (i, (title, app, minimized))) in entries.iter().enumerate().skip(first).take(SWITCHER_MAX_ROWS).enumerate() {
+        let y = (SWITCHER_PAD + row as i32 * SWITCHER_ROW) as f32;
+        let (x0, x1) = (SWITCHER_PAD as f32, (w - SWITCHER_PAD) as f32);
+        let rh = SWITCHER_ROW as f32 - 4.0;
+        if i == sel {
+            if let Some(p) = rounded_rect(x0, y + 2.0, x1 - x0, rh, [r; 4]) {
+                pm.fill_path(&p, &paint(t.color("state-selected")), FillRule::Winding, tf, None);
+                pm.fill_path(
+                    &p,
+                    &vgradient(y + 2.0, y + 2.0 + rh, with_alpha(t.color("sheen"), 0.35), with_alpha(t.color("sheen"), 0.0)),
+                    FillRule::Winding,
+                    tf,
+                    None,
+                );
+            }
+            if let Some(p) = rounded_rect(x0 + 0.5, y + 2.5, x1 - x0 - 1.0, rh - 1.0, [r - 0.5; 4]) {
+                pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.55)), &hair, tf, None);
+            }
+            if let Some(p) = rounded_rect(x0 + 3.0, y + 2.0 + rh * 0.3, 3.0, rh * 0.4, [1.5; 4]) {
+                pm.fill_path(&p, &paint(t.color("accent")), FillRule::Winding, tf, None);
+            }
+        }
+        let (ix, is) = (x0 + 12.0, SWITCHER_ICON as f32);
+        let iy = y + (SWITCHER_ROW as f32 - is) / 2.0;
+        let dim = if *minimized { 0.45 } else { 1.0 };
+        let ox = pad as f32 * kf;
+        let oy = pad as f32 * kf;
+        if let Some(Some(icon)) = icons.get(i) {
+            let p = tiny_skia::PixmapPaint { opacity: dim, quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+            let s = is * kf / icon.width().max(1) as f32;
+            pm.draw_pixmap(0, 0, icon.as_ref(), &p, Transform::from_row(s, 0.0, 0.0, s, ox + ix * kf, oy + iy * kf), None);
+        } else {
+            monogram(&mut pm, title, app, ix, iy, is, dim, ox, oy, kf, tf);
+        }
+        let (c1, c2) = if *minimized {
+            (t.color("text-tertiary"), t.color("text-tertiary"))
+        } else {
+            (t.color("text-primary"), t.color("text-secondary"))
+        };
+        let label = if title.is_empty() { app.as_str() } else { title.as_str() };
+        let sub = match (*minimized, app.is_empty()) {
+            (true, true) => "minimiert".to_string(),
+            (true, false) => format!("{app} · minimiert"),
+            (false, _) => app.clone(),
+        };
+        let (tx0, tx1) = (ox + (ix + is + 12.0) * kf, ox + (x1 - 14.0) * kf);
+        if sub.is_empty() || sub == label {
+            draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + SWITCHER_ROW as f32 / 2.0) * kf, c1, false);
+        } else {
+            draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + 16.0) * kf, c1, false);
+            draw_text(&mut pm, &sub, 11.0 * kf, tx0, tx1, oy + (y + 31.0) * kf, c2, false);
+        }
+    }
+    Frame { pixels: to_argb8888(&pm), size: ((w + 2 * pad) * k, (h + 2 * pad) * k), offset: (-pad, -pad) }
+}
+
+// ---- Einblendung für Medientasten ------------------------------------------------------------
+
+/// Logische Größe der Lautstärke-/Helligkeits-Einblendung (ohne Schatten).
+pub const OSD_SIZE: (i32, i32) = (320, 76);
+
+/// Einblendung nach einer Medientaste: Überschrift mit Prozentwert und ein Balken. Über 100 %
+/// (nur Lautstärke, bis `max`) wird der überstehende Teil in Warnfarbe gezeichnet, eine feine
+/// Marke zeigt die 100-%-Grenze. Stumm: Balken gedämpft, Text „Stumm“.
+pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = OSD_SIZE;
+    let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
     let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
-    let num_color = if primary { t.color("accent") } else { t.color("text-primary") };
-    draw_text(&mut pm, &number.to_string(), 96.0 * kf, ox, ox + wf * kf, oy + 66.0 * kf, num_color, true);
-    let (x0, x1) = (ox + 14.0 * kf, ox + (wf - 14.0) * kf);
-    draw_text(&mut pm, mode, 15.0 * kf, x0, x1, oy + (hf - 42.0) * kf, t.color("text-primary"), true);
-    draw_text(&mut pm, name, 12.0 * kf, x0, x1, oy + (hf - 22.0) * kf, t.color("text-tertiary"), true);
-    Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
+    let max = max.max(1.0);
+    let lv = level.unwrap_or(0.0).clamp(0.0, max);
+    let pct = match (muted, level) {
+        (true, _) => "Stumm".to_string(),
+        (false, Some(l)) => format!("{} %", (l * 100.0).round() as i32),
+        (false, None) => String::new(),
+    };
+    let x0 = 20.0;
+    let x1 = w as f32 - 20.0;
+    draw_text(&mut pm, label, 14.0 * kf, ox + x0 * kf, ox + (x1 - 90.0) * kf, oy + 24.0 * kf, t.color("text-primary"), false);
+    if !pct.is_empty() {
+        let pw = 90.0;
+        let c = if muted {
+            t.color("text-tertiary")
+        } else if lv > 1.0 {
+            t.color("warning")
+        } else {
+            t.color("text-secondary")
+        };
+        // rechtsbündig: Text in einem Feld am rechten Rand zentriert ist ruhiger als springend
+        draw_text(&mut pm, &pct, 14.0 * kf, ox + (x1 - pw) * kf, ox + x1 * kf, oy + 24.0 * kf, c, true);
+    }
+    // Balken
+    let (by, bh) = (48.0, 8.0);
+    let tw = x1 - x0;
+    if let Some(p) = rounded_rect(x0, by, tw, bh, [bh / 2.0; 4]) {
+        pm.fill_path(&p, &paint(with_alpha(t.color("text-primary"), 0.12)), FillRule::Winding, tf, None);
+    }
+    if level.is_some() {
+        let full = tw / max; // Breite für 100 %
+        let fill = if muted { with_alpha(t.color("text-tertiary"), 0.6) } else { t.color("accent") };
+        let normal = lv.min(1.0) * full;
+        if normal > 0.5 {
+            if let Some(p) = rounded_rect(x0, by, normal.max(bh), bh, [bh / 2.0; 4]) {
+                pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+            }
+        }
+        if lv > 1.0 && !muted {
+            let over = (lv - 1.0) * full;
+            if let Some(p) = rounded_rect(x0 + full - bh / 2.0, by, over + bh / 2.0, bh, [0.0, bh / 2.0, bh / 2.0, 0.0]) {
+                pm.fill_path(&p, &paint(t.color("warning")), FillRule::Winding, tf, None);
+            }
+        }
+        if max > 1.0 {
+            if let Some(r) = tiny_skia::Rect::from_xywh(x0 + full - 0.75, by - 4.0, 1.5, bh + 8.0) {
+                pm.fill_rect(r, &paint(with_alpha(t.color("text-primary"), 0.55)), tf, None);
+            }
+        }
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Monogramm-Kachel für Apps ohne Icon im Alt+Tab-Umschalter (logische Koordinaten).
+#[allow(clippy::too_many_arguments)]
+fn monogram(pm: &mut Pixmap, title: &str, app: &str, ix: f32, iy: f32, is: f32, dim: f32, ox: f32, oy: f32, kf: f32, tf: Transform) {
+    let t = tokens();
+    let hair = Stroke { width: 1.0, ..Stroke::default() };
+    let name = if app.is_empty() { title } else { app };
+    let hues = ["glow-lagoon", "glow-coral", "glow-sun", "info"];
+    let hash = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let base = t.color(hues[(hash as usize) % hues.len()]);
+    if let Some(p) = rounded_rect(ix, iy, is, is, [is * 0.26; 4]) {
+        pm.fill_path(
+            &p,
+            &vgradient(iy, iy + is, with_alpha(lighten(base, 0.18), dim), with_alpha(darken(base, 0.18), dim)),
+            FillRule::Winding,
+            tf,
+            None,
+        );
+        pm.stroke_path(&p, &paint(with_alpha(t.color("edge-light-soft"), dim)), &hair, tf, None);
+    }
+    // Monogramm aus dem eigentlichen App-Namen: „org.codeberg.dnkl.foot“ → f, „nocta-files“ → f
+    let short = name.rsplit('.').next().unwrap_or(name);
+    let short = short.strip_prefix("nocta-").unwrap_or(short);
+    let initial: String = short.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    draw_text(
+        pm,
+        &initial,
+        14.0 * kf,
+        ox + ix * kf,
+        ox + (ix + is) * kf,
+        oy + (iy + is / 2.0) * kf,
+        with_alpha(t.color("text-primary"), dim),
+        true,
+    );
 }
 
 // ---- Einrasten -------------------------------------------------------------------------------

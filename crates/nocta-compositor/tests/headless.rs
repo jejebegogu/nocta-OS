@@ -862,6 +862,14 @@ impl Drop for Kill {
 /// Braucht Xwayland, xterm, xclip und wl-clipboard (CI installiert sie).
 #[test]
 fn x11_window_focus_fullscreen_and_clipboard() {
+    // Ohne Xwayland und xterm/xclip (z. B. in schlanken Entwicklungscontainern) gibt es nichts zu
+    // prüfen; die CI installiert beides, dort läuft der Test immer.
+    let have =
+        |p: &str| std::process::Command::new("sh").args(["-c", &format!("command -v {p}")]).output().is_ok_and(|o| o.status.success());
+    if std::env::var_os("CI").is_none() && !["Xwayland", "xterm", "xclip"].iter().all(|p| have(p)) {
+        eprintln!("übersprungen: Xwayland, xterm oder xclip fehlt");
+        return;
+    }
     let c = start_backend_env("x11", "headless", "1024x768", &[("NOCTA_XWAYLAND", "1")]);
     let mut xdisplay = None;
     for _ in 0..100 {
@@ -967,4 +975,210 @@ fn unplugging_output_moves_windows_to_primary() {
     // Letzter Bildschirm bleibt
     ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-3"}));
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HEADLESS-1"}))["ok"], false);
+}
+
+// ---- Alt+Tab ---------------------------------------------------------------------------------
+
+fn key(c: &Compositor, code: u32, state: &str) {
+    ipc(c, serde_json::json!({"cmd": "key", "code": code, "state": state}));
+}
+
+fn focused_title(c: &Compositor) -> String {
+    let w = ipc(c, serde_json::json!({"cmd": "windows"}));
+    w["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["focused"] == true)
+        .map(|w| w["title"].as_str().unwrap().to_string())
+        .unwrap_or_default()
+}
+
+#[test]
+fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    const SHIFT: u32 = 42;
+    const ESC: u32 = 1;
+    let c = start("alttab");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Erstes", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zweites", 0xFF0000FF);
+    let (_c3, _q3, _s3, _t3) = open_window(&c.runtime, &c.socket, "Drittes", 0xFFFF0000);
+    assert_eq!(focused_title(&c), "Drittes");
+    // Alt halten, zweimal Tab: Liste zuletzt benutzt zuerst, Auswahl auf dem dritten Eintrag
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
+    assert_eq!(sw["active"], true);
+    let titles: Vec<&str> = sw["windows"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Drittes", "Zweites", "Erstes"]);
+    assert_eq!(sw["selected"], 1);
+    // Die Liste ist zu sehen, mittig im nutzbaren Bereich: Die Auswahlzeile trägt links die
+    // Leuchtmarke in Akzentfarbe, die Zeile darüber nicht
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uy, uw, uh) = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap()).into();
+    let h = 3 * 44 + 20;
+    let row_y = uy + (uh - h) / 2 + 10 + 44 + 22;
+    let shot = c.runtime.join("alttab.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let mark_x = (ux + (uw - 480) / 2 + 10 + 4) as u32;
+    assert_eq!(pixel(shot.to_str().unwrap(), mark_x, row_y as u32)[..3], hex_rgb("accent"));
+    assert_ne!(pixel(shot.to_str().unwrap(), mark_x, (row_y - 44) as u32)[..3], hex_rgb("accent"));
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 2);
+    // Umschalt+Tab geht zurück
+    key(&c, SHIFT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, SHIFT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["selected"], 1);
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    // Alt loslassen übernimmt
+    key(&c, ALT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
+    assert_eq!(focused_title(&c), "Erstes");
+    // Einmal Alt+Tab springt zum vorherigen Fenster zurück
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), "Zweites");
+    // Escape bricht ab
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, ESC, "press");
+    key(&c, ESC, "release");
+    key(&c, ALT, "release");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
+    assert_eq!(focused_title(&c), "Zweites");
+    // Minimierte Fenster stehen am Ende und kommen beim Wählen zurück
+    key(&c, 125, "press");
+    key(&c, 50, "press");
+    key(&c, 50, "release");
+    key(&c, 125, "release");
+    assert_eq!(window_by_title(&c, "Zweites")["minimized"], true);
+    key(&c, ALT, "press");
+    key(&c, SHIFT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, SHIFT, "release");
+    let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
+    let last = sw["windows"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["title"].as_str(), last["minimized"].as_bool()), (Some("Zweites"), Some(true)));
+    key(&c, ALT, "release");
+    assert_eq!(window_by_title(&c, "Zweites")["minimized"], false);
+    assert_eq!(focused_title(&c), "Zweites");
+}
+
+// ---- Medientasten und Einblendung ------------------------------------------------------------
+
+#[test]
+fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
+    // Ersatz-nocta-ctl schreibt seine Argumente auf, damit nichts am echten Ton dreht
+    let bin = std::env::temp_dir().join(format!("nocta-test-mediabin-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let log = bin.join("args");
+    let script = bin.join("nocta-ctl");
+    std::fs::write(&script, format!("#!/bin/sh\necho \"$@\" >> {}\n", log.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let c = start_backend_env("media", "headless", "1280x800", &[("PATH", &path)]);
+    // Lauter (evdev 115), Stumm (113), Play/Pause (164)
+    for code in [115, 113, 164] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "release"}));
+    }
+    let mut got = String::new();
+    for _ in 0..50 {
+        got = std::fs::read_to_string(&log).unwrap_or_default();
+        if got.lines().count() >= 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(got.lines().collect::<Vec<_>>(), ["media volume-up", "media mute", "media play-pause"]);
+    // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe
+    ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let [ux, uy, uw, uh] = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap());
+    let (w, h) = (320i64, 76i64);
+    let (x0, y0) = (ux + (uw - w) / 2, uy + uh - h - 32);
+    let track = w - 40;
+    let bar_y = (y0 + 48 + 4) as u32;
+    let shot = c.runtime.join("osd.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let p = |x: i64| pixel(shot.to_str().unwrap(), x as u32, bar_y)[..3].to_vec();
+    assert_eq!(p(x0 + 20 + track / 3), hex_rgb("accent"));
+    assert_eq!(p(x0 + 20 + track * 4 / 5), hex_rgb("warning"));
+    // Nach Haltezeit und Ausblenden ist sie weg
+    std::thread::sleep(std::time::Duration::from_millis(1800));
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_ne!(p(x0 + 20 + track / 3), hex_rgb("accent"));
+    let _ = std::fs::remove_dir_all(&bin);
+}
+
+#[test]
+fn widescreen_fullscreen_16_9_is_centered_with_black_bars() {
+    // 21:9-Bildschirm (3440×1440), App bleibt im Vollbild bei 1920×1080 (wie ein 16:9-Video/Spiel)
+    let c = start_with_size("ultrawide", "3440x1440");
+    let outs = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!((outs["outputs"][0]["width"].as_i64(), outs["outputs"][0]["height"].as_i64()), (Some(3440), Some(1440)));
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Film", 0xFF2040C0);
+    win.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (3440, 1440));
+    win.draw(&conn, &mut q, &mut st, 1920, 1080);
+    let w = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "Film" && w["width"] == 1920));
+    let film = w.iter().find(|w| w["title"] == "Film").unwrap();
+    assert_eq!(xy(film), ((3440 - 1920) / 2, (1440 - 1080) / 2), "mittig, nicht gestreckt");
+    let shot = c.runtime.join("uw.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    let px = |x, y| pixel(shot.to_str().unwrap(), x, y);
+    assert_eq!(px(100, 720)[..3], [0, 0, 0], "linker Rand schwarz");
+    assert_eq!(px(3340, 720)[..3], [0, 0, 0], "rechter Rand schwarz");
+    assert_eq!(px(1720, 100)[..3], [0, 0, 0], "oberer Rand schwarz");
+    let mid = px(1720, 720);
+    assert!(mid[2] > 180 && mid[0] < 50, "Inhalt in der Mitte: {mid:?}");
+}
+
+#[test]
+fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
+    let bin = std::env::temp_dir().join(format!("nocta-test-filesbin-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let marker = bin.join("gestartet");
+    let script = bin.join("nocta-files");
+    std::fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let c = start_backend_env("superd", "headless", "1024x768", &[("PATH", &path)]);
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zwei", 0xFF0000FF);
+    let combo = |code: u32| {
+        key(&c, 125, "press");
+        key(&c, code, "press");
+        key(&c, code, "release");
+        key(&c, 125, "release");
+    };
+    combo(32); // D
+    assert_eq!(window_by_title(&c, "Eins")["minimized"], true);
+    assert_eq!(window_by_title(&c, "Zwei")["minimized"], true);
+    combo(32);
+    assert_eq!(window_by_title(&c, "Eins")["minimized"], false);
+    assert_eq!(window_by_title(&c, "Zwei")["minimized"], false);
+    assert_eq!(focused_title(&c), "Zwei", "oberstes Fenster wieder vorn");
+    combo(18); // E
+    for _ in 0..40 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(marker.exists(), "Super+E startet nocta-files");
+    let _ = std::fs::remove_dir_all(&bin);
 }

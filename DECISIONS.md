@@ -569,3 +569,75 @@ Abstecken per IPC `{"cmd":"hotplug"}` für Tests.
 **Alternativen:** Fenster auf dem verschwundenen Bildschirm lassen und beim Wiederanstecken
 zurückholen (verworfen vorerst: unsichtbare Fenster sind schlimmer als verschobene).
 **Folgen:** Fenster kehren beim Wiederanstecken nicht automatisch zurück (KI-COMP-012).
+
+## D-047 · 2026-12-23 · angenommen · Fensterwechsel mit Alt+Tab
+**Kontext:** Jedes verbreitete System wechselt mit Alt+Tab zwischen Fenstern. Nocta hatte nur
+Dock-Klicks und Super+M.
+**Entscheidung:** Der Compositor zeigt beim Halten von Alt eine Liste aller Fenster (zuletzt
+benutzte zuerst, minimierte am Ende und gedämpft), mittig auf dem Bildschirm mit dem Zeiger.
+Tab und Umschalt+Tab wählen, das gewählte sichtbare Fenster kommt zur Vorschau nach vorn, Alt
+loslassen fokussiert es und holt minimierte zurück, Escape bricht ab. Die Liste rastert der
+Compositor selbst (gleiche Glaskachel wie „Bildschirme identifizieren“), damit sie ohne
+Shell-Prozess sofort da ist. IPC `{"cmd":"switcher"}` meldet den Zustand für Tests.
+**Alternativen:** Vorschaubilder der Fenster statt Titeln (später, Design-Thread); Liste als
+Layer-Shell-Programm (verworfen: Startverzögerung bei jedem Alt+Tab).
+**Folgen:** Wenn eine App Tastenkürzel abgegeben hat (VM, manche Spiele), geht Alt+Tab an die App.
+
+## D-048 · 2026-12-23 · angenommen · Ton: Medientasten, Verstärkung bis 150 %, Mixer pro App
+**Kontext:** Der Auftraggeber will Gesamt- und App-Lautstärke getrennt einstellen, beides auch
+über 100 %. Medientasten auf Tastaturen taten bisher nichts.
+**Entscheidung:** Backend in `nocta-shell::audio` über PipeWire-Werkzeuge (`pw-dump` lesen,
+`wpctl` setzen), Obergrenze 150 %. `nocta-ctl audio` liefert Geräte, Standardgeräte und
+App-Ströme; `nocta-ctl set node_volume|node_mute|default` setzt. Die App-Lautstärke merkt sich
+WirePlumber selbst (restore-stream), Nocta speichert dafür nichts doppelt. Medientasten fängt
+der Compositor immer ab (auch gesperrt) und startet `nocta-ctl media …`; das meldet das Ergebnis
+per IPC `osd`, der Compositor zeigt unten mittig eine Glaskachel mit Balken (über 100 % in
+Warnfarbe, Marke bei 100 %). Mit gehaltener Taste bleibt die Lautstärke bei 100 % stehen (Raste),
+ein neuer Druck geht darüber.
+**Alternativen:** libpipewire direkt (verworfen vorerst: mehr Code, die Werkzeuge sind ohnehin da),
+pactl (verworfen: braucht pipewire-pulse und kennt keine Standardgeräte-Metadaten).
+**Folgen:** Mixer-Oberfläche in Einstellungen und Kontrollzentrum folgt (KI-AUDIO-001).
+
+## D-049 · 2026-12-23 · angenommen · Breitbild (21:9, 32:9): Startmodus und 16:9-Vollbild
+**Kontext:** Der Auftraggeber braucht Breitbild-Unterstützung. Breitbild- und Gaming-Monitore
+melden als „bevorzugten“ Modus oft 60 Hz, obwohl die native Auflösung mit 144 Hz und mehr geht.
+16:9-Inhalte im Vollbild (Spiele, Videos) lagen bisher oben links statt mittig.
+**Entscheidung:** Ohne gespeicherte Einstellung startet ein Bildschirm in seiner bevorzugten
+Auflösung mit der höchsten dafür angebotenen Bildrate (nie Zeilensprung); die Wahl in
+Einstellungen → Anzeige (D-035) hat Vorrang. Ein Vollbildfenster, das kleiner bleibt als der
+Bildschirm, wird mittig gesetzt und bekommt schwarze Ränder (Letterbox), es wird nie
+gestreckt. Einrasten in Hälften, Dritteln und Vierteln rechnet ohnehin anteilig.
+**Folgen:** Echte Breitbildmonitore sind ungeprüft (KI-COMP-013).
+
+## D-050 · 2026-12-23 · angenommen · Standardprogramme zum Öffnen von Dateien
+**Kontext:** Ein Doppelklick auf ein Bild, Video, Lied, eine Textdatei oder ein Archiv tat
+nichts, weil kein Programm dafür installiert war. Jedes verbreitete System bringt das mit.
+**Entscheidung:** Kleine, schnelle Debian-Programme ohne Desktopumgebung im Schlepptau:
+qimgv (Bilder), mpv (Videos und Musik), FeatherPad (Text), LXQt Archiver (Archive), galculator
+(Rechner); PDF und Webseiten öffnet Firefox, Ordner der Nocta-Dateimanager. Die Zuordnung steht
+systemweit in `/etc/xdg/mimeapps.list`, eigene Wahl in `~/.config/mimeapps.list` geht vor.
+Der Boot-Test prüft für neun Dateiarten, dass das Standardprogramm installiert ist
+(`openwith=ok`).
+**Alternativen:** Eigene Nocta-Betrachter (später, wenn das Design es verlangt), GNOME-Apps
+(verworfen: zieht GNOME-Bibliotheken und passt optisch nicht).
+**Folgen:** Die Programme sehen nach Qt/GTK-Standard aus, nicht nach Nocta (KI-APPS-001).
+
+## D-051 · 2026-12-23 · angenommen · WLAN auswählen und verbinden
+**Kontext:** WLAN ließ sich nur an- und ausschalten; ein Netz auswählen ging nur im Terminal.
+**Entscheidung:** `nocta-shell::network` über NetworkManager (`nmcli -t`): Netze in Reichweite
+(Zugangspunkte gleicher SSID zusammengefasst, versteckte ausgeblendet), gespeicherte Profile,
+Kabelgeräte. Verbinden mit `nmcli --ask dev wifi connect`, das Passwort geht über die
+Standardeingabe, nie als Argument. Fehler werden in Sätze übersetzt („Das Passwort stimmt
+nicht.“). Einstellungen → Netzwerk zeigt Kabel, WLAN-Schalter und die Netzliste mit Schloss,
+Signalbalken, Verbinden/Trennen/Vergessen und aufklappendem Passwortfeld; die Qt-App ruft
+`nocta-ctl wifi …` im Hintergrund auf, damit die Oberfläche beim Verbinden nicht hängt.
+**Folgen:** Lücken in KI-NET-001.
+
+## D-052 · 2026-12-23 · angenommen · Drucken
+**Kontext:** Drucken gehört zu jedem Alltagssystem; Nocta hatte kein Drucksystem.
+**Entscheidung:** CUPS mit treiberlosem Drucken (IPP Everywhere/AirPrint): cups-browsed und
+avahi finden Netzwerkdrucker, ipp-usb macht USB-Drucker mit IPP-über-USB nutzbar, Gutenprint
+deckt ältere Geräte ab. Verwalten über system-config-printer, erreichbar unter Einstellungen →
+Eingabe & Geräte → Drucker. Der Benutzer ist in `lpadmin` (Image und Installer). Boot-Test
+`print=ok`: Druckdienst läuft, Gruppe stimmt, Verwaltung installiert.
+**Folgen:** Kein echter Drucker getestet; Scannen fehlt (KI-PRINT-001).

@@ -121,3 +121,16 @@ flatpak
 udisks2
 exfatprogs
 ntfs-3g
+# Dateien öffnen (D-050): Bilder, Videos/Musik, Text, Archive, Rechner
+qimgv
+mpv
+featherpad
+lxqt-archiver
+galculator
+# Drucken (D-052): CUPS mit treiberlosem IPP (Netzwerk und USB), Druckersuche, Oberfläche
+cups
+cups-browsed
+ipp-usb
+avahi-daemon
+system-config-printer
+printer-driver-gutenprint

@@ -29,7 +29,12 @@ pub fn generate(width: i32, height: i32) -> Wallpaper {
     let t = tokens();
     let bg = t.color("background");
     let (w, h) = (width.max(1), height.max(1));
-    let diag = ((w * w + h * h) as f32).sqrt();
+    // Größe der Leuchtflecken relativ zu einem Bezugsrahmen zwischen 16:9 und der echten Breite
+    // (geometrisches Mittel): Auf 21:9 und 32:9 blähen sie nicht mit der langen Diagonale auf
+    // und färben alles ein, lassen aber auch keine leeren dunklen Lücken (hochkant entsprechend).
+    let ref16 = h as f32 * 16.0 / 9.0;
+    let ref_w = if (w as f32) > ref16 { (w as f32 * ref16).sqrt() } else { w as f32 };
+    let diag = ref_w * (1.0f32 + (9.0f32 / 16.0).powi(2)).sqrt();
     let mut px = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -47,7 +52,9 @@ pub fn generate(width: i32, height: i32) -> Wallpaper {
                 }
             }
             // Vignette: Ränder dunkler → Mitte wirkt räumlich nach vorn
-            let vx = fx - 0.5;
+            // Vignette ebenfalls im Bezugsrahmen messen: auf Breitbild bleibt sie ein flaches Oval
+            // über die ganze Breite, ohne die Ränder links und rechts absaufen zu lassen.
+            let vx = (fx - 0.5) * (w as f32 / ref_w).sqrt().recip();
             let vy = fy - 0.45;
             let v = 1.0 - 0.30 * smoothstep(0.25, 0.85, (vx * vx + vy * vy).sqrt() * 1.4);
             let n = noise(x, y) * 1.5;
@@ -75,5 +82,21 @@ mod tests {
         // Lichtfeld oben links heller als die dunkle Mitte unten links
         assert!(lum(64, 50) > lum(40, 200) + 30, "{} vs {}", lum(64, 50), lum(40, 200));
         assert!(wp.pixels.chunks(4).all(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn ultrawide_keeps_glow_size_of_same_height() {
+        // Gleiche Höhe, 16:9 gegen 32:9: Der Fleck oben links (glow-1) wächst nur mäßig mit,
+        // bei gleichem Abstand zu seinem Zentrum also fast gleich hell.
+        let lum = |wp: &Wallpaper, x: i32, y: i32| {
+            let i = ((y * wp.width + x) * 4) as usize;
+            wp.pixels[i + 2] as i32
+        };
+        let normal = generate(320, 90);
+        let wide = generate(640, 90);
+        // glow-1 sitzt bei x = 0.20 · Breite, y = 0.12 · Höhe; 40 px rechts davon vergleichen
+        let a = lum(&normal, 64 + 40, 11);
+        let b = lum(&wide, 128 + 40, 11);
+        assert!((a - b).abs() < 30, "16:9 {a} gegen 32:9 {b}");
     }
 }

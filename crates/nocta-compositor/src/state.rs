@@ -53,6 +53,14 @@ pub struct Nocta {
     /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
     pub super_tap: bool,
     pub super_launch: bool,
+    /// Laufender Alt+Tab-Wechsel (switcher.rs)
+    pub switcher: Option<crate::switcher::Switcher>,
+    /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
+    pub switch_release: bool,
+    /// Einblendung nach Medientasten (osd.rs)
+    pub osd: Option<crate::osd::Osd>,
+    /// Von Super+D versteckte Fenster (unten zuerst)
+    pub desktop_shown: Vec<Window>,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
     pub pointer_over_client: bool,
     pub _cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
@@ -192,6 +200,10 @@ impl Nocta {
             cursor_override: None,
             super_tap: false,
             super_launch: false,
+            switcher: None,
+            switch_release: false,
+            osd: None,
+            desktop_shown: Vec::new(),
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
             cascade: 0,
@@ -325,6 +337,34 @@ impl Nocta {
         self.needs_redraw = true;
     }
 
+    /// Super+D: alle sichtbaren Fenster minimieren und merken; nochmal drücken holt genau diese
+    /// zurück (in alter Stapelreihenfolge). Wurde inzwischen etwas geöffnet, gilt es als neu.
+    pub fn toggle_desktop(&mut self) {
+        let visible: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| crate::decorations::WindowData::get(w).placed.get() && w.x11_surface().is_none_or(|x| !x.is_override_redirect()))
+            .cloned()
+            .collect();
+        if visible.is_empty() {
+            let back = std::mem::take(&mut self.desktop_shown);
+            for w in back {
+                if let Some(i) = self.minimized.iter().position(|(m, _)| m == &w) {
+                    let (window, loc) = self.minimized.remove(i);
+                    self.space.map_element(window.clone(), loc, true);
+                    self.start_restore_anim(&window);
+                    self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+                }
+            }
+        } else {
+            for w in &visible {
+                self.minimize_window(w);
+            }
+            self.desktop_shown = visible;
+        }
+        self.needs_redraw = true;
+    }
+
     /// Zuletzt minimiertes Fenster an alter Stelle zurückholen und fokussieren.
     pub fn restore_minimized(&mut self) -> bool {
         let Some((window, loc)) = self.minimized.pop() else { return false };
@@ -394,7 +434,7 @@ impl Nocta {
         (out.loc.x as f64 + out.size.w as f64 / 2.0, (out.loc.y + out.size.h) as f64 - 30.0).into()
     }
 
-    fn start_restore_anim(&mut self, window: &Window) {
+    pub fn start_restore_anim(&mut self, window: &Window) {
         self.leaving.retain(|(w, _, _)| w != window);
         let from = self.dock_target(window);
         *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;
@@ -417,7 +457,7 @@ impl Nocta {
         }
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
-        if crate::outputs::animating(self) || crate::snap::animating(self) {
+        if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

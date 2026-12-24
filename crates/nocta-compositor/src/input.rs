@@ -9,6 +9,9 @@
 //! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
+//! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
+//! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
+//! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück (wie Windows)
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -40,6 +43,32 @@ enum Action {
     Screenshot(bool),
     /// Einrasten per Super+Pfeil (snap.rs)
     Snap(i32, i32),
+    /// Alt+Tab: nächstes (1) bzw. vorheriges (-1) Fenster wählen (switcher.rs)
+    Switch(i32),
+    /// Escape während Alt+Tab: Wechsel abbrechen
+    SwitchCancel,
+    /// Medientaste: Argument für `nocta-ctl media`
+    Media(&'static str),
+    /// Super+E: Dateimanager öffnen
+    Files,
+    /// Super+D: Schreibtisch zeigen (alle Fenster weg) bzw. zurückholen
+    ShowDesktop,
+}
+
+/// Medientaste → Befehl für `nocta-ctl media`
+fn media_key(sym: u32) -> Option<&'static str> {
+    Some(match sym {
+        keysyms::KEY_XF86AudioRaiseVolume => "volume-up",
+        keysyms::KEY_XF86AudioLowerVolume => "volume-down",
+        keysyms::KEY_XF86AudioMute => "mute",
+        keysyms::KEY_XF86AudioMicMute => "mic-mute",
+        keysyms::KEY_XF86AudioPlay | keysyms::KEY_XF86AudioPause => "play-pause",
+        keysyms::KEY_XF86AudioNext => "next",
+        keysyms::KEY_XF86AudioPrev => "previous",
+        keysyms::KEY_XF86MonBrightnessUp => "brightness-up",
+        keysyms::KEY_XF86MonBrightnessDown => "brightness-down",
+        _ => return None,
+    })
 }
 
 impl Nocta {
@@ -137,6 +166,13 @@ impl Nocta {
                 // Loslassen trotzdem an den Client geben (sonst bliebe Super dort „gedrückt“)
                 st.super_launch = true;
             }
+            // Medientasten gehen immer (auch gesperrt und bei abgegebenen Kürzeln), wie bei Windows
+            if let Some(m) = media_key(sym) {
+                if pressed {
+                    return FilterResult::Intercept(Action::Media(m));
+                }
+                return FilterResult::Forward;
+            }
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                 return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
             }
@@ -147,6 +183,18 @@ impl Nocta {
                 }
                 return FilterResult::Forward;
             }
+            // Alt+Tab: Alt halten, Tab wählt, Loslassen übernimmt (das Loslassen geht trotzdem an die App)
+            let raw = handle.raw_syms().first().map(|k| k.raw());
+            if pressed && mods.alt && matches!(raw, Some(keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab)) {
+                return FilterResult::Intercept(Action::Switch(if mods.shift { -1 } else { 1 }));
+            }
+            if st.switcher.is_some() {
+                if !pressed && matches!(raw, Some(keysyms::KEY_Alt_L | keysyms::KEY_Alt_R | keysyms::KEY_Meta_L | keysyms::KEY_Meta_R)) {
+                    st.switch_release = true;
+                } else if pressed && raw == Some(keysyms::KEY_Escape) {
+                    return FilterResult::Intercept(Action::SwitchCancel);
+                }
+            }
             if pressed && handle.modified_sym().raw() == keysyms::KEY_Print {
                 return FilterResult::Intercept(Action::Screenshot(mods.shift));
             }
@@ -154,6 +202,9 @@ impl Nocta {
                 match handle.modified_sym().raw() {
                     keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
                     keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
+                    // Wie Windows: Super+E Dateimanager, Super+D Schreibtisch
+                    keysyms::KEY_e if !mods.shift => return FilterResult::Intercept(Action::Files),
+                    keysyms::KEY_d | keysyms::KEY_D => return FilterResult::Intercept(Action::ShowDesktop),
                     keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
                     keysyms::KEY_Up => return FilterResult::Intercept(Action::Snap(0, -1)),
                     keysyms::KEY_Down => return FilterResult::Intercept(Action::Snap(0, 1)),
@@ -175,6 +226,9 @@ impl Nocta {
         });
         if let Some(a) = action {
             self.run_action(a);
+        }
+        if std::mem::take(&mut self.switch_release) {
+            self.switch_commit();
         }
         if std::mem::take(&mut self.super_launch) {
             self.run_action(Action::Launcher);
@@ -371,6 +425,31 @@ impl Nocta {
     }
 
     fn run_action(&mut self, a: Action) {
+        match a {
+            Action::Switch(dir) => return self.switch_step(dir),
+            Action::SwitchCancel => return self.switch_cancel(),
+            Action::Files => {
+                match std::process::Command::new("nocta-files").spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => tracing::warn!("nocta-files nicht startbar: {e}"),
+                }
+                return;
+            }
+            Action::ShowDesktop => return self.toggle_desktop(),
+            Action::Media(key) => {
+                // nocta-ctl führt aus und meldet die Einblendung per IPC; Kind im Hintergrund abwarten
+                match std::process::Command::new("nocta-ctl").args(["media", key]).spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => tracing::warn!("nocta-ctl nicht startbar: {e}"),
+                }
+                return;
+            }
+            _ => {}
+        }
         if let Action::Restore = a {
             self.restore_minimized();
             return;
@@ -416,7 +495,17 @@ impl Nocta {
             Action::Minimize => self.minimize_window(&window),
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
-            Action::Restore | Action::SwitchVt(_) | Action::Quit | Action::Launcher | Action::Lock | Action::Screenshot(_) => {}
+            Action::Restore
+            | Action::Media(_)
+            | Action::Files
+            | Action::ShowDesktop
+            | Action::SwitchVt(_)
+            | Action::Quit
+            | Action::Launcher
+            | Action::Lock
+            | Action::Screenshot(_)
+            | Action::Switch(_)
+            | Action::SwitchCancel => {}
         }
     }
 }

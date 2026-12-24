@@ -72,7 +72,8 @@ impl WinAnim {
             Kind::Minimize { .. } => m.close + 230,
             Kind::Restore { .. } => m.open + 120,
             Kind::Open | Kind::Resize { .. } => m.open,
-            Kind::Close => m.close,
+            // Schwarzes Loch: Knittern, dann Einsaugen – braucht etwas mehr Zeit als ein Ausblenden
+            Kind::Close => m.close + 260,
         };
         WinAnim { kind, start: Instant::now(), dur: Duration::from_millis(ms as u64).mul_f32(slowdown()) }
     }
@@ -147,8 +148,10 @@ impl WinAnim {
 pub enum SnapAnim {
     /// Genie-Fortschritt (0 = Fenster, 1 = ganz im Dock) und Ziel
     Genie(f64, Point<f64, Logical>),
-    /// Schließen: Deckkraft, Skalierung um die Mitte, Verschiebung nach unten
+    /// Standbild: Deckkraft, Skalierung um die Mitte, Verschiebung nach unten
     Fade { alpha: f32, scale: f64, dy: f64 },
+    /// Schließen: Fenster knittert und wird in ein schwarzes Loch in der Mitte gesaugt (0..1)
+    Hole(f32),
 }
 
 impl WinAnim {
@@ -159,8 +162,8 @@ impl WinAnim {
             Kind::Minimize { target } => Some(SnapAnim::Genie(t as f64, target)),
             Kind::Restore { from } => Some(SnapAnim::Genie(1.0 - t as f64, from)),
             Kind::Close => {
-                let e = ease(m.ease_out, t) as f64;
-                Some(SnapAnim::Fade { alpha: 1.0 - ease(m.ease_out, t), scale: 1.0 - 0.07 * e, dy: 8.0 * e })
+                let _ = m;
+                Some(SnapAnim::Hole(t))
             }
             _ => None,
         }
@@ -235,8 +238,116 @@ impl AnimSlot {
     }
 }
 
+// ---- Schwarzes Loch (Schließen) ------------------------------------------------------------
+
+/// Ein Stück des Fensterbilds beim Einsaugen: Quelle (Anteile 0..1), Ziel (logisch), Deckkraft
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HoleTile {
+    pub src: (f64, f64, f64, f64),
+    pub dst: Rectangle<f64, Logical>,
+    pub alpha: f32,
+}
+
+const HOLE_COLS: usize = 14;
+
+/// Pseudozufall je Kachel (-1..1), fest pro Index: gleiches Knittermuster in jedem Bild
+fn noise(i: usize, salt: u32) -> f64 {
+    let mut x = (i as u32).wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA77);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    (x & 0xFFFF) as f64 / 32767.5 - 1.0
+}
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Kacheln für Fortschritt `t` (0..1): Erst knittert das Fenster (Kacheln versetzen und
+/// verziehen sich leicht), dann zieht ein Wirbel alles zur Mitte – innen zuerst, außen später,
+/// immer schneller (wie Wasser im Abfluss). Nur Verschiebung und Größe je Kachel, keine
+/// Drehung: billig genug für Software-Rendering.
+pub fn hole_tiles(rect: Rectangle<f64, Logical>, t: f32) -> Vec<HoleTile> {
+    let t = t.clamp(0.0, 1.0) as f64;
+    let (w, h) = (rect.size.w.max(1.0), rect.size.h.max(1.0));
+    let cols = HOLE_COLS;
+    let rows = ((h / w * cols as f64).round() as usize).clamp(4, 20);
+    let (tw, th) = (w / cols as f64, h / rows as f64);
+    let c = (rect.loc.x + w / 2.0, rect.loc.y + h / 2.0);
+    let rmax = (w * w + h * h).sqrt() / 2.0;
+    // Knittern setzt sofort ein und ist nach gut einem Drittel voll da
+    let crumple = smoothstep(0.0, 0.38, t);
+    let mut out = Vec::with_capacity(cols * rows);
+    for j in 0..rows {
+        for i in 0..cols {
+            let idx = j * cols + i;
+            let (px, py) = (rect.loc.x + (i as f64 + 0.5) * tw, rect.loc.y + (j as f64 + 0.5) * th);
+            let (dx, dy) = (px - c.0, py - c.1);
+            let r = ((dx * dx + dy * dy).sqrt() / rmax).min(1.0);
+            // Innen beginnt der Sog früher; alle sind bei t = 1 verschwunden
+            let start = 0.12 + 0.36 * r;
+            let u = ((t - start) / (1.0 - start)).clamp(0.0, 1.0);
+            let e = u * u * (1.6 - 0.6 * u); // beschleunigt hinein
+            let k = 1.0 - e;
+            // Wirbel: innen stärker gedreht
+            let ang = 2.4 * e * (1.25 - r);
+            let (sa, ca) = ang.sin_cos();
+            let (rx, ry) = ((dx * ca - dy * sa) * k, (dx * sa + dy * ca) * k);
+            // Knittern: Versatz und Größe schwanken je Kachel, solange sie noch groß ist
+            let jit = crumple * k;
+            let ox = noise(idx, 1) * tw * 0.1 * jit;
+            let oy = noise(idx, 2) * th * 0.1 * jit;
+            let sx = (k.powf(1.25) * (1.0 - 0.14 * (0.5 + 0.5 * noise(idx, 3)) * jit)).max(0.0);
+            let sy = (k.powf(1.25) * (1.0 - 0.14 * (0.5 + 0.5 * noise(idx, 4)) * jit)).max(0.0);
+            // Knittern zieht die Kacheln etwas zusammen: feine Falten statt überlappender Kanten
+            let (dw, dh) = (tw * sx + 0.5, th * sy + 0.5);
+            let cx = c.0 + rx + ox;
+            let cy = c.1 + ry + oy;
+            let alpha = (1.0 - smoothstep(0.7, 1.0, e)) as f32;
+            if alpha <= 0.002 || dw < 0.3 || dh < 0.3 {
+                continue;
+            }
+            out.push(HoleTile {
+                src: (i as f64 / cols as f64, j as f64 / rows as f64, (i + 1) as f64 / cols as f64, (j + 1) as f64 / rows as f64),
+                dst: Rectangle::new((cx - dw / 2.0, cy - dh / 2.0).into(), (dw, dh).into()),
+                alpha,
+            });
+        }
+    }
+    out
+}
+
+/// Größe des Lochs (Radius, logisch) bei Fortschritt `t`: wächst auf, schluckt, schließt sich
+pub fn hole_radius(rect: Rectangle<f64, Logical>, t: f32) -> f64 {
+    let t = t.clamp(0.0, 1.0) as f64;
+    let m = rect.size.w.min(rect.size.h);
+    let grow = smoothstep(0.05, 0.45, t);
+    let close = 1.0 - smoothstep(0.82, 1.0, t);
+    (m * 0.075).clamp(14.0, 44.0) * grow * close
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn black_hole_starts_whole_and_ends_empty() {
+        let r = Rectangle::new((100.0, 50.0).into(), (700.0, 500.0).into());
+        let first = hole_tiles(r, 0.0);
+        assert_eq!(first.len(), HOLE_COLS * 10);
+        // Bei t = 0 deckt das Raster das Fenster ab (Kacheln minimal größer)
+        let area: f64 = first.iter().map(|k| k.dst.size.w * k.dst.size.h).sum();
+        assert!(area >= 700.0 * 500.0 && area < 700.0 * 500.0 * 1.05, "{area}");
+        // In der Mitte: alles nah am Zentrum und klein
+        let mid = hole_tiles(r, 0.8);
+        let c = (450.0, 300.0);
+        let spread: f64 = mid.iter().map(|k| ((k.dst.loc.x - c.0).abs()).max((k.dst.loc.y - c.1).abs())).fold(0.0, f64::max);
+        assert!(spread < 350.0, "{spread}");
+        assert!(hole_tiles(r, 1.0).is_empty(), "am Ende ist alles verschluckt");
+        assert_eq!(hole_radius(r, 0.0), 0.0);
+        assert!(hole_radius(r, 0.5) > 14.0);
+        assert!(hole_radius(r, 1.0) < 0.5);
+    }
+
     use super::*;
 
     fn rect() -> Rectangle<f64, Logical> {

@@ -513,6 +513,19 @@ drm_check() {
     flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub && [ -x /usr/bin/nocta-flatpak ] \
         && [ -e /etc/systemd/user/timers.target.wants/nocta-flatpak-update.timer ] && msg="$msg flatpak=ok"
     log "NOCTA-DRM-LOG: flathub: $(timeout 180 flatpak remote-ls --system --app --columns=application flathub 2>&1 | grep -c .) Apps, Discord: $(timeout 60 flatpak remote-info --system flathub com.discordapp.Discord 2>&1 | grep -m1 -i 'version' | tr -s ' ')"
+    # Dateien öffnen (D-050): jede Dateiart hat ein installiertes Standardprogramm
+    ow_ok=1; ow_log=""
+    for t in image/png image/jpeg video/mp4 audio/mpeg audio/flac text/plain application/zip application/pdf inode/directory; do
+        d=$(runuser -u nocta -- env XDG_CONFIG_HOME=/nonexistent xdg-mime query default "$t" 2>/dev/null)
+        ow_log="$ow_log $t=$d"
+        [ -n "$d" ] && [ -e "/usr/share/applications/$d" ] || ow_ok=0
+    done
+    log "NOCTA-DRM-LOG: openwith:$ow_log"
+    [ "$ow_ok" = 1 ] && msg="$msg openwith=ok"
+    # Drucken (D-052): CUPS läuft, Druckersuche aktiv, Benutzer darf Drucker einrichten
+    pr_sched=$(timeout 20 lpstat -r 2>&1)
+    log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
+    echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

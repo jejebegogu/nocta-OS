@@ -3,6 +3,9 @@
 #   image/run-qemu.sh [nocta.img] [--test]
 # --test: ohne Fenster (virtio-gpu für den DRM-Test); wartet auf NOCTA-BOOT-OK auf der seriellen Konsole (Exit 0) oder Timeout (Exit 1).
 set -euo pipefail
+# Bricht ein Befehl unter set -e ab, sonst ohne Meldung: Zeile und Befehl nennen
+set -E
+trap 'echo "run-qemu.sh: Abbruch in Zeile $LINENO: $BASH_COMMAND" >&2' ERR
 IMG="${1:-build/nocta.img}"
 MODE="${2:-}"
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
@@ -27,7 +30,8 @@ if [[ "$MODE" == "--test" ]]; then
     # esp2: zwei ESPs (deepin auf 1, Windows auf 5) wie möglicherweise beim PC
     ESP2="$(mktemp)"; EPARTS="$(mktemp -d)"
     # USB-Stick (D-045): FAT mit Bezeichnung NOCTASTICK und einer Datei, als USB-Massenspeicher
-    STICK="$(mktemp)"; truncate -s 64M "$STICK"; mkfs.fat -n NOCTASTICK "$STICK" >/dev/null
+    # (gleiches Muster wie make-dual-disk.sh: mkfs.vfat -C legt die Datei selbst an)
+    STICK="$(mktemp -u)"; mkfs.vfat -C -n NOCTASTICK "$STICK" $((64 * 1024))
     echo "Hallo vom Stick" > "$EPARTS.stick.txt"; MTOOLS_SKIP_CHECK=1 mcopy -i "$STICK" "$EPARTS.stick.txt" ::/hallo.txt; rm -f "$EPARTS.stick.txt"
     trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "$STICK" "${LOG3:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
     image/make-dual-disk.sh "$DUAL" "$DPARTS"
@@ -128,7 +132,7 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok; do
+            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok dualboot=ok free=ok freekeep=ok freewin=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0
