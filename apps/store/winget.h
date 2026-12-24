@@ -79,7 +79,14 @@ public:
         if (o.contains("stage")) m_stage = o["stage"].toString();
         if (o.contains("progress")) m_progress = o["progress"].toDouble();
         if (o.contains("message")) m_message = o["message"].toString();
-        if (o.contains("desktop")) m_desktop = o["desktop"].toString();
+        if (o.contains("desktop")) {
+            // nocta-winget meldet nur den Dateinamen der Starter-Datei
+            m_desktop = o["desktop"].toString();
+            if (!m_desktop.isEmpty() && !m_desktop.startsWith('/')) {
+                const QString name = m_desktop.endsWith(".desktop") ? m_desktop : m_desktop + ".desktop";
+                m_desktop = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, name);
+            }
+        }
         emit changed();
     }
 

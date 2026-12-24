@@ -659,10 +659,11 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-STORE-001 · Windows-Apps im App-Center: kein Öffnen/Deinstallieren
-nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
-Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
-Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).
+## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
+Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
+installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
+aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
+bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
