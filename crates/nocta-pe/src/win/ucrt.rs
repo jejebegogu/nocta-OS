@@ -183,6 +183,7 @@ extern "win64" fn quick_exit(code: i32) -> ! {
             None => break,
         }
     }
+    super::process::note_exit_code(code);
     unsafe { libc::_exit(code) }
 }
 static TLS_EXIT_CB: AtomicUsize = AtomicUsize::new(0);
@@ -303,10 +304,12 @@ extern "win64" fn _invalid_parameter_noinfo() {
         return;
     }
     eprintln!("nocta-pe: ungültiger Parameter an eine CRT-Funktion – Programm wird beendet");
+    super::process::note_exit_code(0xC000_0417u32 as i32);
     unsafe { libc::_exit(0xC000_0417u32 as i32) } // STATUS_INVALID_CRUNTIME_PARAMETER
 }
 extern "win64" fn _invalid_parameter_noinfo_noreturn() -> ! {
     _invalid_parameter_noinfo();
+    super::process::note_exit_code(0xC000_0417u32 as i32);
     unsafe { libc::_exit(0xC000_0417u32 as i32) }
 }
 extern "win64" fn terminate() -> ! {

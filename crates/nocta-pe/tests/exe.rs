@@ -1588,7 +1588,7 @@ fn registry_persists_between_runs() {
     let got: Vec<&str> = r.lines().collect();
     assert_eq!(got, want, "{r}");
     let c = run_reg("clean");
-    assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 5\n");
+    assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 0\n");
 }
 
 #[test]
@@ -1688,7 +1688,7 @@ fn nsis_installer_silent_install_and_uninstall() {
     let e = &entries[0];
     assert!(e.contains("Name=Nocta Test entfernen\n"), "{e}");
     assert!(e.contains("Comment=Entfernt Nocta Test\n"), "{e}");
-    assert!(e.contains("nocta-run \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
+    assert!(e.contains("nocta-run --open \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
     // Symbol aus der EXE (NSIS-Standardsymbol) als PNG neben dem Eintrag
     let icon = e.lines().find_map(|l| l.strip_prefix("Icon=")).unwrap();
     assert!(icon.ends_with(".png") && icon.contains("/xdg/icons/nocta-win/"), "{icon}");
@@ -2147,4 +2147,52 @@ C:\\Windows\\System32\\cmd.exe
 where 0
 ";
     assert_eq!(text, expected, "stderr: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// Vulkan-Fenster: Bild vom Grafiktreiber über dem Windows-Fenster, Maus geht ans Fenster
+#[test]
+fn vulkan_window() {
+    // Die Köpfe von Vulkan gelten für alle Systeme; mingw liefert sie nicht mit
+    let headers = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vulkan-include");
+    std::fs::create_dir_all(&headers).unwrap();
+    for d in ["vulkan", "vk_video"] {
+        let _ = std::os::unix::fs::symlink(Path::new("/usr/include").join(d), headers.join(d));
+    }
+    if !headers.join("vulkan/vulkan.h").exists() {
+        eprintln!("ÜBERSPRUNGEN: libvulkan-dev nicht installiert");
+        return;
+    }
+    let Some(exe) = build("vulkan", "vulkan", &["-I", headers.to_str().unwrap(), "-lgdi32"]) else { return };
+    if i686() {
+        let (code, out, _) = run(&exe, &[], &[]);
+        assert_eq!((code, out.as_str()), (0, "kein vulkan\n"), "KI-PE-051");
+        return;
+    }
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    let first = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("Ausgabe").trim().to_string();
+    if first == "kein vulkan" {
+        eprintln!("ÜBERSPRUNGEN: kein Vulkan-Treiber");
+        return;
+    }
+    assert_eq!(first, "erweiterungen 1 0");
+    wait_line(&rx, &mut seen, "flaeche");
+    if seen.iter().any(|l| l.starts_with("fehler geraet")) {
+        return;
+    }
+    assert!(seen.iter().any(|l| l.trim() == "flaeche 1 1 320x200"), "{seen:?}");
+    wait_line(&rx, &mut seen, "bilder 5");
+    let win = find_window(&c, "Nocta Vulkan Test");
+    assert_eq!((win["width"].as_i64(), win["height"].as_i64()), (Some(320), Some(200)));
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    wait_pixel(&c, x + 160, y + 100, [255, 0, 255], "Bild von Vulkan");
+    click(&c, x + 100, y + 50);
+    wait_line(&rx, &mut seen, "klick 100 50");
+    // Super+Q schließt; danach räumt das Programm alles auf
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
 }

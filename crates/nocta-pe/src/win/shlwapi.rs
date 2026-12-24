@@ -1006,11 +1006,23 @@ extern "win64" fn ColorAdjustLuma(rgb: u32, n: i32, scale: Bool) -> u32 {
     hls_to_rgb(h, l.clamp(0, HLSMAX), s)
 }
 
+/// IsOS (Ordinalzahl 437), Werte laut Microsoft-Dokumentation. NSIS-Installer entscheiden damit,
+/// ob es eine 64-Bit-Sicht der Registry gibt; ohne sie lassen sie ihre Einträge still weg.
+extern "win64" fn IsOS(what: u32) -> i32 {
+    match what {
+        // NT, NT 4 oder neuer, Windows 2000 oder neuer, XP oder neuer, Professional
+        1 | 3 | 7 | 18 | 20 => 1,
+        30 => crate::wow::active() as i32, // OS_WOW6432
+        _ => 0,
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        IsOS,
         PathFileExistsW,
         PathFileExistsA,
         PathIsDirectoryW,

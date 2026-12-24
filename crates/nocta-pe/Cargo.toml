@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 libc = "0.2"
 smithay-client-toolkit = { version = "0.19", default-features = false, features = ["xkbcommon"] }
+# Vulkan braucht wl_display/wl_surface der C-Bibliothek (D-065); sie wird erst zur Laufzeit geladen
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 fontdue = "0.9"
 serde_json = "1"
 png = "0.17"
@@ -18,6 +20,11 @@ p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"]
 sha2 = "0.10"
 sha1 = "0.10"
 md-5 = "0.10"
+
+# Windows-Installer-Pakete (D-063): Tabellenformat, LZX- und MSZIP-Entpacker für Cabinets
+msi = "0.11"
+lzxd = "0.2"
+miniz_oxide = "0.8"
 
 [[bin]]
 name = "nocta-run"

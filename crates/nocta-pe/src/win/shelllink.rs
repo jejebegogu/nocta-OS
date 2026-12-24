@@ -1,4 +1,4 @@
-//! Verknüpfungen (W7): COM-Klasse ShellLink (IShellLinkW/A, IPersistFile) und das
+//! Verknüpfungen (W7): COM-Klasse ShellLink (IShellLinkW/A, IPersistFile, IPropertyStore) und das
 //! .lnk-Dateiformat nach [MS-SHLLINK].
 //!
 //! Desktop-Integration: Speichert ein Programm eine Verknüpfung im Startmenü oder auf dem
@@ -10,6 +10,7 @@
 #![allow(non_snake_case)]
 
 use super::fs::{str_a, str_w, unix};
+use super::propstore::{self, Prop};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -26,6 +27,8 @@ const IID_ISHELLLINKA: [u8; 16] = guid(0x0002_14EE, 0, 0, [0xC0, 0, 0, 0, 0, 0, 
 const IID_ISHELLLINKW: [u8; 16] = guid(0x0002_14F9, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 const IID_IPERSIST: [u8; 16] = guid(0x0000_010C, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 const IID_IPERSISTFILE: [u8; 16] = guid(0x0000_010B, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
+
+const IID_IPROPERTYSTORE: [u8; 16] = guid(0x886D_8EEB, 0x8CF2, 0x4446, [0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99]);
 
 const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> [u8; 16] {
     let a = d1.to_le_bytes();
@@ -47,6 +50,7 @@ pub struct Link {
     pub icon_index: i32,
     pub show: i32,
     pub hotkey: u16,
+    pub props: Vec<Prop>,
 }
 
 const HAS_LINK_INFO: u32 = 0x2;
@@ -119,6 +123,7 @@ pub fn encode(l: &Link, target_attrs: u32, target_size: u32) -> Vec<u8> {
             push_str(&mut out, s);
         }
     }
+    out.extend(propstore::encode(&l.props));
     out.extend_from_slice(&0u32.to_le_bytes()); // TerminalBlock
     out
 }
@@ -180,6 +185,7 @@ pub fn decode(d: &[u8]) -> Option<Link> {
     l.workdir = read(flags & HAS_WORKING_DIR != 0)?;
     l.args = read(flags & HAS_ARGUMENTS != 0)?;
     l.icon = read(flags & HAS_ICON_LOCATION != 0)?;
+    l.props = propstore::decode(d.get(off..).unwrap_or_default());
     if l.path.is_empty() {
         l.path = relative;
     }
@@ -252,6 +258,7 @@ pub fn sync_desktop_entry(lnk_win: &str, l: &Link) {
     }
     if is_exe {
         exec.push("nocta-run".into());
+        exec.push("--open".into());
         exec.push(exec_quote(&target.to_string_lossy()));
         exec.extend(super::process::split_command_line(&l.args).iter().map(|a| exec_quote(a)));
     } else {
@@ -312,6 +319,7 @@ struct ShellLink {
     vtbl_w: *const usize,
     vtbl_a: *const usize,
     vtbl_persist: *const usize,
+    vtbl_props: *const usize,
     refs: AtomicU32,
     link: Link,
     cur_file: Option<String>,
@@ -335,6 +343,8 @@ unsafe fn query(o: &mut ShellLink, iid: *const u8, out: *mut usize) -> i32 {
         base + 8
     } else if iid == IID_IPERSISTFILE || iid == IID_IPERSIST {
         base + 16
+    } else if iid == IID_IPROPERTYSTORE {
+        base + 24
     } else {
         crate::wow::put_ptr(out as *mut u8, 0);
         return E_NOINTERFACE;
@@ -360,6 +370,7 @@ pub unsafe fn create(iid: *const u8, out: *mut usize) -> i32 {
         vtbl_w: VTBL_W.ptr(&ARGC_LINK),
         vtbl_a: VTBL_A.ptr(&ARGC_LINK),
         vtbl_persist: VTBL_PERSIST.ptr(&ARGC_PERSIST),
+        vtbl_props: VTBL_PROPS.ptr(&ARGC_PROPS),
         refs: AtomicU32::new(1),
         link: Link { show: 1, ..Default::default() },
         cur_file: None,
@@ -406,6 +417,7 @@ macro_rules! unknown {
 unknown!(w_qi, w_add, w_rel, 0);
 unknown!(a_qi, a_add, a_rel, 1);
 unknown!(p_qi, p_add, p_rel, 2);
+unknown!(s_qi, s_add, s_rel, 3);
 
 /// Zeichenkettenfelder: (Getter W, Setter W, Getter A, Setter A)
 macro_rules! string_field {
@@ -675,6 +687,55 @@ unsafe extern "win64" fn p_get_cur_file(this: usize, out: *mut *mut u16) -> i32 
     }
 }
 
+// IPropertyStore
+unsafe fn prop_key(key: *const u8) -> propstore::Key {
+    let mut k = [0u8; 20];
+    std::ptr::copy_nonoverlapping(key, k.as_mut_ptr(), 20);
+    k
+}
+unsafe extern "win64" fn s_count(this: usize, out: *mut u32) -> i32 {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    *out = obj(this, 3).link.props.len() as u32;
+    S_OK
+}
+unsafe extern "win64" fn s_at(this: usize, i: u32, key: *mut u8) -> i32 {
+    match obj(this, 3).link.props.get(i as usize) {
+        Some(p) if !key.is_null() => {
+            std::ptr::copy_nonoverlapping(p.key.as_ptr(), key, 20);
+            S_OK
+        }
+        _ => E_INVALIDARG,
+    }
+}
+/// Eine nicht gesetzte Eigenschaft ist kein Fehler, sondern VT_EMPTY
+unsafe extern "win64" fn s_get(this: usize, key: *const u8, v: *mut u8) -> i32 {
+    if key.is_null() || v.is_null() {
+        return E_POINTER;
+    }
+    let k = prop_key(key);
+    propstore::write(obj(this, 3).link.props.iter().find(|p| p.key == k), v);
+    S_OK
+}
+unsafe extern "win64" fn s_set(this: usize, key: *const u8, v: *const u8) -> i32 {
+    if key.is_null() || v.is_null() {
+        return E_POINTER;
+    }
+    let Some(p) = propstore::read(prop_key(key), v) else {
+        eprintln!("nocta-pe: Verknüpfung: Eigenschaft mit Typ {} wird nicht unterstützt", (v as *const u16).read_unaligned());
+        return E_INVALIDARG;
+    };
+    let o = obj(this, 3);
+    propstore::set(&mut o.link.props, p);
+    o.dirty = true;
+    S_OK
+}
+/// Auf die Platte kommt alles mit IPersistFile::Save
+unsafe extern "win64" fn s_commit(_this: usize) -> i32 {
+    S_OK
+}
+
 /// Funktionszeigertabelle; nur lesend benutzt, daher zwischen Threads teilbar.
 struct Vtbl<const N: usize>([*const (); N]);
 // SAFETY: unveränderliche Tabelle von Funktionsadressen.
@@ -709,6 +770,9 @@ static VTBL_A: Vtbl<21> = vt![
 const ARGC_LINK: [u8; 21] = [3, 1, 1, 5, 2, 2, 3, 2, 3, 2, 3, 2, 2, 2, 2, 2, 4, 3, 3, 3, 2];
 const ARGC_PERSIST: [u8; 9] = [3, 1, 1, 2, 1, 3, 3, 2, 2];
 static VTBL_PERSIST: Vtbl<9> = vt![p_qi, p_add, p_rel, p_class_id, p_is_dirty, p_load, p_save, p_save_completed, p_get_cur_file];
+// IPropertyStore: IUnknown, GetCount, GetAt, GetValue, SetValue, Commit (propsys.h)
+const ARGC_PROPS: [u8; 8] = [3, 1, 1, 2, 3, 3, 3, 1];
+static VTBL_PROPS: Vtbl<8> = vt![s_qi, s_add, s_rel, s_count, s_at, s_get, s_set, s_commit];
 
 #[cfg(test)]
 mod tests {
@@ -725,6 +789,7 @@ mod tests {
             icon_index: 2,
             show: 1,
             hotkey: 0,
+            props: Vec::new(),
         };
         let d = encode(&l, 0x20, 1234);
         assert_eq!(&d[..4], &[0x4C, 0, 0, 0]);

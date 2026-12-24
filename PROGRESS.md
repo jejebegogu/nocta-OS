@@ -70,6 +70,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
   `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
   `cmake --build` mit Ninja.
+- 3D-Grafik über Vulkan (D-065): eigenes vulkan-1.dll vor dem Linux-Treiber. Nachweis: Test
+  `vulkan_window` (zeichnet unter dem Headless-Compositor, nur 64 Bit, Software-Treiber).
+- MSI-Pakete installieren, reparieren, aktualisieren und entfernen (D-063), „Als Administrator“
+  (D-064), `nocta-winget uninstall` und `list`. Nachweis: `crates/nocta-pe/tests/msi.rs` (5 Tests,
+  64 und 32 Bit) mit eigenen Paketen samt Abbruch und Rückweg; von Hand Node 22 (MSI), Notepad++
+  (NSIS) und WinMerge (Inno Setup) über nocta-winget installiert und entfernt.
 
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel

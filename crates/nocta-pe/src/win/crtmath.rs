@@ -140,7 +140,7 @@ unsafe extern "win64" fn frexp(x: f64, e: *mut i32) -> f64 {
 }
 unsafe extern "win64" fn modf(x: f64, ip: *mut f64) -> f64 {
     let t = x.trunc();
-    *ip = t;
+    ip.write_unaligned(t);
     if x.is_infinite() {
         0.0f64.copysign(x)
     } else {

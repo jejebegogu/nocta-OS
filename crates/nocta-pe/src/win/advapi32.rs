@@ -4,7 +4,8 @@
 //!   `$NOCTA_PE_REGISTRY` bzw. `~/.local/share/nocta/registry`. HKLM ist damit pro Benutzer
 //!   (wie die UAC-Virtualisierung von Windows); Schreiben braucht keine Administratorrechte.
 //! - HKEY_CLASSES_ROOT = HKLM\Software\Classes (ohne Überlagerung durch HKCU\Software\Classes).
-//! - HKEY_USERS, HKEY_CURRENT_CONFIG und HKEY_PERFORMANCE_DATA gibt es nicht: klare Meldung,
+//! - HKEY_USERS: der angemeldete Benutzer ist HKEY_CURRENT_USER, der Rest liegt in `hkusers.json`.
+//! - HKEY_CURRENT_CONFIG und HKEY_PERFORMANCE_DATA gibt es nicht: klare Meldung,
 //!   Fehlercode ERROR_ACCESS_DENIED.
 //! - Werte liegen wie unter Windows als Bytes vor; Zeichenketten (REG_SZ/EXPAND_SZ/MULTI_SZ) als
 //!   UTF-16LE. Die A-Funktionen wandeln von/nach UTF-8 (ANSI-Codepage von Nocta, siehe kernel32).
@@ -42,11 +43,14 @@ const REG_QWORD: u32 = 11;
 const HKEY_CLASSES_ROOT: usize = 0x8000_0000;
 const HKEY_CURRENT_USER: usize = 0x8000_0001;
 const HKEY_LOCAL_MACHINE: usize = 0x8000_0002;
+const HKEY_USERS: usize = 0x8000_0003;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hive {
     User,
     Machine,
+    /// HKEY_USERS ohne den angemeldeten Benutzer (der ist HKEY_CURRENT_USER)
+    Users,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -85,6 +89,7 @@ fn file(h: Hive) -> PathBuf {
     dir().join(match h {
         Hive::User => "hkcu.json",
         Hive::Machine => "hklm.json",
+        Hive::Users => "hkusers.json",
     })
 }
 
@@ -174,13 +179,23 @@ fn load(h: Hive) -> Store {
                 eprintln!("nocta-pe: Registry-Datei {} ist beschädigt, beginne leer", f.display());
             }
             s.keys.entry(String::new()).or_default();
-            if h == Hive::Machine {
-                seed(&mut s);
+            match h {
+                Hive::Machine => seed(&mut s),
+                Hive::User => {}
+                // Standardprofil und die Konten SYSTEM, Lokaler Dienst, Netzwerkdienst
+                Hive::Users => [".DEFAULT", "S-1-5-18", "S-1-5-19", "S-1-5-20"].iter().for_each(|k| {
+                    ensure(&mut s, k);
+                }),
             }
         }
     }
-    if h == Hive::Machine {
-        hardware(&mut s);
+    match h {
+        Hive::Machine => hardware(&mut s),
+        Hive::User => {}
+        // Taucht beim Aufzählen auf; Zugriffe darauf leitet `locate` nach HKEY_CURRENT_USER um
+        Hive::Users => {
+            ensure(&mut s, &super::security::user_sid_text());
+        }
     }
     s.loaded = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
     s
@@ -218,7 +233,7 @@ fn with<R>(f: impl FnOnce(&mut Reg) -> R) -> R {
     let mut g = REG.lock().unwrap();
     let r = g.get_or_insert_with(|| Reg { next: 0x2000_0000, ..Default::default() });
     // Von anderen Prozessen geänderte Dateien neu einlesen
-    for h in [Hive::User, Hive::Machine] {
+    for h in [Hive::User, Hive::Machine, Hive::Users] {
         let stamp = std::fs::metadata(file(h)).and_then(|m| m.modified()).ok();
         let stale = r.hives.get(&h).is_none_or(|s| s.loaded != stamp || stamp.is_none() && s.keys.is_empty());
         if stale {
@@ -244,14 +259,30 @@ fn base(r: &Reg, hkey: usize) -> Result<(Hive, String), i32> {
         HKEY_CLASSES_ROOT => Ok((Hive::Machine, "Software\\Classes".into())),
         HKEY_CURRENT_USER => Ok((Hive::User, String::new())),
         HKEY_LOCAL_MACHINE => Ok((Hive::Machine, String::new())),
+        HKEY_USERS => Ok((Hive::Users, String::new())),
         h if h & !0xF == 0x8000_0000 => {
-            eprintln!(
-                "nocta-pe: Registry-Wurzel 0x{h:08X} (HKEY_USERS/CURRENT_CONFIG/PERFORMANCE_DATA) wird nicht unterstützt (KI-PE-010)"
-            );
+            eprintln!("nocta-pe: Registry-Wurzel 0x{h:08X} (HKEY_CURRENT_CONFIG/PERFORMANCE_DATA) wird nicht unterstützt (KI-PE-010)");
             Err(ERROR_ACCESS_DENIED)
         }
         h => r.handles.get(&h).cloned().ok_or(ERROR_INVALID_HANDLE),
     }
+}
+
+/// Unterschlüssel eines Handles → (Hive, Pfad); HKEY_USERS\\<SID des Benutzers> ist HKEY_CURRENT_USER
+fn locate(r: &Reg, hkey: usize, sub: &str) -> Result<(Hive, String), i32> {
+    let (h, p) = base(r, hkey)?;
+    let path = join(&p, sub);
+    if h == Hive::Users {
+        let (first, rest) = path.split_once('\\').unwrap_or((&path, ""));
+        let sid = super::security::user_sid_text();
+        if first.eq_ignore_ascii_case(&sid) {
+            return Ok((Hive::User, rest.into()));
+        }
+        if first.eq_ignore_ascii_case(&format!("{sid}_Classes")) {
+            return Ok((Hive::User, join("Software\\Classes", rest)));
+        }
+    }
+    Ok((h, path))
 }
 
 fn exists(r: &Reg, h: Hive, path: &str) -> bool {
@@ -336,8 +367,7 @@ fn expand(s: &str) -> String {
 
 fn open(hkey: usize, sub: &str, create: bool) -> Result<(usize, bool), i32> {
     with(|r| {
-        let (h, p) = base(r, hkey)?;
-        let path = join(&p, sub);
+        let (h, path) = locate(r, hkey, sub)?;
         let existed = exists(r, h, &path);
         if !existed {
             if !create {
@@ -353,8 +383,8 @@ fn open(hkey: usize, sub: &str, create: bool) -> Result<(usize, bool), i32> {
 
 fn query(hkey: usize, sub: &str, name: &str) -> Result<(u32, Vec<u8>), i32> {
     with(|r| {
-        let (h, p) = base(r, hkey)?;
-        let path = lower(&join(&p, sub));
+        let (h, path) = locate(r, hkey, sub)?;
+        let path = lower(&path);
         let k = r.hives[&h].keys.get(&path).ok_or(ERROR_FILE_NOT_FOUND)?;
         k.values.get(&lower(name)).map(|(_, t, d)| (*t, d.clone())).ok_or(ERROR_FILE_NOT_FOUND)
     })
@@ -362,11 +392,10 @@ fn query(hkey: usize, sub: &str, name: &str) -> Result<(u32, Vec<u8>), i32> {
 
 fn set(hkey: usize, sub: &str, name: &str, t: u32, d: Vec<u8>) -> i32 {
     with(|r| {
-        let (h, p) = match base(r, hkey) {
+        let (h, path) = match locate(r, hkey, sub) {
             Ok(b) => b,
             Err(e) => return e,
         };
-        let path = join(&p, sub);
         if sub.is_empty() && !exists(r, h, &path) {
             return ERROR_FILE_NOT_FOUND; // Schlüssel wurde inzwischen gelöscht
         }
@@ -430,11 +459,10 @@ unsafe fn put<T>(p: *mut T, v: T) {
 
 fn delete_key(hkey: usize, sub: &str, tree: bool) -> i32 {
     with(|r| {
-        let (h, p) = match base(r, hkey) {
+        let (h, path) = match locate(r, hkey, sub) {
             Ok(b) => b,
             Err(e) => return e,
         };
-        let path = join(&p, sub);
         let lp = lower(&path);
         if !exists(r, h, &path) {
             return ERROR_FILE_NOT_FOUND;
@@ -506,6 +534,92 @@ fn subkeys_of(hkey: usize) -> Result<Vec<String>, i32> {
         }
         Ok(children(r, h, &p))
     })
+}
+
+// ---- Zugriff aus nocta-pe selbst (eingebauter Installer, Umgebung) ------------------------------
+
+/// Bündelt Änderungen an der Registry: beide Dateien werden höchstens einmal geschrieben
+pub(crate) struct Edit<'a> {
+    reg: &'a mut Reg,
+    dirty: [bool; 2],
+}
+
+fn hive(machine: bool) -> Hive {
+    if machine {
+        Hive::Machine
+    } else {
+        Hive::User
+    }
+}
+
+impl Edit<'_> {
+    fn store(&self, machine: bool) -> &Store {
+        &self.reg.hives[&hive(machine)]
+    }
+    fn change(&mut self, machine: bool) -> &mut Store {
+        self.dirty[machine as usize] = true;
+        self.reg.hives.get_mut(&hive(machine)).unwrap()
+    }
+    pub fn get(&self, machine: bool, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
+        self.store(machine).keys.get(&lower(&norm(key)))?.values.get(&lower(name)).map(|(_, t, d)| (*t, d.clone()))
+    }
+    pub fn get_str(&self, machine: bool, key: &str, name: &str) -> Option<String> {
+        let (t, d) = self.get(machine, key, name)?;
+        is_str(t).then(|| String::from_utf8_lossy(&to_ansi(&d)).trim_end_matches('\0').to_string())
+    }
+    pub fn set(&mut self, machine: bool, key: &str, name: &str, t: u32, d: Vec<u8>) {
+        ensure(self.change(machine), key).values.insert(lower(name), (name.to_string(), t, d));
+    }
+    pub fn has_key(&self, machine: bool, key: &str) -> bool {
+        self.store(machine).keys.contains_key(&lower(&norm(key)))
+    }
+    pub fn create_key(&mut self, machine: bool, key: &str) {
+        ensure(self.change(machine), key);
+    }
+    pub fn remove_value(&mut self, machine: bool, key: &str, name: &str) {
+        if let Some(k) = self.change(machine).keys.get_mut(&lower(&norm(key))) {
+            k.values.remove(&lower(name));
+        }
+    }
+    /// Name und Werte eines Schlüssels
+    pub fn values(&self, machine: bool, key: &str) -> Vec<(String, u32, Vec<u8>)> {
+        self.store(machine).keys.get(&lower(&norm(key))).map(|k| k.values.values().cloned().collect()).unwrap_or_default()
+    }
+    pub fn subkeys(&self, machine: bool, key: &str) -> Vec<String> {
+        children(self.reg, hive(machine), key)
+    }
+    /// Schlüssel ohne Werte und Unterschlüssel entfernen; `true`, wenn er danach weg ist
+    pub fn remove_if_empty(&mut self, machine: bool, key: &str) -> bool {
+        if !self.has_key(machine, key) {
+            return true;
+        }
+        if !self.values(machine, key).is_empty() || !self.subkeys(machine, key).is_empty() {
+            return false;
+        }
+        self.change(machine).keys.remove(&lower(&norm(key)));
+        true
+    }
+}
+
+/// Registry lesen und ändern; gespeichert wird am Ende, wenn sich etwas geändert hat.
+pub(crate) fn edit<R>(f: impl FnOnce(&mut Edit) -> R) -> Result<R, i32> {
+    with(|reg| {
+        let mut e = Edit { reg, dirty: [false; 2] };
+        let out = f(&mut e);
+        let dirty = e.dirty;
+        for machine in [false, true] {
+            if dirty[machine as usize] {
+                let h = hive(machine);
+                save(h, reg.hives.get_mut(&h).unwrap())?;
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Text als REG_SZ-Daten (UTF-16 mit Nullzeichen)
+pub(crate) fn sz(s: &str) -> Vec<u8> {
+    utf16(s)
 }
 
 // ---- API: Schlüssel ----------------------------------------------------------------------------

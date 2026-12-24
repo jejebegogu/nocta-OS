@@ -740,12 +740,14 @@ extern "win64" fn _callnewh(_size: usize) -> i32 {
 unsafe extern "win64" fn _invoke_watson(_expr: usize, _func: usize, _file: usize, _line: u32, _reserved: usize) -> ! {
     super::stdio::flush_all();
     eprintln!("nocta-pe: Programm meldet einen ungültigen Parameter (_invoke_watson) und wird beendet");
+    super::process::note_exit_code(0xC000_0417u32 as i32);
     libc::_exit(0xC000_0417u32 as i32)
 }
 fn assert_failed(expr: &str, file: &str, line: u32) -> ! {
     super::stdio::flush_all();
     eprintln!("Assertion failed: {expr}, file {file}, line {line}");
     // SAFETY: beendet den Prozess wie abort() (Exitcode 3)
+    super::process::note_exit_code(3);
     unsafe { libc::_exit(3) }
 }
 unsafe extern "win64" fn _wassert(expr: *const u16, file: *const u16, line: u32) -> ! {
@@ -983,7 +985,7 @@ unsafe extern "win64" fn strncat(d: *mut u8, s: *const u8, n: usize) -> *mut u8 
 unsafe extern "win64" fn _time64(out: *mut i64) -> i64 {
     let t = libc::time(std::ptr::null_mut());
     if !out.is_null() {
-        *out = t;
+        out.write_unaligned(t);
     }
     t
 }
@@ -995,7 +997,7 @@ unsafe extern "win64" fn _time32(out: *mut i32) -> i32 {
     t
 }
 unsafe fn tm_static(t: *const i64, local: bool) -> *mut i32 {
-    match broken_down(*t, local) {
+    match broken_down(t.read_unaligned(), local) {
         Some(tm) => {
             let p = static_buf() as *mut i32;
             put_tm(p, &tm);
@@ -1009,7 +1011,7 @@ unsafe fn tm_static(t: *const i64, local: bool) -> *mut i32 {
 }
 unsafe fn tm_s(out: *mut i32, t: *const i64, local: bool) -> i32 {
     if !out.is_null() && !t.is_null() {
-        if let Some(tm) = broken_down(*t, local) {
+        if let Some(tm) = broken_down(t.read_unaligned(), local) {
             put_tm(out, &tm);
             return 0;
         }
@@ -1086,11 +1088,11 @@ unsafe fn asc_out(tm: Option<libc::tm>, d: *mut u8, size: usize) -> i32 {
     }
 }
 unsafe extern "win64" fn _ctime64_s(d: *mut u8, size: usize, t: *const i64) -> i32 {
-    asc_out(broken_down(*t, true), d, size)
+    asc_out(broken_down(t.read_unaligned(), true), d, size)
 }
 unsafe extern "win64" fn _ctime64(t: *const i64) -> *mut u8 {
     let p = static_buf();
-    if asc_out(broken_down(*t, true), p, 64) == 0 {
+    if asc_out(broken_down(t.read_unaligned(), true), p, 64) == 0 {
         p
     } else {
         std::ptr::null_mut()
@@ -1278,7 +1280,7 @@ extern "win64" fn _fdclass(x: f32) -> i16 {
     class(x.classify())
 }
 unsafe extern "win64" fn _dtest(x: *const f64) -> i16 {
-    class((*x).classify())
+    class(x.read_unaligned().classify())
 }
 unsafe extern "win64" fn _fdtest(x: *const f32) -> i16 {
     class((*x).classify())

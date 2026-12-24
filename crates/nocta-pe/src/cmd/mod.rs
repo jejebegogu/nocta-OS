@@ -925,7 +925,7 @@ impl Shell {
     }
 
     /// Windows-Programm mit Umgebung, Ordner und Handles dieser Shell starten
-    fn spawn(&self, p: &Program, cmdline: &str, io: &Io) -> Result<std::process::Child, String> {
+    fn spawn(&self, p: &Program, cmdline: &str, io: &Io) -> Result<Running, String> {
         if !process::is_pe(&p.unix) {
             return Err(format!("{} ist kein Windows-Programm.", p.win));
         }
@@ -936,15 +936,22 @@ impl Shell {
         c.env(process::CMDLINE_ENV, cmdline);
         c.current_dir(self.unix(".").filter(|d| d.is_dir()).ok_or("Der aktuelle Ordner ist nicht mehr da.")?);
         c.stdin(io.stdio(0)).stdout(io.stdio(1)).stderr(io.stdio(2));
-        c.spawn().map_err(|e| format!("{}: {e}", p.win))
+        let exit = process::exit_channel(&mut c);
+        c.spawn().map(|child| Running { child, exit }).map_err(|e| format!("{}: {e}", p.win))
     }
 }
 
-fn wait(c: &mut std::process::Child) -> i32 {
+/// Gestartetes Programm samt Ablage für seinen vollen Exitcode
+struct Running {
+    child: std::process::Child,
+    exit: Option<File>,
+}
+
+fn wait(c: &mut Running) -> i32 {
     use std::os::unix::process::ExitStatusExt;
-    match c.wait() {
+    match c.child.wait() {
         Ok(s) => match (s.code(), s.signal()) {
-            (Some(c), _) => c,
+            (Some(short), _) => process::full_exit_code(c.exit.as_ref(), short),
             (None, Some(libc::SIGSEGV)) => 0xC000_0005u32 as i32,
             _ => 1,
         },

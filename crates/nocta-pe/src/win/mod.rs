@@ -48,7 +48,7 @@ mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod memstream;
-mod msi;
+pub(crate) mod msi;
 pub mod msvcrt;
 mod netdb;
 pub mod nls;
@@ -60,6 +60,7 @@ pub mod paths;
 pub mod printf;
 pub mod process;
 mod procmore;
+mod propstore;
 mod propsys;
 mod resupdate;
 mod rpcrt4;
@@ -84,7 +85,8 @@ mod trust;
 pub mod ucrt;
 pub mod user32;
 mod vcrt;
-mod version;
+pub(crate) mod version;
+mod vulkan;
 mod winmm;
 pub mod wl;
 mod wow32k;
@@ -97,12 +99,13 @@ pub type ExportTable = Vec<(&'static str, usize)>;
 
 /// PATH des Linux-Systems merken: Windows-Programme setzen PATH auf ihre eigenen Ordner, wir
 /// brauchen aber weiter `xdg-open`, `pw-play` und das Terminal.
-pub fn remember_host_path() {
-    if std::env::var_os("NOCTA_HOST_PATH").is_none() {
-        if let Some(p) = std::env::var_os("PATH") {
-            std::env::set_var("NOCTA_HOST_PATH", p);
-        }
+/// `true` beim ersten Windows-Programm, also wenn der Aufruf aus Linux kommt.
+pub fn remember_host_path() -> bool {
+    let first = std::env::var_os("NOCTA_HOST_PATH").is_none();
+    if first {
+        std::env::set_var("NOCTA_HOST_PATH", std::env::var_os("PATH").unwrap_or_default());
     }
+    first
 }
 /// Linux-Programm starten, unabhängig von dem PATH, den das Windows-Programm gesetzt hat
 pub fn host_command(program: &str) -> std::process::Command {
@@ -140,16 +143,16 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         return ws2_32::ordinal_name(ordinal);
     }
     match (d.as_str(), ordinal) {
-        // msi.dll: Zuordnung aus dem Aufruf von WinSCP erschlossen (Upgrade-Code, 0, 0, Puffer =
-        // MsiEnumRelatedProductsW); Microsoft veröffentlicht die Ordinalzahlen nicht (KI-PE-039)
-        ("msi", 205) => Some("MsiEnumRelatedProductsW"),
+        ("msi", n) => msi::ordinal_name(n),
         // shell32: Ordinalzahlen laut Microsoft-Dokumentation der jeweiligen Funktion
         ("shell32", 2) => Some("SHChangeNotifyRegister"),
         ("shell32", 4) => Some("SHChangeNotifyDeregister"),
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
         ("oleaut32", 2) => Some("SysAllocString"),
+        ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
+        ("shlwapi", 437) => Some("IsOS"),
         ("oleaut32", 3) => Some("SysReAllocString"),
         ("oleaut32", 4) => Some("SysAllocStringLen"),
         ("oleaut32", 5) => Some("SysReAllocStringLen"),
@@ -272,6 +275,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),
         "winmm" => Some(winmm::exports()),
+        "vulkan-1" if vulkan::available() => Some(vulkan::exports()),
         "psapi" => Some(toolhelp::psapi_exports()),
         "crypt32" | "dpapi" => {
             let mut t = crypt32::exports();

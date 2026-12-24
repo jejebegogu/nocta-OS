@@ -387,6 +387,7 @@ extern "win64" fn exit(code: i32) -> ! {
 extern "win64" fn _exit(code: i32) -> ! {
     crate::modules::process_detach();
     // SAFETY: beendet den Prozess sofort
+    super::process::note_exit_code(code);
     unsafe { libc::_exit(code) }
 }
 extern "win64" fn abort() -> ! {

@@ -856,14 +856,15 @@ impl Shell {
             }
             None => {
                 let target = if is_url { plain.clone().into() } else { sh.unix(&plain).unwrap_or_default().into_os_string() };
-                crate::win::host_command("xdg-open").arg(target).spawn().map_err(|e| explain(&plain, &e))?
+                let child = crate::win::host_command("xdg-open").arg(target).spawn().map_err(|e| explain(&plain, &e))?;
+                super::Running { child, exit: None }
             }
         };
         if waiting {
             return Ok(Some(super::wait(&mut child)));
         }
         // Der Thread holt den Exitcode ab, damit kein Zombie-Prozess bleibt
-        std::thread::spawn(move || child.wait());
+        std::thread::spawn(move || super::wait(&mut child));
         Ok(None)
     }
 }
