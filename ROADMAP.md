@@ -37,6 +37,7 @@ Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
 - [x] Compositor-Seite: wlr-layer-shell mit exklusiven Zonen
 - [x] Systemleiste, Dock, Launcher, Kontrollzentrum, Mitteilungen (Rust, D-015)
 - [x] Dock und Leiste frei einstellbar, auch je Bildschirm (D-104; auf echter Hardware offen, KI-SHELL-008)
+- [x] Bildschirme umschalten mit Super+P (D-112; auf echter Hardware offen, KI-COMP-023)
 - [x] Insel mit Medien, Timern, Rechner, Wetter, Terminen und Desktop-Widgets (D-090 bis D-092; echte Geräte und Dienste offen, KI-SHELL-006)
 - [x] Sperrbildschirm `nocta-lock` (ext-session-lock-v1 + PAM), Anmeldung `nocta-greeter` (greetd)
 Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigungszentrum,
@@ -45,6 +46,7 @@ Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 ## M4 – System-Apps (2028)
 - [~] fish als Standard-Shell mit Nocta-Farbschema und Prompt (D-013): fish ist Login-Shell im Image (QEMU-Boot-Test prüft es), Terminal-Farbschema (foot) sowie fish-Syntaxfarben und Prompt im Nocta-Schema liegen bei (`/etc/fish/conf.d/nocta.fish`, im QEMU-Boot-Test geprüft)
 - [~] Nocta-Terminal mit Token-Farbschema (`nocta-terminal`, Tabs, Auswahl, Maus; im Dock erst nach `terminal=ok` im Boot-Test, KI-TERM-001)
+- [~] Grafischer Boot-Manager `nocta-boot` mit Einstellungsseite (D-110); echte Hardware und Maus offen (KI-IMG-006)
 - [~] Update-Manager: Store-Seite „Updates“ + Hintergrundsuche `nocta-update-check` (KI-UPD-001); Btrfs-Snapshot vor Updates offen
 Einstellungen → Terminal → Dateimanager → App-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
@@ -64,5 +66,5 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [x] W7: Registry ✓ (D-028, `tests/pe/registry.c`), NSIS still ✓ (Installation + Deinstallation), NSIS-Oberfläche klassisch ✓ (Fortschrittsbalken, ListView, Klick-Test), Verknüpfungen ✓ (IShellLink → Einträge im Nocta-Starter), EXE-Symbole im Starter ✓, Komponentenseite ✓ (TreeView + Bildlisten, Klick-/Tastatur-Test), Inno Setup ✓ 2026-12-19 (Installation, ISCC-Kompilieren, gebautes Setup, Deinstallation – in der Wegwerf-Umgebung), Desktop-Integration ✓ (binfmt_misc in der VM nachgewiesen, .desktop)
 - [~] W8: WinGet-Manifeste im App-Center – Backend `nocta-winget` ✓ 2026-12-19 (Suche, Installation, Inno Setup 6.7.3 echt installiert); MSI-Pakete und Deinstallation ✓ 2026-12-24; offen: Updates (KI-WG-001)
 - [x] W9: 32-Bit-Programme (D-030): ~~Stufe 1 Konsole (Loader, Übergänge, Verteiler, C-Laufzeit)~~ ✅ 2026-12-18, ~~Stufe 2 Fenster/Dialoge (32-Bit-Strukturen)~~ ✅ 2026-12-18 (comctl32-Nachrichten mit Strukturen → Stufe 4), ~~Stufe 3 SEH/Threads~~ ✅ 2026-12-18, ~~Stufe 4 echte 32-Bit-Installer (NSIS x86, Inno Setup)~~ ✅ 2026-12-19 (beide 32 Bit; seitdem läuft jede neue Testdatei auf 64 und 32 Bit)
-- [~] W10: Browser-Unterbau (Electron/Chromium): mehrere Prozesse, HTTPS, Menüs, Zeichnen in Software, Claude lässt sich installieren und startet, Seitenprozesse eingesperrt, Steam bis zum Anmeldefenster ✓ 2026-12-24; offen: Grafikkarte, ChatGPT, Steam nach der Anmeldung (KI-PE-062, KI-PE-071)
+- [~] W10: Browser-Unterbau (Electron/Chromium): mehrere Prozesse, HTTPS, Menüs, Zeichnen in Software, Claude lässt sich installieren und startet, Seitenprozesse eingesperrt, Steam und ChatGPT bis zum Anmeldefenster ✓ 2026-12-24; offen: Grafikkarte, beide nach der Anmeldung (KI-PE-062, KI-PE-071, KI-PE-074)
 **Erfolgsmessung:** nur über real getestete EXEs in COMPATIBILITY.md.

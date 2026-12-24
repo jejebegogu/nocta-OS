@@ -14,6 +14,7 @@
 
 mod custom;
 mod draw;
+mod face;
 
 use super::{fs, heap, paths};
 use crate::wow;
@@ -160,6 +161,21 @@ fn names(face: &Face, id: u16) -> Names {
     v
 }
 
+fn family_names_of(face: &Face) -> Names {
+    Some(names(face, name_id::TYPOGRAPHIC_FAMILY)).filter(|n| !n.is_empty()).unwrap_or_else(|| names(face, name_id::FAMILY))
+}
+fn face_names_of(face: &Face) -> Names {
+    Some(names(face, name_id::TYPOGRAPHIC_SUBFAMILY)).filter(|n| !n.is_empty()).unwrap_or_else(|| names(face, name_id::SUBFAMILY))
+}
+/// DWRITE_FONT_STYLE
+fn style_of(face: &Face) -> u32 {
+    match face.style() {
+        ttf_parser::Style::Normal => 0,
+        ttf_parser::Style::Oblique => 1,
+        ttf_parser::Style::Italic => 2,
+    }
+}
+
 /// Schriften des Systems
 fn catalog() -> &'static Arc<Catalog> {
     static C: OnceLock<Arc<Catalog>> = OnceLock::new();
@@ -181,8 +197,7 @@ impl Catalog {
             let Some(data) = source.data() else { continue };
             for index in 0..ttf_parser::fonts_in_collection(data).unwrap_or(1) {
                 let Ok(face) = Face::parse(data, index) else { continue };
-                let pick = |a, b| Some(names(&face, a)).filter(|n| !n.is_empty()).unwrap_or_else(|| names(&face, b));
-                let fam = pick(name_id::TYPOGRAPHIC_FAMILY, name_id::FAMILY);
+                let fam = family_names_of(&face);
                 let Some((_, main)) = fam.first() else { continue };
                 let family = c.families.iter().position(|f| f.names[0].1.eq_ignore_ascii_case(main)).unwrap_or_else(|| {
                     c.families.push(Family { names: fam.clone(), fonts: Vec::new() });
@@ -193,14 +208,10 @@ impl Catalog {
                     source: source.clone(),
                     index,
                     family,
-                    faces: pick(name_id::TYPOGRAPHIC_SUBFAMILY, name_id::SUBFAMILY),
+                    faces: face_names_of(&face),
                     weight: face.weight().to_number(),
                     stretch: face.width().to_number(),
-                    style: match face.style() {
-                        ttf_parser::Style::Normal => 0,
-                        ttf_parser::Style::Oblique => 1,
-                        ttf_parser::Style::Italic => 2,
-                    },
+                    style: style_of(&face),
                 });
             }
         }
@@ -249,6 +260,12 @@ enum Data {
     Font(Arc<Catalog>, usize),
     Strings(Names),
     Face {
+        source: Source,
+        index: u32,
+        simulations: u32,
+    },
+    /// Verweis auf eine Schriftseite (IDWriteFontFaceReference)
+    Reference {
         source: Source,
         index: u32,
         simulations: u32,
@@ -337,8 +354,8 @@ vtable_kinds!(FACTORY, FACTORY_KINDS, 40, [
     // IDWriteFactory3: Schriftsätze und nachladbare Schriften gibt es nicht (KI-PE-054)
     draw::create_analysis3 => b"wwwwwwwffw",
     missing => b"wffffwwww",
-    missing => b"wwwww",
-    missing => b"wwwwww",
+    face::create_reference => b"wwwww",
+    face::create_reference_path => b"wwwwww",
     missing => b"ww", // GetSystemFontSet
     missing => b"ww",
     missing => b"www",
@@ -387,7 +404,7 @@ vtable!(STRINGS, STRINGS_ARGC, 9, [
     strings_len => 3,
     strings_get => 4,
 ]);
-vtable_kinds!(FACE, FACE_KINDS, 18, [
+vtable_kinds!(FACE, FACE_KINDS, 49, [
     face_type => b"w",
     face_files => b"www",
     face_index => b"w",
@@ -403,6 +420,57 @@ vtable_kinds!(FACE, FACE_KINDS, 18, [
     draw::recommended_mode => b"wffwww",
     draw::gdi_metrics => b"wffww",
     draw::gdi_glyph_metrics => b"wffwwwwww",
+    // IDWriteFontFace1
+    font_metrics1 => b"ww",
+    face::gdi_metrics1 => b"wffww",
+    face::caret => b"ww",
+    font_ranges => b"wwww",
+    font_mono => b"w",
+    face::advances => b"wwwww",
+    face::gdi_advances => b"wffwwwwww",
+    face::kerning => b"wwww",
+    face::has_kerning => b"w",
+    face::recommended_mode1 => b"wfffwwwww",
+    face::vertical_variants => b"wwww",
+    face::has_vertical_variants => b"w",
+    // IDWriteFontFace2
+    font_color => b"w",
+    face::palette_count => b"w",
+    face::palette_size => b"w",
+    face::palette_entries => b"wwwww",
+    face::recommended_mode2 => b"wfffwwwwwww",
+    // IDWriteFontFace3
+    face::reference => b"ww",
+    font_panose => b"ww",
+    face::weight => b"w",
+    face::stretch => b"w",
+    face::style => b"w",
+    face::family_names => b"ww",
+    face::face_names => b"ww",
+    font_info_strings => b"wwww",
+    face::has_character => b"ww",
+    face::recommended_mode2 => b"wfffwwwwwww",
+    face::is_local => b"ww",
+    face::is_local => b"ww",
+    face::are_local => b"wwwww",
+    face::are_local => b"wwwww",
+]);
+vtable_kinds!(REFERENCE, REFERENCE_KINDS, 17, [
+    face::reference_face => b"ww",
+    face::reference_face_with => b"www",
+    face::reference_equals => b"ww",
+    face_index => b"w",
+    face_simulations => b"w",
+    face::reference_file => b"ww",
+    face::reference_size => b"w>q",
+    face::reference_size => b"w>q",
+    face::reference_time => b"ww",
+    face::locality => b"w",
+    // Alles liegt schon auf dem Rechner, zu laden ist nichts
+    face::enqueue => b"w",
+    face::enqueue => b"www",
+    face::enqueue => b"www",
+    face::enqueue => b"wqq",
 ]);
 vtable!(FILE, FILE_ARGC, 6, [
     file_key => 3,
@@ -475,6 +543,10 @@ const IFONT: [u8; 16] = guid(0xACD1_6696, 0x8C14, 0x4F5D, 0x877E_FE3F_C1D3_2737)
 const IFONT1: [u8; 16] = guid(0xACD1_6696, 0x8C14, 0x4F5D, 0x877E_FE3F_C1D3_2738);
 const IFONT2: [u8; 16] = guid(0x2974_8ED6, 0x8C9C, 0x4A6A, 0xBE0B_D912_E853_8944);
 const IFACE: [u8; 16] = guid(0x5F49_804D, 0x7024, 0x4D43, 0xBFA9_D259_84F5_3849);
+const IFACE1: [u8; 16] = guid(0xA71E_FDB4, 0x9FDB, 0x4838, 0xAD90_CFC3_BE8C_3DAF);
+const IFACE2: [u8; 16] = guid(0xD8B7_68FF, 0x64BC, 0x4E66, 0x982B_EC8E_87F6_93F7);
+const IFACE3: [u8; 16] = guid(0xD37D_7598, 0x09BE, 0x4222, 0xA236_2081_341C_C1F2);
+const IREFERENCE: [u8; 16] = guid(0x5E7F_A7CA, 0xDDE3, 0x424C, 0x89F0_9FCD_6FED_58CD);
 const ISTRINGS: [u8; 16] = guid(0x0825_6209, 0x099A, 0x4B34, 0xB86D_C22B_110E_7771);
 const IFILE: [u8; 16] = guid(0x739D_886A, 0xCEF5, 0x47DC, 0x8769_1A8B_41BE_BBB0);
 const ILOADER: [u8; 16] = guid(0x727C_AD4E, 0xD6AF, 0x4C9E, 0x8A08_D695_B11C_AA49);
@@ -497,6 +569,7 @@ impl Data {
             Data::Font(..) => (&FONT.0, Args::Words(&FONT_ARGC)),
             Data::Strings(_) => (&STRINGS.0, Args::Words(&STRINGS_ARGC)),
             Data::Face { .. } => (&FACE.0, Args::Kinds(&FACE_KINDS)),
+            Data::Reference { .. } => (&REFERENCE.0, Args::Kinds(&REFERENCE_KINDS)),
             Data::File { .. } | Data::Custom(_) => (&FILE.0, Args::Words(&FILE_ARGC)),
             Data::Loader => (&LOADER.0, Args::Words(&LOADER_ARGC)),
             Data::Stream(_) if wow::active() => (&STREAM32.0, Args::Words(&STREAM32_ARGC)),
@@ -516,7 +589,8 @@ impl Data {
             Data::List(..) => &[ILIST],
             Data::Font(..) => &[IFONT, IFONT1, IFONT2],
             Data::Strings(_) => &[ISTRINGS],
-            Data::Face { .. } => &[IFACE],
+            Data::Face { .. } => &[IFACE, IFACE1, IFACE2, IFACE3],
+            Data::Reference { .. } => &[IREFERENCE],
             Data::File { .. } | Data::Custom(_) => &[IFILE],
             Data::Loader => &[ILOADER, ILOCAL],
             Data::Stream(_) => &[ISTREAM],
@@ -566,6 +640,7 @@ unsafe fn ours<'a>(p: usize) -> Option<&'a Data> {
     let vt = wow::get_ptr(p as *const u8);
     let c = catalog();
     let face = Data::Face { source: Source::Local(PathBuf::new()), index: 0, simulations: 0 };
+    let reference = Data::Reference { source: Source::Local(PathBuf::new()), index: 0, simulations: 0 };
     let kinds = [
         Data::Collection(c.clone()),
         Data::Family(c.clone(), 0),
@@ -574,6 +649,7 @@ unsafe fn ours<'a>(p: usize) -> Option<&'a Data> {
         Data::File { key: Box::new([]) },
         Data::Params(draw::Params::default()),
         face,
+        reference,
     ];
     let known = kinds.iter().any(|k| vt == table(k));
     known.then(|| data(p))
@@ -710,6 +786,47 @@ fn stand_in(c: &Catalog, name: &str) -> Option<usize> {
     })
 }
 
+/// Windows-Schriften, die eine Familie hier vertritt. Chromium verwirft eine gefundene Schrift, wenn
+/// der gesuchte Name nicht unter ihren eigenen Namen ist; deshalb stehen die vertretenen Namen hinter
+/// den echten, jeder unter einer privaten Sprachkennung (BCP 47, „x-…“).
+fn roles(names: &Names) -> Names {
+    let c = catalog();
+    let Some(own) = names.first().and_then(|(_, n)| c.find(n)) else { return Names::new() };
+    let mine = STANDARD.iter().filter(|s| c.find(s.0).is_none() && stand_in(c, s.0) == Some(own));
+    mine.enumerate().map(|(i, s)| (format!("x-alias{i}"), s.0.to_string())).collect()
+}
+fn names_with_roles(names: &Names) -> Names {
+    names.iter().cloned().chain(roles(names)).collect()
+}
+/// Tabelle „name“ mit den Namen aus `roles` als weiteren Familiennamen (Nummer 1). Ihre Sprachen
+/// stehen als Kennung in der Tabelle (Fassung 1, Nummern ab 0x8000). `None`, wenn die Tabelle nicht
+/// lesbar ist oder schon eigene Sprachkennungen hat.
+fn name_table(old: &[u8], roles: &Names) -> Option<Vec<u8>> {
+    let be = |at: usize| old.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize);
+    let (0, count, strings) = (be(0)?, be(2)?, old.get(be(4)?..)?) else { return None };
+    let mut records: Vec<[u16; 6]> = Vec::new();
+    for r in old.get(6..6 + 12 * count)?.chunks_exact(12) {
+        records.push(std::array::from_fn(|i| u16::from_be_bytes([r[2 * i], r[2 * i + 1]])));
+    }
+    let mut strings = strings.to_vec();
+    let mut add = |s: &str| {
+        let at = strings.len();
+        strings.extend(s.encode_utf16().flat_map(u16::to_be_bytes));
+        Some([u16::try_from(strings.len() - at).ok()?, u16::try_from(at).ok()?])
+    };
+    let mut languages = Vec::new();
+    for (i, (tag, name)) in roles.iter().enumerate() {
+        languages.push(add(tag)?);
+        let [len, at] = add(name)?;
+        records.push([3, 1, 0x8000 + i as u16, name_id::FAMILY, len, at]);
+    }
+    records.sort_by_key(|r| [r[0], r[1], r[2], r[3]]);
+    let start = 6 + 12 * records.len() + 2 + 4 * languages.len();
+    let head = [1, records.len() as u16, u16::try_from(start).ok()?];
+    let words = head.into_iter().chain(records.concat()).chain([languages.len() as u16]).chain(languages.concat());
+    Some(words.flat_map(u16::to_be_bytes).chain(strings).collect())
+}
+
 /// Schriften hinter einer Sammlung, Familie oder Liste
 unsafe fn list<'a>(this: usize) -> &'a Arc<Catalog> {
     match data(this) {
@@ -771,7 +888,7 @@ unsafe fn family_of<'a>(this: usize) -> Option<&'a Family> {
 }
 unsafe extern "win64" fn family_names(this: usize, out: *mut u8) -> HResult {
     match family_of(this) {
-        Some(f) => give(out, Data::Strings(f.names.clone())),
+        Some(f) => give(out, Data::Strings(names_with_roles(&f.names))),
         None => fail(out, E_NOTIMPL),
     }
 }
@@ -793,6 +910,13 @@ unsafe extern "win64" fn all_matching(this: usize, weight: u32, stretch: u32, st
 unsafe fn rec<'a>(this: usize) -> &'a FontRec {
     let Data::Font(c, i) = data(this) else { unreachable!("Methodentabelle gehört zu Data::Font") };
     &c.fonts[*i]
+}
+/// Inhalt hinter einem Schnitt (IDWriteFont) oder einer Schriftseite (IDWriteFontFace)
+unsafe fn face_of(this: usize) -> Option<Face<'static>> {
+    match data(this) {
+        Data::Font(..) => rec(this).face(),
+        _ => parsed(this),
+    }
 }
 unsafe extern "win64" fn font_family(this: usize, out: *mut u8) -> HResult {
     give(out, Data::Family(list(this).clone(), rec(this).family))
@@ -826,7 +950,7 @@ unsafe extern "win64" fn font_info_strings(this: usize, id: u32, out: *mut u8, e
     if exists.is_null() || out.is_null() {
         return E_POINTER;
     }
-    let n = INFO.get((id as usize).wrapping_sub(1)).zip(rec(this).face()).map(|(id, f)| names(&f, *id)).unwrap_or_default();
+    let n = INFO.get((id as usize).wrapping_sub(1)).zip(face_of(this)).map(|(id, f)| names(&f, *id)).unwrap_or_default();
     exists.write_unaligned(!n.is_empty() as i32);
     if n.is_empty() {
         return fail(out, S_OK);
@@ -855,13 +979,13 @@ unsafe fn put_metrics(f: &Face, out: *mut u8) {
     (out as *mut [i16; 10]).write_unaligned(v);
 }
 unsafe extern "win64" fn font_metrics(this: usize, out: *mut u8) {
-    if let Some(f) = rec(this).face() {
+    if let Some(f) = face_of(this) {
         put_metrics(&f, out);
     }
 }
 /// DWRITE_FONT_METRICS1: dazu Umriss aller Zeichen, Tief- und Hochstellung, feste Breite
 unsafe extern "win64" fn font_metrics1(this: usize, out: *mut u8) {
-    let Some(f) = rec(this).face() else { return };
+    let Some(f) = face_of(this) else { return };
     put_metrics(&f, out);
     let b = f.global_bounding_box();
     let sub = f.subscript_metrics().map_or([0; 4], |m| [m.x_offset, -m.y_offset, m.x_size, m.y_size]);
@@ -871,7 +995,7 @@ unsafe extern "win64" fn font_metrics1(this: usize, out: *mut u8) {
     (out.add(44) as *mut i32).write_unaligned(f.tables().os2.is_some() as i32); // hasTypographicMetrics
 }
 unsafe extern "win64" fn font_panose(this: usize, out: *mut u8) {
-    let os2 = rec(this).face().and_then(|f| f.raw_face().table(Tag::from_bytes(b"OS/2")));
+    let os2 = face_of(this).and_then(|f| f.raw_face().table(Tag::from_bytes(b"OS/2")));
     let mut p = [0u8; 10];
     if let Some(b) = os2.and_then(|t| t.get(32..42)) {
         p.copy_from_slice(b);
@@ -895,7 +1019,7 @@ fn ranges(f: &Face) -> Vec<[u32; 2]> {
     v
 }
 unsafe extern "win64" fn font_ranges(this: usize, max: u32, out: *mut [u32; 2], count: *mut u32) -> HResult {
-    let v = rec(this).face().map(|f| ranges(&f)).unwrap_or_default();
+    let v = face_of(this).map(|f| ranges(&f)).unwrap_or_default();
     if count.is_null() {
         return E_POINTER;
     }
@@ -910,11 +1034,11 @@ unsafe extern "win64" fn font_ranges(this: usize, max: u32, out: *mut [u32; 2], 
     }
 }
 unsafe extern "win64" fn font_mono(this: usize) -> i32 {
-    rec(this).face().is_some_and(|f| f.is_monospaced()) as i32
+    face_of(this).is_some_and(|f| f.is_monospaced()) as i32
 }
 unsafe extern "win64" fn font_color(this: usize) -> i32 {
     let has = |f: Face| [b"COLR", b"CBDT", b"sbix", b"SVG "].iter().any(|t| f.raw_face().table(Tag::from_bytes(t)).is_some());
-    rec(this).face().is_some_and(has) as i32
+    face_of(this).is_some_and(has) as i32
 }
 unsafe extern "win64" fn font_has_character(this: usize, c: u32, exists: *mut i32) -> HResult {
     if exists.is_null() {
@@ -984,7 +1108,7 @@ unsafe extern "win64" fn strings_get(this: usize, i: u32, buf: *mut u16, size: u
 // ---- Schriftseite (IDWriteFontFace) -----------------------------------------------------------------------------
 
 unsafe fn parsed(this: usize) -> Option<Face<'static>> {
-    let Data::Face { source, index, .. } = data(this) else { return None };
+    let (Data::Face { source, index, .. } | Data::Reference { source, index, .. }) = data(this) else { return None };
     Face::parse(source.data()?, *index).ok()
 }
 /// DWRITE_FONT_FACE_TYPE: CFF 0, TRUETYPE 1, OPENTYPE_COLLECTION 2
@@ -1012,11 +1136,11 @@ unsafe extern "win64" fn face_files(this: usize, n: *mut u32, out: *mut u8) -> H
     give(out, file_for(source))
 }
 unsafe extern "win64" fn face_index(this: usize) -> u32 {
-    let Data::Face { index, .. } = data(this) else { return 0 };
+    let (Data::Face { index, .. } | Data::Reference { index, .. }) = data(this) else { return 0 };
     *index
 }
 unsafe extern "win64" fn face_simulations(this: usize) -> u32 {
-    let Data::Face { simulations, .. } = data(this) else { return 0 };
+    let (Data::Face { simulations, .. } | Data::Reference { simulations, .. }) = data(this) else { return 0 };
     *simulations
 }
 unsafe extern "win64" fn face_symbol(this: usize) -> i32 {
@@ -1066,9 +1190,14 @@ unsafe fn expose(d: &'static [u8]) -> (usize, usize) {
     if !wow::active() {
         return (d.as_ptr() as usize, 0);
     }
+    let p = copy_out(d);
+    (p, p)
+}
+/// Kopie, die `face_release_table` freigibt
+unsafe fn copy_out(d: &[u8]) -> usize {
     let p = heap::malloc(d.len().max(1));
     std::ptr::copy_nonoverlapping(d.as_ptr(), p, d.len());
-    (p as usize, p as usize)
+    p as usize
 }
 unsafe extern "win64" fn face_table(this: usize, tag: u32, out: *mut u8, size: *mut u32, ctx: *mut u8, exists: *mut i32) -> HResult {
     if out.is_null() || size.is_null() || ctx.is_null() || exists.is_null() {
@@ -1076,6 +1205,17 @@ unsafe extern "win64" fn face_table(this: usize, tag: u32, out: *mut u8, size: *
     }
     // DWRITE_MAKE_OPENTYPE_TAG: erstes Zeichen im niedrigsten Byte
     let t = parsed(this).and_then(|f| f.raw_face().table(Tag::from_bytes(&tag.to_le_bytes())));
+    if let Some(d) = t.filter(|_| &tag.to_le_bytes() == b"name").and_then(|t| {
+        let roles = parsed(this).map(|f| roles(&family_names_of(&f))).filter(|r| !r.is_empty())?;
+        name_table(t, &roles)
+    }) {
+        let p = copy_out(&d);
+        wow::put_ptr(out, p);
+        wow::put_ptr(ctx, p);
+        size.write_unaligned(d.len() as u32);
+        exists.write_unaligned(1);
+        return S_OK;
+    }
     let (p, c) = t.map_or((0, 0), |d| expose(d));
     wow::put_ptr(out, p);
     wow::put_ptr(ctx, c);
@@ -1351,6 +1491,30 @@ mod tests {
         // {B859EE5A-D838-4B5B-A2E8-1ADC7D93DB48}
         assert_eq!(IFACTORY[..8], [0x5A, 0xEE, 0x59, 0xB8, 0x38, 0xD8, 0x5B, 0x4B]);
         assert_eq!(IFACTORY[8..], [0xA2, 0xE8, 0x1A, 0xDC, 0x7D, 0x93, 0xDB, 0x48]);
+    }
+
+    #[test]
+    fn vertretene_namen_stehen_in_der_tabelle() {
+        let Ok(d) = std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf") else { return };
+        let raw = Face::parse(&d, 0).unwrap().raw_face().table(Tag::from_bytes(b"name")).unwrap();
+        let new = name_table(raw, &vec![("x-alias0".into(), "Verdana".into())]).unwrap();
+        // Von Hand gelesen: ttf-parser sucht die Sprachkennungen der Fassung 1 vor den Einträgen
+        let be = |t: &[u8], at: usize| u16::from_be_bytes([t[at], t[at + 1]]) as usize;
+        let n = be(&new, 2);
+        assert_eq!((be(&new, 0), n), (1, be(raw, 2) + 1));
+        let text = |len: usize, at: usize| {
+            let at = be(&new, 4) + at;
+            let units: Vec<u16> = new[at..at + len].chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            String::from_utf16(&units).unwrap()
+        };
+        let families: Vec<String> = (0..n)
+            .map(|i| 6 + 12 * i)
+            .filter(|&r| (be(&new, r), be(&new, r + 6)) == (3, 1))
+            .map(|r| text(be(&new, r + 8), be(&new, r + 10)))
+            .collect();
+        assert_eq!(families, ["DejaVu Sans", "Verdana"]);
+        let tags = 6 + 12 * n;
+        assert_eq!((be(&new, tags), text(be(&new, tags + 2), be(&new, tags + 4))), (1, "x-alias0".to_string()));
     }
 
     #[test]

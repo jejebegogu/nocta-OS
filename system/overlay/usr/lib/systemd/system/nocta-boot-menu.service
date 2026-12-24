@@ -1,0 +1,13 @@
+[Unit]
+Description=Nocta: grafisches Startmenü auf der EFI-Partition aktuell halten
+ConditionPathExists=/sys/firmware/efi/efivars
+ConditionPathExists=/usr/lib/nocta/nocta-boot.efi
+ConditionPathExists=!/run/nocta-live
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nocta/boot-menu
+
+[Install]
+WantedBy=multi-user.target

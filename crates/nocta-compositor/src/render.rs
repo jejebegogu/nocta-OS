@@ -835,6 +835,7 @@ where
     identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
+    identify.splice(0..0, crate::projection::elements(renderer, state, output));
     identify.splice(0..0, crate::osk::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
     let wp_guard = wp_all.iter().find(|(w, _)| (w.width, w.height) == (phys.w, phys.h));

@@ -35,6 +35,7 @@ Window {
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
+        { name: "Boot-Manager", glyph: "power" },
         { name: "Leiste", glyph: "panel" },
         { name: "Dock", glyph: "dock" },
         { name: "Widgets", glyph: "widgets" },
@@ -48,7 +49,7 @@ Window {
     // Gruppen, die keiner Seite zugeordnet sind, landen unter „Leistung“ (nichts geht verloren,
     // wenn nocta-sysconf neue Gruppen bekommt).
     readonly property var extraGroups: {
-        const known = [].concat(...pages.map(p => p.groups || []));
+        const known = ["Boot-Manager"].concat(...pages.map(p => p.groups || []));
         const out = [];
         for (const s of sysconf.settings) if (known.indexOf(s.group) < 0 && out.indexOf(s.group) < 0) out.push(s.group);
         return out;
@@ -83,7 +84,7 @@ Window {
         const out = pages.map(p => ({ page: p.name, title: p.name, sub: "", words: "", isPage: true }))
         for (let i = 0; i < content.children.length; i++) { const c = content.children[i]; if (c.objectName) collect(c, c.objectName, out) }
         for (const s of sysconf.settings) {
-            const p = pages.find(p => (p.groups || []).indexOf(s.group) >= 0)
+            const p = pages.find(p => p.name === s.group || (p.groups || []).indexOf(s.group) >= 0)
             out.push({ page: p ? p.name : "Leistung", title: s.label, sub: s.group, words: s.key || "" })
         }
         // Doppelte (gleiche Seite und Titel) zusammenfassen
@@ -724,6 +725,12 @@ Window {
                     }
                 }
 
+                // Boot-Manager (D-110): Standard-System, Countdown, einmaliger Start (Boot.qml)
+                Boot {
+                    objectName: "Boot-Manager" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Boot-Manager"
+                    Layout.fillWidth: true
+                }
                 Restore {
                     objectName: "Wiederherstellung" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Wiederherstellung"

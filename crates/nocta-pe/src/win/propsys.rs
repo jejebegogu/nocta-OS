@@ -420,6 +420,43 @@ unsafe extern "win64" fn InitPropVariantFromBuffer(buf: *const u8, cb: u32, var:
     S_OK
 }
 
+/// VT_CLSID mit einer Kopie der Kennung
+unsafe extern "win64" fn InitPropVariantFromCLSID(id: *const u8, var: *mut u8) -> HResult {
+    if id.is_null() || var.is_null() {
+        return E_INVALIDARG;
+    }
+    let p = heap::malloc(16);
+    if p.is_null() {
+        return E_OUTOFMEMORY;
+    }
+    std::ptr::copy_nonoverlapping(id, p, 16);
+    std::ptr::write_bytes(var, 0, 8 + 2 * wow::ptr_size());
+    (var as *mut u16).write_unaligned(72); // VT_CLSID
+    wow::put_ptr(var.add(8), p as usize);
+    S_OK
+}
+
+/// VT_VECTOR | VT_LPWSTR mit Kopien der Texte (CALPWSTR { cElems; pElems })
+unsafe extern "win64" fn InitPropVariantFromStringVector(list: *const u8, n: u32, var: *mut u8) -> HResult {
+    if var.is_null() || (list.is_null() && n > 0) {
+        return E_INVALIDARG;
+    }
+    let ps = wow::ptr_size();
+    let arr = heap::calloc(n.max(1) as usize, ps);
+    if arr.is_null() {
+        return E_OUTOFMEMORY;
+    }
+    for i in 0..n as usize {
+        let s = super::fs::str_w(wow::get_ptr(list.add(i * ps)) as *const u16).unwrap_or_default();
+        wow::put_ptr(arr.add(i * ps), task_str(&s));
+    }
+    std::ptr::write_bytes(var, 0, 8 + 2 * ps);
+    (var as *mut u16).write_unaligned(VT_VECTOR | 31);
+    (var.add(8) as *mut u32).write_unaligned(n);
+    wow::put_ptr(var.add(8 + ps), arr as usize);
+    S_OK
+}
+
 // ---- IPropertyDescription / IPropertyDescriptionList ----------------------------------------
 
 #[repr(C)]
@@ -697,6 +734,8 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        InitPropVariantFromCLSID,
+        InitPropVariantFromStringVector,
         PSGetPropertyKeyFromName,
         PSGetNameFromPropertyKey,
         PSGetPropertyDescription,

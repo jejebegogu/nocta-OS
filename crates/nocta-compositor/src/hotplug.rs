@@ -9,31 +9,38 @@
 use crate::decorations;
 use crate::state::Nocta;
 use smithay::output::Output;
+use smithay::reexports::wayland_server::{backend::GlobalId, DisplayHandle};
 use smithay::utils::{Logical, Point, Rectangle};
+use std::time::{Duration, Instant};
 
-/// So lange bleibt ein abgemeldeter Bildschirm für Programme noch gültig
-const GLOBAL_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+/// So lange behalten Apps einen Ausgang mindestens, siehe `retire_global`
+const SETTLE: Duration = Duration::from_secs(1);
+/// Abstand zwischen Abkündigen und Löschen
+const GONE: Duration = Duration::from_secs(5);
+
+/// Seit wann die Apps einen Ausgang kennen (am Output hinterlegt)
+struct Shown(Instant);
+
+/// Ausgang den Apps zeigen
+pub fn show_global(dh: &DisplayHandle, output: &Output) -> GlobalId {
+    output.user_data().insert_if_missing_threadsafe(|| Shown(Instant::now()));
+    output.create_global::<Nocta>(dh)
+}
 
 impl Nocta {
-    /// `wl_output` eines Bildschirms zurückziehen. Sofort löschen darf man ihn nicht: Hat ein Programm
-    /// die Ankündigung schon gelesen und bindet ihn gerade, beendet libwayland die ganze Verbindung
-    /// („Invalid binding“). Beim Aufwachen melden sich DisplayPort-Monitore in Sekundenbruchteilen
-    /// ab und wieder an; daran starben Dock und Leiste.
-    pub fn retire_output_global(&mut self, global: smithay::reexports::wayland_server::backend::GlobalId) {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-        self.display_handle.disable_global::<Nocta>(global.clone());
-        let later = self.loop_handle.insert_source(Timer::from_duration(GLOBAL_GRACE), move |_, _, state: &mut Nocta| {
-            state.display_handle.remove_global::<Nocta>(global.clone());
-            TimeoutAction::Drop
-        });
-        if let Err(e) = later {
-            tracing::warn!("Bildschirm-Global bleibt stehen: {e}");
-        }
-    }
-
     /// x-Position rechts neben allen Bildschirmen
     pub fn right_edge(&self) -> i32 {
         self.space.outputs().filter_map(|o| self.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0)
+    }
+
+    /// Aus einem duplizierten wieder einen eigenen Bildschirm machen: rechts anlegen und den Apps
+    /// zeigen. Danach `output_added` aufrufen.
+    pub fn unmirror_output(&mut self, output: &Output) -> GlobalId {
+        let x = self.right_edge();
+        let scale = crate::display::to_scale(crate::display::current(self));
+        output.change_current_state(None, None, Some(scale), Some((x, 0).into()));
+        self.space.map_output(output, (x, 0));
+        show_global(&self.display_handle, output)
     }
 
     /// Ein Bildschirm ist dazugekommen (schon im Space). Gespeicherte Anordnung anwenden.
@@ -41,6 +48,33 @@ impl Nocta {
         tracing::info!(output = %output.name(), "Bildschirm angeschlossen");
         crate::outputs::apply_saved(self);
         self.needs_redraw = true;
+    }
+
+    /// wl_output eines verschwundenen Bildschirms zurückziehen. Erst nur abkündigen und später
+    /// löschen: Eine App, die sich gerade noch daran bindet, bekäme sonst einen Protokollfehler.
+    /// Einen eben erst gezeigten Ausgang frühestens nach `SETTLE` abkündigen: Kommt das Ende an,
+    /// bevor die App seine Werte hat, stürzt Qt 6.4 ab (schnelles Hin und Her mit Super+P).
+    pub fn retire_global(&mut self, output: &Output, id: GlobalId) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let age = output.user_data().get::<Shown>().map_or(SETTLE, |s| s.0.elapsed());
+        let mut wait = SETTLE.saturating_sub(age);
+        if wait.is_zero() {
+            self.display_handle.disable_global::<Nocta>(id.clone());
+            wait = GONE;
+        }
+        let mut disabled = age >= SETTLE;
+        let r = self.loop_handle.insert_source(Timer::from_duration(wait), move |_, _, state: &mut Nocta| {
+            if !disabled {
+                state.display_handle.disable_global::<Nocta>(id.clone());
+                disabled = true;
+                return TimeoutAction::ToDuration(GONE);
+            }
+            state.display_handle.remove_global::<Nocta>(id.clone());
+            TimeoutAction::Drop
+        });
+        if let Err(e) = r {
+            tracing::warn!("wl_output bleibt stehen: {e}");
+        }
     }
 
     /// Ein Bildschirm verschwindet. Vor dem Entfernen aus dem Space aufrufen; nimmt ihn heraus.
@@ -63,6 +97,15 @@ impl Nocta {
                 self.set_maximized(w, false);
             }
             states.push((w.clone(), full, max));
+        }
+        // Leiste, Dock und Widgets dieses Bildschirms schließen: Derselbe Ausgang kann später
+        // wiederkommen (projection.rs), dann ohne alte Flächen
+        {
+            let mut map = smithay::desktop::layer_map_for_output(output);
+            for l in map.layers().cloned().collect::<Vec<_>>() {
+                l.layer_surface().send_close();
+                map.unmap_layer(&l);
+            }
         }
         self.space.unmap_output(output);
         let Some(to) = self.primary_output().and_then(|o| self.space.output_geometry(&o)) else { return };
@@ -88,8 +131,26 @@ impl Nocta {
         if from.to_f64().contains(self.pointer_location) || self.output_at(self.pointer_location).is_none() {
             self.pointer_location = (to.loc + Point::from((to.size.w / 2, to.size.h / 2))).to_f64();
         }
+        // wl_surface.leave jetzt schicken, solange die Apps den Ausgang noch kennen: Kommt es erst
+        // nach dem Zurückziehen des Globals, stürzt Qt 6.4 ab
+        self.space.refresh();
         self.needs_redraw = true;
     }
+}
+
+/// Neuer Ausgang für einen Bildschirm, der ab jetzt dupliziert: gleiche Eigenschaften, aber keine
+/// App ist daran gebunden, und er rechnet in Gerätepixeln. Der alte darf nach dem Zurückziehen
+/// nichts mehr melden: Qt stürzt ab, wenn an einem entfernten wl_output noch Werte ankommen.
+pub fn unbound_copy(old: &Output) -> Output {
+    let new = Output::new(old.name(), old.physical_properties());
+    for m in old.modes() {
+        new.add_mode(m);
+    }
+    if let Some(m) = old.preferred_mode() {
+        new.set_preferred(m);
+    }
+    new.change_current_state(old.current_mode(), Some(old.current_transform()), Some(smithay::output::Scale::Integer(1)), None);
+    new
 }
 
 /// Lage von einem Bildschirm auf einen anderen übertragen (anteilig, ganz sichtbar, Titelleiste

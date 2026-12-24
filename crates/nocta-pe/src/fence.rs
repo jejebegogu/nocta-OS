@@ -3,21 +3,24 @@
 //! Chromiums Windows-Sandbox beruht auf eingeschränkten Token, Desktops und Eingriffen in ntdll, die
 //! der Windows-Kern durchsetzt. Das kann nocta-pe nicht, und so zu tun, als gäbe es sie, wäre
 //! gelogen. Electron darf deshalb ohne sie starten (ELECTRON_DISABLE_SANDBOX, von Electron so
-//! vorgesehen), Programme mit CEF (Steam) bekommen --no-sandbox, und Prozesse, die fremde Seiten anzeigen, sperrt Nocta selbst ein, bevor sie die erste
-//! Zeile Programmcode ausführen: Landlock erlaubt nur Lesen von System und Programmordner, seccomp
+//! vorgesehen), Programme mit CEF (Steam) oder einem ganzen Chrome (ChatGPT) bekommen --no-sandbox,
+//! und Prozesse, die fremde Seiten anzeigen, sperrt Nocta selbst ein, bevor sie die erste Zeile
+//! Programmcode ausführen: Landlock erlaubt nur Lesen von System und Programmordner, seccomp
 //! verbietet Netzwerk, neue Programme und Eingriffe in andere Prozesse. Was eine Seite braucht,
-//! bekommt sie wie unter Windows als Handle vom Hauptprozess.
+//! bekommt sie wie unter Windows als Handle vom Hauptprozess; eigene Pipes legt sie in einem
+//! getrennten Ordner an, in dem die Pipes anderer Programme nicht zu sehen sind.
 //!
 //! Quellen: Linux-Dokumentation zu Landlock (userspace-api/landlock) und seccomp(2), Electron-
 //! Dokumentation zu Umgebungsvariablen und zur Sandbox.
 
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Browser {
     Electron,
-    /// Chromium Embedded Framework, z. B. in Steam
+    /// Chromium Embedded Framework (Steam) oder ein ganzer Chrome (ChatGPT)
     Cef,
 }
 
@@ -27,11 +30,12 @@ fn browser(exe: &Path) -> Option<Browser> {
     if !dir.join("icudtl.dat").exists() {
         return None;
     }
-    let r = dir.join("resources");
-    if ["app.asar", "app", "default_app.asar"].iter().any(|n| r.join(n).exists()) {
-        return Some(Browser::Electron);
+    // ChatGPT bringt app.asar wie bei Electron mit, darunter liegt aber ein ganzer Chrome
+    if ["libcef.dll", "chrome.dll"].iter().any(|n| dir.join(n).exists()) {
+        return Some(Browser::Cef);
     }
-    dir.join("libcef.dll").exists().then_some(Browser::Cef)
+    let r = dir.join("resources");
+    ["app.asar", "app", "default_app.asar"].iter().any(|n| r.join(n).exists()).then_some(Browser::Electron)
 }
 
 /// Verlangt dieser Prozess einen Zaun? Electron gibt nur Seiten ohne eigenen Dateizugriff
@@ -51,7 +55,7 @@ pub fn prepare(args: &mut Vec<String>) {
         Browser::Electron if std::env::var_os("ELECTRON_DISABLE_SANDBOX").is_none() => {
             std::env::set_var("ELECTRON_DISABLE_SANDBOX", "1");
         }
-        // CEF kennt dafür nur den Schalter; Kindprozesse bekommen ihn vom Hauptprozess
+        // CEF und Chrome kennen dafür nur den Schalter; Kindprozesse bekommen ihn vom Hauptprozess
         Browser::Cef if !args.iter().any(|a| a.starts_with("--type=") || a == "--no-sandbox") => {
             args.push("--no-sandbox".into());
             // Startet ein Windows-Programm den Prozess, zählt die unveränderte Befehlszeile
@@ -62,6 +66,7 @@ pub fn prepare(args: &mut Vec<String>) {
         _ => {}
     }
     if needs_fence(kind, args) {
+        ACTIVE.store(true, Ordering::SeqCst);
         if let Err(e) = enclose(&exe) {
             eprintln!("nocta-pe: Seitenprozess läuft ohne Schutzzaun: {e}");
         }
@@ -86,6 +91,15 @@ const EXECUTE: u64 = 1;
 const READ_FILE: u64 = 1 << 2;
 const READ_DIR: u64 = 1 << 3;
 const READ: u64 = EXECUTE | READ_FILE | READ_DIR;
+
+/// Datei anlegen, beschreiben, kürzen und entfernen, Socket anlegen: nur für eigene Pipes
+const PIPES: u64 = READ_FILE | READ_DIR | 1 << 1 | 1 << 5 | 1 << 8 | 1 << 9 | 1 << 14;
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Läuft dieser Prozess hinter dem Zaun?
+pub fn active() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
+}
 
 fn last(what: &str) -> String {
     format!("{what}: {}", std::io::Error::last_os_error())
@@ -123,12 +137,18 @@ fn enclose(exe: &Path) -> Result<(), String> {
     read.extend(exe.parent().map(Path::to_path_buf));
     read.extend(windows);
     read.push(crate::win::advapi32::dir());
+    let pipes = crate::win::aio::fenced_pipe_dir();
     let mut result = Ok(());
-    for p in read {
+    for (p, pipe) in read.into_iter().map(|p| (p, false)).chain(pipes.map(|p| (p, true))) {
         // Was es nicht gibt, braucht keine Erlaubnis
         let Ok(f) = std::fs::File::open(&p) else { continue };
         let dir = f.metadata().is_ok_and(|m| m.is_dir());
-        let rule = PathBeneath { allowed: if dir { READ } else { READ & !READ_DIR }, parent: f.as_raw_fd() };
+        let allowed = match (pipe, dir) {
+            (true, _) => PIPES & attr.fs,
+            (_, true) => READ,
+            _ => READ & !READ_DIR,
+        };
+        let rule = PathBeneath { allowed, parent: f.as_raw_fd() };
         // SAFETY: Regel vom Typ LANDLOCK_RULE_PATH_BENEATH mit offenem Deskriptor
         if unsafe { libc::syscall(libc::SYS_landlock_add_rule, set, 1u32, &rule, 0u32) } != 0 {
             result = Err(last(&p.to_string_lossy()));
@@ -225,7 +245,10 @@ mod tests {
         std::fs::write(dir.join("icudtl.dat"), "").unwrap();
         assert_eq!(browser(&exe), Some(Browser::Cef));
         std::fs::write(dir.join("resources/app.asar"), "").unwrap();
+        std::fs::remove_file(dir.join("libcef.dll")).unwrap();
         assert_eq!(browser(&exe), Some(Browser::Electron));
+        std::fs::write(dir.join("chrome.dll"), "").unwrap();
+        assert_eq!(browser(&exe), Some(Browser::Cef), "ChatGPT: app.asar über einem ganzen Chrome");
         std::fs::remove_dir_all(dir).unwrap();
 
         let args = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();

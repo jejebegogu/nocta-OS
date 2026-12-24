@@ -593,11 +593,11 @@ pub(super) unsafe extern "win64" fn recommended_mode(
 }
 
 /// Entwurfsmaß so ändern, dass es in dieser Größe ganze Pixel ergibt
-fn to_grid(v: i32, upem: f32, pixels: f32) -> i32 {
+pub(super) fn to_grid(v: i32, upem: f32, pixels: f32) -> i32 {
     ((v as f32 * pixels / upem).round() * upem / pixels).round() as i32
 }
 /// Schriftgröße in Pixeln; `matrix` streckt senkrecht mit m22
-unsafe fn pixel_size(em: f32, pixels_per_dip: f32, matrix: *const [f32; 6]) -> Option<f32> {
+pub(super) unsafe fn pixel_size(em: f32, pixels_per_dip: f32, matrix: *const [f32; 6]) -> Option<f32> {
     let y = if matrix.is_null() { 1.0 } else { matrix.read_unaligned()[3].abs() };
     Some(em * pixels_per_dip * y).filter(|s| s.is_finite() && *s > 0.0)
 }

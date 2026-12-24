@@ -32,8 +32,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-046** · Ordner- und Geräteüberwachung (seit 2026-12-19): FindFirstChangeNotification nutzt
   inotify (Unterordner bis 4096); FILE_NOTIFY_CHANGE_SECURITY wird auf Attributänderungen
   abgebildet. ReadDirectoryChangesW gibt es seit 2026-12-24. RegisterDeviceNotification nimmt Anmeldungen an,
-  es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden). SuspendThread
-  bleibt unmöglich (KI-PE-015); die Meldung erscheint jetzt nur einmal je Prozess.
+  es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden).
 - **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
   angemeldete Ordner mit inotify (rekursiv bis 4096 Unterordner) und meldet CREATE/DELETE/MKDIR/
   RMDIR/RENAMEITEM/RENAMEFOLDER/UPDATEITEM. Meldungen anderer Quellen (Laufwerke, Netzwerk,
@@ -202,8 +201,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).
-- **KI-PE-006** · Threads, Grenzen: `SuspendThread`, `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
-  ab); TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
+- **KI-PE-006** · Threads, Grenzen: `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
+  ab); `SuspendThread` geht seit 2026-12-24 (D-121) nur bei Threads des eigenen Prozesses. Rechnet ein Thread
+  länger als etwa 80 ms in einer eingebauten Funktion, scheitert der Aufruf. Seine Register lassen sich dort lesen,
+  aber nicht setzen; TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
@@ -211,6 +212,16 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
+  startet bis zur Anmeldung; alles danach ist ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
+  Programme aus MSIX-Paketen laufen ohne Paketidentität; Dienste, Dateizuordnungen, Befehlsnamen und Autostart aus dem
+  Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
+  UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.
+- **KI-PE-073** · Nur dem Namen nach vorhanden (seit 2026-12-24): Rund 220 Funktionen melden „nicht unterstützt“, damit
+  Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, WinHTTP, ESE-Datenbank,
+  Windows-Firewall, HID- und USB-Geräte, TPM, eingeschränkte Token. Eigene COM-Klassen gelten nur im selben Prozess,
+  Ziehen und Ablegen bricht sofort ab, FoldStringW wandelt nur Ziffern, WSASendMsg ignoriert ECN und Absenderadresse,
+  SetMenuInfo ändert die Darstellung nicht.
 - **KI-PE-072** · Craft-Apps (seit 2026-12-24): Die Farbauswahl von Windows (ChooseColor) fehlt und meldet
   CDERR_DIALOGFAILURE. Der ArtCraft Launcher zeigt kein Tray-Symbol (KI-PE-047); ob er sich selbst aktualisieren kann,
   ist ungeprüft. Auf Rechnern ohne Vulkan-Treiber starten er und seine Apps nicht.
@@ -266,7 +277,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   funktionieren (D-071).
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
   auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
-  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL.
+  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL. Senkrechte Ersatzzeichen (GSUB „vert“) kennt es nicht.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Direct3D/DXGI, WinRT-Klassen und
   UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie
@@ -289,7 +300,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
-  SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
+  Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
   Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
   Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
   GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
@@ -332,8 +343,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   en-US-Sprachdatei der neuesten Version, sonst irgendeiner), nicht über Stichwörter oder
   Beschreibungen; keine Updates. Entfernen lassen sich nur Pakete, die nocta-winget seit dem
   2026-12-24 selbst installiert hat, und nur, wenn ihr Installer einen Eintrag unter „Programme
-  und Features“ anlegt. Installer-Arten msi, wix, inno, nullsoft und exe mit Silent-Schalter (MSIX,
-  ZIP, Portable, Burn werden mit Meldung abgelehnt);
+  und Features“ anlegt. Installer-Arten msi, wix, msix, appx, inno, nullsoft und exe mit Silent-Schalter (ZIP,
+  Portable, Burn werden mit Meldung abgelehnt);
   Abhängigkeiten aus Manifesten werden nicht aufgelöst; der Fortschritt der Installation selbst
   ist nicht messbar (nur Beginn und Ende). `--json` liefert das mit der Seite „Windows-Apps“
   vereinbarte Format (apps/store/tests/fake-nocta-winget); gegen das echte Backend geprüft
@@ -435,6 +446,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   der VM-Boot-Test prüft das (`polkitagent=ok`, Image-Lauf zu ff47760). Noch nicht automatisch
   durchgespielt: die Passwortabfrage für Nicht-Administratoren in der VM (bisher nur lokal).
 
+- **KI-IMG-006** · Boot-Manager (seit 2026-12-24, D-110): nur per Tastatur bedienbar, keine Maus. Auf echter
+  Hardware noch nicht geprüft; Notausgang ist das Menü von systemd-boot. Mit eingeschaltetem Secure Boot startet
+  er nicht (nichts von Nocta ist signiert). Andere Systeme erkennt er nur auf EFI-Partitionen, nicht reine BIOS-Installationen. ISO und Live-Stick zeigen weiter das Textmenü.
+
 - **KI-IMG-005** · Snapshots und Kernel (D-024): `/usr/lib/nocta/esp-sync` kopiert den neuesten
   Kernel aus /boot samt initrd auf die ESP (Hooks `/etc/kernel/postinst.d` und
   `/etc/initramfs/post-update.d`), behält den bisherigen als Eintrag „Nocta (vorheriger Kernel)“
@@ -457,7 +472,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-DRM-001** · Nur eine GPU; Bildschirme werden beim Start erkannt, Anstecken/Abziehen zur Laufzeit (Hotplug) wird noch nicht verarbeitet.
 - **KI-COMP-011** · Mehrere Bildschirme: liegen nebeneinander (links → rechts, oben bündig), neue Fenster sowie Starter, Kontrollzentrum und Mitteilungen öffnen auf dem Bildschirm mit dem Mauszeiger, Maximieren gilt für den eigenen Bildschirm, Super+Umschalt+←/→ schiebt ein Fenster hinüber, jede Leiste hat eine eigene Systemleiste. Headless mit `--size 1280x800,1024x768` geprüft (Test `two_outputs_window_opens_under_pointer_and_moves_over`, Bildschirmfoto). Anordnung, Auflösung, Bildwiederholrate, Drehung und Hauptbildschirm sind seit 2026-12-23 einstellbar (KI-COMP-014). Offen: eine Skalierung für alle, Dock nur auf dem ersten Bildschirm, die Leiste zeigt überall den Titel des fokussierten Fensters, Hotplug (KI-DRM-001), unter DRM mit zwei echten Bildschirmen noch nicht getestet.
 - **KI-COMP-012** · Zeiger finden: Schütteln vergrößert den Zeiger (bis `pointer.shake-scale`), kurzes Tippen auf Strg lässt an der Zeigerstelle einen Tropfen fallen (Linse mit echter Brechung des Bildschirms), dessen Wellen den Hintergrund verzerren (solange ein Tropfen läuft, wird die Szene je Bild einmal offscreen gelesen); beides abschaltbar (Einstellungen → Eingabe & Geräte → Mauszeiger, `~/.config/nocta/pointer`, IPC `pointer_fx`, `nocta-ctl set shake_to_find|ctrl_ripple on|off`). Nachgewiesen headless: Unit-Tests (Schüttel-Erkennung, Strg-Tippen vs. Kombination, Wellenbild), Ende-zu-Ende-Test `pointer_fx_ctrl_tap_drops_ripple_and_settings_persist`, Schalter per Klick in den Einstellungen geprüft, GIF-Aufnahme. Offen: unter DRM/auf Hardware noch nicht gesehen; Schwellen für Schütteln (4 Richtungswechsel, 700 px in 0,7 s) nicht an echten Mäusen abgestimmt; der Pfeil ist noch der alte, unsymmetrische (eigener symmetrischer Zeiger, austauschbare Zeiger-Themes und Hand für Links folgen, KI-DRM-003). Headless zeichnet den Zeiger nur mit `NOCTA_HEADLESS_CURSOR=1`.
-- **KI-COMP-014** · Bildschirmeinstellungen (D-035, outputs.rs, Einstellungen → Anzeige): Anordnung per Ziehen (rastet an Kanten ein, keine Überlappung oder Lücke), Auflösung und Bildwiederholrate aus der Modusliste des Anschlusses, Drehung 0/90/180/270°, Hauptbildschirm; Änderungen laufen als Probe und gehen nach 15 s ohne „Beibehalten“ vom Compositor aus zurück; „Bildschirme identifizieren“ zeigt die Nummer auf jedem Bildschirm, bis man es ausschaltet, die Seite wechselt oder die Einstellungen schließt. Nachgewiesen headless mit zwei Bildschirmen: Test `outputs_arrange_rotate_change_mode_and_revert_unconfirmed`, Klickdurchlauf in den Einstellungen (Ziehen, Hochformat, Übernehmen, Countdown, Beibehalten speichert, Identifizieren endet beim Seitenwechsel). Offen: Moduswechsel unter DRM (`DrmCompositor::use_mode`) und Drehung auf echter Hardware noch nicht gesehen; kein Spiegeln und kein Abschalten einzelner Bildschirme; Bildschirme werden nach Anschlussname (z. B. HDMI-A-1) wiedererkannt, nicht nach EDID-Seriennummer; Dock nur auf dem ersten angelegten Bildschirm (nicht dem Hauptbildschirm); headless bietet zum Testen feste Modi (Startgröße bei 60/120 Hz und kleinere Standardgrößen).
+- **KI-COMP-014** · Bildschirmeinstellungen (D-035, outputs.rs, Einstellungen → Anzeige): Anordnung per Ziehen (rastet an Kanten ein, keine Überlappung oder Lücke), Auflösung und Bildwiederholrate aus der Modusliste des Anschlusses, Drehung 0/90/180/270°, Hauptbildschirm; Änderungen laufen als Probe und gehen nach 15 s ohne „Beibehalten“ vom Compositor aus zurück; „Bildschirme identifizieren“ zeigt die Nummer auf jedem Bildschirm, bis man es ausschaltet, die Seite wechselt oder die Einstellungen schließt. Nachgewiesen headless mit zwei Bildschirmen: Test `outputs_arrange_rotate_change_mode_and_revert_unconfirmed`, Klickdurchlauf in den Einstellungen (Ziehen, Hochformat, Übernehmen, Countdown, Beibehalten speichert, Identifizieren endet beim Seitenwechsel). Offen: Moduswechsel unter DRM (`DrmCompositor::use_mode`) und Drehung auf echter Hardware noch nicht gesehen; Duplizieren und Abschalten nur über Super+P (KI-COMP-023), nicht für einzelne Bildschirme frei wählbar; Bildschirme werden nach Anschlussname (z. B. HDMI-A-1) wiedererkannt, nicht nach EDID-Seriennummer; Dock nur auf dem ersten angelegten Bildschirm (nicht dem Hauptbildschirm); headless bietet zum Testen feste Modi (Startgröße bei 60/120 Hz und kleinere Standardgrößen).
 - **KI-COMP-015** · Nachtlicht und VRR (night.rs, Einstellungen → Anzeige): Nachtlicht setzt die Gamma-Rampe der Grafikkarte (1900–6500 K, weiche Überblendung, Zeitplan von–bis auch über Mitternacht, gespeichert in `~/.config/nocta/display`), VRR je Bildschirm über `DrmCompositor::use_vrr` als Teil der Bildschirm-Probe. Nachgewiesen: Unit-Tests (Farbtemperatur, Rampe, Zeitplan), Test `night_light_settings_persist_and_report_support`, Oberfläche headless. Offen: Gamma und VRR auf echter Hardware noch nicht gesehen; ohne Gamma-Tabelle (headless, manche VMs) ist der Schalter gesperrt und erklärt warum; kein automatischer Zeitplan nach Sonnenuntergang (bräuchte den Standort); VRR wird nicht nur für Vollbild-Spiele, sondern dauerhaft eingeschaltet.
 - **KI-COMP-016** · Fenster einrasten (snap.rs): Ziehen an den linken/rechten Rand → Hälfte, oberes/unteres Viertel der Kante → Viertel, ganz nach oben → maximieren; nahe am oberen Rand schwebt eine Layout-Auswahl herein (Hälften, 2/3+1/3, Drittel, Viertel, Hälfte+Viertel, Vollbild), das Feld unter dem Zeiger bestimmt die Fläche; Vorschau gleitet federnd hinter dem Fenster; Herausziehen gibt die alte Größe zurück; Super+←/→/↑/↓. Abstand `spacing.sm` zu Rand und Nachbarn. Nachgewiesen headless: Unit-Tests (Zonen, Treffer in der Auswahl), Test `window_snaps_to_edges_layout_chooser_and_super_arrows`, Bildschirmfotos. Offen: kein gemeinsames Verkleinern benachbarter eingerasteter Fenster, kein Vorschlag „anderes Fenster für die freie Hälfte wählen“, Ränder zwischen zwei Bildschirmen rasten bewusst nicht ein, das Dock überdeckt den unteren Rand wie beim Maximieren.
 - **KI-COMP-017** · Fenster anheften (Pin, erster Knopf der Titelleiste): angeheftete Fenster bleiben über allen anderen, auch wenn ein anderes den Fokus hat; das Symbol steht dann aufrecht in Akzentfarbe. IPC `windows` meldet `pinned`. Nachgewiesen headless per Klick (Einstellungen angeheftet bleiben über dem fokussierten Dateimanager). Offen: kein Tastenkürzel, Zustand wird nicht über einen Neustart der App gespeichert, Popups fremder Fenster können ein angeheftetes Fenster verdecken.
@@ -860,3 +875,11 @@ geprüft, nicht mit einer echten App in der angemeldeten Sitzung.
 Zwei Abbild-Läufe, die innerhalb weniger Sekunden veröffentlichen, können sich noch überholen:
 die Prüfung auf einen neueren Stand (`source-commit`, publish-apt.sh) läuft vor dem Hochladen.
 Der nächste Lauf auf main stellt den richtigen Stand wieder her.
+
+## KI-COMP-023 · Super+P: nur headless nachgewiesen (2026-12-24)
+Alle vier Modi, der automatische Rückweg und das Kürzel sind headless getestet (acht Tests in
+`tests/headless.rs`, Dauertest mit offenen Einstellungen). Unter DRM mit echten Monitoren und auf der
+NVIDIA-Karte noch nicht gesehen. Grenzen: „Nur zweiter Bildschirm“ gilt bis zum Abmelden oder
+Abziehen. Bei drei und mehr Bildschirmen heißt es „ohne Hauptbildschirm“, einzelne lassen sich nicht
+auswählen. Duplizieren rechnet das Bild für den zweiten Bildschirm auf dessen Größe um, bei
+verschiedenen Seitenverhältnissen mit schwarzen Balken.

@@ -432,6 +432,7 @@ unsafe fn init_main(img: &LoadedImage, args: Vec<String>) -> Result<(), LoadErro
         tls_callbacks: img.tls_callbacks.clone(),
     });
     teb::init_peb(img.base);
+    crate::win::userdata::reserve();
     teb::init_thread(img.tls_array)?;
     if img.is32 {
         // 32 Bit: TEB32/Stapel anlegen (vor der Initialisierung der DLLs)
