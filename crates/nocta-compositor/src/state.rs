@@ -63,6 +63,8 @@ pub struct Nocta {
     pub switch_swallow_release: Option<u32>,
     /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
     pub switch_release: bool,
+    /// Letzter Klick auf eine Titelleiste (Doppelklick = maximieren)
+    pub last_title_click: Option<(smithay::desktop::Window, std::time::Instant, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
     /// Von Super+D versteckte Fenster (unten zuerst)
@@ -215,6 +217,7 @@ impl Nocta {
             switch_swallow_release: None,
             pip: None,
             switch_release: false,
+            last_title_click: None,
             osd: None,
             desktop_shown: Vec::new(),
             pointer_over_client: false,
@@ -481,6 +484,7 @@ impl Nocta {
         self.pip_prune();
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
+        crate::snap::tick(self);
         if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {
             self.needs_redraw = true;
         }

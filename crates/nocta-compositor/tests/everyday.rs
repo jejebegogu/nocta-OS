@@ -534,7 +534,7 @@ fn repaint(c: &Compositor, a: &mut App, value: u8) {
     a.sync();
 }
 
-/// Bildschirmfoto (D-097): Ab dem Tastendruck steht das Bild, auch wenn die App weitermalt, und
+/// Bildschirmfoto (D-103): Ab dem Tastendruck steht das Bild, auch wenn die App weitermalt, und
 /// die Aufnahme liefert genau diese Pixel. Danach läuft alles weiter.
 #[test]
 fn screenshot_shortcut_freezes_the_screen_at_the_key_press() {

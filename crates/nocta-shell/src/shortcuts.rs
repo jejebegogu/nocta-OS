@@ -19,6 +19,7 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     ("calculator", "super+c", "Taschenrechner in der Insel"),
     ("screenshot-area", "super+shift+s", "Bildschirmfoto eines Bereichs"),
     ("lock", "super+l", "Sperren"),
+    ("tasks", "ctrl+shift+escape", "Aufgabenverwaltung öffnen"),
 ];
 
 /// Kürzel, die viele Programme selbst nutzen: Belegen geht, aber mit Hinweis

@@ -1,4 +1,4 @@
-//! Standbild fürs Bildschirmfoto (D-097).
+//! Standbild fürs Bildschirmfoto (D-103).
 //!
 //! Beim Drücken des Kürzels nimmt der Compositor sofort alle Bildschirme auf, noch bevor
 //! `nocta-screenshot` startet. Bis die Auswahl vorbei ist, zeigen die Bildschirme genau diese

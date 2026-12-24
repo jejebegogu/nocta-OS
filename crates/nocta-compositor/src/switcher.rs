@@ -2,10 +2,10 @@
 //!
 //! Alt halten und Tab drücken öffnet ein Raster aller Fenster mit Live-Miniaturen (die Inhalte
 //! laufen weiter, auch Videos; minimierte zeigen ihr letztes Bild), zuletzt benutzte zuerst, dann
-//! die minimierten. Jedes weitere Tab (Umschalt+Tab rückwärts) wählt das nächste und holt es zur
-//! Vorschau nach vorn; mit der Maus wählt Zeigen, ein Klick übernimmt sofort. Alt loslassen
-//! fokussiert die Auswahl (minimierte kommen zurück), Escape bricht ab und lässt das
-//! ursprüngliche Fenster vorn.
+//! die minimierten. Jedes weitere Tab (Umschalt+Tab rückwärts) wählt das nächste; die Stapel-
+//! reihenfolge der Fenster bleibt dabei unverändert (Vorschau nur im Raster). Mit der Maus wählt
+//! Zeigen, ein Klick übernimmt sofort. Alt loslassen holt nur die Auswahl nach vorn und
+//! fokussiert sie (minimierte kommen zurück), Escape bricht ab und lässt alles, wie es war.
 
 use crate::outputs::empty_buffer;
 use crate::render::{NoctaElement, WinElement};
@@ -88,19 +88,14 @@ impl Nocta {
         self.switch_select(next);
     }
 
-    /// Eintrag `i` wählen und (wenn sichtbar) zur Vorschau nach vorn holen.
+    /// Eintrag `i` wählen.
     fn switch_select(&mut self, i: usize) {
         let Some(sw) = self.switcher.as_mut() else { return };
         if i >= sw.list.len() {
             return;
         }
+        // Nur die Auswahl wechselt; durchblätterte Fenster bleiben, wo sie sind
         sw.sel = i;
-        let (w, minimized) = sw.list[sw.sel].clone();
-        // Vorschau: sichtbares Fenster nach vorn holen, ohne den Tastaturfokus zu wechseln
-        if !minimized && self.space.elements().any(|e| e == &w) {
-            self.space.raise_element(&w, false);
-            self.restack_pinned();
-        }
         self.needs_redraw = true;
     }
 

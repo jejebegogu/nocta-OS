@@ -4,7 +4,7 @@
 # mit der Maus wählen. Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
 # Bild in die Zwischenablage. Nutzt grim/slurp über wlr-screencopy.
 # Der Compositor hält alle Bildschirme beim Tastendruck an und liefert grim genau diese Pixel
-# (D-097); ohne Kürzel gestartet, bittet das Skript selbst darum.
+# (D-103); ohne Kürzel gestartet, bittet das Skript selbst darum.
 set -u
 dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Bilder")/Bildschirmfotos"
 mkdir -p "$dir" || exit 1
