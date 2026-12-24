@@ -43,7 +43,7 @@ Sperrbildschirm, Anmeldeoberfläche (greetd-Backend).
 - [~] fish als Standard-Shell mit Nocta-Farbschema und Prompt (D-013): fish ist Login-Shell im Image (QEMU-Boot-Test prüft es), Terminal-Farbschema (foot) sowie fish-Syntaxfarben und Prompt im Nocta-Schema liegen bei (`/etc/fish/conf.d/nocta.fish`, im QEMU-Boot-Test geprüft)
 - [~] Nocta-Terminal mit Token-Farbschema (`nocta-terminal`, Tabs, Auswahl, Maus; im Dock erst nach `terminal=ok` im Boot-Test, KI-TERM-001)
 - [~] Update-Manager: Store-Seite „Updates“ + Hintergrundsuche `nocta-update-check` (KI-UPD-001); Btrfs-Snapshot vor Updates offen
-Einstellungen → Terminal → Dateimanager → Software-Center (PackageKit/APT) →
+Einstellungen → Terminal → Dateimanager → App-Center (PackageKit/APT) →
 Update-Manager (+ Btrfs-Snapshot) → Task-Manager → Systemwiederherstellung.
 - [~] Systemwiederherstellung: Einstellungsseite + Punkt vor Updates (KI-REC-001), Zurücksetzen in der VM nachgewiesen
 
@@ -59,6 +59,6 @@ mmdebstrap-Image, QEMU-Tests in CI, Live-ISO, Installationsassistent, erste Alph
 - [x] W5: SEH/Unwinding (`.pdata`), mingw-g++- und MSVC-C++-Exceptions (FH3, FH4) (offen: longjmp-Unwind, siehe KI-PE-001)
 - [x] W6: `user32`/`gdi32` → Wayland-Fenster, Nachrichtenschleife (2026-12-17, `tests/pe/gui.c`; W6b Steuerelemente + MessageBox: `tests/pe/controls.c`; W6c Ressourcen + Dialogvorlagen: `tests/pe/dialog.c`; W6d Menüs + Tastenkürzel: `tests/pe/menu.c`; W6e Listen- und Kombinationsfelder: `tests/pe/lists.c`; W6f Bildlaufleisten: `tests/pe/scroll.c`; comctl32 offen → KI-PE-009)
 - [x] W7: Registry ✓ (D-028, `tests/pe/registry.c`), NSIS still ✓ (Installation + Deinstallation), NSIS-Oberfläche klassisch ✓ (Fortschrittsbalken, ListView, Klick-Test), Verknüpfungen ✓ (IShellLink → Einträge im Nocta-Starter), EXE-Symbole im Starter ✓, Komponentenseite ✓ (TreeView + Bildlisten, Klick-/Tastatur-Test), Inno Setup ✓ 2026-12-19 (Installation, ISCC-Kompilieren, gebautes Setup, Deinstallation – in der Wegwerf-Umgebung), Desktop-Integration ✓ (binfmt_misc in der VM nachgewiesen, .desktop)
-- [~] W8: WinGet-Manifeste im Software-Center – Backend `nocta-winget` ✓ 2026-12-19 (Suche, Installation, Inno Setup 6.7.3 echt installiert); MSI-Pakete und Deinstallation ✓ 2026-12-24; offen: Updates (KI-WG-001)
+- [~] W8: WinGet-Manifeste im App-Center – Backend `nocta-winget` ✓ 2026-12-19 (Suche, Installation, Inno Setup 6.7.3 echt installiert); MSI-Pakete und Deinstallation ✓ 2026-12-24; offen: Updates (KI-WG-001)
 - [x] W9: 32-Bit-Programme (D-030): ~~Stufe 1 Konsole (Loader, Übergänge, Verteiler, C-Laufzeit)~~ ✅ 2026-12-18, ~~Stufe 2 Fenster/Dialoge (32-Bit-Strukturen)~~ ✅ 2026-12-18 (comctl32-Nachrichten mit Strukturen → Stufe 4), ~~Stufe 3 SEH/Threads~~ ✅ 2026-12-18, ~~Stufe 4 echte 32-Bit-Installer (NSIS x86, Inno Setup)~~ ✅ 2026-12-19 (beide 32 Bit; seitdem läuft jede neue Testdatei auf 64 und 32 Bit)
 **Erfolgsmessung:** nur über real getestete EXEs in COMPATIBILITY.md.

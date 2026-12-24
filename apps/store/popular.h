@@ -1,9 +1,10 @@
 // Beliebte Apps mit eigener Installation (D-054): Steam (Debian contrib), Claude, ChatGPT,
 // ArtCraft Launcher (Herstellerquellen), Discord, Spotify, Obsidian (Flathub, D-044) und
-// WhatsApp als Web-App (D-057, keine offizielle Linux-App). Die Installation läuft in einem
-// Terminalfenster (nocta-steam-install bzw. nocta-app-install): sudo braucht das Passwort,
-// flatpak zeigt die Berechtigungen.
+// WhatsApp als Web-App (D-057, keine offizielle Linux-App). Installiert und entfernt wird im
+// App-Center selbst über `nocta-app-install --json` (Fortschritt als JSON-Zeilen, Passwort
+// über pkexec); nur Steam läuft im Terminal (nocta-steam-install fragt Lizenz und Passwort).
 #pragma once
+#include "appactions.h"
 #include <QFile>
 #include <QObject>
 #include <QProcess>
@@ -24,28 +25,34 @@ public:
             m["id"] = e.id;
             m["name"] = e.name;
             m["summary"] = e.summary;
-            m["installed"] = installed(e);
+            const bool inst = installed(e);
+            m["installed"] = inst;
+            m["desktop"] = inst ? desktopOf(e) : QString();
+            m["icon"] = e.icon;
+            // Steam braucht Terminal (Lizenz, Passwort), WhatsApp ist Teil von Nocta
+            m["terminal"] = e.id == "steam";
+            m["removable"] = e.id != "steam" && e.id != "whatsapp";
             out << m;
         }
         return out;
     }
 
-    // Installiert oder (wenn schon da) startet die App.
+    // Startet eine installierte App; Steam ohne Installation: Installation im Terminal.
     Q_INVOKABLE bool open(const QString &id) {
         for (const auto &e : entries()) {
             if (e.id != id) continue;
             bool ok;
-            if (e.id == "whatsapp") {
-                ok = QProcess::startDetached("nocta-webapp", {"whatsapp"});
+            const QString desk = desktopOf(e);
+            if (installed(e) && !desk.isEmpty()) {
+                ok = AppActions().launch(desk);
             } else if (installed(e) && !e.flatpak.isEmpty()) {
                 ok = QProcess::startDetached("flatpak", {"run", e.flatpak});
             } else if (installed(e)) {
                 ok = QProcess::startDetached(QStandardPaths::findExecutable(e.cmd, path()), {});
+            } else if (e.id == "steam") {
+                ok = QProcess::startDetached("foot", {"--title", e.name + " installieren", "/usr/bin/nocta-steam-install"});
             } else {
-                const QString script = e.id == "steam" ? "/usr/bin/nocta-steam-install" : "/usr/bin/nocta-app-install";
-                QStringList args{"--title", e.name + " installieren", script};
-                if (e.id != "steam") args << e.id;
-                ok = QProcess::startDetached("foot", args);
+                ok = false;
             }
             emit changed();
             return ok;
@@ -58,17 +65,17 @@ signals:
     void changed();
 
 private:
-    struct Entry { QString id, name, summary, cmd, flatpak; };
+    struct Entry { QString id, name, summary, cmd, flatpak, icon; };
     static QList<Entry> entries() {
         return {
-            {"steam", "Steam", "Spiele von Valve, mit Proton für Windows-Spiele", "steam", {}},
-            {"discord", "Discord", "Chat und Sprachkanäle · von Flathub", {}, "com.discordapp.Discord"},
-            {"spotify", "Spotify", "Musik und Podcasts · von Flathub", {}, "com.spotify.Client"},
-            {"whatsapp", "WhatsApp", "WhatsApp Web als eigenes Fenster (keine offizielle Linux-App)", "nocta-webapp", {}},
-            {"obsidian", "Obsidian", "Notizen in Markdown · von Flathub", {}, "md.obsidian.Obsidian"},
-            {"claude", "Claude", "KI von Anthropic · offizielle Linux-App (Beta)", "claude-desktop", {}},
-            {"chatgpt", "ChatGPT", "KI von OpenAI · offizielle Linux-App (Vorschau)", "chatgpt", {}},
-            {"artcraft", "ArtCraft", "Launcher für PhotoCraft, FilmCraft und die Craft-Apps", "artcraft-launcher", {}},
+            {"steam", "Steam", "Spiele von Valve, mit Proton für Windows-Spiele", "steam", {}, "steam"},
+            {"discord", "Discord", "Chat und Sprachkanäle · von Flathub", {}, "com.discordapp.Discord", "com.discordapp.Discord"},
+            {"spotify", "Spotify", "Musik und Podcasts · von Flathub", {}, "com.spotify.Client", "com.spotify.Client"},
+            {"whatsapp", "WhatsApp", "WhatsApp Web als eigenes Fenster (keine offizielle Linux-App)", "nocta-webapp", {}, "nocta-whatsapp"},
+            {"obsidian", "Obsidian", "Notizen in Markdown · von Flathub", {}, "md.obsidian.Obsidian", "md.obsidian.Obsidian"},
+            {"claude", "Claude", "KI von Anthropic · offizielle Linux-App (Beta)", "claude-desktop", {}, "claude-desktop"},
+            {"chatgpt", "ChatGPT", "KI von OpenAI · offizielle Linux-App (Vorschau)", "chatgpt", {}, "chatgpt"},
+            {"artcraft", "ArtCraft", "Launcher für PhotoCraft, FilmCraft und die Craft-Apps", "artcraft-launcher", {}, "artcraft-launcher"},
         };
     }
     // Flatpak-App installiert? Exportierte Desktop-Einträge (Konto oder System) reichen als Beleg.
@@ -81,6 +88,15 @@ private:
         QStringList p = qEnvironmentVariable("PATH").split(':', Qt::SkipEmptyParts);
         p << "/usr/games";
         return p;
+    }
+    static QString desktopOf(const Entry &e) {
+        AppActions a;
+        if (e.id == "whatsapp") {
+            const QString d = "/usr/share/applications/nocta-whatsapp.desktop";
+            return QFile::exists(d) ? d : QString();
+        }
+        if (!e.flatpak.isEmpty()) return a.desktopForFlatpak(e.flatpak);
+        return a.desktopForCommand(e.cmd);
     }
     static bool installed(const Entry &e) {
         if (!e.flatpak.isEmpty()) return flatpakInstalled(e.flatpak);
