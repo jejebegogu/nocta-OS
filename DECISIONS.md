@@ -1157,6 +1157,10 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+Nachtrag: `gnome-keyring-daemon --unlock` mit leerer Eingabe legt keinen Schlüsselbund an (im
+VM-Lauf fehlte `keyringauto=ok`, lokal nachgestellt). keyring-setup schreibt deshalb selbst einen
+leeren Schlüsselbund im Klartextformat (Rechte 600), wie GNOME es bei leerem Passwort tut; er
+öffnet sich in jeder Sitzung ohne Nachfrage.
 
 ## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
 **Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
