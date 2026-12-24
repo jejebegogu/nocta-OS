@@ -887,6 +887,12 @@ impl Stretch {
     }
 }
 
+/// So weit reicht ein Fensterschatten höchstens über den Rahmen hinaus
+pub fn window_shadow_reach() -> i32 {
+    let r = window_radius(false);
+    shadow_reach(frame_shadows(true), r).max(shadow_reach(frame_shadows(false), r))
+}
+
 /// Wie weit ein Schatten von der Fensterkante nach innen wirkt (logisch): ab da ist er gleichmäßig
 fn shadow_reach(names: &[&str], r: f32) -> i32 {
     let t = tokens();
