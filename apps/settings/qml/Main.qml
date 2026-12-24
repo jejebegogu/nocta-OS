@@ -503,6 +503,12 @@ Window {
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }
+                Diagnose {
+                    objectName: "System" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "System"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
                 Text {
                     visible: !!win.pages[win.page].groups && !sysconf.available
                     Layout.fillWidth: true; wrapMode: Text.Wrap

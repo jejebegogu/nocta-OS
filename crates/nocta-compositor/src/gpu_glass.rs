@@ -239,8 +239,8 @@ pub fn run(
     if c.out.as_ref().is_none_or(|(k, _, _)| *k != (key, *req)) {
         let g = pane(r, &progs, &b, bs, size, &req.pane)?;
         let corners = if req.corner > 0 {
-            let l = corner(r, &progs, &scene, size, &req.pane, req.corner, false)?;
-            let rr = corner(r, &progs, &scene, size, &req.pane, req.corner, true)?;
+            let l = corner(r, &progs, &scene, size, &req.pane, req.corner, false, false)?;
+            let rr = corner(r, &progs, &scene, size, &req.pane, req.corner, true, false)?;
             Some(((l, Id::new()), (rr, Id::new())))
         } else {
             None
@@ -249,6 +249,47 @@ pub fn run(
     }
     let (_, pane, corners) = c.out.clone()?;
     Some(Output { pane, corners })
+}
+
+/// Vier Ecken-Flicken: oben links, oben rechts, unten links, unten rechts
+pub type Corners<T> = [(T, smithay::backend::renderer::element::Id); 4];
+
+/// Zwischenspeicher der Ecken je Fenster ohne Nocta-Rahmen
+pub struct CornerCache<T> {
+    scene: Option<(u64, T)>,
+    out: Option<((u64, Pane, i32), Corners<T>)>,
+}
+
+impl<T> Default for CornerCache<T> {
+    fn default() -> Self {
+        Self { scene: None, out: None }
+    }
+}
+
+/// Runde Ecken für Fenster ohne Nocta-Rahmen: Flicken aus der scharfen Szene dahinter, ohne Blur
+/// und ohne die Szene auszulesen.
+pub fn run_corners(
+    r: &mut GlesRenderer,
+    cache: &std::cell::RefCell<CornerCache<GlesTexture>>,
+    key: u64,
+    size: (i32, i32),
+    pane: &Pane,
+    rp: i32,
+    draw_scene: impl FnOnce(&mut GlesRenderer) -> Option<GlesTexture>,
+) -> Option<Corners<GlesTexture>> {
+    use smithay::backend::renderer::element::Id;
+    let progs = programs(r)?;
+    let mut c = cache.borrow_mut();
+    if c.scene.as_ref().is_none_or(|(k, _)| *k != key) {
+        c.scene = Some((key, draw_scene(r)?));
+    }
+    let scene = c.scene.as_ref()?.1.clone();
+    if c.out.as_ref().is_none_or(|(k, _)| *k != (key, *pane, rp)) {
+        let mut mk = |right, top| Some((corner(r, &progs, &scene, size, pane, rp, right, top)?, Id::new()));
+        let four = [mk(false, true)?, mk(true, true)?, mk(false, false)?, mk(true, false)?];
+        c.out = Some(((key, *pane, rp), four));
+    }
+    c.out.as_ref().map(|(_, o)| o.clone())
 }
 
 /// Ein Durchgang: `src` (ganz) nach `dst` (ganz), mit Programm und Uniforms.
@@ -309,6 +350,22 @@ pub fn levels_for(radius: f32) -> u32 {
     (radius.max(1.0) / 1.2).log2().round().clamp(1.0, 6.0) as u32
 }
 
+/// Bildschirmausschnitt, den eine Scheibe braucht: sie selbst plus Reichweite von Blur und
+/// Brechung. Auf dem Raster der gröbsten Blur-Stufe, damit das Ergebnis dem ganzen Bildschirm
+/// gleicht; nur am Bildschirmrand krumm.
+pub fn region(pane: &Pane, levels: u32, size: (i32, i32)) -> Rectangle<i32, smithay::utils::Physical> {
+    let grid = 1 << levels;
+    let m = if levels == 0 { 0 } else { 4 * grid + pane.refraction.ceil() as i32 + 1 };
+    let axis = |at: i32, len: i32, full: i32| {
+        let a = ((at - m).max(0) / grid * grid).min(full - 1);
+        let b = ((at + len + m + grid - 1).div_euclid(grid) * grid).clamp(a + 1, full);
+        (a, b - a)
+    };
+    let (x, w) = axis(pane.x, pane.w, size.0);
+    let (y, h) = axis(pane.y, pane.h, size.1);
+    Rectangle::new((x, y).into(), (w, h).into())
+}
+
 /// Parameter einer Scheibe (Szenenpixel)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pane {
@@ -365,7 +422,8 @@ pub fn pane(
 
 /// Ecken-Flicken (rp×rp) aus der scharfen Szene: außerhalb der Rundung deckend, innen
 /// durchsichtig – wie chrome::corner_patch. `pane`: ganze Scheibe (für die Form), `right`: rechte
-/// untere Ecke, sonst linke.
+/// Ecke, sonst linke; `top`: obere statt untere.
+#[allow(clippy::too_many_arguments)]
 pub fn corner(
     r: &mut GlesRenderer,
     p: &Programs,
@@ -374,10 +432,11 @@ pub fn corner(
     pane: &Pane,
     rp: i32,
     right: bool,
+    top: bool,
 ) -> Option<GlesTexture> {
     let rp = rp.max(1);
     let x = if right { pane.x + pane.w - rp } else { pane.x };
-    let y = pane.y + pane.h - rp;
+    let y = if top { pane.y } else { pane.y + pane.h - rp };
     let src = Rectangle::new((x as f64, y as f64).into(), (rp as f64, rp as f64).into());
     // UV so wählen, dass p (in Scheibenpixeln) zur ganzen Scheibe passt
     let (sw, sh) = (scene_size.0 as f32, scene_size.1 as f32);

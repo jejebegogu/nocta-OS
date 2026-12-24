@@ -16,7 +16,7 @@ use smithay::utils::Transform;
 use std::time::Duration;
 
 pub struct HeadlessGlesBackend {
-    renderer: GlesRenderer,
+    pub renderer: GlesRenderer,
     target: GlesTexture,
     damage: OutputDamageTracker,
     output: Output,

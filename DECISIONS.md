@@ -1225,3 +1225,35 @@ Nocta-Titelleiste zusammen gerechnet. Klick, Zeigerfokus, Zeigerform, Greifränd
 Titelleistenknöpfe und Super+Ziehen gehen nur noch über diese Funktion. Lageänderungen bereits
 abgebildeter Fenster laufen über `Nocta::relocate`, das die Stapelreihenfolge erhält; nur Öffnen,
 Wiederherstellen und Fokussieren holen ein Fenster nach vorn.
+
+## D-100 · 2026-12-24 · angenommen · Keine Bildarbeit in Fenstergröße auf dem Prozessor, Glas nur bei Änderung in Reichweite
+**Kontext:** Auf dem echten PC (RTX 5070 Ti, 3440×1440) stand das Bild beim Öffnen jedes Fensters
+und bei Super etwa eine halbe Sekunde; Überfahren der Einstellungen ruckelte. Gemessen: Der
+Fensterschatten wurde bei jeder Größen- und Fokusänderung in voller Größe auf dem Prozessor
+weichgezeichnet (3420×1360: 1047 ms). Jede Zeichnung eines Fensters ließ das Glas von Leiste und
+Dock neu rechnen, und jede Sekunde wurde je Fenster der ganze Bildschirm von der GPU zurückgelesen.
+**Entscheidung:** Schatten werden einmal klein gerechnet und gestreckt (Ecken fest, Kanten und
+Mitte gedehnt; bildgleich bis auf eine Rundungsstufe), der Bauch ist nur noch ein Streifen am
+unteren Rand. Glas nimmt nur die Elemente in Reichweite seines Weichzeichners auf und rechnet nur
+neu, wenn sich dort etwas ändert. Standbilder für selbst schließende Apps bleiben auf der GPU und
+werden erst beim Schließen gelesen. Zeigerbewegung fordert selbst ein Bild an. Angeheftete Fenster
+liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert zu werden.
+**Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
+rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
+`nocta-ctl report` (Einstellungen → System → Diagnose).
+
+## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und
+genau das zeigen, was beim Drücken des Kürzels zu sehen war. Bisher lief alles weiter, und grim nahm
+erst nach der Auswahl auf.
+**Entscheidung:** Der Compositor nimmt beim Tastendruck alle Bildschirme auf, bevor er
+`nocta-screenshot` startet (`freeze.rs`), zeigt diese Aufnahme 1:1 und legt nur die Auswahl von slurp
+und den Zeiger darüber. wlr-screencopy liefert so lange dieselben Pixel. Beim Bereich läuft der
+Bildschirm nach der Auswahl weiter, beim ganzen Bildschirm nach 0,3 s; die Aufnahme bleibt, bis das
+Skript fertig ist. Klicks und Kürzel erreichen in der Zeit nur die Auswahl (außer Medientasten,
+Sperren, VT-Wechsel, Abmelden). Der helle Schleier von slurp entfällt, der Rahmen ist im Akzent.
+**Alternativen:** wayfreeze/hyprpicker als eigenes Programm (verworfen: startet erst nach dem
+Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: Ton, Anrufe und
+Downloads würden stocken).
+**Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
+zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
