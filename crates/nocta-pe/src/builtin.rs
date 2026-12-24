@@ -55,13 +55,13 @@ pub fn name_of(data: &[u8]) -> Option<String> {
     let r = data.get(MARK_AT..)?.strip_prefix(MARK)?;
     let end = r.iter().position(|b| *b == 0)?;
     let n = std::str::from_utf8(&r[..end]).ok()?;
-    (n == "cmd" || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
+    (matches!(n, "cmd" | "msiexec") || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
 }
 
 /// Platzhalter anlegen, soweit sie fehlen
 pub fn install() {
     let Ok(dir) = crate::win::paths::to_unix("C:\\Windows\\System32") else { return };
-    let files = std::iter::once("cmd").chain(cmd::tools::NAMES.iter().copied());
+    let files = ["cmd", "msiexec"].into_iter().chain(cmd::tools::NAMES.iter().copied());
     let missing: Vec<(&str, PathBuf)> =
         files.map(|n| (n, dir.join(format!("{n}.{}", if n == "chcp" { "com" } else { "exe" })))).filter(|(_, p)| !p.exists()).collect();
     if missing.is_empty() || std::fs::create_dir_all(&dir).is_err() {
@@ -83,6 +83,9 @@ pub fn run(name: &str, cmdline: &str) -> i32 {
         return cmd::main(cmdline);
     }
     let args = crate::win::process::split_command_line(cmdline);
+    if name == "msiexec" {
+        return crate::msi::msiexec(args.get(1..).unwrap_or(&[]));
+    }
     cmd::tools::main(name, args.get(1..).unwrap_or(&[]))
 }
 

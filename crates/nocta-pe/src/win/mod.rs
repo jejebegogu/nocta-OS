@@ -48,7 +48,7 @@ mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod memstream;
-mod msi;
+pub(crate) mod msi;
 pub mod msvcrt;
 mod netdb;
 pub mod nls;
@@ -84,7 +84,7 @@ mod trust;
 pub mod ucrt;
 pub mod user32;
 mod vcrt;
-mod version;
+pub(crate) mod version;
 mod vulkan;
 mod winmm;
 pub mod wl;
@@ -98,12 +98,13 @@ pub type ExportTable = Vec<(&'static str, usize)>;
 
 /// PATH des Linux-Systems merken: Windows-Programme setzen PATH auf ihre eigenen Ordner, wir
 /// brauchen aber weiter `xdg-open`, `pw-play` und das Terminal.
-pub fn remember_host_path() {
-    if std::env::var_os("NOCTA_HOST_PATH").is_none() {
-        if let Some(p) = std::env::var_os("PATH") {
-            std::env::set_var("NOCTA_HOST_PATH", p);
-        }
+/// `true` beim ersten Windows-Programm, also wenn der Aufruf aus Linux kommt.
+pub fn remember_host_path() -> bool {
+    let first = std::env::var_os("NOCTA_HOST_PATH").is_none();
+    if first {
+        std::env::set_var("NOCTA_HOST_PATH", std::env::var_os("PATH").unwrap_or_default());
     }
+    first
 }
 /// Linux-Programm starten, unabhängig von dem PATH, den das Windows-Programm gesetzt hat
 pub fn host_command(program: &str) -> std::process::Command {
@@ -141,9 +142,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         return ws2_32::ordinal_name(ordinal);
     }
     match (d.as_str(), ordinal) {
-        // msi.dll: Zuordnung aus dem Aufruf von WinSCP erschlossen (Upgrade-Code, 0, 0, Puffer =
-        // MsiEnumRelatedProductsW); Microsoft veröffentlicht die Ordinalzahlen nicht (KI-PE-039)
-        ("msi", 205) => Some("MsiEnumRelatedProductsW"),
+        ("msi", n) => msi::ordinal_name(n),
         // shell32: Ordinalzahlen laut Microsoft-Dokumentation der jeweiligen Funktion
         ("shell32", 2) => Some("SHChangeNotifyRegister"),
         ("shell32", 4) => Some("SHChangeNotifyDeregister"),

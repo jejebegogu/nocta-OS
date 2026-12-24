@@ -19,6 +19,7 @@ pub mod icon;
 pub mod loader;
 pub mod mem;
 pub mod modules;
+pub mod msi;
 pub mod pe;
 pub mod teb;
 pub mod unwind;

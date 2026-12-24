@@ -368,6 +368,12 @@ unsafe extern "win64" fn EqualSid(a: *const u8, b: *const u8) -> Bool {
     }
 }
 
+/// SID des angemeldeten Benutzers als Text („S-1-5-21-…“)
+pub(super) fn user_sid_text() -> String {
+    // SAFETY: eigene, vollständige SID
+    unsafe { sid_string(user_sid().as_ptr()) }
+}
+
 unsafe fn sid_string(p: *const u8) -> String {
     let n = *p.add(1) as usize;
     let mut auth = [0u8; 8];
@@ -402,6 +408,248 @@ unsafe extern "win64" fn ConvertSidToStringSidA(p: *const u8, out: *mut u8) -> B
     *b.add(s.len()) = 0;
     wow::put_ptr(out, b as usize);
     TRUE
+}
+
+/// „S-1-5-32-544“ oder eine der Kurzformen aus der SDDL-Dokumentation („BA“)
+fn parse_sid(s: &str) -> Option<Vec<u8>> {
+    let short: Option<(u64, &[u32])> = match s.to_ascii_uppercase().as_str() {
+        "WD" => Some((1, &[0])),
+        "CO" => Some((3, &[0])),
+        "AN" => Some((5, &[7])),
+        "IU" => Some((5, &[4])),
+        "AU" => Some((5, &[11])),
+        "SY" => Some((5, &[18])),
+        "LS" => Some((5, &[19])),
+        "NS" => Some((5, &[20])),
+        "BA" => Some((5, &[32, 544])),
+        "BU" => Some((5, &[32, 545])),
+        "BG" => Some((5, &[32, 546])),
+        "PU" => Some((5, &[32, 547])),
+        _ => None,
+    };
+    if let Some((auth, subs)) = short {
+        return Some(sid_bytes(auth, subs));
+    }
+    let mut parts = s.strip_prefix("S-1-").or_else(|| s.strip_prefix("s-1-"))?.split('-');
+    let a = parts.next()?;
+    let auth = match a.strip_prefix("0x") {
+        Some(h) => u64::from_str_radix(h, 16).ok()?,
+        None => a.parse().ok()?,
+    };
+    let subs: Vec<u32> = parts.map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    (auth < 1 << 48 && subs.len() <= 15).then(|| sid_bytes(auth, &subs))
+}
+
+unsafe fn string_to_sid(s: Option<String>, out: *mut u8) -> Bool {
+    let Some(s) = s.filter(|_| !out.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let Some(sid) = parse_sid(&s) else {
+        teb::set_last_error(ERROR_INVALID_SID);
+        return FALSE;
+    };
+    // Der Aufrufer gibt den Speicher mit LocalFree zurück
+    let b = super::heap::malloc(sid.len());
+    std::ptr::copy_nonoverlapping(sid.as_ptr(), b, sid.len());
+    wow::put_ptr(out, b as usize);
+    // Installer prüfen hier nur den letzten Fehler, nicht das Ergebnis (WiX: ExitOnLastError)
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn ConvertStringSidToSidW(s: *const u16, out: *mut u8) -> Bool {
+    string_to_sid(super::fs::str_w(s), out)
+}
+unsafe extern "win64" fn ConvertStringSidToSidA(s: *const u8, out: *mut u8) -> Bool {
+    string_to_sid(super::fs::str_a(s), out)
+}
+
+/// SID zu einer Nummer aus WELL_KNOWN_SID_TYPE. SIDs einer Domäne fehlen, Nocta ist in keiner.
+fn well_known_sid(kind: u32) -> Option<Vec<u8>> {
+    let (auth, subs): (u64, &[u32]) = match kind {
+        0 => (0, &[0]),
+        1 => (1, &[0]),
+        2 => (2, &[0]),
+        3..=6 => (3, &[kind - 3]),
+        7 => (5, &[]),
+        8..=11 => (5, &[kind - 7]),
+        12..=20 => (5, &[kind - 6]),
+        22..=24 => (5, &[kind - 4]),
+        25 => (5, &[32]),
+        26..=34 => (5, &[32, kind + 518]),
+        35..=37 => (5, &[32, kind + 519]),
+        51 => (5, &[64, 10]),
+        52 => (5, &[64, 21]),
+        53 => (5, &[64, 14]),
+        54 => (5, &[15]),
+        55 => (5, &[1000]),
+        56..=61 => (5, &[32, kind + 501]),
+        62 => (5, &[32, 568]),
+        63 => (5, &[17]),
+        64 => (5, &[32, 569]),
+        65..=69 => (16, &[(kind - 65) * 4096]),
+        70 => (5, &[33]),
+        71 => (3, &[4]),
+        76 => (5, &[32, 573]),
+        79 => (16, &[8448]),
+        84 => (15, &[2, 1]),
+        _ => return None,
+    };
+    Some(sid_bytes(auth, subs))
+}
+
+unsafe extern "win64" fn CreateWellKnownSid(kind: u32, _domain: *const u8, sid: *mut u8, cb: *mut u32) -> Bool {
+    let Some(bytes) = well_known_sid(kind).filter(|_| !cb.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let room = std::mem::replace(&mut *cb, bytes.len() as u32) as usize;
+    if sid.is_null() || room < bytes.len() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), sid, bytes.len());
+    TRUE
+}
+unsafe extern "win64" fn IsWellKnownSid(sid: *const u8, kind: u32) -> Bool {
+    let same = valid_sid(sid) && well_known_sid(kind).is_some_and(|w| w == std::slice::from_raw_parts(sid, sid_len(sid)));
+    Bool::from(same)
+}
+
+const ERROR_NONE_MAPPED: u32 = 1332;
+
+/// Bekanntes Konto: SID, Name, Domäne, SID_NAME_USE. Windows liefert die Namen in der Sprache des Systems.
+type Account = (Vec<u8>, String, String, u32);
+fn accounts() -> Vec<Account> {
+    let german = super::sysinfo::lang_id() & 0x3FF == 7;
+    let pick = |de: &str, en: &str| if german { de.to_string() } else { en.to_string() };
+    let (alias, group) = (4, 5); // SidTypeAlias, SidTypeWellKnownGroup
+    let builtin = pick("VORDEFINIERT", "BUILTIN");
+    let nt = pick("NT-AUTORITÄT", "NT AUTHORITY");
+    let host = super::sysinfo::windows_env("COMPUTERNAME").unwrap_or_default();
+    vec![
+        (user_sid(), super::sysinfo::user_name(), host, 1),
+        (sid_bytes(1, &[0]), pick("Jeder", "Everyone"), String::new(), group),
+        (sid_bytes(3, &[0]), pick("ERSTELLER-BESITZER", "CREATOR OWNER"), String::new(), group),
+        (sid_bytes(5, &[4]), pick("INTERAKTIV", "INTERACTIVE"), nt.clone(), group),
+        (sid_bytes(5, &[11]), pick("Authentifizierte Benutzer", "Authenticated Users"), nt.clone(), group),
+        (sid_bytes(5, &[18]), "SYSTEM".into(), nt.clone(), group),
+        (sid_bytes(5, &[19]), pick("LOKALER DIENST", "LOCAL SERVICE"), nt.clone(), group),
+        (sid_bytes(5, &[20]), pick("NETZWERKDIENST", "NETWORK SERVICE"), nt, group),
+        (sid_bytes(5, &[32, 544]), pick("Administratoren", "Administrators"), builtin.clone(), alias),
+        (sid_bytes(5, &[32, 545]), pick("Benutzer", "Users"), builtin.clone(), alias),
+        (sid_bytes(5, &[32, 546]), pick("Gäste", "Guests"), builtin, alias),
+    ]
+}
+
+/// Text samt Nullzeichen in den Puffer; zu klein: benötigte Länge mit Nullzeichen und `false`
+unsafe fn put_text(s: &str, buf: usize, cch: *mut u32, wide: bool) -> bool {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    let n = if wide { w.len() } else { s.len() };
+    if (*cch as usize) < n + 1 || buf == 0 {
+        *cch = n as u32 + 1;
+        return false;
+    }
+    if wide {
+        std::ptr::copy_nonoverlapping(w.as_ptr(), buf as *mut u16, n);
+        *(buf as *mut u16).add(n) = 0;
+    } else {
+        std::ptr::copy_nonoverlapping(s.as_ptr(), buf as *mut u8, n);
+        *(buf as *mut u8).add(n) = 0;
+    }
+    *cch = n as u32;
+    true
+}
+
+unsafe fn lookup_sid(sid: *const u8, name: usize, cn: *mut u32, dom: usize, cd: *mut u32, kind: *mut u32, wide: bool) -> Bool {
+    if !valid_sid(sid) || cn.is_null() || cd.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let want = std::slice::from_raw_parts(sid, sid_len(sid));
+    let Some((_, n, d, k)) = accounts().into_iter().find(|a| a.0 == want) else {
+        teb::set_last_error(ERROR_NONE_MAPPED);
+        return FALSE;
+    };
+    // Beide Längen melden, auch wenn schon der erste Puffer zu klein ist
+    let ok = put_text(&n, name, cn, wide) & put_text(&d, dom, cd, wide);
+    if !ok {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    if !kind.is_null() {
+        *kind = k;
+    }
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn LookupAccountSidW(
+    _system: *const u16,
+    sid: *const u8,
+    name: usize,
+    cn: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_sid(sid, name, cn, dom, cd, kind, true)
+}
+unsafe extern "win64" fn LookupAccountSidA(
+    _system: *const u8,
+    sid: *const u8,
+    name: usize,
+    cn: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_sid(sid, name, cn, dom, cd, kind, false)
+}
+
+unsafe fn lookup_name(account: Option<String>, sid: *mut u8, cs: *mut u32, dom: usize, cd: *mut u32, kind: *mut u32, wide: bool) -> Bool {
+    let Some(account) = account.filter(|_| !cs.is_null() && !cd.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let name = account.rsplit('\\').next().unwrap_or("").to_lowercase();
+    let Some((bytes, _, d, k)) = accounts().into_iter().find(|a| a.1.to_lowercase() == name) else {
+        teb::set_last_error(ERROR_NONE_MAPPED);
+        return FALSE;
+    };
+    let fits = *cs as usize >= bytes.len() && !sid.is_null();
+    *cs = bytes.len() as u32;
+    if !(put_text(&d, dom, cd, wide) & fits) {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), sid, bytes.len());
+    if !kind.is_null() {
+        *kind = k;
+    }
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn LookupAccountNameW(
+    _system: *const u16,
+    account: *const u16,
+    sid: *mut u8,
+    cs: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_name(super::fs::str_w(account), sid, cs, dom, cd, kind, true)
+}
+unsafe extern "win64" fn LookupAccountNameA(
+    _system: *const u8,
+    account: *const u8,
+    sid: *mut u8,
+    cs: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_name(super::fs::str_a(account), sid, cs, dom, cd, kind, false)
 }
 
 /// SDDL wird nur auf Grundform geprüft (O:/G:/D:/S:-Abschnitte) und in eine leere, selbstbezogene
@@ -740,6 +988,14 @@ pub fn exports() -> super::ExportTable {
         GetSidSubAuthority,
         LsaNtStatusToWinError,
         ConvertSidToStringSidW,
+        ConvertStringSidToSidW,
+        CreateWellKnownSid,
+        IsWellKnownSid,
+        ConvertStringSidToSidA,
+        LookupAccountSidW,
+        LookupAccountSidA,
+        LookupAccountNameW,
+        LookupAccountNameA,
         ConvertSidToStringSidA,
         ConvertStringSecurityDescriptorToSecurityDescriptorW,
         InitializeSecurityDescriptor,

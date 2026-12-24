@@ -304,6 +304,7 @@ pub(crate) unsafe fn create_process(
         c.env_remove(RESUME_ENV);
         None
     };
+    let exit = exit_channel(&mut c);
     // Eigene Puffer leeren, sonst erscheinen sie nach der Ausgabe des Kindes
     super::stdio::flush_all();
     let mut child = match c.spawn() {
@@ -324,7 +325,13 @@ pub(crate) unsafe fn create_process(
         use std::os::unix::process::ExitStatusExt;
         let code = match child.wait() {
             Ok(st) => match (st.code(), st.signal()) {
-                (Some(c), _) => c as u32,
+                (Some(c), _) => {
+                    use std::os::unix::fs::FileExt;
+                    let mut b = [0u8; 4];
+                    let full = exit.as_ref().and_then(|f| f.read_exact_at(&mut b, 0).ok()).map(|_| u32::from_le_bytes(b));
+                    // Nur glauben, was zum gemeldeten Rest passt
+                    full.filter(|f| f & 0xFF == c as u32).unwrap_or(c as u32)
+                }
                 (None, Some(libc::SIGSEGV)) => 0xC000_0005, // STATUS_ACCESS_VIOLATION
                 (None, Some(_)) => terminated_code(pid).unwrap_or(1),
                 _ => 1,
@@ -342,6 +349,60 @@ pub(crate) unsafe fn create_process(
     *(pi.add(2) as *mut u32) = pid;
     *(pi.add(2) as *mut u32).add(1) = pid;
     TRUE
+}
+
+/// Umgebungsvariable mit dem Deskriptor, über den ein Kind seinen vollen Exitcode meldet
+const EXIT_ENV: &str = "NOCTA_PE_EXIT_FD";
+/// Deskriptor aus `EXIT_ENV`, sonst -1
+static EXIT_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// Linux gibt vom Exitcode nur die unteren 8 Bit weiter, Windows alle 32 (msiexec meldet z. B.
+/// 1603). Das Kind schreibt den vollen Wert deshalb in eine gemeinsame Speicherdatei.
+fn exit_channel(c: &mut Command) -> Option<std::fs::File> {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: gültiger Name; der neue Deskriptor gehört uns
+    let fd = unsafe { libc::memfd_create(c"nocta-exit".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd < 0 {
+        c.env_remove(EXIT_ENV);
+        return None;
+    }
+    c.env(EXIT_ENV, fd.to_string());
+    // SAFETY: fcntl ist async-signal-sicher; nur dieses Kind erbt den Deskriptor
+    unsafe {
+        c.pre_exec(move || {
+            libc::fcntl(fd, libc::F_SETFD, 0);
+            Ok(())
+        });
+        Some(std::fs::File::from_raw_fd(fd))
+    }
+}
+
+/// Gegenstück im Kind: beim Prozessende den vollen Exitcode ablegen
+pub fn report_exit_code() {
+    extern "C" {
+        fn on_exit(f: extern "C" fn(i32, *mut libc::c_void), arg: *mut libc::c_void) -> i32;
+    }
+    extern "C" fn write(code: i32, _: *mut libc::c_void) {
+        note_exit_code(code);
+    }
+    let Some(fd) = std::env::var(EXIT_ENV).ok().and_then(|v| v.parse::<i32>().ok()) else { return };
+    std::env::remove_var(EXIT_ENV);
+    // SAFETY: geerbter Deskriptor, der an weitere Kinder nicht übergeht; on_exit (glibc) reicht
+    // unserer Funktion den ungekürzten Exitcode
+    unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        EXIT_FD.store(fd, std::sync::atomic::Ordering::Relaxed);
+        on_exit(write, std::ptr::null_mut());
+    }
+}
+
+/// Vor `_exit` von Hand rufen, sonst über `on_exit`
+pub(crate) fn note_exit_code(code: i32) {
+    let fd = EXIT_FD.load(std::sync::atomic::Ordering::Relaxed);
+    if fd >= 0 {
+        // SAFETY: eigener Deskriptor, eigener Puffer
+        unsafe { libc::pwrite(fd, code.to_le_bytes().as_ptr() as *const _, 4, 0) };
+    }
 }
 
 /// Umgebungsvariable mit dem Deskriptor, auf dem ein angehalten gestartetes Kind wartet
@@ -403,6 +464,25 @@ pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
     }
     sync::wait(&[pi[0]], false, u32::MAX);
     let code = sync::process_state(pi[0]).map_or(-1, |s| s.2 as i32);
+    handles::close(pi[0]);
+    handles::close(pi[1]);
+    Some(code)
+}
+
+/// Programm für den eingebauten Installer starten; mit `wait` auf das Ende warten (sonst Rückgabe 0)
+pub(crate) fn run(cmd: &str, cwd: Option<&str>, wait: bool) -> Option<u32> {
+    let mut pi = [0usize; 3];
+    let cwd = cwd.map(String::from);
+    // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), cwd, std::ptr::null(), pi.as_mut_ptr()) };
+    if ok == FALSE {
+        return None;
+    }
+    let mut code = 0;
+    if wait {
+        sync::wait(&[pi[0]], false, u32::MAX);
+        code = sync::process_state(pi[0]).map_or(1, |s| s.2);
+    }
     handles::close(pi[0]);
     handles::close(pi[1]);
     Some(code)

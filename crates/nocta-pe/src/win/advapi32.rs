@@ -508,6 +508,92 @@ fn subkeys_of(hkey: usize) -> Result<Vec<String>, i32> {
     })
 }
 
+// ---- Zugriff aus nocta-pe selbst (eingebauter Installer, Umgebung) ------------------------------
+
+/// Bündelt Änderungen an der Registry: beide Dateien werden höchstens einmal geschrieben
+pub(crate) struct Edit<'a> {
+    reg: &'a mut Reg,
+    dirty: [bool; 2],
+}
+
+fn hive(machine: bool) -> Hive {
+    if machine {
+        Hive::Machine
+    } else {
+        Hive::User
+    }
+}
+
+impl Edit<'_> {
+    fn store(&self, machine: bool) -> &Store {
+        &self.reg.hives[&hive(machine)]
+    }
+    fn change(&mut self, machine: bool) -> &mut Store {
+        self.dirty[machine as usize] = true;
+        self.reg.hives.get_mut(&hive(machine)).unwrap()
+    }
+    pub fn get(&self, machine: bool, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
+        self.store(machine).keys.get(&lower(&norm(key)))?.values.get(&lower(name)).map(|(_, t, d)| (*t, d.clone()))
+    }
+    pub fn get_str(&self, machine: bool, key: &str, name: &str) -> Option<String> {
+        let (t, d) = self.get(machine, key, name)?;
+        is_str(t).then(|| String::from_utf8_lossy(&to_ansi(&d)).trim_end_matches('\0').to_string())
+    }
+    pub fn set(&mut self, machine: bool, key: &str, name: &str, t: u32, d: Vec<u8>) {
+        ensure(self.change(machine), key).values.insert(lower(name), (name.to_string(), t, d));
+    }
+    pub fn has_key(&self, machine: bool, key: &str) -> bool {
+        self.store(machine).keys.contains_key(&lower(&norm(key)))
+    }
+    pub fn create_key(&mut self, machine: bool, key: &str) {
+        ensure(self.change(machine), key);
+    }
+    pub fn remove_value(&mut self, machine: bool, key: &str, name: &str) {
+        if let Some(k) = self.change(machine).keys.get_mut(&lower(&norm(key))) {
+            k.values.remove(&lower(name));
+        }
+    }
+    /// Name und Werte eines Schlüssels
+    pub fn values(&self, machine: bool, key: &str) -> Vec<(String, u32, Vec<u8>)> {
+        self.store(machine).keys.get(&lower(&norm(key))).map(|k| k.values.values().cloned().collect()).unwrap_or_default()
+    }
+    pub fn subkeys(&self, machine: bool, key: &str) -> Vec<String> {
+        children(self.reg, hive(machine), key)
+    }
+    /// Schlüssel ohne Werte und Unterschlüssel entfernen; `true`, wenn er danach weg ist
+    pub fn remove_if_empty(&mut self, machine: bool, key: &str) -> bool {
+        if !self.has_key(machine, key) {
+            return true;
+        }
+        if !self.values(machine, key).is_empty() || !self.subkeys(machine, key).is_empty() {
+            return false;
+        }
+        self.change(machine).keys.remove(&lower(&norm(key)));
+        true
+    }
+}
+
+/// Registry lesen und ändern; gespeichert wird am Ende, wenn sich etwas geändert hat.
+pub(crate) fn edit<R>(f: impl FnOnce(&mut Edit) -> R) -> Result<R, i32> {
+    with(|reg| {
+        let mut e = Edit { reg, dirty: [false; 2] };
+        let out = f(&mut e);
+        let dirty = e.dirty;
+        for machine in [false, true] {
+            if dirty[machine as usize] {
+                let h = hive(machine);
+                save(h, reg.hives.get_mut(&h).unwrap())?;
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Text als REG_SZ-Daten (UTF-16 mit Nullzeichen)
+pub(crate) fn sz(s: &str) -> Vec<u8> {
+    utf16(s)
+}
+
 // ---- API: Schlüssel ----------------------------------------------------------------------------
 
 unsafe fn open_api(hkey: usize, sub: String, out: *mut usize, create: bool, disp: *mut u32) -> i32 {

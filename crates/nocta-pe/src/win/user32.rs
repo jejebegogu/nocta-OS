@@ -2973,6 +2973,11 @@ pub(crate) fn is_window(hwnd: usize) -> bool {
     ui(|u| u.wnds.contains_key(&hwnd)) || ipc::foreign_slot(hwnd).is_some_and(|n| ipc::info(n, hwnd).is_some())
 }
 
+/// Meldungsfenster für nocta-pe selbst (eingebauter Installer); 0, wenn keine Anzeige da ist
+pub(crate) fn message(text: &str, title: &str, typ: u32) -> i32 {
+    controls::message_box(0, text.to_string(), Some(title.to_string()), typ)
+}
+
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };

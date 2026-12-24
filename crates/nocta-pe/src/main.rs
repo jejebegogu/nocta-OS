@@ -20,7 +20,10 @@ fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut policy = MissingPolicy::LazyFail;
     nocta_pe::win::process::wait_for_resume();
-    nocta_pe::win::remember_host_path();
+    nocta_pe::win::process::report_exit_code();
+    if nocta_pe::win::remember_host_path() {
+        nocta_pe::msi::apply_environment();
+    }
     nocta_pe::builtin::install();
     let mut report = false;
     let mut force_relocate = false;
@@ -28,6 +31,10 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("--regsvr32") {
         nocta_pe::win::sysinfo::register_pending_ops_at_exit();
         return regsvr32(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("--msi-aktion") {
+        // DLL-Aktion eines Installationspakets, gestartet vom eingebauten msiexec
+        std::process::exit(nocta_pe::msi::action::child(args.get(1).map_or("", String::as_str)));
     }
     while let Some(a) = args.first() {
         match a.as_str() {
@@ -58,6 +65,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Installationspaket (Doppelklick oder `nocta-run paket.msi /passive`)
+    if data.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) && nocta_pe::msi::db::is_package(std::path::Path::new(&path)) {
+        let line: Vec<String> = std::iter::once("/i".to_string()).chain(args).collect();
+        std::process::exit(nocta_pe::msi::msiexec(&line));
+    }
     // Platzhalter für cmd.exe & Co. und Stapeldateien führt nocta-run selbst aus
     let batch = nocta_pe::win::process::is_batch(std::path::Path::new(&path));
     if let Some(name) = nocta_pe::builtin::name_of(&data).or_else(|| batch.then(|| "cmd".into())) {
@@ -66,7 +78,13 @@ fn main() -> ExitCode {
         }
         let given = std::env::var(nocta_pe::win::process::CMDLINE_ENV).ok();
         std::env::remove_var(nocta_pe::win::process::CMDLINE_ENV);
-        let line = given.unwrap_or_else(|| nocta_pe::win::process::join_command_line(&args));
+        let line = given.unwrap_or_else(|| {
+            // Wie bei echten Programmen steht vorn der Windows-Pfad; cmd sucht darin nach „/c“
+            let mut args = args.clone();
+            let p = std::path::Path::new(&path);
+            args[0] = nocta_pe::win::paths::to_windows(&p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+            nocta_pe::win::process::join_command_line(&args)
+        });
         let line = if batch { nocta_pe::win::process::batch_command_line(&line) } else { line };
         std::process::exit(nocta_pe::builtin::run(&name, &line));
     }
@@ -198,7 +216,7 @@ fn regsvr32(args: &[String]) -> ExitCode {
     };
     let export = if unregister { "DllUnregisterServer" } else { "DllRegisterServer" };
     // SAFETY: frisch geladenes Modul; die Funktionen haben laut Doku keine Parameter
-    match unsafe { loader::run_dll_export(&img, &dll, export) } {
+    match unsafe { loader::run_dll_export(&img, &dll, export, &[]) } {
         Ok(0) => {
             nocta_pe::modules::process_detach();
             std::process::exit(0)

@@ -740,12 +740,14 @@ extern "win64" fn _callnewh(_size: usize) -> i32 {
 unsafe extern "win64" fn _invoke_watson(_expr: usize, _func: usize, _file: usize, _line: u32, _reserved: usize) -> ! {
     super::stdio::flush_all();
     eprintln!("nocta-pe: Programm meldet einen ungültigen Parameter (_invoke_watson) und wird beendet");
+    super::process::note_exit_code(0xC000_0417u32 as i32);
     libc::_exit(0xC000_0417u32 as i32)
 }
 fn assert_failed(expr: &str, file: &str, line: u32) -> ! {
     super::stdio::flush_all();
     eprintln!("Assertion failed: {expr}, file {file}, line {line}");
     // SAFETY: beendet den Prozess wie abort() (Exitcode 3)
+    super::process::note_exit_code(3);
     unsafe { libc::_exit(3) }
 }
 unsafe extern "win64" fn _wassert(expr: *const u16, file: *const u16, line: u32) -> ! {

@@ -21,6 +21,11 @@ sha2 = "0.10"
 sha1 = "0.10"
 md-5 = "0.10"
 
+# Windows-Installer-Pakete (D-063): Tabellenformat, LZX- und MSZIP-Entpacker für Cabinets
+msi = "0.11"
+lzxd = "0.2"
+miniz_oxide = "0.8"
+
 [[bin]]
 name = "nocta-run"
 path = "src/main.rs"
