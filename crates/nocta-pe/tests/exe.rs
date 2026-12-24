@@ -1588,7 +1588,7 @@ fn registry_persists_between_runs() {
     let got: Vec<&str> = r.lines().collect();
     assert_eq!(got, want, "{r}");
     let c = run_reg("clean");
-    assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 5\n");
+    assert_eq!(c, "delval 0\ndelval2 2\ndelkey 5\ndeltree 0\nweg 2\nhku 0\n");
 }
 
 #[test]
@@ -1688,7 +1688,7 @@ fn nsis_installer_silent_install_and_uninstall() {
     let e = &entries[0];
     assert!(e.contains("Name=Nocta Test entfernen\n"), "{e}");
     assert!(e.contains("Comment=Entfernt Nocta Test\n"), "{e}");
-    assert!(e.contains("nocta-run \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
+    assert!(e.contains("nocta-run --open \"") && e.contains("uninstall.exe\" \"/S\""), "{e}");
     // Symbol aus der EXE (NSIS-Standardsymbol) als PNG neben dem Eintrag
     let icon = e.lines().find_map(|l| l.strip_prefix("Icon=")).unwrap();
     assert!(icon.ends_with(".png") && icon.contains("/xdg/icons/nocta-win/"), "{icon}");

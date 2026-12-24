@@ -852,3 +852,32 @@ Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt
 von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten
 ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses installiert
 (Dateien byte-gleich) und wieder deinstalliert.
+- **Windows Installer (2026-12-24, D-063, Tests in `crates/nocta-pe/tests/msi.rs`, 64/32 Bit):**
+  `msiexec` mit /i, /x, /f, /qn, /passive, /l und Eigenschaften; .msi-Dateien öffnen sich per
+  Doppelklick. **msi.dll:** MsiCloseAllHandles, MsiCloseHandle, MsiConfigureProductA/W,
+  MsiConfigureProductExA/W, MsiCreateRecord, MsiDatabaseGetPrimaryKeysA/W,
+  MsiDatabaseIsTablePersistentA/W, MsiDatabaseOpenViewA/W, MsiDoActionA/W, MsiEnableLogA/W,
+  MsiEnumFeaturesA/W, MsiEnumProductsA/W, MsiEnumProductsExA/W, MsiEnumRelatedProductsA/W,
+  MsiEvaluateConditionA/W, MsiFormatRecordA/W, MsiGetActiveDatabase, MsiGetComponentPathA/W,
+  MsiGetComponentStateA/W, MsiGetFeatureStateA/W, MsiGetLanguage, MsiGetLastErrorRecord, MsiGetMode,
+  MsiGetProductCodeA/W, MsiGetProductInfoA/W, MsiGetProductInfoExA/W, MsiGetPropertyA/W,
+  MsiGetSummaryInformationA/W, MsiGetTargetPathA/W, MsiInstallProductA/W, MsiLocateComponentA/W,
+  MsiOpenDatabaseA/W, MsiProcessMessage, MsiQueryFeatureStateA/W, MsiQueryProductStateA/W,
+  MsiRecordClearData, MsiRecordDataSize, MsiRecordGetFieldCount, MsiRecordGetInteger,
+  MsiRecordGetStringA/W, MsiRecordIsNull, MsiRecordReadStream, MsiRecordSetInteger,
+  MsiRecordSetStringA/W, MsiReinstallProductA/W, MsiSetFeatureStateA/W, MsiSetInternalUI,
+  MsiSetPropertyA/W, MsiSetTargetPathA/W, MsiSummaryInfoGetPropertyA/W, MsiVerifyPackageA/W,
+  MsiViewClose, MsiViewExecute, MsiViewFetch, MsiViewGetColumnInfo. Grenzen: KI-PE-039.
+- **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
+  **advapi32:** CreateWellKnownSid, IsWellKnownSid, ConvertStringSidToSidA/W, LookupAccountSidA/W,
+  LookupAccountNameA/W, HKEY_USERS (der angemeldete Benutzer ist HKEY_CURRENT_USER). **shlwapi:**
+  IsOS (Ordinalzahl 437). **shell32:** ShellExecuteExA, Verb „runas“, IsUserAnAdmin auch über
+  Ordinalzahl 680. **IShellLink:** IPropertyStore, gespeichert als PropertyStoreDataBlock.
+  **gdiplus:** GdipCreateHBITMAPFromBitmap. GetProcAddress findet bekannte Ordinalzahlen auch in
+  eingebauten DLLs.
+
+| Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
+|---|---|---|---|
+| Node.js 22.24.0 | MSI (WiX 4) | ✓, npm im PATH, Reparatur ✓ | ✓ ohne Reste |
+| Notepad++ 8.8.8 | NSIS | ✓ | ✓ |
+| WinMerge 2.16.50 | Inno Setup 5 | ✓ | ✓ |

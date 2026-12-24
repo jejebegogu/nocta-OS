@@ -596,13 +596,26 @@ unsafe fn shell_execute(
 /// SHELLEXECUTEINFOW (x64): cbSize@0, fMask@4, hwnd@8, lpVerb@16, lpFile@24, lpParameters@32,
 /// lpDirectory@40, nShow@48, hInstApp@56, …, hProcess@104.
 pub(crate) unsafe extern "win64" fn ShellExecuteExW(info: *mut u8) -> Bool {
+    shell_execute_ex(info, true)
+}
+pub(crate) unsafe extern "win64" fn ShellExecuteExA(info: *mut u8) -> Bool {
+    shell_execute_ex(info, false)
+}
+unsafe fn shell_execute_ex(info: *mut u8, wide: bool) -> Bool {
     if info.is_null() || *(info as *const u32) < 112 {
         teb::set_last_error(87);
         return FALSE;
     }
     const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
     let mask = *(info.add(4) as *const u32);
-    let rd = |o: usize| str_w(*(info.add(o) as *const *const u16));
+    let rd = |o: usize| {
+        let p = *(info.add(o) as *const usize);
+        if wide {
+            str_w(p as *const u16)
+        } else {
+            super::fs::str_a(p as *const u8)
+        }
+    };
     let Some(file) = rd(24) else {
         teb::set_last_error(2);
         return FALSE;
@@ -1016,6 +1029,7 @@ pub fn exports() -> super::ExportTable {
         Shell_NotifyIconA,
         SHFileOperationW,
         ShellExecuteExW,
+        ShellExecuteExA,
         ShellExecuteW,
         ShellExecuteA,
         IsUserAnAdmin,

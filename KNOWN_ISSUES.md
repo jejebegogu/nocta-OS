@@ -62,11 +62,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   GetMappedFileName und EnumDeviceDrivers melden ERROR_NOT_SUPPORTED (Gerätepfade und Treiber
   gibt es nicht). GetProcessMemoryInfo: Arbeitsmenge = VmRSS, Spitze = VmHWM, privat ≈
   VmData + VmStk; Auslagerungsfelder 0.
-- **KI-PE-039** · Windows Installer (seit 2026-12-19): msi.dll beantwortet nur Abfragen, und zwar
-  wahrheitsgemäß mit „keine Produkte“ (MsiEnumRelatedProducts/MsiEnumProducts →
-  ERROR_NO_MORE_ITEMS, MsiQueryProductState → INSTALLSTATE_UNKNOWN). MSI-Pakete installieren
-  geht nicht. Ordinalzahl 205 ist aus dem Aufruf von WinSCP erschlossen (Microsoft
-  veröffentlicht die msi-Ordinalzahlen nicht).
+- **KI-PE-039** · Windows Installer (D-063, seit 2026-12-24): MSI-Pakete lassen sich installieren,
+  reparieren, aktualisieren und entfernen. Es fehlen die Dialoge des Pakets und eine
+  Fortschrittsanzeige (ohne /qn fragt Nocta einmal nach und meldet das Ergebnis), Skript-Aktionen
+  (VBScript, JScript), verschachtelte Installationen, Patches (.msp), Transformationen (.mst),
+  administrative Installationen, Dienste, ODBC, Typbibliotheken, .NET-Assemblys, MoveFiles,
+  Mehrfachdateien über mehrere Cabinets und das Quantum-Verfahren. Datenbanken öffnet msi.dll nur
+  lesend und versteht nur SELECT. Dateien ohne Versionsangabe werden immer überschrieben. Die
+  Ordinalzahlen von msi.dll veröffentlicht Microsoft nicht; sie sind aus der alphabetischen
+  Reihenfolge erschlossen und an DLLs aus echten Paketen geprüft. Das gleichzeitige Schreiben in
+  die Registry bleibt eine Lücke (KI-PE-010), Internet-Verknüpfungen (.url über
+  IUniformResourceLocator) werden übergangen.
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
   AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
   seit 2026-12-24 (D-060). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
@@ -215,7 +221,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
   SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
-  Grundform geprüft; das Programm läuft immer als normaler Benutzer ohne Administratorrechte;
+  Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
   Tastenzuordnung nach US-Anordnung, GetKeyboardState kennt nur Umschalt/Strg/Alt; ein Bildschirm
   (1920×1080 gemeldet); Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
@@ -255,9 +261,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-WG-001** · nocta-winget (D-032): Suche über Kennung und Paketnamen (Name aus der
   en-US-Sprachdatei der neuesten Version, sonst irgendeiner), nicht über Stichwörter oder
-  Beschreibungen; keine Liste installierter Pakete, keine Updates und keine Deinstallation über
-  nocta-winget (die Deinstaller der Programme selbst laufen); nur Installer-Arten inno, nullsoft
-  und exe mit Silent-Schalter (MSI, MSIX, ZIP, Portable, Burn werden mit Meldung abgelehnt);
+  Beschreibungen; keine Updates. Entfernen lassen sich nur Pakete, die nocta-winget seit dem
+  2026-12-24 selbst installiert hat, und nur, wenn ihr Installer einen Eintrag unter „Programme
+  und Features“ anlegt. Installer-Arten msi, wix, inno, nullsoft und exe mit Silent-Schalter (MSIX,
+  ZIP, Portable, Burn werden mit Meldung abgelehnt);
   Abhängigkeiten aus Manifesten werden nicht aufgelöst; der Fortschritt der Installation selbst
   ist nicht messbar (nur Beginn und Ende). `--json` liefert das mit der Seite „Windows-Apps“
   vereinbarte Format (apps/store/tests/fake-nocta-winget); gegen das echte Backend geprüft

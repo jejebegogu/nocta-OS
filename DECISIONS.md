@@ -759,6 +759,32 @@ verlangt deren Zeiger.
 langsam); DXVK für Direct3D (offen: fremder Code, wird mit Direct3D eigens entschieden).
 **Folgen:** Direct3D und OpenGL brauchen eigene Schritte. 32-Bit-Programme bekommen kein Vulkan.
 
+## D-063 · 2026-12-24 · angenommen · Eigener Windows Installer für MSI-Pakete
+**Kontext:** Viele Programme gibt es nur als .msi (Node, die ArtCraft-Programme, vieles in WinGet).
+Das Original msiexec darf Nocta nicht mitliefern.
+**Entscheidung:** nocta-pe installiert MSI-Pakete selbst (`src/msi/`), nach der öffentlichen
+Beschreibung der Tabellen und Standardaktionen. Jede Änderung an Dateien und Registry steht in einem
+Protokoll und wird bei einem Fehler zurückgenommen. Aktionen aus DLLs des Pakets laufen in einem
+eigenen Prozess, damit ihr Absturz die Installation nicht mitreißt. Was installiert ist, steht unter
+`C:\Windows\Installer` und in den üblichen Registry-Schlüsseln, sodass Programme und msi.dll es
+finden. Das Lesen der Datenbank übernimmt die Bibliothek `msi` (MIT), LZX die Bibliothek `lzxd`
+(MIT/Apache).
+**Alternativen:** Nur die Dateien aus dem Paket auspacken (verworfen: ohne Registry, Verknüpfungen
+und Aktionen laufen viele Programme nicht, und Entfernen ginge nicht); msitools (verworfen: entpackt
+nur, installiert nicht).
+**Folgen:** KI-PE-039. nocta-winget nimmt jetzt auch MSI-Pakete und kann Programme entfernen.
+
+## D-064 · 2026-12-24 · angenommen · „Als Administrator“ in nocta-pe
+**Kontext:** Installer verlangen Administratorrechte über ihr Manifest oder das Verb „runas“ und
+brechen sonst ab (Inno Setup, NSIS).
+**Entscheidung:** Solche Programme und ihre Kinder sehen sich als Administrator (Token, Gruppen,
+IsUserAnAdmin). Eine Rückfrage gibt es nicht, denn es kommen keine Rechte dazu: Laufwerk C: und
+Registry gehören ohnehin ganz dem Benutzer, im Linux-System bleibt das Programm ein normaler
+Prozess dieses Benutzers.
+**Alternativen:** Alle Programme immer als Administrator (verworfen: manche verweigern dann den
+Dienst oder warnen); echte Linux-Rechte über pkexec (verworfen: unnötig und gefährlich).
+**Folgen:** Dienste und Treiber lassen sich weiterhin nicht installieren.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

@@ -328,13 +328,7 @@ pub(crate) unsafe fn create_process(
         use std::os::unix::process::ExitStatusExt;
         let code = match child.wait() {
             Ok(st) => match (st.code(), st.signal()) {
-                (Some(c), _) => {
-                    use std::os::unix::fs::FileExt;
-                    let mut b = [0u8; 4];
-                    let full = exit.as_ref().and_then(|f| f.read_exact_at(&mut b, 0).ok()).map(|_| u32::from_le_bytes(b));
-                    // Nur glauben, was zum gemeldeten Rest passt
-                    full.filter(|f| f & 0xFF == c as u32).unwrap_or(c as u32)
-                }
+                (Some(c), _) => full_exit_code(exit.as_ref(), c) as u32,
                 (None, Some(libc::SIGSEGV)) => 0xC000_0005, // STATUS_ACCESS_VIOLATION
                 (None, Some(_)) => terminated_code(pid).unwrap_or(1),
                 _ => 1,
@@ -372,7 +366,7 @@ static EXIT_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new
 
 /// Linux gibt vom Exitcode nur die unteren 8 Bit weiter, Windows alle 32 (msiexec meldet z. B.
 /// 1603). Das Kind schreibt den vollen Wert deshalb in eine gemeinsame Speicherdatei.
-fn exit_channel(c: &mut Command) -> Option<std::fs::File> {
+pub(crate) fn exit_channel(c: &mut Command) -> Option<std::fs::File> {
     use std::os::unix::process::CommandExt;
     // SAFETY: gültiger Name; der neue Deskriptor gehört uns
     let fd = unsafe { libc::memfd_create(c"nocta-exit".as_ptr(), libc::MFD_CLOEXEC) };
@@ -389,6 +383,15 @@ fn exit_channel(c: &mut Command) -> Option<std::fs::File> {
         });
         Some(std::fs::File::from_raw_fd(fd))
     }
+}
+
+/// Voller Exitcode eines beendeten Kindes; `short` ist der Rest, den Linux meldet
+pub(crate) fn full_exit_code(exit: Option<&std::fs::File>, short: i32) -> i32 {
+    use std::os::unix::fs::FileExt;
+    let mut b = [0u8; 4];
+    let full = exit.and_then(|f| f.read_exact_at(&mut b, 0).ok()).map(|_| i32::from_le_bytes(b));
+    // Nur glauben, was zum gemeldeten Rest passt
+    full.filter(|f| f & 0xFF == short).unwrap_or(short)
 }
 
 /// Gegenstück im Kind: beim Prozessende den vollen Exitcode ablegen

@@ -27,7 +27,7 @@ jobs:
       - name: Windows-Testprogramme als 32-Bit-EXEs (W9, D-030)
         env:
           NOCTA_PE_TEST_ARCH: i686
-        run: cargo test -p nocta-pe --test exe --locked
+        run: cargo test -p nocta-pe --test exe --test msi --locked
       - run: tests/system/test_limp.sh
       - name: Qt-Apps bauen und testen (ohne Display)
         env:

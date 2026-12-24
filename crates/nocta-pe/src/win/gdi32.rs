@@ -1500,7 +1500,14 @@ unsafe extern "win64" fn CreateBitmapIndirect(bm: *const u8) -> usize {
 /// DIB_PAL_COLORS: Farbtabelle aus Indizes in die Palette des DC – nicht unterstützt
 const DIB_PAL_COLORS: u32 = 1;
 
-unsafe extern "win64" fn CreateDIBSection(_hdc: usize, bmi: *const u8, usage: u32, bits: *mut usize, _sec: usize, _off: u32) -> usize {
+pub(super) unsafe extern "win64" fn CreateDIBSection(
+    _hdc: usize,
+    bmi: *const u8,
+    usage: u32,
+    bits: *mut usize,
+    _sec: usize,
+    _off: u32,
+) -> usize {
     let fmt = match dib::Fmt::parse(bmi) {
         Ok(f) if usage != DIB_PAL_COLORS || f.bpp > 8 => f,
         Ok(_) => {
