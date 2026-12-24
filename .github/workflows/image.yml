@@ -24,6 +24,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Ganze Geschichte: build-deb.sh liest alle früheren /etc-Fassungen (D-095)
+          fetch-depth: 0
       # Das NVIDIA-Image (10 GiB) plus die Testplatten des Boot-Tests füllen die Runner-Platte
       # fast ganz; vorinstallierte Werkzeuge, die Nocta nie braucht, machen ~20 GiB frei.
       - name: Platz auf dem Runner schaffen

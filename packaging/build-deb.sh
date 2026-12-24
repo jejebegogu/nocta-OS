@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Baut das Debian-Paket nocta-desktop aus den fertigen Nocta-Teilen (Update-Weg, KI-HW-001):
 # Rust-Programme, Qt-Apps samt QML-Modul und die Systemdateien unter /usr aus system/overlay.
-# /etc bleibt draußen (Konfiguration gehört dem System; Änderungen dort kommen über Migrationen).
+# /etc-Dateien kommen nach /usr/share/nocta/etc; /usr/lib/nocta/etc-sync übernimmt sie im postinst
+# nur, wo niemand sie selbst geändert hat (D-095).
 #   packaging/build-deb.sh BIN_DIR EXTRA_ROOT AUSGABE_VERZ [VERSION]
 # Ohne VERSION: 0.JJJJMMTT.HHMMSS (steigt mit jedem Bau; ohne „+“, das GitHub in Dateinamen von
 # Release-Anhängen ersetzt). Braucht dpkg-deb, kein root (--root-owner-group).
@@ -18,6 +19,23 @@ for b in nocta-compositor nocta-run nocta-panel nocta-widgets nocta-dock nocta-l
 done
 # Systemdateien unter /usr (Skripte, Startdienste, Symbole …)
 [[ -d "$ROOT_DIR/system/overlay/usr" ]] && cp -rT --no-preserve=ownership "$ROOT_DIR/system/overlay/usr" "$D/usr"
+# /etc-Vorgaben samt Prüfsummen aller je ausgelieferten Fassungen (aus der Git-Geschichte;
+# in einem flachen Klon nur die aktuelle Fassung). Daran erkennt etc-sync unveränderte Dateien.
+if [[ -d "$ROOT_DIR/system/overlay/etc" ]]; then
+    mkdir -p "$D/usr/share/nocta"
+    cp -rT --no-preserve=ownership "$ROOT_DIR/system/overlay/etc" "$D/usr/share/nocta/etc"
+    (
+        cd "$ROOT_DIR"
+        find system/overlay/etc -type f | sort | while IFS= read -r f; do
+            rel=${f#system/overlay/etc/}
+            echo "$(sha256sum "$f" | cut -d' ' -f1)  $rel"
+            git log --format=%H -- "$f" 2>/dev/null | while read -r c; do
+                git cat-file -e "$c:$f" 2>/dev/null || continue
+                echo "$(git show "$c:$f" | sha256sum | cut -d' ' -f1)  $rel"
+            done
+        done | sort -u
+    ) > "$D/usr/share/nocta/etc-known.sha256"
+fi
 for d in "$ROOT_DIR"/crates/*/*.desktop; do
     n=$(basename "$d" .desktop)
     [[ -x "$D/usr/bin/$n" ]] && install -Dm 0644 "$d" "$D/usr/share/applications/$n.desktop"
@@ -42,6 +60,8 @@ C
 cat > "$D/DEBIAN/postinst" <<'S'
 #!/bin/sh
 set -e
+# Nocta-Dateien unter /etc nachziehen (D-095), vor esp-sync wegen initramfs-Teilen
+[ -x /usr/lib/nocta/etc-sync ] && /usr/lib/nocta/etc-sync || true
 # Kernel-Abbild auf der ESP/Boot-Partition aktuell halten und Dienste neu einlesen
 [ -x /usr/lib/nocta/esp-sync ] && /usr/lib/nocta/esp-sync >/dev/null 2>&1 || true
 command -v systemctl >/dev/null && systemctl daemon-reload >/dev/null 2>&1 || true
