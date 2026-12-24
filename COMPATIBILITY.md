@@ -820,12 +820,35 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR (auch 2KHR), vkCreateInstance,
   vkEnumerateInstanceExtensionProperties. Nur 64 Bit (KI-PE-051).
 
+- **Moderne Oberflächen (2026-12-24, Tests `certificate_chains`, `display_keyboard_and_internal_paint`,
+  `directwrite_fonts`, 64/32 Bit):**
+  - **crypt32 (D-066):** CertCreateCertificateChainEngine, CertFreeCertificateChainEngine,
+    CertGetCertificateChain, CertDuplicateCertificateChain, CertFreeCertificateChain,
+    CertVerifyCertificateChainPolicy (BASE, SSL), CertCreateCertificateContext,
+    CertAddEncodedCertificateToStore, CertSetCertificateContextProperty.
+  - **dwrite.dll (neu):** DWriteCreateFactory mit Systemschriften, Schriftdateien, Maßen, Ersatzschrift
+    und GDI-Übergang (Grenzen: KI-PE-054).
+  - **user32, Bildschirme:** EnumDisplayDevices, EnumDisplaySettings(Ex), ChangeDisplaySettings(Ex) je A/W,
+    GetDisplayConfigBufferSizes, QueryDisplayConfig, DisplayConfigGetDeviceInfo; Größe und Lage aller
+    Bildschirme aus der Sitzung.
+  - **user32, Tastatur und Maus:** ToUnicode(Ex), VkKeyScan(Ex)A/W, MapVirtualKeyExA nach der Belegung der
+    Sitzung; GetClipCursor, ClipCursor, GetPhysicalCursorPos, WindowFromPhysicalPoint, InvalidateRgn,
+    RedrawWindow mit RDW_INTERNALPAINT; RegisterRawInputDevices (lehnt ab, KI-PE-052).
+  - **gdi32:** GetFontData, GetBitmapBits, SetBitmapBits, GetICMProfileW.
+  - **ole32, advapi32, kernel32:** CoCreateGuid, CoIncrementMTAUsage, CoDecrementMTAUsage, PropVariantClear,
+    ImpersonateAnonymousToken (lehnt ab), RevertToSelf, SetThreadErrorMode, GetThreadErrorMode,
+    K32GetPerformanceInfo.
+  - **Vorhanden, melden aber „gibt es nicht“ (KI-PE-053):** CreateDXGIFactory/1/2, D3D11CreateDevice,
+    RoGetActivationFactory, Uia-Funktionen, WcsGetDefaultColorProfile(Size). Dazu RoInitialize,
+    RoUninitialize, RoOriginateErrorW, WcsGetUsePerUserProfiles, GetColorDirectoryW.
+
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
 | Programm | Geprüft | Ergebnis |
 |---|---|---|
 | Node.js 22 | HTTP-Server und -Client, Kindprozesse, benannte Pipe, Dateien, crypto | läuft |
 | Python 3.15 | Ausnahmen, subprocess, asyncio, Threads, ssl/HTTPS, mmap, sqlite3, winreg | läuft; `multiprocessing` nicht (KI-PE-007) |
+| PhotoCraft 0.24.6 (ArtCraft, selbst gebaut) | neues Bild, Namen tippen, Pinselstrich, als PSD speichern, Öffnen-Dialog | läuft mit Software-Vulkan; CPU-Modus nicht (KI-PE-053) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |

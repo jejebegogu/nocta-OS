@@ -273,6 +273,10 @@ extern "win64" fn SetRectRgn(h: usize, l: i32, t: i32, r: i32, b: i32) -> i32 {
     set(h, vec![norm((l, t, r, b))]);
     1
 }
+/// Umschließendes Rechteck; leere Region: leeres Rechteck
+pub(super) fn bounds(h: usize) -> Option<(i32, i32, i32, i32)> {
+    is_region(h).then(|| bbox(&rects(h)).unwrap_or((0, 0, 0, 0)))
+}
 unsafe extern "win64" fn GetRgnBox(h: usize, out: *mut Rect) -> i32 {
     if !is_region(h) || out.is_null() {
         return 0;

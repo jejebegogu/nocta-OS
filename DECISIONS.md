@@ -810,6 +810,27 @@ verlangt deren Zeiger.
 langsam); DXVK für Direct3D (offen: fremder Code, wird mit Direct3D eigens entschieden).
 **Folgen:** Direct3D und OpenGL brauchen eigene Schritte. 32-Bit-Programme bekommen kein Vulkan.
 
+## D-066 · 2026-12-24 · angenommen · Zertifikatsketten prüft rustls-webpki
+**Kontext:** Programme mit eigener Verschlüsselung (rustls wie in den ArtCraft-Programmen, Python)
+fragen Windows, ob ein Server-Zertifikat vertrauenswürdig ist. Ein Fehler hier wäre ein Sicherheitsloch.
+**Entscheidung:** Das Urteil fällt die Bibliothek rustls-webpki (ISC) mit ring; nocta-pe baut nur die
+Windows-Strukturen darum herum (`win/certchain.rs`). Vertraut wird den Wurzeln des Systems
+(ca-certificates). Unbekannte Fehler machen die Kette ungültig, eine verlangte Sperrabfrage meldet
+„unbekannt“.
+**Alternativen:** Selbst prüfen (verworfen: zu riskant); OpenSSL einbinden (verworfen: große C-Bibliothek
+im Prozess des Windows-Programms).
+**Folgen:** KI-PE-037. Das Windows-eigene TLS (KI-PE-048) soll auf derselben Grundlage entstehen.
+
+## D-067 · 2026-12-24 · angenommen · Eigene Ordner in Windows-Programmen
+**Kontext:** Was ein Windows-Programm unter „Dokumente“ speicherte, landete im versteckten Laufwerk C:
+und war im Dateimanager nicht zu finden.
+**Entscheidung:** Dokumente, Bilder, Musik, Videos und Downloads des Windows-Profils sind Verweise auf die
+Ordner des Benutzers laut `~/.config/user-dirs.dirs`. Ein Ordner mit Inhalt bleibt unangetastet.
+Datei-Dialoge ohne Vorgabe beginnen bei den Dokumenten.
+**Alternativen:** Auch den Desktop verweisen (verworfen: Installer legen dort .lnk-Dateien ab, um die sich
+der Starter kümmert).
+**Folgen:** Windows-Programme sehen diese Ordner; über Laufwerk Z: sahen sie sie schon vorher.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

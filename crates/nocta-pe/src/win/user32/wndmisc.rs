@@ -522,8 +522,10 @@ unsafe extern "win64" fn SetWindowPlacement(hwnd: usize, p: *const WindowPlaceme
 
 unsafe extern "win64" fn RedrawWindow(hwnd: usize, r: *const Rect, _rgn: usize, flags: u32) -> i32 {
     const RDW_INVALIDATE: u32 = 1;
+    const RDW_INTERNALPAINT: u32 = 2;
     const RDW_ERASE: u32 = 4;
     const RDW_VALIDATE: u32 = 8;
+    const RDW_NOINTERNALPAINT: u32 = 0x10;
     const RDW_ALLCHILDREN: u32 = 0x80;
     const RDW_UPDATENOW: u32 = 0x100;
     const RDW_ERASENOW: u32 = 0x200;
@@ -539,9 +541,22 @@ unsafe extern "win64" fn RedrawWindow(hwnd: usize, r: *const Rect, _rgn: usize, 
         } else if flags & RDW_VALIDATE != 0 {
             ValidateRect(h, rr);
         }
+        // WM_PAINT ohne ungültigen Bereich: so bestellen winit und Spiele das nächste Bild
+        if flags & (RDW_INTERNALPAINT | RDW_NOINTERNALPAINT) != 0 {
+            ui(|u| {
+                if let Some(w) = u.wnds.get_mut(&h) {
+                    w.internal_paint = flags & RDW_INTERNALPAINT != 0;
+                }
+            });
+            super::wake();
+        }
     }
     if flags & (RDW_UPDATENOW | RDW_ERASENOW) != 0 {
         for &h in &targets {
+            if flags & RDW_UPDATENOW != 0 && ui(|u| u.wnds.get_mut(&h).is_some_and(|w| w.visible && std::mem::take(&mut w.internal_paint)))
+            {
+                super::send_paint(h, 0, 0);
+            }
             UpdateWindow(h);
         }
     }
@@ -620,6 +635,26 @@ extern "win64" fn SetCursorPos(_x: i32, _y: i32) -> i32 {
     0
 }
 
+/// Bereich, in dem sich der Zeiger bewegen darf: immer alle Bildschirme (siehe `ClipCursor`).
+unsafe extern "win64" fn GetClipCursor(out: *mut Rect) -> i32 {
+    if out.is_null() {
+        teb::set_last_error(998); // ERROR_NOACCESS
+        return 0;
+    }
+    let (x, y, w, h) = super::virtual_screen();
+    out.write_unaligned(Rect { l: x, t: y, r: x + w, b: y + h });
+    1
+}
+/// Freigeben (NULL) gelingt immer. Einsperren kann ein Wayland-Fenster den Zeiger nur über
+/// pointer-constraints, das fehlt noch (KI-PE-052) und wird deshalb ehrlich abgelehnt.
+extern "win64" fn ClipCursor(rect: usize) -> i32 {
+    if rect == 0 {
+        return 1;
+    }
+    teb::set_last_error(5); // ERROR_ACCESS_DENIED
+    0
+}
+
 /// WaitForInputIdle: Kindprozesse laufen als eigene Linux-Prozesse; ihren Eingabezustand sehen
 /// wir nicht. Wie bei Windows für Prozesse ohne Nachrichtenschlange kehrt der Aufruf sofort zurück.
 extern "win64" fn WaitForInputIdle(_process: usize, _ms: u32) -> u32 {
@@ -654,6 +689,9 @@ extern "win64" fn WindowFromPoint(pt: u64) -> usize {
         }
         window_at(u, top, x, y)
     })
+}
+extern "win64" fn WindowFromPhysicalPoint(pt: u64) -> usize {
+    WindowFromPoint(pt) // gleiche Koordinaten, siehe GetPhysicalCursorPos
 }
 /// ChildWindowFromPoint: Punkt in Client-Koordinaten von `parent`, nur direkte Kinder.
 extern "win64" fn ChildWindowFromPoint(parent: usize, pt: u64) -> usize {
@@ -1041,8 +1079,11 @@ pub(super) fn exports() -> ExportTable {
         ReplyMessage,
         GetMessageExtraInfo,
         SetCursorPos,
+        GetClipCursor,
+        ClipCursor,
         WaitForInputIdle,
         WindowFromPoint,
+        WindowFromPhysicalPoint,
         ChildWindowFromPoint,
         GetCursor,
         TrackMouseEvent,

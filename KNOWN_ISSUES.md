@@ -82,8 +82,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
   CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
-  Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Zertifikatsspeicher sind nur lesbar;
-  Kettenprüfung (CertGetCertificateChain) und BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
+  Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Speicher des Systems sind nur lesbar.
+  Zertifikatsketten werden geprüft (D-066), Sperrungen aber nicht abgefragt: Verlangt ein Programm das,
+  lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. PFX-Dateien und
+  BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
   Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
@@ -206,6 +208,17 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
   scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
   braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-055** · Doppelte Titelleiste (seit 2026-12-24): Programme mit eigener Titelleiste
+  (WM_NCCALCSIZE, z. B. PhotoCraft) zeigen ihre und zusätzlich die von Nocta.
+- **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen und messen geht. Textlayout,
+  Zeichnen, Umrisse (GetGlyphRunOutline) und eigene Schriftlader fehlen und melden E_NOTIMPL.
+- **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Direct3D/DXGI, WinRT-Klassen und
+  UI Automation (Vorleseprogramme) melden Programmen, dass es sie nicht gibt; Farbprofile sind nie
+  zugeordnet. PhotoCraft im CPU-Modus („Keep Using CPU“) verlangt unter Windows Direct3D 12 und startet
+  danach nicht mehr, bis der Modus zurückgesetzt ist. Mit Vulkan-Grafikkarte sollte die Frage nicht
+  kommen; das ist noch nicht auf echter Hardware geprüft.
+- **KI-PE-052** · Maus (seit 2026-12-24): rohe Mausdaten (WM_INPUT) und das Einsperren des Zeigers
+  (ClipCursor mit Rechteck) fehlen und melden einen Fehler. Betrifft vor allem Spiele.
 - **KI-PE-051** · Vulkan (seit 2026-12-24): nur für 64-Bit-Programme, 32-Bit-Programme finden
   vulkan-1.dll nicht (andere Strukturen). Nicht angeboten werden Debug-Rückrufe, Vollbild-
   Erweiterungen und Speicher, der mit Direct3D geteilt wird. Ändert sich die Fenstergröße, meldet
@@ -222,8 +235,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
   SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
   Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
-  Tastenzuordnung nach US-Anordnung, GetKeyboardState kennt nur Umschalt/Strg/Alt; ein Bildschirm
-  (1920×1080 gemeldet); Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
+  Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
+  GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
   GetWindow/EnumWindows ordnen nach Erzeugung; TrackMouseEvent meldet kein WM_MOUSEHOVER und
   nichts für den Nicht-Client-Bereich; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle

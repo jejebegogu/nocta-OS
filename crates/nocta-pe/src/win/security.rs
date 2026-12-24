@@ -986,12 +986,24 @@ unsafe extern "win64" fn GetUserNameA(buf: *mut u8, size: *mut u32) -> Bool {
     TRUE
 }
 
+/// Unter fremder Kennung zu arbeiten geht nicht: Ein Programm läuft immer als der angemeldete Benutzer
+extern "win64" fn ImpersonateAnonymousToken(_thread: usize) -> i32 {
+    crate::teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+    0
+}
+/// Der Thread läuft schon unter der eigenen Kennung
+extern "win64" fn RevertToSelf() -> i32 {
+    1
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         OpenProcessToken,
+        ImpersonateAnonymousToken,
+        RevertToSelf,
         OpenThreadToken,
         CheckTokenMembership,
         GetTokenInformation,

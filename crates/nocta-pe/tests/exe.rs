@@ -845,6 +845,10 @@ fn compositor_bin() -> PathBuf {
 }
 
 fn start_compositor() -> Compositor {
+    start_compositor_layout("us")
+}
+/// Compositor mit einer bestimmten Tastaturbelegung
+fn start_compositor_layout(layout: &str) -> Compositor {
     use std::io::BufRead;
     // Tests laufen parallel: jeder Compositor bekommt eigenen Ordner und Socket
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -856,6 +860,7 @@ fn start_compositor() -> Compositor {
         .args(["--backend", "headless", "--size", "800x600", "--socket", &socket, "--ipc"])
         .arg(runtime.join("ipc.sock"))
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XKB_DEFAULT_LAYOUT", layout)
         .env("RUST_LOG", "warn")
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -2195,4 +2200,122 @@ fn vulkan_window() {
     }
     wait_line(&rx, &mut seen, "ende");
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
+/// Zertifikatsketten mit eigener Wurzel: nur die richtige Kette besteht, jeder Mangel wird gemeldet
+#[test]
+fn certificate_chains() {
+    let Some(exe) = build("certkette", "certkette", &["-lcrypt32"]) else { return };
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("certs-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let ssl = |args: &str| {
+        let o = Command::new("openssl").args(args.split(' ')).current_dir(&d).output().expect("openssl");
+        assert!(o.status.success(), "openssl {args}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    ssl("req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -days 9000 -subj /CN=Wurzel");
+    ssl("req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout s.key -out s.csr -subj /CN=nocta.test");
+    std::fs::write(d.join("ext"), "subjectAltName=DNS:nocta.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n").unwrap();
+    ssl("x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out s.pem -days 9000 -extfile ext");
+    ssl("x509 -in ca.pem -outform DER -out ca.der");
+    ssl("x509 -in s.pem -outform DER -out s.der");
+    let (code, out, err) = run(&exe, &[], &[d.join("ca.der").to_str().unwrap(), d.join("s.der").to_str().unwrap()]);
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = "speicher 1 0, zertifikat 1
+maschine 1
+gut: 2 Glieder, Status 0, Richtlinie 1 0
+falscher Name: 2 Glieder, Status 0, Richtlinie 1 0x800b010f
+Name egal: 2 Glieder, Status 0, Richtlinie 1 0
+abgelaufen: 2 Glieder, Status 0x1, Richtlinie 1 0x800b0101
+Datum egal: 2 Glieder, Status 0x1, Richtlinie 1 0
+falscher Zweck: 2 Glieder, Status 0x10, Richtlinie 1 0x800b0110
+System kennt sie nicht: 2 Glieder, Status 0x20, Richtlinie 1 0x800b0109
+fremd und abgelaufen, Datum egal: 2 Glieder, Status 0x21, Richtlinie 1 0x800b0109
+Aussteller fehlt: 1 Glieder, Status 0x10000, Richtlinie 1 0x800b010a
+Sperrung unbekannt: 2 Glieder, Status 0x1000040, Richtlinie 1 0x80092013
+veraendert: 2 Glieder, Status 0x8, Richtlinie 1 0x80096004
+";
+    assert_eq!(out.replace('\r', ""), want);
+}
+
+/// Bildschirme und Tastaturbelegung kommen aus der Sitzung; RDW_INTERNALPAINT bestellt Bilder;
+/// ein Fenster ohne verstellbaren Rand behält seine Größe
+#[test]
+fn display_keyboard_and_internal_paint() {
+    let Some(exe) = build("anzeige", "anzeige", &["-lgdi32"]) else { return };
+    let c = start_compositor_layout("de");
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "bilder 5, zuletzt ungueltig 0");
+    let head: Vec<&str> = seen.iter().map(|l| l.trim()).take_while(|l| !l.starts_with("bilder")).collect();
+    assert_eq!(
+        head,
+        [
+            "groesse 800x600",
+            "monitor 0,0 800x600 haupt 1 \\\\.\\DISPLAY1",
+            "geraet 1 \\\\.\\DISPLAY1, modus 1 800x600 32 Bit",
+            "wege 0 1",
+            "zeigerbereich 1 800x600, frei 1",
+            "vk 0x5a 0x11, scan 0x10",
+            "taste z-Taste: 1 U+007A",
+            "taste ^oe-Taste: 1 U+00D6",
+            "taste @q-Taste: 1 U+0040",
+        ]
+    );
+    let win = find_window(&c, "Nocta Anzeige Test");
+    let key = |code: u32, st: &str| ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    // ö (evdev 39) und Pfeil nach rechts (106, erweiterte Taste)
+    for k in [39, 106] {
+        key(k, "press");
+        key(k, "release");
+    }
+    wait_line(&rx, &mut seen, "runter vk 0xc0 scan 0x27 erweitert 0");
+    wait_line(&rx, &mut seen, "zeichen U+00F6");
+    wait_line(&rx, &mut seen, "runter vk 0x27 scan 0x4d erweitert 1");
+    // An der rechten unteren Ecke ziehen ändert nichts
+    let at = |k: &str| win[k].as_i64().unwrap();
+    let (x, y) = (at("x") + at("width"), at("y") + at("height"));
+    let ptr = |x: i64, y: i64, b: Option<&str>| {
+        let mut r = serde_json::json!({"cmd": "pointer", "x": x, "y": y});
+        if let Some(b) = b {
+            r["button"] = b.into();
+        }
+        ipc(&c, r)
+    };
+    ptr(x + 1, y + 1, None);
+    ptr(x + 1, y + 1, Some("press"));
+    ptr(x + 60, y + 50, None);
+    ptr(x + 60, y + 50, Some("release"));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let after = find_window(&c, "Nocta Anzeige Test");
+    assert_eq!((&after["width"], &after["height"]), (&win["width"], &win["height"]));
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        key(code, st);
+    }
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
+/// DirectWrite: Systemschriften, Schriftdatei, Zeichen und Maße
+#[test]
+fn directwrite_fonts() {
+    let Some(exe) = build("directwrite", "directwrite", &["-ldwrite"]) else { return };
+    if !Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf").exists() {
+        eprintln!("ÜBERSPRUNGEN: DejaVu-Schriften nicht installiert");
+        return;
+    }
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "fabrik 0
+sammlung 0, mehrere 1
+gefunden 0 1
+quatsch 0 0xffffffff
+familie DejaVu Sans
+fett 0 700
+schnitt 0, em 2048, A 1, fehlt 0, breite 1
+pfad 0, laenge stimmt 1, datei da 1
+strom 0, kopf 1, gross 1
+hinter dem Ende abgelehnt 1
+ende
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }

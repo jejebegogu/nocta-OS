@@ -409,11 +409,15 @@ pub fn window_dc(hwnd: usize, _paint: bool) -> usize {
 pub(crate) fn clip_dc(hdc: usize, r: (i32, i32, i32, i32)) {
     region::IntersectClipRect(hdc, r.0, r.1, r.2, r.3);
 }
-/// DC freigeben (EndPaint/ReleaseDC).
+/// Für user32: umschließendes Rechteck einer Region; `None`, wenn `h` keine ist (InvalidateRgn)
+pub(crate) fn region_box(h: usize) -> Option<(i32, i32, i32, i32)> {
+    region::bounds(h)
+}
 /// Für user32: Region auf ein Rechteck setzen (GetUpdateRgn)
 pub(crate) fn region_set_rect(h: usize, r: Option<(i32, i32, i32, i32)>) -> i32 {
     region::set_rect(h, r)
 }
+/// DC freigeben (EndPaint/ReleaseDC).
 pub fn release_dc(hdc: usize) {
     gdi(|g| {
         drop_dc(g, hdc);
@@ -937,11 +941,47 @@ extern "win64" fn GetPixel(hdc: usize, x: i32, y: i32) -> u32 {
 
 // ---- Text ------------------------------------------------------------------------------------
 
-fn load_font(cands: &[&str]) -> Option<fontdue::Font> {
-    cands.iter().find_map(|p| fontdue::Font::from_bytes(std::fs::read(p).ok()?, fontdue::FontSettings::default()).ok())
+type LoadedFont = (std::path::PathBuf, fontdue::Font);
+fn load_font(cands: &[&str]) -> Option<LoadedFont> {
+    cands.iter().find_map(|p| {
+        let f = fontdue::Font::from_bytes(std::fs::read(p).ok()?, fontdue::FontSettings::default()).ok()?;
+        Some((p.into(), f))
+    })
 }
 fn font_file(mono: bool, bold: bool) -> Option<&'static fontdue::Font> {
-    static F: [OnceLock<Option<fontdue::Font>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    loaded_font(mono, bold).map(|f| &f.1)
+}
+/// Für DirectWrite: Datei hinter einem Schriftnamen, wie GDI sie wählt
+pub(crate) fn face_path(name: &str, bold: bool) -> Option<std::path::PathBuf> {
+    let mono = FACES.iter().any(|(n, mono)| *mono && n.eq_ignore_ascii_case(name));
+    loaded_font(mono, bold).map(|f| f.0.clone())
+}
+/// Für DirectWrite: Datei der Schrift, die im Gerätekontext gewählt ist
+pub(crate) fn dc_font_path(hdc: usize) -> Option<std::path::PathBuf> {
+    let fi = gdi(|g| g.dcs.get(&hdc).map(|d| dc_font(&g.objs, d)))?;
+    loaded_font(fi.mono, fi.bold).map(|f| f.0.clone())
+}
+/// GetFontData: eine Tabelle der gewählten Schriftdatei (`table` 0: die ganze Datei) ab `offset`.
+/// Ohne Puffer die Größe, bei Fehlern GDI_ERROR.
+unsafe extern "win64" fn GetFontData(hdc: usize, table: u32, offset: u32, buf: *mut u8, size: u32) -> u32 {
+    const GDI_ERROR: u32 = u32::MAX;
+    let Some(file) = dc_font_path(hdc).and_then(|p| std::fs::read(p).ok()) else { return GDI_ERROR };
+    let data = if table == 0 {
+        Some(&file[..])
+    } else {
+        let tag = ttf_parser::Tag::from_bytes(&table.to_le_bytes());
+        ttf_parser::RawFace::parse(&file, 0).ok().and_then(|f| f.table(tag))
+    };
+    let Some(d) = data.and_then(|d| d.get(offset as usize..)) else { return GDI_ERROR };
+    if buf.is_null() {
+        return d.len() as u32;
+    }
+    let n = d.len().min(size as usize);
+    std::ptr::copy_nonoverlapping(d.as_ptr(), buf, n);
+    n as u32
+}
+fn loaded_font(mono: bool, bold: bool) -> Option<&'static LoadedFont> {
+    static F: [OnceLock<Option<LoadedFont>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
     let i = (mono as usize) * 2 + bold as usize;
     F[i].get_or_init(|| match (mono, bold) {
         (false, false) => load_font(&[
@@ -966,9 +1006,9 @@ fn font_file(mono: bool, bold: bool) -> Option<&'static fontdue::Font> {
     .as_ref()
     .or_else(|| {
         if bold {
-            font_file(mono, false)
+            loaded_font(mono, false)
         } else if mono {
-            font_file(false, false)
+            loaded_font(false, false)
         } else {
             None
         }
@@ -1484,6 +1524,40 @@ unsafe extern "win64" fn CreateBitmap(w: i32, h: i32, planes: u32, bpp: u32, bit
         g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
         b
     })
+}
+/// Bildspeicher eines Bitmaps als Bytes in Zeilen von oben kopieren. Alle Bitmaps liegen mit 32 Bit
+/// je Pixel vor, so meldet sie auch GetObject. Ergebnis: kopierte Bytes.
+unsafe fn bitmap_bits(hbmp: usize, size: usize, buf: *mut u8, write: bool) -> usize {
+    let info = gdi(|g| match g.objs.get(&hbmp) {
+        Some(Obj::Bitmap { w, h, ptr, bottom_up }) => Some((*w as usize, *h as usize, *ptr, *bottom_up)),
+        _ => None,
+    });
+    let Some((w, h, ptr, bottom_up)) = info else {
+        crate::teb::set_last_error(6); // ERROR_INVALID_HANDLE
+        return 0;
+    };
+    let total = w * h * 4;
+    if buf.is_null() {
+        return if write { 0 } else { total };
+    }
+    let n = size.min(total);
+    let stride = w * 4;
+    for y in 0..n.div_ceil(stride) {
+        let line = (ptr as *mut u8).add(if bottom_up { h - 1 - y } else { y } * stride);
+        let (app, len) = (buf.add(y * stride), stride.min(n - y * stride));
+        if write {
+            std::ptr::copy_nonoverlapping(app, line, len);
+        } else {
+            std::ptr::copy_nonoverlapping(line, app, len);
+        }
+    }
+    n
+}
+unsafe extern "win64" fn SetBitmapBits(hbmp: usize, size: u32, bits: *mut u8) -> i32 {
+    bitmap_bits(hbmp, size as usize, bits, true) as i32
+}
+unsafe extern "win64" fn GetBitmapBits(hbmp: usize, size: i32, bits: *mut u8) -> i32 {
+    bitmap_bits(hbmp, size.max(0) as usize, bits, false) as i32
 }
 /// CreateBitmapIndirect: BITMAP {bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes, bmBitsPixel, bmBits}
 unsafe extern "win64" fn CreateBitmapIndirect(bm: *const u8) -> usize {
@@ -2140,39 +2214,40 @@ unsafe extern "win64" fn SetDIBits(_hdc: usize, hbm: usize, start: u32, lines: u
 /// GetDeviceCaps: Werte eines Bildschirm-Gerätekontexts (96 dpi, 32 Bit Farbe, Größe wie
 /// GetSystemMetrics). Drucker-Kontexte gibt es nicht.
 extern "win64" fn GetDeviceCaps(_hdc: usize, index: i32) -> i32 {
-    let (w, h) = (1920, 1080);
+    let screen = &super::display::screens()[0];
+    let (w, h) = (screen.w, screen.h);
     match index {
-        0 => 0x0400,        // DRIVERVERSION
-        2 => 1,             // TECHNOLOGY: DT_RASDISPLAY
-        4 => w * 254 / 960, // HORZSIZE (mm bei 96 dpi)
-        6 => h * 254 / 960, // VERTSIZE
-        8 | 118 => w,       // HORZRES, DESKTOPHORZRES
-        10 | 117 => h,      // VERTRES, DESKTOPVERTRES
-        12 => 32,           // BITSPIXEL
-        14 => 1,            // PLANES
-        16 => -1,           // NUMBRUSHES
-        18 => -1,           // NUMPENS
-        20 => 0,            // NUMMARKERS
-        22 => -1,           // NUMFONTS
-        24 => -1,           // NUMCOLORS (mehr als 8 Bit)
-        26 => 0,            // PDEVICESIZE
-        28 => 0,            // CURVECAPS
-        30 => 0,            // LINECAPS
-        32 => 0,            // POLYGONALCAPS
-        34 => 0x7807,       // TEXTCAPS
-        36 => 0,            // CLIPCAPS
-        38 => 0x7E99,       // RASTERCAPS (BITBLT, DI_BITMAP, STRETCHBLT …)
-        40 | 42 => 36,      // ASPECTX, ASPECTY
-        44 => 51,           // ASPECTXY
-        88 | 90 => 96,      // LOGPIXELSX, LOGPIXELSY
-        104 => 0,           // SIZEPALETTE
-        106 => 0,           // NUMRESERVED
-        108 => 24,          // COLORRES
-        110..=115 => 0,     // PHYSICALWIDTH … SCALINGFACTORY (nur Drucker)
-        116 => 60,          // VREFRESH
-        119 => 1,           // BLTALIGNMENT
-        120 => 0,           // SHADEBLENDCAPS
-        121 => 0,           // COLORMGMTCAPS
+        0 => 0x0400,             // DRIVERVERSION
+        2 => 1,                  // TECHNOLOGY: DT_RASDISPLAY
+        4 => w * 254 / 960,      // HORZSIZE (mm bei 96 dpi)
+        6 => h * 254 / 960,      // VERTSIZE
+        8 | 118 => w,            // HORZRES, DESKTOPHORZRES
+        10 | 117 => h,           // VERTRES, DESKTOPVERTRES
+        12 => 32,                // BITSPIXEL
+        14 => 1,                 // PLANES
+        16 => -1,                // NUMBRUSHES
+        18 => -1,                // NUMPENS
+        20 => 0,                 // NUMMARKERS
+        22 => -1,                // NUMFONTS
+        24 => -1,                // NUMCOLORS (mehr als 8 Bit)
+        26 => 0,                 // PDEVICESIZE
+        28 => 0,                 // CURVECAPS
+        30 => 0,                 // LINECAPS
+        32 => 0,                 // POLYGONALCAPS
+        34 => 0x7807,            // TEXTCAPS
+        36 => 0,                 // CLIPCAPS
+        38 => 0x7E99,            // RASTERCAPS (BITBLT, DI_BITMAP, STRETCHBLT …)
+        40 | 42 => 36,           // ASPECTX, ASPECTY
+        44 => 51,                // ASPECTXY
+        88 | 90 => 96,           // LOGPIXELSX, LOGPIXELSY
+        104 => 0,                // SIZEPALETTE
+        106 => 0,                // NUMRESERVED
+        108 => 24,               // COLORRES
+        110..=115 => 0,          // PHYSICALWIDTH … SCALINGFACTORY (nur Drucker)
+        116 => screen.hz as i32, // VREFRESH
+        119 => 1,                // BLTALIGNMENT
+        120 => 0,                // SHADEBLENDCAPS
+        121 => 0,                // COLORMGMTCAPS
         _ => 0,
     }
 }
@@ -2223,6 +2298,7 @@ pub fn exports() -> ExportTable {
         LineTo,
         SetPixel,
         GetPixel,
+        GetFontData,
         GetNearestColor,
         SetPixelV,
         TextOutA,
@@ -2240,6 +2316,8 @@ pub fn exports() -> ExportTable {
         CreateCompatibleBitmap,
         CreateBitmap,
         CreateBitmapIndirect,
+        SetBitmapBits,
+        GetBitmapBits,
         CreateDIBSection,
         CreateDIBitmap,
         EnumFontsW,
