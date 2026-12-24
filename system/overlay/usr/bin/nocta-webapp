@@ -1,0 +1,28 @@
+#!/bin/sh
+# Web-App als eigenes Fenster (D-057): Firefox mit eigenem Profil, ohne Tab- und Adressleiste,
+# eigener App-Kennung (Dock-Icon, Alt+Tab) und den Mitteilungen der Seite. Für Dienste ohne
+# offizielle Linux-App, z. B. WhatsApp (nur WhatsApp Web ist offiziell).
+set -eu
+case "${1:-}" in
+    whatsapp) id=nocta-whatsapp; url=https://web.whatsapp.com/ ;;
+    *) echo "Benutzung: nocta-webapp whatsapp" >&2; exit 2 ;;
+esac
+browser=$(command -v firefox-esr || command -v firefox || true)
+[ -n "$browser" ] || { echo "nocta-webapp: Firefox fehlt" >&2; exit 1; }
+prof="${XDG_DATA_HOME:-$HOME/.local/share}/nocta/webapps/$id"
+mkdir -p "$prof/chrome"
+# Nur Fensterinhalt: Leisten über userChrome.css ausblenden (erlaubt per Einstellung unten)
+cat > "$prof/chrome/userChrome.css" <<'CSS'
+#TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box { visibility: collapse !important; }
+CSS
+cat > "$prof/user.js" <<'JS'
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("browser.tabs.inTitlebar", 0);
+user_pref("ui.systemUsesDarkTheme", 1);
+JS
+# --name setzt unter Wayland die App-Kennung (passt zu StartupWMClass im Desktop-Eintrag)
+exec "$browser" --no-remote --profile "$prof" --name "$id" --class "$id" "$url"

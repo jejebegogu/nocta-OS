@@ -1212,3 +1212,66 @@ fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
     assert!(marker.exists(), "Super+E startet nocta-files");
     let _ = std::fs::remove_dir_all(&bin);
 }
+
+// ---- Bild-in-Bild ----------------------------------------------------------------------------
+
+#[test]
+fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
+    let home = std::env::temp_dir().join(format!("nocta-test-piphome-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let c = start_backend_env("pip", "headless", "1280x800", &[("HOME", home.to_str().unwrap())]);
+    let super_m = |c: &Compositor| {
+        key(c, 125, "press");
+        key(c, 50, "press");
+        key(c, 50, "release");
+        key(c, 125, "release");
+    };
+    // Ein ruhiges Fenster minimieren: kein Bild-in-Bild
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Ruhig", 0xFF00FF00);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    super_m(&c);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    // Ein Fenster, das laufend neue Bilder liefert (wie ein Video): Bild-in-Bild unten rechts
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Video", 0xFFFF0000);
+    for _ in 0..30 {
+        win.draw(&conn, &mut q, &mut st, W, H);
+    }
+    super_m(&c);
+    let pip = ipc(&c, serde_json::json!({"cmd": "pip"}));
+    assert_eq!(pip["active"], true, "{pip}");
+    assert_eq!(pip["title"], "Video");
+    let (x, y, w, h) = ["x", "y", "width", "height"].map(|k| pip[k].as_f64().unwrap()).into();
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    assert!(x + w > usable["width"].as_f64().unwrap() - 40.0 && x + w < usable["width"].as_f64().unwrap(), "unten rechts");
+    assert!((h / w - H as f64 / W as f64).abs() < 0.01, "Seitenverhältnis bleibt");
+    // Das Live-Bild ist zu sehen (Mitte unten, abseits der Knöpfe)
+    let shot = c.runtime.join("pip.png");
+    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_eq!(pixel(shot.to_str().unwrap(), (x + w * 0.25) as u32, (y + h * 0.8) as u32)[..3], [255, 0, 0]);
+    // Ziehen verschiebt
+    let (gx, gy) = (x + w * 0.25, y + h * 0.8);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 300.0, "y": gy - 200.0}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 300.0, "y": gy - 200.0, "button": "release"}));
+    let moved = ipc(&c, serde_json::json!({"cmd": "pip"}));
+    assert_eq!((moved["x"].as_f64().unwrap(), moved["y"].as_f64().unwrap()), (x - 300.0, y - 200.0));
+    // Knopf oben links holt das Fenster zurück
+    let (bx, by) = (x - 300.0 + 24.0, y - 200.0 + 24.0);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    assert_eq!(window_by_title(&c, "Video")["minimized"], false);
+    assert_eq!(focused_title(&c), "Video");
+    // Abgeschaltet in den Einstellungen: kein Bild-in-Bild mehr
+    std::fs::create_dir_all(home.join(".config/nocta")).unwrap();
+    std::fs::write(home.join(".config/nocta/pip"), "off\n").unwrap();
+    for _ in 0..30 {
+        win.draw(&conn, &mut q, &mut st, W, H);
+    }
+    super_m(&c);
+    assert_eq!(window_by_title(&c, "Video")["minimized"], true);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    let _ = std::fs::remove_dir_all(&home);
+}

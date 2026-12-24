@@ -678,6 +678,38 @@ nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht 
 bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
 **Folgen:** KI-COMP-014.
 
+## D-056 · 2026-12-24 · angenommen · Bild-in-Bild beim Minimieren von Videos
+**Kontext:** Wunsch: Läuft ein Video (z. B. YouTube) und man minimiert, soll es klein weiterlaufen.
+**Entscheidung:** Der Compositor zählt je Fenster die Bilder der letzten Sekunde. Hat ein Fenster
+beim Minimieren mindestens 15 geliefert, bleibt es als schwebendes Live-Bild unten rechts über
+allem (dieselbe Technik wie die Alt+Tab-Miniaturen, Frame-Callbacks laufen weiter). Ziehen
+verschiebt, Ecken ändern die Größe mit festem Seitenverhältnis, beim Zeigen: Zurück zum Fenster,
+Schließen, Wiedergabe/Pause (MPRIS über `nocta-ctl media play-pause`). Holt man das Fenster anders
+zurück oder schließt es, verschwindet das Bild. Abschaltbar unter Einstellungen → Eingabe & Geräte
+→ Videos (`nocta-ctl set pip on|off`, Datei `~/.config/nocta/pip`). MPRIS allein reicht zur
+Erkennung nicht: Es unterscheidet Musik nicht von Video und sagt nicht, welches Fenster spielt.
+**Folgen:** KI-COMP-015.
+
+## D-057 · 2026-12-24 · angenommen · Discord, Spotify, Obsidian von Flathub; WhatsApp als Web-App
+**Kontext:** Gewünscht unter „Beliebt“: WhatsApp, Discord, Obsidian, Spotify.
+**Entscheidung:** Discord, Spotify und Obsidian kommen wie in D-044 entschieden von Flathub
+(`nocta-app-install discord|spotify|obsidian`, ins Benutzerkonto, flatpak zeigt die
+Berechtigungen). WhatsApp hat keine offizielle Linux-App; statt eines inoffiziellen Programms
+startet `nocta-webapp whatsapp` WhatsApp Web in Firefox mit eigenem Profil, ohne Leisten
+(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab) und eigenem Symbol
+(bewusst nicht das WhatsApp-Logo). Mitteilungen kommen über Firefox, wenn man sie auf der Seite
+erlaubt.
+**Folgen:** KI-APPS-003.
+
+## D-058 · 2026-12-24 · angenommen · Schlüsselbund und KVM für Desktop-Apps
+**Kontext:** Claude Desktop (und Discord, Spotify u. a.) speichern Anmeldungen im Schlüsselbund;
+Claude Cowork braucht KVM, die Gruppe kvm und das Modul vhost_vsock (Herstellerdoku).
+**Entscheidung:** gnome-keyring und libpam-gnome-keyring im Abbild; PAM entsperrt den Schlüsselbund
+bei der Anmeldung über greetd (Debian trägt das Modul per pam-auth-update in common-* ein). Der
+Benutzer ist in der Gruppe kvm (Abbild und Installer). `nocta-app-install claude` trägt zusätzlich
+vhost_vsock in /etc/modules-load.d ein. Das GlobalShortcuts-Portal für Claudes Schnellzugriff hat
+Nocta noch nicht (KI-APPS-002).
+
 ## D-060 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
 **Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
 Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige

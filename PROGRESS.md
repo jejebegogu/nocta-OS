@@ -420,3 +420,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Umsetzung als CPU-Verzerrung (umkehrbare Abbildung je Zielpixel, Abbildung auf 4-px-Gitter, bilinear aus einer Mip-Kette, bis 4 Threads, Pixelbudget 380k): gleich auf GLES und Pixman. Gemessen ~9 ms je Bild bei 1100x760 auf 4 Kernen (Test `hole_frame_time`, ignoriert), Mip-Kette einmalig ~9 ms.
 - Tests: Anfang = Fenster, Ende leer; innerer Bereich lückenlos deckend; schrumpft zur Mitte. Einzelbilder in Zeitlupe auf Risse, Kanten und abgelöste Inseln geprüft (Inseln durch Randausklang des Versatzes behoben).
 - Dauer: motion.close + 380 ms.
+
+### Terminal und Aufgabenverwaltung (Design-Durchgang, 2026-12-24)
+- Terminal (foot): Schrift JetBrains Mono 10,5 (Paket war schon im Image, Rückfall monospace), Zeilenhöhe 15, Fenstertitel „Terminal“. Farben und Glas passten schon (headless mit Farbtabelle, git log und ls geprüft).
+- Aufgabenverwaltung: Prozesszeilen zeigen echte App-Icons, sonst den Anfangsbuchstaben. Der Bildlieferant liegt jetzt geteilt in apps/shared/iconprovider.h (Einstellungen und Aufgabenverwaltung) und findet Icons auch über Desktop-Einträge (Programmname aus Exec, StartupWMClass); ohne Treffer liefert er 1×1 durchsichtig statt einer Qt-Warnung je Abruf.

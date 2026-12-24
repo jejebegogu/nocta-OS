@@ -631,3 +631,20 @@ auch minimiert). Die Miniaturen haben noch eckige statt runder Ecken (radius.md)
 Live-Oberflächen nicht maskiert werden. Popups und Unteroberflächen außerhalb der Fenstergeometrie
 können über den Rand der Vorschaufläche ragen. Auf echter GPU (GLES) und mit Xwayland-Fenstern
 noch nicht angesehen.
+
+## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
+Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
+rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
+weiter, Größe ändern). Grenzen: Es zeigt das ganze Fenster, nicht nur das Video (bei YouTube also
+die Seite mit); Firefox hat dafür eine eigene Bild-in-Bild-Taste am Video. Spiele und Animationen
+lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven MPRIS-Spieler, nicht
+zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Das Bild hat eckige Kanten auf
+rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
+Firefox/YouTube noch nicht ausprobiert.
+
+## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
+Karten in Software headless angesehen. Installation und Start prüft der Boot-Test mit
+`steam=true` nur für Obsidian (Flathub) und WhatsApp (Web-App); Discord und Spotify laufen über
+denselben Weg, sind aber nicht einzeln in der VM gestartet (Downloads je rund 1 GB). Die
+Flathub-Pakete werden von der Community gepflegt und enthalten das offizielle Programm. Bei der
+WhatsApp-Web-App sind Firefox-Leisten ausgeblendet; Zurück/Neu laden gehen über Alt+←/F5.

@@ -11,6 +11,7 @@
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
 //!                | update_check on|off (Hintergrundsuche nach Updates)
+//!                | pip on|off (Bild-in-Bild beim Minimieren von Videos)
 //!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
 //!                | shake_to_find on|off | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
@@ -40,6 +41,8 @@ fn main() {
                 "battery": s.battery.as_ref().map(|b| json!({"percent": b.percent, "charging": b.charging})),
                 "dnd": notify::dnd(),
                 "update_check": nocta_shell::updates::load().check,
+                // Bild-in-Bild beim Minimieren von Videos (Compositor liest ~/.config/nocta/pip)
+                "pip": pip_path().is_none_or(|p| std::fs::read_to_string(p).map_or(true, |s| s.trim() != "off")),
                 // Skalierung des ersten Ausgangs (alle Ausgänge teilen sie); null ohne Compositor
                 "scale": nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000)
                     .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
@@ -185,6 +188,9 @@ fn main() {
             .ok()
             .and_then(|s| nocta_shell::ipc_timeout(&json!({"cmd": "set_scale", "scale": s}), 5000))
             .is_some_and(|r| r["ok"].as_bool() == Some(true)),
+        ["set", "pip", on @ ("on" | "off")] => pip_path().is_some_and(|p| {
+            p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&p, format!("{on}\n")).is_ok()
+        }),
         ["set", "update_check", on @ ("on" | "off")] => {
             let mut c = nocta_shell::updates::load();
             c.check = *on == "on";
@@ -205,7 +211,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME)"
             );
             std::process::exit(2);
         }
@@ -302,4 +308,9 @@ fn wifi(args: &[&str]) -> bool {
         }
         _ => false,
     }
+}
+
+/// Schalter für Bild-in-Bild (gelesen vom Compositor, pip.rs)
+fn pip_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip"))
 }
