@@ -127,7 +127,6 @@ impl Nocta {
     /// eingerastete Fenster darauf nachziehen.
     fn refit_windows(&mut self, output: &Output) {
         let Some(area) = self.usable_area(output) else { return };
-        // Alle Fenster in ihrer Reihenfolge neu setzen: `map_element` hebt jedes nach oben
         for w in self.space.elements().cloned().collect::<Vec<_>>() {
             let Some(loc) = self.space.element_location(&w) else { continue };
             let slot = crate::decorations::WindowData::get(&w).snapped.get();
@@ -136,16 +135,17 @@ impl Nocta {
                 || !(maximized || slot.is_some())
                 || self.output_of_window(&w).as_ref() != Some(output);
             if fits {
-                self.space.map_element(w, loc, false);
-            } else if let Some(t) = w.toplevel() {
+                continue;
+            }
+            if let Some(t) = w.toplevel() {
                 // Maximiert = eingerastet auf die ganze Fläche (gleicher Rand)
                 let r = crate::snap::zone_rect(area, if maximized { (0.0, 0.0, 1.0, 1.0) } else { slot.unwrap().fraction() });
                 let tb = crate::decorations::frame_top(&w);
                 let from = crate::decorations::visual_rect(&w, loc);
                 t.with_pending_state(|s| s.size = Some((r.size.w, r.size.h - tb).into()));
                 t.send_pending_configure();
-                let to = (r.loc.x, r.loc.y + tb).into();
-                self.space.map_element(w.clone(), to, false);
+                let to: Point<i32, Logical> = (r.loc.x, r.loc.y + tb).into();
+                self.relocate(&w, to);
                 let to = crate::decorations::visual_rect(&w, to);
                 crate::decorations::WindowData::get(&w).anim.start(crate::anim::Kind::Resize { from, to });
             } else {
