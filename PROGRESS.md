@@ -28,6 +28,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Super und Strg+Super öffnen nichts.
 - Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
   headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
+
+### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
+- Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
+  68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Hintergrund wird auf allen Prozessorkernen gerechnet; er hielt das erste Bild bei 3440×1440 rund 0,4 s auf.
+- Nachweis: `second_output_keeps_window_glass_cached`.
+
 ### 2026-12-24 · Super+P schaltet Bildschirme um (D-112)
 - Karte mit „Nur Hauptbildschirm“, „Duplizieren“, „Erweitern“, „Nur zweiter Bildschirm“: Super halten und P tippen,
   loslassen übernimmt; oder einmal Super+P und mit Pfeilen, 1–4, Eingabe oder Maus wählen. Kürzel änderbar, Auswahl auch
