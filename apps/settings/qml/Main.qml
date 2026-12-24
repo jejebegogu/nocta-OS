@@ -603,6 +603,62 @@ Window {
                             onPicked: (v) => ctl.set("cursor_theme", v)
                         }
                     }
+                    // Farbe der Nocta-Zeiger (cursor.rs Style; auch Wackel-Zeiger und XCursor-Theme)
+                    NRow {
+                        id: colorRow
+                        visible: !!win.st.pointer_fx && win.st.pointer_fx.theme === "nocta-zeiger"
+                        readonly property string cur: win.st.pointer_fx && win.st.pointer_fx.color ? win.st.pointer_fx.color : "nocta"
+                        title: "Zeigerfarbe"
+                        subtitle: "Gilt sofort für den Zeiger und den Wackel-Zeiger; Apps mit eigenen Zeigerbildern übernehmen sie beim nächsten Start."
+                        Row {
+                            spacing: 10
+                            Repeater {
+                                model: [{ v: "nocta", n: "Nocta", a: "#f2f4f5", b: "#b9c3c8", ring: "#14181b" },
+                                        { v: "white", n: "Weiß", a: "#ffffff", b: "#ececee", ring: "#121214" },
+                                        { v: "black", n: "Schwarz", a: "#222226", b: "#060608", ring: "#fafafa" },
+                                        { v: "contrast", n: "Hoher Kontrast", a: "#000000", b: "#000000", ring: "#ffffff" }]
+                                delegate: Swatch {
+                                    required property var modelData
+                                    fillTop: modelData.a; fillBottom: modelData.b; ring: modelData.ring
+                                    thick: modelData.v === "contrast"
+                                    selected: colorRow.cur === modelData.v
+                                    label: modelData.n
+                                    onPicked: ctl.set("cursor_color", modelData.v)
+                                }
+                            }
+                        }
+                    }
+                    NRow {
+                        visible: colorRow.visible
+                        title: "Eigene Farbe"
+                        subtitle: colorRow.cur.charAt(0) === "#" ? "Gewählt: " + colorRow.cur : "Eine Farbe antippen oder als #RRGGBB eingeben."
+                        Row {
+                            spacing: 10
+                            Repeater {
+                                model: ["#ff5a5f", "#ffb020", "#ffe14d", "#3ddc97", "#2ec4b6", "#4aa8ff", "#a77bff", "#ff6fb5"]
+                                delegate: Swatch {
+                                    required property string modelData
+                                    fillTop: modelData; fillBottom: Qt.darker(modelData, 1.2)
+                                    ring: (0.2126 * Qt.color(modelData).r + 0.7152 * Qt.color(modelData).g + 0.0722 * Qt.color(modelData).b) > 0.59 ? "#121214" : "#fafafa"
+                                    selected: colorRow.cur === modelData
+                                    label: modelData
+                                    onPicked: ctl.set("cursor_color", modelData)
+                                }
+                            }
+                            NTextField {
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 96
+                                placeholderText: "#RRGGBB"
+                                committedText: colorRow.cur.charAt(0) === "#" ? colorRow.cur : ""
+                                validator: RegularExpressionValidator { regularExpression: /#?[0-9a-fA-F]{0,6}/ }
+                                onCommitted: (t) => {
+                                    const hex = (t.charAt(0) === "#" ? t : "#" + t).toLowerCase();
+                                    if (/^#[0-9a-f]{6}$/.test(hex)) ctl.set("cursor_color", hex);
+                                }
+                                Accessible.name: "Eigene Zeigerfarbe als Hex-Wert"
+                            }
+                        }
+                    }
                     NRow {
                         title: "Strg zeigt den Zeiger"; divider: false
                         subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen."
