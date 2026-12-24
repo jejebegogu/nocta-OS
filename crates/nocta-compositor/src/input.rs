@@ -537,7 +537,25 @@ impl Nocta {
                 }
             }
             if let Some(window) = self.titlebar_under(pos) {
-                // Klick auf die Titelleiste: fokussieren und Verschieben starten.
+                // Doppelklick auf die Titelleiste: maximieren bzw. zurück
+                let now = std::time::Instant::now();
+                let double = button == BTN_LEFT
+                    && self.last_title_click.as_ref().is_some_and(|(w, t, p)| {
+                        w == &window
+                            && now.duration_since(*t).as_millis() as u32 <= nocta_design::tokens().motion.double_click
+                            && (p.x - pos.x).hypot(p.y - pos.y) < 8.0
+                    });
+                if double {
+                    self.last_title_click = None;
+                    self.focus_window(&window, serial);
+                    let max = decorations::is_maximized(&window);
+                    self.set_maximized(&window, !max);
+                    return;
+                }
+                if button == BTN_LEFT {
+                    self.last_title_click = Some((window.clone(), now, pos));
+                }
+                // Klick auf die Titelleiste: fokussieren und (erst beim Losziehen) verschieben.
                 self.focus_window(&window, serial);
                 pointer.button(self, &ButtonEvent { button, state, serial, time });
                 pointer.frame(self);
