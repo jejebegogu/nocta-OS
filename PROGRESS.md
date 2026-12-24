@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Super+P schaltet Bildschirme um (D-112)
+- Karte mit „Nur Hauptbildschirm“, „Duplizieren“, „Erweitern“, „Nur zweiter Bildschirm“: Super halten und P tippen,
+  loslassen übernimmt; oder einmal Super+P und mit Pfeilen, 1–4, Eingabe oder Maus wählen. Kürzel änderbar, Auswahl auch
+  unter Einstellungen → Anzeige und mit `nocta-ctl project`.
+- Von selbst zurück, wenn kein Bild ankommt, niemand antwortet oder der Bildschirm abgezogen wird.
+- Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
+- Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
+  headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
 ### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
 - Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
   Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
@@ -86,6 +94,27 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-24 · Go-Programme laufen, Threads lassen sich anhalten (Windows-Thread, D-121)
+- Oh My Posh (in Go geschrieben) läuft. Ein Go-Testprogramm besteht Dateien, Netz, Unterprozesse, 2000 Go-Routinen,
+  Ausnahmen und Speicherbereinigung trotz Endlosschleife, in 64 und 32 Bit.
+- Neu: SuspendThread samt Registern, Fortsetzungs-Handler, die Seite KUSER_SHARED_DATA, Ordnerinhalt über das Handle.
+- Behoben: Ein Thread verlor sein Objekt, wenn das Programm sein Handle früh schloss; GetLastError-Wert steht in 32 Bit
+  jetzt im TEB; Ausnahmen brauchen vor den vektorisierten Handlern kaum noch Stapel.
+- App-Center: Windows-Treffer mit Kurzbeschreibung (nach dem nächsten Aktualisieren der Liste), MSIX-Pakete installierbar.
+- Nachweis: `language_runtimes`, alle Tests in 64 und 32 Bit; Go und Oh My Posh von Hand in der Wegwerf-Umgebung.
+### 2026-12-24 · MSIX-Pakete per Doppelklick installieren (Windows-Thread, D-120)
+- Das offizielle ChatGPT-Paket (855 MB) ist mit einem Klick eingerichtet, steht im Starter, startet und lässt sich wieder
+  entfernen. Ein verändertes Paket lehnt Nocta ab.
+- Neu: Signaturen von MSIX-Paketen, ZIP64, Zertifikate aus dem Microsoft Store, Microsofts Wurzeln von 2010 und 2011.
+- Nachweis: Modultests in `msix`, `appchain`, `authenticode`; von Hand headless mit dem echten Paket.
+### 2026-12-24 · ChatGPT für Windows startet bis zur Anmeldung (Windows-Thread, D-079)
+- Das offizielle Paket (Chrome 159) öffnet sein Fenster, zeigt die Anmeldeseite mit richtigen Schriften und reagiert auf
+  Klicks. Ein zweiter Start gibt an das laufende Programm ab. Anmelden ist ungeprüft (KI-PE-074).
+- Neu: eigene COM-Klassen und Wohnungen, Laufwerksnamen (`\\?\Volume{…}`), Zahlenformate, Abbilder über ntdll,
+  Namensauflösung mit GetAddrInfoEx, UDP in Stücken, IDWriteFontFace3; rund 220 Funktionen melden „nicht unterstützt“.
+- Behoben: Fenster wuchs, wenn ein Programm die Titelleiste während SetWindowPos aus dem Stil nahm; Sprungstellen für
+  32 Bit räumten bei gemeinsam genutzten Methoden die falsche Zahl Argumente ab; SAFEARRAY las in 64 Bit am falschen Platz.
+- Nachweis: `chromium_start`, `directwrite_fonts` (64 und 32 Bit), von Hand headless mit dem echten Programm.
 ### 2026-12-24 · Zeigerfarben (Design-Thread)
 - Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
   oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für
@@ -104,6 +133,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Neu: Signaturen von .msi-Dateien, Zugangsdaten-Speicher (Cred*), Dateilisten (HDROP), Vulkan als Vorgabe für wgpu.
 - Behoben: Sperrlisten kamen von Microsofts Servern nie an, weil die HTTP/1.0 ablehnen; jetzt HTTP/1.1.
 - Nachweis: `stored_credentials` (64 und 32 Bit), `signatures_with_own_certificates`, `microsoft_root_is_the_published_one`.
+### 2026-12-24 · Grafischer Boot-Manager (D-110)
+- `nocta-boot`: UEFI-Programm im Nocta-Look mit Kacheln je System, Countdown, sicherem Modus, BIOS, Neustart, Ausschalten;
+  Bedienung per Tastatur, bis 3440×1440 geprüft. Seite „Boot-Manager“ in den Einstellungen (Standard-System, Countdown,
+  ohne Timer, überspringen, nur beim nächsten Start, Animationen, schlichtes Menü).
+- Kommt per Update auf installierte Systeme und mit dem Installer auf neue.
+- Nachweis: `tests/boot/run.py` (18 Startfälle in QEMU mit OVMF, darunter Absturz, fehlendes systemd-boot, BitLocker mit
+  TPM), `tests/system/test_boot_menu.sh`, `cargo test -p nocta-boot -p nocta-sysconf -p nocta-install`; im Image-Test
+  `dualmenu`, `freemenu`, `esp2menu`. Auf echter Hardware noch nicht geprüft.
 ### 2026-12-24 · Steam für Windows zeigt sein Anmeldefenster (Windows-Thread, D-076, D-077)
 - Der echte Steam-Installer und die Selbstaktualisierung laufen durch, der Steam-Dienst wird eingerichtet und gestartet,
   das Anmeldefenster bleibt stabil und nimmt Tastatur und Maus an. Anmelden ist ungeprüft (KI-PE-071).

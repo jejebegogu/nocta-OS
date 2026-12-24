@@ -710,6 +710,20 @@ unsafe extern "win64" fn StrDupA(s: *const u8) -> *mut u8 {
     dup(s)
 }
 
+/// Kopie mit CoTaskMemAlloc
+unsafe extern "win64" fn SHStrDupW(s: *const u16, out: *mut u8) -> i32 {
+    if out.is_null() || s.is_null() {
+        return 0x8007_0057_u32 as i32; // E_INVALIDARG
+    }
+    let p = dup(s);
+    crate::wow::put_ptr(out, p as usize);
+    if p.is_null() {
+        0x8007_000E_u32 as i32 // E_OUTOFMEMORY
+    } else {
+        0
+    }
+}
+
 /// Autovervollständigung in Textfeldern gibt es nicht: E_NOTIMPL (Programme laufen ohne weiter)
 extern "win64" fn SHAutoComplete(_hwnd: usize, _flags: u32) -> u32 {
     E_NOTIMPL
@@ -1017,11 +1031,40 @@ extern "win64" fn IsOS(what: u32) -> i32 {
     }
 }
 
+/// QISearch (Ordinalzahl 219): Schnittstelle in einer Tabelle QITAB { piid, dwOffset } suchen.
+/// IUnknown meint den ersten Eintrag. Dokumentation „QISearch function“.
+unsafe extern "win64" fn QISearch(this: usize, tab: *const u8, iid: *const u8, out: *mut u8) -> i32 {
+    const IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+    let ps = crate::wow::ptr_size();
+    if out.is_null() {
+        return 0x8000_4003_u32 as i32; // E_POINTER
+    }
+    let want = (iid as *const [u8; 16]).read_unaligned();
+    let mut e = tab;
+    loop {
+        let id = crate::wow::get_ptr(e) as *const [u8; 16];
+        if id.is_null() {
+            crate::wow::put_ptr(out, 0);
+            return 0x8000_4002_u32 as i32; // E_NOINTERFACE
+        }
+        if id.read_unaligned() == want || want == IUNKNOWN {
+            let obj = this.wrapping_add_signed((e.add(ps) as *const i32).read_unaligned() as isize);
+            let vt = crate::wow::get_ptr(obj as *const u8) as *const u8;
+            crate::wow::call_app(crate::wow::get_ptr(vt.add(ps)), &[obj]); // AddRef
+            crate::wow::put_ptr(out, obj);
+            return 0;
+        }
+        e = e.add(2 * ps);
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        SHStrDupW,
+        QISearch,
         IsOS,
         PathFileExistsW,
         PathFileExistsA,

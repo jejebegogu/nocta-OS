@@ -228,6 +228,34 @@ unsafe extern "win64" fn GetConsoleScreenBufferInfo(h: usize, info: *mut u8) -> 
     TRUE
 }
 
+/// Wie GetConsoleScreenBufferInfo, dazu Farbtabelle (COLORREF) der 16 Konsolenfarben
+unsafe extern "win64" fn GetConsoleScreenBufferInfoEx(h: usize, info: *mut u8) -> Bool {
+    if info.is_null() || (info as *const u32).read_unaligned() < 96 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if GetConsoleScreenBufferInfo(h, info.add(4)) == 0 {
+        return FALSE;
+    }
+    (info.add(26) as *mut u16).write_unaligned(0xF5); // Farben eines Aufklappfensters
+    (info.add(28) as *mut u32).write_unaligned(0); // kein Vollbild
+    const COLORS: [u32; 16] = [
+        0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF,
+        0xFF00FF, 0x00FFFF, 0xFFFFFF,
+    ];
+    std::ptr::copy_nonoverlapping(COLORS.as_ptr() as *const u8, info.add(32), 64);
+    TRUE
+}
+/// Bekannt ist nur der eigene Prozess; wer sonst am Terminal hängt, wird nicht gemeldet
+unsafe extern "win64" fn GetConsoleProcessList(list: *mut u32, n: u32) -> u32 {
+    if list.is_null() || n == 0 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    list.write_unaligned(libc::getpid() as u32);
+    1
+}
+
 /// Windows-Farbbits (Blau 1, Grün 2, Rot 4, Hell 8) → ANSI-Farbnummer (Rot 1, Grün 2, Blau 4)
 fn ansi_color(bits: u16) -> u16 {
     (bits & 2) | ((bits & 1) << 2) | ((bits & 4) >> 2)
@@ -420,6 +448,8 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetConsoleScreenBufferInfoEx,
+        GetConsoleProcessList,
         GetConsoleMode,
         SetConsoleMode,
         WriteConsoleW,

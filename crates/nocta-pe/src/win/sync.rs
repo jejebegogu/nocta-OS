@@ -1036,6 +1036,8 @@ fn finish(h: usize, code: u32) {
         *c = code;
     }
     changed();
+    drop(g);
+    forget(h);
 }
 
 fn create_thread(stack: usize, start: usize, param: usize, flags: u32, id_out: *mut u32) -> usize {
@@ -1045,6 +1047,9 @@ fn create_thread(stack: usize, start: usize, param: usize, flags: u32, id_out: *
     }
     let suspend = (flags & CREATE_SUSPENDED != 0) as u32;
     let h = new_object(Obj::Thread { done: false, code: STILL_ACTIVE, suspend, tid: 0 });
+    // Der laufende Thread hält selbst eine Referenz, auch wenn das Programm sein Handle gleich
+    // schließt (Go tut das): GetCurrentThread und OpenThread brauchen das Objekt weiter
+    table().as_mut().unwrap().refs.insert(h, 2);
     // Windows-Standard: 1 MiB Stack; kleinere Wünsche aufrunden
     let size = stack.max(1 << 20);
     let spawned = std::thread::Builder::new().name("win-thread".into()).stack_size(size).spawn(move || thread_main(h, start, param));
@@ -1110,17 +1115,30 @@ extern "win64" fn ResumeThread(h: usize) -> u32 {
         return super::process::resume(pid);
     }
     with_obj(h, |o| match o {
-        Obj::Thread { suspend, .. } => {
-            let prev = *suspend;
-            *suspend = suspend.saturating_sub(1);
-            Some(prev)
+        Obj::Thread { suspend: s @ 1.., .. } => {
+            *s -= 1;
+            Some(*s + 1)
         }
+        Obj::Thread { .. } => Some(0),
         _ => None,
     })
+    .map(|n| if n == 0 { super::suspend::resume(h).unwrap_or(0) } else { n })
     .unwrap_or(u32::MAX)
 }
 
-extern "win64" fn GetThreadId(h: usize) -> u32 {
+/// SuspendThread für einen Thread, der mit CREATE_SUSPENDED noch wartet: Zähler erhöhen, bisheriger
+/// Stand zurück. None: Er läuft schon.
+pub(super) fn suspend_unstarted(h: usize) -> Option<u32> {
+    with_obj(h, |o| match o {
+        Obj::Thread { suspend: s @ 1.., .. } => {
+            *s += 1;
+            Some(*s - 1)
+        }
+        _ => None,
+    })
+}
+
+pub(super) extern "win64" fn GetThreadId(h: usize) -> u32 {
     if h == CURRENT_THREAD {
         return tid();
     }

@@ -118,11 +118,13 @@ impl Index {
     }
 }
 
-/// Name und Herausgeber je Paket (aus der Sprachdatei der neuesten Version)
+/// Name, Herausgeber und Kurzbeschreibung je Paket (aus der Sprachdatei der neuesten Version)
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Names {
     pub name: String,
     pub publisher: String,
+    /// ShortDescription, auf eine Zeile gebracht
+    pub summary: String,
 }
 
 const NAMES_FILE: &str = "nocta-names.tsv";
@@ -199,9 +201,8 @@ impl Index {
         }
         let mut out = String::new();
         for (id, v, o) in &want {
-            let (name, publisher) = texts.get(o).map(|t| names_from_yaml(t)).unwrap_or_default();
-            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-            out.push_str(&format!("{id}\t{v}\t{}\t{}\n", clean(&name), clean(&publisher)));
+            let n = texts.get(o).map(|t| names_from_yaml(t)).unwrap_or_default();
+            out.push_str(&format!("{id}\t{v}\t{}\t{}\t{}\n", n.name, n.publisher, n.summary));
         }
         std::fs::write(self.dir.join(NAMES_FILE), out).map_err(|e| e.to_string())?;
         progress(1.0);
@@ -214,8 +215,10 @@ impl Index {
         if let Ok(t) = std::fs::read_to_string(self.dir.join(NAMES_FILE)) {
             for l in t.lines() {
                 let f: Vec<&str> = l.split('\t').collect();
-                if f.len() == 4 {
-                    m.insert(f[0].to_lowercase(), Names { name: f[2].to_string(), publisher: f[3].to_string() });
+                // Ältere Listen haben noch keine Kurzbeschreibung (vier Spalten)
+                if f.len() >= 4 {
+                    let summary = f.get(4).unwrap_or(&"").to_string();
+                    m.insert(f[0].to_lowercase(), Names { name: f[2].to_string(), publisher: f[3].to_string(), summary });
                 }
             }
         }
@@ -223,12 +226,11 @@ impl Index {
     }
 }
 
-/// PackageName und Publisher aus einer Manifestdatei
-pub fn names_from_yaml(t: &str) -> (String, String) {
-    match serde_yaml::from_str::<serde_yaml::Value>(t) {
-        Ok(v) => (s(&v, "PackageName").unwrap_or_default(), s(&v, "Publisher").unwrap_or_default()),
-        Err(_) => Default::default(),
-    }
+/// PackageName, Publisher und ShortDescription aus einer Manifestdatei, je in einer Zeile
+pub fn names_from_yaml(t: &str) -> Names {
+    let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(t) else { return Names::default() };
+    let line = |k: &str| s(&v, k).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    Names { name: line("PackageName"), publisher: line("Publisher"), summary: line("ShortDescription") }
 }
 
 fn pipe_git_bytes(dir: &Path, args: &[&str], input: &str) -> Result<Vec<u8>> {
@@ -431,14 +433,19 @@ impl Manifest {
 /// Installer-Arten, die nocta-pe still ausführen kann
 pub fn supported_kind(i: &Installer) -> bool {
     match i.kind.as_str() {
-        "inno" | "nullsoft" | "msi" | "wix" => true,
+        "inno" | "nullsoft" | "msi" | "wix" | "msix" | "appx" => true,
         // „exe“ nur mit bekanntem Schalter für die stille Installation
         "exe" => i.silent.is_some(),
         _ => false,
     }
 }
 
-/// Passenden Installer wählen: unterstützte Art, x64 vor x86 vor neutral, Benutzer vor Maschine
+/// MSIX-Pakete laufen ohne Paketidentität (KI-PE-074), deshalb haben andere Installer Vorrang
+fn is_msix(i: &Installer) -> bool {
+    matches!(i.kind.as_str(), "msix" | "appx")
+}
+
+/// Passenden Installer wählen: unterstützte Art, x64 vor x86 vor neutral, MSIX zuletzt, Benutzer vor Maschine
 pub fn choose(m: &Manifest) -> Result<&Installer> {
     let arch_rank = |a: &str| match a {
         "x64" => 0,
@@ -454,11 +461,11 @@ pub fn choose(m: &Manifest) -> Result<&Installer> {
     m.installers
         .iter()
         .filter(|i| supported_kind(i) && arch_rank(&i.arch) < 9)
-        .min_by_key(|i| (arch_rank(&i.arch), scope_rank(&i.scope)))
+        .min_by_key(|i| (arch_rank(&i.arch), is_msix(i), scope_rank(&i.scope)))
         .ok_or_else(|| {
             let kinds: Vec<String> = m.installers.iter().map(|i| format!("{} {}", i.arch, i.kind)).collect();
             format!(
-                "{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: msi, wix, inno, nullsoft, exe mit Silent-Schalter)",
+                "{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: msi, wix, msix, appx, inno, nullsoft, exe mit Silent-Schalter)",
                 m.id,
                 m.version,
                 kinds.join(", ")
@@ -472,6 +479,7 @@ pub fn silent_args(i: &Installer) -> Vec<String> {
         "inno" => "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-".into(),
         "nullsoft" => "/S".into(),
         "msi" | "wix" => "/qn /norestart".into(),
+        "msix" | "appx" => "--silent".into(),
         _ => String::new(),
     });
     let mut v = split_args(&base);
@@ -557,8 +565,13 @@ pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let name = i.url.rsplit('/').next().filter(|n| !n.is_empty() && !n.contains('?')).unwrap_or("installer.exe");
-    let ext = if matches!(i.kind.as_str(), "msi" | "wix") { ".msi" } else { ".exe" };
-    let name = if name.to_lowercase().ends_with(ext) { name.to_string() } else { format!("{name}{ext}") };
+    let exts: &[&str] = match i.kind.as_str() {
+        "msi" | "wix" => &[".msi"],
+        "msix" | "appx" => &[".msix", ".appx", ".msixbundle", ".appxbundle"],
+        _ => &[".exe"],
+    };
+    let known = exts.iter().any(|x| name.to_lowercase().ends_with(x));
+    let name = if known { name.to_string() } else { format!("{name}{}", exts[0]) };
     let target = dir.join(name);
     if target.exists() && sha256_file(&target).ok().as_deref() == Some(i.sha256.as_str()) {
         return Ok(target);

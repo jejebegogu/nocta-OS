@@ -264,6 +264,11 @@ sysconf_check() {
     apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"' && [ "$(nocta-sysconf get updates.automatic)" = true ] && au=yes
     log "NOCTA-DRM-LOG: sysconf3: ssh an=$ssh_on aus=$ssh_off zram=$z1→${z2:-?} ($zr) autoupdate=$au $(tail -n 3 /run/nocta-sysconf.log | tr '\n' ' ')"
     [ $ssh_on = yes ] && [ $ssh_off = yes ] && [ $zr = yes ] && [ $au = yes ] && msg="$msg sysconf3=ok"
+    # Boot-Manager (D-110): zweimal setzen, denn vorhandene EFI-Variablen schützt efivarfs vor dem Ändern
+    if nocta-sysconf set boot.timeout 6 && nocta-sysconf set boot.timeout 5 && [ "$(nocta-sysconf get boot.timeout)" = 5 ]; then
+        msg="$msg bootset=ok"
+    fi 2>> /run/nocta-sysconf.log
+    log "NOCTA-DRM-LOG: boot-menu: $(journalctl -b -u nocta-boot-menu --no-pager -o cat | grep '^boot-menu' | tail -n 2 | tr '\n' ' ') $(tail -n 1 /run/nocta-sysconf.log)"
 }
 sysconf_check
 

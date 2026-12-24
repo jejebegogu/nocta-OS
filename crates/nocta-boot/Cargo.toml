@@ -1,0 +1,20 @@
+[package]
+name = "nocta-boot"
+description = "Grafisches Startmenü von Nocta (UEFI-Programm vor systemd-boot)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ab_glyph = { version = "0.2", default-features = false, features = ["libm"] }
+libm = "0.2"
+
+[target.'cfg(target_os = "uefi")'.dependencies]
+uefi = { version = "0.42", features = ["alloc", "global_allocator"] }
+
+[build-dependencies]
+nocta-design = { path = "../nocta-design" }
+
+[[bin]]
+name = "nocta-boot"
+path = "src/main.rs"

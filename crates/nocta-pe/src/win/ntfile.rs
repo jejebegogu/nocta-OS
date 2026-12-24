@@ -567,6 +567,16 @@ unsafe extern "win64" fn NtQueryDirectoryFile(
     iosb(io, 0, used)
 }
 
+/// NtQueryDirectoryFile für GetFileInformationByHandleEx: Fehler landen in GetLastError
+pub(super) unsafe fn read_directory(h: usize, out: *mut u8, len: u32, class: u32, restart: bool) -> i32 {
+    let mut io = [0u64; 2];
+    let st = NtQueryDirectoryFile(h, 0, 0, 0, io.as_mut_ptr() as *mut u8, out, len, class, 0, std::ptr::null(), restart as u8);
+    if st != 0 {
+        crate::teb::set_last_error(super::aio::win32_of(st));
+    }
+    (st == 0) as i32
+}
+
 // ---- System und Prozess -----------------------------------------------------------------------
 
 unsafe fn reply(b: Buf, out: *mut u8, len: u32, ret: *mut u32) -> u32 {
@@ -626,7 +636,6 @@ unsafe extern "win64" fn NtQueryInformationProcess(h: usize, class: u32, out: *m
     reply(b, out, len, ret)
 }
 
-/// RtlGetVersion(OSVERSIONINFO(EX)W*): wie GetVersionEx, liefert aber NTSTATUS
 /// SectionBasicInformation: Basisadresse (0, frei wählbar), Merkmale, Größe. Abbildungen von
 /// Programmdateien (SEC_IMAGE) legen wir nicht als Handle an, deshalb kommt das Merkmal nie vor.
 unsafe extern "win64" fn NtQuerySection(h: usize, class: u32, out: *mut u8, len: usize, ret: *mut u8) -> u32 {
@@ -651,6 +660,44 @@ unsafe extern "win64" fn NtQuerySection(h: usize, class: u32, out: *mut u8, len:
     }
     0
 }
+/// Ist der letzte Teil eines Pfads ein reservierter Gerätename? 0 oder Lage (obere 16 Bit) und Länge
+/// (untere 16 Bit) in Bytes. Namen und Regeln nach „Naming Files, Paths, and Namespaces“: Groß- und
+/// Kleinschreibung egal, Endung und Leerzeichen am Ende zählen nicht mit.
+unsafe extern "win64" fn RtlIsDosDeviceName_U(name: *const u16) -> u32 {
+    super::fs::str_w(name).map_or(0, |p| dos_device(&p))
+}
+fn dos_device(path: &str) -> u32 {
+    let start = path.rfind(['\\', '/', ':']).filter(|&i| i + 1 < path.len()).map_or(0, |i| i + 1);
+    let base = path[start..].split(['.', ':']).next().unwrap_or_default().trim_end_matches(' ');
+    let up = base.to_uppercase();
+    let numbered = ["COM", "LPT"].iter().any(|k| {
+        let mut rest = up.strip_prefix(k).unwrap_or_default().chars();
+        matches!((rest.next(), rest.next()), (Some('1'..='9' | '¹' | '²' | '³'), None))
+    });
+    if !numbered && !["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&up.as_str()) {
+        return 0;
+    }
+    let bytes = |s: &str| s.encode_utf16().count() as u32 * 2;
+    bytes(&path[..start]) << 16 | bytes(base)
+}
+/// Version in drei Zahlen; die oberen vier Bits der Build-Nummer kennzeichnen eine freie Ausgabe
+/// (Microsoft beschreibt die Funktion nicht, golang.org/x/sys ruft sie so auf)
+unsafe extern "win64" fn RtlGetNtVersionNumbers(major: *mut u32, minor: *mut u32, build: *mut u32) {
+    let v = super::sysinfo::VERSION;
+    for (p, n) in [(major, v.0), (minor, v.1), (build, v.2 | 0xF000_0000)] {
+        if !p.is_null() {
+            p.write_unaligned(n);
+        }
+    }
+}
+/// RtlGetCurrentPeb: steht im TEB, 32 Bit bei FS:[0x30], 64 Bit bei GS:[0x60] (winternl.h)
+unsafe extern "win64" fn RtlGetCurrentPeb() -> usize {
+    if crate::wow::active() {
+        return crate::wow::get_ptr((crate::wow::thread().teb as usize + 0x30) as *const u8);
+    }
+    crate::teb::peb()
+}
+/// RtlGetVersion(OSVERSIONINFO(EX)W*): wie GetVersionEx, liefert aber NTSTATUS
 unsafe extern "win64" fn RtlGetVersion(p: *mut u8) -> u32 {
     if super::sysinfo::fill_version(p, true) == 0 {
         return STATUS_INVALID_PARAMETER;
@@ -730,5 +777,22 @@ pub fn exports() -> super::ExportTable {
         NtCancelIoFileEx,
         NtClose,
         RtlGetVersion,
+        RtlGetCurrentPeb,
+        RtlGetNtVersionNumbers,
+        RtlIsDosDeviceName_U,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dos_device_names() {
+        let d = super::dos_device;
+        assert_eq!(d("nul"), 6);
+        assert_eq!(d("C:\\a\\Com1.txt"), 10 << 16 | 8);
+        assert_eq!(d("lpt² "), 8);
+        for free in ["", "null", "COM", "COM0", "COM10", "a.nul", "C:\\con\\x", "ä"] {
+            assert_eq!(d(free), 0, "{free}");
+        }
+    }
 }

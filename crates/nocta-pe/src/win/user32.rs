@@ -2727,13 +2727,15 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
         });
         eprintln!("nocta-pe: SetWindowPos({hwnd:#x} {}) → {x},{y} {w}×{h} Flags {flags:#x}", c.unwrap_or_default());
     }
-    let cur = ui(|u| {
-        u.wnds.get(&hwnd).map(|wn| {
-            let (l, t, r, b) = nc_size(wn.style, wn.bars);
-            (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
+    let outer = || {
+        ui(|u| {
+            u.wnds.get(&hwnd).map(|wn| {
+                let (l, t, r, b) = nc_size(wn.style, wn.bars);
+                (wn.x, wn.y, wn.cw + l + r, wn.ch + t + b)
+            })
         })
-    });
-    let Some((cx, cy, cw, ch)) = cur else {
+    };
+    let Some((cx, cy, cw, ch)) = outer() else {
         teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
         return 0;
     };
@@ -2746,6 +2748,9 @@ fn set_window_pos(hwnd: usize, after: usize, x: i32, y: i32, w: i32, h: i32, fla
             let (r, f, a) = p.get();
             // Was das Programm nicht ändern soll, bleibt
             let (rx, ry) = if f & SWP_NOMOVE != 0 { (cx, cy) } else { (r.0, r.1) };
+            // Chromium nimmt in dieser Nachricht die Titelleiste aus dem Stil; die Außengröße danach zählt,
+            // sonst wüchse der Inhalt jedes Mal um ihre Höhe
+            let (_, _, cw, ch) = outer().unwrap_or((cx, cy, cw, ch));
             let (rw, rh) = if f & SWP_NOSIZE != 0 { (cw, ch) } else { (r.2.max(0), r.3.max(0)) };
             ((rx, ry, rw, rh), f, a)
         }

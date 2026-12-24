@@ -9,6 +9,9 @@ NGroup {
     id: g
     property string group
     title: group
+    // Schlüssel, die gerade keine Wirkung hätten und deshalb nicht gezeigt werden
+    property var hidden: []
+    onHiddenChanged: rebuild()
     // Schlüsselliste nur neu bauen, wenn sich die Menge ändert – sonst würden Delegaten (und
     // offene Auswahllisten) bei jedem Neulesen neu erzeugt.
     property var keys: []
@@ -16,7 +19,7 @@ NGroup {
     property var errors: ({})
     function rebuild() {
         const m = {}, k = [];
-        for (const s of sysconf.settings) if (s.group === g.group) { m[s.key] = s; k.push(s.key) }
+        for (const s of sysconf.settings) if (s.group === g.group && g.hidden.indexOf(s.key) < 0) { m[s.key] = s; k.push(s.key) }
         byKey = m;
         if (JSON.stringify(k) !== JSON.stringify(keys)) keys = k;
     }

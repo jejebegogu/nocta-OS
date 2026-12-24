@@ -34,10 +34,10 @@ fn manifest_lesen_und_installer_waehlen() {
 fn nicht_unterstuetzte_installer_klar_ablehnen() {
     let mut m = inno();
     for i in &mut m.installers {
-        i.kind = "msix".into();
+        i.kind = "burn".into();
     }
     let e = choose(&m).unwrap_err();
-    assert!(e.contains("msix") && e.contains("unterstützt"), "{e}");
+    assert!(e.contains("burn") && e.contains("unterstützt"), "{e}");
     // exe nur mit Silent-Schalter
     m.installers[0].kind = "exe".into();
     assert!(choose(&m).is_err());
@@ -51,6 +51,19 @@ fn msi_pakete_still_installieren() {
     m.installers.truncate(1);
     (m.installers[0].kind, m.installers[0].custom) = ("wix".into(), Some("ADDLOCAL=ALL".into()));
     assert_eq!(silent_args(choose(&m).unwrap()), ["/qn", "/norestart", "ADDLOCAL=ALL"]);
+}
+
+#[test]
+fn msix_pakete_still_installieren() {
+    let mut m = inno();
+    m.installers.truncate(1);
+    (m.installers[0].kind, m.installers[0].custom) = ("msix".into(), None);
+    assert_eq!(silent_args(choose(&m).unwrap()), ["--silent"]);
+    // Gibt es daneben einen klassischen Installer, gewinnt der
+    let mut msi = m.installers[0].clone();
+    msi.kind = "msi".into();
+    m.installers.push(msi);
+    assert_eq!(choose(&m).unwrap().kind, "msi");
 }
 
 #[test]
@@ -121,6 +134,13 @@ fn lokaler_index() {
     assert_eq!(e.versions, ["6.7.3"]);
     assert_eq!(index.manifest(&e, None).unwrap(), inno());
     assert!(index.manifest(&e, Some("1.0")).unwrap_err().contains("6.7.3"));
+    // Namensliste mit Kurzbeschreibung in einer Zeile; Listen älterer Fassungen bleiben lesbar
+    assert_eq!(index.build_names(|_| {}).unwrap(), 1);
+    let n = &index.names()["jrsoftware.innosetup"];
+    assert_eq!((n.name.as_str(), n.publisher.as_str()), ("Inno Setup 6", "jrsoftware.org"));
+    assert!(n.summary.starts_with("Inno Setup is an open-source") && n.summary.ends_with("worldwide."), "{}", n.summary);
+    std::fs::write(index.dir.join("nocta-names.tsv"), "A.B\t1.0\tBee\tWir\n").unwrap();
+    assert_eq!((index.names()["a.b"].name.as_str(), index.names()["a.b"].summary.as_str()), ("Bee", ""));
     // Aktualisieren holt neue Versionen
     let d2 = src.join("manifests/j/JRSoftware/InnoSetup/6.8.0");
     std::fs::create_dir_all(&d2).unwrap();

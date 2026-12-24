@@ -324,7 +324,7 @@ fn fold(s: &str, flags: u32) -> String {
     t
 }
 
-unsafe extern "win64" fn CompareStringW(_lcid: u32, flags: u32, a: *const u16, na: i32, b: *const u16, nb: i32) -> i32 {
+pub(super) unsafe extern "win64" fn CompareStringW(_lcid: u32, flags: u32, a: *const u16, na: i32, b: *const u16, nb: i32) -> i32 {
     let (Some(a), Some(b)) = (wtext(a, na), wtext(b, nb)) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -1112,7 +1112,7 @@ unsafe extern "win64" fn GetSystemDefaultLocaleName(buf: *mut u16, cap: i32) -> 
 unsafe extern "win64" fn IsValidLocaleName(name: *const u16) -> Bool {
     (!name.is_null() && lcid_of(name).is_some()) as Bool
 }
-unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mut u16, cap: i32) -> i32 {
+pub(super) unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mut u16, cap: i32) -> i32 {
     match lcid_of(name) {
         Some(l) => GetLocaleInfoW(l, lctype, buf, cap),
         None => bad_locale(),

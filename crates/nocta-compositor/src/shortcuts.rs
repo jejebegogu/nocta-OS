@@ -34,6 +34,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ("calculator", "super+c"),
     ("lock", "super+l"),
     ("screenshot-area", "super+shift+s"),
+    ("project", "super+p"),
     ("minimize", "super+m"),
     ("restore", "super+shift+m"),
     ("terminal", "super+return"),

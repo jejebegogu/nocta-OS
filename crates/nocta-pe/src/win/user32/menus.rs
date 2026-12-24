@@ -34,6 +34,14 @@ pub const WM_MENUSELECT: u32 = 0x011F;
 pub const SC_MOUSEMENU: usize = 0xF090;
 pub const SC_KEYMENU: usize = 0xF100;
 
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INVALID_MENU_HANDLE: u32 = 1401;
+
+fn fail(code: u32) -> i32 {
+    crate::teb::set_last_error(code);
+    0
+}
+
 const ROW: i32 = 28;
 const SEP: i32 = 9;
 const PAD: i32 = 6;
@@ -53,6 +61,8 @@ struct Item {
 #[derive(Clone, Debug, Default)]
 struct Menu {
     items: Vec<Item>,
+    /// MENUINFO ab dwStyle: Stil, größte Höhe, Pinsel, Hilfekennung, Daten
+    info: [usize; 5],
 }
 
 static MENUS: Mutex<Option<HashMap<usize, Menu>>> = Mutex::new(None);
@@ -262,6 +272,67 @@ extern "win64" fn GetMenuItemID(h: usize, pos: i32) -> u32 {
         m.get(&h)
             .and_then(|menu| menu.items.get(pos.max(0) as usize))
             .map_or(u32::MAX, |it| if it.sub != 0 { u32::MAX } else { it.id as u32 })
+    })
+}
+/// MENUINFO { cbSize, fMask, dwStyle, cyMax, hbrBack, dwContextHelpID, dwMenuData }: Lage der
+/// Felder ab dwStyle und ihr Bit in fMask
+fn info_fields() -> [(usize, u32, bool); 5] {
+    let ps = crate::wow::ptr_size();
+    let back = 16;
+    let help = back + ps;
+    [(8, 0x10, false), (12, 0x1, false), (back, 0x2, true), (help, 0x4, false), (help + ps, 0x8, true)]
+}
+unsafe extern "win64" fn GetMenuInfo(h: usize, p: *mut u8) -> i32 {
+    let Some(info) = menus(|m| m.get(&h).map(|m| m.info)) else { return fail(ERROR_INVALID_MENU_HANDLE) };
+    if p.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let mask = (p.add(4) as *const u32).read_unaligned();
+    for ((off, bit, ptr), v) in info_fields().into_iter().zip(info) {
+        if mask & bit == 0 {
+            continue;
+        }
+        if ptr {
+            crate::wow::put_ptr(p.add(off), v);
+        } else {
+            (p.add(off) as *mut u32).write_unaligned(v as u32);
+        }
+    }
+    1
+}
+/// Gemerkt wird alles; auf die Darstellung wirkt nichts davon (KI-PE-073)
+unsafe extern "win64" fn SetMenuInfo(h: usize, p: *const u8) -> i32 {
+    if p.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let mask = (p.add(4) as *const u32).read_unaligned();
+    let ok = menus(|m| {
+        let Some(menu) = m.get_mut(&h) else { return false };
+        for ((off, bit, ptr), v) in info_fields().into_iter().zip(menu.info.iter_mut()) {
+            if mask & bit != 0 {
+                *v = if ptr { crate::wow::get_ptr(p.add(off)) } else { (p.add(off) as *const u32).read_unaligned() as usize };
+            }
+        }
+        true
+    });
+    if ok {
+        1
+    } else {
+        fail(ERROR_INVALID_MENU_HANDLE)
+    }
+}
+/// MFS_DEFAULT (0x1000) höchstens an einem Eintrag; -1 nimmt die Vorauswahl zurück
+extern "win64" fn SetMenuDefaultItem(h: usize, key: u32, by_pos: u32) -> i32 {
+    menus(|m| {
+        let Some(menu) = m.get_mut(&h) else { return fail(ERROR_INVALID_MENU_HANDLE) };
+        let i = menu.items.iter().enumerate().position(|(i, it)| if by_pos != 0 { i == key as usize } else { it.id == key as usize });
+        if i.is_none() && key != u32::MAX {
+            return fail(1456); // ERROR_MENU_ITEM_NOT_FOUND
+        }
+        for (k, it) in menu.items.iter_mut().enumerate() {
+            it.flags = if Some(k) == i { it.flags | 0x1000 } else { it.flags & !0x1000 };
+        }
+        1
     })
 }
 extern "win64" fn GetMenuState(h: usize, key: u32, flags: u32) -> u32 {
@@ -1282,6 +1353,9 @@ pub(super) fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        GetMenuInfo,
+        SetMenuInfo,
+        SetMenuDefaultItem,
         GetSystemMenu,
         CreateMenu,
         CreatePopupMenu,

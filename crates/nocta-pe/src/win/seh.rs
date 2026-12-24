@@ -387,6 +387,26 @@ extern "win64" fn RtlUnwind(frame: usize, ip: usize, rec: *mut ExceptionRecord, 
 // ---- Verteilung ---------------------------------------------------------------------------
 
 pub(crate) static VECTORED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new()); // (id, handler)
+/// AddVectoredContinueHandler: laufen, sobald entschieden ist, dass es weitergeht, oder wenn niemand
+/// die Ausnahme behandelt hat. Go-Programme beenden sich im zweiten Fall über den letzten davon.
+pub(crate) static CONTINUE: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+/// Ruft die Handler einer Liste der Reihe nach auf, bis einer EXCEPTION_CONTINUE_EXECUTION meldet
+fn call_vectored(list: &Mutex<Vec<(usize, usize)>>, rec: &mut ExceptionRecord, ctx: &mut Context) -> bool {
+    let handlers: Vec<usize> = list.lock().unwrap().iter().map(|v| v.1).collect();
+    handlers.into_iter().any(|h| {
+        let mut ptrs = ExceptionPointers { record: rec, context: ctx };
+        // SAFETY: vom Programm registrierte Funktion PVECTORED_EXCEPTION_HANDLER.
+        let f: extern "win64" fn(*mut ExceptionPointers) -> i32 = unsafe { std::mem::transmute(h) };
+        f(&mut ptrs) == -1
+    })
+}
+
+/// Ausnahme behandelt: Fortsetzungs-Handler, dann weiter am (womöglich geänderten) Kontext
+fn resume(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
+    call_vectored(&CONTINUE, rec, ctx);
+    restore(ctx)
+}
 
 /// Nachgeladene Importe (/DELAYLOAD) melden Fehlendes als Ausnahme mit DelayLoadInfo. Meist fängt sie
 /// niemand, und das Programm endet stumm; der Name gehört deshalb auf stderr.
@@ -421,18 +441,18 @@ extern "sysv64" fn raise_impl(ctx: *mut Context, code: u32, flags: u32, n: u32, 
 
 /// Verteilt eine Ausnahme. Kehrt nur zurück, wenn niemand sie behandelt hat und der
 /// Top-Level-Filter „weitersuchen“ sagt – dann endet der Prozess.
+///
+/// Die vektorisierten Handler kommen zuerst und mit wenig eigenem Stapel: Go-Routinen haben nur
+/// ein paar KiB, und unter Windows reicht das für die Zustellung.
 fn dispatch(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
-    // 1. Vektorisierte Handler
-    let handlers: Vec<usize> = VECTORED.lock().unwrap().iter().map(|v| v.1).collect();
-    for h in handlers {
-        let mut ptrs = ExceptionPointers { record: rec, context: ctx };
-        // SAFETY: vom Programm registrierte Funktion PVECTORED_EXCEPTION_HANDLER.
-        let f: extern "win64" fn(*mut ExceptionPointers) -> i32 = unsafe { std::mem::transmute(h) };
-        if f(&mut ptrs) == -1 {
-            restore(ctx);
-        }
+    if call_vectored(&VECTORED, rec, ctx) {
+        resume(rec, ctx);
     }
-    // 2. Frames abgehen
+    walk_frames(rec, ctx)
+}
+
+#[inline(never)]
+fn walk_frames(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
     let mut cur = ctx.clone();
     let mut last_rsp = 0u64;
     loop {
@@ -491,7 +511,7 @@ fn dispatch(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
                     let mut r2 = ExceptionRecord::new(STATUS_NONCONTINUABLE_EXCEPTION, EXCEPTION_NONCONTINUABLE, ctx.rip(), &[]);
                     unhandled(&mut r2, ctx);
                 }
-                restore(ctx);
+                resume(rec, ctx);
             }
         }
         let rsp = cur.rsp();
@@ -511,10 +531,13 @@ fn unhandled(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
         // SAFETY: vom Programm gesetzter LPTOP_LEVEL_EXCEPTION_FILTER.
         let f: extern "win64" fn(*mut ExceptionPointers) -> i32 = unsafe { std::mem::transmute(filter) };
         match f(&mut ptrs) {
-            -1 => restore(ctx),         // EXCEPTION_CONTINUE_EXECUTION
+            -1 => resume(rec, ctx),     // EXCEPTION_CONTINUE_EXECUTION
             1 => exit_with(rec, false), // EXCEPTION_EXECUTE_HANDLER: still beenden
             _ => {}
         }
+    }
+    if call_vectored(&CONTINUE, rec, ctx) {
+        restore(ctx);
     }
     exit_with(rec, true)
 }
@@ -841,9 +864,9 @@ pub unsafe extern "win64" fn __C_specific_handler(
 
 static NEXT_VEH_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
-extern "win64" fn AddVectoredExceptionHandler(first: u32, h: usize) -> usize {
+fn add_vectored(list: &Mutex<Vec<(usize, usize)>>, first: u32, h: usize) -> usize {
     let id = NEXT_VEH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut v = VECTORED.lock().unwrap();
+    let mut v = list.lock().unwrap();
     if first != 0 {
         v.insert(0, (id, h));
     } else {
@@ -851,11 +874,23 @@ extern "win64" fn AddVectoredExceptionHandler(first: u32, h: usize) -> usize {
     }
     id
 }
-extern "win64" fn RemoveVectoredExceptionHandler(id: usize) -> u32 {
-    let mut v = VECTORED.lock().unwrap();
+fn remove_vectored(list: &Mutex<Vec<(usize, usize)>>, id: usize) -> u32 {
+    let mut v = list.lock().unwrap();
     let n = v.len();
     v.retain(|e| e.0 != id);
     (v.len() != n) as u32
+}
+extern "win64" fn AddVectoredExceptionHandler(first: u32, h: usize) -> usize {
+    add_vectored(&VECTORED, first, h)
+}
+extern "win64" fn RemoveVectoredExceptionHandler(id: usize) -> u32 {
+    remove_vectored(&VECTORED, id)
+}
+extern "win64" fn AddVectoredContinueHandler(first: u32, h: usize) -> usize {
+    add_vectored(&CONTINUE, first, h)
+}
+extern "win64" fn RemoveVectoredContinueHandler(id: usize) -> u32 {
+    remove_vectored(&CONTINUE, id)
 }
 
 unsafe extern "win64" fn RtlLookupFunctionEntry(pc: u64, base: *mut u64, _hist: usize) -> *const RuntimeFunction {
@@ -925,6 +960,8 @@ pub fn kernel32_exports() -> super::ExportTable {
         ("RtlPcToFileHeader", RtlPcToFileHeader as *const () as usize),
         ("AddVectoredExceptionHandler", AddVectoredExceptionHandler as *const () as usize),
         ("RemoveVectoredExceptionHandler", RemoveVectoredExceptionHandler as *const () as usize),
+        ("AddVectoredContinueHandler", AddVectoredContinueHandler as *const () as usize),
+        ("RemoveVectoredContinueHandler", RemoveVectoredContinueHandler as *const () as usize),
         ("UnhandledExceptionFilter", UnhandledExceptionFilter as *const () as usize),
     ]
 }
@@ -989,12 +1026,83 @@ unsafe fn raw_backtrace() {
     _Unwind_Backtrace(frame, &mut n as *mut u32 as *mut libc::c_void);
 }
 
+/// Register im ucontext nach Windows-Nummerierung (siehe `Context::reg`)
+const GREGS: [i32; 16] = [
+    libc::REG_RAX,
+    libc::REG_RCX,
+    libc::REG_RDX,
+    libc::REG_RBX,
+    libc::REG_RSP,
+    libc::REG_RBP,
+    libc::REG_RSI,
+    libc::REG_RDI,
+    libc::REG_R8,
+    libc::REG_R9,
+    libc::REG_R10,
+    libc::REG_R11,
+    libc::REG_R12,
+    libc::REG_R13,
+    libc::REG_R14,
+    libc::REG_R15,
+];
+
+/// CONTEXT aus einem Signalrahmen
+///
+/// # Safety
+/// `uc` stammt vom Kernel, der zugehörige Signalhandler läuft noch.
+pub(super) unsafe fn context_of(uc: &libc::ucontext_t) -> Context {
+    let g = &uc.uc_mcontext.gregs;
+    let mut ctx = Context::default();
+    ctx.set_u64_at(unwind::CTX_FLAGS, CONTEXT_FULL_FLAGS as u64);
+    for (n, r) in GREGS.into_iter().enumerate() {
+        ctx.set_reg(n as u8, g[r as usize] as u64);
+    }
+    ctx.set_rip(g[libc::REG_RIP as usize] as u64);
+    let efl = g[libc::REG_EFL as usize] as u32;
+    ctx.0[unwind::CTX_EFLAGS..unwind::CTX_EFLAGS + 4].copy_from_slice(&efl.to_le_bytes());
+    ctx.0[unwind::CTX_SEGCS..unwind::CTX_SEGCS + 2].copy_from_slice(&0x33u16.to_le_bytes());
+    ctx.0[unwind::CTX_SEGSS..unwind::CTX_SEGSS + 2].copy_from_slice(&0x2Bu16.to_le_bytes());
+    let fp = uc.uc_mcontext.fpregs;
+    if !fp.is_null() {
+        // FXSAVE-Bild samt XMM-Registern, im CONTEXT gleich aufgebaut
+        let fpb = std::slice::from_raw_parts(fp as *const u8, 512);
+        ctx.0[unwind::CTX_FLTSAVE..unwind::CTX_FLTSAVE + 512].copy_from_slice(fpb);
+        ctx.0[unwind::CTX_MXCSR..unwind::CTX_MXCSR + 4].copy_from_slice(&(*fp).mxcsr.to_le_bytes());
+    }
+    ctx
+}
+
+/// Umkehrung: Der Thread läuft nach dem Signal mit den Teilen weiter, die ContextFlags nennt.
+///
+/// # Safety
+/// Wie [`context_of`]; der Kontext muss einen Punkt beschreiben, an dem der Thread weiterlaufen kann.
+pub(super) unsafe fn apply_context(uc: &mut libc::ucontext_t, new: &Context) {
+    let mut ctx = context_of(uc);
+    new.copy_parts(new.u64_at(unwind::CTX_FLAGS) as u32, &mut ctx);
+    let g = &mut uc.uc_mcontext.gregs;
+    for (n, r) in GREGS.into_iter().enumerate() {
+        g[r as usize] = ctx.reg(n as u8) as i64;
+    }
+    g[libc::REG_RIP as usize] = ctx.rip() as i64;
+    g[libc::REG_EFL as usize] = u32::from_le_bytes(ctx.0[unwind::CTX_EFLAGS..unwind::CTX_EFLAGS + 4].try_into().unwrap()) as i64;
+    let fp = uc.uc_mcontext.fpregs;
+    if !fp.is_null() {
+        // Bytes 464 bis 511 gehören dem Kernel (Angaben zum erweiterten Zustand)
+        std::ptr::copy_nonoverlapping(ctx.0.as_ptr().add(unwind::CTX_FLTSAVE), fp as *mut u8, 464);
+        (*fp).mxcsr = u32::from_le_bytes(ctx.0[unwind::CTX_MXCSR..unwind::CTX_MXCSR + 4].try_into().unwrap()) & 0xFFFF;
+    }
+}
+
 pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *mut libc::c_void) {
     // SAFETY: Kernel liefert gültige siginfo/ucontext für diesen Thread.
     unsafe {
         let uc = &mut *(uctx as *mut libc::ucontext_t);
         let g = &mut uc.uc_mcontext.gregs;
         let rip = g[libc::REG_RIP as usize] as u64;
+        // Erster Zugriff auf KUSER_SHARED_DATA: Seite anlegen, Befehl wiederholen
+        if sig == libc::SIGSEGV && super::userdata::on_fault((*info).si_addr() as u64) {
+            return;
+        }
         // Codesegment 0x23: Fehler im 32-Bit-Code eines Programms (D-030)
         let is32 = g[libc::REG_CSGSFS as usize] as u16 == 0x23;
         if !is32 && unwind::image_for(rip).is_none() {
@@ -1074,51 +1182,12 @@ pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *
             super::seh32::redirect(uc, code, &params);
             return;
         }
-        // CONTEXT aus dem Signalzustand
-        let mut ctx = Context::default();
-        ctx.set_u64_at(unwind::CTX_FLAGS, CONTEXT_FULL_FLAGS as u64);
-        let map: [(u8, i32); 16] = [
-            (0, libc::REG_RAX),
-            (1, libc::REG_RCX),
-            (2, libc::REG_RDX),
-            (3, libc::REG_RBX),
-            (4, libc::REG_RSP),
-            (5, libc::REG_RBP),
-            (6, libc::REG_RSI),
-            (7, libc::REG_RDI),
-            (8, libc::REG_R8),
-            (9, libc::REG_R9),
-            (10, libc::REG_R10),
-            (11, libc::REG_R11),
-            (12, libc::REG_R12),
-            (13, libc::REG_R13),
-            (14, libc::REG_R14),
-            (15, libc::REG_R15),
-        ];
-        for (n, r) in map {
-            ctx.set_reg(n, g[r as usize] as u64);
-        }
-        ctx.set_rip(rip);
-        let efl = g[libc::REG_EFL as usize] as u32;
-        ctx.0[unwind::CTX_EFLAGS..unwind::CTX_EFLAGS + 4].copy_from_slice(&efl.to_le_bytes());
-        ctx.0[unwind::CTX_SEGCS..unwind::CTX_SEGCS + 2].copy_from_slice(&0x33u16.to_le_bytes());
-        ctx.0[unwind::CTX_SEGSS..unwind::CTX_SEGSS + 2].copy_from_slice(&0x2Bu16.to_le_bytes());
-        let fp = uc.uc_mcontext.fpregs;
-        if !fp.is_null() {
-            let fpb = std::slice::from_raw_parts(fp as *const u8, 512);
-            ctx.0[unwind::CTX_FLTSAVE..unwind::CTX_FLTSAVE + 512].copy_from_slice(fpb);
-            let mxcsr = (*fp).mxcsr;
-            ctx.0[unwind::CTX_MXCSR..unwind::CTX_MXCSR + 4].copy_from_slice(&mxcsr.to_le_bytes());
-            for i in 0..16u8 {
-                // FXSAVE-Layout: XMM-Register ab Byte 160
-                let o = 160 + 16 * i as usize;
-                ctx.set_xmm(i, fpb[o..o + 16].try_into().unwrap());
-            }
-        }
+        let ctx = context_of(uc);
+        let g = &mut uc.uc_mcontext.gregs;
         let rec = ExceptionRecord::new(code, 0, rip, &params);
         // Auf den Thread-Stack legen (Abstand > 128 Byte; Windows kennt keine Red Zone)
         let rsp = g[libc::REG_RSP as usize] as u64;
-        let ctx_addr = (rsp - 512 - unwind::CONTEXT_SIZE as u64) & !15;
+        let ctx_addr = (rsp - 128 - unwind::CONTEXT_SIZE as u64) & !15;
         let rec_addr = (ctx_addr - std::mem::size_of::<ExceptionRecord>() as u64) & !15;
         let new_rsp = (rec_addr - 64) & !15;
         std::ptr::write(ctx_addr as *mut Context, ctx);
