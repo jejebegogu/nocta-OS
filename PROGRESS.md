@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
+- Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
+  Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
+- Nachweis: `cargo test -p nocta-compositor --test touch` (12 Tests mit echtem Wayland-Client). Von Hand headless:
+  Tastatur erscheint und tippt „hOö“ in Qt 6.8.2, GTK 3 und GTK 4; Terminal, Dateien, Einstellungen, hochkant.
+- Ein verstecktes Dock kommt beim Wischen vom Rand und bleibt, bis man woanders tippt (`tests/dock.rs`).
+- Auf dem Framework Laptop 12 noch nicht getestet (KI-INPUT-003).
+
 ### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
 - WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
   Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten

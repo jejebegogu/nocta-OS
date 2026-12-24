@@ -46,6 +46,11 @@ mod switcher;
 mod watchdog;
 mod xwayland;
 use nocta_design::wallpaper;
+mod osk;
+mod pen;
+mod tablet;
+mod textinput;
+mod touch;
 mod winit;
 
 use smithay::reexports::calloop::EventLoop;

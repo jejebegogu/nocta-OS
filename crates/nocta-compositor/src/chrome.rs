@@ -1767,6 +1767,128 @@ pub fn snap_chooser(w: i32, h: i32, hover: Option<(usize, usize)>, scale: i32) -
     Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
 }
 
+// ---- Bildschirmtastatur (osk.rs) ---------------------------------------------------------------
+
+/// Eine Taste in `pm` zeichnen; `ox`/`oy` Versatz in logischen Pixeln, `kf` Skalierung
+fn osk_key(pm: &mut Pixmap, key: &crate::osk::Key, pressed: bool, ox: f32, oy: f32, kf: f32) {
+    let t = tokens();
+    let tf = Transform::from_scale(kf, kf).pre_translate(ox, oy);
+    let (x, y, w, h) = key.rect;
+    let fill = if pressed || key.on {
+        t.color("accent")
+    } else if key.special {
+        with_alpha(t.color("text-primary"), 0.05)
+    } else {
+        with_alpha(t.color("text-primary"), 0.12)
+    };
+    if let Some(p) = rounded_rect(x, y, w, h, [t.radius("md") as f32; 4]) {
+        pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+        let e = t.color("edge-light");
+        let s = Stroke { width: 1.0, ..Stroke::default() };
+        pm.stroke_path(&p, &vgradient(y, y + h, with_alpha(e, 0.25), with_alpha(e, 0.03)), &s, tf, None);
+    }
+    let col = t.color(if pressed || key.on { "text-on-accent" } else { "text-primary" });
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    if key.special && osk_symbol(pm, &key.label, cx, cy, col, tf) {
+        return;
+    }
+    let px = if key.special { 14.0 } else { 20.0 };
+    draw_text(pm, &key.label, px * kf, (x + ox + 2.0) * kf, (x + w + ox - 2.0) * kf, (cy + oy) * kf, col, true);
+    if !key.hint.is_empty() {
+        let hc = t.color("text-tertiary");
+        draw_text(pm, &key.hint, 11.0 * kf, (x + w + ox - 18.0) * kf, (x + w + ox - 4.0) * kf, (y + oy + 10.0) * kf, hc, true);
+    }
+}
+
+/// Symbole der Sondertasten als Linien; false = Text zeichnen
+fn osk_symbol(pm: &mut Pixmap, name: &str, cx: f32, cy: f32, col: Color, tf: Transform) -> bool {
+    let mut b = PathBuilder::new();
+    let mut line = |pts: &[(f32, f32)], close: bool| {
+        for (i, (x, y)) in pts.iter().enumerate() {
+            if i == 0 {
+                b.move_to(cx + x, cy + y);
+            } else {
+                b.line_to(cx + x, cy + y);
+            }
+        }
+        if close {
+            b.close();
+        }
+    };
+    match name {
+        "backspace" => {
+            line(&[(-11.0, 0.0), (-4.0, -7.0), (10.0, -7.0), (10.0, 7.0), (-4.0, 7.0)], true);
+            line(&[(0.0, -3.0), (6.0, 3.0)], false);
+            line(&[(6.0, -3.0), (0.0, 3.0)], false);
+        }
+        "enter" => {
+            line(&[(8.0, -7.0), (8.0, 2.0), (-8.0, 2.0)], false);
+            line(&[(-3.0, -3.0), (-8.0, 2.0), (-3.0, 7.0)], false);
+        }
+        "shift" => {
+            line(&[(0.0, -8.0), (8.0, 0.0), (4.0, 0.0), (4.0, 7.0), (-4.0, 7.0), (-4.0, 0.0), (-8.0, 0.0)], true);
+        }
+        "up" => line(&[(-5.0, 3.0), (0.0, -3.0), (5.0, 3.0)], false),
+        "down" => line(&[(-5.0, -3.0), (0.0, 3.0), (5.0, -3.0)], false),
+        "left" => line(&[(3.0, -5.0), (-3.0, 0.0), (3.0, 5.0)], false),
+        "right" => line(&[(-3.0, -5.0), (3.0, 0.0), (-3.0, 5.0)], false),
+        "hide" => {
+            line(&[(-10.0, -9.0), (10.0, -9.0), (10.0, 2.0), (-10.0, 2.0)], true);
+            line(&[(-5.0, -1.5), (5.0, -1.5)], false);
+            line(&[(-4.0, 6.0), (0.0, 10.0), (4.0, 6.0)], false);
+        }
+        "keyboard" => {
+            line(&[(-12.0, -8.0), (12.0, -8.0), (12.0, 8.0), (-12.0, 8.0)], true);
+            line(&[(-6.0, 4.0), (6.0, 4.0)], false);
+            for x in [-7.5, -2.5, 2.5, 7.5] {
+                line(&[(x - 0.6, -3.0), (x + 0.6, -3.0)], false);
+            }
+        }
+        // Super öffnet den Starter: Raster wie im Dock
+        "nocta" => {
+            for (x, y) in [(-6.0, -6.0), (2.0, -6.0), (-6.0, 2.0), (2.0, 2.0)] {
+                line(&[(x, y), (x + 4.0, y), (x + 4.0, y + 4.0), (x, y + 4.0)], true);
+            }
+        }
+        _ => return false,
+    }
+    if let Some(p) = b.finish() {
+        let s = Stroke { width: 1.7, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
+        pm.stroke_path(&p, &paint(col), &s, tf, None);
+    }
+    true
+}
+
+/// Ganze Bildschirmtastatur `w`×`h` (logisch) mit Schatten
+pub fn osk(w: i32, h: i32, keys: &[crate::osk::Key], scale: i32) -> Frame {
+    let k = scale.max(1);
+    let (mut pm, pad) = floating_card(w, h, k);
+    for key in keys {
+        osk_key(&mut pm, key, false, pad as f32, pad as f32, k as f32);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Gedrückte Taste als eigenes kleines Bild, damit nicht bei jedem Tippen alles neu entsteht.
+/// Versatz gilt ab der abgerundeten linken oberen Ecke der Taste.
+pub fn osk_pressed(key: &crate::osk::Key, scale: i32) -> Frame {
+    let k = scale.max(1);
+    let (w, h) = (key.rect.2.ceil() as i32 + 3, key.rect.3.ceil() as i32 + 3);
+    let mut pm = Pixmap::new((w * k) as u32, (h * k) as u32).expect("Fläche > 0");
+    osk_key(&mut pm, key, true, 1.0 - key.rect.0.floor(), 1.0 - key.rect.1.floor(), k as f32);
+    Frame { pixels: to_argb8888(&pm), size: (w * k, h * k), offset: (-1, -1) }
+}
+
+/// Knopf unten rechts, der die Bildschirmtastatur öffnet
+pub fn osk_button(size: i32, scale: i32) -> Frame {
+    let k = scale.max(1);
+    let (mut pm, pad) = floating_card(size, size, k);
+    let tf = Transform::from_scale(k as f32, k as f32).pre_translate(pad as f32, pad as f32);
+    let c = size as f32 / 2.0;
+    osk_symbol(&mut pm, "keyboard", c, c, tokens().color("text-primary"), tf);
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
 #[cfg(test)]
 mod stretch_tests {
     use super::*;
