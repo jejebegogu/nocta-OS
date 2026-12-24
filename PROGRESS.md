@@ -19,6 +19,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Zoom je Bildschirm (D-132)
+- Einstellungen → Anzeige → Bildschirm wählen → „Zoom“, 50 bis 300 %, gilt sofort und nur für diesen
+  Bildschirm (Leiste, Dock, Fenster, Text). Ersetzt die gemeinsame „Skalierung“. Auf der Kommandozeile:
+  `nocta-ctl outputs zoom DP-1 0.8`.
+- Nachweis: `zoom_applies_to_one_screen_only` (mit echtem Dock, Speichern, Wiederanstecken),
+  `window_gets_the_zoom_of_its_screen_and_stays_there`, `neighbours_stay_neighbours_when_one_changes_size`,
+  `crowded_or_torn_layouts_are_put_together`; in den Einstellungen headless mit 2560×1080 und 1920×1080
+  durchgeklickt. Auf echter Hardware nicht geprüft.
+
+
 ### 2026-12-24 · Passwortfenster nicht mehr abgeschnitten
 - Auf dem PC des Auftraggebers war „Authentifizierung“ nur 80 px hoch (Passwortfeld und Knöpfe fehlten). Mindest- und
   Höchsthöhe hingen an der Höhe selbst; unter Qt 6.8 ist die Inhaltshöhe vor dem Anzeigen noch 0, dabei blieb es dann.

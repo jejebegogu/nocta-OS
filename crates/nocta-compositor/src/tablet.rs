@@ -309,13 +309,12 @@ impl Nocta {
 }
 
 fn line_up(state: &Nocta, conf: &mut [OutputConf]) {
-    let scale = crate::display::current(state);
     conf.sort_by_key(|c| c.pos.0);
     let mut x = 0;
     for c in conf {
         c.pos = (x, 0);
         if let Some((w, h, _)) = c.mode {
-            x += outputs::logical_size((w, h), c.transform, scale).w;
+            x += outputs::logical_size((w, h), c.transform, crate::display::scale_of(state, &c.name)).w;
         }
     }
 }
