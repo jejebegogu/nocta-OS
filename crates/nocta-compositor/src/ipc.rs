@@ -8,6 +8,8 @@
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
+//! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
+//! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
@@ -136,7 +138,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Some("add") => {
                     let w = req.get("width").and_then(Value::as_i64).unwrap_or(1280) as i32;
                     let h = req.get("height").and_then(Value::as_i64).unwrap_or(800) as i32;
-                    crate::headless::plug(state, name, (w, h))
+                    crate::headless::plug(state, name, (w, h), req.get("dead").and_then(Value::as_bool).unwrap_or(false))
                 }
                 Some("remove") => crate::headless::unplug(state, name),
                 _ => Err("action: add oder remove".into()),
@@ -315,6 +317,19 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             Ok(()) => json!({"ok": true}),
             Err(e) => json!({"ok": false, "error": e}),
         },
+        Some("projection") => {
+            let r = match req.get("mode") {
+                None => Ok(()),
+                Some(m) => match m.as_str().and_then(crate::projection::Mode::parse) {
+                    Some(m) => crate::projection::set(state, m),
+                    None => Err("mode: internal, mirror, extend oder external".into()),
+                },
+            };
+            match r {
+                Ok(()) => state.projection_state(),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
         Some("night_light") => {
             // Ohne Felder: lesen; mit "on"/"temperature"/"from"+"to" (oder "schedule": null): setzen
             let mut c = state.night.conf.clone();

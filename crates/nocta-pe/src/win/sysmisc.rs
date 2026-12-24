@@ -262,6 +262,7 @@ fn system_message(id: u32) -> Option<&'static str> {
         145 => "The directory is not empty.",
         183 => "Cannot create a file when that file already exists.",
         193 => "%1 is not a valid Win32 application.",
+        203 => "The system could not find the environment option that was entered.",
         206 => "The filename or extension is too long.",
         234 => "More data is available.",
         258 => "The wait operation timed out.",
@@ -442,14 +443,6 @@ unsafe extern "win64" fn VirtualQueryEx(process: usize, addr: usize, info: *mut 
     } else {
         super::kernel32::VirtualQuery(addr, info as *mut _, len)
     }
-}
-
-/// SuspendThread: Anhalten fremder Threads ist nicht umgesetzt – klarer Fehler
-extern "win64" fn SuspendThread(_h: usize) -> u32 {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| eprintln!("nocta-pe: SuspendThread wird nicht unterstützt (KI-PE-015)."));
-    teb::set_last_error(ERROR_NOT_SUPPORTED);
-    u32::MAX
 }
 
 /// DLL-Suchreihenfolge: eingebaute DLLs sind immer „System“-DLLs, fremde DLLs sucht LoadLibrary
@@ -1066,7 +1059,6 @@ pub fn exports() -> super::ExportTable {
         HeapCreate,
         HeapDestroy,
         VirtualQueryEx,
-        SuspendThread,
         SetDefaultDllDirectories,
         CreateActCtxW,
         CreateActCtxA,

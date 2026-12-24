@@ -140,6 +140,8 @@ pub struct Nocta {
     pub lock: crate::lock::LockData,
     /// Bildschirm-Probezeit und „Identifizieren“ (outputs.rs)
     pub outputs_ui: crate::outputs::OutputsUi,
+    /// Bildschirme umschalten mit Super+P (projection.rs)
+    pub projection: crate::projection::Projection,
     /// Nachtlicht (night.rs)
     pub night: crate::night::NightLight,
     /// Einrasten während des Ziehens (snap.rs)
@@ -272,6 +274,7 @@ impl Nocta {
             session_lock_state,
             lock: Default::default(),
             outputs_ui: Default::default(),
+            projection: Default::default(),
             night: Default::default(),
             snap: None,
             touch: Default::default(),
@@ -530,7 +533,12 @@ impl Nocta {
         }
         self.pip_prune();
         crate::snap::tick(self);
-        if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {
+        if crate::outputs::animating(self)
+            | crate::snap::animating(self)
+            | crate::osd::animating(self)
+            | crate::switcher::animating(self)
+            | crate::projection::animating(self)
+        {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

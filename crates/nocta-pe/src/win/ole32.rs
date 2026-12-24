@@ -11,33 +11,56 @@ use std::cell::Cell;
 const S_OK: i32 = 0;
 const S_FALSE: i32 = 1;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
 const E_POINTER: i32 = 0x8000_4003u32 as i32;
 const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154u32 as i32;
 
 thread_local! {
     /// Wie oft dieser Thread COM initialisiert hat.
     static INIT: Cell<u32> = const { Cell::new(0) };
+    /// Apartment dieses Threads laut erster Initialisierung: true = Singlethreaded
+    static STA: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) fn init() -> i32 {
-    INIT.with(|c| {
-        c.set(c.get() + 1);
-        if c.get() == 1 {
-            S_OK
-        } else {
-            S_FALSE
-        }
+/// APTTYPE dieses Threads: 0 STA, 1 MTA, 3 STA des Hauptthreads; None ohne Initialisierung
+pub(super) fn apartment() -> Option<i32> {
+    // SAFETY: getpid und gettid haben keine Vorbedingungen
+    let main = unsafe { libc::getpid() == libc::gettid() };
+    (INIT.with(Cell::get) > 0).then(|| match (STA.with(Cell::get), main) {
+        (true, true) => 3,
+        (true, false) => 0,
+        (false, _) => 1,
     })
 }
+
+/// COINIT-Werte: 0x2 = COINIT_APARTMENTTHREADED. Ein Thread kann sein Apartment nicht wechseln.
+pub(super) fn init(model: u32) -> i32 {
+    super::comrest::spy(3, &[model as usize, INIT.with(Cell::get) as usize]);
+    let sta = model & 2 != 0;
+    let hr = match INIT.with(Cell::get) {
+        0 => {
+            STA.with(|s| s.set(sta));
+            S_OK
+        }
+        _ if STA.with(Cell::get) != sta => RPC_E_CHANGED_MODE,
+        _ => S_FALSE,
+    };
+    if hr >= 0 {
+        INIT.with(|c| c.set(c.get() + 1));
+    }
+    super::comrest::spy(4, &[hr as usize, model as usize, INIT.with(Cell::get) as usize]).unwrap_or(hr)
+}
 pub(super) fn uninit() {
+    super::comrest::spy(5, &[INIT.with(Cell::get) as usize]);
     INIT.with(|c| c.set(c.get().saturating_sub(1)));
+    super::comrest::spy(6, &[INIT.with(Cell::get) as usize]);
 }
 
 extern "win64" fn CoInitialize(_reserved: usize) -> i32 {
-    init()
+    init(2)
 }
-extern "win64" fn CoInitializeEx(_reserved: usize, _model: u32) -> i32 {
-    init()
+extern "win64" fn CoInitializeEx(_reserved: usize, model: u32) -> i32 {
+    init(model)
 }
 /// Sicherheitsvorgaben gelten für Aufrufe über Prozessgrenzen; die gibt es nicht
 #[allow(clippy::too_many_arguments)]
@@ -58,7 +81,7 @@ extern "win64" fn CoUninitialize() {
     uninit()
 }
 extern "win64" fn OleInitialize(_reserved: usize) -> i32 {
-    init()
+    init(2)
 }
 extern "win64" fn OleUninitialize() {
     uninit()
@@ -166,7 +189,7 @@ unsafe extern "win64" fn StringFromIID(g: *const u8, out: *mut usize) -> i32 {
     StringFromCLSID(g, out)
 }
 
-unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
+unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
     if out.is_null() {
         return E_POINTER;
     }
@@ -182,6 +205,12 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
     if !clsid.is_null() && (clsid as *const [u8; 16]).read_unaligned() == super::mmdevapi::CLSID_ENUMERATOR {
         return super::mmdevapi::create(iid, out);
     }
+    // Vom Programm selbst angemeldete Klasse: IClassFactory (Platz 3: CreateInstance)
+    if !clsid.is_null() {
+        if let Some(r) = super::comrest::create(clsid, outer, iid, out as *mut u8) {
+            return r;
+        }
+    }
     // Manche Programme fragen im Sekundentakt nach: jede Klasse nur einmal melden
     static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let name = guid_string(clsid);
@@ -195,13 +224,13 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, _outer: usize, _ctx:
     REGDB_E_CLASSNOTREG
 }
 
-unsafe extern "win64" fn CoTaskMemAlloc(n: usize) -> *mut u8 {
+pub(super) unsafe extern "win64" fn CoTaskMemAlloc(n: usize) -> *mut u8 {
     super::heap::malloc(n.max(1))
 }
 unsafe extern "win64" fn CoTaskMemRealloc(p: *mut u8, n: usize) -> *mut u8 {
     super::heap::realloc(p, n.max(1))
 }
-unsafe extern "win64" fn CoTaskMemFree(p: *mut u8) {
+pub(super) unsafe extern "win64" fn CoTaskMemFree(p: *mut u8) {
     super::heap::free(p)
 }
 
@@ -424,7 +453,18 @@ unsafe extern "win64" fn PropVariantClear(v: *mut u8) -> i32 {
         30 | 31 | 72 => CoTaskMemFree(crate::wow::get_ptr(v.add(8)) as *mut u8),
         // VT_BLOB { Größe, Zeiger }
         65 => CoTaskMemFree(crate::wow::get_ptr(v.add(8 + ps)) as *mut u8),
-        // Übrige Typen teilt PROPVARIANT mit VARIANT; Vektoren und Ströme gibt es hier nicht
+        // VT_VECTOR | VT_UI1 und VT_VECTOR | VT_LPWSTR: { Anzahl, Feld }
+        0x1011 => CoTaskMemFree(crate::wow::get_ptr(v.add(8 + ps)) as *mut u8),
+        0x101F => {
+            let list = crate::wow::get_ptr(v.add(8 + ps)) as *mut u8;
+            if !list.is_null() {
+                for i in 0..(v.add(8) as *const u32).read_unaligned() as usize {
+                    CoTaskMemFree(crate::wow::get_ptr(list.add(i * ps)) as *mut u8);
+                }
+            }
+            CoTaskMemFree(list);
+        }
+        // Übrige Typen teilt PROPVARIANT mit VARIANT; Ströme gibt es hier nicht
         0..=28 => {
             super::oleaut32::VariantClear(v);
         }

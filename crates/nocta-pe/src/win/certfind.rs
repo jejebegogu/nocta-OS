@@ -60,7 +60,7 @@ fn text(tag: u8, v: &[u8]) -> String {
     }
 }
 /// „2.5.4.3“ → Bytes, wie sie im Zertifikat stehen
-fn oid_bytes(s: &str) -> Option<Vec<u8>> {
+pub(super) fn oid_bytes(s: &str) -> Option<Vec<u8>> {
     let n: Vec<u32> = s.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
     let first = n.first()?.checked_mul(40)?.checked_add(*n.get(1)?)?;
     let mut out = Vec::new();
@@ -114,6 +114,11 @@ fn alt_name(der: &[u8], kind: u8) -> Option<String> {
     None
 }
 
+/// Werte im Namen des Inhabers, in der Reihenfolge des Zertifikats
+pub(super) fn subject_values(der: &[u8]) -> Vec<String> {
+    certstore::parse(der).map(|p| name_parts(p.subject).into_iter().map(|n| n.1).collect()).unwrap_or_default()
+}
+
 /// CERT_NAME_EMAIL 1, _RDN 2, _ATTR 3, _SIMPLE_DISPLAY 4, _FRIENDLY_DISPLAY 5, _DNS 6
 fn name_string(der: &[u8], kind: u32, issuer: bool, attr: Option<&str>) -> Option<String> {
     let p = certstore::parse(der)?;
@@ -144,6 +149,28 @@ unsafe extern "win64" fn CertGetNameStringW(ctx: usize, kind: u32, flags: u32, p
     w.push(0);
     std::ptr::copy_nonoverlapping(w.as_ptr(), out, w.len());
     w.len() as u32
+}
+unsafe extern "win64" fn CertGetNameStringA(ctx: usize, kind: u32, flags: u32, para: *const u8, out: *mut u8, len: u32) -> u32 {
+    let mut w = vec![0u16; CertGetNameStringW(ctx, kind, flags, para, std::ptr::null_mut(), 0) as usize];
+    CertGetNameStringW(ctx, kind, flags, para, w.as_mut_ptr(), w.len() as u32);
+    w.pop();
+    let mut b = String::from_utf16_lossy(&w).into_bytes();
+    if out.is_null() || len == 0 {
+        return b.len() as u32 + 1;
+    }
+    b.truncate(len as usize - 1);
+    b.push(0);
+    std::ptr::copy_nonoverlapping(b.as_ptr(), out, b.len());
+    b.len() as u32
+}
+/// Eintrag eines Feldes CERT_EXTENSION { pszObjId, fCritical, Value { cbData, pbData } }
+unsafe extern "win64" fn CertFindExtension(oid: *const u8, n: u32, list: usize) -> usize {
+    let size = 4 * crate::wow::ptr_size();
+    let want = super::fs::str_a(oid);
+    (0..n as usize)
+        .map(|i| list + i * size)
+        .find(|e| want.is_some() && super::fs::str_a(crate::wow::get_ptr(*e as *const u8) as *const u8) == want)
+        .unwrap_or(0)
 }
 unsafe extern "win64" fn CertCompareCertificateName(_enc: u32, a: *const u8, b: *const u8) -> i32 {
     (!a.is_null() && !b.is_null() && blob(a) == blob(b)) as i32
@@ -327,6 +354,8 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        CertGetNameStringA,
+        CertFindExtension,
         CertGetNameStringW,
         CertCompareCertificateName,
         CertFindCertificateInStore,

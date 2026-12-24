@@ -838,6 +838,16 @@ unsafe extern "win64" fn RegSetKeyValueA(hkey: usize, sub: *const u8, name: *con
 unsafe extern "win64" fn RegDeleteValueW(hkey: usize, name: *const u16) -> i32 {
     delete_value(hkey, &arg_w(name))
 }
+unsafe extern "win64" fn RegDeleteKeyValueW(hkey: usize, sub: *const u16, name: *const u16) -> i32 {
+    match open(hkey, &arg_w(sub), false) {
+        Ok((h, _)) => {
+            let r = delete_value(h, &arg_w(name));
+            RegCloseKey(h);
+            r
+        }
+        Err(e) => e,
+    }
+}
 unsafe extern "win64" fn RegDeleteValueA(hkey: usize, name: *const u8) -> i32 {
     delete_value(hkey, &arg_a(name))
 }
@@ -1068,6 +1078,7 @@ pub fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        RegDeleteKeyValueW,
         RegConnectRegistryW,
         RegLoadKeyW,
         RegSaveKeyW,

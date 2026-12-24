@@ -172,6 +172,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   aus dem Bild, klappt am Rand aus). Widgets sind so hoch wie ein Symbol; an der Seite
   stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.
   Apps ohne Icon bekommen ein Ersatz-Icon: abgerundetes Quadrat (22 %) im Palettenverlauf mit Initial.
+- **Bildschirme umschalten** (Super+P, vom Compositor gezeichnet): Karte wie bei Alt+Tab mit vier Feldern. Jedes zeigt
+  zwei Monitore: `accent` = an, blass = aus, heller Balken = Arbeitsfläche. Darunter der Name, beim geltenden Modus
+  „Aktiv“. Nachfrage und Hinweise als kleine Karte in der Mitte.
 - **Launcher** (`nocta-launcher`, Super+Leertaste): Glasfläche 620 px breit, oben mittig (140 px
   vom Rand), Overlay-Ebene mit exklusiver Tastatur. Suchfeld als eingelassenes Glas
   (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor, Platzhalter „Apps durchsuchen“.

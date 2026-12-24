@@ -2,7 +2,7 @@
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
-#include <dwrite_2.h>
+#include <dwrite_3.h>
 #include <stdio.h>
 
 static WCHAR name[128];
@@ -71,6 +71,32 @@ int main(void) {
     IDWriteFontFileStream_ReleaseFileFragment(strom, ctx);
     hr = IDWriteFontFileStream_ReadFileFragment(strom, &stueck, groesse, 4, &ctx);
     printf("hinter dem Ende abgelehnt %d\n", FAILED(hr));
+
+    /* Der Weg von Chromium: Verweis auf die Datei, daraus eine Schriftseite der dritten Fassung */
+    IDWriteFactory3 *f3 = NULL;
+    IDWriteFactory_QueryInterface(f, &IID_IDWriteFactory3, (void **)&f3);
+    IDWriteFontFaceReference *verweis = NULL, *zweiter = NULL;
+    hr = IDWriteFactory3_CreateFontFaceReference_(f3, datei, 0, DWRITE_FONT_SIMULATIONS_NONE, &verweis);
+    IDWriteFontFace3 *f3face = NULL;
+    HRESULT hr2 = IDWriteFontFaceReference_CreateFontFace(verweis, &f3face);
+    printf("verweis %#lx %#lx, lokal %d, gross %d\n", hr, hr2, IDWriteFontFaceReference_GetLocality(verweis) == DWRITE_LOCALITY_LOCAL,
+           IDWriteFontFaceReference_GetFileSize(verweis) == groesse);
+    IDWriteFontFace3_GetFontFaceReference(f3face, &zweiter);
+    INT32 schritt = 0;
+    IDWriteFontFace3_GetDesignGlyphAdvances(f3face, 1, glyph, &schritt, FALSE);
+    printf("gleich %d, fett %d, schritt %d, A da %d, fest %d, farbig %d, paletten %u\n", IDWriteFontFaceReference_Equals(verweis, zweiter),
+           IDWriteFontFace3_GetWeight(f3face), schritt == (INT32)gm.advanceWidth, IDWriteFontFace3_HasCharacter(f3face, 'A'),
+           IDWriteFontFace3_IsMonospacedFont(f3face), IDWriteFontFace3_IsColorFont(f3face), IDWriteFontFace3_GetColorPaletteCount(f3face));
+    DWRITE_RENDERING_MODE1 modus = 0;
+    DWRITE_GRID_FIT_MODE raster = 0;
+    hr = IDWriteFontFace3_GetRecommendedRenderingMode(f3face, 12.0f, 96.0f, 96.0f, NULL, FALSE, DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
+                                                      DWRITE_MEASURING_MODE_NATURAL, NULL, &modus, &raster);
+    IDWriteFontSet *satz = NULL;
+    printf("modus %#lx %d %d, schriftsatz %#lx\n", hr, modus, raster, IDWriteFactory3_GetSystemFontSet(f3, &satz));
+    IDWriteFontFaceReference_Release(zweiter);
+    IDWriteFontFaceReference_Release(verweis);
+    IDWriteFontFace3_Release(f3face);
+    IDWriteFactory3_Release(f3);
 
     IDWriteFontFileStream_Release(strom);
     IDWriteLocalFontFileLoader_Release(lokal);

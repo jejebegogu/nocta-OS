@@ -259,6 +259,9 @@ extern "win64" fn SetWindowDisplayAffinity(hwnd: usize, affinity: u32) -> i32 {
 extern "win64" fn GetWindowRgn(_hwnd: usize, _rgn: usize) -> i32 {
     0
 }
+extern "win64" fn GetWindowRgnBox(_hwnd: usize, _rect: usize) -> i32 {
+    0 // ERROR: Das Fenster hat keine eigene Form
+}
 /// Nur das Zurücknehmen der Region (0) gelingt
 extern "win64" fn SetWindowRgn(hwnd: usize, rgn: usize, _redraw: i32) -> i32 {
     match (exists(hwnd), rgn) {
@@ -367,6 +370,7 @@ pub fn exports() -> crate::win::ExportTable {
         GetWindowDisplayAffinity,
         SetWindowDisplayAffinity,
         GetWindowRgn,
+        GetWindowRgnBox,
         SetWindowRgn,
         PrintWindow,
         GetGuiResources,

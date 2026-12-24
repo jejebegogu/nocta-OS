@@ -55,6 +55,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
 | **Inno Setup 6.7.3** über `nocta-winget install JRSoftware.InnoSetup` (32 Bit) | Download aus dem WinGet-Manifest, stille Benutzer-Installation, Compil32 /ASSOC, ISCC kompiliert ein Setup (Ressourcen werden aktualisiert), Setup installiert byte-gleich, Deinstaller entfernt alles | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/filemap.c` | Dateiabbildungen (benannt, per Datei, Rechte je Handle, Ausrichtung), GetFileInformationByHandle mit hartem Link, MoveFileWithProgress, Datenströme, Get/SetFileSecurity, Laufwerksliste, GlobalMemoryStatusEx, GetProcessTimes, Thread-Affinität, `_get_osfhandle`/`_isatty` | ✅ (64 und 32 Bit) | `file_mapping_and_file_info` | 2026-12-19 |
+| **Oh My Posh 33.4.4 x64** über `nocta-winget install JanDeDobbeleer.OhMyPosh` (MSIX, in Go geschrieben) | Stille Installation, Version, Eingabezeile in zwei Designs, Deinstallation | ✅ | manuell, Wegwerf-Umgebung | 2026-12-24 |
 | **7-Zip 26.06 x64** über `nocta-winget install 7zip.7zip` (NSIS-artiger `/S`-Installer, msvcrt-Programm) | `7z a` (7z, LZMA2 -mx9 -mmt4), `7z a -tzip`, `7z t`, `7z l`, `7z x`: entpackte Dateien byte-gleich, ZIP zusätzlich mit Pythons zipfile geprüft | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/clipboard.c` (`-mwindows`) | Zwei Programme im headless-Compositor: das eine kopiert „Grüße aus Nocta ✓“ (CF_UNICODETEXT, CF_TEXT abgeleitet, Formate zählen/aufzählen, Fehler bei geschlossener Ablage), das andere liest den Text über die Wayland-Auswahl; SHBrowseForFolderW mit Rückruf (BFFM_INITIALIZED → BFFM_SETSELECTIONW, BFFM_SELCHANGED mit PIDL), Eingabetaste → Pfad und Anzeigename | ✅ (64 und 32 Bit) | `clipboard_and_folder_dialog` | 2026-12-19 |
 | **7-Zip 26.06 x64, 7zG** (Oberfläche) | Im headless-Compositor: „Add to Archive“ (`7zG a -ad`) zeigt alle Felder samt Speicherbedarf, Eingabetaste erzeugt ein gültiges Archiv (`7z t`: Everything is Ok); `7zG a`/`7zG x` mit Fortschrittsfenster, Ergebnis byte-gleich | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
@@ -131,7 +132,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 
 - **Ausnahmen (SEH, W5):** RaiseException, RtlCaptureContext, RtlRestoreContext, RtlUnwind,
   RtlUnwindEx, RtlLookupFunctionEntry, RtlVirtualUnwind, RtlPcToFileHeader,
-  Add/RemoveVectoredExceptionHandler, UnhandledExceptionFilter (kernel32 und ntdll), echter
+  Add/RemoveVectoredExceptionHandler, Add/RemoveVectoredContinueHandler, UnhandledExceptionFilter (kernel32 und ntdll), echter
   `__C_specific_handler` (msvcrt, vcruntime140, ntdll). Hardware-Ausnahmen aus Signalen:
   SIGSEGV/SIGBUS → 0xC0000005 (mit Lesen/Schreiben/Ausführen und Adresse), SIGFPE → 0xC0000094/95,
   0xC000008E/90, SIGILL → 0xC000001D. Abwickeln über `.pdata`/UNWIND_INFO (Prolog, Epilog,
@@ -298,7 +299,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetUser/SystemPreferredUILanguages, Get/SetThreadUILanguage; System: VerSetConditionMask,
   VerifyVersionInfoA/W, GetSystemInfo/GetNativeSystemInfo, GetDriveTypeA/W,
   GetVolumeInformationW, FormatMessageA/W (Systemtexte häufiger Fehler, Einfügungen %1…%99),
-  HeapCreate/HeapDestroy, VirtualQueryEx (eigener Prozess), SuspendThread (Fehler),
+  HeapCreate/HeapDestroy, VirtualQueryEx (eigener Prozess), SuspendThread (seit D-121 echt),
   SetDefaultDllDirectories, SetSearchPathMode, SetProcessDEPPolicy, Wow64Disable/Revert/Enable-
   Wow64FsRedirection (keine Umleitung vorhanden), Atome (GlobalAddAtom/Find/Delete/GetAtomName
   A/W, lokale Atome). user32: CharUpper/Lower(Buff)A/W, MsgWaitForMultipleObjects(Ex),
@@ -949,6 +950,117 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     **oleaut32:** SafeArrayCreateVector.
   - **wintrust:** Signaturen von Installationspaketen (.msi); Microsofts Wurzel für signierte Programme ist dabei.
   - Programme mit wgpu zeichnen ohne Zutun mit Vulkan (`WGPU_BACKEND`). Test: `tests/pe/zugangsdaten.c`.
+- **Für neuere Chromium-Programme wie ChatGPT (2026-12-24, D-079; Tests `chromium_start`, `directwrite_fonts`, 64/32 Bit):**
+  - **ole32:** CoGetApartmentType, CoRegisterInitializeSpy, CoRevokeInitializeSpy, CoRegisterClassObject,
+    CoRevokeClassObject, CoResumeClassObjects, CoGetClassObject, CoSetProxyBlanket, CoDisconnectObject,
+    CoAllowSetForegroundWindow, CoMarshalInterThreadInterfaceInStream, CoGetInterfaceAndReleaseStream,
+    RoGetAgileReference, CreateStreamOnHGlobal, GetHGlobalFromStream, OleDuplicateData, ReleaseStgMedium,
+    PropVariantCopy.
+  - **oleaut32:** VariantCopy, SafeArrayGetVartype, VarBstrCmp.
+  - **propsys:** InitPropVariantFromCLSID, InitPropVariantFromStringVector.
+  - **shlwapi:** QISearch, SHStrDupW.
+  - **shell32:** SHQueryUserNotificationState.
+  - **combase (WinRT):** RoInitialize, RoOriginateError, RoOriginateLanguageException.
+  - **advapi32:** AllocateLocallyUniqueId, DuplicateTokenEx, RegDisablePredefinedCache, RegDeleteKeyValueW,
+    GetAclInformation, SetSecurityDescriptorControl, EventWrite, RegisterEventSourceA, ReportEventA.
+  - **kernel32:** GetVolumeNameForVolumeMountPointW, GetVolumePathNamesForVolumeNameW, FindFirstVolumeW,
+    FindNextVolumeW, FindVolumeClose, GetVolumeInformationByHandleW, GetNumberFormatEx, GetCurrencyFormatEx,
+    FoldStringW, IsApiSetImplemented, GetProcessIdOfThread, GetThreadGroupAffinity,
+    FlushProcessWriteBuffers, QueryInterruptTimePrecise, GetConsoleScreenBufferInfoEx,
+    GetConsoleProcessList, GetCurrentApplicationUserModelId, GetPackagePathByFullName,
+    GetStagedPackagePathByFullName, GetCurrentPackagePath, GetPackageFullName, FindPackagesByPackageFamily,
+    GetPackagesByPackageFamily.
+  - **ntdll:** NtMapViewOfSection, NtUnmapViewOfSection.
+  - **crypt32:** CertDuplicateStore, CertGetNameStringA, CertFindExtension.
+  - **ws2_32:** GetAddrInfoExW, FreeAddrInfoExW, GetAddrInfoExCancel, WSASendMsg,
+    WSAEnumNameSpaceProvidersW.
+  - **user32:** CharToOemBuffW, GetMenuInfo, SetMenuInfo, SetMenuDefaultItem, GetWindowRgnBox.
+  - **userenv, secur32:** GetProfileType, GetUserNameExW.
+  - **dwrite:** IDWriteFontFace1, IDWriteFontFace2, IDWriteFontFace3 und IDWriteFontFaceReference samt
+    CreateFontFaceReference. Schriften, die eine Windows-Schrift vertreten, nennen deren Namen mit.
+  - Jedes Programm bekommt den Kopf von ntdll mit einer lesbaren Exportliste (nur 64 Bit).
+- **MSIX und AppX (2026-12-24, D-120):** .msix, .appx und Bündel daraus öffnen sich per Doppelklick. Nocta prüft Signatur
+  und jede Datei, entpackt nach `C:\Program Files\WindowsApps`, legt Einträge im Starter an und entfernt sie wieder. Nur
+  klassische Programme, keine UWP-Apps; Grenzen in KI-PE-074.
+- **Für Sprachen mit eigener Laufzeit, zuerst Go (2026-12-24, D-121, Test `language_runtimes`):**
+  - **Threads:** SuspendThread, ResumeThread, GetThreadContext und SetThreadContext im eigenen Prozess (KI-PE-006),
+    Get/SetProcessPriorityBoost.
+  - **Speicherseite KUSER_SHARED_DATA:** Uhren, Windows-Version, Prozessorfähigkeiten; timeBeginPeriod stellt ihren Takt.
+  - **ntdll:** RtlGetCurrentPeb, RtlGetNtVersionNumbers, RtlIsDosDeviceName_U, RtlNtStatusToDosErrorNoTeb.
+  - **Sonst:** GetFileInformationByHandleEx mit Ordnerinhalt (Klassen 10, 11, 14, 15), WerGetFlags und WerSetFlags
+    (Berichte gibt es nicht, der Wert wird nur gemerkt), GetProfilesDirectoryW, Wow64GetThreadContext (Fehler).
+- **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
+  - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
+    CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
+    CryptEnumProvidersW, CryptExportKey, CryptGetProvParam, CryptGetUserKey, CryptSetHashParam,
+    CryptSignHashW, DeriveCapabilitySidsFromName, ImpersonateNamedPipeClient, LogonUserW,
+    LsaAddAccountRights, LsaClose, LsaOpenPolicy, OpenTraceW, SetEntriesInAclA, SetThreadToken,
+    SetTokenInformation.
+  - **bthprops:** BluetoothEnableDiscovery, BluetoothEnableIncomingConnections, BluetoothGetRadioInfo,
+    BluetoothIsConnectable, BluetoothSdpGetAttributeValue, BluetoothSdpGetContainerElementData.
+  - **cfgmgr32:** CM_Register_Notification, CM_Unregister_Notification.
+  - **comctl32:** TaskDialogIndirect.
+  - **comdlg32:** PrintDlgExW.
+  - **crypt32:** CryptDecodeObjectEx, CryptEncodeObjectEx, PFXImportCertStore.
+  - **cryptui:** CryptUIDlgCertMgr, CryptUIDlgViewCertificateW.
+  - **dbghelp:** MiniDumpWriteDump, StackWalk64, SymFunctionTableAccess64, SymGetModuleInfo64,
+    SymGetSearchPathW, SymSetSearchPathW, SymSrvGetFileIndexInfo, UnDecorateSymbolName.
+  - **dcomp:** DCompositionCreateDevice, DCompositionCreateSurfaceHandle.
+  - **esent:** JetAttachDatabase2W, JetBeginSessionW, JetCloseTable, JetCreateInstanceW,
+    JetGetTableColumnInfoW, JetInit, JetMove, JetOpenDatabaseW, JetOpenTableW, JetRetrieveColumn,
+    JetSetSystemParameterW, JetTerm.
+  - **fwpuclnt:** FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterDeleteByKey0, FwpmProviderDeleteByKey0,
+    FwpmSubLayerDeleteByKey0, FwpmTransactionAbort0, FwpmTransactionBegin0, FwpmTransactionCommit0.
+  - **gdi32:** BeginPath, CancelDC, CloseEnhMetaFile, CloseFigure, CreateEnhMetaFileW, DeleteEnhMetaFile,
+    EndPath, EnumEnhMetaFile, ExtEscape, FillPath, GdiComment, GetEnhMetaFileBits, GetEnhMetaFileHeader,
+    GetOutlineTextMetricsW, GetRegionData, GetTextFaceA, PlayEnhMetaFile, PlayEnhMetaFileRecord,
+    SelectClipPath, SetAbortProc, SetEnhMetaFileBits, SetMiterLimit, StrokeAndFillPath, StrokePath,
+    WidenPath.
+  - **hid:** HidP_GetButtonCaps, HidP_GetLinkCollectionNodes, HidP_GetScaledUsageValue, HidP_GetUsageValue,
+    HidP_GetUsagesEx, HidP_GetValueCaps.
+  - **kernel32:** ClearCommError, CreateConsoleScreenBuffer, EscapeCommFunction,
+    FillConsoleOutputCharacterA, GetCommMask, GetCommModemStatus, GetCommState, GetSystemFirmwareTable,
+    K32QueryWorkingSetEx, PackageIdFromFullName, PssCaptureSnapshot, PssFreeSnapshot,
+    PssWalkMarkerCreate, PssWalkMarkerFree, PssWalkSnapshot, PurgeComm, ReOpenFile, ResizePseudoConsole,
+    SetCommMask, SetCommState, SetCommTimeouts, SetConsoleActiveScreenBuffer.
+  - **mf:** MFCreateDeviceSource, MFEnumDeviceSources.
+  - **mfplat:** MFCreateAlignedMemoryBuffer, MFCreateAsyncResult, MFCreateAttributes,
+    MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateEventQueue, MFCreateMediaBufferWrapper,
+    MFCreateMediaEvent, MFCreateMediaType, MFCreateMemoryBuffer, MFCreatePresentationDescriptor,
+    MFCreateSample, MFCreateStreamDescriptor, MFCreateWaveFormatExFromMFMediaType,
+    MFFrameRateToAverageTimePerFrame, MFInitMediaTypeFromWaveFormatEx, MFLockDXGIDeviceManager,
+    MFSerializeAttributesToStream, MFTEnumEx, MFUnlockDXGIDeviceManager.
+  - **mfreadwrite:** MFCreateSourceReaderFromMediaSource.
+  - **ncrypt:** NCryptCreateClaim, NCryptDecrypt.
+  - **ndfapi:** NdfCloseIncident, NdfCreateWebIncident, NdfExecuteDiagnosis.
+  - **netapi32:** NetLocalGroupDel, NetUserDel, NetUserSetInfo.
+  - **powrprof:** PowerGetActiveScheme, PowerReadACValue, PowerReadDCValue,
+    PowerRegisterForEffectivePowerModeNotifications, PowerRegisterSuspendResumeNotification,
+    PowerUnregisterFromEffectivePowerModeNotifications, PowerUnregisterSuspendResumeNotification.
+  - **propsys:** PSCreateMemoryPropertyStore, VariantCompare.
+  - **secur32:** AcceptSecurityContext, LsaConnectUntrusted, LsaDeregisterLogonProcess,
+    LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, LsaLogonUser.
+  - **shell32:** ExtractAssociatedIconW, SHCreateAssociationRegistration, SHOpenFolderAndSelectItems,
+    SHOpenWithDialog, Shell_NotifyIconGetRect.
+  - **shlwapi:** SHCreateStreamOnFileEx, SHDeleteEmptyKeyW, UrlCreateFromPathW.
+  - **tbs:** Tbsi_GetDeviceInfo, Tbsip_Submit_Command.
+  - **tdh:** TdhGetEventInformation.
+  - **uiautomationcore:** UiaDisconnectProvider.
+  - **user32:** DdeClientTransaction, DdeConnect, DdeCreateStringHandleW, DdeDisconnect,
+    DdeFreeStringHandle, DdeGetLastError, DdeInitializeW, DdeUninitialize.
+  - **userenv:** DeleteProfileW, DeriveAppContainerSidFromAppContainerName.
+  - **winhttp:** WinHttpAddRequestHeaders, WinHttpConnect, WinHttpCrackUrl, WinHttpCreateProxyResolver,
+    WinHttpFreeProxyResult, WinHttpGetProxyForUrlEx, WinHttpGetProxyResult, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetStatusCallback, WinHttpWriteData.
+  - **wininet:** GetUrlCacheEntryInfoExW.
+  - **wintrust:** CryptCATAdminAcquireContext, CryptCATAdminCalcHashFromFileHandle.
+  - **winusb:** WinUsb_ControlTransfer, WinUsb_GetOverlappedResult, WinUsb_ResetPipe,
+    WinUsb_SetCurrentAlternateSetting.
+  - **ws2_32:** WSCEnumProtocols, WSCGetProviderPath.
+  - **wtsapi32:** WTSEnumerateProcessesW.
+  - **ole32:** CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes, StgCreateDocfileOnILockBytes, DoDragDrop
+    (bricht sofort ab).
 - **Vorhanden, finden aber nichts (KI-PE-053, KI-PE-057):**
   - **bthprops.cpl:** BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
     BluetoothFindNextDevice, BluetoothFindRadioClose.
@@ -1027,6 +1139,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
 | ArtCraft Launcher 0.21.2 (offizielle Windows-Fassung) | alle 18 ArtCraft-Apps laden, prüfen und installieren; AniCraft daraus öffnen | läuft mit Software-Vulkan; Selbstaktualisierung ungeprüft |
 | Offizielle Windows-Fassungen von AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, StencilCraft, TextureCraft, VectorCraft, WordCraft | starten bis zum Hauptfenster; in GridCraft Zellen gefüllt | starten alle mit Software-Vulkan; tiefer geprüft sind nur die eigenen Zeilen oben |
+| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026) | Installieren, Entfernen, Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Anmelden und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
 | Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
@@ -1046,9 +1159,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 `nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
 `search <Begriff>` (Kennung und Name), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
 `install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
-Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `exe` mit
-Silent-Schalter. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
-Grenzen: KI-WG-001. Nachweis: 7 Tests in `crates/nocta-winget/tests/winget.rs`
+Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `msi`, `wix`, `msix`, `appx`,
+`exe` mit Silent-Schalter. `search` nennt auch die Kurzbeschreibung. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
+Grenzen: KI-WG-001. Nachweis: Tests in `crates/nocta-winget/tests/winget.rs`
 (echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
 Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
 von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten

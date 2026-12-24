@@ -6,7 +6,7 @@
 //! nie jemand zu, die Funktionen verhalten sich also wie Windows ohne laufende Aufzeichnung.
 //! Einträge ins Ereignisprotokoll gehen an das Systemprotokoll (syslog/journald).
 
-use super::fs::str_w;
+use super::fs::{str_a, str_w};
 use crate::{teb, wow};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -32,11 +32,21 @@ extern "win64" fn EventWriteTransfer(_h: u64, _desc: usize, _a: usize, _r: usize
     0 // keine Sitzung: wird verworfen
 }
 
+extern "win64" fn EventWrite(_h: u64, _desc: usize, _n: u32, _data: usize) -> u32 {
+    0 // wie EventWriteTransfer
+}
+
 /// Handle → Name der Quelle
 static SOURCES: Mutex<Option<HashMap<usize, String>>> = Mutex::new(None);
 
 unsafe extern "win64" fn RegisterEventSourceW(_server: *const u16, source: *const u16) -> usize {
-    let Some(s) = str_w(source) else {
+    register(str_w(source))
+}
+unsafe extern "win64" fn RegisterEventSourceA(_server: *const u8, source: *const u8) -> usize {
+    register(str_a(source))
+}
+fn register(source: Option<String>) -> usize {
+    let Some(s) = source else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
@@ -53,7 +63,6 @@ extern "win64" fn DeregisterEventSource(h: usize) -> i32 {
     }
     1
 }
-/// Typ: 1 Fehler, 2 Warnung, sonst Information
 #[allow(clippy::too_many_arguments)]
 unsafe extern "win64" fn ReportEventW(
     h: usize,
@@ -66,20 +75,41 @@ unsafe extern "win64" fn ReportEventW(
     strings: *const u8,
     _data: usize,
 ) -> i32 {
+    report(h, ty, id, texts(n, strings, |p| str_w(p as *const u16)))
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn ReportEventA(
+    h: usize,
+    ty: u16,
+    _category: u16,
+    id: u32,
+    _sid: usize,
+    n: u16,
+    _data_len: u32,
+    strings: *const u8,
+    _data: usize,
+) -> i32 {
+    report(h, ty, id, texts(n, strings, |p| str_a(p as *const u8)))
+}
+/// Feld aus `n` Textzeigern des Programms
+unsafe fn texts(n: u16, strings: *const u8, read: impl Fn(usize) -> Option<String>) -> Vec<String> {
+    let ps = wow::ptr_size();
+    (0..n as usize).filter(|_| !strings.is_null()).filter_map(|i| read(wow::get_ptr(strings.add(i * ps)))).collect()
+}
+/// Typ: 1 Fehler, 2 Warnung, sonst Information
+fn report(h: usize, ty: u16, id: u32, text: Vec<String>) -> i32 {
     let Some(src) = SOURCES.lock().unwrap().as_ref().and_then(|m| m.get(&h).cloned()) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);
         return 0;
     };
-    let ps = wow::ptr_size();
-    let text: Vec<String> =
-        (0..n as usize).filter(|_| !strings.is_null()).filter_map(|i| str_w(wow::get_ptr(strings.add(i * ps)) as *const u16)).collect();
     let line = std::ffi::CString::new(format!("{src}[{id}]: {}", text.join(" ")).replace('\0', " ")).unwrap_or_default();
     let prio = match ty {
         1 => libc::LOG_ERR,
         2 => libc::LOG_WARNING,
         _ => libc::LOG_INFO,
     };
-    libc::syslog(prio | libc::LOG_USER, c"%s".as_ptr(), line.as_ptr());
+    // SAFETY: beide Texte sind nullterminiert, das Format erwartet genau einen
+    unsafe { libc::syslog(prio | libc::LOG_USER, c"%s".as_ptr(), line.as_ptr()) };
     1
 }
 
@@ -198,7 +228,10 @@ pub fn exports() -> super::ExportTable {
         EventRegister,
         EventUnregister,
         EventSetInformation,
+        EventWrite,
         EventWriteTransfer,
+        RegisterEventSourceA,
+        ReportEventA,
         RegisterEventSourceW,
         DeregisterEventSource,
         ReportEventW,

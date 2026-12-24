@@ -33,6 +33,7 @@
 |---|---|
 | Alle Tests | `cargo test --workspace && tests/system/test_limp.sh` |
 | Compositor headless + IPC | `cargo run -p nocta-compositor -- --backend headless --ipc /tmp/n.sock` |
+| Boot-Manager in QEMU (Bilder mit `--shots DIR`) | `tests/boot/run.py` |
 | EXE mit Bericht starten | `cargo run -p nocta-pe --bin nocta-run -- --report x.exe` |
 | Fehlende Importe einer EXE | `x86_64-w64-mingw32-objdump -p x.exe \| grep -A200 'Import Tables'` |
 | nocta-pe-Diagnose | `NOCTA_PE_TRACE=1` (fehlende DLLs/Funktionen, unbekannte Klassen), `NOCTA_PE_SEHDEBUG=1` (Ausnahmen, Delphi-Klasse und -Text), `NOCTA_PE_HEAPCHECK=1` (Schutzbytes, Rückverfolgung bei ungültigem Free), `NOCTA_PE_CALLTRACE=1` (jeder API-Aufruf; 32 Bit mit Argumenten und Rückgabe, 64 Bit mit Rücksprungadresse und 6 Argumenten, ohne CRT-DLLs), `NOCTA_PE_WINDUMP=<s>` (Fensterbaum nach s Sekunden Nachrichtenschleife; wird erst bei der nächsten Nachricht ausgegeben) |

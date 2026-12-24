@@ -1,0 +1,92 @@
+#!/bin/sh
+# Grafisches Startmenü (nocta-boot.efi, D-110) auf der EFI-Systempartition aktuell halten und beim
+# UEFI anmelden. Läuft nach jedem Update und bei jedem Start (nocta-boot-menu.service), tut aber
+# nur etwas, wenn sich etwas geändert hat.
+#   boot-menu            → eine Zeile „boot-menu: aktualisiert|aktuell|übersprungen …“
+# systemd-boot, loader.conf und der bisherige UEFI-Eintrag bleiben unberührt: Fehlt die neue Datei
+# oder startet sie nicht, nimmt die Firmware den nächsten Eintrag, also das bisherige Menü.
+# Testhilfen: NOCTA_ESP=VERZ (statt der echten ESP), NOCTA_EFIVARS=VERZ, NOCTA_BOOT_EFI=DATEI.
+set -eu
+SRC=${NOCTA_BOOT_EFI:-/usr/lib/nocta/nocta-boot.efi}
+VARS=${NOCTA_EFIVARS:-/sys/firmware/efi/efivars}
+LOADER=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+FILE=EFI/nocta/nocta-boot.efi
+say() { echo "boot-menu: $*"; }
+
+[ -f "$SRC" ] || { say "übersprungen (nocta-boot.efi fehlt)"; exit 0; }
+if [ -z "${NOCTA_ESP:-}" ]; then
+    if systemd-detect-virt -q --chroot 2>/dev/null; then say "übersprungen (chroot)"; exit 0; fi
+    if mountpoint -q /run/nocta-live 2>/dev/null; then say "übersprungen (Live-Modus)"; exit 0; fi
+fi
+# systemd-boot nennt die ESP, von der gestartet wurde. Nur dort darf das Menü hin: Bei mehreren
+# Platten oder einer von Windows angelegten ESP wäre alles andere geraten.
+var="$VARS/LoaderDevicePartUUID-$LOADER"
+[ -r "$var" ] || { say "übersprungen (nicht mit systemd-boot gestartet)"; exit 0; }
+# (über cat, weil efivarfs kein Springen erlaubt und tail sonst abbricht)
+# shellcheck disable=SC2002
+uuid=$(cat "$var" | tail -c +5 | tr -d '\0' | tr 'A-F' 'a-f')
+case "$uuid" in *[!0-9a-f-]* | "") say "übersprungen (ESP unbekannt)"; exit 0 ;; esac
+
+if [ -n "${NOCTA_ESP:-}" ]; then
+    esp=$NOCTA_ESP disk=/dev/null partn=1
+else
+    # Früh beim Start kann die Platte noch fehlen, wenn sonst nichts von ihr gebraucht wird
+    udevadm wait --timeout=15 "/dev/disk/by-partuuid/$uuid" 2>/dev/null || true
+    dev=$(readlink -f "/dev/disk/by-partuuid/$uuid")
+    [ -b "$dev" ] || { say "übersprungen (ESP $uuid nicht gefunden)"; exit 0; }
+    disk=/dev/$(lsblk -dno PKNAME "$dev")
+    partn=$(cat "/sys/class/block/${dev##*/}/partition")
+    esp=$(findmnt -nr -o TARGET -S "$dev" | head -n1)
+    if [ -z "$esp" ]; then
+        esp=/run/nocta-boot-esp
+        mkdir -p "$esp"
+        mount -t vfat -o umask=0077 "$dev" "$esp"
+        trap 'umount /run/nocta-boot-esp 2>/dev/null || true' EXIT
+    fi
+fi
+# Ohne systemd-boot auf derselben Partition könnte das Menü Nocta nicht starten
+sd=""
+for f in EFI/systemd/systemd-bootx64.efi EFI/BOOT/BOOTX64.EFI; do
+    if [ -f "$esp/$f" ] && grep -qa '#### LoaderInfo: systemd-boot ' "$esp/$f"; then sd=$f; break; fi
+done
+[ -n "$sd" ] || { say "übersprungen (kein systemd-boot auf der ESP)"; exit 0; }
+
+did=""
+if ! cmp -s "$SRC" "$esp/$FILE"; then
+    mkdir -p "$esp/EFI/nocta"
+    # Erst vollständig schreiben und zurücklesen, dann umbenennen
+    if ! cp "$SRC" "$esp/$FILE.new" || ! sync || ! cmp -s "$SRC" "$esp/$FILE.new"; then
+        rm -f "${esp:?}/${FILE:?}.new"
+        say "FEHLER: $FILE nicht schreibbar (ESP voll?), bisheriges Menü bleibt" >&2
+        exit 1
+    fi
+    mv "$esp/$FILE.new" "$esp/$FILE"
+    sync
+    did="Programm"
+fi
+
+# UEFI-Eintrag. Gibt es ihn schon, bleibt die Reihenfolge, wie sie ist (auch wenn sie im BIOS
+# geändert wurde).
+entries() { LC_ALL=C efibootmgr -v 2>/dev/null; }
+ours() { printf '%s\n' "$1" | grep -i "$uuid" | grep -i 'nocta-boot\.efi' | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -n1; }
+list=$(entries) || { say "FEHLER: efibootmgr liest keine UEFI-Einträge" >&2; exit 1; }
+if [ -z "$(ours "$list")" ]; then
+    # --create-only: nicht ungefragt an die erste Stelle, sondern genau vor den Eintrag, über den
+    # gerade gestartet wurde. Steht Windows davor, bleibt es davor.
+    efibootmgr -q --create-only --disk "$disk" --part "$partn" --label "Nocta Boot Manager" --loader '\EFI\nocta\nocta-boot.efi'
+    list=$(entries)
+    new=$(ours "$list")
+    [ -n "$new" ] || { say "FEHLER: UEFI-Eintrag wurde nicht angelegt" >&2; exit 1; }
+    cur=$(printf '%s\n' "$list" | sed -n 's/^BootCurrent: *//p')
+    order=$(printf '%s\n' "$list" | sed -n 's/^BootOrder: *//p')
+    out="" placed=""
+    for n in $(printf '%s' "$order" | tr ',' ' '); do
+        [ "$n" = "$new" ] && continue
+        if [ "$n" = "$cur" ]; then out="$out,$new"; placed=1; fi
+        out="$out,$n"
+    done
+    [ -n "$placed" ] || out=",$new$out"
+    efibootmgr -q --bootorder "${out#,}"
+    did="${did:+$did und }UEFI-Eintrag $new"
+fi
+if [ -n "$did" ]; then say "aktualisiert ($did)"; else say "aktuell"; fi

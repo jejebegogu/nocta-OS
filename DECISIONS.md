@@ -972,6 +972,43 @@ Variable `WGPU_BACKEND` kennen, bekommen darin „vulkan“, solange der Nutzer 
 ein Programm sie braucht); nur für den ArtCraft Launcher umschalten (verworfen: Listen einzelner Programme veralten).
 **Folgen:** Über Microsofts Signaturdienst unterschriebene Programme gelten als vertraut, sofern die Signatur stimmt.
 
+## D-079 · 2026-12-24 · angenommen · Ganzer Chrome im Programm (ChatGPT)
+**Kontext:** ChatGPT für Windows bringt statt Electron einen vollständigen Chrome 159 mit. Der bricht ab, wenn eine
+nachgeladene Funktion fehlt, sucht Funktionen von ntdll in deren Datei-Kopf, legt Pipes auch aus Seitenprozessen an
+und verwirft eine Schrift, in deren Namenstabelle der gesuchte Name nicht steht.
+**Entscheidung:** (1) `chrome.dll` neben der EXE zählt wie CEF, die Seitenprozesse kommen in denselben Zaun (D-072).
+Eigene Pipes dürfen sie nur in einem getrennten Ordner anlegen, die Pipes anderer Programme sehen sie nicht.
+(2) `win/unsupported.rs` sammelt Funktionen, die es nur gibt, um ehrlich „nicht unterstützt“ zu melden. (3) Der Kopf von
+ntdll bekommt eine echte Exportliste mit Sprungstellen. (4) Eine Schrift, die eine Windows-Schrift vertritt, führt
+deren Namen in GetFamilyNames und in der Tabelle „name“ zusätzlich, unter einer privaten Sprachkennung.
+**Alternativen:** fehlende Funktionen allgemein durch einen Platzhalter ersetzen (verworfen: verdeckt Lücken, falsche
+Rückgabewerte); Schriftdateien umbenannt auf die Platte legen (verworfen: Kopien, Lizenzfragen).
+**Folgen:** KI-PE-073 und KI-PE-074. Künftige Electron-Fassungen gehen denselben Weg zu den Schriften.
+
+## D-120 · 2026-12-24 · angenommen · MSIX-Pakete selbst installieren, Microsofts Wurzeln von 2010 und 2011
+(Nummern D-120 bis D-139 gehören dem Windows-Thread.)
+**Kontext:** ChatGPT für Windows gibt es nur als MSIX-Paket. Der Microsoft Store unterschreibt solche Pakete mit
+Zertifikaten, die drei Tage gelten, unter der Wurzel von 2011; die Zeitstempel führen zur Wurzel von 2010.
+**Entscheidung:** `src/msix.rs` installiert nur gültig signierte Pakete. `win/msixsign.rs` rechnet die unterschriebenen
+Prüfsummen nach, beim Entpacken muss jede Datei zur Liste im Paket passen, und der Herausgeber im Manifest muss der
+Unterzeichner sein. Beide Wurzeln liegen bei, mit den Fingerabdrücken, die Microsoft veröffentlicht; sie gelten wie die
+von 2020 (D-078) nur für Programme. Die Zertifikate tragen eine kritische Erweiterung (Anwendungsrichtlinien), die webpki
+nicht kennt. Nur für solche Zertifikate prüft `win/appchain.rs` die Kette selbst und lehnt alles Unbekannte ab.
+**Alternativen:** nur entpacken, ohne zu prüfen (verworfen: unsicher); die Erweiterung übergehen (verworfen: „kritisch“ heißt,
+dass man sie auswerten muss); ein Installationsprogramm von Microsoft (nicht frei verfügbar).
+**Folgen:** Von Microsoft selbst signierte Programme gelten jetzt als vertraut. Grenzen in KI-PE-074.
+
+## D-121 · 2026-12-24 · angenommen · Threads per Signal anhalten, KUSER_SHARED_DATA als echte Seite
+**Kontext:** Programme in Go liefen gar nicht. Ihre Laufzeit liest die Uhr aus der Seite bei 0x7FFE0000 und hält Threads
+an, um Speicher aufzuräumen; ohne das hängt sie an jeder Endlosschleife.
+**Entscheidung:** SuspendThread schickt dem Thread ein Echtzeitsignal, sein Handler wartet dort (`win/suspend.rs`). Er
+hält nur im Code des Programms oder in einem wartenden Systemaufruf, sonst könnte er eine Sperre von nocta-pe oder glibc
+mitnehmen, und der Anhaltende bliebe selbst hängen. Die Seite (`win/userdata.rs`) entsteht beim ersten Zugriff, ein Thread
+stellt ihre Uhren 64-mal je Sekunde nach, nach timeBeginPeriod jede Millisekunde.
+**Alternativen:** ptrace (verworfen: braucht einen zweiten Prozess und stört Debugger); immer sofort anhalten (verworfen:
+Verklemmung); die Seite für jedes Programm anlegen (verworfen: kostet dauernd Strom).
+**Folgen:** Threads, die lange in eingebauten Funktionen rechnen, lassen sich nicht anhalten (KI-PE-006).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
@@ -1205,6 +1242,27 @@ stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren)
 Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
 kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
+## D-110 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
+**Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
+Auftraggeber wünscht ein schönes, einstellbares Menü: Standard-System nach Ablauf, Länge des
+Countdowns, wahlweise gar kein Timer.
+**Entscheidung:** `nocta-boot` ist ein eigenes UEFI-Programm in Rust (crates/nocta-boot), das vor
+systemd-boot läuft. Nocta startet es weiterhin über systemd-boot, Windows und andere Systeme direkt.
+rEFInd oder GRUB mit Thema schieden aus: beide ersetzen den bewährten Startweg und sehen nicht wie
+Nocta aus. systemd-boot, loader.conf und der alte UEFI-Eintrag bleiben unverändert dahinter.
+- *Notausgänge:* Kommt das Programm nicht bis zum ersten Bild, stürzt es ab oder fehlt die
+  Grafikausgabe, übernimmt systemd-boot. Taste M zeigt dessen Menü jederzeit.
+- *Einstellungen* stehen in der EFI-Variablen `NoctaBootConfig`, weil das Menü keine
+  Nocta-Partition lesen kann (Btrfs) und die ESP Windows gehören darf. Gesetzt über nocta-sysconf
+  (`boot.*`), Seite „Boot-Manager“ in den Einstellungen.
+- *BitLocker:* Ist die Windows-Partition verschlüsselt und ein TPM da, startet Windows über
+  `BootNext` und einen Neustart. Ein direkter Start würde nach dem Wiederherstellungsschlüssel fragen.
+- *Verteilung:* `/usr/lib/nocta/boot-menu` (postinst und nocta-boot-menu.service) kopiert das Programm
+  auf die ESP, von der gestartet wurde, und trägt es direkt vor dem bisherigen Eintrag ins UEFI ein.
+  Eine im BIOS geänderte Reihenfolge bleibt.
+**Folgen:** Braucht wie bisher ausgeschaltetes Secure Boot (nichts ist signiert). ISO und Live-Stick
+behalten das Menü von systemd-boot.
+
 ## D-099 — Nur das oberste Fenster an einer Stelle zählt; Neu-Setzen der Lage ändert den Stapel nicht
 
 **Kontext:** Ein Klick auf eine Stelle, hinter der die Titelleiste eines verdeckten Fensters lag,
@@ -1330,3 +1388,22 @@ X11: Motif-Dekoration wird übergangen). Apps mit vollständigem eigenem Knopfsa
 ArtCraft, ChatGPT) bleiben bei D-094.
 **Folgen:** Claude hat Nocta-Kopfzeile mit allen Knöpfen und runde Ecken; sein eigenes Kreuz in der
 App-Leiste bleibt zusätzlich sichtbar (zeichnet die App selbst).
+
+## D-112 · 2026-12-24 · angenommen · Bildschirme umschalten mit Super+P
+**Kontext:** Super+P tat nichts. Erwartet wird die Auswahl wie unter Windows: nur Hauptbildschirm,
+duplizieren, erweitern, nur zweiter Bildschirm. Ein falscher Griff darf niemanden vor einem
+schwarzen Bild sitzen lassen.
+**Entscheidung:** `projection.rs` hält den Modus und gibt jedem Anschluss eine Rolle (an, dupliziert,
+aus); beide Backends gleichen ihre Bildschirme damit ab. Aus heißt für Apps abgesteckt. Ein
+duplizierter Bildschirm ist für Apps unsichtbar und zeigt die Szene des Hauptbildschirms eingepasst
+(`mirror.rs`), jeder mit eigener Auflösung und eigenem Takt. Rückweg: Kommt beim zweiten Bildschirm
+binnen 5 s kein Bild an, wird er abgezogen oder beantwortet beim ersten Mal niemand „Siehst du dieses
+Bild?“ (15 s), geht es von selbst zurück. „Nur zweiter Bildschirm“ wird nie gespeichert, von dort ist
+der nächste Schritt immer „Nur Hauptbildschirm“. Beim Zurück auf Erweitern liegen Anordnung und
+Fenster wieder wie vorher.
+**Alternativen:** Klonen über einen gemeinsamen CRTC (verworfen: verlangt gleiche Modi, Treiber
+können es unterschiedlich); eigenes Shell-Programm für die Karte (verworfen: müsste gerade dann
+laufen, wenn Bildschirme verschwinden).
+**Folgen:** Zu einem zurückgezogenen `wl_output` darf nichts mehr gemeldet werden, sonst stürzt
+Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
+Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.

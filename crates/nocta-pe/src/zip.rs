@@ -1,7 +1,7 @@
 //! ZIP-Archive aus dem Speicher lesen (für Installationspakete).
 //!
-//! Quelle: APPNOTE.TXT von PKWARE. Gespeicherte und mit Deflate gepackte Einträge; verschlüsselte
-//! Archive, ZIP64 und andere Verfahren melden einen Fehler.
+//! Quelle: APPNOTE.TXT von PKWARE. Gespeicherte und mit Deflate gepackte Einträge, auch ZIP64;
+//! verschlüsselte Archive und andere Verfahren melden einen Fehler.
 
 pub struct Entry {
     pub name: String,
@@ -9,16 +9,24 @@ pub struct Entry {
     packed: usize,
     pub size: usize,
     crc: u32,
-    offset: usize,
+    /// Lage des Eintrags in der Datei
+    pub offset: usize,
+    /// Lage seiner Zeile im Verzeichnis
+    pub row: usize,
 }
 
 pub struct Zip<'a> {
     data: &'a [u8],
     pub entries: Vec<Entry>,
+    /// Verzeichnis: Anfang und Ende seiner Zeilen
+    pub directory: (usize, usize),
 }
 
 fn u16_at(d: &[u8], o: usize) -> Option<usize> {
     Some(u16::from_le_bytes(d.get(o..o.checked_add(2)?)?.try_into().ok()?) as usize)
+}
+fn u64_at(d: &[u8], o: usize) -> Option<usize> {
+    usize::try_from(u64::from_le_bytes(d.get(o..o.checked_add(8)?)?.try_into().ok()?)).ok()
 }
 fn u32_at(d: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(d.get(o..o.checked_add(4)?)?.try_into().ok()?))
@@ -32,8 +40,21 @@ impl<'a> Zip<'a> {
         // Ende des Verzeichnisses: höchstens 64 KiB Kommentar dahinter
         let from = data.len().checked_sub(22)?;
         let end = (from.saturating_sub(0xFFFF)..=from).rev().find(|&o| data[o..].starts_with(b"PK\x05\x06"))?;
-        let count = u16_at(data, end + 10)?;
+        let mut count = u16_at(data, end + 10)?;
         let mut at = u32_at(data, end + 16)? as usize;
+        // ZIP64: Vor dem Ende steht, wo die großen Zahlen liegen
+        if let Some(l) = end.checked_sub(20).filter(|&l| data[l..].starts_with(b"PK\x06\x07")) {
+            let big = u64_at(data, l + 8)?;
+            if !data.get(big..)?.starts_with(b"PK\x06\x06") {
+                return None;
+            }
+            (count, at) = (u64_at(data, big + 32)?, u64_at(data, big + 48)?);
+        }
+        // Jede Zeile belegt mindestens 46 Byte
+        if count > data.len() / 46 {
+            return None;
+        }
+        let start = at;
         let mut entries = Vec::with_capacity(count);
         for _ in 0..count {
             if !data.get(at..)?.starts_with(b"PK\x01\x02") {
@@ -41,30 +62,48 @@ impl<'a> Zip<'a> {
             }
             let flags = u16_at(data, at + 8)?;
             let (name, extra, comment) = (u16_at(data, at + 28)?, u16_at(data, at + 30)?, u16_at(data, at + 32)?);
+            // Felder, die in 32 Bit nicht passen, stehen in dieser Reihenfolge im Zusatzfeld 1
+            let mut large = zip64_field(data.get(at + 46 + name..at + 46 + name + extra)?);
+            let mut wide = |o: usize| match u32_at(data, o)? {
+                u32::MAX => {
+                    let v = u64_at(large, 0)?;
+                    large = &large[8..];
+                    Some(v)
+                }
+                v => Some(v as usize),
+            };
+            let (size, packed, offset) = (wide(at + 24)?, wide(at + 20)?, wide(at + 42)?);
             entries.push(Entry {
                 name: String::from_utf8_lossy(data.get(at + 46..at + 46 + name)?).into_owned(),
                 // Verschlüsselt: ein Verfahren, das es nicht gibt
                 method: if flags & 1 != 0 { u16::MAX } else { u16_at(data, at + 10)? as u16 },
                 crc: u32_at(data, at + 16)?,
-                packed: u32_at(data, at + 20)? as usize,
-                size: u32_at(data, at + 24)? as usize,
-                offset: u32_at(data, at + 42)? as usize,
+                packed,
+                size,
+                offset,
+                row: at,
             });
             at += 46 + name + extra + comment;
         }
-        Some(Zip { data, entries })
+        Some(Zip { data, entries, directory: (start, at) })
+    }
+
+    /// Gespeicherte Bytes eines Eintrags
+    fn raw(&self, e: &Entry) -> Option<&'a [u8]> {
+        let head = self.data.get(e.offset..)?;
+        if !head.starts_with(b"PK\x03\x04") {
+            return None;
+        }
+        let start = 30 + u16_at(head, 26)? + u16_at(head, 28)?;
+        head.get(start..start.checked_add(e.packed)?)
+    }
+    /// Ungepackter Eintrag als Ausschnitt der Datei (Pakete in Bündeln)
+    pub fn stored(&self, e: &Entry) -> Option<&'a [u8]> {
+        self.raw(e).filter(|_| e.method == 0)
     }
 
     pub fn unpack(&self, e: &Entry) -> Result<Vec<u8>, String> {
-        let raw = (|| {
-            let head = self.data.get(e.offset..)?;
-            if !head.starts_with(b"PK\x03\x04") {
-                return None;
-            }
-            let start = 30 + u16_at(head, 26)? + u16_at(head, 28)?;
-            head.get(start..start.checked_add(e.packed)?)
-        })()
-        .ok_or_else(|| format!("{}: beschädigter Eintrag", e.name))?;
+        let raw = self.raw(e).ok_or_else(|| format!("{}: beschädigter Eintrag", e.name))?;
         let out = match e.method {
             0 => raw.to_vec(),
             8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, e.size).map_err(|x| format!("{}: {x}", e.name))?,
@@ -75,6 +114,18 @@ impl<'a> Zip<'a> {
         }
         Ok(out)
     }
+}
+
+/// Inhalt des Zusatzfelds mit der Kennung 1, sonst leer
+fn zip64_field(mut extra: &[u8]) -> &[u8] {
+    while let (Some(id), Some(len)) = (u16_at(extra, 0), u16_at(extra, 2)) {
+        let Some(body) = extra.get(4..4 + len) else { break };
+        if id == 1 {
+            return body;
+        }
+        extra = &extra[4 + len..];
+    }
+    &[]
 }
 
 /// CRC-32 (IEEE 802.3), acht Bytes je Schritt

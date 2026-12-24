@@ -821,6 +821,7 @@ where
     identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
+    identify.splice(0..0, crate::projection::elements(renderer, state, output));
     identify.splice(0..0, crate::osk::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
     let backgrounds = wp_all.layers(&output.name(), std::time::Instant::now());

@@ -18,3 +18,5 @@ qt_add_resources(nocta-settings "qml_wallpaper" PREFIX "/" FILES qml/WallpaperPa
 # Suche in den Einstellungen (D-097)
 qt_add_resources(nocta-settings "qml_search" PREFIX "/" FILES qml/SearchResults.qml)
 qt_add_resources(nocta-settings "qml_sounds" PREFIX "/" FILES qml/Sounds.qml qml/SoundPicker.qml qml/TextButton.qml qml/PlayButton.qml)
+# Boot-Manager (D-110)
+qt_add_resources(nocta-settings "qml_boot" PREFIX "/" FILES qml/Boot.qml)
