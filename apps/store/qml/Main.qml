@@ -32,6 +32,7 @@ Window {
     function say(t) { notice = t; noticeTimer.restart() }
     function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.notice = "" }
+    onActiveChanged: if (active) popular.refresh() // nach einer Installation im Terminal
     onPageChanged: if (page === 1 && !pk.busy) pk.getUpdates()
 
     Shortcut { sequence: "Ctrl+F"; onActivated: { win.page = 0; search.forceActiveFocus() } }
@@ -110,6 +111,44 @@ Window {
                         onAccepted: if (text.trim() && !pk.busy) { win.lastQuery = text.trim(); pk.search(win.lastQuery) }
                         Keys.onEscapePressed: { text = ""; win.lastQuery = ""; pk.resolve(win.recommended) }
                         Text { visible: !parent.text; text: "Programme suchen – z. B. Bildbearbeitung, gimp, vlc"; color: Theme.colorTextTertiary; font: parent.font }
+                    }
+                }
+                // Beliebt (D-054): Apps mit eigener Installation aus der Quelle des Herstellers
+                Text {
+                    visible: !win.lastQuery
+                    text: "Beliebt"
+                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+                }
+                Row {
+                    id: popularRow
+                    visible: !win.lastQuery
+                    Layout.fillWidth: true; spacing: Theme.spacingMd
+                    readonly property real cardWidth: (width - spacing * 3) / 4
+                    Repeater {
+                        model: popular.apps
+                        Rectangle {
+                            id: card
+                            required property var modelData
+                            width: popularRow.cardWidth; height: 112; radius: Theme.radiusLg
+                            color: cm.containsMouse ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
+                            border.width: 1; border.color: Theme.colorBorder
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: card.modelData.name + (card.modelData.installed ? " öffnen" : " installieren")
+                            Column {
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd; spacing: 4
+                                Text { text: card.modelData.name; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
+                                Text { text: card.modelData.summary; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
+                            }
+                            Rectangle {
+                                anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
+                                width: bl.implicitWidth + 24; height: 28; radius: 14
+                                color: card.modelData.installed ? Qt.rgba(1, 1, 1, 0.08) : Theme.colorAccent
+                                Text { id: bl; anchors.centerIn: parent; text: card.modelData.installed ? "Öffnen" : "Installieren"; color: card.modelData.installed ? Theme.colorTextPrimary : Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold }
+                            }
+                            MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten (foot fehlt?)") }
+                        }
                     }
                 }
                 Text {

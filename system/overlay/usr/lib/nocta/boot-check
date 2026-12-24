@@ -334,7 +334,45 @@ x11_check() {
         log "NOCTA-DRM-LOG: multiarch: $(dpkg --print-foreign-architectures | tr '\n' ' ')"
     fi
     modprobe qemu_fw_cfg 2>/dev/null
-    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && steam_check
+    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { steam_check; apps_check; }
+}
+
+# Beliebte Apps (D-054) mit derselben Anforderung wie Steam: nocta-app-install lädt Claude,
+# ChatGPT und den ArtCraft Launcher aus den Quellen der Hersteller (nur in dieser Wegwerf-VM
+# ohne Rückfragen) und startet sie als Benutzer nocta über Xwayland. Erfolg: ein X11-Fenster.
+apps_check() {
+    DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1
+    for app in claude:claude-desktop chatgpt:chatgpt artcraft:artcraft-launcher; do
+        id=${app%%:*} cmd=${app##*:}
+        NOCTA_APP_INSTALL_YES=1 HOME=/root DEBIAN_FRONTEND=noninteractive timeout 900 \
+            nocta-app-install "$id" >/run/nocta-app-$id.log 2>&1
+        log "NOCTA-DRM-LOG: app $id: install rc=$? $(tail -n 4 /run/nocta-app-$id.log | tr '\n' '|' | cut -c1-400)"
+        if [ "$id" = artcraft ] && ! command -v "$cmd" >/dev/null 2>&1; then
+            cmd=$(dpkg -L "$(dpkg-query -W -f='${Package}\n' 'artcraft*' 2>/dev/null | head -n1)" 2>/dev/null | grep -m1 '^/usr/bin/')
+        fi
+        [ -n "$cmd" ] && command -v "$cmd" >/dev/null 2>&1 || continue
+        msg="$msg ${id}inst=ok"
+        before=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -o '"x11":true' | wc -l)
+        runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
+        ap=$!
+        i=0 titles=""
+        while [ $i -lt 12 ]; do
+            sleep 10; i=$((i + 1))
+            sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+            now=$(echo "$sw" | grep -o '"x11":true' | wc -l)
+            titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+            [ "$now" -gt "$before" ] && break
+            kill -0 "$ap" 2>/dev/null || { log "NOCTA-DRM-LOG: app $id: beendet"; break; }
+        done
+        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein X11-Fenster}"
+        tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
+        if [ "${now:-0}" -gt "$before" ]; then
+            msg="$msg ${id}win=ok"
+            [ "$id" = claude ] && nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-apps.png"}' | grep -q '"ok":true' \
+                && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok"
+        fi
+        pkill -u nocta -f "$cmd" 2>/dev/null; sleep 2
+    done
 }
 
 # Leerlauf (D-042) auf echter (virtueller) GPU: Bildschirm aus (DPMS), Eingabe schaltet ihn

@@ -603,3 +603,13 @@ liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
   Monogramm-Kachel. Headless mit nachgestellten Audiodaten geprüft; mit echtem PipeWire und im
   Image (qt6-svg-plugins) noch nicht. Andere Qt-Apps (Software, Aufgabenverwaltung) nutzen den
   Lieferanten noch nicht.
+
+## KI-APPS-002 · Claude, ChatGPT, ArtCraft: noch nicht in der VM bestätigt (2026-12-24)
+Die Karten in Software und der Aufruf von `nocta-app-install` sind headless durchgeklickt (Ersatz-
+`foot`, Ersatz-`chatgpt` → Knopf wechselt zu „Öffnen“). Herunterladen und Starten selbst konnte
+lokal nicht laufen (Netz der Entwicklungsumgebung sperrt die Herstellerseiten); das prüft der
+Boot-Test mit `steam=true` (`claudeinst/claudewin`, `chatgptinst/chatgptwin`,
+`artcraftinst/artcraftwin`). Bekannte Grenzen: Claudes Schnellzugriff per globalem Tastenkürzel
+braucht unter Wayland das GlobalShortcuts-Portal, das Nocta noch nicht hat; Claude Cowork braucht
+KVM und die Gruppe kvm. Der Programmname des ArtCraft-Pakets ist nicht dokumentiert und wird aus
+dem Paket gelesen. Was der ArtCraft Launcher danach selbst installiert, ist ungetestet.

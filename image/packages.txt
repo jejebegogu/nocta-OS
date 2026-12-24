@@ -20,6 +20,7 @@ network-manager
 # WinGet-Anbindung (nocta-winget, D-032): Index per Git, Installer per curl
 git
 curl
+gpg
 # Grafik/Eingabe (für nocta-compositor)
 libgl1-mesa-dri
 libegl1

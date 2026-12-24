@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ArtCraft Launcher installieren
+Name[en]=Install ArtCraft Launcher
+Comment=ArtCraft Launcher und die Craft-Apps (offizielle Linux-Version)
+Exec=foot --title "ArtCraft Launcher installieren" /usr/bin/nocta-app-install artcraft
+Icon=system-software-install
+Terminal=false
+Categories=Network;
+Keywords=artcraft;craft;launcher;photocraft;filmcraft;
