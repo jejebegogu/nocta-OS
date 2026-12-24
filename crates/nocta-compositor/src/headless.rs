@@ -158,7 +158,7 @@ pub fn unplug(state: &mut Nocta, name: &str) -> Result<(), String> {
     let i = hb.screens.iter().position(|s| s.output.name() == name).ok_or("Bildschirm unbekannt")?;
     let sc = hb.screens.remove(i);
     state.output_removed(&sc.output);
-    state.display_handle.remove_global::<Nocta>(sc.global);
+    state.retire_output_global(sc.global);
     Ok(())
 }
 

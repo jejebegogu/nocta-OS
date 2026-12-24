@@ -1,0 +1,17 @@
+#!/bin/sh
+# Hält einen Teil der Oberfläche am Leben: keep PROGRAMM [ARGUMENTE]
+# Stürzt er ab, startet er neu (erst nach 1 s, bei wiederholtem Absturz seltener, höchstens alle
+# 30 s). Ordentlich beendet (Code 0) bleibt er aus. Ist der Compositor weg, ist auch hier Schluss.
+sock="${XDG_RUNTIME_DIR:-/tmp}/${WAYLAND_DISPLAY:-wayland-0}"
+wait=1
+while :; do
+    start=$(date +%s)
+    "$@" && exit 0
+    rc=$?
+    [ $(($(date +%s) - start)) -ge 60 ] && wait=1
+    sleep "$wait"
+    # `windows` beantwortet nur ein laufender Compositor; die Socket-Datei allein kann übrig bleiben
+    [ -S "$sock" ] && nocta-compositor ipc "$NOCTA_IPC" '{"cmd":"windows"}' >/dev/null 2>&1 || exit "$rc"
+    echo "nocta-keep: $1 endete mit Code $rc, neuer Start" >&2
+    wait=$((wait * 2)); [ "$wait" -gt 30 ] && wait=30
+done

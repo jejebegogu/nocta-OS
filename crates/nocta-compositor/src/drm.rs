@@ -282,7 +282,7 @@ fn add_connector(
     let surface = match b.drm.create_surface(crtc, mode, &[conn]) {
         Ok(s) => s,
         Err(e) => {
-            state.display_handle.remove_global::<Nocta>(global);
+            state.retire_output_global(global);
             return Err(fail("DRM-Oberfläche", e));
         }
     };
@@ -310,7 +310,7 @@ fn add_connector(
     ) {
         Ok(c) => c,
         Err(e) => {
-            state.display_handle.remove_global::<Nocta>(global);
+            state.retire_output_global(global);
             return Err(fail("DRM-Compositor", e));
         }
     };
@@ -364,7 +364,7 @@ fn rescan_connectors(state: &mut Nocta) {
     state.backend = Backend::Drm(b);
     for s in removed {
         state.output_removed(&s.output);
-        state.display_handle.remove_global::<Nocta>(s.global);
+        state.retire_output_global(s.global);
         // DrmCompositor fällt hier weg und gibt den CRTC frei
     }
     for o in added {

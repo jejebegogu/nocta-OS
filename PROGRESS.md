@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock verschwand, wenn sich ein Monitor kurz ab- und wieder anmeldet
+- Gemeldet vom echten PC (DP-3 Hauptbildschirm, kein Dock). Nachgestellt: Der Compositor löschte den `wl_output` sofort.
+  Wer ihn gerade band, verlor die ganze Verbindung („Invalid binding“). Das traf jedes Programm, nicht nur das Dock. Ob
+  genau das auf dem PC passiert ist, zeigt erst sein Sitzungsprotokoll.
+- Behoben: Bildschirme werden erst abgemeldet und 30 s später gelöscht. Test `dock_survives_a_flapping_screen` (vorher rot).
+- Neu: `/usr/lib/nocta/keep` startet Leiste, Dock, Widgets und Mitteilungsdienst nach einem Absturz neu (von Hand geprüft).
 ### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
 - Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
   Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.

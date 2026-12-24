@@ -163,3 +163,24 @@ fn hidden_dock_unfolds_at_the_screen_edge() {
     s.ipc(json!({"cmd": "touch", "action": "up"}));
     s.wait("Finger woanders: klappt ein", |s| s.docks().first().is_none_or(|d| d.2 >= 600));
 }
+
+/// Ein DisplayPort-Monitor meldet sich beim Aufwachen kurz ab und wieder an, manchmal mehrmals. Wer
+/// den neuen `wl_output` gerade band, flog dabei aus der Sitzung („Invalid binding“).
+#[test]
+fn dock_survives_a_flapping_screen() {
+    let Some(mut s) = Setup::new("flap") else { return };
+    let r = s.ipc(json!({"cmd": "apply_outputs", "trial": false, "outputs": [
+        {"name": B, "x": 0, "y": 0, "primary": true}, {"name": A, "x": 640, "y": 0}]}));
+    assert_eq!(r["ok"], true, "{r}");
+    s.wait("Dock auf dem Hauptbildschirm", |s| s.on(&[B]));
+    for _ in 0..20 {
+        assert_eq!(s.ipc(json!({"cmd": "hotplug", "action": "remove", "name": B}))["ok"], true);
+        assert_eq!(s.ipc(json!({"cmd": "hotplug", "action": "add", "name": B, "width": 640, "height": 480}))["ok"], true);
+        std::thread::sleep(Duration::from_millis(3));
+        assert_eq!(s.ipc(json!({"cmd": "hotplug", "action": "remove", "name": B}))["ok"], true);
+        s.ipc(json!({"cmd": "hotplug", "action": "add", "name": B, "width": 640, "height": 480}));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    s.wait("Dock wieder auf dem Hauptbildschirm", |s| s.on(&[B]) && s.usable(B)["height"].as_i64() < Some(480));
+}

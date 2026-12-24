@@ -11,7 +11,26 @@ use crate::state::Nocta;
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle};
 
+/// So lange bleibt ein abgemeldeter Bildschirm für Programme noch gültig
+const GLOBAL_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Nocta {
+    /// `wl_output` eines Bildschirms zurückziehen. Sofort löschen darf man ihn nicht: Hat ein Programm
+    /// die Ankündigung schon gelesen und bindet ihn gerade, beendet libwayland die ganze Verbindung
+    /// („Invalid binding“). Beim Aufwachen melden sich DisplayPort-Monitore in Sekundenbruchteilen
+    /// ab und wieder an; daran starben Dock und Leiste.
+    pub fn retire_output_global(&mut self, global: smithay::reexports::wayland_server::backend::GlobalId) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        self.display_handle.disable_global::<Nocta>(global.clone());
+        let later = self.loop_handle.insert_source(Timer::from_duration(GLOBAL_GRACE), move |_, _, state: &mut Nocta| {
+            state.display_handle.remove_global::<Nocta>(global.clone());
+            TimeoutAction::Drop
+        });
+        if let Err(e) = later {
+            tracing::warn!("Bildschirm-Global bleibt stehen: {e}");
+        }
+    }
+
     /// x-Position rechts neben allen Bildschirmen
     pub fn right_edge(&self) -> i32 {
         self.space.outputs().filter_map(|o| self.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0)
