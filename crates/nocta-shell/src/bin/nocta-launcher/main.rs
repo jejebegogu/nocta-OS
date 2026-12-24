@@ -1,9 +1,11 @@
-//! nocta-launcher: App-Starter (wlr-layer-shell Overlay, Namensraum `nocta-launcher`,
-//! exklusive Tastatur). Öffnen/Schließen mit Super+Leertaste (Compositor).
-//! `--zwischenablage`: Verlauf (Super+V), `--emoji`: Emoji-Auswahl (Super+.), siehe picker.rs.
+//! nocta-launcher: Startmenü (menu.rs; Super antippen oder Super+Leertaste) und die beiden
+//! Auswahllisten `--zwischenablage` (Verlauf, Super+V) und `--emoji` (Super+.), siehe picker.rs.
+//! Alle sind wlr-layer-shell-Overlays mit Namensraum `nocta-launcher` und exklusiver Tastatur.
+
+mod menu;
 
 use nocta_design::motion::Anim;
-use nocta_shell::desktop::{self, App};
+use nocta_shell::desktop::App;
 use nocta_shell::icons;
 use nocta_shell::launcher::{self, ICON, ROWS, WIDTH};
 use nocta_shell::picker;
@@ -44,7 +46,7 @@ struct Launcher {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
-    /// Apps, Zwischenablage-Verlauf (Super+V) oder Emoji (Super+.)
+    /// Zwischenablage-Verlauf (Super+V) oder Emoji (Super+.)
     mode: picker::Mode,
     icons: HashMap<String, Pixmap>,
     query: String,
@@ -61,10 +63,7 @@ struct Launcher {
 
 impl Launcher {
     fn hits(&self) -> Vec<usize> {
-        let found = match self.mode {
-            picker::Mode::Apps => launcher::search(&self.apps, &self.query),
-            _ => picker::search_ordered(&self.apps, &self.query),
-        };
+        let found = picker::search_ordered(&self.apps, &self.query);
         found.iter().map(|a| self.apps.iter().position(|b| b.id == a.id).unwrap()).collect()
     }
 
@@ -79,9 +78,8 @@ impl Launcher {
             let a = &self.apps[i];
             let mode = self.mode;
             self.icons.entry(a.id.clone()).or_insert_with(|| match mode {
-                picker::Mode::Apps => icons::for_app(&a.icon, &a.name, ICON),
-                picker::Mode::Clipboard => icons::fallback("Z", ICON),
                 picker::Mode::Emoji => picker::emoji_icon(&a.id, ICON),
+                _ => icons::fallback("Z", ICON),
             });
         }
         let fallback = icons::fallback("?", ICON);
@@ -106,11 +104,7 @@ impl Launcher {
 
     fn launch(&mut self, row: usize) {
         if let Some(&i) = self.hits().get(row) {
-            let r = match self.mode {
-                picker::Mode::Apps => desktop::launch(&self.apps[i]),
-                m => picker::choose(m, &self.apps[i]),
-            };
-            if let Err(e) = r {
+            if let Err(e) = picker::choose(self.mode, &self.apps[i]) {
                 eprintln!("nocta-launcher: {} fehlgeschlagen: {e}", self.apps[i].name);
             }
             self.exit = true;
@@ -121,6 +115,11 @@ impl Launcher {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Einstellungen → Animationen: Bereich „Dock, Leiste, Starter und Kontrollzentrum“
     nocta_design::motion::set_area("shell");
+    let mode = picker::Mode::from_args(&std::env::args().skip(1).collect::<Vec<_>>());
+    let query = std::env::args().skip(1).find(|a| !a.starts_with("--")).unwrap_or_default();
+    if mode == picker::Mode::Apps {
+        return menu::run(query);
+    }
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Launcher> = event_queue.handle();
@@ -128,7 +127,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
     let surface = compositor.create_surface(&qh);
-    let mode = picker::Mode::from_args(&std::env::args().skip(1).collect::<Vec<_>>());
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("nocta-launcher"), None);
     // Oben mittig im oberen Drittel (wie eine Suchleiste), nicht exakt zentriert
     layer.set_anchor(Anchor::TOP);
@@ -150,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apps: picker::load(mode),
         mode,
         icons: HashMap::new(),
-        query: std::env::args().skip(1).find(|a| !a.starts_with("--")).unwrap_or_default(),
+        query,
         selected: 0,
         sel_anim: Anim::still(0.0),
         frame_pending: false,

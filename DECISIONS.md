@@ -1403,3 +1403,16 @@ ihrer Vorgabe in `~/.config/nocta/pip-apps` und ist unter Einstellungen → Eing
 Videos einzeln schaltbar (`nocta-ctl set pip_app ID on|off`).
 **Folgen:** KI-COMP-015 (Animationen in anderen Apps) wird kleiner; einmal falsch erkannt, schaltet
 man die App in den Einstellungen ab.
+
+## D-130 · 2026-12-24 · angenommen · Startmenü auf Super, Ort einstellbar
+**Kontext:** Super antippen öffnete nur ein Suchfeld. Erwartet wird ein Startmenü wie unter Windows, dessen Ort man
+selbst wählt.
+**Entscheidung:** `nocta-launcher` zeigt ohne Argument das Startmenü (`start.rs`, `menu.rs`) und löst die reine Suche ab;
+Programmname und Layer-Name bleiben. Ort (`dock`, `left`, `right`, `center`) und angeheftete Apps stehen in
+`~/.config/nocta/start.json`. Ohne Datei sind die Dock-Apps und gängige Programme angeheftet. Den Platz errechnet das
+Menü beim Öffnen aus Bildschirm, Leiste und Dock; Vorgabe ist „am Dock“, also darüber oder bei seitlichem Dock daneben.
+Das Programm startet bei jedem Öffnen neu (headless rund 50 ms). Damit sofort Lostippen klappt, hält der Compositor
+Tasten zurück, bis das Menü die Tastatur hat (höchstens 1,5 s), und liefert sie dann in Reihenfolge nach.
+**Alternativen:** Menü dauerhaft im Hintergrund (verworfen: belegt Speicher für nichts, der Start ist schnell genug);
+im Compositor zeichnen (verworfen: Symbole und Suche gehören in die Shell).
+**Folgen:** Super zählt nur allein angetippt; mit Strg, Alt, Umschalt, Mausklick oder Mausrad dazwischen passiert nichts.

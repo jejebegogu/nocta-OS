@@ -35,12 +35,16 @@ ColumnLayout {
         return m
     }
     readonly property var notes: ({
-        "widget:launcher": "öffnet den Starter", "widget:clock": "Klick: Mitteilungen", "widget:weather": "Ort unter „Widgets“",
+        "widget:launcher": "wie Super-Taste antippen", "widget:clock": "Klick: Mitteilungen", "widget:weather": "Ort unter „Widgets“",
         "widget:media": "Klick: Pause", "widget:timer": "Restzeit als Kreis", "widget:system": "Prozessor und Speicher",
         "widget:trash": "zeigt, ob etwas darin liegt"
     })
 
-    onActiveChanged: if (active) reload()
+    // Startmenü: wo es aufgeht (`nocta-ctl start`)
+    property string startAt: "dock"
+    function readStart() { const r = ctl.run(["start"]); if (r.ok) startAt = r.position }
+
+    onActiveChanged: if (active) { reload(); readStart() }
     // Auch das Dock selbst ändert die Dateien (Rechtsklick)
     Timer { interval: 2000; repeat: true; running: p.active && p.dragId === "" && !size.pressed; onTriggered: p.reload() }
 
@@ -96,6 +100,24 @@ ColumnLayout {
         Layout.fillWidth: true; wrapMode: Text.Wrap
         text: "Dock nicht einstellbar: " + p.error
         color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+    }
+
+    NGroup {
+        title: "Startmenü"
+        Layout.fillWidth: true
+        NRow {
+            title: "Startmenü öffnen"; divider: false
+            subtitle: p.startAt === "dock" ? "Super-Taste antippen. Liegt das Dock an der Seite, geht es daneben auf." : "Super-Taste antippen. Dem Dock weicht es aus."
+            NSelect {
+                model: [{ value: "dock", label: "Über dem Dock" }, { value: "left", label: "Links unten" }, { value: "right", label: "Rechts unten" }, { value: "center", label: "Bildschirmmitte" }]
+                current: p.startAt
+                onPicked: (v) => {
+                    const r = ctl.run(["start", "position", v])
+                    if (r.ok) { p.error = ""; p.startAt = v }
+                    else p.error = r.error || "nicht gespeichert"
+                }
+            }
+        }
     }
 
     NGroup {

@@ -38,7 +38,7 @@ impl Kind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Launcher => "Alle Apps",
+            Kind::Launcher => "Startmenü",
             Kind::Clock => "Uhr",
             Kind::Weather => "Wetter",
             Kind::Media => "Medien",

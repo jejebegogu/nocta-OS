@@ -175,12 +175,14 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Bildschirme umschalten** (Super+P, vom Compositor gezeichnet): Karte wie bei Alt+Tab mit vier Feldern. Jedes zeigt
   zwei Monitore: `accent` = an, blass = aus, heller Balken = Arbeitsfläche. Darunter der Name, beim geltenden Modus
   „Aktiv“. Nachfrage und Hinweise als kleine Karte in der Mitte.
-- **Launcher** (`nocta-launcher`, Super+Leertaste): Glasfläche 620 px breit, oben mittig (140 px
-  vom Rand), Overlay-Ebene mit exklusiver Tastatur. Suchfeld als eingelassenes Glas
-  (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor, Platzhalter „Apps durchsuchen“.
-  Sieben Trefferzeilen à 44 px (Icon 28 px, Name `size-body-lg`); Auswahl = `state-selected` mit
-  Lagunen-Haarlinie und Hinweis „Enter“. Rangfolge: Namensanfang > Wortanfang > enthalten >
-  Schlüsselwort > ID/Befehl. Esc, Klick in ein Fenster oder erneut Super+Leertaste schließen.
+- **Startmenü** (`nocta-launcher`, Super antippen; D-130): Glasfläche 640×524 px auf der Overlay-Ebene mit
+  exklusiver Tastatur, 10 px Abstand zu Dock und Rand. Steigt beim Öffnen kurz auf, die Kacheln kommen gestaffelt nach.
+  Oben das Suchfeld als eingelassenes Glas (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor. Darunter
+  „Angeheftet“ (sechs Spalten, Symbol mit Name auf höchstens zwei Zeilen) oder per Pille „Alle Apps“ (Liste mit
+  Buchstaben in `accent`); der Wechsel schiebt seitlich. Tippen zeigt sofort Treffer: Auswahl = `state-selected` mit
+  Lagunen-Haarlinie und Hinweis „Enter“. Unten Name, Einstellungen, Sperren und Ein/Aus; Ein/Aus klappt in derselben
+  Zeile zu „Standby“, „Neu starten“, „Ausschalten“ (`danger`) auf. Rechtsklick auf eine App: anheften, lösen, ins Dock.
+  Esc, Klick daneben oder erneut Super schließen. Zwischenablage (Super+V) und Emoji (Super+.) bleiben eigene Listen.
 - **Kontrollzentrum** (`nocta-control`, Klick auf das rechte Drittel der Leiste): Glasfläche
   360 px, oben rechts unter der Leiste. Nur Regler mit echtem Backend – WLAN-Kachel (nmcli; an =
   `accent-subtle` mit Lagunen-Glyphe, Untertitel Netzname), Lautstärke (wpctl, Lautsprecher-Glyphe

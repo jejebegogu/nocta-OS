@@ -39,6 +39,7 @@ pub mod reveal;
 pub mod shortcuts;
 pub mod shot;
 pub mod sounds;
+pub mod start;
 pub mod sysinfo;
 pub mod text;
 pub mod timers;

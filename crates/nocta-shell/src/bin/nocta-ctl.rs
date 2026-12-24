@@ -25,6 +25,7 @@
 //!                                         "autohide":true|false})
 //! nocta-ctl dock [list | pin ID | unpin ID] → angeheftete Apps
 //! nocta-ctl dock config | save JSON     → Aussehen, Verhalten und Inhalt der Docks (dock.rs)
+//! nocta-ctl start [position dock|left|right|center] → Startmenü: wo es aufgeht (JSON)
 //! nocta-ctl island media|timer|pomodoro|calc|weather|agenda|toggle|close → Seite der Insel auf-/zuklappen
 //! nocta-ctl widgets [add ART | remove NUMMER | island JSON] → Desktop-Widgets und Inselseiten (JSON)
 //! nocta-ctl weather search NAME | set JSON | off → Ort fürs Wetter
@@ -108,6 +109,26 @@ fn main() {
             Ok(v) if v["look"].is_object() => report(nocta_shell::dock::save_json(&v).map_err(|e| format!("nicht gespeichert: {e}"))),
             _ => report(Err("ungültige Dock-Einstellung".into())),
         },
+        ["start", rest @ ..] => {
+            use nocta_shell::start::{Config, Position};
+            let mut cfg = Config::load();
+            let saved = match rest {
+                [] => Ok(()),
+                ["position", p] if Position::from_id(p).is_some() => {
+                    cfg.position = Position::from_id(p).unwrap_or_default();
+                    cfg.save()
+                }
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl start [position dock|left|right|center]");
+                    std::process::exit(2);
+                }
+            };
+            println!(
+                "{}",
+                json!({"ok": saved.is_ok(), "position": cfg.position.id(), "error": saved.as_ref().err().map(|e| format!("nicht gespeichert: {e}"))})
+            );
+            saved.is_ok()
+        }
         ["dock", rest @ ..] => {
             // Angeheftete Apps im Dock: auflisten, anheften, lösen (das Dock liest die Datei neu)
             use nocta_shell::{desktop, dock};

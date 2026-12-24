@@ -29,6 +29,9 @@ use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 use smithay::wayland::tablet_manager::TabletDescriptor;
 
+/// So lange wartet Getipptes höchstens auf das Startmenü
+const START_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 #[derive(Debug, Clone)]
 enum Action {
     CloseWindow,
@@ -246,6 +249,7 @@ impl Nocta {
                 self.pointer_button(event.button_code(), event.state(), event.time_msec());
             }
             InputEvent::PointerAxis { event, .. } => {
+                self.super_tap = false;
                 self.pointer_fx.cancel_tap();
                 let source = event.source();
                 let h = event.amount(Axis::Horizontal).unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.);
@@ -282,6 +286,11 @@ impl Nocta {
     /// Eine Taste (xkb-Keycode = evdev + 8) durch Kürzelfilter und Tastaturfokus schicken.
     /// Von echten Eingabegeräten und vom IPC-Befehl `key` genutzt.
     pub fn keyboard_key(&mut self, code: smithay::input::keyboard::Keycode, key_state: KeyState, time: u32) {
+        // Startmenü geht gerade auf: sofort Getipptes aufheben, bis es die Tastatur hat
+        if let Some(held) = self.start_keys.as_mut() {
+            held.push((code, key_state));
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
         let locked = self.is_locked();
@@ -300,7 +309,8 @@ impl Nocta {
             let is_super = matches!(handle.raw_syms().first().map(|k| k.raw()), Some(keysyms::KEY_Super_L | keysyms::KEY_Super_R));
             let tap = if is_super {
                 if pressed {
-                    st.super_tap = true;
+                    // Nur Super ganz allein, nicht als Teil einer Kombination wie Umschalt+Super
+                    st.super_tap = !(mods.ctrl || mods.alt || mods.shift);
                     false
                 } else {
                     std::mem::take(&mut st.super_tap)
@@ -932,14 +942,46 @@ impl Nocta {
         self.needs_redraw = true;
     }
 
-    /// Launcher umschalten (Super+Leertaste).
+    /// Startmenü umschalten (Super antippen, Super+Leertaste).
     pub fn toggle_launcher(&mut self) {
-        self.toggle_shell("nocta-launcher");
+        if self.close_layer("nocta-launcher") {
+            return;
+        }
+        if !self.spawn_shell("nocta-launcher", &[]) || self.start_keys.is_some() {
+            return;
+        }
+        // Bis das Menü da ist, landet Getipptes in `start_keys`. Kommt es nicht, bekommt es nach
+        // kurzer Zeit das Fenster, das den Fokus hat.
+        self.start_keys = Some(Vec::new());
+        self.start_wait += 1;
+        let wait = self.start_wait;
+        let timer = smithay::reexports::calloop::timer::Timer::from_duration(START_WAIT);
+        let armed = self.loop_handle.insert_source(timer, move |_, _, state: &mut Nocta| {
+            if state.start_wait == wait {
+                state.release_start_keys();
+            }
+            smithay::reexports::calloop::timer::TimeoutAction::Drop
+        });
+        if armed.is_err() {
+            self.start_keys = None;
+        }
+    }
+
+    /// Aufgehobene Tasten an den jetzigen Fokus geben (Startmenü offen oder Wartezeit vorbei)
+    pub fn release_start_keys(&mut self) {
+        let Some(held) = self.start_keys.take() else { return };
+        for (code, key_state) in held {
+            let time = self.start_time.elapsed().as_millis() as u32;
+            self.keyboard_key(code, key_state, time);
+        }
     }
 
     /// Shell-Fläche umschalten: offen → schließen, sonst das gleichnamige Programm starten
     /// (neben der Compositor-Binärdatei oder aus PATH). Namensraum = Programmname.
     pub fn toggle_shell(&mut self, name: &str) {
+        if name == "nocta-launcher" {
+            return self.toggle_launcher();
+        }
         if self.close_layer(name) {
             return;
         }
@@ -947,11 +989,18 @@ impl Nocta {
     }
 
     /// Shell-Programm starten (neben der Compositor-Binärdatei oder aus PATH).
-    pub fn spawn_shell(&mut self, name: &str, args: &[&str]) {
+    pub fn spawn_shell(&mut self, name: &str, args: &[&str]) -> bool {
         let sibling = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.exists());
         let prog = sibling.map(|p| p.into_os_string()).unwrap_or_else(|| name.into());
-        if let Err(e) = std::process::Command::new(&prog).args(args).spawn() {
-            tracing::warn!("{name} konnte nicht gestartet werden: {e}");
+        match std::process::Command::new(&prog).args(args).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                true
+            }
+            Err(e) => {
+                tracing::warn!("{name} konnte nicht gestartet werden: {e}");
+                false
+            }
         }
     }
 }

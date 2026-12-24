@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Startmenü auf der Super-Taste (D-130)
+- Super antippen öffnet ein Startmenü: angeheftete Apps, alle Apps, Suche beim Lostippen, Einstellungen, Sperren und
+  Ein/Aus mit Neustart. Rechtsklick heftet an, löst und legt ins Dock; angeheftete Apps lassen sich ziehen.
+- Ort unter Einstellungen → Dock → „Startmenü öffnen“ oder `nocta-ctl start position dock|left|right|center`. Liegt das
+  Dock an der Seite, geht es daneben auf.
+- Tasten direkt nach Super gehen nicht mehr verloren, auch wenn das Menü noch startet. Kürzel mit Super, Ziehen mit
+  Super und Strg+Super öffnen nichts.
+- Nachweis: `tests/start_menu.rs` (3 Tests mit echtem `nocta-launcher`), Unit-Tests in `start.rs`, Bildschirmfotos
+  headless mit Dock unten, links und rechts sowie bei 800×480. Auf echter Hardware noch nicht gesehen (KI-SHELL-009).
 ### 2026-12-24 · Super+P schaltet Bildschirme um (D-112)
 - Karte mit „Nur Hauptbildschirm“, „Duplizieren“, „Erweitern“, „Nur zweiter Bildschirm“: Super halten und P tippen,
   loslassen übernimmt; oder einmal Super+P und mit Pfeilen, 1–4, Eingabe oder Maus wählen. Kürzel änderbar, Auswahl auch

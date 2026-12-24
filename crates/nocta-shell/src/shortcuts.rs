@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Nocta-Kürzel mit Vorgabe und deutschem Namen (Reihenfolge wie in den Einstellungen)
 pub const BUILTINS: &[(&str, &str, &str)] = &[
-    ("launcher", "super+space", "Starter öffnen"),
+    ("launcher", "super+space", "Startmenü öffnen"),
     ("terminal", "super+return", "Terminal öffnen"),
     ("files", "super+e", "Dateien öffnen"),
     ("close", "super+q", "Fenster schließen"),
