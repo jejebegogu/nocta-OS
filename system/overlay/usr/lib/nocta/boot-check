@@ -575,6 +575,8 @@ steam_check() {
             wx=$(num x) wy=$(num y) ww=$(num width) wh=$(num height)
             if [ -n "$wx" ] && [ -n "$wh" ]; then
                 cx=$((wx + ww * 3 / 4)) cy=$((wy + wh - 46))
+                log "NOCTA-DRM-LOG: steam: Starter: $(grep -il '^Exec=.*steam' /usr/share/applications/*.desktop 2>/dev/null | while read -r f; do echo "$f $(grep -m3 '^Name\|^NoDisplay\|^Icon' "$f" | tr '\n' ' ')"; done | tr '\n' '|' | cut -c1-400)"
+                log "NOCTA-DRM-LOG: steam: Fenster: $(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | cut -c1-500)"
                 log "NOCTA-DRM-LOG: steam: klicke Install bei $cx,$cy"
                 nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"pointer\",\"x\":$cx,\"y\":$cy}" >/dev/null 2>&1
                 nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"pointer","button":"press"}' >/dev/null 2>&1
