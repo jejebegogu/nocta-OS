@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Windows-Programme teilen sich Mutexe, Events, Semaphoren und Speicher (Windows-Thread, D-074)
+- Benannte Objekte gelten für alle Programme des Benutzers; namenlose lassen sich vererben und verdoppeln.
+- Neu: CreateEventEx, CreateMutexEx, CreateSemaphoreEx. SECURITY_ATTRIBUTES und bInheritHandle gelten jetzt auch hier.
+- Nachweis: `objects_shared_between_processes` (64 und 32 Bit; 400 Läufe unter Last ohne Fehler), Claude 0.14.10
+  startet damit und meldet keine nicht vererbbaren Handles mehr.
 ### 2026-12-24 · Claude lässt sich mit dem echten Installer einrichten (Windows-Thread, D-072, D-073)
 - Setups der Bauart Squirrel richtet nocta-run ohne .NET ein, samt Verknüpfungen, Ereignissen und Deinstallieren.
 - Electron-Programme starten ohne `--no-sandbox`; Seitenprozesse sehen weder Dateien des Benutzers noch das Netzwerk.

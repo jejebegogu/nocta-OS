@@ -62,6 +62,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | `tests/pe/aufklapp.c` | Selbst gezeichnetes Aufklappfenster (UpdateLayeredWindow mit Deckkraft je Pixel, Lage, Mauseinfang, Verschieben, Schließen); zweiter Prozess malt in das Fenster, auch mit verschobenen Weltkoordinaten | ✅ (64 und 32 Bit) | `overlay_window_and_foreign_drawing` | 2026-12-24 |
 | `tests/pe/rahmen.c` | Eigene Titelleiste (WM_NCHITTEST): durchsichtiges Kindfenster, Ziehen, Maximieren und zurück, Minimieren, Zurückholen, WM_NCMOUSELEAVE, GetWindowPlacement | ✅ (64 und 32 Bit) | `own_title_bar` | 2026-12-24 |
 | `tests/pe/squirrel.c` | Setup der Bauart Squirrel: Prüfsumme, Einrichten, Ereignisse, Verknüpfungen, neue Version, Start über Update.exe, Entfernen (D-073) | ✅ (64 und 32 Bit) | `squirrel_setup` | 2026-12-24 |
+| `tests/pe/gemeinsam.c` | Mutex, Event, Semaphore und Speicher über Prozessgrenzen: benannt, vererbt, verdoppelt, verlassener Mutex, Name verschwindet mit dem letzten Handle, drei Prozesse zählen gemeinsam | ✅ (64 und 32 Bit) | `objects_shared_between_processes` | 2026-12-24 |
 | Claude für Windows 0.14.10 (Electron, von Anthropic) | Start, Fenster, Menü, Maximieren, Minimieren, Ziehen an der eigenen Titelleiste; ohne Zusatzschalter (Seitenprozesse im Zaun, D-072). Der echte ClaudeSetup richtet ein, legt Verknüpfungen an und startet; Deinstallieren entfernt das Programm; ein zweiter Start gibt an das laufende ab. Die Seite selbst und das Anmelden sind ungeprüft: claude.ai war aus der Testumgebung nicht erreichbar | 🟡 | von Hand im Compositor | 2026-12-24 |
 | `tests/pe/missing_import.c` | ruft `Beep` (fehlt) | ✅ klarer Abbruch mit Exitcode 127 | dito | 2026-12-17 |
 
@@ -86,7 +87,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **kernel32, Threads und Synchronisation (32, W4 Teil 2):** CreateThread (auch CREATE_SUSPENDED),
   ExitThread, GetExitCodeThread, ResumeThread, GetThreadId, SwitchToThread,
   WaitForSingleObject(Ex), WaitForMultipleObjects(Ex) (eins/alle, Zeitlimit, WAIT_ABANDONED),
-  CreateEventA/W, SetEvent, ResetEvent, CreateMutexA/W, ReleaseMutex, CreateSemaphoreA/W,
+  CreateEventA/W, CreateEventExA/W, SetEvent, ResetEvent, CreateMutexA/W, CreateMutexExA/W, ReleaseMutex,
+  CreateSemaphoreA/W, CreateSemaphoreExA/W (Namen gelten für alle Prozesse, D-074),
   ReleaseSemaphore, SRW-Sperren (Initialize/Acquire/TryAcquire/Release, exklusiv und geteilt),
   Bedingungsvariablen (Initialize, Wake, WakeAll, SleepConditionVariableCS/SRW). msvcrt:
   `_beginthreadex`, `_endthreadex`. Grenzen: KI-PE-006.

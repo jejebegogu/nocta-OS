@@ -4,17 +4,19 @@
 //! Umsetzung: Eine Abbildung hält einen eigenen Linux-Deskriptor – ein Duplikat der Datei oder
 //! für Abbildungen der Auslagerungsdatei (`INVALID_HANDLE_VALUE`) ein `memfd`. Ansichten sind
 //! `mmap` darauf: `MAP_SHARED` für Lesen/Schreiben, `MAP_PRIVATE` für FILE_MAP_COPY.
-//! Namen gelten nur innerhalb des Prozesses (KI-PE-019): Linux kennt keine Kernel-Objekte, die
-//! mit dem letzten Handle aller Prozesse verschwinden, und Reste in /dev/shm wollen wir nicht.
+//! Namen gelten für alle Prozesse des Benutzers (D-074, `shared`). Grenzen: KI-PE-019.
 
 #![allow(non_snake_case)]
 
 use super::fs::{errno, errno_to_win, fd_of, str_a, str_w};
 use super::handles::{self, Object, INVALID_HANDLE_VALUE};
 use super::kernel32::{Bool, FALSE, TRUE};
+use super::shared;
 use crate::{mem, teb};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::{Arc, Mutex};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -47,6 +49,8 @@ struct Section {
     protect: u32,
     /// Aus der Auslagerungsdatei statt aus einer Datei des Programms
     pagefile: bool,
+    /// Hält den Namen, unter dem andere Prozesse die Abbildung finden
+    _name: Option<shared::Name>,
 }
 impl Drop for Section {
     fn drop(&mut self) {
@@ -117,7 +121,7 @@ pub(super) fn export(h: usize, wanted: Option<u32>) -> Result<(serde_json::Value
 pub(super) fn import(v: &serde_json::Value, fd: OwnedFd) -> Option<impl FnOnce(usize)> {
     let number = |k: &str| v[k].as_u64();
     let (size, protect, access) = (number("size")?, number("protect")? as u32, number("access")? as u32);
-    let sec = Arc::new(Section { fd: fd.into_raw_fd(), size, protect, pagefile: v["pagefile"] == true });
+    let sec = Arc::new(Section { fd: fd.into_raw_fd(), size, protect, pagefile: v["pagefile"] == true, _name: None });
     Some(move |h| {
         with(|s| s.handles.insert(h, (sec, access)));
     })
@@ -136,6 +140,62 @@ pub(super) fn describe(h: usize) -> Option<(u64, bool)> {
 fn key(name: &str) -> String {
     let n = name.strip_prefix("Local\\").or_else(|| name.strip_prefix("Global\\")).unwrap_or(name);
     n.to_lowercase()
+}
+
+// ---- Namen über Prozesse hinweg ------------------------------------------------------------------
+//
+// Hinter dem Namen steht eine Datei im Laufzeitordner (`shared::name`). Bei Speicher aus der
+// Auslagerungsdatei ist sie zugleich der Speicher, sonst nennt sie die abgebildete Datei. Die
+// Beschreibung steht in ihrer letzten Seite.
+
+/// Benannte Abbildung aus der Auslagerungsdatei bzw. über `file` anlegen oder die bestehende öffnen
+/// (dann zweiter Wert `true`)
+fn publish(name: &str, size: u64, protect: u32, file: Option<i32>) -> std::io::Result<(Arc<Section>, bool)> {
+    let path = match file {
+        Some(fd) => {
+            let st = std::fs::metadata(format!("/proc/self/fd/{fd}"))?;
+            let path = std::fs::read_link(format!("/proc/self/fd/{fd}"))?.to_string_lossy().into_owned();
+            // Eine schon gelöschte Datei (FILE_FLAG_DELETE_ON_CLOSE) ist nur noch über den Anleger zu erreichen
+            Some(serde_json::json!({"ways": [format!("/proc/{}/fd/{fd}", std::process::id()), path], "dev": st.dev(), "ino": st.ino()}))
+        }
+        None => None,
+    };
+    let data = if path.is_none() { size.next_multiple_of(mem::PAGE_SIZE as u64) } else { 0 };
+    let text = serde_json::json!({"size": size, "protect": protect, "file": path}).to_string();
+    if text.len() > mem::PAGE_SIZE {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let init = |fd: &OwnedFd| {
+        let f = std::fs::File::from(fd.try_clone()?);
+        f.set_len(data + mem::PAGE_SIZE as u64)?;
+        f.write_all_at(text.as_bytes(), data)
+    };
+    let (n, existed) = shared::name(&format!("section:{name}"), Some(&init))?.ok_or(ErrorKind::NotFound)?;
+    Ok((attach(n)?, existed))
+}
+
+/// Abbildung hinter einem Namen
+fn attach(n: shared::Name) -> std::io::Result<Arc<Section>> {
+    let f = std::fs::File::from(n.fd().try_clone()?);
+    let mut text = vec![0u8; mem::PAGE_SIZE];
+    let data = f.metadata()?.len().checked_sub(mem::PAGE_SIZE as u64).ok_or(ErrorKind::InvalidData)?;
+    f.read_exact_at(&mut text, data)?;
+    let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
+    let v: serde_json::Value = serde_json::from_slice(&text[..end])?;
+    let (Some(size), Some(protect)) = (v["size"].as_u64(), v["protect"].as_u64()) else { return Err(ErrorKind::InvalidData.into()) };
+    let file = v["file"].as_object();
+    let fd: OwnedFd = match file {
+        Some(o) => {
+            let ways = o["ways"].as_array().into_iter().flatten().filter_map(|w| w.as_str());
+            ways.filter_map(|w| std::fs::File::options().read(true).write(true).open(w).or_else(|_| std::fs::File::open(w)).ok())
+                .find(|f| f.metadata().is_ok_and(|m| o["dev"] == m.dev() && o["ino"] == m.ino()))
+                .ok_or(ErrorKind::NotFound)?
+                .into()
+        }
+        None if size > data => return Err(ErrorKind::InvalidData.into()),
+        None => f.into(),
+    };
+    Ok(Arc::new(Section { fd: fd.into_raw_fd(), size, protect: protect as u32, pagefile: file.is_none(), _name: Some(n) }))
 }
 
 fn new_handle(sec: Arc<Section>, access: u32) -> usize {
@@ -163,6 +223,9 @@ fn create(file: usize, protect: u32, size: u64, name: Option<String>) -> usize {
         if size == 0 {
             teb::set_last_error(ERROR_INVALID_PARAMETER);
             return 0;
+        }
+        if let Some(Ok((sec, existed))) = name.as_deref().filter(|n| !n.is_empty()).map(|n| publish(&key(n), size, page, None)) {
+            return named_handle(name.as_deref(), sec, existed);
         }
         // SAFETY: Name ist ein gültiger C-String; Rückgabe wird geprüft
         let fd = unsafe { libc::memfd_create(c"nocta-pe-section".as_ptr(), libc::MFD_CLOEXEC) };
@@ -211,12 +274,26 @@ fn create(file: usize, protect: u32, size: u64, name: Option<String>) -> usize {
         }
         (fd, size)
     };
-    let sec = Arc::new(Section { fd, size, protect: page, pagefile });
-    if let Some(n) = name.as_deref().filter(|n| !n.is_empty()) {
+    let mut sec = Section { fd, size, protect: page, pagefile, _name: None };
+    if let Some(Ok((other, existed))) =
+        name.as_deref().filter(|n| !n.is_empty() && !pagefile).map(|n| publish(&key(n), size, page, Some(fd)))
+    {
+        if existed {
+            return named_handle(name.as_deref(), other, true);
+        }
+        // Eigenen Deskriptor behalten: Er hat genau die Rechte, mit denen das Programm die Datei öffnete
+        sec._name = Arc::into_inner(other).and_then(|mut o| o._name.take());
+    }
+    named_handle(name.as_deref(), Arc::new(sec), false)
+}
+
+fn named_handle(name: Option<&str>, sec: Arc<Section>, existed: bool) -> usize {
+    if let Some(n) = name.filter(|n| !n.is_empty()) {
         with(|s| s.names.insert(key(n), Arc::downgrade(&sec)));
     }
-    teb::set_last_error(0);
-    new_handle(sec, FILE_MAP_ALL_ACCESS)
+    let h = new_handle(sec, FILE_MAP_ALL_ACCESS);
+    teb::set_last_error(if existed { ERROR_ALREADY_EXISTS } else { 0 });
+    h
 }
 
 unsafe extern "win64" fn CreateFileMappingW(file: usize, sa: usize, protect: u32, hi: u32, lo: u32, name: *const u16) -> usize {
@@ -232,8 +309,12 @@ fn open(access: u32, name: Option<String>) -> usize {
         return 0;
     };
     match with(|s| s.names.get(&key(&n)).and_then(|w| w.upgrade())) {
-        Some(sec) => new_handle(sec, access),
+        Some(sec) => return new_handle(sec, access),
         None => {
+            if let Some(sec) = shared::name(&format!("section:{}", key(&n)), None).ok().flatten().and_then(|(f, _)| attach(f).ok()) {
+                with(|s| s.names.insert(key(&n), Arc::downgrade(&sec)));
+                return new_handle(sec, access);
+            }
             teb::set_last_error(ERROR_FILE_NOT_FOUND);
             0
         }

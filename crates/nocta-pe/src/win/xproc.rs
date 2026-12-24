@@ -14,8 +14,8 @@
 //!   Beide Seiten prüfen, dass die andere demselben Benutzer gehört und, beim Vermittler, der
 //!   erwartete Prozess ist.
 //!
-//! Synchronisationsobjekte (Event, Mutex, Semaphore, Thread) leben noch im Speicher eines
-//! einzelnen Prozesses und lassen sich nicht weitergeben (KI-PE-016).
+//! Events, Mutexe und Semaphoren werden dabei zu gemeinsamen Objekten (`shared`). Threads und
+//! Zeitgeber lassen sich nicht weitergeben (KI-PE-016).
 
 use super::handles::{self, Object};
 use super::{aio, filemap, process, sync};
@@ -62,7 +62,7 @@ fn export(h: usize, access: Option<u32>) -> std::result::Result<(Value, Option<O
         }
         Object::Sync => match sync::process_state(h) {
             Some((pid, ..)) => Ok((json!({"kind": "process", "pid": pid}), None)),
-            None => Err(ERROR_NOT_SUPPORTED),
+            None => Ok((json!({"kind": "sync"}), Some(sync::share(h).ok_or(ERROR_NOT_SUPPORTED)?))),
         },
         _ => Err(ERROR_NOT_SUPPORTED),
     }
@@ -89,6 +89,7 @@ fn import(v: &Value, fd: Option<OwnedFd>, at: Option<usize>) -> Option<usize> {
             section(h);
             Some(h)
         }
+        "sync" => sync::receive(fd?, at),
         "process" => {
             let h = process::open(v["pid"].as_u64()? as u32)?;
             Some(match at {
