@@ -30,14 +30,15 @@ ColumnLayout {
         if (cfg) {
             for (const a of cfg.apps) m[a.id] = a
             for (const w of cfg.widgets) m[w.id] = w
-            m[cfg.separator] = { id: cfg.separator, name: "Trennstrich" }
+            for (const s of cfg.spacers) m[s.id] = s
         }
         return m
     }
     readonly property var notes: ({
         "widget:launcher": "öffnet den Starter", "widget:clock": "Klick: Mitteilungen", "widget:weather": "Ort unter „Widgets“",
         "widget:media": "Klick: Pause", "widget:timer": "Restzeit als Kreis", "widget:system": "Prozessor und Speicher",
-        "widget:trash": "zeigt, ob etwas darin liegt"
+        "widget:trash": "zeigt, ob etwas darin liegt",
+        "gap": "feste Lücke", "gap:flex": "füllt das gestreckte Dock"
     })
 
     onActiveChanged: if (active) reload()
@@ -73,7 +74,12 @@ ColumnLayout {
         const l = dock.items.slice()
         if (from >= 0) { l.splice(from, 1); if (index > from) index-- }
         l.splice(Math.max(0, Math.min(index, l.length)), 0, id)
-        setItems(l)
+        save(n => {
+            const d = current(n)
+            d.items = l
+            // Freien Platz gibt es nur im gestreckten Dock
+            if (from < 0 && id === "gap:flex") d.look.stretch = true
+        })
     }
     function label(o) { return o.label ? o.label + " (" + o.name + ")" : o.name }
 
@@ -234,7 +240,7 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Ziehen ändert die Reihenfolge, × entfernt."
+                text: "Ziehen ändert die Reihenfolge, × entfernt. Geht auch ohne diese Seite: im Dock ziehen oder Rechtsklick → „Dock bearbeiten“."
                 color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
             }
             Rectangle {
@@ -261,13 +267,13 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Widgets hinzufügen"
+        title: "Widgets und Platzhalter hinzufügen"
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         Flow {
             Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: 8
             Repeater {
-                model: p.cfg && p.dock ? p.cfg.widgets.map(w => w.id).filter(id => p.dock.items.indexOf(id) < 0).concat([p.cfg.separator]) : []
+                model: p.cfg && p.dock ? p.cfg.widgets.map(w => w.id).filter(id => p.dock.items.indexOf(id) < 0).concat(p.cfg.spacers.map(s => s.id)) : []
                 delegate: adder
             }
         }

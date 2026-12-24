@@ -39,7 +39,7 @@
     { "page": "Boot-Manager", "title": "Standard-System", "words": "windows nocta standard betriebssystem zuerst" },
     { "page": "Boot-Manager", "title": "Nur beim nächsten Start", "words": "windows neu starten in einmal" },
     { "page": "Leiste", "words": "taskleiste panel bar oben uhr symbole tray statusleiste menüleiste verstecken ausblenden autohide" },
-    { "page": "Dock", "words": "taskleiste unten symbole angeheftet favoriten apps anpinnen launcher" },
+    { "page": "Dock", "words": "taskleiste unten symbole angeheftet favoriten apps anpinnen launcher platzhalter lücke abstand verschieben sortieren" },
     { "page": "Dock", "title": "Dock zeigen", "words": "zweiter bildschirm monitor hauptbildschirm spiegeln beide" },
     { "page": "Dock", "title": "Verstecken", "words": "ausblenden autohide automatisch einklappen ausklappen" },
     { "page": "Dock", "title": "Position", "words": "links rechts unten seite rand" },

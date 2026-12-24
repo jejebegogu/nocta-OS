@@ -184,3 +184,64 @@ fn dock_survives_a_flapping_screen() {
     std::thread::sleep(Duration::from_millis(600));
     s.wait("Dock wieder auf dem Hauptbildschirm", |s| s.on(&[B]) && s.usable(B)["height"].as_i64() < Some(480));
 }
+
+#[test]
+fn tiles_are_dragged_and_edited_right_in_the_dock() {
+    let Some(mut s) = Setup::new("edit") else { return };
+    s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
+    let items = |s: &Setup| std::fs::read_to_string(s.runtime.join("nocta/dock")).unwrap().replace('\n', " ");
+    let layer = |s: &Setup, ns: &str| {
+        let r = s.ipc(json!({"cmd": "layers"}));
+        let l = r["layers"].as_array().unwrap().iter().find(|l| l["namespace"] == ns)?.clone();
+        let n = |k: &str| l[k].as_i64().unwrap();
+        (n("width") > 0).then(|| (n("x"), n("y"), n("width"), n("height")))
+    };
+    let go = |s: &Setup, x: i64, y: i64| s.ipc(json!({"cmd": "pointer", "x": x, "y": y}));
+    let button = |s: &Setup, which: &str, how: &str| s.ipc(json!({"cmd": "pointer", "which": which, "button": how}));
+    let drag = |s: &Setup, from: (i64, i64), to: (i64, i64)| {
+        go(s, from.0, from.1);
+        button(s, "left", "press");
+        for i in 1..=10 {
+            go(s, from.0 + (to.0 - from.0) * i / 10, from.1 + (to.1 - from.1) * i / 10);
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        button(s, "left", "release");
+    };
+    // Uhr hinter den Papierkorb ziehen, ganz ohne Bearbeitungsmodus
+    let (x, y, w, h) = layer(&s, "nocta-dock").unwrap();
+    drag(&s, (x + 30, y + h / 2), (x + w - 10, y + h / 2));
+    s.wait("umsortiert", |s| items(s) == "widget:trash widget:clock ");
+
+    // Rechtsklick auf den Papierkorb: Entfernen, Strich, „Dock bearbeiten“
+    go(&s, x + 30, y + h / 2);
+    button(&s, "right", "press");
+    button(&s, "right", "release");
+    s.wait("Menü", |s| layer(s, "nocta-dock-menu").is_some());
+    let (mx, my, _, mh) = layer(&s, "nocta-dock-menu").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    go(&s, mx + 60, my + mh - 6 - 2 * 34 - 17);
+    button(&s, "left", "press");
+    button(&s, "left", "release");
+    s.wait("Tafel", |s| layer(s, "nocta-dock-edit").is_some());
+    std::thread::sleep(Duration::from_millis(500));
+
+    // „Freier Platz“ (zweites Angebot) zwischen beide ziehen: Das Dock streckt sich
+    let (ex, ey, ew, _) = layer(&s, "nocta-dock-edit").unwrap();
+    let (x, y, w, h) = layer(&s, "nocta-dock").unwrap();
+    drag(&s, (ex + 152, ey + 110), (x + w * 2 / 5, y + h / 2));
+    s.wait("Platzhalter dazwischen", |s| items(s) == "widget:trash gap:flex widget:clock ");
+    s.wait("gestreckt", |s| s.docks()[0].3 > 700);
+
+    // × am Papierkorb (erste Kachel), dann „Fertig“
+    std::thread::sleep(Duration::from_millis(500));
+    let (x, y, ..) = layer(&s, "nocta-dock").unwrap();
+    go(&s, x + 8 + 46, y + 10);
+    button(&s, "left", "press");
+    button(&s, "left", "release");
+    s.wait("entfernt", |s| items(s) == "gap:flex widget:clock ");
+    go(&s, ex + ew - 60, ey + 37);
+    button(&s, "left", "press");
+    button(&s, "left", "release");
+    s.wait("Tafel zu", |s| layer(s, "nocta-dock-edit").is_none());
+    assert!(s.on(&[A]));
+}

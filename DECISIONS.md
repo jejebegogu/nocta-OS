@@ -1390,3 +1390,19 @@ laufen, wenn Bildschirme verschwinden).
 **Folgen:** Zu einem zurückgezogenen `wl_output` darf nichts mehr gemeldet werden, sonst stürzt
 Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
 Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
+
+## D-119 · 2026-12-24 · angenommen · Dock direkt am Dock bearbeiten
+**Kontext:** Reihenfolge, Widgets und Lage ließen sich nur in den Einstellungen ändern. Gewünscht: im
+Dock ziehen, Platzhalter zwischen den Gruppen und ein Bearbeitungsmodus per Rechtsklick.
+**Entscheidung:** `nocta-dock` macht alles selbst. Beim Ziehen rechnet es für jede mögliche Stelle das
+fertige Dock aus und nimmt die, an der die Kachel dem Zeiger am nächsten liegt; so springt nichts hin
+und her, auch bei verschieden breiten Kacheln. Platzhalter sind Zeilen im Dock-Inhalt: `gap` (halbe
+Symbolbreite) und `gap:flex` (teilt sich den freien Platz des gestreckten Docks; bei genau zweien steht
+die Mitte genau mittig). Laufende, nicht angeheftete Apps stehen vor dem Platzhalter hinter der letzten
+App. Die Tafel (`nocta-dock-edit`) schreibt dieselben Dateien wie die Einstellungen, jede Änderung
+gilt sofort.
+**Alternativen:** Entwurf mit Übernehmen/Verwerfen (verworfen: man sieht das Ergebnis ohnehin am echten
+Dock); Tafel in Qt (verworfen: Ziehen aus der Tafel ins Dock geht nur, wenn beide zum selben Programm
+gehören).
+**Folgen:** Die Tafel darf nicht `nocta-…-menu` heißen, sonst schließt sie der Compositor beim Klick ins
+Dock. Ein dehnbarer Platzhalter schaltet „Strecken“ ein, weil er sonst nichts zu füllen hätte.
