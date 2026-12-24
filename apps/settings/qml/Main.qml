@@ -34,6 +34,7 @@ Window {
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Leiste", glyph: "panel" },
         { name: "Systemklänge", glyph: "audio" },
+        { name: "Apps", glyph: "desktop" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -210,6 +211,13 @@ Window {
                 // Leiste: Bausteine anordnen
                 PanelPage {
                     visible: win.pages[win.page].name === "Leiste"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Apps: Standard-Apps und Autostart (AppsPage.qml)
+                AppsPage {
+                    visible: win.pages[win.page].name === "Apps"
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }
