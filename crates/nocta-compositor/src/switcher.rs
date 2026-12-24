@@ -53,7 +53,7 @@ fn entry(w: &Window, minimized: bool) -> Entry {
 
 impl Nocta {
     /// Wechselbare Fenster: sichtbare von oben nach unten, dann minimierte (zuletzt minimiert zuerst).
-    fn switch_candidates(&self) -> Vec<(Window, bool)> {
+    pub fn switch_candidates(&self) -> Vec<(Window, bool)> {
         let usable = |w: &Window| w.x11_surface().is_none_or(|x| !x.is_override_redirect());
         let shown = self
             .space

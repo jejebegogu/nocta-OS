@@ -1181,6 +1181,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     }
     state.switch_send_frames(output, time);
     state.pip_send_frames(output, time);
+    state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }

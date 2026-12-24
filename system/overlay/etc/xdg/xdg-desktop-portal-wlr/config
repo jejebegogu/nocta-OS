@@ -1,6 +1,5 @@
-# Bildschirmfreigabe (D-043): Bei einem Monitor wird er sofort geteilt, bei mehreren klickt man
-# den gewünschten an (nocta-screen-chooser, slurp).
+# Nur noch für Bildschirmfotos über das Portal. Bildschirm und Fenster teilen macht nocta-portal
+# (D-134), weil xdg-desktop-portal-wlr 0.7 ohne dmabuf abbricht und keine Fenster kann.
 [screencast]
-chooser_type=simple
-chooser_cmd=/usr/lib/nocta/screen-chooser
+chooser_type=none
 max_fps=60

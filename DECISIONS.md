@@ -512,7 +512,7 @@ standardmäßig an (verworfen vorerst: Auftraggeber nutzt einen Heim-PC, Sperre 
 **Folgen:** `power.idle_action` (Bereitschaft nach Leerlauf über logind) bleibt ohne Wirkung, bis
 Nocta den Leerlauf an logind meldet (KI-IDLE-001).
 
-## D-043 · 2026-12-23 · angenommen · Bildschirmfreigabe und Screenshots über wlr-screencopy und Portale
+## D-043 · 2026-12-23 · Freigabe ersetzt durch D-134 · Bildschirmfreigabe und Screenshots über wlr-screencopy und Portale
 **Kontext:** Discord, OBS, Firefox und Teams teilen den Bildschirm unter Wayland über
 xdg-desktop-portal (ScreenCast, PipeWire); Screenshots brauchen ein Aufnahme-Protokoll.
 **Entscheidung:** Der Compositor bietet wlr-screencopy-unstable-v1 (v3, Shared-Memory-Puffer)
@@ -1485,3 +1485,20 @@ Eingabe wie 9^999999999 die Leiste nicht anhält. Passt ein Ergebnis nicht in di
 dort „≈“ mit gerundetem Wert; kopiert werden alle Stellen.
 **Alternativen:** eigene Langzahlen (verworfen: unnötiger Eigenbau); überall wissenschaftliche
 Schreibweise (verworfen: Stellen gehen verloren).
+
+## D-134 · 2026-12-24 · angenommen · Eigenes Portal für die Bildschirmfreigabe (nocta-portal)
+**Kontext:** Beim Auftraggeber ließ sich in Discord nichts teilen. Nachgestellt: xdg-desktop-portal-wlr
+0.7.1 verlangt vom Compositor ein dmabuf-Format, Nocta bietet nur Shared Memory, also brach jede
+Freigabe beim Start ab. Einzelne Fenster kann es ohnehin nicht.
+**Entscheidung:** `nocta-portal` (Rust, zbus, pipewire-rs) beantwortet ScreenCast selbst und zeigt ein
+Auswahlfenster mit Vorschaubildern für Bildschirme und Fenster. Der Compositor bietet dafür
+ext-image-copy-capture-v1, ext-image-capture-source-v1 und ext-foreign-toplevel-list-v1 an
+(`capture.rs`); Fenster werden für sich gezeichnet, also auch verdeckt oder minimiert, bei gesperrtem
+Bildschirm ruht die Aufnahme. Die Bildpuffer legt nocta-portal selbst als memfd an, weil Chromium
+andere stillschweigend verwirft. Gefragt wird immer; nur solange die App läuft, darf sie ihre Wahl
+wiederverwenden, denn Chromium öffnet für Vorschau und Übertragung zwei Sitzungen. Bildschirmfotos
+über das Portal bleiben bei xdg-desktop-portal-wlr.
+**Alternativen:** dmabuf in wlr-screencopy nachrüsten (verworfen: Fenster blieben unmöglich);
+neueres xdg-desktop-portal-wlr (verworfen: nicht in Debian 13, eigene Auswahl fehlte trotzdem).
+**Folgen:** Das Paket nocta-desktop hängt von pipewire, wireplumber und xdg-desktop-portal ab.
+Grenzen in KI-CAST-001. Ersetzt D-043 für die Freigabe.

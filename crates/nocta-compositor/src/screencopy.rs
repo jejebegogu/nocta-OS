@@ -59,7 +59,7 @@ impl ScreencopyState {
     pub fn total_renders(&self) -> u64 {
         self.renders.borrow().values().sum()
     }
-    fn renders(&self, output: &Output) -> u64 {
+    pub fn renders(&self, output: &Output) -> u64 {
         self.renders.borrow().get(&output.name()).copied().unwrap_or(0)
     }
 }
@@ -71,6 +71,7 @@ pub fn init(dh: &DisplayHandle, event_loop: &mut EventLoop<'static, Nocta>) {
         if !state.screencopy.pending.is_empty() {
             state.process_screencopy();
         }
+        state.tick_capture();
         TimeoutAction::ToDuration(Duration::from_millis(16))
     });
     if let Err(e) = r {
