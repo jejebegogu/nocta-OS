@@ -28,7 +28,8 @@ pub(super) const HWND_BASE: usize = 0x0100_0000;
 const SLOTS: usize = 4096;
 const WM_COPYDATA: u32 = 0x004A;
 
-fn dir() -> PathBuf {
+/// Laufzeitordner des Benutzers, nur für ihn lesbar
+pub(in crate::win) fn dir() -> PathBuf {
     let base = match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(d) => PathBuf::from(d).join("nocta-pe"),
         // SAFETY: getuid hat keine Vorbedingungen

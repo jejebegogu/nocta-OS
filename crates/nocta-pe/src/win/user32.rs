@@ -27,6 +27,7 @@ pub use folderdlg::shell32_exports as folderdlg_exports;
 mod header;
 mod hooks;
 mod ipc;
+pub(super) use ipc::dir as runtime_dir;
 mod lists;
 mod listview;
 mod mdi;

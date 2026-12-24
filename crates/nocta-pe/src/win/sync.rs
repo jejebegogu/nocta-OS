@@ -7,12 +7,14 @@
 //! Wartbare Objekte (Thread, Event, Mutex, Semaphore) liegen in einer Tabelle hinter **einer**
 //! Sperre mit **einer** Condvar. Das macht `WaitForMultipleObjects` (auch „alle“) einfach und
 //! korrekt; Kosten: jede Zustandsänderung weckt alle Wartenden (bei wenigen Threads unkritisch).
+//! Objekte, die mehreren Prozessen gehören, halten ihren Zustand in gemeinsamem Speicher (`shared`).
 //!
 //! SRW-Sperren und Bedingungsvariablen sind zeigergroße, mit 0 initialisierte Strukturen im
 //! Programm. Beim ersten Gebrauch legen wir das eigentliche Objekt an und tragen dessen Adresse per
 //! Compare-and-Swap dort ein.
 
 use super::handles::{self, Object};
+use super::shared::{self, Shared};
 use super::ExportTable;
 use crate::teb;
 use std::cell::Cell;
@@ -80,15 +82,108 @@ enum Obj {
         code: u32,
         pid: u32,
     },
+    /// Event, Mutex oder Semaphore, das auch anderen Prozessen gehört (benannt oder weitergegeben)
+    Shared(Shared),
+}
+
+const EVENT: u32 = 1;
+const MUTEX: u32 = 2;
+const SEMAPHORE: u32 = 3;
+const TIMER: u32 = 4;
+const MUTEX_ABANDONED: u64 = 1 << 63;
+
+/// Lebt der Thread noch? Thread-IDs von Linux gelten über alle Prozesse.
+fn alive(tid: u32) -> bool {
+    // SAFETY: Signal 0 prüft nur; EPERM heißt, dass es den Thread gibt
+    unsafe { libc::kill(tid as i32, 0) == 0 || *libc::__errno_location() != libc::ESRCH }
 }
 
 impl Obj {
+    /// Zustand als Art, unveränderliche Angabe und Wort (`shared`); Threads, Prozesse und Zeitgeber
+    /// lassen sich nicht teilen
+    fn encode(&self) -> Option<shared::Init> {
+        let (kind, param, word) = match *self {
+            Obj::Event { manual, set } => (EVENT, manual as u32, set as u64),
+            Obj::Mutex { owner, count, abandoned } => {
+                (MUTEX, 0, owner as u64 | ((count & 0x7FFF_FFFF) as u64) << 32 | if abandoned { MUTEX_ABANDONED } else { 0 })
+            }
+            Obj::Semaphore { count, max } => (SEMAPHORE, max as u32, count as u32 as u64),
+            _ => return None,
+        };
+        Some(shared::Init { kind, param, word })
+    }
+    fn decode(s: &Shared, word: u64) -> Obj {
+        match s.kind {
+            EVENT => Obj::Event { manual: s.param != 0, set: word & 1 != 0 },
+            MUTEX => {
+                let (owner, count) = (word as u32, (word >> 32) as u32 & 0x7FFF_FFFF);
+                if owner != 0 && !alive(owner) {
+                    // Besitzer gestorben, ohne den Mutex freizugeben
+                    return Obj::Mutex { owner: 0, count: 0, abandoned: true };
+                }
+                Obj::Mutex { owner, count, abandoned: word & MUTEX_ABANDONED != 0 }
+            }
+            _ => Obj::Semaphore { count: word as i32, max: s.param as i32 },
+        }
+    }
+    /// Objekt lesen und ändern, egal wem es gehört. Bei gemeinsamen Objekten läuft `f` noch einmal,
+    /// wenn ein anderer Prozess dazwischenkam. `wake`: Andere können danach zum Zug kommen.
+    fn modify<R>(&mut self, wake: bool, mut f: impl FnMut(&mut Obj) -> Option<R>) -> Option<R> {
+        let Obj::Shared(s) = self else { return f(self) };
+        loop {
+            let old = s.load();
+            let mut o = Obj::decode(s, old);
+            let r = f(&mut o)?;
+            let new = o.encode().map_or(old, |i| i.word);
+            if new == old || s.swap(old, new, wake) {
+                return Some(r);
+            }
+        }
+    }
+    /// Falls signalisiert, nehmen: `Some(true)` = verlassener Mutex
+    fn take(&mut self, tid: u32) -> Option<bool> {
+        self.modify(false, |o| o.signaled(tid).then(|| o.acquire(tid)))
+    }
+    /// `take` zurücknehmen, weil „auf alle warten“ an einem anderen Objekt gescheitert ist
+    fn give_back(&mut self, was_abandoned: bool) {
+        self.modify(true, |o| {
+            match o {
+                Obj::Event { manual: false, set } | Obj::Timer { manual: false, set, .. } => *set = true,
+                Obj::Mutex { owner, count, abandoned } => {
+                    *count -= 1;
+                    if *count == 0 {
+                        *owner = 0;
+                    }
+                    *abandoned |= was_abandoned;
+                }
+                Obj::Semaphore { count, .. } => *count += 1,
+                _ => {}
+            }
+            Some(())
+        });
+    }
+    fn kind(&self) -> u32 {
+        match self {
+            Obj::Event { .. } => EVENT,
+            Obj::Mutex { .. } => MUTEX,
+            Obj::Semaphore { .. } => SEMAPHORE,
+            Obj::Timer { .. } => TIMER,
+            Obj::Shared(s) => s.kind,
+            _ => 0,
+        }
+    }
+    /// Mutex, dessen Besitzer in einem anderen Prozess sterben kann, ohne dass uns jemand weckt
+    fn owned_elsewhere(&self) -> bool {
+        matches!(self, Obj::Shared(s) if s.kind == MUTEX && s.load() as u32 != 0)
+    }
+
     fn signaled(&self, tid: u32) -> bool {
         match *self {
             Obj::Thread { done, .. } | Obj::Process { done, .. } => done,
             Obj::Event { set, .. } | Obj::Timer { set, .. } => set,
             Obj::Mutex { owner, .. } => owner == 0 || owner == tid,
             Obj::Semaphore { count, .. } => count > 0,
+            Obj::Shared(ref s) => Obj::decode(s, s.load()).signaled(tid),
         }
     }
     /// Nimmt das Objekt nach erfolgreichem Warten (Auto-Reset, Besitz, Zähler). `true` = verlassen.
@@ -128,6 +223,12 @@ static CHANGED: Condvar = Condvar::new();
 fn changed() {
     CHANGED.notify_all();
     super::user32::objects_changed();
+}
+/// Ein anderer Prozess hat ein gemeinsames Objekt geändert. Die Sperre stellt sicher, dass niemand
+/// zwischen Prüfen und Warten steht.
+pub(super) fn changed_elsewhere() {
+    drop(table());
+    changed();
 }
 
 fn table() -> std::sync::MutexGuard<'static, Option<Table>> {
@@ -226,6 +327,33 @@ pub(super) fn alias(h: usize, at: usize) {
     *t.refs.entry(canon).or_insert(1) += 1;
 }
 
+/// Deskriptor, mit dem ein anderer Prozess dasselbe Objekt benutzen kann. Ein bisher eigenes Objekt
+/// wird dabei zu einem gemeinsamen. `None`: Threads und Zeitgeber
+pub(super) fn share(h: usize) -> Option<std::os::fd::OwnedFd> {
+    let canon = resolve(h);
+    let mut g = table();
+    let o = g.as_mut().unwrap().objs.get_mut(&canon)?;
+    if let Some(init) = o.encode() {
+        *o = Obj::Shared(Shared::anonymous(&init).ok()?);
+    }
+    let Obj::Shared(s) = o else { return None };
+    s.fd().try_clone().ok()
+}
+
+/// Gegenstück zu `share` im anderen Prozess
+pub(super) fn receive(fd: std::os::fd::OwnedFd, at: Option<usize>) -> Option<usize> {
+    let s = Shared::received(fd).ok().filter(|s| (EVENT..=SEMAPHORE).contains(&s.kind))?;
+    let h = match at {
+        Some(h) => {
+            handles::insert_at(h, Object::Sync);
+            h
+        }
+        None => handles::insert(Object::Sync),
+    };
+    table().as_mut().unwrap().objs.insert(h, Obj::Shared(s));
+    Some(h)
+}
+
 /// Objektart, wie Windows sie nennt (NtQueryObject)
 pub(super) fn kind(h: usize) -> Option<&'static str> {
     let canon = resolve(h);
@@ -236,6 +364,11 @@ pub(super) fn kind(h: usize) -> Option<&'static str> {
         Obj::Semaphore { .. } => "Semaphore",
         Obj::Timer { .. } => "Timer",
         Obj::Process { .. } => "Process",
+        Obj::Shared(s) => match s.kind {
+            EVENT => "Event",
+            MUTEX => "Mutant",
+            _ => "Semaphore",
+        },
     })
 }
 
@@ -339,28 +472,38 @@ fn wait_ex(hs: &[usize], all: bool, ms: u32, alertable: bool) -> u32 {
         }
         if all {
             if hs.iter().all(|h| t.objs[h].signaled(me)) {
-                let mut abandoned = None;
-                for (i, h) in hs.iter().enumerate() {
-                    if t.objs.get_mut(h).unwrap().acquire(me) && abandoned.is_none() {
-                        abandoned = Some(i);
+                let mut taken = Vec::new();
+                for h in &hs {
+                    // Ein anderer Prozess kann schneller sein: dann alles zurückgeben
+                    match t.objs.get_mut(h).unwrap().take(me) {
+                        Some(ab) => taken.push(ab),
+                        None => break,
                     }
                 }
-                changed();
-                return abandoned.map_or(WAIT_OBJECT_0, |i| WAIT_ABANDONED_0 + i as u32);
+                if taken.len() == hs.len() {
+                    changed();
+                    return taken.iter().position(|ab| *ab).map_or(WAIT_OBJECT_0, |i| WAIT_ABANDONED_0 + i as u32);
+                }
+                for (h, ab) in hs.iter().zip(taken) {
+                    t.objs.get_mut(h).unwrap().give_back(ab);
+                }
             }
-        } else if let Some(i) = hs.iter().position(|h| t.objs[h].signaled(me)) {
-            let ab = t.objs.get_mut(&hs[i]).unwrap().acquire(me);
+        } else if let Some((i, ab)) = hs.iter().enumerate().find_map(|(i, h)| Some((i, t.objs.get_mut(h).unwrap().take(me)?))) {
             changed();
             return if ab { WAIT_ABANDONED_0 } else { WAIT_OBJECT_0 } + i as u32;
         }
+        let look = hs.iter().any(|h| t.objs[h].owned_elsewhere()).then_some(Duration::from_millis(100));
         g = match deadline {
-            None => CHANGED.wait(g).unwrap(),
+            None => match look {
+                None => CHANGED.wait(g).unwrap(),
+                Some(l) => CHANGED.wait_timeout(g, l).unwrap().0,
+            },
             Some(d) => {
                 let now = Instant::now();
                 if now >= d {
                     return WAIT_TIMEOUT;
                 }
-                CHANGED.wait_timeout(g, d - now).unwrap().0
+                CHANGED.wait_timeout(g, look.map_or(d - now, |l| l.min(d - now))).unwrap().0
             }
         };
     }
@@ -385,10 +528,10 @@ unsafe extern "win64" fn WaitForMultipleObjectsEx(n: u32, hs: *const usize, all:
     wait_ex(&v, all != 0, ms, alertable != 0)
 }
 
-fn with_obj<R>(h: usize, f: impl FnOnce(&mut Obj) -> Option<R>) -> Option<R> {
+fn with_obj<R>(h: usize, f: impl FnMut(&mut Obj) -> Option<R>) -> Option<R> {
     let h = resolve(h);
     let mut g = table();
-    let r = g.as_mut().unwrap().objs.get_mut(&h).and_then(f);
+    let r = g.as_mut().unwrap().objs.get_mut(&h).and_then(|o| o.modify(true, f));
     if r.is_some() {
         changed();
     } else {
@@ -429,88 +572,115 @@ unsafe fn name_w(p: *const u16) -> Option<String> {
 }
 
 /// Objektnamen: „Local\“ bezeichnet wie ein Name ohne Vorsilbe den Sitzungs-Namensraum.
-/// Namen gelten nur innerhalb des Prozesses (siehe KNOWN_ISSUES KI-PE-016).
 fn canonical_name(n: &str) -> String {
     n.strip_prefix("Local\\").unwrap_or(n).to_string()
 }
 
 /// Legt ein (ggf. benanntes) Objekt an. Existiert der Name schon, bekommt der Aufrufer ein weiteres
 /// Handle auf dasselbe Objekt und LastError = ERROR_ALREADY_EXISTS (anderer Typ: ERROR_INVALID_HANDLE).
+/// Namen von Events, Mutexen und Semaphoren gelten für alle Prozesse des Benutzers.
 fn create_named(name: Option<String>, o: Obj) -> usize {
-    if let Some(n) = name.as_ref().filter(|n| !n.is_empty()).map(|n| canonical_name(n)) {
-        let existing = table().as_ref().unwrap().names.get(&n).copied();
-        if let Some(h) = existing {
-            let same = table().as_ref().unwrap().objs.get(&h).is_some_and(|e| std::mem::discriminant(e) == std::mem::discriminant(&o));
-            if !same {
-                teb::set_last_error(6);
+    let Some(n) = name.filter(|n| !n.is_empty()).map(|n| canonical_name(&n)) else {
+        teb::set_last_error(0);
+        return new_object(o);
+    };
+    let kind = o.kind();
+    if let Some(h) = find_named(&n) {
+        if table().as_ref().unwrap().objs.get(&h).is_none_or(|e| e.kind() != kind) {
+            teb::set_last_error(ERROR_INVALID_HANDLE);
+            return 0;
+        }
+        let d = duplicate(h).unwrap_or(0);
+        teb::set_last_error(ERROR_ALREADY_EXISTS);
+        return d;
+    }
+    let (o, existed) = match o.encode().map(|i| shared::named(&n, Some(&i))) {
+        Some(Ok(Some((s, existed)))) => {
+            if s.kind != kind {
+                teb::set_last_error(ERROR_INVALID_HANDLE);
                 return 0;
             }
-            let d = duplicate(h).unwrap_or(0);
-            teb::set_last_error(ERROR_ALREADY_EXISTS);
-            return d;
+            (Obj::Shared(s), existed)
         }
-        let h = new_object(o);
-        table().as_mut().unwrap().names.insert(n, h);
-        teb::set_last_error(0);
-        return h;
-    }
-    teb::set_last_error(0);
-    new_object(o)
+        Some(Err(e)) => {
+            // Eingesperrte Seitenprozesse dürfen nichts anlegen; ihr Name gilt dann nur bei ihnen
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("nocta-pe: benannte Objekte gelten nur in diesem Prozess: {e}"));
+            (o, false)
+        }
+        _ => (o, false),
+    };
+    let h = new_object(o);
+    table().as_mut().unwrap().names.insert(n, h);
+    teb::set_last_error(if existed { ERROR_ALREADY_EXISTS } else { 0 });
+    h
+}
+
+fn find_named(n: &str) -> Option<usize> {
+    table().as_ref().unwrap().names.get(n).copied()
 }
 
 /// OpenMutex/OpenEvent/OpenSemaphore: neues Handle auf ein benanntes Objekt des passenden Typs
-fn open_named(name: Option<String>, kind: fn(&Obj) -> bool) -> usize {
+fn open_named(name: Option<String>, kind: u32) -> usize {
     let Some(n) = name.filter(|n| !n.is_empty()).map(|n| canonical_name(&n)) else {
-        teb::set_last_error(87);
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
-    let h = table().as_ref().unwrap().names.get(&n).copied();
-    let Some(h) = h else {
-        teb::set_last_error(2); // ERROR_FILE_NOT_FOUND
-        return 0;
+    let (found, h) = match find_named(&n) {
+        Some(h) => (table().as_ref().unwrap().objs.get(&h).map_or(0, |o| o.kind()), Some(h)),
+        None => match shared::named(&n, None) {
+            Ok(Some((s, _))) if s.kind == kind => {
+                let h = new_object(Obj::Shared(s));
+                table().as_mut().unwrap().names.insert(n, h);
+                teb::set_last_error(0);
+                return h;
+            }
+            Ok(Some((s, _))) => (s.kind, None),
+            _ => {
+                teb::set_last_error(2); // ERROR_FILE_NOT_FOUND
+                return 0;
+            }
+        },
     };
-    if !table().as_ref().unwrap().objs.get(&h).is_some_and(kind) {
-        teb::set_last_error(6);
+    if found != kind {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
         return 0;
     }
     teb::set_last_error(0);
-    duplicate(h).unwrap_or(0)
+    h.and_then(duplicate).unwrap_or(0)
 }
-fn is_mutex(o: &Obj) -> bool {
-    matches!(o, Obj::Mutex { .. })
+fn opened(h: usize, inherit: Bool) -> usize {
+    if h != 0 && inherit != 0 {
+        super::kernelmore::SetHandleInformation(h, 1, 1); // HANDLE_FLAG_INHERIT
+    }
+    h
 }
-fn is_event(o: &Obj) -> bool {
-    matches!(o, Obj::Event { .. })
+unsafe extern "win64" fn OpenMutexW(_access: u32, inherit: Bool, name: *const u16) -> usize {
+    opened(open_named(name_w(name), MUTEX), inherit)
 }
-fn is_semaphore(o: &Obj) -> bool {
-    matches!(o, Obj::Semaphore { .. })
+unsafe extern "win64" fn OpenMutexA(_access: u32, inherit: Bool, name: *const u8) -> usize {
+    opened(open_named(name_a(name), MUTEX), inherit)
 }
-unsafe extern "win64" fn OpenMutexW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
-    open_named(name_w(name), is_mutex)
+unsafe extern "win64" fn OpenEventW(_access: u32, inherit: Bool, name: *const u16) -> usize {
+    opened(open_named(name_w(name), EVENT), inherit)
 }
-unsafe extern "win64" fn OpenMutexA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
-    open_named(name_a(name), is_mutex)
+unsafe extern "win64" fn OpenEventA(_access: u32, inherit: Bool, name: *const u8) -> usize {
+    opened(open_named(name_a(name), EVENT), inherit)
 }
-unsafe extern "win64" fn OpenEventW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
-    open_named(name_w(name), is_event)
+unsafe extern "win64" fn OpenSemaphoreW(_access: u32, inherit: Bool, name: *const u16) -> usize {
+    opened(open_named(name_w(name), SEMAPHORE), inherit)
 }
-unsafe extern "win64" fn OpenEventA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
-    open_named(name_a(name), is_event)
-}
-unsafe extern "win64" fn OpenSemaphoreW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
-    open_named(name_w(name), is_semaphore)
-}
-unsafe extern "win64" fn OpenSemaphoreA(_access: u32, _inherit: Bool, name: *const u8) -> usize {
-    open_named(name_a(name), is_semaphore)
+unsafe extern "win64" fn OpenSemaphoreA(_access: u32, inherit: Bool, name: *const u8) -> usize {
+    opened(open_named(name_a(name), SEMAPHORE), inherit)
 }
 
 // ---- Events -------------------------------------------------------------------------------
 
-unsafe extern "win64" fn CreateEventA(_sa: usize, manual: Bool, initial: Bool, name: *const u8) -> usize {
-    create_named(name_a(name), Obj::Event { manual: manual != 0, set: initial != 0 })
+unsafe extern "win64" fn CreateEventA(sa: usize, manual: Bool, initial: Bool, name: *const u8) -> usize {
+    super::kernelmore::created(create_named(name_a(name), Obj::Event { manual: manual != 0, set: initial != 0 }), sa)
 }
-unsafe extern "win64" fn CreateEventW(_sa: usize, manual: Bool, initial: Bool, name: *const u16) -> usize {
-    create_named(name_w(name), Obj::Event { manual: manual != 0, set: initial != 0 })
+unsafe extern "win64" fn CreateEventW(sa: usize, manual: Bool, initial: Bool, name: *const u16) -> usize {
+    super::kernelmore::created(create_named(name_w(name), Obj::Event { manual: manual != 0, set: initial != 0 }), sa)
 }
 /// Unbenanntes Event für andere Module (ws2_32: WSACreateEvent)
 pub(crate) fn create_event(manual: bool, initial: bool) -> usize {
@@ -537,20 +707,20 @@ extern "win64" fn ResetEvent(h: usize) -> Bool {
 
 const CREATE_WAITABLE_TIMER_MANUAL_RESET: u32 = 0x1;
 
-unsafe extern "win64" fn CreateWaitableTimerW(_sa: usize, manual: Bool, name: *const u16) -> usize {
-    create_named(name_w(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 })
+unsafe extern "win64" fn CreateWaitableTimerW(sa: usize, manual: Bool, name: *const u16) -> usize {
+    super::kernelmore::created(create_named(name_w(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 }), sa)
 }
-unsafe extern "win64" fn CreateWaitableTimerA(_sa: usize, manual: Bool, name: *const u8) -> usize {
-    create_named(name_a(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 })
+unsafe extern "win64" fn CreateWaitableTimerA(sa: usize, manual: Bool, name: *const u8) -> usize {
+    super::kernelmore::created(create_named(name_a(name), Obj::Timer { manual: manual != 0, set: false, gen: 0 }), sa)
 }
-unsafe extern "win64" fn CreateWaitableTimerExW(_sa: usize, name: *const u16, flags: u32, _access: u32) -> usize {
-    create_named(name_w(name), Obj::Timer { manual: flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0, set: false, gen: 0 })
+unsafe extern "win64" fn CreateWaitableTimerExW(sa: usize, name: *const u16, flags: u32, _access: u32) -> usize {
+    super::kernelmore::created(
+        create_named(name_w(name), Obj::Timer { manual: flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0, set: false, gen: 0 }),
+        sa,
+    )
 }
-fn is_timer(o: &Obj) -> bool {
-    matches!(o, Obj::Timer { .. })
-}
-unsafe extern "win64" fn OpenWaitableTimerW(_access: u32, _inherit: Bool, name: *const u16) -> usize {
-    open_named(name_w(name), is_timer)
+unsafe extern "win64" fn OpenWaitableTimerW(_access: u32, inherit: Bool, name: *const u16) -> usize {
+    opened(open_named(name_w(name), TIMER), inherit)
 }
 
 /// Fälligkeit: negativ = relativ (100 ns), positiv = absolute FILETIME (UTC)
@@ -621,13 +791,13 @@ extern "win64" fn CancelWaitableTimer(h: usize) -> Bool {
 
 // ---- Mutex und Semaphore ------------------------------------------------------------------
 
-unsafe extern "win64" fn CreateMutexA(_sa: usize, own: Bool, name: *const u8) -> usize {
+unsafe extern "win64" fn CreateMutexA(sa: usize, own: Bool, name: *const u8) -> usize {
     let me = if own != 0 { tid() } else { 0 };
-    create_named(name_a(name), Obj::Mutex { owner: me, count: (own != 0) as u32, abandoned: false })
+    super::kernelmore::created(create_named(name_a(name), Obj::Mutex { owner: me, count: (own != 0) as u32, abandoned: false }), sa)
 }
-unsafe extern "win64" fn CreateMutexW(_sa: usize, own: Bool, name: *const u16) -> usize {
+unsafe extern "win64" fn CreateMutexW(sa: usize, own: Bool, name: *const u16) -> usize {
     let me = if own != 0 { tid() } else { 0 };
-    create_named(name_w(name), Obj::Mutex { owner: me, count: (own != 0) as u32, abandoned: false })
+    super::kernelmore::created(create_named(name_w(name), Obj::Mutex { owner: me, count: (own != 0) as u32, abandoned: false }), sa)
 }
 extern "win64" fn ReleaseMutex(h: usize) -> Bool {
     let me = tid();
@@ -650,19 +820,19 @@ extern "win64" fn ReleaseMutex(h: usize) -> Bool {
     r.unwrap_or(FALSE)
 }
 
-unsafe extern "win64" fn CreateSemaphoreA(_sa: usize, initial: i32, max: i32, name: *const u8) -> usize {
+unsafe extern "win64" fn CreateSemaphoreA(sa: usize, initial: i32, max: i32, name: *const u8) -> usize {
     if max <= 0 || initial < 0 || initial > max {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    create_named(name_a(name), Obj::Semaphore { count: initial, max })
+    super::kernelmore::created(create_named(name_a(name), Obj::Semaphore { count: initial, max }), sa)
 }
-unsafe extern "win64" fn CreateSemaphoreW(_sa: usize, initial: i32, max: i32, name: *const u16) -> usize {
+unsafe extern "win64" fn CreateSemaphoreW(sa: usize, initial: i32, max: i32, name: *const u16) -> usize {
     if max <= 0 || initial < 0 || initial > max {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    create_named(name_w(name), Obj::Semaphore { count: initial, max })
+    super::kernelmore::created(create_named(name_w(name), Obj::Semaphore { count: initial, max }), sa)
 }
 unsafe extern "win64" fn ReleaseSemaphore(h: usize, n: i32, prev: *mut i32) -> Bool {
     let r = with_obj(h, |o| match o {
@@ -682,6 +852,27 @@ unsafe extern "win64" fn ReleaseSemaphore(h: usize, n: i32, prev: *mut i32) -> B
         teb::set_last_error(ERROR_TOO_MANY_POSTS);
     }
     r.unwrap_or(FALSE)
+}
+
+// ---- Neuere Schreibweise (…Ex): Eigenschaften als Bits ----------------------------------------
+
+unsafe extern "win64" fn CreateEventExW(sa: usize, name: *const u16, flags: u32, _access: u32) -> usize {
+    CreateEventW(sa, (flags & 1) as Bool, (flags & 2) as Bool, name) // MANUAL_RESET, INITIAL_SET
+}
+unsafe extern "win64" fn CreateEventExA(sa: usize, name: *const u8, flags: u32, _access: u32) -> usize {
+    CreateEventA(sa, (flags & 1) as Bool, (flags & 2) as Bool, name)
+}
+unsafe extern "win64" fn CreateMutexExW(sa: usize, name: *const u16, flags: u32, _access: u32) -> usize {
+    CreateMutexW(sa, (flags & 1) as Bool, name) // INITIAL_OWNER
+}
+unsafe extern "win64" fn CreateMutexExA(sa: usize, name: *const u8, flags: u32, _access: u32) -> usize {
+    CreateMutexA(sa, (flags & 1) as Bool, name)
+}
+unsafe extern "win64" fn CreateSemaphoreExW(sa: usize, initial: i32, max: i32, name: *const u16, _flags: u32, _access: u32) -> usize {
+    CreateSemaphoreW(sa, initial, max, name)
+}
+unsafe extern "win64" fn CreateSemaphoreExA(sa: usize, initial: i32, max: i32, name: *const u8, _flags: u32, _access: u32) -> usize {
+    CreateSemaphoreA(sa, initial, max, name)
 }
 
 // ---- Threads ------------------------------------------------------------------------------
@@ -831,13 +1022,14 @@ fn finish(h: usize, code: u32) {
     let me = tid();
     let mut g = table();
     for o in g.as_mut().unwrap().objs.values_mut() {
-        if let Obj::Mutex { owner, count, abandoned } = o {
-            if *owner == me {
-                *owner = 0;
-                *count = 0;
-                *abandoned = true;
+        o.modify(true, |o| {
+            if let Obj::Mutex { owner, count, abandoned } = o {
+                if *owner == me {
+                    (*owner, *count, *abandoned) = (0, 0, true);
+                }
             }
-        }
+            Some(())
+        });
     }
     if let Some(Obj::Thread { done, code: c, .. }) = g.as_mut().unwrap().objs.get_mut(&h) {
         *done = true;
@@ -1136,6 +1328,12 @@ pub fn exports() -> ExportTable {
         WaitForSingleObjectEx,
         WaitForMultipleObjects,
         WaitForMultipleObjectsEx,
+        CreateEventExW,
+        CreateEventExA,
+        CreateMutexExW,
+        CreateMutexExA,
+        CreateSemaphoreExW,
+        CreateSemaphoreExA,
         CreateEventA,
         CreateEventW,
         SetEvent,

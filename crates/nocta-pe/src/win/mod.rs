@@ -86,6 +86,7 @@ mod secur32;
 pub mod security;
 pub mod seh;
 pub mod seh32;
+mod shared;
 pub mod shell32;
 mod shellfolder;
 pub mod shelllink;

@@ -170,8 +170,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   der Wayland-Auswahl durch andere Programme; SetClipboardViewer fehlt; keine
   WM_RENDERALLFORMATS beim Beenden. SHBrowseForFolder zeigt statt eines Baums den aktuellen
   Ordner mit Unterordnern; BIF_BROWSEINCLUDEFILES (Dateien wählen) und eine Statuszeile fehlen.
-- **KI-PE-019** · Dateiabbildungen (seit 2026-12-19): Namen gelten nur im eigenen Prozess,
-  zwei Windows-Programme können also keinen benannten Speicher teilen; SEC_IMAGE/SEC_LARGE_PAGES
+- **KI-PE-019** · Dateiabbildungen (seit 2026-12-19): Benannter Speicher
+  gilt seit 2026-12-24 für alle Programme des Benutzers (D-074), sein Name aber auch noch, solange nur eine
+  Ansicht offen ist; SEC_IMAGE/SEC_LARGE_PAGES
   werden nicht ausgewertet; UnmapViewOfFile nimmt nur die Basisadresse einer Ansicht.
   GlobalMemoryStatusEx meldet freien Adressraum ohne Abzug des belegten.
 - **KI-PE-020** · Dateien (seit 2026-12-19): MoveFileWithProgress ruft den Fortschritts-Rückruf
@@ -207,8 +208,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
 - **KI-PE-007** · Prozesse, Grenzen: Startinfo-Felder für Fenster werden ignoriert. Exitcodes sind wie
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
-  Prozesse lassen sich seit 2026-12-24 vererben und zwischen Prozessen verdoppeln (D-069),
-  Synchronisationsobjekte und Threads nicht (KI-PE-016); WSADuplicateSocket fehlt.
+  Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
+  verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
 - **KI-PE-064** · Squirrel-Programme (seit 2026-12-24): Sie aktualisieren sich nicht selbst (`Update.exe --update`
   meldet einen Fehler); eine neue Version kommt über ihren Installer. Desktop- und Startmenü-Verknüpfung ergeben zwei
   Einträge im Starter. Ein zweiter Start gibt an das laufende Programm ab, das Fenster kommt aber nicht
@@ -327,10 +328,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Zeichenketten vergleicht nur die Elementdaten (ohne WM_COMPAREITEM); bcrypt kann nur ECDSA P-256
   und Zufallszahlen (andere Algorithmen: STATUS_NOT_FOUND mit Meldung), Signaturen sind
   deterministisch (RFC 6979). Der Rechnername ist der Linux-Hostname (NetBIOS: groß, 15 Zeichen).
-- **KI-PE-016** · Benannte Synchronisationsobjekte (CreateMutex/Event/Semaphore mit Namen,
-  OpenMutex & Co.) gelten nur innerhalb eines Prozesses. Ein zweites Windows-Programm sieht den
-  Namen nicht (z. B. Inno-Setup-„AppMutex“ zur Erkennung laufender Programme). Solche Handles werden auch
-  nicht vererbt oder verdoppelt.
+- **KI-PE-016** · Objekte zwischen Prozessen: Events, Mutexe und Semaphoren gelten seit 2026-12-24 über
+  Prozessgrenzen (D-074). Wartbare Zeitgeber und Threads nicht: Ihre Namen gelten nur im eigenen Prozess, ihre
+  Handles werden weder vererbt noch verdoppelt. Eingesperrte Electron-Seitenprozesse (D-072) können keine Namen
+  anlegen, die andere sehen. PulseEvent fehlt. Stirbt der Besitzer eines gemeinsamen Mutex, merken Wartende das nach
+  bis zu 100 ms.
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in

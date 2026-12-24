@@ -107,7 +107,8 @@ static void auskunft(void) {
     UINT32 len = 0;
     neu(L"Nocta OS", 5, &h);
     LPCWSTR w = roh(h, &len);
-    printf("hstring %ls %u, weg %#lx\n", w, len, weg(h));
+    printf("hstring %ls %u", w, len); /* erst drucken: nach dem Löschen gehört der Speicher anderen */
+    printf(", weg %#lx\n", weg(h));
     WSADATA wd;
     WSAStartup(0x202, &wd);
     DWORD groesse = 0;

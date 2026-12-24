@@ -2656,3 +2656,19 @@ fn squirrel_setup() {
     assert!(events().ends_with("--squirrel-uninstall 1.10.0 0\n"), "{}\n{err}", events());
     assert!(!root.exists() && links().is_empty() && starters() == 0, "Reste: {:?}, {} Einträge", links(), starters());
 }
+
+/// Events, Mutexe und Semaphoren zwischen Prozessen: benannt, vererbt, verdoppelt, verlassen
+#[test]
+fn objects_shared_between_processes() {
+    let Some(exe) = build("gemeinsam", "gemeinsam", &[]) else { return };
+    let rt = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gemeinsam_rt_{}", mingw("gcc")));
+    let _ = std::fs::remove_dir_all(&rt);
+    std::fs::create_dir_all(&rt).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&exe).current_dir(&rt).env("XDG_RUNTIME_DIR", &rt).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).replace('\r', ""), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        stdout, "speicher=ok\nbenannt und geerbt=ok\nverlassen=ok\nvergessen=ok\nverdoppelt=ok\ngezaehlt=600\n",
+        "{:?}\nstderr:\n{stderr}",
+        out.status
+    );
+}

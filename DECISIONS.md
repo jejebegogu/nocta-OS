@@ -854,8 +854,8 @@ Unix-Socket, der Deskriptoren per SCM_RIGHTS übergibt. Beide Seiten prüfen den
 der Aufrufer zusätzlich die Prozessnummer.
 **Alternativen:** ein zentraler Dienst wie ein kleiner Kern (verworfen: ein weiterer Prozess, dessen Ausfall alle
 Programme trifft); `pidfd_getfd` (verworfen: braucht ptrace-Rechte und kennt die Art des Handles nicht).
-**Folgen:** Dateien, Pipes, Sockets und Abbildungen lassen sich teilen. Events, Mutexe und Semaphore leben
-weiter im Speicher eines Prozesses (KI-PE-016).
+**Folgen:** Dateien, Pipes, Sockets und Abbildungen lassen sich teilen. Events, Mutexe und Semaphoren
+kamen mit D-074 dazu.
 
 ## D-070 · 2026-12-24 · angenommen · Selbst gezeichnete Aufklappfenster als xdg_popup
 **Kontext:** Browser und Oberflächen-Baukästen zeichnen Menüs, Auswahllisten und Quickinfos in eigene
@@ -903,6 +903,18 @@ Programmordner, Starter, Verknüpfungen und Deinstallationseintrag nach der Squi
 Programm bekommt seine Installationsereignisse; `Update.exe` ist ein eingebautes Programm von Nocta.
 **Alternativen:** .NET-Laufzeit im System32-Ersatz (verworfen: riesig, eigenes Vorhaben).
 **Folgen:** Installieren braucht keine .NET-Laufzeit. Selbst aktualisieren melden wir als Fehler (KI-PE-064).
+
+## D-074 · 2026-12-24 · angenommen · Gemeinsame Objekte liegen in geteiltem Speicher
+**Kontext:** Programme erkennen über benannte Mutexe, ob sie schon laufen, und stimmen sich über Events,
+Semaphoren und benannten Speicher ab (Steam, Installer, Chromium). Bei uns lebten diese Objekte in einem Prozess.
+**Entscheidung:** Der Zustand eines gemeinsamen Objekts ist ein 64-Bit-Wort in einer geteilten Speicherseite,
+geändert nur durch Vergleichen-und-Tauschen. Ein Thread je Prozess wartet mit `futex_waitv` auf alle diese Seiten und
+weckt die eigenen Wartenden. Namenlose Objekte werden erst beim Vererben oder Verdoppeln dazu (memfd). Benannte
+sind Dateien im Laufzeitordner; wer ein Handle hat, hält eine Lesesperre, die der Kern auch nach einem Absturz löst.
+**Alternativen:** ein zentraler Dienst (verworfen wie in D-069); eine Tabelle für alle mit gemeinsamer Sperre
+(verworfen: eingesperrte Seitenprozesse könnten damit alle anderen Programme stören).
+**Folgen:** Objekte, die niemand teilt, kosten nichts extra. Reste beendeter Prozesse räumt der nächste Prozess
+weg, der einen Namen benutzt. Grenzen: KI-PE-016, KI-PE-019.
 
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
