@@ -1188,7 +1188,7 @@ stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren)
 Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
 kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
-## D-099 · 2026-12-24 · angenommen · Dock je Bildschirm, Randstreifen statt eigener Zone
+## D-104 · 2026-12-24 · angenommen · Dock je Bildschirm, Randstreifen statt eigener Zone
 **Kontext:** Das Dock war eine Fläche auf dem ersten Bildschirm und blieb dort, auch wenn ein anderer
 zum Hauptbildschirm wurde. Gewünscht: ein Dock nur dort, gespiegelt oder je Bildschirm eigen, dazu
 Größe, Rand, Verstecken und Fenster neben, unter oder über dem Dock.

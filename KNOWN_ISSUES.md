@@ -474,7 +474,7 @@ Das Kontextmenü (Im Dock behalten/entfernen, Neues Fenster, Beenden) ist eine e
 `nocta-dock-menu`; der Compositor schließt `nocta-*-menu`-Flächen bei einem Klick daneben. Es ist
 nicht per Tastatur bedienbar.
 
-## KI-SHELL-008 · Dock und Leiste: Grenzen der neuen Einstellungen (D-099, 2026-12-24)
+## KI-SHELL-008 · Dock und Leiste: Grenzen der neuen Einstellungen (D-104, 2026-12-24)
 Headless mit zwei Bildschirmen geprüft (Umzug, Spiegeln, eigenes Dock, Ränder, Strecken, Größen,
 Verstecken, neben/unter/über, Einstellungsseite), auf echter Hardware noch nicht gesehen. Grenzen:
 - Oben gibt es kein Dock, dort sitzt die Leiste. Die Leiste versteckt sich auf allen Bildschirmen
@@ -662,7 +662,7 @@ Fensterumzug beim Abstecken und Anordnung beim Anstecken sind headless getestet
 QEMU nicht prüfbar (virtio-gpu steckt keine Bildschirme ab) und auf echter Hardware ungeprüft.
 Offen: Fenster kehren beim Wiederanstecken nicht auf ihren Bildschirm zurück, X11-Vollbildfenster
 werden nur verschoben, nicht neu auf Vollbild gesetzt, das Dock folgt
-neuen und entfernten Bildschirmen selbst (D-099).
+neuen und entfernten Bildschirmen selbst (D-104).
 
 ## KI-AUDIO-001 · Ton: erster Umfang (2026-12-23)
 Backend und Medientasten sind gegen echtes PipeWire (Null-Senken, App-Strom) geprüft, die

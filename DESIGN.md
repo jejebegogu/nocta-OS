@@ -161,7 +161,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   `text-secondary` unter dem Icon, aktiv = Lagunen-Punkt. Hover: Glaskachel `state-hover` hinter
   dem Icon, Icon hebt sich 2 px; gedrückt: Icon sinkt und schrumpft auf 94 %. Klick: App ohne
   Fenster starten; aktives Fenster minimieren; sonst nach vorn holen bzw. zurückholen.
-  Einstellbar (Einstellungen → Dock, D-099): Größe 28–96 px (alle Maße wachsen mit), Rand unten,
+  Einstellbar (Einstellungen → Dock, D-104): Größe 28–96 px (alle Maße wachsen mit), Rand unten,
   links oder rechts, Ausrichtung, über die ganze Kante gestreckt, Verstecken (gleitet
   aus dem Bild, klappt am Rand aus). Widgets sind so hoch wie ein Symbol; an der Seite
   stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.

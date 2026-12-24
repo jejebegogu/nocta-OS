@@ -2,7 +2,7 @@
 //!
 //! Aussehen und Verhalten ([`Look`]) stehen in `~/.config/nocta/dock.json`, der Inhalt in
 //! `~/.config/nocta/dock` (eine Zeile je Kachel: Desktop-ID, `widget:NAME` oder `---`). Jeder
-//! Bildschirm kann dasselbe Dock zeigen oder ein eigenes bekommen ([`Screens`], D-099).
+//! Bildschirm kann dasselbe Dock zeigen oder ein eigenes bekommen ([`Screens`], D-104).
 //!
 //! Klick auf eine App ohne Fenster startet sie; mit Fenster übernimmt der Compositor
 //! (`activate_app`): aktives Fenster minimieren, sonst nach vorn holen oder zurückholen.
