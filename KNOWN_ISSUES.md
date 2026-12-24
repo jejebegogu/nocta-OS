@@ -684,3 +684,9 @@ Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passw
 Erfolg). Mit dem echten passwd/chfn prüft es erst der Boot-Test im Image (`account=ok`). Fehlt:
 Benutzerbild, weitere Benutzer anlegen/entfernen, automatische Anmeldung je Benutzer (die
 gibt es systemweit unter Sitzung).
+
+## KI-APPS-006 · Willkommen-Rundgang: erster Umfang (2026-12-24)
+Headless durchgeklickt (alle fünf Schritte, „Los geht’s“ legt welcome-done an, danach startet
+nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmelden erscheint (der
+Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
+Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).

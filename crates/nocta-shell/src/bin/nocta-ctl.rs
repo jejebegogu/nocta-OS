@@ -251,6 +251,8 @@ fn main() {
             let l = stdin_lines(1);
             report(nocta_shell::account::set_name(&l[0], name))
         }
+        // Willkommen-Rundgang (D-083): erledigt markieren, damit er nicht mehr von selbst startet
+        ["welcome", "done"] => report(welcome_done()),
         // Standard-Apps und Autostart (Einstellungen → Apps)
         ["apps", "defaults"] => {
             println!("{}", nocta_shell::apps::defaults_json());
@@ -423,4 +425,13 @@ fn stdin_lines(n: usize) -> Vec<String> {
     let mut out: Vec<String> = std::io::stdin().lines().take(n).map(|l| l.unwrap_or_default()).collect();
     out.resize(n, String::new());
     out
+}
+
+fn welcome_done() -> Result<(), String> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+        .join("nocta");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("welcome-done"), "").map_err(|e| e.to_string())
 }

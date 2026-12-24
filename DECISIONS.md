@@ -782,3 +782,12 @@ die Einstellungen laufen ohne Root, und es kommt kein weiterer Dienst ins System
 gehen über stdin an PAM, nie als Argument. Damit Benutzer ihren Namen ändern dürfen, setzt
 das Image `CHFN_RESTRICT frwh` (Debian: `rwh`). Die Meldungen von PAM werden auf Deutsch
 übersetzt; Unbekanntes erscheint mit dem Originaltext.
+
+## D-083 · 2026-12-24 · angenommen · Willkommen-Rundgang beim ersten Anmelden
+Wie bei Mint, Ubuntu und Fedora zeigt Nocta beim ersten Anmelden einen kurzen Rundgang (Bildschirm,
+Apps, Updates, Tastenkürzel). Er ist ein zweites Fenster von nocta-settings (`--welcome`), damit
+er dieselben echten Einstellungen und Hilfsfunktionen nutzt statt eine weitere App. Gestartet
+wird er über einen normalen XDG-Autostart-Eintrag (D-081) und das Skript nocta-welcome, das
+nichts tut, sobald ~/.config/nocta/welcome-done existiert („Los geht’s“). Im Starter heißt er
+„Erste Schritte“ und lässt sich jederzeit wieder öffnen. Die Live-Sitzung startet keinen
+Autostart, dort bleibt der Installer vorn.
