@@ -537,7 +537,8 @@ fn shell_elements<R>(
     let map = smithay::desktop::layer_map_for_output(output);
     for &layer in layers {
         let ls: Vec<_> = map.layers_on(layer).cloned().collect();
-        for l in &ls {
+        // Die Klickfläche des Schreibtischs ist unsichtbar: gar nicht erst zeichnen
+        for l in ls.iter().filter(|l| l.namespace() != "nocta-desktop") {
             let Some(geo) = map.layer_geometry(l) else { continue };
             let loc = geo.loc.to_physical_precise_round(scale);
             let slot = l.user_data().get_or_insert(|| {

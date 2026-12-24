@@ -49,6 +49,9 @@ rsync
 dosfstools
 fdisk
 bluez
+# Akkus von Maus, Tastatur und Kopfhörern in der Leiste (auch Logitech), Schlüsselbund für den Kalender
+upower
+libsecret-tools
 # Automatische Sicherheitsupdates, SSH (aus), komprimierter Arbeitsspeicher (an/aus über nocta-sysconf)
 unattended-upgrades
 openssh-server

@@ -114,6 +114,7 @@ fn listen(mut out: impl Read, shared: &Mutex<Shared>) {
         pending.extend(head);
     }
     let mut peak = 0.02f32;
+    let mut own = [0f32; BANDS];
     let mut buf = vec![0u8; WINDOW];
     while out.read_exact(&mut buf).is_ok() {
         pending.extend_from_slice(&buf);
@@ -129,7 +130,11 @@ fn listen(mut out: impl Read, shared: &Mutex<Shared>) {
         let loud = raw.iter().fold(0f32, |a, b| a.max(*b));
         peak = if loud > peak { loud } else { (peak * 0.997).max(0.02) };
         let mut s = shared.lock().unwrap();
-        s.levels = raw.map(|v| (v / peak).clamp(0.0, 1.0).powf(0.7));
+        // Jedes Band misst sich auch an sich selbst, sonst tanzt bei Bass nur der Bass
+        s.levels = std::array::from_fn(|i| {
+            own[i] = raw[i].max(own[i] * 0.995);
+            (raw[i] / own[i].max(peak * 0.12)).clamp(0.0, 1.0).powf(0.8)
+        });
         s.at = Some(Instant::now());
     }
 }

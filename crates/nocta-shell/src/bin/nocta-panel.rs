@@ -23,7 +23,6 @@ use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
 use nocta_shell::pages::{Hit, Page};
 use nocta_shell::player::{self, Cmd};
-use nocta_shell::timers::{clock_text, now_ms};
 use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -430,29 +429,8 @@ impl Panel {
 
     /// Was die Insel gerade zeigt, als Vergleichstext
     fn isle_key(&self, open: Option<Page>) -> String {
-        let l = &self.live;
-        let now = now_ms();
-        let t = l.track.as_ref().map(|t| {
-            let at = if open == Some(Page::Media) { t.position() / 250 } else { 0 };
-            let v = t.volume.as_ref().map(|v| ((v.level * 100.0) as i32, v.muted));
-            (t.title.clone(), t.artist.clone(), t.playing, t.cover.as_ref().map(|c| c.url.clone()), at, v)
-        });
-        let timer = l.timers.timer.map(|c| (clock_text(c.left(now)), c.running()));
-        let pomo = l.timers.pomodoro.map(|p| (clock_text(p.count.left(now)), p.phase, p.count.running(), p.count.left(now) / 1000));
-        let s = l.slow();
-        let minute = if open == Some(Page::Agenda) { now / 60_000 } else { 0 };
-        let copied = l.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2));
-        format!(
-            "{t:?}{timer:?}{pomo:?}{}{}{}{:?}{}{:?}{:?}{minute}{copied}{:?}",
-            l.timers.ringing,
-            l.timers.minutes,
-            l.timers.plan,
-            s.weather.as_ref().map(|w| (w.temp, w.code, w.day)),
-            s.place,
-            s.agenda.events.iter().map(|e| (&e.title, e.start)).collect::<Vec<_>>(),
-            (s.agenda.configured, &s.agenda.error),
-            self.isle_cfg.pages,
-        )
+        let pages: String = Page::ALL.into_iter().map(|p| self.live.page_key(p, open == Some(p))).collect();
+        format!("{pages}{:?}", self.isle_cfg.pages)
     }
 
     /// Regelmäßiger Blick auf alles, was die Insel bewegt; liefert die Wartezeit bis zum nächsten

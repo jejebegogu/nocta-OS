@@ -694,7 +694,7 @@ fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
 fn agenda(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let a = live.slow().agenda;
     if !a.configured {
-        let sub = "Trag die Privatadresse deines Google Kalenders ein.";
+        let sub = "Termine aus deinem Google Kalender";
         return empty(ui, r, Glyph::Calendar, "Noch kein Kalender", sub, Some(("Kalender verbinden", Hit::Setup)));
     }
     let now = chrono::Local::now().naive_local();
@@ -830,8 +830,9 @@ pub fn system(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     }
 }
 
-/// Notizzettel: `caret` = Zeichenstelle des Cursors, wenn der Zettel den Fokus hat
-pub fn note(ui: &mut Ui<Hit>, r: Rect, text: &str, caret: Option<usize>) {
+/// Notizzettel: `caret` = Zeichenstelle des Cursors, wenn der Zettel den Fokus hat; `lit`: gerade
+/// sichtbar (Blinken)
+pub fn note(ui: &mut Ui<Hit>, r: Rect, text: &str, caret: Option<usize>, lit: bool) {
     ui.zone(r.grow(12.0), Hit::Text);
     let size = 14.0;
     if text.is_empty() && caret.is_none() {
@@ -847,12 +848,31 @@ pub fn note(ui: &mut Ui<Hit>, r: Rect, text: &str, caret: Option<usize>) {
     for (i, (start, s)) in lines.iter().enumerate().skip(skip).take(fit) {
         let cy = r.y + lh * (i - skip) as f32 + 9.0;
         ui.c.text(s, size, Medium, r.x, cy, ink());
-        if at == Some(i) {
+        if lit && at == Some(i) {
             let head: String = s.chars().take(caret.unwrap_or(0) - start).collect();
             let x = r.x + ui.c.width(&head, size, Medium) + if head.ends_with(' ') { 4.0 } else { 1.0 };
             ui.c.rrect(Rect::new(x.min(r.x + r.w), cy - 9.0, 1.5, 18.0), 0.75, accent());
         }
     }
+}
+
+/// Zeichenstelle unter (x, y) auf dem Notizzettel, wie ihn [`note`] mit `caret` zeichnet
+pub fn note_at(c: &C, r: Rect, text: &str, caret: Option<usize>, x: f32, y: f32) -> usize {
+    let (size, lh) = (14.0, 21.0);
+    let lines = wrap(c, text, size, Medium, r.w);
+    let at = caret.map(|c| lines.iter().rposition(|l| l.0 <= c).unwrap_or(0));
+    let skip = at.map_or(0, |a| (a + 1).saturating_sub((r.h / lh) as usize));
+    let row = skip + ((y - r.y) / lh).max(0.0) as usize;
+    let Some((start, line)) = lines.get(row) else { return text.chars().count() };
+    let mut head = String::new();
+    for (i, ch) in line.chars().enumerate() {
+        let w0 = c.width(&head, size, Medium);
+        head.push(ch);
+        if x - r.x < (w0 + c.width(&head, size, Medium)) / 2.0 {
+            return start + i;
+        }
+    }
+    start + line.chars().count()
 }
 
 /// Umbrechen an Wörtern: (Stelle des ersten Zeichens, Zeile)

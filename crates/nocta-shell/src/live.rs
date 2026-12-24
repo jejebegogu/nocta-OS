@@ -5,7 +5,7 @@
 use crate::agenda::Agenda;
 use crate::calc::Calc;
 use crate::canvas::Rect;
-use crate::pages::Hit;
+use crate::pages::{Hit, Page};
 use crate::player::{self, Cmd, Cover, Track};
 use crate::timers::{self, now_ms, Timers};
 use crate::weather::{Place, Weather};
@@ -236,6 +236,40 @@ impl Live {
             self.save_timers();
         }
         self.refresh();
+    }
+
+    /// Alles, was eine Seite gerade zeigt, als Vergleichstext: Ändert er sich, wird neu gezeichnet.
+    /// `open`: ganze Seite (mit Spielzeit und Uhr), sonst nur die Kurzform der Insel.
+    pub fn page_key(&self, p: Page, open: bool) -> String {
+        let now = now_ms();
+        match p {
+            Page::Media => {
+                let t = self.track.as_ref().map(|t| {
+                    let at = if open { t.position() / 250 } else { 0 };
+                    let v = t.volume.as_ref().map(|v| ((v.level * 100.0) as i32, v.muted));
+                    (&t.title, &t.artist, t.playing, t.cover.as_ref().map(|c| &c.url), at, v)
+                });
+                format!("{t:?}")
+            }
+            Page::Timer => {
+                let t = &self.timers;
+                let c = t.timer.map(|c| (timers::clock_text(c.left(now)), c.running()));
+                format!("{c:?}{}{}", t.minutes, t.ringing)
+            }
+            Page::Pomodoro => {
+                let p = self.timers.pomodoro.map(|p| (timers::clock_text(p.count.left(now)), p.phase, p.count.running()));
+                format!("{p:?}{}", self.timers.plan)
+            }
+            Page::Calc => format!("{:?}{}", self.calc, self.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2))),
+            Page::Weather => {
+                let s = self.slow();
+                format!("{}{:?}", s.place, s.weather.map(|w| (w.place, w.temp, w.code, w.day)))
+            }
+            Page::Agenda => {
+                let s = self.slow();
+                format!("{:?}{}", s.agenda, if open { now / 60_000 } else { 0 })
+            }
+        }
     }
 
     pub fn key(&mut self, c: char) {

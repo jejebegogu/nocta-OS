@@ -5,7 +5,8 @@
 set -eu
 case "${1:-}" in
     whatsapp) id=nocta-whatsapp; url=https://web.whatsapp.com/ ;;
-    *) echo "Benutzung: nocta-webapp whatsapp" >&2; exit 2 ;;
+    google-kalender) id=nocta-google-kalender; url=https://calendar.google.com/ ;;
+    *) echo "Benutzung: nocta-webapp whatsapp|google-kalender" >&2; exit 2 ;;
 esac
 browser=$(command -v firefox-esr || command -v firefox || true)
 [ -n "$browser" ] || { echo "nocta-webapp: Firefox fehlt" >&2; exit 1; }

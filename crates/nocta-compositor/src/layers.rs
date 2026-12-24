@@ -83,9 +83,9 @@ impl Nocta {
                 && matches!(l.layer(), Layer::Top | Layer::Overlay)
         });
         // Fläche bleibt offen, braucht die Tastatur aber nicht mehr (Insel klappt zu)
-        let released = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| {
-            l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None
-        });
+        let released = map
+            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+            .is_some_and(|l| l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None);
         drop(map);
         if exclusive && !self.is_locked() {
             let kb = self.seat.get_keyboard().unwrap();
