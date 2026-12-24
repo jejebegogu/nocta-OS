@@ -163,10 +163,25 @@ pub fn has_frame(window: &Window) -> bool {
             use smithay::xwayland::xwm::WmWindowType as T;
             // `is_decorated()` heißt bei smithay: „dekoriert sich selbst“ (Motif-Dekoration 0)
             let plain = matches!(x.window_type(), None | Some(T::Normal | T::Dialog | T::Utility | T::Toolbar));
-            plain && !x.is_override_redirect() && !x.is_decorated() && !is_fullscreen(window)
+            plain
+                && !x.is_override_redirect()
+                && !is_fullscreen(window)
+                && (!x.is_decorated() || incomplete_own_controls(&x.class()) || incomplete_own_controls(&x.instance()))
         }
-        None => !window.user_data().get::<WindowData>().is_some_and(|d| d.csd.get()),
+        None => {
+            !window.user_data().get::<WindowData>().is_some_and(|d| d.csd.get())
+                || (!is_fullscreen(window) && incomplete_own_controls(&crate::state::Nocta::app_id_of(window)))
+        }
     }
+}
+
+/// Apps, die ihre Titelleiste selbst zeichnen, dort aber nicht alle Fensterknöpfe anbieten:
+/// Claude Desktop zeigt unter Linux nur ein Schließen-Kreuz (kein Minimieren, Maximieren,
+/// Anheften). Sie bekommen trotz „clientseitig“ den Nocta-Rahmen (D-105). Apps mit vollständigem
+/// eigenem Knopfsatz (Obsidian, ArtCraft, ChatGPT) bleiben ohne zweiten Rahmen (D-094).
+pub fn incomplete_own_controls(app_id: &str) -> bool {
+    let id = app_id.to_ascii_lowercase();
+    matches!(id.as_str(), "claude" | "claude-desktop" | "claude desktop") || id.starts_with("com.anthropic.claude")
 }
 
 /// Höhe der Nocta-Titelleiste über dem Inhalt (0 bei X11-Fenstern ohne Rahmen)
@@ -643,6 +658,16 @@ fn corner_inset() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_gets_frame_despite_own_titlebar() {
+        assert!(incomplete_own_controls("Claude"));
+        assert!(incomplete_own_controls("claude"));
+        assert!(incomplete_own_controls("com.anthropic.claude-desktop"));
+        assert!(!incomplete_own_controls("obsidian"));
+        assert!(!incomplete_own_controls("ChatGPT"));
+        assert!(!incomplete_own_controls(""));
+    }
     use crate::grabs::edge;
 
     #[test]

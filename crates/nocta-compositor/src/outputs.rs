@@ -409,7 +409,7 @@ pub fn confirm(state: &mut Nocta) -> Result<(), String> {
     state.outputs_ui.trial = None;
     let confs = current(state);
     let confs = crate::projection::layout_to_save(state, confs);
-    save(&confs).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
+    save(&state.without_auto_rotation(confs)).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
 }
 
 /// Probe verwerfen: vorigen Zustand wiederherstellen.
@@ -473,6 +473,8 @@ pub fn apply_saved(state: &mut Nocta) {
             tracing::warn!("Gespeicherte Bildschirm-Konfiguration nicht anwendbar: {e}");
         }
     }
+    // Umgeklappt: die automatische Drehung gilt weiter
+    state.apply_rotation();
 }
 
 fn tick(state: &mut Nocta) {

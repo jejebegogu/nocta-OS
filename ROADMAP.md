@@ -16,6 +16,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] winit-Backend (kompiliert, interaktiver Test steht aus)
 - [~] udev/DRM-Backend (echte Hardware): `--backend drm` mit libseat, GBM/EGL/GLES, DrmCompositor, libinput, VT-Wechsel; Nachweis im QEMU-Boot-Test mit virtio-gpu (drm=ok, drmwin=ok). Offen: Hotplug, mehrere GPUs, Client-Cursor
 - [ ] Eingabe: Tastatur (xkb), Maus, Touchpad (libinput), Fokus
+- [~] Touchscreen, automatische Drehung, Stift, Bildschirmtastatur (D-101; auf echter Hardware ungeprüft, KI-INPUT-003)
 - [x] Platzierung, Fokus, Verschieben, Maximieren
 - [x] Größe ändern (Kanten/Ecken, xdg resize_request)
 - [x] Snapping an Bildschirmhälften (Super+Pfeile, Ziehen an den Rand)

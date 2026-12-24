@@ -841,6 +841,26 @@ Bestätigung mit den echten Apps im VM-Lauf steht aus). ChatGPT läuft
 ohne Nocta-Rahmen mit eigenen Knöpfen. Zu große Fenster beim Öffnen werden seit diesem Stand auf
 den freien Bereich verkleinert (vorher ragten Claude und ArtCraft über den Bildschirmrand).
 
+## KI-INPUT-003 · Touch, Drehung, Stift, Bildschirmtastatur: am Gerät ungeprüft (2026-12-24)
+Alles aus D-101 ist nur headless mit nachgestellten Fingern, Stift, Schalter und Sensor geprüft, nicht auf einem
+Framework Laptop 12. Offen dort: ob der Lagesensor mit der udev-Regel zuverlässig meldet und die Achsen stimmen
+(Nutzerberichte zum Gerät sind gemischt), ob Tastatur und Touchpad nach dem Zurückklappen wiederkommen (hilft
+sonst: kurz Standby), ob der Stift erkannt wird.
+Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
+im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
+
+## KI-SYS-010 · Schlüsselbund bei automatischer Anmeldung unverschlüsselt (2026-12-24)
+Ohne Anmeldepasswort gibt es nichts, womit der Schlüsselbund verschlüsselt werden könnte. Nocta
+legt ihn deshalb wie GNOME im Klartextformat an (`~/.local/share/keyrings/login.keyring`, Rechte
+600, D-096). Wer das nicht will, schaltet die automatische Anmeldung ab und setzt ein Passwort.
+Der Weg mit Passwortanmeldung (pam_gnome_keyring) ist in der VM nur über die PAM-Konfiguration
+geprüft, nicht mit einer echten App in der angemeldeten Sitzung.
+
+## KI-SYS-011 · Paketquelle: gleichzeitige Veröffentlichung (2026-12-24)
+Zwei Abbild-Läufe, die innerhalb weniger Sekunden veröffentlichen, können sich noch überholen:
+die Prüfung auf einen neueren Stand (`source-commit`, publish-apt.sh) läuft vor dem Hochladen.
+Der nächste Lauf auf main stellt den richtigen Stand wieder her.
+
 ## KI-COMP-023 · Super+P: nur headless nachgewiesen (2026-12-24)
 Alle vier Modi, der automatische Rückweg und das Kürzel sind headless getestet (acht Tests in
 `tests/headless.rs`, Dauertest mit offenen Einstellungen). Unter DRM mit echten Monitoren und auf der

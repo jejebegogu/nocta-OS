@@ -27,6 +27,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
 - Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
   headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
+### 2026-12-24 · Touch, Drehung, Stift und Bildschirmtastatur (D-101)
+- Finger, Stift, automatische Drehung im umgeklappten Zustand und eigene Bildschirmtastatur im Compositor;
+  Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
+- Nachweis: `cargo test -p nocta-compositor --test touch` (12 Tests mit echtem Wayland-Client). Von Hand headless:
+  Tastatur erscheint und tippt „hOö“ in Qt 6.8.2, GTK 3 und GTK 4; Terminal, Dateien, Einstellungen, hochkant.
+- Ein verstecktes Dock kommt beim Wischen vom Rand und bleibt, bis man woanders tippt (`tests/dock.rs`).
+- Auf dem Framework Laptop 12 noch nicht getestet (KI-INPUT-003).
+
 ### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
 - WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
   Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten
@@ -617,3 +625,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Nocta-Terminal: ausklappbare Tab-Anzeige (2026-12-24)
 - Griff „Tabs“ oben rechts, auch bei nur einem Tab. Ausgeklappt: Tabs wählen, mit × oder Mittelklick schließen, mit Plus neu öffnen (`crates/nocta-terminal/src/tabs.rs`). Ersetzt die feste Leiste ab zwei Tabs. Titel in Inter statt in der mit Strg+Plus wachsenden Terminalschrift.
 - Nachweis: im Headless-Compositor mit fish durchgeklickt (aufklappen, Plus, wechseln, tippen, × und Mittelklick, von selbst zuklappen beim letzten Tab, zehn Tabs, Textauswahl aus dem Terminal bis über die Leiste), Bewegung in Zeitlupe begutachtet, scharf mit NOCTA_SCALE=2. 5 neue Unit-Tests. Auf echter Hardware noch ungesehen.
+
+### Alltag: Updates, Schlüsselbund, Suche, Fenster (2026-12-24, D-095 bis D-099)
+- /etc-Dateien kommen mit Updates (D-095, `usr/lib/nocta/etc-sync`): unveränderte Dateien werden ersetzt, eigene Änderungen bleiben (neue Fassung als `.nocta-neu` daneben), gelöschte bleiben gelöscht. Nachweis: lokal mit Ersatz-Wurzel; der Update-Test in der VM prüft es (`etc:`-Zeilen), Lauf mit neuem Paket steht noch aus.
+- Schlüsselbund (D-096): Electron-Apps (Claude) erkennen den Secret Service über `GNOME_DESKTOP_SESSION_ID`. Bei automatischer Anmeldung legt keyring-setup einen leeren Schlüsselbund im Klartextformat an (`--unlock` mit leerer Eingabe tat nichts, im VM-Lauf gefunden). Nachweis: lokal über zwei Sitzungen ohne Nachfrage gespeichert und gelesen; VM-Merker `keyringauto=ok` steht noch aus.
+- Einstellungen durchsuchen (D-097): Suchfeld in der Seitenleiste (Strg+F) und im Starter, Sprung mit Aufblinken der Zeile. Nachweis: Headless-Screenshots.
+- Fenster (D-098): Layout-Auswahl erst nach 400 ms Halten oben, größere Greifränder, Alt+Tab ändert beim Blättern den Stapel nicht, Strg+Umschalt+Esc öffnet die Aufgabenverwaltung, Doppelklick auf die Titelleiste maximiert, ein Klick auf die Titelleiste ändert nichts mehr an der Größe. Nachweis: Headless-Tests.
+- Stapel (D-099): Nur das oberste Fenster an einer Stelle zählt (keine Treffer durch ein Fenster hindurch auf verdeckte Titelleisten); neue Lage oder Größe (X11-Configure, Maximieren, Vollbild) legt kein Fenster mehr nach oben. Nachweis: Headless-Tests, die auf dem alten Stand rot sind.
+- Leiste und Schnelleinstellungen zeigen Ethernet, wenn kein WLAN verbunden ist. Dock und Fenstersymbole: die genaueste Starterdatei gewinnt (Terminals hatten teils das Steam-Symbol). Paketquelle: ein älterer Lauf überschreibt kein neueres Paket mehr.
+- Auf dem echten PC noch ungesehen; kommt mit dem nächsten Update.
