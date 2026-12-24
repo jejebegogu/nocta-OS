@@ -840,3 +840,15 @@ lässt sich schließen und verschieben. Seit D-094 respektiert: kein Nocta-Rahme
 Bestätigung mit den echten Apps im VM-Lauf steht aus). ChatGPT läuft
 ohne Nocta-Rahmen mit eigenen Knöpfen. Zu große Fenster beim Öffnen werden seit diesem Stand auf
 den freien Bereich verkleinert (vorher ragten Claude und ArtCraft über den Bildschirmrand).
+
+## KI-SYS-010 · Schlüsselbund bei automatischer Anmeldung unverschlüsselt (2026-12-24)
+Ohne Anmeldepasswort gibt es nichts, womit der Schlüsselbund verschlüsselt werden könnte. Nocta
+legt ihn deshalb wie GNOME im Klartextformat an (`~/.local/share/keyrings/login.keyring`, Rechte
+600, D-096). Wer das nicht will, schaltet die automatische Anmeldung ab und setzt ein Passwort.
+Der Weg mit Passwortanmeldung (pam_gnome_keyring) ist in der VM nur über die PAM-Konfiguration
+geprüft, nicht mit einer echten App in der angemeldeten Sitzung.
+
+## KI-SYS-011 · Paketquelle: gleichzeitige Veröffentlichung (2026-12-24)
+Zwei Abbild-Läufe, die innerhalb weniger Sekunden veröffentlichen, können sich noch überholen:
+die Prüfung auf einen neueren Stand (`source-commit`, publish-apt.sh) läuft vor dem Hochladen.
+Der nächste Lauf auf main stellt den richtigen Stand wieder her.
