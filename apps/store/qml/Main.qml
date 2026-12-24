@@ -119,17 +119,17 @@ Window {
                     text: "Beliebt"
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
-                Row {
+                Grid {
                     id: popularRow
                     visible: !win.lastQuery
-                    Layout.fillWidth: true; spacing: Theme.spacingMd
+                    Layout.fillWidth: true; columns: 4; spacing: Theme.spacingMd
                     readonly property real cardWidth: (width - spacing * 3) / 4
                     Repeater {
                         model: popular.apps
                         Rectangle {
                             id: card
                             required property var modelData
-                            width: popularRow.cardWidth; height: 112; radius: Theme.radiusLg
+                            width: popularRow.cardWidth; height: 104; radius: Theme.radiusLg
                             color: cm.containsMouse ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
                             border.width: 1; border.color: Theme.colorBorder
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }

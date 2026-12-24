@@ -1,6 +1,6 @@
 #!/bin/sh
 # Beliebte Apps mit offizieller Linux-Version installieren (D-054): Claude, ChatGPT, ArtCraft
-# Launcher. Jede App kommt aus der Quelle des Herstellers, so wie dessen Anleitung es beschreibt;
+# Launcher; Discord, Spotify und Obsidian von Flathub (ins Benutzerkonto, ohne Passwort). Jede App kommt aus der Quelle des Herstellers, so wie dessen Anleitung es beschreibt;
 # Updates laufen danach über APT (Claude, ChatGPT: signierte Herstellerquelle) bzw. den Launcher
 # selbst. Läuft in einem Terminalfenster, damit der Benutzer sein Passwort für sudo eingibt.
 # NOCTA_APP_INSTALL_YES=1 (nur Boot-Test in der Wegwerf-VM, als root): ohne Rückfragen.
@@ -17,12 +17,27 @@ case "$app" in
     claude) name="Claude"; cmd=claude-desktop ;;
     chatgpt) name="ChatGPT"; cmd=chatgpt ;;
     artcraft) name="ArtCraft Launcher"; cmd=artcraft-launcher ;;
-    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft" >&2; exit 2 ;;
+    discord) name="Discord"; fp=com.discordapp.Discord ;;
+    spotify) name="Spotify"; fp=com.spotify.Client ;;
+    obsidian) name="Obsidian"; fp=md.obsidian.Obsidian ;;
+    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft|discord|spotify|obsidian" >&2; exit 2 ;;
 esac
+
+# Flathub-Apps: installiert heißt „flatpak info“ kennt sie; gestartet wird über flatpak run
+fp=${fp:-}
+is_installed() {
+    if [ -n "$fp" ]; then flatpak info --user "$fp" >/dev/null 2>&1 || flatpak info "$fp" >/dev/null 2>&1
+    else command -v "$cmd" >/dev/null 2>&1; fi
+}
+run_app() {
+    if [ -n "$fp" ]; then nohup flatpak run "$fp" >/dev/null 2>&1 &
+    else nohup "$cmd" >/dev/null 2>&1 &
+    fi
+}
 
 finish() {
     echo
-    if [ "$1" = 0 ] && command -v "$cmd" >/dev/null 2>&1; then
+    if [ "$1" = 0 ] && is_installed; then
         # Eintrag „… installieren“ für diesen Benutzer ausblenden (wie nocta-steam-install)
         dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
         mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=%s installieren\nHidden=true\n' \
@@ -32,7 +47,7 @@ finish() {
         printf "Jetzt starten? [J/n] "
         read -r a
         case "$a" in n|N|nein) exit 0 ;; esac
-        nohup "$cmd" >/dev/null 2>&1 &
+        run_app
         exit 0
     fi
     echo "$name wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter."
@@ -40,9 +55,18 @@ finish() {
     exit 1
 }
 
-if command -v "$cmd" >/dev/null 2>&1; then
+if is_installed; then
     echo "$name ist schon installiert und startet jetzt."
-    exec "$cmd"
+    run_app
+    exit 0
+fi
+if [ -n "$fp" ]; then
+    # Flathub (D-044): ins eigene Konto, flatpak zeigt vorher die Berechtigungen der App
+    echo "$name wird von Flathub installiert ($fp), nur für dein Benutzerkonto."
+    FY=; [ "$yes" = 1 ] && FY=-y
+    flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo || finish 1
+    flatpak install --user $FY flathub "$fp" || finish 1
+    finish 0
 fi
 echo "$name wird aus der offiziellen Quelle des Herstellers installiert."
 [ -n "$SUDO" ] && echo "Gleich fragt sudo nach deinem Passwort."

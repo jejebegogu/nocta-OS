@@ -630,3 +630,10 @@ lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven M
 zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Das Bild hat eckige Kanten auf
 rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
 Firefox/YouTube noch nicht ausprobiert.
+
+## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
+Karten in Software headless angesehen. Installation und Start prüft der Boot-Test mit
+`steam=true` nur für Obsidian (Flathub) und WhatsApp (Web-App); Discord und Spotify laufen über
+denselben Weg, sind aber nicht einzeln in der VM gestartet (Downloads je rund 1 GB). Die
+Flathub-Pakete werden von der Community gepflegt und enthalten das offizielle Programm. Bei der
+WhatsApp-Web-App sind Firefox-Leisten ausgeblendet; Zurück/Neu laden gehen über Alt+←/F5.

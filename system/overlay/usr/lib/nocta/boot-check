@@ -373,6 +373,34 @@ apps_check() {
         fi
         pkill -u nocta -f "$cmd" 2>/dev/null; sleep 2
     done
+    # Flathub-App (D-044/D-054) als Benutzer nocta ins eigene Konto, dazu WhatsApp Web (D-057)
+    for app in obsidian:md.obsidian.Obsidian whatsapp:-; do
+        id=${app%%:*} fp=${app##*:}
+        if [ "$fp" != - ]; then
+            runuser -u nocta -- env HOME=/home/nocta NOCTA_APP_INSTALL_YES=1 timeout 1200 \
+                nocta-app-install "$id" >/run/nocta-app-$id.log 2>&1
+            log "NOCTA-DRM-LOG: app $id: install rc=$? $(tail -n 4 /run/nocta-app-$id.log | tr '\n' '|' | cut -c1-400)"
+            runuser -u nocta -- flatpak info --user "$fp" >/dev/null 2>&1 || continue
+            msg="$msg ${id}inst=ok"
+            set -- flatpak run "$fp"
+        else
+            set -- nocta-webapp whatsapp
+        fi
+        before=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -o '"x11":true' | wc -l)
+        runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" "$@" >/run/nocta-app-$id-run.log 2>&1 &
+        i=0 now=0 titles=""
+        while [ $i -lt 12 ]; do
+            sleep 10; i=$((i + 1))
+            sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+            now=$(echo "$sw" | grep -o '"x11":true' | wc -l)
+            titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+            [ "$now" -gt "$before" ] && break
+        done
+        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein X11-Fenster} $(echo "$sw" | grep -o '"app_id":"[^"]*"' | sort -u | tr '\n' ' ')"
+        tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
+        [ "$now" -gt "$before" ] && msg="$msg ${id}win=ok"
+        pkill -u nocta -f "obsidian|firefox" 2>/dev/null; sleep 2
+    done
 }
 
 # Leerlauf (D-042) auf echter (virtueller) GPU: Bildschirm aus (DPMS), Eingabe schaltet ihn

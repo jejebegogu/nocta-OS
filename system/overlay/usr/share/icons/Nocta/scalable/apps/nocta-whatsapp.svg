@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Nocta-Symbol für die WhatsApp-Web-App: Glasquadrat wie die anderen Nocta-Symbole,
+       eigene Sprechblase (bewusst nicht das WhatsApp-Logo) -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F4553"/>
+      <stop offset="1" stop-color="#121B22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#5EE8D2" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#2A9D8F" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2A9D8F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="0.38" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="0.62" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#body)"/>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#glow)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="51.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M128 62c-38 0-68 27-68 61 0 14 5 27 14 37l-8 30 32-10c9 4 19 6 30 6 38 0 68-27 68-62s-30-62-68-62z" fill="#5EE8D2"/>
+  <circle cx="100" cy="124" r="9" fill="#062B26"/>
+  <circle cx="128" cy="124" r="9" fill="#062B26"/>
+  <circle cx="156" cy="124" r="9" fill="#062B26"/>
+</svg>

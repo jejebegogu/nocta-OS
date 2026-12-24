@@ -689,3 +689,14 @@ zurück oder schließt es, verschwindet das Bild. Abschaltbar unter Einstellunge
 → Videos (`nocta-ctl set pip on|off`, Datei `~/.config/nocta/pip`). MPRIS allein reicht zur
 Erkennung nicht: Es unterscheidet Musik nicht von Video und sagt nicht, welches Fenster spielt.
 **Folgen:** KI-COMP-015.
+
+## D-057 · 2026-12-24 · angenommen · Discord, Spotify, Obsidian von Flathub; WhatsApp als Web-App
+**Kontext:** Gewünscht unter „Beliebt“: WhatsApp, Discord, Obsidian, Spotify.
+**Entscheidung:** Discord, Spotify und Obsidian kommen wie in D-044 entschieden von Flathub
+(`nocta-app-install discord|spotify|obsidian`, ins Benutzerkonto, flatpak zeigt die
+Berechtigungen). WhatsApp hat keine offizielle Linux-App; statt eines inoffiziellen Programms
+startet `nocta-webapp whatsapp` WhatsApp Web in Firefox mit eigenem Profil, ohne Leisten
+(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab) und eigenem Symbol
+(bewusst nicht das WhatsApp-Logo). Mitteilungen kommen über Firefox, wenn man sie auf der Seite
+erlaubt.
+**Folgen:** KI-APPS-003.

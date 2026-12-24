@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WhatsApp
+Comment=WhatsApp Web als eigenes Fenster (es gibt keine offizielle Linux-App)
+Exec=nocta-webapp whatsapp
+Icon=nocta-whatsapp
+StartupWMClass=nocta-whatsapp
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=whatsapp;chat;nachrichten;messenger;
