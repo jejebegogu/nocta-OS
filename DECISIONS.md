@@ -960,6 +960,18 @@ allein genügt nicht.
 mitliefern (offen; Programme mit Microsofts eigener Signatur gelten bis dahin als nicht vertraut).
 **Folgen:** KI-PE-022 schrumpft. Kataloge, MSI, CAB und Skripte lassen sich noch nicht prüfen.
 
+## D-078 · 2026-12-24 · angenommen · Microsofts Wurzel für signierte Programme, Vulkan als Vorgabe für wgpu
+**Kontext:** Der ArtCraft Launcher installiert nur Pakete, deren Signatur bis zu einer vertrauten Wurzel reicht und
+deren Zertifikate nicht gesperrt sind. Die Wurzel „Microsoft Identity Verification Root Certificate Authority
+2020“ steht nicht in ca-certificates. Außerdem sucht er unter Windows nur Direct3D 12 und OpenGL.
+**Entscheidung:** nocta-pe bringt diese eine Wurzel mit (`certs/microsoft-identity-2020.pem`); ein Test vergleicht den
+Fingerabdruck mit dem, den Microsoft veröffentlicht. Sie gilt nur in WinVerifyTrust, nicht für HTTPS und nicht im
+Speicher „ROOT“. `win/msisign.rs` rechnet die Prüfsummen signierter .msi-Dateien nach. Programme, die die
+Variable `WGPU_BACKEND` kennen, bekommen darin „vulkan“, solange der Nutzer nichts anderes vorgibt.
+**Alternativen:** Prüfung überspringen (verworfen: vorgetäuschte Sicherheit); alle Wurzeln von Microsoft (offen, bis
+ein Programm sie braucht); nur für den ArtCraft Launcher umschalten (verworfen: Listen einzelner Programme veralten).
+**Folgen:** Über Microsofts Signaturdienst unterschriebene Programme gelten als vertraut, sofern die Signatur stimmt.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
