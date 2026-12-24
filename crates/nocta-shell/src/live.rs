@@ -1,0 +1,271 @@
+//! Lebendiger Zustand hinter Insel und Desktop-Widgets: Wiedergabe, Timer, Rechner, Wetter,
+//! Termine, Auslastung. Leiste und Widgets halten je ein [`Live`]; was beide zeigen (Timer), steht
+//! in einer gemeinsamen Datei.
+
+use crate::agenda::Agenda;
+use crate::calc::Calc;
+use crate::canvas::Rect;
+use crate::pages::Hit;
+use crate::player::{self, Cmd, Cover, Track};
+use crate::timers::{self, now_ms, Timers};
+use crate::weather::{Place, Weather};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+/// Was ein Hintergrundfaden langsam nachlädt (Netz)
+#[derive(Clone, Default, PartialEq)]
+pub struct Slow {
+    pub place: bool,
+    pub weather: Option<Weather>,
+    pub agenda: Agenda,
+}
+
+pub struct Live {
+    pub player: player::Handle,
+    pub track: Option<Track>,
+    /// Cover des vorigen Lieds, solange umgeblättert wird
+    pub last_cover: Option<Arc<Cover>>,
+    /// Gezogene, noch nicht losgelassene Stelle im Lied (0…1)
+    pub seek: Option<f32>,
+    pub timers: Timers,
+    timers_seen: Option<SystemTime>,
+    pub calc: Calc,
+    pub copied: Option<Instant>,
+    pub slow: Arc<Mutex<Slow>>,
+    /// Verlauf der Auslastung (CPU, RAM) in Prozent, neueste zuletzt
+    pub load: Vec<(f32, f32)>,
+    last_stat: Option<(u64, u64)>,
+    /// Monatsblatt: Abstand zum aktuellen Monat
+    pub month: i32,
+    /// Fensterfläche statt Browser für Google Kalender
+    pub calendar_window: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Down,
+    Drag,
+    Up,
+}
+
+fn mtime() -> Option<SystemTime> {
+    Timers::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
+}
+
+impl Live {
+    pub fn new(player: player::Handle) -> Live {
+        Live {
+            track: player.get(),
+            player,
+            last_cover: None,
+            seek: None,
+            timers: Timers::load(),
+            timers_seen: mtime(),
+            calc: Calc::default(),
+            copied: None,
+            slow: Arc::default(),
+            load: Vec::new(),
+            last_stat: None,
+            month: 0,
+            calendar_window: false,
+        }
+    }
+
+    /// Netzdaten laden: Wetter und Termine, nur wenn `want` sie braucht und sie eingerichtet sind
+    pub fn spawn_slow(&self, want: impl Fn() -> (bool, bool) + Send + 'static, wake: impl Fn() + Send + 'static) {
+        let slow = self.slow.clone();
+        std::thread::spawn(move || {
+            let mut reader = crate::agenda::Reader::default();
+            loop {
+                let (weather, agenda) = want();
+                let place = Place::load();
+                let next = Slow {
+                    place: place.is_some(),
+                    weather: place.filter(|_| weather).and_then(|p| crate::weather::load(&p, now_ms() / 1000)),
+                    agenda: if agenda { reader.read() } else { Agenda { configured: crate::agenda::configured(), ..Default::default() } },
+                };
+                let changed = {
+                    let mut s = slow.lock().unwrap();
+                    let c = *s != next;
+                    *s = next;
+                    c
+                };
+                if changed {
+                    wake();
+                }
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+    }
+
+    pub fn slow(&self) -> Slow {
+        self.slow.lock().unwrap().clone()
+    }
+
+    /// Player und Timer-Datei nachlesen
+    pub fn refresh(&mut self) {
+        let next = self.player.get();
+        let url = |t: &Option<Track>| t.as_ref().and_then(|t| t.cover.as_ref()).map(|c| c.url.clone());
+        if url(&next) != url(&self.track) {
+            self.last_cover = self.track.as_ref().and_then(|t| t.cover.clone());
+        }
+        if next.as_ref().map(Track::key) != self.track.as_ref().map(Track::key) {
+            self.seek = None;
+        }
+        self.track = next;
+        let m = mtime();
+        if m != self.timers_seen {
+            self.timers_seen = m;
+            self.timers = Timers::load();
+        }
+    }
+
+    fn save_timers(&mut self) {
+        self.timers.save();
+        self.timers_seen = mtime();
+    }
+
+    /// Nur in der Leiste: Abgelaufenes weiterschalten und melden
+    pub fn advance_timers(&mut self) -> Vec<timers::Event> {
+        let ev = self.timers.advance(now_ms());
+        if !ev.is_empty() {
+            self.save_timers();
+            ev.iter().for_each(timers::announce);
+        }
+        ev
+    }
+
+    /// Auslastung messen (einmal je Sekunde aufrufen)
+    pub fn sample_load(&mut self) {
+        let read = |p: &str| std::fs::read_to_string(p).ok();
+        let now = read("/proc/stat").as_deref().and_then(crate::bar::parse_stat);
+        let cpu = match (self.last_stat, now) {
+            (Some((a0, t0)), Some((a1, t1))) if t1 > t0 => a1.saturating_sub(a0) as f32 * 100.0 / (t1 - t0) as f32,
+            _ => 0.0,
+        };
+        self.last_stat = now;
+        let mem = read("/proc/meminfo").as_deref().and_then(crate::bar::parse_mem);
+        let ram = mem.map_or(0.0, |(u, t)| u as f32 * 100.0 / t.max(1) as f32);
+        self.load.push((cpu, ram));
+        if self.load.len() > 60 {
+            self.load.remove(0);
+        }
+    }
+
+    /// Klickfläche ausführen. Regler wirken beim Ziehen, alles andere beim Loslassen.
+    pub fn act(&mut self, h: Hit, r: Rect, x: f32, phase: Phase) {
+        let frac = ((x - r.x) / r.w.max(1.0)).clamp(0.0, 1.0);
+        match h {
+            Hit::Seek => {
+                let len = self.track.as_ref().map_or(0, |t| t.length);
+                if len > 0 && self.track.as_ref().is_some_and(|t| t.can_seek) {
+                    self.seek = Some(frac);
+                    if phase == Phase::Up {
+                        self.player.send(Cmd::SeekTo((frac as f64 * len as f64) as i64));
+                        self.seek = None;
+                        self.refresh();
+                    }
+                }
+                return;
+            }
+            Hit::Volume => {
+                if let Some(v) = self.track.as_ref().and_then(|t| t.volume.clone()) {
+                    self.player.send(Cmd::Volume(crate::control::snap_full(frac * v.max).min(v.max)));
+                    self.refresh();
+                }
+                return;
+            }
+            _ if phase != Phase::Up => return,
+            _ => {}
+        }
+        let now = now_ms();
+        let before = self.timers.clone();
+        match h {
+            Hit::PlayPause => self.player.send(Cmd::PlayPause),
+            Hit::Next => self.player.send(Cmd::Next),
+            Hit::Previous => self.player.send(Cmd::Previous),
+            Hit::Back => self.player.send(Cmd::SeekBy(-10_000)),
+            Hit::Forward => self.player.send(Cmd::SeekBy(10_000)),
+            Hit::Mute => self.player.send(Cmd::Mute),
+            Hit::Minutes(m) => self.timers.minutes = m as i64,
+            Hit::Fewer => self.timers.step_minutes(false),
+            Hit::More => self.timers.step_minutes(true),
+            Hit::TimerStart => self.timers.start_timer(now),
+            Hit::TimerPause => {
+                if let Some(t) = &mut self.timers.timer {
+                    t.toggle(now)
+                }
+            }
+            Hit::TimerAdd => match &mut self.timers.timer {
+                Some(t) => t.add(60_000, now),
+                None => {
+                    // Nach dem Klingeln: eine Minute Aufschub
+                    self.timers.ringing = false;
+                    self.timers.timer = Some(timers::Countdown::start(60_000, now));
+                }
+            },
+            Hit::TimerStop => (self.timers.timer, self.timers.ringing) = (None, false),
+            Hit::Plan(i) => self.timers.plan = i as usize % timers::PLANS.len(),
+            Hit::PomoStart => self.timers.start_pomodoro(now),
+            Hit::PomoPause => {
+                if let Some(p) = &mut self.timers.pomodoro {
+                    p.count.toggle(now)
+                }
+            }
+            Hit::PomoSkip => {
+                self.timers.next_phase(now);
+            }
+            Hit::PomoStop => self.timers.pomodoro = None,
+            Hit::Key(c) => self.key(c),
+            Hit::Copy => self.copy(),
+            Hit::Month(d) => self.month = if d == 0 { 0 } else { self.month + d as i32 },
+            Hit::Setup => settings("Widgets"),
+            Hit::Calendar => {
+                if self.slow().agenda.configured {
+                    crate::agenda::open_calendar(self.calendar_window)
+                } else {
+                    settings("Widgets")
+                }
+            }
+            Hit::System => {
+                spawn("nocta-tasks", &[]);
+            }
+            Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open | Hit::Second | Hit::Text => {}
+        }
+        if self.timers != before {
+            self.save_timers();
+        }
+        self.refresh();
+    }
+
+    pub fn key(&mut self, c: char) {
+        self.copied = None;
+        self.calc.key(c);
+    }
+
+    /// Ergebnis in die Zwischenablage
+    pub fn copy(&mut self) {
+        let Some(s) = self.calc.result() else { return };
+        // wl-copy bleibt im Hintergrund, bis etwas anderes kopiert wird
+        if spawn("wl-copy", &["--", &s.replace('−', "-")]) {
+            self.copied = Some(Instant::now());
+        }
+    }
+}
+
+pub fn settings(page: &str) {
+    spawn("nocta-settings", &["--page", page]);
+}
+
+pub fn spawn(prog: &str, args: &[&str]) -> bool {
+    match std::process::Command::new(prog).args(args).spawn() {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+            true
+        }
+        Err(e) => {
+            eprintln!("{prog} nicht startbar: {e}");
+            false
+        }
+    }
+}
