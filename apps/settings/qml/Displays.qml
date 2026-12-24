@@ -165,7 +165,10 @@ ColumnLayout {
             border.width: b.primary ? 0 : 1; border.color: Theme.colorEdgeLightSoft
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; radius: parent.radius
-                height: bm.containsMouse ? parent.height : 0
+                // nie flacher als die Rundung, sonst ragen ihre Ecken über den runden Rand
+                height: bm.containsMouse ? parent.height : 2 * parent.radius
+                opacity: bm.containsMouse ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.durationNormal } }
                 Behavior on height { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 color: b.primary ? Theme.colorAccentHover : Qt.rgba(1, 1, 1, 0.08)
             }
@@ -280,12 +283,14 @@ ColumnLayout {
                         border.width: tile.isSel ? 2 : 1
                         border.color: tile.isSel ? Theme.colorAccent : Theme.colorEdgeLight
                         Behavior on border.color { ColorAnimation { duration: Theme.durationHover } }
-                        // Auswahl füllt sich von unten links
+                        // Auswahl füllt sich von links (gleicher Radius; ein großer Kreis mit clip
+                        // füllte die Ecken außerhalb der Rundung)
                         Rectangle {
-                            width: parent.width * 2.4; height: width; radius: width / 2
-                            x: -width / 2; y: parent.height - height / 2
-                            scale: tile.isSel ? 1 : 0
-                            Behavior on scale { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            height: parent.height; radius: parent.radius
+                            width: tile.isSel ? parent.width : 2 * parent.radius
+                            opacity: tile.isSel ? 1 : 0
+                            Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.durationNormal } }
                             color: Theme.colorAccentSubtle
                         }
                         Column {
