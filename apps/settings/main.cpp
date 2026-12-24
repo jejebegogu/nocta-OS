@@ -1,6 +1,7 @@
 // nocta-settings: Systemeinstellungen (Qt 6 / QML, D-006). Fenster mit transparentem Grund,
 // das Glas zeichnet der Compositor.
 #include "ctl.h"
+#include "iconprovider.h"
 #include "snapshot.h"
 #include "sysconf.h"
 #include <QDir>
@@ -13,6 +14,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("Einstellungen");
     app.setDesktopFileName("nocta-settings");
     QQmlApplicationEngine engine;
+    engine.addImageProvider("appicon", new AppIconProvider);
     // Quellbaum zuerst (Entwicklung), dann Installationsort; QML_IMPORT_PATH gilt zusätzlich
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);

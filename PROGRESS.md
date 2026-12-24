@@ -401,3 +401,4 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Lautstärke-Einblendung und Mixer nachpoliert (Design-Durchgang)
 - Einblendung (chrome::osd): Symbol links in runder Mulde (Lautsprecher mit 0–3 Wellen je Pegel, Kreuz bei stumm, Sonne für Helligkeit, Mikrofon), Prozentzahl bündig mit dem Balkenende, Balken als eingelassene Rinne mit Lichtkante in der Füllung. Headless-Test misst den Balken an der neuen Stelle mit Toleranz.
 - Kontrollzentrum: App-Regler zeigen das App-Icon (16 px, aus dem PipeWire-Symbolnamen, sonst Ersatz-Icon) vor dem Namen, gedimmt wenn stumm.
+- Einstellungen → Ton: App-Zeilen mit App-Icon (neuer Bildlieferant `appicon` in nocta-settings, NRow mit optionalem `icon` und Monogramm-Kachel als Ersatz), stumme App-Regler gedämpft. Headless mit nachgestellten `nocta-ctl audio`-Daten geprüft.
