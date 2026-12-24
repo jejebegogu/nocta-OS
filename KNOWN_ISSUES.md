@@ -600,9 +600,10 @@ Emulation (Skalierung über wp_viewporter); wie das auf Nocta aussieht, ist unge
 Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
 
 ## KI-APPS-001 · Standardprogramme: fremde Optik, keine Einstellungsseite (2026-12-23)
-qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Eine Seite
-„Standard-Apps“ in den Einstellungen fehlt noch; ändern geht nur über `~/.config/mimeapps.list`
-oder „Öffnen mit“ in Programmen, die das anbieten.
+qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Seit
+2026-12-24 gibt es Einstellungen → Apps (D-081) für Browser, E-Mail, Videos, Musik, Bilder, PDF,
+Text, Archive und Dateimanager. Ob Firefox die Wahl eines anderen Browsers übernimmt oder selbst
+fragt, ist ungeprüft.
 
 ## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
 Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
@@ -674,3 +675,19 @@ App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
 Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
 Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).
+
+## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
+nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
+Ersatzverzeichnissen (an/aus, hinzufügen, entfernen, OnlyShowIn=KDE wird ausgelassen, Start
+beider Einträge) und durchgeklickt in den Einstellungen. Im Image ungeprüft: welche Einträge
+Debian-Pakete in /etc/xdg/autostart mitbringen (z. B. Solaar startet dann versteckt im
+Hintergrund) und ob einer davon doppelt zu Nocta-eigenen Diensten läuft. Kein Start mit
+Verzögerung, kein `X-GNOME-Autostart-Phase`.
+
+## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt (Qt 6.4, 2026-12-24)
+Mit Qt 6.4 (Entwicklungscontainer) und dem threaded Renderloop zeichnen Nocta-Einstellungen nach
+Super+↑ den großen Inhalt, schicken aber kein neues `set_window_geometry`; der Compositor hält
+das Fenster deshalb für 880×580 (Rahmen und Schatten alt). Mit `QSG_RENDER_LOOP=basic` oder
+langsamer Ausführung (WAYLAND_DEBUG) tritt es nicht auf, foot ist nicht betroffen. Ob Qt 6.8
+im Image das auch tut, ist ungeprüft; falls ja: Ausweichlösung im Compositor oder `basic` für
+die eigenen Qt-Apps.

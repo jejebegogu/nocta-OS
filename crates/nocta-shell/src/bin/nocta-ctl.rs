@@ -219,6 +219,24 @@ fn main() {
                 false
             }
         },
+        // Standard-Apps und Autostart (Einstellungen → Apps)
+        ["apps", "defaults"] => {
+            println!("{}", nocta_shell::apps::defaults_json());
+            true
+        }
+        ["apps", "default", cat, app] => report(nocta_shell::apps::set_default(cat, app)),
+        ["autostart"] => {
+            println!("{}", nocta_shell::apps::autostart_json());
+            true
+        }
+        ["autostart", "on", id] => report(nocta_shell::apps::autostart_set(id, true)),
+        ["autostart", "off", id] => report(nocta_shell::apps::autostart_set(id, false)),
+        ["autostart", "add", app] => report(nocta_shell::apps::autostart_add(app)),
+        ["autostart", "remove", id] => report(nocta_shell::apps::autostart_remove(id)),
+        ["autostart", "run"] => {
+            println!("{}", json!({"ok": true, "started": nocta_shell::apps::autostart_run()}));
+            true
+        }
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
@@ -352,4 +370,18 @@ fn wifi(args: &[&str]) -> bool {
 /// Schalter für Bild-in-Bild (gelesen vom Compositor, pip.rs)
 fn pip_path() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip"))
+}
+
+/// Gibt `{"ok":true}` oder `{"ok":false,"error":…}` aus.
+fn report(r: Result<(), String>) -> bool {
+    match r {
+        Ok(()) => {
+            println!("{}", json!({"ok": true}));
+            true
+        }
+        Err(e) => {
+            println!("{}", json!({"ok": false, "error": e}));
+            false
+        }
+    }
 }
