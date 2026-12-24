@@ -179,16 +179,28 @@ pub struct Anim {
     pub start: Instant,
     pub dur: Duration,
     pub curve: [f32; 4],
+    /// Bereich für Tempo/Abschaltung (Einstellungen → Animationen); leer = nur Tempo und „alles aus“
+    pub area: &'static str,
 }
 
 impl Anim {
     pub fn new(from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
-        let dur = scaled(AREA.get().copied().unwrap_or(""), ms);
-        Anim { from, to, start: Instant::now(), dur, curve }
+        Self::new_in(AREA.get().copied().unwrap_or(""), from, to, ms, curve)
+    }
+    /// Wie `new`, aber im angegebenen Bereich (z. B. "switcher" im Compositor)
+    pub fn new_in(area: &'static str, from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
+        Anim { from, to, start: Instant::now(), dur: scaled(area, ms), curve, area }
     }
     /// Fester Wert (keine Bewegung)
     pub fn still(v: f32) -> Self {
-        Anim { from: v, to: v, start: Instant::now(), dur: Duration::ZERO, curve: [0.0, 0.0, 1.0, 1.0] }
+        Anim {
+            from: v,
+            to: v,
+            start: Instant::now(),
+            dur: Duration::ZERO,
+            curve: [0.0, 0.0, 1.0, 1.0],
+            area: AREA.get().copied().unwrap_or(""),
+        }
     }
     pub fn progress_at(&self, now: Instant) -> f32 {
         if self.dur.is_zero() {
@@ -213,7 +225,7 @@ impl Anim {
         if (self.to - to).abs() < f32::EPSILON {
             return;
         }
-        *self = Anim::new(self.value(), to, ms, curve);
+        *self = Anim::new_in(self.area, self.value(), to, ms, curve);
     }
 }
 

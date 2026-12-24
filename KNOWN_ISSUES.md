@@ -711,3 +711,8 @@ Headless durchgeklickt (alle fünf Schritte, „Los geht’s“ legt welcome-don
 nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmelden erscheint (der
 Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
 Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
+
+## KI-DESIGN-002 · Animations-Einstellung: noch nicht überall
+Lautstärke-Einblendung (osd.rs), Nachtlicht-Überblendung, Bildschirm-Probe und Zeiger finden
+(pointer_fx) richten sich noch nicht nach Einstellungen → Animationen. Die Insel muss den Bereich
+„island“ selbst übernehmen (angefragt beim Widgets-Thread). Klänge sind davon unabhängig.

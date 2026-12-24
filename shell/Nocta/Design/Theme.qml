@@ -61,14 +61,15 @@ QtObject {
     readonly property int fontSizeHeadline: 22
     readonly property int fontSizeDisplay: 32
     readonly property real lineHeight: 1.4
-    readonly property int durationInstant: 80
-    readonly property int durationFast: 150
-    readonly property int durationNormal: 220
-    readonly property int durationSlow: 320
-    readonly property int durationHover: 160
-    readonly property int durationPress: 90
-    readonly property int durationOpen: 280
-    readonly property int durationClose: 190
+    readonly property real motionFactor: typeof NoctaMotion !== "undefined" && NoctaMotion !== null ? NoctaMotion.factor : 1
+    readonly property int durationInstant: Math.round(80 * motionFactor)
+    readonly property int durationFast: Math.round(150 * motionFactor)
+    readonly property int durationNormal: Math.round(220 * motionFactor)
+    readonly property int durationSlow: Math.round(320 * motionFactor)
+    readonly property int durationHover: Math.round(160 * motionFactor)
+    readonly property int durationPress: Math.round(90 * motionFactor)
+    readonly property int durationOpen: Math.round(280 * motionFactor)
+    readonly property int durationClose: Math.round(190 * motionFactor)
     readonly property var easeStandard: [0.2, 0, 0, 1, 1, 1]
     readonly property var easeDecelerate: [0, 0, 0, 1, 1, 1]
     readonly property var easeAccelerate: [0.3, 0, 1, 1, 1, 1]

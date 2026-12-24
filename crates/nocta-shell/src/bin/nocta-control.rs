@@ -220,6 +220,8 @@ impl Control {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Einstellungen → Animationen: Bereich „Dock, Leiste, Starter und Kontrollzentrum“
+    nocta_design::motion::set_area("shell");
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Control> = event_queue.handle();

@@ -33,9 +33,9 @@ Window {
         transform: Translate { id: shakeX }
         SequentialAnimation { // Falsches Passwort: kurzes Kopfschütteln
             id: shake
-            NumberAnimation { target: shakeX; property: "x"; to: -8; duration: 50; easing.type: Easing.OutQuad }
-            NumberAnimation { target: shakeX; property: "x"; to: 7; duration: 70; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: shakeX; property: "x"; to: -4; duration: 60; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: shakeX; property: "x"; to: -8; duration: 50 * Theme.motionFactor; easing.type: Easing.OutQuad }
+            NumberAnimation { target: shakeX; property: "x"; to: 7; duration: 70 * Theme.motionFactor; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: shakeX; property: "x"; to: -4; duration: 60 * Theme.motionFactor; easing.type: Easing.InOutQuad }
             NumberAnimation { target: shakeX; property: "x"; to: 0; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
         }
 

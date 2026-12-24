@@ -35,6 +35,7 @@ Window {
         { name: "Leiste", glyph: "panel" },
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
+        { name: "Animationen", glyph: "video" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -212,6 +213,12 @@ Window {
                 PanelPage {
                     visible: win.pages[win.page].name === "Leiste"
                     active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Animationen: Tempo, Bewegung reduzieren, einzelne aus (AnimationsPage.qml)
+                AnimationsPage {
+                    visible: win.pages[win.page].name === "Animationen"
                     Layout.fillWidth: true
                 }
 

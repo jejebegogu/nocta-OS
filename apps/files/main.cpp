@@ -1,4 +1,5 @@
 // nocta-files: Dateimanager (Qt 6 / QML, D-006). Transparenter Fenstergrund, Glas vom Compositor.
+#include "motion.h"
 #include "fs.h"
 #include <QDir>
 #include <QFileInfo>
@@ -20,6 +21,8 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);
+    NoctaMotion motion("files"); // Einstellungen → Animationen
+    motion.install(engine);
     Fs fs;
     engine.rootContext()->setContextProperty("fs", &fs);
     engine.rootContext()->setContextProperty("startDir", start);

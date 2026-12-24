@@ -271,7 +271,10 @@ where
         if mark.as_ref().is_none_or(|(_, _, _, mk)| *mk != k) {
             let f = crate::chrome::switcher_mark(k);
             let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
-            let (ax, ay) = mark.as_ref().map(|(x, y, _, _)| (*x, *y)).unwrap_or((Anim::still(cx as f32), Anim::still(cy as f32)));
+            let (ax, ay) = mark
+                .as_ref()
+                .map(|(x, y, _, _)| (*x, *y))
+                .unwrap_or((Anim { area: "switcher", ..Anim::still(cx as f32) }, Anim { area: "switcher", ..Anim::still(cy as f32) }));
             *mark = Some((ax, ay, buf, k));
         }
         if let Some((ax, ay, buf, _)) = mark.as_mut() {

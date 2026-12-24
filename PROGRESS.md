@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Animationen einstellbar (Design-Thread, D-084)
+- Einstellungen → Animationen: Tempo 0,5× bis 3×, „Bewegung reduzieren“ (alles aus) und einzelne
+  Bereiche (Fenster öffnen/schließen, Minimieren, Maximieren, Alt+Tab, Shell, Insel, Dateien,
+  App-Center, andere Apps). Gilt in Compositor, Shell-Clients und allen Nocta-Qt-Apps sofort.
+- Nachweis: Schalter schreiben ~/.config/nocta/motion (headless durchgeklickt); mit `all=off`
+  erscheint ein neues Fenster sofort vollständig, mit `all=on` (Zeitlupe) ist es nach 0,4 s noch
+  mitten im Aufgehen (Vergleichsbild); nocta-design-Test für Einlesen, Grenzen und Faktoren.
 ### 2026-12-24 · App-Center (Design-Thread)
 - „Software“ heißt jetzt App-Center (Fenster, Starter, Dock, Update-Mitteilung).
 - Installieren-Knopf (apps/store/qml/InstallButton.qml): verwandelt sich in einen Balken mit dem

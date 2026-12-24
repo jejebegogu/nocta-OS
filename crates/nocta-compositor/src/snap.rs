@@ -248,7 +248,10 @@ pub fn drag_motion(state: &mut Nocta, window: &Window, pos: Point<f64, Logical>)
 
 fn spring_t(start: Instant, now: Instant) -> f32 {
     let t = nocta_design::tokens();
-    let dur = t.motion.open as f32 / 1000.0 * nocta_design::motion::slowdown();
+    let dur = nocta_design::motion::scaled("maximize", t.motion.open).as_secs_f32();
+    if dur <= 0.0 {
+        return 1.0;
+    }
     nocta_design::motion::ease(t.motion.ease_spring, (now.duration_since(start).as_secs_f32() / dur).min(1.0))
 }
 
@@ -256,8 +259,8 @@ fn vis(v: (f32, f32, Instant), now: Instant) -> f32 {
     let t = nocta_design::tokens();
     // schnell da, weich weg (DESIGN.md)
     let (ms, curve) = if v.1 > v.0 { (t.motion.fast, t.motion.ease_out) } else { (t.motion.close, t.motion.ease_accelerate) };
-    let dur = ms as f32 / 1000.0 * nocta_design::motion::slowdown();
-    let p = (now.duration_since(v.2).as_secs_f32() / dur).min(1.0);
+    let dur = nocta_design::motion::scaled("maximize", ms).as_secs_f32();
+    let p = if dur <= 0.0 { 1.0 } else { (now.duration_since(v.2).as_secs_f32() / dur).min(1.0) };
     v.0 + (v.1 - v.0) * nocta_design::motion::ease(curve, p)
 }
 
