@@ -1233,6 +1233,10 @@ liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert z
 **Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
 rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
 `nocta-ctl report` (Einstellungen → System → Diagnose).
+Nachtrag: Mit zwei Bildschirmen teilten sich beide den Glas-Zwischenspeicher je Fenster und
+verdrängten ihn bei jedem Bild gegenseitig (jede Mausbewegung rechnete das Glas aller Fenster neu).
+Der Speicher ist jetzt nach Bildschirm getrennt, und Fenster werden nur auf Bildschirmen gezeichnet,
+die sie berühren. Frame-Callbacks kommen nur noch vom Bildschirm mit dem größten Fensteranteil.
 
 ## D-103 · 2026-12-24 · angenommen · Bildschirmfoto als Standbild vom Tastendruck
 **Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto soll alles auf dem Monitor stehen und

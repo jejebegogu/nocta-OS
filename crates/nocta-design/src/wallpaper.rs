@@ -38,7 +38,9 @@ pub fn generate(width: i32, height: i32) -> Wallpaper {
     let ref_w = if (w as f32) > ref16 { (w as f32 * ref16).sqrt() } else { w as f32 };
     let diag = ref_w * (1.0f32 + (9.0f32 / 16.0).powi(2)).sqrt();
     let mut px = vec![0u8; (w * h * 4) as usize];
-    for y in 0..h {
+    // Zeilen auf die Prozessorkerne verteilt: Das Bild entsteht vor dem ersten Bild der Sitzung, auf
+    // 3440×1440 stand sie sonst knapp eine halbe Sekunde still.
+    let fill = |y: i32, px: &mut [u8]| {
         for x in 0..w {
             let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
             let mut c = [bg.r as f32, bg.g as f32, bg.b as f32];
@@ -60,13 +62,26 @@ pub fn generate(width: i32, height: i32) -> Wallpaper {
             let vy = fy - 0.45;
             let v = 1.0 - 0.30 * smoothstep(0.25, 0.85, (vx * vx + vy * vy).sqrt() * 1.4);
             let n = noise(x, y) * dither;
-            let i = ((y * w + x) * 4) as usize;
+            let i = (x * 4) as usize;
             px[i] = (c[2] * v + n).clamp(0.0, 255.0) as u8;
             px[i + 1] = (c[1] * v + n).clamp(0.0, 255.0) as u8;
             px[i + 2] = (c[0] * v + n).clamp(0.0, 255.0) as u8;
             px[i + 3] = 255;
         }
-    }
+    };
+    let row = (w * 4) as usize;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let rows = (h as usize).div_ceil(cores);
+    std::thread::scope(|s| {
+        for (n, part) in px.chunks_mut(rows * row).enumerate() {
+            let fill = &fill;
+            s.spawn(move || {
+                for (l, line) in part.chunks_exact_mut(row).enumerate() {
+                    fill((n * rows + l) as i32, line);
+                }
+            });
+        }
+    });
     Wallpaper { width: w, height: h, pixels: Arc::new(px) }
 }
 

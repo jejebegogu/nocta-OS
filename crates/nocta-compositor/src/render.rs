@@ -421,6 +421,8 @@ where
     ) -> Option<crate::gpu_glass::Corners<<Self as smithay::backend::renderer::RendererSuper>::TextureId>> {
         None
     }
+    /// Glas-Zwischenspeicher eines Fensters für einen Bildschirm freigeben, auf dem es nicht liegt
+    fn forget_glass(&mut self, _owner: &smithay::utils::user_data::UserDataMap, _output: u64) {}
     /// Glas auf der GPU (gpu_glass.rs): Szene `elements` als Textur (nur der Teil um die Scheibe),
     /// weichgezeichnet, Scheibe und Ecken. None = Renderer kann es nicht, dann CPU-Glas.
     fn gpu_glass(
@@ -525,6 +527,15 @@ impl SceneCapture for GlesRenderer {
         let mut tex = *kept.downcast::<GlesTexture>().ok()?;
         gles_read(self, &mut tex, (area.size.w, area.size.h), true)
     }
+    fn forget_glass(&mut self, owner: &smithay::utils::user_data::UserDataMap, output: u64) {
+        use crate::gpu_glass::{Cache, CornerCache, PerOutput};
+        if let Some(c) = owner.get::<PerOutput<Cache<GlesTexture>>>() {
+            c.forget(output);
+        }
+        if let Some(c) = owner.get::<PerOutput<CornerCache<GlesTexture>>>() {
+            c.forget(output);
+        }
+    }
     fn gpu_corners(
         &mut self,
         elements: &[NoctaElement<Self>],
@@ -537,11 +548,12 @@ impl SceneCapture for GlesRenderer {
         if gpu_glass_off() {
             return None;
         }
-        let cache = owner.get_or_insert(|| std::cell::RefCell::new(crate::gpu_glass::CornerCache::<GlesTexture>::default()));
+        let cache =
+            owner.get_or_insert(crate::gpu_glass::PerOutput::<crate::gpu_glass::CornerCache<GlesTexture>>::default).of(glass_output());
         let area = crate::gpu_glass::region(pane, 0, size);
         let (part, key) = scene_part(elements, area, scale);
         let pane = crate::gpu_glass::Pane { x: pane.x - area.loc.x, y: pane.y - area.loc.y, ..*pane };
-        crate::gpu_glass::run_corners(self, cache, key, (area.size.w, area.size.h), &pane, corner, |r| {
+        crate::gpu_glass::run_corners(self, &cache, key, (area.size.w, area.size.h), &pane, corner, |r| {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
             GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
@@ -558,17 +570,26 @@ impl SceneCapture for GlesRenderer {
         if gpu_glass_off() {
             return None;
         }
-        let cache = owner.get_or_insert(|| std::cell::RefCell::new(crate::gpu_glass::Cache::<GlesTexture>::default()));
+        let cache = owner.get_or_insert(crate::gpu_glass::PerOutput::<crate::gpu_glass::Cache<GlesTexture>>::default).of(glass_output());
         let area = crate::gpu_glass::region(&req.pane, req.levels, size);
         let (part, key) = scene_part(elements, area, scale);
         let mut req = *req;
         (req.pane.x, req.pane.y) = (req.pane.x - area.loc.x, req.pane.y - area.loc.y);
-        crate::gpu_glass::run(self, cache, key, (area.size.w, area.size.h), &req, |r| {
+        crate::gpu_glass::run(self, &cache, key, (area.size.w, area.size.h), &req, |r| {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
             GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
         })
     }
+}
+
+thread_local! {
+    /// Bildschirm, der gerade gezeichnet wird (Hash des Namens), für den Glas-Zwischenspeicher
+    static GLASS_OUTPUT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn glass_output() -> u64 {
+    GLASS_OUTPUT.with(|o| o.get())
 }
 
 /// NOCTA_GLASS=cpu erzwingt das CPU-Glas (Vergleich, Fehlersuche)
@@ -793,6 +814,12 @@ where
     let Some(out_geo) = state.space.output_geometry(output) else {
         return Vec::new();
     };
+    GLASS_OUTPUT.with(|o| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        output.name().hash(&mut h);
+        o.set(h.finish());
+    });
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
     // Körnung geändert (Einstellungen → Anzeige): Hintergrund und Fensterrahmen neu rastern
@@ -882,6 +909,13 @@ where
         }
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
+        // Fenster ganz auf einem anderen Bildschirm: hier gibt es nichts zu zeichnen. Ohne das
+        // verdrängten sich die Bildschirme gegenseitig den Glas-Zwischenspeicher, und jedes Bild
+        // rechnete das Glas aller Fenster neu.
+        if xf.is_identity() && genie.is_none() && !reaches_output(window, loc, out_geo) {
+            renderer.forget_glass(window.user_data(), glass_output());
+            continue;
+        }
         // Fenster mit eigener Titelleiste (X11 ohne Motif-Dekoration, Wayland „clientseitig“, D-094):
         // kein Nocta-Rahmen und Glas, aber Nocta-Schatten und runde Ecken
         if !decorations::has_frame(window) {
@@ -1114,11 +1148,44 @@ where
     )))
 }
 
-/// Frame-Callbacks an alle sichtbaren Fenster senden.
+/// Berührt das Fenster samt Titelleiste, Schatten und Popups diesen Bildschirm?
+fn reaches_output(
+    window: &smithay::desktop::Window,
+    loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    out: Rectangle<i32, smithay::utils::Logical>,
+) -> bool {
+    let m = crate::chrome::window_shadow_reach();
+    let mut frame = decorations::visual_rect(window, loc).to_i32_round::<i32>();
+    frame.loc -= (m, m).into();
+    frame.size += (2 * m, 2 * m).into();
+    let mut content = window.bbox_with_popups();
+    content.loc += loc - window.geometry().loc;
+    frame.overlaps(out) || content.overlaps(out)
+}
+
+/// Der Bildschirm, der das Zeichentempo eines Fensters vorgibt: der mit dem größten Anteil.
+/// None: Fenster liegt gerade auf keinem.
+fn pacing_output(state: &Nocta, window: &smithay::desktop::Window) -> Option<Output> {
+    let rect = Rectangle::new(state.space.element_location(window)?, window.geometry().size);
+    state
+        .space
+        .outputs()
+        .filter_map(|o| Some((o, state.space.output_geometry(o)?.intersection(rect)?)))
+        .map(|(o, r)| (o, r.size.w as i64 * r.size.h as i64))
+        .filter(|(_, area)| *area > 0)
+        .max_by_key(|(_, area)| *area)
+        .map(|(o, _)| o.clone())
+}
+
+/// Frame-Callbacks an alle sichtbaren Fenster senden. Jedes Fenster folgt nur seinem Bildschirm;
+/// sonst zeichnete eine App auf dem 60-Hz-Bildschirm zusätzlich im Takt des schnelleren.
 pub fn send_frames(state: &Nocta, output: &Output) {
     state.screencopy.rendered(output);
     let time = state.start_time.elapsed();
     for window in state.space.elements() {
+        if pacing_output(state, window).is_some_and(|o| o != *output) {
+            continue;
+        }
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);

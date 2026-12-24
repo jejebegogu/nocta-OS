@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
+- Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
+  68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Hintergrund wird auf allen Prozessorkernen gerechnet; er hielt das erste Bild bei 3440×1440 rund 0,4 s auf.
+- Nachweis: `second_output_keeps_window_glass_cached`.
 ### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
 - WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
   Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten
