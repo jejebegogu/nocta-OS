@@ -795,12 +795,15 @@ von GTK manchmal Puffer ohne Alphakanal (XRGB), obwohl das Fenster 32 Bit tief i
 Ecken erscheinen dann schwarz. Nachgestellt mit zenity 4 und `GSK_RENDERER=gl`. In der
 Sitzung nutzen GTK4-Programme Wayland (dort sauber, mit Nocta-Rahmen); das VM-Bild vom
 „Steam installer“ mit schwarzen Ecken kam vom Testaufbau, der Apps nur mit Xwayland startete.
-Eine Abhilfe im Compositor für erzwungenes X11 fehlt noch.
+Seit D-094 überdecken Noctas runde Ecken-Flicken die schwarzen Ecken (Radius `lg`); ist die
+Rundung der App größer, bleibt ein schmaler dunkler Rest möglich.
 
 ## KI-COMP-018 · Electron-Apps mit eigener Titelleiste: doppelte Knöpfe (2026-12-24)
 VM-Lauf auf da8bc58: Obsidian und der ArtCraft Launcher laufen unter Wayland und zeichnen ihre
 eigenen Knöpfe (Minimieren, Maximieren, Schließen). Nocta setzt trotzdem seinen Rahmen darum
 (xdg-decoration wird immer serverseitig beantwortet), so erscheinen die Knöpfe doppelt. Alles
-lässt sich schließen und verschieben. Offen: Wunsch „clientseitig“ respektieren. ChatGPT läuft
+lässt sich schließen und verschieben. Seit D-094 respektiert: kein Nocta-Rahmen mehr bei
+„clientseitig“, dafür Schatten und runde Ecken (lokal mit foot `csd.preferred=client` geprüft;
+Bestätigung mit den echten Apps im VM-Lauf steht aus). ChatGPT läuft
 ohne Nocta-Rahmen mit eigenen Knöpfen. Zu große Fenster beim Öffnen werden seit diesem Stand auf
 den freien Bereich verkleinert (vorher ragten Claude und ArtCraft über den Bildschirmrand).

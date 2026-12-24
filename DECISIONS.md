@@ -1052,3 +1052,16 @@ werden im nutzbaren Bereich unter Leiste, über Dock und mit Platz für die Tite
 platziert; Maximieren ebenso. Super + linke Maustaste verschiebt jedes Fenster.
 **Folgen:** Der App-Test in der VM startet Apps jetzt wie die Sitzung mit Wayland und Xwayland
 (vorher nur Xwayland, daher die X11-Bilder).
+
+## D-094 · 2026-12-24 · angenommen · Apps mit eigener Titelleiste: kein zweiter Rahmen, aber Nocta-Form
+**Kontext:** Bildprüfung des VM-Laufs: Obsidian und ArtCraft zeigten ihre eigenen Fensterknöpfe
+und darüber Noctas Rahmen (doppelt); ChatGPT und Steam hatten keinen Rahmen, eckige Ecken und
+klebten an Leiste, Dock und Rand.
+**Entscheidung:** Wer seine Titelleiste selbst zeichnet (Wayland: xdg-decoration „clientseitig“,
+X11: Motif-Dekoration 0), bekommt keinen Nocta-Rahmen, aber Nocta-Schatten, runde Ecken
+(Ecken-Flicken mit der Szene dahinter, wie die unteren Ecken gerahmter Fenster) und beim
+Platzieren denselben Abstand zu Leiste, Dock und Rand wie eingerastete Fenster. Alle anderen
+Fenster behalten den Nocta-Rahmen (Qt, GTK, Firefox, Electron mit Systemrahmen).
+**Folgen:** Kein doppelter Knopfsatz mehr; schließen und verschieben über die Knöpfe der App,
+Super+Q und Super+Ziehen. Die Ecken-Flicken überdecken auch die schwarzen Ecken von
+GTK4-Dialogen über X11 (KI-COMP-017).

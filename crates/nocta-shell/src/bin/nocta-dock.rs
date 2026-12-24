@@ -90,6 +90,7 @@ impl Dock {
                 app_id: w["app_id"].as_str().unwrap_or("").to_string(),
                 focused: w["focused"].as_bool().unwrap_or(false),
                 minimized: w["minimized"].as_bool().unwrap_or(false),
+                title: w["title"].as_str().unwrap_or("").to_string(),
             })
             .filter(|w| !w.app_id.is_empty())
             .collect();
