@@ -772,6 +772,9 @@ Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
 drei Anschläge). Jetzt gibt es zwei Stile (`sounds.json`: `style`): „Stadion“ (Vorgabe), auf seinen Wunsch an
 den Menüs von Fußballspielen orientiert, aber vollständig selbst berechnet, und „Flach“, ein gleitender Ton
 je Klang ohne alles über 300 Hz (Tief). `generate.py` prüft Höhen und Verlauf für alle 150 Dateien.
+Dritter Stil „Selbst gemischt“ (`sounds/mix.rs`): Geschmack lässt sich nicht erraten, also stellt der Nutzer
+Filter, Tonhöhe, Kick, Wusch, Töne, Einsatz und Länge selbst ein. Ausgeliefert werden Spuren je Klang; die
+fertige Datei entsteht beim ersten Abspielen in `$XDG_RUNTIME_DIR/nocta/klangmix`.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.

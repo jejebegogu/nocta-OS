@@ -215,9 +215,10 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Klang (D-062)
-Zwei Stile, umschaltbar: „Stadion“ (Vorgabe) ist kurz, satt und trocken wie das Menü eines Fußballspiels:
+Drei Stile, umschaltbar: „Stadion“ (Vorgabe) ist kurz, satt und trocken wie das Menü eines Fußballspiels:
 weicher Kick, dunkler Wusch, warmer Synthton. „Flach“ ist ein einziger gleitender Ton ohne Anschläge.
-Für beide gilt: ein Ereignis je Klang, keine schrillen Höhen, D-Dur-Pentatonik, Gegenteile laufen
+„Selbst gemischt“ gibt
+dem Nutzer die Regler dafür. Für die mitgelieferten gilt: ein Ereignis je Klang, keine schrillen Höhen, D-Dur-Pentatonik, Gegenteile laufen
 gegenläufig (maximieren steigt, verkleinern fällt), Häufiges (Fenster, Lautstärke) ist leiser als
 Meldungen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
 
