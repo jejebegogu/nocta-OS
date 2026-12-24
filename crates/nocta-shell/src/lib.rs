@@ -55,6 +55,13 @@ pub fn ipc_timeout(req: &serde_json::Value, millis: u64) -> Option<serde_json::V
     serde_json::from_str(&line).ok()
 }
 
+/// Befehls-Socket der Leiste dieser Sitzung (`nocta-ctl island …`)
+pub fn panel_socket() -> Option<std::path::PathBuf> {
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+    let name = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::Path::new(&d).join(format!("nocta-panel-{name}.sock")))
+}
+
 /// Alle Fenster (inkl. minimierter) laut Compositor.
 pub fn windows() -> Vec<serde_json::Value> {
     ipc(&serde_json::json!({"cmd": "windows"})).and_then(|v| v["windows"].as_array().cloned()).unwrap_or_default()

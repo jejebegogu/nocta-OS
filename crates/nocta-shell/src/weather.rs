@@ -246,7 +246,10 @@ mod tests {
             {"name": "Köln", "latitude": 50.93, "longitude": 6.95, "admin1": "Nordrhein-Westfalen", "country": "Deutschland"},
             {"name": "Berlin", "latitude": 52.52, "longitude": 13.41, "admin1": "Berlin", "country": "Deutschland"}, {"name": "ohne"}]});
         let p = parse_places(&v);
-        assert_eq!(p.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Köln, Nordrhein-Westfalen, Deutschland", "Berlin, Deutschland"]);
+        assert_eq!(
+            p.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(),
+            ["Köln, Nordrhein-Westfalen, Deutschland", "Berlin, Deutschland"]
+        );
         assert!(parse_places(&json!({})).is_empty());
         assert!(Place::from_json(&json!({"lat": 123.0, "lon": 0.0})).is_none());
     }

@@ -97,7 +97,8 @@ pub fn read(c: &zbus::blocking::Connection) -> Vec<Device> {
     let mut v: Vec<Device> = paths
         .iter()
         .filter_map(|p| {
-            let m = c.call_method(Some(up), p, Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.freedesktop.UPower.Device",)).ok()?;
+            let m =
+                c.call_method(Some(up), p, Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.freedesktop.UPower.Device",)).ok()?;
             from_props(&m.body().deserialize().ok()?)
         })
         .collect();

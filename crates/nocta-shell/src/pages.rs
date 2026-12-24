@@ -203,16 +203,11 @@ pub fn glyph(c: &mut C, g: Glyph, x: f32, y: f32, s: f32, col: Color) {
             l(c, &[(5.2 * d, -4.6), (5.2 * d, 4.6)]);
         }
         Glyph::Back | Glyph::Forward => {
-            // Bogenpfeil mit „10“
+            // Bogenpfeil mit „10“: Der Bogen endet oben in einer Spitze in Laufrichtung
             let d = if g == Glyph::Forward { 1.0 } else { -1.0 };
-            if d > 0.0 {
-                c.arc(x, y, 8.0 * s, 0.0, 0.8, w, col);
-            } else {
-                c.arc(x, y, 8.0 * s, 0.2, 1.0, w, col);
-            }
-            let tip = [(-0.4 * d - 2.6 * d, -10.6), (0.4 * d, -8.0), (-0.4 * d - 2.6 * d, -5.4)];
-            let flip: Vec<_> = tip.iter().map(|q| if g == Glyph::Forward { p(-q.0, q.1) } else { p(-q.0, q.1) }).collect();
-            c.line(&flip, w, col);
+            let (from, to) = if d > 0.0 { (0.2, 1.0) } else { (0.0, 0.8) };
+            c.arc(x, y, 8.0 * s, from, to, w, col);
+            c.line(&[p(-1.4 * d, -10.8), p(1.6 * d, -8.0), p(-1.4 * d, -5.2)], w, col);
             c.center("10", 7.5 * s, SemiBold, x, y + 0.5 * s, col);
         }
         Glyph::Speaker | Glyph::Muted => {
@@ -429,9 +424,11 @@ fn media(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     // Titel und Interpret schieben sich beim Wechsel nach oben
     let tx = r.x + cw + 14.0;
     let room = r.x + r.w - tx - 38.0;
-    for (key, s, size, wt, y, col) in
-        [("title", &t.title, 15.0, SemiBold, 18.0, ink()), ("artist", &t.artist, BODY, Medium, 39.0, dim()), ("app", &t.app, SMALL, Medium, 60.0, faint())]
-    {
+    for (key, s, size, wt, y, col) in [
+        ("title", &t.title, 15.0, SemiBold, 18.0, ink()),
+        ("artist", &t.artist, BODY, Medium, 39.0, dim()),
+        ("app", &t.app, SMALL, Medium, 60.0, faint()),
+    ] {
         let (old, new, p) = ui.fx.roll(key, s, m.slow);
         if p < 1.0 {
             let s = ui.c.ellipsize(&old, size, wt, room);
@@ -925,7 +922,10 @@ mod tests {
             assert!(ink > 300, "{p:?} ist leer");
             assert!(!hits.is_empty(), "{p:?} ohne Bedienung");
             for (r, h) in hits {
-                assert!(r.x > -12.0 && r.x + r.w < WIDTH + 12.0 && r.y > -12.0 && r.y + r.h < p.height() + 12.0, "{h:?} ragt hinaus: {r:?}");
+                assert!(
+                    r.x > -12.0 && r.x + r.w < WIDTH + 12.0 && r.y > -12.0 && r.y + r.h < p.height() + 12.0,
+                    "{h:?} ragt hinaus: {r:?}"
+                );
             }
         }
     }

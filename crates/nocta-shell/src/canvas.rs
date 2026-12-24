@@ -32,7 +32,7 @@ pub fn paint(c: Color) -> Paint<'static> {
     p
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
@@ -378,11 +378,8 @@ impl<H: Copy + Eq + Hash> Ui<'_, H> {
         let (hv, pr) = (self.fx.hovered(h), self.fx.press(h));
         let r = r.scaled(1.0 + 0.03 * hv - 0.05 * pr);
         let ink = t.color("text-primary");
-        let (bg, fg) = if on {
-            (mix(t.color("accent"), t.color("accent-hover"), hv), t.color("text-on-accent"))
-        } else {
-            (fade(ink, 0.10), ink)
-        };
+        let (bg, fg) =
+            if on { (mix(t.color("accent"), t.color("accent-hover"), hv), t.color("text-on-accent")) } else { (fade(ink, 0.10), ink) };
         self.c.rrect(r, r.h / 2.0, bg);
         if !on && hv > 0.001 {
             // Füllung fließt von links ein
@@ -434,7 +431,12 @@ impl<H: Copy + Eq + Hash> Ui<'_, H> {
         self.c.rrect(Rect::new(r.x, r.cy() - th / 2.0, r.w, th), th / 2.0, fade(t.color("text-primary"), 0.16));
         self.c.rrect(Rect::new(r.x, r.cy() - th / 2.0, v.max(th), th), th / 2.0, color);
         if a > 0.01 {
-            self.c.circle((r.x + v).clamp(r.x + th / 2.0, r.x + r.w - th / 2.0), r.cy(), (4.0 + 3.0 * a) * a.sqrt(), t.color("text-primary"));
+            self.c.circle(
+                (r.x + v).clamp(r.x + th / 2.0, r.x + r.w - th / 2.0),
+                r.cy(),
+                (4.0 + 3.0 * a) * a.sqrt(),
+                t.color("text-primary"),
+            );
         }
     }
 }

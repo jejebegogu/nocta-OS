@@ -6,24 +6,40 @@
 //! `nocta-panel-menu`). Systemwerte (WLAN, Lautstärke, Akku, Auslastung, Medien) liest ein
 //! eigener Faden alle 2 s, damit langsame Werkzeuge (`nmcli`, `wpctl`) die Leiste nicht bremsen.
 //! Jeder Bildschirm bekommt eine eigene Leiste.
+//!
+//! Der Baustein „Insel“ lebt auf einer eigenen Fläche über der Leiste (Namensraum `nocta-island`,
+//! D-059): Aufgeklappt ragt er weit unter die Leiste, ohne dass sie größer wird. Klicks neben dem
+//! gezeichneten Körper gehen über den Eingabebereich an das, was darunter liegt. `nocta-ctl island
+//! SEITE` klappt sie über den Socket `nocta-panel-$WAYLAND_DISPLAY.sock` auf.
 
 use nocta_design::motion::Anim;
-use nocta_shell::bar::{self, Config, Load, Media, Model, Section, Slot, Widget};
+use nocta_shell::bar::{self, Config, Load, Media, Model, Section, Slot, Ticker, Widget};
+use nocta_shell::canvas::{hit_at, Rect};
 use nocta_shell::control::{self, PowerAction};
+use nocta_shell::devices;
+use nocta_shell::island::{self, Island};
+use nocta_shell::levels::Levels;
+use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
+use nocta_shell::pages::{Hit, Page};
+use nocta_shell::player::{self, Cmd};
+use nocta_shell::timers::{clock_text, now_ms};
+use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
+    compositor::{CompositorHandler, CompositorState, Region},
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
         pointer::{PointerEvent, PointerEventKind, PointerHandler},
         Capability, SeatHandler, SeatState,
     },
@@ -34,7 +50,7 @@ use smithay_client_toolkit::{
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -51,6 +67,33 @@ struct Bar {
     /// Hover-Anteil je Baustein
     hover: Vec<(Widget, Anim)>,
     frame_pending: bool,
+    isle: Option<Isle>,
+}
+
+/// Die Insel über einer Leiste
+struct Isle {
+    layer: LayerSurface,
+    island: Island,
+    configured: bool,
+    frame_pending: bool,
+    /// Linker Rand der Fläche auf dem Bildschirm
+    left: i32,
+    scale: i32,
+    pointer: Option<(f32, f32)>,
+    /// Gedrückte Klickfläche mit der Taste
+    grab: Option<(Rect, Hit)>,
+    /// Von selbst aufgeklappt (Timer klingelt): klappt von selbst wieder zu
+    auto_until: Option<Instant>,
+    /// Zuletzt gezeigter Inhalt; ändert er sich, wird neu gezeichnet
+    key: String,
+}
+
+/// Nachrichten aus Hintergrundfäden
+enum Msg {
+    /// Player, Wetter oder Termine haben sich geändert
+    Wake,
+    /// `nocta-ctl island …`
+    Open(String),
 }
 
 /// Was ein Menüpunkt tut
@@ -87,12 +130,14 @@ struct Sys {
     load: Option<Load>,
     media: Option<(String, Media)>,
     tray: Vec<nocta_shell::tray::Item>,
+    devices: Vec<devices::Device>,
 }
 
 struct Panel {
     registry_state: RegistryState,
     seat_state: SeatState,
     pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
     output_state: OutputState,
     compositor: CompositorState,
     layer_shell: LayerShell,
@@ -105,16 +150,48 @@ struct Panel {
     sys: Arc<Mutex<Sys>>,
     menu: Option<Menu>,
     tray: Option<Arc<nocta_shell::tray::Host>>,
+    live: Live,
+    levels: Levels,
+    isle_cfg: island::Config,
+    isle_mtime: Option<SystemTime>,
+    /// Laufzeit des Lauftexts in Sekunden (steht, solange der Zeiger darauf liegt)
+    ticker: f32,
+    ticker_at: Option<Instant>,
+}
+
+fn mtime(p: Option<std::path::PathBuf>) -> Option<SystemTime> {
+    p.and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
 }
 
 fn cfg_mtime() -> Option<SystemTime> {
-    Config::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
+    mtime(Config::path())
+}
+
+/// Befehle von `nocta-ctl island …` annehmen: eine Zeile je Verbindung
+fn listen(tx: channel::Sender<Msg>) {
+    let Some(path) = nocta_shell::panel_socket() else { return };
+    let _ = std::fs::remove_file(&path);
+    let l = match std::os::unix::net::UnixListener::bind(&path) {
+        Ok(l) => l,
+        Err(e) => return eprintln!("nocta-panel: Befehls-Socket nicht verfügbar: {e}"),
+    };
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Read};
+        for c in l.incoming().flatten() {
+            let _ = c.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut line = String::new();
+            if BufReader::new(c.take(256)).read_line(&mut line).is_ok() && tx.send(Msg::Open(line.trim().into())).is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// Hintergrundfaden: alle 2 s Systemwerte lesen (nur für belegte Bausteine)
 fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
     std::thread::spawn(move || {
         let bus = nocta_shell::mpris::connect();
+        let mut power = None;
         let mut last_cpu: Option<(u64, u64)> = None;
         loop {
             let cfg = Config::load();
@@ -144,6 +221,10 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
             if let Some(h) = tray.as_ref().filter(|_| used(Widget::Tray)) {
                 s.tray = h.read(bar::TRAY_PX);
             }
+            if used(Widget::Devices) {
+                power = power.or_else(devices::connect);
+                s.devices = power.as_ref().map(devices::read).unwrap_or_default();
+            }
             *sys.lock().unwrap() = s;
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -165,6 +246,13 @@ impl Panel {
             load: s.load,
             media: s.media.map(|(_, m)| m),
             tray: s.tray.iter().map(|t| t.icon.clone().unwrap_or_else(|| tray_fallback(&t.title))).collect(),
+            island: 0.0,
+            devices: s.devices,
+            agenda: self.cfg.find(Widget::Agenda).map(|_| {
+                let a = self.live.slow().agenda;
+                let now = chrono::Local::now().naive_local();
+                Ticker { text: a.ticker(now), scroll: !a.upcoming(now).is_empty() }
+            }),
         }
     }
 
@@ -188,6 +276,7 @@ impl Panel {
             pointer: None,
             hover: Vec::new(),
             frame_pending: false,
+            isle: None,
         });
     }
 
@@ -197,12 +286,28 @@ impl Panel {
             self.cfg_mtime = mt;
             self.cfg = Config::load();
         }
+        let mt = mtime(island::Config::path());
+        if mt != self.isle_mtime {
+            self.isle_mtime = mt;
+            self.isle_cfg = island::Config::load();
+            self.live.calendar_window = self.isle_cfg.calendar_window;
+        }
         let m = self.model();
         for i in 0..self.bars.len() {
-            let want = Some((m.clone(), self.cfg.clone()));
-            if self.bars[i].configured && self.bars[i].shown != want {
+            if !self.bars[i].configured {
+                continue;
+            }
+            match (self.cfg.find(Widget::Island).is_some(), self.bars[i].isle.is_some()) {
+                (true, false) => self.add_isle(i),
+                (false, true) => self.bars[i].isle = None,
+                _ => {}
+            }
+            let island = self.bars[i].isle.as_ref().map_or(0.0, |s| s.island.slot());
+            let want = Some((Model { island, ..m.clone() }, self.cfg.clone()));
+            if self.bars[i].shown != want {
                 self.bars[i].shown = want;
                 self.draw(i);
+                self.draw_isle(i); // ihr Platz kann gewandert sein
             }
         }
     }
@@ -242,7 +347,7 @@ impl Panel {
         b.hover.retain(|(_, a)| !(a.done() && a.value() <= 0.001));
         let hov: Vec<(Widget, f32)> = b.hover.iter().map(|(w, a)| (*w, a.value())).collect();
         let animating = b.hover.iter().any(|(_, a)| !a.done());
-        let px = bar::render(w, h, &self.cfg, &m, &hov);
+        let px = bar::render(w, h, &self.cfg, &m, &hov, self.ticker);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else {
             eprintln!("nocta-panel: Puffer konnte nicht angelegt werden");
             return;
@@ -260,6 +365,353 @@ impl Panel {
         }
     }
 
+    // ---- Lauftext --------------------------------------------------------------------------
+
+    /// Einen Schritt weiter; liefert die Wartezeit bis zum nächsten
+    fn step_ticker(&mut self) -> Duration {
+        let mut slow = Duration::from_millis(500);
+        let dt = self.ticker_at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        let runs = |b: &Bar| b.configured && b.shown.as_ref().is_some_and(|(m, _)| m.agenda.as_ref().is_some_and(|a| a.scroll));
+        for i in 0..self.bars.len() {
+            if !runs(&self.bars[i]) {
+                continue;
+            }
+            // Ein Bildpunkt je Schritt: ruhiger Lauf ohne unnötige Bilder
+            slow = Duration::from_secs_f32(1.0 / bar::TICKER_SPEED);
+            let held = self.bars[i].pointer.and_then(|x| bar::hit(&self.slots(i), x)).is_some_and(|s| s.widget == Widget::Agenda);
+            if held {
+                return slow;
+            }
+        }
+        self.ticker += dt.min(0.2) / nocta_design::motion::slowdown();
+        for i in 0..self.bars.len() {
+            // Verdeckt (Vollbild) kommt kein Bild-Rückruf: dann auch nicht weiterzeichnen
+            if runs(&self.bars[i]) && !self.bars[i].frame_pending {
+                let s = self.bars[i].layer.wl_surface().clone();
+                s.frame(&self.qh, s.clone());
+                self.bars[i].frame_pending = true;
+                self.draw(i);
+            }
+        }
+        slow
+    }
+
+    // ---- Insel -----------------------------------------------------------------------------
+
+    fn add_isle(&mut self, i: usize) {
+        let surface = self.compositor.create_surface(&self.qh);
+        let output = self.bars[i].output.clone();
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-island"), Some(&output));
+        let left = (self.bars[i].size.0 as i32 - island::SURFACE_W) / 2 + bar::margin();
+        layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+        layer.set_exclusive_zone(-1);
+        layer.set_margin(bar::margin(), 0, 0, left);
+        layer.set_size(island::SURFACE_W as u32, island::SURFACE_H as u32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        // Bis zum ersten Bild nichts abfangen
+        if let Ok(r) = Region::new(&self.compositor) {
+            layer.wl_surface().set_input_region(Some(r.wl_region()));
+        }
+        layer.commit();
+        let scale = self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 2);
+        self.bars[i].isle = Some(Isle {
+            layer,
+            island: Island::default(),
+            configured: false,
+            frame_pending: false,
+            left,
+            scale,
+            pointer: None,
+            grab: None,
+            auto_until: None,
+            key: String::new(),
+        });
+    }
+
+    /// Was die Insel gerade zeigt, als Vergleichstext
+    fn isle_key(&self, open: Option<Page>) -> String {
+        let l = &self.live;
+        let now = now_ms();
+        let t = l.track.as_ref().map(|t| {
+            let at = if open == Some(Page::Media) { t.position() / 250 } else { 0 };
+            let v = t.volume.as_ref().map(|v| ((v.level * 100.0) as i32, v.muted));
+            (t.title.clone(), t.artist.clone(), t.playing, t.cover.as_ref().map(|c| c.url.clone()), at, v)
+        });
+        let timer = l.timers.timer.map(|c| (clock_text(c.left(now)), c.running()));
+        let pomo = l.timers.pomodoro.map(|p| (clock_text(p.count.left(now)), p.phase, p.count.running(), p.count.left(now) / 1000));
+        let s = l.slow();
+        let minute = if open == Some(Page::Agenda) { now / 60_000 } else { 0 };
+        let copied = l.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2));
+        format!(
+            "{t:?}{timer:?}{pomo:?}{}{}{}{:?}{}{:?}{:?}{minute}{copied}{:?}",
+            l.timers.ringing,
+            l.timers.minutes,
+            l.timers.plan,
+            s.weather.as_ref().map(|w| (w.temp, w.code, w.day)),
+            s.place,
+            s.agenda.events.iter().map(|e| (&e.title, e.start)).collect::<Vec<_>>(),
+            (s.agenda.configured, &s.agenda.error),
+            self.isle_cfg.pages,
+        )
+    }
+
+    /// Regelmäßiger Blick auf alles, was die Insel bewegt; liefert die Wartezeit bis zum nächsten
+    fn pulse(&mut self) -> Duration {
+        if self.bars.iter().all(|b| b.isle.is_none()) {
+            self.levels.run(false);
+            // Timer laufen auch ohne Insel ab (Desktop-Widget)
+            self.live.refresh();
+            self.live.advance_timers();
+            return Duration::from_millis(500);
+        }
+        self.live.refresh();
+        let rang = !self.live.advance_timers().is_empty() && self.live.timers.ringing;
+        if rang {
+            if let Some(i) = self.pointed_bar().filter(|_| self.isle_cfg.pages.contains(&Page::Timer)) {
+                // Von selbst, also ohne die Tastatur an sich zu reißen
+                self.open_isle(i, Page::Timer, false);
+            }
+        }
+        let playing = self.live.track.as_ref().is_some_and(|t| t.playing) && self.isle_cfg.pages.contains(&Page::Media);
+        self.levels.run(playing);
+        let loud = playing && self.levels.get().iter().any(|l| *l > 0.02);
+        for i in 0..self.bars.len() {
+            let Some(s) = &self.bars[i].isle else { continue };
+            let done = s.auto_until.is_some_and(|t| Instant::now() > t || !self.live.timers.ringing) && s.pointer.is_none();
+            if done {
+                self.close_isle(i);
+            }
+            let Some(s) = &self.bars[i].isle else { continue };
+            if loud || self.live.timers.ringing || s.key != self.isle_key(s.island.open) {
+                self.draw_isle(i);
+            }
+        }
+        let busy = playing || self.live.timers.timer.is_some() || self.live.timers.pomodoro.is_some();
+        Duration::from_millis(if busy { 100 } else { 400 })
+    }
+
+    /// Leiste auf dem Bildschirm mit dem Mauszeiger, sonst die erste
+    fn pointed_bar(&self) -> Option<usize> {
+        let name = nocta_shell::ipc(&serde_json::json!({"cmd": "outputs"}))
+            .and_then(|v| v["outputs"].as_array()?.iter().find(|o| o["pointer"] == true)?["name"].as_str().map(String::from));
+        let at = |b: &Bar| self.output_state.info(&b.output).and_then(|o| o.name) == name;
+        self.bars.iter().position(|b| b.isle.is_some() && at(b)).or_else(|| self.bars.iter().position(|b| b.isle.is_some()))
+    }
+
+    fn open_isle(&mut self, i: usize, page: Page, keys: bool) {
+        let Some(s) = self.bars[i].isle.as_mut() else { return };
+        s.island.open_page(page);
+        s.auto_until = (!keys).then(|| Instant::now() + Duration::from_secs(12));
+        if keys {
+            s.layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        }
+        self.draw_isle(i);
+    }
+
+    fn close_isle(&mut self, i: usize) {
+        let Some(s) = self.bars[i].isle.as_mut().filter(|s| s.island.open.is_some()) else { return };
+        s.island.close();
+        s.grab = None;
+        s.auto_until = None;
+        s.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        self.live.seek = None;
+        self.draw_isle(i);
+    }
+
+    /// Befehl von außen: Seite auf- oder zuklappen
+    fn command(&mut self, cmd: &str) {
+        let Some(i) = self.pointed_bar() else { return };
+        let open = self.bars[i].isle.as_ref().and_then(|s| s.island.open);
+        match (cmd, Page::from_id(cmd)) {
+            ("close", _) => self.close_isle(i),
+            (_, Some(p)) if open == Some(p) => self.close_isle(i),
+            (_, Some(p)) if self.isle_cfg.pages.contains(&p) => self.open_isle(i, p, true),
+            ("toggle", _) if open.is_some() => self.close_isle(i),
+            ("toggle", _) => {
+                if let Some(p) = Island::default_page(&self.live, &self.isle_cfg) {
+                    self.open_isle(i, p, true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Ein Bild der Insel. Bewegt sie sich, folgt über den Bild-Rückruf das nächste.
+    fn draw_isle(&mut self, i: usize) {
+        let levels = self.levels.get();
+        let margin = bar::margin();
+        {
+            let Some(s) = self.bars[i].isle.as_mut() else { return };
+            if !s.configured || s.frame_pending {
+                return; // das nächste Bild ist schon bestellt und zeigt den neuen Stand
+            }
+            if let Some((x, y)) = s.pointer {
+                s.island.fx.hover = hit_at(&s.island.hits, x, y).map(|h| h.1);
+            } else {
+                s.island.fx.hover = None;
+            }
+            s.island.advance(&self.live, &self.isle_cfg, levels);
+        }
+        // Erst der Platz in der Leiste, dann die Insel darauf
+        let slot = self.bars[i].isle.as_ref().map_or(0.0, |s| s.island.slot());
+        if self.bars[i].shown.as_ref().is_some_and(|(m, _)| (m.island - slot).abs() > 0.01) {
+            if let Some((m, _)) = self.bars[i].shown.as_mut() {
+                m.island = slot;
+            }
+            self.draw(i);
+        }
+        let Some(x0) = self.slots(i).iter().find(|s| s.widget == Widget::Island).map(|s| s.x0 + margin as f32) else { return };
+        let key = self.isle_key(self.bars[i].isle.as_ref().and_then(|s| s.island.open));
+        let screen = self.bars[i].size.0 as f32 + 2.0 * margin as f32;
+        let Some(s) = self.bars[i].isle.as_mut() else { return };
+        s.key = key;
+        let left = (x0 + slot / 2.0).round() as i32 - island::SURFACE_W / 2;
+        let room = (-left as f32 + margin as f32, screen - left as f32 - margin as f32);
+        let d = s.island.draw(&self.live, &self.isle_cfg, s.scale as f32, x0 - left as f32, room);
+        let (w, h) = d.size;
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..d.argb.len()].copy_from_slice(&d.argb);
+        let sf = s.layer.wl_surface();
+        if left != s.left {
+            s.left = left;
+            s.layer.set_margin(margin, 0, 0, left);
+        }
+        if let Ok(r) = Region::new(&self.compositor) {
+            for q in &d.input {
+                r.add(q.x.floor() as i32, q.y.floor() as i32, q.w.ceil() as i32 + 1, q.h.ceil() as i32 + 1);
+            }
+            sf.set_input_region(Some(r.wl_region()));
+        }
+        sf.set_buffer_scale(s.scale);
+        sf.damage_buffer(d.damage.0, d.damage.1, d.damage.2, d.damage.3);
+        if d.moving {
+            sf.frame(&self.qh, sf.clone());
+            s.frame_pending = true;
+        }
+        if buffer.attach_to(sf).is_ok() {
+            s.layer.commit();
+        }
+    }
+
+    fn isle_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        let (x, y) = (ev.position.0 as f32, ev.position.1 as f32);
+        let Some(s) = self.bars[i].isle.as_mut() else { return };
+        match ev.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                s.pointer = Some((x, y));
+                let hover = hit_at(&s.island.hits, x, y).map(|h| h.1);
+                match s.grab {
+                    Some((r, h)) => self.live.act(h, r, x, Phase::Drag),
+                    None if hover == s.island.fx.hover => return,
+                    None => {}
+                }
+            }
+            PointerEventKind::Leave { .. } => s.pointer = None,
+            PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                self.menu = None;
+                s.grab = hit_at(&s.island.hits, x, y);
+                s.island.fx.pressed = s.grab.map(|g| g.1);
+                if s.auto_until.take().is_some() {
+                    s.layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+                }
+                if let Some((r, h)) = s.grab {
+                    self.live.act(h, r, x, Phase::Down);
+                }
+            }
+            PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                s.island.fx.pressed = None;
+                let Some((r, h)) = s.grab.take() else { return };
+                let same = hit_at(&s.island.hits, x, y).is_some_and(|g| g.1 == h);
+                if same || matches!(h, Hit::Seek | Hit::Volume) {
+                    self.isle_click(i, h, r, x);
+                }
+            }
+            PointerEventKind::Press { button: BTN_RIGHT, .. } => {
+                let bar_x = (s.left - bar::margin()) as f64 + ev.position.0;
+                if s.island.open.is_none() {
+                    self.context_menu(i, bar_x);
+                }
+                return;
+            }
+            PointerEventKind::Axis { vertical, .. } => {
+                let d = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 10.0 };
+                let media = matches!(s.island.open, None | Some(Page::Media));
+                if let Some(v) = self.live.track.as_ref().and_then(|t| t.volume.clone()).filter(|_| media && d != 0.0) {
+                    self.live.player.send(Cmd::Volume(control::snap_full(v.level - d.signum() * 0.05).clamp(0.0, v.max)));
+                    self.live.refresh();
+                }
+            }
+            _ => return,
+        }
+        self.draw_isle(i);
+    }
+
+    fn isle_click(&mut self, i: usize, h: Hit, r: Rect, x: f32) {
+        match h {
+            Hit::Open => {
+                if let Some(p) = Island::default_page(&self.live, &self.isle_cfg) {
+                    self.open_isle(i, p, true);
+                }
+            }
+            Hit::Second => {
+                if let Some(a) = island::activities(&self.live, &self.isle_cfg).get(1) {
+                    self.open_isle(i, a.page(), true);
+                }
+            }
+            Hit::Tab(p) => self.open_isle(i, p, true),
+            _ => {
+                self.live.act(h, r, x, Phase::Up);
+                if matches!(h, Hit::Setup | Hit::Calendar | Hit::System) {
+                    self.close_isle(i);
+                }
+            }
+        }
+    }
+
+    fn isle_keys(&mut self, ev: KeyEvent) {
+        let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.island.open.is_some())) else { return };
+        let page = self.bars[i].isle.as_ref().and_then(|s| s.island.open);
+        let none = Rect::default();
+        let act = |live: &mut Live, h: Hit| live.act(h, none, 0.0, Phase::Up);
+        let now_hit = |running: Option<bool>, start: Hit, pause: Hit| if running.is_some() { pause } else { start };
+        match (ev.keysym, page) {
+            (Keysym::Escape, _) => return self.close_isle(i),
+            (Keysym::Tab | Keysym::ISO_Left_Tab, _) => {
+                let back = ev.keysym == Keysym::ISO_Left_Tab;
+                if let Some(s) = self.bars[i].isle.as_mut() {
+                    s.island.step_page(&self.isle_cfg, if back { -1 } else { 1 });
+                }
+            }
+            (Keysym::Return | Keysym::KP_Enter, Some(Page::Calc)) => self.live.key('='),
+            (Keysym::BackSpace, Some(Page::Calc)) => self.live.key('⌫'),
+            (Keysym::Delete, Some(Page::Calc)) => self.live.key('C'),
+            (_, Some(Page::Calc)) => {
+                for c in ev.utf8.unwrap_or_default().chars().filter(|c| !c.is_control()) {
+                    self.live.key(c);
+                }
+            }
+            (Keysym::space | Keysym::Return, Some(Page::Media)) => act(&mut self.live, Hit::PlayPause),
+            (Keysym::Left, Some(Page::Media)) => act(&mut self.live, Hit::Back),
+            (Keysym::Right, Some(Page::Media)) => act(&mut self.live, Hit::Forward),
+            (Keysym::space | Keysym::Return, Some(Page::Timer)) => {
+                let h = if self.live.timers.ringing {
+                    Hit::TimerStop
+                } else {
+                    now_hit(self.live.timers.timer.map(|t| t.running()), Hit::TimerStart, Hit::TimerPause)
+                };
+                act(&mut self.live, h)
+            }
+            (Keysym::Up, Some(Page::Timer)) => act(&mut self.live, Hit::More),
+            (Keysym::Down, Some(Page::Timer)) => act(&mut self.live, Hit::Fewer),
+            (Keysym::space | Keysym::Return, Some(Page::Pomodoro)) => {
+                let h = now_hit(self.live.timers.pomodoro.map(|p| p.count.running()), Hit::PomoStart, Hit::PomoPause);
+                act(&mut self.live, h)
+            }
+            _ => return,
+        }
+        self.draw_isle(i);
+    }
+
     // ---- Klicks ----------------------------------------------------------------------------
 
     fn click(&mut self, i: usize, x: f64) {
@@ -268,7 +720,16 @@ impl Panel {
             let _ = nocta_shell::ipc(&serde_json::json!({"cmd": "toggle", "name": name}));
         };
         match slot.widget {
-            Widget::Title => {}
+            Widget::Title | Widget::Island | Widget::Separator(_) => {}
+            Widget::Agenda => self.live.act(Hit::Calendar, Rect::default(), 0.0, Phase::Up),
+            Widget::Devices => {
+                let list = self.sys.lock().unwrap().devices.clone();
+                let rows = list
+                    .iter()
+                    .map(|d| (Row::Heading(format!("{} %{}   {}", d.percent, if d.charging { ", lädt" } else { "" }, d.name)), None))
+                    .collect();
+                self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, "Verbundene Geräte".into(), rows);
+            }
             Widget::Clock | Widget::Date => toggle("nocta-notifications"),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
             Widget::Cpu => {
@@ -525,10 +986,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Statussymbole: Nocta ist Watcher auf dem Sitzungsbus (ohne Bus: kein Tray)
     let tray = zbus::blocking::Connection::session().ok().map(|c| Arc::new(nocta_shell::tray::Host::start(c)));
     spawn_sys(sys.clone(), tray.clone());
+    let (tx, rx) = channel::channel();
+    let wake = tx.clone();
+    let mut live = Live::new(player::spawn(move || {
+        let _ = wake.send(Msg::Wake);
+    }));
+    let wake = tx.clone();
+    live.spawn_slow(
+        || {
+            // Nur laden, was jemand sehen kann
+            let (bar, isle) = (Config::load(), island::Config::load());
+            let on = |p: Page| bar.find(Widget::Island).is_some() && isle.pages.contains(&p);
+            (on(Page::Weather), on(Page::Agenda) || bar.find(Widget::Agenda).is_some())
+        },
+        move || {
+            let _ = wake.send(Msg::Wake);
+        },
+    );
+    listen(tx);
+    let isle_cfg = island::Config::load();
+    live.calendar_window = isle_cfg.calendar_window;
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
         pointer: None,
+        keyboard: None,
         output_state: OutputState::new(&globals, &qh),
         compositor,
         layer_shell,
@@ -541,6 +1023,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sys,
         menu: None,
         tray,
+        live,
+        levels: Levels::default(),
+        isle_cfg,
+        isle_mtime: mtime(island::Config::path()),
+        ticker: 0.0,
+        ticker_at: None,
     };
 
     let mut event_loop: EventLoop<Panel> = EventLoop::try_new()?;
@@ -552,6 +1040,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(Duration::from_millis(500))
         })
         .map_err(|e| format!("Timer: {e}"))?;
+    let timer_err = |e| format!("Timer: {e}");
+    event_loop
+        .handle()
+        .insert_source(Timer::immediate(), |_, _, p: &mut Panel| TimeoutAction::ToDuration(p.pulse()))
+        .map_err(|e| timer_err(e.to_string()))?;
+    event_loop
+        .handle()
+        .insert_source(Timer::immediate(), |_, _, p: &mut Panel| TimeoutAction::ToDuration(p.step_ticker()))
+        .map_err(|e| timer_err(e.to_string()))?;
+    event_loop
+        .handle()
+        .insert_source(rx, |ev, _, p: &mut Panel| match ev {
+            channel::Event::Msg(Msg::Wake) => {
+                p.pulse();
+            }
+            channel::Event::Msg(Msg::Open(cmd)) => p.command(&cmd),
+            channel::Event::Closed => {}
+        })
+        .map_err(|e| format!("Nachrichten: {e}"))?;
     // Ausgänge melden sich beim ersten Rundlauf über new_output
     loop {
         event_loop.dispatch(Duration::from_millis(1000), &mut panel)?;
@@ -564,6 +1071,10 @@ impl LayerShellHandler for Panel {
             self.menu = None;
             return;
         }
+        if let Some(b) = self.bars.iter_mut().find(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
+            b.isle = None;
+            return;
+        }
         self.bars.retain(|b| &b.layer != layer);
     }
 
@@ -571,6 +1082,13 @@ impl LayerShellHandler for Panel {
         if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == layer) {
             m.configured = true;
             self.draw_menu();
+            return;
+        }
+        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
+            if let Some(s) = self.bars[i].isle.as_mut() {
+                s.configured = true;
+            }
+            self.draw_isle(i);
             return;
         }
         let Some(b) = self.bars.iter_mut().find(|b| &b.layer == layer) else { return };
@@ -586,7 +1104,15 @@ impl LayerShellHandler for Panel {
 }
 
 impl CompositorHandler for Panel {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
+        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == surface)) {
+            if let Some(s) = self.bars[i].isle.as_mut().filter(|s| s.scale != factor.clamp(1, 2)) {
+                s.scale = factor.clamp(1, 2);
+                s.island.forget_damage();
+                self.draw_isle(i);
+            }
+        }
+    }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
         if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == surface) {
@@ -594,9 +1120,19 @@ impl CompositorHandler for Panel {
             self.draw_menu();
             return;
         }
+        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == surface)) {
+            if let Some(s) = self.bars[i].isle.as_mut() {
+                s.frame_pending = false;
+            }
+            self.draw_isle(i);
+            return;
+        }
         if let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == surface) {
             self.bars[i].frame_pending = false;
-            self.draw(i);
+            // Den Lauftext treibt sein eigener Takt an
+            if self.bars[i].hover.iter().any(|(_, a)| !a.done() || a.value() > 0.001) {
+                self.draw(i);
+            }
         }
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
@@ -636,6 +1172,32 @@ delegate_layer!(Panel);
 delegate_registry!(Panel);
 delegate_seat!(Panel);
 delegate_pointer!(Panel);
+delegate_keyboard!(Panel);
+
+impl KeyboardHandler for Panel {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
+    /// Tastatur weg (Klick in ein Fenster, Launcher): Insel zuklappen
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32) {
+        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == surface)) {
+            self.close_isle(i);
+        }
+    }
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+        self.isle_keys(ev);
+    }
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: Modifiers, _: u32) {}
+}
 
 impl PointerHandler for Panel {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
@@ -663,6 +1225,11 @@ impl PointerHandler for Panel {
                 self.draw_menu();
                 continue;
             }
+            // Insel
+            if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == &ev.surface)) {
+                self.isle_pointer(i, ev);
+                continue;
+            }
             // Leiste
             let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == &ev.surface) else { continue };
             let x = ev.position.0;
@@ -677,6 +1244,7 @@ impl PointerHandler for Panel {
                 }
                 PointerEventKind::Press { button: BTN_LEFT, .. } => {
                     let had_menu = self.menu.take().is_some();
+                    self.close_isle(i);
                     if !had_menu {
                         self.click(i, x);
                     }
@@ -700,6 +1268,9 @@ impl SeatHandler for Panel {
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+        }
+        if cap == Capability::Keyboard && self.keyboard.is_none() {
+            self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}

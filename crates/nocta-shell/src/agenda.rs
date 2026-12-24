@@ -130,10 +130,12 @@ impl Zone {
             Zone::Local => return t,
             Zone::Utc => Utc.from_utc_datetime(&t),
             // Zeit in der Lücke der Zeitumstellung: eine Stunde später
-            Zone::Named(z) => match z.from_local_datetime(&t).earliest().or_else(|| z.from_local_datetime(&(t + Duration::hours(1))).earliest()) {
-                Some(d) => d.with_timezone(&Utc),
-                None => return t,
-            },
+            Zone::Named(z) => {
+                match z.from_local_datetime(&t).earliest().or_else(|| z.from_local_datetime(&(t + Duration::hours(1))).earliest()) {
+                    Some(d) => d.with_timezone(&Utc),
+                    None => return t,
+                }
+            }
         };
         utc.with_timezone(local).naive_local()
     }
@@ -273,7 +275,10 @@ fn rule(v: &str) -> Option<Rule> {
         },
         interval: m.get("INTERVAL").and_then(|s| s.parse().ok()).filter(|i| *i > 0).unwrap_or(1),
         count: m.get("COUNT").and_then(|s| s.parse().ok()),
-        until: m.get("UNTIL").and_then(|s| date_time(s)).map(|(t, day, utc)| (if day { t + Duration::days(1) - Duration::seconds(1) } else { t }, utc)),
+        until: m
+            .get("UNTIL")
+            .and_then(|s| date_time(s))
+            .map(|(t, day, utc)| (if day { t + Duration::days(1) - Duration::seconds(1) } else { t }, utc)),
         by_day: m
             .get("BYDAY")
             .into_iter()
@@ -368,9 +373,7 @@ fn days_in_month(r: &Rule, y: i32, m: u32, default_day: u32) -> Vec<NaiveDate> {
         let dn = d.day() as i32;
         let md = r.by_month_day.is_empty() || r.by_month_day.iter().any(|x| *x == dn || (*x < 0 && n + 1 + x == dn));
         let wd = r.by_day.is_empty()
-            || r.by_day
-                .iter()
-                .any(|(k, w)| *w == d.weekday() && (*k == 0 || (dn - 1) / 7 + 1 == *k || (*k < 0 && (n - dn) / 7 + 1 == -k)));
+            || r.by_day.iter().any(|(k, w)| *w == d.weekday() && (*k == 0 || (dn - 1) / 7 + 1 == *k || (*k < 0 && (n - dn) / 7 + 1 == -k)));
         md && wd
     })
     .collect()
@@ -403,7 +406,13 @@ fn starts(e: &Raw, last: NaiveDate) -> Vec<NaiveDateTime> {
                 let Some(w0) = first.checked_add_signed(Duration::days(k * 7 - back as i64)) else { break };
                 let v = (0..7)
                     .map(|i| w0 + Duration::days(i))
-                    .filter(|d| if r.by_day.is_empty() { d.weekday() == first.weekday() } else { r.by_day.iter().any(|(_, w)| *w == d.weekday()) })
+                    .filter(|d| {
+                        if r.by_day.is_empty() {
+                            d.weekday() == first.weekday()
+                        } else {
+                            r.by_day.iter().any(|(_, w)| *w == d.weekday())
+                        }
+                    })
                     .filter(|d| r.by_month.is_empty() || r.by_month.contains(&d.month()))
                     .collect();
                 (w0, v)
@@ -555,7 +564,10 @@ mod tests {
     }
     fn titles(ics: &str, d: &str) -> Vec<String> {
         let day = NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
-        on_day(ics, day, &Berlin).iter().map(|e| if e.all_day { e.title.clone() } else { format!("{} {}", e.start.format("%H:%M"), e.title) }).collect()
+        on_day(ics, day, &Berlin)
+            .iter()
+            .map(|e| if e.all_day { e.title.clone() } else { format!("{} {}", e.start.format("%H:%M"), e.title) })
+            .collect()
     }
 
     #[test]
@@ -617,7 +629,8 @@ mod tests {
     fn ticker_shows_what_is_left_today() {
         let at = |h, m| NaiveDate::from_ymd_opt(2026, 12, 24).unwrap().and_hms_opt(h, m, 0).unwrap();
         let ev = |a: NaiveDateTime, b, t: &str| Event { start: a, end: b, all_day: false, title: t.into() };
-        let a = Agenda { configured: true, events: vec![ev(at(9, 0), at(10, 0), "Früh"), ev(at(14, 0), at(15, 0), "Zahnarzt")], error: None };
+        let a =
+            Agenda { configured: true, events: vec![ev(at(9, 0), at(10, 0), "Früh"), ev(at(14, 0), at(15, 0), "Zahnarzt")], error: None };
         assert_eq!(a.ticker(at(8, 0)), "09:00 Früh   ·   14:00 Zahnarzt");
         assert_eq!(a.ticker(at(14, 30)), "bis 15:00 Zahnarzt");
         assert_eq!(a.ticker(at(16, 0)), "Für heute alles erledigt");
@@ -628,7 +641,9 @@ mod tests {
     fn only_ical_addresses_are_accepted() {
         assert_eq!(normalize(" webcal://p.example/x.ics\n").unwrap(), "https://p.example/x.ics");
         assert!(normalize("https://calendar.google.com/calendar/ical/a%40b/private-1/basic.ics").is_ok());
-        for bad in ["http://x/y.ics", "https://calendar.google.com/calendar/u/0/r", "https://x/\"\noutput = /etc/passwd", "file:///etc/passwd", ""] {
+        for bad in
+            ["http://x/y.ics", "https://calendar.google.com/calendar/u/0/r", "https://x/\"\noutput = /etc/passwd", "file:///etc/passwd", ""]
+        {
             assert!(normalize(bad).is_err(), "{bad}");
         }
     }

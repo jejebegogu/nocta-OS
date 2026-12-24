@@ -185,6 +185,11 @@ impl Island {
         !self.w.resting(0.3) || !self.drop.resting(0.01)
     }
 
+    /// Nächstes Bild ganz neu (anderer Zeichenfaktor)
+    pub fn forget_damage(&mut self) {
+        self.dirty = None;
+    }
+
     pub fn open_page(&mut self, p: Page) {
         self.open = Some(p);
         self.fx.pressed = None;
@@ -225,7 +230,8 @@ impl Island {
         if second.is_some() {
             self.second = second;
         }
-        self.drop.to = (second.is_some() && self.open.is_none()) as u8 as f32;
+        // Erst wieder abschnüren, wenn die Karte fast zur Pille geworden ist
+        self.drop.to = (second.is_some() && self.open.is_none() && self.h.x < PILL * 1.5) as u8 as f32;
 
         let target = match main {
             None => self.idle_width(live),
@@ -244,8 +250,8 @@ impl Island {
         let m = &tokens().motion;
         let (s, d) = (m.spring_stiffness, m.spring_damping);
         let opening = self.open.is_some();
-        self.w.step(dt, s * if opening { 0.92 } else { 0.8 }, d * 0.80);
-        self.h.step(dt, s * if opening { 0.62 } else { 0.95 }, d * if opening { 0.66 } else { 0.85 });
+        self.w.step(dt, s * if opening { 0.92 } else { 0.8 }, d * if opening { 0.80 } else { 0.9 });
+        self.h.step(dt, s * if opening { 0.62 } else { 0.95 }, d * if opening { 0.66 } else { 1.0 });
         self.o.step(dt, s * 0.8, d * 1.05);
         self.drop.step(dt, s * 0.42, d * 0.52);
         for (sp, e) in [(&mut self.w, 0.1), (&mut self.h, 0.1), (&mut self.o, 0.002), (&mut self.drop, 0.002)] {
@@ -343,7 +349,7 @@ impl Island {
         let half = CARD_W / 2.0 + 6.0;
         let card_cx = pill_cx.clamp(room.0 + half, (room.1 - half).max(room.0 + half));
         let cx = pill_cx + (card_cx - pill_cx) * o;
-        let (w, h) = (self.w.x.max(PILL), self.h.x.max(PILL * 0.8));
+        let (w, h) = (self.w.x.max(PILL), self.h.x.max(PILL - 1.0));
         let top = TOP * (1.0 - o) - (h - PILL).clamp(0.0, 2.0) / 2.0 * (1.0 - o);
         let body = Rect::new(cx - w / 2.0, top, w, h);
         let radius = (h / 2.0).min(PILL / 2.0 + (28.0 - PILL / 2.0) * smooth(PILL, 120.0, h));
@@ -352,7 +358,7 @@ impl Island {
         let drop_r = PILL / 2.0 * (0.72 + 0.28 * s.clamp(0.0, 1.0));
         let has_drop = s > 0.01;
         // Der Hals zwischen Pille und Tropfen: am weichsten auf halbem Weg, an beiden Enden weg
-        let neck = 22.0 * (s.clamp(0.0, 1.0) * std::f32::consts::PI).sin().max(0.0);
+        let neck = 22.0 * (s.clamp(0.0, 1.0) * std::f32::consts::PI).sin().max(0.0) * smooth(0.4, 0.0, o);
 
         let mut c = Canvas::new(SURFACE_W as f32, SURFACE_H as f32, k);
         let shape = Shape { body, radius, drop: has_drop.then_some((drop_c, drop_r)), neck };
@@ -392,8 +398,18 @@ impl Island {
             }
             let soft = (1.0 - a) * if what == Content::Tabs { 0.0 } else { 1.0 };
             blur(&mut lc.pm, (soft * 5.0 * k).round() as usize, px);
-            let zoom = 1.0 - 0.07 * soft;
-            blit(&mut c.pm, &lc.pm, &self.scratch, px, a, zoom, (cx * k, body.cy() * k));
+            // Seiten wachsen mit der Karte mit, statt vom Rand abgeschnitten zu werden
+            let grown = (w / CARD_W).clamp(0.3, 1.1);
+            let (zoom, mid, a) = match what {
+                Content::Page(_) => (grown * (1.0 - 0.05 * soft), top, a),
+                Content::Tabs => (grown, body.y + body.h, a * smooth(0.72, 0.98, h / self.h.to.max(1.0))),
+                _ => (1.0 - 0.07 * soft, body.cy(), a),
+            };
+            if matches!(what, Content::Page(_)) {
+                // Was noch nicht in die Karte passt, läuft unten weich aus
+                fade_bottom(&mut lc.pm, top + (body.h - TABS_H - 6.0) / zoom, 14.0, k);
+            }
+            blit(&mut c.pm, &lc.pm, &self.scratch, px, a, zoom, (cx * k, mid * k));
         }
         if has_drop {
             if let Some(a) = self.second {
@@ -403,7 +419,7 @@ impl Island {
                 if s > 0.6 && self.open.is_none() {
                     self.hits.append(&mut ui.hits);
                 }
-                let a = smooth(0.35, 0.85, s);
+                let a = smooth(0.35, 0.85, s) * smooth(0.35, 0.05, o);
                 blit(&mut c.pm, &lc.pm, &self.scratch, px, a, 0.6 + 0.4 * a, (drop_c.0 * k, drop_c.1 * k));
             }
         }
@@ -727,6 +743,17 @@ fn blur(pm: &mut Pixmap, r: usize, px: (i32, i32, i32, i32)) {
     }
 }
 
+/// Alles unter `y` (logisch) ausblenden, über `soft` weich
+fn fade_bottom(pm: &mut Pixmap, y: f32, soft: f32, k: f32) {
+    let w = pm.width() as usize * 4;
+    for (i, row) in pm.data_mut().chunks_exact_mut(w).enumerate() {
+        let a = smooth(y, y - soft, i as f32 / k);
+        if a < 1.0 {
+            row.iter_mut().for_each(|v| *v = (*v as f32 * a) as u8);
+        }
+    }
+}
+
 /// Ebene `src` auf `dst` legen: um `mid` skaliert, mit Deckkraft und nur innerhalb des Körpers
 fn blit(dst: &mut Pixmap, src: &Pixmap, cov: &[f32], px: (i32, i32, i32, i32), alpha: f32, zoom: f32, mid: (f32, f32)) {
     let (w, h) = (dst.width() as i32, dst.height() as i32);
@@ -863,5 +890,70 @@ mod tests {
         assert_eq!(Config::parse(&c.json().to_string()), c);
         assert_eq!(Config::parse("kaputt"), Config::default());
         assert!(Config::parse(r#"{"pages":[]}"#).pages.is_empty());
+    }
+
+    /// Bilderbogen zum Ansehen: `NOCTA_DUMP_ISLAND=ordner cargo test -p nocta-shell --lib dump_island`
+    #[test]
+    fn dump_island() {
+        let Some(dir) = std::env::var_os("NOCTA_DUMP_ISLAND").map(std::path::PathBuf::from) else { return };
+        let mut cover = Pixmap::new(200, 200).unwrap();
+        for (i, p) in cover.data_mut().chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i % 200) as f32 / 200.0, (i / 200) as f32 / 200.0);
+            let sun = (((x - 0.5).powi(2) + (y - 0.55).powi(2)).sqrt() < 0.24) as u8 as f32;
+            p.copy_from_slice(&[(90.0 + 165.0 * y.max(sun)) as u8, (20.0 + 150.0 * sun * (1.2 - y)) as u8, (150.0 - 60.0 * y) as u8, 255]);
+        }
+        let c = Config::default();
+        let mut l = Live::new(Handle::fixed(Some(player::sample("Nachtlicht über Köln", "Lagune", true, Some(cover)))));
+        l.timers = Default::default();
+        l.slow.lock().unwrap().weather = crate::weather::parse(&serde_json::from_str(crate::weather::SAMPLE).unwrap(), "Köln", 0);
+        l.slow.lock().unwrap().place = true;
+        let mut i = Island::default();
+        settle(&mut i, &l, &c);
+        let k = 2.0;
+        let shot = |i: &mut Island, l: &Live, name: String| {
+            let d = i.draw(l, &c, k, 180.0, (0.0, SURFACE_W as f32));
+            let mut px = d.argb;
+            // Über ein helles und dunkles Muster legen, damit Kanten auffallen
+            for (n, p) in px.chunks_exact_mut(4).enumerate() {
+                let (x, y) = (n as i32 % d.size.0, n as i32 / d.size.0);
+                let bg = if x * 760 > y * 960 { [120, 90, 60] } else { [150, 160, 190] };
+                p.swap(0, 2);
+                for j in 0..3 {
+                    p[j] = (p[j] as u32 + bg[j] as u32 * (255 - p[3] as u32) / 255).min(255) as u8;
+                }
+                p[3] = 255;
+            }
+            let img = Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(d.size.0 as u32, d.size.1 as u32).unwrap()).unwrap();
+            img.save_png(dir.join(name)).unwrap();
+        };
+        let v = [0.9, 0.6, 0.8, 0.4, 0.5];
+        let step = |i: &mut Island, l: &Live, ms: u64| {
+            i.last = Some(Instant::now() - std::time::Duration::from_millis(ms));
+            i.advance(l, &c, v);
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        };
+        l.timers.start_timer(now_ms());
+        for n in 0..16 {
+            step(&mut i, &l, 25);
+            shot(&mut i, &l, format!("a{n:02}.png"));
+        }
+        i.open_page(Page::Media);
+        for n in 0..20 {
+            step(&mut i, &l, 25);
+            shot(&mut i, &l, format!("b{n:02}.png"));
+        }
+        l.timers.start_pomodoro(now_ms());
+        for p in Page::ALL {
+            i.open_page(p);
+            for _ in 0..60 {
+                step(&mut i, &l, 16);
+            }
+            shot(&mut i, &l, format!("p-{}.png", p.id()));
+        }
+        i.close();
+        for n in 0..24 {
+            step(&mut i, &l, 25);
+            shot(&mut i, &l, format!("c{n:02}.png"));
+        }
     }
 }

@@ -578,7 +578,10 @@ mod tests {
         let mut two = solid([200, 30, 30, 255], 40, 40);
         two.fill_rect(
             tiny_skia::Rect::from_xywh(0.0, 0.0, 40.0, 15.0).unwrap(),
-            &tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(30, 60, 220, 255)), ..Default::default() },
+            &tiny_skia::Paint {
+                shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(30, 60, 220, 255)),
+                ..Default::default()
+            },
             tiny_skia::Transform::identity(),
             None,
         );
@@ -608,7 +611,11 @@ mod tests {
     #[test]
     fn youtube_addresses() {
         let want = Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".to_string());
-        for u in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3", "https://youtu.be/dQw4w9WgXcQ?si=x", "https://music.youtube.com/watch?v=dQw4w9WgXcQ"] {
+        for u in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3",
+            "https://youtu.be/dQw4w9WgXcQ?si=x",
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+        ] {
             assert_eq!(youtube_thumb(u), want, "{u}");
         }
         assert_eq!(youtube_thumb("https://example.org/watch?v=dQw4w9WgXcQ"), None);

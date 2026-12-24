@@ -20,6 +20,7 @@
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
+//! nocta-ctl island media|timer|pomodoro|calc|weather|agenda|toggle|close → Seite der Insel auf-/zuklappen
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
@@ -83,12 +84,26 @@ fn main() {
                 cfg = next;
             }
             let ids = |s: Section| cfg.section(s).iter().map(|w| w.id()).collect::<Vec<_>>();
-            let widgets: Vec<_> = Widget::ALL.iter().map(|w| json!({"id": w.id(), "name": w.name()})).collect();
+            let placed = Section::ALL.into_iter().flat_map(|s| cfg.section(s).clone()).filter(|w| matches!(w, Widget::Separator(_)));
+            let extra = cfg.hidden().into_iter().filter(|w| matches!(w, Widget::Separator(_)));
+            let widgets: Vec<_> =
+                Widget::ALL.into_iter().chain(placed).chain(extra).map(|w| json!({"id": w.id(), "name": w.name()})).collect();
             println!(
                 "{}",
                 json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets})
             );
             true
+        }
+        ["island", page] => {
+            // Seite der Insel auf- oder zuklappen (Super+C öffnet so den Rechner)
+            use std::io::Write;
+            let sent = nocta_shell::panel_socket()
+                .and_then(|p| std::os::unix::net::UnixStream::connect(p).ok())
+                .is_some_and(|mut s| writeln!(s, "{page}").is_ok());
+            if !sent {
+                eprintln!("Leiste nicht erreichbar (läuft nocta-panel?)");
+            }
+            sent
         }
         ["idle", rest @ ..] => {
             // Leerlauf: Bildschirm aus / Sperre nach Sekunden (0 = nie), Compositor speichert
