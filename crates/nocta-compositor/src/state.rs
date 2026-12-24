@@ -474,6 +474,7 @@ impl Nocta {
         self.pip_prune();
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
+        crate::snap::tick(self);
         if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {
             self.needs_redraw = true;
         }

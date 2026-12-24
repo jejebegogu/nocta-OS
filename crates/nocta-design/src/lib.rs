@@ -130,6 +130,8 @@ pub struct Motion {
     pub press: u32,
     pub open: u32,
     pub close: u32,
+    /// Kurz halten, bevor ein Vorschlag erscheint (Einrast-Auswahl am oberen Rand)
+    pub hold: u32,
     pub ease_out: [f32; 4],
     pub ease_spring: [f32; 4],
     pub ease_standard: [f32; 4],

@@ -1157,3 +1157,28 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+
+## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
+**Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
+mehreren Threads dazu; eine handgepflegte Liste aller Zeilen würde schnell veralten.
+**Entscheidung:** Suchfeld oben in der Seitenleiste (Strg+F). Der Suchindex entsteht beim Tippen
+aus dem Inhalt selbst: jede NRow (Titel, Untertitel) und jede NGroup-Überschrift unter einem
+obersten Block mit `objectName` = Seitenname, dazu alle nocta-sysconf-Einstellungen (Gruppe →
+Seite) und die Alltagswörter aus `/usr/share/nocta/settings-search.json` („blaulicht“ →
+Nachtlicht, „kopfhörer“ → Bluetooth). Treffer öffnen die Seite, scrollen zur Zeile und lassen sie
+kurz aufleuchten. Der Starter (Super) liest dieselbe Datei und zeigt ab zwei Buchstaben auch
+Einstellungen; sie öffnen `nocta-settings --page SEITE --find TITEL`.
+**Folgen:** Neue Seite auffindbar machen: `objectName: "Seitenname"` auf ihren obersten Block in
+Main.qml; Alltagswörter optional in settings-search.json.
+
+## D-098 · 2026-12-24 · angenommen · Einrasten erst nach Halten, größere Greifzonen, Alt+Tab ohne Umstapeln
+**Kontext:** Rückmeldungen vom echten PC: Die Layout-Auswahl erschien schon 56 px unter der
+Leiste, Fenster ließen sich kaum in der Größe ändern (7 px Greifrand), Alt+Tab holte jedes
+durchblätterte Fenster nach vorn.
+**Entscheidung:** Oben gegen den Bildschirmrand ziehen zeigt sofort Maximieren (bleibt die
+Vorgabe beim Loslassen); erst nach `motion.hold` (400 ms) Halten kommt die Layout-Auswahl.
+Seitenränder rasten wie bisher nur direkt am Rand ein. Greifrand außen 12 px, Ecken greifen
+entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an den Kanten bleibt das
+Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
+nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
+kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).
