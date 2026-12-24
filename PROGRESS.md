@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-084, D-085, D-086)
+### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-090, D-091, D-092)
 - Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
   eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →
   Widgets. Leiste: Akkus verbundener Geräte (gelb unter 25 %, rot unter 10 %), Trennstriche,

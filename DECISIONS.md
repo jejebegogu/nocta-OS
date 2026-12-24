@@ -847,7 +847,7 @@ nichts tut, sobald ~/.config/nocta/welcome-done existiert („Los geht’s“). 
 „Erste Schritte“ und lässt sich jederzeit wieder öffnen. Die Live-Sitzung startet keinen
 Autostart, dort bleibt der Installer vorn.
 
-## D-084 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
+## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
 „Dynamic Island“, mit aufwendigen Animationen und frei wählbar.
 **Entscheidung:** Die Insel ist ein Baustein der Leiste (`island`), gezeichnet wird sie aber auf
@@ -867,7 +867,7 @@ unnötig große Bilder); Qt/QML (verworfen: D-015, zweiter Prozess in der Leiste
 **Folgen:** Bewegung folgt Einstellungen → Animationen (Bereich „island“). Bedienbar auch mit
 `nocta-ctl island …`.
 
-## D-085 · 2026-12-24 · angenommen · Desktop-Widgets als eigene Glasflächen
+## D-091 · 2026-12-24 · angenommen · Desktop-Widgets als eigene Glasflächen
 **Entscheidung:** `nocta-widgets` legt je Widget eine Layer-Fläche auf die Ebene „Bottom“: über dem
 Hintergrund, unter allen Fenstern, mit dem Glas des Compositors. Ziehen rastet auf 8 px ein,
 Rechtsklick entfernt oder fügt hinzu. Damit der Rechtsklick auf den leeren Schreibtisch ankommt,
@@ -878,7 +878,7 @@ zeigt beides immer dasselbe. Anordnung: `~/.config/nocta/widgets`, Notizen als T
 **Alternativen:** Ein großes durchsichtiges Fenster (verworfen: Glas und Klicks für jede Lücke
 einzeln ausschneiden, bei jeder Änderung den ganzen Bildschirm neu zeichnen).
 
-## D-086 · 2026-12-24 · angenommen · Wetter über Open-Meteo, Google Kalender über iCal
+## D-092 · 2026-12-24 · angenommen · Wetter über Open-Meteo, Google Kalender über iCal
 **Wetter:** [Open-Meteo](https://open-meteo.com/en/docs) braucht weder Konto noch Schlüssel. Der Ort
 wird eingetippt, Nocta ermittelt keinen Standort. Ohne Ort wird nichts abgefragt.
 **Kalender:** Gelesen wird die „Geheime Adresse im iCal-Format“ aus den Google-Einstellungen. Das

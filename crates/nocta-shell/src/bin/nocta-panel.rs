@@ -8,7 +8,7 @@
 //! Jeder Bildschirm bekommt eine eigene Leiste.
 //!
 //! Der Baustein „Insel“ lebt auf einer eigenen Fläche über der Leiste (Namensraum `nocta-island`,
-//! D-084): Aufgeklappt ragt er weit unter die Leiste, ohne dass sie größer wird. Klicks neben dem
+//! D-090): Aufgeklappt ragt er weit unter die Leiste, ohne dass sie größer wird. Klicks neben dem
 //! gezeichneten Körper gehen über den Eingabebereich an das, was darunter liegt. `nocta-ctl island
 //! SEITE` klappt sie über den Socket `nocta-panel-$WAYLAND_DISPLAY.sock` auf.
 

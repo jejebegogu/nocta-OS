@@ -1,4 +1,4 @@
-//! nocta-widgets: Widgets auf dem Schreibtisch (wlr-layer-shell, Ebene „Bottom“, D-085).
+//! nocta-widgets: Widgets auf dem Schreibtisch (wlr-layer-shell, Ebene „Bottom“, D-091).
 //!
 //! Jedes Widget ist eine eigene kleine Fläche (Namensraum `nocta-widget`, Glas vom Compositor),
 //! damit Klicks daneben den Schreibtisch erreichen. Ziehen verschiebt, Rechtsklick auf ein Widget

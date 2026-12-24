@@ -1,4 +1,4 @@
-// Seite „Widgets“ (D-084 bis D-086): Seiten der Insel, Widgets auf dem Schreibtisch, Ort fürs
+// Seite „Widgets“ (D-090 bis D-092): Seiten der Insel, Widgets auf dem Schreibtisch, Ort fürs
 // Wetter und Google Kalender. Alles über `nocta-ctl widgets|weather|calendar`; Leiste und
 // Schreibtisch lesen ihre Dateien danach selbst neu.
 import QtQuick

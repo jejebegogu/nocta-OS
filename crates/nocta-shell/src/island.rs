@@ -1,4 +1,4 @@
-//! Die Insel: eine lebendige Pille in der oberen Leiste (Baustein `island`, D-084).
+//! Die Insel: eine lebendige Pille in der oberen Leiste (Baustein `island`, D-090).
 //!
 //! Zugeklappt zeigt sie, was gerade läuft (Lied mit Cover und tanzenden Balken, Timer, Pomodoro),
 //! jede weitere Aktivität schnürt sich als eigene Pille ab. Ein Klick klappt sie federnd zu einer Karte

@@ -146,12 +146,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   verbundener Geräte (Symbol der Geräteart + gefüllte Batterie + Prozent; unter 25 % `warning`,
   unter 10 % `danger`, lädt `success`), Kalender-Lauftext (230 px, Ränder ausgeblendet, hält unter
   dem Zeiger an). Wird es rechts eng, weicht die Mitte nach links aus.
-- **Insel** (`nocta-island`, D-084): fast schwarze Pille in der Leiste, dahinter ein Schein in den
+- **Insel** (`nocta-island`, D-090): fast schwarze Pille in der Leiste, dahinter ein Schein in den
   Farben des Covers. Laufende Dinge bekommen je eine eigene Pille, die sich wie ein Tropfen
   abschnürt: Timer und Pomodoro mit Kreis (beginnt oben, im Uhrzeigersinn) und Restzeit
   („34 min“, unter einer Minute Sekunden). Klick: Karte 396 px, Breite federt vor der Höhe, Inhalte
   blenden mit Unschärfe über, Reiter unten. Esc oder Klick daneben schließt.
-- **Desktop-Widgets** (`nocta-widget`, D-085): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
+- **Desktop-Widgets** (`nocta-widget`, D-091): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
   Seiten wie in der Insel. Mit Tastaturfokus eine Lagunen-Kante. Rechtsklick öffnet das Menü.
 - **Dock** (`nocta-dock`): Glaspille unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
   Innenabstand `dock.padding`, Lücke `spacing.sm`. Angeheftete Apps (`~/.config/nocta/dock`, eine
