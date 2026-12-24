@@ -48,6 +48,129 @@ pub fn slowdown() -> f32 {
     *F.get_or_init(|| std::env::var("NOCTA_ANIM_SLOW").ok().and_then(|v| v.parse().ok()).filter(|f: &f32| *f >= 1.0).unwrap_or(1.0))
 }
 
+/// Bereiche, die sich einzeln abschalten lassen (Schlüssel, Name in den Einstellungen).
+/// Die Qt-Apps lesen dieselbe Datei (apps/shared/motion.h).
+pub const AREAS: &[(&str, &str)] = &[
+    ("open", "Fenster öffnen"),
+    ("close", "Fenster schließen"),
+    ("minimize", "Minimieren und Zurückholen"),
+    ("maximize", "Maximieren und Andocken"),
+    ("switcher", "Fensterwechsel (Alt+Tab)"),
+    ("shell", "Dock, Leiste, Starter und Kontrollzentrum"),
+    ("island", "Insel"),
+    ("files", "Dateien (Ordner öffnen)"),
+    ("appcenter", "App-Center"),
+    ("apps", "Andere Nocta-Apps"),
+];
+
+/// Bewegungseinstellungen des Benutzers aus `~/.config/nocta/motion`:
+/// `speed=1.5` (Tempo, 0,5–3; 2 = doppelt so schnell), `all=off` (Bewegung reduzieren: alles
+/// aus), `off=open,close` (einzelne Bereiche aus).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    pub speed: f32,
+    pub all_off: bool,
+    pub off: Vec<String>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { speed: 1.0, all_off: false, off: Vec::new() }
+    }
+}
+
+impl Prefs {
+    pub fn parse(src: &str) -> Prefs {
+        let mut p = Prefs::default();
+        for line in src.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            match k.trim() {
+                "speed" => {
+                    if let Ok(f) = v.trim().replace(',', ".").parse::<f32>() {
+                        p.speed = f.clamp(0.5, 3.0);
+                    }
+                }
+                "all" => p.all_off = v.trim() == "off",
+                "off" => p.off = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+                _ => {}
+            }
+        }
+        p
+    }
+    pub fn to_file(&self) -> String {
+        format!(
+            "# Bewegung in Nocta (Einstellungen → Animationen)\nspeed={}\nall={}\noff={}\n",
+            self.speed,
+            if self.all_off { "off" } else { "on" },
+            self.off.join(",")
+        )
+    }
+    /// Läuft der Bereich überhaupt?
+    pub fn enabled(&self, area: &str) -> bool {
+        !self.all_off && !self.off.iter().any(|a| a == area)
+    }
+    /// Faktor auf die Dauer im Bereich; 0 = ohne Bewegung
+    pub fn factor(&self, area: &str) -> f32 {
+        if self.enabled(area) {
+            1.0 / self.speed
+        } else {
+            0.0
+        }
+    }
+}
+
+pub fn prefs_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    Some(base.join("nocta/motion"))
+}
+
+/// Aktuelle Einstellungen. Zwischengespeichert; die Datei wird höchstens einmal pro Sekunde
+/// erneut geprüft (Änderungsdatum), damit Änderungen ohne Neustart greifen.
+pub fn prefs() -> Prefs {
+    use std::sync::Mutex;
+    type Cache = Option<(Instant, Option<std::time::SystemTime>, Prefs)>;
+    static C: Mutex<Cache> = Mutex::new(None);
+    let mut c = C.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if let Some((checked, _, p)) = c.as_ref() {
+        if now.duration_since(*checked) < Duration::from_secs(1) {
+            return p.clone();
+        }
+    }
+    let path = prefs_path();
+    let mtime = path.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok());
+    let p = match c.as_ref() {
+        Some((_, old, p)) if *old == mtime => p.clone(),
+        _ => path.and_then(|p| std::fs::read_to_string(p).ok()).map(|s| Prefs::parse(&s)).unwrap_or_default(),
+    };
+    *c = Some((now, mtime, p.clone()));
+    p
+}
+
+/// Einstellungen speichern (nocta-ctl, Einstellungen-App)
+pub fn save_prefs(p: &Prefs) -> std::io::Result<()> {
+    let path = prefs_path().ok_or_else(|| std::io::Error::other("kein HOME"))?;
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(path, p.to_file())
+}
+
+/// Bereich dieses Prozesses für [`Anim::new`] (z. B. "shell" in Dock und Leiste, "island" in der
+/// Insel). Ohne Aufruf zählt nur Tempo und „alles aus“.
+pub fn set_area(area: &'static str) {
+    let _ = AREA.set(area);
+}
+static AREA: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Dauer einer Animation von `ms` Millisekunden im Bereich `area` nach Tempo, Abschaltung
+/// und Zeitlupe (NOCTA_ANIM_SLOW). Null heißt: sofort am Ziel.
+pub fn scaled(area: &str, ms: u32) -> Duration {
+    Duration::from_secs_f32(ms as f32 / 1000.0 * prefs().factor(area) * slowdown())
+}
+
 /// Eine laufende Animation von `from` nach `to`.
 #[derive(Clone, Copy, Debug)]
 pub struct Anim {
@@ -60,7 +183,7 @@ pub struct Anim {
 
 impl Anim {
     pub fn new(from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
-        let dur = Duration::from_secs_f32(ms as f32 / 1000.0 * slowdown());
+        let dur = scaled(AREA.get().copied().unwrap_or(""), ms);
         Anim { from, to, start: Instant::now(), dur, curve }
     }
     /// Fester Wert (keine Bewegung)
@@ -97,6 +220,21 @@ impl Anim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefs_parse_scale_and_switch_off() {
+        let p = Prefs::parse("speed=2\nall=on\noff=close, island\n");
+        assert_eq!(p.speed, 2.0);
+        assert!(p.enabled("open") && !p.enabled("close") && !p.enabled("island"));
+        assert_eq!(p.factor("open"), 0.5);
+        assert_eq!(p.factor("close"), 0.0);
+        assert_eq!(Prefs::parse(&p.to_file()), p);
+        // Grenzen und „alles aus“
+        assert_eq!(Prefs::parse("speed=9").speed, 3.0);
+        assert_eq!(Prefs::parse("speed=0,5").speed, 0.5);
+        assert!(!Prefs::parse("all=off").enabled("open"));
+        assert_eq!(Prefs::parse("").factor("x"), 1.0);
+    }
 
     #[test]
     fn curves_hit_ends_and_shape() {

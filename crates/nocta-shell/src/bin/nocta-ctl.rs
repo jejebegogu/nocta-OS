@@ -82,6 +82,25 @@ fn main() {
                 }
             }
         }
+        ["icons", rest @ ..] => {
+            // Echte Symbole der beliebten Apps (D-057): zwischengespeicherte zeigen bzw. laden
+            use nocta_shell::brand;
+            let fetch = match rest {
+                [] => false,
+                ["fetch"] => true,
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl icons [fetch]");
+                    std::process::exit(2);
+                }
+            };
+            let mut m = serde_json::Map::new();
+            for b in brand::BRANDS {
+                let p = if fetch { brand::fetch(b) } else { brand::cached(b.id) };
+                m.insert(b.id.into(), p.map(|p| json!(p.to_string_lossy())).unwrap_or(serde_json::Value::Null));
+            }
+            println!("{}", serde_json::Value::Object(m));
+            true
+        }
         ["panel", rest @ ..] => {
             // Belegung der oberen Leiste lesen oder setzen (die Leiste liest die Datei neu)
             use nocta_shell::bar::{Config, Section, Widget};

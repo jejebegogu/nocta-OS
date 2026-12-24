@@ -28,5 +28,5 @@ export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # ~/.config/autostart, die für Nocta gelten (OnlyShowIn/NotShowIn, TryExec).
 # Der polkit-Agent (D-022) fragt nach dem Passwort, wenn Systemänderungen eine Anmeldung brauchen.
 exec /usr/lib/nocta/compositor-start --backend drm --ipc "${XDG_RUNTIME_DIR:-/tmp}/nocta-ipc.sock" \
-    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS NOCTA_IPC; nocta-notifyd & nocta-update-check & { command -v cliphist >/dev/null && wl-paste --watch cliphist -max-items 200 store & } ;  nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & nocta-ctl autostart run >/dev/null & exec ${NOCTA_TERMINAL:-foot}" \
+    -c "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS NOCTA_IPC; nocta-notifyd & nocta-update-check & { sleep 20; nocta-ctl icons fetch >/dev/null 2>&1; } & { command -v cliphist >/dev/null && wl-paste --watch cliphist -max-items 200 store & } ;  nocta-panel & nocta-dock & /usr/lib/nocta/nocta-polkit-agent & nocta-ctl autostart run >/dev/null & exec ${NOCTA_TERMINAL:-foot}" \
     2>"${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"
