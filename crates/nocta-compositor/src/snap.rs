@@ -65,7 +65,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    fn fraction(self) -> (f32, f32, f32, f32) {
+    pub fn fraction(self) -> (f32, f32, f32, f32) {
         match self {
             Slot::Left => (0.0, 0.0, 0.5, 1.0),
             Slot::Right => (0.5, 0.0, 0.5, 1.0),

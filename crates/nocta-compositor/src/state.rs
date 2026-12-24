@@ -80,8 +80,8 @@ pub struct Nocta {
     pub minimized: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>)>,
     /// Fenster, die gerade ins Dock fliegen (schon aus dem Space, nur noch gezeichnet)
     pub leaving: Vec<(Window, smithay::utils::Point<i32, smithay::utils::Logical>, crate::anim::WinAnim)>,
-    /// Dock-Symbole je app_id in globalen logischen Koordinaten (IPC `dock_icons` vom Dock)
-    pub dock_icons: std::collections::HashMap<String, smithay::utils::Rectangle<f64, smithay::utils::Logical>>,
+    /// Dock-Symbole je Bildschirm (Name) und app_id, relativ zur Dock-Fläche dort (IPC `dock_icons`)
+    pub dock_icons: std::collections::HashMap<String, crate::layers::DockIcons>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
     pub wallpaper: std::cell::RefCell<Vec<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
 
@@ -439,10 +439,13 @@ impl Nocta {
             .unwrap_or_default()
     }
 
-    /// Mitte des Dock-Symbols der App; sonst unten mittig auf dem Hauptausgang
+    /// Mitte des Dock-Symbols der App, am liebsten auf dem Bildschirm des Fensters; sonst unten
+    /// mittig auf dem Hauptausgang
     pub fn dock_target(&self, window: &Window) -> smithay::utils::Point<f64, smithay::utils::Logical> {
-        if let Some(r) = self.dock_icons.get(&Self::app_id_of(window)) {
-            return (r.loc.x + r.size.w / 2.0, r.loc.y + r.size.h / 2.0).into();
+        let id = Self::app_id_of(window);
+        let own = self.output_of_window(window);
+        if let Some(p) = own.iter().chain(self.space.outputs()).find_map(|o| self.dock_icon_on(o, &id)) {
+            return p;
         }
         let out = self.primary_output().and_then(|o| self.space.output_geometry(&o)).unwrap_or_default();
         (out.loc.x as f64 + out.size.w as f64 / 2.0, (out.loc.y + out.size.h) as f64 - 30.0).into()

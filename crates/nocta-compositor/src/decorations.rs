@@ -455,10 +455,15 @@ where
 /// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
 ///
 /// Ausnahme `nocta-island`: Die Insel zeichnet ihren fließenden Körper selbst (Verschmelzen und
-/// Teilen geht nicht mit einem rechteckigen Glas), und `nocta-desktop` ist eine unsichtbare
-/// Fläche, die nur Klicks auf den freien Schreibtisch fängt.
+/// Teilen geht nicht mit einem rechteckigen Glas); unsichtbare Flächen ebenso wenig.
 pub fn wants_glass(namespace: &str) -> bool {
-    namespace.starts_with("nocta-") && !matches!(namespace, "nocta-island" | "nocta-desktop")
+    namespace.starts_with("nocta-") && namespace != "nocta-island" && !invisible(namespace)
+}
+
+/// Flächen, die nur den Zeiger fangen und nie gezeichnet werden: `nocta-desktop` (Klicks auf den
+/// freien Schreibtisch) und `nocta-…-edge` (Bildschirmrand, an dem Dock und Leiste ausklappen).
+pub fn invisible(namespace: &str) -> bool {
+    namespace == "nocta-desktop" || (namespace.starts_with("nocta-") && namespace.ends_with("-edge"))
 }
 
 /// Gecachtes Glas einer Shell-Fläche.

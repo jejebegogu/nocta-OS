@@ -15,6 +15,9 @@ use smithay::wayland::shell::wlr_layer::{
     Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
 };
 
+/// Dock-Symbole je app_id, relativ zur Dock-Fläche
+pub type DockIcons = std::collections::HashMap<String, Rectangle<f64, Logical>>;
+
 impl WlrLayerShellHandler for Nocta {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell_state
@@ -29,8 +32,17 @@ impl WlrLayerShellHandler for Nocta {
             return;
         };
         let mut map = layer_map_for_output(&output);
+        let bar = namespace == "nocta-panel";
         if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
             tracing::warn!("Layer-Surface konnte nicht eingeordnet werden: {e}");
+        }
+        // Platz wird in Reihenfolge der Flächen vergeben. Die Leiste geht über die ganze Breite,
+        // auch wenn das Dock an der Seite schneller gestartet ist: seinen Platzhalter dahinter setzen.
+        if bar {
+            for edge in map.layers().filter(|l| l.namespace() == "nocta-dock-edge").cloned().collect::<Vec<_>>() {
+                map.unmap_layer(&edge);
+                let _ = map.map_layer(&edge);
+            }
         }
     }
 
@@ -71,7 +83,9 @@ impl Nocta {
             s.data_map.get::<LayerSurfaceData>().map(|d| d.lock().unwrap().initial_configure_sent).unwrap_or(true)
         });
         let mut map = layer_map_for_output(&output);
+        let zone = map.non_exclusive_zone();
         map.arrange();
+        let zone_changed = map.non_exclusive_zone() != zone;
         if !initial_sent {
             if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
                 layer.layer_surface().send_configure();
@@ -87,6 +101,9 @@ impl Nocta {
             .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
             .is_some_and(|l| l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None);
         drop(map);
+        if zone_changed {
+            self.refit_windows(&output);
+        }
         if exclusive && !self.is_locked() {
             let kb = self.seat.get_keyboard().unwrap();
             if kb.current_focus().as_ref() != Some(surface) {
@@ -104,6 +121,49 @@ impl Nocta {
         }
         self.needs_redraw = true;
         true
+    }
+
+    /// Der freie Bereich hat sich geändert (Dock größer, woanders oder versteckt): maximierte und
+    /// eingerastete Fenster darauf nachziehen.
+    fn refit_windows(&mut self, output: &Output) {
+        let Some(area) = self.usable_area(output) else { return };
+        // Alle Fenster in ihrer Reihenfolge neu setzen: `map_element` hebt jedes nach oben
+        for w in self.space.elements().cloned().collect::<Vec<_>>() {
+            let Some(loc) = self.space.element_location(&w) else { continue };
+            let slot = crate::decorations::WindowData::get(&w).snapped.get();
+            let maximized = crate::decorations::is_maximized(&w);
+            let fits = crate::decorations::is_fullscreen(&w)
+                || !(maximized || slot.is_some())
+                || self.output_of_window(&w).as_ref() != Some(output);
+            if fits {
+                self.space.map_element(w, loc, false);
+            } else if let Some(t) = w.toplevel() {
+                // Maximiert = eingerastet auf die ganze Fläche (gleicher Rand)
+                let r = crate::snap::zone_rect(area, if maximized { (0.0, 0.0, 1.0, 1.0) } else { slot.unwrap().fraction() });
+                let tb = crate::decorations::frame_top(&w);
+                let from = crate::decorations::visual_rect(&w, loc);
+                t.with_pending_state(|s| s.size = Some((r.size.w, r.size.h - tb).into()));
+                t.send_pending_configure();
+                let to = (r.loc.x, r.loc.y + tb).into();
+                self.space.map_element(w.clone(), to, false);
+                let to = crate::decorations::visual_rect(&w, to);
+                crate::decorations::WindowData::get(&w).anim.start(crate::anim::Kind::Resize { from, to });
+            } else {
+                self.set_maximized(&w, true);
+            }
+        }
+    }
+
+    /// Mitte des Symbols von `app` im Dock auf diesem Bildschirm. Ist das Dock gerade versteckt,
+    /// die nächste Stelle am Bildschirmrand.
+    pub fn dock_icon_on(&self, output: &Output, app: &str) -> Option<Point<f64, Logical>> {
+        let r = self.dock_icons.get(&output.name())?.get(app)?;
+        let screen = self.space.output_geometry(output)?.to_f64();
+        let map = layer_map_for_output(output);
+        let dock = map.layers().find(|l| l.namespace() == "nocta-dock")?;
+        let at = map.layer_geometry(dock)?.loc.to_f64() + r.loc + Point::from((r.size.w / 2.0, r.size.h / 2.0));
+        let inside = |v: f64, max: f64| v.clamp(0.0, max);
+        Some(screen.loc + Point::from((inside(at.x, screen.size.w), inside(at.y, screen.size.h))))
     }
 
     /// Shell-Fläche mit diesem Namensraum schließen; `true`, wenn es eine gab.

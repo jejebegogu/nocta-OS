@@ -17,6 +17,7 @@ pub mod control;
 pub mod desktop;
 pub mod devices;
 pub mod dock;
+pub mod dock_widgets;
 pub mod greetd;
 pub mod icons;
 pub mod island;
@@ -33,6 +34,7 @@ pub mod pages;
 pub mod pam;
 pub mod picker;
 pub mod player;
+pub mod reveal;
 pub mod shortcuts;
 pub mod sounds;
 pub mod sysinfo;
@@ -66,6 +68,12 @@ pub fn panel_socket() -> Option<std::path::PathBuf> {
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
     let name = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
     std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::Path::new(&d).join(format!("nocta-panel-{name}.sock")))
+}
+
+/// Befehl an die Leiste: Seite der Insel auf- oder zuklappen; `false`, wenn sie nicht läuft
+pub fn island_command(page: &str) -> bool {
+    use std::io::Write;
+    panel_socket().and_then(|p| std::os::unix::net::UnixStream::connect(p).ok()).is_some_and(|mut s| writeln!(s, "{page}").is_ok())
 }
 
 /// Alle Fenster (inkl. minimierter) laut Compositor.

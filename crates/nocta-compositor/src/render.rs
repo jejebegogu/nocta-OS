@@ -520,6 +520,9 @@ where
     cache.0.borrow()
 }
 
+/// So weit reicht der Schatten einer Shell-Fläche höchstens über ihren Rand
+const SHADE: i32 = 24;
+
 /// Shell-Flächen der Ebenen `layers` auf die Szene `acc` legen (von unten nach oben, zuletzt
 /// geöffnete zuoberst, wie beim Anklicken). `nocta-*` bekommen echtes Glas.
 #[allow(clippy::too_many_arguments)]
@@ -539,9 +542,17 @@ fn shell_elements<R>(
     let map = smithay::desktop::layer_map_for_output(output);
     for &layer in layers {
         let ls: Vec<_> = map.layers_on(layer).cloned().collect();
-        // Die Klickfläche des Schreibtischs ist unsichtbar: gar nicht erst zeichnen
-        for l in ls.iter().filter(|l| l.namespace() != "nocta-desktop") {
+        // Klickfläche des Schreibtischs und Randstreifen sind unsichtbar: gar nicht erst zeichnen
+        for l in ls.iter().filter(|l| !decorations::invisible(l.namespace())) {
             let Some(geo) = map.layer_geometry(l) else { continue };
+            // Ganz aus dem Bild geschoben (verstecktes Dock), auch der Schatten: kein Glas rechnen
+            let screen = Rectangle::<i32, smithay::utils::Logical>::from_size(phys.to_f64().to_logical(scale).to_i32_ceil());
+            if !screen.overlaps(Rectangle::new(
+                (geo.loc.x - SHADE, geo.loc.y - SHADE).into(),
+                (geo.size.w + 2 * SHADE, geo.size.h + 2 * SHADE).into(),
+            )) {
+                continue;
+            }
             let loc = geo.loc.to_physical_precise_round(scale);
             let slot = l.user_data().get_or_insert(|| {
                 let s = crate::anim::AnimSlot::default();
