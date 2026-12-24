@@ -162,7 +162,7 @@ impl Nocta {
         }
         let _ = x.set_maximized(true);
         let _ = x.configure(area);
-        self.space.map_element(w, area.loc, true);
+        self.relocate(&w, area.loc);
         self.needs_redraw = true;
     }
 
@@ -174,7 +174,7 @@ impl Nocta {
         let _ = x.set_maximized(false);
         if let Some(back) = WindowData::get(&w).restore.take() {
             let _ = x.configure(back);
-            self.space.map_element(w, back.loc, true);
+            self.relocate(&w, back.loc);
         }
         self.needs_redraw = true;
     }
@@ -191,12 +191,12 @@ impl Nocta {
             }
             let _ = x.set_fullscreen(true);
             let _ = x.configure(geo);
-            self.space.map_element(window.clone(), geo.loc, true);
+            self.relocate(&window, geo.loc);
         } else {
             let _ = x.set_fullscreen(false);
             if let Some(back) = data.fullscreen.take() {
                 let _ = x.configure(back);
-                self.space.map_element(window.clone(), back.loc, true);
+                self.relocate(&window, back.loc);
             }
         }
         self.needs_redraw = true;
@@ -301,7 +301,7 @@ impl XwmHandler for Nocta {
                     _ => x.geometry(),
                 };
                 let _ = x.configure(geo);
-                self.space.map_element(win, geo.loc, false);
+                self.relocate(&win, geo.loc);
                 self.needs_redraw = true;
                 return;
             }
@@ -332,7 +332,7 @@ impl XwmHandler for Nocta {
                 geo.loc.x = geo.loc.x.clamp(area.loc.x, area.loc.x + area.size.w - geo.size.w);
                 geo.loc.y = geo.loc.y.clamp(area.loc.y, area.loc.y + area.size.h - geo.size.h);
                 if geo.loc != x.geometry().loc {
-                    self.space.map_element(win, geo.loc, false);
+                    self.relocate(&win, geo.loc);
                     self.needs_redraw = true;
                 }
             }
@@ -342,7 +342,7 @@ impl XwmHandler for Nocta {
 
     fn configure_notify(&mut self, _xwm: XwmId, x: X11Surface, geometry: Rectangle<i32, Logical>, _above: Option<u32>) {
         if let Some(w) = window_of(self, &x) {
-            self.space.map_element(w, geometry.loc, false);
+            self.relocate(&w, geometry.loc);
             self.needs_redraw = true;
         }
     }

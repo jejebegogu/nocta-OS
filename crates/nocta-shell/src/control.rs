@@ -49,6 +49,10 @@ pub struct Volume {
 pub struct Wifi {
     pub enabled: bool,
     pub ssid: Option<String>,
+    /// Netzwerkkabel verbunden (Ethernet-Gerät im Zustand „connected“)
+    pub wired: bool,
+    /// Es gibt überhaupt ein WLAN-Gerät (sonst ist „WLAN aus“ kein Fehler)
+    pub wifi_device: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,7 +87,24 @@ pub fn parse_wpctl(s: &str) -> Option<Volume> {
 pub fn parse_nmcli(radio: &str, list: &str) -> Wifi {
     let enabled = radio.trim() == "enabled";
     let ssid = list.lines().find_map(|l| l.strip_prefix("yes:").map(|s| s.replace("\\:", ":"))).filter(|s| !s.is_empty());
-    Wifi { enabled, ssid: if enabled { ssid } else { None } }
+    Wifi { enabled, ssid: if enabled { ssid } else { None }, wired: false, wifi_device: true }
+}
+
+/// `nmcli -t -f TYPE,STATE device`: (Kabel verbunden, WLAN-Gerät vorhanden)
+pub fn parse_devices(text: &str) -> (bool, bool) {
+    let mut wired = false;
+    let mut wifi = false;
+    for l in text.lines() {
+        let mut f = l.splitn(2, ':');
+        let (ty, st) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        if ty == "ethernet" && st.starts_with("connected") && !st.contains("externally") {
+            wired = true;
+        }
+        if ty == "wifi" {
+            wifi = true;
+        }
+    }
+    (wired, wifi)
 }
 
 fn read_num(p: &Path) -> Option<f32> {
@@ -131,8 +152,11 @@ pub fn read() -> State {
             .take(MAX_APPS)
             .collect(),
         brightness: read_backlight(root),
-        wifi: run("nmcli", &["-t", "-f", "WIFI", "radio"])
-            .map(|r| parse_nmcli(&r, &run("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default())),
+        wifi: run("nmcli", &["-t", "-f", "WIFI", "radio"]).map(|r| {
+            let mut w = parse_nmcli(&r, &run("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default());
+            (w.wired, w.wifi_device) = parse_devices(&run("nmcli", &["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default());
+            w
+        }),
         battery: read_battery(root),
     }
 }
@@ -333,6 +357,23 @@ fn glyph_sun(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
         pb.move_to(cx + a.cos() * 7.0, cy + a.sin() * 7.0);
         pb.line_to(cx + a.cos() * 9.0, cy + a.sin() * 9.0);
     }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+    }
+}
+
+/// Netzwerkkabel: Stecker mit drei Kontakten, Kabel nach unten (gleiche Strichstärke wie WLAN)
+pub(crate) fn glyph_ethernet(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    if let Some(r) = tiny_skia::Rect::from_xywh(cx - 6.0, cy - 6.0, 12.0, 9.0) {
+        pb.push_rect(r);
+    }
+    for dx in [-3.0f32, 0.0, 3.0] {
+        pb.move_to(cx + dx, cy - 6.0);
+        pb.line_to(cx + dx, cy - 3.5);
+    }
+    pb.move_to(cx, cy + 3.0);
+    pb.line_to(cx, cy + 7.5);
     if let Some(p) = pb.finish() {
         pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
     }
@@ -570,9 +611,32 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                     pm.stroke_path(&tile, &paint(edge, 1.0), &stroke(1.0), Transform::identity(), None);
                 }
                 let ic = if on { t.color("accent") } else { t.color("text-secondary") };
-                glyph_wifi(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
-                text::draw(&mut pm, "WLAN", body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
-                let sub = if !on { "Aus".to_string() } else { wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into()) };
+                // Mit Kabel und ohne WLAN-Verbindung zeigt die Kachel das Kabel; der Schalter
+                // bleibt WLAN (ohne WLAN-Gerät kein Fehlertext)
+                let wired_only = wifi.wired && wifi.ssid.is_none();
+                if wired_only {
+                    let ic = t.color("accent");
+                    glyph_ethernet(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0, ic);
+                } else {
+                    glyph_wifi(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
+                }
+                let title = if wired_only && !wifi.wifi_device {
+                    "Ethernet"
+                } else if wired_only {
+                    "Netzwerk"
+                } else {
+                    "WLAN"
+                };
+                text::draw(&mut pm, title, body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
+                let sub = if wired_only && !wifi.wifi_device {
+                    "Verbunden".to_string()
+                } else if wired_only {
+                    format!("Ethernet verbunden · WLAN {}", if on { "an" } else { "aus" })
+                } else if !on {
+                    "Aus".to_string()
+                } else {
+                    wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into())
+                };
                 let sub = text::ellipsize(&sub, t.typography.size_caption as f32 + 1.0, Weight::Medium, wf - 56.0);
                 text::draw(
                     &mut pm,
@@ -694,7 +758,9 @@ mod tests {
         assert_eq!(parse_wpctl("Volume: 0.15 [MUTED]"), Some(Volume { level: 0.15, muted: true }));
         assert_eq!(parse_wpctl("Fehler"), None);
         let w = parse_nmcli("enabled\n", "no:Nachbar\nyes:Zuhause\\:5G\n");
-        assert_eq!(w, Wifi { enabled: true, ssid: Some("Zuhause:5G".into()) });
+        assert_eq!(w, Wifi { enabled: true, ssid: Some("Zuhause:5G".into()), wired: false, wifi_device: true });
+        assert_eq!(parse_devices("ethernet:connected\nwifi:disconnected\nloopback:connected (externally)\n"), (true, true));
+        assert_eq!(parse_devices("ethernet:unavailable\nloopback:connected (externally)\n"), (false, false));
         assert_eq!(parse_nmcli("disabled", "yes:X").ssid, None);
     }
 
@@ -728,7 +794,7 @@ mod tests {
             volume: Some(Volume { level: 0.5, muted: false }),
             apps: vec![AppVolume { id: 52, label: "Firefox".into(), icon: "firefox".into(), level: 1.3, muted: false }],
             brightness: Some(0.3),
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
             battery: Some(Battery { percent: 50, charging: false }),
         };
         assert!(height(&full) > height(&empty));

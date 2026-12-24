@@ -323,13 +323,33 @@ impl Nocta {
         if let Some(hit) = self.layer_surface_under(pos, self.shell_layers_at(pos)) {
             return Some(hit);
         }
-        let win = self.space.element_under(pos).and_then(|(window, location)| {
-            window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL).map(|(s, p)| (s, (p + location).to_f64()))
-        });
-        if win.is_some() {
-            return win;
+        // Nur das oberste Fenster an dieser Stelle zählt: liegt dort die Titelleiste eines vorderen
+        // Fensters, bekommt kein Fenster dahinter (und kein Widget) den Zeiger.
+        if let Some((window, on_content)) = self.window_at(pos) {
+            if !on_content {
+                return None;
+            }
+            let location = self.space.element_location(&window)? - window.geometry().loc;
+            return window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL).map(|(s, p)| (s, (p + location).to_f64()));
         }
         self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
+    }
+
+    /// Oberstes Fenster unter dem Punkt, mit Nocta-Titelleiste gerechnet; `true`, wenn der Punkt
+    /// auf dem Inhalt (eigener Oberfläche oder Popup) liegt, `false` auf der Titelleiste. Grundlage
+    /// für Klick, Zeiger, Greifränder, Knöpfe und Super+Ziehen: ein verdecktes Fenster (auch seine
+    /// Titelleiste) wird nie durch ein vorderes hindurch getroffen.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<(Window, bool)> {
+        use smithay::desktop::space::SpaceElement;
+        self.space.elements().rev().find_map(|w| {
+            let loc = self.space.element_location(w)?;
+            let render = loc - w.geometry().loc;
+            if w.is_in_input_region(&(pos - render.to_f64())) {
+                return Some((w.clone(), true));
+            }
+            let framed = crate::decorations::WindowData::get(w).placed.get() && crate::decorations::has_frame(w);
+            (framed && crate::decorations::titlebar_rect(loc, w.geometry().size).to_f64().contains(pos)).then(|| (w.clone(), false))
+        })
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
@@ -563,6 +583,20 @@ impl Nocta {
 
     /// Angeheftete Fenster über alle anderen heben (Reihenfolge untereinander bleibt).
     /// Nur wenn nötig: liegt ein nicht angeheftetes Fenster über einem angehefteten?
+    /// Fenster an eine neue Stelle setzen, ohne seine Lage im Stapel zu ändern. `map_element` von
+    /// smithay legt das Element immer ganz nach oben (auch mit activate = false); dadurch rutschte
+    /// z. B. ein maximiertes Fenster, das seinen Zustand neu meldete, über alle anderen (D-098).
+    pub fn relocate(&mut self, w: &Window, loc: impl Into<smithay::utils::Point<i32, smithay::utils::Logical>>) {
+        let mapped = self.space.elements().any(|e| e == w);
+        let above: Vec<Window> = self.space.elements().skip_while(|e| *e != w).skip(1).cloned().collect();
+        self.space.map_element(w.clone(), loc, false);
+        if mapped {
+            for e in above {
+                self.space.raise_element(&e, false);
+            }
+        }
+    }
+
     pub fn restack_pinned(&mut self) {
         let pinned = |w: &Window| crate::decorations::WindowData::get(w).pinned.get();
         let mut seen_pinned = false;
