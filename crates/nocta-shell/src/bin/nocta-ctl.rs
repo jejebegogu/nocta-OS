@@ -27,7 +27,7 @@
 //! nocta-ctl sound                      → Systemklänge: Aktionen, Lautstärken, eigene Klänge (JSON)
 //! nocta-ctl sound play AKTION          → Klang einer Aktion spielen (still, wenn ausgeschaltet)
 //! nocta-ctl sound preview AKTION | try DATEI → probehören (auch wenn ausgeschaltet)
-//! nocta-ctl sound set all on|off | all volume N | all pitch tief|tiefer|hoch | all reset
+//! nocta-ctl sound set all on|off | all volume N | all style stadion|flach|mix | all mix REGLER N | all mix preset NAME | all pitch tief|tiefer|hoch | all reset
 //! nocta-ctl sound set AKTION on|off | volume N | source builtin:AKTION|own:NAME | reset
 //! nocta-ctl sound import DATEI | remove NAME → eigenen Klang hinzufügen (jedes Format, das ffmpeg liest) bzw. löschen
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)

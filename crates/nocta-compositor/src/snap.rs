@@ -297,7 +297,7 @@ impl Nocta {
         let Some(toplevel) = window.toplevel() else { return };
         self.queue_sound("snap");
         let data = WindowData::get(window);
-        let tb = decorations::titlebar_height();
+        let tb = decorations::frame_top(window);
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
         let maximized = toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
         if data.restore.get().is_none() && !maximized {

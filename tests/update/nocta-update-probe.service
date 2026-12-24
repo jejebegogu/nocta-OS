@@ -1,0 +1,12 @@
+[Unit]
+Description=Nocta: Update-Probe vor dem Boot-Test (nur Update-Test-VM)
+Wants=network-online.target
+After=network-online.target
+Before=nocta-boot-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nocta-update-probe
+
+[Install]
+WantedBy=multi-user.target

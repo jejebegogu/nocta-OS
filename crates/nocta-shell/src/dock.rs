@@ -14,6 +14,29 @@ pub struct Win {
     pub app_id: String,
     pub focused: bool,
     pub minimized: bool,
+    /// Fenstertitel: Ersatz, wenn zur app_id keine Starterdatei passt (z. B. zenity-Dialog
+    /// „Steam installer“ → Steam)
+    pub title: String,
+}
+
+/// App eines Fensters: über die app_id; passt nur eine versteckte Starterdatei (NoDisplay, z. B.
+/// org.gnome.Zenity) oder keine, zählt der Titel (zenity-Dialog „Steam installer“ → Steam).
+fn app_for<'a>(apps: &'a [App], w: &Win) -> Option<&'a App> {
+    let by_id = apps.iter().filter(|a| a.matches(&w.app_id)).min_by_key(|a| a.no_display);
+    match by_id {
+        Some(a) if !a.no_display => Some(a),
+        hidden => app_by_title(apps, &w.title).or(hidden),
+    }
+}
+
+/// App zu einem Fenster ohne passende Starterdatei über den Titel finden: Das erste Wort des
+/// Titels ist der Name einer App (mindestens drei Zeichen, Groß-/Kleinschreibung egal).
+fn app_by_title<'a>(apps: &'a [App], title: &str) -> Option<&'a App> {
+    let first = title.split_whitespace().next()?.trim_matches(|c: char| !c.is_alphanumeric());
+    if first.chars().count() < 3 {
+        return None;
+    }
+    apps.iter().find(|a| a.name.eq_ignore_ascii_case(first))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,11 +74,18 @@ pub fn entries(pinned: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
         })
         .collect();
     for w in wins {
-        let idx = out.iter().position(|e| e.app.as_ref().is_some_and(|a| a.matches(&w.app_id)) || e.key == format!("window:{}", w.app_id));
+        let own = app_for(apps, w);
+        let idx = out.iter().position(|e| {
+            e.app.as_ref().is_some_and(|a| match own {
+                // Pinned-Eintrag derselben App, auch wenn mehrere Starterdateien passen
+                Some(o) => o.id == a.id || (!o.no_display && a.matches(&w.app_id)),
+                None => false,
+            }) || e.key == format!("window:{}", w.app_id)
+        });
         let idx = match idx {
             Some(i) => i,
             None => {
-                let app = apps.iter().find(|a| a.matches(&w.app_id)).cloned();
+                let app = own.cloned();
                 out.push(Entry {
                     key: app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| format!("window:{}", w.app_id)),
                     label: app.as_ref().map(|a| a.name.clone()).unwrap_or_else(|| w.app_id.clone()),
@@ -256,9 +286,9 @@ mod tests {
     fn pinned_first_then_running_with_flags() {
         let apps = vec![app("org.codeberg.dnkl.foot", "foot"), app("files", "nocta-files")];
         let wins = vec![
-            Win { app_id: "foot".into(), focused: true, minimized: false },
-            Win { app_id: "foot".into(), focused: false, minimized: true },
-            Win { app_id: "fremd".into(), focused: false, minimized: false },
+            Win { app_id: "foot".into(), focused: true, minimized: false, title: String::new() },
+            Win { app_id: "foot".into(), focused: false, minimized: true, title: String::new() },
+            Win { app_id: "fremd".into(), focused: false, minimized: false, title: String::new() },
         ];
         let e = entries(&["org.codeberg.dnkl.foot".into(), "files".into()], &apps, &wins);
         assert_eq!(e.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["org.codeberg.dnkl.foot", "files", "window:fremd"]);
@@ -267,6 +297,23 @@ mod tests {
         assert!(!e[1].running());
         assert!(!e[2].pinned && e[2].running());
         assert_eq!(Layout::new(&e).divider, Some(2));
+    }
+
+    #[test]
+    fn dialog_without_desktop_file_joins_app_by_title() {
+        let mut steam = app("steam", "steam");
+        steam.name = "Steam".into();
+        let apps = vec![steam];
+        let zenity =
+            parse("org.gnome.Zenity", "[Desktop Entry]\nType=Application\nName=Zenity\nExec=zenity\nNoDisplay=true\n", "de").unwrap();
+        let apps = vec![apps[0].clone(), zenity];
+        let wins = vec![
+            Win { app_id: "zenity".into(), focused: true, minimized: false, title: "Steam installer".into() },
+            Win { app_id: "zenity".into(), focused: false, minimized: false, title: "Frage".into() },
+        ];
+        let e = entries(&[], &apps, &wins);
+        assert_eq!(e.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["steam", "org.gnome.Zenity"]);
+        assert_eq!(e[0].icon, "steam");
     }
 
     #[test]
@@ -284,7 +331,7 @@ mod tests {
     #[test]
     fn render_marks_running_and_focused_apps() {
         let apps = vec![app("a", "a"), app("b", "b")];
-        let wins = vec![Win { app_id: "a".into(), focused: true, minimized: false }];
+        let wins = vec![Win { app_id: "a".into(), focused: true, minimized: false, title: String::new() }];
         let e = entries(&["a".into(), "b".into()], &apps, &wins);
         let ic: Vec<_> = e.iter().map(|e| icons::fallback(&e.label, tokens().dock.icon_size)).collect();
         let (w, h, px) = render(&e, &ic, &[], &[]);

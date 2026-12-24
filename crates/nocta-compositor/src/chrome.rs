@@ -623,6 +623,17 @@ pub fn corner_patch(r: i32, right: bool, scene: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Wie `corner_patch`, auch für die oberen Ecken (`top`): Szene und Ergebnis werden dafür
+/// senkrecht gespiegelt.
+pub fn corner_patch_any(r: i32, right: bool, top: bool, scene: &[u8]) -> Vec<u8> {
+    if !top {
+        return corner_patch(r, right, scene);
+    }
+    let row = (r * 4) as usize;
+    let flip = |v: &[u8]| -> Vec<u8> { v.chunks(row).rev().flatten().copied().collect() };
+    flip(&corner_patch(r, right, &flip(scene)))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RimKey {
     pub width: i32,

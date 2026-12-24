@@ -100,6 +100,15 @@ pub fn fullscreen_centered(out: Rectangle<i32, Logical>, size: smithay::utils::S
     (out.loc.x + (out.size.w - size.w).max(0) / 2, out.loc.y + (out.size.h - size.h).max(0) / 2).into()
 }
 
+/// Freier Bereich mit demselben Abstand zu Leiste, Dock und Rand wie eingerastete Fenster
+fn inset(a: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    let g = nocta_design::tokens().spacing("sm") as i32;
+    if a.size.w <= 4 * g || a.size.h <= 4 * g {
+        return a;
+    }
+    Rectangle::new((a.loc.x + g, a.loc.y + g).into(), (a.size.w - 2 * g, a.size.h - 2 * g).into())
+}
+
 /// Wie `decorations::has_frame`, aber schon vor dem Abbilden (ohne `Window`)
 fn x11_wants_frame(x: &X11Surface) -> bool {
     use smithay::xwayland::xwm::WmWindowType as T;
@@ -128,7 +137,7 @@ impl Nocta {
         }
         let area = self.usable_area(&out).unwrap_or(full);
         let top = if x11_wants_frame(x) { crate::decorations::titlebar_height() } else { 0 };
-        let area = Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into());
+        let area = inset(Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into()));
         geo.size.w = geo.size.w.clamp(1, area.size.w);
         geo.size.h = geo.size.h.clamp(1, area.size.h);
         // Programme, die eine eigene Lage wünschen (≠ 0,0 und ganz im nutzbaren Bereich), behalten sie
@@ -317,7 +326,7 @@ impl XwmHandler for Nocta {
             if let Some(area) = self.output_of_window(&win).and_then(|o| self.usable_area(&o)) {
                 let top = crate::decorations::frame_top(&win);
                 let area: Rectangle<i32, Logical> =
-                    Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into());
+                    inset(Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into()));
                 geo.size.w = geo.size.w.clamp(1, area.size.w);
                 geo.size.h = geo.size.h.clamp(1, area.size.h);
                 geo.loc.x = geo.loc.x.clamp(area.loc.x, area.loc.x + area.size.w - geo.size.w);

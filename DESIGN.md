@@ -215,11 +215,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Klang (D-062)
-Rund und tief wie eine Marimba mit weichem Schlägel, nie Glocke oder Piepen: weiche Anschläge,
-Schwerpunkt unter 400 Hz, praktisch nichts über 2 kHz, alles in D-Dur-Pentatonik. Gegenteile sind
-Spiegelbilder (maximieren steigt, verkleinern fällt). Häufige Klänge (Fenster, Lautstärke) sind leiser
-als Meldungen. Meldungen klingen dunkel und
-gleichmäßig: weicher Einsatz statt Anschlag, keine hellen Obertöne, keine Lautstärkespitzen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
+Drei Stile, umschaltbar: „Stadion“ (Vorgabe) ist kurz, satt und trocken wie das Menü eines Fußballspiels:
+weicher Kick, dunkler Wusch, warmer Synthton. „Flach“ ist ein einziger gleitender Ton ohne Anschläge.
+„Selbst gemischt“ gibt
+dem Nutzer die Regler dafür. Für die mitgelieferten gilt: ein Ereignis je Klang, keine schrillen Höhen, D-Dur-Pentatonik, Gegenteile laufen
+gegenläufig (maximieren steigt, verkleinern fällt), Häufiges (Fenster, Lautstärke) ist leiser als
+Meldungen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
 
 ## Barrierefreiheit
 Kontraste wie oben, Tastatur vollständig bedienbar, Screenreader über AT-SPI (Qt),

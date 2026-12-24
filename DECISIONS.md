@@ -768,9 +768,13 @@ gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Ein
 hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
 höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
 Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
-**Nachtrag 2026-12-24:** Auf guten Kopfhörern klangen Mitteilungen noch zu hell (Oktave um 500 Hz, harter
-Einsatz). Obertöne fallen jetzt in allen Klängen ab 380 Hz („hoch“: 640) steil ab, Meldungen setzen
-weicher ein und halten ihre Lautstärke; `generate.py` prüft beides.
+**Nachtrag 2026-12-24:** Dem Auftraggeber waren die ersten Klänge zu hell und zu spitz (Herunterfahren hatte
+drei Anschläge). Jetzt gibt es zwei Stile (`sounds.json`: `style`): „Stadion“ (Vorgabe), auf seinen Wunsch an
+den Menüs von Fußballspielen orientiert, aber vollständig selbst berechnet, und „Flach“, ein gleitender Ton
+je Klang ohne alles über 300 Hz (Tief). `generate.py` prüft Höhen und Verlauf für alle 150 Dateien.
+Dritter Stil „Selbst gemischt“ (`sounds/mix.rs`): Geschmack lässt sich nicht erraten, also stellt der Nutzer
+Filter, Tonhöhe, Kick, Wusch, Töne, Einsatz und Länge selbst ein. Ausgeliefert werden Spuren je Klang; die
+fertige Datei entsteht beim ersten Abspielen in `$XDG_RUNTIME_DIR/nocta/klangmix`.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.
@@ -1076,3 +1080,16 @@ werden im nutzbaren Bereich unter Leiste, über Dock und mit Platz für die Tite
 platziert; Maximieren ebenso. Super + linke Maustaste verschiebt jedes Fenster.
 **Folgen:** Der App-Test in der VM startet Apps jetzt wie die Sitzung mit Wayland und Xwayland
 (vorher nur Xwayland, daher die X11-Bilder).
+
+## D-094 · 2026-12-24 · angenommen · Apps mit eigener Titelleiste: kein zweiter Rahmen, aber Nocta-Form
+**Kontext:** Bildprüfung des VM-Laufs: Obsidian und ArtCraft zeigten ihre eigenen Fensterknöpfe
+und darüber Noctas Rahmen (doppelt); ChatGPT und Steam hatten keinen Rahmen, eckige Ecken und
+klebten an Leiste, Dock und Rand.
+**Entscheidung:** Wer seine Titelleiste selbst zeichnet (Wayland: xdg-decoration „clientseitig“,
+X11: Motif-Dekoration 0), bekommt keinen Nocta-Rahmen, aber Nocta-Schatten, runde Ecken
+(Ecken-Flicken mit der Szene dahinter, wie die unteren Ecken gerahmter Fenster) und beim
+Platzieren denselben Abstand zu Leiste, Dock und Rand wie eingerastete Fenster. Alle anderen
+Fenster behalten den Nocta-Rahmen (Qt, GTK, Firefox, Electron mit Systemrahmen).
+**Folgen:** Kein doppelter Knopfsatz mehr; schließen und verschieben über die Knöpfe der App,
+Super+Q und Super+Ziehen. Die Ecken-Flicken überdecken auch die schwarzen Ecken von
+GTK4-Dialogen über X11 (KI-COMP-017).

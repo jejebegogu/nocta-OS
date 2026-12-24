@@ -1,11 +1,14 @@
 //! Systemklänge (D-062): welche Aktion welchen Ton wie laut spielt, eigene Töne einlesen, abspielen.
 //!
-//! Die mitgelieferten Klänge liegen als WAV in drei Tonlagen unter `/usr/share/nocta/sounds` (erzeugt von
-//! `design/sounds/generate.py`), eigene in `~/.local/share/nocta/sounds`. Eigene Dateien wandelt
+//! Die mitgelieferten Klänge liegen als WAV je Stil und Tonlage unter `/usr/share/nocta/sounds/STIL/LAGE`
+//! (erzeugt von `design/sounds/generate.py`), eigene in `~/.local/share/nocta/sounds`. Eigene Dateien wandelt
 //! ffmpeg beim Hinzufügen einmal in WAV um: So geht jedes Format, das ffmpeg kennt, das Abspielen
 //! startet ohne Verzögerung, und das Original darf danach verschwinden. Abgespielt wird mit
 //! `pw-play` (PipeWire). Einstellungen: `~/.config/nocta/sounds.json`, nur Abweichungen.
 
+pub mod mix;
+
+use mix::Mix;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -59,6 +62,10 @@ pub const FORMATS: [&str; 20] = [
     "amr", "caf",
 ];
 
+/// Stile der mitgelieferten Klänge: Kennung (= Ordner) und Name; der erste ist die Vorgabe
+pub const STYLES: [(&str, &str); 3] = [("stadion", "Stadion"), ("flach", "Flach"), (MIX, "Selbst gemischt")];
+/// Dieser Stil wird aus Spuren gemischt ([`mix`]); Tonlagen gibt es dort nicht, dafür einen Regler.
+const MIX: &str = "mix";
 /// Tonlagen der mitgelieferten Klänge: Kennung (= Ordner) und Name; die erste ist die Vorgabe
 pub const PITCHES: [(&str, &str); 3] = [("tief", "Tief"), ("tiefer", "Noch tiefer"), ("hoch", "Hoch")];
 
@@ -99,9 +106,9 @@ impl Source {
             Source::Own(n) => format!("own:{n}"),
         }
     }
-    fn path(&self, pitch: &str) -> Option<PathBuf> {
+    fn path(&self, c: &Config) -> Option<PathBuf> {
         match self {
-            Source::Builtin(i) => Some(builtin_dir().join(pitch).join(format!("{i}.wav"))),
+            Source::Builtin(i) => Some(c.builtin(i)),
             Source::Own(n) => own_dir().map(|d| d.join(format!("{n}.wav"))),
         }
     }
@@ -123,19 +130,24 @@ pub struct Setting {
 pub struct Config {
     pub on: bool,
     pub volume: f32,
+    /// Stil der mitgelieferten Klänge ([`STYLES`])
+    pub style: &'static str,
     /// Tonlage der mitgelieferten Klänge ([`PITCHES`])
     pub pitch: &'static str,
+    /// Regler des Stils „Selbst gemischt“
+    pub mix: Mix,
     events: BTreeMap<String, Setting>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { on: true, volume: 1.0, pitch: PITCHES[0].0, events: BTreeMap::new() }
+        Config { on: true, volume: 1.0, style: STYLES[0].0, pitch: PITCHES[0].0, mix: Mix::default(), events: BTreeMap::new() }
     }
 }
 
-fn pitch(id: &str) -> Option<&'static str> {
-    PITCHES.iter().map(|p| p.0).find(|p| *p == id)
+/// Kennung in [`STYLES`] oder [`PITCHES`] nachschlagen
+fn known(list: &[(&'static str, &str)], id: &str) -> Option<&'static str> {
+    list.iter().map(|p| p.0).find(|p| *p == id)
 }
 
 fn level(v: &Value) -> Option<f32> {
@@ -146,7 +158,9 @@ impl Config {
     pub fn parse(text: &str) -> Config {
         let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         let mut c = Config { on: v["on"].as_bool().unwrap_or(true), volume: level(&v["volume"]).unwrap_or(1.0), ..Config::default() };
-        c.pitch = v["pitch"].as_str().and_then(pitch).unwrap_or(c.pitch);
+        c.style = v["style"].as_str().and_then(|s| known(&STYLES, s)).unwrap_or(c.style);
+        c.pitch = v["pitch"].as_str().and_then(|p| known(&PITCHES, p)).unwrap_or(c.pitch);
+        c.mix = Mix::parse(&v["mix"]);
         for e in &EVENTS {
             let s = &v["events"][e.id];
             if s.is_object() {
@@ -175,7 +189,7 @@ impl Config {
             .filter(|(id, s)| event(id).is_some_and(|e| **s != default_setting(e)))
             .map(|(id, s)| (id.clone(), json!({"on": s.on, "volume": s.volume, "source": s.source.text()})))
             .collect();
-        json!({"on": self.on, "volume": self.volume, "pitch": self.pitch, "events": events})
+        json!({"on": self.on, "volume": self.volume, "style": self.style, "pitch": self.pitch, "mix": self.mix.to_json(), "events": events})
     }
 
     /// Erst daneben schreiben, dann umbenennen: Ein Leser sieht nie eine halbe Datei.
@@ -204,8 +218,37 @@ impl Config {
 
     /// Eingestellte Datei; ist ein eigener Klang verschwunden, der mitgelieferte.
     fn file(&self, e: &Event) -> PathBuf {
-        let own = self.get(e).source.path(self.pitch).filter(|p| p.is_file());
-        own.unwrap_or_else(|| builtin_dir().join(self.pitch).join(format!("{}.wav", e.id)))
+        let own = self.get(e).source.path(self).filter(|p| p.is_file());
+        own.unwrap_or_else(|| self.builtin(e.id))
+    }
+
+    /// Mitgelieferter Klang einer Aktion im eingestellten Stil und in der eingestellten Tonlage
+    fn builtin(&self, id: &str) -> PathBuf {
+        let shipped = |style: &str| builtin_dir().join(style).join(self.pitch).join(format!("{id}.wav"));
+        if self.style == MIX {
+            return self.mixed(id).unwrap_or_else(|| shipped(STYLES[0].0));
+        }
+        shipped(self.style)
+    }
+
+    /// Selbst gemischter Klang als fertige Datei im Laufzeitordner; er entsteht beim ersten Abspielen.
+    fn mixed(&self, id: &str) -> Option<PathBuf> {
+        let dir = base("XDG_RUNTIME_DIR", ".cache")?.join("nocta/klangmix");
+        let file = dir.join(format!("{id}.{}.wav", self.mix.code()));
+        if file.is_file() {
+            return Some(file);
+        }
+        let (pcm, rate) = mix::load(&builtin_dir().join(MIX), id, self.mix)?;
+        std::fs::create_dir_all(&dir).ok()?;
+        // Frühere Einstellungen dieses Klangs aufräumen (wer gerade spielt, hat die Datei schon offen)
+        for old in std::fs::read_dir(&dir).ok()?.flatten() {
+            if old.file_name().to_string_lossy().starts_with(&format!("{id}.")) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        let tmp = dir.join(format!(".neu-{}-{id}", std::process::id()));
+        std::fs::write(&tmp, write_wav(&pcm, rate)).and_then(|_| std::fs::rename(&tmp, &file)).ok()?;
+        Some(file)
     }
 }
 
@@ -248,12 +291,12 @@ pub fn own_sounds() -> Vec<String> {
 
 // ---- WAV -------------------------------------------------------------------------------------
 
-/// Samples (Stereo, verschränkt) und Abtastrate einer 16-Bit-WAV-Datei; None bei anderem Aufbau.
+/// Samples (Stereo, verschränkt; Mono wird verdoppelt) und Abtastrate einer 16-Bit-WAV-Datei; None bei anderem Aufbau.
 fn read_wav(data: &[u8]) -> Option<(Vec<i16>, usize)> {
     if data.get(..4)? != b"RIFF" || data.get(8..12)? != b"WAVE" {
         return None;
     }
-    let (mut i, mut rate) = (12, None);
+    let (mut i, mut rate, mut mono) = (12, None, false);
     while let Some(head) = data.get(i..i + 8) {
         let len = u32::from_le_bytes(head[4..8].try_into().ok()?) as usize;
         let body = &data[i + 8..data.len().min(i + 8 + len)];
@@ -261,9 +304,13 @@ fn read_wav(data: &[u8]) -> Option<(Vec<i16>, usize)> {
             b"fmt " => {
                 let u16at = |o: usize| body.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
                 let hz = body.get(4..8).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-                rate = hz.filter(|hz| *hz > 0 && u16at(2) == Some(2) && u16at(14) == Some(16));
+                mono = u16at(2) == Some(1);
+                rate = hz.filter(|hz| *hz > 0 && (mono || u16at(2) == Some(2)) && u16at(14) == Some(16));
             }
-            b"data" => return Some((body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect(), rate?)),
+            b"data" => {
+                let s = body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+                return Some((if mono { s.flat_map(|s| [s, s]).collect() } else { s.collect() }, rate?));
+            }
             _ => {}
         }
         i += 8 + len + (len & 1);
@@ -271,14 +318,14 @@ fn read_wav(data: &[u8]) -> Option<(Vec<i16>, usize)> {
     None
 }
 
-fn write_wav(pcm: &[i16]) -> Vec<u8> {
+fn write_wav(pcm: &[i16], rate: usize) -> Vec<u8> {
     let len = (pcm.len() * 2) as u32;
     let mut o = Vec::with_capacity(44 + pcm.len() * 2);
     o.extend(b"RIFF");
     o.extend((36 + len).to_le_bytes());
     o.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    o.extend((RATE as u32).to_le_bytes());
-    o.extend((RATE as u32 * 4).to_le_bytes());
+    o.extend((rate as u32).to_le_bytes());
+    o.extend((rate as u32 * 4).to_le_bytes());
     o.extend(b"\x04\0\x10\0data");
     o.extend(len.to_le_bytes());
     pcm.iter().for_each(|s| o.extend(s.to_le_bytes()));
@@ -357,7 +404,7 @@ pub fn import(file: &Path) -> Result<(String, bool), String> {
     let stem: String = file.file_stem().unwrap_or_default().to_string_lossy().chars().filter(|c| !c.is_control()).take(60).collect();
     let stem = stem.trim().trim_start_matches('.');
     let stem = if stem.is_empty() { "Klang" } else { stem };
-    let data = write_wav(&pcm);
+    let data = write_wav(&pcm, RATE);
     // Gleicher Name: gleicher Inhalt wird wiederverwendet, anderer bekommt eine Nummer
     let name = std::iter::once(stem.to_string())
         .chain((2..).map(|n| format!("{stem} ({n})")))
@@ -430,7 +477,7 @@ pub fn preview_file(file: &Path) -> Result<Player, String> {
     let (pcm, _) = decode(file)?;
     let dir = base("XDG_RUNTIME_DIR", ".cache").ok_or("kein Benutzerordner")?.join("nocta");
     let tmp = dir.join("vorhoeren.wav");
-    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, write_wav(&pcm))).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, write_wav(&pcm, RATE))).map_err(|e| e.to_string())?;
     player(&tmp, Config::load().volume).ok_or_else(|| "nicht abspielbar".into())
 }
 
@@ -489,7 +536,11 @@ pub fn state_json() -> Value {
                    "default": s == default_setting(e)})
         })
         .collect();
-    json!({"ok": true, "on": c.on, "volume": c.volume, "pitch": c.pitch,
+    json!({"ok": true, "on": c.on, "volume": c.volume, "style": c.style, "pitch": c.pitch,
+           "mix": mix::KNOBS.iter().zip(c.mix.0).map(|(k, v)| json!({"id": k.id, "name": k.name, "min": k.min, "max": k.max,
+               "step": k.step, "unit": k.unit, "value": v})).collect::<Vec<_>>(),
+           "presets": mix::PRESETS.map(|(id, name, m)| json!({"id": id, "label": name, "active": m == c.mix})),
+           "styles": STYLES.map(|(id, name)| json!({"value": id, "label": name})),
            "pitches": PITCHES.map(|(id, name)| json!({"value": id, "label": name})), "events": events, "own": own_sounds(), "formats": FORMATS,
            "max_seconds": MAX_SECONDS})
 }
@@ -502,7 +553,19 @@ pub fn change(args: &[&str]) -> Result<(), String> {
         ["all", "on"] => c.on = true,
         ["all", "off"] => c.on = false,
         ["all", "volume", v] => c.volume = num(v)?,
-        ["all", "pitch", p] => c.pitch = pitch(p).ok_or("unbekannte Tonlage")?,
+        ["all", "pitch", p] => c.pitch = known(&PITCHES, p).ok_or("unbekannte Tonlage")?,
+        ["all", "style", s] => c.style = known(&STYLES, s).ok_or("unbekannter Stil")?,
+        // Wer am Mischer dreht, will ihn auch hören: schaltet gleich auf diesen Stil um
+        ["all", "mix", "preset", p] => {
+            c.mix = mix::PRESETS.iter().find(|x| x.0 == *p).ok_or("unbekannte Vorlage")?.2;
+            c.style = MIX;
+        }
+        ["all", "mix", knob, v] => {
+            if !c.mix.set(knob, v) {
+                return Err("unbekannter Regler oder keine Zahl".into());
+            }
+            c.style = MIX;
+        }
         ["all", "reset"] => c = Config::default(),
         [id, rest @ ..] => {
             let e = event(id).ok_or("unbekannte Aktion")?;
@@ -512,7 +575,7 @@ pub fn change(args: &[&str]) -> Result<(), String> {
                 ["off"] => s.on = false,
                 ["volume", v] => s.volume = num(v)?,
                 ["source", v] => {
-                    s.source = Source::parse(v).filter(|x| x.path(c.pitch).is_some_and(|p| p.is_file())).ok_or("Klang nicht gefunden")?;
+                    s.source = Source::parse(v).filter(|x| x.path(&c).is_some_and(|p| p.is_file())).ok_or("Klang nicht gefunden")?;
                 }
                 ["reset"] => s = default_setting(e),
                 _ => return Err("unbekannte Einstellung".into()),
@@ -531,8 +594,9 @@ mod tests {
     #[test]
     fn every_event_has_a_shipped_sound() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system/overlay/usr/share/nocta/sounds");
-        for (pitch, _) in PITCHES {
-            let dir = dir.join(pitch);
+        let all = STYLES.iter().filter(|s| s.0 != MIX).flat_map(|s| PITCHES.map(|p| format!("{}/{}", s.0, p.0)));
+        for pitch in all {
+            let dir = dir.join(&pitch);
             for e in &EVENTS {
                 let (pcm, rate) = read_wav(&std::fs::read(dir.join(format!("{}.wav", e.id))).expect(e.id)).expect(e.id);
                 assert!(peak(&pcm) > 0.05 && peak(&pcm) < 0.55, "{pitch}/{}: Spitze {}", e.id, peak(&pcm));
@@ -547,10 +611,14 @@ mod tests {
         let mut c = Config::default();
         assert_eq!(c.to_json()["events"], json!({}));
         c.pitch = "hoch";
+        c.style = "flach";
+        c.mix.0[0] = 300;
         let e = event("minimize").unwrap();
         c.set(e, Setting { on: false, volume: 0.5, source: Source::Own("Plopp".into()) });
         assert_eq!(Config::parse(&c.to_json().to_string()), c);
         assert_eq!(Config::parse("kaputt"), Config::default());
+        assert_eq!(Config::parse(r#"{"style":"../..","pitch":"tiefer"}"#).style, STYLES[0].0);
+        assert!(c.file(event("error").unwrap()).ends_with("flach/hoch/error.wav"));
         let bad = Config::parse(r#"{"volume":99,"events":{"minimize":{"source":"own:../../etc/passwd","volume":"laut"}}}"#);
         assert_eq!(bad.volume, 1.5);
         assert_eq!(bad.get(e), default_setting(e));
@@ -587,7 +655,7 @@ mod tests {
         assert!(peak(&out) < 0.25, "laute Datei wird leiser: {}", peak(&out));
         assert!(out[..RATE / 10].iter().any(|s| s.abs() > 1000), "Stille am Anfang ist weg");
         assert!(prepare(&[0; 1000]).is_err());
-        assert_eq!(read_wav(&write_wav(&out)).unwrap(), (out, RATE));
+        assert_eq!(read_wav(&write_wav(&out, RATE)).unwrap(), (out, RATE));
     }
 
     #[test]

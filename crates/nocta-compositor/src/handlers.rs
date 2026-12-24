@@ -343,7 +343,7 @@ impl Nocta {
         let Some(out) = self.space.output_geometry(&output) else {
             return;
         };
-        let tb = decorations::titlebar_height();
+        let tb = decorations::frame_top(window);
         let data = WindowData::get(window);
         if data.fullscreen.get().is_some() {
             // Startet im Vollbild (vor dem ersten Buffer angefragt): ganzer Bildschirm; für später
@@ -359,6 +359,13 @@ impl Nocta {
         // Nutzbarer Bereich (ohne Leiste und Dock). Zu große Fenster (Electron-Apps merken sich
         // ihre letzte Größe, oft von einem anderen Bildschirm) werden passend verkleinert.
         let area = self.usable_area(&output).unwrap_or(out);
+        // Abstand zu Leiste, Dock und Rand wie bei eingerasteten Fenstern
+        let g = nocta_design::tokens().spacing("sm") as i32;
+        let area = if area.size.w > 4 * g && area.size.h > 4 * g {
+            Rectangle::new((area.loc.x + g, area.loc.y + g).into(), (area.size.w - 2 * g, area.size.h - 2 * g).into())
+        } else {
+            area
+        };
         let mut size = window.geometry().size;
         let (max_w, max_h) = (area.size.w, (area.size.h - tb).max(1));
         if size.w > max_w || size.h > max_h {
@@ -468,7 +475,7 @@ impl Nocta {
             (area.size.w - 2 * g, area.size.h - 2 * g).into(),
         );
         let data = WindowData::get(window);
-        let tb = decorations::titlebar_height();
+        let tb = decorations::frame_top(window);
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
         let was = toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
         if was != on && data.placed.get() {
@@ -537,11 +544,25 @@ impl XdgDecorationHandler for Nocta {
             toplevel.send_pending_configure();
         }
     }
-    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        // Nocta bleibt bei Server-Side-Decorations, damit alle Fenster einheitlich aussehen.
-        self.new_decoration(toplevel);
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
+        // Wünscht eine App ausdrücklich „clientseitig“ (Electron ohne Systemrahmen zeichnet eigene
+        // Knöpfe), bekommt sie keinen zweiten Nocta-Rahmen, sondern Schatten und runde Ecken
+        // (D-094). Alle anderen bleiben bei Server-Side, damit Fenster einheitlich aussehen.
+        let csd = mode == DecorationMode::ClientSide;
+        if let Some(w) = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)) {
+            WindowData::get(w).csd.set(csd);
+            self.needs_redraw = true;
+        }
+        toplevel
+            .with_pending_state(|s| s.decoration_mode = Some(if csd { DecorationMode::ClientSide } else { DecorationMode::ServerSide }));
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
+        }
     }
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        if let Some(w) = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)) {
+            WindowData::get(w).csd.set(false);
+        }
         self.new_decoration(toplevel);
     }
 }

@@ -456,7 +456,8 @@ apps_check() {
         tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
         if [ "${now:-0}" -gt "$before" ]; then
             msg="$msg ${id}win=ok"
-            sleep 5  # erstes Bild der App abwarten
+            # Inhalt abwarten (Claude lädt seine Oberfläche nach dem ersten Fenster noch nach)
+            sleep 25
             # Der Test meldet nocta nicht über PAM an, daher fragt der Schlüsselbund nach dem
             # Passwort (in der Sitzung entsperrt ihn die Anmeldung, keyring_check). Für das Bild schließen.
             nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
@@ -587,7 +588,9 @@ drm_check() {
     while [ $i -lt 30 ] && [ ! -S "$rt/ipc.sock" ]; do sleep 1; i=$((i + 1)); done
     XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" nocta-panel >/run/nocta-panel.log 2>&1 &
     panel_pid=$!
-    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" nocta-dock >/run/nocta-dock.log 2>&1 &
+    # Wie nocta-session: Flatpak-Starter (hier die von nocta, der die Test-Apps installiert)
+    XDG_DATA_DIRS=/home/nocta/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
+        XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test NOCTA_IPC="$rt/ipc.sock" nocta-dock >/run/nocta-dock.log 2>&1 &
     dock_pid=$!
     XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=wl-test HOME=/root foot -T "nocta@vm: ~" fish -C 'limp bizzkit' >/run/nocta-foot.log 2>&1 &
     foot_pid=$!

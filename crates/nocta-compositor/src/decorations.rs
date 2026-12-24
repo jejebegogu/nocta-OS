@@ -67,6 +67,9 @@ pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, 
 
 /// Pro-Fenster-Daten von Nocta.
 pub struct WindowData {
+    /// Wayland-Fenster zeichnet seine Titelleiste selbst (xdg-decoration „clientseitig“,
+    /// z. B. Electron-Apps ohne Systemrahmen): kein Nocta-Rahmen, nur Schatten und runde Ecken
+    pub csd: Cell<bool>,
     pub placed: Cell<bool>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Eingerastet (snap.rs); alte Größe steht in `restore`
@@ -104,6 +107,7 @@ pub struct WindowData {
 impl WindowData {
     pub fn get(window: &Window) -> &WindowData {
         window.user_data().insert_if_missing(|| WindowData {
+            csd: Cell::new(false),
             placed: Cell::new(false),
             anim: Default::default(),
             genie: RefCell::new(None),
@@ -158,7 +162,7 @@ pub fn has_frame(window: &Window) -> bool {
             let plain = matches!(x.window_type(), None | Some(T::Normal | T::Dialog | T::Utility | T::Toolbar));
             plain && !x.is_override_redirect() && !x.is_decorated() && !is_fullscreen(window)
         }
-        None => true,
+        None => !window.user_data().get::<WindowData>().is_some_and(|d| d.csd.get()),
     }
 }
 
@@ -207,6 +211,50 @@ where
         .ok()
 }
 
+/// Runde Ecken für Fenster ohne Nocta-Rahmen (eigene Titelleiste, D-094): vier Ecken-Flicken mit
+/// der Szene dahinter liegen über den eckigen Ecken des Inhalts.
+pub fn corner_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    content_loc: Point<i32, Logical>,
+    output_loc: Point<i32, Logical>,
+    scale: f64,
+    scene: &crate::glass::Scene,
+) -> Vec<MemoryRenderBufferRenderElement<R>>
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    struct CornerCache(RefCell<Option<(u64, [MemoryRenderBuffer; 4])>>);
+    let size = window.geometry().size;
+    let r = chrome::window_radius(false) as i32;
+    if r <= 0 || size.w < 2 * r || size.h < 2 * r {
+        return Vec::new();
+    }
+    let k = raster_scale(scale);
+    let rp = r * k;
+    let pos = content_loc - output_loc;
+    let spots = [(0, 0, false, true), (size.w - r, 0, true, true), (0, size.h - r, false, false), (size.w - r, size.h - r, true, false)];
+    let crops: Vec<Vec<u8>> = spots.iter().map(|(x, y, _, _)| scene.crop((pos.x + x) * k, (pos.y + y) * k, rp, rp)).collect();
+    let key = crops.iter().fold(rp as u64, |h, c| h.rotate_left(7) ^ crate::glass::hash(c));
+    let cache = window.user_data().get_or_insert(|| CornerCache(RefCell::new(None)));
+    let mut c = cache.0.borrow_mut();
+    if c.as_ref().is_none_or(|(kk, _)| *kk != key) {
+        let mk = |i: usize| {
+            let (_, _, right, top) = spots[i];
+            let px = chrome::corner_patch_any(rp, right, top, &crops[i]);
+            MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (rp, rp), k, Transform::Normal, None)
+        };
+        *c = Some((key, [mk(0), mk(1), mk(2), mk(3)]));
+    }
+    let (_, bufs) = c.as_ref().unwrap();
+    spots
+        .iter()
+        .zip(bufs.iter())
+        .filter_map(|((x, y, _, _), b)| element(renderer, (pos.x + x, pos.y + y).into(), b, scale, "Ecke"))
+        .collect()
+}
+
 /// Schatten (Tiefenebene) eines Fensters – liegt unter allem anderen des Fensters.
 pub fn shadow_element<R>(
     renderer: &mut R,
@@ -225,7 +273,9 @@ where
     if size.w <= 0 || size.h <= 0 {
         return None;
     }
-    let tb = titlebar_rect(content_loc, size);
+    // Rahmenlose Fenster (eigene Titelleiste): Schatten nur um den Inhalt
+    let top = frame_top(window);
+    let tb = Rectangle::new((content_loc.x, content_loc.y - top).into(), (size.w, top).into());
     let k = raster_scale(scale);
     let fkey = FrameKey { width: size.w, height: size.h + tb.size.h, active, maximized: is_maximized(window), scale: k };
     let mut fcache = data.frame.borrow_mut();

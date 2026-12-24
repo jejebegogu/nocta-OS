@@ -1,0 +1,14 @@
+#!/bin/sh
+# Update-Probe (.github/workflows/update-test.yml): aktualisiert in der Wegwerf-VM nocta-desktop
+# aus der echten Nocta-Paketquelle, bevor der Boot-Test läuft. Ergebnis auf der seriellen Konsole.
+log() { echo "NOCTA-DRM-LOG: update: $*" > /dev/ttyS0 2>/dev/null; }
+ver() { dpkg-query -W -f='${Version}' nocta-desktop 2>/dev/null; }
+log "vorher $(ver)"
+i=0
+until getent hosts github.com >/dev/null 2>&1 || [ $i -ge 30 ]; do sleep 2; i=$((i + 1)); done
+timeout 300 apt-get update -q > /run/nocta-update-apt.log 2>&1
+log "apt update rc=$? $(grep -i 'nocta\|fehl\|err\|warn' /run/nocta-update-apt.log | tr '\n' '|' | cut -c1-600)"
+log "angeboten $(apt-cache policy nocta-desktop 2>/dev/null | grep -i 'kandidat\|candidate' | tr -s ' ')"
+DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --only-upgrade \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold nocta-desktop >> /run/nocta-update-apt.log 2>&1
+log "install rc=$? nachher $(ver)"

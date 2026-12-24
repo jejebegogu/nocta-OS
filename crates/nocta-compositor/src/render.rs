@@ -690,16 +690,59 @@ where
         let (window, loc) = (window, *loc);
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
-        // X11-Fenster mit eigener Titelleiste (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
-        if window.x11_surface().is_some() && !decorations::has_frame(window) {
+        // Fenster mit eigener Titelleiste (X11 ohne Motif-Dekoration, Wayland „clientseitig“, D-094):
+        // kein Nocta-Rahmen und Glas, aber Nocta-Schatten und runde Ecken
+        if !decorations::has_frame(window) {
             if genie.is_some() {
                 continue;
             }
             let render_loc = (loc - window.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
+            let mut group: Vec<NoctaElement<R>> = Vec::new();
+            let full = decorations::is_fullscreen(window);
+            let plain = full || decorations::is_maximized(window) || window.x11_surface().is_some_and(|x| x.is_override_redirect());
+            // Runde Ecken: Flicken mit der Szene dahinter (nur ohne Animation, sonst stimmt sie nicht)
+            if !plain && xf.is_identity() {
+                let cache = window.user_data().get_or_insert(SceneCache::default);
+                let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
+                let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
+                    (Some((k, p)), _) => (p, *k),
+                    (None, Some((w, _))) => (&w.pixels, 0),
+                    (None, None) => (&[], 0),
+                };
+                if pixels.len() == (phys.w * phys.h * 4) as usize {
+                    let scene =
+                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
+                    group.extend(
+                        decorations::corner_elements(renderer, window, loc, out_geo.loc, scale, &scene)
+                            .into_iter()
+                            .map(NoctaElement::Memory),
+                    );
+                }
+            }
+            if let Some(surface) = window.toplevel().map(|t| t.wl_surface().clone()) {
+                for (popup, popup_offset) in PopupManager::popups_for_surface(&surface) {
+                    let offset = (loc + popup_offset - popup.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
+                    group.extend(
+                        render_elements_from_surface_tree(
+                            renderer,
+                            popup.wl_surface(),
+                            offset,
+                            Scale::from(scale),
+                            xf.alpha,
+                            Kind::Unspecified,
+                        )
+                        .into_iter()
+                        .map(NoctaElement::Surface),
+                    );
+                }
+            }
             let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), xf.alpha);
-            let mut group: Vec<NoctaElement<R>> = elems.into_iter().map(NoctaElement::Surface).collect();
-            if decorations::is_fullscreen(window) {
+            group.extend(elems.into_iter().map(NoctaElement::Surface));
+            if full {
                 group.extend(letterbox(window, window.geometry().size, out_geo.size, phys));
+            } else if !plain {
+                let active = window.wl_surface().is_some_and(|s| focused.as_ref() == Some(&*s));
+                group.extend(decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active).map(NoctaElement::Memory));
             }
             let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
             acc.splice(0..0, apply_xform(group, &rel, scale));

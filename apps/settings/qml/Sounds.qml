@@ -18,6 +18,10 @@ ColumnLayout {
 
     // Aktionen und Gruppen stehen fest; nur die Werte ändern sich, damit Regler nicht neu entstehen
     property var groups: []
+    property var knobs: []
+    readonly property bool mixing: !!st && st.style === "mix"
+    // Diesen Klang spielt der Mischer nach jeder Änderung
+    property string sample: "notification"
     readonly property var byId: { const m = {}; for (const e of (st ? st.events : [])) m[e.id] = e; return m }
 
     function take(r) {
@@ -31,12 +35,14 @@ ColumnLayout {
                     g[g.length - 1].ids.push(e.id);
                 }
                 groups = g;
+                knobs = r.mix.map(k => k.id);
             }
         }
         return true;
     }
     function refresh() { take(ctl.run(["sound"])) }
     function set(args) { return take(ctl.run(["sound", "set"].concat(args))) }
+    function mixSet(what, value) { if (set(["all", "mix", what, String(value)])) ctl.play(["sound", "preview", sample]) }
     function say(text, bad) { message = text; failed = !!bad }
     function pct(v) { return Math.round(v * 100) + " %" }
     function nameOf(id) { return byId[id] ? byId[id].name : "" }
@@ -85,6 +91,17 @@ ColumnLayout {
             NSwitch { checked: !!page.st && page.st.on; onToggled: page.set(["all", checked ? "on" : "off"]) }
         }
         NRow {
+            title: "Klangstil"
+            subtitle: page.mixing ? "Mit den Reglern unten stellst du alle Nocta-Klänge selbst ein"
+                : page.st && page.st.style === "flach" ? "Ein ruhiger, gleitender Ton ohne Kick" : "Kick, Wusch und warmer Ton, wie im Menü eines Fußballspiels"
+            NSelect {
+                model: page.st ? page.st.styles : []
+                current: page.st ? page.st.style : ""
+                onPicked: (v) => { if (page.set(["all", "style", v])) ctl.play(["sound", "preview", "notification"]) }
+            }
+        }
+        NRow {
+            visible: !page.mixing
             title: "Tonlage"
             subtitle: "Gilt für alle Nocta-Klänge, eigene Dateien bleiben, wie sie sind"
             NSelect {
@@ -103,6 +120,60 @@ ColumnLayout {
                 opacity: enabled ? 1 : 0.45
                 value: page.st ? page.st.volume : 1
                 onPressedChanged: if (!pressed && page.st) { page.set(["all", "volume", value.toFixed(2)]); ctl.play(["sound", "preview", "notification"]) }
+            }
+        }
+    }
+    NGroup {
+        visible: page.mixing
+        title: "Selbst mischen"
+        Layout.fillWidth: true
+        NRow {
+            title: "Zum Anhören"
+            subtitle: "Dieser Klang spielt nach jeder Änderung"
+            Row {
+                spacing: Theme.spacingSm
+                NSelect {
+                    model: page.st ? page.st.events.map(e => ({ value: e.id, label: e.name })) : []
+                    current: page.sample
+                    onPicked: (v) => { page.sample = v; ctl.play(["sound", "preview", v]) }
+                }
+                PlayButton { anchors.verticalCenter: parent.verticalCenter; onClicked: ctl.play(["sound", "preview", page.sample]) }
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            Layout.margins: Theme.spacingLg
+            spacing: Theme.spacingSm
+            Repeater {
+                model: page.st ? page.st.presets : []
+                delegate: TextButton {
+                    required property var modelData
+                    text: modelData.label
+                    primary: modelData.active
+                    onClicked: page.mixSet("preset", modelData.id)
+                }
+            }
+        }
+        Repeater {
+            model: page.knobs
+            delegate: NRow {
+                id: knob
+                required property int index
+                required property string modelData
+                readonly property var k: page.st.mix[index]
+                title: k.name
+                subtitle: Math.round(slider.value) + " " + k.unit + (modelData === "filter" ? " · weiter links klingt dumpfer" : "")
+                divider: index < page.knobs.length - 1
+                NSlider {
+                    id: slider
+                    from: knob.k.min; to: knob.k.max; stepSize: knob.k.step
+                    snapMode: NSlider.SnapAlways
+                    value: knob.k.value
+                    // Beim Loslassen (oder je Tastendruck) speichern und gleich vorspielen
+                    function commit() { if (Math.round(value) !== knob.k.value) page.mixSet(knob.modelData, Math.round(value)) }
+                    onPressedChanged: if (!pressed) commit()
+                    onMoved: if (!pressed) commit()
+                }
             }
         }
     }
