@@ -169,7 +169,7 @@ impl Nocta {
                     // Obergrenze nie unter der Untergrenze: ein Fenster, das höher als der Bereich ist,
                     // ließ clamp sonst abstürzen (min > max, VM-Lauf zu 7202b7c, set_scale 2 unter DRM)
                     let ny = loc.y.clamp(top, (area.loc.y + area.size.h - size.h).max(top));
-                    self.space.map_element(w.clone(), (nx, ny), false);
+                    self.relocate(&w, (nx, ny));
                 }
             }
             if let Some(t) = w.toplevel() {

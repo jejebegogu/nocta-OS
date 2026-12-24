@@ -403,14 +403,14 @@ impl Nocta {
                 s.size = Some(geo.size);
             });
             data.anim.clear();
-            self.space.map_element(window.clone(), geo.loc, true);
+            self.relocate(&window, geo.loc);
         } else {
             let Some(r) = data.fullscreen.take() else { return };
             toplevel.with_pending_state(|s| {
                 s.states.unset(xdg_toplevel::State::Fullscreen);
                 s.size = Some(r.size);
             });
-            self.space.map_element(window.clone(), r.loc, true);
+            self.relocate(&window, r.loc);
         }
         toplevel.send_pending_configure();
         self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
@@ -431,7 +431,7 @@ impl Nocta {
         }
         let want = geo.loc + smithay::utils::Point::from(((geo.size.w - size.w).max(0) / 2, (geo.size.h - size.h).max(0) / 2));
         if self.space.element_location(window) != Some(want) {
-            self.space.map_element(window.clone(), want, false);
+            self.relocate(&window, want);
         }
     }
 
@@ -490,7 +490,7 @@ impl Nocta {
                 s.states.set(xdg_toplevel::State::Maximized);
                 s.size = Some((out.size.w, out.size.h - tb).into());
             });
-            self.space.map_element(window.clone(), (out.loc.x, out.loc.y + tb), true);
+            self.relocate(&window, (out.loc.x, out.loc.y + tb));
         } else {
             // Ohne brauchbare alte Größe (z. B. App startete maximiert, alte Größe 0×0): zwei
             // Drittel der Fläche, mittig – sonst schrumpfte das Fenster beim Zurückholen auf
@@ -504,7 +504,7 @@ impl Nocta {
                 s.size = restore.map(|r| r.size);
             });
             if let Some(r) = restore {
-                self.space.map_element(window.clone(), r.loc, true);
+                self.relocate(&window, r.loc);
             }
         }
         toplevel.send_pending_configure();

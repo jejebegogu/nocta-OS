@@ -1634,3 +1634,135 @@ fn custom_shortcuts_sequences_and_rebound_builtins() {
     assert!(wait("terminal"), "Strg+Y hat das Terminal nicht gestartet");
     let _ = std::fs::remove_dir_all(&mark);
 }
+
+// ---- Stapelreihenfolge bei großem Fenster dahinter -------------------------------------------
+
+/// Reihenfolge der Fenster von unten nach oben (nur Titel)
+fn stack(c: &Compositor) -> Vec<String> {
+    let l = ipc(c, serde_json::json!({"cmd": "windows"}));
+    l["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["minimized"] != true)
+        .map(|w| w["title"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+/// Großes (maximiertes) Fenster, zwei kleine davor: ein Klick holt nur das angeklickte nach vorn,
+/// das andere bleibt vor dem großen. Früher schob jedes Neu-Setzen der Lage (`map_element`) das
+/// große Fenster wieder nach oben (D-099).
+#[test]
+fn click_raises_only_clicked_window_over_maximized() {
+    let c = start("stackmax");
+    let (_c0, _q0, _s0, _t0) = open_window(&c.runtime, &c.socket, "Gross", 0xFF202020);
+    key(&c, 125, "press");
+    key(&c, 103, "press");
+    key(&c, 103, "release");
+    key(&c, 125, "release");
+    assert_eq!(window_by_title(&c, "Gross")["maximized"], true);
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF884422);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zwei", 0xFF228844);
+    assert_eq!(stack(&c), ["Gross", "Eins", "Zwei"]);
+    // Eins oben links anklicken, Zwei unten rechts: dort liegt jeweils kein anderes Fenster
+    let click = |c: &Compositor, title: &str| {
+        let w = window_by_title(c, title);
+        let (x, y) = xy(&w);
+        let (x, y) =
+            if title == "Eins" { (x + 5, y + 5) } else { (x + w["width"].as_i64().unwrap() - 5, y + w["height"].as_i64().unwrap() - 5) };
+        ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
+        ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "release"}));
+    };
+    let (e, z) = (xy(&window_by_title(&c, "Eins")), xy(&window_by_title(&c, "Zwei")));
+    assert_ne!(e, z, "Fenster liegen versetzt");
+    click(&c, "Eins");
+    assert_eq!(stack(&c), ["Gross", "Zwei", "Eins"]);
+    click(&c, "Zwei");
+    assert_eq!(stack(&c), ["Gross", "Eins", "Zwei"]);
+}
+
+/// Dasselbe mit einem X11-Fenster dahinter (Claude, Electron): meldet es eine neue Größe oder Lage,
+/// darf es nicht über die anderen springen.
+#[test]
+fn x11_reconfigure_keeps_stacking_order() {
+    let have =
+        |p: &str| std::process::Command::new("sh").args(["-c", &format!("command -v {p}")]).output().is_ok_and(|o| o.status.success());
+    if std::env::var_os("CI").is_none() && !["Xwayland", "xterm", "xdotool"].iter().all(|p| have(p)) {
+        eprintln!("übersprungen: Xwayland, xterm oder xdotool fehlt");
+        return;
+    }
+    let c = start_backend_env("x11stack", "headless", "1280x800", &[("NOCTA_XWAYLAND", "1")]);
+    let mut xdisplay = None;
+    for _ in 0..100 {
+        let v = ipc(&c, serde_json::json!({"cmd": "version"}));
+        if v["xwm"] == true {
+            xdisplay = v["xdisplay"].as_u64();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let display = format!(":{}", xdisplay.expect("Xwayland startet"));
+    let run = |prog: &str, args: &[&str]| {
+        Command::new(prog)
+            .args(args)
+            .env("DISPLAY", &display)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| panic!("{prog} fehlt: {e}"))
+    };
+    let _term = Kill(run("xterm", &["-T", "x11-gross", "-geometry", "120x40", "-e", "sleep 60"]));
+    wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-gross" && w["focused"] == true));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Eins", 0xFF884422);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zwei", 0xFF228844);
+    assert_eq!(stack(&c), ["x11-gross", "Eins", "Zwei"]);
+    let out = run("xdotool", &["search", "--name", "x11-gross"]).wait_with_output().unwrap();
+    let id = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_string();
+    run("xdotool", &["windowsize", &id, "700", "500"]).wait().unwrap();
+    run("xdotool", &["windowmove", &id, "40", "80"]).wait().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(stack(&c), ["x11-gross", "Eins", "Zwei"], "X11-Fenster bleibt hinten");
+}
+
+/// Ein Klick auf eine Stelle, an der hinter dem vorderen Fenster die Titelleiste eines anderen
+/// liegt, trifft nur das vordere: das hintere kommt nicht nach vorn, wird nicht gezogen und sein
+/// Knopf leuchtet nicht auf (D-099).
+#[test]
+fn click_never_hits_covered_titlebar() {
+    let c = start("covered");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Hinten", 0xFF884422);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Vorne", 0xFF228844);
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    let (hx, hy) = xy(&window_by_title(&c, "Hinten"));
+    // Vorne mit Super+Ziehen so legen, dass sein Inhalt die Titelleiste von Hinten verdeckt
+    let (vx, vy) = xy(&window_by_title(&c, "Vorne"));
+    let (gx, gy) = (vx + 40, vy + 40);
+    key(&c, 125, "press");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    for i in 1..=10 {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + (hx - vx) * i / 10, "y": gy + (hy - tb * 2 - vy) * i / 10}));
+    }
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + hx - vx, "y": gy + hy - tb * 2 - vy, "button": "release"}));
+    key(&c, 125, "release");
+    let (vx, vy) = xy(&window_by_title(&c, "Vorne"));
+    assert!(vy < hy - tb && vx <= hx + 60, "Vorne verdeckt die Titelleiste von Hinten: {vx},{vy} / {hx},{hy}");
+    assert_eq!(stack(&c), ["Hinten", "Vorne"]);
+    // Auf die verdeckte Titelleiste klicken, gedrückt halten, loslassen
+    let (px, py) = (hx + 60, hy - tb / 2);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": px, "y": py, "button": "press"}));
+    assert_eq!(stack(&c), ["Hinten", "Vorne"], "beim Drücken bleibt Vorne vorn");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": px + 30, "y": py + 20}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": px + 30, "y": py + 20, "button": "release"}));
+    assert_eq!(stack(&c), ["Hinten", "Vorne"]);
+    assert_eq!(xy(&window_by_title(&c, "Hinten")), (hx, hy), "Hinten wurde nicht gezogen");
+    assert_eq!(focused_title(&c), "Vorne");
+    // Und die freie Titelleiste von Hinten (rechts neben Vorne) holt es nach vorn
+    let w = window_by_title(&c, "Hinten");
+    let right = hx + w["width"].as_i64().unwrap() - 150;
+    let vw = window_by_title(&c, "Vorne");
+    if right > vx + vw["width"].as_i64().unwrap() {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": right, "y": py, "button": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": right, "y": py, "button": "release"}));
+        assert_eq!(stack(&c), ["Vorne", "Hinten"]);
+    }
+}
