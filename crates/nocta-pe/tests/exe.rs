@@ -2215,7 +2215,7 @@ fn certificate_chains() {
     ssl("req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -days 9000 -subj /CN=Wurzel");
     ssl("req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout s.key -out s.csr -subj /CN=nocta.test");
     std::fs::write(d.join("ext"), "subjectAltName=DNS:nocta.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n").unwrap();
-    ssl("x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out s.pem -days 9000 -extfile ext");
+    ssl("x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out s.pem -days 9001 -extfile ext"); // überlebt die Wurzel um einen Tag
     ssl("x509 -in ca.pem -outform DER -out ca.der");
     ssl("x509 -in s.pem -outform DER -out s.der");
     let (code, out, err) = run(&exe, &[], &[d.join("ca.der").to_str().unwrap(), d.join("s.der").to_str().unwrap()]);

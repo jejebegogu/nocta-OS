@@ -106,8 +106,12 @@ fn check(end: &[u8], others: &[Vec<u8>], roots: &[Vec<u8>], now: u64, usage: &Us
     if status == NOT_TIME_VALID {
         // webpki meldet nur den ersten Fehler. Programme dürfen ein abgelaufenes Datum übergehen;
         // was außerdem nicht stimmt, muss dann trotzdem im Ergebnis stehen: nochmals prüfen zu
-        // einem Zeitpunkt, an dem das Zertifikat galt.
-        let rest = parsed.map_or(PARTIAL_CHAIN, |p| judge(p.not_after.min(p.not_before.max(now))));
+        // einem Zeitpunkt, an dem die ganze Kette galt. Ein Zertifikat darf seinen Aussteller
+        // überleben, deshalb zählt nicht nur das Ende.
+        let all: Vec<_> = chain.iter().filter_map(|c| certstore::parse(c)).collect();
+        let from = all.iter().map(|p| p.not_before).max().unwrap_or(now);
+        let until = all.iter().map(|p| p.not_after).min().unwrap_or(now);
+        let rest = judge(until.min(from.max(now)));
         status |= if rest == NOT_TIME_VALID { PARTIAL_CHAIN } else { rest };
     }
     (chain, status)
