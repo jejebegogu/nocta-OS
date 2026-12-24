@@ -27,6 +27,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
 - Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
   headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
+### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
+- WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
+  Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten
+  (Test icon_from_local_appstream). Headless mit Ersatz-nocta-flatpak geprüft; mit echtem Flathub
+  noch nicht (kein Zugang im Container). Windows-Treffer: summary/icon fehlen noch in nocta-winget
+  search (Windows-Thread angefragt), dort Herausgeber und Buchstabe.
 ### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
 - Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
   Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
