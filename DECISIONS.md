@@ -754,3 +754,14 @@ Aus einem äußeren Drittel führt der Pfeil zur Mitte ins mittlere Drittel. Auf
 wie bisher (Hälften, Viertel per ↑/↓), weil Drittel dort zu schmal sind. Drittel per Maus gab es
 schon in der Layout-Auswahl am oberen Rand. Xwayland-Vollbild in kleinerer Größe sitzt mittig
 mit schwarzen Rändern wie bei Wayland-Fenstern (D-049).
+
+## D-081 · 2026-12-24 · angenommen · Standard-Apps und Autostart in den Einstellungen
+Neue Seite „Apps“. Standard-Apps werden je Art (Browser, E-Mail, Videos, Musik, Bilder, PDF, Text,
+Archive, Dateimanager) gesetzt, und zwar für alle zugehörigen MIME-Typen gemeinsam in
+`~/.config/mimeapps.list`, so wie `xdg-mime` und Qt/GTK es lesen; die Vorgabe bleibt in
+/etc/xdg/mimeapps.list (D-050). Zur Wahl stehen Apps, deren Desktop-Datei den ersten Typ der
+Art nennt. Autostart folgt der freedesktop-Spezifikation statt eines eigenen Formats, damit
+Apps, die sich selbst eintragen (Discord, Steam, Solaar), ohne Zutun funktionieren: Abschalten
+schreibt eine Benutzerkopie mit `Hidden=true`, Systemeinträge lassen sich nicht löschen, nur
+abschalten. nocta-session startet die aktiven Einträge (`nocta-ctl autostart run`), wobei
+OnlyShowIn/NotShowIn mit dem Namen „Nocta“ und TryExec gelten.
