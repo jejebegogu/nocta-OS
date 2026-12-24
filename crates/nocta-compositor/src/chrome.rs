@@ -1060,66 +1060,127 @@ fn floating_card(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
 
 // ---- Fensterwechsel (Alt+Tab) ----------------------------------------------------------------
 
-/// Breite der Umschalter-Liste und Höhe einer Zeile (logisch).
-pub const SWITCHER_WIDTH: i32 = 480;
-pub const SWITCHER_ROW: i32 = 44;
-/// Kantenlänge des App-Icons je Zeile (logisch).
-pub const SWITCHER_ICON: i32 = 28;
-const SWITCHER_PAD: i32 = 10;
-/// Mehr Zeilen zeigt der Umschalter nicht auf einmal (die Auswahl bleibt immer sichtbar).
-pub const SWITCHER_MAX_ROWS: usize = 9;
+/// Vorschaufläche je Fenster (logisch): Die Live-Miniatur wird mit festem Seitenverhältnis
+/// hineingesetzt (render: switcher.rs), darunter Icon und Titel.
+pub const SWITCHER_THUMB: (i32, i32) = (232, 144);
+/// Kantenlänge des App-Icons unter der Vorschau (logisch).
+pub const SWITCHER_ICON: i32 = 20;
+const SWITCHER_LABEL: i32 = 34;
+const SWITCHER_CELL_PAD: i32 = 10;
+const SWITCHER_GAP: i32 = 8;
+const SWITCHER_PAD: i32 = 14;
+const SWITCHER_MAX_COLS: i32 = 6;
 
-/// Logische Größe der Liste für `n` Einträge (ohne Schatten).
-pub fn switcher_size(n: usize) -> (i32, i32) {
-    let rows = n.clamp(1, SWITCHER_MAX_ROWS) as i32;
-    (SWITCHER_WIDTH, rows * SWITCHER_ROW + 2 * SWITCHER_PAD)
+/// Rasteraufteilung des Umschalters, alles logisch und relativ zur Kachel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwitcherGrid {
+    pub n: usize,
+    pub cols: usize,
+    /// sichtbare Zeilen
+    pub rows: usize,
+    /// erste sichtbare Zeile (die Auswahl bleibt immer sichtbar)
+    pub first_row: usize,
+    pub size: (i32, i32),
 }
 
-/// Alt+Tab-Liste: schwebende Glaskachel mit einer Zeile je Fenster: links das App-Icon (`icons`,
-/// je Eintrag in Gerätepixeln `SWITCHER_ICON`·scale), ohne Icon eine Monogramm-Kachel (Farbe fest
-/// aus dem App-Namen, wie das Ersatz-Icon im Dock), daneben Titel und App.
-/// Die Auswahl ist zartes Akzentglas mit Akzent-Haarlinie und einer kurzen Leuchtmarke links,
-/// keine volle Akzentfläche: Der Text bleibt in seiner Farbe und lesbar.
-/// Minimierte Fenster stehen gedämpft mit „minimiert“ da.
-/// `entries`: (Titel, App, minimiert); `sel`: Index der Auswahl.
-pub fn switcher(entries: &[(String, String, bool)], icons: &[Option<Pixmap>], sel: usize, scale: i32) -> Frame {
+impl SwitcherGrid {
+    /// Raster für `n` Fenster in einem Bereich `area` (logisch), Auswahl `sel`.
+    pub fn new(n: usize, area: (i32, i32), sel: usize) -> Self {
+        let (cw, ch) = Self::cell_size();
+        let fit = |avail: i32, cell: i32| ((avail - 2 * SWITCHER_PAD + SWITCHER_GAP) / (cell + SWITCHER_GAP)).max(1);
+        let max_cols = fit(area.0 * 92 / 100, cw).min(SWITCHER_MAX_COLS) as usize;
+        let cols = n.clamp(1, max_cols);
+        let total_rows = n.div_ceil(cols).max(1);
+        let rows = total_rows.min(fit(area.1 * 85 / 100, ch) as usize);
+        let sel_row = sel.min(n.saturating_sub(1)) / cols;
+        let first_row = sel_row.saturating_sub(rows - 1).min(total_rows - rows);
+        let w = cols as i32 * cw + (cols as i32 - 1) * SWITCHER_GAP + 2 * SWITCHER_PAD;
+        let h = rows as i32 * ch + (rows as i32 - 1) * SWITCHER_GAP + 2 * SWITCHER_PAD;
+        SwitcherGrid { n, cols, rows, first_row, size: (w, h) }
+    }
+
+    fn cell_size() -> (i32, i32) {
+        (SWITCHER_THUMB.0 + 2 * SWITCHER_CELL_PAD, SWITCHER_THUMB.1 + SWITCHER_LABEL + 2 * SWITCHER_CELL_PAD)
+    }
+
+    /// Sichtbare Einträge (Index-Bereich).
+    pub fn visible(&self) -> std::ops::Range<usize> {
+        let start = self.first_row * self.cols;
+        start..(start + self.rows * self.cols).min(self.n)
+    }
+
+    /// Zelle von Eintrag `i` (x, y, w, h), falls sichtbar.
+    pub fn cell(&self, i: usize) -> Option<(i32, i32, i32, i32)> {
+        if !self.visible().contains(&i) {
+            return None;
+        }
+        let (cw, ch) = Self::cell_size();
+        let (r, c) = (i / self.cols - self.first_row, i % self.cols);
+        Some((SWITCHER_PAD + c as i32 * (cw + SWITCHER_GAP), SWITCHER_PAD + r as i32 * (ch + SWITCHER_GAP), cw, ch))
+    }
+
+    /// Vorschaufläche von Eintrag `i` (x, y, w, h).
+    pub fn thumb(&self, i: usize) -> Option<(i32, i32, i32, i32)> {
+        let (x, y, _, _) = self.cell(i)?;
+        Some((x + SWITCHER_CELL_PAD, y + SWITCHER_CELL_PAD, SWITCHER_THUMB.0, SWITCHER_THUMB.1))
+    }
+
+    /// Eintrag unter dem Punkt (relativ zur Kachel).
+    pub fn hit(&self, x: f64, y: f64) -> Option<usize> {
+        self.visible().find(|&i| {
+            self.cell(i).is_some_and(|(cx, cy, cw, ch)| x >= cx as f64 && x < (cx + cw) as f64 && y >= cy as f64 && y < (cy + ch) as f64)
+        })
+    }
+}
+
+/// Miniatur eines Fensters der Größe `win` (logisch) in der Vorschaufläche: Faktor (nie größer
+/// als 1) und Versatz innerhalb der Fläche, mittig.
+pub fn switcher_fit(win: (i32, i32)) -> (f64, (f64, f64)) {
+    let (tw, th) = (SWITCHER_THUMB.0 as f64, SWITCHER_THUMB.1 as f64);
+    let (ww, wh) = (win.0.max(1) as f64, win.1.max(1) as f64);
+    let f = (tw / ww).min(th / wh).min(1.0);
+    (f, ((tw - ww * f) / 2.0, (th - wh * f) / 2.0))
+}
+
+/// Alt+Tab-Raster: schwebende Glaskachel mit einer Zelle je Fenster. Jede Zelle hat eine
+/// eingelassene Vorschaufläche (darüber legt switcher.rs die Live-Miniatur), darunter App-Icon
+/// (`icons`, Gerätepixel `SWITCHER_ICON`·scale; ohne Icon eine Monogramm-Kachel) und Titel.
+/// Die Auswahl zeichnet `switcher_mark` als eigene, gleitende Fläche; die Zelle unter der Maus
+/// bekommt nur state-hover. Minimierte Fenster stehen gedämpft da. `entries`: (Titel, App, minimiert).
+pub fn switcher(
+    entries: &[(String, String, bool)],
+    icons: &[Option<Pixmap>],
+    grid: &SwitcherGrid,
+    sel: usize,
+    hover: Option<usize>,
+    scale: i32,
+) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
-    let (w, h) = switcher_size(entries.len());
+    let (w, h) = grid.size;
     let (mut pm, pad) = floating_card(w, h, k);
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
-    // Sichtbares Fenster der Liste so wählen, dass die Auswahl drin liegt
-    let first = sel.saturating_sub(SWITCHER_MAX_ROWS - 1).min(entries.len().saturating_sub(SWITCHER_MAX_ROWS));
-    let r = t.radius("md") as f32;
-    let hair = Stroke { width: 1.0, ..Stroke::default() };
-    for (row, (i, (title, app, minimized))) in entries.iter().enumerate().skip(first).take(SWITCHER_MAX_ROWS).enumerate() {
-        let y = (SWITCHER_PAD + row as i32 * SWITCHER_ROW) as f32;
-        let (x0, x1) = (SWITCHER_PAD as f32, (w - SWITCHER_PAD) as f32);
-        let rh = SWITCHER_ROW as f32 - 4.0;
-        if i == sel {
-            if let Some(p) = rounded_rect(x0, y + 2.0, x1 - x0, rh, [r; 4]) {
-                pm.fill_path(&p, &paint(t.color("state-selected")), FillRule::Winding, tf, None);
-                pm.fill_path(
-                    &p,
-                    &vgradient(y + 2.0, y + 2.0 + rh, with_alpha(t.color("sheen"), 0.35), with_alpha(t.color("sheen"), 0.0)),
-                    FillRule::Winding,
-                    tf,
-                    None,
-                );
-            }
-            if let Some(p) = rounded_rect(x0 + 0.5, y + 2.5, x1 - x0 - 1.0, rh - 1.0, [r - 0.5; 4]) {
-                pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.55)), &hair, tf, None);
-            }
-            if let Some(p) = rounded_rect(x0 + 3.0, y + 2.0 + rh * 0.3, 3.0, rh * 0.4, [1.5; 4]) {
-                pm.fill_path(&p, &paint(t.color("accent")), FillRule::Winding, tf, None);
+    let r = t.radius("lg") as f32;
+    let rs = t.radius("md") as f32;
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    for i in grid.visible() {
+        let Some((title, app, minimized)) = entries.get(i) else { continue };
+        let (Some((cx, cy, cw, ch)), Some((tx, ty, tw, th))) = (grid.cell(i), grid.thumb(i)) else { continue };
+        let (cx, cy, cw, ch) = (cx as f32, cy as f32, cw as f32, ch as f32);
+        if hover == Some(i) && i != sel {
+            if let Some(p) = rounded_rect(cx, cy, cw, ch, [r; 4]) {
+                pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
             }
         }
-        let (ix, is) = (x0 + 12.0, SWITCHER_ICON as f32);
-        let iy = y + (SWITCHER_ROW as f32 - is) / 2.0;
+        // Eingelassene Vorschaufläche (sichtbar, solange die Miniatur kleiner ist oder fehlt)
+        if let Some(p) = rounded_rect(tx as f32, ty as f32, tw as f32, th as f32, [rs; 4]) {
+            pm.fill_path(&p, &paint(with_alpha(t.color("surface-sunken"), 0.55)), FillRule::Winding, tf, None);
+        }
         let dim = if *minimized { 0.45 } else { 1.0 };
-        let ox = pad as f32 * kf;
-        let oy = pad as f32 * kf;
+        let is = SWITCHER_ICON as f32;
+        let ix = cx + SWITCHER_CELL_PAD as f32;
+        let iy = (ty + th) as f32 + (SWITCHER_LABEL as f32 - is) / 2.0 + 2.0;
         if let Some(Some(icon)) = icons.get(i) {
             let p = tiny_skia::PixmapPaint { opacity: dim, quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
             let s = is * kf / icon.width().max(1) as f32;
@@ -1127,26 +1188,41 @@ pub fn switcher(entries: &[(String, String, bool)], icons: &[Option<Pixmap>], se
         } else {
             monogram(&mut pm, title, app, ix, iy, is, dim, ox, oy, kf, tf);
         }
-        let (c1, c2) = if *minimized {
-            (t.color("text-tertiary"), t.color("text-tertiary"))
-        } else {
-            (t.color("text-primary"), t.color("text-secondary"))
-        };
-        let label = if title.is_empty() { app.as_str() } else { title.as_str() };
-        let sub = match (*minimized, app.is_empty()) {
-            (true, true) => "minimiert".to_string(),
-            (true, false) => format!("{app} · minimiert"),
-            (false, _) => app.clone(),
-        };
-        let (tx0, tx1) = (ox + (ix + is + 12.0) * kf, ox + (x1 - 14.0) * kf);
-        if sub.is_empty() || sub == label {
-            draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + SWITCHER_ROW as f32 / 2.0) * kf, c1, false);
-        } else {
-            draw_text(&mut pm, label, 15.0 * kf, tx0, tx1, oy + (y + 16.0) * kf, c1, false);
-            draw_text(&mut pm, &sub, 11.0 * kf, tx0, tx1, oy + (y + 31.0) * kf, c2, false);
-        }
+        let c = if *minimized { t.color("text-tertiary") } else { t.color("text-primary") };
+        let label = if title.is_empty() { app.clone() } else { title.clone() };
+        let label = if *minimized { format!("{label} · minimiert") } else { label };
+        let (lx0, lx1) = (ox + (ix + is + 8.0) * kf, ox + (cx + cw - SWITCHER_CELL_PAD as f32) * kf);
+        draw_text(&mut pm, &label, 13.0 * kf, lx0, lx1, oy + (iy + is / 2.0) * kf, c, false);
     }
     Frame { pixels: to_argb8888(&pm), size: ((w + 2 * pad) * k, (h + 2 * pad) * k), offset: (-pad, -pad) }
+}
+
+/// Auswahlmarke des Umschalters in Zellgröße: state-selected mit leichtem Glanz und 1 px
+/// Akzent-Haarlinie (55 %), keine volle Akzentfläche. Gleitet beim Wechsel (switcher.rs).
+pub fn switcher_mark(scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (cw, ch) = SwitcherGrid::cell_size();
+    let mut pm = Pixmap::new((cw * k) as u32, (ch * k) as u32).expect("Fläche > 0");
+    let tf = Transform::from_scale(kf, kf);
+    let r = t.radius("lg") as f32;
+    let (w, h) = (cw as f32, ch as f32);
+    if let Some(p) = rounded_rect(0.0, 0.0, w, h, [r; 4]) {
+        pm.fill_path(&p, &paint(t.color("state-selected")), FillRule::Winding, tf, None);
+        pm.fill_path(
+            &p,
+            &vgradient(0.0, h, with_alpha(t.color("sheen"), 0.3), with_alpha(t.color("sheen"), 0.0)),
+            FillRule::Winding,
+            tf,
+            None,
+        );
+    }
+    if let Some(p) = rounded_rect(0.5, 0.5, w - 1.0, h - 1.0, [r - 0.5; 4]) {
+        let hair = Stroke { width: 1.0, ..Stroke::default() };
+        pm.stroke_path(&p, &paint(with_alpha(t.color("accent"), 0.55)), &hair, tf, None);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (cw * k, ch * k), offset: (0, 0) }
 }
 
 // ---- Einblendung für Medientasten ------------------------------------------------------------

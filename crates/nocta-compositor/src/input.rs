@@ -260,6 +260,7 @@ impl Nocta {
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
+        self.switch_pointer_motion(pos);
         self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
@@ -365,6 +366,17 @@ impl Nocta {
             }
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
+            return;
+        }
+        // Offener Alt+Tab-Umschalter: Klick auf eine Zelle übernimmt, daneben bricht ab; der Klick
+        // geht an keine App (das Loslassen auch nicht).
+        if self.switcher.is_some() || self.switch_swallow_release == Some(button) {
+            if state == ButtonState::Pressed && self.switch_pointer_click(pos) {
+                self.switch_swallow_release = Some(button);
+            } else if state == ButtonState::Released {
+                self.switch_swallow_release = None;
+            }
+            self.needs_redraw = true;
             return;
         }
         // Kontextmenüs der Shell (Layer-Namensraum „nocta-…-menu“) schließen bei einem Klick

@@ -55,6 +55,8 @@ pub struct Nocta {
     pub super_launch: bool,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
+    /// Maustaste, deren Loslassen nach einem Klick in den Umschalter verschluckt wird
+    pub switch_swallow_release: Option<u32>,
     /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
     pub switch_release: bool,
     /// Einblendung nach Medientasten (osd.rs)
@@ -201,6 +203,7 @@ impl Nocta {
             super_tap: false,
             super_launch: false,
             switcher: None,
+            switch_swallow_release: None,
             switch_release: false,
             osd: None,
             desktop_shown: Vec::new(),
@@ -457,7 +460,7 @@ impl Nocta {
         }
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
-        if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) {
+        if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {
             self.needs_redraw = true;
         }
         // Hover-Pillen der Fensterknöpfe laufen noch

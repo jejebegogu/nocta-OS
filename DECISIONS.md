@@ -665,3 +665,15 @@ ChatGPT als .deb von OpenAI (richtet selbst die signierte Quelle ein); ArtCraft 
 neuesten GitHub-Veröffentlichung von storytold/craft-launcher (nur Adressen unter dessen
 releases/download). Nichts davon liegt im Abbild, nichts wird ohne Klick geladen.
 **Folgen:** KI-APPS-002. Prüfung im Boot-Test nur mit `steam=true` (Netz, Downloads).
+
+## D-055 · 2026-12-24 · angenommen · Alt+Tab als Raster mit Live-Miniaturen (ersetzt die Liste aus D-047)
+**Kontext:** Der Nutzer kennt von Windows Live-Vorschauen; mit zwei Firefox-Fenstern war die Liste
+unübersichtlich.
+**Entscheidung:** Raster (bis 6 Spalten, Zeilen nach Platz, Auswahl bleibt sichtbar) auf der
+schwebenden Glaskachel. Jede Zelle zeigt die echten Oberflächen des Fensters, verkleinert
+(RescaleRenderElement, Seitenverhältnis bleibt, nie vergrößert), darunter Icon und Titel. Weil es
+die echten Puffer sind, laufen Videos mit; minimierte Fenster bekommen solange Frame-Callbacks und
+erscheinen mit 45 % Deckkraft. Die Auswahlmarke gleitet (duration.fast, easeSpring), Zeigen hebt
+nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht ab. Das Raster
+bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
+**Folgen:** KI-COMP-014.
