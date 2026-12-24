@@ -32,6 +32,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Behoben: Fenster wuchs, wenn ein Programm die Titelleiste während SetWindowPos aus dem Stil nahm; Sprungstellen für
   32 Bit räumten bei gemeinsam genutzten Methoden die falsche Zahl Argumente ab; SAFEARRAY las in 64 Bit am falschen Platz.
 - Nachweis: `chromium_start`, `directwrite_fonts` (64 und 32 Bit), von Hand headless mit dem echten Programm.
+### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
+- WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
+  Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten
+  (Test icon_from_local_appstream). Headless mit Ersatz-nocta-flatpak geprüft; mit echtem Flathub
+  noch nicht (kein Zugang im Container). Windows-Treffer: summary/icon fehlen noch in nocta-winget
+  search (Windows-Thread angefragt), dort Herausgeber und Buchstabe.
 ### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
 - Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
   Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
@@ -60,6 +66,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
+- Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein
+  Bildschirm / Alle Bildschirme) und Freie Form. Tasten 1–5 und Tab wählen, Esc oder Rechtsklick
+  bricht ab. Die Leiste wandert mit dem Zeiger auf den anderen Bildschirm und ist beim Ziehen weg.
+- Nachweis: `shot_selection_gets_frozen_windows_and_the_pointer_without_motion`, fünf Tests in
+  `shot.rs`; Durchlauf mit echtem grim (Pixman mit zwei Bildschirmen, GLES bei 100 % und 150 %): Fotos
+  pixelgleich mit dem Bild vom Tastendruck, Leiste nie darauf. Auf echter Hardware (DRM) nicht geprüft.
 
 ### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
 - Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
@@ -608,3 +622,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Nocta-Terminal: ausklappbare Tab-Anzeige (2026-12-24)
 - Griff „Tabs“ oben rechts, auch bei nur einem Tab. Ausgeklappt: Tabs wählen, mit × oder Mittelklick schließen, mit Plus neu öffnen (`crates/nocta-terminal/src/tabs.rs`). Ersetzt die feste Leiste ab zwei Tabs. Titel in Inter statt in der mit Strg+Plus wachsenden Terminalschrift.
 - Nachweis: im Headless-Compositor mit fish durchgeklickt (aufklappen, Plus, wechseln, tippen, × und Mittelklick, von selbst zuklappen beim letzten Tab, zehn Tabs, Textauswahl aus dem Terminal bis über die Leiste), Bewegung in Zeitlupe begutachtet, scharf mit NOCTA_SCALE=2. 5 neue Unit-Tests. Auf echter Hardware noch ungesehen.
+
+### Alltag: Updates, Schlüsselbund, Suche, Fenster (2026-12-24, D-095 bis D-099)
+- /etc-Dateien kommen mit Updates (D-095, `usr/lib/nocta/etc-sync`): unveränderte Dateien werden ersetzt, eigene Änderungen bleiben (neue Fassung als `.nocta-neu` daneben), gelöschte bleiben gelöscht. Nachweis: lokal mit Ersatz-Wurzel; der Update-Test in der VM prüft es (`etc:`-Zeilen), Lauf mit neuem Paket steht noch aus.
+- Schlüsselbund (D-096): Electron-Apps (Claude) erkennen den Secret Service über `GNOME_DESKTOP_SESSION_ID`. Bei automatischer Anmeldung legt keyring-setup einen leeren Schlüsselbund im Klartextformat an (`--unlock` mit leerer Eingabe tat nichts, im VM-Lauf gefunden). Nachweis: lokal über zwei Sitzungen ohne Nachfrage gespeichert und gelesen; VM-Merker `keyringauto=ok` steht noch aus.
+- Einstellungen durchsuchen (D-097): Suchfeld in der Seitenleiste (Strg+F) und im Starter, Sprung mit Aufblinken der Zeile. Nachweis: Headless-Screenshots.
+- Fenster (D-098): Layout-Auswahl erst nach 400 ms Halten oben, größere Greifränder, Alt+Tab ändert beim Blättern den Stapel nicht, Strg+Umschalt+Esc öffnet die Aufgabenverwaltung, Doppelklick auf die Titelleiste maximiert, ein Klick auf die Titelleiste ändert nichts mehr an der Größe. Nachweis: Headless-Tests.
+- Stapel (D-099): Nur das oberste Fenster an einer Stelle zählt (keine Treffer durch ein Fenster hindurch auf verdeckte Titelleisten); neue Lage oder Größe (X11-Configure, Maximieren, Vollbild) legt kein Fenster mehr nach oben. Nachweis: Headless-Tests, die auf dem alten Stand rot sind.
+- Leiste und Schnelleinstellungen zeigen Ethernet, wenn kein WLAN verbunden ist. Dock und Fenstersymbole: die genaueste Starterdatei gewinnt (Terminals hatten teils das Steam-Symbol). Paketquelle: ein älterer Lauf überschreibt kein neueres Paket mehr.
+- Auf dem echten PC noch ungesehen; kommt mit dem nächsten Update.

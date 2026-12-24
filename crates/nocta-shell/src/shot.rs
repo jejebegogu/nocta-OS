@@ -1,0 +1,400 @@
+//! Auswahl fürs Bildschirmfoto (D-111): Leiste oben wie beim Snipping Tool, Rechnen mit
+//! Bereichen und die freie Form. Fenster, Zeiger und Tastatur bedient `nocta-shot`.
+//!
+//! Alle Koordinaten sind logische Pixel über alle Bildschirme hinweg (wie bei slurp/grim).
+
+use crate::canvas::{fade, mix, Canvas, Rect};
+use crate::text::Weight;
+use nocta_design::motion::Anim;
+use nocta_design::{tokens, Color};
+use tiny_skia::{FillRule, Mask, Path, PathBuilder, Pixmap, Transform};
+
+pub type Point = (f32, f32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Rechteck aufziehen
+    Region,
+    /// Fenster anklicken
+    Window,
+    /// Bildschirm anklicken (bei nur einem: sofort)
+    Screen,
+    /// Alle Bildschirme zusammen, sofort
+    All,
+    /// Freihand umfahren
+    Free,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Mode(Mode),
+    Close,
+}
+
+/// Knöpfe der Leiste; „Alle Bildschirme“ nur, wenn es mehrere gibt
+pub fn buttons(screens: usize) -> Vec<Button> {
+    let mut v = vec![Button::Mode(Mode::Region), Button::Mode(Mode::Window), Button::Mode(Mode::Screen)];
+    if screens > 1 {
+        v.push(Button::Mode(Mode::All));
+    }
+    v.extend([Button::Mode(Mode::Free), Button::Close]);
+    v
+}
+
+fn label(b: Button, screens: usize) -> &'static str {
+    match b {
+        Button::Mode(Mode::Region) => "Ausschnitt",
+        Button::Mode(Mode::Window) => "Fenster",
+        Button::Mode(Mode::Screen) if screens > 1 => "Ein Bildschirm",
+        Button::Mode(Mode::Screen) => "Ganzer Bildschirm",
+        Button::Mode(Mode::All) => "Alle Bildschirme",
+        Button::Mode(Mode::Free) => "Freie Form",
+        Button::Close => "",
+    }
+}
+
+// ---- Bereiche -----------------------------------------------------------------------------------
+
+/// Ganze Pixel zwischen zwei Punkten, beide eingeschlossen
+pub fn span(a: Point, b: Point) -> Rect {
+    let (x0, x1) = (a.0.min(b.0).floor(), a.0.max(b.0).floor());
+    let (y0, y1) = (a.1.min(b.1).floor(), a.1.max(b.1).floor());
+    Rect::new(x0, y0, x1 - x0 + 1.0, y1 - y0 + 1.0)
+}
+
+/// Umriss der freien Form: kleinstes Rechteck um alle Punkte
+pub fn bounds(pts: &[Point]) -> Option<Rect> {
+    let first = *pts.first()?;
+    let (a, b) = pts.iter().fold((first, first), |(a, b), p| ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1))));
+    Some(span(a, b))
+}
+
+pub fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = ((a.x + a.w).min(b.x + b.w), (a.y + a.h).min(b.y + b.h));
+    (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, x1 - x0, y1 - y0))
+}
+
+/// Sichtbarer Teil eines Fensters: ragt es über den Rand, zählt nur, was auf Bildschirmen liegt
+pub fn on_screens(r: Rect, screens: &[Rect]) -> Option<Rect> {
+    let parts: Vec<Rect> = screens.iter().filter_map(|s| intersect(r, *s)).collect();
+    let x0 = parts.iter().map(|p| p.x).reduce(f32::min)?;
+    let y0 = parts.iter().map(|p| p.y).reduce(f32::min)?;
+    let x1 = parts.iter().map(|p| p.x + p.w).reduce(f32::max)?;
+    let y1 = parts.iter().map(|p| p.y + p.h).reduce(f32::max)?;
+    Some(Rect::new(x0.round(), y0.round(), x1.round() - x0.round(), y1.round() - y0.round()))
+}
+
+/// `X,Y BxH` für grim -g
+pub fn geometry(r: Rect) -> String {
+    format!("{},{} {}x{}", r.x as i32, r.y as i32, r.w as i32, r.h as i32)
+}
+
+// ---- Freie Form ---------------------------------------------------------------------------------
+
+fn closed_path(pts: &[Point]) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let (first, rest) = pts.split_first()?;
+    pb.move_to(first.0, first.1);
+    rest.iter().for_each(|p| pb.line_to(p.0, p.1));
+    pb.close();
+    pb.finish()
+}
+
+/// Punkte relativ zu `r` als Text: `x,y;x,y;…`
+pub fn points_to_text(pts: &[Point], r: Rect) -> String {
+    pts.iter().map(|p| format!("{:.1},{:.1}", p.0 - r.x, p.1 - r.y)).collect::<Vec<_>>().join(";")
+}
+
+pub fn points_from_text(s: &str) -> Option<Vec<Point>> {
+    s.split(';').map(|p| p.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))).collect()
+}
+
+/// Alles außerhalb der Form durchsichtig machen. `w` ist die Breite des Fotos in Punktmaßen.
+pub fn cut_out(img: &mut Pixmap, w: f32, pts: &[Point]) -> bool {
+    let k = img.width() as f32 / w;
+    let (Some(path), Some(mut mask)) = (closed_path(pts), Mask::new(img.width(), img.height())) else { return false };
+    mask.fill_path(&path, FillRule::Winding, true, Transform::from_scale(k, k));
+    img.apply_mask(&mask);
+    true
+}
+
+// ---- Zuschneiden --------------------------------------------------------------------------------
+
+/// Bereich `r` (global, logisch) in Gerätepixeln eines Bildschirms, relativ zu dessen Ecke
+pub fn device_rect(r: Rect, screen: Rect, scale: f32) -> Rect {
+    let px = |v: f32| (v * scale).round();
+    let (x0, y0) = (px(r.x - screen.x), px(r.y - screen.y));
+    Rect::new(x0, y0, px(r.x + r.w - screen.x) - x0, px(r.y + r.h - screen.y) - y0)
+}
+
+/// Ausschnitt aus einem PPM (P6, 8 Bit, wie von `grim -t ppm`). grim selbst rechnet bei 125 % oder
+/// 150 % zwischen den Pixeln um, hier bleibt jedes Pixel, wie es war.
+pub fn crop_ppm(ppm: &[u8], r: Rect) -> Option<Pixmap> {
+    let mut head = Vec::new();
+    let mut i = 0;
+    while head.len() < 4 {
+        while ppm.get(i)?.is_ascii_whitespace() {
+            i += 1;
+        }
+        let start = i;
+        while !ppm.get(i)?.is_ascii_whitespace() {
+            i += 1;
+        }
+        head.push(std::str::from_utf8(&ppm[start..i]).ok()?);
+    }
+    let (w, h) = (head[1].parse::<usize>().ok()?, head[2].parse::<usize>().ok()?);
+    let px = ppm.get(i + 1..)?;
+    if head[0] != "P6" || head[3] != "255" || px.len() < w * h * 3 {
+        return None;
+    }
+    let (x0, y0) = (r.x.max(0.0) as usize, r.y.max(0.0) as usize);
+    let (x1, y1) = (((r.x + r.w) as usize).min(w), ((r.y + r.h) as usize).min(h));
+    let mut img = Pixmap::new(x1.checked_sub(x0)? as u32, y1.checked_sub(y0)? as u32)?;
+    for (y, row) in img.data_mut().chunks_exact_mut((x1 - x0) * 4).enumerate() {
+        let from = &px[((y0 + y) * w + x0) * 3..];
+        for (d, s) in row.chunks_exact_mut(4).zip(from.chunks_exact(3)) {
+            d.copy_from_slice(&[s[0], s[1], s[2], 255]);
+        }
+    }
+    Some(img)
+}
+
+// ---- Leiste -------------------------------------------------------------------------------------
+
+const HEIGHT: f32 = 48.0;
+const PAD: f32 = 6.0;
+const ICON: f32 = 18.0;
+/// Abstand der Leiste vom oberen Bildschirmrand
+const TOP: f32 = 24.0;
+
+pub struct Bar {
+    screens: usize,
+    items: Vec<(Button, Rect)>,
+    pub width: f32,
+    pub selected: usize,
+    /// Mitte und Breite der Auswahlfläche, gleiten zum neuen Knopf
+    pill: (Anim, Anim),
+    hover: Vec<Anim>,
+    /// 0…1: Leiste kommt herein
+    enter: Anim,
+}
+
+impl Bar {
+    pub fn new(screens: usize) -> Bar {
+        let t = tokens();
+        let probe = Canvas::new(1.0, 1.0, 1.0);
+        let mut x = PAD;
+        let mut items = Vec::new();
+        for b in buttons(screens) {
+            let inner = HEIGHT - 2.0 * PAD;
+            let w = match b {
+                Button::Close => {
+                    x += 2.0 * PAD; // Trennstrich
+                    inner
+                }
+                _ => 12.0 + ICON + 8.0 + probe.width(label(b, screens), t.typography.size_body as f32, Weight::Medium).ceil() + 14.0,
+            };
+            items.push((b, Rect::new(x, PAD, w, inner)));
+            x += w + 2.0;
+        }
+        let first = items[0].1;
+        Bar {
+            screens,
+            hover: vec![Anim::still(0.0); items.len()],
+            items,
+            width: x - 2.0 + PAD,
+            selected: 0,
+            pill: (Anim::still(first.x), Anim::still(first.w)),
+            enter: Anim::new(0.0, 1.0, t.motion.open, t.motion.ease_out),
+        }
+    }
+
+    /// Lage der Leiste auf einem Bildschirm (oben mittig)
+    pub fn rect(&self, screen: Rect) -> Rect {
+        Rect::new((screen.x + (screen.w - self.width) / 2.0).round(), screen.y + TOP, self.width, HEIGHT)
+    }
+
+    pub fn hit(&self, bar: Rect, p: Point) -> Option<usize> {
+        self.items.iter().position(|(_, r)| r.has(p.0 - bar.x, p.1 - bar.y))
+    }
+
+    pub fn button(&self, i: usize) -> Option<Button> {
+        self.items.get(i).map(|(b, _)| *b)
+    }
+
+    /// Anzahl der Knöpfe samt Schließen
+    pub fn buttons(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn select(&mut self, i: usize) {
+        let m = &tokens().motion;
+        let r = self.items[i].1;
+        self.selected = i;
+        self.pill.0.retarget(r.x, m.normal, m.ease_out);
+        self.pill.1.retarget(r.w, m.normal, m.ease_out);
+    }
+
+    /// `true`, wenn sich dadurch etwas ändert
+    pub fn set_hover(&mut self, at: Option<usize>) -> bool {
+        let m = &tokens().motion;
+        let mut changed = false;
+        for (i, h) in self.hover.iter_mut().enumerate() {
+            let to = if at == Some(i) { 1.0 } else { 0.0 };
+            changed |= h.to != to;
+            h.retarget(to, m.hover, m.ease_out);
+        }
+        changed
+    }
+
+    pub fn moving(&self) -> bool {
+        !(self.enter.done() && self.pill.0.done() && self.pill.1.done() && self.hover.iter().all(Anim::done))
+    }
+
+    /// Versatz beim Hereinkommen (nach oben)
+    pub fn lift(&self) -> f32 {
+        ((1.0 - self.enter.value()) * -(TOP + HEIGHT)).round()
+    }
+
+    pub fn draw(&self, k: f32) -> Canvas {
+        let t = tokens();
+        let mut c = Canvas::new(self.width, HEIGHT, k);
+        let all = Rect::new(0.0, 0.0, self.width, HEIGHT);
+        // Fast deckend: Die Leiste liegt über einem Standbild, Glas gibt es dort nicht
+        c.rrect(all, HEIGHT / 2.0, fade(t.color("surface-sunken"), 0.96));
+        c.outline(all, HEIGHT / 2.0, 1.0, t.color("border-strong"));
+        let accent = t.color("accent");
+        let inner = HEIGHT - 2.0 * PAD;
+        c.rrect(Rect::new(self.pill.0.value(), PAD, self.pill.1.value(), inner), inner / 2.0, accent);
+        for (i, (b, r)) in self.items.iter().enumerate() {
+            let hv = self.hover[i].value();
+            // Schrift wird dunkel, sobald die Auswahlfläche unter ihr liegt
+            let (p0, p1) = (self.pill.0.value(), self.pill.0.value() + self.pill.1.value());
+            let cover = (((r.x + r.w).min(p1) - r.x.max(p0)) / r.w).clamp(0.0, 1.0);
+            if *b == Button::Close {
+                let x = r.x - 2.0 * PAD + 3.0;
+                c.line(&[(x, PAD + 6.0), (x, HEIGHT - PAD - 6.0)], 1.0, t.color("divider"));
+                c.rrect(*r, inner / 2.0, fade(t.color("danger"), 0.85 * hv));
+                let col = mix(t.color("text-secondary"), t.color("text-on-danger"), hv);
+                let d = 5.0;
+                c.line(&[(r.cx() - d, r.cy() - d), (r.cx() + d, r.cy() + d)], 1.8, col);
+                c.line(&[(r.cx() - d, r.cy() + d), (r.cx() + d, r.cy() - d)], 1.8, col);
+                continue;
+            }
+            c.rrect(*r, inner / 2.0, fade(t.color("border"), hv * (1.0 - cover)));
+            let col = mix(mix(t.color("text-secondary"), t.color("text-primary"), hv), t.color("text-on-accent"), cover);
+            let Button::Mode(mode) = *b else { continue };
+            icon(&mut c, mode, r.x + 12.0, r.cy() - ICON / 2.0, col);
+            c.text(label(*b, self.screens), t.typography.size_body as f32, Weight::Medium, r.x + 12.0 + ICON + 8.0, r.cy(), col);
+        }
+        c
+    }
+}
+
+/// Zeichen eines Knopfs in einem 18er Feld ab (x, y)
+fn icon(c: &mut Canvas, mode: Mode, x: f32, y: f32, col: Color) {
+    let w = 1.6;
+    let at = |r: Rect| Rect::new(x + r.x, y + r.y, r.w, r.h);
+    match mode {
+        Mode::Region => {
+            // Vier Ecken eines Auswahlrahmens
+            for (cx, cy, dx, dy) in [(2.0, 3.0, 1.0, 1.0), (16.0, 3.0, -1.0, 1.0), (2.0, 15.0, 1.0, -1.0), (16.0, 15.0, -1.0, -1.0)] {
+                c.line(&[(x + cx + 4.0 * dx, y + cy), (x + cx, y + cy), (x + cx, y + cy + 3.5 * dy)], w, col);
+            }
+        }
+        Mode::Window => {
+            c.outline(at(Rect::new(1.0, 2.0, 16.0, 14.0)), 3.5, w, col);
+            c.line(&[(x + 2.0, y + 6.5), (x + 16.0, y + 6.5)], w, col);
+        }
+        Mode::Screen => {
+            c.outline(at(Rect::new(1.0, 1.5, 16.0, 11.5)), 2.5, w, col);
+            c.line(&[(x + 6.0, y + 16.0), (x + 12.0, y + 16.0)], w, col);
+        }
+        Mode::All => {
+            c.outline(at(Rect::new(0.0, 3.0, 8.6, 10.0)), 2.0, w, col);
+            c.outline(at(Rect::new(9.4, 3.0, 8.6, 10.0)), 2.0, w, col);
+            c.line(&[(x + 5.0, y + 16.0), (x + 13.0, y + 16.0)], w, col);
+        }
+        Mode::Free => {
+            // Lasso: Schlinge mit losem Ende
+            let pts: Vec<Point> = (0..=24)
+                .map(|i| {
+                    let a = i as f32 / 24.0 * std::f32::consts::TAU + 2.0;
+                    (x + 9.0 + 7.6 * a.cos(), y + 7.0 + 5.2 * a.sin())
+                })
+                .collect();
+            c.line(&pts, w, col);
+            c.line(&[pts[0], (x + 7.4, y + 14.2), (x + 5.0, y + 16.8)], w, col);
+        }
+    }
+}
+
+/// Größe der Auswahl als kleine Pille
+pub fn size_label(text: &str, k: f32) -> (f32, f32, Canvas) {
+    let t = tokens();
+    let size = t.typography.size_body as f32;
+    let w = Canvas::new(1.0, 1.0, 1.0).width(text, size, Weight::Medium).ceil() + 20.0;
+    let h = 26.0;
+    let mut c = Canvas::new(w, h, k);
+    c.rrect(Rect::new(0.0, 0.0, w, h), h / 2.0, fade(t.color("surface-sunken"), 0.96));
+    c.center(text, size, Weight::Medium, w / 2.0, h / 2.0, t.color("text-primary"));
+    (w, h, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn span_includes_both_ends_in_any_direction() {
+        assert_eq!(span((10.7, 20.2), (10.1, 20.9)), Rect::new(10.0, 20.0, 1.0, 1.0));
+        assert_eq!(span((30.0, 5.0), (10.0, 25.0)), Rect::new(10.0, 5.0, 21.0, 21.0));
+        assert_eq!(geometry(span((-5.0, 0.0), (4.0, 9.0))), "-5,0 10x10");
+    }
+
+    #[test]
+    fn windows_are_cut_at_the_screen_edge() {
+        let screens = [Rect::new(0.0, 0.0, 100.0, 100.0), Rect::new(100.0, 0.0, 50.0, 80.0)];
+        assert_eq!(on_screens(Rect::new(80.0, 60.0, 200.0, 200.0), &screens), Some(Rect::new(80.0, 60.0, 70.0, 40.0)));
+        assert_eq!(on_screens(Rect::new(500.0, 0.0, 10.0, 10.0), &screens), None);
+    }
+
+    #[test]
+    fn all_screens_button_only_with_several() {
+        assert!(!buttons(1).contains(&Button::Mode(Mode::All)));
+        assert!(buttons(2).contains(&Button::Mode(Mode::All)));
+        let bar = Bar::new(2);
+        let r = bar.rect(Rect::new(1000.0, 0.0, 1920.0, 1080.0));
+        for (i, (b, ir)) in bar.items.iter().enumerate() {
+            assert_eq!(bar.hit(r, (r.x + ir.cx(), r.y + ir.cy())), Some(i));
+            assert_eq!(bar.button(i), Some(*b));
+        }
+        assert_eq!(bar.hit(r, (r.x - 1.0, r.y + 10.0)), None);
+    }
+
+    #[test]
+    fn free_form_keeps_only_the_inside() {
+        let mut img = Pixmap::new(40, 40).unwrap();
+        img.fill(tiny_skia::Color::WHITE);
+        let pts = [(2.0, 2.0), (18.0, 2.0), (2.0, 18.0)]; // Dreieck, Foto mit 200 %
+        let text = points_to_text(&pts.map(|p| (p.0 + 100.0, p.1 + 50.0)), Rect::new(100.0, 50.0, 20.0, 20.0));
+        assert!(cut_out(&mut img, 20.0, &points_from_text(&text).unwrap()));
+        assert_eq!(img.pixel(10, 10).unwrap().alpha(), 255);
+        assert_eq!(img.pixel(36, 36).unwrap().alpha(), 0);
+        assert_eq!(points_from_text("1,2;x"), None);
+    }
+
+    #[test]
+    fn crop_keeps_exact_pixels() {
+        let mut ppm = b"P6\n4 3\n255\n".to_vec();
+        ppm.extend((0..12u8).flat_map(|i| [i, 0, 0]));
+        let img = crop_ppm(&ppm, Rect::new(1.0, 1.0, 2.0, 2.0)).unwrap();
+        assert_eq!(img.pixels().iter().map(|p| p.red()).collect::<Vec<_>>(), [5, 6, 9, 10]);
+        assert_eq!(crop_ppm(&ppm, Rect::new(3.0, 0.0, 50.0, 1.0)).unwrap().width(), 1);
+        assert!(crop_ppm(&ppm[..20], Rect::new(0.0, 0.0, 1.0, 1.0)).is_none());
+        // 150 %: Kanten runden wie im Compositor, benachbarte Bereiche stoßen lückenlos aneinander
+        let s = Rect::new(100.0, 0.0, 800.0, 600.0);
+        assert_eq!(device_rect(Rect::new(101.0, 307.0, 3.0, 285.0), s, 1.5), Rect::new(2.0, 461.0, 4.0, 427.0));
+    }
+}

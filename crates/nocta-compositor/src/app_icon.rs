@@ -73,8 +73,11 @@ fn data_dirs() -> Vec<PathBuf> {
 }
 
 /// Desktop-Eintrag, der zu `app_id` gehört.
+/// Genaueste passende Starterdatei: Desktop-ID vor StartupWMClass, Icon und zuletzt Programmname
+/// (sonst bekäme jedes foot-Fenster das Symbol eines Installers, der über foot startet).
 fn find_entry(dirs: &[PathBuf], app_id: &str) -> Option<Entry> {
     let lang = lang();
+    let mut best: Option<(usize, Entry)> = None;
     for dir in dirs {
         let Ok(rd) = std::fs::read_dir(dir.join("applications")) else { continue };
         for e in rd.flatten() {
@@ -84,16 +87,21 @@ fn find_entry(dirs: &[PathBuf], app_id: &str) -> Option<Entry> {
             }
             let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            if let Some(e) = match_entry(&id, &text, app_id, &lang) {
-                return Some(e);
+            if let Some((rank, e)) = match_entry(&id, &text, app_id, &lang) {
+                if rank == 0 {
+                    return Some(e);
+                }
+                if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+                    best = Some((rank, e));
+                }
             }
         }
     }
-    None
+    best.map(|(_, e)| e)
 }
 
 /// Icon und Name des Eintrags, wenn er zur `app_id` passt (nur Abschnitt `[Desktop Entry]`).
-fn match_entry(id: &str, text: &str, app_id: &str, lang: &str) -> Option<Entry> {
+fn match_entry(id: &str, text: &str, app_id: &str, lang: &str) -> Option<(usize, Entry)> {
     let (mut icon, mut wm, mut bin) = (String::new(), String::new(), String::new());
     let (mut name, mut name_loc) = (String::new(), None);
     let loc_key = format!("Name[{lang}]");
@@ -118,8 +126,8 @@ fn match_entry(id: &str, text: &str, app_id: &str, lang: &str) -> Option<Entry> 
             }
         }
     }
-    let hit = [id, wm.as_str(), icon.as_str(), bin.as_str()].iter().any(|c| !c.is_empty() && c.eq_ignore_ascii_case(app_id));
-    hit.then(|| Entry { icon, name: name_loc.unwrap_or(name) })
+    let rank = [id, wm.as_str(), icon.as_str(), bin.as_str()].iter().position(|c| !c.is_empty() && c.eq_ignore_ascii_case(app_id))?;
+    Some((rank, Entry { icon, name: name_loc.unwrap_or(name) }))
 }
 
 fn lookup(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -174,12 +182,31 @@ mod tests {
     #[test]
     fn matches_entry_by_id_wm_class_and_exec() {
         let e = "[Desktop Entry]\nName=Files\nName[de]=Dateien\nIcon=nocta-files\nExec=/usr/bin/nocta-files %U\n[Desktop Action x]\nIcon=falsch\n";
-        let m = match_entry("org.nocta.Files", e, "nocta-files", "de").unwrap();
+        let (_, m) = match_entry("org.nocta.Files", e, "nocta-files", "de").unwrap();
         assert_eq!((m.icon.as_str(), m.name.as_str()), ("nocta-files", "Dateien"));
-        assert_eq!(match_entry("org.nocta.Files", e, "ORG.NOCTA.FILES", "en").unwrap().name, "Files");
+        assert_eq!(match_entry("org.nocta.Files", e, "ORG.NOCTA.FILES", "en").unwrap().1.name, "Files");
         assert!(match_entry("x", e, "fremd", "de").is_none());
         let wm = "[Desktop Entry]\nIcon=firefox-esr\nExec=firefox-esr\nStartupWMClass=firefox\n";
-        assert_eq!(match_entry("firefox-esr", wm, "firefox", "de").unwrap().icon, "firefox-esr");
+        assert_eq!(match_entry("firefox-esr", wm, "firefox", "de").unwrap().1.icon, "firefox-esr");
+    }
+
+    #[test]
+    fn terminal_window_gets_terminal_entry_not_installer() {
+        let dir = std::env::temp_dir().join(format!("nocta-appicon-rank-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("applications")).unwrap();
+        // Installer startet über foot; alphabetisch vor der foot-Starterdatei
+        std::fs::write(
+            dir.join("applications/a-nocta-steam-install.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Steam installieren\nIcon=steam\nExec=foot --title x /usr/bin/nocta-steam-install\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("applications/org.codeberg.dnkl.foot.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Foot\nIcon=foot\nExec=foot\n",
+        )
+        .unwrap();
+        assert_eq!(find_entry(std::slice::from_ref(&dir), "foot").unwrap().icon, "foot");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
