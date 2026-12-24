@@ -140,6 +140,13 @@ chroot "$R" groupadd -f -r kvm   # VMs, z. B. Claude Cowork (D-058)
 chroot "$R" useradd -m -s /usr/bin/fish -G sudo,video,input,render,lpadmin,kvm nocta
 echo 'nocta:nocta' | chroot "$R" chpasswd
 chroot "$R" passwd -l root >/dev/null
+# Eigenen angezeigten Namen ändern dürfen (Einstellungen → Konto, D-082); Debian erlaubt
+# Benutzern ab Werk nur Raum und Telefonnummern (CHFN_RESTRICT rwh)
+if grep -q '^CHFN_RESTRICT' "$R/etc/login.defs"; then
+    sed -i 's/^CHFN_RESTRICT.*/CHFN_RESTRICT\t\tfrwh/' "$R/etc/login.defs"
+else
+    printf 'CHFN_RESTRICT\t\tfrwh\n' >> "$R/etc/login.defs"
+fi
 
 # SSH (Einstellung network.ssh): standardmäßig aus; Host-Schlüssel nicht im Image ausliefern,
 # sonst hätten alle Installationen dieselben. ssh.service erzeugt sie beim ersten Start (Drop-in).

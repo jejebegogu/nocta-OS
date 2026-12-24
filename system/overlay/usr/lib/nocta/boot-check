@@ -355,6 +355,21 @@ autostart_check() {
         || log "NOCTA-DRM-LOG: autostart an/aus wirkt nicht: $off"
 }
 
+# Konto (D-082): Passwort über passwd und Name über chfn als normaler Benutzer, so wie die
+# Einstellungen es tun; danach altes Passwort zurück (Wegwerf-VM)
+account_check() {
+    local before after r1 r2 gecos
+    before=$(getent shadow nocta | cut -d: -f2)
+    r1=$(printf 'nocta\nNocta-Test-2026\n' | runuser -u nocta -- nocta-ctl account password 2>&1)
+    after=$(getent shadow nocta | cut -d: -f2)
+    # Der Name lässt sich nur mit dem neuen Passwort ändern: beweist, dass es gilt
+    r2=$(printf 'Nocta-Test-2026\n' | runuser -u nocta -- nocta-ctl account name "Nocta Test" 2>&1)
+    gecos=$(getent passwd nocta | cut -d: -f5 | cut -d, -f1)
+    echo 'nocta:nocta' | chpasswd
+    [ "$before" != "$after" ] && [ "$gecos" = "Nocta Test" ] && msg="$msg account=ok" \
+        || log "NOCTA-DRM-LOG: account: passwort=$r1 name=$r2 gecos=$gecos"
+}
+
 keyring_check() {
     grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
         && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
@@ -618,6 +633,7 @@ drm_check() {
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
     keyring_check
     autostart_check
+    account_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

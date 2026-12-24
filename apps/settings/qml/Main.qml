@@ -270,6 +270,12 @@ Window {
                 }
 
                 // Technische Einstellungen aus nocta-sysconf (D-020), nach Gruppen
+                // System: eigenes Konto (Account.qml)
+                Account {
+                    visible: win.pages[win.page].name === "System"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
                 Text {
                     visible: !!win.pages[win.page].groups && !sysconf.available
                     Layout.fillWidth: true; wrapMode: Text.Wrap
