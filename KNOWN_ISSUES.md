@@ -497,7 +497,8 @@ Verstecken, neben/unter/über, Einstellungsseite), auf echter Hardware noch nich
 - Eigene Docks hängen am Anschlussnamen (`DP-1`). Umgesteckt gilt ein anderer Eintrag.
 - Zwischen zwei Bildschirmen (innere Kante) hält nichts den Zeiger auf: Ein verstecktes Dock klappt
   dort nur aus, wenn er kurz (120 ms) im 2-px-Streifen stehen bleibt.
-- Im Dock wird nicht per Ziehen sortiert, nur in Einstellungen → Dock.
+- Kacheln lassen sich nur innerhalb eines Docks ziehen, nicht von einem Bildschirm zum anderen (D-119).
+  Mit dem Finger ist das Ziehen ungetestet. Die Tafel „Dock bearbeiten“ hat keine Suche und kein Rückgängig.
 - Wetter braucht einen Ort (Einstellungen → Widgets), Medien einen MPRIS-Spieler.
 
 ## KI-SHELL-002 · Shell-Flächen pollen den Compositor

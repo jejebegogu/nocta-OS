@@ -19,6 +19,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock direkt am Dock bearbeiten (D-119)
+- Kacheln jederzeit mit der Maus verschieben; eine laufende App wird beim Ablegen angeheftet. Zwei Platzhalter: fest und
+  „Freier Platz“, der ein gestrecktes Dock füllt (bei zweien steht die Mitte genau mittig).
+- Rechtsklick → „Dock bearbeiten“: Tafel zum Hinzufügen (Klick oder ins Dock ziehen), × zum Entfernen, Größe, Rand,
+  Strecken, Ausrichtung, Verstecken. Die Seite in den Einstellungen kennt die Platzhalter auch.
+- Nachweis: Test `tiles_are_dragged_and_edited_right_in_the_dock` (echter Zeiger gegen den Compositor), Unit-Tests in
+  `dock.rs` und `dock_edit.rs`, Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
+### 2026-12-24 · Dock verschwand, wenn sich ein Monitor kurz ab- und wieder anmeldet
+- Gemeldet vom echten PC (DP-3 Hauptbildschirm, kein Dock). Nachgestellt: Der Compositor löschte den `wl_output` sofort.
+  Wer ihn gerade band, verlor die ganze Verbindung („Invalid binding“). Das traf jedes Programm, nicht nur das Dock. Ob
+  genau das auf dem PC passiert ist, zeigt erst sein Sitzungsprotokoll.
+- Behoben (zugleich mit Super+P): Bildschirme werden erst abgemeldet und später gelöscht. Test `dock_survives_a_flapping_screen` (vorher rot).
+- Neu: `/usr/lib/nocta/keep` startet Leiste, Dock, Widgets und Mitteilungsdienst nach einem Absturz neu (von Hand geprüft).
 ### 2026-12-24 · Hintergrundbild einstellbar (D-130)
 - Einstellungen → Hintergrund: eigenes Bild (JPG, PNG, WebP), sechs mitgelieferte, für alle oder je
   Bildschirm, füllen oder ganz zeigen, Ausschnitt verschiebbar. Dazu Rechtsklick auf den Schreibtisch

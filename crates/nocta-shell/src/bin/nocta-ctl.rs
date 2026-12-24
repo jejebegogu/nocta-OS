@@ -589,7 +589,7 @@ fn dock_json() -> serde_json::Value {
     v["outputs"] = json!(screens);
     v["widgets"] =
         json!(dock_widgets::Kind::ALL.iter().map(|k| json!({"id": format!("widget:{}", k.id()), "name": k.name()})).collect::<Vec<_>>());
-    v["separator"] = json!(dock::SEPARATOR);
+    v["spacers"] = json!(dock::SPACERS.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>());
     v["sizes"] = json!([dock::MIN_SIZE, dock::MAX_SIZE]);
     let mut list: Vec<_> = apps.iter().filter(|a| !a.no_display).collect();
     list.sort_by_key(|a| a.name.to_lowercase());

@@ -171,6 +171,11 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   links oder rechts, Ausrichtung, über die ganze Kante gestreckt, Verstecken (gleitet
   aus dem Bild, klappt am Rand aus). Widgets sind so hoch wie ein Symbol; an der Seite
   stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.
+  Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
+  `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
+  Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet
+  daneben eine Glastafel (568 px, `nocta-dock-edit`) mit Angebot und Reglern; jede Kachel trägt dann
+  einen ×-Knopf (Radius 8, unter dem Zeiger `danger`). Alles gilt sofort, „Fertig“ schließt nur.
   Apps ohne Icon bekommen ein Ersatz-Icon: abgerundetes Quadrat (22 %) im Palettenverlauf mit Initial.
 - **Bildschirme umschalten** (Super+P, vom Compositor gezeichnet): Karte wie bei Alt+Tab mit vier Feldern. Jedes zeigt
   zwei Monitore: `accent` = an, blass = aus, heller Balken = Arbeitsfläche. Darunter der Name, beim geltenden Modus

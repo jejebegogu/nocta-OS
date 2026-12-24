@@ -25,7 +25,11 @@ impl WlrLayerShellHandler for Nocta {
 
     fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<WlOutput>, _layer: Layer, namespace: String) {
         // Ohne Wunschausgang (Starter, Mitteilungen, Kontrollzentrum): Bildschirm mit dem Mauszeiger
-        let output = output.as_ref().and_then(Output::from_resource).or_else(|| self.active_output());
+        // Der gewünschte kann gerade abgesteckt sein: dann schließen, die Shell richtet sich neu ein
+        let output = match output {
+            Some(o) => Output::from_resource(&o).filter(|o| self.space.outputs().any(|x| x == o)),
+            None => self.active_output(),
+        };
         let Some(output) = output else {
             tracing::warn!("Layer-Surface ohne Ausgang – geschlossen");
             surface.send_close();
