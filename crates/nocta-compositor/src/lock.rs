@@ -42,6 +42,10 @@ impl LockData {
     pub fn surface_for(&self, output: &Output) -> Option<&LockSurface> {
         self.surfaces.iter().find(|(o, s)| o == output && s.alive()).map(|(_, s)| s)
     }
+    /// Ausgang einer Lock-Surface
+    pub fn output_of(&self, surface: &WlSurface) -> Option<Output> {
+        self.surfaces.iter().find(|(_, s)| s.wl_surface() == surface).map(|(o, _)| o.clone())
+    }
 }
 
 impl SessionLockHandler for Nocta {

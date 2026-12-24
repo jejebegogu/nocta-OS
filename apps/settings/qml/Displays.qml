@@ -16,7 +16,6 @@ ColumnLayout {
     property var outs: []          // Antwort des Compositors
     property var pend: ({})        // name → {mode, transform, x, y, primary}
     property string sel: ""
-    property real scale: 1
     property bool available: false
     property string error: ""
     property int trialLeft: 0      // Sekunden bis zum Zurücksetzen (0 = keine Probe)
@@ -39,7 +38,6 @@ ColumnLayout {
         outs = r.outputs
         identify = !!r.identify
         trialLeft = r.trial ? Math.ceil(r.trial) : 0
-        if (outs.length > 0) scale = outs[0].scale
         const p = {}
         for (const o of outs)
             p[o.name] = { mode: o.mode, transform: o.transform, x: o.x, y: o.y, primary: o.primary, vrr: !!o.vrr }
@@ -97,6 +95,7 @@ ColumnLayout {
     function sizeOf(n) {
         const p = pend[n]
         if (!p || !p.mode) return { w: 0, h: 0 }
+        const scale = (outByName(n) || {}).scale || 1
         const w = Math.round(p.mode.width / scale), h = Math.round(p.mode.height / scale)
         return rotated(p.transform) ? { w: h, h: w } : { w: w, h: h }
     }
@@ -156,6 +155,12 @@ ColumnLayout {
         const r = ctl.run(["outputs", "apply", JSON.stringify(list)])
         if (!r.ok) { error = r.error || "Übernehmen fehlgeschlagen"; return }
         reload()
+    }
+    // Zoom eines Bildschirms: gilt sofort, der Compositor rückt die anderen passend zurecht
+    function setZoom(n, v) {
+        const r = ctl.run(["outputs", "zoom", n, v])
+        reload()
+        if (!r.ok) error = r.error || "Zoom ließ sich nicht ändern"
     }
     function confirm() { ctl.run(["outputs", "confirm"]); reload() }
     function revertNow() { ctl.run(["outputs", "revert"]); reload() }
@@ -400,6 +405,20 @@ ColumnLayout {
                     const m = keep || same.reduce((a, b) => b.refresh > a.refresh ? b : a)
                     d.setPend(d.sel, "mode", { width: m.width, height: m.height, refresh: m.refresh })
                 }
+            }
+        }
+        NRow {
+            title: "Zoom"
+            subtitle: d.dirty || d.trialLeft > 0 ? "Erst die Änderungen übernehmen oder verwerfen."
+                : "Größe von Leiste, Dock, Text und Fenstern" + (d.outs.length > 1 ? " auf diesem Bildschirm." : ".")
+            NSelect {
+                enabled: !d.dirty && d.trialLeft === 0
+                // Kein Wert, bei dem kaum noch etwas auf den Bildschirm passt (und man nicht zurückfindet)
+                model: (one.o.scales || []).filter(s => s <= 1 || s === one.o.scale
+                        || Math.min(one.p.mode.width, one.p.mode.height) / s >= 600)
+                    .map(s => ({ value: String(s), label: Math.round(s * 100) + " %" + (s === 1 ? "  (normal)" : "") }))
+                current: String(one.o.scale || 1)
+                onPicked: (v) => d.setZoom(d.sel, v)
             }
         }
         NRow {

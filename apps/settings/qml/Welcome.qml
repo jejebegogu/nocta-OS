@@ -134,7 +134,7 @@ Window {
             spacing: Theme.spacingMd
             Item { Layout.fillHeight: true }
             Heading { text: "Dein Bildschirm" }
-            Body { text: "Nocta nimmt beim Start die höchste Bildrate, die dein Monitor kann. Auflösung, Größe der Schrift und Fenster (Skalierung), Nachtlicht und weitere Bildschirme stellst du unter Anzeige ein. Auf einem breiten Monitor rasten Fenster mit Super+← oder Super+→ mehrfach in Hälften, Dritteln und zwei Dritteln ein." }
+            Body { text: "Nocta nimmt beim Start die höchste Bildrate, die dein Monitor kann. Auflösung, Größe von Schrift und Fenstern (Zoom), Nachtlicht und weitere Bildschirme stellst du unter Anzeige ein. Auf einem breiten Monitor rasten Fenster mit Super+← oder Super+→ mehrfach in Hälften, Dritteln und zwei Dritteln ein." }
             Act { text: "Anzeige öffnen"; onClicked: ctl.launchWith("nocta-settings", ["--page", "Anzeige"]) }
             Item { Layout.fillHeight: true }
         }

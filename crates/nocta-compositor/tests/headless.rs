@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 const W: i32 = 320;
@@ -81,6 +82,9 @@ struct Client {
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
+    fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    /// Zuletzt gewünschte Skalierung in 1/120
+    preferred: u32,
     configured: bool,
     frame_done: bool,
     closed: bool,
@@ -136,6 +140,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_output" => st.outputs.push((name, reg.bind(name, 2, qh, ()))),
                 "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
                 "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
+                "wp_fractional_scale_manager_v1" => st.fractional = Some(reg.bind(name, 1, qh, ())),
                 "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
                 _ => {}
             }
@@ -174,6 +179,20 @@ impl Dispatch<wl_callback::WlCallback, ()> for Client {
         }
     }
 }
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, ()> for Client {
+    fn event(
+        st: &mut Self,
+        _: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        ev: wp_fractional_scale_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = ev {
+            st.preferred = scale;
+        }
+    }
+}
 macro_rules! ignore {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for Client {
@@ -181,7 +200,13 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(wl_compositor::WlCompositor, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer);
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1
+);
 
 fn roundtrip_until(conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, cond: impl Fn(&Client) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -765,6 +790,52 @@ fn scale_up_with_large_window_does_not_panic() {
     assert!(h <= area["height"].as_i64().unwrap() + 40, "Höhe {h} passt (mit Titelleiste) in den Bereich: {w}");
 }
 
+/// Zoom je Bildschirm (D-132): Apps bekommen den Wert des Bildschirms, auf dem ihr Fenster liegt,
+/// auch nach dem Umziehen; ein maximiertes Fenster bleibt beim Umstellen auf seinem Bildschirm.
+#[test]
+fn window_gets_the_zoom_of_its_screen_and_stays_there() {
+    let c = start_with_size("zoomwin", "640x480,800x450");
+    // Ohne Bewegung: Jedes Zwischenbild rechnet hier Glas auf der CPU
+    std::fs::create_dir_all(c.runtime.join("nocta")).unwrap();
+    std::fs::write(c.runtime.join("nocta/motion"), "all=off\n").unwrap();
+    let set = |name: &str, scale: f64| {
+        let r = ipc(&c, serde_json::json!({"cmd": "set_scale", "scale": scale, "output": name}));
+        assert_eq!(r["ok"], true, "{r}");
+    };
+    set("HEADLESS-2", 0.8);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 100, "y": 400}));
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Zoom", 0xFF333333);
+    let manager = st.fractional.clone().expect("wp_fractional_scale_manager_v1");
+    manager.get_fractional_scale(&win.surface, &q.handle(), ());
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.preferred == 120);
+    // An der Titelleiste auf den zweiten Bildschirm ziehen
+    let w = window_by_title(&c, "Zoom");
+    let (x, y) = (xy(&w).0 + 60, xy(&w).1 - 10);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 300, "y": y}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1100, "y": 200}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1100, "y": 200, "button": "release"}));
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.preferred == 96);
+    // Dort maximieren (1000×563 logisch), dann auf 125 % (640×360): Der erste Bildschirm ist
+    // unverändert, das Fenster bleibt auf dem zweiten und füllt ihn
+    let (bx, by) = button_pos(&window_by_title(&c, "Zoom"), 1);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
+    let tb = nocta_design::tokens().window.titlebar_height as i32;
+    let g = nocta_design::tokens().spacing("sm") as i32;
+    let full = |w: i32, h: i32| (w - 2 * g, h - tb - 2 * g);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(1000, 563));
+    win.draw(&conn, &mut q, &mut st, full(1000, 563).0, full(1000, 563).1);
+    set("HEADLESS-2", 1.25);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(640, 360) && s.preferred == 150);
+    win.draw(&conn, &mut q, &mut st, full(640, 360).0, full(640, 360).1);
+    // Der erste wird breiter: Der Nachbar rückt weg und nimmt das Fenster mit
+    set("HEADLESS-1", 0.5);
+    let w = window_by_title(&c, "Zoom");
+    assert_eq!((w["maximized"].as_bool(), xy(&w)), (Some(true), ((1280 + g) as i64, (tb + g) as i64)));
+    assert_eq!(st.preferred, 150);
+}
+
 #[test]
 fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     let c = start("pointerfx");
@@ -844,8 +915,8 @@ fn outputs_arrange_rotate_change_mode_and_revert_unconfirmed() {
     std::thread::sleep(std::time::Duration::from_millis(2600));
     assert_eq!(outs(&c)["outputs"][0]["name"], "HEADLESS-2");
     let saved = std::fs::read_to_string(c.runtime.join("nocta/display")).unwrap();
-    assert!(saved.contains("output HEADLESS-2 mode=1280x800@60000 pos=200,720 transform=90 primary"), "{saved}");
-    assert!(saved.contains("output HEADLESS-1 mode=1280x720@60000 pos=0,0 transform=normal"), "{saved}");
+    assert!(saved.contains("output HEADLESS-2 mode=1280x800@60000 pos=200,720 transform=90 scale=1 primary"), "{saved}");
+    assert!(saved.contains("output HEADLESS-1 mode=1280x720@60000 pos=0,0 transform=normal scale=1"), "{saved}");
 }
 
 #[test]

@@ -474,9 +474,9 @@ Window {
                 NGroup {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.page === 2
-                    title: "Helligkeit und Größe"
+                    title: "Helligkeit"
                     NRow {
-                        title: "Helligkeit"
+                        title: "Helligkeit"; divider: false
                         subtitle: win.st.brightness === null || win.st.brightness === undefined ? "Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)" : win.pct(win.st.brightness)
                         NSlider {
                             id: bri
@@ -485,20 +485,6 @@ Window {
                             value: enabled ? win.st.brightness : 0
                             onMoved: briSet.restart()
                             Timer { id: briSet; interval: 60; onTriggered: ctl.set("brightness", bri.value.toFixed(2)) }
-                        }
-                    }
-                    NRow {
-                        title: "Skalierung"; divider: false
-                        subtitle: win.st.scale === null || win.st.scale === undefined
-                            ? "Nur innerhalb der Nocta-Sitzung einstellbar"
-                            : "Für hochauflösende Bildschirme: Text und Bedienelemente werden größer und bleiben scharf."
-                        NSelect {
-                            enabled: win.st.scale !== null && win.st.scale !== undefined
-                            model: [{ value: "1", label: "100 %" }, { value: "1.25", label: "125 %" }, { value: "1.5", label: "150 %" },
-                                    { value: "1.75", label: "175 %" }, { value: "2", label: "200 %" }, { value: "2.5", label: "250 %" },
-                                    { value: "3", label: "300 %" }]
-                            current: enabled ? String(win.st.scale) : "1"
-                            onPicked: (v) => ctl.set("scale", v)
                         }
                     }
                 }

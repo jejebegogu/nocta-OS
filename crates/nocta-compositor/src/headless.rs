@@ -132,7 +132,7 @@ fn new_screen(
     );
     let mode = Mode { size: size.into(), refresh: 60_000 };
     let global = crate::hotplug::show_global(&state.display_handle, &output);
-    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
+    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(&output.name()), Some((x, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (x, 0));
     let mut modes = vec![mode, Mode { size: size.into(), refresh: 120_000 }];

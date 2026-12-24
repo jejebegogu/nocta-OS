@@ -45,6 +45,8 @@ pub struct OutputConf {
     /// Linke obere Ecke, logisch
     pub pos: (i32, i32),
     pub transform: Transform,
+    /// Zoom (display.rs); None = unverändert lassen
+    pub scale: Option<f64>,
     pub primary: bool,
     /// Variable Bildwiederholrate (nur DRM mit fähigem Bildschirm)
     pub vrr: bool,
@@ -116,6 +118,7 @@ pub fn parse(text: &str) -> Vec<OutputConf> {
                 mode: None,
                 pos: (0, 0),
                 transform: Transform::Normal,
+                scale: None,
                 primary: false,
                 vrr: false,
             };
@@ -133,6 +136,8 @@ pub fn parse(text: &str) -> Vec<OutputConf> {
                     c.pos = (x.parse().ok()?, y.parse().ok()?);
                 } else if let Some(v) = tok.strip_prefix("transform=") {
                     c.transform = parse_transform(v)?;
+                } else if let Some(v) = tok.strip_prefix("scale=") {
+                    c.scale = crate::display::parse_scale(v);
                 }
             }
             Some(c)
@@ -149,6 +154,9 @@ pub fn format(confs: &[OutputConf]) -> String {
                 l += &format!(" mode={w}x{h}@{r}");
             }
             l += &format!(" pos={},{} transform={}", c.pos.0, c.pos.1, transform_name(c.transform));
+            if let Some(s) = c.scale {
+                l += &format!(" scale={s}");
+            }
             if c.primary {
                 l += " primary";
             }
@@ -161,12 +169,16 @@ pub fn format(confs: &[OutputConf]) -> String {
 }
 
 fn saved() -> Vec<OutputConf> {
-    crate::display::read_config().map(|t| parse(&t)).unwrap_or_default()
+    let mut confs = crate::display::read_config().map(|t| parse(&t)).unwrap_or_default();
+    if crate::display::env_scale().is_some() {
+        confs.iter_mut().for_each(|c| c.scale = None);
+    }
+    confs
 }
 
 /// Gespeicherte Zeilen für die aktuellen Bildschirme ersetzen; Zeilen anderer (gerade nicht
 /// angeschlossener) Bildschirme bleiben erhalten.
-fn save(confs: &[OutputConf]) -> std::io::Result<()> {
+pub fn save(confs: &[OutputConf]) -> std::io::Result<()> {
     let text = crate::display::read_config().unwrap_or_default();
     let mut keep: Vec<String> = text
         .lines()
@@ -206,6 +218,7 @@ pub fn current(state: &Nocta) -> Vec<OutputConf> {
                 mode: o.current_mode().map(|m| (m.size.w, m.size.h, m.refresh)),
                 pos: loc,
                 transform: o.current_transform(),
+                scale: Some(o.current_scale().fractional_scale()),
                 primary: i == 0,
                 vrr: vrr_enabled(state, o),
             }
@@ -250,6 +263,94 @@ pub fn numbers(state: &Nocta) -> Vec<(Output, usize)> {
     outs.into_iter().enumerate().map(|(i, (o, _))| (o, i + 1)).collect()
 }
 
+/// Logische Größe, die ein Bildschirm mit dieser Konfiguration hat
+pub fn conf_size(state: &Nocta, c: &OutputConf) -> Size<i32, Logical> {
+    let now = || state.space.outputs().find(|o| o.name() == c.name).and_then(|o| o.current_mode()).map(|m| (m.size.w, m.size.h));
+    let mode = c.mode.map(|(w, h, _)| (w, h)).or_else(now).unwrap_or((0, 0));
+    logical_size(mode, c.transform, c.scale.unwrap_or_else(|| crate::display::scale_of(state, &c.name)))
+}
+
+/// Bildschirme mit neuen Größen so hinlegen, dass Nachbarn Nachbarn bleiben: Der erste bleibt
+/// liegen, die anderen rücken an dieselbe Kante wie vorher. Bündige und mittige Ausrichtung
+/// bleibt, sonst wandert die Lage entlang der Kante anteilig mit. Wo das nicht geht, zählt die
+/// nächste freie Kante. Ergebnis ohne Überlappung und zusammenhängend, Ursprung (0, 0).
+pub fn rearrange(old: &[Rectangle<i32, Logical>], sizes: &[Size<i32, Logical>]) -> Vec<(i32, i32)> {
+    // Lage entlang der gemeinsamen Kante: (Start, Länge) von Nachbar p und Bildschirm n
+    fn along(p: (i32, i32), n: (i32, i32), p2: (i32, i32), len: i32) -> i32 {
+        let at = if n.0 == p.0 {
+            p2.0
+        } else if n.0 + n.1 == p.0 + p.1 {
+            p2.0 + p2.1 - len
+        } else if (2 * (n.0 - p.0) - (p.1 - n.1)).abs() <= 2 {
+            p2.0 + (p2.1 - len) / 2
+        } else {
+            p2.0 + ((n.0 - p.0) as f64 * p2.1 as f64 / p.1.max(1) as f64).round() as i32
+        };
+        at.clamp(p2.0 - len + 1, p2.0 + p2.1 - 1)
+    }
+    let mut new: Vec<Option<Rectangle<i32, Logical>>> = vec![None; old.len()];
+    let free = |new: &[Option<Rectangle<i32, Logical>>], r: &Rectangle<i32, Logical>| !new.iter().flatten().any(|o| o.overlaps(*r));
+    let (Some(first), Some(size)) = (old.first(), sizes.first()) else { return Vec::new() };
+    new[0] = Some(Rectangle::new(first.loc, *size));
+    // Von den schon liegenden zu ihren Nachbarn
+    let mut queue = vec![0];
+    let mut i = 0;
+    while i < queue.len() {
+        let (a, Some(p)) = (old[queue[i]], new[queue[i]]) else { break };
+        i += 1;
+        for n in 0..old.len() {
+            let (b, s) = (old[n], sizes[n]);
+            if new[n].is_some() {
+                continue;
+            }
+            let beside = a.loc.y < b.loc.y + b.size.h && b.loc.y < a.loc.y + a.size.h;
+            let stacked = a.loc.x < b.loc.x + b.size.w && b.loc.x < a.loc.x + a.size.w;
+            let y = along((a.loc.y, a.size.h), (b.loc.y, b.size.h), (p.loc.y, p.size.h), s.h);
+            let x = along((a.loc.x, a.size.w), (b.loc.x, b.size.w), (p.loc.x, p.size.w), s.w);
+            let loc = if beside && b.loc.x == a.loc.x + a.size.w {
+                (p.loc.x + p.size.w, y)
+            } else if beside && b.loc.x + b.size.w == a.loc.x {
+                (p.loc.x - s.w, y)
+            } else if stacked && b.loc.y == a.loc.y + a.size.h {
+                (x, p.loc.y + p.size.h)
+            } else if stacked && b.loc.y + b.size.h == a.loc.y {
+                (x, p.loc.y - s.h)
+            } else {
+                continue;
+            };
+            let r = Rectangle::new(loc.into(), s);
+            if free(&new, &r) {
+                new[n] = Some(r);
+                queue.push(n);
+            }
+        }
+    }
+    // Übrige an die nächste freie Kante
+    for n in 0..old.len() {
+        if new[n].is_some() {
+            continue;
+        }
+        let (want, s) = (old[n].loc, sizes[n]);
+        let placed: Vec<_> = new.iter().flatten().copied().collect();
+        let best = placed
+            .iter()
+            .flat_map(|p| {
+                let y = want.y.clamp(p.loc.y - s.h + 1, p.loc.y + p.size.h - 1);
+                let x = want.x.clamp(p.loc.x - s.w + 1, p.loc.x + p.size.w - 1);
+                let (right, below) = (p.loc.x + p.size.w, p.loc.y + p.size.h);
+                // Oben bündig rechts daneben: für den am weitesten rechts liegenden immer frei
+                [(right, y), (p.loc.x - s.w, y), (x, below), (x, p.loc.y - s.h), (right, p.loc.y)]
+            })
+            .map(|l| Rectangle::new(l.into(), s))
+            .filter(|r| free(&new, r))
+            .min_by_key(|r| (r.loc.x - want.x).pow(2) as i64 + (r.loc.y - want.y).pow(2) as i64);
+        new[n] = best;
+    }
+    let locs: Vec<_> = new.iter().zip(old).map(|(r, o)| r.map_or(o.loc, |r| r.loc)).collect();
+    let (x0, y0) = (locs.iter().map(|l| l.x).min().unwrap_or(0), locs.iter().map(|l| l.y).min().unwrap_or(0));
+    locs.into_iter().map(|l| (l.x - x0, l.y - y0)).collect()
+}
+
 // ---- Prüfen und anwenden ----------------------------------------------------------------------
 
 /// Bildschirme dürfen sich nicht überlappen und müssen zusammenhängen (sonst bliebe der Zeiger
@@ -291,7 +392,6 @@ pub fn validate_layout(rects: &[(String, Rectangle<i32, Logical>)]) -> Result<()
 /// unverändert übernehmen, Modus gegen die Modusliste prüfen, Ursprung auf (0, 0) schieben,
 /// Hauptbildschirm zuerst.
 fn resolve(state: &Nocta, wanted: &[OutputConf]) -> Result<Vec<(Output, OutputConf)>, String> {
-    let scale = crate::display::current(state);
     let cur = current(state);
     let mut out = Vec::new();
     for o in state.space.outputs() {
@@ -308,6 +408,7 @@ fn resolve(state: &Nocta, wanted: &[OutputConf]) -> Result<Vec<(Output, OutputCo
                 }
             }
         }
+        c.scale = c.scale.or(Some(o.current_scale().fractional_scale()));
         out.push((o.clone(), c));
     }
     if out.is_empty() {
@@ -325,7 +426,7 @@ fn resolve(state: &Nocta, wanted: &[OutputConf]) -> Result<Vec<(Output, OutputCo
         .iter()
         .map(|(o, c)| {
             let m = c.mode.map(|(w, h, _)| (w, h)).or_else(|| o.current_mode().map(|m| (m.size.w, m.size.h))).unwrap_or((0, 0));
-            (c.name.clone(), Rectangle::new(c.pos.into(), logical_size(m, c.transform, scale)))
+            (c.name.clone(), Rectangle::new(c.pos.into(), logical_size(m, c.transform, c.scale.unwrap_or(1.0))))
         })
         .collect();
     validate_layout(&rects)?;
@@ -349,6 +450,9 @@ pub fn apply(state: &mut Nocta, wanted: &[OutputConf]) -> Result<(), String> {
         }
         if o.current_transform() != c.transform {
             o.change_current_state(None, Some(c.transform), None, None);
+        }
+        if let Some(s) = c.scale.filter(|s| *s != o.current_scale().fractional_scale()) {
+            o.change_current_state(None, None, Some(crate::display::to_scale(s)), None);
         }
         if vrr_enabled(state, o) != c.vrr {
             match &mut state.backend {
@@ -446,12 +550,11 @@ pub fn apply_saved(state: &mut Nocta) {
     let names: Vec<String> = state.space.outputs().map(|o| o.name()).collect();
     conf.retain(|c| names.contains(&c.name));
     if !conf.is_empty() {
-        let scale = crate::display::current(state);
         let mut right = conf
             .iter()
             .filter_map(|c| {
                 let (w, h, _) = c.mode?;
-                Some(c.pos.0 + logical_size((w, h), c.transform, scale).w)
+                Some(c.pos.0 + logical_size((w, h), c.transform, c.scale.unwrap_or_else(|| crate::display::scale_of(state, &c.name))).w)
             })
             .max()
             .unwrap_or(0);
@@ -463,13 +566,24 @@ pub fn apply_saved(state: &mut Nocta) {
                     mode: None,
                     pos: (right, 0),
                     transform: Transform::Normal,
+                    scale: None,
                     primary: false,
                     vrr: false,
                 });
                 right += w;
             }
         }
-        if let Err(e) = apply(state, &conf) {
+        // Passt die Anordnung nicht (ein Bildschirm fehlt oder hat inzwischen einen anderen Zoom):
+        // zusammenrücken, statt alles zu verwerfen
+        let done = apply(state, &conf).or_else(|_| {
+            let sizes: Vec<_> = conf.iter().map(|c| conf_size(state, c)).collect();
+            let rects: Vec<_> = conf.iter().zip(&sizes).map(|(c, s)| Rectangle::new(c.pos.into(), *s)).collect();
+            for (c, p) in conf.iter_mut().zip(rearrange(&rects, &sizes)) {
+                c.pos = p;
+            }
+            apply(state, &conf)
+        });
+        if let Err(e) = done {
             tracing::warn!("Gespeicherte Bildschirm-Konfiguration nicht anwendbar: {e}");
         }
     }
@@ -620,10 +734,19 @@ mod tests {
                 mode: Some((2560, 1440, 143912)),
                 pos: (0, 0),
                 transform: Transform::Normal,
+                scale: Some(0.8),
                 primary: true,
                 vrr: true,
             },
-            OutputConf { name: "HDMI-A-1".into(), mode: None, pos: (2560, -200), transform: Transform::_90, primary: false, vrr: false },
+            OutputConf {
+                name: "HDMI-A-1".into(),
+                mode: None,
+                pos: (2560, -200),
+                transform: Transform::_90,
+                scale: None,
+                primary: false,
+                vrr: false,
+            },
         ];
         let text = format!("scale=1.5\n{}# Kommentar\noutput kaputt mode=abc\n", format(&c));
         let back = parse(&text);
@@ -643,6 +766,45 @@ mod tests {
         // nur über Eck reicht nicht
         let corner = [("A".to_string(), r(0, 0, 1920, 1080)), ("B".to_string(), r(1920, 1080, 1280, 800))];
         assert!(validate_layout(&corner).is_err());
+    }
+
+    fn check(old: &[Rectangle<i32, Logical>], sizes: &[(i32, i32)]) -> Vec<(i32, i32)> {
+        let sizes: Vec<Size<i32, Logical>> = sizes.iter().map(|s| (*s).into()).collect();
+        let pos = rearrange(old, &sizes);
+        let rects: Vec<_> =
+            pos.iter().zip(&sizes).enumerate().map(|(i, (p, s))| (i.to_string(), Rectangle::new((*p).into(), *s))).collect();
+        validate_layout(&rects).unwrap();
+        pos
+    }
+
+    #[test]
+    fn neighbours_stay_neighbours_when_one_changes_size() {
+        // Oben bündig, mittig, unten bündig: bleibt so
+        let top = [r(0, 0, 3440, 1440), r(3440, 0, 1920, 1080)];
+        assert_eq!(check(&top, &[(3440, 1440), (2400, 1350)]), [(0, 0), (3440, 0)]);
+        assert_eq!(check(&top, &[(2293, 960), (1920, 1080)]), [(0, 0), (2293, 0)]);
+        let middle = [r(0, 0, 3440, 1440), r(3440, 180, 1920, 1080)];
+        assert_eq!(check(&middle, &[(3440, 1440), (2400, 1350)]), [(0, 0), (3440, 45)]);
+        let bottom = [r(0, 0, 3440, 1440), r(3440, 360, 1920, 1080)];
+        assert_eq!(check(&bottom, &[(3440, 1440), (2400, 1350)]), [(0, 0), (3440, 90)]);
+        // Zweiter links: wird er größer, rückt der erste nach rechts
+        let left = [r(1920, 0, 3440, 1440), r(0, 0, 1920, 1080)];
+        assert_eq!(check(&left, &[(3440, 1440), (2400, 1350)]), [(2400, 0), (0, 0)]);
+        // Drei in einer Reihe, der mittlere wird kleiner: keine Lücke
+        let row = [r(1920, 0, 1920, 1080), r(0, 0, 1920, 1080), r(3840, 0, 1920, 1080)];
+        assert_eq!(check(&row, &[(960, 540), (1920, 1080), (1920, 1080)]), [(1920, 0), (0, 0), (2880, 0)]);
+    }
+
+    #[test]
+    fn crowded_or_torn_layouts_are_put_together() {
+        // Zwei nebeneinander unter einem breiten: Der linke wird größer als sein Platz
+        let under = [r(0, 0, 3840, 1080), r(0, 1080, 1920, 1080), r(1920, 1080, 1920, 1080)];
+        check(&under, &[(3840, 1080), (3840, 2160), (1920, 1080)]);
+        check(&under, &[(1920, 540), (1920, 1080), (1920, 1080)]);
+        // Der Bildschirm in der Mitte fehlt; zwei überlappen sich
+        check(&[r(0, 0, 1920, 1080), r(3840, 0, 1920, 1080)], &[(1920, 1080), (1920, 1080)]);
+        assert!(rearrange(&[], &[]).is_empty());
+        check(&[r(0, 0, 2400, 1350), r(1920, 0, 1920, 1080)], &[(2400, 1350), (1920, 1080)]);
     }
 
     #[test]

@@ -37,7 +37,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, size: (i32, i3
     );
     let mode = Mode { size: size.into(), refresh: 60_000 };
     output.create_global::<Nocta>(&state.display_handle);
-    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(), Some((0, 0).into()));
+    output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(&output.name()), Some((0, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
     let damage = OutputDamageTracker::from_output(&output);

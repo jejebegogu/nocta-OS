@@ -198,6 +198,7 @@ impl XdgShellHandler for Nocta {
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
         self.unconstrain_popup(&surface);
+        crate::display::announce(surface.wl_surface(), self.scale_for_surface(surface.wl_surface()));
         if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
             tracing::warn!("Popup konnte nicht verfolgt werden: {e}");
         }
@@ -770,8 +771,8 @@ smithay::delegate_primary_selection!(Nocta);
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Nocta {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        // Client kann gebrochen skalieren: gleich die aktuelle Skalierung mitteilen
-        crate::display::announce(&surface, crate::display::current(self));
+        // Client kann gebrochen skalieren: gleich die Skalierung seines Bildschirms mitteilen
+        crate::display::announce(&surface, self.scale_for_surface(&surface));
     }
 }
 smithay::delegate_fractional_scale!(Nocta);

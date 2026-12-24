@@ -35,6 +35,7 @@ impl WlrLayerShellHandler for Nocta {
             surface.send_close();
             return;
         };
+        crate::display::announce(surface.wl_surface(), output.current_scale().fractional_scale());
         let mut map = layer_map_for_output(&output);
         let bar = namespace == "nocta-panel";
         if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
