@@ -49,8 +49,17 @@ pub struct Surface {
     modes: Vec<smithay::reexports::drm::control::Mode>,
     /// Anschluss (für VRR-Abfrage und Hotplug)
     conn: connector::Handle,
-    /// wl_output-Global (beim Abstecken entfernen)
-    global: smithay::reexports::wayland_server::backend::GlobalId,
+    /// wl_output-Global (beim Abstecken entfernen); None = duplizierter Bildschirm
+    global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
+    /// Szene des Hauptbildschirms, wenn dieser hier dupliziert (mirror.rs)
+    mirror_texture: Option<crate::mirror::MirrorTexture>,
+}
+
+impl Surface {
+    /// Zeigt dieser Bildschirm das Bild des Hauptbildschirms?
+    pub fn mirror(&self) -> bool {
+        self.global.is_none()
+    }
 }
 
 pub struct DrmBackend {
@@ -244,6 +253,25 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     Ok(())
 }
 
+fn connector_name(info: &connector::Info) -> String {
+    format!("{}-{}", info.interface().as_str(), info.interface_id())
+}
+
+/// Anschlüsse mit Bildschirm, auch ausgeschaltete (projection.rs)
+fn connected_connectors(b: &DrmBackend) -> Vec<(connector::Handle, String)> {
+    let conns = b.drm.resource_handles().map(|r| r.connectors().to_vec()).unwrap_or_default();
+    conns
+        .into_iter()
+        .filter_map(|c| Some((c, b.drm.get_connector(c, false).ok()?)))
+        .filter(|(_, i)| i.state() == connector::State::Connected && !i.modes().is_empty())
+        .map(|(c, i)| (c, connector_name(&i)))
+        .collect()
+}
+
+pub fn connected(b: &DrmBackend) -> Vec<String> {
+    connected_connectors(b).into_iter().map(|(_, n)| n).collect()
+}
+
 /// Einen angeschlossenen Anschluss als Bildschirm einrichten (Start und Anstecken, D-046).
 /// Nicht verbunden oder ohne Modi: nichts zu tun.
 fn add_connector(
@@ -266,14 +294,14 @@ fn add_connector(
         .find(|c| !used.contains(c))
         .ok_or("kein freier CRTC")?;
     let mode = best_mode(info.modes());
-    let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+    let name = connector_name(&info);
     let (pw, ph) = info.size().unwrap_or((0, 0));
     let output = Output::new(
         name.clone(),
         PhysicalProperties { size: (pw as i32, ph as i32).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: name.clone() },
     );
     let wl_mode = WlMode::from(mode);
-    let global = output.create_global::<Nocta>(&state.display_handle);
+    let global = crate::hotplug::show_global(&state.display_handle, &output);
     output.change_current_state(Some(wl_mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
     for m in info.modes() {
         output.add_mode(WlMode::from(*m));
@@ -325,51 +353,83 @@ fn add_connector(
         presented: 0,
         modes: info.modes().to_vec(),
         conn,
-        global,
+        global: Some(global),
+        mirror_texture: None,
     });
     Ok(Some(output))
 }
 
-/// udev meldet eine Änderung an der GPU: Anschlüsse neu prüfen, Bildschirme an- und abmelden.
-fn rescan_connectors(state: &mut Nocta) {
-    let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else {
-        return;
-    };
-    // Abgesteckt: Anschluss nicht mehr verbunden
-    let gone: Vec<usize> = b
-        .surfaces
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| b.drm.get_connector(s.conn, false).map(|i| i.state() != connector::State::Connected).unwrap_or(true))
-        .map(|(i, _)| i)
-        .collect();
+/// Bildschirme an Anschlüsse und Modus (projection.rs) angleichen: bei einer udev-Meldung, nach
+/// einem Sitzungswechsel und beim Umschalten mit Super+P.
+///
+/// Reihenfolge: abgezogene geben ihren CRTC frei, dann neue einschalten, erst danach die übrigen
+/// abmelden. So haben Fenster immer einen Bildschirm, auf den sie umziehen können.
+pub fn rescan_connectors(state: &mut Nocta) {
+    use crate::projection::Role;
+    let Backend::Drm(b) = &state.backend else { return };
+    let conns = connected_connectors(b);
+    let names: Vec<String> = conns.iter().map(|(_, n)| n.clone()).collect();
+    crate::projection::before_sync(state, &names);
+    let Backend::Drm(mut b) = std::mem::replace(&mut state.backend, Backend::None) else { return };
     let mut removed = Vec::new();
-    for i in gone.into_iter().rev() {
-        // den letzten Bildschirm nie abmelden (sonst gäbe es keinen Ort für Fenster)
-        if b.surfaces.len() <= 1 {
-            break;
-        }
-        removed.push(b.surfaces.remove(i));
+    // Abgezogen. Ist gar kein Bildschirm mehr da, die alten behalten (sonst gäbe es keinen Ort
+    // für Fenster)
+    if !conns.is_empty() {
+        let (keep, gone): (Vec<_>, Vec<_>) = b.surfaces.drain(..).partition(|s| conns.iter().any(|(c, _)| *c == s.conn));
+        b.surfaces = keep;
+        // DrmCompositor fällt hier weg und gibt den CRTC frei
+        removed.extend(gone.into_iter().map(|s| (s.output, s.global)));
     }
     let mut added = Vec::new();
-    let conns: Vec<connector::Handle> = b.drm.resource_handles().map(|r| r.connectors().to_vec()).unwrap_or_default();
-    for conn in conns {
+    for (conn, name) in &conns {
+        let role = state.projection.role(name, &names);
+        if let Some(s) = b.surfaces.iter_mut().find(|s| s.conn == *conn) {
+            if role == Role::On && s.mirror() {
+                s.global = Some(state.unmirror_output(&s.output));
+                s.mirror_texture = None;
+                added.push(s.output.clone());
+            }
+            continue;
+        }
+        if role == Role::Off {
+            continue;
+        }
         let x = state.right_edge();
-        match add_connector(&mut b, state, conn, x) {
+        match add_connector(&mut b, state, *conn, x) {
             Ok(Some(o)) => added.push(o),
             Ok(None) => {}
-            Err(e) => tracing::warn!(?conn, "angesteckter Bildschirm nicht eingerichtet: {e}"),
+            Err(e) => tracing::warn!(?conn, "Bildschirm nicht eingerichtet: {e}"),
+        }
+    }
+    // Ausschalten nur, wenn danach noch ein eigener Bildschirm an ist
+    let role = |s: &Surface| state.projection.role(&s.output.name(), &names);
+    if b.surfaces.iter().any(|s| !s.mirror() && role(s) == Role::On) {
+        let (keep, off): (Vec<_>, Vec<_>) = b.surfaces.drain(..).partition(|s| role(s) != Role::Off);
+        b.surfaces = keep;
+        removed.extend(off.into_iter().map(|s| (s.output, s.global)));
+        for s in b.surfaces.iter_mut().filter(|s| role(s) == Role::Mirror) {
+            if let Some(g) = s.global.take() {
+                let own = crate::hotplug::unbound_copy(&s.output);
+                s.compositor.set_output_mode_source((&own).into());
+                removed.push((std::mem::replace(&mut s.output, own), Some(g)));
+            }
         }
     }
     state.backend = Backend::Drm(b);
-    for s in removed {
-        state.output_removed(&s.output);
-        state.display_handle.remove_global::<Nocta>(s.global);
-        // DrmCompositor fällt hier weg und gibt den CRTC frei
+    for (o, global) in removed {
+        if let Some(g) = global {
+            state.output_removed(&o);
+            state.retire_global(&o, g);
+        }
     }
     for o in added {
-        state.output_added(&o);
+        if state.projection.role(&o.name(), &names) == Role::On {
+            state.output_added(&o);
+        }
     }
+    crate::projection::after_sync(state, &names);
+    // Neue Anschlüsse haben noch keine Gamma-Rampe
+    crate::night::reapply(state);
     state.needs_redraw = true;
 }
 
@@ -471,17 +531,26 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         let mut elements: Vec<NoctaElement<GlesRenderer>> = Vec::new();
         // Zeiger obenauf (eigener Pfeil, beim Schütteln vergrößert) und Strg-Tropfen
         // (pointer_fx.rs); Client-Cursor folgen – KI-DRM-003
-        let scene = {
+        let mirror = s.mirror();
+        let source = if mirror { state.primary_output() } else { Some(s.output.clone()) };
+        {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Elements);
-            render::output_elements(renderer, state, &s.output)
-        };
-        let shot = crate::pointer_fx::backdrop_for(renderer, state, &s.output, &scene);
-        let bd = shot.as_ref().map(|(px, w, h)| crate::pointer_fx::Backdrop { pixels: px, width: *w, height: *h });
-        elements.extend(crate::pointer_fx::elements(renderer, state, &s.output, true, bd.as_ref()));
-        elements.extend(scene);
+            if let Some(source) = &source {
+                elements.extend(crate::mirror::source_elements(renderer, state, source, true));
+            }
+            if let (true, Some(source)) = (mirror, &source) {
+                let sizes = crate::mirror::upright(source).zip(crate::mirror::upright(&s.output));
+                let scale = source.current_scale().fractional_scale();
+                elements = sizes
+                    .and_then(|(from, to)| crate::mirror::gles_elements(renderer, &mut s.mirror_texture, &elements, from, scale, to))
+                    .into_iter()
+                    .collect();
+            }
+        }
+        let clear = if mirror { [0.0, 0.0, 0.0, 1.0] } else { render::clear_color() };
         let rendered = {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::RenderFrame);
-            s.compositor.render_frame(renderer, &elements, render::clear_color(), FrameFlags::DEFAULT)
+            s.compositor.render_frame(renderer, &elements, clear, FrameFlags::DEFAULT)
         };
         match rendered {
             Ok(result) => {
@@ -504,6 +573,9 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         }
         let output = s.output.clone();
         state.backend = Backend::Drm(b);
+        if mirror {
+            return; // Apps und Sperre richten sich nach dem Hauptbildschirm
+        }
         state.lock_frame_rendered(&output);
         render::send_frames(state, &output);
         return;

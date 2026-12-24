@@ -20,6 +20,7 @@
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
+//! nocta-ctl project [internal|mirror|extend|external] → Bildschirme umschalten wie Super+P (JSON)
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…],
 //!                                         "autohide":true|false})
 //! nocta-ctl dock [list | pin ID | unpin ID] → angeheftete Apps
@@ -340,6 +341,15 @@ fn main() {
                     false
                 }
             }
+        }
+        ["project", rest @ ..] if rest.len() < 2 => {
+            let mut req = json!({"cmd": "projection"});
+            if let [mode] = rest {
+                req["mode"] = json!(mode);
+            }
+            let r = nocta_shell::ipc_timeout(&req, 8000).unwrap_or_else(|| json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+            println!("{r}");
+            r["ok"].as_bool() == Some(true)
         }
         ["outputs", rest @ ..] => {
             let req = match rest {
