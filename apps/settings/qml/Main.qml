@@ -251,6 +251,22 @@ Window {
                     active: win.page === 2 && win.visible
                     Layout.fillWidth: true
                 }
+                // Farbschema anderer Apps (Desktop-Portal, GSettings color-scheme)
+                NGroup {
+                    visible: win.page === 2 && !!win.st.color_scheme
+                    title: "Erscheinungsbild"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Andere Apps"
+                        subtitle: "Gilt für Apps, die das System fragen (Claude, Discord, Firefox, GNOME-Apps, Flatpaks). Nocta selbst bleibt dunkel. Ältere GTK-3-Apps übernehmen es erst nach einem Neustart der App."
+                        divider: false
+                        NSelect {
+                            model: [{ value: "dark", label: "Dunkel" }, { value: "light", label: "Hell" }, { value: "default", label: "Wie die App will" }]
+                            current: win.st.color_scheme || "dark"
+                            onPicked: (v) => ctl.set("color_scheme", v)
+                        }
+                    }
+                }
                 // Körnung des Mattglases (nocta-design::look, ~/.config/nocta/look)
                 NGroup {
                     visible: win.page === 2 && !!win.st.look

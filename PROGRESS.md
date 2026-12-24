@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
+- Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
+- „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.
+- D-086: Portal meldet `prefer-dark`; Umschalter unter Anzeige → Erscheinungsbild. Electron
+  folgt nachweislich live (siehe D-086). Mit der echten Claude-App noch nicht auf Hardware geprüft.
 ### 2026-12-24 · Alle 18 ArtCraft-Apps als Windows-Programme installiert (Windows-Thread, D-078)
 - Die offizielle Windows-Fassung des ArtCraft Launchers läuft, lädt alle 18 ArtCraft-Apps, prüft Signatur und Sperrlisten und
   installiert sie. Jede App startet bis zum Hauptfenster (von Hand headless, Software-Vulkan).

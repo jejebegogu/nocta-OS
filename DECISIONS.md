@@ -1037,6 +1037,22 @@ Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelege
 zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
 Neu ist Super+Eingabe für das Terminal.
 
+
+## D-086 · 2026-12-24 · angenommen · Dunkles Farbschema für fremde Apps über das Desktop-Portal
+
+**Kontext:** Nocta ist dunkel, aber Electron-Apps (Claude, Discord), libadwaita und Flatpaks
+fragen das Portal `org.freedesktop.appearance color-scheme`. xdg-desktop-portal-gtk liest dafür
+GSettings `org.gnome.desktop.interface color-scheme`, dessen Vorgabe „default“ = keine Vorliebe
+ist. Claude startete deshalb auf dem echten PC hell.
+**Entscheidung:** `90_nocta.gschema.override` setzt `prefer-dark`; dconf-gsettings-backend
+speichert Änderungen. Einstellungen → Anzeige → Erscheinungsbild (Dunkel, Hell, Wie die App
+will) über `nocta-ctl set color_scheme`. Nocta-eigene Apps bleiben dunkel.
+**Nachweis:** Electron 45 unter Wayland mit xdg-desktop-portal 1.18 und der Nocta-Portalwahl:
+`nativeTheme.shouldUseDarkColors` ist bei „default“ false, bei `prefer-dark` true und folgt dem
+Umschalten live.
+**Alternativen:** eigenes Settings-Portal (unnötig, portal-gtk reicht); Startparameter je App
+(`--force-dark-mode`, verworfen: wirkt nicht auf Flatpaks und muss pro App gepflegt werden).
+
 ## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
 „Dynamic Island“, mit aufwendigen Animationen und frei wählbar.

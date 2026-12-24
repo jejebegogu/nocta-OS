@@ -1,0 +1,6 @@
+# Nocta ist dunkel. Electron-Apps (Claude, Discord, …), libadwaita und Flatpaks fragen das
+# Desktop-Portal (org.freedesktop.appearance color-scheme); xdg-desktop-portal-gtk liest diesen
+# Schlüssel. Ohne ihn meldet das Portal „keine Vorliebe“ und solche Apps starten hell.
+# Umschalten: Einstellungen → Anzeige → Erscheinungsbild (nocta-ctl set color_scheme).
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
