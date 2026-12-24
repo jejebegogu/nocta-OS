@@ -10,6 +10,7 @@
 # Mit --two-esp hat die Platte zwei ESPs: 1 ist die von deepin (EFI/deepin, EFI/BOOT), die von
 # Windows liegt auf 5 (statt der Wiederherstellung). Der Installer muss die Windows-ESP nehmen
 # und 1 bitgenau unverändert lassen.
+# sfdisk nennt Partitionen DATEIpN statt DATEIN, wenn der Name auf eine Ziffer endet (mktemp).
 # Braucht sfdisk, mkfs.vfat, mtools, mkntfs (ntfs-3g), mkfs.ext4; kein root.
 set -Eeuo pipefail
 trap 'echo "make-dual-disk.sh: Abbruch in Zeile $LINENO: $BASH_COMMAND" >&2' ERR
@@ -37,10 +38,10 @@ if [[ -n "$VERIFY" ]]; then
     done
     mdir -i "$DISK@@${WOFF}M" ::/EFI/systemd/systemd-bootx64.efi >/dev/null 2>&1 || { echo "Dual-Boot: systemd-boot fehlt auf der ESP" >&2; fail=1; }
     # Partitionstabelle: 1–3 und 5 mit gleicher Lage und Art (auch die ESPs)
-    sfdisk -d "$DISK" | grep -E "^$DISK[0-9]" > "$W/table.after"
+    sfdisk -d "$DISK" | grep -E "^${DISK}p?[0-9]" > "$W/table.after"
     for n in 1 2 3 5; do
-        before=$(grep -E "^$DISK$n " "$W/table.before" | sed 's/^[^:]*://')
-        after=$(grep -E "^$DISK$n " "$W/table.after" | sed 's/^[^:]*://')
+        before=$(grep -E "^${DISK}p?$n " "$W/table.before" | sed 's/^[^:]*://')
+        after=$(grep -E "^${DISK}p?$n " "$W/table.after" | sed 's/^[^:]*://')
         [[ -n "$before" && "$before" == "$after" ]] || { echo "Dual-Boot: Tabelleneintrag $n verändert: $before → $after" >&2; fail=1; }
     done
     echo "Dual-Boot-Platte nach der Installation:"; sed 's/^/  /' "$W/table.after"
@@ -87,4 +88,4 @@ done
 : > "$W/esp.files"
 for f in ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Boot/bootx64.efi; do echo "$f $(fattype "$f")" >> "$W/esp.files"; done
 sfdisk -d "$DISK" > "$W/table.dump" || { echo "Dual-Boot-Platte: sfdisk -d fehlgeschlagen" >&2; df -h "$(dirname "$DISK")" "$W" >&2; exit 1; }
-grep -E "^$DISK[0-9]" "$W/table.dump" > "$W/table.before" || { echo "Dual-Boot-Platte ohne Partitionen:" >&2; cat "$W/table.dump" >&2; df -h "$(dirname "$DISK")" "$W" >&2; exit 1; }
+grep -E "^${DISK}p?[0-9]" "$W/table.dump" > "$W/table.before" || { echo "Dual-Boot-Platte ohne Partitionen:" >&2; cat "$W/table.dump" >&2; df -h "$(dirname "$DISK")" "$W" >&2; exit 1; }
