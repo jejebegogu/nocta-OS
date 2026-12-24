@@ -114,6 +114,10 @@ void main() {
     vec3 col = texture2D(tex, uv).rgb;
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = vec3(l) + (col - vec3(l)) * glass.w;
+    // Helles dahinter dämpfen, damit die helle Schrift lesbar bleibt (Werte wie glass::calm)
+    if (l > 0.48) {
+        col *= (0.48 + 0.05 * (1.0 - exp((0.48 - l) / 0.05))) / l;
+    }
     float facing = dot(e.yz, vec2(-0.70710678, -0.70710678));
     float shade = glass.z * pow(t, 1.5) * (facing > 0.0 ? facing : facing * 0.6);
     col = clamp(col + shade / 255.0, 0.0, 1.0);
@@ -571,7 +575,7 @@ mod tests {
             .flat_map(|i| {
                 let (x, y) = (i % w, i / w);
                 if x < 32 {
-                    [0u8, 255, 0, 255]
+                    [0u8, 160, 0, 255] // dunkel genug, dass `glass::calm` nichts dämpft
                 } else if y < 64 {
                     [0u8, 0, 255, 255]
                 } else {
@@ -591,7 +595,7 @@ mod tests {
         let left = at(2, 60);
         assert!(top[2] > 200 && top[0] < 40, "oben rot erwartet: {top:?}");
         assert!(bottom[0] > 200 && bottom[2] < 40, "unten blau erwartet: {bottom:?}");
-        assert!(left[1] > 200, "links grün erwartet: {left:?}");
+        assert!(left[1] > 130 && left[0].max(left[2]) < 40, "links grün erwartet: {left:?}");
     }
 
     /// Ergebnis ähnelt dem CPU-Weg (glass::frost + glass::refract) auf einer weichen Szene

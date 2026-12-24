@@ -6,6 +6,7 @@
 
 pub mod look;
 pub mod motion;
+pub mod picture;
 pub mod wallpaper;
 
 use serde::Deserialize;
@@ -198,6 +199,44 @@ pub struct Pointer {
 
 /// Rohdaten wie in der TOML-Datei.
 #[derive(Debug, Clone, Deserialize)]
+struct RawArt {
+    name: String,
+    order: u32,
+    kind: ArtKind,
+    colors: Vec<String>,
+}
+
+/// Motiv eines mitgelieferten Hintergrunds (gezeichnet in wallpaper.rs)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArtKind {
+    Aurora,
+    Silk,
+    Dunes,
+    Ridges,
+    Deep,
+}
+
+impl ArtKind {
+    /// So viele Farben braucht das Motiv
+    fn colors(self) -> usize {
+        match self {
+            ArtKind::Aurora | ArtKind::Dunes | ArtKind::Ridges => 5,
+            ArtKind::Silk | ArtKind::Deep => 4,
+        }
+    }
+}
+
+/// Mitgelieferter Hintergrund neben „Glasshaus“
+#[derive(Debug, Clone)]
+pub struct Art {
+    pub id: String,
+    pub name: String,
+    pub kind: ArtKind,
+    pub colors: Vec<Color>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 struct RawTokens {
     color: BTreeMap<String, String>,
     radius: BTreeMap<String, u32>,
@@ -208,6 +247,8 @@ struct RawTokens {
     motion: Motion,
     window: Window,
     wallpaper: BTreeMap<String, Glow>,
+    #[serde(default)]
+    wallpapers: BTreeMap<String, RawArt>,
     dock: Dock,
     panel: Panel,
     pointer: Pointer,
@@ -226,6 +267,8 @@ pub struct Tokens {
     pub window: Window,
     /// Lichtfelder des Standard-Hintergrunds mit geparster Farbe.
     pub wallpaper: Vec<(Glow, Color)>,
+    /// Weitere mitgelieferte Hintergründe in Anzeigereihenfolge
+    pub wallpapers: Vec<Art>,
     pub dock: Dock,
     pub panel: Panel,
     pub pointer: Pointer,
@@ -279,6 +322,17 @@ impl Tokens {
             let c = Color::parse(&g.color).map_err(|e| TokenError(format!("wallpaper.{k}: {e}")))?;
             wallpaper.push((g, c));
         }
+        let mut arts: Vec<(u32, Art)> = Vec::new();
+        for (id, a) in raw.wallpapers {
+            let colors = a.colors.iter().map(|c| Color::parse(c)).collect::<Result<Vec<_>, _>>();
+            let colors = colors.map_err(|e| TokenError(format!("wallpapers.{id}: {e}")))?;
+            if colors.len() != a.kind.colors() {
+                return Err(TokenError(format!("wallpapers.{id}: {} Farben nötig, {} da", a.kind.colors(), colors.len())));
+            }
+            arts.push((a.order, Art { id, name: a.name, kind: a.kind, colors }));
+        }
+        arts.sort_by_key(|(order, _)| *order);
+        let wallpapers = arts.into_iter().map(|(_, a)| a).collect();
         let t = Tokens {
             colors,
             radius: raw.radius,
@@ -289,6 +343,7 @@ impl Tokens {
             motion: raw.motion,
             window: raw.window,
             wallpaper,
+            wallpapers,
             dock: raw.dock,
             panel: raw.panel,
             pointer: raw.pointer,

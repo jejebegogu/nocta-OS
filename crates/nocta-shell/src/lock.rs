@@ -4,7 +4,7 @@
 
 use crate::icons;
 use crate::text::{self, Weight};
-use nocta_design::{tokens, Color};
+use nocta_design::{picture, tokens, wallpaper, Color};
 use tiny_skia::{Pixmap, Transform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,13 +21,22 @@ fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
     p
 }
 
-/// Hintergrund: Nocta-Wallpaper in 1/8 Auflösung, weich hochskaliert (wirkt wie starker Blur),
-/// abgedunkelt. Einmal pro Größe berechnen und wiederverwenden.
-pub fn background(w: i32, h: i32) -> Pixmap {
+/// Hintergrund: Hintergrundbild stark verkleinert, weich hochskaliert (wirkt wie starker Blur),
+/// abgedunkelt (helle Bilder stärker, damit die weiße Schrift lesbar bleibt). Einmal pro Größe
+/// berechnen und wiederverwenden.
+pub fn background(w: i32, h: i32, choice: &wallpaper::Choice) -> Pixmap {
     let (sw, sh) = ((w / 8).max(2), (h / 8).max(2));
-    let small = nocta_design::wallpaper::generate(sw, sh);
+    let small = wallpaper::render(choice, sw, sh, true).unwrap_or_else(|_| wallpaper::generate(sw, sh));
+    let mean = small.pixels.chunks_exact(4).map(|p| (p[0] as u64 + 2 * p[1] as u64 + p[2] as u64) / 4).sum::<u64>() as f32
+        / (sw * sh) as f32
+        / 255.0;
+    // Noch einmal verkleinern: harte Kanten in Fotos (Dächer, Berge) wären sonst als Stufen zu sehen
+    let small = picture::Picture { width: sw, height: sh, pixels: small.pixels.to_vec() };
+    let (tw, th) = ((sw / 5).max(2), (sh / 5).max(2));
+    let tiny = picture::resample(&small, (0.0, 0.0, sw as f32, sh as f32), tw, th);
+    let (sw, sh) = (tw, th);
     let mut sp = Pixmap::new(sw as u32, sh as u32).unwrap();
-    for (d, s) in sp.pixels_mut().iter_mut().zip(small.pixels.chunks_exact(4)) {
+    for (d, s) in sp.pixels_mut().iter_mut().zip(tiny.chunks_exact(4)) {
         *d = tiny_skia::PremultipliedColorU8::from_rgba(s[2], s[1], s[0], 255).unwrap();
     }
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
@@ -35,7 +44,7 @@ pub fn background(w: i32, h: i32) -> Pixmap {
     pm.draw_pixmap(0, 0, sp.as_ref(), &pp, Transform::from_scale(w as f32 / sw as f32, h as f32 / sh as f32), None);
     let dark = Color { r: 0, g: 0, b: 0, a: 255 };
     if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 0.0, w as f32, h as f32) {
-        pm.fill_rect(r, &paint(dark, 0.28), Transform::identity(), None);
+        pm.fill_rect(r, &paint(dark, 0.28 + 0.55 * (mean - 0.3).max(0.0)), Transform::identity(), None);
     }
     pm
 }
@@ -301,7 +310,7 @@ mod tests {
 
     #[test]
     fn lock_is_opaque_and_never_shows_the_password() {
-        let bg = background(800, 600);
+        let bg = background(800, 600, &wallpaper::Choice::default());
         let a = render(&bg, "nocta", "15:04", "Do. 17. Dez.", 5, &Status::Idle, false, Mode::Unlock, None);
         assert!(a.chunks(4).all(|p| p[3] == 255), "Sperrbildschirm muss deckend sein");
         // Gleiche Länge, gleiche Punkte – egal was getippt wurde (nur die Anzahl zählt)

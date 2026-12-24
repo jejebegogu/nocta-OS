@@ -41,6 +41,7 @@ Window {
         { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
+        { name: "Hintergrund", glyph: "image" },
         { name: "Animationen", glyph: "video" },
         { name: "Tastenkürzel", glyph: "keyboard" },
         { name: "Über dieses System", glyph: "info" }
@@ -385,6 +386,15 @@ Window {
                     objectName: "Widgets" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Widgets"
                     active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Hintergrundbild, auch je Bildschirm (WallpaperPage.qml)
+                WallpaperPage {
+                    objectName: "Hintergrund" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Hintergrund"
+                    active: visible && win.visible
+                    overlay: overlayRoot
                     Layout.fillWidth: true
                 }
 

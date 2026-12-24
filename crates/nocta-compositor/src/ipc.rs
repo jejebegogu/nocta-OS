@@ -11,6 +11,7 @@
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
+//! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
@@ -103,6 +104,17 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                     "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }
+        }
+        // Hintergrundbild-Einstellung neu lesen (background.rs); Antwort: Stand je Bildschirm
+        Some("wallpaper") => {
+            let names: Vec<String> = state.space.outputs().map(|o| o.name()).collect();
+            let mut b = state.wallpaper.borrow_mut();
+            b.reload(&names);
+            let list: Vec<Value> =
+                b.status().into_iter().map(|(name, choice, ready)| json!({"name": name, "choice": choice, "ready": ready})).collect();
+            drop(b);
+            state.needs_redraw = true;
+            json!({"ok": true, "outputs": list})
         }
         Some("stats") => {
             let graphics = match &mut state.backend {

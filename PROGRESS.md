@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Hintergrundbild einstellbar (D-130)
+- Einstellungen → Hintergrund: eigenes Bild (JPG, PNG, WebP), sechs mitgelieferte, für alle oder je
+  Bildschirm, füllen oder ganz zeigen, Ausschnitt verschiebbar. Dazu Rechtsklick auf den Schreibtisch
+  („Hintergrund ändern …“) und in Dateien auf ein Bild („Als Hintergrund festlegen“). Der Sperrbildschirm zieht mit.
+- Rechenzeit bei 3440×1440 im eigenen Thread (4 Kerne ohne Grafikkarte): 0,15 s (Glasshaus) bis 1,1 s (Nordlicht).
+- Nachweis: `own_picture_per_screen_switches_live_and_falls_back`, `pictures_are_never_stretched`,
+  `late_result_of_an_older_choice_is_not_shown`, `bright_backdrops_are_calmed_dark_ones_untouched`;
+  Bedienung headless mit 3440×1440 und 1920×1080 durchgeklickt. Auf echter Hardware nicht geprüft.
+
 ### 2026-12-24 · Fensterschatten und Glas bei Skalierung über 100 %
 - Bei jeder Skalierung außer 100 % zeigten auf der GPU erzeugte Texturen (Fensterschatten, Glas der Titelleiste) nur ihre obere linke Ecke, vergrößert: Schatten mit sichtbarer Kante und am falschen Platz, Glas grob. Ursache: `texture_element` gab keine Quelle an, smithay nimmt dann die logische Zielgröße. Jetzt ist die ganze Textur die Quelle.
 - Nachweis: Test `texture_element_uses_whole_texture_when_scaled`, dazu `composed_shadow_matches_cpu` (gestreckter Schatten GPU = CPU, einfach und doppelt); Headless-Bilder bei 150 % vorher und nachher verglichen. Auf dem echten PC noch ungesehen.

@@ -179,8 +179,6 @@ impl Nocta {
                 t.send_pending_configure();
             }
         }
-        // Hintergrundbild mit neuer Pufferskalierung erzeugen
-        self.wallpaper.borrow_mut().clear();
         // Zeiger auf einem Bildschirm halten
         if self.output_at(self.pointer_location).is_none() {
             if let Some(g) = self.primary_output().and_then(|o| self.space.output_geometry(&o)) {
