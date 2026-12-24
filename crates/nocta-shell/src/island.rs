@@ -18,7 +18,7 @@ use tiny_skia::Pixmap;
 
 /// Fläche der Insel (logisch): größte Karte plus Platz für ihren Schatten
 pub const SURFACE_W: i32 = 760;
-pub const SURFACE_H: i32 = 380;
+pub const SURFACE_H: i32 = 440;
 const CARD_W: f32 = pages::WIDTH + 2.0 * PAD;
 const PAD: f32 = 18.0;
 const TABS_H: f32 = 32.0;
@@ -173,6 +173,8 @@ pub struct Island {
     /// Weitere Pillen rechts daneben
     extra: Vec<Extra>,
     layers: Vec<(Content, Anim)>,
+    /// Zuletzt gezeichnete Höhe des Mathe-Teils, solange der Rechner offen ist
+    math: Option<f32>,
     pill_w: f32,
     bars: [f32; BANDS],
     colors: [[f32; 3]; 2],
@@ -221,6 +223,7 @@ impl Default for Island {
             o: Spring::at(0.0),
             extra: Vec::new(),
             layers: Vec::new(),
+            math: None,
             pill_w: 0.0,
             bars: [0.0; BANDS],
             colors: [c; 2],
@@ -311,8 +314,13 @@ impl Island {
             self.w = Spring::at(target);
         }
         let hv = self.main_hit(live, cfg).map_or(0.0, |h| self.fx.hovered(h));
+        let math = if self.open == Some(Page::Calc) { pages::MATH_H * pages::math_open(&mut self.fx, live) } else { 0.0 };
+        let shown = (self.open == Some(Page::Calc)).then_some(math);
+        // Die Karte wächst im Takt der Tasten; die Feder würde nachhinken und die unterste Reihe abschneiden
+        self.h.x += shown.zip(self.math).map_or(0.0, |(now, before)| now - before);
+        self.math = shown;
         match self.open {
-            Some(p) => (self.w.to, self.h.to, self.o.to) = (CARD_W, p.height() + PAD + 14.0 + TABS_H + 8.0, 1.0),
+            Some(p) => (self.w.to, self.h.to, self.o.to) = (CARD_W, p.height() + math + PAD + 14.0 + TABS_H + 8.0, 1.0),
             None => (self.w.to, self.h.to, self.o.to) = (target + 5.0 * hv, PILL + 2.0 * hv, 0.0),
         }
         // Breite zuerst, Höhe zieht nach: Die Insel dehnt sich, statt nur größer zu werden

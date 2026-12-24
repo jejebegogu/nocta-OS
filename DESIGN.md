@@ -159,6 +159,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   abschnürt: Timer und Pomodoro mit Kreis (beginnt oben, im Uhrzeigersinn) und Restzeit
   („34 min“, unter einer Minute Sekunden). Klick: Karte 396 px, Breite federt vor der Höhe, Inhalte
   blenden mit Unschärfe über, Reiter unten. Esc oder Klick daneben schließt.
+  Der Rechner klappt mit „Mathe ⌄“ zwei Reihen auf (x², xʸ, √, ∛, 1/x, n!, sin, cos, tan, ln, log, π;
+  Grad oder Bogenmaß); Insel und Widget wachsen mit und merken sich das getrennt. Hochzahlen
+  stehen hoch (2¹²⁸), lange ganze Zahlen in Dreiergruppen auf bis zu drei Zeilen.
 - **Desktop-Widgets** (`nocta-widget`, D-091): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
   Seiten wie in der Insel. Mit Tastaturfokus eine Lagunen-Kante. Rechtsklick öffnet das Menü.
 - **Dock** (`nocta-dock`): Glaspille, Vorgabe unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,

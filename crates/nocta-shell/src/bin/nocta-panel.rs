@@ -1082,6 +1082,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut live = Live::new(player::spawn(move || {
         let _ = wake.send(Msg::Wake);
     }));
+    live.remember_calc("insel");
     let wake = tx.clone();
     live.spawn_slow(
         || {

@@ -60,6 +60,8 @@ struct Widget {
     layer: LayerSurface,
     /// Gezeigte Stelle (die gespeicherte kann auf einem kleineren Bildschirm außerhalb liegen)
     at: (i32, i32),
+    /// Zuletzt verlangte Größe der Fläche
+    size: (i32, i32),
     configured: bool,
     frame_pending: bool,
     scale: i32,
@@ -175,7 +177,7 @@ impl App {
             // Bildschirm nicht da: solange auf dem ersten zeigen, gespeichert bleibt der alte
             let named = self.desks.iter().map(|d| &d.output).find(|o| self.output_name(o) == item.output);
             let Some(output) = named.or(self.desks.first().map(|d| &d.output)).cloned() else { continue };
-            let at = widgets::clamp((item.x, item.y), item.kind.size(), self.screen(&output));
+            let at = widgets::place(&item, item.kind.full_size(&self.live), self.screen(&output));
             match self.widgets.iter_mut().find(|w| w.item.id == item.id) {
                 Some(w) if w.output == output => {
                     if w.grab.is_none() && w.at != at {
@@ -197,7 +199,7 @@ impl App {
     fn open(&mut self, item: Item, output: wl_output::WlOutput, at: (i32, i32)) {
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Bottom, Some("nocta-widget"), Some(&output));
-        let (w, h) = item.kind.size();
+        let (w, h) = item.kind.full_size(&self.live);
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
         layer.set_margin(at.1, 0, 0, at.0);
@@ -212,6 +214,7 @@ impl App {
             output,
             layer,
             at,
+            size: (w, h),
             configured: false,
             frame_pending: false,
             scale,
@@ -297,6 +300,7 @@ impl App {
         let key = self.key_of(&self.widgets[i]);
         let levels = self.levels.get();
         let (focus, caret_on) = (self.focus == Some(self.widgets[i].item.id), self.caret_on());
+        let screen = self.screen(&self.widgets[i].output);
         let w = &mut self.widgets[i];
         if !w.configured || w.frame_pending {
             return;
@@ -313,6 +317,16 @@ impl App {
         // Fallende Flocken bewegen sich nur, solange man hinsieht
         let alive = w.fx.moving || (moves && w.item.kind == Kind::Weather && w.pointer.is_some());
         let (pw, ph) = (c.pm.width() as i32, c.pm.height() as i32);
+        let size = (pw / w.scale, ph / w.scale);
+        if size != w.size {
+            // Rechner klappt aus oder ein: Fläche mitwachsen lassen und am unteren Rand hochrücken
+            w.size = size;
+            w.layer.set_size(size.0 as u32, size.1 as u32);
+            if w.grab.is_none() {
+                w.at = widgets::place(&w.item, size, screen);
+                w.layer.set_margin(w.at.1, 0, 0, w.at.0);
+            }
+        }
         let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(pw, ph, pw * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px);
@@ -357,7 +371,11 @@ impl App {
                     if !g.moved {
                         return;
                     }
-                    let at = widgets::clamp((g.start.0 + dx.round() as i32, g.start.1 + dy.round() as i32), w.item.kind.size(), screen);
+                    let at = widgets::clamp(
+                        (g.start.0 + dx.round() as i32, g.start.1 + dy.round() as i32),
+                        w.item.kind.full_size(&self.live),
+                        screen,
+                    );
                     if at != w.at {
                         w.at = at;
                         w.layer.set_margin(at.1, 0, 0, at.0);
@@ -585,9 +603,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (tx, rx) = channel::channel::<()>();
     let wake = tx.clone();
-    let live = Live::new(player::spawn(move || {
+    let mut live = Live::new(player::spawn(move || {
         let _ = wake.send(());
     }));
+    live.remember_calc("schreibtisch");
     live.spawn_slow(
         || {
             let l = Layout::load();
