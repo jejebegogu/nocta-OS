@@ -69,7 +69,7 @@ Item {
                     required property var modelData
                     readonly property bool sel: page.selected === modelData.id
                     readonly property bool hov: rm.containsMouse
-                    width: ListView.view.width; height: 64; radius: Theme.radiusLg
+                    width: ListView.view.width; height: 72; radius: Theme.radiusLg
                     color: sel ? Theme.colorStateSelected : "transparent"
                     border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
                     Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
@@ -96,20 +96,40 @@ Item {
                         Behavior on scale { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         Behavior on opacity { NumberAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     }
-                    Rectangle {
-                        id: tile; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 42; height: 42; radius: 11
-                        readonly property color c: page.palette[page.hash(r.modelData.name || r.modelData.id) % page.palette.length]
-                        gradient: Gradient { GradientStop { position: 0; color: Qt.lighter(tile.c, 1.15) } GradientStop { position: 1; color: Qt.darker(tile.c, 1.6) } }
-                        border.width: 1; border.color: Theme.colorEdgeLight
-                        Text { anchors.centerIn: parent; text: (r.modelData.name || r.modelData.id).charAt(0).toUpperCase(); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: 19; font.weight: Font.Bold }
+                    // Echtes Symbol (Flathub: lokale AppStream-Daten), sonst Kachel mit Anfangsbuchstaben
+                    AppIcon {
+                        id: tile; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 42; height: 42
+                        icon: r.modelData.icon || ""
+                        name: r.modelData.name || r.modelData.id
                     }
                     Column {
-                        anchors.left: tile.right; anchors.leftMargin: 14; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                        anchors.left: tile.right; anchors.leftMargin: 14; anchors.right: rowBtn.left; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                         Text { width: parent.width; elide: Text.ElideRight; text: r.modelData.name || r.modelData.id; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
-                        Text { width: parent.width; elide: Text.ElideRight; text: (r.modelData.publisher || "") + " · " + (r.modelData.version || "") + (page.src.installed.indexOf(r.modelData.id) >= 0 ? " · installiert" : ""); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
+                        // Kurzbeschreibung; Windows-Katalog liefert in der Suche (noch) keine, dann der Herausgeber
+                        Text { width: parent.width; elide: Text.ElideRight; text: r.modelData.summary || r.modelData.publisher || ""; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                        Text { visible: !!r.modelData.summary && r.modelData.publisher !== "Flathub"; width: parent.width; elide: Text.ElideRight; text: r.modelData.publisher || ""; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                     }
                     MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !page.src.busy
                         onClicked: { page.selected = r.modelData.id; page.src.show(r.modelData.id) } }
+                    // Installieren direkt in der Zeile (Details gibt es weiterhin per Klick auf die Zeile)
+                    InstallButton {
+                        id: rowBtn
+                        readonly property bool installing: page.src.busy && (page.src.action === "install" || page.src.action === "remove") && page.src.target === r.modelData.id
+                        readonly property bool done: page.src.installed.indexOf(r.modelData.id) >= 0
+                        readonly property string desktop: !done ? "" : (page.src.target === r.modelData.id && page.src.desktop !== "" ? page.src.desktop
+                            : (page.src === flathub ? actions.desktopForFlatpak(r.modelData.id) : ""))
+                        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                        working: installing
+                        installed: done
+                        progress: installing ? page.src.progress : -1
+                        stage: page.stageText[page.src.stage] || ""
+                        busyElsewhere: page.src.busy && !installing
+                        canOpen: desktop !== ""
+                        hasMenu: desktop !== "" || page.src.canRemove
+                        onInstall: { page.selected = r.modelData.id; page.src.install(r.modelData.id) }
+                        onOpen: actions.launch(desktop)
+                        onMenu: anchor => win.openMenu(anchor, desktop, page.src.canRemove, () => page.src.remove(r.modelData.id))
+                    }
                 }
             }
         }

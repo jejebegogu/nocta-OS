@@ -1,7 +1,8 @@
 //! Brücke vom App-Center zu Flathub (D-044). Gleiche Schnittstelle wie nocta-winget, damit
 //! die Store-Seite beide gleich bedient:
 //!
-//! - `nocta-flatpak --json search BEGRIFF` → JSON-Liste `[{"id","name","publisher","version","summary"}]`
+//! - `nocta-flatpak --json search BEGRIFF` → JSON-Liste `[{"id","name","publisher","version","summary","icon"}]`
+//!   (`icon`: Pfad zum Symbol aus den lokalen Flathub-AppStream-Daten, fehlt ohne Symbol)
 //! - `nocta-flatpak --json show ID` → JSON-Objekt mit `description`, `license`, `size`, `installed`
 //! - `nocta-flatpak --json install ID` → JSON-Zeilen `{"stage","progress","message"}` bzw. `{"error"}`
 //! - `nocta-flatpak --json update` → Apps und Laufzeiten aktualisieren
@@ -40,6 +41,30 @@ pub fn parse_search(out: &str) -> Vec<Value> {
         list.push(json!({"id": id, "name": name, "summary": summary, "version": version, "publisher": "Flathub"}));
     }
     list
+}
+
+/// Symbol einer Flathub-App aus den AppStream-Daten, die flatpak für die Suche ohnehin lokal hält
+/// (Benutzerkonto vor System, 128 px vor 64 px)
+fn icon_for(id: &str) -> Option<String> {
+    let user = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
+        .map(|d| d.join("flatpak"));
+    let bases = user.into_iter().chain(std::iter::once(std::path::PathBuf::from("/var/lib/flatpak")));
+    icon_in(bases, id)
+}
+
+pub fn icon_in(bases: impl IntoIterator<Item = std::path::PathBuf>, id: &str) -> Option<String> {
+    let arch = std::env::consts::ARCH;
+    for base in bases {
+        for size in ["128x128", "64x64"] {
+            let p = base.join("appstream").join(REMOTE).join(arch).join("active/icons").join(size).join(format!("{id}.png"));
+            if p.is_file() {
+                return Some(p.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }
 
 /// `flatpak remote-info`: erste Zeile „Name - Zusammenfassung“, dann „Schlüssel: Wert“
@@ -167,7 +192,13 @@ fn main() {
             if !o.status.success() {
                 fail(String::from_utf8_lossy(&o.stderr).trim());
             }
-            println!("{}", Value::Array(parse_search(&String::from_utf8_lossy(&o.stdout))));
+            let mut list = parse_search(&String::from_utf8_lossy(&o.stdout));
+            for v in &mut list {
+                if let Some(i) = v["id"].as_str().and_then(icon_for) {
+                    v["icon"] = json!(i);
+                }
+            }
+            println!("{}", Value::Array(list));
         }
         ["show", id] => {
             let o = flatpak()
@@ -179,6 +210,9 @@ fn main() {
             }
             let mut v = parse_info(id, &String::from_utf8_lossy(&o.stdout));
             v["installed"] = json!(installed().iter().any(|i| i == id));
+            if let Some(i) = icon_for(id) {
+                v["icon"] = json!(i);
+            }
             println!("{v}");
         }
         ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], "Installiert", Some(id)),
@@ -194,6 +228,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_from_local_appstream() {
+        let dir = std::env::temp_dir().join(format!("nocta-fp-icon-{}", std::process::id()));
+        let p = dir.join("appstream/flathub").join(std::env::consts::ARCH).join("active/icons/64x64");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("com.discordapp.Discord.png"), b"png").unwrap();
+        let got = icon_in([dir.join("nichts"), dir.clone()], "com.discordapp.Discord").unwrap();
+        assert!(got.ends_with("64x64/com.discordapp.Discord.png"));
+        assert_eq!(icon_in([dir.clone()], "org.example.Fehlt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn search_keeps_flathub_apps_once() {
