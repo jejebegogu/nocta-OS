@@ -1,4 +1,4 @@
-//! Hintergrundbild je Bildschirm (D-105). Einstellung: `~/.config/nocta/wallpaper`
+//! Hintergrundbild je Bildschirm (D-130). Einstellung: `~/.config/nocta/wallpaper`
 //! (nocta_design::wallpaper), geschrieben von `nocta-ctl wallpaper`, das danach die IPC
 //! `{"cmd":"wallpaper"}` schickt.
 //!

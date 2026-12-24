@@ -1,4 +1,4 @@
-//! Hintergrundbilder verwalten (`nocta-ctl wallpaper`, Einstellungen → Hintergrund, D-105):
+//! Hintergrundbilder verwalten (`nocta-ctl wallpaper`, Einstellungen → Hintergrund, D-130):
 //! eigene Bilder einlesen, Vorschauen, Auswahl je Bildschirm speichern. Gezeichnet wird im
 //! Compositor (background.rs), die Einstellung steht in nocta_design::wallpaper.
 

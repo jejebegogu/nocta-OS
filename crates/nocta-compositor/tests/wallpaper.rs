@@ -1,5 +1,5 @@
 //! Hintergrundbilder gegen den headless-Compositor: eigenes Bild je Bildschirm, ohne Verzerrung,
-//! Wechsel im Betrieb, Sprung zurück auf den Standard (D-105).
+//! Wechsel im Betrieb, Sprung zurück auf den Standard (D-130).
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};

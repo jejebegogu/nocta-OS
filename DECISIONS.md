@@ -1285,7 +1285,7 @@ Hauptbildschirm nennt die IPC-Antwort `windows` (`primary`). Aussehen und Vertei
 ein. `dock_icons` nennt jetzt den Bildschirm; Minimieren zielt auf das Dock beim Fenster. Kein Dock
 oben, dort sitzt die Leiste.
 
-## D-105 · 2026-12-24 · angenommen · Hintergrundbild einstellbar, geladen außerhalb der Hauptschleife
+## D-130 · 2026-12-24 · angenommen · Hintergrundbild einstellbar, geladen außerhalb der Hauptschleife
 **Kontext:** Der Hintergrund war fest eingebaut. Der Auftraggeber will ihn anpassen; das Glas liest
 ihn, und Hänger der Hauptschleife (D-100) darf es dabei nicht wieder geben.
 **Entscheidung:** `~/.config/nocta/wallpaper` nennt einen Hintergrund für alle Bildschirme und

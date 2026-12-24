@@ -1,4 +1,4 @@
-// Hintergrund: mitgelieferte und eigene Bilder, für alle oder je Bildschirm (D-105).
+// Hintergrund: mitgelieferte und eigene Bilder, für alle oder je Bildschirm (D-130).
 // Daten und Änderungen über `nocta-ctl wallpaper`; eigene Dateien wählt ImagePicker.qml.
 import QtQuick
 import QtQuick.Layouts
