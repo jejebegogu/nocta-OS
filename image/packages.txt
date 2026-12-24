@@ -126,6 +126,8 @@ xdg-desktop-portal-wlr
 xdg-desktop-portal-gtk
 # GSettings dauerhaft speichern (Farbschema hell/dunkel fürs Portal, Einstellungen → Anzeige)
 dconf-gsettings-backend
+# App-Namen, Beschreibungen und Symbole der Debian-Pakete fürs App-Center (DEP-11)
+appstream
 grim
 slurp
 wl-clipboard

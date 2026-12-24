@@ -1,0 +1,5 @@
+// App-Center: Symbole der Debian-Pakete mitladen (AppStream/DEP-11, 64 und 128 px). Das Paket
+// appstream lädt sonst nur die Beschreibungen; appstreamcli entpackt die Symbole nach
+// /var/lib/swcatalog/icons.
+Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled "true";
+Acquire::IndexTargets::deb::DEP-11-icons-large::DefaultEnabled "true";

@@ -1,5 +1,5 @@
 // Beliebte Apps mit eigener Installation (D-054): Steam (Debian contrib), Claude, ChatGPT,
-// ArtCraft Launcher (Herstellerquellen), Discord, Spotify, Obsidian, OBS Studio, GIMP (Flathub, D-044) und
+// ArtCraft Launcher (Herstellerquellen), Discord, Spotify, Obsidian, OBS Studio, GIMP, Azahar (Flathub, D-044) und
 // WhatsApp als Web-App (D-057, keine offizielle Linux-App). Installiert und entfernt wird im
 // App-Center selbst über `nocta-app-install --json` (Fortschritt als JSON-Zeilen, Passwort
 // über pkexec); nur Steam läuft im Terminal (nocta-steam-install fragt Lizenz und Passwort).
@@ -97,6 +97,7 @@ private:
             {"obsidian", "Obsidian", "Notizen in Markdown · von Flathub", {}, "md.obsidian.Obsidian", "md.obsidian.Obsidian"},
             {"obs", "OBS Studio", "Aufnehmen und streamen · von Flathub", {}, "com.obsproject.Studio", "com.obsproject.Studio"},
             {"gimp", "GIMP", "Bildbearbeitung · von Flathub", {}, "org.gimp.GIMP", "org.gimp.GIMP"},
+            {"azahar", "Azahar", "Nintendo-3DS-Emulator · von Flathub", {}, "org.azahar_emu.Azahar", "org.azahar_emu.Azahar"},
             {"claude", "Claude", "KI von Anthropic · offizielle Linux-App (Beta)", "claude-desktop", {}, "claude-desktop"},
             {"chatgpt", "ChatGPT", "KI von OpenAI · offizielle Linux-App (Vorschau)", "chatgpt", {}, "chatgpt"},
             {"artcraft", "ArtCraft", "Launcher für PhotoCraft, FilmCraft und die Craft-Apps", "artcraft-launcher", {}, "artcraft-launcher"},

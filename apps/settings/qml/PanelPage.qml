@@ -14,6 +14,7 @@ ColumnLayout {
     property var names: ({})
     property var all: []
     property string error: ""
+    property bool autohide: false
     readonly property var sections: [{ id: "left", name: "Links" }, { id: "center", name: "Mitte" }, { id: "right", name: "Rechts" }]
     readonly property var hidden: all.filter(id => cfg.left.indexOf(id) < 0 && cfg.center.indexOf(id) < 0 && cfg.right.indexOf(id) < 0)
     // Hinweise zu Bausteinen, die nur mit passender Hardware oder Wiedergabe erscheinen
@@ -37,9 +38,10 @@ ColumnLayout {
         for (const w of r.widgets) { n[w.id] = w.name; a.push(w.id) }
         names = n; all = a
         cfg = { left: r.left, center: r.center, right: r.right }
+        autohide = r.autohide
     }
     function save(next) {
-        const r = ctl.run(["panel", JSON.stringify(next)])
+        const r = ctl.run(["panel", JSON.stringify(Object.assign({ autohide: autohide }, next))])
         if (r.ok) show(r)
         else error = r.error || "nicht gespeichert"
     }
@@ -87,6 +89,16 @@ ColumnLayout {
         Layout.fillWidth: true; wrapMode: Text.Wrap
         text: "Leiste nicht einstellbar: " + p.error
         color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+    }
+
+    NGroup {
+        title: "Verhalten"
+        Layout.fillWidth: true
+        NRow {
+            title: "Automatisch verstecken"; divider: false
+            subtitle: "Die Leiste klappt aus, wenn die Maus den oberen Bildschirmrand berührt. Fenster nutzen dann den ganzen Platz."
+            NSwitch { checked: p.autohide; onToggled: { p.autohide = checked; p.save(p.cfg) } }
+        }
     }
 
     NGroup {

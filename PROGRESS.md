@@ -19,6 +19,22 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
+- Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
+  Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
+- Neu: Dock nur auf dem Hauptbildschirm, gespiegelt oder je Bildschirm eigen; Größe, Rand, Ausrichtung, Strecken,
+  Verstecken (immer oder nur bei Bedarf), Fenster neben, unter oder über dem Dock, Widgets (Starter, Uhr, Wetter, Medien,
+  Timer, Auslastung, Papierkorb). Die Leiste kann sich verstecken. Seite „Dock“ in den Einstellungen.
+- Maximierte und eingerastete Fenster passen sich an, wenn sich der freie Platz ändert.
+- Nachweis: `crates/nocta-compositor/tests/dock.rs` (echtes Dock, zwei Bildschirme), Unit-Tests in nocta-shell,
+  Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
+### 2026-12-24 · App-Center: ganze Seite scrollt, schöne Debian-Einträge, Azahar (Design-Thread)
+- Entdecken: Beliebt und Empfohlen scrollen gemeinsam, nur die Suche bleibt oben; Updates-Kopf
+  scrollt mit. Doppelte Einträge (OBS, GIMP) unter Empfohlen ausgeblendet.
+- D-087: AppStream-Namen, deutsche Beschreibungen und Logos für Debian-Pakete; Test appstream-test.
+  Headless mit echtem PackageKit (Ubuntu-Container) geprüft: Audacity, Inkscape, Kdenlive, Krita,
+  LibreOffice, Thunderbird, VLC mit Logos. Auf Debian trixie noch nicht auf Hardware gesehen.
+- Azahar (Flathub org.azahar_emu.Azahar, Manifest im Flathub-Repo geprüft) unter Beliebt.
 ### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-100)
 - Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
   maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
@@ -31,6 +47,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
+- Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein
+  Bildschirm / Alle Bildschirme) und Freie Form. Tasten 1–5 und Tab wählen, Esc oder Rechtsklick
+  bricht ab. Die Leiste wandert mit dem Zeiger auf den anderen Bildschirm und ist beim Ziehen weg.
+- Nachweis: `shot_selection_gets_frozen_windows_and_the_pointer_without_motion`, fünf Tests in
+  `shot.rs`; Durchlauf mit echtem grim (Pixman mit zwei Bildschirmen, GLES bei 100 % und 150 %): Fotos
+  pixelgleich mit dem Bild vom Tastendruck, Leiste nie darauf. Auf echter Hardware (DRM) nicht geprüft.
 
 ### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
 - Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
@@ -583,3 +607,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Terminal und Aufgabenverwaltung (Design-Durchgang, 2026-12-24)
 - Terminal (foot): Schrift JetBrains Mono 10,5 (Paket war schon im Image, Rückfall monospace), Zeilenhöhe 15, Fenstertitel „Terminal“. Farben und Glas passten schon (headless mit Farbtabelle, git log und ls geprüft).
 - Aufgabenverwaltung: Prozesszeilen zeigen echte App-Icons, sonst den Anfangsbuchstaben. Der Bildlieferant liegt jetzt geteilt in apps/shared/iconprovider.h (Einstellungen und Aufgabenverwaltung) und findet Icons auch über Desktop-Einträge (Programmname aus Exec, StartupWMClass); ohne Treffer liefert er 1×1 durchsichtig statt einer Qt-Warnung je Abruf.
+
+### Nocta-Terminal: ausklappbare Tab-Anzeige (2026-12-24)
+- Griff „Tabs“ oben rechts, auch bei nur einem Tab. Ausgeklappt: Tabs wählen, mit × oder Mittelklick schließen, mit Plus neu öffnen (`crates/nocta-terminal/src/tabs.rs`). Ersetzt die feste Leiste ab zwei Tabs. Titel in Inter statt in der mit Strg+Plus wachsenden Terminalschrift.
+- Nachweis: im Headless-Compositor mit fish durchgeklickt (aufklappen, Plus, wechseln, tippen, × und Mittelklick, von selbst zuklappen beim letzten Tab, zehn Tabs, Textauswahl aus dem Terminal bis über die Leiste), Bewegung in Zeitlupe begutachtet, scharf mit NOCTA_SCALE=2. 5 neue Unit-Tests. Auf echter Hardware noch ungesehen.

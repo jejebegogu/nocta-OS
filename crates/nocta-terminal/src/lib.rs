@@ -5,3 +5,4 @@ pub mod font;
 pub mod keys;
 pub mod palette;
 pub mod render;
+pub mod tabs;
