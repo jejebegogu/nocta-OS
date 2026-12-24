@@ -1053,6 +1053,19 @@ Umschalten live.
 **Alternativen:** eigenes Settings-Portal (unnötig, portal-gtk reicht); Startparameter je App
 (`--force-dark-mode`, verworfen: wirkt nicht auf Flatpaks und muss pro App gepflegt werden).
 
+
+## D-087 · 2026-12-24 · angenommen · App-Center zeigt Debian-Pakete mit AppStream-Namen und -Symbolen
+
+**Kontext:** Unter „Empfohlen“ und in der Suche standen nackte Paketnamen („obs-studio“),
+Anfangsbuchstaben statt Logos und Versionsnummern mit „debian-stable-main“.
+**Entscheidung:** Das App-Center liest die DEP-11-Daten, die apt mit dem Paket appstream lädt
+(/var/lib/swcatalog/yaml, Symbole unter …/icons, 64/128 px über
+/etc/apt/apt.conf.d/51nocta-appstream-icons), eigener kleiner Leser in apps/store/appstream.h im
+Hintergrund (~1 s). Name und Beschreibung deutsch, wo vorhanden. Version und Quelle stehen nur
+noch auf der Updates-Seite. Was unter „Beliebt“ steht, taucht unter „Empfohlen“ nicht doppelt auf.
+**Alternativen:** libappstream-qt (zusätzliche Bibliothek, für drei Felder unnötig);
+`appstreamcli` je Paket aufrufen (zu langsam für Suchergebnisse).
+
 ## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
 „Dynamic Island“, mit aufwendigen Animationen und frei wählbar.

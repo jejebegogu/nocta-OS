@@ -28,6 +28,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Maximierte und eingerastete Fenster passen sich an, wenn sich der freie Platz ändert.
 - Nachweis: `crates/nocta-compositor/tests/dock.rs` (echtes Dock, zwei Bildschirme), Unit-Tests in nocta-shell,
   Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
+### 2026-12-24 · App-Center: ganze Seite scrollt, schöne Debian-Einträge, Azahar (Design-Thread)
+- Entdecken: Beliebt und Empfohlen scrollen gemeinsam, nur die Suche bleibt oben; Updates-Kopf
+  scrollt mit. Doppelte Einträge (OBS, GIMP) unter Empfohlen ausgeblendet.
+- D-087: AppStream-Namen, deutsche Beschreibungen und Logos für Debian-Pakete; Test appstream-test.
+  Headless mit echtem PackageKit (Ubuntu-Container) geprüft: Audacity, Inkscape, Kdenlive, Krita,
+  LibreOffice, Thunderbird, VLC mit Logos. Auf Debian trixie noch nicht auf Hardware gesehen.
+- Azahar (Flathub org.azahar_emu.Azahar, Manifest im Flathub-Repo geprüft) unter Beliebt.
 ### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-100)
 - Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
   maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
