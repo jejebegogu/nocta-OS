@@ -74,6 +74,8 @@ pub struct Entry {
     pub focused: bool,
     pub pinned: bool,
     pub tile: Tile,
+    /// Stelle im eingestellten Inhalt; `None`: läuft nur, liegt nicht fest im Dock
+    pub item: Option<usize>,
 }
 
 /// Was auf einer Kachel liegt
@@ -83,11 +85,32 @@ pub enum Tile {
     Widget(Kind),
     /// Schmaler Strich zwischen zwei Gruppen
     Separator,
+    /// Platzhalter fester Größe
+    Gap,
+    /// Platzhalter, der im gestreckten Dock den freien Platz füllt
+    Flex,
+}
+
+impl Tile {
+    /// Reagiert auf Zeiger und Klick
+    pub fn live(self) -> bool {
+        matches!(self, Tile::App | Tile::Widget(_))
+    }
 }
 
 impl Entry {
     fn plain(key: String, label: &str, tile: Tile) -> Entry {
-        Entry { key, app: None, label: label.into(), icon: String::new(), windows: Vec::new(), focused: false, pinned: true, tile }
+        Entry {
+            key,
+            app: None,
+            label: label.into(),
+            icon: String::new(),
+            windows: Vec::new(),
+            focused: false,
+            pinned: true,
+            tile,
+            item: None,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -97,7 +120,26 @@ impl Entry {
 
 /// Zeile für einen Trennstrich im Dock-Inhalt
 pub const SEPARATOR: &str = "---";
+/// Zeilen für Platzhalter: fest und dehnbar
+pub const GAP: &str = "gap";
+pub const FLEX: &str = "gap:flex";
+/// Was mehrmals im Dock liegen darf, mit Namen
+pub const SPACERS: [(&str, &str); 3] = [(GAP, "Platzhalter"), (FLEX, "Freier Platz"), (SEPARATOR, "Trennstrich")];
 const WIDGET: &str = "widget:";
+
+fn spacer(id: &str) -> Option<(Tile, &'static str)> {
+    let name = SPACERS.iter().find(|s| s.0 == id)?.1;
+    Some((
+        if id == GAP {
+            Tile::Gap
+        } else if id == FLEX {
+            Tile::Flex
+        } else {
+            Tile::Separator
+        },
+        name,
+    ))
+}
 /// Schlüssel des Trennstrichs, den das Dock selbst vor die nur laufenden Apps setzt
 pub const RUNNING: &str = "sep:running";
 
@@ -105,15 +147,22 @@ pub const RUNNING: &str = "sep:running";
 pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for (i, id) in items.iter().enumerate() {
-        if id == SEPARATOR {
-            out.push(Entry::plain(format!("sep:{i}"), "Trennstrich", Tile::Separator));
+        // Mehrfach Erlaubtes heißt nach seiner laufenden Nummer, alles andere gibt es nur einmal
+        let nth = items[..i].iter().filter(|x| *x == id).count();
+        let mut e = if let Some((tile, name)) = spacer(id) {
+            Entry::plain(format!("{id}#{nth}"), name, tile)
+        } else if nth > 0 {
+            continue;
         } else if let Some(name) = id.strip_prefix(WIDGET) {
-            if let Some(k) = Kind::from_id(name) {
-                out.push(Entry::plain(id.clone(), k.name(), Tile::Widget(k)));
-            }
+            let Some(k) = Kind::from_id(name) else { continue };
+            Entry::plain(id.clone(), k.name(), Tile::Widget(k))
         } else if let Some(a) = apps.iter().find(|a| &a.id == id) {
-            out.push(Entry { app: Some(a.clone()), icon: a.icon.clone(), ..Entry::plain(a.id.clone(), &a.name, Tile::App) });
-        }
+            Entry { app: Some(a.clone()), icon: a.icon.clone(), ..Entry::plain(a.id.clone(), &a.name, Tile::App) }
+        } else {
+            continue;
+        };
+        e.item = Some(i);
+        out.push(e);
     }
     let own_items = out.len();
     for w in wins.iter().filter(|w| !w.app_id.is_empty()) {
@@ -146,6 +195,7 @@ pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
                     focused: false,
                     pinned: false,
                     tile: Tile::App,
+                    item: None,
                 });
                 out.len() - 1
             }
@@ -153,10 +203,24 @@ pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
         out[idx].windows.push(w.app_id.clone());
         out[idx].focused |= w.focused && !w.minimized;
     }
-    if own_items > 0 && out.len() > own_items && out[own_items - 1].tile != Tile::Separator {
-        out.insert(own_items, Entry::plain(RUNNING.into(), "", Tile::Separator));
+    let running = out.split_off(own_items);
+    if running.is_empty() {
+        return out;
     }
+    // Laufende gehören zu den Apps: Trennt ein Platzhalter die Apps vom Rest, bleiben sie davor
+    let after = out.iter().rposition(|e| e.tile == Tile::App).map_or(0, |i| i + 1);
+    let at = if after > 0 && out[after..].iter().any(|e| matches!(e.tile, Tile::Gap | Tile::Flex)) { after } else { out.len() };
+    let mark = at > 0 && out[at - 1].tile.live();
+    let mark = mark.then(|| Entry::plain(RUNNING.into(), "", Tile::Separator));
+    out.splice(at..at, mark.into_iter().chain(running));
     out
+}
+
+/// Neue Kachel an ihre übliche Stelle: Apps hinter die letzte App, alles andere ans Ende
+pub fn add(items: &mut Vec<String>, id: &str) {
+    let app = |x: &str| spacer(x).is_none() && !x.starts_with(WIDGET);
+    let last = items.iter().rposition(|x| app(x)).map(|i| i + 1).filter(|_| app(id));
+    items.insert(last.unwrap_or(items.len()), id.into());
 }
 
 // ---- Einstellungen ------------------------------------------------------------------------------
@@ -165,7 +229,7 @@ pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
 macro_rules! choice {
     ($(#[$doc:meta])* $name:ident { $($(#[$vdoc:meta])* $v:ident = $id:literal),+ $(,)? }) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         pub enum $name { $($(#[$vdoc])* $v),+ }
         impl $name {
             pub fn id(self) -> &'static str {
@@ -347,6 +411,15 @@ impl Settings {
         }
     }
 
+    /// Aussehen, das auf diesem Bildschirm gilt, zum Ändern
+    pub fn look_mut(&mut self, screen: &str) -> &mut Look {
+        let own = self.screens == Screens::Own;
+        match self.own.get_mut(screen).filter(|_| own) {
+            Some(o) => &mut o.look,
+            None => &mut self.look,
+        }
+    }
+
     /// Kommt dieses Widget in irgendeinem Dock vor?
     pub fn uses(&self, k: Kind, shared: &[String]) -> bool {
         let id = format!("{WIDGET}{}", k.id());
@@ -382,7 +455,7 @@ pub fn save_json(v: &Value) -> std::io::Result<()> {
 
 /// Angeheftete Apps (ohne Widgets und Striche)
 pub fn pinned(apps: &[App]) -> Vec<String> {
-    items(apps).into_iter().filter(|i| i != SEPARATOR && !i.starts_with(WIDGET)).collect()
+    items(apps).into_iter().filter(|i| spacer(i).is_none() && !i.starts_with(WIDGET)).collect()
 }
 
 /// Kachel ins Dock legen (ans Ende) bzw. herausnehmen. `screen`: nur das eigene Dock dieses
@@ -393,7 +466,7 @@ pub fn set_item(apps: &[App], screen: Option<&str>, id: &str, on: bool) -> std::
         if !on {
             list.retain(|x| x != id);
         } else if !had {
-            list.push(id.to_string());
+            add(list, id);
         }
     };
     let mut s = Settings::load();
@@ -413,6 +486,18 @@ pub fn set_item(apps: &[App], screen: Option<&str>, id: &str, on: bool) -> std::
         save_items(&list)?;
     }
     Ok(())
+}
+
+/// Inhalt des Docks auf diesem Bildschirm ersetzen (eigenes oder gemeinsames)
+pub fn set_items(screen: &str, list: &[String]) -> std::io::Result<()> {
+    let mut s = Settings::load();
+    match s.own.get_mut(screen).filter(|_| s.screens == Screens::Own) {
+        Some(o) => {
+            o.items = list.to_vec();
+            s.save()
+        }
+        None => save_items(list),
+    }
 }
 
 /// Anheften bzw. lösen (App-Center, `nocta-ctl dock pin`)
@@ -435,12 +520,38 @@ pub struct Layout {
     pub h: i32,
 }
 
+/// Freien Platz auf die dehnbaren Platzhalter verteilen. Bei genau zweien steht das, was
+/// dazwischen liegt, in der Mitte des Docks, auch wenn die Seiten verschieden lang sind.
+fn spread(entries: &[Entry], lens: &mut [f32], gap: f32, free: f32) -> bool {
+    let flex: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| e.tile == Tile::Flex).map(|(i, _)| i).collect();
+    let Some(last) = flex.last().copied() else { return false };
+    if let [a, b] = flex[..] {
+        let run = |s: &[f32]| s.iter().sum::<f32>() + gap * s.len() as f32;
+        // Gleich viel Platz links und rechts der Mitte
+        let first = ((free + run(&lens[b..]) - run(&lens[..=a])) / 2.0).round().clamp(0.0, free);
+        lens[a] += first;
+        lens[b] += free - first;
+        return true;
+    }
+    let each = (free / flex.len() as f32).floor();
+    flex.iter().for_each(|i| lens[*i] += each);
+    lens[last] += free - each * flex.len() as f32;
+    true
+}
+
+/// Radius des Entfernen-Knopfs
+const BADGE: f32 = 8.0;
 /// Platz für die Punkte unter laufenden Apps
 const DOTS: f32 = 4.0;
 
 impl Layout {
     /// `room`: verfügbare Länge entlang des Rands
     pub fn new(entries: &[Entry], look: &Look, room: i32) -> Layout {
+        Layout::arrange(entries, look, room, false)
+    }
+
+    /// Wie [`Layout::new`]; `edit`: beim Bearbeiten sind auch Trennstriche breit genug zum Greifen
+    pub fn arrange(entries: &[Entry], look: &Look, room: i32, edit: bool) -> Layout {
         let t = tokens();
         let base = t.dock.icon_size as f32;
         let upright = look.edge != Edge::Bottom;
@@ -452,7 +563,9 @@ impl Layout {
                 .map(|e| match e.tile {
                     Tile::App => icon,
                     Tile::Widget(k) => (icon * k.length(upright)).round(),
+                    Tile::Separator if edit => (icon * 0.45).round(),
                     Tile::Separator => 1.0,
+                    Tile::Gap | Tile::Flex => (icon * 0.5).round(),
                 })
                 .collect();
             let len = lens.iter().sum::<f32>() + gap * lens.len().saturating_sub(1) as f32;
@@ -462,7 +575,13 @@ impl Layout {
         while icon > 16.0 && sizes(icon).3 + 2.0 * sizes(icon).0 > room as f32 {
             icon -= 1.0;
         }
-        let (pad, gap, lens, len) = sizes(icon);
+        let (pad, gap, mut lens, mut len) = sizes(icon);
+        if look.stretch {
+            let free = room as f32 - 2.0 * pad - len;
+            if free > 0.0 && spread(entries, &mut lens, gap, free) {
+                len += free;
+            }
+        }
         let long = if look.stretch { room as f32 } else { (len + 2.0 * pad).ceil() };
         let thick = (icon + 2.0 * pad + DOTS).ceil();
         let mut at = match look.align {
@@ -504,6 +623,37 @@ impl Layout {
         })
     }
 
+    /// Anfang und Länge einer Kachel entlang des Rands
+    pub fn extent(&self, i: usize) -> (f32, f32) {
+        let r = self.tiles[i];
+        if self.edge == Edge::Bottom {
+            (r.x, r.w)
+        } else {
+            (r.y, r.h)
+        }
+    }
+
+    /// Kachel entlang des Rands an eine andere Stelle setzen (nur fürs Zeichnen)
+    pub fn put(&mut self, i: usize, start: f32) {
+        let r = &mut self.tiles[i];
+        *(if self.edge == Edge::Bottom { &mut r.x } else { &mut r.y }) = start;
+    }
+
+    /// Mitte des Entfernen-Knopfs an der Ecke einer Kachel (nur beim Bearbeiten)
+    pub fn badge(&self, i: usize) -> (f32, f32) {
+        let r = self.tiles[i];
+        let m = BADGE + 1.0;
+        ((r.x + r.w - 2.0).min(self.w as f32 - m), (r.y + 2.0).max(m))
+    }
+
+    /// Entfernen-Knopf unter dem Zeiger
+    pub fn badge_hit(&self, entries: &[Entry], x: f64, y: f64) -> Option<usize> {
+        (0..entries.len()).filter(|i| entries[*i].item.is_some()).find(|i| {
+            let (cx, cy) = self.badge(*i);
+            (x as f32 - cx).hypot(y as f32 - cy) <= BADGE + 2.0
+        })
+    }
+
     /// Punkt einer laufenden App am äußeren Rand der Kachel
     fn dot(&self, r: Rect) -> (f32, f32) {
         match self.edge {
@@ -537,12 +687,15 @@ pub fn render(
         Edge::Right => (-1.0, 0.0),
     };
     for (i, (e, r)) in entries.iter().zip(&l.tiles).enumerate() {
+        if matches!(e.tile, Tile::Gap | Tile::Flex) {
+            continue; // sichtbar nur beim Bearbeiten, siehe `render_marks`
+        }
         if e.tile == Tile::Separator {
             let inset = l.icon / 6.0;
             let line = if l.edge == Edge::Bottom {
-                Rect::new(r.x, r.y + inset, 1.0, r.h - 2.0 * inset)
+                Rect::new((r.x + r.w / 2.0).floor(), r.y + inset, 1.0, r.h - 2.0 * inset)
             } else {
-                Rect::new(r.x + inset, r.y, r.w - 2.0 * inset, 1.0)
+                Rect::new(r.x + inset, (r.y + r.h / 2.0).floor(), r.w - 2.0 * inset, 1.0)
             };
             cv.rrect(line, 0.0, t.color("divider"));
             continue;
@@ -577,6 +730,44 @@ pub fn render(
     cv
 }
 
+/// Umriss eines Platzhalters; der dehnbare trägt einen Doppelpfeil entlang des Rands
+pub fn draw_spacer(cv: &mut Canvas, r: Rect, flex: bool, upright: bool) {
+    let t = tokens();
+    let r = r.scaled(0.98);
+    let radius = (t.radius("md") as f32).min(r.w.min(r.h) / 2.0);
+    cv.rrect(r, radius, t.color("accent-subtle"));
+    cv.outline(r, radius, 1.0, fade(t.color("accent"), 0.7));
+    if flex {
+        let (long, c) = (if upright { r.h } else { r.w }, t.color("accent"));
+        let (a, tip) = ((long / 2.0 - 5.0).clamp(4.0, 40.0), 3.0);
+        let p = |u: f32, v: f32| if upright { (r.cx() + v, r.cy() + u) } else { (r.cx() + u, r.cy() + v) };
+        cv.line(&[p(-a, 0.0), p(a, 0.0)], 1.5, c);
+        for d in [-1.0, 1.0] {
+            cv.line(&[p(d * (a - tip), -tip), p(d * a, 0.0), p(d * (a - tip), tip)], 1.5, c);
+        }
+    }
+}
+
+/// Was nur beim Verschieben und Bearbeiten zu sehen ist: Platzhalter und, mit `badges`, an jeder
+/// Kachel ein Knopf zum Entfernen (`over`: der unter dem Zeiger)
+pub fn render_marks(cv: &mut Canvas, entries: &[Entry], l: &Layout, badges: bool, over: Option<&str>) {
+    let t = tokens();
+    for (e, r) in entries.iter().zip(&l.tiles) {
+        if matches!(e.tile, Tile::Gap | Tile::Flex) {
+            draw_spacer(cv, *r, e.tile == Tile::Flex, l.edge != Edge::Bottom);
+        }
+    }
+    for (i, e) in entries.iter().enumerate().filter(|(_, e)| badges && e.item.is_some()) {
+        let (x, y) = l.badge(i);
+        let on = over == Some(e.key.as_str());
+        let (bg, ink) = if on { ("danger", "text-on-danger") } else { ("surface-sunken", "text-primary") };
+        let (rad, a) = (if on { BADGE + 1.0 } else { BADGE }, 2.8);
+        cv.circle(x, y, rad, t.color(bg));
+        cv.line(&[(x - a, y - a), (x + a, y + a)], 1.5, t.color(ink));
+        cv.line(&[(x - a, y + a), (x + a, y - a)], 1.5, t.color(ink));
+    }
+}
+
 // ---- Kontextmenü (Rechtsklick) ------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -587,6 +778,8 @@ pub enum MenuAction {
     Quit,
     /// Automatisch verstecken ein- bzw. ausschalten
     Hide(bool),
+    /// Direkt am Dock bearbeiten
+    Edit,
     Settings,
 }
 
@@ -615,7 +808,7 @@ pub fn menu_common(look: &Look) -> Vec<(MenuAction, &'static str)> {
     } else {
         (MenuAction::Hide(false), "Immer zeigen")
     };
-    vec![hide, (MenuAction::Settings, "Dock einstellen …")]
+    vec![(MenuAction::Edit, "Dock bearbeiten"), hide, (MenuAction::Settings, "Alle Einstellungen …")]
 }
 
 #[cfg(test)]
@@ -785,5 +978,59 @@ mod tests {
             assert_eq!(at(1).alpha(), 0, "kein Punkt an nicht laufender App ({edge:?})");
             assert_eq!(c.pm.pixel(0, 0).unwrap().alpha(), 0, "Grund transparent");
         }
+    }
+
+    fn keys(e: &[Entry]) -> Vec<&str> {
+        e.iter().map(|e| e.key.as_str()).collect()
+    }
+
+    #[test]
+    fn running_apps_stay_with_the_apps_when_spacers_split_the_dock() {
+        let apps = vec![app("a", "a"), app("b", "b")];
+        let wins = vec![Win { app_id: "b".into(), ..Win::default() }];
+        let e = entries(&list(&["a", FLEX, "widget:clock"]), &apps, &wins);
+        assert_eq!(keys(&e), ["a", RUNNING, "b", "gap:flex#0", "widget:clock"]);
+        assert_eq!(e.iter().map(|e| e.item).collect::<Vec<_>>(), [Some(0), None, None, Some(1), Some(2)]);
+        // Ohne Platzhalter wie gehabt ganz hinten; hinter einem Platzhalter kein weiterer Strich
+        assert_eq!(keys(&entries(&list(&["a", "widget:clock"]), &apps, &wins)), ["a", "widget:clock", RUNNING, "b"]);
+        assert_eq!(keys(&entries(&list(&["widget:clock", GAP]), &apps, &wins)), ["widget:clock", "gap#0", "b"]);
+        // Platzhalter dürfen mehrfach vorkommen, Apps nicht; Unbekanntes behält seine Zeile
+        let e = entries(&list(&["weg", "a", GAP, "a", GAP]), &apps, &[]);
+        assert_eq!(keys(&e), ["a", "gap#0", "gap#1"]);
+        assert_eq!(e[2].item, Some(4));
+    }
+
+    #[test]
+    fn flexible_spacers_fill_a_stretched_dock() {
+        let apps = vec![app("a", "a"), app("b", "b"), app("c", "c")];
+        let make = |ids: &[&str], stretch: bool| {
+            let e = entries(&list(ids), &apps, &[]);
+            Layout::new(&e, &Look { stretch, ..Look::default() }, 1000)
+        };
+        let pad = make(&["a"], false).tiles[0].x;
+        // Apps links, Widget rechts
+        let l = make(&["a", FLEX, "widget:trash"], true);
+        assert_eq!(l.tiles[0].x, pad);
+        assert_eq!(l.tiles[2].x + l.tiles[2].w, 1000.0 - pad);
+        // Zwei: die Mitte steht mittig, obwohl links mehr liegt
+        let l = make(&["a", "b", FLEX, "c", FLEX, "widget:trash"], true);
+        assert!((l.tiles[3].cx() - 500.0).abs() <= 1.0, "{:?}", l.tiles[3]);
+        assert_eq!(l.tiles[5].x + l.tiles[5].w, 1000.0 - pad);
+        // Drei: gleich große Stücke
+        let l = make(&[FLEX, "a", FLEX, "b", FLEX], true);
+        assert!((l.tiles[0].w - l.tiles[4].w).abs() < 3.0);
+        // Nicht gestreckt gibt es nichts zu füllen, dann ist er so breit wie der feste
+        assert_eq!(make(&["a", FLEX, "b"], false), make(&["a", GAP, "b"], false));
+    }
+
+    #[test]
+    fn new_tiles_land_with_their_kind() {
+        let mut l = list(&["a", FLEX, "widget:clock"]);
+        add(&mut l, "b");
+        add(&mut l, "widget:trash");
+        assert_eq!(l, ["a", "b", FLEX, "widget:clock", "widget:trash"]);
+        let mut l = list(&["widget:clock"]);
+        add(&mut l, "a");
+        assert_eq!(l, ["widget:clock", "a"]);
     }
 }

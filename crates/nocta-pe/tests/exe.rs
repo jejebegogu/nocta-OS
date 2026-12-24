@@ -1191,6 +1191,10 @@ fn win32_controls_and_message_box() {
     let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
     std::thread::sleep(std::time::Duration::from_millis(600));
 
+    // Das Programm ist beschäftigt, Klick und Tasten kommen danach auf einmal an. Sie gehören
+    // trotzdem ins Textfeld, denn das Ziel einer Taste steht erst beim Abholen fest.
+    key(&c, 63); // F5
+    wait_line(&rx, &mut seen, "schlaf");
     // Textfeld anklicken und tippen: EN_CHANGE je Zeichen, Text per GetWindowTextA
     click(&c, x + 150, y + 30);
     for k in [38, 23, 49, 30] {

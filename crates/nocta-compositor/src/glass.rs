@@ -68,6 +68,19 @@ pub fn hash(bytes: &[u8]) -> u64 {
 
 const DOWN: i32 = 4;
 
+/// Faktor, der sehr helle Stellen hinter dem Glas dämpft (Helligkeit `l` 0…1 läuft weich gegen
+/// 0,53): Noctas Schrift ist hell und muss auch vor einem weißen Foto lesbar bleiben. Die Farben
+/// des Standard-Hintergrunds liegen darunter und bleiben unverändert. Gleiche Werte im Shader
+/// (gpu_glass.rs).
+pub fn calm(l: f32) -> f32 {
+    const KNEE: f32 = 0.48;
+    const SOFT: f32 = 0.05;
+    if l <= KNEE {
+        return 1.0;
+    }
+    (KNEE + SOFT * (1.0 - ((KNEE - l) / SOFT).exp())) / l
+}
+
 /// Weichzeichnen + Sättigen des Ausschnitts (x, y, w, h) aus `scene`. `radius` in Pixeln
 /// (entspricht CSS blur(radius)), `saturation` 1.0 = unverändert.
 pub fn frost(scene: &Scene, x: i32, y: i32, w: i32, h: i32, radius: i32, saturation: f32) -> Vec<u8> {
@@ -121,7 +134,8 @@ pub fn frost(scene: &Scene, x: i32, y: i32, w: i32, h: i32, radius: i32, saturat
             let fx = (xx + pad) as f32 / DOWN as f32 - 0.5;
             let (b, g, rr) = (sample(&ch[0], fx, fy), sample(&ch[1], fx, fy), sample(&ch[2], fx, fy));
             let l = 0.2126 * rr + 0.7152 * g + 0.0722 * b;
-            let s = |v: f32| (l + (v - l) * saturation).round().clamp(0.0, 255.0) as u8;
+            let k = calm(l / 255.0);
+            let s = |v: f32| ((l + (v - l) * saturation) * k).round().clamp(0.0, 255.0) as u8;
             let di = ((yy * w + xx) * 4) as usize;
             out[di] = s(b);
             out[di + 1] = s(g);
@@ -225,6 +239,17 @@ mod tests {
         let (r, b) = at(100);
         assert!(r > 60 && b > 60, "Kante muss weich sein: {r} {b}");
         assert_eq!(f.len(), 200 * 100 * 4);
+    }
+
+    #[test]
+    fn bright_backdrops_are_calmed_dark_ones_untouched() {
+        assert_eq!(calm(0.47), 1.0);
+        for l in [0.5, 0.7, 1.0] {
+            assert!(l * calm(l) < 0.531 && l * calm(l) > 0.48, "{l}");
+        }
+        // Stetig und steigend: keine Kante im Verlauf
+        let at = |i: i32| (i as f32 / 100.0) * calm(i as f32 / 100.0);
+        assert!((1..100).all(|i| at(i + 1) >= at(i) && at(i + 1) - at(i) < 0.011));
     }
 
     #[test]

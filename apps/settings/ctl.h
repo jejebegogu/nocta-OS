@@ -93,6 +93,7 @@ public:
                 out << QVariantMap{{"name", name}, {"url", QUrl::fromLocalFile(dir)}};
         };
         add(QStringLiteral("Musik"), QStandardPaths::MusicLocation);
+        add(QStringLiteral("Bilder"), QStandardPaths::PicturesLocation);
         add(QStringLiteral("Downloads"), QStandardPaths::DownloadLocation);
         add(QStringLiteral("Schreibtisch"), QStandardPaths::DesktopLocation);
         add(QStringLiteral("Videos"), QStandardPaths::MoviesLocation);

@@ -310,7 +310,7 @@ fn add_connector(
     let surface = match b.drm.create_surface(crtc, mode, &[conn]) {
         Ok(s) => s,
         Err(e) => {
-            state.display_handle.remove_global::<Nocta>(global);
+            state.retire_global(&output, global);
             return Err(fail("DRM-Oberfläche", e));
         }
     };
@@ -338,7 +338,7 @@ fn add_connector(
     ) {
         Ok(c) => c,
         Err(e) => {
-            state.display_handle.remove_global::<Nocta>(global);
+            state.retire_global(&output, global);
             return Err(fail("DRM-Compositor", e));
         }
     };

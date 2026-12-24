@@ -93,7 +93,7 @@ impl Greeter {
         } else {
             self.user()
         };
-        let bg = self.bg.get_or_insert_with(|| lock::background(w as i32, h as i32));
+        let bg = self.bg.get_or_insert_with(|| lock::background(w as i32, h as i32, &Default::default()));
         let mode = Mode::Login { can_switch: self.users.len() > 1 };
         let px = lock::render(bg, &user, &time, &date, self.password.chars().count(), &self.status, true, mode, self.power_hover);
         let (w, h) = (w as i32, h as i32);

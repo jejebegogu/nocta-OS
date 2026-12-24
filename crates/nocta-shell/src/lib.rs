@@ -17,6 +17,7 @@ pub mod control;
 pub mod desktop;
 pub mod devices;
 pub mod dock;
+pub mod dock_edit;
 pub mod dock_widgets;
 pub mod greetd;
 pub mod icons;
@@ -45,6 +46,7 @@ pub mod text;
 pub mod timers;
 pub mod tray;
 pub mod updates;
+pub mod wallpaper;
 pub mod weather;
 pub mod widgets;
 

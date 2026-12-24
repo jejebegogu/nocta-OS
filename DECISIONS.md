@@ -1347,6 +1347,23 @@ Hauptbildschirm nennt die IPC-Antwort `windows` (`primary`). Aussehen und Vertei
 ein. `dock_icons` nennt jetzt den Bildschirm; Minimieren zielt auf das Dock beim Fenster. Kein Dock
 oben, dort sitzt die Leiste.
 
+## D-130 · 2026-12-24 · angenommen · Hintergrundbild einstellbar, geladen außerhalb der Hauptschleife
+**Kontext:** Der Hintergrund war fest eingebaut. Der Auftraggeber will ihn anpassen; das Glas liest
+ihn, und Hänger der Hauptschleife (D-100) darf es dabei nicht wieder geben.
+**Entscheidung:** `~/.config/nocta/wallpaper` nennt einen Hintergrund für alle Bildschirme und
+Ausnahmen je Anschluss. `nocta-ctl wallpaper` liest eigene Bilder (JPG, PNG, WebP, EXIF-Drehung) ein
+und legt sie als PNG mit höchstens 5120 px Kante unter `~/.local/share/nocta/wallpapers` ab, dazu eine
+kleine Fassung für Vorschau und Sperrbildschirm. Der Compositor liest nur diese PNGs, in einem eigenen
+Thread; das alte Bild steht, bis das neue fertig ist, dann Überblendung (Bereich „shell“). Beim Start
+liegt zuerst eine kleine, hochgezogene Fassung. Glasshaus bleibt Vorgabe, fünf weitere Motive sind
+gerechnet (`[wallpapers.*]` in den Tokens), keine Fotos, also keine Lizenzfragen. Hinter Glas werden
+Stellen über 48 % Helligkeit weich auf höchstens 53 % gedämpft, damit helle Schrift auch vor einem
+weißen Foto lesbar bleibt; der Standard-Hintergrund liegt darunter.
+**Alternativen:** Bilder direkt im Compositor dekodieren (verworfen: ein Fehler im Bildleser würde die
+Sitzung beenden); Originalpfad merken (verworfen: verschobene Datei oder USB-Stick weg = kein Bild).
+**Folgen:** Der Anmeldebildschirm läuft als anderer Benutzer und zeigt weiter Glasshaus. Die Dämpfung
+gilt auch für Glas vor hellen Fenstern.
+
 ## D-111 · 2026-12-24 · angenommen · Eigene Auswahlleiste fürs Bildschirmfoto (`nocta-shot`)
 **Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto wie in Windows oben wählen können, ob der
 ganze Bildschirm, ein Fenster oder ein Ausschnitt aufgenommen wird. slurp kann nur Rechtecke ziehen.
@@ -1410,6 +1427,22 @@ ihrer Vorgabe in `~/.config/nocta/pip-apps` und ist unter Einstellungen → Eing
 Videos einzeln schaltbar (`nocta-ctl set pip_app ID on|off`).
 **Folgen:** KI-COMP-015 (Animationen in anderen Apps) wird kleiner; einmal falsch erkannt, schaltet
 man die App in den Einstellungen ab.
+
+## D-119 · 2026-12-24 · angenommen · Dock direkt am Dock bearbeiten
+**Kontext:** Reihenfolge, Widgets und Lage ließen sich nur in den Einstellungen ändern. Gewünscht: im
+Dock ziehen, Platzhalter zwischen den Gruppen und ein Bearbeitungsmodus per Rechtsklick.
+**Entscheidung:** `nocta-dock` macht alles selbst. Beim Ziehen rechnet es für jede mögliche Stelle das
+fertige Dock aus und nimmt die, an der die Kachel dem Zeiger am nächsten liegt; so springt nichts hin
+und her, auch bei verschieden breiten Kacheln. Platzhalter sind Zeilen im Dock-Inhalt: `gap` (halbe
+Symbolbreite) und `gap:flex` (teilt sich den freien Platz des gestreckten Docks; bei genau zweien steht
+die Mitte genau mittig). Laufende, nicht angeheftete Apps stehen vor dem Platzhalter hinter der letzten
+App. Die Tafel (`nocta-dock-edit`) schreibt dieselben Dateien wie die Einstellungen, jede Änderung
+gilt sofort.
+**Alternativen:** Entwurf mit Übernehmen/Verwerfen (verworfen: man sieht das Ergebnis ohnehin am echten
+Dock); Tafel in Qt (verworfen: Ziehen aus der Tafel ins Dock geht nur, wenn beide zum selben Programm
+gehören).
+**Folgen:** Die Tafel darf nicht `nocta-…-menu` heißen, sonst schließt sie der Compositor beim Klick ins
+Dock. Ein dehnbarer Platzhalter schaltet „Strecken“ ein, weil er sonst nichts zu füllen hätte.
 
 ## D-131 · 2026-12-24 · angenommen · Startmenü auf Super, Ort einstellbar
 **Kontext:** Super antippen öffnete nur ein Suchfeld. Erwartet wird ein Startmenü wie unter Windows, dessen Ort man

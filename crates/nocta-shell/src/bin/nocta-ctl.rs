@@ -36,6 +36,10 @@
 //! nocta-ctl sound set all on|off | all volume N | all style stadion|flach|mix | all mix REGLER N | all mix preset NAME | all pitch tief|tiefer|hoch | all reset
 //! nocta-ctl sound set AKTION on|off | volume N | source builtin:AKTION|own:NAME | reset
 //! nocta-ctl sound import DATEI | remove NAME → eigenen Klang hinzufügen (jedes Format, das ffmpeg liest) bzw. löschen
+//! nocta-ctl wallpaper [list]           → Hintergrundbilder und Auswahl je Bildschirm (JSON)
+//! nocta-ctl wallpaper set all|BILDSCHIRM QUELLE [fill|fit] [0-100] → Hintergrund setzen
+//!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
+//! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
 //! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
@@ -485,6 +489,11 @@ fn main() {
             println!("{}", nocta_shell::apps::autostart_json());
             true
         }
+        ["wallpaper", rest @ ..] => {
+            let r = nocta_shell::wallpaper::command(rest);
+            println!("{}", r.as_ref().cloned().unwrap_or_else(|e| json!({"ok": false, "error": e})));
+            r.is_ok()
+        }
         ["autostart", "on", id] => report(nocta_shell::apps::autostart_set(id, true)),
         ["autostart", "off", id] => report(nocta_shell::apps::autostart_set(id, false)),
         ["autostart", "add", app] => report(nocta_shell::apps::autostart_add(app)),
@@ -601,7 +610,7 @@ fn dock_json() -> serde_json::Value {
     v["outputs"] = json!(screens);
     v["widgets"] =
         json!(dock_widgets::Kind::ALL.iter().map(|k| json!({"id": format!("widget:{}", k.id()), "name": k.name()})).collect::<Vec<_>>());
-    v["separator"] = json!(dock::SEPARATOR);
+    v["spacers"] = json!(dock::SPACERS.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>());
     v["sizes"] = json!([dock::MIN_SIZE, dock::MAX_SIZE]);
     let mut list: Vec<_> = apps.iter().filter(|a| !a.no_display).collect();
     list.sort_by_key(|a| a.name.to_lowercase());

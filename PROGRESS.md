@@ -19,6 +19,28 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock direkt am Dock bearbeiten (D-119)
+- Kacheln jederzeit mit der Maus verschieben; eine laufende App wird beim Ablegen angeheftet. Zwei Platzhalter: fest und
+  „Freier Platz“, der ein gestrecktes Dock füllt (bei zweien steht die Mitte genau mittig).
+- Rechtsklick → „Dock bearbeiten“: Tafel zum Hinzufügen (Klick oder ins Dock ziehen), × zum Entfernen, Größe, Rand,
+  Strecken, Ausrichtung, Verstecken. Die Seite in den Einstellungen kennt die Platzhalter auch.
+- Nachweis: Test `tiles_are_dragged_and_edited_right_in_the_dock` (echter Zeiger gegen den Compositor), Unit-Tests in
+  `dock.rs` und `dock_edit.rs`, Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
+### 2026-12-24 · Dock verschwand, wenn sich ein Monitor kurz ab- und wieder anmeldet
+- Gemeldet vom echten PC (DP-3 Hauptbildschirm, kein Dock). Nachgestellt: Der Compositor löschte den `wl_output` sofort.
+  Wer ihn gerade band, verlor die ganze Verbindung („Invalid binding“). Das traf jedes Programm, nicht nur das Dock. Ob
+  genau das auf dem PC passiert ist, zeigt erst sein Sitzungsprotokoll.
+- Behoben (zugleich mit Super+P): Bildschirme werden erst abgemeldet und später gelöscht. Test `dock_survives_a_flapping_screen` (vorher rot).
+- Neu: `/usr/lib/nocta/keep` startet Leiste, Dock, Widgets und Mitteilungsdienst nach einem Absturz neu (von Hand geprüft).
+### 2026-12-24 · Hintergrundbild einstellbar (D-130)
+- Einstellungen → Hintergrund: eigenes Bild (JPG, PNG, WebP), sechs mitgelieferte, für alle oder je
+  Bildschirm, füllen oder ganz zeigen, Ausschnitt verschiebbar. Dazu Rechtsklick auf den Schreibtisch
+  („Hintergrund ändern …“) und in Dateien auf ein Bild („Als Hintergrund festlegen“). Der Sperrbildschirm zieht mit.
+- Rechenzeit bei 3440×1440 im eigenen Thread (4 Kerne ohne Grafikkarte): 0,15 s (Glasshaus) bis 1,1 s (Nordlicht).
+- Nachweis: `own_picture_per_screen_switches_live_and_falls_back`, `pictures_are_never_stretched`,
+  `late_result_of_an_older_choice_is_not_shown`, `bright_backdrops_are_calmed_dark_ones_untouched`;
+  Bedienung headless mit 3440×1440 und 1920×1080 durchgeklickt. Auf echter Hardware nicht geprüft.
+
 ### 2026-12-24 · Fensterschatten und Glas bei Skalierung über 100 %
 - Bei jeder Skalierung außer 100 % zeigten auf der GPU erzeugte Texturen (Fensterschatten, Glas der Titelleiste) nur ihre obere linke Ecke, vergrößert: Schatten mit sichtbarer Kante und am falschen Platz, Glas grob. Ursache: `texture_element` gab keine Quelle an, smithay nimmt dann die logische Zielgröße. Jetzt ist die ganze Textur die Quelle.
 - Nachweis: Test `texture_element_uses_whole_texture_when_scaled`, dazu `composed_shadow_matches_cpu` (gestreckter Schatten GPU = CPU, einfach und doppelt); Headless-Bilder bei 150 % vorher und nachher verglichen. Auf dem echten PC noch ungesehen.
@@ -114,6 +136,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-24 · Windows-Programme verlieren keine frühen Tasten mehr (Windows-Thread)
+- War ein Programm beschäftigt, gingen Tasten nach einem Klick ins alte Fenster statt ins angeklickte Textfeld. Ihr Ziel
+  steht jetzt wie unter Windows erst fest, wenn das Programm sie abholt.
+- Nachweis: `win32_controls_and_message_box` staut Klick und Tasten absichtlich (vorher rot, jetzt grün, 64 und 32 Bit).
 ### 2026-12-24 · Go-Programme laufen, Threads lassen sich anhalten (Windows-Thread, D-121)
 - Oh My Posh (in Go geschrieben) läuft. Ein Go-Testprogramm besteht Dateien, Netz, Unterprozesse, 2000 Go-Routinen,
   Ausnahmen und Speicherbereinigung trotz Endlosschleife, in 64 und 32 Bit.

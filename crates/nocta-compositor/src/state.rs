@@ -89,7 +89,7 @@ pub struct Nocta {
     /// Dock-Symbole je Bildschirm (Name) und app_id, relativ zur Dock-Fläche dort (IPC `dock_icons`)
     pub dock_icons: std::collections::HashMap<String, crate::layers::DockIcons>,
     /// Standard-Hintergrund (pro Ausgangsgröße gecacht) samt hochladbarem Puffer.
-    pub wallpaper: std::cell::RefCell<Vec<(crate::wallpaper::Wallpaper, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>>,
+    pub wallpaper: std::cell::RefCell<crate::background::Backgrounds>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -246,7 +246,7 @@ impl Nocta {
             minimized: Vec::new(),
             leaving: Vec::new(),
             dock_icons: Default::default(),
-            wallpaper: Default::default(),
+            wallpaper: crate::background::Backgrounds::new(&handle, !opts.backend.starts_with("headless")).into(),
             compositor_state,
             xdg_shell_state,
             xdg_decoration_state,
@@ -532,6 +532,9 @@ impl Nocta {
         self.osk_tick();
         let now = std::time::Instant::now();
         if self.pointer_fx.tick() {
+            self.needs_redraw = true;
+        }
+        if self.wallpaper.get_mut().animating() {
             self.needs_redraw = true;
         }
         self.pip_prune();

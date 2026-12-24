@@ -67,6 +67,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     UpdateWindow(h);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        /* F5: beschäftigt sein, damit sich Klick und Tasten stauen */
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_F5) {
+            printf("schlaf\n");
+            fflush(stdout);
+            Sleep(700);
+        }
         if (!IsDialogMessageW(h, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

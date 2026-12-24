@@ -429,34 +429,7 @@ fn percent_decode(s: &str) -> std::path::PathBuf {
 
 /// PNG, JPEG oder WebP lesen und auf [`COVER_PX`] verkleinern
 pub fn decode(data: &[u8]) -> Option<Pixmap> {
-    let full = if data.starts_with(b"\x89PNG") {
-        Pixmap::decode_png(data).ok()?
-    } else if data.starts_with(&[0xFF, 0xD8]) {
-        use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
-        let opt = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_max_width(8192).set_max_height(8192);
-        let mut d = zune_jpeg::JpegDecoder::new_with_options(data, opt);
-        let px = d.decode().ok()?;
-        let i = d.info()?;
-        Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(i.width as u32, i.height as u32)?)?
-    } else if data.get(8..12) == Some(b"WEBP") {
-        let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
-        let (w, h) = d.dimensions();
-        if w.max(h) > 8192 {
-            return None;
-        }
-        let mut raw = vec![0; d.output_buffer_size()?];
-        d.read_image(&mut raw).ok()?;
-        let step = if d.has_alpha() { 4 } else { 3 };
-        let mut px = Vec::with_capacity((w * h * 4) as usize);
-        for p in raw.chunks_exact(step) {
-            let a = if step == 4 { p[3] } else { 255 };
-            let c = tiny_skia::ColorU8::from_rgba(p[0], p[1], p[2], a).premultiply();
-            px.extend([c.red(), c.green(), c.blue(), c.alpha()]);
-        }
-        Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(w, h)?)?
-    } else {
-        return None;
-    };
+    let full = crate::wallpaper::decode(data, 8192).ok()?;
     Some(shrink(full))
 }
 

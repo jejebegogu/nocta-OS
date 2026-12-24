@@ -4,11 +4,16 @@
 //! gleich auf allen, oder jeder Bildschirm hat ein eigenes. Zu jedem Dock gehört ein unsichtbarer
 //! Streifen am Bildschirmrand (`nocta-dock-edge`): Er hält den Platz frei, solange das Dock stehen
 //! bleibt, und klappt es aus, wenn es versteckt oder verdeckt ist.
+//!
+//! Kacheln lassen sich jederzeit mit der Maus verschieben; Rechtsklick → „Dock bearbeiten“ öffnet
+//! daneben die Tafel aus `nocta_shell::dock_edit` (D-119).
 
 use nocta_design::motion::Anim;
 use nocta_shell::bar;
+use nocta_shell::canvas;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::dock::{self, Edge, Entry, Hide, Layout, Look, Running, Settings, Tile, Win, Windows};
+use nocta_shell::dock_edit::{self, Panel};
 use nocta_shell::dock_widgets::{self, Kind};
 use nocta_shell::icons;
 use nocta_shell::live::Live;
@@ -44,6 +49,8 @@ use tiny_skia::Pixmap;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
+/// So weit muss der Zeiger gehen, bis aus einem Klick ein Verschieben wird
+const DRAG: f64 = 8.0;
 
 /// Offenes Kontextmenü (eigene Layer-Fläche `nocta-dock-menu`; der Compositor schließt sie bei
 /// einem Klick daneben)
@@ -63,6 +70,43 @@ struct Menu {
     frame_pending: bool,
 }
 
+/// Tafel zum Bearbeiten (Layer-Fläche `nocta-dock-edit`)
+struct Edit {
+    layer: LayerSurface,
+    /// Bildschirm des Docks, das bearbeitet wird
+    screen: String,
+    panel: Panel,
+    /// Lage auf dem Bildschirm
+    pos: (i32, i32),
+    scale: i32,
+    requested: (u32, u32),
+    configured: Option<(u32, u32)>,
+    frame_pending: bool,
+    /// Wo die Taste gedrückt wurde
+    pressed_at: (f64, f64),
+}
+
+/// Kachel, die gerade am Zeiger hängt
+struct Drag {
+    screen: String,
+    /// Zeile im Inhalt des Docks
+    id: String,
+    /// Inhalt ohne sie
+    rest: Vec<String>,
+    /// Wo sie jetzt läge; `None`: nicht (mehr) fest im Dock
+    at: Option<usize>,
+    /// Wo sie herkommt; `None`: aus der Tafel oder eine nur laufende App
+    home: Option<usize>,
+    /// Nummer des Angebots, wenn sie aus der Tafel kommt
+    offer: Option<usize>,
+    /// Zeiger über dem Dock (aus der Tafel erst nach dem Hinüberziehen)
+    over: bool,
+    /// Abstand des Zeigers von der Mitte der Kachel
+    grab: f32,
+    /// Mitte der Kachel entlang des Bildschirmrands
+    pos: f32,
+}
+
 /// Dock auf einem Bildschirm
 struct View {
     output: wl_output::WlOutput,
@@ -78,6 +122,10 @@ struct View {
     scale: i32,
     hover: Option<usize>,
     pressed: Option<usize>,
+    /// Kachel, auf der die Taste gedrückt wurde, und wo (entlang des Rands zählt fürs Verschieben)
+    grabbed: Option<(usize, (f64, f64))>,
+    /// Entfernen-Knopf unter dem Zeiger
+    badge: Option<usize>,
     configured: Option<(u32, u32)>,
     requested: (u32, u32),
     /// Zuletzt gesetzter Abstand (quer zum Rand, entlang des Rands)
@@ -88,6 +136,10 @@ struct View {
     /// Animierte Hover-/Druck-Anteile je Eintrag (Schlüssel = Entry::key)
     hov_anim: HashMap<String, Anim>,
     press_anim: HashMap<String, Anim>,
+    /// Anfang jeder Kachel entlang des Bildschirmrands: Beim Umordnen gleiten sie
+    slots: HashMap<String, Anim>,
+    /// Bis dahin gleiten sie auch ohne Zeiger noch an ihren Platz
+    glide_until: Instant,
     frame_pending: bool,
     sent_icons: Option<serde_json::Value>,
     reveal: Reveal,
@@ -107,6 +159,10 @@ struct Shown {
     pressed: Option<usize>,
     layout: Layout,
     scale: i32,
+    editing: bool,
+    badge: Option<usize>,
+    /// Gezogene Kachel und ihre Stelle
+    carried: Option<(usize, i32)>,
 }
 
 struct Dock {
@@ -120,6 +176,8 @@ struct Dock {
     handle: LoopHandle<'static, Dock>,
     views: Vec<View>,
     menu: Option<Menu>,
+    edit: Option<Edit>,
+    drag: Option<Drag>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
     apps_loaded: Instant,
@@ -144,6 +202,31 @@ fn settings_mtime() -> Option<SystemTime> {
 /// Überlappen sich zwei Flächen (x, y, Breite, Höhe)?
 fn overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+fn saved(r: std::io::Result<()>) {
+    if let Err(err) = r {
+        eprintln!("nocta-dock: Dock nicht gespeichert: {err}");
+    }
+}
+
+impl Drag {
+    /// Inhalt, wenn die Kachel an Stelle `at` liegt
+    fn with(&self, at: Option<usize>) -> Vec<String> {
+        let mut l = self.rest.clone();
+        if let Some(n) = at {
+            l.insert(n.min(l.len()), self.id.clone());
+        }
+        l
+    }
+
+    fn find(&self, entries: &[Entry]) -> Option<usize> {
+        self.find_at(entries, self.at)
+    }
+
+    fn find_at(&self, entries: &[Entry], at: Option<usize>) -> Option<usize> {
+        entries.iter().position(|e| if at.is_some() { e.item == at } else { e.item.is_none() && e.key == self.id })
+    }
 }
 
 fn margin() -> i32 {
@@ -219,6 +302,7 @@ impl Dock {
             self.settle(i);
             self.redraw(i);
         }
+        self.update_edit();
     }
 
     /// Docks an Bildschirme und Einstellungen angleichen
@@ -244,6 +328,12 @@ impl Dock {
         }
         if self.menu.as_ref().is_some_and(|m| !self.views.iter().any(|v| v.name == m.screen)) {
             self.menu = None;
+        }
+        if self.edit.as_ref().is_some_and(|e| !self.views.iter().any(|v| v.name == e.screen)) {
+            self.edit = None;
+        }
+        if self.drag.as_ref().is_some_and(|d| !self.views.iter().any(|v| v.name == d.screen)) {
+            self.drag = None;
         }
     }
 
@@ -296,6 +386,8 @@ impl Dock {
             scale,
             hover: None,
             pressed: None,
+            grabbed: None,
+            badge: None,
             configured: None,
             requested: (0, 0),
             margins: None,
@@ -303,6 +395,8 @@ impl Dock {
             shown: None,
             hov_anim: HashMap::new(),
             press_anim: HashMap::new(),
+            slots: HashMap::new(),
+            glide_until: Instant::now(),
             frame_pending: false,
             sent_icons: None,
             reveal,
@@ -312,12 +406,27 @@ impl Dock {
         });
     }
 
-    /// Kacheln eines Docks neu zusammenstellen
-    fn fill(&mut self, i: usize) {
-        let v = &self.views[i];
+    fn editing(&self, v: &View) -> bool {
+        self.edit.as_ref().is_some_and(|e| e.screen == v.name)
+    }
+
+    fn dragging(&self, v: &View) -> Option<&Drag> {
+        self.drag.as_ref().filter(|d| d.screen == v.name)
+    }
+
+    /// Was das Dock gerade zeigt: der gespeicherte Inhalt, beim Verschieben schon umgeordnet
+    fn shown_items(&self, v: &View) -> Vec<String> {
+        match self.dragging(v) {
+            Some(d) => d.with(d.at),
+            None => v.items.clone(),
+        }
+    }
+
+    /// Kacheln und Maße für einen Inhalt
+    fn compose(&self, v: &View, items: &[String]) -> (Vec<Entry>, Layout) {
         let screen = self.screen(&v.output);
         let entries = match v.look.running {
-            Running::All => dock::entries(&v.items, &self.apps, &self.wins),
+            Running::All => dock::entries(items, &self.apps, &self.wins),
             Running::Screen => {
                 let here: Vec<Win> = self
                     .wins
@@ -326,16 +435,22 @@ impl Dock {
                     .filter(|w| w.minimized || overlap((w.rect.0 + w.rect.2 / 2, w.rect.1 + w.rect.3 / 2, 1, 1), screen))
                     .cloned()
                     .collect();
-                dock::entries(&v.items, &self.apps, &here)
+                dock::entries(items, &self.apps, &here)
             }
             Running::Off => {
-                let mut e = dock::entries(&v.items, &self.apps, &self.wins);
+                let mut e = dock::entries(items, &self.apps, &self.wins);
                 e.retain(|e| e.pinned && e.key != dock::RUNNING);
                 e
             }
         };
-        let (_, room) = self.span(v);
-        let layout = Layout::new(&entries, &v.look, room);
+        let layout = Layout::arrange(&entries, &v.look, self.span(v).1, self.editing(v));
+        (entries, layout)
+    }
+
+    /// Kacheln eines Docks neu zusammenstellen
+    fn fill(&mut self, i: usize) {
+        let v = &self.views[i];
+        let (entries, layout) = self.compose(v, &self.shown_items(v));
         let v = &mut self.views[i];
         // Laufende Bewegungen gehören zum Schlüssel, der Zeiger zur Stelle
         v.hover = v.hover.filter(|h| *h < entries.len());
@@ -345,7 +460,8 @@ impl Dock {
         for e in v.entries.iter().filter(|e| e.tile == Tile::App) {
             self.icons.entry((e.key.clone(), px)).or_insert_with(|| icons::for_app(&e.icon, &e.label, px));
         }
-        let used: Vec<u32> = self.views.iter().map(|v| v.layout.icon.round() as u32 * v.scale as u32).collect();
+        let mut used: Vec<u32> = self.views.iter().map(|v| v.layout.icon.round() as u32 * v.scale as u32).collect();
+        used.extend(self.edit.as_ref().map(|e| dock_edit::ICON as u32 * e.scale as u32));
         self.icons.retain(|(_, s), _| used.contains(s));
     }
 
@@ -383,8 +499,12 @@ impl Dock {
 
     /// Stelle des ausgeklappten Docks auf seinem Bildschirm: Abstand entlang des Rands
     fn along(&self, v: &View) -> i32 {
+        self.along_of(v, &v.layout)
+    }
+
+    fn along_of(&self, v: &View, l: &Layout) -> i32 {
         let (start, room) = self.span(v);
-        let len = if v.upright() { v.layout.h } else { v.layout.w };
+        let len = if v.upright() { l.h } else { l.w };
         match v.look.align {
             _ if v.look.stretch => start,
             dock::Align::Start => start,
@@ -411,13 +531,15 @@ impl Dock {
         let v = &self.views[i];
         let area = self.rect(v);
         let covered = self.wins.iter().any(|w| !w.minimized && overlap(w.rect, area));
-        let menu = self.menu.as_ref().is_some_and(|m| m.screen == v.name);
+        // Menü, Bearbeiten und Verschieben halten es offen
+        let busy = self.editing(v) || self.dragging(v).is_some();
+        let menu = busy || self.menu.as_ref().is_some_and(|m| m.screen == v.name);
         let v = &mut self.views[i];
         v.covered = covered;
         let held = menu || v.reveal.held();
         let layer = match (v.look.hide, v.look.windows) {
             (Hide::Never, Windows::Over) => {
-                if !v.raised && covered && v.reveal.summoned() {
+                if !v.raised && covered && (busy || v.reveal.summoned()) {
                     // Liegt hinter einem Fenster: vom Rand her davor schieben
                     v.raised = true;
                     v.reveal.slide = Anim::still(1.0);
@@ -476,8 +598,9 @@ impl Dock {
     fn place(&mut self, i: usize) {
         let along = self.along(&self.views[i]);
         let v = &mut self.views[i];
-        if v.requested == (0, 0) {
-            return; // noch nicht eingerichtet: `redraw` setzt Größe und Lage zusammen
+        // Noch nicht eingerichtet oder gleich in neuer Größe: `redraw` setzt Größe und Lage zusammen
+        if v.requested != (v.layout.w as u32, v.layout.h as u32) {
+            return;
         }
         let across = margin() - v.reveal.offset(v.layout.thickness() + margin());
         let moving = !v.reveal.slide.done() && !v.frame_pending;
@@ -537,12 +660,15 @@ impl Dock {
 
     fn redraw(&mut self, i: usize) {
         let along = self.along(&self.views[i]);
+        let editing = self.editing(&self.views[i]);
+        let drag = self.drag.as_ref().filter(|d| d.screen == self.views[i].name && d.over);
         let v = &mut self.views[i];
+        let across = margin() - v.reveal.offset(v.layout.thickness() + margin());
         let want = (v.layout.w as u32, v.layout.h as u32);
         if want != v.requested {
             v.requested = want;
             v.layer.set_size(want.0, want.1);
-            let across = margin() - v.reveal.offset(v.layout.thickness() + margin());
+            // Lage gleich mit: Der Compositor kürzt, was am alten Platz über den Bildschirm ragte
             Self::apply_margins(v, across, along);
             v.layer.commit();
             return; // nach dem Configure zeichnen
@@ -559,20 +685,66 @@ impl Dock {
             v.hov_anim.entry(e.key.clone()).or_insert_with(|| Anim::still(0.0)).retarget(h, dh, ch);
             v.press_anim.entry(e.key.clone()).or_insert_with(|| Anim::still(0.0)).retarget(p, m.press, m.ease_out);
         }
-        let animating = v.entries.iter().any(|e| !v.hov_anim[&e.key].done() || !v.press_anim[&e.key].done());
+        // Gezeichnete Stellen: Beim Umordnen gleiten die Kacheln, die gezogene hängt am Zeiger
+        let carried = drag.and_then(|d| Some((d.find(&v.entries)?, d.pos)));
+        let glide = editing || drag.is_some() || Instant::now() < v.glide_until;
+        let mut drawn = v.layout.clone();
+        for (j, e) in v.entries.iter().enumerate() {
+            let (start, len) = v.layout.extent(j);
+            let a = v.slots.entry(e.key.clone()).or_insert_with(|| Anim::still(start + along as f32));
+            if let Some((_, pos)) = carried.filter(|c| c.0 == j) {
+                let end = if v.look.edge == Edge::Bottom { drawn.w } else { drawn.h } as f32;
+                let at = (pos - len / 2.0 - along as f32).round().clamp(0.0, (end - len).max(0.0));
+                *a = Anim::still(at + along as f32);
+            } else if glide {
+                a.retarget(start + along as f32, m.normal, m.ease_out);
+            } else if a.to != start + along as f32 {
+                *a = Anim::still(start + along as f32);
+            }
+            // Auf ganze Pixel, sonst werden die Symbole unscharf
+            drawn.put(j, a.value().round() - along as f32);
+        }
+        let carried = carried.map(|(j, _)| (j, drawn.extent(j).0 as i32));
+        let animating = v.entries.iter().any(|e| !v.hov_anim[&e.key].done() || !v.press_anim[&e.key].done() || !v.slots[&e.key].done());
         let live = self.live.as_ref();
         let widgets = v.entries.iter().filter_map(|e| if let Tile::Widget(k) = e.tile { Some(k.key(live)) } else { None }).collect();
-        let state =
-            Shown { entries: v.entries.clone(), widgets, hover: v.hover, pressed: v.pressed, layout: v.layout.clone(), scale: v.scale };
+        let state = Shown {
+            entries: v.entries.clone(),
+            widgets,
+            hover: v.hover,
+            pressed: v.pressed,
+            layout: v.layout.clone(),
+            scale: v.scale,
+            editing,
+            badge: v.badge,
+            carried,
+        };
         if v.shown.as_ref() == Some(&state) && !animating {
             self.send_icons(i);
             return;
         }
-        let hov: Vec<f32> = v.entries.iter().map(|e| v.hov_anim[&e.key].value()).collect();
+        if carried.is_some() && v.frame_pending {
+            return; // schnelle Mäuse melden sich öfter, als der Bildschirm zeigt
+        }
+        let mut hov: Vec<f32> = v.entries.iter().map(|e| v.hov_anim[&e.key].value()).collect();
         let prs: Vec<f32> = v.entries.iter().map(|e| v.press_anim[&e.key].value()).collect();
         let px = v.layout.icon.round() as u32 * v.scale as u32;
-        let icons: Vec<Option<Pixmap>> = v.entries.iter().map(|e| self.icons.get(&(e.key.clone(), px)).cloned()).collect();
-        let c = dock::render(&v.entries, &v.layout, v.scale as f32, &icons, &hov, &prs, |c, k, r, h| dock_widgets::draw(c, k, r, h, live));
+        let mut icons: Vec<Option<Pixmap>> = v.entries.iter().map(|e| self.icons.get(&(e.key.clone(), px)).cloned()).collect();
+        let (mut entries, mut prs) = (v.entries.clone(), prs);
+        if let Some((j, _)) = carried {
+            // Die gezogene Kachel angehoben und über allen anderen
+            hov[j] = 1.0;
+            entries[j..].rotate_left(1);
+            drawn.tiles[j..].rotate_left(1);
+            icons[j..].rotate_left(1);
+            hov[j..].rotate_left(1);
+            prs[j..].rotate_left(1);
+        }
+        let mut c = dock::render(&entries, &drawn, v.scale as f32, &icons, &hov, &prs, |c, k, r, h| dock_widgets::draw(c, k, r, h, live));
+        if editing || carried.is_some() {
+            let over = v.badge.and_then(|j| v.entries.get(j)).map(|e| e.key.as_str());
+            dock::render_marks(&mut c, &entries, &drawn, editing && carried.is_none(), over);
+        }
         let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
         let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
@@ -580,7 +752,7 @@ impl Dock {
         let s = v.layer.wl_surface();
         s.set_buffer_scale(v.scale);
         s.damage_buffer(0, 0, w, h);
-        if animating && !v.frame_pending {
+        if (animating || carried.is_some()) && !v.frame_pending {
             s.frame(&self.qh, s.clone()); // nächstes Bild, solange sich etwas bewegt
             v.frame_pending = true;
         }
@@ -620,13 +792,339 @@ impl Dock {
         }
     }
 
+    // ---- Verschieben -------------------------------------------------------------------------
+
+    /// Kachel `j` von ihrem Platz nehmen
+    fn lift(&mut self, i: usize, j: usize, from: f32) {
+        let along = self.along(&self.views[i]) as f32;
+        let v = &mut self.views[i];
+        let Some(e) = v.entries.get(j) else { return };
+        // Fenster ohne Startdatei lassen sich nicht ablegen
+        if e.item.is_none() && e.app.is_none() {
+            return;
+        }
+        let (start, len) = v.layout.extent(j);
+        let mut rest = v.items.clone();
+        let id = match e.item {
+            Some(n) if n < rest.len() => rest.remove(n),
+            _ => e.key.clone(),
+        };
+        let pos = start + len / 2.0;
+        let (screen, home) = (v.name.clone(), e.item);
+        (v.hover, v.pressed, v.badge) = (None, None, None);
+        self.drag = Some(Drag { screen, id, rest, at: home, home, offer: None, over: true, grab: from - pos, pos: pos + along });
+    }
+
+    /// Die gezogene Kachel dorthin sortieren, wo sie dem Zeiger am nächsten liegt
+    fn drag_step(&mut self) {
+        let Some(d) = &self.drag else { return };
+        let Some(i) = self.views.iter().position(|v| v.name == d.screen) else { return };
+        if self.views[i].frame_pending {
+            return; // mit dem nächsten Bild
+        }
+        let v = &self.views[i];
+        let mut best: (Option<usize>, f32) = (None, f32::MAX);
+        if d.over {
+            // Eine nur laufende App darf auch bleiben, was sie ist
+            let loose = (d.home.is_none() && d.offer.is_none()).then_some(None);
+            for at in (0..=d.rest.len()).map(Some).chain(loose) {
+                let (entries, l) = self.compose(v, &d.with(at));
+                let Some(j) = d.find_at(&entries, at) else { continue };
+                let (start, len) = l.extent(j);
+                let off = (self.along_of(v, &l) as f32 + start + len / 2.0 - d.pos).abs();
+                if off < best.1 {
+                    best = (at, off);
+                }
+            }
+        }
+        if let Some(d) = &mut self.drag {
+            d.at = best.0;
+        }
+        self.fill(i);
+        self.settle(i);
+        self.redraw(i);
+    }
+
+    /// Loslassen: neue Reihenfolge speichern
+    fn drop_tile(&mut self) {
+        let Some(name) = self.drag.as_ref().map(|d| d.screen.clone()) else { return };
+        if let Some(v) = self.views.iter_mut().find(|v| v.name == name) {
+            v.frame_pending = false;
+            v.glide_until = Instant::now() + Duration::from_millis(nocta_design::tokens().motion.slow as u64);
+        }
+        self.drag_step();
+        let Some(d) = self.drag.take() else { return };
+        if let Some(e) = &mut self.edit {
+            e.panel.carried = None;
+        }
+        if d.at.is_some() && d.at != d.home {
+            self.store(&d.screen, d.with(d.at), &d.id);
+        }
+        self.refresh();
+    }
+
+    /// Inhalt speichern. `new`: was dazukam; ein dehnbarer Platzhalter braucht ein gestrecktes Dock
+    fn store(&mut self, screen: &str, items: Vec<String>, new: &str) {
+        saved(dock::set_items(screen, &items));
+        let stretched = self.views.iter().any(|v| v.name == screen && v.look.stretch);
+        if new == dock::FLEX && !stretched {
+            self.change_look(screen, true, |l| l.stretch = true);
+        }
+        if let Some(v) = self.views.iter_mut().find(|v| v.name == screen) {
+            v.items = items;
+        }
+    }
+
+    fn remove(&mut self, i: usize, j: usize) {
+        let v = &mut self.views[i];
+        let Some(n) = v.entries.get(j).and_then(|e| e.item).filter(|n| *n < v.items.len()) else { return };
+        let (mut items, name) = (v.items.clone(), v.name.clone());
+        v.badge = None;
+        items.remove(n);
+        self.store(&name, items, "");
+        self.refresh();
+    }
+
+    // ---- Bearbeiten --------------------------------------------------------------------------
+
+    /// Aussehen ändern; ohne `save` nur vorläufig (Regler wird noch gezogen)
+    fn change_look(&mut self, screen: &str, save: bool, f: impl FnOnce(&mut Look)) {
+        if save {
+            let mut s = Settings::load();
+            f(s.look_mut(screen));
+            saved(s.save());
+            self.settings = s;
+            self.settings_seen = settings_mtime();
+        } else {
+            f(self.settings.look_mut(screen));
+        }
+    }
+
+    fn start_edit(&mut self, screen: String) {
+        let Some(v) = self.views.iter().find(|v| v.name == screen) else { return };
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-edit"), Some(&v.output));
+        layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        self.edit = Some(Edit {
+            layer,
+            screen,
+            panel: Panel::default(),
+            pos: (0, 0),
+            scale: v.scale,
+            requested: (0, 0),
+            configured: None,
+            frame_pending: false,
+            pressed_at: (0.0, 0.0),
+        });
+    }
+
+    fn end_edit(&mut self) {
+        self.edit = None;
+        self.drag = None;
+        for v in &mut self.views {
+            v.badge = None;
+            v.glide_until = Instant::now() + Duration::from_millis(nocta_design::tokens().motion.slow as u64);
+        }
+        self.refresh();
+    }
+
+    /// Tafel an Dock und Einstellungen angleichen
+    fn update_edit(&mut self) {
+        let Some(e) = &self.edit else { return };
+        let Some(v) = self.views.iter().find(|v| v.name == e.screen) else { return };
+        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (dx, dy, dw, _) = self.rect(v);
+        let (dx, dy) = (dx - sx, dy - sy);
+        let gap = nocta_design::tokens().spacing("sm") as i32;
+        let top = if self.bar_reserves { bar::margin() + bar::height() } else { 0 } + gap;
+        let bottom = if v.upright() { sh - gap } else { dy - gap };
+        let rows = dock_edit::rows(bottom - top);
+        let (w, h) = (dock_edit::WIDTH, dock_edit::height(rows));
+        let (x, y) = match v.look.edge {
+            Edge::Bottom => (dx + dw / 2 - w / 2, bottom - h),
+            Edge::Left => (dx + dw + gap, top + (bottom - top - h) / 2),
+            Edge::Right => (dx - gap - w, top + (bottom - top - h) / 2),
+        };
+        let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.max(0));
+        let (look, scale) = (v.look.clone(), v.scale);
+        let offers = if self.drag.is_none() { Some(dock_edit::offers(&v.items, &self.apps)) } else { None };
+        let filled = look.stretch && v.entries.iter().any(|e| e.tile == Tile::Flex);
+        let Some(e) = &mut self.edit else { return };
+        e.panel.filled = filled;
+        e.panel.look = look;
+        e.panel.rows = rows;
+        e.scale = scale;
+        if let Some(o) = offers {
+            e.panel.offers = o;
+        }
+        let want = (w as u32, h as u32);
+        // Solange der Größenregler gezogen wird, bleibt die Tafel unter dem Zeiger stehen
+        let still = e.panel.fx.pressed == Some(dock_edit::Hit::Size);
+        if want != e.requested || (pos != e.pos && !still) {
+            e.pos = pos;
+            e.requested = want;
+            e.layer.set_margin(pos.1, 0, 0, pos.0);
+            e.layer.set_size(want.0, want.1);
+            e.layer.commit();
+        }
+        self.draw_edit();
+    }
+
+    fn draw_edit(&mut self) {
+        let Some(e) = self.edit.as_mut() else { return };
+        if e.configured != Some(e.requested) || e.frame_pending {
+            return;
+        }
+        let px = dock_edit::ICON as u32 * e.scale as u32;
+        for o in e.panel.offers.iter().filter(|o| !o.icon.is_empty()).skip(e.panel.scroll.saturating_sub(4) * 6).take(48) {
+            self.icons.entry((o.id.clone(), px)).or_insert_with(|| icons::for_app(&o.icon, &o.label, px));
+        }
+        let icons = &self.icons;
+        let c = e.panel.render(e.scale as f32, self.live.as_ref(), |o| icons.get(&(o.id.clone(), px)).cloned());
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+        let px = c.into_argb();
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..px.len()].copy_from_slice(&px);
+        let s = e.layer.wl_surface();
+        s.set_buffer_scale(e.scale);
+        s.damage_buffer(0, 0, w, h);
+        if e.panel.fx.moving || e.panel.carried.is_some() {
+            s.frame(&self.qh, s.clone());
+            e.frame_pending = true;
+        }
+        if buffer.attach_to(s).is_ok() {
+            e.layer.commit();
+        }
+    }
+
+    fn edit_pointer(&mut self, ev: &PointerEvent) {
+        use dock_edit::Hit;
+        let Some(e) = self.edit.as_mut() else { return };
+        let (x, y) = (ev.position.0 as f32, ev.position.1 as f32);
+        let at = canvas::hit_at(&e.panel.hits, x, y).map(|h| h.1);
+        let screen = e.screen.clone();
+        match ev.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                e.panel.fx.hover = at.filter(|_| self.drag.is_none());
+                match e.panel.fx.pressed {
+                    Some(Hit::Size) => return self.edit_size(x, false),
+                    Some(Hit::Add(n)) => {
+                        let far = (ev.position.0 - e.pressed_at.0).hypot(ev.position.1 - e.pressed_at.1) > DRAG;
+                        if far && self.drag.is_none() {
+                            let id = e.panel.offers.get(n).map(|o| o.id.clone());
+                            let rest = self.views.iter().find(|v| v.name == screen).map(|v| v.items.clone());
+                            if let (Some(id), Some(rest)) = (id, rest) {
+                                let drag =
+                                    Drag { screen, id, rest, at: None, home: None, offer: Some(n), over: false, grab: 0.0, pos: 0.0 };
+                                self.drag = Some(drag);
+                            }
+                        }
+                        if self.drag.is_some() {
+                            return self.carry(n, ev.position);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            PointerEventKind::Leave { .. } => e.panel.fx.hover = None,
+            PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                e.panel.fx.pressed = at;
+                e.pressed_at = ev.position;
+                if at == Some(Hit::Size) {
+                    return self.edit_size(x, false);
+                }
+            }
+            PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                let was = e.panel.fx.pressed;
+                if was == Some(Hit::Size) {
+                    self.edit_size(x, true);
+                    if let Some(e) = &mut self.edit {
+                        e.panel.fx.pressed = None;
+                    }
+                    return self.refresh();
+                }
+                e.panel.fx.pressed = None;
+                if self.drag.is_some() {
+                    return self.drop_tile();
+                }
+                if let Some(h) = at.filter(|_| was == at) {
+                    return self.edit_action(screen, h);
+                }
+            }
+            PointerEventKind::Axis { vertical, .. } => {
+                let d = if vertical.discrete != 0 { vertical.discrete } else { (vertical.absolute / 10.0).round() as i32 };
+                e.panel.scroll_by(d);
+            }
+            _ => {}
+        }
+        self.draw_edit();
+    }
+
+    /// Größe nach dem Regler; gespeichert wird beim Loslassen
+    fn edit_size(&mut self, x: f32, save: bool) {
+        let Some(e) = &self.edit else { return };
+        let (Some(size), screen) = (e.panel.size_at(x), e.screen.clone()) else { return };
+        if save || size != e.panel.look.size {
+            self.change_look(&screen, save, |l| l.size = size);
+            self.refresh();
+        }
+        self.draw_edit();
+    }
+
+    /// Angebot `n` aus der Tafel hängt am Zeiger (`pos` in der Tafel)
+    fn carry(&mut self, n: usize, pos: (f64, f64)) {
+        let (Some(e), Some(d)) = (self.edit.as_mut(), self.drag.as_mut()) else { return };
+        let on_screen = (e.pos.0 as f32 + pos.0 as f32, e.pos.1 as f32 + pos.1 as f32);
+        let Some(i) = self.views.iter().position(|v| v.name == d.screen) else { return };
+        let upright = self.views[i].upright();
+        d.pos = if upright { on_screen.1 } else { on_screen.0 };
+        let (sx, sy, ..) = self.screen(&self.views[i].output);
+        let (dx, dy, dw, dh) = self.rect(&self.views[i]);
+        let near = |p: f32, a: i32, l: i32| p >= a as f32 - 24.0 && p <= (a + l) as f32 + 24.0;
+        let over = near(on_screen.0, dx - sx, dw) && near(on_screen.1, dy - sy, dh);
+        if let Some(d) = &mut self.drag {
+            d.over = over;
+        }
+        if let Some(e) = &mut self.edit {
+            e.panel.carried = Some(if over { (n, -200.0, -200.0) } else { (n, pos.0 as f32, pos.1 as f32) });
+        }
+        self.drag_step();
+        self.draw_edit();
+    }
+
+    fn edit_action(&mut self, screen: String, h: dock_edit::Hit) {
+        use dock_edit::Hit;
+        match h {
+            Hit::Done => return self.end_edit(),
+            Hit::More => {
+                self.end_edit();
+                return nocta_shell::live::settings("Dock");
+            }
+            Hit::Add(n) => {
+                let id = self.edit.as_ref().and_then(|e| e.panel.offers.get(n)).map(|o| o.id.clone());
+                let items = self.views.iter().find(|v| v.name == screen).map(|v| v.items.clone());
+                let (Some(id), Some(mut items)) = (id, items) else { return };
+                dock::add(&mut items, &id);
+                self.store(&screen, items, &id);
+            }
+            Hit::Size => {}
+            Hit::Stretch => self.change_look(&screen, true, |l| l.stretch = !l.stretch),
+            Hit::Edge(x) => self.change_look(&screen, true, |l| l.edge = x),
+            Hit::Align(x) => self.change_look(&screen, true, |l| l.align = x),
+            Hit::Hide(x) => self.change_look(&screen, true, |l| l.hide = x),
+        }
+        self.refresh();
+    }
+
     // ---- Menü --------------------------------------------------------------------------------
 
     /// Kontextmenü über der Kachel `at` öffnen; `None`: auf dem freien Teil des Docks
     fn open_menu(&mut self, i: usize, at: Option<usize>, pos: (f64, f64)) {
         self.menu = None;
         let v = &self.views[i];
-        let e = at.and_then(|j| v.entries.get(j)).filter(|e| e.tile != Tile::Separator);
+        let e = at.and_then(|j| v.entries.get(j)).filter(|e| e.tile.live());
         let own = e.map(dock::menu_items).unwrap_or_default();
         let mut rows: Vec<(menu::Row, Option<dock::MenuAction>)> = Vec::new();
         for (a, l) in own {
@@ -727,19 +1225,10 @@ impl Dock {
         let (Some(a), screen, key) = (m.acts.get(idx).copied().flatten(), m.screen.clone(), m.key.clone()) else { return };
         self.close_menu();
         let e = self.views.iter().find(|v| v.name == screen).and_then(|v| v.entries.iter().find(|e| Some(&e.key) == key.as_ref())).cloned();
-        let saved = |r: std::io::Result<()>| {
-            if let Err(err) = r {
-                eprintln!("nocta-dock: Dock nicht gespeichert: {err}");
-            }
-        };
         match (a, e) {
             (dock::MenuAction::Settings, _) => nocta_shell::live::settings("Dock"),
-            (dock::MenuAction::Hide(on), _) => {
-                let mut s = Settings::load();
-                let own = s.own.get_mut(&screen).filter(|_| s.screens == dock::Screens::Own);
-                own.map_or(&mut s.look, |o| &mut o.look).hide = if on { Hide::Auto } else { Hide::Never };
-                saved(s.save());
-            }
+            (dock::MenuAction::Edit, _) => self.start_edit(screen),
+            (dock::MenuAction::Hide(on), _) => self.change_look(&screen, true, |l| l.hide = if on { Hide::Auto } else { Hide::Never }),
             (dock::MenuAction::Pin | dock::MenuAction::Unpin, Some(e)) => {
                 saved(dock::set_item(&self.apps, Some(&screen), &e.key, a == dock::MenuAction::Pin))
             }
@@ -804,31 +1293,54 @@ impl Dock {
     }
 
     fn dock_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        let along = self.along(&self.views[i]);
+        let editing = self.editing(&self.views[i]);
         let v = &mut self.views[i];
-        let at = v.layout.hit(ev.position.0, ev.position.1);
-        // Trennstriche reagieren nicht
-        let tile = at.filter(|j| v.entries.get(*j).is_some_and(|e| e.tile != Tile::Separator));
+        let (x, y) = ev.position;
+        let any = v.layout.hit(x, y);
+        // Striche und Platzhalter reagieren nicht, lassen sich aber verschieben
+        let tile = any.filter(|j| v.entries.get(*j).is_some_and(|e| e.tile.live()));
+        let badge = if editing { v.layout.badge_hit(&v.entries, x, y) } else { None };
+        let line = if v.upright() { y } else { x } as f32;
         match ev.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
-                v.hover = tile;
+                if let Some(d) = self.drag.as_mut().filter(|d| d.offer.is_none()) {
+                    d.pos = along as f32 + line - d.grab;
+                    return self.drag_step();
+                }
+                (v.hover, v.badge) = (tile, badge);
+                if let Some((j, (px, py))) = v.grabbed.filter(|(_, p)| (x - p.0).hypot(y - p.1) > DRAG) {
+                    v.grabbed = None;
+                    let from = if v.upright() { py } else { px } as f32;
+                    self.lift(i, j, from);
+                    return self.drag_step();
+                }
                 if matches!(ev.kind, PointerEventKind::Enter { .. }) {
                     v.reveal.over(true);
                     self.settle(i);
                 }
             }
             PointerEventKind::Leave { .. } => {
-                (v.hover, v.pressed) = (None, None);
+                (v.hover, v.pressed, v.badge, v.grabbed) = (None, None, None, None);
                 v.reveal.over(false);
                 self.settle(i);
             }
             PointerEventKind::Press { button: BTN_LEFT, .. } => {
-                v.pressed = tile;
+                (v.pressed, v.badge) = (tile, badge);
+                v.grabbed = any.filter(|_| badge.is_none()).map(|j| (j, ev.position));
                 self.close_menu();
             }
-            PointerEventKind::Press { button: BTN_RIGHT, .. } => self.open_menu(i, tile, ev.position),
+            PointerEventKind::Press { button: BTN_RIGHT, .. } if !editing && self.drag.is_none() => self.open_menu(i, tile, ev.position),
             PointerEventKind::Release { button: BTN_LEFT, .. } => {
                 let was = v.pressed.take();
-                if let Some(j) = tile.filter(|_| was == tile) {
+                let free = v.grabbed.take().is_none();
+                if self.drag.is_some() {
+                    return self.drop_tile();
+                }
+                if let Some(j) = badge.filter(|_| free) {
+                    return self.remove(i, j);
+                }
+                if let Some(j) = tile.filter(|_| was == tile && !editing) {
                     self.click(i, j);
                 }
             }
@@ -863,6 +1375,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handle: event_loop.handle(),
         views: Vec::new(),
         menu: None,
+        edit: None,
+        drag: None,
         pointer: None,
         apps: desktop::load_all(),
         apps_loaded: Instant::now(),
@@ -915,6 +1429,10 @@ impl LayerShellHandler for Dock {
             self.close_menu();
             return;
         }
+        if self.edit.as_ref().is_some_and(|e| &e.layer == l) {
+            self.end_edit();
+            return;
+        }
         // Bildschirm weg: `refresh` öffnet das Dock dort, wo es jetzt hingehört
         self.views.retain(|v| &v.layer != l && &v.strip != l);
     }
@@ -923,6 +1441,12 @@ impl LayerShellHandler for Dock {
         if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == l) {
             m.configured = true;
             self.draw_menu();
+            return;
+        }
+        if let Some(e) = self.edit.as_mut().filter(|e| &e.layer == l) {
+            e.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { e.requested } else { c.new_size });
+            e.frame_pending = false;
+            self.draw_edit();
             return;
         }
         if let Some(i) = self.views.iter().position(|v| &v.strip == l) {
@@ -946,6 +1470,8 @@ impl PointerHandler for Dock {
         for ev in events {
             if self.menu.as_ref().is_some_and(|m| m.layer.wl_surface() == &ev.surface) {
                 self.menu_pointer(ev);
+            } else if self.edit.as_ref().is_some_and(|e| e.layer.wl_surface() == &ev.surface) {
+                self.edit_pointer(ev);
             } else if let Some(i) = self.views.iter().position(|v| v.strip.wl_surface() == &ev.surface) {
                 self.strip_pointer(i, ev);
             } else if let Some(i) = self.views.iter().position(|v| v.layer.wl_surface() == &ev.surface) {
@@ -991,8 +1517,16 @@ impl CompositorHandler for Dock {
             self.draw_menu();
             return;
         }
+        if let Some(e) = self.edit.as_mut().filter(|e| e.layer.wl_surface() == surface) {
+            e.frame_pending = false;
+            self.draw_edit();
+            return;
+        }
         if let Some(i) = self.views.iter().position(|v| v.layer.wl_surface() == surface) {
             self.views[i].frame_pending = false;
+            if self.dragging(&self.views[i]).is_some() {
+                return self.drag_step();
+            }
             self.settle(i);
             self.redraw(i);
         }
