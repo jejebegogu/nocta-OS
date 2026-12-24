@@ -1,23 +1,23 @@
 //! Die Insel: eine lebendige Pille in der oberen Leiste (Baustein `island`, D-059).
 //!
 //! Zugeklappt zeigt sie, was gerade läuft (Lied mit Cover und tanzenden Balken, Timer, Pomodoro),
-//! eine zweite Aktivität schnürt sich als Tropfen ab. Ein Klick klappt sie federnd zu einer Karte
+//! jede weitere Aktivität schnürt sich als eigene Pille ab. Ein Klick klappt sie federnd zu einer Karte
 //! mit Seiten auf. Den Körper zeichnet die Insel selbst als Abstandsfeld (SDF): Nur so können
-//! Pille und Tropfen ohne Naht verschmelzen. Der Compositor gibt ihr deshalb kein Glas.
+//! die Pillen ohne Naht verschmelzen und sich teilen. Der Compositor gibt ihr deshalb kein Glas.
 
 use crate::canvas::{fade, mix, smooth, Canvas, Fx, Rect, Spring, Ui};
 use crate::levels::BANDS;
 use crate::live::Live;
 use crate::pages::{self, Frame, Glyph, Hit, Page};
 use crate::text::Weight::SemiBold;
-use crate::timers::{clock_text, now_ms};
+use crate::timers::now_ms;
 use nocta_design::motion::Anim;
 use nocta_design::{tokens, Color};
 use std::time::Instant;
 use tiny_skia::Pixmap;
 
 /// Fläche der Insel (logisch): größte Karte plus Platz für ihren Schatten
-pub const SURFACE_W: i32 = 480;
+pub const SURFACE_W: i32 = 760;
 pub const SURFACE_H: i32 = 380;
 const CARD_W: f32 = pages::WIDTH + 2.0 * PAD;
 const PAD: f32 = 18.0;
@@ -26,6 +26,8 @@ const TABS_H: f32 = 32.0;
 const TOP: f32 = 3.0;
 const PILL: f32 = 24.0;
 const GAP: f32 = 6.0;
+/// So viele Pillen passen höchstens neben die erste
+const EXTRA: usize = 3;
 
 // ---- Einstellungen ------------------------------------------------------------------------------
 
@@ -33,13 +35,18 @@ const GAP: f32 = 6.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub pages: Vec<Page>,
+    /// Schnellansicht: was zugeklappt oben erscheinen darf
+    pub quick: Vec<Page>,
+    /// Kreis und Balken von Timer und Pomodoro: `true` startet leer und geht zu, `false` startet
+    /// voll und läuft leer
+    pub fill: bool,
     /// Google Kalender als eigenes Fenster statt im Browser
     pub calendar_window: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { pages: Page::ALL.to_vec(), calendar_window: false }
+        Config { pages: Page::ALL.to_vec(), quick: vec![Page::Media, Page::Timer, Page::Pomodoro], fill: true, calendar_window: false }
     }
 }
 
@@ -53,14 +60,21 @@ impl Config {
     pub fn parse(s: &str) -> Config {
         let v: serde_json::Value = serde_json::from_str(s).unwrap_or_default();
         let mut c = Config::default();
-        if let Some(l) = v["pages"].as_array() {
-            c.pages = Page::ALL.into_iter().filter(|p| l.iter().any(|x| x.as_str() == Some(p.id()))).collect();
-        }
+        let list = |k: &str| {
+            let l = v[k].as_array()?;
+            Some(Page::ALL.into_iter().filter(|p| l.iter().any(|x| x.as_str() == Some(p.id()))).collect::<Vec<_>>())
+        };
+        c.pages = list("pages").unwrap_or(c.pages);
+        c.quick = list("quick").unwrap_or(c.quick);
+        c.fill = v["fill"].as_bool().unwrap_or(true);
         c.calendar_window = v["calendar_window"].as_bool().unwrap_or(false);
         c
     }
     pub fn json(&self) -> serde_json::Value {
-        serde_json::json!({"pages": self.pages.iter().map(|p| p.id()).collect::<Vec<_>>(), "calendar_window": self.calendar_window})
+        let ids = |l: &[Page]| l.iter().map(|p| p.id()).collect::<Vec<_>>();
+        serde_json::json!({
+            "pages": ids(&self.pages), "quick": ids(&self.quick), "fill": self.fill, "calendar_window": self.calendar_window
+        })
     }
     pub fn save(&self) -> std::io::Result<()> {
         Self::path().map_or(Ok(()), |p| crate::write_atomic(&p, &self.json().to_string()))
@@ -76,6 +90,10 @@ pub enum Activity {
     Media,
     Timer,
     Pomodoro,
+    /// Nur auf Wunsch (Schnellansicht), denn sie sind immer da
+    Weather,
+    Agenda,
+    Calc,
 }
 
 impl Activity {
@@ -84,6 +102,9 @@ impl Activity {
             Activity::Ringing | Activity::Timer => Page::Timer,
             Activity::Media => Page::Media,
             Activity::Pomodoro => Page::Pomodoro,
+            Activity::Weather => Page::Weather,
+            Activity::Agenda => Page::Agenda,
+            Activity::Calc => Page::Calc,
         }
     }
 }
@@ -98,12 +119,36 @@ pub fn activities(live: &Live, cfg: &Config) -> Vec<Activity> {
         (t.timer.is_some(), Activity::Timer),
         (t.pomodoro.is_some(), Activity::Pomodoro),
         (playing == Some(false), Activity::Media),
+        (live.slow().weather.is_some(), Activity::Weather),
+        (next_event(live).is_some(), Activity::Agenda),
+        (true, Activity::Calc),
     ] {
-        if on && cfg.pages.contains(&a.page()) {
+        if on && cfg.pages.contains(&a.page()) && cfg.quick.contains(&a.page()) {
             v.push(a);
         }
     }
     v
+}
+
+/// Der nächste Termin von heute, gekürzt
+fn next_event(live: &Live) -> Option<String> {
+    let now = chrono::Local::now().naive_local();
+    let a = live.slow().agenda;
+    // Termine mit Uhrzeit gehen vor, ganztägige füllen nur auf
+    let up = a.upcoming(now);
+    up.iter().find(|e| !e.all_day).or(up.first()).map(|e| crate::text::ellipsize(&e.label(now), 13.0, SemiBold, 130.0))
+}
+
+/// Restzeit für die Pille: „34 min“, „1 h 05 min“, in der letzten Minute „42 s“
+pub fn short_time(ms: i64) -> String {
+    let s = (ms.max(0) + 999) / 1000;
+    let m = (s + 59) / 60;
+    match () {
+        _ if s <= 60 => format!("{s} s"),
+        _ if m < 60 => format!("{m} min"),
+        _ if m % 60 == 0 => format!("{} h", m / 60),
+        _ => format!("{} h {:02} min", m / 60, m % 60),
+    }
 }
 
 // ---- Insel --------------------------------------------------------------------------------------
@@ -125,8 +170,8 @@ pub struct Island {
     /// 0 = Pille, 1 = Karte (für Mitte, Schatten und Leuchten)
     o: Spring,
     /// 0 = Tropfen steckt in der Pille, 1 = abgeschnürt
-    drop: Spring,
-    second: Option<Activity>,
+    /// Weitere Pillen rechts daneben
+    extra: Vec<Extra>,
     layers: Vec<(Content, Anim)>,
     pill_w: f32,
     bars: [f32; BANDS],
@@ -136,6 +181,20 @@ pub struct Island {
     /// Zuletzt gezeichneter Körper mit Schatten: muss im nächsten Bild mit gelöscht werden
     dirty: Option<Rect>,
     scratch: Vec<f32>,
+}
+
+/// Eine abgeschnürte Pille
+struct Extra {
+    what: Activity,
+    w: f32,
+    /// 0 = steckt in der Pille links davon, 1 = abgeschnürt
+    s: Spring,
+}
+
+impl Extra {
+    fn room(&self) -> f32 {
+        (GAP + self.w) * self.s.x.clamp(0.0, 1.1)
+    }
 }
 
 /// Ergebnis eines Bilds
@@ -160,8 +219,7 @@ impl Default for Island {
             w: Spring::at(0.0),
             h: Spring::at(PILL),
             o: Spring::at(0.0),
-            drop: Spring::at(0.0),
-            second: None,
+            extra: Vec::new(),
             layers: Vec::new(),
             pill_w: 0.0,
             bars: [0.0; BANDS],
@@ -177,12 +235,7 @@ impl Default for Island {
 impl Island {
     /// Platz, den die Insel gerade in der Leiste braucht
     pub fn slot(&self) -> f32 {
-        self.pill_w + (GAP + PILL) * self.drop.x.clamp(0.0, 1.2)
-    }
-
-    /// Bewegt sich gerade der Platz in der Leiste?
-    pub fn slot_moving(&self) -> bool {
-        !self.w.resting(0.3) || !self.drop.resting(0.01)
+        self.pill_w + self.extra.iter().map(Extra::room).sum::<f32>()
     }
 
     /// Nächstes Bild ganz neu (anderer Zeichenfaktor)
@@ -225,14 +278,15 @@ impl Island {
             self.open = None;
         }
         let main = acts.first().copied();
-        // Der Tropfen zeigt die zweite Aktivität; beim Verschmelzen behält er sein Bild
-        let second = acts.get(1).copied();
-        if second.is_some() {
-            self.second = second;
+        // Weitere Aktivitäten: abschnüren, und beim Ende wieder in die Pille links davon fließen
+        let want: Vec<Activity> = acts.iter().skip(1).take(EXTRA).copied().collect();
+        for (i, a) in want.iter().enumerate() {
+            if !self.extra.iter().any(|e| e.what == *a) {
+                self.extra.insert(i.min(self.extra.len()), Extra { what: *a, w: self.compact_width(*a, live), s: Spring::at(0.0) });
+            }
         }
         // Erst wieder abschnüren, wenn die Karte fast zur Pille geworden ist
-        self.drop.to = (second.is_some() && self.open.is_none() && self.h.x < PILL * 1.5) as u8 as f32;
-
+        let apart = self.open.is_none() && self.h.x < PILL * 1.5;
         let target = match main {
             None => self.idle_width(live),
             Some(a) => self.compact_width(a, live),
@@ -241,7 +295,7 @@ impl Island {
         if first {
             self.w = Spring::at(target);
         }
-        let hv = self.fx.hovered(Hit::Open);
+        let hv = self.main_hit(live, cfg).map_or(0.0, |h| self.fx.hovered(h));
         match self.open {
             Some(p) => (self.w.to, self.h.to, self.o.to) = (CARD_W, p.height() + PAD + 14.0 + TABS_H + 8.0, 1.0),
             None => (self.w.to, self.h.to, self.o.to) = (target + 5.0 * hv, PILL + 2.0 * hv, 0.0),
@@ -253,8 +307,18 @@ impl Island {
         self.w.step(dt, s * if opening { 0.92 } else { 0.8 }, d * if opening { 0.80 } else { 0.9 });
         self.h.step(dt, s * if opening { 0.62 } else { 0.95 }, d * if opening { 0.66 } else { 1.0 });
         self.o.step(dt, s * 0.8, d * 1.05);
-        self.drop.step(dt, s * 0.42, d * 0.52);
-        for (sp, e) in [(&mut self.w, 0.1), (&mut self.h, 0.1), (&mut self.o, 0.002), (&mut self.drop, 0.002)] {
+        let widths: Vec<f32> = self.extra.iter().map(|e| self.compact_width(e.what, live)).collect();
+        for (e, w) in self.extra.iter_mut().zip(widths) {
+            e.s.to = (apart && want.contains(&e.what)) as u8 as f32;
+            e.s.step(dt, s * 0.42, d * 0.52);
+            e.s.settle(0.002);
+            e.w += (w - e.w) * (1.0 - (-dt * 16.0).exp());
+            if (e.w - w).abs() < 0.2 {
+                e.w = w;
+            }
+        }
+        self.extra.retain(|e| want.contains(&e.what) || e.s.x > 0.002 || e.s.to > 0.0);
+        for (sp, e) in [(&mut self.w, 0.1), (&mut self.h, 0.1), (&mut self.o, 0.002)] {
             sp.settle(e);
         }
         // In der Leiste zählt nur die Pillenbreite, auch solange die Karte offen ist
@@ -322,6 +386,11 @@ impl Island {
         }
     }
 
+    /// Klickfläche der ersten Pille
+    fn main_hit(&self, live: &Live, cfg: &Config) -> Option<Hit> {
+        Self::default_page(live, cfg).map(Hit::Open)
+    }
+
     fn compact_width(&self, a: Activity, live: &Live) -> f32 {
         let text = |s: &str| crate::text::measure(s, 13.0, SemiBold);
         // Zeiten mit gleich breiten Ziffern, sonst zittert die Pille jede Sekunde
@@ -333,10 +402,11 @@ impl Island {
                 3.0 + pages::cover_width(live, 18.0) + 8.0 + title + 10.0 + 18.0 + 9.0
             }
             Activity::Ringing => 28.0 + text("Zeit ist um") + 12.0,
-            Activity::Timer => 28.0 + live.timers.timer.map_or(0.0, |t| time(&clock_text(t.left(now)))) + 11.0,
-            Activity::Pomodoro => {
-                28.0 + live.timers.pomodoro.map_or(0.0, |p| text(p.phase.name()) + 7.0 + time(&clock_text(p.count.left(now)))) + 11.0
-            }
+            Activity::Timer => 28.0 + live.timers.timer.map_or(0.0, |t| time(&short_time(t.left(now)))) + 11.0,
+            Activity::Pomodoro => 28.0 + live.timers.pomodoro.map_or(0.0, |p| time(&short_time(p.count.left(now)))) + 11.0,
+            Activity::Weather => self.idle_width(live),
+            Activity::Agenda => 27.0 + next_event(live).map_or(0.0, |s| text(&s)) + 11.0,
+            Activity::Calc => 34.0,
         }
     }
 
@@ -346,35 +416,42 @@ impl Island {
         self.fx.begin();
         let o = self.o.x.clamp(0.0, 1.0);
         let pill_cx = slot_x + self.pill_w / 2.0;
-        let half = CARD_W / 2.0 + 6.0;
-        let card_cx = pill_cx.clamp(room.0 + half, (room.1 - half).max(room.0 + half));
+        // Auf dem Bildschirm bleiben und samt Schatten in der eigenen Fläche
+        let half = CARD_W / 2.0;
+        let (lo, hi) = ((room.0 + half + 6.0).max(half + SHADE), (room.1 - half - 6.0).min(SURFACE_W as f32 - half - SHADE));
+        let card_cx = pill_cx.clamp(lo, hi.max(lo));
         let cx = pill_cx + (card_cx - pill_cx) * o;
         let (w, h) = (self.w.x.max(PILL), self.h.x.max(PILL - 1.0));
         let top = TOP * (1.0 - o) - (h - PILL).clamp(0.0, 2.0) / 2.0 * (1.0 - o);
         let body = Rect::new(cx - w / 2.0, top, w, h);
         let radius = (h / 2.0).min(PILL / 2.0 + (28.0 - PILL / 2.0) * smooth(PILL, 120.0, h));
-        let s = self.drop.x;
-        let drop_c = (slot_x + self.pill_w - PILL / 2.0 + (GAP + PILL) * s, TOP + PILL / 2.0);
-        let drop_r = PILL / 2.0 * (0.72 + 0.28 * s.clamp(0.0, 1.0));
-        let has_drop = s > 0.01;
-        // Der Hals zwischen Pille und Tropfen: am weichsten auf halbem Weg, an beiden Enden weg
-        let neck = 22.0 * (s.clamp(0.0, 1.0) * std::f32::consts::PI).sin().max(0.0) * smooth(0.4, 0.0, o);
+        // Der Hals zwischen zwei Pillen: am weichsten auf halbem Weg, an beiden Enden weg
+        let mut right = slot_x + self.pill_w;
+        let mut drops = Vec::new();
+        for e in self.extra.iter().filter(|e| e.s.x > 0.01) {
+            let s = e.s.x.clamp(0.0, 1.0);
+            right += e.room();
+            let (w, h) = (PILL + (e.w - PILL) * s, PILL * (0.72 + 0.28 * s));
+            let q = Rect::new(right - w, TOP + (PILL - h) / 2.0, w, h);
+            drops.push(Drop { r: q, neck: 22.0 * (s * std::f32::consts::PI).sin().max(0.0) * smooth(0.4, 0.0, o) });
+        }
 
         let mut c = Canvas::new(SURFACE_W as f32, SURFACE_H as f32, k);
-        let shape = Shape { body, radius, drop: has_drop.then_some((drop_c, drop_r)), neck };
+        let shape = Shape { body, radius, drops };
         let beat = self.bars[0] * 0.6 + self.bars[1] * 0.4;
         let ringing = live.timers.ringing;
         let pulse = if ringing { 0.5 + 0.5 * (self.time * 6.0).sin() } else { beat };
         let mut bounds = body;
-        if has_drop {
-            bounds.w = bounds.w.max(drop_c.0 + drop_r + 2.0 - bounds.x);
+        for d in &shape.drops {
+            bounds.w = bounds.w.max(d.r.x + d.r.w + 2.0 - bounds.x);
             bounds.h = bounds.h.max(PILL);
         }
-        let spread = if o > 0.0 { 34.0 } else { 2.0 };
+        let spread = if o > 0.0 { SHADE } else { 2.0 };
         let area = Rect::new(bounds.x - spread, 0.0, bounds.w + 2.0 * spread, bounds.y + bounds.h + spread);
         let glow = self.colors.map(|c| c.map(|v| v / 255.0));
         let px = shape.paint(&mut c.pm, k, area, glow, 0.16 + 0.14 * o + 0.16 * pulse, o, &mut self.scratch);
 
+        let main = self.main_hit(live, cfg);
         // Inhalte: jede Ebene einzeln gezeichnet, unscharf und kleiner, solange sie kommt oder geht
         self.hits.clear();
         let f = Frame { time: self.time, levels: self.bars };
@@ -388,7 +465,7 @@ impl Island {
             let bar = Rect::new(cx - self.pill_w / 2.0, body.cy().min(TOP + PILL / 2.0) - PILL / 2.0, self.pill_w, PILL);
             let page_x = cx - pages::WIDTH / 2.0;
             match what {
-                Content::Idle => idle(&mut ui, bar, live),
+                Content::Idle => idle(&mut ui, bar, live, main),
                 Content::Compact(a) => compact(&mut ui, a, bar, live, &f),
                 Content::Page(p) => pages::draw(&mut ui, p, Rect::new(page_x, top + PAD, pages::WIDTH, p.height()), live, &f),
                 Content::Tabs => tabs(&mut ui, cfg, self.open, Rect::new(page_x, body.y + body.h - TABS_H - 8.0, pages::WIDTH, TABS_H)),
@@ -411,31 +488,32 @@ impl Island {
             }
             blit(&mut c.pm, &lc.pm, &self.scratch, px, a, zoom, (cx * k, mid * k));
         }
-        if has_drop {
-            if let Some(a) = self.second {
-                let mut lc = Canvas::new(SURFACE_W as f32, SURFACE_H as f32, k);
-                let mut ui = Ui { c: &mut lc, fx: &mut self.fx, hits: Vec::new() };
-                droplet(&mut ui, a, drop_c, live, &f);
-                if s > 0.6 && self.open.is_none() {
-                    self.hits.append(&mut ui.hits);
-                }
-                let a = smooth(0.35, 0.85, s) * smooth(0.35, 0.05, o);
-                blit(&mut c.pm, &lc.pm, &self.scratch, px, a, 0.6 + 0.4 * a, (drop_c.0 * k, drop_c.1 * k));
+        for (e, d) in self.extra.iter().filter(|e| e.s.x > 0.01).zip(&shape.drops) {
+            let s = e.s.x;
+            let mut lc = Canvas::new(SURFACE_W as f32, SURFACE_H as f32, k);
+            let mut ui = Ui { c: &mut lc, fx: &mut self.fx, hits: Vec::new() };
+            let q = Rect::new(d.r.x + d.r.w - e.w, TOP, e.w, PILL);
+            compact(&mut ui, e.what, q, live, &f);
+            if s > 0.6 && self.open.is_none() {
+                self.hits.append(&mut ui.hits);
             }
+            let a = smooth(0.35, 0.85, s) * smooth(0.35, 0.05, o);
+            blit(&mut c.pm, &lc.pm, &self.scratch, px, a, 0.6 + 0.4 * a, (d.r.cx() * k, d.r.cy() * k));
         }
 
         // Erst nach dem Zeichnen weiß man, ob sich noch etwas bewegt
         let moving = self.fx.moving
             || self.layers.iter().any(|(_, a)| !a.done())
             || [self.w, self.h].iter().any(|s| !s.resting(0.1))
-            || [self.o, self.drop].iter().any(|s| !s.resting(0.002))
+            || !self.o.resting(0.002)
+            || self.extra.iter().any(|e| !e.s.resting(0.002) || e.w != self.compact_width(e.what, live))
             || self.bars.iter().any(|b| *b > 0.0)
             || ringing
             || (self.open == Some(Page::Weather) && live.slow().weather.is_some())
             || self.colors_moving(live, cfg);
         let mut input = vec![body.grow(if self.open.is_some() { 0.0 } else { 3.0 })];
-        if has_drop && self.open.is_none() {
-            input.push(Rect::new(drop_c.0 - PILL / 2.0, 0.0, PILL + 3.0, PILL + 6.0));
+        if self.open.is_none() {
+            input.extend(shape.drops.iter().map(|d| d.r.grow(3.0)));
         }
         let all = match self.dirty.replace(area) {
             Some(d) => {
@@ -458,10 +536,14 @@ impl Island {
 }
 
 const TITLE_MAX: f32 = 150.0;
+/// So weit reicht der Schatten der Karte
+const SHADE: f32 = 34.0;
 
-fn idle(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
+fn idle(ui: &mut Ui<Hit>, r: Rect, live: &Live, open: Option<Hit>) {
     let t = tokens();
-    ui.zone(r.grow(3.0), Hit::Open);
+    if let Some(h) = open {
+        ui.zone(r.grow(3.0), h);
+    }
     match live.slow().weather {
         Some(w) => {
             pages::sky(ui.c, crate::weather::describe(w.code).0, w.day, r.x + 16.0, r.cy(), 9.0, 0.0);
@@ -469,7 +551,7 @@ fn idle(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
         }
         None => {
             // Drei Punkte, die beim Überfahren auseinanderrücken
-            let hv = ui.fx.hovered(Hit::Open);
+            let hv = open.map_or(0.0, |h| ui.fx.hovered(h));
             for i in [-1.0f32, 0.0, 1.0] {
                 let c = if i == 0.0 { t.color("accent") } else { t.color("text-tertiary") };
                 ui.c.circle(r.cx() + i * (7.0 + 2.0 * hv), r.cy(), 2.2 + 0.4 * hv, c);
@@ -481,7 +563,7 @@ fn idle(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
 fn compact(ui: &mut Ui<Hit>, a: Activity, r: Rect, live: &Live, f: &Frame) {
     let t = tokens();
     let ink = t.color("text-primary");
-    ui.zone(r.grow(3.0), Hit::Open);
+    ui.zone(r.grow(3.0), Hit::Open(a.page()));
     let now = now_ms();
     match a {
         Activity::Media => {
@@ -509,54 +591,34 @@ fn compact(ui: &mut Ui<Hit>, a: Activity, r: Rect, live: &Live, f: &Frame) {
         Activity::Timer => {
             let Some(c) = &live.timers.timer else { return };
             let col = if c.running() { t.color("accent") } else { t.color("text-tertiary") };
-            ring(ui, r.x + 14.0, r.cy(), 1.0 - c.progress(now), col);
-            ui.rolling("mini-timer", &clock_text(c.left(now)), 13.0, SemiBold, r.x + 28.0, r.cy(), ink, false);
+            ring(ui, r.x + 14.0, r.cy(), live.filled(c.progress(now)), col);
+            ui.rolling("mini-timer", &short_time(c.left(now)), 13.0, SemiBold, r.x + 28.0, r.cy(), ink, false);
         }
         Activity::Pomodoro => {
             let Some(p) = &live.timers.pomodoro else { return };
             let col = if p.count.running() { pages::phase_color(p.phase) } else { t.color("text-tertiary") };
-            ring(ui, r.x + 14.0, r.cy(), 1.0 - p.count.progress(now), col);
-            ui.c.text(p.phase.name(), 13.0, SemiBold, r.x + 28.0, r.cy(), col);
-            let x = r.x + 28.0 + ui.c.width(p.phase.name(), 13.0, SemiBold) + 7.0;
-            ui.rolling("mini-pomo", &clock_text(p.count.left(now)), 13.0, SemiBold, x, r.cy(), ink, false);
+            ring(ui, r.x + 14.0, r.cy(), live.filled(p.count.progress(now)), col);
+            ui.rolling("mini-pomo", &short_time(p.count.left(now)), 13.0, SemiBold, r.x + 28.0, r.cy(), ink, false);
+        }
+        Activity::Weather => idle(ui, r, live, Some(Hit::Open(Page::Weather))),
+        Activity::Agenda => {
+            pages::glyph(ui.c, Glyph::Calendar, r.x + 15.0, r.cy(), 0.8, t.color("accent"));
+            if let Some(s) = next_event(live) {
+                ui.c.text(&s, 13.0, SemiBold, r.x + 27.0, r.cy(), ink);
+            }
+        }
+        Activity::Calc => {
+            let hv = ui.fx.hovered(Hit::Open(Page::Calc));
+            pages::glyph(ui.c, Glyph::Calc, r.cx(), r.cy(), 0.85 + 0.1 * hv, mix(t.color("text-secondary"), ink, hv));
         }
     }
 }
 
-fn ring(ui: &mut Ui<Hit>, x: f32, y: f32, left: f32, c: Color) {
-    ui.c.arc(x, y, 6.2, 0.0, 1.0, 2.2, fade(tokens().color("text-primary"), 0.18));
-    ui.c.arc(x, y, 6.2, 1.0 - left, 1.0, 2.2, c);
-}
-
-/// Inhalt des abgeschnürten Tropfens
-fn droplet(ui: &mut Ui<Hit>, a: Activity, (x, y): (f32, f32), live: &Live, f: &Frame) {
-    let now = now_ms();
-    let t = tokens();
-    ui.zone(Rect::new(x - PILL / 2.0, y - PILL / 2.0 - 3.0, PILL + 3.0, PILL + 6.0), Hit::Second);
-    let hv = ui.fx.hovered(Hit::Second);
-    match a {
-        Activity::Media => {
-            let q = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0).scaled(1.0 + 0.08 * hv);
-            match live.track.as_ref().and_then(|t| t.cover.as_ref()) {
-                Some(c) => ui.c.image(&c.image, q, 9.0, 1.0),
-                None => {
-                    let (a, b) = pages::track_colors(live);
-                    pages::bars(ui.c, x - 6.0, y, 12.0, 11.0, &f.levels, a, b)
-                }
-            }
-        }
-        Activity::Timer | Activity::Ringing => {
-            if let Some(c) = &live.timers.timer {
-                let col = if c.running() { t.color("accent") } else { t.color("text-tertiary") };
-                ring(ui, x, y, 1.0 - c.progress(now), mix(col, t.color("text-primary"), 0.4 * hv));
-            }
-        }
-        Activity::Pomodoro => {
-            if let Some(p) = &live.timers.pomodoro {
-                let col = if p.count.running() { pages::phase_color(p.phase) } else { t.color("text-tertiary") };
-                ring(ui, x, y, 1.0 - p.count.progress(now), mix(col, t.color("text-primary"), 0.4 * hv));
-            }
-        }
+/// Kreis einer laufenden Zeit, `p` = gefüllter Anteil ab oben im Uhrzeigersinn
+fn ring(ui: &mut Ui<Hit>, x: f32, y: f32, p: f32, c: Color) {
+    ui.c.arc(x, y, 6.6, 0.0, 1.0, 2.6, fade(tokens().color("text-primary"), 0.18));
+    if p > 0.002 {
+        ui.c.arc(x, y, 6.6, 0.0, p, 2.6, c);
     }
 }
 
@@ -592,7 +654,12 @@ fn tabs(ui: &mut Ui<Hit>, cfg: &Config, open: Option<Page>, r: Rect) {
 struct Shape {
     body: Rect,
     radius: f32,
-    drop: Option<((f32, f32), f32)>,
+    drops: Vec<Drop>,
+}
+
+/// Abgeschnürte Pille und wie weich sie mit dem Rest verschmilzt
+struct Drop {
+    r: Rect,
     neck: f32,
 }
 
@@ -605,14 +672,14 @@ fn sd_rect(x: f32, y: f32, r: &Rect, radius: f32) -> f32 {
 
 impl Shape {
     fn dist(&self, x: f32, y: f32) -> f32 {
-        let a = sd_rect(x, y, &self.body, self.radius);
-        let Some(((cx, cy), r)) = self.drop else { return a };
-        let b = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - r;
-        if self.neck < 0.1 {
-            return a.min(b);
-        }
-        let h = (self.neck - (a - b).abs()).max(0.0) / self.neck;
-        a.min(b) - h * h * self.neck * 0.25
+        self.drops.iter().fold(sd_rect(x, y, &self.body, self.radius), |a, d| {
+            let b = sd_rect(x, y, &d.r, d.r.h / 2.0);
+            if d.neck < 0.1 {
+                return a.min(b);
+            }
+            let h = (d.neck - (a - b).abs()).max(0.0) / d.neck;
+            a.min(b) - h * h * d.neck * 0.25
+        })
     }
 
     /// Körper mit Leuchten, Lichtkante und Schatten malen; schreibt die Deckung je Pixel nach
@@ -826,9 +893,49 @@ mod tests {
         assert_eq!(activities(&l, &c), [Activity::Media, Activity::Timer]);
         l.timers.ringing = true;
         assert_eq!(activities(&l, &c)[0], Activity::Ringing);
-        let only = Config { pages: vec![Page::Calc], ..c };
+        let only = Config { pages: vec![Page::Calc], ..c.clone() };
         assert!(activities(&l, &only).is_empty());
         assert_eq!(Island::default_page(&l, &only), Some(Page::Calc));
+        l.timers.ringing = false;
+        let timer = Config { quick: vec![Page::Timer, Page::Calc], ..c };
+        assert_eq!(activities(&l, &timer), [Activity::Timer, Activity::Calc], "nur, was in der Schnellansicht steht");
+    }
+
+    #[test]
+    fn short_times_read_well() {
+        for (s, want) in [
+            (34 * 60, "34 min"),
+            (33 * 60 + 1, "34 min"),
+            (61, "2 min"),
+            (60, "60 s"),
+            (42, "42 s"),
+            (0, "0 s"),
+            (3600, "1 h"),
+            (3900, "1 h 05 min"),
+        ] {
+            assert_eq!(short_time(s * 1000), want);
+        }
+    }
+
+    #[test]
+    fn a_started_timer_gets_its_own_pill() {
+        let c = Config::default();
+        let mut l = live(Some(true));
+        let mut i = Island::default();
+        settle(&mut i, &l, &c);
+        let alone = i.slot();
+        l.timers.start_timer(now_ms());
+        l.timers.start_pomodoro(now_ms());
+        settle(&mut i, &l, &c);
+        assert_eq!(i.extra.len(), 2);
+        let grown = i.slot() - alone;
+        assert!((130.0..200.0).contains(&grown), "Platz für zwei Pillen mit Text: {grown}");
+        i.draw(&l, &c, 1.0, 100.0, (0.0, SURFACE_W as f32));
+        let hits: Vec<Hit> = i.hits.iter().map(|h| h.1).collect();
+        assert_eq!(hits, [Page::Media, Page::Timer, Page::Pomodoro].map(Hit::Open), "jede Pille öffnet ihren Reiter");
+        l.timers = Default::default();
+        settle(&mut i, &l, &c);
+        assert_eq!((i.extra.len(), i.slot()), (0, alone), "am Ende fließt alles zurück");
     }
 
     #[test]
@@ -853,7 +960,7 @@ mod tests {
             i.draw(&l, &c, 1.0, 200.0, (0.0, SURFACE_W as f32));
             i.hits.iter().map(|h| h.1).collect::<Vec<_>>()
         };
-        assert_eq!(hits, [Hit::Open], "nach dem Zuklappen bleibt kein Knopf übrig");
+        assert_eq!(hits, [Hit::Open(Page::Media)], "nach dem Zuklappen bleibt kein Knopf übrig");
     }
 
     #[test]
@@ -876,7 +983,7 @@ mod tests {
                 assert!(*cov < 1.0 || p[3] == 255, "Loch im Körper, Bild {step}");
                 assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3], "ungültige Deckkraft, Bild {step}");
             }
-            // Zusammenhängend je Zeile: höchstens zwei Abschnitte (Pille und Tropfen)
+            // Zusammenhängend je Zeile: höchstens zwei Abschnitte (zwei Pillen)
             for row in i.scratch.chunks_exact(w) {
                 let runs = row.windows(2).filter(|p| p[0] < 0.5 && p[1] >= 0.5).count();
                 assert!(runs <= 2, "{runs} Stücke in Bild {step}");
@@ -886,7 +993,7 @@ mod tests {
 
     #[test]
     fn config_roundtrip_and_defaults() {
-        let c = Config { pages: vec![Page::Media, Page::Calc], calendar_window: true };
+        let c = Config { pages: vec![Page::Media, Page::Calc], calendar_window: true, quick: vec![Page::Timer], fill: false };
         assert_eq!(Config::parse(&c.json().to_string()), c);
         assert_eq!(Config::parse("kaputt"), Config::default());
         assert!(Config::parse(r#"{"pages":[]}"#).pages.is_empty());

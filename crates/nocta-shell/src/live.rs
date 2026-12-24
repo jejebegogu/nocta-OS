@@ -39,6 +39,8 @@ pub struct Live {
     pub month: i32,
     /// Fensterfläche statt Browser für Google Kalender
     pub calendar_window: bool,
+    /// Kreise und Balken der Zeiten füllen sich (sonst leeren sie sich)
+    pub fill: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,7 @@ impl Live {
             last_stat: None,
             month: 0,
             calendar_window: false,
+            fill: true,
         }
     }
 
@@ -96,6 +99,19 @@ impl Live {
                 std::thread::sleep(Duration::from_secs(5));
             }
         });
+    }
+
+    pub fn apply(&mut self, c: &crate::island::Config) {
+        (self.calendar_window, self.fill) = (c.calendar_window, c.fill);
+    }
+
+    /// Gefüllter Anteil einer Zeit, von der `p` schon um ist
+    pub fn filled(&self, p: f32) -> f32 {
+        if self.fill {
+            p
+        } else {
+            1.0 - p
+        }
     }
 
     pub fn slow(&self) -> Slow {
@@ -230,7 +246,7 @@ impl Live {
             Hit::System => {
                 spawn("nocta-tasks", &[]);
             }
-            Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open | Hit::Second | Hit::Text => {}
+            Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open(_) | Hit::Text => {}
         }
         if self.timers != before {
             self.save_timers();
@@ -254,11 +270,11 @@ impl Live {
             Page::Timer => {
                 let t = &self.timers;
                 let c = t.timer.map(|c| (timers::clock_text(c.left(now)), c.running()));
-                format!("{c:?}{}{}", t.minutes, t.ringing)
+                format!("{c:?}{}{}{}", t.minutes, t.ringing, self.fill)
             }
             Page::Pomodoro => {
                 let p = self.timers.pomodoro.map(|p| (timers::clock_text(p.count.left(now)), p.phase, p.count.running()));
-                format!("{p:?}{}", self.timers.plan)
+                format!("{p:?}{}{}", self.timers.plan, self.fill)
             }
             Page::Calc => format!("{:?}{}", self.calc, self.copied.is_some_and(|c| c.elapsed() < Duration::from_secs(2))),
             Page::Weather => {

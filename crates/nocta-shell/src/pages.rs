@@ -13,9 +13,8 @@ use nocta_design::{tokens, Color};
 /// Klickflächen aller Seiten
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Hit {
-    /// Insel aufklappen bzw. zweite Aktivität
-    Open,
-    Second,
+    /// Pille der Insel: auf dieser Seite aufklappen
+    Open(Page),
     Tab(Page),
     PlayPause,
     Next,
@@ -523,7 +522,7 @@ fn timer(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
             let now = now_ms();
             let col = if c.running() { ink() } else { faint() };
             big_time(ui, "timer", &clock_text(c.left(now)), 46.0, r.cx(), mid, col);
-            progress(ui, Rect::new(r.x, mid + 42.0, r.w, 5.0), 1.0 - c.progress(now), if c.running() { accent() } else { faint() });
+            progress(ui, Rect::new(r.x, mid + 42.0, r.w, 5.0), live.filled(c.progress(now)), if c.running() { accent() } else { faint() });
             let pause = if c.running() { "Pause" } else { "Weiter" };
             buttons(ui, row, &[("Stopp", Hit::TimerStop, false), ("+1 Min.", Hit::TimerAdd, false), (pause, Hit::TimerPause, true)]);
         }
@@ -590,7 +589,7 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
         }
     }
     big_time(ui, "pomodoro", &clock_text(p.count.left(now)), 46.0, r.cx(), r.y + 50.0, if run { ink() } else { faint() });
-    progress(ui, Rect::new(r.x, r.y + 88.0, r.w, 5.0), p.count.progress(now), if run { col } else { faint() });
+    progress(ui, Rect::new(r.x, r.y + 88.0, r.w, 5.0), live.filled(p.count.progress(now)), if run { col } else { faint() });
     let pause = if run { "Pause" } else { "Weiter" };
     buttons(ui, row, &[("Beenden", Hit::PomoStop, false), ("Überspringen", Hit::PomoSkip, false), (pause, Hit::PomoPause, true)]);
 }

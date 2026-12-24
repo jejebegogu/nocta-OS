@@ -289,7 +289,7 @@ impl Panel {
         if mt != self.isle_mtime {
             self.isle_mtime = mt;
             self.isle_cfg = island::Config::load();
-            self.live.calendar_window = self.isle_cfg.calendar_window;
+            self.live.apply(&self.isle_cfg);
         }
         let m = self.model();
         for i in 0..self.bars.len() {
@@ -626,17 +626,7 @@ impl Panel {
 
     fn isle_click(&mut self, i: usize, h: Hit, r: Rect, x: f32) {
         match h {
-            Hit::Open => {
-                if let Some(p) = Island::default_page(&self.live, &self.isle_cfg) {
-                    self.open_isle(i, p, true);
-                }
-            }
-            Hit::Second => {
-                if let Some(a) = island::activities(&self.live, &self.isle_cfg).get(1) {
-                    self.open_isle(i, a.page(), true);
-                }
-            }
-            Hit::Tab(p) => self.open_isle(i, p, true),
+            Hit::Open(p) | Hit::Tab(p) => self.open_isle(i, p, true),
             _ => {
                 self.live.act(h, r, x, Phase::Up);
                 if matches!(h, Hit::Setup | Hit::Calendar | Hit::System) {
@@ -983,7 +973,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     listen(tx);
     let isle_cfg = island::Config::load();
-    live.calendar_window = isle_cfg.calendar_window;
+    live.apply(&isle_cfg);
     let mut panel = Panel {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),

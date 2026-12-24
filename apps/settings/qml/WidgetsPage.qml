@@ -10,7 +10,7 @@ ColumnLayout {
     spacing: Theme.spacingLg
 
     property bool active: false
-    property var d: ({ kinds: [], items: [], pages: [], calendar: false, calendar_window: false, weather: null })
+    property var d: ({ kinds: [], items: [], pages: [], calendar: false, calendar_window: false, fill: true, weather: null })
     property string error: ""
     property var places: []
     property string weatherNote: ""
@@ -23,8 +23,21 @@ ColumnLayout {
         error = r.ok ? "" : (r.error || "nocta-ctl nicht erreichbar")
     }
     function reload() { show(ctl.run(["widgets"])) }
-    function saveIsland(pages, win) { show(ctl.run(["widgets", "island", JSON.stringify({ pages: pages, calendar_window: win })])) }
-    function onPages() { return d.pages.filter(x => x.on).map(x => x.id) }
+    // Einen Wert ändern, der Rest bleibt wie er ist
+    function saveIsland(change) {
+        const now = { pages: ids("on"), quick: ids("quick"), fill: d.fill, calendar_window: d.calendar_window }
+        show(ctl.run(["widgets", "island", JSON.stringify(Object.assign(now, change))]))
+    }
+    function ids(key) { return d.pages.filter(x => x[key]).map(x => x.id) }
+    function toggled(key, id, on) {
+        const l = ids(key).filter(x => x !== id)
+        if (on) l.push(id)
+        return l
+    }
+    readonly property var quickNotes: ({
+        media: "Solange etwas spielt", timer: "Solange einer läuft: Restzeit mit Kreis", pomodoro: "Solange eine Runde läuft",
+        calc: "Immer, als kleiner Knopf", weather: "Immer, sobald ein Ort gewählt ist", agenda: "Nächster Termin von heute"
+    })
     function search(name) {
         if (name.trim() === "") return
         places = []; weatherNote = "Suche …"
@@ -104,24 +117,49 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Insel in der Leiste"
+        title: "Schnellansicht oben in der Leiste"
+        Repeater {
+            model: p.d.pages
+            delegate: NRow {
+                id: quickRow
+                required property var modelData
+                required property int index
+                title: modelData.name
+                subtitle: modelData.on ? (p.quickNotes[modelData.id] || "") : "Der Reiter ist unten ausgeschaltet"
+                divider: index < p.d.pages.length - 1
+                NSwitch {
+                    enabled: quickRow.modelData.on
+                    checked: quickRow.modelData.quick && quickRow.modelData.on
+                    onToggled: p.saveIsland({ quick: p.toggled("quick", quickRow.modelData.id, checked) })
+                }
+            }
+        }
+    }
+
+    NGroup {
+        title: "Aufgeklappte Insel"
         Repeater {
             model: p.d.pages
             delegate: NRow {
                 id: pageRow
                 required property var modelData
-                required property int index
                 title: modelData.name
                 subtitle: modelData.id === "calc" ? "Super+C klappt ihn auf" : ""
-                divider: index < p.d.pages.length - 1
                 NSwitch {
                     checked: pageRow.modelData.on
-                    onToggled: {
-                        const on = p.onPages().filter(x => x !== pageRow.modelData.id)
-                        if (checked) on.push(pageRow.modelData.id)
-                        p.saveIsland(on, p.d.calendar_window)
-                    }
+                    onToggled: p.saveIsland({ pages: p.toggled("on", pageRow.modelData.id, checked) })
                 }
+            }
+        }
+        NRow {
+            title: "Kreis bei Timer und Pomodoro"
+            subtitle: p.d.fill ? "Startet leer. Ist er zu, ist die Zeit um." : "Startet voll. Ist er leer, ist die Zeit um."
+            divider: false
+            NSelect {
+                implicitWidth: 150
+                model: [{ value: "fill", label: "Wird voll" }, { value: "drain", label: "Wird leer" }]
+                current: p.d.fill ? "fill" : "drain"
+                onPicked: v => p.saveIsland({ fill: v === "fill" })
             }
         }
     }
@@ -204,7 +242,7 @@ ColumnLayout {
             title: "Als eigenes Fenster öffnen"
             subtitle: "Ein Klick auf die Termine öffnet Google Kalender wie eine App statt im Browser."
             divider: false
-            NSwitch { checked: p.d.calendar_window; onToggled: p.saveIsland(p.onPages(), checked) }
+            NSwitch { checked: p.d.calendar_window; onToggled: p.saveIsland({ calendar_window: checked }) }
         }
     }
 }

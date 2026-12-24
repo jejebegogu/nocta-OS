@@ -118,6 +118,7 @@ struct App {
     menu: Option<Menu>,
     layout: Layout,
     seen: Option<SystemTime>,
+    isle_seen: Option<SystemTime>,
     live: Live,
     levels: Levels,
     /// Widget mit der Tastatur
@@ -130,6 +131,11 @@ struct App {
 
 fn layout_mtime() -> Option<SystemTime> {
     Layout::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
+}
+
+/// Einstellungen der Insel gelten auch hier (Richtung der Balken, Kalenderfenster)
+fn isle_mtime() -> Option<SystemTime> {
+    nocta_shell::island::Config::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
 }
 
 fn note_exists(id: u32) -> bool {
@@ -244,6 +250,11 @@ impl App {
             self.seen = m;
             self.layout = Layout::load();
             self.sync();
+        }
+        let m = isle_mtime();
+        if m != self.isle_seen {
+            self.isle_seen = m;
+            self.live.apply(&nocta_shell::island::Config::load());
         }
         if self.widgets.is_empty() {
             self.levels.run(false);
@@ -593,6 +604,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu: None,
         layout: Layout::load(),
         seen: layout_mtime(),
+        isle_seen: isle_mtime(),
         live,
         levels: Levels::default(),
         focus: None,
@@ -601,7 +613,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sampled: None,
         started: Instant::now(),
     };
-    app.live.calendar_window = nocta_shell::island::Config::load().calendar_window;
+    app.live.apply(&nocta_shell::island::Config::load());
 
     WaylandSource::new(conn, event_queue).insert(event_loop.handle()).map_err(|e| format!("Wayland-Quelle: {e}"))?;
     event_loop
@@ -612,7 +624,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(rx, |ev, _, a: &mut App| {
             if matches!(ev, channel::Event::Msg(())) {
-                a.live.calendar_window = nocta_shell::island::Config::load().calendar_window;
                 a.pulse();
             }
         })

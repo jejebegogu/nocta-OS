@@ -461,7 +461,9 @@ pub fn layout(w: i32, cfg: &Config, m: &Model) -> Vec<Slot> {
     let row = |v: &[(Widget, f32)]| v.iter().map(|(_, n)| n).sum::<f32>() + gap * (v.len().saturating_sub(1)) as f32;
     let (l, c, r) = (widths(&cfg.left), widths(&cfg.center), widths(&cfg.right));
     let cw = row(&c);
-    let cx0 = (wf - cw) / 2.0;
+    // Mittig, bis es rechts eng wird: Dann weicht die Mitte nach links aus (mehrere Pillen der Insel)
+    let right = wf - pad - row(&r);
+    let cx0 = if r.is_empty() { (wf - cw) / 2.0 } else { ((wf - cw) / 2.0).min(right - gap - cw).max(pad) };
     let mut out = Vec::new();
     let put = |v: &[(Widget, f32)], sec: Section, mut x: f32, out: &mut Vec<Slot>| {
         for (wd, n) in v {
@@ -925,6 +927,10 @@ mod tests {
         let title = slots.iter().find(|s| s.widget == Widget::Title).unwrap();
         let clock = slots.iter().find(|s| s.widget == Widget::Clock).unwrap();
         assert!(title.x1 < clock.x0, "Titel endet vor der Uhr");
+        let wide = layout(900, &Config::default(), &Model { island: 420.0, ..m.clone() });
+        for p in wide.windows(2).filter(|p| p[0].section == Section::Center) {
+            assert!(p[0].x1 < p[1].x0, "eine breite Insel schiebt sich nicht über die Symbole: {p:?}");
+        }
         assert_eq!(hit(&slots, ((clock.x0 + clock.x1) / 2.0) as f64).map(|s| s.widget), Some(Widget::Clock));
     }
 
