@@ -700,7 +700,7 @@ mod tests {
 struct GpuChrome(RefCell<Option<((TitlebarKey, i32), MemoryRenderBuffer, MemoryRenderBuffer, i32)>>);
 
 /// Textur als Element an `loc` (logisch, relativ zum Ausgang) mit logischer Größe `size`
-fn texture_element<R>(
+pub(crate) fn texture_element<R>(
     renderer: &R,
     tex: &(R::TextureId, smithay::backend::renderer::element::Id),
     loc: Point<i32, Logical>,
@@ -711,7 +711,11 @@ where
     R: Renderer,
     R::TextureId: Clone + 'static,
 {
+    use smithay::backend::renderer::Texture;
     let alpha = ELEMENT_ALPHA.with(|a| a.get());
+    // Ganze Textur ausdrücklich als Quelle: Ohne Angabe nimmt smithay `size` und schneidet bei jeder
+    // Skalierung außer 100 % nur die obere linke Ecke aus (verschobener Schatten, grobes Glas).
+    let src = Rectangle::from_size((tex.0.width() as f64, tex.0.height() as f64).into());
     smithay::backend::renderer::element::texture::TextureRenderElement::from_static_texture(
         tex.1.clone(),
         renderer.context_id(),
@@ -720,7 +724,7 @@ where
         1,
         Transform::Normal,
         (alpha < 1.0).then_some(alpha),
-        None,
+        Some(src),
         Some(size),
         None,
         Kind::Unspecified,

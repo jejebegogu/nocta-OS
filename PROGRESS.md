@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Fensterschatten und Glas bei Skalierung über 100 %
+- Bei jeder Skalierung außer 100 % zeigten auf der GPU erzeugte Texturen (Fensterschatten, Glas der Titelleiste) nur ihre obere linke Ecke, vergrößert: Schatten mit sichtbarer Kante und am falschen Platz, Glas grob. Ursache: `texture_element` gab keine Quelle an, smithay nimmt dann die logische Zielgröße. Jetzt ist die ganze Textur die Quelle.
+- Nachweis: Test `texture_element_uses_whole_texture_when_scaled`, dazu `composed_shadow_matches_cpu` (gestreckter Schatten GPU = CPU, einfach und doppelt); Headless-Bilder bei 150 % vorher und nachher verglichen. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-24 · Zwei Bildschirme: Glas nicht mehr bei jedem Bild neu, schnellerer Sitzungsstart (D-100)
 - Gemessen headless (Pixman, 1280×800 und 1024×768, zwei Fenster, 4 s Mausbewegung): 34 Bilder mit
   68 Glas-Aufnahmen → 316 Bilder mit 2. Auf der echten NVIDIA-Karte noch nicht gemessen.
