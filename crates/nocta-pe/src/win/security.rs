@@ -798,6 +798,13 @@ unsafe fn rel_part(sd: *mut u8, slot: usize) -> usize {
         sd as usize + off as usize
     }
 }
+/// Teil einer Sicherheitsbeschreibung beliebiger Bauart (0 Besitzer, 1 Gruppe, 2 SACL, 3 DACL) oder 0
+pub(super) unsafe fn descriptor_part(sd: *mut u8, slot: usize) -> usize {
+    match sd_control(sd) & SE_SELF_RELATIVE {
+        0 => wow::get_ptr(sd.add(sd_slot(slot))),
+        _ => rel_part(sd, slot),
+    }
+}
 unsafe fn absolute(sd: *mut u8) -> bool {
     if !sd_ok(sd) {
         return false;

@@ -296,6 +296,7 @@ pub(crate) unsafe fn caller_context(ctx: usize, nargs: usize) {
 /// RaiseException (x86): Record mit 4-Byte-Parametern, Kontext = Rückkehr zum Aufrufer
 unsafe extern "win64" fn RaiseException32(code: u32, flags: u32, n: u32, args: *const u32) {
     let params: Vec<u32> = if args.is_null() { Vec::new() } else { std::slice::from_raw_parts(args, n.min(15) as usize).to_vec() };
+    super::seh::report_delay_load(code, params.first().map_or(0, |p| *p as usize));
     let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
     let c = ctx.as_mut_ptr() as usize;
     caller_context(c, 4);

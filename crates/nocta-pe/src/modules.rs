@@ -267,6 +267,13 @@ fn call_init(m: &Module, reason: u32) -> bool {
 }
 /// `reserved`: lpReserved von DllMain (beim Prozessende ungleich 0, laut Doku)
 fn call_init_with(m: &Module, reason: u32, reserved: usize) -> bool {
+    // SAFETY: gettid hat keine Argumente
+    let before = crate::teb::set_loader_lock_owner(unsafe { libc::gettid() } as usize);
+    let ok = run_init(m, reason, reserved);
+    crate::teb::set_loader_lock_owner(before);
+    ok
+}
+fn run_init(m: &Module, reason: u32, reserved: usize) -> bool {
     for &cb in &m.tls_callbacks {
         // SAFETY: Callback-Adressen wurden beim Laden geprüft (liegen im Image)
         unsafe { crate::wow::call_app(cb, &[m.base, reason as usize, reserved]) };

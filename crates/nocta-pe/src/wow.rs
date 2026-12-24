@@ -1081,6 +1081,9 @@ pub fn activate() {
         w(0x800, 0x2A0);
         w(0x804, 0x2A0);
         w(0x808, 1);
+        // LoaderLock @0xA0 → RTL_CRITICAL_SECTION (24 Byte) in derselben Seite
+        w(0xA0, (peb + 0xE00) as u32);
+        crate::teb::init_loader_lock(peb + 0xE00);
     }
     // Adressbereich der Pseudo-Modul-Handles eingebauter DLLs freihalten,
     // damit kein echter Speicher dort landet (Handles müssen unter 2 GiB liegen).

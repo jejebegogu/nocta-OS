@@ -16,6 +16,7 @@ use smithay_client_toolkit::reexports::client::{
     Connection, EventQueue, Proxy, QueueHandle,
 };
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_surface as xdg_surface_proto;
+use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
@@ -48,6 +49,7 @@ pub enum Event {
         surface: u32,
         width: u32,
         height: u32,
+        maximized: bool,
     },
     Close {
         surface: u32,
@@ -464,6 +466,17 @@ impl Wl {
         Ok(())
     }
 
+    /// Fenster ab dem letzten Mausklick vom Compositor verschieben (`None`) oder an einer Kante ziehen
+    pub fn drag_window(&self, win: &Window, edge: Option<ResizeEdge>) -> bool {
+        let Some(seat) = self.state.seat.as_ref() else { return false };
+        match edge {
+            None => win.move_(seat, self.state.last_serial),
+            Some(e) => win.resize(seat, self.state.last_serial, e),
+        }
+        let _ = self.conn.flush();
+        true
+    }
+
     /// Verarbeitet anstehende Ereignisse; wartet höchstens `timeout` auf neue (None = ewig),
     /// bricht auch ab, wenn `wake_fd` lesbar wird.
     pub fn pump(&mut self, timeout: Option<Duration>, wake_fd: i32) -> Result<(), String> {
@@ -541,6 +554,7 @@ impl WindowHandler for State {
             surface: surface_id(w.wl_surface()),
             width: c.new_size.0.map_or(0, |v| v.get()),
             height: c.new_size.1.map_or(0, |v| v.get()),
+            maximized: c.is_maximized(),
         });
     }
 }

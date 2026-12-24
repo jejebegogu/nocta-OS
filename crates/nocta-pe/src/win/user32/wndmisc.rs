@@ -9,8 +9,7 @@
 use super::*;
 use std::collections::HashSet;
 
-const WS_MINIMIZE: u32 = 0x2000_0000;
-const WS_MAXIMIZE: u32 = 0x0100_0000;
+use super::frame::{self, WS_MAXIMIZE, WS_MINIMIZE};
 
 // ---- Rechtecke --------------------------------------------------------------------------------
 
@@ -495,6 +494,13 @@ unsafe extern "win64" fn GetWindowPlacement(hwnd: usize, p: *mut WindowPlacement
     r = Rect { l: r.l - ox, t: r.t - oy, r: r.r - ox, b: r.b - oy };
     let p = &mut *p;
     p.flags = 0;
+    // Maximiert zählt hier die Größe davor
+    if let Some((nw, nh)) =
+        ui(|u| u.wnds.get(&hwnd).filter(|w| w.style & WS_MAXIMIZE != 0).and_then(|w| w.normal.map(|n| (n.0 - w.cw, n.1 - w.ch))))
+    {
+        r.r += nw;
+        r.b += nh;
+    }
     // SW_SHOWMINIMIZED 2, SW_SHOWMAXIMIZED 3, SW_SHOWNORMAL 1
     p.show_cmd = if st & WS_MINIMIZE != 0 {
         2
@@ -753,10 +759,10 @@ const TME_CANCEL: u32 = 0x8000_0000;
 /// Zeiger liegt jetzt über `h` (None: hat alle Fenster verlassen). Wie unter Windows bekommt
 /// das verfolgte Fenster dann genau ein WM_MOUSELEAVE, danach endet die Verfolgung.
 pub(super) fn pointer_over(u: &mut Ui, h: Option<usize>) {
-    let left: Vec<(u32, usize)> = u.track_leave.iter().filter(|(_, w)| Some(**w) != h).map(|(t, w)| (*t, *w)).collect();
-    for (t, w) in left {
+    let left: Vec<(u32, (usize, bool))> = u.track_leave.iter().filter(|(_, (w, _))| Some(*w) != h).map(|(t, w)| (*t, *w)).collect();
+    for (t, (w, nc)) in left {
         u.track_leave.remove(&t);
-        enqueue(u, w, WM_MOUSELEAVE, 0, 0);
+        enqueue(u, w, frame::leave_message(nc), 0, 0);
     }
 }
 
@@ -773,12 +779,12 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
         let cur = ui(|u| u.track_leave.get(&me).copied());
         if crate::wow::active() {
             let p = t as *mut u32;
-            *p.add(1) = if cur.is_some() { TME_LEAVE } else { 0 };
-            *p.add(2) = cur.unwrap_or(0) as u32;
+            *p.add(1) = cur.map_or(0, |(_, nc)| TME_LEAVE | if nc { TME_NONCLIENT } else { 0 });
+            *p.add(2) = cur.map_or(0, |(h, _)| h) as u32;
             *p.add(3) = 0;
         } else {
-            (*t).flags = if cur.is_some() { TME_LEAVE } else { 0 };
-            (*t).hwnd = cur.unwrap_or(0);
+            (*t).flags = cur.map_or(0, |(_, nc)| TME_LEAVE | if nc { TME_NONCLIENT } else { 0 });
+            (*t).hwnd = cur.map_or(0, |(h, _)| h);
             (*t).hover = 0;
         }
         return 1;
@@ -789,25 +795,26 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
     }
     if flags & TME_CANCEL != 0 {
         if flags & TME_LEAVE != 0 {
-            ui(|u| u.track_leave.retain(|_, w| *w != hwnd));
+            ui(|u| u.track_leave.retain(|_, w| w.0 != hwnd));
         }
         return 1;
     }
-    if flags & (TME_HOVER | TME_NONCLIENT) != 0 {
-        // WM_MOUSEHOVER und Nicht-Client-Verfolgung gibt es noch nicht (KNOWN_ISSUES KI-PE-015)
-        eprintln!("nocta-pe: TrackMouseEvent: TME_HOVER/TME_NONCLIENT werden noch nicht gemeldet (Wartezeit {hover} ms)");
+    let nc = flags & TME_NONCLIENT != 0;
+    if flags & TME_HOVER != 0 {
+        // WM_MOUSEHOVER gibt es noch nicht (KNOWN_ISSUES KI-PE-015)
+        eprintln!("nocta-pe: TrackMouseEvent: TME_HOVER wird noch nicht gemeldet (Wartezeit {hover} ms)");
     }
     if flags & TME_LEAVE != 0 {
         let over = ui(|u| {
             if u.pointer_surface == 0 {
                 return false;
             }
-            u.track_leave.insert(me, hwnd);
+            u.track_leave.insert(me, (hwnd, nc));
             true
         });
         if !over {
             // Zeiger ist schon außerhalb: Windows schickt sofort WM_MOUSELEAVE
-            post(hwnd, WM_MOUSELEAVE, 0, 0);
+            post(hwnd, frame::leave_message(nc), 0, 0);
         }
     }
     1

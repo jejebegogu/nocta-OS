@@ -4,6 +4,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <wincrypt.h>
+#include <aclapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -114,11 +115,41 @@ static void auskunft(void) {
     printf("protokolle %d %d %lu\n", e, WSAGetLastError(), groesse / (DWORD)sizeof(WSAPROTOCOL_INFOW));
 }
 
+/* Sicherheitsbeschreibung aus Namen, dann eine zweite, die Besitzer und Liste der ersten übernimmt;
+   dazu die Ladesperre im PEB, an der Absturzmelder erkennen, ob sie in einer DllMain laufen */
+static void beschreibung(void) {
+    EXPLICIT_ACCESS_W a = {GENERIC_ALL, SET_ACCESS, NO_INHERITANCE, {NULL, NO_MULTIPLE_TRUSTEE, TRUSTEE_IS_NAME, TRUSTEE_IS_USER, L"CURRENT_USER"}};
+    TRUSTEE_W ich = a.Trustee;
+    PSECURITY_DESCRIPTOR eins = NULL, zwei = NULL;
+    ULONG n1 = 0, n2 = 0;
+    DWORD e1 = BuildSecurityDescriptorW(&ich, NULL, 1, &a, 0, NULL, NULL, &n1, &eins);
+    DWORD e2 = BuildSecurityDescriptorW(NULL, NULL, 0, NULL, 0, NULL, eins, &n2, &zwei);
+    PSID b1 = NULL, b2 = NULL;
+    PACL l = NULL;
+    BOOL da = FALSE, vor;
+    GetSecurityDescriptorOwner(eins, &b1, &vor);
+    GetSecurityDescriptorOwner(zwei, &b2, &vor);
+    GetSecurityDescriptorDacl(zwei, &da, &l, &vor);
+    printf("beschreibung %lu %lu, gueltig %d, laenge %d %d, besitzer %d, liste %d %d\n", e1, e2, IsValidSecurityDescriptor(zwei),
+           n1 == GetSecurityDescriptorLength(eins), n1 == n2, b1 && b2 && EqualSid(b1, b2), da, l ? l->AceCount : -1);
+    LocalFree(eins);
+    LocalFree(zwei);
+#ifdef _WIN64
+    BYTE *peb = (BYTE *)__readgsqword(0x60);
+    CRITICAL_SECTION *s = *(CRITICAL_SECTION **)(peb + 0x110);
+#else
+    BYTE *peb = (BYTE *)__readfsdword(0x30);
+    CRITICAL_SECTION *s = *(CRITICAL_SECTION **)(peb + 0xA0);
+#endif
+    printf("ladesperre %d, besitzer %d\n", s != NULL, s && s->OwningThread != NULL);
+}
+
 int main(int argc, char **argv) {
     if (argc == 5) return kind(argv);
     geheim();
     wecken();
     prozesse(argv[0]);
     auskunft();
+    beschreibung();
     return 0;
 }
