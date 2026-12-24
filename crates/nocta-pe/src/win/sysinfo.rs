@@ -1176,7 +1176,7 @@ extern "win64" fn GlobalHandle(p: usize) -> usize {
 pub(crate) unsafe extern "win64" fn LocalAlloc(flags: u32, size: usize) -> usize {
     GlobalAlloc(flags, size)
 }
-unsafe extern "win64" fn LocalFree(h: usize) -> usize {
+pub(crate) unsafe extern "win64" fn LocalFree(h: usize) -> usize {
     GlobalFree(h)
 }
 extern "win64" fn LocalLock(h: usize) -> usize {

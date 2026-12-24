@@ -2,8 +2,10 @@
 //! werden mit `nocta-run` ausgeführt. Ohne mingw-w64 werden die Tests mit Hinweis
 //! übersprungen; in der CI ist mingw-w64 installiert und `NOCTA_REQUIRE_MINGW=1` gesetzt.
 
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 fn src_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pe")
@@ -2236,6 +2238,178 @@ Sperrung unbekannt: 2 Glieder, Status 0x1000040, Richtlinie 1 0x80092013
 veraendert: 2 Glieder, Status 0x8, Richtlinie 1 0x80096004
 ";
     assert_eq!(out.replace('\r', ""), want);
+}
+
+/// Eine wartende Pipe-Instanz lässt sich vererben; das Kind bedient sie, auch wenn der Elternprozess
+/// seine schließt
+#[test]
+fn inherited_pipe_server() {
+    let Some(exe) = build("pipeerbe", "pipeerbe", &[]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let out = out.replace('\r', "");
+    let (child, parent): (Vec<&str>, Vec<&str>) = out.lines().partition(|l| l.starts_with("Kind:"));
+    assert_eq!(child, ["Kind: Name \\nocta_erbe, zweite Instanz 1, dritte 0 Fehler 231"], "{err}");
+    assert_eq!(parent, ["Name frei 0", "1 Kast 1", "1 Kast 2", "1 Kast 3", "Kind endet mit 7, danach frei 1"], "{err}");
+}
+
+/// openssl s_server auf einem freien Port; endet mit dem Test
+struct TlsServer {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+    port: String,
+}
+impl TlsServer {
+    fn start(dir: &Path, cert: &str, args: &str) -> TlsServer {
+        let mut c = Command::new("openssl");
+        c.args(["s_server", "-accept", "127.0.0.1:0", "-alpn", "http/1.1", "-cert", &format!("{cert}.pem"), "-key", "s.key"]);
+        c.args(["-cert_chain", "zwischen.pem"]).args(args.split(' ').filter(|a| !a.is_empty())).current_dir(dir);
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("openssl s_server");
+        let out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let (tx, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || out.lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
+        let mut s = TlsServer { child, lines, port: String::new() };
+        s.port = s.wait("ACCEPT").rsplit(':').next().unwrap().to_string();
+        s
+    }
+    fn wait(&self, part: &str) -> String {
+        loop {
+            let l = self.lines.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("„{part}“ kam nicht vom Server"));
+            if l.contains(part) {
+                return l;
+            }
+        }
+    }
+    fn say(&mut self, line: &str) {
+        self.child.stdin.as_mut().unwrap().write_all(line.as_bytes()).unwrap();
+    }
+}
+impl Drop for TlsServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Windows-eigenes TLS (Schannel): Abruf mit TLS 1.2 und 1.3, Schlüsselwechsel, und jedes Zertifikat,
+/// das nicht passt, wird abgelehnt
+#[test]
+fn schannel_tls_client() {
+    let Some(exe) = build("schannel", "schannel", &["-lsecur32", "-lws2_32", "-lcrypt32"]) else { return };
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tls-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let ssl = |args: &str| {
+        let o = Command::new("openssl").args(args.split(' ')).current_dir(&d).output().expect("openssl");
+        assert!(o.status.success(), "openssl {args}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    // Sperrliste unter einer http-Adresse, die in den Zertifikaten steht
+    let crl = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let crl_port = crl.local_addr().unwrap().port();
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let (served, dir) = (hits.clone(), d.clone());
+    std::thread::spawn(move || {
+        for s in crl.incoming() {
+            let mut s = s.unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(&s).read_line(&mut line).unwrap();
+            let file = line.split(' ').nth(1).unwrap_or("").trim_start_matches('/').to_string();
+            let body = std::fs::read(dir.join(&file)).unwrap_or_default();
+            served.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let code = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+            let _ = write!(s, "HTTP/1.1 {code}\r\nContent-Length: {}\r\n\r\n", body.len());
+            let _ = s.write_all(&body);
+        }
+    });
+
+    let key = "-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes";
+    let ca = "[ca]\ndefault_ca=c\n[c]\ndatabase=index\ndefault_md=sha256\ndefault_crl_days=9\ncrlnumber=nummer\ncrl_extensions=x\n[x]\nauthorityKeyIdentifier=keyid\n";
+    std::fs::write(d.join("nummer"), "01\n").unwrap();
+    std::fs::write(d.join("ca.cnf"), ca).unwrap();
+    std::fs::write(d.join("index"), "").unwrap();
+    ssl(&format!("req -x509 {key} -keyout ca.key -out ca.pem -days 9 -subj /CN=Wurzel"));
+    ssl(&format!("req {key} -keyout z.key -out z.csr -subj /CN=Zwischenstelle"));
+    ssl(&format!("req {key} -keyout s.key -out s.csr -subj /CN=nocta.test"));
+    let points = |list: &str| format!("crlDistributionPoints=URI:http://127.0.0.1:{crl_port}/{list}\n");
+    let server = "subjectAltName=DNS:nocta.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n";
+    let sign = |csr: &str, by: &str, out: &str, ext: String| {
+        std::fs::write(d.join("ext"), ext).unwrap();
+        ssl(&format!(
+            "x509 -req -in {csr}.csr -CA {by}.pem -CAkey {} -CAcreateserial -out {out}.pem -days 8 -extfile ext",
+            if by == "ca" { "ca.key" } else { "z.key" }
+        ));
+    };
+    sign("z", "ca", "zwischen", format!("basicConstraints=critical,CA:TRUE\nkeyUsage=keyCertSign,cRLSign\n{}", points("wurzel.crl")));
+    sign("s", "zwischen", "gut", format!("{server}{}", points("zwischen.crl")));
+    sign("s", "zwischen", "gesperrt", format!("{server}{}", points("zwischen.crl")));
+    sign("s", "zwischen", "ohne", server.to_string());
+    sign("s", "zwischen", "weg", format!("{server}{}", points("fehlt.crl")));
+    let z = "-config ca.cnf -cert zwischen.pem -keyfile z.key";
+    ssl(&format!("ca {z} -revoke gesperrt.pem"));
+    for (args, name) in [(z, "zwischen"), ("-config ca.cnf -cert ca.pem -keyfile ca.key", "wurzel")] {
+        ssl(&format!("ca {args} -gencrl -out {name}.crl.pem"));
+        ssl(&format!("crl -in {name}.crl.pem -outform DER -out {name}.crl"));
+    }
+    let data: Vec<u8> = (0..150_000u32).map(|i| (i * 7 + i / 251) as u8).collect();
+    std::fs::write(d.join("daten"), &data).unwrap();
+
+    let run = |trust: bool, args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+        c.arg(&exe).args(args).env("XDG_CACHE_HOME", d.join("cache")).env_remove("http_proxy").env_remove("HTTP_PROXY");
+        if trust {
+            c.env("SSL_CERT_FILE", d.join("ca.pem"));
+        }
+        let o = c.output().unwrap();
+        String::from_utf8_lossy(&o.stdout).replace('\r', "") + &String::from_utf8_lossy(&o.stderr)
+    };
+    let good = TlsServer::start(&d, "gut", "-WWW");
+    let fetch = |s: &TlsServer, trust, name: &str, rest: &[&str]| run(trust, &[&["holen", &s.port, name, "daten"], rest].concat());
+    // s_server schickt einen kurzen Kopf vor der Datei
+    let body: Vec<u8> = [b"HTTP/1.0 200 ok\r\nContent-type: text/plain\r\n\r\n".as_slice(), &data].concat();
+    let sum = body.iter().fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(u32::from(*b)));
+    let ok = |protocol: &str| {
+        format!("Protokoll {protocol}, 256 Bit, ALPN http/1.1, Zertifikate 2\ngesendet 0, gelesen {}, Summe {sum:#x}, Schluss 0\nEnde 0 0, frei 0 0\n", body.len())
+    };
+    assert_eq!(fetch(&good, true, "nocta.test", &[]), ok("0x800"));
+    assert_eq!(fetch(&good, true, "nocta.test", &["13"]), ok("0x2000"));
+    assert_eq!(fetch(&good, true, "boese.test", &["13"]), "Aufbau 0x80090322\n");
+    assert_eq!(fetch(&good, true, "-", &["12"]), "Aufbau 0x80090322\n");
+    assert_eq!(fetch(&good, true, "boese.test", &["12", "name-egal"]), ok("0x800"));
+    assert_eq!(fetch(&good, false, "nocta.test", &[]), "Aufbau 0x80090325\n");
+    assert_eq!(fetch(&good, false, "boese.test", &["13", "selbst"]), ok("0x2000"));
+    assert!(fetch(&good, true, "nocta.test", &["10"]).contains("Anmeldung 0x80090331\n"));
+
+    // Sperrlisten: je Adresse nur einmal geholt, danach aus dem Zwischenspeicher
+    let count = || hits.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(count(), 0, "ohne Auftrag wird nichts abgerufen");
+    assert_eq!(fetch(&good, true, "nocta.test", &["12", "sperre"]), ok("0x800"));
+    assert_eq!(fetch(&good, true, "nocta.test", &["13", "sperre"]), ok("0x2000"));
+    assert_eq!(count(), 2);
+    let revoked = TlsServer::start(&d, "gesperrt", "-WWW");
+    assert_eq!(fetch(&revoked, true, "nocta.test", &["12", "sperre"]), "Aufbau 0x80092010\n");
+    assert_eq!(fetch(&revoked, true, "nocta.test", &["12", "sperre-egal"]), "Aufbau 0x80092010\n");
+    let without = TlsServer::start(&d, "ohne", "-WWW");
+    assert_eq!(fetch(&without, true, "nocta.test", &["12", "sperre"]), "Aufbau 0x80092012\n");
+    let gone = TlsServer::start(&d, "weg", "-WWW");
+    assert_eq!(fetch(&gone, true, "nocta.test", &["12", "sperre"]), "Aufbau 0x80092013\n");
+    assert_eq!(fetch(&gone, true, "nocta.test", &["12", "sperre-egal"]), ok("0x800"));
+
+    // Gespräch mit Schlüsselwechsel (K verlangt von der Gegenseite eine Antwort)
+    let mut talk = TlsServer::start(&d, "gut", "");
+    let port = talk.port.clone();
+    std::thread::scope(|t| {
+        let client = t.spawn(|| run(true, &["reden", &port, "nocta.test"]));
+        talk.wait("erste Zeile");
+        talk.say("K\n");
+        std::thread::sleep(Duration::from_millis(300));
+        talk.say("Antwort eins\n");
+        talk.wait("zweite Zeile");
+        talk.say("Antwort zwei\n");
+        let want = "gesendet 0\nAntwort: Antwort eins\ngesendet 0\nAntwort: Antwort zwei\nerneuert 1\nEnde 0 0, frei 0 0\n";
+        assert_eq!(client.join().unwrap(), want);
+    });
+    drop((good, revoked, without, gone, talk));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// Bildschirme und Tastaturbelegung kommen aus der Sitzung; RDW_INTERNALPAINT bestellt Bilder;

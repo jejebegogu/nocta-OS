@@ -13,6 +13,8 @@ xkbcommon = { version = "0.7", default-features = false }
 # Zertifikatsketten für crypt32.dll prüfen (D-066)
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 rustls-pki-types = "1"
+# Schannel (TLS für Programme, die es Windows überlassen, D-075)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Vulkan braucht wl_display/wl_surface der C-Bibliothek (D-065); sie wird erst zur Laufzeit geladen
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 fontdue = "0.9"

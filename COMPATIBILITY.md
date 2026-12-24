@@ -791,8 +791,11 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     CertFreeCertificateContext, CertGetCertificateContextProperty, CertGetEnhancedKeyUsage,
     CryptCreateHash, CryptHashData, CryptGetHashParam, CryptDuplicateHash, CryptDestroyHash
     (Speicher ROOT/CA aus den Zertifikaten des Systems).
-  - **secur32:** QuerySecurityPackageInfoW, AcquireCredentialsHandleW, EnumerateSecurityPackagesW,
-    FreeContextBuffer, InitSecurityInterfaceW (noch ohne Sicherheitspakete, KI-PE-048).
+  - **secur32, sspicli:** InitSecurityInterfaceA/W, EnumerateSecurityPackagesA/W,
+    QuerySecurityPackageInfoA/W, AcquireCredentialsHandleA/W, FreeCredentialsHandle,
+    InitializeSecurityContextA/W, DeleteSecurityContext, ApplyControlToken, QueryContextAttributesA/W,
+    EncryptMessage, DecryptMessage, FreeContextBuffer (Schannel als Client, D-075, KI-PE-048; Test
+    `tests/pe/schannel.c`).
   - **advapi32, eventing:** RegConnectRegistryW, RegLoadKeyW, RegSaveKeyW,
     RegNotifyChangeKeyValue, CopySid, GetSidIdentifierAuthority, GetSidSubAuthorityCount,
     GetSidSubAuthority, LsaNtStatusToWinError, EventRegister, EventUnregister,
@@ -936,7 +939,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |
 | SQLite, ripgrep, clang-format, flatc, Cppcheck, Graphviz | je eine echte Aufgabe | läuft |
-| curl (Schannel) | HTTPS-Abruf | scheitert (KI-PE-048) |
+| curl 8.24 (Schannel) | HTTPS-Abruf von pypi.org, mit `--ssl-no-revoke` (die Sperrlisten waren aus der Testumgebung nicht erreichbar) | läuft |
 | Doxygen | Start | offen, `iconv.dll` fehlte im Paket |
 
 ### Fehlende Funktionen melden

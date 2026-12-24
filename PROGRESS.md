@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Windows-Programme bekommen HTTPS vom System (Windows-Thread, D-075)
+- secur32 bietet jetzt Schannel als Client: TLS 1.2 und 1.3 über rustls, ALPN, Schlüsselwechsel, ordentliches Beenden. Falscher Name, fremde Wurzel, abgelaufene und gesperrte Zertifikate werden abgelehnt. Test `schannel_tls_client` gegen `openssl s_server`, 64 und 32 Bit.
+- crypt32 und Schannel fragen auf Wunsch Sperrlisten ab und heben sie auf.
+- Das echte curl für Windows holt eine Seite von pypi.org (mit `--ssl-no-revoke`, weil die Testumgebung die Sperrlisten nicht erreicht).
+- Eine wartende Pipe-Instanz lässt sich vererben. Vorher drehte Chromiums Absturzmelder in jedem Electron-Programm auf einem Prozessorkern im Kreis und blieb nach dem Beenden übrig; mit Claude 0.14.10 geprüft. Test `inherited_pipe_server`.
+
 ### 2026-12-24 · Windows-Programme teilen sich Mutexe, Events, Semaphoren und Speicher (Windows-Thread, D-074)
 - Benannte Objekte gelten für alle Programme des Benutzers; namenlose lassen sich vererben und verdoppeln.
 - Neu: CreateEventEx, CreateMutexEx, CreateSemaphoreEx. SECURITY_ATTRIBUTES und bInheritHandle gelten jetzt auch hier.
@@ -119,8 +125,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Job-Objekte, Fasern (64 Bit), Konsolentasten, Ordnerüberwachung und lesbare Zertifikatsspeicher.
   Nachweis: Testsuite von nocta-pe in 64 und 32 Bit, neue Testprogramme `tests/pe/overlapped.c`,
   `runtime.c` und `msvc_eh.cpp`. Von Hand in einer Wegwerf-Umgebung liefen Node 22, Python 3.15,
-  CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Offen:
-  Windows-eigenes TLS (KI-PE-048).
+  CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Damals
+  offen: Windows-eigenes TLS (inzwischen D-075).
 - Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
   `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
   `cmake --build` mit Ninja.

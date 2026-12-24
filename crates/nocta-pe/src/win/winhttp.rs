@@ -35,6 +35,24 @@ fn host_port(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
+/// Proxy (`rechner:port`) für einen unverschlüsselten Abruf bei `address` (auch `rechner:port`)
+pub(super) fn http_proxy_for(address: &str) -> Option<String> {
+    let proxy = env("http_proxy")?;
+    if env("no_proxy").is_some_and(|l| bypassed(&l, address)) {
+        return None;
+    }
+    let p = host_port(&proxy)?;
+    Some(if p.contains(':') { p.to_string() } else { format!("{p}:80") })
+}
+fn bypassed(no_proxy: &str, address: &str) -> bool {
+    let host = address.rsplit_once(':').map_or(address, |a| a.0);
+    no_proxy
+        .split(',')
+        .map(|p| p.trim().trim_start_matches("*.").trim_start_matches('.'))
+        .filter(|p| !p.is_empty())
+        .any(|p| p == "*" || p.eq_ignore_ascii_case(host) || host.to_ascii_lowercase().ends_with(&format!(".{}", p.to_ascii_lowercase())))
+}
+
 /// Windows-Schreibweise der Proxyliste, z. B. `http=a:80;https=b:81`
 fn proxy_list(http: Option<&str>, https: Option<&str>) -> Option<String> {
     let parts: Vec<String> =
@@ -155,5 +173,7 @@ mod tests {
         assert_eq!(proxy_list(Some("socks5://a:1"), None), None);
         assert_eq!(bypass_list(".firma.de, localhost,").as_deref(), Some("*.firma.de;localhost"));
         assert_eq!(bypass_list(""), None);
+        assert!(bypassed("localhost,.Firma.de", "crl.firma.de:80") && bypassed("127.0.0.1", "127.0.0.1:81"));
+        assert!(!bypassed("firma.de", "andrefirma.de:80") && !bypassed("", "a.de:80"));
     }
 }

@@ -3,10 +3,10 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
-- **KI-PE-048** · SSPI ohne Sicherheitspakete (seit 2026-12-24): secur32 meldet
-  SEC_E_SECPKG_NOT_FOUND für Schannel, Negotiate, NTLM und Kerberos. Programme, die TLS nur über
-  Windows machen (z. B. curl aus Windows), können kein HTTPS. Programme mit eigenem TLS (OpenSSL,
-  z. B. Node und Python) sind nicht betroffen. Plan: eigenes Schannel über rustls.
+- **KI-PE-048** · SSPI nur mit Schannel als Client (seit 2026-12-24, D-075): TLS 1.2 und 1.3 gehen, TLS 1.3
+  wie unter Windows nur mit SCH_CREDENTIALS. Es fehlen TLS als Server, Client-Zertifikate, TLS 1.0/1.1,
+  das Abschalten einzelner Verfahren, Kanalbindung und Wiederaufnahme von Sitzungen; Negotiate, NTLM und
+  Kerberos melden SEC_E_SECPKG_NOT_FOUND. Eine Liste erlaubter Verfahren in SCHANNEL_CRED wird übergangen.
 - **KI-PE-049** · Job-Objekte (seit 2026-12-24): gelten nur im Prozess, der sie anlegt.
   Grenzen für Speicher, Rechenzeit oder Prozesszahl werden mit ERROR_NOT_SUPPORTED abgelehnt.
 - **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft keine
@@ -83,8 +83,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
   Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Speicher des Systems sind nur lesbar.
-  Zertifikatsketten werden geprüft (D-066), Sperrungen aber nicht abgefragt: Verlangt ein Programm das,
-  lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
+  Zertifikatsketten werden geprüft (D-066), Sperrungen auf Wunsch über Sperrlisten (D-075), nicht über
+  OCSP: Ohne erreichbare Liste lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
   signierte Nachrichten (CryptMsg*, CryptQueryObject), PFX-Dateien und
   BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
