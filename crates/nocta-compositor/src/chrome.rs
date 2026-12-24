@@ -474,7 +474,7 @@ fn titlebar_impl(key: &TitlebarKey, backdrop: Option<Option<&[u8]>>) -> Vec<u8> 
     if let Some(backdrop) = backdrop {
         fill_backdrop(&mut pm, &shape, backdrop, tf);
         pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
-        grain(&mut pm, t.window.grain);
+        grain(&mut pm, nocta_design::look::look().window_grain());
     }
     // 2a. Kopfzeile minimal heller als der Körper (gleiches Glas, nur etwas mehr Licht) und
     // eine hauchfeine Kante zum Inhalt, die zu den Seiten ausläuft – Unterschied ja, Deckel nein.
@@ -589,7 +589,7 @@ fn body_impl(w: i32, h: i32, maximized: bool, backdrop: Option<Option<&[u8]>>, s
     if let Some(backdrop) = backdrop {
         fill_backdrop(&mut pm, &shape, backdrop, tf);
         pm.fill_path(&shape, &paint(glass_fill(false)), FillRule::Winding, tf, None);
-        grain(&mut pm, tokens().window.grain);
+        grain(&mut pm, nocta_design::look::look().window_grain());
     }
     // Bauch: inset 0 -14px 24px -12px belly
     let belly = 14.0f32.min(hf);
@@ -683,7 +683,7 @@ fn panel_impl(w: i32, h: i32, radius: f32, backdrop: Option<&[u8]>, scale: i32) 
     }
     pm.fill_path(&shape, &paint(with_alpha(t.color("sheen"), 0.25)), FillRule::Winding, tf, None);
     if backdrop.is_some() {
-        grain(&mut pm, t.window.grain);
+        grain(&mut pm, nocta_design::look::look().window_grain());
     }
     let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
     mask.fill_path(&shape, FillRule::Winding, true, tf);

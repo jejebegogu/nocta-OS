@@ -4,6 +4,7 @@
 //! bettet die Datei zur Compile-Zeit ein, parst und validiert sie und kann daraus ein
 //! QML-Singleton für Shell und System-Apps erzeugen.
 
+pub mod look;
 pub mod motion;
 pub mod wallpaper;
 

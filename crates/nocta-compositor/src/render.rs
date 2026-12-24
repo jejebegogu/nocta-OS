@@ -612,6 +612,17 @@ where
     };
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+    // Körnung geändert (Einstellungen → Anzeige): Hintergrund und Fensterrahmen neu rastern
+    {
+        thread_local! { static LOOK: std::cell::Cell<Option<nocta_design::look::Look>> = const { std::cell::Cell::new(None) }; }
+        let now_look = nocta_design::look::look();
+        if LOOK.with(|l| l.replace(Some(now_look))).is_some_and(|old| old != now_look) {
+            state.wallpaper.borrow_mut().clear();
+            for w in state.space.elements() {
+                decorations::forget_chrome(w);
+            }
+        }
+    }
     {
         // Je Bildschirmgröße ein Hintergrundbild: bei mehreren Bildschirmen mit verschiedenen
         // Auflösungen würde ein einzelner Zwischenspeicher sonst in jedem Bild neu erzeugt.

@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Körnung regelbar (Design-Thread)
+- Einstellungen → Anzeige → Glas → Körnung (0–100 %, Vorgabe unverändert 100 % = window.grain 6).
+  `nocta-ctl set grain N`, Datei ~/.config/nocta/look (nocta-design::look). Der Compositor
+  rastert Hintergrund und Fensterrahmen bei Änderung neu; der Hintergrund behält eine
+  Restkörnung gegen Farbringe (Vergleichsbilder zeigten Ringe ganz ohne).
+- Nachweis: headless `set grain 0` im laufenden Compositor senkt die Pixelunruhe im Hintergrund
+  von 0,51 auf 0,22 und auf dem Fensterglas von 5,8 auf 3,3 (mittlere Nachbardifferenz).
 ### 2026-12-24 · Windows-Programme haben Ton (Windows-Thread, D-068)
 - WASAPI (Wiedergabe, Mikrofon, Mitschnitt der Ausgabe), waveOut und Multimedia-Timer, 64 und 32 Bit.
 - Nachweis: `sound_playback_and_loopback` spielt Töne und schneidet sie beim Tonserver mit; Höhe, Länge und
