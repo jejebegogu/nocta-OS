@@ -14,24 +14,31 @@ pub struct MoveGrab {
     start: GrabStartData<Nocta>,
     window: Window,
     initial: Point<i32, Logical>,
+    /// Noch nicht losgezogen: ein bloßer Klick auf die Titelleiste ändert nichts an Größe oder Lage
+    armed: bool,
+}
+
+/// So weit muss der Zeiger wandern, bevor ein Klick zum Ziehen wird
+fn drag_threshold() -> f64 {
+    *nocta_design::tokens().spacing.get("sm").unwrap_or(&8) as f64
 }
 
 pub fn start_move(state: &mut Nocta, pointer: &PointerHandle<Nocta>, window: Window, start: GrabStartData<Nocta>, serial: Serial) {
     let Some(initial) = state.space.element_location(&window) else {
         return;
     };
-    // Maximierte Fenster werden beim Ziehen wiederhergestellt.
-    if window.toplevel().is_some_and(|t| {
-        t.with_pending_state(|s| {
-            s.states.contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Maximized)
-        })
-    }) {
-        state.set_maximized(&window, false);
+    pointer.set_grab(state, MoveGrab { start, window, initial, armed: true }, serial, Focus::Clear);
+}
+
+/// Erst beim echten Losziehen: maximierte Fenster wiederherstellen, eingerastete auf die alte
+/// Größe (bleiben unter dem Zeiger). Vorher stellte schon ein einfacher Klick sie zurück.
+fn begin_drag(state: &mut Nocta, grab: &mut MoveGrab) {
+    grab.armed = false;
+    if crate::decorations::is_maximized(&grab.window) {
+        state.set_maximized(&grab.window, false);
     }
-    // Eingerastete Fenster bekommen ihre alte Größe zurück und bleiben unter dem Zeiger
-    state.unsnap_window(&window, Some(start.location));
-    let initial = state.space.element_location(&window).unwrap_or(initial);
-    pointer.set_grab(state, MoveGrab { start, window, initial }, serial, Focus::Clear);
+    state.unsnap_window(&grab.window, Some(grab.start.location));
+    grab.initial = state.space.element_location(&grab.window).unwrap_or(grab.initial);
 }
 
 impl PointerGrab<Nocta> for MoveGrab {
@@ -44,6 +51,12 @@ impl PointerGrab<Nocta> for MoveGrab {
     ) {
         handle.motion(data, None, event);
         let delta = event.location - self.start.location;
+        if self.armed {
+            if delta.x.hypot(delta.y) < drag_threshold() {
+                return;
+            }
+            begin_drag(data, self);
+        }
         let mut new: Point<i32, Logical> = (self.initial.to_f64() + delta).to_i32_round();
         // Titelleiste darf nicht über den oberen Bildschirmrand geschoben werden.
         let top = crate::decorations::frame_top(&self.window);
@@ -69,7 +82,7 @@ impl PointerGrab<Nocta> for MoveGrab {
         handle.button(data, event);
         const BTN_LEFT: u32 = 0x110;
         if !handle.current_pressed().contains(&BTN_LEFT) {
-            crate::snap::drag_end(data, true);
+            crate::snap::drag_end(data, !self.armed);
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }

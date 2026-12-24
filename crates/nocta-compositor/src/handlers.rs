@@ -492,7 +492,13 @@ impl Nocta {
             });
             self.space.map_element(window.clone(), (out.loc.x, out.loc.y + tb), true);
         } else {
-            let restore = data.restore.take();
+            // Ohne brauchbare alte Größe (z. B. App startete maximiert, alte Größe 0×0): zwei
+            // Drittel der Fläche, mittig – sonst schrumpfte das Fenster beim Zurückholen auf
+            // fast nichts und wirkte wie verschwunden.
+            let restore = data.restore.take().filter(|r| r.size.w >= 200 && r.size.h >= 150).or_else(|| {
+                let (w, h) = (out.size.w * 2 / 3, (out.size.h * 2 / 3).max(150));
+                Some(Rectangle::new((out.loc.x + (out.size.w - w) / 2, out.loc.y + (out.size.h - h) / 2 + tb).into(), (w, h - tb).into()))
+            });
             toplevel.with_pending_state(|s| {
                 s.states.unset(xdg_toplevel::State::Maximized);
                 s.size = restore.map(|r| r.size);

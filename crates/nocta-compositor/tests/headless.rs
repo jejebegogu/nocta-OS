@@ -1327,6 +1327,109 @@ fn alt_tab_full_sequence() {
     assert_eq!(focused_title(&c), order[10 % order.len()]);
 }
 
+/// Viele Fenster, Klick in die Alt+Tab-Ansicht mit getrenntem Drücken und Loslassen, Alt vor,
+/// während oder nach dem Klick losgelassen: nichts minimiert, keine Taste bleibt hängen.
+#[test]
+fn alt_tab_click_with_many_windows() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    let c = start_with_size("alttabmany", "1280x800");
+    let _w: Vec<_> = (0..20).map(|i| open_window(&c.runtime, &c.socket, &format!("Fenster {i}"), 0xFF203040 + i)).collect();
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uy, uw, uh) = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap()).into();
+    let (cw, ch, gap, pad) = (252i64, 198i64, 8i64, 14i64);
+    let fit = |avail: i64, cell: i64| ((avail - 2 * pad + gap) / (cell + gap)).max(1);
+    let cols = fit(uw * 92 / 100, cw).min(6);
+    let rows = (20 + cols - 1) / cols;
+    let rows = rows.min(fit(uh * 85 / 100, ch));
+    let (gw, gh) = (cols * cw + (cols - 1) * gap + 2 * pad, rows * ch + (rows - 1) * gap + 2 * pad);
+    let (ox, oy) = (ux + (uw - gw) / 2, uy + (uh - gh) / 2);
+    let cell = |i: i64| (ox + pad + (i % cols) * (cw + gap) + cw / 2, oy + pad + (i / cols) * (ch + gap) + ch / 2);
+    let positions = |c: &Compositor| -> Vec<(i64, i64)> {
+        ipc(c, serde_json::json!({"cmd": "windows"}))["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| (w["x"].as_i64().unwrap(), w["y"].as_i64().unwrap()))
+            .collect()
+    };
+    for (round, alt_at) in ["vorher", "dazwischen", "danach"].iter().enumerate() {
+        key(&c, ALT, "press");
+        key(&c, TAB, "press");
+        key(&c, TAB, "release");
+        let order: Vec<String> = ipc(&c, serde_json::json!({"cmd": "switcher"}))["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["title"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(order.len(), 20);
+        let target = 5 + round as i64;
+        let (x, y) = cell(target);
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y}));
+        if *alt_at == "vorher" {
+            // Alt loslassen übernimmt die Tastatur-Auswahl; der Klick trifft danach normale Fenster
+            key(&c, ALT, "release");
+        }
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "press"}));
+        if *alt_at == "dazwischen" {
+            key(&c, ALT, "release");
+        }
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 3, "y": y + 2}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
+        if *alt_at == "danach" {
+            key(&c, ALT, "release");
+        }
+        let w = ipc(&c, serde_json::json!({"cmd": "windows"}));
+        let minimized: Vec<&str> =
+            w["windows"].as_array().unwrap().iter().filter(|w| w["minimized"] == true).map(|w| w["title"].as_str().unwrap()).collect();
+        assert!(minimized.is_empty(), "Alt {alt_at}: minimiert {minimized:?}");
+        if *alt_at != "vorher" {
+            assert_eq!(focused_title(&c), order[target as usize], "Alt {alt_at}");
+        }
+        // Keine hängende Taste: Zeiger bewegen verschiebt kein Fenster
+        let before = positions(&c);
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 150, "y": y + 90}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 200, "y": y + 120}));
+        assert_eq!(positions(&c), before, "Alt {alt_at}: Fenster folgt der Maus ohne gedrückte Taste");
+    }
+}
+
+/// Ein einfacher Klick auf die Titelleiste ändert nichts (auch nicht bei maximierten oder
+/// eingerasteten Fenstern); Doppelklick maximiert und stellt wieder her.
+#[test]
+fn titlebar_click_keeps_window_double_click_maximizes() {
+    let c = start("titleclick");
+    let (_c, _q, _s, _t) = open_window(&c.runtime, &c.socket, "Kopf", 0xFF446688);
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    let click = |c: &Compositor, x: i64, y: i64| {
+        ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
+        ipc(c, serde_json::json!({"cmd": "pointer", "x": x + 1, "y": y}));
+        ipc(c, serde_json::json!({"cmd": "pointer", "x": x + 1, "y": y, "button": "release"}));
+    };
+    let w0 = window_by_title(&c, "Kopf");
+    let (x, y) = xy(&w0);
+    click(&c, x + 60, y - tb / 2);
+    let w1 = window_by_title(&c, "Kopf");
+    assert_eq!((xy(&w1), w1["minimized"].clone(), w1["maximized"].clone()), ((x, y), false.into(), false.into()));
+    // Doppelklick maximiert
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.double_click as u64 + 100));
+    click(&c, x + 60, y - tb / 2);
+    click(&c, x + 60, y - tb / 2);
+    assert_eq!(window_by_title(&c, "Kopf")["maximized"], true);
+    // Einfacher Klick auf die Titelleiste des maximierten Fensters: bleibt maximiert
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.double_click as u64 + 100));
+    let (mx, my) = xy(&window_by_title(&c, "Kopf"));
+    click(&c, mx + 200, my - tb / 2);
+    let w2 = window_by_title(&c, "Kopf");
+    assert_eq!((w2["maximized"].clone(), w2["minimized"].clone()), (true.into(), false.into()));
+    // Doppelklick stellt wieder her
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.double_click as u64 + 100));
+    click(&c, mx + 200, my - tb / 2);
+    click(&c, mx + 200, my - tb / 2);
+    assert_eq!(window_by_title(&c, "Kopf")["maximized"], false);
+}
+
 // ---- Medientasten und Einblendung ------------------------------------------------------------
 
 #[test]
