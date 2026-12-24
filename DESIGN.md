@@ -137,6 +137,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Grund als Material erkennbar ist.
 - Apps legen keinen eigenen Schleier über das Glas (foot: `alpha=0`), sonst entsteht ein Band
   zwischen Titelleiste und Inhalt.
+- **Tab-Anzeige im Nocta-Terminal** (`tabs.rs`): zugeklappt nur ein Griff (74×18 px, `state-hover`,
+  „3 Tabs“ mit Pfeil) rechts im oberen Innenabstand. Ausgeklappt eine 40-px-Leiste, die das Terminal
+  nach unten schiebt (`open`/`ease-spring`, zu mit `close`): Karten 28 px hoch, höchstens 200 px
+  breit, dahinter ein Plus. Der Griff bleibt beim Klappen unter dem Zeiger. Die Auswahl
+  (`state-selected` mit Akzentstrich) dehnt sich beim Wechsel, das × füllt sich rund mit `danger`
+  und fehlt beim einzigen Tab. Schrift Inter `size-caption`, unabhängig von Strg+Plus.
 - **Systemleiste** (`nocta-panel`): schwebende Glaspille oben, Abstand `spacing.sm` zu Rand und
   Seiten, Höhe `panel.height`. Links Lagunen-Punkt + Titel des aktiven Fensters (ohne Fenster:
   Wortmarke „Nocta“ in `text-secondary`), Mitte Uhrzeit (semibold), rechts Datum (`text-secondary`,
@@ -146,6 +152,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   verbundener Geräte (Symbol der Geräteart + gefüllte Batterie + Prozent; unter 25 % `warning`,
   unter 10 % `danger`, lädt `success`), Kalender-Lauftext (230 px, Ränder ausgeblendet, hält unter
   dem Zeiger an). Wird es rechts eng, weicht die Mitte nach links aus.
+  „Automatisch verstecken“: Leiste und Insel gleiten zusammen nach oben weg und kommen, wenn der
+  Zeiger den oberen Rand berührt; Fenster bekommen den Platz.
 - **Insel** (`nocta-island`, D-090): fast schwarze Pille in der Leiste, dahinter ein Schein in den
   Farben des Covers. Laufende Dinge bekommen je eine eigene Pille, die sich wie ein Tropfen
   abschnürt: Timer und Pomodoro mit Kreis (beginnt oben, im Uhrzeigersinn) und Restzeit
@@ -153,12 +161,16 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   blenden mit Unschärfe über, Reiter unten. Esc oder Klick daneben schließt.
 - **Desktop-Widgets** (`nocta-widget`, D-091): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
   Seiten wie in der Insel. Mit Tastaturfokus eine Lagunen-Kante. Rechtsklick öffnet das Menü.
-- **Dock** (`nocta-dock`): Glaspille unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
+- **Dock** (`nocta-dock`): Glaspille, Vorgabe unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
   Innenabstand `dock.padding`, Lücke `spacing.sm`. Angeheftete Apps (`~/.config/nocta/dock`, eine
   Desktop-ID je Zeile) zuerst, laufende nicht angeheftete hinter einem Trenner. Laufend = Punkt
   `text-secondary` unter dem Icon, aktiv = Lagunen-Punkt. Hover: Glaskachel `state-hover` hinter
   dem Icon, Icon hebt sich 2 px; gedrückt: Icon sinkt und schrumpft auf 94 %. Klick: App ohne
   Fenster starten; aktives Fenster minimieren; sonst nach vorn holen bzw. zurückholen.
+  Einstellbar (Einstellungen → Dock, D-104): Größe 28–96 px (alle Maße wachsen mit), Rand unten,
+  links oder rechts, Ausrichtung, über die ganze Kante gestreckt, Verstecken (gleitet
+  aus dem Bild, klappt am Rand aus). Widgets sind so hoch wie ein Symbol; an der Seite
+  stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.
   Apps ohne Icon bekommen ein Ersatz-Icon: abgerundetes Quadrat (22 %) im Palettenverlauf mit Initial.
 - **Launcher** (`nocta-launcher`, Super+Leertaste): Glasfläche 620 px breit, oben mittig (140 px
   vom Rand), Overlay-Ebene mit exklusiver Tastatur. Suchfeld als eingelassenes Glas

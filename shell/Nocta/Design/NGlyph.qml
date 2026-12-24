@@ -55,6 +55,7 @@ Canvas {
             c.moveTo(4.5, 5); c.lineTo(5.5, 15.5); c.lineTo(12.5, 15.5); c.lineTo(13.5, 5); c.stroke(); break;
         case "drive": c.rect(2.5, 6.5, 13, 6); c.stroke(); c.beginPath(); c.arc(12.5, 9.5, 0.9, 0, Math.PI * 2); c.fill(); break;
         case "panel": c.rect(2.5, 2.5, 13, 13); c.moveTo(2.5, 6.5); c.lineTo(15.5, 6.5); c.stroke(); break;
+        case "dock": c.rect(2.5, 2.5, 13, 13); c.stroke(); for (let i = 0; i < 3; i++) c.fillRect(4.6 + i * 3.3, 11.2, 2.2, 2.2); break;
         case "widgets": c.rect(2.5, 2.5, 5.5, 5.5); c.rect(10.5, 2.5, 5, 9); c.rect(2.5, 10.5, 5.5, 5); c.stroke(); break;
         case "more": // drei Punkte
             for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(4 + i * 5, 9, 1.5, 0, Math.PI * 2); c.fill(); }

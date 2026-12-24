@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
+- Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
+  Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
+- Neu: Dock nur auf dem Hauptbildschirm, gespiegelt oder je Bildschirm eigen; Größe, Rand, Ausrichtung, Strecken,
+  Verstecken (immer oder nur bei Bedarf), Fenster neben, unter oder über dem Dock, Widgets (Starter, Uhr, Wetter, Medien,
+  Timer, Auslastung, Papierkorb). Die Leiste kann sich verstecken. Seite „Dock“ in den Einstellungen.
+- Maximierte und eingerastete Fenster passen sich an, wenn sich der freie Platz ändert.
+- Nachweis: `crates/nocta-compositor/tests/dock.rs` (echtes Dock, zwei Bildschirme), Unit-Tests in nocta-shell,
+  Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
 ### 2026-12-24 · App-Center: ganze Seite scrollt, schöne Debian-Einträge, Azahar (Design-Thread)
 - Entdecken: Beliebt und Empfohlen scrollen gemeinsam, nur die Suche bleibt oben; Updates-Kopf
   scrollt mit. Doppelte Einträge (OBS, GIMP) unter Empfohlen ausgeblendet.
@@ -590,3 +599,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Terminal und Aufgabenverwaltung (Design-Durchgang, 2026-12-24)
 - Terminal (foot): Schrift JetBrains Mono 10,5 (Paket war schon im Image, Rückfall monospace), Zeilenhöhe 15, Fenstertitel „Terminal“. Farben und Glas passten schon (headless mit Farbtabelle, git log und ls geprüft).
 - Aufgabenverwaltung: Prozesszeilen zeigen echte App-Icons, sonst den Anfangsbuchstaben. Der Bildlieferant liegt jetzt geteilt in apps/shared/iconprovider.h (Einstellungen und Aufgabenverwaltung) und findet Icons auch über Desktop-Einträge (Programmname aus Exec, StartupWMClass); ohne Treffer liefert er 1×1 durchsichtig statt einer Qt-Warnung je Abruf.
+
+### Nocta-Terminal: ausklappbare Tab-Anzeige (2026-12-24)
+- Griff „Tabs“ oben rechts, auch bei nur einem Tab. Ausgeklappt: Tabs wählen, mit × oder Mittelklick schließen, mit Plus neu öffnen (`crates/nocta-terminal/src/tabs.rs`). Ersetzt die feste Leiste ab zwei Tabs. Titel in Inter statt in der mit Strg+Plus wachsenden Terminalschrift.
+- Nachweis: im Headless-Compositor mit fish durchgeklickt (aufklappen, Plus, wechseln, tippen, × und Mittelklick, von selbst zuklappen beim letzten Tab, zehn Tabs, Textauswahl aus dem Terminal bis über die Leiste), Bewegung in Zeitlupe begutachtet, scharf mit NOCTA_SCALE=2. 5 neue Unit-Tests. Auf echter Hardware noch ungesehen.
