@@ -6,6 +6,8 @@ SRC="$2"
 
 # Systemdateien aus dem Repo
 cp -rT --no-preserve=ownership "$SRC/system/overlay" "$R"
+# GSettings-Vorgaben aus dem Overlay (90_nocta.gschema.override: dunkles Farbschema fürs Portal)
+chroot "$R" glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 
 # Die eigene Paketquelle (D-036) entsteht erst nach einem grünen Image-Lauf auf main. Während
 # des Baus darf sie apt-get update nicht scheitern lassen: beiseitelegen, am Ende zurück.
