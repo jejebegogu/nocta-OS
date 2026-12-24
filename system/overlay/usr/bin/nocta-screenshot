@@ -1,8 +1,8 @@
 #!/bin/sh
 # Bildschirmfoto (D-043): Druck = ganzer Bildschirm (unter dem Zeiger), Umschalt+Druck oder
 # Super+Umschalt+S (wie Windows) = Bereich
-# mit der Maus wählen. Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
-# Bild in die Zwischenablage. Nutzt grim/slurp über wlr-screencopy.
+# wählen (nocta-shot). Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
+# Bild in die Zwischenablage. Nutzt grim über wlr-screencopy.
 # Der Compositor hält alle Bildschirme beim Tastendruck an und liefert grim genau diese Pixel
 # (D-103); ohne Kürzel gestartet, bittet das Skript selbst darum.
 set -u
@@ -15,9 +15,28 @@ if [ -z "${NOCTA_FROZEN:-}" ] && [ -n "${NOCTA_IPC:-}" ]; then
     nocta-compositor ipc "$NOCTA_IPC" "{\"cmd\":\"freeze\",\"area\":$area,\"pid\":$$}" >/dev/null 2>&1
 fi
 if [ "$area" = true ]; then
-    # Kein Schleier über dem Bild: jeder Pixel bleibt, wie er war. Rahmen im Akzent (tokens.toml)
-    geo=$(slurp -d -b 00000000 -s 00000000 -c 5EE8D2FF -w 2) || exit 0   # Esc: abgebrochen
-    grim -g "$geo" "$file" || exit 1
+    # Leiste oben: Ausschnitt, Fenster, Bildschirm, alle Bildschirme, freie Form (D-111).
+    # Leere Antwort: abgebrochen. Kann nocta-shot nicht starten, bleibt slurp für den Ausschnitt;
+    # ohne Schleier, damit jeder Pixel bleibt, wie er war. Rahmen im Akzent (tokens.toml)
+    wahl=$(nocta-shot) || wahl="bereich $(slurp -d -b 00000000 -s 00000000 -c 5EE8D2FF -w 2)"
+    was=${wahl%% *}
+    rest=${wahl#* }
+    case "$was" in
+        teil)
+            # Bildschirm in voller Auflösung, zuschneiden ohne Umrechnen: NAME X Y B H [Punkte]
+            out=${rest%% *}
+            # shellcheck disable=SC2086 # Maße sind absichtlich einzelne Argumente
+            grim -t ppm -o "$out" - | nocta-shot --teil "$file" ${rest#* } || exit 1 ;;
+        bereich) [ -n "$rest" ] || exit 0; grim -g "$rest" "$file" || exit 1 ;;
+        bildschirm) grim -o "$rest" "$file" || exit 1 ;;
+        alles) grim "$file" || exit 1 ;;
+        form)
+            punkte=${rest##* }
+            geo=${rest% *}
+            breite=${geo#* }
+            grim -g "$geo" "$file" && nocta-shot --form "$file" "${breite%x*}" "$punkte" || exit 1 ;;
+        *) exit 0 ;;
+    esac
 else
     # Bildschirm unter dem Zeiger (mehrere Monitore); ohne Angabe alle
     out="${NOCTA_SHOT_OUTPUT:-}"

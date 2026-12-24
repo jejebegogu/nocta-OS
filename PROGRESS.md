@@ -27,6 +27,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Ein verstecktes Dock kommt beim Wischen vom Rand und bleibt, bis man woanders tippt (`tests/dock.rs`).
 - Auf dem Framework Laptop 12 noch nicht getestet (KI-INPUT-003).
 
+### 2026-12-24 · App-Center: Flathub- und Windows-Treffer mit Symbol und Installieren-Knopf (Design-Thread)
+- WinPage: Zeilen mit AppIcon, Kurzbeschreibung (summary) und InstallButton direkt in der Zeile;
+  Details weiter per Klick. nocta-flatpak liefert `icon` aus den lokalen Flathub-AppStream-Daten
+  (Test icon_from_local_appstream). Headless mit Ersatz-nocta-flatpak geprüft; mit echtem Flathub
+  noch nicht (kein Zugang im Container). Windows-Treffer: summary/icon fehlen noch in nocta-winget
+  search (Windows-Thread angefragt), dort Herausgeber und Buchstabe.
 ### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
 - Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
   Dock als „Erste Schritte“, weil beide dasselbe Programm starten.
@@ -55,6 +61,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
   `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
   `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Auswahlleiste beim Bildschirmfoto (D-111)
+- Super+Umschalt+S: Leiste oben mit Ausschnitt, Fenster, Ganzer Bildschirm (bei mehreren: Ein
+  Bildschirm / Alle Bildschirme) und Freie Form. Tasten 1–5 und Tab wählen, Esc oder Rechtsklick
+  bricht ab. Die Leiste wandert mit dem Zeiger auf den anderen Bildschirm und ist beim Ziehen weg.
+- Nachweis: `shot_selection_gets_frozen_windows_and_the_pointer_without_motion`, fünf Tests in
+  `shot.rs`; Durchlauf mit echtem grim (Pixman mit zwei Bildschirmen, GLES bei 100 % und 150 %): Fotos
+  pixelgleich mit dem Bild vom Tastendruck, Leiste nie darauf. Auf echter Hardware (DRM) nicht geprüft.
 
 ### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
 - Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
