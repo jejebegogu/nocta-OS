@@ -90,33 +90,6 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Auf dem Schreibtisch"
-        Repeater {
-            model: p.d.items
-            delegate: NRow {
-                required property var modelData
-                title: modelData.name
-                Act { text: "Entfernen"; onClicked: p.show(ctl.run(["widgets", "remove", String(modelData.id)])) }
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
-            Flow {
-                Layout.fillWidth: true; spacing: 8
-                Repeater {
-                    model: p.d.kinds
-                    delegate: Act {
-                        required property var modelData
-                        text: "+ " + modelData.name
-                        onClicked: p.show(ctl.run(["widgets", "add", modelData.id]))
-                    }
-                }
-            }
-            Note { text: "Auf dem Schreibtisch einfach verschieben. Rechtsklick auf den Hintergrund fügt direkt dort eins hinzu." }
-        }
-    }
-
-    NGroup {
         title: "Schnellansicht oben in der Leiste"
         Repeater {
             model: p.d.pages
@@ -161,6 +134,33 @@ ColumnLayout {
                 current: p.d.fill ? "fill" : "drain"
                 onPicked: v => p.saveIsland({ fill: v === "fill" })
             }
+        }
+    }
+
+    NGroup {
+        title: "Auf dem Schreibtisch"
+        Repeater {
+            model: p.d.items
+            delegate: NRow {
+                required property var modelData
+                title: modelData.name
+                Act { text: "Entfernen"; onClicked: p.show(ctl.run(["widgets", "remove", String(modelData.id)])) }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
+            Flow {
+                Layout.fillWidth: true; spacing: 8
+                Repeater {
+                    model: p.d.kinds
+                    delegate: Act {
+                        required property var modelData
+                        text: "+ " + modelData.name
+                        onClicked: p.show(ctl.run(["widgets", "add", modelData.id]))
+                    }
+                }
+            }
+            Note { text: "Auf dem Schreibtisch einfach verschieben. Rechtsklick auf den Hintergrund fügt direkt dort eins hinzu." }
         }
     }
 
