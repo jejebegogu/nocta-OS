@@ -167,8 +167,14 @@ Window {
                             width: parent.width - 340; height: parent.height
                             Rectangle {
                                 id: chip; width: 22; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
-                                color: modelData.own ? Qt.rgba(0.37, 0.91, 0.82, 0.18) : Qt.rgba(1, 1, 1, 0.07)
-                                Text { anchors.centerIn: parent; text: modelData.name.charAt(0).toUpperCase(); color: modelData.own ? Theme.colorAccent : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold }
+                                color: pic.visible ? "transparent" : (modelData.own ? Qt.rgba(0.37, 0.91, 0.82, 0.18) : Qt.rgba(1, 1, 1, 0.07))
+                                // Echtes App-Icon, sonst der Anfangsbuchstabe
+                                Image {
+                                    id: pic; anchors.fill: parent; sourceSize: Qt.size(44, 44); smooth: true; mipmap: true
+                                    source: "image://appicon/" + modelData.name
+                                    visible: status === Image.Ready && implicitWidth > 1
+                                }
+                                Text { visible: !pic.visible; anchors.centerIn: parent; text: modelData.name.charAt(0).toUpperCase(); color: modelData.own ? Theme.colorAccent : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold }
                             }
                             Text {
                                 anchors.left: chip.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
