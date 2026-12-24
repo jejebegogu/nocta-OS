@@ -170,6 +170,15 @@ extern "win64" fn PdhCollectQueryData(_query: usize) -> u32 {
 extern "win64" fn PdhGetFormattedCounterValue(_counter: usize, _format: u32, _kind: usize, _value: usize) -> u32 {
     PDH_INVALID_HANDLE
 }
+extern "win64" fn PdhRemoveCounter(_counter: usize) -> u32 {
+    PDH_INVALID_HANDLE
+}
+unsafe extern "win64" fn PdhOpenQueryA(source: usize, user: usize, out: *mut u8) -> u32 {
+    PdhOpenQueryW(source, user, out)
+}
+extern "win64" fn PdhEnumObjectsW(_source: usize, _machine: usize, _list: usize, _size: usize, _detail: u32, _refresh: i32) -> u32 {
+    0x8000_07D0 // PDH_CSTATUS_NO_MACHINE
+}
 extern "win64" fn PdhCloseQuery(_query: usize) -> u32 {
     PDH_INVALID_HANDLE
 }
@@ -218,6 +227,41 @@ unsafe extern "win64" fn GetICMProfileW(_hdc: usize, size: *mut u32, _buf: usize
     0
 }
 
+/// Farbverwaltung ist für jeden Gerätekontext aus (ICM_OFF) und bleibt es
+extern "win64" fn SetICMMode(_hdc: usize, mode: i32) -> i32 {
+    const ICM_OFF: i32 = 1;
+    const ICM_QUERY: i32 = 3;
+    (mode == ICM_OFF || mode == ICM_QUERY) as i32
+}
+
+// ---- Drucken: Ohne Drucker gibt es keinen Gerätekontext dafür (KI-PE-067) ---------------------------------
+
+const SP_ERROR: i32 = -1;
+extern "win64" fn StartDocW(_hdc: usize, _info: usize) -> i32 {
+    teb::set_last_error(6); // ERROR_INVALID_HANDLE
+    SP_ERROR
+}
+extern "win64" fn EndDoc(_hdc: usize) -> i32 {
+    SP_ERROR
+}
+extern "win64" fn StartPage(_hdc: usize) -> i32 {
+    SP_ERROR
+}
+extern "win64" fn EndPage(_hdc: usize) -> i32 {
+    SP_ERROR
+}
+extern "win64" fn AbortDoc(_hdc: usize) -> i32 {
+    SP_ERROR
+}
+
+// ---- COM ----------------------------------------------------------------------------------------------
+
+/// Übergaben zwischen Threads macht Nocta nicht über Marshaler
+unsafe extern "win64" fn CoCreateFreeThreadedMarshaler(_outer: usize, out: *mut u8) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+
 macro_rules! t {
     ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
 }
@@ -228,7 +272,7 @@ pub fn d3d11_exports() -> super::ExportTable {
     t![D3D11CreateDevice]
 }
 pub fn winrt_exports() -> super::ExportTable {
-    t![RoGetActivationFactory, RoActivateInstance, RoOriginateErrorW, RoInitialize, RoUninitialize]
+    t![RoGetActivationFactory, RoActivateInstance, RoOriginateErrorW, RoInitialize, RoUninitialize, CoCreateFreeThreadedMarshaler]
 }
 pub fn oleacc_exports() -> super::ExportTable {
     t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]
@@ -237,7 +281,16 @@ pub fn urlmon_exports() -> super::ExportTable {
     t![CoInternetCreateSecurityManager]
 }
 pub fn pdh_exports() -> super::ExportTable {
-    t![PdhOpenQueryW, PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhCloseQuery]
+    t![
+        PdhOpenQueryW,
+        PdhOpenQueryA,
+        PdhRemoveCounter,
+        PdhEnumObjectsW,
+        PdhAddEnglishCounterW,
+        PdhCollectQueryData,
+        PdhGetFormattedCounterValue,
+        PdhCloseQuery
+    ]
 }
 pub fn uia_exports() -> super::ExportTable {
     t![
@@ -257,5 +310,5 @@ pub fn mscms_exports() -> super::ExportTable {
     t![WcsGetUsePerUserProfiles, WcsGetDefaultColorProfileSize, WcsGetDefaultColorProfile, GetColorDirectoryW]
 }
 pub fn gdi32_exports() -> super::ExportTable {
-    t![GetICMProfileW]
+    t![GetICMProfileW, SetICMMode, StartDocW, EndDoc, StartPage, EndPage, AbortDoc]
 }

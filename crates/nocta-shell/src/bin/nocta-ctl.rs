@@ -13,7 +13,7 @@
 //!                | update_check on|off (Hintergrundsuche nach Updates)
 //!                | pip on|off (Bild-in-Bild beim Minimieren von Videos)
 //!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
-//!                | shake_to_find on|off | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
+//!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 //! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
@@ -50,6 +50,17 @@ fn main() {
             let m = nocta_design::motion::prefs();
             let areas: Vec<_> = nocta_design::motion::AREAS.iter().map(|(k, n)| json!({"key": k, "name": n})).collect();
             let motion = json!({"speed": m.speed, "all_off": m.all_off, "off": m.off, "areas": areas});
+            // Farbschema, das das Desktop-Portal anderen Apps meldet (GSettings)
+            let color_scheme = std::process::Command::new("gsettings")
+                .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| match String::from_utf8_lossy(&o.stdout).trim().trim_matches('\'') {
+                    "prefer-dark" => "dark",
+                    "prefer-light" => "light",
+                    _ => "default",
+                });
             let look = json!({"grain": (nocta_design::look::look().grain * 100.0).round() as i32});
             let v = json!({
                 "volume": s.volume.as_ref().map(|v| json!({"level": v.level, "muted": v.muted})),
@@ -66,9 +77,10 @@ fn main() {
                 // Zeiger finden (Schütteln, Strg-Tropfen); null ohne Compositor
                 "motion": motion,
                 "look": look,
+                "color_scheme": color_scheme,
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"shake": r["shake"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
+                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
                 "system": {
                     "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
                     "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
@@ -450,6 +462,11 @@ fn main() {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", field: *on == "on"}), 3000)
                 .is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
+        // Ab dem wievielten Hin und Her „Zum Finden schütteln“ auslöst (2–6)
+        ["set", "shake_wiggles", n] => n.parse::<u64>().is_ok_and(|n| {
+            nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "shake_wiggles": n}), 3000)
+                .is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }),
         ["set", "cursor_theme", name] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "theme": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
@@ -459,6 +476,18 @@ fn main() {
             m.speed = f.clamp(0.5, 3.0);
             nocta_design::motion::save_prefs(&m).is_ok()
         }),
+        // Farbschema für andere Apps (Portal org.freedesktop.appearance): dark | light | default
+        ["set", "color_scheme", v @ ("dark" | "light" | "default")] => {
+            let val = match *v {
+                "dark" => "prefer-dark",
+                "light" => "prefer-light",
+                _ => "default",
+            };
+            std::process::Command::new("gsettings")
+                .args(["set", "org.gnome.desktop.interface", "color-scheme", val])
+                .status()
+                .is_ok_and(|s| s.success())
+        }
         // Körnung des Glases in Prozent (Einstellungen → Anzeige)
         ["set", "grain", v] => v
             .parse::<f32>()
@@ -483,7 +512,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|color_scheme dark|light|default|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

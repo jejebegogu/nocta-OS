@@ -960,6 +960,18 @@ allein genügt nicht.
 mitliefern (offen; Programme mit Microsofts eigener Signatur gelten bis dahin als nicht vertraut).
 **Folgen:** KI-PE-022 schrumpft. Kataloge, MSI, CAB und Skripte lassen sich noch nicht prüfen.
 
+## D-078 · 2026-12-24 · angenommen · Microsofts Wurzel für signierte Programme, Vulkan als Vorgabe für wgpu
+**Kontext:** Der ArtCraft Launcher installiert nur Pakete, deren Signatur bis zu einer vertrauten Wurzel reicht und
+deren Zertifikate nicht gesperrt sind. Die Wurzel „Microsoft Identity Verification Root Certificate Authority
+2020“ steht nicht in ca-certificates. Außerdem sucht er unter Windows nur Direct3D 12 und OpenGL.
+**Entscheidung:** nocta-pe bringt diese eine Wurzel mit (`certs/microsoft-identity-2020.pem`); ein Test vergleicht den
+Fingerabdruck mit dem, den Microsoft veröffentlicht. Sie gilt nur in WinVerifyTrust, nicht für HTTPS und nicht im
+Speicher „ROOT“. `win/msisign.rs` rechnet die Prüfsummen signierter .msi-Dateien nach. Programme, die die
+Variable `WGPU_BACKEND` kennen, bekommen darin „vulkan“, solange der Nutzer nichts anderes vorgibt.
+**Alternativen:** Prüfung überspringen (verworfen: vorgetäuschte Sicherheit); alle Wurzeln von Microsoft (offen, bis
+ein Programm sie braucht); nur für den ArtCraft Launcher umschalten (verworfen: Listen einzelner Programme veralten).
+**Folgen:** Über Microsofts Signaturdienst unterschriebene Programme gelten als vertraut, sofern die Signatur stimmt.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
@@ -1024,6 +1036,22 @@ Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelege
 Überschneidungen mit üblichen Programm-Kürzeln (Strg+Y = Wiederholen …) und Doppelbelegungen
 zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
 Neu ist Super+Eingabe für das Terminal.
+
+
+## D-086 · 2026-12-24 · angenommen · Dunkles Farbschema für fremde Apps über das Desktop-Portal
+
+**Kontext:** Nocta ist dunkel, aber Electron-Apps (Claude, Discord), libadwaita und Flatpaks
+fragen das Portal `org.freedesktop.appearance color-scheme`. xdg-desktop-portal-gtk liest dafür
+GSettings `org.gnome.desktop.interface color-scheme`, dessen Vorgabe „default“ = keine Vorliebe
+ist. Claude startete deshalb auf dem echten PC hell.
+**Entscheidung:** `90_nocta.gschema.override` setzt `prefer-dark`; dconf-gsettings-backend
+speichert Änderungen. Einstellungen → Anzeige → Erscheinungsbild (Dunkel, Hell, Wie die App
+will) über `nocta-ctl set color_scheme`. Nocta-eigene Apps bleiben dunkel.
+**Nachweis:** Electron 45 unter Wayland mit xdg-desktop-portal 1.18 und der Nocta-Portalwahl:
+`nativeTheme.shouldUseDarkColors` ist bei „default“ false, bei `prefer-dark` true und folgt dem
+Umschalten live.
+**Alternativen:** eigenes Settings-Portal (unnötig, portal-gtk reicht); Startparameter je App
+(`--force-dark-mode`, verworfen: wirkt nicht auf Flatpaks und muss pro App gepflegt werden).
 
 ## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
 **Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
@@ -1129,3 +1157,28 @@ weiter PAM, mit dem Anmeldepasswort.
 **Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
 Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
 Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+
+## D-097 · 2026-12-24 · angenommen · Suche in den Einstellungen und im Starter
+**Kontext:** Der Nutzer konnte in den Einstellungen nicht suchen. Neue Seiten kommen laufend aus
+mehreren Threads dazu; eine handgepflegte Liste aller Zeilen würde schnell veralten.
+**Entscheidung:** Suchfeld oben in der Seitenleiste (Strg+F). Der Suchindex entsteht beim Tippen
+aus dem Inhalt selbst: jede NRow (Titel, Untertitel) und jede NGroup-Überschrift unter einem
+obersten Block mit `objectName` = Seitenname, dazu alle nocta-sysconf-Einstellungen (Gruppe →
+Seite) und die Alltagswörter aus `/usr/share/nocta/settings-search.json` („blaulicht“ →
+Nachtlicht, „kopfhörer“ → Bluetooth). Treffer öffnen die Seite, scrollen zur Zeile und lassen sie
+kurz aufleuchten. Der Starter (Super) liest dieselbe Datei und zeigt ab zwei Buchstaben auch
+Einstellungen; sie öffnen `nocta-settings --page SEITE --find TITEL`.
+**Folgen:** Neue Seite auffindbar machen: `objectName: "Seitenname"` auf ihren obersten Block in
+Main.qml; Alltagswörter optional in settings-search.json.
+
+## D-098 · 2026-12-24 · angenommen · Einrasten erst nach Halten, größere Greifzonen, Alt+Tab ohne Umstapeln
+**Kontext:** Rückmeldungen vom echten PC: Die Layout-Auswahl erschien schon 56 px unter der
+Leiste, Fenster ließen sich kaum in der Größe ändern (7 px Greifrand), Alt+Tab holte jedes
+durchblätterte Fenster nach vorn.
+**Entscheidung:** Oben gegen den Bildschirmrand ziehen zeigt sofort Maximieren (bleibt die
+Vorgabe beim Loslassen); erst nach `motion.hold` (400 ms) Halten kommt die Layout-Auswahl.
+Seitenränder rasten wie bisher nur direkt am Rand ein. Greifrand außen 12 px, Ecken greifen
+entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an den Kanten bleibt das
+Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
+nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
+kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).

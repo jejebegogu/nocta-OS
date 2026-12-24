@@ -35,7 +35,7 @@ fn read_roots() -> Vec<Vec<u8>> {
     };
     pem(&text)
 }
-fn pem(text: &str) -> Vec<Vec<u8>> {
+pub(super) fn pem(text: &str) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for part in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
         let body = part.split("-----END").next().unwrap_or("");

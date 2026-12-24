@@ -10,8 +10,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-049** · Job-Objekte (seit 2026-12-24): gelten nur im Prozess, der sie anlegt.
   Grenzen für Speicher, Rechenzeit oder Prozesszahl werden mit ERROR_NOT_SUPPORTED abgelehnt.
 - **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft seit 2026-12-24
-  Programmdateien (D-077). Es fehlen Kataloge, MSI, CAB und Skripte (TRUST_E_SUBJECT_FORM_UNKNOWN) und die
-  Wurzeln von Microsoft, die Linux nicht mitbringt. SHA-1 allein gilt nicht. WTHelper* nennt nur den
+  Programmdateien (D-077) und Installationspakete (D-078). Es fehlen Kataloge, CAB und Skripte (TRUST_E_SUBJECT_FORM_UNKNOWN)
+  sowie Microsofts ältere Wurzeln (2010, 2011), mit denen es eigene Programme unterschreibt. SHA-1 allein gilt nicht. WTHelper* nennt nur den
   Unterzeichner, keine Gegenzeichner. RegisterApplicationRestart meldet E_NOTIMPL, AssocQueryString
   HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
@@ -211,6 +211,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-072** · Craft-Apps (seit 2026-12-24): Die Farbauswahl von Windows (ChooseColor) fehlt und meldet
+  CDERR_DIALOGFAILURE. Der ArtCraft Launcher zeigt kein Tray-Symbol (KI-PE-047); ob er sich selbst aktualisieren kann,
+  ist ungeprüft. Auf Rechnern ohne Vulkan-Treiber starten er und seine Apps nicht.
 - **KI-PE-071** · Steam (seit 2026-12-24): Das Anmeldefenster steht und lässt sich bedienen, Anmelden und alles
   danach ist ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar). Spiele brauchen meist
   Direct3D, das fehlt. In den alten Meldungsfenstern von Steam (VGUI) fehlt der Text.

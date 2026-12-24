@@ -162,6 +162,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    nocta_pe::win::vulkan::prefer_for_wgpu(&data);
     if report {
         let r = &img.report;
         eprintln!("nocta-run: geladen bei 0x{:x}{}", r.base, if r.relocated { " (reloziert)" } else { "" });

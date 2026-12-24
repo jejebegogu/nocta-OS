@@ -136,6 +136,14 @@ fn load_key() -> Option<[u8; KEY_LEN]> {
     user_key(&path).map_err(|e| eprintln!("nocta-pe: Schlüssel {} nicht nutzbar: {e}", path.display())).ok()
 }
 
+/// Für andere Ablagen (gespeicherte Zugangsdaten): schützen wie CryptProtectData ohne Zusätze
+pub(super) fn seal_for_user(data: &[u8]) -> Option<Vec<u8>> {
+    seal(&load_key()?, data, &[], &[])
+}
+pub(super) fn open_for_user(sealed: &[u8]) -> Option<Vec<u8>> {
+    open(&load_key()?, sealed, &[]).map(|(data, _)| data)
+}
+
 unsafe extern "win64" fn CryptProtectData(
     input: *const u8,
     desc: *const u16,

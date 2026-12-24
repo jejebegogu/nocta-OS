@@ -536,6 +536,9 @@ where
 
 /// Bestimmt, ob `pos` im Greifbereich einer Fensterkante liegt (außerhalb des Inhalts, innerhalb
 /// von `window.resize-margin` um Rahmen und Titelleiste). Liefert Kanten-Bitmaske (grabs::edge).
+/// Ecken greifen großzügiger: entlang der Kante zählen die ersten `corner_reach()` Pixel als Ecke,
+/// und das abgerundete (unsichtbare) Eckstück innerhalb des Fensters greift auch. Mitten an den
+/// Kanten bleibt das Fensterinnere frei, damit Bildlaufleisten und Knöpfe am Rand treffbar bleiben.
 pub fn resize_edges_at(content_loc: Point<i32, Logical>, content_size: Size<i32, Logical>, pos: Point<f64, Logical>) -> u32 {
     use crate::grabs::edge;
     let m = tokens().window.resize_margin as f64 + border_width() as f64;
@@ -545,8 +548,18 @@ pub fn resize_edges_at(content_loc: Point<i32, Logical>, content_size: Size<i32,
     if pos.x < l - m || pos.x > r + m || pos.y < t - m || pos.y > b + m {
         return 0;
     }
+    let reach = corner_reach();
     if pos.x >= l && pos.x <= r && pos.y >= t && pos.y <= b {
-        return 0; // innerhalb von Titelleiste/Inhalt
+        // Innen nur das abgerundete Eckstück (dort ist ohnehin nichts vom Fenster zu sehen)
+        let inset = corner_inset();
+        let (nl, nr, nt, nb) = (pos.x - l < inset, r - pos.x < inset, pos.y - t < inset, b - pos.y < inset);
+        return match (nl, nr, nt, nb) {
+            (true, _, true, _) => edge::LEFT | edge::TOP,
+            (_, true, true, _) => edge::RIGHT | edge::TOP,
+            (true, _, _, true) => edge::LEFT | edge::BOTTOM,
+            (_, true, _, true) => edge::RIGHT | edge::BOTTOM,
+            _ => 0,
+        };
     }
     let mut e = 0;
     if pos.x < l {
@@ -559,7 +572,31 @@ pub fn resize_edges_at(content_loc: Point<i32, Logical>, content_size: Size<i32,
     } else if pos.y > b {
         e |= edge::BOTTOM;
     }
+    // Nahe einer Ecke zählt die Kante als Ecke
+    if e & (edge::LEFT | edge::RIGHT) != 0 && e & (edge::TOP | edge::BOTTOM) == 0 {
+        if pos.y - t < reach {
+            e |= edge::TOP;
+        } else if b - pos.y < reach {
+            e |= edge::BOTTOM;
+        }
+    } else if e & (edge::TOP | edge::BOTTOM) != 0 && e & (edge::LEFT | edge::RIGHT) == 0 {
+        if pos.x - l < reach {
+            e |= edge::LEFT;
+        } else if r - pos.x < reach {
+            e |= edge::RIGHT;
+        }
+    }
     e
+}
+
+/// Wie weit eine Ecke entlang der Kanten greift: Fensterradius plus Greifrand
+fn corner_reach() -> f64 {
+    (tokens().radius.get("lg").copied().unwrap_or(14) + tokens().window.resize_margin) as f64
+}
+
+/// Eckstück innerhalb des Fensters, das zum Ziehen greift: der abgerundete Teil des Radius
+fn corner_inset() -> f64 {
+    tokens().radius.get("lg").copied().unwrap_or(14) as f64 * 0.45
 }
 
 #[cfg(test)]
@@ -579,6 +616,13 @@ mod tests {
         assert_eq!(resize_edges_at(loc, size, (150.0, 100.0 - tb - 3.0).into()), edge::TOP);
         assert_eq!(resize_edges_at(loc, size, (303.0, 203.0).into()), edge::BOTTOM | edge::RIGHT);
         assert_eq!(resize_edges_at(loc, size, (400.0, 150.0).into()), 0);
+        // breiterer Rand außen, Ecken entlang der Kante und das runde Eckstück innen
+        let m = tokens().window.resize_margin as f64;
+        assert_eq!(resize_edges_at(loc, size, (300.0 + m, 150.0).into()), edge::RIGHT);
+        assert_eq!(resize_edges_at(loc, size, (303.0, 195.0).into()), edge::RIGHT | edge::BOTTOM);
+        assert_eq!(resize_edges_at(loc, size, (295.0, 203.0).into()), edge::RIGHT | edge::BOTTOM);
+        assert_eq!(resize_edges_at(loc, size, (299.0, 199.0).into()), edge::RIGHT | edge::BOTTOM);
+        assert_eq!(resize_edges_at(loc, size, (297.0, 150.0).into()), 0, "Rand innen bleibt fürs Fenster");
     }
 }
 

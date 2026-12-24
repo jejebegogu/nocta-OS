@@ -124,6 +124,8 @@ thunderbird-l10n-de
 xdg-desktop-portal
 xdg-desktop-portal-wlr
 xdg-desktop-portal-gtk
+# GSettings dauerhaft speichern (Farbschema hell/dunkel fürs Portal, Einstellungen → Anzeige)
+dconf-gsettings-backend
 grim
 slurp
 wl-clipboard

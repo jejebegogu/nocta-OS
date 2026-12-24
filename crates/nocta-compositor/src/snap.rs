@@ -40,8 +40,9 @@ const CELL_GAP: i32 = 10;
 const PAD: i32 = 12;
 /// Abstand der Auswahl vom oberen Rand der nutzbaren Fläche
 const CHOOSER_TOP: i32 = 14;
-/// Zeiger so nah am oberen Rand → Auswahl erscheint
-const CHOOSER_TRIGGER: i32 = 56;
+/// Zeiger so nah am oberen Bildschirmrand und dort `motion.hold` gehalten → Auswahl erscheint
+/// (vorher reichten 56 px unter der Leiste; das kam beim normalen Verschieben zu früh)
+const TOP_HOLD: f64 = 4.0;
 /// Zeiger so nah an einem Seitenrand → Hälfte/Viertel
 const EDGE: f64 = 6.0;
 
@@ -110,6 +111,9 @@ pub struct SnapUi {
     chooser: bool,
     chooser_vis: (f32, f32, Instant),
     hover: Option<(usize, usize)>,
+    /// Seit wann der Zeiger oben am Rand steht, und die letzte Zeigerposition (für `tick`)
+    top_since: Option<Instant>,
+    last_pos: Point<f64, Logical>,
 }
 
 thread_local! {
@@ -189,13 +193,23 @@ pub fn drag_motion(state: &mut Nocta, window: &Window, pos: Point<f64, Logical>)
         chooser: false,
         chooser_vis: (0.0, 0.0, now),
         hover: None,
+        top_since: None,
+        last_pos: pos,
     });
     ui.area = area;
     ui.output = output;
-    let near_top = pos.y - (area.loc.y as f64) < CHOOSER_TRIGGER as f64;
+    ui.last_pos = pos;
+    let at_top = pos.y - (geo.loc.y as f64) < TOP_HOLD;
+    if !at_top {
+        ui.top_since = None;
+    } else if ui.top_since.is_none() {
+        ui.top_since = Some(now);
+    }
+    let held = ui.top_since.is_some_and(|t| now.duration_since(t).as_millis() as u32 >= nocta_design::tokens().motion.hold);
+    // Einmal offen, bleibt die Auswahl, solange der Zeiger in ihr oder knapp darunter ist
     let c = chooser_rect(area);
-    let in_chooser = c.to_f64().contains(pos) || (ui.chooser && pos.y < (c.loc.y + c.size.h + 28) as f64);
-    let chooser = near_top || in_chooser;
+    let in_chooser = ui.chooser && pos.y < (c.loc.y + c.size.h + 28) as f64;
+    let chooser = held || in_chooser;
     let hover = if chooser { chooser_hit(area, pos) } else { None };
     let left = pos.x - (geo.loc.x as f64) < EDGE && !neighbour(state, pos, -EDGE * 2.0);
     let right = (geo.loc.x + geo.size.w) as f64 - pos.x < EDGE && !neighbour(state, pos, EDGE * 2.0);
@@ -214,7 +228,8 @@ pub fn drag_motion(state: &mut Nocta, window: &Window, pos: Point<f64, Logical>)
             (false, _, _) => Slot::Right,
         };
         Some(Target::Rect(zone_rect(area, slot.fraction()), slot))
-    } else if top_edge && !in_chooser {
+    } else if top_edge {
+        // Oben gegen den Rand: Maximieren ist die Vorgabe, auch wenn die Auswahl schon offen ist
         Some(Target::Maximize(area))
     } else {
         None
@@ -284,6 +299,17 @@ pub fn drag_end(state: &mut Nocta, apply: bool) {
         }
     }
     state.needs_redraw = true;
+}
+
+/// Je Bild (tick_animations): Hält der Zeiger still oben am Rand, kommt keine Bewegung mehr;
+/// die Auswahl muss trotzdem nach `motion.hold` erscheinen.
+pub fn tick(state: &mut Nocta) {
+    let Some(ui) = state.snap.as_ref() else { return };
+    let due = !ui.chooser && ui.top_since.is_some_and(|t| t.elapsed().as_millis() as u32 >= nocta_design::tokens().motion.hold);
+    if due {
+        let (w, p) = (ui.window.clone(), ui.last_pos);
+        drag_motion(state, &w, p);
+    }
 }
 
 /// Läuft noch etwas? (tick_animations)

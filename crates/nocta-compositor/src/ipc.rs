@@ -68,6 +68,10 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let mut c = state.pointer_fx.config.clone();
             let shake = req.get("shake").and_then(Value::as_bool);
             let ripple = req.get("ripple").and_then(Value::as_bool);
+            let wiggles = req
+                .get("shake_wiggles")
+                .and_then(Value::as_u64)
+                .map(|n| (n.min(255) as u8).clamp(*crate::pointer_fx::WIGGLES.start(), *crate::pointer_fx::WIGGLES.end()));
             // "theme": Ordnername eines XCursor-Themes, "" oder "nocta-zeiger" = Nocta
             let theme = req.get("theme").and_then(Value::as_str);
             let mut err = None;
@@ -76,9 +80,10 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                     err = Some(format!("Zeiger-Theme „{t}“ ist nicht installiert"));
                 }
             }
-            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some()) {
+            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some()) {
                 c.shake = shake.unwrap_or(c.shake);
                 c.ripple = ripple.unwrap_or(c.ripple);
+                c.shake_wiggles = wiggles.unwrap_or(c.shake_wiggles);
                 if let Some(t) = theme {
                     c.theme = Some(t.to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger");
                 }
@@ -86,7 +91,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 state.needs_redraw = true;
             }
             match err {
-                None => json!({"ok": true, "shake": c.shake, "ripple": c.ripple,
+                None => json!({"ok": true, "shake": c.shake, "shake_wiggles": c.shake_wiggles, "ripple": c.ripple,
                     "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
                     "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),

@@ -943,6 +943,12 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     WTHelperGetProvCertFromChain.
   - Klassen-Zusatzspeicher (cbClsExtra), die festen CNG-Handles (`BCRYPT_SHA256_ALG_HANDLE` und Verwandte),
     RegisterTraceGuids ohne Sitzungen. Test: `tests/pe/dienst.c`, `threadvorrat.c`, `systemteile.c`.
+- **Für den ArtCraft Launcher und seine Apps (2026-12-24, D-078):**
+  - **advapi32:** CredWriteW, CredReadW, CredDeleteW, CredEnumerateW, CredFree (verschlüsselt wie CryptProtectData).
+  - **shell32:** DragQueryFileW, DragQueryFileA, DragQueryPoint, DragFinish. **user32:** GetClipboardFormatNameW.
+    **oleaut32:** SafeArrayCreateVector.
+  - **wintrust:** Signaturen von Installationspaketen (.msi); Microsofts Wurzel für signierte Programme ist dabei.
+  - Programme mit wgpu zeichnen ohne Zutun mit Vulkan (`WGPU_BACKEND`). Test: `tests/pe/zugangsdaten.c`.
 - **Vorhanden, finden aber nichts (KI-PE-053, KI-PE-057):**
   - **bthprops.cpl:** BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
     BluetoothFindNextDevice, BluetoothFindRadioClose.
@@ -993,6 +999,20 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     mixerGetLineInfoA, mixerGetLineControlsA, mixerGetControlDetailsA, mixerSetControlDetails.
   - **winspool.drv:** EnumPrintersW, OpenPrinterW, GetDefaultPrinterW, ClosePrinter, GetPrinterW,
     GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW.
+- **Melden einen Fehler, weil der Teil fehlt (KI-PE-022, KI-PE-053, KI-PE-057, KI-PE-067, KI-PE-072):**
+  - **advapi32:** RegCreateKeyTransactedW, RegOpenKeyTransactedW. **comdlg32:** ChooseColorW.
+    **ole32:** CoCreateFreeThreadedMarshaler.
+  - **cfgmgr32:** CM_Get_Device_Interface_List_SizeW und CM_Get_Device_Interface_ListW (leere Liste),
+    CM_Get_Device_Interface_PropertyW. **setupapi:** SetupDiGetDeviceInstanceIdW.
+  - **gdi32:** SetICMMode (nur ICM_OFF), StartDocW, EndDoc, StartPage, EndPage, AbortDoc.
+  - **hid:** HidD_GetIndexedString, HidD_GetManufacturerString, HidD_GetProductString, HidD_GetSerialNumberString,
+    HidD_SetFeature, HidD_SetOutputReport, HidD_SetNumInputBuffers. **winusb:** WinUsb_Free,
+    WinUsb_GetAssociatedInterface, WinUsb_ReadPipe, WinUsb_WritePipe, WinUsb_SetPipePolicy.
+  - **pdh:** PdhOpenQueryA, PdhRemoveCounter, PdhEnumObjectsW. **user32:** GetPointerPenInfoHistory,
+    RegisterTouchWindow, GetTouchInputInfo, SetSystemCursor.
+  - **wintrust:** CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
+    CryptCATAdminEnumCatalogFromHash, CryptCATCatalogInfoFromContext, CryptCATAdminReleaseCatalogContext,
+    CryptCATAdminReleaseContext.
 
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
@@ -1005,6 +1025,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | WordCraft (ArtCraft, selbst gebaut) | Text tippen, als .docx speichern | läuft mit Software-Vulkan |
 | VectorCraft (ArtCraft, selbst gebaut) | neues Dokument, Rechteck zeichnen | läuft mit Software-Vulkan |
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
+| ArtCraft Launcher 0.21.2 (offizielle Windows-Fassung) | alle 18 ArtCraft-Apps laden, prüfen und installieren; AniCraft daraus öffnen | läuft mit Software-Vulkan; Selbstaktualisierung ungeprüft |
+| Offizielle Windows-Fassungen von AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, StencilCraft, TextureCraft, VectorCraft, WordCraft | starten bis zum Hauptfenster; in GridCraft Zellen gefüllt | starten alle mit Software-Vulkan; tiefer geprüft sind nur die eigenen Zeilen oben |
 | Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |

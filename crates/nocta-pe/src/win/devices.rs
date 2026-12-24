@@ -98,6 +98,9 @@ unsafe extern "win64" fn SetupDiClassGuidsFromNameW(name: *const u16, out: *mut 
 extern "win64" fn SetupDiGetDeviceInstanceIdA(_list: usize, _dev: usize, _out: usize, _size: u32, _needed: usize) -> i32 {
     fail(ERROR_NO_SUCH_DEVINST)
 }
+extern "win64" fn SetupDiGetDeviceInstanceIdW(_list: usize, _dev: usize, _out: usize, _size: u32, _needed: usize) -> i32 {
+    fail(ERROR_NO_SUCH_DEVINST)
+}
 extern "win64" fn CM_Locate_DevNodeA(_out: usize, _id: usize, _flags: u32) -> u32 {
     CR_NO_SUCH_DEVNODE
 }
@@ -222,6 +225,23 @@ unsafe extern "win64" fn CM_Get_Device_ID_ListW(_filter: usize, out: *mut u16, l
     0
 }
 
+unsafe extern "win64" fn CM_Get_Device_Interface_List_SizeW(len: *mut u32, _class: usize, _id: usize, flags: u32) -> u32 {
+    CM_Get_Device_ID_List_SizeW(len, 0, flags)
+}
+unsafe extern "win64" fn CM_Get_Device_Interface_ListW(_class: usize, _id: usize, out: *mut u16, len: u32, flags: u32) -> u32 {
+    CM_Get_Device_ID_ListW(0, out, len, flags)
+}
+extern "win64" fn CM_Get_Device_Interface_PropertyW(
+    _interface: usize,
+    _key: usize,
+    _kind: usize,
+    _out: usize,
+    _size: usize,
+    _flags: u32,
+) -> u32 {
+    0x37 // CR_NO_SUCH_DEVICE_INTERFACE
+}
+
 // ---- Bluetooth ---------------------------------------------------------------------------------
 
 extern "win64" fn BluetoothFindFirstRadio(_params: usize, _radio: usize) -> usize {
@@ -258,6 +278,42 @@ extern "win64" fn HidD_FreePreparsedData(_data: usize) -> u8 {
 extern "win64" fn HidP_GetCaps(_data: usize, _out: usize) -> u32 {
     0xC011_0001 // HIDP_STATUS_INVALID_PREPARSED_DATA
 }
+extern "win64" fn HidD_GetIndexedString(_h: usize, _index: u32, _out: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_GetManufacturerString(_h: usize, _out: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_GetProductString(_h: usize, _out: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_GetSerialNumberString(_h: usize, _out: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_SetFeature(_h: usize, _data: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_SetOutputReport(_h: usize, _data: usize, _size: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn HidD_SetNumInputBuffers(_h: usize, _count: u32) -> u8 {
+    fail(ERROR_INVALID_HANDLE) as u8
+}
+extern "win64" fn WinUsb_GetAssociatedInterface(_h: usize, _index: u8, _out: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+extern "win64" fn WinUsb_ReadPipe(_h: usize, _pipe: u8, _out: usize, _size: u32, _done: usize, _async: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+extern "win64" fn WinUsb_WritePipe(_h: usize, _pipe: u8, _data: usize, _size: u32, _done: usize, _async: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+extern "win64" fn WinUsb_SetPipePolicy(_h: usize, _pipe: u8, _policy: u32, _size: u32, _value: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+extern "win64" fn WinUsb_Free(_h: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
 extern "win64" fn WinUsb_Initialize(_device: usize, _out: usize) -> i32 {
     fail(ERROR_INVALID_HANDLE)
 }
@@ -284,6 +340,7 @@ pub fn setupapi_exports() -> super::ExportTable {
         SetupDiGetDeviceInterfaceDetailA,
         SetupDiGetDeviceRegistryPropertyA,
         SetupDiGetDeviceInstanceIdA,
+        SetupDiGetDeviceInstanceIdW,
         CM_Locate_DevNodeA,
         CM_Get_DevNode_Status,
     ]
@@ -303,14 +360,30 @@ pub fn cfgmgr32_exports() -> super::ExportTable {
         CM_Open_DevNode_Key,
         CM_Get_Device_ID_List_SizeW,
         CM_Get_Device_ID_ListW,
+        CM_Get_Device_Interface_List_SizeW,
+        CM_Get_Device_Interface_ListW,
+        CM_Get_Device_Interface_PropertyW,
     ]
 }
 pub fn bluetooth_exports() -> super::ExportTable {
     t![BluetoothFindFirstRadio, BluetoothFindRadioClose, BluetoothFindFirstDevice, BluetoothFindNextDevice, BluetoothFindDeviceClose]
 }
 pub fn hid_exports() -> super::ExportTable {
-    t![HidD_GetAttributes, HidD_GetPreparsedData, HidD_GetHidGuid, HidD_FreePreparsedData, HidP_GetCaps]
+    t![
+        HidD_GetAttributes,
+        HidD_GetPreparsedData,
+        HidD_GetHidGuid,
+        HidD_FreePreparsedData,
+        HidP_GetCaps,
+        HidD_GetIndexedString,
+        HidD_GetManufacturerString,
+        HidD_GetProductString,
+        HidD_GetSerialNumberString,
+        HidD_SetFeature,
+        HidD_SetOutputReport,
+        HidD_SetNumInputBuffers
+    ]
 }
 pub fn winusb_exports() -> super::ExportTable {
-    t![WinUsb_Initialize]
+    t![WinUsb_Initialize, WinUsb_Free, WinUsb_GetAssociatedInterface, WinUsb_ReadPipe, WinUsb_WritePipe, WinUsb_SetPipePolicy]
 }
