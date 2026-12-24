@@ -95,6 +95,11 @@ pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
     }
 }
 
+/// Linke obere Ecke für ein Vollbild der Größe `size`, mittig auf dem Bildschirm `out`.
+pub fn fullscreen_centered(out: Rectangle<i32, Logical>, size: smithay::utils::Size<i32, Logical>) -> smithay::utils::Point<i32, Logical> {
+    (out.loc.x + (out.size.w - size.w).max(0) / 2, out.loc.y + (out.size.h - size.h).max(0) / 2).into()
+}
+
 fn window_of(state: &Nocta, x: &X11Surface) -> Option<Window> {
     state.space.elements().find(|w| w.x11_surface() == Some(x)).cloned()
 }
@@ -224,10 +229,23 @@ impl XwmHandler for Nocta {
         h: Option<u32>,
         _reorder: Option<Reorder>,
     ) {
-        // Vollbild bleibt Vollbild; sonst Größe (und vor dem Abbilden auch Lage) zulassen
+        // Vollbild bleibt Vollbild. Will ein Spiel darin kleiner sein (z. B. 1920×1080 auf einem
+        // 3440×1440-Bildschirm), bekommt es die Größe und sitzt mittig; render.rs zeichnet
+        // schwarze Ränder (D-049). Sonst Größe (und vor dem Abbilden auch Lage) zulassen.
         if let Some(win) = window_of(self, &x) {
             if crate::decorations::is_fullscreen(&win) {
-                let _ = x.configure(x.geometry());
+                let out = self.output_of_window(&win).and_then(|o| self.space.output_geometry(&o));
+                let geo = match (out, w, h) {
+                    (Some(out), Some(w), Some(h)) if (w as i32) <= out.size.w && (h as i32) <= out.size.h => {
+                        let size: smithay::utils::Size<i32, Logical> = (w as i32, h as i32).into();
+                        Rectangle::new(fullscreen_centered(out, size), size)
+                    }
+                    (Some(out), _, _) => Rectangle::new(fullscreen_centered(out, x.geometry().size), x.geometry().size),
+                    _ => x.geometry(),
+                };
+                let _ = x.configure(geo);
+                self.space.map_element(win, geo.loc, false);
+                self.needs_redraw = true;
                 return;
             }
         }

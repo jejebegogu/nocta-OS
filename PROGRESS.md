@@ -37,8 +37,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - 25 Klänge in drei Tonlagen für Sitzung, Fenster, Meldungen und Geräte; Einstellungen →
   Systemklänge mit Ton, eigener Datei, Lautstärke und Schalter je Aktion. Nachweis: Unit-Tests in
   `nocta-shell::sounds`, `window_actions_play_their_sound_once` (Compositor), `sounds_daemon.rs`
-  (Klang endet vor dem Neustart), Aufnahme mit echtem PipeWire, Import von 13 Ton- und zwei
-  Videoformaten von Hand. In der VM noch offen (KI-AUDIO-002).
+  (Klang endet vor dem Neustart), Aufnahme mit echtem PipeWire, Import von 14 Dateiformaten
+  (MP3 bis MP4) von Hand. In der VM noch offen (KI-AUDIO-002).
 
 ### 2026-12-24 · Windows-Programme
 - Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-060). Neu sind die restliche

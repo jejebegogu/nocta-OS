@@ -581,8 +581,10 @@ zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backli
 16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
 `widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim
 Start (`drm::best_mode`) ist gebaut, aber nur mit der QEMU-GPU gelaufen, nicht mit einem echten
-Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe als den Bildschirm
-setzen, werden noch nicht mittig gesetzt (nur Wayland-Fenster). Fehlt: Vollbild-Skalierung mit
+Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe setzen, sitzen seit
+2026-12-24 ebenfalls mittig mit schwarzen Rändern (Test im X11-Test mit xdotool, von Hand mit
+xterm auf 3440×1440). Spiele, die die Auflösung über XRandR umschalten, nutzt Xwaylands eigene
+Emulation (Skalierung über wp_viewporter); wie das auf Nocta aussieht, ist ungetestet. Fehlt: Vollbild-Skalierung mit
 Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
 
 ## KI-APPS-001 · Standardprogramme: fremde Optik, keine Einstellungsseite (2026-12-23)

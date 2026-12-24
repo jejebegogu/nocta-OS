@@ -763,3 +763,11 @@ Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.
+
+## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
+Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
+Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
+Aus einem äußeren Drittel führt der Pfeil zur Mitte ins mittlere Drittel. Auf 16:9 bleibt alles
+wie bisher (Hälften, Viertel per ↑/↓), weil Drittel dort zu schmal sind. Drittel per Maus gab es
+schon in der Layout-Auswahl am oberen Rand. Xwayland-Vollbild in kleinerer Größe sitzt mittig
+mit schwarzen Rändern wie bei Wayland-Fenstern (D-049).
