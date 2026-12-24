@@ -24,6 +24,7 @@ pub mod network;
 pub mod notify;
 pub mod pam;
 pub mod picker;
+pub mod shortcuts;
 pub mod sounds;
 pub mod sysinfo;
 pub mod text;

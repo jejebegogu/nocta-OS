@@ -716,3 +716,10 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 Lautstärke-Einblendung (osd.rs), Nachtlicht-Überblendung, Bildschirm-Probe und Zeiger finden
 (pointer_fx) richten sich noch nicht nach Einstellungen → Animationen. Die Insel muss den Bereich
 „island“ selbst übernehmen (angefragt beim Widgets-Thread). Klänge sind davon unabhängig.
+## KI-INPUT-002 · Eigene Tastenkürzel: erster Umfang (2026-12-24)
+Headless getestet (Folge Strg+G H G D, Strg+Y fürs Terminal, abgeschaltete Vorgabe) und in den
+Einstellungen durchgeklickt (Aufnahme, Speichern, App öffnen per Folge). Grenzen: Die Aufnahme
+in Qt kennt Buchstaben, Ziffern, F-Tasten und gängige Sondertasten; Umschalt mit Ziffern oder
+Satzzeichen kann je nach Belegung anders heißen als im Compositor. Super-Kürzel, die Nocta
+selbst belegt, lassen sich nicht aufnehmen, solange die Vorgabe aktiv ist (erst „Aus“). Super+Pfeile,
+Alt+Tab und Medientasten sind nicht umbelegbar.

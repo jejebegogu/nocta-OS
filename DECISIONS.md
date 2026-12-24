@@ -861,3 +861,16 @@ files, appcenter, apps. Bedienung unter Einstellungen → Animationen, gespeiche
 `nocta-ctl set motion_speed|motion_all|motion_area`.
 **Folgen:** OSD, Nachtlicht-Überblendung, Bildschirm-Probe und Zeiger-Effekte folgen nur
 NOCTA_ANIM_SLOW, nicht der Einstellung (KI-DESIGN-002).
+## D-085 · 2026-12-24 · angenommen · Eigene Tastenkürzel und umbelegbare Nocta-Kürzel
+Einstellungen → Tastenkürzel schreibt ~/.config/nocta/shortcuts.json, der Compositor liest sie
+bei Änderung neu (höchstens alle 500 ms geprüft). Ein Kürzel ist eine Folge von Schritten
+(Modifikatoren plus Taste, xkb-Name ohne Umschalt-Ebene), damit auch „Strg halten und g h g d
+tippen“ geht, auch mit doppelten Tasten; zwischen zwei Schritten höchstens 2 s. Nur die letzte
+Taste eines erkannten Kürzels wird der App vorenthalten. Die Tasten davor gehen weiter an
+die App, weil das Zurückhalten jede Eingabe blockieren würde, die mit derselben Taste beginnt;
+die Einstellungen weisen darauf hin. Aktionen: App öffnen (Desktop-ID über `nocta-ctl launch`),
+Befehl (`sh -c`), Bildschirmfoto, Einstellung (`nocta-ctl set`), Nocta-Funktion. Die
+Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelegen oder abschalten.
+Überschneidungen mit üblichen Programm-Kürzeln (Strg+Y = Wiederholen …) und Doppelbelegungen
+zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
+Neu ist Super+Eingabe für das Terminal.

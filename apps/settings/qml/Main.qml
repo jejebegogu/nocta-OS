@@ -36,6 +36,7 @@ Window {
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
         { name: "Animationen", glyph: "video" },
+        { name: "Tastenkürzel", glyph: "keyboard" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -219,6 +220,13 @@ Window {
                 // Animationen: Tempo, Bewegung reduzieren, einzelne aus (AnimationsPage.qml)
                 AnimationsPage {
                     visible: win.pages[win.page].name === "Animationen"
+                    Layout.fillWidth: true
+                }
+
+                // Tastenkürzel: eigene und umbelegte (Shortcuts.qml)
+                Shortcuts {
+                    visible: win.pages[win.page].name === "Tastenkürzel"
+                    active: visible && win.visible
                     Layout.fillWidth: true
                 }
 

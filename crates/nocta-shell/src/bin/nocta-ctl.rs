@@ -264,6 +264,24 @@ fn main() {
         }
         // Willkommen-Rundgang (D-083): erledigt markieren, damit er nicht mehr von selbst startet
         ["welcome", "done"] => report(welcome_done()),
+        // Tastenkürzel (D-085): lesen; speichern liest die ganze Datei als JSON von stdin
+        ["shortcuts"] => {
+            println!("{}", nocta_shell::shortcuts::state_json());
+            true
+        }
+        ["shortcuts", "save"] => {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
+            report(nocta_shell::shortcuts::save(&text))
+        }
+        // App per Desktop-ID starten (Tastenkürzel „App öffnen“), wie der Starter
+        ["launch", id] => {
+            let id = id.trim_end_matches(".desktop");
+            match nocta_shell::desktop::load_all().into_iter().find(|a| a.id == id) {
+                Some(app) => report(nocta_shell::desktop::launch(&app).map_err(|e| e.to_string())),
+                None => report(Err(format!("App nicht gefunden: {id}"))),
+            }
+        }
         // Standard-Apps und Autostart (Einstellungen → Apps)
         ["apps", "defaults"] => {
             println!("{}", nocta_shell::apps::defaults_json());

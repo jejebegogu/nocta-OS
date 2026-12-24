@@ -25,7 +25,7 @@ use smithay::input::keyboard::{keysyms, FilterResult};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent};
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Action {
     CloseWindow,
     Minimize,
@@ -56,6 +56,47 @@ enum Action {
     ShowDesktop,
     /// Super+V: Zwischenablage-Verlauf, Super+.: Emoji (Starter mit Argument)
     Picker(&'static str),
+    /// Super+Eingabe: Terminal öffnen
+    Terminal,
+    /// Eigenes oder umbelegtes Kürzel (shortcuts.rs)
+    Custom(crate::shortcuts::Target),
+}
+
+impl Action {
+    /// ID des Nocta-Kürzels (shortcuts::BUILTINS), falls es sich umbelegen lässt
+    fn builtin_id(&self) -> Option<&'static str> {
+        Some(match self {
+            Action::Launcher => "launcher",
+            Action::CloseWindow => "close",
+            Action::Files => "files",
+            Action::ShowDesktop => "desktop",
+            Action::Picker("--zwischenablage") => "clipboard",
+            Action::Picker(_) => "emoji",
+            Action::Lock => "lock",
+            Action::Screenshot(true) => "screenshot-area",
+            Action::Minimize => "minimize",
+            Action::Restore => "restore",
+            Action::Terminal => "terminal",
+            _ => return None,
+        })
+    }
+
+    fn from_builtin(id: &str) -> Option<Action> {
+        Some(match id {
+            "launcher" => Action::Launcher,
+            "close" => Action::CloseWindow,
+            "files" => Action::Files,
+            "desktop" => Action::ShowDesktop,
+            "clipboard" => Action::Picker("--zwischenablage"),
+            "emoji" => Action::Picker("--emoji"),
+            "lock" => Action::Lock,
+            "screenshot-area" => Action::Screenshot(true),
+            "minimize" => Action::Minimize,
+            "restore" => Action::Restore,
+            "terminal" => Action::Terminal,
+            _ => return None,
+        })
+    }
 }
 
 /// Medientaste → Befehl für `nocta-ctl media`
@@ -201,30 +242,47 @@ impl Nocta {
             if pressed && handle.modified_sym().raw() == keysyms::KEY_Print {
                 return FilterResult::Intercept(Action::Screenshot(mods.shift));
             }
+            // Eigene Kürzel und umbelegte Nocta-Kürzel (D-085) vor den Vorgaben
+            if pressed {
+                if let Some(sym) = handle.raw_latin_sym_or_raw_current_sym().filter(|s| !crate::shortcuts::is_modifier(*s)) {
+                    if let Some(t) = st.shortcuts.press(&crate::shortcuts::step_of(mods, sym)) {
+                        return FilterResult::Intercept(Action::Custom(t));
+                    }
+                }
+            }
             if pressed && mods.logo {
+                let mut found = None;
                 match handle.modified_sym().raw() {
-                    keysyms::KEY_q | keysyms::KEY_Q => return FilterResult::Intercept(Action::CloseWindow),
-                    keysyms::KEY_space => return FilterResult::Intercept(Action::Launcher),
+                    keysyms::KEY_q | keysyms::KEY_Q => found = Some(Action::CloseWindow),
+                    keysyms::KEY_space => found = Some(Action::Launcher),
                     // Wie Windows: Super+E Dateimanager, Super+D Schreibtisch
-                    keysyms::KEY_e if !mods.shift => return FilterResult::Intercept(Action::Files),
-                    keysyms::KEY_d | keysyms::KEY_D => return FilterResult::Intercept(Action::ShowDesktop),
-                    keysyms::KEY_v | keysyms::KEY_V => return FilterResult::Intercept(Action::Picker("--zwischenablage")),
-                    keysyms::KEY_period | keysyms::KEY_semicolon => return FilterResult::Intercept(Action::Picker("--emoji")),
-                    keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
-                    keysyms::KEY_Up => return FilterResult::Intercept(Action::Snap(0, -1)),
-                    keysyms::KEY_Down => return FilterResult::Intercept(Action::Snap(0, 1)),
-                    keysyms::KEY_Left if !mods.shift => return FilterResult::Intercept(Action::Snap(-1, 0)),
-                    keysyms::KEY_Right if !mods.shift => return FilterResult::Intercept(Action::Snap(1, 0)),
-                    keysyms::KEY_Left if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(-1)),
-                    keysyms::KEY_Right if mods.shift => return FilterResult::Intercept(Action::MoveToOutput(1)),
+                    keysyms::KEY_e if !mods.shift => found = Some(Action::Files),
+                    keysyms::KEY_d | keysyms::KEY_D => found = Some(Action::ShowDesktop),
+                    keysyms::KEY_v | keysyms::KEY_V => found = Some(Action::Picker("--zwischenablage")),
+                    keysyms::KEY_period | keysyms::KEY_semicolon => found = Some(Action::Picker("--emoji")),
+                    keysyms::KEY_l | keysyms::KEY_L => found = Some(Action::Lock),
+                    keysyms::KEY_Up => found = Some(Action::Snap(0, -1)),
+                    keysyms::KEY_Down => found = Some(Action::Snap(0, 1)),
+                    keysyms::KEY_Left if !mods.shift => found = Some(Action::Snap(-1, 0)),
+                    keysyms::KEY_Right if !mods.shift => found = Some(Action::Snap(1, 0)),
+                    keysyms::KEY_Left if mods.shift => found = Some(Action::MoveToOutput(-1)),
+                    keysyms::KEY_Right if mods.shift => found = Some(Action::MoveToOutput(1)),
                     // Wie Windows: Super+Umschalt+S = Bereich ausschneiden (Bildschirmfoto)
-                    keysyms::KEY_S | keysyms::KEY_s if mods.shift => return FilterResult::Intercept(Action::Screenshot(true)),
-                    keysyms::KEY_E if mods.shift => return FilterResult::Intercept(Action::Quit),
-                    keysyms::KEY_e if mods.shift => return FilterResult::Intercept(Action::Quit),
-                    keysyms::KEY_M => return FilterResult::Intercept(Action::Restore),
-                    keysyms::KEY_m if mods.shift => return FilterResult::Intercept(Action::Restore),
-                    keysyms::KEY_m => return FilterResult::Intercept(Action::Minimize),
+                    keysyms::KEY_S | keysyms::KEY_s if mods.shift => found = Some(Action::Screenshot(true)),
+                    keysyms::KEY_E if mods.shift => found = Some(Action::Quit),
+                    keysyms::KEY_e if mods.shift => found = Some(Action::Quit),
+                    keysyms::KEY_M => found = Some(Action::Restore),
+                    keysyms::KEY_m if mods.shift => found = Some(Action::Restore),
+                    keysyms::KEY_m => found = Some(Action::Minimize),
+                    keysyms::KEY_Return => found = Some(Action::Terminal),
                     _ => {}
+                }
+                // Vorgabe umbelegt oder abgeschaltet: Taste geht an die App
+                if let Some(a) = found {
+                    if a.builtin_id().is_some_and(|id| st.shortcuts.is_overridden(id)) {
+                        return FilterResult::Forward;
+                    }
+                    return FilterResult::Intercept(a);
                 }
             }
             FilterResult::Forward
@@ -462,6 +520,30 @@ impl Nocta {
                 return;
             }
             Action::ShowDesktop => return self.toggle_desktop(),
+            Action::Terminal => {
+                // Wie die Sitzung: NOCTA_TERMINAL, sonst foot
+                let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "foot".into());
+                return spawn_detached(&term);
+            }
+            Action::Custom(t) => {
+                use crate::shortcuts::Target;
+                match t {
+                    Target::Builtin(id) => {
+                        if let Some(a) = Action::from_builtin(&id) {
+                            self.run_action(a);
+                        }
+                    }
+                    Target::Screenshot(area) => self.run_action(Action::Screenshot(area)),
+                    // Desktop-ID über gtk-launch-ähnlichen Weg: nocta-ctl startet die App wie der Starter
+                    Target::App(id) => spawn_detached(&format!("exec nocta-ctl launch {}", shell_quote(&id))),
+                    Target::Setting(kv) => {
+                        let args: Vec<String> = kv.split_whitespace().map(shell_quote).collect();
+                        spawn_detached(&format!("exec nocta-ctl set {}", args.join(" ")))
+                    }
+                    Target::Command(cmd) => spawn_detached(&cmd),
+                }
+                return;
+            }
             Action::Picker(arg) => {
                 // Gleiche Fläche wie der Starter: ist er offen, schließen; sonst mit Modus starten
                 if !self.close_layer("nocta-launcher") {
@@ -537,7 +619,9 @@ impl Nocta {
             | Action::Lock
             | Action::Screenshot(_)
             | Action::Switch(_)
-            | Action::SwitchCancel => {}
+            | Action::SwitchCancel
+            | Action::Terminal
+            | Action::Custom(_) => {}
         }
     }
 }
@@ -619,4 +703,20 @@ impl Nocta {
             tracing::warn!("{name} konnte nicht gestartet werden: {e}");
         }
     }
+}
+
+/// Startet eine Befehlszeile über `sh -c`, losgelöst vom Compositor (eigene Prozessgruppe).
+fn spawn_detached(cmd: &str) {
+    use std::os::unix::process::CommandExt;
+    match std::process::Command::new("sh").arg("-c").arg(cmd).stdin(std::process::Stdio::null()).process_group(0).spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => tracing::warn!("Kürzel: {cmd:?} nicht startbar: {e}"),
+    }
+}
+
+/// Wort für `sh -c` in einfache Anführungszeichen setzen
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
