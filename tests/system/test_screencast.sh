@@ -3,6 +3,7 @@
 # xdg-desktop-portal, nocta-portal mit Auswahl, PipeWire, Empfang mit GStreamer, Pixelprüfung.
 # Läuft headless in einer eigenen D-Bus-Sitzung und eigenen Verzeichnissen.
 #   tests/system/test_screencast.sh [VERZEICHNIS_MIT_PROGRAMMEN]
+#   NOCTA_BACKEND=headless-gles …: derselbe Zeichenweg wie auf echter Grafikkarte (ein Bildschirm)
 # Braucht: pipewire wireplumber xdg-desktop-portal foot gstreamer1.0-{tools,pipewire,plugins-good}
 #          python3-{dbus,gi,pil} dbus-daemon
 set -euo pipefail
@@ -24,7 +25,10 @@ export XDG_RUNTIME_DIR="$T/run" HOME="$T/home" XDG_CURRENT_DESKTOP=Nocta XDG_SES
 export XDG_DATA_DIRS="$T/data:/usr/local/share:/usr/share" XDG_DESKTOP_PORTAL_DIR="$T/portals"
 export NOCTA_IPC="$T/run/ipc.sock" NOCTA_XWAYLAND=0 WAYLAND_DISPLAY=wayland-1
 unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME DISPLAY
-export BIN T ROOT
+export NOCTA_BACKEND="${NOCTA_BACKEND:-headless}"
+# Eine Ecke oben links ist weiß: so fallen gespiegelte oder gestürzte Bilder auf
+ECKE='printf "\\033[?25l\\033[107m          \\n          \\033[0m"; exec sleep 240'
+export BIN T ROOT ECKE
 timeout 240 dbus-run-session -- bash -c '
     export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
     trap "kill \$(jobs -p) 2>/dev/null; wait" EXIT
@@ -32,11 +36,11 @@ timeout 240 dbus-run-session -- bash -c '
     for _ in $(seq 50); do [ -S "$T/run/pipewire-0" ] && break; sleep .1; done
     wireplumber >"$T/wireplumber.log" 2>&1 &
     # Rotes Fenster, darüber ein grünes. Zwei Bildschirme, der zweite im Breitformat.
-    "$BIN/nocta-compositor" --backend headless --size 1000x700,1720x720 --socket wayland-1 --ipc "$NOCTA_IPC" >"$T/compositor.log" 2>&1 &
+    "$BIN/nocta-compositor" --backend "$NOCTA_BACKEND" --size 1000x700,1720x720 --socket wayland-1 --ipc "$NOCTA_IPC" >"$T/compositor.log" 2>&1 &
     for _ in $(seq 50); do [ -S "$NOCTA_IPC" ] && break; sleep .1; done
-    foot -T Rot -o colors.background=ff0000 -o csd.preferred=none sleep 240 2>/dev/null &
+    foot -T Rot -o colors.background=ff0000 -o csd.preferred=none sh -c "$ECKE" 2>/dev/null &
     sleep 1
-    foot -T Gruen -o colors.background=00ff00 -o csd.preferred=none sleep 240 2>/dev/null &
+    foot -T Gruen -o colors.background=00ff00 -o csd.preferred=none sh -c "$ECKE" 2>/dev/null &
     sleep 1
     "${PYTHON:-/usr/bin/python3}" "$ROOT/tests/system/screencast.py" "$BIN" "$T"
 ' 2>"$T/fehler.log" || { grep -v "^$" "$T/fehler.log" | tail -30; tail -n 5 "$T"/*.log; exit 1; }

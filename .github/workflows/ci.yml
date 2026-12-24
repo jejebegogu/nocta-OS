@@ -69,7 +69,9 @@ jobs:
       - run: tests/system/test_limp.sh
       - run: tests/system/test_boot_menu.sh
       - name: Bildschirm und Fenster teilen, vom Portal bis zum Bild (D-134)
-        run: tests/system/test_screencast.sh
+        run: |
+          tests/system/test_screencast.sh
+          NOCTA_BACKEND=headless-gles tests/system/test_screencast.sh
       - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
         run: |
           sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm

@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Bildschirm und Fenster teilen (D-134)
+- In Discord und allen anderen Apps scheiterte die Freigabe immer. Jetzt fragt ein eigenes Fenster mit
+  Vorschaubildern, welcher Bildschirm oder welches Fenster geteilt wird.
+- Nachweis: `tests/system/test_screencast.sh` (beide Arten, verdecktes Fenster, Abbrechen, Fenster
+  schließen beendet die Freigabe) in der CI, mit Software- und GLES-Zeichenweg; von Hand mit Chromium per getDisplayMedia, auch Breitbild und
+  Zoomwechsel während der Freigabe. Mit echtem Discord und am echten PC nicht geprüft.
 ### 2026-12-24 · Zoom je Bildschirm (D-132)
 - Einstellungen → Anzeige → Bildschirm wählen → „Zoom“, 50 bis 300 %, gilt sofort und nur für diesen
   Bildschirm (Leiste, Dock, Fenster, Text). Ersetzt die gemeinsame „Skalierung“. Auf der Kommandozeile:

@@ -12,6 +12,8 @@ from PIL import Image
 
 BIN, TMP = sys.argv[1:3]
 SCREEN, WINDOW = 1, 2
+# headless-gles hat nur einen Bildschirm
+SIZES = [(1000, 700)] if os.environ["NOCTA_BACKEND"] == "headless-gles" else [(1000, 700), (1720, 720)]
 ESC, TAB, ENTER, RIGHT = 1, 15, 28, 106
 
 DBusGMainLoop(set_as_default=True)
@@ -98,8 +100,8 @@ check(props.Get("org.freedesktop.portal.ScreenCast", "AvailableSourceTypes") == 
 code, _, _ = share(SCREEN | WINDOW, [ESC])
 check(code == 1, "Esc bricht ab")
 
-code, r, s = share(SCREEN, [RIGHT, RIGHT, ENTER])
-check(code == 0 and picture(r, s).size == (1720, 720), "zweiter Bildschirm (Breitbild) kommt in voller Größe an")
+code, r, s = share(SCREEN, [RIGHT] * len(SIZES) + [ENTER])
+check(code == 0 and picture(r, s).size == SIZES[-1], f"Bildschirm {len(SIZES)} kommt in voller Größe an {SIZES[-1]}")
 close(s)
 
 order = [w["title"] for w in ipc(cmd="windows")["windows"]]
@@ -109,6 +111,8 @@ for n in (1, 2):
     code, r, s = share(SCREEN | WINDOW, [TAB] + [RIGHT] * n + [ENTER])
     check(code == 0, f"Fenster {n} geteilt")
     im = picture(r, s)
+    corners = [im.getpixel((x, y)) == (255, 255, 255) for x, y in ((12, 12), (im.width - 12, 12), (12, im.height - 12))]
+    check(corners == [True, False, False], f"Fenster {n} steht richtig herum")
     seen[im.getpixel((im.width // 2, im.height // 2))] = token = str(r["restore_token"])
     close(s)
 check(set(seen) == {(255, 0, 0), (0, 255, 0)}, f"jedes Fenster zeigt nur sich, auch verdeckt ({list(seen)})")
