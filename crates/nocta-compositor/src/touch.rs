@@ -27,6 +27,8 @@ const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 /// So weit darf ein Finger beim Tippen verrutschen (logische Pixel)
 const SLOP: f64 = 12.0;
+/// So nah am Rand gilt ein Finger als „am Rand“ (Streifen von verstecktem Dock/Leiste sind 2 px)
+const EDGE: f64 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -37,6 +39,8 @@ enum Phase {
     Scroll,
     /// Rechtsklick ist schon ausgelöst
     Done,
+    /// Am Rand, hinter dem Dock oder Leiste versteckt sind: herausholen statt klicken
+    Edge,
 }
 
 struct Emulated {
@@ -181,6 +185,37 @@ impl Nocta {
         self.window_at(pos).is_some_and(|(w, content)| content && Nocta::app_id_of(&w) == "nocta-terminal")
     }
 
+    /// Finger am Rand eines versteckten Docks (oder der Leiste): Stelle auf dessen Streifen
+    fn hidden_edge_at(&self, pos: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        if self.is_locked() {
+            return None;
+        }
+        let output = self.space.output_under(pos).next()?;
+        let geo = self.space.output_geometry(output)?.to_f64();
+        let on_strip = |p: Point<f64, Logical>| {
+            // Erst suchen, dann die Ebenenliste sperren: die Suche sperrt sie selbst
+            self.layer_surface_under(p, self.shell_layers_at(p)).is_some_and(|(s, _)| {
+                let map = smithay::desktop::layer_map_for_output(output);
+                let layer = map.layer_for_surface(&s, smithay::desktop::WindowSurfaceType::ALL);
+                layer.is_some_and(|l| l.namespace().starts_with("nocta-") && l.namespace().ends_with("-edge"))
+            })
+        };
+        let (right, bottom) = (geo.loc.x + geo.size.w - 1.0, geo.loc.y + geo.size.h - 1.0);
+        // Je Kante: Punkt darauf und Richtung ins Bild
+        let edges = [
+            ((geo.loc.x, pos.y), (1.0, 0.0)),
+            ((right, pos.y), (-1.0, 0.0)),
+            ((pos.x, geo.loc.y), (0.0, 1.0)),
+            ((pos.x, bottom), (0.0, -1.0)),
+        ];
+        // Der Streifen nimmt nur am äußersten Rand Eingaben an, solange etwas versteckt ist
+        edges.into_iter().find_map(|(p, d)| {
+            let p: Point<f64, Logical> = p.into();
+            let inner = p + Point::from((d.0 * 3.0, d.1 * 3.0));
+            ((p.x - pos.x).hypot(p.y - pos.y) <= EDGE && on_strip(p) && !on_strip(inner)).then_some(p)
+        })
+    }
+
     pub fn touch_down(&mut self, slot: TouchSlot, pos: Point<f64, Logical>, time: u32) {
         self.ensure_touch();
         self.super_tap = false;
@@ -222,9 +257,14 @@ impl Nocta {
             self.touch.fingers.insert(slot, (Finger::Ignored, pos));
             return;
         }
-        let scrolls = self.swipe_scrolls(pos);
         self.touch.next_id += 1;
         let id = self.touch.next_id;
+        if let Some(p) = self.hidden_edge_at(pos) {
+            self.touch.emulated = Some(Emulated { slot, start: p, last: p, phase: Phase::Edge, scrolls: false, id });
+            self.pointer_moved(p, time);
+            return;
+        }
+        let scrolls = self.swipe_scrolls(pos);
         self.touch.emulated = Some(Emulated { slot, start: pos, last: pos, phase: Phase::Pending, scrolls, id });
         self.pointer_moved(pos, time);
         let hold = Duration::from_millis(nocta_design::tokens().motion.hold as u64);
@@ -274,7 +314,7 @@ impl Nocta {
             Phase::Drag => self.pointer_moved(pos, time),
             Phase::Scroll => self.emulated_scroll(-step.y, time),
             Phase::Pending => self.pointer_location = start,
-            Phase::Done => {}
+            Phase::Done | Phase::Edge => {}
         }
     }
 
@@ -310,6 +350,8 @@ impl Nocta {
             Phase::Drag => self.pointer_button(BTN_LEFT, ButtonState::Released, time),
             Phase::Scroll => self.emulated_scroll(0.0, time),
             Phase::Done => {}
+            // Der Zeiger bleibt gedacht am Rand, bis woanders getippt wird: so lange steht das Dock
+            Phase::Edge => return,
         }
         self.pointer_leave(time);
     }
