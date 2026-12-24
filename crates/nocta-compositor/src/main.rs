@@ -21,6 +21,7 @@ mod grabs;
 mod handlers;
 mod headless;
 mod headless_gles;
+mod hole;
 mod hotplug;
 mod idle;
 mod input;
