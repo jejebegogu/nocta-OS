@@ -691,10 +691,16 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], 
             Widget::Date => text::draw(&mut cv.pm, &m.date, size, Weight::Medium, x, cy, secondary),
             Widget::Wifi => {
                 let wf = m.wifi.as_ref().unwrap();
+                // Kabel verbunden und kein WLAN: Kabelsymbol statt durchgestrichenem WLAN
+                let wired = wf.wired && wf.ssid.is_none();
                 let on = wf.enabled && wf.ssid.is_some();
                 let c = if on { primary } else { t.color("text-tertiary") };
-                crate::control::glyph_wifi(&mut cv.pm, x + 10.0, cy - 1.0, c);
-                if !wf.enabled {
+                if wired {
+                    crate::control::glyph_ethernet(&mut cv.pm, x + 10.0, cy, primary);
+                } else {
+                    crate::control::glyph_wifi(&mut cv.pm, x + 10.0, cy - 1.0, c);
+                }
+                if !wf.enabled && !wired {
                     let mut pb = tiny_skia::PathBuilder::new();
                     pb.move_to(x + 3.0, cy - 7.0);
                     pb.line_to(x + 17.0, cy + 7.0);
@@ -917,7 +923,7 @@ mod tests {
         let slots = layout(900, &Config::default(), &m);
         assert!(slots.iter().all(|s| !matches!(s.widget, Widget::Wifi | Widget::Battery | Widget::Volume)), "kein Backend, kein Platz");
         let m = Model {
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
             battery: Some(Battery { percent: 80, charging: false }),
             volume: Some(Volume { level: 0.5, muted: false }),
             ..m
@@ -943,7 +949,7 @@ mod tests {
             title: "Dateien".into(),
             time: "15:04".into(),
             date: "Do. 17. Dez.".into(),
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()) }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
             volume: Some(Volume { level: 0.5, muted: false }),
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),

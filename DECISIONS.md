@@ -1182,6 +1182,11 @@ entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an de
 Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
 nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
 kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).
+Nachtrag: Ein Klick auf die Titelleiste ändert Größe und Lage nicht mehr; maximierte und
+eingerastete Fenster lösen sich erst, wenn der Zeiger `spacing.sm` weit gezogen wurde (vorher
+stellte schon der Klick sie zurück, oft auf 0×0 – das wirkte wie Minimieren). Doppelklick auf die
+Titelleiste maximiert bzw. stellt wieder her (`motion.double-click`). Ohne brauchbare alte Größe
+kommt ein maximiertes Fenster auf zwei Drittel der Fläche zurück.
 
 ## D-099 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
 **Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
