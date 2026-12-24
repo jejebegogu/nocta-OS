@@ -475,3 +475,144 @@ fn window_actions_play_their_sound_once() {
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Bildschirm als PNG-Datei über IPC (was gerade zu sehen ist)
+fn screen(c: &Compositor) -> Vec<u8> {
+    let p = c.runtime.join("bild.png");
+    assert_eq!(ipc(c, serde_json::json!({"cmd": "screenshot", "path": p}))["ok"], true);
+    std::fs::read(p).unwrap()
+}
+
+/// Wartet, bis alle Animationen durch sind (Bild 300 ms lang gleich)
+fn settled(c: &Compositor) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut last = screen(c);
+    let mut since = Instant::now();
+    while since.elapsed() < Duration::from_millis(300) {
+        assert!(Instant::now() < deadline, "Bild kommt nicht zur Ruhe");
+        std::thread::sleep(Duration::from_millis(30));
+        let now = screen(c);
+        if now != last {
+            last = now;
+            since = Instant::now();
+        }
+    }
+    last
+}
+
+/// Ganzen Bildschirm über wlr-screencopy aufnehmen (wie grim)
+fn copy_output(c: &Compositor, a: &mut App) -> (u32, u32, Vec<u8>) {
+    let qh = a.q.handle();
+    let (mgr, out) = (a.st.screencopy.clone().unwrap(), a.st.output.clone().unwrap());
+    (a.st.sc_buffer, a.st.sc_ready, a.st.sc_failed) = (None, false, false);
+    let f = mgr.capture_output(0, &out, &qh, ());
+    until(&a.conn, &mut a.q, &mut a.st, |s| s.sc_buffer.is_some());
+    let (w, h, stride) = a.st.sc_buffer.unwrap();
+    let path = c.runtime.join("sc-ganz");
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    file.set_len((stride * h) as u64).unwrap();
+    let pool = a.st.shm.clone().unwrap().create_pool(file.as_fd(), (stride * h) as i32, &qh, ());
+    let buf = pool.create_buffer(0, w as i32, h as i32, stride as i32, wl_shm::Format::Xrgb8888, &qh, ());
+    f.copy(&buf);
+    until(&a.conn, &mut a.q, &mut a.st, |s| s.sc_ready || s.sc_failed);
+    assert!(!a.st.sc_failed);
+    (w, h, std::fs::read(&path).unwrap())
+}
+
+/// Fensterinhalt (200×150) einfarbig neu zeichnen
+fn repaint(c: &Compositor, a: &mut App, value: u8) {
+    let qh = a.q.handle();
+    let path = c.runtime.join("neu");
+    std::fs::write(&path, vec![value; 200 * 150 * 4]).unwrap();
+    let file = std::fs::File::options().read(true).write(true).open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let pool = a.st.shm.clone().unwrap().create_pool(file.as_fd(), 200 * 150 * 4, &qh, ());
+    let buf = pool.create_buffer(0, 200, 150, 800, wl_shm::Format::Xrgb8888, &qh, ());
+    a.surface.attach(Some(&buf), 0, 0);
+    a.surface.damage_buffer(0, 0, 200, 150);
+    a.surface.commit();
+    a.sync();
+}
+
+/// Bildschirmfoto (D-103): Ab dem Tastendruck steht das Bild, auch wenn die App weitermalt, und
+/// die Aufnahme liefert genau diese Pixel. Danach läuft alles weiter.
+#[test]
+fn screenshot_shortcut_freezes_the_screen_at_the_key_press() {
+    use std::os::unix::fs::PermissionsExt;
+    // Ersatz für nocta-screenshot: läuft, bis die Datei „fertig“ da ist
+    let dir = std::env::temp_dir().join(format!("nocta-foto-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tool = dir.join("nocta-screenshot");
+    let script = "#!/bin/sh\necho \"$1 $NOCTA_FROZEN $NOCTA_SHOT_OUTPUT\" > \"$XDG_RUNTIME_DIR/aufruf\"\nwhile [ ! -e \"$XDG_RUNTIME_DIR/fertig\" ]; do sleep 0.02; done\n";
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let c = start_env("foto", &[("PATH", std::path::Path::new(&path))]);
+    let mut a = open_app(&c, "video");
+    let before = settled(&c);
+    let copy_before = copy_output(&c, &mut a);
+
+    let keys = |list: &[(u32, &str)]| {
+        for (code, state) in list {
+            assert_eq!(ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": state}))["ok"], true);
+        }
+    };
+    // Super+Umschalt+S
+    keys(&[(125, "press"), (42, "press"), (31, "press")]);
+    repaint(&c, &mut a, 0);
+    keys(&[(31, "release"), (42, "release"), (125, "release")]);
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(screen(&c) == before, "Bildschirm muss stehen");
+    }
+    assert!(copy_output(&c, &mut a) == copy_before, "Aufnahme muss die Pixel vom Tastendruck liefern");
+    assert_eq!(std::fs::read_to_string(c.runtime.join("aufruf")).unwrap().trim(), "--bereich 1 HEADLESS-1");
+
+    // Dahinter löst nichts aus: Super+Q und ein Klick auf Schließen lassen das Fenster offen
+    super_key(&c, 16);
+    let w = ipc(&c, serde_json::json!({"cmd": "windows"}))["windows"][0].clone();
+    let n = |k: &str| w[k].as_i64().unwrap();
+    for x in 0..60 {
+        let pos = serde_json::json!({"cmd": "pointer", "x": n("x") + n("width") - x, "y": n("y") - 15, "button": "press"});
+        ipc(&c, pos);
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
+    }
+    a.sync();
+    assert!(!a.st.closed, "Klick darf nicht bei verdeckten Fenstern landen");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 0, "y": 0}));
+
+    std::fs::write(c.runtime.join("fertig"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while screen(&c) == before {
+        assert!(Instant::now() < deadline, "Bildschirm muss danach weiterlaufen");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let live = copy_output(&c, &mut a);
+    let i = (((n("y") + 75) * 800 + n("x") + 100) * 4) as usize;
+    assert_eq!((&copy_before.2[i..i + 3], &live.2[i..i + 3]), (&[255u8; 3][..], &[0u8; 3][..]));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Gedrehte Bildschirme: Das Standbild liefert dieselbe Ausrichtung wie die laufende Aufnahme.
+#[test]
+fn frozen_pixels_match_live_capture_on_rotated_screens() {
+    let c = start("foto-gedreht");
+    let mut a = open_app(&c, "inhalt");
+    for t in ["90", "180", "270"] {
+        let conf = serde_json::json!({"cmd": "apply_outputs", "trial": false,
+            "outputs": [{"name": "HEADLESS-1", "x": 0, "y": 0, "transform": t, "primary": true}]});
+        let r = ipc(&c, conf);
+        assert_eq!(r["ok"], true, "{r}");
+        settled(&c);
+        let live = copy_output(&c, &mut a);
+        let mut owner = Command::new("sleep").arg("30").spawn().unwrap();
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "freeze", "area": true, "pid": owner.id()}))["ok"], true);
+        let frozen = copy_output(&c, &mut a);
+        assert_eq!((live.0, live.1), (frozen.0, frozen.1));
+        let diff = live.2.chunks(4).zip(frozen.2.chunks(4)).filter(|(l, f)| l[..3].iter().zip(&f[..3]).any(|(a, b)| a.abs_diff(*b) > 2));
+        assert_eq!(diff.count(), 0, "Drehung {t}");
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}

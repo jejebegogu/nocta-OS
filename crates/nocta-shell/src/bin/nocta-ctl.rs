@@ -34,6 +34,8 @@
 //! nocta-ctl sound set all on|off | all volume N | all style stadion|flach|mix | all mix REGLER N | all mix preset NAME | all pitch tief|tiefer|hoch | all reset
 //! nocta-ctl sound set AKTION on|off | volume N | source builtin:AKTION|own:NAME | reset
 //! nocta-ctl sound import DATEI | remove NAME → eigenen Klang hinzufügen (jedes Format, das ffmpeg liest) bzw. löschen
+//! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
+//! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
@@ -405,6 +407,18 @@ fn main() {
             report(nocta_shell::account::set_name(&l[0], name))
         }
         // Willkommen-Rundgang (D-083): erledigt markieren, damit er nicht mehr von selbst startet
+        // Fehlerbericht (Einstellungen → System)
+        ["report"] => match nocta_shell::report::create() {
+            Ok(p) => {
+                println!("{}", json!({"ok": true, "path": p}));
+                true
+            }
+            Err(e) => report(Err(e)),
+        },
+        ["report", "status"] => {
+            println!("{}", nocta_shell::report::status());
+            true
+        }
         ["welcome", "done"] => report(welcome_done()),
         // Tastenkürzel (D-085): lesen; speichern liest die ganze Datei als JSON von stdin
         ["shortcuts"] => {

@@ -190,6 +190,19 @@ impl Nocta {
         })
     }
 
+    /// Auswahl fürs Bildschirmfoto unter einem Punkt (freeze.rs)
+    pub fn selection_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let output = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos)))?;
+        let og = self.space.output_geometry(output)?;
+        let map = layer_map_for_output(output);
+        let hit = map.layers().rev().filter(|l| crate::freeze::is_selection(l)).find_map(|l| {
+            let loc = map.layer_geometry(l)?.loc + og.loc;
+            let (s, p) = l.surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)?;
+            Some((s, (p + loc).to_f64()))
+        });
+        hit
+    }
+
     /// Nutzbarer Bereich eines Ausgangs (ohne exklusive Zonen der Shell) in Space-Koordinaten.
     pub fn usable_area(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
         let geo = self.space.output_geometry(output)?;

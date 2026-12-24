@@ -335,19 +335,27 @@ impl Nocta {
     }
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        if self.pointer_location != pos {
+            // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis
+            // zufällig etwas anderes (Uhr, App) ein neues Bild auslöst.
+            self.needs_redraw = true;
+        }
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
-        self.switch_pointer_motion(pos);
-        if self.pip_motion(pos) {
-            return;
+        let frozen = self.is_frozen();
+        if !frozen {
+            self.switch_pointer_motion(pos);
+            if self.pip_motion(pos) {
+                return;
+            }
+            self.update_button_hover(pos);
         }
-        self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
         self.pointer_over_client = under.is_some();
         if !pointer.is_grabbed() {
-            let want = self.resize_edge_under(pos).map(|(_, e)| crate::cursor::edge_shape(e));
+            let want = self.resize_edge_under(pos).filter(|_| !frozen).map(|(_, e)| crate::cursor::edge_shape(e));
             if want != self.cursor_override {
                 self.cursor_override = want;
                 self.needs_redraw = true;
@@ -440,6 +448,12 @@ impl Nocta {
                     kb.set_focus(self, Some(s), serial);
                 }
             }
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
+        // Standbild fürs Bildschirmfoto: Klicks gehen nur an die Auswahl (bzw. einen laufenden Griff)
+        if self.is_frozen() {
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
             return;
@@ -573,6 +587,10 @@ impl Nocta {
     }
 
     fn run_action(&mut self, a: Action) {
+        // Standbild fürs Bildschirmfoto: nichts auslösen, was man gerade nicht sieht
+        if self.is_frozen() && !matches!(a, Action::Media(_) | Action::SwitchVt(_) | Action::Quit | Action::Lock) {
+            return;
+        }
         match a {
             Action::Switch(dir) => return self.switch_step(dir),
             Action::SwitchCancel => return self.switch_cancel(),
@@ -651,14 +669,7 @@ impl Nocta {
             return;
         }
         if let Action::Screenshot(region) = a {
-            // nocta-screenshot (System): grim/slurp, Datei in ~/Bilder/Bildschirmfotos, Zwischenablage
-            let mut cmd = std::process::Command::new("nocta-screenshot");
-            if region {
-                cmd.arg("--bereich");
-            }
-            if let Err(e) = cmd.spawn() {
-                tracing::warn!("nocta-screenshot nicht startbar: {e}");
-            }
+            self.take_screenshot(region);
             return;
         }
         if let Action::Launcher = a {

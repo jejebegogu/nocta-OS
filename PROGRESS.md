@@ -28,6 +28,26 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Maximierte und eingerastete Fenster passen sich an, wenn sich der freie Platz ändert.
 - Nachweis: `crates/nocta-compositor/tests/dock.rs` (echtes Dock, zwei Bildschirme), Unit-Tests in nocta-shell,
   Bildschirmfotos headless. Auf echter Hardware noch nicht gesehen (KI-SHELL-008).
+### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-100)
+- Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
+  maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
+  Einstellungen überfahren 179 → 25 ms (Glasaufnahmen dabei 60 → 0). Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Zeigerbewegung allein löst ein Bild aus; verlorene VBlanks und Zeichenfehler lassen das Bild nicht mehr stehen.
+- Angeheftete Fenster flackern nicht mehr, wenn dahinter ein Fenster gezogen wird.
+- Glas an Leiste und Dock mischt am Bildschirmrand keine Farben vom gegenüberliegenden Rand mehr ein.
+- Vollbild auf einem kleineren zweiten Bildschirm malte seine schwarzen Balken auch über den ersten; jetzt nur über den eigenen.
+- Neu: Einstellungen → System → Diagnose (Grafiktreiber, „Bericht erstellen“), `nocta-ctl report`.
+- Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
+  `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`,
+  `fullscreen_on_second_output_leaves_first_visible`.
+
+### 2026-12-24 · Bildschirmfoto hält alle Bildschirme an (D-103)
+- Ab dem Tastendruck stehen alle Bildschirme, das Foto enthält genau diese Pixel; gedrehte
+  Bildschirme werden unter DRM jetzt in richtiger Ausrichtung aufgenommen.
+- Nachweis: zwei neue Tests in `tests/everyday.rs`; Durchlauf mit echtem slurp/grim und einem
+  Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
+  dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
+
 ### 2026-12-24 · Zeigerfarben (Design-Thread)
 - Eingabe & Geräte → Zeigerfarbe: Nocta, Weiß, Schwarz, Hoher Kontrast, eigene Farbe (8 Vorschläge
   oder #RRGGBB). `color=` in ~/.config/nocta/pointer, `nocta-ctl set cursor_color`. Gilt sofort für

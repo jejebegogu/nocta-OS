@@ -448,6 +448,35 @@ fn titlebar_drag_moves_window() {
     assert_eq!(xy(&after), (x - 100, y + 50), "{after}");
 }
 
+/// Angeheftetes Fenster bleibt vorn, auch während dahinter gezogen wird. Vorher hob jede
+/// Mausbewegung das gezogene Fenster für ein Bild davor, danach sprang es zurück (Flackern).
+#[test]
+fn pinned_window_stays_on_top_during_drag() {
+    let c = start("pin");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Zieh", 0xFF00AA00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Pin", 0xFFAA0000);
+    let pin = window_by_title(&c, "Pin");
+    let cw = nocta_design::tokens().window.control_width as f64;
+    let (bx, by) = button_pos(&pin, 0);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx - cw, "y": by, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx - cw, "y": by, "button": "release"}));
+    assert_eq!(window_by_title(&c, "Pin")["pinned"], true);
+    let top = |c: &Compositor| {
+        let w = ipc(c, serde_json::json!({"cmd": "windows"}));
+        w["windows"].as_array().unwrap().last().unwrap()["title"].as_str().unwrap().to_string()
+    };
+    let (x, y) = xy(&window_by_title(&c, "Zieh"));
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    let (gx, gy) = (x + 20, y - tb / 2);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
+    for i in 1..=10 {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + i * 3, "y": gy + i * 3}));
+        assert_eq!(top(&c), "Pin", "Bewegung {i}");
+    }
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx + 30, "y": gy + 30, "button": "release"}));
+    assert_eq!(xy(&window_by_title(&c, "Zieh")), (x + 30, y + 30));
+}
+
 #[test]
 fn edge_drag_resizes_window() {
     let c = start("resize");
@@ -1486,6 +1515,36 @@ fn widescreen_fullscreen_16_9_is_centered_with_black_bars() {
     assert!(mid[2] > 180 && mid[0] < 50, "Inhalt in der Mitte: {mid:?}");
 }
 
+/// Vollbild (YouTube) auf dem kleineren zweiten Bildschirm: Wird es angeklickt, darf der erste
+/// nicht schwarz werden. Vorher lagen die schwarzen Balken des Vollbilds auf jedem Bildschirm.
+#[test]
+fn fullscreen_on_second_output_leaves_first_visible() {
+    let c = start_with_size("fs2", "1280x800,640x480");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1500, "y": 200}));
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Video", 0xFF2040C0);
+    win.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (640, 480));
+    win.draw(&conn, &mut q, &mut st, 640, 480);
+    wait_windows(&c, |l| l.iter().any(|w| w["title"] == "Video" && w["width"] == 640));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400, "y": 400}));
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Arbeit", 0xFF00FF00);
+    let work = window_by_title(&c, "Arbeit");
+    let (x, y) = xy(&work);
+    assert!(x < 1280, "Fenster auf dem ersten Bildschirm: {work}");
+    // In das Vollbild klicken
+    for state in ["press", "release"] {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1500, "y": 200, "button": state}));
+    }
+    assert_eq!(window_by_title(&c, "Video")["focused"], true);
+    settled_frames(&c);
+    let shot = c.runtime.join("fs2.png");
+    let r = ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+    assert_eq!(r["width"], 1920, "Aufnahme zeigt beide Bildschirme nebeneinander");
+    let p = pixel(shot.to_str().unwrap(), x as u32 + 40, y as u32 + 40);
+    assert_eq!(p[..3], [0, 255, 0], "Fenster auf dem ersten Bildschirm bleibt sichtbar");
+    assert_ne!(pixel(shot.to_str().unwrap(), 200, 700)[..3], [0, 0, 0], "Hintergrund bleibt sichtbar");
+}
+
 #[test]
 fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
     let bin = std::env::temp_dir().join(format!("nocta-test-filesbin-{}", std::process::id()));
@@ -1633,6 +1692,81 @@ fn custom_shortcuts_sequences_and_rebound_builtins() {
     key(&c, 29, "release");
     assert!(wait("terminal"), "Strg+Y hat das Terminal nicht gestartet");
     let _ = std::fs::remove_dir_all(&mark);
+}
+
+fn stat(c: &Compositor, key: &str) -> u64 {
+    ipc(c, serde_json::json!({"cmd": "stats"}))[key].as_u64().unwrap()
+}
+
+/// Bilder zählen, bis der Compositor zur Ruhe kommt (Öffnen-Animation, Klänge)
+fn settled_frames(c: &Compositor) -> u64 {
+    let mut last = stat(c, "frames");
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(200));
+        let now = stat(c, "frames");
+        if now == last {
+            return now;
+        }
+        last = now;
+    }
+    panic!("Compositor zeichnet ohne Anlass weiter");
+}
+
+/// Der Zeiger gehört zum Bild: Bewegung über einem Fenster, das selbst nicht zeichnet, muss ein
+/// neues Bild auslösen. Vorher blieb der Zeiger stehen, bis zufällig etwas anderes zeichnete.
+#[test]
+fn pointer_motion_alone_draws_new_frames() {
+    let c = start("motion");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Still", 0xFF00FF00);
+    let (x, y) = xy(&window_by_title(&c, "Still"));
+    let at = |i: i64| serde_json::json!({"cmd": "pointer", "x": x + 100 + i, "y": y + 100});
+    ipc(&c, at(0)); // Betreten des Fensters (Zeigerform) zählt nicht
+    let before = settled_frames(&c);
+    for i in 1..=5 {
+        ipc(&c, at(i));
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let drawn = stat(&c, "frames") - before;
+    assert!(drawn >= 5, "5 Bewegungen, aber nur {drawn} neue Bilder");
+    // Gleiche Stelle: nichts zu tun
+    let before = settled_frames(&c);
+    ipc(&c, at(5));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(stat(&c, "frames"), before);
+}
+
+/// Das vorgehaltene Bild fürs Selbst-Schließen bleibt auf der GPU. Vorher wurde je Fenster und
+/// Sekunde der ganze Bildschirm zurückgelesen, solange sich etwas bewegte (Zeiger hakte).
+#[test]
+fn gles_moving_pointer_reads_nothing_back_until_window_closes() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe3", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    let c = start_backend("kept", "headless-gles", "800x600");
+    {
+        let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Weg", 0xFF00FF00);
+        let start = Instant::now();
+        let mut i = 0;
+        while start.elapsed() < Duration::from_millis(2500) {
+            i += 1;
+            ipc(&c, serde_json::json!({"cmd": "pointer", "x": 300 + i % 100, "y": 300}));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(stat(&c, "snapshot_reads"), 0, "Bewegung darf nichts zurücklesen");
+    } // App beendet sich selbst: jetzt genau einmal für die Schließen-Animation
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stat(&c, "snapshot_reads") == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(stat(&c, "snapshot_reads"), 1);
 }
 
 // ---- Stapelreihenfolge bei großem Fenster dahinter -------------------------------------------
