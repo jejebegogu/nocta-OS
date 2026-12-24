@@ -17,9 +17,10 @@ use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use alacritty_terminal::Term;
-use nocta_terminal::font::Mono;
+use nocta_terminal::font::{Mono, Ui};
 use nocta_terminal::keys::{encode_key, encode_mouse, encode_text, Key, Mods, MouseButton};
 use nocta_terminal::render::{self, Canvas};
+use nocta_terminal::tabs::{Hit, TabBar, FOLDED_H};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
 use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
@@ -114,6 +115,9 @@ struct App {
     pty: EventLoopSender,
     tabs: Vec<Tab>,
     active: usize,
+    /// Ausklappbare Anzeige der Tabs oben im Fenster
+    bar: TabBar,
+    ui: Ui,
     next_id: u32,
     events: Sender<(u32, Event)>,
     mono: Mono,
@@ -157,19 +161,24 @@ const FONT_MAX: f32 = 40.0;
 
 const MIME: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"];
 
+/// Schriftgröße der Tab-Anzeige in Gerätepixeln
+fn ui_px(scale: usize) -> f32 {
+    (nocta_design::tokens().typography.size_caption as usize * scale) as f32
+}
+
 impl App {
-    /// Höhe der Tableiste (logisch; 0 bei nur einem Tab)
-    fn bar_h(&self) -> usize {
-        if self.tabs.len() > 1 {
-            render::TAB_H
-        } else {
-            0
-        }
+    /// Tab-Anzeige ein- oder ausklappen; das Terminal bekommt sofort seine neue Größe
+    fn set_bar_open(&mut self, open: bool, qh: &QueueHandle<App>) {
+        self.bar.set_open(open);
+        let (w, h) = self.size;
+        self.resize(w, h);
+        self.request_draw(qh);
     }
 
     fn resize(&mut self, w: usize, h: usize) {
         self.size = (w.max(1), h.max(1));
-        let grid = render::grid_size(&self.mono, w * self.scale, h.saturating_sub(self.bar_h()) * self.scale, self.scale);
+        self.bar.set_width(self.size.0);
+        let grid = render::grid_size(&self.mono, w * self.scale, h.saturating_sub(self.bar.height()) * self.scale, self.scale);
         if grid != self.grid {
             self.grid = grid;
             for t in &self.tabs {
@@ -191,10 +200,12 @@ impl App {
         match spawn_tab(id, None, self.grid, &self.mono, &self.events) {
             Ok(t) => {
                 self.next_id += 1;
+                self.bar.push(id, &t.title);
                 self.tabs.push(t);
-                self.grid = (0, 0); // Leiste kann erscheinen: Raster neu berechnen
-                let (w, h) = self.size;
-                self.resize(w, h);
+                // Beim zweiten Tab klappt die Anzeige auf; wer sie danach zuklappt, behält das
+                if self.tabs.len() == 2 {
+                    self.set_bar_open(true, qh);
+                }
                 self.switch_tab(self.tabs.len() - 1, qh);
             }
             Err(e) => eprintln!("nocta-terminal: {e}"),
@@ -207,6 +218,7 @@ impl App {
         self.term = t.term.clone();
         self.pty = t.pty.clone();
         self.window.set_title(t.title.clone());
+        self.bar.set_active(t.id);
         self.selecting = false;
         self.request_draw(qh);
     }
@@ -215,15 +227,16 @@ impl App {
     fn close_tab(&mut self, id: u32, qh: &QueueHandle<App>) {
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return };
         let t = self.tabs.remove(i);
+        self.bar.remove(id);
         let _ = t.pty.send(Msg::Shutdown);
         if self.tabs.is_empty() {
             self.exit = true;
             return;
         }
         let next = if i < self.active || self.active >= self.tabs.len() { self.active.saturating_sub(1) } else { self.active };
-        self.grid = (0, 0);
-        let (w, h) = self.size;
-        self.resize(w, h);
+        if self.tabs.len() == 1 {
+            self.set_bar_open(false, qh);
+        }
         self.switch_tab(next.min(self.tabs.len() - 1), qh);
     }
 
@@ -241,22 +254,18 @@ impl App {
         }
         self.dirty = false;
         let (w, h) = (self.size.0 * self.scale, self.size.1 * self.scale);
-        // Tableiste oben (ab zwei Tabs), darunter das Terminal
-        let bar = (self.bar_h() * self.scale).min(h);
-        let titles: Vec<String> = self.tabs.iter().map(|t| t.title.clone()).collect();
+        // Oben die Tab-Anzeige (Höhe im laufenden Bild), darunter das Terminal
+        let bar = ((self.bar.shown_height() * self.scale as f32).round().max(0.0) as usize).min(h);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888) else {
             return;
         };
         {
-            // Tableiste oben (ab zwei Tabs), darunter das Terminal
-            let (top, rest) = canvas[..w * h * 4].split_at_mut(bar * w * 4);
+            let pixels = &mut canvas[..w * h * 4];
+            let (top, rest) = pixels.split_at_mut(bar * w * 4);
+            top.fill(0);
             let term = self.term.lock();
             render::render(&term, &mut Canvas { data: rest, width: w, height: h - bar }, &mut self.mono, self.focused, self.scale);
-            if bar > 0 {
-                let mut c = Canvas { data: top, width: w, height: bar };
-                c.clear();
-                render::tab_bar(&mut c, &mut self.mono, &titles, self.active, self.scale);
-            }
+            self.bar.draw(&mut Canvas { data: pixels, width: w, height: h }, &mut self.ui, self.scale);
         }
         let s = self.window.wl_surface();
         s.set_buffer_scale(self.scale as i32);
@@ -266,6 +275,8 @@ impl App {
         if buffer.attach_to(s).is_ok() {
             self.window.commit();
         }
+        // Bewegung läuft noch: im nächsten Bild weiterzeichnen
+        self.dirty = self.bar.animating();
     }
 
     fn send(&mut self, bytes: Vec<u8>, qh: &QueueHandle<App>) {
@@ -283,6 +294,7 @@ impl App {
         let px = px.clamp(FONT_MIN, FONT_MAX);
         if let Some(m) = self.mono.resized(px * self.scale as f32) {
             self.font_px = px;
+            self.ui.set_px(ui_px(self.scale));
             self.mono = m;
             self.grid = (0, 0); // erzwingt Resize ans PTY
             let (w, h) = self.size;
@@ -295,7 +307,7 @@ impl App {
     fn view_cell(&self, (x, y): (f64, f64)) -> (usize, usize) {
         let s = self.scale as f64;
         let col = ((x * s - (render::PAD_X * self.scale) as f64) / self.mono.cell_w as f64).max(0.0) as usize;
-        let y = y - self.bar_h() as f64;
+        let y = y - self.bar.height() as f64;
         let row = ((y * s - (render::PAD_Y * self.scale) as f64) / self.mono.cell_h as f64).max(0.0) as usize;
         (col.min(self.grid.0.saturating_sub(1)), row.min(self.grid.1.saturating_sub(1)))
     }
@@ -370,6 +382,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mono = Mono::load(FONT_PX).ok_or("keine Monospace-Schrift gefunden (JetBrains Mono oder DejaVu Sans Mono)")?;
 
+    let ui = Ui::load(ui_px(1)).ok_or("keine UI-Schrift gefunden (Inter oder DejaVu Sans)")?;
+    // Bereich für Einstellungen → Animationen
+    nocta_design::motion::set_area("apps");
+
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<App> = event_queue.handle();
@@ -388,7 +404,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Terminal + PTY: Startgröße 90×26 Zellen, der Compositor darf anders konfigurieren
     let grid = (90usize, 26usize);
-    let size = (2 * render::PAD_X + grid.0 * mono.cell_w, 2 * render::PAD_Y + grid.1 * mono.cell_h);
+    let size = (2 * render::PAD_X + grid.0 * mono.cell_w, FOLDED_H + 2 * render::PAD_Y + grid.1 * mono.cell_h);
     let (tx, rx) = channel::<(u32, Event)>();
     let first = spawn_tab(0, shell, grid, &mono, &tx)?;
 
@@ -404,6 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Event::Title(_) | Event::ResetTitle => {
                     let t = if let Event::Title(t) = ev { t } else { "Terminal".into() };
                     app.tabs[ti].title = t.clone();
+                    app.bar.set_title(id, &t);
                     if is_active {
                         app.window.set_title(t);
                     }
@@ -442,6 +459,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pty: first.pty.clone(),
         tabs: vec![first],
         active: 0,
+        bar: TabBar::new(0, "Terminal", size.0),
+        ui,
         next_id: 1,
         events: tx,
         mono,
@@ -561,18 +580,27 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
-            // Klick in die Tableiste: Tab wählen (mittlere Taste schließt ihn)
-            if (ev.position.1 as usize) < self.bar_h() {
-                if let PointerEventKind::Press { button, .. } = ev.kind {
-                    let x = (ev.position.0 * self.scale as f64) as usize;
-                    if let Some(i) = render::tab_at(x, self.size.0 * self.scale, self.tabs.len(), self.scale) {
-                        if button == 0x112 {
-                            let id = self.tabs[i].id;
-                            self.close_tab(id, qh);
-                        } else {
-                            self.switch_tab(i, qh);
+            // Tab-Anzeige oben. Ein Ziehen, das im Terminal begann, bleibt beim Terminal.
+            let free = !self.selecting && self.mouse_btn.is_none();
+            let left = matches!(ev.kind, PointerEventKind::Leave { .. });
+            let hit = if free && !left { self.bar.hit(ev.position.0, ev.position.1) } else { None };
+            if self.bar.set_hover(hit) {
+                self.request_draw(qh);
+            }
+            if free && !left && (hit.is_some() || ev.position.1 < self.bar.height() as f64) {
+                match (&ev.kind, hit) {
+                    (PointerEventKind::Press { button: 0x112, .. }, Some(Hit::Tab(id) | Hit::Close(id))) => self.close_tab(id, qh),
+                    (PointerEventKind::Press { button: 0x110, .. }, Some(hit)) => match hit {
+                        Hit::Toggle => self.set_bar_open(!self.bar.is_open(), qh),
+                        Hit::New => self.new_tab(qh),
+                        Hit::Close(id) => self.close_tab(id, qh),
+                        Hit::Tab(id) => {
+                            if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+                                self.switch_tab(i, qh);
+                            }
                         }
-                    }
+                    },
+                    _ => {}
                 }
                 continue;
             }
@@ -736,7 +764,7 @@ impl App {
         let (cw, ch) = (self.mono.cell_w as f64, self.mono.cell_h as f64);
         let s = self.scale as f64;
         let fx = ((x * s - (render::PAD_X * self.scale) as f64) / cw).max(0.0);
-        let fy = (((y - self.bar_h() as f64) * s - (render::PAD_Y * self.scale) as f64) / ch).max(0.0);
+        let fy = (((y - self.bar.height() as f64) * s - (render::PAD_Y * self.scale) as f64) / ch).max(0.0);
         let col = (fx as usize).min(self.grid.0.saturating_sub(1));
         let row = (fy as usize).min(self.grid.1.saturating_sub(1));
         let offset = self.term.lock().grid().display_offset();

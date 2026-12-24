@@ -555,3 +555,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### Terminal und Aufgabenverwaltung (Design-Durchgang, 2026-12-24)
 - Terminal (foot): Schrift JetBrains Mono 10,5 (Paket war schon im Image, Rückfall monospace), Zeilenhöhe 15, Fenstertitel „Terminal“. Farben und Glas passten schon (headless mit Farbtabelle, git log und ls geprüft).
 - Aufgabenverwaltung: Prozesszeilen zeigen echte App-Icons, sonst den Anfangsbuchstaben. Der Bildlieferant liegt jetzt geteilt in apps/shared/iconprovider.h (Einstellungen und Aufgabenverwaltung) und findet Icons auch über Desktop-Einträge (Programmname aus Exec, StartupWMClass); ohne Treffer liefert er 1×1 durchsichtig statt einer Qt-Warnung je Abruf.
+
+### Nocta-Terminal: ausklappbare Tab-Anzeige (2026-12-24)
+- Griff „Tabs“ oben rechts, auch bei nur einem Tab. Ausgeklappt: Tabs wählen, mit × oder Mittelklick schließen, mit Plus neu öffnen (`crates/nocta-terminal/src/tabs.rs`). Ersetzt die feste Leiste ab zwei Tabs. Titel in Inter statt in der mit Strg+Plus wachsenden Terminalschrift.
+- Nachweis: im Headless-Compositor mit fish durchgeklickt (aufklappen, Plus, wechseln, tippen, × und Mittelklick, von selbst zuklappen beim letzten Tab, zehn Tabs, Textauswahl aus dem Terminal bis über die Leiste), Bewegung in Zeitlupe begutachtet, scharf mit NOCTA_SCALE=2. 5 neue Unit-Tests. Auf echter Hardware noch ungesehen.
