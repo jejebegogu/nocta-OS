@@ -24,6 +24,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Einstellungen → Eingabe & Geräte → „Touch und Stift“ (nur mit Touchscreen); Dateimanager: lange drücken = Menü.
 - Nachweis: `cargo test -p nocta-compositor --test touch` (12 Tests mit echtem Wayland-Client). Von Hand headless:
   Tastatur erscheint und tippt „hOö“ in Qt 6.8.2, GTK 3 und GTK 4; Terminal, Dateien, Einstellungen, hochkant.
+- Ein verstecktes Dock kommt beim Wischen vom Rand und bleibt, bis man woanders tippt (`tests/dock.rs`).
 - Auf dem Framework Laptop 12 noch nicht getestet (KI-INPUT-003).
 
 ### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)

@@ -847,4 +847,4 @@ Framework Laptop 12. Offen dort: ob der Lagesensor mit der udev-Regel zuverläss
 (Nutzerberichte zum Gerät sind gemischt), ob Tastatur und Touchpad nach dem Zurückklappen wiederkommen (hilft
 sonst: kurz Standby), ob der Stift erkannt wird.
 Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
-im Starter ebenso. Keine Wischgesten vom Bildschirmrand. Mehrere Touchscreens gehen alle auf das eingebaute Display.
+im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
