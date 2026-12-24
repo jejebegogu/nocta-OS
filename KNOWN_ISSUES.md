@@ -76,7 +76,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
   AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
   seit 2026-12-24 (D-060). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
-  (WSALookupService*). WSAAsyncSelect/
+  (WSALookupService*). NotifyAddrChange meldet nur Änderungen an IPv4-Adressen. WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
   Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
@@ -84,7 +84,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
   Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Speicher des Systems sind nur lesbar.
   Zertifikatsketten werden geprüft (D-066), Sperrungen aber nicht abgefragt: Verlangt ein Programm das,
-  lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. PFX-Dateien und
+  lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
+  signierte Nachrichten (CryptMsg*, CryptQueryObject), PFX-Dateien und
   BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
@@ -102,7 +103,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Eigenschaftswerte von Dateien (SHGetPropertyStoreFromParsingName/IPropertyStore) gibt es
   noch nicht.
 - **KI-PE-034** · Kleinkram für WinMerge (seit 2026-12-19): GetThreadTimes liefert für bereits
-  beendete Threads 0 (kein /proc-Eintrag mehr). SHCreateMemStream: LockRegion/UnlockRegion
+  beendete Threads 0 (kein /proc-Eintrag mehr); GetProcessTimes kennt beendete Prozesse nur, wenn sie
+  eigene Kinder waren. SHCreateMemStream: LockRegion/UnlockRegion
   melden STG_E_INVALIDFUNCTION, Clone kopiert den Inhalt statt ihn zu teilen.
   GetCompressedFileSize meldet belegte Blöcke (wie bei dünn besetzten Dateien), Kompression gibt
   es nicht. SetWindowsHookEx(WH_MSGFILTER) wird nur gewarnt. SHAddToRecentDocs nimmt nur Pfade
@@ -203,11 +205,26 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
-- **KI-PE-007** · Prozesse, Grenzen: keine Handle-Vererbung außer den drei
-  Standard-Handles (STARTF_USESTDHANDLES), Startinfo-Felder für Fenster
-  werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
-  scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
-  braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-007** · Prozesse, Grenzen: Startinfo-Felder für Fenster werden ignoriert. Exitcodes sind wie
+  unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
+  Prozesse lassen sich seit 2026-12-24 vererben und zwischen Prozessen verdoppeln (D-069),
+  Synchronisationsobjekte und Threads nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-062** · Electron (seit 2026-12-24): Seiten werden in Software gezeichnet, weil Direct3D und OpenGL
+  fehlen; der Grafikprozess gibt deshalb beim Start zweimal auf, bevor Chromium umschaltet. Die
+  Chromium-Sandbox ist nicht geprüft (Tests mit `--no-sandbox`), ebenso Videos, Ton und Ziehen mit der Maus.
+- **KI-PE-061** · OpenGL über WGL fehlt (seit 2026-12-24): ChoosePixelFormat und Verwandte melden, dass es kein
+  Pixelformat gibt. Programme weichen auf Vulkan oder eigenes Zeichnen aus oder starten nicht.
+- **KI-PE-060** · Weltkoordinaten (seit 2026-12-24): SetWorldTransform kann nur verschieben; Drehen, Scheren und
+  Skalieren meldet ERROR_NOT_SUPPORTED.
+- **KI-PE-059** · WinHTTP (seit 2026-12-24): nur die Proxy-Angaben aus den Umgebungsvariablen. Abrufe und
+  Proxy-Skripte (PAC, WPAD) fehlen.
+- **KI-PE-058** · DPAPI (seit 2026-12-24): Der Schlüssel ist eine Datei, die nur der Benutzer lesen darf. Er hängt
+  nicht am Anmeldepasswort; wer die unverschlüsselte Platte in die Hand bekommt, kann geschützte Daten
+  lesen. Unter Windows geschützte Daten lassen sich nicht öffnen.
+- **KI-PE-057** · Dienste, die Nocta Windows-Programmen nicht gibt (seit 2026-12-24): globale Tastenkürzel,
+  künstliche Eingaben, weitere Desktops, Ereignis-Hooks, Bildschirm wach halten, Schutzrichtlinien und
+  Prozessvorgaben, Gerätelisten (USB, HID, Bluetooth), Netzwerkerkennung (NLA), Taskleisten-Eigenschaften.
+  Die Aufrufe melden einen Fehler oder leere Listen.
 - **KI-PE-056** · WASAPI (seit 2026-12-24): ein Gerät je Richtung, nämlich die Vorgabe von Nocta. Nur
   gemeinsamer Modus (exklusiv: AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED), Periode 10 ms, etwa 50 ms Verzögerung.
   Benachrichtigungen über neue Geräte kommen nie. IAudioEndpointVolume, IAudioSessionManager und
@@ -215,10 +232,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   höheren Vorrang für Audio-Threads.
 - **KI-PE-055** · Doppelte Titelleiste (seit 2026-12-24): Programme mit eigener Titelleiste
   (WM_NCCALCSIZE, z. B. PhotoCraft) zeigen ihre und zusätzlich die von Nocta.
-- **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen und messen geht. Textlayout,
-  Zeichnen, Umrisse (GetGlyphRunOutline) und eigene Schriftlader fehlen und melden E_NOTIMPL.
+- **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
+  auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
+  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Direct3D/DXGI, WinRT-Klassen und
-  UI Automation (Vorleseprogramme) melden Programmen, dass es sie nicht gibt; Farbprofile sind nie
+  UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
+  nicht gibt; Farbprofile sind nie
   zugeordnet. PhotoCraft im CPU-Modus („Keep Using CPU“) verlangt unter Windows Direct3D 12 und startet
   danach nicht mehr, bis der Modus zurückgesetzt ist. Mit Vulkan-Grafikkarte sollte die Frage nicht
   kommen; das ist noch nicht auf echter Hardware geprüft.
@@ -253,15 +272,15 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Zeichenfunktionen) – Liste in PROGRESS.
 - **KI-PE-018** · Mitgelieferte DLLs (seit 2026-12-19), Grenzen: `FreeLibrary` ruft
   DLL_PROCESS_DETACH, gibt den Speicher aber nicht frei; zyklische DLL-Abhängigkeiten werden
-  abgelehnt; statisches TLS einer zur Laufzeit geladenen DLL bekommen nur der ladende und später
-  gestartete Threads; beim Prozessende bekommen DLLs DLL_PROCESS_DETACH (seit 2026-12-19), bei abort()
+  abgelehnt; beim Prozessende bekommen DLLs DLL_PROCESS_DETACH (seit 2026-12-19), bei abort()
   wie unter Windows nicht;
   DONT_RESOLVE_DLL_REFERENCES lädt vollständig; Datendatei-Handles haben keine markierten
   unteren Bits. Fremde Prozesse (OpenProcess): Exitcode ist 0, weil Linux ihn nur dem
   Elternprozess meldet. Fensternachrichten zwischen Prozessen (seit 2026-12-19): Zeiger in
   wParam/lParam werden außer bei WM_COPYDATA nicht übertragen (z. B. WM_SETTEXT/WM_GETTEXT an
   fremde Fenster), EnumWindows sieht nur eigene Fenster, Atome als Klassenname wirken nur im
-  eigenen Prozess, HWND_BROADCAST erreicht nur eigene Fenster. Ohne Compositor
+  eigenen Prozess, HWND_BROADCAST erreicht nur eigene Fenster. Zustand abfragen und malen geht seit
+  2026-12-24 auch bei Fenstern anderer Prozesse, ihren Inhalt lesen nicht. Ohne Compositor
   zeigt MessageBox nichts, schreibt Titel und Text auf stderr und gibt 0 zurück
   (ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION); Programme, die eine Antwort brauchen, sehen das
   als Fehler. shlwapi: nur die in COMPATIBILITY.md genannten Pfad- und Textfunktionen,
@@ -299,7 +318,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   deterministisch (RFC 6979). Der Rechnername ist der Linux-Hostname (NetBIOS: groß, 15 Zeichen).
 - **KI-PE-016** · Benannte Synchronisationsobjekte (CreateMutex/Event/Semaphore mit Namen,
   OpenMutex & Co.) gelten nur innerhalb eines Prozesses. Ein zweites Windows-Programm sieht den
-  Namen nicht (z. B. Inno-Setup-„AppMutex“ zur Erkennung laufender Programme).
+  Namen nicht (z. B. Inno-Setup-„AppMutex“ zur Erkennung laufender Programme). Solche Handles werden auch
+  nicht vererbt oder verdoppelt.
 - **KI-PE-014** · 32-Bit-Programme (W9, D-030): Stufe 1 (Konsole) und Stufe 2 (Fenster, Dialoge,
   Menüs, Standardsteuerelemente) laufen; die Testsuite läuft in der CI auch als 32-Bit-EXEs.
   Threads, COM (IShellLink) und Listen-/Baumansicht laufen; echte x86-NSIS-Installer laufen in

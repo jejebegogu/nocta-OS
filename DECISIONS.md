@@ -845,6 +845,31 @@ App. Das Mikrofon ist nur offen, solange ein Programm wirklich aufnimmt.
 Modus); ALSA (verworfen: kein Name und keine Lautstärke je App).
 **Folgen:** rund 50 ms Verzögerung. Exklusiver Modus, Geräteauswahl und MIDI fehlen (KI-PE-042, KI-PE-056).
 
+## D-069 · 2026-12-24 · angenommen · Handles zwischen Windows-Prozessen über Unix-Sockets
+**Kontext:** Chromium und Electron verteilen sich auf mehrere Prozesse und reichen Pipes und Speicherbereiche
+als Handles weiter. Unter Windows verwaltet der Kern alle Handles; bei uns hat jeder Prozess seine eigenen.
+**Entscheidung:** Beim Start erbt das Kind die Linux-Deskriptoren samt Beschreibung und behält die
+Zahlenwerte der Handles. Für DuplicateHandle hat jeder Prozess einen Vermittler-Thread an einem abstrakten
+Unix-Socket, der Deskriptoren per SCM_RIGHTS übergibt. Beide Seiten prüfen den Benutzer der Gegenseite,
+der Aufrufer zusätzlich die Prozessnummer.
+**Alternativen:** ein zentraler Dienst wie ein kleiner Kern (verworfen: ein weiterer Prozess, dessen Ausfall alle
+Programme trifft); `pidfd_getfd` (verworfen: braucht ptrace-Rechte und kennt die Art des Handles nicht).
+**Folgen:** Dateien, Pipes, Sockets und Abbildungen lassen sich teilen. Events, Mutexe und Semaphore leben
+weiter im Speicher eines Prozesses (KI-PE-016).
+
+## D-070 · 2026-12-24 · angenommen · Selbst gezeichnete Aufklappfenster als xdg_popup
+**Kontext:** Browser und Oberflächen-Baukästen zeichnen Menüs, Auswahllisten und Quickinfos in eigene
+rahmenlose Fenster an einer Bildschirmstelle. Bei uns wurden daraus eigene Nocta-Fenster mit Titelleiste.
+**Entscheidung:** Rahmenlose Fenster mit den Stilen für kurzlebige Flächen (WS_EX_TOOLWINDOW, _NOACTIVATE,
+_TRANSPARENT, mit Besitzer auch _TOPMOST) werden ein `xdg_popup` über dem Fenster darunter. Dessen
+Client-Bereich gilt als Bildschirm, daraus folgt die Lage. Ein Eingabe-Grab gibt es nicht: Die Programme
+merken Klicks daneben selbst. Deckkraft je Pixel gilt für UpdateLayeredWindow und, bei diesen Fenstern,
+nach DwmExtendFrameIntoClientArea.
+**Alternativen:** `wl_subsurface` (verworfen: der Compositor schiebt sie nicht vom Bildschirmrand herein); Grab
+wie bei unseren eigenen Menüs (verworfen: Klicks daneben kämen beim Programm nicht mehr an).
+**Folgen:** Menüs sitzen richtig und sind durchsichtig. Ohne ein angezeigtes Fenster darunter bleibt es ein
+normales Fenster (Startbilder).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
