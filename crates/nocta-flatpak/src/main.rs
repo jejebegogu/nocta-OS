@@ -5,6 +5,10 @@
 //! - `nocta-flatpak --json show ID` → JSON-Objekt mit `description`, `license`, `size`, `installed`
 //! - `nocta-flatpak --json install ID` → JSON-Zeilen `{"stage","progress","message"}` bzw. `{"error"}`
 //! - `nocta-flatpak --json update` → Apps und Laufzeiten aktualisieren
+//! - `nocta-flatpak --json uninstall ID` → JSON-Zeilen wie install
+//!
+//! Die letzte Zeile von install ist `{"stage":"done",…,"desktop":PFAD,"exec":BEFEHL}`
+//! (Desktop-Eintrag der App und Startbefehl, für „Öffnen“, Verknüpfung, Dock).
 //!
 //! Installiert wird ins Benutzerkonto (`--user`, ohne Passwort); die Quelle „flathub“ trägt
 //! nocta-session ein. `NOCTA_FLATPAK_BIN` ersetzt das flatpak-Programm (Tests).
@@ -94,8 +98,18 @@ fn line(stage: &str, progress: f64, message: &str) {
     let _ = std::io::stdout().flush();
 }
 
-/// install/update: flatpak-Ausgabe zeilenweise in Fortschritt übersetzen
-fn run_with_progress(args: &[&str], done: &str) {
+/// Exportierter Desktop-Eintrag einer im Benutzerkonto installierten App.
+fn desktop_file(id: &str) -> Option<String> {
+    let home = std::env::var_os("HOME")?;
+    let data =
+        std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::Path::new(&home).join(".local/share"));
+    let p = data.join("flatpak/exports/share/applications").join(format!("{id}.desktop"));
+    p.exists().then(|| p.to_string_lossy().into_owned())
+}
+
+/// install/update/uninstall: flatpak-Ausgabe zeilenweise in Fortschritt übersetzen. `app`: bei
+/// install die App, deren Desktop-Eintrag und Startbefehl in die done-Zeile kommen.
+fn run_with_progress(args: &[&str], done: &str, app: Option<&str>) {
     line("download", 0.05, "Verbinde mit Flathub");
     let mut child = match flatpak().args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
@@ -106,7 +120,7 @@ fn run_with_progress(args: &[&str], done: &str) {
     if let Some(out) = child.stdout.take() {
         for l in BufReader::new(out).lines().map_while(Result::ok) {
             let l = l.trim();
-            if l.starts_with("Installing") || l.starts_with("Updating") || l.starts_with("Installiere") || l.starts_with("Aktualisiere") {
+            if ["Installing", "Updating", "Uninstalling", "Installiere", "Aktualisiere", "Deinstalliere"].iter().any(|p| l.starts_with(p)) {
                 steps += 1.0;
                 // Anzahl der Teile (App, Laufzeit, Treiber) ist vorab unbekannt: nähert sich 90 %
                 line("install", 0.1 + 0.8 * (1.0 - 0.6f64.powf(steps)), l);
@@ -121,7 +135,15 @@ fn run_with_progress(args: &[&str], done: &str) {
         }
     }
     match child.wait() {
-        Ok(s) if s.success() => line("done", 1.0, done),
+        Ok(s) if s.success() => match app {
+            Some(id) => {
+                println!(
+                    "{}",
+                    json!({"stage": "done", "progress": 1.0, "message": done, "desktop": desktop_file(id), "exec": format!("flatpak run {id}")})
+                );
+            }
+            None => line("done", 1.0, done),
+        },
         _ => fail(if last_err.is_empty() { "flatpak ist mit Fehler beendet" } else { &last_err }),
     }
 }
@@ -132,7 +154,7 @@ fn main() {
     let rest = match args.as_slice() {
         ["--json", rest @ ..] => rest,
         _ => {
-            eprintln!("Aufruf: nocta-flatpak --json search|show|install|update …");
+            eprintln!("Aufruf: nocta-flatpak --json search|show|install|uninstall|update …");
             std::process::exit(2);
         }
     };
@@ -159,8 +181,9 @@ fn main() {
             v["installed"] = json!(installed().iter().any(|i| i == id));
             println!("{v}");
         }
-        ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], "Installiert"),
-        ["update"] => run_with_progress(&["update", "--user", "-y", "--noninteractive"], "Alles aktuell"),
+        ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], "Installiert", Some(id)),
+        ["update"] => run_with_progress(&["update", "--user", "-y", "--noninteractive"], "Alles aktuell", None),
+        ["uninstall", id] => run_with_progress(&["uninstall", "--user", "-y", "--noninteractive", id], "Entfernt", None),
         _ => {
             eprintln!("unbekannter Befehl");
             std::process::exit(2);

@@ -7,5 +7,6 @@ case "$1" in
   install)
     [ "$6" = kaputt ] && { echo "error: Nothing matches kaputt in remote flathub" >&2; exit 1; }
     echo "Installing runtime/org.freedesktop.Platform"; echo "Installing app/$6"; exit 0 ;;
+  uninstall) echo "Uninstalling app/$5"; exit 0 ;;
   *) exit 2 ;;
 esac

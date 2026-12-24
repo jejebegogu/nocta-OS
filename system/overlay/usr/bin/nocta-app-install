@@ -4,7 +4,17 @@
 # Updates laufen danach über APT (Claude, ChatGPT: signierte Herstellerquelle) bzw. den Launcher
 # selbst. Läuft in einem Terminalfenster, damit der Benutzer sein Passwort für sudo eingibt.
 # NOCTA_APP_INSTALL_YES=1 (nur Boot-Test in der Wegwerf-VM, als root): ohne Rückfragen.
+#
+# Für das App-Center ohne Terminal: `nocta-app-install --json ID` bzw. `--json --remove ID`
+# schreibt JSON-Zeilen {"stage":"download|verify|install|remove|done","progress":0..1,"message"}
+# bzw. {"error":…}; die done-Zeile trägt "desktop" (Desktop-Eintrag) und "exec" (Startbefehl).
+# APT-Apps holen sich dafür einmal Rechte über pkexec (polkit-Agent der Sitzung fragt),
+# Flathub-Apps laufen über `nocta-flatpak --json` im Benutzerkonto.
 set -u
+json=0 remove=0
+while [ $# -gt 0 ]; do
+    case "$1" in --json) json=1; shift ;; --remove) remove=1; shift ;; *) break ;; esac
+done
 app="${1:-}"
 yes="${NOCTA_APP_INSTALL_YES:-0}"
 SUDO=sudo; [ "$(id -u)" = 0 ] && SUDO=
@@ -25,6 +35,103 @@ esac
 
 # Flathub-Apps: installiert heißt „flatpak info“ kennt sie; gestartet wird über flatpak run
 fp=${fp:-}
+cmd=${cmd:-}
+
+if [ "$json" = 1 ]; then
+    # ---- JSON-Modus fürs App-Center ----------------------------------------------------------
+    esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n\r'; }
+    line() { printf '{"stage":"%s","progress":%s,"message":"%s"}\n' "$1" "$2" "$(esc "$3")"; }
+    die() { printf '{"error":"%s"}\n' "$(esc "$1")"; exit 1; }
+    done_line() {
+        printf '{"stage":"done","progress":1,"message":"%s","desktop":%s,"exec":%s}\n' "$(esc "$1")" \
+            "$([ -n "$2" ] && printf '"%s"' "$(esc "$2")" || echo null)" "$([ -n "$3" ] && printf '"%s"' "$(esc "$3")" || echo null)"
+    }
+    if [ -n "$fp" ]; then
+        [ "$remove" = 1 ] && exec nocta-flatpak --json uninstall "$fp"
+        exec nocta-flatpak --json install "$fp"
+    fi
+    # APT-Apps brauchen root: einmal über pkexec neu starten (eine Passwortabfrage für alles)
+    if [ "$(id -u)" != 0 ]; then
+        exec pkexec /usr/bin/nocta-app-install --json $([ "$remove" = 1 ] && echo --remove) "$app"
+    fi
+    export DEBIAN_FRONTEND=noninteractive
+    # apt mit Fortschritt (APT::Status-Fd): pmstatus/dlstatus-Zeilen → install von $1 bis $2
+    apt_progress() {
+        lo=$1 hi=$2; shift 2
+        { apt-get -y -o APT::Status-Fd=3 "$@" 3>&1 1>/dev/null 2>"$tmp/apt.err"; echo "rc:$?"; } | while IFS= read -r l; do
+            case "$l" in
+                pmstatus:*|dlstatus:*)
+                    pct=$(echo "$l" | cut -d: -f3); msg=$(echo "$l" | cut -d: -f4-)
+                    p=$(awk -v a="$lo" -v b="$hi" -v x="${pct:-0}" 'BEGIN{printf "%.3f", a+(b-a)*x/100}')
+                    line "$([ "$remove" = 1 ] && echo remove || echo install)" "$p" "$msg" ;;
+                rc:*) echo "${l#rc:}" > "$tmp/apt.rc" ;;
+            esac
+        done
+        [ "$(cat "$tmp/apt.rc" 2>/dev/null)" = 0 ] || die "$(tail -n 1 "$tmp/apt.err" 2>/dev/null || echo "apt ist mit Fehler beendet")"
+    }
+    # Download mit Fortschritt (Größe aus dem Header, Datei wird beobachtet)
+    fetch() {
+        url=$1 out=$2 lo=$3 hi=$4
+        total=$(curl -fsSLI "$url" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-length"{n=$2} END{print n+0}')
+        curl -fsSL -o "$out" "$url" & cp=$!
+        while kill -0 "$cp" 2>/dev/null; do
+            sleep 0.5
+            got=$(stat -c %s "$out" 2>/dev/null || echo 0)
+            [ "${total:-0}" -gt 0 ] && line download "$(awk -v a="$lo" -v b="$hi" -v g="$got" -v t="$total" 'BEGIN{x=g/t; if(x>1)x=1; printf "%.3f", a+(b-a)*x}')" "$((got >> 20)) von $((total >> 20)) MB"
+        done
+        wait "$cp" || die "Download fehlgeschlagen: $url"
+    }
+    pkg_of() {
+        case "$app" in
+            claude) echo claude-desktop ;; chatgpt) echo chatgpt ;;
+            artcraft) dpkg-query -W -f='${Package}\n' 'artcraft*' 2>/dev/null | head -n1 ;;
+        esac
+    }
+    if [ "$remove" = 1 ]; then
+        pkg=$(pkg_of); [ -n "$pkg" ] || die "$name ist nicht installiert"
+        line remove 0.05 "$name wird entfernt"
+        apt_progress 0.1 0.95 remove "$pkg"
+        done_line "Entfernt" "" ""
+        exit 0
+    fi
+    case "$app" in
+    claude)
+        fpr=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+        line download 0.02 "Schlüssel von Anthropic laden"
+        curl -fsSLo "$tmp/key.asc" https://downloads.claude.ai/claude-desktop/key.asc || die "Schlüssel nicht ladbar"
+        line verify 0.08 "Fingerabdruck prüfen"
+        cols=$(gpg --show-keys --with-colons "$tmp/key.asc" 2>/dev/null)
+        got=$(echo "$cols" | awk -F: '$1=="fpr"{print $10; exit}')
+        { [ "$(echo "$cols" | grep -c '^pub:')" = 1 ] && [ "$got" = "$fpr" ]; } || die "Der Schlüssel gehört nicht Anthropic"
+        install -m 644 "$tmp/key.asc" /usr/share/keyrings/claude-desktop-archive-keyring.asc
+        echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+            > /etc/apt/sources.list.d/claude-desktop.list
+        line download 0.12 "Paketquelle von Anthropic lesen"
+        apt-get update -q >/dev/null 2>"$tmp/apt.err" || die "$(tail -n 1 "$tmp/apt.err")"
+        apt_progress 0.15 0.95 install claude-desktop gnome-keyring
+        echo vhost_vsock > /etc/modules-load.d/vhost_vsock.conf; modprobe vhost_vsock 2>/dev/null || true
+        [ -n "${PKEXEC_UID:-}" ] && usermod -aG kvm "$(id -nu "$PKEXEC_UID")" 2>/dev/null
+        ;;
+    chatgpt)
+        fetch "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$arch.deb" "$tmp/chatgpt.deb" 0.02 0.5
+        apt_progress 0.5 0.95 install "$tmp/chatgpt.deb"
+        ;;
+    artcraft)
+        case "$arch" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) a=$arch ;; esac
+        line download 0.02 "Neueste Version suchen"
+        url=$(curl -fsSL https://api.github.com/repos/storytold/craft-launcher/releases/latest \
+            | grep -o '"browser_download_url": *"[^"]*-linux-'"$a"'\.deb"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')
+        case "$url" in https://github.com/storytold/craft-launcher/releases/download/*) ;; *) die "Keine passende .deb gefunden" ;; esac
+        fetch "$url" "$tmp/artcraft.deb" 0.05 0.5
+        apt_progress 0.5 0.95 install "$tmp/artcraft.deb"
+        ;;
+    esac
+    pkg=$(pkg_of)
+    desk=$(dpkg -L "$pkg" 2>/dev/null | grep '^/usr/share/applications/.*\.desktop$' | head -n1)
+    ex=$([ -n "$desk" ] && sed -n 's/^Exec=//p' "$desk" | head -n1 | sed 's/ %[a-zA-Z]//g')
+    done_line "Installiert" "$desk" "$ex"
+    exit 0
+fi
 is_installed() {
     if [ -n "$fp" ]; then flatpak info --user "$fp" >/dev/null 2>&1 || flatpak info "$fp" >/dev/null 2>&1
     else command -v "$cmd" >/dev/null 2>&1; fi

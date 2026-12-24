@@ -28,7 +28,14 @@ fn search_show_install() {
     assert!(ok);
     let last: serde_json::Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
     assert_eq!(last["stage"], "done");
+    assert_eq!(last["exec"], "flatpak run com.spotify.Client");
+    assert!(last.get("desktop").is_some(), "Feld desktop (null, solange nichts exportiert ist)");
     assert!(out.lines().count() >= 4);
+
+    let (ok, out) = run(&["--json", "uninstall", "com.spotify.Client"]);
+    assert!(ok, "{out}");
+    let last: serde_json::Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
+    assert_eq!(last["stage"], "done");
 
     let (ok, out) = run(&["--json", "install", "kaputt"]);
     assert!(!ok);
