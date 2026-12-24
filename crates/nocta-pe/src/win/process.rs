@@ -19,7 +19,6 @@ const FALSE: Bool = 0;
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_INVALID_HANDLE: u32 = 6;
-const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_BAD_EXE_FORMAT: u32 = 193;
 const STILL_ACTIVE: u32 = 259;
@@ -103,39 +102,47 @@ pub fn split_command_line(cmd: &str) -> Vec<String> {
     out
 }
 
+/// Gegenstück zu [`split_command_line`]: Argumente so in Anführungszeichen setzen, dass sie dort
+/// wieder genauso herauskommen
+pub fn join_command_line(args: &[String]) -> String {
+    let quote = |a: &String| {
+        if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+            return a.clone();
+        }
+        let mut out = String::from("\"");
+        let mut slashes = 0;
+        for c in a.chars() {
+            match c {
+                '\\' => slashes += 1,
+                '"' => out.push_str(&"\\".repeat(std::mem::take(&mut slashes) + 1)),
+                _ => slashes = 0,
+            }
+            out.push(c);
+        }
+        out.push_str(&"\\".repeat(slashes));
+        out.push('"');
+        out
+    };
+    args.iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
+/// Stapeldatei (.bat, .cmd)? Die führt CreateProcess über cmd.exe aus.
+pub fn is_batch(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
+pub fn batch_command_line(cmdline: &str) -> String {
+    format!("cmd.exe /s /c \"{cmdline}\"")
+}
+
 /// Sucht das Programm wie Windows: mit Pfad direkt, sonst Programmverzeichnis des Aufrufers,
-/// dann aktuelles Verzeichnis. Fehlt die Endung, wird `.exe` angehängt.
+/// aktuelles Verzeichnis, System- und Windows-Ordner, PATH. Fehlt die Endung, wird `.exe` angehängt.
 fn find_exe(name: &str) -> Option<PathBuf> {
     let has_ext = Path::new(&name.replace('\\', "/")).extension().is_some();
     let names: Vec<String> = if has_ext { vec![name.to_string()] } else { vec![format!("{name}.exe"), name.to_string()] };
-    let has_dir = name.contains('\\') || name.contains('/') || name.contains(':');
-    for n in &names {
-        if has_dir {
-            if let Ok(p) = paths::to_unix(n) {
-                if p.is_file() {
-                    return Some(p);
-                }
-            }
-            continue;
-        }
-        let mut dirs = Vec::new();
-        if let Some(exe) = super::fs::EXE_PATH.lock().unwrap().clone() {
-            if let Some(d) = exe.parent() {
-                dirs.push(d.to_path_buf());
-            }
-        }
-        dirs.push(PathBuf::from("."));
-        for d in dirs {
-            let p = paths::resolve_case(&d.join(n));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
+    names.iter().find_map(|n| super::sysinfo::search_path(None, n, None)).and_then(|w| paths::to_unix(&w).ok()).filter(|p| p.is_file())
 }
 
-fn is_pe(p: &Path) -> bool {
+pub(crate) fn is_pe(p: &Path) -> bool {
     use std::io::Read;
     let mut b = [0u8; 2];
     std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"MZ"
@@ -145,6 +152,7 @@ fn is_pe(p: &Path) -> bool {
 fn stdio_for(h: usize) -> Option<Stdio> {
     match handles::get(h) {
         Some(Object::Fd { fd, .. }) => {
+            super::aio::settle_handle(h);
             let d = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
             (d >= 0).then(|| Stdio::from(unsafe { OwnedFd::from_raw_fd(d) }))
         }
@@ -221,11 +229,6 @@ pub(crate) unsafe fn create_process(
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    if flags & CREATE_SUSPENDED != 0 {
-        eprintln!("nocta-pe: CreateProcess mit CREATE_SUSPENDED wird nicht unterstützt");
-        teb::set_last_error(ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
     let cmdline = cmd.clone().unwrap_or_else(|| app.clone().unwrap_or_default());
     let exe_name = match &app {
         Some(a) => a.clone(),
@@ -241,7 +244,8 @@ pub(crate) unsafe fn create_process(
             return FALSE;
         }
     };
-    if !regsvr && !is_pe(&exe) {
+    let batch = !regsvr && is_batch(&exe);
+    if !regsvr && !batch && !is_pe(&exe) {
         teb::set_last_error(ERROR_BAD_EXE_FORMAT);
         return FALSE;
     }
@@ -252,7 +256,20 @@ pub(crate) unsafe fn create_process(
     let mut c = Command::new(runner);
     c.arg(&exe).args(split_command_line(&cmdline).into_iter().skip(1)).env(CMDLINE_ENV, &cmdline);
     if !env.is_null() {
-        c.env_clear().envs(read_env(env, flags & CREATE_UNICODE_ENVIRONMENT != 0)).env(CMDLINE_ENV, &cmdline);
+        let block = read_env(env, flags & CREATE_UNICODE_ENVIRONMENT != 0);
+        c.env_clear();
+        // Woran nocta-pe selbst Laufwerk C:, Registry und Anzeige erkennt, bleibt erhalten, auch
+        // wenn das Programm dem Kind eine eigene, knappe Umgebung mitgibt
+        for (k, v) in std::env::vars_os() {
+            let n = k.to_string_lossy();
+            if n.starts_with("NOCTA_") || n.starts_with("XDG_") || matches!(&*n, "HOME" | "WAYLAND_DISPLAY" | "DBUS_SESSION_BUS_ADDRESS") {
+                c.env(&k, v);
+            }
+        }
+        c.envs(block).env(CMDLINE_ENV, &cmdline);
+    }
+    if AS_ADMIN.get() {
+        c.env(super::security::ADMIN_ENV, "1");
     }
     if let Some(d) = cwd.filter(|d| !d.is_empty()) {
         match paths::to_unix(&d) {
@@ -278,6 +295,19 @@ pub(crate) unsafe fn create_process(
             };
         }
     }
+    let gate = if flags & CREATE_SUSPENDED != 0 {
+        match suspend_gate(&mut c) {
+            Some(g) => Some(g),
+            None => {
+                teb::set_last_error(super::fs::errno_to_win_pub(super::fs::errno()));
+                return FALSE;
+            }
+        }
+    } else {
+        c.env_remove(RESUME_ENV);
+        None
+    };
+    let exit = exit_channel(&mut c);
     // Eigene Puffer leeren, sonst erscheinen sie nach der Ausgabe des Kindes
     super::stdio::flush_all();
     let mut child = match c.spawn() {
@@ -288,19 +318,25 @@ pub(crate) unsafe fn create_process(
         }
     };
     let pid = child.id();
+    if let Some((_, w)) = gate {
+        SUSPENDED.lock().unwrap().push((pid, w));
+    }
+    super::jobs::child_started(pid);
     let hp = sync::new_process_object(pid);
     let ht = sync::new_process_object(pid);
     std::thread::spawn(move || {
         use std::os::unix::process::ExitStatusExt;
         let code = match child.wait() {
             Ok(st) => match (st.code(), st.signal()) {
-                (Some(c), _) => c as u32,
+                (Some(c), _) => full_exit_code(exit.as_ref(), c) as u32,
                 (None, Some(libc::SIGSEGV)) => 0xC000_0005, // STATUS_ACCESS_VIOLATION
                 (None, Some(_)) => terminated_code(pid).unwrap_or(1),
                 _ => 1,
             },
             Err(_) => 1,
         };
+        SUSPENDED.lock().unwrap().retain(|s| s.0 != pid);
+        super::jobs::process_ended(pid, code);
         sync::process_finished(hp, code);
         sync::process_finished(ht, code);
     });
@@ -310,6 +346,172 @@ pub(crate) unsafe fn create_process(
     *(pi.add(2) as *mut u32) = pid;
     *(pi.add(2) as *mut u32).add(1) = pid;
     TRUE
+}
+
+thread_local! {
+    static AS_ADMIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Prozesse, die `f` startet, laufen wie nach „Als Administrator ausführen“ (Verb „runas“, D-064)
+pub(super) fn as_admin<R>(yes: bool, f: impl FnOnce() -> R) -> R {
+    let before = AS_ADMIN.replace(yes);
+    let r = f();
+    AS_ADMIN.set(before);
+    r
+}
+
+/// Umgebungsvariable mit dem Deskriptor, über den ein Kind seinen vollen Exitcode meldet
+const EXIT_ENV: &str = "NOCTA_PE_EXIT_FD";
+/// Deskriptor aus `EXIT_ENV`, sonst -1
+static EXIT_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// Linux gibt vom Exitcode nur die unteren 8 Bit weiter, Windows alle 32 (msiexec meldet z. B.
+/// 1603). Das Kind schreibt den vollen Wert deshalb in eine gemeinsame Speicherdatei.
+pub(crate) fn exit_channel(c: &mut Command) -> Option<std::fs::File> {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: gültiger Name; der neue Deskriptor gehört uns
+    let fd = unsafe { libc::memfd_create(c"nocta-exit".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd < 0 {
+        c.env_remove(EXIT_ENV);
+        return None;
+    }
+    c.env(EXIT_ENV, fd.to_string());
+    // SAFETY: fcntl ist async-signal-sicher; nur dieses Kind erbt den Deskriptor
+    unsafe {
+        c.pre_exec(move || {
+            libc::fcntl(fd, libc::F_SETFD, 0);
+            Ok(())
+        });
+        Some(std::fs::File::from_raw_fd(fd))
+    }
+}
+
+/// Voller Exitcode eines beendeten Kindes; `short` ist der Rest, den Linux meldet
+pub(crate) fn full_exit_code(exit: Option<&std::fs::File>, short: i32) -> i32 {
+    use std::os::unix::fs::FileExt;
+    let mut b = [0u8; 4];
+    let full = exit.and_then(|f| f.read_exact_at(&mut b, 0).ok()).map(|_| i32::from_le_bytes(b));
+    // Nur glauben, was zum gemeldeten Rest passt
+    full.filter(|f| f & 0xFF == short).unwrap_or(short)
+}
+
+/// Gegenstück im Kind: beim Prozessende den vollen Exitcode ablegen
+pub fn report_exit_code() {
+    extern "C" {
+        fn on_exit(f: extern "C" fn(i32, *mut libc::c_void), arg: *mut libc::c_void) -> i32;
+    }
+    extern "C" fn write(code: i32, _: *mut libc::c_void) {
+        note_exit_code(code);
+    }
+    let Some(fd) = std::env::var(EXIT_ENV).ok().and_then(|v| v.parse::<i32>().ok()) else { return };
+    std::env::remove_var(EXIT_ENV);
+    // SAFETY: geerbter Deskriptor, der an weitere Kinder nicht übergeht; on_exit (glibc) reicht
+    // unserer Funktion den ungekürzten Exitcode
+    unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        EXIT_FD.store(fd, std::sync::atomic::Ordering::Relaxed);
+        on_exit(write, std::ptr::null_mut());
+    }
+}
+
+/// Vor `_exit` von Hand rufen, sonst über `on_exit`
+pub(crate) fn note_exit_code(code: i32) {
+    let fd = EXIT_FD.load(std::sync::atomic::Ordering::Relaxed);
+    if fd >= 0 {
+        // SAFETY: eigener Deskriptor, eigener Puffer
+        unsafe { libc::pwrite(fd, code.to_le_bytes().as_ptr() as *const _, 4, 0) };
+    }
+}
+
+/// Umgebungsvariable mit dem Deskriptor, auf dem ein angehalten gestartetes Kind wartet
+const RESUME_ENV: &str = "NOCTA_PE_RESUME_FD";
+/// Angehaltene Kinder (CREATE_SUSPENDED): PID und Schreibende der Startpipe
+static SUSPENDED: std::sync::Mutex<Vec<(u32, OwnedFd)>> = std::sync::Mutex::new(Vec::new());
+
+/// CREATE_SUSPENDED: Das Kind wartet in `wait_for_resume`, bis ResumeThread ein Byte schickt.
+/// Liefert (Leseende, Schreibende); das Leseende muss bis nach dem Start offen bleiben.
+unsafe fn suspend_gate(c: &mut Command) -> Option<(OwnedFd, OwnedFd)> {
+    use std::os::unix::process::CommandExt;
+    let mut fds = [0i32; 2];
+    if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+        return None;
+    }
+    let r = fds[0];
+    c.env(RESUME_ENV, r.to_string());
+    // Nur dieses Kind erbt das Leseende; fcntl ist async-signal-sicher
+    c.pre_exec(move || {
+        libc::fcntl(r, libc::F_SETFD, 0);
+        Ok(())
+    });
+    Some((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])))
+}
+
+/// Gegenstück im Kind, vor dem Laden des Programms. Endet der Elternprozess, ohne das Kind
+/// fortzusetzen, endet auch das Kind.
+pub fn wait_for_resume() {
+    let Some(fd) = std::env::var(RESUME_ENV).ok().and_then(|v| v.parse::<i32>().ok()) else { return };
+    std::env::remove_var(RESUME_ENV);
+    let mut b = 0u8;
+    // SAFETY: vom Elternprozess geerbter Deskriptor, eigener Puffer
+    unsafe {
+        while libc::read(fd, &mut b as *mut u8 as *mut _, 1) != 1 {
+            if super::fs::errno() != libc::EINTR {
+                std::process::exit(1);
+            }
+        }
+        libc::close(fd);
+    }
+}
+
+/// ResumeThread auf den Hauptthread eines Kindes: vorheriger Anhaltezähler (0 oder 1)
+pub(crate) fn resume(pid: u32) -> u32 {
+    let mut s = SUSPENDED.lock().unwrap();
+    let Some(i) = s.iter().position(|e| e.0 == pid) else { return 0 };
+    use std::io::Write;
+    let _ = std::fs::File::from(s.remove(i).1).write_all(&[1]);
+    1
+}
+
+/// Befehlszeile starten und auf das Ende warten (`system`); `None`, wenn nichts startet.
+pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
+    let mut pi = [0usize; 3];
+    // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), None, std::ptr::null(), pi.as_mut_ptr()) };
+    if ok == FALSE {
+        return None;
+    }
+    sync::wait(&[pi[0]], false, u32::MAX);
+    let code = sync::process_state(pi[0]).map_or(-1, |s| s.2 as i32);
+    handles::close(pi[0]);
+    handles::close(pi[1]);
+    Some(code)
+}
+
+/// Programm für den eingebauten Installer starten; mit `wait` auf das Ende warten (sonst Rückgabe 0)
+pub(crate) fn run(cmd: &str, cwd: Option<&str>, wait: bool) -> Option<u32> {
+    let mut pi = [0usize; 3];
+    let cwd = cwd.map(String::from);
+    // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
+    let ok = unsafe { create_process(None, Some(cmd.into()), 0, std::ptr::null(), cwd, std::ptr::null(), pi.as_mut_ptr()) };
+    if ok == FALSE {
+        return None;
+    }
+    let mut code = 0;
+    if wait {
+        sync::wait(&[pi[0]], false, u32::MAX);
+        code = sync::process_state(pi[0]).map_or(1, |s| s.2);
+    }
+    handles::close(pi[0]);
+    handles::close(pi[1]);
+    Some(code)
+}
+
+/// `system(NULL)`: Gibt es einen Befehlsinterpreter?
+pub(crate) fn shell_available() -> i32 {
+    1
+}
+/// Befehlszeile für `system` und `_popen`: läuft wie in der Microsoft-Laufzeit über cmd.exe
+pub(crate) fn shell_command(cmd: &str) -> String {
+    format!("cmd.exe /c {cmd}")
 }
 
 /// Exitcodes aus TerminateProcess (das Kind stirbt per SIGKILL und kann ihn nicht selbst melden).
@@ -374,6 +576,13 @@ unsafe extern "win64" fn GetExitCodeProcess(h: usize, out: *mut u32) -> Bool {
     }
 }
 
+/// Prozess beenden und den Exitcode vormerken
+pub(super) fn kill_with(pid: u32, code: u32) {
+    TERMINATED.lock().unwrap().push((pid, code));
+    // SAFETY: kill ohne Speicherzugriff
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+}
+
 extern "win64" fn TerminateProcess(h: usize, code: u32) -> Bool {
     if h == usize::MAX {
         super::kernel32::ExitProcess(code)
@@ -383,8 +592,7 @@ extern "win64" fn TerminateProcess(h: usize, code: u32) -> Bool {
         return FALSE;
     };
     if !done {
-        TERMINATED.lock().unwrap().push((pid, code));
-        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        kill_with(pid, code);
     }
     TRUE
 }

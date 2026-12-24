@@ -43,7 +43,7 @@ fn b64_encode(data: &[u8]) -> String {
 }
 
 /// Base64 lesen; Leerraum wird übersprungen, '=' beendet. None bei ungültigen Zeichen.
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
+pub(super) fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0);
     for ch in s.bytes() {

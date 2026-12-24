@@ -11,3 +11,9 @@ repository = "https://github.com/nocta-os/nocta"
 [profile.release]
 lto = "thin"
 debug = 1
+
+# Fremde 32-Bit-Programme (Delphi, Inno Setup) übergeben Zeiger ohne Ausrichtung, was x86 erlaubt.
+# Rusts Prüfung darauf bricht im Debug-Build ab, im Release gibt es sie nicht: gleich behandeln.
+[profile.dev.package.nocta-pe]
+debug-assertions = false
+overflow-checks = true

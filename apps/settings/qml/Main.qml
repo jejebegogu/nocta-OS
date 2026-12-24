@@ -34,6 +34,8 @@ Window {
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Leiste", glyph: "panel" },
         { name: "Widgets", glyph: "widgets" },
+        { name: "Systemklänge", glyph: "audio" },
+        { name: "Apps", glyph: "desktop" },
         { name: "Über dieses System", glyph: "info" }
     ]
     readonly property int aboutPage: pages.length - 1
@@ -51,6 +53,7 @@ Window {
 
     Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
 
+    Item { id: overlayRoot; anchors.fill: parent; z: 10 }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+Down"; onActivated: win.page = Math.min(win.page + 1, win.pages.length - 1) }
     Shortcut { sequence: "Ctrl+Up"; onActivated: win.page = Math.max(win.page - 1, 0) }
@@ -190,6 +193,22 @@ Window {
                     Layout.fillWidth: true
                 }
 
+                // Systemklänge (D-062): Ton und Lautstärke je Aktion, eigene Dateien (Sounds.qml)
+                NGroup {
+                    visible: win.page === 1
+                    NRow {
+                        title: "Systemklänge"; divider: false
+                        subtitle: "Töne beim Herunterfahren, für Fenster, Mitteilungen und Fehler, auch eigene Dateien"
+                        TextButton { text: "Klänge einstellen"; onClicked: win.page = win.pages.findIndex(p => p.name === "Systemklänge") }
+                    }
+                }
+                Sounds {
+                    visible: win.pages[win.page].name === "Systemklänge"
+                    active: visible && win.visible
+                    overlay: overlayRoot
+                    Layout.fillWidth: true
+                }
+
                 // Leiste: Bausteine anordnen
                 PanelPage {
                     visible: win.pages[win.page].name === "Leiste"
@@ -200,6 +219,13 @@ Window {
                 // Insel, Desktop-Widgets, Wetter und Kalender
                 WidgetsPage {
                     visible: win.pages[win.page].name === "Widgets"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Apps: Standard-Apps und Autostart (AppsPage.qml)
+                AppsPage {
+                    visible: win.pages[win.page].name === "Apps"
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }
@@ -252,6 +278,12 @@ Window {
                 }
 
                 // Technische Einstellungen aus nocta-sysconf (D-020), nach Gruppen
+                // System: eigenes Konto (Account.qml)
+                Account {
+                    visible: win.pages[win.page].name === "System"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
                 Text {
                     visible: !!win.pages[win.page].groups && !sysconf.available
                     Layout.fillWidth: true; wrapMode: Text.Wrap
@@ -268,6 +300,13 @@ Window {
                 }
 
                 // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
+                // Logitech-Mäuse und -Tastaturen über Solaar (Logitech.qml)
+                Logitech {
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
                 NGroup {
                     title: "Drucker"
                     visible: win.pages[win.page].name === "Eingabe & Geräte"

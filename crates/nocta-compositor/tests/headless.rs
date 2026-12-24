@@ -834,6 +834,38 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     assert_eq!(xy(&window_by_title(&c, "Rast")), (third_x, uy + g + tb));
 }
 
+/// Auf dem Breitbild (21:9) schaltet mehrfaches Super+← Hälfte → Drittel → zwei Drittel, und
+/// Super+→ aus dem linken Drittel führt ins mittlere Drittel.
+#[test]
+fn super_arrows_snap_to_thirds_on_ultrawide() {
+    let c = start_with_size("drittel", "3440x1440");
+    let (_c, _q, _s, _t) = open_window(&c.runtime, &c.socket, "Drittel", 0xFF0055AA);
+    let g = *nocta_design::tokens().spacing.get("sm").unwrap() as i64;
+    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    let (ux, uw) = (usable["x"].as_i64().unwrap(), usable["width"].as_i64().unwrap());
+    let super_key = |code: u32| {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code}));
+        ipc(&c, serde_json::json!({"cmd": "key", "code": 125, "state": "release"}));
+    };
+    let at = |f: f64| ux + g + (f * (uw - g) as f64).round() as i64;
+    let x = || xy(&window_by_title(&c, "Drittel")).0;
+    // Rechts: Hälfte → Drittel → zwei Drittel → Hälfte (Testfenster ändert seine Puffergröße
+    // nicht, deshalb wird die Lage geprüft)
+    super_key(106);
+    assert_eq!(x(), at(0.5));
+    super_key(106);
+    assert_eq!(x(), at(2.0 / 3.0));
+    super_key(106);
+    assert_eq!(x(), at(1.0 / 3.0));
+    super_key(106);
+    assert_eq!(x(), at(0.5));
+    // Aus dem rechten Drittel zur Mitte hin: mittleres Drittel
+    super_key(106);
+    super_key(105);
+    assert_eq!(x(), at(1.0 / 3.0));
+}
+
 // ---- Xwayland ------------------------------------------------------------------------------
 
 /// Wartet, bis `cond` auf die IPC-Fensterliste zutrifft (höchstens 10 s).
@@ -906,6 +938,23 @@ fn x11_window_focus_fullscreen_and_clipboard() {
     let list = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-voll" && w["fullscreen"] == true));
     let w = list.iter().find(|w| w["title"] == "x11-voll").unwrap();
     assert_eq!((w["x"].as_i64(), w["y"].as_i64(), w["width"].as_i64(), w["height"].as_i64()), (Some(0), Some(0), Some(1024), Some(768)));
+
+    // Will das Vollbild kleiner sein (Spiel in 4:3 bzw. 16:9 auf breiterem Bildschirm), sitzt es
+    // mittig, daneben schwarze Ränder (D-049)
+    if have("xdotool") {
+        let out = run("xdotool", &["search", "--name", "x11-voll"]).wait_with_output().unwrap();
+        let id = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_string();
+        run("xdotool", &["windowsize", &id, "640", "480"]).wait().unwrap();
+        let list = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-voll" && w["width"] == 640));
+        let w = list.iter().find(|w| w["title"] == "x11-voll").unwrap();
+        assert_eq!((w["x"].as_i64(), w["y"].as_i64(), w["height"].as_i64()), (Some(192), Some(144), Some(480)));
+        assert_eq!(w["fullscreen"], true);
+        let shot = c.runtime.join("x11-letterbox.png");
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+        assert_eq!(pixel(shot.to_str().unwrap(), 50, 384)[..3], [0, 0, 0], "schwarzer Rand links");
+    } else {
+        eprintln!("Letterbox-Teil übersprungen: xdotool fehlt");
+    }
 
     // Zwischenablage X11 -> Wayland
     let mut xclip = Kill(run("xclip", &["-selection", "clipboard", "-loops", "1"]));
@@ -1109,24 +1158,24 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let c = start_backend_env("media", "headless", "1280x800", &[("PATH", &path)]);
-    // Lauter (evdev 115), Stumm (113), Play/Pause (164)
-    for code in [115, 113, 164] {
+    // Lauter (evdev 115), Stumm (113), Play/Pause (164). Jede Taste startet einen eigenen Prozess,
+    // deren Reihenfolge untereinander ist offen: erst weiter, wenn der vorige geschrieben hat
+    let mut got = String::new();
+    for (i, code) in [115, 113, 164].into_iter().enumerate() {
         ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "press"}));
         ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "release"}));
-    }
-    let mut got = String::new();
-    for _ in 0..50 {
-        got = std::fs::read_to_string(&log).unwrap_or_default();
-        if got.lines().count() >= 3 {
-            break;
+        for _ in 0..100 {
+            got = std::fs::read_to_string(&log).unwrap_or_default();
+            if got.lines().count() > i {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(got.lines().collect::<Vec<_>>(), ["media volume-up", "media mute", "media play-pause"]);
     // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe (Füllung mit Lichtkante
     // oben, daher nahe der Unterkante mit etwas Toleranz gemessen)
-    ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    let show = || ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
     let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
     let [ux, uy, uw, uh] = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap());
     let (w, h) = (320i64, 76i64);
@@ -1134,9 +1183,20 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     let (bx, track) = (70, w - 92);
     let bar_y = (y0 + 44 + 6) as u32;
     let shot = c.runtime.join("osd.png");
-    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
     let p = |x: i64| pixel(shot.to_str().unwrap(), x as u32, bar_y)[..3].to_vec();
     let near = |a: Vec<u8>, b: Vec<u8>| a.iter().zip(&b).all(|(x, y)| (*x as i32 - *y as i32).abs() <= 24);
+    // Auf langsamen Rechnern dauert ein Bildschirmfoto länger als die Haltezeit (1,2 s), die
+    // Einblendung wäre dann schon weg: vor jedem Foto einblenden lassen und die Haltezeit erneuern
+    for _ in 0..12 {
+        show();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        show();
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+        let full = near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec());
+        if full && near(p(x0 + bx + track * 4 / 5), hex_rgb("warning").to_vec()) {
+            break;
+        }
+    }
     assert!(near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec()), "{:?}", p(x0 + bx + track / 3));
     assert!(near(p(x0 + bx + track * 4 / 5), hex_rgb("warning").to_vec()), "{:?}", p(x0 + bx + track * 4 / 5));
     // Nach Haltezeit und Ausblenden ist sie weg

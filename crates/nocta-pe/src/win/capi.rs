@@ -1,12 +1,14 @@
 #![allow(non_snake_case)]
-//! advapi32.dll, CryptoAPI-Grundlagen: Anbieterkontexte und Zufallszahlen.
+//! advapi32.dll, CryptoAPI-Grundlagen: Anbieterkontexte, Zufallszahlen und Hashes.
 //!
 //! Quellen: Microsoft-Dokumentation „CryptAcquireContextA/W“, „CryptReleaseContext“,
-//! „CryptContextAddRef“, „CryptGenRandom“.
-//! Ein Kontext ist hier nur ein Zähler-Eintrag: Schlüsselcontainer, Schlüssel und Hashes der alten
+//! „CryptContextAddRef“, „CryptGenRandom“, „CryptCreateHash“, „CryptHashData“,
+//! „CryptGetHashParam“, „CryptDuplicateHash“.
+//! Ein Kontext ist hier nur ein Zähler-Eintrag: Schlüsselcontainer und Schlüssel der alten
 //! CryptoAPI gibt es noch nicht (KI-PE-037). CRYPT_DELETEKEYSET meldet Erfolg ohne Wirkung,
 //! weil nie ein Container angelegt wird.
 
+use super::hashes::Hasher;
 use crate::teb;
 use std::collections::HashMap;
 use std::io::Read;
@@ -99,11 +101,140 @@ unsafe extern "win64" fn CryptGenRandom(h: usize, len: u32, buf: *mut u8) -> i32
     }
 }
 
+// ---- Hashes -----------------------------------------------------------------------------------
+
+const NTE_BAD_ALGID: u32 = 0x8009_0008;
+const NTE_BAD_HASH_STATE: u32 = 0x8009_000C;
+const NTE_BAD_TYPE: u32 = 0x8009_000A;
+
+/// Handle → Rechenwerk (`None`, sobald der Wert abgeholt wurde), Algorithmus und Ergebnis
+struct Hash {
+    state: Option<Hasher>,
+    alg: u32,
+    len: usize,
+    value: Vec<u8>,
+}
+static HASHES: Mutex<(usize, Option<HashMap<usize, Hash>>)> = Mutex::new((0x6C00, None));
+
+fn new_hash(h: Hash, out: *mut usize) -> i32 {
+    let mut g = HASHES.lock().unwrap();
+    g.0 += 4;
+    let id = g.0;
+    g.1.get_or_insert_with(HashMap::new).insert(id, h);
+    // SAFETY: Ausgabezeiger vom Programm, vom Aufrufer geprüft
+    unsafe { crate::wow::put_ptr(out as *mut u8, id) };
+    1
+}
+fn with_hash(h: usize, f: impl FnOnce(&mut Hash) -> Result<(), u32>) -> i32 {
+    let r = match HASHES.lock().unwrap().1.get_or_insert_with(HashMap::new).get_mut(&h) {
+        Some(x) => f(x),
+        None => Err(ERROR_INVALID_HANDLE),
+    };
+    match r {
+        Ok(()) => 1,
+        Err(e) => {
+            teb::set_last_error(e);
+            0
+        }
+    }
+}
+
+/// MD5, SHA-1, SHA-256/384/512 ohne Schlüssel; HMAC über diese Schnittstelle gibt es nicht
+extern "win64" fn CryptCreateHash(prov: usize, alg: u32, key: usize, _flags: u32, out: *mut usize) -> i32 {
+    if with_ctx(prov, |_| true) == 0 {
+        return 0;
+    }
+    match Hasher::by_alg_id(alg) {
+        Some(h) if key == 0 && !out.is_null() => {
+            let len = h.len();
+            new_hash(Hash { state: Some(h), alg, len, value: Vec::new() }, out)
+        }
+        _ => {
+            teb::set_last_error(NTE_BAD_ALGID);
+            0
+        }
+    }
+}
+unsafe extern "win64" fn CryptHashData(h: usize, data: *const u8, len: u32, _flags: u32) -> i32 {
+    with_hash(h, |x| {
+        let s = x.state.as_mut().ok_or(NTE_BAD_HASH_STATE)?;
+        if len > 0 {
+            // SAFETY: Daten laut Aufrufer len Bytes lang
+            s.update(std::slice::from_raw_parts(data, len as usize));
+        }
+        Ok(())
+    })
+}
+/// HP_ALGID 1, HP_HASHVAL 2 (schließt den Hash ab), HP_HASHSIZE 4
+unsafe extern "win64" fn CryptGetHashParam(h: usize, param: u32, out: *mut u8, len: *mut u32, _flags: u32) -> i32 {
+    with_hash(h, |x| {
+        let v = match param {
+            1 => x.alg.to_le_bytes().to_vec(),
+            4 => (x.len as u32).to_le_bytes().to_vec(),
+            2 => {
+                // Die reine Größenabfrage schließt noch nicht ab
+                if out.is_null() {
+                    vec![0; x.len]
+                } else {
+                    if let Some(s) = x.state.take() {
+                        x.value = s.finish();
+                    }
+                    x.value.clone()
+                }
+            }
+            _ => return Err(NTE_BAD_TYPE),
+        };
+        if len.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let cap = len.read_unaligned() as usize;
+        len.write_unaligned(v.len() as u32);
+        if out.is_null() {
+            return Ok(());
+        }
+        if cap < v.len() {
+            return Err(234); // ERROR_MORE_DATA
+        }
+        // SAFETY: Puffer laut Aufrufer mindestens cap Bytes groß
+        std::ptr::copy_nonoverlapping(v.as_ptr(), out, v.len());
+        Ok(())
+    })
+}
+extern "win64" fn CryptDuplicateHash(h: usize, _res: usize, _flags: u32, out: *mut usize) -> i32 {
+    let mut copy = None;
+    if with_hash(h, |x| {
+        copy = Some(Hash { state: x.state.clone(), alg: x.alg, len: x.len, value: x.value.clone() });
+        Ok(())
+    }) == 0
+    {
+        return 0;
+    }
+    new_hash(copy.unwrap(), out)
+}
+extern "win64" fn CryptDestroyHash(h: usize) -> i32 {
+    if HASHES.lock().unwrap().1.get_or_insert_with(HashMap::new).remove(&h).is_none() {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+    1
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![CryptAcquireContextW, CryptAcquireContextA, CryptReleaseContext, CryptContextAddRef, CryptGenRandom]
+    t![
+        CryptAcquireContextW,
+        CryptAcquireContextA,
+        CryptReleaseContext,
+        CryptContextAddRef,
+        CryptGenRandom,
+        CryptCreateHash,
+        CryptHashData,
+        CryptGetHashParam,
+        CryptDuplicateHash,
+        CryptDestroyHash
+    ]
 }
 
 #[cfg(test)]

@@ -718,7 +718,7 @@ fn rule_time(t: i64, offset_before: i32) -> [u16; 8] {
 }
 
 /// TIME_ZONE_INFORMATION (172 Byte) aus der Linux-Zeitzone des laufenden Jahres
-unsafe fn fill_tz(out: *mut u8) -> u32 {
+pub(super) unsafe fn fill_tz(out: *mut u8) -> u32 {
     std::ptr::write_bytes(out, 0, 172);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let year_start = now - now.rem_euclid(365 * 86400);
@@ -1099,6 +1099,13 @@ unsafe extern "win64" fn GetLocaleInfoEx(name: *const u16, lctype: u32, buf: *mu
         None => bad_locale(),
     }
 }
+/// Auflösen heißt hier: bekannte Namen unverändert, unbekannte mit Region auf die Sprache kürzen
+unsafe extern "win64" fn ResolveLocaleName(name: *const u16, buf: *mut u16, cap: i32) -> i32 {
+    match lcid_of(name) {
+        Some(l) => GetLocaleInfoW(l, 0x5C, buf, cap), // LOCALE_SNAME
+        None => bad_locale(),
+    }
+}
 unsafe extern "win64" fn GetDateFormatEx(
     name: *const u16,
     flags: u32,
@@ -1445,6 +1452,7 @@ pub fn kernel32_exports() -> super::ExportTable {
         LCMapStringEx,
         CompareStringEx,
         GetLocaleInfoEx,
+        ResolveLocaleName,
         GetDateFormatEx,
         GetTimeFormatW,
         GetTimeFormatA,

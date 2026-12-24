@@ -11,7 +11,7 @@
 //! Die waveOut-/MCI-Schnittstellen fehlen ganz.
 
 use super::fs::{str_a, str_w, unix};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -30,7 +30,7 @@ static GEN: AtomicU64 = AtomicU64::new(0);
 
 fn player(file: &std::path::Path) -> Option<Child> {
     for p in ["pw-play", "paplay", "aplay"] {
-        let mut c = Command::new(p);
+        let mut c = super::host_command(p);
         if p == "aplay" {
             c.arg("-q");
         }
@@ -175,9 +175,25 @@ unsafe extern "win64" fn sndPlaySoundA(s: *const u8, flags: u32) -> i32 {
     PlaySoundA(s, 0, flags & 0x1F)
 }
 
+/// Millisekunden seit dem Start; timeBeginPeriod verändert unter Linux nichts, die Uhr ist
+/// ohnehin feiner als 1 ms
+extern "win64" fn timeGetTime() -> u32 {
+    super::kernel32::GetTickCount()
+}
+extern "win64" fn timeBeginPeriod(ms: u32) -> u32 {
+    if ms == 0 {
+        97 // TIMERR_NOCANDO
+    } else {
+        0
+    }
+}
+extern "win64" fn timeEndPeriod(ms: u32) -> u32 {
+    timeBeginPeriod(ms)
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![PlaySoundW, PlaySoundA, sndPlaySoundW, sndPlaySoundA]
+    t![PlaySoundW, PlaySoundA, sndPlaySoundW, sndPlaySoundA, timeGetTime, timeBeginPeriod, timeEndPeriod]
 }

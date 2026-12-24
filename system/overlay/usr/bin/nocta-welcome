@@ -1,0 +1,5 @@
+#!/bin/sh
+# Startet den Willkommen-Rundgang (D-083) beim Anmelden, solange er nicht abgeschlossen ist.
+# „Los geht’s“ legt ~/.config/nocta/welcome-done an (nocta-ctl welcome done).
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/welcome-done" ] && exit 0
+exec nocta-settings --welcome

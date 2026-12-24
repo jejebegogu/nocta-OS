@@ -282,6 +282,45 @@ unsafe extern "win64" fn GdipCreateBitmapFromHBITMAP(hbm: usize, _pal: usize, ou
     out(outp, add(Obj::Image(Img { w, h, fmt: PF_32RGB, px, ext: None, lock: None })))
 }
 
+/// 32-Bit-DIB-Sektion mit dem Bild auf der Hintergrundfarbe; wie unter Windows behalten die Pixel
+/// ihre Deckkraft (vormultipliziert), damit AlphaBlend damit arbeiten kann
+unsafe extern "win64" fn GdipCreateHBITMAPFromBitmap(h: usize, outp: *mut u8, background: u32) -> u32 {
+    if outp.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let mut hbm = 0;
+    let r = img(h, |i| {
+        i.pull();
+        let mut head = [0u8; 40];
+        for (at, v) in [(0, 40), (4, i.w), (8, -i.h), (12, 1 | 32 << 16)] {
+            head[at..at + 4].copy_from_slice(&i32::to_le_bytes(v));
+        }
+        let mut bits = 0usize;
+        hbm = super::gdi32::CreateDIBSection(0, head.as_ptr(), 0, &mut bits, 0, 0);
+        if hbm == 0 {
+            return Err(GENERIC_ERROR);
+        }
+        let to = std::slice::from_raw_parts_mut(bits as *mut u32, i.px.len());
+        for (d, &s) in to.iter_mut().zip(&i.px) {
+            let a = s >> 24;
+            let mix = |shift: u32| {
+                let (fg, bg, bg_a) = (s >> shift & 255, background >> shift & 255, background >> 24);
+                (fg * a + bg * bg_a / 255 * (255 - a) + 127) / 255
+            };
+            let alpha = a + ((background >> 24) * (255 - a) + 127) / 255;
+            *d = alpha << 24 | mix(16) << 16 | mix(8) << 8 | mix(0);
+        }
+        Ok(())
+    });
+    if hbm != 0 {
+        wow::put_ptr(outp, hbm);
+    }
+    match r {
+        Some(r) => r.err().unwrap_or(OK),
+        None => INVALID_PARAMETER,
+    }
+}
+
 /// Bilddatei dekodieren: PNG und BMP
 fn decode(d: &[u8]) -> Result<Img, u32> {
     if d.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -1231,6 +1270,7 @@ pub fn exports() -> super::ExportTable {
         GdipFree,
         GdipCreateBitmapFromScan0,
         GdipCreateBitmapFromHBITMAP,
+        GdipCreateHBITMAPFromBitmap,
         GdipCreateBitmapFromFile,
         GdipCreateBitmapFromStream,
         GdipCloneImage,

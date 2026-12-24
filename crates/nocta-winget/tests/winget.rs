@@ -34,15 +34,23 @@ fn manifest_lesen_und_installer_waehlen() {
 fn nicht_unterstuetzte_installer_klar_ablehnen() {
     let mut m = inno();
     for i in &mut m.installers {
-        i.kind = "msi".into();
+        i.kind = "msix".into();
     }
     let e = choose(&m).unwrap_err();
-    assert!(e.contains("msi") && e.contains("unterstützt"), "{e}");
+    assert!(e.contains("msix") && e.contains("unterstützt"), "{e}");
     // exe nur mit Silent-Schalter
     m.installers[0].kind = "exe".into();
     assert!(choose(&m).is_err());
     m.installers[0].silent = Some("/S /D=\"C:\\Pro gramme\"".into());
     assert_eq!(silent_args(choose(&m).unwrap())[..2], ["/S".to_string(), "/D=C:\\Pro gramme".to_string()]);
+}
+
+#[test]
+fn msi_pakete_still_installieren() {
+    let mut m = inno();
+    m.installers.truncate(1);
+    (m.installers[0].kind, m.installers[0].custom) = ("wix".into(), Some("ADDLOCAL=ALL".into()));
+    assert_eq!(silent_args(choose(&m).unwrap()), ["/qn", "/norestart", "ADDLOCAL=ALL"]);
 }
 
 #[test]

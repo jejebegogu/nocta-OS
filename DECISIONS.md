@@ -696,8 +696,16 @@ Erkennung nicht: Es unterscheidet Musik nicht von Video und sagt nicht, welches 
 (`nocta-app-install discord|spotify|obsidian`, ins Benutzerkonto, flatpak zeigt die
 Berechtigungen). WhatsApp hat keine offizielle Linux-App; statt eines inoffiziellen Programms
 startet `nocta-webapp whatsapp` WhatsApp Web in Firefox mit eigenem Profil, ohne Leisten
-(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab) und eigenem Symbol
-(bewusst nicht das WhatsApp-Logo). Mitteilungen kommen über Firefox, wenn man sie auf der Seite
+(userChrome.css), mit eigener App-Kennung `nocta-whatsapp` (Dock, Alt+Tab).
+**Nachtrag 2026-12-24 (Symbole):** Der Nutzer will die echten Symbole (WhatsApp, Discord,
+Spotify, Claude, ChatGPT …). Damit keine fremden Logos im Repository liegen, lädt
+`nocta-ctl icons fetch` (nocta-shell `brand.rs`) sie zur Laufzeit aus der offiziellen Quelle
+und speichert sie in `~/.cache/nocta/brand-icons/`: Flathub-Katalog (Steam, Discord, Spotify,
+Obsidian), Webseite des Herstellers über `apple-touch-icon` bzw. Web-App-Manifest (WhatsApp Web,
+Claude, ChatGPT), GitHub-Profil des Herstellers (ArtCraft). Nocta-eigene Einträge
+(`nocta-whatsapp`, „… installieren“) bekommen eine Benutzerkopie mit dem Bildpfad, damit Dock,
+Starter und Alt+Tab das Symbol zeigen. Ohne Internet bleibt das eigene Symbol bzw. die
+Buchstabenkachel. Die Sitzung lädt 20 s nach dem Start nach, das App-Center beim Öffnen. Mitteilungen kommen über Firefox, wenn man sie auf der Seite
 erlaubt.
 **Folgen:** KI-APPS-003.
 
@@ -709,3 +717,176 @@ bei der Anmeldung über greetd (Debian trägt das Modul per pam-auth-update in c
 Benutzer ist in der Gruppe kvm (Abbild und Installer). `nocta-app-install claude` trägt zusätzlich
 vhost_vsock in /etc/modules-load.d ein. Das GlobalShortcuts-Portal für Claudes Schnellzugriff hat
 Nocta noch nicht (KI-APPS-002).
+
+## D-059 · 2026-12-24 · angenommen · Logitech-Geräte über Solaar statt Logi Options+
+**Kontext:** Logi Options+ gibt es nicht für Linux. Kandidaten: Solaar (Debian-Paket, HID++ für
+Unifying/Bolt/Bluetooth, Akku, Geräteeinstellungen, Regel-Editor für Tasten und Apps, udev-Regeln
+für den Benutzer) und logiops/logid (Debian-Paket, Root-Dienst mit Konfigurationsdatei, stark bei
+MX-Gesten, kein Akkustand, keine Abfrage möglicher Werte).
+**Entscheidung:** Solaar. Einstellungen → Eingabe & Geräte zeigt je Gerät Akku und alle Schalter-
+und Auswahl-Einstellungen, die das Gerät meldet (DPI, feines Scrollen, Rasten/Freilauf, F-Tasten
+…; häufige mit deutschem Namen), über `nocta-ctl logi` / `nocta-ctl logi set SERIE NAME WERT`
+(logi.rs liest `solaar show` und `solaar config`). Tastenbelegung, Gesten und Regeln je App öffnen
+Solaars eigenes Fenster.
+**Folgen:** KI-INPUT-001.
+
+## D-060 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
+**Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
+Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige
+Buchführung je Speicherseite sprengte.
+**Entscheidung:** Nocta führt überlappte Aufträge selbst aus (`win/aio.rs`) und stellt die
+Ergebnisse über Ereignis, APC oder Completion Port zu. Benannte Pipes sind lokale Unix-Sockets.
+VirtualAlloc führt Bereiche statt einzelner Seiten und richtet Reservierungen wie Windows auf
+64 KiB aus. Grundlage ist allein die öffentliche Microsoft-Dokumentation.
+**Alternativen:** Überlappte Aufrufe synchron ausführen (verworfen: Programme, die auf ein
+späteres Ereignis warten, blockieren sich selbst); io_uring (verworfen vorerst: in Containern und
+gehärteten Systemen oft gesperrt).
+**Folgen:** Handles lassen sich weiterhin nicht zwischen beliebigen Prozessen teilen (KI-PE-007).
+
+## D-061 · 2026-12-24 · angenommen · Eigene Eingabeaufforderung in nocta-run
+**Kontext:** npm, Ninja, CMake, viele Installer und `system()` rufen `cmd.exe` oder starten
+Stapeldateien. Das Original darf Nocta nicht mitliefern.
+**Entscheidung:** nocta-run enthält ein eigenes cmd (`src/cmd/`) samt kleinen Hilfsprogrammen wie
+where und findstr. In `C:\Windows\System32` liegen dafür Platzhalter mit gültigem PE-Kopf und
+einer Kennung; nocta-run erkennt sie und führt die eigene Umsetzung aus. So finden auch Programme
+sie, die selbst nach der Datei suchen. Vorhandene Dateien werden nie überschrieben.
+**Alternativen:** Befehle an eine Linux-Shell übergeben (verworfen: andere Sprache, andere Pfade);
+cmd aus ReactOS (verworfen: GPL-Code und fremde Codebasis, D-007).
+**Folgen:** Windows-Programme bekommen einen Windows-PATH; der Linux-PATH bleibt in
+`NOCTA_HOST_PATH` für die eigenen Aufrufe (xdg-open, pw-play, Terminal).
+
+## D-062 · 2026-12-24 · angenommen · Systemklänge
+**Kontext:** Nocta war stumm. Gewünscht sind runde, tiefe Klänge für alle Aktionen, eigene Dateien in
+vielen Formaten und eine Lautstärke je Aktion.
+**Entscheidung:** 25 Klänge, berechnet von `design/sounds/generate.py` (keine fremden Aufnahmen; das
+Skript prüft Höhen, Pegel und Hörbarkeit auf kleinen Boxen) in drei Tonlagen: tief (Vorgabe), noch
+tiefer, hoch. `nocta-shell::sounds` kennt Aktionen, Einstellungen (`~/.config/nocta/sounds.json`) und
+Abspielen über `pw-play`; alles andere ruft `nocta-ctl sound play AKTION`. Der Compositor merkt sich
+je Bild nur die letzte Fensteraktion (sound.rs), damit Super+D einmal klingt. Eigene Dateien wandelt
+ffmpeg beim Hinzufügen in WAV (alles, was ffmpeg liest; ohne Stille am Anfang, höchstens 15 s, auf
+gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Eine Verzögerungssperre
+hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
+höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
+Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
+**Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
+Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
+**Folgen:** KI-AUDIO-002.
+
+## D-063 · 2026-12-24 · angenommen · Eigener Windows Installer für MSI-Pakete
+**Kontext:** Viele Programme gibt es nur als .msi (Node, die ArtCraft-Programme, vieles in WinGet).
+Das Original msiexec darf Nocta nicht mitliefern.
+**Entscheidung:** nocta-pe installiert MSI-Pakete selbst (`src/msi/`), nach der öffentlichen
+Beschreibung der Tabellen und Standardaktionen. Jede Änderung an Dateien und Registry steht in einem
+Protokoll und wird bei einem Fehler zurückgenommen. Aktionen aus DLLs des Pakets laufen in einem
+eigenen Prozess, damit ihr Absturz die Installation nicht mitreißt. Was installiert ist, steht unter
+`C:\Windows\Installer` und in den üblichen Registry-Schlüsseln, sodass Programme und msi.dll es
+finden. Das Lesen der Datenbank übernimmt die Bibliothek `msi` (MIT), LZX die Bibliothek `lzxd`
+(MIT/Apache).
+**Alternativen:** Nur die Dateien aus dem Paket auspacken (verworfen: ohne Registry, Verknüpfungen
+und Aktionen laufen viele Programme nicht, und Entfernen ginge nicht); msitools (verworfen: entpackt
+nur, installiert nicht).
+**Folgen:** KI-PE-039. nocta-winget nimmt jetzt auch MSI-Pakete und kann Programme entfernen.
+
+## D-064 · 2026-12-24 · angenommen · „Als Administrator“ in nocta-pe
+**Kontext:** Installer verlangen Administratorrechte über ihr Manifest oder das Verb „runas“ und
+brechen sonst ab (Inno Setup, NSIS).
+**Entscheidung:** Solche Programme und ihre Kinder sehen sich als Administrator (Token, Gruppen,
+IsUserAnAdmin). Eine Rückfrage gibt es nicht, denn es kommen keine Rechte dazu: Laufwerk C: und
+Registry gehören ohnehin ganz dem Benutzer, im Linux-System bleibt das Programm ein normaler
+Prozess dieses Benutzers.
+**Alternativen:** Alle Programme immer als Administrator (verworfen: manche verweigern dann den
+Dienst oder warnen); echte Linux-Rechte über pkexec (verworfen: unnötig und gefährlich).
+**Folgen:** Dienste und Treiber lassen sich weiterhin nicht installieren.
+
+## D-065 · 2026-12-24 · angenommen · Vulkan für Windows-Programme über den Linux-Treiber
+**Kontext:** Moderne Oberflächen (egui/wgpu wie in den ArtCraft-Programmen) und Spiele zeichnen mit
+der Grafikkarte. Vulkan ist auf Windows und Linux dieselbe Schnittstelle.
+**Entscheidung:** nocta-pe stellt vulkan-1.dll selbst bereit und reicht Aufrufe über kleine
+Übergänge an libvulkan weiter (`win/vulkan.rs`). Das Bild liegt auf einer eigenen Wayland-
+Unterfläche über der Clientfläche; so gehen auch Kindfenster und verborgene Fenster. Dafür nutzt
+nocta-pe libwayland-client (zur Laufzeit geladen) statt der reinen Rust-Umsetzung, denn der Treiber
+verlangt deren Zeiger.
+**Alternativen:** Bilder aus dem Grafikspeicher zurücklesen und per Shared Memory zeigen (verworfen:
+langsam); DXVK für Direct3D (offen: fremder Code, wird mit Direct3D eigens entschieden).
+**Folgen:** Direct3D und OpenGL brauchen eigene Schritte. 32-Bit-Programme bekommen kein Vulkan.
+
+## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
+Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
+Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
+Aus einem äußeren Drittel führt der Pfeil zur Mitte ins mittlere Drittel. Auf 16:9 bleibt alles
+wie bisher (Hälften, Viertel per ↑/↓), weil Drittel dort zu schmal sind. Drittel per Maus gab es
+schon in der Layout-Auswahl am oberen Rand. Xwayland-Vollbild in kleinerer Größe sitzt mittig
+mit schwarzen Rändern wie bei Wayland-Fenstern (D-049).
+
+## D-081 · 2026-12-24 · angenommen · Standard-Apps und Autostart in den Einstellungen
+Neue Seite „Apps“. Standard-Apps werden je Art (Browser, E-Mail, Videos, Musik, Bilder, PDF, Text,
+Archive, Dateimanager) gesetzt, und zwar für alle zugehörigen MIME-Typen gemeinsam in
+`~/.config/mimeapps.list`, so wie `xdg-mime` und Qt/GTK es lesen; die Vorgabe bleibt in
+/etc/xdg/mimeapps.list (D-050). Zur Wahl stehen Apps, deren Desktop-Datei den ersten Typ der
+Art nennt. Autostart folgt der freedesktop-Spezifikation statt eines eigenen Formats, damit
+Apps, die sich selbst eintragen (Discord, Steam, Solaar), ohne Zutun funktionieren: Abschalten
+schreibt eine Benutzerkopie mit `Hidden=true`, Systemeinträge lassen sich nicht löschen, nur
+abschalten. nocta-session startet die aktiven Einträge (`nocta-ctl autostart run`), wobei
+OnlyShowIn/NotShowIn mit dem Namen „Nocta“ und TryExec gelten.
+
+## D-082 · 2026-12-24 · angenommen · Konto: Name und Passwort über chfn und passwd
+Einstellungen → System → Konto ändert den angezeigten Namen und das Passwort mit den
+setuid-Programmen `chfn` und `passwd` statt mit AccountsService oder eigenem Schreiben von
+/etc/shadow. So gelten Debians PAM-Regeln (aktuelles Passwort, Qualitätsprüfung) unverändert,
+die Einstellungen laufen ohne Root, und es kommt kein weiterer Dienst ins System. Die Passwörter
+gehen über stdin an PAM, nie als Argument. Damit Benutzer ihren Namen ändern dürfen, setzt
+das Image `CHFN_RESTRICT frwh` (Debian: `rwh`). Die Meldungen von PAM werden auf Deutsch
+übersetzt; Unbekanntes erscheint mit dem Originaltext.
+
+## D-083 · 2026-12-24 · angenommen · Willkommen-Rundgang beim ersten Anmelden
+Wie bei Mint, Ubuntu und Fedora zeigt Nocta beim ersten Anmelden einen kurzen Rundgang (Bildschirm,
+Apps, Updates, Tastenkürzel). Er ist ein zweites Fenster von nocta-settings (`--welcome`), damit
+er dieselben echten Einstellungen und Hilfsfunktionen nutzt statt eine weitere App. Gestartet
+wird er über einen normalen XDG-Autostart-Eintrag (D-081) und das Skript nocta-welcome, das
+nichts tut, sobald ~/.config/nocta/welcome-done existiert („Los geht’s“). Im Starter heißt er
+„Erste Schritte“ und lässt sich jederzeit wieder öffnen. Die Live-Sitzung startet keinen
+Autostart, dort bleibt der Installer vorn.
+
+## D-084 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
+**Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
+„Dynamic Island“, mit aufwendigen Animationen und frei wählbar.
+**Entscheidung:** Die Insel ist ein Baustein der Leiste (`island`), gezeichnet wird sie aber auf
+einer eigenen Layer-Fläche (`nocta-island`) im selben Prozess. So ragt sie weit unter die Leiste,
+ohne dass diese größer wird. Der Umriss ist ein Abstandsfeld mit weicher Vereinigung: Pillen
+schnüren sich wie Tropfen ab und fließen wieder zusammen. Breite, Höhe und Deckkraft laufen über
+Federn, Inhalte werden mit Unschärfe überblendet. Zugeklappt zeigt sie die Schnellansicht (ab Werk
+Medien, Timer, Pomodoro), jede laufende Sache mit eigener Pille; ein Klick klappt die passende
+Seite auf, alle anderen stehen als Reiter darunter. Was in der Schnellansicht liegt, welche Reiter
+es gibt und ob sich der Kreis der Timer füllt oder leert, steht nur in den Einstellungen.
+**Medien:** Steuerung und Cover über MPRIS, damit Spotify, Browser (YouTube) und jeder andere Player
+ohne Sonderweg gehen. Lautstärke ist die der App in PipeWire, sonst die des Players. Die Balken
+zeigen den echten Pegel (`pw-record` am Ausgang), nichts Erfundenes; sie laufen nur, solange etwas
+spielt.
+**Alternativen:** Leiste höher machen und den Rest durchsichtig lassen (verworfen: verdeckt Klicks,
+unnötig große Bilder); Qt/QML (verworfen: D-015, zweiter Prozess in der Leiste).
+**Folgen:** Bewegung folgt Einstellungen → Animationen (Bereich „island“). Bedienbar auch mit
+`nocta-ctl island …`.
+
+## D-085 · 2026-12-24 · angenommen · Desktop-Widgets als eigene Glasflächen
+**Entscheidung:** `nocta-widgets` legt je Widget eine Layer-Fläche auf die Ebene „Bottom“: über dem
+Hintergrund, unter allen Fenstern, mit dem Glas des Compositors. Ziehen rastet auf 8 px ein,
+Rechtsklick entfernt oder fügt hinzu. Damit der Rechtsklick auf den leeren Schreibtisch ankommt,
+liegt eine unsichtbare Fläche `nocta-desktop` ganz unten; der Compositor zeichnet sie nicht.
+Widgets und Insel teilen sich Seiten und Zustand (Timer liegen in einer gemeinsamen Datei), deshalb
+zeigt beides immer dasselbe. Anordnung: `~/.config/nocta/widgets`, Notizen als Textdateien unter
+`~/.local/share/nocta/notes`.
+**Alternativen:** Ein großes durchsichtiges Fenster (verworfen: Glas und Klicks für jede Lücke
+einzeln ausschneiden, bei jeder Änderung den ganzen Bildschirm neu zeichnen).
+
+## D-086 · 2026-12-24 · angenommen · Wetter über Open-Meteo, Google Kalender über iCal
+**Wetter:** [Open-Meteo](https://open-meteo.com/en/docs) braucht weder Konto noch Schlüssel. Der Ort
+wird eingetippt, Nocta ermittelt keinen Standort. Ohne Ort wird nichts abgefragt.
+**Kalender:** Gelesen wird die „Geheime Adresse im iCal-Format“ aus den Google-Einstellungen. Das
+geht ohne eigene Google-App und ohne Anmeldung in Nocta und mit jedem anderen Kalender, der iCal
+anbietet. Wer die Adresse kennt, kann den Kalender lesen, deshalb liegt sie im Schlüsselbund
+(`secret-tool`), kommt über stdin und steht in keinem Protokoll. Ein Klick auf den Lauftext öffnet
+Google Kalender im Browser oder als eigenes Fenster (wählbar).
+**Alternativen:** Google-Calendar-API mit OAuth (verworfen: verlangt eine von Google geprüfte App und
+einen geheimen Schlüssel im offenen Quelltext).
+**Folgen:** Nur lesen, Termine erscheinen nach dem nächsten Abruf (alle 10 Minuten); wie schnell
+Google Änderungen in die iCal-Datei schreibt, bestimmt Google.

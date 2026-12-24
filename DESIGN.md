@@ -142,6 +142,17 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Wortmarke „Nocta“ in `text-secondary`), Mitte Uhrzeit (semibold), rechts Datum (`text-secondary`,
   deutsch: „Do. 17. Dez.“). Keine Symbole ohne echtes Backend. Glas, Rim und Schatten zeichnet
   der Compositor (D-015), die Leiste selbst ist transparent.
+  Weitere Bausteine: Trennstrich (1 px, oben und unten auslaufend, Lagunenschimmer), Akkus
+  verbundener Geräte (Symbol der Geräteart + gefüllte Batterie + Prozent; unter 25 % `warning`,
+  unter 10 % `danger`, lädt `success`), Kalender-Lauftext (230 px, Ränder ausgeblendet, hält unter
+  dem Zeiger an). Wird es rechts eng, weicht die Mitte nach links aus.
+- **Insel** (`nocta-island`, D-084): fast schwarze Pille in der Leiste, dahinter ein Schein in den
+  Farben des Covers. Laufende Dinge bekommen je eine eigene Pille, die sich wie ein Tropfen
+  abschnürt: Timer und Pomodoro mit Kreis (beginnt oben, im Uhrzeigersinn) und Restzeit
+  („34 min“, unter einer Minute Sekunden). Klick: Karte 396 px, Breite federt vor der Höhe, Inhalte
+  blenden mit Unschärfe über, Reiter unten. Esc oder Klick daneben schließt.
+- **Desktop-Widgets** (`nocta-widget`, D-085): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
+  Seiten wie in der Insel. Mit Tastaturfokus eine Lagunen-Kante. Rechtsklick öffnet das Menü.
 - **Dock** (`nocta-dock`): Glaspille unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
   Innenabstand `dock.padding`, Lücke `spacing.sm`. Angeheftete Apps (`~/.config/nocta/dock`, eine
   Desktop-ID je Zeile) zuerst, laufende nicht angeheftete hinter einem Trenner. Laufend = Punkt
@@ -202,6 +213,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Spaltenkopf zum Sortieren. Bestätigung als Glasdialog über abgedunkeltem Fenster; reagiert das
   Programm nach 3 s nicht, wird „Sofort beenden“ angeboten.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
+
+## Klang (D-062)
+Rund und tief wie eine Marimba mit weichem Schlägel, nie Glocke oder Piepen: weiche Anschläge,
+Schwerpunkt unter 400 Hz, praktisch nichts über 2 kHz, alles in D-Dur-Pentatonik. Gegenteile sind
+Spiegelbilder (maximieren steigt, verkleinern fällt). Häufige Klänge (Fenster, Lautstärke) sind leiser
+als Meldungen. Neue Klänge nur über `design/sounds/generate.py`, nie als fremde Aufnahme.
 
 ## Barrierefreiheit
 Kontraste wie oben, Tastatur vollständig bedienbar, Screenreader über AT-SPI (Qt),

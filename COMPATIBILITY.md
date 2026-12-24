@@ -693,22 +693,191 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (Kontext zeigte auf Zufallsdaten, nach `catch` konnte das Trap-Flag gesetzt sein). Behoben;
   ein Unit-Test prüft jetzt, dass alle 32-Bit-Ersatzfunktionen nur Wortargumente haben.
 
+- **Echte Visual-Studio-Programme (2026-12-24, Tests `overlapped_io`, `runtime_services`,
+  C++-Ausnahmen, 64/32 Bit):** neue Funktionen je DLL:
+  - **C-Laufzeit (ucrtbase, api-ms-win-crt-*, msvcrt):** strcpy_s, strcat_s, strncpy_s, strncat_s,
+    wcscpy_s, wcscat_s, wcsncpy_s, wcsncat_s, memcpy_s, memmove_s, strnlen, wcsnlen, strcspn,
+    strspn, wcscspn, wcsspn, strpbrk, wcspbrk, _stricmp, _strnicmp, _memicmp, strcoll, wcscoll,
+    strxfrm, wcsxfrm, strtok_s, wcstok_s, strtok, _wcsdup, _strlwr, _strupr, _wcslwr, _wcsupr,
+    iswctype, iswalnum, iswupper, iswlower, iswpunct, iswprint, iswxdigit, iswcntrl, wcstombs,
+    mbstowcs, wcstombs_s, mbstowcs_s, mbtowc, mbrtowc, wctomb, wcrtomb, btowc, wcstol, wcstoul,
+    wcstoll, wcstoull, wcstod, wcstof, _wtoi, _wtoi64, _wtof, _itoa_s, _itow_s, _i64toa_s,
+    _i64tow_s, _ui64toa_s, _ui64tow_s, _ultoa_s, _ultow_s, qsort, qsort_s, bsearch, rand, srand,
+    rand_s, _aligned_malloc, _aligned_free, _aligned_msize, _aligned_realloc, _msize, _recalloc,
+    _set_new_handler, _callnewh, _invoke_watson, _wassert, _assert, perror, strerror_s,
+    _set_abort_behavior, _set_error_mode, _getpid, _set_errno, _get_errno, __doserrno,
+    _get_wide_winmain_command_line, _get_narrow_winmain_command_line, system, _putenv_s,
+    _wputenv_s, _wputenv, _wgetenv, getenv_s, _wgetenv_s, _dupenv_s, _wdupenv_s, _ftime64,
+    _ftime64_s, strncat, _time64, _time32, _localtime64, _gmtime64, _localtime64_s, _gmtime64_s,
+    _localtime32, _gmtime32, _mktime64, _mktime32, _mkgmtime64, _difftime64, clock, _ctime64_s,
+    _ctime64, asctime_s, asctime, strftime, wcsftime, _strftime_l, _Strftime, _Wcsftime, _Getdays,
+    _Getmonths, _W_Getdays, _W_Getmonths, _Gettnames, _W_Gettnames, _get_timezone, _get_daylight,
+    _get_dstbias, _lock_locales, _unlock_locales, ___lc_collate_cp_func, ___lc_locale_name_func,
+    __pctype_func, _dclass, _fdclass, _dtest, _fdtest, _dsign, _fdsign, _dpcomp, nexttoward,
+    ilogb, scalbln, scalbn, _open, _wopen, _sopen, _wsopen, _sopen_s, _wsopen_s, _close, _write,
+    _lseeki64, _lseek, _telli64, _filelengthi64, _chsize_s, _chsize, _commit, _dup, _dup2,
+    _setmode, _open_osfhandle, _pipe, _stat64, _stat64i32, _stat32, _wstat64, _wstat64i32,
+    _wstat32, _fstat64, _fstat64i32, _fstat32, _access, _waccess, _waccess_s, _access_s, _chmod,
+    _wchmod, _umask, _mkdir, _wmkdir, _rmdir, _wrmdir, _chdir, _wchdir, _utime64, _wutime64,
+    _locking, _wunlink, _wrename, _getcwd, _wgetcwd, _fullpath, _wfullpath, _getdrive,
+    _splitpath_s, _wsplitpath_s, _splitpath, _wsplitpath, _makepath_s, _wmakepath_s, fopen_s,
+    _wfopen_s, _fsopen, _wfsopen, _fdopen, _wfdopen, freopen, _wfreopen, freopen_s, _wfreopen_s,
+    fgetpos, fsetpos, _get_stream_buffer_pointers, _lock_file, _unlock_file, fputws, fputwc,
+    fgetwc, fgetws, _setmaxstdio, _getmaxstdio, _flushall, _wremove, _popen, _wpopen, _pclose,
+    __stdio_common_vswprintf, __stdio_common_vsnprintf_s, __stdio_common_vsnwprintf_s,
+    __stdio_common_vswprintf_s, _wsetlocale, setbuf.
+  - **vcruntime140, vcruntime140_1, msvcp-Grundlage:** __std_exception_copy,
+    __std_exception_destroy, __std_type_info_compare, __std_type_info_hash, __std_type_info_name,
+    __RTDynamicCast, __RTtypeid, __RTCastToVoid, __uncaught_exceptions, __uncaught_exception,
+    __processing_throw, _set_purecall_handler, _get_purecall_handler, _set_se_translator,
+    __CxxFrameHandler4 (FH4 für 64 Bit; verschachtelte catch-Blöcke auch mit FH3).
+  - **Überlappte E/A, Completion Ports, benannte Pipes (kernel32, D-060):** RtlNtStatusToDosError,
+    GetOverlappedResult, GetOverlappedResultEx, CancelIoEx, ReadFileEx, WriteFileEx,
+    CreateIoCompletionPort, PostQueuedCompletionStatus, GetQueuedCompletionStatus,
+    GetQueuedCompletionStatusEx, SetFileCompletionNotificationModes, CreateNamedPipeW,
+    CreateNamedPipeA, ConnectNamedPipe, DisconnectNamedPipe, WaitNamedPipeW, WaitNamedPipeA,
+    SetNamedPipeHandleState, GetNamedPipeHandleStateW, GetNamedPipeInfo,
+    GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, PeekNamedPipe, TransactNamedPipe,
+    ReadDirectoryChangesW.
+  - **ntdll:** NtCreateFile, NtOpenFile, NtCreateNamedPipeFile, NtQueryInformationFile,
+    NtSetInformationFile, NtQueryVolumeInformationFile, NtQueryDirectoryFile,
+    NtQuerySystemInformation, NtQueryInformationProcess, RtlGetVersion, NtDeviceIoControlFile,
+    NtCancelIoFileEx, NtClose.
+  - **kernel32, Rest:** GetCurrentThreadStackLimits, CreateFile2, SetHandleInformation,
+    GetHandleInformation, LockFileEx, UnlockFileEx, LockFile, UnlockFile,
+    SetFileInformationByHandle, CreateSymbolicLinkW, CreateSymbolicLinkA, GetVolumePathNameW,
+    GetVolumePathNameA, QueryDosDeviceW, GetBinaryTypeW, CreateDirectoryExW,
+    NeedCurrentDirectoryForExePathW, GetActiveProcessorCount, GetActiveProcessorGroupCount,
+    GetCurrentProcessorNumber, GetCurrentProcessorNumberEx, SetThreadStackGuarantee, VirtualLock,
+    VirtualUnlock, HeapCompact, HeapValidate, HeapSetInformation, HeapQueryInformation,
+    GetProcessIoCounters, QueryThreadCycleTime, GetUserProfileDirectoryW, ProcessPrng,
+    QueueUserWorkItem, RegisterWaitForSingleObject, UnregisterWaitEx, UnregisterWait,
+    WaitOnAddress, WakeByAddressAll, WakeByAddressSingle, RtlAddFunctionTable,
+    RtlDeleteFunctionTable, RtlAddGrowableFunctionTable, RtlGrowFunctionTable,
+    RtlDeleteGrowableFunctionTable, SetConsoleCursorPosition, GetConsoleCursorInfo,
+    SetConsoleCursorInfo, FillConsoleOutputCharacterW, FillConsoleOutputAttribute,
+    GetLargestConsoleWindowSize, SetConsoleScreenBufferSize, GenerateConsoleCtrlEvent, DebugBreak,
+    GetDynamicTimeZoneInformation, GetVolumeInformationA, NtReadFile, NtWriteFile,
+    RtlGetLastNtStatus, InitializeProcThreadAttributeList, UpdateProcThreadAttribute,
+    DeleteProcThreadAttributeList, ReadProcessMemory, WriteProcessMemory, FlushInstructionCache,
+    CancelSynchronousIo, Beep, CopyFile2, GetUserGeoID, WriteConsoleOutputW, WriteConsoleOutputA,
+    _wspawnv, _wspawnve, _wexecv, _wexecve, _cwait, _wsystem, raise, _seh_filter_dll, _heapmin,
+    __fpe_flt_rounds, _set_thread_local_invalid_parameter_handler, _wcsrev, _lrotl, _lrotr,
+    __sys_nerr, __sys_errlist, CreateJobObjectW, CreateJobObjectA, AssignProcessToJobObject,
+    TerminateJobObject, IsProcessInJob, SetInformationJobObject, QueryInformationJobObject,
+    ConvertThreadToFiber, ConvertThreadToFiberEx, ConvertFiberToThread, IsThreadAFiber,
+    CreateFiber, CreateFiberEx, SwitchToFiber, DeleteFiber, GetLogicalProcessorInformation,
+    GetLogicalProcessorInformationEx, SleepEx, QueueUserAPC, OpenThread, _beginthread, _endthread,
+    RtlCaptureStackBackTrace, ResolveLocaleName, CharPrevExA (Fasern nur in 64 Bit).
+  - **Konsoleneingabe:** ReadConsoleInputW, ReadConsoleInputA, PeekConsoleInputW,
+    PeekConsoleInputA, WriteConsoleInputW, _getch, _getwch, _getche, _getwche, _putch, _putwch,
+    _ungetch, _ungetwch, _kbhit.
+  - **ws2_32:** WSASendTo, WSARecvFrom, WSAGetOverlappedResult, AcceptEx, GetAcceptExSockaddrs,
+    ConnectEx, DisconnectEx, TransmitFile, WSAPoll, WSAStringToAddressW, WSAConnect,
+    getservbyname, getservbyport, getprotobyname, getprotobynumber, gethostbyaddr.
+  - **iphlpapi:** GetAdaptersAddresses, if_nametoindex, if_indextoname,
+    ConvertInterfaceIndexToLuid, ConvertInterfaceLuidToIndex, ConvertInterfaceLuidToNameW,
+    GetBestRoute2, NotifyIpInterfaceChange, CancelMibChangeNotify2.
+  - **crypt32 und advapi32-Kryptografie:** CertOpenSystemStoreW, CertOpenSystemStoreA,
+    CertOpenStore, CertAddStoreToCollection, CertEnumCRLsInStore, CertFreeCRLContext,
+    CertCloseStore, CertEnumCertificatesInStore, CertDuplicateCertificateContext,
+    CertFreeCertificateContext, CertGetCertificateContextProperty, CertGetEnhancedKeyUsage,
+    CryptCreateHash, CryptHashData, CryptGetHashParam, CryptDuplicateHash, CryptDestroyHash
+    (Speicher ROOT/CA aus den Zertifikaten des Systems).
+  - **secur32:** QuerySecurityPackageInfoW, AcquireCredentialsHandleW, EnumerateSecurityPackagesW,
+    FreeContextBuffer, InitSecurityInterfaceW (noch ohne Sicherheitspakete, KI-PE-048).
+  - **advapi32, eventing:** RegConnectRegistryW, RegLoadKeyW, RegSaveKeyW,
+    RegNotifyChangeKeyValue, CopySid, GetSidIdentifierAuthority, GetSidSubAuthorityCount,
+    GetSidSubAuthority, LsaNtStatusToWinError, EventRegister, EventUnregister,
+    EventSetInformation, EventWriteTransfer, RegisterEventSourceW, DeregisterEventSource,
+    ReportEventW
+    (Registry-Sicherung und -Überwachung melden nur einen Fehler, KI-PE-010).
+  - **rpcrt4 (neu):** UuidCreate, UuidCreateSequential, UuidCreateNil, UuidToStringA,
+    UuidToStringW, UuidFromStringA, UuidFromStringW, RpcStringFreeA, RpcStringFreeW, UuidCompare,
+    UuidEqual, UuidIsNil.
+  - **dbghelp:** SymInitialize, SymInitializeW, SymCleanup, SymSetOptions, SymGetOptions,
+    SymFromAddr, SymFromAddrW, SymGetLineFromAddr64, SymGetLineFromAddrW64, SymGetModuleBase64,
+    SymRefreshModuleList.
+  - **api-ms-win-core-path:** PathCchCanonicalizeEx, PathCchCanonicalize, PathCchCombineEx,
+    PathCchCombine, PathCchAppendEx, PathCchAppend, PathCchSkipRoot, PathCchIsRoot,
+    PathCchRemoveFileSpec, PathCchRemoveBackslash, PathCchAddBackslash, PathCchStripPrefix.
+  - **ole32, oleaut32, shell32, winmm:** CoInitializeSecurity, SetErrorInfo, GetErrorInfo,
+    ShellExecuteA, timeGetTime, timeBeginPeriod, timeEndPeriod.
+
+- **Eingabeaufforderung (2026-12-24, D-061, Tests `batch_language`, `cmd_from_programs` 64/32 Bit):**
+  `cmd.exe` mit /c /k /s /q /v und Stapeldateien (.bat, .cmd): Variablen mit Teilstrings und
+  Ersetzen, `%~dp0`-Zusätze, verzögerte Ersetzung, setlocal, if/else, for (auch /d /f /l /r),
+  call, goto, shift, exit /b, set /a und /p, Pipes, Umleitungen, &&, ||, Klammern. Befehle: cd,
+  cls, copy, date /t, del, dir, echo, md, mklink, move, path, pause, popd, prompt, pushd, rd, ren,
+  start, time /t, title, type, ver, vol. Dazu als eigene Programme in System32: attrib, chcp,
+  choice, find, findstr, hostname, more, sort, taskkill, timeout, where, whoami, xcopy.
+  `system`, `_wsystem`, `_popen` und CreateProcess auf Stapeldateien laufen darüber.
+
+- **Vulkan (2026-12-24, D-065, Test `vulkan_window`):** **vulkan-1.dll (neu):** alle Funktionen des
+  Linux-Treibers über vkGetInstanceProcAddr und vkGetDeviceProcAddr, die Kernfunktionen bis 1.3
+  auch als direkter Import. Eigene Fassungen: vkCreateWin32SurfaceKHR,
+  vkGetPhysicalDeviceWin32PresentationSupportKHR, vkDestroySurfaceKHR,
+  vkGetPhysicalDeviceSurfaceCapabilitiesKHR (auch 2KHR), vkCreateInstance,
+  vkEnumerateInstanceExtensionProperties. Nur 64 Bit (KI-PE-051).
+
+### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
+
+| Programm | Geprüft | Ergebnis |
+|---|---|---|
+| Node.js 22 | HTTP-Server und -Client, Kindprozesse, benannte Pipe, Dateien, crypto | läuft |
+| Python 3.15 | Ausnahmen, subprocess, asyncio, Threads, ssl/HTTPS, mmap, sqlite3, winreg | läuft; `multiprocessing` nicht (KI-PE-007) |
+| CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
+| npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
+| 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |
+| SQLite, ripgrep, clang-format, flatc, Cppcheck, Graphviz | je eine echte Aufgabe | läuft |
+| curl (Schannel) | HTTPS-Abruf | scheitert (KI-PE-048) |
+| Doxygen | Start | offen, `iconv.dll` fehlte im Paket |
+
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
 
 | Funktion | Benötigt von | Priorität |
 |---|---|---|
-| kernel32!Beep | Testprogramm (absichtlich) | niedrig |
+| kernel32!GetTapeStatus | Testprogramm (absichtlich) | niedrig |
 
 ## WinGet
 `nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
 `search <Begriff>` (Kennung und Name), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
 `install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
 Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `exe` mit
-Silent-Schalter. `--json` für das Software-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
+Silent-Schalter. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
 Grenzen: KI-WG-001. Nachweis: 7 Tests in `crates/nocta-winget/tests/winget.rs`
 (echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
 Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
 von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten
 ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses installiert
 (Dateien byte-gleich) und wieder deinstalliert.
+- **Windows Installer (2026-12-24, D-063, Tests in `crates/nocta-pe/tests/msi.rs`, 64/32 Bit):**
+  `msiexec` mit /i, /x, /f, /qn, /passive, /l und Eigenschaften; .msi-Dateien öffnen sich per
+  Doppelklick. **msi.dll:** MsiCloseAllHandles, MsiCloseHandle, MsiConfigureProductA/W,
+  MsiConfigureProductExA/W, MsiCreateRecord, MsiDatabaseGetPrimaryKeysA/W,
+  MsiDatabaseIsTablePersistentA/W, MsiDatabaseOpenViewA/W, MsiDoActionA/W, MsiEnableLogA/W,
+  MsiEnumFeaturesA/W, MsiEnumProductsA/W, MsiEnumProductsExA/W, MsiEnumRelatedProductsA/W,
+  MsiEvaluateConditionA/W, MsiFormatRecordA/W, MsiGetActiveDatabase, MsiGetComponentPathA/W,
+  MsiGetComponentStateA/W, MsiGetFeatureStateA/W, MsiGetLanguage, MsiGetLastErrorRecord, MsiGetMode,
+  MsiGetProductCodeA/W, MsiGetProductInfoA/W, MsiGetProductInfoExA/W, MsiGetPropertyA/W,
+  MsiGetSummaryInformationA/W, MsiGetTargetPathA/W, MsiInstallProductA/W, MsiLocateComponentA/W,
+  MsiOpenDatabaseA/W, MsiProcessMessage, MsiQueryFeatureStateA/W, MsiQueryProductStateA/W,
+  MsiRecordClearData, MsiRecordDataSize, MsiRecordGetFieldCount, MsiRecordGetInteger,
+  MsiRecordGetStringA/W, MsiRecordIsNull, MsiRecordReadStream, MsiRecordSetInteger,
+  MsiRecordSetStringA/W, MsiReinstallProductA/W, MsiSetFeatureStateA/W, MsiSetInternalUI,
+  MsiSetPropertyA/W, MsiSetTargetPathA/W, MsiSummaryInfoGetPropertyA/W, MsiVerifyPackageA/W,
+  MsiViewClose, MsiViewExecute, MsiViewFetch, MsiViewGetColumnInfo. Grenzen: KI-PE-039.
+- **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
+  **advapi32:** CreateWellKnownSid, IsWellKnownSid, ConvertStringSidToSidA/W, LookupAccountSidA/W,
+  LookupAccountNameA/W, HKEY_USERS (der angemeldete Benutzer ist HKEY_CURRENT_USER). **shlwapi:**
+  IsOS (Ordinalzahl 437). **shell32:** ShellExecuteExA, Verb „runas“, IsUserAnAdmin auch über
+  Ordinalzahl 680. **IShellLink:** IPropertyStore, gespeichert als PropertyStoreDataBlock.
+  **gdiplus:** GdipCreateHBITMAPFromBitmap. GetProcAddress findet bekannte Ordinalzahlen auch in
+  eingebauten DLLs.
+
+| Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
+|---|---|---|---|
+| Node.js 22.24.0 | MSI (WiX 4) | ✓, npm im PATH, Reparatur ✓ | ✓ ohne Reste |
+| Notepad++ 8.8.8 | NSIS | ✓ | ✓ |
+| WinMerge 2.16.50 | Inno Setup 5 | ✓ | ✓ |

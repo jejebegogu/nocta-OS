@@ -8,11 +8,11 @@
 //! Jeder Bildschirm bekommt eine eigene Leiste.
 //!
 //! Der Baustein „Insel“ lebt auf einer eigenen Fläche über der Leiste (Namensraum `nocta-island`,
-//! D-059): Aufgeklappt ragt er weit unter die Leiste, ohne dass sie größer wird. Klicks neben dem
+//! D-084): Aufgeklappt ragt er weit unter die Leiste, ohne dass sie größer wird. Klicks neben dem
 //! gezeichneten Körper gehen über den Eingabebereich an das, was darunter liegt. `nocta-ctl island
 //! SEITE` klappt sie über den Socket `nocta-panel-$WAYLAND_DISPLAY.sock` auf.
 
-use nocta_design::motion::Anim;
+use nocta_design::motion::{self, Anim};
 use nocta_shell::bar::{self, Config, Load, Media, Model, Section, Slot, Ticker, Widget};
 use nocta_shell::canvas::{hit_at, Rect};
 use nocta_shell::control::{self, PowerAction};
@@ -250,7 +250,7 @@ impl Panel {
             agenda: self.cfg.find(Widget::Agenda).map(|_| {
                 let a = self.live.slow().agenda;
                 let now = chrono::Local::now().naive_local();
-                Ticker { text: a.ticker(now), scroll: !a.upcoming(now).is_empty() }
+                Ticker { text: a.ticker(now), scroll: motion::prefs().enabled("shell") && !a.upcoming(now).is_empty() }
             }),
         }
     }
@@ -451,7 +451,7 @@ impl Panel {
             }
         }
         let playing = self.live.track.as_ref().is_some_and(|t| t.playing) && self.isle_cfg.pages.contains(&Page::Media);
-        self.levels.run(playing);
+        self.levels.run(playing && motion::prefs().enabled(island::AREA));
         let loud = playing && self.levels.get().iter().any(|l| *l > 0.02);
         for i in 0..self.bars.len() {
             let Some(s) = &self.bars[i].isle else { continue };
@@ -545,7 +545,7 @@ impl Panel {
         s.key = key;
         let left = (x0 + slot / 2.0).round() as i32 - island::SURFACE_W / 2;
         let room = (-left as f32 + margin as f32, screen - left as f32 - margin as f32);
-        let d = s.island.draw(&self.live, &self.isle_cfg, s.scale as f32, x0 - left as f32, room);
+        let d = motion::in_area(island::AREA, || s.island.draw(&self.live, &self.isle_cfg, s.scale as f32, x0 - left as f32, room));
         let (w, h) = d.size;
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..d.argb.len()].copy_from_slice(&d.argb);
@@ -942,6 +942,7 @@ fn tray_fallback(title: &str) -> Vec<u8> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    motion::set_area("shell");
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Panel> = event_queue.handle();

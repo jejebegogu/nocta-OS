@@ -124,7 +124,10 @@ fn map(pe: &PeFile, policy: MissingPolicy, dll: bool, dir: Option<&std::path::Pa
     // Relokationen
     let delta = (base as u64).wrapping_sub(pe.image_base);
     if delta != 0 {
-        if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 {
+        // Ohne Tabelle, aber auch ohne RELOCS_STRIPPED: Es gibt nichts anzupassen (reine
+        // Weiterleitungs-DLLs wie python3.dll)
+        const RELOCS_STRIPPED: u16 = 1;
+        if pe.dir(crate::pe::DIR_BASERELOC).rva == 0 && pe.characteristics & RELOCS_STRIPPED != 0 {
             return Err(LoadError::Layout("Image kann nicht an seiner Wunschadresse liegen und hat keine Relokationen".into()));
         }
         for r in pe.relocations()? {
@@ -375,9 +378,9 @@ pub unsafe fn run(img: &LoadedImage, args: Vec<String>) -> Result<u32, LoadError
 }
 
 /// Für das eingebaute regsvr32: eine DLL als Hauptmodul laden lassen, DllMain(PROCESS_ATTACH)
-/// rufen und dann die parameterlose Funktion `export` (DllRegisterServer/DllUnregisterServer);
-/// Rückgabe ihr HRESULT.
-pub unsafe fn run_dll_export(img: &LoadedImage, path: &str, export: &str) -> Result<u32, LoadError> {
+/// rufen und dann `export` mit höchstens einem Argument (DllRegisterServer, Aktionen in
+/// MSI-Paketen); Rückgabe ihr Ergebnis.
+pub unsafe fn run_dll_export(img: &LoadedImage, path: &str, export: &str, args: &[usize]) -> Result<u32, LoadError> {
     init_main(img, vec![path.to_string()])?;
     const DLL_PROCESS_ATTACH: usize = 1;
     let call = |f: usize, a: &[usize]| -> usize {
@@ -387,6 +390,7 @@ pub unsafe fn run_dll_export(img: &LoadedImage, path: &str, export: &str) -> Res
         } else {
             match a.len() {
                 0 => std::mem::transmute::<usize, extern "win64" fn() -> usize>(f)(),
+                1 => std::mem::transmute::<usize, extern "win64" fn(usize) -> usize>(f)(a[0]),
                 _ => std::mem::transmute::<usize, extern "win64" fn(usize, usize, usize) -> usize>(f)(a[0], a[1], a[2]),
             }
         }
@@ -400,7 +404,7 @@ pub unsafe fn run_dll_export(img: &LoadedImage, path: &str, export: &str) -> Res
     let Some(f) = crate::modules::export_address(img.base, &crate::modules::Sym::Name(export)) else {
         return Err(LoadError::MissingDll(format!("{path}: Einsprungpunkt {export} nicht gefunden")));
     };
-    Ok(call(f, &[]) as u32)
+    Ok(call(f, args) as u32)
 }
 
 /// Gemeinsame Vorbereitung des Hauptmoduls: Befehlszeile, TEB/PEB, SEH, DLL-Initialisierung

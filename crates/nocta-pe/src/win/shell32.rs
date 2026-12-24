@@ -565,7 +565,10 @@ unsafe fn shell_execute(
             let cmd = format!("\"{exe}\" {}", params.unwrap_or_default());
             let mut pi = [0usize; 3];
             let si = [0u8; 104];
-            if process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr()) == FALSE {
+            let started = process::as_admin(verb == "runas", || {
+                process::create_process(Some(exe), Some(cmd), 0, std::ptr::null(), dir, si.as_ptr(), pi.as_mut_ptr())
+            });
+            if started == FALSE {
                 return Err(teb::last_error());
             }
             super::handles::close(pi[1]);
@@ -584,7 +587,7 @@ unsafe fn shell_execute(
             _ => return Err(2),
         }
     };
-    match std::process::Command::new("xdg-open").arg(&target).spawn() {
+    match super::host_command("xdg-open").arg(&target).spawn() {
         Ok(_) => Ok(0),
         Err(_) => Err(1155),
     }
@@ -593,13 +596,26 @@ unsafe fn shell_execute(
 /// SHELLEXECUTEINFOW (x64): cbSize@0, fMask@4, hwnd@8, lpVerb@16, lpFile@24, lpParameters@32,
 /// lpDirectory@40, nShow@48, hInstApp@56, …, hProcess@104.
 pub(crate) unsafe extern "win64" fn ShellExecuteExW(info: *mut u8) -> Bool {
+    shell_execute_ex(info, true)
+}
+pub(crate) unsafe extern "win64" fn ShellExecuteExA(info: *mut u8) -> Bool {
+    shell_execute_ex(info, false)
+}
+unsafe fn shell_execute_ex(info: *mut u8, wide: bool) -> Bool {
     if info.is_null() || *(info as *const u32) < 112 {
         teb::set_last_error(87);
         return FALSE;
     }
     const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
     let mask = *(info.add(4) as *const u32);
-    let rd = |o: usize| str_w(*(info.add(o) as *const *const u16));
+    let rd = |o: usize| {
+        let p = *(info.add(o) as *const usize);
+        if wide {
+            str_w(p as *const u16)
+        } else {
+            super::fs::str_a(p as *const u8)
+        }
+    };
     let Some(file) = rd(24) else {
         teb::set_last_error(2);
         return FALSE;
@@ -635,9 +651,39 @@ unsafe extern "win64" fn ShellExecuteW(
     }
 }
 
-/// IsUserAnAdmin: Nocta-Programme laufen als normaler Benutzer.
+unsafe extern "win64" fn ShellExecuteA(
+    _hwnd: usize,
+    verb: *const u8,
+    file: *const u8,
+    params: *const u8,
+    dir: *const u8,
+    _show: i32,
+) -> usize {
+    let Some(f) = super::fs::str_a(file) else { return 2 };
+    let s = |p| super::fs::str_a(p);
+    match shell_execute(s(verb), &f, s(params), s(dir), false) {
+        Ok(_) => 33,
+        Err(e @ (2 | 3)) => e as usize,
+        Err(_) => 31,
+    }
+}
+
+/// Gehört der Ordner (oder ein Ordner darunter) zur Grundausstattung, z. B. „C:\\Program Files“?
+pub(crate) fn is_system_dir(win: &str) -> bool {
+    // CSIDL: Startmenü, Desktop, Autostart, AppData, Schriften, Windows, Programme, gemeinsame Dateien
+    const KNOWN: [u32; 19] =
+        [0x00, 0x02, 0x05, 0x07, 0x0B, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2B, 0x2C];
+    let inside = format!("{}\\", win.trim_end_matches('\\').to_lowercase());
+    KNOWN
+        .iter()
+        .filter_map(|id| csidl_path(*id))
+        .chain(csidl_path(0x1C).map(|local| format!("{local}\\Programs\\Common")))
+        .any(|known| format!("{}\\", known.trim_end_matches('\\').to_lowercase()).starts_with(&inside))
+}
+
+/// IsUserAnAdmin: nur erhöht gestartete Programme (D-064)
 extern "win64" fn IsUserAnAdmin() -> Bool {
-    FALSE
+    Bool::from(super::security::is_admin())
 }
 
 // ---- Bekannte Ordner (KNOWNFOLDERID, Vista und neuer) ---------------------------------------
@@ -983,7 +1029,9 @@ pub fn exports() -> super::ExportTable {
         Shell_NotifyIconA,
         SHFileOperationW,
         ShellExecuteExW,
+        ShellExecuteExA,
         ShellExecuteW,
+        ShellExecuteA,
         IsUserAnAdmin,
     ]
 }

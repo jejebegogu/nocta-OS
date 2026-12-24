@@ -87,6 +87,24 @@ pub fn register_image(t: ImageTable) {
     IMAGES.lock().unwrap().push(t);
 }
 
+/// Tabelle eines Laufzeit-Übersetzers (RtlAddFunctionTable); eine frühere derselben Adresse entfällt
+pub fn register_dynamic(t: ImageTable) {
+    let mut g = IMAGES.lock().unwrap();
+    g.retain(|i| i.pdata != t.pdata);
+    g.push(t);
+}
+pub fn remove_dynamic(pdata: usize) -> bool {
+    let mut g = IMAGES.lock().unwrap();
+    let n = g.len();
+    g.retain(|i| i.pdata != pdata);
+    g.len() != n
+}
+pub fn grow_dynamic(pdata: usize, count: usize) {
+    if let Some(i) = IMAGES.lock().unwrap().iter_mut().find(|i| i.pdata == pdata) {
+        i.count = count;
+    }
+}
+
 pub fn image_for(pc: u64) -> Option<ImageTable> {
     IMAGES.lock().unwrap().iter().copied().find(|i| (pc as usize) >= i.base && (pc as usize) < i.base + i.size)
 }
@@ -118,6 +136,24 @@ pub fn lookup(pc: u64) -> Option<(*const RuntimeFunction, usize)> {
         }
     }
     None
+}
+
+/// Beginn (RVA) des Funktionsstücks `entry` und der Primärfunktion, zu der es über verkettete
+/// UNWIND_INFO-Einträge gehört.
+///
+/// # Safety
+/// `entry` muss ein gültiger `.pdata`-Eintrag des Images bei `base` sein.
+pub unsafe fn function_starts(base: usize, entry: *const RuntimeFunction) -> (u32, u32) {
+    let mut e = entry.read_unaligned();
+    let chunk = e.begin;
+    loop {
+        let info = base + e.unwind as usize;
+        if rd8(info) >> 3 & UNW_FLAG_CHAININFO == 0 {
+            return (chunk, e.begin);
+        }
+        let count = rd8(info + 2) as usize;
+        e = ((info + 4 + 2 * ((count + 1) & !1)) as *const RuntimeFunction).read_unaligned();
+    }
 }
 
 // ---- UNWIND_INFO ---------------------------------------------------------------------------

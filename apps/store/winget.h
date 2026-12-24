@@ -1,7 +1,9 @@
 // Brücke zu nocta-winget (Windows-Programme aus dem offiziellen WinGet-Katalog, installiert
 // über nocta-pe ohne Wine, D-032). Aufruf: nocta-winget --json search|show|install …
 // Ausgabe: search = JSON-Liste, show = JSON-Objekt, install/update = JSON-Zeilen je Schritt
-// ({"stage","progress","message"} bzw. {"error"}). NOCTA_WINGET ersetzt das Programm (Tests).
+// ({"stage","progress","message"} bzw. {"error"}); die letzte Zeile (stage "done") kann
+// "desktop" und "exec" der neuen App tragen. NOCTA_WINGET ersetzt das Programm (Tests).
+// Dieselbe Klasse bedient nocta-flatpak und nocta-app-install (beliebte Apps, D-054).
 #pragma once
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -24,6 +26,8 @@ class WinGet : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QStringList installed READ installed NOTIFY changed)
+    Q_PROPERTY(QString desktop READ desktop NOTIFY changed)
+    Q_PROPERTY(bool canRemove READ canRemove CONSTANT)
 public:
     // Gleiche JSON-Schnittstelle bedienen nocta-winget (Windows-Apps) und nocta-flatpak
     // (Flathub, D-044); prog/envVar wählen das Programm.
@@ -43,10 +47,27 @@ public:
     QString message() const { return m_message; }
     QString error() const { return m_error; }
     QStringList installed() const { return m_installed; }
+    QString desktop() const { return m_desktop; }
+    bool canRemove() const { return m_canRemove; }
+
+    // Aufrufform je Programm: nocta-app-install nimmt die ID ohne Verb und entfernt mit --remove;
+    // nocta-winget kann (noch) nicht entfernen.
+    void setVerbs(const QStringList &install, const QStringList &remove, bool canRemove) {
+        m_installVerb = install;
+        m_removeVerb = remove;
+        m_canRemove = canRemove;
+    }
 
     Q_INVOKABLE bool search(const QString &q) { return run("search", {"search", q}, q); }
     Q_INVOKABLE bool show(const QString &id) { return run("show", {"show", id}, id); }
-    Q_INVOKABLE bool install(const QString &id) { return run("install", {"install", id}, id); }
+    Q_INVOKABLE bool install(const QString &id) { return run("install", m_installVerb + QStringList{id}, id); }
+    Q_INVOKABLE bool remove(const QString &id) { return m_canRemove && run("remove", m_removeVerb + QStringList{id}, id); }
+    // Was die Quelle bei einem Neustart als installiert meldet, ohne Programmaufruf (z. B. Flatpak-Exporte)
+    Q_INVOKABLE void markInstalled(const QString &id, bool yes) {
+        if (yes == m_installed.contains(id)) return;
+        if (yes) m_installed << id; else m_installed.removeAll(id);
+        emit changed();
+    }
     Q_INVOKABLE bool refresh() { return run("update", {"update"}, ""); }
 
     // Eine Zeile Fortschritt verarbeiten (öffentlich für Tests)
@@ -58,6 +79,14 @@ public:
         if (o.contains("stage")) m_stage = o["stage"].toString();
         if (o.contains("progress")) m_progress = o["progress"].toDouble();
         if (o.contains("message")) m_message = o["message"].toString();
+        if (o.contains("desktop")) {
+            // nocta-winget meldet nur den Dateinamen der Starter-Datei
+            m_desktop = o["desktop"].toString();
+            if (!m_desktop.isEmpty() && !m_desktop.startsWith('/')) {
+                const QString name = m_desktop.endsWith(".desktop") ? m_desktop : m_desktop + ".desktop";
+                m_desktop = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, name);
+            }
+        }
         emit changed();
     }
 
@@ -74,12 +103,13 @@ private:
         m_stage.clear();
         m_message.clear();
         m_progress = 0;
+        m_desktop.clear();
         m_buf.clear();
         m_proc = new QProcess(this);
         args.prepend("--json");
         connect(m_proc, &QProcess::readyReadStandardOutput, this, [this] {
             m_buf += m_proc->readAllStandardOutput();
-            if (m_action != "install" && m_action != "update") return;
+            if (m_action != "install" && m_action != "update" && m_action != "remove") return;
             int nl;
             while ((nl = m_buf.indexOf('\n')) >= 0) {
                 feedLine(m_buf.left(nl));
@@ -102,6 +132,7 @@ private:
                 feedLine(m_buf);
             }
             if (ok && m_action == "install" && !m_installed.contains(m_target)) m_installed << m_target;
+            if (ok && m_action == "remove") m_installed.removeAll(m_target);
             if (!ok && m_error.isEmpty())
                 m_error = err.isEmpty() ? QStringLiteral("%1 ist mit Fehler %2 beendet").arg(m_prog).arg(code) : QString::fromUtf8(err.split('\n').last());
             m_proc->deleteLater();
@@ -115,7 +146,9 @@ private:
         return true;
     }
 
-    QString m_prog, m_bin, m_action, m_target, m_stage, m_message, m_error;
+    QString m_prog, m_bin, m_action, m_target, m_stage, m_message, m_error, m_desktop;
+    QStringList m_installVerb{"install"}, m_removeVerb{"uninstall"};
+    bool m_canRemove = false;
     QVariantList m_results;
     QVariantMap m_detail;
     QStringList m_installed;

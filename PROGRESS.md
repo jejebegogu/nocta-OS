@@ -19,6 +19,37 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-084, D-085, D-086)
+- Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
+  eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →
+  Widgets. Leiste: Akkus verbundener Geräte (gelb unter 25 %, rot unter 10 %), Trennstriche,
+  Kalender-Lauftext mit Klick zu Google Kalender.
+- `nocta-widgets`: zehn Widgets für den Schreibtisch (Uhr, Medien, Wetter, Monatsblatt, Termine,
+  Timer, Pomodoro, Notizzettel, Auslastung, Taschenrechner).
+- Nebenbei behoben: `pw-dump` liefert mehrere Listen, wenn sich der Tongraph gerade ändert; Mixer
+  und Player zeigten dann kurz falsche Lautstärken.
+- Nachweis: Unit-Tests in `nocta-shell` (u. a. kein Riss im Umriss in jedem Augenblick, Rechner,
+  iCal, Pillen der Timer, ohne Bewegung sofort am Ziel), Bedienung im headless-Compositor mit echtem
+  PipeWire, Schlüsselbund und MPRIS (mpv). Grenzen: KI-SHELL-006.
+### 2026-12-24 · App-Center (Design-Thread)
+- „Software“ heißt jetzt App-Center (Fenster, Starter, Dock, Update-Mitteilung).
+- Installieren-Knopf (apps/store/qml/InstallButton.qml): verwandelt sich in einen Balken mit dem
+  echten Fortschritt (PackageKit-Prozent, JSON-Zeilen von nocta-app-install/nocta-flatpak/
+  nocta-winget), wird am Ende zu einem springenden Haken, dann „Öffnen“ (schwebt, Füllung von
+  links unten) und ⋯. Beliebte Apps (außer Steam) installieren jetzt im App-Center selbst über
+  `nocta-app-install --json`, nicht mehr im Terminal.
+- ⋯-Menü (AppMenu.qml): Desktop-Verknüpfung erstellen, an Dock anheften (`nocta-ctl dock pin`),
+  Deinstallieren (rot, Mülleimer, zweiter Klick bestätigt). Verknüpfung/Anheften nur für
+  installierte Apps mit Desktop-Eintrag.
+- Mitteilung „<App> ist installiert“ über org.freedesktop.Notifications.
+- Echte App-Symbole in den Listen (image://appicon), sonst Kachel mit Anfangsbuchstaben.
+- Herstellersymbole der beliebten Apps zur Laufzeit (D-057, `nocta-ctl icons fetch`): Nachweis
+  mit claude.ai (Symbol geladen, „Claude installieren“-Eintrag bekommt es); Flathub, WhatsApp,
+  ChatGPT und GitHub-Profile sind aus der Entwicklungsumgebung nicht erreichbar, dort ungeprüft.
+- Nachweis: headless-Aufnahme mit nocta-notifyd und einem Testdouble für nocta-app-install
+  (Installieren → Haken → Mitteilung → Öffnen → Menü → Verknüpfung → Deinstallieren);
+  Verknüpfung lag danach in ~/Desktop. PackageKit-Zeilen und Flathub-Karte nur per qmllint
+  geprüft (kein PackageKit in der Testumgebung).
 ### 2026-12-24 · Alltagstauglichkeit (Lückenliste: /mnt/project-files/nocta/alltag-luecken.md)
 - VM-Lauf 81a6b8f (QEMU, virtio-gpu) grün mit neuen Prüfungen: Bildschirm geht nach Leerlauf aus
   und bei Eingabe an (`idle=ok`), grim nimmt über wlr-screencopy ein Bild auf (`screencopy=ok`),
@@ -32,6 +63,31 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Compositor, Ton mit echtem PipeWire, WLAN mit Ersatz-nmcli, Verlauf mit echtem cliphist; in der
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
+
+### 2026-12-24 · Systemklänge (D-062)
+- 25 Klänge in drei Tonlagen für Sitzung, Fenster, Meldungen und Geräte; Einstellungen →
+  Systemklänge mit Ton, eigener Datei, Lautstärke und Schalter je Aktion. Nachweis: Unit-Tests in
+  `nocta-shell::sounds`, `window_actions_play_their_sound_once` (Compositor), `sounds_daemon.rs`
+  (Klang endet vor dem Neustart), Aufnahme mit echtem PipeWire, Import von 14 Dateiformaten
+  (MP3 bis MP4) von Hand. In der VM noch offen (KI-AUDIO-002).
+
+### 2026-12-24 · Windows-Programme
+- Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-060). Neu sind die restliche
+  C-Laufzeit, C++-Ausnahmen nach FH4, überlappte E/A mit Completion Ports, benannte Pipes,
+  Job-Objekte, Fasern (64 Bit), Konsolentasten, Ordnerüberwachung und lesbare Zertifikatsspeicher.
+  Nachweis: Testsuite von nocta-pe in 64 und 32 Bit, neue Testprogramme `tests/pe/overlapped.c`,
+  `runtime.c` und `msvc_eh.cpp`. Von Hand in einer Wegwerf-Umgebung liefen Node 22, Python 3.15,
+  CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Offen:
+  Windows-eigenes TLS (KI-PE-048).
+- Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
+  `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
+  `cmake --build` mit Ninja.
+- 3D-Grafik über Vulkan (D-065): eigenes vulkan-1.dll vor dem Linux-Treiber. Nachweis: Test
+  `vulkan_window` (zeichnet unter dem Headless-Compositor, nur 64 Bit, Software-Treiber).
+- MSI-Pakete installieren, reparieren, aktualisieren und entfernen (D-063), „Als Administrator“
+  (D-064), `nocta-winget uninstall` und `list`. Nachweis: `crates/nocta-pe/tests/msi.rs` (5 Tests,
+  64 und 32 Bit) mit eigenen Paketen samt Abbruch und Rückweg; von Hand Node 22 (MSI), Notepad++
+  (NSIS) und WinMerge (Inno Setup) über nocta-winget installiert und entfernt.
 
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
@@ -196,12 +252,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Toolhelp-Prozessliste und Ordnerüberwachung.
 - nocta-winget: Downloadgröße nur noch aus 2xx-Antworten (Proxy-403 lieferte vorher 81 Byte).
 - nocta-winget: Namenssuche (Namen aller 17 463 Pakete werden beim `update` gesammelt geholt,
-  ~6 s) und `--json` im mit dem Software-Center vereinbarten Format (search/show/install/update,
+  ~6 s) und `--json` im mit dem App-Center vereinbarten Format (search/show/install/update,
   Download-Fortschritt, Fehler als {"error"}). In der Wegwerf-Umgebung: `--json install
   JRSoftware.InnoSetup` liefert die Schritt-Zeilen bis „done“, Installation Code 0; Suche
   „inno setup“ findet Inno Setup 6 und 7. Versionsvergleich ist jetzt eine vollständige Ordnung
   (vorher Absturz beim Sortieren möglich, Test ergänzt).
-- Software-Center: Seite „Windows-Apps“ (Suche, Detailkarte mit Lizenz/Installer/Größe, Installieren-Knopf
+- App-Center: Seite „Windows-Apps“ (Suche, Detailkarte mit Lizenz/Installer/Größe, Installieren-Knopf
   wird zur Fortschrittsleiste mit Stufe und Prozent, Fehleranzeige, Zustand „nocta-winget fehlt“). Brücke
   apps/store/winget.h ruft `nocta-winget --json`; ctest `winget-test` gegen ein Fake-Backend grün,
   im Compositor per Klick durchgespielt. Echtes Backend braucht noch die JSON-Ausgabe (KI-WG-001).
@@ -369,7 +425,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Design-Thread: Einstellungen `nocta-settings` (Qt 6/QML + C++, `apps/settings`, CMake) und QML-Bausteine `NGroup`/`NRow`/`NSwitch`/`NSlider`/`NGlyph` in `Nocta.Design`. Backend ist das neue `nocta-ctl` (Rust, nutzt dieselben Funktionen wie das Kontrollzentrum, plus `sysinfo.rs` mit 2 Tests). Geprüft im Headless-Compositor mit Qt 6.4 (Software-Renderer): alle Seiten zeichnen, „Über dieses System“ zeigt echte Werte (mit `df` abgeglichen), Klick auf den Lautstärkeregler setzt über `nocta-ctl` den Wert (Test-Double für wpctl: 0,82). Screenshots docs/screenshots/2026-12-17-einstellungen-*.png. Auf Debian (Qt 6.8) und echter Hardware noch ungetestet.
 - Design-Thread: Fenster-Animationen im Compositor (`anim.rs`, Zeiten/Kurven aus `[motion]`): Öffnen federt auf, Maximieren/Wiederherstellen gleitet, Minimieren als Genie-Effekt (Standbild des Fensters inkl. Glas und Schatten, in 3-px-Streifen entlang eines Trichters ins Dock-Symbol; Zielposition meldet das Dock über IPC `dock_icons`), Zurückholen rückwärts; Shell-Flächen blenden beim ersten Erscheinen ein. Dock-Hover füllt sich schnell und klingt weich aus. Nachweis: 4 Unit-Tests (`anim`), alle Compositor-Tests grün (warten Animationsende ab), Zeitlupen-Bildfolgen im Headless-Compositor (NOCTA_ANIM_SLOW) begutachtet. Schließen (Knopf, Super+Q) blendet das Fenster als Standbild leicht schrumpfend aus; vorher fehlte bei foot ein Bild dazwischen (Client nimmt den Puffer vor dem Zerstören weg) – behoben, in der Bildfolge geprüft.
 - Design-Thread: Einstellungen um technische Seiten erweitert: Energie (Deckel zuklappen Akku/Netzteil/Dock, Ein/Aus-Taste kurz/lang, Schlaftaste, Inaktivität), System (Gerätename, Zeitzone, NTP, Programme beim Abmelden beenden), Leistung (Swappiness, Journal-Größe). Daten und Setzen über `nocta-sysconf` (D-020), Seiten werden aus dessen Gruppen erzeugt; neue Bausteine `NSelect`, `NStepper`, `NTextField`. Setzen läuft asynchron (Polkit-Abfrage blockiert die Oberfläche nicht), Fehler (ungültig, keine Berechtigung, Anwenden fehlgeschlagen) stehen in der Zeile. Ende-zu-Ende im Headless-Compositor mit `NOCTA_SYSCONF_ROOT`: Auswahl „Deckel zuklappen (Akku) → Ruhezustand“ per Klick schreibt `HandleLidSwitch=hibernate` nach logind.conf.d; NTP-Schalter schreibt den Wert. Screenshots docs/screenshots/2026-12-17-einstellungen-energie.png, -system.png. Mit echter Polkit-Abfrage auf Debian noch ungetestet.
-- Design-Thread: Software-Center `nocta-store` (Qt/QML + C++, `apps/store`): Suche, Empfehlungen, Installieren/Entfernen und Updates über PackageKit per D-Bus (nur vertrauenswürdige Pakete), Fortschritt je Paket. 4 Qt-Tests (`pk-test`, u. a. echte PackageKit-Suche nach „fish“). Im Headless-Compositor mit echtem packagekitd des Containers geprüft: Empfehlungen zeigen echte Paketdaten (Screenshot docs/screenshots/2026-12-17-software.png). Echte Installation über die Oberfläche noch nicht vorgeführt (bräuchte Polkit-Agent, KI-IMG-004). Icon `nocta-store.svg`.
+- Design-Thread: App-Center `nocta-store` (Qt/QML + C++, `apps/store`): Suche, Empfehlungen, Installieren/Entfernen und Updates über PackageKit per D-Bus (nur vertrauenswürdige Pakete), Fortschritt je Paket. 4 Qt-Tests (`pk-test`, u. a. echte PackageKit-Suche nach „fish“). Im Headless-Compositor mit echtem packagekitd des Containers geprüft: Empfehlungen zeigen echte Paketdaten (Screenshot docs/screenshots/2026-12-17-software.png). Echte Installation über die Oberfläche noch nicht vorgeführt (bräuchte Polkit-Agent, KI-IMG-004). Icon `nocta-store.svg`.
 - Design-Thread: polkit-Authentifizierungsagent `nocta-polkit-agent` (D-022, Qt/QML + libpolkit-agent-1): Dialog mit Anlass, Benutzer, Passwortfeld, Fehlerzeile mit Schüttel-Animation, Warteschlange für mehrere Anfragen, Abbruch durch polkitd. Ende-zu-Ende im Container mit echtem polkitd, pkexec und PAM geprüft (Testkonto vorübergehend in Gruppe sudo): falsches Passwort → „Falsches Passwort“ (pam_authenticate failed), richtiges → `pkexec touch` legt die Datei als root an (Screenshot docs/screenshots/2026-12-17-polkit-agent.png). Einstellungen zusätzlich mit Seiten Netzwerk (Firewall) und Eingabe & Geräte (Tastaturbelegung, Bluetooth) aus den neuen nocta-sysconf-Schlüsseln.
 - Design-Thread: Eigenes Terminal `nocta-terminal` (D-023, Rust: sctk-Fenster mit Compositor-Glas, eigenes Zeichnen mit JetBrains Mono, alacritty_terminal für PTY/Parser/Scrollback). 5 Unit-Tests (Palette, Tastenkodierung, Zeichnen von Farbe/Hintergrund/Transparenz, Rastergröße). Im Headless-Compositor mit fish geprüft: `ls --color /usr` per IPC-Tasten getippt → farbige Ausgabe; Maximieren passt Spalten/Zeilen an; `seq 200` + Umschalt+Bild↑ blättert im Verlauf (Screenshot docs/screenshots/2026-12-17-nocta-terminal.png). Umfang und Lücken: KI-TERM-001. Dabei behoben: Maximieren ignorierte die Leiste (Titelleiste lag darunter) – nutzt jetzt den nutzbaren Bereich.
 - Design-Thread: nocta-terminal kann jetzt Text auswählen (Ziehen, Doppelklick Wort, Dreifachklick Zeile), Strg+Umschalt+C/V über die Wayland-Zwischenablage, mittlere Maustaste/Umschalt+Einfg für den Auswahl-Puffer und Bracketed Paste (ESC wird aus eingefügtem Text entfernt). Der Compositor bietet dafür jetzt zusätzlich `zwp_primary_selection` an. Geprüft im Headless-Compositor mit bash: „hallo welt“ per Maus markiert, kopiert und eingefügt; „foo“ per Doppelklick markiert und per Mittelklick eingefügt – bash zeigt den Text als Bracketed Paste markiert. 6 Unit-Tests im Terminal, Compositor-Tests grün.

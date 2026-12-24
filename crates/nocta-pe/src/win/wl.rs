@@ -10,8 +10,9 @@ use smithay_client_toolkit::data_device_manager::{
 };
 use smithay_client_toolkit::reexports::client::protocol::{wl_data_device::WlDataDevice, wl_data_source::WlDataSource};
 use smithay_client_toolkit::reexports::client::{
+    delegate_noop,
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_region, wl_seat, wl_shm, wl_subcompositor, wl_subsurface, wl_surface},
     Connection, EventQueue, Proxy, QueueHandle,
 };
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_surface as xdg_surface_proto;
@@ -159,7 +160,34 @@ pub struct Wl {
     pub qh: QueueHandle<State>,
     pub state: State,
     compositor: CompositorState,
+    subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     xdg: XdgShell,
+}
+
+/// Fläche, die ein Grafiktreiber (Vulkan) selbst füllt. Sie liegt als Unterfläche über der
+/// Clientfläche des Windows-Fensters und überlebt dessen Verbergen: Der Treiber hält sie, bis das
+/// Programm seine Grafikfläche schließt.
+pub struct GpuSurface {
+    pub surface: wl_surface::WlSurface,
+    sub: Option<wl_subsurface::WlSubsurface>,
+    parent: u32,
+    pos: (i32, i32),
+}
+impl GpuSurface {
+    /// Zeiger auf das `wl_surface` der C-Bibliothek
+    pub fn ptr(&self) -> usize {
+        self.surface.id().as_ptr() as usize
+    }
+    /// Vom Fenster lösen (verborgen oder geschlossen); die Fläche selbst bleibt bestehen
+    pub fn detach(&mut self) {
+        if let Some(s) = self.sub.take() {
+            s.destroy();
+        }
+    }
+    pub fn destroy(mut self) {
+        self.detach();
+        self.surface.destroy();
+    }
 }
 
 pub fn surface_id(s: &wl_surface::WlSurface) -> u32 {
@@ -192,7 +220,8 @@ impl Wl {
             clip_text: None,
             clip_pending: false,
         };
-        let mut wl = Wl { conn, queue, qh, state, compositor, xdg };
+        let subcompositor = globals.bind(&qh, 1..=1, ()).ok();
+        let mut wl = Wl { conn, queue, qh, state, compositor, subcompositor, xdg };
         // Sitze/Ausgaben kennenlernen
         wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
         Ok(wl)
@@ -285,6 +314,41 @@ impl Wl {
         w.set_min_size(Some(min));
         w.commit();
         w
+    }
+
+    /// Zeiger auf das `wl_display` der C-Bibliothek
+    pub fn display_ptr(&self) -> usize {
+        self.conn.backend().display_ptr() as usize
+    }
+
+    pub fn create_gpu_surface(&mut self) -> GpuSurface {
+        let surface = self.compositor.create_surface(&self.qh);
+        // Maus und Finger gehören dem Fenster darunter
+        let region = self.compositor.wl_compositor().create_region(&self.qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        GpuSurface { surface, sub: None, parent: 0, pos: (0, 0) }
+    }
+
+    /// Fläche an `pos` in ein Fenster setzen. Wirkt mit dem nächsten Commit des Fensters.
+    pub fn place_gpu_surface(&mut self, g: &mut GpuSurface, parent: &wl_surface::WlSurface, pos: (i32, i32)) {
+        let id = surface_id(parent);
+        if g.parent != id {
+            g.detach();
+        }
+        let new = g.sub.is_none();
+        if new {
+            let Some(sc) = &self.subcompositor else { return };
+            let s = sc.get_subsurface(&g.surface, parent, &self.qh, ());
+            // Der Treiber zeigt Bilder in seinem eigenen Takt
+            s.set_desync();
+            g.sub = Some(s);
+            g.parent = id;
+        }
+        if let Some(s) = g.sub.as_ref().filter(|_| new || g.pos != pos) {
+            s.set_position(pos.0, pos.1);
+            g.pos = pos;
+        }
     }
 
     /// Popup (Menü) unter `parent` anlegen; Grab mit der letzten Eingabe, damit ein Klick
@@ -424,6 +488,10 @@ impl CompositorHandler for State {
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
+
+delegate_noop!(State: ignore wl_region::WlRegion);
+delegate_noop!(State: ignore wl_subcompositor::WlSubcompositor);
+delegate_noop!(State: ignore wl_subsurface::WlSubsurface);
 
 impl OutputHandler for State {
     fn output_state(&mut self) -> &mut OutputState {

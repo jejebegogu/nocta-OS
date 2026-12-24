@@ -256,6 +256,15 @@ pub fn play_shape(c: &mut C, x: f32, y: f32, s: f32, p: f32, col: Color) {
 }
 
 /// Tanzende Balken; `v` sind echte Pegel, still liegen sie als Punkte
+/// Pegel ohne Bewegung: ein stehendes Muster, solange etwas spielt
+pub fn still_levels(live: &Live) -> [f32; BANDS] {
+    if live.track.as_ref().is_some_and(|t| t.playing) {
+        [0.35, 0.8, 0.55, 1.0, 0.45]
+    } else {
+        [0.0; BANDS]
+    }
+}
+
 pub fn bars(c: &mut C, x: f32, cy: f32, w: f32, h: f32, v: &[f32; BANDS], a: Color, b: Color) {
     let gap = w / (BANDS as f32 * 1.7 - 0.7) * 0.7;
     let bw = (w - gap * (BANDS as f32 - 1.0)) / BANDS as f32;

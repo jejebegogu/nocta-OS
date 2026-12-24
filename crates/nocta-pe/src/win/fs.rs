@@ -127,14 +127,16 @@ pub(crate) unsafe fn put_w(s: &str, buf: *mut u16, size: u32) -> u32 {
 
 // ---- CreateFile ----------------------------------------------------------------------------
 
-fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) -> usize {
+pub(super) fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) -> usize {
     let Some(name) = name else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return INVALID_HANDLE_VALUE;
     };
-    if flags & FILE_FLAG_OVERLAPPED != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone E/A: noch nicht unterstützt
-        return INVALID_HANDLE_VALUE;
+    if let Some(pipe) = super::aio::pipe_name(&name) {
+        return super::aio::open_pipe(&pipe, flags & FILE_FLAG_OVERLAPPED != 0).unwrap_or_else(|e| {
+            teb::set_last_error(e);
+            INVALID_HANDLE_VALUE
+        });
     }
     // Gerätenamen
     let upper = name.to_ascii_uppercase();
@@ -192,14 +194,18 @@ fn create_file(name: Option<String>, access: u32, disposition: u32, flags: u32) 
     }
     // Windows setzt bei CREATE_ALWAYS/OPEN_ALWAYS auf bestehender Datei ERROR_ALREADY_EXISTS
     teb::set_last_error(if existed && (disposition == 2 || disposition == 4) { ERROR_ALREADY_EXISTS } else { 0 });
-    handles::insert(Object::Fd { fd, owned: true })
+    let h = handles::insert(Object::Fd { fd, owned: true });
+    if flags & FILE_FLAG_OVERLAPPED != 0 {
+        super::aio::mark_overlapped(h);
+    }
+    h
 }
 
 unsafe extern "win64" fn CreateFileA(name: *const u8, access: u32, _share: u32, _sec: usize, disp: u32, flags: u32, _tmpl: usize) -> usize {
     create_file(str_a(name), access, disp, flags)
 }
 
-unsafe extern "win64" fn CreateFileW(
+pub(super) unsafe extern "win64" fn CreateFileW(
     name: *const u16,
     access: u32,
     _share: u32,
@@ -242,11 +248,11 @@ unsafe extern "win64" fn GetFileSize(h: usize, high: *mut u32) -> u32 {
 
 unsafe extern "win64" fn GetFileSizeEx(h: usize, out: *mut i64) -> Bool {
     let Some(st) = fd_of(h).and_then(|fd| fstat(fd)) else { return FALSE };
-    *out = st.st_size;
+    out.write_unaligned(st.st_size);
     TRUE
 }
 
-unsafe extern "win64" fn GetFileType(h: usize) -> u32 {
+pub(super) unsafe extern "win64" fn GetFileType(h: usize) -> u32 {
     let Some(st) = fd_of(h).and_then(|fd| fstat(fd)) else { return 0 };
     match st.st_mode & libc::S_IFMT {
         libc::S_IFCHR => 2,                  // FILE_TYPE_CHAR
@@ -292,7 +298,7 @@ unsafe extern "win64" fn SetFilePointerEx(h: usize, dist: i64, new: *mut i64, me
     match seek(h, dist, method) {
         Some(pos) => {
             if !new.is_null() {
-                *new = pos;
+                new.write_unaligned(pos);
             }
             TRUE
         }
@@ -351,14 +357,24 @@ fn create_dir(name: Option<String>) -> Bool {
 unsafe extern "win64" fn CreateDirectoryA(n: *const u8, _sec: usize) -> Bool {
     create_dir(str_a(n))
 }
-unsafe extern "win64" fn CreateDirectoryW(n: *const u16, _sec: usize) -> Bool {
+pub(super) unsafe extern "win64" fn CreateDirectoryW(n: *const u16, _sec: usize) -> Bool {
     create_dir(str_w(n))
 }
+fn remove_dir(n: Option<String>) -> Bool {
+    // „C:\\Program Files“ und Ähnliches ist unter Windows nie leer; Deinstallationsprogramme
+    // verlassen sich darauf und versuchen auch die Elternordner zu löschen
+    if n.as_ref().is_some_and(|n| super::shell32::is_system_dir(&super::sysinfo::full_path(n))) {
+        teb::set_last_error(145); // ERROR_DIR_NOT_EMPTY
+        return FALSE;
+    }
+    // SAFETY: gültige Zeichenkette mit Nullzeichen
+    path_op(n, |c| unsafe { libc::rmdir(c.as_ptr()) })
+}
 unsafe extern "win64" fn RemoveDirectoryA(n: *const u8) -> Bool {
-    path_op(str_a(n), |c| libc::rmdir(c.as_ptr()))
+    remove_dir(str_a(n))
 }
 unsafe extern "win64" fn RemoveDirectoryW(n: *const u16) -> Bool {
-    path_op(str_w(n), |c| libc::rmdir(c.as_ptr()))
+    remove_dir(str_w(n))
 }
 
 fn move_file(from: Option<String>, to: Option<String>) -> Bool {
@@ -461,6 +477,9 @@ unsafe extern "win64" fn SetCurrentDirectoryW(n: *const u16) -> Bool {
 
 pub(crate) fn env_get(name: Option<String>) -> Option<String> {
     let name = name?;
+    if drive_var(&name) {
+        return DRIVE_DIRS.lock().unwrap().iter().find(|e| e.0.eq_ignore_ascii_case(&name)).map(|e| e.1.clone());
+    }
     if let Some(v) = super::sysinfo::windows_env(&name) {
         return Some(v);
     }
@@ -487,7 +506,7 @@ unsafe extern "win64" fn GetEnvironmentVariableW(n: *const u16, buf: *mut u16, s
 }
 /// Umgebungsblock wie unter Windows: „NAME=Wert\0…\0\0“, ohne Beachtung der Schreibweise
 /// sortiert. Windows-Variablen (Profil, SystemRoot …) ersetzen gleichnamige Linux-Variablen.
-fn env_block() -> Vec<(String, String)> {
+pub(crate) fn env_block() -> Vec<(String, String)> {
     const WINDOWS_VARS: &[&str] = &[
         "ALLUSERSPROFILE",
         "APPDATA",
@@ -501,6 +520,7 @@ fn env_block() -> Vec<(String, String)> {
         "LOCALAPPDATA",
         "NUMBER_OF_PROCESSORS",
         "OS",
+        "PATH",
         "PATHEXT",
         "PROCESSOR_ARCHITECTURE",
         "PROGRAMDATA",
@@ -573,7 +593,20 @@ unsafe extern "win64" fn FreeEnvironmentStringsA(p: *mut u8) -> Bool {
     TRUE
 }
 
+/// Aktueller Ordner je Laufwerk in versteckten Variablen („=Z:“), die Laufzeitbibliotheken nach
+/// jedem Ordnerwechsel setzen. Linux erlaubt „=“ in Namen nicht, daher eigene Ablage.
+static DRIVE_DIRS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+fn drive_var(name: &str) -> bool {
+    matches!(name.as_bytes(), [b'=', d, b':'] if d.is_ascii_alphabetic())
+}
+
 fn env_set(name: Option<String>, value: Option<String>) -> Bool {
+    if let Some(n) = name.as_ref().filter(|n| drive_var(n)) {
+        let mut d = DRIVE_DIRS.lock().unwrap();
+        d.retain(|e| !e.0.eq_ignore_ascii_case(n));
+        d.extend(value.map(|v| (n.clone(), v)));
+        return TRUE;
+    }
     let Some(name) = name.filter(|n| !n.is_empty() && !n.contains('=')) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return FALSE;

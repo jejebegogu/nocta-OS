@@ -1,6 +1,6 @@
 [package]
 name = "nocta-flatpak"
-description = "Flathub-Apps für das Software-Center: Suche, Details, Installation über flatpak (D-044)"
+description = "Flathub-Apps für das App-Center: Suche, Details, Installation über flatpak (D-044)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

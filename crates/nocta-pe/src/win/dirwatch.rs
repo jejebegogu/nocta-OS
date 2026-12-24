@@ -146,6 +146,170 @@ fn reader(
     unsafe { libc::close(fd) };
 }
 
+// ---- ReadDirectoryChangesW ----------------------------------------------------------------------
+
+const FILE_ACTION_ADDED: u32 = 1;
+const FILE_ACTION_REMOVED: u32 = 2;
+const FILE_ACTION_MODIFIED: u32 = 3;
+const FILE_ACTION_RENAMED_OLD_NAME: u32 = 4;
+const FILE_ACTION_RENAMED_NEW_NAME: u32 = 5;
+
+/// Beobachtung eines Ordner-Handles. Sie beginnt mit dem ersten ReadDirectoryChangesW und sammelt
+/// auch zwischen zwei Aufrufen; Filter und Unterordner gelten wie unter Windows ab dem ersten.
+pub(super) struct Changes {
+    pub fd: i32,
+    root: std::path::PathBuf,
+    filter: u32,
+    recursive: bool,
+    wds: HashMap<i32, std::path::PathBuf>,
+    budget: usize,
+    pending: Vec<(u32, String)>,
+    overflow: bool,
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        // SAFETY: eigener Deskriptor
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+impl Changes {
+    fn new(root: std::path::PathBuf, filter: u32, recursive: bool) -> Option<Changes> {
+        // SAFETY: neuer Deskriptor
+        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+        if fd < 0 {
+            return None;
+        }
+        let mut c = Changes { fd, root, filter, recursive, wds: HashMap::new(), budget: MAX_DIRS, pending: Vec::new(), overflow: false };
+        add_tree(fd, &c.root, inotify_mask(filter), recursive, &mut c.budget, &mut c.wds);
+        (!c.wds.is_empty()).then_some(c)
+    }
+
+    fn collect(&mut self) {
+        let mut buf = vec![0u8; 64 * 1024];
+        let hdr = std::mem::size_of::<libc::inotify_event>();
+        // Alter Name einer Umbenennung, deren zweite Hälfte noch kommt: (cookie, Eintrag)
+        let mut moved: Option<(u32, usize)> = None;
+        loop {
+            // SAFETY: eigener Puffer, nicht blockierender Deskriptor
+            let len = unsafe { libc::read(self.fd, buf.as_mut_ptr() as *mut _, buf.len()) };
+            if len <= 0 {
+                return;
+            }
+            let mut off = 0;
+            while off + hdr <= len as usize {
+                // SAFETY: inotify liefert vollständige Einträge
+                let e: libc::inotify_event = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off) as *const _) };
+                let name = &buf[off + hdr..off + hdr + e.len as usize];
+                let name = name.split(|&b| b == 0).next().unwrap_or_default().to_vec();
+                off += hdr + e.len as usize;
+                if e.mask & libc::IN_Q_OVERFLOW != 0 {
+                    self.overflow = true;
+                    continue;
+                }
+                let Some(dir) = self.wds.get(&e.wd).cloned() else { continue };
+                if name.is_empty() {
+                    continue; // Ereignis des Ordners selbst; das meldet sein Elternordner
+                }
+                let path = dir.join(std::ffi::OsStr::from_encoded_bytes_checked(&name));
+                if self.recursive && e.mask & libc::IN_ISDIR != 0 && e.mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0 {
+                    add_tree(self.fd, &path, inotify_mask(self.filter), true, &mut self.budget, &mut self.wds);
+                }
+                if !matches(self.filter, e.mask) {
+                    continue;
+                }
+                let rel = path.strip_prefix(&self.root).unwrap_or(&path).to_string_lossy().replace('/', "\\");
+                let action = match e.mask {
+                    m if m & libc::IN_CREATE != 0 => FILE_ACTION_ADDED,
+                    m if m & (libc::IN_DELETE | libc::IN_MOVED_FROM) != 0 => FILE_ACTION_REMOVED,
+                    m if m & libc::IN_MOVED_TO != 0 => match moved {
+                        Some((cookie, i)) if cookie == e.cookie => {
+                            self.pending[i].0 = FILE_ACTION_RENAMED_OLD_NAME;
+                            FILE_ACTION_RENAMED_NEW_NAME
+                        }
+                        _ => FILE_ACTION_ADDED,
+                    },
+                    _ => FILE_ACTION_MODIFIED,
+                };
+                moved = (e.mask & libc::IN_MOVED_FROM != 0).then_some((e.cookie, self.pending.len()));
+                let item = (action, rel);
+                if self.pending.last() != Some(&item) {
+                    self.pending.push(item);
+                }
+            }
+        }
+    }
+
+    /// Meldungen als FILE_NOTIFY_INFORMATION ablegen. `None` = noch nichts passiert.
+    /// Passt es nicht oder gingen Ereignisse verloren: 0 Bytes, das Programm liest den Ordner neu.
+    pub unsafe fn take(&mut self, buf: usize, len: usize) -> Option<usize> {
+        self.collect();
+        if self.pending.is_empty() && !self.overflow {
+            return None;
+        }
+        let list = std::mem::take(&mut self.pending);
+        if std::mem::take(&mut self.overflow) {
+            return Some(0);
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let mut last = 0;
+        for (i, (action, name)) in list.iter().enumerate() {
+            if i > 0 {
+                out.resize(out.len().next_multiple_of(4), 0);
+                let step = (out.len() - last) as u32;
+                out[last..last + 4].copy_from_slice(&step.to_le_bytes());
+                last = out.len();
+            }
+            let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            out.extend(0u32.to_le_bytes());
+            out.extend(action.to_le_bytes());
+            out.extend((units.len() as u32).to_le_bytes());
+            out.extend(units);
+        }
+        if out.len() > len {
+            return Some(0);
+        }
+        std::ptr::copy_nonoverlapping(out.as_ptr(), buf as *mut u8, out.len());
+        Some(out.len())
+    }
+}
+
+unsafe extern "win64" fn ReadDirectoryChangesW(
+    dir: usize,
+    buf: usize,
+    len: u32,
+    subtree: i32,
+    filter: u32,
+    bytes: *mut u32,
+    ov: usize,
+    routine: usize,
+) -> Bool {
+    let Some(fd) = super::fs::fd_of(dir) else { return 0 };
+    if filter & FILE_NOTIFY_ALL == 0 || buf == 0 {
+        set_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let make = || {
+        let root = std::fs::read_link(format!("/proc/self/fd/{fd}")).ok().filter(|p| p.is_dir())?;
+        Changes::new(root, filter, subtree != 0)
+    };
+    let (code, n) = super::aio::watch(dir, make, (buf, len as usize), ov, routine);
+    if !bytes.is_null() {
+        bytes.write_unaligned(n as u32);
+    }
+    // Überlappt heißt TRUE nur „angenommen“
+    if code == 0 || code == 997 {
+        return 1;
+    }
+    set_error(code);
+    0
+}
+
+pub fn changes_exports() -> super::ExportTable {
+    vec![("ReadDirectoryChangesW", ReadDirectoryChangesW as *const () as usize)]
+}
+
 trait FromBytes {
     fn from_encoded_bytes_checked(b: &[u8]) -> &std::ffi::OsStr;
 }

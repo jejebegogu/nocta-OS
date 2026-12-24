@@ -338,6 +338,38 @@ x11_check() {
 }
 
 # Schlüsselbund (D-058): PAM-Modul eingetragen, Benutzer in der Gruppe kvm
+# Autostart (D-081): Liste der Einträge, die im Image für Nocta gelten, ins Log; an/aus über
+# eine Benutzerkopie wirkt (Wegwerf-VM, Benutzer nocta)
+autostart_check() {
+    local list on off id
+    list=$(runuser -u nocta -- env HOME=/home/nocta nocta-ctl autostart 2>&1)
+    log "NOCTA-DRM-LOG: autostart: $list"
+    id=$(printf '%s' "$list" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -n1)
+    [ -n "$id" ] || { echo "$list" | grep -q '"ok":true' && msg="$msg autostart=ok"; return; }
+    runuser -u nocta -- env HOME=/home/nocta nocta-ctl autostart off "$id" >/dev/null
+    off=$(runuser -u nocta -- env HOME=/home/nocta nocta-ctl autostart)
+    runuser -u nocta -- env HOME=/home/nocta nocta-ctl autostart on "$id" >/dev/null
+    on=$(runuser -u nocta -- env HOME=/home/nocta nocta-ctl autostart)
+    echo "$off" | grep -q "\"enabled\":false,\"icon\":\"[^\"]*\",\"id\":\"$id\"" \
+        && echo "$on" | grep -q "\"enabled\":true,\"icon\":\"[^\"]*\",\"id\":\"$id\"" && msg="$msg autostart=ok" \
+        || log "NOCTA-DRM-LOG: autostart an/aus wirkt nicht: $off"
+}
+
+# Konto (D-082): Passwort über passwd und Name über chfn als normaler Benutzer, so wie die
+# Einstellungen es tun; danach altes Passwort zurück (Wegwerf-VM)
+account_check() {
+    local before after r1 r2 gecos
+    before=$(getent shadow nocta | cut -d: -f2)
+    r1=$(printf 'nocta\nNocta-Test-2026\n' | runuser -u nocta -- nocta-ctl account password 2>&1)
+    after=$(getent shadow nocta | cut -d: -f2)
+    # Der Name lässt sich nur mit dem neuen Passwort ändern: beweist, dass es gilt
+    r2=$(printf 'Nocta-Test-2026\n' | runuser -u nocta -- nocta-ctl account name "Nocta Test" 2>&1)
+    gecos=$(getent passwd nocta | cut -d: -f5 | cut -d, -f1)
+    echo 'nocta:nocta' | chpasswd
+    [ "$before" != "$after" ] && [ "$gecos" = "Nocta Test" ] && msg="$msg account=ok" \
+        || log "NOCTA-DRM-LOG: account: passwort=$r1 name=$r2 gecos=$gecos"
+}
+
 keyring_check() {
     grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
         && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
@@ -600,6 +632,8 @@ drm_check() {
     log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
     keyring_check
+    autostart_check
+    account_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

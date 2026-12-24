@@ -4,7 +4,8 @@
 //! TOKEN_GROUPS, SID-Aufbau (Revision, Anzahl, Autorität[6], Unterautoritäten), AdjustTokenPrivileges,
 //! ConvertStringSecurityDescriptorToSecurityDescriptorW.
 //!
-//! Modell: Ein Windows-Programm läuft als gewöhnlicher Benutzer ohne Administratorrechte und ohne
+//! Modell: Ein Windows-Programm läuft als gewöhnlicher Benutzer ohne Administratorrechte (außer
+//! sein Manifest oder das Verb „runas“ verlangt sie, D-064) und ohne
 //! Erhöhung (UAC). Die Benutzer-SID wird aus der Linux-UID gebildet. Zugriffsrechte (ACLs) setzt
 //! nocta-pe nicht durch; Sicherheitsbeschreibungen werden angenommen, aber nicht angewendet
 //! (KI-PE-015).
@@ -49,16 +50,35 @@ pub(super) fn user_sid() -> Vec<u8> {
     sid_bytes(5, &[21, h as u32 & 0x7FFF_FFFF, (h >> 32) as u32 & 0x7FFF_FFFF, 0x4E4F_4354 & 0x7FFF_FFFF, 1000 + uid])
 }
 
-/// Gruppen des Tokens: Jeder, Benutzer, Interaktiv, Authentifizierte Benutzer (keine Administratoren)
+/// Gesetzt, wenn das Programm erhöht läuft; Kinder erben es wie unter Windows (D-064)
+pub const ADMIN_ENV: &str = "NOCTA_PE_ADMIN";
+
+/// Läuft das Programm „als Administrator“? Das betrifft nur, was es über sich selbst erfährt:
+/// Laufwerk C: und die Registry gehören dem Benutzer ohnehin ganz, echte Rechte im
+/// Linux-System kommen keine dazu.
+pub(crate) fn is_admin() -> bool {
+    std::env::var_os(ADMIN_ENV).is_some()
+}
+/// Das Manifest des Programms verlangt Administratorrechte
+pub fn become_admin() {
+    std::env::set_var(ADMIN_ENV, "1");
+}
+
+/// Gruppen des Tokens: Jeder, Benutzer, Interaktiv, Authentifizierte Benutzer, erhöht zusätzlich
+/// die Administratoren
 fn groups() -> Vec<(Vec<u8>, u32)> {
     let on = SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED;
-    vec![
+    let mut v = vec![
         (sid_bytes(1, &[0]), on),                           // S-1-1-0 Jeder
         (sid_bytes(5, &[32, 545]), on),                     // S-1-5-32-545 Benutzer
         (sid_bytes(5, &[4]), on),                           // S-1-5-4 Interaktiv
         (sid_bytes(5, &[11]), on),                          // S-1-5-11 Authentifizierte Benutzer
         (sid_bytes(5, &[5, 0, 1]), on | SE_GROUP_LOGON_ID), // Anmeldesitzung
-    ]
+    ];
+    if is_admin() {
+        v.push((sid_bytes(5, &[32, 544]), on)); // S-1-5-32-544 Administratoren
+    }
+    v
 }
 
 unsafe fn sid_len(p: *const u8) -> usize {
@@ -124,11 +144,12 @@ fn token_info(class: u32) -> Option<Vec<u8>> {
                 out.extend_from_slice(sid);
             }
         }
-        18 => out.extend_from_slice(&1u32.to_le_bytes()), // TokenElevationType: Default (keine UAC)
-        20 => out.extend_from_slice(&0u32.to_le_bytes()), // TokenElevation: nicht erhöht
+        // TokenElevationType: 1 Default (keine UAC), 2 Full
+        18 => out.extend_from_slice(&(1 + is_admin() as u32).to_le_bytes()),
+        20 => out.extend_from_slice(&(is_admin() as u32).to_le_bytes()), // TokenElevation
         25 => {
-            // TokenIntegrityLevel: TOKEN_MANDATORY_LABEL {SID_AND_ATTRIBUTES}, S-1-16-8192 (mittel)
-            let sid = sid_bytes(16, &[0x2000]);
+            // TokenIntegrityLevel: TOKEN_MANDATORY_LABEL {SID_AND_ATTRIBUTES}, S-1-16-8192 (mittel) oder 12288 (hoch)
+            let sid = sid_bytes(16, &[if is_admin() { 0x3000 } else { 0x2000 }]);
             let head = 2 * ps.max(4);
             put_ptr_off(&mut out, head);
             out.extend_from_slice(&(SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED).to_le_bytes());
@@ -327,6 +348,33 @@ unsafe extern "win64" fn GetLengthSid(p: *const u8) -> u32 {
     }
 }
 
+unsafe extern "win64" fn CopySid(n: u32, to: *mut u8, from: *const u8) -> Bool {
+    if !valid_sid(from) {
+        teb::set_last_error(ERROR_INVALID_SID);
+        return FALSE;
+    }
+    let len = sid_len(from);
+    if (n as usize) < len {
+        teb::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(from, to, len);
+    TRUE
+}
+// Zeiger in die SID: Kennung der Autorität @2, Anzahl der Unterautoritäten @1, diese ab @8
+extern "win64" fn GetSidIdentifierAuthority(p: usize) -> usize {
+    p + 2
+}
+extern "win64" fn GetSidSubAuthorityCount(p: usize) -> usize {
+    p + 1
+}
+extern "win64" fn GetSidSubAuthority(p: usize, i: u32) -> usize {
+    p + 8 + 4 * i as usize
+}
+extern "win64" fn LsaNtStatusToWinError(status: u32) -> u32 {
+    super::aio::win32_of(status)
+}
+
 unsafe extern "win64" fn EqualSid(a: *const u8, b: *const u8) -> Bool {
     if !valid_sid(a) || !valid_sid(b) {
         teb::set_last_error(ERROR_INVALID_SID);
@@ -339,6 +387,12 @@ unsafe extern "win64" fn EqualSid(a: *const u8, b: *const u8) -> Bool {
     } else {
         FALSE
     }
+}
+
+/// SID des angemeldeten Benutzers als Text („S-1-5-21-…“)
+pub(super) fn user_sid_text() -> String {
+    // SAFETY: eigene, vollständige SID
+    unsafe { sid_string(user_sid().as_ptr()) }
 }
 
 unsafe fn sid_string(p: *const u8) -> String {
@@ -375,6 +429,248 @@ unsafe extern "win64" fn ConvertSidToStringSidA(p: *const u8, out: *mut u8) -> B
     *b.add(s.len()) = 0;
     wow::put_ptr(out, b as usize);
     TRUE
+}
+
+/// „S-1-5-32-544“ oder eine der Kurzformen aus der SDDL-Dokumentation („BA“)
+fn parse_sid(s: &str) -> Option<Vec<u8>> {
+    let short: Option<(u64, &[u32])> = match s.to_ascii_uppercase().as_str() {
+        "WD" => Some((1, &[0])),
+        "CO" => Some((3, &[0])),
+        "AN" => Some((5, &[7])),
+        "IU" => Some((5, &[4])),
+        "AU" => Some((5, &[11])),
+        "SY" => Some((5, &[18])),
+        "LS" => Some((5, &[19])),
+        "NS" => Some((5, &[20])),
+        "BA" => Some((5, &[32, 544])),
+        "BU" => Some((5, &[32, 545])),
+        "BG" => Some((5, &[32, 546])),
+        "PU" => Some((5, &[32, 547])),
+        _ => None,
+    };
+    if let Some((auth, subs)) = short {
+        return Some(sid_bytes(auth, subs));
+    }
+    let mut parts = s.strip_prefix("S-1-").or_else(|| s.strip_prefix("s-1-"))?.split('-');
+    let a = parts.next()?;
+    let auth = match a.strip_prefix("0x") {
+        Some(h) => u64::from_str_radix(h, 16).ok()?,
+        None => a.parse().ok()?,
+    };
+    let subs: Vec<u32> = parts.map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    (auth < 1 << 48 && subs.len() <= 15).then(|| sid_bytes(auth, &subs))
+}
+
+unsafe fn string_to_sid(s: Option<String>, out: *mut u8) -> Bool {
+    let Some(s) = s.filter(|_| !out.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let Some(sid) = parse_sid(&s) else {
+        teb::set_last_error(ERROR_INVALID_SID);
+        return FALSE;
+    };
+    // Der Aufrufer gibt den Speicher mit LocalFree zurück
+    let b = super::heap::malloc(sid.len());
+    std::ptr::copy_nonoverlapping(sid.as_ptr(), b, sid.len());
+    wow::put_ptr(out, b as usize);
+    // Installer prüfen hier nur den letzten Fehler, nicht das Ergebnis (WiX: ExitOnLastError)
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn ConvertStringSidToSidW(s: *const u16, out: *mut u8) -> Bool {
+    string_to_sid(super::fs::str_w(s), out)
+}
+unsafe extern "win64" fn ConvertStringSidToSidA(s: *const u8, out: *mut u8) -> Bool {
+    string_to_sid(super::fs::str_a(s), out)
+}
+
+/// SID zu einer Nummer aus WELL_KNOWN_SID_TYPE. SIDs einer Domäne fehlen, Nocta ist in keiner.
+fn well_known_sid(kind: u32) -> Option<Vec<u8>> {
+    let (auth, subs): (u64, &[u32]) = match kind {
+        0 => (0, &[0]),
+        1 => (1, &[0]),
+        2 => (2, &[0]),
+        3..=6 => (3, &[kind - 3]),
+        7 => (5, &[]),
+        8..=11 => (5, &[kind - 7]),
+        12..=20 => (5, &[kind - 6]),
+        22..=24 => (5, &[kind - 4]),
+        25 => (5, &[32]),
+        26..=34 => (5, &[32, kind + 518]),
+        35..=37 => (5, &[32, kind + 519]),
+        51 => (5, &[64, 10]),
+        52 => (5, &[64, 21]),
+        53 => (5, &[64, 14]),
+        54 => (5, &[15]),
+        55 => (5, &[1000]),
+        56..=61 => (5, &[32, kind + 501]),
+        62 => (5, &[32, 568]),
+        63 => (5, &[17]),
+        64 => (5, &[32, 569]),
+        65..=69 => (16, &[(kind - 65) * 4096]),
+        70 => (5, &[33]),
+        71 => (3, &[4]),
+        76 => (5, &[32, 573]),
+        79 => (16, &[8448]),
+        84 => (15, &[2, 1]),
+        _ => return None,
+    };
+    Some(sid_bytes(auth, subs))
+}
+
+unsafe extern "win64" fn CreateWellKnownSid(kind: u32, _domain: *const u8, sid: *mut u8, cb: *mut u32) -> Bool {
+    let Some(bytes) = well_known_sid(kind).filter(|_| !cb.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let room = std::mem::replace(&mut *cb, bytes.len() as u32) as usize;
+    if sid.is_null() || room < bytes.len() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), sid, bytes.len());
+    TRUE
+}
+unsafe extern "win64" fn IsWellKnownSid(sid: *const u8, kind: u32) -> Bool {
+    let same = valid_sid(sid) && well_known_sid(kind).is_some_and(|w| w == std::slice::from_raw_parts(sid, sid_len(sid)));
+    Bool::from(same)
+}
+
+const ERROR_NONE_MAPPED: u32 = 1332;
+
+/// Bekanntes Konto: SID, Name, Domäne, SID_NAME_USE. Windows liefert die Namen in der Sprache des Systems.
+type Account = (Vec<u8>, String, String, u32);
+fn accounts() -> Vec<Account> {
+    let german = super::sysinfo::lang_id() & 0x3FF == 7;
+    let pick = |de: &str, en: &str| if german { de.to_string() } else { en.to_string() };
+    let (alias, group) = (4, 5); // SidTypeAlias, SidTypeWellKnownGroup
+    let builtin = pick("VORDEFINIERT", "BUILTIN");
+    let nt = pick("NT-AUTORITÄT", "NT AUTHORITY");
+    let host = super::sysinfo::windows_env("COMPUTERNAME").unwrap_or_default();
+    vec![
+        (user_sid(), super::sysinfo::user_name(), host, 1),
+        (sid_bytes(1, &[0]), pick("Jeder", "Everyone"), String::new(), group),
+        (sid_bytes(3, &[0]), pick("ERSTELLER-BESITZER", "CREATOR OWNER"), String::new(), group),
+        (sid_bytes(5, &[4]), pick("INTERAKTIV", "INTERACTIVE"), nt.clone(), group),
+        (sid_bytes(5, &[11]), pick("Authentifizierte Benutzer", "Authenticated Users"), nt.clone(), group),
+        (sid_bytes(5, &[18]), "SYSTEM".into(), nt.clone(), group),
+        (sid_bytes(5, &[19]), pick("LOKALER DIENST", "LOCAL SERVICE"), nt.clone(), group),
+        (sid_bytes(5, &[20]), pick("NETZWERKDIENST", "NETWORK SERVICE"), nt, group),
+        (sid_bytes(5, &[32, 544]), pick("Administratoren", "Administrators"), builtin.clone(), alias),
+        (sid_bytes(5, &[32, 545]), pick("Benutzer", "Users"), builtin.clone(), alias),
+        (sid_bytes(5, &[32, 546]), pick("Gäste", "Guests"), builtin, alias),
+    ]
+}
+
+/// Text samt Nullzeichen in den Puffer; zu klein: benötigte Länge mit Nullzeichen und `false`
+unsafe fn put_text(s: &str, buf: usize, cch: *mut u32, wide: bool) -> bool {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    let n = if wide { w.len() } else { s.len() };
+    if (*cch as usize) < n + 1 || buf == 0 {
+        *cch = n as u32 + 1;
+        return false;
+    }
+    if wide {
+        std::ptr::copy_nonoverlapping(w.as_ptr(), buf as *mut u16, n);
+        *(buf as *mut u16).add(n) = 0;
+    } else {
+        std::ptr::copy_nonoverlapping(s.as_ptr(), buf as *mut u8, n);
+        *(buf as *mut u8).add(n) = 0;
+    }
+    *cch = n as u32;
+    true
+}
+
+unsafe fn lookup_sid(sid: *const u8, name: usize, cn: *mut u32, dom: usize, cd: *mut u32, kind: *mut u32, wide: bool) -> Bool {
+    if !valid_sid(sid) || cn.is_null() || cd.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let want = std::slice::from_raw_parts(sid, sid_len(sid));
+    let Some((_, n, d, k)) = accounts().into_iter().find(|a| a.0 == want) else {
+        teb::set_last_error(ERROR_NONE_MAPPED);
+        return FALSE;
+    };
+    // Beide Längen melden, auch wenn schon der erste Puffer zu klein ist
+    let ok = put_text(&n, name, cn, wide) & put_text(&d, dom, cd, wide);
+    if !ok {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    if !kind.is_null() {
+        *kind = k;
+    }
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn LookupAccountSidW(
+    _system: *const u16,
+    sid: *const u8,
+    name: usize,
+    cn: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_sid(sid, name, cn, dom, cd, kind, true)
+}
+unsafe extern "win64" fn LookupAccountSidA(
+    _system: *const u8,
+    sid: *const u8,
+    name: usize,
+    cn: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_sid(sid, name, cn, dom, cd, kind, false)
+}
+
+unsafe fn lookup_name(account: Option<String>, sid: *mut u8, cs: *mut u32, dom: usize, cd: *mut u32, kind: *mut u32, wide: bool) -> Bool {
+    let Some(account) = account.filter(|_| !cs.is_null() && !cd.is_null()) else {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    };
+    let name = account.rsplit('\\').next().unwrap_or("").to_lowercase();
+    let Some((bytes, _, d, k)) = accounts().into_iter().find(|a| a.1.to_lowercase() == name) else {
+        teb::set_last_error(ERROR_NONE_MAPPED);
+        return FALSE;
+    };
+    let fits = *cs as usize >= bytes.len() && !sid.is_null();
+    *cs = bytes.len() as u32;
+    if !(put_text(&d, dom, cd, wide) & fits) {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), sid, bytes.len());
+    if !kind.is_null() {
+        *kind = k;
+    }
+    teb::set_last_error(0);
+    TRUE
+}
+unsafe extern "win64" fn LookupAccountNameW(
+    _system: *const u16,
+    account: *const u16,
+    sid: *mut u8,
+    cs: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_name(super::fs::str_w(account), sid, cs, dom, cd, kind, true)
+}
+unsafe extern "win64" fn LookupAccountNameA(
+    _system: *const u8,
+    account: *const u8,
+    sid: *mut u8,
+    cs: *mut u32,
+    dom: usize,
+    cd: *mut u32,
+    kind: *mut u32,
+) -> Bool {
+    lookup_name(super::fs::str_a(account), sid, cs, dom, cd, kind, false)
 }
 
 /// SDDL wird nur auf Grundform geprüft (O:/G:/D:/S:-Abschnitte) und in eine leere, selbstbezogene
@@ -707,7 +1003,20 @@ pub fn exports() -> super::ExportTable {
         IsValidSid,
         GetLengthSid,
         EqualSid,
+        CopySid,
+        GetSidIdentifierAuthority,
+        GetSidSubAuthorityCount,
+        GetSidSubAuthority,
+        LsaNtStatusToWinError,
         ConvertSidToStringSidW,
+        ConvertStringSidToSidW,
+        CreateWellKnownSid,
+        IsWellKnownSid,
+        ConvertStringSidToSidA,
+        LookupAccountSidW,
+        LookupAccountSidA,
+        LookupAccountNameW,
+        LookupAccountNameA,
         ConvertSidToStringSidA,
         ConvertStringSecurityDescriptorToSecurityDescriptorW,
         InitializeSecurityDescriptor,
@@ -742,7 +1051,7 @@ mod tests {
         let s = sid_bytes(5, &[32, 544]);
         // SAFETY: SID im Vec
         assert_eq!(unsafe { sid_string(s.as_ptr()) }, "S-1-5-32-544");
-        // Kein Administrator in den Gruppen
+        // Ohne Erhöhung kein Administrator in den Gruppen
         assert!(!groups().iter().any(|(g, _)| *g == s));
         let mut buf = [0u8; 256];
         let mut n = 0u32;

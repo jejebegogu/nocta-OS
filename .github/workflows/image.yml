@@ -24,6 +24,14 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Das NVIDIA-Image (10 GiB) plus die Testplatten des Boot-Tests füllen die Runner-Platte
+      # fast ganz; vorinstallierte Werkzeuge, die Nocta nie braucht, machen ~20 GiB frei.
+      - name: Platz auf dem Runner schaffen
+        run: |
+          df -h / /tmp
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h / /tmp
       - name: Abhängigkeiten
         run: |
           sudo apt-get update

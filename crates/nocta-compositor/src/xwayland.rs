@@ -95,6 +95,11 @@ pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
     }
 }
 
+/// Linke obere Ecke für ein Vollbild der Größe `size`, mittig auf dem Bildschirm `out`.
+pub fn fullscreen_centered(out: Rectangle<i32, Logical>, size: smithay::utils::Size<i32, Logical>) -> smithay::utils::Point<i32, Logical> {
+    (out.loc.x + (out.size.w - size.w).max(0) / 2, out.loc.y + (out.size.h - size.h).max(0) / 2).into()
+}
+
 fn window_of(state: &Nocta, x: &X11Surface) -> Option<Window> {
     state.space.elements().find(|w| w.x11_surface() == Some(x)).cloned()
 }
@@ -180,6 +185,7 @@ impl XwmHandler for Nocta {
         }
         self.space.map_element(window.clone(), geo.loc, true);
         if !x.is_override_redirect() {
+            self.queue_sound("window-open");
             self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         }
         self.needs_redraw = true;
@@ -196,6 +202,9 @@ impl XwmHandler for Nocta {
     fn unmapped_window(&mut self, _xwm: XwmId, x: X11Surface) {
         if let Some(w) = window_of(self, &x) {
             self.space.unmap_elem(&w);
+            if !x.is_override_redirect() {
+                self.queue_sound("window-close");
+            }
         }
         if !x.is_override_redirect() {
             let _ = x.set_mapped(false);
@@ -220,10 +229,23 @@ impl XwmHandler for Nocta {
         h: Option<u32>,
         _reorder: Option<Reorder>,
     ) {
-        // Vollbild bleibt Vollbild; sonst Größe (und vor dem Abbilden auch Lage) zulassen
+        // Vollbild bleibt Vollbild. Will ein Spiel darin kleiner sein (z. B. 1920×1080 auf einem
+        // 3440×1440-Bildschirm), bekommt es die Größe und sitzt mittig; render.rs zeichnet
+        // schwarze Ränder (D-049). Sonst Größe (und vor dem Abbilden auch Lage) zulassen.
         if let Some(win) = window_of(self, &x) {
             if crate::decorations::is_fullscreen(&win) {
-                let _ = x.configure(x.geometry());
+                let out = self.output_of_window(&win).and_then(|o| self.space.output_geometry(&o));
+                let geo = match (out, w, h) {
+                    (Some(out), Some(w), Some(h)) if (w as i32) <= out.size.w && (h as i32) <= out.size.h => {
+                        let size: smithay::utils::Size<i32, Logical> = (w as i32, h as i32).into();
+                        Rectangle::new(fullscreen_centered(out, size), size)
+                    }
+                    (Some(out), _, _) => Rectangle::new(fullscreen_centered(out, x.geometry().size), x.geometry().size),
+                    _ => x.geometry(),
+                };
+                let _ = x.configure(geo);
+                self.space.map_element(win, geo.loc, false);
+                self.needs_redraw = true;
                 return;
             }
         }
@@ -259,6 +281,9 @@ impl XwmHandler for Nocta {
         if data.restore.get().is_none() {
             data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
         }
+        if !x.is_maximized() {
+            self.queue_sound("maximize");
+        }
         let _ = x.set_maximized(true);
         let _ = x.configure(area);
         self.space.map_element(w, area.loc, true);
@@ -266,6 +291,9 @@ impl XwmHandler for Nocta {
 
     fn unmaximize_request(&mut self, _xwm: XwmId, x: X11Surface) {
         let Some(w) = window_of(self, &x) else { return };
+        if x.is_maximized() {
+            self.queue_sound("unmaximize");
+        }
         let _ = x.set_maximized(false);
         if let Some(back) = WindowData::get(&w).restore.take() {
             let _ = x.configure(back);

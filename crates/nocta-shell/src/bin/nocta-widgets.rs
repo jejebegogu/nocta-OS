@@ -1,4 +1,4 @@
-//! nocta-widgets: Widgets auf dem Schreibtisch (wlr-layer-shell, Ebene „Bottom“, D-060).
+//! nocta-widgets: Widgets auf dem Schreibtisch (wlr-layer-shell, Ebene „Bottom“, D-085).
 //!
 //! Jedes Widget ist eine eigene kleine Fläche (Namensraum `nocta-widget`, Glas vom Compositor),
 //! damit Klicks daneben den Schreibtisch erreichen. Ziehen verschiebt, Rechtsklick auf ein Widget
@@ -6,8 +6,9 @@
 //! unsichtbare Fläche (`nocta-desktop`, Ebene „Background“), die der Compositor nicht zeichnet.
 //! Anordnung in `~/.config/nocta/widgets`; die Einstellungen schreiben dieselbe Datei.
 
-use nocta_design::motion::Anim;
+use nocta_design::motion::{self, Anim};
 use nocta_shell::canvas::{hit_at, Canvas, Fx, Rect};
+use nocta_shell::island;
 use nocta_shell::levels::Levels;
 use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
@@ -135,7 +136,7 @@ fn layout_mtime() -> Option<SystemTime> {
 
 /// Einstellungen der Insel gelten auch hier (Richtung der Balken, Kalenderfenster)
 fn isle_mtime() -> Option<SystemTime> {
-    nocta_shell::island::Config::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
+    island::Config::path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
 }
 
 fn note_exists(id: u32) -> bool {
@@ -254,7 +255,7 @@ impl App {
         let m = isle_mtime();
         if m != self.isle_seen {
             self.isle_seen = m;
-            self.live.apply(&nocta_shell::island::Config::load());
+            self.live.apply(&island::Config::load());
         }
         if self.widgets.is_empty() {
             self.levels.run(false);
@@ -269,7 +270,7 @@ impl App {
             self.flush_note();
         }
         let playing = self.has(Kind::Media) && self.live.track.as_ref().is_some_and(|t| t.playing);
-        self.levels.run(playing);
+        self.levels.run(playing && motion::prefs().enabled(island::AREA));
         let loud = playing && self.levels.get().iter().any(|l| *l > 0.02);
         for i in 0..self.widgets.len() {
             let w = &self.widgets[i];
@@ -302,12 +303,14 @@ impl App {
         w.key = key;
         let lifted = w.grab.as_ref().is_some_and(|g| g.moved);
         w.fx.hover = w.pointer.filter(|_| !lifted).and_then(|(x, y)| hit_at(&w.hits, x as f32, y as f32)).map(|h| h.1);
-        let frame = Frame { time: self.started.elapsed().as_secs_f32(), levels };
+        let moves = motion::prefs().enabled(island::AREA);
+        let time = if moves { self.started.elapsed().as_secs_f32() } else { 0.0 };
+        let frame = Frame { time, levels: if moves { levels } else { pages::still_levels(&self.live) } };
         let view = widgets::View { kind: w.item.kind, live: &self.live, frame, note: &w.note, focus, caret_on, lifted };
         let (c, hits) = widgets::draw(&view, &mut w.fx, w.scale as f32);
         w.hits = hits;
         // Fallende Flocken bewegen sich nur, solange man hinsieht
-        let alive = w.fx.moving || (w.item.kind == Kind::Weather && w.pointer.is_some());
+        let alive = w.fx.moving || (moves && w.item.kind == Kind::Weather && w.pointer.is_some());
         let (pw, ph) = (c.pm.width() as i32, c.pm.height() as i32);
         let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(pw, ph, pw * 4, wl_shm::Format::Argb8888) else { return };
@@ -566,6 +569,7 @@ impl App {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    motion::set_area(island::AREA);
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<App> = event_queue.handle();
@@ -619,7 +623,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sampled: None,
         started: Instant::now(),
     };
-    app.live.apply(&nocta_shell::island::Config::load());
+    app.live.apply(&island::Config::load());
 
     WaylandSource::new(conn, event_queue).insert(event_loop.handle()).map_err(|e| format!("Wayland-Quelle: {e}"))?;
     event_loop

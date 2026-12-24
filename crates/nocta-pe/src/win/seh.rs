@@ -26,6 +26,7 @@ pub const EXCEPTION_NONCONTINUABLE: u32 = 0x1;
 pub const EXCEPTION_UNWINDING: u32 = 0x2;
 pub const EXCEPTION_EXIT_UNWIND: u32 = 0x4;
 pub const EXCEPTION_TARGET_UNWIND: u32 = 0x20;
+const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const EXCEPTION_COLLIDED_UNWIND: u32 = 0x40;
 
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
@@ -305,6 +306,76 @@ extern "win64" fn RtlUnwindEx(_frame: u64, _ip: u64, _rec: *mut ExceptionRecord,
         "ret",
         f = sym unwind_entry,
     )
+}
+
+// RtlCaptureStackBackTrace(FramesToSkip, FramesToCapture, BackTrace, BackTraceHash)
+// Anders als RaiseException kehrt sie immer zurück: rsi, rdi und xmm6–15 (in win64 zu erhalten)
+// werden danach aus dem erfassten Kontext zurückgeholt.
+#[unsafe(naked)]
+extern "win64" fn RtlCaptureStackBackTrace(_skip: u32, _count: u32, _out: *mut u8, _hash: *mut u32) -> u16 {
+    std::arch::naked_asm!(
+        "sub rsp, 0x518",
+        "mov [rsp+0x20], rcx",
+        "mov [rsp+0x28], rdx",
+        "mov [rsp+0x30], r8",
+        "mov [rsp+0x38], r9",
+        "lea rcx, [rsp+0x40]",
+        capture_asm!(),
+        "lea rax, [rsp+0x520]",
+        "mov [rcx+0x98], rax",
+        "mov rax, [rsp+0x518]",
+        "mov [rcx+0xF8], rax",
+        "mov rdi, rcx",
+        "mov esi, [rsp+0x20]",
+        "mov edx, [rsp+0x28]",
+        "mov rcx, [rsp+0x30]",
+        "mov r8, [rsp+0x38]",
+        "call {f}",
+        "mov rsi, [rsp+0x40+0xA8]",
+        "mov rdi, [rsp+0x40+0xB0]",
+        "movdqu xmm6, [rsp+0x240]",
+        "movdqu xmm7, [rsp+0x250]",
+        "movdqu xmm8, [rsp+0x260]",
+        "movdqu xmm9, [rsp+0x270]",
+        "movdqu xmm10, [rsp+0x280]",
+        "movdqu xmm11, [rsp+0x290]",
+        "movdqu xmm12, [rsp+0x2A0]",
+        "movdqu xmm13, [rsp+0x2B0]",
+        "movdqu xmm14, [rsp+0x2C0]",
+        "movdqu xmm15, [rsp+0x2D0]",
+        "add rsp, 0x518",
+        "ret",
+        f = sym backtrace_impl,
+    )
+}
+
+/// Rücksprungadressen ab dem Aufrufer; `skip` = 0 beginnt beim Aufrufer von
+/// RtlCaptureStackBackTrace selbst
+extern "sysv64" fn backtrace_impl(ctx: *const Context, skip: u32, count: u32, out: *mut u64, hash: *mut u32) -> u32 {
+    // SAFETY: gerade erfasster Kontext (nur gelesen, abgewickelt wird eine Kopie); Ausgabefeld
+    // laut Aufrufer `count` Einträge groß
+    unsafe {
+        let mut ctx = std::ptr::read(ctx);
+        let mut n = 0;
+        let mut sum = 0u32;
+        for i in 0..skip.saturating_add(count) {
+            if ctx.rip() == 0 {
+                break;
+            }
+            if i >= skip {
+                out.add(n as usize).write_unaligned(ctx.rip());
+                sum = sum.wrapping_add(ctx.rip() as u32);
+                n += 1;
+            }
+            if unwind::step(0, &mut ctx).is_none() {
+                break;
+            }
+        }
+        if !hash.is_null() {
+            hash.write_unaligned(sum);
+        }
+        n
+    }
 }
 
 /// RtlUnwind (ältere Form ohne Kontextpuffer).
@@ -625,13 +696,13 @@ unsafe fn unwind_core(
                 let mut fin = unsafe { (*ctxbuf).clone() };
                 fin.set_reg(0, ret);
                 fin.set_rip(dc.target_ip);
-                restore(&fin);
+                finish_unwind(fin, rec);
             }
         } else if is_target {
             let mut fin = pre;
             fin.set_reg(0, ret);
             fin.set_rip(ip);
-            restore(&fin);
+            finish_unwind(fin, rec);
         }
         if frame != 0 && res.establisher_frame > frame {
             fatal("Ziel-Frame beim Abwickeln übersprungen");
@@ -641,6 +712,29 @@ unsafe fn unwind_core(
         }
         let _ = EXCEPTION_COLLIDED_UNWIND;
     }
+}
+
+/// Ende einer Abwicklung im Ziel-Frame. Bei STATUS_UNWIND_CONSOLIDATE nennt der erste Parameter
+/// eine Funktion, die vorher läuft und die Fortsetzungsadresse liefert (Doku RtlRestoreContext).
+/// So ruft die statisch gelinkte C++-Laufzeit von MSVC ihre catch-Blöcke auf.
+fn finish_unwind(mut fin: Context, rec: &mut ExceptionRecord) -> ! {
+    if rec.code == STATUS_UNWIND_CONSOLIDATE && rec.nparams >= 1 {
+        let marker = 0u8;
+        // Ausnahmen aus dem Rückruf laufen beim Ziel-Frame weiter
+        push_active(Active {
+            unwinding: false,
+            fault: fin.clone(),
+            frame: fin.clone(),
+            after: fin.clone(),
+            marker: &marker as *const u8 as usize,
+        });
+        // SAFETY: Rückruf der C-Laufzeit des Programms: PVOID (*)(EXCEPTION_RECORD*)
+        let f: extern "win64" fn(*mut ExceptionRecord) -> u64 = unsafe { std::mem::transmute(rec.info[0]) };
+        let ip = f(rec);
+        pop_active();
+        fin.set_rip(ip);
+    }
+    restore(&fin)
 }
 
 fn fatal(msg: &str) -> ! {
@@ -799,6 +893,8 @@ pub fn kernel32_exports() -> super::ExportTable {
     vec![
         ("RaiseException", RaiseException as *const () as usize),
         ("RtlCaptureContext", RtlCaptureContext as *const () as usize),
+        ("RtlCaptureStackBackTrace", RtlCaptureStackBackTrace as *const () as usize),
+        ("CaptureStackBackTrace", RtlCaptureStackBackTrace as *const () as usize),
         ("RtlUnwindEx", RtlUnwindEx as *const () as usize),
         ("RtlUnwind", RtlUnwind as *const () as usize),
         ("RtlLookupFunctionEntry", RtlLookupFunctionEntry as *const () as usize),

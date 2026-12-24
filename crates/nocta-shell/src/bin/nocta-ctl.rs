@@ -24,6 +24,12 @@
 //! nocta-ctl widgets [add ART | remove NUMMER | island JSON] → Desktop-Widgets und Inselseiten (JSON)
 //! nocta-ctl weather search NAME | set JSON | off → Ort fürs Wetter
 //! nocta-ctl calendar set | clear        → iCal-Adresse von stdin in den Schlüsselbund legen bzw. löschen
+//! nocta-ctl sound                      → Systemklänge: Aktionen, Lautstärken, eigene Klänge (JSON)
+//! nocta-ctl sound play AKTION          → Klang einer Aktion spielen (still, wenn ausgeschaltet)
+//! nocta-ctl sound preview AKTION | try DATEI → probehören (auch wenn ausgeschaltet)
+//! nocta-ctl sound set all on|off | all volume N | all pitch tief|tiefer|hoch | all reset
+//! nocta-ctl sound set AKTION on|off | volume N | source builtin:AKTION|own:NAME | reset
+//! nocta-ctl sound import DATEI | remove NAME → eigenen Klang hinzufügen (jedes Format, das ffmpeg liest) bzw. löschen
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
@@ -60,6 +66,49 @@ fn main() {
                 },
             });
             println!("{v}");
+            true
+        }
+        ["dock", rest @ ..] => {
+            // Angeheftete Apps im Dock: auflisten, anheften, lösen (das Dock liest die Datei neu)
+            use nocta_shell::{desktop, dock};
+            let apps = desktop::load_all();
+            let res = match rest {
+                [] | ["list"] => Ok(dock::pinned(&apps)),
+                ["pin", id] => dock::set_pinned(&apps, id, true),
+                ["unpin", id] => dock::set_pinned(&apps, id, false),
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl dock [list | pin ID | unpin ID]");
+                    std::process::exit(2);
+                }
+            };
+            match res {
+                Ok(list) => {
+                    println!("{}", json!({"ok": true, "pinned": list}));
+                    true
+                }
+                Err(e) => {
+                    println!("{}", json!({"ok": false, "error": format!("Dock-Liste nicht schreibbar: {e}")}));
+                    false
+                }
+            }
+        }
+        ["icons", rest @ ..] => {
+            // Echte Symbole der beliebten Apps (D-057): zwischengespeicherte zeigen bzw. laden
+            use nocta_shell::brand;
+            let fetch = match rest {
+                [] => false,
+                ["fetch"] => true,
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl icons [fetch]");
+                    std::process::exit(2);
+                }
+            };
+            let mut m = serde_json::Map::new();
+            for b in brand::BRANDS {
+                let p = if fetch { brand::fetch(b) } else { brand::cached(b.id) };
+                m.insert(b.id.into(), p.map(|p| json!(p.to_string_lossy())).unwrap_or(serde_json::Value::Null));
+            }
+            println!("{}", serde_json::Value::Object(m));
             true
         }
         ["panel", rest @ ..] => {
@@ -295,7 +344,56 @@ fn main() {
         }
         ["set", "default", id] => id.parse().is_ok_and(audio::set_default),
         ["media", key] => media(key),
+        ["sound", rest @ ..] => sound(rest),
         ["wifi", rest @ ..] => wifi(rest),
+        // Logitech-Geräte über Solaar (D-059): Geräte, Akku, Einstellungen; setzen per Seriennummer
+        ["logi"] => {
+            println!("{}", nocta_shell::logi::state_json());
+            true
+        }
+        ["logi", "set", serial, name, value] => match nocta_shell::logi::set(serial, name, value) {
+            Ok(()) => {
+                println!("{}", json!({"ok": true}));
+                true
+            }
+            Err(e) => {
+                println!("{}", json!({"ok": false, "error": e}));
+                false
+            }
+        },
+        // Eigenes Konto: Name und Passwort; Passwörter kommen zeilenweise über stdin
+        ["account"] => {
+            println!("{}", nocta_shell::account::info_json());
+            true
+        }
+        ["account", "password"] => {
+            let l = stdin_lines(2);
+            report(nocta_shell::account::set_password(&l[0], &l[1]))
+        }
+        ["account", "name", name] => {
+            let l = stdin_lines(1);
+            report(nocta_shell::account::set_name(&l[0], name))
+        }
+        // Willkommen-Rundgang (D-083): erledigt markieren, damit er nicht mehr von selbst startet
+        ["welcome", "done"] => report(welcome_done()),
+        // Standard-Apps und Autostart (Einstellungen → Apps)
+        ["apps", "defaults"] => {
+            println!("{}", nocta_shell::apps::defaults_json());
+            true
+        }
+        ["apps", "default", cat, app] => report(nocta_shell::apps::set_default(cat, app)),
+        ["autostart"] => {
+            println!("{}", nocta_shell::apps::autostart_json());
+            true
+        }
+        ["autostart", "on", id] => report(nocta_shell::apps::autostart_set(id, true)),
+        ["autostart", "off", id] => report(nocta_shell::apps::autostart_set(id, false)),
+        ["autostart", "add", app] => report(nocta_shell::apps::autostart_add(app)),
+        ["autostart", "remove", id] => report(nocta_shell::apps::autostart_remove(id)),
+        ["autostart", "run"] => {
+            println!("{}", json!({"ok": true, "started": nocta_shell::apps::autostart_run()}));
+            true
+        }
         ["set", "mute", "toggle"] => control::toggle_mute(),
         ["set", "brightness", v] => v.parse().map(control::set_brightness).unwrap_or(false),
         ["set", "scale", v] => v
@@ -361,6 +459,10 @@ fn media(key: &str) -> bool {
             let next = if up && audio::hold_at_full(v.level, last, now, 450) { v.level } else { audio::step_level(v.level, up) };
             let ok = audio::set_volume(SINK, next) && (!up || audio::set_mute(SINK, Some(false)));
             osd("volume", Some(next), !up && v.muted);
+            // Gehaltene Taste: nicht für jeden Schritt ein Klang
+            if ok && now.saturating_sub(last) > 90 && (up || !v.muted) {
+                nocta_shell::sounds::play("volume");
+            }
             ok
         }
         "mute" => {
@@ -392,6 +494,41 @@ fn media(key: &str) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+/// Systemklänge (D-062); Antworten als JSON auf stdout
+fn sound(args: &[&str]) -> bool {
+    use nocta_shell::sounds;
+    use std::os::unix::process::CommandExt;
+    let answer = |r: Result<serde_json::Value, String>| {
+        let ok = r.is_ok();
+        println!("{}", r.unwrap_or_else(|e| json!({"ok": false, "error": e})));
+        ok
+    };
+    // Dieser Prozess wird zum Abspieler: kein zweiter Prozess, der warten müsste
+    let become_player = |mut p: sounds::Player| {
+        eprintln!("nocta-ctl: Klang nicht abspielbar: {}", p.cmd.exec());
+        false
+    };
+    match args {
+        [] => answer(Ok(sounds::state_json())),
+        ["play", id] => match sounds::player_for(id) {
+            Some(p) => become_player(p),
+            None => sounds::event(id).is_some(),
+        },
+        ["preview", id] => sounds::preview(id).is_some_and(become_player),
+        ["try", file] => match sounds::preview_file(std::path::Path::new(file)) {
+            Ok(p) => become_player(p),
+            Err(e) => answer(Err(e)),
+        },
+        ["set", rest @ ..] => answer(sounds::change(rest).map(|_| sounds::state_json())),
+        ["import", file] => answer(
+            sounds::import(std::path::Path::new(file))
+                .map(|(name, cut)| json!({"ok": true, "source": format!("own:{name}"), "name": name, "cut": cut})),
+        ),
+        ["remove", name] => answer(sounds::remove(name).map(|_| sounds::state_json())),
+        _ => answer(Err("Aufruf: nocta-ctl sound [play AKTION | preview AKTION | try DATEI | set … | import DATEI | remove NAME]".into())),
     }
 }
 
@@ -429,4 +566,34 @@ fn wifi(args: &[&str]) -> bool {
 /// Schalter für Bild-in-Bild (gelesen vom Compositor, pip.rs)
 fn pip_path() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip"))
+}
+
+/// Gibt `{"ok":true}` oder `{"ok":false,"error":…}` aus.
+fn report(r: Result<(), String>) -> bool {
+    match r {
+        Ok(()) => {
+            println!("{}", json!({"ok": true}));
+            true
+        }
+        Err(e) => {
+            println!("{}", json!({"ok": false, "error": e}));
+            false
+        }
+    }
+}
+
+/// Liest `n` Zeilen von stdin (fehlende als leer), ohne Zeilenende.
+fn stdin_lines(n: usize) -> Vec<String> {
+    let mut out: Vec<String> = std::io::stdin().lines().take(n).map(|l| l.unwrap_or_default()).collect();
+    out.resize(n, String::new());
+    out
+}
+
+fn welcome_done() -> Result<(), String> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+        .join("nocta");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("welcome-done"), "").map_err(|e| e.to_string())
 }

@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 SUITE="${NOCTA_SUITE:-trixie}"
 # NVIDIA-Treiber (D-037): Standard an; NOCTA_NVIDIA=0 baut ohne (kleiner, schneller, offline)
 NVIDIA="${NOCTA_NVIDIA:-1}"
-if [[ "$NVIDIA" == 1 ]]; then SIZE_MB="${NOCTA_SIZE_MB:-8704}"; else SIZE_MB="${NOCTA_SIZE_MB:-5120}"; fi
+if [[ "$NVIDIA" == 1 ]]; then SIZE_MB="${NOCTA_SIZE_MB:-10240}"; else SIZE_MB="${NOCTA_SIZE_MB:-6656}"; fi
 ESP_MB=256
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT_DIR" log -1 --format=%ct 2>/dev/null || date +%s)}"
 
@@ -40,7 +40,7 @@ cp "$ROOT_DIR/image/customize.sh" "$ROOT_DIR/image/mkroot.sh" "$STAGE/image/"
 cp -r "$ROOT_DIR/system/overlay" "$STAGE/system/"
 [[ "$NVIDIA" == 1 ]] && touch "$STAGE/nvidia"
 if [[ -n "${NOCTA_BIN_DIR:-}" ]]; then
-    for b in nocta-compositor nocta-run nocta-panel nocta-widgets nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak; do
+    for b in nocta-compositor nocta-run nocta-panel nocta-widgets nocta-dock nocta-launcher nocta-control nocta-notifyd nocta-sounds nocta-notifications nocta-lock nocta-greeter nocta-ctl nocta-sysconf nocta-snapshot nocta-terminal nocta-update-check nocta-install nocta-winget nocta-flatpak; do
         if [[ -x "$NOCTA_BIN_DIR/$b" ]]; then cp "$NOCTA_BIN_DIR/$b" "$STAGE/bin/"; fi
     done
 fi

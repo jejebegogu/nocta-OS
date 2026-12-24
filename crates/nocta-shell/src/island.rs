@@ -1,4 +1,4 @@
-//! Die Insel: eine lebendige Pille in der oberen Leiste (Baustein `island`, D-059).
+//! Die Insel: eine lebendige Pille in der oberen Leiste (Baustein `island`, D-084).
 //!
 //! Zugeklappt zeigt sie, was gerade läuft (Lied mit Cover und tanzenden Balken, Timer, Pomodoro),
 //! jede weitere Aktivität schnürt sich als eigene Pille ab. Ein Klick klappt sie federnd zu einer Karte
@@ -11,7 +11,7 @@ use crate::live::Live;
 use crate::pages::{self, Frame, Glyph, Hit, Page};
 use crate::text::Weight::SemiBold;
 use crate::timers::now_ms;
-use nocta_design::motion::Anim;
+use nocta_design::motion::{self, Anim};
 use nocta_design::{tokens, Color};
 use std::time::Instant;
 use tiny_skia::Pixmap;
@@ -232,6 +232,9 @@ impl Default for Island {
     }
 }
 
+/// Bereich in Einstellungen → Animationen
+pub const AREA: &str = "island";
+
 impl Island {
     /// Platz, den die Insel gerade in der Leiste braucht
     pub fn slot(&self) -> f32 {
@@ -269,10 +272,22 @@ impl Island {
 
     /// Federn einen Schritt weiter. Muss vor dem Anordnen der Leiste laufen.
     pub fn advance(&mut self, live: &Live, cfg: &Config, levels: [f32; BANDS]) {
+        motion::in_area(AREA, || self.advance_by(live, cfg, levels, motion::prefs().factor(AREA)))
+    }
+
+    /// `factor`: Dauer der Bewegungen (Einstellungen → Animationen); 0 = sofort am Ziel
+    fn advance_by(&mut self, live: &Live, cfg: &Config, mut levels: [f32; BANDS], factor: f32) {
         let now = Instant::now();
-        let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1) / nocta_design::motion::slowdown();
+        let still = factor <= 0.0;
+        let real = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1) / motion::slowdown();
+        // Ohne Bewegung: ein so großer Schritt, dass alle Übergänge fertig sind
+        let dt = if still { 10.0 } else { real / factor };
         self.last = Some(now);
-        self.time += dt;
+        if still {
+            levels = pages::still_levels(live);
+        } else {
+            self.time += real;
+        }
         let acts = activities(live, cfg);
         if self.open.is_some_and(|p| !cfg.pages.contains(&p)) {
             self.open = None;
@@ -311,6 +326,9 @@ impl Island {
         for (e, w) in self.extra.iter_mut().zip(widths) {
             e.s.to = (apart && want.contains(&e.what)) as u8 as f32;
             e.s.step(dt, s * 0.42, d * 0.52);
+            if still {
+                e.s = Spring::at(e.s.to);
+            }
             e.s.settle(0.002);
             e.w += (w - e.w) * (1.0 - (-dt * 16.0).exp());
             if (e.w - w).abs() < 0.2 {
@@ -319,6 +337,9 @@ impl Island {
         }
         self.extra.retain(|e| want.contains(&e.what) || e.s.x > 0.002 || e.s.to > 0.0);
         for (sp, e) in [(&mut self.w, 0.1), (&mut self.h, 0.1), (&mut self.o, 0.002)] {
+            if still {
+                *sp = Spring::at(sp.to);
+            }
             sp.settle(e);
         }
         // In der Leiste zählt nur die Pillenbreite, auch solange die Karte offen ist
@@ -333,7 +354,7 @@ impl Island {
         // Balken: schnell hoch, weich fallen
         for (b, l) in self.bars.iter_mut().zip(levels) {
             let rate = if l > *b { 30.0 } else { 9.0 };
-            *b += (l - *b) * (1.0 - (-dt * rate).exp());
+            *b += (l - *b) * if still { 1.0 } else { 1.0 - (-real * rate).exp() };
             if *b < 0.004 {
                 *b = 0.0;
             }
@@ -502,14 +523,13 @@ impl Island {
         }
 
         // Erst nach dem Zeichnen weiß man, ob sich noch etwas bewegt
+        let endless = self.bars.iter().any(|b| *b > 0.0) || ringing || (self.open == Some(Page::Weather) && live.slow().weather.is_some());
         let moving = self.fx.moving
             || self.layers.iter().any(|(_, a)| !a.done())
             || [self.w, self.h].iter().any(|s| !s.resting(0.1))
             || !self.o.resting(0.002)
             || self.extra.iter().any(|e| !e.s.resting(0.002) || e.w != self.compact_width(e.what, live))
-            || self.bars.iter().any(|b| *b > 0.0)
-            || ringing
-            || (self.open == Some(Page::Weather) && live.slow().weather.is_some())
+            || (endless && motion::prefs().enabled(AREA))
             || self.colors_moving(live, cfg);
         let mut input = vec![body.grow(if self.open.is_some() { 0.0 } else { 3.0 })];
         if self.open.is_none() {
@@ -915,6 +935,29 @@ mod tests {
         ] {
             assert_eq!(short_time(s * 1000), want);
         }
+    }
+
+    #[test]
+    fn without_motion_everything_is_in_place_at_once() {
+        let mut l = Live::new(Handle::fixed(Some(player::sample("Ein Lied", "Band", true, None))));
+        let c = Config::default();
+        l.timers.start_timer(now_ms());
+        let mut i = Island::default();
+        i.advance_by(&l, &c, [0.0; BANDS], 0.0);
+        assert!(!i.extra.is_empty() && i.extra.iter().all(|e| e.s.x == 1.0), "Pillen stehen sofort da");
+        i.open_page(Page::Timer);
+        i.advance_by(&l, &c, [0.0; BANDS], 0.0);
+        assert_eq!((i.w.x, i.o.x), (CARD_W, 1.0));
+        // Doppeltes Tempo kommt in derselben Zeit weiter
+        let run = |f: f32| {
+            let mut i = Island::default();
+            i.advance_by(&l, &c, [0.0; BANDS], 1.0);
+            i.open_page(Page::Timer);
+            i.last = Some(Instant::now() - std::time::Duration::from_millis(40));
+            i.advance_by(&l, &c, [0.0; BANDS], f);
+            i.o.x
+        };
+        assert!(run(0.5) > run(1.0) * 1.5);
     }
 
     #[test]

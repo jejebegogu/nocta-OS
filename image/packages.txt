@@ -37,6 +37,8 @@ pipewire
 pipewire-pulse
 wireplumber
 brightnessctl
+# Eigene Systemklänge aus MP3, M4A, OGG … (nocta-ctl sound import, D-062)
+ffmpeg
 # Rechte für Systemeinstellungen (nocta-sysconf über pkexec/polkit, D-020)
 polkitd
 pkexec
@@ -113,6 +115,9 @@ fwupd
 iio-sensor-proxy
 firefox-esr
 firefox-esr-l10n-de
+# E-Mail (Standard-App für mailto, wie bei Ubuntu, Mint und Fedora)
+thunderbird
+thunderbird-l10n-de
 # Bildschirmfreigabe und Screenshots (D-043): Portale, grim/slurp, Zwischenablage
 xdg-desktop-portal
 xdg-desktop-portal-wlr
@@ -146,3 +151,5 @@ fonts-symbola
 # PAM entsperrt ihn bei der Anmeldung über greetd
 gnome-keyring
 libpam-gnome-keyring
+# Logitech-Geräte (D-059): Einstellungen, Akku, Tasten statt Logi Options+
+solaar

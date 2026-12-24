@@ -29,12 +29,6 @@ pub enum Kind {
     },
 }
 
-/// Zeitlupe für Aufnahmen und Fehlersuche: NOCTA_ANIM_SLOW=6 macht alles sechsmal langsamer.
-fn slowdown() -> f32 {
-    static F: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *F.get_or_init(|| std::env::var("NOCTA_ANIM_SLOW").ok().and_then(|v| v.parse().ok()).filter(|f: &f32| *f >= 1.0).unwrap_or(1.0))
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct WinAnim {
     pub kind: Kind,
@@ -66,6 +60,10 @@ impl Xform {
 
 impl WinAnim {
     pub fn new(kind: Kind) -> Self {
+        Self::new_in(kind, None)
+    }
+    /// Wie `new`, aber im angegebenen Bereich (z. B. "shell" für Leiste und Dock)
+    pub fn new_in(kind: Kind, area: Option<&str>) -> Self {
         let m = &tokens().motion;
         let ms = match kind {
             // Der Trichter braucht Strecke: deutlich länger als ein Schließen, aber unter ½ s
@@ -75,9 +73,19 @@ impl WinAnim {
             // Schwarzes Loch: Knittern, dann Einsaugen – braucht etwas mehr Zeit als ein Ausblenden
             Kind::Close => m.close + 380,
         };
-        WinAnim { kind, start: Instant::now(), dur: Duration::from_millis(ms as u64).mul_f32(slowdown()) }
+        // Tempo, Abschaltung je Bereich (Einstellungen → Animationen) und Zeitlupe
+        let area = area.unwrap_or(match kind {
+            Kind::Open => "open",
+            Kind::Close => "close",
+            Kind::Minimize { .. } | Kind::Restore { .. } => "minimize",
+            Kind::Resize { .. } => "maximize",
+        });
+        WinAnim { kind, start: Instant::now(), dur: nocta_design::motion::scaled(area, ms) }
     }
     pub fn t(&self, now: Instant) -> f32 {
+        if self.dur.is_zero() {
+            return 1.0;
+        }
         (now.saturating_duration_since(self.start).as_secs_f32() / self.dur.as_secs_f32()).clamp(0.0, 1.0)
     }
     pub fn done(&self, now: Instant) -> bool {
@@ -229,6 +237,10 @@ impl AnimSlot {
     pub fn start(&self, kind: Kind) {
         // Unterbrechen ohne Sprung: Resize nach Resize startet einfach neu ab dem jetzigen Bild
         *self.0.borrow_mut() = Some(WinAnim::new(kind));
+    }
+    /// Einblenden einer Shell-Fläche (Bereich "shell")
+    pub fn start_shell(&self, kind: Kind) {
+        *self.0.borrow_mut() = Some(WinAnim::new_in(kind, Some("shell")));
     }
     pub fn get(&self) -> Option<WinAnim> {
         *self.0.borrow()

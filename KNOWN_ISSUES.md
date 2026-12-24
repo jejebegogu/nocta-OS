@@ -3,6 +3,12 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
+- **KI-PE-048** · SSPI ohne Sicherheitspakete (seit 2026-12-24): secur32 meldet
+  SEC_E_SECPKG_NOT_FOUND für Schannel, Negotiate, NTLM und Kerberos. Programme, die TLS nur über
+  Windows machen (z. B. curl aus Windows), können kein HTTPS. Programme mit eigenem TLS (OpenSSL,
+  z. B. Node und Python) sind nicht betroffen. Plan: eigenes Schannel über rustls.
+- **KI-PE-049** · Job-Objekte (seit 2026-12-24): gelten nur im Prozess, der sie anlegt.
+  Grenzen für Speicher, Rechenzeit oder Prozesszahl werden mit ERROR_NOT_SUPPORTED abgelehnt.
 - **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft keine
   Authenticode-Signaturen und meldet TRUST_E_PROVIDER_UNKNOWN (einmalige Meldung auf stderr);
   Programme, die nur signierte DLLs laden wollen, lehnen sie deshalb ab. Register-
@@ -24,7 +30,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   StatusNotifierItem bzw. eigener Infobereich in nocta-shell.
 - **KI-PE-046** · Ordner- und Geräteüberwachung (seit 2026-12-19): FindFirstChangeNotification nutzt
   inotify (Unterordner bis 4096); FILE_NOTIFY_CHANGE_SECURITY wird auf Attributänderungen
-  abgebildet. ReadDirectoryChangesW fehlt noch. RegisterDeviceNotification nimmt Anmeldungen an,
+  abgebildet. ReadDirectoryChangesW gibt es seit 2026-12-24. RegisterDeviceNotification nimmt Anmeldungen an,
   es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden). SuspendThread
   bleibt unmöglich (KI-PE-015); die Meldung erscheint jetzt nur einmal je Prozess.
 - **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
@@ -56,21 +62,28 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   GetMappedFileName und EnumDeviceDrivers melden ERROR_NOT_SUPPORTED (Gerätepfade und Treiber
   gibt es nicht). GetProcessMemoryInfo: Arbeitsmenge = VmRSS, Spitze = VmHWM, privat ≈
   VmData + VmStk; Auslagerungsfelder 0.
-- **KI-PE-039** · Windows Installer (seit 2026-12-19): msi.dll beantwortet nur Abfragen, und zwar
-  wahrheitsgemäß mit „keine Produkte“ (MsiEnumRelatedProducts/MsiEnumProducts →
-  ERROR_NO_MORE_ITEMS, MsiQueryProductState → INSTALLSTATE_UNKNOWN). MSI-Pakete installieren
-  geht nicht. Ordinalzahl 205 ist aus dem Aufruf von WinSCP erschlossen (Microsoft
-  veröffentlicht die msi-Ordinalzahlen nicht).
+- **KI-PE-039** · Windows Installer (D-063, seit 2026-12-24): MSI-Pakete lassen sich installieren,
+  reparieren, aktualisieren und entfernen. Es fehlen die Dialoge des Pakets und eine
+  Fortschrittsanzeige (ohne /qn fragt Nocta einmal nach und meldet das Ergebnis), Skript-Aktionen
+  (VBScript, JScript), verschachtelte Installationen, Patches (.msp), Transformationen (.mst),
+  administrative Installationen, Dienste, ODBC, Typbibliotheken, .NET-Assemblys, MoveFiles,
+  Mehrfachdateien über mehrere Cabinets und das Quantum-Verfahren. Datenbanken öffnet msi.dll nur
+  lesend und versteht nur SELECT. Dateien ohne Versionsangabe werden immer überschrieben. Die
+  Ordinalzahlen von msi.dll veröffentlicht Microsoft nicht; sie sind aus der alphabetischen
+  Reihenfolge erschlossen und an DLLs aus echten Paketen geprüft. Das gleichzeitige Schreiben in
+  die Registry bleibt eine Lücke (KI-PE-010), Internet-Verknüpfungen (.url über
+  IUniformResourceLocator) werden übergangen.
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
-  AF_UNIX; TCP/UDP). Nicht umgesetzt: überlappte E/A (OVERLAPPED, Completion-Routinen, I/O
-  Completion Ports), Erweiterungsfunktionen (AcceptEx, ConnectEx, TransmitFile), WSAPROTOCOL_INFO,
-  QoS, Namensraum-Anbieter (WSALookupService*), getservbyname/getprotobyname. WSAAsyncSelect/
+  AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
+  seit 2026-12-24 (D-060). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
+  (WSALookupService*). WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
   Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
   CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
-  Schlüssel, Hashes oder Container; Zertifikate fehlen ganz. Das eingebaute regsvr32 kennt /s
+  Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Zertifikatsspeicher sind nur lesbar;
+  Kettenprüfung (CertGetCertificateChain) und BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
   Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
@@ -168,9 +181,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   `unhandled.c`). Offen: (a) `longjmp` springt ohne Abwickeln (kein `__finally`/Destruktor zwischen
   setjmp und longjmp); (b) Stapelüberlauf (STATUS_STACK_OVERFLOW) und Guard-Pages werden nicht
   gemeldet – ein Überlauf beendet den Prozess per SIGSEGV; (c) MSVC-C++-Ausnahmen laufen über
-  `__CxxFrameHandler3`/`_CxxThrowException` (Test mit clang im MSVC-ABI); es fehlen
-  `__CxxFrameHandler4` (vcruntime140_1, Standard neuerer MSVC-Versionen), Ausnahmespezifikationen und
-  `std::current_exception`, und ein mit echtem MSVC gebautes Programm wurde noch nicht getestet;
+  `__CxxFrameHandler3` und seit 2026-12-24 `__CxxFrameHandler4`; mit echtem MSVC gebaute Programme
+  (Cppcheck, Python) laufen damit; es fehlen Ausnahmespezifikationen;
   (d) Exitcode eines Absturzes ist unter Linux nur das unterste Byte des Ausnahmecodes (0xC0000005 → 5);
   (e) Thread-Prioritäten werden gespeichert, ändern aber die Linux-Planung nicht;
   (f) `GetProcAddress` kennt nur eingebaute DLLs, `LoadLibrary` fremder DLLs fehlt (→ KI-PE-003-Umfeld).
@@ -184,22 +196,32 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).
-- **KI-PE-006** · Threads, Grenzen: `SuspendThread` und `TerminateThread` fehlen (Import bricht klar
+- **KI-PE-006** · Threads, Grenzen: `SuspendThread`, `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
   ab); TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
-- **KI-PE-007** · Prozesse, Grenzen: kein CREATE_SUSPENDED, keine Handle-Vererbung außer den drei
-  Standard-Handles (STARTF_USESTDHANDLES), keine Suche über `PATH`, Startinfo-Felder für Fenster
-  werden ignoriert. Plan: mit W6 (Fenster) und W7 (Installer) nach Bedarf.
-- **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
-  (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
-  mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+- **KI-PE-007** · Prozesse, Grenzen: keine Handle-Vererbung außer den drei
+  Standard-Handles (STARTF_USESTDHANDLES), Startinfo-Felder für Fenster
+  werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
+  scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
+  braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-051** · Vulkan (seit 2026-12-24): nur für 64-Bit-Programme, 32-Bit-Programme finden
+  vulkan-1.dll nicht (andere Strukturen). Nicht angeboten werden Debug-Rückrufe, Vollbild-
+  Erweiterungen und Speicher, der mit Direct3D geteilt wird. Ändert sich die Fenstergröße, meldet
+  der Treiber kein VK_ERROR_OUT_OF_DATE_KHR; Programme müssen auf WM_SIZE reagieren. Geprüft nur
+  mit dem Software-Treiber von Mesa, nicht mit einer echten Grafikkarte. OpenGL und Direct3D fehlen.
+- **KI-PE-050** · Eingabeaufforderung (seit 2026-12-24): assoc, ftype, das Stellen von Datum und
+  Uhrzeit sowie weitere System32-Programme (robocopy, reg, sc, ping, tasklist, PowerShell) fehlen.
+  Die Eingabe hat keinen Verlauf und keine Ergänzung mit Tab. copy fragt vor dem Überschreiben
+  nicht nach.
+- **KI-PE-008** · UCRT-Lücken: wscanf-Varianten und andere Gebietsschemas als „C“ fehlen – Programme brechen
+  beim Aufruf mit `DLL!Name` ab.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
   SuspendThread fehlt (Fehler); Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
-  Grundform geprüft; das Programm läuft immer als normaler Benutzer ohne Administratorrechte;
+  Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
   Tastenzuordnung nach US-Anordnung, GetKeyboardState kennt nur Umschalt/Strg/Alt; ein Bildschirm
   (1920×1080 gemeldet); Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
@@ -239,9 +261,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (CreateConsoleScreenBuffer, WriteConsoleOutput), AllocConsole ohne Terminal fehlt.
 - **KI-WG-001** · nocta-winget (D-032): Suche über Kennung und Paketnamen (Name aus der
   en-US-Sprachdatei der neuesten Version, sonst irgendeiner), nicht über Stichwörter oder
-  Beschreibungen; keine Liste installierter Pakete, keine Updates und keine Deinstallation über
-  nocta-winget (die Deinstaller der Programme selbst laufen); nur Installer-Arten inno, nullsoft
-  und exe mit Silent-Schalter (MSI, MSIX, ZIP, Portable, Burn werden mit Meldung abgelehnt);
+  Beschreibungen; keine Updates. Entfernen lassen sich nur Pakete, die nocta-winget seit dem
+  2026-12-24 selbst installiert hat, und nur, wenn ihr Installer einen Eintrag unter „Programme
+  und Features“ anlegt. Installer-Arten msi, wix, inno, nullsoft und exe mit Silent-Schalter (MSIX,
+  ZIP, Portable, Burn werden mit Meldung abgelehnt);
   Abhängigkeiten aus Manifesten werden nicht aufgelöst; der Fortschritt der Installation selbst
   ist nicht messbar (nur Beginn und Ende). `--json` liefert das mit der Seite „Windows-Apps“
   vereinbarte Format (apps/store/tests/fake-nocta-winget); gegen das echte Backend geprüft
@@ -304,8 +327,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   In der VM nachgewiesen (Lauf zu 6a7c487, `exe=ok`): `./hallo.exe eins` startet über binfmt,
   Ausgabe und Exitcode 42 stimmen. Doppelklick (Konsolenfenster) noch nicht in der VM geprüft.
 - **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
-  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). Es fehlen
-  RegNotifyChangeKeyValue, RegSaveKey/RegLoadKey, Sicherheit (RegGetKeySecurity), WOW64-Ansichten
+  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). RegNotifyChangeKeyValue,
+  RegSaveKey, RegLoadKey und RegConnectRegistry zu anderen Rechnern melden einen Fehler. Es fehlen Sicherheit (RegGetKeySecurity), WOW64-Ansichten
   (KEY_WOW64_32KEY wird ignoriert), flüchtige Schlüssel (REG_OPTION_VOLATILE wird gespeichert),
   Klassen-Namen und Zeitstempel der letzten Änderung (immer 0). HKEY_CLASSES_ROOT überlagert
   HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
@@ -566,18 +589,29 @@ PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
 über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
 
+## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
+Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
+headless durchgeklickt, Herunterfahren/Ruhemodus gegen ein nachgestelltes logind getestet. Noch nicht
+in der VM oder auf echter Hardware geprüft: Anstecken von USB-Geräten und Netzteil, Akkuwarnung,
+Aufwachen, Herunterfahren mit echtem logind. Windows-Programme (`MessageBeep`) bleiben stumm. Der
+Klang beim Schließen folgt nicht der Länge der Schließanimation. Fenster ohne vorgehaltenes Standbild
+(schließen sich sofort nach dem Öffnen) schließen still.
+
 ## KI-COMP-013 · Breitbild: erster Umfang (2026-12-23)
 16:9-Vollbild auf 3440×1440 ist headless getestet (mittig, schwarze Ränder,
 `widescreen_fullscreen_16_9_is_centered_with_black_bars`). Die Wahl der höchsten Bildrate beim
 Start (`drm::best_mode`) ist gebaut, aber nur mit der QEMU-GPU gelaufen, nicht mit einem echten
-Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe als den Bildschirm
-setzen, werden noch nicht mittig gesetzt (nur Wayland-Fenster). Fehlt: Vollbild-Skalierung mit
+Breitbildmonitor. Xwayland-Spiele im Vollbild, die eine kleinere Größe setzen, sitzen seit
+2026-12-24 ebenfalls mittig mit schwarzen Rändern (Test im X11-Test mit xdotool, von Hand mit
+xterm auf 3440×1440). Spiele, die die Auflösung über XRandR umschalten, nutzt Xwaylands eigene
+Emulation (Skalierung über wp_viewporter); wie das auf Nocta aussieht, ist ungetestet. Fehlt: Vollbild-Skalierung mit
 Seitenverhältnis (z. B. 1080p-Spiel auf 1440p hochskaliert statt Rand).
 
 ## KI-APPS-001 · Standardprogramme: fremde Optik, keine Einstellungsseite (2026-12-23)
-qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Eine Seite
-„Standard-Apps“ in den Einstellungen fehlt noch; ändern geht nur über `~/.config/mimeapps.list`
-oder „Öffnen mit“ in Programmen, die das anbieten.
+qimgv, mpv, FeatherPad, LXQt Archiver und galculator folgen nicht dem Nocta-Design. Seit
+2026-12-24 gibt es Einstellungen → Apps (D-081) für Browser, E-Mail, Videos, Musik, Bilder, PDF,
+Text, Archive und Dateimanager. Ob Firefox die Wahl eines anderen Browsers übernimmt oder selbst
+fragt, ist ungeprüft.
 
 ## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
 Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
@@ -637,3 +671,56 @@ Karten in Software headless angesehen. Installation und Start prüft der Boot-Te
 denselben Weg, sind aber nicht einzeln in der VM gestartet (Downloads je rund 1 GB). Die
 Flathub-Pakete werden von der Community gepflegt und enthalten das offizielle Programm. Bei der
 WhatsApp-Web-App sind Firefox-Leisten ausgeblendet; Zurück/Neu laden gehen über Alt+←/F5.
+
+## KI-INPUT-001 · Logitech über Solaar: erster Umfang (2026-12-24)
+Durchgeklickt mit nachgestelltem `solaar` (Ausgabeformat aus Solaars Quelltext): Geräte, Akku,
+Schalter (F-Tasten) und Auswahl (DPI 3200) kommen bei `solaar config` an. Mit echter Hardware noch
+nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Nocta nicht; dafür und
+für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
+App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
+
+## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
+Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
+installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
+aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
+bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
+
+## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
+nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
+Ersatzverzeichnissen (an/aus, hinzufügen, entfernen, OnlyShowIn=KDE wird ausgelassen, Start
+beider Einträge) und durchgeklickt in den Einstellungen. Im Image ungeprüft: welche Einträge
+Debian-Pakete in /etc/xdg/autostart mitbringen (z. B. Solaar startet dann versteckt im
+Hintergrund) und ob einer davon doppelt zu Nocta-eigenen Diensten läuft. Kein Start mit
+Verzögerung, kein `X-GNOME-Autostart-Phase`.
+
+## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt, nur mit Qt 6.4 (2026-12-24)
+Mit Qt 6.4 (Entwicklungscontainer) und dem threaded Renderloop zeichnen Nocta-Einstellungen nach
+Super+↑ den großen Inhalt, schicken aber kein neues `set_window_geometry`; der Compositor hält
+das Fenster deshalb für 880×580. Mit Qt 6.8.2 (wie im Image, Debian 13), getestet über PySide6
+mit derselben Main.qml, kommt die neue Größe sofort (1384 breit). Für Nocta also nur ein
+Problem des Entwicklungscontainers; headless-Tests mit Qt-Apps dort mit `QSG_RENDER_LOOP=basic`.
+
+## KI-APPS-005 · Konto: erster Umfang (2026-12-24)
+Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passwort, zu kurz,
+Erfolg). Mit dem echten passwd/chfn prüft es erst der Boot-Test im Image (`account=ok`). Fehlt:
+Benutzerbild, weitere Benutzer anlegen/entfernen, automatische Anmeldung je Benutzer (die
+gibt es systemweit unter Sitzung).
+
+## KI-APPS-006 · Willkommen-Rundgang: erster Umfang (2026-12-24)
+Headless durchgeklickt (alle fünf Schritte, „Los geht’s“ legt welcome-done an, danach startet
+nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmelden erscheint (der
+Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
+Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
+
+## KI-SHELL-006 · Insel, Widgets und Leisten-Bausteine: erster Umfang (2026-12-24)
+- Geprüft mit mpv, erfundenen Terminen, Wetterdaten aus einer Datei und einem Ersatz für UPower.
+  Nicht geprüft: Spotify, YouTube im Browser, ein echter Google-Kalender, die Abfrage bei
+  Open-Meteo über das Netz, Akkus echter Geräte, mehrere Bildschirme, echte Hardware.
+- Akkustände verbundener Geräte kommen von UPower. Geräte, die dort nichts melden, fehlen.
+- Google Kalender nur lesend, Abruf alle 10 Minuten. Wiederholungen werden im üblichen Umfang
+  verstanden (täglich, wöchentlich, monatlich, jährlich); exotische Regeln fehlen.
+- Der Lauftext zeichnet die Leiste laufend neu und kostet dadurch etwas Strom. Er steht still,
+  wenn der Zeiger darauf liegt, ein Vollbild ihn verdeckt oder die Animationen der Leiste aus sind.
+- Aufgeklappt mit Musik braucht nocta-panel mit Software-Zeichnen rund 10 % eines Kerns.
+- Widgets lassen sich verschieben, aber nicht in der Größe ändern. Alte Leisten-Einstellungen
+  bekommen Insel und Geräte-Akkus einmalig dazu.

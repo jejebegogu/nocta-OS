@@ -220,19 +220,18 @@ unsafe fn copy_ex(a: Option<String>, b: Option<String>, cancel: *const i32, flag
     }
     super::sysinfo::copy_file(a, b, flags & 1 != 0) // COPY_FILE_FAIL_IF_EXISTS
 }
-unsafe extern "win64" fn CopyFileExW(a: *const u16, b: *const u16, _cb: usize, _data: usize, cancel: *const i32, flags: u32) -> Bool {
+pub(super) unsafe extern "win64" fn CopyFileExW(
+    a: *const u16,
+    b: *const u16,
+    _cb: usize,
+    _data: usize,
+    cancel: *const i32,
+    flags: u32,
+) -> Bool {
     copy_ex(str_w(a), str_w(b), cancel, flags)
 }
 unsafe extern "win64" fn CopyFileExA(a: *const u8, b: *const u8, _cb: usize, _data: usize, cancel: *const i32, flags: u32) -> Bool {
     copy_ex(str_a(a), str_a(b), cancel, flags)
-}
-
-/// Ohne überlappende E/A (KI-PE-007) gibt es nichts abzubrechen
-extern "win64" fn CancelIo(h: usize) -> Bool {
-    if fd_of(h).is_none() {
-        return FALSE;
-    }
-    TRUE
 }
 
 // ---- Prozessname -----------------------------------------------------------------------------
@@ -405,6 +404,22 @@ extern "win64" fn DecodePointer(p: usize) -> usize {
     }
 }
 
+/// Alter des Prozesses in Millisekunden (für `clock()`)
+pub(crate) fn process_age_ms() -> u64 {
+    // Feld 22 in /proc/self/stat: Startzeit in Ticks seit dem Systemstart
+    let ticks = std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|s| s.rsplit(')').next()?.split_whitespace().nth(19)?.parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: gültiger Zeiger; sysconf hat keine Vorbedingungen
+    let hz = unsafe {
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now);
+        libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64
+    };
+    (now.tv_sec as u64 * 1000 + now.tv_nsec as u64 / 1_000_000).saturating_sub(ticks * 1000 / hz)
+}
+
 // ---- Neustart, Produkt -------------------------------------------------------------------------
 
 /// Neustart nach Absturz übernimmt unter Windows die Fehlerberichterstattung; die gibt es
@@ -443,7 +458,6 @@ pub fn exports() -> super::ExportTable {
         ReplaceFileA,
         CopyFileExW,
         CopyFileExA,
-        CancelIo,
         QueryFullProcessImageNameW,
         QueryFullProcessImageNameA,
         InitOnceBeginInitialize,

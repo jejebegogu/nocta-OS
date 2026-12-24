@@ -11,7 +11,7 @@ use super::kernel32::{Bool, FALSE, TRUE};
 const MAX_PATH: usize = 260;
 const E_NOTIMPL: u32 = 0x8000_4001;
 
-trait Unit: Copy + PartialEq + From<u8> + Into<u32> {}
+pub(super) trait Unit: Copy + PartialEq + From<u8> + Into<u32> {}
 impl Unit for u8 {}
 impl Unit for u16 {}
 
@@ -46,7 +46,7 @@ fn is_sep<T: Unit>(x: T) -> bool {
     x == c(b'\\') || x == c(b'/')
 }
 /// Länge des Wurzelteils („C:\\“, „\\\\server\\share\\“, „\\“), der nicht entfernt wird
-fn root_len<T: Unit>(v: &[T]) -> usize {
+pub(super) fn root_len<T: Unit>(v: &[T]) -> usize {
     if v.len() >= 2 && v[1] == c(b':') {
         return if v.len() >= 3 && is_sep(v[2]) { 3 } else { 2 };
     }
@@ -768,7 +768,7 @@ unsafe extern "win64" fn PathMatchSpecA(file: *const u8, spec: *const u8) -> Boo
 }
 
 /// „.“ und „..“ auflösen, ohne über die Wurzel hinauszugehen
-fn canonicalize(s: &str) -> String {
+pub(super) fn canonicalize(s: &str) -> String {
     let v: Vec<u16> = s.encode_utf16().collect();
     let r = root_len(&v);
     let (root, rest) = s.split_at(String::from_utf16_lossy(&v[..r]).len());
@@ -1006,11 +1006,23 @@ extern "win64" fn ColorAdjustLuma(rgb: u32, n: i32, scale: Bool) -> u32 {
     hls_to_rgb(h, l.clamp(0, HLSMAX), s)
 }
 
+/// IsOS (Ordinalzahl 437), Werte laut Microsoft-Dokumentation. NSIS-Installer entscheiden damit,
+/// ob es eine 64-Bit-Sicht der Registry gibt; ohne sie lassen sie ihre Einträge still weg.
+extern "win64" fn IsOS(what: u32) -> i32 {
+    match what {
+        // NT, NT 4 oder neuer, Windows 2000 oder neuer, XP oder neuer, Professional
+        1 | 3 | 7 | 18 | 20 => 1,
+        30 => crate::wow::active() as i32, // OS_WOW6432
+        _ => 0,
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
+        IsOS,
         PathFileExistsW,
         PathFileExistsA,
         PathIsDirectoryW,

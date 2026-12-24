@@ -27,6 +27,7 @@ pub(crate) fn override32_shell(name: &str) -> Option<usize> {
         "SHGetFileInfoW" => SHGetFileInfoW32 as *const () as usize,
         "SHFileOperationW" => SHFileOperationW32 as *const () as usize,
         "ShellExecuteExW" => ShellExecuteExW32 as *const () as usize,
+        "ShellExecuteExA" => ShellExecuteExA32 as *const () as usize,
         _ => return None,
     };
     Some(f)
@@ -146,6 +147,12 @@ unsafe extern "win64" fn SHFileOperationW32(op: *mut u8) -> i32 {
 /// SHELLEXECUTEINFOW: alle Felder 4 Byte breit, also ohne Packungsfragen (60 Byte)
 const SHELLEXECUTEINFO_L: &[u8] = b"wwpppppwppppwpp";
 unsafe extern "win64" fn ShellExecuteExW32(info: *mut u8) -> i32 {
+    shell_execute_ex32(info, true)
+}
+unsafe extern "win64" fn ShellExecuteExA32(info: *mut u8) -> i32 {
+    shell_execute_ex32(info, false)
+}
+unsafe fn shell_execute_ex32(info: *mut u8, wide: bool) -> i32 {
     if info.is_null() || *(info as *const u32) < 60 {
         crate::teb::set_last_error(87);
         return 0;
@@ -153,7 +160,8 @@ unsafe extern "win64" fn ShellExecuteExW32(info: *mut u8) -> i32 {
     let mut b = [0u64; 14];
     wow::convert(SHELLEXECUTEINFO_L, info, false, b.as_mut_ptr() as *mut u8);
     *(b.as_mut_ptr() as *mut u32) = 112;
-    let r = super::shell32::ShellExecuteExW(b.as_mut_ptr() as *mut u8);
+    let b64 = b.as_mut_ptr() as *mut u8;
+    let r = if wide { super::shell32::ShellExecuteExW(b64) } else { super::shell32::ShellExecuteExA(b64) };
     wow::convert(SHELLEXECUTEINFO_L, b.as_ptr() as *const u8, true, info);
     *(info as *mut u32) = 60;
     r
