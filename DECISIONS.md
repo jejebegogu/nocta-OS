@@ -1182,3 +1182,19 @@ entlang der Kanten auf Radius + Rand und innen im runden Eckstück; mitten an de
 Fensterinnere frei (Bildlaufleisten). Super + rechte Maustaste ändert die Größe an der
 nächstgelegenen Ecke. Alt+Tab ändert beim Blättern die Stapelreihenfolge nicht; nur die Auswahl
 kommt beim Loslassen nach vorn. Strg+Umschalt+Esc öffnet die Aufgabenverwaltung (umbelegbar).
+
+## D-099 · 2026-12-24 · angenommen · Keine Bildarbeit in Fenstergröße auf dem Prozessor, Glas nur bei Änderung in Reichweite
+**Kontext:** Auf dem echten PC (RTX 5070 Ti, 3440×1440) stand das Bild beim Öffnen jedes Fensters
+und bei Super etwa eine halbe Sekunde; Überfahren der Einstellungen ruckelte. Gemessen: Der
+Fensterschatten wurde bei jeder Größen- und Fokusänderung in voller Größe auf dem Prozessor
+weichgezeichnet (3420×1360: 1047 ms). Jede Zeichnung eines Fensters ließ das Glas von Leiste und
+Dock neu rechnen, und jede Sekunde wurde je Fenster der ganze Bildschirm von der GPU zurückgelesen.
+**Entscheidung:** Schatten werden einmal klein gerechnet und gestreckt (Ecken fest, Kanten und
+Mitte gedehnt; bildgleich bis auf eine Rundungsstufe), der Bauch ist nur noch ein Streifen am
+unteren Rand. Glas nimmt nur die Elemente in Reichweite seines Weichzeichners auf und rechnet nur
+neu, wenn sich dort etwas ändert. Standbilder für selbst schließende Apps bleiben auf der GPU und
+werden erst beim Schließen gelesen. Zeigerbewegung fordert selbst ein Bild an. Angeheftete Fenster
+liegen in einer eigenen Höhenstufe des `Space` statt nachträglich umsortiert zu werden.
+**Folgen:** Neue Effekte am Fenster dürfen im Bildpfad weder in Fenstergröße auf dem Prozessor
+rechnen noch die GPU auslesen. Aussetzer stehen als „RUCKLER …“ im Sitzungsprotokoll und in
+`nocta-ctl report` (Einstellungen → System → Diagnose).

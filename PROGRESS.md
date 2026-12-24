@@ -19,6 +19,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Hänger beim Öffnen, bei Super und beim Überfahren; Flackern angehefteter Fenster (D-099)
+- Messung vorher → nachher, 3440×1440, Software-GL ohne Grafikkarte, längster Stillstand der Hauptschleife:
+  maximiertes Fenster öffnen 1579 → 255 ms, Starter 1176 → 256 ms, kleines Fenster 305 → 52 ms,
+  Einstellungen überfahren 179 → 25 ms (Glasaufnahmen dabei 60 → 0). Auf der echten NVIDIA-Karte noch nicht gemessen.
+- Zeigerbewegung allein löst ein Bild aus; verlorene VBlanks und Zeichenfehler lassen das Bild nicht mehr stehen.
+- Angeheftete Fenster flackern nicht mehr, wenn dahinter ein Fenster gezogen wird.
+- Glas an Leiste und Dock mischt am Bildschirmrand keine Farben vom gegenüberliegenden Rand mehr ein.
+- Neu: Einstellungen → System → Diagnose (Grafiktreiber, „Bericht erstellen“), `nocta-ctl report`.
+- Nachweis: `pointer_motion_alone_draws_new_frames`, `gles_moving_pointer_reads_nothing_back_until_window_closes`,
+  `pinned_window_stays_on_top_during_drag`, `stretched_shadow_equals_full_raster`, `belly_strip_equals_full_body`.
 ### 2026-12-24 · Wackel-Zeiger, runde Hover-Füllung, Dunkelmodus für fremde Apps (Design-Thread)
 - Zum Finden schütteln erst ab dem 3. Hin und Her (je Achse gezählt), Regler 2–6 in Eingabe & Geräte.
 - „Öffnen“ im App-Center und Bildschirmkacheln: Hover-Füllung bleibt in der Rundung.

@@ -335,6 +335,11 @@ impl Nocta {
     }
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        if self.pointer_location != pos {
+            // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis
+            // zufällig etwas anderes (Uhr, App) ein neues Bild auslöst.
+            self.needs_redraw = true;
+        }
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
         self.switch_pointer_motion(pos);
