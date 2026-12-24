@@ -1,0 +1,253 @@
+//! Fehlerbericht (Einstellungen → System, `nocta-ctl report`): sammelt in einer Textdatei, was zum
+//! Suchen von Rucklern und Grafikfehlern nötig ist. Es wird nichts verschickt.
+//!
+//! Bewusst sparsam: aus den Protokollen nur Zeilen des Compositors und Kernelzeilen zu Grafik, USB
+//! und Eingabe; Benutzername, Rechnername, Seriennummern und Netzadressen bleiben draußen.
+
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Kernelzeilen, die bei Rucklern helfen (klein geschrieben verglichen)
+const KERNEL: [&str; 16] = [
+    "nvrm",
+    "nvidia",
+    "xid",
+    "drm",
+    "usb",
+    "hid",
+    "logitech",
+    "input:",
+    "hung",
+    "lockup",
+    "stall",
+    "clocksource",
+    "tsc",
+    "mce",
+    "throttl",
+    "out of memory",
+];
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+fn run(cmd: &str, args: &[&str]) -> Option<String> {
+    let o = Command::new(cmd).args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    let t = String::from_utf8_lossy(&o.stdout).trim_end().to_string();
+    (o.status.success() && !t.is_empty()).then_some(t)
+}
+
+/// Farbcodes (ESC [ … Buchstabe) entfernen
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            for d in it.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Zeilen des Compositors aus dem Sitzungsprotokoll (dort landen auch Ausgaben aller Apps)
+fn session_lines(text: &str) -> Vec<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(strip_ansi)
+        // Kürzel enthalten eigene Befehle des Nutzers
+        .filter(|l| (l.contains("nocta_compositor") || l.contains("nocta-compositor") || l.contains("smithay")) && !l.contains("Kürzel"))
+        .collect();
+    // Anfang (Treiber, Bildschirme, Geräte) und Ende (jüngste Aussetzer)
+    let n = lines.len();
+    if n <= 500 {
+        return lines;
+    }
+    let mut v = lines[..200].to_vec();
+    v.push(format!("… {} Zeilen ausgelassen …", n - 500));
+    v.extend_from_slice(&lines[n - 300..]);
+    v
+}
+
+fn kernel_lines(text: &str) -> Vec<String> {
+    let mut v: Vec<String> = text
+        .lines()
+        .filter(|l| {
+            let l = l.to_lowercase();
+            KERNEL.iter().any(|k| l.contains(k)) && !l.contains("serialnumber:") && !l.contains("uuid")
+        })
+        .map(str::to_string)
+        .collect();
+    if v.len() > 600 {
+        v.drain(..v.len() - 600);
+    }
+    v
+}
+
+/// Netzadressen der Form aa:bb:cc:dd:ee:ff unkenntlich machen
+fn mask_macs(line: &str) -> String {
+    let b = line.as_bytes();
+    let is_mac = |i: usize| i + 17 <= b.len() && (0..17).all(|k| if k % 3 == 2 { b[i + k] == b':' } else { b[i + k].is_ascii_hexdigit() });
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        if is_mac(i) {
+            out.extend_from_slice(b"XX:XX:XX:XX:XX:XX");
+            i += 17;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn anonymize(text: &str, home: &str, host: &str) -> String {
+    let user = home.rsplit('/').next().unwrap_or("");
+    text.lines()
+        .map(|l| {
+            let mut l = mask_macs(l);
+            if home.len() > 1 {
+                l = l.replace(home, "~");
+            }
+            // Sehr kurze Namen würden mitten in Wörtern ersetzt
+            for (name, by) in [(user, "NUTZER"), (host, "RECHNER")] {
+                if name.len() >= 4 && name != "nocta" {
+                    l = l.replace(name, by);
+                }
+            }
+            l + "\n"
+        })
+        .collect()
+}
+
+/// Wer zeichnet das Bild? `stats` ist die Antwort der Compositor-IPC.
+pub fn graphics_line(stats: &Value) -> String {
+    let r = stats["renderer"].as_str().unwrap_or("");
+    let low = r.to_lowercase();
+    if stats["frames"].is_null() {
+        "unbekannt (Compositor antwortet nicht)".into()
+    } else if r.is_empty() {
+        "unbekannt (keine Auskunft von der Grafik)".into()
+    } else if low.contains("llvmpipe") || low.contains("softpipe") || low.contains("swrast") {
+        format!("ACHTUNG, ohne Grafikkarte: Der Prozessor zeichnet alles ({r})")
+    } else {
+        format!("Grafikkarte zeichnet: {r}")
+    }
+}
+
+fn documents() -> PathBuf {
+    run("xdg-user-dir", &["DOCUMENTS"]).map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(home)
+}
+
+/// Kurzauskunft für die Einstellungen: {"ok", "graphics", "software"}
+pub fn status() -> Value {
+    let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
+    let line = graphics_line(&stats);
+    json!({"ok": true, "graphics": line, "software": line.starts_with("ACHTUNG")})
+}
+
+/// Bericht schreiben; liefert den Pfad.
+pub fn create() -> Result<PathBuf, String> {
+    let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
+    let screens = crate::ipc_timeout(&json!({"cmd": "backend"}), 3000).unwrap_or_default();
+    let now = chrono::Local::now();
+    let mut t = format!("Nocta-Fehlerbericht vom {}\n\n", now.format("%d.%m.%Y %H:%M:%S"));
+    t += &format!("Grafik: {}\n", graphics_line(&stats));
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let mut section = |title: &str, body: String| {
+        t += &format!("\n== {title} ==\n{}\n", if body.trim().is_empty() { "(nichts)" } else { body.trim_end() });
+    };
+    let stalls = stats["stalls"]
+        .as_object()
+        .filter(|m| !m.is_empty())
+        .map(|m| m.iter().map(|(k, v)| format!("{k}: {}×, längster {} ms\n", v["count"], v["worst_ms"])).collect::<String>());
+    section("Aussetzer seit der Anmeldung", stalls.unwrap_or_else(|| "keine gemessen".into()));
+    section("Bildschirme", serde_json::to_string_pretty(&screens["screens"]).unwrap_or_default());
+    let mut sys = String::new();
+    for (k, p) in [("Kernel", "/proc/sys/kernel/osrelease"), ("Mainboard", "/sys/class/dmi/id/board_name"), ("Last", "/proc/loadavg")] {
+        sys += &format!("{k}: {}\n", read(p).trim());
+    }
+    if let Some(cpu) = read("/proc/cpuinfo").lines().find(|l| l.starts_with("model name")) {
+        sys += &format!("Prozessor: {}\n", cpu.split(':').nth(1).unwrap_or("").trim());
+    }
+    sys += &format!("Paket: {}\n", run("dpkg-query", &["-W", "nocta-desktop"]).unwrap_or_default());
+    section("System", sys);
+    section(
+        "NVIDIA-Treiber",
+        format!(
+            "{}\n{}",
+            read("/proc/driver/nvidia/version"),
+            run("nvidia-smi", &["--query-gpu=name,driver_version,pstate,temperature.gpu,utilization.gpu,memory.used", "--format=csv"])
+                .unwrap_or_default()
+        ),
+    );
+    section("Grafikkarten", run("lspci", &["-k", "-d", "::03xx"]).unwrap_or_default());
+    section("USB-Geräte", run("lsusb", &[]).unwrap_or_default() + "\n" + &run("lsusb", &["-t"]).unwrap_or_default());
+    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/state")).join("nocta");
+    for (title, f) in [("Sitzungsprotokoll", "session.log"), ("Sitzungsprotokoll davor", "session.log.1")] {
+        // Apps schreiben beliebige Bytes hinein
+        let text = std::fs::read(state.join(f)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        section(title, session_lines(&text).join("\n"));
+    }
+    // Das Kernelprotokoll darf nur der Verwalter lesen: ohne Recht fragt polkit einmal nach dem Passwort
+    let j = ["-k", "-b", "--no-pager", "--no-hostname", "-o", "short-precise"];
+    let kernel = run("journalctl", &j).filter(|t| t.lines().count() > 5).or_else(|| {
+        let mut a = vec!["journalctl"];
+        a.extend_from_slice(&j);
+        run("pkexec", &a)
+    });
+    section(
+        "Kernel (Grafik, USB, Eingabe)",
+        match kernel {
+            Some(k) => kernel_lines(&k).join("\n"),
+            None => "nicht lesbar (Passwortabfrage abgebrochen?)".into(),
+        },
+    );
+    let host = read("/etc/hostname");
+    let text = anonymize(&t, &home().to_string_lossy(), host.trim());
+    let path = documents().join(format!("nocta-fehlerbericht-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
+    write(&path, &text)?;
+    Ok(path)
+}
+
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(path, text).map_err(|e| format!("{} nicht schreibbar: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_keeps_only_compositor_lines_without_colors() {
+        let log = "\x1b[2m2026\x1b[0m \x1b[33m WARN\x1b[0m nocta_compositor::watchdog: RUCKLER x\nirgendeine App: geheimer Text\n";
+        assert_eq!(session_lines(log), ["2026  WARN nocta_compositor::watchdog: RUCKLER x"]);
+        let long: String = (0..900).map(|i| format!("nocta_compositor: {i}\n")).collect();
+        let l = session_lines(&long);
+        assert_eq!(l.len(), 501);
+        assert!(l[0].ends_with(": 0") && l[500].ends_with(": 899"));
+    }
+
+    #[test]
+    fn report_hides_names_addresses_and_serials() {
+        let t = anonymize("/home/erika/x erika büro-pc 0a:1B:2c:3d:4e:5f ä", "/home/erika", "büro-pc");
+        assert_eq!(t, "~/x NUTZER RECHNER XX:XX:XX:XX:XX:XX ä\n");
+        let k = kernel_lines("usb 1-2: SerialNumber: ABC\nusb 1-2: USB disconnect\nwlan0: verbunden mit Heimnetz\nNVRM: Xid 79");
+        assert_eq!(k, ["usb 1-2: USB disconnect", "NVRM: Xid 79"]);
+    }
+
+    #[test]
+    fn report_names_software_rendering() {
+        assert!(graphics_line(&json!({"frames": 1, "renderer": "llvmpipe (LLVM 19)"})).starts_with("ACHTUNG"));
+        assert!(
+            graphics_line(&json!({"frames": 1, "renderer": "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2"})).starts_with("Grafikkarte zeichnet")
+        );
+        assert!(graphics_line(&Value::Null).starts_with("unbekannt"));
+    }
+}

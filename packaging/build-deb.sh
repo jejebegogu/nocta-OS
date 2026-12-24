@@ -50,7 +50,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
-Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend
+Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream
 Recommends: ffmpeg
 Section: x11
 Priority: optional

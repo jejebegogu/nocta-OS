@@ -254,10 +254,7 @@ impl Nocta {
         self.osk_release(time);
         self.needs_redraw = true;
         match key.code {
-            HIDE => {
-                self.osk.dismissed = true;
-                self.osk_hide();
-            }
+            HIDE => self.osk_dismiss(),
             SHIFT => self.osk.shift = (self.osk.shift + 1) % 3,
             CTRL => self.osk.ctrl = !self.osk.ctrl,
             ALTGR => self.osk.altgr = !self.osk.altgr,
@@ -411,6 +408,12 @@ impl Nocta {
         self.osk.since = Some(Instant::now());
         self.osk_make_room();
         self.needs_redraw = true;
+    }
+
+    /// Von Hand schließen: bleibt zu, bis wieder ein Textfeld angetippt wird
+    pub fn osk_dismiss(&mut self) {
+        self.osk.dismissed = true;
+        self.osk_hide();
     }
 
     pub fn osk_hide(&mut self) {

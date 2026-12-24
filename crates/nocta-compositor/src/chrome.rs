@@ -574,10 +574,16 @@ pub fn body(w: i32, h: i32, maximized: bool, backdrop: Option<&[u8]>, scale: i32
     body_impl(w, h, maximized, Some(backdrop), scale)
 }
 
-/// Körper ohne Glasgrund (nur der Bauch); Grund, Tönung, Körnung von der GPU.
-pub fn body_overlay(w: i32, h: i32, maximized: bool, scale: i32) -> Vec<u8> {
-    body_impl(w, h, maximized, None, scale)
+/// Körper ohne Glasgrund: nur der Bauch, ein Streifen am unteren Rand (darüber ist alles
+/// durchsichtig). Liefert Pixel und Höhe (logisch). Grund, Tönung, Körnung kommen von der GPU.
+pub fn body_overlay(w: i32, h: i32, maximized: bool, scale: i32) -> (Vec<u8>, i32) {
+    // doppelter Radius: `rounded_rect` begrenzt Radien auf die halbe Höhe
+    let strip = h.max(1).min((2.0 * window_radius(maximized)).max(BELLY).ceil() as i32 + 1);
+    (body_impl(w, strip, maximized, None, scale), strip)
 }
+
+/// Höhe des Bauchschattens am unteren Fensterrand
+const BELLY: f32 = 14.0;
 
 fn body_impl(w: i32, h: i32, maximized: bool, backdrop: Option<Option<&[u8]>>, scale: i32) -> Vec<u8> {
     let t = tokens();
@@ -592,7 +598,7 @@ fn body_impl(w: i32, h: i32, maximized: bool, backdrop: Option<Option<&[u8]>>, s
         grain(&mut pm, nocta_design::look::look().window_grain());
     }
     // Bauch: inset 0 -14px 24px -12px belly
-    let belly = 14.0f32.min(hf);
+    let belly = BELLY.min(hf);
     pm.fill_path(&shape, &vgradient(hf - belly, hf, with_alpha(t.color("belly"), 0.0), t.color("belly")), FillRule::Winding, tf, None);
     to_argb8888(&pm)
 }
@@ -711,11 +717,13 @@ fn panel_impl(w: i32, h: i32, radius: f32, backdrop: Option<&[u8]>, scale: i32) 
     to_argb8888(&pm)
 }
 
+const PANEL_SHADOWS: [&str; 2] = ["window-contact", "window-inactive"];
+
 /// Weicher Schatten unter einer Shell-Fläche (eine Ebene unter den Fenstern: `window-inactive`).
 pub fn panel_shadow(w: i32, h: i32, radius: f32, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
-    let names = ["window-contact", "window-inactive"];
+    let names = PANEL_SHADOWS;
     let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
     let (pw, ph) = ((w.max(1) + 2 * pad) * k, (h.max(1) + 2 * pad) * k);
     let mut pm = Pixmap::new(pw as u32, ph as u32).unwrap();
@@ -787,15 +795,19 @@ fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, s: &nocta_des
     }
 }
 
+fn frame_shadows(active: bool) -> &'static [&'static str] {
+    if active {
+        &["window-active-far", "window-active", "window-contact"]
+    } else {
+        &["window-inactive-far", "window-inactive", "window-contact"]
+    }
+}
+
 /// Tiefenebene eines Fensters: Kontakt + nahe + ferne Schattenschicht. Unter dem Fenster
 /// selbst bleibt der Puffer leer (sonst würde der Schatten durch das Glas scheinen).
 pub fn frame(key: &FrameKey) -> Frame {
     let t = tokens();
-    let names: &[&str] = if key.active {
-        &["window-active-far", "window-active", "window-contact"]
-    } else {
-        &["window-inactive-far", "window-inactive", "window-contact"]
-    };
+    let names = frame_shadows(key.active);
     let (w, h) = (key.width.max(1), key.height.max(1));
     let pad = {
         names
@@ -825,6 +837,104 @@ pub fn frame(key: &FrameKey) -> Frame {
     Frame { pixels: to_argb8888(&pm), size: (pw, ph), offset: (-pad, -pad) }
 }
 
+/// Ein Bild, dessen Mitte sich waagerecht und senkrecht wiederholt: `small` wird an der Spalte
+/// `cut.0` und der Zeile `cut.1` auf `size` gestreckt (Neun-Felder-Schnitt). Gerätepixel.
+pub struct Stretch {
+    pub small: std::rc::Rc<Frame>,
+    pub cut: (i32, i32),
+    pub size: (i32, i32),
+}
+
+impl Stretch {
+    /// Felder als (Quelle, Ziel), jeweils (x, y, Breite, Höhe)
+    #[allow(clippy::type_complexity)]
+    pub fn parts(&self) -> Vec<((i32, i32, i32, i32), (i32, i32, i32, i32))> {
+        // (Quelle, Länge, Ziel, Ziellänge) je Achse: Anfang, gestreckte Mitte, Ende
+        let axis = |small: i32, cut: i32, size: i32| {
+            let end = small - cut - 1;
+            [(0, cut, 0, cut), (cut, 1, cut, size - cut - end), (cut + 1, end, size - end, end)]
+        };
+        let xs = axis(self.small.size.0, self.cut.0, self.size.0);
+        let ys = axis(self.small.size.1, self.cut.1, self.size.1);
+        let mut v = Vec::with_capacity(9);
+        for (sy, sh, dy, dh) in ys {
+            for (sx, sw, dx, dw) in xs {
+                if dw > 0 && dh > 0 {
+                    v.push(((sx, sy, sw, sh), (dx, dy, dw, dh)));
+                }
+            }
+        }
+        v
+    }
+
+    /// Auf der CPU ausschreiben (Renderer ohne `compose`)
+    pub fn expand(&self) -> Vec<u8> {
+        let (sw, w) = (self.small.size.0 as usize * 4, self.size.0 as usize * 4);
+        let (cx, cy) = (self.cut.0 as usize * 4, self.cut.1);
+        let tail = sw - cx - 4;
+        let mut out = Vec::with_capacity(w * self.size.1 as usize);
+        let grow = self.size.1 - self.small.size.1;
+        for y in 0..self.size.1 {
+            let sy = if y <= cy { y } else { (y - grow).max(cy) } as usize;
+            let src = &self.small.pixels[sy * sw..(sy + 1) * sw];
+            out.extend_from_slice(&src[..cx]);
+            for _ in 0..(w - cx - tail) / 4 {
+                out.extend_from_slice(&src[cx..cx + 4]);
+            }
+            out.extend_from_slice(&src[sw - tail..]);
+        }
+        out
+    }
+}
+
+/// Wie weit ein Schatten von der Fensterkante nach innen wirkt (logisch): ab da ist er gleichmäßig
+fn shadow_reach(names: &[&str], r: f32) -> i32 {
+    let t = tokens();
+    let far = names.iter().map(|n| &t.shadows[*n].0).map(|s| s.blur + s.y.abs() + s.spread.abs()).fold(0.0, f32::max);
+    (far + r).ceil() as i32 + 4
+}
+
+/// Schatten in voller Größe aus einem kleinen gerechneten Bild (`make` für die kleine Größe).
+/// None: Fenster zu klein zum Strecken.
+fn stretch_shadow(w: i32, h: i32, k: i32, reach: i32, small: impl FnOnce(i32, i32) -> std::rc::Rc<Frame>) -> Option<Stretch> {
+    let side = 2 * reach + 1;
+    if w <= side || h <= side {
+        return None;
+    }
+    let f = small(side, side);
+    let cut = (f.size.0 / 2, f.size.1 / 2);
+    let size = (f.size.0 + (w - side) * k, f.size.1 + (h - side) * k);
+    Some(Stretch { small: f, cut, size })
+}
+
+/// Tiefenebene eines Fensters wie `frame`, aber ohne die ganze Fläche zu rechnen: Der Schatten
+/// ändert sich nur an Kanten und Ecken. Das kleine Bild gilt für alle Fenstergrößen und wird
+/// einmal gerechnet. In voller Größe dauerte das auf 3440×1440 rund eine Sekunde, bei jedem
+/// Fokuswechsel, und hielt den ganzen Bildschirm an.
+pub fn frame_stretch(key: &FrameKey) -> Option<Stretch> {
+    type Cache = Vec<((bool, bool, i32), std::rc::Rc<Frame>)>;
+    thread_local! { static SMALL: std::cell::RefCell<Cache> = const { std::cell::RefCell::new(Vec::new()) }; }
+    let reach = shadow_reach(frame_shadows(key.active), window_radius(key.maximized));
+    stretch_shadow(key.width, key.height, key.scale.max(1), reach, |w, h| {
+        let id = (key.active, key.maximized, key.scale);
+        SMALL.with(|c| {
+            let mut c = c.borrow_mut();
+            if let Some((_, f)) = c.iter().find(|(k, _)| *k == id) {
+                return f.clone();
+            }
+            let f = std::rc::Rc::new(frame(&FrameKey { width: w, height: h, ..key.clone() }));
+            c.push((id, f.clone()));
+            f
+        })
+    })
+}
+
+/// Schatten einer Shell-Fläche wie `panel_shadow`, gestreckt aus einem kleinen Bild
+pub fn panel_shadow_stretch(w: i32, h: i32, radius: f32, scale: i32) -> Option<Stretch> {
+    let reach = shadow_reach(&PANEL_SHADOWS, radius);
+    stretch_shadow(w, h, scale.max(1), reach, |sw, sh| std::rc::Rc::new(panel_shadow(sw, sh, radius, scale)))
+}
+
 /// Separabler Boxblur auf einer Alpha-Maske.
 pub fn box_blur(m: &mut [f32], w: i32, h: i32, r: i32) {
     let mut tmp = vec![0f32; m.len()];
@@ -840,14 +950,22 @@ pub fn box_blur(m: &mut [f32], w: i32, h: i32, r: i32) {
             acc += m[row + (x + r + 1).clamp(0, w - 1) as usize] - m[row + (x - r).clamp(0, w - 1) as usize];
         }
     }
-    for x in 0..w {
-        let mut acc = 0.0;
-        for y in -r..=r {
-            acc += tmp[(y.clamp(0, h - 1) * w + x) as usize];
+    // Senkrecht zeilenweise mit einer Summe je Spalte: dieselbe Rechnung wie Spalte für Spalte,
+    // aber ohne für jedes Pixel eine andere Speicherzeile anzufassen
+    let wu = w as usize;
+    let row = |y: i32| (y.clamp(0, h - 1) * w) as usize;
+    let mut acc = vec![0f32; wu];
+    for y in -r..=r {
+        for (a, t) in acc.iter_mut().zip(&tmp[row(y)..row(y) + wu]) {
+            *a += t;
         }
-        for y in 0..h {
-            m[(y * w + x) as usize] = acc / n;
-            acc += tmp[((y + r + 1).clamp(0, h - 1) * w + x) as usize] - tmp[((y - r).clamp(0, h - 1) * w + x) as usize];
+    }
+    for y in 0..h {
+        let (add, sub) = (row(y + r + 1), row(y - r));
+        let out = &mut m[row(y)..row(y) + wu];
+        for (((o, a), p), q) in out.iter_mut().zip(acc.iter_mut()).zip(&tmp[add..add + wu]).zip(&tmp[sub..sub + wu]) {
+            *o = *a / n;
+            *a += p - q;
         }
     }
 }
@@ -1669,7 +1787,7 @@ fn osk_key(pm: &mut Pixmap, key: &crate::osk::Key, pressed: bool, ox: f32, oy: f
         let s = Stroke { width: 1.0, ..Stroke::default() };
         pm.stroke_path(&p, &vgradient(y, y + h, with_alpha(e, 0.25), with_alpha(e, 0.03)), &s, tf, None);
     }
-    let col = t.color("text-primary");
+    let col = t.color(if pressed || key.on { "text-on-accent" } else { "text-primary" });
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     if key.special && osk_symbol(pm, &key.label, cx, cy, col, tf) {
         return;
@@ -1769,4 +1887,60 @@ pub fn osk_button(size: i32, scale: i32) -> Frame {
     let c = size as f32 / 2.0;
     osk_symbol(&mut pm, "keyboard", c, c, tokens().color("text-primary"), tf);
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+#[cfg(test)]
+mod stretch_tests {
+    use super::*;
+
+    /// Gestreckter Schatten = voll gerechneter Schatten (höchstens Rundung um eine Stufe)
+    #[test]
+    fn stretched_shadow_equals_full_raster() {
+        let same = |full: &Frame, st: &Stretch, what: &str| {
+            assert_eq!(full.size, st.size, "{what}");
+            assert_eq!(full.offset, st.small.offset, "{what}");
+            let e = st.expand();
+            assert_eq!(e.len(), full.pixels.len(), "{what}");
+            let worst = e.iter().zip(&full.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(worst <= 1, "{what}: Abweichung {worst}");
+        };
+        for active in [true, false] {
+            for scale in [1, 2] {
+                let k = FrameKey { width: 700, height: 460, active, maximized: false, scale };
+                same(&frame(&k), &frame_stretch(&k).unwrap(), &format!("Fenster {active} {scale}"));
+            }
+        }
+        same(&panel_shadow(500, 300, 22.0, 1), &panel_shadow_stretch(500, 300, 22.0, 1).unwrap(), "Shell");
+        assert!(frame_stretch(&FrameKey { width: 120, height: 90, active: true, maximized: false, scale: 1 }).is_none());
+        assert!(panel_shadow_stretch(1200, 40, 20.0, 1).is_none());
+    }
+
+    #[test]
+    fn stretch_parts_cover_target_once() {
+        let small = std::rc::Rc::new(Frame { pixels: vec![0; 7 * 5 * 4], size: (7, 5), offset: (0, 0) });
+        let st = Stretch { small, cut: (3, 2), size: (20, 11) };
+        let mut hit = vec![0; 20 * 11];
+        for (_, (x, y, w, h)) in st.parts() {
+            for yy in y..y + h {
+                for xx in x..x + w {
+                    hit[(yy * 20 + xx) as usize] += 1;
+                }
+            }
+        }
+        assert!(hit.iter().all(|h| *h == 1));
+        assert_eq!(st.expand().len(), 20 * 11 * 4);
+    }
+
+    /// Bauch-Streifen = unterer Rand des ganzen Körpers, darüber ist nichts
+    #[test]
+    fn belly_strip_equals_full_body() {
+        let (w, h) = (300, 200);
+        let full = body_impl(w, h, false, None, 1);
+        let (strip, sh) = body_overlay(w, h, false, 1);
+        let at = ((h - sh) * w * 4) as usize;
+        assert!(full[..at].iter().all(|b| *b == 0));
+        assert_eq!(full.len() - at, strip.len());
+        let worst = full[at..].iter().zip(&strip).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 1, "Abweichung {worst}");
+    }
 }

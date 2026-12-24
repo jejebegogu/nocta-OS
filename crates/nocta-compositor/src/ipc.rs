@@ -8,6 +8,7 @@
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
+//! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -100,7 +101,21 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }
         }
-        Some("stats") => json!({"ok": true, "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed)}),
+        Some("stats") => {
+            let graphics = match &mut state.backend {
+                crate::state::Backend::Drm(b) => Some(crate::drm::graphics(b)),
+                _ => None,
+            };
+            json!({
+                "ok": true,
+                "glass_captures": crate::render::GLASS_CAPTURES.load(std::sync::atomic::Ordering::Relaxed),
+                "snapshot_reads": crate::render::SNAPSHOT_READS.load(std::sync::atomic::Ordering::Relaxed),
+                "frames": state.screencopy.total_renders(),
+                "stalls": crate::watchdog::stats(),
+                "driver": graphics.as_ref().map(|g| g.0.clone()),
+                "renderer": graphics.as_ref().map(|g| g.1.clone()),
+            })
+        }
         // Bildschirm an-/abstecken simulieren (headless, Tests von hotplug.rs)
         Some("hotplug") => {
             let name = req.get("name").and_then(Value::as_str).unwrap_or("");
@@ -360,6 +375,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Err(e) => json!({"ok": false, "error": e}),
             }
         }
+        // Standbild fürs Bildschirmfoto (freeze.rs), solange Prozess `pid` läuft
+        Some("freeze") => {
+            let Some(pid) = req.get("pid").and_then(Value::as_u64) else {
+                return json!({"ok": false, "error": "pid fehlt"});
+            };
+            json!({"ok": state.freeze_screens(req.get("area").and_then(Value::as_bool).unwrap_or(false), Some(pid as u32))})
+        }
         // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.
         Some("pointer") => {
             use smithay::backend::input::ButtonState;
@@ -473,7 +495,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("osk") => {
             match req.get("show").and_then(Value::as_bool) {
                 Some(true) => state.osk_show(true),
-                Some(false) => state.osk_hide(),
+                Some(false) => state.osk_dismiss(),
                 None => {}
             }
             let rect = |r: smithay::utils::Rectangle<i32, smithay::utils::Logical>| json!([r.loc.x, r.loc.y, r.size.w, r.size.h]);

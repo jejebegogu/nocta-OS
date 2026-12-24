@@ -8,10 +8,12 @@
 //!
 //! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`.
 
+use crate::decorations;
 use crate::outputs::{self, OutputConf};
 use crate::state::Nocta;
+use smithay::desktop::Window;
 use smithay::reexports::calloop::channel::{channel, Event};
-use smithay::utils::Transform;
+use smithay::utils::{Logical, Point, Rectangle, Transform};
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -98,6 +100,8 @@ pub struct TabletState {
     pub orientation: Option<Transform>,
     /// Automatisch gedrehter Bildschirm und seine eingestellte Drehung
     pub rotated: Option<(String, Transform)>,
+    /// Fenster vor dem Drehen: alte Lage und Größe, dazu wohin das Drehen sie geschoben hat
+    windows: Vec<(Window, Rectangle<i32, Logical>, Point<i32, Logical>)>,
     sensor: Option<Child>,
 }
 
@@ -236,6 +240,13 @@ impl Nocta {
             return;
         }
         self.touch_cancel(self.start_time.elapsed().as_millis() as u32);
+        // Ohne Tastatur anordnen, sonst schrumpften die Fenster auf den Platz darüber
+        let osk = self.osk.visible;
+        self.osk_hide();
+        let normal = base.unwrap_or(have);
+        if have == normal {
+            self.tablet.windows = self.free_windows();
+        }
         let mut conf = outputs::current(self);
         for c in conf.iter_mut().filter(|c| c.name == name) {
             c.transform = want;
@@ -247,8 +258,43 @@ impl Nocta {
                 tracing::warn!("Drehen fehlgeschlagen: {e}");
             }
         }
+        if want == normal {
+            self.restore_windows();
+        } else if have == normal {
+            let mut windows = std::mem::take(&mut self.tablet.windows);
+            for (w, _, moved) in &mut windows {
+                *moved = self.space.element_location(w).unwrap_or(*moved);
+            }
+            self.tablet.windows = windows;
+        }
+        if osk {
+            self.osk_show(false);
+        }
         self.osk_text_changed();
         self.needs_redraw = true;
+    }
+
+    fn free_windows(&self) -> Vec<(Window, Rectangle<i32, Logical>, Point<i32, Logical>)> {
+        let free = |w: &&Window| w.toplevel().is_some() && !decorations::is_maximized(w) && !decorations::is_fullscreen(w);
+        self.space
+            .elements()
+            .filter(free)
+            .filter_map(|w| self.space.element_location(w).map(|l| (w.clone(), Rectangle::new(l, w.geometry().size), l)))
+            .collect()
+    }
+
+    /// Zurück in der eingestellten Lage: Fenster, die das Drehen verschoben oder verkleinert hat
+    /// und die seitdem niemand bewegt hat, kommen an ihren alten Platz.
+    fn restore_windows(&mut self) {
+        for (w, old, moved) in std::mem::take(&mut self.tablet.windows) {
+            let Some(t) = w.toplevel() else { continue };
+            if self.space.element_location(&w) != Some(moved) || decorations::is_maximized(&w) || decorations::is_fullscreen(&w) {
+                continue;
+            }
+            t.with_pending_state(|s| s.size = Some(old.size));
+            t.send_pending_configure();
+            self.relocate(&w, old.loc);
+        }
     }
 
     /// Für das Speichern: die eingestellte statt der gerade automatisch gewählten Drehung

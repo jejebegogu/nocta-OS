@@ -549,6 +549,8 @@ fn output(c: &Compositor) -> Value {
 #[test]
 fn folding_rotates_and_unfolding_restores() {
     let c = start("rotate");
+    let mut a = App::open(&c, "Breit", "test", (1000, 500), PLAIN);
+    let at = window(&c, "Breit");
     // Im Laptop-Modus dreht sich nichts
     ipc(&c, json!({"cmd": "tablet", "folded": false}));
     ipc(&c, json!({"cmd": "tablet", "orientation": "left-up"}));
@@ -557,6 +559,9 @@ fn folding_rotates_and_unfolding_restores() {
         ipc(&c, json!({"cmd": "tablet", "folded": true, "orientation": dir}));
         assert_eq!(output(&c)["transform"], transform, "{dir}");
     }
+    // Hochkant ist das Fenster zu breit: es wird schmaler, zurückgedreht ist alles wie vorher
+    a.until("schmaler", |s| s.size.0 == 800);
+    a.draw((800, 500));
     // Der Touchscreen meldet weiter ungedrehte Panelkoordinaten: linke Kante liegt oben
     let p = ipc(&c, json!({"cmd": "touch", "action": "down", "panel": true, "x": 0.0, "y": 0.25}));
     ipc(&c, json!({"cmd": "touch", "action": "cancel"}));
@@ -568,6 +573,8 @@ fn folding_rotates_and_unfolding_restores() {
     assert!(saved.contains("normal") && !saved.contains("90"), "{saved}");
     ipc(&c, json!({"cmd": "tablet", "folded": false}));
     assert_eq!(output(&c)["transform"], "normal");
+    a.until("alte Größe", |s| s.size == (1000, 500));
+    assert_eq!(window(&c, "Breit"), at);
     // Abgeschaltet: bleibt stehen
     ipc(&c, json!({"cmd": "tablet", "rotate": false}));
     ipc(&c, json!({"cmd": "tablet", "folded": true, "orientation": "right-up"}));

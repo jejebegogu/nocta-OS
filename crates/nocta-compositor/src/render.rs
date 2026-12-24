@@ -19,7 +19,7 @@ use smithay::desktop::PopupManager;
 use smithay::output::Output;
 use smithay::reexports::pixman::Image;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Rectangle, Scale, Transform};
+use smithay::utils::{Physical, Rectangle, Scale, Transform};
 use smithay::wayland::seat::WaylandFocus;
 
 smithay::backend::renderer::element::render_elements! {
@@ -78,6 +78,39 @@ fn idle_snapshots() -> bool {
     *ON.get_or_init(|| std::env::var_os("NOCTA_NO_IDLE_SNAPSHOT").is_none())
 }
 
+/// Bereich eines Standbilds: Fenster samt Schattenrand, auf den Bildschirm beschnitten.
+/// Liefert ihn in Gerätepixeln des Ausgangs und als Rechteck (global, logisch).
+fn snapshot_area(
+    window: &smithay::desktop::Window,
+    loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    out_geo: Rectangle<i32, smithay::utils::Logical>,
+    phys: (i32, i32),
+    scale: f64,
+) -> Option<(Rectangle<i32, Physical>, Rectangle<f64, smithay::utils::Logical>)> {
+    let vr = decorations::visual_rect(window, loc);
+    let og = out_geo.to_f64();
+    let m = SNAPSHOT_MARGIN;
+    let x0 = (vr.loc.x - m).max(og.loc.x);
+    let y0 = (vr.loc.y - m).max(og.loc.y);
+    let x1 = (vr.loc.x + vr.size.w + m).min(og.loc.x + og.size.w);
+    let y1 = (vr.loc.y + vr.size.h + m).min(og.loc.y + og.size.h);
+    let px = |v: f64, o: f64| ((v - o) * scale).round() as i32;
+    let (cx0, cy0) = (px(x0, og.loc.x).clamp(0, phys.0), px(y0, og.loc.y).clamp(0, phys.1));
+    let (cx1, cy1) = (px(x1, og.loc.x).clamp(0, phys.0), px(y1, og.loc.y).clamp(0, phys.1));
+    let (cw, ch) = (cx1 - cx0, cy1 - cy0);
+    if cw <= 0 || ch <= 0 {
+        return None;
+    }
+    let rect = Rectangle::new((x0, y0).into(), (cw as f64 / scale, ch as f64 / scale).into());
+    Some((Rectangle::new((cx0, cy0).into(), (cw, ch).into()), rect))
+}
+
+fn snapshot_buffer(pixels: &[u8], area: Rectangle<i32, Physical>) -> Option<MemoryRenderBuffer> {
+    let (w, h) = (area.size.w, area.size.h);
+    (pixels.len() >= (w * h * 4) as usize)
+        .then(|| MemoryRenderBuffer::from_slice(pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None))
+}
+
 fn take_snapshot<R>(
     renderer: &mut R,
     group: &[NoctaElement<R>],
@@ -91,32 +124,62 @@ where
     R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
-    let pixels = {
-        let _w = crate::watchdog::enter(crate::watchdog::Stage::Snapshot);
-        renderer.capture_snapshot(group, phys, scale)?
+    let (area, rect) = snapshot_area(window, loc, out_geo, phys, scale)?;
+    let _w = crate::watchdog::enter(crate::watchdog::Stage::Snapshot);
+    let pixels = renderer.capture_snapshot(group, area, scale)?;
+    Some((snapshot_buffer(&pixels, area)?, rect))
+}
+
+/// Vorgehaltenes Bild eines Fensters für Apps, die sich selbst schließen. Mit GLES bleibt es als
+/// Textur auf der GPU und wird erst ausgelesen, wenn das Fenster wirklich verschwindet: Das
+/// Auslesen hält die Hauptschleife an, und mit ihr den Mauszeiger.
+pub struct KeptFrame {
+    data: Kept,
+    area: Rectangle<i32, Physical>,
+    rect: Rectangle<f64, smithay::utils::Logical>,
+}
+
+enum Kept {
+    Pixels(MemoryRenderBuffer),
+    Gpu(Box<dyn std::any::Any>),
+}
+
+fn keep_frame<R>(
+    renderer: &mut R,
+    group: &[NoctaElement<R>],
+    window: &smithay::desktop::Window,
+    loc: smithay::utils::Point<i32, smithay::utils::Logical>,
+    out_geo: Rectangle<i32, smithay::utils::Logical>,
+    phys: (i32, i32),
+    scale: f64,
+) -> Option<KeptFrame>
+where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    let (area, rect) = snapshot_area(window, loc, out_geo, phys, scale)?;
+    let _w = crate::watchdog::enter(crate::watchdog::Stage::Snapshot);
+    let data = match renderer.keep_snapshot(group, area, scale) {
+        Some(t) => Kept::Gpu(t),
+        None => Kept::Pixels(snapshot_buffer(&renderer.capture_snapshot(group, area, scale)?, area)?),
     };
-    let vr = decorations::visual_rect(window, loc);
-    let og = out_geo.to_f64();
-    let m = SNAPSHOT_MARGIN;
-    let x0 = (vr.loc.x - m).max(og.loc.x);
-    let y0 = (vr.loc.y - m).max(og.loc.y);
-    let x1 = (vr.loc.x + vr.size.w + m).min(og.loc.x + og.size.w);
-    let y1 = (vr.loc.y + vr.size.h + m).min(og.loc.y + og.size.h);
-    let px = |v: f64, o: f64| ((v - o) * scale).round() as i32;
-    let (cx0, cy0) = (px(x0, og.loc.x).clamp(0, phys.0), px(y0, og.loc.y).clamp(0, phys.1));
-    let (cx1, cy1) = (px(x1, og.loc.x).clamp(0, phys.0), px(y1, og.loc.y).clamp(0, phys.1));
-    let (cw, ch) = (cx1 - cx0, cy1 - cy0);
-    if cw <= 0 || ch <= 0 || pixels.len() < (phys.0 * phys.1 * 4) as usize {
-        return None;
-    }
-    let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
-    for y in cy0..cy1 {
-        let row = (y * phys.0 + cx0) as usize * 4;
-        crop.extend_from_slice(&pixels[row..row + cw as usize * 4]);
-    }
-    let buf = MemoryRenderBuffer::from_slice(&crop, Fourcc::Argb8888, (cw, ch), 1, Transform::Normal, None);
-    let rect = Rectangle::new((x0, y0).into(), (cw as f64 / scale, ch as f64 / scale).into());
-    Some((buf, rect))
+    Some(KeptFrame { data, area, rect })
+}
+
+/// Vorgehaltenes Bild in ein Standbild für die Schließen-Animation umwandeln
+fn kept_to_snapshot<R>(renderer: &mut R, k: KeptFrame) -> Option<(MemoryRenderBuffer, Rectangle<f64, smithay::utils::Logical>)>
+where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    let buf = match k.data {
+        Kept::Pixels(b) => b,
+        Kept::Gpu(t) => {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Snapshot);
+            snapshot_buffer(&renderer.read_kept(t, k.area)?, k.area)?
+        }
+    };
+    Some((buf, k.rect))
 }
 
 /// Elemente aus einem Standbild: Genie-Streifen oder ein ausblendendes Bild (Schließen).
@@ -323,17 +386,48 @@ where
     }
     /// Wie `capture_scene`, aber auf durchsichtigem Grund und mit Alphakanal
     /// (vormultipliziert) – für Standbilder einzelner Fenster (Genie-Effekt).
-    fn capture_snapshot(&mut self, _elements: &[NoctaElement<Self>], _size: (i32, i32), _scale: f64) -> Option<Vec<u8>> {
+    /// Nur der Bereich `area` (Gerätepixel des Ausgangs) wird gezeichnet und ausgelesen.
+    fn capture_snapshot(&mut self, _elements: &[NoctaElement<Self>], _area: Rectangle<i32, Physical>, _scale: f64) -> Option<Vec<u8>> {
         None
     }
-    /// Glas auf der GPU (gpu_glass.rs): Szene `elements` (Schlüssel `key`) als Textur,
+    /// Wie `capture_snapshot`, aber das Bild bleibt auf der GPU (kein Warten auf die Grafikkarte).
+    /// None = Renderer kann es nicht.
+    fn keep_snapshot(
+        &mut self,
+        _elements: &[NoctaElement<Self>],
+        _area: Rectangle<i32, Physical>,
+        _scale: f64,
+    ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+    /// Gestrecktes Bild (Schatten) auf der GPU in eine Textur zeichnen, statt die volle Größe zu
+    /// rechnen und hochzuladen. None = Renderer kann es nicht, dann `Stretch::expand`.
+    fn compose(&mut self, _s: &crate::chrome::Stretch) -> Option<<Self as smithay::backend::renderer::RendererSuper>::TextureId> {
+        None
+    }
+    /// Bild aus `keep_snapshot` auslesen
+    fn read_kept(&mut self, _kept: Box<dyn std::any::Any>, _area: Rectangle<i32, Physical>) -> Option<Vec<u8>> {
+        None
+    }
+    /// Runde Ecken eines Fensters ohne Nocta-Rahmen (D-094) auf der GPU, siehe gpu_glass::run_corners.
+    fn gpu_corners(
+        &mut self,
+        _elements: &[NoctaElement<Self>],
+        _size: (i32, i32),
+        _scale: f64,
+        _owner: &smithay::utils::user_data::UserDataMap,
+        _pane: &crate::gpu_glass::Pane,
+        _corner: i32,
+    ) -> Option<crate::gpu_glass::Corners<<Self as smithay::backend::renderer::RendererSuper>::TextureId>> {
+        None
+    }
+    /// Glas auf der GPU (gpu_glass.rs): Szene `elements` als Textur (nur der Teil um die Scheibe),
     /// weichgezeichnet, Scheibe und Ecken. None = Renderer kann es nicht, dann CPU-Glas.
     fn gpu_glass(
         &mut self,
         _elements: &[NoctaElement<Self>],
         _size: (i32, i32),
         _scale: f64,
-        _key: u64,
         _owner: &smithay::utils::user_data::UserDataMap,
         _req: &crate::gpu_glass::Request,
     ) -> Option<crate::gpu_glass::Output<<Self as smithay::backend::renderer::RendererSuper>::TextureId>> {
@@ -345,14 +439,42 @@ impl SceneCapture for PixmanRenderer {
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
         pixman_capture(self, elements, size, scale, clear_color())
     }
-    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
-        pixman_capture(self, elements, size, scale, [0.0; 4])
+    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], area: Rectangle<i32, Physical>, scale: f64) -> Option<Vec<u8>> {
+        pixman_capture(self, &shifted(elements, area), (area.size.w, area.size.h), scale, [0.0; 4])
     }
 }
 
-fn pixman_capture(
+/// Elemente so verschoben, dass `area` bei (0, 0) beginnt (Ausschnitt statt ganzem Bildschirm)
+fn shifted<E: smithay::backend::renderer::element::Element>(
+    elements: &[E],
+    area: Rectangle<i32, Physical>,
+) -> Vec<RelocateRenderElement<&E>> {
+    let off = smithay::utils::Point::from((-area.loc.x, -area.loc.y));
+    elements.iter().map(|e| RelocateRenderElement::from_element(e, off, Relocate::Relative)).collect()
+}
+
+/// Teil der Szene, der `area` berührt, dorthin verschoben, samt Inhaltsschlüssel. Was außerhalb
+/// liegt, zählt nicht mit: Ändert sich etwas mitten im Fenster, bleibt das Glas von Leiste und
+/// Dock unverändert, statt bei jedem Hover den ganzen Bildschirm neu zu zeichnen.
+fn scene_part<E: smithay::backend::renderer::element::Element>(
+    elements: &[E],
+    area: Rectangle<i32, Physical>,
+    scale: f64,
+) -> (Vec<RelocateRenderElement<&E>>, u64) {
+    let sc = Scale::from(scale);
+    let off = smithay::utils::Point::from((-area.loc.x, -area.loc.y));
+    let part: Vec<_> = elements
+        .iter()
+        .filter(|e| e.geometry(sc).overlaps(area))
+        .map(|e| RelocateRenderElement::from_element(e, off, Relocate::Relative))
+        .collect();
+    let key = scene_key(&part, (area.size.w, area.size.h), scale);
+    (part, key)
+}
+
+fn pixman_capture<E: smithay::backend::renderer::element::RenderElement<PixmanRenderer>>(
     r: &mut PixmanRenderer,
-    elements: &[NoctaElement<PixmanRenderer>],
+    elements: &[E],
     size: (i32, i32),
     scale: f64,
     clear: [f32; 4],
@@ -376,15 +498,60 @@ impl SceneCapture for GlesRenderer {
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
         gles_capture(self, elements, size, scale, clear_color(), false)
     }
-    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
-        gles_capture(self, elements, size, scale, [0.0; 4], true)
+    fn capture_snapshot(&mut self, elements: &[NoctaElement<Self>], area: Rectangle<i32, Physical>, scale: f64) -> Option<Vec<u8>> {
+        gles_capture(self, &shifted(elements, area), (area.size.w, area.size.h), scale, [0.0; 4], true)
+    }
+    fn keep_snapshot(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        area: Rectangle<i32, Physical>,
+        scale: f64,
+    ) -> Option<Box<dyn std::any::Any>> {
+        let tex = gles_scene_texture(self, &shifted(elements, area), (area.size.w, area.size.h), scale, [0.0; 4])?;
+        Some(Box::new(tex))
+    }
+    fn compose(&mut self, s: &crate::chrome::Stretch) -> Option<GlesTexture> {
+        let buf = MemoryRenderBuffer::from_slice(&s.small.pixels, Fourcc::Argb8888, s.small.size, 1, Transform::Normal, None);
+        let mut elements = Vec::new();
+        for ((sx, sy, sw, sh), (dx, dy, dw, dh)) in s.parts() {
+            let src = Rectangle::new((sx as f64, sy as f64).into(), (sw as f64, sh as f64).into());
+            let at = (dx as f64, dy as f64);
+            let e = MemoryRenderBufferRenderElement::from_buffer(self, at, &buf, None, Some(src), Some((dw, dh).into()), Kind::Unspecified);
+            elements.push(e.ok()?);
+        }
+        gles_scene_texture(self, &elements, s.size, 1.0, [0.0; 4])
+    }
+    fn read_kept(&mut self, kept: Box<dyn std::any::Any>, area: Rectangle<i32, Physical>) -> Option<Vec<u8>> {
+        let mut tex = *kept.downcast::<GlesTexture>().ok()?;
+        gles_read(self, &mut tex, (area.size.w, area.size.h), true)
+    }
+    fn gpu_corners(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        size: (i32, i32),
+        scale: f64,
+        owner: &smithay::utils::user_data::UserDataMap,
+        pane: &crate::gpu_glass::Pane,
+        corner: i32,
+    ) -> Option<crate::gpu_glass::Corners<GlesTexture>> {
+        if gpu_glass_off() {
+            return None;
+        }
+        let cache = owner.get_or_insert(|| std::cell::RefCell::new(crate::gpu_glass::CornerCache::<GlesTexture>::default()));
+        let area = crate::gpu_glass::region(pane, 0, size);
+        let (part, key) = scene_part(elements, area, scale);
+        let pane = crate::gpu_glass::Pane { x: pane.x - area.loc.x, y: pane.y - area.loc.y, ..*pane };
+        crate::gpu_glass::run_corners(self, cache, key, (area.size.w, area.size.h), &pane, corner, |r| {
+            let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
+            GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
+        })
     }
     fn gpu_glass(
         &mut self,
         elements: &[NoctaElement<Self>],
         size: (i32, i32),
         scale: f64,
-        key: u64,
         owner: &smithay::utils::user_data::UserDataMap,
         req: &crate::gpu_glass::Request,
     ) -> Option<crate::gpu_glass::Output<GlesTexture>> {
@@ -392,10 +559,14 @@ impl SceneCapture for GlesRenderer {
             return None;
         }
         let cache = owner.get_or_insert(|| std::cell::RefCell::new(crate::gpu_glass::Cache::<GlesTexture>::default()));
-        crate::gpu_glass::run(self, cache, key, size, req, |r| {
+        let area = crate::gpu_glass::region(&req.pane, req.levels, size);
+        let (part, key) = scene_part(elements, area, scale);
+        let mut req = *req;
+        (req.pane.x, req.pane.y) = (req.pane.x - area.loc.x, req.pane.y - area.loc.y);
+        crate::gpu_glass::run(self, cache, key, (area.size.w, area.size.h), &req, |r| {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
             GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            gles_scene_texture(r, elements, size, scale, clear_color())
+            gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
         })
     }
 }
@@ -407,9 +578,9 @@ fn gpu_glass_off() -> bool {
 }
 
 /// GLES: Elemente offscreen in eine Textur zeichnen (ohne Auslesen).
-pub fn gles_scene_texture(
+pub fn gles_scene_texture<E: smithay::backend::renderer::element::RenderElement<GlesRenderer>>(
     r: &mut GlesRenderer,
-    elements: &[NoctaElement<GlesRenderer>],
+    elements: &[E],
     size: (i32, i32),
     scale: f64,
     clear: [f32; 4],
@@ -423,9 +594,9 @@ pub fn gles_scene_texture(
     Some(tex)
 }
 
-fn gles_capture(
+fn gles_capture<E: smithay::backend::renderer::element::RenderElement<GlesRenderer>>(
     r: &mut GlesRenderer,
-    elements: &[NoctaElement<GlesRenderer>],
+    elements: &[E],
     size: (i32, i32),
     scale: f64,
     clear: [f32; 4],
@@ -437,6 +608,9 @@ fn gles_capture(
 
 /// GLES-Textur auslesen: ARGB8888, oberste Zeile zuerst.
 pub fn gles_read(r: &mut GlesRenderer, tex: &mut GlesTexture, size: (i32, i32), keep_alpha: bool) -> Option<Vec<u8>> {
+    if keep_alpha {
+        SNAPSHOT_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     let fb = r.bind(tex).ok()?;
     let mapping = r.copy_framebuffer(&fb, Rectangle::from_size(size.into()), Fourcc::Abgr8888).ok()?;
     drop(fb);
@@ -465,14 +639,12 @@ struct SceneCache(std::cell::RefCell<Option<(u64, Vec<u8>)>>);
 /// Wie oft für Glas eine Szene offscreen gezeichnet und ausgelesen wurde (IPC `stats`).
 pub static GLASS_CAPTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Wie oft ein Fensterbild von der GPU zurückgelesen wurde (hält die Hauptschleife an; IPC `stats`).
+pub static SNAPSHOT_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Inhaltsschlüssel einer Elementliste – dieselben Merkmale, an denen smithays
 /// Schadensverfolgung Änderungen erkennt: Id, Commit-Zähler, Lage, Quelle, Drehung, Deckkraft.
-pub fn scene_key<R>(elements: &[NoctaElement<R>], size: (i32, i32), scale: f64) -> u64
-where
-    R: ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    use smithay::backend::renderer::element::Element;
+pub fn scene_key<E: smithay::backend::renderer::element::Element>(elements: &[E], size: (i32, i32), scale: f64) -> u64 {
     use std::hash::{Hash, Hasher};
     struct W<'a>(&'a mut std::collections::hash_map::DefaultHasher);
     impl std::fmt::Write for W<'_> {
@@ -642,6 +814,10 @@ where
         v.extend(locked_elements(renderer, state, output, phys));
         return v;
     }
+    // Bildschirmfoto: alles steht, darüber nur die Auswahl
+    if let Some(still) = crate::freeze::elements(renderer, state, output) {
+        return still;
+    }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
     identify.extend(crate::outputs::identify_elements(renderer, state, output));
@@ -691,6 +867,11 @@ where
     }
     for (window, loc, xf, genie) in &windows {
         let (window, loc) = (window, *loc);
+        // Fenster hat sich selbst geschlossen: vorgehaltenes Bild jetzt (einmal) auslesen
+        let kept = decorations::WindowData::get(window).genie_kept.borrow_mut().take();
+        if let Some(k) = kept {
+            *decorations::WindowData::get(window).genie.borrow_mut() = kept_to_snapshot(renderer, k);
+        }
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
         // Fenster mit eigener Titelleiste (X11 ohne Motif-Dekoration, Wayland „clientseitig“, D-094):
@@ -704,7 +885,14 @@ where
             let full = decorations::is_fullscreen(window);
             let plain = full || decorations::is_maximized(window) || window.x11_surface().is_some_and(|x| x.is_override_redirect());
             // Runde Ecken: Flicken mit der Szene dahinter (nur ohne Animation, sonst stimmt sie nicht)
-            if !plain && xf.is_identity() {
+            let gpu = if !plain && xf.is_identity() {
+                decorations::gpu_corner_elements(renderer, window, loc, out_geo.loc, scale, &acc, (phys.w, phys.h))
+            } else {
+                None
+            };
+            if let Some(corners) = gpu {
+                group.extend(corners);
+            } else if !plain && xf.is_identity() {
                 let cache = window.user_data().get_or_insert(SceneCache::default);
                 let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
                 let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
@@ -742,10 +930,10 @@ where
             let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), xf.alpha);
             group.extend(elems.into_iter().map(NoctaElement::Surface));
             if full {
-                group.extend(letterbox(window, window.geometry().size, out_geo.size, phys));
+                group.extend(letterbox(window, Rectangle::new(loc, window.geometry().size), out_geo, phys));
             } else if !plain {
                 let active = window.wl_surface().is_some_and(|s| focused.as_ref() == Some(&*s));
-                group.extend(decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active).map(NoctaElement::Memory));
+                group.extend(decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active));
             }
             let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
             acc.splice(0..0, apply_xform(group, &rel, scale));
@@ -784,7 +972,7 @@ where
         let mut shadow = if full { None } else { decorations::shadow_element(renderer, window, loc, out_geo.loc, scale, active) };
         if xf.is_identity() && genie.is_none() {
             if let Some(sh) = shadow.take() {
-                acc.insert(0, NoctaElement::Memory(sh));
+                acc.insert(0, sh);
             }
         }
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
@@ -831,10 +1019,10 @@ where
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
         if full {
-            group.extend(letterbox(window, geo.size, out_geo.size, phys));
+            group.extend(letterbox(window, Rectangle::new(loc, geo.size), out_geo, phys));
         }
         if let Some(sh) = shadow {
-            group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
+            group.push(sh); // nur bei Animation: Schatten wandert mit
         }
         decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
         if let Some(sa) = genie {
@@ -870,7 +1058,11 @@ where
         {
             // Vorrat für Apps, die sich selbst schließen (Ausblenden ohne Puffer)
             data.last_frame_at.set(Some(now));
-            *data.last_frame.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
+            // nur, wenn sich das Fenster seitdem verändert hat
+            let key = scene_key(&group, (phys.w, phys.h), scale);
+            if data.last_frame_key.replace(key) != key || data.last_frame.borrow().is_none() {
+                *data.last_frame.borrow_mut() = keep_frame(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
+            }
         }
         let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
         acc.splice(0..0, apply_xform(group, &rel, scale));
@@ -887,18 +1079,19 @@ where
 }
 
 /// Letterbox (D-049): Ist ein Vollbild kleiner als der Bildschirm (16:9 auf Breitbild), liegt
-/// darunter eine schwarze Fläche über den ganzen Bildschirm (`phys`, Gerätepixel).
+/// darunter eine schwarze Fläche über den ganzen Bildschirm (`phys`, Gerätepixel). Nur auf dem
+/// Bildschirm, auf dem das Vollbild liegt: Die anderen zeigen weiter ihre eigenen Fenster.
 fn letterbox<R>(
     window: &smithay::desktop::Window,
-    size: smithay::utils::Size<i32, smithay::utils::Logical>,
-    out: smithay::utils::Size<i32, smithay::utils::Logical>,
+    rect: Rectangle<i32, smithay::utils::Logical>,
+    out: Rectangle<i32, smithay::utils::Logical>,
     phys: smithay::utils::Size<i32, smithay::utils::Physical>,
 ) -> Option<NoctaElement<R>>
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    if size.w >= out.w && size.h >= out.h {
+    if !rect.overlaps(out) || (rect.size.w >= out.size.w && rect.size.h >= out.size.h) {
         return None;
     }
     use smithay::backend::renderer::element::solid::SolidColorRenderElement;
