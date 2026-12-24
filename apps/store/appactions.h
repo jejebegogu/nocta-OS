@@ -90,11 +90,11 @@ public:
         return dock({"list"}).value("pinned").toVariant().toStringList().contains(desktopId(desktop));
     }
 
-    // Mitteilung über org.freedesktop.Notifications (nocta-notifyd)
+    // Mitteilung über org.freedesktop.Notifications (nocta-notifyd), still: den Klang spielt main.cpp
     Q_INVOKABLE void notify(const QString &summary, const QString &body, const QString &icon) const {
         QDBusMessage m = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                                                         "org.freedesktop.Notifications", "Notify");
-        m << QString("App-Center") << uint(0) << icon << summary << body << QStringList() << QVariantMap() << int(-1);
+        m << QString("App-Center") << uint(0) << icon << summary << body << QStringList() << QVariantMap{{"suppress-sound", true}} << int(-1);
         QDBusConnection::sessionBus().call(m, QDBus::NoBlock);
     }
 

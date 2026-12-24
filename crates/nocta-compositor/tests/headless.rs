@@ -1158,8 +1158,8 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let c = start_backend_env("media", "headless", "1280x800", &[("PATH", &path)]);
-    // Lauter (evdev 115), Stumm (113), Play/Pause (164). Jede Taste startet einen eigenen Prozess;
-    // ihre Reihenfolge steht nur fest, wenn der vorige schon geschrieben hat
+    // Lauter (evdev 115), Stumm (113), Play/Pause (164). Jede Taste startet einen eigenen Prozess,
+    // deren Reihenfolge untereinander ist offen: erst weiter, wenn der vorige geschrieben hat
     let mut got = String::new();
     for (i, code) in [115, 113, 164].into_iter().enumerate() {
         ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": "press"}));
@@ -1176,7 +1176,6 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     // Einblendung mit 130 %: Balken bis 100 % in Akzent, darüber Warnfarbe (Füllung mit Lichtkante
     // oben, daher nahe der Unterkante mit etwas Toleranz gemessen)
     let show = || ipc(&c, serde_json::json!({"cmd": "osd", "kind": "volume", "level": 1.3, "muted": false, "max": 1.5}));
-    show();
     let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
     let [ux, uy, uw, uh] = ["x", "y", "width", "height"].map(|k| usable[k].as_i64().unwrap());
     let (w, h) = (320i64, 76i64);
@@ -1186,10 +1185,11 @@ fn media_keys_run_nocta_ctl_and_osd_shows_overdrive() {
     let shot = c.runtime.join("osd.png");
     let p = |x: i64| pixel(shot.to_str().unwrap(), x as u32, bar_y)[..3].to_vec();
     let near = |a: Vec<u8>, b: Vec<u8>| a.iter().zip(&b).all(|(x, y)| (*x as i32 - *y as i32).abs() <= 24);
-    // Auf langsamen Rechnern dauern Einblenden und Aufnahme unterschiedlich lange: bis zur vollen
-    // Farbe warten und erneut melden (verlängert die Haltezeit, blendet nicht neu ein)
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    // Auf langsamen Rechnern dauert ein Bildschirmfoto länger als die Haltezeit (1,2 s), die
+    // Einblendung wäre dann schon weg: vor jedem Foto einblenden lassen und die Haltezeit erneuern
+    for _ in 0..12 {
+        show();
+        std::thread::sleep(std::time::Duration::from_millis(300));
         show();
         ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
         let full = near(p(x0 + bx + track / 3), hex_rgb("accent").to_vec());

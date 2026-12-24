@@ -16,6 +16,7 @@ else
         | grep -o '"name":"[^"]*","pointer":true' | sed 's/"name":"//; s/",.*//')
     if [ -n "$out" ]; then grim -o "$out" "$file" || exit 1; else grim "$file" || exit 1; fi
 fi
+nocta-ctl sound play screenshot &
 wl-copy --type image/png < "$file" 2>/dev/null &
-notify-send -a Bildschirmfoto -i "$file" "Bildschirmfoto gespeichert" "$(basename "$file") – auch in der Zwischenablage" 2>/dev/null
+notify-send -h boolean:suppress-sound:true -a Bildschirmfoto -i "$file" "Bildschirmfoto gespeichert" "$(basename "$file") – auch in der Zwischenablage" 2>/dev/null
 exit 0

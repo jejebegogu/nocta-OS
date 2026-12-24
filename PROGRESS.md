@@ -52,6 +52,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
 
+### 2026-12-24 · Systemklänge (D-062)
+- 25 Klänge in drei Tonlagen für Sitzung, Fenster, Meldungen und Geräte; Einstellungen →
+  Systemklänge mit Ton, eigener Datei, Lautstärke und Schalter je Aktion. Nachweis: Unit-Tests in
+  `nocta-shell::sounds`, `window_actions_play_their_sound_once` (Compositor), `sounds_daemon.rs`
+  (Klang endet vor dem Neustart), Aufnahme mit echtem PipeWire, Import von 14 Dateiformaten
+  (MP3 bis MP4) von Hand. In der VM noch offen (KI-AUDIO-002).
+
 ### 2026-12-24 · Windows-Programme
 - Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-060). Neu sind die restliche
   C-Laufzeit, C++-Ausnahmen nach FH4, überlappte E/A mit Completion Ports, benannte Pipes,
@@ -63,7 +70,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Eigene Eingabeaufforderung mit Stapeldateien (D-061). Nachweis: Tests `batch_language` und
   `cmd_from_programs` in 64 und 32 Bit; von Hand `npm install` mit 43 Paketen und
   `cmake --build` mit Ninja.
-- 3D-Grafik über Vulkan (D-062): eigenes vulkan-1.dll vor dem Linux-Treiber. Nachweis: Test
+- 3D-Grafik über Vulkan (D-065): eigenes vulkan-1.dll vor dem Linux-Treiber. Nachweis: Test
   `vulkan_window` (zeichnet unter dem Headless-Compositor, nur 64 Bit, Software-Treiber).
 - MSI-Pakete installieren, reparieren, aktualisieren und entfernen (D-063), „Als Administrator“
   (D-064), `nocta-winget uninstall` und `list`. Nachweis: `crates/nocta-pe/tests/msi.rs` (5 Tests,

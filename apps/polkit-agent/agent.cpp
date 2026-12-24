@@ -2,6 +2,7 @@
 #define POLKIT_AGENT_I_KNOW_API_IS_SUBJECT_TO_CHANGE
 #include <polkitagent/polkitagent.h>
 #include "agent.h"
+#include <QProcess>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -180,6 +181,7 @@ void Agent::sessionCompleted(bool gained) {
         finish(true, nullptr);
     } else {
         if (m_error.isEmpty()) m_error = QStringLiteral("Falsches Passwort – bitte erneut versuchen.");
+        QProcess::startDetached("nocta-ctl", {"sound", "play", "error"});
         emit changed();
     }
 }

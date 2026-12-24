@@ -12,3 +12,5 @@ target_compile_definitions(nocta-settings PRIVATE NOCTA_QML_DIR="${NOCTA_QML_DIR
 target_link_libraries(nocta-settings PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick)
 install(TARGETS nocta-settings RUNTIME DESTINATION bin)
 install(FILES nocta-settings.desktop nocta-welcome.desktop DESTINATION share/applications)
+# Systemklänge (D-062)
+qt_add_resources(nocta-settings "qml_sounds" PREFIX "/" FILES qml/Sounds.qml qml/SoundPicker.qml qml/TextButton.qml qml/PlayButton.qml)
