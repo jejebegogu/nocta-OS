@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · ChatGPT für Windows startet bis zur Anmeldung (Windows-Thread, D-079)
+- Das offizielle Paket (Chrome 159) öffnet sein Fenster, zeigt die Anmeldeseite mit richtigen Schriften und reagiert auf
+  Klicks. Ein zweiter Start gibt an das laufende Programm ab. Anmelden ist ungeprüft (KI-PE-074).
+- Neu: eigene COM-Klassen und Wohnungen, Laufwerksnamen (`\\?\Volume{…}`), Zahlenformate, Abbilder über ntdll,
+  Namensauflösung mit GetAddrInfoEx, UDP in Stücken, IDWriteFontFace3; rund 220 Funktionen melden „nicht unterstützt“.
+- Behoben: Fenster wuchs, wenn ein Programm die Titelleiste während SetWindowPos aus dem Stil nahm; Sprungstellen für
+  32 Bit räumten bei gemeinsam genutzten Methoden die falsche Zahl Argumente ab; SAFEARRAY las in 64 Bit am falschen Platz.
+- Nachweis: `chromium_start`, `directwrite_fonts` (64 und 32 Bit), von Hand headless mit dem echten Programm.
 ### 2026-12-24 · Alle 18 ArtCraft-Apps als Windows-Programme installiert (Windows-Thread, D-078)
 - Die offizielle Windows-Fassung des ArtCraft Launchers läuft, lädt alle 18 ArtCraft-Apps, prüft Signatur und Sperrlisten und
   installiert sie. Jede App startet bis zum Hauptfenster (von Hand headless, Software-Vulkan).

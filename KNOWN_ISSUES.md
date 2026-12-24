@@ -211,6 +211,14 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+- **KI-PE-074** · ChatGPT (seit 2026-12-24): Die Windows-Fassung startet bis zur Anmeldung; alles danach ist ungeprüft.
+  MSIX-Pakete kann Nocta noch nicht selbst installieren, für den Test war das Paket von Hand entpackt. Gezeichnet wird
+  in Software, weil Direct3D und EGL fehlen.
+- **KI-PE-073** · Nur dem Namen nach vorhanden (seit 2026-12-24): Rund 220 Funktionen melden „nicht unterstützt“, damit
+  Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, WinHTTP, ESE-Datenbank,
+  Windows-Firewall, HID- und USB-Geräte, TPM, eingeschränkte Token. Eigene COM-Klassen gelten nur im selben Prozess,
+  Ziehen und Ablegen bricht sofort ab, FoldStringW wandelt nur Ziffern, WSASendMsg ignoriert ECN und Absenderadresse,
+  SetMenuInfo ändert die Darstellung nicht.
 - **KI-PE-072** · Craft-Apps (seit 2026-12-24): Die Farbauswahl von Windows (ChooseColor) fehlt und meldet
   CDERR_DIALOGFAILURE. Der ArtCraft Launcher zeigt kein Tray-Symbol (KI-PE-047); ob er sich selbst aktualisieren kann,
   ist ungeprüft. Auf Rechnern ohne Vulkan-Treiber starten er und seine Apps nicht.
@@ -266,7 +274,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   funktionieren (D-071).
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
   auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
-  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL.
+  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL. Senkrechte Ersatzzeichen (GSUB „vert“) kennt es nicht.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Direct3D/DXGI, WinRT-Klassen und
   UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie

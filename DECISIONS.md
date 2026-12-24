@@ -972,6 +972,19 @@ Variable `WGPU_BACKEND` kennen, bekommen darin „vulkan“, solange der Nutzer 
 ein Programm sie braucht); nur für den ArtCraft Launcher umschalten (verworfen: Listen einzelner Programme veralten).
 **Folgen:** Über Microsofts Signaturdienst unterschriebene Programme gelten als vertraut, sofern die Signatur stimmt.
 
+## D-079 · 2026-12-24 · angenommen · Ganzer Chrome im Programm (ChatGPT)
+**Kontext:** ChatGPT für Windows bringt statt Electron einen vollständigen Chrome 159 mit. Der bricht ab, wenn eine
+nachgeladene Funktion fehlt, sucht Funktionen von ntdll in deren Datei-Kopf, legt Pipes auch aus Seitenprozessen an
+und verwirft eine Schrift, in deren Namenstabelle der gesuchte Name nicht steht.
+**Entscheidung:** (1) `chrome.dll` neben der EXE zählt wie CEF, die Seitenprozesse kommen in denselben Zaun (D-072).
+Eigene Pipes dürfen sie nur in einem getrennten Ordner anlegen, die Pipes anderer Programme sehen sie nicht.
+(2) `win/unsupported.rs` sammelt Funktionen, die es nur gibt, um ehrlich „nicht unterstützt“ zu melden. (3) Der Kopf von
+ntdll bekommt eine echte Exportliste mit Sprungstellen. (4) Eine Schrift, die eine Windows-Schrift vertritt, führt
+deren Namen in GetFamilyNames und in der Tabelle „name“ zusätzlich, unter einer privaten Sprachkennung.
+**Alternativen:** fehlende Funktionen allgemein durch einen Platzhalter ersetzen (verworfen: verdeckt Lücken, falsche
+Rückgabewerte); Schriftdateien umbenannt auf die Platte legen (verworfen: Kopien, Lizenzfragen).
+**Folgen:** KI-PE-073 und KI-PE-074. Künftige Electron-Fassungen gehen denselben Weg zu den Schriften.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

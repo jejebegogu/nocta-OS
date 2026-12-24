@@ -949,6 +949,107 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     **oleaut32:** SafeArrayCreateVector.
   - **wintrust:** Signaturen von Installationspaketen (.msi); Microsofts Wurzel für signierte Programme ist dabei.
   - Programme mit wgpu zeichnen ohne Zutun mit Vulkan (`WGPU_BACKEND`). Test: `tests/pe/zugangsdaten.c`.
+- **Für neuere Chromium-Programme wie ChatGPT (2026-12-24, D-079; Tests `chromium_start`, `directwrite_fonts`, 64/32 Bit):**
+  - **ole32:** CoGetApartmentType, CoRegisterInitializeSpy, CoRevokeInitializeSpy, CoRegisterClassObject,
+    CoRevokeClassObject, CoResumeClassObjects, CoGetClassObject, CoSetProxyBlanket, CoDisconnectObject,
+    CoAllowSetForegroundWindow, CoMarshalInterThreadInterfaceInStream, CoGetInterfaceAndReleaseStream,
+    RoGetAgileReference, CreateStreamOnHGlobal, GetHGlobalFromStream, OleDuplicateData, ReleaseStgMedium,
+    PropVariantCopy.
+  - **oleaut32:** VariantCopy, SafeArrayGetVartype, VarBstrCmp.
+  - **propsys:** InitPropVariantFromCLSID, InitPropVariantFromStringVector.
+  - **shlwapi:** QISearch, SHStrDupW.
+  - **shell32:** SHQueryUserNotificationState.
+  - **combase (WinRT):** RoInitialize, RoOriginateError, RoOriginateLanguageException.
+  - **advapi32:** AllocateLocallyUniqueId, DuplicateTokenEx, RegDisablePredefinedCache, RegDeleteKeyValueW,
+    GetAclInformation, SetSecurityDescriptorControl, EventWrite, RegisterEventSourceA, ReportEventA.
+  - **kernel32:** GetVolumeNameForVolumeMountPointW, GetVolumePathNamesForVolumeNameW, FindFirstVolumeW,
+    FindNextVolumeW, FindVolumeClose, GetVolumeInformationByHandleW, GetNumberFormatEx, GetCurrencyFormatEx,
+    FoldStringW, IsApiSetImplemented, GetProcessIdOfThread, GetThreadGroupAffinity,
+    FlushProcessWriteBuffers, QueryInterruptTimePrecise, GetConsoleScreenBufferInfoEx,
+    GetConsoleProcessList, GetCurrentApplicationUserModelId, GetPackagePathByFullName,
+    GetStagedPackagePathByFullName, GetCurrentPackagePath, GetPackageFullName, FindPackagesByPackageFamily,
+    GetPackagesByPackageFamily.
+  - **ntdll:** NtMapViewOfSection, NtUnmapViewOfSection.
+  - **crypt32:** CertDuplicateStore, CertGetNameStringA, CertFindExtension.
+  - **ws2_32:** GetAddrInfoExW, FreeAddrInfoExW, GetAddrInfoExCancel, WSASendMsg,
+    WSAEnumNameSpaceProvidersW.
+  - **user32:** CharToOemBuffW, GetMenuInfo, SetMenuInfo, SetMenuDefaultItem, GetWindowRgnBox.
+  - **userenv, secur32:** GetProfileType, GetUserNameExW.
+  - **dwrite:** IDWriteFontFace1, IDWriteFontFace2, IDWriteFontFace3 und IDWriteFontFaceReference samt
+    CreateFontFaceReference. Schriften, die eine Windows-Schrift vertreten, nennen deren Namen mit.
+  - Jedes Programm bekommt den Kopf von ntdll mit einer lesbaren Exportliste (nur 64 Bit).
+- **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
+  - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
+    CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
+    CryptEnumProvidersW, CryptExportKey, CryptGetProvParam, CryptGetUserKey, CryptSetHashParam,
+    CryptSignHashW, DeriveCapabilitySidsFromName, ImpersonateNamedPipeClient, LogonUserW,
+    LsaAddAccountRights, LsaClose, LsaOpenPolicy, OpenTraceW, SetEntriesInAclA, SetThreadToken,
+    SetTokenInformation.
+  - **bthprops:** BluetoothEnableDiscovery, BluetoothEnableIncomingConnections, BluetoothGetRadioInfo,
+    BluetoothIsConnectable, BluetoothSdpGetAttributeValue, BluetoothSdpGetContainerElementData.
+  - **cfgmgr32:** CM_Register_Notification, CM_Unregister_Notification.
+  - **comctl32:** TaskDialogIndirect.
+  - **comdlg32:** PrintDlgExW.
+  - **crypt32:** CryptDecodeObjectEx, CryptEncodeObjectEx, PFXImportCertStore.
+  - **cryptui:** CryptUIDlgCertMgr, CryptUIDlgViewCertificateW.
+  - **dbghelp:** MiniDumpWriteDump, StackWalk64, SymFunctionTableAccess64, SymGetModuleInfo64,
+    SymGetSearchPathW, SymSetSearchPathW, SymSrvGetFileIndexInfo, UnDecorateSymbolName.
+  - **dcomp:** DCompositionCreateDevice, DCompositionCreateSurfaceHandle.
+  - **esent:** JetAttachDatabase2W, JetBeginSessionW, JetCloseTable, JetCreateInstanceW,
+    JetGetTableColumnInfoW, JetInit, JetMove, JetOpenDatabaseW, JetOpenTableW, JetRetrieveColumn,
+    JetSetSystemParameterW, JetTerm.
+  - **fwpuclnt:** FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterDeleteByKey0, FwpmProviderDeleteByKey0,
+    FwpmSubLayerDeleteByKey0, FwpmTransactionAbort0, FwpmTransactionBegin0, FwpmTransactionCommit0.
+  - **gdi32:** BeginPath, CancelDC, CloseEnhMetaFile, CloseFigure, CreateEnhMetaFileW, DeleteEnhMetaFile,
+    EndPath, EnumEnhMetaFile, ExtEscape, FillPath, GdiComment, GetEnhMetaFileBits, GetEnhMetaFileHeader,
+    GetOutlineTextMetricsW, GetRegionData, GetTextFaceA, PlayEnhMetaFile, PlayEnhMetaFileRecord,
+    SelectClipPath, SetAbortProc, SetEnhMetaFileBits, SetMiterLimit, StrokeAndFillPath, StrokePath,
+    WidenPath.
+  - **hid:** HidP_GetButtonCaps, HidP_GetLinkCollectionNodes, HidP_GetScaledUsageValue, HidP_GetUsageValue,
+    HidP_GetUsagesEx, HidP_GetValueCaps.
+  - **kernel32:** ClearCommError, CreateConsoleScreenBuffer, EscapeCommFunction,
+    FillConsoleOutputCharacterA, GetCommMask, GetCommModemStatus, GetCommState, GetSystemFirmwareTable,
+    GetThreadContext, K32QueryWorkingSetEx, PackageIdFromFullName, PssCaptureSnapshot, PssFreeSnapshot,
+    PssWalkMarkerCreate, PssWalkMarkerFree, PssWalkSnapshot, PurgeComm, ReOpenFile, ResizePseudoConsole,
+    SetCommMask, SetCommState, SetCommTimeouts, SetConsoleActiveScreenBuffer, Wow64GetThreadContext.
+  - **mf:** MFCreateDeviceSource, MFEnumDeviceSources.
+  - **mfplat:** MFCreateAlignedMemoryBuffer, MFCreateAsyncResult, MFCreateAttributes,
+    MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateEventQueue, MFCreateMediaBufferWrapper,
+    MFCreateMediaEvent, MFCreateMediaType, MFCreateMemoryBuffer, MFCreatePresentationDescriptor,
+    MFCreateSample, MFCreateStreamDescriptor, MFCreateWaveFormatExFromMFMediaType,
+    MFFrameRateToAverageTimePerFrame, MFInitMediaTypeFromWaveFormatEx, MFLockDXGIDeviceManager,
+    MFSerializeAttributesToStream, MFTEnumEx, MFUnlockDXGIDeviceManager.
+  - **mfreadwrite:** MFCreateSourceReaderFromMediaSource.
+  - **ncrypt:** NCryptCreateClaim, NCryptDecrypt.
+  - **ndfapi:** NdfCloseIncident, NdfCreateWebIncident, NdfExecuteDiagnosis.
+  - **netapi32:** NetLocalGroupDel, NetUserDel, NetUserSetInfo.
+  - **powrprof:** PowerGetActiveScheme, PowerReadACValue, PowerReadDCValue,
+    PowerRegisterForEffectivePowerModeNotifications, PowerRegisterSuspendResumeNotification,
+    PowerUnregisterFromEffectivePowerModeNotifications, PowerUnregisterSuspendResumeNotification.
+  - **propsys:** PSCreateMemoryPropertyStore, VariantCompare.
+  - **secur32:** AcceptSecurityContext, LsaConnectUntrusted, LsaDeregisterLogonProcess,
+    LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, LsaLogonUser.
+  - **shell32:** ExtractAssociatedIconW, SHCreateAssociationRegistration, SHOpenFolderAndSelectItems,
+    SHOpenWithDialog, Shell_NotifyIconGetRect.
+  - **shlwapi:** SHCreateStreamOnFileEx, SHDeleteEmptyKeyW, UrlCreateFromPathW.
+  - **tbs:** Tbsi_GetDeviceInfo, Tbsip_Submit_Command.
+  - **tdh:** TdhGetEventInformation.
+  - **uiautomationcore:** UiaDisconnectProvider.
+  - **user32:** DdeClientTransaction, DdeConnect, DdeCreateStringHandleW, DdeDisconnect,
+    DdeFreeStringHandle, DdeGetLastError, DdeInitializeW, DdeUninitialize.
+  - **userenv:** DeleteProfileW, DeriveAppContainerSidFromAppContainerName.
+  - **winhttp:** WinHttpAddRequestHeaders, WinHttpConnect, WinHttpCrackUrl, WinHttpCreateProxyResolver,
+    WinHttpFreeProxyResult, WinHttpGetProxyForUrlEx, WinHttpGetProxyResult, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetStatusCallback, WinHttpWriteData.
+  - **wininet:** GetUrlCacheEntryInfoExW.
+  - **wintrust:** CryptCATAdminAcquireContext, CryptCATAdminCalcHashFromFileHandle.
+  - **winusb:** WinUsb_ControlTransfer, WinUsb_GetOverlappedResult, WinUsb_ResetPipe,
+    WinUsb_SetCurrentAlternateSetting.
+  - **ws2_32:** WSCEnumProtocols, WSCGetProviderPath.
+  - **wtsapi32:** WTSEnumerateProcessesW.
+  - **ole32:** CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes, StgCreateDocfileOnILockBytes, DoDragDrop
+    (bricht sofort ab).
 - **Vorhanden, finden aber nichts (KI-PE-053, KI-PE-057):**
   - **bthprops.cpl:** BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
     BluetoothFindNextDevice, BluetoothFindRadioClose.
@@ -1027,6 +1128,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
 | ArtCraft Launcher 0.21.2 (offizielle Windows-Fassung) | alle 18 ArtCraft-Apps laden, prüfen und installieren; AniCraft daraus öffnen | läuft mit Software-Vulkan; Selbstaktualisierung ungeprüft |
 | Offizielle Windows-Fassungen von AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, StencilCraft, TextureCraft, VectorCraft, WordCraft | starten bis zum Hauptfenster; in GridCraft Zellen gefüllt | starten alle mit Software-Vulkan; tiefer geprüft sind nur die eigenen Zeilen oben |
+| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026, von Hand entpackt) | Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Anmelden und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
 | Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
