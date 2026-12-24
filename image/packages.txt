@@ -36,6 +36,8 @@ xwayland
 pipewire
 pipewire-pulse
 wireplumber
+# Ton für Windows-Programme (nocta-pe, D-068)
+libpulse0
 brightnessctl
 # Eigene Systemklänge aus MP3, M4A, OGG … (nocta-ctl sound import, D-062)
 ffmpeg

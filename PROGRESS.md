@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Windows-Programme haben Ton (Windows-Thread, D-068)
+- WASAPI (Wiedergabe, Mikrofon, Mitschnitt der Ausgabe), waveOut und Multimedia-Timer, 64 und 32 Bit.
+- Nachweis: `sound_playback_and_loopback` spielt Töne und schneidet sie beim Tonserver mit; Höhe, Länge und
+  Lautstärke stimmen (PulseAudio, dasselbe Programm von Hand auch mit PipeWire).
+- SoundCraft aus dem ArtCraft Launcher, von Hand headless: WAV importiert und abgespielt (440 Hz lückenlos
+  mitgeschnitten), auf neuer Spur aufgenommen. Offen: echte Soundkarte, MIDI.
 ### 2026-12-24 · Animationen einstellbar (Design-Thread, D-084)
 - Einstellungen → Animationen: Tempo 0,5× bis 3×, „Bewegung reduzieren“ (alles aus) und einzelne
   Bereiche (Fenster öffnen/schließen, Minimieren, Maximieren, Alt+Tab, Shell, Insel, Dateien,

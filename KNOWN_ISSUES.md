@@ -49,8 +49,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   ImageList_ReadEx/WriteEx fehlen.
 - **KI-PE-042** · Klänge (seit 2026-12-19): PlaySound/sndPlaySound spielen WAV-Dateien und
   WAV-Daten im Speicher über `pw-play` (ersatzweise `paplay`, `aplay`). Systemklänge per Alias
-  (SND_ALIAS, SND_ALIAS_ID) und Ressourcen (SND_RESOURCE) liefern FALSE; waveOut*, MCI und
-  die übrigen winmm-Funktionen fehlen.
+  (SND_ALIAS, SND_ALIAS_ID) und Ressourcen (SND_RESOURCE) liefern FALSE. waveOut spielt seit
+  2026-12-24 (D-068); waveIn, MIDI, Mixer und AUX melden null Geräte, MCI fehlt.
 - **KI-PE-041** · Shell-Namensraum (seit 2026-12-19): IShellFolder/IEnumIDList nur für das
   Dateisystem. Der Desktop enthält direkt die Laufwerke (kein „Dieser PC“, kein Papierkorb, keine
   Bibliotheken), Kinder des Desktops sind absolute PIDLs. CreateViewObject und BindToStorage
@@ -208,6 +208,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
   scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
   braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-056** · WASAPI (seit 2026-12-24): ein Gerät je Richtung, nämlich die Vorgabe von Nocta. Nur
+  gemeinsamer Modus (exklusiv: AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED), Periode 10 ms, etwa 50 ms Verzögerung.
+  Benachrichtigungen über neue Geräte kommen nie. IAudioEndpointVolume, IAudioSessionManager und
+  IAudioMeterInformation fehlen (E_NOINTERFACE), DirectSound und XAudio2 auch. avrt vergibt keinen
+  höheren Vorrang für Audio-Threads.
 - **KI-PE-055** · Doppelte Titelleiste (seit 2026-12-24): Programme mit eigener Titelleiste
   (WM_NCCALCSIZE, z. B. PhotoCraft) zeigen ihre und zusätzlich die von Nocta.
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen und messen geht. Textlayout,

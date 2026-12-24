@@ -849,6 +849,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Node.js 22 | HTTP-Server und -Client, Kindprozesse, benannte Pipe, Dateien, crypto | läuft |
 | Python 3.15 | Ausnahmen, subprocess, asyncio, Threads, ssl/HTTPS, mmap, sqlite3, winreg | läuft; `multiprocessing` nicht (KI-PE-007) |
 | PhotoCraft 0.24.6 (ArtCraft, selbst gebaut) | neues Bild, Namen tippen, Pinselstrich, als PSD speichern, Öffnen-Dialog | läuft mit Software-Vulkan; CPU-Modus nicht (KI-PE-053) |
+| SoundCraft 0.21.0 (ArtCraft, selbst gebaut) | WAV importieren und abspielen, auf neuer Spur aufnehmen | läuft mit Software-Vulkan; MIDI-Geräte nicht (KI-PE-042) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |
@@ -898,6 +899,16 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   Ordinalzahl 680. **IShellLink:** IPropertyStore, gespeichert als PropertyStoreDataBlock.
   **gdiplus:** GdipCreateHBITMAPFromBitmap. GetProcAddress findet bekannte Ordinalzahlen auch in
   eingebauten DLLs.
+- **Ton (2026-12-24, D-068, Test `sound_playback_and_loopback`):** **mmdevapi:** COM-Klasse
+  MMDeviceEnumerator mit IMMDeviceEnumerator, IMMDeviceCollection, IMMDevice, IMMEndpoint, IPropertyStore;
+  IAudioClient 1 bis 3, IAudioRenderClient, IAudioCaptureClient (Mikrofon und Mitschnitt der Ausgabe),
+  IAudioClock, IAudioClock2, ISimpleAudioVolume, IAudioStreamVolume, IAudioSessionControl (nur Zustand),
+  ActivateAudioInterfaceAsync. **avrt:** AvSetMmThreadCharacteristicsA/W, AvSetMmThreadPriority,
+  AvRevertMmThreadCharacteristics (melden ehrlich, dass es keinen Vorrang gibt). **winmm:** waveOutOpen,
+  -Close, -PrepareHeader, -UnprepareHeader, -Write, -Pause, -Restart, -Reset, -BreakLoop, -GetPosition,
+  -SetVolume, -GetVolume, -GetID, -GetNumDevs, -GetDevCapsA/W, -GetErrorTextA/W; waveInGetNumDevs, waveInOpen,
+  midiOutGetNumDevs, midiInGetNumDevs, mixerGetNumDevs, auxGetNumDevs (alle: kein Gerät); timeSetEvent,
+  timeKillEvent, timeGetDevCaps. Grenzen: KI-PE-042, KI-PE-056.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

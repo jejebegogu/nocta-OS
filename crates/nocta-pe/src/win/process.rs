@@ -262,7 +262,10 @@ pub(crate) unsafe fn create_process(
         // wenn das Programm dem Kind eine eigene, knappe Umgebung mitgibt
         for (k, v) in std::env::vars_os() {
             let n = k.to_string_lossy();
-            if n.starts_with("NOCTA_") || n.starts_with("XDG_") || matches!(&*n, "HOME" | "WAYLAND_DISPLAY" | "DBUS_SESSION_BUS_ADDRESS") {
+            if n.starts_with("NOCTA_")
+                || n.starts_with("XDG_")
+                || matches!(&*n, "HOME" | "WAYLAND_DISPLAY" | "DBUS_SESSION_BUS_ADDRESS" | "PULSE_SERVER")
+            {
                 c.env(&k, v);
             }
         }
