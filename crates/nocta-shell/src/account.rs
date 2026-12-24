@@ -75,7 +75,7 @@ fn explain(text: &str) -> String {
     } else if t.contains("no password has been supplied") || t.contains("have exhausted") {
         "Das neue Passwort wurde abgelehnt (zu einfach?).".into()
     } else {
-        let last = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.ends_with(':')).last().unwrap_or("unbekannter Fehler");
+        let last = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.ends_with(':')).next_back().unwrap_or("unbekannter Fehler");
         format!("Nicht geändert: {last}")
     }
 }
