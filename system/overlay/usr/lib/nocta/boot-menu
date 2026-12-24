@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grafisches Startmenü (nocta-boot.efi, D-096) auf der EFI-Systempartition aktuell halten und beim
+# Grafisches Startmenü (nocta-boot.efi, D-097) auf der EFI-Systempartition aktuell halten und beim
 # UEFI anmelden. Läuft nach jedem Update und bei jedem Start (nocta-boot-menu.service), tut aber
 # nur etwas, wenn sich etwas geändert hat.
 #   boot-menu            → eine Zeile „boot-menu: aktualisiert|aktuell|übersprungen …“

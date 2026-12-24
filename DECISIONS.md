@@ -1111,7 +1111,26 @@ initramfs-Teilen läuft update-initramfs.
 aktivieren, Zeilen anhängen); die brauchen weiter einen Schritt im postinst. Neue systemd-Dienste
 werden angelegt, aber nicht eingeschaltet.
 
-## D-096 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
+## D-096 · 2026-12-24 · angenommen · Schlüsselbund auch bei automatischer Anmeldung und für Electron-Apps
+**Kontext:** Auf dem PC des Nutzers meldete Claude Desktop „no system keyring“: Anmeldung und
+Geheimnisse würden nicht gespeichert bzw. nicht verschlüsselt. gnome-keyring war installiert
+(D-058). Zwei Ursachen: Chromium/Electron wählt den Passwortspeicher nach der Desktop-Umgebung und
+nimmt bei unbekanntem XDG_CURRENT_DESKTOP („Nocta“) den Klartext-Speicher (base/nix/xdg_util.cc,
+Rückfall über DESKTOP_SESSION und GNOME_DESKTOP_SESSION_ID). Und bei automatischer Anmeldung gibt
+es kein Passwort für pam_gnome_keyring, der Schlüsselbund fehlt oder bleibt gesperrt (im Test kam
+jedes Mal die Passwortabfrage von gcr-prompter).
+**Entscheidung:** nocta-session setzt `GNOME_DESKTOP_SESSION_ID=this-is-deprecated` (nur Chromium
+und xdg-utils lesen das noch; XDG_CURRENT_DESKTOP bleibt „Nocta“, Qt, GTK und Portale verhalten
+sich nicht als GNOME). `/usr/lib/nocta/keyring-setup` legt bei automatischer Anmeldung den
+Schlüsselbund „login“ mit leerem Passwort an, wenn es noch keinen gibt (gnome-keyring öffnet ihn
+dann ohne Nachfrage, gespeichert unverschlüsselt im eigenen Benutzerordner, wie bei GNOME mit
+automatischer Anmeldung), und startet den Secret Service. Bei Anmeldung mit Passwort macht das
+weiter PAM, mit dem Anmeldepasswort.
+**Folgen:** Claude, Obsidian, VS Code und die Kalender-Adresse der Insel (secret-tool) speichern im
+Schlüsselbund. Kommt mit dem Paket-Update; die schon laufende Sitzung braucht eine Neuanmeldung.
+Wer verschlüsselt speichern will: automatische Anmeldung aus und mit Passwort anmelden.
+
+## D-097 · 2026-12-24 · angenommen · Eigener grafischer Boot-Manager vor systemd-boot
 **Kontext:** Neben Windows zeigte Nocta beim Einschalten das Textmenü von systemd-boot. Der
 Auftraggeber wünscht ein schönes, einstellbares Menü: Standard-System nach Ablauf, Länge des
 Countdowns, wahlweise gar kein Timer.

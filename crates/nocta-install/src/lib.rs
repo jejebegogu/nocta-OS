@@ -799,7 +799,7 @@ fn dump_start(dump: &str, dev: &str) -> Option<u64> {
     })
 }
 
-/// Grafisches Startmenü (nocta-boot, D-096) neben systemd-boot auf die ESP `mnt` legen. Es ist eine
+/// Grafisches Startmenü (nocta-boot, D-097) neben systemd-boot auf die ESP `mnt` legen. Es ist eine
 /// Zugabe: Fehlt es im System oder klappt etwas nicht, startet Nocta über systemd-boot.
 /// Liefert, ob das Programm auf der ESP liegt.
 fn copy_boot_menu(mnt: &str, r: &mut Runner) -> bool {

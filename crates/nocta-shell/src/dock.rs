@@ -36,7 +36,11 @@ fn app_by_title<'a>(apps: &'a [App], title: &str) -> Option<&'a App> {
     if first.chars().count() < 3 {
         return None;
     }
-    apps.iter().find(|a| a.name.eq_ignore_ascii_case(first))
+    // Name, erstes Wort des Namens („Steam (Runtime)“), Desktop-ID oder Programmname
+    apps.iter().filter(|a| !a.no_display).find(|a| {
+        let name_first = a.name.split_whitespace().next().unwrap_or("");
+        a.name.eq_ignore_ascii_case(first) || name_first.eq_ignore_ascii_case(first) || a.matches(first)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -314,6 +318,14 @@ mod tests {
         let e = entries(&[], &apps, &wins);
         assert_eq!(e.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["steam", "org.gnome.Zenity"]);
         assert_eq!(e[0].icon, "steam");
+        // Debian nennt die App anders als den Fenstertitel: Treffer über Desktop-ID
+        let mut deb = app("steam", "steam");
+        deb.name = "Steam (Runtime)".into();
+        let e = entries(&[], &[deb.clone(), apps[1].clone()], &wins[..1]);
+        assert_eq!(e[0].key, "steam");
+        deb.name = "Valve-Spiele".into();
+        let e = entries(&[], &[deb, apps[1].clone()], &wins[..1]);
+        assert_eq!(e[0].key, "steam");
     }
 
     #[test]

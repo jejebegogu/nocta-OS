@@ -1,4 +1,4 @@
-//! Das UEFI-Programm: Systeme suchen, Menü zeigen, Auswahl starten (D-096).
+//! Das UEFI-Programm: Systeme suchen, Menü zeigen, Auswahl starten (D-097).
 //!
 //! Nocta startet weiterhin über systemd-boot (Kernel, initrd, Starteinträge, Rückfall-Kernel):
 //! Dieses Menü gibt ihm den Eintrag und „kein eigenes Menü“ als flüchtige EFI-Variablen mit.

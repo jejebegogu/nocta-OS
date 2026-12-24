@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Grafischer Boot-Manager (D-096)
+### 2026-12-24 · Grafischer Boot-Manager (D-097)
 - `nocta-boot`: UEFI-Programm im Nocta-Look mit Kacheln je System, Countdown, sicherem Modus, BIOS, Neustart, Ausschalten;
   Bedienung per Tastatur, bis 3440×1440 geprüft. Seite „Boot-Manager“ in den Einstellungen (Standard-System, Countdown,
   ohne Timer, überspringen, nur beim nächsten Start, Animationen, schlichtes Menü).

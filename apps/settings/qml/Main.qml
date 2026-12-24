@@ -427,7 +427,7 @@ Window {
                     }
                 }
 
-                // Boot-Manager (D-096): Standard-System, Countdown, einmaliger Start (Boot.qml)
+                // Boot-Manager (D-097): Standard-System, Countdown, einmaliger Start (Boot.qml)
                 Boot {
                     visible: win.pages[win.page].name === "Boot-Manager"
                     Layout.fillWidth: true

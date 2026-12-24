@@ -52,7 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Nocta-Binärdateien bauen
         run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget -p nocta-flatpak
-      - name: Boot-Manager bauen (UEFI-Programm, D-096)
+      - name: Boot-Manager bauen (UEFI-Programm, D-097)
         run: |
           cargo build --release --locked -p nocta-boot --target x86_64-unknown-uefi
           install -Dm 0644 target/x86_64-unknown-uefi/release/nocta-boot.efi build/extra-root/usr/lib/nocta/nocta-boot.efi
