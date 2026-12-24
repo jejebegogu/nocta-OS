@@ -1093,3 +1093,20 @@ Fenster behalten den Nocta-Rahmen (Qt, GTK, Firefox, Electron mit Systemrahmen).
 **Folgen:** Kein doppelter Knopfsatz mehr; schließen und verschieben über die Knöpfe der App,
 Super+Q und Super+Ziehen. Die Ecken-Flicken überdecken auch die schwarzen Ecken von
 GTK4-Dialogen über X11 (KI-COMP-017).
+
+## D-095 · 2026-12-24 · angenommen · /etc-Dateien von Nocta kommen über das Paket-Update
+**Kontext:** Das Paket nocta-desktop lieferte nur /usr aus. Änderungen an Nocta-Dateien unter /etc
+(Standard-Apps, Autostart, Paketquelle, polkit, Dienste) erreichten installierte Systeme nie.
+Echte dpkg-conffiles gehen nicht: die Dateien liegen auf ISO-Systemen schon da, ohne dass dpkg sie
+kennt, und der Installer ändert manche (greetd).
+**Entscheidung:** Das Paket bringt die /etc-Dateien aus system/overlay unter /usr/share/nocta/etc mit,
+dazu die Prüfsummen aller je ausgelieferten Fassungen aus der Git-Geschichte
+(/usr/share/nocta/etc-known.sha256; die CI klont dafür vollständig). `/usr/lib/nocta/etc-sync` im
+postinst ersetzt eine Datei nur, wenn sie einer früheren Nocta-Fassung gleicht. Selbst geänderte
+Dateien bleiben, die neue Fassung liegt als `.nocta-neu` daneben. Fehlende Dateien werden angelegt,
+außer sie wurden nach dem Anlegen gelöscht (/var/lib/nocta/etc-sync.list). Bei geänderten
+initramfs-Teilen läuft update-initramfs.
+**Folgen:** Nocta-Vorgaben unter /etc wandern mit jedem Update mit, ohne eigene Änderungen zu
+überschreiben. Nicht abgedeckt: Änderungen, die image/customize.sh per Befehl macht (Dienste
+aktivieren, Zeilen anhängen); die brauchen weiter einen Schritt im postinst. Neue systemd-Dienste
+werden angelegt, aber nicht eingeschaltet.

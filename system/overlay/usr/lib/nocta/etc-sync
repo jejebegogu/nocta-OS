@@ -1,0 +1,63 @@
+#!/bin/sh
+# Bringt Nocta-Dateien unter /etc auf den Stand des Pakets nocta-desktop (D-095).
+# Das Paket liefert die /etc-Dateien aus system/overlay unter /usr/share/nocta/etc mit und dazu
+# /usr/share/nocta/etc-known.sha256: die Prüfsummen aller Fassungen, die Nocta je ausgeliefert hat.
+# Regeln je Datei (wie dpkg bei Konfigurationsdateien):
+#   - gleich der neuen Fassung: nichts zu tun
+#   - gleich einer früheren Nocta-Fassung (also nicht selbst geändert): ersetzen, Rechte bleiben
+#   - selbst geändert (unbekannte Prüfsumme): bleibt, die neue Fassung liegt daneben als .nocta-neu
+#   - fehlt: anlegen, außer sie wurde früher schon angelegt und danach gelöscht (Liste unter
+#     /var/lib/nocta/etc-sync.list), dann bleibt sie weg
+# Aufruf aus dem postinst; zum Testen: etc-sync --root VERZ (alles relativ zu VERZ).
+set -eu
+ROOT=
+[ "${1:-}" = "--root" ] && ROOT=$(cd "${2:?Verzeichnis fehlt}" && pwd)
+SRC=$ROOT/usr/share/nocta/etc
+KNOWN=$ROOT/usr/share/nocta/etc-known.sha256
+STATE=$ROOT/var/lib/nocta/etc-sync.list
+[ -d "$SRC" ] || exit 0
+mkdir -p "$(dirname "$STATE")"
+touch "$STATE"
+log() { echo "nocta-etc-sync: $*"; }
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+changed_initramfs=0
+tmp=$(mktemp) && trap 'rm -f "$tmp"' EXIT
+cp "$STATE" "$tmp"
+
+cd "$SRC"
+find . -type f | sed 's|^\./||' | sort | while IFS= read -r rel; do
+    t=$ROOT/etc/$rel
+    new=$(sum "$rel")
+    if [ ! -e "$t" ]; then
+        if grep -qxF "$rel" "$STATE"; then
+            log "$rel wurde gelöscht, bleibt weg"
+            continue
+        fi
+        mkdir -p "$(dirname "$t")"
+        cp -p "$rel" "$t"
+        log "$rel angelegt"
+    elif [ "$(sum "$t")" = "$new" ]; then
+        :
+    elif grep -qx "$(sum "$t")  $rel" "$KNOWN" 2>/dev/null; then
+        # Inhalt ersetzen, Besitzer und Rechte der Zieldatei bleiben
+        cat "$rel" > "$t"
+        rm -f "$t.nocta-neu"
+        log "$rel aktualisiert"
+    else
+        if ! cmp -s "$rel" "$t.nocta-neu"; then
+            cp -p "$rel" "$t.nocta-neu"
+            log "$rel selbst geändert, neue Fassung liegt als $rel.nocta-neu daneben"
+        fi
+        continue
+    fi
+    case "$rel" in initramfs-tools/*) echo "$rel" >> "$tmp.initramfs" ;; esac
+    grep -qxF "$rel" "$tmp" || echo "$rel" >> "$tmp"
+done
+sort -u "$tmp" > "$STATE"
+
+# Geänderte initramfs-Teile wirken erst im neu gebauten Abbild
+if [ -s "$tmp.initramfs" ] && [ -z "$ROOT" ] && command -v update-initramfs >/dev/null; then
+    update-initramfs -u >/dev/null 2>&1 || log "update-initramfs fehlgeschlagen"
+fi
+rm -f "$tmp.initramfs"
+exit 0
