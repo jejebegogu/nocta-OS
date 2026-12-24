@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Claude lässt sich mit dem echten Installer einrichten (Windows-Thread, D-072, D-073)
+- Setups der Bauart Squirrel richtet nocta-run ohne .NET ein, samt Verknüpfungen, Ereignissen und Deinstallieren.
+- Electron-Programme starten ohne `--no-sandbox`; Seitenprozesse sehen weder Dateien des Benutzers noch das Netzwerk.
+- Behoben: Ende einer Pipe kam bei Node als „read UNKNOWN“ an; Absturz des Fehlermelders (NtSuspendProcess);
+  FindWindow fand Nachrichtenfenster anderer Prozesse nicht, deshalb startete Claude zweimal.
+- Nachweis: `squirrel_setup` und `window_messages_between_processes` (64 und 32 Bit),
+  `fence_keeps_files_network_and_programs_out`; ClaudeSetup 0.14.10 von Hand in einem Wegwerf-Home installiert, zweimal
+  gestartet und entfernt. Anmelden ist ungeprüft (claude.ai ist aus der Testumgebung nicht erreichbar).
 ### 2026-12-24 · Claude für Windows startet, eigene Titelleisten gehen (Windows-Thread, D-071)
 - Das echte Claude 0.14.10 öffnet sein Fenster samt Menü. Dafür nötig: BuildSecurityDescriptorW und die
   Ladesperre im PEB (beides braucht Chromiums Absturzmelder). Anmelden ist ungeprüft.

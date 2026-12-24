@@ -1,0 +1,161 @@
+//! ZIP-Archive aus dem Speicher lesen (für Installationspakete).
+//!
+//! Quelle: APPNOTE.TXT von PKWARE. Gespeicherte und mit Deflate gepackte Einträge; verschlüsselte
+//! Archive, ZIP64 und andere Verfahren melden einen Fehler.
+
+pub struct Entry {
+    pub name: String,
+    method: u16,
+    packed: usize,
+    pub size: usize,
+    crc: u32,
+    offset: usize,
+}
+
+pub struct Zip<'a> {
+    data: &'a [u8],
+    pub entries: Vec<Entry>,
+}
+
+fn u16_at(d: &[u8], o: usize) -> Option<usize> {
+    Some(u16::from_le_bytes(d.get(o..o.checked_add(2)?)?.try_into().ok()?) as usize)
+}
+fn u32_at(d: &[u8], o: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(d.get(o..o.checked_add(4)?)?.try_into().ok()?))
+}
+
+impl<'a> Zip<'a> {
+    pub fn open(data: &'a [u8]) -> Result<Zip<'a>, String> {
+        Self::read(data).ok_or_else(|| "beschädigtes ZIP-Archiv".to_string())
+    }
+    fn read(data: &'a [u8]) -> Option<Zip<'a>> {
+        // Ende des Verzeichnisses: höchstens 64 KiB Kommentar dahinter
+        let from = data.len().checked_sub(22)?;
+        let end = (from.saturating_sub(0xFFFF)..=from).rev().find(|&o| data[o..].starts_with(b"PK\x05\x06"))?;
+        let count = u16_at(data, end + 10)?;
+        let mut at = u32_at(data, end + 16)? as usize;
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            if !data.get(at..)?.starts_with(b"PK\x01\x02") {
+                return None;
+            }
+            let flags = u16_at(data, at + 8)?;
+            let (name, extra, comment) = (u16_at(data, at + 28)?, u16_at(data, at + 30)?, u16_at(data, at + 32)?);
+            entries.push(Entry {
+                name: String::from_utf8_lossy(data.get(at + 46..at + 46 + name)?).into_owned(),
+                // Verschlüsselt: ein Verfahren, das es nicht gibt
+                method: if flags & 1 != 0 { u16::MAX } else { u16_at(data, at + 10)? as u16 },
+                crc: u32_at(data, at + 16)?,
+                packed: u32_at(data, at + 20)? as usize,
+                size: u32_at(data, at + 24)? as usize,
+                offset: u32_at(data, at + 42)? as usize,
+            });
+            at += 46 + name + extra + comment;
+        }
+        Some(Zip { data, entries })
+    }
+
+    pub fn unpack(&self, e: &Entry) -> Result<Vec<u8>, String> {
+        let raw = (|| {
+            let head = self.data.get(e.offset..)?;
+            if !head.starts_with(b"PK\x03\x04") {
+                return None;
+            }
+            let start = 30 + u16_at(head, 26)? + u16_at(head, 28)?;
+            head.get(start..start.checked_add(e.packed)?)
+        })()
+        .ok_or_else(|| format!("{}: beschädigter Eintrag", e.name))?;
+        let out = match e.method {
+            0 => raw.to_vec(),
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, e.size).map_err(|x| format!("{}: {x}", e.name))?,
+            _ => return Err(format!("{}: dieses Packverfahren kennt Nocta nicht", e.name)),
+        };
+        if out.len() != e.size || crc32(&out) != e.crc {
+            return Err(format!("{}: Prüfsumme stimmt nicht", e.name));
+        }
+        Ok(out)
+    }
+}
+
+/// CRC-32 (IEEE 802.3), acht Bytes je Schritt
+fn crc32(d: &[u8]) -> u32 {
+    static TABLES: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
+    let t = TABLES.get_or_init(|| {
+        let mut t = [[0u32; 256]; 8];
+        for i in 0..256 {
+            t[0][i] = (0..8).fold(i as u32, |c, _| if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 });
+        }
+        for i in 0..256 {
+            for k in 1..8 {
+                t[k][i] = (t[k - 1][i] >> 8) ^ t[0][(t[k - 1][i] & 0xFF) as usize];
+            }
+        }
+        t
+    });
+    let mut c = u32::MAX;
+    let mut blocks = d.chunks_exact(8);
+    for b in &mut blocks {
+        let x = (c.to_le_bytes(), &b[4..]);
+        c = (0..4).fold(0, |s, i| s ^ t[7 - i][(x.0[i] ^ b[i]) as usize] ^ t[3 - i][x.1[i] as usize]);
+    }
+    !blocks.remainder().iter().fold(c, |c, b| (c >> 8) ^ t[0][((c ^ *b as u32) & 0xFF) as usize])
+}
+
+/// Kleines Archiv für Tests: (Name, Inhalt, gepackt)
+#[cfg(test)]
+pub(crate) fn build(files: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    for (name, data, deflate) in files {
+        let body = if *deflate { miniz_oxide::deflate::compress_to_vec(data, 6) } else { data.to_vec() };
+        let mut head = Vec::new();
+        for v in [20u16, 0, if *deflate { 8 } else { 0 }, 0, 0] {
+            head.extend(v.to_le_bytes());
+        }
+        for v in [crc32(data), body.len() as u32, data.len() as u32] {
+            head.extend(v.to_le_bytes());
+        }
+        head.extend((name.len() as u16).to_le_bytes());
+        head.extend(0u16.to_le_bytes());
+        dir.extend(b"PK\x01\x02\x14\0");
+        dir.extend(&head);
+        dir.extend([0u8; 10]);
+        dir.extend((out.len() as u32).to_le_bytes());
+        dir.extend(name.as_bytes());
+        out.extend(b"PK\x03\x04");
+        out.extend(&head);
+        out.extend(name.as_bytes());
+        out.extend(body);
+    }
+    let at = out.len() as u32;
+    out.extend(&dir);
+    out.extend(b"PK\x05\x06\0\0\0\0");
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend((dir.len() as u32).to_le_bytes());
+    out.extend(at.to_le_bytes());
+    out.extend([0u8; 2]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_stored_and_deflated_entries() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let long = b"Nocta ".repeat(500);
+        let z = build(&[("a/kurz.txt", b"hallo", false), ("lang", &long, true)]);
+        let zip = Zip::open(&z).unwrap();
+        let names: Vec<&str> = zip.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["a/kurz.txt", "lang"]);
+        assert_eq!(zip.unpack(&zip.entries[0]).unwrap(), b"hallo");
+        assert_eq!(zip.unpack(&zip.entries[1]).unwrap(), long);
+        // Ein gekipptes Bit fällt auf
+        let mut bad = z.clone();
+        bad[42] ^= 1;
+        let zip = Zip::open(&bad).unwrap();
+        assert!(zip.unpack(&zip.entries[0]).is_err());
+        assert!(Zip::open(&z[..z.len() - 30]).is_err());
+    }
+}

@@ -882,6 +882,28 @@ WM_WINDOWPOSCHANGED an, nicht mehr als eingereihtes WM_SIZE.
 **Folgen:** Auch Programme, die ihr Fenster über `SendMessage(WM_NCLBUTTONDOWN, HTCAPTION)` ziehen, gehen.
 Zurückholen aus dem Dock heraus durch das Programm braucht ein neues Fenster (KI-PE-063).
 
+## D-072 · 2026-12-24 · angenommen · Eigener Schutzzaun statt der Chromium-Sandbox
+**Kontext:** Chromium sperrt seine Seitenprozesse unter Windows mit eingeschränkten Tokens, eigenen
+Fensterstationen und Eingriffen in den Code des Kindes ein. Das setzt den Windows-Kern voraus; Electron-Programme
+beendeten sich deshalb ohne `--no-sandbox`.
+**Entscheidung:** nocta-run schaltet diese Sandbox bei Electron-Programmen ab (`ELECTRON_DISABLE_SANDBOX`) und
+sperrt die Seitenprozesse, die eine Sandbox verlangen, selbst ein, bevor fremder Code läuft: Landlock (lesen nur
+System, Programmordner, C:\Windows, Registry und Schriften; nichts schreiben; kein TCP) und seccomp (keine Programme
+starten, keine fremden Prozesse untersuchen, nur Unix-Sockets).
+**Alternativen:** `--no-sandbox` ohne Ersatz (verworfen: Webinhalte hätten den vollen Zugriff des Benutzers);
+Chromiums Sandbox nachbilden (verworfen: sie überschreibt Systemaufrufe in ntdll).
+**Folgen:** Grafik-, Netzwerk- und Hilfsprozesse laufen ohne Zaun (KI-PE-062). Fehlt Landlock im Kernel, meldet
+nocta-run das auf stderr.
+
+## D-073 · 2026-12-24 · angenommen · Squirrel-Installer richtet Nocta selbst ein
+**Kontext:** Claude, Discord und viele andere Electron-Programme kommen als Squirrel-Setup. Dessen Einrichter ist ein
+.NET-Programm, .NET gibt es in nocta-pe nicht.
+**Entscheidung:** nocta-run erkennt das Paket in der Ressource DATA/131, prüft die SHA-1-Summe aus RELEASES und legt
+Programmordner, Starter, Verknüpfungen und Deinstallationseintrag nach der Squirrel-Dokumentation selbst an. Das
+Programm bekommt seine Installationsereignisse; `Update.exe` ist ein eingebautes Programm von Nocta.
+**Alternativen:** .NET-Laufzeit im System32-Ersatz (verworfen: riesig, eigenes Vorhaben).
+**Folgen:** Installieren braucht keine .NET-Laufzeit. Selbst aktualisieren melden wir als Fehler (KI-PE-064).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

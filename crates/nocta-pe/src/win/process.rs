@@ -509,6 +509,11 @@ pub(crate) fn run_and_wait(cmd: &str) -> Option<i32> {
 
 /// Programm für den eingebauten Installer starten; mit `wait` auf das Ende warten (sonst Rückgabe 0)
 pub(crate) fn run(cmd: &str, cwd: Option<&str>, wait: bool) -> Option<u32> {
+    run_for(cmd, cwd, wait.then_some(std::time::Duration::MAX))
+}
+/// Wie `run`, aber höchstens so lange warten. `None`: nicht gestartet oder nicht fertig geworden;
+/// das Programm läuft dann weiter
+pub(crate) fn run_for(cmd: &str, cwd: Option<&str>, wait: Option<std::time::Duration>) -> Option<u32> {
     let mut pi = [0usize; 3];
     let cwd = cwd.map(String::from);
     // SAFETY: gültiger Puffer für PROCESS_INFORMATION, sonst nur NULL
@@ -516,14 +521,17 @@ pub(crate) fn run(cmd: &str, cwd: Option<&str>, wait: bool) -> Option<u32> {
     if ok == FALSE {
         return None;
     }
-    let mut code = 0;
-    if wait {
-        sync::wait(&[pi[0]], false, u32::MAX);
-        code = sync::process_state(pi[0]).map_or(1, |s| s.2);
-    }
+    let code = match wait {
+        None => Some(0),
+        Some(t) => {
+            // u32::MAX heißt unbegrenzt
+            let done = sync::wait(&[pi[0]], false, t.as_millis().min(u32::MAX as u128) as u32) == 0;
+            done.then(|| sync::process_state(pi[0]).map_or(1, |s| s.2))
+        }
+    };
     handles::close(pi[0]);
     handles::close(pi[1]);
-    Some(code)
+    code
 }
 
 /// `system(NULL)`: Gibt es einen Befehlsinterpreter?

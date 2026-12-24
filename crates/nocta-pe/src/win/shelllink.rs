@@ -274,8 +274,10 @@ pub fn sync_desktop_entry(lnk_win: &str, l: &Link) {
     if let Some(wd) = (!l.workdir.is_empty()).then(|| unix(&l.workdir)).flatten() {
         s += &format!("Path={}\n", wd.to_string_lossy());
     }
-    // Programmsymbol aus der EXE (sonst allgemeines EXE-Symbol)
-    let icon = if is_exe { std::fs::read(&target).ok().and_then(|d| crate::icon::exe_icon_png(&d)) } else { None };
+    // Programmsymbol: das der Verknüpfung, sonst aus der EXE (sonst allgemeines EXE-Symbol)
+    let from = |p: PathBuf| std::fs::read(p).ok().and_then(|d| crate::icon::exe_icon_png(&d));
+    let named = l.icon.to_lowercase().ends_with(".exe").then(|| unix(&l.icon)).flatten();
+    let icon = if is_exe { named.and_then(from).or_else(|| from(target.clone())) } else { None };
     let icon_path = icon.and_then(|png| {
         let dir = icons_dir();
         std::fs::create_dir_all(&dir).ok()?;

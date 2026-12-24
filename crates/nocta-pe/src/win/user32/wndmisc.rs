@@ -171,7 +171,7 @@ fn is_child(w: &Wnd) -> bool {
     w.style & WS_CHILD != 0
 }
 /// Geschwister in Z-Reihenfolge (oben zuerst): Kinder von `parent` bzw. alle Top-Level-Fenster.
-fn siblings(u: &Ui, parent: Option<usize>) -> Vec<usize> {
+pub(super) fn siblings(u: &Ui, parent: Option<usize>) -> Vec<usize> {
     let mut v: Vec<usize> = u
         .wnds
         .iter()

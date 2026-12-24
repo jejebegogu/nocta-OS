@@ -13,7 +13,7 @@ const MARK: &[u8] = b"NOCTA-PE-EINGEBAUT\0";
 const MARK_AT: usize = 0x40;
 
 /// Platzhalter-EXE für ein eingebautes Programm
-fn stub(name: &str) -> Vec<u8> {
+pub(crate) fn stub(name: &str) -> Vec<u8> {
     let mut b = vec![0u8; 0x400];
     let mut put = |at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
     put(0, b"MZ");
@@ -55,7 +55,7 @@ pub fn name_of(data: &[u8]) -> Option<String> {
     let r = data.get(MARK_AT..)?.strip_prefix(MARK)?;
     let end = r.iter().position(|b| *b == 0)?;
     let n = std::str::from_utf8(&r[..end]).ok()?;
-    (matches!(n, "cmd" | "msiexec") || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
+    (matches!(n, "cmd" | "msiexec" | "squirrel") || cmd::tools::NAMES.contains(&n)).then(|| n.to_string())
 }
 
 /// Platzhalter anlegen, soweit sie fehlen
