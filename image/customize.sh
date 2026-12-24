@@ -136,7 +136,8 @@ echo Europe/Berlin > "$R/etc/timezone"
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="de"\nXKBVARIANT=""\nXKBOPTIONS=""\n' > "$R/etc/default/keyboard"
 
 # Entwicklungsbenutzer: nocta / Passwort nocta (nur Entwicklungsimage, KNOWN_ISSUES KI-IMG-001)
-chroot "$R" useradd -m -s /usr/bin/fish -G sudo,video,input,render,lpadmin nocta
+chroot "$R" groupadd -f -r kvm   # VMs, z. B. Claude Cowork (D-058)
+chroot "$R" useradd -m -s /usr/bin/fish -G sudo,video,input,render,lpadmin,kvm nocta
 echo 'nocta:nocta' | chroot "$R" chpasswd
 chroot "$R" passwd -l root >/dev/null
 

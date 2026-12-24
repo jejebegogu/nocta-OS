@@ -186,45 +186,16 @@ where
 }
 
 thread_local! {
-    /// Bild des schwarzen Lochs (einmal gerastert, Größe in physischen Pixeln)
-    static HOLE_BUF: std::cell::RefCell<Option<(i32, MemoryRenderBuffer)>> = const { std::cell::RefCell::new(None) };
+    /// Mip-Kette des Standbilds, das gerade geschlossen wird: (Rechteck, Größe, letztes t, Kette)
+    static HOLE_MIPS: std::cell::RefCell<Option<(Rectangle<f64, smithay::utils::Logical>, (i32, i32), f32, std::rc::Rc<crate::hole::Mips>)>> =
+        const { std::cell::RefCell::new(None) };
+    /// Zuletzt gerechnetes Bild (gleiches t auf mehreren Ausgängen nur einmal rechnen)
+    static HOLE_FRAME: std::cell::RefCell<Option<(f32, MemoryRenderBuffer, (f32, f32), f32, (i32, i32))>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Schwarzes Loch: dunkler Kern, Ereignishorizont und ein Leuchtring in Lagune/Koralle
-fn hole_image(px: i32) -> Vec<u8> {
-    let t = nocta_design::tokens();
-    let mut pm = tiny_skia::Pixmap::new(px as u32, px as u32).unwrap();
-    let r = px as f32 / 2.0;
-    let col = |c: nocta_design::Color, a: f32| tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (255.0 * a) as u8);
-    let (lagoon, coral, bg) = (t.color("accent"), t.color("glow-coral"), t.color("background"));
-    let stops = vec![
-        tiny_skia::GradientStop::new(0.0, tiny_skia::Color::from_rgba8(0, 0, 0, 255)),
-        tiny_skia::GradientStop::new(0.42, tiny_skia::Color::from_rgba8(0, 0, 0, 255)),
-        tiny_skia::GradientStop::new(0.5, col(bg, 1.0)),
-        tiny_skia::GradientStop::new(0.56, col(lagoon, 0.85)),
-        tiny_skia::GradientStop::new(0.68, col(coral, 0.35)),
-        tiny_skia::GradientStop::new(1.0, col(coral, 0.0)),
-    ];
-    let mut paint = tiny_skia::Paint::default();
-    paint.anti_alias = true;
-    if let Some(sh) =
-        tiny_skia::RadialGradient::new((r, r).into(), (r, r).into(), r, stops, tiny_skia::SpreadMode::Pad, tiny_skia::Transform::identity())
-    {
-        paint.shader = sh;
-    }
-    let mut pb = tiny_skia::PathBuilder::new();
-    pb.push_circle(r, r, r);
-    if let Some(p) = pb.finish() {
-        pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
-    }
-    let mut out = pm.data().to_vec();
-    for p in out.chunks_exact_mut(4) {
-        p.swap(0, 2);
-    }
-    out
-}
-
-/// Schließen als schwarzes Loch: Kacheln des Standbilds (anim::hole_tiles), darüber das Loch
+/// Schließen: das Standbild als zusammenhängende, geknüllte Fläche in die Mitte gezogen
+/// (hole.rs rechnet die Verzerrung auf der CPU, hier wird nur das fertige Bild gezeichnet).
 fn hole_elements<R>(
     renderer: &mut R,
     buf: &MemoryRenderBuffer,
@@ -237,62 +208,61 @@ where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    let o = out_loc.to_f64();
-    let (bw, bh) = (rect.size.w * scale, rect.size.h * scale);
-    let mut out = Vec::new();
-    let hr = crate::anim::hole_radius(rect, t);
-    if hr > 0.5 {
-        // Ring außen ist doppelt so groß wie der Kern
-        let size = (hr * 2.6 * scale).round() as i32;
-        let px = 160;
-        HOLE_BUF.with(|b| {
-            let mut b = b.borrow_mut();
-            if b.is_none() {
-                *b = Some((px, MemoryRenderBuffer::from_slice(&hole_image(px), Fourcc::Argb8888, (px, px), 1, Transform::Normal, None)));
+    // Standbild hat 1:1 physische Pixel (take_snapshot)
+    let (bw, bh) = ((rect.size.w * scale).round() as i32, (rect.size.h * scale).round() as i32);
+    // Mip-Kette einmal je Schließen bauen (neues Rechteck oder t läuft wieder von vorn)
+    let mips = HOLE_MIPS.with(|m| {
+        let mut m = m.borrow_mut();
+        let fresh = match m.as_ref() {
+            Some((r, s, last, _)) => *r != rect || *s != (bw, bh) || t < *last,
+            None => true,
+        };
+        if fresh {
+            let mut copy = Vec::new();
+            let mut b = buf.clone();
+            let _ = b.render().draw(|mem: &mut [u8]| -> Result<Vec<Rectangle<i32, smithay::utils::Buffer>>, ()> {
+                copy.extend_from_slice(mem);
+                Ok(Vec::new())
+            });
+            if copy.len() < (bw * bh * 4) as usize {
+                return None;
             }
-            let (_, hb) = b.as_ref().unwrap();
-            let cx = (rect.loc.x + rect.size.w / 2.0 - o.x) * scale;
-            let cy = (rect.loc.y + rect.size.h / 2.0 - o.y) * scale;
-            let lsize = ((size as f64 / scale).round() as i32).max(1);
-            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                ((cx - size as f64 / 2.0).round(), (cy - size as f64 / 2.0).round()),
-                hb,
-                None,
-                // ganzer Puffer als Quelle, sonst wird nur beschnitten statt skaliert
-                Some(Rectangle::from_size((px as f64, px as f64).into())),
-                Some((lsize, lsize).into()),
-                Kind::Unspecified,
-            ) {
-                out.push(NoctaElement::Memory(e));
-            }
-        });
-    }
-    let hole: Vec<NoctaElement<R>> = std::mem::take(&mut out);
-    for k in crate::anim::hole_tiles(rect, t) {
-        let src = Rectangle::new((k.src.0 * bw, k.src.1 * bh).into(), ((k.src.2 - k.src.0) * bw, (k.src.3 - k.src.1) * bh).into());
-        let x = ((k.dst.loc.x - o.x) * scale).round();
-        let y = ((k.dst.loc.y - o.y) * scale).round();
-        let size = (k.dst.size.w.round().max(1.0) as i32, k.dst.size.h.round().max(1.0) as i32);
-        match MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            (x, y),
-            buf,
-            (k.alpha < 0.999).then_some(k.alpha),
-            Some(src),
-            Some(size.into()),
-            Kind::Unspecified,
-        ) {
-            Ok(e) => out.push(NoctaElement::Memory(e)),
-            Err(e) => {
-                tracing::warn!("Kachel nicht importierbar: {e:?}");
-                break;
-            }
+            *m = Some((rect, (bw, bh), t, std::rc::Rc::new(crate::hole::Mips::new(&copy, bw, bh))));
         }
-    }
-    // Loch über den Kacheln
-    out.splice(0..0, hole);
-    out
+        let e = m.as_mut().unwrap();
+        e.2 = t;
+        Some(e.3.clone())
+    });
+    let Some(mips) = mips else { return Vec::new() };
+    let frame = HOLE_FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.as_ref().is_none_or(|(ft, ..)| *ft != t) {
+            *f = crate::hole::warp(&mips, t).map(|w| {
+                let mb = MemoryRenderBuffer::from_slice(&w.pixels, Fourcc::Argb8888, w.size, 1, Transform::Normal, None);
+                (t, mb, w.origin, w.step, w.size)
+            });
+        }
+        f.clone()
+    });
+    let Some((_, mb, origin, step, wsize)) = frame else { return Vec::new() };
+    // Pufferpixel des Standbilds = physische Pixel; Ziel in logischen Einheiten
+    let o = out_loc.to_f64();
+    let x = (rect.loc.x - o.x) * scale + origin.0 as f64;
+    let y = (rect.loc.y - o.y) * scale + origin.1 as f64;
+    let lw = ((wsize.0 as f64 * step as f64 / scale).round() as i32).max(1);
+    let lh = ((wsize.1 as f64 * step as f64 / scale).round() as i32).max(1);
+    MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (x.round(), y.round()),
+        &mb,
+        None,
+        // ganzer Puffer als Quelle, sonst wird nur beschnitten statt skaliert
+        Some(Rectangle::from_size((wsize.0 as f64, wsize.1 as f64).into())),
+        Some((lw, lh).into()),
+        Kind::Unspecified,
+    )
+    .map(|e| vec![NoctaElement::Memory(e)])
+    .unwrap_or_default()
 }
 
 /// Gesperrt: nur die Lock-Surface dieses Ausgangs über Schwarz – sonst nichts (lock.rs).
@@ -659,6 +629,7 @@ where
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
     identify.extend(crate::outputs::identify_elements(renderer, state, output));
+    identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
@@ -865,6 +836,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);
+    state.pip_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }

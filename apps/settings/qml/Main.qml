@@ -314,6 +314,18 @@ Window {
                     }
                 }
 
+                // Bild-in-Bild (Compositor, pip.rs)
+                NGroup {
+                    title: "Videos"
+                    visible: win.pages[win.page].name === "Eingabe & Geräte"
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Bild-in-Bild beim Minimieren"; divider: false
+                        subtitle: "Läuft in einem Fenster ein Video, schwebt es nach dem Minimieren klein über allem weiter."
+                        NSwitch { checked: win.st.pip !== false; onToggled: ctl.set("pip", checked ? "on" : "off") }
+                    }
+                }
+
                 // Updates (nocta-update-check in der Sitzung, Einstellung pro Benutzer)
                 NGroup {
                     title: "Updates"

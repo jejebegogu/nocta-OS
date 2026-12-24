@@ -1,5 +1,5 @@
 // Eine Einstellungszeile: optional App-Icon links (`icon`: Name im Icon-Theme, braucht den
-// Bildlieferanten „appicon“ der App), Titel, optional Untertitel, rechts ein Steuerelement.
+// Bildlieferanten „appicon“ der App, apps/shared/iconprovider.h), Titel, optional Untertitel, rechts ein Steuerelement.
 import QtQuick
 import QtQuick.Layouts
 
@@ -14,7 +14,7 @@ Item {
     implicitHeight: Math.max(48, texts.implicitHeight + 20)
     Image {
         id: ic
-        visible: r.icon !== "" && status === Image.Ready
+        visible: r.icon !== "" && status === Image.Ready && implicitWidth > 1
         anchors.left: parent.left; anchors.leftMargin: Theme.spacingLg
         anchors.verticalCenter: parent.verticalCenter
         width: 24; height: 24; sourceSize: Qt.size(48, 48)

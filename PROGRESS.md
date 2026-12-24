@@ -402,3 +402,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Einblendung (chrome::osd): Symbol links in runder Mulde (Lautsprecher mit 0–3 Wellen je Pegel, Kreuz bei stumm, Sonne für Helligkeit, Mikrofon), Prozentzahl bündig mit dem Balkenende, Balken als eingelassene Rinne mit Lichtkante in der Füllung. Headless-Test misst den Balken an der neuen Stelle mit Toleranz.
 - Kontrollzentrum: App-Regler zeigen das App-Icon (16 px, aus dem PipeWire-Symbolnamen, sonst Ersatz-Icon) vor dem Namen, gedimmt wenn stumm.
 - Einstellungen → Ton: App-Zeilen mit App-Icon (neuer Bildlieferant `appicon` in nocta-settings, NRow mit optionalem `icon` und Monogramm-Kachel als Ersatz), stumme App-Regler gedämpft. Headless mit nachgestellten `nocta-ctl audio`-Daten geprüft.
+
+### Schließanimation neu: Tuch statt Kacheln (2026-12-24)
+- Die Kachel-Variante mit aufgeklebtem schwarzem Kreis ist ersetzt. Neues Modul hole.rs: Das Standbild bleibt eine zusammenhängende Fläche und wird wie ein Tuch, das man in der Mitte durch ein Loch zieht, eingezogen. Die Mitte verschwindet zuerst, unregelmäßige strahlenförmige Falten laufen nach außen, dazu Knüllfalten mit Licht von oben links und Schatten in den Tälern; Ränder und Ecken kommen zuletzt an. Kein sichtbares Loch.
+- Umsetzung als CPU-Verzerrung (umkehrbare Abbildung je Zielpixel, Abbildung auf 4-px-Gitter, bilinear aus einer Mip-Kette, bis 4 Threads, Pixelbudget 380k): gleich auf GLES und Pixman. Gemessen ~9 ms je Bild bei 1100x760 auf 4 Kernen (Test `hole_frame_time`, ignoriert), Mip-Kette einmalig ~9 ms.
+- Tests: Anfang = Fenster, Ende leer; innerer Bereich lückenlos deckend; schrumpft zur Mitte. Einzelbilder in Zeitlupe auf Risse, Kanten und abgelöste Inseln geprüft (Inseln durch Randausklang des Versatzes behoben).
+- Dauer: motion.close + 380 ms.
+
+### Terminal und Aufgabenverwaltung (Design-Durchgang, 2026-12-24)
+- Terminal (foot): Schrift JetBrains Mono 10,5 (Paket war schon im Image, Rückfall monospace), Zeilenhöhe 15, Fenstertitel „Terminal“. Farben und Glas passten schon (headless mit Farbtabelle, git log und ls geprüft).
+- Aufgabenverwaltung: Prozesszeilen zeigen echte App-Icons, sonst den Anfangsbuchstaben. Der Bildlieferant liegt jetzt geteilt in apps/shared/iconprovider.h (Einstellungen und Aufgabenverwaltung) und findet Icons auch über Desktop-Einträge (Programmname aus Exec, StartupWMClass); ohne Treffer liefert er 1×1 durchsichtig statt einer Qt-Warnung je Abruf.

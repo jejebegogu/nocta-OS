@@ -1225,6 +1225,123 @@ pub fn switcher_mark(scale: i32) -> Frame {
     Frame { pixels: to_argb8888(&pm), size: (cw * k, ch * k), offset: (0, 0) }
 }
 
+// ---- Bild-in-Bild ----------------------------------------------------------------------------
+
+/// Knopfgröße und Abstand vom Rand (logisch), Durchmesser des Wiedergabe-Knopfs.
+pub const PIP_BUTTON: i32 = 28;
+pub const PIP_INSET: i32 = 10;
+pub const PIP_PLAY: i32 = 52;
+
+fn pip_pad() -> i32 {
+    let t = tokens();
+    let (sh, _) = &t.shadows["window-active"];
+    (sh.blur + sh.y.abs()).ceil() as i32 + 2
+}
+
+/// Unter dem Live-Bild: Schatten und dunkler Grund (radius.sm, damit die eckigen Bildkanten
+/// kaum auffallen). Versatz wie bei `pip_overlay`.
+pub fn pip_backdrop(w: i32, h: i32, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let pad = pip_pad();
+    let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
+    let r = t.radius("sm") as f32;
+    let (sh, c) = &t.shadows["window-active"];
+    shadow_layer(&mut pm, pad * k, w, h, r, sh, *c, kf);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    if let Some(p) = rounded_rect(0.0, 0.0, w as f32, h as f32, [r; 4]) {
+        let mut clear = Paint::default();
+        clear.blend_mode = tiny_skia::BlendMode::Clear;
+        pm.fill_path(&p, &clear, FillRule::Winding, tf, None);
+        pm.fill_path(&p, &paint(t.color("surface-sunken")), FillRule::Winding, tf, None);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Über dem Live-Bild: feine Lichtkante; mit `hover` (Some: Zeiger über dem Fenster) zusätzlich
+/// ein dunkler Verlauf oben und die Knöpfe Zurück (1), Schließen (2), Wiedergabe/Pause (3).
+/// Der Knopf unter dem Zeiger ist heller.
+pub fn pip_overlay(w: i32, h: i32, hover: Option<u8>, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let pad = pip_pad();
+    let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    let (wf, hf) = (w as f32, h as f32);
+    let r = t.radius("sm") as f32;
+    let hair = Stroke { width: 1.0, ..Stroke::default() };
+    if let Some(sel) = hover {
+        if let Some(p) = rounded_rect(0.0, 0.0, wf, hf.min(72.0), [r, r, 0.0, 0.0]) {
+            pm.fill_path(
+                &p,
+                &vgradient(0.0, hf.min(72.0), with_alpha(t.color("background"), 0.7), with_alpha(t.color("background"), 0.0)),
+                FillRule::Winding,
+                tf,
+                None,
+            );
+        }
+        let b = PIP_BUTTON as f32;
+        let m = PIP_INSET as f32;
+        let glyph = Stroke { width: 1.75, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
+        let ink = paint(t.color("text-primary"));
+        let disc = |pm: &mut Pixmap, cx: f32, cy: f32, d: f32, on: bool| {
+            if let Some(p) = PathBuilder::from_circle(cx, cy, d / 2.0) {
+                pm.fill_path(&p, &paint(with_alpha(t.color("background"), 0.72)), FillRule::Winding, tf, None);
+                if on {
+                    pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
+                    pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
+                }
+                pm.stroke_path(&p, &paint(t.color("border")), &hair, tf, None);
+            }
+        };
+        // Zurück zum Fenster: Pfeil nach oben rechts („vergrößern“)
+        let (bx, by) = (m + b / 2.0, m + b / 2.0);
+        disc(&mut pm, bx, by, b, sel == 1);
+        let mut pb = PathBuilder::new();
+        pb.move_to(bx - 4.0, by + 4.0);
+        pb.line_to(bx + 4.0, by - 4.0);
+        pb.move_to(bx - 1.0, by - 4.0);
+        pb.line_to(bx + 4.0, by - 4.0);
+        pb.line_to(bx + 4.0, by + 1.0);
+        if let Some(p) = pb.finish() {
+            pm.stroke_path(&p, &ink, &glyph, tf, None);
+        }
+        // Schließen: X
+        let (cx, cy) = (wf - m - b / 2.0, m + b / 2.0);
+        disc(&mut pm, cx, cy, b, sel == 2);
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx - 4.0, cy - 4.0);
+        pb.line_to(cx + 4.0, cy + 4.0);
+        pb.move_to(cx + 4.0, cy - 4.0);
+        pb.line_to(cx - 4.0, cy + 4.0);
+        if let Some(p) = pb.finish() {
+            pm.stroke_path(&p, &ink, &glyph, tf, None);
+        }
+        // Wiedergabe/Pause: Dreieck und zwei Balken (der Zustand der App ist unbekannt)
+        let (px, py) = (wf / 2.0, hf / 2.0);
+        disc(&mut pm, px, py, PIP_PLAY as f32, sel == 3);
+        let mut pb = PathBuilder::new();
+        pb.move_to(px - 10.0, py - 7.0);
+        pb.line_to(px - 1.0, py);
+        pb.line_to(px - 10.0, py + 7.0);
+        pb.close();
+        if let Some(p) = pb.finish() {
+            pm.fill_path(&p, &ink, FillRule::Winding, tf, None);
+        }
+        for x in [px + 3.0, px + 8.0] {
+            if let Some(p) = rounded_rect(x, py - 7.0, 2.5, 14.0, [1.0; 4]) {
+                pm.fill_path(&p, &ink, FillRule::Winding, tf, None);
+            }
+        }
+    }
+    if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [(r - 0.5).max(0.0); 4]) {
+        pm.stroke_path(&p, &paint(t.color("edge-light")), &hair, tf, None);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
 // ---- Einblendung für Medientasten ------------------------------------------------------------
 
 /// Logische Größe der Lautstärke-/Helligkeits-Einblendung (ohne Schatten).

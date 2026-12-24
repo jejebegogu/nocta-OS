@@ -337,6 +337,13 @@ x11_check() {
     [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { steam_check; apps_check; }
 }
 
+# Schlüsselbund (D-058): PAM-Modul eingetragen, Benutzer in der Gruppe kvm
+keyring_check() {
+    grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
+        && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
+        || log "NOCTA-DRM-LOG: keyring: $(grep -l pam_gnome_keyring /etc/pam.d/* 2>/dev/null | tr '\n' ' ') gruppen=$(id -nG nocta)"
+}
+
 # Beliebte Apps (D-054) mit derselben Anforderung wie Steam: nocta-app-install lädt Claude,
 # ChatGPT und den ArtCraft Launcher aus den Quellen der Hersteller (nur in dieser Wegwerf-VM
 # ohne Rückfragen) und startet sie als Benutzer nocta über Xwayland. Erfolg: ein X11-Fenster.
@@ -372,6 +379,34 @@ apps_check() {
                 && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok"
         fi
         pkill -u nocta -f "$cmd" 2>/dev/null; sleep 2
+    done
+    # Flathub-App (D-044/D-054) als Benutzer nocta ins eigene Konto, dazu WhatsApp Web (D-057)
+    for app in obsidian:md.obsidian.Obsidian whatsapp:-; do
+        id=${app%%:*} fp=${app##*:}
+        if [ "$fp" != - ]; then
+            runuser -u nocta -- env HOME=/home/nocta NOCTA_APP_INSTALL_YES=1 timeout 1200 \
+                nocta-app-install "$id" >/run/nocta-app-$id.log 2>&1
+            log "NOCTA-DRM-LOG: app $id: install rc=$? $(tail -n 4 /run/nocta-app-$id.log | tr '\n' '|' | cut -c1-400)"
+            runuser -u nocta -- flatpak info --user "$fp" >/dev/null 2>&1 || continue
+            msg="$msg ${id}inst=ok"
+            set -- flatpak run "$fp"
+        else
+            set -- nocta-webapp whatsapp
+        fi
+        before=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -o '"x11":true' | wc -l)
+        runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" "$@" >/run/nocta-app-$id-run.log 2>&1 &
+        i=0 now=0 titles=""
+        while [ $i -lt 12 ]; do
+            sleep 10; i=$((i + 1))
+            sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
+            now=$(echo "$sw" | grep -o '"x11":true' | wc -l)
+            titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+            [ "$now" -gt "$before" ] && break
+        done
+        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein X11-Fenster} $(echo "$sw" | grep -o '"app_id":"[^"]*"' | sort -u | tr '\n' ' ')"
+        tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
+        [ "$now" -gt "$before" ] && msg="$msg ${id}win=ok"
+        pkill -u nocta -f "obsidian|firefox" 2>/dev/null; sleep 2
     done
 }
 
@@ -564,6 +599,7 @@ drm_check() {
     pr_sched=$(timeout 20 lpstat -r 2>&1)
     log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
+    keyring_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

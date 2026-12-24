@@ -97,6 +97,7 @@ impl CompositorHandler for Nocta {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
+                crate::decorations::WindowData::get(&window).commits.record(std::time::Instant::now());
                 if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
                     self.place_new_window(&window);
                 }
