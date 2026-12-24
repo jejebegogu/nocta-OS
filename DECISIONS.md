@@ -1249,3 +1249,21 @@ Tastendruck, das Bild wäre schon weiter); Apps wirklich anhalten (verworfen: To
 Downloads würden stocken).
 **Folgen:** Apps laufen hinter dem Standbild weiter, auch ihr Ton. Eine laufende Bildschirmfreigabe
 zeigt in der Zeit ebenfalls das Standbild. Der Zeiger ist weiter nicht auf dem Foto.
+
+## D-111 · 2026-12-24 · angenommen · Eigene Auswahlleiste fürs Bildschirmfoto (`nocta-shot`)
+**Kontext:** Wunsch des Auftraggebers: Beim Bildschirmfoto wie in Windows oben wählen können, ob der
+ganze Bildschirm, ein Fenster oder ein Ausschnitt aufgenommen wird. slurp kann nur Rechtecke ziehen.
+**Entscheidung:** Super+Umschalt+S öffnet `nocta-shot` (nocta-shell) über dem Standbild aus D-103:
+oben eine Leiste mit Ausschnitt (Vorgabe, sofort ziehen), Fenster, Ganzer Bildschirm und Freie Form;
+bei mehreren Bildschirmen stattdessen „Ein Bildschirm“ und „Alle Bildschirme“. Die Fenster kommen als
+Liste vom Tastendruck aus dem Compositor (`freeze_windows`). Das Foto macht weiter grim aus dem
+Standbild, die Leiste kann deshalb nicht darauf sein. Liegt der Bereich auf einem Bildschirm, wird er
+in Gerätepixeln zugeschnitten: grim rechnet bei 125 % oder 150 % sonst zwischen den Pixeln um. Ein
+offenes App-Menü schließt der Compositor beim Einfrieren, sonst hielte es Zeiger und Tastatur fest;
+auf dem Standbild und dem Foto bleibt es zu sehen.
+**Alternativen:** slurp mit vorgegebenen Rechtecken (verworfen: keine Leiste, keine freie Form);
+Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
+**Folgen:** Ein Fenster kommt so aufs Foto, wie es zu sehen war, samt dem, was es verdeckt, und mit
+Hintergrund in den runden Ecken. Bereiche über mehrere Bildschirme mit verschiedener Skalierung rechnet
+weiter grim um. slurp bleibt als Ersatz, falls `nocta-shot` nicht startet, und für die Fensterauswahl
+des Portals. Druck nimmt wie bisher sofort den Bildschirm unter dem Zeiger auf.
