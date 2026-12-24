@@ -553,6 +553,7 @@ where
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
     let mut identify = crate::snap::chooser_elements(renderer, state, output);
     identify.extend(crate::outputs::identify_elements(renderer, state, output));
+    identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
@@ -826,6 +827,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);
+    state.pip_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }

@@ -200,6 +200,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             state.show_osd(kind, level, req["muted"].as_bool().unwrap_or(false), req["max"].as_f64().unwrap_or(1.0) as f32);
             json!({"ok": true})
         }
+        Some("pip") => match state.pip_state() {
+            Some((title, r)) => json!({
+                "ok": true, "active": true, "title": title,
+                "x": r.loc.x, "y": r.loc.y, "width": r.size.w, "height": r.size.h,
+            }),
+            None => json!({"ok": true, "active": false}),
+        },
         Some("switcher") => match state.switch_state() {
             Some((list, sel)) => json!({
                 "ok": true, "active": true, "selected": sel,

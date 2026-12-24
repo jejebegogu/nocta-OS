@@ -677,3 +677,15 @@ erscheinen mit 45 % Deckkraft. Die Auswahlmarke gleitet (duration.fast, easeSpri
 nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht ab. Das Raster
 bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
 **Folgen:** KI-COMP-014.
+
+## D-056 · 2026-12-24 · angenommen · Bild-in-Bild beim Minimieren von Videos
+**Kontext:** Wunsch: Läuft ein Video (z. B. YouTube) und man minimiert, soll es klein weiterlaufen.
+**Entscheidung:** Der Compositor zählt je Fenster die Bilder der letzten Sekunde. Hat ein Fenster
+beim Minimieren mindestens 15 geliefert, bleibt es als schwebendes Live-Bild unten rechts über
+allem (dieselbe Technik wie die Alt+Tab-Miniaturen, Frame-Callbacks laufen weiter). Ziehen
+verschiebt, Ecken ändern die Größe mit festem Seitenverhältnis, beim Zeigen: Zurück zum Fenster,
+Schließen, Wiedergabe/Pause (MPRIS über `nocta-ctl media play-pause`). Holt man das Fenster anders
+zurück oder schließt es, verschwindet das Bild. Abschaltbar unter Einstellungen → Eingabe & Geräte
+→ Videos (`nocta-ctl set pip on|off`, Datei `~/.config/nocta/pip`). MPRIS allein reicht zur
+Erkennung nicht: Es unterscheidet Musik nicht von Video und sagt nicht, welches Fenster spielt.
+**Folgen:** KI-COMP-015.

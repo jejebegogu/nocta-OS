@@ -86,6 +86,8 @@ pub struct WindowData {
     /// App selbst, ist ihr Puffer beim Zerstören schon weg – dann blendet dieses Bild aus.
     pub last_frame: RefCell<Option<(MemoryRenderBuffer, Rectangle<f64, Logical>)>>,
     pub last_frame_at: Cell<Option<std::time::Instant>>,
+    /// Bildzeitpunkte der letzten Sekunde (Bild-in-Bild erkennt daran Videos, pip.rs)
+    pub commits: crate::pip::CommitLog,
 }
 
 impl WindowData {
@@ -98,6 +100,7 @@ impl WindowData {
             close_snap_at: Cell::new(None),
             last_frame: RefCell::new(None),
             last_frame_at: Cell::new(None),
+            commits: Default::default(),
             restore: Cell::new(None),
             snapped: Cell::new(None),
             hover: Cell::new(None),

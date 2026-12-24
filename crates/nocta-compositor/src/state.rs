@@ -55,6 +55,8 @@ pub struct Nocta {
     pub super_launch: bool,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
+    /// Bild-in-Bild (pip.rs)
+    pub pip: Option<crate::pip::Pip>,
     /// Maustaste, deren Loslassen nach einem Klick in den Umschalter verschluckt wird
     pub switch_swallow_release: Option<u32>,
     /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
@@ -204,6 +206,7 @@ impl Nocta {
             super_launch: false,
             switcher: None,
             switch_swallow_release: None,
+            pip: None,
             switch_release: false,
             osd: None,
             desktop_shown: Vec::new(),
@@ -330,6 +333,7 @@ impl Nocta {
         let target = self.dock_target(window);
         self.leaving.retain(|(w, _, _)| w != window);
         self.leaving.push((window.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Minimize { target })));
+        self.pip_on_minimize(window);
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
         if let Some(top) = self.space.elements().last().cloned() {
             self.focus_window(&top, serial);
@@ -458,6 +462,7 @@ impl Nocta {
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
         }
+        self.pip_prune();
         // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
         self.restack_pinned();
         if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {

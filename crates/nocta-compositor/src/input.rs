@@ -261,6 +261,9 @@ impl Nocta {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
         self.switch_pointer_motion(pos);
+        if self.pip_motion(pos) {
+            return;
+        }
         self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
@@ -366,6 +369,10 @@ impl Nocta {
             }
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
+            return;
+        }
+        // Bild-in-Bild liegt über allem (außer dem Umschalter)
+        if self.switcher.is_none() && self.pip_button(button, state == ButtonState::Pressed, pos) {
             return;
         }
         // Offener Alt+Tab-Umschalter: Klick auf eine Zelle übernimmt, daneben bricht ab; der Klick

@@ -32,6 +32,7 @@ mod lock;
 mod night;
 mod osd;
 mod outputs;
+mod pip;
 mod pointer_fx;
 mod render;
 mod screencopy;
