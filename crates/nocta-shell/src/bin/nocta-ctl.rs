@@ -13,7 +13,7 @@
 //!                | update_check on|off (Hintergrundsuche nach Updates)
 //!                | pip on|off (Bild-in-Bild beim Minimieren von Videos)
 //!                | scale 1|1.25|1.5|1.75|2|2.5|3 (Bildschirmskalierung, über die Compositor-IPC)
-//!                | shake_to_find on|off | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
+//!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 //! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
@@ -65,7 +65,7 @@ fn main() {
                 "look": look,
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"shake": r["shake"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
+                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
                 "system": {
                     "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
                     "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
@@ -439,6 +439,11 @@ fn main() {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", field: *on == "on"}), 3000)
                 .is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
+        // Ab dem wievielten Hin und Her „Zum Finden schütteln“ auslöst (2–6)
+        ["set", "shake_wiggles", n] => n.parse::<u64>().is_ok_and(|n| {
+            nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "shake_wiggles": n}), 3000)
+                .is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }),
         ["set", "cursor_theme", name] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "theme": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
@@ -472,7 +477,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

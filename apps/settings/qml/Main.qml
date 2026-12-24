@@ -381,6 +381,25 @@ Window {
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.shake; onToggled: ctl.set("shake_to_find", checked ? "on" : "off") }
                     }
                     NRow {
+                        visible: !!win.st.pointer_fx && win.st.pointer_fx.shake
+                        title: "Empfindlichkeit"
+                        subtitle: "Groß ab dem " + Math.round(wiggleSl.value) + ". Hin und Her. Weniger macht es empfindlicher."
+                        Row {
+                            spacing: 12
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Empfindlich"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            NSlider {
+                                id: wiggleSl
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 160
+                                from: 2; to: 6; stepSize: 1
+                                value: win.st.pointer_fx && win.st.pointer_fx.shake_wiggles ? win.st.pointer_fx.shake_wiggles : 3
+                                onPressedChanged: if (!pressed) ctl.set("shake_wiggles", Math.round(value).toString())
+                                Accessible.name: "Wackler bis zum großen Zeiger"
+                            }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Träge"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                        }
+                    }
+                    NRow {
                         title: "Zeiger-Stil"
                         subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Nocta zeichnet den Zeiger sofort neu; Apps mit eigenen Zeigerbildern übernehmen ein anderes Theme nach der nächsten Anmeldung."
                         NSelect {
