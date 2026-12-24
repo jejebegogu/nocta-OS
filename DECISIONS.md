@@ -985,6 +985,30 @@ deren Namen in GetFamilyNames und in der Tabelle „name“ zusätzlich, unter e
 Rückgabewerte); Schriftdateien umbenannt auf die Platte legen (verworfen: Kopien, Lizenzfragen).
 **Folgen:** KI-PE-073 und KI-PE-074. Künftige Electron-Fassungen gehen denselben Weg zu den Schriften.
 
+## D-120 · 2026-12-24 · angenommen · MSIX-Pakete selbst installieren, Microsofts Wurzeln von 2010 und 2011
+(Nummern D-120 bis D-139 gehören dem Windows-Thread.)
+**Kontext:** ChatGPT für Windows gibt es nur als MSIX-Paket. Der Microsoft Store unterschreibt solche Pakete mit
+Zertifikaten, die drei Tage gelten, unter der Wurzel von 2011; die Zeitstempel führen zur Wurzel von 2010.
+**Entscheidung:** `src/msix.rs` installiert nur gültig signierte Pakete. `win/msixsign.rs` rechnet die unterschriebenen
+Prüfsummen nach, beim Entpacken muss jede Datei zur Liste im Paket passen, und der Herausgeber im Manifest muss der
+Unterzeichner sein. Beide Wurzeln liegen bei, mit den Fingerabdrücken, die Microsoft veröffentlicht; sie gelten wie die
+von 2020 (D-078) nur für Programme. Die Zertifikate tragen eine kritische Erweiterung (Anwendungsrichtlinien), die webpki
+nicht kennt. Nur für solche Zertifikate prüft `win/appchain.rs` die Kette selbst und lehnt alles Unbekannte ab.
+**Alternativen:** nur entpacken, ohne zu prüfen (verworfen: unsicher); die Erweiterung übergehen (verworfen: „kritisch“ heißt,
+dass man sie auswerten muss); ein Installationsprogramm von Microsoft (nicht frei verfügbar).
+**Folgen:** Von Microsoft selbst signierte Programme gelten jetzt als vertraut. Grenzen in KI-PE-074.
+
+## D-121 · 2026-12-24 · angenommen · Threads per Signal anhalten, KUSER_SHARED_DATA als echte Seite
+**Kontext:** Programme in Go liefen gar nicht. Ihre Laufzeit liest die Uhr aus der Seite bei 0x7FFE0000 und hält Threads
+an, um Speicher aufzuräumen; ohne das hängt sie an jeder Endlosschleife.
+**Entscheidung:** SuspendThread schickt dem Thread ein Echtzeitsignal, sein Handler wartet dort (`win/suspend.rs`). Er
+hält nur im Code des Programms oder in einem wartenden Systemaufruf, sonst könnte er eine Sperre von nocta-pe oder glibc
+mitnehmen, und der Anhaltende bliebe selbst hängen. Die Seite (`win/userdata.rs`) entsteht beim ersten Zugriff, ein Thread
+stellt ihre Uhren 64-mal je Sekunde nach, nach timeBeginPeriod jede Millisekunde.
+**Alternativen:** ptrace (verworfen: braucht einen zweiten Prozess und stört Debugger); immer sofort anhalten (verworfen:
+Verklemmung); die Seite für jedes Programm anlegen (verworfen: kostet dauernd Strom).
+**Folgen:** Threads, die lange in eingebauten Funktionen rechnen, lassen sich nicht anhalten (KI-PE-006).
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.
@@ -1315,16 +1339,3 @@ Leiste im Compositor zeichnen (verworfen: mehr Code im Kernprozess ohne Gewinn).
 Hintergrund in den runden Ecken. Bereiche über mehrere Bildschirme mit verschiedener Skalierung rechnet
 weiter grim um. slurp bleibt als Ersatz, falls `nocta-shot` nicht startet, und für die Fensterauswahl
 des Portals. Druck nimmt wie bisher sofort den Bildschirm unter dem Zeiger auf.
-
-## D-120 · 2026-12-24 · angenommen · MSIX-Pakete selbst installieren, Microsofts Wurzeln von 2010 und 2011
-(Nummern D-120 bis D-139 gehören dem Windows-Thread.)
-**Kontext:** ChatGPT für Windows gibt es nur als MSIX-Paket. Der Microsoft Store unterschreibt solche Pakete mit
-Zertifikaten, die drei Tage gelten, unter der Wurzel von 2011; die Zeitstempel führen zur Wurzel von 2010.
-**Entscheidung:** `src/msix.rs` installiert nur gültig signierte Pakete. `win/msixsign.rs` rechnet die unterschriebenen
-Prüfsummen nach, beim Entpacken muss jede Datei zur Liste im Paket passen, und der Herausgeber im Manifest muss der
-Unterzeichner sein. Beide Wurzeln liegen bei, mit den Fingerabdrücken, die Microsoft veröffentlicht; sie gelten wie die
-von 2020 (D-078) nur für Programme. Die Zertifikate tragen eine kritische Erweiterung (Anwendungsrichtlinien), die webpki
-nicht kennt. Nur für solche Zertifikate prüft `win/appchain.rs` die Kette selbst und lehnt alles Unbekannte ab.
-**Alternativen:** nur entpacken, ohne zu prüfen (verworfen: unsicher); die Erweiterung übergehen (verworfen: „kritisch“ heißt,
-dass man sie auswerten muss); ein Installationsprogramm von Microsoft (nicht frei verfügbar).
-**Folgen:** Von Microsoft selbst signierte Programme gelten jetzt als vertraut. Grenzen in KI-PE-074.

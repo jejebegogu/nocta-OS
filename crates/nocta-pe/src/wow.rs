@@ -165,6 +165,8 @@ struct Code {
     call32: usize,
     /// Signalhandler-Einstieg: stellt die 64-Bit-FS-Basis her, ruft seh::on_signal
     sig_entry: usize,
+    /// Dasselbe für suspend::on_suspend
+    suspend_entry: usize,
     /// 64-Bit-Einstieg nach einer Ausnahme im 32-Bit-Code (rdi = Record, rsi = Kontext)
     exc_entry: usize,
     /// SysV-Funktion restore32(ctx, fs_sel) -> !: setzt einen CONTEXT (x86) fort
@@ -331,26 +333,31 @@ fn build_code() -> Code {
     // ---- sig_entry (64 Bit, vom Kernel gerufen): rdi = Signal, rsi = siginfo, rdx = ucontext.
     // Kam das Signal aus dem 32-Bit-Code, zeigt FS (LDT-Selektor) noch auf den TEB32: erst die
     // FS-Basis des Rust-Codes herstellen, danach den Selektor wieder laden.
-    let sig_entry = a.here();
-    a.b(&[0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56]); // push rbx, r12, r13, r14
-    a.b(&[0x48, 0x83, 0xEC, 0x08]); // sub rsp, 8
-    a.b(&[0x49, 0x89, 0xFC, 0x49, 0x89, 0xF5, 0x49, 0x89, 0xD6]); // mov r12, rdi; mov r13, rsi; mov r14, rdx
-    a.b(&[0x8C, 0xE3]); // mov ebx, fs
-    a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4  (LDT-Selektor = unser TEB32)
-    let j1 = a.here();
-    a.b(&[0x74, 0x00]); // jz .call (unten eingesetzt)
-    a.restore_fs64(fsgsbase);
-    let call_at = a.here();
-    a.0[j1 + 1] = (call_at - (j1 + 2)) as u8;
-    a.b(&[0x4C, 0x89, 0xE7, 0x4C, 0x89, 0xEE, 0x4C, 0x89, 0xF2]); // mov rdi, r12; mov rsi, r13; mov rdx, r14
-    a.b(&[0x48, 0xB8]).q(crate::win::seh::on_signal as *const () as usize as u64); // mov rax, on_signal
-    a.b(&[0xFF, 0xD0]); // call rax
-    a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4
-    a.b(&[0x74, 0x02]); // jz +2
-    a.b(&[0x8E, 0xE3]); // mov fs, ebx  (Basis wieder TEB32)
-    a.b(&[0x48, 0x83, 0xC4, 0x08]); // add rsp, 8
-    a.b(&[0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5B]); // pop r14, r13, r12, rbx
-    a.b(&[0xC3]); // ret
+    let mut signal_entry = |handler: usize| {
+        let start = a.here();
+        a.b(&[0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56]); // push rbx, r12, r13, r14
+        a.b(&[0x48, 0x83, 0xEC, 0x08]); // sub rsp, 8
+        a.b(&[0x49, 0x89, 0xFC, 0x49, 0x89, 0xF5, 0x49, 0x89, 0xD6]); // mov r12, rdi; mov r13, rsi; mov r14, rdx
+        a.b(&[0x8C, 0xE3]); // mov ebx, fs
+        a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4  (LDT-Selektor = unser TEB32)
+        let j1 = a.here();
+        a.b(&[0x74, 0x00]); // jz .call (unten eingesetzt)
+        a.restore_fs64(fsgsbase);
+        let call_at = a.here();
+        a.0[j1 + 1] = (call_at - (j1 + 2)) as u8;
+        a.b(&[0x4C, 0x89, 0xE7, 0x4C, 0x89, 0xEE, 0x4C, 0x89, 0xF2]); // mov rdi, r12; mov rsi, r13; mov rdx, r14
+        a.b(&[0x48, 0xB8]).q(handler as u64); // mov rax, handler
+        a.b(&[0xFF, 0xD0]); // call rax
+        a.b(&[0xF6, 0xC3, 0x04]); // test bl, 4
+        a.b(&[0x74, 0x02]); // jz +2
+        a.b(&[0x8E, 0xE3]); // mov fs, ebx  (Basis wieder TEB32)
+        a.b(&[0x48, 0x83, 0xC4, 0x08]); // add rsp, 8
+        a.b(&[0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5B]); // pop r14, r13, r12, rbx
+        a.b(&[0xC3]); // ret
+        start
+    };
+    let sig_entry = signal_entry(crate::win::seh::on_signal as *const () as usize);
+    let suspend_entry = signal_entry(crate::win::suspend::on_suspend as *const () as usize);
 
     // ---- exc_entry (64 Bit): Fortsetzung nach dem Signal, FS zeigt auf den TEB32
     let exc_entry = a.here();
@@ -403,6 +410,7 @@ fn build_code() -> Code {
         dispatch64: (page + dispatch64) as u32,
         call32: page + call32,
         sig_entry: page + sig_entry,
+        suspend_entry: page + suspend_entry,
         exc_entry: page + exc_entry,
         restore32: page + restore32,
         call_ebp: (page + call_ebp) as u32,
@@ -908,12 +916,12 @@ thread_local! {
 static LDT_NEXT: AtomicU32 = AtomicU32::new(0);
 static PEB32: AtomicUsize = AtomicUsize::new(0);
 
-/// TEB32 und Stapel des aktuellen Threads (beim ersten Aufruf angelegt)
 /// TEB32 des aktuellen Threads, falls schon angelegt (legt keinen an)
 pub fn thread_if_any() -> Option<Thread32> {
     THREAD.with(|t| t.get())
 }
 
+/// TEB32 und Stapel des aktuellen Threads (beim ersten Aufruf angelegt)
 pub fn thread() -> Thread32 {
     if let Some(t) = THREAD.with(|t| t.get()) {
         return t;
@@ -975,6 +983,10 @@ pub fn call32(f: u32, args: &[u32]) -> u64 {
 /// Adresse des Signalhandler-Einstiegs für 32-Bit-Betrieb
 pub fn signal_entry() -> usize {
     CODE.get().expect("wow::activate fehlt").sig_entry
+}
+/// Dasselbe für das Signal, mit dem SuspendThread anhält
+pub fn suspend_entry() -> usize {
+    CODE.get().expect("wow::activate fehlt").suspend_entry
 }
 /// 64-Bit-Einstieg der Ausnahmebehandlung nach einem Signal im 32-Bit-Code
 pub fn exception_entry() -> usize {

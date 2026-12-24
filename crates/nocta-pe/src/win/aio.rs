@@ -58,6 +58,8 @@ const STATUS: &[(u32, u32)] = &[
     (0, 0),
     (STATUS_PENDING, ERROR_IO_PENDING),
     (0x102, WAIT_TIMEOUT),                  // STATUS_TIMEOUT
+    (0x8000_0006, 18),                      // STATUS_NO_MORE_FILES → ERROR_NO_MORE_FILES
+    (0xC000_000F, 2),                       // STATUS_NO_SUCH_FILE → ERROR_FILE_NOT_FOUND
     (0x8000_0005, ERROR_MORE_DATA),         // STATUS_BUFFER_OVERFLOW
     (0xC000_0008, ERROR_INVALID_HANDLE),    // STATUS_INVALID_HANDLE
     (0xC000_000D, ERROR_INVALID_PARAMETER), // STATUS_INVALID_PARAMETER
@@ -115,6 +117,10 @@ pub(super) fn win32_to_wsa(c: u32) -> u32 {
 }
 
 extern "win64" fn RtlNtStatusToDosError(status: u32) -> u32 {
+    win32_of(status)
+}
+/// Ohne den Status im TEB zu hinterlegen; das tut die Fassung darüber auch nicht
+extern "win64" fn RtlNtStatusToDosErrorNoTeb(status: u32) -> u32 {
     win32_of(status)
 }
 
@@ -474,10 +480,25 @@ fn iov(bufs: &[Buf], skip: usize) -> Vec<libc::iovec> {
     v
 }
 
+/// poll, das nach einem Signal (SuspendThread) mit der restlichen Zeit weiterwartet
+pub(super) fn poll(fds: &mut [libc::pollfd], ms: i32) -> i32 {
+    let until = Instant::now() + Duration::from_millis(ms.max(0) as u64);
+    let mut left = ms;
+    loop {
+        // SAFETY: gültiges Feld samt Länge
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, left) };
+        if n >= 0 || errno() != libc::EINTR {
+            return n;
+        }
+        if ms > 0 {
+            left = until.saturating_duration_since(Instant::now()).as_millis() as i32;
+        }
+    }
+}
+
 fn revents(fd: i32, events: i16, ms: i32) -> i16 {
     let mut p = libc::pollfd { fd, events, revents: 0 };
-    // SAFETY: ein pollfd auf dem Stapel
-    if unsafe { libc::poll(&mut p, 1, ms) } <= 0 {
+    if poll(std::slice::from_mut(&mut p), ms) <= 0 {
         return 0;
     }
     p.revents
@@ -1910,7 +1931,10 @@ pub fn exports() -> super::ExportTable {
 }
 
 pub fn ntdll_exports() -> super::ExportTable {
-    vec![("RtlNtStatusToDosError", RtlNtStatusToDosError as *const () as usize)]
+    vec![
+        ("RtlNtStatusToDosError", RtlNtStatusToDosError as *const () as usize),
+        ("RtlNtStatusToDosErrorNoTeb", RtlNtStatusToDosErrorNoTeb as *const () as usize),
+    ]
 }
 
 #[cfg(test)]

@@ -445,14 +445,6 @@ unsafe extern "win64" fn VirtualQueryEx(process: usize, addr: usize, info: *mut 
     }
 }
 
-/// SuspendThread: Anhalten fremder Threads ist nicht umgesetzt – klarer Fehler
-extern "win64" fn SuspendThread(_h: usize) -> u32 {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| eprintln!("nocta-pe: SuspendThread wird nicht unterstützt (KI-PE-015)."));
-    teb::set_last_error(ERROR_NOT_SUPPORTED);
-    u32::MAX
-}
-
 /// DLL-Suchreihenfolge: eingebaute DLLs sind immer „System“-DLLs, fremde DLLs sucht LoadLibrary
 /// ohnehin nur neben der EXE und im angegebenen Pfad – die Einschränkung ist damit erfüllt.
 // ---- Aktivierungskontexte (Side-by-Side) ----------------------------------------------------
@@ -1067,7 +1059,6 @@ pub fn exports() -> super::ExportTable {
         HeapCreate,
         HeapDestroy,
         VirtualQueryEx,
-        SuspendThread,
         SetDefaultDllDirectories,
         CreateActCtxW,
         CreateActCtxA,

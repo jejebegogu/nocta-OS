@@ -171,6 +171,13 @@ extern "win64" fn SetThreadPriorityBoost(_thread: usize, off: Bool) -> Bool {
         fail(ERROR_NOT_SUPPORTED)
     }
 }
+/// Dasselbe für alle Threads eines Prozesses
+unsafe extern "win64" fn GetProcessPriorityBoost(process: usize, off: *mut Bool) -> Bool {
+    GetThreadPriorityBoost(process, off)
+}
+extern "win64" fn SetProcessPriorityBoost(process: usize, off: Bool) -> Bool {
+    SetThreadPriorityBoost(process, off)
+}
 /// Reihenfolge beim Herunterfahren kennt Nocta nicht
 extern "win64" fn SetProcessShutdownParameters(_level: u32, _flags: u32) -> Bool {
     fail(ERROR_NOT_SUPPORTED)
@@ -410,6 +417,8 @@ pub fn exports() -> super::ExportTable {
         SetProcessMitigationPolicy,
         GetThreadPriorityBoost,
         SetThreadPriorityBoost,
+        GetProcessPriorityBoost,
+        SetProcessPriorityBoost,
         SetProcessShutdownParameters,
         QueryProcessCycleTime,
         WerRegisterRuntimeExceptionModule,

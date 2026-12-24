@@ -439,9 +439,6 @@ extern "win64" fn GetCommModemStatus(_a0: usize, _a1: usize) -> i32 {
 extern "win64" fn GetCommState(_a0: usize, _a1: usize) -> i32 {
     no()
 }
-extern "win64" fn GetThreadContext(_a0: usize, _a1: usize) -> i32 {
-    no()
-}
 extern "win64" fn K32QueryWorkingSetEx(_a0: usize, _a1: usize, _a2: u32) -> i32 {
     no()
 }
@@ -471,9 +468,6 @@ extern "win64" fn SetCommState(_a0: usize, _a1: usize) -> i32 {
     no()
 }
 extern "win64" fn SetCommTimeouts(_a0: usize, _a1: usize) -> i32 {
-    no()
-}
-extern "win64" fn Wow64GetThreadContext(_a0: usize, _a1: usize) -> i32 {
     no()
 }
 extern "win64" fn CreateConsoleScreenBuffer(_a0: u32, _a1: u32, _a2: usize, _a3: u32, _a4: usize) -> usize {
@@ -991,7 +985,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             EscapeCommFunction,
             GetCommModemStatus,
             GetCommState,
-            GetThreadContext,
             K32QueryWorkingSetEx,
             PssCaptureSnapshot,
             PssFreeSnapshot,
@@ -1002,7 +995,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             ReOpenFile,
             SetCommState,
             SetCommTimeouts,
-            Wow64GetThreadContext,
             CreateConsoleScreenBuffer,
             FillConsoleOutputCharacterA,
             GetCommMask,

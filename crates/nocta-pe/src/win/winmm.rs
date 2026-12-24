@@ -175,8 +175,8 @@ unsafe extern "win64" fn sndPlaySoundA(s: *const u8, flags: u32) -> i32 {
     PlaySoundA(s, 0, flags & 0x1F)
 }
 
-/// Millisekunden seit dem Start; timeBeginPeriod verändert unter Linux nichts, die Uhr ist
-/// ohnehin feiner als 1 ms
+/// Millisekunden seit dem Start. Die Uhr ist ohnehin feiner als 1 ms; timeBeginPeriod wirkt nur
+/// auf den Takt der Seite, aus der Programme die Zeit direkt lesen (userdata.rs).
 extern "win64" fn timeGetTime() -> u32 {
     super::kernel32::GetTickCount()
 }
@@ -184,11 +184,16 @@ extern "win64" fn timeBeginPeriod(ms: u32) -> u32 {
     if ms == 0 {
         97 // TIMERR_NOCANDO
     } else {
+        super::userdata::set_period(true);
         0
     }
 }
 extern "win64" fn timeEndPeriod(ms: u32) -> u32 {
-    timeBeginPeriod(ms)
+    if ms == 0 {
+        return 97;
+    }
+    super::userdata::set_period(false);
+    0
 }
 
 pub fn exports() -> super::ExportTable {

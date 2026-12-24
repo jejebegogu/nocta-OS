@@ -1391,7 +1391,7 @@ unsafe extern "win64" fn WSAPoll(fds: *mut u8, n: u32, ms: i32) -> i32 {
     if v.iter().all(|p| p.fd < 0) {
         return fail(WSAENOTSOCK);
     }
-    if libc::poll(v.as_mut_ptr(), v.len() as libc::nfds_t, ms) < 0 {
+    if super::aio::poll(&mut v, ms) < 0 {
         return fail_errno();
     }
     let mut count = 0;
@@ -1470,7 +1470,7 @@ unsafe extern "win64" fn select(_nfds: i32, rd: *mut u8, wr: *mut u8, ex: *mut u
     } else {
         (tv.read_unaligned() as i64 * 1000 + tv.add(1).read_unaligned() as i64 / 1000).clamp(0, i32::MAX as i64) as i32
     };
-    let n = libc::poll(pfd.as_mut_ptr(), pfd.len() as libc::nfds_t, ms);
+    let n = super::aio::poll(&mut pfd, ms);
     if n < 0 {
         return fail_errno();
     }

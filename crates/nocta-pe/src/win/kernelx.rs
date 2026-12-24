@@ -63,6 +63,12 @@ unsafe extern "win64" fn GetFileAttributesExA(name: *const u8, level: u32, out: 
 /// FileAttributeTagInfo (9), FileIdInfo (0x12). Andere: ERROR_INVALID_PARAMETER.
 unsafe extern "win64" fn GetFileInformationByHandleEx(h: usize, class: u32, out: *mut u8, size: u32) -> Bool {
     let Some(fd) = fd_of(h) else { return FALSE };
+    // Ordnerinhalt: Klassen 10/11 (FileIdBothDirectoryInfo) und 14/15 (FileFullDirectoryInfo), die
+    // ungerade fängt jeweils von vorn an. Aufbau wie bei NtQueryDirectoryFile.
+    if let 10 | 11 | 14 | 15 = class {
+        let nt = if class < 12 { 37 } else { 2 };
+        return super::ntfile::read_directory(h, out, size, nt, class & 1 != 0);
+    }
     let mut st: libc::stat = std::mem::zeroed();
     if libc::fstat(fd, &mut st) != 0 {
         teb::set_last_error(errno_to_win(errno(), None));

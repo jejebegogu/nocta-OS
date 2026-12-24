@@ -155,18 +155,25 @@ fn current_stack() -> (usize, usize) {
     }
 }
 
+/// Feld LastErrorValue: 32-Bit-Programme lesen und schreiben es über FS:[0x34] auch selbst (Go),
+/// deshalb liegt es dort im TEB32
+fn last_error_field() -> Option<*mut u32> {
+    if let Some(t) = crate::wow::thread_if_any() {
+        return Some((t.teb as usize + 0x34) as *mut u32);
+    }
+    let teb = current_teb();
+    (teb != 0).then(|| (teb + TEB_LAST_ERROR) as *mut u32)
+}
+
 /// Letzter Fehlerwert im TEB (wie `GetLastError`), falls ein TEB existiert.
 pub fn last_error() -> u32 {
-    let teb = current_teb();
-    if teb == 0 {
-        return 0;
-    }
-    unsafe { *((teb + TEB_LAST_ERROR) as *const u32) }
+    // SAFETY: Feld im TEB des laufenden Threads
+    last_error_field().map_or(0, |p| unsafe { *p })
 }
 
 pub fn set_last_error(v: u32) {
-    let teb = current_teb();
-    if teb != 0 {
-        unsafe { *((teb + TEB_LAST_ERROR) as *mut u32) = v }
+    if let Some(p) = last_error_field() {
+        // SAFETY: wie oben
+        unsafe { *p = v }
     }
 }

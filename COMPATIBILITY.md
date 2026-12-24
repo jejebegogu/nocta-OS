@@ -55,6 +55,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | **NSIS 3.09, grafisch** (`tests/pe/nsis/gui.nsi`, klassische Oberfläche) | Im headless-Compositor: Ordner-Seite (Textfeld mit Zielordner im Gruppenrahmen, Speicherplatz), Eingabetaste löst „Install“ aus, Installer-Thread meldet per thread-übergreifendem SendMessage an Fortschrittsbalken und Detail-Liste, Titel „Completed“, Datei installiert, „Close“ per Eingabetaste (BM_SETSTYLE/WM_NEXTDLGCTL), Exitcode 0, keine Ausweichmeldungen | ✅ | dito | 2026-12-18 |
 | **Inno Setup 6.7.3** über `nocta-winget install JRSoftware.InnoSetup` (32 Bit) | Download aus dem WinGet-Manifest, stille Benutzer-Installation, Compil32 /ASSOC, ISCC kompiliert ein Setup (Ressourcen werden aktualisiert), Setup installiert byte-gleich, Deinstaller entfernt alles | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/filemap.c` | Dateiabbildungen (benannt, per Datei, Rechte je Handle, Ausrichtung), GetFileInformationByHandle mit hartem Link, MoveFileWithProgress, Datenströme, Get/SetFileSecurity, Laufwerksliste, GlobalMemoryStatusEx, GetProcessTimes, Thread-Affinität, `_get_osfhandle`/`_isatty` | ✅ (64 und 32 Bit) | `file_mapping_and_file_info` | 2026-12-19 |
+| **Oh My Posh 33.4.4 x64** über `nocta-winget install JanDeDobbeleer.OhMyPosh` (MSIX, in Go geschrieben) | Stille Installation, Version, Eingabezeile in zwei Designs, Deinstallation | ✅ | manuell, Wegwerf-Umgebung | 2026-12-24 |
 | **7-Zip 26.06 x64** über `nocta-winget install 7zip.7zip` (NSIS-artiger `/S`-Installer, msvcrt-Programm) | `7z a` (7z, LZMA2 -mx9 -mmt4), `7z a -tzip`, `7z t`, `7z l`, `7z x`: entpackte Dateien byte-gleich, ZIP zusätzlich mit Pythons zipfile geprüft | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
 | `tests/pe/clipboard.c` (`-mwindows`) | Zwei Programme im headless-Compositor: das eine kopiert „Grüße aus Nocta ✓“ (CF_UNICODETEXT, CF_TEXT abgeleitet, Formate zählen/aufzählen, Fehler bei geschlossener Ablage), das andere liest den Text über die Wayland-Auswahl; SHBrowseForFolderW mit Rückruf (BFFM_INITIALIZED → BFFM_SETSELECTIONW, BFFM_SELCHANGED mit PIDL), Eingabetaste → Pfad und Anzeigename | ✅ (64 und 32 Bit) | `clipboard_and_folder_dialog` | 2026-12-19 |
 | **7-Zip 26.06 x64, 7zG** (Oberfläche) | Im headless-Compositor: „Add to Archive“ (`7zG a -ad`) zeigt alle Felder samt Speicherbedarf, Eingabetaste erzeugt ein gültiges Archiv (`7z t`: Everything is Ok); `7zG a`/`7zG x` mit Fortschrittsfenster, Ergebnis byte-gleich | ✅ | manuell, Wegwerf-Umgebung | 2026-12-19 |
@@ -131,7 +132,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 
 - **Ausnahmen (SEH, W5):** RaiseException, RtlCaptureContext, RtlRestoreContext, RtlUnwind,
   RtlUnwindEx, RtlLookupFunctionEntry, RtlVirtualUnwind, RtlPcToFileHeader,
-  Add/RemoveVectoredExceptionHandler, UnhandledExceptionFilter (kernel32 und ntdll), echter
+  Add/RemoveVectoredExceptionHandler, Add/RemoveVectoredContinueHandler, UnhandledExceptionFilter (kernel32 und ntdll), echter
   `__C_specific_handler` (msvcrt, vcruntime140, ntdll). Hardware-Ausnahmen aus Signalen:
   SIGSEGV/SIGBUS → 0xC0000005 (mit Lesen/Schreiben/Ausführen und Adresse), SIGFPE → 0xC0000094/95,
   0xC000008E/90, SIGILL → 0xC000001D. Abwickeln über `.pdata`/UNWIND_INFO (Prolog, Epilog,
@@ -298,7 +299,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetUser/SystemPreferredUILanguages, Get/SetThreadUILanguage; System: VerSetConditionMask,
   VerifyVersionInfoA/W, GetSystemInfo/GetNativeSystemInfo, GetDriveTypeA/W,
   GetVolumeInformationW, FormatMessageA/W (Systemtexte häufiger Fehler, Einfügungen %1…%99),
-  HeapCreate/HeapDestroy, VirtualQueryEx (eigener Prozess), SuspendThread (Fehler),
+  HeapCreate/HeapDestroy, VirtualQueryEx (eigener Prozess), SuspendThread (seit D-121 echt),
   SetDefaultDllDirectories, SetSearchPathMode, SetProcessDEPPolicy, Wow64Disable/Revert/Enable-
   Wow64FsRedirection (keine Umleitung vorhanden), Atome (GlobalAddAtom/Find/Delete/GetAtomName
   A/W, lokale Atome). user32: CharUpper/Lower(Buff)A/W, MsgWaitForMultipleObjects(Ex),
@@ -981,6 +982,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **MSIX und AppX (2026-12-24, D-120):** .msix, .appx und Bündel daraus öffnen sich per Doppelklick. Nocta prüft Signatur
   und jede Datei, entpackt nach `C:\Program Files\WindowsApps`, legt Einträge im Starter an und entfernt sie wieder. Nur
   klassische Programme, keine UWP-Apps; Grenzen in KI-PE-074.
+- **Für Sprachen mit eigener Laufzeit, zuerst Go (2026-12-24, D-121, Test `language_runtimes`):**
+  - **Threads:** SuspendThread, ResumeThread, GetThreadContext und SetThreadContext im eigenen Prozess (KI-PE-006),
+    Get/SetProcessPriorityBoost.
+  - **Speicherseite KUSER_SHARED_DATA:** Uhren, Windows-Version, Prozessorfähigkeiten; timeBeginPeriod stellt ihren Takt.
+  - **ntdll:** RtlGetCurrentPeb, RtlGetNtVersionNumbers, RtlIsDosDeviceName_U, RtlNtStatusToDosErrorNoTeb.
+  - **Sonst:** GetFileInformationByHandleEx mit Ordnerinhalt (Klassen 10, 11, 14, 15), WerGetFlags und WerSetFlags
+    (Berichte gibt es nicht, der Wert wird nur gemerkt), GetProfilesDirectoryW, Wow64GetThreadContext (Fehler).
 - **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
   - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
     CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
@@ -1012,9 +1020,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     HidP_GetUsagesEx, HidP_GetValueCaps.
   - **kernel32:** ClearCommError, CreateConsoleScreenBuffer, EscapeCommFunction,
     FillConsoleOutputCharacterA, GetCommMask, GetCommModemStatus, GetCommState, GetSystemFirmwareTable,
-    GetThreadContext, K32QueryWorkingSetEx, PackageIdFromFullName, PssCaptureSnapshot, PssFreeSnapshot,
+    K32QueryWorkingSetEx, PackageIdFromFullName, PssCaptureSnapshot, PssFreeSnapshot,
     PssWalkMarkerCreate, PssWalkMarkerFree, PssWalkSnapshot, PurgeComm, ReOpenFile, ResizePseudoConsole,
-    SetCommMask, SetCommState, SetCommTimeouts, SetConsoleActiveScreenBuffer, Wow64GetThreadContext.
+    SetCommMask, SetCommState, SetCommTimeouts, SetConsoleActiveScreenBuffer.
   - **mf:** MFCreateDeviceSource, MFEnumDeviceSources.
   - **mfplat:** MFCreateAlignedMemoryBuffer, MFCreateAsyncResult, MFCreateAttributes,
     MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateEventQueue, MFCreateMediaBufferWrapper,
@@ -1151,9 +1159,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 `nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
 `search <Begriff>` (Kennung und Name), `show <Kennung>` (Name, Herausgeber, Installer, Auswahl),
 `install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
-Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `exe` mit
-Silent-Schalter. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
-Grenzen: KI-WG-001. Nachweis: 7 Tests in `crates/nocta-winget/tests/winget.rs`
+Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `msi`, `wix`, `msix`, `appx`,
+`exe` mit Silent-Schalter. `search` nennt auch die Kurzbeschreibung. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
+Grenzen: KI-WG-001. Nachweis: Tests in `crates/nocta-winget/tests/winget.rs`
 (echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
 Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
 von GitHub, die Prüfsumme stimmt, die Installation endet mit Code 0; mit dem so installierten
