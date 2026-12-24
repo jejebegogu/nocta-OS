@@ -55,6 +55,10 @@ impl ScreencopyState {
     pub fn rendered(&self, output: &Output) {
         *self.renders.borrow_mut().entry(output.name()).or_default() += 1;
     }
+    /// Gezeichnete Bilder aller Bildschirme (IPC `stats`)
+    pub fn total_renders(&self) -> u64 {
+        self.renders.borrow().values().sum()
+    }
     fn renders(&self, output: &Output) -> u64 {
         self.renders.borrow().get(&output.name()).copied().unwrap_or(0)
     }
@@ -63,6 +67,7 @@ impl ScreencopyState {
 pub fn init(dh: &DisplayHandle, event_loop: &mut EventLoop<'static, Nocta>) {
     dh.create_global::<Nocta, manager::ZwlrScreencopyManagerV1, ()>(VERSION, ());
     let r = event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state: &mut Nocta| {
+        state.tick_freeze();
         if !state.screencopy.pending.is_empty() {
             state.process_screencopy();
         }
@@ -262,6 +267,10 @@ impl Nocta {
 
 /// Bildschirm in Gerätepixeln als B, G, R, A auslesen, je nach Backend.
 fn capture_output(state: &mut Nocta, output: &Output) -> Result<(u32, u32, Vec<u8>), String> {
+    // Bildschirmfoto: die Pixel vom Tastendruck, nicht die von jetzt (freeze.rs)
+    if let Some(shot) = state.frozen_pixels(output) {
+        return Ok(shot);
+    }
     match &state.backend {
         Backend::Drm(_) => crate::drm::capture_output(state, Some(output)),
         Backend::Headless(_) => crate::headless::capture_output(state, output),

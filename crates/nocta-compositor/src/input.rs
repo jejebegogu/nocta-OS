@@ -335,19 +335,27 @@ impl Nocta {
     }
 
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        if self.pointer_location != pos {
+            // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis
+            // zufällig etwas anderes (Uhr, App) ein neues Bild auslöst.
+            self.needs_redraw = true;
+        }
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
-        self.switch_pointer_motion(pos);
-        if self.pip_motion(pos) {
-            return;
+        let frozen = self.is_frozen();
+        if !frozen {
+            self.switch_pointer_motion(pos);
+            if self.pip_motion(pos) {
+                return;
+            }
+            self.update_button_hover(pos);
         }
-        self.update_button_hover(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
         self.pointer_over_client = under.is_some();
         if !pointer.is_grabbed() {
-            let want = self.resize_edge_under(pos).map(|(_, e)| crate::cursor::edge_shape(e));
+            let want = self.resize_edge_under(pos).filter(|_| !frozen).map(|(_, e)| crate::cursor::edge_shape(e));
             if want != self.cursor_override {
                 self.cursor_override = want;
                 self.needs_redraw = true;
@@ -366,19 +374,9 @@ impl Nocta {
         self.maybe_activate_constraint();
     }
 
-    /// Fenster, dessen Titelleiste unter dem Punkt liegt (oberstes zuerst).
+    /// Fenster, dessen Titelleiste unter dem Punkt liegt, nur wenn kein anderes Fenster davor liegt.
     fn titlebar_under(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {
-        self.space
-            .elements()
-            .rev()
-            .filter(|w| WindowData::get(w).placed.get() && decorations::has_frame(w))
-            .find(|w| {
-                let Some(loc) = self.space.element_location(w) else {
-                    return false;
-                };
-                decorations::titlebar_rect(loc, w.geometry().size).to_f64().contains(pos)
-            })
-            .cloned()
+        self.window_at(pos).filter(|(_, content)| !content).map(|(w, _)| w)
     }
 
     /// Knopf (und Fenster) unter dem Punkt.
@@ -421,8 +419,7 @@ impl Nocta {
     /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
     fn resize_edge_under(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, u32)> {
         // Über einem Fenster greift nur sein abgerundetes Eckstück (resize_edges_at)
-        let top = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos));
-        if let Some(w) = top {
+        if let Some((w, _)) = self.window_at(pos) {
             if !WindowData::get(&w).placed.get() || decorations::is_fullscreen(&w) || decorations::is_maximized(&w) {
                 return None;
             }
@@ -455,6 +452,12 @@ impl Nocta {
             pointer.frame(self);
             return;
         }
+        // Standbild fürs Bildschirmfoto: Klicks gehen nur an die Auswahl (bzw. einen laufenden Griff)
+        if self.is_frozen() {
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
         // Bild-in-Bild liegt über allem (außer dem Umschalter)
         if self.switcher.is_none() && self.pip_button(button, state == ButtonState::Pressed, pos) {
             return;
@@ -482,7 +485,7 @@ impl Nocta {
             // Super + Ziehen verschiebt jedes Fenster, auch eines ohne (sichtbare) Titelleiste
             let logo = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().logo);
             if button == BTN_LEFT && logo {
-                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+                if let Some((window, _)) = self.window_at(pos) {
                     if !decorations::is_fullscreen(&window) {
                         self.focus_window(&window, serial);
                         let start = GrabStartData { focus: None, button, location: pos };
@@ -494,7 +497,7 @@ impl Nocta {
             // Super + rechte Maustaste: Größe ändern an der nächstgelegenen Ecke (wie Super + Ziehen)
             const BTN_RIGHT: u32 = 0x111;
             if button == BTN_RIGHT && logo {
-                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos)) {
+                if let Some((window, _)) = self.window_at(pos) {
                     if !decorations::is_fullscreen(&window) && !decorations::is_maximized(&window) {
                         if let Some(loc) = self.space.element_location(&window) {
                             use crate::grabs::edge;
@@ -565,7 +568,7 @@ impl Nocta {
                 }
                 return;
             }
-            if let Some((window, _)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
+            if let Some((window, _)) = self.window_at(pos) {
                 self.focus_window(&window, serial);
             } else {
                 // Freier Schreibtisch: Fokus weg, außer ein Widget (Notizzettel) will ihn
@@ -584,6 +587,10 @@ impl Nocta {
     }
 
     fn run_action(&mut self, a: Action) {
+        // Standbild fürs Bildschirmfoto: nichts auslösen, was man gerade nicht sieht
+        if self.is_frozen() && !matches!(a, Action::Media(_) | Action::SwitchVt(_) | Action::Quit | Action::Lock) {
+            return;
+        }
         match a {
             Action::Switch(dir) => return self.switch_step(dir),
             Action::SwitchCancel => return self.switch_cancel(),
@@ -662,14 +669,7 @@ impl Nocta {
             return;
         }
         if let Action::Screenshot(region) = a {
-            // nocta-screenshot (System): grim/slurp, Datei in ~/Bilder/Bildschirmfotos, Zwischenablage
-            let mut cmd = std::process::Command::new("nocta-screenshot");
-            if region {
-                cmd.arg("--bereich");
-            }
-            if let Err(e) = cmd.spawn() {
-                tracing::warn!("nocta-screenshot nicht startbar: {e}");
-            }
+            self.take_screenshot(region);
             return;
         }
         if let Action::Launcher = a {

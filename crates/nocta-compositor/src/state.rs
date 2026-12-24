@@ -116,6 +116,8 @@ pub struct Nocta {
     /// Spiele: Zeiger festhalten/einsperren und rohe Bewegung (constraints.rs)
     /// Bildschirmaufnahme und -freigabe (screencopy.rs)
     pub screencopy: crate::screencopy::ScreencopyState,
+    /// Standbild fürs Bildschirmfoto (freeze.rs)
+    pub freeze: Option<crate::freeze::Freeze>,
     /// Leerlauf: Bildschirm aus, Sperren, idle-inhibit/-notify (idle.rs)
     pub idle: crate::idle::Idle,
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
@@ -248,6 +250,7 @@ impl Nocta {
             pointer_constraints_state,
             relative_pointer_state,
             screencopy: Default::default(),
+            freeze: None,
             idle: crate::idle::Idle::new(&dh, event_loop.handle()),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),
@@ -313,16 +316,40 @@ impl Nocta {
         if self.is_locked() {
             return self.lock_surface_under(pos);
         }
+        // Standbild: die Apps dahinter sind nicht zu sehen und bekommen auch nichts ab
+        if self.is_frozen() {
+            return self.selection_under(pos);
+        }
         if let Some(hit) = self.layer_surface_under(pos, self.shell_layers_at(pos)) {
             return Some(hit);
         }
-        let win = self.space.element_under(pos).and_then(|(window, location)| {
-            window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL).map(|(s, p)| (s, (p + location).to_f64()))
-        });
-        if win.is_some() {
-            return win;
+        // Nur das oberste Fenster an dieser Stelle zählt: liegt dort die Titelleiste eines vorderen
+        // Fensters, bekommt kein Fenster dahinter (und kein Widget) den Zeiger.
+        if let Some((window, on_content)) = self.window_at(pos) {
+            if !on_content {
+                return None;
+            }
+            let location = self.space.element_location(&window)? - window.geometry().loc;
+            return window.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL).map(|(s, p)| (s, (p + location).to_f64()));
         }
         self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
+    }
+
+    /// Oberstes Fenster unter dem Punkt, mit Nocta-Titelleiste gerechnet; `true`, wenn der Punkt
+    /// auf dem Inhalt (eigener Oberfläche oder Popup) liegt, `false` auf der Titelleiste. Grundlage
+    /// für Klick, Zeiger, Greifränder, Knöpfe und Super+Ziehen: ein verdecktes Fenster (auch seine
+    /// Titelleiste) wird nie durch ein vorderes hindurch getroffen.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<(Window, bool)> {
+        use smithay::desktop::space::SpaceElement;
+        self.space.elements().rev().find_map(|w| {
+            let loc = self.space.element_location(w)?;
+            let render = loc - w.geometry().loc;
+            if w.is_in_input_region(&(pos - render.to_f64())) {
+                return Some((w.clone(), true));
+            }
+            let framed = crate::decorations::WindowData::get(w).placed.get() && crate::decorations::has_frame(w);
+            (framed && crate::decorations::titlebar_rect(loc, w.geometry().size).to_f64().contains(pos)).then(|| (w.clone(), false))
+        })
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
@@ -475,8 +502,6 @@ impl Nocta {
             self.needs_redraw = true;
         }
         self.pip_prune();
-        // Neue oder aktivierte Fenster dürfen angeheftete nicht verdecken
-        self.restack_pinned();
         crate::snap::tick(self);
         if crate::outputs::animating(self) | crate::snap::animating(self) | crate::osd::animating(self) | crate::switcher::animating(self) {
             self.needs_redraw = true;
@@ -546,33 +571,30 @@ impl Nocta {
         }
     }
 
-    /// Immer im Vordergrund umschalten (Pin in der Titelleiste)
+    /// Immer im Vordergrund umschalten (Pin in der Titelleiste). Angeheftete Fenster liegen in
+    /// einer eigenen Höhenstufe: `Space` sortiert sie bei jedem `map_element`/`raise_element`
+    /// nach oben. Ein dahinter gezogenes Fenster liegt so auch für kein einzelnes Bild davor.
     pub fn toggle_pin(&mut self, window: &Window) {
+        use smithay::desktop::space::RenderZindex;
         let d = crate::decorations::WindowData::get(window);
-        d.pinned.set(!d.pinned.get());
-        self.restack_pinned();
+        let pinned = !d.pinned.get();
+        d.pinned.set(pinned);
+        window.override_z_index(RenderZindex::Shell as u8 + pinned as u8);
+        self.space.raise_element(window, false); // neu einsortieren
         self.needs_redraw = true;
     }
 
-    /// Angeheftete Fenster über alle anderen heben (Reihenfolge untereinander bleibt).
-    /// Nur wenn nötig: liegt ein nicht angeheftetes Fenster über einem angehefteten?
-    pub fn restack_pinned(&mut self) {
-        let pinned = |w: &Window| crate::decorations::WindowData::get(w).pinned.get();
-        let mut seen_pinned = false;
-        let wrong = self.space.elements().any(|w| {
-            if pinned(w) {
-                seen_pinned = true;
-                false
-            } else {
-                seen_pinned
+    /// Fenster an eine neue Stelle setzen, ohne seine Lage im Stapel zu ändern. `map_element` von
+    /// smithay legt das Element immer ganz nach oben (auch mit activate = false); dadurch rutschte
+    /// z. B. ein maximiertes Fenster, das seinen Zustand neu meldete, über alle anderen (D-098).
+    pub fn relocate(&mut self, w: &Window, loc: impl Into<smithay::utils::Point<i32, smithay::utils::Logical>>) {
+        let mapped = self.space.elements().any(|e| e == w);
+        let above: Vec<Window> = self.space.elements().skip_while(|e| *e != w).skip(1).cloned().collect();
+        self.space.map_element(w.clone(), loc, false);
+        if mapped {
+            for e in above {
+                self.space.raise_element(&e, false);
             }
-        });
-        if wrong {
-            let list: Vec<Window> = self.space.elements().filter(|w| pinned(w)).cloned().collect();
-            for w in list {
-                self.space.raise_element(&w, false);
-            }
-            self.needs_redraw = true;
         }
     }
 
@@ -585,7 +607,6 @@ impl Nocta {
             }
         }
         self.space.raise_element(window, true);
-        self.restack_pinned();
         if self.is_locked() {
             // Gesperrt: Stapelreihenfolge darf sich ändern, der Tastaturfokus nicht.
             self.needs_redraw = true;

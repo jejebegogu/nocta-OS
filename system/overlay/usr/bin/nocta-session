@@ -17,6 +17,9 @@ export XDG_DATA_DIRS="$FP_USER:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/
 [ -f /usr/share/nocta/flathub.flatpakrepo ] && command -v flatpak >/dev/null && \
     flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo 2>/dev/null
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
+# Protokoll der vorigen Sitzung aufheben (Fehlerbericht: der Fehler war oft vor dem Neustart)
+SLOG="${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"
+[ -f "$SLOG" ] && mv -f "$SLOG" "$SLOG.1"
 # Schlüsselbund entsperren bzw. bei automatischer Anmeldung anlegen (D-096)
 [ -x /usr/lib/nocta/keyring-setup ] && /usr/lib/nocta/keyring-setup
 # Zeiger: Nocta zeichnet ihn selbst; Apps, die noch eigene Cursor-Bilder laden (XCursor),
