@@ -672,13 +672,12 @@ Debian-Pakete in /etc/xdg/autostart mitbringen (z. B. Solaar startet dann verste
 Hintergrund) und ob einer davon doppelt zu Nocta-eigenen Diensten läuft. Kein Start mit
 Verzögerung, kein `X-GNOME-Autostart-Phase`.
 
-## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt (Qt 6.4, 2026-12-24)
+## KI-COMP-016 · Qt-Apps maximiert: Rahmen bleibt alt, nur mit Qt 6.4 (2026-12-24)
 Mit Qt 6.4 (Entwicklungscontainer) und dem threaded Renderloop zeichnen Nocta-Einstellungen nach
 Super+↑ den großen Inhalt, schicken aber kein neues `set_window_geometry`; der Compositor hält
-das Fenster deshalb für 880×580 (Rahmen und Schatten alt). Mit `QSG_RENDER_LOOP=basic` oder
-langsamer Ausführung (WAYLAND_DEBUG) tritt es nicht auf, foot ist nicht betroffen. Ob Qt 6.8
-im Image das auch tut, ist ungeprüft; falls ja: Ausweichlösung im Compositor oder `basic` für
-die eigenen Qt-Apps.
+das Fenster deshalb für 880×580. Mit Qt 6.8.2 (wie im Image, Debian 13), getestet über PySide6
+mit derselben Main.qml, kommt die neue Größe sofort (1384 breit). Für Nocta also nur ein
+Problem des Entwicklungscontainers; headless-Tests mit Qt-Apps dort mit `QSG_RENDER_LOOP=basic`.
 
 ## KI-APPS-005 · Konto: erster Umfang (2026-12-24)
 Name und Passwort ändern ist mit Ersatzprogrammen durchgeklickt (falsches Passwort, zu kurz,
