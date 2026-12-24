@@ -1,0 +1,7 @@
+# Nocta-Paketquelle (D-036): Updates für nocta-desktop, signiert mit dem Schlüssel
+# „Nocta-Paketquelle“ (Ed25519, Fingerabdruck 0537 1E22 B5AC 852D ABD6  C843 2849 9952 EE34 18F7).
+# Flaches Repository als Anhänge des GitHub-Releases „apt“.
+Types: deb
+URIs: https://github.com/jejebegogu/nocta-OS/releases/download/apt/
+Suites: ./
+Signed-By: /usr/share/keyrings/nocta-archive-keyring.gpg

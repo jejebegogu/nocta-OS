@@ -495,13 +495,14 @@ kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdate
 wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
 Terminal; foot bleibt danach als Rückfall in der Paketliste.
 
-## KI-UPD-001 · Nocta-Paketquelle noch nicht aktiv (2026-12-23)
-Paket nocta-desktop wird gebaut und im Abbild registriert (D-036). Es fehlen der Signierschlüssel
-der Person (privater Teil als CI-Secret NOCTA_APT_SIGNING_KEY, von ihr selbst angelegt) und der
-öffentliche Teil im Abbild (`/usr/share/keyrings/nocta-archive-keyring.gpg`) samt Quelle
-`/etc/apt/sources.list.d/nocta.sources`. Bis dahin veröffentlicht die CI nichts. Systeme, die
-vorher installiert wurden, brauchen Schlüssel und Quelle einmal von Hand. Ein echtes Upgrade
-von nocta-desktop ist noch nicht vorgeführt.
+## KI-UPD-001 · Nocta-Paketquelle: eingerichtet, erstes Update noch nicht vorgeführt (2026-12-24)
+Öffentlicher Schlüssel „Nocta-Paketquelle“ (Fingerabdruck 05371E22B5AC852DABD6C84328499952EE3418F7)
+liegt unter /usr/share/keyrings/nocta-archive-keyring.gpg, die Quelle unter
+/etc/apt/sources.list.d/nocta.sources (Signed-By). Die CI prüft bei jedem Push, dass das Secret
+NOCTA_APT_SIGNING_KEY existiert, sich importieren lässt und zum öffentlichen Schlüssel passt,
+und veröffentlicht nach grünen Image-Tests auf main. Noch nicht vorgeführt: ein echtes Upgrade
+von nocta-desktop auf einem installierten System (der Boot-Test meldet `aptnocta=ok`, sobald
+apt die Quelle sieht). Vorher installierte Systeme brauchen Schlüssel und Quelle einmal von Hand.
 
 ## KI-HW-002 · NVIDIA-Treiber auf echter Karte ungeprüft (2026-12-23)
 nvidia-open kommt aus NVIDIAs Paketquelle ins Abbild, die CI prüft nur, dass die Module für den

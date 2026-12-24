@@ -370,6 +370,15 @@ account_check() {
         || log "NOCTA-DRM-LOG: account: passwort=$r1 name=$r2 gecos=$gecos"
 }
 
+# Nocta-Paketquelle (D-036): nur ins Log (der erste Lauf nach Einrichtung findet noch keine
+# Veröffentlichung, die macht die CI erst nach allen Tests)
+apt_nocta_check() {
+    local out
+    out=$(timeout 180 apt-get update -q 2>&1 | grep -i "nocta\|github\|^E:\|^W:" | tail -n 4 | tr '\n' '|')
+    log "NOCTA-DRM-LOG: aptnocta: $out kandidat=$(apt-cache policy nocta-desktop 2>/dev/null | sed -n 's/ *Candidate: //p')"
+    apt-cache policy nocta-desktop 2>/dev/null | grep -q "releases/download/apt" && msg="$msg aptnocta=ok"
+}
+
 keyring_check() {
     grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
         && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
@@ -634,6 +643,7 @@ drm_check() {
     keyring_check
     autostart_check
     account_check
+    apt_nocta_check
     # Lebt der Test-Compositor noch? Sonst seine letzten Zeilen ausgeben (Absturzursache)
     if ! kill -0 "$comp_pid" 2>/dev/null; then
         log "NOCTA-DRM-LOG: compositor beendet nach Apps:"

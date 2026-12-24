@@ -42,6 +42,25 @@ jobs:
             [ -e "$f" ] && echo "$(basename "$f"): $(file -b "$f" | cut -c1-60)"
           done
           if [ -n "$missing" ]; then echo "::warning::App-Symbole fehlen: $missing"; exit 1; fi
+      # Signierschlüssel der Paketquelle (D-036): Secret vorhanden, importierbar, passt zum
+      # öffentlichen Schlüssel im System. Gibt nur Fingerabdrücke aus, nie den Schlüssel.
+      - name: Signierschlüssel der Paketquelle prüfen
+        if: github.event_name == 'push'
+        env:
+          NOCTA_APT_SIGNING_KEY: ${{ secrets.NOCTA_APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$NOCTA_APT_SIGNING_KEY" ]; then echo "::error::Secret NOCTA_APT_SIGNING_KEY fehlt"; exit 1; fi
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s\n' "$NOCTA_APT_SIGNING_KEY" | gpg --batch --quiet --import 2>&1 | grep -v -i "secret key" || true
+          secret=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')
+          public=$(gpg --batch --with-colons --show-keys system/overlay/usr/share/keyrings/nocta-archive-keyring.gpg | awk -F: '/^fpr/{print $10; exit}')
+          echo "Geheimer Schlüssel: ${secret:-keiner}"
+          echo "Öffentlicher Schlüssel im System: $public"
+          [ -n "$secret" ] || { echo "::error::Secret enthält keinen geheimen Schlüssel"; exit 1; }
+          [ "$secret" = "$public" ] || { echo "::error::Secret passt nicht zum öffentlichen Schlüssel"; exit 1; }
+          echo test > probe; gpg --batch --yes --clearsign -o probe.asc probe
+          gpgv --keyring system/overlay/usr/share/keyrings/nocta-archive-keyring.gpg probe.asc
+          rm -rf "$GNUPGHOME" probe probe.asc
       - run: tests/system/test_limp.sh
       - name: Qt-Apps bauen und testen (ohne Display)
         env:
