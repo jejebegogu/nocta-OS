@@ -916,6 +916,22 @@ sind Dateien im Laufzeitordner; wer ein Handle hat, hält eine Lesesperre, die d
 **Folgen:** Objekte, die niemand teilt, kosten nichts extra. Reste beendeter Prozesse räumt der nächste Prozess
 weg, der einen Namen benutzt. Grenzen: KI-PE-016, KI-PE-019.
 
+## D-075 · 2026-12-24 · angenommen · Schannel über rustls, Sperrlisten über HTTP
+**Kontext:** Viele Windows-Programme überlassen TLS dem System (SSPI mit Schannel), z. B. curl, .NET und
+Installer. Bisher meldete secur32, es gebe kein Sicherheitspaket.
+**Entscheidung:** Protokoll und Verschlüsselung macht rustls (Apache-2.0/ISC/MIT) mit ring, das über
+rustls-webpki (D-066) schon im Projekt steckt. `win/schannel.rs` zerlegt den Strom in Datensätze,
+`win/secur32.rs` kennt die Windows-Strukturen. Zertifikate beurteilt derselbe Code wie bei crypt32; nennt
+das Programm keinen Servernamen und will nicht selbst prüfen, wird abgelehnt. Verlangt ein Programm die
+Sperrprüfung, holt `win/crl.rs` die Sperrlisten der Kette (nur http, höchstens 32 MB und 10 Sekunden,
+sechs Stunden im Zwischenspeicher `~/.cache/nocta-pe/crl`), aber erst, wenn die Kette sonst gültig ist.
+webpki prüft Unterschrift, Zuständigkeit und Ablauf der Liste. `SSL_CERT_FILE` ersetzt wie bei OpenSSL die
+Stammzertifikate des Systems.
+**Alternativen:** aws-lc-rs statt ring (quantensicherer Schlüsselaustausch, aber eine zweite große
+C-Bibliothek; wieder prüfen, wenn Server ihn verlangen); Sperrprüfung als „offline“ melden (verworfen: curl
+bricht dann jede Verbindung ab).
+**Folgen:** KI-PE-048 und KI-PE-037 schrumpfen. TLS 1.0 und 1.1 gibt es nicht.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

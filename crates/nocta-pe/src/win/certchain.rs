@@ -7,16 +7,19 @@
 //!
 //! Das Urteil fällt die Bibliothek rustls-webpki (D-066): Unterschriften, Gültigkeit, Zweck,
 //! Namensbeschränkungen. Der Kettenaufbau hier dient nur der Anzeige. Jeder Fehler, den dieses Modul
-//! nicht kennt, macht die Kette ungültig. Sperrungen werden nicht abgefragt; verlangt ein Programm
-//! das, steht im Ergebnis „unbekannt“, nie „nicht gesperrt“ (KI-PE-037).
+//! nicht kennt, macht die Kette ungültig. Sperrungen fragt es auf Wunsch über Sperrlisten ab
+//! (`crl.rs`, D-075); ohne passende Liste steht im Ergebnis „unbekannt“, nie „nicht gesperrt“.
 
-use super::certstore;
+use super::{certstore, crl};
 use crate::{teb, wow};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
-use webpki::{anchor_from_trusted_cert, EndEntityCert, Error, ExtendedKeyUsageValidator, KeyPurposeIdIter};
+use webpki::{
+    anchor_from_trusted_cert, CertRevocationList, EndEntityCert, Error, ExpirationPolicy, ExtendedKeyUsageValidator, KeyPurposeIdIter,
+    OwnedCertRevocationList, RevocationCheckDepth, RevocationOptions, RevocationOptionsBuilder, UnknownStatusPolicy,
+};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -72,8 +75,22 @@ fn status_of(e: &Error, usage_failed: bool, self_signed_end: bool) -> u32 {
     }
 }
 
+/// Wie weit nach Sperrungen gefragt wird
+#[derive(Clone, Copy)]
+struct Revocation {
+    depth: RevocationCheckDepth,
+    cache_only: bool,
+}
+
 /// Ergebnis: Zertifikate vom geprüften bis zur Wurzel und der Fehlerstatus (0: vertrauenswürdig)
-fn check(end: &[u8], others: &[Vec<u8>], roots: &[Vec<u8>], now: u64, usage: &Usage) -> (Vec<Vec<u8>>, u32) {
+fn check(
+    end: &[u8],
+    others: &[Vec<u8>],
+    roots: &[Vec<u8>],
+    now: u64,
+    usage: &Usage,
+    revocation: Option<Revocation>,
+) -> (Vec<Vec<u8>>, u32) {
     let chain = display_chain(end, others, roots);
     let parsed = certstore::parse(end);
     let self_signed = parsed.as_ref().is_some_and(|p| p.issuer == p.subject);
@@ -87,18 +104,18 @@ fn check(end: &[u8], others: &[Vec<u8>], roots: &[Vec<u8>], now: u64, usage: &Us
     let root_ders: Vec<CertificateDer> = roots.iter().map(|r| CertificateDer::from(r.as_slice())).collect();
     let anchors: Vec<_> = root_ders.iter().filter_map(|r| anchor_from_trusted_cert(r).ok()).collect();
     let between: Vec<CertificateDer> = others.iter().map(|r| CertificateDer::from(r.as_slice())).collect();
-    let run = |at: u64, u: &Usage| {
+    let run = |at: u64, u: &Usage, lists: Option<RevocationOptions>| {
         // FILETIME zählt 100-ns-Schritte seit 1601
         let secs = (at / 10_000_000).saturating_sub(11_644_473_600);
         let time = UnixTime::since_unix_epoch(Duration::from_secs(secs));
-        cert.verify_for_usage(webpki::ALL_VERIFICATION_ALGS, &anchors, &between, time, u, None, None).map(|_| ())
+        cert.verify_for_usage(webpki::ALL_VERIFICATION_ALGS, &anchors, &between, time, u, lists, None).map(|_| ())
     };
     let root_missing = chain.last().and_then(|c| certstore::parse(c)).is_some_and(|p| p.issuer == p.subject);
-    let judge = |at: u64| match run(at, usage) {
+    let judge = |at: u64| match run(at, usage, None) {
         Ok(()) => 0,
         Err(e) => {
             // Läge es nur am Zweck, wäre die Kette ohne diese Bedingung gültig
-            let usage_failed = !usage.oids.is_empty() && run(at, &Usage { oids: Vec::new(), all: true }).is_ok();
+            let usage_failed = !usage.oids.is_empty() && run(at, &Usage { oids: Vec::new(), all: true }, None).is_ok();
             status_of(&e, usage_failed, self_signed || root_missing)
         }
     };
@@ -114,7 +131,69 @@ fn check(end: &[u8], others: &[Vec<u8>], roots: &[Vec<u8>], now: u64, usage: &Us
         let rest = judge(until.min(from.max(now)));
         status |= if rest == NOT_TIME_VALID { PARTIAL_CHAIN } else { rest };
     }
+    if let Some(r) = revocation {
+        // Nur für sonst einwandfreie Ketten: Ein fremdes Zertifikat soll Nocta nicht dazu bringen,
+        // beliebige Adressen abzurufen.
+        let lists = if status == 0 { lists_for(&chain, r) } else { Vec::new() };
+        let refs: Vec<&CertRevocationList> = lists.iter().collect();
+        let verdict = RevocationOptionsBuilder::new(&refs).ok().map(|b| {
+            let b = b.with_depth(r.depth).with_status_policy(UnknownStatusPolicy::Deny);
+            run(now, usage, Some(b.with_expiration_policy(ExpirationPolicy::Enforce).build()))
+        });
+        status |= match verdict {
+            Some(Ok(())) => 0,
+            Some(Err(Error::CertRevoked)) => REVOKED,
+            _ => REVOCATION_UNKNOWN | OFFLINE_REVOCATION,
+        };
+    }
     (chain, status)
+}
+
+/// Sperrlisten für die Zertifikate der Kette; die Wurzel braucht keine
+fn lists_for(chain: &[Vec<u8>], r: Revocation) -> Vec<CertRevocationList<'static>> {
+    let n = if matches!(r.depth, RevocationCheckDepth::EndEntity) { 1 } else { chain.len().saturating_sub(1) };
+    let first = |cert: &Vec<u8>| crl::urls(cert).iter().find_map(|u| OwnedCertRevocationList::from_der(&crl::get(u, r.cache_only)?).ok());
+    chain.iter().take(n).filter_map(first).map(CertRevocationList::from).collect()
+}
+
+/// Wünsche an die Prüfung eines Servers beim Verbindungsaufbau (Schannel)
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct ServerCheck {
+    /// Sperrung prüfen: für das Zertifikat des Servers, für die ganze Kette
+    pub revocation_end: bool,
+    pub revocation_chain: bool,
+    /// Kette ohne Angaben zu Sperrungen hinnehmen
+    pub ignore_no_check: bool,
+    /// Nicht erreichbare Sperrlisten hinnehmen
+    pub ignore_offline: bool,
+}
+/// Fehler, mit dem Windows dieses Zertifikat ablehnt; 0: gültig für `name` (None: Name egal)
+pub(super) fn server_error(end: &[u8], others: &[Vec<u8>], name: Option<&str>, want: ServerCheck) -> u32 {
+    const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
+    const CRYPT_E_NO_REVOCATION_CHECK: u32 = 0x8009_2012;
+    let usage = Usage { oids: vec![SERVER_AUTH.into()], all: true };
+    let depth = match want {
+        ServerCheck { revocation_chain: true, .. } => Some(RevocationCheckDepth::Chain),
+        ServerCheck { revocation_end: true, .. } => Some(RevocationCheckDepth::EndEntity),
+        _ => None,
+    };
+    let revocation = depth.map(|depth| Revocation { depth, cache_only: false });
+    let (chain, status) = check(end, others, &certstore::system_roots(), super::fs::now_filetime(), &usage, revocation);
+    let mut error = policy_error(status, 0);
+    if error == CRYPT_E_REVOCATION_OFFLINE {
+        let asked = if want.revocation_chain { chain.len().saturating_sub(1) } else { 1 };
+        let no_list = chain.iter().take(asked).any(|c| crl::urls(c).is_empty());
+        error = match no_list {
+            true if want.ignore_no_check => 0,
+            true => CRYPT_E_NO_REVOCATION_CHECK,
+            false if want.ignore_offline => 0,
+            false => error,
+        };
+    }
+    match error {
+        0 if name.is_some_and(|n| !name_matches(end, n)) => CERT_E_CN_NO_MATCH,
+        e => e,
+    }
 }
 
 /// Kette nach Namen: vom Zertifikat zu seinem Aussteller, bis zur Wurzel oder bis einer fehlt
@@ -226,11 +305,14 @@ unsafe extern "win64" fn CertGetCertificateChain(
     };
     let now = if time.is_null() { super::fs::now_filetime() } else { time.read_unaligned() };
     let others = certstore::certificates(store);
-    let (chain, mut status) = check(&end, &others, &roots, now, &usage(para));
-    // CERT_CHAIN_REVOCATION_CHECK_END_CERT, _CHAIN, _CHAIN_EXCLUDE_ROOT
-    if flags & 0x7000_0000 != 0 {
-        status |= REVOCATION_UNKNOWN | OFFLINE_REVOCATION;
-    }
+    // CERT_CHAIN_REVOCATION_CHECK_CHAIN und _CHAIN_EXCLUDE_ROOT, _END_CERT, _CACHE_ONLY
+    let depth = match flags {
+        f if f & 0x6000_0000 != 0 => Some(RevocationCheckDepth::Chain),
+        f if f & 0x1000_0000 != 0 => Some(RevocationCheckDepth::EndEntity),
+        _ => None,
+    };
+    let revocation = depth.map(|depth| Revocation { depth, cache_only: flags & 0x8000_0000 != 0 });
+    let (chain, status) = check(&end, &others, &roots, now, &usage(para), revocation);
     wow::put_ptr(out, new_chain(end, &chain, status));
     1
 }
@@ -301,11 +383,11 @@ extern "win64" fn CertFreeCertificateChain(chain: usize) {
 
 // ---- Richtlinien ---------------------------------------------------------------------------------
 
-const CERT_E_EXPIRED: u32 = 0x800B_0101;
-const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
-const CERT_E_CHAINING: u32 = 0x800B_010A;
-const CERT_E_REVOKED: u32 = 0x800B_010C;
-const CERT_E_CN_NO_MATCH: u32 = 0x800B_010F;
+pub(super) const CERT_E_EXPIRED: u32 = 0x800B_0101;
+pub(super) const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
+pub(super) const CERT_E_CHAINING: u32 = 0x800B_010A;
+pub(super) const CERT_E_REVOKED: u32 = 0x800B_010C;
+pub(super) const CERT_E_CN_NO_MATCH: u32 = 0x800B_010F;
 const CERT_E_WRONG_USAGE: u32 = 0x800B_0110;
 const CERT_E_INVALID_NAME: u32 = 0x800B_0114;
 const TRUST_E_CERT_SIGNATURE: u32 = 0x8009_6004;

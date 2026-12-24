@@ -27,7 +27,9 @@ pub(super) fn system_roots() -> Vec<Vec<u8>> {
     ROOTS.get_or_init(read_roots).clone()
 }
 fn read_roots() -> Vec<Vec<u8>> {
-    let Some(text) = BUNDLES.iter().find_map(|p| std::fs::read_to_string(p).ok()) else {
+    // Übliche Vorgabe unter Linux (OpenSSL, curl): eine andere Sammlung für diesen einen Start
+    let own = std::env::var("SSL_CERT_FILE").ok().filter(|p| !p.is_empty());
+    let Some(text) = own.as_deref().into_iter().chain(BUNDLES.iter().copied()).find_map(|p| std::fs::read_to_string(p).ok()) else {
         eprintln!("nocta-pe: keine Stammzertifikate gefunden (Paket ca-certificates)");
         return Vec::new();
     };
@@ -224,7 +226,8 @@ fn open(name: &str) -> usize {
     };
     new_store(list)
 }
-fn new_store(list: Vec<Vec<u8>>) -> usize {
+/// Speicher mit diesen Zertifikaten; `close_store` gibt ihn frei
+pub(super) fn new_store(list: Vec<Vec<u8>>) -> usize {
     with(|s| {
         s.next += 8;
         let h = 0x4353_0000 + s.next;
@@ -300,6 +303,9 @@ extern "win64" fn CertEnumCRLsInStore(_store: usize, _prev: usize) -> usize {
 }
 extern "win64" fn CertFreeCRLContext(_ctx: usize) -> i32 {
     1
+}
+pub(super) fn close_store(store: usize) {
+    with(|s| s.stores.remove(&store));
 }
 /// Kontexte bleiben gültig, bis sie freigegeben werden (sie enthalten ihre Daten selbst)
 extern "win64" fn CertCloseStore(store: usize, _flags: u32) -> i32 {

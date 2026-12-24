@@ -246,8 +246,12 @@ struct Info {
 struct Listener {
     fd: i32,
     path: PathBuf,
-    /// Sperrdatei: zeigt anderen Prozessen, dass der Name vergeben ist
-    _lock: std::fs::File,
+    /// Sperrdatei: zeigt anderen Prozessen, dass der Name vergeben ist. None: Die Instanz kam von
+    /// einem anderen Prozess.
+    _lock: Option<std::fs::File>,
+    /// Eine Instanz ging an einen anderen Prozess oder kam von dort: Der Socket muss bleiben, auch
+    /// wenn dieser Prozess seine letzte Instanz schließt
+    shared: bool,
     instances: u32,
     max: u32,
     message: bool,
@@ -305,8 +309,18 @@ pub(super) fn duplicated(from: usize, to: usize) {
 /// Eigenschaften für einen anderen Prozess (xproc.rs). Ein Completion Port bleibt hier.
 pub(super) fn export(h: usize) -> serde_json::Value {
     settle_handle(h);
-    let g = state();
-    let Some(i) = g.as_ref().unwrap().info.get(&h) else { return serde_json::Value::Null };
+    let mut g = state();
+    let s = g.as_mut().unwrap();
+    let Some(i) = s.info.get(&h) else { return serde_json::Value::Null };
+    if let Some((p, n)) = i.pipe.as_ref().filter(|p| p.state == PipeState::Listening).and_then(|p| Some((p, p.server.clone()?))) {
+        // Noch niemand verbunden: Das Kind nimmt an seiner Stelle an (so übergibt Chromium seinem
+        // Absturzmelder die Pipe)
+        let Some(l) = s.listeners.get_mut(&n) else { return serde_json::Value::Null };
+        l.shared = true;
+        let server = serde_json::json!({"name": n, "max": l.max});
+        let pipe = serde_json::json!({"message": p.message, "read_message": p.read_message, "nowait": p.nowait, "server": server});
+        return serde_json::json!({"overlapped": i.overlapped, "pipe": pipe});
+    }
     let pipe = i
         .pipe
         .as_ref()
@@ -315,20 +329,40 @@ pub(super) fn export(h: usize) -> serde_json::Value {
     serde_json::json!({"overlapped": i.overlapped, "pipe": pipe})
 }
 
-/// Gegenstück zu `export`. Das Ende gehört hier zu keiner eigenen Serverinstanz.
+/// Gegenstück zu `export`. Ein verbundenes Ende gehört hier zu keiner eigenen Serverinstanz.
 pub(super) fn import(h: usize, v: &serde_json::Value) {
     if v.is_null() {
         return;
     }
+    let server = v["pipe"]["server"]["name"].as_str().map(str::to_string);
+    let mut g = state();
+    let s = g.as_mut().unwrap();
+    if let (Some(n), Some(Object::Fd { fd, .. })) = (&server, handles::get(h)) {
+        if !s.listeners.contains_key(n) {
+            let Some(path) = socket_path(n) else { return };
+            // SAFETY: Duplikat des geerbten lauschenden Sockets
+            let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+            let max = v["pipe"]["server"]["max"].as_u64().unwrap_or(1) as u32;
+            let message = v["pipe"]["message"] == true;
+            s.listeners.insert(n.clone(), Listener { fd, path, _lock: None, shared: true, instances: 0, max, message });
+        }
+        s.listeners.get_mut(n).unwrap().instances += 1;
+    }
     let pipe = v["pipe"].as_object().map(|p| Pipe {
-        server: None,
-        state: PipeState::Connected,
+        state: if server.is_some() { PipeState::Listening } else { PipeState::Connected },
+        server,
         message: p["message"] == true,
         read_message: p["read_message"] == true,
         nowait: p["nowait"] == true,
-        rest: p["rest"].as_array().map(|a| a.iter().filter_map(|b| b.as_u64().map(|b| b as u8)).collect()).unwrap_or_default(),
+        rest: v["pipe"]["rest"].as_array().map(|a| a.iter().filter_map(|b| b.as_u64().map(|b| b as u8)).collect()).unwrap_or_default(),
     });
-    state().as_mut().unwrap().info.insert(h, Info { overlapped: v["overlapped"] == true, pipe, ..Info::default() });
+    s.info.insert(h, Info { overlapped: v["overlapped"] == true, pipe, ..Info::default() });
+}
+
+/// Dateiname einer Serverinstanz, wie ihn GetFileInformationByHandleEx liefert: `\\Name`
+pub(super) fn pipe_file_name(h: usize) -> Option<String> {
+    let name = state().as_ref().unwrap().info.get(&h)?.pipe.as_ref()?.server.clone()?;
+    Some(format!("\\{name}"))
 }
 
 /// CloseHandle: offene Vorgänge abbrechen, Pipe-Instanz freigeben (Deskriptor ist noch offen)
@@ -354,7 +388,9 @@ pub(super) fn forget(h: usize) {
             l.instances -= 1;
             if l.instances == 0 {
                 let l = s.listeners.remove(&n).unwrap();
-                let _ = std::fs::remove_file(&l.path);
+                if !l.shared {
+                    let _ = std::fs::remove_file(&l.path);
+                }
                 // SAFETY: eigener Deskriptor
                 unsafe { libc::close(l.fd) };
             }
@@ -1364,6 +1400,14 @@ pub(super) fn pipe_name(p: &str) -> Option<String> {
     (!n.is_empty()).then(|| n.to_string())
 }
 
+/// Nimmt irgendein Prozess unter diesem Pfad Verbindungen an? Steht in /proc/net/unix: Merker
+/// 00010000 (lauscht), am Ende der Pfad. Nachsehen statt verbinden, sonst sähe der Server einen Gast.
+fn is_listening(path: &std::path::Path) -> bool {
+    let list = std::fs::read("/proc/net/unix").unwrap_or_default();
+    let end = [b" ", path.as_os_str().as_encoded_bytes()].concat();
+    list.split(|b| *b == b'\n').any(|l| l.ends_with(&end) && l.split(|b| *b == b' ').nth(3) == Some(b"00010000"))
+}
+
 /// Pfad des Sockets. Der Name darf fast beliebig lang sein, ein Socketpfad nur 107 Bytes: Hash
 fn socket_path(name: &str) -> Option<PathBuf> {
     // SAFETY: getuid hat keine Vorbedingungen
@@ -1410,6 +1454,10 @@ fn listener(name: &str, message: bool, max: u32) -> Result<Listener, u32> {
             // Der Name gehört einem anderen Prozess
             return Err(ERROR_ACCESS_DENIED);
         }
+        if is_listening(&path) {
+            // Wer den Namen angelegt hat, ist fort, aber ein anderer Prozess bedient die Pipe weiter
+            return Err(ERROR_ACCESS_DENIED);
+        }
         let _ = std::fs::remove_file(&path);
         let ty = if message { libc::SOCK_SEQPACKET } else { libc::SOCK_STREAM };
         let fd = libc::socket(libc::AF_UNIX, ty | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0);
@@ -1419,7 +1467,7 @@ fn listener(name: &str, message: bool, max: u32) -> Result<Listener, u32> {
             libc::close(fd);
             return Err(e);
         }
-        Ok(Listener { fd, path, _lock: lock, instances: 0, max, message })
+        Ok(Listener { fd, path, _lock: Some(lock), shared: false, instances: 0, max, message })
     }
 }
 
@@ -1627,7 +1675,7 @@ fn wait_pipe(name: Option<String>, ms: u32) -> Bool {
         // Der lauschende Socket nimmt Verbindungen immer an; es gibt also nichts zu warten,
         // solange ein Server da ist. Ohne Server kehrt WaitNamedPipe sofort zurück.
         let _ = ms;
-        path.exists().then_some(()).ok_or(ERROR_FILE_NOT_FOUND)
+        is_listening(&path).then_some(()).ok_or(ERROR_FILE_NOT_FOUND)
     })())
 }
 unsafe extern "win64" fn WaitNamedPipeW(name: *const u16, ms: u32) -> Bool {
