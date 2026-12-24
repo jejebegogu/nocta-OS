@@ -731,7 +731,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     __RTDynamicCast, __RTtypeid, __RTCastToVoid, __uncaught_exceptions, __uncaught_exception,
     __processing_throw, _set_purecall_handler, _get_purecall_handler, _set_se_translator,
     __CxxFrameHandler4 (FH4 für 64 Bit; verschachtelte catch-Blöcke auch mit FH3).
-  - **Überlappte E/A, Completion Ports, benannte Pipes (kernel32, D-053):** RtlNtStatusToDosError,
+  - **Überlappte E/A, Completion Ports, benannte Pipes (kernel32, D-054):** RtlNtStatusToDosError,
     GetOverlappedResult, GetOverlappedResultEx, CancelIoEx, ReadFileEx, WriteFileEx,
     CreateIoCompletionPort, PostQueuedCompletionStatus, GetQueuedCompletionStatus,
     GetQueuedCompletionStatusEx, SetFileCompletionNotificationModes, CreateNamedPipeW,

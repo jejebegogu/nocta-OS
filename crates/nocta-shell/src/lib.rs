@@ -19,6 +19,7 @@ pub mod mpris;
 pub mod network;
 pub mod notify;
 pub mod pam;
+pub mod picker;
 pub mod sysinfo;
 pub mod text;
 pub mod tray;

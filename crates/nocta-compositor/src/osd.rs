@@ -113,7 +113,7 @@ where
     let key = format!("{}|{:?}|{}|{}", o.kind, o.level.map(|l| (l * 100.0).round() as i32), o.muted, o.max);
     let mut cache = o.cache.borrow_mut();
     if cache.0 != key || cache.1 != k {
-        let f = crate::chrome::osd(label(&o.kind), o.level, if o.kind == "volume" { o.max } else { 1.0 }, o.muted, k);
+        let f = crate::chrome::osd(&o.kind, label(&o.kind), o.level, if o.kind == "volume" { o.max } else { 1.0 }, o.muted, k);
         cache.2 = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
         cache.0 = key;
         cache.1 = k;

@@ -1157,7 +1157,7 @@ pub const OSD_SIZE: (i32, i32) = (320, 76);
 /// Einblendung nach einer Medientaste: Überschrift mit Prozentwert und ein Balken. Über 100 %
 /// (nur Lautstärke, bis `max`) wird der überstehende Teil in Warnfarbe gezeichnet, eine feine
 /// Marke zeigt die 100-%-Grenze. Stumm: Balken gedämpft, Text „Stumm“.
-pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -> Frame {
+pub fn osd(kind: &str, label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
@@ -1172,11 +1172,23 @@ pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -
         (false, Some(l)) => format!("{} %", (l * 100.0).round() as i32),
         (false, None) => String::new(),
     };
-    let x0 = 20.0;
-    let x1 = w as f32 - 20.0;
-    draw_text(&mut pm, label, 14.0 * kf, ox + x0 * kf, ox + (x1 - 90.0) * kf, oy + 24.0 * kf, t.color("text-primary"), false);
+    // Symbol links in einer eingelassenen runden Mulde, Beschriftung und Balken rechts daneben
+    let (gc, gr) = ((18.0 + 20.0, h as f32 / 2.0), 20.0);
+    if let Some(p) = PathBuilder::from_circle(gc.0, gc.1, gr) {
+        pm.fill_path(&p, &paint(with_alpha(t.color("surface-sunken"), 0.55)), FillRule::Winding, tf, None);
+        pm.stroke_path(&p, &paint(t.color("border")), &Stroke { width: 1.0, ..Stroke::default() }, tf, None);
+    }
+    let gcol = if muted {
+        t.color("text-tertiary")
+    } else if lv > 1.0 {
+        t.color("warning")
+    } else {
+        t.color("accent")
+    };
+    osd_glyph(&mut pm, kind, lv, muted, gc, gcol, tf);
+    let x0 = 70.0;
+    let x1 = w as f32 - 22.0;
     if !pct.is_empty() {
-        let pw = 90.0;
         let c = if muted {
             t.color("text-tertiary")
         } else if lv > 1.0 {
@@ -1184,37 +1196,140 @@ pub fn osd(label: &str, level: Option<f32>, max: f32, muted: bool, scale: i32) -
         } else {
             t.color("text-secondary")
         };
-        // rechtsbündig: Text in einem Feld am rechten Rand zentriert ist ruhiger als springend
-        draw_text(&mut pm, &pct, 14.0 * kf, ox + (x1 - pw) * kf, ox + x1 * kf, oy + 24.0 * kf, c, true);
+        // Rechtsbündig an der Balkenkante, damit Zahl und Balkenende eine Linie bilden
+        let pw = text_width(&pct, 13.0 * kf) / kf;
+        draw_text(&mut pm, &pct, 13.0 * kf, ox + (x1 - pw) * kf, ox + (x1 + 1.0) * kf, oy + 27.0 * kf, c, false);
+        draw_text(&mut pm, label, 14.0 * kf, ox + x0 * kf, ox + (x1 - pw - 12.0) * kf, oy + 27.0 * kf, t.color("text-primary"), false);
+    } else {
+        draw_text(&mut pm, label, 14.0 * kf, ox + x0 * kf, ox + x1 * kf, oy + 27.0 * kf, t.color("text-primary"), false);
     }
-    // Balken
-    let (by, bh) = (48.0, 8.0);
+    // Balken: eingelassene Rinne, Füllung mit Lichtkante oben
+    let (by, bh) = (44.0, 8.0);
     let tw = x1 - x0;
     if let Some(p) = rounded_rect(x0, by, tw, bh, [bh / 2.0; 4]) {
-        pm.fill_path(&p, &paint(with_alpha(t.color("text-primary"), 0.12)), FillRule::Winding, tf, None);
+        pm.fill_path(&p, &paint(with_alpha(t.color("surface-sunken"), 0.7)), FillRule::Winding, tf, None);
+        pm.fill_path(&p, &paint(with_alpha(t.color("text-primary"), 0.06)), FillRule::Winding, tf, None);
     }
     if level.is_some() {
         let full = tw / max; // Breite für 100 %
-        let fill = if muted { with_alpha(t.color("text-tertiary"), 0.6) } else { t.color("accent") };
+        let base = if muted { with_alpha(t.color("text-tertiary"), 0.6) } else { t.color("accent") };
         let normal = lv.min(1.0) * full;
         if normal > 0.5 {
             if let Some(p) = rounded_rect(x0, by, normal.max(bh), bh, [bh / 2.0; 4]) {
-                pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+                pm.fill_path(&p, &vgradient(by, by + bh, lighten(base, 0.25), base), FillRule::Winding, tf, None);
             }
         }
         if lv > 1.0 && !muted {
             let over = (lv - 1.0) * full;
             if let Some(p) = rounded_rect(x0 + full - bh / 2.0, by, over + bh / 2.0, bh, [0.0, bh / 2.0, bh / 2.0, 0.0]) {
-                pm.fill_path(&p, &paint(t.color("warning")), FillRule::Winding, tf, None);
+                let wc = t.color("warning");
+                pm.fill_path(&p, &vgradient(by, by + bh, lighten(wc, 0.25), wc), FillRule::Winding, tf, None);
             }
         }
         if max > 1.0 {
-            if let Some(r) = tiny_skia::Rect::from_xywh(x0 + full - 0.75, by - 4.0, 1.5, bh + 8.0) {
+            if let Some(r) = tiny_skia::Rect::from_xywh(x0 + full - 0.75, by - 3.0, 1.5, bh + 6.0) {
                 pm.fill_rect(r, &paint(with_alpha(t.color("text-primary"), 0.55)), tf, None);
             }
         }
     }
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Breite eines Texts in Pixeln (wie `draw_text` setzt).
+fn text_width(text: &str, px: f32) -> f32 {
+    use fontdue::layout::{CoordinateSystem, Layout, TextStyle};
+    let Some(font) = ui_font() else { return 0.0 };
+    let mut l = Layout::new(CoordinateSystem::PositiveYDown);
+    l.append(&[font], &TextStyle::new(text, px, 0));
+    l.glyphs().last().map_or(0.0, |g| g.x + font.metrics(g.parent, px).advance_width)
+}
+
+/// Symbol der Einblendung um `c` (logisch): Lautsprecher mit 0–3 Wellen je nach Pegel (stumm:
+/// Kreuz), Sonne mit Strahlen für Helligkeit, Mikrofon.
+fn osd_glyph(pm: &mut Pixmap, kind: &str, level: f32, muted: bool, c: (f32, f32), col: Color, tf: Transform) {
+    let (cx, cy) = c;
+    let line = Stroke { width: 1.8, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
+    let pt = paint(col);
+    match kind {
+        "brightness" => {
+            if let Some(p) = PathBuilder::from_circle(cx, cy, 4.2) {
+                pm.fill_path(&p, &pt, FillRule::Winding, tf, None);
+            }
+            let mut pb = PathBuilder::new();
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let (s, co) = a.sin_cos();
+                pb.move_to(cx + co * 7.0, cy + s * 7.0);
+                pb.line_to(cx + co * 9.5, cy + s * 9.5);
+            }
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &pt, &line, tf, None);
+            }
+        }
+        "mic" => {
+            if let Some(p) = rounded_rect(cx - 3.5, cy - 9.0, 7.0, 12.0, [3.5; 4]) {
+                pm.fill_path(&p, &pt, FillRule::Winding, tf, None);
+            }
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 6.5, cy - 1.0);
+            pb.quad_to(cx - 6.5, cy + 6.0, cx, cy + 6.0);
+            pb.quad_to(cx + 6.5, cy + 6.0, cx + 6.5, cy - 1.0);
+            pb.move_to(cx, cy + 6.0);
+            pb.line_to(cx, cy + 9.5);
+            if muted {
+                pb.move_to(cx - 8.0, cy - 9.0);
+                pb.line_to(cx + 8.0, cy + 9.0);
+            }
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &pt, &line, tf, None);
+            }
+        }
+        _ => {
+            let bx = cx - 4.5;
+            let mut body = PathBuilder::new();
+            body.move_to(bx - 5.0, cy - 3.2);
+            body.line_to(bx - 1.5, cy - 3.2);
+            body.line_to(bx + 3.5, cy - 7.5);
+            body.line_to(bx + 3.5, cy + 7.5);
+            body.line_to(bx - 1.5, cy + 3.2);
+            body.line_to(bx - 5.0, cy + 3.2);
+            body.close();
+            if let Some(p) = body.finish() {
+                pm.fill_path(&p, &pt, FillRule::Winding, tf, None);
+                pm.stroke_path(&p, &pt, &Stroke { width: 1.2, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() }, tf, None);
+            }
+            let mut pb = PathBuilder::new();
+            if muted {
+                pb.move_to(bx + 7.0, cy - 3.5);
+                pb.line_to(bx + 14.0, cy + 3.5);
+                pb.move_to(bx + 14.0, cy - 3.5);
+                pb.line_to(bx + 7.0, cy + 3.5);
+            } else {
+                let waves = if level <= 0.0 {
+                    0
+                } else if level < 0.34 {
+                    1
+                } else if level < 0.67 {
+                    2
+                } else {
+                    3
+                };
+                for i in 0..waves {
+                    let r = 6.0 + i as f32 * 3.6;
+                    let (a0, a1) = (-0.85f32, 0.85f32);
+                    let (s0, c0) = a0.sin_cos();
+                    let (s1, c1) = a1.sin_cos();
+                    let (mx, my) = (bx + 3.5, cy);
+                    // Bogen als quadratische Kurve: Kontrollpunkt auf der Winkelhalbierenden
+                    pb.move_to(mx + c0 * r, my + s0 * r);
+                    pb.quad_to(mx + r / (0.85f32).cos(), my, mx + c1 * r, my + s1 * r);
+                }
+            }
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &pt, &line, tf, None);
+            }
+        }
+    }
 }
 
 /// Monogramm-Kachel für Apps ohne Icon im Alt+Tab-Umschalter (logische Koordinaten).

@@ -642,7 +642,18 @@ Eingabe & Geräte → Drucker. Der Benutzer ist in `lpadmin` (Image und Installe
 `print=ok`: Druckdienst läuft, Gruppe stimmt, Verwaltung installiert.
 **Folgen:** Kein echter Drucker getestet; Scannen fehlt (KI-PRINT-001).
 
-## D-053 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
+## D-053 · 2026-12-24 · angenommen · Super+V Zwischenablage-Verlauf, Super+. Emoji
+**Kontext:** Windows-Nutzer erwarten den Verlauf (Win+V) und die Emoji-Auswahl (Win+.).
+**Entscheidung:** Beide nutzen die Starter-Fläche (`nocta-launcher --zwischenablage` bzw.
+`--emoji`, picker.rs). Den Verlauf sammelt `cliphist` (nocta-session startet
+`wl-paste --watch cliphist store`, höchstens 200 Einträge, über wlr-data-control ohne Fokus);
+die Auswahl kommt per `wl-copy` zurück in die Zwischenablage. Emoji: eingebaute Liste mit
+deutschen Suchwörtern, gezeichnet mit Symbola als Ersatzschrift (einfarbig); Emoji ohne
+zeichenbare Schrift fallen aus der Liste. Nach der Wahl sagt eine Mitteilung „Mit Strg+V
+einfügen“: Nocta tippt (noch) nicht selbst in fremde Fenster.
+**Folgen:** KI-SHELL-005.
+
+## D-054 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
 **Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
 Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige
 Buchführung je Speicherseite sprengte.

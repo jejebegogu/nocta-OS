@@ -83,6 +83,20 @@ fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
 /// `sel_pos`: sichtbare Position der Auswahlmarke in Zeilen (gleitet zwischen Zeilen, siehe
 /// nocta-launcher); Text und „Enter“ folgen sofort `selected`.
 pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, sel_pos: f32, first: usize, caret: bool) -> Vec<u8> {
+    render_with("Apps durchsuchen", query, hits, selected, sel_pos, first, caret)
+}
+
+/// Wie [`render`], mit eigenem Platzhalter (Zwischenablage, Emoji; picker.rs).
+#[allow(clippy::too_many_arguments)]
+pub fn render_with(
+    placeholder: &str,
+    query: &str,
+    hits: &[(&App, &Pixmap)],
+    selected: usize,
+    sel_pos: f32,
+    first: usize,
+    caret: bool,
+) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (WIDTH, height());
     let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
@@ -110,7 +124,7 @@ pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, sel_pos: f
     let tx = lx + 22.0;
     let size = t.typography.size_body_lg as f32 + 2.0;
     if query.is_empty() {
-        text::draw(&mut pm, "Apps durchsuchen", size, Weight::Medium, tx, cy, t.color("text-tertiary"));
+        text::draw(&mut pm, placeholder, size, Weight::Medium, tx, cy, t.color("text-tertiary"));
     } else {
         text::draw(&mut pm, query, size, Weight::Medium, tx, cy, t.color("text-primary"));
     }

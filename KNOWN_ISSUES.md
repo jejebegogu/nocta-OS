@@ -69,7 +69,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   veröffentlicht die msi-Ordinalzahlen nicht).
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
   AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
-  seit 2026-12-24 (D-053). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
+  seit 2026-12-24 (D-054). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
   (WSALookupService*). WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
@@ -597,3 +597,16 @@ WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
 Nur geprüft, dass der Druckdienst in der VM läuft und die Verwaltung startet; mit einem echten
 Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Nocta aus. Scannen
 (sane-airscan) fehlt noch.
+
+## KI-SHELL-005 · Zwischenablage-Verlauf und Emoji: erster Umfang (2026-12-24)
+Headless mit echtem cliphist/wl-clipboard geprüft (drei Texte kopiert, zweiten gewählt, liegt
+danach in der Zwischenablage; Emoji „he“ → 😍 kopiert). Einfügen passiert nicht automatisch
+(Strg+V nötig). Emoji sind einfarbig (Symbola), neuere Emoji (z. B. 🥰, 🥲) fehlen mangels
+Schrift. Bilder im Verlauf stehen nur als „Bild oder Datei“ da, ohne Vorschau. Der Verlauf
+liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
+
+## KI-DESIGN-001 · Qt-Apps zeigen keine App-Icons (2026-12-24)
+- Einstellungen → Ton listet App-Ströme nur mit Namen und Lautsprecher-Symbol. Die Qt-Apps haben
+  keinen Icon-Lader (kein `QQuickImageProvider`), und die Nocta-Icons sind SVG, wofür das Image
+  zusätzlich `qt6-svg-plugins` bräuchte (seit 2026-12-24 im Image und als Abhängigkeit von
+  nocta-desktop; der Icon-Lader fehlt noch). Alt+Tab und Kontrollzentrum zeigen echte Icons (Rust, resvg).

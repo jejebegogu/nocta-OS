@@ -63,6 +63,7 @@ qml6-module-qtquick-layouts
 qml6-module-qtquick-templates
 qml6-module-qtqml-workerscript
 qml6-module-qt-labs-folderlistmodel
+qt6-svg-plugins
 # Software-Center (nocta-store über PackageKit mit apt-Backend)
 packagekit
 libqt6dbus6
@@ -134,3 +135,6 @@ ipp-usb
 avahi-daemon
 system-config-printer
 printer-driver-gutenprint
+# Zwischenablage-Verlauf und Emoji (D-053)
+cliphist
+fonts-symbola

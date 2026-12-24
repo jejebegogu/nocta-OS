@@ -11,7 +11,8 @@
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 //! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
 //! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
-//! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück (wie Windows)
+//! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück, Super+V: Zwischenablage-Verlauf,
+//!   Super+.: Emoji (wie Windows)
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -53,6 +54,8 @@ enum Action {
     Files,
     /// Super+D: Schreibtisch zeigen (alle Fenster weg) bzw. zurückholen
     ShowDesktop,
+    /// Super+V: Zwischenablage-Verlauf, Super+.: Emoji (Starter mit Argument)
+    Picker(&'static str),
 }
 
 /// Medientaste → Befehl für `nocta-ctl media`
@@ -205,6 +208,8 @@ impl Nocta {
                     // Wie Windows: Super+E Dateimanager, Super+D Schreibtisch
                     keysyms::KEY_e if !mods.shift => return FilterResult::Intercept(Action::Files),
                     keysyms::KEY_d | keysyms::KEY_D => return FilterResult::Intercept(Action::ShowDesktop),
+                    keysyms::KEY_v | keysyms::KEY_V => return FilterResult::Intercept(Action::Picker("--zwischenablage")),
+                    keysyms::KEY_period | keysyms::KEY_semicolon => return FilterResult::Intercept(Action::Picker("--emoji")),
                     keysyms::KEY_l | keysyms::KEY_L => return FilterResult::Intercept(Action::Lock),
                     keysyms::KEY_Up => return FilterResult::Intercept(Action::Snap(0, -1)),
                     keysyms::KEY_Down => return FilterResult::Intercept(Action::Snap(0, 1)),
@@ -438,6 +443,13 @@ impl Nocta {
                 return;
             }
             Action::ShowDesktop => return self.toggle_desktop(),
+            Action::Picker(arg) => {
+                // Gleiche Fläche wie der Starter: ist er offen, schließen; sonst mit Modus starten
+                if !self.close_layer("nocta-launcher") {
+                    self.spawn_shell("nocta-launcher", &[arg]);
+                }
+                return;
+            }
             Action::Media(key) => {
                 // nocta-ctl führt aus und meldet die Einblendung per IPC; Kind im Hintergrund abwarten
                 match std::process::Command::new("nocta-ctl").args(["media", key]).spawn() {
@@ -499,6 +511,7 @@ impl Nocta {
             | Action::Media(_)
             | Action::Files
             | Action::ShowDesktop
+            | Action::Picker(_)
             | Action::SwitchVt(_)
             | Action::Quit
             | Action::Launcher
@@ -576,9 +589,14 @@ impl Nocta {
         if self.close_layer(name) {
             return;
         }
+        self.spawn_shell(name, &[]);
+    }
+
+    /// Shell-Programm starten (neben der Compositor-Binärdatei oder aus PATH).
+    pub fn spawn_shell(&mut self, name: &str, args: &[&str]) {
         let sibling = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.exists());
         let prog = sibling.map(|p| p.into_os_string()).unwrap_or_else(|| name.into());
-        if let Err(e) = std::process::Command::new(&prog).spawn() {
+        if let Err(e) = std::process::Command::new(&prog).args(args).spawn() {
             tracing::warn!("{name} konnte nicht gestartet werden: {e}");
         }
     }
