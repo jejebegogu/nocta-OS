@@ -430,6 +430,8 @@ struct Thunks {
     used: usize,
     /// (Adresse der win64-Funktion, stdcall) → Sprungstelle; damit GetProcAddress stabil bleibt
     cache: std::collections::BTreeMap<(usize, bool), u32>,
+    /// Sprungstellen aus `native_thunk` je Funktion, Argumenten und Rückgabe
+    typed: std::collections::BTreeMap<(usize, &'static [u8], u8), u32>,
     /// Sprungstelle → win64-Funktion (für Rückrufe, die auf eingebaute Funktionen zeigen)
     native: std::collections::BTreeMap<u32, usize>,
     /// nächste Sprungstelle sichert eax (siehe new_stub)
@@ -442,6 +444,7 @@ static THUNKS: Mutex<Thunks> = Mutex::new(Thunks {
     page: 0,
     used: 0,
     cache: std::collections::BTreeMap::new(),
+    typed: std::collections::BTreeMap::new(),
     native: std::collections::BTreeMap::new(),
     save_eax: false,
     names: std::collections::BTreeMap::new(),
@@ -549,11 +552,23 @@ pub fn native_thunk(addr: usize, args: &'static [u8]) -> u32 {
 }
 fn native_thunk_ret(addr: usize, args: &'static [u8], ret: u8) -> u32 {
     let mut t = THUNKS.lock().unwrap();
-    if let Some(&s) = t.cache.get(&(addr, true)) {
+    // Dieselbe Funktion darf in Methodentabellen mit verschiedenen Argumenten stehen (E_NOTIMPL-Methoden);
+    // mit stdcall räumt jede Sprungstelle ihre eigene Zahl ab.
+    if let Some(&s) = t.typed.get(&(addr, args, ret)) {
         return s;
     }
+    if let Some(&s) = t.cache.get(&(addr, true)) {
+        let same = t
+            .targets
+            .iter()
+            .any(|x| matches!(x, Target::Func { addr: a, args: g, ret: r, stdcall: true } if (*a, *g, *r) == (addr, args, ret)));
+        if same {
+            return s;
+        }
+    }
     let s = new_stub(&mut t, Target::Func { addr, args, ret, stdcall: true });
-    t.cache.insert((addr, true), s);
+    t.typed.insert((addr, args, ret), s);
+    t.cache.entry((addr, true)).or_insert(s);
     t.native.insert(s, addr);
     s
 }
