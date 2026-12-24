@@ -827,3 +827,11 @@ lässt sich schließen und verschieben. Seit D-094 respektiert: kein Nocta-Rahme
 Bestätigung mit den echten Apps im VM-Lauf steht aus). ChatGPT läuft
 ohne Nocta-Rahmen mit eigenen Knöpfen. Zu große Fenster beim Öffnen werden seit diesem Stand auf
 den freien Bereich verkleinert (vorher ragten Claude und ArtCraft über den Bildschirmrand).
+
+## KI-INPUT-003 · Touch, Drehung, Stift, Bildschirmtastatur: am Gerät ungeprüft (2026-12-24)
+Alles aus D-101 ist nur headless mit nachgestellten Fingern, Stift, Schalter und Sensor geprüft, nicht auf einem
+Framework Laptop 12. Offen dort: ob der Lagesensor mit der udev-Regel zuverlässig meldet und die Achsen stimmen
+(Nutzerberichte zum Gerät sind gemischt), ob Tastatur und Touchpad nach dem Zurückklappen wiederkommen (hilft
+sonst: kurz Standby), ob der Stift erkannt wird.
+Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
+im Starter ebenso. Keine Wischgesten vom Bildschirmrand. Mehrere Touchscreens gehen alle auf das eingebaute Display.

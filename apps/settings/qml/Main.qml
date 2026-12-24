@@ -663,6 +663,32 @@ Window {
                     }
                 }
 
+                // Touch, Drehen, Bildschirmtastatur (Compositor, tablet.rs); nur mit Touchscreen
+                NGroup {
+                    title: "Touch und Stift"
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touch && win.st.touch.present === true
+                    Layout.fillWidth: true
+                    NRow {
+                        title: "Bildschirm automatisch drehen"
+                        subtitle: "Umgeklappt dreht sich das Bild mit dem Gerät. Aufgeklappt gilt wieder die Drehung aus „Anzeige“."
+                        NSwitch { checked: !!win.st.touch && win.st.touch.rotate === true; onToggled: ctl.set("auto_rotate", checked ? "on" : "off") }
+                    }
+                    NRow {
+                        title: "Bildschirmtastatur"; divider: false
+                        subtitle: "Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie der Knopf unten rechts."
+                        NSelect {
+                            model: [
+                                { value: "auto", label: "Nur umgeklappt" },
+                                { value: "always", label: "Immer bei Touch" },
+                                { value: "off", label: "Aus" }
+                            ]
+                            current: win.st.touch ? win.st.touch.osk : "auto"
+                            onPicked: (v) => ctl.set("osk", v)
+                        }
+                    }
+                }
+
                 // Bild-in-Bild (Compositor, pip.rs)
                 NGroup {
                     title: "Videos"
