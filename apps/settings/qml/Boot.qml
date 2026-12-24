@@ -23,6 +23,21 @@ ColumnLayout {
     // Kacheln: nur Betriebssysteme, weder „Zuletzt gestartet“ noch der sichere Modus
     readonly property var systems: (byKey["boot.default"] ? byKey["boot.default"].choices : [])
         .filter(c => c.value !== "@last" && !c.value.startsWith("nocta-"))
+    // Andere Systeme lassen sich ausblenden; Nocta und Windows bleiben immer im Menü
+    readonly property var others: (byKey["boot.hidden"] && byKey["boot.hidden"].systems) || []
+    readonly property var hiddenIds: String(val("boot.hidden", "")).split(",").filter(i => i !== "")
+    property string hideError: ""
+    function show(id, on) {
+        const l = hiddenIds.filter(i => i !== id);
+        if (!on) l.push(id);
+        sysconf.set("boot.hidden", l.join(","));
+    }
+    Connections {
+        target: sysconf
+        function onFinished(key, code, message) {
+            if (key === "boot.hidden") page.hideError = code === 0 ? "" : code === 126 ? message : "Konnte nicht angewendet werden: " + message;
+        }
+    }
     function label(key, id) {
         const c = (byKey[key] ? byKey[key].choices : []).find(c => c.value === id);
         return c ? c.label : id;
@@ -153,6 +168,29 @@ ColumnLayout {
         Layout.fillWidth: true
         group: "Boot-Manager"; title: ""
         // Ein Countdown ohne Timer wäre eine Einstellung ohne Wirkung
-        hidden: (page.mode === "timer" ? [] : ["boot.timeout"]).concat(page.graphical ? [] : ["boot.animations"])
+        hidden: (page.mode === "timer" ? [] : ["boot.timeout"]).concat(page.graphical ? [] : ["boot.animations"], ["boot.hidden"])
+    }
+    NGroup {
+        visible: page.supported && page.graphical && page.others.length > 0
+        Layout.fillWidth: true
+        title: "Im Menü anzeigen"
+        Repeater {
+            model: page.others
+            delegate: NRow {
+                id: other
+                required property var modelData
+                required property int index
+                readonly property bool busy: sysconf.busy.indexOf("boot.hidden") >= 0
+                title: modelData.label
+                subtitle: busy ? "Wird angewendet …" : page.hideError !== "" ? page.hideError
+                    : page.hiddenIds.indexOf(modelData.value) >= 0 ? "Ausgeblendet. Auf der Platte bleibt alles, wie es ist." : ""
+                divider: index < page.others.length - 1
+                NSwitch {
+                    enabled: !other.busy
+                    checked: page.hiddenIds.indexOf(other.modelData.value) < 0
+                    onToggled: page.show(other.modelData.value, checked)
+                }
+            }
+        }
     }
 }

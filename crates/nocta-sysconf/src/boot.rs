@@ -3,7 +3,8 @@
 //! Windows gehört. Lesen geht ohne Rechte, Schreiben braucht root.
 use crate::{path, test_mode};
 use nocta_boot::config::{
-    valid_id, Config, Mode, DEFAULT_ID, LAST_ID, LOADER_VENDOR, VAR_CONFIG, VAR_ENTRIES, VAR_TRY, VENDOR, WINDOWS_ID,
+    hideable, parse_hidden, valid_id, Config, Mode, DEFAULT_ID, LAST_ID, LOADER_VENDOR, VAR_CONFIG, VAR_ENTRIES, VAR_TRY, VENDOR,
+    WINDOWS_ID,
 };
 use std::io::{ErrorKind, Write};
 use std::os::fd::AsRawFd;
@@ -17,6 +18,7 @@ pub enum Field {
     Next,
     Animations,
     Graphical,
+    Hidden,
 }
 
 const EFIVARS: &str = "/sys/firmware/efi/efivars";
@@ -131,11 +133,14 @@ pub fn get(f: Field) -> String {
         Field::Next => next().unwrap_or_else(|| NONE.into()),
         Field::Animations => c.animations.to_string(),
         Field::Graphical => c.graphical.to_string(),
+        Field::Hidden => c.hidden.join(","),
     }
 }
 
 fn choices(f: Field) -> Vec<(String, String)> {
+    let hidden = config().hidden;
     let mut out = systems();
+    out.retain(|(id, _)| !hidden.contains(id));
     if f == Field::Next {
         out.insert(0, (NONE.into(), "Wie eingestellt".into()));
     } else {
@@ -150,6 +155,12 @@ fn choices(f: Field) -> Vec<(String, String)> {
 
 /// Kennungen (Standard-System, nächster Start): nur, was das Menü kennt
 pub fn validate(f: Field, value: &str) -> Result<String, String> {
+    if f == Field::Hidden {
+        return match value.split(',').map(str::trim).find(|i| !i.is_empty() && !hideable(i)) {
+            Some(i) => Err(format!("„{i}“ lässt sich nicht ausblenden")),
+            None => Ok(parse_hidden(value).join(",")),
+        };
+    }
     let c = choices(f);
     if c.iter().any(|(id, _)| id == value) {
         return Ok(value.into());
@@ -175,6 +186,13 @@ pub fn set(f: Field, value: &str) -> Result<(), String> {
         }
         Field::Timeout => c.timeout = value.parse().map_err(|_| "Countdown ist keine Zahl")?,
         Field::Default => c.default = value.into(),
+        Field::Hidden => {
+            c.hidden = parse_hidden(value);
+            // Was nicht im Menü steht, kann auch nicht von selbst starten
+            if c.hidden.contains(&c.default) {
+                c.default = DEFAULT_ID.into();
+            }
+        }
         Field::Animations => c.animations = value == "true",
         Field::Graphical => {
             c.graphical = value == "true";
@@ -193,6 +211,10 @@ pub fn describe(f: Field, o: &mut serde_json::Value) {
     if matches!(f, Field::Default | Field::Next) {
         o["type"] = "choice".into();
         o["choices"] = choices(f).iter().map(|(v, l)| serde_json::json!({"value": v, "label": l})).collect();
+    }
+    if f == Field::Hidden {
+        let list = systems().into_iter().filter(|(id, _)| hideable(id));
+        o["systems"] = list.map(|(v, l)| serde_json::json!({"value": v, "label": l})).collect();
     }
     if f == Field::Graphical {
         // Die Variable steht nur noch da, wenn das Menü beim letzten Start nicht hochkam
@@ -232,12 +254,32 @@ mod tests {
             let raw = std::fs::read(var_path(VAR_CONFIG, VENDOR)).unwrap();
             assert_eq!(raw[..4], [7, 0, 0, 0]);
             let c = Config::parse(std::str::from_utf8(&raw[4..]).unwrap());
-            let want = Config { mode: Mode::Wait, timeout: 30, default: WINDOWS_ID.into(), animations: false, graphical: true };
+            let want = Config { mode: Mode::Wait, timeout: 30, default: WINDOWS_ID.into(), animations: false, ..Config::default() };
             assert_eq!(c, want);
             assert!(put("boot.timeout", "0").is_err());
             assert!(put("boot.default", "efi-fedora").is_err());
             firmware(VAR_ENTRIES, VENDOR, "nocta.conf\tNocta\nefi-fedora\tFedora\n".as_bytes());
             put("boot.default", "efi-fedora").unwrap();
+        });
+    }
+
+    #[test]
+    fn hide_systems() {
+        with_root(|_| {
+            firmware(VAR_ENTRIES, VENDOR, "nocta.conf\tNocta\nauto-windows\tWindows\nefi-garuda\tGaruda\n".as_bytes());
+            put("boot.default", "efi-garuda").unwrap();
+            put("boot.hidden", "efi-garuda").unwrap();
+            assert_eq!(get(Field::Hidden), "efi-garuda");
+            assert_eq!(get(Field::Default), DEFAULT_ID, "Ausgeblendetes ist nie Standard");
+            assert!(put("boot.default", "efi-garuda").is_err());
+            // Zum Wiedereinblenden bleibt es bekannt, Nocta und Windows sind nicht dabei
+            let all = describe_all();
+            let s = all["settings"].as_array().unwrap().iter().find(|s| s["key"] == "boot.hidden").unwrap().clone();
+            assert_eq!(s["systems"], serde_json::json!([{"value": "efi-garuda", "label": "Garuda"}]));
+            assert!(put("boot.hidden", "auto-windows").is_err());
+            assert!(put("boot.hidden", "nocta.conf").is_err());
+            put("boot.hidden", "").unwrap();
+            put("boot.default", "efi-garuda").unwrap();
         });
     }
 

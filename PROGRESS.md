@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Boot-Manager zeigt keine gelöschten Systeme mehr (D-110)
+- Auf dem PC des Auftraggebers stand Garuda im Menü, obwohl es gelöscht ist: Sein GRUB liegt noch auf der EFI-Partition,
+  ohne grub.cfg daneben. Die gesuchte Dateisystem-UUID wird jetzt auch aus grubx64.efi selbst gelesen.
+- Einstellungen → Boot-Manager → „Im Menü anzeigen“ blendet andere Systeme von Hand aus.
+- Nachweis: `tests/boot/run.py` (20 Startfälle, neu `geloeschtes-system`, `verschluesseltes-system`),
+  `cargo test -p nocta-boot -p nocta-sysconf`. Am echten PC noch nicht bestätigt.
 ### 2026-12-24 · Dock direkt am Dock bearbeiten (D-119)
 - Kacheln jederzeit mit der Maus verschieben; eine laufende App wird beim Ablegen angeheftet. Zwei Platzhalter: fest und
   „Freier Platz“, der ein gestrecktes Dock füllt (bei zweien steht die Mitte genau mittig).

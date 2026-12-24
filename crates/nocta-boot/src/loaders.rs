@@ -99,10 +99,32 @@ pub fn foreign_title(dir: &str) -> String {
     }
 }
 
-/// UUID des Dateisystems, auf dem GRUB seine Konfiguration sucht (EFI/<dir>/grub.cfg). Gibt es
-/// das Dateisystem nicht mehr, ist der Bootloader ein Überbleibsel und kommt nicht ins Menü.
+/// UUID des Dateisystems, auf dem GRUB seine Konfiguration sucht (EFI/<dir>/grub.cfg)
 pub fn grub_uuid(cfg: &str) -> Option<[u8; 16]> {
     cfg.split(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '=').find_map(parse_uuid)
+}
+
+/// Dieselbe Angabe, fest in GRUB eingebaut: So macht es grub-install ohne Secure Boot (Arch,
+/// Garuda, Manjaro …), eine grub.cfg liegt dann nicht daneben.
+pub fn embedded_uuid(efi: &[u8]) -> Option<[u8; 16]> {
+    const KEY: &[u8] = b"search.fs_uuid ";
+    efi.windows(KEY.len() + 36).filter(|w| w.starts_with(KEY)).find_map(|w| parse_uuid(core::str::from_utf8(&w[KEY.len()..]).ok()?))
+}
+
+/// Überbleibsel eines gelöschten Systems: Das Dateisystem, das sein Bootloader sucht, gibt es
+/// nicht mehr. Im Zweifel nein, denn ein lebendes System darf nie verschwinden: Mit LUKS, LVM oder
+/// RAID im Rechner kann das gesuchte Dateisystem in einem solchen Behälter liegen.
+pub fn is_stale(wanted: Option<[u8; 16]>, heads: &[Vec<u8>]) -> bool {
+    wanted.is_some_and(|u| !heads.iter().any(|h| is_container(h) || fs_uuid(h) == Some(u)))
+}
+
+/// Partition, deren Dateisysteme von außen nicht zu sehen sind (LUKS, LVM, Linux-RAID)
+fn is_container(head: &[u8]) -> bool {
+    const MD: &[u8] = &[0xfc, 0x4e, 0x2b, 0xa9];
+    head.starts_with(b"LUKS\xba\xbe")
+        || (0..4).any(|s| head.get(s * 512..s * 512 + 8) == Some(b"LABELONE"))
+        || head.starts_with(MD)
+        || head.get(4096..4100) == Some(MD)
 }
 
 pub fn parse_uuid(s: &str) -> Option<[u8; 16]> {
@@ -118,7 +140,7 @@ pub fn parse_uuid(s: &str) -> Option<[u8; 16]> {
     hex.next().is_none().then_some(out)
 }
 
-/// UUID eines Dateisystems aus dem Anfang der Partition (ext2–4, Btrfs, XFS)
+/// UUID eines Dateisystems aus dem Anfang der Partition (ext2–4, Btrfs, XFS, F2FS)
 pub fn fs_uuid(head: &[u8]) -> Option<[u8; 16]> {
     let at = |o: usize| head.get(o..o + 16).and_then(|s| s.try_into().ok());
     if head.get(..4) == Some(b"XFSB") {
@@ -129,6 +151,9 @@ pub fn fs_uuid(head: &[u8]) -> Option<[u8; 16]> {
     }
     if head.get(0x10040..0x10048) == Some(b"_BHRfS_M") {
         return at(0x10020);
+    }
+    if head.get(0x400..0x404) == Some(&[0x10, 0x20, 0xf5, 0xf2]) {
+        return at(0x46c);
     }
     None
 }
@@ -191,6 +216,27 @@ mod tests {
         assert_eq!(fs_uuid(&ext4), Some(u));
         assert_eq!(fs_uuid(&[0; 512]), None);
         assert_eq!(grub_uuid("configfile /grub.cfg"), None);
+    }
+
+    #[test]
+    fn leftover_without_grub_cfg() {
+        let mut efi = alloc::vec![0u8; 5000];
+        // Der Befehlsname allein steht auch im GRUB-Modul
+        efi[100..115].copy_from_slice(b"search.fs_uuid\0");
+        assert_eq!(embedded_uuid(&efi), None);
+        let line = b"search.fs_uuid 0a1b2c3d-0000-1111-2222-333344445555 root \n";
+        efi[3000..3000 + line.len()].copy_from_slice(line);
+        let u = embedded_uuid(&efi);
+        assert_eq!(u.unwrap()[..4], [0x0a, 0x1b, 0x2c, 0x3d]);
+        let mut btrfs = alloc::vec![0u8; 0x11000];
+        btrfs[0x10040..0x10048].copy_from_slice(b"_BHRfS_M");
+        assert!(is_stale(u, &[btrfs.clone()]));
+        btrfs[0x10020..0x10030].copy_from_slice(&u.unwrap());
+        assert!(!is_stale(u, &[btrfs]));
+        assert!(!is_stale(None, &[]), "ohne Angabe wird nichts versteckt");
+        let mut lvm = alloc::vec![0u8; 0x11000];
+        lvm[512..520].copy_from_slice(b"LABELONE");
+        assert!(!is_stale(u, &[lvm]) && !is_stale(u, &[b"LUKS\xba\xbe".to_vec()]));
     }
 
     #[test]

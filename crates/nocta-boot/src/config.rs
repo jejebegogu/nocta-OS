@@ -1,7 +1,7 @@
 //! Einstellungen des Startmenüs. Sie stehen als Text in der EFI-Variablen `NoctaBootConfig`
 //! (geschrieben von nocta-sysconf), eine Zeile je Schlüssel. Unbekanntes oder Kaputtes wird
 //! übergangen, damit eine beschädigte Variable nie den Start verhindert.
-use alloc::{format, string::String, string::ToString};
+use alloc::{format, string::String, string::ToString, vec::Vec};
 
 /// Hersteller-GUID der Nocta-Variablen
 pub const VENDOR: &str = "6e6f6374-612d-4f53-8b6f-6f746d656e75";
@@ -49,17 +49,33 @@ pub struct Config {
     pub animations: bool,
     /// false: nur das einfache Textmenü von systemd-boot
     pub graphical: bool,
+    /// Kennungen, die nicht als Kachel erscheinen (nur, was `hideable` erlaubt)
+    pub hidden: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { mode: Mode::Timer, timeout: 5, default: DEFAULT_ID.to_string(), animations: true, graphical: true }
+        Config { mode: Mode::Timer, timeout: 5, default: DEFAULT_ID.to_string(), animations: true, graphical: true, hidden: Vec::new() }
     }
 }
 
 /// Kennungen kommen aus Dateinamen; erlaubt ist nur, was dort üblich ist
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 100 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.+@".contains(&b))
+}
+
+/// Ausblendbar sind nur andere Systeme. Nocta (samt sicherem Modus) und das Windows der eigenen
+/// Platte bleiben immer erreichbar.
+pub fn hideable(id: &str) -> bool {
+    valid_id(id) && !id.starts_with("nocta") && id != WINDOWS_ID && id != LAST_ID
+}
+
+/// Kommagetrennte Kennungen, ohne Unerlaubtes und Doppeltes
+pub fn parse_hidden(v: &str) -> Vec<String> {
+    let mut out: Vec<String> = v.split(',').map(str::trim).filter(|i| hideable(i)).map(String::from).collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 impl Config {
@@ -82,6 +98,7 @@ impl Config {
                 "default" if valid_id(v) => c.default = v.to_string(),
                 "animations" => c.animations = v != "0",
                 "graphical" => c.graphical = v != "0",
+                "hide" => c.hidden = parse_hidden(v),
                 _ => {}
             }
         }
@@ -90,12 +107,13 @@ impl Config {
 
     pub fn format(&self) -> String {
         format!(
-            "mode={}\ntimeout={}\ndefault={}\nanimations={}\ngraphical={}\n",
+            "mode={}\ntimeout={}\ndefault={}\nanimations={}\ngraphical={}\nhide={}\n",
             self.mode.name(),
             self.timeout,
             self.default,
             self.animations as u8,
-            self.graphical as u8
+            self.graphical as u8,
+            self.hidden.join(",")
         )
     }
 }
@@ -106,8 +124,15 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let c = Config { mode: Mode::Wait, timeout: 12, default: WINDOWS_ID.into(), animations: false, graphical: false };
+        let hidden = alloc::vec!["efi-garuda".into()];
+        let c = Config { mode: Mode::Wait, timeout: 12, default: WINDOWS_ID.into(), animations: false, graphical: false, hidden };
         assert_eq!(Config::parse(&c.format()), c);
+    }
+
+    #[test]
+    fn nocta_and_windows_stay() {
+        let c = Config::parse("hide=efi-garuda,nocta.conf,auto-windows,nocta-safe.conf,../x,efi-garuda, auto-windows-2");
+        assert_eq!(c.hidden, ["auto-windows-2", "efi-garuda"]);
     }
 
     #[test]

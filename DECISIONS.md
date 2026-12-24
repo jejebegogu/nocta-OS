@@ -1260,6 +1260,10 @@ Nocta aus. systemd-boot, loader.conf und der alte UEFI-Eintrag bleiben unveränd
 - *Verteilung:* `/usr/lib/nocta/boot-menu` (postinst und nocta-boot-menu.service) kopiert das Programm
   auf die ESP, von der gestartet wurde, und trägt es direkt vor dem bisherigen Eintrag ins UEFI ein.
   Eine im BIOS geänderte Reihenfolge bleibt.
+- *Andere Systeme (ergänzt 2026-12-24):* Bootloader gelöschter Systeme bleiben auf der ESP liegen. Sucht
+  ein GRUB (grub.cfg daneben oder eingebaut in grubx64.efi) ein Dateisystem, das es nicht mehr gibt,
+  erscheint er nicht. Gibt es LUKS, LVM oder RAID, wird im Zweifel angezeigt. Von Hand ausblenden:
+  `boot.hidden`; Nocta und das Windows der eigenen Platte lassen sich nicht ausblenden. Gelöscht wird nichts.
 **Folgen:** Braucht wie bisher ausgeschaltetes Secure Boot (nichts ist signiert). ISO und Live-Stick
 behalten das Menü von systemd-boot.
 
