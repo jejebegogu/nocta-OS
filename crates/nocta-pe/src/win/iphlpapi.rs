@@ -334,7 +334,8 @@ unsafe extern "win64" fn GetBestRoute2(
     let source = sockaddr(own.ip());
     std::ptr::copy_nonoverlapping(source.as_ptr(), best_source, 28);
     let at = if ip.is_ipv4() { 4..8 } else { 8..24 };
-    let index = adapters(0).iter().find(|a| a.addrs.iter().any(|(s, _)| s.get(at.clone()) == source.get(at.clone()))).map_or(0, |a| a.index);
+    let index =
+        adapters(0).iter().find(|a| a.addrs.iter().any(|(s, _)| s.get(at.clone()) == source.get(at.clone()))).map_or(0, |a| a.index);
     let mut row = [0u8; 104];
     row[8..12].copy_from_slice(&index.to_le_bytes());
     row[12..40].copy_from_slice(&sockaddr(ip));

@@ -394,11 +394,7 @@ mod tests {
         q.iter()
             .filter(|r| r[4] != 0)
             .map(|r| {
-                (
-                    u16::from_le_bytes([r[10], r[11]]),
-                    u16::from_le_bytes([r[14], r[15]]),
-                    u32::from_le_bytes([r[16], r[17], r[18], r[19]]),
-                )
+                (u16::from_le_bytes([r[10], r[11]]), u16::from_le_bytes([r[14], r[15]]), u32::from_le_bytes([r[16], r[17], r[18], r[19]]))
             })
             .collect()
     }

@@ -516,11 +516,7 @@ unsafe extern "win64" fn _wchdir(name: *const u16) -> i32 {
 /// __utimbuf64: Zugriffs- und Änderungszeit; NULL = jetzt
 unsafe fn utime64(name: &str, t: *const i64) -> i32 {
     let now = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_NOW };
-    let ts = if t.is_null() {
-        [now, now]
-    } else {
-        [0, 1].map(|i| libc::timespec { tv_sec: t.add(i).read_unaligned(), tv_nsec: 0 })
-    };
+    let ts = if t.is_null() { [now, now] } else { [0, 1].map(|i| libc::timespec { tv_sec: t.add(i).read_unaligned(), tv_nsec: 0 }) };
     with_path(name, |c| libc::utimensat(libc::AT_FDCWD, c.as_ptr(), ts.as_ptr(), 0))
 }
 unsafe extern "win64" fn _utime64(name: *const u8, t: *const i64) -> i32 {

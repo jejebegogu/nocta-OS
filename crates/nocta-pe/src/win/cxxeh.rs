@@ -25,7 +25,6 @@ const MAGIC1: u64 = 0x1993_0520;
 #[allow(dead_code)]
 const MAGIC2: u64 = 0x1993_0521; // mit Ausnahmespezifikationen
 const MAGIC3: u64 = 0x1993_0522;
-const EH_NONCONTINUABLE: u32 = 1;
 
 const DISPOSITION_CONTINUE_SEARCH: u32 = 1;
 
@@ -122,7 +121,7 @@ pub(super) struct Current {
     pub(super) marker: usize,
     /// Objekt wird von einem äußeren catch weiterbehandelt (rethrow) – nicht hier zerstören
     pub(super) transferred: bool,
-    /// Kompaktes Format: Rahmen des catch und dessen Zustand außerhalb des try-Blocks
+    /// Rahmen des try-Blocks und dessen Zustand außerhalb davon, solange der catch-Block läuft
     pub(super) parent: Option<(u64, i32)>,
 }
 
@@ -197,6 +196,8 @@ struct Frame {
     fi: FuncInfo,
     /// Establisher-Frame der Elternfunktion (bei Funclets über HandlerType.dispFrame)
     parent: u64,
+    /// Rahmen dieses Aufrufs selbst (Ziel beim Abwickeln); nur bei catch-Funclets ungleich `parent`
+    frame: u64,
     /// Bei catch-Funclets: Index des try-Blocks, zu dem der catch gehört
     funclet_try: Option<usize>,
 }
@@ -218,7 +219,7 @@ unsafe fn analyze(establisher: u64, dc: &DispatcherContext) -> Option<Frame> {
     if !(MAGIC1..=MAGIC3).contains(&magic) {
         return None;
     }
-    let mut f = Frame { base, fi, parent: establisher, funclet_try: None };
+    let mut f = Frame { base, fi, parent: establisher, frame: establisher, funclet_try: None };
     // catch-Funclet? Dann liegt der Rahmen der Elternfunktion bei [establisher + dispFrame].
     let begin = rd::<u32>(dc.function_entry);
     for i in 0..fi.n_try_blocks as usize {
@@ -235,7 +236,20 @@ unsafe fn analyze(establisher: u64, dc: &DispatcherContext) -> Option<Frame> {
     Some(f)
 }
 
+/// Prüft dieser Rahmen den try-Block selbst? Ein catch-Funclet nur die in seinem Block
+/// geschachtelten; alle äußeren kommen danach beim Rahmen der Elternfunktion an die Reihe.
+unsafe fn own_try(f: &Frame, tb: &TryBlock) -> bool {
+    f.funclet_try.is_none_or(|i| {
+        let outer = try_block(f, i);
+        tb.try_low > outer.try_high && tb.try_high <= outer.catch_high
+    })
+}
+
 unsafe fn current_state(f: &Frame, control_pc: u64) -> i32 {
+    // Läuft gerade ein catch-Block dieses Aufrufs, gilt der Zustand außerhalb des try
+    if let Some(s) = parent_state(f.frame) {
+        return s;
+    }
     // Nach einem catch steht der Zustand der Elternfunktion in UnwindHelp (-2 = ungültig)
     if f.funclet_try.is_none() && f.fi.disp_unwind_help != 0 {
         let s: i32 = rd(f.parent.wrapping_add(f.fi.disp_unwind_help as i64 as u64));
@@ -256,7 +270,8 @@ unsafe fn current_state(f: &Frame, control_pc: u64) -> i32 {
 }
 
 unsafe fn set_unwind_help(f: &Frame, state: i32) {
-    if f.fi.disp_unwind_help != 0 {
+    // Das Feld gehört der Elternfunktion; Zustände eines Funclets stehen dort nicht
+    if f.fi.disp_unwind_help != 0 && f.funclet_try.is_none() {
         std::ptr::write_unaligned(f.parent.wrapping_add(f.fi.disp_unwind_help as i64 as u64) as *mut i32, state);
     }
 }
@@ -333,7 +348,7 @@ pub(super) fn current_record() -> usize {
     CURRENT.with(|c| c.borrow().last().map_or(0, |e| e.record))
 }
 
-/// Zustand eines Rahmens, dessen catch-Block gerade läuft (kompaktes Format).
+/// Zustand eines Rahmens, dessen catch-Block gerade läuft.
 pub(super) fn parent_state(frame: u64) -> Option<i32> {
     CURRENT.with(|c| c.borrow().iter().rev().filter_map(|e| e.parent).find(|p| p.0 == frame).map(|p| p.1))
 }
@@ -461,7 +476,7 @@ pub unsafe extern "win64" fn __CxxFrameHandler3(
 
     for i in 0..f.fi.n_try_blocks as usize {
         let tb = try_block(&f, i);
-        if state < tb.try_low || state > tb.try_high {
+        if state < tb.try_low || state > tb.try_high || !own_try(&f, &tb) {
             continue;
         }
         for j in 0..tb.n_catches.max(0) as usize {
@@ -487,20 +502,19 @@ unsafe fn catch_it(
     info: u64,
     exc_base: u64,
 ) -> ! {
-    // 1. Innere Frames abwickeln (bis zum Frame der Elternfunktion)
-    let target = seh::unwind_nested(fault.clone(), f.parent, rec);
+    // 1. Innere Frames abwickeln (bis zum Rahmen, in dem der try-Block steht)
+    let target = seh::unwind_nested(fault.clone(), f.frame, rec);
     // 2. Lokal bis zum try-Block abwickeln
-    let state_now = current_state(&Frame { funclet_try: None, ..*f }, target.rip());
-    unwind_to_state(f, state_now, unwind_entry(f, tb.try_low).to_state);
+    let outside = unwind_entry(f, tb.try_low).to_state;
+    unwind_to_state(f, current_state(f, target.rip()), outside);
     // Während des catch gilt der Zustand außerhalb des try-Blocks
-    set_unwind_help(f, unwind_entry(f, tb.try_low).to_state);
+    set_unwind_help(f, outside);
     // 3. catch-Objekt anlegen
     if let Some(ct) = ct {
         copy_catch_object(f.base, f.parent, ht, &ct, exc_base, obj);
     }
-    // 4. catch-Funclet aufrufen; Ausnahmen daraus gehen oberhalb des Elternframes weiter
-    let mut after = target.clone();
-    let _ = crate::unwind::step(crate::unwind::UNW_FLAG_EHANDLER, &mut after);
+    // 4. catch-Funclet aufrufen; Ausnahmen daraus besuchen als Nächstes wieder diesen Rahmen, nun
+    // im Zustand `outside`
     let marker = 0u8;
     let marker_addr = &marker as *const u8 as usize;
     enter_catch(Current {
@@ -510,15 +524,14 @@ unsafe fn catch_it(
         record: rec as *const _ as usize,
         marker: marker_addr,
         transferred: false,
-        parent: None,
+        parent: Some((f.frame, outside)),
     });
-    seh::push_active(Active { unwinding: false, fault: target.clone(), frame: target.clone(), after, marker: marker_addr });
+    seh::push_active(Active { unwinding: false, fault: target.clone(), frame: target.clone(), after: target.clone(), marker: marker_addr });
     let funclet: extern "win64" fn(u64, u64) -> u64 = std::mem::transmute(f.base + ht.handler as u64);
     let cont = funclet(f.base + ht.handler as u64, f.parent);
     seh::pop_active();
     // 5. Ausnahmeobjekt zerstören (außer es wurde weitergeworfen und lebt weiter)
     leave_catch();
-    let _ = (EH_NONCONTINUABLE, &rec);
     // 6. In der Elternfunktion hinter dem try/catch fortsetzen
     set_unwind_help(f, -2);
     let mut fin = target;

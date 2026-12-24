@@ -74,11 +74,7 @@ unsafe fn copy_memory(h: usize, remote: usize, local: usize, n: usize, done: *mu
     let l = libc::iovec { iov_base: local as *mut _, iov_len: n };
     let r = libc::iovec { iov_base: remote as *mut _, iov_len: n };
     // Über den Kernel auch im eigenen Prozess: ungültige Adressen sind dann ein Fehler, kein Absturz
-    let k = if write {
-        libc::process_vm_writev(pid as i32, &l, 1, &r, 1, 0)
-    } else {
-        libc::process_vm_readv(pid as i32, &l, 1, &r, 1, 0)
-    };
+    let k = if write { libc::process_vm_writev(pid as i32, &l, 1, &r, 1, 0) } else { libc::process_vm_readv(pid as i32, &l, 1, &r, 1, 0) };
     if !done.is_null() {
         wow::put_ptr(done, k.max(0) as usize);
     }
@@ -167,8 +163,7 @@ extern "win64" fn Beep(freq: u32, ms: u32) -> Bool {
 }
 unsafe extern "win64" fn CopyFile2(from: *const u16, to: *const u16, ext: *const u8) -> i32 {
     // COPYFILE2_EXTENDED_PARAMETERS: dwSize, dwCopyFlags, pfCancel, Rückruf, Kontext
-    let (flags, cancel) =
-        if ext.is_null() { (0, 0) } else { ((ext.add(4) as *const u32).read_unaligned(), wow::get_ptr(ext.add(8))) };
+    let (flags, cancel) = if ext.is_null() { (0, 0) } else { ((ext.add(4) as *const u32).read_unaligned(), wow::get_ptr(ext.add(8))) };
     if super::kernelx::CopyFileExW(from, to, 0, 0, cancel as *const i32, flags) != FALSE {
         return 0;
     }

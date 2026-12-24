@@ -91,12 +91,14 @@ thread_local! {
 unsafe extern "win64" fn SetErrorInfo(_res: u32, info: usize) -> i32 {
     if info != 0 {
         let vt = wow::get_ptr(info as *const u8);
-        wow::call_app(wow::get_ptr((vt + wow::ptr_size()) as *const u8), &[info]); // AddRef
+        wow::call_app(wow::get_ptr((vt + wow::ptr_size()) as *const u8), &[info]);
+        // AddRef
     }
     let old = ERROR_INFO.with(|c| c.replace(info));
     if old != 0 {
         let vt = wow::get_ptr(old as *const u8);
-        wow::call_app(wow::get_ptr((vt + 2 * wow::ptr_size()) as *const u8), &[old]); // Release
+        wow::call_app(wow::get_ptr((vt + 2 * wow::ptr_size()) as *const u8), &[old]);
+        // Release
     }
     0
 }

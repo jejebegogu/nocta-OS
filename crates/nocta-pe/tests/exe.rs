@@ -153,11 +153,11 @@ fn missing_function_fails_loudly_when_called() {
     let (code, out, err) = run(&exe, &[], &[]);
     assert_eq!(out, "vor dem Aufruf\n");
     assert_eq!(code, 127);
-    assert!(err.contains("kernel32!Beep"), "{err}");
+    assert!(err.contains("kernel32!GetTapeStatus"), "{err}");
     // Im strikten Modus wird schon das Laden abgelehnt.
     let (code, _, err) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 2);
-    assert!(err.contains("kernel32!Beep"), "{err}");
+    assert!(err.contains("kernel32!GetTapeStatus"), "{err}");
 }
 
 #[test]
@@ -384,6 +384,34 @@ fn kernel_misc() {
     {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
+}
+
+/// Überlappte E/A: Datei, benannte Pipe am Completion Port, Netzwerk, Ordnerüberwachung
+#[test]
+fn overlapped_io() {
+    let Some(exe) = build("overlapped", "overlapped", &["-lws2_32"]) else {
+        return;
+    };
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("overlapped");
+    std::fs::create_dir_all(&work).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).current_dir(&work).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n");
+    assert_eq!(out, "datei=ok\npipe=ok\nabbrechen=ok\nnetz=ok\nordner=ok\nfertig\n", "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(0));
+}
+
+/// Speicherverwaltung, Jobs, angehaltene Prozesse, Fasern, WaitOnAddress, CancelSynchronousIo
+#[test]
+fn runtime_services() {
+    let Some(exe) = build("runtime", "runtime", &["-lsynchronization", "-lrpcrt4"]) else {
+        return;
+    };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(
+        out, "speicher=ok\nangehalten\nkind laeuft\njob=ok\nwarten=ok\nabbruch=ok\nsystem=ok\nfasern=ok\nfertig\n",
+        "stderr:\n{err}"
+    );
+    assert_eq!(code, 0);
 }
 
 /// 3D-Ränder, Standardsymbole, Fokusrahmen, GetDIBits/SetDIBits
@@ -789,7 +817,7 @@ fn msvc_cxx_exceptions() {
     assert_eq!(code, 0, "stderr: {err}");
     assert_eq!(
         out,
-        "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\n"
+        "int 42\n~Guard tief0\n~Guard tief\n~Guard tief\nBase& code=7\ncopy\nCopyable v=1005\n~Copyable\n~Copyable\ncatch(...)\ninnen 11\naussen 11\nschleife 200\nverschachtelt 42\n~Copyable\n~Guard tief0\naus Funktion\nweiter 21\n~Guard im catch\nwieder 21\nersetzt 5\n"
     );
 }
 

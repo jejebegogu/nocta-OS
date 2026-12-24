@@ -1152,7 +1152,10 @@ pub fn exports() -> ExportTable {
 }
 
 pub fn msvcrt_exports() -> ExportTable {
-    vec![("_beginthreadex", _beginthreadex as *const () as usize), ("_endthreadex", _endthreadex as *const () as usize),
+    vec![
+        ("_beginthreadex", _beginthreadex as *const () as usize),
+        ("_endthreadex", _endthreadex as *const () as usize),
         ("_beginthread", _beginthread as *const () as usize),
-        ("_endthread", _endthread as *const () as usize),]
+        ("_endthread", _endthread as *const () as usize),
+    ]
 }

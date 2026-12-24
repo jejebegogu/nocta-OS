@@ -1262,7 +1262,9 @@ unsafe extern "win64" fn TransmitFile(s: Socket, file: usize, n: u32, _per_send:
         let p = bufs.add(2 * i * ps);
         (wow::get_ptr(p), (p.add(ps) as *const u32).read_unaligned() as usize)
     };
-    let src = if file == 0 { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) } else {
+    let src = if file == 0 {
+        libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC)
+    } else {
         let Some(f) = super::fs::fd_of(file) else { return 0 };
         libc::fcntl(f, libc::F_DUPFD_CLOEXEC, 3)
     };
@@ -1363,7 +1365,11 @@ unsafe extern "win64" fn WSAPoll(fds: *mut u8, n: u32, ms: i32) -> i32 {
 }
 
 pub fn mswsock_exports() -> super::ExportTable {
-    vec![("TransmitFile", TransmitFile as *const () as usize), ("AcceptEx", AcceptEx as *const () as usize), ("GetAcceptExSockaddrs", GetAcceptExSockaddrs as *const () as usize)]
+    vec![
+        ("TransmitFile", TransmitFile as *const () as usize),
+        ("AcceptEx", AcceptEx as *const () as usize),
+        ("GetAcceptExSockaddrs", GetAcceptExSockaddrs as *const () as usize),
+    ]
 }
 
 // ---- select -------------------------------------------------------------------------------

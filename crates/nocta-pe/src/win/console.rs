@@ -238,7 +238,11 @@ pub(super) fn color_sequence(attr: u16) -> String {
     let fg = ansi_color(attr & 7) + if attr & 8 != 0 { 90 } else { 30 };
     let bg = ansi_color((attr >> 4) & 7) + if attr & 0x80 != 0 { 100 } else { 40 };
     // Standardfarben (Grau auf Schwarz) als Terminal-Standard ausgeben, damit Themes erhalten bleiben
-    if attr & 0xFF == 0x07 { "\x1b[0m".to_string() } else { format!("\x1b[0;{fg};{bg}m") }
+    if attr & 0xFF == 0x07 {
+        "\x1b[0m".to_string()
+    } else {
+        format!("\x1b[0;{fg};{bg}m")
+    }
 }
 
 unsafe extern "win64" fn SetConsoleTextAttribute(h: usize, attr: u16) -> Bool {

@@ -37,7 +37,11 @@ fn os_err() -> Bool {
 unsafe extern "win64" fn GetCurrentThreadStackLimits(low: *mut u8, high: *mut u8) {
     let t = teb::current_teb();
     // 32-Bit-Programme laufen auf einem eigenen Stapel; dessen Grenzen stehen in ihrem TEB
-    let (base, limit) = if wow::active() { wow::stack_limits() } else { (*((t + teb::TEB_STACK_BASE) as *const usize), *((t + teb::TEB_STACK_LIMIT) as *const usize)) };
+    let (base, limit) = if wow::active() {
+        wow::stack_limits()
+    } else {
+        (*((t + teb::TEB_STACK_BASE) as *const usize), *((t + teb::TEB_STACK_LIMIT) as *const usize))
+    };
     wow::put_ptr(low, limit);
     wow::put_ptr(high, base);
 }

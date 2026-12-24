@@ -914,7 +914,11 @@ pub fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
-        RegConnectRegistryW, RegLoadKeyW, RegSaveKeyW, RegNotifyChangeKeyValue, RegOpenKeyExW,
+        RegConnectRegistryW,
+        RegLoadKeyW,
+        RegSaveKeyW,
+        RegNotifyChangeKeyValue,
+        RegOpenKeyExW,
         RegOpenKeyExA,
         RegOpenKeyW,
         RegOpenKeyA,

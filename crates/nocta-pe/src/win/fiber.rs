@@ -120,14 +120,7 @@ unsafe extern "win64" fn CreateFiberEx(commit: usize, reserve: usize, _flags: u3
     };
     libc::mprotect(base as *mut _, mem::PAGE_SIZE, libc::PROT_NONE);
     let top = base + len;
-    let f = Box::into_raw(Box::new(Fiber {
-        param,
-        rsp: 0,
-        stack_base: top,
-        stack_limit: base + mem::PAGE_SIZE,
-        start,
-        map: (base, len),
-    }));
+    let f = Box::into_raw(Box::new(Fiber { param, rsp: 0, stack_base: top, stack_limit: base + mem::PAGE_SIZE, start, map: (base, len) }));
     // Von oben: Rücksprung, rbp, rbx, r12–r15, MXCSR und FPU-Steuerwort des erzeugenden Threads.
     // Nach „ret“ steht rsp auf top-32 und damit 16-Byte-ausgerichtet, wie nocta_fiber_entry es
     // vor seinem „call“ braucht.
