@@ -350,7 +350,7 @@ fn drain_wake() {
 }
 
 /// App-ID für den Compositor: Programmname ohne .exe
-fn app_id() -> String {
+pub(crate) fn app_id() -> String {
     let exe = super::fs::EXE_PATH.lock().unwrap().clone();
     exe.and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase())).unwrap_or_else(|| "windows-programm".into())
 }
@@ -2203,6 +2203,9 @@ extern "win64" fn PostMessageA(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i
 }
 extern "win64" fn PostMessageW(hwnd: usize, msg: u32, wp: usize, lp: isize) -> i32 {
     post(hwnd, msg, wp, lp) as i32
+}
+pub(crate) fn post_thread(t: u32, msg: u32, wp: usize, lp: isize) -> bool {
+    PostThreadMessageA(t, msg, wp, lp) != 0
 }
 extern "win64" fn PostThreadMessageA(t: u32, msg: u32, wp: usize, lp: isize) -> i32 {
     ui(|u| {

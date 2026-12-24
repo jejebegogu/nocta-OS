@@ -572,6 +572,17 @@ pub fn com_vtable(methods: &[*const ()], argc: &[u8]) -> usize {
     p
 }
 
+/// Wie [`com_vtable`], mit den Arten der Argumente je Methode (samt `this`), z. B. b"wqf"
+pub fn com_vtable_sig(methods: &[*const ()], sigs: &[&'static [u8]]) -> usize {
+    static TABLES: Mutex<std::collections::BTreeMap<usize, usize>> = Mutex::new(std::collections::BTreeMap::new());
+    let key = methods.as_ptr() as usize;
+    let mut t = TABLES.lock().unwrap();
+    *t.entry(key).or_insert_with(|| {
+        let v: Vec<u32> = methods.iter().zip(sigs).map(|(&m, &s)| native_thunk(m as usize, s)).collect();
+        Box::leak(v.into_boxed_slice()).as_ptr() as usize
+    })
+}
+
 /// Zeigt `f` auf eine Sprungstelle zu einer eingebauten Funktion? Dann deren win64-Adresse.
 pub fn native_of(f: usize) -> Option<usize> {
     if f >= LIMIT {

@@ -19,18 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-090, D-091, D-092)
-- Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
-  eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →
-  Widgets. Leiste: Akkus verbundener Geräte (gelb unter 25 %, rot unter 10 %), Trennstriche,
-  Kalender-Lauftext mit Klick zu Google Kalender.
-- `nocta-widgets`: zehn Widgets für den Schreibtisch (Uhr, Medien, Wetter, Monatsblatt, Termine,
-  Timer, Pomodoro, Notizzettel, Auslastung, Taschenrechner).
-- Nebenbei behoben: `pw-dump` liefert mehrere Listen, wenn sich der Tongraph gerade ändert; Mixer
-  und Player zeigten dann kurz falsche Lautstärken.
-- Nachweis: Unit-Tests in `nocta-shell` (u. a. kein Riss im Umriss in jedem Augenblick, Rechner,
-  iCal, Pillen der Timer, ohne Bewegung sofort am Ziel), Bedienung im headless-Compositor mit echtem
-  PipeWire, Schlüsselbund und MPRIS (mpv). Grenzen: KI-SHELL-006.
+### 2026-12-24 · Windows-Programme haben Ton (Windows-Thread, D-068)
+- WASAPI (Wiedergabe, Mikrofon, Mitschnitt der Ausgabe), waveOut und Multimedia-Timer, 64 und 32 Bit.
+- Nachweis: `sound_playback_and_loopback` spielt Töne und schneidet sie beim Tonserver mit; Höhe, Länge und
+  Lautstärke stimmen (PulseAudio, dasselbe Programm von Hand auch mit PipeWire).
+- SoundCraft aus dem ArtCraft Launcher, von Hand headless: WAV importiert und abgespielt (440 Hz lückenlos
+  mitgeschnitten), auf neuer Spur aufgenommen. Offen: echte Soundkarte, MIDI.
 ### 2026-12-24 · Animationen einstellbar (Design-Thread, D-084)
 - Einstellungen → Animationen: Tempo 0,5× bis 3×, „Bewegung reduzieren“ (alles aus) und einzelne
   Bereiche (Fenster öffnen/schließen, Minimieren, Maximieren, Alt+Tab, Shell, Insel, Dateien,
@@ -71,6 +65,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Compositor, Ton mit echtem PipeWire, WLAN mit Ersatz-nmcli, Verlauf mit echtem cliphist; in der
   VM ausstehend: `openwith=ok`, `print=ok`. Auf echter Hardware noch nichts davon geprüft.
 - Bildschirme an- und abstecken (D-046), Bildschirmfoto mit Super+Umschalt+S.
+
+### 2026-12-24 · Insel, Desktop-Widgets, Akkus und Kalender (D-090, D-091, D-092)
+- Insel in der Leiste mit Medien, Timer, Pomodoro, Rechner, Wetter und Terminen; laufende Timer mit
+  eigener Pille (Restzeit und Kreis). Schnellansicht, Reiter und Kreisrichtung in Einstellungen →
+  Widgets. Leiste: Akkus verbundener Geräte (gelb unter 25 %, rot unter 10 %), Trennstriche,
+  Kalender-Lauftext mit Klick zu Google Kalender.
+- `nocta-widgets`: zehn Widgets für den Schreibtisch (Uhr, Medien, Wetter, Monatsblatt, Termine,
+  Timer, Pomodoro, Notizzettel, Auslastung, Taschenrechner).
+- Nebenbei behoben: `pw-dump` liefert mehrere Listen, wenn sich der Tongraph gerade ändert; Mixer
+  und Player zeigten dann kurz falsche Lautstärken.
+- Nachweis: Unit-Tests in `nocta-shell` (u. a. kein Riss im Umriss in jedem Augenblick, Rechner,
+  iCal, Pillen der Timer, ohne Bewegung sofort am Ziel), Bedienung im headless-Compositor mit echtem
+  PipeWire, Schlüsselbund und MPRIS (mpv). Grenzen: KI-SHELL-006.
 
 ### 2026-12-24 · Systemklänge (D-062)
 - 25 Klänge in drei Tonlagen für Sitzung, Fenster, Meldungen und Geräte; Einstellungen →
