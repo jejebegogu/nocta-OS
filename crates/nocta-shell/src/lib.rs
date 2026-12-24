@@ -37,6 +37,7 @@ pub mod player;
 pub mod report;
 pub mod reveal;
 pub mod shortcuts;
+pub mod shot;
 pub mod sounds;
 pub mod sysinfo;
 pub mod text;

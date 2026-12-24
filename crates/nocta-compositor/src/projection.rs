@@ -1,4 +1,4 @@
-//! Bildschirme umschalten mit Super+P (D-111): nur Hauptbildschirm, duplizieren, erweitern, nur
+//! Bildschirme umschalten mit Super+P (D-112): nur Hauptbildschirm, duplizieren, erweitern, nur
 //! zweiter Bildschirm.
 //!
 //! Der Modus legt je angeschlossenem Bildschirm eine Rolle fest ([`Role`]); das Backend

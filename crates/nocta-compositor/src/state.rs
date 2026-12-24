@@ -118,6 +118,8 @@ pub struct Nocta {
     pub screencopy: crate::screencopy::ScreencopyState,
     /// Standbild fürs Bildschirmfoto (freeze.rs)
     pub freeze: Option<crate::freeze::Freeze>,
+    /// Zuletzt geöffnetes Menü mit Zeigergriff (Serial des Griffs)
+    pub popup_grab: Option<(smithay::desktop::PopupGrab<Nocta>, smithay::utils::Serial)>,
     /// Leerlauf: Bildschirm aus, Sperren, idle-inhibit/-notify (idle.rs)
     pub idle: crate::idle::Idle,
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
@@ -253,6 +255,7 @@ impl Nocta {
             relative_pointer_state,
             screencopy: Default::default(),
             freeze: None,
+            popup_grab: None,
             idle: crate::idle::Idle::new(&dh, event_loop.handle()),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),

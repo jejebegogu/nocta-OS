@@ -1941,7 +1941,7 @@ fn click_never_hits_covered_titlebar() {
     }
 }
 
-// ---- Bildschirme umschalten (Super+P, D-111) --------------------------------------------------
+// ---- Bildschirme umschalten (Super+P, D-112) --------------------------------------------------
 
 const KEY_SUPER: u32 = 125;
 const KEY_P: u32 = 25;

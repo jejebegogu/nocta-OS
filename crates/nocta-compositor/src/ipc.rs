@@ -11,6 +11,7 @@
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
+//! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -398,6 +399,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             };
             json!({"ok": state.freeze_screens(req.get("area").and_then(Value::as_bool).unwrap_or(false), Some(pid as u32))})
         }
+        Some("freeze_windows") => json!({"ok": true, "windows": state.frozen_windows()}),
         // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.
         Some("pointer") => {
             use smithay::backend::input::ButtonState;

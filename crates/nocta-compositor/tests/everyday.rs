@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wayland_client::protocol::wl_output;
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_output, wl_pointer};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1};
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
@@ -17,6 +17,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
 };
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 use wayland_protocols_wlr::screencopy::v1::client::{zwlr_screencopy_frame_v1, zwlr_screencopy_manager_v1};
 
 struct Compositor {
@@ -89,6 +90,9 @@ struct St {
     shortcuts_active: bool,
     /// Tasten, die beim Client ankamen (evdev-Code)
     keys: Vec<u32>,
+    layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+    /// Fläche unter dem Zeiger
+    pointer_on: Option<wl_surface::WlSurface>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for St {
@@ -102,6 +106,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for St {
                 "zwp_idle_inhibit_manager_v1" => st.idle = Some(reg.bind(name, 1, qh, ())),
                 "xdg_activation_v1" => st.activation = Some(reg.bind(name, 1, qh, ())),
                 "zwp_keyboard_shortcuts_inhibit_manager_v1" => st.shortcuts = Some(reg.bind(name, 1, qh, ())),
+                "zwlr_layer_shell_v1" => st.layer_shell = Some(reg.bind(name, 1, qh, ())),
                 "zwlr_screencopy_manager_v1" => st.screencopy = Some(reg.bind(name, 3, qh, ())),
                 "wl_output" if st.output.is_none() => st.output = Some(reg.bind(name, 1, qh, ())),
                 _ => {}
@@ -145,6 +150,30 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for St {
             wl_keyboard::Event::Leave { .. } => st.enter_serial = None,
             wl_keyboard::Event::Key { key, state: wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => st.keys.push(key),
             _ => {}
+        }
+    }
+}
+impl Dispatch<wl_pointer::WlPointer, ()> for St {
+    fn event(st: &mut Self, _: &wl_pointer::WlPointer, ev: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            wl_pointer::Event::Enter { surface, .. } => st.pointer_on = Some(surface),
+            wl_pointer::Event::Leave { .. } => st.pointer_on = None,
+            _ => {}
+        }
+    }
+}
+impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for St {
+    fn event(
+        st: &mut Self,
+        s: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        ev: zwlr_layer_surface_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_layer_surface_v1::Event::Configure { serial, .. } = ev {
+            s.ack_configure(serial);
+            st.configured = true;
         }
     }
 }
@@ -214,6 +243,7 @@ ignore!(
     xdg_activation_v1::XdgActivationV1,
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
     wl_output::WlOutput
 );
 
@@ -615,4 +645,75 @@ fn frozen_pixels_match_live_capture_on_rotated_screens() {
         owner.wait().unwrap();
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Auswahl beim Bildschirmfoto (D-111): Die Fensterliste ist die vom Tastendruck, und die Auswahl
+/// hat den Zeiger sofort, ohne dass sich die Maus bewegt. Danach bekommt ihn die App zurück.
+#[test]
+fn shot_selection_gets_frozen_windows_and_the_pointer_without_motion() {
+    let c = start("foto-auswahl");
+    let mut a = open_app(&c, "app");
+    let qh = a.q.handle();
+    a.st.seat.clone().unwrap().get_pointer(&qh, ());
+    a.sync();
+    settled(&c);
+    let w = ipc(&c, serde_json::json!({"cmd": "windows"}))["windows"][0].clone();
+    let n = |k: &str| w[k].as_f64().unwrap();
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": n("x") + 50.0, "y": n("y") + 50.0}));
+    let app = a.surface.clone();
+    until(&a.conn, &mut a.q, &mut a.st, |s| s.pointer_on.as_ref() == Some(&app));
+
+    let frozen = |c: &Compositor| ipc(c, serde_json::json!({"cmd": "freeze_windows"}))["windows"].clone();
+    let mut owner = Command::new("sleep").arg("30").spawn().unwrap();
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "freeze", "area": true, "pid": owner.id()}))["ok"], true);
+    let list = frozen(&c);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let f = |k: &str| list[0][k].as_f64().unwrap();
+    assert!(f("x") <= n("x") && f("y") <= n("y") && f("width") >= 200.0 && f("height") >= 150.0, "{list} {w}");
+
+    // Ein Fenster, das erst danach aufgeht, gehört nicht zum Standbild
+    let conn = Connection::from_socket(UnixStream::connect(c.runtime.join("wl")).unwrap()).unwrap();
+    let mut q = conn.new_event_queue();
+    let qh = q.handle();
+    conn.display().get_registry(&qh, ());
+    let mut st = St::default();
+    q.roundtrip(&mut st).unwrap();
+    st.seat.clone().unwrap().get_pointer(&qh, ());
+    let late = st.compositor.clone().unwrap().create_surface(&qh, ());
+    let late_xdg = st.wm.clone().unwrap().get_xdg_surface(&late, &qh, ());
+    let late_top = late_xdg.get_toplevel(&qh, ());
+    late.commit();
+    until(&conn, &mut q, &mut st, |s| s.configured);
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(c.runtime.join("shm-auswahl")).unwrap();
+    file.set_len(800 * 600 * 4).unwrap();
+    let pool = st.shm.clone().unwrap().create_pool(file.as_fd(), 800 * 600 * 4, &qh, ());
+    let small = pool.create_buffer(0, 100, 100, 400, wl_shm::Format::Argb8888, &qh, ());
+    late.attach(Some(&small), 0, 0);
+    late.commit();
+    q.roundtrip(&mut st).unwrap();
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "windows"}))["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(frozen(&c), list);
+
+    // Auswahl über den ganzen Bildschirm
+    let sel = st.compositor.clone().unwrap().create_surface(&qh, ());
+    let shell = st.layer_shell.clone().expect("layer-shell");
+    let layer = shell.get_layer_surface(&sel, None, zwlr_layer_shell_v1::Layer::Overlay, "selection".into(), &qh, ());
+    layer.set_size(800, 600);
+    layer.set_exclusive_zone(-1);
+    st.configured = false;
+    sel.commit();
+    until(&conn, &mut q, &mut st, |s| s.configured);
+    let full = pool.create_buffer(0, 800, 600, 3200, wl_shm::Format::Argb8888, &qh, ());
+    sel.attach(Some(&full), 0, 0);
+    sel.commit();
+    until(&conn, &mut q, &mut st, |s| s.pointer_on.as_ref() == Some(&sel));
+
+    late_top.destroy();
+    late_xdg.destroy();
+    late.destroy();
+    layer.destroy();
+    sel.destroy();
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    until(&a.conn, &mut a.q, &mut a.st, |s| s.pointer_on.as_ref() == Some(&app));
 }

@@ -2,8 +2,11 @@
 //!
 //! Beim Drücken des Kürzels nimmt der Compositor sofort alle Bildschirme auf, noch bevor
 //! `nocta-screenshot` startet. Bis die Auswahl vorbei ist, zeigen die Bildschirme genau diese
-//! Aufnahme (darüber nur die Auswahl von slurp und der Zeiger), und grim bekommt über
+//! Aufnahme (darüber nur die Auswahl von nocta-shot und der Zeiger), und grim bekommt über
 //! wlr-screencopy (screencopy.rs) dieselben Pixel. Die Apps laufen dahinter normal weiter.
+//!
+//! Mit aufgenommen werden Lage und Reihenfolge der Fenster, damit „Fenster“ in der Auswahl zum
+//! Standbild passt, auch wenn sich dahinter etwas bewegt.
 //!
 //! Ende der Anzeige: Auswahl geschlossen (Bereich) bzw. nach [`FULL_HOLD`] (ganzer Bildschirm).
 //! Ende der Aufnahme: das Programm, das sie braucht, ist beendet.
@@ -24,7 +27,7 @@ use std::time::{Duration, Instant};
 const FULL_HOLD: Duration = Duration::from_millis(300);
 /// Kommt so lange keine Auswahl (slurp hängt oder fehlt), läuft der Bildschirm weiter
 const SELECTION_TIMEOUT: Duration = Duration::from_secs(5);
-/// Layer-Namensraum von slurp
+/// Layer-Namensraum der Auswahl (nocta-shot, ersatzweise slurp)
 const SELECTION: &str = "selection";
 
 /// Aufnahme eines Bildschirms
@@ -40,6 +43,8 @@ struct Shot {
 
 pub struct Freeze {
     shots: Vec<Shot>,
+    /// Sichtbare Fenster beim Tastendruck, oberstes zuerst
+    windows: Vec<serde_json::Value>,
     since: Instant,
     area: bool,
     /// Auswahl war schon zu sehen
@@ -118,9 +123,57 @@ impl Nocta {
         if shots.is_empty() {
             return false;
         }
-        self.freeze = Some(Freeze { shots, since: Instant::now(), area, selecting: false, shown: true, pid });
+        let windows = self.visible_windows();
+        self.end_popup_grab();
+        self.freeze = Some(Freeze { shots, windows, since: Instant::now(), area, selecting: false, shown: true, pid });
         self.needs_redraw = true;
         true
+    }
+
+    /// Sichtbare Fenster mit Titelleiste, oberstes zuerst (globale logische Koordinaten)
+    fn visible_windows(&self) -> Vec<serde_json::Value> {
+        let elements = self.space.elements().rev().filter(|w| crate::decorations::WindowData::get(w).placed.get());
+        elements
+            .filter(|w| w.x11_surface().is_none_or(|x| !x.is_override_redirect()))
+            .filter_map(|w| {
+                let r = crate::decorations::visual_rect(w, self.space.element_location(w)?);
+                Some(serde_json::json!({"x": r.loc.x, "y": r.loc.y, "width": r.size.w, "height": r.size.h}))
+            })
+            .collect()
+    }
+
+    /// Fenster des Standbilds (IPC `freeze_windows`); ohne Standbild die jetzigen
+    pub fn frozen_windows(&self) -> Vec<serde_json::Value> {
+        self.freeze.as_ref().map_or_else(|| self.visible_windows(), |f| f.windows.clone())
+    }
+
+    /// Offenes Menü einer App schließen (auf dem Standbild bleibt es): Sein Griff ließe sonst
+    /// weder Zeiger noch Tastatur zur Auswahl.
+    fn end_popup_grab(&mut self) {
+        let Some((mut grab, serial)) = self.popup_grab.take() else { return };
+        if grab.has_ended() {
+            return;
+        }
+        grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+        let time = self.start_time.elapsed().as_millis() as u32;
+        let next = smithay::utils::SERIAL_COUNTER.next_serial();
+        let pointer = self.seat.get_pointer().unwrap();
+        if pointer.has_grab(serial) {
+            pointer.unset_grab(self, next, time);
+        }
+        let keyboard = self.seat.get_keyboard().unwrap();
+        if keyboard.has_grab(serial) {
+            keyboard.unset_grab(self);
+        }
+    }
+
+    /// Zeigerfokus nachführen, ohne dass sich die Maus bewegt: Die Auswahl kam oder ging.
+    fn refresh_pointer(&mut self) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let under = self.surface_under(self.pointer_location).map(|(s, _)| s);
+        if !pointer.is_grabbed() && pointer.current_focus() != under {
+            self.pointer_moved(self.pointer_location, self.start_time.elapsed().as_millis() as u32);
+        }
     }
 
     /// Zeigen die Bildschirme gerade ein Standbild?
@@ -161,8 +214,11 @@ impl Nocta {
     }
 
     pub fn end_freeze(&mut self) {
-        if self.freeze.take().is_some() {
+        if let Some(f) = self.freeze.take() {
             self.needs_redraw = true;
+            if f.shown && !self.is_locked() {
+                self.refresh_pointer();
+            }
         }
     }
 
@@ -186,6 +242,9 @@ impl Nocta {
         if over {
             f.shown = false;
             self.needs_redraw = true;
+        }
+        if over || selection {
+            self.refresh_pointer();
         }
     }
 
