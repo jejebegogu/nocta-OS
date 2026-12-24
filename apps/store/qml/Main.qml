@@ -1,5 +1,6 @@
-// Software: Entdecken (Suche, Empfehlungen) und Updates über PackageKit. Was angezeigt wird,
-// kommt aus den echten Paketquellen; ohne PackageKit steht das ehrlich da.
+// App-Center: Entdecken (Suche, Empfehlungen, beliebte Apps), Updates über PackageKit,
+// Windows-Apps und Flathub. Was angezeigt wird, kommt aus den echten Quellen; ohne PackageKit
+// steht das ehrlich da.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -7,10 +8,10 @@ import Nocta.Design
 
 Window {
     id: win
-    width: 960; height: 640
+    width: 1120; height: 700
     minimumWidth: 640; minimumHeight: 420
     visible: true
-    title: "Software"
+    title: "App-Center"
     color: "transparent"
 
     property int page: startPage
@@ -24,12 +25,56 @@ Window {
         target: pk
         function onFinished(action, ok) {
             if (action === "resolve" && win.page === 1) pk.getUpdates()
-            if (action === "install") win.say(ok ? "Installiert" : "Installation fehlgeschlagen")
+            if (action === "install") win.finishedInstall(ok, pk.target.split(";")[0], ok ? actions.desktopForPackage(pk.target.split(";")[0]) : "")
             if (action === "remove") win.say(ok ? "Entfernt" : "Entfernen fehlgeschlagen")
             if (action === "update") win.say(ok ? "Alle Updates installiert" : "Aktualisierung fehlgeschlagen")
         }
     }
     function say(t) { notice = t; noticeTimer.restart() }
+    // Nach einer Installation: Mitteilung ans System (auch wenn das Fenster im Hintergrund ist)
+    function finishedInstall(ok, name, desktop) {
+        const shown = desktop ? actions.nameOf(desktop) : name
+        if (ok) actions.notify(shown + " ist installiert", desktop ? "Bereit zum Öffnen – im Starter oder hier im App-Center." : "Installation abgeschlossen.", desktop ? actions.iconOf(desktop) : "nocta-store")
+        else win.say("Installation von " + shown + " fehlgeschlagen")
+    }
+    Connections {
+        target: appinst
+        function onFinished(action, ok) {
+            const e = popular.apps.find(a => a.id === appinst.target)
+            const n = e ? e.name : appinst.target
+            if (action === "install") win.finishedInstall(ok, n, appinst.desktop)
+            if (action === "remove") win.say(ok ? n + " entfernt" : "Entfernen fehlgeschlagen: " + appinst.error)
+            popular.refresh()
+        }
+    }
+    Connections {
+        target: flathub
+        function onFinished(action, ok) {
+            if (action === "install") win.finishedInstall(ok, flathub.detail.name || flathub.target, ok ? (flathub.desktop || actions.desktopForFlatpak(flathub.target)) : "")
+            if (action === "remove") win.say(ok ? "Entfernt" : "Entfernen fehlgeschlagen: " + flathub.error)
+        }
+    }
+    Connections {
+        target: winget
+        function onFinished(action, ok) { if (action === "install") win.finishedInstall(ok, winget.detail.name || winget.target, ok ? winget.desktop : "") }
+    }
+
+    // Drei-Punkte-Menü, geteilt von allen Listen
+    property var menuUninstall: null
+    function openMenu(anchor, desktop, removable, uninstall) {
+        appMenu.desktop = desktop
+        appMenu.removable = removable
+        appMenu.hasShortcut = actions.hasShortcut(desktop)
+        appMenu.pinned = actions.isPinned(desktop)
+        win.menuUninstall = uninstall
+        appMenu.openAt(anchor)
+    }
+    AppMenu {
+        id: appMenu
+        onShortcut: win.say(actions.createShortcut(desktop) !== "" ? "Verknüpfung liegt auf dem Desktop" : "Verknüpfung konnte nicht angelegt werden")
+        onPin: win.say(actions.pin(desktop) ? "Im Dock angeheftet" : "Anheften hat nicht geklappt (nocta-ctl fehlt?)")
+        onUninstall: if (win.menuUninstall) win.menuUninstall()
+    }
     function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.notice = "" }
     onActiveChanged: if (active) popular.refresh() // nach einer Installation im Terminal
@@ -46,7 +91,7 @@ Window {
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.colorDivider }
             Column {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd; spacing: 2
-                Text { text: "Software"; color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+                Text { text: "App-Center"; color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Repeater {
                     model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" }, { n: "Windows-Apps", g: "desktop" }, { n: "Flathub", g: "globe" } ]
                     delegate: Rectangle {
@@ -81,7 +126,7 @@ Window {
 
             // Ohne PackageKit
             Column {
-                visible: !pk.available && win.page < 2; anchors.centerIn: parent; spacing: 8; width: 420
+                visible: !pk.available && win.page === 1; anchors.centerIn: parent; spacing: 8; width: 420
                 Rectangle { // schwebende Glaskachel mit Symbol, damit der leere Zustand nicht flach wirkt
                     anchors.horizontalCenter: parent.horizontalCenter; width: 64; height: 64; radius: Theme.radiusLg
                     color: Theme.colorSurfaceRaised; border.width: 1; border.color: Theme.colorBorder
@@ -93,11 +138,12 @@ Window {
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: "Ohne den Paketdienst (packagekit, System-D-Bus) kann hier nichts gesucht oder installiert werden."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             }
 
-            // Entdecken
+            // Entdecken (beliebte Apps gehen auch ohne PackageKit)
             ColumnLayout {
-                visible: pk.available && win.page === 0
+                visible: win.page === 0
                 anchors.fill: parent; anchors.margins: Theme.spacingXl; spacing: Theme.spacingLg
                 Rectangle { // große Suchpille
+                    visible: pk.available
                     Layout.fillWidth: true; Layout.preferredHeight: 44; radius: 22
                     color: Theme.colorSurfaceSunken; opacity: 0.92
                     border.width: search.activeFocus ? 1.5 : 1; border.color: search.activeFocus ? Theme.colorFocusRing : Theme.colorBorder
@@ -106,7 +152,7 @@ Window {
                         id: search
                         anchors.left: sg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                         color: Theme.colorTextPrimary; clip: true; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
-                        Accessible.name: "Software suchen"
+                        Accessible.name: "Apps suchen"
                         focus: true
                         onAccepted: if (text.trim() && !pk.busy) { win.lastQuery = text.trim(); pk.search(win.lastQuery) }
                         Keys.onEscapePressed: { text = ""; win.lastQuery = ""; pk.resolve(win.recommended) }
@@ -125,42 +171,74 @@ Window {
                     Layout.fillWidth: true; columns: 4; spacing: Theme.spacingMd
                     readonly property real cardWidth: (width - spacing * 3) / 4
                     Repeater {
-                        model: popular.apps
+                        // Anzahl statt Liste als Modell: Beim Aktualisieren bleiben die Karten erhalten
+                        // (sonst bricht die Haken-Animation ab)
+                        model: popular.apps.length
                         Rectangle {
                             id: card
-                            required property var modelData
-                            width: popularRow.cardWidth; height: 104; radius: Theme.radiusLg
-                            color: cm.containsMouse ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
+                            required property int index
+                            readonly property var modelData: popular.apps[index]
+                            readonly property bool working: appinst.busy && appinst.target === modelData.id && (appinst.action === "install" || appinst.action === "remove")
+                            readonly property bool inst: modelData.installed || appinst.installed.indexOf(modelData.id) >= 0
+                            readonly property string desktop: modelData.desktop || (appinst.target === modelData.id && inst ? appinst.desktop : "")
+                            width: popularRow.cardWidth; height: 124; radius: Theme.radiusLg
+                            color: ch.hovered ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
                             border.width: 1; border.color: Theme.colorBorder
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             Accessible.role: Accessible.Button
-                            Accessible.name: card.modelData.name + (card.modelData.installed ? " öffnen" : " installieren")
+                            Accessible.name: card.modelData.name
+                            AppIcon {
+                                id: cic
+                                x: Theme.spacingMd; y: Theme.spacingMd; width: 36; height: 36
+                                icon: card.desktop !== "" ? actions.iconOf(card.desktop) : card.modelData.icon
+                                name: card.modelData.name
+                                // schwebt beim Darüberfahren leicht an
+                                scale: ch.hovered ? 1.06 : 1
+                                Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
+                            }
                             Column {
-                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd; spacing: 4
+                                anchors.left: cic.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd; spacing: 2
                                 Text { text: card.modelData.name; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
                                 Text { text: card.modelData.summary; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
                             }
-                            Rectangle {
-                                anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
-                                width: bl.implicitWidth + 24; height: 28; radius: 14
-                                color: card.modelData.installed ? Qt.rgba(1, 1, 1, 0.08) : Theme.colorAccent
-                                Text { id: bl; anchors.centerIn: parent; text: card.modelData.installed ? "Öffnen" : "Installieren"; color: card.modelData.installed ? Theme.colorTextPrimary : Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold }
+                            HoverHandler { id: ch }
+                            InstallButton {
+                                anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
+                                working: card.working
+                                installed: card.inst
+                                progress: card.working ? appinst.progress : -1
+                                stage: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })[appinst.stage] || ""
+                                busyElsewhere: appinst.busy && !card.working
+                                canOpen: card.desktop !== "" || card.modelData.installed
+                                hasMenu: card.desktop !== "" || card.modelData.removable
+                                onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (foot fehlt?)"))
+                                    : (appinst.install(card.modelData.id) || win.say(appinst.available ? "Gerade läuft schon eine Installation" : "nocta-app-install fehlt"))
+                                onOpen: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten")
+                                onMenu: anchor => win.openMenu(anchor, card.desktop, card.modelData.removable, () => appinst.remove(card.modelData.id))
                             }
-                            MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten (foot fehlt?)") }
                         }
                     }
                 }
                 Text {
+                    visible: !pk.available
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: "PackageKit ist nicht erreichbar – Programme aus den Debian-Quellen lassen sich gerade nicht suchen oder installieren."
+                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                }
+                Item { visible: !pk.available; Layout.fillHeight: true }
+                Text {
+                    visible: pk.available
                     text: pk.busy && (pk.action === "search" || pk.action === "resolve") ? "Suche läuft …"
                         : win.lastQuery ? (pk.results.length + " Treffer für „" + win.lastQuery + "“") : "Empfohlen"
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
                 ListView {
+                    visible: pk.available
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true; spacing: 2
-                    model: pk.results
-                    delegate: PkgRow { required property var modelData; pkg: modelData; width: ListView.view.width }
+                    // Anzahl statt Liste: Nach einer Installation bleiben die Zeilen erhalten (Haken-Animation)
+                    model: pk.results.length
+                    delegate: PkgRow { required property int index; pkg: pk.results[index] || ({ id: "", name: "", version: "", repo: "", installed: false }); width: ListView.view.width }
                 }
             }
 

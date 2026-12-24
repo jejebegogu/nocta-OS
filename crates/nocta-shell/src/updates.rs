@@ -1,7 +1,7 @@
 //! Updates im Hintergrund prüfen (nocta-update-check): Einstellungen und PackageKit-Abfrage.
 //!
 //! Es wird nur *gesucht* (RefreshCache + GetUpdates), nie installiert. Installieren bleibt im
-//! Software-Center (bzw. später eine Systemeinstellung des Kern-Threads für automatische
+//! App-Center (bzw. später eine Systemeinstellung des Kern-Threads für automatische
 //! Sicherheitsupdates).
 
 use std::path::PathBuf;

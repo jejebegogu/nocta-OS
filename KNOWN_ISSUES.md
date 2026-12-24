@@ -657,3 +657,8 @@ Schalter (F-Tasten) und Auswahl (DPI 3200) kommen bei `solaar config` an. Mit ec
 nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Nocta nicht; dafür und
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
+
+## KI-STORE-001 · Windows-Apps im App-Center: kein Öffnen/Deinstallieren
+nocta-winget kennt noch kein `uninstall` und meldet nach der Installation keinen Desktop-Eintrag.
+Das App-Center zeigt bei Windows-Apps deshalb nur „Installiert“ ohne ⋯-Menü. Angefragt beim
+Windows-Thread; die Oberfläche ist vorbereitet (`setVerbs`, Feld `desktop` der done-Zeile).

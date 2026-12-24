@@ -1,4 +1,4 @@
-//! Brücke vom Software-Center zu Flathub (D-044). Gleiche Schnittstelle wie nocta-winget, damit
+//! Brücke vom App-Center zu Flathub (D-044). Gleiche Schnittstelle wie nocta-winget, damit
 //! die Store-Seite beide gleich bedient:
 //!
 //! - `nocta-flatpak --json search BEGRIFF` → JSON-Liste `[{"id","name","publisher","version","summary"}]`

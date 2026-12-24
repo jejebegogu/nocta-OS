@@ -58,6 +58,30 @@ fn main() {
             println!("{v}");
             true
         }
+        ["dock", rest @ ..] => {
+            // Angeheftete Apps im Dock: auflisten, anheften, lösen (das Dock liest die Datei neu)
+            use nocta_shell::{desktop, dock};
+            let apps = desktop::load_all();
+            let res = match rest {
+                [] | ["list"] => Ok(dock::pinned(&apps)),
+                ["pin", id] => dock::set_pinned(&apps, id, true),
+                ["unpin", id] => dock::set_pinned(&apps, id, false),
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl dock [list | pin ID | unpin ID]");
+                    std::process::exit(2);
+                }
+            };
+            match res {
+                Ok(list) => {
+                    println!("{}", json!({"ok": true, "pinned": list}));
+                    true
+                }
+                Err(e) => {
+                    println!("{}", json!({"ok": false, "error": format!("Dock-Liste nicht schreibbar: {e}")}));
+                    false
+                }
+            }
+        }
         ["panel", rest @ ..] => {
             // Belegung der oberen Leiste lesen oder setzen (die Leiste liest die Datei neu)
             use nocta_shell::bar::{Config, Section, Widget};
