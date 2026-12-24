@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Passwortfenster nicht mehr abgeschnitten
+- Auf dem PC des Auftraggebers war „Authentifizierung“ nur 80 px hoch (Passwortfeld und Knöpfe fehlten). Mindest- und
+  Höchsthöhe hingen an der Höhe selbst; unter Qt 6.8 ist die Inhaltshöhe vor dem Anzeigen noch 0, dabei blieb es dann.
+  Die Grenzen kommen jetzt nur noch aus dem Inhalt, das Fenster wächst auch bei langem Anlass mit.
+- App-Center: statt „Changelog for this version is not yet available“ steht dort der deutsche Hinweis.
+- Nachweis: `dialog-test` (Qt 6.4, offscreen und als Wayland-Fenster im Headless-Compositor, vorher rot), dieselben Schritte
+  von Hand mit Qt 6.8.2 (vorher 48 px Inhalt, jetzt 267). Am echten PC noch nicht bestätigt.
 ### 2026-12-24 · Boot-Manager zeigt keine gelöschten Systeme mehr (D-110)
 - Auf dem PC des Auftraggebers stand Garuda im Menü, obwohl es gelöscht ist: Sein GRUB liegt noch auf der EFI-Partition,
   ohne grub.cfg daneben. Die gesuchte Dateisystem-UUID wird jetzt auch aus grubx64.efi selbst gelesen.

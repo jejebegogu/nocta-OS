@@ -7,9 +7,21 @@ import Nocta.Design
 
 Window {
     id: win
-    width: 440; height: col.implicitHeight + 2 * Theme.spacingXl
+    // Feste Größe, allein aus dem Inhalt abgeleitet. Grenzen nie an `height` binden: Das Fenster
+    // hielt sich sonst auf seiner ersten Höhe fest (Qt 6.8 kennt die Inhaltshöhe vor dem Anzeigen
+    // noch nicht, übrig blieben nur die Ränder und das Passwortfeld war abgeschnitten).
+    readonly property int contentHeight: Math.ceil(col.implicitHeight + 2 * Theme.spacingXl)
+    width: 440
     minimumWidth: 440; maximumWidth: 440
-    minimumHeight: height; maximumHeight: height
+    onContentHeightChanged: fit()
+    Component.onCompleted: fit()
+    // Reihenfolge zählt: erst Platz machen, dann Höhe setzen, sonst kappt die alte Grenze die neue Höhe
+    function fit() {
+        const h = contentHeight
+        maximumHeight = Math.max(h, height); minimumHeight = Math.min(h, height)
+        height = h
+        maximumHeight = h; minimumHeight = h
+    }
     title: "Authentifizierung"
     color: "transparent"
     visible: agent.active
