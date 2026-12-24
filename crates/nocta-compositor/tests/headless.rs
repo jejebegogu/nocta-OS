@@ -907,6 +907,23 @@ fn x11_window_focus_fullscreen_and_clipboard() {
     let w = list.iter().find(|w| w["title"] == "x11-voll").unwrap();
     assert_eq!((w["x"].as_i64(), w["y"].as_i64(), w["width"].as_i64(), w["height"].as_i64()), (Some(0), Some(0), Some(1024), Some(768)));
 
+    // Will das Vollbild kleiner sein (Spiel in 4:3 bzw. 16:9 auf breiterem Bildschirm), sitzt es
+    // mittig, daneben schwarze Ränder (D-049)
+    if have("xdotool") {
+        let out = run("xdotool", &["search", "--name", "x11-voll"]).wait_with_output().unwrap();
+        let id = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_string();
+        run("xdotool", &["windowsize", &id, "640", "480"]).wait().unwrap();
+        let list = wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x11-voll" && w["width"] == 640));
+        let w = list.iter().find(|w| w["title"] == "x11-voll").unwrap();
+        assert_eq!((w["x"].as_i64(), w["y"].as_i64(), w["height"].as_i64()), (Some(192), Some(144), Some(480)));
+        assert_eq!(w["fullscreen"], true);
+        let shot = c.runtime.join("x11-letterbox.png");
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+        assert_eq!(pixel(shot.to_str().unwrap(), 50, 384)[..3], [0, 0, 0], "schwarzer Rand links");
+    } else {
+        eprintln!("Letterbox-Teil übersprungen: xdotool fehlt");
+    }
+
     // Zwischenablage X11 -> Wayland
     let mut xclip = Kill(run("xclip", &["-selection", "clipboard", "-loops", "1"]));
     {

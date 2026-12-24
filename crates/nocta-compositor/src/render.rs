@@ -619,7 +619,10 @@ where
             }
             let render_loc = (loc - window.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
             let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), xf.alpha);
-            let group: Vec<NoctaElement<R>> = elems.into_iter().map(NoctaElement::Surface).collect();
+            let mut group: Vec<NoctaElement<R>> = elems.into_iter().map(NoctaElement::Surface).collect();
+            if decorations::is_fullscreen(window) {
+                group.extend(letterbox(window, window.geometry().size, out_geo.size, phys));
+            }
             let rel = Xform { origin: xf.origin - out_geo.loc.to_f64(), ..*xf };
             acc.splice(0..0, apply_xform(group, &rel, scale));
             continue;
@@ -702,18 +705,8 @@ where
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
-        if full && (geo.size.w < out_geo.size.w || geo.size.h < out_geo.size.h) {
-            // Letterbox: Vollbild kleiner als der Bildschirm (16:9 auf Breitbild) bekommt schwarze Ränder
-            use smithay::backend::renderer::element::solid::SolidColorRenderElement;
-            struct LetterboxId(smithay::backend::renderer::element::Id);
-            let id = window.user_data().get_or_insert(|| LetterboxId(smithay::backend::renderer::element::Id::new())).0.clone();
-            group.push(NoctaElement::Solid(SolidColorRenderElement::new(
-                id,
-                Rectangle::from_size(phys),
-                smithay::backend::renderer::utils::CommitCounter::default(),
-                [0.0, 0.0, 0.0, 1.0],
-                Kind::Unspecified,
-            )));
+        if full {
+            group.extend(letterbox(window, geo.size, out_geo.size, phys));
         }
         if let Some(sh) = shadow {
             group.push(NoctaElement::Memory(sh)); // nur bei Animation: Schatten wandert mit
@@ -817,6 +810,33 @@ where
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc
+}
+
+/// Letterbox (D-049): Ist ein Vollbild kleiner als der Bildschirm (16:9 auf Breitbild), liegt
+/// darunter eine schwarze Fläche über den ganzen Bildschirm (`phys`, Gerätepixel).
+fn letterbox<R>(
+    window: &smithay::desktop::Window,
+    size: smithay::utils::Size<i32, smithay::utils::Logical>,
+    out: smithay::utils::Size<i32, smithay::utils::Logical>,
+    phys: smithay::utils::Size<i32, smithay::utils::Physical>,
+) -> Option<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    if size.w >= out.w && size.h >= out.h {
+        return None;
+    }
+    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+    struct LetterboxId(smithay::backend::renderer::element::Id);
+    let id = window.user_data().get_or_insert(|| LetterboxId(smithay::backend::renderer::element::Id::new())).0.clone();
+    Some(NoctaElement::Solid(SolidColorRenderElement::new(
+        id,
+        Rectangle::from_size(phys),
+        smithay::backend::renderer::utils::CommitCounter::default(),
+        [0.0, 0.0, 0.0, 1.0],
+        Kind::Unspecified,
+    )))
 }
 
 /// Frame-Callbacks an alle sichtbaren Fenster senden.

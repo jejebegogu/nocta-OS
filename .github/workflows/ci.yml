@@ -16,7 +16,7 @@ jobs:
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev \
             libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 nsis g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix clang lld llvm libpam0g-dev \
             cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev \
-            xwayland xterm xclip wl-clipboard
+            xwayland xterm xclip wl-clipboard xdotool
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
