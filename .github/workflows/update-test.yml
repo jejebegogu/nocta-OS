@@ -1,0 +1,52 @@
+name: Update-Test
+# Prüft den Update-Weg (D-036) an einem schon gelieferten Stand: Abbild eines früheren
+# Image-Laufs (z. B. der ISO vom 24.12.) laden, in der VM gegen die echte Paketquelle (Release
+# „apt“) nocta-desktop aktualisieren und danach den vollen Boot-Test des neuen Stands fahren.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID des Image-Laufs, dessen Abbild (Artefakt nocta-image) aktualisiert wird"
+        required: true
+        default: "51528250967"
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Platz auf dem Runner schaffen
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf mtools dosfstools ntfs-3g fdisk btrfs-progs zstd
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: nocta-image
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: build
+      - name: Abbild auspacken und Update-Probe einsetzen
+        run: |
+          zstd -d --rm build/nocta.img.zst -o build/nocta.img
+          dev=$(sudo losetup -fP --show build/nocta.img)
+          sudo mkdir -p /mnt/nr
+          sudo mount -o subvol=@ "${dev}p2" /mnt/nr
+          echo "Vorher: $(grep -A1 '^Package: nocta-desktop$' /mnt/nr/var/lib/dpkg/status | tail -n1) / $(grep -A8 '^Package: nocta-desktop$' /mnt/nr/var/lib/dpkg/status | grep '^Version')"
+          sudo install -Dm 0755 tests/update/nocta-update-probe /mnt/nr/usr/local/sbin/nocta-update-probe
+          sudo install -Dm 0644 tests/update/nocta-update-probe.service /mnt/nr/etc/systemd/system/nocta-update-probe.service
+          sudo ln -sf /etc/systemd/system/nocta-update-probe.service /mnt/nr/etc/systemd/system/multi-user.target.wants/nocta-update-probe.service
+          sudo umount /mnt/nr
+          sudo losetup -d "$dev"
+      - name: Update und Boot-Test in QEMU
+        run: |
+          set -o pipefail
+          image/run-qemu.sh build/nocta.img --test 2>&1 | tee build/update-test.log
+      - name: Update-Ergebnis
+        if: always()
+        run: grep -a "NOCTA-DRM-LOG: update" build/update-test.log || echo "keine Update-Zeilen im Log"
