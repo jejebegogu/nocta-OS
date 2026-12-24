@@ -176,6 +176,25 @@ struct Geo {
     facet: f32,
     facet_k: f32,
     drift: f32,
+    /// Winkel der Ecken (Richtung Mitte → Ecke rechts unten) und wie weit die Ecken schon
+    /// zusätzlich zur Mitte gezogen sind (0 = gar nicht, 1 = ganz)
+    corner: f32,
+    pinch: f32,
+}
+
+/// Faktor auf den Außenradius in Richtung `theta`: < 1 nahe den Ecken. So laufen die vier Ecken
+/// bis zum Schluss weiter aufeinander zu, statt dass die Form nur noch kleiner wird.
+fn corner_k(g: &Geo, theta: f32) -> f32 {
+    if g.pinch <= 0.0 {
+        return 1.0;
+    }
+    // Winkelabstand zur nächsten Ecke (Ecken bei ±corner und π ± corner)
+    let t = theta.abs();
+    let t = if t > PI / 2.0 { PI - t } else { t };
+    let d = (t - g.corner).abs();
+    let wdt = 0.85 * g.corner.min(PI / 2.0 - g.corner).max(0.35);
+    let wgt = if d >= wdt { 0.0 } else { (d / wdt * PI / 2.0).cos().powi(2) };
+    1.0 - g.pinch * wgt
 }
 
 /// Anzahl der Hauptfalten rundherum
@@ -209,6 +228,8 @@ fn geo(w: i32, h: i32, p: &Params) -> Geo {
         facet: (r0 * p.scale / (2.6 + 4.5 * p.pull)).max(14.0),
         facet_k: p.crumple * (0.3 + 0.25 * p.pull),
         drift: 2.5 * p.pull,
+        corner: hf.atan2(wf),
+        pinch: 0.97 * smoothstep(0.12, 1.0, p.pull),
     }
 }
 
@@ -218,7 +239,8 @@ fn forward(g: &Geo, sx: f32, sy: f32) -> (f32, f32) {
     let rho_s = ((dx * dx + dy * dy).sqrt() / g.r0).min(1.0);
     let rho = rho_s.powf(1.0 / g.gamma);
     let a = dy.atan2(dx);
-    (g.cx + a.cos() * rho * g.rs, g.cy + a.sin() * rho * g.rs)
+    let r = rho * g.rs * corner_k(g, a);
+    (g.cx + a.cos() * r, g.cy + a.sin() * r)
 }
 
 /// Ein Bild der Animation aus der Mip-Kette eines Standbilds (`w`×`h` Pixel).
@@ -318,11 +340,12 @@ pub fn warp(mips: &Mips, t: f32) -> Option<Warped> {
 fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     let (dx, dy) = (x - g.cx, y - g.cy);
     let r = (dx * dx + dy * dy).sqrt();
-    if r >= g.rs {
+    let theta = dy.atan2(dx);
+    let rk = g.rs * corner_k(g, theta);
+    if r >= rk {
         return None;
     }
-    let rho = r / g.rs;
-    let theta = dy.atan2(dx);
+    let rho = r / rk;
     // Raffen: Je näher an der Mitte, desto stärker schiebt sich das Tuch rundherum zusammen.
     // Material sammelt sich in den Falten (Winkelversatz), in den Tälern wird es tiefer in den
     // Sog gezogen (Radiusversatz, der Rand wird dadurch wellig).
@@ -336,13 +359,15 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
     let tri = |a: f32| (2.0 / PI) * a.sin().asin();
     let dtri = |a: f32| {
         let c = a.cos();
-        c / (c * c + 0.015).sqrt()
+        c / (c * c + 0.06).sqrt()
     };
     let fine = g.pleat * smoothstep(0.3, 0.9, g.gamma.recip() - 1.0);
     let pb = 1.62 * pa + 0.9;
     let ps_sin = (tri(pa) + 0.45 * fine * tri(pb)) / (1.0 + 0.45 * fine);
     let ps_cos = (dtri(pa) + 0.45 * fine * dtri(pb)) / (1.0 + 0.45 * fine);
-    let a = theta + ps * 0.075 * ps_cos;
+    // Winkelversatz klein halten: Die Ableitung nach θ muss unter 1 bleiben, sonst klappt die
+    // Abbildung um und am Rand erscheinen doppelte Streifen als lose Fetzen
+    let a = theta + ps * 0.016 * ps_cos;
     let rho_s = (rho.powf(g.gamma) * (1.0 + ps * rim * 0.09 * (ps_sin - 1.0) * 0.5)).max(0.0);
     let (mut sx, mut sy) = (g.cx + a.cos() * rho_s * g.r0, g.cy + a.sin() * rho_s * g.r0);
     let mut light = 1.0;
@@ -366,7 +391,7 @@ fn map_point(g: &Geo, p: &Params, x: f32, y: f32) -> Option<(f32, f32, f32)> {
         let gl = (gx * gx + gy * gy).sqrt();
         let k = if gl > 1.5 { 1.5 / gl } else { 1.0 };
         let edge = sx.min(sy).min(g.cx * 2.0 - sx).min(g.cy * 2.0 - sy);
-        let fade = smoothstep(0.0, 4.0 * g.amp.max(1.0), edge) * rim;
+        let fade = smoothstep(0.0, 6.0 * g.amp.max(1.0), edge).powi(2) * rim;
         sx -= gx * k * g.amp * fade;
         sy -= gy * k * g.amp * fade;
         // Licht von oben links: zum Licht geneigte Flächen heller, abgewandte dunkler
