@@ -35,6 +35,7 @@ pub const BRANDS: &[Brand] = &[
     Brand { id: "obsidian", source: Source::Flathub("md.obsidian.Obsidian"), desktop_ids: &[] },
     Brand { id: "obs", source: Source::Flathub("com.obsproject.Studio"), desktop_ids: &[] },
     Brand { id: "gimp", source: Source::Flathub("org.gimp.GIMP"), desktop_ids: &[] },
+    Brand { id: "azahar", source: Source::Flathub("org.azahar_emu.Azahar"), desktop_ids: &[] },
     Brand { id: "whatsapp", source: Source::Site("https://web.whatsapp.com/"), desktop_ids: &["nocta-whatsapp"] },
     Brand { id: "claude", source: Source::Site("https://claude.ai/"), desktop_ids: &["nocta-install-claude"] },
     Brand { id: "chatgpt", source: Source::Site("https://chatgpt.com/"), desktop_ids: &["nocta-install-chatgpt"] },

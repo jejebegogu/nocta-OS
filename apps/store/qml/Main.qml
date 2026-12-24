@@ -159,86 +159,111 @@ Window {
                         Text { visible: !parent.text; text: "Programme suchen – z. B. Bildbearbeitung, gimp, vlc"; color: Theme.colorTextTertiary; font: parent.font }
                     }
                 }
-                // Beliebt (D-054): Apps mit eigener Installation aus der Quelle des Herstellers
-                Text {
-                    visible: !win.lastQuery
-                    text: "Beliebt"
-                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
-                }
-                Grid {
-                    id: popularRow
-                    visible: !win.lastQuery
-                    Layout.fillWidth: true; columns: 4; spacing: Theme.spacingMd
-                    readonly property real cardWidth: (width - spacing * 3) / 4
-                    Repeater {
-                        // Anzahl statt Liste als Modell: Beim Aktualisieren bleiben die Karten erhalten
-                        // (sonst bricht die Haken-Animation ab)
-                        model: popular.apps.length
-                        Rectangle {
-                            id: card
-                            required property int index
-                            readonly property var modelData: popular.apps[index]
-                            readonly property bool working: appinst.busy && appinst.target === modelData.id && (appinst.action === "install" || appinst.action === "remove")
-                            readonly property bool inst: modelData.installed || appinst.installed.indexOf(modelData.id) >= 0
-                            readonly property string desktop: modelData.desktop || (appinst.target === modelData.id && inst ? appinst.desktop : "")
-                            width: popularRow.cardWidth; height: 124; radius: Theme.radiusLg
-                            color: ch.hovered ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
-                            border.width: 1; border.color: Theme.colorBorder
-                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: card.modelData.name
-                            AppIcon {
-                                id: cic
-                                x: Theme.spacingMd; y: Theme.spacingMd; width: 36; height: 36
-                                icon: card.modelData.icon.startsWith("/") || card.desktop === "" ? card.modelData.icon : actions.iconOf(card.desktop)
-                                name: card.modelData.name
-                                // schwebt beim Darüberfahren leicht an
-                                scale: ch.hovered ? 1.06 : 1
-                                Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
-                            }
-                            Column {
-                                anchors.left: cic.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd; spacing: 2
-                                Text { text: card.modelData.name; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
-                                Text { text: card.modelData.summary; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
-                            }
-                            HoverHandler { id: ch }
-                            InstallButton {
-                                anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
-                                working: card.working
-                                installed: card.inst
-                                progress: card.working ? appinst.progress : -1
-                                stage: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })[appinst.stage] || ""
-                                busyElsewhere: appinst.busy && !card.working
-                                canOpen: card.desktop !== "" || card.modelData.installed
-                                hasMenu: card.desktop !== "" || card.modelData.removable
-                                onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (foot fehlt?)"))
-                                    : (appinst.install(card.modelData.id) || win.say(appinst.available ? "Gerade läuft schon eine Installation" : "nocta-app-install fehlt"))
-                                onOpen: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten")
-                                onMenu: anchor => win.openMenu(anchor, card.desktop, card.modelData.removable, () => appinst.remove(card.modelData.id))
+                // Beliebt und Empfohlen scrollen gemeinsam (Nutzerwunsch 2026-12-24); nur die Suche
+                // bleibt oben stehen
+                ListView {
+                    id: discoverList
+                    property bool touched: false
+                    onMovementStarted: touched = true
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true; spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
+                    // Ohne Suche: was unter „Beliebt“ steht, nicht noch einmal unter „Empfohlen“
+                    readonly property var popularNames: {
+                        const out = {};
+                        for (const a of popular.apps) {
+                            out[a.id.toLowerCase()] = true;
+                            out[a.name.toLowerCase().replace(/ /g, "-")] = true;
+                            out[a.name.toLowerCase().replace(/ /g, "")] = true;
+                        }
+                        return out;
+                    }
+                    readonly property var shown: {
+                        const out = [];
+                        for (let n = 0; n < pk.results.length; n++)
+                            if (win.lastQuery || !popularNames[String(pk.results[n].name).toLowerCase()]) out.push(n);
+                        return out;
+                    }
+                    header: Column {
+                        width: discoverList.width; spacing: Theme.spacingLg; bottomPadding: Theme.spacingMd
+                        // Wächst der Kopf (Daten kommen später), bleibt die Liste sonst mitten im Kopf stehen
+                        onHeightChanged: if (!discoverList.touched) discoverList.positionViewAtBeginning()
+                    // Beliebt (D-054): Apps mit eigener Installation aus der Quelle des Herstellers
+                    Text {
+                        visible: !win.lastQuery
+                        text: "Beliebt"
+                        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+                    }
+                    Grid {
+                        id: popularRow
+                        visible: !win.lastQuery
+                        width: parent.width; columns: 4; spacing: Theme.spacingMd
+                        readonly property real cardWidth: (width - spacing * 3) / 4
+                        Repeater {
+                            // Anzahl statt Liste als Modell: Beim Aktualisieren bleiben die Karten erhalten
+                            // (sonst bricht die Haken-Animation ab)
+                            model: popular.apps.length
+                            Rectangle {
+                                id: card
+                                required property int index
+                                readonly property var modelData: popular.apps[index]
+                                readonly property bool working: appinst.busy && appinst.target === modelData.id && (appinst.action === "install" || appinst.action === "remove")
+                                readonly property bool inst: modelData.installed || appinst.installed.indexOf(modelData.id) >= 0
+                                readonly property string desktop: modelData.desktop || (appinst.target === modelData.id && inst ? appinst.desktop : "")
+                                width: popularRow.cardWidth; height: 124; radius: Theme.radiusLg
+                                color: ch.hovered ? Theme.colorSurfaceRaised : Qt.rgba(1, 1, 1, 0.04)
+                                border.width: 1; border.color: Theme.colorBorder
+                                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: card.modelData.name
+                                AppIcon {
+                                    id: cic
+                                    x: Theme.spacingMd; y: Theme.spacingMd; width: 36; height: 36
+                                    icon: card.modelData.icon.startsWith("/") || card.desktop === "" ? card.modelData.icon : actions.iconOf(card.desktop)
+                                    name: card.modelData.name
+                                    // schwebt beim Darüberfahren leicht an
+                                    scale: ch.hovered ? 1.06 : 1
+                                    Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
+                                }
+                                Column {
+                                    anchors.left: cic.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd; spacing: 2
+                                    Text { text: card.modelData.name; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width }
+                                    Text { text: card.modelData.summary; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; width: parent.width }
+                                }
+                                HoverHandler { id: ch }
+                                InstallButton {
+                                    anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
+                                    working: card.working
+                                    installed: card.inst
+                                    progress: card.working ? appinst.progress : -1
+                                    stage: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })[appinst.stage] || ""
+                                    busyElsewhere: appinst.busy && !card.working
+                                    canOpen: card.desktop !== "" || card.modelData.installed
+                                    hasMenu: card.desktop !== "" || card.modelData.removable
+                                    onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (foot fehlt?)"))
+                                        : (appinst.install(card.modelData.id) || win.say(appinst.available ? "Gerade läuft schon eine Installation" : "nocta-app-install fehlt"))
+                                    onOpen: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten")
+                                    onMenu: anchor => win.openMenu(anchor, card.desktop, card.modelData.removable, () => appinst.remove(card.modelData.id))
+                                }
                             }
                         }
                     }
-                }
-                Text {
-                    visible: !pk.available
-                    Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: "PackageKit ist nicht erreichbar – Programme aus den Debian-Quellen lassen sich gerade nicht suchen oder installieren."
-                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                }
-                Item { visible: !pk.available; Layout.fillHeight: true }
-                Text {
-                    visible: pk.available
-                    text: pk.busy && (pk.action === "search" || pk.action === "resolve") ? "Suche läuft …"
-                        : win.lastQuery ? (pk.results.length + " Treffer für „" + win.lastQuery + "“") : "Empfohlen"
-                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
-                }
-                ListView {
-                    visible: pk.available
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    clip: true; spacing: 2
+                    Text {
+                        visible: !pk.available
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: "PackageKit ist nicht erreichbar – Programme aus den Debian-Quellen lassen sich gerade nicht suchen oder installieren."
+                        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                    }
+                    Text {
+                        visible: pk.available
+                        text: pk.busy && (pk.action === "search" || pk.action === "resolve") ? "Suche läuft …"
+                            : win.lastQuery ? (pk.results.length + " Treffer für „" + win.lastQuery + "“") : "Empfohlen"
+                        color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
+                    }
+                    }
                     // Anzahl statt Liste: Nach einer Installation bleiben die Zeilen erhalten (Haken-Animation)
-                    model: pk.results.length
-                    delegate: PkgRow { required property int index; pkg: pk.results[index] || ({ id: "", name: "", version: "", repo: "", installed: false }); width: ListView.view.width }
+                    model: pk.available ? shown.length : 0
+                    delegate: PkgRow { required property int index; pkg: pk.results[discoverList.shown[index]] || ({ id: "", name: "", version: "", repo: "", installed: false }); width: ListView.view.width }
                 }
             }
 
@@ -246,70 +271,80 @@ Window {
             ColumnLayout {
                 visible: pk.available && win.page === 1
                 anchors.fill: parent; anchors.margins: Theme.spacingXl; spacing: Theme.spacingLg
-                RowLayout {
-                    Layout.fillWidth: true; spacing: Theme.spacingMd
-                    Column {
-                        Layout.fillWidth: true; spacing: 2
-                        Text { text: pk.updates.length ? pk.updates.length + (pk.updates.length === 1 ? " Update verfügbar" : " Updates verfügbar") : (pk.busy ? "Suche nach Updates …" : "Alles ist aktuell"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
-                        Text {
-                            readonly property int sec: pk.updates.filter(u => u.info === "security").length
-                            readonly property string size: pk.downloadSize > 0 ? " · etwa " + win.mb(pk.downloadSize) : ""
-                            text: (sec ? sec + " davon Sicherheitsupdates" : "Updates kommen aus den Debian-Paketquellen") + size
-                            color: sec ? Theme.colorDanger : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                        }
-                    }
-                    Rectangle {
-                        width: rt.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
-                        color: rm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.colorBorder
-                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                        Text { id: rt; anchors.centerIn: parent; text: "Erneut suchen"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                        MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy; onClicked: pk.refreshCache() }
-                    }
-                    Rectangle {
-                        visible: pk.updates.length > 0
-                        width: ut.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
-                        color: um.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
-                        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                        Text { id: ut; anchors.centerIn: parent; text: "Alle aktualisieren"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() }
-                    }
-                }
-                RowLayout { // Wiederherstellungspunkt vor dem Aktualisieren
-                    visible: pk.updates.length > 0
-                    Layout.fillWidth: true; spacing: Theme.spacingMd
-                    Text {
-                        Layout.fillWidth: true; wrapMode: Text.Wrap
-                        text: pk.snapshotBusy ? "Wiederherstellungspunkt wird angelegt …"
-                            : pk.snapshotNote !== "" ? pk.snapshotNote
-                            : "Vorher einen Wiederherstellungspunkt anlegen. Geht etwas schief, setzt du das System unter Einstellungen → Wiederherstellung zurück."
-                        color: pk.snapshotNote.indexOf("Abgebrochen") === 0 || pk.snapshotNote.indexOf("Kein") === 0 ? Theme.colorWarning : Theme.colorTextSecondary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                    }
-                    NSwitch { id: snapSw; checked: true; enabled: !pk.busy && !pk.snapshotBusy }
-                }
-                Rectangle { // Fortschritt beim Aktualisieren/Suchen
-                    visible: pk.busy && (pk.action === "update" || pk.action === "refresh")
-                    Layout.fillWidth: true; Layout.preferredHeight: 6; radius: 3; color: Theme.colorSurfaceSunken
-                    Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: parent.width * Math.max(0.04, pk.percentage / 100) }
-                }
-                Rectangle { // Neustart nötig (nach dem Aktualisieren)
-                    visible: pk.restartNeeded && !pk.busy
-                    Layout.fillWidth: true; Layout.preferredHeight: 56; radius: Theme.radiusLg
-                    color: Theme.colorAccentSubtle; border.width: 1; border.color: Theme.colorEdgeLight
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingMd; spacing: Theme.spacingMd
-                        Text { Layout.fillWidth: true; text: "Neustart erforderlich – erst danach sind alle Updates aktiv."; elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                        Rectangle {
-                            width: rbt.implicitWidth + 32; height: 34; radius: 17
-                            color: rbm.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
-                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                            Text { id: rbt; anchors.centerIn: parent; text: "Jetzt neu starten"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                            MouseArea { id: rbm; anchors.fill: parent; hoverEnabled: true; onClicked: pk.reboot() }
-                        }
-                    }
-                }
+                // Kopf scrollt mit der Liste mit
                 ListView {
+                    id: updList
+                    property bool touched: false
+                    onMovementStarted: touched = true
                     Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
+                    header: Column {
+                        width: updList.width; spacing: Theme.spacingLg; bottomPadding: Theme.spacingMd
+                        // Wächst der Kopf (Daten kommen später), bleibt die Liste sonst mitten im Kopf stehen
+                        onHeightChanged: if (!updList.touched) updList.positionViewAtBeginning()
+                    RowLayout {
+                        width: parent.width; spacing: Theme.spacingMd
+                        Column {
+                            Layout.fillWidth: true; spacing: 2
+                            Text { text: pk.updates.length ? pk.updates.length + (pk.updates.length === 1 ? " Update verfügbar" : " Updates verfügbar") : (pk.busy ? "Suche nach Updates …" : "Alles ist aktuell"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
+                            Text {
+                                readonly property int sec: pk.updates.filter(u => u.info === "security").length
+                                readonly property string size: pk.downloadSize > 0 ? " · etwa " + win.mb(pk.downloadSize) : ""
+                                text: (sec ? sec + " davon Sicherheitsupdates" : "Updates kommen aus den Debian-Paketquellen") + size
+                                color: sec ? Theme.colorDanger : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                            }
+                        }
+                        Rectangle {
+                            width: rt.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
+                            color: rm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.colorBorder
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Text { id: rt; anchors.centerIn: parent; text: "Erneut suchen"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy; onClicked: pk.refreshCache() }
+                        }
+                        Rectangle {
+                            visible: pk.updates.length > 0
+                            width: ut.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
+                            color: um.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
+                            Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Text { id: ut; anchors.centerIn: parent; text: "Alle aktualisieren"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() }
+                        }
+                    }
+                    RowLayout { // Wiederherstellungspunkt vor dem Aktualisieren
+                        visible: pk.updates.length > 0
+                        width: parent.width; spacing: Theme.spacingMd
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: pk.snapshotBusy ? "Wiederherstellungspunkt wird angelegt …"
+                                : pk.snapshotNote !== "" ? pk.snapshotNote
+                                : "Vorher einen Wiederherstellungspunkt anlegen. Geht etwas schief, setzt du das System unter Einstellungen → Wiederherstellung zurück."
+                            color: pk.snapshotNote.indexOf("Abgebrochen") === 0 || pk.snapshotNote.indexOf("Kein") === 0 ? Theme.colorWarning : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                        }
+                        NSwitch { id: snapSw; checked: true; enabled: !pk.busy && !pk.snapshotBusy }
+                    }
+                    Rectangle { // Fortschritt beim Aktualisieren/Suchen
+                        visible: pk.busy && (pk.action === "update" || pk.action === "refresh")
+                        width: parent.width; height: 6; radius: 3; color: Theme.colorSurfaceSunken
+                        Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: parent.width * Math.max(0.04, pk.percentage / 100) }
+                    }
+                    Rectangle { // Neustart nötig (nach dem Aktualisieren)
+                        visible: pk.restartNeeded && !pk.busy
+                        width: parent.width; height: 56; radius: Theme.radiusLg
+                        color: Theme.colorAccentSubtle; border.width: 1; border.color: Theme.colorEdgeLight
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingMd; spacing: Theme.spacingMd
+                            Text { Layout.fillWidth: true; text: "Neustart erforderlich – erst danach sind alle Updates aktiv."; elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            Rectangle {
+                                width: rbt.implicitWidth + 32; height: 34; radius: 17
+                                color: rbm.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
+                                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                                Text { id: rbt; anchors.centerIn: parent; text: "Jetzt neu starten"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                                MouseArea { id: rbm; anchors.fill: parent; hoverEnabled: true; onClicked: pk.reboot() }
+                            }
+                        }
+                    }
+                    }
                     model: pk.updates
                     delegate: Column {
                         id: ud

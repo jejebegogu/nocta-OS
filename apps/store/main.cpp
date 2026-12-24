@@ -2,6 +2,7 @@
 // Herstellerquellen. Transparenter Grund, Glas vom Compositor.
 #include "motion.h"
 #include "appactions.h"
+#include "appstream.h"
 #include "iconprovider.h"
 #include "pk.h"
 #include "popular.h"
@@ -26,6 +27,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("actions", &actions);
     Pk pk;
     engine.rootContext()->setContextProperty("pk", &pk);
+    AppStream appstream; // Namen, Beschreibungen und Symbole der Debian-Pakete (DEP-11)
+    engine.rootContext()->setContextProperty("appstream", &appstream);
     Popular popular;
     engine.rootContext()->setContextProperty("popular", &popular);
     WinGet winget;
