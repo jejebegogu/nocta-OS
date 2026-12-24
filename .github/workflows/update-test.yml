@@ -49,4 +49,5 @@ jobs:
           image/run-qemu.sh build/nocta.img --test 2>&1 | tee build/update-test.log
       - name: Update-Ergebnis
         if: always()
-        run: grep -a "NOCTA-DRM-LOG: update" build/update-test.log || echo "keine Update-Zeilen im Log"
+        run: |
+          grep -a "NOCTA-DRM-LOG: update" build/update-test.log || echo "keine Update-Zeilen im Log"
