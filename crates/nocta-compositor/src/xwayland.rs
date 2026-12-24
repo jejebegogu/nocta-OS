@@ -311,6 +311,22 @@ impl XwmHandler for Nocta {
             if let Some(py) = py {
                 geo.loc.y = py;
             }
+        } else if let Some(win) = window_of(self, &x).filter(|_| !x.is_override_redirect() && !x.is_maximized()) {
+            // Abgebildete Fenster (Electron stellt nach dem Öffnen oft seine alte Größe ein)
+            // bleiben im nutzbaren Bereich: nicht unter Leiste und Dock, Titelleiste sichtbar
+            if let Some(area) = self.output_of_window(&win).and_then(|o| self.usable_area(&o)) {
+                let top = crate::decorations::frame_top(&win);
+                let area: Rectangle<i32, Logical> =
+                    Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, (area.size.h - top).max(1)).into());
+                geo.size.w = geo.size.w.clamp(1, area.size.w);
+                geo.size.h = geo.size.h.clamp(1, area.size.h);
+                geo.loc.x = geo.loc.x.clamp(area.loc.x, area.loc.x + area.size.w - geo.size.w);
+                geo.loc.y = geo.loc.y.clamp(area.loc.y, area.loc.y + area.size.h - geo.size.h);
+                if geo.loc != x.geometry().loc {
+                    self.space.map_element(win, geo.loc, false);
+                    self.needs_redraw = true;
+                }
+            }
         }
         let _ = x.configure(geo);
     }

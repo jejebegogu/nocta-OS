@@ -408,8 +408,11 @@ user_session_env() {
     install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg
     chmod o+x "$rt"; chmod 666 "$rt/wl-test" 2>/dev/null
     DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1
-    echo "HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg WAYLAND_DISPLAY=$rt/wl-test DISPLAY=:$xd XDG_CURRENT_DESKTOP=Nocta"
+    echo "HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg WAYLAND_DISPLAY=$rt/wl-test DISPLAY=:$xd XDG_CURRENT_DESKTOP=Nocta XDG_SESSION_TYPE=wayland"
 }
+# Wie nocta-session: eigener Sitzungsbus (Flatpak und Electron brauchen ihn)
+SESSION_BUS=""
+command -v dbus-run-session >/dev/null 2>&1 && SESSION_BUS="dbus-run-session --"
 
 # Anzahl Fenster und ihre Titel (Wayland und X11) aus der Fensterliste
 win_count() { echo "$1" | grep -o '"app_id":' | wc -l; }
@@ -438,7 +441,7 @@ apps_check() {
         msg="$msg ${id}inst=ok"
         before=$(win_count "$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)")
         # shellcheck disable=SC2086
-        runuser -u nocta -- env $uenv "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
+        runuser -u nocta -- env $uenv $SESSION_BUS "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
         ap=$!
         i=0 titles=""
         while [ $i -lt 12 ]; do
@@ -478,7 +481,7 @@ apps_check() {
         fi
         before=$(win_count "$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)")
         # shellcheck disable=SC2086
-        runuser -u nocta -- env $uenv "$@" >/run/nocta-app-$id-run.log 2>&1 &
+        runuser -u nocta -- env $uenv $SESSION_BUS "$@" >/run/nocta-app-$id-run.log 2>&1 &
         i=0 now=0 titles=""
         while [ $i -lt 12 ]; do
             sleep 10; i=$((i + 1))
@@ -528,7 +531,7 @@ steam_check() {
     # laufen beide als derselbe Benutzer, dort ist das nicht nötig).
     uenv=$(user_session_env)
     # shellcheck disable=SC2086
-    runuser -u nocta -- env $uenv PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
+    runuser -u nocta -- env $uenv $SESSION_BUS PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
     st_pid=$!
     i=0
     while [ $i -lt 40 ]; do
@@ -542,7 +545,17 @@ steam_check() {
         if echo "$sw" | grep -q '"title":"Steam installer"'; then
             [ -s /run/nocta-steam-installer.png ] || { nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-steam-installer.png"}' >/dev/null 2>&1 \
                 && send_shot 12 /run/nocta-steam-installer.png; }
-            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":28}' >/dev/null 2>&1
+            # „Install“ ist der rechte Knopf unten im Dialog (Eingabe wählt „Cancel“)
+            obj=$(echo "$sw" | grep -o '{[^{}]*"title":"Steam installer"[^{}]*}' | head -n1)
+            num() { echo "$obj" | grep -o "\"$1\":-*[0-9]*" | head -n1 | cut -d: -f2; }
+            wx=$(num x) wy=$(num y) ww=$(num width) wh=$(num height)
+            if [ -n "$wx" ] && [ -n "$wh" ]; then
+                cx=$((wx + ww * 3 / 4)) cy=$((wy + wh - 46))
+                log "NOCTA-DRM-LOG: steam: klicke Install bei $cx,$cy"
+                nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"pointer\",\"x\":$cx,\"y\":$cy}" >/dev/null 2>&1
+                nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"pointer","button":"press"}' >/dev/null 2>&1
+                nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"pointer","button":"release"}' >/dev/null 2>&1
+            fi
         fi
         # Anmeldefenster erreicht: weiter kommt man ohne Konto nicht
         echo "$titles" | grep -qi 'sign in\|anmelden\|login' && { msg="$msg steamlogin=ok"; break; }
