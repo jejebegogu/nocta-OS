@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-19.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24
+- Windows-Kompatibilität: Mit Visual Studio gebaute Programme laufen (D-053). Neu sind die restliche
+  C-Laufzeit, C++-Ausnahmen nach FH4, überlappte E/A mit Completion Ports, benannte Pipes,
+  Job-Objekte, Fasern (64 Bit), Konsolentasten, Ordnerüberwachung und lesbare Zertifikatsspeicher.
+  Nachweis: Testsuite von nocta-pe in 64 und 32 Bit, neue Testprogramme `tests/pe/overlapped.c`,
+  `runtime.c` und `msvc_eh.cpp`. Von Hand in einer Wegwerf-Umgebung liefen Node 22, Python 3.15,
+  CMake, 7-Zip, SQLite, ripgrep, clang-format und Cppcheck (Tabelle in COMPATIBILITY.md). Offen:
+  cmd.exe (KI-PE-007), Windows-eigenes TLS (KI-PE-048).
 ### 2026-12-23
 - Schließen als schwarzes Loch: Das Fenster knittert (Kacheln verziehen sich), dann zieht ein Wirbel
   alles in ein Loch in der Mitte (Kern mit Lagunen-Ring), innen zuerst. 470 ms, nur Verschiebung und

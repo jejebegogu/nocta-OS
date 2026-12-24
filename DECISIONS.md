@@ -641,3 +641,16 @@ deckt ältere Geräte ab. Verwalten über system-config-printer, erreichbar unte
 Eingabe & Geräte → Drucker. Der Benutzer ist in `lpadmin` (Image und Installer). Boot-Test
 `print=ok`: Druckdienst läuft, Gruppe stimmt, Verwaltung installiert.
 **Folgen:** Kein echter Drucker getestet; Scannen fehlt (KI-PRINT-001).
+
+## D-053 · 2026-12-24 · angenommen · Überlappte E/A und Speicherverwaltung in nocta-pe
+**Kontext:** Node, Python (asyncio) und viele Dienste hängen an überlappter E/A mit Completion
+Ports und benannten Pipes. V8 reserviert außerdem viele Gigabyte Adressraum, was die bisherige
+Buchführung je Speicherseite sprengte.
+**Entscheidung:** Nocta führt überlappte Aufträge selbst aus (`win/aio.rs`) und stellt die
+Ergebnisse über Ereignis, APC oder Completion Port zu. Benannte Pipes sind lokale Unix-Sockets.
+VirtualAlloc führt Bereiche statt einzelner Seiten und richtet Reservierungen wie Windows auf
+64 KiB aus. Grundlage ist allein die öffentliche Microsoft-Dokumentation.
+**Alternativen:** Überlappte Aufrufe synchron ausführen (verworfen: Programme, die auf ein
+späteres Ereignis warten, blockieren sich selbst); io_uring (verworfen vorerst: in Containern und
+gehärteten Systemen oft gesperrt).
+**Folgen:** Handles lassen sich weiterhin nicht zwischen beliebigen Prozessen teilen (KI-PE-007).

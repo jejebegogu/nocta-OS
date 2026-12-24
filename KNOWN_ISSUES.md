@@ -3,6 +3,12 @@
 Format: ID · Komponente · Beschreibung · Workaround/Plan.
 
 ## nocta-pe
+- **KI-PE-048** · SSPI ohne Sicherheitspakete (seit 2026-12-24): secur32 meldet
+  SEC_E_SECPKG_NOT_FOUND für Schannel, Negotiate, NTLM und Kerberos. Programme, die TLS nur über
+  Windows machen (z. B. curl aus Windows), können kein HTTPS. Programme mit eigenem TLS (OpenSSL,
+  z. B. Node und Python) sind nicht betroffen. Plan: eigenes Schannel über rustls.
+- **KI-PE-049** · Job-Objekte (seit 2026-12-24): gelten nur im Prozess, der sie anlegt.
+  Grenzen für Speicher, Rechenzeit oder Prozesszahl werden mit ERROR_NOT_SUPPORTED abgelehnt.
 - **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft keine
   Authenticode-Signaturen und meldet TRUST_E_PROVIDER_UNKNOWN (einmalige Meldung auf stderr);
   Programme, die nur signierte DLLs laden wollen, lehnen sie deshalb ab. Register-
@@ -24,7 +30,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   StatusNotifierItem bzw. eigener Infobereich in nocta-shell.
 - **KI-PE-046** · Ordner- und Geräteüberwachung (seit 2026-12-19): FindFirstChangeNotification nutzt
   inotify (Unterordner bis 4096); FILE_NOTIFY_CHANGE_SECURITY wird auf Attributänderungen
-  abgebildet. ReadDirectoryChangesW fehlt noch. RegisterDeviceNotification nimmt Anmeldungen an,
+  abgebildet. ReadDirectoryChangesW gibt es seit 2026-12-24. RegisterDeviceNotification nimmt Anmeldungen an,
   es kommen aber nie WM_DEVICECHANGE-Meldungen (kein Gerätedienst angebunden). SuspendThread
   bleibt unmöglich (KI-PE-015); die Meldung erscheint jetzt nur einmal je Prozess.
 - **KI-PE-045** · Dateiänderungs-Meldungen (seit 2026-12-19): SHChangeNotifyRegister beobachtet
@@ -62,15 +68,16 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   geht nicht. Ordinalzahl 205 ist aus dem Aufruf von WinSCP erschlossen (Microsoft
   veröffentlicht die msi-Ordinalzahlen nicht).
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
-  AF_UNIX; TCP/UDP). Nicht umgesetzt: überlappte E/A (OVERLAPPED, Completion-Routinen, I/O
-  Completion Ports), Erweiterungsfunktionen (AcceptEx, ConnectEx, TransmitFile), WSAPROTOCOL_INFO,
-  QoS, Namensraum-Anbieter (WSALookupService*), getservbyname/getprotobyname. WSAAsyncSelect/
+  AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
+  seit 2026-12-24 (D-053). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
+  (WSALookupService*). WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
   Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
   CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
-  Schlüssel, Hashes oder Container; Zertifikate fehlen ganz. Das eingebaute regsvr32 kennt /s
+  Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Zertifikatsspeicher sind nur lesbar;
+  Kettenprüfung (CertGetCertificateChain) und BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
   Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
@@ -168,9 +175,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   `unhandled.c`). Offen: (a) `longjmp` springt ohne Abwickeln (kein `__finally`/Destruktor zwischen
   setjmp und longjmp); (b) Stapelüberlauf (STATUS_STACK_OVERFLOW) und Guard-Pages werden nicht
   gemeldet – ein Überlauf beendet den Prozess per SIGSEGV; (c) MSVC-C++-Ausnahmen laufen über
-  `__CxxFrameHandler3`/`_CxxThrowException` (Test mit clang im MSVC-ABI); es fehlen
-  `__CxxFrameHandler4` (vcruntime140_1, Standard neuerer MSVC-Versionen), Ausnahmespezifikationen und
-  `std::current_exception`, und ein mit echtem MSVC gebautes Programm wurde noch nicht getestet;
+  `__CxxFrameHandler3` und seit 2026-12-24 `__CxxFrameHandler4`; mit echtem MSVC gebaute Programme
+  (Cppcheck, Python) laufen damit; es fehlen Ausnahmespezifikationen;
   (d) Exitcode eines Absturzes ist unter Linux nur das unterste Byte des Ausnahmecodes (0xC0000005 → 5);
   (e) Thread-Prioritäten werden gespeichert, ändern aber die Linux-Planung nicht;
   (f) `GetProcAddress` kennt nur eingebaute DLLs, `LoadLibrary` fremder DLLs fehlt (→ KI-PE-003-Umfeld).
@@ -184,17 +190,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-005** · `GetModuleHandle` liefert für eingebaute DLLs 0, da sie kein PE-Image im Speicher
   besitzen. Programme, die per `GetProcAddress(GetModuleHandle("kernel32"))` suchen, scheitern. Plan:
   synthetische Modul-Images mit Exporttabelle (W3).
-- **KI-PE-006** · Threads, Grenzen: `SuspendThread` und `TerminateThread` fehlen (Import bricht klar
+- **KI-PE-006** · Threads, Grenzen: `SuspendThread`, `TerminateThread` und Fasern in 32 Bit fehlen (Import bricht klar
   ab); TLS-Blöcke beendeter Threads werden nicht freigegeben; `ExitThread` im Hauptthread beendet den
   ganzen Prozess (Windows: erst mit dem letzten Thread); ein zweites `Create*` mit gleichem Namen
   liefert dasselbe Handle statt eines neuen; alle wartbaren Objekte teilen eine Sperre (einfach und
   korrekt, bei sehr vielen Threads langsamer). Plan: nach Bedarf.
 - **KI-PE-007** · Prozesse, Grenzen: kein CREATE_SUSPENDED, keine Handle-Vererbung außer den drei
   Standard-Handles (STARTF_USESTDHANDLES), keine Suche über `PATH`, Startinfo-Felder für Fenster
-  werden ignoriert. Plan: mit W6 (Fenster) und W7 (Installer) nach Bedarf.
-- **KI-PE-008** · UCRT-Lücken: wscanf-Varianten, Locale (`setlocale`), Interlocked*SList und C++-Ausnahmen
-  (`_CxxThrowException`, W5) fehlen – Programme brechen beim Aufruf mit `DLL!Name` ab. Noch kein Test
-  mit einer echten MSVC-Binärdatei (kein MSVC in der Build-Umgebung). Plan: W3-Rest.
+  werden ignoriert. DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
+  scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
+  braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016). cmd.exe gibt
+  es nicht, daher laufen `system()` und .bat-Dateien nicht.
+- **KI-PE-008** · UCRT-Lücken: wscanf-Varianten und andere Gebietsschemas als „C“ fehlen – Programme brechen
+  beim Aufruf mit `DLL!Name` ab.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
@@ -304,8 +312,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   In der VM nachgewiesen (Lauf zu 6a7c487, `exe=ok`): `./hallo.exe eins` startet über binfmt,
   Ausgabe und Exitcode 42 stimmen. Doppelklick (Konsolenfenster) noch nicht in der VM geprüft.
 - **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
-  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). Es fehlen
-  RegNotifyChangeKeyValue, RegSaveKey/RegLoadKey, Sicherheit (RegGetKeySecurity), WOW64-Ansichten
+  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). RegNotifyChangeKeyValue,
+  RegSaveKey, RegLoadKey und RegConnectRegistry zu anderen Rechnern melden einen Fehler. Es fehlen Sicherheit (RegGetKeySecurity), WOW64-Ansichten
   (KEY_WOW64_32KEY wird ignoriert), flüchtige Schlüssel (REG_OPTION_VOLATILE wird gespeichert),
   Klassen-Namen und Zeitstempel der letzten Änderung (immer 0). HKEY_CLASSES_ROOT überlagert
   HKCU\Software\Classes nicht. Nachgewiesen mit `tests/pe/registry.c` über drei Prozesse.
