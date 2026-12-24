@@ -57,7 +57,7 @@ pub const AREAS: &[(&str, &str)] = &[
     ("maximize", "Maximieren und Andocken"),
     ("switcher", "Fensterwechsel (Alt+Tab)"),
     ("shell", "Dock, Leiste, Starter und Kontrollzentrum"),
-    ("island", "Insel"),
+    ("island", "Insel und Desktop-Widgets"),
     ("files", "Dateien (Ordner öffnen)"),
     ("appcenter", "App-Center"),
     ("apps", "Andere Nocta-Apps"),
@@ -165,6 +165,21 @@ pub fn set_area(area: &'static str) {
 }
 static AREA: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
+thread_local!(static INNER: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) });
+
+/// `f` ausführen, wobei neue Animationen zum Bereich `area` gehören – für Flächen, die in einem
+/// anderen Bereich stecken (die Insel läuft im Prozess der Leiste).
+pub fn in_area<T>(area: &'static str, f: impl FnOnce() -> T) -> T {
+    let old = INNER.replace(Some(area));
+    let r = f();
+    INNER.set(old);
+    r
+}
+
+fn current_area() -> &'static str {
+    INNER.get().or(AREA.get().copied()).unwrap_or("")
+}
+
 /// Dauer einer Animation von `ms` Millisekunden im Bereich `area` nach Tempo, Abschaltung
 /// und Zeitlupe (NOCTA_ANIM_SLOW). Null heißt: sofort am Ziel.
 pub fn scaled(area: &str, ms: u32) -> Duration {
@@ -185,7 +200,7 @@ pub struct Anim {
 
 impl Anim {
     pub fn new(from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
-        Self::new_in(AREA.get().copied().unwrap_or(""), from, to, ms, curve)
+        Self::new_in(current_area(), from, to, ms, curve)
     }
     /// Wie `new`, aber im angegebenen Bereich (z. B. "switcher" im Compositor)
     pub fn new_in(area: &'static str, from: f32, to: f32, ms: u32, curve: [f32; 4]) -> Self {
@@ -193,14 +208,7 @@ impl Anim {
     }
     /// Fester Wert (keine Bewegung)
     pub fn still(v: f32) -> Self {
-        Anim {
-            from: v,
-            to: v,
-            start: Instant::now(),
-            dur: Duration::ZERO,
-            curve: [0.0, 0.0, 1.0, 1.0],
-            area: AREA.get().copied().unwrap_or(""),
-        }
+        Anim { from: v, to: v, start: Instant::now(), dur: Duration::ZERO, curve: [0.0, 0.0, 1.0, 1.0], area: current_area() }
     }
     pub fn progress_at(&self, now: Instant) -> f32 {
         if self.dur.is_zero() {
@@ -246,6 +254,12 @@ mod tests {
         assert_eq!(Prefs::parse("speed=0,5").speed, 0.5);
         assert!(!Prefs::parse("all=off").enabled("open"));
         assert_eq!(Prefs::parse("").factor("x"), 1.0);
+    }
+
+    #[test]
+    fn inner_area_ends_with_its_block() {
+        assert_eq!(in_area("island", || (current_area(), in_area("apps", current_area), current_area())), ("island", "apps", "island"));
+        assert_eq!(current_area(), "");
     }
 
     #[test]

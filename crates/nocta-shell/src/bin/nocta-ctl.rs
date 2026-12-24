@@ -20,6 +20,10 @@
 //!                                         ohne confirm zurück), Antwort als JSON
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…]})
+//! nocta-ctl island media|timer|pomodoro|calc|weather|agenda|toggle|close → Seite der Insel auf-/zuklappen
+//! nocta-ctl widgets [add ART | remove NUMMER | island JSON] → Desktop-Widgets und Inselseiten (JSON)
+//! nocta-ctl weather search NAME | set JSON | off → Ort fürs Wetter
+//! nocta-ctl calendar set | clear        → iCal-Adresse von stdin in den Schlüsselbund legen bzw. löschen
 //! nocta-ctl sound                      → Systemklänge: Aktionen, Lautstärken, eigene Klänge (JSON)
 //! nocta-ctl sound play AKTION          → Klang einer Aktion spielen (still, wenn ausgeschaltet)
 //! nocta-ctl sound preview AKTION | try DATEI → probehören (auch wenn ausgeschaltet)
@@ -43,6 +47,7 @@ fn main() {
             let m = nocta_design::motion::prefs();
             let areas: Vec<_> = nocta_design::motion::AREAS.iter().map(|(k, n)| json!({"key": k, "name": n})).collect();
             let motion = json!({"speed": m.speed, "all_off": m.all_off, "off": m.off, "areas": areas});
+            let look = json!({"grain": (nocta_design::look::look().grain * 100.0).round() as i32});
             let v = json!({
                 "volume": s.volume.as_ref().map(|v| json!({"level": v.level, "muted": v.muted})),
                 "brightness": s.brightness,
@@ -57,6 +62,7 @@ fn main() {
                     .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
                 // Zeiger finden (Schütteln, Strg-Tropfen); null ohne Compositor
                 "motion": motion,
+                "look": look,
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
                     .map(|r| json!({"shake": r["shake"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
@@ -136,12 +142,124 @@ fn main() {
                 cfg = next;
             }
             let ids = |s: Section| cfg.section(s).iter().map(|w| w.id()).collect::<Vec<_>>();
-            let widgets: Vec<_> = Widget::ALL.iter().map(|w| json!({"id": w.id(), "name": w.name()})).collect();
+            let placed = Section::ALL.into_iter().flat_map(|s| cfg.section(s).clone()).filter(|w| matches!(w, Widget::Separator(_)));
+            let extra = cfg.hidden().into_iter().filter(|w| matches!(w, Widget::Separator(_)));
+            let widgets: Vec<_> =
+                Widget::ALL.into_iter().chain(placed).chain(extra).map(|w| json!({"id": w.id(), "name": w.name()})).collect();
             println!(
                 "{}",
                 json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets})
             );
             true
+        }
+        ["widgets", rest @ ..] => {
+            // Desktop-Widgets und Seiten der Insel (nocta-widgets und die Leiste lesen die Dateien neu)
+            use nocta_shell::island;
+            use nocta_shell::pages::Page;
+            use nocta_shell::widgets::{Kind, Layout, Note};
+            let (mut l, mut c) = (Layout::load(), island::Config::load());
+            let saved = match rest {
+                [] => Ok(()),
+                ["add", kind] if Kind::from_id(kind).is_some() => {
+                    // Bildschirm mit dem Zeiger, sonst der erste
+                    let outs = nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000).and_then(|v| v["outputs"].as_array().cloned());
+                    let outs = outs.unwrap_or_default();
+                    let o = outs.iter().find(|o| o["pointer"] == true).or(outs.first()).cloned().unwrap_or_default();
+                    let n = |k: &str, d: i64| o[k].as_i64().unwrap_or(d) as i32;
+                    let used = |id: u32| Note::path(id).is_some_and(|p| p.exists());
+                    if let Some(k) = Kind::from_id(kind) {
+                        l.add(k, o["name"].as_str().unwrap_or(""), (n("width", 1920), n("height", 1080)), None, used);
+                    }
+                    l.save()
+                }
+                ["remove", id] if id.parse::<u32>().is_ok() => {
+                    l.remove(id.parse().unwrap_or(0));
+                    l.save()
+                }
+                ["island", cfg] if serde_json::from_str::<serde_json::Value>(cfg).is_ok_and(|v| v.is_object()) => {
+                    c = island::Config::parse(cfg);
+                    c.save()
+                }
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl widgets [add ART | remove NUMMER | island JSON]");
+                    std::process::exit(2);
+                }
+            };
+            let place = nocta_shell::weather::Place::load();
+            println!(
+                "{}",
+                json!({
+                    "ok": saved.is_ok(),
+                    "error": saved.as_ref().err().map(|e| format!("nicht gespeichert: {e}")),
+                    "kinds": Kind::ALL.iter().map(|k| json!({"id": k.id(), "name": k.name()})).collect::<Vec<_>>(),
+                    "items": l.items.iter().map(|i| json!({"id": i.id, "kind": i.kind.id(), "name": i.kind.name()})).collect::<Vec<_>>(),
+                    "pages": Page::ALL.iter().map(|p| json!({"id": p.id(), "name": p.name(), "on": c.pages.contains(p), "quick": c.quick.contains(p)})).collect::<Vec<_>>(),
+                    "fill": c.fill,
+                    "calendar_window": c.calendar_window,
+                    "calendar": nocta_shell::agenda::configured(),
+                    "weather": place.map(|p| p.name),
+                })
+            );
+            saved.is_ok()
+        }
+        ["weather", rest @ ..] => {
+            use nocta_shell::weather::{self, Place};
+            let r = match rest {
+                ["search", name] => match weather::search(name) {
+                    Some(l) => {
+                        json!({"ok": true, "places": l.iter().map(|(label, p)| json!({"label": label, "place": p.json()})).collect::<Vec<_>>()})
+                    }
+                    None => json!({"ok": false, "error": "Die Ortssuche ist nicht erreichbar."}),
+                },
+                ["set", place] => match serde_json::from_str(place).ok().and_then(|v| Place::from_json(&v)).map(|p| p.save()) {
+                    Some(Ok(())) => json!({"ok": true}),
+                    Some(Err(e)) => json!({"ok": false, "error": format!("nicht gespeichert: {e}")}),
+                    None => json!({"ok": false, "error": "ungültiger Ort"}),
+                },
+                ["off"] => {
+                    Place::clear();
+                    json!({"ok": true})
+                }
+                _ => {
+                    eprintln!("Aufruf: nocta-ctl weather search NAME | set JSON | off");
+                    std::process::exit(2);
+                }
+            };
+            println!("{r}");
+            r["ok"] == true
+        }
+        ["calendar", cmd @ ("set" | "clear")] => {
+            // Die iCal-Adresse ist ein Geheimnis: nur über stdin, nie in Argumenten oder Ausgaben
+            use nocta_shell::{agenda, bar};
+            let r = if *cmd == "set" {
+                let mut url = String::new();
+                let _ = std::io::stdin().read_line(&mut url);
+                agenda::store_url(&url).and_then(|_| agenda::fetch().map(|_| ()).inspect_err(|_| agenda::clear_url()))
+            } else {
+                agenda::clear_url();
+                Ok(())
+            };
+            if r.is_ok() && *cmd == "set" {
+                // Der Lauftext erscheint gleich in der Leiste, falls er dort noch nicht liegt
+                let mut cfg = bar::Config::load();
+                if cfg.find(bar::Widget::Agenda).is_none() {
+                    cfg.place(bar::Widget::Agenda, bar::Section::Left, usize::MAX);
+                    let _ = cfg.save();
+                }
+            }
+            println!("{}", json!({"ok": r.is_ok(), "error": r.as_ref().err()}));
+            r.is_ok()
+        }
+        ["island", page] => {
+            // Seite der Insel auf- oder zuklappen (Super+C öffnet so den Rechner)
+            use std::io::Write;
+            let sent = nocta_shell::panel_socket()
+                .and_then(|p| std::os::unix::net::UnixStream::connect(p).ok())
+                .is_some_and(|mut s| writeln!(s, "{page}").is_ok());
+            if !sent {
+                eprintln!("Leiste nicht erreichbar (läuft nocta-panel?)");
+            }
+            sent
         }
         ["idle", rest @ ..] => {
             // Leerlauf: Bildschirm aus / Sperre nach Sekunden (0 = nie), Compositor speichert
@@ -330,6 +448,10 @@ fn main() {
             m.speed = f.clamp(0.5, 3.0);
             nocta_design::motion::save_prefs(&m).is_ok()
         }),
+        // Körnung des Glases in Prozent (Einstellungen → Anzeige)
+        ["set", "grain", v] => v
+            .parse::<f32>()
+            .is_ok_and(|p| nocta_design::look::save(&nocta_design::look::Look { grain: (p / 100.0).clamp(0.0, 1.0) }).is_ok()),
         ["set", "motion_all", on @ ("on" | "off")] => {
             let mut m = nocta_design::motion::prefs();
             m.all_off = *on == "off";
@@ -350,7 +472,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 1-3|update_check on|off|pip on|off|shake_to_find on|off|ctrl_ripple on|off|cursor_theme NAME|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

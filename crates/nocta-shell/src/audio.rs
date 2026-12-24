@@ -38,7 +38,17 @@ fn s(v: &Value) -> String {
 /// Monitor-Quellen (Mitschnitt eines Ausgangs) gelten nicht als Mikrofon.
 pub fn parse_dump(text: &str) -> Graph {
     let mut g = Graph::default();
-    let Ok(Value::Array(objs)) = serde_json::from_str::<Value>(text) else { return g };
+    // Ändert sich der Graph während der Ausgabe, schreibt pw-dump mehrere Listen hintereinander;
+    // spätere Einträge ersetzen frühere mit derselben Nummer.
+    let mut objs: Vec<Value> = Vec::new();
+    for list in serde_json::Deserializer::from_str(text).into_iter::<Vec<Value>>().map_while(Result::ok) {
+        for o in list {
+            match objs.iter_mut().find(|x| x["id"] == o["id"]) {
+                Some(x) => *x = o,
+                None => objs.push(o),
+            }
+        }
+    }
     for o in &objs {
         let ty = o["type"].as_str().unwrap_or_default();
         if ty.ends_with(":Metadata") && o["props"]["metadata.name"] == "default" {
@@ -150,6 +160,17 @@ pub fn state_json() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_lists_in_one_dump_are_joined() {
+        let node = |id: u32, app: &str| {
+            json!([{"id": id, "type": "PipeWire:Interface:Node",
+                "info": {"props": {"media.class": "Stream/Output/Audio", "application.name": app}}}])
+        };
+        let g = parse_dump(&format!("{}\n{}\n{}\n", node(1, "a"), node(2, "b"), node(1, "c")));
+        let got: Vec<_> = g.streams.iter().map(|s| (s.id, s.label.as_str())).collect();
+        assert_eq!(got, [(1, "c"), (2, "b")]);
+    }
 
     #[test]
     fn parses_real_pw_dump() {

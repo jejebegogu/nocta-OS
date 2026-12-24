@@ -621,7 +621,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 if let Some(r) = icons::rounded(PAD, cy - 6.0, 22.0, 12.0, 3.0) {
                     pm.stroke_path(&r, &paint(t.color("text-secondary"), 1.0), &stroke(1.5), Transform::identity(), None);
                 }
-                let fill = if b.percent <= 15 && !b.charging { t.color("danger") } else { t.color("accent") };
+                let fill = crate::bar::battery_color(b.percent, b.charging, t.color("accent"));
                 if let Some(r) = icons::rounded(PAD + 2.5, cy - 3.5, 17.0 * b.percent as f32 / 100.0, 7.0, 1.5) {
                     pm.fill_path(&r, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
                 }

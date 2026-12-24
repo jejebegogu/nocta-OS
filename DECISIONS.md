@@ -768,6 +768,9 @@ gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Ein
 hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
 höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
 Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
+**Nachtrag 2026-12-24:** Auf guten Kopfhörern klangen Mitteilungen noch zu hell (Oktave um 500 Hz, harter
+Einsatz). Obertöne fallen jetzt in allen Klängen ab 380 Hz („hoch“: 640) steil ab, Meldungen setzen
+weicher ein und halten ihre Lautstärke; `generate.py` prüft beides.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.
@@ -906,3 +909,59 @@ Nocta-Kürzel (Starter, Terminal, Dateien, Schließen, …) lassen sich umbelege
 Überschneidungen mit üblichen Programm-Kürzeln (Strg+Y = Wiederholen …) und Doppelbelegungen
 zeigen einen Hinweis, verboten wird nichts. Super+Pfeile, Alt+Tab und Medientasten bleiben fest.
 Neu ist Super+Eingabe für das Terminal.
+
+## D-090 · 2026-12-24 · angenommen · Die Insel ist eine eigene Fläche über der Leiste
+**Kontext:** Der Auftraggeber will oben Medien, Timer, Rechner, Wetter und Termine wie bei einer
+„Dynamic Island“, mit aufwendigen Animationen und frei wählbar.
+**Entscheidung:** Die Insel ist ein Baustein der Leiste (`island`), gezeichnet wird sie aber auf
+einer eigenen Layer-Fläche (`nocta-island`) im selben Prozess. So ragt sie weit unter die Leiste,
+ohne dass diese größer wird. Der Umriss ist ein Abstandsfeld mit weicher Vereinigung: Pillen
+schnüren sich wie Tropfen ab und fließen wieder zusammen. Breite, Höhe und Deckkraft laufen über
+Federn, Inhalte werden mit Unschärfe überblendet. Zugeklappt zeigt sie die Schnellansicht (ab Werk
+Medien, Timer, Pomodoro), jede laufende Sache mit eigener Pille; ein Klick klappt die passende
+Seite auf, alle anderen stehen als Reiter darunter. Was in der Schnellansicht liegt, welche Reiter
+es gibt und ob sich der Kreis der Timer füllt oder leert, steht nur in den Einstellungen.
+**Medien:** Steuerung und Cover über MPRIS, damit Spotify, Browser (YouTube) und jeder andere Player
+ohne Sonderweg gehen. Lautstärke ist die der App in PipeWire, sonst die des Players. Die Balken
+zeigen den echten Pegel (`pw-record` am Ausgang), nichts Erfundenes; sie laufen nur, solange etwas
+spielt.
+**Alternativen:** Leiste höher machen und den Rest durchsichtig lassen (verworfen: verdeckt Klicks,
+unnötig große Bilder); Qt/QML (verworfen: D-015, zweiter Prozess in der Leiste).
+**Folgen:** Bewegung folgt Einstellungen → Animationen (Bereich „island“). Bedienbar auch mit
+`nocta-ctl island …`.
+
+## D-091 · 2026-12-24 · angenommen · Desktop-Widgets als eigene Glasflächen
+**Entscheidung:** `nocta-widgets` legt je Widget eine Layer-Fläche auf die Ebene „Bottom“: über dem
+Hintergrund, unter allen Fenstern, mit dem Glas des Compositors. Ziehen rastet auf 8 px ein,
+Rechtsklick entfernt oder fügt hinzu. Damit der Rechtsklick auf den leeren Schreibtisch ankommt,
+liegt eine unsichtbare Fläche `nocta-desktop` ganz unten; der Compositor zeichnet sie nicht.
+Widgets und Insel teilen sich Seiten und Zustand (Timer liegen in einer gemeinsamen Datei), deshalb
+zeigt beides immer dasselbe. Anordnung: `~/.config/nocta/widgets`, Notizen als Textdateien unter
+`~/.local/share/nocta/notes`.
+**Alternativen:** Ein großes durchsichtiges Fenster (verworfen: Glas und Klicks für jede Lücke
+einzeln ausschneiden, bei jeder Änderung den ganzen Bildschirm neu zeichnen).
+
+## D-092 · 2026-12-24 · angenommen · Wetter über Open-Meteo, Google Kalender über iCal
+**Wetter:** [Open-Meteo](https://open-meteo.com/en/docs) braucht weder Konto noch Schlüssel. Der Ort
+wird eingetippt, Nocta ermittelt keinen Standort. Ohne Ort wird nichts abgefragt.
+**Kalender:** Gelesen wird die „Geheime Adresse im iCal-Format“ aus den Google-Einstellungen. Das
+geht ohne eigene Google-App und ohne Anmeldung in Nocta und mit jedem anderen Kalender, der iCal
+anbietet. Wer die Adresse kennt, kann den Kalender lesen, deshalb liegt sie im Schlüsselbund
+(`secret-tool`), kommt über stdin und steht in keinem Protokoll. Ein Klick auf den Lauftext öffnet
+Google Kalender im Browser oder als eigenes Fenster (wählbar).
+**Alternativen:** Google-Calendar-API mit OAuth (verworfen: verlangt eine von Google geprüfte App und
+einen geheimen Schlüssel im offenen Quelltext).
+**Folgen:** Nur lesen, Termine erscheinen nach dem nächsten Abruf (alle 10 Minuten); wie schnell
+Google Änderungen in die iCal-Datei schreibt, bestimmt Google.
+
+## D-093 · 2026-12-24 · angenommen · X11-Fenster: Nocta-Rahmen, wenn sie keinen eigenen haben
+**Kontext:** Electron-Apps über Xwayland (Claude im VM-Lauf) wünschen Fensterdekoration vom
+Fenstermanager, bekamen aber keine: kein Schließen-Knopf, keine Titelleiste, und neue Fenster
+lagen bildschirmhoch unter Leiste und Dock.
+**Entscheidung:** X11-Fenster ohne eigene Titelleiste (Motif-Hinweis, normale Fenster, Dialoge,
+Werkzeugfenster) bekommen denselben Rahmen wie Wayland-Fenster (`decorations::has_frame`).
+Programme mit eigener Titelleiste (GTK-CSD, Motif-Dekoration 0) bleiben ohne. Neue X11-Fenster
+werden im nutzbaren Bereich unter Leiste, über Dock und mit Platz für die Titelleiste
+platziert; Maximieren ebenso. Super + linke Maustaste verschiebt jedes Fenster.
+**Folgen:** Der App-Test in der VM startet Apps jetzt wie die Sitzung mit Wayland und Xwayland
+(vorher nur Xwayland, daher die X11-Bilder).

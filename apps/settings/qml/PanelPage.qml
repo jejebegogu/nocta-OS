@@ -19,13 +19,18 @@ ColumnLayout {
     // Hinweise zu Bausteinen, die nur mit passender Hardware oder Wiedergabe erscheinen
     readonly property var notes: ({
         wifi: "nur mit NetworkManager", battery: "nur mit Akku", volume: "nur mit PipeWire",
-        media: "nur während etwas spielt", cpu: "Auslastung alle 2 s", tray: "Symbole von Apps wie Steam oder Discord"
+        media: "nur während etwas spielt", cpu: "Auslastung alle 2 s", tray: "Symbole von Apps wie Steam oder Discord",
+        island: "Musik, Timer, Rechner, Wetter", devices: "nur mit verbundenen Geräten", agenda: "Termine von heute"
     })
 
     onActiveChanged: if (active) reload()
     function reload() {
         const r = ctl.run(["panel"])
         if (!r.ok) { error = r.error || "nocta-ctl nicht erreichbar"; return }
+        show(r)
+    }
+    // Die Liste ändert sich mit: Nach jedem gesetzten Trennstrich steht der nächste bereit
+    function show(r) {
         error = ""
         const n = {}
         const a = []
@@ -35,7 +40,7 @@ ColumnLayout {
     }
     function save(next) {
         const r = ctl.run(["panel", JSON.stringify(next)])
-        if (r.ok) cfg = { left: r.left, center: r.center, right: r.right }
+        if (r.ok) show(r)
         else error = r.error || "nicht gespeichert"
     }
     function without(id) {

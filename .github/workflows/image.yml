@@ -35,7 +35,7 @@ jobs:
       - name: Abhängigkeiten
         run: |
           sudo apt-get update
-          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g apt-utils fdisk qemu-system-x86 ovmf \
+          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g apt-utils fdisk qemu-system-x86 qemu-utils ovmf \
             pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
             libinput-dev libgbm-dev libseat-dev debian-archive-keyring \
             libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64 \

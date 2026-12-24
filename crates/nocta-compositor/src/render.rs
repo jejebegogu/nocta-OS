@@ -18,7 +18,9 @@ use smithay::backend::renderer::{Bind, ExportMem, ImportAll, ImportMem, Offscree
 use smithay::desktop::PopupManager;
 use smithay::output::Output;
 use smithay::reexports::pixman::Image;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Rectangle, Scale, Transform};
+use smithay::wayland::seat::WaylandFocus;
 
 smithay::backend::renderer::element::render_elements! {
     pub WinElement<R> where R: ImportAll + ImportMem;
@@ -518,6 +520,83 @@ where
     cache.0.borrow()
 }
 
+/// Shell-Flächen der Ebenen `layers` auf die Szene `acc` legen (von unten nach oben, zuletzt
+/// geöffnete zuoberst, wie beim Anklicken). `nocta-*` bekommen echtes Glas.
+#[allow(clippy::too_many_arguments)]
+fn shell_elements<R>(
+    renderer: &mut R,
+    output: &Output,
+    layers: &[smithay::wayland::shell::wlr_layer::Layer],
+    acc: &mut Vec<NoctaElement<R>>,
+    scale: f64,
+    phys: smithay::utils::Size<i32, smithay::utils::Physical>,
+    wallpaper: Option<&crate::wallpaper::Wallpaper>,
+    now: std::time::Instant,
+) where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    let map = smithay::desktop::layer_map_for_output(output);
+    for &layer in layers {
+        let ls: Vec<_> = map.layers_on(layer).cloned().collect();
+        // Die Klickfläche des Schreibtischs ist unsichtbar: gar nicht erst zeichnen
+        for l in ls.iter().filter(|l| l.namespace() != "nocta-desktop") {
+            let Some(geo) = map.layer_geometry(l) else { continue };
+            let loc = geo.loc.to_physical_precise_round(scale);
+            let slot = l.user_data().get_or_insert(|| {
+                let s = crate::anim::AnimSlot::default();
+                if decorations::wants_glass(l.namespace()) {
+                    s.start_shell(crate::anim::Kind::Open);
+                }
+                s
+            });
+            let lx = slot
+                .get()
+                .filter(|a| !a.done(now))
+                .map(|a| {
+                    let r = smithay::utils::Rectangle::new(geo.loc.to_f64(), geo.size.to_f64());
+                    let mut x = a.xform(r, now);
+                    x.offset.y *= 0.5; // Panels rücken nur wenig
+                    x
+                })
+                .unwrap_or(Xform::identity());
+            decorations::ELEMENT_ALPHA.with(|a| a.set(lx.alpha));
+            let mut group: Vec<NoctaElement<R>> = l
+                .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), lx.alpha)
+                .into_iter()
+                .map(NoctaElement::Surface)
+                .collect();
+            let gpu = if decorations::wants_glass(l.namespace()) {
+                decorations::layer_gpu_glass_elements(renderer, l, geo.loc, geo.size, scale, acc, (phys.w, phys.h))
+            } else {
+                None
+            };
+            if let Some(g) = gpu {
+                group.extend(g);
+            } else if decorations::wants_glass(l.namespace()) {
+                let cache = l.user_data().get_or_insert(SceneCache::default);
+                let captured = backdrop(renderer, cache, acc, (phys.w, phys.h), scale);
+                let (pixels, id): (&[u8], u64) = match (&*captured, wallpaper) {
+                    (Some((k, p)), _) => (p, *k),
+                    (None, Some(w)) => (&w.pixels, 0),
+                    (None, None) => (&[], 0),
+                };
+                if pixels.len() == (phys.w * phys.h * 4) as usize {
+                    let scene =
+                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
+                    group.extend(
+                        decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
+                            .into_iter()
+                            .map(NoctaElement::Memory),
+                    );
+                }
+            }
+            decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
+            acc.splice(0..0, apply_xform(group, &lx, scale));
+        }
+    }
+}
+
 /// Alle Elemente eines Ausgangs, oberstes zuerst.
 ///
 /// Aufbau von unten nach oben: Hintergrund → je Fenster (Schatten, Glaskörper, Inhalt,
@@ -533,6 +612,17 @@ where
     };
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+    // Körnung geändert (Einstellungen → Anzeige): Hintergrund und Fensterrahmen neu rastern
+    {
+        thread_local! { static LOOK: std::cell::Cell<Option<nocta_design::look::Look>> = const { std::cell::Cell::new(None) }; }
+        let now_look = nocta_design::look::look();
+        if LOOK.with(|l| l.replace(Some(now_look))).is_some_and(|old| old != now_look) {
+            state.wallpaper.borrow_mut().clear();
+            for w in state.space.elements() {
+                decorations::forget_chrome(w);
+            }
+        }
+    }
     {
         // Je Bildschirmgröße ein Hintergrundbild: bei mehreren Bildschirmen mit verschiedenen
         // Auflösungen würde ein einzelner Zwischenspeicher sonst in jedem Bild neu erzeugt.
@@ -561,22 +651,8 @@ where
     let focused = state.seat.get_keyboard().and_then(|k| k.current_focus());
     use smithay::desktop::layer_map_for_output;
     use smithay::wayland::shell::wlr_layer::Layer;
-    let layer_elems = |renderer: &mut R, layers: &[Layer]| -> Vec<NoctaElement<R>> {
-        let map = layer_map_for_output(output);
-        let mut v = Vec::new();
-        for &layer in layers {
-            for l in map.layers_on(layer).rev() {
-                let Some(geo) = map.layer_geometry(l) else { continue };
-                let loc = geo.loc.to_physical_precise_round(scale);
-                let es: Vec<WaylandSurfaceRenderElement<R>> = l.render_elements(renderer, loc, Scale::from(scale), 1.0);
-                v.extend(es.into_iter().map(NoctaElement::Surface));
-            }
-        }
-        v
-    };
-
     // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
-    let mut acc: Vec<NoctaElement<R>> = layer_elems(renderer, &[Layer::Bottom, Layer::Background]);
+    let mut acc: Vec<NoctaElement<R>> = Vec::new();
     if let Some((_, buf)) = wp_guard {
         match MemoryRenderBufferRenderElement::from_buffer(
             renderer,
@@ -593,6 +669,8 @@ where
         }
     }
     let now = std::time::Instant::now();
+    // Unter den Fenstern: Hintergrundflächen und Desktop-Widgets, ebenfalls aus Glas
+    shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard.map(|(w, _)| w), now);
     // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
     type Genie = Option<crate::anim::SnapAnim>;
     let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Genie)> = Vec::new();
@@ -612,8 +690,8 @@ where
         let (window, loc) = (window, *loc);
         // Einrast-Vorschau liegt direkt hinter dem gezogenen Fenster
         acc.splice(0..0, crate::snap::preview_elements(renderer, state, output, window));
-        // X11-Fenster (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
-        if window.x11_surface().is_some() {
+        // X11-Fenster mit eigener Titelleiste (xwayland.rs): ohne Nocta-Rahmen und Glas, nur ihr Inhalt
+        if window.x11_surface().is_some() && !decorations::has_frame(window) {
             if genie.is_some() {
                 continue;
             }
@@ -627,7 +705,8 @@ where
             acc.splice(0..0, apply_xform(group, &rel, scale));
             continue;
         }
-        let Some(toplevel) = window.toplevel() else {
+        // Wayland-Fenster oder X11-Fenster, das einen Nocta-Rahmen wünscht
+        let Some(surface) = window.wl_surface() else {
             continue;
         };
         // Genie mit vorhandenem Standbild: nur noch Streifen zeichnen
@@ -647,7 +726,7 @@ where
             }
             continue;
         }
-        let surface = toplevel.wl_surface();
+        let surface: &WlSurface = &surface;
         let active = focused.as_ref() == Some(surface);
         let geo = window.geometry();
         // Für das Standbild wird das Fenster unverändert (deckend, ohne Transformation) gezeichnet
@@ -734,7 +813,11 @@ where
             // Standbild für die Schließen-Animation, danach erst den Client bitten zu schließen
             *data.genie.borrow_mut() = take_snapshot(renderer, &group, window, loc, out_geo, (phys.w, phys.h), scale);
             data.close_snap_at.set(Some(std::time::Instant::now()));
-            toplevel.send_close();
+            if let Some(t) = window.toplevel() {
+                t.send_close();
+            } else if let Some(x) = window.x11_surface() {
+                let _ = x.close();
+            }
         } else if xf.is_identity()
             && idle_snapshots()
             && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0)
@@ -750,63 +833,8 @@ where
     let map = layer_map_for_output(output);
     // Vollbild oben: Leiste und Dock treten zurück, Overlay (Menüs, Mitteilungen) bleibt
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
-    for &layer in shell {
-        let ls: Vec<_> = map.layers_on(layer).cloned().collect();
-        for l in ls.iter().rev() {
-            let Some(geo) = map.layer_geometry(l) else { continue };
-            let loc = geo.loc.to_physical_precise_round(scale);
-            let slot = l.user_data().get_or_insert(|| {
-                let s = crate::anim::AnimSlot::default();
-                if decorations::wants_glass(l.namespace()) {
-                    s.start_shell(crate::anim::Kind::Open);
-                }
-                s
-            });
-            let lx = slot
-                .get()
-                .filter(|a| !a.done(now))
-                .map(|a| {
-                    let r = smithay::utils::Rectangle::new(geo.loc.to_f64(), geo.size.to_f64());
-                    let mut x = a.xform(r, now);
-                    x.offset.y *= 0.5; // Panels rücken nur wenig
-                    x
-                })
-                .unwrap_or(Xform::identity());
-            decorations::ELEMENT_ALPHA.with(|a| a.set(lx.alpha));
-            let mut group: Vec<NoctaElement<R>> = l
-                .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), lx.alpha)
-                .into_iter()
-                .map(NoctaElement::Surface)
-                .collect();
-            let gpu = if decorations::wants_glass(l.namespace()) {
-                decorations::layer_gpu_glass_elements(renderer, l, geo.loc, geo.size, scale, &acc, (phys.w, phys.h))
-            } else {
-                None
-            };
-            if let Some(g) = gpu {
-                group.extend(g);
-            } else if decorations::wants_glass(l.namespace()) {
-                let cache = l.user_data().get_or_insert(SceneCache::default);
-                let captured = backdrop(renderer, cache, &acc, (phys.w, phys.h), scale);
-                let (pixels, id): (&[u8], u64) = match (&*captured, wp_guard) {
-                    (Some((k, p)), _) => (p, *k),
-                    (None, Some((w, _))) => (&w.pixels, 0),
-                    (None, None) => (&[], 0),
-                };
-                if pixels.len() == (phys.w * phys.h * 4) as usize {
-                    let scene =
-                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
-                    group.extend(
-                        decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
-                            .into_iter()
-                            .map(NoctaElement::Memory),
-                    );
-                }
-            }
-            decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
-            acc.splice(0..0, apply_xform(group, &lx, scale));
-        }
-    }
+    drop(map);
+    shell_elements(renderer, output, shell, &mut acc, scale, phys, wp_guard.map(|(w, _)| w), now);
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc

@@ -7,6 +7,14 @@ SRC="$2"
 # Systemdateien aus dem Repo
 cp -rT --no-preserve=ownership "$SRC/system/overlay" "$R"
 
+# Die eigene Paketquelle (D-036) entsteht erst nach einem grünen Image-Lauf auf main. Während
+# des Baus darf sie apt-get update nicht scheitern lassen: beiseitelegen, am Ende zurück.
+NOCTA_SRC_LIST="$R/etc/apt/sources.list.d/nocta.sources"
+if [[ -f "$NOCTA_SRC_LIST" ]]; then
+    mv "$NOCTA_SRC_LIST" "$R/etc/apt/nocta.sources.build"
+    trap 'mv "$R/etc/apt/nocta.sources.build" "$NOCTA_SRC_LIST" 2>/dev/null || true' EXIT
+fi
+
 # Zusätzlicher Baum (Qt-Apps, QML-Module), falls beim Build bereitgestellt
 [[ -d "$SRC/extra" ]] && cp -rT --no-preserve=ownership "$SRC/extra" "$R"
 

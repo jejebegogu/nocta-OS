@@ -334,7 +334,7 @@ x11_check() {
         log "NOCTA-DRM-LOG: multiarch: $(dpkg --print-foreign-architectures | tr '\n' ' ')"
     fi
     modprobe qemu_fw_cfg 2>/dev/null
-    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { steam_check; apps_check; }
+    [ -n "$xd" ] && [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/nocta/steam/raw 2>/dev/null)" = 1 ] && { grow_root; steam_check; apps_check; }
 }
 
 # Schlüsselbund (D-058): PAM-Modul eingetragen, Benutzer in der Gruppe kvm
@@ -379,17 +379,53 @@ apt_nocta_check() {
     apt-cache policy nocta-desktop 2>/dev/null | grep -q "releases/download/apt" && msg="$msg aptnocta=ok"
 }
 
+# Nur im App-Lauf: die Testplatte ist größer als das Abbild (run-qemu.sh); letzte Partition
+# (Root) bis ans Ende ziehen und btrfs vergrößern, sonst ist nach Steam und Electron-Apps kein
+# Platz mehr für Flatpak (Wegwerf-VM)
+grow_root() {
+    local src part disk num
+    src=$(findmnt -no SOURCE / | sed 's/\[.*//')
+    part=$(basename "$src"); disk=$(lsblk -no PKNAME "$src" | head -n1)
+    num=$(cat "/sys/class/block/$part/partition" 2>/dev/null)
+    [ -n "$disk" ] && [ -n "$num" ] || { log "NOCTA-DRM-LOG: grow_root: Root $src nicht gefunden"; return; }
+    sfdisk --relocate gpt-bak-std "/dev/$disk" >/dev/null 2>&1
+    echo ", +" | sfdisk -q --no-reread -N "$num" "/dev/$disk" >/dev/null 2>&1
+    partx -u "/dev/$disk" 2>/dev/null
+    btrfs filesystem resize max / >/dev/null 2>&1
+    log "NOCTA-DRM-LOG: grow_root: $(df -h / | tail -n1)"
+}
+
 keyring_check() {
     grep -q pam_gnome_keyring /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/greetd 2>/dev/null \
         && id -nG nocta | tr ' ' '\n' | grep -qx kvm && msg="$msg keyring=ok" \
         || log "NOCTA-DRM-LOG: keyring: $(grep -l pam_gnome_keyring /etc/pam.d/* 2>/dev/null | tr '\n' ' ') gruppen=$(id -nG nocta)"
 }
 
+# Apps als Benutzer nocta wie in der echten Sitzung starten: mit Wayland (der Test-Compositor
+# läuft hier als root, also Socket für nocta öffnen – nur in dieser Wegwerf-VM) und Xwayland
+# für reine X11-Programme. Ausgabe: env-Argumente für runuser.
+user_session_env() {
+    install -d -o nocta -g nocta -m 700 /run/nocta-user-xdg
+    chmod o+x "$rt"; chmod 666 "$rt/wl-test" 2>/dev/null
+    DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1
+    echo "HOME=/home/nocta XDG_RUNTIME_DIR=/run/nocta-user-xdg WAYLAND_DISPLAY=$rt/wl-test DISPLAY=:$xd XDG_CURRENT_DESKTOP=Nocta"
+}
+
+# Anzahl Fenster und ihre Titel (Wayland und X11) aus der Fensterliste
+win_count() { echo "$1" | grep -o '"app_id":' | wc -l; }
+win_titles() { echo "$1" | grep -o '"title":"[^"]*"' | sed 's/"title":"//; s/"$//' | tr '\n' '|'; }
+
+# Bildschirmfoto eines App-Fensters auf Platz $2 der Transferplatte (run-qemu.sh)
+app_shot() {
+    nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"screenshot\",\"path\":\"/run/nocta-app-$1.png\"}" | grep -q '"ok":true' \
+        && send_shot "$2" "/run/nocta-app-$1.png" && msg="$msg ${1}shot=ok"
+}
+
 # Beliebte Apps (D-054) mit derselben Anforderung wie Steam: nocta-app-install lädt Claude,
 # ChatGPT und den ArtCraft Launcher aus den Quellen der Hersteller (nur in dieser Wegwerf-VM
-# ohne Rückfragen) und startet sie als Benutzer nocta über Xwayland. Erfolg: ein X11-Fenster.
+# ohne Rückfragen) und startet sie als Benutzer nocta wie in der Sitzung. Erfolg: ein neues Fenster.
 apps_check() {
-    DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1
+    uenv=$(user_session_env)
     for app in claude:claude-desktop chatgpt:chatgpt artcraft:artcraft-launcher; do
         id=${app%%:*} cmd=${app##*:}
         NOCTA_APP_INSTALL_YES=1 HOME=/root DEBIAN_FRONTEND=noninteractive timeout 900 \
@@ -400,24 +436,30 @@ apps_check() {
         fi
         [ -n "$cmd" ] && command -v "$cmd" >/dev/null 2>&1 || continue
         msg="$msg ${id}inst=ok"
-        before=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -o '"x11":true' | wc -l)
-        runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
+        before=$(win_count "$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)")
+        # shellcheck disable=SC2086
+        runuser -u nocta -- env $uenv "$cmd" >/run/nocta-app-$id-run.log 2>&1 &
         ap=$!
         i=0 titles=""
         while [ $i -lt 12 ]; do
             sleep 10; i=$((i + 1))
             sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
-            now=$(echo "$sw" | grep -o '"x11":true' | wc -l)
-            titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+            now=$(win_count "$sw")
+            titles=$(win_titles "$sw")
             [ "$now" -gt "$before" ] && break
             kill -0 "$ap" 2>/dev/null || { log "NOCTA-DRM-LOG: app $id: beendet"; break; }
         done
-        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein X11-Fenster}"
+        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein Fenster}"
         tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
         if [ "${now:-0}" -gt "$before" ]; then
             msg="$msg ${id}win=ok"
-            [ "$id" = claude ] && nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-apps.png"}' | grep -q '"ok":true' \
-                && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok"
+            sleep 5  # erstes Bild der App abwarten
+            case $id in
+                claude) nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-apps.png"}' | grep -q '"ok":true' \
+                    && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok" ;;
+                chatgpt) app_shot chatgpt 13 ;;
+                artcraft) app_shot artcraft 15 ;;
+            esac
         fi
         pkill -u nocta -f "$cmd" 2>/dev/null; sleep 2
     done
@@ -434,19 +476,24 @@ apps_check() {
         else
             set -- nocta-webapp whatsapp
         fi
-        before=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null | grep -o '"x11":true' | wc -l)
-        runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" "$@" >/run/nocta-app-$id-run.log 2>&1 &
+        before=$(win_count "$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)")
+        # shellcheck disable=SC2086
+        runuser -u nocta -- env $uenv "$@" >/run/nocta-app-$id-run.log 2>&1 &
         i=0 now=0 titles=""
         while [ $i -lt 12 ]; do
             sleep 10; i=$((i + 1))
             sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
-            now=$(echo "$sw" | grep -o '"x11":true' | wc -l)
-            titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
+            now=$(win_count "$sw")
+            titles=$(win_titles "$sw")
             [ "$now" -gt "$before" ] && break
         done
-        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein X11-Fenster} $(echo "$sw" | grep -o '"app_id":"[^"]*"' | sort -u | tr '\n' ' ')"
+        log "NOCTA-DRM-LOG: app $id: nach $((i * 10)) s: ${titles:-kein Fenster} $(echo "$sw" | grep -o '"app_id":"[^"]*"' | sort -u | tr '\n' ' ')"
         tail -n 6 /run/nocta-app-$id-run.log | sed "s/^/NOCTA-DRM-LOG: app $id: /" > /dev/ttyS0 2>/dev/null
-        [ "$now" -gt "$before" ] && msg="$msg ${id}win=ok"
+        if [ "$now" -gt "$before" ]; then
+            msg="$msg ${id}win=ok"
+            sleep 5
+            [ "$id" = obsidian ] && app_shot obsidian 14
+        fi
         pkill -u nocta -f "obsidian|firefox" 2>/dev/null; sleep 2
     done
 }
@@ -479,8 +526,9 @@ steam_check() {
     # Als normaler Benutzer (Steam als root ist nicht vorgesehen). Der Test-Compositor und damit
     # Xwayland laufen hier als root: Benutzer nocta ausdrücklich zulassen (in der echten Sitzung
     # laufen beide als derselbe Benutzer, dort ist das nicht nötig).
-    DISPLAY=":$xd" xhost +si:localuser:nocta >/dev/null 2>&1 || log "NOCTA-DRM-LOG: steam: xhost fehlgeschlagen"
-    runuser -u nocta -- env HOME=/home/nocta DISPLAY=":$xd" PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
+    uenv=$(user_session_env)
+    # shellcheck disable=SC2086
+    runuser -u nocta -- env $uenv PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
     st_pid=$!
     i=0
     while [ $i -lt 40 ]; do
@@ -488,7 +536,14 @@ steam_check() {
         sw=$(nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"windows"}' 2>/dev/null)
         # Schlüssel kommen alphabetisch: … "title":"…","width":…,"x":…,"x11":true
         titles=$(echo "$sw" | grep -o '"title":"[^"]*","width":[0-9]*,"x":[-0-9]*,"x11":true' | sed 's/","width.*//; s/"title":"//' | tr '\n' '|')
-        log "NOCTA-DRM-LOG: steam: nach $((i * 15)) s: ${titles:-kein X11-Fenster}"
+        log "NOCTA-DRM-LOG: steam: nach $((i * 15)) s: ${titles:-kein X11-Fenster} / alle: $(win_titles "$sw")"
+        # Valves Nachfrage „Steam installer“ (jetzt als Wayland-Dialog): nur in dieser Wegwerf-VM
+        # per Eingabetaste bestätigen; vorher ein Bild davon für die Prüfung der Fensterecken
+        if echo "$sw" | grep -q '"title":"Steam installer"'; then
+            [ -s /run/nocta-steam-installer.png ] || { nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-steam-installer.png"}' >/dev/null 2>&1 \
+                && send_shot 12 /run/nocta-steam-installer.png; }
+            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"key","code":28}' >/dev/null 2>&1
+        fi
         # Anmeldefenster erreicht: weiter kommt man ohne Konto nicht
         echo "$titles" | grep -qi 'sign in\|anmelden\|login' && { msg="$msg steamlogin=ok"; break; }
         kill -0 "$st_pid" 2>/dev/null || { log "NOCTA-DRM-LOG: steam: beendet"; break; }

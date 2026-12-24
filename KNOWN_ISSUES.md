@@ -731,6 +731,19 @@ nocta-welcome nicht mehr). Im Image ungeprüft, dass er beim ersten echten Anmel
 Boot-Test startet den Compositor ohne nocta-session). Fehlt: Treiber-Hinweis für Geräte ohne
 Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 
+## KI-SHELL-006 · Insel, Widgets und Leisten-Bausteine: erster Umfang (2026-12-24)
+- Geprüft mit mpv, erfundenen Terminen, Wetterdaten aus einer Datei und einem Ersatz für UPower.
+  Nicht geprüft: Spotify, YouTube im Browser, ein echter Google-Kalender, die Abfrage bei
+  Open-Meteo über das Netz, Akkus echter Geräte, mehrere Bildschirme, echte Hardware.
+- Akkustände verbundener Geräte kommen von UPower. Geräte, die dort nichts melden, fehlen.
+- Google Kalender nur lesend, Abruf alle 10 Minuten. Wiederholungen werden im üblichen Umfang
+  verstanden (täglich, wöchentlich, monatlich, jährlich); exotische Regeln fehlen.
+- Der Lauftext zeichnet die Leiste laufend neu und kostet dadurch etwas Strom. Er steht still,
+  wenn der Zeiger darauf liegt, ein Vollbild ihn verdeckt oder die Animationen der Leiste aus sind.
+- Aufgeklappt mit Musik braucht nocta-panel mit Software-Zeichnen rund 10 % eines Kerns.
+- Widgets lassen sich verschieben, aber nicht in der Größe ändern. Alte Leisten-Einstellungen
+  bekommen Insel und Geräte-Akkus einmalig dazu.
+
 ## KI-DESIGN-002 · Animations-Einstellung: noch nicht überall
 Lautstärke-Einblendung (osd.rs), Nachtlicht-Überblendung, Bildschirm-Probe und Zeiger finden
 (pointer_fx) richten sich noch nicht nach Einstellungen → Animationen. Die Insel muss den Bereich
@@ -742,3 +755,11 @@ in Qt kennt Buchstaben, Ziffern, F-Tasten und gängige Sondertasten; Umschalt mi
 Satzzeichen kann je nach Belegung anders heißen als im Compositor. Super-Kürzel, die Nocta
 selbst belegt, lassen sich nicht aufnehmen, solange die Vorgabe aktiv ist (erst „Aus“). Super+Pfeile,
 Alt+Tab und Medientasten sind nicht umbelegbar.
+
+## KI-COMP-017 · GTK4-Programme über X11: schwarze Ecken möglich (2026-12-24)
+Zwingt man ein GTK4-Programm auf X11 (`GDK_BACKEND=x11`), liefert Xwayland mit dem GL-Renderer
+von GTK manchmal Puffer ohne Alphakanal (XRGB), obwohl das Fenster 32 Bit tief ist. Die runden
+Ecken erscheinen dann schwarz. Nachgestellt mit zenity 4 und `GSK_RENDERER=gl`. In der
+Sitzung nutzen GTK4-Programme Wayland (dort sauber, mit Nocta-Rahmen); das VM-Bild vom
+„Steam installer“ mit schwarzen Ecken kam vom Testaufbau, der Apps nur mit Xwayland startete.
+Eine Abhilfe im Compositor für erzwungenes X11 fehlt noch.

@@ -12,7 +12,7 @@
 //! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
 //! - Medientasten (Lautstärke, Stumm, Mikrofon, Wiedergabe, Helligkeit): nocta-ctl media, Einblendung osd.rs
 //! - Super+E: Dateimanager, Super+D: Schreibtisch zeigen/zurück, Super+V: Zwischenablage-Verlauf,
-//!   Super+.: Emoji (wie Windows)
+//!   Super+.: Emoji (wie Windows), Super+C oder Rechner-Taste: Taschenrechner in der Insel
 //! - Druck: Bildschirmfoto, Umschalt+Druck oder Super+Umschalt+S: Bereich (nocta-screenshot)
 
 use crate::decorations::{self, WindowData};
@@ -54,6 +54,8 @@ enum Action {
     Files,
     /// Super+D: Schreibtisch zeigen (alle Fenster weg) bzw. zurückholen
     ShowDesktop,
+    /// Super+C oder Rechner-Taste: Taschenrechner in der Insel (Leiste)
+    Island(&'static str),
     /// Super+V: Zwischenablage-Verlauf, Super+.: Emoji (Starter mit Argument)
     Picker(&'static str),
     /// Super+Eingabe: Terminal öffnen
@@ -72,6 +74,7 @@ impl Action {
             Action::ShowDesktop => "desktop",
             Action::Picker("--zwischenablage") => "clipboard",
             Action::Picker(_) => "emoji",
+            Action::Island("calc") => "calculator",
             Action::Lock => "lock",
             Action::Screenshot(true) => "screenshot-area",
             Action::Minimize => "minimize",
@@ -89,6 +92,7 @@ impl Action {
             "desktop" => Action::ShowDesktop,
             "clipboard" => Action::Picker("--zwischenablage"),
             "emoji" => Action::Picker("--emoji"),
+            "calculator" => Action::Island("calc"),
             "lock" => Action::Lock,
             "screenshot-area" => Action::Screenshot(true),
             "minimize" => Action::Minimize,
@@ -239,6 +243,9 @@ impl Nocta {
                     return FilterResult::Intercept(Action::SwitchCancel);
                 }
             }
+            if pressed && handle.modified_sym().raw() == keysyms::KEY_XF86Calculator {
+                return FilterResult::Intercept(Action::Island("calc"));
+            }
             if pressed && handle.modified_sym().raw() == keysyms::KEY_Print {
                 return FilterResult::Intercept(Action::Screenshot(mods.shift));
             }
@@ -258,6 +265,7 @@ impl Nocta {
                     // Wie Windows: Super+E Dateimanager, Super+D Schreibtisch
                     keysyms::KEY_e if !mods.shift => found = Some(Action::Files),
                     keysyms::KEY_d | keysyms::KEY_D => found = Some(Action::ShowDesktop),
+                    keysyms::KEY_c | keysyms::KEY_C => found = Some(Action::Island("calc")),
                     keysyms::KEY_v | keysyms::KEY_V => found = Some(Action::Picker("--zwischenablage")),
                     keysyms::KEY_period | keysyms::KEY_semicolon => found = Some(Action::Picker("--emoji")),
                     keysyms::KEY_l | keysyms::KEY_L => found = Some(Action::Lock),
@@ -352,7 +360,7 @@ impl Nocta {
         self.space
             .elements()
             .rev()
-            .filter(|w| WindowData::get(w).placed.get() && !decorations::is_fullscreen(w))
+            .filter(|w| WindowData::get(w).placed.get() && decorations::has_frame(w))
             .find(|w| {
                 let Some(loc) = self.space.element_location(w) else {
                     return false;
@@ -453,6 +461,18 @@ impl Nocta {
         let on_shell = { self.layer_surface_under(pos, self.shell_layers_at(pos)).is_some() };
         if state == ButtonState::Pressed && !pointer.is_grabbed() && !on_shell {
             const BTN_LEFT: u32 = 0x110;
+            // Super + Ziehen verschiebt jedes Fenster, auch eines ohne (sichtbare) Titelleiste
+            let logo = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().logo);
+            if button == BTN_LEFT && logo {
+                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+                    if !decorations::is_fullscreen(&window) {
+                        self.focus_window(&window, serial);
+                        let start = GrabStartData { focus: None, button, location: pos };
+                        crate::grabs::start_move(self, &pointer, window, start, serial);
+                        return;
+                    }
+                }
+            }
             if button == BTN_LEFT {
                 if let Some((window, edges)) = self.resize_edge_under(pos) {
                     self.focus_window(&window, serial);
@@ -493,8 +513,10 @@ impl Nocta {
             if let Some((window, _)) = self.space.element_under(pos).map(|(w, l)| (w.clone(), l)) {
                 self.focus_window(&window, serial);
             } else {
+                // Freier Schreibtisch: Fokus weg, außer ein Widget (Notizzettel) will ihn
+                let widget = self.desktop_focus_under(pos);
                 let kb = self.seat.get_keyboard().unwrap();
-                kb.set_focus(self, None, serial);
+                kb.set_focus(self, widget, serial);
             }
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
@@ -520,6 +542,10 @@ impl Nocta {
                 return;
             }
             Action::ShowDesktop => return self.toggle_desktop(),
+            Action::Island(page) => {
+                self.spawn_shell("nocta-ctl", &["island", page]);
+                return;
+            }
             Action::Terminal => {
                 // Wie die Sitzung: NOCTA_TERMINAL, sonst foot
                 let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "foot".into());
@@ -613,6 +639,7 @@ impl Nocta {
             | Action::Files
             | Action::ShowDesktop
             | Action::Picker(_)
+            | Action::Island(_)
             | Action::SwitchVt(_)
             | Action::Quit
             | Action::Launcher

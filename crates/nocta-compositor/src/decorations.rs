@@ -47,9 +47,20 @@ thread_local! {
     pub static ELEMENT_ALPHA: Cell<f32> = const { Cell::new(1.0) };
 }
 
+/// Zwischengespeicherte Rahmenbilder eines Fensters verwerfen (z. B. nach geänderter Körnung)
+pub fn forget_chrome(window: &Window) {
+    let data = WindowData::get(window);
+    *data.glass.borrow_mut() = None;
+    *data.rim.borrow_mut() = None;
+    *data.frame.borrow_mut() = None;
+    if let Some(c) = window.user_data().get::<GpuChrome>() {
+        *c.0.borrow_mut() = None;
+    }
+}
+
 /// Sichtbares Rechteck eines Fensters (Inhalt plus Titelleiste) in logischen Koordinaten.
 pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, Logical> {
-    let tb = titlebar_height() as f64;
+    let tb = frame_top(window) as f64;
     let g = window.geometry();
     Rectangle::new((loc.x as f64, loc.y as f64 - tb).into(), (g.size.w as f64, g.size.h as f64 + tb).into())
 }
@@ -136,12 +147,39 @@ pub fn window_title(window: &Window) -> String {
         .unwrap_or_default()
 }
 
+/// Bekommt das Fenster Nocta-Rahmen (Titelleiste, Schatten, Glas)? Wayland-Fenster immer;
+/// X11-Fenster nur, wenn sie Fensterdekoration wünschen (_MOTIF_WM_HINTS) – Programme mit
+/// eigener Titelleiste (GTK-Dialoge, viele Electron-Apps) zeichnen sie selbst.
+pub fn has_frame(window: &Window) -> bool {
+    match window.x11_surface() {
+        Some(x) => {
+            use smithay::xwayland::xwm::WmWindowType as T;
+            // `is_decorated()` heißt bei smithay: „dekoriert sich selbst“ (Motif-Dekoration 0)
+            let plain = matches!(x.window_type(), None | Some(T::Normal | T::Dialog | T::Utility | T::Toolbar));
+            plain && !x.is_override_redirect() && !x.is_decorated() && !is_fullscreen(window)
+        }
+        None => true,
+    }
+}
+
+/// Höhe der Nocta-Titelleiste über dem Inhalt (0 bei X11-Fenstern ohne Rahmen)
+pub fn frame_top(window: &Window) -> i32 {
+    if has_frame(window) {
+        titlebar_height()
+    } else {
+        0
+    }
+}
+
 /// Echtes Vollbild (Videos, Spiele): randlos, ohne Titelleiste, Schatten und Glas
 pub fn is_fullscreen(window: &Window) -> bool {
     window.user_data().get::<WindowData>().is_some_and(|d| d.fullscreen.get().is_some())
 }
 
 pub fn is_maximized(window: &Window) -> bool {
+    if let Some(x) = window.x11_surface() {
+        return x.is_maximized();
+    }
     window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized)))
 }
 
@@ -365,8 +403,12 @@ where
 
 /// Bekommt diese Layer-Surface Nocta-Glas? Alle Shell-Flächen mit Namensraum `nocta-…`
 /// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
+///
+/// Ausnahme `nocta-island`: Die Insel zeichnet ihren fließenden Körper selbst (Verschmelzen und
+/// Teilen geht nicht mit einem rechteckigen Glas), und `nocta-desktop` ist eine unsichtbare
+/// Fläche, die nur Klicks auf den freien Schreibtisch fängt.
 pub fn wants_glass(namespace: &str) -> bool {
-    namespace.starts_with("nocta-")
+    namespace.starts_with("nocta-") && !matches!(namespace, "nocta-island" | "nocta-desktop")
 }
 
 /// Gecachtes Glas einer Shell-Fläche.
@@ -560,7 +602,7 @@ where
         light: if active { 56.0 } else { 34.0 },
         saturation: t.blur.saturation,
         tint: chrome::glass_tint_rgba(),
-        grain: t.window.grain,
+        grain: nocta_design::look::look().window_grain(),
         grain_scale: k as f32 / scale as f32,
     };
     let rp = r as i32;
@@ -645,7 +687,7 @@ where
         light: 40.0,
         saturation: t.blur.saturation,
         tint: chrome::glass_tint_rgba(),
-        grain: t.window.grain,
+        grain: nocta_design::look::look().window_grain(),
         grain_scale: k as f32 / s,
     };
     let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };

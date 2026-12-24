@@ -26,6 +26,8 @@ fn noise(x: i32, y: i32) -> f32 {
 }
 
 pub fn generate(width: i32, height: i32) -> Wallpaper {
+    // Restkörnung gegen Farbringe; mit der Körnungs-Einstellung (look.rs) etwas schwächer
+    let dither = crate::look::look().dither();
     let t = tokens();
     let bg = t.color("background");
     let (w, h) = (width.max(1), height.max(1));
@@ -57,7 +59,7 @@ pub fn generate(width: i32, height: i32) -> Wallpaper {
             let vx = (fx - 0.5) * (w as f32 / ref_w).sqrt().recip();
             let vy = fy - 0.45;
             let v = 1.0 - 0.30 * smoothstep(0.25, 0.85, (vx * vx + vy * vy).sqrt() * 1.4);
-            let n = noise(x, y) * 1.5;
+            let n = noise(x, y) * dither;
             let i = ((y * w + x) * 4) as usize;
             px[i] = (c[2] * v + n).clamp(0.0, 255.0) as u8;
             px[i + 1] = (c[1] * v + n).clamp(0.0, 255.0) as u8;

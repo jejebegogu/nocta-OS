@@ -430,6 +430,15 @@ impl Nocta {
 
     /// Maximieren: füllt den nutzbaren Bereich (unter der Leiste), Titelleiste eingeschlossen.
     pub fn set_maximized(&mut self, window: &Window, on: bool) {
+        if let Some(x) = window.x11_surface() {
+            // X11-Fenster mit Nocta-Rahmen (Maximieren-Knopf): wie ihre eigene Anfrage
+            if on {
+                self.x11_maximize(x);
+            } else {
+                self.x11_unmaximize(x);
+            }
+            return;
+        }
         let Some(toplevel) = window.toplevel() else {
             return;
         };
