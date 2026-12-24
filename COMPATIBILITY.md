@@ -905,6 +905,44 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     SetWinEventHook, SetProcessMitigationPolicy, PowerSetRequest, SHGetPropertyStoreForWindow,
     WTSQuerySessionInformationW, WSALookupServiceBeginW und verwandte. OpenGL-Pixelformate gibt es nicht
     (KI-PE-061).
+- **Für Steam und CEF (2026-12-24):**
+  - **advapi32:** OpenSCManagerW, OpenSCManagerA, OpenServiceW, OpenServiceA, CreateServiceW, CreateServiceA,
+    ChangeServiceConfigW, ChangeServiceConfig2W, DeleteService, CloseServiceHandle, QueryServiceConfigW,
+    QueryServiceObjectSecurity, SetServiceObjectSecurity, QueryServiceStatus, QueryServiceStatusEx,
+    ControlService, StartServiceW, StartServiceA, StartServiceCtrlDispatcherW, StartServiceCtrlDispatcherA,
+    RegisterServiceCtrlHandlerW, RegisterServiceCtrlHandlerA, RegisterServiceCtrlHandlerExW,
+    RegisterServiceCtrlHandlerExA, SetServiceStatus.
+  - **gdi32:** AddFontResourceW, AddFontResourceA, AddFontResourceExW, AddFontResourceExA, RemoveFontResourceW,
+    RemoveFontResourceA, RemoveFontResourceExW, RemoveFontResourceExA, AddFontMemResourceEx,
+    RemoveFontMemResourceEx.
+  - **iphlpapi:** GetAdaptersInfo, GetBestInterface, GetIfEntry2, GetIfTable2, FreeMibTable,
+    ConvertInterfaceGuidToLuid, GetExtendedTcpTable.
+  - **kernel32:** GetFirmwareType, GetConsoleDisplayMode, CreateThreadpoolWork, SubmitThreadpoolWork,
+    CloseThreadpoolWork, TrySubmitThreadpoolCallback, WaitForThreadpoolWorkCallbacks, CreateThreadpoolTimer,
+    SetThreadpoolTimer, SetThreadpoolTimerEx, IsThreadpoolTimerSet, CreateThreadpoolWait, SetThreadpoolWait,
+    SetThreadpoolWaitEx, CreateThreadpool, CloseThreadpool, SetThreadpoolThreadMaximum,
+    SetThreadpoolThreadMinimum, CreateThreadpoolCleanupGroup, CloseThreadpoolCleanupGroup,
+    CloseThreadpoolCleanupGroupMembers, SetEventWhenCallbackReturns, ReleaseSemaphoreWhenCallbackReturns,
+    ReleaseMutexWhenCallbackReturns, LeaveCriticalSectionWhenCallbackReturns, FreeLibraryWhenCallbackReturns,
+    CallbackMayRunLong, DisassociateCurrentThreadFromCallback, CreateTimerQueue, CreateTimerQueueTimer,
+    ChangeTimerQueueTimer, DeleteTimerQueueTimer, DeleteTimerQueueEx, DeleteTimerQueue, CloseThreadpoolTimer,
+    CloseThreadpoolWait, WaitForThreadpoolTimerCallbacks, WaitForThreadpoolWaitCallbacks.
+  - **msimg32:** GradientFill, TransparentBlt.
+  - **msvcrt:** __wgetmainargs, __winitenv, _control87, _controlfp, _controlfp_s, _statusfp, _clearfp,
+    __crtGetShowWindowMode.
+  - **netapi32:** NetApiBufferFree, NetGetJoinInformation, NetGetAadJoinInformation, NetFreeAadJoinInformation,
+    DsRoleGetPrimaryDomainInformation, DsRoleFreeMemory, NetUserGetInfo.
+  - **ntdll:** RtlGetUnloadEventTraceEx, NtCreateKey, NtOpenKey, NtOpenKeyEx, NtDeleteKey, NtDeleteValueKey,
+    NtSetValueKey, NtQueryValueKey, RtlInitUnicodeString, RtlFreeUnicodeString, RtlFormatCurrentUserKeyPath.
+  - **user32:** SetCoalescableTimer, GetWindowInfo, GetClassWord, GetShellWindow, AttachThreadInput,
+    EnumDesktopWindows.
+  - **userenv:** CreateEnvironmentBlock, DestroyEnvironmentBlock, EnterCriticalPolicySection,
+    LeaveCriticalPolicySection, RegisterGPNotification, UnregisterGPNotification.
+  - **version:** GetFileVersionInfoSizeA, GetFileVersionInfoA, VerQueryValueA.
+  - **wintrust:** WinVerifyTrustEx, WTHelperProvDataFromStateData, WTHelperGetProvSignerFromChain,
+    WTHelperGetProvCertFromChain.
+  - Klassen-Zusatzspeicher (cbClsExtra), die festen CNG-Handles (`BCRYPT_SHA256_ALG_HANDLE` und Verwandte),
+    RegisterTraceGuids ohne Sitzungen. Test: `tests/pe/dienst.c`, `threadvorrat.c`, `systemteile.c`.
 - **Vorhanden, finden aber nichts (KI-PE-053, KI-PE-057):**
   - **bthprops.cpl:** BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
     BluetoothFindNextDevice, BluetoothFindRadioClose.
@@ -923,6 +961,38 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **uiautomationcore:** UiaDisconnectAllProviders, UiaRaiseStructureChangedEvent.
   - **urlmon:** CoInternetCreateSecurityManager.
   - **winusb:** WinUsb_Initialize.
+- **Vorhanden, melden aber ehrlich, dass es das hier nicht gibt (KI-PE-057, KI-PE-067, KI-PE-069, KI-PE-070):**
+  - **advapi32:** StartTraceA, StartTraceW, EnableTrace, OpenTraceA, ProcessTrace, CloseTrace, StopTraceA,
+    StopTraceW, RegisterTraceGuidsA, RegisterTraceGuidsW, UnregisterTraceGuids, GetTraceLoggerHandle,
+    GetTraceEnableLevel, GetTraceEnableFlags, TraceEvent.
+  - **cfgmgr32:** CM_Locate_DevNodeA, CM_Get_Device_IDA.
+  - **credui:** CredUIPromptForWindowsCredentialsW.
+  - **dhcpcsvc:** DhcpCApiInitialize, DhcpCApiCleanup, DhcpRequestParams.
+  - **hid:** HidD_GetHidGuid, HidD_FreePreparsedData, HidP_GetCaps.
+  - **imm32:** ImmGetContext, ImmCreateContext, ImmDestroyContext, ImmNotifyIME, ImmGetCompositionStringW,
+    ImmSetCompositionStringW, ImmGetCandidateListW, ImmGetCandidateListCountW, ImmSetCandidateWindow,
+    ImmGetCompositionFontW, ImmGetProperty, ImmGetIMEFileNameA, ImmGetIMEFileNameW, ImmReleaseContext, ImmIsIME,
+    ImmAssociateContext, ImmAssociateContextEx, ImmGetConversionStatus, ImmSetConversionStatus,
+    ImmSetOpenStatus, ImmGetOpenStatus, ImmSetCompositionWindow, ImmGetDefaultIMEWnd.
+  - **kernel32:** GetGeoInfoW, SetThreadExecutionState.
+  - **mfplat:** MFStartup, MFShutdown.
+  - **ncrypt:** NCryptOpenStorageProvider, NCryptOpenKey, NCryptCreatePersistedKey, NCryptFinalizeKey,
+    NCryptDeleteKey, NCryptFreeObject, NCryptIsAlgSupported, NCryptGetProperty, NCryptSetProperty,
+    NCryptExportKey, NCryptImportKey, NCryptSignHash.
+  - **setupapi:** SetupDiGetClassDevsA, SetupDiClassGuidsFromNameA, SetupDiClassGuidsFromNameW,
+    SetupDiGetDeviceInterfaceDetailA, SetupDiGetDeviceRegistryPropertyA, SetupDiGetDeviceInstanceIdA,
+    CM_Locate_DevNodeA.
+  - **user32:** GetRawInputDeviceInfoA, GetRawInputBuffer, GetPointerInfo, InitializeTouchInjection,
+    InjectTouchInput, ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy, OpenDesktopA.
+  - **wevtapi:** EvtQuery, EvtNext, EvtCreateRenderContext, EvtRender, EvtClose.
+  - **winmm:** waveInGetDevCapsW, waveInGetDevCapsA, waveInClose, waveInStart, waveInStop, waveInReset,
+    waveInPrepareHeader, waveInUnprepareHeader, waveInAddBuffer, waveInMessage, midiInGetDevCapsW,
+    midiOutGetDevCapsW, midiInOpen, midiOutOpen, midiInClose, midiInStart, midiInReset, midiInPrepareHeader,
+    midiInUnprepareHeader, midiInAddBuffer, midiOutClose, midiOutReset, midiOutShortMsg, midiOutLongMsg,
+    midiOutPrepareHeader, midiOutUnprepareHeader, mixerOpen, mixerClose, mixerGetID, mixerGetDevCapsA,
+    mixerGetLineInfoA, mixerGetLineControlsA, mixerGetControlDetailsA, mixerSetControlDetails.
+  - **winspool.drv:** EnumPrintersW, OpenPrinterW, GetDefaultPrinterW, ClosePrinter, GetPrinterW,
+    GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW.
 
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
@@ -935,6 +1005,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | WordCraft (ArtCraft, selbst gebaut) | Text tippen, als .docx speichern | läuft mit Software-Vulkan |
 | VectorCraft (ArtCraft, selbst gebaut) | neues Dokument, Rechteck zeichnen | läuft mit Software-Vulkan |
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
+| Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |
 | 7-Zip | Archiv packen | läuft; Entpacken nicht geprüft |

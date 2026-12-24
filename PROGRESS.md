@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Steam für Windows zeigt sein Anmeldefenster (Windows-Thread, D-076, D-077)
+- Der echte Steam-Installer und die Selbstaktualisierung laufen durch, der Steam-Dienst wird eingerichtet und gestartet,
+  das Anmeldefenster bleibt stabil und nimmt Tastatur und Maus an. Anmelden ist ungeprüft (KI-PE-071).
+- Neu: Windows-Dienste, echte Prüfung von Authenticode-Signaturen, Threadvorrat und Zeitgeber-Warteschlangen, Registry
+  über ntdll, mitgebrachte Schriften, Farbverläufe, Auskünfte über Netzwerkkarten und Arbeitsgruppe.
+- Behoben: GetClassInfoEx schrieb alle Felder vier Byte zu weit und überschrieb Speicher des Programms.
+- CEF-Programme (Steam) bekommen denselben Schutzzaun um ihre Seitenprozesse wie Electron (D-072).
+- Nachweis: `windows_services`, `thread_pool`, `system_parts` (64 und 32 Bit), `signatures_with_own_certificates`,
+  `finds_browsers_and_their_pages`; Steam von Hand in einem Wegwerf-Home.
 ### 2026-12-24 · Windows-Programme bekommen HTTPS vom System (Windows-Thread, D-075)
 - secur32 bietet jetzt Schannel als Client: TLS 1.2 und 1.3 über rustls, ALPN, Schlüsselwechsel, ordentliches Beenden. Falscher Name, fremde Wurzel, abgelaufene und gesperrte Zertifikate werden abgelehnt. Test `schannel_tls_client` gegen `openssl s_server`, 64 und 32 Bit.
 - crypt32 und Schannel fragen auf Wunsch Sperrlisten ab und heben sie auf.
