@@ -471,8 +471,19 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 ## KI-SHELL-001 · Dock ohne Namens-Tooltip
 Hover zeigt nur die Glaskachel, nicht den App-Namen (der steht im Rechtsklick-Menü als Titel).
 Das Kontextmenü (Im Dock behalten/entfernen, Neues Fenster, Beenden) ist eine eigene Layer-Fläche
-`nocta-dock-menu`; der Compositor schließt `nocta-*-menu`-Flächen bei einem Klick daneben. Es öffnet
-auf dem ersten Bildschirm (wie das Dock selbst) und ist nicht per Tastatur bedienbar.
+`nocta-dock-menu`; der Compositor schließt `nocta-*-menu`-Flächen bei einem Klick daneben. Es ist
+nicht per Tastatur bedienbar.
+
+## KI-SHELL-008 · Dock und Leiste: Grenzen der neuen Einstellungen (D-104, 2026-12-24)
+Headless mit zwei Bildschirmen geprüft (Umzug, Spiegeln, eigenes Dock, Ränder, Strecken, Größen,
+Verstecken, neben/unter/über, Einstellungsseite), auf echter Hardware noch nicht gesehen. Grenzen:
+- Oben gibt es kein Dock, dort sitzt die Leiste. Die Leiste versteckt sich auf allen Bildschirmen
+  oder auf keinem.
+- Eigene Docks hängen am Anschlussnamen (`DP-1`). Umgesteckt gilt ein anderer Eintrag.
+- Zwischen zwei Bildschirmen (innere Kante) hält nichts den Zeiger auf: Ein verstecktes Dock klappt
+  dort nur aus, wenn er kurz (120 ms) im 2-px-Streifen stehen bleibt.
+- Im Dock wird nicht per Ziehen sortiert, nur in Einstellungen → Dock.
+- Wetter braucht einen Ort (Einstellungen → Widgets), Medien einen MPRIS-Spieler.
 
 ## KI-SHELL-002 · Shell-Flächen pollen den Compositor
 Leiste und Dock fragen alle 0,4–0,5 s `windows` per IPC ab. Funktioniert und ist billig, besser
@@ -557,8 +568,10 @@ Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, 
 Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
 Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
 HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
-Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓, Klick wählt, Mittelklick schließt; Leiste erst ab zwei
-Tabs; endet das Programm eines Tabs, schließt der Tab).
+Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓; endet das Programm eines Tabs, schließt der Tab) mit
+ausklappbarer Anzeige: Griff „Tabs“ oben rechts, darin Klick wählt, × oder Mittelklick schließt,
+Plus öffnet. Beim zweiten Tab klappt sie von selbst auf, beim letzten verbliebenen zu; dazwischen
+bleibt sie, wie der Benutzer sie gestellt hat (nicht über das Fenster hinaus gespeichert).
 Fehlt noch: gebrochene Skalierung (der Compositor bietet wp_fractional_scale inzwischen an, das Terminal nutzt es noch nicht und rundet auf),
 Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
 verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
@@ -650,8 +663,8 @@ Fensterumzug beim Abstecken und Anordnung beim Anstecken sind headless getestet
 (`unplugging_output_moves_windows_to_primary`). Der udev-Weg im DRM-Betrieb ist gebaut, aber in
 QEMU nicht prüfbar (virtio-gpu steckt keine Bildschirme ab) und auf echter Hardware ungeprüft.
 Offen: Fenster kehren beim Wiederanstecken nicht auf ihren Bildschirm zurück, X11-Vollbildfenster
-werden nur verschoben, nicht neu auf Vollbild gesetzt, Leiste und Dock für neue Bildschirme
-hängen davon ab, dass die Shell-Programme neue wl_outputs selbst bemerken.
+werden nur verschoben, nicht neu auf Vollbild gesetzt, das Dock folgt
+neuen und entfernten Bildschirmen selbst (D-104).
 
 ## KI-AUDIO-001 · Ton: erster Umfang (2026-12-23)
 Backend und Medientasten sind gegen echtes PipeWire (Null-Senken, App-Strom) geprüft, die

@@ -434,21 +434,14 @@ impl Nocta {
                 self.relocate(&w, from);
             }
         }
-        self.osk_refit_maximized();
+        self.osk_refit();
         self.needs_redraw = true;
     }
 
-    /// Maximierte Fenster an den nutzbaren Bereich (mit oder ohne Tastatur) anpassen
-    fn osk_refit_maximized(&mut self) {
-        let Some(out) = self.osk_output() else { return };
-        let list: Vec<Window> = self
-            .space
-            .elements()
-            .filter(|w| crate::decorations::is_maximized(w) && self.output_of_window(w).as_ref() == Some(&out))
-            .cloned()
-            .collect();
-        for w in list {
-            self.set_maximized(&w, true);
+    /// Maximierte und eingerastete Fenster an den Platz mit oder ohne Tastatur anpassen
+    fn osk_refit(&mut self) {
+        if let Some(out) = self.osk_output() {
+            self.refit_windows(&out);
         }
     }
 
@@ -457,10 +450,11 @@ impl Nocta {
         if self.is_locked() {
             return;
         }
-        self.osk_refit_maximized();
+        self.osk_refit();
         let Some(r) = self.osk_rect() else { return };
         let Some(w) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| self.window_for_surface(&f)) else { return };
-        if crate::decorations::is_maximized(&w) || crate::decorations::is_fullscreen(&w) {
+        let fitted = crate::decorations::is_maximized(&w) || crate::decorations::WindowData::get(&w).snapped.get().is_some();
+        if fitted || crate::decorations::is_fullscreen(&w) {
             return;
         }
         let (Some(loc), Some(out)) = (self.space.element_location(&w), self.osk_output()) else { return };
