@@ -83,7 +83,7 @@ trixie plus Nocta-Paketen, daraus ein bootfähiges Disk-Image (UEFI, systemd-boo
 ein Live-ISO mit Installer. `image/run-qemu.sh` startet es in QEMU (KVM, wenn verfügbar).
 Keine Operation verändert das Host-System.
 
-**Startkette** (installiertes System): UEFI → `nocta-boot` (grafischer Boot-Manager, D-097) →
+**Startkette** (installiertes System): UEFI → `nocta-boot` (grafischer Boot-Manager, D-099) →
 systemd-boot → Kernel. Windows und andere Systeme startet `nocta-boot` direkt. Fällt es aus, startet
 systemd-boot mit seinem eigenen Menü. Einstellungen und Liste der Systeme tauscht es über
 EFI-Variablen mit `nocta-sysconf` aus.

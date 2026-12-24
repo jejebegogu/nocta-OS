@@ -11,7 +11,7 @@
 //! - Automatische Anmeldung: `[initial_session]` in `/etc/greetd/config.toml`
 //! - Firewall (nftables mit Nocta-Regeln) und Bluetooth (bluez): systemd-Dienste
 //! - Snapshots (D-024): APT-Snapshots an/aus (`/etc/default/snapper`), Anzahl (`/etc/snapper/configs/root`)
-//! - Startmenü (D-097): EFI-Variable `NoctaBootConfig`, siehe boot.rs
+//! - Startmenü (D-099): EFI-Variable `NoctaBootConfig`, siehe boot.rs
 //!
 //! Nur Werte aus der Liste werden angenommen; freie Texte (Hostname, Zeitzone) werden streng
 //! geprüft. Schreiben braucht root – die Kommandozeile holt sich die Rechte über pkexec/polkit.

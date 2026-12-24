@@ -60,6 +60,8 @@ enum Action {
     Picker(&'static str),
     /// Super+Eingabe: Terminal öffnen
     Terminal,
+    /// Strg+Umschalt+Esc: Aufgabenverwaltung (wie Windows)
+    Tasks,
     /// Eigenes oder umbelegtes Kürzel (shortcuts.rs)
     Custom(crate::shortcuts::Target),
 }
@@ -80,6 +82,7 @@ impl Action {
             Action::Minimize => "minimize",
             Action::Restore => "restore",
             Action::Terminal => "terminal",
+            Action::Tasks => "tasks",
             _ => return None,
         })
     }
@@ -98,6 +101,7 @@ impl Action {
             "minimize" => Action::Minimize,
             "restore" => Action::Restore,
             "terminal" => Action::Terminal,
+            "tasks" => Action::Tasks,
             _ => return None,
         })
     }
@@ -257,6 +261,13 @@ impl Nocta {
                     }
                 }
             }
+            // Wie Windows: Strg+Umschalt+Esc öffnet die Aufgabenverwaltung
+            if pressed && mods.ctrl && mods.shift && !mods.logo && !mods.alt && raw == Some(keysyms::KEY_Escape) {
+                if st.shortcuts.is_overridden("tasks") {
+                    return FilterResult::Forward;
+                }
+                return FilterResult::Intercept(Action::Tasks);
+            }
             if pressed && mods.logo {
                 let mut found = None;
                 match handle.modified_sym().raw() {
@@ -409,8 +420,15 @@ impl Nocta {
 
     /// Fensterkante unter dem Punkt (oberstes Fenster zuerst), nur wenn kein Fensterinhalt darüber liegt.
     fn resize_edge_under(&self, pos: Point<f64, Logical>) -> Option<(smithay::desktop::Window, u32)> {
-        if self.space.element_under(pos).is_some() || self.titlebar_under(pos).is_some() {
-            return None;
+        // Über einem Fenster greift nur sein abgerundetes Eckstück (resize_edges_at)
+        let top = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos));
+        if let Some(w) = top {
+            if !WindowData::get(&w).placed.get() || decorations::is_fullscreen(&w) || decorations::is_maximized(&w) {
+                return None;
+            }
+            let loc = self.space.element_location(&w)?;
+            let e = decorations::resize_edges_at(loc, w.geometry().size, pos);
+            return (e != 0).then_some((w, e));
         }
         self.space.elements().rev().filter(|w| WindowData::get(w).placed.get() && !decorations::is_fullscreen(w)).find_map(|w| {
             let loc = self.space.element_location(w)?;
@@ -470,6 +488,25 @@ impl Nocta {
                         let start = GrabStartData { focus: None, button, location: pos };
                         crate::grabs::start_move(self, &pointer, window, start, serial);
                         return;
+                    }
+                }
+            }
+            // Super + rechte Maustaste: Größe ändern an der nächstgelegenen Ecke (wie Super + Ziehen)
+            const BTN_RIGHT: u32 = 0x111;
+            if button == BTN_RIGHT && logo {
+                if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()).or_else(|| self.titlebar_under(pos)) {
+                    if !decorations::is_fullscreen(&window) && !decorations::is_maximized(&window) {
+                        if let Some(loc) = self.space.element_location(&window) {
+                            use crate::grabs::edge;
+                            let size = window.geometry().size;
+                            let (cx, cy) = (loc.x as f64 + size.w as f64 / 2.0, loc.y as f64 + size.h as f64 / 2.0);
+                            let edges =
+                                (if pos.x < cx { edge::LEFT } else { edge::RIGHT }) | (if pos.y < cy { edge::TOP } else { edge::BOTTOM });
+                            self.focus_window(&window, serial);
+                            let start = GrabStartData { focus: None, button, location: pos };
+                            crate::grabs::start_resize(self, &pointer, window, edges, start, serial);
+                            return;
+                        }
                     }
                 }
             }
@@ -538,6 +575,15 @@ impl Nocta {
                         std::thread::spawn(move || child.wait());
                     }
                     Err(e) => tracing::warn!("nocta-files nicht startbar: {e}"),
+                }
+                return;
+            }
+            Action::Tasks => {
+                match std::process::Command::new("nocta-tasks").spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => tracing::warn!("nocta-tasks nicht startbar: {e}"),
                 }
                 return;
             }
@@ -647,6 +693,7 @@ impl Nocta {
             | Action::Screenshot(_)
             | Action::Switch(_)
             | Action::SwitchCancel
+            | Action::Tasks
             | Action::Terminal
             | Action::Custom(_) => {}
         }

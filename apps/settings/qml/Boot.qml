@@ -1,4 +1,4 @@
-// Seite „Boot-Manager“ (D-097): Vorschau des Menüs vor dem Systemstart (Anklicken wählt das
+// Seite „Boot-Manager“ (D-099): Vorschau des Menüs vor dem Systemstart (Anklicken wählt das
 // Standard-System), darunter die Einstellungen aus nocta-sysconf (EFI-Variablen).
 import QtQuick
 import QtQuick.Layouts

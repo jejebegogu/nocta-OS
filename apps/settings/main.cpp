@@ -6,6 +6,8 @@
 #include "snapshot.h"
 #include "sysconf.h"
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -33,6 +35,20 @@ int main(int argc, char *argv[]) {
     const QStringList args = app.arguments();
     const qsizetype pi = args.indexOf("--page");
     engine.rootContext()->setContextProperty("startPage", pi >= 0 && pi + 1 < args.size() ? args.at(pi + 1) : QString());
+    // --find TITEL: nach dem Start zu dieser Einstellung springen (Starter, D-097)
+    const qsizetype fi = args.indexOf("--find");
+    engine.rootContext()->setContextProperty("startFind", fi >= 0 && fi + 1 < args.size() ? args.at(fi + 1) : QString());
+    // Alltagswörter für die Suche (D-097); Quellbaum zuerst, dann Installationsort
+    QVariantList searchWords;
+    for (const QString &path : {qEnvironmentVariable("NOCTA_SETTINGS_SEARCH"),
+                                QStringLiteral(NOCTA_SRC_QML_DIR "/../system/overlay/usr/share/nocta/settings-search.json"),
+                                QStringLiteral("/usr/share/nocta/settings-search.json")}) {
+        QFile f(path);
+        if (path.isEmpty() || !f.open(QIODevice::ReadOnly)) continue;
+        searchWords = QJsonDocument::fromJson(f.readAll()).toVariant().toMap().value("entries").toList();
+        if (!searchWords.isEmpty()) break;
+    }
+    engine.rootContext()->setContextProperty("searchWords", searchWords);
     // --welcome: Rundgang beim ersten Anmelden (D-083) statt der Einstellungen
     const bool welcome = args.contains("--welcome");
     if (welcome) {

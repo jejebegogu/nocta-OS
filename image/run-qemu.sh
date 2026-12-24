@@ -127,7 +127,7 @@ if [[ "$MODE" == "--test" ]]; then
                     sleep 2
                 done
                 kill "$P3" 2>/dev/null || true; wait "$P3" 2>/dev/null || true
-                # Unser Boot-Manager (D-097) meldet seine Einträge auf der Konsole; er muss Windows
+                # Unser Boot-Manager (D-099) meldet seine Einträge auf der Konsole; er muss Windows
                 # gefunden haben und selbst Nocta gestartet haben. Steuerzeichen herausfiltern.
                 menu="$(tr -cd '[:print:]\n' < "$LOG3" | grep 'nocta-boot: ' || true)"
                 sed "s/^/$name: /" <<< "$menu"

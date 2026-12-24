@@ -30,7 +30,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Neu: Signaturen von .msi-Dateien, Zugangsdaten-Speicher (Cred*), Dateilisten (HDROP), Vulkan als Vorgabe für wgpu.
 - Behoben: Sperrlisten kamen von Microsofts Servern nie an, weil die HTTP/1.0 ablehnen; jetzt HTTP/1.1.
 - Nachweis: `stored_credentials` (64 und 32 Bit), `signatures_with_own_certificates`, `microsoft_root_is_the_published_one`.
-### 2026-12-24 · Grafischer Boot-Manager (D-097)
+### 2026-12-24 · Grafischer Boot-Manager (D-099)
 - `nocta-boot`: UEFI-Programm im Nocta-Look mit Kacheln je System, Countdown, sicherem Modus, BIOS, Neustart, Ausschalten;
   Bedienung per Tastatur, bis 3440×1440 geprüft. Seite „Boot-Manager“ in den Einstellungen (Standard-System, Countdown,
   ohne Timer, überspringen, nur beim nächsten Start, Animationen, schlichtes Menü).

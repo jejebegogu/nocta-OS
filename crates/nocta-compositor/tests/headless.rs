@@ -825,13 +825,26 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     // Layout 2 (Drittel), Zone 2: rechtes Drittel der Kachel
     let zx = cx + pad + 2 * (cell_w + gap_c) + cell_w * 5 / 6;
     let zy = cy + pad + cell_h / 2;
+    // Nur dorthin ziehen reicht nicht mehr: die Auswahl kommt erst nach kurzem Halten oben am Rand
+    let (x, y) = xy(&window_by_title(&c, "Rast"));
+    drag((x + 40, y - tb / 2), (zx, zy));
+    assert_ne!(xy(&window_by_title(&c, "Rast")).0, ux + g + ((2.0 / 3.0) * (800 - g) as f64).round() as i64, "Auswahl ohne Halten");
     let (x, y) = xy(&window_by_title(&c, "Rast"));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy + 60}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": 1}));
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.hold as u64 + 250));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy + 20}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy, "button": "release"}));
     let third_x = ux + g + ((2.0 / 3.0) * (800 - g) as f64).round() as i64;
     assert_eq!(xy(&window_by_title(&c, "Rast")), (third_x, uy + g + tb));
+    // Oben gegen den Rand ziehen und halten, loslassen: maximiert (auch mit offener Auswahl)
+    let (x, y) = xy(&window_by_title(&c, "Rast"));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 200, "y": 1}));
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.hold as u64 + 250));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 200, "y": 1, "button": "release"}));
+    assert_eq!(window_by_title(&c, "Rast")["maximized"], true);
 }
 
 /// Auf dem Breitbild (21:9) schaltet mehrfaches Super+← Hälfte → Drittel → zwei Drittel, und
@@ -1092,12 +1105,13 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     key(&c, ALT, "release");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
     assert_eq!(focused_title(&c), "Erstes");
-    // Einmal Alt+Tab springt zum vorherigen Fenster zurück
+    // Einmal Alt+Tab springt zum zuvor benutzten Fenster zurück (Durchblättern ändert die
+    // Reihenfolge nicht, also ist das „Drittes“)
     key(&c, ALT, "press");
     key(&c, TAB, "press");
     key(&c, TAB, "release");
     key(&c, ALT, "release");
-    assert_eq!(focused_title(&c), "Zweites");
+    assert_eq!(focused_title(&c), "Drittes");
     // Escape bricht ab
     key(&c, ALT, "press");
     key(&c, TAB, "press");
@@ -1106,13 +1120,13 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     key(&c, ESC, "release");
     key(&c, ALT, "release");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "switcher"}))["active"], false);
-    assert_eq!(focused_title(&c), "Zweites");
+    assert_eq!(focused_title(&c), "Drittes");
     // Minimierte Fenster stehen am Ende und kommen beim Wählen zurück
     key(&c, 125, "press");
     key(&c, 50, "press");
     key(&c, 50, "release");
     key(&c, 125, "release");
-    assert_eq!(window_by_title(&c, "Zweites")["minimized"], true);
+    assert_eq!(window_by_title(&c, "Drittes")["minimized"], true);
     key(&c, ALT, "press");
     key(&c, SHIFT, "press");
     key(&c, TAB, "press");
@@ -1120,10 +1134,10 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     key(&c, SHIFT, "release");
     let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
     let last = sw["windows"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((last["title"].as_str(), last["minimized"].as_bool()), (Some("Zweites"), Some(true)));
+    assert_eq!((last["title"].as_str(), last["minimized"].as_bool()), (Some("Drittes"), Some(true)));
     key(&c, ALT, "release");
-    assert_eq!(window_by_title(&c, "Zweites")["minimized"], false);
-    assert_eq!(focused_title(&c), "Zweites");
+    assert_eq!(window_by_title(&c, "Drittes")["minimized"], false);
+    assert_eq!(focused_title(&c), "Drittes");
     // Mit der Maus: Alt+Tab öffnen, auf die dritte Zelle klicken übernimmt sofort
     key(&c, ALT, "press");
     key(&c, TAB, "press");
@@ -1142,6 +1156,54 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     assert_eq!(focused_title(&c), order[2]);
     key(&c, ALT, "release");
     assert_eq!(focused_title(&c), order[2], "Alt loslassen danach ändert nichts mehr");
+}
+
+/// Durchblättern mit Alt+Tab ändert die Stapelreihenfolge nicht; nach dem Loslassen kommt nur das
+/// gewählte Fenster nach vorn, und Verschieben danach lässt die übrigen, wo sie waren.
+#[test]
+fn alt_tab_keeps_stacking_order_of_skipped_windows() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    let c = start_with_size("alttabstack", "1280x800");
+    let _w: Vec<_> = ["A", "B", "C", "D"].iter().map(|t| open_window(&c.runtime, &c.socket, t, 0xFF336699)).collect();
+    let stack = |c: &Compositor| -> Vec<String> {
+        ipc(c, serde_json::json!({"cmd": "windows"}))["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w["minimized"] == false)
+            .map(|w| w["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(stack(&c), ["A", "B", "C", "D"]);
+    key(&c, ALT, "press");
+    for _ in 0..3 {
+        key(&c, TAB, "press");
+        key(&c, TAB, "release");
+        assert_eq!(stack(&c), ["A", "B", "C", "D"], "Durchblättern verschiebt nichts");
+    }
+    key(&c, ALT, "release");
+    assert_eq!(focused_title(&c), "A");
+    assert_eq!(stack(&c), ["B", "C", "D", "A"]);
+    // Gewähltes Fenster an der Titelleiste verschieben
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    let (x, y) = xy(&window_by_title(&c, "A"));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 60, "y": y - tb / 2, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 160, "y": y + 80 - tb / 2}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 260, "y": y + 120 - tb / 2}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 260, "y": y + 120 - tb / 2, "button": "release"}));
+    assert_eq!(stack(&c), ["B", "C", "D", "A"], "Verschieben ändert die übrigen nicht");
+    // Abbrechen mit Escape: alles bleibt
+    key(&c, ALT, "press");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, TAB, "press");
+    key(&c, TAB, "release");
+    key(&c, 1, "press");
+    key(&c, 1, "release");
+    key(&c, ALT, "release");
+    assert_eq!(stack(&c), ["B", "C", "D", "A"]);
+    assert_eq!(focused_title(&c), "A");
 }
 
 // ---- Medientasten und Einblendung ------------------------------------------------------------

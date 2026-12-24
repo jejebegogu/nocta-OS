@@ -64,7 +64,7 @@ jobs:
           rm -rf "$GNUPGHOME" probe probe.asc
       - run: tests/system/test_limp.sh
       - run: tests/system/test_boot_menu.sh
-      - name: Boot-Manager in QEMU mit UEFI-Firmware (D-097)
+      - name: Boot-Manager in QEMU mit UEFI-Firmware (D-099)
         run: |
           sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
