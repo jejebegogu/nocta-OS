@@ -160,6 +160,8 @@ pub struct Class {
     wndproc: usize,
     style: u32,
     wnd_extra: i32,
+    /// Zusatzspeicher (cbClsExtra), gemeinsam für alle Fenster der Klasse
+    extra: Vec<u8>,
     instance: usize,
     background: usize,
     cursor: usize,
@@ -338,7 +340,19 @@ fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
         for (name, atom, wndproc, wnd_extra) in controls::builtin_classes() {
             // CS_DBLCLKS für die eingebauten Klassen, die WM_LBUTTONDBLCLK auswerten
             let style = if matches!(name, "syslistview32" | "systreeview32" | "sysheader32") { CS_DBLCLKS } else { 0 };
-            u.classes.push(Class { name: name.into(), atom, wndproc, style, wnd_extra, instance: 0, background: 0, cursor: 0, icon: 0 });
+            let extra = Vec::new();
+            u.classes.push(Class {
+                name: name.into(),
+                atom,
+                wndproc,
+                style,
+                wnd_extra,
+                extra,
+                instance: 0,
+                background: 0,
+                cursor: 0,
+                icon: 0,
+            });
         }
         u
     });
@@ -490,7 +504,7 @@ fn register(
     name: String,
     wndproc: usize,
     style: u32,
-    wnd_extra: i32,
+    (cls_extra, wnd_extra): (i32, i32),
     instance: usize,
     background: usize,
     cursor: usize,
@@ -503,7 +517,8 @@ fn register(
         }
         let atom = u.next_atom;
         u.next_atom += 1;
-        u.classes.push(Class { name, atom, wndproc, style, wnd_extra, instance, background, cursor, icon });
+        let extra = vec![0; cls_extra.max(0) as usize];
+        u.classes.push(Class { name, atom, wndproc, style, wnd_extra, extra, instance, background, cursor, icon });
         atom
     })
 }
@@ -513,7 +528,7 @@ unsafe extern "win64" fn RegisterClassExA(c: *const WndClassExA) -> u16 {
         str_a(c.class_name as *const u8).to_lowercase(),
         c.wndproc,
         c.style,
-        c.wnd_extra,
+        (c.cls_extra, c.wnd_extra),
         c.instance,
         c.background,
         c.cursor,
@@ -531,7 +546,7 @@ unsafe extern "win64" fn RegisterClassExW(c: *const WndClassExA) -> u16 {
         str_w(c.class_name as *const u16).to_lowercase(),
         c.wndproc,
         c.style,
-        c.wnd_extra,
+        (c.cls_extra, c.wnd_extra),
         c.instance,
         c.background,
         c.cursor,
@@ -548,7 +563,7 @@ unsafe extern "win64" fn RegisterClassA(c: *const WndClassA) -> u16 {
         str_a(c.class_name as *const u8).to_lowercase(),
         c.wndproc,
         c.style,
-        c.wnd_extra,
+        (c.cls_extra, c.wnd_extra),
         c.instance,
         c.background,
         c.cursor,
@@ -566,7 +581,7 @@ unsafe extern "win64" fn RegisterClassW(c: *const WndClassA) -> u16 {
         str_w(c.class_name as *const u16).to_lowercase(),
         c.wndproc,
         c.style,
-        c.wnd_extra,
+        (c.cls_extra, c.wnd_extra),
         c.instance,
         c.background,
         c.cursor,
@@ -629,10 +644,12 @@ unsafe fn class_info(name: usize, wide: bool, out: *mut u8, ex: bool) -> usize {
     if out.is_null() {
         return c.atom as usize;
     }
-    let base = if ex { out.add(4) } else { out };
-    *(base as *mut u32) = c.style;
+    // WNDCLASSEX hat vorn cbSize, das genau die Fülllücke von WNDCLASS belegt: Nur `style` rückt
+    // um vier Byte weiter, alle übrigen Felder stehen in beiden Strukturen an derselben Stelle.
+    let base = out;
+    *(base.add(if ex { 4 } else { 0 }) as *mut u32) = c.style;
     *(base.add(8) as *mut usize) = c.wndproc;
-    *(base.add(16) as *mut i32) = 0;
+    *(base.add(16) as *mut i32) = c.extra.len() as i32;
     *(base.add(20) as *mut i32) = c.wnd_extra;
     *(base.add(24) as *mut usize) = c.instance;
     *(base.add(32) as *mut usize) = c.icon;
@@ -692,6 +709,7 @@ fn class_long(hwnd: usize, idx: i32, set: Option<usize>) -> Option<usize> {
                 return Some(match idx {
                     GCW_ATOM => c.atom as usize,
                     GCL_CBWNDEXTRA => c.wnd_extra as usize,
+                    GCL_CBCLSEXTRA => c.extra.len(),
                     _ => 0,
                 })
             }
@@ -704,30 +722,41 @@ fn class_long(hwnd: usize, idx: i32, set: Option<usize>) -> Option<usize> {
         Some(old)
     })
 }
-fn class_long_api(hwnd: usize, idx: i32, set: Option<usize>) -> usize {
-    match class_long(hwnd, idx, set) {
+/// `width` Bytes aus dem Zusatzspeicher der Klasse (Index = Versatz)
+fn class_extra(hwnd: usize, at: usize, width: usize, set: Option<usize>) -> Option<usize> {
+    ui(|u| {
+        let atom = u.wnds.get(&hwnd)?.class_atom;
+        let c = u.classes.iter_mut().find(|c| c.atom == atom)?;
+        let field = c.extra.get_mut(at..at + width)?;
+        let mut old = [0u8; 8];
+        old[..width].copy_from_slice(field);
+        if let Some(v) = set {
+            field.copy_from_slice(&(v as u64).to_le_bytes()[..width]);
+        }
+        Some(u64::from_le_bytes(old) as usize)
+    })
+}
+fn class_long_api(hwnd: usize, idx: i32, width: usize, set: Option<usize>) -> usize {
+    let r = if idx >= 0 { class_extra(hwnd, idx as usize, width, set) } else { class_long(hwnd, idx, set) };
+    match r {
         Some(v) => v,
         None => {
-            if idx >= 0 {
-                // Klassen-Zusatzspeicher (cbClsExtra) gibt es bei uns nicht
-                eprintln!("nocta-pe: Get/SetClassLong mit Index {idx} (cbClsExtra) wird nicht unterstützt");
-            }
             teb::set_last_error(1413); // ERROR_INVALID_INDEX
             0
         }
     }
 }
 extern "win64" fn GetClassLongPtrW(hwnd: usize, idx: i32) -> usize {
-    class_long_api(hwnd, idx, None)
+    class_long_api(hwnd, idx, crate::wow::ptr_size(), None)
 }
 extern "win64" fn SetClassLongPtrW(hwnd: usize, idx: i32, v: usize) -> usize {
-    class_long_api(hwnd, idx, Some(v))
+    class_long_api(hwnd, idx, crate::wow::ptr_size(), Some(v))
 }
 extern "win64" fn GetClassLongW(hwnd: usize, idx: i32) -> u32 {
-    class_long_api(hwnd, idx, None) as u32
+    class_long_api(hwnd, idx, 4, None) as u32
 }
 extern "win64" fn SetClassLongW(hwnd: usize, idx: i32, v: i32) -> u32 {
-    class_long_api(hwnd, idx, Some(v as u32 as usize)) as u32
+    class_long_api(hwnd, idx, 4, Some(v as u32 as usize)) as u32
 }
 unsafe extern "win64" fn GetClassNameW(hwnd: usize, buf: *mut u16, max: i32) -> i32 {
     let Some(name) = ui(|u| {
@@ -3095,6 +3124,10 @@ extern "win64" fn SetTimer(hwnd: usize, id: usize, ms: u32, proc_: usize) -> usi
     wake();
     id
 }
+/// Toleranz zum Zusammenlegen von Weckzeiten: Ein Hinweis zum Stromsparen, der Zeitgeber bleibt genau
+extern "win64" fn SetCoalescableTimer(hwnd: usize, id: usize, ms: u32, proc_: usize, _tolerance: u32) -> usize {
+    SetTimer(hwnd, id, ms, proc_)
+}
 extern "win64" fn KillTimer(hwnd: usize, id: usize) -> i32 {
     ui(|u| {
         let n = u.timers.len();
@@ -3373,6 +3406,7 @@ pub fn exports() -> ExportTable {
         BeginPaint,
         EndPaint,
         SetTimer,
+        SetCoalescableTimer,
         KillTimer,
         GetSystemMetrics,
         SetCursor,

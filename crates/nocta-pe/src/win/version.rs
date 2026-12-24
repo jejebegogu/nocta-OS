@@ -8,6 +8,8 @@
 use super::fs::str_w;
 use crate::pe::PeFile;
 use crate::{teb, wow};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 const RT_VERSION: u32 = 16;
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -162,6 +164,15 @@ unsafe extern "win64" fn GetFileVersionInfoW(path: *const u16, _handle: u32, len
         }
     }
 }
+unsafe fn path_w(path: *const u8) -> Vec<u16> {
+    String::from_utf8_lossy(super::cstr_bytes(path)).encode_utf16().chain([0]).collect()
+}
+unsafe extern "win64" fn GetFileVersionInfoSizeA(path: *const u8, handle: *mut u32) -> u32 {
+    GetFileVersionInfoSizeW(path_w(path).as_ptr(), handle)
+}
+unsafe extern "win64" fn GetFileVersionInfoA(path: *const u8, handle: u32, len: u32, out: *mut u8) -> i32 {
+    GetFileVersionInfoW(path_w(path).as_ptr(), handle, len, out)
+}
 unsafe extern "win64" fn GetFileVersionInfoSizeExW(_flags: u32, path: *const u16, handle: *mut u32) -> u32 {
     GetFileVersionInfoSizeW(path, handle)
 }
@@ -197,27 +208,32 @@ fn node(b: &[u8], off: usize) -> Option<(usize, usize, u16, String, usize, usize
 /// Sucht `path` („\“, „\VarFileInfo\Translation“, „\StringFileInfo\040904B0\FileVersion“ …):
 /// (Versatz des Werts, Länge – Text in Zeichen, sonst Byte)
 pub(crate) fn query(b: &[u8], path: &str) -> Option<(usize, usize)> {
-    let (len, vlen, _, _, mut value, mut children) = node(b, 0)?;
+    query_typed(b, path).map(|(at, n, _)| (at, n))
+}
+/// Wie [`query`], dazu die Angabe, ob der Wert Text ist
+fn query_typed(b: &[u8], path: &str) -> Option<(usize, usize, bool)> {
+    let (len, vlen, mut typ, _, mut value, mut children) = node(b, 0)?;
     let mut end = len;
     let mut vl = vlen;
     for part in path.split('\\').filter(|p| !p.is_empty()) {
         let mut o = children;
         let mut found = None;
         while o + 6 <= end {
-            let (l, v, _, key, val, ch) = node(b, o)?;
+            let (l, v, t, key, val, ch) = node(b, o)?;
             if key.eq_ignore_ascii_case(part) {
-                found = Some((o + l, v, val, ch));
+                found = Some((o + l, v, t, val, ch));
                 break;
             }
             o = (o + l).next_multiple_of(4);
         }
-        let (e, v, val, ch) = found?;
+        let (e, v, t, val, ch) = found?;
         end = e;
+        typ = t;
         vl = v;
         value = val;
         children = ch;
     }
-    Some((value, vl))
+    Some((value, vl, typ == 1))
 }
 
 unsafe extern "win64" fn VerQueryValueW(block: *const u8, sub: *const u16, out: *mut u8, len: *mut u32) -> i32 {
@@ -242,11 +258,58 @@ unsafe extern "win64" fn VerQueryValueW(block: *const u8, sub: *const u16, out: 
     }
 }
 
+/// Umgewandelte Texte für [`VerQueryValueA`]: Das Programm bekommt einen Zeiger, den es nie freigibt;
+/// jeder Text steht deshalb nur einmal hier.
+static ANSI: Mutex<BTreeSet<&'static [u8]>> = Mutex::new(BTreeSet::new());
+
+unsafe extern "win64" fn VerQueryValueA(block: *const u8, sub: *const u8, out: *mut u8, len: *mut u32) -> i32 {
+    if block.is_null() || sub.is_null() || out.is_null() {
+        return 0;
+    }
+    let total = std::ptr::read_unaligned(block as *const u16) as usize;
+    let b = std::slice::from_raw_parts(block, total);
+    let Some((off, n, text)) = query_typed(b, &String::from_utf8_lossy(super::cstr_bytes(sub))).filter(|q| q.1 > 0) else {
+        teb::set_last_error(ERROR_RESOURCE_TYPE_NOT_FOUND);
+        return 0;
+    };
+    let (at, n) = if text {
+        let w: Vec<u16> = b[off..].chunks_exact(2).take(n).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let mut s = String::from_utf16_lossy(&w).into_bytes();
+        s.push(0);
+        let mut known = ANSI.lock().unwrap();
+        let s: &'static [u8] = match known.get(s.as_slice()) {
+            Some(k) => k,
+            None => {
+                let new: &'static [u8] = Box::leak(s.into_boxed_slice());
+                known.insert(new);
+                new
+            }
+        };
+        (s.as_ptr() as usize, s.len())
+    } else {
+        (block as usize + off, n)
+    };
+    wow::put_ptr(out, at);
+    if !len.is_null() {
+        *len = n as u32;
+    }
+    1
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![GetFileVersionInfoSizeW, GetFileVersionInfoW, GetFileVersionInfoSizeExW, GetFileVersionInfoExW, VerQueryValueW]
+    t![
+        GetFileVersionInfoSizeW,
+        GetFileVersionInfoSizeA,
+        GetFileVersionInfoW,
+        GetFileVersionInfoA,
+        GetFileVersionInfoSizeExW,
+        GetFileVersionInfoExW,
+        VerQueryValueW,
+        VerQueryValueA,
+    ]
 }
 
 #[cfg(test)]

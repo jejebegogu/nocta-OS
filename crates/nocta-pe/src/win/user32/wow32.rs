@@ -458,7 +458,7 @@ unsafe extern "win64" fn GetClassInfoExW32(inst: usize, name: usize, out: *mut u
 }
 
 extern "win64" fn GetClassLong32(h: usize, idx: i32) -> u32 {
-    let v = class_long_api(h, idx, None);
+    let v = class_long_api(h, idx, 4, None);
     if idx == GCLP_WNDPROC {
         return wow::proc_for_app(v, PROC_SIG) as u32;
     }

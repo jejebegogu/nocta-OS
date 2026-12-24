@@ -46,7 +46,7 @@ fn set(off: usize, v: usize) {
     unsafe { crate::wow::put_ptr(at(off), v) }
 }
 
-fn leak_wstrs(items: impl Iterator<Item = String>) -> usize {
+pub(super) fn leak_wstrs(items: impl Iterator<Item = String>) -> usize {
     let ptrs: Vec<usize> = items
         .map(|s| {
             let mut w: Vec<u16> = s.encode_utf16().collect();

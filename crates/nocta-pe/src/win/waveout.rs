@@ -442,6 +442,118 @@ extern "win64" fn mixerGetNumDevs() -> u32 {
 extern "win64" fn auxGetNumDevs() -> u32 {
     0
 }
+
+const MMSYSERR_NOTSUPPORTED: u32 = 8;
+const MMSYSERR_INVALHANDLE: u32 = 5;
+const MMSYSERR_BADDEVICEID: u32 = 2;
+// Ohne Geräte gibt es keine gültige Gerätenummer und kein gültiges Handle; Treibernachrichten
+// (`…Message`) kennt Nocta nicht.
+extern "win64" fn waveInGetDevCapsW(_dev: usize, _out: usize, _size: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn waveInGetDevCapsA(_dev: usize, _out: usize, _size: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn waveInClose(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInStart(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInStop(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInReset(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInPrepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInUnprepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInAddBuffer(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn waveInMessage(_h: usize, _message: u32, _a: usize, _b: usize) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn waveOutMessage(_h: usize, _message: u32, _a: usize, _b: usize) -> u32 {
+    MMSYSERR_NOTSUPPORTED
+}
+extern "win64" fn midiInGetDevCapsW(_dev: usize, _out: usize, _size: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn midiOutGetDevCapsW(_dev: usize, _out: usize, _size: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn midiInOpen(_out: usize, _dev: u32, _cb: usize, _inst: usize, _flags: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn midiOutOpen(_out: usize, _dev: u32, _cb: usize, _inst: usize, _flags: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn midiInClose(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiInStart(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiInReset(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiInPrepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiInUnprepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiInAddBuffer(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutClose(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutReset(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutShortMsg(_h: usize, _message: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutLongMsg(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutPrepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn midiOutUnprepareHeader(_h: usize, _header: usize, _size: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn mixerOpen(_out: usize, _dev: u32, _cb: usize, _inst: usize, _flags: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn mixerClose(_h: usize) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn mixerGetID(_h: usize, _id: usize, _flags: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn mixerGetDevCapsA(_dev: usize, _out: usize, _size: u32) -> u32 {
+    MMSYSERR_BADDEVICEID
+}
+extern "win64" fn mixerGetLineInfoA(_h: usize, _line: usize, _flags: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn mixerGetLineControlsA(_h: usize, _controls: usize, _flags: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn mixerGetControlDetailsA(_h: usize, _details: usize, _flags: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+extern "win64" fn mixerSetControlDetails(_h: usize, _details: usize, _flags: u32) -> u32 {
+    MMSYSERR_INVALHANDLE
+}
+
 extern "win64" fn waveInOpen(_out: usize, _dev: u32, _format: usize, _cb: usize, _inst: usize, _flags: u32) -> u32 {
     BADDEVICEID
 }
@@ -532,6 +644,41 @@ pub fn exports() -> super::ExportTable {
         waveOutGetErrorTextA,
         waveInGetNumDevs,
         waveInOpen,
+        waveInGetDevCapsW,
+        waveInGetDevCapsA,
+        waveInClose,
+        waveInStart,
+        waveInStop,
+        waveInReset,
+        waveInPrepareHeader,
+        waveInUnprepareHeader,
+        waveInAddBuffer,
+        waveInMessage,
+        waveOutMessage,
+        midiInGetDevCapsW,
+        midiOutGetDevCapsW,
+        midiInOpen,
+        midiOutOpen,
+        midiInClose,
+        midiInStart,
+        midiInReset,
+        midiInPrepareHeader,
+        midiInUnprepareHeader,
+        midiInAddBuffer,
+        midiOutClose,
+        midiOutReset,
+        midiOutShortMsg,
+        midiOutLongMsg,
+        midiOutPrepareHeader,
+        midiOutUnprepareHeader,
+        mixerOpen,
+        mixerClose,
+        mixerGetID,
+        mixerGetDevCapsA,
+        mixerGetLineInfoA,
+        mixerGetLineControlsA,
+        mixerGetControlDetailsA,
+        mixerSetControlDetails,
         midiOutGetNumDevs,
         midiInGetNumDevs,
         mixerGetNumDevs,

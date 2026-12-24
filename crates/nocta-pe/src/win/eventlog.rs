@@ -83,9 +83,139 @@ unsafe extern "win64" fn ReportEventW(
     1
 }
 
+// ---- Ereignisablaufverfolgung (ETW) ---------------------------------------------------------------
+//
+// Sitzungen, die den Kernel oder andere Programme beobachten, gibt es in Nocta nicht.
+
+extern "win64" fn StartTraceA(_out: usize, _name: usize, _properties: usize) -> u32 {
+    5 // ERROR_ACCESS_DENIED
+}
+extern "win64" fn StartTraceW(_out: usize, _name: usize, _properties: usize) -> u32 {
+    5
+}
+extern "win64" fn EnableTrace(_on: u32, _flags: u32, _level: u32, _guid: usize, _session: u64) -> u32 {
+    87 // ERROR_INVALID_PARAMETER
+}
+extern "win64" fn OpenTraceA(_file: usize) -> u64 {
+    teb::set_last_error(4201); // ERROR_WMI_INSTANCE_NOT_FOUND
+    if crate::wow::active() {
+        u32::MAX as u64
+    } else {
+        u64::MAX
+    }
+}
+extern "win64" fn ProcessTrace(_handles: usize, _n: u32, _from: usize, _to: usize) -> u32 {
+    6 // ERROR_INVALID_HANDLE
+}
+extern "win64" fn CloseTrace(_h: u64) -> u32 {
+    6
+}
+/// Mit dieser Funktion räumen Programme Reste eines früheren Laufs weg
+extern "win64" fn StopTraceA(_session: u64, _name: usize, _properties: usize) -> u32 {
+    4201
+}
+extern "win64" fn StopTraceW(_session: u64, _name: usize, _properties: usize) -> u32 {
+    4201
+}
+
+// Klassische Anbieter (vor Vista): Sie melden sich an und werden erst gerufen, wenn eine Sitzung sie
+// einschaltet. Ohne Sitzungen bleibt es bei der Anmeldung, wie auf einem Windows ohne Aufzeichnung.
+
+static CLASSIC: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+unsafe fn register_classic(callback: usize, guid: usize, out: *mut u64) -> u32 {
+    if callback == 0 || guid == 0 || out.is_null() {
+        return ERROR_INVALID_PARAMETER;
+    }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x1_0000);
+    let h = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    CLASSIC.lock().unwrap().push(h);
+    out.write_unaligned(h);
+    0
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn RegisterTraceGuidsW(
+    callback: usize,
+    _ctx: usize,
+    guid: usize,
+    _n: u32,
+    _classes: usize,
+    _mof_path: usize,
+    _mof_name: usize,
+    out: *mut u64,
+) -> u32 {
+    register_classic(callback, guid, out)
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn RegisterTraceGuidsA(
+    callback: usize,
+    _ctx: usize,
+    guid: usize,
+    _n: u32,
+    _classes: usize,
+    _mof_path: usize,
+    _mof_name: usize,
+    out: *mut u64,
+) -> u32 {
+    register_classic(callback, guid, out)
+}
+extern "win64" fn UnregisterTraceGuids(h: u64) -> u32 {
+    let mut g = CLASSIC.lock().unwrap();
+    match g.iter().position(|x| *x == h) {
+        Some(i) => {
+            g.swap_remove(i);
+            0
+        }
+        None => ERROR_INVALID_PARAMETER,
+    }
+}
+/// Nur im Rückruf einer Sitzung gültig, und Sitzungen gibt es nicht
+extern "win64" fn GetTraceLoggerHandle(_buffer: usize) -> u64 {
+    teb::set_last_error(ERROR_INVALID_PARAMETER);
+    if wow::active() {
+        u32::MAX as u64
+    } else {
+        u64::MAX
+    }
+}
+extern "win64" fn GetTraceEnableLevel(_session: u64) -> u8 {
+    teb::set_last_error(ERROR_INVALID_HANDLE);
+    0
+}
+extern "win64" fn GetTraceEnableFlags(_session: u64) -> u32 {
+    teb::set_last_error(ERROR_INVALID_HANDLE);
+    0
+}
+extern "win64" fn TraceEvent(_session: u64, _event: usize) -> u32 {
+    ERROR_INVALID_HANDLE
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![EventRegister, EventUnregister, EventSetInformation, EventWriteTransfer, RegisterEventSourceW, DeregisterEventSource, ReportEventW,]
+    t![
+        EventRegister,
+        EventUnregister,
+        EventSetInformation,
+        EventWriteTransfer,
+        RegisterEventSourceW,
+        DeregisterEventSource,
+        ReportEventW,
+        StartTraceA,
+        StartTraceW,
+        EnableTrace,
+        OpenTraceA,
+        ProcessTrace,
+        CloseTrace,
+        StopTraceA,
+        StopTraceW,
+        RegisterTraceGuidsA,
+        RegisterTraceGuidsW,
+        UnregisterTraceGuids,
+        GetTraceLoggerHandle,
+        GetTraceEnableLevel,
+        GetTraceEnableFlags,
+        TraceEvent
+    ]
 }

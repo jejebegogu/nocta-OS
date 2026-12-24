@@ -195,6 +195,30 @@ unsafe extern "win64" fn CopyFile2(from: *const u16, to: *const u16, ext: *const
 extern "win64" fn GetUserGeoID(_class: u32) -> i32 {
     -1
 }
+/// Länderdaten: Ohne Standort (GEOID_NOT_AVAILABLE) lehnt Windows die Frage ab
+extern "win64" fn GetGeoInfoW(_location: i32, _kind: u32, _buf: usize, _size: i32, _lang: u16) -> i32 {
+    err(ERROR_INVALID_PARAMETER)
+}
+/// 1 = FirmwareTypeBios, 2 = FirmwareTypeUefi
+unsafe extern "win64" fn GetFirmwareType(out: *mut u32) -> Bool {
+    if out.is_null() {
+        return err(ERROR_INVALID_PARAMETER);
+    }
+    out.write_unaligned(if std::path::Path::new("/sys/firmware/efi").exists() { 2 } else { 1 });
+    TRUE
+}
+/// Vollbild einer Konsole steuert das Terminal, nicht das Programm
+unsafe extern "win64" fn GetConsoleDisplayMode(out: *mut u32) -> Bool {
+    if out.is_null() {
+        return err(ERROR_INVALID_PARAMETER);
+    }
+    out.write_unaligned(0);
+    TRUE
+}
+/// Den Ruhezustand kann ein Programm noch nicht verhindern; 0 heißt „nicht übernommen“
+extern "win64" fn SetThreadExecutionState(_flags: u32) -> u32 {
+    0
+}
 /// WriteConsoleOutput: Rechteck aus Zeichen und Farben ausgeben
 unsafe fn write_cells(h: usize, cells: *const u16, size: u32, from: u32, region: *mut i16, wide: bool) -> Bool {
     use std::fmt::Write;
@@ -421,6 +445,10 @@ pub fn exports() -> super::ExportTable {
         Beep,
         CopyFile2,
         GetUserGeoID,
+        GetGeoInfoW,
+        GetFirmwareType,
+        GetConsoleDisplayMode,
+        SetThreadExecutionState,
         WriteConsoleOutputW,
         WriteConsoleOutputA,
     ]

@@ -40,9 +40,9 @@ const HAS_NAME_MATCH_ISSUER: u32 = 0x4;
 const IS_SELF_SIGNED: u32 = 0x8;
 
 /// Verlangte Zwecke (OID-Texte); `all`: alle müssen passen, sonst genügt einer
-struct Usage {
-    oids: Vec<String>,
-    all: bool,
+pub(super) struct Usage {
+    pub oids: Vec<String>,
+    pub all: bool,
 }
 impl ExtendedKeyUsageValidator for &Usage {
     fn validate(&self, ids: KeyPurposeIdIter<'_, '_>) -> Result<(), Error> {
@@ -77,13 +77,13 @@ fn status_of(e: &Error, usage_failed: bool, self_signed_end: bool) -> u32 {
 
 /// Wie weit nach Sperrungen gefragt wird
 #[derive(Clone, Copy)]
-struct Revocation {
-    depth: RevocationCheckDepth,
-    cache_only: bool,
+pub(super) struct Revocation {
+    pub depth: RevocationCheckDepth,
+    pub cache_only: bool,
 }
 
 /// Ergebnis: Zertifikate vom geprüften bis zur Wurzel und der Fehlerstatus (0: vertrauenswürdig)
-fn check(
+pub(super) fn check(
     end: &[u8],
     others: &[Vec<u8>],
     roots: &[Vec<u8>],
@@ -394,7 +394,7 @@ const TRUST_E_CERT_SIGNATURE: u32 = 0x8009_6004;
 const CRYPT_E_REVOCATION_OFFLINE: u32 = 0x8009_2013;
 
 /// Schwerster Fehler nach Abzug dessen, was das Programm ausdrücklich übergeht
-fn policy_error(status: u32, flags: u32) -> u32 {
+pub(super) fn policy_error(status: u32, flags: u32) -> u32 {
     let ignored = |bit: u32| flags & bit != 0;
     let list = [
         (NOT_SIGNATURE_VALID, false, TRUST_E_CERT_SIGNATURE),

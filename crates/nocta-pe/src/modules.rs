@@ -54,7 +54,7 @@ struct Tls {
 }
 static TLS: Mutex<Tls> = Mutex::new(Tls { templates: Vec::new(), arrays: Vec::new() });
 /// Einträge je Array: so viele DLLs mit statischem TLS sind möglich
-const TLS_SLOTS: usize = 64;
+const TLS_SLOTS: usize = 256;
 
 thread_local! {
     /// Module, deren Importe gerade aufgelöst werden (Zyklen erkennen)

@@ -25,6 +25,114 @@ fn checked(x: f64, r: f64) -> f64 {
     r
 }
 
+// ---- Steuerwort der Gleitkommaeinheit ---------------------------------------------------------------
+//
+// Die Laufzeit rechnet mit eigenen Bits (float.h: _MCW_EM, _MCW_RC, _MCW_DN, _MCW_PC). Umgesetzt
+// werden sie auf MXCSR und für 32-Bit-Programme auch auf das x87-Steuerwort.
+
+/// (Bit der Laufzeit, Bit in MXCSR) für die Ausnahmemasken und die Merkbits, dort 7 Bit tiefer
+const FP_BITS: [(u32, u32); 6] = [(0x10, 1 << 7), (0x8_0000, 1 << 8), (0x8, 1 << 9), (0x4, 1 << 10), (0x2, 1 << 11), (0x1, 1 << 12)];
+
+fn mxcsr() -> u32 {
+    let mut v = 0u32;
+    // SAFETY: liest nur das Steuerregister des Threads
+    unsafe { std::arch::asm!("stmxcsr [{0}]", in(reg) &mut v, options(nostack)) };
+    v
+}
+fn set_mxcsr(v: u32) {
+    // SAFETY: nur Bits, die jede x86-64-CPU kennt
+    unsafe { std::arch::asm!("ldmxcsr [{0}]", in(reg) &v, options(nostack)) };
+}
+fn x87() -> u16 {
+    let mut v = 0u16;
+    // SAFETY: liest nur das Steuerwort des Threads
+    unsafe { std::arch::asm!("fnstcw [{0}]", in(reg) &mut v, options(nostack)) };
+    v
+}
+fn control_word() -> u32 {
+    let m = mxcsr();
+    let mut w: u32 = FP_BITS.iter().filter(|(_, bit)| m & bit != 0).map(|(ours, _)| ours).sum();
+    w |= (m >> 13 & 3) << 8; // Runden: beide Male 0 nächste, 1 ab, 2 auf, 3 abschneiden
+                             // _DN_FLUSH, _DN_FLUSH_OPERANDS_SAVE_RESULTS, _DN_SAVE_OPERANDS_FLUSH_RESULTS
+    w |= match (m & 0x8000 != 0, m & 0x40 != 0) {
+        (true, true) => 0x0100_0000,
+        (false, true) => 0x0200_0000,
+        (true, false) => 0x0300_0000,
+        _ => 0,
+    };
+    if crate::wow::active() {
+        w |= match x87() >> 8 & 3 {
+            0 => 0x2_0000, // _PC_24
+            2 => 0x1_0000, // _PC_53
+            _ => 0,
+        };
+    }
+    w
+}
+extern "win64" fn _control87(new: u32, mask: u32) -> u32 {
+    if mask != 0 {
+        let w = control_word() & !mask | new & mask;
+        let mut m = mxcsr() & !(0x1F80 | 3 << 13 | 0x8040);
+        m |= FP_BITS.iter().filter(|(ours, _)| w & ours != 0).map(|(_, bit)| bit).sum::<u32>();
+        m |= (w >> 8 & 3) << 13;
+        m |= match w & 0x0300_0000 {
+            0x0100_0000 => 0x8040,
+            0x0200_0000 => 0x40,
+            0x0300_0000 => 0x8000,
+            _ => 0,
+        };
+        set_mxcsr(m);
+        if crate::wow::active() {
+            // Maskenbits liegen im x87-Steuerwort sieben Stellen tiefer als in MXCSR
+            let precision = match w & 0x3_0000 {
+                0x2_0000 => 0,
+                0x1_0000 => 2,
+                _ => 3u16,
+            };
+            let c = (m >> 7 & 0x3F) as u16 | 0x40 | precision << 8 | (w >> 8 & 3) as u16 * 0x400;
+            // SAFETY: gültiges Steuerwort; vorgemerkte Ausnahmen werden vorher gelöscht
+            unsafe { std::arch::asm!("fnclex", "fldcw [{0}]", in(reg) &c, options(nostack)) };
+        }
+    }
+    control_word()
+}
+/// Wie `_control87`, lässt aber die Maske für denormale Zahlen (_EM_DENORMAL) in Ruhe
+extern "win64" fn _controlfp(new: u32, mask: u32) -> u32 {
+    _control87(new, mask & !0x8_0000)
+}
+unsafe extern "win64" fn _controlfp_s(current: *mut u32, new: u32, mask: u32) -> i32 {
+    const KNOWN: u32 = 0x0308_031F | 0x3_0000 | 0x4_0000;
+    if new & mask & !KNOWN != 0 {
+        err(22); // EINVAL
+        return 22;
+    }
+    let w = _controlfp(new, mask);
+    if !current.is_null() {
+        *current = w;
+    }
+    0
+}
+/// Aufgetretene Ausnahmen (_SW_…)
+extern "win64" fn _statusfp() -> u32 {
+    let mut raised = mxcsr() << 7;
+    if crate::wow::active() {
+        let mut s = 0u16;
+        // SAFETY: liest nur das Statuswort des Threads
+        unsafe { std::arch::asm!("fnstsw [{0}]", in(reg) &mut s, options(nostack)) };
+        raised |= (s as u32) << 7;
+    }
+    FP_BITS.iter().filter(|(_, bit)| raised & bit != 0).map(|(ours, _)| ours).sum()
+}
+extern "win64" fn _clearfp() -> u32 {
+    let s = _statusfp();
+    set_mxcsr(mxcsr() & !0x3F);
+    if crate::wow::active() {
+        // SAFETY: löscht nur die vorgemerkten Ausnahmen
+        unsafe { std::arch::asm!("fnclex", options(nostack)) };
+    }
+    s
+}
+
 macro_rules! unary {
     ($($name:ident => $f:expr),* $(,)?) => {
         $(extern "win64" fn $name(x: f64) -> f64 {
@@ -354,12 +462,112 @@ pub fn exports() -> ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     let mut v = t![
-        sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh, exp, exp2, expm1, log, log10, log2, log1p, sqrt, cbrt,
-        floor, ceil, fabs, round, trunc, rint, nearbyint, sinf, cosf, tanf, asinf, acosf, atanf, sinhf, coshf, tanhf, expf, exp2f, logf,
-        log10f, log2f, sqrtf, cbrtf, floorf, ceilf, fabsf, roundf, truncf, atan2, atan2f, pow, powf, fmod, fmodf, hypot, hypotf, copysign,
-        copysignf, fmin, fmax, ldexp, frexp, modf, lround, lroundf, llround, lrint, llrint, _finite, _isnan, abs, labs, llabs, strtod,
-        strtof, atof, strtoll, strtoull, strtol, strtoul, atoi, atoll, isspace, isdigit, isxdigit, isalpha, isalnum, isupper, islower,
-        ispunct, iscntrl, isgraph, isprint, toupper, tolower, iswspace, iswdigit, iswalpha, towupper, towlower,
+        sin,
+        cos,
+        tan,
+        asin,
+        acos,
+        atan,
+        sinh,
+        cosh,
+        tanh,
+        asinh,
+        acosh,
+        atanh,
+        exp,
+        exp2,
+        expm1,
+        log,
+        log10,
+        log2,
+        log1p,
+        sqrt,
+        cbrt,
+        floor,
+        ceil,
+        fabs,
+        round,
+        trunc,
+        rint,
+        nearbyint,
+        sinf,
+        cosf,
+        tanf,
+        asinf,
+        acosf,
+        atanf,
+        sinhf,
+        coshf,
+        tanhf,
+        expf,
+        exp2f,
+        logf,
+        log10f,
+        log2f,
+        sqrtf,
+        cbrtf,
+        floorf,
+        ceilf,
+        fabsf,
+        roundf,
+        truncf,
+        atan2,
+        atan2f,
+        pow,
+        powf,
+        fmod,
+        fmodf,
+        hypot,
+        hypotf,
+        copysign,
+        copysignf,
+        fmin,
+        fmax,
+        ldexp,
+        frexp,
+        modf,
+        lround,
+        lroundf,
+        llround,
+        lrint,
+        llrint,
+        _finite,
+        _isnan,
+        abs,
+        labs,
+        llabs,
+        strtod,
+        strtof,
+        atof,
+        strtoll,
+        strtoull,
+        strtol,
+        strtoul,
+        atoi,
+        atoll,
+        isspace,
+        isdigit,
+        isxdigit,
+        isalpha,
+        isalnum,
+        isupper,
+        islower,
+        _control87,
+        _controlfp,
+        _controlfp_s,
+        _statusfp,
+        _clearfp,
+        ispunct,
+        iscntrl,
+        isgraph,
+        isprint,
+        toupper,
+        tolower,
+        iswspace,
+        iswdigit,
+        iswalpha,
+        towupper,
+        towlower,
     ];
     for (alias, f) in [
         ("_hypot", hypot as *const () as usize),

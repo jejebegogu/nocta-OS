@@ -21,15 +21,15 @@ const ERROR_FILE_NOT_FOUND: u32 = 2;
 const GAA_FLAG_SKIP_UNICAST: u32 = 1;
 const GAA_FLAG_SKIP_DNS_SERVER: u32 = 8;
 
-struct Adapter {
-    index: u32,
-    name: String,
-    flags: u32,
+pub(super) struct Adapter {
+    pub index: u32,
+    pub name: String,
+    pub flags: u32,
     /// Windows-sockaddr und Präfixlänge
-    addrs: Vec<(Vec<u8>, u8)>,
+    pub addrs: Vec<(Vec<u8>, u8)>,
 }
 
-fn sys(name: &str, what: &str) -> String {
+pub(super) fn sys(name: &str, what: &str) -> String {
     std::fs::read_to_string(format!("/sys/class/net/{name}/{what}")).unwrap_or_default().trim().to_string()
 }
 
@@ -45,7 +45,7 @@ unsafe fn convert(sa: *const libc::sockaddr) -> Option<Vec<u8>> {
     Some(v)
 }
 
-fn adapters(family: u32) -> Vec<Adapter> {
+pub(super) fn adapters(family: u32) -> Vec<Adapter> {
     let mut list: Vec<Adapter> = Vec::new();
     // SAFETY: getifaddrs liefert eine verkettete Liste, die bis freeifaddrs gültig ist
     unsafe {
@@ -143,11 +143,11 @@ impl Arena {
     }
 }
 
-fn luid(index: u32, ty: u32) -> u64 {
+pub(super) fn luid(index: u32, ty: u32) -> u64 {
     // NET_LUID: 24 Bit reserviert, 24 Bit NetLuidIndex, 16 Bit IfType
     (index as u64) << 24 | (ty as u64) << 48
 }
-fn if_type(flags: u32, name: &str) -> u32 {
+pub(super) fn if_type(flags: u32, name: &str) -> u32 {
     if flags & libc::IFF_LOOPBACK as u32 != 0 {
         24 // IF_TYPE_SOFTWARE_LOOPBACK
     } else if std::path::Path::new(&format!("/sys/class/net/{name}/wireless")).exists() {
@@ -155,6 +155,33 @@ fn if_type(flags: u32, name: &str) -> u32 {
     } else {
         6 // IF_TYPE_ETHERNET_CSMACD
     }
+}
+
+/// Unter Windows heißt jeder Adapter nach einer GUID; hier steckt der Index darin
+pub(super) fn guid_text(index: u32) -> String {
+    format!("{{4E4F4354-4100-4000-8000-{index:012X}}}")
+}
+pub(super) fn guid(index: u32) -> [u8; 16] {
+    let mut g = [0x54, 0x43, 0x4F, 0x4E, 0x00, 0x41, 0x00, 0x40, 0x80, 0, 0, 0, 0, 0, 0, 0];
+    g[12..].copy_from_slice(&index.to_be_bytes());
+    g
+}
+
+/// Eigene Adresse, von der aus der Kernel dieses Ziel erreicht (es geht nichts hinaus)
+pub(super) fn route_source(ip: std::net::IpAddr) -> Option<std::net::IpAddr> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
+    let any: IpAddr = if ip.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+    let s = UdpSocket::bind((any, 0)).ok()?;
+    s.connect((ip, 53)).ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+/// Schnittstelle mit dieser Adresse
+pub(super) fn index_of(own: std::net::IpAddr) -> Option<u32> {
+    let has = |sa: &[u8]| match own {
+        std::net::IpAddr::V4(a) => sa.len() == 16 && sa[4..8] == a.octets(),
+        std::net::IpAddr::V6(a) => sa.len() == 28 && sa[8..24] == a.octets(),
+    };
+    adapters(0).into_iter().find(|a| a.addrs.iter().any(|(sa, _)| has(sa))).map(|a| a.index)
 }
 
 fn build(base: usize, family: u32, skip: u32) -> Vec<u8> {
@@ -171,7 +198,7 @@ fn build(base: usize, family: u32, skip: u32) -> Vec<u8> {
         a.u32(at + 4, ad.index);
         let ty = if_type(ad.flags, &ad.name);
         // AdapterName ist unter Windows eine GUID in Textform
-        let guid = a.bytes(format!("{{4E4F4354-4100-4000-8000-{:012X}}}\0", ad.index).as_bytes());
+        let guid = a.bytes(format!("{}\0", guid_text(ad.index)).as_bytes());
         a.link(at + 16, guid);
         let empty = a.wide("");
         a.link(at + 56, empty);
@@ -189,6 +216,10 @@ fn build(base: usize, family: u32, skip: u32) -> Vec<u8> {
         // IfOperStatusUp 1, Down 2
         a.u32(at + 104, if ad.flags & libc::IFF_RUNNING as u32 != 0 { 1 } else { 2 });
         a.u32(at + 108, ad.index);
+        // ZoneIndices: für die Reichweiten 1 bis 3 (Schnittstelle, Link, Subnetz) die Schnittstelle
+        for scope in 1..=3 {
+            a.u32(at + 112 + 4 * scope, ad.index);
+        }
         let speed = sys(&ad.name, "speed").parse::<i64>().ok().filter(|s| *s > 0).map_or(u64::MAX, |s| s as u64 * 1_000_000);
         a.u64(at + 184, speed);
         a.u64(at + 192, speed);
@@ -305,7 +336,7 @@ unsafe extern "win64" fn GetBestRoute2(
     route: *mut u8,
     best_source: *mut u8,
 ) -> u32 {
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     if dest.is_null() || route.is_null() || best_source.is_null() {
         return ERROR_INVALID_PARAMETER;
     }
@@ -315,8 +346,7 @@ unsafe extern "win64" fn GetBestRoute2(
         _ => return ERROR_INVALID_PARAMETER,
     };
     let any: IpAddr = if ip.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
-    let own = UdpSocket::bind((any, 0)).and_then(|s| s.connect((ip, 53)).and_then(|_| s.local_addr()));
-    let Ok(own) = own else { return 1231 }; // ERROR_NETWORK_UNREACHABLE
+    let Some(own) = route_source(ip) else { return 1231 }; // ERROR_NETWORK_UNREACHABLE
     let sockaddr = |ip: IpAddr| {
         let mut b = [0u8; 28];
         match ip {
@@ -331,11 +361,9 @@ unsafe extern "win64" fn GetBestRoute2(
         }
         b
     };
-    let source = sockaddr(own.ip());
+    let source = sockaddr(own);
     std::ptr::copy_nonoverlapping(source.as_ptr(), best_source, 28);
-    let at = if ip.is_ipv4() { 4..8 } else { 8..24 };
-    let index =
-        adapters(0).iter().find(|a| a.addrs.iter().any(|(s, _)| s.get(at.clone()) == source.get(at.clone()))).map_or(0, |a| a.index);
+    let index = index_of(own).unwrap_or(0);
     let mut row = [0u8; 104];
     row[8..12].copy_from_slice(&index.to_le_bytes());
     row[12..40].copy_from_slice(&sockaddr(ip));
@@ -361,7 +389,8 @@ pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![
+    let mut v = super::netinfo::exports();
+    v.extend(t![
         GetAdaptersAddresses,
         GetBestRoute2,
         if_nametoindex,
@@ -371,7 +400,8 @@ pub fn exports() -> super::ExportTable {
         ConvertInterfaceLuidToNameW,
         NotifyIpInterfaceChange,
         CancelMibChangeNotify2,
-    ]
+    ]);
+    v
 }
 
 #[cfg(test)]
