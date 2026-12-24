@@ -356,11 +356,22 @@ impl Nocta {
             self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
             return;
         }
-        let size = window.geometry().size;
+        // Nutzbarer Bereich (ohne Leiste und Dock). Zu große Fenster (Electron-Apps merken sich
+        // ihre letzte Größe, oft von einem anderen Bildschirm) werden passend verkleinert.
+        let area = self.usable_area(&output).unwrap_or(out);
+        let mut size = window.geometry().size;
+        let (max_w, max_h) = (area.size.w, (area.size.h - tb).max(1));
+        if size.w > max_w || size.h > max_h {
+            size = (size.w.min(max_w), size.h.min(max_h)).into();
+            if let Some(t) = window.toplevel() {
+                t.with_pending_state(|st| st.size = Some(size));
+                t.send_pending_configure();
+            }
+        }
         let step = 28 * (self.cascade % 6);
         self.cascade += 1;
-        let x = out.loc.x + ((out.size.w - size.w) / 2).max(0) + step;
-        let y = out.loc.y + ((out.size.h - size.h - tb) / 2).max(0) + tb + step;
+        let x = (area.loc.x + (area.size.w - size.w) / 2 + step).min(area.loc.x + area.size.w - size.w).max(area.loc.x);
+        let y = (area.loc.y + tb + (max_h - size.h) / 2 + step).min(area.loc.y + tb + max_h - size.h).max(area.loc.y + tb);
         WindowData::get(window).placed.set(true);
         WindowData::get(window).anim.start(crate::anim::Kind::Open);
         self.queue_sound("window-open");

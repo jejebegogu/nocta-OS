@@ -457,6 +457,9 @@ apps_check() {
         if [ "${now:-0}" -gt "$before" ]; then
             msg="$msg ${id}win=ok"
             sleep 5  # erstes Bild der App abwarten
+            # Der Test meldet nocta nicht über PAM an, daher fragt der Schlüsselbund nach dem
+            # Passwort (in der Sitzung entsperrt ihn die Anmeldung, keyring_check). Für das Bild schließen.
+            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
             case $id in
                 claude) nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"screenshot","path":"/run/nocta-apps.png"}' | grep -q '"ok":true' \
                     && send_shot 11 /run/nocta-apps.png && msg="$msg appsshot=ok" ;;
@@ -495,6 +498,7 @@ apps_check() {
         if [ "$now" -gt "$before" ]; then
             msg="$msg ${id}win=ok"
             sleep 5
+            nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
             [ "$id" = obsidian ] && app_shot obsidian 14
         fi
         pkill -u nocta -f "obsidian|firefox" 2>/dev/null; sleep 2
@@ -531,7 +535,7 @@ steam_check() {
     # laufen beide als derselbe Benutzer, dort ist das nicht nötig).
     uenv=$(user_session_env)
     # shellcheck disable=SC2086
-    runuser -u nocta -- env $uenv $SESSION_BUS PATH="/usr/games:$PATH" steam >/run/nocta-steam.log 2>&1 &
+    runuser -u nocta -- env $uenv PATH="/usr/games:$PATH" $SESSION_BUS steam >/run/nocta-steam.log 2>&1 &
     st_pid=$!
     i=0
     while [ $i -lt 40 ]; do
