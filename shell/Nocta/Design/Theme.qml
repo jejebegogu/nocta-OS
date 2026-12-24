@@ -39,7 +39,7 @@ QtObject {
     readonly property color colorTextTertiary: "#ff8fa4a9"
     readonly property color colorWarning: "#ffffd866"
     readonly property int radiusFull: 9999
-    readonly property int radiusLg: 18
+    readonly property int radiusLg: 14
     readonly property int radiusMd: 10
     readonly property int radiusSm: 8
     readonly property int radiusXl: 22

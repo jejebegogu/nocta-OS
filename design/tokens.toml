@@ -52,7 +52,7 @@ glow-sun          = "#B8963A"
 xs = 4
 sm = 8    # Felder, kleine Kacheln
 md = 10   # Tooltips, Menüs, Buttons
-lg = 18   # Fenster
+lg = 14   # Fenster
 xl = 22   # Karten, Leisten, Dock – das typische weiche Glas
 full = 9999   # Pill: alles Klickbare
 
