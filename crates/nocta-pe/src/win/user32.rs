@@ -185,6 +185,8 @@ pub struct Wnd {
     toplevel: Option<smithay_client_toolkit::shell::xdg::window::Window>,
     surface: u32,
     mapped: bool,
+    /// Fläche des Grafiktreibers (Vulkan) über der Clientfläche
+    gpu: Option<wl::GpuSurface>,
     /// Menüleiste (nur Top-Level): Menü, gezeichnete Pixel, Bereiche der Einträge
     pub menu: usize,
     bar: Vec<u32>,
@@ -274,6 +276,8 @@ struct Ui {
     sent: HashMap<u32, VecDeque<Sent>>,
     /// TrackMouseEvent(TME_LEAVE): je Thread das Fenster, das WM_MOUSELEAVE erwartet
     track_leave: HashMap<u32, usize>,
+    /// Flächen des Grafiktreibers, deren Fenster schon zu ist
+    gpu_orphans: Vec<(usize, wl::GpuSurface)>,
 }
 
 /// Antwortfach für eine gesendete Nachricht: Ergebnis + Signal an den wartenden Absender.
@@ -868,6 +872,7 @@ unsafe fn create_window(
                 erase: false,
                 background: cls.background,
                 toplevel: None,
+                gpu: None,
                 surface: 0,
                 mapped: false,
                 menu: if style & WS_CHILD == 0 { menu } else { 0 },
@@ -987,6 +992,10 @@ fn show(hwnd: usize, visible: bool) -> bool {
             w.surface = sid;
             w.toplevel = Some(win);
             let _ = (cw, ch);
+            if u.wnds.iter().any(|(h, w)| w.gpu.is_some() && toplevel_of(u, *h) == hwnd) {
+                map_now(u, hwnd);
+                present(u, hwnd);
+            }
         }
         let w = u.wnds.get_mut(&hwnd).unwrap();
         w.visible = visible;
@@ -995,6 +1004,8 @@ fn show(hwnd: usize, visible: bool) -> bool {
             w.erase = true;
         } else if top {
             // Verbergen: Wayland-Fenster schließen, beim nächsten Anzeigen neu anlegen
+            detach_gpu(u, hwnd);
+            let w = u.wnds.get_mut(&hwnd).unwrap();
             w.toplevel = None;
             w.mapped = false;
             w.surface = 0;
@@ -1036,7 +1047,11 @@ fn destroy(hwnd: usize) -> bool {
     }
     send(hwnd, WM_NCDESTROY, 0, 0);
     ui(|u| {
-        u.wnds.remove(&hwnd);
+        detach_gpu(u, hwnd);
+        if let Some(g) = u.wnds.remove(&hwnd).and_then(|w| w.gpu) {
+            // Der Treiber kann die Fläche noch benutzen, gpu_release räumt sie weg
+            u.gpu_orphans.push((hwnd, g));
+        }
         u.timers.retain(|t| t.hwnd != hwnd);
         for q in u.queues.values_mut() {
             q.retain(|m| m.hwnd != hwnd);
@@ -1555,6 +1570,99 @@ fn vk_from(keysym: u32, raw: u32) -> usize {
     }
 }
 
+// ---- Flächen des Grafiktreibers ---------------------------------------------------------------
+
+/// Fläche für Vulkan im Fenster anlegen: (wl_display, wl_surface) als Zeiger der C-Bibliothek.
+/// Mehrere Grafikflächen je Fenster kennt Wayland nicht, eine zweite wird abgelehnt.
+pub fn gpu_acquire(hwnd: usize) -> Option<(usize, usize)> {
+    ui(|u| {
+        if u.wnds.get(&hwnd)?.gpu.is_some() || !ensure_wl(u) {
+            return None;
+        }
+        let wl = u.wl.as_mut()?;
+        let g = wl.create_gpu_surface();
+        let r = (wl.display_ptr(), g.ptr());
+        u.wnds.get_mut(&hwnd)?.gpu = Some(g);
+        let top = toplevel_of(u, hwnd);
+        map_now(u, top);
+        present(u, top);
+        Some(r)
+    })
+}
+/// Wayland bestätigt ein neues Fenster erst über die Nachrichtenschleife. Ein Grafiktreiber wartet
+/// aber beim zweiten Bild, bis das erste zu sehen war, und das Programm käme nie bis zur Schleife.
+/// Fenster mit Grafikfläche erscheinen deshalb sofort, wie unter Windows bei ShowWindow.
+fn map_now(u: &mut Ui, top: usize) {
+    if !u.wnds.get(&top).is_some_and(|w| w.toplevel.is_some() && !w.mapped) {
+        return;
+    }
+    if let Some(wl) = u.wl.as_mut() {
+        let _ = wl.queue.roundtrip(&mut wl.state);
+    }
+    translate_events(u);
+}
+/// Der Treiber benutzt die Fläche nicht mehr
+pub fn gpu_release(hwnd: usize) {
+    ui(|u| {
+        let g = u.wnds.get_mut(&hwnd).and_then(|w| w.gpu.take());
+        let orphan = u.gpu_orphans.iter().position(|o| o.0 == hwnd);
+        if let Some(g) = g.or_else(|| orphan.map(|i| u.gpu_orphans.remove(i).1)) {
+            g.destroy();
+        }
+        if let Some(wl) = &u.wl {
+            let _ = wl.conn.flush();
+        }
+    })
+}
+pub fn gpu_display() -> Option<usize> {
+    ui(|u| ensure_wl(u).then(|| u.wl.as_ref().map(|w| w.display_ptr())).flatten())
+}
+/// Größe der Clientfläche; `None`, wenn es das Fenster nicht mehr gibt
+pub fn client_size(hwnd: usize) -> Option<(i32, i32)> {
+    ui(|u| u.wnds.get(&hwnd).map(|w| (w.cw, w.ch)))
+}
+/// Flächen dieses Fensters und seiner Kinder vom Wayland-Fenster lösen
+fn detach_gpu(u: &mut Ui, top: usize) {
+    let all: Vec<usize> = u.wnds.iter().filter(|(_, w)| w.gpu.is_some()).map(|(h, _)| *h).collect();
+    for h in all {
+        if h == top || toplevel_of(u, h) == top {
+            if let Some(g) = u.wnds.get_mut(&h).and_then(|w| w.gpu.as_mut()) {
+                g.detach();
+            }
+        }
+    }
+}
+/// Flächen unter `top` an ihre Stelle setzen; gilt ab dem nächsten Commit des Fensters
+fn place_gpu(u: &mut Ui, top: usize) {
+    let all: Vec<usize> = u.wnds.iter().filter(|(_, w)| w.gpu.is_some()).map(|(h, _)| *h).collect();
+    for h in all {
+        // Lage im Wayland-Fenster: Summe der Kindpositionen, darüber die Menüleiste
+        let (mut pos, mut shown, mut at) = ((0, 0), true, h);
+        while let Some(w) = u.wnds.get(&at).filter(|w| w.style & WS_CHILD != 0) {
+            pos = (pos.0 + w.x, pos.1 + w.y);
+            shown &= w.visible;
+            at = w.parent;
+        }
+        if at != top {
+            continue;
+        }
+        let Some(mut g) = u.wnds.get_mut(&h).and_then(|w| w.gpu.take()) else { continue };
+        let t = u.wnds.get(&top);
+        if t.is_some_and(|t| t.menu != 0) {
+            pos.1 += menus::MENU_H;
+        }
+        match (t.and_then(|t| t.toplevel.as_ref()), u.wl.as_mut()) {
+            (Some(tl), Some(wl)) if shown => {
+                wl.place_gpu_surface(&mut g, smithay_client_toolkit::shell::WaylandSurface::wl_surface(tl), pos)
+            }
+            _ => g.detach(),
+        }
+        if let Some(w) = u.wnds.get_mut(&h) {
+            w.gpu = Some(g);
+        }
+    }
+}
+
 // ---- Anzeigen ---------------------------------------------------------------------------------
 
 /// Zeichnet Kindfenster in den Puffer des Top-Levels und reicht ihn an Wayland.
@@ -1563,6 +1671,8 @@ fn present(u: &mut Ui, top: usize) {
     if !w.mapped || w.toplevel.is_none() {
         return;
     }
+    place_gpu(u, top);
+    let Some(w) = u.wnds.get(&top) else { return };
     let (vs, hs) = scroll::nc_bars(w.style);
     let (ccw, cch) = (w.cw, w.ch);
     // Surface = Client + Fensterleisten rechts/unten

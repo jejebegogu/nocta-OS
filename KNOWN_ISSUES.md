@@ -200,6 +200,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   werden ignoriert. Exitcodes sind wie unter Linux nur 8 Bit breit (KI-PE-001 d). DuplicateHandle in fremde Prozesse und WSADuplicateSocket fehlen; daran
   scheitern Pythons `multiprocessing` und mehrprozessige Programme wie Chromium/Electron. Dafür
   braucht es einen Vermittlerdienst zwischen den Prozessen (zusammen mit KI-PE-016).
+- **KI-PE-051** · Vulkan (seit 2026-12-24): nur für 64-Bit-Programme, 32-Bit-Programme finden
+  vulkan-1.dll nicht (andere Strukturen). Nicht angeboten werden Debug-Rückrufe, Vollbild-
+  Erweiterungen und Speicher, der mit Direct3D geteilt wird. Ändert sich die Fenstergröße, meldet
+  der Treiber kein VK_ERROR_OUT_OF_DATE_KHR; Programme müssen auf WM_SIZE reagieren. Geprüft nur
+  mit dem Software-Treiber von Mesa, nicht mit einer echten Grafikkarte. OpenGL und Direct3D fehlen.
 - **KI-PE-050** · Eingabeaufforderung (seit 2026-12-24): assoc, ftype, das Stellen von Datum und
   Uhrzeit sowie weitere System32-Programme (robocopy, reg, sc, ping, tasklist, PowerShell) fehlen.
   Die Eingabe hat keinen Verlauf und keine Ergänzung mit Tab. copy fragt vor dem Überschreiben

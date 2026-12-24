@@ -85,6 +85,7 @@ pub mod ucrt;
 pub mod user32;
 mod vcrt;
 mod version;
+mod vulkan;
 mod winmm;
 pub mod wl;
 mod wow32k;
@@ -272,6 +273,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "mswsock" => Some(ws2_32::mswsock_exports()),
         "msi" => Some(msi::exports()),
         "winmm" => Some(winmm::exports()),
+        "vulkan-1" if vulkan::available() => Some(vulkan::exports()),
         "psapi" => Some(toolhelp::psapi_exports()),
         "crypt32" | "dpapi" => {
             let mut t = crypt32::exports();

@@ -1587,6 +1587,7 @@ dependencies = [
  "sha1",
  "sha2",
  "smithay-client-toolkit",
+ "wayland-backend",
 ]
 
 [[package]]

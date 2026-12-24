@@ -813,6 +813,13 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   choice, find, findstr, hostname, more, sort, taskkill, timeout, where, whoami, xcopy.
   `system`, `_wsystem`, `_popen` und CreateProcess auf Stapeldateien laufen darüber.
 
+- **Vulkan (2026-12-24, D-062, Test `vulkan_window`):** **vulkan-1.dll (neu):** alle Funktionen des
+  Linux-Treibers über vkGetInstanceProcAddr und vkGetDeviceProcAddr, die Kernfunktionen bis 1.3
+  auch als direkter Import. Eigene Fassungen: vkCreateWin32SurfaceKHR,
+  vkGetPhysicalDeviceWin32PresentationSupportKHR, vkDestroySurfaceKHR,
+  vkGetPhysicalDeviceSurfaceCapabilitiesKHR (auch 2KHR), vkCreateInstance,
+  vkEnumerateInstanceExtensionProperties. Nur 64 Bit (KI-PE-051).
+
 ### Echte Programme in der Wegwerf-Umgebung (2026-12-24, 64 Bit, von Hand)
 
 | Programm | Geprüft | Ergebnis |

@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 libc = "0.2"
 smithay-client-toolkit = { version = "0.19", default-features = false, features = ["xkbcommon"] }
+# Vulkan braucht wl_display/wl_surface der C-Bibliothek (D-062); sie wird erst zur Laufzeit geladen
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 fontdue = "0.9"
 serde_json = "1"
 png = "0.17"
