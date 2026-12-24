@@ -768,9 +768,10 @@ gleiche Lautheit). `nocta-sounds` läuft in der Sitzung und hört logind zu: Ein
 hält Herunterfahren, Neustart und Ruhemodus an, bis der Klang verklungen ist (mitgeliefert etwa 1 s,
 höchstens 4,5 s), auch bei Ein/Aus-Taste, Deckel und `systemctl`. Anmelden und Fenster öffnen sind ab
 Werk aus. Apps können Mitteilungen über `suppress-sound` still halten.
-**Nachtrag 2026-12-24:** Die Klänge hatten für den Auftraggeber noch Höhen und Spitzen (Herunterfahren
-drei Anschläge). Jetzt ist jeder Klang ein einziger Lautstärkebogen, Melodien gleiten ohne neuen Anschlag,
-und oberhalb von 300 Hz („hoch“ 600, „tiefer“ 260) ist alles herausgeschnitten. `generate.py` prüft beides.
+**Nachtrag 2026-12-24:** Dem Auftraggeber waren die ersten Klänge zu hell und zu spitz (Herunterfahren hatte
+drei Anschläge). Jetzt gibt es zwei Stile (`sounds.json`: `style`): „Stadion“ (Vorgabe), auf seinen Wunsch an
+den Menüs von Fußballspielen orientiert, aber vollständig selbst berechnet, und „Flach“, ein gleitender Ton
+je Klang ohne alles über 300 Hz (Tief). `generate.py` prüft Höhen und Verlauf für alle 150 Dateien.
 **Alternativen:** Klang vor `systemctl` in `control::power` (verworfen: griffe nur im eigenen Menü);
 Originaldateien direkt abspielen (verworfen: pw-play liest weder M4A noch MP4, Start verzögert).
 **Folgen:** KI-AUDIO-002.
