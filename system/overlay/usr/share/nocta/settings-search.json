@@ -10,6 +10,7 @@
     { "page": "Ton", "title": "Apps", "words": "lautstärke pro app einzeln mixer spiel discord browser" },
     { "page": "Ton", "title": "Mikrofon", "words": "mic micro aufnahme sprechen headset eingabe" },
     { "page": "Anzeige", "words": "bildschirm monitor display auflösung hertz hz bildwiederholrate breitbild ultrawide widescreen skalierung größe dpi zoom" },
+    { "page": "Anzeige", "title": "Mehrere Bildschirme", "words": "super p projizieren beamer fernseher tv duplizieren spiegeln erweitern zweiter monitor abschalten" },
     { "page": "Anzeige", "title": "Nachtlicht", "words": "blaulicht blaufilter abends augen warm gelb nachtmodus" },
     { "page": "Anzeige", "title": "Skalierung", "words": "größe zoom text größer kleiner dpi hidpi 4k" },
     { "page": "Anzeige", "title": "Variable Bildwiederholrate", "words": "vrr freesync g-sync gsync adaptive sync gaming ruckeln tearing" },

@@ -407,7 +407,9 @@ pub fn apply_trial(state: &mut Nocta, wanted: &[OutputConf]) -> Result<u64, Stri
 /// Probe bestätigen und speichern (ohne Probe: aktuellen Zustand speichern).
 pub fn confirm(state: &mut Nocta) -> Result<(), String> {
     state.outputs_ui.trial = None;
-    save(&current(state)).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
+    let confs = current(state);
+    let confs = crate::projection::layout_to_save(state, confs);
+    save(&confs).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
 }
 
 /// Probe verwerfen: vorigen Zustand wiederherstellen.
@@ -429,6 +431,7 @@ pub fn trial_left(state: &Nocta) -> Option<f64> {
 /// starten. Nach dem Backend aufrufen.
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
     apply_saved(state);
+    crate::projection::init(state);
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(250)), |_, _, state: &mut Nocta| {
         tick(state);
         TimeoutAction::ToDuration(Duration::from_millis(250))
@@ -473,6 +476,7 @@ pub fn apply_saved(state: &mut Nocta) {
 }
 
 fn tick(state: &mut Nocta) {
+    crate::projection::tick(state);
     if state.outputs_ui.trial.as_ref().is_some_and(|t| Instant::now() >= t.deadline) {
         tracing::info!("Bildschirm-Änderung nicht bestätigt – wird zurückgesetzt");
         if let Err(e) = revert(state) {

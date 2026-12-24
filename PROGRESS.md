@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-24 · Super+P schaltet Bildschirme um (D-111)
+- Karte mit „Nur Hauptbildschirm“, „Duplizieren“, „Erweitern“, „Nur zweiter Bildschirm“: Super halten und P tippen,
+  loslassen übernimmt; oder einmal Super+P und mit Pfeilen, 1–4, Eingabe oder Maus wählen. Kürzel änderbar, Auswahl auch
+  unter Einstellungen → Anzeige und mit `nocta-ctl project`.
+- Von selbst zurück, wenn kein Bild ankommt, niemand antwortet oder der Bildschirm abgezogen wird.
+- Behoben: Offene Qt-Apps (z. B. die Einstellungen) konnten abstürzen, wenn ein Bildschirm verschwand.
+- Nachweis: acht Tests in `tests/headless.rs`, Unit-Tests in `projection.rs` und `mirror.rs` (auch GLES), Bildschirmfotos
+  headless. Auf echter Hardware noch nicht gesehen (KI-COMP-023).
 ### 2026-12-24 · Dock und Leiste frei einstellbar, auch auf mehreren Bildschirmen (D-104)
 - Behoben: Das Dock zieht mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird. Offene Einstellungen erschienen im
   Dock als „Erste Schritte“, weil beide dasselbe Programm starten.

@@ -21,16 +21,25 @@ struct Screen {
     output: Output,
     age: usize,
     size: (i32, i32),
-    /// wl_output-Global (beim Abstecken entfernen)
-    global: smithay::reexports::wayland_server::backend::GlobalId,
+    /// wl_output-Global (beim Abstecken entfernen); None = duplizierter Bildschirm
+    global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
     /// Angebotene Modi: Startgröße bei 60 und 120 Hz und gängige kleinere Größen. Ein Wechsel
     /// legt den Speicherpuffer wirklich in der neuen Größe an (Tests der Bildschirmeinstellungen).
     modes: Vec<Mode>,
 }
 
+/// Angeschlossener Bildschirm, auch wenn er gerade ausgeschaltet ist
+struct Plug {
+    name: String,
+    size: (i32, i32),
+    /// Nimmt Bilder an, zeigt aber nie eins (Test des Rückwegs in projection.rs)
+    dead: bool,
+}
+
 pub struct HeadlessBackend {
     pub renderer: PixmanRenderer,
     screens: Vec<Screen>,
+    plugs: Vec<Plug>,
     pub frames: u64,
 }
 
@@ -38,13 +47,15 @@ pub struct HeadlessBackend {
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32, i32)]) -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = PixmanRenderer::new()?;
     let mut screens = Vec::new();
+    let mut plugs = Vec::new();
     let mut x = 0;
     for (i, &size) in sizes.iter().enumerate() {
         let sc = new_screen(&mut renderer, state, format!("HEADLESS-{}", i + 1), size, x)?;
         x += (size.0 as f64 / sc.output.current_scale().fractional_scale()).round() as i32;
+        plugs.push(Plug { name: sc.output.name(), size, dead: false });
         screens.push(sc);
     }
-    state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, frames: 0 }));
+    state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, plugs, frames: 0 }));
 
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
         if state.needs_redraw {
@@ -65,8 +76,20 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
         return Ok(());
     };
     let mut result = Ok(());
+    let source = state.primary_output();
     for sc in hb.screens.iter_mut() {
         let r = (|| -> Result<(), Box<dyn std::error::Error>> {
+            if sc.global.is_none() {
+                // Dupliziert: Bild des Hauptbildschirms
+                let Some(source) = &source else { return Ok(()) };
+                let scene = crate::mirror::source_elements(&mut hb.renderer, state, source, crate::pointer_fx::headless_cursor());
+                let (from, to) = (crate::mirror::upright(source).unwrap_or(sc.size), crate::mirror::upright(&sc.output).unwrap_or(sc.size));
+                let scale = source.current_scale().fractional_scale();
+                let element = crate::mirror::captured_element(&mut hb.renderer, &scene, from, scale, to);
+                let mut fb = hb.renderer.bind(&mut sc.buffer)?;
+                sc.damage.render_output(&mut hb.renderer, &mut fb, 0, element.as_slice(), [0.0, 0.0, 0.0, 1.0])?;
+                return Ok(());
+            }
             let scene: Vec<NoctaElement<PixmanRenderer>> = render::output_elements(&mut hb.renderer, state, &sc.output);
             let shot = crate::pointer_fx::backdrop_for(&mut hb.renderer, state, &sc.output, &scene);
             let bd = shot.as_ref().map(|(px, w, h)| crate::pointer_fx::Backdrop { pixels: px, width: *w, height: *h });
@@ -83,7 +106,7 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
         }
     }
     hb.frames += 1;
-    let outputs: Vec<Output> = hb.screens.iter().map(|s| s.output.clone()).collect();
+    let outputs: Vec<Output> = hb.screens.iter().filter(|s| s.global.is_some()).map(|s| s.output.clone()).collect();
     state.backend = Backend::Headless(hb);
     result?;
     state.needs_redraw = false;
@@ -108,7 +131,7 @@ fn new_screen(
         PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
     );
     let mode = Mode { size: size.into(), refresh: 60_000 };
-    let global = output.create_global::<Nocta>(&state.display_handle);
+    let global = crate::hotplug::show_global(&state.display_handle, &output);
     output.change_current_state(Some(mode), Some(Transform::Normal), crate::display::initial(), Some((x, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (x, 0));
@@ -122,28 +145,19 @@ fn new_screen(
         output.add_mode(*m);
     }
     let damage = OutputDamageTracker::from_output(&output);
-    Ok(Screen { buffer, damage, output, age: 0, size, global, modes })
+    Ok(Screen { buffer, damage, output, age: 0, size, global: Some(global), modes })
 }
 
 /// Bildschirm anstecken (Test von hotplug.rs): neuer Ausgang `name` rechts von allen
-pub fn plug(state: &mut Nocta, name: &str, size: (i32, i32)) -> Result<(), String> {
-    let Backend::Headless(mut hb) = std::mem::replace(&mut state.backend, Backend::None) else {
+pub fn plug(state: &mut Nocta, name: &str, size: (i32, i32), dead: bool) -> Result<(), String> {
+    let Backend::Headless(hb) = &mut state.backend else {
         return Err("nur im headless-Backend".into());
     };
-    let x = state.right_edge();
-    let r = if hb.screens.iter().any(|s| s.output.name() == name) {
-        Err("Bildschirm gibt es schon".to_string())
-    } else {
-        new_screen(&mut hb.renderer, state, name.into(), size, x).map_err(|e| e.to_string())
-    };
-    let out = r.map(|sc| {
-        let o = sc.output.clone();
-        hb.screens.push(sc);
-        o
-    });
-    state.backend = Backend::Headless(hb);
-    let o = out?;
-    state.output_added(&o);
+    if hb.plugs.iter().any(|p| p.name == name) {
+        return Err("Bildschirm gibt es schon".into());
+    }
+    hb.plugs.push(Plug { name: name.into(), size, dead });
+    sync(state);
     Ok(())
 }
 
@@ -152,14 +166,88 @@ pub fn unplug(state: &mut Nocta, name: &str) -> Result<(), String> {
     let Backend::Headless(hb) = &mut state.backend else {
         return Err("nur im headless-Backend".into());
     };
-    if hb.screens.len() <= 1 {
+    if hb.plugs.len() <= 1 {
         return Err("letzter Bildschirm bleibt".into());
     }
-    let i = hb.screens.iter().position(|s| s.output.name() == name).ok_or("Bildschirm unbekannt")?;
-    let sc = hb.screens.remove(i);
-    state.output_removed(&sc.output);
-    state.display_handle.remove_global::<Nocta>(sc.global);
+    let i = hb.plugs.iter().position(|p| p.name == name).ok_or("Bildschirm unbekannt")?;
+    hb.plugs.remove(i);
+    sync(state);
     Ok(())
+}
+
+pub fn connected(b: &HeadlessBackend) -> Vec<String> {
+    b.plugs.iter().map(|p| p.name.clone()).collect()
+}
+
+impl HeadlessBackend {
+    pub fn mirrors(&self) -> usize {
+        self.screens.iter().filter(|s| s.global.is_none()).count()
+    }
+    pub fn presented(&self, output: &Output) -> bool {
+        self.plugs.iter().any(|p| p.name == output.name() && !p.dead)
+    }
+}
+
+/// Bildschirme so ein- und ausschalten, wie es Anschlüsse und Modus (projection.rs) verlangen.
+/// Gleiche Reihenfolge wie `drm::rescan_connectors`: erst einschalten, dann abmelden.
+pub fn sync(state: &mut Nocta) {
+    use crate::projection::Role;
+    let Backend::Headless(hb) = &state.backend else { return };
+    let names = connected(hb);
+    crate::projection::before_sync(state, &names);
+    let Backend::Headless(mut hb) = std::mem::replace(&mut state.backend, Backend::None) else { return };
+    let mut added = Vec::new();
+    for i in 0..hb.plugs.len() {
+        let (name, size) = (hb.plugs[i].name.clone(), hb.plugs[i].size);
+        let role = state.projection.role(&name, &names);
+        let x = state.right_edge();
+        match hb.screens.iter_mut().find(|s| s.output.name() == name) {
+            Some(s) if role == Role::On && s.global.is_none() => {
+                s.global = Some(state.unmirror_output(&s.output));
+                added.push(s.output.clone());
+            }
+            Some(_) => {}
+            None if role == Role::Off => {}
+            None => match new_screen(&mut hb.renderer, state, name, size, x) {
+                Ok(s) => {
+                    added.push(s.output.clone());
+                    hb.screens.push(s);
+                }
+                Err(e) => tracing::warn!("Bildschirm nicht eingerichtet: {e}"),
+            },
+        }
+    }
+    let mut removed = Vec::new();
+    let mut screens = Vec::new();
+    for mut s in hb.screens.drain(..) {
+        let name = s.output.name();
+        let role = if names.contains(&name) { state.projection.role(&name, &names) } else { Role::Off };
+        if role != Role::On {
+            if let Some(g) = s.global.take() {
+                let own = crate::hotplug::unbound_copy(&s.output);
+                s.damage = OutputDamageTracker::from_output(&own);
+                s.age = 0;
+                removed.push((std::mem::replace(&mut s.output, own), g));
+            }
+        }
+        if role != Role::Off {
+            screens.push(s);
+        }
+    }
+    // Im Bildschirmfoto nebeneinander wie angesteckt, nicht wie zuletzt eingeschaltet
+    screens.sort_by_key(|s| names.iter().position(|n| *n == s.output.name()));
+    hb.screens = screens;
+    state.backend = Backend::Headless(hb);
+    for (o, g) in removed {
+        state.output_removed(&o);
+        state.retire_global(&o, g);
+    }
+    for o in added {
+        if state.projection.role(&o.name(), &names) == Role::On {
+            state.output_added(&o);
+        }
+    }
+    crate::projection::after_sync(state, &names);
 }
 
 pub fn modes(b: &HeadlessBackend, output: &Output) -> Vec<Mode> {

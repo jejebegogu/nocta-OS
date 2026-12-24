@@ -36,6 +36,7 @@ Messung: < 1 ms Compositor-Zeit pro Frame bei 1080p ohne Blur, Ziel 60/120 Hz.
 - [x] Compositor-Seite: wlr-layer-shell mit exklusiven Zonen
 - [x] Systemleiste, Dock, Launcher, Kontrollzentrum, Mitteilungen (Rust, D-015)
 - [x] Dock und Leiste frei einstellbar, auch je Bildschirm (D-104; auf echter Hardware offen, KI-SHELL-008)
+- [x] Bildschirme umschalten mit Super+P (D-111; auf echter Hardware offen, KI-COMP-023)
 - [x] Insel mit Medien, Timern, Rechner, Wetter, Terminen und Desktop-Widgets (D-090 bis D-092; echte Geräte und Dienste offen, KI-SHELL-006)
 - [x] Sperrbildschirm `nocta-lock` (ext-session-lock-v1 + PAM), Anmeldung `nocta-greeter` (greetd)
 Systemleiste, Dock, Launcher mit globaler Suche, Kontrollzentrum, Benachrichtigungszentrum,

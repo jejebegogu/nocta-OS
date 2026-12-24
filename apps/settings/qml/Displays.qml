@@ -46,6 +46,23 @@ ColumnLayout {
         pend = p
         if (!outs.some(o => o.name === sel)) sel = outs.length ? outs[0].name : ""
         night = ctl.run(["night"])
+        projection = ctl.run(["project"])
+    }
+    // Bildschirme umschalten wie mit Super+P (projection.rs im Compositor)
+    property var projection: ({})
+    readonly property int connected: projection.connected ? projection.connected.length : 0
+    function setProjection(mode) {
+        const r = ctl.run(["project", mode])
+        reload()
+        if (!r.ok) error = r.error || "Umschalten ging nicht"
+    }
+    // Mit Super+P umgeschaltet oder vom Compositor zurückgeschaltet, während die Seite offen ist
+    Timer {
+        running: d.active && d.available && d.trialLeft === 0 && !d.dirty; interval: 2000; repeat: true
+        onTriggered: {
+            const r = ctl.run(["project"])
+            if (r.ok && (r.mode !== d.projection.mode || r.connected.length !== d.connected)) d.reload()
+        }
     }
     property var night: ({})
     function setNight(obj) {
@@ -223,6 +240,19 @@ ColumnLayout {
     NGroup {
         visible: d.available
         title: "Bildschirme"
+        NRow {
+            visible: d.connected > 1
+            title: "Mehrere Bildschirme"
+            subtitle: "Schneller geht es mit Super+P."
+            NSelect {
+                enabled: d.trialLeft === 0
+                model: [{ value: "internal", label: "Nur Hauptbildschirm" }, { value: "mirror", label: "Duplizieren" },
+                        { value: "extend", label: "Erweitern" },
+                        { value: "external", label: d.connected > 2 ? "Ohne Hauptbildschirm" : "Nur zweiter Bildschirm" }]
+                current: d.projection.mode || "extend"
+                onPicked: (v) => d.setProjection(v)
+            }
+        }
         // Anordnung: Kacheln maßstäblich, ziehen zum Verschieben (rastet an Kanten ein)
         Item {
             id: arena

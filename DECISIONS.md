@@ -1265,3 +1265,22 @@ Hauptbildschirm nennt die IPC-Antwort `windows` (`primary`). Aussehen und Vertei
 **Folgen:** Ändert sich der freie Platz, passt der Compositor maximierte und eingerastete Fenster neu
 ein. `dock_icons` nennt jetzt den Bildschirm; Minimieren zielt auf das Dock beim Fenster. Kein Dock
 oben, dort sitzt die Leiste.
+
+## D-111 · 2026-12-24 · angenommen · Bildschirme umschalten mit Super+P
+**Kontext:** Super+P tat nichts. Erwartet wird die Auswahl wie unter Windows: nur Hauptbildschirm,
+duplizieren, erweitern, nur zweiter Bildschirm. Ein falscher Griff darf niemanden vor einem
+schwarzen Bild sitzen lassen.
+**Entscheidung:** `projection.rs` hält den Modus und gibt jedem Anschluss eine Rolle (an, dupliziert,
+aus); beide Backends gleichen ihre Bildschirme damit ab. Aus heißt für Apps abgesteckt. Ein
+duplizierter Bildschirm ist für Apps unsichtbar und zeigt die Szene des Hauptbildschirms eingepasst
+(`mirror.rs`), jeder mit eigener Auflösung und eigenem Takt. Rückweg: Kommt beim zweiten Bildschirm
+binnen 5 s kein Bild an, wird er abgezogen oder beantwortet beim ersten Mal niemand „Siehst du dieses
+Bild?“ (15 s), geht es von selbst zurück. „Nur zweiter Bildschirm“ wird nie gespeichert, von dort ist
+der nächste Schritt immer „Nur Hauptbildschirm“. Beim Zurück auf Erweitern liegen Anordnung und
+Fenster wieder wie vorher.
+**Alternativen:** Klonen über einen gemeinsamen CRTC (verworfen: verlangt gleiche Modi, Treiber
+können es unterschiedlich); eigenes Shell-Programm für die Karte (verworfen: müsste gerade dann
+laufen, wenn Bildschirme verschwinden).
+**Folgen:** Zu einem zurückgezogenen `wl_output` darf nichts mehr gemeldet werden, sonst stürzt
+Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
+Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
