@@ -144,6 +144,14 @@ pub struct Nocta {
     pub night: crate::night::NightLight,
     /// Einrasten während des Ziehens (snap.rs)
     pub snap: Option<crate::snap::SnapUi>,
+    /// Touchscreen, Stift, Tablet-Modus und Bildschirmtastatur (D-101)
+    pub touch: crate::touch::TouchState,
+    pub pen: crate::pen::PenState,
+    pub tablet: crate::tablet::TabletState,
+    pub text_inputs: crate::textinput::TextInputs,
+    pub osk: crate::osk::Osk,
+    /// Mausklick galt der Bildschirmtastatur: auch das Loslassen nicht weitergeben
+    pub osk_swallow: bool,
 }
 
 impl Nocta {
@@ -266,6 +274,12 @@ impl Nocta {
             outputs_ui: Default::default(),
             night: Default::default(),
             snap: None,
+            touch: Default::default(),
+            pen: Default::default(),
+            tablet: crate::tablet::TabletState::new(),
+            text_inputs: Default::default(),
+            osk: Default::default(),
+            osk_swallow: false,
         })
     }
 
@@ -316,6 +330,9 @@ impl Nocta {
     /// Oberfläche (inkl. Unteroberflächen/Popups) unter einer Position.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         use smithay::wayland::shell::wlr_layer::Layer;
+        if self.osk_covers(pos) {
+            return None;
+        }
         if self.is_locked() {
             return self.lock_surface_under(pos);
         }
@@ -503,6 +520,7 @@ impl Nocta {
     /// Nach jedem Bild: fertige Animationen abräumen; solange etwas läuft, weiter zeichnen.
     pub fn tick_animations(&mut self) {
         self.flush_sound();
+        self.osk_tick();
         let now = std::time::Instant::now();
         if self.pointer_fx.tick() {
             self.needs_redraw = true;
@@ -643,6 +661,9 @@ impl Nocta {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Hat `wl_touch` bzw. `tablet-v2` angefordert (sonst Übersetzung in Mausereignisse)
+    pub touch: std::sync::atomic::AtomicBool,
+    pub tablet: std::sync::atomic::AtomicBool,
 }
 
 impl ClientData for ClientState {

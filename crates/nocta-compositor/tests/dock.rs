@@ -152,4 +152,14 @@ fn hidden_dock_unfolds_at_the_screen_edge() {
     assert_eq!(s.usable(A)["height"], 600, "ausgeklappt schiebt es keine Fenster");
     s.ipc(json!({"cmd": "pointer", "x": 400, "y": 200}));
     s.wait("klappt wieder ein", |s| s.docks().first().is_none_or(|d| d.2 >= 600));
+    // Mit dem Finger: vom Rand hochwischen holt es, es bleibt nach dem Loslassen, bis man woanders tippt
+    s.ipc(json!({"cmd": "touch", "action": "down", "x": 400, "y": 595}));
+    s.ipc(json!({"cmd": "touch", "action": "move", "x": 400, "y": 540}));
+    s.ipc(json!({"cmd": "touch", "action": "up"}));
+    s.wait("Finger holt das Dock", |s| s.docks().first().is_some_and(|d| d.2 + d.4 <= 600));
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(s.docks().first().is_some_and(|d| d.2 + d.4 <= 600), "bleibt stehen: {:?}", s.docks());
+    s.ipc(json!({"cmd": "touch", "action": "down", "x": 400, "y": 200}));
+    s.ipc(json!({"cmd": "touch", "action": "up"}));
+    s.wait("Finger woanders: klappt ein", |s| s.docks().first().is_none_or(|d| d.2 >= 600));
 }

@@ -329,6 +329,8 @@ Window {
                     z: -1; anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (m) => { grid.forceActiveFocus(); win.clearSel(); grid.currentIndex = -1; win.renaming = ""
                         if (m.button === Qt.RightButton) menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") }
+                    // Finger: lange drücken = Rechtsklick (D-101)
+                    onPressAndHold: (m) => { if (m.source === Qt.MouseEventSynthesizedByQt) { win.clearSel(); menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") } }
                 }
 
                 delegate: Item {
@@ -404,6 +406,12 @@ Window {
                             if (m.button === Qt.RightButton) { if (!cell.sel) win.select(cell.filePath, false); menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath); return }
                             win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
                             grid.currentIndex = cell.index
+                        }
+                        // Finger: lange drücken = Rechtsklick (D-101)
+                        onPressAndHold: (m) => {
+                            if (m.source !== Qt.MouseEventSynthesizedByQt) return
+                            if (!cell.sel) win.select(cell.filePath, false)
+                            menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath)
                         }
                         onDoubleClicked: win.activate(cell.filePath, cell.fileIsDir, cell.mapToItem(grid, cell.width / 2, cell.height / 2))
                     }

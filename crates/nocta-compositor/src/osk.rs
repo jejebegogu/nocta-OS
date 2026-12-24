@@ -1,0 +1,535 @@
+//! Bildschirmtastatur (D-101), vom Compositor selbst gezeichnet.
+//!
+//! Warum im Compositor und nicht als eigenes Programm: So funktioniert sie auch auf dem
+//! Sperrbildschirm und bei der Anmeldung (dort sieht man keine fremden Flächen), und sie tippt
+//! über denselben Weg wie eine echte Tastatur, also in jeder App einschließlich X11 und
+//! Windows-Programmen. Die Beschriftung kommt aus der eingestellten Tastaturbelegung.
+//!
+//! Von selbst erscheint sie beim Antippen eines Textfelds (textinput.rs) im Tablet-Modus. Für
+//! Apps, die Textfelder nicht melden, gibt es unten rechts einen Knopf, solange mit dem Finger
+//! oder Stift bedient wird. Umschalt, Strg und AltGr gelten für die nächste Taste; Umschalt
+//! zweimal antippen rastet ein.
+
+use crate::outputs::empty_buffer;
+use crate::render::NoctaElement;
+use crate::state::Nocta;
+use crate::tablet::OskMode;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::input::{KeyState, TouchSlot};
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::ImportMem;
+use smithay::desktop::Window;
+use smithay::input::keyboard::{xkb, Keycode};
+use smithay::output::Output;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Point, Rectangle, Transform};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+const SHIFT: u32 = 42;
+const CTRL: u32 = 29;
+const ALTGR: u32 = 100;
+/// Pseudo-Code: Tastatur zuklappen
+const HIDE: u32 = 0;
+
+/// Tasten je Reihe: evdev-Code und Breite in Tasteneinheiten (jede Reihe 13,5)
+const ROWS: [&[(u32, f32)]; 5] = [
+    &[(2, 1.), (3, 1.), (4, 1.), (5, 1.), (6, 1.), (7, 1.), (8, 1.), (9, 1.), (10, 1.), (11, 1.), (12, 1.), (13, 1.), (14, 1.5)],
+    &[(15, 1.5), (16, 1.), (17, 1.), (18, 1.), (19, 1.), (20, 1.), (21, 1.), (22, 1.), (23, 1.), (24, 1.), (25, 1.), (26, 1.), (27, 1.)],
+    &[(30, 1.), (31, 1.), (32, 1.), (33, 1.), (34, 1.), (35, 1.), (36, 1.), (37, 1.), (38, 1.), (39, 1.), (40, 1.), (43, 1.), (28, 1.5)],
+    &[(42, 1.5), (86, 1.), (44, 1.), (45, 1.), (46, 1.), (47, 1.), (48, 1.), (49, 1.), (50, 1.), (51, 1.), (52, 1.), (53, 1.), (42, 1.)],
+    &[(1, 1.), (29, 1.), (125, 1.), (100, 1.5), (57, 4.), (105, 1.), (103, 1.), (108, 1.), (106, 1.), (HIDE, 1.)],
+];
+const UNITS: f32 = 13.5;
+const PAD: f32 = 10.0;
+const GAP: f32 = 6.0;
+/// Abstand der Tastatur zum Bildschirmrand
+const MARGIN: i32 = 8;
+const BUTTON: i32 = 48;
+/// So lange nach dem Verlassen eines Textfelds bleibt die Tastatur stehen (Wechsel ins nächste Feld)
+const LINGER: Duration = Duration::from_millis(180);
+
+/// Eine Taste, wie sie gezeichnet wird (logisch, relativ zur Tastatur)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub code: u32,
+    pub label: String,
+    /// Zweitbelegung klein in der Ecke
+    pub hint: String,
+    pub rect: (f32, f32, f32, f32),
+    /// Sondertaste (dunkler)
+    pub special: bool,
+    /// Umschalt/Strg/AltGr gerade aktiv
+    pub on: bool,
+}
+
+type Cache = (String, MemoryRenderBuffer, (i32, i32));
+
+#[derive(Default)]
+pub struct Osk {
+    pub visible: bool,
+    /// Über den Knopf geöffnet: bleibt, bis man sie schließt
+    manual: bool,
+    /// Von Hand geschlossen: kommt erst beim nächsten Antippen eines Textfelds wieder
+    dismissed: bool,
+    /// Zustand neu bewerten (Fokus, Textfeld oder Modus hat sich geändert)
+    pending: bool,
+    hide_at: Option<Instant>,
+    since: Option<Instant>,
+    /// 0 aus, 1 nächste Taste, 2 eingerastet
+    shift: u8,
+    ctrl: bool,
+    altgr: bool,
+    /// Gedrückte Taste: wer drückt, Code und mitgeschickte Umschalttasten
+    pressed: Option<(Option<TouchSlot>, u32, Vec<u32>, usize)>,
+    /// Hochgeschobenes Fenster: ursprüngliche und verschobene Lage
+    moved: Option<(Window, Point<i32, Logical>, Point<i32, Logical>)>,
+    /// Beschriftung je Taste: normal, mit Umschalt, mit AltGr
+    labels: HashMap<u32, (String, String, String)>,
+    cache: RefCell<Option<Cache>>,
+    press_cache: RefCell<Option<Cache>>,
+    button_cache: RefCell<Option<Cache>>,
+}
+
+impl Osk {
+    pub fn focus_changed(&mut self) {
+        self.pending = true;
+    }
+}
+
+fn row_height(out: (i32, i32)) -> f32 {
+    (out.1 as f32 * 0.07).clamp(40.0, 58.0)
+}
+
+/// Größe der Tastatur auf einem Bildschirm (logisch)
+fn size_on(out: (i32, i32)) -> (i32, i32) {
+    let w = (out.0 - 2 * MARGIN).clamp(200, 1120);
+    let h = 2.0 * PAD + ROWS.len() as f32 * row_height(out) + (ROWS.len() - 1) as f32 * GAP;
+    (w, h.round() as i32)
+}
+
+/// Beschriftung einer Taste auf Ebene `level` der Belegung
+fn label(map: &xkb::Keymap, layout: u32, code: u32, level: u32) -> String {
+    let Some(sym) = map.key_get_syms_by_level(Keycode::new(code + 8), layout, level).first().copied() else {
+        return String::new();
+    };
+    let name = xkb::keysym_get_name(sym);
+    if let Some(dead) = name.strip_prefix("dead_") {
+        return match dead {
+            "acute" => "´",
+            "grave" => "`",
+            "circumflex" => "^",
+            "tilde" => "~",
+            "diaeresis" => "¨",
+            "caron" => "ˇ",
+            "cedilla" => "¸",
+            "abovering" => "°",
+            _ => "",
+        }
+        .into();
+    }
+    xkb::keysym_to_utf8(sym).trim_end_matches('\0').chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect()
+}
+
+fn special(code: u32) -> Option<&'static str> {
+    Some(match code {
+        HIDE => "hide",
+        1 => "Esc",
+        14 => "backspace",
+        15 => "Tab",
+        28 => "enter",
+        CTRL => "Strg",
+        SHIFT => "shift",
+        ALTGR => "@€{",
+        103 => "up",
+        105 => "left",
+        106 => "right",
+        108 => "down",
+        125 => "nocta",
+        _ => return None,
+    })
+}
+
+impl Nocta {
+    /// Bildschirm, auf dem die Tastatur liegt
+    fn osk_output(&self) -> Option<Output> {
+        self.builtin_output()
+    }
+
+    /// Lage der sichtbaren Tastatur, global
+    pub fn osk_rect(&self) -> Option<Rectangle<i32, Logical>> {
+        if !self.osk.visible {
+            return None;
+        }
+        let geo = self.space.output_geometry(&self.osk_output()?)?;
+        let (w, h) = size_on((geo.size.w, geo.size.h));
+        Some(Rectangle::new((geo.loc.x + (geo.size.w - w) / 2, geo.loc.y + geo.size.h - h - MARGIN).into(), (w, h).into()))
+    }
+
+    /// Knopf unten rechts zum Öffnen, solange mit Finger oder Stift bedient wird
+    pub fn osk_button_rect(&self) -> Option<Rectangle<i32, Logical>> {
+        if self.osk.visible || !self.touch.direct || !self.touch.present || self.tablet.config.osk == OskMode::Off {
+            return None;
+        }
+        let geo = self.space.output_geometry(&self.osk_output()?)?;
+        let m = 12;
+        Some(Rectangle::new((geo.loc.x + geo.size.w - BUTTON - m, geo.loc.y + geo.size.h - BUTTON - m).into(), (BUTTON, BUTTON).into()))
+    }
+
+    pub fn osk_covers(&self, pos: Point<f64, Logical>) -> bool {
+        self.osk_rect().is_some_and(|r| r.to_f64().contains(pos)) || self.osk_button_rect().is_some_and(|r| r.to_f64().contains(pos))
+    }
+
+    pub fn osk_keys(&self) -> Vec<Key> {
+        let Some(r) = self.osk_rect() else { return Vec::new() };
+        let rh = (r.size.h as f32 - 2.0 * PAD - (ROWS.len() - 1) as f32 * GAP) / ROWS.len() as f32;
+        let unit = (r.size.w as f32 - 2.0 * PAD) / UNITS;
+        let mut keys = Vec::new();
+        let shifted = self.osk.shift > 0;
+        for (y, row) in ROWS.iter().enumerate() {
+            let mut x = PAD;
+            for &(code, w) in row.iter() {
+                let rect = (x + GAP / 2.0, PAD + y as f32 * (rh + GAP), w * unit - GAP, rh);
+                x += w * unit;
+                let (text, hint) = match special(code) {
+                    Some(s) => (s.to_string(), String::new()),
+                    None if code == 57 => (String::new(), String::new()),
+                    None => {
+                        let (base, up, alt) = self.osk.labels.get(&code).cloned().unwrap_or_default();
+                        if self.osk.altgr {
+                            (alt, String::new())
+                        } else if shifted {
+                            (if up.is_empty() { base } else { up }, String::new())
+                        } else {
+                            // Buchstaben brauchen keinen Hinweis auf ihre Großform
+                            let hint = if up.to_lowercase() == base { String::new() } else { up };
+                            (base, hint)
+                        }
+                    }
+                };
+                let on = match code {
+                    SHIFT => shifted,
+                    CTRL => self.osk.ctrl,
+                    ALTGR => self.osk.altgr,
+                    _ => false,
+                };
+                keys.push(Key { code, label: text, hint, rect, special: special(code).is_some(), on });
+            }
+        }
+        keys
+    }
+
+    /// Beschriftung aus der eingestellten Tastaturbelegung lesen
+    fn osk_read_labels(&mut self) {
+        let Some(kb) = self.seat.get_keyboard() else { return };
+        self.osk.labels = kb.with_xkb_state(self, |ctx| {
+            let x = ctx.xkb().lock().unwrap();
+            let layout = x.active_layout().0;
+            // SAFETY: die Keymap wird nur innerhalb der Sperre gelesen und nicht aufgehoben.
+            let map = unsafe { x.keymap() };
+            let codes = ROWS.iter().flat_map(|r| r.iter()).map(|k| k.0).filter(|c| special(*c).is_none());
+            codes.map(|c| (c, (label(map, layout, c, 0), label(map, layout, c, 1), label(map, layout, c, 2)))).collect()
+        });
+    }
+
+    /// Finger/Stift/Maus drückt auf Tastatur oder Knopf; `true` = gehört der Tastatur
+    pub fn osk_down(&mut self, slot: Option<TouchSlot>, pos: Point<f64, Logical>, time: u32) -> bool {
+        if self.osk_button_rect().is_some_and(|r| r.to_f64().contains(pos)) {
+            self.osk_show(true);
+            return true;
+        }
+        let Some(r) = self.osk_rect().filter(|r| r.to_f64().contains(pos)) else { return false };
+        let (x, y) = ((pos.x - r.loc.x as f64) as f32, (pos.y - r.loc.y as f64) as f32);
+        // Auch die Lücke zwischen zwei Tasten zählt zur nächstgelegenen Taste
+        let dist = |k: &Key| {
+            let dx = (k.rect.0 - x).max(x - k.rect.0 - k.rect.2).max(0.0);
+            let dy = (k.rect.1 - y).max(y - k.rect.1 - k.rect.3).max(0.0);
+            dx.hypot(dy)
+        };
+        let keys = self.osk_keys();
+        let Some((i, key)) = keys.iter().enumerate().min_by(|a, b| dist(a.1).total_cmp(&dist(b.1))) else { return true };
+        self.osk_release(time);
+        self.needs_redraw = true;
+        match key.code {
+            HIDE => self.osk_dismiss(),
+            SHIFT => self.osk.shift = (self.osk.shift + 1) % 3,
+            CTRL => self.osk.ctrl = !self.osk.ctrl,
+            ALTGR => self.osk.altgr = !self.osk.altgr,
+            code => {
+                let mut mods = Vec::new();
+                if self.osk.shift > 0 {
+                    mods.push(SHIFT);
+                }
+                if self.osk.ctrl {
+                    mods.push(CTRL);
+                }
+                if self.osk.altgr {
+                    mods.push(ALTGR);
+                }
+                for m in &mods {
+                    self.osk_send(*m, KeyState::Pressed, time);
+                }
+                self.osk_send(code, KeyState::Pressed, time);
+                self.osk.pressed = Some((slot, code, mods, i));
+            }
+        }
+        true
+    }
+
+    pub fn osk_up(&mut self, slot: Option<TouchSlot>, time: u32) {
+        if self.osk.pressed.as_ref().is_some_and(|p| p.0 == slot) {
+            self.osk_release(time);
+        }
+    }
+
+    fn osk_release(&mut self, time: u32) {
+        let Some((_, code, mods, _)) = self.osk.pressed.take() else { return };
+        self.osk_send(code, KeyState::Released, time);
+        for m in mods.iter().rev() {
+            self.osk_send(*m, KeyState::Released, time);
+        }
+        if self.osk.shift == 1 {
+            self.osk.shift = 0;
+        }
+        self.osk.ctrl = false;
+        self.osk.altgr = false;
+        self.needs_redraw = true;
+    }
+
+    fn osk_send(&mut self, code: u32, state: KeyState, time: u32) {
+        self.keyboard_key(Keycode::new(code + 8), state, time);
+    }
+
+    /// Diese Fläche nimmt Text an, meldet es aber nicht über text-input
+    fn osk_plain_text(&self, s: &WlSurface) -> bool {
+        if self.is_lock_surface(s) {
+            return true;
+        }
+        let greeter = self.space.outputs().any(|o| {
+            smithay::desktop::layer_map_for_output(o)
+                .layer_for_surface(s, smithay::desktop::WindowSurfaceType::TOPLEVEL)
+                .is_some_and(|l| l.namespace() == "nocta-greeter")
+        });
+        greeter || self.window_for_surface(s).is_some_and(|w| Nocta::app_id_of(&w) == "nocta-terminal")
+    }
+
+    fn osk_allowed(&self) -> bool {
+        self.touch.present
+            && match self.tablet.config.osk {
+                OskMode::Off => false,
+                OskMode::Always => true,
+                OskMode::Auto => self.tablet_like(),
+            }
+    }
+
+    /// Fokus, Textfeld oder Modus hat sich geändert: beim nächsten Bild neu bewerten
+    pub fn osk_text_changed(&mut self) {
+        self.osk.pending = true;
+        self.needs_redraw = true;
+    }
+
+    /// Angetippt: Steht der Cursor schon im Textfeld, meldet die App nichts Neues. Ein Tipp in
+    /// seine Nähe holt die Tastatur trotzdem zurück.
+    pub fn osk_tapped(&mut self, pos: Point<f64, Logical>) {
+        self.osk.dismissed = false;
+        self.osk_text_changed();
+        if self.osk.visible || !self.osk_allowed() {
+            return;
+        }
+        let near = self.osk_cursor().is_some_and(|c| (pos.y - (c.loc.y as f64 + c.size.h as f64 / 2.0)).abs() < 40.0);
+        self.osk.dismissed = !near && self.text_inputs.active().is_some();
+    }
+
+    /// Textcursor in globalen Koordinaten, soweit die App ihn meldet
+    fn osk_cursor(&self) -> Option<Rectangle<i32, Logical>> {
+        let (s, cursor) = self.text_inputs.active()?;
+        let mut c = cursor?;
+        if let Some(w) = self.window_for_surface(&s) {
+            c.loc += self.space.element_location(&w)? - w.geometry().loc;
+            return Some(c);
+        }
+        self.space.outputs().find_map(|o| {
+            let map = smithay::desktop::layer_map_for_output(o);
+            let l = map.layer_for_surface(&s, smithay::desktop::WindowSurfaceType::TOPLEVEL)?;
+            let mut c = c;
+            c.loc += map.layer_geometry(l)?.loc + self.space.output_geometry(o)?.loc;
+            Some(c)
+        })
+    }
+
+    /// Nach jedem Bild (und vom Zeitgeber): ein- oder ausblenden, was fällig ist
+    pub fn osk_tick(&mut self) {
+        if std::mem::take(&mut self.osk.pending) {
+            let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+            let wants = self.text_inputs.active().is_some() || focus.is_some_and(|f| self.osk_plain_text(&f));
+            if self.tablet.config.osk == OskMode::Off {
+                self.osk_hide();
+            } else if wants && self.osk_allowed() {
+                self.osk.hide_at = None;
+                if self.touch.direct && !self.osk.dismissed && !self.osk.visible {
+                    self.osk_show(false);
+                }
+            } else {
+                if !wants {
+                    self.osk.dismissed = false;
+                }
+                if self.osk.visible && !self.osk.manual && self.osk.hide_at.is_none() {
+                    self.osk.hide_at = Some(Instant::now() + LINGER);
+                    let r = self.loop_handle.insert_source(Timer::from_duration(LINGER), |_, _, state: &mut Nocta| {
+                        state.osk_tick();
+                        TimeoutAction::Drop
+                    });
+                    if r.is_err() {
+                        self.osk_hide();
+                    }
+                }
+            }
+        }
+        if self.osk.hide_at.is_some_and(|t| Instant::now() >= t) {
+            self.osk_hide();
+        }
+        if self.osk.since.is_some_and(|t| t.elapsed().as_secs_f32() < anim_secs()) {
+            self.needs_redraw = true;
+        }
+    }
+
+    pub fn osk_show(&mut self, manual: bool) {
+        self.osk.manual = manual;
+        self.osk.dismissed = false;
+        self.osk.hide_at = None;
+        if self.osk.visible {
+            return;
+        }
+        self.osk_read_labels();
+        self.osk.visible = true;
+        self.osk.since = Some(Instant::now());
+        self.osk_make_room();
+        self.needs_redraw = true;
+    }
+
+    /// Von Hand schließen: bleibt zu, bis wieder ein Textfeld angetippt wird
+    pub fn osk_dismiss(&mut self) {
+        self.osk.dismissed = true;
+        self.osk_hide();
+    }
+
+    pub fn osk_hide(&mut self) {
+        self.osk.hide_at = None;
+        if !self.osk.visible {
+            return;
+        }
+        let time = self.start_time.elapsed().as_millis() as u32;
+        self.osk_release(time);
+        self.osk.visible = false;
+        self.osk.manual = false;
+        self.osk.shift = 0;
+        self.osk.ctrl = false;
+        self.osk.altgr = false;
+        if let Some((w, from, to)) = self.osk.moved.take() {
+            // Nur zurück, wenn es niemand inzwischen verschoben hat
+            if self.space.element_location(&w) == Some(to) {
+                self.relocate(&w, from);
+            }
+        }
+        self.osk_refit();
+        self.needs_redraw = true;
+    }
+
+    /// Maximierte und eingerastete Fenster an den Platz mit oder ohne Tastatur anpassen
+    fn osk_refit(&mut self) {
+        if let Some(out) = self.osk_output() {
+            self.refit_windows(&out);
+        }
+    }
+
+    /// Das bediente Fenster darf nicht hinter der Tastatur verschwinden
+    fn osk_make_room(&mut self) {
+        if self.is_locked() {
+            return;
+        }
+        self.osk_refit();
+        let Some(r) = self.osk_rect() else { return };
+        let Some(w) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| self.window_for_surface(&f)) else { return };
+        let fitted = crate::decorations::is_maximized(&w) || crate::decorations::WindowData::get(&w).snapped.get().is_some();
+        if fitted || crate::decorations::is_fullscreen(&w) {
+            return;
+        }
+        let (Some(loc), Some(out)) = (self.space.element_location(&w), self.osk_output()) else { return };
+        let Some(area) = self.usable_area(&out) else { return };
+        let bottom = r.loc.y - MARGIN;
+        let need = loc.y + w.geometry().size.h - bottom;
+        if need <= 0 || !Rectangle::new(loc, w.geometry().size).overlaps(r) {
+            return;
+        }
+        // Höchstens bis unter die Leiste, es sei denn, der Textcursor läge sonst verdeckt
+        let mut up = need.min((loc.y - crate::decorations::frame_top(&w) - area.loc.y).max(0));
+        if let Some(c) = self.osk_cursor() {
+            up = up.max(c.loc.y + c.size.h + 24 - bottom).min(need);
+        }
+        if up > 0 {
+            let to = loc - Point::from((0, up));
+            self.relocate(&w, to);
+            self.osk.moved = Some((w, loc, to));
+        }
+    }
+}
+
+fn anim_secs() -> f32 {
+    nocta_design::tokens().motion.fast as f32 / 1000.0 * nocta_design::motion::slowdown()
+}
+
+fn cached(
+    cell: &RefCell<Option<Cache>>,
+    key: String,
+    k: i32,
+    draw: impl FnOnce() -> crate::chrome::Frame,
+) -> (MemoryRenderBuffer, (i32, i32)) {
+    let mut c = cell.borrow_mut();
+    if c.as_ref().is_none_or(|(old, _, _)| *old != key) {
+        let f = draw();
+        *c = Some((key, MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None), f.offset));
+    }
+    c.as_ref().map(|(_, b, o)| (b.clone(), *o)).unwrap_or((empty_buffer(), (0, 0)))
+}
+
+/// Tastatur bzw. Knopf eines Ausgangs, vorderstes zuerst. Liegt über allem, auch gesperrt.
+pub fn elements<R>(renderer: &mut R, state: &Nocta, output: &Output) -> Vec<NoctaElement<R>>
+where
+    R: ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let mut out = Vec::new();
+    if state.osk_output().as_ref() != Some(output) {
+        return out;
+    }
+    let Some(geo) = state.space.output_geometry(output) else { return out };
+    let scale = output.current_scale().fractional_scale();
+    let k = scale.ceil() as i32;
+    let mut push = |buf: &MemoryRenderBuffer, x: f64, y: f64, alpha: f32| {
+        let loc = ((x - geo.loc.x as f64) * scale, (y - geo.loc.y as f64) * scale);
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buf, Some(alpha), None, None, Kind::Unspecified) {
+            out.push(NoctaElement::Memory(e));
+        }
+    };
+    if let Some(r) = state.osk_button_rect() {
+        let (b, o) = cached(&state.osk.button_cache, format!("{k}"), k, || crate::chrome::osk_button(BUTTON, k));
+        push(&b, (r.loc.x + o.0) as f64, (r.loc.y + o.1) as f64, 1.0);
+    }
+    let Some(r) = state.osk_rect() else { return out };
+    let p = state.osk.since.map_or(1.0, |t| (t.elapsed().as_secs_f32() / anim_secs().max(0.001)).min(1.0));
+    let e = nocta_design::motion::ease(nocta_design::tokens().motion.ease_out, p);
+    let dy = (1.0 - e as f64) * 40.0;
+    let keys = state.osk_keys();
+    let (rx, ry) = (r.loc.x as f64, r.loc.y as f64 + dy);
+    if let Some(key) = state.osk.pressed.as_ref().and_then(|p| keys.get(p.3)) {
+        let (b, o) = cached(&state.osk.press_cache, format!("{key:?}{k}"), k, || crate::chrome::osk_pressed(key, k));
+        push(&b, rx + key.rect.0.floor() as f64 + o.0 as f64, ry + key.rect.1.floor() as f64 + o.1 as f64, e);
+    }
+    let id = format!("{:?}{:?}{k}", r.size, keys);
+    let (b, o) = cached(&state.osk.cache, id, k, || crate::chrome::osk(r.size.w, r.size.h, &keys, k));
+    push(&b, rx + o.0 as f64, ry + o.1 as f64, e);
+    out
+}

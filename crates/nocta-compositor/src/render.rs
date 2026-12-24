@@ -807,7 +807,9 @@ where
     }
     state.wallpaper.borrow_mut().ensure(&output.name(), (phys.w, phys.h));
     if state.is_locked() {
-        return locked_elements(renderer, state, output, phys);
+        let mut v = crate::osk::elements(renderer, state, output);
+        v.extend(locked_elements(renderer, state, output, phys));
+        return v;
     }
     // Bildschirmfoto: alles steht, darüber nur die Auswahl
     if let Some(still) = crate::freeze::elements(renderer, state, output) {
@@ -819,6 +821,7 @@ where
     identify.splice(0..0, crate::pip::elements(renderer, state, output));
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
+    identify.splice(0..0, crate::osk::elements(renderer, state, output));
     let wp_all = state.wallpaper.borrow();
     let backgrounds = wp_all.layers(&output.name(), std::time::Instant::now());
     let wp_guard = backgrounds.first().map(|(p, _)| &p.wp);

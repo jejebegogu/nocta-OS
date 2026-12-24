@@ -125,7 +125,7 @@ impl Nocta {
 
     /// Der freie Bereich hat sich geändert (Dock größer, woanders oder versteckt): maximierte und
     /// eingerastete Fenster darauf nachziehen.
-    fn refit_windows(&mut self, output: &Output) {
+    pub fn refit_windows(&mut self, output: &Output) {
         let Some(area) = self.usable_area(output) else { return };
         for w in self.space.elements().cloned().collect::<Vec<_>>() {
             let Some(loc) = self.space.element_location(&w) else { continue };
@@ -208,6 +208,10 @@ impl Nocta {
         let geo = self.space.output_geometry(output)?;
         let mut zone = layer_map_for_output(output).non_exclusive_zone();
         zone.loc += geo.loc;
+        // Bildschirmtastatur: Fenster bekommen nur den Platz darüber
+        if let Some(r) = self.osk_rect().filter(|r| !self.is_locked() && geo.overlaps(*r)) {
+            zone.size.h = zone.size.h.min((r.loc.y - zone.loc.y).max(1));
+        }
         Some(zone)
     }
 
