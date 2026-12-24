@@ -1,7 +1,7 @@
 //! Systemklänge (D-062): welche Aktion welchen Ton wie laut spielt, eigene Töne einlesen, abspielen.
 //!
-//! Die mitgelieferten Klänge liegen als WAV in drei Tonlagen unter `/usr/share/nocta/sounds` (erzeugt von
-//! `design/sounds/generate.py`), eigene in `~/.local/share/nocta/sounds`. Eigene Dateien wandelt
+//! Die mitgelieferten Klänge liegen als WAV je Stil und Tonlage unter `/usr/share/nocta/sounds/STIL/LAGE`
+//! (erzeugt von `design/sounds/generate.py`), eigene in `~/.local/share/nocta/sounds`. Eigene Dateien wandelt
 //! ffmpeg beim Hinzufügen einmal in WAV um: So geht jedes Format, das ffmpeg kennt, das Abspielen
 //! startet ohne Verzögerung, und das Original darf danach verschwinden. Abgespielt wird mit
 //! `pw-play` (PipeWire). Einstellungen: `~/.config/nocta/sounds.json`, nur Abweichungen.
@@ -59,6 +59,8 @@ pub const FORMATS: [&str; 20] = [
     "amr", "caf",
 ];
 
+/// Stile der mitgelieferten Klänge: Kennung (= Ordner) und Name; der erste ist die Vorgabe
+pub const STYLES: [(&str, &str); 2] = [("stadion", "Stadion"), ("flach", "Flach")];
 /// Tonlagen der mitgelieferten Klänge: Kennung (= Ordner) und Name; die erste ist die Vorgabe
 pub const PITCHES: [(&str, &str); 3] = [("tief", "Tief"), ("tiefer", "Noch tiefer"), ("hoch", "Hoch")];
 
@@ -99,9 +101,9 @@ impl Source {
             Source::Own(n) => format!("own:{n}"),
         }
     }
-    fn path(&self, pitch: &str) -> Option<PathBuf> {
+    fn path(&self, c: &Config) -> Option<PathBuf> {
         match self {
-            Source::Builtin(i) => Some(builtin_dir().join(pitch).join(format!("{i}.wav"))),
+            Source::Builtin(i) => Some(c.builtin(i)),
             Source::Own(n) => own_dir().map(|d| d.join(format!("{n}.wav"))),
         }
     }
@@ -123,6 +125,8 @@ pub struct Setting {
 pub struct Config {
     pub on: bool,
     pub volume: f32,
+    /// Stil der mitgelieferten Klänge ([`STYLES`])
+    pub style: &'static str,
     /// Tonlage der mitgelieferten Klänge ([`PITCHES`])
     pub pitch: &'static str,
     events: BTreeMap<String, Setting>,
@@ -130,12 +134,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { on: true, volume: 1.0, pitch: PITCHES[0].0, events: BTreeMap::new() }
+        Config { on: true, volume: 1.0, style: STYLES[0].0, pitch: PITCHES[0].0, events: BTreeMap::new() }
     }
 }
 
-fn pitch(id: &str) -> Option<&'static str> {
-    PITCHES.iter().map(|p| p.0).find(|p| *p == id)
+/// Kennung in [`STYLES`] oder [`PITCHES`] nachschlagen
+fn known(list: &[(&'static str, &str)], id: &str) -> Option<&'static str> {
+    list.iter().map(|p| p.0).find(|p| *p == id)
 }
 
 fn level(v: &Value) -> Option<f32> {
@@ -146,7 +151,8 @@ impl Config {
     pub fn parse(text: &str) -> Config {
         let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         let mut c = Config { on: v["on"].as_bool().unwrap_or(true), volume: level(&v["volume"]).unwrap_or(1.0), ..Config::default() };
-        c.pitch = v["pitch"].as_str().and_then(pitch).unwrap_or(c.pitch);
+        c.style = v["style"].as_str().and_then(|s| known(&STYLES, s)).unwrap_or(c.style);
+        c.pitch = v["pitch"].as_str().and_then(|p| known(&PITCHES, p)).unwrap_or(c.pitch);
         for e in &EVENTS {
             let s = &v["events"][e.id];
             if s.is_object() {
@@ -175,7 +181,7 @@ impl Config {
             .filter(|(id, s)| event(id).is_some_and(|e| **s != default_setting(e)))
             .map(|(id, s)| (id.clone(), json!({"on": s.on, "volume": s.volume, "source": s.source.text()})))
             .collect();
-        json!({"on": self.on, "volume": self.volume, "pitch": self.pitch, "events": events})
+        json!({"on": self.on, "volume": self.volume, "style": self.style, "pitch": self.pitch, "events": events})
     }
 
     /// Erst daneben schreiben, dann umbenennen: Ein Leser sieht nie eine halbe Datei.
@@ -204,8 +210,13 @@ impl Config {
 
     /// Eingestellte Datei; ist ein eigener Klang verschwunden, der mitgelieferte.
     fn file(&self, e: &Event) -> PathBuf {
-        let own = self.get(e).source.path(self.pitch).filter(|p| p.is_file());
-        own.unwrap_or_else(|| builtin_dir().join(self.pitch).join(format!("{}.wav", e.id)))
+        let own = self.get(e).source.path(self).filter(|p| p.is_file());
+        own.unwrap_or_else(|| self.builtin(e.id))
+    }
+
+    /// Mitgelieferter Klang einer Aktion im eingestellten Stil und in der eingestellten Tonlage
+    fn builtin(&self, id: &str) -> PathBuf {
+        builtin_dir().join(self.style).join(self.pitch).join(format!("{id}.wav"))
     }
 }
 
@@ -489,7 +500,8 @@ pub fn state_json() -> Value {
                    "default": s == default_setting(e)})
         })
         .collect();
-    json!({"ok": true, "on": c.on, "volume": c.volume, "pitch": c.pitch,
+    json!({"ok": true, "on": c.on, "volume": c.volume, "style": c.style, "pitch": c.pitch,
+           "styles": STYLES.map(|(id, name)| json!({"value": id, "label": name})),
            "pitches": PITCHES.map(|(id, name)| json!({"value": id, "label": name})), "events": events, "own": own_sounds(), "formats": FORMATS,
            "max_seconds": MAX_SECONDS})
 }
@@ -502,7 +514,8 @@ pub fn change(args: &[&str]) -> Result<(), String> {
         ["all", "on"] => c.on = true,
         ["all", "off"] => c.on = false,
         ["all", "volume", v] => c.volume = num(v)?,
-        ["all", "pitch", p] => c.pitch = pitch(p).ok_or("unbekannte Tonlage")?,
+        ["all", "pitch", p] => c.pitch = known(&PITCHES, p).ok_or("unbekannte Tonlage")?,
+        ["all", "style", s] => c.style = known(&STYLES, s).ok_or("unbekannter Stil")?,
         ["all", "reset"] => c = Config::default(),
         [id, rest @ ..] => {
             let e = event(id).ok_or("unbekannte Aktion")?;
@@ -512,7 +525,7 @@ pub fn change(args: &[&str]) -> Result<(), String> {
                 ["off"] => s.on = false,
                 ["volume", v] => s.volume = num(v)?,
                 ["source", v] => {
-                    s.source = Source::parse(v).filter(|x| x.path(c.pitch).is_some_and(|p| p.is_file())).ok_or("Klang nicht gefunden")?;
+                    s.source = Source::parse(v).filter(|x| x.path(&c).is_some_and(|p| p.is_file())).ok_or("Klang nicht gefunden")?;
                 }
                 ["reset"] => s = default_setting(e),
                 _ => return Err("unbekannte Einstellung".into()),
@@ -531,8 +544,9 @@ mod tests {
     #[test]
     fn every_event_has_a_shipped_sound() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system/overlay/usr/share/nocta/sounds");
-        for (pitch, _) in PITCHES {
-            let dir = dir.join(pitch);
+        let all = STYLES.iter().flat_map(|s| PITCHES.map(|p| format!("{}/{}", s.0, p.0)));
+        for pitch in all {
+            let dir = dir.join(&pitch);
             for e in &EVENTS {
                 let (pcm, rate) = read_wav(&std::fs::read(dir.join(format!("{}.wav", e.id))).expect(e.id)).expect(e.id);
                 assert!(peak(&pcm) > 0.05 && peak(&pcm) < 0.55, "{pitch}/{}: Spitze {}", e.id, peak(&pcm));
@@ -547,10 +561,13 @@ mod tests {
         let mut c = Config::default();
         assert_eq!(c.to_json()["events"], json!({}));
         c.pitch = "hoch";
+        c.style = "flach";
         let e = event("minimize").unwrap();
         c.set(e, Setting { on: false, volume: 0.5, source: Source::Own("Plopp".into()) });
         assert_eq!(Config::parse(&c.to_json().to_string()), c);
         assert_eq!(Config::parse("kaputt"), Config::default());
+        assert_eq!(Config::parse(r#"{"style":"../..","pitch":"tiefer"}"#).style, STYLES[0].0);
+        assert!(c.file(event("error").unwrap()).ends_with("flach/hoch/error.wav"));
         let bad = Config::parse(r#"{"volume":99,"events":{"minimize":{"source":"own:../../etc/passwd","volume":"laut"}}}"#);
         assert_eq!(bad.volume, 1.5);
         assert_eq!(bad.get(e), default_setting(e));

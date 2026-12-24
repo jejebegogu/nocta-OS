@@ -85,6 +85,15 @@ ColumnLayout {
             NSwitch { checked: !!page.st && page.st.on; onToggled: page.set(["all", checked ? "on" : "off"]) }
         }
         NRow {
+            title: "Klangstil"
+            subtitle: page.st && page.st.style === "flach" ? "Ein ruhiger, gleitender Ton ohne Kick" : "Kick, Wusch und warmer Ton, wie im Menü eines Fußballspiels"
+            NSelect {
+                model: page.st ? page.st.styles : []
+                current: page.st ? page.st.style : ""
+                onPicked: (v) => { if (page.set(["all", "style", v])) ctl.play(["sound", "preview", "notification"]) }
+            }
+        }
+        NRow {
             title: "Tonlage"
             subtitle: "Gilt für alle Nocta-Klänge, eigene Dateien bleiben, wie sie sind"
             NSelect {

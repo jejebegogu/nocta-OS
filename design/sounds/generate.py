@@ -3,14 +3,16 @@
 
     python3 design/sounds/generate.py [AUSGABE_VERZ]   (Vorgabe: system/overlay/usr/share/nocta/sounds)
 
+Zwei Stile, umschaltbar in den Einstellungen: „stadion“ (Vorgabe: Kick, Wusch und warmer Synthton wie in
+Fußballspiel-Menüs) und „flach“ (ein gleitender Ton, ein einziger flacher Bogen).
+
 Jeder Klang entsteht in drei Tonlagen, umschaltbar in den Einstellungen: „hoch“ wie unten notiert,
 „tief“ (Vorgabe) eine Oktave darunter, „tiefer“ eine Oktave und eine Quarte darunter.
 
 Klangregeln, die am Ende jedes Laufs geprüft werden (Abbruch bei Verstoß):
-- rund: weiche Anschläge (keine Knackser), Schwerpunkt unter 400 Hz („hoch“: 700), praktisch nichts über 2 kHz
-- dunkel: Obertöne fallen ab DUNKEL Hz steil ab; Mitteilungen lagen mit ihrer Oktave (500 Hz) auf guten
-  Kopfhörern noch zu hell. Nur Papier und Auslöser dürfen etwas heller rascheln (HELLER)
-- flach: Meldungen setzen in mindestens 15 ms ein und halten ihre Lautstärke, statt anzuschlagen und zu verklingen
+- ein Ereignis: Jeder Klang ist genau ein Lautstärkehügel, bei „flach“ streng gemessen. Melodien gleiten dort von Ton zu Ton, statt jede Note neu
+  anzuschlagen; mehrere Anschläge hintereinander empfand der Auftraggeber als störende Spitzen
+- ohne Höhen: Über DECKEL Hz ist alles herausgeschnitten; „stadion“ hat über 1 kHz nur einen Hauch
 - hörbar auf kleinen Lautsprechern: genug sanfte Obertöne über 200 Hz, auch wenn der Grundton fehlt
 - gleich laut: jeder Klang wird auf eine Ziellautheit gebracht (halbe A-Bewertung, 50-ms-Fenster);
   häufige Klänge (Fenster, Lautstärke) liegen bewusst einige dB leiser als Meldungen
@@ -26,15 +28,9 @@ import numpy as np
 
 SR = 48000
 RNG = np.random.default_rng(20261224)
-D3, A3, D4, E4, FS4, A4, B4, D5, E5, FS5, A5 = 146.83, 220.0, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.26, 739.99, 880.0
+D3, A3, D4, E4, FS4, A4 = 146.83, 220.0, 293.66, 329.63, 369.99, 440.0
 LAGEN = {"hoch": 1.0, "tief": 0.5, "tiefer": 0.375}
 LAGE = "tief"
-
-
-def low(f):
-    """Note in die gewählte Lage bringen; unter 70 Hz hört man auf normalen Boxen nichts mehr."""
-    f = f * LAGEN[LAGE]
-    return f * 2 if f < 70 else f
 
 
 def t_(dur):
@@ -44,46 +40,6 @@ def t_(dur):
 def smooth(x):
     x = np.clip(x, 0, 1)
     return x * x * (3 - 2 * x)
-
-
-def env(dur, attack, decay):
-    """Weicher Anschlag, exponentielles Ausklingen (decay = Zeit bis 1/e), Ende auf null."""
-    t = t_(dur)
-    return smooth(t / attack) * np.exp(-np.maximum(t - attack, 0) / decay) * smooth((dur - t) / min(0.06, dur * 0.3))
-
-
-def bell(f, dur=0.8, attack=0.007, decay=0.22, bright=1.0, amp=1.0):
-    """Runder Schlagton wie eine tiefe Marimba mit weichem Schlägel: Obertöne klingen schnell ab."""
-    f = low(f)
-    t = t_(dur)
-    out = np.zeros_like(t)
-    # Je tiefer der Ton, desto mehr trägt die Oktave: Kleine Boxen geben den Grundton kaum wieder,
-    # das Ohr ergänzt ihn aus den Obertönen
-    bright = max(bright, 0.6) * (1 + 1.4 * np.clip((180 - f) / 90, 0, 1))
-    for ratio, a, d in ((1.0, 1.0, 1.0), (1.003, 0.35, 0.9), (2.0, 0.34, 0.6), (3.0, 0.12, 0.4), (4.0, 0.04, 0.25)):
-        a = a * bright if ratio >= 2 else a
-        out += a * np.sin(2 * np.pi * f * ratio * t) * env(dur, attack, decay * d)
-    return amp * out
-
-
-def pad(f, dur, attack=0.15, decay=0.5, amp=1.0):
-    """Warme Fläche: leicht verstimmte Sinustöne, dazu leise die Oktave."""
-    f = low(f)
-    t = t_(dur)
-    out = sum(np.sin(2 * np.pi * f * r * t + p) for r, p in ((0.997, 0.0), (1.0, 1.1), (1.0035, 2.3)))
-    out = out + (0.5 + 1.2 * np.clip((180 - f) / 90, 0, 1)) * np.sin(4 * np.pi * f * t)
-    return amp * out / 3 * env(dur, attack, decay)
-
-
-def glide(f0, f1, dur, attack=0.012, decay=0.12, amp=1.0, reach=0.6, hold=0.0):
-    """Blase: Ton gleitet (in Halbtönen gleichmäßig weich) von f0 nach f1."""
-    f0, f1 = (max(70.0, f * LAGEN[LAGE]) for f in (f0, f1))
-    t = t_(dur)
-    f = f0 * (f1 / f0) ** smooth(t / (dur * reach))
-    ph = 2 * np.pi * np.cumsum(f) / SR
-    tone = np.sin(ph) + 0.32 * np.sin(2 * ph) + 0.12 * np.sin(3 * ph)
-    e = smooth(t / attack) * np.exp(-np.maximum(t - attack - hold, 0) / decay) * smooth((dur - t) / 0.05)
-    return amp * tone * e
 
 
 def band(x, lo, hi, order=2):
@@ -96,110 +52,177 @@ def band(x, lo, hi, order=2):
     return np.fft.irfft(np.fft.rfft(x, n) * g, n)[: len(x)]
 
 
-def air(dur, lo, hi, attack, decay, amp=1.0):
-    """Hauch: gefiltertes Rauschen, folgt der Lage etwas gedämpft."""
-    lo, hi = (x * LAGEN[LAGE] ** 0.7 for x in (lo, hi))
-    x = band(RNG.standard_normal(int(dur * SR)), lo, hi)
-    return amp * x / np.abs(x).max() * env(dur, attack, decay)
+def cut(x, top):
+    """Alles über `top` Hz entfernen: bis `top` unverändert, 15 % darüber restlos weg."""
+    n = len(x) + SR // 4
+    f = np.fft.rfftfreq(n, 1 / SR)
+    return np.fft.irfft(np.fft.rfft(x, n) * smooth((1.15 * top - f) / (0.15 * top)), n)[: len(x)]
+
+
+# ---- Stil „flach“ ------------------------------------------------------------------------------
+# Oberhalb dieser Frequenz (Hz) enthält kein Klang irgendetwas
+DECKEL = {
+    "flach": {"hoch": 600, "tief": 300, "tiefer": 260},
+    "stadion": {"hoch": 1900, "tief": 1300, "tiefer": 1000},
+}
+
+
+def line(*notes, slide=0.07):
+    """Fließende Melodie aus (Note, Dauer): Der Ton gleitet von Note zu Note, ohne neu anzuschlagen."""
+    fs = [max(70.0, f * LAGEN[LAGE]) for f, _ in notes]
+    t = t_(sum(d for _, d in notes))
+    f, at = np.full_like(t, fs[0]), 0.0
+    for (_, dur), prev, nxt in zip(notes, fs, fs[1:]):
+        at += dur
+        f *= (nxt / prev) ** smooth((t - at + slide / 2) / slide)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    octave = 0.3 * (1 + 1.4 * np.clip((180 - f) / 90, 0, 1))
+    return np.sin(ph) + octave * np.sin(2 * ph) + 0.06 * np.sin(3 * ph)
+
+
+# Name: (Funktion, Lautheit relativ zu Meldungen in dB, Anschwellen in s, Anteil gehaltener Ton)
+FLACH = {
+    # Sitzung: Herunterfahren sinkt und endet tief; Neustart beginnt gleich, dreht aber wieder nach oben
+    "shutdown": (lambda: line((A4, 0.2), (FS4, 0.2), (D4, 0.75)), 0, 0.09, 0.4),
+    "reboot": (lambda: line((A4, 0.2), (D4, 0.28), (A4, 0.6)), 0, 0.09, 0.5),
+    "suspend": (lambda: line((FS4, 0.4), (D4, 0.75), slide=0.3), -2, 0.25, 0.3),
+    "wake": (lambda: line((D4, 0.4), (FS4, 0.75), slide=0.3), -2, 0.25, 0.3),
+    "login": (lambda: line((D4, 0.35), (FS4, 0.3), (A4, 0.85), slide=0.2), -1, 0.3, 0.4),
+    "lock": (lambda: line((A4, 0.12), (D4, 0.33)), -3, 0.04, 0.35),
+    "unlock": (lambda: line((D4, 0.12), (A4, 0.33)), -3, 0.04, 0.35),
+    # Fenster
+    "window-open": (lambda: line((D4, 0.08), (A4, 0.24), slide=0.12), -7, 0.04, 0.3),
+    "window-close": (lambda: line((D4, 0.1), (A3, 0.08), (D3, 0.2), slide=0.09), -6, 0.03, 0.35),
+    "minimize": (lambda: line((FS4, 0.12), (D3, 0.22), slide=0.2), -6, 0.04, 0.4),
+    "restore": (lambda: line((D3, 0.12), (FS4, 0.22), slide=0.2), -6, 0.04, 0.4),
+    "maximize": (lambda: line((A3, 0.16), (A4, 0.28), slide=0.24), -5, 0.04, 0.45),
+    "unmaximize": (lambda: line((A4, 0.16), (A3, 0.28), slide=0.24), -5, 0.04, 0.45),
+    "snap": (lambda: line((D4, 0.2)), -6, 0.02, 0.1),
+    # Meldungen
+    "notification": (lambda: line((D4, 0.2), (FS4, 0.65)), 0, 0.07, 0.35),
+    "warning": (lambda: line((A4, 0.2), (E4, 0.2), (A4, 0.2), (E4, 0.35)), 0, 0.06, 0.6),
+    "error": (lambda: line((D4, 0.2), (A3 * 1.0595, 0.6)), 0, 0.06, 0.35),
+    "success": (lambda: line((A3, 0.13), (D4, 0.13), (FS4, 0.13), (A4, 0.6)), -1, 0.06, 0.45),
+    # Geräte und Bedienung
+    "device-in": (lambda: line((D4, 0.14), (A4, 0.4)), -3, 0.05, 0.35),
+    "device-out": (lambda: line((A4, 0.14), (D4, 0.4)), -3, 0.05, 0.35),
+    "power-in": (lambda: line((D3, 0.2), (FS4, 0.55), slide=0.3), -3, 0.12, 0.4),
+    "power-out": (lambda: line((FS4, 0.2), (D3, 0.55), slide=0.3), -3, 0.06, 0.4),
+    "battery-low": (lambda: line((FS4, 0.24), (E4, 0.24), (D4 * 0.8409, 0.7)), 0, 0.08, 0.45),
+    "volume": (lambda: line((D4, 0.13)), -8, 0.02, 0.2),
+    "screenshot": (lambda: line((A4, 0.07), (D4, 0.16), slide=0.05), -5, 0.02, 0.3),
+}
+
+
+# ---- Stil „stadion“ --------------------------------------------------------------------------
+# Vorbild ist der Charakter moderner Fußballspiel-Menüs: kurz, satt, trocken. Ein weicher Kick gibt den
+# Druck, ein dunkler Wusch die Richtung, ein warmer Synthton die Tonhöhe. Keine Aufnahme, nichts kopiert.
+
+
+def shape(t, rise, decay):
+    """Anschlag mit weicher Kante, danach exponentiell ausklingend."""
+    return smooth(t / rise) * np.exp(-np.maximum(t - rise, 0) / decay)
+
+
+def kick(f=62.0, decay=0.075, amp=1.0, drop=1.9):
+    """Satter, weicher Kick: Tonhöhe fällt schnell auf den Grundton."""
+    t = t_(decay * 6)
+    f = f * (LAGEN[LAGE] / 0.5) ** 0.3
+    ph = 2 * np.pi * np.cumsum(f * (1 + drop * np.exp(-t / 0.022))) / SR
+    x = np.tanh(1.6 * np.sin(ph) * shape(t, 0.004, decay))  # leichte Sättigung: auch auf kleinen Boxen da
+    return amp * x * smooth((t[-1] - t) / 0.03)
+
+
+def tap(f=420.0, decay=0.012, amp=0.5):
+    """Trockener Fingertipp auf Holz oder Leder, kein Klicken."""
+    f = f * LAGEN[LAGE] ** 0.3
+    t = t_(decay * 8)
+    body = np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 1.52 * t)
+    skin = band(RNG.standard_normal(len(t)), 250, f * 2)
+    return amp * (body + 0.8 * skin / np.abs(skin).max()) * shape(t, 0.002, decay)
+
+
+def swish(dur, f0, f1, amp=0.4, at=0.6):
+    """Dunkler Wusch: Rauschband wandert von f0 nach f1, am lautesten bei `at` (Anteil der Länge)."""
+    k = LAGEN[LAGE] ** 0.3
+    n, t = int(dur * SR), t_(dur)
+    noise, out = RNG.standard_normal(n), np.zeros(n)
+    steps = 12
+    for i in range(steps):  # überblendete feste Bänder ergeben ein wanderndes
+        c = k * f0 * (f1 / f0) ** (i / (steps - 1))
+        x = band(noise, c / 1.5, c * 1.25, 3)
+        out += x / x.std() * np.clip(1 - np.abs(t / dur * (steps - 1) - i), 0, 1)
+    e = np.where(t < at * dur, smooth(t / (at * dur)) ** 1.5, smooth((dur - t) / ((1 - at) * dur)) ** 1.5)
+    return amp * out * e / 3
+
+
+def tone(notes, dur, decay=0.16, rise=0.006, bright=1.0, amp=0.6, slide=0.0, to=None):
+    """Warmer Synthton (Einzelton oder Akkord); das Filter schließt sich schnell. `to`: gleitet dorthin."""
+    t = t_(dur)
+    out = np.zeros_like(t)
+    for j, note in enumerate(notes):
+        f = np.full_like(t, max(70.0, note * LAGEN[LAGE]))
+        if to:
+            f *= (max(70.0, to[j] * LAGEN[LAGE]) / f[0]) ** smooth(t / slide)
+        for det in (0.9994, 1.0006):
+            ph = 2 * np.pi * np.cumsum(f * det) / SR
+            for h in range(1, 7):
+                out += np.sin(h * ph + j) / h**1.4 * np.exp(-t * (h - 1) / (0.06 * bright))
+    return amp * out / (2 * len(notes) ** 0.7) * shape(t, rise, decay) * smooth((dur - t) / 0.06)
 
 
 def mix(*parts):
     """(Beginn in s, Signal) übereinanderlegen."""
-    n = max(int(at * SR) + len(s) for at, s in parts)
-    out = np.zeros(n)
-    for at, s in parts:
+    out = np.zeros(max(int(at * SR) + len(x) for at, x in parts))
+    for at, x in parts:
         i = int(at * SR)
-        out[i : i + len(s)] += s
+        out[i : i + len(x)] += x
     return out
 
 
-def paper(dur, amp=1.0):
-    """Papier zerknüllen: viele kurze, weiche Falten, die dichter werden und in der Mitte enden."""
-    out = np.zeros(int((dur + 0.08) * SR))
-    count = 70
-    # Falten häufen sich zur Mitte des Klangs und werden zum Ende hin dumpfer
-    for at in np.sort(RNG.beta(1.7, 1.9, count)):
-        d = RNG.uniform(0.008, 0.03)
-        top = 2900 - 1500 * at + RNG.uniform(-300, 300)
-        fold = air(d + 0.02, 350, top, 0.0025, d * 0.45)
-        i = int(at * dur * SR)
-        j = min(len(out), i + len(fold))
-        out[i:j] += fold[: j - i] * RNG.uniform(0.25, 1.0) * (0.45 + np.sin(np.pi * min(1, at * 1.1)) * 0.75)
-    body = air(dur + 0.05, 250, 1300, dur * 0.45, dur * 0.3, 0.35)
-    out[: len(body)] += body
-    return amp * band(out, 0, 1250 * LAGEN[LAGE] ** 0.5, 3)  # Rascheln ja, Zischen nein
-
-
-# ---- die Klänge ------------------------------------------------------------------------------
-# Ab hier (Hz) fallen Obertöne mit 24 dB je Oktave ab
-DUNKEL = {"hoch": 640, "tief": 380, "tiefer": 380}
-# Geräusche statt Töne: ganz ohne Mitten wären sie nur ein Rumpeln
-HELLER = {"window-close": 1.8, "screenshot": 1.8}
-# Meldungen mit gleichmäßigem Lautstärkeverlauf (even)
-FLACH = {"notification", "warning", "error", "success", "battery-low", "device-in", "device-out", "power-in", "power-out"}
-# Name: (Funktion, Hall 0..1, Lautheit relativ zu Meldungen in dB)
-def pair_max(up):
-    a, b = (A3, A4) if up else (A4, A3)
-    first, second = (D4, A4) if up else (A4, D4)
-    return mix((0, glide(a, b, 0.30, decay=0.11, hold=0.06)), (0.0, bell(first, 0.3, decay=0.07, amp=0.35)), (0.11, bell(second, 0.45, decay=0.12, amp=0.55)))
-
-
-def pair_min(down):
-    a, b = (FS4, D3) if down else (D3, FS4)
-    hauch = air(0.26, 200, 900, 0.13 if down else 0.05, 0.08, 0.16)
-    return mix((0, glide(a, b, 0.28, decay=0.10, hold=0.05)), (0, hauch))
-
-
-def notes(seq, step, **kw):
-    return mix(*[(i * step, bell(f, **kw)) for i, f in enumerate(seq)])
-
-
-SOUNDS = {
-    # Sitzung: Herunterfahren sinkt und endet tief; Neustart beginnt gleich, dreht aber wieder nach oben
-    "shutdown": (lambda: mix((0, bell(A4, 0.7)), (0.15, bell(FS4, 0.7)), (0.30, bell(D4, 0.8, decay=0.26)), (0.30, pad(D3, 0.85, 0.08, 0.35, 0.8))), 0.30, 0),
-    "reboot": (lambda: mix((0, bell(A4, 0.6)), (0.15, bell(D4, 0.6)), (0.33, bell(FS4, 0.6)), (0.48, bell(A4, 0.65, decay=0.26)), (0.33, pad(D4, 0.8, 0.10, 0.3, 0.4))), 0.30, 0),
-    "suspend": (lambda: mix((0, bell(FS4, 0.8, 0.03, 0.26, 0.4)), (0.24, bell(D4, 0.85, 0.04, 0.30, 0.8)), (0, pad(D3, 1.05, 0.25, 0.35, 0.6))), 0.38, -2),
-    "wake": (lambda: mix((0, bell(D4, 0.8, 0.03, 0.26, 0.4)), (0.20, bell(FS4, 0.9, 0.03, 0.30, 0.5)), (0, pad(D4, 1.05, 0.25, 0.35, 0.35))), 0.38, -2),
-    "login": (lambda: mix(*[(i * 0.11, bell(f, 1.2, 0.012, 0.36, 0.7)) for i, f in enumerate((D4, A4, D5, FS5))], (0, pad(D3, 1.5, 0.3, 0.5, 0.8)), (0.1, pad(A3, 1.4, 0.3, 0.5, 0.5))), 0.42, 0),
-    "lock": (lambda: mix((0, bell(A4, 0.4, 0.005, 0.07, 0.6)), (0.09, bell(D4, 0.5, 0.005, 0.12, 0.6)), (0.09, bell(D3, 0.4, 0.006, 0.08, 0.3, 0.7))), 0.18, -3),
-    "unlock": (lambda: mix((0, bell(D4, 0.4, 0.005, 0.07, 0.6)), (0, bell(D3, 0.4, 0.006, 0.08, 0.3, 0.7)), (0.09, bell(A4, 0.5, 0.005, 0.14, 0.6))), 0.18, -3),
-    # Fenster
-    "window-open": (lambda: mix((0, glide(D4, A4, 0.2, 0.012, 0.07, 0.9)), (0.05, bell(A4, 0.35, 0.01, 0.08, 0.5, 0.4))), 0.16, -7),
-    "window-close": (lambda: mix((0, paper(0.42)), (0.36, glide(D4 * 0.75, D3 * 0.75, 0.2, 0.012, 0.06, 0.75))), 0.10, -5),
-    "minimize": (lambda: pair_min(True), 0.14, -6),
-    "restore": (lambda: pair_min(False), 0.14, -6),
-    "maximize": (lambda: pair_max(True), 0.16, -5),
-    "unmaximize": (lambda: pair_max(False), 0.16, -5),
-    "snap": (lambda: mix((0, bell(D4, 0.25, 0.004, 0.045, 0.5)), (0.045, bell(FS4, 0.3, 0.004, 0.06, 0.5, 0.8)), (0, air(0.05, 300, 1500, 0.004, 0.012, 0.25))), 0.12, -6),
-    # Meldungen
-    "notification": (lambda: mix((0, bell(D4, 0.6, 0.045, 0.13, 0.6)), (0.17, bell(FS4, 0.95, 0.05, 0.30, 0.6))), 0.30, 0),
-    "warning": (lambda: mix((0, bell(A4, 0.5, 0.045, 0.11, 0.6)), (0.20, bell(A4, 0.5, 0.045, 0.11, 0.6)), (0.20, bell(E4, 0.7, 0.045, 0.2, 0.5, 0.8))), 0.22, 1),
-    "error": (lambda: mix((0, bell(D4, 0.45, 0.045, 0.11, 0.6)), (0.17, bell(A3 * 1.0595, 0.75, 0.045, 0.22, 0.6)), (0.17, pad(D3 * 0.7937, 0.6, 0.03, 0.16, 0.5))), 0.20, 0),
-    "success": (lambda: mix(*[(i * 0.1, bell(f, 0.6 + 0.15 * i, 0.045, 0.11 + 0.05 * i, 0.6)) for i, f in enumerate((A3, D4, FS4, A4))]), 0.30, -1),
-    # Geräte und Bedienung
-    "device-in": (lambda: notes((D4, A4), 0.10, dur=0.5, attack=0.045, decay=0.12), 0.18, -3),
-    "device-out": (lambda: notes((A4, D4), 0.10, dur=0.5, attack=0.045, decay=0.12), 0.18, -3),
-    "power-in": (lambda: mix((0, glide(D3, D4, 0.34, 0.05, 0.12, 0.8, hold=0.08)), (0.16, bell(FS4, 0.6, 0.045, 0.18))), 0.24, -3),
-    "power-out": (lambda: mix((0, bell(FS4, 0.5, 0.045, 0.12)), (0.10, glide(D4, D3, 0.4, 0.03, 0.12, 0.8, hold=0.08))), 0.24, -3),
-    "battery-low": (lambda: mix((0, bell(FS4, 0.5, 0.045, 0.12, 0.6)), (0.19, bell(E4, 0.5, 0.045, 0.12, 0.6)), (0.38, bell(D4 * 0.8409, 0.8, 0.045, 0.26, 0.6))), 0.22, 1),
-    "volume": (lambda: glide(FS4, A4, 0.10, 0.006, 0.03, 1.0), 0.05, -8),
-    "screenshot": (lambda: mix((0, air(0.06, 250, 1300, 0.004, 0.014, 0.8)), (0.075, air(0.08, 200, 1000, 0.005, 0.02, 0.9)), (0.075, bell(D5, 0.4, 0.008, 0.10, 0.5, 0.4))), 0.16, -4),
-}
-
-
-def reverb(x, wet, rt=0.42):
-    """Kleiner, dunkler Raum, links und rechts leicht verschieden (macht Töne breit, nicht laut)."""
+def room(x, wet, rt=0.35):
+    """Kurzer, dunkler Raum, links und rechts leicht verschieden."""
     n = int(rt * SR)
-    t = np.arange(n) / SR
-    size = len(x) + n
-    out = []
-    room = np.random.default_rng(7)
+    t, size, gen, out = np.arange(n) / SR, len(x) + n, np.random.default_rng(7), []
     for _ in range(2):
-        ir = band(room.standard_normal(n), 90, 900) * np.exp(-6.9 * t / rt) * smooth(t / 0.012)
+        ir = band(gen.standard_normal(n), 120, 700) * np.exp(-6.9 * t / rt) * smooth(t / 0.01)
         ir /= np.sqrt((ir**2).sum())
-        w = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size)
-        out.append(np.pad(x, (0, n)) * (1 - 0.35 * wet) + w * wet)
+        out.append(np.pad(x, (0, n)) + wet * np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size))
     return np.stack(out, 1)
+
+
+# Name: (Funktion, Lautheit relativ zu Meldungen in dB, Raum)
+STADION = {
+    # Sitzung
+    "shutdown": (lambda: mix((0, kick(52, 0.12)), (0, tone((D4, A4, FS4), 1.15, 0.34, 0.01, 1.6, 0.8, 0.45, (D3, A3, D4))), (0, swish(0.7, 900, 220, 0.25, 0.15))), 0, 0.3),
+    "reboot": (lambda: mix((0, kick(52, 0.12)), (0, tone((D3, A3, D4), 1.05, 0.40, 0.01, 1.6, 0.8, 0.45, (D4, A4, FS4))), (0, swish(0.6, 260, 900, 0.22, 0.5))), 0, 0.3),
+    "suspend": (lambda: mix((0, tone((FS4, A4), 1.1, 0.34, 0.09, 3.0, 0.7, 0.6, (D3, A3))), (0, swish(0.7, 500, 200, 0.15, 0.2))), -2, 0.35),
+    "wake": (lambda: mix((0, tone((D3, A3), 1.1, 0.40, 0.09, 3.0, 0.7, 0.45, (FS4, A4))), (0, swish(0.5, 200, 600, 0.15, 0.6))), -2, 0.35),
+    "login": (lambda: mix((0, swish(0.42, 200, 1000, 0.32, 0.92)), (0.36, kick(55, 0.13)), (0.36, tone((D4, FS4, A4), 1.2, 0.38, 0.01, 2.0, 0.8))), 0, 0.35),
+    "lock": (lambda: mix((0, tap(380, 0.014, 0.6)), (0.012, kick(66, 0.06)), (0.012, tone((A4,), 0.35, 0.08, amp=0.45, slide=0.07, to=(D4,)))), -4, 0.12),
+    "unlock": (lambda: mix((0, tap(460, 0.014, 0.6)), (0.012, kick(76, 0.05, 0.8)), (0.012, tone((D4,), 0.4, 0.10, amp=0.5, slide=0.07, to=(A4,)))), -4, 0.12),
+    # Fenster
+    "window-open": (lambda: mix((0, swish(0.12, 300, 900, 0.3, 0.8)), (0.07, tone((A4,), 0.3, 0.07, amp=0.5)), (0.07, tap(480, 0.012, 0.35))), -7, 0.12),
+    "window-close": (lambda: mix((0, swish(0.17, 1000, 260, 0.42, 0.45)), (0.075, kick(64, 0.055, 0.95)), (0.075, tap(330, 0.014, 0.4))), -5, 0.10),
+    "minimize": (lambda: mix((0, tone((A4,), 0.3, 0.09, 0.012, amp=0.5, slide=0.14, to=(D4,))), (0, swish(0.2, 850, 240, 0.32, 0.35)), (0.05, kick(58, 0.05, 0.5))), -6, 0.10),
+    "restore": (lambda: mix((0, tone((D4,), 0.3, 0.11, 0.012, amp=0.5, slide=0.14, to=(A4,))), (0, swish(0.2, 240, 850, 0.32, 0.5)), (0, kick(58, 0.05, 0.5))), -6, 0.10),
+    "maximize": (lambda: mix((0, swish(0.2, 240, 1050, 0.40, 0.75)), (0.02, tone((A3, D4), 0.42, 0.12, 0.05, amp=0.6, slide=0.12, to=(D4, A4))), (0.1, kick(70, 0.07, 0.8))), -5, 0.14),
+    "unmaximize": (lambda: mix((0, kick(70, 0.07, 0.8)), (0, tone((D4, A4), 0.42, 0.12, 0.008, amp=0.6, slide=0.14, to=(A3, D4))), (0, swish(0.24, 1050, 240, 0.40, 0.25))), -5, 0.14),
+    "snap": (lambda: mix((0, tap(430, 0.012, 0.6)), (0.004, kick(80, 0.04, 0.9))), -6, 0.08),
+    # Meldungen
+    "notification": (lambda: mix((0, kick(66, 0.06, 0.6)), (0, tone((D4,), 0.4, 0.13, 0.008, 1.6, 0.55)), (0.085, tone((FS4, A4), 0.8, 0.22, 0.012, 1.8, 0.7))), 0, 0.25),
+    "warning": (lambda: mix((0, kick(60, 0.09, 0.9)), (0, tone((E4, A4), 0.8, 0.24, 0.008, 2.2, 0.75))), 0, 0.2),
+    "error": (lambda: mix((0, kick(50, 0.12, 1.0)), (0, tone((D4, A3 * 1.0595), 0.7, 0.20, 0.008, 1.4, 0.7, 0.16, (A3, D3 * 1.0595)))), 0, 0.18),
+    "success": (lambda: mix((0, swish(0.16, 300, 900, 0.22, 0.8)), (0.02, tone((D4,), 0.4, 0.13, 0.01, 1.6, 0.45)), (0.1, tone((A4, FS4, D4), 1.0, 0.30, 0.014, 2.2, 0.8)), (0.1, kick(62, 0.08, 0.7))), 0, 0.3),
+    # Geräte und Bedienung
+    "device-in": (lambda: mix((0, tap(400, 0.012, 0.5)), (0, kick(70, 0.05, 0.6)), (0.01, tone((D4,), 0.45, 0.13, amp=0.6, slide=0.08, to=(A4,)))), -3, 0.15),
+    "device-out": (lambda: mix((0, tap(400, 0.012, 0.5)), (0, kick(60, 0.05, 0.6)), (0.01, tone((A4,), 0.45, 0.12, amp=0.6, slide=0.08, to=(D4,)))), -3, 0.15),
+    "power-in": (lambda: mix((0, swish(0.3, 220, 850, 0.28, 0.75)), (0, tone((D3, A3), 0.75, 0.24, 0.06, 1.8, 0.7, 0.24, (D4, A4))), (0.16, kick(64, 0.08, 0.6))), -3, 0.2),
+    "power-out": (lambda: mix((0, kick(64, 0.08, 0.7)), (0, tone((D4, A4), 0.7, 0.20, 0.01, 1.8, 0.7, 0.18, (D3, A3))), (0, swish(0.35, 850, 220, 0.25, 0.2))), -3, 0.2),
+    "battery-low": (lambda: mix((0, kick(52, 0.10, 0.8)), (0, tone((FS4,), 0.9, 0.28, 0.01, 1.8, 0.75, 0.4, (D4 * 0.8409,)))), 0, 0.2),
+    "volume": (lambda: mix((0, tap(400, 0.010, 0.5)), (0, tone((A4,), 0.12, 0.025, 0.004, 0.6, 0.35))), -8, 0.0),
+    "screenshot": (lambda: mix((0, tap(620, 0.009, 0.75)), (0.004, swish(0.07, 1100, 700, 0.3, 0.3)), (0.05, tap(430, 0.014, 0.95)), (0.05, kick(84, 0.035, 0.7))), -4, 0.10),
+}
 
 
 def a_weight(f):
@@ -210,7 +233,7 @@ def a_weight(f):
 
 def loudness(x):
     """Lauteste 50 ms, A-bewertet, in dB."""
-    m = x.mean(1)
+    m = x if x.ndim == 1 else x.mean(1)
     n = len(m) + SR // 10
     y = np.fft.irfft(np.fft.rfft(m, n) * a_weight(np.fft.rfftfreq(n, 1 / SR)), n)
     w = int(0.05 * SR)
@@ -224,86 +247,124 @@ def level(m, width=0.03):
     return np.sqrt(np.convolve(m**2, w / w.sum(), "same") + 1e-12)
 
 
-def even(y, amount=0.8, reach=0.12):
-    """Verlauf glätten: Leiseres anheben (bis `reach` des lautesten Moments), Übergänge bleiben weich."""
-    e = level(y.mean(1), 0.05)
-    e = np.maximum(e / e.max(), reach)
-    start = np.argmax(e > 0.7)
-    e[:start] = e[start]  # den Einsatz nicht anheben, sonst wird er wieder härter
-    return y * (e**-amount)[:, None]
+def hill(y, rise, hold):
+    """Lautstärke auf genau einen Hügel bringen: anschwellen, halten, weich ausklingen."""
+    for _ in range(4):  # Schwankungen (Notenwechsel, Rauschen) herausteilen
+        e = level(y, 0.02)
+        y = y / np.maximum(e, 0.05 * e.max())
+    t, end = np.arange(len(y)) / SR, len(y) / SR
+    fall = smooth((end - t) / ((end - rise) * (1 - hold)))
+    return y * smooth(t / rise) * fall**1.5
 
 
 TARGET = -23.5
 
 
-def finish(name, x, wet, offset):
-    y = reverb(x, wet)
-    top = DUNKEL[LAGE] * HELLER.get(name, 1.0)
-    y = np.stack([band(y[:, c], 45, top, 4) for c in (0, 1)], 1)
-    if name in FLACH:
-        y = even(y)
+def finish_flach(x, offset, rise, hold):
+    top = DECKEL["flach"][LAGE]
+    x = np.pad(x, int(0.05 * SR), mode="reflect")  # Filterränder liegen außerhalb des Klangs
+    y = hill(cut(band(x, 45, SR / 2, 3), top)[int(0.05 * SR) : -int(0.05 * SR)], rise, hold)
+    y = np.pad(y, int(0.02 * SR))
+    y = cut(y, top)  # auch, was das Glätten an Seitenbändern erzeugt
+    edge = smooth(np.arange(len(y)) / (0.01 * SR))
+    y *= edge * edge[::-1]
     y *= 10 ** ((TARGET + offset - loudness(y)) / 20)
-    # leises Ende abschneiden und weich ausblenden
-    loud = np.nonzero(np.abs(y).max(1) > 10 ** (-62 / 20))[0]
+    return np.stack([y, y], 1)
+
+
+def fill(y):
+    """Löcher im Verlauf füllen (Schwebungen beim Gleiten): bis zur Spitze nur lauter, danach nur leiser."""
+    e = level(y.mean(1), 0.04)
+    top = e.argmax()
+    want = np.concatenate([np.maximum.accumulate(e[:top]), np.maximum.accumulate(e[top:][::-1])[::-1]])
+    return y * np.minimum(want / e, 4.0)[:, None]
+
+
+def finish_stadion(x, offset, wet):
+    y = room(x, wet)
+    top = DECKEL["stadion"][LAGE]
+    # ab dem halben Deckel sanft abfallen, darüber abschneiden
+    y = np.stack([cut(band(y[:, c], 40, top * 0.55, 2), top) for c in (0, 1)], 1)
+    for _ in range(3):
+        y = fill(y)
+    y *= 10 ** ((TARGET + offset - loudness(y)) / 20)
+    y *= min(1.0, 0.48 / np.abs(y).max())
+    loud = np.nonzero(np.abs(y).max(1) > np.abs(y).max() * 0.003)[0]
     y = y[: min(len(y), loud[-1] + int(0.02 * SR))]
     fade = min(len(y) // 3, int(0.12 * SR))
     y[-fade:] *= smooth(np.linspace(1, 0, fade))[:, None]
-    y[:48] *= np.linspace(0, 1, 48)[:, None]
+    y[:96] *= np.linspace(0, 1, 96)[:, None]
     return y
 
 
-def check(name, y):
+# Der erste ist die Vorgabe; Kennungen und Reihenfolge wie STYLES in crates/nocta-shell/src/sounds.rs
+STILE = {"stadion": (STADION, finish_stadion), "flach": (FLACH, finish_flach)}
+
+
+def bumps(m, width=0.02, drop=1.0):
+    """Zahl der Lautstärkehügel: Ein neuer zählt, wenn es dazwischen mehr als `drop` dB leiser war."""
+    e = 20 * np.log10(level(m, width))
+    e = e[e > e.max() - 25]
+    count, top, low_, falling = 1, e[0], e[0], False
+    for v in e[:: SR // 1000]:
+        if falling:
+            low_ = min(low_, v)
+            if v > low_ + drop:
+                count, falling, top = count + 1, False, v
+        else:
+            top = max(top, v)
+            if v < top - drop:
+                falling, low_ = True, v
+    return count
+
+
+def check(style, name, y):
     m = y.mean(1)
     spec = np.abs(np.fft.rfft(m)) ** 2
     f = np.fft.rfftfreq(len(m), 1 / SR)
-    high = 10 * np.log10(spec[f > 4000].sum() / spec.sum() + 1e-12)
-    harsh = 10 * np.log10(spec[(f > 2000) & (f < 6000)].sum() / spec.sum() + 1e-12)
+    top = DECKEL[style][LAGE]
+    high = 10 * np.log10(spec[f > 1.25 * top].sum() / spec.sum() + 1e-12)
     peak = 20 * np.log10(np.abs(y).max())
     centroid = (spec * f).sum() / spec.sum()
-    split = {"hoch": 1200, "tief": 600, "tiefer": 600}[LAGE]
-    bright = 10 * np.log10(spec[f > split].sum() / spec.sum() + 1e-12)
-    e = level(m, 0.01)
-    on = np.argmax(e > 0.5 * e.max()) - np.argmax(e > 0.05 * e.max())
-    e = level(m, 0.04)  # so träge wie das Ohr Lautstärke zusammenfasst
-    crest = 20 * np.log10(e.max() / np.sqrt((e[e > 0.25 * e.max()] ** 2).mean()))
+    # „flach“: strenger; „stadion“ darf Druck haben, soll aber ein Ereignis bleiben und nicht klingeln
+    humps = bumps(m) if style == "flach" else bumps(m, 0.04, 2.0)
+    bright = 10 * np.log10((spec * a_weight(f) ** 2)[f > 1000].sum() / (spec * a_weight(f) ** 2).sum() + 1e-12)
+    small = loudness(band(m, 200, 20000, 3)) - loudness(y)
     bad = []
-    small = loudness(np.stack([band(m, 200, 20000, 3)] * 2, 1)) - loudness(y)
-    if high > -45:
-        bad.append("zu viel über 4 kHz")
-    if harsh > -20:
-        bad.append("scharfe Mitten")
-    if centroid > (700 if LAGE == "hoch" else 400):
-        bad.append("zu hoch")
+    if high > (-60 if style == "flach" else -45):
+        bad.append("Höhen")
+    if humps != 1:
+        bad.append("mehr als ein Lautstärkehügel")
+    if bright > -12:
+        bad.append("zu hell")
     if small < -14:
         bad.append("auf kleinen Lautsprechern unhörbar")
-    if bright > (-9 if name in HELLER else -35):
-        bad.append("zu helle Obertöne")
-    if name in FLACH and (crest > 3.5 or on < 0.015 * SR):
-        bad.append("Verlauf nicht flach")
     if peak > -6:
         bad.append("Spitze zu hoch")
-    print(f"{name:14} {len(y) / SR:5.2f} s  Spitze {peak:6.1f} dB  laut {loudness(y):6.1f} dB  2-6 kHz {harsh:6.1f} dB  >4 kHz {high:6.1f} dB  Schwerpunkt {centroid:4.0f} Hz  >{split} Hz {bright:6.1f} dB  Verlauf {crest:3.1f} dB  Einsatz {on / SR * 1000:3.0f} ms  kleine Box {small:5.1f} dB  {', '.join(bad)}")
+    print(f"{name:14} {len(y) / SR:5.2f} s  Spitze {peak:6.1f} dB  über {1.25 * top:.0f} Hz {high:6.1f} dB  Schwerpunkt {centroid:4.0f} Hz  Hügel {humps}  über 1 kHz {bright:6.1f} dB  kleine Box {small:5.1f} dB  {', '.join(bad)}")
     return not bad
 
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    global LAGE
+    global LAGE, RNG
     base = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "system/overlay/usr/share/nocta/sounds"
     ok = True
-    for LAGE in LAGEN:
-        print(f"--- {LAGE}")
-        out = base / LAGE
-        out.mkdir(parents=True, exist_ok=True)
-        for name, (make, wet, offset) in SOUNDS.items():
-            y = finish(name, make(), wet, offset)
-            ok &= check(name, y)
-            with wave.open(str(out / f"{name}.wav"), "wb") as w:
-                w.setnchannels(2)
-                w.setsampwidth(2)
-                # Über 4 kHz ist nichts drin: 16 kHz reichen und dritteln die Dateien
-                w.setframerate(SR // 3)
-                w.writeframes((np.clip(y[::3], -1, 1) * 32767).round().astype("<i2").tobytes())
+    for style, (sounds, finish) in STILE.items():
+        for LAGE in LAGEN:
+            print(f"--- {style} · {LAGE}")
+            out = base / style / LAGE
+            out.mkdir(parents=True, exist_ok=True)
+            for name, (make, *how) in sounds.items():
+                RNG = np.random.default_rng(20261224)  # jeder Klang unabhängig von den anderen
+                y = finish(make(), *how)
+                ok &= check(style, name, y)
+                with wave.open(str(out / f"{name}.wav"), "wb") as w:
+                    w.setnchannels(2)
+                    w.setsampwidth(2)
+                    # Über 2 kHz ist nichts drin: 16 kHz reichen und dritteln die Dateien
+                    w.setframerate(SR // 3)
+                    w.writeframes((np.clip(y[::3], -1, 1) * 32767).round().astype("<i2").tobytes())
     sys.exit(0 if ok else "Klangregeln verletzt")
 
 
