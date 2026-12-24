@@ -180,9 +180,9 @@ impl XdgShellHandler for Nocta {
             let d = crate::decorations::WindowData::get(&w);
             if d.genie.borrow().is_none() && d.anim.get().is_none() {
                 let last = d.last_frame.borrow_mut().take();
-                *d.genie.borrow_mut() = last;
+                *d.genie_kept.borrow_mut() = last;
             }
-            let snap = d.genie.borrow().is_some();
+            let snap = d.genie.borrow().is_some() || d.genie_kept.borrow().is_some();
             if let (true, Some(loc)) = (snap, self.space.element_location(&w)) {
                 self.leaving.retain(|(x, _, _)| x != &w);
                 self.leaving.push((w.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Close)));

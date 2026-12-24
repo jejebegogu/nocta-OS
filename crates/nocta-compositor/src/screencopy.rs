@@ -55,6 +55,10 @@ impl ScreencopyState {
     pub fn rendered(&self, output: &Output) {
         *self.renders.borrow_mut().entry(output.name()).or_default() += 1;
     }
+    /// Gezeichnete Bilder aller Bildschirme (IPC `stats`)
+    pub fn total_renders(&self) -> u64 {
+        self.renders.borrow().values().sum()
+    }
     fn renders(&self, output: &Output) -> u64 {
         self.renders.borrow().get(&output.name()).copied().unwrap_or(0)
     }
