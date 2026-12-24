@@ -286,13 +286,8 @@ def boot_option(label, path):
 
 
 def build_id():
-    """Kennung des Programms (NOCTA_BOOT_BUILD), aus der Ausgabe des Build-Skripts"""
-    exe = (OUT / "nocta-boot.efi").read_bytes()
-    for p in OUT.glob("build/nocta-boot-*/output"):
-        m = re.search(r"NOCTA_BOOT_BUILD=(\w+)", p.read_text())
-        if m and m.group(1).encode() in exe:
-            return m.group(1).encode()
-    raise AssertionError("Kennung des Programms nicht gefunden")
+    """Kennung des Programms (BUILD_MARK in efi.rs)"""
+    return re.search(rb"NOCTA_BOOT_BUILD=([0-9a-f]{16})", (OUT / "nocta-boot.efi").read_bytes()).group(1)
 
 
 def u16(s):

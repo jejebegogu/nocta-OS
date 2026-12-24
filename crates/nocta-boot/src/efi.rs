@@ -35,6 +35,9 @@ const GLOBAL: VariableVendor = VariableVendor(guid("8be4df61-93ca-11d2-aa0d-00e0
 const VOLATILE: VariableAttributes = VariableAttributes::BOOTSERVICE_ACCESS.union(VariableAttributes::RUNTIME_ACCESS);
 const STORED: VariableAttributes = VOLATILE.union(VariableAttributes::NON_VOLATILE);
 const BUILD: &str = env!("NOCTA_BOOT_BUILD");
+/// Dieselbe Kennung mit Suchwort in der Datei, daraus liest sie tests/boot/run.py
+#[used]
+static BUILD_MARK: &str = concat!("NOCTA_BOOT_BUILD=", env!("NOCTA_BOOT_BUILD"));
 /// systemd-boot, in dieser Reihenfolge gesucht (nocta-install legt es je nach Art an)
 const SDBOOT: &[&str] = &["\\EFI\\systemd\\systemd-bootx64.efi", "\\EFI\\BOOT\\BOOTX64.EFI"];
 const WINDOWS: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
