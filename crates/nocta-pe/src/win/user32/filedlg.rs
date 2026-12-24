@@ -678,6 +678,12 @@ unsafe extern "win64" fn GetSaveFileNameW(ofn: usize) -> i32 {
 unsafe extern "win64" fn GetSaveFileNameA(ofn: usize) -> i32 {
     run_dialog(ofn, false, true)
 }
+/// Die Farbauswahl von Windows fehlt; das ist ein Fehler, kein „Abbrechen“ (KI-PE-072)
+extern "win64" fn ChooseColorW(_choice: usize) -> i32 {
+    const CDERR_DIALOGFAILURE: u32 = 0xFFFF;
+    LAST_ERROR.store(CDERR_DIALOGFAILURE, Ordering::Relaxed);
+    0
+}
 extern "win64" fn CommDlgExtendedError() -> u32 {
     LAST_ERROR.load(Ordering::Relaxed)
 }
@@ -705,7 +711,16 @@ pub fn comdlg32_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![GetOpenFileNameW, GetOpenFileNameA, GetSaveFileNameW, GetSaveFileNameA, CommDlgExtendedError, GetFileTitleW, GetFileTitleA]
+    t![
+        ChooseColorW,
+        GetOpenFileNameW,
+        GetOpenFileNameA,
+        GetSaveFileNameW,
+        GetSaveFileNameA,
+        CommDlgExtendedError,
+        GetFileTitleW,
+        GetFileTitleA
+    ]
 }
 
 #[cfg(test)]
