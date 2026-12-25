@@ -252,7 +252,10 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("switcher") => match state.switch_state() {
             Some((list, sel)) => json!({
                 "ok": true, "active": true, "selected": sel,
-                "windows": list.into_iter().map(|(t, a, m)| json!({"title": t, "app_id": a, "minimized": m})).collect::<Vec<_>>(),
+                "windows": list.into_iter().map(|(w, m)| {
+                    let titles: Vec<&String> = w.iter().map(|(t, _)| t).collect();
+                    json!({"title": w[0].0, "app_id": w[0].1, "minimized": m, "group": if w.len() > 1 { json!(titles) } else { Value::Null }})
+                }).collect::<Vec<_>>(),
             }),
             None => json!({"ok": true, "active": false}),
         },

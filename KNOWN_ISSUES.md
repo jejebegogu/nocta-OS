@@ -75,7 +75,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   IUniformResourceLocator) werden übergangen.
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
   AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
-  seit 2026-12-24 (D-060). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
+  seit 2026-12-24 (D-060). WSADuplicateSocket seit 2026-12-25. Nicht umgesetzt: QoS, Namensraum-Anbieter
   (WSALookupService*). NotifyAddrChange meldet nur Änderungen an IPv4-Adressen. WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
@@ -211,9 +211,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-007** · Prozesse, Grenzen: Startinfo-Felder für Fenster werden ignoriert. Exitcodes sind wie
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
-  verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+  verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
-  startet bis zur Anmeldung; alles danach ist ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
+  startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
+  gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
   Programme aus MSIX-Paketen laufen ohne Paketidentität; Dienste, Dateizuordnungen, Befehlsnamen und Autostart aus dem
   Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
   UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.
@@ -928,3 +929,21 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 - Der Fenstertitel endet auf „Chromium“. Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
   mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
 - Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
+
+## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
+- Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
+  einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.
+  Native Linux-Spiele und Spiele außerhalb von Steam starten ihn nicht. Kein Anti-Cheat-Anbieter hat
+  das Verfahren geprüft; es fasst das Spiel nicht an.
+- Offen, nicht von Nocta behebbar: In den offenen Modulen 620.70 bis 620.85 kann ein fehlgeschlagener
+  Speichereintrag den ganzen Desktop einfrieren (NVIDIA/open-gpu-kernel-modules#1540, Vorschlag #1542).
+  Kennzeichen im Kernelprotokoll: `intermapRegisterDmaMapping: Failed to insert new mapping node`. Der
+  Fehler liegt im Teil, den NVIDIAs DKMS-Paket fertig übersetzt mitbringt (`nv-kernel.o_binary`), ein
+  DKMS-Patch erreicht ihn nicht. Bis NVIDIA ihn behebt, hilft laut Berichten, den Grafikspeicher nicht
+  ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
+- ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
+
+## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
+Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
+X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und
+überleben das Abmelden nicht.

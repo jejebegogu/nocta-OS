@@ -896,7 +896,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **uxtheme:** GetThemeBackgroundContentRect, GetThemePartSize.
   - **winhttp:** WinHttpCloseHandle, WinHttpGetDefaultProxyConfiguration,
     WinHttpGetIEProxyConfigForCurrentUser, WinHttpGetProxyForUrl, WinHttpOpen, WinHttpSetTimeouts.
-  - **ws2_32:** WSADuplicateSocketW, WSAEnumProtocolsW, WSALookupServiceBeginW, WSALookupServiceEnd,
+  - **ws2_32:** WSAEnumProtocolsW, WSALookupServiceBeginW, WSALookupServiceEnd,
     WSALookupServiceNextW, WSASetServiceW.
   - **wtsapi32:** WTSFreeMemory, WTSQuerySessionInformationW.
   - DirectWrite zusätzlich: IDWriteFactory3, Schriftanalyse (Zeichenbilder und Umrisse), Schriftlader und
@@ -950,6 +950,10 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     **oleaut32:** SafeArrayCreateVector.
   - **wintrust:** Signaturen von Installationspaketen (.msi); Microsofts Wurzel für signierte Programme ist dabei.
   - Programme mit wgpu zeichnen ohne Zutun mit Vulkan (`WGPU_BACKEND`). Test: `tests/pe/zugangsdaten.c`.
+- **Für die Anmeldung in ChatGPT (2026-12-25, Test `netz_und_shell`, 64/32 Bit):**
+  - **ws2_32:** WSADuplicateSocketW, WSADuplicateSocketA (eigener und fremder Prozess), WSASocketW und WSASocketA mit
+    WSAPROTOCOL_INFO. bind belegt einen TCP-Port gleich nach dem Ende des Vorgängers wieder; select meldet ein
+    gescheitertes connect auch dann in exceptfds, wenn derselbe Socket in writefds steht.
 - **Für neuere Chromium-Programme wie ChatGPT (2026-12-24, D-079; Tests `chromium_start`, `directwrite_fonts`, 64/32 Bit):**
   - **ole32:** CoGetApartmentType, CoRegisterInitializeSpy, CoRevokeInitializeSpy, CoRegisterClassObject,
     CoRevokeClassObject, CoResumeClassObjects, CoGetClassObject, CoSetProxyBlanket, CoDisconnectObject,
@@ -1139,7 +1143,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | Electron 37.2 (64 Bit) | eigene Testseite: Anzeige, Tippen, Klicken, HTTPS-Abruf, Menüs, Schließen; 10 von 10 Starts (diese noch mit `--no-sandbox`) | läuft, zeichnet in Software (KI-PE-062) |
 | ArtCraft Launcher 0.21.2 (offizielle Windows-Fassung) | alle 18 ArtCraft-Apps laden, prüfen und installieren; AniCraft daraus öffnen | läuft mit Software-Vulkan; Selbstaktualisierung ungeprüft |
 | Offizielle Windows-Fassungen von AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, StencilCraft, TextureCraft, VectorCraft, WordCraft | starten bis zum Hauptfenster; in GridCraft Zellen gefüllt | starten alle mit Software-Vulkan; tiefer geprüft sind nur die eigenen Zeilen oben |
-| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026) | Installieren, Entfernen, Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Anmelden und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
+| ChatGPT für Windows (offizielles MSIX-Paket vom Dezember 2026) | Installieren, Entfernen, Start, Anmeldeseite, Knöpfe, Wechsel zu den anderen Anmeldewegen; ein zweiter Start gibt an das laufende Programm ab | läuft bis zur Anmeldung; Rückleitung aus dem Browser gegen einen nachgestellten Server geprüft, Anmelden bei OpenAI und Chatten ungeprüft (Server aus der Testumgebung nicht erreichbar), zeichnet ohne Grafikkarte (KI-PE-074) |
 | Steam (Client vom 21.12.2026) | Installer, Selbstaktualisierung (Pakete über einen lokalen Spiegel), Dienst, Anmeldefenster: tippen, Tab, Häkchen, Knopf | läuft bis zur Anmeldung; Anmelden, Bibliothek und Spiele ungeprüft (Steams Server sind aus der Testumgebung nicht erreichbar, KI-PE-071) |
 | CMake mit Ninja | Projekt einrichten, erzeugen und bauen (`cmake --build`) | läuft |
 | npm 10 | `npm run`, `npm install` mit 43 Paketen, Starter aus `node_modules\.bin` | läuft |

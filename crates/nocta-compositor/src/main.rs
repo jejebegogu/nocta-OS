@@ -21,7 +21,9 @@ mod drm;
 mod freeze;
 mod glass;
 mod gpu_glass;
+mod gpu_wach;
 mod grabs;
+mod group;
 mod handlers;
 mod headless;
 mod headless_gles;
@@ -179,6 +181,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Xwayland vor dem Startbefehl, damit gestartete Programme DISPLAY erben
     xwayland::start(&mut event_loop, &mut state);
     idle::init(&mut event_loop);
+    gpu_wach::init(&mut event_loop);
     screencopy::init(&state.display_handle.clone(), &mut event_loop);
     night::init(&mut event_loop, &mut state)?;
     {

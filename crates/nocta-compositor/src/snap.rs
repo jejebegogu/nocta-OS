@@ -40,7 +40,7 @@ const CELL_GAP: i32 = 10;
 const PAD: i32 = 12;
 /// Abstand der Auswahl vom oberen Rand der nutzbaren Fläche
 const CHOOSER_TOP: i32 = 14;
-/// Zeiger so nah am oberen Bildschirmrand und dort `motion.hold` gehalten → Auswahl erscheint
+/// Zeiger so nah am oberen Bildschirmrand und dort `motion.snap_hold` gehalten → Auswahl erscheint
 /// (vorher reichten 56 px unter der Leiste; das kam beim normalen Verschieben zu früh)
 const TOP_HOLD: f64 = 4.0;
 /// Zeiger so nah an einem Seitenrand → Hälfte/Viertel
@@ -61,8 +61,6 @@ pub enum Slot {
     RightThird,
     LeftTwoThirds,
     RightTwoThirds,
-    /// Feld aus der Layout-Auswahl
-    Zone,
 }
 
 impl Slot {
@@ -79,8 +77,26 @@ impl Slot {
             Slot::RightThird => (2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0),
             Slot::LeftTwoThirds => (0.0, 0.0, 2.0 / 3.0, 1.0),
             Slot::RightTwoThirds => (1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0),
-            Slot::Zone => (0.0, 0.0, 1.0, 1.0),
         }
+    }
+
+    const ALL: [Slot; 11] = [
+        Slot::Left,
+        Slot::Right,
+        Slot::TopLeft,
+        Slot::TopRight,
+        Slot::BottomLeft,
+        Slot::BottomRight,
+        Slot::LeftThird,
+        Slot::CenterThird,
+        Slot::RightThird,
+        Slot::LeftTwoThirds,
+        Slot::RightTwoThirds,
+    ];
+
+    /// Platz zu einem Feld der Layout-Auswahl (alle Felder außer Vollbild haben einen)
+    fn of_zone(f: (f32, f32, f32, f32)) -> Option<Slot> {
+        Self::ALL.into_iter().find(|s| s.fraction() == f)
     }
 }
 
@@ -205,7 +221,7 @@ pub fn drag_motion(state: &mut Nocta, window: &Window, pos: Point<f64, Logical>)
     } else if ui.top_since.is_none() {
         ui.top_since = Some(now);
     }
-    let held = ui.top_since.is_some_and(|t| now.duration_since(t).as_millis() as u32 >= nocta_design::tokens().motion.hold);
+    let held = ui.top_since.is_some_and(|t| now.duration_since(t).as_millis() as u32 >= nocta_design::tokens().motion.snap_hold);
     // Einmal offen, bleibt die Auswahl, solange der Zeiger in ihr oder knapp darunter ist
     let c = chooser_rect(area);
     let in_chooser = ui.chooser && pos.y < (c.loc.y + c.size.h + 28) as f64;
@@ -217,7 +233,10 @@ pub fn drag_motion(state: &mut Nocta, window: &Window, pos: Point<f64, Logical>)
     let qh = area.size.h as f64 / 4.0;
     let (in_top_quarter, in_bottom_quarter) = (pos.y < area.loc.y as f64 + qh, pos.y > (area.loc.y + area.size.h) as f64 - qh);
     let target = if let Some((l, z)) = hover {
-        Some(if LAYOUTS[l].len() == 1 { Target::Maximize(area) } else { Target::Rect(zone_rect(area, LAYOUTS[l][z]), Slot::Zone) })
+        Some(match Slot::of_zone(LAYOUTS[l][z]) {
+            Some(slot) => Target::Rect(zone_rect(area, LAYOUTS[l][z]), slot),
+            None => Target::Maximize(area),
+        })
     } else if left || right {
         let slot = match (left, in_top_quarter, in_bottom_quarter) {
             (true, true, _) => Slot::TopLeft,
@@ -302,10 +321,10 @@ pub fn drag_end(state: &mut Nocta, apply: bool) {
 }
 
 /// Je Bild (tick_animations): Hält der Zeiger still oben am Rand, kommt keine Bewegung mehr;
-/// die Auswahl muss trotzdem nach `motion.hold` erscheinen.
+/// die Auswahl muss trotzdem nach `motion.snap_hold` erscheinen.
 pub fn tick(state: &mut Nocta) {
     let Some(ui) = state.snap.as_ref() else { return };
-    let due = !ui.chooser && ui.top_since.is_some_and(|t| t.elapsed().as_millis() as u32 >= nocta_design::tokens().motion.hold);
+    let due = !ui.chooser && ui.top_since.is_some_and(|t| t.elapsed().as_millis() as u32 >= nocta_design::tokens().motion.snap_hold);
     if due {
         let (w, p) = (ui.window.clone(), ui.last_pos);
         drag_motion(state, &w, p);
@@ -341,6 +360,7 @@ impl Nocta {
             let to = decorations::visual_rect(window, l);
             data.anim.start(crate::anim::Kind::Resize { from, to });
         }
+        self.regroup(window);
         self.needs_redraw = true;
     }
 
@@ -348,6 +368,7 @@ impl Nocta {
     /// (das Fenster bleibt proportional unter dem Zeiger), sonst alte Position.
     pub fn unsnap_window(&mut self, window: &Window, grab: Option<Point<f64, Logical>>) {
         let data = WindowData::get(window);
+        data.group.set(None);
         if data.snapped.take().is_none() {
             return;
         }
@@ -547,6 +568,14 @@ mod tests {
         assert_eq!(next_slot(Some(CenterThird), (1, 0), true), Some(RightThird));
         let (x, _, w, _) = CenterThird.fraction();
         assert!((x - 1.0 / 3.0).abs() < 1e-6 && (w - 1.0 / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_chooser_zone_has_a_slot() {
+        for f in LAYOUTS.iter().filter(|l| l.len() > 1).flat_map(|l| l.iter()) {
+            assert!(Slot::of_zone(*f).is_some(), "{f:?}");
+        }
+        assert_eq!(Slot::of_zone((0.0, 0.0, 1.0, 1.0)), None);
     }
 
     #[test]

@@ -28,6 +28,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Nicht auf echter Grafikkarte gesehen (KI-BROWSER-001).
 - Nebenbei: Dock, Starter und Alt+Tab laden PNG-Icons jetzt groß und verkleinern sie, bei Zoom über 100 %
   waren sie unscharf (`loads_png_and_svg_at_requested_size`).
+### 2026-12-25 · Eingerastete Fenster als Gruppe (D-144)
+- Nebeneinander eingerastete Fenster kommen mit Alt+Tab und Dock zusammen und minimieren zusammen; die
+  Layout-Auswahl oben kommt nach 120 statt 400 ms. Nachweis: `snapped_windows_switch_and_minimize_as_a_group`,
+  Bild bei 3440×1440 mit vier Terminals. Auf echter Hardware nicht geprüft.
 ### 2026-12-25 · Rechtsklick-Menüs im Nocta-Look (Design-Thread)
 - GTK-3-Thema „Nocta“ und Firefox-Menüstil, beide aus den Tokens erzeugt (D-142). GTK 3
   (gtk3-widget-factory) und Electron-Menüs headless geprüft. Firefox ließ sich im Container nicht
@@ -227,6 +231,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-25 · ChatGPT nimmt die Anmeldung aus dem Browser entgegen (Windows-Thread)
+- Auf dem Haupt-PC des Nutzers endete die Anmeldung mit „Verbindung fehlgeschlagen“: Der kleine Anmeldeserver der App
+  stürzte bei der ersten Verbindung ab, weil Nocta keine Sockets verdoppeln konnte (WSADuplicateSocket).
+- Dazu behoben: Ein zweiter Versuch kurz danach fand den Port noch belegt, und select verschluckte abgelehnte Verbindungen.
+- Nachweis: `netz_und_shell` in 64 und 32 Bit; der echte Anmeldehelfer aus dem Paket gegen einen nachgestellten
+  Anmeldeserver (Rückleitung, Zugangsdaten über HTTPS). Mit OpenAI selbst nicht geprüft.
 ### 2026-12-24 · Windows-Programme verlieren keine frühen Tasten mehr (Windows-Thread)
 - War ein Programm beschäftigt, gingen Tasten nach einem Klick ins alte Fenster statt ins angeklickte Textfeld. Ihr Ziel
   steht jetzt wie unter Windows erst fest, wenn das Programm sie abholt.
@@ -814,3 +824,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Stapel (D-099): Nur das oberste Fenster an einer Stelle zählt (keine Treffer durch ein Fenster hindurch auf verdeckte Titelleisten); neue Lage oder Größe (X11-Configure, Maximieren, Vollbild) legt kein Fenster mehr nach oben. Nachweis: Headless-Tests, die auf dem alten Stand rot sind.
 - Leiste und Schnelleinstellungen zeigen Ethernet, wenn kein WLAN verbunden ist. Dock und Fenstersymbole: die genaueste Starterdatei gewinnt (Terminals hatten teils das Steam-Symbol). Paketquelle: ein älterer Lauf überschreibt kein neueres Paket mehr.
 - Auf dem echten PC noch ungesehen; kommt mit dem nächsten Update.
+
+### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-143)
+- `nocta-gpu-wach` läuft von selbst mit, solange ein Proton-Spiel offen ist. Nachweis: Test auf Mesas llvmpipe (Aufgaben laufen durch, sauberes Ende), `tests/x11_games.rs` (startet nur bei `steam_app_*`, endet danach). Wirkung auf der RTX 5070 Ti ungeprüft (KI-GAME-002).

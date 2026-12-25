@@ -104,7 +104,8 @@ hover    = 160   # Hover-/Auswahl-Füllung: schnell an, weich auslaufen (ease-ou
 press    = 90    # Drücken: fast sofort
 open     = 280   # Fenster/Panels öffnen (ease-spring, leichtes Nachfedern)
 close    = 190   # Schließen/Minimieren (ease-accelerate, kürzer als Öffnen)
-hold     = 400   # Fenster oben am Rand so lange halten, bis die Einrast-Auswahl erscheint
+hold     = 400   # langes Drücken mit dem Finger = Rechtsklick
+snap-hold = 120  # Fenster oben am Rand so lange halten, bis die Einrast-Auswahl erscheint
 double-click = 400 # zwei Klicks auf die Titelleiste in dieser Zeit = maximieren
 # Kurven als kubische Bézier (x1, y1, x2, y2)
 ease-out        = [0.16, 1.0, 0.3, 1.0]   # startet steil, bremst lang ab – für Hover und Füllungen
