@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Eigene Suche in Umbra: „Um, what?“ (D-154)
+- SearXNG als eingesperrter Benutzerdienst, Seiten im Nocta-Look; Suchmaschine wechselbar unter Einstellungen →
+  Browser (eigene, DuckDuckGo, Google, Bing).
+- Nachweis: `cargo test -p nocta-shell browser_search`; `tests/system/test_umbra_suche.sh` (Debians Python und
+  Chromium: Fremde abgewiesen, Suche landet dort, Wechsel behält die Tabs); Boot-Test `suche=ok` (Socket weckt
+  den Dienst, er sieht den Benutzerordner nicht). Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Weiche, formtreue Schrift (D-153)
 - `nocta-text`: echter Vorschub, Unterschneidung und Drittelpixel für Leiste, Dock, Menüs, Titelleisten, Terminal
   und GDI-Text; Graustufen ohne Hinting für fremde Apps (Fontconfig, GSettings, GTK).

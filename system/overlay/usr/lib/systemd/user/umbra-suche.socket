@@ -1,0 +1,7 @@
+[Unit]
+Description=Eigene Suche von Umbra (D-154): wartet auf die erste Suche
+ConditionPathExists=/usr/lib/nocta/umbra-suche/server.py
+
+# Nur dieser Rechner; der Port steht auch in crates/nocta-shell/src/browser_search.rs
+[Socket]
+ListenStream=127.0.0.1:8377

@@ -11,33 +11,24 @@ if ! command -v "$browser" >/dev/null; then
     exit 1
 fi
 profile="${XDG_CONFIG_HOME:-$HOME/.config}/umbra"
-# Nur beim allerersten Start: danach gehört das Profil dem Nutzer.
+prefs="$profile/Default/Preferences"
+# Vorgaben nur beim allerersten Start: danach gehört das Profil dem Nutzer. Dieselbe Datei nimmt
+# `nocta-ctl browser search`, wenn die Suchmaschine schon vorher gewählt wird.
 # custom_chrome_frame=false: Nocta-Titelleiste statt eigener Fensterknöpfe (kein doppeltes ×).
-if [ ! -e "$profile/Default/Preferences" ]; then
+if [ ! -e "$prefs" ]; then
     mkdir -p "$profile/Default"
     chmod 700 "$profile"
-    cat > "$profile/Default/Preferences" <<'J'
-{
-  "browser": { "custom_chrome_frame": false, "theme": { "color_scheme2": 2 } },
-  "ntp_footer": { "settings": { "extension_attribution": false } },
-  "default_search_provider_data": {
-    "template_url_data": {
-      "short_name": "DuckDuckGo",
-      "keyword": "duckduckgo.com",
-      "url": "https://duckduckgo.com/?q={searchTerms}",
-      "suggestions_url": "https://duckduckgo.com/ac/?q={searchTerms}&type=list",
-      "favicon_url": "https://duckduckgo.com/favicon.ico",
-      "input_encodings": ["UTF-8"],
-      "prepopulate_id": 92,
-      "synced_guid": "485bf7d3-0215-45af-87dc-538868000092",
-      "safe_for_autoreplace": true
-    }
-  }
-}
-J
-    # Der erste Tab ist schneller da als die Startseite: hier direkt auf sie zeigen, first.js lädt
-    # sie nach (design/chromium/start)
-    [ $# -gt 0 ] || set -- "chrome-extension://jammbcohlmdoggbnmbolehjkleoeelcp/start.html#first"
+    cp "${UMBRA_VORGABEN:-/usr/share/nocta/umbra/preferences.json}" "$prefs"
+    chmod 600 "$prefs"
+fi
+# Der erste Tab ist schneller da als die Startseite: beim ersten Start direkt auf sie zeigen, first.js
+# lädt sie nach (design/chromium/start)
+if [ ! -e "$profile/Local State" ] && [ $# -eq 0 ]; then
+    set -- "chrome-extension://jammbcohlmdoggbnmbolehjkleoeelcp/start.html#first"
+fi
+# Eigene Suche (D-154) schon jetzt wecken, damit die erste Suche nicht auf sie warten muss
+if grep -qs 6e6f6374-6100-4000-8000-756d77686174 "$prefs"; then
+    systemctl --user start --no-block umbra-suche.socket umbra-suche.service 2>/dev/null || true
 fi
 # Als Standardbrowser meldet sich Umbra, nicht das versteckte Chromium
 export CHROME_DESKTOP=umbra.desktop

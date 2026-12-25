@@ -1,5 +1,6 @@
 // Browser: Aussehen von Umbra (D-145). Glas, Farbstich und Körnung zeichnet der Compositor
 // (`nocta-ctl set browser_*`, ~/.config/nocta/look) und wirken sofort, ohne Neustart des Browsers.
+// Suchmaschine: `nocta-ctl browser search` (D-154).
 import QtQuick
 import QtQuick.Layouts
 import Nocta.Design
@@ -10,11 +11,23 @@ ColumnLayout {
     property var look: null
     property var browsers: null
     property string error: ""
+    property var search: null
+    property string wanted: ""  // gewählt, wartet noch auf den Neustart von Umbra
+    property bool searchBusy: false
     readonly property bool isDefault: !!browsers && browsers.current === "umbra"
     readonly property bool present: ctl.installed("chromium")
     spacing: 16
 
-    function refresh() { ctl.runAsync("browser-defaults", ["apps", "defaults"]) }
+    function refresh() {
+        ctl.runAsync("browser-defaults", ["apps", "defaults"])
+        ctl.runAsync("browser-search", ["browser", "search"])
+    }
+    function pickSearch(id, restart) {
+        if (id === "other") return
+        page.wanted = id
+        page.searchBusy = true
+        ctl.runAsync("browser-search-set", ["browser", "search", "set", id].concat(restart ? ["restart"] : []))
+    }
     function open(url) { ctl.launchWith("umbra", url ? [url] : []) }
     onActiveChanged: if (active) refresh()
     Component.onCompleted: if (active) refresh()
@@ -23,6 +36,14 @@ ColumnLayout {
         target: ctl
         function onDone(tag, r) {
             if (tag === "browser-defaults") page.browsers = r && r.ok ? r.categories.find(c => c.id === "browser") || null : null
+            else if (tag === "browser-search") page.search = r && r.ok ? r : null
+            else if (tag === "browser-search-set") {
+                page.searchBusy = false
+                if (r && r.needs_restart) { page.error = ""; return }
+                page.wanted = ""
+                page.error = r && r.ok ? "" : ((r && r.error) || "Konnte nicht gespeichert werden")
+                page.refresh()
+            }
             else if (tag === "browser-set") {
                 page.error = r && r.ok ? "" : ((r && r.error) || "Konnte nicht gespeichert werden")
                 page.refresh()
@@ -85,6 +106,47 @@ ColumnLayout {
     }
 
     NGroup {
+        visible: page.present && !!page.search
+        title: "Suche"
+        Layout.fillWidth: true
+        NRow {
+            title: "Suchmaschine"
+            subtitle: page.searchBusy && page.wanted !== "" ? "Wird umgestellt …" : !page.search ? "" : page.search.current === "own" ? "Fragt mehrere Suchmaschinen gleichzeitig, ohne Werbung und ohne Cookies von ihnen. Läuft nur auf diesem Rechner."
+                    : page.search.current === "other" ? page.search.current_name + ", in Umbra selbst eingestellt."
+                    : "Gilt für die Adressleiste und die Startseite von Umbra."
+            NSelect {
+                enabled: !page.searchBusy
+                model: page.search ? page.search.options.concat(page.search.current === "other" ? [{ value: "other", label: page.search.current_name }] : []) : []
+                current: page.wanted || (page.search ? page.search.current : "")
+                onPicked: (v) => page.pickSearch(v, false)
+            }
+        }
+        // Chromium überschreibt seine Einstellungen beim Beenden, deshalb geht es nur bei geschlossenem Browser
+        NRow {
+            visible: page.wanted !== "" && !page.searchBusy
+            title: "Umbra kurz neu starten"
+            subtitle: "Umbra ist offen. Deine Tabs kommen gleich wieder, nicht abgeschickte Eingaben gehen verloren."
+            Row {
+                spacing: 8
+                TextButton { text: "Abbrechen"; onClicked: page.wanted = "" }
+                TextButton { text: "Neu starten"; onClicked: page.pickSearch(page.wanted, true) }
+            }
+        }
+        NRow {
+            visible: !!page.search && page.search.settings_url !== ""
+            title: page.search ? page.search.own_name + " anpassen" : ""
+            subtitle: "Welche Suchmaschinen gefragt werden, Sprache, sichere Suche und mehr."
+            TextButton { text: "Öffnen"; onClicked: page.open(page.search.settings_url) }
+        }
+        NRow {
+            title: "Andere Suchmaschinen"
+            subtitle: "Weitere hinzufügen oder auswählen, in Umbra selbst."
+            divider: false
+            TextButton { text: "Öffnen"; onClicked: page.open("chrome://settings/search") }
+        }
+    }
+
+    NGroup {
         visible: page.present
         title: "Umbra"
         Layout.fillWidth: true
@@ -96,13 +158,8 @@ ColumnLayout {
         NRow {
             title: "Erweiterungen"
             subtitle: "Alles aus dem Chrome Web Store, zum Beispiel uBlock Origin Lite."
-            TextButton { text: "Web Store öffnen"; onClicked: page.open("https://chromewebstore.google.com/") }
-        }
-        NRow {
-            title: "Suchmaschine"
-            subtitle: "Vorgabe ist DuckDuckGo. Ändern geht in Umbra selbst."
             divider: false
-            TextButton { text: "Öffnen"; onClicked: page.open("chrome://settings/search") }
+            TextButton { text: "Web Store öffnen"; onClicked: page.open("https://chromewebstore.google.com/") }
         }
     }
     Text {

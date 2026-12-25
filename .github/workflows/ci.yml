@@ -74,6 +74,10 @@ jobs:
           NOCTA_BACKEND=headless-gles tests/system/test_screencast.sh
       - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-136)
         run: tests/system/test_clipboard.sh
+      - name: Eigene Suche von Umbra in Debian, mit Umstellen im echten Chromium (D-154)
+        run: |
+          packaging/umbra-suche/bauen.sh build/suche
+          docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra_suche.sh
       - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
         run: |
           sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm
