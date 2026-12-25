@@ -281,3 +281,26 @@ fn tiles_are_dragged_and_edited_right_in_the_dock() {
     s.wait("Tafel zu", |s| layer(s, "nocta-dock-edit").is_none());
     assert!(s.on(&[A]));
 }
+
+#[test]
+fn name_appears_under_the_pointer_and_leaves_with_it() {
+    let Some(mut s) = Setup::new("tip") else { return };
+    s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
+    let tip = |s: &Setup| {
+        let r = s.ipc(json!({"cmd": "layers"}));
+        let l = r["layers"].as_array().unwrap().iter().find(|l| l["namespace"] == "nocta-dock-tip")?.clone();
+        let n = |k: &str| l[k].as_i64().unwrap();
+        (n("width") > 0).then(|| (n("x"), n("y"), n("width"), n("height")))
+    };
+    let (_, x, y, w, h) = s.docks()[0].clone();
+    assert!(tip(&s).is_none());
+    // Uhr: Schild mittig darüber
+    s.ipc(json!({"cmd": "pointer", "x": x + 30, "y": y + h / 2}));
+    s.wait("Name der Uhr", |s| tip(s).is_some_and(|t| t.1 + t.3 <= y && t.0 < x + 60));
+    // Papierkorb: Es wandert mit und wird breiter
+    let clock = tip(&s).unwrap();
+    s.ipc(json!({"cmd": "pointer", "x": x + w - 30, "y": y + h / 2}));
+    s.wait("Name des Papierkorbs", |s| tip(s).is_some_and(|t| t.0 > clock.0 && t.2 > clock.2));
+    s.ipc(json!({"cmd": "pointer", "x": 400, "y": 200}));
+    s.wait("Schild weg", |s| tip(s).is_none());
+}

@@ -19,6 +19,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Dock zeigt den Namen unter dem Zeiger
+- Glasschild mit dem Namen neben der Kachel, an jedem Rand. Test `name_appears_under_the_pointer_and_leaves_with_it`.
 ### 2026-12-25 · Umbra, der Nocta-Browser (D-145)
 - Chromium als eigene App: Tabs, Adressleiste und Lesezeichen aus Glas, aktiver Tab als schwebende Pille
   mit Farbverlauf, Lesezeichen als kleinere Pillen, Tabgruppen, DuckDuckGo, Startseite mit Bergen, Mond und
