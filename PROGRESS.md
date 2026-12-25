@@ -24,6 +24,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `every_finger_shows_a_dot_that_fades`; Aussehen headless auf hellem und dunklem Grund angesehen. Auf dem
   Framework Laptop 12 noch ungesehen.
 
+
+### 2026-12-25 · Nocta-Symbol im App-Center
+- `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
+  Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
 - Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
   beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
