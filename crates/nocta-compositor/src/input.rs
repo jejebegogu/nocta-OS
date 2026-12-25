@@ -19,9 +19,10 @@
 use crate::decorations::{self, WindowData};
 use crate::state::Nocta;
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
-    PointerButtonEvent, PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TabletToolButtonEvent, TabletToolEvent,
-    TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState, TouchEvent,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent,
+    GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    PointerMotionEvent, Switch, SwitchState, SwitchToggleEvent, TabletToolButtonEvent, TabletToolEvent, TabletToolProximityEvent,
+    TabletToolTipEvent, TabletToolTipState, TouchEvent,
 };
 use smithay::backend::input::{Device, DeviceCapability, ProximityState};
 use smithay::input::keyboard::{keysyms, FilterResult};
@@ -57,6 +58,8 @@ enum Action {
     DragCancel,
     /// Escape während Alt+Tab: Wechsel abbrechen
     SwitchCancel,
+    /// Eingabetaste in der Übersicht: Auswahl übernehmen
+    SwitchCommit,
     /// Medientaste: Argument für `nocta-ctl media`
     Media(&'static str),
     /// Super+E: Dateimanager öffnen
@@ -180,9 +183,16 @@ impl Nocta {
                 | InputEvent::PointerMotionAbsolute { .. }
                 | InputEvent::PointerButton { .. }
                 | InputEvent::PointerAxis { .. }
+                | InputEvent::GestureSwipeBegin { .. }
+                | InputEvent::GesturePinchBegin { .. }
         );
         if mouse {
             self.mouse_used();
+        }
+        // Super oder Strg halten und eine Geste machen ist kein Antippen der Taste
+        if matches!(event, InputEvent::GestureSwipeBegin { .. } | InputEvent::GesturePinchBegin { .. }) {
+            self.super_tap = false;
+            self.pointer_fx.cancel_tap();
         }
         match event {
             InputEvent::DeviceAdded { device } => {
@@ -279,8 +289,25 @@ impl Nocta {
                 }
                 self.send_axis(frame);
             }
+            InputEvent::GestureSwipeBegin { event } => self.swipe_begin(event.fingers(), event.time_msec()),
+            InputEvent::GestureSwipeUpdate { event } => self.swipe_update(event.delta(), event.time_msec()),
+            InputEvent::GestureSwipeEnd { event } => self.swipe_end(event.cancelled(), event.time_msec()),
+            InputEvent::GesturePinchBegin { event } => self.pinch_begin(event.fingers(), event.time_msec()),
+            InputEvent::GesturePinchUpdate { event } => {
+                self.pinch_update(event.delta(), event.scale(), event.rotation(), event.time_msec());
+            }
+            InputEvent::GesturePinchEnd { event } => self.pinch_end(event.cancelled(), event.time_msec()),
+            InputEvent::GestureHoldBegin { event } => self.hold_begin(event.fingers(), event.time_msec()),
+            InputEvent::GestureHoldEnd { event } => self.hold_end(event.cancelled(), event.time_msec()),
             _ => {}
         }
+    }
+
+    /// Spiel oder VM im Vordergrund will alle Tasten (keyboard-shortcuts-inhibit): Nocta-Kürzel aus
+    pub fn shortcuts_inhibited(&self) -> bool {
+        use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;
+        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        focus.is_some_and(|s| self.seat.keyboard_shortcuts_inhibitor_for_surface(&s).is_some_and(|i| i.is_active()))
     }
 
     /// Eine Taste (xkb-Keycode = evdev + 8) durch Kürzelfilter und Tastaturfokus schicken.
@@ -294,12 +321,7 @@ impl Nocta {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
         let locked = self.is_locked();
-        // Spiel oder VM im Vordergrund will alle Tasten (keyboard-shortcuts-inhibit): Nocta-Kürzel aus
-        let shortcuts_off = {
-            use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;
-            let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
-            focus.is_some_and(|s| self.seat.keyboard_shortcuts_inhibitor_for_surface(&s).is_some_and(|i| i.is_active()))
-        };
+        let shortcuts_off = self.shortcuts_inhibited();
         if self.pointer_fx.key(code.raw(), pressed, self.pointer_location, time) {
             self.needs_redraw = true;
         }
@@ -352,6 +374,23 @@ impl Nocta {
                     st.switch_release = true;
                 } else if pressed && raw == Some(keysyms::KEY_Escape) {
                     return FilterResult::Intercept(Action::SwitchCancel);
+                }
+            }
+            // Offene Übersicht (gestures.rs): Pfeile und Tab wählen, Eingabe übernimmt; mit allem
+            // anderen arbeitet man weiter, also geht sie weg
+            if pressed && st.switcher.as_ref().is_some_and(|s| s.overview) {
+                match raw {
+                    Some(keysyms::KEY_Left | keysyms::KEY_Up | keysyms::KEY_ISO_Left_Tab) => {
+                        return FilterResult::Intercept(Action::Switch(-1));
+                    }
+                    Some(keysyms::KEY_Tab) => return FilterResult::Intercept(Action::Switch(if mods.shift { -1 } else { 1 })),
+                    Some(keysyms::KEY_Right | keysyms::KEY_Down) => return FilterResult::Intercept(Action::Switch(1)),
+                    Some(keysyms::KEY_Return | keysyms::KEY_KP_Enter) => return FilterResult::Intercept(Action::SwitchCommit),
+                    _ if !handle.raw_latin_sym_or_raw_current_sym().is_some_and(crate::shortcuts::is_modifier) => {
+                        st.switcher = None;
+                        st.needs_redraw = true;
+                    }
+                    _ => {}
                 }
             }
             // Escape beim Ziehen bricht ab, egal welche App die Tastatur hat
@@ -799,12 +838,17 @@ impl Nocta {
         if !matches!(a, Action::Project(_) | Action::ProjectKey(_) | Action::Custom(_) | Action::Media(_)) {
             self.projection_dismiss();
         }
+        // Startmenü über der Übersicht (Super angetippt): sie macht Platz
+        if matches!(a, Action::Launcher) {
+            self.switcher = None;
+        }
         match a {
             Action::Project(dir) => return self.projection_press(dir),
             Action::ProjectKey(k) => return self.projection_key(k),
             Action::Switch(dir) => return self.switch_step(dir),
             Action::DragCancel => return self.dnd_cancel(),
             Action::SwitchCancel => return self.switch_cancel(),
+            Action::SwitchCommit => return self.switch_commit(),
             Action::Files => {
                 match std::process::Command::new("nocta-files").spawn() {
                     Ok(mut child) => {
@@ -923,6 +967,7 @@ impl Nocta {
             | Action::Switch(_)
             | Action::DragCancel
             | Action::SwitchCancel
+            | Action::SwitchCommit
             | Action::Tasks
             | Action::Project(_)
             | Action::ProjectKey(_)

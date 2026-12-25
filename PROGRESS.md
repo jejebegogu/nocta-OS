@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Touchpad-Gesten, ab Werk aus (D-157)
+- Eingabe & Geräte → Touchpad → „Touchpad-Gesten“, auch `nocta-ctl set touchpad_gestures on|off`: drei Finger zur Seite
+  wechseln das Fenster, drei Finger hoch zeigen alle Fenster, Zoomen mit zwei Fingern bekommt die App.
+- Nachweis: Test `touchpad_gestures_are_opt_in` (aus: nichts passiert; an: Wechsel, Abbruch, Übersicht, Tasten, Zoomen
+  kommt beim Client an); Chromium bekommt das Zoomen nur bei eingeschaltetem Schalter. Echtes Touchpad offen (KI-INPUT-006).
+
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
