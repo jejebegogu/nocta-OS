@@ -23,8 +23,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Umbras Einstellungen → Suchmaschine → Ändern listet die eigene Suche (`nocta-ctl browser search offer`). Nachweis:
   echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.
 - Google-Treffer der Form `/url?q=&url=…` führten ins Leere (Foto vom Nutzer), Verlauf des Suchfelds jetzt bis Violett.
-- `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt. Ob das der
-  Grund für das englische Umbra beim Nutzer ist, ist offen.
+- `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt.
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
