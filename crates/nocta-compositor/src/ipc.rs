@@ -229,6 +229,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "focused": focused.as_ref() == Some(t.wl_surface()),
                         "pinned": WindowData::get(w).pinned.get(),
                         "maximized": maximized,
+                        "frame": crate::decorations::has_frame(w),
                         "minimized": minimized,
                     }))
                 })

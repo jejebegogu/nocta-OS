@@ -76,7 +76,7 @@ const STN_CLICKED: usize = 0;
 const WS_DISABLED: u32 = 0x0800_0000;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_GROUP: u32 = 0x0002_0000;
-const WS_SYSMENU: u32 = 0x0008_0000;
+pub(super) const WS_SYSMENU: u32 = 0x0008_0000;
 
 const VK_TAB: usize = 0x09;
 const VK_RETURN: usize = 0x0D;

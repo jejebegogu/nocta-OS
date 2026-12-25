@@ -2672,6 +2672,15 @@ fn own_title_bar() {
         let n = |k: &str| w[k].as_u64().unwrap() as u32;
         (n("x"), n("y"), n("width"), n("height"))
     };
+    // Eigener Titel, eigene Knöpfe: Nocta setzt keine zweite Titelleiste darüber
+    let frame = |c: &Compositor, title: &str, want: bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while find_window(c, title)["frame"] != want {
+            assert!(std::time::Instant::now() < end, "Rahmen von „{title}“ sollte {want} sein");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    frame(&c, title, false);
     let (x, y, w, h) = place(&c);
     wait_pixel(&c, x + 200, y + 150, [0, 0, 255], "Fenster");
     // Durchsichtiges Kindfenster: der Klick landet beim Elternfenster, in dessen Koordinaten
@@ -2682,6 +2691,11 @@ fn own_title_bar() {
     motion(&c, x + 50, y + 10);
     wait_line(&rx, &mut seen, "Inhalt verlassen");
     wait_line(&rx, &mut seen, "ueber dem Titel 2");
+    // Behandelt das Programm das Drücken selbst, tut DefWindowProc beim Loslassen nichts
+    motion(&c, x + 175, y + 10);
+    click(&c, x + 175, y + 10);
+    wait_line(&rx, &mut seen, "Schliessen gedrueckt");
+    wait_line(&rx, &mut seen, "Schliessen losgelassen");
     // Am Titel ziehen
     let button = |c: &Compositor, x: u32, y: u32, how: &str| ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": how}));
     button(&c, x + 50, y + 10, "press");
@@ -2712,12 +2726,23 @@ fn own_title_bar() {
     motion(&c, x + 115, y + 10);
     click(&c, x + 115, y + 10);
     wait_line(&rx, &mut seen, "Groesse Art 1, zoom 0, klein 1, zeigen 2");
+    // Während ein Knopf gedrückt ist, holt DefWindowProc die Mausnachrichten selbst ab
+    assert!(!seen.iter().any(|l| l.starts_with("WM_CLOSE") || l.starts_with("Loslassen kam")), "ein Klick wirkte doppelt: {seen:?}");
     seen.clear();
     wait_line(&rx, &mut seen, "zurueckholen 1");
     wait_line(&rx, &mut seen, "Groesse Art 0, zoom 0, klein 0, zeigen 1, normal 300");
     let (x, y, nw, nh) = place(&c);
     assert_eq!((nw, nh), (w, h));
     wait_pixel(&c, x + 200, y + 150, [0, 0, 255], "wieder da");
+    frame(&c, title, false);
+    ipc(&c, serde_json::json!({"cmd": "key", "code": 44}));
+    wait_line(&rx, &mut seen, "ziehbar");
+    find_window(&c, "Nocta Ziehbar");
+    find_window(&c, "Nocta Ohne Rahmen");
+    frame(&c, "Nocta Ohne Rahmen", false);
+    // Nocta sieht mehrmals nach; auch danach bleibt der Rahmen
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    frame(&c, "Nocta Ziehbar", true);
     ipc(&c, serde_json::json!({"cmd": "key", "code": 16}));
     wait_line(&rx, &mut seen, "ende");
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));

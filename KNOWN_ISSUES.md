@@ -273,9 +273,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Benachrichtigungen über neue Geräte kommen nie. IAudioEndpointVolume, IAudioSessionManager und
   IAudioMeterInformation fehlen (E_NOINTERFACE), DirectSound und XAudio2 auch. avrt vergibt keinen
   höheren Vorrang für Audio-Threads.
-- **KI-PE-055** · Doppelte Titelleiste (seit 2026-12-24): Programme mit eigener Titelleiste
-  (WM_NCCALCSIZE, z. B. PhotoCraft und Claude) zeigen ihre und zusätzlich die von Nocta. Beide
-  funktionieren (D-071).
+- **KI-PE-055** · Eigene Titelleisten (seit 2026-12-24): Zeichnet ein Windows-Programm Titel und Knöpfe selbst, lässt
+  Nocta seinen Rahmen seit 2026-12-25 weg (D-122), geprüft mit ChatGPT, Claude und DesignCraft. Der Knopf zum Anheften
+  fehlt dort. Beim Öffnen kann Noctas Titelleiste kurz aufblitzen, weil sich das erst am laufenden Fenster zeigt.
 - **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
   auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
   Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL. Senkrechte Ersatzzeichen (GSUB „vert“) kennt es nicht.
