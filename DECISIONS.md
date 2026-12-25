@@ -1813,3 +1813,16 @@ steht nur in Umbras Profil. Chromium überschreibt es beim Beenden, deshalb star
 **Lizenz:** SearXNG ist AGPL-3.0; LICENSE liegt bei, die Fußzeile verlinkt Quelltext und Anpassungen.
 **Alternativen:** Chromium-Richtlinie (sperrt die Wahl im Browser selbst); eigener Server im Netz (Kosten,
 Wartung, alle Suchen gingen darüber); Debians Python-Pakete (passen nicht zur Fassung von SearXNG).
+
+## D-155 · 2026-12-25 · angenommen · Umbra: Video als Bild-in-Bild
+**Kontext:** Wunsch: Umbra soll einen eigenen Bild-in-Bild-Modus haben. D-056 zeigt beim Minimieren das ganze
+Fenster, nicht nur das Video.
+**Entscheidung:** Chromium kann ein Video selbst in ein eigenes Fenster legen. Umbras mitgelieferte Erweiterung
+bekommt dafür einen Knopf in der Leiste und Alt+P (design/chromium/start/first.js, größtes laufendes Video der
+Seite). Sie darf nur auf die Seite zugreifen, auf der man den Knopf drückt (`activeTab`), deshalb fragt Chromium
+nach keinem neuen Recht. Wayland kennt keine eigene Fensterart dafür: Nocta erkennt das Fenster an Titel und
+Kennung (`pip::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
+nicht. Minimiert man Umbra, bleibt nur das Video; das Bild-in-Bild aus D-056 kommt nicht dazu.
+**Alternativen:** Knopf direkt auf jedem Video wie in Firefox (bräuchte Zugriff auf alle Seiten, Chromium würde
+die Erweiterung bis zur Zustimmung abschalten).
+**Folgen:** KI-BROWSER-003.

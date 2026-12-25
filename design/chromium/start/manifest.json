@@ -1,10 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Umbra-Startseite",
-  "version": "1.1",
-  "description": "Neuer Tab von Umbra: Berge bei Nacht, der Mond und die Suche",
+  "version": "1.2",
+  "description": "Neuer Tab von Umbra (Berge bei Nacht, der Mond und die Suche) und Videos als Bild-in-Bild",
   "icons": { "16": "mond16.png", "32": "mond32.png", "128": "mond128.png" },
-  "permissions": ["search"],
+  "permissions": ["search", "activeTab", "scripting"],
   "background": { "service_worker": "first.js" },
+  "action": { "default_title": "Video als Bild-in-Bild", "default_icon": { "16": "pip16.png", "32": "pip32.png" } },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+P" } } },
   "chrome_url_overrides": { "newtab": "start.html" }
 }

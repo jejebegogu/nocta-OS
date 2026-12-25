@@ -71,7 +71,7 @@ impl SessionLockHandler for Nocta {
         self.lock.status = LockStatus::Unlocked;
         self.lock.surfaces.clear();
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
-        match self.space.elements().last().cloned() {
+        match self.top_window() {
             Some(top) => self.focus_window(&top, serial),
             None => {
                 let kb = self.seat.get_keyboard().unwrap();
