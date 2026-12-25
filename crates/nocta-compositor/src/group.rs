@@ -1,4 +1,4 @@
-//! Fenstergruppen (D-143): Nebeneinander eingerastete Fenster gehören zusammen. Alt+Tab zeigt sie
+//! Fenstergruppen (D-144): Nebeneinander eingerastete Fenster gehören zusammen. Alt+Tab zeigt sie
 //! als eine Kachel, Aufrufen und Minimieren gelten für alle.
 //!
 //! Die Gruppe entsteht beim Einrasten (`regroup`) aus dem Fenster und allen eingerasteten Fenstern

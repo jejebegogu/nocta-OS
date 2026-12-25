@@ -1359,7 +1359,7 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     assert_eq!(focused_title(&c), order[2], "Alt loslassen danach ändert nichts mehr");
 }
 
-/// Drei nebeneinander eingerastete Fenster sind eine Gruppe (D-143): eine Kachel in Alt+Tab,
+/// Drei nebeneinander eingerastete Fenster sind eine Gruppe (D-144): eine Kachel in Alt+Tab,
 /// zusammen aufrufen und minimieren; mit Umschalt oder einzeln gewählt nur eines.
 #[test]
 fn snapped_windows_switch_and_minimize_as_a_group() {
