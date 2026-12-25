@@ -5,6 +5,7 @@
 //            Fortschritt als JSON-Zeilen auf stdout
 // Das Backend holt sich Rechte selbst über pkexec (polkit-Aktion org.nocta.install).
 #pragma once
+#include "i18n.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFile>
@@ -39,11 +40,11 @@ public:
         p.start(program(), {"disks"});
         if (!p.waitForStarted(3000)) {
             m_disks.clear();
-            m_diskError = QStringLiteral("nocta-install wurde nicht gefunden.");
+            m_diskError = nocta::tr("nocta-install wurde nicht gefunden.");
         } else if (!p.waitForFinished(15000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
             m_disks.clear();
             const QString err = stripName(p.readAllStandardError());
-            m_diskError = err.isEmpty() ? QStringLiteral("Die Festplatten konnten nicht gelesen werden.") : err;
+            m_diskError = err.isEmpty() ? nocta::tr("Die Festplatten konnten nicht gelesen werden.") : err;
         } else {
             m_disks = QJsonDocument::fromJson(p.readAllStandardOutput()).object().value("disks").toArray().toVariantList();
             m_diskError.clear();
@@ -61,14 +62,14 @@ public:
             if (o.contains("error")) msgs.prepend(o.value("error").toString());
             const QString err = stripName(p->readAllStandardError());
             const bool ok = st == QProcess::NormalExit && code == 0;
-            if (!ok && msgs.isEmpty()) msgs << (err.isEmpty() ? QStringLiteral("Der Plan wurde abgelehnt.") : err);
+            if (!ok && msgs.isEmpty()) msgs << (err.isEmpty() ? nocta::tr("Der Plan wurde abgelehnt.") : err);
             p->deleteLater();
             emit checked(ok, msgs);
         });
         connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
             if (e != QProcess::FailedToStart) return;
             p->deleteLater();
-            emit checked(false, {QStringLiteral("nocta-install wurde nicht gefunden.")});
+            emit checked(false, {nocta::tr("nocta-install wurde nicht gefunden.")});
         });
         p->start(program(), {"check"});
         p->write(QJsonDocument(QJsonObject::fromVariantMap(plan)).toJson(QJsonDocument::Compact));
@@ -97,10 +98,10 @@ public:
             m_buf.clear();
             if (!m_done && m_error.isEmpty()) {
                 const QString err = stripName(m_proc->readAllStandardError());
-                m_error = code == 126 ? QStringLiteral("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.")
-                        : st != QProcess::NormalExit ? QStringLiteral("Die Installation wurde abgebrochen.")
+                m_error = code == 126 ? nocta::tr("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.")
+                        : st != QProcess::NormalExit ? nocta::tr("Die Installation wurde abgebrochen.")
                         : !err.isEmpty() ? err
-                        : QStringLiteral("Die Installation ist ohne Meldung beendet worden (Code %1).").arg(code);
+                        : nocta::tr("Die Installation ist ohne Meldung beendet worden (Code %1).").arg(code);
             }
             m_proc->deleteLater();
             m_proc = nullptr;
@@ -108,7 +109,7 @@ public:
         });
         connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
             if (e != QProcess::FailedToStart) return;
-            m_error = QStringLiteral("nocta-install wurde nicht gefunden.");
+            m_error = nocta::tr("nocta-install wurde nicht gefunden.");
             m_proc->deleteLater();
             m_proc = nullptr;
             emit progressChanged();
@@ -168,9 +169,15 @@ public:
     }
 
     // Neustart nach der Installation (logind, wie im Store)
+    // Der Installer spricht ab der Auswahl die Sprache, in der Nocta installiert wird
+    Q_INVOKABLE void setLanguage(const QString &locale) {
+        nocta::setLanguage(locale);
+        emit languageChanged();
+    }
     Q_INVOKABLE void reboot() { QProcess::startDetached(QStringLiteral("systemctl"), {"reboot"}); }
 
 signals:
+    void languageChanged();
     void disksChanged();
     void progressChanged();
     void checked(bool ok, const QStringList &messages);

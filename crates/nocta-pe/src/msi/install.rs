@@ -146,7 +146,10 @@ fn with_slash(p: &str) -> String {
 impl Engine {
     pub fn new(package: &Path, props: Vec<(String, String)>, ui: Ui, shared: Rc<RefCell<Shared>>) -> Result<Engine, Fail> {
         let db = Db::open(package).map_err(|e| {
-            Fail::new(if package.exists() { 1620 } else { 1619 }, format!("{}: Paket nicht lesbar: {e}", package.display()))
+            Fail::new(
+                if package.exists() { 1620 } else { 1619 },
+                nocta_i18n::tf!("{}: Paket nicht lesbar: {e}", "{}: package cannot be read: {e}", package.display()),
+            )
         })?;
         let mut e = Engine {
             db: Arc::new(db),
@@ -166,7 +169,14 @@ impl Engine {
         };
         let arch = e.db.summary.arch.to_lowercase();
         if arch.contains("arm") || arch == "intel64" {
-            return Err(Fail::new(1633, format!("Das Paket ist für eine andere Prozessorart ({}) gebaut.", e.db.summary.arch)));
+            return Err(Fail::new(
+                1633,
+                nocta_i18n::tf!(
+                    "Das Paket ist für eine andere Prozessorart ({}) gebaut.",
+                    "The package is built for a different type of processor ({}).",
+                    e.db.summary.arch
+                ),
+            ));
         }
         e.set_properties(props)?;
         Ok(e)
@@ -192,8 +202,12 @@ impl Engine {
         for (k, v) in &given {
             set(k, v.clone());
         }
-        let code = normal_code(&self.property("ProductCode"))
-            .ok_or_else(|| Fail::new(1620, "Das Paket hat keinen gültigen Produktcode.".to_string()))?;
+        let code = normal_code(&self.property("ProductCode")).ok_or_else(|| {
+            Fail::new(
+                1620,
+                nocta_i18n::pick("Das Paket hat keinen gültigen Produktcode.", "The package has no valid product code.").to_string(),
+            )
+        })?;
         self.props.insert("ProductCode".into(), code.clone());
         self.installed = Product::load(&code);
         // Zu einer Entfernung oder Reparatur gehören die Ordner von damals
@@ -458,7 +472,12 @@ impl Engine {
     }
 
     fn condition(&self, text: &str) -> Result<bool, Fail> {
-        expr::condition(text, self).ok_or_else(|| Fail::new(1603, format!("Das Paket enthält eine fehlerhafte Bedingung: {text}")))
+        expr::condition(text, self).ok_or_else(|| {
+            Fail::new(
+                1603,
+                nocta_i18n::tf!("Das Paket enthält eine fehlerhafte Bedingung: {text}", "The package contains a faulty condition: {text}"),
+            )
+        })
     }
     pub fn format(&self, s: &str) -> String {
         expr::format(s, self)
@@ -791,23 +810,34 @@ impl Engine {
             }
             t @ (1 | 17) => self.dll_action(name, t == 17, &source, &target, data),
             t @ (2 | 18 | 34 | 50) => self.exe_action(t, &source, &target, kind),
-            t => Err(format!("Skripte und verschachtelte Installationen (Typ {t}) werden nicht unterstützt (KI-PE-039)")),
+            t => Err(nocta_i18n::tf!(
+                "Skripte und verschachtelte Installationen (Typ {t}) werden nicht unterstützt (KI-PE-039)",
+                "Scripts and nested installations (type {t}) are not supported (KI-PE-039)"
+            )),
         };
         match outcome {
             Ok(0) => Ok(true),
             // ERROR_NO_MORE_ITEMS: Rest der Folge überspringen, kein Fehler
             Ok(259) => Ok(false),
-            Ok(1602) if !ignore => Err(Fail::new(1602, "Die Installation wurde abgebrochen.".into())),
+            Ok(1602) if !ignore => {
+                Err(Fail::new(1602, nocta_i18n::pick("Die Installation wurde abgebrochen.", "The installation was canceled.").into()))
+            }
             Ok(c) if ignore => {
                 self.log(&format!("{name}: Rückgabewert {c} wird laut Paket ignoriert"));
                 Ok(true)
             }
-            Ok(c) => Err(Fail::new(1603, format!("Der Installationsschritt „{name}“ ist fehlgeschlagen (Rückgabewert {c})."))),
+            Ok(c) => Err(Fail::new(
+                1603,
+                nocta_i18n::tf!(
+                    "Der Installationsschritt „{name}“ ist fehlgeschlagen (Rückgabewert {c}).",
+                    "The installation step “{name}” failed (exit code {c})."
+                ),
+            )),
             Err(e) if ignore => {
                 self.log(&format!("{name}: {e}; laut Paket kein Abbruch"));
                 Ok(true)
             }
-            Err(e) => Err(Fail::new(1603, format!("Installationsschritt „{name}“: {e}"))),
+            Err(e) => Err(Fail::new(1603, nocta_i18n::tf!("Installationsschritt „{name}“: {e}", "Installation step “{name}”: {e}"))),
         }
     }
 
@@ -861,7 +891,10 @@ impl Engine {
 
     /// Datei aus der Tabelle Binary in einen eigenen Ordner legen
     fn binary(&self, name: &str, ext: &str) -> Result<(TempDir, PathBuf), String> {
-        let bytes = self.db.stream(&format!("Binary.{name}")).map_err(|e| format!("Binary „{name}“ fehlt: {e}"))?;
+        let bytes = self
+            .db
+            .stream(&format!("Binary.{name}"))
+            .map_err(|e| nocta_i18n::tf!("Binary „{name}“ fehlt: {e}", "Binary “{name}” is missing: {e}"))?;
         let dir = TempDir::new().map_err(|e| e.to_string())?;
         let p = dir.0.join(format!("aktion.{ext}"));
         std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
@@ -870,7 +903,7 @@ impl Engine {
 
     fn dll_action(&mut self, name: &str, from_file: bool, source: &str, entry: &str, data: Option<String>) -> Result<u32, String> {
         let (_dir, dll) = if from_file {
-            let p = self.file_path(source).and_then(|p| unix(&p)).ok_or("Datei fehlt")?;
+            let p = self.file_path(source).and_then(|p| unix(&p)).ok_or(nocta_i18n::pick("Datei fehlt", "file is missing"))?;
             (None, p)
         } else {
             let (d, p) = self.binary(source, "dll")?;
@@ -930,7 +963,7 @@ impl Engine {
                 temp = Some(t);
                 format!("\"{}\" {args}", crate::win::paths::to_windows(&p))
             }
-            18 => format!("\"{}\" {args}", self.file_path(source).ok_or("Datei fehlt")?),
+            18 => format!("\"{}\" {args}", self.file_path(source).ok_or(nocta_i18n::pick("Datei fehlt", "file is missing"))?),
             50 => format!("\"{}\" {args}", self.property(source).trim_matches('"')),
             _ => {
                 dir = Some(self.directory(source, 0)).filter(|d| !source.is_empty() && unix(d).is_some_and(|p| p.is_dir()));
@@ -940,7 +973,8 @@ impl Engine {
         self.log(&format!("Start: {line}"));
         // Bit 0x80 ohne 0x40: am Ende der Folge warten; mit 0x40: gar nicht warten
         let wait = kind & 0xC0 != 0xC0;
-        let code = super::start(&line, dir.as_deref(), wait).ok_or_else(|| format!("„{line}“ lässt sich nicht starten"))?;
+        let code = super::start(&line, dir.as_deref(), wait)
+            .ok_or_else(|| nocta_i18n::tf!("„{line}“ lässt sich nicht starten", "“{line}” cannot be started"))?;
         if !wait {
             // Das Programm läuft weiter und braucht seine Datei noch
             std::mem::forget(temp);
@@ -1000,7 +1034,9 @@ impl Engine {
         }
         // Lose Dateien neben dem Paket
         for w in wants.iter().filter(|w| !w.packed) {
-            let from = unix(&w.source).filter(|p| p.is_file()).ok_or_else(|| Fail::new(1603, format!("Quelldatei fehlt: {}", w.source)))?;
+            let from = unix(&w.source)
+                .filter(|p| p.is_file())
+                .ok_or_else(|| Fail::new(1603, nocta_i18n::tf!("Quelldatei fehlt: {}", "Source file is missing: {}", w.source)))?;
             let to = self.new_file(&w.target, &w.component)?;
             std::fs::copy(&from, &to).map_err(|e| self.io(&w.target, e))?;
         }
@@ -1022,7 +1058,9 @@ impl Engine {
                 Some(s) => db.stream(s).map_err(|e| self.io(&cab, e))?,
                 None => {
                     let p = unix(&(self.property("SOURCEDIR") + &cab)).unwrap_or_default();
-                    std::fs::read(&p).map_err(|e| self.io(&format!("Archiv „{cab}“ neben dem Paket"), e))?
+                    std::fs::read(&p).map_err(|e| {
+                        self.io(&nocta_i18n::tf!("Archiv „{cab}“ neben dem Paket", "Archive “{cab}” next to the package"), e)
+                    })?
                 }
             };
             let cabinet = Cabinet::open(bytes).map_err(|e| self.io(&cab, e))?;
@@ -1044,9 +1082,12 @@ impl Engine {
             if let Some(f) = fail {
                 return Err(f);
             }
-            done.map_err(|e| self.io(&format!("Auspacken von „{cab}“"), e))?;
+            done.map_err(|e| self.io(&nocta_i18n::tf!("Auspacken von „{cab}“", "Unpacking “{cab}”"), e))?;
             if let Some(k) = here.keys().next() {
-                return Err(Fail::new(1603, format!("Die Datei „{k}“ fehlt im Archiv „{cab}“.")));
+                return Err(Fail::new(
+                    1603,
+                    nocta_i18n::tf!("Die Datei „{k}“ fehlt im Archiv „{cab}“.", "The file “{k}” is missing from the archive “{cab}”."),
+                ));
             }
             for (p, t) in times {
                 let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t.max(0) as u64);
@@ -1250,7 +1291,9 @@ impl Engine {
                 }
             }
         });
-        done.map_err(|e| Fail::new(1603, format!("Registry nicht schreibbar (Fehler {e})")))?;
+        done.map_err(|e| {
+            Fail::new(1603, nocta_i18n::tf!("Registry nicht schreibbar (Fehler {e})", "Registry cannot be written (error {e})"))
+        })?;
         self.record_registry(made);
         Ok(())
     }
@@ -1270,7 +1313,9 @@ impl Engine {
                 made.registry.push(i);
             }
         });
-        done.map_err(|e| Fail::new(1603, format!("Registry nicht schreibbar (Fehler {e})")))?;
+        done.map_err(|e| {
+            Fail::new(1603, nocta_i18n::tf!("Registry nicht schreibbar (Fehler {e})", "Registry cannot be written (error {e})"))
+        })?;
         self.record_registry(made);
         Ok(())
     }
@@ -1305,7 +1350,9 @@ impl Engine {
             }
         });
         drop(s);
-        done.map_err(|e| Fail::new(1603, format!("Registry nicht schreibbar (Fehler {e})")))
+        done.map_err(|e| {
+            Fail::new(1603, nocta_i18n::tf!("Registry nicht schreibbar (Fehler {e})", "Registry cannot be written (error {e})"))
+        })
     }
 
     /// Tabellen Class, ProgId, Extension, Verb und MIME als gewöhnliche Registry-Einträge
@@ -1455,7 +1502,8 @@ impl Engine {
     fn icon_file(&mut self, name: &str) -> Result<String, Fail> {
         let path = format!("{}\\{name}", Product::dir(&self.product.code));
         if !self.product.files.contains(&path) {
-            let bytes = self.db.stream(&format!("Icon.{name}")).map_err(|e| self.io(&format!("Symbol {name}"), e))?;
+            let bytes =
+                self.db.stream(&format!("Icon.{name}")).map_err(|e| self.io(&nocta_i18n::tf!("Symbol {name}", "Icon {name}"), e))?;
             self.write_file(&path, "", &bytes)?;
         }
         Ok(path)
@@ -1493,7 +1541,9 @@ impl Engine {
             };
             let t = if new.contains('%') { REG_EXPAND_SZ } else { REG_SZ };
             let done = self.shared.borrow_mut().journal.registry(|reg| reg.set(&item, t, sz(&new), &mut made));
-            done.map_err(|e| Fail::new(1603, format!("Registry nicht schreibbar (Fehler {e})")))?;
+            done.map_err(|e| {
+                Fail::new(1603, nocta_i18n::tf!("Registry nicht schreibbar (Fehler {e})", "Registry cannot be written (error {e})"))
+            })?;
             if flags.contains('-') || part.is_some() {
                 self.product.env.push(EnvItem { machine, name, part });
             }
@@ -1516,7 +1566,9 @@ impl Engine {
                     reg.set(&item, t, sz(&left), &mut Product::default());
                 }
             });
-            done.map_err(|e| Fail::new(1603, format!("Registry nicht schreibbar (Fehler {e})")))?;
+            done.map_err(|e| {
+                Fail::new(1603, nocta_i18n::tf!("Registry nicht schreibbar (Fehler {e})", "Registry cannot be written (error {e})"))
+            })?;
         }
         Ok(())
     }

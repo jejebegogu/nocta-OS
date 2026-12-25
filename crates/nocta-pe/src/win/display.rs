@@ -72,7 +72,7 @@ fn from_info(i: &OutputInfo) -> Option<Screen> {
     let name = match (known(&i.make), known(&i.model)) {
         (true, true) => format!("{} {}", i.make.trim(), i.model.trim()),
         (false, true) => i.model.trim().to_string(),
-        _ => i.name.clone().unwrap_or_else(|| "Bildschirm".into()),
+        _ => i.name.clone().unwrap_or_else(|| nocta_i18n::pick("Bildschirm", "Display").into()),
     };
     // Millihertz; virtuelle Bildschirme melden teils 0
     let hz = if mode.refresh_rate > 0 { (mode.refresh_rate as u32 + 500) / 1000 } else { 60 };
@@ -266,7 +266,7 @@ unsafe fn display_device(device: Option<String>, n: u32, out: *mut u8, flags: u3
         o.text(&format!("\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Class\\{CLASS_MONITOR}\\{i:04}"), 128);
     } else {
         o.text(&device_name(i), 32);
-        o.text("Nocta-Bildschirm", 128);
+        o.text(nocta_i18n::pick("Nocta-Bildschirm", "Nocta Display"), 128);
         o.put(if i == 0 { 5u32 } else { 1 }); // ATTACHED_TO_DESKTOP, dazu PRIMARY_DEVICE
         o.text("", 128);
         o.text(&format!("\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Video\\{CLASS_DISPLAY}\\{i:04}"), 128);
@@ -312,7 +312,7 @@ unsafe fn display_settings(device: Option<String>, n: u32, dm: *mut u8, wide: bo
     };
     let (head, tail) = devmode_tail(wide);
     let mut o = Out { p: dm, wide };
-    o.text("Nocta-Bildschirm", 32);
+    o.text(nocta_i18n::pick("Nocta-Bildschirm", "Nocta Display"), 32);
     let at = |o: usize| dm.add(o);
     (at(head) as *mut [u16; 2]).write_unaligned([0x0401, 0x0401]);
     (at(head + 4) as *mut u16).write_unaligned(if wide { 220 } else { 156 });

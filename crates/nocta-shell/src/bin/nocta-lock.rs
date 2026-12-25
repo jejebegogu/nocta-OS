@@ -3,6 +3,7 @@
 //! (Dienst `nocta-lock`). Stürzt der Client ab, bleibt die Sitzung laut Protokoll gesperrt.
 
 use nocta_design::wallpaper::Choice;
+use nocta_i18n::tr;
 use nocta_shell::bar;
 use nocta_shell::lock::{self, Mode, Status};
 use nocta_shell::pam;
@@ -118,10 +119,10 @@ impl Locker {
             Err(e) => {
                 nocta_shell::sounds::play("error");
                 self.status = Status::Failed(match e {
-                    pam::AuthError::Denied(_) => "Falsches Passwort".into(),
+                    pam::AuthError::Denied(_) => tr("Falsches Passwort").into(),
                     pam::AuthError::System(m) => {
                         eprintln!("nocta-lock: PAM: {m}");
-                        "Anmeldedienst nicht verfügbar".into()
+                        tr("Anmeldedienst nicht verfügbar").into()
                     }
                 });
                 self.draw_all();

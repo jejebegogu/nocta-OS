@@ -13,6 +13,7 @@ use crate::text::Weight::SemiBold;
 use crate::timers::now_ms;
 use nocta_design::motion::{self, Anim};
 use nocta_design::{tokens, Color};
+use nocta_i18n::tr;
 use std::time::Instant;
 use tiny_skia::Pixmap;
 
@@ -430,7 +431,7 @@ impl Island {
                 let title = live.track.as_ref().map_or(0.0, |t| text(&t.title)).min(TITLE_MAX);
                 3.0 + pages::cover_width(live, 18.0) + 8.0 + title + 10.0 + 18.0 + 9.0
             }
-            Activity::Ringing => 28.0 + text("Zeit ist um") + 12.0,
+            Activity::Ringing => 28.0 + text(tr("Zeit ist um")) + 12.0,
             Activity::Timer => 28.0 + live.timers.timer.map_or(0.0, |t| time(&short_time(t.left(now)))) + 11.0,
             Activity::Pomodoro => 28.0 + live.timers.pomodoro.map_or(0.0, |p| time(&short_time(p.count.left(now)))) + 11.0,
             Activity::Weather => self.idle_width(live),
@@ -614,7 +615,7 @@ fn compact(ui: &mut Ui<Hit>, a: Activity, r: Rect, live: &Live, f: &Frame) {
             let c = t.color("warning");
             let sway = (f.time * 26.0).sin() * 1.2 * smooth(0.35, 0.0, (f.time * 0.8).fract());
             pages::glyph(ui.c, Glyph::Timer, r.x + 15.0 + sway, r.cy() - 0.5, 0.95, c);
-            ui.c.text("Zeit ist um", 13.0, SemiBold, r.x + 28.0, r.cy(), ink);
+            ui.c.text(tr("Zeit ist um"), 13.0, SemiBold, r.x + 28.0, r.cy(), ink);
         }
         Activity::Timer => {
             let Some(c) = &live.timers.timer else { return };

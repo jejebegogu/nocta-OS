@@ -42,7 +42,7 @@ ColumnLayout {
                 page.show((r && r.networks !== undefined) ? r : null);
             } else if (tag.startsWith("wifi-connect:")) {
                 const ssid = tag.slice(13);
-                const message = r.ok ? "" : (r.message || r.error || "Verbindung fehlgeschlagen");
+                const message = r.ok ? "" : (r.message || r.error || qsTr("Verbindung fehlgeschlagen"));
                 const e = Object.assign({}, page.errors);
                 if (r.ok) { delete e[ssid]; page.open = "" } else e[ssid] = message;
                 page.errors = e;
@@ -86,34 +86,34 @@ ColumnLayout {
         visible: !!page.wifi && page.wifi.portal === true
         Layout.fillWidth: true
         NRow {
-            title: "Anmeldung nötig"
-            subtitle: "Internet gibt es hier erst nach der Anmeldung im Browser."
+            title: qsTr("Anmeldung nötig")
+            subtitle: qsTr("Internet gibt es hier erst nach der Anmeldung im Browser.")
             divider: false
-            TextButton { primary: true; text: "Anmeldeseite öffnen"; onClicked: ctl.runAsync("wifi-portal-open", ["wifi", "portal", "open"]) }
+            TextButton { primary: true; text: qsTr("Anmeldeseite öffnen"); onClicked: ctl.runAsync("wifi-portal-open", ["wifi", "portal", "open"]) }
         }
     }
 
     NGroup {
-        title: "Kabel"
+        title: qsTr("Kabel")
         visible: !!page.wifi && page.wifi.wired.length > 0
         Layout.fillWidth: true
         Repeater {
             model: page.wifi ? page.wifi.wired : []
             delegate: NRow {
                 required property var modelData
-                title: modelData.connected ? (modelData.connection || "Kabelverbindung") : "Kabel nicht verbunden"
-                subtitle: modelData.device + (modelData.connected ? " · verbunden" : "")
+                title: modelData.connected ? (modelData.connection || qsTr("Kabelverbindung")) : qsTr("Kabel nicht verbunden")
+                subtitle: modelData.device + (modelData.connected ? qsTr(" · verbunden") : "")
                 divider: false
             }
         }
     }
 
     NGroup {
-        title: "WLAN"
+        title: qsTr("WLAN")
         Layout.fillWidth: true
         NRow {
-            title: "WLAN"
-            subtitle: !page.wifi ? "NetworkManager (nmcli) nicht gefunden" : (page.wifi.enabled ? "Eingeschaltet" : "Ausgeschaltet")
+            title: qsTr("WLAN")
+            subtitle: !page.wifi ? qsTr("NetworkManager (nmcli) nicht gefunden") : (page.wifi.enabled ? qsTr("Eingeschaltet") : qsTr("Ausgeschaltet"))
             divider: page.on
             NSwitch {
                 enabled: !!page.wifi
@@ -124,14 +124,14 @@ ColumnLayout {
         NRow {
             visible: page.on
             readonly property int count: page.on ? page.wifi.networks.length : 0
-            title: !page.on || page.cardReady ? "Netze in Reichweite"
-                : page.wifi.device === "missing" ? "Keine WLAN-Karte erkannt" : "WLAN-Karte ist nicht bereit"
-            subtitle: !page.on ? "" : page.wifi.device === "missing" ? "Nocta findet kein WLAN-Gerät. Vielleicht fehlt der Treiber."
-                : page.wifi.device === "unavailable" ? "Die Karte ist da, kann aber nicht nach Netzen suchen."
-                : page.scanning ? "Suche nach Netzen …"
-                : count === 0 ? "Keine Netze gefunden." : count === 1 ? "1 Netz gefunden" : count + " Netze gefunden"
+            title: !page.on || page.cardReady ? qsTr("Netze in Reichweite")
+                : page.wifi.device === "missing" ? qsTr("Keine WLAN-Karte erkannt") : qsTr("WLAN-Karte ist nicht bereit")
+            subtitle: !page.on ? "" : page.wifi.device === "missing" ? qsTr("Nocta findet kein WLAN-Gerät. Vielleicht fehlt der Treiber.")
+                : page.wifi.device === "unavailable" ? qsTr("Die Karte ist da, kann aber nicht nach Netzen suchen.")
+                : page.scanning ? qsTr("Suche nach Netzen …")
+                : count === 0 ? qsTr("Keine Netze gefunden.") : count === 1 ? qsTr("1 Netz gefunden") : count + qsTr(" Netze gefunden")
             TextButton {
-                text: page.scanning ? "Sucht …" : "Neu suchen"
+                text: page.scanning ? qsTr("Sucht …") : qsTr("Neu suchen")
                 enabled: !page.scanning && page.busy === ""
                 onClicked: page.refresh(true)
             }
@@ -149,8 +149,8 @@ ColumnLayout {
                 NRow {
                     Layout.fillWidth: true
                     title: netRow.modelData.ssid
-                    subtitle: netRow.isBusy ? "Verbinde …"
-                        : ((netRow.isOpen && netRow.modelData.enterprise ? "" : page.errors[netRow.modelData.ssid]) || (netRow.modelData.active ? "Verbunden" : (netRow.modelData.known ? "Gespeichert" : (netRow.modelData.enterprise ? "Anmeldung mit Benutzername · " + netRow.modelData.security : netRow.modelData.security ? "Gesichert · " + netRow.modelData.security : "Offen"))))
+                    subtitle: netRow.isBusy ? qsTr("Verbinde …")
+                        : ((netRow.isOpen && netRow.modelData.enterprise ? "" : page.errors[netRow.modelData.ssid]) || (netRow.modelData.active ? qsTr("Verbunden") : (netRow.modelData.known ? qsTr("Gespeichert") : (netRow.modelData.enterprise ? qsTr("Anmeldung mit Benutzername · ") + netRow.modelData.security : netRow.modelData.security ? qsTr("Gesichert · ") + netRow.modelData.security : qsTr("Offen")))))
                     divider: !netRow.isOpen
                     RowLayout {
                         spacing: 12
@@ -158,12 +158,12 @@ ColumnLayout {
                         Bars { level: page.bars(netRow.modelData.signal); height: 13 }
                         TextButton {
                             visible: netRow.modelData.active
-                            text: "Trennen"
+                            text: qsTr("Trennen")
                             onClicked: ctl.runAsync("wifi-disconnect", ["wifi", "disconnect"])
                         }
                         TextButton {
                             visible: !netRow.modelData.active && netRow.modelData.known
-                            text: "Vergessen"
+                            text: qsTr("Vergessen")
                             onClicked: ctl.runAsync("wifi-forget", ["wifi", "forget", netRow.modelData.ssid])
                         }
                         TextButton {
@@ -171,7 +171,7 @@ ColumnLayout {
                             visible: !netRow.modelData.active && !(netRow.isOpen && netRow.modelData.enterprise)
                             enabled: page.busy === ""
                             primary: !netRow.isOpen
-                            text: netRow.isOpen ? "Abbrechen" : "Verbinden"
+                            text: netRow.isOpen ? qsTr("Abbrechen") : qsTr("Verbinden")
                             onClicked: {
                                 if (netRow.modelData.security === "" || netRow.modelData.known) page.connectTo(netRow.modelData.ssid, "")
                                 else if (netRow.isOpen) page.open = ""
@@ -190,14 +190,14 @@ ColumnLayout {
                         id: pw
                         Layout.fillWidth: true
                         echoMode: show.checked ? TextInput.Normal : TextInput.Password
-                        placeholderText: "Passwort für " + netRow.modelData.ssid
+                        placeholderText: qsTr("Passwort für ") + netRow.modelData.ssid
                         onAccepted: if (text.length > 0) page.connectTo(netRow.modelData.ssid, text)
                     }
                     NSwitch { id: show }
-                    Text { text: "Anzeigen"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                    Text { text: qsTr("Anzeigen"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                     TextButton {
                         primary: true
-                        text: netRow.isBusy ? "Verbinde …" : "Verbinden"
+                        text: netRow.isBusy ? qsTr("Verbinde …") : qsTr("Verbinden")
                         enabled: pw.text.length > 0 && page.busy === ""
                         onClicked: page.connectTo(netRow.modelData.ssid, pw.text)
                     }
@@ -220,12 +220,12 @@ ColumnLayout {
         }
         NRow {
             visible: page.cardReady
-            title: "Anderes Netz"
-            subtitle: "Versteckt oder nicht in der Liste? Netzwerknamen (SSID) selbst eingeben."
+            title: qsTr("Anderes Netz")
+            subtitle: qsTr("Versteckt oder nicht in der Liste? Netzwerknamen (SSID) selbst eingeben.")
             divider: page.manual
             TextButton {
                 visible: !page.manual
-                text: "SSID eingeben"
+                text: qsTr("SSID eingeben")
                 onClicked: { page.open = ""; page.manualError = ""; page.manual = true }
             }
         }

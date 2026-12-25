@@ -22,7 +22,7 @@ Window {
         height = h
         maximumHeight = h; minimumHeight = h
     }
-    title: "Authentifizierung"
+    title: qsTr("Authentifizierung")
     color: "transparent"
     visible: agent.active
     onVisibleChanged: if (visible) { pw.text = ""; requestActivate(); pw.forceActiveFocus() }
@@ -35,7 +35,7 @@ Window {
     Shortcut { sequence: "Escape"; onActivated: agent.cancel() }
 
     // Grober Klartext für technische Aktions-IDs, die polkit ohne eigene Meldung schickt
-    function reason() { return agent.message !== "" ? agent.message : "Eine Anwendung möchte eine Systemänderung vornehmen." }
+    function reason() { return agent.message !== "" ? agent.message : qsTr("Eine Anwendung möchte eine Systemänderung vornehmen.") }
 
     ColumnLayout {
         id: col
@@ -71,7 +71,7 @@ Window {
                 spacing: 2
                 Layout.fillWidth: true
                 Text {
-                    text: "Administratorrechte nötig"; color: Theme.colorTextPrimary
+                    text: qsTr("Administratorrechte nötig"); color: Theme.colorTextPrimary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
                 }
                 Text {
@@ -85,14 +85,14 @@ Window {
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
         }
         Text {
-            text: "Anmelden als " + agent.user; color: Theme.colorTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight
+            text: qsTr("Anmelden als ") + agent.user; color: Theme.colorTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.Medium
         }
         NTextField {
             id: pw
             Layout.fillWidth: true
             echoMode: TextInput.Password
-            placeholderText: "Passwort"
+            placeholderText: qsTr("Passwort")
             enabled: !agent.busy
             onAccepted: if (text !== "") agent.authenticate(text)
         }
@@ -100,7 +100,7 @@ Window {
             // Platz bleibt immer reserviert, damit das Fenster nicht springen muss
             opacity: agent.error !== "" || agent.busy ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.durationHover } }
-            text: agent.busy ? "Wird geprüft …" : agent.error
+            text: agent.busy ? qsTr("Wird geprüft …") : agent.error
             color: agent.busy ? Theme.colorTextTertiary : Theme.colorDanger
             elide: Text.ElideRight; Layout.fillWidth: true
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
@@ -130,8 +130,8 @@ Window {
                 }
                 MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; onClicked: b.hit() }
             }
-            Btn { label: "Abbrechen"; onHit: agent.cancel() }
-            Btn { label: "Bestätigen"; primary: true; enabled: !agent.busy && pw.text !== ""; onHit: agent.authenticate(pw.text) }
+            Btn { label: qsTr("Abbrechen"); onHit: agent.cancel() }
+            Btn { label: qsTr("Bestätigen"); primary: true; enabled: !agent.busy && pw.text !== ""; onHit: agent.authenticate(pw.text) }
         }
     }
 }

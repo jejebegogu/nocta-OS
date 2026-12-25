@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+nocta-i18n = { path = "../nocta-i18n" }
 nocta-design = { path = "../nocta-design" }
 smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "desktop", "renderer_pixman", "backend_winit", "renderer_gl", "backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_udev", "backend_session_libseat", "xwayland"] }
 libc = "0.2"

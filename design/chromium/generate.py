@@ -101,7 +101,8 @@ def field(number, data):
 
 def start_page():
     """Startseite: die Dateien aus start/, dazu Landschaft und Mond."""
-    files = {p.name: p.read_bytes() for p in sorted((HERE / "start").iterdir())}
+    start = HERE / "start"
+    files = {p.relative_to(start).as_posix(): p.read_bytes() for p in sorted(start.rglob("*")) if p.is_file()}
     coral, lagoon = (rgba(n)[0] for n in ("glow-coral", "glow-lagoon"))
     out = io.BytesIO()
     mountains.paint(coral, lagoon).save(out, "JPEG", quality=88, optimize=True, progressive=True)

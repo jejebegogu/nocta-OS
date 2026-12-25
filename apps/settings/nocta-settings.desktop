@@ -2,6 +2,7 @@
 Type=Application
 Name=Settings
 Name[de]=Einstellungen
+Comment=Wi-Fi, sound, display, notifications and system information
 Comment[de]=WLAN, Ton, Anzeige, Mitteilungen und Systeminformationen
 Keywords=settings;wifi;sound;display;einstellungen;wlan;ton;helligkeit;
 Exec=nocta-settings

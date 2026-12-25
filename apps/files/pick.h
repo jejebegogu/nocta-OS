@@ -4,6 +4,7 @@
 //    "filters":[{"name":…,"globs":[…],"mimes":[…]}],"filter":INDEX}
 // Ergebnis auf stdout: {"paths":[…],"filter":INDEX}, Exit 0. Abbrechen: Exit 1 ohne Ausgabe.
 #pragma once
+#include "i18n.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -33,11 +34,11 @@ public:
         m_multiple = m_mode == "open" && o.value("multiple").toBool();
         m_title = o.value("title").toString();
         if (m_title.isEmpty() || isGenericTitle(m_title))
-            m_title = m_mode == "save" ? "Speichern unter" : m_mode == "folder" ? "Ordner wählen" : (m_multiple ? "Dateien öffnen" : "Datei öffnen");
+            m_title = m_mode == "save" ? nocta::tr("Speichern unter") : m_mode == "folder" ? nocta::tr("Ordner wählen") : (m_multiple ? nocta::tr("Dateien öffnen") : nocta::tr("Datei öffnen"));
         m_accept = o.value("accept").toString();
         // Englische Standardtexte der Apps durch deutsche ersetzen, eigene Beschriftungen bleiben
         if (m_accept.isEmpty() || isGenericAccept(m_accept))
-            m_accept = m_mode == "save" ? "Speichern" : m_mode == "folder" ? "Ordner wählen" : "Öffnen";
+            m_accept = m_mode == "save" ? nocta::tr("Speichern") : m_mode == "folder" ? nocta::tr("Ordner wählen") : nocta::tr("Öffnen");
         m_accept.remove('_'); // GTK-Mnemonics („_Open“)
         m_folder = o.value("folder").toString();
         if (!QFileInfo(m_folder).isDir()) m_folder = QDir::homePath();

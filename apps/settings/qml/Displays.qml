@@ -52,7 +52,7 @@ ColumnLayout {
     function setProjection(mode) {
         const r = ctl.run(["project", mode])
         reload()
-        if (!r.ok) error = r.error || "Umschalten ging nicht"
+        if (!r.ok) error = r.error || qsTr("Umschalten ging nicht")
     }
     // Mit Super+P umgeschaltet oder vom Compositor zurückgeschaltet, während die Seite offen ist
     Timer {
@@ -66,14 +66,14 @@ ColumnLayout {
     function setNight(obj) {
         const r = ctl.run(["night", JSON.stringify(obj)])
         if (r.ok) night = r
-        else error = r.error || "Nachtlicht nicht setzbar"
+        else error = r.error || qsTr("Nachtlicht nicht setzbar")
     }
     // Zeitauswahl in halben Stunden
     readonly property var halfHours: {
         const l = []
         for (let m = 0; m < 24 * 60; m += 30) {
             const v = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")
-            l.push({ value: v, label: v + " Uhr" })
+            l.push({ value: v, label: qsTr("%1 Uhr").arg(v) })
         }
         return l
     }
@@ -153,14 +153,14 @@ ColumnLayout {
         const list = outs.map(o => ({ name: o.name, mode: pend[o.name].mode, x: pend[o.name].x, y: pend[o.name].y,
                                       transform: pend[o.name].transform, primary: pend[o.name].primary, vrr: pend[o.name].vrr }))
         const r = ctl.run(["outputs", "apply", JSON.stringify(list)])
-        if (!r.ok) { error = r.error || "Übernehmen fehlgeschlagen"; return }
+        if (!r.ok) { error = r.error || qsTr("Übernehmen fehlgeschlagen"); return }
         reload()
     }
     // Zoom eines Bildschirms: gilt sofort, der Compositor rückt die anderen passend zurecht
     function setZoom(n, v) {
         const r = ctl.run(["outputs", "zoom", n, v])
         reload()
-        if (!r.ok) error = r.error || "Zoom ließ sich nicht ändern"
+        if (!r.ok) error = r.error || qsTr("Zoom ließ sich nicht ändern")
     }
     function confirm() { ctl.run(["outputs", "confirm"]); reload() }
     function revertNow() { ctl.run(["outputs", "revert"]); reload() }
@@ -206,7 +206,7 @@ ColumnLayout {
     Text {
         visible: !d.available
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Bildschirme lassen sich nur innerhalb der Nocta-Sitzung einstellen" + (d.error ? " (" + d.error + ")." : ".")
+        text: qsTr("Bildschirme lassen sich nur innerhalb der Nocta-Sitzung einstellen") + (d.error ? " (" + d.error + ")." : ".")
         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
@@ -219,10 +219,10 @@ ColumnLayout {
             anchors.fill: parent; anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingLg; spacing: Theme.spacingMd
             ColumnLayout {
                 spacing: 2
-                Text { text: "Einstellungen beibehalten?"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                Text { text: qsTr("Einstellungen beibehalten?"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                 Row {
                     spacing: 0
-                    Text { text: "Ohne Bestätigung zurück in "; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
+                    Text { text: qsTr("Ohne Bestätigung zurück in "); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1 }
                     // Rollende Ziffer (DESIGN.md): neue Zahl rollt von oben herein
                     Item {
                         width: num.implicitWidth; height: num.implicitHeight; clip: true
@@ -237,23 +237,23 @@ ColumnLayout {
                 }
             }
             Item { Layout.fillWidth: true }
-            Btn { text: "Zurücksetzen"; onClicked: d.revertNow() }
-            Btn { text: "Beibehalten"; primary: true; onClicked: d.confirm() }
+            Btn { text: qsTr("Zurücksetzen"); onClicked: d.revertNow() }
+            Btn { text: qsTr("Beibehalten"); primary: true; onClicked: d.confirm() }
         }
     }
 
     NGroup {
         visible: d.available
-        title: "Bildschirme"
+        title: qsTr("Bildschirme")
         NRow {
             visible: d.connected > 1
-            title: "Mehrere Bildschirme"
-            subtitle: "Schneller geht es mit Super+P."
+            title: qsTr("Mehrere Bildschirme")
+            subtitle: qsTr("Schneller geht es mit Super+P.")
             NSelect {
                 enabled: d.trialLeft === 0
-                model: [{ value: "internal", label: "Nur Hauptbildschirm" }, { value: "mirror", label: "Duplizieren" },
-                        { value: "extend", label: "Erweitern" },
-                        { value: "external", label: d.connected > 2 ? "Ohne Hauptbildschirm" : "Nur zweiter Bildschirm" }]
+                model: [{ value: "internal", label: qsTr("Nur Hauptbildschirm") }, { value: "mirror", label: qsTr("Duplizieren") },
+                        { value: "extend", label: qsTr("Erweitern") },
+                        { value: "external", label: d.connected > 2 ? qsTr("Ohne Hauptbildschirm") : qsTr("Nur zweiter Bildschirm") }]
                 current: d.projection.mode || "extend"
                 onPicked: (v) => d.setProjection(v)
             }
@@ -364,14 +364,14 @@ ColumnLayout {
             Text {
                 anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.spacingSm; anchors.horizontalCenter: parent.horizontalCenter
                 visible: d.outs.length > 1
-                text: "Zum Anordnen ziehen"; color: Theme.colorTextTertiary
+                text: qsTr("Zum Anordnen ziehen"); color: Theme.colorTextTertiary
                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
         }
         NRow {
-            title: "Bildschirme identifizieren"
-            subtitle: "Zeigt auf jedem Bildschirm seine Nummer, bis du es ausschaltest oder die Seite verlässt."
+            title: qsTr("Bildschirme identifizieren")
+            subtitle: qsTr("Zeigt auf jedem Bildschirm seine Nummer, bis du es ausschaltest oder die Seite verlässt.")
             NSwitch { checked: d.identify; onToggled: d.setIdentify(checked) }
         }
     }
@@ -379,11 +379,11 @@ ColumnLayout {
     NGroup {
         id: one
         visible: d.available && !!d.pend[d.sel]
-        title: d.outs.length > 1 ? "Bildschirm " + ((d.outByName(d.sel) || {}).number || "") + " · " + d.sel : d.sel
+        title: d.outs.length > 1 ? qsTr("Bildschirm ") + ((d.outByName(d.sel) || {}).number || "") + " · " + d.sel : d.sel
         readonly property var o: d.outByName(d.sel) || ({ modes: [] })
         readonly property var p: d.pend[d.sel] || ({ mode: { width: 0, height: 0, refresh: 0 } })
         NRow {
-            title: "Auflösung"
+            title: qsTr("Auflösung")
             NSelect {
                 model: {
                     const seen = {}, list = []
@@ -392,7 +392,7 @@ ColumnLayout {
                         if (seen[k]) continue
                         seen[k] = true
                         const pref = one.o.modes.some(x => x.preferred && x.width === m.width && x.height === m.height)
-                        list.push({ value: k, label: m.width + " × " + m.height + (pref ? "  (empfohlen)" : "") })
+                        list.push({ value: k, label: m.width + " × " + m.height + (pref ? qsTr("  (empfohlen)") : "") })
                     }
                     return list
                 }
@@ -408,42 +408,42 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Zoom"
-            subtitle: d.dirty || d.trialLeft > 0 ? "Erst die Änderungen übernehmen oder verwerfen."
-                : "Größe von Leiste, Dock, Text und Fenstern" + (d.outs.length > 1 ? " auf diesem Bildschirm." : ".")
+            title: qsTr("Zoom")
+            subtitle: d.dirty || d.trialLeft > 0 ? qsTr("Erst die Änderungen übernehmen oder verwerfen.")
+                : qsTr("Größe von Leiste, Dock, Text und Fenstern") + (d.outs.length > 1 ? qsTr(" auf diesem Bildschirm.") : ".")
             NSelect {
                 enabled: !d.dirty && d.trialLeft === 0
                 // Kein Wert, bei dem kaum noch etwas auf den Bildschirm passt (und man nicht zurückfindet)
                 model: (one.o.scales || []).filter(s => s <= 1 || s === one.o.scale
                         || Math.min(one.p.mode.width, one.p.mode.height) / s >= 600)
-                    .map(s => ({ value: String(s), label: Math.round(s * 100) + " %" + (s === 1 ? "  (normal)" : "") }))
+                    .map(s => ({ value: String(s), label: Math.round(s * 100) + " %" + (s === 1 ? qsTr("  (normal)") : "") }))
                 current: String(one.o.scale || 1)
                 onPicked: (v) => d.setZoom(d.sel, v)
             }
         }
         NRow {
-            title: "Bildwiederholrate"
+            title: qsTr("Bildwiederholrate")
             NSelect {
                 model: one.o.modes.filter(m => one.p.mode && m.width === one.p.mode.width && m.height === one.p.mode.height)
-                    .map(m => ({ value: String(m.refresh), label: (m.refresh / 1000).toFixed(m.refresh % 1000 === 0 ? 0 : 2).replace(".", ",") + " Hz" }))
+                    .map(m => ({ value: String(m.refresh), label: (m.refresh / 1000).toFixed(m.refresh % 1000 === 0 ? 0 : 2).replace(".", Qt.locale().decimalPoint) + qsTr(" Hz") }))
                 current: one.p.mode ? String(one.p.mode.refresh) : ""
                 onPicked: (v) => d.setPend(d.sel, "mode", { width: one.p.mode.width, height: one.p.mode.height, refresh: Number(v) })
             }
         }
         NRow {
-            title: "Ausrichtung"
+            title: qsTr("Ausrichtung")
             NSelect {
-                model: [{ value: "normal", label: "Querformat" }, { value: "90", label: "Hochformat" },
-                        { value: "180", label: "Querformat (gedreht)" }, { value: "270", label: "Hochformat (gedreht)" }]
+                model: [{ value: "normal", label: qsTr("Querformat") }, { value: "90", label: qsTr("Hochformat") },
+                        { value: "180", label: qsTr("Querformat (gedreht)") }, { value: "270", label: qsTr("Hochformat (gedreht)") }]
                 current: one.p.transform || "normal"
                 onPicked: (v) => d.setPend(d.sel, "transform", v)
             }
         }
         NRow {
-            title: "Variable Bildwiederholrate"
-            subtitle: one.o.vrr_support === "unsupported" ? "Wird von diesem Bildschirm oder Anschluss nicht unterstützt."
-                : one.o.vrr_support === "modeset" ? "Gegen Ruckeln und Zerreißen in Spielen. Beim Umschalten wird der Bildschirm kurz schwarz."
-                : "Gegen Ruckeln und Zerreißen in Spielen und Videos."
+            title: qsTr("Variable Bildwiederholrate")
+            subtitle: one.o.vrr_support === "unsupported" ? qsTr("Wird von diesem Bildschirm oder Anschluss nicht unterstützt.")
+                : one.o.vrr_support === "modeset" ? qsTr("Gegen Ruckeln und Zerreißen in Spielen. Beim Umschalten wird der Bildschirm kurz schwarz.")
+                : qsTr("Gegen Ruckeln und Zerreißen in Spielen und Videos.")
             NSwitch {
                 enabled: one.o.vrr_support !== undefined && one.o.vrr_support !== "unsupported"
                 checked: !!one.p.vrr
@@ -451,8 +451,8 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Hauptbildschirm"; divider: false
-            subtitle: d.outs.length < 2 ? "Nur ein Bildschirm angeschlossen" : "Neue Fenster öffnen sich hier."
+            title: qsTr("Hauptbildschirm"); divider: false
+            subtitle: d.outs.length < 2 ? qsTr("Nur ein Bildschirm angeschlossen") : qsTr("Neue Fenster öffnen sich hier.")
             NSwitch {
                 enabled: d.outs.length > 1 && !one.p.primary
                 checked: !!one.p.primary
@@ -471,21 +471,21 @@ ColumnLayout {
             color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
         }
         Item { Layout.fillWidth: true; visible: d.error === "" }
-        Btn { text: "Verwerfen"; enabled: d.dirty; onClicked: d.reload() }
-        Btn { text: "Übernehmen"; primary: true; enabled: d.dirty && d.trialLeft === 0; onClicked: d.apply() }
+        Btn { text: qsTr("Verwerfen"); enabled: d.dirty; onClicked: d.reload() }
+        Btn { text: qsTr("Übernehmen"); primary: true; enabled: d.dirty && d.trialLeft === 0; onClicked: d.apply() }
     }
 
     NGroup {
         visible: d.available && d.night.ok === true
-        title: "Nachtlicht"
+        title: qsTr("Nachtlicht")
         readonly property bool ok: d.night.supported === true
         NRow {
-            title: "Nachtlicht"
-            subtitle: d.night.supported ? "Wärmere Farben schonen abends die Augen." : "Diese Grafik kann ihre Farbtabelle nicht ändern (z. B. in manchen virtuellen Maschinen)."
+            title: qsTr("Nachtlicht")
+            subtitle: d.night.supported ? qsTr("Wärmere Farben schonen abends die Augen.") : qsTr("Diese Grafik kann ihre Farbtabelle nicht ändern (z. B. in manchen virtuellen Maschinen).")
             NSwitch { enabled: !!d.night.supported; checked: !!d.night.on; onToggled: d.setNight({ on: checked }) }
         }
         NRow {
-            title: "Farbtemperatur"
+            title: qsTr("Farbtemperatur")
             subtitle: (d.night.temperature || 0) + " K"
             NSlider {
                 id: kel
@@ -498,22 +498,22 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Zeitplan"; divider: !!d.night.from
+            title: qsTr("Zeitplan"); divider: !!d.night.from
             NSelect {
                 enabled: !!d.night.supported && !!d.night.on
-                model: [{ value: "always", label: "Immer" }, { value: "times", label: "Zu festen Zeiten" }]
+                model: [{ value: "always", label: qsTr("Immer") }, { value: "times", label: qsTr("Zu festen Zeiten") }]
                 current: d.night.from ? "times" : "always"
                 onPicked: (v) => d.setNight(v === "always" ? { schedule: null } : { from: "20:00", to: "07:00" })
             }
         }
         NRow {
             visible: !!d.night.from
-            title: "Von"
+            title: qsTr("Von")
             NSelect { enabled: !!d.night.supported && !!d.night.on; model: d.halfHours; current: d.night.from || ""; onPicked: (v) => d.setNight({ from: v, to: d.night.to }) }
         }
         NRow {
             visible: !!d.night.from
-            title: "Bis"; divider: false
+            title: qsTr("Bis"); divider: false
             NSelect { enabled: !!d.night.supported && !!d.night.on; model: d.halfHours; current: d.night.to || ""; onPicked: (v) => d.setNight({ from: d.night.from, to: v }) }
         }
     }

@@ -3,6 +3,7 @@
 //! anmelden – PAM macht greetd. Bei Erfolg beendet er den Compositor über IPC `quit`; danach
 //! startet greetd die Sitzung (`nocta-session`, änderbar mit `--cmd "…"`).
 
+use nocta_i18n::tr;
 use nocta_shell::bar;
 use nocta_shell::greetd::{self, LoginError};
 use nocta_shell::lock::{self, Mode, Status};
@@ -86,7 +87,7 @@ impl Greeter {
         let (time, date) = bar::clock(&chrono::Local::now());
         let user = if self.entering_name() {
             if self.typed_user.is_empty() {
-                "Benutzername".to_string()
+                tr("Benutzername").to_string()
             } else {
                 format!("{}|", self.typed_user)
             }
@@ -134,10 +135,10 @@ impl Greeter {
             }
             Err(e) => {
                 self.status = Status::Failed(match e {
-                    LoginError::Denied => "Falsches Passwort".into(),
+                    LoginError::Denied => tr("Falsches Passwort").into(),
                     LoginError::System(m) => {
                         eprintln!("nocta-greeter: {m}");
-                        "Anmeldung nicht möglich".into()
+                        tr("Anmeldung nicht möglich").into()
                     }
                 });
                 if self.users.is_empty() {

@@ -42,7 +42,7 @@ pub fn main(name: &str, args: &[String]) -> i32 {
             Ok(0)
         }
         "xcopy" => xcopy(&sh, &io, args),
-        _ => Err("nicht umgesetzt.".into()),
+        _ => Err(nocta_i18n::pick("nicht umgesetzt.", "not implemented.").into()),
     };
     r.unwrap_or_else(|e| {
         io.error(&format!("{name}: {e}"));
@@ -57,7 +57,7 @@ pub fn main(name: &str, args: &[String]) -> i32 {
 }
 
 fn unknown(o: &str) -> String {
-    format!("Der Schalter {o} wird nicht unterstützt.")
+    nocta_i18n::tf!("Der Schalter {o} wird nicht unterstützt.", "The switch {o} is not supported.")
 }
 
 /// Zeilen aus Dateien (Muster erlaubt) oder der Standardeingabe: (Datei, Nummer, Text)
@@ -94,7 +94,7 @@ fn expand(sh: &Shell, f: &str) -> Result<Vec<String>, String> {
         vec![]
     };
     if v.is_empty() {
-        return Err(format!("{f}: Datei nicht gefunden."));
+        return Err(nocta_i18n::tf!("{f}: Datei nicht gefunden.", "{f}: File not found."));
     }
     Ok(v)
 }
@@ -141,7 +141,10 @@ fn locate(sh: &Shell, io: &Io, args: &[String]) -> Out {
     }
     if found.is_empty() {
         if !quiet {
-            io.error("INFORMATION: Es konnten keine Dateien mit dem angegebenen Muster gefunden werden.");
+            io.error(nocta_i18n::pick(
+                "INFORMATION: Es konnten keine Dateien mit dem angegebenen Muster gefunden werden.",
+                "INFO: Could not find files for the given pattern(s).",
+            ));
         }
         return Ok(1);
     }
@@ -164,7 +167,9 @@ fn find(sh: &Shell, io: &Io, args: &[String]) -> Out {
             _ => words.push(a.clone()),
         }
     }
-    let Some((text, files)) = words.split_first() else { return Err("Es fehlt der Suchtext.".into()) };
+    let Some((text, files)) = words.split_first() else {
+        return Err(nocta_i18n::pick("Es fehlt der Suchtext.", "The search text is missing.").into());
+    };
     let low = |s: &str| if icase { s.to_lowercase() } else { s.to_string() };
     let want = low(text);
     let mut hits = 0;
@@ -221,7 +226,7 @@ fn findstr(sh: &Shell, io: &Io, args: &[String]) -> Out {
             // Ohne /c: sind durch Leerzeichen getrennte Wörter einzelne Suchtexte
             pats = a.split(' ').filter(|w| !w.is_empty()).map(String::from).collect();
             if pats.is_empty() {
-                return Err("Es fehlt der Suchtext.".into());
+                return Err(nocta_i18n::pick("Es fehlt der Suchtext.", "The search text is missing.").into());
             }
         } else {
             files.push(a.clone());
@@ -400,7 +405,8 @@ fn sort(sh: &Shell, io: &Io, args: &[String]) -> Out {
     match out {
         Some(f) => {
             let t: String = l.iter().map(|s| format!("{s}\r\n")).collect();
-            std::fs::write(sh.unix(&f).ok_or("Das Laufwerk gibt es nicht.")?, t).map_err(|e| explain(&f, &e))?;
+            std::fs::write(sh.unix(&f).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?, t)
+                .map_err(|e| explain(&f, &e))?;
         }
         None => l.iter().for_each(|s| io.line(s)),
     }
@@ -411,14 +417,14 @@ fn chcp(io: &Io, args: &[String]) -> Out {
     // Die Konsole arbeitet immer mit UTF-8 (KI-PE-003); andere übliche Codepages werden nur
     // angenommen, damit Stapeldateien weiterlaufen
     match args.first() {
-        None => io.line("Aktive Codepage: 65001."),
+        None => io.line(nocta_i18n::pick("Aktive Codepage: 65001.", "Active code page: 65001")),
         Some(n) if matches!(n.as_str(), "65001" | "1252" | "850" | "437") => {
-            io.line(&format!("Aktive Codepage: {n}."));
+            io.line(&nocta_i18n::tf!("Aktive Codepage: {n}.", "Active code page: {n}"));
             if n != "65001" {
-                io.error("chcp: Nocta gibt weiterhin UTF-8 aus.");
+                io.error(nocta_i18n::pick("chcp: Nocta gibt weiterhin UTF-8 aus.", "chcp: Nocta still prints UTF-8."));
             }
         }
-        Some(_) => return Err("Unzulässige Codepage.".into()),
+        Some(_) => return Err(nocta_i18n::pick("Unzulässige Codepage.", "Invalid code page").into()),
     }
     Ok(0)
 }
@@ -430,18 +436,25 @@ fn timeout(io: &Io, args: &[String]) -> Out {
         match a.to_ascii_lowercase().as_str() {
             "/t" => {}
             "/nobreak" => nobreak = true,
-            n => secs = Some(n.parse::<i64>().map_err(|_| "Es fehlt die Zeit in Sekunden.")?),
+            n => {
+                secs = Some(
+                    n.parse::<i64>().map_err(|_| nocta_i18n::pick("Es fehlt die Zeit in Sekunden.", "The time in seconds is missing."))?,
+                )
+            }
         }
     }
-    let secs = secs.ok_or("Es fehlt die Zeit in Sekunden.")?;
+    let secs = secs.ok_or(nocta_i18n::pick("Es fehlt die Zeit in Sekunden.", "The time in seconds is missing."))?;
     if !(-1..=99999).contains(&secs) {
-        return Err("Die Zeit muss zwischen -1 und 99999 liegen.".into());
+        return Err(nocta_i18n::pick("Die Zeit muss zwischen -1 und 99999 liegen.", "The time must be between -1 and 99999.").into());
     }
     if nobreak || !io.is_tty(0) {
         std::thread::sleep(std::time::Duration::from_secs(secs.max(0) as u64));
         return Ok(0);
     }
-    io.line(&format!("Gewartet wird {secs} Sekunden, weiter mit einer beliebigen Taste ..."));
+    io.line(&nocta_i18n::tf!(
+        "Gewartet wird {secs} Sekunden, weiter mit einer beliebigen Taste ...",
+        "Waiting for {secs} seconds, press a key to continue ..."
+    ));
     let (tx, rx) = std::sync::mpsc::channel();
     let io2 = io.clone();
     std::thread::spawn(move || {
@@ -457,12 +470,14 @@ fn timeout(io: &Io, args: &[String]) -> Out {
 }
 
 fn choice(io: &Io, args: &[String]) -> Out {
-    let (mut keys, mut text, mut hide, mut case, mut default, mut secs) = ("JN".to_string(), String::new(), false, false, None, None);
+    let (mut keys, mut text, mut hide, mut case, mut default, mut secs) =
+        (nocta_i18n::pick("JN", "YN").to_string(), String::new(), false, false, None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         // /c JN und /c:JN sind beide üblich
         let (o, v) = a.split_once(':').map_or((a.as_str(), None), |(o, v)| (o, Some(v.to_string())));
-        let mut value = || v.clone().or_else(|| it.next().cloned()).ok_or_else(|| format!("Nach {o} fehlt ein Wert."));
+        let mut value =
+            || v.clone().or_else(|| it.next().cloned()).ok_or_else(|| nocta_i18n::tf!("Nach {o} fehlt ein Wert.", "{o} needs a value."));
         match o.to_ascii_lowercase().as_str() {
             "/c" => keys = value()?,
             "/m" => text = value()?,
@@ -505,7 +520,7 @@ fn choice(io: &Io, args: &[String]) -> Out {
             return Ok(i);
         }
         if !given {
-            return Err("Keine Auswahl getroffen.".into());
+            return Err(nocta_i18n::pick("Keine Auswahl getroffen.", "No choice was made.").into());
         }
     }
 }
@@ -562,8 +577,10 @@ fn taskkill(io: &Io, args: &[String]) -> Out {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.to_ascii_lowercase().replacen('-', "/", 1).as_str() {
-            "/pid" => pids.push(it.next().and_then(|p| p.parse().ok()).ok_or("Nach /pid fehlt die Nummer.")?),
-            "/im" => names.push(it.next().ok_or("Nach /im fehlt der Name.")?.to_lowercase()),
+            "/pid" => pids.push(
+                it.next().and_then(|p| p.parse().ok()).ok_or(nocta_i18n::pick("Nach /pid fehlt die Nummer.", "/pid needs a number."))?,
+            ),
+            "/im" => names.push(it.next().ok_or(nocta_i18n::pick("Nach /im fehlt der Name.", "/im needs a name."))?.to_lowercase()),
             "/t" => tree = true,
             "/f" => force = true,
             o => return Err(unknown(o)),
@@ -579,12 +596,12 @@ fn taskkill(io: &Io, args: &[String]) -> Out {
         if all.iter().any(|x| x.0 == *p) {
             hit.push(*p);
         } else {
-            io.error(&format!("Der Prozess „{p}“ wurde nicht gefunden."));
+            io.error(&nocta_i18n::tf!("Der Prozess „{p}“ wurde nicht gefunden.", "The process “{p}” was not found."));
             code = 128;
         }
     }
     if hit.is_empty() && code == 0 {
-        io.error("Es wurde kein passender Prozess gefunden.");
+        io.error(nocta_i18n::pick("Es wurde kein passender Prozess gefunden.", "No matching process was found."));
         return Ok(128);
     }
     if tree {
@@ -598,7 +615,10 @@ fn taskkill(io: &Io, args: &[String]) -> Out {
     for p in hit.into_iter().filter(|p| *p != std::process::id()) {
         // SAFETY: Signal an einen eben als nocta-run-Programm erkannten Prozess
         unsafe { libc::kill(p as i32, if force { libc::SIGKILL } else { libc::SIGTERM }) };
-        io.line(&format!("ERFOLGREICH: Der Prozess mit PID {p} wurde beendet."));
+        io.line(&nocta_i18n::tf!(
+            "ERFOLGREICH: Der Prozess mit PID {p} wurde beendet.",
+            "SUCCESS: The process with PID {p} has been terminated."
+        ));
     }
     Ok(code)
 }
@@ -644,7 +664,9 @@ fn xcopy(sh: &Shell, io: &Io, args: &[String]) -> Out {
             }
         }
     }
-    let [src, rest @ ..] = words.as_slice() else { return Err("Es fehlen Quelle und Ziel.".into()) };
+    let [src, rest @ ..] = words.as_slice() else {
+        return Err(nocta_i18n::pick("Es fehlen Quelle und Ziel.", "Source and destination are missing.").into());
+    };
     let dst = rest.first().cloned().unwrap_or_else(|| ".".into());
     let su = sh.unix(src).unwrap_or_default();
     let (root, mask) = if su.is_dir() {
@@ -653,7 +675,7 @@ fn xcopy(sh: &Shell, io: &Io, args: &[String]) -> Out {
         let cut = src.rfind(['\\', '/']).map_or(0, |i| i + 1);
         (sh.full(if cut == 0 { "." } else { &src[..cut] }), src[cut..].to_string())
     };
-    let du = sh.unix(&dst).ok_or("Das Laufwerk gibt es nicht.")?;
+    let du = sh.unix(&dst).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?;
     let single = su.is_file() && !du.is_dir() && !isdir && !dst.ends_with('\\');
     let mut n = 0;
     let base = root.trim_end_matches('\\').to_string();
@@ -662,7 +684,7 @@ fn xcopy(sh: &Shell, io: &Io, args: &[String]) -> Out {
         let to = if rel.is_empty() { du.clone() } else { du.join(&rel) };
         // Ein Ziel innerhalb der Quelle würde sich endlos selbst kopieren
         if sh.unix(&d).is_some_and(|u| u.starts_with(&du) && du != Path::new("/")) && !single {
-            return Err("Zyklisches Kopieren nicht möglich.".into());
+            return Err(nocta_i18n::pick("Zyklisches Kopieren nicht möglich.", "Cannot perform a cyclic copy").into());
         }
         let files = sh.glob(&format!("{}\\{mask}", d.trim_end_matches('\\')), true, false);
         if !single && (empty || !files.is_empty()) {
@@ -685,7 +707,7 @@ fn xcopy(sh: &Shell, io: &Io, args: &[String]) -> Out {
             }
         }
     }
-    io.line(&format!("{n} Datei(en) kopiert"));
+    io.line(&nocta_i18n::tf!("{n} Datei(en) kopiert", "{n} File(s) copied"));
     if n == 0 && !newer && !empty {
         return Ok(1);
     }

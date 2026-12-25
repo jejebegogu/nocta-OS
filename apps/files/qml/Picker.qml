@@ -45,7 +45,7 @@ Window {
     function accept() {
         if (saving) {
             const name = nameField.text.trim()
-            if (!name || name.indexOf("/") >= 0) { say("Bitte einen gültigen Dateinamen eingeben"); return }
+            if (!name || name.indexOf("/") >= 0) { say(qsTr("Bitte einen gültigen Dateinamen eingeben")); return }
             const p = (dir === "/" ? "" : dir) + "/" + name
             if (pick.isDir(p)) { go(p); nameField.text = ""; return }
             if (pick.exists(p) && confirmPath !== p) { confirmPath = p; return }
@@ -95,7 +95,7 @@ Window {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd
                 spacing: 2
                 Text {
-                    text: "Orte"; color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingXs
+                    text: qsTr("Orte"); color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingXs
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
                     font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
@@ -133,8 +133,8 @@ Window {
                     spacing: 4
                     Repeater {
                         model: [
-                            { g: "back", on: win.back.length > 0, act: function () { win.goBack() }, tip: "Zurück" },
-                            { g: "up", on: win.dir !== "/", act: function () { win.go(fs.parentOf(win.dir)) }, tip: "Übergeordneter Ordner" }
+                            { g: "back", on: win.back.length > 0, act: function () { win.goBack() }, tip: qsTr("Zurück") },
+                            { g: "up", on: win.dir !== "/", act: function () { win.go(fs.parentOf(win.dir)) }, tip: qsTr("Übergeordneter Ordner") }
                         ]
                         delegate: Rectangle {
                             required property var modelData
@@ -158,10 +158,10 @@ Window {
                                 model: {
                                     const parts = win.dir === "/" ? [""] : win.dir.split("/")
                                     const out = []
-                                    for (let i = 0; i < parts.length; i++) out.push({ name: i === 0 ? "Dateisystem" : parts[i], path: i === 0 ? "/" : parts.slice(0, i + 1).join("/") })
+                                    for (let i = 0; i < parts.length; i++) out.push({ name: i === 0 ? qsTr("Dateisystem") : parts[i], path: i === 0 ? "/" : parts.slice(0, i + 1).join("/") })
                                     const h = fs.home()
                                     const hi = out.findIndex(c => c.path === h)
-                                    return hi >= 0 ? [{ name: "Persönlicher Ordner", path: h }].concat(out.slice(hi + 1)) : out
+                                    return hi >= 0 ? [{ name: qsTr("Persönlicher Ordner"), path: h }].concat(out.slice(hi + 1)) : out
                                 }
                                 delegate: Row {
                                     required property var modelData
@@ -193,18 +193,18 @@ Window {
                             anchors.left: sg.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                             color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; clip: true
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                            Accessible.name: "In diesem Ordner suchen"
-                            Text { visible: !parent.text; text: "Suchen"; color: Theme.colorTextTertiary; font: parent.font }
+                            Accessible.name: qsTr("In diesem Ordner suchen")
+                            Text { visible: !parent.text; text: qsTr("Suchen"); color: Theme.colorTextTertiary; font: parent.font }
                         }
                     }
                     Rectangle {
                         visible: win.saving || win.folders
                         width: 30; height: 30; radius: Theme.radiusMd
                         color: nm.containsMouse ? Theme.colorStateHover : "transparent"
-                        Accessible.role: Accessible.Button; Accessible.name: "Neuer Ordner"
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Neuer Ordner")
                         NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
                         MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true
-                            onClicked: { const p = fs.makeFolder(win.dir); if (p) win.go(p); else win.say("Ordner konnte nicht angelegt werden") } }
+                            onClicked: { const p = fs.makeFolder(win.dir); if (p) win.go(p); else win.say(qsTr("Ordner konnte nicht angelegt werden")) } }
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
@@ -220,7 +220,7 @@ Window {
                 cellWidth: 104; cellHeight: 104
                 currentIndex: -1
                 Keys.onReturnPressed: win.accept()
-                Accessible.role: Accessible.List; Accessible.name: "Inhalt von " + fs.nameOf(win.dir)
+                Accessible.role: Accessible.List; Accessible.name: qsTr("Inhalt von ") + fs.nameOf(win.dir)
                 MouseArea { z: -1; anchors.fill: parent; onClicked: { win.clearSel(); grid.currentIndex = -1 } }
                 delegate: Item {
                     id: cell
@@ -260,7 +260,7 @@ Window {
                 Text {
                     visible: model.count === 0 && model.status === FolderListModel.Ready
                     anchors.centerIn: parent
-                    text: search.text ? "Keine Treffer" : win.folders ? "Keine Unterordner" : "Keine passenden Dateien"
+                    text: search.text ? qsTr("Keine Treffer") : win.folders ? qsTr("Keine Unterordner") : qsTr("Keine passenden Dateien")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
             }
@@ -275,7 +275,7 @@ Window {
                     spacing: Theme.spacingMd
                     Text {
                         visible: win.saving
-                        text: "Name"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                        text: qsTr("Name"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
                     NTextField {
                         id: nameField
@@ -283,7 +283,7 @@ Window {
                         Layout.fillWidth: true
                         committedText: pick.currentName
                         focus: win.saving
-                        Accessible.name: "Dateiname"
+                        Accessible.name: qsTr("Dateiname")
                         Keys.onReturnPressed: win.accept()
                         Component.onCompleted: if (win.saving) { forceActiveFocus(); const dot = text.lastIndexOf("."); select(0, dot > 0 ? dot : text.length) }
                     }
@@ -291,9 +291,9 @@ Window {
                         visible: !win.saving
                         Layout.fillWidth: true; elide: Text.ElideMiddle
                         text: win.message !== "" ? win.message
-                            : win.folders ? ("Ordner: " + fs.nameOf(win.selCount === 1 && pick.isDir(Object.keys(win.selected)[0]) ? Object.keys(win.selected)[0] : win.dir))
-                            : win.selCount === 0 ? (pick.multiple ? "Dateien auswählen (mit Strg mehrere)" : "Datei auswählen")
-                            : win.selCount === 1 ? fs.nameOf(Object.keys(win.selected)[0]) : win.selCount + " Dateien ausgewählt"
+                            : win.folders ? (qsTr("Ordner: ") + fs.nameOf(win.selCount === 1 && pick.isDir(Object.keys(win.selected)[0]) ? Object.keys(win.selected)[0] : win.dir))
+                            : win.selCount === 0 ? (pick.multiple ? qsTr("Dateien auswählen (mit Strg mehrere)") : qsTr("Datei auswählen"))
+                            : win.selCount === 1 ? fs.nameOf(Object.keys(win.selected)[0]) : win.selCount + qsTr(" Dateien ausgewählt")
                         color: win.message !== "" ? Theme.colorWarning : Theme.colorTextSecondary
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
@@ -308,9 +308,9 @@ Window {
                         color: cancelM.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06)
                         border.width: 1; border.color: Theme.colorBorder
                         Behavior on color { ColorAnimation { duration: Theme.durationHover } }
-                        Text { id: cancelT; anchors.centerIn: parent; text: "Abbrechen"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                        Text { id: cancelT; anchors.centerIn: parent; text: qsTr("Abbrechen"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                         MouseArea { id: cancelM; anchors.fill: parent; hoverEnabled: true; onClicked: pick.cancel() }
-                        Accessible.role: Accessible.Button; Accessible.name: "Abbrechen"
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Abbrechen")
                     }
                     Rectangle {
                         width: okT.implicitWidth + 36; height: 34; radius: 17
@@ -339,20 +339,20 @@ Window {
             Column {
                 id: col
                 anchors.fill: parent; anchors.margins: Theme.spacingLg; spacing: Theme.spacingMd
-                Text { width: parent.width; wrapMode: Text.Wrap; text: "„" + fs.nameOf(win.confirmPath) + "“ gibt es schon"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: "Ersetzen überschreibt die vorhandene Datei."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("„") + fs.nameOf(win.confirmPath) + qsTr("“ gibt es schon"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Ersetzen überschreibt die vorhandene Datei."); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 Row {
                     anchors.right: parent.right; spacing: Theme.spacingMd
                     Rectangle {
                         width: kT.implicitWidth + 32; height: 34; radius: 17
                         color: kM.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.colorBorder
-                        Text { id: kT; anchors.centerIn: parent; text: "Behalten"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                        Text { id: kT; anchors.centerIn: parent; text: qsTr("Behalten"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                         MouseArea { id: kM; anchors.fill: parent; hoverEnabled: true; onClicked: win.confirmPath = "" }
                     }
                     Rectangle {
                         width: rT.implicitWidth + 32; height: 34; radius: 17
                         color: rM.containsMouse ? Qt.lighter(Theme.colorDanger, 1.1) : Theme.colorDanger
-                        Text { id: rT; anchors.centerIn: parent; text: "Ersetzen"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                        Text { id: rT; anchors.centerIn: parent; text: qsTr("Ersetzen"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                         MouseArea { id: rM; anchors.fill: parent; hoverEnabled: true; onClicked: pick.accept([win.confirmPath], win.filter) }
                     }
                 }

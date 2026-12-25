@@ -25,7 +25,7 @@ ColumnLayout {
     readonly property var byId: { const m = {}; for (const e of (st ? st.events : [])) m[e.id] = e; return m }
 
     function take(r) {
-        if (!r || !r.ok) { say((r && r.error) || "nocta-ctl antwortet nicht", true); return false; }
+        if (!r || !r.ok) { say((r && r.error) || qsTr("nocta-ctl antwortet nicht"), true); return false; }
         if (r.events) {
             st = r;
             if (groups.length === 0) {
@@ -48,9 +48,9 @@ ColumnLayout {
     function nameOf(id) { return byId[id] ? byId[id].name : "" }
     function choices(id) {
         if (!st) return [];
-        const out = [{ value: "builtin:" + id, label: "Nocta-Klang" }, { value: pickEntry, label: "Eigene Datei wählen …" }];
+        const out = [{ value: "builtin:" + id, label: qsTr("Nocta-Klang") }, { value: pickEntry, label: qsTr("Eigene Datei wählen …") }];
         for (const n of st.own) out.push({ value: "own:" + n, label: n });
-        for (const e of st.events) if (e.id !== id) out.push({ value: "builtin:" + e.id, label: "Nocta: " + e.name });
+        for (const e of st.events) if (e.id !== id) out.push({ value: "builtin:" + e.id, label: qsTr("Nocta: ") + e.name });
         return out;
     }
     function pick(id) { say(""); pickFor = id; picker.open() }
@@ -67,8 +67,8 @@ ColumnLayout {
             const id = page.pickFor;
             const ok = id === "" ? (page.refresh(), true) : page.set([id, "source", r.source]);
             if (!ok) return;
-            page.say((id === "" ? "„" + r.name + "“ ist jetzt bei jeder Aktion wählbar." : page.nameOf(id) + " spielt jetzt „" + r.name + "“.")
-                     + (r.cut ? " Die Datei war lang, es zählen die ersten " + page.st.max_seconds + " Sekunden." : ""));
+            page.say((id === "" ? qsTr("„") + r.name + qsTr("“ ist jetzt bei jeder Aktion wählbar.") : page.nameOf(id) + qsTr(" spielt jetzt „") + r.name + qsTr("“."))
+                     + (r.cut ? qsTr(" Die Datei war lang, es zählen die ersten ") + page.st.max_seconds + qsTr(" Sekunden.") : ""));
             if (id !== "") ctl.play(["sound", "preview", id]);
         }
     }
@@ -77,7 +77,7 @@ ColumnLayout {
         parent: page.overlay
         anchors.fill: parent
         formats: page.st ? page.st.formats : []
-        title: page.pickFor === "" ? "Klang hinzufügen" : "Klang für „" + page.nameOf(page.pickFor) + "“"
+        title: page.pickFor === "" ? qsTr("Klang hinzufügen") : qsTr("Klang für „") + page.nameOf(page.pickFor) + qsTr("“")
         onChosen: (path) => { busy = true; ctl.play([]); ctl.runAsync("sound-import", ["sound", "import", path]) }
         onListen: (path) => ctl.play(["sound", "try", path])
         onClosed: { ctl.play([]); page.refresh() }
@@ -86,14 +86,14 @@ ColumnLayout {
     NGroup {
         Layout.fillWidth: true
         NRow {
-            title: "Systemklänge"
-            subtitle: "Schaltet alle Klänge auf einmal ein oder aus"
+            title: qsTr("Systemklänge")
+            subtitle: qsTr("Schaltet alle Klänge auf einmal ein oder aus")
             NSwitch { checked: !!page.st && page.st.on; onToggled: page.set(["all", checked ? "on" : "off"]) }
         }
         NRow {
-            title: "Klangstil"
-            subtitle: page.mixing ? "Mit den Reglern unten stellst du alle Nocta-Klänge selbst ein"
-                : page.st && page.st.style === "flach" ? "Ein ruhiger, gleitender Ton ohne Kick" : "Kick, Wusch und warmer Ton, wie im Menü eines Fußballspiels"
+            title: qsTr("Klangstil")
+            subtitle: page.mixing ? qsTr("Mit den Reglern unten stellst du alle Nocta-Klänge selbst ein")
+                : page.st && page.st.style === "flach" ? qsTr("Ein ruhiger, gleitender Ton ohne Kick") : qsTr("Kick, Wusch und warmer Ton, wie im Menü eines Fußballspiels")
             NSelect {
                 model: page.st ? page.st.styles : []
                 current: page.st ? page.st.style : ""
@@ -102,8 +102,8 @@ ColumnLayout {
         }
         NRow {
             visible: !page.mixing
-            title: "Tonlage"
-            subtitle: "Gilt für alle Nocta-Klänge, eigene Dateien bleiben, wie sie sind"
+            title: qsTr("Tonlage")
+            subtitle: qsTr("Gilt für alle Nocta-Klänge, eigene Dateien bleiben, wie sie sind")
             NSelect {
                 model: page.st ? page.st.pitches : []
                 current: page.st ? page.st.pitch : ""
@@ -111,7 +111,7 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Lautstärke aller Klänge"
+            title: qsTr("Lautstärke aller Klänge")
             subtitle: page.pct(all.value)
             divider: false
             NVolumeSlider {
@@ -125,11 +125,11 @@ ColumnLayout {
     }
     NGroup {
         visible: page.mixing
-        title: "Selbst mischen"
+        title: qsTr("Selbst mischen")
         Layout.fillWidth: true
         NRow {
-            title: "Zum Anhören"
-            subtitle: "Dieser Klang spielt nach jeder Änderung"
+            title: qsTr("Zum Anhören")
+            subtitle: qsTr("Dieser Klang spielt nach jeder Änderung")
             Row {
                 spacing: Theme.spacingSm
                 NSelect {
@@ -162,7 +162,7 @@ ColumnLayout {
                 required property string modelData
                 readonly property var k: page.st.mix[index]
                 title: k.name
-                subtitle: Math.round(slider.value) + " " + k.unit + (modelData === "filter" ? " · weiter links klingt dumpfer" : "")
+                subtitle: Math.round(slider.value) + " " + k.unit + (modelData === "filter" ? qsTr(" · weiter links klingt dumpfer") : "")
                 divider: index < page.knobs.length - 1
                 NSlider {
                     id: slider
@@ -202,7 +202,7 @@ ColumnLayout {
                     required property int index
                     readonly property var e: page.byId[modelData] || ({ name: "", on: false, volume: 1, source: "" })
                     title: e.name
-                    subtitle: e.on ? page.pct(vol.value) : "Aus"
+                    subtitle: e.on ? page.pct(vol.value) : qsTr("Aus")
                     divider: index < grp.modelData.ids.length - 1
                     RowLayout {
                         spacing: 10
@@ -237,13 +237,13 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Eigene Klänge"
+        title: qsTr("Eigene Klänge")
         Layout.fillWidth: true
         NRow {
-            title: "Klang hinzufügen"
-            subtitle: "MP3, WAV, M4A, MP4, AAC, OGG, Opus, FLAC, WMA, AIFF und mehr, bis 15 Sekunden"
+            title: qsTr("Klang hinzufügen")
+            subtitle: qsTr("MP3, WAV, M4A, MP4, AAC, OGG, Opus, FLAC, WMA, AIFF und mehr, bis 15 Sekunden")
             divider: !!page.st && page.st.own.length > 0
-            TextButton { text: "Datei wählen …"; onClicked: page.pick("") }
+            TextButton { text: qsTr("Datei wählen …"); onClicked: page.pick("") }
         }
         Repeater {
             model: page.st ? page.st.own : []
@@ -255,13 +255,13 @@ ColumnLayout {
                 title: modelData
                 subtitle: {
                     const used = page.st.events.filter(e => e.source === "own:" + modelData).map(e => e.name);
-                    return used.length ? "Benutzt für: " + used.join(", ") : "Noch nicht benutzt";
+                    return used.length ? qsTr("Benutzt für: ") + used.join(", ") : qsTr("Noch nicht benutzt");
                 }
                 divider: index < page.st.own.length - 1
                 Timer { running: own.sure; interval: 4000; onTriggered: own.sure = false }
                 TextButton {
                     danger: own.sure
-                    text: own.sure ? "Wirklich löschen?" : "Löschen"
+                    text: own.sure ? qsTr("Wirklich löschen?") : qsTr("Löschen")
                     onClicked: { if (!own.sure) own.sure = true; else page.take(ctl.run(["sound", "remove", own.modelData])) }
                 }
             }
@@ -270,9 +270,9 @@ ColumnLayout {
     NGroup {
         Layout.fillWidth: true
         NRow {
-            title: "Alles zurücksetzen"; divider: false
-            subtitle: "Nocta-Klänge und Lautstärken wie ab Werk. Eigene Klänge bleiben in der Liste."
-            TextButton { text: "Zurücksetzen"; onClicked: if (page.set(["all", "reset"])) page.say("Alle Klänge sind wieder wie ab Werk.") }
+            title: qsTr("Alles zurücksetzen"); divider: false
+            subtitle: qsTr("Nocta-Klänge und Lautstärken wie ab Werk. Eigene Klänge bleiben in der Liste.")
+            TextButton { text: qsTr("Zurücksetzen"); onClicked: if (page.set(["all", "reset"])) page.say(qsTr("Alle Klänge sind wieder wie ab Werk.")) }
         }
     }
 }

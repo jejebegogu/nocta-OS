@@ -20,6 +20,9 @@
 ## Konventionen
 - Sprache in Doku, Kommentaren, Fehlermeldungen und Commits: **Deutsch**. Bezeichner im Code: Englisch
   (Ausnahme: Windows-API-Namen wie `WriteFile`).
+- Jeder Text der Oberfläche hat Deutsch **und** Englisch (D-160): im Code deutsch in `qsTr()`, `nocta::tr()`, `tr()`,
+  Englisch in `i18n/apps.json` bzw. `i18n/shell.json`; mit Werten `tf!("de {x}", "en {x}")`, in Skripten `t "de" "en"`.
+  Desktop-Dateien: `Name=` englisch, `Name[de]=` deutsch. `cargo test -p nocta-i18n` findet Fehlendes.
 - Rust: `cargo fmt`, keine Warnungen, `unsafe` nur mit Begründung im Kommentar.
 - Farben/Radien/Zeiten nur aus `design/tokens.toml` (Rust: `nocta_design::tokens()`,
   QML: `Nocta.Design.Theme`). Nach Token-Änderung QML neu erzeugen:

@@ -10,6 +10,7 @@ use crate::timers::{clock_text, now_ms, Phase, PLANS, ROUNDS};
 use crate::weather::{degrees, describe, Sky};
 use chrono::{Datelike, NaiveDate, Timelike};
 use nocta_design::{tokens, Color};
+use nocta_i18n::{pick, tf, tr};
 
 /// Klickflächen aller Seiten
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,12 +75,12 @@ impl Page {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Page::Media => "Medien",
-            Page::Timer => "Timer",
-            Page::Pomodoro => "Pomodoro",
-            Page::Calc => "Taschenrechner",
-            Page::Weather => "Wetter",
-            Page::Agenda => "Termine",
+            Page::Media => tr("Medien"),
+            Page::Timer => tr("Timer"),
+            Page::Pomodoro => tr("Pomodoro"),
+            Page::Calc => tr("Taschenrechner"),
+            Page::Weather => tr("Wetter"),
+            Page::Agenda => tr("Termine"),
         }
     }
     pub fn from_id(s: &str) -> Option<Page> {
@@ -426,7 +427,7 @@ pub fn cover_width(live: &Live, h: f32) -> f32 {
 
 fn media(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     let Some(t) = &live.track else {
-        return empty(ui, r, Glyph::Note, "Gerade läuft nichts", "Starte Musik oder ein Video, dann erscheint es hier.", None);
+        return empty(ui, r, Glyph::Note, tr("Gerade läuft nichts"), tr("Starte Musik oder ein Video, dann erscheint es hier."), None);
     };
     let m = tokens().motion.clone();
     let (a, b) = track_colors(live);
@@ -461,7 +462,7 @@ fn media(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
         ui.c.right(&format!("−{}", clock_text(t.length - pos)), SMALL, Medium, r.x + r.w, y + 15.0, faint());
     } else {
         ui.c.rrect(Rect::new(r.x, y - 2.5, r.w, 5.0), 2.5, fade(ink(), 0.16));
-        ui.c.text("Live", SMALL, SemiBold, r.x, y + 15.0, a);
+        ui.c.text(tr("Live"), SMALL, SemiBold, r.x, y + 15.0, a);
     }
 
     // Bedienung
@@ -493,9 +494,9 @@ fn media(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
         if v.max > 1.0 {
             ui.c.rrect(Rect::new(track.x + track.w / v.max - 0.75, vy - 5.5, 1.5, 11.0), 0.75, fade(ink(), 0.35));
         }
-        ui.c.right(&format!("{} %", (shown * 100.0).round()), SMALL, Medium, r.x + r.w, vy, dim());
+        ui.c.right(&tf!("{} %", "{}%", (shown * 100.0).round()), SMALL, Medium, r.x + r.w, vy, dim());
     } else {
-        ui.c.center("Dieser Player gibt keine Lautstärke her.", SMALL, Medium, cx, vy, faint());
+        ui.c.center(tr("Dieser Player gibt keine Lautstärke her."), SMALL, Medium, cx, vy, faint());
     }
 }
 
@@ -528,8 +529,8 @@ fn timer(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
         let c = mix(tokens().color("warning"), ink(), pulse * 0.5);
         let sway = (f.time * 26.0).sin() * 1.4 * smooth(0.35, 0.0, (f.time * 0.8).fract());
         glyph(ui.c, Glyph::Timer, r.cx() + sway, mid - 8.0, 2.0 + 0.12 * pulse, c);
-        ui.c.center("Die Zeit ist um", 17.0, SemiBold, r.cx(), mid + 34.0, ink());
-        return buttons(ui, row, &[("Noch 1 Minute", Hit::TimerAdd, false), ("Stopp", Hit::TimerStop, true)]);
+        ui.c.center(tr("Die Zeit ist um"), 17.0, SemiBold, r.cx(), mid + 34.0, ink());
+        return buttons(ui, row, &[(tr("Noch 1 Minute"), Hit::TimerAdd, false), (tr("Stopp"), Hit::TimerStop, true)]);
     }
     match &t.timer {
         Some(c) => {
@@ -537,8 +538,12 @@ fn timer(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
             let col = if c.running() { ink() } else { faint() };
             big_time(ui, "timer", &clock_text(c.left(now)), 46.0, r.cx(), mid, col);
             progress(ui, Rect::new(r.x, mid + 42.0, r.w, 5.0), live.filled(c.progress(now)), if c.running() { accent() } else { faint() });
-            let pause = if c.running() { "Pause" } else { "Weiter" };
-            buttons(ui, row, &[("Stopp", Hit::TimerStop, false), ("+1 Min.", Hit::TimerAdd, false), (pause, Hit::TimerPause, true)]);
+            let pause = if c.running() { tr("Pause") } else { pick("Weiter", "Continue") };
+            buttons(
+                ui,
+                row,
+                &[(tr("Stopp"), Hit::TimerStop, false), (tr("+1 Min."), Hit::TimerAdd, false), (pause, Hit::TimerPause, true)],
+            );
         }
         None => {
             big_time(ui, "timer", &clock_text(t.minutes * 60_000), 46.0, r.cx(), mid, ink());
@@ -557,7 +562,7 @@ fn timer(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
                 ui.c.rrect(q.scaled(1.0 + 0.04 * hv), 14.0, if on { fade(accent(), 0.22) } else { fade(ink(), 0.07 + 0.08 * hv) });
                 ui.c.center(&m.to_string(), BODY, SemiBold, q.cx(), q.cy(), if on { accent() } else { dim() });
             }
-            ui.pill(row, "Timer starten", Hit::TimerStart, true);
+            ui.pill(row, tr("Timer starten"), Hit::TimerStart, true);
         }
     }
 }
@@ -573,8 +578,22 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let Some(p) = &t.pomodoro else {
         let (fo, br, lo) = PLANS[t.plan];
         glyph(ui.c, Glyph::Tomato, r.x + 22.0, r.y + 24.0, 2.4, phase_color(Phase::Focus));
-        ui.c.text(&format!("{fo} Minuten Fokus, {br} Minuten Pause"), 15.0, SemiBold, r.x + 52.0, r.y + 14.0, ink());
-        ui.c.text(&format!("Nach {ROUNDS} Runden {lo} Minuten lange Pause"), BODY, Medium, r.x + 52.0, r.y + 36.0, dim());
+        ui.c.text(
+            &tf!("{fo} Minuten Fokus, {br} Minuten Pause", "{fo} minutes focus, {br} minutes break"),
+            15.0,
+            SemiBold,
+            r.x + 52.0,
+            r.y + 14.0,
+            ink(),
+        );
+        ui.c.text(
+            &tf!("Nach {ROUNDS} Runden {lo} Minuten lange Pause", "After {ROUNDS} rounds, a {lo} minute long break"),
+            BODY,
+            Medium,
+            r.x + 52.0,
+            r.y + 36.0,
+            dim(),
+        );
         let w = (r.w - 16.0) / 3.0;
         for (i, (a, b, _)) in PLANS.iter().enumerate() {
             let h = Hit::Plan(i as u8);
@@ -585,7 +604,7 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
             ui.c.rrect(q.scaled(1.0 + 0.03 * hv), 15.0, if on { fade(accent(), 0.22) } else { fade(ink(), 0.07 + 0.08 * hv) });
             ui.c.center(&format!("{a} / {b}"), BODY, SemiBold, q.cx(), q.cy(), if on { accent() } else { dim() });
         }
-        return ui.pill(row, "Runde starten", Hit::PomoStart, true);
+        return ui.pill(row, tr("Runde starten"), Hit::PomoStart, true);
     };
     let now = now_ms();
     let run = p.count.running();
@@ -604,8 +623,12 @@ fn pomodoro(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     }
     big_time(ui, "pomodoro", &clock_text(p.count.left(now)), 46.0, r.cx(), r.y + 50.0, if run { ink() } else { faint() });
     progress(ui, Rect::new(r.x, r.y + 88.0, r.w, 5.0), live.filled(p.count.progress(now)), if run { col } else { faint() });
-    let pause = if run { "Pause" } else { "Weiter" };
-    buttons(ui, row, &[("Beenden", Hit::PomoStop, false), ("Überspringen", Hit::PomoSkip, false), (pause, Hit::PomoPause, true)]);
+    let pause = if run { tr("Pause") } else { pick("Weiter", "Continue") };
+    buttons(
+        ui,
+        row,
+        &[(pick("Beenden", "Stop"), Hit::PomoStop, false), (tr("Überspringen"), Hit::PomoSkip, false), (pause, Hit::PomoPause, true)],
+    );
 }
 
 const KEYS: [[char; 4]; 5] = [['c', '(', ')', '÷'], ['7', '8', '9', '×'], ['4', '5', '6', '−'], ['1', '2', '3', '+'], ['0', ',', '%', '=']];
@@ -673,14 +696,14 @@ fn calculator(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let t = tokens();
     let open = math_open(ui.fx, live);
     // Anzeige: oben die Rechnung bzw. das Zwischenergebnis, unten groß die Eingabe
-    let mut left = chip(ui, r.x, r.y + 9.0, "Mathe", Some(open), Hit::Math, 1.0);
+    let mut left = chip(ui, r.x, r.y + 9.0, tr("Mathe"), Some(open), Hit::Math, 1.0);
     if open > 0.0 {
-        left = left.max(chip(ui, left + 6.0, r.y + 9.0, if c.rad { "Rad" } else { "Grad" }, None, Hit::Angle, open));
+        left = left.max(chip(ui, left + 6.0, r.y + 9.0, if c.rad { tr("Rad") } else { tr("Grad") }, None, Hit::Angle, open));
     }
     let x1 = r.x + r.w - 34.0;
     let space = x1 - left - 8.0;
     let small = if c.error {
-        "Das geht so nicht".into()
+        tr("Das geht so nicht").into()
     } else if let Some(v) = c.preview() {
         let s = format!("= {}", calc::pretty(&v.text()));
         if ui.c.width(&s, BODY, Medium) > space {
@@ -771,11 +794,11 @@ fn calculator(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
 fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     let slow = live.slow();
     if !slow.place {
-        let sub = "Nocta fragt erst nach dem Wetter, wenn du einen Ort einträgst.";
-        return empty(ui, r, Glyph::Sun, "Noch kein Ort", sub, Some(("Ort wählen", Hit::Setup)));
+        let sub = tr("Nocta fragt erst nach dem Wetter, wenn du einen Ort einträgst.");
+        return empty(ui, r, Glyph::Sun, tr("Noch kein Ort"), sub, Some((tr("Ort wählen"), Hit::Setup)));
     }
     let Some(w) = &slow.weather else {
-        return empty(ui, r, Glyph::Sun, "Kein Wetter", "Open-Meteo ist gerade nicht erreichbar.", None);
+        return empty(ui, r, Glyph::Sun, tr("Kein Wetter"), tr("Open-Meteo ist gerade nicht erreichbar."), None);
     };
     let (s, name) = describe(w.code);
     sky(ui.c, s, w.day, r.x + 38.0, r.y + 36.0, 34.0, f.time);
@@ -786,7 +809,7 @@ fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     for (s, size, wt, y, c) in [
         (w.place.clone(), 15.0, SemiBold, 12.0, ink()),
         (name.to_string(), BODY, Medium, 33.0, dim()),
-        (format!("Gefühlt {}, Wind {} km/h", degrees(w.feels), w.wind.round()), SMALL, Medium, 53.0, faint()),
+        (tf!("Gefühlt {}, Wind {} km/h", "Feels like {}, wind {} km/h", degrees(w.feels), w.wind.round()), SMALL, Medium, 53.0, faint()),
     ] {
         let s = ui.c.ellipsize(&s, size, wt, room);
         ui.c.text(&s, size, wt, tx, r.y + y, c);
@@ -797,7 +820,7 @@ fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     let cell = r.w / n;
     for (i, d) in w.days.iter().take(5).enumerate() {
         let cx = r.x + cell * (i as f32 + 0.5);
-        let label = if i == 0 { "Heute" } else { &d.name };
+        let label = if i == 0 { tr("Heute") } else { &d.name };
         ui.c.center(label, SMALL, SemiBold, cx, y + 10.0, if i == 0 { ink() } else { dim() });
         sky(ui.c, describe(d.code).0, true, cx, y + 34.0, 12.0, 0.0);
         let (hi, lo) = (degrees(d.max), degrees(d.min));
@@ -806,21 +829,21 @@ fn weather(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
         ui.c.text(&hi, BODY, SemiBold, x, y + 61.0, ink());
         ui.c.text(&lo, BODY, Medium, x + a + 5.0, y + 61.0, faint());
     }
-    ui.c.right("Daten: Open-Meteo.com", 9.0, Medium, r.x + r.w, r.y + r.h - 3.0, faint());
+    ui.c.right(tr("Daten: Open-Meteo.com"), 9.0, Medium, r.x + r.w, r.y + r.h - 3.0, faint());
 }
 
 fn agenda(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let a = live.slow().agenda;
     if !a.configured {
-        let sub = "Termine aus deinem Google Kalender";
-        return empty(ui, r, Glyph::Calendar, "Noch kein Kalender", sub, Some(("Kalender verbinden", Hit::Setup)));
+        let sub = tr("Termine aus deinem Google Kalender");
+        return empty(ui, r, Glyph::Calendar, tr("Noch kein Kalender"), sub, Some((tr("Kalender verbinden"), Hit::Setup)));
     }
     let now = chrono::Local::now().naive_local();
     let (_, date) = crate::bar::clock(&now);
-    ui.c.text("Heute", 15.0, SemiBold, r.x, r.y + 9.0, ink());
-    let w = ui.c.width("Heute", 15.0, SemiBold);
+    ui.c.text(tr("Heute"), 15.0, SemiBold, r.x, r.y + 9.0, ink());
+    let w = ui.c.width(tr("Heute"), 15.0, SemiBold);
     ui.c.text(&date, BODY, Medium, r.x + w + 10.0, r.y + 9.0, faint());
-    let label = "Google Kalender";
+    let label = tr("Google Kalender");
     let bw = ui.c.width(label, BODY, SemiBold) + 28.0;
     ui.pill(Rect::new(r.x + r.w - bw, r.y - 4.0, bw, 26.0), label, Hit::Calendar, false);
     let up = a.upcoming(now);
@@ -835,13 +858,13 @@ fn agenda(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
         let cy = r.y + 32.0 + line * (i as f32 + 0.5);
         let on = !e.all_day && e.start <= now;
         ui.c.rrect(Rect::new(r.x, cy - 11.0, 3.0, 22.0), 1.5, if on { accent() } else { fade(accent(), 0.45) });
-        let time = if e.all_day { "ganztägig".into() } else { format!("{} – {}", e.start.format("%H:%M"), e.end.format("%H:%M")) };
+        let time = if e.all_day { tr("ganztägig").into() } else { format!("{} – {}", e.start.format("%H:%M"), e.end.format("%H:%M")) };
         ui.c.text(&time, BODY, Medium, r.x + 12.0, cy, if on { accent() } else { dim() });
         let s = ui.c.ellipsize(&e.title, BODY, SemiBold, r.w - 116.0);
         ui.c.text(&s, BODY, SemiBold, r.x + 116.0, cy, ink());
     }
     if more {
-        let s = format!("und {} weitere", up.len() - (fit - 1));
+        let s = tf!("und {} weitere", "and {} more", up.len() - (fit - 1));
         ui.c.text(&s, SMALL, Medium, r.x + 12.0, r.y + 32.0 + line * (fit as f32 - 0.5), faint());
     }
 }
@@ -851,9 +874,10 @@ fn agenda(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
 pub fn clock(ui: &mut Ui<Hit>, r: Rect) {
     let now = chrono::Local::now();
     let (time, _) = crate::bar::clock(&now);
-    let days = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+    let days = [tr("Montag"), tr("Dienstag"), tr("Mittwoch"), tr("Donnerstag"), tr("Freitag"), tr("Samstag"), tr("Sonntag")];
     big_time_up(ui, "clock", &time, 58.0, r.cx(), r.y + r.h * 0.42);
-    let date = format!("{}, {}. {}", days[now.weekday().num_days_from_monday() as usize], now.day(), MONTHS[now.month0() as usize]);
+    let (day, month) = (days[now.weekday().num_days_from_monday() as usize], tr(MONTHS[now.month0() as usize]));
+    let date = tf!("{day}, {}. {month}", "{day}, {} {month}", now.day());
     ui.c.center(&date, BODY, Medium, r.cx(), r.y + r.h - 12.0, dim());
 }
 
@@ -875,7 +899,7 @@ fn month_start(today: NaiveDate, off: i32) -> NaiveDate {
 pub fn calendar(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let today = chrono::Local::now().date_naive();
     let first = month_start(today, live.month);
-    ui.c.text(&format!("{} {}", MONTHS[first.month0() as usize], first.year()), 15.0, SemiBold, r.x + 4.0, r.y + 10.0, ink());
+    ui.c.text(&format!("{} {}", tr(MONTHS[first.month0() as usize]), first.year()), 15.0, SemiBold, r.x + 4.0, r.y + 10.0, ink());
     let far = live.month != 0;
     if far {
         let z = ui.round(r.x + r.w - 62.0, r.y + 10.0, 12.0, Hit::Month(0), None).0;
@@ -886,7 +910,7 @@ pub fn calendar(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
         glyph(ui.c, g, r.x + r.w + dx, r.y + 10.0, 0.9 * z, dim());
     }
     let cw = r.w / 7.0;
-    for (i, d) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].iter().enumerate() {
+    for (i, d) in [tr("Mo"), tr("Di"), tr("Mi"), tr("Do"), tr("Fr"), tr("Sa"), tr("So")].iter().enumerate() {
         ui.c.center(d, SMALL, SemiBold, r.x + cw * (i as f32 + 0.5), r.y + 38.0, faint());
     }
     let next = month_start(today, live.month + 1);
@@ -918,11 +942,11 @@ pub fn system(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
     let half = (r.h - 14.0) / 2.0;
     let now = live.load.last().copied().unwrap_or((0.0, 0.0));
     for (i, (name, key, v, col)) in
-        [("Prozessor", "cpu", now.0, t.color("accent")), ("Speicher", "ram", now.1, t.color("danger"))].into_iter().enumerate()
+        [(tr("Prozessor"), "cpu", now.0, t.color("accent")), (tr("Speicher"), "ram", now.1, t.color("danger"))].into_iter().enumerate()
     {
         let y = r.y + i as f32 * (half + 14.0);
         ui.c.text(name, BODY, Medium, r.x, y + 8.0, dim());
-        let s = format!("{} %", v.round());
+        let s = tf!("{} %", "{}%", v.round());
         let digit = ui.c.width("0", BODY, SemiBold);
         let w: f32 = s.chars().map(|c| if c.is_ascii_digit() { digit } else { ui.c.width(&c.to_string(), BODY, SemiBold) }).sum();
         ui.rolling(key, &s, BODY, SemiBold, r.x + r.w - w, y + 8.0, ink(), true);
@@ -954,7 +978,7 @@ pub fn note(ui: &mut Ui<Hit>, r: Rect, text: &str, caret: Option<usize>, lit: bo
     ui.zone(r.grow(12.0), Hit::Text);
     let size = 14.0;
     if text.is_empty() && caret.is_none() {
-        ui.c.text("Klicken und losschreiben …", size, Medium, r.x, r.y + 9.0, faint());
+        ui.c.text(tr("Klicken und losschreiben …"), size, Medium, r.x, r.y + 9.0, faint());
         return;
     }
     let lines = wrap(ui.c, text, size, Medium, r.w);

@@ -1,6 +1,7 @@
 // nocta-polkit-agent: Polkit-Authentifizierungsagent der Sitzung (startet mit nocta-session).
 //   nocta-polkit-agent              → Agent für die eigene logind-Sitzung
 //   nocta-polkit-agent --process P  → nur für Prozess P (Tests ohne logind, wie pkttyagent)
+#include "i18n.h"
 #include "agent.h"
 #include <QCommandLineParser>
 #include <QDir>
@@ -11,7 +12,8 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("Authentifizierung");
+    nocta::installLanguage(app);
+    app.setApplicationName(nocta::tr("Authentifizierung"));
     app.setDesktopFileName("nocta-polkit-agent");
     app.setQuitOnLastWindowClosed(false); // Dialog wird nur versteckt, der Agent läuft weiter
     QCommandLineParser cli;

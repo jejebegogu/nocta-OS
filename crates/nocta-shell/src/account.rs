@@ -6,6 +6,7 @@
 //! gehen über stdin an PAM (misc_conv liest auch ohne Terminal), nie über die Befehlszeile.
 //! Für Tests: `NOCTA_PASSWD_BIN`, `NOCTA_CHFN_BIN`, `NOCTA_PASSWD_FILE`.
 
+use nocta_i18n::{tf, tr};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -31,7 +32,7 @@ fn parse_entry(passwd: &str, user: &str) -> Option<(String, String, u32)> {
 pub fn info_json() -> String {
     match info() {
         Some((user, full, uid)) => serde_json::json!({"ok": true, "user": user, "name": full, "uid": uid}).to_string(),
-        None => serde_json::json!({"ok": false, "error": "Benutzerkonto nicht gefunden"}).to_string(),
+        None => serde_json::json!({"ok": false, "error": tr("Benutzerkonto nicht gefunden")}).to_string(),
     }
 }
 
@@ -45,7 +46,7 @@ fn run_with_input(prog: &str, args: &[&str], input: &str) -> Result<(), String> 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("{prog} lässt sich nicht starten: {e}"))?;
+        .map_err(|e| tf!("{prog} lässt sich nicht starten: {e}", "{prog} could not be started: {e}"))?;
     // Schreibfehler (Programm hat stdin schon geschlossen) zeigt der Rückgabewert
     let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
@@ -60,33 +61,33 @@ fn run_with_input(prog: &str, args: &[&str], input: &str) -> Result<(), String> 
 fn explain(text: &str) -> String {
     let t = text.to_lowercase();
     if t.contains("authentication token manipulation error") || t.contains("authentication failure") || t.contains("incorrect password") {
-        "Das aktuelle Passwort stimmt nicht.".into()
+        tr("Das aktuelle Passwort stimmt nicht.").into()
     } else if t.contains("too short") || t.contains("shorter than") {
-        "Das neue Passwort ist zu kurz.".into()
+        tr("Das neue Passwort ist zu kurz.").into()
     } else if t.contains("too simple")
         || t.contains("palindrome")
         || t.contains("dictionary")
         || t.contains("too similar")
         || t.contains("bad password")
     {
-        "Das neue Passwort ist zu einfach oder dem alten zu ähnlich.".into()
+        tr("Das neue Passwort ist zu einfach oder dem alten zu ähnlich.").into()
     } else if t.contains("do not match") {
-        "Die neuen Passwörter stimmen nicht überein.".into()
+        tr("Die neuen Passwörter stimmen nicht überein.").into()
     } else if t.contains("no password has been supplied") || t.contains("have exhausted") {
-        "Das neue Passwort wurde abgelehnt (zu einfach?).".into()
+        tr("Das neue Passwort wurde abgelehnt (zu einfach?).").into()
     } else {
-        let last = text.lines().map(str::trim).rfind(|l| !l.is_empty() && !l.ends_with(':')).unwrap_or("unbekannter Fehler");
-        format!("Nicht geändert: {last}")
+        let last = text.lines().map(str::trim).rfind(|l| !l.is_empty() && !l.ends_with(':')).unwrap_or(tr("unbekannter Fehler"));
+        tf!("Nicht geändert: {last}", "Not changed: {last}")
     }
 }
 
 /// Ändert das eigene Passwort (aktuelles, neues).
 pub fn set_password(current: &str, new: &str) -> Result<(), String> {
     if new.is_empty() {
-        return Err("Das neue Passwort ist leer.".into());
+        return Err(tr("Das neue Passwort ist leer.").into());
     }
     if [current, new].iter().any(|s| s.contains('\n')) {
-        return Err("Passwörter dürfen keinen Zeilenumbruch enthalten.".into());
+        return Err(tr("Passwörter dürfen keinen Zeilenumbruch enthalten.").into());
     }
     run_with_input(&bin("NOCTA_PASSWD_BIN", "passwd"), &[], &format!("{current}\n{new}\n{new}\n"))
 }
@@ -95,13 +96,13 @@ pub fn set_password(current: &str, new: &str) -> Result<(), String> {
 pub fn set_name(password: &str, name: &str) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Der Name ist leer.".into());
+        return Err(tr("Der Name ist leer.").into());
     }
     if name.chars().any(|c| matches!(c, ':' | ',' | '=' | '\n') || c.is_control()) {
-        return Err("Der Name darf keine Zeichen wie : , = enthalten.".into());
+        return Err(tr("Der Name darf keine Zeichen wie : , = enthalten.").into());
     }
     if password.contains('\n') {
-        return Err("Passwörter dürfen keinen Zeilenumbruch enthalten.".into());
+        return Err(tr("Passwörter dürfen keinen Zeilenumbruch enthalten.").into());
     }
     run_with_input(&bin("NOCTA_CHFN_BIN", "chfn"), &["-f", name], &format!("{password}\n"))
 }

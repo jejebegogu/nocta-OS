@@ -2,6 +2,7 @@
 // Lesen läuft ohne Rechte; Setzen ruft `nocta-sysconf set KEY WERT` asynchron auf, weil
 // dahinter eine Polkit-Abfrage (Administrator-Passwort) stehen kann.
 #pragma once
+#include "i18n.h"
 #include <QJsonDocument>
 #include <QObject>
 #include <QProcess>
@@ -51,7 +52,7 @@ public:
         connect(p, &QProcess::finished, this, [this, p, key](int code, QProcess::ExitStatus st) {
             if (st != QProcess::NormalExit) code = 1;
             QString msg = QString::fromUtf8(p->readAllStandardError()).trimmed();
-            if (code == 126 && msg.isEmpty()) msg = QStringLiteral("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.");
+            if (code == 126 && msg.isEmpty()) msg = nocta::tr("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.");
             p->deleteLater();
             m_busy.remove(key);
             emit busyChanged();
@@ -63,7 +64,7 @@ public:
             p->deleteLater();
             m_busy.remove(key);
             emit busyChanged();
-            emit finished(key, 1, QStringLiteral("nocta-sysconf konnte nicht gestartet werden."));
+            emit finished(key, 1, nocta::tr("nocta-sysconf konnte nicht gestartet werden."));
         });
         p->start(program(), {"set", key, value});
     }

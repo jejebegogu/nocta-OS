@@ -9,6 +9,7 @@ use crate::text::Weight;
 use crate::timers::now_ms;
 use crate::weather::{degrees, describe};
 use nocta_design::{tokens, Color};
+use nocta_i18n::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -38,13 +39,13 @@ impl Kind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Launcher => "Startmenü",
-            Kind::Clock => "Uhr",
-            Kind::Weather => "Wetter",
-            Kind::Media => "Medien",
-            Kind::Timer => "Timer",
-            Kind::System => "Auslastung",
-            Kind::Trash => "Papierkorb",
+            Kind::Launcher => tr("Startmenü"),
+            Kind::Clock => tr("Uhr"),
+            Kind::Weather => tr("Wetter"),
+            Kind::Media => tr("Medien"),
+            Kind::Timer => tr("Timer"),
+            Kind::System => tr("Auslastung"),
+            Kind::Trash => tr("Papierkorb"),
         }
     }
 
@@ -175,7 +176,7 @@ pub fn draw(c: &mut Canvas, k: Kind, r: Rect, hover: f32, live: Option<&Live>) {
                 None => {
                     // Kein Ort eingestellt oder noch nichts geladen
                     pages::sky(c, crate::weather::Sky::Cloudy, true, x, y, rad, 0.0);
-                    let label = if slow.place { "…" } else { "Ort?" };
+                    let label = if slow.place { "…" } else { tr("Ort?") };
                     if wide {
                         c.center(label, s * 0.28, Weight::Medium, r.x + s * 1.28, cy, quiet);
                     } else {
@@ -260,7 +261,7 @@ fn media(c: &mut Canvas, r: Rect, s: f32, wide: bool, live: Option<&Live>, (ink,
         c.rrect(art, radius, fade(ink, 0.08));
         pages::glyph(c, Glyph::Note, art.cx(), art.cy(), s * 0.028, quiet);
         if wide {
-            c.text("Nichts läuft", s * 0.25, Weight::Medium, r.x + s * 1.12, r.cy(), quiet);
+            c.text(tr("Nichts läuft"), s * 0.25, Weight::Medium, r.x + s * 1.12, r.cy(), quiet);
         }
         return;
     };

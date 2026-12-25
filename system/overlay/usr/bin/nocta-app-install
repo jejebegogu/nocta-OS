@@ -11,6 +11,8 @@
 # APT-Apps holen sich dafür einmal Rechte über pkexec (polkit-Agent der Sitzung fragt),
 # Flathub-Apps laufen über `nocta-flatpak --json` im Benutzerkonto.
 set -u
+# shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
+. "${0%/*}/../lib/nocta/i18n.sh"
 json=0 remove=0
 while [ $# -gt 0 ]; do
     case "$1" in --json) json=1; shift ;; --remove) remove=1; shift ;; *) break ;; esac
@@ -33,7 +35,7 @@ case "$app" in
     obs) name="OBS Studio"; fp=com.obsproject.Studio ;;
     gimp) name="GIMP"; fp=org.gimp.GIMP ;;
     azahar) name="Azahar"; fp=org.azahar_emu.Azahar ;;
-    *) echo "Benutzung: nocta-app-install claude|chatgpt|artcraft|discord|spotify|obsidian|obs|gimp|azahar" >&2; exit 2 ;;
+    *) echo "$(t Benutzung Usage): nocta-app-install claude|chatgpt|artcraft|discord|spotify|obsidian|obs|gimp|azahar" >&2; exit 2 ;;
 esac
 
 # Flathub-Apps: installiert heißt „flatpak info“ kennt sie; gestartet wird über flatpak run
@@ -70,7 +72,7 @@ if [ "$json" = 1 ]; then
                 rc:*) echo "${l#rc:}" > "$tmp/apt.rc" ;;
             esac
         done
-        [ "$(cat "$tmp/apt.rc" 2>/dev/null)" = 0 ] || die "$(tail -n 1 "$tmp/apt.err" 2>/dev/null || echo "apt ist mit Fehler beendet")"
+        [ "$(cat "$tmp/apt.rc" 2>/dev/null)" = 0 ] || die "$(tail -n 1 "$tmp/apt.err" 2>/dev/null || echo "$(t "apt ist mit Fehler beendet" "apt ended with an error")")"
     }
     # Download mit Fortschritt (Größe aus dem Header, Datei wird beobachtet)
     fetch() {
@@ -80,9 +82,9 @@ if [ "$json" = 1 ]; then
         while kill -0 "$cp" 2>/dev/null; do
             sleep 0.5
             got=$(stat -c %s "$out" 2>/dev/null || echo 0)
-            [ "${total:-0}" -gt 0 ] && line download "$(awk -v a="$lo" -v b="$hi" -v g="$got" -v t="$total" 'BEGIN{x=g/t; if(x>1)x=1; printf "%.3f", a+(b-a)*x}')" "$((got >> 20)) von $((total >> 20)) MB"
+            [ "${total:-0}" -gt 0 ] && line download "$(awk -v a="$lo" -v b="$hi" -v g="$got" -v t="$total" 'BEGIN{x=g/t; if(x>1)x=1; printf "%.3f", a+(b-a)*x}')" "$((got >> 20)) $(t von of) $((total >> 20)) MB"
         done
-        wait "$cp" || die "Download fehlgeschlagen: $url"
+        wait "$cp" || die "$(t "Download fehlgeschlagen: $url" "Download failed: $url")"
     }
     pkg_of() {
         case "$app" in
@@ -91,25 +93,25 @@ if [ "$json" = 1 ]; then
         esac
     }
     if [ "$remove" = 1 ]; then
-        pkg=$(pkg_of); [ -n "$pkg" ] || die "$name ist nicht installiert"
-        line remove 0.05 "$name wird entfernt"
+        pkg=$(pkg_of); [ -n "$pkg" ] || die "$(t "$name ist nicht installiert" "$name is not installed")"
+        line remove 0.05 "$(t "$name wird entfernt" "Removing $name")"
         apt_progress 0.1 0.95 remove "$pkg"
-        done_line "Entfernt" "" ""
+        done_line "$(t "Entfernt" "Removed")" "" ""
         exit 0
     fi
     case "$app" in
     claude)
         fpr=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
-        line download 0.02 "Schlüssel von Anthropic laden"
-        curl -fsSLo "$tmp/key.asc" https://downloads.claude.ai/claude-desktop/key.asc || die "Schlüssel nicht ladbar"
-        line verify 0.08 "Fingerabdruck prüfen"
+        line download 0.02 "$(t "Schlüssel von Anthropic laden" "Downloading Anthropic's key")"
+        curl -fsSLo "$tmp/key.asc" https://downloads.claude.ai/claude-desktop/key.asc || die "$(t "Schlüssel nicht ladbar" "Couldn't download the key")"
+        line verify 0.08 "$(t "Fingerabdruck prüfen" "Checking the fingerprint")"
         cols=$(gpg --show-keys --with-colons "$tmp/key.asc" 2>/dev/null)
         got=$(echo "$cols" | awk -F: '$1=="fpr"{print $10; exit}')
-        { [ "$(echo "$cols" | grep -c '^pub:')" = 1 ] && [ "$got" = "$fpr" ]; } || die "Der Schlüssel gehört nicht Anthropic"
+        { [ "$(echo "$cols" | grep -c '^pub:')" = 1 ] && [ "$got" = "$fpr" ]; } || die "$(t "Der Schlüssel gehört nicht Anthropic" "The key doesn't belong to Anthropic")"
         install -m 644 "$tmp/key.asc" /usr/share/keyrings/claude-desktop-archive-keyring.asc
         echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
             > /etc/apt/sources.list.d/claude-desktop.list
-        line download 0.12 "Paketquelle von Anthropic lesen"
+        line download 0.12 "$(t "Paketquelle von Anthropic lesen" "Reading Anthropic's package source")"
         apt-get update -q >/dev/null 2>"$tmp/apt.err" || die "$(tail -n 1 "$tmp/apt.err")"
         apt_progress 0.15 0.95 install claude-desktop gnome-keyring
         echo vhost_vsock > /etc/modules-load.d/vhost_vsock.conf; modprobe vhost_vsock 2>/dev/null || true
@@ -121,10 +123,10 @@ if [ "$json" = 1 ]; then
         ;;
     artcraft)
         case "$arch" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) a=$arch ;; esac
-        line download 0.02 "Neueste Version suchen"
+        line download 0.02 "$(t "Neueste Version suchen" "Looking for the latest version")"
         url=$(curl -fsSL https://api.github.com/repos/storytold/craft-launcher/releases/latest \
             | grep -o '"browser_download_url": *"[^"]*-linux-'"$a"'\.deb"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')
-        case "$url" in https://github.com/storytold/craft-launcher/releases/download/*) ;; *) die "Keine passende .deb gefunden" ;; esac
+        case "$url" in https://github.com/storytold/craft-launcher/releases/download/*) ;; *) die "$(t "Keine passende .deb gefunden" "No matching .deb found")" ;; esac
         fetch "$url" "$tmp/artcraft.deb" 0.05 0.5
         apt_progress 0.5 0.95 install "$tmp/artcraft.deb"
         ;;
@@ -132,7 +134,7 @@ if [ "$json" = 1 ]; then
     pkg=$(pkg_of)
     desk=$(dpkg -L "$pkg" 2>/dev/null | grep '^/usr/share/applications/.*\.desktop$' | head -n1)
     ex=$([ -n "$desk" ] && sed -n 's/^Exec=//p' "$desk" | head -n1 | sed 's/ %[a-zA-Z]//g')
-    done_line "Installiert" "$desk" "$ex"
+    done_line "$(t "Installiert" "Installed")" "$desk" "$ex"
     exit 0
 fi
 is_installed() {
@@ -150,36 +152,36 @@ finish() {
     if [ "$1" = 0 ] && is_installed; then
         # Eintrag „… installieren“ für diesen Benutzer ausblenden (wie nocta-steam-install)
         dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-        mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=%s installieren\nHidden=true\n' \
+        mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' \
             "$name" > "$dir/nocta-install-$app.desktop"
-        echo "Fertig: $name ist installiert und steht jetzt im Starter."
+        t "Fertig: $name ist installiert und steht jetzt im Starter." "Done: $name is installed and now in the launcher."
         [ "$yes" = 1 ] && exit 0
-        printf "Jetzt starten? [J/n] "
+        printf '%s ' "$(t "Jetzt starten? [J/n]" "Start now? [Y/n]")"
         read -r a
         case "$a" in n|N|nein) exit 0 ;; esac
         run_app
         exit 0
     fi
-    echo "$name wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter."
+    t "$name wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter." "$name was not installed. Read the message above; Enter closes the window."
     [ "$yes" = 1 ] || read -r _
     exit 1
 }
 
 if is_installed; then
-    echo "$name ist schon installiert und startet jetzt."
+    t "$name ist schon installiert und startet jetzt." "$name is already installed and is starting now."
     run_app
     exit 0
 fi
 if [ -n "$fp" ]; then
     # Flathub (D-044): ins eigene Konto, flatpak zeigt vorher die Berechtigungen der App
-    echo "$name wird von Flathub installiert ($fp), nur für dein Benutzerkonto."
+    t "$name wird von Flathub installiert ($fp), nur für dein Benutzerkonto." "Installing $name from Flathub ($fp), only for your account."
     FY=; [ "$yes" = 1 ] && FY=-y
     flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo || finish 1
     flatpak install --user $FY flathub "$fp" || finish 1
     finish 0
 fi
-echo "$name wird aus der offiziellen Quelle des Herstellers installiert."
-[ -n "$SUDO" ] && echo "Gleich fragt sudo nach deinem Passwort."
+t "$name wird aus der offiziellen Quelle des Herstellers installiert." "Installing $name from the maker's official source."
+[ -n "$SUDO" ] && t "Gleich fragt sudo nach deinem Passwort." "sudo will ask for your password in a moment."
 echo
 
 case "$app" in
@@ -192,7 +194,8 @@ claude)
     cols=$(gpg --show-keys --with-colons "$tmp/key.asc" 2>/dev/null)
     got=$(echo "$cols" | awk -F: '$1=="fpr"{print $10; exit}')
     if [ "$(echo "$cols" | grep -c '^pub:')" != 1 ] || [ "$got" != "$fpr" ]; then
-        echo "Der heruntergeladene Schlüssel gehört nicht Anthropic (erwartet $fpr, bekommen: ${got:-nichts})."
+        t "Der heruntergeladene Schlüssel gehört nicht Anthropic (erwartet $fpr, bekommen: ${got:-nichts})." \
+            "The downloaded key doesn't belong to Anthropic (expected $fpr, got: ${got:-nothing})."
         finish 1
     fi
     $SUDO install -m 644 "$tmp/key.asc" /usr/share/keyrings/claude-desktop-archive-keyring.asc || finish 1
@@ -203,7 +206,7 @@ claude)
     $SUDO apt-get install $APT_Y claude-desktop gnome-keyring || finish 1
     # Cowork (Herstellerdoku): KVM-Gruppe und vhost_vsock-Modul bei jedem Start
     if [ "$(id -u)" != 0 ] && ! id -nG | tr ' ' '\n' | grep -qx kvm; then
-        $SUDO usermod -aG kvm "$(id -un)" && echo "Für Claude Cowork: einmal ab- und wieder anmelden (Gruppe kvm)."
+        $SUDO usermod -aG kvm "$(id -un)" && t "Für Claude Cowork: einmal ab- und wieder anmelden (Gruppe kvm)." "For Claude Cowork: sign out and back in once (group kvm)."
     fi
     echo vhost_vsock | $SUDO tee /etc/modules-load.d/vhost_vsock.conf >/dev/null
     $SUDO modprobe vhost_vsock 2>/dev/null || true
@@ -223,9 +226,9 @@ artcraft)
     case "$arch" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) a=$arch ;; esac
     url=$(curl -fsSL https://api.github.com/repos/storytold/craft-launcher/releases/latest \
         | grep -o '"browser_download_url": *"[^"]*-linux-'"$a"'\.deb"' | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')
-    [ -n "$url" ] || { echo "Keine .deb für $a in der neuesten Veröffentlichung gefunden."; finish 1; }
+    [ -n "$url" ] || { t "Keine .deb für $a in der neuesten Veröffentlichung gefunden." "No .deb for $a found in the latest release."; finish 1; }
     case "$url" in https://github.com/storytold/craft-launcher/releases/download/*) ;; *)
-        echo "Unerwartete Download-Adresse: $url"; finish 1 ;; esac
+        t "Unerwartete Download-Adresse: $url" "Unexpected download address: $url"; finish 1 ;; esac
     curl -fL --progress-bar -o "$tmp/artcraft-launcher.deb" "$url" || finish 1
     $SUDO apt-get install $APT_Y "$tmp/artcraft-launcher.deb" || finish 1
     # Der Programmname im Paket ist nicht dokumentiert: aus dem Paket lesen.

@@ -1312,13 +1312,13 @@ static SYSMENUS: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
 fn new_system_menu() -> usize {
     let h = new_menu();
     let items = [
-        (0xF120, "&Wiederherstellen"),
-        (0xF010, "&Verschieben"),
-        (0xF000, "&Größe ändern"),
-        (0xF020, "&Minimieren"),
-        (0xF030, "Ma&ximieren"),
+        (0xF120, nocta_i18n::pick("&Wiederherstellen", "&Restore")),
+        (0xF010, nocta_i18n::pick("&Verschieben", "&Move")),
+        (0xF000, nocta_i18n::pick("&Größe ändern", "&Size")),
+        (0xF020, nocta_i18n::pick("&Minimieren", "Mi&nimize")),
+        (0xF030, nocta_i18n::pick("Ma&ximieren", "Ma&ximize")),
         (0, ""),
-        (0xF060, "&Schließen\tAlt+F4"),
+        (0xF060, nocta_i18n::pick("&Schließen\tAlt+F4", "&Close\tAlt+F4")),
     ];
     menus(|m| {
         let menu = m.get_mut(&h).unwrap();

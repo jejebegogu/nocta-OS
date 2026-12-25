@@ -2,6 +2,7 @@
 Type=Application
 Name=Task Manager
 Name[de]=Aufgabenverwaltung
+Comment=Running programs, processor and memory usage
 Comment[de]=Laufende Programme, Prozessor- und Speicherauslastung
 Keywords=task;process;cpu;memory;taskmanager;prozess;auslastung;beenden;
 Exec=nocta-tasks

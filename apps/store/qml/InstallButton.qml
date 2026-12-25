@@ -12,7 +12,7 @@ Item {
     property string stage: ""           // z. B. „Wird geladen“
     property bool canOpen: true         // installiert, aber ohne Desktop-Eintrag: nur „Installiert“
     property bool busyElsewhere: false  // andere Transaktion läuft: Knopf gedimmt
-    property string installLabel: "Installieren"
+    property string installLabel: qsTr("Installieren")
     property bool hasMenu: true         // Drei-Punkte-Knopf (ohne Einträge ausgeblendet)
     signal install()
     signal open()
@@ -84,7 +84,7 @@ Item {
         Text { // Fortschritt als Text über dem Balken
             anchors.centerIn: parent
             opacity: b.phase === "working" ? 1 : 0
-            text: (b.stage || "Bitte warten") + (b.progress >= 0 ? "  " + Math.round(b.progress * 100) + " %" : " …")
+            text: (b.stage || qsTr("Bitte warten")) + (b.progress >= 0 ? "  " + Math.round(b.progress * 100) + " %" : " …")
             color: Theme.colorTextPrimary; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.DemiBold
             Behavior on opacity { NumberAnimation { duration: Theme.durationHover } }
@@ -161,7 +161,7 @@ Item {
                 }
                 Text {
                     id: ot; anchors.centerIn: parent
-                    text: b.canOpen ? "Öffnen" : "Installiert"
+                    text: b.canOpen ? qsTr("Öffnen") : qsTr("Installiert")
                     color: openPill.hov ? Theme.colorAccent : (b.canOpen ? Theme.colorTextPrimary : Theme.colorTextSecondary)
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
                     Behavior on color { ColorAnimation { duration: Theme.durationHover } }
@@ -179,7 +179,7 @@ Item {
             Behavior on color { ColorAnimation { duration: Theme.durationHover } }
             Behavior on scale { NumberAnimation { duration: Theme.durationPress; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
             NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "more"; color: mm.containsMouse ? Theme.colorTextPrimary : Theme.colorTextSecondary }
-            Accessible.role: Accessible.Button; Accessible.name: "Weitere Aktionen"
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Weitere Aktionen")
             MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.menu(more) }
         }
     }

@@ -44,35 +44,35 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 10; Layout.leftMargin: Theme.spacingLg; Layout.rightMargin: Theme.spacingLg
 
-        Label { visible: form.manual; text: "Name (SSID)" }
+        Label { visible: form.manual; text: qsTr("Name (SSID)") }
         NTextField {
             id: name
             visible: form.manual
             Layout.fillWidth: true
-            placeholderText: "Genau wie beim Router, auch groß und klein"
+            placeholderText: qsTr("Genau wie beim Router, auch groß und klein")
             onAccepted: form.submit()
         }
-        Label { visible: form.manual; text: "Sicherheit" }
+        Label { visible: form.manual; text: qsTr("Sicherheit") }
         NSelect {
             visible: form.manual
             Layout.fillWidth: true
             model: [
-                { value: "personal", label: "Passwort (WPA2/WPA3)" },
-                { value: "enterprise", label: "Benutzername und Passwort (Schule, Uni, Firma)" },
-                { value: "open", label: "Ohne Passwort" }
+                { value: "personal", label: qsTr("Passwort (WPA2/WPA3)") },
+                { value: "enterprise", label: qsTr("Benutzername und Passwort (Schule, Uni, Firma)") },
+                { value: "open", label: qsTr("Ohne Passwort") }
             ]
             current: form.security
             onPicked: (v) => form.security = v
         }
-        Label { visible: form.enterprise; text: "Benutzername" }
+        Label { visible: form.enterprise; text: qsTr("Benutzername") }
         NTextField {
             id: user
             visible: form.enterprise
             Layout.fillWidth: true
-            placeholderText: "Dein Konto dort, oft wie eine E-Mail-Adresse"
+            placeholderText: qsTr("Dein Konto dort, oft wie eine E-Mail-Adresse")
             onAccepted: form.submit()
         }
-        Label { visible: form.security !== "open"; text: "Passwort" }
+        Label { visible: form.security !== "open"; text: qsTr("Passwort") }
         RowLayout {
             visible: form.security !== "open"
             Layout.fillWidth: true
@@ -81,42 +81,42 @@ ColumnLayout {
                 id: pw
                 Layout.fillWidth: true
                 echoMode: show.checked ? TextInput.Normal : TextInput.Password
-                placeholderText: form.enterprise ? "" : "Mindestens 8 Zeichen"
+                placeholderText: form.enterprise ? "" : qsTr("Mindestens 8 Zeichen")
                 onAccepted: form.submit()
             }
-            NSwitch { id: show; Accessible.name: "Passwort anzeigen" }
-            Text { text: "Anzeigen"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+            NSwitch { id: show; Accessible.name: qsTr("Passwort anzeigen") }
+            Text { text: qsTr("Anzeigen"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
         }
-        Label { visible: form.enterprise && form.more; text: "Anmeldeart" }
+        Label { visible: form.enterprise && form.more; text: qsTr("Anmeldeart") }
         NSelect {
             visible: form.enterprise && form.more
             Layout.fillWidth: true
-            model: [{ value: "peap", label: "PEAP mit MSCHAPv2 (üblich)" }, { value: "ttls", label: "TTLS mit PAP" }]
+            model: [{ value: "peap", label: qsTr("PEAP mit MSCHAPv2 (üblich)") }, { value: "ttls", label: qsTr("TTLS mit PAP") }]
             current: form.method
             onPicked: (v) => form.method = v
         }
-        Label { visible: form.enterprise && form.more; text: "Anmeldeserver" }
+        Label { visible: form.enterprise && form.more; text: qsTr("Anmeldeserver") }
         NTextField {
             id: domain
             visible: form.enterprise && form.more
             Layout.fillWidth: true
-            placeholderText: "z. B. radius.schule.de"
+            placeholderText: qsTr("z. B. radius.schule.de")
             onAccepted: form.submit()
         }
-        Label { visible: form.enterprise && form.more; text: "Zertifikat" }
+        Label { visible: form.enterprise && form.more; text: qsTr("Zertifikat") }
         NTextField {
             id: ca
             visible: form.enterprise && form.more
             Layout.fillWidth: true
-            placeholderText: "Dateipfad, leer = Zertifikate des Systems"
+            placeholderText: qsTr("Dateipfad, leer = Zertifikate des Systems")
             onAccepted: form.submit()
         }
-        Label { visible: form.enterprise && form.more; text: "Äußere Kennung" }
+        Label { visible: form.enterprise && form.more; text: qsTr("Äußere Kennung") }
         NTextField {
             id: anonymous
             visible: form.enterprise && form.more
             Layout.fillWidth: true
-            placeholderText: "z. B. anonymous@schule.de, leer = Benutzername"
+            placeholderText: qsTr("z. B. anonymous@schule.de, leer = Benutzername")
             onAccepted: form.submit()
         }
     }
@@ -127,7 +127,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: form.error !== "" ? form.error
             : form.enterprise && domain.text.trim() === "" && ca.text.trim() === ""
-              ? "Ohne Anmeldeserver prüft Nocta nicht, ob das Netz echt ist. Kennst du seinen Namen (steht oft in der WLAN-Anleitung der Schule), trag ihn unter „Mehr“ ein."
+              ? qsTr("Ohne Anmeldeserver prüft Nocta nicht, ob das Netz echt ist. Kennst du seinen Namen (steht oft in der WLAN-Anleitung der Schule), trag ihn unter „Mehr“ ein.")
               : ""
         color: form.error !== "" ? Theme.colorDanger : Theme.colorTextTertiary
         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
@@ -136,12 +136,12 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Theme.spacingLg; Layout.rightMargin: Theme.spacingLg; Layout.bottomMargin: 12
         spacing: 10
-        TextButton { visible: form.enterprise; text: form.more ? "Weniger" : "Mehr"; onClicked: form.more = !form.more }
+        TextButton { visible: form.enterprise; text: form.more ? qsTr("Weniger") : qsTr("Mehr"); onClicked: form.more = !form.more }
         Item { Layout.fillWidth: true }
-        TextButton { text: "Abbrechen"; onClicked: form.canceled() }
+        TextButton { text: qsTr("Abbrechen"); onClicked: form.canceled() }
         TextButton {
             primary: true
-            text: form.busy ? "Verbinde …" : "Verbinden"
+            text: form.busy ? qsTr("Verbinde …") : qsTr("Verbinden")
             enabled: form.complete && !form.busy
             onClicked: form.submit()
         }

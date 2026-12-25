@@ -4,6 +4,7 @@
 //! (Einstellungen mit möglichen Werten) und setzt Werte mit `solaar config GERÄT NAME WERT`.
 //! Tastenbelegung, Gesten und Regeln je App bleiben in Solaars eigenem Fenster (Regel-Editor).
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::process::Command;
 
@@ -123,10 +124,10 @@ pub fn parse_config(out: &str) -> Vec<Setting> {
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
-    let out = solaar().args(args).output().map_err(|e| format!("Solaar fehlt ({e})"))?;
+    let out = solaar().args(args).output().map_err(|e| tf!("Solaar fehlt ({e})", "Solaar is missing ({e})"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(err.lines().last().unwrap_or("Solaar meldet einen Fehler").trim().to_string());
+        return Err(err.lines().last().unwrap_or(tr("Solaar meldet einen Fehler")).trim().to_string());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }

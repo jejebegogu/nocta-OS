@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=App-Center
+Name=App Center
 Name[de]=App-Center
+Comment=Search, install, remove and update programs
 Comment[de]=Programme suchen, installieren, entfernen und aktualisieren
 Keywords=app-center;appcenter;software;store;install;update;apps;installieren;aktualisieren;pakete;
 Exec=nocta-store

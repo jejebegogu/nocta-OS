@@ -13,33 +13,33 @@ ColumnLayout {
     spacing: 16
     // Deutsche Namen für häufige Solaar-Einstellungen; andere behalten Solaars Bezeichnung
     readonly property var names: ({
-        "dpi": "Empfindlichkeit (DPI)",
-        "dpi-extended": "Empfindlichkeit (DPI)",
-        "hires-smooth-resolution": "Feines Scrollen",
-        "hires-smooth-invert": "Scrollrichtung umkehren",
-        "hires-scroll-mode": "Feines Scrollen",
-        "smart-shift": "SmartShift-Schwelle",
-        "scroll-ratchet": "Mausrad: Rasten oder Freilauf",
-        "thumb-scroll-mode": "Daumenrad an Apps senden",
-        "thumb-scroll-invert": "Daumenrad umkehren",
-        "fn-swap": "F-Tasten ohne Fn",
-        "backlight": "Tastaturbeleuchtung",
-        "reports": "Abfragerate",
-        "report_rate": "Abfragerate",
-        "pointer_speed": "Zeigergeschwindigkeit",
-        "onboard_profiles": "Profile im Gerät",
-        "change-host": "Verbundener Computer",
-        "multiplatform": "Betriebssystem-Belegung"
+        "dpi": qsTr("Empfindlichkeit (DPI)"),
+        "dpi-extended": qsTr("Empfindlichkeit (DPI)"),
+        "hires-smooth-resolution": qsTr("Feines Scrollen"),
+        "hires-smooth-invert": qsTr("Scrollrichtung umkehren"),
+        "hires-scroll-mode": qsTr("Feines Scrollen"),
+        "smart-shift": qsTr("SmartShift-Schwelle"),
+        "scroll-ratchet": qsTr("Mausrad: Rasten oder Freilauf"),
+        "thumb-scroll-mode": qsTr("Daumenrad an Apps senden"),
+        "thumb-scroll-invert": qsTr("Daumenrad umkehren"),
+        "fn-swap": qsTr("F-Tasten ohne Fn"),
+        "backlight": qsTr("Tastaturbeleuchtung"),
+        "reports": qsTr("Abfragerate"),
+        "report_rate": qsTr("Abfragerate"),
+        "pointer_speed": qsTr("Zeigergeschwindigkeit"),
+        "onboard_profiles": qsTr("Profile im Gerät"),
+        "change-host": qsTr("Verbundener Computer"),
+        "multiplatform": qsTr("Betriebssystem-Belegung")
     })
     readonly property var descs: ({
-        "dpi": "Wie weit der Zeiger pro Zentimeter Mausbewegung fährt.",
-        "dpi-extended": "Wie weit der Zeiger pro Zentimeter Mausbewegung fährt.",
-        "hires-smooth-resolution": "Mausrad in feinen Schritten statt Zeile für Zeile.",
-        "scroll-ratchet": "Spürbare Rasten oder freies Durchdrehen des Rads.",
-        "smart-shift": "Ab dieser Drehgeschwindigkeit schaltet das Rad in den Freilauf.",
-        "fn-swap": "F1 bis F12 ohne Fn-Taste; Sonderfunktionen dann mit Fn."
+        "dpi": qsTr("Wie weit der Zeiger pro Zentimeter Mausbewegung fährt."),
+        "dpi-extended": qsTr("Wie weit der Zeiger pro Zentimeter Mausbewegung fährt."),
+        "hires-smooth-resolution": qsTr("Mausrad in feinen Schritten statt Zeile für Zeile."),
+        "scroll-ratchet": qsTr("Spürbare Rasten oder freies Durchdrehen des Rads."),
+        "smart-shift": qsTr("Ab dieser Drehgeschwindigkeit schaltet das Rad in den Freilauf."),
+        "fn-swap": qsTr("F1 bis F12 ohne Fn-Taste; Sonderfunktionen dann mit Fn.")
     })
-    readonly property var values: ({ "Freespinning": "Freilauf", "Ratcheted": "Rasten", "True": "An", "False": "Aus" })
+    readonly property var values: ({ "Freespinning": qsTr("Freilauf"), "Ratcheted": qsTr("Rasten"), "True": qsTr("An"), "False": qsTr("Aus") })
     function refresh() { ctl.runAsync("logi", ["logi"]) }
     onActiveChanged: if (active) refresh()
     Timer { interval: 15000; repeat: true; running: page.active; onTriggered: page.refresh() }
@@ -50,7 +50,7 @@ ColumnLayout {
                 page.logi = r && r.ok ? r : null;
                 page.error = r && !r.ok ? (r.error || "") : "";
             } else if (tag.startsWith("logi-set:")) {
-                page.error = r.ok ? "" : (r.error || "Konnte nicht gesetzt werden");
+                page.error = r.ok ? "" : (r.error || qsTr("Konnte nicht gesetzt werden"));
                 page.refresh();
             }
         }
@@ -59,16 +59,16 @@ ColumnLayout {
     function isOn(v) { return ["true", "on", "yes", "1"].includes(String(v).toLowerCase()) }
 
     NGroup {
-        title: "Logitech"
+        title: qsTr("Logitech")
         Layout.fillWidth: true
         visible: !page.logi || page.logi.devices.length === 0
         NRow {
-            title: page.logi ? "Kein Logitech-Gerät gefunden" : "Logitech-Geräte"
+            title: page.logi ? qsTr("Kein Logitech-Gerät gefunden") : qsTr("Logitech-Geräte")
             divider: false
-            subtitle: !ctl.installed("solaar") ? "Solaar fehlt (Paket solaar)."
+            subtitle: !ctl.installed("solaar") ? qsTr("Solaar fehlt (Paket solaar).")
                 : page.error ? page.error
-                : page.logi ? "Empfänger (Unifying/Bolt) einstecken oder die Maus per Bluetooth koppeln."
-                : "Suche …"
+                : page.logi ? qsTr("Empfänger (Unifying/Bolt) einstecken oder die Maus per Bluetooth koppeln.")
+                : qsTr("Suche …")
         }
     }
 
@@ -80,12 +80,12 @@ ColumnLayout {
             Layout.fillWidth: true
             title: modelData.name
             NRow {
-                title: devGroup.modelData.kind === "mouse" ? "Maus" : devGroup.modelData.kind === "keyboard" ? "Tastatur" : (devGroup.modelData.kind || "Gerät")
+                title: devGroup.modelData.kind === "mouse" ? qsTr("Maus") : devGroup.modelData.kind === "keyboard" ? qsTr("Tastatur") : (devGroup.modelData.kind || qsTr("Gerät"))
                 divider: devGroup.modelData.settings.length > 0
-                subtitle: !devGroup.modelData.online ? "Nicht verbunden (aus oder schläft)"
+                subtitle: !devGroup.modelData.online ? qsTr("Nicht verbunden (aus oder schläft)")
                     : devGroup.modelData.battery !== null && devGroup.modelData.battery !== undefined
-                        ? "Akku " + devGroup.modelData.battery + " %" + (devGroup.modelData.charging ? " · lädt" : "")
-                        : "Akkustand unbekannt"
+                        ? qsTr("Akku ") + devGroup.modelData.battery + " %" + (devGroup.modelData.charging ? qsTr(" · lädt") : "")
+                        : qsTr("Akkustand unbekannt")
             }
             Repeater {
                 model: devGroup.modelData.settings.filter(s => s.kind !== "other" && s.value !== null)
@@ -121,17 +121,17 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Tasten, Gesten und Apps"
+        title: qsTr("Tasten, Gesten und Apps")
         Layout.fillWidth: true
         visible: !!page.logi && page.logi.devices.length > 0
         NRow {
-            title: "Tasten belegen und Regeln je App"
+            title: qsTr("Tasten belegen und Regeln je App")
             divider: false
-            subtitle: "Öffnet Solaar: Tasten umleiten, Gesten und Regeln (z. B. andere Belegung in einer App)."
+            subtitle: qsTr("Öffnet Solaar: Tasten umleiten, Gesten und Regeln (z. B. andere Belegung in einer App).")
             Rectangle {
                 width: openLabel.implicitWidth + 28; height: 32; radius: 16
                 color: om.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
-                Text { id: openLabel; anchors.centerIn: parent; text: "Solaar öffnen"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                Text { id: openLabel; anchors.centerIn: parent; text: qsTr("Solaar öffnen"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                 MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("solaar") }
             }
         }

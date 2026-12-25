@@ -12,6 +12,7 @@ use crate::desktop::App;
 use crate::dock_widgets::Kind;
 use crate::text::Weight;
 use nocta_design::tokens;
+use nocta_i18n::{pick, tr};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -129,7 +130,7 @@ pub const SPACERS: [(&str, &str); 3] = [(GAP, "Platzhalter"), (FLEX, "Freier Pla
 const WIDGET: &str = "widget:";
 
 fn spacer(id: &str) -> Option<(Tile, &'static str)> {
-    let name = SPACERS.iter().find(|s| s.0 == id)?.1;
+    let name = tr(SPACERS.iter().find(|s| s.0 == id)?.1);
     Some((
         if id == GAP {
             Tile::Gap
@@ -822,15 +823,15 @@ pub fn menu_items(e: &Entry) -> Vec<(MenuAction, &'static str)> {
     let mut v = Vec::new();
     if e.app.is_some() {
         if e.running() {
-            v.push((MenuAction::NewWindow, "Neues Fenster"));
+            v.push((MenuAction::NewWindow, tr("Neues Fenster")));
         }
-        v.push(if e.pinned { (MenuAction::Unpin, "Aus dem Dock entfernen") } else { (MenuAction::Pin, "Im Dock behalten") });
+        v.push(if e.pinned { (MenuAction::Unpin, tr("Aus dem Dock entfernen")) } else { (MenuAction::Pin, tr("Im Dock behalten")) });
     }
     if matches!(e.tile, Tile::Widget(_)) {
-        v.push((MenuAction::Unpin, "Aus dem Dock entfernen"));
+        v.push((MenuAction::Unpin, tr("Aus dem Dock entfernen")));
     }
     if e.running() {
-        v.push((MenuAction::Quit, if e.windows.len() > 1 { "Alle Fenster schließen" } else { "Beenden" }));
+        v.push((MenuAction::Quit, if e.windows.len() > 1 { tr("Alle Fenster schließen") } else { pick("Beenden", "Quit") }));
     }
     v
 }
@@ -838,11 +839,11 @@ pub fn menu_items(e: &Entry) -> Vec<(MenuAction, &'static str)> {
 /// Menüpunkte für das Dock selbst, in jedem Menü zuunterst
 pub fn menu_common(look: &Look) -> Vec<(MenuAction, &'static str)> {
     let hide = if look.hide == Hide::Never {
-        (MenuAction::Hide(true), "Automatisch verstecken")
+        (MenuAction::Hide(true), tr("Automatisch verstecken"))
     } else {
-        (MenuAction::Hide(false), "Immer zeigen")
+        (MenuAction::Hide(false), tr("Immer zeigen"))
     };
-    vec![(MenuAction::Edit, "Dock bearbeiten"), hide, (MenuAction::Settings, "Alle Einstellungen …")]
+    vec![(MenuAction::Edit, tr("Dock bearbeiten")), hide, (MenuAction::Settings, tr("Alle Einstellungen …"))]
 }
 
 #[cfg(test)]

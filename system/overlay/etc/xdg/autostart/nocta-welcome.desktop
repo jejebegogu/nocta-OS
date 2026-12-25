@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Willkommen
-Comment=Rundgang beim ersten Anmelden (bis „Los geht’s“ gedrückt wurde)
+Name=Welcome
+Name[de]=Willkommen
+Comment=Tour at first sign-in (until “Let’s go” is pressed)
+Comment[de]=Rundgang beim ersten Anmelden (bis „Los geht’s“ gedrückt wurde)
 Exec=nocta-welcome
 OnlyShowIn=Nocta;
 NoDisplay=true

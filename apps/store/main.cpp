@@ -1,5 +1,6 @@
 // nocta-store: App-Center (Qt 6 / QML, D-006) über PackageKit, Flathub, WinGet und die
 // Herstellerquellen. Transparenter Grund, Glas vom Compositor.
+#include "i18n.h"
 #include "motion.h"
 #include "appactions.h"
 #include "appstream.h"
@@ -16,7 +17,8 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("App-Center");
+    nocta::installLanguage(app);
+    app.setApplicationName(nocta::tr("App-Center"));
     app.setDesktopFileName("nocta-store");
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);

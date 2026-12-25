@@ -25,8 +25,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
   Videoseite bei 100 und 125 % angesehen. YouTube selbst und echte GPU noch ungesehen.
 - Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
-  Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt 1.2
+  Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
   samt Kürzel und Knopf beim nächsten Start.
+
+### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
+- Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
+- Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.
+
+### 2026-12-25 · Ganz Nocta auf Englisch (D-160)
+- Einstellungen → System → „Sprache und Formate“ gilt ab der nächsten Anmeldung für Noctas eigene Oberfläche: Apps, Dock,
+  Leiste, Startmenü, Insel, Widgets, Anmeldung, Meldungen, Boot-Manager, Installer, Umbra-Startseite, App-Namen.
+- Die Suche in Einstellungen, Starter und Emoji-Liste findet deutsche und englische Wörter.
+- Nachweis: Test `nocta-i18n::sources` (jeder Text hat eine englische Fassung); englische Sitzung headless angesehen.
+  Auf dem echten PC noch ungesehen. Offen: KI-I18N-001.
 
 ### 2026-12-25 · Kreis unter jedem Finger auf dem Touchscreen (D-158)
 - Jede Berührung zeigt einen Kreis, auch mehrere Finger und über allen Apps; Schalter „Berührungen anzeigen“.
@@ -38,6 +49,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.
 - Google-Treffer der Form `/url?q=&url=…` führten ins Leere (Foto vom Nutzer), Verlauf des Suchfelds jetzt bis Violett.
 - `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt.
+
 ### 2026-12-25 · Touchpad-Gesten, ab Werk aus (D-157)
 - Eingabe & Geräte → Touchpad → „Touchpad-Gesten“, auch `nocta-ctl set touchpad_gestures on|off`: drei Finger zur Seite
   wechseln das Fenster, drei Finger hoch zeigen alle Fenster, Zoomen mit zwei Fingern bekommt die App.

@@ -35,10 +35,10 @@ ColumnLayout {
         return m
     }
     readonly property var notes: ({
-        "widget:launcher": "wie Super-Taste antippen", "widget:clock": "Klick: Mitteilungen", "widget:weather": "Ort unter „Widgets“",
-        "widget:media": "Klick: Pause", "widget:timer": "Restzeit als Kreis", "widget:system": "Prozessor und Speicher",
-        "widget:trash": "zeigt, ob etwas darin liegt",
-        "gap": "feste Lücke", "gap:flex": "füllt das gestreckte Dock"
+        "widget:launcher": qsTr("wie Super-Taste antippen"), "widget:clock": qsTr("Klick: Mitteilungen"), "widget:weather": qsTr("Ort unter „Widgets“"),
+        "widget:media": qsTr("Klick: Pause"), "widget:timer": qsTr("Restzeit als Kreis"), "widget:system": qsTr("Prozessor und Speicher"),
+        "widget:trash": qsTr("zeigt, ob etwas darin liegt"),
+        "gap": qsTr("feste Lücke"), "gap:flex": qsTr("füllt das gestreckte Dock")
     })
 
     // Startmenü: wo es aufgeht (`nocta-ctl start`)
@@ -51,7 +51,7 @@ ColumnLayout {
 
     function reload() {
         const r = ctl.run(["dock", "config"])
-        if (!r.ok) { error = r.error || "nocta-ctl nicht erreichbar"; return }
+        if (!r.ok) { error = r.error || qsTr("nocta-ctl nicht erreichbar"); return }
         error = ""
         if (JSON.stringify(r) !== JSON.stringify(cfg)) cfg = r
         if (!outputs.some(o => o.name === screen)) {
@@ -68,7 +68,7 @@ ColumnLayout {
                 if (!next.own[o.name]) next.own[o.name] = { on: true, look: Object.assign({}, next.look), items: next.items.slice() }
         const r = ctl.run(["dock", "save", JSON.stringify({ screens: next.screens, look: next.look, items: next.items, own: next.own })])
         if (r.ok) { error = ""; cfg = next }
-        else error = r.error || "nicht gespeichert"
+        else error = r.error || qsTr("nicht gespeichert")
     }
     // Dock im Entwurf `n`, das gerade bearbeitet wird
     function current(n) { return own && n.own[screen] ? n.own[screen] : n }
@@ -104,48 +104,48 @@ ColumnLayout {
     Text {
         visible: p.error !== ""
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Dock nicht einstellbar: " + p.error
+        text: qsTr("Dock nicht einstellbar: ") + p.error
         color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
     NGroup {
-        title: "Startmenü"
+        title: qsTr("Startmenü")
         Layout.fillWidth: true
         NRow {
-            title: "Startmenü öffnen"; divider: false
-            subtitle: p.startAt === "dock" ? "Super-Taste antippen. Liegt das Dock an der Seite, geht es daneben auf." : "Super-Taste antippen. Dem Dock weicht es aus."
+            title: qsTr("Startmenü öffnen"); divider: false
+            subtitle: p.startAt === "dock" ? qsTr("Super-Taste antippen. Liegt das Dock an der Seite, geht es daneben auf.") : qsTr("Super-Taste antippen. Dem Dock weicht es aus.")
             NSelect {
-                model: [{ value: "dock", label: "Über dem Dock" }, { value: "left", label: "Links unten" }, { value: "right", label: "Rechts unten" }, { value: "center", label: "Bildschirmmitte" }]
+                model: [{ value: "dock", label: qsTr("Über dem Dock") }, { value: "left", label: qsTr("Links unten") }, { value: "right", label: qsTr("Rechts unten") }, { value: "center", label: qsTr("Bildschirmmitte") }]
                 current: p.startAt
                 onPicked: (v) => {
                     const r = ctl.run(["start", "position", v])
                     if (r.ok) { p.error = ""; p.startAt = v }
-                    else p.error = r.error || "nicht gespeichert"
+                    else p.error = r.error || qsTr("nicht gespeichert")
                 }
             }
         }
     }
 
     NGroup {
-        title: "Bildschirme"
+        title: qsTr("Bildschirme")
         visible: !!p.cfg
         Layout.fillWidth: true
         NRow {
-            title: "Dock zeigen"
+            title: qsTr("Dock zeigen")
             divider: p.own
-            subtitle: !p.cfg ? "" : p.cfg.screens === "primary" ? "Wandert mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird."
-                    : p.cfg.screens === "mirror" ? "Überall dasselbe Dock, auch mit den offenen Apps."
-                    : "Jeder Bildschirm hat eigene Apps, eigene Größe und eigene Lage."
+            subtitle: !p.cfg ? "" : p.cfg.screens === "primary" ? qsTr("Wandert mit, wenn ein anderer Bildschirm zum Hauptbildschirm wird.")
+                    : p.cfg.screens === "mirror" ? qsTr("Überall dasselbe Dock, auch mit den offenen Apps.")
+                    : qsTr("Jeder Bildschirm hat eigene Apps, eigene Größe und eigene Lage.")
             NSelect {
-                model: [{ value: "primary", label: "Nur Hauptbildschirm" }, { value: "mirror", label: "Gleich auf allen" }, { value: "own", label: "Je Bildschirm eigenes" }]
+                model: [{ value: "primary", label: qsTr("Nur Hauptbildschirm") }, { value: "mirror", label: qsTr("Gleich auf allen") }, { value: "own", label: qsTr("Je Bildschirm eigenes") }]
                 current: p.cfg ? p.cfg.screens : "primary"
                 onPicked: (v) => p.save(n => n.screens = v)
             }
         }
         NRow {
             visible: p.own
-            title: "Bildschirm"
-            subtitle: "Alles weiter unten gilt für diesen Bildschirm."
+            title: qsTr("Bildschirm")
+            subtitle: qsTr("Alles weiter unten gilt für diesen Bildschirm.")
             NSelect {
                 implicitWidth: 260
                 model: p.outputs.map(o => ({ value: o.name, label: p.label(o) }))
@@ -155,18 +155,18 @@ ColumnLayout {
         }
         NRow {
             visible: p.own
-            title: "Dock auf diesem Bildschirm"; divider: false
+            title: qsTr("Dock auf diesem Bildschirm"); divider: false
             NSwitch { checked: !!p.dock && p.dock.on; onToggled: p.save(n => p.current(n).on = checked) }
         }
     }
 
     NGroup {
-        title: "Aussehen"
+        title: qsTr("Aussehen")
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         NRow {
-            title: "Größe"
-            subtitle: "Passt nicht alles auf den Bildschirm, werden die Symbole von selbst kleiner."
+            title: qsTr("Größe")
+            subtitle: qsTr("Passt nicht alles auf den Bildschirm, werden die Symbole von selbst kleiner.")
             Row {
                 spacing: 12
                 NSlider {
@@ -179,50 +179,50 @@ ColumnLayout {
                     onMoved: grow.restart()
                     onPressedChanged: if (!pressed) { grow.stop(); p.setLook("size", Math.round(value)) }
                     Timer { id: grow; interval: 150; onTriggered: p.setLook("size", Math.round(size.value)) }
-                    Accessible.name: "Größe des Docks"
+                    Accessible.name: qsTr("Größe des Docks")
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignRight
-                    text: Math.round(size.value) + " px"
+                    text: Math.round(size.value) + qsTr(" px")
                     color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
                 }
             }
         }
         NRow {
-            title: "Position"
+            title: qsTr("Position")
             NSelect {
-                model: [{ value: "bottom", label: "Unten" }, { value: "left", label: "Links" }, { value: "right", label: "Rechts" }]
+                model: [{ value: "bottom", label: qsTr("Unten") }, { value: "left", label: qsTr("Links") }, { value: "right", label: qsTr("Rechts") }]
                 current: p.look ? p.look.edge : "bottom"
                 onPicked: (v) => p.setLook("edge", v)
             }
         }
         NRow {
-            title: "Ausrichtung"
+            title: qsTr("Ausrichtung")
             NSelect {
                 model: p.look && p.look.edge !== "bottom"
-                    ? [{ value: "start", label: "Oben" }, { value: "center", label: "Mitte" }, { value: "end", label: "Unten" }]
-                    : [{ value: "start", label: "Links" }, { value: "center", label: "Mitte" }, { value: "end", label: "Rechts" }]
+                    ? [{ value: "start", label: qsTr("Oben") }, { value: "center", label: qsTr("Mitte") }, { value: "end", label: qsTr("Unten") }]
+                    : [{ value: "start", label: qsTr("Links") }, { value: "center", label: qsTr("Mitte") }, { value: "end", label: qsTr("Rechts") }]
                 current: p.look ? p.look.align : "center"
                 onPicked: (v) => p.setLook("align", v)
             }
         }
         NRow {
-            title: "Über die ganze Kante strecken"; divider: false
+            title: qsTr("Über die ganze Kante strecken"); divider: false
             NSwitch { checked: !!p.look && p.look.stretch; onToggled: p.setLook("stretch", checked) }
         }
     }
 
     NGroup {
-        title: "Verhalten"
+        title: qsTr("Verhalten")
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         NRow {
-            title: "Verstecken"
-            subtitle: !p.look || p.look.hide === "never" ? "Das Dock bleibt stehen."
-                    : p.look.hide === "auto" ? "Klappt aus, wenn die Maus den Bildschirmrand berührt."
-                    : "Weicht nur, wenn ein Fenster im Weg ist. Am Bildschirmrand kommt es zurück."
+            title: qsTr("Verstecken")
+            subtitle: !p.look || p.look.hide === "never" ? qsTr("Das Dock bleibt stehen.")
+                    : p.look.hide === "auto" ? qsTr("Klappt aus, wenn die Maus den Bildschirmrand berührt.")
+                    : qsTr("Weicht nur, wenn ein Fenster im Weg ist. Am Bildschirmrand kommt es zurück.")
             NSelect {
-                model: [{ value: "never", label: "Nie" }, { value: "auto", label: "Automatisch" }, { value: "smart", label: "Nur vor Fenstern" }]
+                model: [{ value: "never", label: qsTr("Nie") }, { value: "auto", label: qsTr("Automatisch") }, { value: "smart", label: qsTr("Nur vor Fenstern") }]
                 current: p.look ? p.look.hide : "never"
                 onPicked: (v) => p.setLook("hide", v)
             }
@@ -230,24 +230,24 @@ ColumnLayout {
         NRow {
             id: winRow
             readonly property bool fixed: !!p.look && p.look.hide === "never"
-            title: "Fenster"
+            title: qsTr("Fenster")
             opacity: fixed ? 1 : 0.45
-            subtitle: !fixed ? "Nur, wenn das Dock stehen bleibt. Versteckt nutzen Fenster den ganzen Platz."
-                    : p.look.windows === "beside" ? "Maximierte Fenster enden vor dem Dock."
-                    : p.look.windows === "under" ? "Fenster nutzen den ganzen Platz, das Dock liegt davor."
-                    : "Fenster verdecken das Dock. Am Bildschirmrand kommt es nach vorn."
+            subtitle: !fixed ? qsTr("Nur, wenn das Dock stehen bleibt. Versteckt nutzen Fenster den ganzen Platz.")
+                    : p.look.windows === "beside" ? qsTr("Maximierte Fenster enden vor dem Dock.")
+                    : p.look.windows === "under" ? qsTr("Fenster nutzen den ganzen Platz, das Dock liegt davor.")
+                    : qsTr("Fenster verdecken das Dock. Am Bildschirmrand kommt es nach vorn.")
             NSelect {
                 enabled: winRow.fixed
-                model: [{ value: "beside", label: "Zwischen Dock und Leiste" }, { value: "under", label: "Unter dem Dock" }, { value: "over", label: "Über dem Dock" }]
+                model: [{ value: "beside", label: qsTr("Zwischen Dock und Leiste") }, { value: "under", label: qsTr("Unter dem Dock") }, { value: "over", label: qsTr("Über dem Dock") }]
                 current: p.look ? p.look.windows : "beside"
                 onPicked: (v) => p.setLook("windows", v)
             }
         }
         NRow {
-            title: "Offene Apps zeigen"; divider: false
-            subtitle: "Apps, die laufen, aber nicht fest im Dock liegen"
+            title: qsTr("Offene Apps zeigen"); divider: false
+            subtitle: qsTr("Apps, die laufen, aber nicht fest im Dock liegen")
             NSelect {
-                model: [{ value: "all", label: "Alle" }, { value: "screen", label: "Nur von diesem Bildschirm" }, { value: "off", label: "Keine" }]
+                model: [{ value: "all", label: qsTr("Alle") }, { value: "screen", label: qsTr("Nur von diesem Bildschirm") }, { value: "off", label: qsTr("Keine") }]
                 current: p.look ? p.look.running : "all"
                 onPicked: (v) => p.setLook("running", v)
             }
@@ -255,14 +255,14 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Im Dock"
+        title: qsTr("Im Dock")
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         ColumnLayout {
             Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Ziehen ändert die Reihenfolge, × entfernt. Geht auch ohne diese Seite: im Dock ziehen oder Rechtsklick → „Dock bearbeiten“."
+                text: qsTr("Ziehen ändert die Reihenfolge, × entfernt. Geht auch ohne diese Seite: im Dock ziehen oder Rechtsklick → „Dock bearbeiten“.")
                 color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
             }
             Rectangle {
@@ -275,7 +275,7 @@ ColumnLayout {
                 Behavior on color { ColorAnimation { duration: Theme.durationHover } }
                 Text {
                     visible: !!p.dock && p.dock.items.length === 0
-                    anchors.centerIn: parent; text: "leer"
+                    anchors.centerIn: parent; text: qsTr("leer")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                 }
                 Flow {
@@ -289,7 +289,7 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Widgets und Platzhalter hinzufügen"
+        title: qsTr("Widgets und Platzhalter hinzufügen")
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         Flow {
@@ -302,14 +302,14 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Apps hinzufügen"
+        title: qsTr("Apps hinzufügen")
         visible: !!p.look && p.dock.on
         Layout.fillWidth: true
         ColumnLayout {
             Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
             NTextField {
                 Layout.fillWidth: true
-                placeholderText: "Apps durchsuchen"
+                placeholderText: qsTr("Apps durchsuchen")
                 onTextChanged: p.query = text.trim().toLowerCase()
             }
             Flow {
@@ -320,7 +320,7 @@ ColumnLayout {
             }
             Text {
                 visible: found.list.length === 0
-                text: p.query === "" ? "Alle Apps liegen schon im Dock." : "Keine App gefunden."
+                text: p.query === "" ? qsTr("Alle Apps liegen schon im Dock.") : qsTr("Keine App gefunden.")
                 color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
             }
         }

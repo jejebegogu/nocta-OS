@@ -46,10 +46,6 @@ pub fn categories_for_app_id(app_id: &str) -> String {
     find_entry(&data_dirs(), app_id).map(|e| e.categories).unwrap_or_default()
 }
 
-fn lang() -> String {
-    std::env::var("LANG").unwrap_or_default().split(['_', '.']).next().unwrap_or("").to_string()
-}
-
 /// Icon der App mit dieser `app_id` als Pixmap `size`×`size`, `None` ohne passendes Icon.
 pub fn for_app_id(app_id: &str, size: u32) -> Option<Pixmap> {
     if app_id.is_empty() || size == 0 {
@@ -85,7 +81,7 @@ fn data_dirs() -> Vec<PathBuf> {
 /// Genaueste passende Starterdatei: Desktop-ID vor StartupWMClass, Icon und zuletzt Programmname
 /// (sonst bekäme jedes foot-Fenster das Symbol eines Installers, der über foot startet).
 fn find_entry(dirs: &[PathBuf], app_id: &str) -> Option<Entry> {
-    let lang = lang();
+    let lang = nocta_i18n::lang();
     let mut best: Option<(usize, Entry)> = None;
     for dir in dirs {
         let Ok(rd) = std::fs::read_dir(dir.join("applications")) else { continue };

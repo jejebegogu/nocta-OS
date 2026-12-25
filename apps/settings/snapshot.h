@@ -4,6 +4,7 @@
 //   create BESCHREIBUNG → {"id":N}
 //   restore ID → {"ok":true,"reboot_required":true,…}
 #pragma once
+#include "i18n.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QObject>
@@ -64,8 +65,8 @@ private:
             p->deleteLater();
             m_busy.clear();
             if (st != QProcess::NormalExit || code != 0) {
-                m_error = code == 126 ? QStringLiteral("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.")
-                        : !err.isEmpty() ? err : QStringLiteral("nocta-snapshot ist fehlgeschlagen (Code %1).").arg(code);
+                m_error = code == 126 ? nocta::tr("Keine Berechtigung – das Administrator-Passwort wurde nicht bestätigt.")
+                        : !err.isEmpty() ? err : nocta::tr("nocta-snapshot ist fehlgeschlagen (Code %1).").arg(code);
                 emit busyChanged();
                 return;
             }
@@ -76,7 +77,7 @@ private:
             if (e != QProcess::FailedToStart) return;
             p->deleteLater();
             m_busy.clear();
-            m_error = QStringLiteral("nocta-snapshot wurde nicht gefunden.");
+            m_error = nocta::tr("nocta-snapshot wurde nicht gefunden.");
             emit busyChanged();
         });
         p->start(program(), args);

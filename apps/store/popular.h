@@ -4,6 +4,7 @@
 // App-Center selbst über `nocta-app-install --json` (Fortschritt als JSON-Zeilen, Passwort
 // über pkexec); nur Steam läuft im Terminal (nocta-steam-install fragt Lizenz und Passwort).
 #pragma once
+#include "i18n.h"
 #include "appactions.h"
 #include <QFile>
 #include <QJsonDocument>
@@ -58,7 +59,7 @@ public:
                 ok = QProcess::startDetached(QStandardPaths::findExecutable(e.cmd, path()), {});
             } else if (e.id == "steam") {
                 // Nocta-Terminal (D-140), foot nur als Rückfall
-                const QString title = e.name + " installieren";
+                const QString title = nocta::tr("%1 installieren").arg(e.name);
                 ok = QProcess::startDetached("nocta-terminal", {"--title", title, "-e", "/usr/bin/nocta-steam-install"})
                      || QProcess::startDetached("foot", {"--title", title, "/usr/bin/nocta-steam-install"});
             } else {
@@ -93,17 +94,17 @@ private:
     struct Entry { QString id, name, summary, cmd, flatpak, icon; };
     static QList<Entry> entries() {
         return {
-            {"steam", "Steam", "Spiele von Valve, mit Proton für Windows-Spiele", "steam", {}, "steam"},
-            {"discord", "Discord", "Chat und Sprachkanäle · von Flathub", {}, "com.discordapp.Discord", "com.discordapp.Discord"},
-            {"spotify", "Spotify", "Musik und Podcasts · von Flathub", {}, "com.spotify.Client", "com.spotify.Client"},
-            {"whatsapp", "WhatsApp", "WhatsApp Web als eigenes Fenster (keine offizielle Linux-App)", "nocta-webapp", {}, "nocta-whatsapp"},
-            {"obsidian", "Obsidian", "Notizen in Markdown · von Flathub", {}, "md.obsidian.Obsidian", "md.obsidian.Obsidian"},
-            {"obs", "OBS Studio", "Aufnehmen und streamen · von Flathub", {}, "com.obsproject.Studio", "com.obsproject.Studio"},
-            {"gimp", "GIMP", "Bildbearbeitung · von Flathub", {}, "org.gimp.GIMP", "org.gimp.GIMP"},
-            {"azahar", "Azahar", "Nintendo-3DS-Emulator · von Flathub", {}, "org.azahar_emu.Azahar", "org.azahar_emu.Azahar"},
-            {"claude", "Claude", "KI von Anthropic · offizielle Linux-App (Beta)", "claude-desktop", {}, "claude-desktop"},
-            {"chatgpt", "ChatGPT", "KI von OpenAI · offizielle Linux-App (Vorschau)", "chatgpt", {}, "chatgpt"},
-            {"artcraft", "ArtCraft", "Launcher für PhotoCraft, FilmCraft und die Craft-Apps", "artcraft-launcher", {}, "artcraft-launcher"},
+            {"steam", "Steam", nocta::tr("Spiele von Valve, mit Proton für Windows-Spiele"), "steam", {}, "steam"},
+            {"discord", "Discord", nocta::tr("Chat und Sprachkanäle · von Flathub"), {}, "com.discordapp.Discord", "com.discordapp.Discord"},
+            {"spotify", "Spotify", nocta::tr("Musik und Podcasts · von Flathub"), {}, "com.spotify.Client", "com.spotify.Client"},
+            {"whatsapp", "WhatsApp", nocta::tr("WhatsApp Web als eigenes Fenster (keine offizielle Linux-App)"), "nocta-webapp", {}, "nocta-whatsapp"},
+            {"obsidian", "Obsidian", nocta::tr("Notizen in Markdown · von Flathub"), {}, "md.obsidian.Obsidian", "md.obsidian.Obsidian"},
+            {"obs", "OBS Studio", nocta::tr("Aufnehmen und streamen · von Flathub"), {}, "com.obsproject.Studio", "com.obsproject.Studio"},
+            {"gimp", "GIMP", nocta::tr("Bildbearbeitung · von Flathub"), {}, "org.gimp.GIMP", "org.gimp.GIMP"},
+            {"azahar", "Azahar", nocta::tr("Nintendo-3DS-Emulator · von Flathub"), {}, "org.azahar_emu.Azahar", "org.azahar_emu.Azahar"},
+            {"claude", "Claude", nocta::tr("KI von Anthropic · offizielle Linux-App (Beta)"), "claude-desktop", {}, "claude-desktop"},
+            {"chatgpt", "ChatGPT", nocta::tr("KI von OpenAI · offizielle Linux-App (Vorschau)"), "chatgpt", {}, "chatgpt"},
+            {"artcraft", "ArtCraft", nocta::tr("Launcher für PhotoCraft, FilmCraft und die Craft-Apps"), "artcraft-launcher", {}, "artcraft-launcher"},
         };
     }
     // Flatpak-App installiert? Exportierte Desktop-Einträge (Konto oder System) reichen als Beleg.

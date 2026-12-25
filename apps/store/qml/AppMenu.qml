@@ -87,20 +87,20 @@ T.Popup {
         Entry {
             visible: m.desktop !== ""
             glyph: "desktop"; done: m.hasShortcut
-            text: m.hasShortcut ? "Verknüpfung liegt auf dem Desktop" : "Desktop-Verknüpfung erstellen"
+            text: m.hasShortcut ? qsTr("Verknüpfung liegt auf dem Desktop") : qsTr("Desktop-Verknüpfung erstellen")
             onActivated: { m.shortcut(); m.close() }
         }
         Entry {
             visible: m.desktop !== ""
             glyph: "pin"; done: m.pinned
-            text: m.pinned ? "Im Dock angeheftet" : "An Dock anheften"
+            text: m.pinned ? qsTr("Im Dock angeheftet") : qsTr("An Dock anheften")
             onActivated: { m.pin(); m.close() }
         }
         Rectangle { visible: m.desktop !== "" && m.removable; width: parent.width; height: 1; color: Theme.colorDivider }
         Entry {
             visible: m.removable
             glyph: "trash"; danger: true
-            text: m.confirming ? "Wirklich deinstallieren?" : "Deinstallieren"
+            text: m.confirming ? qsTr("Wirklich deinstallieren?") : qsTr("Deinstallieren")
             onActivated: if (m.confirming) { m.uninstall(); m.close() } else m.confirming = true
         }
     }

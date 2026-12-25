@@ -13,6 +13,7 @@ use crate::launcher;
 use crate::text::Weight;
 use nocta_design::motion::Anim;
 use nocta_design::tokens;
+use nocta_i18n::tr;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -670,7 +671,7 @@ impl Start {
             shown = &shown[shown.chars().next().map_or(0, char::len_utf8)..];
         }
         if self.query.is_empty() {
-            ui.c.text("Apps und Einstellungen suchen", size, Weight::Medium, tx, cy, t.color("text-tertiary"));
+            ui.c.text(tr("Apps und Einstellungen suchen"), size, Weight::Medium, tx, cy, t.color("text-tertiary"));
         } else {
             ui.c.text(shown, size, Weight::Medium, tx, cy, t.color("text-primary"));
         }
@@ -681,9 +682,9 @@ impl Start {
     fn draw_head(&self, ui: &mut Ui<Hit>) {
         let t = tokens();
         let cy = PAD + FIELD + HEAD / 2.0 + 3.0;
-        let title = if self.all { "Alle Apps" } else { "Angeheftet" };
+        let title = if self.all { tr("Alle Apps") } else { tr("Angeheftet") };
         ui.c.text(title, t.typography.size_body as f32, Weight::SemiBold, PAD + 8.0, cy, t.color("text-secondary"));
-        let (label, hit) = if self.all { ("Angeheftet", Hit::Pinned) } else { ("Alle Apps", Hit::AllApps) };
+        let (label, hit) = if self.all { (tr("Angeheftet"), Hit::Pinned) } else { (tr("Alle Apps"), Hit::AllApps) };
         let w = ui.c.width(label, t.typography.size_body as f32, Weight::SemiBold) + 28.0;
         ui.pill(Rect::new(WIDTH as f32 - PAD - w, cy - 13.0, w, 26.0), label, hit, false);
     }
@@ -707,8 +708,8 @@ impl Start {
         if list.is_empty() {
             let size = t.typography.size_body as f32;
             let col = fade(t.color("text-tertiary"), alpha);
-            c.center("Noch nichts angeheftet", size, Weight::SemiBold, v.cx() + dx, v.y + 90.0, col);
-            c.center("Rechtsklick auf eine App, dann „An Startmenü anheften“", size, Weight::Medium, v.cx() + dx, v.y + 112.0, col);
+            c.center(tr("Noch nichts angeheftet"), size, Weight::SemiBold, v.cx() + dx, v.y + 90.0, col);
+            c.center(tr("Rechtsklick auf eine App, dann „An Startmenü anheften“"), size, Weight::Medium, v.cx() + dx, v.y + 112.0, col);
         }
         self.spots.retain(|i, _| list.contains(i));
         for (n, i) in list.iter().enumerate() {
@@ -753,7 +754,7 @@ impl Start {
         let rows = self.rows(page);
         let size = t.typography.size_body_lg as f32;
         if rows.is_empty() {
-            c.center("Nichts gefunden", size, Weight::Medium, v.cx() + dx, v.y + 60.0, fade(t.color("text-tertiary"), alpha));
+            c.center(tr("Nichts gefunden"), size, Weight::Medium, v.cx() + dx, v.y + 60.0, fade(t.color("text-tertiary"), alpha));
             return;
         }
         // Auswahlmarke gleitet zwischen den Zeilen
@@ -794,7 +795,7 @@ impl Start {
                     c.text(&name, size, Weight::Medium, r.x + 52.0, r.cy(), fade(col, alpha));
                     if selected {
                         let col = fade(t.color("text-tertiary"), alpha);
-                        c.right("Enter", t.typography.size_caption as f32, Weight::Medium, r.x + r.w - 14.0, r.cy(), col);
+                        c.right(tr("Enter"), t.typography.size_caption as f32, Weight::Medium, r.x + r.w - 14.0, r.cy(), col);
                     }
                 }
             }
@@ -843,6 +844,7 @@ impl Start {
         if self.power {
             let mut right = x - 28.0 + 40.0 * (1.0 - open);
             for (i, (label, a)) in POWER.iter().enumerate().rev() {
+                let label = tr(label);
                 let pw = ui.c.width(label, size, Weight::SemiBold) + 28.0;
                 let r = Rect::new(right - pw, cy - 16.0, pw, 32.0);
                 right -= pw + 8.0;
@@ -874,9 +876,9 @@ impl Start {
         let Some(menu) = &self.menu else { return };
         let id = &self.apps[menu.app].id;
         let rows = [
-            "Öffnen",
-            if self.pins.contains(id) { "Vom Startmenü lösen" } else { "An Startmenü anheften" },
-            if self.dock.contains(id) { "Aus dem Dock entfernen" } else { "Im Dock behalten" },
+            tr("Öffnen"),
+            if self.pins.contains(id) { tr("Vom Startmenü lösen") } else { tr("An Startmenü anheften") },
+            if self.dock.contains(id) { tr("Aus dem Dock entfernen") } else { tr("Im Dock behalten") },
         ];
         let body = Rect::new(menu.x, menu.y, MENU_W, rows.len() as f32 * MENU_ROW + 12.0);
         ui.zone(body, Hit::MenuBody);

@@ -1,14 +1,16 @@
 #!/bin/sh
 # Bildschirmfoto (D-043): Druck = ganzer Bildschirm (unter dem Zeiger), Umschalt+Druck oder
 # Super+Umschalt+S (wie Windows) = Bereich
-# wählen (nocta-shot). Speichert nach ~/Bilder/Bildschirmfotos (XDG-Bilderordner) und legt das
+# wählen (nocta-shot). Speichert nach ~/Bilder/Bildschirmfotos bzw. …/Screenshots (XDG-Bilderordner) und legt das
 # Bild in die Zwischenablage. Nutzt grim über wlr-screencopy.
 # Der Compositor hält alle Bildschirme beim Tastendruck an und liefert grim genau diese Pixel
 # (D-103); ohne Kürzel gestartet, bittet das Skript selbst darum.
 set -u
-dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Bilder")/Bildschirmfotos"
+# shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
+. "${0%/*}/../lib/nocta/i18n.sh"
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Bilder")/$(t Bildschirmfotos Screenshots)"
 mkdir -p "$dir" || exit 1
-file="$dir/Bildschirmfoto $(date '+%Y-%m-%d %H-%M-%S').png"
+file="$dir/$(t Bildschirmfoto Screenshot) $(date '+%Y-%m-%d %H-%M-%S').png"
 area=false
 [ "${1:-}" = "--bereich" ] && area=true
 if [ -z "${NOCTA_FROZEN:-}" ] && [ -n "${NOCTA_IPC:-}" ]; then
@@ -47,5 +49,7 @@ else
 fi
 nocta-ctl sound play screenshot &
 wl-copy --type image/png < "$file" 2>/dev/null &
-notify-send -h boolean:suppress-sound:true -a Bildschirmfoto -i "$file" "Bildschirmfoto gespeichert" "$(basename "$file") – auch in der Zwischenablage" 2>/dev/null
+notify-send -h boolean:suppress-sound:true -a "$(t Bildschirmfoto Screenshot)" -i "$file" \
+    "$(t "Bildschirmfoto gespeichert" "Screenshot saved")" \
+    "$(basename "$file") – $(t "auch in der Zwischenablage" "also on the clipboard")" 2>/dev/null
 exit 0

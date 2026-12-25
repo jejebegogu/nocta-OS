@@ -34,8 +34,9 @@ import io, json, pathlib, sys, zipfile
 root = pathlib.Path(sys.argv[1])
 crx = (root / "system/overlay/usr/share/nocta/chromium/umbra-start.crx").read_bytes()
 packed = zipfile.ZipFile(io.BytesIO(crx[12 + int.from_bytes(crx[8:12], "little"):]))
-old = [p.name for p in (root / "design/chromium/start").iterdir()
-       if p.name not in packed.namelist() or packed.read(p.name) != p.read_bytes()]
+start = root / "design/chromium/start"
+source = {p.relative_to(start).as_posix(): p.read_bytes() for p in start.rglob("*") if p.is_file()}
+old = [n for n, data in source.items() if n not in packed.namelist() or packed.read(n) != data]
 listed = json.loads((root / "system/overlay/usr/lib/chromium/extensions/external_extensions.json").read_text())
 version = json.loads(packed.read("manifest.json"))["version"]
 if listed["jammbcohlmdoggbnmbolehjkleoeelcp"]["external_version"] != version:

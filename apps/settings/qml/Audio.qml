@@ -26,11 +26,11 @@ ColumnLayout {
     function toggleMute(id) { ctl.run(["set", "node_mute", String(id), "toggle"]); refresh() }
 
     NGroup {
-        title: "Ausgabe"
+        title: qsTr("Ausgabe")
         Layout.fillWidth: true
         NRow {
-            title: "Ausgabegerät"
-            subtitle: !page.audio ? "PipeWire nicht gefunden" : (page.audio.sinks.length === 0 ? "Kein Ausgabegerät erkannt" : "")
+            title: qsTr("Ausgabegerät")
+            subtitle: !page.audio ? qsTr("PipeWire nicht gefunden") : (page.audio.sinks.length === 0 ? qsTr("Kein Ausgabegerät erkannt") : "")
             NSelect {
                 enabled: !!page.audio && page.audio.sinks.length > 1
                 model: page.audio ? page.audio.sinks.map(d => ({ value: String(d.id), label: d.label })) : []
@@ -39,8 +39,8 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Lautstärke"
-            subtitle: !page.sink || !page.sink.volume ? "–" : (page.sink.volume.muted ? "Stumm" : page.pct(page.sink.volume.level) + (page.sink.volume.level > 1.0 ? " · verstärkt" : ""))
+            title: qsTr("Lautstärke")
+            subtitle: !page.sink || !page.sink.volume ? "–" : (page.sink.volume.muted ? qsTr("Stumm") : page.pct(page.sink.volume.level) + (page.sink.volume.level > 1.0 ? qsTr(" · verstärkt") : ""))
             divider: false
             RowLayout {
                 spacing: 10
@@ -65,12 +65,12 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Apps"
+        title: qsTr("Apps")
         Layout.fillWidth: true
         NRow {
             visible: !page.audio || page.audio.streams.length === 0
-            title: "Gerade spielt keine App Ton ab"
-            subtitle: "Sobald eine App Ton ausgibt, steht sie hier mit eigenem Regler."
+            title: qsTr("Gerade spielt keine App Ton ab")
+            subtitle: qsTr("Sobald eine App Ton ausgibt, steht sie hier mit eigenem Regler.")
             divider: false
         }
         Repeater {
@@ -80,7 +80,7 @@ ColumnLayout {
                 required property int index
                 title: modelData.label
                 icon: modelData.icon || ""
-                subtitle: !modelData.volume ? "" : (modelData.volume.muted ? "Stumm" : page.pct(modelData.volume.level))
+                subtitle: !modelData.volume ? "" : (modelData.volume.muted ? qsTr("Stumm") : page.pct(modelData.volume.level))
                 divider: index < page.audio.streams.length - 1
                 RowLayout {
                     spacing: 10
@@ -108,11 +108,11 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Eingabe"
+        title: qsTr("Eingabe")
         Layout.fillWidth: true
         NRow {
-            title: "Mikrofon"
-            subtitle: !page.audio ? "PipeWire nicht gefunden" : (page.audio.sources.length === 0 ? "Kein Mikrofon erkannt" : "")
+            title: qsTr("Mikrofon")
+            subtitle: !page.audio ? qsTr("PipeWire nicht gefunden") : (page.audio.sources.length === 0 ? qsTr("Kein Mikrofon erkannt") : "")
             NSelect {
                 enabled: !!page.audio && page.audio.sources.length > 1
                 model: page.audio ? page.audio.sources.map(d => ({ value: String(d.id), label: d.label })) : []
@@ -121,8 +121,8 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "Eingangspegel"
-            subtitle: !page.source || !page.source.volume ? "–" : (page.source.volume.muted ? "Stumm" : page.pct(page.source.volume.level))
+            title: qsTr("Eingangspegel")
+            subtitle: !page.source || !page.source.volume ? "–" : (page.source.volume.muted ? qsTr("Stumm") : page.pct(page.source.volume.level))
             divider: false
             NVolumeSlider {
                 id: mic

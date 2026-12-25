@@ -6,6 +6,7 @@
 //! (Inhibit „delay“) hält logind so lange auf, bis der Klang zu Ende ist, höchstens
 //! `sounds::MAX_HOLD`. Ohne Klang gibt der Dienst sofort frei.
 
+use nocta_i18n::{tf, tr};
 use nocta_shell::{control, sounds};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -41,7 +42,7 @@ fn login_sound(member: &str, start: bool, kind: &str) -> Option<&'static str> {
 
 fn inhibit(login: &Proxy) -> Option<zbus::zvariant::OwnedFd> {
     login
-        .call("Inhibit", &("shutdown:sleep", "Nocta", "Klang zu Ende spielen", "delay"))
+        .call("Inhibit", &("shutdown:sleep", "Nocta", tr("Klang zu Ende spielen"), "delay"))
         .map_err(|e| eprintln!("nocta-sounds: keine Verzögerungssperre: {e}"))
         .ok()
 }
@@ -114,8 +115,11 @@ fn usb_event(line: &str) -> Option<bool> {
 fn warn_battery(percent: u32) {
     // Ton allein sagt nichts; die Mitteilung erklärt ihn und bringt ihn über den Hinweis gleich mit
     let _ = Command::new("notify-send")
-        .args(["-a", "Energie", "-i", "battery-caution", "-u", "critical", "-h", "string:sound-name:battery-low"])
-        .args(["Akku fast leer", &format!("Noch {percent} %. Bitte das Netzteil anschließen.")])
+        .args(["-a", tr("Energie"), "-i", "battery-caution", "-u", "critical", "-h", "string:sound-name:battery-low"])
+        .args([
+            tr("Akku fast leer"),
+            &tf!("Noch {percent} %. Bitte das Netzteil anschließen.", "{percent}% left. Please connect the charger."),
+        ])
         .status();
 }
 

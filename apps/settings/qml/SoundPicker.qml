@@ -60,7 +60,7 @@ FocusScope {
             }
             RowLayout {
                 spacing: Theme.spacingSm
-                TextButton { text: "Nach oben"; enabled: String(files.parentFolder) !== ""; onClicked: p.go(files.parentFolder) }
+                TextButton { text: qsTr("Nach oben"); enabled: String(files.parentFolder) !== ""; onClicked: p.go(files.parentFolder) }
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideLeft
                     text: decodeURIComponent(String(files.folder).replace(/^file:\/\//, "")) || "/"
@@ -103,7 +103,7 @@ FocusScope {
                 }
                 Text {
                     anchors.centerIn: parent; visible: files.count === 0
-                    text: "Hier liegen keine Ordner oder Tondateien"
+                    text: qsTr("Hier liegen keine Ordner oder Tondateien")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
             }
@@ -111,12 +111,12 @@ FocusScope {
                 spacing: Theme.spacingSm
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                    text: p.error !== "" ? p.error : (p.busy ? "Wird eingelesen …" : "Anklicken spielt die Datei vor.")
+                    text: p.error !== "" ? p.error : (p.busy ? qsTr("Wird eingelesen …") : qsTr("Anklicken spielt die Datei vor."))
                     color: p.error !== "" ? Theme.colorDanger : Theme.colorTextTertiary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
-                TextButton { text: "Abbrechen"; onClicked: p.close() }
-                TextButton { text: "Übernehmen"; primary: true; enabled: p.selected !== "" && !p.busy; onClicked: p.chosen(p.selected) }
+                TextButton { text: qsTr("Abbrechen"); onClicked: p.close() }
+                TextButton { text: qsTr("Übernehmen"); primary: true; enabled: p.selected !== "" && !p.busy; onClicked: p.chosen(p.selected) }
             }
         }
     }

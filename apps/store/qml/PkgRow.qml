@@ -20,7 +20,7 @@ Rectangle {
         if (appstream.revision < 0) return {};
         const m = appstream.info(pkg.name);
         if (!m.name && pkg.name === "libreoffice")
-            return { name: "LibreOffice", summary: "Büropaket: Texte, Tabellen, Präsentationen und mehr", icon: appstream.info("libreoffice-writer").icon || "libreoffice-startcenter" };
+            return { name: "LibreOffice", summary: qsTr("Büropaket: Texte, Tabellen, Präsentationen und mehr"), icon: appstream.info("libreoffice-writer").icon || "libreoffice-startcenter" };
         return m;
     }
     readonly property string title: meta.name || pkg.name
@@ -47,12 +47,12 @@ Rectangle {
             Rectangle {
                 visible: row.pkg.info === "security"; anchors.verticalCenter: parent.verticalCenter
                 width: secT.implicitWidth + 12; height: 18; radius: 9; color: Qt.rgba(1, 0.6, 0.5, 0.18)
-                Text { id: secT; anchors.centerIn: parent; text: "Sicherheit"; color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold }
+                Text { id: secT; anchors.centerIn: parent; text: qsTr("Sicherheit"); color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold }
             }
         }
-        Text { width: parent.width; text: row.meta.summary || row.pkg.summary || "Keine Beschreibung"; elide: Text.ElideRight; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+        Text { width: parent.width; text: row.meta.summary || row.pkg.summary || qsTr("Keine Beschreibung"); elide: Text.ElideRight; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
         // Version und Quelle nur bei Updates; beim Stöbern als Tooltip-Text für Neugierige
-        Text { visible: !row.showAction; width: parent.width; text: row.technical + (row.detail ? " · " + row.detail : "") + (row.notes ? (row.expanded ? "  ▴ Änderungen" : "  ▾ Änderungen") : ""); elide: Text.ElideRight; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+        Text { visible: !row.showAction; width: parent.width; text: row.technical + (row.detail ? " · " + row.detail : "") + (row.notes ? (row.expanded ? qsTr("  ▴ Änderungen") : qsTr("  ▾ Änderungen")) : ""); elide: Text.ElideRight; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
     }
     InstallButton {
         id: act
@@ -62,7 +62,7 @@ Rectangle {
         installed: row.pkg.installed
         // PackageKit meldet 101 für „unbekannt“
         progress: pk.percentage < 0 || pk.percentage > 100 ? -1 : pk.percentage / 100
-        stage: pk.action === "remove" ? "Wird entfernt" : "Wird installiert"
+        stage: pk.action === "remove" ? qsTr("Wird entfernt") : qsTr("Wird installiert")
         busyElsewhere: pk.busy && !row.working
         canOpen: row.desktop !== ""
         onInstall: pk.install(row.pkg.id)
