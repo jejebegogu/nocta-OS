@@ -135,22 +135,89 @@ fn candidates(src: &Source) -> Vec<String> {
             v.push(format!("https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{id}.png"));
             v
         }
-        Source::Site(home) => {
-            let mut v = Vec::new();
-            if let Some(html) = curl(home, None).map(|b| String::from_utf8_lossy(&b).into_owned()) {
-                if let Some(h) = link_href(&html, "apple-touch-icon") {
-                    v.push(resolve(home, &h));
-                }
-                if let Some(m) = link_href(&html, "manifest").map(|h| resolve(home, &h)) {
-                    if let Some(icon) = curl(&m, None).and_then(|b| manifest_icon(&String::from_utf8_lossy(&b), &m)) {
-                        v.push(icon);
-                    }
-                }
+        Source::Site(home) => site_candidates(home),
+    }
+}
+
+/// Bildadressen einer Startseite: apple-touch-icon, größtes PNG im Web-App-Manifest, Standardpfad
+fn site_candidates(home: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(html) = curl(home, None).map(|b| String::from_utf8_lossy(&b).into_owned()) {
+        for rel in ["apple-touch-icon", "apple-touch-icon-precomposed"] {
+            if let Some(h) = link_href(&html, rel) {
+                v.push(resolve(home, &h));
             }
-            v.push(resolve(home, "/apple-touch-icon.png"));
-            v
+        }
+        if let Some(m) = link_href(&html, "manifest").map(|h| resolve(home, &h)) {
+            if let Some(icon) = curl(&m, None).and_then(|b| manifest_icon(&String::from_utf8_lossy(&b), &m)) {
+                v.push(icon);
+            }
         }
     }
+    v.push(resolve(home, "/apple-touch-icon.png"));
+    v
+}
+
+/// github.com/<Besitzer>[/…] → Profilbild des Besitzers (wie bei ArtCraft)
+pub fn github_avatar(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://github.com/").or_else(|| url.strip_prefix("https://www.github.com/"))?;
+    let owner = rest.split(['/', '?', '#']).next().filter(|o| !o.is_empty())?;
+    Some(format!("https://github.com/{owner}.png?size=128"))
+}
+
+/// Dateiname im Zwischenspeicher für eine Adresse: „site-<host><pfad>“ ohne Sonderzeichen
+pub fn cache_key(prefix: &str, url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest).trim_end_matches('/');
+    let clean: String = rest.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).take(120).collect();
+    format!("{prefix}-{}", clean.to_ascii_lowercase())
+}
+
+/// Symbol zu einer beliebigen Startseite (Windows-Apps im App-Center: PackageUrl aus dem Katalog)
+/// bzw. zu einer fertigen Bildadresse (`direct`). Nur https; Fehlschläge werden einen Tag lang
+/// gemerkt, damit eine Suche nicht jedes Mal dieselben Seiten abfragt.
+pub fn icon_for_url(url: &str, direct: bool) -> Option<PathBuf> {
+    let url = url.trim();
+    let url = if let Some(r) = url.strip_prefix("http://") { format!("https://{r}") } else { url.to_string() };
+    if !url.starts_with("https://") {
+        return None;
+    }
+    // GitHub-Seiten haben alle dasselbe GitHub-Logo: dort das Profilbild des Herstellers nehmen
+    let (url, direct) = match github_avatar(&url) {
+        Some(a) if !direct => (a, true),
+        _ => (url, direct),
+    };
+    let dir = cache_dir()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let key = cache_key(if direct { "url" } else { "site" }, &url);
+    let dest = dir.join(format!("{key}.png"));
+    if dest.is_file() && fresh(&dest) {
+        return Some(dest);
+    }
+    let miss = dir.join(format!(".{key}.none"));
+    let day = Duration::from_secs(24 * 3600);
+    if std::fs::metadata(&miss).and_then(|m| m.modified()).is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() < day) {
+        return dest.is_file().then_some(dest);
+    }
+    let tmp = dir.join(format!(".{key}.part"));
+    let list = if direct { vec![url.clone()] } else { site_candidates(&url) };
+    let mut ok = false;
+    for u in list {
+        if curl(&u, Some(&tmp)).is_some() && is_image(&tmp) {
+            ok = std::fs::rename(&tmp, &dest).is_ok();
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    if !ok {
+        let _ = std::fs::write(&miss, b"");
+    }
+    dest.is_file().then_some(dest)
+}
+
+/// PNG oder JPEG (Profilbilder von GitHub sind oft JPEG; Qt erkennt das Format am Inhalt)
+fn is_image(p: &Path) -> bool {
+    std::fs::read(p).is_ok_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(&[0xFF, 0xD8, 0xFF]))
 }
 
 fn is_png(p: &Path) -> bool {
@@ -234,6 +301,16 @@ pub fn with_icon(text: &str, icon: &Path, marker: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_keys_are_safe_file_names() {
+        assert_eq!(cache_key("site", "https://OpenAI.com/chatgpt/?x=1"), "site-openai.com_chatgpt");
+        assert_eq!(cache_key("url", "https://a.b/i con.png"), "url-a.b_i_con.png");
+        assert!(icon_for_url("ftp://example.org", false).is_none(), "nur https/http");
+        assert_eq!(github_avatar("https://github.com/lencx/ChatGPT").as_deref(), Some("https://github.com/lencx.png?size=128"));
+        assert_eq!(github_avatar("https://github.com/"), None);
+        assert_eq!(github_avatar("https://example.org/github.com/x"), None);
+    }
 
     #[test]
     fn finds_touch_icon_and_manifest_links() {
