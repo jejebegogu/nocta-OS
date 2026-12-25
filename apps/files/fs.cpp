@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "fs.h"
 #include <QDesktopServices>
 #include <QProcess>
@@ -24,19 +25,19 @@ QVariantList Fs::places() const {
             out.append(QVariantMap{{"name", name}, {"path", path}, {"glyph", glyph}});
     };
     const QString h = QDir::homePath();
-    add("Persönlicher Ordner", h, "home");
+    add(nocta::tr("Persönlicher Ordner"), h, "home");
     auto std = [&](QStandardPaths::StandardLocation l, const QString &name, const QString &glyph) {
         const QString p = QStandardPaths::writableLocation(l);
         if (p != h) add(name, p, glyph); // ohne XDG-Ordner fällt Qt auf ~ zurück
     };
-    std(QStandardPaths::DesktopLocation, "Schreibtisch", "desktop");
-    std(QStandardPaths::DocumentsLocation, "Dokumente", "doc");
-    std(QStandardPaths::DownloadLocation, "Downloads", "download");
-    std(QStandardPaths::PicturesLocation, "Bilder", "image");
-    std(QStandardPaths::MusicLocation, "Musik", "audio");
-    std(QStandardPaths::MoviesLocation, "Videos", "video");
-    add("Papierkorb", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Trash/files", "trash");
-    add("Dateisystem", "/", "drive");
+    std(QStandardPaths::DesktopLocation, nocta::tr("Schreibtisch"), "desktop");
+    std(QStandardPaths::DocumentsLocation, nocta::tr("Dokumente"), "doc");
+    std(QStandardPaths::DownloadLocation, nocta::tr("Downloads"), "download");
+    std(QStandardPaths::PicturesLocation, nocta::tr("Bilder"), "image");
+    std(QStandardPaths::MusicLocation, nocta::tr("Musik"), "audio");
+    std(QStandardPaths::MoviesLocation, nocta::tr("Videos"), "video");
+    add(nocta::tr("Papierkorb"), QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Trash/files", "trash");
+    add(nocta::tr("Dateisystem"), "/", "drive");
     return out;
 }
 
@@ -64,7 +65,7 @@ QVariantList Fs::parseDrives(const QByteArray &json) {
             const bool system = !mp.isEmpty() && !mp.startsWith("/media/") && !mp.startsWith("/run/media/") && !mp.startsWith("/mnt/");
             if (fsTypes.contains(fstype) && !system && !hiddenPartType(o["parttype"].toString())) {
                 QString name = o["label"].toString();
-                if (name.isEmpty()) name = fstype.startsWith("ntfs") ? "Windows-Laufwerk" : (rm ? "USB-Laufwerk" : "Laufwerk");
+                if (name.isEmpty()) name = fstype.startsWith("ntfs") ? nocta::tr("Windows-Laufwerk") : (rm ? nocta::tr("USB-Laufwerk") : nocta::tr("Laufwerk"));
                 const QString size = o["size"].toVariant().toString();
                 if (!size.isEmpty()) name += " (" + size + ")";
                 out.append(QVariantMap{{"name", name}, {"path", mp}, {"glyph", "drive"}, {"device", o["path"].toString()},
@@ -89,13 +90,13 @@ QString Fs::mount(const QString &device) {
     QProcess p;
     p.start("udisksctl", {"mount", "-b", device});
     // Interne Platten fragen per polkit nach dem Passwort: großzügig warten
-    if (!p.waitForFinished(120000)) { m_error = "Einhängen dauert zu lange"; return {}; }
+    if (!p.waitForFinished(120000)) { m_error = nocta::tr("Einhängen dauert zu lange"); return {}; }
     const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
     if (p.exitCode() != 0) {
         m_error = QString::fromUtf8(p.readAllStandardError()).trimmed().section('\n', -1);
         if (m_error.contains("hibernat", Qt::CaseInsensitive) || m_error.contains("dirty", Qt::CaseInsensitive))
-            m_error = "Windows ist nicht ganz heruntergefahren (Schnellstart). In Windows „Schnellstart“ ausschalten oder neu starten.";
-        if (m_error.isEmpty()) m_error = "Einhängen fehlgeschlagen";
+            m_error = nocta::tr("Windows ist nicht ganz heruntergefahren (Schnellstart). In Windows „Schnellstart“ ausschalten oder neu starten.");
+        if (m_error.isEmpty()) m_error = nocta::tr("Einhängen fehlgeschlagen");
         return {};
     }
     // „Mounted /dev/sdb1 at /media/nocta/STICK“
@@ -109,8 +110,8 @@ bool Fs::eject(const QString &device, bool powerOff) {
     p.start("udisksctl", {"unmount", "-b", device});
     if (!p.waitForFinished(30000) || p.exitCode() != 0) {
         m_error = QString::fromUtf8(p.readAllStandardError()).trimmed();
-        if (m_error.contains("busy", Qt::CaseInsensitive)) m_error = "Laufwerk wird noch benutzt";
-        if (m_error.isEmpty()) m_error = "Aushängen fehlgeschlagen";
+        if (m_error.contains("busy", Qt::CaseInsensitive)) m_error = nocta::tr("Laufwerk wird noch benutzt");
+        if (m_error.isEmpty()) m_error = nocta::tr("Aushängen fehlgeschlagen");
         return false;
     }
     if (powerOff) {
@@ -144,27 +145,27 @@ QString Fs::kind(const QString &path) const {
 }
 
 QString Fs::humanBytes(qint64 b) const {
-    const QLocale de(QLocale::German);
-    if (b < 1024) return QString("%1 Byte").arg(b);
+    if (b < 1024) return QString(nocta::tr("%1 Byte")).arg(b);
     const char *u[] = {"KB", "MB", "GB", "TB"};
     double v = b;
     int i = -1;
     while (v >= 1024 && i < 3) { v /= 1024; ++i; }
-    return de.toString(v, 'f', v < 10 ? 1 : 0) + " " + u[i];
+    return nocta::german() ? QLocale(QLocale::German).toString(v, 'f', v < 10 ? 1 : 0) + " " + u[i]
+                           : QLocale().toString(v, 'f', v < 10 ? 1 : 0) + " " + u[i];
 }
 
 QString Fs::size(const QString &path) const {
     const QFileInfo fi(path);
     if (fi.isDir()) {
         const qsizetype n = QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size();
-        return n == 1 ? QStringLiteral("1 Objekt") : QString("%1 Objekte").arg(n);
+        return n == 1 ? nocta::tr("1 Objekt") : QString(nocta::tr("%1 Objekte")).arg(n);
     }
     return humanBytes(fi.size());
 }
 
 QString Fs::freeSpace(const QString &path) const {
     const QStorageInfo s(path);
-    return s.isValid() ? humanBytes(s.bytesAvailable()) + " frei" : QString();
+    return s.isValid() ? humanBytes(s.bytesAvailable()) + nocta::tr(" frei") : QString();
 }
 
 QString Fs::parentOf(const QString &path) const {
@@ -173,8 +174,8 @@ QString Fs::parentOf(const QString &path) const {
 }
 
 QString Fs::nameOf(const QString &path) const {
-    if (path == "/") return "Dateisystem";
-    if (path == QDir::homePath()) return "Persönlicher Ordner";
+    if (path == "/") return nocta::tr("Dateisystem");
+    if (path == QDir::homePath()) return nocta::tr("Persönlicher Ordner");
     return QFileInfo(path).fileName();
 }
 
@@ -185,7 +186,7 @@ QString Fs::freeName(const QString &dir, const QString &name, const QString &suf
 }
 
 QString Fs::makeFolder(const QString &dir) const {
-    const QString n = freeName(dir, "Neuer Ordner", "");
+    const QString n = freeName(dir, nocta::tr("Neuer Ordner"), "");
     return QDir(dir).mkdir(n) ? dir + "/" + n : QString();
 }
 
@@ -232,7 +233,7 @@ int Fs::paste(const QStringList &paths, const QString &dir, bool move) const {
         if (QFileInfo::exists(dir + "/" + name)) {
             const QString suf = fi.isDir() || fi.completeSuffix().isEmpty() ? QString() : "." + fi.completeSuffix();
             const QString base = suf.isEmpty() ? name : name.left(name.size() - suf.size());
-            name = freeName(dir, base + " (Kopie)", suf);
+            name = freeName(dir, base + nocta::tr(" (Kopie)"), suf);
         }
         const QString to = dir + "/" + name;
         bool ok = move ? QFile::rename(p, to) : false;
@@ -260,13 +261,13 @@ void Fs::setWallpaper(const QString &path) {
     auto *p = new QProcess(this);
     connect(p, &QProcess::finished, this, [this, p] {
         const QJsonObject r = QJsonDocument::fromJson(p->readAllStandardOutput()).object();
-        const QString error = r.value("error").toString("Hintergrund konnte nicht gesetzt werden");
-        emit notice(r.value("ok").toBool() ? QStringLiteral("Hintergrund gesetzt") : error);
+        const QString error = r.value("error").toString(nocta::tr("Hintergrund konnte nicht gesetzt werden"));
+        emit notice(r.value("ok").toBool() ? nocta::tr("Hintergrund gesetzt") : error);
         p->deleteLater();
     });
     connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
-        emit notice("nocta-ctl nicht gefunden");
+        emit notice(nocta::tr("nocta-ctl nicht gefunden"));
         p->deleteLater();
     });
     p->start(env.isEmpty() ? QStringLiteral("nocta-ctl") : env, {"wallpaper", "use", "all", path});

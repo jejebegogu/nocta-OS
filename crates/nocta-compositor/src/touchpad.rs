@@ -6,6 +6,7 @@
 //! (Gesten mit mehreren Fingern, gestures.rs; Vorgabe: off).
 
 use crate::state::Nocta;
+use nocta_i18n::tf;
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::LibinputInputBackend;
 use smithay::reexports::input::Device;
@@ -115,7 +116,7 @@ impl Nocta {
         for d in &mut self.touchpad.devices {
             apply(d, c);
         }
-        save(&c).map_err(|e| format!("Touchpad-Einstellung nicht gespeichert: {e}"))
+        save(&c).map_err(|e| tf!("Touchpad-Einstellung nicht gespeichert: {e}", "Touchpad setting not saved: {e}"))
     }
 }
 

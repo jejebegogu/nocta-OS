@@ -1284,7 +1284,7 @@ unsafe fn enum_fonts(face: Option<String>, proc_: usize, lp: usize, wide: bool, 
             lf[24] = 3; // OUT_STROKE_PRECIS (so meldet Windows TrueType-Schriften)
             lf[26] = 1; // DRAFT_QUALITY
             lf[27] = if mono { 0x31 } else { 0x22 }; // FIXED_PITCH|FF_MODERN bzw. VARIABLE_PITCH|FF_SWISS
-            let style = if bold { "Fett" } else { "Standard" };
+            let style = if bold { nocta_i18n::pick("Fett", "Bold") } else { nocta_i18n::pick("Standard", "Regular") };
             let full = if bold { format!("{name} Bold") } else { name.to_string() };
             let put = |buf: &mut Vec<u8>, off: usize, s: &str, max: usize| {
                 if wide {

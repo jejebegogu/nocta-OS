@@ -9,6 +9,7 @@
 //! `run` braucht root und holt sich die Rechte über pkexec (polkit-Aktion org.nocta.install).
 //! Exitcodes: 0 ok, 1 Fehler bei der Installation, 2 ungültiger Aufruf/Plan, 126 keine Berechtigung.
 
+use nocta_i18n::{tf, tr};
 use nocta_install::{cleanup, disks, parse_plan, run, Runner};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
@@ -28,11 +29,11 @@ fn main() {
                 // Plan bleibt auf stdin und wird an das Kind weitergereicht
                 let exe = std::env::current_exe().unwrap_or_else(|_| "/usr/bin/nocta-install".into());
                 let err = std::process::Command::new("pkexec").arg(exe).arg("run").exec();
-                fail(126, &format!("pkexec nicht ausführbar: {err}"));
+                fail(126, &tf!("pkexec nicht ausführbar: {err}", "pkexec could not be run: {err}"));
             }
             let mut text = String::new();
             if std::io::stdin().read_to_string(&mut text).is_err() {
-                fail(2, "Plan auf stdin nicht lesbar");
+                fail(2, tr("Plan auf stdin nicht lesbar"));
             }
             let d = disks().unwrap_or_else(|e| fail(1, &e));
             let root = std::env::var("NOCTA_INSTALL_ROOT").unwrap_or_else(|_| "/".into());
@@ -56,7 +57,7 @@ fn main() {
                 }
             }
         }
-        _ => fail(2, "Aufruf: nocta-install disks | check < plan.json | run < plan.json"),
+        _ => fail(2, tr("Aufruf: nocta-install disks | check < plan.json | run < plan.json")),
     }
 }
 

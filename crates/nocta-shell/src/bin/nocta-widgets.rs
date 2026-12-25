@@ -7,6 +7,7 @@
 //! Anordnung in `~/.config/nocta/widgets`; die Einstellungen schreiben dieselbe Datei.
 
 use nocta_design::motion::{self, Anim};
+use nocta_i18n::tr;
 use nocta_shell::canvas::{hit_at, Canvas, Fx, Rect};
 use nocta_shell::island;
 use nocta_shell::levels::Levels;
@@ -421,9 +422,9 @@ impl App {
                 let (item, output) = (w.item.clone(), w.output.clone());
                 let at = (w.at.0 + pos.0 as i32, w.at.1 + pos.1 as i32);
                 let rows = vec![
-                    (Row::danger("Entfernen"), Some(Act::Remove(item.id))),
+                    (Row::danger(tr("Entfernen")), Some(Act::Remove(item.id))),
                     (Row::Separator, None),
-                    (Row::item("Widgets einstellen …"), Some(Act::Settings)),
+                    (Row::item(tr("Widgets einstellen …")), Some(Act::Settings)),
                 ];
                 self.open_menu(output, at, item.kind.name().into(), rows);
                 return;
@@ -446,9 +447,9 @@ impl App {
     fn desk_menu(&mut self, output: wl_output::WlOutput, at: (i32, i32)) {
         let mut rows: Vec<(Row, Option<Act>)> = Kind::ALL.into_iter().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
         rows.push((Row::Separator, None));
-        rows.push((Row::item("Widgets einstellen …"), Some(Act::Settings)));
-        rows.push((Row::item("Hintergrund ändern …"), Some(Act::Wallpaper)));
-        self.open_menu(output, at, "Widget hinzufügen".into(), rows);
+        rows.push((Row::item(tr("Widgets einstellen …")), Some(Act::Settings)));
+        rows.push((Row::item(tr("Hintergrund ändern …")), Some(Act::Wallpaper)));
+        self.open_menu(output, at, tr("Widget hinzufügen").into(), rows);
     }
 
     fn open_menu(&mut self, output: wl_output::WlOutput, at: (i32, i32), title: String, rows: Vec<(Row, Option<Act>)>) {

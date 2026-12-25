@@ -11,12 +11,12 @@ ColumnLayout {
     property int confirmId: -1
 
     function kindLabel(s) {
-        return s.kind === "pre" ? "vor einer Änderung" : s.kind === "post" ? "nach einer Änderung" : "manuell oder geplant"
+        return s.kind === "pre" ? qsTr("vor einer Änderung") : s.kind === "post" ? qsTr("nach einer Änderung") : qsTr("manuell oder geplant")
     }
     // „2026-12-17 12:00:00“ (UTC laut snapper) → lokale Zeit „17.12.2026, 13:00“
     function when(d) {
         const t = new Date(d.replace(" ", "T") + "Z")
-        return isNaN(t) ? d : t.toLocaleString(Qt.locale("de_DE"), "dd.MM.yyyy, HH:mm")
+        return isNaN(t) ? d : t.toLocaleString(Qt.locale(), qsTr("dd.MM.yyyy, HH:mm"))
     }
 
     component Act: Rectangle {
@@ -42,7 +42,7 @@ ColumnLayout {
 
     Text {
         Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.25
-        text: "Ein Wiederherstellungspunkt hält den Zustand des Systems fest: Programme, Einstellungen unter /etc, Treiber. Persönliche Dateien in /home bleiben beim Zurücksetzen unverändert. Vor dem Zurücksetzen wird der aktuelle Stand selbst gesichert, du kannst also wieder zurück."
+        text: qsTr("Ein Wiederherstellungspunkt hält den Zustand des Systems fest: Programme, Einstellungen unter /etc, Treiber. Persönliche Dateien in /home bleiben beim Zurücksetzen unverändert. Vor dem Zurücksetzen wird der aktuelle Stand selbst gesichert, du kannst also wieder zurück.")
         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
@@ -56,10 +56,10 @@ ColumnLayout {
             id: rb; x: Theme.spacingLg; y: Theme.spacingLg; width: parent.width - 2 * Theme.spacingLg; spacing: Theme.spacingLg
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Zurückgesetzt. Der gewählte Stand gilt ab dem nächsten Start."
+                text: qsTr("Zurückgesetzt. Der gewählte Stand gilt ab dem nächsten Start.")
                 color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
             }
-            Act { primary: true; text: "Jetzt neu starten"; onClicked: snapshots.reboot() }
+            Act { primary: true; text: qsTr("Jetzt neu starten"); onClicked: snapshots.reboot() }
         }
     }
 
@@ -75,24 +75,24 @@ ColumnLayout {
         visible: !snapshots.loaded
         Layout.fillWidth: true
         NRow {
-            title: "Wiederherstellungspunkte"; divider: false
-            subtitle: snapshots.busy === "list" ? "Wird geladen …" : "Zum Anzeigen ist das Administrator-Passwort nötig."
-            Act { text: "Anzeigen"; enabled: snapshots.busy === ""; onClicked: snapshots.refresh() }
+            title: qsTr("Wiederherstellungspunkte"); divider: false
+            subtitle: snapshots.busy === "list" ? qsTr("Wird geladen …") : qsTr("Zum Anzeigen ist das Administrator-Passwort nötig.")
+            Act { text: qsTr("Anzeigen"); enabled: snapshots.busy === ""; onClicked: snapshots.refresh() }
         }
     }
 
     NGroup {
         visible: snapshots.loaded
         Layout.fillWidth: true
-        title: "Neuer Wiederherstellungspunkt"
+        title: qsTr("Neuer Wiederherstellungspunkt")
         NRow {
-            title: "Beschreibung"; divider: false
-            subtitle: snapshots.busy === "create" ? "Wird angelegt …" : "Zum Beispiel „Vor dem Grafiktreiber“."
+            title: qsTr("Beschreibung"); divider: false
+            subtitle: snapshots.busy === "create" ? qsTr("Wird angelegt …") : qsTr("Zum Beispiel „Vor dem Grafiktreiber“.")
             Row {
                 spacing: Theme.spacingSm
-                NTextField { id: desc; implicitWidth: 240; placeholderText: "Beschreibung" }
+                NTextField { id: desc; implicitWidth: 240; placeholderText: qsTr("Beschreibung") }
                 Act {
-                    text: "Anlegen"; enabled: snapshots.busy === "" && desc.text.trim() !== ""
+                    text: qsTr("Anlegen"); enabled: snapshots.busy === "" && desc.text.trim() !== ""
                     onClicked: { snapshots.create(desc.text.trim()); desc.text = "" }
                 }
             }
@@ -102,11 +102,11 @@ ColumnLayout {
     NGroup {
         visible: snapshots.loaded
         Layout.fillWidth: true
-        title: "Vorhandene Wiederherstellungspunkte"
+        title: qsTr("Vorhandene Wiederherstellungspunkte")
         NRow {
             visible: snapshots.list.length === 0
-            title: "Noch keine"; divider: false
-            subtitle: "Nocta legt bei Updates über die Software-App automatisch einen an."
+            title: qsTr("Noch keine"); divider: false
+            subtitle: qsTr("Nocta legt bei Updates über die Software-App automatisch einen an.")
         }
         Repeater {
             model: snapshots.list
@@ -115,17 +115,17 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 readonly property bool asking: page.confirmId === modelData.id
-                title: asking ? "Auf diesen Stand zurücksetzen?" : (modelData.description || "Ohne Beschreibung")
-                subtitle: asking ? "„" + (modelData.description || "Nr. " + modelData.id) + "“ vom " + page.when(modelData.date) + ". Danach ist ein Neustart nötig."
-                                 : page.when(modelData.date) + " · " + page.kindLabel(modelData) + " · Nr. " + modelData.id
+                title: asking ? qsTr("Auf diesen Stand zurücksetzen?") : (modelData.description || qsTr("Ohne Beschreibung"))
+                subtitle: asking ? qsTr("„") + (modelData.description || qsTr("Nr. ") + modelData.id) + qsTr("“ vom ") + page.when(modelData.date) + qsTr(". Danach ist ein Neustart nötig.")
+                                 : page.when(modelData.date) + " · " + page.kindLabel(modelData) + qsTr(" · Nr. ") + modelData.id
                 divider: index < snapshots.list.length - 1
                 Row {
                     spacing: Theme.spacingSm
-                    Act { visible: !row.asking; text: "Zurücksetzen …"; enabled: snapshots.busy === ""; onClicked: page.confirmId = row.modelData.id }
-                    Act { visible: row.asking; text: "Abbrechen"; onClicked: page.confirmId = -1 }
+                    Act { visible: !row.asking; text: qsTr("Zurücksetzen …"); enabled: snapshots.busy === ""; onClicked: page.confirmId = row.modelData.id }
+                    Act { visible: row.asking; text: qsTr("Abbrechen"); onClicked: page.confirmId = -1 }
                     Act {
                         visible: row.asking; danger: true
-                        text: snapshots.busy === "restore" ? "Wird zurückgesetzt …" : "Zurücksetzen"
+                        text: snapshots.busy === "restore" ? qsTr("Wird zurückgesetzt …") : qsTr("Zurücksetzen")
                         enabled: snapshots.busy === ""
                         onClicked: { snapshots.restore(row.modelData.id); page.confirmId = -1 }
                     }

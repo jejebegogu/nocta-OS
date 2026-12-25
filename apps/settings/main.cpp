@@ -1,5 +1,6 @@
 // nocta-settings: Systemeinstellungen (Qt 6 / QML, D-006). Fenster mit transparentem Grund,
 // das Glas zeichnet der Compositor.
+#include "i18n.h"
 #include "motion.h"
 #include "ctl.h"
 #include "iconprovider.h"
@@ -14,7 +15,8 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("Einstellungen");
+    nocta::installLanguage(app);
+    app.setApplicationName(nocta::tr("Einstellungen"));
     app.setDesktopFileName("nocta-settings");
     QQmlApplicationEngine engine;
     engine.addImageProvider("appicon", new AppIconProvider);
@@ -52,7 +54,7 @@ int main(int argc, char *argv[]) {
     // --welcome: Rundgang beim ersten Anmelden (D-083) statt der Einstellungen
     const bool welcome = args.contains("--welcome");
     if (welcome) {
-        app.setApplicationName("Willkommen");
+        app.setApplicationName(nocta::tr("Willkommen"));
         app.setDesktopFileName("nocta-welcome");
     }
     engine.load(QUrl(welcome ? "qrc:/qml/Welcome.qml" : "qrc:/qml/Main.qml"));

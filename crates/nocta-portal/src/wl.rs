@@ -1,6 +1,7 @@
 //! Aufnahme über den Compositor: Liste der Bildschirme und Fenster, Sitzung und Einzelbilder
 //! (ext-image-copy-capture-v1, im Compositor capture.rs).
 
+use nocta_i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
@@ -107,7 +108,7 @@ impl Capture {
         let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
         let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
         let qh = queue.handle();
-        let missing = |_| "Der Compositor kann keine Aufnahmen (ext-image-copy-capture fehlt)";
+        let missing = |_| tr("Der Compositor kann keine Aufnahmen (ext-image-copy-capture fehlt)");
         let shm = globals.bind(&qh, 1..=1, ()).map_err(missing)?;
         let manager = globals.bind(&qh, 1..=1, ()).map_err(missing)?;
         let outputs = globals.bind(&qh, 1..=1, ()).map_err(missing)?;
@@ -137,11 +138,11 @@ impl Capture {
         let qh = self.queue.handle();
         let source = match pick {
             Pick::Screen(n) => {
-                let s = self.state.screens.iter().find(|s| s.name == *n).ok_or("Bildschirm gibt es nicht mehr")?;
+                let s = self.state.screens.iter().find(|s| s.name == *n).ok_or(tr("Bildschirm gibt es nicht mehr"))?;
                 self.outputs.create_source(&s.output, &qh, ())
             }
             Pick::Window(id) => {
-                let w = self.state.windows.iter().find(|w| w.id == *id).ok_or("Fenster gibt es nicht mehr")?;
+                let w = self.state.windows.iter().find(|w| w.id == *id).ok_or(tr("Fenster gibt es nicht mehr"))?;
                 self.toplevels.create_source(&w.handle, &qh, ())
             }
         };
@@ -151,7 +152,7 @@ impl Capture {
         self.queue.roundtrip(&mut self.state)?;
         match self.state.size {
             Some(s) if !self.state.stopped => Ok(s),
-            _ => Err("Quelle lässt sich nicht aufnehmen".into()),
+            _ => Err(tr("Quelle lässt sich nicht aufnehmen").into()),
         }
     }
 
@@ -218,7 +219,7 @@ impl Capture {
         }
         let ok = self.state.outcome == Some(Outcome::Ready);
         self.stop();
-        ok.then_some(shot).ok_or_else(|| "keine Vorschau".into())
+        ok.then_some(shot).ok_or_else(|| tr("keine Vorschau").into())
     }
 }
 

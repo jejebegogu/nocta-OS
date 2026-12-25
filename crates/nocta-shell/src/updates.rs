@@ -4,6 +4,7 @@
 //! App-Center (bzw. später eine Systemeinstellung des Kern-Threads für automatische
 //! Sicherheitsupdates).
 
+use nocta_i18n::{tf, tr};
 use std::path::PathBuf;
 
 /// Einstellungen aus `~/.config/nocta/updates` (Zeilen `check=on|off`, `interval_hours=N`).
@@ -84,7 +85,7 @@ fn transaction(
         .build();
     let it = zbus::blocking::MessageIterator::for_match_rule(rule, sys, Some(256)).map_err(|e| e.to_string())?;
     let tx = zbus::blocking::Proxy::new(sys, SVC, path.as_str(), TX).map_err(|e| e.to_string())?;
-    let _ = tx.call_method("SetHints", &(vec!["background=true", "interactive=false", "locale=de_DE.UTF-8"]));
+    let _ = tx.call_method("SetHints", &(vec!["background=true", "interactive=false", &format!("locale={}", nocta_i18n::locale())]));
     call(&tx).map_err(|e| format!("PackageKit: {e}"))?;
     let mut pkgs = Vec::new();
     let mut error = None;
@@ -104,17 +105,21 @@ fn transaction(
             }
             "Finished" => {
                 let (exit, _runtime) = msg.body().deserialize::<(u32, u32)>().map_err(|e| e.to_string())?;
-                return if exit == 1 { Ok(pkgs) } else { Err(error.unwrap_or_else(|| format!("PackageKit-Abbruch ({exit})"))) };
+                return if exit == 1 {
+                    Ok(pkgs)
+                } else {
+                    Err(error.unwrap_or_else(|| tf!("PackageKit-Abbruch ({exit})", "PackageKit aborted ({exit})")))
+                };
             }
             _ => {}
         }
     }
-    Err("PackageKit-Transaktion ohne Ende".into())
+    Err(tr("PackageKit-Transaktion ohne Ende").into())
 }
 
 /// Paketlisten auffrischen und verfügbare Updates zählen.
 pub fn check(refresh: bool) -> Result<Found, String> {
-    let sys = zbus::blocking::Connection::system().map_err(|e| format!("Systembus: {e}"))?;
+    let sys = zbus::blocking::Connection::system().map_err(|e| tf!("Systembus: {e}", "System bus: {e}"))?;
     if refresh {
         // Auffrischen darf scheitern (offline): dann zählt der Stand der letzten Paketlisten
         if let Err(e) = transaction(&sys, |t| t.call_method("RefreshCache", &(false,)).map(|_| ())) {
@@ -128,11 +133,12 @@ pub fn check(refresh: bool) -> Result<Found, String> {
 
 /// Text der Mitteilung
 pub fn message(f: &Found) -> (String, String) {
-    let summary = if f.total == 1 { "1 Update verfügbar".to_string() } else { format!("{} Updates verfügbar", f.total) };
+    let summary =
+        if f.total == 1 { tr("1 Update verfügbar").to_string() } else { tf!("{} Updates verfügbar", "{} updates available", f.total) };
     let body = match f.security {
-        0 => "Zum Anzeigen klicken.".to_string(),
-        1 => "Davon 1 Sicherheitsupdate. Zum Anzeigen klicken.".to_string(),
-        n => format!("Davon {n} Sicherheitsupdates. Zum Anzeigen klicken."),
+        0 => tr("Zum Anzeigen klicken.").to_string(),
+        1 => tr("Davon 1 Sicherheitsupdate. Zum Anzeigen klicken.").to_string(),
+        n => tf!("Davon {n} Sicherheitsupdates. Zum Anzeigen klicken.", "{n} of them are security updates. Click to view."),
     };
     (summary, body)
 }

@@ -4,6 +4,7 @@
 //! Bewusst sparsam: aus den Protokollen nur Zeilen des Compositors und Kernelzeilen zu Grafik, USB
 //! und Eingabe; Benutzername, Rechnername, Seriennummern und Netzadressen bleiben draußen.
 
+use nocta_i18n::{pick, tf, tr};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -78,7 +79,7 @@ fn session_lines(text: &str) -> Vec<String> {
         return lines;
     }
     let mut v = lines[..200].to_vec();
-    v.push(format!("… {} Zeilen ausgelassen …", n - 500));
+    v.push(tf!("… {} Zeilen ausgelassen …", "… {} lines left out …", n - 500));
     v.extend_from_slice(&lines[n - 300..]);
     v
 }
@@ -139,13 +140,16 @@ pub fn graphics_line(stats: &Value) -> String {
     let r = stats["renderer"].as_str().unwrap_or("");
     let low = r.to_lowercase();
     if stats["frames"].is_null() {
-        "unbekannt (Compositor antwortet nicht)".into()
+        tr("unbekannt (Compositor antwortet nicht)").into()
     } else if r.is_empty() {
-        "unbekannt (keine Auskunft von der Grafik)".into()
+        tr("unbekannt (keine Auskunft von der Grafik)").into()
     } else if low.contains("llvmpipe") || low.contains("softpipe") || low.contains("swrast") {
-        format!("ACHTUNG, ohne Grafikkarte: Der Prozessor zeichnet alles ({r})")
+        tf!(
+            "ACHTUNG, ohne Grafikkarte: Der Prozessor zeichnet alles ({r})",
+            "WARNING, no graphics card: the processor draws everything ({r})"
+        )
     } else {
-        format!("Grafikkarte zeichnet: {r}")
+        tf!("Grafikkarte zeichnet: {r}", "Graphics card draws: {r}")
     }
 }
 
@@ -219,7 +223,12 @@ fn games(home: &Path) -> String {
         }
         files.sort();
         let version = std::fs::read_to_string(data.join("version")).unwrap_or_default();
-        out += &format!("Steam-App {}, Proton {}\n", data.file_name().unwrap_or_default().to_string_lossy(), version.trim());
+        out += &tf!(
+            "Steam-App {}, Proton {}\n",
+            "Steam app {}, Proton {}\n",
+            data.file_name().unwrap_or_default().to_string_lossy(),
+            version.trim()
+        );
         for (_, p) in files.iter().rev().take(3) {
             let text = std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
             let lines: Vec<&str> = text.lines().filter(|l| game_line(l)).collect();
@@ -242,10 +251,14 @@ fn documents() -> PathBuf {
 fn power() -> String {
     let mut out = String::new();
     for p in children(Path::new("/proc/acpi/button/lid")) {
-        out += &format!("Deckel laut ACPI: {}\n", std::fs::read_to_string(p.join("state")).unwrap_or_default().trim());
+        out += &tf!(
+            "Deckel laut ACPI: {}\n",
+            "Lid according to ACPI: {}\n",
+            std::fs::read_to_string(p.join("state")).unwrap_or_default().trim()
+        );
     }
     let lid = crate::ipc_timeout(&json!({"cmd": "lid"}), 3000).unwrap_or_default();
-    out += &format!("Deckel laut Compositor: {lid}\n");
+    out += &tf!("Deckel laut Compositor: {lid}\n", "Lid according to compositor: {lid}\n");
     let mut args = vec!["get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager"];
     let props = ["HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked", "LidClosed", "Docked", "OnExternalPower"];
     args.extend(props);
@@ -258,7 +271,7 @@ fn power() -> String {
     }
     for f in ["success", "fail", "last_failed_dev", "last_failed_errno", "last_failed_step"] {
         let v = std::fs::read_to_string(Path::new("/sys/power/suspend_stats").join(f)).unwrap_or_default();
-        out += &format!("Bereitschaft {f}: {}\n", v.split_whitespace().collect::<Vec<_>>().join(" "));
+        out += &tf!("Bereitschaft {f}: {}\n", "Sleep {f}: {}\n", v.split_whitespace().collect::<Vec<_>>().join(" "));
     }
     out += &run("systemd-inhibit", &["--list", "--no-pager"]).unwrap_or_default();
     out
@@ -268,7 +281,7 @@ fn power() -> String {
 pub fn status() -> Value {
     let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
     let line = graphics_line(&stats);
-    json!({"ok": true, "graphics": line, "software": line.starts_with("ACHTUNG")})
+    json!({"ok": true, "graphics": line, "software": line.starts_with("ACHTUNG") || line.starts_with("WARNING")})
 }
 
 /// Bericht schreiben; liefert den Pfad.
@@ -276,33 +289,35 @@ pub fn create() -> Result<PathBuf, String> {
     let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
     let screens = crate::ipc_timeout(&json!({"cmd": "backend"}), 3000).unwrap_or_default();
     let now = chrono::Local::now();
-    let mut t = format!("Nocta-Fehlerbericht vom {}\n\n", now.format("%d.%m.%Y %H:%M:%S"));
-    t += &format!("Grafik: {}\n", graphics_line(&stats));
+    let mut t =
+        tf!("Nocta-Fehlerbericht vom {}\n\n", "Nocta error report from {}\n\n", now.format(pick("%d.%m.%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S")));
+    t += &tf!("Grafik: {}\n", "Graphics: {}\n", graphics_line(&stats));
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let mut section = |title: &str, body: String| {
-        t += &format!("\n== {title} ==\n{}\n", if body.trim().is_empty() { "(nichts)" } else { body.trim_end() });
+        t += &format!("\n== {title} ==\n{}\n", if body.trim().is_empty() { tr("(nichts)") } else { body.trim_end() });
     };
-    let stalls = stats["stalls"]
-        .as_object()
-        .filter(|m| !m.is_empty())
-        .map(|m| m.iter().map(|(k, v)| format!("{k}: {}×, längster {} ms\n", v["count"], v["worst_ms"])).collect::<String>());
-    section("Aussetzer seit der Anmeldung", stalls.unwrap_or_else(|| "keine gemessen".into()));
-    section("Bildschirme", serde_json::to_string_pretty(&screens["screens"]).unwrap_or_default());
+    let stalls = stats["stalls"].as_object().filter(|m| !m.is_empty()).map(|m| {
+        m.iter().map(|(k, v)| tf!("{k}: {}×, längster {} ms\n", "{k}: {}×, longest {} ms\n", v["count"], v["worst_ms"])).collect::<String>()
+    });
+    section(tr("Aussetzer seit der Anmeldung"), stalls.unwrap_or_else(|| tr("keine gemessen").into()));
+    section(tr("Bildschirme"), serde_json::to_string_pretty(&screens["screens"]).unwrap_or_default());
     section(
-        "Vollbild auf",
+        tr("Vollbild auf"),
         stats["fullscreen_on"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "),
     );
     let mut sys = String::new();
-    for (k, p) in [("Kernel", "/proc/sys/kernel/osrelease"), ("Mainboard", "/sys/class/dmi/id/board_name"), ("Last", "/proc/loadavg")] {
+    for (k, p) in
+        [(tr("Kernel"), "/proc/sys/kernel/osrelease"), (tr("Mainboard"), "/sys/class/dmi/id/board_name"), (tr("Last"), "/proc/loadavg")]
+    {
         sys += &format!("{k}: {}\n", read(p).trim());
     }
     if let Some(cpu) = read("/proc/cpuinfo").lines().find(|l| l.starts_with("model name")) {
-        sys += &format!("Prozessor: {}\n", cpu.split(':').nth(1).unwrap_or("").trim());
+        sys += &tf!("Prozessor: {}\n", "Processor: {}\n", cpu.split(':').nth(1).unwrap_or("").trim());
     }
-    sys += &format!("Paket: {}\n", run("dpkg-query", &["-W", "nocta-desktop"]).unwrap_or_default());
-    section("System", sys);
+    sys += &tf!("Paket: {}\n", "Package: {}\n", run("dpkg-query", &["-W", "nocta-desktop"]).unwrap_or_default());
+    section(tr("System"), sys);
     section(
-        "NVIDIA-Treiber",
+        tr("NVIDIA-Treiber"),
         format!(
             "{}\n{}",
             read("/proc/driver/nvidia/version"),
@@ -310,15 +325,15 @@ pub fn create() -> Result<PathBuf, String> {
                 .unwrap_or_default()
         ),
     );
-    section("Grafikkarten", run("lspci", &["-k", "-d", "::03xx"]).unwrap_or_default());
-    section("USB-Geräte", run("lsusb", &[]).unwrap_or_default() + "\n" + &run("lsusb", &["-t"]).unwrap_or_default());
+    section(tr("Grafikkarten"), run("lspci", &["-k", "-d", "::03xx"]).unwrap_or_default());
+    section(tr("USB-Geräte"), run("lsusb", &[]).unwrap_or_default() + "\n" + &run("lsusb", &["-t"]).unwrap_or_default());
     let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/state")).join("nocta");
-    for (title, f) in [("Sitzungsprotokoll", "session.log"), ("Sitzungsprotokoll davor", "session.log.1")] {
+    for (title, f) in [(tr("Sitzungsprotokoll"), "session.log"), (tr("Sitzungsprotokoll davor"), "session.log.1")] {
         // Apps schreiben beliebige Bytes hinein
         let text = std::fs::read(state.join(f)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         section(title, session_lines(&text).join("\n"));
     }
-    section("Deckel und Bereitschaft", power());
+    section(tr("Deckel und Bereitschaft"), power());
     // Das Kernelprotokoll darf nur der Verwalter lesen: ohne Recht fragt polkit einmal nach dem Passwort
     let j = [
         "-b",
@@ -338,22 +353,22 @@ pub fn create() -> Result<PathBuf, String> {
         run("pkexec", &a)
     });
     section(
-        "Kernel (Grafik, USB, Eingabe, Bereitschaft)",
+        tr("Kernel (Grafik, USB, Eingabe, Bereitschaft)"),
         match kernel {
             Some(k) => kernel_lines(&k).join("\n"),
-            None => "nicht lesbar (Passwortabfrage abgebrochen?)".into(),
+            None => tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(),
         },
     );
-    section("Proton-Spiele (letzte 24 Stunden)", games(&home()));
+    section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
-    let path = documents().join(format!("nocta-fehlerbericht-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
+    let path = documents().join(tf!("nocta-fehlerbericht-{}.txt", "nocta-error-report-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
     write(&path, &text)?;
     Ok(path)
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
-    std::fs::write(path, text).map_err(|e| format!("{} nicht schreibbar: {e}", path.display()))
+    std::fs::write(path, text).map_err(|e| tf!("{} nicht schreibbar: {e}", "{} not writable: {e}", path.display()))
 }
 
 #[cfg(test)]

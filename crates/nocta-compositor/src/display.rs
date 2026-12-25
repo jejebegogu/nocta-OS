@@ -11,6 +11,7 @@
 
 use crate::outputs::{conf_size, rearrange, OutputConf};
 use crate::state::Nocta;
+use nocta_i18n::{tf, tr};
 use smithay::desktop::layer_map_for_output;
 use smithay::output::{Output, Scale};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -123,13 +124,13 @@ impl Nocta {
     /// bleibt auf seinem Bildschirm.
     pub fn set_scale(&mut self, scale: f64, only: Option<&str>) -> Result<(), String> {
         if !valid(scale) {
-            return Err(format!("Skalierung {scale} nicht erlaubt (erlaubt: {STEPS:?})"));
+            return Err(tf!("Skalierung {scale} nicht erlaubt (erlaubt: {STEPS:?})", "Scale {scale} not allowed (allowed: {STEPS:?})"));
         }
         if self.outputs_ui.trial.is_some() {
-            return Err("Erst die laufende Änderung an den Bildschirmen beibehalten oder zurücksetzen".into());
+            return Err(tr("Erst die laufende Änderung an den Bildschirmen beibehalten oder zurücksetzen").into());
         }
         if let Some(n) = only.filter(|n| !self.space.outputs().any(|o| o.name() == *n)) {
-            return Err(format!("Bildschirm {n} ist nicht an"));
+            return Err(tf!("Bildschirm {n} ist nicht an", "Display {n} is not on"));
         }
         let mut conf = crate::outputs::current(self);
         rescale(self, &mut conf, scale, only);
@@ -157,7 +158,7 @@ impl Nocta {
         saved
             .map_err(|e| e.to_string())
             .and_then(|_| crate::outputs::confirm(self))
-            .map_err(|e| format!("Skalierung gesetzt, aber nicht gespeichert: {e}"))
+            .map_err(|e| tf!("Skalierung gesetzt, aber nicht gespeichert: {e}", "Scale set but not saved: {e}"))
     }
 
     /// Skalierung für eine Oberfläche: die des Bildschirms, auf dem ihr Fenster, ihre

@@ -1,0 +1,8 @@
+{
+  "name": { "message": "Umbra Start Page" },
+  "description": { "message": "New tab for Umbra (mountains at night, the moon and search) and videos as picture-in-picture" },
+  "pip": { "message": "Video as picture-in-picture" },
+  "title": { "message": "New Tab" },
+  "placeholder": { "message": "Search or enter address" },
+  "search": { "message": "Search" }
+}

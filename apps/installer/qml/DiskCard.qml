@@ -13,8 +13,8 @@ Rectangle {
     readonly property var palette: [Theme.colorAccent, Theme.colorGlowCoral, Theme.colorGlowSun, Theme.colorInfo, Theme.colorGlowLagoon]
     function size(b) {
         const gb = b / 1e9
-        return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale("de_DE"), "f", 1) + " TB"
-             : gb >= 10 ? Math.round(gb) + " GB" : gb.toLocaleString(Qt.locale("de_DE"), "f", 1) + " GB"
+        return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale(), "f", 1) + qsTr(" TB")
+             : gb >= 10 ? Math.round(gb) + qsTr(" GB") : gb.toLocaleString(Qt.locale(), "f", 1) + qsTr(" GB")
     }
     function partName(p) { return p.label || p.fstype || p.path.replace("/dev/", "") }
 
@@ -38,8 +38,8 @@ Rectangle {
                 width: parent.width - 22 - sizeT.width - 2 * Theme.spacingMd
                 Text { width: parent.width; elide: Text.ElideRight; text: card.disk.model || card.disk.path; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
                 Text {
-                    text: card.disk.path + (card.disk.removable ? " · Wechseldatenträger" : "")
-                          + (card.locked ? " · Hier läuft Nocta gerade, nicht wählbar" : "")
+                    text: card.disk.path + (card.disk.removable ? qsTr(" · Wechseldatenträger") : "")
+                          + (card.locked ? qsTr(" · Hier läuft Nocta gerade, nicht wählbar") : "")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                 }
             }
@@ -81,7 +81,7 @@ Rectangle {
             }
             Text {
                 visible: card.parts.length === 0
-                text: "Leer, keine Partitionen"
+                text: qsTr("Leer, keine Partitionen")
                 color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
             }
         }

@@ -1,4 +1,5 @@
 // nocta-tasks: Aufgabenverwaltung (Qt 6 / QML, D-006). Transparenter Grund, Glas vom Compositor.
+#include "i18n.h"
 #include "motion.h"
 #include "iconprovider.h"
 #include "procs.h"
@@ -9,7 +10,8 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("Aufgabenverwaltung");
+    nocta::installLanguage(app);
+    app.setApplicationName(nocta::tr("Aufgabenverwaltung"));
     app.setDesktopFileName("nocta-tasks");
     QQmlApplicationEngine engine;
     engine.addImageProvider("appicon", new AppIconProvider);

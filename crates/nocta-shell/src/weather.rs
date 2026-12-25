@@ -2,6 +2,7 @@
 //! Nutzer selbst einen Ort eingetragen hat, und schickt dann nur dessen gerundete Koordinaten.
 //! Ort: `~/.config/nocta/weather` (JSON), letzte Antwort: `~/.cache/nocta/weather.json`.
 
+use nocta_i18n::tr;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -57,21 +58,21 @@ pub enum Sky {
 /// WMO-Wettercode → Bild und Beschreibung
 pub fn describe(code: i64) -> (Sky, &'static str) {
     match code {
-        0 => (Sky::Clear, "Klar"),
-        1 => (Sky::Clear, "Überwiegend klar"),
-        2 => (Sky::Partly, "Teils bewölkt"),
-        3 => (Sky::Cloudy, "Bedeckt"),
-        45 | 48 => (Sky::Fog, "Nebel"),
-        51..=55 => (Sky::Rain, "Nieselregen"),
-        56 | 57 | 66 | 67 => (Sky::Rain, "Gefrierender Regen"),
-        61 => (Sky::Rain, "Leichter Regen"),
-        63 => (Sky::Rain, "Regen"),
-        65 => (Sky::Rain, "Starker Regen"),
-        71..=77 => (Sky::Snow, "Schnee"),
-        80..=82 => (Sky::Rain, "Regenschauer"),
-        85 | 86 => (Sky::Snow, "Schneeschauer"),
-        95..=99 => (Sky::Storm, "Gewitter"),
-        _ => (Sky::Cloudy, "Unbekannt"),
+        0 => (Sky::Clear, tr("Klar")),
+        1 => (Sky::Clear, tr("Überwiegend klar")),
+        2 => (Sky::Partly, tr("Teils bewölkt")),
+        3 => (Sky::Cloudy, tr("Bedeckt")),
+        45 | 48 => (Sky::Fog, tr("Nebel")),
+        51..=55 => (Sky::Rain, tr("Nieselregen")),
+        56 | 57 | 66 | 67 => (Sky::Rain, tr("Gefrierender Regen")),
+        61 => (Sky::Rain, tr("Leichter Regen")),
+        63 => (Sky::Rain, tr("Regen")),
+        65 => (Sky::Rain, tr("Starker Regen")),
+        71..=77 => (Sky::Snow, tr("Schnee")),
+        80..=82 => (Sky::Rain, tr("Regenschauer")),
+        85 | 86 => (Sky::Snow, tr("Schneeschauer")),
+        95..=99 => (Sky::Storm, tr("Gewitter")),
+        _ => (Sky::Cloudy, tr("Unbekannt")),
     }
 }
 
@@ -119,7 +120,7 @@ pub fn parse(v: &Value, place: &str, at: i64) -> Option<Weather> {
         .filter_map(|(i, t)| {
             let date = chrono::NaiveDate::parse_from_str(t.as_str()?, "%Y-%m-%d").ok()?;
             Some(Day {
-                name: names[date.weekday().num_days_from_monday() as usize].into(),
+                name: tr(names[date.weekday().num_days_from_monday() as usize]).into(),
                 code: d["weather_code"][i].as_i64()?,
                 min: d["temperature_2m_min"][i].as_f64()?,
                 max: d["temperature_2m_max"][i].as_f64()?,

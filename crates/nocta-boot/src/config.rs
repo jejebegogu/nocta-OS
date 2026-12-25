@@ -51,11 +51,21 @@ pub struct Config {
     pub graphical: bool,
     /// Kennungen, die nicht als Kachel erscheinen (nur, was `hideable` erlaubt)
     pub hidden: Vec<String>,
+    /// Texte auf Englisch statt Deutsch; nocta-sysconf hält das gleich mit der Systemsprache
+    pub english: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { mode: Mode::Timer, timeout: 5, default: DEFAULT_ID.to_string(), animations: true, graphical: true, hidden: Vec::new() }
+        Config {
+            mode: Mode::Timer,
+            timeout: 5,
+            default: DEFAULT_ID.to_string(),
+            animations: true,
+            graphical: true,
+            hidden: Vec::new(),
+            english: false,
+        }
     }
 }
 
@@ -98,6 +108,7 @@ impl Config {
                 "default" if valid_id(v) => c.default = v.to_string(),
                 "animations" => c.animations = v != "0",
                 "graphical" => c.graphical = v != "0",
+                "lang" => c.english = v == "en",
                 "hide" => c.hidden = parse_hidden(v),
                 _ => {}
             }
@@ -107,13 +118,14 @@ impl Config {
 
     pub fn format(&self) -> String {
         format!(
-            "mode={}\ntimeout={}\ndefault={}\nanimations={}\ngraphical={}\nhide={}\n",
+            "mode={}\ntimeout={}\ndefault={}\nanimations={}\ngraphical={}\nhide={}\nlang={}\n",
             self.mode.name(),
             self.timeout,
             self.default,
             self.animations as u8,
             self.graphical as u8,
-            self.hidden.join(",")
+            self.hidden.join(","),
+            if self.english { "en" } else { "de" }
         )
     }
 }
@@ -125,7 +137,15 @@ mod tests {
     #[test]
     fn roundtrip() {
         let hidden = alloc::vec!["efi-garuda".into()];
-        let c = Config { mode: Mode::Wait, timeout: 12, default: WINDOWS_ID.into(), animations: false, graphical: false, hidden };
+        let c = Config {
+            mode: Mode::Wait,
+            timeout: 12,
+            default: WINDOWS_ID.into(),
+            animations: false,
+            graphical: false,
+            hidden,
+            english: true,
+        };
         assert_eq!(Config::parse(&c.format()), c);
     }
 

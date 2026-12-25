@@ -11,32 +11,32 @@ NGroup {
     property bool busy: false
     property bool failed: false
     property string message: ""
-    title: "Diagnose"
+    title: qsTr("Diagnose")
     onActiveChanged: if (active) ctl.runAsync("report-status", ["report", "status"])
     Component.onCompleted: if (active) ctl.runAsync("report-status", ["report", "status"])
     Connections {
         target: ctl
         function onDone(tag, r) {
             if (tag === "report-status") {
-                d.graphics = (r && r.graphics) || "nicht abfragbar";
+                d.graphics = (r && r.graphics) || qsTr("nicht abfragbar");
                 d.software = !!(r && r.software);
             } else if (tag === "report") {
                 d.busy = false;
                 d.failed = !(r && r.ok);
-                d.message = d.failed ? ((r && r.error) || "Bericht nicht erstellt") : "Gespeichert: " + r.path;
+                d.message = d.failed ? ((r && r.error) || qsTr("Bericht nicht erstellt")) : qsTr("Gespeichert: ") + r.path;
             }
         }
     }
     NRow {
-        title: "Grafik"
-        subtitle: d.graphics === "" ? "Wird abgefragt …" : d.graphics
+        title: qsTr("Grafik")
+        subtitle: d.graphics === "" ? qsTr("Wird abgefragt …") : d.graphics
     }
     NRow {
-        title: "Fehlerbericht"; divider: false
-        subtitle: d.busy ? "Wird gesammelt …" : d.message !== "" ? d.message
-                : "Schreibt Messwerte zu Rucklern, Grafik, USB und Proton-Spielen in eine Textdatei unter Dokumente. Es wird nichts verschickt."
+        title: qsTr("Fehlerbericht"); divider: false
+        subtitle: d.busy ? qsTr("Wird gesammelt …") : d.message !== "" ? d.message
+                : qsTr("Schreibt Messwerte zu Rucklern, Grafik, USB und Proton-Spielen in eine Textdatei unter Dokumente. Es wird nichts verschickt.")
         TextButton {
-            text: "Bericht erstellen"; enabled: !d.busy
+            text: qsTr("Bericht erstellen"); enabled: !d.busy
             onClicked: { d.busy = true; d.message = ""; ctl.runAsync("report", ["report"]) }
         }
     }

@@ -41,11 +41,11 @@ ColumnLayout {
                 page.searchBusy = false
                 if (r && r.needs_restart) { page.error = ""; return }
                 page.wanted = ""
-                page.error = r && r.ok ? "" : ((r && r.error) || "Konnte nicht gespeichert werden")
+                page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"))
                 page.refresh()
             }
             else if (tag === "browser-set") {
-                page.error = r && r.ok ? "" : ((r && r.error) || "Konnte nicht gespeichert werden")
+                page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"))
                 page.refresh()
             }
         }
@@ -53,27 +53,27 @@ ColumnLayout {
 
     Text {
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: page.present ? "Umbra ist der Browser von Nocta: Chromium mit Glas-Tabs. Änderungen hier siehst du sofort im offenen Fenster."
-                           : "Umbra braucht das Paket chromium. Es kommt mit dem nächsten Update oder über das App-Center."
+        text: page.present ? qsTr("Umbra ist der Browser von Nocta: Chromium mit Glas-Tabs. Änderungen hier siehst du sofort im offenen Fenster.")
+                           : qsTr("Umbra braucht das Paket chromium. Es kommt mit dem nächsten Update oder über das App-Center.")
         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
     NGroup {
         visible: !!page.look
-        title: "Aussehen"
+        title: qsTr("Aussehen")
         Layout.fillWidth: true
         NRow {
-            title: "Tabs und Lesezeichen"
-            subtitle: "Aktiver Tab, Adressleiste und Lesezeichen als Glas-Pillen oder flach wie bei Chrome."
+            title: qsTr("Tabs und Lesezeichen")
+            subtitle: qsTr("Aktiver Tab, Adressleiste und Lesezeichen als Glas-Pillen oder flach wie bei Chrome.")
             NSelect {
-                model: [{ value: "floating", label: "Schwebend" }, { value: "attached", label: "Angewachsen" }]
+                model: [{ value: "floating", label: qsTr("Schwebend") }, { value: "attached", label: qsTr("Angewachsen") }]
                 current: page.look ? page.look.browser_tabs : "floating"
                 onPicked: (v) => ctl.set("browser_tabs", v)
             }
         }
         NRow {
-            title: "Glas"
-            subtitle: "Wie durchsichtig Tabs und Adressleiste sind. Ganz links sind sie deckend."
+            title: qsTr("Glas")
+            subtitle: qsTr("Wie durchsichtig Tabs und Adressleiste sind. Ganz links sind sie deckend.")
             Row {
                 spacing: 12
                 NSlider {
@@ -83,23 +83,23 @@ ColumnLayout {
                     from: 0; to: 100; stepSize: 5
                     value: page.look ? page.look.browser_glass : 100
                     onPressedChanged: if (!pressed) ctl.set("browser_glass", Math.round(value).toString())
-                    Accessible.name: "Durchsichtigkeit der Tabs"
+                    Accessible.name: qsTr("Durchsichtigkeit der Tabs")
                 }
                 Text { anchors.verticalCenter: parent.verticalCenter; width: 40; horizontalAlignment: Text.AlignRight; text: Math.round(glass.value) + " %"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
             }
         }
         NRow {
-            title: "Farbstich"
-            subtitle: "Färbt das Glas des Browserfensters."
+            title: qsTr("Farbstich")
+            subtitle: qsTr("Färbt das Glas des Browserfensters.")
             NSelect {
-                model: [{ value: "none", label: "Keiner" }, { value: "lagoon", label: "Lagune" }, { value: "coral", label: "Koralle" }, { value: "sun", label: "Sonne" }]
+                model: [{ value: "none", label: qsTr("Keiner") }, { value: "lagoon", label: qsTr("Lagune") }, { value: "coral", label: qsTr("Koralle") }, { value: "sun", label: qsTr("Sonne") }]
                 current: page.look ? page.look.browser_tint : "none"
                 onPicked: (v) => ctl.set("browser_tint", v)
             }
         }
         NRow {
-            title: "Körnung"
-            subtitle: "Feines Rauschen im Glas des Browsers. Wie stark, stellst du unter Anzeige → Glas ein."
+            title: qsTr("Körnung")
+            subtitle: qsTr("Feines Rauschen im Glas des Browsers. Wie stark, stellst du unter Anzeige → Glas ein.")
             divider: false
             NSwitch { checked: !!page.look && page.look.browser_grain; onToggled: ctl.set("browser_grain", checked ? "on" : "off") }
         }
@@ -107,13 +107,13 @@ ColumnLayout {
 
     NGroup {
         visible: page.present && !!page.search
-        title: "Suche"
+        title: qsTr("Suche")
         Layout.fillWidth: true
         NRow {
-            title: "Suchmaschine"
-            subtitle: page.searchBusy && page.wanted !== "" ? "Wird umgestellt …" : !page.search ? "" : page.search.current === "own" ? "Fragt mehrere Suchmaschinen gleichzeitig, ohne Werbung und ohne Cookies von ihnen. Läuft nur auf diesem Rechner."
-                    : page.search.current === "other" ? page.search.current_name + ", in Umbra selbst eingestellt."
-                    : "Gilt für die Adressleiste und die Startseite von Umbra."
+            title: qsTr("Suchmaschine")
+            subtitle: page.searchBusy && page.wanted !== "" ? qsTr("Wird umgestellt …") : !page.search ? "" : page.search.current === "own" ? qsTr("Fragt mehrere Suchmaschinen gleichzeitig, ohne Werbung und ohne Cookies von ihnen. Läuft nur auf diesem Rechner.")
+                    : page.search.current === "other" ? page.search.current_name + qsTr(", in Umbra selbst eingestellt.")
+                    : qsTr("Gilt für die Adressleiste und die Startseite von Umbra.")
             NSelect {
                 enabled: !page.searchBusy
                 model: page.search ? page.search.options.concat(page.search.current === "other" ? [{ value: "other", label: page.search.current_name }] : []) : []
@@ -124,42 +124,42 @@ ColumnLayout {
         // Chromium überschreibt seine Einstellungen beim Beenden, deshalb geht es nur bei geschlossenem Browser
         NRow {
             visible: page.wanted !== "" && !page.searchBusy
-            title: "Umbra kurz neu starten"
-            subtitle: "Umbra ist offen. Deine Tabs kommen gleich wieder, nicht abgeschickte Eingaben gehen verloren."
+            title: qsTr("Umbra kurz neu starten")
+            subtitle: qsTr("Umbra ist offen. Deine Tabs kommen gleich wieder, nicht abgeschickte Eingaben gehen verloren.")
             Row {
                 spacing: 8
-                TextButton { text: "Abbrechen"; onClicked: page.wanted = "" }
-                TextButton { text: "Neu starten"; onClicked: page.pickSearch(page.wanted, true) }
+                TextButton { text: qsTr("Abbrechen"); onClicked: page.wanted = "" }
+                TextButton { text: qsTr("Neu starten"); onClicked: page.pickSearch(page.wanted, true) }
             }
         }
         NRow {
             visible: !!page.search && page.search.settings_url !== ""
-            title: page.search ? page.search.own_name + " anpassen" : ""
-            subtitle: "Welche Suchmaschinen gefragt werden, Sprache, sichere Suche und mehr."
-            TextButton { text: "Öffnen"; onClicked: page.open(page.search.settings_url) }
+            title: page.search ? qsTr("%1 anpassen").arg(page.search.own_name) : ""
+            subtitle: qsTr("Welche Suchmaschinen gefragt werden, Sprache, sichere Suche und mehr.")
+            TextButton { text: qsTr("Öffnen"); onClicked: page.open(page.search.settings_url) }
         }
         NRow {
-            title: "Andere Suchmaschinen"
-            subtitle: "Weitere hinzufügen oder auswählen, in Umbra selbst."
+            title: qsTr("Andere Suchmaschinen")
+            subtitle: qsTr("Weitere hinzufügen oder auswählen, in Umbra selbst.")
             divider: false
-            TextButton { text: "Öffnen"; onClicked: page.open("chrome://settings/search") }
+            TextButton { text: qsTr("Öffnen"); onClicked: page.open("chrome://settings/search") }
         }
     }
 
     NGroup {
         visible: page.present
-        title: "Umbra"
+        title: qsTr("Umbra")
         Layout.fillWidth: true
         NRow {
-            title: "Standardbrowser"
-            subtitle: page.isDefault ? "Links aus anderen Apps öffnen sich in Umbra." : "Links aus anderen Apps öffnen sich noch in einem anderen Browser."
-            TextButton { visible: !page.isDefault; text: "Umbra verwenden"; onClicked: ctl.runAsync("browser-set", ["apps", "default", "browser", "umbra"]) }
+            title: qsTr("Standardbrowser")
+            subtitle: page.isDefault ? qsTr("Links aus anderen Apps öffnen sich in Umbra.") : qsTr("Links aus anderen Apps öffnen sich noch in einem anderen Browser.")
+            TextButton { visible: !page.isDefault; text: qsTr("Umbra verwenden"); onClicked: ctl.runAsync("browser-set", ["apps", "default", "browser", "umbra"]) }
         }
         NRow {
-            title: "Erweiterungen"
-            subtitle: "Alles aus dem Chrome Web Store, zum Beispiel uBlock Origin Lite."
+            title: qsTr("Erweiterungen")
+            subtitle: qsTr("Alles aus dem Chrome Web Store, zum Beispiel uBlock Origin Lite.")
             divider: false
-            TextButton { text: "Web Store öffnen"; onClicked: page.open("https://chromewebstore.google.com/") }
+            TextButton { text: qsTr("Web Store öffnen"); onClicked: page.open("https://chromewebstore.google.com/") }
         }
     }
     Text {

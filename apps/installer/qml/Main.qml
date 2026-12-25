@@ -11,14 +11,14 @@ Window {
     width: 1000; height: 680
     minimumWidth: 860; minimumHeight: 600
     visible: true
-    title: "Nocta installieren"
+    title: qsTr("Nocta installieren")
     color: "transparent"
 
-    readonly property var titles: ["Willkommen", "Region", "Festplatte", "Konto", "Überblick", "Installation"]
+    readonly property var titles: [qsTr("Willkommen"), qsTr("Region"), qsTr("Festplatte"), qsTr("Konto"), qsTr("Überblick"), qsTr("Installation")]
     property int page: 0
 
     // Plan
-    property string language: "de_DE.UTF-8"
+    property string language: Qt.locale().name.startsWith("de") ? "de_DE.UTF-8" : "en_US.UTF-8"
     property string keyboard: "de"
     readonly property var keyboards: installer.keyboards()
     property string timezone: "Europe/Berlin"
@@ -42,11 +42,11 @@ Window {
     property bool wholeDisk: false
     function partName(p) { return (p.label || p.fstype || p.path.replace("/dev/", "")) + (p.label && p.fstype ? " (" + p.fstype + ")" : "") }
     function partWhy(p) {
-        if (p.esp) return "EFI-Systempartition, bleibt unverändert"
-        if (p.fstype === "ntfs" || p.fstype === "BitLocker") return "Windows, bleibt unverändert"
-        if (p.mounted) return "Gerade eingehängt"
-        if (!p.replaceable) return p.size < 17 * 1073741824 ? "Zu klein (mindestens 17 GiB)" : "Systempartition, bleibt unverändert"
-        return "Wird gelöscht. Nocta kommt hierher, alles andere bleibt."
+        if (p.esp) return qsTr("EFI-Systempartition, bleibt unverändert")
+        if (p.fstype === "ntfs" || p.fstype === "BitLocker") return qsTr("Windows, bleibt unverändert")
+        if (p.mounted) return qsTr("Gerade eingehängt")
+        if (!p.replaceable) return p.size < 17 * 1073741824 ? qsTr("Zu klein (mindestens 17 GiB)") : qsTr("Systempartition, bleibt unverändert")
+        return qsTr("Wird gelöscht. Nocta kommt hierher, alles andere bleibt.")
     }
     readonly property var reserved: ["root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp",
         "proxy", "www-data", "backup", "list", "irc", "nobody", "messagebus", "polkitd", "_greetd", "admin", "sudo"]
@@ -60,8 +60,8 @@ Window {
     // Wie DiskCard: unter 10 GB eine Nachkommastelle, damit 0,2-GB- und 0,5-GB-Partitionen nicht als 0 bzw. 1 GB erscheinen
     function size(b) {
         const gb = b / 1e9
-        return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale("de_DE"), "f", 1) + " TB"
-             : gb >= 10 ? Math.round(gb) + " GB" : gb.toLocaleString(Qt.locale("de_DE"), "f", 1) + " GB"
+        return gb >= 1000 ? (gb / 1000).toLocaleString(Qt.locale(), "f", 1) + qsTr(" TB")
+             : gb >= 10 ? Math.round(gb) + qsTr(" GB") : gb.toLocaleString(Qt.locale(), "f", 1) + qsTr(" GB")
     }
     // „Jürgen Groß“ → „juergen“
     function slug(s) {
@@ -71,13 +71,13 @@ Window {
     readonly property string userErr: {
         const u = userF.text
         if (u === "") return ""
-        if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(u)) return "Nur Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben, höchstens 32 Zeichen."
-        if (reserved.indexOf(u) >= 0) return "Dieser Name ist für das System reserviert."
+        if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(u)) return qsTr("Nur Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben, höchstens 32 Zeichen.")
+        if (reserved.indexOf(u) >= 0) return qsTr("Dieser Name ist für das System reserviert.")
         return ""
     }
     readonly property string hostErr: hostF.text !== "" && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(hostF.text)
-        ? "Nur Kleinbuchstaben, Ziffern und Bindestrich, höchstens 63 Zeichen." : ""
-    readonly property string pwErr: pw2F.text !== "" && pw2F.text !== pwF.text ? "Die Passwörter stimmen nicht überein." : ""
+        ? qsTr("Nur Kleinbuchstaben, Ziffern und Bindestrich, höchstens 63 Zeichen.") : ""
+    readonly property string pwErr: pw2F.text !== "" && pw2F.text !== pwF.text ? qsTr("Die Passwörter stimmen nicht überein.") : ""
     readonly property bool accountOk: userF.text !== "" && userErr === "" && hostF.text !== "" && hostErr === ""
         && pwF.text !== "" && pw2F.text === pwF.text
 
@@ -90,7 +90,7 @@ Window {
     Connections {
         target: installer
         // Die Löschwarnung steht schon im roten Kasten darunter
-        function onChecked(ok, messages) { win.checking = false; win.checkOk = ok; win.checkMessages = ok ? messages.filter(m => m.indexOf("gelöscht") < 0) : messages }
+        function onChecked(ok, messages) { win.checking = false; win.checkOk = ok; win.checkMessages = ok ? messages.filter(m => m.indexOf(qsTr("gelöscht")) < 0) : messages }
     }
     onClosing: (close) => { if (installer.running) { close.accepted = false; win.closeBlocked = true; blockTimer.restart() } }
     Timer { id: blockTimer; interval: 4000; onTriggered: win.closeBlocked = false }
@@ -108,7 +108,7 @@ Window {
                 Column {
                     spacing: 2
                     Text { text: "Nocta"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
-                    Text { text: "Installation"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                    Text { text: qsTr("Installation"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 }
                 Steps { width: parent.width; titles: win.titles; current: win.page === 5 && installer.done ? 6 : win.page }
             }
@@ -142,16 +142,16 @@ Window {
                                 NumberAnimation { to: 1.0; duration: 1800 * Theme.motionFactor; easing.type: Easing.InOutSine }
                             }
                         }
-                        Text { text: "Willkommen bei Nocta"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Willkommen bei Nocta"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
                         Text {
                             width: Math.min(parent.width, 560); wrapMode: Text.Wrap; lineHeight: 1.3
-                            text: "In wenigen Schritten richtest du Nocta auf diesem Rechner ein: Sprache und Zeitzone wählen, eine Festplatte aussuchen, ein Konto anlegen. Bis du auf „Jetzt installieren“ klickst, wird nichts verändert."
+                            text: qsTr("In wenigen Schritten richtest du Nocta auf diesem Rechner ein: Sprache und Zeitzone wählen, eine Festplatte aussuchen, ein Konto anlegen. Bis du auf „Jetzt installieren“ klickst, wird nichts verändert.")
                             color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
                         }
                         Row {
                             spacing: Theme.spacingLg
                             Repeater {
-                                model: [{ g: "drive", t: "Btrfs mit Schnappschüssen" }, { g: "lock", t: "Konto mit Passwort" }, { g: "globe", t: "Deutsch oder Englisch" }]
+                                model: [{ g: "drive", t: qsTr("Btrfs mit Schnappschüssen") }, { g: "lock", t: qsTr("Konto mit Passwort") }, { g: "globe", t: qsTr("Deutsch oder Englisch") }]
                                 delegate: Rectangle {
                                     required property var modelData
                                     width: chip.implicitWidth + 2 * Theme.spacingMd; height: 34; radius: Theme.radiusFull
@@ -170,8 +170,8 @@ Window {
                 // ---------- 1 Region ----------
                 Page {
                     index: 1
-                    title: "Sprache und Region"
-                    subtitle: "Gilt für das installierte System. Du kannst alles später in den Einstellungen ändern."
+                    title: qsTr("Sprache und Region")
+                    subtitle: qsTr("Gilt für das installierte System. Du kannst alles später in den Einstellungen ändern.")
                     Column {
                         width: parent.width; spacing: Theme.spacingLg
                         Row {
@@ -196,19 +196,19 @@ Window {
                                         border.width: sel ? 0 : 1; border.color: Theme.colorEdgeLightSoft
                                         NGlyph { anchors.centerIn: parent; name: "check"; width: 14; height: 14; color: Theme.colorTextOnAccent; visible: parent.parent.sel }
                                     }
-                                    MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.language = modelData.v }
+                                    MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.language = modelData.v; installer.setLanguage(modelData.v) } }
                                 }
                             }
                         }
                         NGroup {
                             width: parent.width
                             NRow {
-                                title: "Tastaturbelegung"
+                                title: qsTr("Tastaturbelegung")
                                 NSelect { implicitWidth: 300; model: win.keyboards; current: win.keyboard; onPicked: (v) => win.keyboard = v }
                             }
                             NRow {
-                                title: "Zeitzone"; divider: false
-                                subtitle: new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " Uhr laut diesem Rechner"
+                                title: qsTr("Zeitzone"); divider: false
+                                subtitle: new Date().toLocaleTimeString(Qt.locale(), "HH:mm") + qsTr(" Uhr laut diesem Rechner")
                                 NSelect { implicitWidth: 300; model: installer.timezones(); current: win.timezone; onPicked: (v) => win.timezone = v }
                             }
                         }
@@ -218,8 +218,8 @@ Window {
                 // ---------- 2 Festplatte ----------
                 Page {
                     index: 2
-                    title: "Wohin soll Nocta?"
-                    subtitle: "Wähle die Festplatte und dann, ob Nocta die ganze Platte oder nur eine Partition bekommt. Neben Windows: eine Partition ersetzen."
+                    title: qsTr("Wohin soll Nocta?")
+                    subtitle: qsTr("Wähle die Festplatte und dann, ob Nocta die ganze Platte oder nur eine Partition bekommt. Neben Windows: eine Partition ersetzen.")
                     Column {
                         width: parent.width; spacing: Theme.spacingMd
                         Text {
@@ -241,7 +241,7 @@ Window {
                         // Was ersetzen? Ganze Platte oder eine Partition (Dual Boot)
                         Text {
                             visible: !!win.selectedDisk && (win.selectedDisk.partitions || []).length > 0
-                            text: "Wohin genau?"
+                            text: qsTr("Wohin genau?")
                             color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
                         }
                         NGroup {
@@ -251,8 +251,8 @@ Window {
                                 model: win.selectedDisk ? win.selectedDisk.free || [] : []
                                 delegate: PartChoice {
                                     required property var modelData
-                                    title: "Freier Platz · " + win.size(modelData.size)
-                                    subtitle: "Nichts wird gelöscht. Nocta kommt in den freien Platz, alles andere bleibt."
+                                    title: qsTr("Freier Platz · ") + win.size(modelData.size)
+                                    subtitle: qsTr("Nichts wird gelöscht. Nocta kommt in den freien Platz, alles andere bleibt.")
                                     selected: win.partition === modelData.id
                                     onPicked: { win.partition = modelData.id; win.wholeDisk = false }
                                 }
@@ -261,7 +261,7 @@ Window {
                                 model: win.selectedDisk ? win.selectedDisk.partitions || [] : []
                                 delegate: PartChoice {
                                     required property var modelData
-                                    title: "Nur " + win.partName(modelData) + " · " + win.size(modelData.size) + " (" + modelData.path + ")"
+                                    title: qsTr("Nur ") + win.partName(modelData) + " · " + win.size(modelData.size) + " (" + modelData.path + ")"
                                     subtitle: win.partWhy(modelData)
                                     locked: !modelData.replaceable
                                     selected: win.partition === modelData.path
@@ -269,49 +269,49 @@ Window {
                                 }
                             }
                             PartChoice {
-                                title: "Die ganze Festplatte"
-                                subtitle: win.hasWindows ? "Löscht auch Windows und alle Daten darauf!" : "Alle Partitionen werden gelöscht."
+                                title: qsTr("Die ganze Festplatte")
+                                subtitle: win.hasWindows ? qsTr("Löscht auch Windows und alle Daten darauf!") : qsTr("Alle Partitionen werden gelöscht.")
                                 selected: win.partition === "" && (win.wholeDisk || !win.hasWindows)
                                 divider: false
                                 onPicked: { win.partition = ""; win.wholeDisk = true }
                             }
                         }
-                        Btn { kind: "ghost"; text: "Neu einlesen"; onClicked: installer.refreshDisks() }
+                        Btn { kind: "ghost"; text: qsTr("Neu einlesen"); onClicked: installer.refreshDisks() }
                     }
                 }
 
                 // ---------- 3 Konto ----------
                 Page {
                     index: 3
-                    title: "Dein Konto"
-                    subtitle: "Mit diesem Konto meldest du dich an. Es darf das System verwalten (sudo)."
+                    title: qsTr("Dein Konto")
+                    subtitle: qsTr("Mit diesem Konto meldest du dich an. Es darf das System verwalten (sudo).")
                     GridLayout {
                         width: parent.width
                         columns: 2; columnSpacing: Theme.spacingXl; rowSpacing: Theme.spacingLg
                         Field {
-                            id: nameF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "Dein Name"; placeholder: "z. B. Lina Berg"
+                            id: nameF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: qsTr("Dein Name"); placeholder: qsTr("z. B. Lina Berg")
                             input.onTextEdited: if (!win.userEdited) userF.text = win.slug(text.split(" ")[0] || "")
                         }
                         Field {
-                            id: userF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "Benutzername"; hint: "Für die Anmeldung und den persönlichen Ordner."
+                            id: userF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: qsTr("Benutzername"); hint: qsTr("Für die Anmeldung und den persönlichen Ordner.")
                             error: win.userErr
                             input.onTextEdited: win.userEdited = true
                         }
                         Field {
-                            id: pwF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "Passwort"; password: true
-                            hint: text !== "" && text.length < 8 ? "Kurz. Mindestens 8 Zeichen sind sicherer." : ""
+                            id: pwF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: qsTr("Passwort"); password: true
+                            hint: text !== "" && text.length < 8 ? qsTr("Kurz. Mindestens 8 Zeichen sind sicherer.") : ""
                         }
-                        Field { id: pw2F; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "Passwort wiederholen"; password: true; error: win.pwErr }
+                        Field { id: pw2F; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: qsTr("Passwort wiederholen"); password: true; error: win.pwErr }
                         Field {
-                            id: hostF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: "Gerätename"; hint: "So heißt der Rechner im Netzwerk."
+                            id: hostF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; label: qsTr("Gerätename"); hint: qsTr("So heißt der Rechner im Netzwerk.")
                             text: "nocta"; error: win.hostErr
                         }
                         Item { Layout.fillWidth: true }
                         NGroup {
                             Layout.columnSpan: 2; Layout.fillWidth: true
                             NRow {
-                                title: "Automatisch anmelden"; divider: false
-                                subtitle: "Startet ohne Passwortabfrage. Nur sinnvoll, wenn niemand sonst an den Rechner kommt."
+                                title: qsTr("Automatisch anmelden"); divider: false
+                                subtitle: qsTr("Startet ohne Passwortabfrage. Nur sinnvoll, wenn niemand sonst an den Rechner kommt.")
                                 NSwitch { id: autoSw }
                             }
                         }
@@ -321,23 +321,23 @@ Window {
                 // ---------- 4 Überblick ----------
                 Page {
                     index: 4
-                    title: "Alles bereit"
-                    subtitle: "Prüfe die Angaben. Danach geht es los."
+                    title: qsTr("Alles bereit")
+                    subtitle: qsTr("Prüfe die Angaben. Danach geht es los.")
                     Column {
                         width: parent.width; spacing: Theme.spacingLg
                         NGroup {
                             width: parent.width
                             Repeater {
                                 model: [
-                                    ["Festplatte", win.selectedDisk ? (win.selectedDisk.model || win.disk) + " · " + win.size(win.selectedDisk.size) + " (" + win.disk + ")" : "–"],
-                                    ["Ziel", win.selectedFree ? "Freier Platz (" + win.size(win.selectedFree.size) + "), nichts wird gelöscht"
-                                        : win.selectedPart ? win.partName(win.selectedPart) + " (" + win.partition + "), Rest bleibt" : "Die ganze Festplatte"],
-                                    ["Konto", nameF.text.trim() !== "" ? nameF.text.trim() + " (" + userF.text + ")" : userF.text],
-                                    ["Anmeldung", autoSw.checked ? "Automatisch" : "Mit Passwort"],
-                                    ["Gerätename", hostF.text],
-                                    ["Sprache", win.language === "de_DE.UTF-8" ? "Deutsch" : "English"],
-                                    ["Tastatur", (win.keyboards.find(k => k.value === win.keyboard) || { label: win.keyboard }).label],
-                                    ["Zeitzone", win.timezone.replace(/_/g, " ")]
+                                    [qsTr("Festplatte"), win.selectedDisk ? (win.selectedDisk.model || win.disk) + " · " + win.size(win.selectedDisk.size) + " (" + win.disk + ")" : "–"],
+                                    [qsTr("Ziel"), win.selectedFree ? qsTr("Freier Platz (") + win.size(win.selectedFree.size) + qsTr("), nichts wird gelöscht")
+                                        : win.selectedPart ? win.partName(win.selectedPart) + " (" + win.partition + qsTr("), Rest bleibt") : qsTr("Die ganze Festplatte")],
+                                    [qsTr("Konto"), nameF.text.trim() !== "" ? nameF.text.trim() + " (" + userF.text + ")" : userF.text],
+                                    [qsTr("Anmeldung"), autoSw.checked ? qsTr("Automatisch") : qsTr("Mit Passwort")],
+                                    [qsTr("Gerätename"), hostF.text],
+                                    [qsTr("Sprache"), win.language === "de_DE.UTF-8" ? "Deutsch" : "English"],
+                                    [qsTr("Tastatur"), (win.keyboards.find(k => k.value === win.keyboard) || { label: win.keyboard }).label],
+                                    [qsTr("Zeitzone"), win.timezone.replace(/_/g, " ")]
                                 ]
                                 delegate: NRow {
                                     required property var modelData
@@ -351,7 +351,7 @@ Window {
                         Text {
                             visible: win.checking || win.checkMessages.length > 0
                             width: parent.width; wrapMode: Text.Wrap
-                            text: win.checking ? "Plan wird geprüft …" : win.checkMessages.join("\n")
+                            text: win.checking ? qsTr("Plan wird geprüft …") : win.checkMessages.join("\n")
                             color: win.checking ? Theme.colorTextTertiary : win.checkOk ? Theme.colorWarning : Theme.colorDanger
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                         }
@@ -366,18 +366,18 @@ Window {
                                 spacing: Theme.spacingLg
                                 Column {
                                     Layout.fillWidth: true; spacing: 2
-                                    Text { text: win.selectedFree ? "Nocta kommt in den freien Platz" : "Alle Daten auf " + (win.partition || win.disk) + " werden gelöscht"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
+                                    Text { text: win.selectedFree ? qsTr("Nocta kommt in den freien Platz") : qsTr("Alle Daten auf ") + (win.partition || win.disk) + qsTr(" werden gelöscht"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold }
                                     Text {
                                         width: parent.width; wrapMode: Text.Wrap
                                         readonly property var parts: win.selectedDisk ? win.selectedDisk.partitions || [] : []
                                         readonly property var others: parts.filter(p => p.path !== win.partition)
                                         text: win.selectedFree
-                                            ? "Unverändert bleiben: " + (parts.map(p => win.partName(p)).join(", ") || "–") + ". Im Startmenü kannst du danach zwischen Nocta und Windows wählen."
+                                            ? qsTr("Unverändert bleiben: ") + (parts.map(p => win.partName(p)).join(", ") || "–") + qsTr(". Im Startmenü kannst du danach zwischen Nocta und Windows wählen.")
                                             : win.selectedPart
-                                            ? "Darauf liegt jetzt: " + win.partName(win.selectedPart) + ". Unverändert bleiben: " + (others.map(p => win.partName(p)).join(", ") || "–")
-                                              + ". Im Startmenü kannst du danach zwischen Nocta und Windows wählen. Das Löschen lässt sich nicht rückgängig machen."
-                                            : parts.length === 0 ? "Die Festplatte enthält keine Partitionen."
-                                            : "Darauf liegt jetzt: " + parts.map(p => win.partName(p)).join(", ") + ". Das lässt sich nicht rückgängig machen."
+                                            ? qsTr("Darauf liegt jetzt: ") + win.partName(win.selectedPart) + qsTr(". Unverändert bleiben: ") + (others.map(p => win.partName(p)).join(", ") || "–")
+                                              + qsTr(". Im Startmenü kannst du danach zwischen Nocta und Windows wählen. Das Löschen lässt sich nicht rückgängig machen.")
+                                            : parts.length === 0 ? qsTr("Die Festplatte enthält keine Partitionen.")
+                                            : qsTr("Darauf liegt jetzt: ") + parts.map(p => win.partName(p)).join(", ") + qsTr(". Das lässt sich nicht rückgängig machen.")
                                         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                                     }
                                 }
@@ -390,8 +390,8 @@ Window {
                 // ---------- 5 Installation ----------
                 Page {
                     index: 5
-                    title: installer.done ? "" : installer.error !== "" ? "Installation fehlgeschlagen" : "Nocta wird installiert"
-                    subtitle: installer.done || installer.error !== "" ? "" : "Das dauert ein paar Minuten. Lass den Rechner eingeschaltet."
+                    title: installer.done ? "" : installer.error !== "" ? qsTr("Installation fehlgeschlagen") : qsTr("Nocta wird installiert")
+                    subtitle: installer.done || installer.error !== "" ? "" : qsTr("Das dauert ein paar Minuten. Lass den Rechner eingeschaltet.")
                     Column {
                         width: parent.width; spacing: Theme.spacingXl
                         visible: !installer.done
@@ -424,7 +424,7 @@ Window {
                         Column {
                             spacing: Theme.spacingMd
                             Repeater {
-                                model: [["partition", "Festplatte einteilen"], ["format", "Dateisysteme anlegen"], ["copy", "System kopieren"], ["configure", "Konto, Sprache und Zeitzone einrichten"], ["bootloader", "Startmenü einrichten"]]
+                                model: [["partition", qsTr("Festplatte einteilen")], ["format", qsTr("Dateisysteme anlegen")], ["copy", qsTr("System kopieren")], ["configure", qsTr("Konto, Sprache und Zeitzone einrichten")], ["bootloader", qsTr("Startmenü einrichten")]]
                                 delegate: Row {
                                     id: ph
                                     required property var modelData
@@ -471,7 +471,7 @@ Window {
                         }
                         Text {
                             visible: win.closeBlocked
-                            text: "Das Fenster lässt sich während der Installation nicht schließen."
+                            text: qsTr("Das Fenster lässt sich während der Installation nicht schließen.")
                             color: Theme.colorWarning; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                         }
                     }
@@ -486,10 +486,10 @@ Window {
                             Behavior on scale { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
                             NGlyph { anchors.centerIn: parent; name: "check"; width: 44; height: 44; color: Theme.colorTextOnAccent }
                         }
-                        Text { text: "Nocta ist installiert"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
+                        Text { text: qsTr("Nocta ist installiert"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
                         Text {
                             width: Math.min(parent.width, 540); wrapMode: Text.Wrap; lineHeight: 1.3
-                            text: "Starte den Rechner neu und zieh dabei den Installationsstick ab. Danach meldest du dich als " + userF.text + " an."
+                            text: qsTr("Starte den Rechner neu und zieh dabei den Installationsstick ab. Danach meldest du dich als ") + userF.text + qsTr(" an.")
                             color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
                         }
                     }
@@ -504,7 +504,7 @@ Window {
                     anchors.left: parent.left; anchors.leftMargin: Theme.spacingXxl; anchors.verticalCenter: parent.verticalCenter
                     kind: "ghost"
                     visible: (win.page > 0 && win.page < 5) || (win.page === 5 && installer.error !== "" && !installer.running)
-                    text: win.page === 5 ? "Zurück zum Überblick" : "Zurück"
+                    text: win.page === 5 ? qsTr("Zurück zum Überblick") : qsTr("Zurück")
                     onClicked: win.go(win.page === 5 ? 4 : win.page - 1)
                 }
                 Row {
@@ -512,19 +512,19 @@ Window {
                     spacing: Theme.spacingMd
                     Btn {
                         visible: win.page < 4
-                        text: win.page === 0 ? "Los geht’s" : "Weiter"
+                        text: win.page === 0 ? qsTr("Los geht’s") : qsTr("Weiter")
                         enabled: win.canNext
                         onClicked: win.go(win.page + 1)
                     }
                     Btn {
                         visible: win.page === 4
-                        kind: "danger"; text: "Jetzt installieren"
+                        kind: "danger"; text: qsTr("Jetzt installieren")
                         enabled: win.confirmed && win.checkOk && !win.checking
                         onClicked: { win.go(5); installer.run(win.plan()) }
                     }
                     Btn {
                         visible: win.page === 5 && installer.done
-                        text: "Neu starten"
+                        text: qsTr("Neu starten")
                         onClicked: installer.reboot()
                     }
                 }

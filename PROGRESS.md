@@ -19,6 +19,17 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
+- Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
+- Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.
+
+### 2026-12-25 · Ganz Nocta auf Englisch (D-160)
+- Einstellungen → System → „Sprache und Formate“ gilt ab der nächsten Anmeldung für Noctas eigene Oberfläche: Apps, Dock,
+  Leiste, Startmenü, Insel, Widgets, Anmeldung, Meldungen, Boot-Manager, Installer, Umbra-Startseite, App-Namen.
+- Die Suche in Einstellungen, Starter und Emoji-Liste findet deutsche und englische Wörter.
+- Nachweis: Test `nocta-i18n::sources` (jeder Text hat eine englische Fassung); englische Sitzung headless angesehen.
+  Auf dem echten PC noch ungesehen. Offen: KI-I18N-001.
+
 ### 2026-12-25 · Kreis unter jedem Finger auf dem Touchscreen (D-158)
 - Jede Berührung zeigt einen Kreis, auch mehrere Finger und über allen Apps; Schalter „Berührungen anzeigen“.
 - Nachweis: `every_finger_shows_a_dot_that_fades`; Aussehen headless auf hellem und dunklem Grund angesehen. Auf dem
@@ -29,6 +40,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.
 - Google-Treffer der Form `/url?q=&url=…` führten ins Leere (Foto vom Nutzer), Verlauf des Suchfelds jetzt bis Violett.
 - `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt.
+
 ### 2026-12-25 · Touchpad-Gesten, ab Werk aus (D-157)
 - Eingabe & Geräte → Touchpad → „Touchpad-Gesten“, auch `nocta-ctl set touchpad_gestures on|off`: drei Finger zur Seite
   wechseln das Fenster, drei Finger hoch zeigen alle Fenster, Zoomen mit zwei Fingern bekommt die App.

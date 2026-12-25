@@ -1,4 +1,5 @@
 // nocta-files: Dateimanager (Qt 6 / QML, D-006). Transparenter Fenstergrund, Glas vom Compositor.
+#include "i18n.h"
 #include "motion.h"
 #include "fs.h"
 #include "transfer.h"
@@ -12,7 +13,8 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("Dateien");
+    nocta::installLanguage(app);
+    app.setApplicationName(nocta::tr("Dateien"));
     app.setDesktopFileName("nocta-files");
     // Dateiauswahl für andere Apps (Portal, pick.h): nocta-files --pick JSON
     const bool picking = argc > 2 && QByteArray(argv[1]) == "--pick";

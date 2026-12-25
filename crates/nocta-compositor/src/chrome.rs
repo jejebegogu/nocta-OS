@@ -8,6 +8,7 @@
 //! Ausgabeformat: ARGB8888 (Little Endian: B, G, R, A), vormultipliziertes Alpha.
 
 use nocta_design::{tokens, Color};
+use nocta_i18n::tf;
 use std::sync::OnceLock;
 use tiny_skia::{
     FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point as SkPoint, SpreadMode, Stroke, Transform,
@@ -1641,7 +1642,7 @@ pub fn osd(kind: &str, label: &str, level: Option<f32>, max: f32, muted: bool, s
     let lv = level.unwrap_or(0.0).clamp(0.0, max);
     let pct = match (muted, level) {
         (true, _) => "Stumm".to_string(),
-        (false, Some(l)) => format!("{} %", (l * 100.0).round() as i32),
+        (false, Some(l)) => tf!("{} %", "{}%", (l * 100.0).round() as i32),
         (false, None) => String::new(),
     };
     // Symbol links in einer eingelassenen runden Mulde, Beschriftung und Balken rechts daneben

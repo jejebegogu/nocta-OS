@@ -3,12 +3,15 @@
 # Terminalfenster, damit der Benutzer sein Passwort eingibt und Valves Lizenz selbst bestätigt;
 # Nocta nimmt keine Lizenz stellvertretend an. Die 32-Bit-Grafiktreiber (i386) bringt das Abbild mit.
 set -u
+# shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
+. "${0%/*}/../lib/nocta/i18n.sh"
 if command -v steam >/dev/null 2>&1; then
-    echo "Steam ist schon installiert und startet jetzt."
+    t "Steam ist schon installiert und startet jetzt." "Steam is already installed and is starting now."
     exec steam
 fi
-echo "Steam wird aus der Debian-Paketquelle (contrib) installiert."
-echo "Gleich fragt sudo nach deinem Passwort, danach zeigt Debian Valves Lizenz zum Bestätigen."
+t "Steam wird aus der Debian-Paketquelle (contrib) installiert." "Installing Steam from the Debian package source (contrib)."
+t "Gleich fragt sudo nach deinem Passwort, danach zeigt Debian Valves Lizenz zum Bestätigen." \
+    "sudo will ask for your password in a moment, then Debian shows Valve's license to accept."
 echo
 ok=1
 if ! dpkg --print-foreign-architectures | grep -qx i386; then
@@ -23,13 +26,14 @@ if [ "$ok" = 1 ] && command -v steam >/dev/null 2>&1; then
     dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$dir" && printf '[Desktop Entry]\nType=Application\nName=Steam installieren\nHidden=true\n' \
         > "$dir/nocta-steam-install.desktop"
-    echo "Fertig. Steam lädt beim ersten Start noch sein eigenes Programm herunter (etwa 500 MB)."
-    printf "Jetzt starten? [J/n] "
+    t "Fertig. Steam lädt beim ersten Start noch sein eigenes Programm herunter (etwa 500 MB)." \
+        "Done. On first start Steam downloads its own program (about 500 MB)."
+    printf '%s ' "$(t "Jetzt starten? [J/n]" "Start now? [Y/n]")"
     read -r a
     case "$a" in n|N|nein) exit 0 ;; esac
     exec steam
 else
-    echo "Steam wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter."
+    t "Steam wurde nicht installiert. Meldung oben lesen; Fenster schließt mit Enter." "Steam was not installed. Read the message above; Enter closes the window."
     read -r _
     exit 1
 fi

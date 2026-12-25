@@ -36,6 +36,20 @@ impl Entry {
     }
 }
 
+/// Eigene Namen auf Englisch. Die Liste für die Einstellungen (`VAR_ENTRIES`) bleibt deutsch, dort
+/// übersetzt nocta-sysconf.
+pub fn english(e: &mut Entry) {
+    let t = match e.id.as_str() {
+        "nocta-safe.conf" => "Safe mode",
+        "nocta-old.conf" => "Previous kernel",
+        "auto-firmware" => "BIOS settings",
+        "auto-reboot" => "Restart",
+        "auto-poweroff" => "Shut down",
+        _ => return,
+    };
+    e.title = t.to_string();
+}
+
 /// Starteintrag (loader/entries/*.conf) auswerten; None, wenn nichts Startbares darin steht
 pub fn parse_type1(file: &str, text: &str) -> Option<Entry> {
     let id = file.to_ascii_lowercase();

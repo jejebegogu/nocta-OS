@@ -14,13 +14,13 @@ pub const NAMES: &[&str] = &[
 /// Verständliche Meldung zu einem Dateifehler
 pub fn explain(name: &str, e: &std::io::Error) -> String {
     let why = match e.kind() {
-        ErrorKind::NotFound => "Datei oder Ordner nicht gefunden",
-        ErrorKind::PermissionDenied => "Zugriff verweigert",
-        ErrorKind::AlreadyExists => "gibt es schon",
-        ErrorKind::DirectoryNotEmpty => "Der Ordner ist nicht leer",
-        ErrorKind::IsADirectory => "ist ein Ordner",
-        ErrorKind::NotADirectory => "ist kein Ordner",
-        ErrorKind::StorageFull => "Der Datenträger ist voll",
+        ErrorKind::NotFound => nocta_i18n::pick("Datei oder Ordner nicht gefunden", "File or folder not found"),
+        ErrorKind::PermissionDenied => nocta_i18n::pick("Zugriff verweigert", "Access is denied"),
+        ErrorKind::AlreadyExists => nocta_i18n::pick("gibt es schon", "already exists"),
+        ErrorKind::DirectoryNotEmpty => nocta_i18n::pick("Der Ordner ist nicht leer", "The folder is not empty"),
+        ErrorKind::IsADirectory => nocta_i18n::pick("ist ein Ordner", "is a folder"),
+        ErrorKind::NotADirectory => nocta_i18n::pick("ist kein Ordner", "is not a folder"),
+        ErrorKind::StorageFull => nocta_i18n::pick("Der Datenträger ist voll", "The disk is full"),
         _ => return format!("{name}: {e}"),
     };
     format!("{name}: {why}.")
@@ -247,7 +247,7 @@ impl Shell {
                 Ok(None)
             }
             "vol" => {
-                io.line(&format!(" Datenträger in Laufwerk {}: ist Nocta.", &self.cwd[..1]));
+                io.line(&nocta_i18n::tf!(" Datenträger in Laufwerk {}: ist Nocta.", " Volume in drive {} is Nocta.", &self.cwd[..1]));
                 Ok(None)
             }
             "date" | "time" => {
@@ -256,13 +256,17 @@ impl Shell {
                     io.line(&if name == "time" { v[..5].to_string() } else { v });
                     Ok(None)
                 } else {
-                    io.line(&format!("Aktuell: {v}"));
-                    Err("Datum und Uhrzeit stellt Nocta in den Einstellungen.".into())
+                    io.line(&nocta_i18n::tf!("Aktuell: {v}", "Current: {v}"));
+                    Err(nocta_i18n::pick(
+                        "Datum und Uhrzeit stellt Nocta in den Einstellungen.",
+                        "Date and time are set in the Nocta settings.",
+                    )
+                    .into())
                 }
             }
             "pause" => {
                 if !args.contains("nul") {
-                    io.print("Drücken Sie eine beliebige Taste . . . ");
+                    io.print(nocta_i18n::pick("Drücken Sie eine beliebige Taste . . . ", "Press any key to continue . . . "));
                 }
                 read_key(io);
                 io.line("");
@@ -278,8 +282,12 @@ impl Shell {
             "dir" => self.dir(args, io),
             "mklink" => self.make_link(args, io),
             "start" => self.start(args, io),
-            "assoc" | "ftype" => Err("Dateizuordnungen verwaltet Nocta in den Einstellungen.".into()),
-            _ => Err(format!("„{name}“ ist nicht umgesetzt.")),
+            "assoc" | "ftype" => Err(nocta_i18n::pick(
+                "Dateizuordnungen verwaltet Nocta in den Einstellungen.",
+                "File associations are managed in the Nocta settings.",
+            )
+            .into()),
+            _ => Err(nocta_i18n::tf!("„{name}“ ist nicht umgesetzt.", "“{name}” is not implemented.")),
         };
         match r {
             // Erfolg ohne eigenen Code: ERRORLEVEL bleibt wie unter Windows unverändert
@@ -303,9 +311,11 @@ impl Shell {
         match args.trim().to_ascii_lowercase().as_str() {
             "on" if spaced => self.echo = true,
             "off" if spaced => self.echo = false,
-            "" if spaced || args.is_empty() => {
-                io.line(if self.echo { "ECHO ist eingeschaltet (ON)." } else { "ECHO ist ausgeschaltet (OFF)." })
-            }
+            "" if spaced || args.is_empty() => io.line(if self.echo {
+                nocta_i18n::pick("ECHO ist eingeschaltet (ON).", "ECHO is on.")
+            } else {
+                nocta_i18n::pick("ECHO ist ausgeschaltet (OFF).", "ECHO is off.")
+            }),
             _ => {
                 let mut c = args.chars();
                 c.next();
@@ -334,13 +344,17 @@ impl Shell {
         };
         let Some((name, value)) = t.split_once('=').filter(|(n, _)| !n.is_empty()) else {
             if t.starts_with('=') {
-                return Err("Syntaxfehler.".into());
+                return Err(nocta_i18n::pick("Syntaxfehler.", "Syntax error.").into());
             }
             let p = t.trim_end().to_lowercase();
             let mut v: Vec<_> = self.env.iter().filter(|(k, _)| k.to_lowercase().starts_with(&p)).collect();
             v.sort_by_key(|(k, _)| k.to_uppercase());
             v.iter().for_each(|(k, x)| io.line(&format!("{k}={x}")));
-            return if v.is_empty() { Err(format!("Die Umgebungsvariable {} ist nicht definiert.", t.trim())) } else { Ok(None) };
+            return if v.is_empty() {
+                Err(nocta_i18n::tf!("Die Umgebungsvariable {} ist nicht definiert.", "Environment variable {} not defined", t.trim()))
+            } else {
+                Ok(None)
+            };
         };
         if ask {
             io.print(&unquote(value));
@@ -372,7 +386,10 @@ impl Shell {
             io.line(&self.drive_dir(p.chars().next().unwrap_or('C')));
             return Ok(None);
         }
-        let u = self.unix(&p).filter(|u| u.is_dir()).ok_or("Das System kann den angegebenen Pfad nicht finden.")?;
+        let u = self
+            .unix(&p)
+            .filter(|u| u.is_dir())
+            .ok_or(nocta_i18n::pick("Das System kann den angegebenen Pfad nicht finden.", "The system cannot find the path specified."))?;
         // Schreibweise vom Dateisystem übernehmen, „..“ ist schon aufgelöst
         let full = paths::to_windows(&u);
         let full = if full.len() == 2 { full + "\\" } else { full };
@@ -391,7 +408,7 @@ impl Shell {
         let Some(label) = t.strip_prefix(':') else { return self.command(t, io, true) };
         let (name, rest) = super::split_command(label);
         let Some(mut f) = self.frames.last().cloned() else {
-            io.error("Marken gibt es nur in Stapeldateien.");
+            io.error(nocta_i18n::pick("Marken gibt es nur in Stapeldateien.", "Labels only exist in batch files."));
             self.errorlevel = 1;
             return Ok(1);
         };
@@ -399,7 +416,10 @@ impl Shell {
             return Ok(0);
         }
         let Some(pos) = find_label(&f.lines, f.pos, name) else {
-            io.error(&format!("Die Sprungmarke {name} wurde nicht gefunden."));
+            io.error(&nocta_i18n::tf!(
+                "Die Sprungmarke {name} wurde nicht gefunden.",
+                "The system cannot find the batch label specified - {name}"
+            ));
             self.errorlevel = 1;
             return Ok(1);
         };
@@ -427,7 +447,10 @@ impl Shell {
         if let Some(s) = std::mem::take(&mut f.saved).into_iter().next() {
             self.restore(s);
         }
-        io.error(&format!("Die Sprungmarke {label} wurde nicht gefunden."));
+        io.error(&nocta_i18n::tf!(
+            "Die Sprungmarke {label} wurde nicht gefunden.",
+            "The system cannot find the batch label specified - {label}"
+        ));
         self.errorlevel = 1;
         Ok(1)
     }
@@ -446,13 +469,13 @@ impl Shell {
         }
     }
     fn missing(p: &str) -> String {
-        format!("{p}: Datei oder Ordner nicht gefunden.")
+        nocta_i18n::tf!("{p}: Datei oder Ordner nicht gefunden.", "{p}: File or folder not found.")
     }
 
     fn type_files(&mut self, args: &str, io: &Io) -> Result<Option<i32>, String> {
         let words = options(args).1;
         if words.is_empty() {
-            return Err("Syntaxfehler: Es fehlt ein Dateiname.".into());
+            return Err(nocta_i18n::pick("Syntaxfehler: Es fehlt ein Dateiname.", "Syntax error: a file name is missing.").into());
         }
         let many = words.len() > 1 || has_wildcard(&words[0]);
         for w in &words {
@@ -490,10 +513,10 @@ impl Shell {
         let (src, dst) = match words.as_slice() {
             [s] => (s.clone(), ".".to_string()),
             [s, d] => (s.clone(), d.clone()),
-            _ => return Err("Syntaxfehler: copy Quelle Ziel".into()),
+            _ => return Err(nocta_i18n::pick("Syntaxfehler: copy Quelle Ziel", "Syntax error: copy source destination").into()),
         };
         let parts: Vec<&str> = if joined { src.split('+').collect() } else { vec![&src] };
-        let du = self.unix(&dst).ok_or("Das Laufwerk gibt es nicht.")?;
+        let du = self.unix(&dst).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?;
         let nul = dst.eq_ignore_ascii_case("nul");
         if joined || src.eq_ignore_ascii_case("nul") || src.eq_ignore_ascii_case("con") {
             let mut data = Vec::new();
@@ -516,7 +539,7 @@ impl Shell {
             if !nul {
                 std::fs::write(to, data).map_err(|e| explain(&dst, &e))?;
             }
-            io.line("        1 Datei(en) kopiert.");
+            io.line(nocta_i18n::pick("        1 Datei(en) kopiert.", "        1 file(s) copied."));
             return Ok(Some(0));
         }
         let files = self.files(&src);
@@ -533,7 +556,11 @@ impl Shell {
                 continue;
             }
             if from.canonicalize().ok() == to.canonicalize().ok() && to.exists() {
-                return Err("Die Datei kann nicht auf sich selbst kopiert werden.".into());
+                return Err(nocta_i18n::pick(
+                    "Die Datei kann nicht auf sich selbst kopiert werden.",
+                    "The file cannot be copied onto itself.",
+                )
+                .into());
             }
             std::fs::copy(&from, &to).map_err(|e| explain(&dst, &e))?;
             // Die Kopie behält wie unter Windows die Änderungszeit
@@ -541,7 +568,7 @@ impl Shell {
                 let _ = h.set_modified(t);
             }
         }
-        io.line(&format!("{:9} Datei(en) kopiert.", files.len()));
+        io.line(&nocta_i18n::tf!("{:9} Datei(en) kopiert.", "{:9} file(s) copied.", files.len()));
         Ok(Some(0))
     }
     /// Ziel für eine Datei: in den Ordner, nach Muster umbenannt oder genau dieser Name
@@ -553,7 +580,7 @@ impl Shell {
         } else {
             dst.to_string()
         };
-        let u = self.unix(&d).ok_or("Das Laufwerk gibt es nicht.")?;
+        let u = self.unix(&d).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?;
         Ok(if u.is_dir() { paths::resolve_case(&u.join(name)) } else { u })
     }
 
@@ -562,7 +589,7 @@ impl Shell {
         let (src, dst) = match words.as_slice() {
             [s] => (s, "."),
             [s, d] => (s, d.as_str()),
-            _ => return Err("Syntaxfehler: move Quelle Ziel".into()),
+            _ => return Err(nocta_i18n::pick("Syntaxfehler: move Quelle Ziel", "Syntax error: move source destination").into()),
         };
         let list = if has_wildcard(src) { self.glob(src, true, false) } else { vec![src.clone()] };
         let mut n = 0;
@@ -575,15 +602,21 @@ impl Shell {
         if n == 0 {
             return Err(Self::missing(src));
         }
-        io.line(&format!("{n:9} Datei(en) verschoben."));
+        io.line(&nocta_i18n::tf!("{n:9} Datei(en) verschoben.", "{n:9} file(s) moved."));
         Ok(Some(0))
     }
 
     fn rename(&mut self, args: &str) -> Result<Option<i32>, String> {
         let (_, words) = options(args);
-        let [src, mask] = words.as_slice() else { return Err("Syntaxfehler: ren Name NeuerName".into()) };
+        let [src, mask] = words.as_slice() else {
+            return Err(nocta_i18n::pick("Syntaxfehler: ren Name NeuerName", "Syntax error: ren name newname").into());
+        };
         if mask.contains(['\\', '/', ':']) {
-            return Err("Syntaxfehler: Der neue Name darf keinen Pfad enthalten.".into());
+            return Err(nocta_i18n::pick(
+                "Syntaxfehler: Der neue Name darf keinen Pfad enthalten.",
+                "Syntax error: the new name must not contain a path.",
+            )
+            .into());
         }
         let list = if has_wildcard(src) { self.glob(src, true, true) } else { vec![src.clone()] };
         if list.is_empty() {
@@ -595,7 +628,7 @@ impl Shell {
             let to = from.with_file_name(rename_by(mask, &old));
             // Nur eine andere Schreibweise ist erlaubt, eine fremde Datei wird nie überschrieben
             if paths::resolve_case(&to).exists() && !to.to_string_lossy().eq_ignore_ascii_case(&from.to_string_lossy()) {
-                return Err(format!("{mask}: gibt es schon."));
+                return Err(nocta_i18n::tf!("{mask}: gibt es schon.", "{mask}: already exists."));
             }
             std::fs::rename(&from, &to).map_err(|e| explain(&f, &e))?;
         }
@@ -606,12 +639,17 @@ impl Shell {
         let (opts, words) = options(args);
         let on = |o: &str| opts.iter().any(|x| x == o);
         if words.is_empty() {
-            return Err("Syntaxfehler: Es fehlt ein Dateiname.".into());
+            return Err(nocta_i18n::pick("Syntaxfehler: Es fehlt ein Dateiname.", "Syntax error: a file name is missing.").into());
         }
         for w in &words {
             let is_dir = !has_wildcard(w) && self.unix(w).is_some_and(|u| u.is_dir());
             let all = is_dir || matches!(file_name(w), "*" | "*.*");
-            if all && !on("q") && self.interactive && io.is_tty(0) && !ask(io, &format!("{w}, wirklich alles löschen (J/N)? ")) {
+            if all
+                && !on("q")
+                && self.interactive
+                && io.is_tty(0)
+                && !ask(io, &nocta_i18n::tf!("{w}, wirklich alles löschen (J/N)? ", "{w}, delete everything, are you sure (Y/N)? "))
+            {
                 continue;
             }
             let mut list = vec![];
@@ -634,7 +672,7 @@ impl Shell {
                 let ro = u.metadata().is_ok_and(|m| m.permissions().readonly());
                 let r = if ro && !on("f") { Err(ErrorKind::PermissionDenied.into()) } else { std::fs::remove_file(&u) };
                 match r {
-                    Ok(()) if on("s") && !on("q") => io.line(&format!("Datei gelöscht - {f}")),
+                    Ok(()) if on("s") && !on("q") => io.line(&nocta_i18n::tf!("Datei gelöscht - {f}", "Deleted file - {f}")),
                     Ok(()) => {}
                     Err(e) => io.error(&explain(&f, &e)),
                 }
@@ -646,11 +684,11 @@ impl Shell {
     fn make_dirs(&mut self, args: &str, io: &Io) -> Result<Option<i32>, String> {
         let words = options(args).1;
         if words.is_empty() {
-            return Err("Syntaxfehler: Es fehlt ein Ordnername.".into());
+            return Err(nocta_i18n::pick("Syntaxfehler: Es fehlt ein Ordnername.", "Syntax error: a folder name is missing.").into());
         }
         let mut code = None;
         for w in words {
-            let u = self.unix(&w).ok_or("Das Laufwerk gibt es nicht.")?;
+            let u = self.unix(&w).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?;
             let r = if u.exists() { Err(ErrorKind::AlreadyExists.into()) } else { std::fs::create_dir_all(&u) };
             if let Err(e) = r {
                 io.error(&explain(&w, &e));
@@ -664,17 +702,21 @@ impl Shell {
         let (opts, words) = options(args);
         let on = |o: &str| opts.iter().any(|x| x == o);
         if words.is_empty() {
-            return Err("Syntaxfehler: Es fehlt ein Ordnername.".into());
+            return Err(nocta_i18n::pick("Syntaxfehler: Es fehlt ein Ordnername.", "Syntax error: a folder name is missing.").into());
         }
         let mut code = None;
         for w in words {
             let full = self.full(&w);
             // Ein ganzes Laufwerk (bei Z: das Linux-System) räumt auch /s /q nicht ab
             if full.len() <= 3 {
-                return Err(format!("{full}: Zugriff verweigert."));
+                return Err(nocta_i18n::tf!("{full}: Zugriff verweigert.", "{full}: Access is denied."));
             }
             let u = self.unix(&w).unwrap_or_default();
-            if on("s") && !on("q") && io.is_tty(0) && !ask(io, &format!("{w}, wirklich löschen (J/N)? ")) {
+            if on("s")
+                && !on("q")
+                && io.is_tty(0)
+                && !ask(io, &nocta_i18n::tf!("{w}, wirklich löschen (J/N)? ", "{w}, are you sure (Y/N)? "))
+            {
                 continue;
             }
             let r = if u.is_symlink() {
@@ -694,8 +736,14 @@ impl Shell {
 
     fn make_link(&mut self, args: &str, io: &Io) -> Result<Option<i32>, String> {
         let (opts, words) = options(args);
-        let [link, target] = words.as_slice() else { return Err("Syntaxfehler: mklink [/d | /h | /j] Verknüpfung Ziel".into()) };
-        let l = self.unix(link).ok_or("Das Laufwerk gibt es nicht.")?;
+        let [link, target] = words.as_slice() else {
+            return Err(nocta_i18n::pick(
+                "Syntaxfehler: mklink [/d | /h | /j] Verknüpfung Ziel",
+                "Syntax error: mklink [/d | /h | /j] link target",
+            )
+            .into());
+        };
+        let l = self.unix(link).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?;
         let r = if opts.iter().any(|o| o == "h") {
             std::fs::hard_link(self.unix(target).unwrap_or_default(), l)
         } else {
@@ -704,7 +752,7 @@ impl Shell {
             std::os::unix::fs::symlink(t, l)
         };
         r.map_err(|e| explain(link, &e))?;
-        io.line(&format!("Verknüpfung erstellt für {link} <<===>> {target}"));
+        io.line(&nocta_i18n::tf!("Verknüpfung erstellt für {link} <<===>> {target}", "symbolic link created for {link} <<===>> {target}"));
         Ok(None)
     }
 
@@ -749,7 +797,7 @@ impl Shell {
                     v.iter().for_each(|p| io.line(if on("s") { p } else { file_name(p) }));
                     continue;
                 }
-                io.line(&format!("\r\n Verzeichnis von {d}\r\n"));
+                io.line(&nocta_i18n::tf!("\r\n Verzeichnis von {d}\r\n", "\r\n Directory of {d}\r\n"));
                 let (mut files, mut dirs, mut size) = (0, 0, 0);
                 for p in &v {
                     let Some(m) = self.unix(p).and_then(|u| std::fs::metadata(u).ok()) else { continue };
@@ -764,14 +812,14 @@ impl Shell {
                     let t = file_time(&m).replacen(' ', "  ", 1);
                     io.line(&format!("{t} {kind} {}", file_name(p)));
                 }
-                io.line(&format!("{files:16} Datei(en), {:>14} Bytes", grouped(size)));
-                io.line(&format!("{dirs:16} Verzeichnis(se)"));
+                io.line(&nocta_i18n::tf!("{files:16} Datei(en), {:>14} Bytes", "{files:16} File(s) {:>14} bytes", grouped(size)));
+                io.line(&nocta_i18n::tf!("{dirs:16} Verzeichnis(se)", "{dirs:16} Dir(s)"));
             }
         }
         if any {
             Ok(Some(0))
         } else {
-            Err("Datei nicht gefunden.".into())
+            Err(nocta_i18n::pick("Datei nicht gefunden.", "File not found").into())
         }
     }
     /// Reihenfolge von `dir /o`: n Name, s Größe, d Datum, e Endung, g Ordner zuerst, - umgekehrt
@@ -845,13 +893,13 @@ impl Shell {
             None if !is_url && !sh.unix(&plain).is_some_and(|u| u.exists()) => {
                 // Eingebaute Befehle (start dir) und Stapeldateien laufen in einem neuen cmd
                 if sh.internal(r, name).is_none() {
-                    return Err(format!("{plain} wurde nicht gefunden."));
+                    return Err(nocta_i18n::tf!("{plain} wurde nicht gefunden.", "{plain} was not found."));
                 }
-                let p = sh.find_program("cmd.exe").ok_or("cmd.exe fehlt.")?;
+                let p = sh.find_program("cmd.exe").ok_or(nocta_i18n::pick("cmd.exe fehlt.", "cmd.exe is missing."))?;
                 sh.spawn(&p, &format!("cmd.exe /k {r}"), io)?
             }
             Some(_) => {
-                let p = sh.find_program("cmd.exe").ok_or("cmd.exe fehlt.")?;
+                let p = sh.find_program("cmd.exe").ok_or(nocta_i18n::pick("cmd.exe fehlt.", "cmd.exe is missing."))?;
                 sh.spawn(&p, &format!("cmd.exe /c {r}"), io)?
             }
             None => {
@@ -951,7 +999,7 @@ impl Arith<'_> {
             v = a.assign()?;
         }
         if a.i < a.c.len() {
-            return Err("Fehlender Operator.".into());
+            return Err(nocta_i18n::pick("Fehlender Operator.", "Missing operator.").into());
         }
         Ok(v)
     }
@@ -1019,7 +1067,11 @@ impl Arith<'_> {
         }
         if self.eat("(") {
             let v = self.assign()?;
-            return if self.eat(")") { Ok(v) } else { Err("Es fehlt eine schließende Klammer.".into()) };
+            return if self.eat(")") {
+                Ok(v)
+            } else {
+                Err(nocta_i18n::pick("Es fehlt eine schließende Klammer.", "A closing parenthesis is missing.").into())
+            };
         }
         let n = self.name();
         if !n.is_empty() {
@@ -1029,15 +1081,15 @@ impl Arith<'_> {
         let d: String = self.c[self.i..].iter().take_while(|c| c.is_ascii_alphanumeric()).collect();
         self.i += d.len();
         if d.is_empty() {
-            return Err("Fehlender Operand.".into());
+            return Err(nocta_i18n::pick("Fehlender Operand.", "Missing operand.").into());
         }
-        number(&d).ok_or_else(|| format!("Ungültige Zahl: {d}"))
+        number(&d).ok_or_else(|| nocta_i18n::tf!("Ungültige Zahl: {d}", "Invalid number: {d}"))
     }
 }
 fn apply(op: &str, a: i32, b: i32) -> Result<i32, String> {
     Ok(match op {
         "*" => a.wrapping_mul(b),
-        "/" | "%" if b == 0 => return Err("Division durch Null.".into()),
+        "/" | "%" if b == 0 => return Err(nocta_i18n::pick("Division durch Null.", "Divide by zero error.").into()),
         "/" => a.wrapping_div(b),
         "%" => a.wrapping_rem(b),
         "+" => a.wrapping_add(b),

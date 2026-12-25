@@ -7,6 +7,7 @@
 //! `Hidden=true` in der Benutzerkopie. `run` startet beim Anmelden alle aktiven Einträge.
 
 use crate::desktop;
+use nocta_i18n::{tf, tr};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -152,7 +153,7 @@ struct Entry {
 
 /// Alle sichtbaren Apps mit ihren MIME-Typen (Benutzer vor System, gleiche ID nur einmal).
 fn entries() -> Vec<Entry> {
-    let lang = desktop::lang();
+    let lang = nocta_i18n::lang();
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for dir in desktop::dirs() {
@@ -206,7 +207,7 @@ pub fn defaults_json() -> String {
                 .collect();
             choices.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());
             let current = c.mimes.iter().find_map(|m| cur.get(*m)).cloned().unwrap_or_default();
-            serde_json::json!({"id": c.id, "name": c.name, "current": current, "apps": choices})
+            serde_json::json!({"id": c.id, "name": tr(c.name), "current": current, "apps": choices})
         })
         .collect();
     // Alle sichtbaren Apps (für „App zum Autostart hinzufügen“)
@@ -218,12 +219,13 @@ pub fn defaults_json() -> String {
 
 /// Setzt die Standard-App einer Art (alle ihre MIME-Typen) in der Benutzer-mimeapps.list.
 pub fn set_default(category: &str, app: &str) -> Result<(), String> {
-    let c = CATEGORIES.iter().find(|c| c.id == category).ok_or_else(|| format!("Unbekannte Art: {category}"))?;
+    let c = CATEGORIES.iter().find(|c| c.id == category).ok_or_else(|| tf!("Unbekannte Art: {category}", "Unknown type: {category}"))?;
     let app = if app.ends_with(".desktop") { app.to_string() } else { format!("{app}.desktop") };
     if !entries().iter().any(|e| e.id == app) {
-        return Err(format!("App nicht gefunden: {app}"));
+        return Err(tf!("App nicht gefunden: {app}", "App not found: {app}"));
     }
-    write_defaults(&config_home().join("mimeapps.list"), c.mimes, &app).map_err(|e| format!("mimeapps.list nicht schreibbar: {e}"))
+    write_defaults(&config_home().join("mimeapps.list"), c.mimes, &app)
+        .map_err(|e| tf!("mimeapps.list nicht schreibbar: {e}", "mimeapps.list not writable: {e}"))
 }
 
 // ---- Autostart -------------------------------------------------------------------------------
@@ -262,7 +264,7 @@ fn try_exec_ok(k: &BTreeMap<String, String>) -> bool {
 
 /// Alle Autostart-Einträge, Benutzerkopie gewinnt.
 pub fn autostart_list() -> Vec<AutostartEntry> {
-    let lang = desktop::lang();
+    let lang = nocta_i18n::lang();
     let mut by_id: BTreeMap<String, (PathBuf, bool)> = BTreeMap::new();
     for d in config_dirs().iter().rev() {
         for p in desktop_files(&d.join("autostart")) {
@@ -349,7 +351,7 @@ fn source_of(id: &str) -> Option<PathBuf> {
 /// Schaltet einen Eintrag an oder ab (Benutzerkopie mit `Hidden=`).
 pub fn autostart_set(id: &str, enabled: bool) -> Result<(), String> {
     check_id(id)?;
-    let src = source_of(id).ok_or_else(|| format!("Kein Autostart-Eintrag: {id}"))?;
+    let src = source_of(id).ok_or_else(|| tf!("Kein Autostart-Eintrag: {id}", "No autostart entry: {id}"))?;
     let content = std::fs::read_to_string(&src).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(user_autostart()).map_err(|e| e.to_string())?;
     std::fs::write(user_autostart().join(id), with_hidden(&content, !enabled)).map_err(|e| e.to_string())
@@ -359,7 +361,11 @@ pub fn autostart_set(id: &str, enabled: bool) -> Result<(), String> {
 pub fn autostart_add(app: &str) -> Result<(), String> {
     let id = if app.ends_with(".desktop") { app.to_string() } else { format!("{app}.desktop") };
     check_id(&id)?;
-    let src = desktop::dirs().into_iter().map(|d| d.join(&id)).find(|p| p.exists()).ok_or_else(|| format!("App nicht gefunden: {id}"))?;
+    let src = desktop::dirs()
+        .into_iter()
+        .map(|d| d.join(&id))
+        .find(|p| p.exists())
+        .ok_or_else(|| tf!("App nicht gefunden: {id}", "App not found: {id}"))?;
     let content = std::fs::read_to_string(&src).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(user_autostart()).map_err(|e| e.to_string())?;
     std::fs::write(user_autostart().join(&id), with_hidden(&content, false)).map_err(|e| e.to_string())
@@ -377,7 +383,7 @@ pub fn autostart_remove(id: &str) -> Result<(), String> {
 
 fn check_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id.contains('/') || id.starts_with('.') || !id.ends_with(".desktop") {
-        return Err(format!("Ungültiger Eintrag: {id}"));
+        return Err(tf!("Ungültiger Eintrag: {id}", "Invalid entry: {id}"));
     }
     Ok(())
 }

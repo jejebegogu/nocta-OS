@@ -294,19 +294,22 @@ unsafe fn file_info(name: String, attrs: u32, info: *mut u8, size: u32, flags: u
     };
     let short = name.trim_end_matches('\\').rsplit(['\\', '/']).next().unwrap_or(&name).to_string();
     if flags & SHGFI_DISPLAYNAME != 0 {
-        let shown =
-            if kind == super::sysicons::Kind::Drive { format!("Laufwerk ({})", name.trim_end_matches('\\')) } else { short.clone() };
+        let shown = if kind == super::sysicons::Kind::Drive {
+            nocta_i18n::tf!("Laufwerk ({})", "Drive ({})", name.trim_end_matches('\\'))
+        } else {
+            short.clone()
+        };
         put(o_name, if shown.is_empty() { &name } else { &shown }, 260);
     }
     if flags & SHGFI_TYPENAME != 0 {
         let t = if kind == super::sysicons::Kind::Drive {
-            "Lokaler Datenträger".to_string()
+            nocta_i18n::pick("Lokaler Datenträger", "Local Disk").to_string()
         } else if is_dir {
-            "Dateiordner".to_string()
+            nocta_i18n::pick("Dateiordner", "File folder").to_string()
         } else {
             match short.rsplit_once('.') {
-                Some((_, ext)) if !ext.is_empty() => format!("{}-Datei", ext.to_uppercase()),
-                _ => "Datei".into(),
+                Some((_, ext)) if !ext.is_empty() => nocta_i18n::tf!("{}-Datei", "{} File", ext.to_uppercase()),
+                _ => nocta_i18n::pick("Datei", "File").into(),
             }
         };
         put(o_type, &t, 80);

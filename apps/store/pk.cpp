@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "pk.h"
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -50,7 +51,7 @@ bool Pk::start(const QString &action, const QString &method, const QVariantList 
     bus.connect(SVC, path, TX, "Details", this, SLOT(onDetails(QVariantMap)));
     bus.connect(SVC, path, TX, "RequireRestart", this, SLOT(onRequireRestart(uint, QString)));
     QDBusInterface t(SVC, path, TX, bus);
-    t.call("SetHints", QStringList{"locale=de_DE.UTF-8", "interactive=true", "background=false"});
+    t.call("SetHints", QStringList{"locale=" + nocta::localeName(), "interactive=true", "background=false"});
     m_action = action; m_target = target; m_pct = -1; m_collect.clear();
     if (!m_error.isEmpty()) { m_error.clear(); emit errorChanged(); }
     const QDBusMessage r = t.callWithArgumentList(QDBus::Block, method, args);
@@ -83,6 +84,7 @@ void Pk::snapshotThenUpdate() {
     if (m_snapBusy || busy()) return;
     m_snapBusy = true;
     m_snapNote.clear();
+    m_snapWarn = false;
     emit snapshotChanged();
     const QString prog = qEnvironmentVariable("NOCTA_SNAPSHOT").isEmpty() ? QStringLiteral("nocta-snapshot") : qEnvironmentVariable("NOCTA_SNAPSHOT");
     auto *p = new QProcess(this);
@@ -92,14 +94,15 @@ void Pk::snapshotThenUpdate() {
         if (err.startsWith(QLatin1String("nocta-snapshot: "))) err = err.mid(16);
         p->deleteLater();
         m_snapBusy = false;
+        m_snapWarn = st != QProcess::NormalExit || code != 0;
         if (st == QProcess::NormalExit && code == 0) {
-            m_snapNote = QStringLiteral("Wiederherstellungspunkt angelegt.");
+            m_snapNote = nocta::tr("Wiederherstellungspunkt angelegt.");
         } else if (code == 126) {
-            m_snapNote = QStringLiteral("Abgebrochen: Ohne Passwort kein Wiederherstellungspunkt, es wurde nichts aktualisiert.");
+            m_snapNote = nocta::tr("Abgebrochen: Ohne Passwort kein Wiederherstellungspunkt, es wurde nichts aktualisiert.");
             emit snapshotChanged();
             return;
         } else {
-            m_snapNote = QStringLiteral("Kein Wiederherstellungspunkt möglich (%1). Updates laufen trotzdem.").arg(err.isEmpty() ? QStringLiteral("Code %1").arg(code) : err);
+            m_snapNote = nocta::tr("Kein Wiederherstellungspunkt möglich (%1). Updates laufen trotzdem.").arg(err.isEmpty() ? nocta::tr("Code %1").arg(code) : err);
         }
         emit snapshotChanged();
         updateAll();
@@ -108,11 +111,11 @@ void Pk::snapshotThenUpdate() {
         if (e != QProcess::FailedToStart) return;
         p->deleteLater();
         m_snapBusy = false;
-        m_snapNote = QStringLiteral("nocta-snapshot fehlt, Updates laufen ohne Wiederherstellungspunkt.");
+        m_snapNote = nocta::tr("nocta-snapshot fehlt, Updates laufen ohne Wiederherstellungspunkt.");
         emit snapshotChanged();
         updateAll();
     });
-    p->start(prog, {"create", "Vor Updates (Software)"});
+    p->start(prog, {"create", nocta::tr("Vor Updates (Software)")});
 }
 
 void Pk::cancel() {
@@ -125,7 +128,7 @@ void Pk::onPackage(uint info, const QString &id, const QString &summary) {
 
 void Pk::onErrorCode(uint code, const QString &details) {
     // 4 = not-authorized (polkit), sonst Klartext von PackageKit
-    m_error = code == 4 ? QStringLiteral("Keine Berechtigung – Anmeldung als Administrator nötig") : details;
+    m_error = code == 4 ? nocta::tr("Keine Berechtigung – Anmeldung als Administrator nötig") : details;
     emit errorChanged();
 }
 

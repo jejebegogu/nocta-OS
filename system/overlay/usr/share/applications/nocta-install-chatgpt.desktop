@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=ChatGPT installieren
-Name[en]=Install ChatGPT
-Comment=ChatGPT von OpenAI (offizielle Linux-App, Vorschau)
-Exec=nocta-terminal --title "ChatGPT installieren" -e /usr/bin/nocta-app-install chatgpt
+Name=Install ChatGPT
+Name[de]=ChatGPT installieren
+Comment=ChatGPT by OpenAI (official Linux app, preview)
+Comment[de]=ChatGPT von OpenAI (offizielle Linux-App, Vorschau)
+Exec=nocta-terminal --title "ChatGPT" -e /usr/bin/nocta-app-install chatgpt
 Icon=system-software-install
 Terminal=false
 Categories=Network;

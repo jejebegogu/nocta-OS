@@ -4,6 +4,7 @@
 //! im Browser selbst umstellt, steht auch hier. Chromium überschreibt die Datei beim Beenden, deshalb
 //! wird nur bei geschlossenem Browser geschrieben; auf Wunsch startet Umbra dafür kurz neu.
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -114,7 +115,7 @@ fn read(profile: &Path) -> Result<Value, String> {
     serde_json::from_str::<Value>(&text)
         .ok()
         .filter(Value::is_object)
-        .ok_or_else(|| "Die Einstellungen von Umbra sind nicht lesbar".to_string())
+        .ok_or_else(|| tr("Die Einstellungen von Umbra sind nicht lesbar").to_string())
 }
 
 /// Prozess, der das Profil offen hält. Chromium legt dafür den Verweis `SingletonLock` → „rechner-pid“ an.
@@ -172,7 +173,7 @@ fn close(profile: &Path, pid: u32) -> Result<(), String> {
     let end = Instant::now() + Duration::from_secs(15);
     while running(profile).is_some() {
         if Instant::now() > end {
-            return Err("Umbra lässt sich gerade nicht schließen. Schließ es bitte selbst und versuch es nochmal.".into());
+            return Err(tr("Umbra lässt sich gerade nicht schließen. Schließ es bitte selbst und versuch es nochmal.").into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -181,13 +182,13 @@ fn close(profile: &Path, pid: u32) -> Result<(), String> {
 
 fn set(profile: &Path, id: &str, restart: bool) -> Result<Value, String> {
     let list = engines();
-    let engine = list.iter().find(|e| e.id == id).ok_or_else(|| format!("Unbekannte Suchmaschine: {id}"))?;
+    let engine = list.iter().find(|e| e.id == id).ok_or_else(|| tf!("Unbekannte Suchmaschine: {id}", "Unknown search engine: {id}"))?;
     if id == "own" && !server().exists() {
-        return Err("Die eigene Suche ist nicht installiert. Sie kommt mit dem nächsten Update.".into());
+        return Err(tr("Die eigene Suche ist nicht installiert. Sie kommt mit dem nächsten Update.").into());
     }
     let pid = running(profile);
     if pid.is_some() && !restart {
-        return Ok(json!({"ok": false, "needs_restart": true, "error": "Umbra ist offen und muss dafür kurz neu starten"}));
+        return Ok(json!({"ok": false, "needs_restart": true, "error": tr("Umbra ist offen und muss dafür kurz neu starten")}));
     }
     if let Some(pid) = pid {
         close(profile, pid)?;
@@ -203,7 +204,7 @@ fn set(profile: &Path, id: &str, restart: bool) -> Result<Value, String> {
             .stderr(Stdio::null())
             .process_group(0)
             .spawn()
-            .map_err(|e| format!("Umbra startet nicht: {e}"))?;
+            .map_err(|e| tf!("Umbra startet nicht: {e}", "Umbra doesn't start: {e}"))?;
     }
     written?;
     Ok(json!({"ok": true}))
@@ -221,7 +222,7 @@ fn offer(profile: &Path) -> Result<Value, String> {
         return Ok(json!({"ok": true, "changed": false}));
     }
     if running(profile).is_some() {
-        return Ok(json!({"ok": false, "error": "Umbra ist offen"}));
+        return Ok(json!({"ok": false, "error": tr("Umbra ist offen")}));
     }
     let out = Command::new("python3")
         .args(["-I", "-c", include_str!("browser_search.py")])
@@ -229,7 +230,7 @@ fn offer(profile: &Path) -> Result<Value, String> {
         .output()
         .map_err(|e| format!("python3: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("Eintragen fehlgeschlagen").to_string());
+        return Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(tr("Eintragen fehlgeschlagen")).to_string());
     }
     // Ist sie gerade gewählt, gilt der Eintrag im Profil und würde den in der Liste beim Start überschreiben
     if read(profile)?["default_search_provider_data"]["template_url_data"]["synced_guid"] == OWN_GUID {
@@ -247,7 +248,7 @@ pub fn command(args: &[&str]) -> Value {
         ["offer"] => offer(&profile),
         ["set", id] => set(&profile, id, false),
         ["set", id, "restart"] => set(&profile, id, true),
-        _ => Err("Aufruf: nocta-ctl browser search [offer | set own|duckduckgo|google|bing [restart]]".into()),
+        _ => Err(tr("Aufruf: nocta-ctl browser search [offer | set own|duckduckgo|google|bing [restart]]").into()),
     };
     r.unwrap_or_else(|e| json!({"ok": false, "error": e}))
 }

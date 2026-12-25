@@ -15,6 +15,7 @@
 //! nur in `commands.log` protokolliert.
 
 use crate::{root, test_mode};
+use nocta_i18n::{tf, tr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -78,7 +79,8 @@ pub fn parse_info(xml: &str) -> Option<Snapshot> {
 /// Alle Snapshots, nach Nummer sortiert (Nummer 0 = aktueller Stand gibt es nicht als Datei)
 pub fn list() -> Result<Vec<Snapshot>, String> {
     let dir = snapshots_dir();
-    let rd = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e} (kein Btrfs-Root mit /.snapshots?)", dir.display()))?;
+    let rd = std::fs::read_dir(&dir)
+        .map_err(|e| tf!("{}: {e} (kein Btrfs-Root mit /.snapshots?)", "{}: {e} (no Btrfs root with /.snapshots?)", dir.display()))?;
     let mut out: Vec<Snapshot> = rd
         .filter_map(Result::ok)
         .filter_map(|e| std::fs::read_to_string(e.path().join("info.xml")).ok())
@@ -91,7 +93,7 @@ pub fn list() -> Result<Vec<Snapshot>, String> {
 /// Beschreibung: 1–200 Zeichen, keine Steuerzeichen
 pub fn validate_description(d: &str) -> Result<(), String> {
     if d.trim().is_empty() || d.chars().count() > 200 || d.chars().any(char::is_control) {
-        return Err("Beschreibung muss 1–200 Zeichen lang sein und darf keine Steuerzeichen enthalten".into());
+        return Err(tr("Beschreibung muss 1–200 Zeichen lang sein und darf keine Steuerzeichen enthalten").into());
     }
     Ok(())
 }
@@ -134,7 +136,7 @@ pub fn create(description: &str) -> Result<u32, String> {
         "snapper",
         &["-c", "root", "create", "--type", "single", "--cleanup-algorithm", "number", "--print-number", "--description", description],
     )?;
-    out.trim().parse().map_err(|_| format!("snapper lieferte keine Nummer: „{}“", out.trim()))
+    out.trim().parse().map_err(|_| tf!("snapper lieferte keine Nummer: „{}“", "snapper returned no number: “{}”", out.trim()))
 }
 
 #[derive(Debug)]
@@ -154,24 +156,25 @@ pub fn root_device(findmnt_source: &str) -> String {
 
 /// System auf Snapshot `id` zurücksetzen (wirksam nach Neustart)
 pub fn restore(id: u32, stamp: &str) -> Result<Restored, String> {
-    let snap = list()?.into_iter().find(|s| s.id == id).ok_or_else(|| format!("Snapshot {id} gibt es nicht"))?;
+    let snap =
+        list()?.into_iter().find(|s| s.id == id).ok_or_else(|| tf!("Snapshot {id} gibt es nicht", "Snapshot {id} does not exist"))?;
     let src = snapshots_dir().join(snap.id.to_string()).join("snapshot");
     if !src.is_dir() {
-        return Err(format!("{} fehlt", src.display()));
+        return Err(tf!("{} fehlt", "{} is missing", src.display()));
     }
     if !stamp.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || stamp.is_empty() {
-        return Err("ungültiger Zeitstempel".into());
+        return Err(tr("ungültiger Zeitstempel").into());
     }
     if !test_mode() {
         let fstype = run("findmnt", &["-no", "FSTYPE", "/"])?;
         if fstype.trim() != "btrfs" {
-            return Err(format!("Root-Dateisystem ist {}, nicht btrfs", fstype.trim()));
+            return Err(tf!("Root-Dateisystem ist {}, nicht btrfs", "The root file system is {}, not btrfs", fstype.trim()));
         }
     }
-    let backup = create(&format!("Vor Wiederherstellung von #{id}"))?;
+    let backup = create(&tf!("Vor Wiederherstellung von #{id}", "Before restoring #{id}"))?;
     let dev = if test_mode() { "/dev/test".to_string() } else { root_device(&run("findmnt", &["-no", "SOURCE", "/"])?) };
     if !test_mode() && !dev.starts_with("/dev/") {
-        return Err(format!("Root-Gerät unbekannt: „{dev}“"));
+        return Err(tf!("Root-Gerät unbekannt: „{dev}“", "Root device unknown: “{dev}”"));
     }
     let top = root().join("run/nocta-snapshot/top");
     std::fs::create_dir_all(&top).map_err(|e| e.to_string())?;
@@ -183,7 +186,7 @@ pub fn restore(id: u32, stamp: &str) -> Result<Restored, String> {
     let esp = if result.is_ok() {
         match run(ESP_SYNC, &[&top.join("@").to_string_lossy()]) {
             Ok(o) => o.trim().to_string(),
-            Err(e) => format!("Fehler: {e}"),
+            Err(e) => tf!("Fehler: {e}", "Error: {e}"),
         }
     } else {
         String::new()
@@ -209,7 +212,7 @@ pub fn cleanup() -> Result<Vec<String>, String> {
         (root_device(&run("findmnt", &["-no", "SOURCE", "/"])?), run("findmnt", &["-no", "FSROOT", "/"])?.trim().to_string())
     };
     if !test_mode() && !dev.starts_with("/dev/") {
-        return Err(format!("Root-Gerät unbekannt: „{dev}“"));
+        return Err(tf!("Root-Gerät unbekannt: „{dev}“", "Root device unknown: “{dev}”"));
     }
     let top = root().join("run/nocta-snapshot/top");
     std::fs::create_dir_all(&top).map_err(|e| e.to_string())?;
@@ -250,7 +253,7 @@ fn swap_root(top: &Path, src: &Path, stamp: &str) -> Result<String, String> {
     let old_name = format!("@alt-{stamp}");
     let old = top.join(&old_name);
     if !test_mode() && !at.is_dir() {
-        return Err("Subvolume @ fehlt auf der obersten Ebene (unerwartetes Layout)".into());
+        return Err(tr("Subvolume @ fehlt auf der obersten Ebene (unerwartetes Layout)").into());
     }
     run("btrfs", &["subvolume", "snapshot", &src.to_string_lossy(), &new.to_string_lossy()])?;
     if test_mode() {
@@ -258,10 +261,10 @@ fn swap_root(top: &Path, src: &Path, stamp: &str) -> Result<String, String> {
         std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&at).map_err(|e| e.to_string())?;
     }
-    std::fs::rename(&at, &old).map_err(|e| format!("@ umbenennen: {e}"))?;
+    std::fs::rename(&at, &old).map_err(|e| tf!("@ umbenennen: {e}", "renaming @: {e}"))?;
     if let Err(e) = std::fs::rename(&new, &at) {
         let _ = std::fs::rename(&old, &at);
-        return Err(format!("neues @ einsetzen: {e}"));
+        return Err(tf!("neues @ einsetzen: {e}", "putting the new @ in place: {e}"));
     }
     if let Err(e) = run("btrfs", &["subvolume", "set-default", &at.to_string_lossy()]) {
         // Ursprünglichen Zustand wiederherstellen (Standard-Subvolume ist noch das alte @)

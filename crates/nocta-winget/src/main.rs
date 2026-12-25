@@ -17,6 +17,7 @@
 //! Umgebung: NOCTA_WINGET_INDEX (Indexordner), NOCTA_WINGET_REPO (Quelle),
 //! NOCTA_RUN (Pfad zu nocta-run).
 
+use nocta_i18n::{tf, tr};
 use nocta_winget::*;
 use serde_json::json;
 use std::io::Write;
@@ -56,11 +57,11 @@ fn main() -> ExitCode {
     let repo = std::env::var("NOCTA_WINGET_REPO").unwrap_or_else(|_| REPO_URL.to_string());
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let update = |out: &Out| -> Result<()> {
-        out.step("index", 0.0, "Index wird geholt …");
+        out.step("index", 0.0, tr("Index wird geholt …"));
         index.update(&repo)?;
-        out.step("names", 0.2, "Paketnamen werden gelesen …");
+        out.step("names", 0.2, tr("Paketnamen werden gelesen …"));
         let n = index.build_names(|p| out.step("names", 0.2 + 0.8 * p, ""))?;
-        out.step("done", 1.0, &format!("Index aktuell: {n} Pakete"));
+        out.step("done", 1.0, &tf!("Index aktuell: {n} Pakete", "Index up to date: {n} packages"));
         Ok(())
     };
     let r = (|| -> Result<()> {
@@ -73,7 +74,7 @@ fn main() -> ExitCode {
         match cmd.as_str() {
             "update" => update(&out)?,
             "search" => {
-                let q = args.get(1).ok_or("Suchbegriff fehlt")?;
+                let q = args.get(1).ok_or(tr("Suchbegriff fehlt"))?;
                 let all = index.entries()?;
                 let names = index.names();
                 let hits = search_with_names(&all, &names, q);
@@ -91,17 +92,17 @@ fn main() -> ExitCode {
                     return Ok(());
                 }
                 if hits.is_empty() {
-                    println!("Keine Treffer für „{q}“.");
+                    println!("{}", tf!("Keine Treffer für „{q}“.", "No results for “{q}”."));
                 }
                 for e in hits.iter().take(50) {
                     println!("{:<45} {:<12} {}", e.id, e.versions.last().map(String::as_str).unwrap_or(""), n_of(e).name);
                 }
                 if hits.len() > 50 {
-                    println!("… und {} weitere", hits.len() - 50);
+                    println!("{}", tf!("… und {} weitere", "… and {} more", hits.len() - 50));
                 }
             }
             "show" | "install" => {
-                let id = args.get(1).ok_or("Kennung fehlt")?;
+                let id = args.get(1).ok_or(tr("Kennung fehlt"))?;
                 let e = index.find(id)?;
                 let m = index.manifest(&e, flag("--version").as_deref())?;
                 let chosen = choose(&m);
@@ -125,11 +126,11 @@ fn main() -> ExitCode {
                     }
                     println!("{} {}", m.id, m.version);
                     for (k, v) in [
-                        ("Name", &m.name),
-                        ("Herausgeber", &m.publisher),
-                        ("Lizenz", &m.license),
-                        ("Webseite", &m.homepage),
-                        ("Beschreibung", &m.description),
+                        (tr("Name"), &m.name),
+                        (tr("Herausgeber"), &m.publisher),
+                        (tr("Lizenz"), &m.license),
+                        (tr("Webseite"), &m.homepage),
+                        (tr("Beschreibung"), &m.description),
                     ] {
                         if let Some(v) = v {
                             println!("{k}: {}", v.replace('\n', " "));
@@ -140,26 +141,37 @@ fn main() -> ExitCode {
                         println!("  {mark} {} {} {} {}", i.arch, i.kind, i.scope.as_deref().unwrap_or("-"), i.url);
                     }
                     match chosen {
-                        Ok(i) => println!("Würde installieren: {} {} ({})", i.arch, i.kind, silent_args(i).join(" ")),
+                        Ok(i) => println!(
+                            "{}",
+                            tf!("Würde installieren: {} {} ({})", "Would install: {} {} ({})", i.arch, i.kind, silent_args(i).join(" "))
+                        ),
                         Err(e) => println!("{e}"),
                     }
                     return Ok(());
                 }
                 let inst = chosen?;
                 let cache = index.dir.parent().unwrap_or(&index.dir).join("installer").join(&m.id).join(&m.version);
-                out.step("download", 0.0, &format!("Lade {} {} ({} {}) …", m.id, m.version, inst.arch, inst.kind));
+                out.step(
+                    "download",
+                    0.0,
+                    &tf!("Lade {} {} ({} {}) …", "Downloading {} {} ({} {}) …", m.id, m.version, inst.arch, inst.kind),
+                );
                 let exe = download_with(inst, &cache, |p| out.step("download", p, ""))?;
-                out.step("verify", 1.0, &format!("Prüfsumme stimmt: {}", exe.display()));
+                out.step("verify", 1.0, &tf!("Prüfsumme stimmt: {}", "Checksum matches: {}", exe.display()));
                 if args.iter().any(|a| a == "--download-only") {
-                    out.step("done", 1.0, "Nur heruntergeladen.");
+                    out.step("done", 1.0, tr("Nur heruntergeladen."));
                     return Ok(());
                 }
-                out.step("install", 0.0, &format!("Installiere still über nocta-pe: {}", silent_args(inst).join(" ")));
+                out.step(
+                    "install",
+                    0.0,
+                    &tf!("Installiere still über nocta-pe: {}", "Installing silently through nocta-pe: {}", silent_args(inst).join(" ")),
+                );
                 let before = installed::Snapshot::take(&run)?;
                 let code = run_installer(&run, &exe, inst)?;
                 let record = installed::record(&m, &inst.kind, &before, &installed::Snapshot::take(&run)?);
                 store.save(&record)?;
-                let message = format!("Fertig: {} {} installiert (Code {code}).", m.id, m.version);
+                let message = tf!("Fertig: {} {} installiert (Code {code}).", "Done: {} {} installed (code {code}).", m.id, m.version);
                 if out.json {
                     let done =
                         json!({"stage": "done", "progress": 1.0, "message": message, "desktop": record.desktop, "exec": record.exec()});
@@ -169,12 +181,12 @@ fn main() -> ExitCode {
                 }
             }
             "uninstall" => {
-                let id = args.get(1).ok_or("Kennung fehlt")?;
+                let id = args.get(1).ok_or(tr("Kennung fehlt"))?;
                 let r = store.find(id)?;
-                out.step("remove", 0.1, &format!("{} wird entfernt …", r.name));
+                out.step("remove", 0.1, &tf!("{} wird entfernt …", "Removing {} …", r.name));
                 installed::uninstall(&run, &r, |p| out.step("remove", p, ""))?;
                 store.remove(&r)?;
-                out.step("done", 1.0, &format!("{} ist entfernt.", r.name));
+                out.step("done", 1.0, &tf!("{} ist entfernt.", "{} has been removed.", r.name));
             }
             "list" => {
                 let all = store.all();
@@ -190,7 +202,7 @@ fn main() -> ExitCode {
                     println!("{:<45} {:<12} {}", r.id, r.version, r.name);
                 }
             }
-            _ => return Err(format!("unbekannter Befehl „{cmd}“")),
+            _ => return Err(tf!("unbekannter Befehl „{cmd}“", "unknown command “{cmd}”")),
         }
         Ok(())
     })();

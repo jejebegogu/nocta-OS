@@ -5,6 +5,7 @@
 //! Nocta (noch) keine Tasten in fremde Fenster tippt.
 
 use crate::desktop::App;
+use nocta_i18n::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -26,9 +27,9 @@ impl Mode {
 
     pub fn placeholder(self) -> &'static str {
         match self {
-            Mode::Apps => "Apps durchsuchen",
-            Mode::Clipboard => "Zwischenablage durchsuchen",
-            Mode::Emoji => "Emoji suchen",
+            Mode::Apps => tr("Apps durchsuchen"),
+            Mode::Clipboard => tr("Zwischenablage durchsuchen"),
+            Mode::Emoji => tr("Emoji suchen"),
         }
     }
 }
@@ -172,7 +173,11 @@ fn emoji_entries_where(keep: impl Fn(&str) -> bool) -> Vec<App> {
     EMOJI
         .iter()
         .filter(|(e, _)| keep(e))
-        .map(|(e, k)| entry(e.to_string(), k.to_string(), k.split(' ').map(str::to_string).collect()))
+        .map(|(e, k)| {
+            // Gefunden wird jedes Emoji auf Deutsch und auf Englisch
+            let words = k.split(' ').chain(nocta_i18n::english(k).unwrap_or("").split(' ')).filter(|w| !w.is_empty());
+            entry(e.to_string(), tr(k).to_string(), words.map(str::to_string).collect())
+        })
         .collect()
 }
 
@@ -226,7 +231,7 @@ pub fn choose(mode: Mode, item: &App) -> std::io::Result<()> {
 pub fn copied() {
     use std::process::{Command, Stdio};
     let _ = Command::new("notify-send")
-        .args(["-a", "Nocta", "-t", "2500", "In die Zwischenablage kopiert", "Mit Strg+V einfügen"])
+        .args(["-a", "Nocta", "-t", "2500", tr("In die Zwischenablage kopiert"), tr("Mit Strg+V einfügen")])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();

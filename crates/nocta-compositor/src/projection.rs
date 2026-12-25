@@ -21,6 +21,7 @@ use crate::outputs::{self, empty_buffer, OutputConf};
 use crate::render::NoctaElement;
 use crate::state::{Backend, Nocta};
 use nocta_design::motion::Anim;
+use nocta_i18n::{tf, tr};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::Kind;
@@ -261,7 +262,7 @@ pub fn set(state: &mut Nocta, mode: Mode) -> Result<(), String> {
         return Ok(());
     }
     if connected.len() < 2 {
-        return Err("Es ist nur ein Bildschirm angeschlossen".into());
+        return Err(tr("Es ist nur ein Bildschirm angeschlossen").into());
     }
     // Eine laufende Probe der Einstellungen gehört zum alten Zustand
     outputs::revert(state)?;
@@ -298,8 +299,8 @@ pub fn set(state: &mut Nocta, mode: Mode) -> Result<(), String> {
 fn verify(state: &Nocta) -> Result<(), String> {
     let on: Vec<String> = state.space.outputs().map(|o| o.name()).collect();
     match state.projection.mode {
-        Mode::External if on.contains(&state.projection.main) => Err("Der zweite Bildschirm lässt sich nicht einschalten".into()),
-        Mode::Mirror if mirrors(state) == 0 => Err("Der zweite Bildschirm lässt sich nicht einschalten".into()),
+        Mode::External if on.contains(&state.projection.main) => Err(tr("Der zweite Bildschirm lässt sich nicht einschalten").into()),
+        Mode::Mirror if mirrors(state) == 0 => Err(tr("Der zweite Bildschirm lässt sich nicht einschalten").into()),
         _ => Ok(()),
     }
 }
@@ -471,9 +472,9 @@ pub fn tick(state: &mut Nocta) {
     let before = p.before;
     let limit = Duration::from_secs(CHECK_SECS.min(outputs::trial_secs()));
     if !p.alive && p.since.elapsed() > limit {
-        give_up(state, before, "Auf dem zweiten Bildschirm kam kein Bild an.");
+        give_up(state, before, tr("Auf dem zweiten Bildschirm kam kein Bild an."));
     } else if p.ask_until.is_some_and(|t| Instant::now() >= t) {
-        give_up(state, before, "Auf dem zweiten Bildschirm hat niemand geantwortet.");
+        give_up(state, before, tr("Auf dem zweiten Bildschirm hat niemand geantwortet."));
     } else if p.ask_until.is_some() {
         state.needs_redraw = true; // Countdown
     } else if p.alive {
@@ -495,7 +496,7 @@ fn give_up(state: &mut Nocta, before: Mode, why: &str) {
     if let Err(e) = set(state, before) {
         tracing::error!("Zurückschalten fehlgeschlagen: {e}");
     }
-    notice(state, "Wieder wie vorher", why);
+    notice(state, tr("Wieder wie vorher"), why);
 }
 
 fn notice(state: &mut Nocta, title: &str, text: &str) {
@@ -621,7 +622,7 @@ impl Nocta {
         let Some(sel) = self.projection.picker.as_ref().filter(|p| !p.closing).map(|p| p.sel) else { return };
         self.projection_close();
         if let Err(e) = set(self, MODES[sel]) {
-            notice(self, "Umschalten ging nicht", &e);
+            notice(self, tr("Umschalten ging nicht"), &e);
         }
     }
 
@@ -735,9 +736,10 @@ where
         let alpha = pk.shown.value().clamp(0.0, 1.0);
         let y = r.loc.y as f64 + (1.0 - alpha as f64) * 12.0;
         let (n, current, enabled) = (pk.screens, pk.current.index(), pk.enabled());
-        let hint = if n < 2 { "Kein zweiter Bildschirm angeschlossen" } else { "P blättert · Eingabe übernimmt · Esc bricht ab" };
-        let external = if n > 2 { "Ohne Hauptbildschirm" } else { "Nur zweiter Bildschirm" };
-        let labels = ["Nur Hauptbildschirm", "Duplizieren", "Erweitern", external];
+        let hint =
+            if n < 2 { tr("Kein zweiter Bildschirm angeschlossen") } else { tr("P blättert · Eingabe übernimmt · Esc bricht ab") };
+        let external = if n > 2 { tr("Ohne Hauptbildschirm") } else { tr("Nur zweiter Bildschirm") };
+        let labels = [tr("Nur Hauptbildschirm"), tr("Duplizieren"), tr("Erweitern"), external];
         let key = format!("p{:?}{current}{enabled:?}{n}", pk.hover);
         let (buf, off) = card(key, &|| crate::chrome::projection_card(labels, current, pk.hover, enabled, hint, k));
         // Auswahlmarke liegt über der Karte und gleitet zum gewählten Feld
@@ -761,7 +763,13 @@ where
     let (title, text) = match (ask, &p.notice) {
         (Some(t), _) => {
             let left = t.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as i32;
-            ("Siehst du dieses Bild?".to_string(), format!("Eingabe oder Klick behält es, sonst geht es in {left} s zurück."))
+            (
+                tr("Siehst du dieses Bild?").to_string(),
+                tf!(
+                    "Eingabe oder Klick behält es, sonst geht es in {left} s zurück.",
+                    "Enter or a click keeps it, otherwise it reverts in {left} s."
+                ),
+            )
         }
         (None, Some((a, b, _))) => (a.clone(), b.clone()),
         _ => return Vec::new(),

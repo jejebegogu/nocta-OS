@@ -6,6 +6,7 @@ use crate::clipboard::{Entry, Kind, PICTURE};
 use crate::start::clip_rows;
 use crate::text::{self, Weight};
 use nocta_design::{picture, tokens};
+use nocta_i18n::{tf, tr};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
@@ -98,13 +99,13 @@ fn name(p: &Path) -> String {
 fn entry_title(e: &Entry) -> String {
     match &e.kind {
         Kind::Text(t) => t.clone(),
-        Kind::Image(Some((w, h))) => format!("Bild · {w} × {h}"),
+        Kind::Image(Some((w, h))) => tf!("Bild · {w} × {h}", "Picture · {w} × {h}"),
         Kind::Image(None) => {
             let ext = e.path.extension().map_or_else(String::new, |x| x.to_string_lossy().to_uppercase());
-            format!("Bild ({ext}, ohne Vorschau)")
+            tf!("Bild ({ext}, ohne Vorschau)", "Picture ({ext}, no preview)")
         }
         Kind::Files(f) if f.len() == 1 => name(&f[0]),
-        Kind::Files(f) => format!("{} Dateien", f.len()),
+        Kind::Files(f) => tf!("{} Dateien", "{} files", f.len()),
     }
 }
 
@@ -114,7 +115,7 @@ fn detail(files: &[std::path::PathBuf]) -> String {
         let folder = one.parent().unwrap_or(one);
         let home = std::env::var_os("HOME").filter(|h| !h.is_empty());
         return match home.and_then(|h| folder.strip_prefix(h).ok().map(|r| r.display().to_string())) {
-            Some(r) if r.is_empty() => "Persönlicher Ordner".into(),
+            Some(r) if r.is_empty() => tr("Persönlicher Ordner").into(),
             Some(r) => r,
             None => folder.display().to_string(),
         };
@@ -163,11 +164,11 @@ fn wrap(s: &str, size: f32, room: f32, max: usize) -> Vec<String> {
 fn age(t: SystemTime) -> String {
     let min = t.elapsed().map_or(0, |d| d.as_secs() / 60);
     match (min, min / 60, min / 1440) {
-        (0, ..) => "gerade eben".into(),
-        (m, 0, _) => format!("vor {m} Min."),
-        (_, h, 0) => format!("vor {h} Std."),
-        (_, _, 1) => "vor 1 Tag".into(),
-        (_, _, d) => format!("vor {d} Tagen"),
+        (0, ..) => tr("gerade eben").into(),
+        (m, 0, _) => tf!("vor {m} Min.", "{m} min ago"),
+        (_, h, 0) => tf!("vor {h} Std.", "{h} h ago"),
+        (_, _, 1) => tr("vor 1 Tag").into(),
+        (_, _, d) => tf!("vor {d} Tagen", "{d} days ago"),
     }
 }
 
@@ -311,7 +312,7 @@ impl ClipView {
                 x += PICTURE.0 + IN;
             }
             let on = n == self.selected;
-            let side = if on { "Enter".to_string() } else { age(item.entry.time) };
+            let side = if on { tr("Enter").to_string() } else { age(item.entry.time) };
             let bright = if on { t.color("text-primary") } else { t.color("text-secondary") };
             let y = mid - item.text_height() / 2.0;
             for (l, line) in item.lines.iter().enumerate() {
@@ -326,7 +327,7 @@ impl ClipView {
         // Was über den sichtbaren Bereich hinausgescrollt ist, verschwindet weich
         clip_rows(&mut c, TOP, self.height - PAD / 2.0, scroll > 0.5, 14.0);
         if hits.is_empty() {
-            let msg = if self.items.is_empty() { "Noch nichts kopiert" } else { "Nichts Passendes im Verlauf" };
+            let msg = if self.items.is_empty() { tr("Noch nichts kopiert") } else { tr("Nichts Passendes im Verlauf") };
             c.center(msg, size, Weight::Medium, WIDTH as f32 / 2.0, TOP + 40.0, t.color("text-tertiary"));
         }
         self.field(&mut c);
@@ -349,7 +350,7 @@ impl ClipView {
             shown = &shown[shown.chars().next().map_or(0, char::len_utf8)..];
         }
         let end = if shown.is_empty() {
-            c.text("Zwischenablage durchsuchen", size, Weight::Medium, tx, cy, t.color("text-tertiary"));
+            c.text(tr("Zwischenablage durchsuchen"), size, Weight::Medium, tx, cy, t.color("text-tertiary"));
             tx - 3.0
         } else {
             c.text(shown, size, Weight::Medium, tx, cy, t.color("text-primary"));

@@ -7,6 +7,7 @@
 // sie wegen /etc/apt/apt.conf.d/51nocta-appstream-icons mit. Das Einlesen läuft im Hintergrund,
 // danach steigt `revision`, und QML fragt `info(paket)` neu ab.
 #pragma once
+#include "i18n.h"
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -106,6 +107,7 @@ public:
                     return v;
                 };
                 if (t.startsWith("C: ")) *c = val(3);
+                else if (!nocta::german()) continue;
                 else if (t.startsWith("de: ")) *d = val(4);
                 else if (t.startsWith("de_DE: ") && d->isEmpty()) *d = val(7);
             } else if (block == "Icon") {

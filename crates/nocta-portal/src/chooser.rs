@@ -6,6 +6,7 @@
 
 use crate::wl::{Capture, Pick, Shot, SCREEN, WINDOW};
 use nocta_design::tokens;
+use nocta_i18n::{tf, tr};
 use nocta_shell::canvas::{fade, hit_at, mix, Canvas, Fx, Rect, Ui};
 use nocta_shell::text::Weight;
 use nocta_shell::{desktop, icons};
@@ -212,17 +213,21 @@ impl View {
             }
         }
         if shown.is_empty() {
-            let msg = if self.tab == SCREEN { "Kein Bildschirm gefunden" } else { "Gerade ist kein Fenster offen" };
+            let msg = if self.tab == SCREEN { tr("Kein Bildschirm gefunden") } else { tr("Gerade ist kein Fenster offen") };
             ui.c.center(msg, ty.size_body_lg as f32, Weight::Medium, W / 2.0, (top + H - FOOT) / 2.0, soft);
         }
         clear_rows(ui.c, 0.0, top);
         clear_rows(ui.c, H - FOOT, H);
         ui.hits.extend(cards);
 
-        ui.c.text("Was möchtest du teilen?", ty.size_headline as f32, Weight::SemiBold, PAD, 36.0, ink);
-        let who = if self.app.is_empty() { "Eine App".to_string() } else { self.app.clone() };
-        let sub =
-            ui.c.ellipsize(&format!("{who} zeigt anderen, was du hier auswählst."), ty.size_body as f32, Weight::Medium, W - 2.0 * PAD);
+        ui.c.text(tr("Was möchtest du teilen?"), ty.size_headline as f32, Weight::SemiBold, PAD, 36.0, ink);
+        let who = if self.app.is_empty() { tr("Eine App").to_string() } else { self.app.clone() };
+        let sub = ui.c.ellipsize(
+            &tf!("{who} zeigt anderen, was du hier auswählst.", "{who} shows others what you select here."),
+            ty.size_body as f32,
+            Weight::Medium,
+            W - 2.0 * PAD,
+        );
         ui.c.text(&sub, ty.size_body as f32, Weight::Medium, PAD, 64.0, soft);
 
         if self.types == SCREEN | WINDOW {
@@ -231,7 +236,7 @@ impl View {
             let m = &t.motion;
             let slide = ui.fx.glide("tab", if self.tab == SCREEN { 0.0 } else { 1.0 }, m.slow, m.ease_out);
             ui.c.rrect(Rect::new(bar.x + 4.0 + 132.0 * slide, bar.y + 4.0, 132.0, 32.0), 16.0, fade(ink, 0.16));
-            for (n, (label, tab)) in [("Bildschirme", SCREEN), ("Fenster", WINDOW)].into_iter().enumerate() {
+            for (n, (label, tab)) in [(tr("Bildschirme"), SCREEN), (tr("Fenster"), WINDOW)].into_iter().enumerate() {
                 let r = Rect::new(bar.x + 4.0 + 132.0 * n as f32, bar.y + 4.0, 132.0, 32.0);
                 ui.zone(r, Hit::Tab(tab));
                 let hv = ui.fx.hovered(Hit::Tab(tab));
@@ -240,13 +245,13 @@ impl View {
             }
         }
         let by = H - FOOT + (FOOT - 36.0) / 2.0;
-        ui.pill(Rect::new(W - PAD - 110.0 - 10.0 - 120.0, by, 120.0, 36.0), "Abbrechen", Hit::Cancel, false);
+        ui.pill(Rect::new(W - PAD - 110.0 - 10.0 - 120.0, by, 120.0, 36.0), tr("Abbrechen"), Hit::Cancel, false);
         let share = Rect::new(W - PAD - 110.0, by, 110.0, 36.0);
         if self.selected.is_some() {
-            ui.pill(share, "Teilen", Hit::Share, true);
+            ui.pill(share, tr("Teilen"), Hit::Share, true);
         } else {
             ui.c.rrect(share, 18.0, fade(ink, 0.06));
-            ui.c.center("Teilen", ty.size_body as f32, Weight::SemiBold, share.cx(), share.cy(), t.color("text-tertiary"));
+            ui.c.center(tr("Teilen"), ty.size_body as f32, Weight::SemiBold, share.cx(), share.cy(), t.color("text-tertiary"));
         }
         self.hits = ui.hits;
         c
@@ -289,7 +294,7 @@ fn items(cap: &Capture, types: u32, apps: &[desktop::App]) -> Vec<Item> {
     let mut v = Vec::new();
     if types & SCREEN != 0 {
         for (n, s) in cap.state.screens.iter().enumerate() {
-            let title = format!("Bildschirm {} · {} × {}", n + 1, s.size.0, s.size.1);
+            let title = tf!("Bildschirm {} · {} × {}", "Display {} · {} × {}", n + 1, s.size.0, s.size.1);
             v.push(Item { pick: Pick::Screen(s.name.clone()), title, icon: None, thumb: None });
         }
     }

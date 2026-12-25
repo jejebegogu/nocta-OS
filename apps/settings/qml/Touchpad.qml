@@ -13,31 +13,31 @@ NGroup {
     signal speedPicked(real v)
     property bool gestures: false // Gesten mit mehreren Fingern, ab Werk aus
     signal gesturesPicked(bool on)
-    title: "Touchpad"
+    title: qsTr("Touchpad")
 
     NRow {
-        title: "Touchpad-Gesten"
-        subtitle: "Drei Finger zur Seite wechseln das Fenster, drei Finger hoch zeigen alle Fenster. Mit zwei Fingern zoomst du in Apps, die das können."
+        title: qsTr("Touchpad-Gesten")
+        subtitle: qsTr("Drei Finger zur Seite wechseln das Fenster, drei Finger hoch zeigen alle Fenster. Mit zwei Fingern zoomst du in Apps, die das können.")
         NSwitch {
             objectName: "gesturesSwitch"
             checked: page.gestures
             onToggled: page.gesturesPicked(checked)
-            Accessible.name: "Touchpad-Gesten"
+            Accessible.name: qsTr("Touchpad-Gesten")
         }
     }
 
     NRow {
-        title: "Scrollgeschwindigkeit"
-        subtitle: "Gilt für zwei Finger in allen Apps. Unten im Testfeld ausprobieren."
-        ScrollSpeed { speed: page.speed; name: "Scrollgeschwindigkeit am Touchpad"; onPicked: (v) => page.speedPicked(v) }
+        title: qsTr("Scrollgeschwindigkeit")
+        subtitle: qsTr("Gilt für zwei Finger in allen Apps. Unten im Testfeld ausprobieren.")
+        ScrollSpeed { speed: page.speed; name: qsTr("Scrollgeschwindigkeit am Touchpad"); onPicked: (v) => page.speedPicked(v) }
     }
     NRow {
-        title: "Scrollrichtung invertieren"
-        subtitle: "Dreht um, wohin die Seite beim Wischen mit zwei Fingern wandert. Das Mausrad bleibt, wie es ist."
+        title: qsTr("Scrollrichtung invertieren")
+        subtitle: qsTr("Dreht um, wohin die Seite beim Wischen mit zwei Fingern wandert. Das Mausrad bleibt, wie es ist.")
         NSwitch {
             checked: page.inverted
             onToggled: page.picked(checked)
-            Accessible.name: "Scrollrichtung invertieren"
+            Accessible.name: qsTr("Scrollrichtung invertieren")
         }
     }
 
@@ -67,8 +67,8 @@ NGroup {
             width: parent.width - 2 * Theme.spacingLg
             spacing: Theme.spacingMd
             Repeater {
-                model: [{ on: false, name: "Normal", text: "Finger hoch, Seite runter" },
-                        { on: true, name: "Invertiert", text: "Finger hoch, Seite hoch" }]
+                model: [{ on: false, name: qsTr("Normal"), text: qsTr("Finger hoch, Seite runter") },
+                        { on: true, name: qsTr("Invertiert"), text: qsTr("Finger hoch, Seite hoch") }]
                 delegate: Rectangle {
                     id: card
                     required property var modelData
@@ -187,7 +187,7 @@ NGroup {
                         }
                         Text {
                             x: Theme.spacingMd + 40; anchors.verticalCenter: parent.verticalCenter
-                            text: "Zeile " + (((parent.nr % 100) + 100) % 100 + 1); color: Theme.colorTextSecondary
+                            text: qsTr("Zeile ") + (((parent.nr % 100) + 100) % 100 + 1); color: Theme.colorTextSecondary
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                         }
                     }
@@ -203,7 +203,7 @@ NGroup {
                 }
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                    text: field.dir < 0 ? "Seite wandert hoch" : field.dir > 0 ? "Seite wandert runter" : "Testfeld: hier mit zwei Fingern wischen"
+                    text: field.dir < 0 ? qsTr("Seite wandert hoch") : field.dir > 0 ? qsTr("Seite wandert runter") : qsTr("Testfeld: hier mit zwei Fingern wischen")
                     color: field.dir ? Theme.colorTextPrimary : Theme.colorTextSecondary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.Medium
                 }

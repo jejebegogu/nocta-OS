@@ -5,6 +5,7 @@
 //! Aus heißt: Adapter aus und Funk gesperrt (`/dev/rfkill`). Die Sperre merkt sich systemd-rfkill
 //! über den Neustart, sonst schaltete BlueZ den Adapter beim Hochfahren wieder ein.
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::Write;
@@ -108,7 +109,7 @@ fn hardware(root: &Path) -> bool {
 fn bus(timeout: Duration) -> Result<Connection, String> {
     zbus::blocking::connection::Builder::system()
         .and_then(|b| b.method_timeout(timeout).build())
-        .map_err(|_| "Systembus nicht erreichbar.".to_string())
+        .map_err(|_| tr("Systembus nicht erreichbar.").to_string())
 }
 
 /// Läuft der Bluetooth-Dienst? Fragt nur den Bus, startet ihn also nicht.
@@ -185,12 +186,12 @@ pub fn set_power(on: bool) -> Result<(), String> {
             .status()
             .is_ok_and(|s| s.success());
         if !ok {
-            return Err("Der Bluetooth-Dienst ließ sich nicht starten.".into());
+            return Err(tr("Der Bluetooth-Dienst ließ sich nicht starten.").into());
         }
     }
     // Nach Dienststart und Entsperren meldet sich der Adapter erst nach einem Moment
     let end = Instant::now() + Duration::from_secs(8);
-    let mut last = "Kein Bluetooth-Adapter gefunden.".to_string();
+    let mut last = tr("Kein Bluetooth-Adapter gefunden.").to_string();
     while Instant::now() < end {
         if let Some((a, _)) = read(&c) {
             if a.powered {
@@ -208,11 +209,11 @@ pub fn set_power(on: bool) -> Result<(), String> {
 
 /// Eingeschalteter Adapter oder ein Satz, warum nicht
 fn adapter(c: &Connection) -> Result<(Adapter, Vec<Device>), String> {
-    let (a, d) = read(c).ok_or("Bluetooth ist nicht verfügbar.")?;
+    let (a, d) = read(c).ok_or(tr("Bluetooth ist nicht verfügbar."))?;
     if a.powered {
         Ok((a, d))
     } else {
-        Err("Bluetooth ist ausgeschaltet.".into())
+        Err(tr("Bluetooth ist ausgeschaltet.").into())
     }
 }
 
@@ -230,7 +231,7 @@ pub fn scan(time: Duration) -> Result<(), String> {
 fn device_path(adapter: &Adapter, address: &str) -> Result<String, String> {
     let ok = address.len() == 17 && address.split(':').all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()));
     if !ok {
-        return Err("Ungültige Bluetooth-Adresse.".into());
+        return Err(tr("Ungültige Bluetooth-Adresse.").into());
     }
     Ok(format!("{}/dev_{}", adapter.path, address.to_uppercase().replace(':', "_")))
 }
@@ -301,7 +302,7 @@ pub fn pair(address: &str) -> Result<String, String> {
         }
         let _ = c.call_method(Some(BLUEZ), a.path.as_str(), Some(ADAPTER), "StopDiscovery", &());
         if !known(&c) {
-            return Err("Gerät nicht gefunden. Ist es im Kopplungsmodus?".into());
+            return Err(tr("Gerät nicht gefunden. Ist es im Kopplungsmodus?").into());
         }
     }
     let (tx, answers) = mpsc::channel();
@@ -329,8 +330,8 @@ pub fn pair(address: &str) -> Result<String, String> {
     let result = paired.and_then(|_| {
         let _ = set_property(&c, &path, DEVICE, "Trusted", true.into());
         match c.call_method(Some(BLUEZ), path.as_str(), Some(DEVICE), "Connect", &()) {
-            Ok(_) => Ok("Gekoppelt und verbunden".to_string()),
-            Err(e) => Err(format!("Gekoppelt, aber nicht verbunden. {}", explain(&e))),
+            Ok(_) => Ok(tr("Gekoppelt und verbunden").to_string()),
+            Err(e) => Err(tf!("Gekoppelt, aber nicht verbunden. {}", "Paired, but not connected. {}", explain(&e))),
         }
     });
     let _ = c.call_method(Some(BLUEZ), "/org/bluez", Some("org.bluez.AgentManager1"), "UnregisterAgent", &(&agent,));
@@ -345,11 +346,11 @@ fn device_call(address: &str, method: &str) -> Result<(), String> {
 }
 
 pub fn connect(address: &str) -> Result<String, String> {
-    device_call(address, "Connect").map(|_| "Verbunden".into())
+    device_call(address, "Connect").map(|_| tr("Verbunden").into())
 }
 
 pub fn disconnect(address: &str) -> Result<String, String> {
-    device_call(address, "Disconnect").map(|_| "Getrennt".into())
+    device_call(address, "Disconnect").map(|_| tr("Getrennt").into())
 }
 
 /// Kopplung löschen
@@ -359,7 +360,7 @@ pub fn forget(address: &str) -> Result<String, String> {
     let path = device_path(&a, address)?;
     let device = zbus::zvariant::ObjectPath::try_from(path.as_str()).map_err(|e| e.to_string())?;
     c.call_method(Some(BLUEZ), a.path.as_str(), Some(ADAPTER), "RemoveDevice", &(device,))
-        .map(|_| "Entfernt".into())
+        .map(|_| tr("Entfernt").into())
         .map_err(|e| explain(&e))
 }
 
@@ -367,27 +368,27 @@ pub fn forget(address: &str) -> Result<String, String> {
 fn explain(e: &zbus::Error) -> String {
     match e {
         zbus::Error::MethodError(name, text, _) => explain_error(name.as_str(), text.as_deref().unwrap_or("")),
-        zbus::Error::InputOutput(_) => "Das Gerät antwortet nicht.".into(),
-        e => format!("Bluetooth-Fehler: {e}"),
+        zbus::Error::InputOutput(_) => tr("Das Gerät antwortet nicht.").into(),
+        e => tf!("Bluetooth-Fehler: {e}", "Bluetooth error: {e}"),
     }
 }
 
 fn explain_error(name: &str, text: &str) -> String {
     let kind = name.rsplit('.').next().unwrap_or("");
     match kind {
-        "AuthenticationFailed" => "Kopplung fehlgeschlagen: Code falsch oder vom Gerät abgelehnt.".into(),
-        "AuthenticationCanceled" | "AuthenticationRejected" => "Kopplung abgebrochen.".into(),
-        "AuthenticationTimeout" | "NoReply" => "Keine Antwort vom Gerät.".into(),
-        "ConnectionAttemptFailed" => "Gerät nicht erreichbar. Ist es an, in der Nähe und im Kopplungsmodus?".into(),
-        "InProgress" => "Es läuft schon ein Vorgang mit diesem Gerät.".into(),
-        "Blocked" => "Der Funk ist gesperrt (Flugmodus oder Schalter am Gerät).".into(),
-        "DoesNotExist" | "UnknownObject" | "UnknownMethod" => "Das Gerät ist nicht mehr da. Bitte neu suchen.".into(),
+        "AuthenticationFailed" => tr("Kopplung fehlgeschlagen: Code falsch oder vom Gerät abgelehnt.").into(),
+        "AuthenticationCanceled" | "AuthenticationRejected" => tr("Kopplung abgebrochen.").into(),
+        "AuthenticationTimeout" | "NoReply" => tr("Keine Antwort vom Gerät.").into(),
+        "ConnectionAttemptFailed" => tr("Gerät nicht erreichbar. Ist es an, in der Nähe und im Kopplungsmodus?").into(),
+        "InProgress" => tr("Es läuft schon ein Vorgang mit diesem Gerät.").into(),
+        "Blocked" => tr("Der Funk ist gesperrt (Flugmodus oder Schalter am Gerät).").into(),
+        "DoesNotExist" | "UnknownObject" | "UnknownMethod" => tr("Das Gerät ist nicht mehr da. Bitte neu suchen.").into(),
         _ if text.contains("page-timeout") || text.contains("abort-by-remote") || text.contains("Host is down") => {
-            "Gerät nicht erreichbar. Ist es an und in der Nähe?".into()
+            tr("Gerät nicht erreichbar. Ist es an und in der Nähe?").into()
         }
-        _ if text.contains("profile-unavailable") => "Nocta kann mit dieser Art Gerät keine Verbindung halten.".into(),
-        _ if text.is_empty() => format!("Bluetooth-Fehler ({kind})."),
-        _ => format!("Bluetooth-Fehler: {text}"),
+        _ if text.contains("profile-unavailable") => tr("Nocta kann mit dieser Art Gerät keine Verbindung halten.").into(),
+        _ if text.is_empty() => tf!("Bluetooth-Fehler ({kind}).", "Bluetooth error ({kind})."),
+        _ => tf!("Bluetooth-Fehler: {text}", "Bluetooth error: {text}"),
     }
 }
 

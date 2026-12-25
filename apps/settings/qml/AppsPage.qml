@@ -23,7 +23,7 @@ ColumnLayout {
             if (tag === "apps-defaults") page.defs = r && r.ok ? r : null;
             else if (tag === "autostart") page.auto = r && r.ok ? r : null;
             else if (tag.startsWith("apps-set:") || tag.startsWith("auto-set:")) {
-                page.error = r && r.ok ? "" : ((r && r.error) || "Konnte nicht gespeichert werden");
+                page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"));
                 page.refresh();
             }
         }
@@ -32,19 +32,19 @@ ColumnLayout {
     // Erklärung oben: worum es auf der Seite geht
     Text {
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Lege fest, welche App eine Datei öffnet, wenn du sie doppelt anklickst, und welche Apps nach dem Anmelden von selbst starten."
+        text: qsTr("Lege fest, welche App eine Datei öffnet, wenn du sie doppelt anklickst, und welche Apps nach dem Anmelden von selbst starten.")
         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
     Text {
-        text: "Öffnen mit"
+        text: qsTr("Öffnen mit")
         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
         font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
         leftPadding: Theme.spacingXs
     }
     Text {
         visible: !page.defs
-        text: "Wird geladen …"
+        text: qsTr("Wird geladen …")
         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
     // Je Dateiart eine Kachel: Symbol der Art, Name, darunter die gewählte App
@@ -91,7 +91,7 @@ ColumnLayout {
                     model: {
                         const m = card.modelData.apps.map(a => ({ value: a.id, label: a.name }));
                         const cur = card.modelData.current;
-                        if (!cur) m.unshift({ value: "", label: "Automatisch (erste passende App)" });
+                        if (!cur) m.unshift({ value: "", label: qsTr("Automatisch (erste passende App)") });
                         else if (!m.some(a => a.value === cur)) m.unshift({ value: cur, label: cur.replace(/\.desktop$/, "") });
                         return m;
                     }
@@ -106,7 +106,7 @@ ColumnLayout {
                     color: am.containsMouse ? Theme.colorAccentSubtle : Qt.rgba(1, 1, 1, 0.06)
                     border.width: 1; border.color: am.containsMouse ? Theme.colorEdgeLight : Theme.colorBorder
                     Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                    Text { id: ac; anchors.centerIn: parent; text: "Keine App · im App-Center suchen"; color: am.containsMouse ? Theme.colorAccent : Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.DemiBold }
+                    Text { id: ac; anchors.centerIn: parent; text: qsTr("Keine App · im App-Center suchen"); color: am.containsMouse ? Theme.colorAccent : Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.DemiBold }
                     MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("nocta-store") }
                 }
             }
@@ -114,12 +114,12 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Beim Anmelden starten"
+        title: qsTr("Beim Anmelden starten")
         Layout.fillWidth: true
         NRow {
             visible: !!page.auto && page.auto.entries.length === 0
-            title: "Noch keine Apps"
-            subtitle: "Wähle unten eine App, die nach dem Anmelden von selbst startet."
+            title: qsTr("Noch keine Apps")
+            subtitle: qsTr("Wähle unten eine App, die nach dem Anmelden von selbst startet.")
         }
         Repeater {
             model: page.auto ? page.auto.entries : []
@@ -128,7 +128,7 @@ ColumnLayout {
                 required property var modelData
                 title: modelData.name
                 icon: modelData.icon || modelData.id.replace(/\.desktop$/, "")
-                subtitle: modelData.system ? "Vom System eingerichtet · lässt sich nur abschalten" : (modelData.enabled ? "Startet nach dem Anmelden" : "Ausgeschaltet")
+                subtitle: modelData.system ? qsTr("Vom System eingerichtet · lässt sich nur abschalten") : (modelData.enabled ? qsTr("Startet nach dem Anmelden") : qsTr("Ausgeschaltet"))
                 RowLayout {
                     spacing: 10
                     NSwitch {
@@ -150,11 +150,11 @@ ColumnLayout {
             }
         }
         NRow {
-            title: "App hinzufügen"
+            title: qsTr("App hinzufügen")
             divider: false
             subtitle: page.error
             NSelect {
-                model: [{ value: "", label: "+ App hinzufügen …" }].concat(page.defs ? page.defs.all.filter(a => !page.auto || !page.auto.entries.some(e => e.id === a.id)).map(a => ({ value: a.id, label: a.name })) : [])
+                model: [{ value: "", label: qsTr("+ App hinzufügen …") }].concat(page.defs ? page.defs.all.filter(a => !page.auto || !page.auto.entries.some(e => e.id === a.id)).map(a => ({ value: a.id, label: a.name })) : [])
                 current: ""
                 onPicked: (v) => { if (v) ctl.runAsync("auto-set:" + v, ["autostart", "add", v]) }
             }

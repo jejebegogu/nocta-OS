@@ -19,6 +19,7 @@
 //! Wiederherstellung), eingehängte und zu kleine Partitionen verweigert.
 //! Mit `NOCTA_INSTALL_DRYRUN=1` werden alle Befehle nur protokolliert (Tests).
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -116,16 +117,28 @@ impl Disk {
     /// Warum auf dieser Platte kein Dual Boot geht (None = geht)
     pub fn dual_refusal(&self) -> Option<String> {
         if self.system {
-            return Some(format!("{} trägt das laufende System", self.path));
+            return Some(tf!("{} trägt das laufende System", "{} holds the running system", self.path));
         }
         if self.pttype.as_deref() != Some("gpt") {
-            return Some(format!("{} hat keine GPT-Partitionstabelle (Windows im UEFI-Modus nutzt GPT)", self.path));
+            return Some(tf!(
+                "{} hat keine GPT-Partitionstabelle (Windows im UEFI-Modus nutzt GPT)",
+                "{} has no GPT partition table (Windows in UEFI mode uses GPT)",
+                self.path
+            ));
         }
         if self.esp().is_none() {
-            return Some(format!("{} hat keine EFI-Systempartition (Dual Boot braucht die vorhandene)", self.path));
+            return Some(tf!(
+                "{} hat keine EFI-Systempartition (Dual Boot braucht die vorhandene)",
+                "{} has no EFI system partition (dual boot needs the existing one)",
+                self.path
+            ));
         }
         if self.partitions.iter().any(|p| p.partn == 0 || p.start == 0) {
-            return Some(format!("Lage der Partitionen auf {} unbekannt (lsblk ohne PARTN/START)", self.path));
+            return Some(tf!(
+                "Lage der Partitionen auf {} unbekannt (lsblk ohne PARTN/START)",
+                "Location of the partitions on {} unknown (lsblk without PARTN/START)",
+                self.path
+            ));
         }
         None
     }
@@ -155,22 +168,30 @@ impl Disk {
 /// Warum diese Partition nicht ersetzt werden darf (None = darf)
 pub fn replace_refusal(disk: &Disk, p: &Part) -> Option<String> {
     if disk.system {
-        return Some(format!("{} liegt auf der Platte des laufenden Systems", p.path));
+        return Some(tf!("{} liegt auf der Platte des laufenden Systems", "{} is on the disk of the running system", p.path));
     }
     if let Some(why) = disk.dual_refusal() {
         return Some(why);
     }
     if p.parttype.as_deref().is_some_and(|t| PROTECTED_TYPES.contains(&t)) {
-        return Some(format!("{} ist eine System-Partition (EFI, Microsoft reserviert, Wiederherstellung oder Boot)", p.path));
+        return Some(tf!(
+            "{} ist eine System-Partition (EFI, Microsoft reserviert, Wiederherstellung oder Boot)",
+            "{} is a system partition (EFI, Microsoft reserved, recovery or boot)",
+            p.path
+        ));
     }
     if let Some(fs) = p.fstype.as_deref().filter(|f| PROTECTED_FS.iter().any(|x| x.eq_ignore_ascii_case(f))) {
-        return Some(format!("{} enthält {fs} (vermutlich Windows-Daten) und wird nicht angefasst", p.path));
+        return Some(tf!(
+            "{} enthält {fs} (vermutlich Windows-Daten) und wird nicht angefasst",
+            "{} contains {fs} (probably Windows data) and will not be touched",
+            p.path
+        ));
     }
     if p.mounted {
-        return Some(format!("{} ist gerade eingehängt", p.path));
+        return Some(tf!("{} ist gerade eingehängt", "{} is currently mounted", p.path));
     }
     if p.size < MIN_SIZE + XBOOT_SECTORS * 512 {
-        return Some(format!("{} ist zu klein ({} GiB, mindestens 17 GiB)", p.path, p.size >> 30));
+        return Some(tf!("{} ist zu klein ({} GiB, mindestens 17 GiB)", "{} is too small ({} GiB, at least 17 GiB)", p.path, p.size >> 30));
     }
     None
 }
@@ -185,8 +206,8 @@ fn mounts_system(v: &Value) -> bool {
 /// lsblk -J -b -o NAME,PATH,MODEL,SIZE,RM,TYPE,FSTYPE,LABEL,MOUNTPOINTS auswerten.
 /// Nur echte Platten (TYPE disk), keine zram-/Loop-/ROM-Geräte, keine Größe 0.
 pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("lsblk-Ausgabe: {e}"))?;
-    let devs = v["blockdevices"].as_array().ok_or("lsblk: blockdevices fehlt")?;
+    let v: Value = serde_json::from_str(text).map_err(|e| tf!("lsblk-Ausgabe: {e}", "lsblk output: {e}"))?;
+    let devs = v["blockdevices"].as_array().ok_or(tr("lsblk: blockdevices fehlt"))?;
     let mut out = Vec::new();
     for d in devs {
         let name = d["name"].as_str().unwrap_or("");
@@ -341,13 +362,13 @@ pub fn valid_user(u: &str) -> bool {
 }
 
 fn field(v: &Value, k: &str) -> Result<String, String> {
-    v[k].as_str().map(str::to_string).ok_or_else(|| format!("Feld „{k}“ fehlt"))
+    v[k].as_str().map(str::to_string).ok_or_else(|| tf!("Feld „{k}“ fehlt", "Field “{k}” is missing"))
 }
 
 /// Plan aus JSON lesen und prüfen. `disks` = erkannte Platten, `root` = Wurzel für Zeitzonen-/
 /// Locale-Prüfung (Tests). Liefert den Plan und Warnungen (z. B. vorhandene Daten auf der Platte).
 pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<String>), String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("Plan ist kein gültiges JSON: {e}"))?;
+    let v: Value = serde_json::from_str(text).map_err(|e| tf!("Plan ist kein gültiges JSON: {e}", "The plan is not valid JSON: {e}"))?;
     let u = &v["user"];
     let plan = Plan {
         disk: field(&v, "disk")?,
@@ -364,36 +385,46 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
         serial_console: v["serial_console"].as_bool().unwrap_or(false),
     };
     let mut plan = plan;
-    let disk = disks.iter().find(|d| d.path == plan.disk).ok_or_else(|| format!("Platte {} gibt es nicht", plan.disk))?;
+    let disk =
+        disks.iter().find(|d| d.path == plan.disk).ok_or_else(|| tf!("Platte {} gibt es nicht", "Disk {} does not exist", plan.disk))?;
     if disk.system {
-        return Err(format!("{} trägt das laufende System und wird nicht überschrieben", disk.path));
+        return Err(tf!(
+            "{} trägt das laufende System und wird nicht überschrieben",
+            "{} holds the running system and will not be overwritten",
+            disk.path
+        ));
     }
     if disk.size < MIN_SIZE {
-        return Err(format!("{} ist zu klein ({} GiB, mindestens 16 GiB)", disk.path, disk.size >> 30));
+        return Err(tf!(
+            "{} ist zu klein ({} GiB, mindestens 16 GiB)",
+            "{} is too small ({} GiB, at least 16 GiB)",
+            disk.path,
+            disk.size >> 30
+        ));
     }
     if !valid_hostname(&plan.hostname) {
-        return Err("Gerätename: nur Buchstaben, Ziffern und Bindestrich, höchstens 63 Zeichen".into());
+        return Err(tr("Gerätename: nur Buchstaben, Ziffern und Bindestrich, höchstens 63 Zeichen").into());
     }
     if !valid_user(&plan.user) {
-        return Err("Benutzername: Kleinbuchstaben, Ziffern, _ und -, beginnt mit einem Buchstaben, kein Systemname".into());
+        return Err(tr("Benutzername: Kleinbuchstaben, Ziffern, _ und -, beginnt mit einem Buchstaben, kein Systemname").into());
     }
     if plan.fullname.chars().any(|c| c == ':' || c == ',' || c.is_control()) {
-        return Err("Vollständiger Name darf keine Doppelpunkte, Kommas oder Steuerzeichen enthalten".into());
+        return Err(tr("Vollständiger Name darf keine Doppelpunkte, Kommas oder Steuerzeichen enthalten").into());
     }
     if plan.password.is_empty() || plan.password.contains('\n') || plan.password.contains(':') {
-        return Err("Passwort darf nicht leer sein und keinen Zeilenumbruch oder Doppelpunkt enthalten".into());
+        return Err(tr("Passwort darf nicht leer sein und keinen Zeilenumbruch oder Doppelpunkt enthalten").into());
     }
     let tz_ok = !plan.timezone.contains("..")
         && plan.timezone.chars().all(|c| c.is_ascii_alphanumeric() || "/_-+".contains(c))
         && root.join("usr/share/zoneinfo").join(&plan.timezone).is_file();
     if !tz_ok {
-        return Err(format!("Zeitzone „{}“ unbekannt", plan.timezone));
+        return Err(tf!("Zeitzone „{}“ unbekannt", "Time zone “{}” unknown", plan.timezone));
     }
     if !plan.language.chars().all(|c| c.is_ascii_alphanumeric() || "_.-@".contains(c)) || !plan.language.contains('_') {
-        return Err(format!("Sprache „{}“ ungültig (z. B. de_DE.UTF-8)", plan.language));
+        return Err(tf!("Sprache „{}“ ungültig (z. B. de_DE.UTF-8)", "Language “{}” invalid (e.g. en_US.UTF-8)", plan.language));
     }
     if plan.keyboard.is_empty() || !plan.keyboard.chars().all(|c| c.is_ascii_lowercase() || c == ',') {
-        return Err(format!("Tastaturbelegung „{}“ ungültig (z. B. de)", plan.keyboard));
+        return Err(tf!("Tastaturbelegung „{}“ ungültig (z. B. de)", "Keyboard layout “{}” invalid (e.g. us)", plan.keyboard));
     }
     let mut warnings = Vec::new();
     if let Some(pp) = plan.partition.clone() {
@@ -409,16 +440,18 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
             if let Some(why) = disk.dual_refusal() {
                 return Err(why);
             }
-            let start: u64 = start.parse().map_err(|_| format!("Ungültige Angabe {pp}"))?;
-            let f = disk
-                .free()
-                .into_iter()
-                .find(|f| f.start == start)
-                .ok_or_else(|| format!("Auf {} ist ab Sektor {start} kein freier Platz", disk.path))?;
+            let start: u64 = start.parse().map_err(|_| tf!("Ungültige Angabe {pp}", "Invalid value {pp}"))?;
+            let f = disk.free().into_iter().find(|f| f.start == start).ok_or_else(|| {
+                tf!("Auf {} ist ab Sektor {start} kein freier Platz", "There is no free space on {} from sector {start}", disk.path)
+            })?;
             if f.sectors * 512 < MIN_SIZE + XBOOT_SECTORS * 512 {
-                return Err(format!("Der freie Platz ist zu klein ({} GiB, mindestens 17 GiB)", (f.sectors * 512) >> 30));
+                return Err(tf!(
+                    "Der freie Platz ist zu klein ({} GiB, mindestens 17 GiB)",
+                    "The free space is too small ({} GiB, at least 17 GiB)",
+                    (f.sectors * 512) >> 30
+                ));
             }
-            let esp = esp.ok_or("keine EFI-Systempartition")?;
+            let esp = esp.ok_or(tr("keine EFI-Systempartition"))?;
             let boot_n = unused(0);
             plan.dual = Some(Dual {
                 reuse: false,
@@ -429,15 +462,22 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
                 esp_partn: esp.partn,
                 root_partn: unused(boot_n),
             });
-            warnings.push(format!("Nocta kommt in den freien Platz ({} GB), es wird nichts gelöscht", f.sectors * 512 / 1_000_000_000));
+            warnings.push(tf!(
+                "Nocta kommt in den freien Platz ({} GB), es wird nichts gelöscht",
+                "Nocta goes into the free space ({} GB), nothing will be erased",
+                f.sectors * 512 / 1_000_000_000
+            ));
             keep = disk.partitions.iter().map(label).collect();
         } else {
-            let p =
-                disk.partitions.iter().find(|p| p.path == pp).ok_or_else(|| format!("Partition {pp} gibt es auf {} nicht", disk.path))?;
+            let p = disk
+                .partitions
+                .iter()
+                .find(|p| p.path == pp)
+                .ok_or_else(|| tf!("Partition {pp} gibt es auf {} nicht", "Partition {pp} does not exist on {}", disk.path))?;
             if let Some(why) = replace_refusal(disk, p) {
                 return Err(why);
             }
-            let esp = esp.ok_or("keine EFI-Systempartition")?;
+            let esp = esp.ok_or(tr("keine EFI-Systempartition"))?;
             plan.dual = Some(Dual {
                 reuse: true,
                 partn: p.partn,
@@ -447,18 +487,28 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
                 esp_partn: esp.partn,
                 root_partn: unused(0),
             });
-            let what = p.label.clone().or_else(|| p.fstype.clone()).unwrap_or_else(|| "ohne Dateisystem".into());
-            warnings.push(format!("Alle Daten auf {} ({what}, {} GB) werden gelöscht", p.path, p.size / 1_000_000_000));
+            let what = p.label.clone().or_else(|| p.fstype.clone()).unwrap_or_else(|| tr("ohne Dateisystem").into());
+            warnings.push(tf!(
+                "Alle Daten auf {} ({what}, {} GB) werden gelöscht",
+                "All data on {} ({what}, {} GB) will be erased",
+                p.path,
+                p.size / 1_000_000_000
+            ));
             keep = disk.partitions.iter().filter(|o| o.path != p.path).map(label).collect();
         }
         if !keep.is_empty() {
-            warnings.push(format!("Unverändert bleiben: {}", keep.join(", ")));
+            warnings.push(tf!("Unverändert bleiben: {}", "Stays unchanged: {}", keep.join(", ")));
         }
     } else if !disk.partitions.is_empty() {
-        warnings.push(format!("Alle Daten auf {} ({} Partitionen) werden gelöscht", disk.path, disk.partitions.len()));
+        warnings.push(tf!(
+            "Alle Daten auf {} ({} Partitionen) werden gelöscht",
+            "All data on {} ({} partitions) will be erased",
+            disk.path,
+            disk.partitions.len()
+        ));
     }
     if disk.removable {
-        warnings.push(format!("{} ist ein Wechseldatenträger", disk.path));
+        warnings.push(tf!("{} ist ein Wechseldatenträger", "{} is a removable drive", disk.path));
     }
     Ok((plan, warnings))
 }
@@ -599,7 +649,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     // damit esp-sync und Kernel-Updates unverändert funktionieren
     let (esp, root) = match &plan.dual {
         None => {
-            progress("partition", 2, &format!("Partitioniere {}", plan.disk));
+            progress("partition", 2, &tf!("Partitioniere {}", "Partitioning {}", plan.disk));
             r.run("wipefs", &["-a", &plan.disk], None)?;
             let table = format!(
                 "label: gpt\nstart=2048, size={}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=\"ESP\"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name=\"nocta-root\"\n",
@@ -607,7 +657,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
             );
             r.run("sfdisk", &["-q", "--wipe", "always", &plan.disk], Some(&table))?;
             r.run("udevadm", &["settle"], None)?;
-            progress("format", 6, "Lege Dateisysteme an");
+            progress("format", 6, tr("Lege Dateisysteme an"));
             let esp = part_path(&plan.disk, 1);
             r.run("mkfs.fat", &["-F", "32", "-n", "NOCTA-ESP", &esp], None)?;
             (esp, part_path(&plan.disk, 2))
@@ -631,7 +681,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.run("mkdir", &["-p", &format!("{TARGET}/boot/efi")], None)?;
     r.run("mount", &["-t", "vfat", &esp, &format!("{TARGET}/boot/efi")], None)?;
 
-    progress("copy", 10, "Kopiere das System");
+    progress("copy", 10, tr("Kopiere das System"));
     let mut args: Vec<String> = vec!["-aAXH".into(), "--one-file-system".into(), "--info=progress2".into(), "--no-inc-recursive".into()];
     for e in EXCLUDES {
         args.push(format!("--exclude={e}"));
@@ -640,9 +690,9 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     args.push(format!("{TARGET}/"));
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     r.run("rsync", &a, None)?;
-    progress("copy", 75, "System kopiert");
+    progress("copy", 75, tr("System kopiert"));
 
-    progress("configure", 78, "Richte das System ein");
+    progress("configure", 78, tr("Richte das System ein"));
     // /dev, /proc, /sys für die chroot; rslave, damit Aushängen nicht ins laufende System
     // zurückwirkt. /run bekommt ein frisches tmpfs: ein rbind von /run enthielte das Ziel selbst
     // (/run/nocta-install/target) und ließe sich nicht mehr aushängen (VM-Test e1cb5c8).
@@ -655,7 +705,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     let esp_uuid = r.run("blkid", &["-s", "UUID", "-o", "value", &esp], None)?.trim().to_string();
     let (root_uuid, esp_uuid) = if r.dry { ("ROOT-UUID".to_string(), "ESP-UUID".to_string()) } else { (root_uuid, esp_uuid) };
     if root_uuid.is_empty() || esp_uuid.is_empty() {
-        return Err("UUIDs der neuen Partitionen nicht lesbar".into());
+        return Err(tr("UUIDs der neuen Partitionen nicht lesbar").into());
     }
     r.write(&format!("{TARGET}/etc/fstab"), &fstab(&root_uuid, &esp_uuid))?;
     r.write(&format!("{TARGET}/etc/hostname"), &format!("{}\n", plan.hostname))?;
@@ -680,7 +730,7 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         &format!("{TARGET}/etc/default/keyboard"),
         &format!("XKBMODEL=\"pc105\"\nXKBLAYOUT=\"{}\"\nXKBVARIANT=\"\"\nXKBOPTIONS=\"\"\n", plan.keyboard),
     )?;
-    progress("configure", 85, "Lege den Benutzer an");
+    progress("configure", 85, tr("Lege den Benutzer an"));
     // Entwicklungsbenutzer des Images (KI-IMG-001) gehört nicht ins installierte System
     // (heißt der neue Benutzer ebenfalls nocta, wird er unten frisch angelegt)
     let _ = r.chroot(&["userdel", "nocta"], None);
@@ -703,9 +753,9 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         r.write(&greetd, &g)?;
     }
 
-    progress("bootloader", 92, "Installiere den Bootloader");
+    progress("bootloader", 92, tr("Installiere den Bootloader"));
     let kver =
-        if r.dry { "VERSION".to_string() } else { latest_kernel(&format!("{TARGET}/boot")).ok_or("Kein Kernel in /boot gefunden")? };
+        if r.dry { "VERSION".to_string() } else { latest_kernel(&format!("{TARGET}/boot")).ok_or(tr("Kein Kernel in /boot gefunden"))? };
     let efi = format!("{TARGET}/boot/efi");
     r.run("mkdir", &["-p", &format!("{efi}/loader/entries"), &format!("{efi}/nocta")], None)?;
     if plan.dual.is_none() {
@@ -723,14 +773,14 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         register_boot_menu(&plan.disk, 1, r);
     }
 
-    progress("bootloader", 97, "Hänge die Platte aus");
+    progress("bootloader", 97, tr("Hänge die Platte aus"));
     r.run("sync", &[], None)?;
     if r.run("umount", &["-R", TARGET], None).is_err() {
         // Ein Prozess hält noch etwas unter /dev oder /sys offen: verzögert aushängen. Die Daten
         // sind nach sync geschrieben; das Btrfs selbst wird ausgehängt, sobald nichts mehr offen ist.
         r.run("umount", &["-R", "-l", TARGET], None)?;
     }
-    progress("done", 100, "Installation abgeschlossen");
+    progress("done", 100, tr("Installation abgeschlossen"));
     Ok(())
 }
 
@@ -739,11 +789,15 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
 fn split_partition(plan: &Plan, d: &Dual, r: &mut Runner) -> Result<(String, String), String> {
     let old = part_path(&plan.disk, d.partn);
     if d.reuse {
-        progress("partition", 2, &format!("Ersetze {old} (andere Partitionen bleiben unverändert)"));
+        progress(
+            "partition",
+            2,
+            &tf!("Ersetze {old} (andere Partitionen bleiben unverändert)", "Replacing {old} (other partitions stay unchanged)"),
+        );
         // Nur die Signaturen dieser einen Partition löschen – nie die Partitionstabelle der Platte
         r.run("wipefs", &["-a", &old], None)?;
     } else {
-        progress("partition", 2, "Lege Partitionen im freien Platz an (vorhandene bleiben unverändert)");
+        progress("partition", 2, tr("Lege Partitionen im freien Platz an (vorhandene bleiben unverändert)"));
     }
     let boot = format!("start={}, size={XBOOT_SECTORS}, type={TYPE_XBOOTLDR}, name=\"nocta-boot\"\n", d.start);
     r.run("sfdisk", &["-q", "--no-reread", "-N", &d.partn.to_string(), &plan.disk], Some(&boot))?;
@@ -757,8 +811,9 @@ fn split_partition(plan: &Plan, d: &Dual, r: &mut Runner) -> Result<(String, Str
         for (n, st) in [(d.partn, d.start), (d.root_partn, d.start + XBOOT_SECTORS)] {
             let found = dump_start(&dump, &part_path(&plan.disk, n));
             if found != Some(st) {
-                return Err(format!(
-                    "Partition {n} liegt nach dem Anlegen nicht wie geplant bei Sektor {st} ({found:?}); abgebrochen, nichts formatiert"
+                return Err(tf!(
+                    "Partition {n} liegt nach dem Anlegen nicht wie geplant bei Sektor {st} ({found:?}); abgebrochen, nichts formatiert",
+                    "Partition {n} is not at sector {st} as planned after creating it ({found:?}); aborted, nothing formatted"
                 ));
             }
         }
@@ -779,11 +834,11 @@ fn split_partition(plan: &Plan, d: &Dual, r: &mut Runner) -> Result<(String, Str
             let read =
                 |f: &str| std::fs::read_to_string(format!("/sys/class/block/{name}/{f}")).ok().and_then(|v| v.trim().parse::<u64>().ok());
             if read("start") != Some(st) || read("size") != Some(n) {
-                return Err(format!("Der Kernel kennt die neue Lage von {dev} noch nicht; bitte neu starten und die Installation wiederholen (nichts formatiert)"));
+                return Err(tf!("Der Kernel kennt die neue Lage von {dev} noch nicht; bitte neu starten und die Installation wiederholen (nichts formatiert)", "The kernel doesn't know the new layout of {dev} yet; please restart and repeat the installation (nothing formatted)"));
             }
         }
     }
-    progress("format", 6, "Lege Dateisysteme an");
+    progress("format", 6, tr("Lege Dateisysteme an"));
     r.run("mkfs.fat", &["-F", "32", "-n", "NOCTA-BOOT", &boot], None)?;
     Ok((boot, root))
 }

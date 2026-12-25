@@ -1,0 +1,9 @@
+[package]
+name = "nocta-i18n"
+description = "Übersetzung der Nocta-Oberfläche: deutscher Quelltext, Englisch aus i18n/*.json"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"

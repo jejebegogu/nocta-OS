@@ -11,7 +11,7 @@ FocusScope {
     property bool busy: false
     property string error: ""
     property string selected: ""
-    readonly property var places: ctl.folders().filter(f => f.name !== "Musik" && f.name !== "Videos")
+    readonly property var places: ctl.folders().filter(f => f.name !== qsTr("Musik") && f.name !== qsTr("Videos"))
     signal chosen(string path)
     visible: false
     z: 100
@@ -45,7 +45,7 @@ FocusScope {
             anchors.fill: parent; anchors.margins: Theme.spacingLg
             spacing: Theme.spacingMd
             Text {
-                text: "Bild auswählen"; color: Theme.colorTextPrimary
+                text: qsTr("Bild auswählen"); color: Theme.colorTextPrimary
                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
             }
             Flow {
@@ -57,7 +57,7 @@ FocusScope {
             }
             RowLayout {
                 spacing: Theme.spacingSm
-                TextButton { text: "Nach oben"; enabled: String(files.parentFolder) !== ""; onClicked: p.go(files.parentFolder) }
+                TextButton { text: qsTr("Nach oben"); enabled: String(files.parentFolder) !== ""; onClicked: p.go(files.parentFolder) }
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideLeft
                     text: decodeURIComponent(String(files.folder).replace(/^file:\/\//, "")) || "/"
@@ -121,7 +121,7 @@ FocusScope {
                 }
                 Text {
                     anchors.centerIn: parent; visible: files.count === 0
-                    text: "Hier liegen keine Ordner oder Bilder"
+                    text: qsTr("Hier liegen keine Ordner oder Bilder")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
             }
@@ -129,12 +129,12 @@ FocusScope {
                 spacing: Theme.spacingSm
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                    text: p.error !== "" ? p.error : (p.busy ? "Wird eingelesen …" : "JPG, PNG und WebP")
+                    text: p.error !== "" ? p.error : (p.busy ? qsTr("Wird eingelesen …") : qsTr("JPG, PNG und WebP"))
                     color: p.error !== "" ? Theme.colorDanger : Theme.colorTextTertiary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
-                TextButton { text: "Abbrechen"; onClicked: p.close() }
-                TextButton { text: "Übernehmen"; primary: true; enabled: p.selected !== "" && !p.busy; onClicked: p.chosen(p.selected) }
+                TextButton { text: qsTr("Abbrechen"); onClicked: p.close() }
+                TextButton { text: qsTr("Übernehmen"); primary: true; enabled: p.selected !== "" && !p.busy; onClicked: p.chosen(p.selected) }
             }
         }
     }
