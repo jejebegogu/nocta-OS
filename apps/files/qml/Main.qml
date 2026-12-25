@@ -24,20 +24,32 @@ Window {
     property string message: ""
     readonly property var places: fs.places()
     // Laufwerke (USB-Sticks, Windows-Partition): alle 3 s neu, damit eingesteckte Sticks erscheinen
-    property var drives: fs.drives()
-    Timer { interval: 3000; running: true; repeat: true; onTriggered: win.drives = fs.drives() }
+    readonly property var drives: fs.drives
+    Timer { interval: 3000; running: true; repeat: true; onTriggered: fs.refreshDrives() }
+    // Einhängen und Auswerfen laufen im Hintergrund, die Passwortfrage darf offen bleiben
+    property string openWhenMounted: "" // Gerät, dessen Ordner sich öffnen soll …
+    property string openFrom: ""        // … falls man noch hier ist
+    property var removable: ({})
     function openDrive(d) {
         if (d.mounted) { go(d.path); return }
-        say(qsTr("Wird eingehängt …"))
-        const p = fs.mount(d.device)
-        drives = fs.drives()
-        if (p) go(p); else say(fs.lastError())
+        openWhenMounted = d.device; openFrom = dir
+        fs.mount(d.device)
     }
     function ejectDrive(d) {
         if (dir === d.path || dir.startsWith(d.path + "/")) go(fs.home())
-        if (fs.eject(d.device, d.removable)) say(d.removable ? qsTr("Kann jetzt entfernt werden") : qsTr("Ausgehängt"))
-        else say(fs.lastError())
-        drives = fs.drives()
+        removable[d.device] = d.removable
+        fs.eject(d.device, d.removable)
+    }
+    Connections {
+        target: fs
+        function onMounted(device, path, error) {
+            const follow = win.openWhenMounted === device && win.dir === win.openFrom
+            if (win.openWhenMounted === device) win.openWhenMounted = ""
+            if (error) win.sayError(error); else if (follow && path) win.go(path); else win.say(qsTr("Laufwerk ist bereit"))
+        }
+        function onEjected(device, error) {
+            if (error) win.sayError(error); else win.say(win.removable[device] ? qsTr("Kann jetzt entfernt werden") : qsTr("Ausgehängt"))
+        }
     }
 
     // Richtung des Ordnerwechsels für die Animation: +1 hinein (aus der Kachel heraus zoomen),
@@ -64,7 +76,11 @@ Window {
     function selPaths() { return Object.keys(selected) }
     function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say(qsTr("Keine App zum Öffnen gefunden")) }
     Connections { target: fs; function onNotice(text) { win.say(text) } }
-    function say(t) { message = t; msgTimer.restart() }
+    function say(t) { message = t; msgTimer.interval = 3500; msgTimer.restart() }
+    function sayError(t) { say(t); msgTimer.interval = 9000 } // Zeit zum Lesen
+    Connections { target: copier; function onFinished(text, ok) { if (ok) win.say(text); else win.sayError(text) } }
+    // Mitten im Kopieren nicht verschwinden: Der Rest würde fehlen
+    onClosing: (e) => { if (copier.active) { e.accepted = false; sayError(qsTr("Hier wird noch kopiert. Zum Schließen erst abbrechen.")) } }
     function doTrash() {
         const ps = selPaths(); if (!ps.length) return
         say(fs.trash(ps) ? (ps.length === 1 ? qsTr("In den Papierkorb verschoben") : ps.length + qsTr(" Objekte in den Papierkorb verschoben")) : qsTr("Konnte nicht in den Papierkorb verschieben"))
@@ -73,8 +89,7 @@ Window {
     function doPaste() {
         const clip = transfer.clipboard()
         if (!clip.paths.length) { say(qsTr("Keine Dateien in der Zwischenablage")); return }
-        const n = fs.paste(clip.paths, dir, clip.move)
-        if (n < clip.paths.length) say((clip.move ? qsTr("%1 Objekte konnten nicht verschoben werden") : qsTr("%1 Objekte konnten nicht kopiert werden")).arg(clip.paths.length - n))
+        copier.start(clip.paths, dir, clip.move)
         if (clip.move) transfer.clearClipboard()
     }
     function doCopy(move) {
@@ -98,10 +113,7 @@ Window {
             if (toTrash) {
                 say(fs.trash(todo) ? qsTr("In den Papierkorb verschoben") : qsTr("Konnte nicht in den Papierkorb verschieben"))
             } else {
-                const n = fs.paste(todo, dest, move)
-                const what = todo.length === 1 ? qsTr("„") + fs.nameOf(todo[0]) + qsTr("“") : n + qsTr(" Objekte")
-                if (n < todo.length) say((move ? qsTr("%1 Objekte konnten nicht verschoben werden") : qsTr("%1 Objekte konnten nicht kopiert werden")).arg(todo.length - n))
-                else say(what + qsTr(" nach „") + fs.nameOf(dest) + qsTr("“ ") + (move ? qsTr("verschoben") : qsTr("kopiert")))
+                copier.start(todo, dest, move)
             }
             clearSel(); grid.currentIndex = -1
         })
@@ -146,7 +158,7 @@ Window {
     Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+H"; onActivated: hiddenToggle.on = !hiddenToggle.on }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.newFolder() }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
 
     RowLayout {
         anchors.fill: parent
@@ -197,14 +209,21 @@ Window {
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool sel: modelData.mounted && win.dir === modelData.path
+                        readonly property bool busy: fs.busyDrives.includes(modelData.device)
+                        Rectangle { // arbeitet: Ring mit wanderndem Punkt statt Symbol
+                            visible: parent.busy; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: 7
+                            color: "transparent"; border.width: 1.5; border.color: Theme.colorEdgeLight
+                            Rectangle { x: 5; y: -1; width: 4; height: 4; radius: 2; color: Theme.colorAccent }
+                            RotationAnimation on rotation { running: parent !== null && visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
+                        }
                         width: parent.width; height: 32; radius: Theme.radiusMd
                         color: sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
-                        NGlyph { id: dg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: "drive"; color: sel ? Theme.colorAccent : Theme.colorTextSecondary; opacity: modelData.mounted ? 1 : 0.6 }
+                        NGlyph { id: dg; visible: !busy; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: "drive"; color: sel ? Theme.colorAccent : Theme.colorTextSecondary; opacity: modelData.mounted ? 1 : 0.6 }
                         Text {
                             anchors.left: dg.right; anchors.leftMargin: 10; anchors.right: ej.left; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name; elide: Text.ElideRight
+                            text: !busy ? modelData.name : modelData.mounted ? qsTr("Wird ausgeworfen …") : qsTr("Wird geöffnet …"); elide: Text.ElideRight
                             color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
@@ -214,7 +233,7 @@ Window {
                         // Auswerfen (nur eingehängt)
                         Rectangle {
                             id: ej
-                            visible: modelData.mounted
+                            visible: modelData.mounted && !busy
                             anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                             width: visible ? 24 : 0; height: 24; radius: Theme.radiusSm
                             color: em.containsMouse ? Theme.colorStateHover : "transparent"
@@ -511,6 +530,54 @@ Window {
                         text: search.text ? qsTr("Keine Treffer für „") + search.text + qsTr("“") : qsTr("Dieser Ordner ist leer")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
+                }
+            }
+
+            // Kopieren und Verschieben: Fortschritt mit Abbrechen
+            Item {
+                id: copyBar
+                // Kleines ist sofort fertig, dafür nichts aufblitzen lassen
+                property bool shown: false
+                Timer { interval: 350; running: copier.active && !copyBar.shown; onTriggered: copyBar.shown = true }
+                Connections { target: copier; function onChanged() { if (!copier.active) copyBar.shown = false } }
+                readonly property real part: copier.total > 0 ? Math.min(1, copier.done / copier.total) : 0
+                Layout.fillWidth: true; Layout.preferredHeight: shown ? 54 : 0
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                clip: true; visible: Layout.preferredHeight > 0
+                Accessible.role: Accessible.ProgressBar; Accessible.name: copyText.text
+                Rectangle { width: parent.width; height: 1; color: Theme.colorDivider }
+                Text {
+                    id: copyText
+                    x: Theme.spacingLg; y: 11; width: copyBytes.x - x - 12; elide: Text.ElideMiddle
+                    text: copier.flushing ? qsTr("Wird fertig geschrieben …")
+                        : (copier.move ? qsTr("Verschieben: ") : qsTr("Kopieren: ")) + copier.name
+                    color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.Medium
+                }
+                Text {
+                    id: copyBytes
+                    anchors.right: copyStop.left; anchors.rightMargin: 12; y: 11
+                    text: (copier.total > 0 ? fs.humanBytes(copier.done) + qsTr(" von ") + fs.humanBytes(copier.total) : "")
+                        + (copier.waiting ? " · " + copier.waiting + qsTr(" in der Warteschlange") : "")
+                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                }
+                Rectangle {
+                    x: Theme.spacingLg; y: 35; width: copyStop.x - x - 12; height: 5; radius: 2.5
+                    color: Qt.rgba(1, 1, 1, 0.10)
+                    Rectangle {
+                        width: Math.max(height, parent.width * copyBar.part); height: parent.height; radius: 2.5; color: Theme.colorAccent
+                        Behavior on width { NumberAnimation { duration: 120 } }
+                    }
+                }
+                Rectangle {
+                    id: copyStop
+                    anchors.right: parent.right; anchors.rightMargin: Theme.spacingLg; y: 13
+                    width: stopText.implicitWidth + 24; height: 28; radius: Theme.radiusMd
+                    color: stopMouse.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06)
+                    Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    border.width: 1; border.color: Theme.colorEdgeLightSoft
+                    Accessible.role: Accessible.Button; Accessible.name: stopText.text
+                    Text { id: stopText; anchors.centerIn: parent; text: qsTr("Abbrechen"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.Medium }
+                    MouseArea { id: stopMouse; anchors.fill: parent; hoverEnabled: true; onClicked: copier.cancel() }
                 }
             }
 

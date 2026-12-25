@@ -1,6 +1,7 @@
 // nocta-files: Dateimanager (Qt 6 / QML, D-006). Transparenter Fenstergrund, Glas vom Compositor.
 #include "i18n.h"
 #include "motion.h"
+#include "copy.h"
 #include "fs.h"
 #include "transfer.h"
 #include "pick.h"
@@ -31,8 +32,10 @@ int main(int argc, char *argv[]) {
     motion.install(engine);
     Fs fs;
     Transfer transfer;
+    Copier copier;
     engine.rootContext()->setContextProperty("fs", &fs);
     engine.rootContext()->setContextProperty("transfer", &transfer);
+    engine.rootContext()->setContextProperty("copier", &copier);
     engine.rootContext()->setContextProperty("startDir", start);
     Pick pick(picking ? QByteArray(argv[2]) : QByteArray("{}"));
     if (picking) {

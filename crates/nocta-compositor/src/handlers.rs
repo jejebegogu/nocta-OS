@@ -1,5 +1,6 @@
 //! Wayland-Protokoll-Handler (wl_compositor, xdg_shell, xdg_decoration, wl_seat, …).
 
+use crate::activation::PASSWORD_APP;
 use crate::decorations::{self, WindowData};
 use crate::state::{ClientState, Nocta};
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
@@ -443,8 +444,15 @@ impl Nocta {
                 return;
             }
         }
-        let step = 28 * (self.cascade % 6);
-        self.cascade += 1;
+        // Die Passwortabfrage liegt immer ganz oben, auch über angehefteten Fenstern und Vollbild:
+        // Ein Klick daneben verdeckte sie sonst, und das fragende Programm wartet scheinbar grundlos
+        let asks = Self::app_id_of(window) == PASSWORD_APP;
+        if asks {
+            WindowData::get(window).pinned.set(true);
+            window.override_z_index(smithay::desktop::space::RenderZindex::Shell as u8 + 2);
+        }
+        let step = if asks { 0 } else { 28 * (self.cascade % 6) };
+        self.cascade += !asks as i32;
         let x = (area.loc.x + (area.size.w - size.w) / 2 + step).min(area.loc.x + area.size.w - size.w).max(area.loc.x);
         let y = (area.loc.y + tb + (max_h - size.h) / 2 + step).min(area.loc.y + tb + max_h - size.h).max(area.loc.y + tb);
         WindowData::get(window).placed.set(true);

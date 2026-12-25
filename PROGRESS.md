@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Dateien hängt nicht mehr, Passwortabfrage bleibt vorn (D-164)
+- Einhängen, Auswerfen, Kopieren und Verschieben laufen im Hintergrund, Kopieren mit Balken und Abbrechen.
+- Passwortfenster liegt über allem und nennt den Anlass auf Deutsch und Englisch.
+- Nachweis: `fs-test` (offene Passwortfrage, Abbruch, Verschieben über Laufwerksgrenzen), `password_dialog_stays_on_top`,
+  `dialog-test`; headless 4 GB kopiert und dabei Ordner gewechselt. Echte Hardware offen (KI-FILES-006).
+
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.

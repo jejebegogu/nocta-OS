@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <functional>
+#include <utility>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QStandardPaths>
@@ -78,49 +79,86 @@ QVariantList Fs::parseDrives(const QByteArray &json) {
     return out;
 }
 
-QVariantList Fs::drives() const {
-    QProcess p;
-    p.start("lsblk", {"-J", "-o", "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,RM,HOTPLUG,TYPE,PARTTYPE"});
-    if (!p.waitForFinished(3000) || p.exitCode() != 0) return {};
-    return parseDrives(p.readAllStandardOutput());
+QVariantList Fs::drives() {
+    if (!m_drivesRead) refreshDrives();
+    return m_drives;
 }
 
-QString Fs::mount(const QString &device) {
-    m_error.clear();
-    QProcess p;
-    p.start("udisksctl", {"mount", "-b", device});
-    // Interne Platten fragen per polkit nach dem Passwort: großzügig warten
-    if (!p.waitForFinished(120000)) { m_error = nocta::tr("Einhängen dauert zu lange"); return {}; }
-    const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    if (p.exitCode() != 0) {
-        m_error = QString::fromUtf8(p.readAllStandardError()).trimmed().section('\n', -1);
-        if (m_error.contains("hibernat", Qt::CaseInsensitive) || m_error.contains("dirty", Qt::CaseInsensitive))
-            m_error = nocta::tr("Windows ist nicht ganz heruntergefahren (Schnellstart). In Windows „Schnellstart“ ausschalten oder neu starten.");
-        if (m_error.isEmpty()) m_error = nocta::tr("Einhängen fehlgeschlagen");
-        return {};
-    }
-    // „Mounted /dev/sdb1 at /media/nocta/STICK“
-    const int at = out.lastIndexOf(" at ");
-    return at >= 0 ? out.mid(at + 4).remove(QRegularExpression("\\.$")) : QString();
+// Nie auf ein anderes Programm warten: Bis die Antwort da ist, stünde das ganze Fenster
+void Fs::runTool(const QString &program, const QStringList &args, std::function<void(int, QByteArray, QString)> then) {
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [p, then](int code, QProcess::ExitStatus st) {
+        then(st == QProcess::NormalExit ? code : -1, p->readAllStandardOutput(), QString::fromUtf8(p->readAllStandardError()).trimmed().section('\n', -1));
+        p->deleteLater();
+    });
+    connect(p, &QProcess::errorOccurred, this, [p, then, program](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        then(-1, {}, program + nocta::tr(" nicht gefunden"));
+        p->deleteLater();
+    });
+    p->start(program, args);
 }
 
-bool Fs::eject(const QString &device, bool powerOff) {
-    m_error.clear();
-    QProcess p;
-    p.start("udisksctl", {"unmount", "-b", device});
-    if (!p.waitForFinished(30000) || p.exitCode() != 0) {
-        m_error = QString::fromUtf8(p.readAllStandardError()).trimmed();
-        if (m_error.contains("busy", Qt::CaseInsensitive)) m_error = nocta::tr("Laufwerk wird noch benutzt");
-        if (m_error.isEmpty()) m_error = nocta::tr("Aushängen fehlgeschlagen");
-        return false;
-    }
-    if (powerOff) {
+void Fs::refreshDrives() {
+    m_drivesRead = true;
+    if (m_reading) { m_readAgain = true; return; }
+    m_reading = true;
+    runTool("lsblk", {"-J", "-o", "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,RM,HOTPLUG,TYPE,PARTTYPE"}, [this](int code, const QByteArray &out, const QString &) {
+        m_reading = false;
+        const QVariantList d = code == 0 ? parseDrives(out) : m_drives;
+        if (d != m_drives) {
+            m_drives = d;
+            emit drivesChanged();
+        }
+        if (std::exchange(m_readAgain, false)) refreshDrives();
+    });
+}
+
+QString Fs::driveError(const QString &raw, const QString &fallback) {
+    if (raw.contains("NotAuthorizedDismissed")) return nocta::tr("Passwortabfrage abgebrochen");
+    if (raw.contains("NotAuthorized")) return nocta::tr("Keine Berechtigung für dieses Laufwerk");
+    if (raw.contains("hibernat", Qt::CaseInsensitive) || raw.contains("dirty", Qt::CaseInsensitive))
+        return nocta::tr("Windows ist nicht ganz heruntergefahren (Schnellstart). In Windows „Schnellstart“ ausschalten oder neu starten.");
+    if (raw.contains("busy", Qt::CaseInsensitive)) return nocta::tr("Laufwerk wird noch benutzt");
+    return raw.isEmpty() ? fallback : raw;
+}
+
+void Fs::setBusy(const QString &device, bool on) {
+    if (on) m_busy << device;
+    else m_busy.removeAll(device);
+    emit busyChanged();
+}
+
+void Fs::mount(const QString &device) {
+    if (m_busy.contains(device)) return; // Passwortfrage ist schon offen
+    setBusy(device, true);
+    // Interne Platten fragen per polkit nach dem Passwort, das darf beliebig lange dauern
+    runTool("udisksctl", {"mount", "-b", device}, [this, device](int code, const QByteArray &out, const QString &err) {
+        setBusy(device, false);
+        refreshDrives();
+        if (code != 0) { emit mounted(device, {}, driveError(err, nocta::tr("Einhängen fehlgeschlagen"))); return; }
+        // „Mounted /dev/sdb1 at /media/nocta/STICK“
+        const QString text = QString::fromUtf8(out).trimmed();
+        const int at = text.lastIndexOf(" at ");
+        emit mounted(device, at >= 0 ? text.mid(at + 4).remove(QRegularExpression("\\.$")) : QString(), {});
+    });
+}
+
+void Fs::eject(const QString &device, bool powerOff) {
+    if (m_busy.contains(device)) return;
+    setBusy(device, true);
+    // Schreibt vorher alles auf den Stick, das kann dauern
+    runTool("udisksctl", {"unmount", "-b", device}, [this, device, powerOff](int code, const QByteArray &, const QString &err) {
+        auto done = [this, device](const QString &error) {
+            setBusy(device, false);
+            refreshDrives();
+            emit ejected(device, error);
+        };
+        if (code != 0) { done(driveError(err, nocta::tr("Aushängen fehlgeschlagen"))); return; }
+        if (!powerOff) { done({}); return; }
         // Ganze Platte ausschalten (Stick kann gezogen werden); scheitert harmlos bei Kartenlesern
-        QProcess q;
-        q.start("udisksctl", {"power-off", "-b", device});
-        q.waitForFinished(15000);
-    }
-    return true;
+        runTool("udisksctl", {"power-off", "-b", device}, [done](int, const QByteArray &, const QString &) { done({}); });
+    });
 }
 
 QString Fs::kind(const QString &path) const {
@@ -144,7 +182,7 @@ QString Fs::kind(const QString &path) const {
     return "other";
 }
 
-QString Fs::humanBytes(qint64 b) const {
+QString Fs::humanBytes(qint64 b) {
     if (b < 1024) return QString(nocta::tr("%1 Byte")).arg(b);
     const char *u[] = {"KB", "MB", "GB", "TB"};
     double v = b;
@@ -173,7 +211,7 @@ QString Fs::parentOf(const QString &path) const {
     return d.cdUp() ? d.absolutePath() : path;
 }
 
-QString Fs::nameOf(const QString &path) const {
+QString Fs::nameOf(const QString &path) {
     if (path == "/") return nocta::tr("Dateisystem");
     if (path == QDir::homePath()) return nocta::tr("Persönlicher Ordner");
     return QFileInfo(path).fileName();
@@ -209,42 +247,6 @@ bool Fs::trash(const QStringList &paths) const {
     bool ok = !paths.isEmpty();
     for (const QString &p : paths) ok = QFile::moveToTrash(p) && ok;
     return ok;
-}
-
-bool Fs::copyRecursive(const QString &from, const QString &to) {
-    const QFileInfo fi(from);
-    if (fi.isSymLink()) return QFile::link(fi.symLinkTarget(), to);
-    if (!fi.isDir()) return QFile::copy(from, to);
-    if (!QDir().mkdir(to)) return false;
-    for (const QString &e : QDir(from).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
-        if (!copyRecursive(from + "/" + e, to + "/" + e)) return false;
-    return true;
-}
-
-int Fs::paste(const QStringList &paths, const QString &dir, bool move) const {
-    int done = 0;
-    for (const QString &p : paths) {
-        const QFileInfo fi(p);
-        if (!fi.exists()) continue;
-        // Ordner nicht in sich selbst kopieren
-        if (fi.isDir() && (QDir(dir).absolutePath() + "/").startsWith(fi.absoluteFilePath() + "/")) continue;
-        QString name = fi.fileName();
-        if (move && fi.absolutePath() == QDir(dir).absolutePath()) { ++done; continue; }
-        if (QFileInfo::exists(dir + "/" + name)) {
-            const QString suf = fi.isDir() || fi.completeSuffix().isEmpty() ? QString() : "." + fi.completeSuffix();
-            const QString base = suf.isEmpty() ? name : name.left(name.size() - suf.size());
-            name = freeName(dir, base + nocta::tr(" (Kopie)"), suf);
-        }
-        const QString to = dir + "/" + name;
-        bool ok = move ? QFile::rename(p, to) : false;
-        if (!ok) { // anderes Dateisystem oder Kopie
-            ok = copyRecursive(p, to);
-            // Einen Link auf einen Ordner nie wie den Ordner leeren
-            if (ok && move) ok = fi.isDir() && !fi.isSymLink() ? QDir(p).removeRecursively() : QFile::remove(p);
-        }
-        done += ok;
-    }
-    return done;
 }
 
 bool Fs::open(const QString &path) const {

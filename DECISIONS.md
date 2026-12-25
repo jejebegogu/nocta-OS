@@ -1899,3 +1899,16 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 **Alternativen:** WinRT weiter ganz verneinen (verworfen: dann startet kein WinUI-Programm); Punycode und Normalformen
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
+
+## D-164 · 2026-12-25 · angenommen · Dateien wartet nie im Fenster; Passwortabfrage immer ganz oben
+**Kontext:** Ein Klick auf das Windows-Laufwerk rief `udisksctl` auf und wartete bis zu 2 min im Oberflächen-Thread auf
+die Passwortfrage. Der Dateimanager stand, und ein Klick auf ihn schob das Passwortfenster dahinter: Es sah nach einem
+Absturz aus. Kopieren blockierte das Fenster genauso.
+**Entscheidung:** lsblk, Einhängen und Auswerfen laufen asynchron (`Fs`, Antwort als Signal). Kopieren und Verschieben
+macht ein Arbeits-Thread (`copy.cpp`): Balken, Abbrechen, Aufträge nacheinander. Halbe Dateien werden weggeräumt, das
+Original geht erst nach fertiger Kopie weg, Btrfs teilt die Daten (FICLONE), auf Laufwerken unter /media gilt erst nach
+`syncfs` als fertig. Der Compositor legt `nocta-polkit-agent` angeheftet in eine eigene Höhenstufe über allem, und nur
+dieses Fenster darf sich ohne Eingabe nach vorn holen. Den Anlass formuliert der Agent für udisks2 und pkexec selbst.
+**Alternativen:** Abfrage als Dialog des fragenden Fensters (verworfen: polkit nennt das Fenster nicht zuverlässig);
+Passwort für interne Platten abschaffen (nicht Teil davon, Entscheidung des Nutzers).
+**Folgen:** KI-FILES-006.
