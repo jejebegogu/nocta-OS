@@ -22,6 +22,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
+### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
+- Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
+  beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
+- Alle Seiten: Trennstrich neben jedem Gruppentitel, kräftigere Linien zwischen den Zeilen; Seitenleiste in Abschnitte geteilt.
+- Nachweis: headless durchgeklickt, Testfeld über IPC `pointer` mit `"scroll"` (Werte wie von libinput). Echtes Touchpad
+  weiter offen (KI-INPUT-004).
+
 ### 2026-12-25 · Eigene Suche in Umbra: „Um, what?“ (D-154)
 - SearXNG als eingesperrter Benutzerdienst, Seiten im Nocta-Look; Suchmaschine wechselbar unter Einstellungen →
   Browser (eigene, DuckDuckGo, Google, Bing).

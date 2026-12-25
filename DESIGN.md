@@ -221,8 +221,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Benutzer wird erst der Name eingetippt, dann das Passwort.
 - **System-Apps (Qt/QML):** Fenstergrund transparent, das Glas zeichnet der Compositor. Bausteine
   in `shell/Nocta/Design`: `NGroup` (eingelassene Platte, 16 % Schwarz, Radius `lg`, weiche
-  Lichtkante; Titel in Versalien `caption`), `NRow` (Titel/Untertitel links, Steuerelement rechts,
-  Trennlinie `divider` ab dem Textanfang), `NSwitch`, `NSlider` (wie Kontrollzentrum), `NGlyph`
+  Lichtkante; Titel in Versalien `caption`, daneben ein Trennstrich `border-strong` bis zum Rand), `NRow` (Titel/Untertitel links, Steuerelement rechts,
+  Trennlinie `border` ab dem Textanfang), `NSwitch`, `NSlider` (wie Kontrollzentrum), `NGlyph`
   (Linien-Glyphen 1,5 px). Seitenleiste 224 px, 14 % Schwarz, Einträge 36 px mit Glyph auf
   24-px-Plättchen (gewählt: Plättchen `accent`, Zeile `state-selected`).
 - **Einstellungen** (`nocta-settings`): WLAN, Ton, Anzeige, Mitteilungen, Energie, Über dieses
