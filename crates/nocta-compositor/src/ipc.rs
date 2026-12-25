@@ -12,7 +12,8 @@
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
-//! `{"cmd":"touchpad"}` (Scrollrichtung lesen; mit `"natural_scroll"`: setzen),
+//! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
+//! `"wheel_speed"`: setzen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -451,9 +452,14 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             if let Some(v) = req.get("scroll").and_then(Value::as_f64) {
                 use smithay::backend::input::{Axis, AxisSource};
                 use smithay::input::pointer::AxisFrame;
-                let pointer = state.seat.get_pointer().unwrap();
-                pointer.axis(state, AxisFrame::new(time).source(AxisSource::Finger).value(Axis::Vertical, v));
-                pointer.frame(state);
+                state.send_axis(AxisFrame::new(time).source(AxisSource::Finger).value(Axis::Vertical, v));
+            }
+            // Mausrad in Rasten
+            if let Some(n) = req.get("wheel").and_then(Value::as_f64) {
+                use smithay::backend::input::{Axis, AxisSource};
+                use smithay::input::pointer::AxisFrame;
+                let frame = AxisFrame::new(time).source(AxisSource::Wheel);
+                state.send_axis(frame.value(Axis::Vertical, n * 15.0).v120(Axis::Vertical, (n * 120.0) as i32));
             }
             let _ = state.display_handle.flush_clients();
             json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
@@ -537,16 +543,21 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 "rotate": c.rotate, "osk": c.osk.name(),
                 "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
         }
-        // Touchpad (Einstellungen): lesen; mit "natural_scroll" (bool) setzen und speichern
+        // Scrollen (Einstellungen): lesen; mit "natural_scroll" (bool), "speed" oder "wheel_speed"
+        // (0,25 … 3) setzen und speichern
         Some("touchpad") => {
             let mut c = state.touchpad.config;
-            if let Some(on) = req.get("natural_scroll").and_then(Value::as_bool) {
-                c.natural_scroll = on;
+            let speed = |k: &str| req.get(k).and_then(Value::as_f64).and_then(crate::touchpad::valid_speed);
+            c.natural_scroll = req.get("natural_scroll").and_then(Value::as_bool).unwrap_or(c.natural_scroll);
+            c.speed = speed("speed").unwrap_or(c.speed);
+            c.wheel_speed = speed("wheel_speed").unwrap_or(c.wheel_speed);
+            if c != state.touchpad.config {
                 if let Err(e) = state.set_touchpad_config(c) {
                     return json!({"ok": false, "error": e});
                 }
             }
-            json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll})
+            json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll,
+                "speed": c.speed, "wheel_speed": c.wheel_speed})
         }
         // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
         Some("osk") => {

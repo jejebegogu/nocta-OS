@@ -901,6 +901,11 @@ im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leis
 Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
 Richtung umdreht, muss ein echtes Gerät zeigen.
 
+## KI-INPUT-005 · Scrolltempo: Annahmen ohne Messung (2026-12-25)
+Gemessen sind Chromium, Qt und GTK 3 mit nachgestelltem Scrollen. Nicht gemessen: Claude selbst (gleicher Unterbau wie
+Chromium), Firefox und GTK 4 (Werte aus deren Vorgaben) und Windows-Programme (Umrechnung in Rasten). Unter Xwayland gilt
+ein gemeinsamer Wert, GTK 3 scrollt dort etwa halb so weit wie der Rest. Das Mausrad ist nur im Unit-Test geprüft.
+
 ## KI-SYS-010 · Schlüsselbund bei automatischer Anmeldung unverschlüsselt (2026-12-24)
 Ohne Anmeldepasswort gibt es nichts, womit der Schlüsselbund verschlüsselt werden könnte. Nocta
 legt ihn deshalb wie GNOME im Klartextformat an (`~/.local/share/keyrings/login.keyring`, Rechte

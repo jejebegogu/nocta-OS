@@ -277,9 +277,7 @@ impl Nocta {
                         frame = frame.stop(Axis::Vertical);
                     }
                 }
-                let pointer = self.seat.get_pointer().unwrap();
-                pointer.axis(self, frame);
-                pointer.frame(self);
+                self.send_axis(frame);
             }
             _ => {}
         }
