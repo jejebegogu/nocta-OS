@@ -19,6 +19,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Nocta-Symbol im App-Center
+- `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
+  Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
 - Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
   beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
