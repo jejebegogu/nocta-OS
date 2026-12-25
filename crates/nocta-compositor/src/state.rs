@@ -50,6 +50,8 @@ pub struct Nocta {
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     /// Form, die der Compositor selbst vorgibt (Fensterkanten, Ziehen); hat Vorrang
     pub cursor_override: Option<crate::cursor::Shape>,
+    /// Ziehen und Ablegen zwischen Programmen (dnd.rs)
+    pub dnd: crate::dnd::Dnd,
     /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
     pub super_tap: bool,
     /// Eigene und umbelegte Tastenkürzel (shortcuts.rs, D-085)
@@ -71,6 +73,8 @@ pub struct Nocta {
     pub last_title_click: Option<(smithay::desktop::Window, std::time::Instant, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
+    /// Vollbild je Bildschirm (Name), das alles darunter verdeckt; gesetzt beim Zeichnen (render.rs)
+    pub covered: std::cell::RefCell<std::collections::HashMap<String, Window>>,
     /// Von Super+D versteckte Fenster (unten zuerst)
     pub desktop_shown: Vec<Window>,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
@@ -232,6 +236,7 @@ impl Nocta {
             pointer_fx: Default::default(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             cursor_override: None,
+            dnd: Default::default(),
             super_tap: false,
             shortcuts: Default::default(),
             super_launch: false,
@@ -243,6 +248,7 @@ impl Nocta {
             switch_release: false,
             last_title_click: None,
             osd: None,
+            covered: Default::default(),
             desktop_shown: Vec::new(),
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,
@@ -382,7 +388,9 @@ impl Nocta {
     /// Titelleiste) wird nie durch ein vorderes hindurch getroffen.
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<(Window, bool)> {
         use smithay::desktop::space::SpaceElement;
-        self.space.elements().rev().find_map(|w| {
+        // Das Zugbild eines X11-Programms ist ein Fenster am Zeiger und nie selbst das Ziel
+        let x_drag = self.dnd.from_x11();
+        self.space.elements().rev().filter(|w| !x_drag || w.x11_surface().is_none_or(|x| !x.is_override_redirect())).find_map(|w| {
             let loc = self.space.element_location(w)?;
             let render = loc - w.geometry().loc;
             if w.is_in_input_region(&(pos - render.to_f64())) {
@@ -667,7 +675,48 @@ impl Nocta {
         }
     }
 
+    /// Elternfenster eines Dialogs: xdg_toplevel.set_parent (auch über xdg-foreign) oder beim
+    /// Dateidialog von Nocta das Fenster, aus dem er kam. Nur Fenster, die noch zu sehen sind.
+    pub fn dialog_parent(&self, w: &Window) -> Option<Window> {
+        let mapped = |p: &Window| self.space.elements().any(|e| e == p);
+        if let Some(p) = crate::decorations::WindowData::get(w).dialog_of.borrow().clone().filter(|p| p != w && mapped(p)) {
+            return Some(p);
+        }
+        let parent = w.toplevel()?.parent()?;
+        self.window_for_surface(&parent).filter(|p| p != w)
+    }
+
+    /// Dialoge eines Fensters samt deren Dialogen, in Stapelreihenfolge (unten zuerst)
+    pub fn dialogs_of(&self, w: &Window) -> Vec<Window> {
+        let mut out: Vec<Window> = Vec::new();
+        for e in self.space.elements() {
+            let mut p = self.dialog_parent(e);
+            for _ in 0..8 {
+                match p {
+                    Some(ref q) if q == w => {
+                        out.push(e.clone());
+                        break;
+                    }
+                    Some(q) => p = self.dialog_parent(&q),
+                    None => break,
+                }
+            }
+        }
+        out
+    }
+
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
+        // Offene Dialoge bleiben über ihrem Fenster und bekommen den Fokus: Ein Klick auf das
+        // gesperrte Fenster (z. B. Claude mit offenem Dateidialog) holt den Dialog nach vorn,
+        // statt ihn zu verdecken.
+        let dialogs = self.dialogs_of(window);
+        if let Some(top) = dialogs.last().cloned() {
+            self.space.raise_element(window, false);
+            for d in &dialogs[..dialogs.len() - 1] {
+                self.space.raise_element(d, false);
+            }
+            return self.focus_window(&top, serial);
+        }
         // Ein Spiel mit festgehaltenem Zeiger gibt die Maus frei, sobald ein anderes Fenster
         // den Fokus bekommt (Super+Tab, Launcher), sonst bliebe sie gefangen.
         if let Some(focus) = self.seat.get_pointer().and_then(|p| p.current_focus()) {

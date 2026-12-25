@@ -606,7 +606,7 @@ pub fn gles_scene_texture<E: smithay::backend::renderer::element::RenderElement<
     scale: f64,
     clear: [f32; 4],
 ) -> Option<GlesTexture> {
-    let mut tex: GlesTexture = r.create_buffer(Fourcc::Abgr8888, size.into()).ok()?;
+    let mut tex = crate::gpu_glass::texture(r, size)?;
     let mut dt = OutputDamageTracker::new(size, scale, Transform::Normal);
     {
         let mut fb = r.bind(&mut tex).ok()?;
@@ -833,6 +833,7 @@ where
         }
     }
     state.wallpaper.borrow_mut().ensure(&output.name(), (phys.w, phys.h));
+    state.covered.borrow_mut().remove(&output.name());
     if state.is_locked() {
         let mut v = crate::osk::elements(renderer, state, output);
         v.extend(locked_elements(renderer, state, output, phys));
@@ -858,7 +859,29 @@ where
     use smithay::wayland::shell::wlr_layer::Layer;
     // Szene von unten nach oben aufbauen; `acc` ist immer „oberstes zuerst“.
     let mut acc: Vec<NoctaElement<R>> = Vec::new();
-    for (p, alpha) in &backgrounds {
+    let now = std::time::Instant::now();
+    // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
+    let mut windows: Vec<Drawn> = Vec::new();
+    for window in state.space.elements() {
+        let Some(loc) = state.space.element_location(window) else { continue };
+        if !decorations::WindowData::get(window).placed.get() {
+            continue; // noch nicht platziert (kein erster Buffer)
+        }
+        let a = decorations::WindowData::get(window).anim.get();
+        let x = a.map(|a| a.xform(decorations::visual_rect(window, loc), now)).unwrap_or(Xform::identity());
+        windows.push((window.clone(), loc, x, a.and_then(|a| a.snap(now))));
+    }
+    for (window, loc, a) in &state.leaving {
+        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now), a.snap(now)));
+    }
+    // Deckt ein Vollbild alles ab, entfällt alles darunter: Hintergrund, Widgets, Fenster und ihr Glas
+    let cover = covering(renderer, &windows, out_geo, phys, scale);
+    if let Some(i) = cover {
+        state.covered.borrow_mut().insert(output.name(), windows[i].0.clone());
+        windows.drain(..i);
+    }
+    let backdrop_layers: &[_] = if cover.is_some() { &[] } else { &backgrounds };
+    for (p, alpha) in backdrop_layers {
         match MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             (0.0, 0.0),
@@ -873,23 +896,9 @@ where
             Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
         }
     }
-    let now = std::time::Instant::now();
     // Unter den Fenstern: Hintergrundflächen und Desktop-Widgets, ebenfalls aus Glas
-    shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
-    // Sichtbare Fenster (von unten nach oben), danach „Geister“ beim Minimieren (schon aus dem Space)
-    type Genie = Option<crate::anim::SnapAnim>;
-    let mut windows: Vec<(smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Genie)> = Vec::new();
-    for window in state.space.elements() {
-        let Some(loc) = state.space.element_location(window) else { continue };
-        if !decorations::WindowData::get(window).placed.get() {
-            continue; // noch nicht platziert (kein erster Buffer)
-        }
-        let a = decorations::WindowData::get(window).anim.get();
-        let x = a.map(|a| a.xform(decorations::visual_rect(window, loc), now)).unwrap_or(Xform::identity());
-        windows.push((window.clone(), loc, x, a.and_then(|a| a.snap(now))));
-    }
-    for (window, loc, a) in &state.leaving {
-        windows.push((window.clone(), *loc, a.xform(decorations::visual_rect(window, *loc), now), a.snap(now)));
+    if cover.is_none() {
+        shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
     }
     for (window, loc, xf, genie) in &windows {
         let (window, loc) = (window, *loc);
@@ -1087,9 +1096,10 @@ where
             }
         } else if xf.is_identity()
             && idle_snapshots()
-            && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= 1.0)
+            && data.last_frame_at.get().is_none_or(|t| now.duration_since(t).as_secs_f32() >= if full { 10.0 } else { 1.0 })
         {
-            // Vorrat für Apps, die sich selbst schließen (Ausblenden ohne Puffer)
+            // Vorrat für Apps, die sich selbst schließen (Ausblenden ohne Puffer); im Vollbild
+            // selten, weil jedes Bild eines Spiels neu ist und kopiert würde
             data.last_frame_at.set(Some(now));
             // nur, wenn sich das Fenster seitdem verändert hat
             let key = scene_key(&group, (phys.w, phys.h), scale);
@@ -1139,6 +1149,60 @@ where
     )))
 }
 
+/// Zu zeichnendes Fenster: Position, Transformation und Standbild-Animation dieses Bilds
+type Drawn = (smithay::desktop::Window, smithay::utils::Point<i32, smithay::utils::Logical>, Xform, Option<crate::anim::SnapAnim>);
+
+/// Oberstes Vollbild, das den ganzen Bildschirm undurchsichtig füllt (Index in `windows`).
+///
+/// None, solange darunter noch etwas zu tun ist: Animationen und Standbilder zum Schließen
+/// entstehen beim Zeichnen, ein übersprungenes Fenster ließe sich sonst nicht schließen.
+fn covering<R>(
+    renderer: &mut R,
+    windows: &[Drawn],
+    out: Rectangle<i32, smithay::utils::Logical>,
+    phys: smithay::utils::Size<i32, Physical>,
+    scale: f64,
+) -> Option<usize>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let calm = |(w, _, x, snap): &Drawn| {
+        let d = decorations::WindowData::get(w);
+        x.is_identity() && snap.is_none() && !d.close_pending.get() && d.genie_kept.borrow().is_none()
+    };
+    let i = windows.iter().rposition(|d| decorations::is_fullscreen(&d.0) && calm(d) && fills(renderer, d, out, phys, scale))?;
+    windows[..i].iter().all(calm).then_some(i)
+}
+
+fn fills<R>(
+    renderer: &mut R,
+    (window, loc, ..): &Drawn,
+    out: Rectangle<i32, smithay::utils::Logical>,
+    phys: smithay::utils::Size<i32, Physical>,
+    scale: f64,
+) -> bool
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    use smithay::backend::renderer::element::Element;
+    let geo = window.geometry();
+    // Ohne Puffer gibt es nichts zu zeigen; ein kleineres Vollbild liegt auf der schwarzen Fläche
+    if geo.size.w <= 0 || geo.size.h <= 0 {
+        return false;
+    }
+    if letterbox::<R>(window, Rectangle::new(*loc, geo.size), out, phys).is_some() {
+        return true;
+    }
+    let at = (*loc - geo.loc - out.loc).to_physical_precise_round(scale);
+    let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, at, Scale::from(scale), 1.0);
+    elems.iter().any(|e| {
+        let g = e.geometry(Scale::from(scale));
+        e.opaque_regions(Scale::from(scale)).iter().any(|r| Rectangle::new(r.loc + g.loc, r.size).contains_rect(Rectangle::from_size(phys)))
+    })
+}
+
 /// Berührt das Fenster samt Titelleiste, Schatten und Popups diesen Bildschirm?
 fn reaches_output(
     window: &smithay::desktop::Window,
@@ -1173,17 +1237,52 @@ fn pacing_output(state: &Nocta, window: &smithay::desktop::Window) -> Option<Out
 pub fn send_frames(state: &Nocta, output: &Output) {
     state.screencopy.rendered(output);
     let time = state.start_time.elapsed();
-    for window in state.space.elements() {
-        if pacing_output(state, window).is_some_and(|o| o != *output) {
-            continue;
-        }
+    let (hidden, windows) = split_hidden(state, output);
+    for window in &windows {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    if let Some((icon, _)) = state.dnd.icon() {
+        smithay::desktop::utils::send_frames_surface_tree(icon, output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);
     state.pip_send_frames(output, time);
     state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
-        layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+        if !(hidden.is_some() && under_windows(layer)) {
+            layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+        }
+    }
+}
+
+fn under_windows(layer: &smithay::desktop::LayerSurface) -> bool {
+    use smithay::wayland::shell::wlr_layer::Layer;
+    matches!(layer.layer(), Layer::Background | Layer::Bottom)
+}
+
+/// Fenster, die `output` folgen: die von einem Vollbild verdeckten (None: es gibt keins) und der Rest
+fn split_hidden(state: &Nocta, output: &Output) -> (Option<Vec<smithay::desktop::Window>>, Vec<smithay::desktop::Window>) {
+    // Alle Fenster in Stapelfolge, das unterste zuerst
+    let all: Vec<_> = state.space.elements().cloned().collect();
+    let cover = state.covered.borrow().get(&output.name()).and_then(|c| all.iter().position(|w| w == c));
+    let mine = |w: &&smithay::desktop::Window| pacing_output(state, w).is_none_or(|o| o == *output);
+    let split = cover.unwrap_or(0);
+    let hidden = cover.map(|_| all[..split].iter().filter(mine).cloned().collect());
+    (hidden, all[split..].iter().filter(mine).cloned().collect())
+}
+
+/// Einmal je Sekunde: Apps unter einem Vollbild bekommen nur dann ein Zeichen zum Weiterzeichnen.
+/// Ganz ohne blieben manche beim Tauschen ihrer Puffer hängen, im vollen Takt nähmen sie dem Spiel
+/// Rechenzeit und Grafikkarte weg.
+pub fn send_hidden_frames(state: &Nocta) {
+    let time = state.start_time.elapsed();
+    for output in state.space.outputs() {
+        let (Some(hidden), _) = split_hidden(state, output) else { continue };
+        for window in &hidden {
+            window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+        }
+        for layer in smithay::desktop::layer_map_for_output(output).layers().filter(|l| under_windows(l)) {
+            layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+        }
     }
 }
 

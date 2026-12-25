@@ -651,11 +651,41 @@ pub struct RimKey {
 
 /// Lichtkante über dem ganzen Fenster: Haarlinie (glass-line) plus Rim-Verlauf, hell
 /// oben-links und unten-rechts, in der Mitte frei – wie Licht, das an der Glaskante bricht.
-pub fn rim(key: &RimKey) -> Vec<u8> {
+#[cfg(test)]
+fn rim(key: &RimKey) -> Vec<u8> {
+    rim_part(key, (0, 0, key.width.max(1), key.height.max(1)))
+}
+
+/// Teil der Lichtkante: Pixel und Rechteck (x, y, Breite, Höhe; logisch, im Fenster)
+pub struct RimPart {
+    pub pixels: Vec<u8>,
+    pub rect: (i32, i32, i32, i32),
+}
+
+/// Lichtkante als vier Randstreifen: oben und unten mit den Rundungen, dazwischen links und rechts.
+/// Die Mitte ist leer; als ganzes Bild wären das bei einem großen Fenster 20 MB, neu bei jedem
+/// Fokuswechsel.
+///
+/// Bei gebrochener Skalierung (`exact` = false) bleibt es ein Bild: Verkleinerte Streifen hätten
+/// sichtbare Nähte.
+pub fn rim_parts(key: &RimKey, exact: bool) -> Vec<RimPart> {
+    let (w, h) = (key.width.max(1), key.height.max(1));
+    let band = window_radius(key.maximized).ceil() as i32 + 2;
+    let side = 3; // Haarlinie und linke Innenkante
+    let rects = if exact && w > 2 * side && h > 2 * band {
+        vec![(0, 0, w, band), (0, h - band, w, band), (0, band, side, h - 2 * band), (w - side, band, side, h - 2 * band)]
+    } else {
+        vec![(0, 0, w, h)]
+    };
+    rects.into_iter().map(|rect| RimPart { pixels: rim_part(key, rect), rect }).collect()
+}
+
+fn rim_part(key: &RimKey, (px, py, pw, ph): (i32, i32, i32, i32)) -> Vec<u8> {
     let t = tokens();
     let (w, h) = (key.width.max(1), key.height.max(1));
     let (wf, hf) = (w as f32, h as f32);
-    let (mut pm, tf) = canvas(w, h, key.scale);
+    let (mut pm, tf) = canvas(pw, ph, key.scale);
+    let tf = tf.pre_translate(-px as f32, -py as f32);
     let r = window_radius(key.maximized);
     let mut s = Stroke::default();
     s.width = 1.0;
@@ -1027,6 +1057,32 @@ mod tests {
         let middle_top = px(&img, 400, 300, 0);
         assert!(top_left[3] > middle_top[3], "{top_left:?} vs {middle_top:?}");
         assert_eq!(px(&img, 400, 200, 150)[3], 0, "Innenfläche frei");
+    }
+
+    /// Die Streifen ergeben zusammen dasselbe Bild wie die Lichtkante am Stück.
+    #[test]
+    fn rim_parts_match_the_whole() {
+        for (width, height, maximized, scale) in [(400, 300, false, 1), (1400, 834, true, 1), (333, 251, false, 2), (120, 20, false, 1)] {
+            let key = RimKey { width, height, active: true, maximized, scale };
+            let whole = rim(&key);
+            let (w, h) = ((width * scale) as usize, (height * scale) as usize);
+            let mut built = vec![0u8; w * h * 4];
+            let parts = rim_parts(&key, true);
+            for p in &parts {
+                let (x, y, pw, ph) = p.rect;
+                let [x, y, pw, ph] = [x, y, pw, ph].map(|v| (v * scale) as usize);
+                for row in 0..ph {
+                    let at = ((y + row) * w + x) * 4;
+                    built[at..at + pw * 4].copy_from_slice(&p.pixels[row * pw * 4..(row + 1) * pw * 4]);
+                }
+            }
+            let worst = whole.iter().zip(&built).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+            assert!(worst <= 1, "{width}x{height}@{scale}: Abweichung {worst}");
+            if height > 100 {
+                let bytes: usize = parts.iter().map(|p| p.pixels.len()).sum();
+                assert!(bytes * 5 < whole.len(), "Streifen sparen kaum: {bytes} von {}", whole.len());
+            }
+        }
     }
 
     #[test]

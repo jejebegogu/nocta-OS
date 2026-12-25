@@ -240,7 +240,7 @@ Window {
                                     busyElsewhere: appinst.busy && !card.working
                                     canOpen: card.desktop !== "" || card.modelData.installed
                                     hasMenu: card.desktop !== "" || card.modelData.removable
-                                    onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (foot fehlt?)"))
+                                    onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (nocta-terminal fehlt?)"))
                                         : (appinst.install(card.modelData.id) || win.say(appinst.available ? "Gerade läuft schon eine Installation" : "nocta-app-install fehlt"))
                                     onOpen: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten")
                                     onMenu: anchor => win.openMenu(anchor, card.desktop, card.modelData.removable, () => appinst.remove(card.modelData.id))

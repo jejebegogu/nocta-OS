@@ -4,12 +4,23 @@
 # /etc-Dateien kommen nach /usr/share/nocta/etc; /usr/lib/nocta/etc-sync übernimmt sie im postinst
 # nur, wo niemand sie selbst geändert hat (D-095).
 #   packaging/build-deb.sh BIN_DIR EXTRA_ROOT AUSGABE_VERZ [VERSION]
-# Ohne VERSION: 0.JJJJMMTT.HHMMSS (steigt mit jedem Bau; ohne „+“, das GitHub in Dateinamen von
+# Ohne VERSION: 1:0.N.JJJJMMTTHHMMSS (siehe unten; ohne „+“, das GitHub in Dateinamen von
 # Release-Anhängen ersetzt). Braucht dpkg-deb, kein root (--root-owner-group).
 set -euo pipefail
 BIN=$1 EXTRA=$2 OUT=$3
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=${4:-0.$(date -u +%Y%m%d.%H%M%S)}
+# Lesbarer Name (D-141): „Pre-Alpha 0.N“, N zählt mit jedem Stand auf main hoch (Commits der
+# Hauptlinie, Start bei 0.48 am 2026-12-25). Paketversion 1:0.N.ZEIT – die Epoche 1 liegt über
+# allen früheren 0.JJJJMMTT…-Versionen, damit apt weiter aktualisiert.
+COUNT=$(git -C "$(dirname "$0")" rev-list --count --first-parent HEAD 2>/dev/null || echo 0)
+N=$((COUNT > 323 ? COUNT - 323 : 0))
+# Stufe legt der Nutzer selbst fest (packaging/release-stage): Pre-Alpha, Alpha erst bei Weitergabe
+# an Freunde, 1.0 erst mit fertigem Windows-Teil. Die Zahl wechselt die Stufe nie (0.99 → 0.100).
+STAGE=$(head -n1 "$ROOT_DIR/packaging/release-stage" 2>/dev/null || echo Pre-Alpha)
+NAME="$STAGE 0.$N"
+STAMP=$(date -u +%Y%m%d%H%M%S)
+VERSION=${4:-1:0.$N.$STAMP}
+FILEVER=${VERSION#*:}
 P="$(mktemp -d)"; trap 'rm -rf "$P"' EXIT
 D="$P/nocta-desktop"
 mkdir -p "$D/DEBIAN" "$D/usr/bin" "$OUT"
@@ -43,6 +54,8 @@ done
 # Qt-Apps und QML-Modul (cmake --install mit DESTDIR), nur der /usr-Teil
 [[ -n "$EXTRA" && -d "$EXTRA/usr" ]] && cp -rT --no-preserve=ownership "$EXTRA/usr" "$D/usr"
 chmod -R u+rwX,go+rX,go-w "$D/usr"
+install -d "$D/usr/share/nocta"
+printf '%s\n%s\n' "$NAME" "$VERSION" > "$D/usr/share/nocta/version"
 SIZE=$(du -sk "$D/usr" | cut -f1)
 cat > "$D/DEBIAN/control" <<C
 Package: nocta-desktop
@@ -54,8 +67,9 @@ Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dc
 Recommends: ffmpeg
 Section: x11
 Priority: optional
-Description: Nocta-Oberfläche: Compositor, Shell, Apps und Windows-Schicht
- Eigene Teile von Nocta OS (Debian 13). Wird über die Nocta-Paketquelle aktualisiert.
+Description: Nocta $NAME: Compositor, Shell, Apps und Windows-Schicht
+ Eigene Teile von Nocta OS (Debian 13), Stand $NAME (Bau $STAMP).
+ Wird über die Nocta-Paketquelle aktualisiert.
 C
 cat > "$D/DEBIAN/postinst" <<'S'
 #!/bin/sh
@@ -66,9 +80,11 @@ set -e
 [ -x /usr/lib/nocta/esp-sync ] && /usr/lib/nocta/esp-sync >/dev/null 2>&1 || true
 # Grafisches Startmenü (D-110) auf der EFI-Partition aktualisieren und beim UEFI anmelden
 [ -x /usr/lib/nocta/boot-menu ] && /usr/lib/nocta/boot-menu || true
+# Kernel-Einstellungen für Spiele (D-139) sofort, nicht erst nach dem Neustart
+[ -d /run/systemd/system ] && /usr/lib/systemd/systemd-sysctl 60-nocta-spiele.conf >/dev/null 2>&1 || true
 command -v systemctl >/dev/null && systemctl daemon-reload >/dev/null 2>&1 || true
 exit 0
 S
 chmod 0755 "$D/DEBIAN/postinst"
-dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/nocta-desktop_${VERSION}_amd64.deb" >/dev/null
-echo "$OUT/nocta-desktop_${VERSION}_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/nocta-desktop_${FILEVER}_amd64.deb" >/dev/null
+echo "$OUT/nocta-desktop_${FILEVER}_amd64.deb"

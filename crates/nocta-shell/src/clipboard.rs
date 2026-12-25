@@ -22,7 +22,7 @@ const MAX_TOTAL: u64 = 500_000_000;
 /// So viel Text wird für Anzeige und Suche gelesen
 const TEXT_HEAD: u64 = 4096;
 /// Platz für ein Bild in der Liste (logische Pixel)
-pub const PICTURE: (f32, f32) = (572.0, 240.0);
+pub const PICTURE: (f32, f32) = (144.0, 64.0);
 const PREVIEW: &str = "preview";
 const URI_LIST: &str = "text/uri-list";
 
@@ -199,7 +199,8 @@ pub fn add(dir: &Path, ext: &str, data: &[u8]) -> std::io::Result<()> {
         return std::fs::File::options().append(true).open(&to)?.set_modified(SystemTime::now());
     }
     // Vorschau: das Bild selbst oder die eine kopierte Bilddatei
-    let limits = ((PICTURE.0 * 2.0) as i32, (PICTURE.1 * 2.0) as i32);
+    // Reicht bis 300 % Zoom
+    let limits = ((PICTURE.0 * 3.0) as i32, (PICTURE.1 * 3.0) as i32);
     let small = match ext {
         "txt" => None,
         "uris" => std::str::from_utf8(data)
@@ -374,7 +375,7 @@ mod tests {
         assert_eq!(l[0].mime(), "image/png");
         assert_eq!(std::fs::read(&l[0].path).unwrap(), raw);
         let p = picture::read_png(&l[0].preview()).unwrap();
-        assert!(p.width <= 1144 && p.height <= 480 && p.height > 470, "{}x{}", p.width, p.height);
+        assert!(p.width <= 432 && p.height <= 192 && p.width > 425, "{}x{}", p.width, p.height);
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(t.0.metadata().unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(l[0].path.metadata().unwrap().permissions().mode() & 0o777, 0o600);

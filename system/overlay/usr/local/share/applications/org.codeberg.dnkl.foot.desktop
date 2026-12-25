@@ -1,9 +1,11 @@
-# Nocta: foot erscheint in Dock und Launcher als „Terminal“ mit Nocta-Icon.
-# Liegt in /usr/local/share und hat damit Vorrang vor /usr/share/applications.
+# Nocta: foot bleibt als Rückfall-Terminal installiert, erscheint aber nicht in Dock und Starter;
+# das Standard-Terminal ist nocta-terminal (D-140). Liegt in /usr/local/share und hat damit
+# Vorrang vor /usr/share/applications.
 [Desktop Entry]
 Type=Application
-Name=Terminal
-Name[de]=Terminal
+Name=Foot
+Name[de]=Foot (Rückfall-Terminal)
+NoDisplay=true
 GenericName=Terminal
 Comment=Befehle eingeben (fish)
 Icon=nocta-terminal

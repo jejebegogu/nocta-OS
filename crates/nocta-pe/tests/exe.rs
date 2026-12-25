@@ -1169,6 +1169,15 @@ fn find_window(c: &Compositor, title: &str) -> serde_json::Value {
     }
 }
 
+/// Wartet, bis das Fenster den Fokus hat (Tasten und Super+Q gelten dem fokussierten Fenster)
+fn wait_focus(c: &Compositor, title: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while find_window(c, title)["focused"] != true {
+        assert!(std::time::Instant::now() < deadline, "Fenster „{title}“ bekommt den Fokus nicht");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 fn click(c: &Compositor, x: u32, y: u32) {
     ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "press"}));
     ipc(c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": "release"}));
@@ -1220,6 +1229,7 @@ fn win32_controls_and_message_box() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     key(&c, 28);
     wait_line(&rx, &mut seen, "msgbox 6");
+    wait_focus(&c, "Steuerelemente"); // das Schließen der MessageBox kommt beim Compositor später an
 
     for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
         ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));

@@ -19,6 +19,31 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-138)
+- Dateien lassen sich im Dateimanager auf Ordner, Seitenleiste und Pfad ziehen, in ein anderes Fenster und in
+  andere Apps, nativ wie über Xwayland, und von dort zurück. Stehenbleiben über einem Ordner öffnet ihn.
+- Strg+C/X/V im Dateimanager nutzt die gemeinsame Zwischenablage, also auch zu anderen Apps hin und von ihnen.
+- Langes Drücken mit der Maus öffnete ungewollt das Kontextmenü; das gilt jetzt nur für den Finger. Ein über
+  Laufwerke verschobener Verweis auf einen Ordner hätte den Ordner geleert; behoben.
+- Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
+  auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
+  Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Dialoge bleiben über ihrem Fenster (Design-Thread)
+- Compositor: Dialoge (xdg_toplevel.set_parent, und der Dateidialog von Nocta, der zum beim Öffnen
+  fokussierten Fenster gehört) öffnen mittig über ihrem Fenster. Ein Klick auf das Fenster hebt es
+  samt Dialog an und gibt dem Dialog den Fokus; das Fenster bleibt sonst gesperrt (Electron).
+  Andere Fenster bekommen weiter Eingaben. Headless mit Electron + App-Center geprüft.
+### 2026-12-25 · Zwischenablage-Verlauf kompakter
+- Bilder klein links, Text daneben: sechs bis sieben Bilder oder noch mehr Texte auf einen Blick (vorher keine zwei
+  Bilder). Nachweis: `tests/system/test_clipboard.sh`, headless bei 100 und 200 % angesehen.
+### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
+- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
+  (nicht bei NVIDIA, KI-PERF-001);
+  Nocta hat Vorrang auf Grafikkarte und Prozessor; Glas und Lichtkante brauchen weniger Speicher.
+- Nachweis: `fullscreen_pauses_covered_windows_and_brings_them_back`, `rim_parts_match_the_whole`,
+  `priority::tests`. Bildvergleich vorher/nachher mit zwei Fenstern: kein Pixel anders. Gemessen mit
+  Software-Rendering: Fenster ziehen rund 510 → 395 ms Hauptthread für 75 Bilder, Vollbild 2,8 → 2,1 ms
+  je Bild, verdeckte App 240 → 50 ms in 8 s. Auf NVIDIA nicht gemessen (KI-PERF-001).
 ### 2026-12-25 · App-Center: Logos für Windows-Treffer (Design-Thread)
 - Windows-Treffer zeigen das Symbol der Herstellerseite (homepage aus nocta-winget, PR 41):
   `nocta-ctl icons site|url …` (brand::icon_for_url: apple-touch-icon/Manifest, bei github.com das
@@ -776,5 +801,5 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Leiste und Schnelleinstellungen zeigen Ethernet, wenn kein WLAN verbunden ist. Dock und Fenstersymbole: die genaueste Starterdatei gewinnt (Terminals hatten teils das Steam-Symbol). Paketquelle: ein älterer Lauf überschreibt kein neueres Paket mehr.
 - Auf dem echten PC noch ungesehen; kommt mit dem nächsten Update.
 
-### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-141)
+### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-142)
 - `nocta-gpu-wach` läuft von selbst mit, solange ein Proton-Spiel offen ist. Nachweis: Test auf Mesas llvmpipe (Aufgaben laufen durch, sauberes Ende), `tests/x11_games.rs` (startet nur bei `steam_app_*`, endet danach). Wirkung auf der RTX 5070 Ti ungeprüft (KI-GAME-002).

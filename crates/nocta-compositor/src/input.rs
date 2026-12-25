@@ -53,6 +53,8 @@ enum Action {
     Snap(i32, i32),
     /// Alt+Tab: nächstes (1) bzw. vorheriges (-1) Fenster wählen (switcher.rs)
     Switch(i32),
+    /// Escape beim Ziehen und Ablegen (dnd.rs)
+    DragCancel,
     /// Escape während Alt+Tab: Wechsel abbrechen
     SwitchCancel,
     /// Medientaste: Argument für `nocta-ctl media`
@@ -354,6 +356,10 @@ impl Nocta {
                     return FilterResult::Intercept(Action::SwitchCancel);
                 }
             }
+            // Escape beim Ziehen bricht ab, egal welche App die Tastatur hat
+            if pressed && raw == Some(keysyms::KEY_Escape) && st.dnd.drag.is_some() && !st.dnd.from_x11() {
+                return FilterResult::Intercept(Action::DragCancel);
+            }
             // Super+P: Karte offen bzw. Nachfrage nach „nur zweiter Bildschirm“
             if st.projection_cycled() && !pressed && is_super {
                 st.projection.release = true;
@@ -470,12 +476,28 @@ impl Nocta {
         }
     }
 
+    /// Hat die App unter dem Zeiger ihn ausgeblendet (Spiele, Videos)?
+    fn cursor_hidden(&self) -> bool {
+        // Beim Ziehen hängt das Bild der Datei am Zeiger, auch wenn die App ihn ausblendet
+        self.dnd.icon().is_none()
+            && self.cursor_override.is_none()
+            && self.pointer_over_client
+            && matches!(self.cursor_status, smithay::input::pointer::CursorImageStatus::Hidden)
+    }
+
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
-        if self.pointer_location != pos {
-            // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis
-            // zufällig etwas anderes (Uhr, App) ein neues Bild auslöst.
+        let moved = self.pointer_location != pos;
+        let hidden = self.cursor_hidden();
+        self.pointer_to(pos, time);
+        // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis zufällig
+        // etwas anderes (Uhr, App) ein neues Bild auslöst. Ein ausgeblendeter ändert nichts; die
+        // leeren Bilder dazu verzögerten sonst die des Spiels.
+        if moved && !(hidden && self.cursor_hidden()) {
             self.needs_redraw = true;
         }
+    }
+
+    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
         let frozen = self.is_frozen();
@@ -497,6 +519,9 @@ impl Nocta {
                 self.cursor_override = want;
                 self.needs_redraw = true;
             }
+        }
+        if self.dnd.from_x11() {
+            self.xdnd_source_motion(under.clone(), pos, time);
         }
         let grabbed = pointer.is_grabbed();
         pointer.motion(self, under.clone(), &MotionEvent { location: pos, serial, time });
@@ -741,11 +766,14 @@ impl Nocta {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+        if self.dnd.from_x11() && !pointer.is_grabbed() {
+            self.xdnd_source_released();
+        }
     }
 
     /// Fenster mit dem Tastaturfokus. Bei offenem Menü oder offener Klappliste gehört die Tastatur
     /// dem Popup; gemeint ist dann das Fenster darunter.
-    fn focused_window(&self) -> Option<smithay::desktop::Window> {
+    pub(crate) fn focused_window(&self) -> Option<smithay::desktop::Window> {
         let focus = self.seat.get_keyboard()?.current_focus()?;
         self.window_for_surface(&focus).or_else(|| {
             let root = match self.popups.find_popup(&focus) {
@@ -770,6 +798,7 @@ impl Nocta {
             Action::Project(dir) => return self.projection_press(dir),
             Action::ProjectKey(k) => return self.projection_key(k),
             Action::Switch(dir) => return self.switch_step(dir),
+            Action::DragCancel => return self.dnd_cancel(),
             Action::SwitchCancel => return self.switch_cancel(),
             Action::Files => {
                 match std::process::Command::new("nocta-files").spawn() {
@@ -795,8 +824,8 @@ impl Nocta {
                 return;
             }
             Action::Terminal => {
-                // Wie die Sitzung: NOCTA_TERMINAL, sonst foot
-                let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "foot".into());
+                // NOCTA_TERMINAL, sonst das Nocta-Terminal (D-140); foot nur, wenn es fehlt
+                let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| default_terminal());
                 return spawn_detached(&term);
             }
             Action::Custom(t) => {
@@ -887,6 +916,7 @@ impl Nocta {
             | Action::Lock
             | Action::Screenshot(_)
             | Action::Switch(_)
+            | Action::DragCancel
             | Action::SwitchCancel
             | Action::Tasks
             | Action::Project(_)
@@ -1029,4 +1059,10 @@ fn spawn_detached(cmd: &str) {
 /// Wort für `sh -c` in einfache Anführungszeichen setzen
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Standard-Terminal: nocta-terminal, wenn es im PATH liegt, sonst foot (Rückfall, D-140)
+fn default_terminal() -> String {
+    let found = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("nocta-terminal").is_file()));
+    if found { "nocta-terminal" } else { "foot" }.into()
 }

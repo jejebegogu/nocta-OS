@@ -560,9 +560,17 @@ die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-0
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
 ## KI-APPS-002 · Dateien: erster Umfang
-Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, kein Ziehen und Ablegen, keine
+Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, keine Auswahl per Rahmen, keine
 Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
 kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.
+
+## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-138)
+Auf echter Hardware und mit den echten Apps Claude und Discord nicht geprüft (nur Chromium, GTK 3 und Qt). Mit dem
+Finger lassen sich im Dateimanager keine Dateien ziehen (Wischen blättert). Zwischen zwei Dateifenstern gilt
+Strg/Umschalt nicht, weil Qt im Zielfenster die Tasten nicht sieht. Aus dem Browser gezogene Bilder ohne Datei nimmt
+der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Dateien aus ihren freigegebenen Ordnern.
+Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
+(sehr alte Toolkits), werden nicht erkannt.
 
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
@@ -901,8 +909,17 @@ The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache off
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
 
+## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
+Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
+es einen offenen Treiberfehler mit sekundenlangen Aussetzern, der ohne direkte Ausgabe laut mehreren
+Nutzern seltener auftritt (https://github.com/NVIDIA/open-gpu-kernel-modules/issues/880). Zum Ausprobieren
+`NOCTA_SCANOUT=on` für nocta-compositor setzen; im Protokoll steht dann „Vollbild direkt auf den Bildschirm …
+direct=true“. Auf anderen Karten ist es an und auf Hardware noch nicht gesehen; `off` schaltet es ab.
+Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=…“ und „Hauptthread läuft mit
+Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.
+
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
-- Der GPU-Wachhalter (D-141) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
+- Der GPU-Wachhalter (D-142) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
   einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.
   Native Linux-Spiele und Spiele außerhalb von Steam starten ihn nicht. Kein Anti-Cheat-Anbieter hat
   das Verfahren geprüft; es fasst das Spiel nicht an.

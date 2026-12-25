@@ -1526,8 +1526,8 @@ Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch 
 eine Datei in ~/.cache/nocta/clipboard (nur für den Benutzer lesbar), Bilder unverändert, daneben eine
 Vorschau für die Liste. Grenzen: 200 Einträge, 100 MB je Eintrag, 500 MB zusammen. Vorrang hat
 text/uri-list vor Text vor Bild (Tabellen bieten Zellen auch als Bild an). Was ein Passwortmanager als
-vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 572 × 240, Text
-bis drei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
+vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 144 × 64 (erst
+572 × 240; der Auftraggeber will mehr Einträge auf einen Blick), Text bis zwei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
 50 Einträge aus cliphist werden einmal übernommen. Läuft das Sammeln nicht, startet Super+V es.
 **Alternativen:** cliphist behalten und nur dekodieren (verworfen: 5-MB-Grenze, jedes Öffnen packte
 alle Bilder neu aus).
@@ -1551,7 +1551,72 @@ Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ei
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
 **Folgen:** KI-GAME-001.
 
-## D-141 · 2026-12-25 · angenommen · GPU-Wachhalter für RTX 50 während Proton-Spielen
+## D-138 · 2026-12-25 · angenommen · Ziehen und Ablegen macht der Compositor selbst (dnd.rs, xdnd.rs)
+**Kontext:** Beim Auftraggeber ließ sich keine Datei in die Claude-App ziehen, und Strg+C im Dateimanager
+kam dort nicht an. Der Dateimanager konnte beides nicht; Smithay 0.7 bricht das Ziehen über X11-Fenstern
+ab und zeichnet kein Zugbild.
+**Entscheidung:** Nocta führt `wl_data_device.start_drag` selbst aus (`dnd.rs`) und spricht über eine eigene
+X-Verbindung XDND in beide Richtungen (`xdnd.rs`); die Zwischenablage bleibt bei Smithay. Zieht ein
+X-Programm, behält es seinen Zeiger, und ein unsichtbares X-Fenster nimmt seine Nachrichten über
+Wayland-Flächen entgegen. Escape bricht jedes Ziehen einer Wayland-App ab, Umschalt/Strg wählt
+Verschieben/Kopieren. Der Dateimanager bietet Dateien als text/uri-list an, dazu die Zusätze anderer
+Dateimanager fürs Ausschneiden und das Dateiportal (`application/vnd.portal.filetransfer`), über das
+Flatpak-Apps Dateien außerhalb ihrer Ordner lesen dürfen. Abgelegt wird auf demselben Laufwerk
+verschoben, auf ein anderes kopiert, wie unter Windows.
+**Alternativen:** Smithay aus git (verworfen: großer Umbau für eine Funktion); Smithay als gepatchte
+Kopie im Repo (verworfen: Pflegeaufwand); Flatpak-Apps den ganzen persönlichen Ordner öffnen
+(verworfen: unnötig weite Rechte).
+**Folgen:** Grenzen in KI-DND-001.
+
+## D-139 · 2026-12-25 · angenommen · Vollbild direkt auf den Bildschirm, Vorrang für den Compositor, billigeres Glas
+**Kontext:** Der Auftraggeber fragte, was sich an der Leistung noch verbessern lässt. Sein Fehlerbericht
+(RTX 5070 Ti, 3440×1440 mit 165 Hz) zeigte Glas-Berechnungen bis 357 ms und 71 verspätete
+Mausbewegungen in 25 Minuten. Im Code gefunden: (1) App-Puffer trugen keinen Vermerk, von welcher Karte sie stammen;
+Smithay gab deshalb nie ein Spiel direkt an den Bildschirm, jedes Bild wurde kopiert. (2) Unter einem
+Vollbild entstanden Hintergrund, Widgets, alle Fenster und ihr Glas weiter, und die Apps dort zeichneten
+im vollen Takt. (3) Der EGL-Kontext und der Hauptthread hatten normalen Rang, mussten also hinter dem
+Spiel warten. (4) Jede Glas-Berechnung forderte rund elf Texturen neu an, und die Lichtkante war je
+Fenster ein durchsichtiges Bild in voller Fenstergröße.
+**Entscheidung:**
+- Ein Vollbild, das den Bildschirm undurchsichtig füllt, ersetzt alles darunter (`render::covering`).
+  Verdeckte Apps bekommen einmal je Sekunde einen Frame-Callback. Laufen darunter Animationen oder ein
+  Schließen, wird ausnahmsweise alles gezeichnet.
+- Dieses Vollbild darf die Hauptebene des Bildschirms übernehmen (Direct Scanout), in jedem Format, das
+  sie lesen kann; das Spiel bekommt diese Formate empfohlen. Lehnt der Treiber ein Bild ab, ist es für
+  die Sitzung aus. `NOCTA_SCANOUT=on|off` erzwingt es. Bei
+  NVIDIA ist es vorerst aus: Auf RTX-50-Karten frieren Spiele sekundenlang ein, und mehrere Nutzer
+  berichten von weniger Aussetzern ohne (open-gpu-kernel-modules #880, Ursache offen). Zusatzebenen (Overlay) bleiben ungenutzt; niri
+  lässt sie ebenfalls aus, weil sie auf mancher Hardware Bilder kosten.
+- EGL-Kontext mit hohem Rang, Hauptthread mit niedrigster Echtzeit-Stufe (`priority.rs`,
+  `limits.d/60-nocta.conf`). Gestartete Programme erben beides nicht. Nicht bei virtueller Grafik.
+- Glas-Texturen kommen aus einem Vorrat, die Lichtkante besteht aus vier Randstreifen.
+- Mausbewegung mit ausgeblendetem Zeiger löst kein Bild mehr aus.
+- System: `vm.max_map_count`, `vm.page-cluster`, `kernel.split_lock_mitigate`; NVIDIA-Shader-Cache 10 GB.
+**Alternativen:** Tearing und GameMode (zurückgestellt), `cap_sys_nice` auf dem Programm (verworfen: Dann
+ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergrenze (verworfen: füllt
+die Platte).
+**Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.
+
+## D-140 · 2026-12-25 · angenommen · Standard-Terminal ist das Nocta-Terminal, foot nur Rückfall
+**Kontext:** Überall ging foot auf: Strg+Y bzw. Super+Eingabe, Dock, Starter (foot hieß dort
+„Terminal“) und die Installer aus dem App-Center. Wunsch: das eigene Terminal.
+**Entscheidung:** Tastenkürzel, Dock-Vorgabe, Starter-Vorschläge und Installer starten
+`nocta-terminal` (neu: `--title T` vor `-e` für einen festen Titel). foot bleibt installiert,
+ist aber in Starter und Dock versteckt (NoDisplay) und springt nur ein, wenn nocta-terminal fehlt.
+Ein angeheftetes foot im Dock wird zum Nocta-Terminal. `NOCTA_TERMINAL` überschreibt weiterhin.
+
+## D-141 · 2026-12-25 · angenommen · Lesbare Versionsnamen „Pre-Alpha 0.N“
+**Kontext:** Updates hießen 0.JJJJMMTT.HHMMSS. Wunsch: Namen wie „Pre-Alpha 0.48“.
+**Entscheidung:** build-deb.sh zählt die Commits der Hauptlinie (`git rev-list --count
+--first-parent`, Start 0.48 am 2026-12-25) und nennt den Stand „Pre-Alpha 0.N“. Paketversion
+`1:0.N.JJJJMMTTHHMMSS`: Die Epoche 1 liegt über allen alten Versionen, apt aktualisiert also
+weiter; der Zeitstempel trennt mehrere Bauten desselben Stands. Der Name steht in der
+Paketbeschreibung (`dpkg -s nocta-desktop`), in /usr/share/nocta/version und unter
+Einstellungen → System („Nocta Pre-Alpha 0.N“). Die Stufe steht in packaging/release-stage und
+wechselt nur auf Wunsch des Nutzers: Alpha, wenn er Nocta an Freunde weitergibt, 1.0, wenn der
+Windows-Teil fertig ist. Die Zahl allein wechselt die Stufe nie (nach 0.99 kommt 0.100).
+
+## D-142 · 2026-12-25 · angenommen · GPU-Wachhalter für RTX 50 während Proton-Spielen
 **Kontext:** Auf RTX-50-Karten hält NVIDIAs Linux-Treiber gelegentlich das Signal „Arbeit fertig“ 1 bis
 10 Sekunden zurück. Das Spiel friert ein, der Desktop läuft weiter, im Kernelprotokoll steht nichts
 (NVIDIA/open-gpu-kernel-modules#880, gemeldet für Treiber 570 bis 615, auch mit RTX 5070 Ti; für 620 ist
