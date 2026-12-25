@@ -703,7 +703,8 @@ Einblendung headless, die Seite Einstellungen → Ton headless mit echtem PipeWi
 (App auf 49 %, Raste rastet bei 100 % ein, Stumm). Das Kontrollzentrum zeigt Gesamt- und bis zu vier App-Regler bis 150 % (headless mit echtem
 PipeWire geklickt). Noch offen: keine App-Symbole (Einstellungen
 zeigen nur den Namen), Helligkeitstasten nur für eingebaute Bildschirme (Backlight; externe Monitore
-über DDC/CI fehlen), echte Tastaturen auf echter Hardware ungeprüft.
+über DDC/CI fehlen; das Setzen über logind, D-147, ist nur gegen ein nachgestelltes logind getestet,
+nicht auf dem Framework), echte Tastaturen auf echter Hardware ungeprüft.
 
 ## KI-AUDIO-002 · Systemklänge: erster Umfang (2026-12-24)
 Mit echtem PipeWire (Null-Senke) aufgenommen und gemessen, Seite Einstellungen → Systemklänge
