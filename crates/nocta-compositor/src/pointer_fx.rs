@@ -438,6 +438,23 @@ where
         }
     }
 
+    // Zugbild unter dem Zeiger (Ziehen und Ablegen)
+    if with_cursor && !state.is_locked() {
+        if let Some((icon, off)) = state.dnd.icon() {
+            let p = (state.pointer_location - origin + off.to_f64()).to_physical(scale).to_i32_round();
+            let elems: Vec<smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>> =
+                smithay::backend::renderer::element::surface::render_elements_from_surface_tree(
+                    renderer,
+                    icon,
+                    p,
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                );
+            out.extend(elems.into_iter().map(NoctaElement::Surface));
+        }
+    }
+
     let mut bufs = fx.ripple_bufs.borrow_mut();
     bufs.clear();
     if fx.ripples.is_empty() || state.is_locked() {

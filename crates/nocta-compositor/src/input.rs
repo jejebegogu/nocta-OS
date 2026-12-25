@@ -53,6 +53,8 @@ enum Action {
     Snap(i32, i32),
     /// Alt+Tab: nächstes (1) bzw. vorheriges (-1) Fenster wählen (switcher.rs)
     Switch(i32),
+    /// Escape beim Ziehen und Ablegen (dnd.rs)
+    DragCancel,
     /// Escape während Alt+Tab: Wechsel abbrechen
     SwitchCancel,
     /// Medientaste: Argument für `nocta-ctl media`
@@ -354,6 +356,10 @@ impl Nocta {
                     return FilterResult::Intercept(Action::SwitchCancel);
                 }
             }
+            // Escape beim Ziehen bricht ab, egal welche App die Tastatur hat
+            if pressed && raw == Some(keysyms::KEY_Escape) && st.dnd.drag.is_some() && !st.dnd.from_x11() {
+                return FilterResult::Intercept(Action::DragCancel);
+            }
             // Super+P: Karte offen bzw. Nachfrage nach „nur zweiter Bildschirm“
             if st.projection_cycled() && !pressed && is_super {
                 st.projection.release = true;
@@ -472,7 +478,9 @@ impl Nocta {
 
     /// Hat die App unter dem Zeiger ihn ausgeblendet (Spiele, Videos)?
     fn cursor_hidden(&self) -> bool {
-        self.cursor_override.is_none()
+        // Beim Ziehen hängt das Bild der Datei am Zeiger, auch wenn die App ihn ausblendet
+        self.dnd.icon().is_none()
+            && self.cursor_override.is_none()
             && self.pointer_over_client
             && matches!(self.cursor_status, smithay::input::pointer::CursorImageStatus::Hidden)
     }
@@ -511,6 +519,9 @@ impl Nocta {
                 self.cursor_override = want;
                 self.needs_redraw = true;
             }
+        }
+        if self.dnd.from_x11() {
+            self.xdnd_source_motion(under.clone(), pos, time);
         }
         let grabbed = pointer.is_grabbed();
         pointer.motion(self, under.clone(), &MotionEvent { location: pos, serial, time });
@@ -762,6 +773,9 @@ impl Nocta {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+        if self.dnd.from_x11() && !pointer.is_grabbed() {
+            self.xdnd_source_released();
+        }
     }
 
     /// Fenster mit dem Tastaturfokus. Bei offenem Menü oder offener Klappliste gehört die Tastatur
@@ -791,6 +805,7 @@ impl Nocta {
             Action::Project(dir) => return self.projection_press(dir),
             Action::ProjectKey(k) => return self.projection_key(k),
             Action::Switch(dir) => return self.switch_step(dir),
+            Action::DragCancel => return self.dnd_cancel(),
             Action::SwitchCancel => return self.switch_cancel(),
             Action::Files => {
                 match std::process::Command::new("nocta-files").spawn() {
@@ -908,6 +923,7 @@ impl Nocta {
             | Action::Lock
             | Action::Screenshot(_)
             | Action::Switch(_)
+            | Action::DragCancel
             | Action::SwitchCancel
             | Action::Tasks
             | Action::Project(_)

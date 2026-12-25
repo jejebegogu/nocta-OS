@@ -23,6 +23,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nebeneinander eingerastete Fenster kommen mit Alt+Tab und Dock zusammen und minimieren zusammen; die
   Layout-Auswahl oben kommt nach 120 statt 400 ms. Nachweis: `snapped_windows_switch_and_minimize_as_a_group`,
   Bild bei 3440×1440 mit vier Terminals. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-138)
+- Dateien lassen sich im Dateimanager auf Ordner, Seitenleiste und Pfad ziehen, in ein anderes Fenster und in
+  andere Apps, nativ wie über Xwayland, und von dort zurück. Stehenbleiben über einem Ordner öffnet ihn.
+- Strg+C/X/V im Dateimanager nutzt die gemeinsame Zwischenablage, also auch zu anderen Apps hin und von ihnen.
+- Langes Drücken mit der Maus öffnete ungewollt das Kontextmenü; das gilt jetzt nur für den Finger. Ein über
+  Laufwerke verschobener Verweis auf einen Ordner hätte den Ordner geleert; behoben.
+- Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
+  auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
+  Dateiportal. Auf echter Hardware nicht geprüft.
 ### 2026-12-25 · Dialoge bleiben über ihrem Fenster (Design-Thread)
 - Compositor: Dialoge (xdg_toplevel.set_parent, und der Dateidialog von Nocta, der zum beim Öffnen
   fokussierten Fenster gehört) öffnen mittig über ihrem Fenster. Ein Klick auf das Fenster hebt es
