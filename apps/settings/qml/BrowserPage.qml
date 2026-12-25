@@ -1,4 +1,4 @@
-// Browser: Aussehen von Umbra (D-143). Glas, Farbstich und Körnung zeichnet der Compositor
+// Browser: Aussehen von Umbra (D-145). Glas, Farbstich und Körnung zeichnet der Compositor
 // (`nocta-ctl set browser_*`, ~/.config/nocta/look) und wirken sofort, ohne Neustart des Browsers.
 import QtQuick
 import QtQuick.Layouts

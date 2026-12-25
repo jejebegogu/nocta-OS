@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zeichnet das Umbra-Logo (D-143): ein matter Neumond auf einer durchscheinenden Glaskachel.
+"""Zeichnet das Umbra-Logo (D-145): ein matter Neumond auf einer durchscheinenden Glaskachel.
 
     python3 design/chromium/logo.py [ZIEL]     (Vorgabe: system/overlay)
 

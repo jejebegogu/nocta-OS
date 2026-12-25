@@ -1,5 +1,5 @@
 #!/bin/bash
-# Umbra (D-143) mit Debians echtem Chromium: Startet es unter dem Namen umbra, richtet es Thema und
+# Umbra (D-145) mit Debians echtem Chromium: Startet es unter dem Namen umbra, richtet es Thema und
 # Startseite selbst ein, sucht es mit DuckDuckGo und lassen sich Erweiterungen aus dem Chrome Web
 # Store einrichten? Läuft in einem Debian-13-Container, weil Ubuntus Chromium nur ein Snap ist.
 #   docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh

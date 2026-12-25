@@ -799,7 +799,7 @@ where
     )
 }
 
-/// Chromium und Chrome: Tabs und Adressleiste aus Glas, wenn das Nocta-Thema aktiv ist (D-143)
+/// Chromium und Chrome: Tabs und Adressleiste aus Glas, wenn das Nocta-Thema aktiv ist (D-145)
 pub fn is_glass_browser(window: &Window) -> bool {
     matches!(crate::state::Nocta::app_id_of(window).as_str(), "umbra" | "chromium" | "chromium-browser" | "google-chrome")
 }

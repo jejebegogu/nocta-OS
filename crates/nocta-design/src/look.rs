@@ -4,7 +4,7 @@
 //! behält eine kaum sichtbare Restkörnung (Dithering), sonst entstehen Farbringe in den
 //! Verläufen (Vergleich 2026-12-24).
 //!
-//! Für den Browser (D-143) eigene Zeilen: `browser_glass=0…100` (wie klar Tabs und Adressleiste
+//! Für den Browser (D-145) eigene Zeilen: `browser_glass=0…100` (wie klar Tabs und Adressleiste
 //! sind, 0 = deckend), `browser_grain=on|off`, `browser_tint=none|lagoon|coral|sun`,
 //! `browser_tabs=floating|attached`.
 

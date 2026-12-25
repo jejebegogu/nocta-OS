@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baut Thema und Startseite von Umbra (D-143) als Chromium-Erweiterungen.
+"""Baut Thema und Startseite von Umbra (D-145) als Chromium-Erweiterungen.
 
     python3 design/chromium/generate.py [ZIEL]     (Vorgabe: system/overlay)
 

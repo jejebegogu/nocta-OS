@@ -414,7 +414,7 @@ Window {
                     Layout.fillWidth: true
                 }
 
-                // Umbra: Glas-Tabs, Farbstich, Körnung (BrowserPage.qml, D-143)
+                // Umbra: Glas-Tabs, Farbstich, Körnung (BrowserPage.qml, D-145)
                 BrowserPage {
                     objectName: "Browser" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Browser"

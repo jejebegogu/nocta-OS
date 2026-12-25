@@ -223,7 +223,7 @@ void main() {
 }
 "#;
 
-/// Oberer Streifen eines Browserfensters als Glas (D-143). Chromium zeichnet deckend; hier wird die
+/// Oberer Streifen eines Browserfensters als Glas (D-145). Chromium zeichnet deckend; hier wird die
 /// Rahmenfarbe des Nocta-Themas wieder herausgerechnet (Farbe zu Deckkraft): Was genau so
 /// aussieht, wird durchsichtig, hellere Leisten werden ein heller Schleier, Schrift bleibt deckend.
 /// Der aktive Tab wird aus der Leiste gelöst und schwebt als Pille mit Farbverlauf am Rand.

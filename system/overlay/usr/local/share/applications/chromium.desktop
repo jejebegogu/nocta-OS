@@ -1,4 +1,4 @@
-# Nocta: Chromium ist der Unterbau von Umbra (D-143) und erscheint nicht selbst in Dock und
+# Nocta: Chromium ist der Unterbau von Umbra (D-145) und erscheint nicht selbst in Dock und
 # Starter. Debians Startskript meldet sich trotzdem unter diesem Namen, deshalb öffnet auch er Umbra.
 # Liegt in /usr/local/share und hat damit Vorrang vor /usr/share/applications.
 [Desktop Entry]

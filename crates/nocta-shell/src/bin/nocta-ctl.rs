@@ -605,7 +605,7 @@ fn main() {
         ["set", "grain", v] => v
             .parse::<f32>()
             .is_ok_and(|p| nocta_design::look::save(&Look { grain: (p / 100.0).clamp(0.0, 1.0), ..nocta_design::look::look() }).is_ok()),
-        // Glas im Browser (Einstellungen → Browser, D-143)
+        // Glas im Browser (Einstellungen → Browser, D-145)
         ["set", "browser_glass", v] => v.parse::<f32>().is_ok_and(|p| {
             nocta_design::look::save(&Look { browser_glass: (p / 100.0).clamp(0.0, 1.0), ..nocta_design::look::look() }).is_ok()
         }),

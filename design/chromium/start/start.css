@@ -1,4 +1,4 @@
-/* Startseite von Umbra (D-143). Farben wie design/tokens.toml. */
+/* Startseite von Umbra (D-145). Farben wie design/tokens.toml. */
 :root { color-scheme: dark; --ink: #F4FBFA; --muted: #BCCDD0; --lagoon: #5EE8D2; --sky: #8CCBF2; --coral: #FF9A80; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }

@@ -1630,7 +1630,7 @@ Overlays deckend vorgerechnet (surface-sunken als Grund wie AppMenu.qml).
 Einstellung frei); eigenes vollständiges GTK-Thema (viel Pflege, Adwaita reicht als Grund).
 libadwaita-Apps (GTK 4) lassen sich nicht umfärben und bleiben bei Adwaita dunkel.
 
-## D-143 · 2026-12-25 · angenommen · Umbra: Debians Chromium mit Glas vom Compositor
+## D-145 · 2026-12-25 · angenommen · Umbra: Debians Chromium mit Glas vom Compositor
 **Kontext:** Wunsch: eigener Browser im Nocta-Look mit Chrome-Erweiterungen, runden Glas-Tabs,
 Tabgruppen, DuckDuckGo und Schalter für die Körnung. Name Umbra, Logo ein matter Neumond.
 **Entscheidung:** Umbra ist Debians Chromium mit eigenem Namen, Symbol und Profil

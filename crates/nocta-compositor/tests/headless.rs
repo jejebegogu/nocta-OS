@@ -842,7 +842,7 @@ fn gles_gpu_glass_shows_window_behind() {
     }
 }
 
-/// Glas-Tabs von Umbra (D-143): Die Rahmenfarbe des Browserthemas wird oben im Fenster zu Glas, die
+/// Glas-Tabs von Umbra (D-145): Die Rahmenfarbe des Browserthemas wird oben im Fenster zu Glas, die
 /// Seite darunter bleibt unverändert. Ein anderes Thema und andere Apps bleiben ganz deckend.
 #[test]
 fn browser_frame_becomes_glass() {
