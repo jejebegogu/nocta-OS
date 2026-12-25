@@ -809,8 +809,8 @@ impl Nocta {
                 return;
             }
             Action::Terminal => {
-                // Wie die Sitzung: NOCTA_TERMINAL, sonst foot
-                let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| "foot".into());
+                // NOCTA_TERMINAL, sonst das Nocta-Terminal (D-140); foot nur, wenn es fehlt
+                let term = std::env::var("NOCTA_TERMINAL").unwrap_or_else(|_| default_terminal());
                 return spawn_detached(&term);
             }
             Action::Custom(t) => {
@@ -1043,4 +1043,10 @@ fn spawn_detached(cmd: &str) {
 /// Wort für `sh -c` in einfache Anführungszeichen setzen
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Standard-Terminal: nocta-terminal, wenn es im PATH liegt, sonst foot (Rückfall, D-140)
+fn default_terminal() -> String {
+    let found = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("nocta-terminal").is_file()));
+    if found { "nocta-terminal" } else { "foot" }.into()
 }

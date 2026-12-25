@@ -434,10 +434,16 @@ fn items_path() -> Option<PathBuf> {
 /// Gemeinsamer Inhalt aus `~/.config/nocta/dock`; ohne Datei die Vorgabe.
 pub fn items(apps: &[App]) -> Vec<String> {
     if let Some(s) = items_path().and_then(|p| std::fs::read_to_string(p).ok()) {
-        return s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect();
+        // Früher angeheftetes foot wird zum Nocta-Terminal (D-140)
+        return s
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| if l == "org.codeberg.dnkl.foot" { "nocta-terminal".to_string() } else { l.to_string() })
+            .collect();
     }
     const DEFAULT: &[&str] =
-        &["org.codeberg.dnkl.foot", "nocta-files", "nocta-settings", "firefox-esr", "firefox", "chromium", "libreoffice-writer", "vim"];
+        &["nocta-terminal", "nocta-files", "nocta-settings", "firefox-esr", "firefox", "chromium", "libreoffice-writer", "vim"];
     DEFAULT.iter().filter(|id| apps.iter().any(|a| a.id == **id)).map(|s| s.to_string()).collect()
 }
 

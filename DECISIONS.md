@@ -1579,3 +1579,11 @@ Fenster ein durchsichtiges Bild in voller Fenstergröße.
 ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergrenze (verworfen: füllt
 die Platte).
 **Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.
+
+## D-140 · 2026-12-25 · angenommen · Standard-Terminal ist das Nocta-Terminal, foot nur Rückfall
+**Kontext:** Überall ging foot auf: Strg+Y bzw. Super+Eingabe, Dock, Starter (foot hieß dort
+„Terminal“) und die Installer aus dem App-Center. Wunsch: das eigene Terminal.
+**Entscheidung:** Tastenkürzel, Dock-Vorgabe, Starter-Vorschläge und Installer starten
+`nocta-terminal` (neu: `--title T` vor `-e` für einen festen Titel). foot bleibt installiert,
+ist aber in Starter und Dock versteckt (NoDisplay) und springt nur ein, wenn nocta-terminal fehlt.
+Ein angeheftetes foot im Dock wird zum Nocta-Terminal. `NOCTA_TERMINAL` überschreibt weiterhin.
