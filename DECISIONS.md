@@ -1780,6 +1780,7 @@ beim Tippen. Er ist fest und hängt nicht am Hintergrundbild, damit er immer da 
 Vorschlagsliste, oben am kräftigsten: Chromium zeichnet sie in eine eigene Unterfläche; solange die offen ist,
 reicht der gezeichnete Streifen bis an ihr Ende (`is_suggestions`, `FOOT`). Sonst bleibt er so niedrig wie die
 Leisten, damit Scrollen und Videos nichts kosten.
+Die Suche der Startseite hat denselben Rand (Türkis nach Violett, 2 Punkte breit).
 **Grenzen:** Form und Farbe der Symbole kommen von Chromium. Maße hängen an Chromiums Leiste (KI-BROWSER-001).
 
 ## D-153 · 2026-12-25 · angenommen · Weiche, formtreue Schrift wie auf dem Mac

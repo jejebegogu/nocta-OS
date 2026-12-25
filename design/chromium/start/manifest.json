@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Umbra-Startseite",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Neuer Tab von Umbra: Berge bei Nacht, der Mond und die Suche",
   "icons": { "16": "mond16.png", "32": "mond32.png", "128": "mond128.png" },
   "permissions": ["search"],
