@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Globale Scrollgeschwindigkeit (D-156)
+- Eingabe & Geräte: Regler für Touchpad und Mausrad (25 bis 300 %), auch `nocta-ctl set scroll_speed|wheel_speed`.
+  Programme scrollen beim selben Wischen jetzt ähnlich weit; vorher lag Faktor 16 dazwischen.
+- Starterliste scrollt mit zwei Fingern nach Weg statt eine Zeile je Ereignis.
+- Nachweis: Scrollweg in Chromium, Qt und GTK 3 gemessen, je unter Wayland und Xwayland; bei 50 % halbiert.
+  Echtes Touchpad, Claude selbst und Firefox nicht geprüft (KI-INPUT-005).
+
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
