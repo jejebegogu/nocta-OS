@@ -33,12 +33,16 @@ jobs:
           pid=$(systemctl --user show -p MainPID --value nocta-bau); chrt -p "$pid"
           t=$SECONDS; systemctl --user stop nocta-bau; echo "Pause nach $((SECONDS - t)) s"
           systemctl --user show -p Result nocta-bau | grep -x Result=success
+          # Sauber heruntergefahren, nicht nur abgewürgt
+          tail -n 5 $D/konsole.log; grep -aqiE 'reboot: Power down|Reached target.*[Pp]ower' $D/konsole.log
+          mv $D/konsole.log /tmp/erster-start.log
           systemctl --user start nocta-bau
-          for i in $(seq 60); do grep -aq 'nocta-bau login:' $D/konsole.log && break; sleep 2; done
-          grep -a 'nocta-bau login:' $D/konsole.log
-          ! grep -a 'NOCTA-BAU:' $D/konsole.log
+          for i in $(seq 90); do grep -aqs NETZ-OK $D/konsole.log && break; sleep 2; done
+          echo "Zweiter Start nach $((i * 2)) s mit Netz"; grep -aq NETZ-OK $D/konsole.log
+          if grep -a 'NOCTA-BAU:' $D/konsole.log; then echo "Ersteinrichtung lief nochmal"; exit 1; fi
           bash packaging/pc-bau/einrichten.sh entfernen
-          test ! -e $D && ! systemctl --user is-active nocta-bau
+          test ! -e $D
+          [ "$(systemctl --user is-active nocta-bau)" = inactive ]
       - name: Konsole der VM
         if: failure()
-        run: tail -n 150 ~/.local/share/nocta-bau/konsole.log; journalctl --user -u nocta-bau --no-pager | tail -n 30
+        run: tail -n 150 /tmp/erster-start.log ~/.local/share/nocta-bau/konsole.log; journalctl --user -u nocta-bau --no-pager | tail -n 30

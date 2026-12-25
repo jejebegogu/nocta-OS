@@ -19,6 +19,7 @@ aufraeumen() {
     rm -f "${ORDNER:?}"/{platte.qcow2,seed.iso,start,konsole.log,monitor.sock} "${ORDNER:?}/${ABBILD:?}" \
         "${DIENST:?}" "${APPS:?}"/nocta-bau-{pausieren,weitermachen}.desktop
     systemctl --user daemon-reload
+    systemctl --user reset-failed nocta-bau.service 2>/dev/null || true
 }
 
 haupt() {

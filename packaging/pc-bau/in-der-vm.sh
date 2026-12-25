@@ -54,6 +54,8 @@ melde "Bei GitHub anmelden"
 cd "$ORDNER"
 if [[ "${NOCTA_BAU_PROBE:-0}" == 1 ]]; then   # pc-bau-test.yml: ohne echtes Token muss GitHub ablehnen
     ! sudo -u "$BENUTZER" ./config.sh --unattended --url "$REPO_URL" --token "$TOKEN" || fehler "Probe-Token angenommen"
+    # Netz nach dem Neustart, wenn cloud-init nicht mehr läuft
+    echo '@reboot root curl -fsS --retry 20 --retry-all-errors -o /dev/null https://github.com && echo NETZ-OK > /dev/ttyS0' > /etc/cron.d/probe
     touch /etc/cloud/cloud-init.disabled
     sync
     melde "FERTIG (Probe)"
