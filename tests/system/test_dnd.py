@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dateien ziehen, ablegen, kopieren und einfügen (D-138): der echte Dateimanager gegen GTK-Programme,
-nativ und über Xwayland, im headless-Compositor. Dazu mehrere Dateien auswählen (D-163). Zeiger und Tasten kommen über IPC wie von echten Geräten.
+nativ und über Xwayland, im headless-Compositor. Dazu mehrere Dateien auswählen (D-163) und Ordner anheften (D-164). Zeiger und Tasten kommen über IPC wie von echten Geräten.
 
   tests/system/test_dnd.py [--bin target/debug] [--files build/files/nocta-files] [--shots DIR] [NAME …]
 
@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser()
@@ -470,6 +471,91 @@ def auswahlrahmen_laeuft_mit(s):
     s.until(lambda: names(s.home / "Ziel"), lambda n: n == want, "alle Reihen")
 
 
+def pins(s):
+    f = s.t / "conf/gtk-3.0/bookmarks"
+    return [unquote(l.removeprefix(s.home.as_uri() + "/")) for l in f.read_text().split()] if f.exists() else []
+
+
+def side(w, i):
+    """Zeile i im Abschnitt „Angeheftet“; nur ~ und / sind im Testkonto Orte"""
+    return (w["x"] + 90, w["y"] + 152 + 34 * i)
+
+
+def with_pins(s, *folders):
+    for n in ["Größe 1", "Musik mix", "Schule"]:
+        (s.home / n).mkdir()
+    if folders:
+        (s.t / "conf/gtk-3.0").mkdir(parents=True)
+        (s.t / "conf/gtk-3.0/bookmarks").write_text("".join((s.home / n).as_uri() + "\n" for n in folders))
+    return s.files()
+
+
+@test
+def ordner_anheften_durch_ziehen(s):
+    w = with_pins(s, "Schule")
+    # Kacheln: Größe 1, Musik mix, Schule, Ziel, a ä, b. Unten in die leere Seitenleiste
+    s.grab(w["tile"](0), (w["x"] + 100, w["y"] + 480))
+    s.shot("anheften-ziehen")
+    s.move(w["x"] + 100, w["y"] + 480, button="release")
+    s.until(lambda: pins(s), lambda p: p == ["Schule", "Größe 1"], "angeheftet")
+    assert (s.home / "Größe 1").is_dir()
+    # Noch einmal genau auf „Hier anheften“ (unter den zwei vorhandenen)
+    time.sleep(0.5)
+    s.drag(w["tile"](1), side(w, 2))
+    s.until(lambda: pins(s), lambda p: p == ["Schule", "Größe 1", "Musik mix"], "auf die Zeile")
+    time.sleep(0.5)
+    s.shot("angeheftet")
+    # Eine Datei lässt sich nicht anheften, und sie bleibt liegen
+    s.drag(w["tile"](4), (w["x"] + 100, w["y"] + 480))
+    time.sleep(0.5)
+    assert len(pins(s)) == 3 and (s.home / "a ä.txt").exists()
+    # Auf einem angehefteten Ordner abgelegt wandert sie hinein
+    s.drag(w["tile"](4), side(w, 0))
+    s.until(lambda: names(s.home / "Schule"), lambda n: n == ["a ä.txt"], "Datei im angehefteten Ordner")
+    # Klick öffnet
+    time.sleep(0.5)
+    click(s, side(w, 1))
+    s.window("Größe 1 –")
+
+
+@test
+def angeheftete_sortieren_und_loesen(s):
+    w = with_pins(s, "Größe 1", "Musik mix", "Schule")
+    s.grab(side(w, 0), (side(w, 2)[0], side(w, 2)[1] + 4))
+    s.shot("anheften-sortieren")
+    s.move(*side(w, 2), button="release")
+    s.until(lambda: pins(s), lambda p: p == ["Musik mix", "Schule", "Größe 1"], "ans Ende")
+    time.sleep(0.5)
+    s.drag(side(w, 2), side(w, 1))
+    s.until(lambda: pins(s), lambda p: p == ["Musik mix", "Größe 1", "Schule"], "in die Mitte")
+    time.sleep(0.5)
+    assert s.window("Persönlicher Ordner")  # Ziehen öffnet nichts
+    s.drag(side(w, 1), w["empty"], "anheften-herausziehen")
+    s.until(lambda: pins(s), lambda p: p == ["Musik mix", "Schule"], "herausgezogen")
+    assert (s.home / "Größe 1").is_dir()
+
+
+@test
+def anheften_im_menue(s):
+    w = with_pins(s)
+
+    def menu(at, row, shot=None):
+        s.move(*at, button="press", which="right")
+        s.move(*at, button="release", which="right")
+        time.sleep(0.6)
+        if shot:
+            s.shot(shot)
+        click(s, (at[0] + 60, at[1] + 6 + 32 * row + 16))
+        time.sleep(0.5)
+    menu(w["tile"](0), 1, "anheften-menue")
+    assert pins(s) == ["Größe 1"], pins(s)
+    menu(w["tile"](0), 1)
+    assert pins(s) == [], pins(s)
+    menu(w["tile"](1), 1)
+    menu(side(w, 0), 1, "loesen-menue")
+    assert pins(s) == [], pins(s)
+
+
 def picker(s, multiple):
     for n in "cdefg":
         (s.home / f"{n}.txt").write_text(n)
@@ -511,6 +597,20 @@ def dateiauswahl_einzeln(s):
     s.drag((x + 100, y + 250), (x, y + 20))
     click(s, tile(3), "shift")
     assert (got := result()) == ["c"], got
+
+
+@test
+def dateiauswahl_zeigt_angeheftete(s):
+    (s.home / "Ziel/drin.txt").write_text("d")
+    (s.t / "conf/gtk-3.0").mkdir(parents=True)
+    (s.t / "conf/gtk-3.0/bookmarks").write_text((s.home / "Ziel").as_uri() + "\n")
+    tile, result = picker(s, False)
+    x, y = tile(0)
+    click(s, (x - 180, y + 20))  # dritte Zeile, unter ~ und /
+    time.sleep(0.6)
+    s.shot("anheften-dateiauswahl")
+    click(s, tile(0))
+    assert (got := result()) == ["drin"], got
 
 
 def run(name):

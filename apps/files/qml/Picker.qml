@@ -107,7 +107,7 @@ Window {
                     font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
                 Repeater {
-                    model: win.places.concat(win.drives.filter(d => d.mounted))
+                    model: win.places.concat(fs.pins(), win.drives.filter(d => d.mounted))
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool sel: win.dir === modelData.path

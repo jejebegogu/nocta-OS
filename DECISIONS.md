@@ -1910,3 +1910,14 @@ Escape stellt die alte Auswahl wieder her, am Rand läuft die Ansicht mit. Umsch
 Umschalt+Pfeil wählen den Bereich ab der zuletzt angeklickten Datei. Der Finger blättert weiter.
 **Alternativen:** Rahmen auch auf dem Symbol beginnen (verworfen: dort zieht man Dateien, D-138).
 **Folgen:** KI-FILES-005.
+
+## D-164 · 2026-12-26 · angenommen · Ordner an die Seitenleiste anheften, gespeichert als GTK-Lesezeichen
+**Kontext:** Die Seitenleiste von Dateien zeigte nur feste Orte und Laufwerke; eigene Ordner ließen sich nicht dazulegen.
+**Entscheidung:** Eigener Abschnitt „Angeheftet“ zwischen Orten und Laufwerken. Anheften per Ziehen in die Seitenleiste
+(solange ein Ordner gezogen wird, steht dort „Hier anheften“) oder im Rechtsklickmenü, auch für den offenen Ordner.
+Ablegen auf einer vorhandenen Zeile verschiebt weiter dorthin (D-138). Zeilen lassen sich mit der Maus umsortieren, neben
+der Leiste losgelassen oder per Rechtsklick werden sie gelöst; der Ordner selbst bleibt immer unberührt. Gespeichert wird
+in `~/.config/gtk-3.0/bookmarks`; Zeilen, die nicht auf lokale Ordner zeigen, bleiben stehen. In Dateien umbenannte und
+verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind ausgeblendet und kommen von selbst wieder.
+**Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
+**Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-006.

@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
+- Dateien: Ordner per Ziehen oder Rechtsklick anheften, umsortieren, lösen; die Dateiauswahl zeigt sie auch.
+- Nachweis: `fs-test` (`pinsAreGtkBookmarks`) und vier neue Fälle in `tests/system/test_dnd.py` im echten Compositor
+  (headless). Bedienung mit dem Finger nicht geprüft, auf dem echten PC noch ungesehen. Offen: KI-FILES-006.
+
 ### 2026-12-25 · Mehrere Dateien auswählen (D-163)
 - Dateien und Dateiauswahl: Auswahlrahmen mit der Maus, Strg+Klick, Umschalt+Klick, in Dateien auch Umschalt+Pfeil.
 - Nachweis: neun neue Fälle in `tests/system/test_dnd.py` im echten Compositor (headless). Auf dem echten PC noch
