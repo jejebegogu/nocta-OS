@@ -29,6 +29,10 @@ extern "win64" fn EventUnregister(_h: u64) -> u32 {
 extern "win64" fn EventSetInformation(_h: u64, _class: u32, _info: usize, _len: u32) -> u32 {
     0
 }
+/// Niemand hört Ereignissen zu, also ist kein Anbieter eingeschaltet
+extern "win64" fn EventProviderEnabled(_h: u64, _level: u8, _keyword: u64) -> u8 {
+    0
+}
 extern "win64" fn EventWriteTransfer(_h: u64, _desc: usize, _a: usize, _r: usize, _n: u32, _data: usize) -> u32 {
     0 // keine Sitzung: wird verworfen
 }
@@ -240,6 +244,7 @@ pub fn exports() -> super::ExportTable {
         EventSetInformation,
         EventWrite,
         EventWriteTransfer,
+        EventProviderEnabled,
         RegisterEventSourceA,
         OpenEventLogW,
         OpenEventLogA,

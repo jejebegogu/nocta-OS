@@ -10,18 +10,22 @@ mod dib;
 mod frames;
 pub(crate) use frames::system_bitmap;
 mod advanced;
+mod brush;
 mod privfonts;
 mod region;
 mod shapes;
 
 use super::user32::{self, Rect};
 use super::ExportTable;
+use brush::Ink;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Obj {
     Brush(Option<u32>),
+    /// Muster- oder Schraffurpinsel
+    Tile(&'static brush::Tile),
     Pen {
         width: i32,
         color: Option<u32>,
@@ -245,12 +249,12 @@ impl Canvas<'_> {
         }
         r & 0xFFFFFF
     }
-    fn put_dev(&mut self, x: i32, y: i32, c: u32) {
-        if let Some(i) = self.idx_dev(x, y) {
+    fn put_dev(&mut self, x: i32, y: i32, c: impl Into<Ink>) {
+        if let (Some(i), Some(c)) = (self.idx_dev(x, y), c.into().at(x, y)) {
             self.px[i] = if self.rop2 == 13 { c } else { self.mix2(c, self.px[i]) };
         }
     }
-    fn set(&mut self, x: i32, y: i32, c: u32) {
+    fn set(&mut self, x: i32, y: i32, c: impl Into<Ink>) {
         let (x, y) = (x + self.ox, y + self.oy);
         if self.visible(x, y) {
             self.put_dev(x, y, c);
@@ -291,7 +295,8 @@ impl Canvas<'_> {
         }
     }
     /// Rechteck in Gerätekoordinaten, auf Fläche und Ausschneidebereich begrenzt
-    fn fill_dev(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
+    fn fill_dev(&mut self, l: i32, t: i32, r: i32, b: i32, c: impl Into<Ink>) {
+        let c = c.into();
         let (l, t, r, b) = (l.max(0), t.max(0), r.min(self.w), b.min(self.h));
         if l >= r || t >= b {
             return;
@@ -308,7 +313,7 @@ impl Canvas<'_> {
             }
         }
     }
-    fn fill(&mut self, l: i32, t: i32, r: i32, b: i32, c: u32) {
+    fn fill(&mut self, l: i32, t: i32, r: i32, b: i32, c: impl Into<Ink>) {
         self.fill_dev(l + self.ox, t + self.oy, r + self.ox, b + self.oy, c);
     }
 }
@@ -354,15 +359,16 @@ fn draw<R>(hdc: usize, f: impl FnOnce(&Dc, &HashMap<usize, Obj>, &mut Canvas) ->
     })
 }
 
-fn brush_color(objs: &HashMap<usize, Obj>, dc: &Dc, h: usize) -> Option<u32> {
+fn brush_color(objs: &HashMap<usize, Obj>, dc: &Dc, h: usize) -> Option<Ink> {
     if h > 0 && h <= 31 {
-        return Some(sys_color(h - 1)); // (HBRUSH)(COLOR_xxx + 1)
+        return Some(sys_color(h - 1).into()); // (HBRUSH)(COLOR_xxx + 1)
     }
     if h == STOCK_BASE + DC_BRUSH {
-        return Some(dc.dc_brush);
+        return Some(dc.dc_brush.into());
     }
     match objs.get(&h) {
-        Some(Obj::Brush(c)) => *c,
+        Some(Obj::Brush(c)) => c.map(Ink::Color),
+        Some(Obj::Tile(t)) => Some(Ink::new(t, dc)),
         _ => None,
     }
 }
@@ -446,7 +452,7 @@ pub fn fill_dc(dc: usize, r: (i32, i32, i32, i32), brush: usize) {
     unsafe { FillRect(dc, &rc, brush) };
 }
 
-extern "win64" fn GetDC(hwnd: usize) -> usize {
+pub(super) extern "win64" fn GetDC(hwnd: usize) -> usize {
     if hwnd == 0 {
         // Bildschirm-DC: Speicher-DC als Ersatz (Wayland gibt keinen Zugriff auf den Bildschirm)
         return CreateCompatibleDC(0);
@@ -487,14 +493,14 @@ extern "win64" fn WindowFromDC(hdc: usize) -> usize {
 extern "win64" fn GetWindowDC(hwnd: usize) -> usize {
     GetDC(hwnd)
 }
-extern "win64" fn ReleaseDC(hwnd: usize, hdc: usize) -> i32 {
+pub(super) extern "win64" fn ReleaseDC(hwnd: usize, hdc: usize) -> i32 {
     release_dc(hdc);
     if hwnd != 0 {
         user32::flush_window(hwnd);
     }
     1
 }
-extern "win64" fn CreateCompatibleDC(_hdc: usize) -> usize {
+pub(super) extern "win64" fn CreateCompatibleDC(_hdc: usize) -> usize {
     gdi(|g| {
         // Standard: 1×1-Bitmap wie unter Windows
         let mem = Box::leak(vec![0u32; 1].into_boxed_slice());
@@ -514,7 +520,7 @@ fn drop_dc(g: &mut Gdi, hdc: usize) -> bool {
     }
     true
 }
-extern "win64" fn DeleteDC(hdc: usize) -> i32 {
+pub(super) extern "win64" fn DeleteDC(hdc: usize) -> i32 {
     gdi(|g| drop_dc(g, hdc)) as i32
 }
 /// Legt den Zustand (Objekte, Ursprünge, Modi, Ausschneidebereich) auf den Stapel; Ergebnis: Tiefe
@@ -674,7 +680,7 @@ unsafe extern "win64" fn CreateFontW(
     font_obj(h, weight, pitch, &f)
 }
 
-extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
+pub(super) extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
     // Region: wie SelectClipRgn, Ergebnis ist die Art der Region
     if gdi(|g| g.objs.get(&h) == Some(&Obj::Region)) {
         return region::select_clip(hdc, h) as usize;
@@ -683,7 +689,7 @@ extern "win64" fn SelectObject(hdc: usize, h: usize) -> usize {
         let Some(o) = g.objs.get(&h).copied() else { return 0 };
         let Some(dc) = g.dcs.get_mut(&hdc) else { return 0 };
         match o {
-            Obj::Brush(_) => std::mem::replace(&mut dc.brush, h),
+            Obj::Brush(_) | Obj::Tile(_) => std::mem::replace(&mut dc.brush, h),
             Obj::Pen { .. } => std::mem::replace(&mut dc.pen, h),
             Obj::Font { .. } => std::mem::replace(&mut dc.font, h),
             Obj::Palette => 0, // Paletten wählt nur SelectPalette
@@ -714,6 +720,10 @@ pub(super) extern "win64" fn DeleteObject(h: usize) -> i32 {
     if r == Some(Obj::Region) {
         region::free(h);
     }
+    if let Some(Obj::Tile(t)) = r {
+        brush::free(t);
+    }
+    brush::set_mono(h, false);
     r.is_some() as i32
 }
 
@@ -1543,11 +1553,15 @@ unsafe extern "win64" fn CreateBitmap(w: i32, h: i32, planes: u32, bpp: u32, bit
         }
     }
     let mem = Box::leak(px.into_boxed_slice());
-    gdi(|g| {
+    let b = gdi(|g| {
         let b = new_handle(g);
         g.objs.insert(b, Obj::Bitmap { w, h, ptr: mem.as_mut_ptr() as usize, bottom_up: false });
         b
-    })
+    });
+    if bpp == 1 {
+        brush::set_mono(b, true);
+    }
+    b
 }
 /// Bildspeicher eines Bitmaps als Bytes in Zeilen von oben kopieren. Alle Bitmaps liegen mit 32 Bit
 /// je Pixel vor, so meldet sie auch GetObject. Ergebnis: kopierte Bytes.
@@ -1790,6 +1804,11 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
             b.extend_from_slice(&colorref(c.unwrap_or(0)).to_le_bytes());
             b.extend_from_slice(&vec![0u8; ps]);
         }
+        Some(Obj::Tile(t)) => {
+            b.extend_from_slice(&t.log.0.to_le_bytes());
+            b.extend_from_slice(&t.log.1.to_le_bytes());
+            b.extend_from_slice(&t.log.2.to_le_bytes()[..ps]);
+        }
         Some(Obj::Pen { width, color }) => {
             // LOGPEN: lopnStyle (PS_SOLID 0 / PS_NULL 5), lopnWidth (POINT), lopnColor
             b.extend_from_slice(&(if color.is_some() { 0u32 } else { 5 }).to_le_bytes());
@@ -1843,7 +1862,7 @@ unsafe extern "win64" fn GetObjectW(h: usize, size: i32, out: *mut u8) -> i32 {
 extern "win64" fn GetObjectType(h: usize) -> u32 {
     match gdi(|g| g.objs.get(&h).copied()) {
         Some(Obj::Pen { .. }) => 1,
-        Some(Obj::Brush(_)) => 2,
+        Some(Obj::Brush(_) | Obj::Tile(_)) => 2,
         Some(Obj::Palette) => 5,
         Some(Obj::Font { .. }) => 6,
         Some(Obj::Bitmap { .. }) => 7,
@@ -1882,7 +1901,7 @@ extern "win64" fn StretchBlt(
         None
     };
     draw(dst, |dc, objs, c| {
-        let p = brush_color(objs, dc, dc.brush).unwrap_or(0);
+        let ink = brush_color(objs, dc, dc.brush).unwrap_or(Ink::Color(0));
         for y in 0..dh {
             for x in 0..dw {
                 let s = src_pix.as_ref().map_or(0, |pix| {
@@ -1894,6 +1913,7 @@ extern "win64" fn StretchBlt(
                     // SRCCOPY kopiert alle 32 Bit; der Strichmodus (SetROP2) gilt hier nicht
                     c.set_raw(dx + x, dy + y, s);
                 } else if let Some(d) = c.get(dx + x, dy + y) {
+                    let p = ink.at(dx + x + c.ox, dy + y + c.oy).unwrap_or(d);
                     c.set(dx + x, dy + y, shapes::rop3(code, p, s & 0xFF_FFFF, d));
                 }
             }
@@ -2143,7 +2163,7 @@ unsafe extern "win64" fn SetDIBColorTable(hdc: usize, start: u32, n: u32, cols: 
     let v = std::slice::from_raw_parts(cols, n as usize);
     dib::set_colors(b, start as usize, v) as u32
 }
-unsafe extern "win64" fn SetDIBitsToDevice(
+pub(super) unsafe extern "win64" fn SetDIBitsToDevice(
     hdc: usize,
     dx: i32,
     dy: i32,
@@ -2682,7 +2702,8 @@ pub(crate) mod api {
                 clip: 0,
                 advanced: Default::default(),
             };
-            brush_color(&g.objs, &dc, brush)
+            // Muster: die Farbe der ersten Ecke
+            brush_color(&g.objs, &dc, brush).and_then(|i| i.at(0, 0))
         })
     }
     /// Pixel einer Bitmap (oben zuerst, 0xAARRGGBB wie gespeichert) für Bildlisten.

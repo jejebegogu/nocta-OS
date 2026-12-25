@@ -13,7 +13,7 @@
 use super::ole32::{apartment, CoTaskMemAlloc};
 use crate::wow;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 const S_OK: i32 = 0;
@@ -159,6 +159,154 @@ pub(super) unsafe extern "win64" fn CoGetClassObject(clsid: *const u8, _ctx: u32
         None => REGDB_E_CLASSNOTREG,
     }
 }
+// ---- Filter vor dem Anlegen von Objekten ------------------------------------------------------------------
+
+/// Gehaltener IActivationFilter des Programms, einer je Prozess
+static FILTER: AtomicUsize = AtomicUsize::new(0);
+unsafe extern "win64" fn CoRegisterActivationFilter(filter: usize) -> i32 {
+    const CO_E_ALREADYINITIALIZED: i32 = 0x8004_01F1_u32 as i32;
+    if filter == 0 {
+        return E_INVALIDARG;
+    }
+    add_ref(filter);
+    if FILTER.compare_exchange(0, filter, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        release(filter);
+        return CO_E_ALREADYINITIALIZED;
+    }
+    S_OK
+}
+/// Der Filter darf die Klasse austauschen oder das Anlegen mit einem Fehler verbieten
+/// (IActivationFilter::HandleActivation, Platz 3).
+pub(super) unsafe fn filtered(clsid: [u8; 16]) -> Result<[u8; 16], i32> {
+    let filter = FILTER.load(Ordering::SeqCst);
+    if filter == 0 {
+        return Ok(clsid);
+    }
+    const ACTIVATIONTYPE_UNCATEGORIZED: usize = 0;
+    let b = super::heap::malloc(32) as *mut [u8; 16];
+    b.write_unaligned(clsid);
+    b.add(1).write_unaligned([0; 16]);
+    let r = method(filter, 3, &[ACTIVATIONTYPE_UNCATEGORIZED, b as usize, b.add(1) as usize]) as i32;
+    let new = b.add(1).read_unaligned();
+    super::heap::free(b as *mut u8);
+    match r {
+        // Leer heißt: kein Ersatz
+        0.. => Ok(if new == [0; 16] { clsid } else { new }),
+        _ => Err(r),
+    }
+}
+
+// ---- Objekte in Datenströmen -------------------------------------------------------------------------------
+
+const IID_IPERSISTSTREAM: [u8; 16] = [0x09, 1, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const IID_IRUNNABLEOBJECT: [u8; 16] = [0x26, 1, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const STG_E_READFAULT: i32 = 0x8003_001E_u32 as i32;
+
+/// QueryInterface des Programms mit einer eigenen IID; Speicher auf der Halde wegen 32-Bit-Programmen
+unsafe fn query(obj: usize, iid: &[u8; 16]) -> Result<usize, i32> {
+    let b = super::heap::malloc(24);
+    (b as *mut [u8; 16]).write_unaligned(*iid);
+    wow::put_ptr(b.add(16), 0);
+    let r = method(obj, 0, &[b as usize, b as usize + 16]) as i32;
+    let p = wow::get_ptr(b.add(16));
+    super::heap::free(b);
+    if r < 0 {
+        Err(r)
+    } else {
+        Ok(p)
+    }
+}
+/// Die Klasse steht als CLSID am Anfang des Stroms (ISequentialStream::Read 3, Write 4).
+unsafe extern "win64" fn ReadClassStm(stream: usize, clsid: *mut [u8; 16]) -> i32 {
+    if stream == 0 || clsid.is_null() {
+        return E_INVALIDARG;
+    }
+    let b = super::heap::malloc(20);
+    (b as *mut [u8; 20]).write_unaligned([0; 20]);
+    let r = method(stream, 3, &[b as usize, 16, b as usize + 16]) as i32;
+    let (id, n) = ((b as *const [u8; 16]).read_unaligned(), (b.add(16) as *const u32).read_unaligned());
+    super::heap::free(b);
+    if r < 0 {
+        return r;
+    }
+    if n != 16 {
+        return STG_E_READFAULT;
+    }
+    clsid.write_unaligned(id);
+    S_OK
+}
+unsafe extern "win64" fn WriteClassStm(stream: usize, clsid: *const [u8; 16]) -> i32 {
+    if stream == 0 || clsid.is_null() {
+        return E_INVALIDARG;
+    }
+    let b = super::heap::malloc(16);
+    (b as *mut [u8; 16]).write_unaligned(clsid.read_unaligned());
+    let r = method(stream, 4, &[b as usize, 16, 0]) as i32;
+    super::heap::free(b);
+    r.min(S_OK)
+}
+/// Klasse lesen, Objekt anlegen, über IPersistStream::Load (Platz 5) füllen und wie verlangt herausgeben
+unsafe extern "win64" fn OleLoadFromStream(stream: usize, iid: usize, out: *mut u8) -> i32 {
+    if out.is_null() || iid == 0 {
+        return E_INVALIDARG;
+    }
+    wow::put_ptr(out, 0);
+    let mut clsid = [0u8; 16];
+    let r = ReadClassStm(stream, &mut clsid);
+    if r < 0 {
+        return r;
+    }
+    let mut p = [0u8; 8];
+    let iid_unknown = wow::low_static(&IID_IUNKNOWN);
+    let r = super::ole32::CoCreateInstance(clsid.as_ptr(), 0, 1, iid_unknown, p.as_mut_ptr() as *mut usize);
+    let obj = wow::get_ptr(p.as_ptr());
+    if r < 0 || obj == 0 {
+        return r;
+    }
+    let r = match query(obj, &IID_IPERSISTSTREAM) {
+        Err(e) => e,
+        Ok(persist) => {
+            let r = method(persist, 5, &[stream]) as i32;
+            release(persist);
+            if r < 0 {
+                r
+            } else {
+                method(obj, 0, &[iid, out as usize]) as i32
+            }
+        }
+    };
+    release(obj);
+    r
+}
+/// Gegenstück: Klasse (IPersist::GetClassID, Platz 3) und Inhalt (IPersistStream::Save, Platz 6)
+unsafe extern "win64" fn OleSaveToStream(persist: usize, stream: usize) -> i32 {
+    if persist == 0 || stream == 0 {
+        return E_INVALIDARG;
+    }
+    let b = super::heap::malloc(16);
+    (b as *mut [u8; 16]).write_unaligned([0; 16]);
+    let mut r = method(persist, 3, &[b as usize]) as i32;
+    if r >= 0 {
+        r = WriteClassStm(stream, b as *const [u8; 16]);
+    }
+    super::heap::free(b);
+    if r < 0 {
+        return r;
+    }
+    method(persist, 6, &[stream, 1]) as i32
+}
+/// Objekte, die sich nicht starten lassen, laufen schon (IRunnableObject::Run, Platz 4).
+unsafe extern "win64" fn OleRun(obj: usize) -> i32 {
+    if obj == 0 {
+        return E_INVALIDARG;
+    }
+    let Ok(run) = query(obj, &IID_IRUNNABLEOBJECT) else { return S_OK };
+    let r = method(run, 4, &[0]) as i32;
+    release(run);
+    r
+}
+
 /// Nur für Stellvertreter fremder Objekte; davon gibt es keine
 #[allow(clippy::too_many_arguments)]
 extern "win64" fn CoSetProxyBlanket(
@@ -346,6 +494,12 @@ pub fn exports() -> super::ExportTable {
     }
     t![
         CoDisconnectObject,
+        CoRegisterActivationFilter,
+        ReadClassStm,
+        WriteClassStm,
+        OleLoadFromStream,
+        OleSaveToStream,
+        OleRun,
         CoGetApartmentType,
         CoRegisterInitializeSpy,
         CoRevokeInitializeSpy,

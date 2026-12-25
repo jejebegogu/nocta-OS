@@ -54,6 +54,7 @@ pub mod fs;
 mod fsextra;
 pub mod gdi32;
 mod gdiplus;
+mod gfx;
 pub mod handles;
 pub mod hashes;
 pub mod heap;
@@ -357,6 +358,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(hstring::exports());
             t.extend(winrt::exports());
             t.extend(comrest::exports());
+            t.extend(absent::ole_exports());
             Some(t)
         }
         "dwrite" => Some(dwrite::exports()),
@@ -419,6 +421,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "dxgi" => Some(absent::dxgi_exports()),
         "d3d11" => Some(absent::d3d11_exports()),
+        "d3d10" | "d3d10_1" => Some(gfx::d3d10::exports()),
         "oleacc" => Some(absent::oleacc_exports()),
         "urlmon" => Some(absent::urlmon_exports()),
         "pdh" => Some(absent::pdh_exports()),
