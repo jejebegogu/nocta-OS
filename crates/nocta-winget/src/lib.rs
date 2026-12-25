@@ -118,13 +118,17 @@ impl Index {
     }
 }
 
-/// Name, Herausgeber und Kurzbeschreibung je Paket (aus der Sprachdatei der neuesten Version)
+/// Name, Herausgeber, Kurzbeschreibung und Adressen je Paket (aus der Sprachdatei der neuesten Version)
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Names {
     pub name: String,
     pub publisher: String,
     /// ShortDescription, auf eine Zeile gebracht
     pub summary: String,
+    /// PackageUrl, leer, wenn keine Webadresse
+    pub homepage: String,
+    /// Erstes Symbol unter Icons (haben nur wenige Manifeste)
+    pub icon_url: String,
 }
 
 const NAMES_FILE: &str = "nocta-names.tsv";
@@ -202,7 +206,7 @@ impl Index {
         let mut out = String::new();
         for (id, v, o) in &want {
             let n = texts.get(o).map(|t| names_from_yaml(t)).unwrap_or_default();
-            out.push_str(&format!("{id}\t{v}\t{}\t{}\t{}\n", n.name, n.publisher, n.summary));
+            out.push_str(&format!("{id}\t{v}\t{}\t{}\t{}\t{}\t{}\n", n.name, n.publisher, n.summary, n.homepage, n.icon_url));
         }
         std::fs::write(self.dir.join(NAMES_FILE), out).map_err(|e| e.to_string())?;
         progress(1.0);
@@ -215,10 +219,11 @@ impl Index {
         if let Ok(t) = std::fs::read_to_string(self.dir.join(NAMES_FILE)) {
             for l in t.lines() {
                 let f: Vec<&str> = l.split('\t').collect();
-                // Ältere Listen haben noch keine Kurzbeschreibung (vier Spalten)
+                // Ältere Listen haben weniger Spalten: erst nur Namen, dann auch die Kurzbeschreibung
                 if f.len() >= 4 {
-                    let summary = f.get(4).unwrap_or(&"").to_string();
-                    m.insert(f[0].to_lowercase(), Names { name: f[2].to_string(), publisher: f[3].to_string(), summary });
+                    let col = |i: usize| f.get(i).unwrap_or(&"").to_string();
+                    let n = Names { name: col(2), publisher: col(3), summary: col(4), homepage: col(5), icon_url: col(6) };
+                    m.insert(f[0].to_lowercase(), n);
                 }
             }
         }
@@ -226,11 +231,20 @@ impl Index {
     }
 }
 
-/// PackageName, Publisher und ShortDescription aus einer Manifestdatei, je in einer Zeile
+/// PackageName, Publisher, ShortDescription, PackageUrl und Symbol aus einer Manifestdatei, je in
+/// einer Zeile
 pub fn names_from_yaml(t: &str) -> Names {
     let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(t) else { return Names::default() };
     let line = |k: &str| s(&v, k).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-    Names { name: line("PackageName"), publisher: line("Publisher"), summary: line("ShortDescription") }
+    let web = |u: String| if u.starts_with("https://") || u.starts_with("http://") { u } else { String::new() };
+    let icon = v.get("Icons").and_then(|i| i.get(0)).and_then(|i| s(i, "IconUrl")).unwrap_or_default();
+    Names {
+        name: line("PackageName"),
+        publisher: line("Publisher"),
+        summary: line("ShortDescription"),
+        homepage: web(line("PackageUrl")),
+        icon_url: web(icon.split_whitespace().collect()),
+    }
 }
 
 fn pipe_git_bytes(dir: &Path, args: &[&str], input: &str) -> Result<Vec<u8>> {
