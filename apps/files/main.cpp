@@ -2,6 +2,8 @@
 #include "i18n.h"
 #include "motion.h"
 #include "fs.h"
+#include "iconprovider.h"
+#include "openwith.h"
 #include "transfer.h"
 #include "pick.h"
 #include <QDir>
@@ -29,9 +31,12 @@ int main(int argc, char *argv[]) {
     engine.addImportPath(NOCTA_QML_DIR);
     NoctaMotion motion("files"); // Einstellungen → Animationen
     motion.install(engine);
+    engine.addImageProvider("appicon", new AppIconProvider);
     Fs fs;
+    OpenWith openWith;
     Transfer transfer;
     engine.rootContext()->setContextProperty("fs", &fs);
+    engine.rootContext()->setContextProperty("openWith", &openWith);
     engine.rootContext()->setContextProperty("transfer", &transfer);
     engine.rootContext()->setContextProperty("startDir", start);
     Pick pick(picking ? QByteArray(argv[2]) : QByteArray("{}"));
