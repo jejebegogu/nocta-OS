@@ -1852,3 +1852,13 @@ App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruch
 **Alternativen:** Eigene Übersichtsseite (verworfen: das Alt+Tab-Raster zeigt schon alle Fenster live); Zoomen immer
 weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
 **Folgen:** KI-INPUT-006.
+
+## D-160 · 2026-12-25 · angenommen · WinRT-Klassen aus dem Manifest, Domainnamen über idna
+**Kontext:** Programme mit Microsofts neuer Oberfläche (WinUI 3, Windows App SDK) bringen ihre WinRT-Klassen als DLLs
+mit und melden sie nur im Manifest an. C++/WinRT baut HSTRINGs außerdem selbst, ohne combase.dll zu fragen.
+**Entscheidung:** RoGetActivationFactory liest das Manifest der EXE oder das daneben und lädt die genannte DLL. HSTRINGs
+haben den Aufbau aus Microsofts öffentlichem Header (cppwinrt, `base_string.h`). IdnToAscii und NormalizeString nutzen die
+Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` setzt auf `icu_normalizer` auf).
+**Alternativen:** WinRT weiter ganz verneinen (verworfen: dann startet kein WinUI-Programm); Punycode und Normalformen
+selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
+**Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).

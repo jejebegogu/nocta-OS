@@ -79,6 +79,7 @@ mod netchange;
 mod netdb;
 mod netinfo;
 pub mod nls;
+mod normaliz;
 mod ntfile;
 mod objinfo;
 pub mod ole32;
@@ -126,6 +127,7 @@ pub mod vulkan;
 mod waveout;
 mod winhttp;
 mod winmm;
+mod winrt;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
@@ -291,6 +293,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(sysinfo::exports());
             t.extend(sysmisc::exports());
             t.extend(suspend::exports());
+            t.extend(normaliz::exports());
             t.extend(console::exports());
             t.extend(nls::kernel32_exports());
             t.extend(chromium::exports());
@@ -350,6 +353,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = ole32::exports();
             t.extend(absent::winrt_exports());
             t.extend(hstring::exports());
+            t.extend(winrt::exports());
             t.extend(comrest::exports());
             Some(t)
         }
@@ -424,6 +428,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "hid" => Some(devices::hid_exports()),
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
+        "normaliz" => Some(normaliz::exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "netapi32" => Some(netapi::netapi32_exports()),
         "dhcpcsvc" => Some(netapi::dhcpcsvc_exports()),
@@ -468,6 +473,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(seh32::x86_crt_exports());
             Some(t)
         }
+        "ucrtbase" | "api-ms-win-crt-private-l1-1-0" => Some(ucrt::private_exports()),
         n if ucrt::is_ucrt_name(n) => Some(ucrt::exports()),
         _ => None,
     };

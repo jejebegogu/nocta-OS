@@ -574,6 +574,21 @@ pub fn exports() -> ExportTable {
     v
 }
 
+/// ucrtbase.dll unter allen Namen: dieselben Funktionen noch einmal mit dem Vorsatz `_o_` (so
+/// binden Programme, die mit der Laufzeit aus dem Windows-SDK gebaut sind), dazu die Funktionen
+/// aus vcruntime, die ucrtbase mitliefert.
+pub fn private_exports() -> ExportTable {
+    static ALL: std::sync::OnceLock<ExportTable> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v = exports();
+        let prefixed: ExportTable = v.iter().map(|&(n, a)| (&*Box::leak(format!("_o_{n}").into_boxed_str()), a)).collect();
+        v.extend(vcruntime_exports());
+        v.extend(prefixed);
+        v
+    })
+    .clone()
+}
+
 pub fn vcruntime_exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };

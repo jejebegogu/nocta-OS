@@ -452,24 +452,31 @@ unsafe extern "win64" fn VirtualQueryEx(process: usize, addr: usize, info: *mut 
 // Kontexte werden trotzdem echt verwaltet (Handles, Stapel je Thread, Referenzen), damit
 // Programme wie MFC sie anlegen, aktivieren und abfragen können (KI-PE-031).
 
-static ACTCTX: std::sync::Mutex<Vec<(usize, u32)>> = std::sync::Mutex::new(Vec::new()); // (Handle, Referenzen)
+/// (Handle, Referenzen, Datei mit dem Manifest als Windows-Pfad)
+static ACTCTX: std::sync::Mutex<Vec<(usize, u32, Option<String>)>> = std::sync::Mutex::new(Vec::new());
 thread_local! {
     static ACT_STACK: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) }; // (Handle, Cookie)
 }
 
-/// CreateActCtxW(ACTCTXW*) → Handle; cbSize muss stimmen
+/// CreateActCtxW(ACTCTXW*) → Handle; cbSize muss stimmen. lpSource folgt auf cbSize und dwFlags.
 unsafe extern "win64" fn CreateActCtxW(ctx: *const u8) -> usize {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x4143_0000);
+    create_actctx(ctx, |p| super::fs::str_w(p as *const u16))
+}
+unsafe extern "win64" fn CreateActCtxA(ctx: *const u8) -> usize {
+    create_actctx(ctx, |p| super::fs::str_a(p as *const u8))
+}
+unsafe fn create_actctx(ctx: *const u8, read: impl Fn(usize) -> Option<String>) -> usize {
     if ctx.is_null() || *(ctx as *const u32) < 4 * 2 + wow::ptr_size() as u32 {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return usize::MAX; // INVALID_HANDLE_VALUE
     }
-    let h = NEXT.fetch_add(16, std::sync::atomic::Ordering::Relaxed);
-    ACTCTX.lock().unwrap().push((h, 1));
-    h
+    new_actctx(read(wow::get_ptr(ctx.add(8))))
 }
-unsafe extern "win64" fn CreateActCtxA(ctx: *const u8) -> usize {
-    CreateActCtxW(ctx)
+fn new_actctx(source: Option<String>) -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x4143_0000);
+    let h = NEXT.fetch_add(16, std::sync::atomic::Ordering::Relaxed);
+    ACTCTX.lock().unwrap().push((h, 1, source));
+    h
 }
 /// Aktivierungskontext eines Moduls (einmal angelegt, lebt bis zum Prozessende)
 fn module_actctx(base: usize) -> usize {
@@ -478,10 +485,7 @@ fn module_actctx(base: usize) -> usize {
     if let Some(e) = m.iter().find(|e| e.0 == base) {
         return e.1;
     }
-    // SAFETY: Kennung ohne Zeigerzugriff (ACTCTXW wird nur auf cbSize geprüft)
-    let mut fake = [0u8; 64];
-    fake[0] = 64;
-    let h = unsafe { CreateActCtxW(fake.as_ptr()) };
+    let h = new_actctx(super::fs::module_path(base));
     m.push((base, h));
     h
 }
@@ -539,9 +543,98 @@ unsafe extern "win64" fn GetCurrentActCtx(out: *mut u8) -> Bool {
     wow::put_ptr(out, h);
     TRUE
 }
-/// QueryActCtxW: ActivationContextBasicInformation (1) und RunlevelInformationInActivationContext
-/// (5, immer „asInvoker“); andere Klassen melden ERROR_INVALID_PARAMETER (KI-PE-031)
-unsafe extern "win64" fn QueryActCtxW(flags: u32, h: usize, _sub: usize, class: u32, buf: *mut u8, len: usize, needed: *mut usize) -> Bool {
+/// Struktur mit Texten dahinter: Zeigerfelder zeigen auf den Text im selben Puffer
+struct WithTexts {
+    head: Vec<u8>,
+    /// (Versatz des Zeigerfelds, Text)
+    texts: Vec<(usize, Vec<u16>)>,
+}
+impl WithTexts {
+    fn new() -> Self {
+        WithTexts { head: Vec::new(), texts: Vec::new() }
+    }
+    fn u32(&mut self, v: u32) {
+        self.head.extend_from_slice(&v.to_le_bytes());
+    }
+    /// Zeigerfeld; ein leerer Text wird NULL
+    fn text(&mut self, s: &str) {
+        let ps = wow::ptr_size();
+        self.head.resize(self.head.len().next_multiple_of(ps), 0);
+        if !s.is_empty() {
+            self.texts.push((self.head.len(), s.encode_utf16().chain([0]).collect()));
+        }
+        self.head.resize(self.head.len() + ps, 0);
+    }
+    fn build(mut self, buf: usize) -> Vec<u8> {
+        let ps = wow::ptr_size();
+        self.head.resize(self.head.len().next_multiple_of(ps), 0);
+        for (field, text) in self.texts {
+            let at = buf + self.head.len();
+            self.head[field..field + ps].copy_from_slice(&at.to_le_bytes()[..ps]);
+            self.head.extend(text.iter().flat_map(|u| u.to_le_bytes()));
+        }
+        self.head
+    }
+}
+/// Länge in Bytes ohne Nullzeichen, wie in den Strukturen des Aktivierungskontexts
+fn wide_bytes(s: &str) -> u32 {
+    2 * s.encode_utf16().count() as u32
+}
+/// Ausführliche Angaben zu einem Kontext: die Datei selbst als einzige Baugruppe. Abhängigkeiten
+/// (etwa Common Controls 6) sind eingebaut und haben kein eigenes Manifest (KI-PE-031).
+/// Klasse 2 ACTIVATION_CONTEXT_DETAILED_INFORMATION, 3 ACTIVATION_CONTEXT_ASSEMBLY_DETAILED_INFORMATION
+fn context_details(h: usize, class: u32, assembly: u32, buf: usize) -> Option<Vec<u8>> {
+    const PATH_NONE: u32 = 1;
+    const PATH_WIN32_FILE: u32 = 2;
+    let file = match h {
+        0 => super::fs::module_path(0)?, // Kontext des Prozesses
+        _ => ACTCTX.lock().unwrap().iter().find(|e| e.0 == h)?.2.clone()?,
+    };
+    let manifest = super::paths::to_unix(&file).ok().and_then(|p| super::winrt::manifest_file(&p));
+    let manifest = manifest.map_or_else(|| file.clone(), |p| super::paths::to_windows(&p));
+    let dir = file.rsplit_once('\\').map_or(String::new(), |(d, _)| format!("{d}\\"));
+    let mut s = WithTexts::new();
+    match (class, assembly) {
+        (2, _) => {
+            for v in [0, 1, 1, PATH_WIN32_FILE, wide_bytes(&manifest), PATH_NONE, 0, PATH_WIN32_FILE, wide_bytes(&dir)] {
+                s.u32(v);
+            }
+            for t in [&manifest, "", &dir] {
+                s.text(t);
+            }
+        }
+        // 1 = Wurzel, die 0 bezeichnet sie ebenfalls
+        (3, 0 | 1) => {
+            s.u32(0);
+            s.u32(0); // Kennung der Baugruppe: nicht angegeben
+            s.u32(PATH_WIN32_FILE);
+            s.u32(wide_bytes(&manifest));
+            s.head.extend_from_slice(&[0; 8]); // Zeitpunkt der letzten Änderung: nicht angegeben
+            for v in [PATH_NONE, 0, 0, 0, 0, 1, 0, 0, 0, 0] {
+                s.u32(v); // Richtlinie (Art, Länge, Zeit), Sprachdatei, Fassungen, Ordnername
+            }
+            for t in ["", &manifest, "", ""] {
+                s.text(t);
+            }
+            s.u32(0); // Dateien
+        }
+        _ => return None,
+    }
+    Some(s.build(buf))
+}
+
+/// QueryActCtxW: ActivationContextBasicInformation (1), die ausführlichen Angaben zum Kontext
+/// (2, 3) und RunlevelInformationInActivationContext (5, immer „asInvoker“); andere
+/// Klassen melden ERROR_INVALID_PARAMETER (KI-PE-031)
+unsafe extern "win64" fn QueryActCtxW(
+    flags: u32,
+    h: usize,
+    sub: *const u32,
+    class: u32,
+    buf: *mut u8,
+    len: usize,
+    needed: *mut usize,
+) -> Bool {
     const QUERY_USE_ACTIVE: u32 = 0x4;
     const QUERY_IS_HMODULE: u32 = 0x8;
     const QUERY_IS_ADDRESS: u32 = 0x10;
@@ -562,6 +655,16 @@ unsafe extern "win64" fn QueryActCtxW(flags: u32, h: usize, _sub: usize, class: 
             let mut v = vec![0u8; 2 * ps];
             v[..ps].copy_from_slice(&h.to_le_bytes()[..ps]);
             v
+        }
+        2 | 3 => {
+            let index = if sub.is_null() { 0 } else { sub.read_unaligned() };
+            match context_details(h, class, index, buf as usize) {
+                Some(b) => b,
+                None => {
+                    teb::set_last_error(ERROR_INVALID_PARAMETER);
+                    return FALSE;
+                }
+            }
         }
         5 => [0u32, 1, 0].iter().flat_map(|x| x.to_le_bytes()).collect(), // Flags, ACTCTX_RUN_LEVEL_AS_INVOKER, UiAccess
         _ => {

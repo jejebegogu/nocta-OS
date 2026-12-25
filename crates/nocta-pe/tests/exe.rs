@@ -2118,6 +2118,30 @@ fn office_start() {
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
 
+/// Startbedarf moderner Programme: WinRT-Klassen aus dem Manifest neben der EXE, HSTRING-Aufbau,
+/// Aktivierungskontext, Domainnamen, Adressraum, zweite Namen der C-Laufzeit
+#[test]
+fn modern_runtime() {
+    let Some(exe) = build("modern", "modern", &["-lole32", "-ladvapi32"]) else { return };
+    let dll = exe.with_file_name("modernklasse.dll");
+    let made = Command::new(mingw("gcc"))
+        .args(["-O2", "-shared", "-Wl,--kill-at", "-o"])
+        .arg(&dll)
+        .arg(src_dir().join("modernklasse.c"))
+        .status();
+    assert!(made.unwrap().success());
+    let manifest = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" xmlns:w="urn:schemas-microsoft-com:winrt.v1" manifestVersion="1.0">
+        <file name="modernklasse.dll"><w:activatableClass name="Nocta.Test.Gruss" threadingModel="both"/></file></assembly>"#;
+    std::fs::write(exe.with_file_name("Modern.exe.MANIFEST"), manifest).unwrap();
+    let (code, stdout, stderr) = run(&exe, &[], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "klasse=0 4711\nfabrik=0 1 offen=0\nfremd=80040154\n\
+        kontext=0 122 1 1 Modern.exe.MANIFEST 1\nbaugruppe=1 1 Modern.exe.MANIFEST\n\
+        idn=23 xn--mnchen-3ya.example groesse=23 zurueck=16 1 falsch=0 123\nnormal=2 fc 1 0\n\
+        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n";
+    assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
+}
+
 /// Sprachumfang der eingebauten Eingabeaufforderung anhand einer Stapeldatei
 #[test]
 fn batch_language() {

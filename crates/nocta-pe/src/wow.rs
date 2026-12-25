@@ -519,7 +519,8 @@ fn variadic_of(name: &str) -> Option<(usize, usize)> {
 
 /// 32-Bit-Sprungstelle für eine eingebaute Funktion (`addr` = win64-Adresse aus der Exporttabelle).
 pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
-    // Funktionen mit Zeiger-Strukturen bekommen eine 32-Bit-Fassung (Stufe 2)
+    let name = name.strip_prefix("_o_").unwrap_or(name); // zweiter Name derselben Funktion (ucrtbase)
+                                                         // Funktionen mit Zeiger-Strukturen bekommen eine 32-Bit-Fassung (Stufe 2)
     let addr = crate::win::override32(dll, name).unwrap_or(addr);
     let stdcall = !is_cdecl_dll(dll);
     let mut t = THUNKS.lock().unwrap();
