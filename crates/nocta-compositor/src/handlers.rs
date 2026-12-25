@@ -385,6 +385,26 @@ impl Nocta {
                 t.send_pending_configure();
             }
         }
+        // Dateidialog von Nocta: gehört zum Fenster, aus dem er geöffnet wurde (es hat gerade den
+        // Fokus), und öffnet mittig darüber
+        if Self::app_id_of(window) == "nocta-files-pick" {
+            if let Some(parent) = self.focused_window().filter(|p| p != window) {
+                *WindowData::get(window).dialog_of.borrow_mut() = Some(parent.clone());
+            }
+        }
+        if let Some(parent) = self.dialog_parent(window) {
+            if let Some(pl) = self.space.element_location(&parent) {
+                let ps = parent.geometry().size;
+                let x = (pl.x + (ps.w - size.w) / 2).min(area.loc.x + area.size.w - size.w).max(area.loc.x);
+                let y = (pl.y + (ps.h - size.h) / 2).min(area.loc.y + tb + max_h - size.h).max(area.loc.y + tb);
+                WindowData::get(window).placed.set(true);
+                WindowData::get(window).anim.start(crate::anim::Kind::Open);
+                self.queue_sound("window-open");
+                self.space.map_element(window.clone(), (x, y), true);
+                self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+                return;
+            }
+        }
         let step = 28 * (self.cascade % 6);
         self.cascade += 1;
         let x = (area.loc.x + (area.size.w - size.w) / 2 + step).min(area.loc.x + area.size.w - size.w).max(area.loc.x);

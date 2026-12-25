@@ -28,6 +28,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
   auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
   Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Dialoge bleiben über ihrem Fenster (Design-Thread)
+- Compositor: Dialoge (xdg_toplevel.set_parent, und der Dateidialog von Nocta, der zum beim Öffnen
+  fokussierten Fenster gehört) öffnen mittig über ihrem Fenster. Ein Klick auf das Fenster hebt es
+  samt Dialog an und gibt dem Dialog den Fokus; das Fenster bleibt sonst gesperrt (Electron).
+  Andere Fenster bekommen weiter Eingaben. Headless mit Electron + App-Center geprüft.
 ### 2026-12-25 · Zwischenablage-Verlauf kompakter
 - Bilder klein links, Text daneben: sechs bis sieben Bilder oder noch mehr Texte auf einen Blick (vorher keine zwei
   Bilder). Nachweis: `tests/system/test_clipboard.sh`, headless bei 100 und 200 % angesehen.

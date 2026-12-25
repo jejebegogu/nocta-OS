@@ -675,7 +675,48 @@ impl Nocta {
         }
     }
 
+    /// Elternfenster eines Dialogs: xdg_toplevel.set_parent (auch über xdg-foreign) oder beim
+    /// Dateidialog von Nocta das Fenster, aus dem er kam. Nur Fenster, die noch zu sehen sind.
+    pub fn dialog_parent(&self, w: &Window) -> Option<Window> {
+        let mapped = |p: &Window| self.space.elements().any(|e| e == p);
+        if let Some(p) = crate::decorations::WindowData::get(w).dialog_of.borrow().clone().filter(|p| p != w && mapped(p)) {
+            return Some(p);
+        }
+        let parent = w.toplevel()?.parent()?;
+        self.window_for_surface(&parent).filter(|p| p != w)
+    }
+
+    /// Dialoge eines Fensters samt deren Dialogen, in Stapelreihenfolge (unten zuerst)
+    pub fn dialogs_of(&self, w: &Window) -> Vec<Window> {
+        let mut out: Vec<Window> = Vec::new();
+        for e in self.space.elements() {
+            let mut p = self.dialog_parent(e);
+            for _ in 0..8 {
+                match p {
+                    Some(ref q) if q == w => {
+                        out.push(e.clone());
+                        break;
+                    }
+                    Some(q) => p = self.dialog_parent(&q),
+                    None => break,
+                }
+            }
+        }
+        out
+    }
+
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
+        // Offene Dialoge bleiben über ihrem Fenster und bekommen den Fokus: Ein Klick auf das
+        // gesperrte Fenster (z. B. Claude mit offenem Dateidialog) holt den Dialog nach vorn,
+        // statt ihn zu verdecken.
+        let dialogs = self.dialogs_of(window);
+        if let Some(top) = dialogs.last().cloned() {
+            self.space.raise_element(window, false);
+            for d in &dialogs[..dialogs.len() - 1] {
+                self.space.raise_element(d, false);
+            }
+            return self.focus_window(&top, serial);
+        }
         // Ein Spiel mit festgehaltenem Zeiger gibt die Maus frei, sobald ein anderes Fenster
         // den Fokus bekommt (Super+Tab, Launcher), sonst bliebe sie gefangen.
         if let Some(focus) = self.seat.get_pointer().and_then(|p| p.current_focus()) {
