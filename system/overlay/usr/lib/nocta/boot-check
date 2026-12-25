@@ -391,7 +391,9 @@ search_check() {
     s_home=$(ls -A "/proc/$s_pid/root/home/nocta" 2>&1 | tr '\n' ' ')
     s_hits=$(curl -s -m 20 'http://127.0.0.1:8377/search?q=debian+linux' | grep -c '<article')
     s_mem=$($s_user systemctl --user show -p MemoryCurrent --value umbra-suche.service 2>/dev/null)
-    log "NOCTA-DRM-LOG: suche: socket=$s_sock seite=$s_page fremd=$s_foreign zuhause=[$s_home] treffer=$s_hits speicher=$s_mem"
+    # Sprache der grafischen Sitzung: Danach richten sich Umbra und die Suchseite
+    s_lang=$(cat "/proc/$(pgrep -o -u nocta -f nocta-compositor)/environ" 2>/dev/null | tr '\0' '\n' | sed -n 's/^LANG=//p')
+    log "NOCTA-DRM-LOG: suche: socket=$s_sock seite=$s_page fremd=$s_foreign zuhause=[$s_home] treffer=$s_hits speicher=$s_mem sitzung=$s_lang"
     if [ "$s_sock" = active ] && [ "$s_page" -ge 1 ] && [ "$s_foreign" = 403 ] && [ "$s_home" = ".cache .local " ]; then
         msg="$msg suche=ok"
     else
