@@ -1,0 +1,44 @@
+name: PC-Bau-Test
+# Richtet die Bau-VM (D-151) auf einem GitHub-Rechner ein: Download, erster Start, Pakete, Runner laden.
+# Nur die Anmeldung bei GitHub fehlt, dafür bräuchte es ein echtes Token.
+on:
+  push:
+    paths: ["packaging/pc-bau/**", ".github/workflows/pc-bau-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NOCTA_BAU_PROBE: "1"
+      NOCTA_BAU_RUNNER_TOKEN: PROBETOKENPROBETOKENPROBETOKEN
+      NOCTA_BAU_QUELLE: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/packaging/pc-bau
+    steps:
+      - uses: actions/checkout@v4
+      - name: Benutzerdienste wie in einer Sitzung
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Einrichten wie aus dem Terminal (curl | bash)
+        run: cat packaging/pc-bau/einrichten.sh | bash
+      - name: Pausieren, weitermachen, entfernen
+        run: |
+          D=~/.local/share/nocta-bau
+          test ! -e $D/seed.iso
+          sudo apt-get install -y -q desktop-file-utils >/dev/null
+          desktop-file-validate ~/.local/share/applications/nocta-bau-*.desktop
+          pid=$(systemctl --user show -p MainPID --value nocta-bau); chrt -p "$pid"
+          t=$SECONDS; systemctl --user stop nocta-bau; echo "Pause nach $((SECONDS - t)) s"
+          systemctl --user show -p Result nocta-bau | grep -x Result=success
+          systemctl --user start nocta-bau
+          for i in $(seq 60); do grep -aq 'nocta-bau login:' $D/konsole.log && break; sleep 2; done
+          grep -a 'nocta-bau login:' $D/konsole.log
+          ! grep -a 'NOCTA-BAU:' $D/konsole.log
+          bash packaging/pc-bau/einrichten.sh entfernen
+          test ! -e $D && ! systemctl --user is-active nocta-bau
+      - name: Konsole der VM
+        if: failure()
+        run: tail -n 150 ~/.local/share/nocta-bau/konsole.log; journalctl --user -u nocta-bau --no-pager | tail -n 30

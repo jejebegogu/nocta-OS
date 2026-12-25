@@ -1,6 +1,6 @@
-# Nocta auf dem eigenen PC bauen (D-149)
+# Nocta auf dem eigenen PC bauen (D-149, D-151)
 
-Der Windows-PC baut und testet neue Stände von `main`. Ist er aus oder klappt dort etwas nicht, baut
+Der PC baut und testet neue Stände von `main` in einer eigenen VM unter Nocta. Ist er aus, läuft gerade Windows oder klappt dort etwas nicht, baut
 GitHub wie bisher. Signiert und veröffentlicht wird immer bei GitHub.
 
 ## Ablauf
@@ -14,27 +14,30 @@ Von Hand gestartete Läufe (ISO, Steam-Test, Zweige) laufen weiter nur bei GitHu
 kein `nocta-image` hoch; für `update-test.yml` einen Lauf von Hand starten.
 
 ## Einrichten
-Voraussetzung: Windows 11, SVM im BIOS an, 100 GB frei auf dem Laufwerk mit dem Benutzerordner.
+Voraussetzung: Nocta, SVM im BIOS an, 16 GB Arbeitsspeicher, 100 GB frei.
 1. Token anlegen: <https://github.com/settings/personal-access-tokens/new?name=Nocta-Bau&expires_in=366&actions=write&administration=read>
    Bei „Repository access“ **Only select repositories** und nur `nocta-bau` wählen.
 2. Das Token als Secret `NOCTA_BAU_TOKEN` in nocta-os ablegen:
    <https://github.com/jejebegogu/nocta-os/settings/secrets/actions/new>
-3. Auf dem PC in PowerShell (falls WSL fehlt: danach neu starten und nochmal ausführen):
+3. Auf dem PC in Nocta im Terminal, ohne sudo:
 
-       irm https://raw.githubusercontent.com/jejebegogu/nocta-os/main/packaging/pc-bau/einrichten.ps1 | iex
+       curl -fsSL https://raw.githubusercontent.com/jejebegogu/nocta-os/main/packaging/pc-bau/einrichten.sh | bash
 
-Im Startmenü liegen danach „Nocta-Bau pausieren“ und „Nocta-Bau weitermachen“. Der PC baut, sobald jemand
-angemeldet ist.
+Danach startet die VM mit jeder Anmeldung. In der App-Übersicht liegen „Nocta-Bau pausieren“ und „Nocta-Bau
+weitermachen“; Pause gilt bis zur nächsten Anmeldung. Der Bau nimmt nur Rechenzeit, die sonst niemand
+braucht. Stand ansehen: `systemctl --user status nocta-bau`, Konsole der VM: `~/.local/share/nocta-bau/konsole.log`.
 
 ## Sicherheit
 - Der Runner ist nur im privaten `nocta-bau` angemeldet, nie in diesem öffentlichen Repo.
 - `pc-bau.yml` baut nur Commits, die auf `main` liegen.
 - Signierschlüssel und Token bleiben bei GitHub und kommen nie auf den PC.
-- Die WSL-Instanz `NoctaBau` sieht keine Windows-Laufwerke und startet keine Windows-Programme.
+- Die VM sieht keine Dateien des PCs und hat keinen Zugang von außen (kein SSH). Ins Netz darf sie, auch ins
+  Heimnetz.
 
 ## Wieder loswerden
-Secret `NOCTA_BAU_TOKEN` löschen (dann baut sofort wieder nur GitHub), in PowerShell
-`wsl --unregister NoctaBau`, dazu die Verknüpfungen „Nocta-Bau“ im Startmenü und im Autostart.
+Secret `NOCTA_BAU_TOKEN` löschen (dann baut sofort wieder nur GitHub) und denselben Befehl mit
+`| bash -s entfernen` statt `| bash` ausführen.
 
 ## Ohne PC testen
 `bauen.yml` in `nocta-bau` von Hand starten, mit `runner` = `["ubuntu-24.04"]` (kostet Gratis-Minuten).
+Die Einrichtung der VM prüft `pc-bau-test.yml` bei jeder Änderung in diesem Ordner.
