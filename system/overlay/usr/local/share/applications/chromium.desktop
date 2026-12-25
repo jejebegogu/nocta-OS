@@ -1,0 +1,11 @@
+# Nocta: Chromium ist der Unterbau von Umbra (D-143) und erscheint nicht selbst in Dock und
+# Starter. Liegt in /usr/local/share und hat damit Vorrang vor /usr/share/applications.
+[Desktop Entry]
+Type=Application
+Name=Chromium
+NoDisplay=true
+Exec=chromium %U
+Icon=chromium
+StartupWMClass=chromium
+Terminal=false
+Categories=Network;WebBrowser;

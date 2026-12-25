@@ -1,0 +1,44 @@
+/* Startseite von Umbra (D-143). Farben wie design/tokens.toml. */
+:root { color-scheme: dark; --ink: #F4FBFA; --muted: #BCCDD0; --lagoon: #5EE8D2; --sky: #8CCBF2; --coral: #FF9A80; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: #0d141c url(berge.jpg) center bottom / cover no-repeat fixed;
+  color: var(--ink);
+  font: 16px/1.4 Inter, system-ui, sans-serif;
+  overflow: hidden;
+}
+main { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 15vh 24px 0; gap: clamp(28px, 7vh, 72px); }
+
+#search {
+  position: relative;
+  width: min(680px, 100%); height: 64px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 10px 0 24px;
+  border-radius: 32px;
+  background: linear-gradient(180deg, rgb(120 150 175 / .24), rgb(36 52 64 / .42));
+  backdrop-filter: blur(26px) saturate(1.35);
+  box-shadow: 0 18px 50px rgb(0 0 0 / .42), inset 0 1px 0 rgb(255 255 255 / .28), inset 0 -10px 22px rgb(0 0 0 / .16);
+  transition: box-shadow .2s;
+}
+/* Rand mit Farbverlauf wie beim aktiven Tab */
+#search::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: linear-gradient(100deg, var(--lagoon), var(--sky) 50%, var(--coral));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .5; transition: opacity .2s;
+}
+#search:focus-within::before { opacity: 1; }
+#search:focus-within { box-shadow: 0 18px 50px rgb(0 0 0 / .42), 0 0 34px rgb(94 232 210 / .16), inset 0 1px 0 rgb(255 255 255 / .28), inset 0 -10px 22px rgb(0 0 0 / .16); }
+#search svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#q { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 18px; }
+#q::placeholder { color: var(--muted); }
+#search button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgb(255 255 255 / .10); cursor: pointer; transition: background .15s, transform .15s; }
+#search button:hover { background: rgb(255 255 255 / .20); }
+#search button:active { transform: scale(.94); }
+#search button:focus-visible { outline: 2px solid #9CF5E6; outline-offset: 2px; }
+#search button svg { stroke: var(--ink); }
+
+#moon { width: clamp(110px, 21vh, 210px); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 70px rgb(150 185 235 / .22), 0 0 14px rgb(190 210 245 / .16); user-select: none; }
+@media (max-height: 420px) { main { padding-top: 8vh; } #moon { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

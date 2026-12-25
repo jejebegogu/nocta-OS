@@ -88,6 +88,7 @@ impl Config {
 /// Vorgabe: was im Dock liegt, dann das Übliche, soweit installiert
 pub fn default_pins(apps: &[App], dock: &[String]) -> Vec<String> {
     const USUAL: &[&str] = &[
+        "umbra",
         "firefox-esr",
         "nocta-files",
         "nocta-store",

@@ -3,6 +3,10 @@
 //! Vorgabe `window.grain` aus den Tokens, „fast keine“). Der Hintergrund
 //! behält eine kaum sichtbare Restkörnung (Dithering), sonst entstehen Farbringe in den
 //! Verläufen (Vergleich 2026-12-24).
+//!
+//! Für den Browser (D-143) eigene Zeilen: `browser_glass=0…100` (wie klar Tabs und Adressleiste
+//! sind, 0 = deckend), `browser_grain=on|off`, `browser_tint=none|lagoon|coral|sun`,
+//! `browser_tabs=floating|attached`.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -15,11 +19,56 @@ pub const MAX_GRAIN: f32 = 6.0;
 pub struct Look {
     /// 0…1 des Reglers (Anteil von MAX_GRAIN)
     pub grain: f32,
+    /// Tabs und Adressleiste des Browsers: 0 = deckend, 1 = ganz klares Glas
+    pub browser_glass: f32,
+    /// Körnung im Fensterglas des Browsers
+    pub browser_grain: bool,
+    pub browser_tint: Tint,
+    /// Aktiver Tab schwebt als Pille, statt an der Adressleiste zu hängen
+    pub browser_floating: bool,
+}
+
+/// Farbstich im Glas des Browserfensters (Leuchtfarben aus den Tokens)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    None,
+    Lagoon,
+    Coral,
+    Sun,
+}
+
+impl Tint {
+    pub fn id(self) -> &'static str {
+        match self {
+            Tint::None => "none",
+            Tint::Lagoon => "lagoon",
+            Tint::Coral => "coral",
+            Tint::Sun => "sun",
+        }
+    }
+    pub fn from_id(s: &str) -> Option<Tint> {
+        [Tint::None, Tint::Lagoon, Tint::Coral, Tint::Sun].into_iter().find(|t| t.id() == s)
+    }
+    /// Name der Leuchtfarbe in den Tokens
+    pub fn token(self) -> Option<&'static str> {
+        match self {
+            Tint::None => None,
+            Tint::Lagoon => Some("glow-lagoon"),
+            Tint::Coral => Some("glow-coral"),
+            Tint::Sun => Some("glow-sun"),
+        }
+    }
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { grain: (crate::tokens().window.grain / MAX_GRAIN).clamp(0.0, 1.0) }
+        Look {
+            grain: (crate::tokens().window.grain / MAX_GRAIN).clamp(0.0, 1.0),
+            browser_glass: 1.0,
+            browser_grain: true,
+            browser_tint: Tint::None,
+            browser_floating: true,
+        }
     }
 }
 
@@ -27,16 +76,29 @@ impl Look {
     pub fn parse(src: &str) -> Look {
         let mut l = Look::default();
         for line in src.lines() {
-            if let Some(v) = line.trim().strip_prefix("grain=") {
-                if let Ok(p) = v.trim().parse::<f32>() {
-                    l.grain = (p / 100.0).clamp(0.0, 1.0);
-                }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let v = v.trim();
+            let percent = v.parse::<f32>().ok().filter(|p| p.is_finite()).map(|p| (p / 100.0).clamp(0.0, 1.0));
+            match k.trim() {
+                "grain" => l.grain = percent.unwrap_or(l.grain),
+                "browser_glass" => l.browser_glass = percent.unwrap_or(l.browser_glass),
+                "browser_grain" => l.browser_grain = v != "off",
+                "browser_tabs" => l.browser_floating = v != "attached",
+                "browser_tint" => l.browser_tint = Tint::from_id(v).unwrap_or(l.browser_tint),
+                _ => {}
             }
         }
         l
     }
     pub fn to_file(&self) -> String {
-        format!("# Optik in Nocta (Einstellungen → Anzeige)\ngrain={}\n", (self.grain * 100.0).round() as i32)
+        format!(
+            "# Optik in Nocta (Einstellungen → Anzeige und Browser)\ngrain={}\nbrowser_glass={}\nbrowser_grain={}\nbrowser_tint={}\nbrowser_tabs={}\n",
+            (self.grain * 100.0).round() as i32,
+            (self.browser_glass * 100.0).round() as i32,
+            if self.browser_grain { "on" } else { "off" },
+            self.browser_tint.id(),
+            if self.browser_floating { "floating" } else { "attached" }
+        )
     }
     /// Körnung des Glases in 8-Bit-Stufen
     pub fn window_grain(&self) -> f32 {
@@ -96,6 +158,8 @@ mod tests {
         let off = Look::parse("grain=0");
         assert_eq!(off.window_grain(), 0.0);
         assert!(off.dither() >= 0.5, "Hintergrund braucht Restkörnung gegen Farbringe");
-        assert_eq!(Look::parse(&Look { grain: 0.25 }.to_file()).grain, 0.25);
+        let all = Look { grain: 0.25, browser_glass: 0.6, browser_grain: false, browser_tint: Tint::Coral, browser_floating: false };
+        assert_eq!(Look::parse(&all.to_file()), all);
+        assert!(Look::parse("grain=40").browser_grain, "alte Datei: Browser wie Vorgabe");
     }
 }

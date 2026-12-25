@@ -49,6 +49,7 @@
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
+use nocta_design::look::{Look, Tint};
 use nocta_shell::{audio, control, notify, sysinfo};
 use serde_json::json;
 
@@ -73,7 +74,14 @@ fn main() {
                     "prefer-light" => "light",
                     _ => "default",
                 });
-            let look = json!({"grain": (nocta_design::look::look().grain * 100.0).round() as i32});
+            let l = nocta_design::look::look();
+            let look = json!({
+                "grain": (l.grain * 100.0).round() as i32,
+                "browser_glass": (l.browser_glass * 100.0).round() as i32,
+                "browser_grain": l.browser_grain,
+                "browser_tint": l.browser_tint.id(),
+                "browser_tabs": if l.browser_floating { "floating" } else { "attached" },
+            });
             let v = json!({
                 "volume": s.volume.as_ref().map(|v| json!({"level": v.level, "muted": v.muted})),
                 "brightness": s.brightness,
@@ -596,7 +604,20 @@ fn main() {
         // Körnung des Glases in Prozent (Einstellungen → Anzeige)
         ["set", "grain", v] => v
             .parse::<f32>()
-            .is_ok_and(|p| nocta_design::look::save(&nocta_design::look::Look { grain: (p / 100.0).clamp(0.0, 1.0) }).is_ok()),
+            .is_ok_and(|p| nocta_design::look::save(&Look { grain: (p / 100.0).clamp(0.0, 1.0), ..nocta_design::look::look() }).is_ok()),
+        // Glas im Browser (Einstellungen → Browser, D-143)
+        ["set", "browser_glass", v] => v.parse::<f32>().is_ok_and(|p| {
+            nocta_design::look::save(&Look { browser_glass: (p / 100.0).clamp(0.0, 1.0), ..nocta_design::look::look() }).is_ok()
+        }),
+        ["set", "browser_grain", on @ ("on" | "off")] => {
+            nocta_design::look::save(&Look { browser_grain: *on == "on", ..nocta_design::look::look() }).is_ok()
+        }
+        ["set", "browser_tabs", v @ ("floating" | "attached")] => {
+            nocta_design::look::save(&Look { browser_floating: *v == "floating", ..nocta_design::look::look() }).is_ok()
+        }
+        ["set", "browser_tint", v] => {
+            Tint::from_id(v).is_some_and(|t| nocta_design::look::save(&Look { browser_tint: t, ..nocta_design::look::look() }).is_ok())
+        }
         ["set", "motion_all", on @ ("on" | "off")] => {
             let mut m = nocta_design::motion::prefs();
             m.all_off = *on == "off";
@@ -617,7 +638,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

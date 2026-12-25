@@ -1,0 +1,70 @@
+#!/bin/bash
+# Umbra (D-143) mit Debians echtem Chromium: Startet es unter dem Namen umbra, richtet es Thema und
+# Startseite selbst ein, sucht es mit DuckDuckGo und lassen sich Erweiterungen aus dem Chrome Web
+# Store einrichten? Läuft in einem Debian-13-Container, weil Ubuntus Chromium nur ein Snap ist.
+#   docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh
+set -euo pipefail
+R="$(cd "$(dirname "$0")/../.." && pwd)"
+if [ "$(id -u)" = 0 ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils dbus python3-websocket ca-certificates >/dev/null
+    cp -r "$R/system/overlay/usr/share/chromium" "$R/system/overlay/usr/share/nocta" /usr/share/
+    # Eine Erweiterung aus dem Web Store, wie sie der Nutzer dort anklickt: uBlock Origin Lite
+    echo '{"external_update_url": "https://clients2.google.com/service/update2/crx"}' \
+        >/usr/share/chromium/extensions/ddkjiahejlhfcafbddmgiahcphecmpfh.json
+    useradd -m probe
+    exec runuser -u probe -- env LANG=C.UTF-8 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- "$0"
+fi
+
+T="$(mktemp -d)"
+export HOME="$T"
+fail() { echo "FEHLER: $*" >&2; tail -n 30 "$T/log" >&2 || true; exit 1; }
+# Im Container gibt es keine Namensräume für die Sandbox; auf Nocta bleibt sie an
+printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$T/chromium"
+chmod +x "$T/chromium"
+chromium --version
+UMBRA_CHROMIUM="$T/chromium" "$R/system/overlay/usr/bin/umbra" >"$T/log" 2>&1 &
+python3 - "$T/.config/umbra/Default" <<'P' || fail "siehe oben"
+import json, sys, time, urllib.request
+from pathlib import Path
+from websocket import create_connection
+
+profile = Path(sys.argv[1])
+THEME, START, STORE = "bihjajffcnggodkeapnippicfnlnmdpd", "jammbcohlmdoggbnmbolehjkleoeelcp", "ddkjiahejlhfcafbddmgiahcphecmpfh"
+
+
+def wait(what, check, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if found := check():
+                print("ok:", what)
+                return found
+        except (OSError, ValueError, IndexError):
+            pass
+        time.sleep(0.5)
+    sys.exit(f"FEHLER: {what}")
+
+
+def pages():
+    return [t for t in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")) if t["type"] == "page"]
+
+
+def run(page, code):
+    ws = create_connection(page["webSocketDebuggerUrl"])
+    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True}}))
+    answer = json.loads(ws.recv())
+    ws.close()
+    return answer["result"]["result"].get("value")
+
+
+page = wait("Startseite steht im ersten Tab", lambda: [p for p in pages() if run(p, "!!document.getElementById('moon')?.naturalWidth")])[0]
+wait("Thema eingerichtet", lambda: any((profile / "Extensions" / THEME).glob("*/manifest.json")))
+wait("Erweiterung aus dem Web Store eingerichtet", lambda: any((profile / "Extensions" / STORE).glob("*/manifest.json")), 90)
+run(page, "document.getElementById('q').value = 'nocta mond'; document.getElementById('search').requestSubmit()")
+wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startswith("https://duckduckgo.com/?q=nocta")])
+P
+# Unter diesem Namen findet Nocta Symbol und Dock-Eintrag
+xwininfo -root -tree | grep -F '"umbra")' || { xwininfo -root -tree; fail "Fenster heißt nicht umbra"; }
+echo "Umbra: alles da"

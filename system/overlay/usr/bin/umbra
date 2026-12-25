@@ -1,0 +1,44 @@
+#!/bin/sh
+# Umbra, der Browser von Nocta (D-143): Debians Chromium mit eigenem Profil, eigenem Namen und
+# Nocta-Vorgaben. Sicherheitsupdates kommen dadurch direkt von Debian, Erweiterungen aus dem
+# Chrome Web Store. Thema: /usr/share/chromium/extensions (design/chromium/generate.py),
+# Glas-Tabs: Compositor (decorations::browser_strip).
+set -eu
+browser=${UMBRA_CHROMIUM:-chromium}
+if ! command -v "$browser" >/dev/null; then
+    echo "umbra: Chromium fehlt (sudo apt install chromium chromium-l10n)" >&2
+    notify-send -a Umbra "Umbra kann nicht starten" "Das Paket chromium fehlt. Installiere es im App-Center." 2>/dev/null || true
+    exit 1
+fi
+profile="${XDG_CONFIG_HOME:-$HOME/.config}/umbra"
+# Nur beim allerersten Start: danach gehört das Profil dem Nutzer.
+# custom_chrome_frame=false: Nocta-Titelleiste statt eigener Fensterknöpfe (kein doppeltes ×).
+if [ ! -e "$profile/Default/Preferences" ]; then
+    mkdir -p "$profile/Default"
+    chmod 700 "$profile"
+    cat > "$profile/Default/Preferences" <<'J'
+{
+  "browser": { "custom_chrome_frame": false, "theme": { "color_scheme2": 2 } },
+  "ntp_footer": { "settings": { "extension_attribution": false } },
+  "default_search_provider_data": {
+    "template_url_data": {
+      "short_name": "DuckDuckGo",
+      "keyword": "duckduckgo.com",
+      "url": "https://duckduckgo.com/?q={searchTerms}",
+      "suggestions_url": "https://duckduckgo.com/ac/?q={searchTerms}&type=list",
+      "favicon_url": "https://duckduckgo.com/favicon.ico",
+      "input_encodings": ["UTF-8"],
+      "prepopulate_id": 92,
+      "synced_guid": "485bf7d3-0215-45af-87dc-538868000092",
+      "safe_for_autoreplace": true
+    }
+  }
+}
+J
+    # Der erste Tab ist schneller da als die Startseite: hier direkt auf sie zeigen, first.js lädt
+    # sie nach (design/chromium/start)
+    [ $# -gt 0 ] || set -- "chrome-extension://jammbcohlmdoggbnmbolehjkleoeelcp/start.html#first"
+fi
+# Als Standardbrowser meldet sich Umbra, nicht das versteckte Chromium
+export CHROME_DESKTOP=umbra.desktop
+exec "$browser" --class=umbra --user-data-dir="$profile" "$@"

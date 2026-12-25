@@ -41,6 +41,7 @@ Window {
         { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", glyph: "desktop" },
+        { name: "Browser", glyph: "globe" },
         { name: "Hintergrund", glyph: "image" },
         { name: "Animationen", glyph: "video" },
         { name: "Tastenkürzel", glyph: "keyboard" },
@@ -410,6 +411,15 @@ Window {
                     objectName: "Tastenkürzel" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Tastenkürzel"
                     active: visible && win.visible
+                    Layout.fillWidth: true
+                }
+
+                // Umbra: Glas-Tabs, Farbstich, Körnung (BrowserPage.qml, D-143)
+                BrowserPage {
+                    objectName: "Browser" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Browser"
+                    active: visible && win.visible
+                    look: win.st.look || null
                     Layout.fillWidth: true
                 }
 
