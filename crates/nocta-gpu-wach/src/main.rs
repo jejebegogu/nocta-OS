@@ -1,4 +1,4 @@
-//! nocta-gpu-wach – hält RTX-50-Karten während eines Spiels wach (D-142).
+//! nocta-gpu-wach – hält RTX-50-Karten während eines Spiels wach (D-143).
 //!
 //! Auf RTX-50-Karten hält NVIDIAs Linux-Treiber gelegentlich das Signal „Arbeit fertig“ für 1 bis
 //! 10 Sekunden zurück; das Spiel steht so lange (NVIDIA/open-gpu-kernel-modules#880). Laut Berichten

@@ -919,7 +919,7 @@ Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=�
 Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.
 
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
-- Der GPU-Wachhalter (D-142) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
+- Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
   einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.
   Native Linux-Spiele und Spiele außerhalb von Steam starten ihn nicht. Kein Anti-Cheat-Anbieter hat
   das Verfahren geprüft; es fasst das Spiel nicht an.

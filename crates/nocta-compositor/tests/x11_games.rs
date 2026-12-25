@@ -136,7 +136,7 @@ fn proton_style_fullscreen_is_recognized() {
     let x = X(conn, screen, state, full);
 
     // Der GPU-Wachhalter startet mit dem ersten Proton-Fenster, nicht mit anderen X11-Fenstern, und
-    // endet nach dem letzten (D-142)
+    // endet nach dem letzten (D-143)
     let started = c.dir.join("wach");
     let wait = |on: bool, secs: u64| {
         (0..secs * 10).any(|_| {

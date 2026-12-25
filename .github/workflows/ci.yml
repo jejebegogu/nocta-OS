@@ -104,3 +104,7 @@ jobs:
         run: |
           cargo run -q -p nocta-design --bin nocta-design-gen -- qml > /tmp/Theme.qml
           diff -u shell/Nocta/Design/Theme.qml /tmp/Theme.qml
+          cargo run -q -p nocta-design --bin nocta-design-gen -- gtk3-css > /tmp/gtk.css
+          diff -u system/overlay/usr/share/themes/Nocta/gtk-3.0/gtk.css /tmp/gtk.css
+          cargo run -q -p nocta-design --bin nocta-design-gen -- firefox-css > /tmp/menus.css
+          diff -u system/overlay/usr/share/nocta/firefox/menus.css /tmp/menus.css

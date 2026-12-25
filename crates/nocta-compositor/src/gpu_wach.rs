@@ -1,4 +1,4 @@
-//! Startet `nocta-gpu-wach`, solange ein Proton-Spiel offen ist (D-142, NVIDIA-Fehler #880).
+//! Startet `nocta-gpu-wach`, solange ein Proton-Spiel offen ist (D-143, NVIDIA-Fehler #880).
 //!
 //! Das Programm prüft selbst, ob die Karte betroffen ist, und endet sonst sofort. Es wird deshalb je
 //! Spielrunde nur einmal gestartet.

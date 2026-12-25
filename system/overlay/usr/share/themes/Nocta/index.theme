@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Nocta
+Comment=Adwaita dunkel mit Menüs im Nocta-Look
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Nocta
