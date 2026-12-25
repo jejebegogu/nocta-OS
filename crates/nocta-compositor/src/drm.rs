@@ -43,6 +43,8 @@ pub struct Surface {
     pending: Option<Instant>,
     /// Letztes Zeichnen, das eine Mausbewegung angestoßen hat (Begrenzung, siehe `kick_pointer`)
     kicked: Instant,
+    /// Takt für App-Bilder und Frame-Callbacks (pacing.rs)
+    pacer: crate::pacing::Pacer,
     /// Anzahl tatsächlich angezeigter Bilder (VBlank nach Seitenwechsel).
     pub presented: u64,
     /// Modi laut Anschluss (EDID), für die Bildschirmeinstellungen (outputs.rs)
@@ -350,6 +352,7 @@ fn add_connector(
         compositor,
         pending: None,
         kicked: Instant::now(),
+        pacer: Default::default(),
         presented: 0,
         modes: info.modes().to_vec(),
         conn,
@@ -499,6 +502,88 @@ fn kick_pointer(state: &mut Nocta) {
     }
 }
 
+/// Eine App auf `output` hat ein neues Bild geliefert: gleich nach dem Bedienen der Clients zeichnen,
+/// statt bis zu 16 ms auf den Taktgeber zu warten (pacing.rs, D-135).
+pub fn kick_commit(state: &mut Nocta, output: &Output) {
+    if !matches!(state.backend, Backend::Drm(_)) || state.commit_kicks.contains(output) {
+        return;
+    }
+    state.commit_kicks.push(output.clone());
+    if state.commit_kicks.len() == 1 {
+        state.loop_handle.insert_idle(|state| {
+            for o in std::mem::take(&mut state.commit_kicks) {
+                render_commit(state, &o);
+            }
+        });
+    }
+}
+
+fn render_commit(state: &mut Nocta, output: &Output) {
+    use crate::pacing::When;
+    if state.idle.screen_off {
+        return;
+    }
+    let primary = state.primary_output().is_some_and(|p| p == *output);
+    let now = Instant::now();
+    let Backend::Drm(b) = &mut state.backend else { return };
+    let mut due = Vec::new();
+    // Duplizierte Bildschirme zeigen den Hauptbildschirm und ziehen mit
+    for s in b.surfaces.iter_mut().filter(|s| s.pending.is_none() && (s.output == *output || (primary && s.mirror()))) {
+        match s.pacer.on_commit(now) {
+            When::Now => due.push(s.crtc),
+            When::In(d) => {
+                let crtc = s.crtc;
+                let r = state.loop_handle.insert_source(Timer::from_duration(d), move |_, _, state: &mut Nocta| {
+                    if let Backend::Drm(b) = &mut state.backend {
+                        if let Some(s) = b.surfaces.iter_mut().find(|s| s.crtc == crtc) {
+                            s.pacer.render_timer_fired();
+                        }
+                    }
+                    if !state.idle.screen_off {
+                        render_crtc(state, crtc);
+                    }
+                    TimeoutAction::Drop
+                });
+                if r.is_err() {
+                    s.pacer.render_timer_fired(); // ohne Wecker zeichnet der Taktgeber
+                }
+            }
+            When::Waiting => {}
+        }
+    }
+    for crtc in due {
+        render_crtc(state, crtc);
+    }
+}
+
+/// Frame-Callbacks nach einem Bild: sofort, wenn es an die Hardware ging, sonst höchstens einmal je
+/// Bildwechsel (ein Bild ohne Änderung löst keinen VBlank aus, der bremsen würde).
+fn pace_frames(state: &mut Nocta, crtc: crtc::Handle, output: &Output, shown: bool) {
+    use crate::pacing::{refresh_interval, When};
+    let Backend::Drm(b) = &mut state.backend else { return };
+    let Some(s) = b.surfaces.iter_mut().find(|s| s.crtc == crtc) else { return };
+    match s.pacer.on_render(Instant::now(), shown, refresh_interval(output)) {
+        When::Now => render::send_frames(state, output),
+        When::Waiting => {}
+        When::In(d) => {
+            let r = state.loop_handle.insert_source(Timer::from_duration(d), move |_, _, state: &mut Nocta| {
+                let Backend::Drm(b) = &mut state.backend else { return TimeoutAction::Drop };
+                let Some(s) = b.surfaces.iter_mut().find(|s| s.crtc == crtc) else { return TimeoutAction::Drop };
+                s.pacer.callback_timer_fired(Instant::now());
+                let output = s.output.clone();
+                if !s.mirror() && !state.idle.screen_off {
+                    render::send_frames(state, &output);
+                }
+                TimeoutAction::Drop
+            });
+            if r.is_err() {
+                s.pacer.callback_timer_fired(Instant::now());
+                render::send_frames(state, output);
+            }
+        }
+    }
+}
+
 /// Bleibt die VBlank-Meldung zu einem übergebenen Bild aus (Treiber, Moduswechsel), würde dieser
 /// Bildschirm nie wieder gezeichnet. Nach einer Sekunde gilt das Bild als angezeigt.
 fn recover_lost_vblank(state: &mut Nocta) {
@@ -552,12 +637,16 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::RenderFrame);
             s.compositor.render_frame(renderer, &elements, clear, FrameFlags::DEFAULT)
         };
+        let mut shown = false;
         match rendered {
             Ok(result) => {
                 if !result.is_empty {
                     let _w = crate::watchdog::enter(crate::watchdog::Stage::QueueFrame);
                     match s.compositor.queue_frame(()) {
-                        Ok(()) => s.pending = Some(Instant::now()),
+                        Ok(()) => {
+                            s.pending = Some(Instant::now());
+                            shown = true;
+                        }
                         // Nicht angenommen: gleich noch einmal, sonst stünde das Bild bis zur nächsten Änderung
                         Err(e) => {
                             crate::watchdog::note("queue_frame", 0, &e.to_string());
@@ -577,7 +666,7 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
             return; // Apps und Sperre richten sich nach dem Hauptbildschirm
         }
         state.lock_frame_rendered(&output);
-        render::send_frames(state, &output);
+        pace_frames(state, crtc, &output, shown);
         return;
     }
     state.backend = Backend::Drm(b);

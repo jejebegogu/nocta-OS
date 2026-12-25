@@ -141,6 +141,90 @@ pub fn graphics_line(stats: &Value) -> String {
     }
 }
 
+/// Steam-Bibliotheken des Nutzers (auch auf anderen Platten, laut libraryfolders.vdf)
+fn steam_libraries(home: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = Vec::new();
+    for root in [".local/share/Steam", ".steam/steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+    {
+        let root = home.join(root);
+        let vdf = std::fs::read_to_string(root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
+        let listed = vdf.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|p| PathBuf::from(p.trim().trim_matches('"')));
+        for p in std::iter::once(root.clone()).chain(listed) {
+            if let Ok(p) = p.canonicalize() {
+                if !v.contains(&p) {
+                    v.push(p);
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Zeilen aus Protokollen und Absturzberichten der Unreal Engine, die einen Hänger erklären
+fn game_line(l: &str) -> bool {
+    let l = l.to_lowercase();
+    [
+        "error",
+        "fatal",
+        "hang",
+        "hung",
+        "timeout",
+        "timed out",
+        "device",
+        "driver",
+        "adapter",
+        "d3d12",
+        "streamline",
+        "dlss",
+        "crashtype",
+        "engineversion",
+    ]
+    .iter()
+    .any(|k| l.contains(k))
+        && !["token", "ticket", "password", "account", "steamid", "userid", "loginid", "http"].iter().any(|k| l.contains(k))
+}
+
+fn children(p: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect()
+}
+
+/// Proton-Spiele, die in den letzten 24 Stunden etwas protokolliert haben: Proton-Fassung und die
+/// jüngsten auffälligen Zeilen
+fn games(home: &Path) -> String {
+    let fresh = |p: &PathBuf| {
+        let t = p.metadata().and_then(|m| m.modified()).ok()?;
+        (t.elapsed().unwrap_or_default().as_secs() < 86_400).then_some((t, p.clone()))
+    };
+    let mut out = String::new();
+    for data in steam_libraries(home).iter().flat_map(|l| children(&l.join("steamapps/compatdata"))) {
+        let mut files = Vec::new();
+        for app in children(&data.join("pfx/drive_c/users/steamuser/AppData/Local")) {
+            files.extend(children(&app.join("Saved/Logs")).iter().filter_map(fresh));
+            for crash in children(&app.join("Saved/Crashes")) {
+                files.extend(
+                    children(&crash).iter().filter(|p| p.extension().is_some_and(|e| e == "runtime-xml" || e == "log")).filter_map(fresh),
+                );
+            }
+        }
+        if files.is_empty() {
+            continue;
+        }
+        files.sort();
+        let version = std::fs::read_to_string(data.join("version")).unwrap_or_default();
+        out += &format!("Steam-App {}, Proton {}\n", data.file_name().unwrap_or_default().to_string_lossy(), version.trim());
+        for (_, p) in files.iter().rev().take(3) {
+            let text = std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().filter(|l| game_line(l)).collect();
+            out += &format!("-- {}\n", p.file_name().unwrap_or_default().to_string_lossy());
+            for l in &lines[lines.len().saturating_sub(60)..] {
+                out += &l.chars().take(300).collect::<String>();
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 fn documents() -> PathBuf {
     run("xdg-user-dir", &["DOCUMENTS"]).map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(home)
 }
@@ -169,6 +253,10 @@ pub fn create() -> Result<PathBuf, String> {
         .map(|m| m.iter().map(|(k, v)| format!("{k}: {}×, längster {} ms\n", v["count"], v["worst_ms"])).collect::<String>());
     section("Aussetzer seit der Anmeldung", stalls.unwrap_or_else(|| "keine gemessen".into()));
     section("Bildschirme", serde_json::to_string_pretty(&screens["screens"]).unwrap_or_default());
+    section(
+        "Vollbild auf",
+        stats["fullscreen_on"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "),
+    );
     let mut sys = String::new();
     for (k, p) in [("Kernel", "/proc/sys/kernel/osrelease"), ("Mainboard", "/sys/class/dmi/id/board_name"), ("Last", "/proc/loadavg")] {
         sys += &format!("{k}: {}\n", read(p).trim());
@@ -209,6 +297,7 @@ pub fn create() -> Result<PathBuf, String> {
             None => "nicht lesbar (Passwortabfrage abgebrochen?)".into(),
         },
     );
+    section("Proton-Spiele (letzte 24 Stunden)", games(&home()));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
     let path = documents().join(format!("nocta-fehlerbericht-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
@@ -223,6 +312,24 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_logs_keep_the_hang_and_drop_accounts() {
+        let home = std::env::temp_dir().join(format!("nocta-bericht-{}", std::process::id()));
+        let lib = home.join("platte");
+        let data = lib.join("steamapps/compatdata/1783560");
+        let logs = data.join("pfx/drive_c/users/steamuser/AppData/Local/Spiel/Saved/Logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let steam = home.join(".local/share/Steam/steamapps");
+        std::fs::create_dir_all(&steam).unwrap();
+        std::fs::write(steam.join("libraryfolders.vdf"), format!("\"path\"\t\t\"{}\"\n", lib.display())).unwrap();
+        std::fs::write(data.join("version"), "10.0-3\n").unwrap();
+        std::fs::write(logs.join("Spiel.log"), "Hang detected on RenderThread\nError: steamid 7656\nLogInit: Hallo\n").unwrap();
+        let g = games(&home);
+        std::fs::remove_dir_all(&home).unwrap();
+        assert!(g.contains("Steam-App 1783560, Proton 10.0-3") && g.contains("Hang detected on RenderThread"), "{g}");
+        assert!(!g.contains("7656") && !g.contains("Hallo"), "{g}");
+    }
 
     #[test]
     fn report_keeps_only_compositor_lines_without_colors() {

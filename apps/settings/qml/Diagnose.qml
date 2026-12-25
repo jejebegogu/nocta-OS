@@ -34,7 +34,7 @@ NGroup {
     NRow {
         title: "Fehlerbericht"; divider: false
         subtitle: d.busy ? "Wird gesammelt …" : d.message !== "" ? d.message
-                : "Schreibt Messwerte zu Rucklern, Grafik und USB in eine Textdatei unter Dokumente. Es wird nichts verschickt."
+                : "Schreibt Messwerte zu Rucklern, Grafik, USB und Proton-Spielen in eine Textdatei unter Dokumente. Es wird nichts verschickt."
         TextButton {
             text: "Bericht erstellen"; enabled: !d.busy
             onClicked: { d.busy = true; d.message = ""; ctl.runAsync("report", ["report"]) }

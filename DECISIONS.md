@@ -1519,3 +1519,19 @@ Nocta-Dialog, zwei gewählte Bilder kommen als filePaths an; showSaveDialog lief
 GTK-Dialog. Der Dialog ist ein eigenes Fenster, nicht an das App-Fenster gebunden (parent_window
 wird noch nicht ausgewertet).
 
+## D-135 · 2026-12-24 · angenommen · App-Bilder sofort zeichnen, Vollbild wie Wine/Proton es meldet
+**Kontext:** The Last Caretaker (Proton) lief beim Auftraggeber mit rund 59 Bildern je Sekunde und
+ruckelte, Leiste und Dock lagen über dem Spiel. Im Code gefunden: (1) Unter DRM löste ein neues App-Bild
+kein Zeichnen aus, es wartete auf den 16-ms-Taktgeber oder einen laufenden VBlank. (2) smithay liest
+`_NET_WM_STATE` nicht, wenn ein Programm es schon vor dem Abbilden setzt; so startet Wine Vollbild.
+Nocta zwängte das Fenster dann in den Bereich zwischen Leiste und Dock, bei mehreren Bildschirmen auch
+auf den falschen. (3) Eingaben, Frame-Callbacks und
+freigegebene Puffer gingen nur alle 16 ms an die Apps. Jedes Spielbild ließ außerdem das Glas von Leiste und Dock neu rechnen.
+**Entscheidung:** Ein Commit zeichnet den Bildschirm des Fensters gleich nach dem Bedienen der Clients
+(`drm::kick_commit`), begrenzt durch den VBlank. Bilder ohne sichtbare Änderung bremst `pacing.rs`
+(2 ms, Frame-Callbacks höchstens einmal je Bildwechsel). Nach jeder Runde der Ereignisschleife wird an
+die Clients ausgeliefert. Nocta liest `_NET_WM_STATE` beim Abbilden selbst
+und behandelt randlose X11-Fenster in Bildschirmgröße als Vollbild, bis sie kleiner werden. Menüs,
+Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ein Vollbild nicht.
+**Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
+**Folgen:** KI-GAME-001.
