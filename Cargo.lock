@@ -1834,6 +1834,7 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.8.9",
  "msi",
+ "nocta-i18n",
  "nocta-text",
  "p256",
  "png",

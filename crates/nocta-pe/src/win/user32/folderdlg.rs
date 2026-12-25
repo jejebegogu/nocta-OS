@@ -155,7 +155,12 @@ extern "win64" fn folder_dlg_proc(dlg: usize, msg: u32, wp: usize, lp: isize) ->
                         with_state(dlg, |s| s.result = Some(full));
                         super::dialogs::EndDialog(dlg, IDOK as isize);
                     } else {
-                        controls::message_box(dlg, format!("{full}\nDer Ordner existiert nicht."), Some("Ordner suchen".into()), 0x30);
+                        controls::message_box(
+                            dlg,
+                            nocta_i18n::tf!("{full}\nDer Ordner existiert nicht.", "{full}\nThe folder does not exist."),
+                            Some(nocta_i18n::pick("Ordner suchen", "Browse for Folder").into()),
+                            0x30,
+                        );
                     }
                 }
                 (IDCANCEL, _) => {
@@ -183,13 +188,13 @@ fn template(title: &str) -> Vec<u8> {
     const VSCROLL: u32 = 0x0020_0000;
     let items: [Item; 6] = [
         (0x82, ID_TITLE, CHILD, 6, 6, 248, 18, title),
-        (0x82, 0xFFFF, CHILD, 6, 28, 40, 10, "Ordner:"),
+        (0x82, 0xFFFF, CHILD, 6, 28, 40, 10, nocta_i18n::pick("Ordner:", "Folder:")),
         (0x81, ID_PATH, CHILD | TAB | BORDER | 0x80, 48, 26, 206, 12, ""),
         (0x83, ID_LIST, CHILD | TAB | BORDER | VSCROLL | 0x1, 6, 44, 248, 92, ""),
         (0x80, IDOK, CHILD | TAB | 0x1, 148, 144, 50, 14, "OK"),
-        (0x80, IDCANCEL, CHILD | TAB, 204, 144, 50, 14, "Abbrechen"),
+        (0x80, IDCANCEL, CHILD | TAB, 204, 144, 50, 14, nocta_i18n::pick("Abbrechen", "Cancel")),
     ];
-    dialog_template("Ordner suchen", 260, 164, &items)
+    dialog_template(nocta_i18n::pick("Ordner suchen", "Browse for Folder"), 260, 164, &items)
 }
 
 /// BROWSEINFO: hwndOwner, pidlRoot, pszDisplayName, lpszTitle, ulFlags, lpfn, lParam, iImage

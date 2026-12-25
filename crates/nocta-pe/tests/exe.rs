@@ -2106,6 +2106,21 @@ fn netz_und_shell() {
     }
 }
 
+/// Meldungen folgen der Sprache der Oberfläche (D-158)
+#[test]
+fn messages_in_english_and_german() {
+    let bat = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sprache.bat");
+    std::fs::write(&bat, "@echo off\r\necho\r\ngibtsnicht\r\n").unwrap();
+    for (lang, state, missing) in [
+        ("en_US.UTF-8", "ECHO is off.", "The command “gibtsnicht” was not found."),
+        ("de_DE.UTF-8", "ECHO ist ausgeschaltet (OFF).", "Der Befehl „gibtsnicht“ wurde nicht gefunden."),
+    ] {
+        let done = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&bat).env("NOCTA_LANG", lang).output().unwrap();
+        let (out, err) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+        assert!(out.contains(state) && err.contains(missing), "{lang}:\n{out}\n{err}");
+    }
+}
+
 /// Sprachumfang der eingebauten Eingabeaufforderung anhand einer Stapeldatei
 #[test]
 fn batch_language() {

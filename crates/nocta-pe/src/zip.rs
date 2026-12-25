@@ -34,7 +34,7 @@ fn u32_at(d: &[u8], o: usize) -> Option<u32> {
 
 impl<'a> Zip<'a> {
     pub fn open(data: &'a [u8]) -> Result<Zip<'a>, String> {
-        Self::read(data).ok_or_else(|| "beschädigtes ZIP-Archiv".to_string())
+        Self::read(data).ok_or_else(|| nocta_i18n::pick("beschädigtes ZIP-Archiv", "damaged ZIP archive").to_string())
     }
     fn read(data: &'a [u8]) -> Option<Zip<'a>> {
         // Ende des Verzeichnisses: höchstens 64 KiB Kommentar dahinter
@@ -103,14 +103,20 @@ impl<'a> Zip<'a> {
     }
 
     pub fn unpack(&self, e: &Entry) -> Result<Vec<u8>, String> {
-        let raw = self.raw(e).ok_or_else(|| format!("{}: beschädigter Eintrag", e.name))?;
+        let raw = self.raw(e).ok_or_else(|| nocta_i18n::tf!("{}: beschädigter Eintrag", "{}: damaged entry", e.name))?;
         let out = match e.method {
             0 => raw.to_vec(),
             8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, e.size).map_err(|x| format!("{}: {x}", e.name))?,
-            _ => return Err(format!("{}: dieses Packverfahren kennt Nocta nicht", e.name)),
+            _ => {
+                return Err(nocta_i18n::tf!(
+                    "{}: dieses Packverfahren kennt Nocta nicht",
+                    "{}: Nocta does not know this compression method",
+                    e.name
+                ))
+            }
         };
         if out.len() != e.size || crc32(&out) != e.crc {
-            return Err(format!("{}: Prüfsumme stimmt nicht", e.name));
+            return Err(nocta_i18n::tf!("{}: Prüfsumme stimmt nicht", "{}: wrong checksum", e.name));
         }
         Ok(out)
     }

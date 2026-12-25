@@ -113,9 +113,9 @@ impl Parser<'_> {
     fn unexpected(&self) -> String {
         let rest: String = self.c[self.i.min(self.c.len())..].iter().take_while(|c| **c != '\n').take(20).collect();
         if rest.is_empty() {
-            "Syntaxfehler: Die Befehlszeile ist unvollständig.".into()
+            nocta_i18n::pick("Syntaxfehler: Die Befehlszeile ist unvollständig.", "Syntax error: the command line is incomplete.").into()
         } else {
-            format!("Syntaxfehler bei „{rest}“.")
+            nocta_i18n::tf!("Syntaxfehler bei „{rest}“.", "Syntax error at “{rest}”.")
         }
     }
 
@@ -127,7 +127,11 @@ impl Parser<'_> {
             match self.peek() {
                 None if depth > 0 => {
                     if !self.fill() {
-                        return Err("Syntaxfehler: Es fehlt eine schließende Klammer.".into());
+                        return Err(nocta_i18n::pick(
+                            "Syntaxfehler: Es fehlt eine schließende Klammer.",
+                            "Syntax error: a closing parenthesis is missing.",
+                        )
+                        .into());
                     }
                     continue;
                 }
@@ -388,7 +392,10 @@ impl Parser<'_> {
                 } else {
                     let op = arg(self).to_ascii_uppercase();
                     if !matches!(op.as_str(), "EQU" | "NEQ" | "LSS" | "LEQ" | "GTR" | "GEQ") {
-                        return Err(format!("Syntaxfehler: „{op}“ ist hier kein Vergleich."));
+                        return Err(nocta_i18n::tf!(
+                            "Syntaxfehler: „{op}“ ist hier kein Vergleich.",
+                            "Syntax error: “{op}” is not a comparison here."
+                        ));
                     }
                     Cond::Compare(first, op, arg(self))
                 }
@@ -426,7 +433,7 @@ impl Parser<'_> {
                         kind.lines = Some(arg);
                     }
                 }
-                _ => return Err(format!("Syntaxfehler: FOR kennt „{o}“ nicht.")),
+                _ => return Err(nocta_i18n::tf!("Syntaxfehler: FOR kennt „{o}“ nicht.", "Syntax error: FOR does not know “{o}”.")),
             }
         }
         if self.peek() != Some('%') {

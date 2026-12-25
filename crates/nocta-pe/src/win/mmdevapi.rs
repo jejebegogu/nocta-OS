@@ -624,7 +624,7 @@ unsafe extern "win64" fn props_get(this: usize, k: *const propstore::Key, v: *mu
     }
     let ps = wow::ptr_size();
     std::ptr::write_bytes(v, 0, 8 + 2 * ps);
-    let name = if renders(this) { "Lautsprecher" } else { "Mikrofon" };
+    let name = if renders(this) { nocta_i18n::pick("Lautsprecher", "Speakers") } else { nocta_i18n::pick("Mikrofon", "Microphone") };
     let text = match k.read_unaligned() {
         KEY_FRIENDLY => format!("{name} (Nocta Audio)"),
         KEY_DESC => name.to_string(),

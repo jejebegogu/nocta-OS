@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-158)
+- Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
+- Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.
+
 ### 2026-12-25 · Ganz Nocta auf Englisch (D-158)
 - Einstellungen → System → „Sprache und Formate“ gilt ab der nächsten Anmeldung für Noctas eigene Oberfläche: Apps, Dock,
   Leiste, Startmenü, Insel, Widgets, Anmeldung, Meldungen, Boot-Manager, Installer, Umbra-Startseite, App-Namen.

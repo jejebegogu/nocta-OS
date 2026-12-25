@@ -98,7 +98,7 @@ pub fn parse(args: &[String]) -> Result<Request, Fail> {
             // EIGENSCHAFT=Wert
             match a.split_once('=') {
                 Some((k, v)) if !k.is_empty() => props.push((k.to_uppercase(), v.trim_matches('"').to_string())),
-                _ => return Err(bad(format!("Unbekannte Angabe: {a}"))),
+                _ => return Err(bad(nocta_i18n::tf!("Unbekannte Angabe: {a}", "Unknown option: {a}"))),
             }
             continue;
         };
@@ -109,7 +109,7 @@ pub fn parse(args: &[String]) -> Result<Request, Fail> {
                 return Ok(o[n..].trim_matches('"').to_string());
             }
             i += 1;
-            args.get(i - 1).cloned().ok_or_else(|| bad(format!("Zu {a} fehlt eine Angabe")))
+            args.get(i - 1).cloned().ok_or_else(|| bad(nocta_i18n::tf!("Zu {a} fehlt eine Angabe", "{a} needs a value")))
         };
         match l.as_str() {
             "quiet" => ui = Ui::None,
@@ -136,10 +136,10 @@ pub fn parse(args: &[String]) -> Result<Request, Fail> {
                 let end = l[1..].find(|c: char| !"pomsuecdav".contains(c)).map_or(o.len(), |n| n + 1);
                 job = Some(Job::Repair(value(end)?));
             }
-            _ => return Err(bad(format!("{a} wird nicht unterstützt (KI-PE-039)"))),
+            _ => return Err(bad(nocta_i18n::tf!("{a} wird nicht unterstützt (KI-PE-039)", "{a} is not supported (KI-PE-039)"))),
         }
     }
-    let job = job.ok_or_else(|| bad("Benutzung: msiexec /i Paket.msi [/passive | /qn] [/l*v Protokoll] [EIGENSCHAFT=Wert …]\n           msiexec /x Paket.msi | {Produktcode}".into()))?;
+    let job = job.ok_or_else(|| bad(nocta_i18n::pick("Benutzung: msiexec /i Paket.msi [/passive | /qn] [/l*v Protokoll] [EIGENSCHAFT=Wert …]\n           msiexec /x Paket.msi | {Produktcode}", "Usage: msiexec /i package.msi [/passive | /qn] [/l*v log] [PROPERTY=value …]\n       msiexec /x package.msi | {product code}").into()))?;
     Ok(Request { job, props, ui, log })
 }
 
@@ -167,7 +167,10 @@ impl Lock {
             .map_err(|e| Fail::new(1603, format!("{}: {e}", dir.display())))?;
         // SAFETY: gültiger eigener Deskriptor; die Sperre endet mit ihm
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(Fail::new(ERROR_INSTALL_ALREADY_RUNNING, "Es läuft gerade eine andere Installation.".into()));
+            return Err(Fail::new(
+                ERROR_INSTALL_ALREADY_RUNNING,
+                nocta_i18n::pick("Es läuft gerade eine andere Installation.", "Another installation is already running.").into(),
+            ));
         }
         Ok(Lock(f))
     }
@@ -178,7 +181,7 @@ pub fn run(req: &Request) -> Result<u32, Fail> {
     let _lock = Lock::take()?;
     let log = match &req.log {
         Some((p, append)) => Log::open(&paths::to_unix(p).unwrap_or_default(), *append)
-            .map_err(|e| Fail::new(1622, format!("Protokoll {p} nicht schreibbar: {e}")))?,
+            .map_err(|e| Fail::new(1622, nocta_i18n::tf!("Protokoll {p} nicht schreibbar: {e}", "Log {p} cannot be written: {e}")))?,
         None => Log::default(),
     };
     let shared = Rc::new(RefCell::new(Shared { log, ..Default::default() }));
@@ -190,8 +193,12 @@ pub fn run(req: &Request) -> Result<u32, Fail> {
     // Angabe als Produktcode: das Paket liegt in unserer Ablage
     let package = match normal_code(what) {
         Some(code) => {
-            let p = Product::load(&code)
-                .ok_or_else(|| Fail::new(ERROR_UNKNOWN_PRODUCT, format!("Das Produkt {code} ist nicht installiert.")))?;
+            let p = Product::load(&code).ok_or_else(|| {
+                Fail::new(
+                    ERROR_UNKNOWN_PRODUCT,
+                    nocta_i18n::tf!("Das Produkt {code} ist nicht installiert.", "The product {code} is not installed."),
+                )
+            })?;
             package_path(&p.package())
         }
         None => package_path(what),
@@ -207,12 +214,19 @@ pub fn run(req: &Request) -> Result<u32, Fail> {
     let present = Product::load(&code);
     match (&req.job, &present) {
         (Job::Remove(_) | Job::Repair(_), None) => {
-            return Err(Fail::new(ERROR_UNKNOWN_PRODUCT, format!("„{}“ ist nicht installiert.", engine.name())))
+            return Err(Fail::new(
+                ERROR_UNKNOWN_PRODUCT,
+                nocta_i18n::tf!("„{}“ ist nicht installiert.", "“{}” is not installed.", engine.name()),
+            ))
         }
         // Schon installiert und nichts zu ändern
         (Job::Install(_), Some(p)) if !["REMOVE", "ADDLOCAL", "REINSTALL"].iter().any(|n| given(n)) => {
             if p.package_code != engine.db.summary.package_code {
-                let text = format!("„{}“ ist bereits in einer anderen Fassung installiert. Bitte erst entfernen.", p.name);
+                let text = nocta_i18n::tf!(
+                    "„{}“ ist bereits in einer anderen Fassung installiert. Bitte erst entfernen.",
+                    "Another version of “{}” is already installed. Please remove it first.",
+                    p.name
+                );
                 return Err(Fail::new(1638, text));
             }
             return Ok(0);
@@ -220,7 +234,7 @@ pub fn run(req: &Request) -> Result<u32, Fail> {
         _ => {}
     }
     if req.ui == Ui::Full && !confirm(&engine, matches!(req.job, Job::Remove(_))) {
-        return Err(Fail::new(ERROR_INSTALL_USEREXIT, "Abgebrochen.".into()));
+        return Err(Fail::new(ERROR_INSTALL_USEREXIT, nocta_i18n::pick("Abgebrochen.", "Canceled.").into()));
     }
     let done = engine.execute();
     let mut s = shared.borrow_mut();
@@ -247,11 +261,15 @@ fn ask(text: &str, title: &str, typ: u32) -> i32 {
 fn confirm(e: &Engine, remove: bool) -> bool {
     let name = e.name();
     let text = if remove {
-        format!("„{name}“ entfernen?")
+        nocta_i18n::tf!("„{name}“ entfernen?", "Remove “{name}”?")
     } else {
         let from = e.property_text("Manufacturer");
-        let from = if from.is_empty() { String::new() } else { format!("\nHerausgeber laut Paket: {from}") };
-        format!("„{name}“ {} installieren?{from}", e.property_text("ProductVersion"))
+        let from = if from.is_empty() {
+            String::new()
+        } else {
+            nocta_i18n::tf!("\nHerausgeber laut Paket: {from}", "\nPublisher according to the package: {from}")
+        };
+        nocta_i18n::tf!("„{name}“ {} installieren?{from}", "Install “{name}” {}?{from}", e.property_text("ProductVersion"))
     };
     // MB_OKCANCEL | MB_ICONQUESTION
     ask(&text, "Windows Installer", 0x21) != 2
@@ -273,7 +291,14 @@ pub fn msiexec(args: &[String]) -> i32 {
     match run(&req) {
         Ok(c) => {
             if req.ui == Ui::Full {
-                let text = if matches!(req.job, Job::Remove(_)) { "Entfernt." } else { "Fertig installiert. Du findest es im Starter." };
+                let text = if matches!(req.job, Job::Remove(_)) {
+                    nocta_i18n::pick("Entfernt.", "Removed.")
+                } else {
+                    nocta_i18n::pick(
+                        "Fertig installiert. Du findest es im Starter.",
+                        "Installation finished. You can find it in the launcher.",
+                    )
+                };
                 ask(text, &title, 0x40);
             }
             // Starter-Einträge gelöschter Verknüpfungen räumt nocta-run beim Beenden auf

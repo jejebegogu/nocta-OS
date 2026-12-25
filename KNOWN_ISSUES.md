@@ -987,7 +987,6 @@ X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelt
 überleben das Abmelden nicht.
 
 ## KI-I18N-001 · Noch deutsch bei englischer Sprache (2026-12-25)
-- Fenster der Windows-Schicht (Ja/Nein, Dateiauswahl, MSI/MSIX, cmd.exe).
 - Titel im einfachen Textmenü von systemd-boot („sicherer Grafikmodus“).
 - Protokolle, Startfehler auf der Konsole und Hilfetexte der Befehle; das ist Absicht.
 - Ordner im Persönlichen Ordner (Bilder, Dokumente) behalten den Namen, mit dem sie angelegt wurden.

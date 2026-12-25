@@ -78,7 +78,8 @@ impl Session {
             .stdin(std::process::Stdio::null())
             .status()
             .map_err(|e| e.to_string())?;
-        let text = std::fs::read_to_string(&output).map_err(|_| format!("die DLL ist abgestürzt ({status})"))?;
+        let text = std::fs::read_to_string(&output)
+            .map_err(|_| nocta_i18n::tf!("die DLL ist abgestürzt ({status})", "the DLL crashed ({status})"))?;
         Ok(Outcome::from_json(&serde_json::from_str(&text).map_err(|e| e.to_string())?))
     }
 }
