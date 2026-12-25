@@ -41,13 +41,17 @@ jobs:
           sudo rm -rf build
           git clean -ffdq
           if [ -d target ] && [ "$(du -s --block-size=1G target | cut -f1)" -ge 60 ]; then rm -rf target; fi
-          git -c user.name=nocta-bau -c user.email=nocta-bau@localhost merge -q --no-edit origin/main
+          git -c user.name=nocta-bau -c user.email=nocta-bau@localhost merge -q --no-edit origin/main || {
+            # Einbauen ließe sich der Zweig so nicht, und GitHub testet dann auch nur den Zweig allein
+            git merge --abort
+            echo "::notice::Konflikt mit main, getestet wird der Zweig allein"
+          }
           git log --oneline -1
       - name: Was GitHubs Rechner schon mitbringen
         run: |
           command -v docker >/dev/null || { sudo apt-get update; sudo apt-get install -y docker.io; }
           sudo chmod 666 /var/run/docker.sock
-          d="$(mktemp -d)"; echo "XDG_RUNTIME_DIR=$d" >> "$GITHUB_ENV"
+          d="$(mktemp -d)"; printf 'XDG_RUNTIME_DIR=%s\nTEST_LAUFZEIT=%s\n' "$d" "$d" >> "$GITHUB_ENV"
       - uses: ./.github/actions/testen
       - name: Umbra mit Debians Chromium und dem Chrome Web Store (D-145)
         run: docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh
@@ -55,4 +59,4 @@ jobs:
         if: always()
         run: |
           sudo rm -rf build
-          rm -rf "${XDG_RUNTIME_DIR:?}"
+          if [ -n "$TEST_LAUFZEIT" ]; then rm -rf "$TEST_LAUFZEIT"; fi
