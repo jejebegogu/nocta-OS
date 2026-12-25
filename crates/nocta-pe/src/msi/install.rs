@@ -9,7 +9,7 @@ use super::cab::Cabinet;
 use super::db::{Db, Row, Val};
 use super::expr::{self, Context};
 use super::journal::{file_version, Journal};
-use super::state::{self, holdings, normal_code, packed, reg_id, unix, version_number, EnvItem, Product, RegItem};
+use super::state::{self, holdings, normal_code, packed, reg_id, unix, version_number, EnvItem, Product, Published, RegItem};
 use super::{Fail, Ui};
 use crate::win::advapi32::{edit, sz};
 use crate::win::{shell32, shelllink, sysinfo};
@@ -1705,6 +1705,16 @@ impl Engine {
             .map(|c| (c.guid.clone(), c.key_path.as_ref().and_then(|k| self.file_path(k)).unwrap_or_else(|| c.dir.clone())))
             .collect();
         self.product.components.extend(paths);
+        let published = self.db.rows("PublishComponent").filter_map(|r| {
+            let c = self.comps.get(&r.s("Component_")).filter(|c| !c.guid.is_empty())?;
+            Some(Published {
+                category: normal_code(&r.s("ComponentId"))?,
+                qualifier: r.s("Qualifier"),
+                data: r.s("AppData"),
+                component: c.guid.clone(),
+            })
+        });
+        self.product.published = published.filter(|p| self.product.components.contains_key(&p.component)).collect();
         let is_dir = |k: &str| self.db.find("Directory", "Directory", k).is_some();
         self.product.props = self.props.iter().filter(|(k, _)| is_dir(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
         self.product.version = self.property("ProductVersion");

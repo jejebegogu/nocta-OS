@@ -10,7 +10,7 @@
 use crate::msi::action::{Outcome, Session};
 use crate::msi::db::{Column, Db, Query, Val};
 use crate::msi::expr::{self, Context};
-use crate::msi::state::{normal_code, Product};
+use crate::msi::state::{normal_code, Product, Published};
 use crate::msi::{self, Job, Request, Ui};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -23,6 +23,8 @@ const ERROR_OPEN_FAILED: u32 = 110;
 const ERROR_MORE_DATA: u32 = 234;
 const ERROR_NO_MORE_ITEMS: u32 = 259;
 const ERROR_UNKNOWN_PRODUCT: u32 = 1605;
+const ERROR_INDEX_ABSENT: u32 = 1611;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_UNKNOWN_FEATURE: u32 = 1606;
 const ERROR_UNKNOWN_COMPONENT: u32 = 1607;
 const ERROR_UNKNOWN_PROPERTY: u32 = 1608;
@@ -756,10 +758,49 @@ unsafe fn enum_clients<T: Unit>(component: *const T, index: u32, buf: *mut T) ->
         None => ERROR_NO_MORE_ITEMS,
     }
 }
-/// Veröffentlichte Komponenten (Tabelle PublishComponent) merkt sich Nocta beim Installieren nicht;
-/// für Programme ist damit jede unbekannt.
-unsafe fn unpublished<T: Unit>(component: *const T) -> u32 {
-    T::read(component).and_then(|c| normal_code(&c)).map_or(ERROR_INVALID_PARAMETER, |_| ERROR_UNKNOWN_COMPONENT)
+/// Zu einer Gruppe veröffentlichte Komponenten, mit dem Produkt, dem sie gehören
+unsafe fn published<T: Unit>(category: *const T) -> Result<Vec<(Product, Published)>, u32> {
+    let id = T::read(category).and_then(|c| normal_code(&c)).ok_or(ERROR_INVALID_PARAMETER)?;
+    let of = |p: Product| p.published.clone().into_iter().filter(|q| q.category == id).map(move |q| (p.clone(), q)).collect::<Vec<_>>();
+    let list: Vec<_> = Product::all().into_iter().flat_map(of).collect();
+    if list.is_empty() {
+        Err(ERROR_UNKNOWN_COMPONENT)
+    } else {
+        Ok(list)
+    }
+}
+unsafe fn enum_qualifiers<T: Unit>(
+    category: *const T,
+    index: u32,
+    (qualifier, qualifier_len): (*mut T, *mut u32),
+    (data, data_len): (*mut T, *mut u32),
+) -> u32 {
+    let list = match published(category) {
+        Ok(l) => l,
+        Err(e) => return e,
+    };
+    let Some((_, p)) = list.get(index as usize) else { return ERROR_NO_MORE_ITEMS };
+    match (give(&p.qualifier, qualifier, qualifier_len), give(&p.data, data, data_len)) {
+        (ERROR_SUCCESS, r) => r,
+        (e, _) => e,
+    }
+}
+/// Pfad einer veröffentlichten Komponente. Nachinstallieren (`mode`) kann Nocta nicht: Fehlt die
+/// Datei, meldet die Funktion das.
+unsafe fn provide_qualified<T: Unit>(category: *const T, qualifier: *const T, code: *const T, buf: *mut T, cch: *mut u32) -> u32 {
+    let list = match published(category) {
+        Ok(l) => l,
+        Err(e) => return e,
+    };
+    let Some(qualifier) = T::read(qualifier) else { return ERROR_INVALID_PARAMETER };
+    let code = T::read(code).and_then(|c| normal_code(&c));
+    let wanted =
+        |(p, q): &&(Product, Published)| q.qualifier.eq_ignore_ascii_case(&qualifier) && code.as_ref().is_none_or(|c| *c == p.code);
+    let Some((product, entry)) = list.iter().find(wanted) else { return ERROR_INDEX_ABSENT };
+    match product.components.get(&entry.component) {
+        Some(path) if super::paths::to_unix(path).is_ok_and(|p| p.exists()) => give(path, buf, cch),
+        _ => ERROR_FILE_NOT_FOUND,
+    }
 }
 unsafe fn verify_package<T: Unit>(path: *const T) -> u32 {
     match T::read(path).and_then(|p| super::paths::to_unix(&p).ok()) {
@@ -1066,23 +1107,46 @@ unsafe extern "win64" fn MsiEnumClientsW(component: *const u16, index: u32, buf:
     enum_clients(component, index, buf)
 }
 unsafe extern "win64" fn MsiEnumComponentQualifiersW(
-    component: *const u16,
-    _index: u32,
-    _qualifier: *mut u16,
-    _qualifier_len: *mut u32,
-    _data: *mut u16,
-    _data_len: *mut u32,
+    category: *const u16,
+    index: u32,
+    qualifier: *mut u16,
+    qualifier_len: *mut u32,
+    data: *mut u16,
+    data_len: *mut u32,
 ) -> u32 {
-    unpublished(component)
+    enum_qualifiers(category, index, (qualifier, qualifier_len), (data, data_len))
 }
 unsafe extern "win64" fn MsiProvideQualifiedComponentW(
-    component: *const u16,
-    _qualifier: *const u16,
+    category: *const u16,
+    qualifier: *const u16,
     _mode: u32,
-    _path: *mut u16,
-    _path_len: *mut u32,
+    path: *mut u16,
+    path_len: *mut u32,
 ) -> u32 {
-    unpublished(component)
+    provide_qualified(category, qualifier, std::ptr::null(), path, path_len)
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn MsiProvideQualifiedComponentExW(
+    category: *const u16,
+    qualifier: *const u16,
+    _mode: u32,
+    product: *const u16,
+    _unused1: u32,
+    _unused2: u32,
+    path: *mut u16,
+    path_len: *mut u32,
+) -> u32 {
+    provide_qualified(category, qualifier, product, path, path_len)
+}
+/// Windows zählt mit, wie oft ein Feature benutzt wird; Nocta meldet nur seinen Stand
+unsafe extern "win64" fn MsiUseFeatureW(code: *const u16, feature: *const u16) -> i32 {
+    feature_state(code, feature)
+}
+unsafe extern "win64" fn MsiUseFeatureExW(code: *const u16, feature: *const u16, _mode: u32, reserved: u32) -> i32 {
+    if reserved != 0 {
+        return INSTALLSTATE_INVALIDARG;
+    }
+    feature_state(code, feature)
 }
 extern "win64" fn MsiSetExternalUIW(handler: usize, filter: u32, context: usize) -> usize {
     set_external_ui(true, handler, filter, context)
@@ -1091,23 +1155,46 @@ unsafe extern "win64" fn MsiEnumClientsA(component: *const u8, index: u32, buf: 
     enum_clients(component, index, buf)
 }
 unsafe extern "win64" fn MsiEnumComponentQualifiersA(
-    component: *const u8,
-    _index: u32,
-    _qualifier: *mut u8,
-    _qualifier_len: *mut u32,
-    _data: *mut u8,
-    _data_len: *mut u32,
+    category: *const u8,
+    index: u32,
+    qualifier: *mut u8,
+    qualifier_len: *mut u32,
+    data: *mut u8,
+    data_len: *mut u32,
 ) -> u32 {
-    unpublished(component)
+    enum_qualifiers(category, index, (qualifier, qualifier_len), (data, data_len))
 }
 unsafe extern "win64" fn MsiProvideQualifiedComponentA(
-    component: *const u8,
-    _qualifier: *const u8,
+    category: *const u8,
+    qualifier: *const u8,
     _mode: u32,
-    _path: *mut u8,
-    _path_len: *mut u32,
+    path: *mut u8,
+    path_len: *mut u32,
 ) -> u32 {
-    unpublished(component)
+    provide_qualified(category, qualifier, std::ptr::null(), path, path_len)
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn MsiProvideQualifiedComponentExA(
+    category: *const u8,
+    qualifier: *const u8,
+    _mode: u32,
+    product: *const u8,
+    _unused1: u32,
+    _unused2: u32,
+    path: *mut u8,
+    path_len: *mut u32,
+) -> u32 {
+    provide_qualified(category, qualifier, product, path, path_len)
+}
+/// Windows zählt mit, wie oft ein Feature benutzt wird; Nocta meldet nur seinen Stand
+unsafe extern "win64" fn MsiUseFeatureA(code: *const u8, feature: *const u8) -> i32 {
+    feature_state(code, feature)
+}
+unsafe extern "win64" fn MsiUseFeatureExA(code: *const u8, feature: *const u8, _mode: u32, reserved: u32) -> i32 {
+    if reserved != 0 {
+        return INSTALLSTATE_INVALIDARG;
+    }
+    feature_state(code, feature)
 }
 extern "win64" fn MsiSetExternalUIA(handler: usize, filter: u32, context: usize) -> usize {
     set_external_ui(false, handler, filter, context)
@@ -1149,10 +1236,8 @@ unsafe extern "win64" fn MsiReinstallProductA(code: *const u8, _mode: u32) -> u3
     reinstall(code)
 }
 
-/// Namen zu den Ordinalzahlen der msi.dll ab 5. Microsofts Importbibliothek nennt nur Zahlen, eine
-/// veröffentlichte Liste gibt es nicht. Die erste Fassung der DLL war im Wesentlichen alphabetisch
-/// durchnummeriert; geprüft ist die Reihe an den Aufrufen echter Installer-DLLs (WiX, Node.js) und
-/// von WinSCP (205).
+/// Namen zu den Ordinalzahlen der msi.dll ab 5, aus Microsofts Importbibliothek `Msi.Lib`
+/// (NuGet-Paket Microsoft.Windows.SDK.CPP.x64 10.0.26100.1).
 const ORDINALS: &[&str] = &[
     "MsiAdvertiseProductA",
     "MsiAdvertiseProductW",
@@ -1311,16 +1396,141 @@ const ORDINALS: &[&str] = &[
     "MsiViewExecute",
     "MsiViewFetch",
     "MsiViewGetErrorA",
+    "MsiViewGetErrorW",
     "MsiViewModify",
     "MsiDatabaseIsTablePersistentA",
     "MsiDatabaseIsTablePersistentW",
-    "MsiViewGetErrorW",
+    "MsiViewGetColumnInfo",
     "MsiRecordClearData",
+    "MsiEnableLogA",
+    "MsiEnableLogW",
+    "MsiFormatRecordA",
+    "MsiFormatRecordW",
+    "MsiGetComponentPathA",
+    "MsiGetComponentPathW",
+    "MsiApplyPatchA",
+    "MsiApplyPatchW",
+    "MsiAdvertiseScriptA",
+    "MsiAdvertiseScriptW",
+    "MsiGetPatchInfoA",
+    "MsiGetPatchInfoW",
+    "MsiEnumPatchesA",
+    "MsiEnumPatchesW",
+    "DllGetVersion",
+    "MsiGetProductCodeFromPackageCodeA",
+    "MsiGetProductCodeFromPackageCodeW",
+    "MsiCreateTransformSummaryInfoA",
+    "MsiCreateTransformSummaryInfoW",
+    "MsiQueryFeatureStateFromDescriptorA",
+    "MsiQueryFeatureStateFromDescriptorW",
+    "MsiConfigureProductExA",
+    "MsiConfigureProductExW",
+    "MsiInvalidateFeatureCache",
+    "MsiUseFeatureExA",
+    "MsiUseFeatureExW",
+    "MsiGetFileVersionA",
+    "MsiGetFileVersionW",
+    "MsiLoadStringA",
+    "MsiLoadStringW",
+    "MsiMessageBoxA",
+    "MsiMessageBoxW",
+    "MsiDecomposeDescriptorA",
+    "MsiDecomposeDescriptorW",
+    "MsiProvideQualifiedComponentExA",
+    "MsiProvideQualifiedComponentExW",
+    "MsiEnumRelatedProductsA",
+    "MsiEnumRelatedProductsW",
+    "MsiSetFeatureAttributesA",
+    "MsiSetFeatureAttributesW",
+    "MsiSourceListClearAllA",
+    "MsiSourceListClearAllW",
+    "MsiSourceListAddSourceA",
+    "MsiSourceListAddSourceW",
+    "MsiSourceListForceResolutionA",
+    "MsiSourceListForceResolutionW",
+    "MsiIsProductElevatedA",
+    "MsiIsProductElevatedW",
+    "MsiGetShortcutTargetA",
+    "MsiGetShortcutTargetW",
+    "MsiGetFileHashA",
+    "MsiGetFileHashW",
+    "MsiEnumComponentCostsA",
+    "MsiEnumComponentCostsW",
+    "MsiCreateAndVerifyInstallerDirectory",
+    "MsiGetFileSignatureInformationA",
+    "MsiGetFileSignatureInformationW",
+    "MsiProvideAssemblyA",
+    "MsiProvideAssemblyW",
+    "MsiAdvertiseProductExA",
+    "MsiAdvertiseProductExW",
+    "MsiNotifySidChangeA",
+    "MsiNotifySidChangeW",
+    "MsiOpenPackageExA",
+    "MsiOpenPackageExW",
+    "MsiDeleteUserDataA",
+    "MsiDeleteUserDataW",
+    "Migrate10CachedPackagesA",
+    "Migrate10CachedPackagesW",
+    "MsiRemovePatchesA",
+    "MsiRemovePatchesW",
+    "MsiApplyMultiplePatchesA",
+    "MsiApplyMultiplePatchesW",
+    "MsiExtractPatchXMLDataA",
+    "MsiExtractPatchXMLDataW",
+    "MsiGetPatchInfoExA",
+    "MsiGetPatchInfoExW",
+    "MsiEnumProductsExA",
+    "MsiEnumProductsExW",
+    "MsiGetProductInfoExA",
+    "MsiGetProductInfoExW",
+    "MsiQueryComponentStateA",
+    "MsiQueryComponentStateW",
+    "MsiQueryFeatureStateExA",
+    "MsiQueryFeatureStateExW",
+    "MsiDeterminePatchSequenceA",
+    "MsiDeterminePatchSequenceW",
+    "MsiSourceListAddSourceExA",
+    "MsiSourceListAddSourceExW",
+    "MsiSourceListClearSourceA",
+    "MsiSourceListClearSourceW",
+    "MsiSourceListClearAllExA",
+    "MsiSourceListClearAllExW",
+    "MsiSourceListForceResolutionExA",
+    "MsiSourceListForceResolutionExW",
+    "MsiSourceListEnumSourcesA",
+    "MsiSourceListEnumSourcesW",
+    "MsiSourceListGetInfoA",
+    "MsiSourceListGetInfoW",
+    "MsiSourceListSetInfoA",
+    "MsiSourceListSetInfoW",
+    "MsiEnumPatchesExA",
+    "MsiEnumPatchesExW",
+    "MsiSourceListEnumMediaDisksA",
+    "MsiSourceListEnumMediaDisksW",
+    "MsiSourceListAddMediaDiskA",
+    "MsiSourceListAddMediaDiskW",
+    "MsiSourceListClearMediaDiskA",
+    "MsiSourceListClearMediaDiskW",
+    "MsiDetermineApplicablePatchesA",
+    "MsiDetermineApplicablePatchesW",
+    "MsiMessageBoxExA",
+    "MsiMessageBoxExW",
+    "MsiSetExternalUIRecord",
+    "MsiGetPatchFileListA",
+    "MsiGetPatchFileListW",
+    "MsiBeginTransactionA",
+    "MsiBeginTransactionW",
+    "MsiEndTransaction",
+    "MsiJoinTransaction",
+    "MsiSetOfflineContextW",
+    "MsiEnumComponentsExA",
+    "MsiEnumComponentsExW",
+    "MsiEnumClientsExA",
+    "MsiEnumClientsExW",
+    "MsiGetComponentPathExA",
+    "MsiGetComponentPathExW",
 ];
 pub fn ordinal_name(n: u16) -> Option<&'static str> {
-    if n == 205 {
-        return Some("MsiEnumRelatedProductsW");
-    }
     ORDINALS.get(n.checked_sub(5)? as usize).copied()
 }
 
@@ -1393,6 +1603,12 @@ pub fn exports() -> super::ExportTable {
         MsiEnumComponentQualifiersA,
         MsiProvideQualifiedComponentW,
         MsiProvideQualifiedComponentA,
+        MsiProvideQualifiedComponentExW,
+        MsiProvideQualifiedComponentExA,
+        MsiUseFeatureW,
+        MsiUseFeatureA,
+        MsiUseFeatureExW,
+        MsiUseFeatureExA,
         MsiSetExternalUIW,
         MsiSetExternalUIA,
         MsiVerifyPackageW,
