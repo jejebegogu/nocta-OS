@@ -65,6 +65,6 @@ Item {
         visible: r.divider
         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: Theme.spacingLg
-        height: 1; color: Theme.colorDivider
+        height: 1; color: Theme.colorBorder
     }
 }

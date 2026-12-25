@@ -447,6 +447,14 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Some(other) => return json!({"ok": false, "error": format!("unbekannte Taste: {other}")}),
                 None => {}
             }
+            // Zwei Finger am Touchpad, Werte wie von libinput (positiv: nach unten scrollen)
+            if let Some(v) = req.get("scroll").and_then(Value::as_f64) {
+                use smithay::backend::input::{Axis, AxisSource};
+                use smithay::input::pointer::AxisFrame;
+                let pointer = state.seat.get_pointer().unwrap();
+                pointer.axis(state, AxisFrame::new(time).source(AxisSource::Finger).value(Axis::Vertical, v));
+                pointer.frame(state);
+            }
             let _ = state.display_handle.flush_clients();
             json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
         }

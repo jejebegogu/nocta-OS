@@ -33,7 +33,7 @@
     { "page": "Eingabe & Geräte", "title": "Logitech", "words": "logi options mx master g502 dpi maustasten gesten solaar" },
     { "page": "Eingabe & Geräte", "title": "Bildschirmtastatur", "words": "touch touchscreen finger tablet virtuelle tastatur osk tippen stift stylus pen" },
     { "page": "Eingabe & Geräte", "title": "Bildschirm automatisch drehen", "words": "touch rotation drehen hochkant hochformat querformat umklappen tablet lagesensor" },
-    { "page": "Eingabe & Geräte", "title": "Scrollrichtung", "words": "touchpad trackpad mousepad scrollen natürlich umkehren invertieren bildlauf richtung natural" },
+    { "page": "Eingabe & Geräte", "title": "Scrollrichtung invertieren", "words": "testfeld touchpad trackpad mousepad scrollen natürlich umkehren invertieren bildlauf richtung natural" },
     { "page": "Eingabe & Geräte", "title": "Drucker", "words": "drucken printer scanner cups" },
     { "page": "Leistung", "words": "speicher ram arbeitsspeicher swap zram prozessor cpu protokolle logs updates sicherheitsupdates ssh fernzugriff" },
     { "page": "Leistung", "title": "Sicherheitsupdates automatisch installieren", "words": "updates aktualisieren automatisch sicherheit" },

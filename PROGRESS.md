@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
+- Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
+  beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
+- Alle Seiten: Trennstrich neben jedem Gruppentitel, kräftigere Linien zwischen den Zeilen; Seitenleiste in Abschnitte geteilt.
+- Nachweis: headless durchgeklickt, Testfeld über IPC `pointer` mit `"scroll"` (Werte wie von libinput). Echtes Touchpad
+  weiter offen (KI-INPUT-004).
+
 ### 2026-12-25 · Eigene Suche in Umbra: „Um, what?“ (D-154)
 - SearXNG als eingesperrter Benutzerdienst, Seiten im Nocta-Look; Suchmaschine wechselbar unter Einstellungen →
   Browser (eigene, DuckDuckGo, Google, Bing).
