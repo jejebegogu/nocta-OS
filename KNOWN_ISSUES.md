@@ -732,8 +732,10 @@ fragt, ist ungeprüft.
 
 ## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
 Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
-durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Gegen echtes
-NetworkManager mit echtem WLAN ungeprüft (die Test-VM hat kein WLAN). Fehlt: versteckte Netze,
+durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Seit
+2026-12-25 prüft der Boot-Test Suchen und WPA2 mit echtem NetworkManager und simuliertem Funk (D-146);
+auf echter Hardware noch unbestätigt. Abbilder bis Pre-Alpha 0.60 haben kein `wpasupplicant` und finden
+kein WLAN: einmalig per Kabel oder USB-Tethering aktualisieren. Fehlt: versteckte Netze,
 WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
 
 ## KI-PRINT-001 · Drucken: erster Umfang (2026-12-23)

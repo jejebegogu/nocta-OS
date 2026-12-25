@@ -72,8 +72,28 @@ pub fn parse_known(text: &str) -> Vec<String> {
     text.lines().map(split_terse).filter(|f| f.len() >= 2 && f[1] == "802-11-wireless").map(|f| f[0].clone()).collect()
 }
 
+/// `nmcli` mit englischen Meldungen (Zustände und Fehler werden ausgewertet), aber UTF-8 für Netznamen.
+fn nmcli() -> std::process::Command {
+    let mut cmd = std::process::Command::new("nmcli");
+    cmd.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE");
+    cmd
+}
+
+/// `nmcli -t -f TYPE,STATE device` → Zustand der WLAN-Karte: „missing“ (keine erkannt),
+/// „unavailable“ (da, kann aber nicht suchen: Funk aus, wpa_supplicant oder Firmware fehlt), „ready“.
+pub fn wifi_device(text: &str) -> &'static str {
+    let states: Vec<String> = text.lines().map(split_terse).filter(|f| f.len() >= 2 && f[0] == "wifi").map(|f| f[1].clone()).collect();
+    if states.is_empty() {
+        "missing"
+    } else if states.iter().all(|s| s == "unavailable" || s == "unmanaged") {
+        "unavailable"
+    } else {
+        "ready"
+    }
+}
+
 fn run(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("nmcli").args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    let out = nmcli().args(args).stderr(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -96,6 +116,7 @@ pub fn state_json(rescan: bool) -> Value {
         .unwrap_or_default();
     json!({
         "enabled": radio.trim() == "enabled",
+        "device": wifi_device(&run(&["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default()),
         "networks": list.iter().map(|n| json!({"ssid": n.ssid, "signal": n.signal, "security": n.security, "active": n.active, "known": n.known})).collect::<Vec<_>>(),
         "wired": wired,
     })
@@ -104,7 +125,7 @@ pub fn state_json(rescan: bool) -> Value {
 /// Mit einem WLAN verbinden. Ohne Passwort: offenes oder gespeichertes Netz. Ergebnis: (ok, Meldung).
 pub fn connect(ssid: &str, password: Option<&str>) -> (bool, String) {
     use std::io::Write;
-    let mut cmd = std::process::Command::new("nmcli");
+    let mut cmd = nmcli();
     if password.is_some() {
         cmd.arg("--ask");
     }
@@ -180,6 +201,14 @@ mod tests {
     fn known_profiles_only_wifi() {
         let t = "Zuhause:802-11-wireless\nKabelgebunden 1:802-3-ethernet\nlo:loopback\n";
         assert_eq!(parse_known(t), ["Zuhause"]);
+    }
+
+    #[test]
+    fn wifi_device_state() {
+        assert_eq!(wifi_device("ethernet:connected\nloopback:connected (externally)\n"), "missing");
+        assert_eq!(wifi_device("wifi:unavailable\nwifi-p2p:disconnected\nethernet:connected\n"), "unavailable");
+        assert_eq!(wifi_device("wifi:disconnected\n"), "ready");
+        assert_eq!(wifi_device("wifi:unavailable\nwifi:connected\n"), "ready", "eine von zwei Karten reicht");
     }
 
     #[test]

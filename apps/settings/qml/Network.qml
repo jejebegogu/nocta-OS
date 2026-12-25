@@ -104,8 +104,11 @@ ColumnLayout {
         }
         NRow {
             visible: !!page.wifi && page.wifi.enabled && page.wifi.networks.length === 0
-            title: "Suche nach Netzen …"
-            subtitle: "Keine Netze in Reichweite gefunden."
+            title: !page.wifi ? "" : page.wifi.device === "missing" ? "Keine WLAN-Karte erkannt"
+                : page.wifi.device === "unavailable" ? "WLAN-Karte ist nicht bereit" : "Suche nach Netzen …"
+            subtitle: !page.wifi ? "" : page.wifi.device === "missing" ? "Nocta findet kein WLAN-Gerät. Vielleicht fehlt der Treiber."
+                : page.wifi.device === "unavailable" ? "Die Karte ist da, kann aber nicht nach Netzen suchen."
+                : "Keine Netze in Reichweite gefunden."
             divider: false
         }
         Repeater {
