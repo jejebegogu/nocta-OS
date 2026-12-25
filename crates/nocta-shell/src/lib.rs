@@ -13,6 +13,8 @@ pub mod bar;
 pub mod brand;
 pub mod calc;
 pub mod canvas;
+pub mod clipboard;
+pub mod clipview;
 pub mod control;
 pub mod desktop;
 pub mod devices;

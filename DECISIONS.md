@@ -1519,7 +1519,21 @@ Nocta-Dialog, zwei gewählte Bilder kommen als filePaths an; showSaveDialog lief
 GTK-Dialog. Der Dialog ist ein eigenes Fenster, nicht an das App-Fenster gebunden (parent_window
 wird noch nicht ausgewertet).
 
-## D-135 · 2026-12-24 · angenommen · App-Bilder sofort zeichnen, Vollbild wie Wine/Proton es meldet
+## D-136 · 2026-12-25 · angenommen · Eigener Zwischenablage-Verlauf mit Bildern (statt cliphist)
+**Kontext:** Der Auftraggeber will Bilder im Verlauf ganz sehen; bisher stand dort nur „Bild oder Datei“.
+Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch große Bildschirmfotos.
+**Entscheidung:** `nocta-ctl clipboard watch` sammelt über `wl-paste --watch` selbst. Jeder Eintrag ist
+eine Datei in ~/.cache/nocta/clipboard (nur für den Benutzer lesbar), Bilder unverändert, daneben eine
+Vorschau für die Liste. Grenzen: 200 Einträge, 100 MB je Eintrag, 500 MB zusammen. Vorrang hat
+text/uri-list vor Text vor Bild (Tabellen bieten Zellen auch als Bild an). Was ein Passwortmanager als
+vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 572 × 240, Text
+bis drei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
+50 Einträge aus cliphist werden einmal übernommen. Läuft das Sammeln nicht, startet Super+V es.
+**Alternativen:** cliphist behalten und nur dekodieren (verworfen: 5-MB-Grenze, jedes Öffnen packte
+alle Bilder neu aus).
+**Folgen:** Ersetzt D-053 für den Verlauf. Grenzen in KI-SHELL-005.
+
+## D-137 · 2026-12-24 · angenommen · App-Bilder sofort zeichnen, Vollbild wie Wine/Proton es meldet
 **Kontext:** The Last Caretaker (Proton) lief beim Auftraggeber mit rund 59 Bildern je Sekunde und
 ruckelte, Leiste und Dock lagen über dem Spiel. Im Code gefunden: (1) Unter DRM löste ein neues App-Bild
 kein Zeichnen aus, es wartete auf den 16-ms-Taktgeber oder einen laufenden VBlank. (2) smithay liest
@@ -1530,8 +1544,36 @@ freigegebene Puffer gingen nur alle 16 ms an die Apps. Jedes Spielbild ließ au�
 **Entscheidung:** Ein Commit zeichnet den Bildschirm des Fensters gleich nach dem Bedienen der Clients
 (`drm::kick_commit`), begrenzt durch den VBlank. Bilder ohne sichtbare Änderung bremst `pacing.rs`
 (2 ms, Frame-Callbacks höchstens einmal je Bildwechsel). Nach jeder Runde der Ereignisschleife wird an
-die Clients ausgeliefert. Nocta liest `_NET_WM_STATE` beim Abbilden selbst
+die Clients ausgeliefert. Die Lage normaler X11-Fenster bestimmt allein Nocta; verspätete
+ConfigureNotify schoben ein frisches Vollbild kurz an den alten Platz zurück. Nocta liest `_NET_WM_STATE` beim Abbilden selbst
 und behandelt randlose X11-Fenster in Bildschirmgröße als Vollbild, bis sie kleiner werden. Menüs,
 Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ein Vollbild nicht.
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
 **Folgen:** KI-GAME-001.
+
+## D-139 · 2026-12-25 · angenommen · Vollbild direkt auf den Bildschirm, Vorrang für den Compositor, billigeres Glas
+**Kontext:** Der Auftraggeber fragte, was sich an der Leistung noch verbessern lässt. Sein Fehlerbericht
+(RTX 5070 Ti, 3440×1440 mit 165 Hz) zeigte Glas-Berechnungen bis 357 ms und 71 verspätete
+Mausbewegungen in 25 Minuten. Im Code gefunden: (1) App-Puffer trugen keinen Vermerk, von welcher Karte sie stammen;
+Smithay gab deshalb nie ein Spiel direkt an den Bildschirm, jedes Bild wurde kopiert. (2) Unter einem
+Vollbild entstanden Hintergrund, Widgets, alle Fenster und ihr Glas weiter, und die Apps dort zeichneten
+im vollen Takt. (3) Der EGL-Kontext und der Hauptthread hatten normalen Rang, mussten also hinter dem
+Spiel warten. (4) Jede Glas-Berechnung forderte rund elf Texturen neu an, und die Lichtkante war je
+Fenster ein durchsichtiges Bild in voller Fenstergröße.
+**Entscheidung:**
+- Ein Vollbild, das den Bildschirm undurchsichtig füllt, ersetzt alles darunter (`render::covering`).
+  Verdeckte Apps bekommen einmal je Sekunde einen Frame-Callback. Laufen darunter Animationen oder ein
+  Schließen, wird ausnahmsweise alles gezeichnet.
+- Dieses Vollbild darf die Hauptebene des Bildschirms übernehmen (Direct Scanout), in jedem Format, das
+  sie lesen kann; das Spiel bekommt diese Formate empfohlen. Lehnt der Treiber ein Bild ab, ist es für
+  die Sitzung aus. `NOCTA_SCANOUT=off` schaltet es ab. Zusatzebenen (Overlay) bleiben ungenutzt; niri
+  lässt sie ebenfalls aus, weil sie auf mancher Hardware Bilder kosten.
+- EGL-Kontext mit hohem Rang, Hauptthread mit niedrigster Echtzeit-Stufe (`priority.rs`,
+  `limits.d/60-nocta.conf`). Gestartete Programme erben beides nicht. Nicht bei virtueller Grafik.
+- Glas-Texturen kommen aus einem Vorrat, die Lichtkante besteht aus vier Randstreifen.
+- Mausbewegung mit ausgeblendetem Zeiger löst kein Bild mehr aus.
+- System: `vm.max_map_count`, `vm.page-cluster`, `kernel.split_lock_mitigate`; NVIDIA-Shader-Cache 10 GB.
+**Alternativen:** Tearing und GameMode (zurückgestellt), `cap_sys_nice` auf dem Programm (verworfen: Dann
+ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergrenze (verworfen: füllt
+die Platte).
+**Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.

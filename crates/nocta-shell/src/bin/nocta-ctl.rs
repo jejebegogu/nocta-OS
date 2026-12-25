@@ -41,6 +41,8 @@
 //! nocta-ctl wallpaper set all|BILDSCHIRM QUELLE [fill|fit] [0-100] → Hintergrund setzen
 //!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
 //! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
+//! nocta-ctl clipboard watch            → Zwischenablage-Verlauf sammeln, bis die Sitzung endet
+//! nocta-ctl clipboard store            → aktuellen Inhalt ablegen (ruft wl-paste --watch auf)
 //! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
@@ -492,6 +494,13 @@ fn main() {
         ["autostart"] => {
             println!("{}", nocta_shell::apps::autostart_json());
             true
+        }
+        ["clipboard", what @ ("watch" | "store")] => {
+            let r = if *what == "watch" { nocta_shell::clipboard::watch() } else { nocta_shell::clipboard::store() };
+            if let Err(e) = &r {
+                eprintln!("nocta-ctl: {e}");
+            }
+            r.is_ok()
         }
         ["wallpaper", rest @ ..] => {
             let r = nocta_shell::wallpaper::command(rest);

@@ -19,15 +19,28 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
-- D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
-  Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests
-  nocta-portal files::tests. Mit der echten Claude-App noch nicht auf Hardware gesehen.
-### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-135)
+### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
+- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm;
+  Nocta hat Vorrang auf Grafikkarte und Prozessor; Glas und Lichtkante brauchen weniger Speicher.
+- Nachweis: `fullscreen_pauses_covered_windows_and_brings_them_back`, `rim_parts_match_the_whole`,
+  `priority::tests`. Bildvergleich vorher/nachher mit zwei Fenstern: kein Pixel anders. Gemessen mit
+  Software-Rendering: Fenster ziehen rund 510 → 395 ms Hauptthread für 75 Bilder, Vollbild 2,8 → 2,1 ms
+  je Bild, verdeckte App 240 → 50 ms in 8 s. Auf NVIDIA nicht gemessen (KI-PERF-001).
+### 2026-12-25 · Zwischenablage-Verlauf zeigt Bilder (D-136)
+- Super+V zeigt Bilder ganz und groß, kopierte Dateien mit Namen (eine Bilddatei mit Vorschau), Text bis
+  drei Zeilen. Bilder über 5 MB fielen vorher ganz aus dem Verlauf, jetzt bleiben sie vollständig.
+- Nachweis: `tests/system/test_clipboard.sh` (Bild über 5 MB kommt nach Super+V und Enter Byte für Byte
+  zurück, Datei als text/uri-list), Einheitentests in clipboard.rs und clipview.rs; headless bei 100 und
+  200 % angesehen, Übernahme aus echtem cliphist. Auf echter Hardware nicht geprüft.
+### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-137)
 - Neue App-Bilder warten nicht mehr auf den 16-ms-Takt; Proton-Spiele starten im echten Vollbild auf dem
   verlangten Bildschirm, Leiste und Dock treten zurück.
 - Nachweis: `pacing::tests` (Simulation), `tests/x11_games.rs` (schlägt ohne die Änderung fehl). Auf
   NVIDIA-Hardware und mit einem echten Proton-Spiel nicht geprüft (KI-GAME-001).
+### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
+- D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
+  Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests
+  nocta-portal files::tests. Mit der echten Claude-App noch nicht auf Hardware gesehen.
 ### 2026-12-24 · Bildschirm und Fenster teilen (D-134)
 - In Discord und allen anderen Apps scheiterte die Freigabe immer. Jetzt fragt ein eigenes Fenster mit
   Vorschaubildern, welcher Bildschirm oder welches Fenster geteilt wird.

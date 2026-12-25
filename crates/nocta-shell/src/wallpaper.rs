@@ -128,6 +128,15 @@ fn shrink(p: Picture, edge: i32) -> Picture {
     Picture { width: w, height: h, pixels }
 }
 
+/// Kleine Fassung eines Bilds, die ganz in `max` passt, und die Maße des Originals (aufrecht)
+pub fn preview(data: &[u8], max: (i32, i32)) -> Result<(Picture, (i32, i32)), String> {
+    let turn = if data.starts_with(&[0xFF, 0xD8]) { orientation(data) } else { 1 };
+    let pic = upright(&decode(data, MAX_SOURCE)?, turn);
+    let (w, h) = (pic.width, pic.height);
+    let k = (max.0 as f32 / w as f32).min(max.1 as f32 / h as f32);
+    Ok((shrink(pic, (w.max(h) as f32 * k).floor().max(1.0) as i32), (w, h)))
+}
+
 /// Kennung: lesbarer Dateiname plus Prüfsumme des Inhalts (dasselbe Bild kommt nur einmal vor)
 fn own_id(path: &Path, data: &[u8]) -> String {
     let sum = data.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3));

@@ -406,7 +406,7 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 
-fn percent_decode(s: &str) -> std::path::PathBuf {
+pub(crate) fn percent_decode(s: &str) -> std::path::PathBuf {
     use std::os::unix::ffi::OsStringExt;
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
