@@ -25,6 +25,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
   Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
 
+### 2026-12-26 · Ton mit Echtzeit-Vorrang, Azahar startet auf NVIDIA mit Vulkan (D-167)
+- rtkit im Abbild und als Abhängigkeit von nocta-desktop; der Boot-Test meldet `ton=ok`, wenn PipeWire Vorrang hat.
+- Azahar 2127.1.1 im headless-Compositor mit nachgestelltem NVIDIA-EGL: vorher die Meldung vom Haupt-PC, mit dem Startwert
+  startet es ohne sie. Test `azahar_gets_vulkan_on_nvidia_once`. Auf der echten Karte noch nicht geprüft.
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.

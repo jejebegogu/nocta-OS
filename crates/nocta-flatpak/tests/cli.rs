@@ -41,3 +41,33 @@ fn search_show_install() {
     assert!(!ok);
     assert!(out.contains("Nothing matches"), "{out}");
 }
+
+/// Azahar bekommt nach der Installation Vulkan, aber nur mit NVIDIA-Treiber und ohne eigene Einstellungen (D-167)
+#[test]
+fn azahar_gets_vulkan_on_nvidia_once() {
+    let home = std::env::temp_dir().join(format!("nocta-azahar-{}", std::process::id()));
+    let ini = home.join(".var/app/org.azahar_emu.Azahar/config/azahar-emu/qt-config.ini");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let nvidia = home.join("version");
+    let install = || {
+        let o = Command::new(env!("CARGO_BIN_EXE_nocta-flatpak"))
+            .args(["--json", "install", "org.azahar_emu.Azahar"])
+            .env("HOME", &home)
+            .env("NOCTA_FLATPAK_BIN", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-flatpak"))
+            .env("NOCTA_APP_DEFAULTS", concat!(env!("CARGO_MANIFEST_DIR"), "/../../system/overlay/usr/lib/nocta/app-defaults"))
+            .env("NOCTA_NVIDIA_PROC", &nvidia)
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+    };
+    install();
+    assert!(!ini.exists(), "ohne NVIDIA bleibt Azahar, wie es ist");
+    std::fs::write(&nvidia, "").unwrap();
+    install();
+    assert_eq!(std::fs::read_to_string(&ini).unwrap(), "[Renderer]\ngraphics_api\\default=false\ngraphics_api=2\n");
+    std::fs::write(&ini, "eigene").unwrap();
+    install();
+    assert_eq!(std::fs::read_to_string(&ini).unwrap(), "eigene", "vorhandene Einstellungen bleiben");
+    let _ = std::fs::remove_dir_all(&home);
+}

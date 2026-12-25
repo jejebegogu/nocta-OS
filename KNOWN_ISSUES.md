@@ -1006,3 +1006,8 @@ X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelt
 Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headless mit nachgestelltem Schalter. Warum der
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
+
+## KI-AUDIO-003 · Knackender Ton in Azahar: Wirkung am Haupt-PC offen (2026-12-26)
+PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
+100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
+selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).

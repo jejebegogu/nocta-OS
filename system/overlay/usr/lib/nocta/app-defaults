@@ -1,0 +1,18 @@
+#!/bin/sh
+# Startwerte für frisch installierte Flathub-Apps (D-167). Aufruf nach der Installation, als Benutzer:
+#   app-defaults APP-ID
+# Schreibt nur, wenn die App noch keine Einstellungen hat; was der Benutzer gewählt hat, bleibt.
+set -u
+nvidia="${NOCTA_NVIDIA_PROC:-/proc/driver/nvidia/version}"
+conf="$HOME/.var/app/${1:?}/config"
+case "$1" in
+    org.azahar_emu.Azahar)
+        # Azahar nimmt OpenGL und braucht es in mehreren Threads. Qt meldet das unter Wayland mit
+        # NVIDIA-Treiber als „nicht möglich“ (QTBUG-95817), jedes Spiel endet dann mit „OpenGL shared
+        # contexts are not supported“. Mit Vulkan (2) läuft es.
+        [ -e "$nvidia" ] || exit 0
+        ini="$conf/azahar-emu/qt-config.ini"
+        [ -e "$ini" ] && exit 0
+        mkdir -p "${ini%/*}" && printf '[Renderer]\ngraphics_api\\default=false\ngraphics_api=2\n' > "$ini"
+        ;;
+esac

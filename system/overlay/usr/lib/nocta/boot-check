@@ -196,6 +196,13 @@ login_check() {
         msg="$msg login=ok"
         nocta-compositor ipc "$s_sock" '{"cmd":"screenshot","path":"/tmp/nocta-session.png"}' | grep -q '"ok":true' \
             && send_shot 4 /tmp/nocta-session.png && msg="$msg sessionshot=ok"
+        # Ton mit Echtzeit-Vorrang (D-167): PipeWire bekommt ihn in der Sitzung über rtkit
+        a_uid=$(id -u nocta)
+        runuser -u nocta -- env XDG_RUNTIME_DIR="/run/user/$a_uid" systemctl --user start pipewire.service 2>/dev/null
+        sleep 2
+        a_rt=$(ps -Lo comm=,rtprio= -p "$(systemctl --user -M nocta@ show -p MainPID --value pipewire.service 2>/dev/null)" 2>/dev/null | tr -s ' \n' ' ')
+        log "NOCTA-DRM-LOG: ton: $a_rt"
+        echo "$a_rt" | grep -q 'data-loop[^ ]* [0-9]' && msg="$msg ton=ok"
         # polkit-Agent läuft in der Sitzung des Benutzers (D-022)
         pgrep -u nocta -f nocta-polkit-agent >/dev/null && msg="$msg polkitagent=ok" \
             || log "NOCTA-DRM-LOG: polkit-agent läuft nicht: $(grep -i polkit /home/nocta/.local/state/nocta/session.log | tail -n 3 | tr '\n' ' ')"
