@@ -1691,3 +1691,14 @@ Regler: Einstellungen → Browser (`nocta-ctl set browser_*`). Standardbrowser w
 und schützen nichts; Chromium nimmt sie nur aus dem Systemordner an, in den nur root schreibt.
 **Alternativen:** Eigener Chromium-Bau (Stunden je Bau, jede Sicherheitslücke selbst nachziehen);
 Qt WebEngine (kaum Erweiterungen); Glas über ein halbdurchsichtiges Thema (kann Chromium unter Linux nicht).
+
+## D-147 · 2026-12-25 · angenommen · Bildschirmhelligkeit über logind statt brightnessctl
+**Kontext:** Auf dem Framework Laptop 12 bewegte sich der Helligkeitsregler, der Bildschirm blieb gleich
+hell. `/sys/class/backlight/*/brightness` darf nur root schreiben. Debians brightnessctl kann logind nicht
+und braucht die udev-Regel aus `brightness-udev`; das ist nur empfohlen, und Nocta installiert ohne
+empfohlene Pakete. Der Regler zeigte trotzdem den neuen Wert.
+**Entscheidung:** `control::set_backlight` ruft `SetBrightness` der eigenen logind-Sitzung auf; das darf
+die aktive Sitzung ohne Sonderrechte. Rückfall ist direktes Schreiben mit eigener udev-Regel
+(`82-nocta-backlight.rules`, Gruppe video, ab dem nächsten Neustart). Scheitert beides, springt der
+Regler auf den echten Wert zurück und der Grund steht im Protokoll. brightnessctl entfällt.
+**Alternativen:** `brightness-udev` nachziehen (neue Paketabhängigkeit, je Schritt ein Prozessstart).

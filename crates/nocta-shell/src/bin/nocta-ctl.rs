@@ -718,10 +718,10 @@ fn media(key: &str) -> bool {
             ok
         }
         "brightness-up" | "brightness-down" => {
-            let Some(b) = control::read().brightness else { return false };
+            let Some(b) = control::read_backlight(std::path::Path::new("/")) else { return false };
             let next = if key == "brightness-up" { (b + 0.05).min(1.0) } else { (b - 0.05).max(0.02) };
             let ok = control::set_brightness(next);
-            osd("brightness", Some(next), false);
+            osd("brightness", Some(if ok { next } else { b }), false);
             ok
         }
         "play-pause" | "next" | "previous" => {
