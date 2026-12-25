@@ -586,7 +586,7 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert). Auf dem Schreibtisch gibt es
 nichts auszuwählen: Nocta zeigt dort keine Dateien aus dem Ordner „Schreibtisch“ an, nur Widgets.
 
-## KI-FILES-006 · Angeheftete Ordner: Grenzen (D-164)
+## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
 Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
 Feste Orte lassen sich weder ausblenden noch umsortieren.
@@ -699,6 +699,11 @@ ob Flathub erreichbar ist. Offen: keine App-Symbole (Anfangsbuchstabe statt Icon
 Flatpak-Apps nur per `flatpak uninstall`, Updates nur über den täglichen Timer (nicht auf der
 Seite „Updates“), Fortschritt beim Installieren ist eine Schätzung (flatpak meldet ohne Terminal
 keine Prozente).
+
+## KI-FILES-006 · „Öffnen mit“ und „Ausführen“: erster Umfang (2026-12-26)
+Installierte Windows-Programme bekommen die Datei als `Z:\…` angehängt; ob ein Programm das annimmt, hängt von ihm ab.
+„Immer“ gilt je Dateiart, nicht je Endung, und fehlt bei Dateien, deren Art niemand erkennt. Ob eine .bat das Java
+von Linux findet, ist ungeprüft (sonst die .sh oder .jar nehmen).
 
 ## KI-FILES-004 · Laufwerke: erster Umfang (2026-12-23)
 Erkennung aus lsblk mit Testdaten wie auf dem PC des Auftraggebers geprüft (`fs-test`
