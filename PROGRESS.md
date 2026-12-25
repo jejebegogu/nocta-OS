@@ -811,3 +811,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Stapel (D-099): Nur das oberste Fenster an einer Stelle zählt (keine Treffer durch ein Fenster hindurch auf verdeckte Titelleisten); neue Lage oder Größe (X11-Configure, Maximieren, Vollbild) legt kein Fenster mehr nach oben. Nachweis: Headless-Tests, die auf dem alten Stand rot sind.
 - Leiste und Schnelleinstellungen zeigen Ethernet, wenn kein WLAN verbunden ist. Dock und Fenstersymbole: die genaueste Starterdatei gewinnt (Terminals hatten teils das Steam-Symbol). Paketquelle: ein älterer Lauf überschreibt kein neueres Paket mehr.
 - Auf dem echten PC noch ungesehen; kommt mit dem nächsten Update.
+
+### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-143)
+- `nocta-gpu-wach` läuft von selbst mit, solange ein Proton-Spiel offen ist. Nachweis: Test auf Mesas llvmpipe (Aufgaben laufen durch, sauberes Ende), `tests/x11_games.rs` (startet nur bei `steam_app_*`, endet danach). Wirkung auf der RTX 5070 Ti ungeprüft (KI-GAME-002).

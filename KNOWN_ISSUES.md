@@ -918,3 +918,16 @@ Nutzern seltener auftritt (https://github.com/NVIDIA/open-gpu-kernel-modules/iss
 direct=true“. Auf anderen Karten ist es an und auf Hardware noch nicht gesehen; `off` schaltet es ab.
 Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=…“ und „Hauptthread läuft mit
 Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.
+
+## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
+- Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
+  einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.
+  Native Linux-Spiele und Spiele außerhalb von Steam starten ihn nicht. Kein Anti-Cheat-Anbieter hat
+  das Verfahren geprüft; es fasst das Spiel nicht an.
+- Offen, nicht von Nocta behebbar: In den offenen Modulen 620.70 bis 620.85 kann ein fehlgeschlagener
+  Speichereintrag den ganzen Desktop einfrieren (NVIDIA/open-gpu-kernel-modules#1540, Vorschlag #1542).
+  Kennzeichen im Kernelprotokoll: `intermapRegisterDmaMapping: Failed to insert new mapping node`. Der
+  Fehler liegt im Teil, den NVIDIAs DKMS-Paket fertig übersetzt mitbringt (`nv-kernel.o_binary`), ein
+  DKMS-Patch erreicht ihn nicht. Bis NVIDIA ihn behebt, hilft laut Berichten, den Grafikspeicher nicht
+  ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
+- ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
