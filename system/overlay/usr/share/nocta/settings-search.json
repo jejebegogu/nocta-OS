@@ -34,6 +34,8 @@
     { "page": "Eingabe & Geräte", "title": "Bildschirmtastatur", "words": "touch touchscreen finger tablet virtuelle tastatur osk tippen stift stylus pen" },
     { "page": "Eingabe & Geräte", "title": "Berührungen anzeigen", "words": "touch touchscreen finger kreis blase bubble punkt tippen klick" },
     { "page": "Eingabe & Geräte", "title": "Bildschirm automatisch drehen", "words": "touch rotation drehen hochkant hochformat querformat umklappen tablet lagesensor" },
+    { "page": "Eingabe & Geräte", "title": "Scrollgeschwindigkeit", "words": "touchpad trackpad scrolltempo scrollen schnell langsam härte empfindlichkeit bildlauf speed" },
+    { "page": "Eingabe & Geräte", "title": "Mausrad", "words": "scrollgeschwindigkeit scrolltempo scrollen schnell langsam bildlauf wheel speed" },
     { "page": "Eingabe & Geräte", "title": "Scrollrichtung invertieren", "words": "testfeld touchpad trackpad mousepad scrollen natürlich umkehren invertieren bildlauf richtung natural" },
     { "page": "Eingabe & Geräte", "title": "Drucker", "words": "drucken printer scanner cups" },
     { "page": "Leistung", "words": "speicher ram arbeitsspeicher swap zram prozessor cpu protokolle logs updates sicherheitsupdates ssh fernzugriff" },

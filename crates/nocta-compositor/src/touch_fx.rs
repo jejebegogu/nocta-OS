@@ -1,4 +1,4 @@
-//! Kreis unter jedem Finger auf dem Touchscreen (D-156): wächst beim Berühren, folgt dem Finger,
+//! Kreis unter jedem Finger auf dem Touchscreen (D-158): wächst beim Berühren, folgt dem Finger,
 //! läuft beim Loslassen auseinander und verblasst. Liegt über allen Fenstern, auch über Vollbild.
 //!
 //! Ein ruhender Finger braucht kein neues Bild. Die Bildschirmtastatur hebt ihre Tasten selbst

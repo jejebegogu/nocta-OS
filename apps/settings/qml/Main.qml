@@ -616,6 +616,16 @@ Window {
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
+                        visible: !!win.st.touchpad
+                        title: "Mausrad"
+                        subtitle: "Wie weit eine Raste scrollt, in allen Apps."
+                        ScrollSpeed {
+                            speed: win.st.touchpad && win.st.touchpad.wheel_speed ? win.st.touchpad.wheel_speed : 1
+                            name: "Scrollgeschwindigkeit am Mausrad"
+                            onPicked: (v) => ctl.set("wheel_speed", v.toString())
+                        }
+                    }
+                    NRow {
                         title: "Zum Finden schütteln"
                         subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Schnelles Hin- und Herbewegen macht den Zeiger kurz groß."
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.shake; onToggled: ctl.set("shake_to_find", checked ? "on" : "off") }
@@ -724,6 +734,8 @@ Window {
                     active: visible && win.visible
                     inverted: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
                     onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
+                    speed: win.st.touchpad && win.st.touchpad.speed ? win.st.touchpad.speed : 1
+                    onSpeedPicked: (v) => ctl.set("scroll_speed", v.toString())
                     Layout.fillWidth: true
                 }
 
