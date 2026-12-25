@@ -137,11 +137,11 @@ S
     fi
 
     verknuepfung() {
-        printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=sh -c "systemctl --user %s nocta-bau.service && notify-send -a Nocta-Bau \\"%s\\""\nCategories=System;\n' \
-            "$2" "$3" "$4" "$5" "$6" > "$APPS/nocta-bau-$1.desktop"
+        printf '[Desktop Entry]\nType=Application\nName=%s\nName[de]=%s\nComment=%s\nComment[de]=%s\nIcon=%s\nExec=sh -c "systemctl --user %s nocta-bau.service && notify-send -a Nocta-Bau \\"%s\\""\nCategories=System;\n' \
+            "$2" "$3" "$4" "$5" "$6" "$7" "$8" > "$APPS/nocta-bau-$1.desktop"
     }
-    verknuepfung pausieren "Nocta-Bau pausieren" "Bau-VM bis zur nächsten Anmeldung anhalten" media-playback-pause stop "Bau-VM ist aus"
-    verknuepfung weitermachen "Nocta-Bau weitermachen" "Bau-VM wieder starten" media-playback-start start "Bau-VM läuft"
+    verknuepfung pausieren "Nocta-Bau: pause" "Nocta-Bau pausieren" "Stop the build VM until the next sign-in" "Bau-VM bis zur nächsten Anmeldung anhalten" media-playback-pause stop "Bau-VM ist aus"
+    verknuepfung weitermachen "Nocta-Bau: resume" "Nocta-Bau weitermachen" "Start the build VM again" "Bau-VM wieder starten" media-playback-start start "Bau-VM läuft"
     printf '\e[32mFertig! Dieser PC baut ab jetzt mit, solange Nocta läuft und du angemeldet bist.\e[0m\n'
 }
 # Erst ganz laden, dann ausführen (curl | bash)

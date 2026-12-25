@@ -21,7 +21,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ## Verlauf
 ### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-163)
 - `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
-- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …).
+- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
+  aber Pakete laden langsamer).
+
+### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
+- Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
+  und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
+- Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
+  Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
 
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.

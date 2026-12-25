@@ -3,6 +3,7 @@
 //! in einer gemeinsamen Datei.
 
 use crate::agenda::Agenda;
+use crate::build_vm::{self, Vm};
 use crate::calc::Calc;
 use crate::canvas::Rect;
 use crate::pages::{Hit, Page};
@@ -36,6 +37,8 @@ pub struct Live {
     calc_file: Option<std::path::PathBuf>,
     pub copied: Option<Instant>,
     pub slow: Arc<Mutex<Slow>>,
+    /// Bau-VM dieses PCs (Widget „Nocta-Bau“)
+    pub build: Arc<Mutex<build_vm::State>>,
     /// Verlauf der Auslastung (CPU, RAM) in Prozent, neueste zuletzt
     pub load: Vec<(f32, f32)>,
     last_stat: Option<(u64, u64)>,
@@ -72,6 +75,7 @@ impl Live {
             calc_file: None,
             copied: None,
             slow: Arc::default(),
+            build: Arc::default(),
             load: Vec::new(),
             last_stat: None,
             month: 0,
@@ -105,6 +109,25 @@ impl Live {
                 std::thread::sleep(Duration::from_secs(5));
             }
         });
+    }
+
+    /// Stand der Bau-VM verfolgen, solange `want` ihn braucht
+    pub fn spawn_build(&self, want: impl Fn() -> bool + Send + 'static, wake: impl Fn() + Send + 'static) {
+        let build = self.build.clone();
+        std::thread::spawn(move || loop {
+            if want() {
+                let next = build_vm::State::read();
+                let old = std::mem::replace(&mut *build.lock().unwrap(), next.clone());
+                if old != next {
+                    wake();
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        });
+    }
+
+    pub fn build(&self) -> build_vm::State {
+        self.build.lock().unwrap().clone()
     }
 
     pub fn apply(&mut self, c: &crate::island::Config) {
@@ -264,6 +287,16 @@ impl Live {
             }
             Hit::System => {
                 spawn("nocta-tasks", &[]);
+            }
+            Hit::BuildStart | Hit::BuildPause => {
+                let on = h == Hit::BuildStart;
+                if build_vm::switch(on) {
+                    // Gleich zeigen, der Hintergrundfaden liest den echten Stand nach
+                    self.build.lock().unwrap().vm = if on { Vm::Starting } else { Vm::Stopping };
+                }
+            }
+            Hit::BuildLog => {
+                spawn("xdg-open", &[&build_vm::url(self.build().job.as_ref())]);
             }
             Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open(_) | Hit::Text => {}
         }

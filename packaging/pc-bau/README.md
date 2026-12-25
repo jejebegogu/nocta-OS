@@ -30,7 +30,8 @@ Voraussetzung: Nocta, SVM im BIOS an, 16 GB Arbeitsspeicher, 100 GB frei.
 
 Danach startet die VM mit jeder Anmeldung. In der App-Übersicht liegen „Nocta-Bau pausieren“ und „Nocta-Bau
 weitermachen“; Pause gilt bis zur nächsten Anmeldung. Der Bau nimmt nur Rechenzeit, die sonst niemand
-braucht. Stand ansehen: `systemctl --user status nocta-bau`, Konsole der VM: `~/.local/share/nocta-bau/konsole.log`.
+braucht. Woran sie arbeitet, zeigt das Desktop-Widget „Nocta-Bau“ (Rechtsklick auf den Schreibtisch, D-162), dort
+kann man sie auch pausieren. Stand im Terminal: `systemctl --user status nocta-bau`, Konsole der VM: `~/.local/share/nocta-bau/konsole.log`.
 
 ## Sicherheit
 - Der Runner ist nur im privaten `nocta-bau` angemeldet, nie in diesem öffentlichen Repo.
