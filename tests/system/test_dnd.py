@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Dateien ziehen, ablegen, kopieren und einfügen (D-135): der echte Dateimanager gegen GTK-Programme,
+nativ und über Xwayland, im headless-Compositor. Zeiger und Tasten kommen über IPC wie von echten Geräten.
+
+  tests/system/test_dnd.py [--bin target/debug] [--files build/files/nocta-files] [--shots DIR] [NAME …]
+
+Braucht: python3-gi gir1.2-gtk-3.0 xwayland qt6-wayland und die QML-Module aus der CI."""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ap = argparse.ArgumentParser()
+ap.add_argument("--bin", default=ROOT / "target/debug", type=pathlib.Path)
+ap.add_argument("--files", default=ROOT / "build/files/nocta-files", type=pathlib.Path)
+ap.add_argument("--shots", type=pathlib.Path)
+ap.add_argument("only", nargs="*")
+opts = ap.parse_args()
+
+# gi gibt es nur für das Python der Distribution
+PYTHON = next((p for p in ["/usr/bin/python3", *map(str, sorted(pathlib.Path("/usr/bin").glob("python3.??")))]
+               if subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0), None)
+if not PYTHON:
+    sys.exit("python3-gi fehlt")
+KEY = {"esc": 1, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
+
+
+class App:
+    """Programm, dessen JSON-Zeilen mitgelesen werden"""
+
+    def __init__(self, args, env):
+        self.p = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, text=True)
+        self.events = []
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.p.stdout:
+            if line.startswith("{"):
+                self.events.append(json.loads(line))
+
+    def wait(self, event, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            for e in self.events:
+                if e["event"] == event:
+                    self.events.remove(e)
+                    return e
+            time.sleep(0.02)
+        raise AssertionError(f"kein „{event}“ (gesehen: {self.events})")
+
+
+class Session:
+    def __enter__(self):
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="nocta-dnd-"))
+        self.home = self.t / "home"
+        (self.home / "Ziel").mkdir(parents=True)
+        (self.home / "a ä.txt").write_text("A")
+        (self.home / "b.txt").write_text("B")
+        (self.t / "run").mkdir(mode=0o700)
+        self.env = os.environ | {
+            "XDG_RUNTIME_DIR": str(self.t / "run"), "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.t / "conf"),
+            "XDG_DATA_HOME": str(self.t / "data"), "LC_ALL": "C.UTF-8", "NOCTA_XWAYLAND": "1", "NOCTA_HEADLESS_CURSOR": "1",
+            "QT_QUICK_BACKEND": "software", "QT_QPA_PLATFORM": "wayland", "DBUS_SESSION_BUS_ADDRESS": "disabled:", "NO_AT_BRIDGE": "1",
+        }
+        self.procs = []
+        self.ipc_path = str(self.t / "ipc")
+        self.comp = subprocess.Popen(
+            [opts.bin / "nocta-compositor", "--backend", "headless", "--size", "1920x1080", "--socket", "wl", "--ipc", self.ipc_path],
+            env=self.env | {"RUST_LOG": os.environ.get("RUST_LOG", "warn")}, stdout=subprocess.DEVNULL)
+        self.env["WAYLAND_DISPLAY"] = "wl"
+        try:
+            v = self.until(lambda: self.ipc(cmd="version"), lambda v: v.get("xwm"), "Xwayland")
+        except AssertionError:
+            self.__exit__()
+            raise
+        self.env["DISPLAY"] = f":{v['xdisplay']}"
+        return self
+
+    def __exit__(self, *_):
+        for p in [*self.procs, self.comp]:
+            p.kill()
+            p.wait()
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def ipc(self, **req):
+        with socket.socket(socket.AF_UNIX) as s:
+            try:
+                s.connect(self.ipc_path)
+            except OSError:
+                return {}
+            s.sendall((json.dumps(req) + "\n").encode())
+            return json.loads(s.makefile().readline())
+
+    def until(self, get, ok, what, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = get()
+            if ok(v):
+                return v
+            time.sleep(0.03)
+        raise AssertionError(f"{what}: nicht erreicht, zuletzt {v}")
+
+    def window(self, title):
+        find = lambda: next((w for w in self.ipc(cmd="windows")["windows"] if title in w["title"]), None)
+        return self.until(find, bool, f"Fenster {title}")
+
+    def move(self, x, y, **kw):
+        self.ipc(cmd="pointer", x=x, y=y, **kw)
+
+    def key(self, name, state=None):
+        self.ipc(cmd="key", code=KEY[name], **({"state": state} if state else {}))
+
+    def combo(self, *names):
+        for n in names[:-1]:
+            self.key(n, "press")
+        self.key(names[-1])
+        for n in reversed(names[:-1]):
+            self.key(n, "release")
+
+    def grab(self, frm, to):
+        """Ziehen wie von Hand: drücken, in Schritten hin, kurz stehen bleiben"""
+        self.move(*frm)
+        time.sleep(0.15)
+        self.move(*frm, button="press")
+        time.sleep(0.1)
+        for i in range(1, 21):
+            self.move(frm[0] + (to[0] - frm[0]) * i / 20, frm[1] + (to[1] - frm[1]) * i / 20)
+            time.sleep(0.03)
+        time.sleep(0.25)
+        self.move(to[0] + 1, to[1])
+        time.sleep(0.25)
+
+    def drag(self, frm, to, shot=None):
+        self.grab(frm, to)
+        if shot:
+            self.shot(shot)
+        self.move(to[0] + 1, to[1], button="release")
+
+    def shot(self, name):
+        if opts.shots:
+            opts.shots.mkdir(parents=True, exist_ok=True)
+            self.ipc(cmd="screenshot", path=str(opts.shots.resolve() / f"{name}.png"))
+
+    def place(self, title, x, y):
+        """Fenster an der Titelleiste an eine Stelle ziehen"""
+        w = self.window(title)
+        time.sleep(0.4)
+        w = self.window(title)
+        gx, gy = w["x"] + w["width"] // 2, w["y"] - 15
+        self.move(gx, gy, button="press")
+        self.move(gx + 20, gy + 20)
+        self.move(gx + x - w["x"], gy + y - w["y"])
+        self.move(gx + x - w["x"], gy + y - w["y"], button="release")
+        return self.until(lambda: self.window(title), lambda w: abs(w["x"] - x) < 3 and abs(w["y"] - y) < 3, f"{title} verschoben")
+
+    def files(self, folder=None, x=40, y=120, title="Persönlicher Ordner"):
+        self.procs.append(subprocess.Popen([opts.files, folder or self.home], env=self.env))
+        w = self.place(title, x, y)
+        time.sleep(0.5)
+        # Kachel i in der ersten Reihe (Ordner zuerst, dann nach Namen)
+        w["tile"] = lambda i: (w["x"] + 212 + 8 + 112 * i + 56, w["y"] + 52 + 8 + 40)
+        w["empty"] = (w["x"] + 600, w["y"] + 450)
+        return w
+
+    def gtk(self, title, backend, *offer, x=1200, y=300):
+        app = App([PYTHON, ROOT / "tests/system/dnd_app.py", title, *offer], self.env | {"GDK_BACKEND": backend})
+        self.procs.append(app.p)
+        kind = app.wait("ready")["backend"]
+        assert ("X11" if backend == "x11" else "Wayland") in kind, kind
+        w = self.place(title, x, y)
+        app.mid = (w["x"] + 150, w["y"] + 120)
+        return app
+
+
+tests = {}
+
+
+def test(f):
+    tests[f.__name__] = f
+    return f
+
+
+def names(d):
+    return sorted(p.name for p in d.iterdir() if not p.name.startswith("."))
+
+
+@test
+def datei_in_ordner(s):
+    w = s.files()
+    s.drag(w["tile"](1), w["tile"](0))
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "Datei im Ordner")
+    assert names(s.home) == ["Ziel", "b.txt"]
+    # Mit Strg kopieren
+    time.sleep(0.6)
+    s.grab(w["tile"](1), w["empty"])
+    s.key("ctrl", "press")
+    s.move(*w["tile"](0))
+    time.sleep(0.2)
+    s.move(*w["tile"](0), button="release")
+    s.key("ctrl", "release")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt", "b.txt"], "Kopie im Ordner")
+    assert names(s.home) == ["Ziel", "b.txt"]
+
+
+@test
+def ordner_oeffnet_sich_beim_halten(s):
+    w = s.files()
+    s.grab(w["tile"](1), w["tile"](0))
+    s.window("Ziel –")
+    s.move(*w["empty"])
+    time.sleep(0.3)
+    s.move(*w["empty"], button="release")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "Datei im geöffneten Ordner")
+
+
+@test
+def escape_bricht_ab(s):
+    w = s.files()
+    s.grab(w["tile"](1), w["tile"](0))
+    s.key("esc")
+    time.sleep(0.2)
+    s.move(*w["tile"](0), button="release")
+    time.sleep(0.5)
+    assert names(s.home / "Ziel") == [] and names(s.home) == ["Ziel", "a ä.txt", "b.txt"]
+    # Danach geht es wieder
+    s.drag(w["tile"](1), w["tile"](0))
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "zweiter Versuch")
+
+
+@test
+def zwischen_zwei_fenstern(s):
+    w = s.files()
+    z = s.files(s.home / "Ziel", x=900, y=380, title="Ziel –")
+    s.drag(w["tile"](2), z["empty"], "zwei-fenster")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["b.txt"], "Datei im anderen Fenster")
+
+
+@test
+def datei_in_wayland_app(s):
+    w, app = s.files(), s.gtk("Empfang", "wayland")
+    s.drag(w["tile"](1), app.mid, "wayland-app")
+    assert app.wait("drop")["uris"] == [(s.home / "a ä.txt").as_uri()]
+    assert "a ä.txt" in names(s.home)
+
+
+@test
+def datei_in_x11_app(s):
+    w, app = s.files(), s.gtk("Empfang", "x11")
+    s.drag(w["tile"](1), app.mid, "x11-app")
+    assert app.wait("drop")["uris"] == [(s.home / "a ä.txt").as_uri()]
+    # Ein zweites Mal, und einmal nur hindurch (nichts kommt an)
+    s.drag(w["tile"](2), app.mid)
+    assert app.wait("drop")["uris"] == [(s.home / "b.txt").as_uri()]
+    s.grab(w["tile"](2), app.mid)
+    s.move(1700, 900)
+    time.sleep(0.2)
+    s.move(1700, 900, button="release")
+    time.sleep(0.4)
+    assert not app.events, app.events
+
+
+def drop_into_files(s, backend):
+    src = s.t / "fremd.txt"
+    src.write_text("F")
+    w, app = s.files(s.home / "Ziel", title="Ziel –"), s.gtk("Quelle", backend, src.as_uri())
+    s.drag(app.mid, w["empty"], f"aus-{backend}")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["fremd.txt"], "Datei aus der App")
+    assert app.wait("end")
+    assert not [e for e in app.events if e["event"] == "failed"], app.events
+    # Neben dem Fenster loslassen: gescheitert, und das Programm erfährt es
+    s.drag(app.mid, (1700, 900))
+    app.wait("failed")
+    app.wait("end")
+
+
+@test
+def aus_wayland_app(s):
+    drop_into_files(s, "wayland")
+
+
+@test
+def aus_x11_app(s):
+    drop_into_files(s, "x11")
+
+
+def big(s, source, target):
+    a, b = s.gtk("Quelle", source, "--gross", x=200), s.gtk("Empfang", target)
+    s.drag(a.mid, b.mid)
+    got = b.wait("drop", 20)
+    data = bytes(range(256)) * 8192
+    assert (got["size"], got["sha"]) == (len(data), hashlib.sha256(data).hexdigest()), got
+
+
+@test
+def gross_wayland_x11(s):
+    big(s, "wayland", "x11")
+
+
+@test
+def gross_x11_wayland(s):
+    big(s, "x11", "wayland")
+
+
+@test
+def gross_x11_x11(s):
+    big(s, "x11", "x11")
+
+
+@test
+def kopieren_im_selben_fenster(s):
+    w = s.files()
+    s.move(*w["tile"](1), button="press")
+    s.move(*w["tile"](1), button="release")
+    s.combo("ctrl", "c")
+    time.sleep(0.2)
+    s.move(*w["tile"](0), button="press")
+    s.move(*w["tile"](0), button="release")
+    s.move(*w["tile"](0), button="press")
+    s.move(*w["tile"](0), button="release")
+    s.window("Ziel –")
+    time.sleep(0.3)
+    s.combo("ctrl", "v")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "eingefügt", 4)
+    assert "a ä.txt" in names(s.home)
+
+
+@test
+def kopieren_und_einfuegen(s):
+    apps = [s.gtk("Nativ", "wayland"), s.gtk("Alt", "x11", y=650)]
+    w = s.files()
+    for app in apps:
+        app.events.clear()
+        s.move(*w["tile"](1), button="press")
+        s.move(*w["tile"](1), button="release")
+        s.combo("ctrl", "c")
+        time.sleep(0.3)
+        s.move(*app.mid, button="press")
+        s.move(*app.mid, button="release")
+        time.sleep(0.3)
+        s.combo("ctrl", "v")
+        assert app.wait("paste")["uris"] == [(s.home / "a ä.txt").as_uri()]
+    # Ausschneiden hier, einfügen in einem zweiten Dateifenster
+    s.move(*w["tile"](1), button="press")
+    s.move(*w["tile"](1), button="release")
+    s.combo("ctrl", "x")
+    time.sleep(0.3)
+    z = s.files(s.home / "Ziel", x=900, y=400, title="Ziel –")
+    s.move(*z["empty"], button="press")
+    s.move(*z["empty"], button="release")
+    s.combo("ctrl", "v")
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "eingefügt")
+    assert names(s.home) == ["Ziel", "b.txt"]
+
+
+def run(name):
+    try:
+        with Session() as s:
+            try:
+                tests[name](s)
+            except Exception:
+                s.shot(f"FEHLER-{name}")
+                raise
+        print(f"ok      {name}", flush=True)
+        return True
+    except Exception as e:
+        print(f"FEHLER  {name}: {type(e).__name__}: {e}", flush=True)
+        return False
+
+
+pathlib.Path("/tmp/.X11-unix").mkdir(mode=0o1777, exist_ok=True)
+with ThreadPoolExecutor(3) as pool:
+    ok = list(pool.map(run, opts.only or tests))
+sys.exit(0 if all(ok) else 1)

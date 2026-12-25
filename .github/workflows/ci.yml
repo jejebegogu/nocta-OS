@@ -17,7 +17,7 @@ jobs:
             libegl-dev libgles-dev libudev-dev libinput-dev libgbm-dev libseat-dev gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 nsis g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-posix clang libclang-dev lld llvm libpam0g-dev libpipewire-0.3-dev \
             cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-templates \
-            qml6-module-qtqml-workerscript qt6-wayland \
+            qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel qt6-wayland gir1.2-gtk-3.0 \
             xwayland xterm xclip wl-clipboard xdotool libvulkan-dev mesa-vulkan-drivers pulseaudio \
             pipewire wireplumber xdg-desktop-portal gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-good \
             python3-dbus python3-gi python3-pil dbus-daemon foot
@@ -85,6 +85,14 @@ jobs:
             cmake -S apps/$app -B build/$app && cmake --build build/$app -j"$(nproc)"
             (cd build/$app && ctest --output-on-failure)
           done
+      # Eigener Compositor-Build mit Optimierung: Im Debug-Build braucht ein Bild fast eine Sekunde,
+      # dann laufen Wartezeiten von Qt und GTK ab.
+      - name: Dateien ziehen, kopieren und einfügen, nativ und über Xwayland (D-135)
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "2"
+        run: |
+          cargo build -p nocta-compositor --locked --target-dir target/dnd
+          timeout 300 python3 tests/system/test_dnd.py --bin target/dnd/debug
       - name: Passwortfenster im echten Compositor (Größe bestimmt unter Wayland der Compositor mit)
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"

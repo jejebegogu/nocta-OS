@@ -55,6 +55,7 @@ pub fn start(event_loop: &mut EventLoop<'static, Nocta>, state: &mut Nocta) {
             match X11Wm::start_wm(state.loop_handle.clone(), x11_socket, client.clone()) {
                 Ok(wm) => {
                     state.xwm = Some(wm);
+                    crate::xdnd::init(state);
                     tracing::info!("Xwayland bereit auf :{display_number}");
                 }
                 Err(e) => tracing::warn!("X11-Fenstermanager nicht gestartet: {e}"),
@@ -249,6 +250,9 @@ impl XwmHandler for Nocta {
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, x: X11Surface) {
+        if self.is_xdnd_window(x.window_id()) {
+            return;
+        }
         let loc = x.geometry().loc;
         let window = Window::new_x11_window(x);
         WindowData::get(&window).placed.set(true);
@@ -257,6 +261,9 @@ impl XwmHandler for Nocta {
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, x: X11Surface) {
+        if self.is_xdnd_window(x.window_id()) {
+            return;
+        }
         if let Some(w) = window_of(self, &x) {
             self.space.unmap_elem(&w);
             if !x.is_override_redirect() {

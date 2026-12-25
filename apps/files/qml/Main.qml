@@ -20,7 +20,6 @@ Window {
     property var selected: ({})          // Pfad → true
     property int selCount: 0
     property string anchorPath: ""
-    property var clip: ({ paths: [], move: false })
     property string renaming: ""
     property string message: ""
     readonly property var places: fs.places()
@@ -72,10 +71,59 @@ Window {
         clearSel(); grid.currentIndex = -1
     }
     function doPaste() {
-        if (!clip.paths.length) return
+        const clip = transfer.clipboard()
+        if (!clip.paths.length) { say("Keine Dateien in der Zwischenablage"); return }
         const n = fs.paste(clip.paths, dir, clip.move)
         if (n < clip.paths.length) say((clip.paths.length - n) + " Objekte konnten nicht " + (clip.move ? "verschoben" : "kopiert") + " werden")
-        if (clip.move) clip = ({ paths: [], move: false })
+        if (clip.move) transfer.clearClipboard()
+    }
+    function doCopy(move) {
+        const ps = selPaths(); if (!ps.length) return
+        transfer.copy(ps, move)
+        say((ps.length === 1 ? "„" + fs.nameOf(ps[0]) + "“" : ps.length + " Objekte") + (move ? " ausgeschnitten" : " kopiert"))
+    }
+    // Abgelegte Dateien nach dest verschieben oder kopieren (bzw. in den Papierkorb)
+    readonly property string trashDir: { const t = places.find(p => p.glyph === "trash"); return t ? t.path : "" }
+    function doDrop(e, dest) {
+        const ps = transfer.localPaths(e.urls)
+        if (!ps.length) { say("Hier lassen sich nur Dateien ablegen"); e.accepted = false; return }
+        const toTrash = dest === trashDir && dest !== ""
+        const move = toTrash || transfer.dropMoves(ps, dest)
+        e.accept(move ? Qt.MoveAction : Qt.CopyAction)
+        // Verschieben an denselben Ort: nichts zu tun
+        const todo = move ? ps.filter(p => fs.parentOf(p) !== dest) : ps
+        if (!todo.length) return
+        // Erst dem anderen Programm antworten, dann kopieren
+        Qt.callLater(() => {
+            if (toTrash) {
+                say(fs.trash(todo) ? "In den Papierkorb verschoben" : "Konnte nicht in den Papierkorb verschieben")
+            } else {
+                const n = fs.paste(todo, dest, move)
+                const what = todo.length === 1 ? "„" + fs.nameOf(todo[0]) + "“" : n + " Objekte"
+                if (n < todo.length) say((todo.length - n) + " Objekte konnten nicht " + (move ? "verschoben" : "kopiert") + " werden")
+                else say(what + " nach „" + fs.nameOf(dest) + "“ " + (move ? "verschoben" : "kopiert"))
+            }
+            clearSel(); grid.currentIndex = -1
+        })
+    }
+    // Ablageziel für einen Ordner. Bleibt man mit den Dateien darüber stehen, öffnet er sich.
+    component FileDrop: DropArea {
+        id: fd
+        property string dest: ""
+        property bool springs: true
+        readonly property bool hot: containsDrag
+        anchors.fill: parent
+        enabled: dest !== ""
+        keys: ["text/uri-list"]
+        // Ein Ordner nimmt sich nicht selbst auf
+        onEntered: (e) => { if (transfer.localPaths(e.urls).includes(dest)) e.accepted = false }
+        onDropped: (e) => win.doDrop(e, dest)
+        Timer { interval: 1200; running: fd.hot && fd.springs && fd.dest !== win.dir; onTriggered: win.go(fd.dest) }
+        Rectangle {
+            anchors.fill: parent; radius: parent.radius || Theme.radiusMd
+            visible: fd.hot; color: Qt.rgba(0.37, 0.91, 0.82, 0.16)
+            border.width: 1.5; border.color: Theme.colorAccent
+        }
     }
     function newFolder() { const p = fs.makeFolder(dir); if (p) { select(p, false); renaming = p } else say("Ordner konnte nicht angelegt werden") }
 
@@ -135,6 +183,7 @@ Window {
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                        FileDrop { dest: modelData.path }
                     }
                 }
                 Text {
@@ -161,6 +210,7 @@ Window {
                         }
                         MouseArea { id: dm; anchors.fill: parent; hoverEnabled: true; onClicked: win.openDrive(modelData)
                             Accessible.role: Accessible.Button; Accessible.name: (modelData.mounted ? "Öffnen: " : "Einhängen: ") + modelData.name }
+                        FileDrop { dest: modelData.mounted ? modelData.path : "" }
                         // Auswerfen (nur eingehängt)
                         Rectangle {
                             id: ej
@@ -238,6 +288,7 @@ Window {
                                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: parent.last ? Font.DemiBold : Font.Medium
                                         }
                                         MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                                        FileDrop { dest: modelData.path }
                                     }
                                 }
                             }
@@ -319,9 +370,20 @@ Window {
                     else if (e.key === Qt.Key_F2 && win.selCount === 1) { win.renaming = win.selPaths()[0]; e.accepted = true }
                     else if (e.key === Qt.Key_Escape) { win.clearSel(); currentIndex = -1; e.accepted = true }
                     else if (e.modifiers & Qt.ControlModifier) {
-                        if (e.key === Qt.Key_C || e.key === Qt.Key_X) { win.clip = ({ paths: win.selPaths(), move: e.key === Qt.Key_X }); e.accepted = true }
+                        if (e.key === Qt.Key_C || e.key === Qt.Key_X) { win.doCopy(e.key === Qt.Key_X); e.accepted = true }
                         else if (e.key === Qt.Key_V) { win.doPaste(); e.accepted = true }
                         else if (e.key === Qt.Key_A) { const s = {}; for (let i = 0; i < model.count; i++) s[model.get(i, "filePath")] = true; win.selected = s; win.selCount = model.count; e.accepted = true }
+                    }
+                }
+
+                FileDrop { // Ablegen zwischen den Kacheln: in den offenen Ordner
+                    id: hereDrop
+                    z: -1; dest: win.dir; springs: false
+                    // Am oberen und unteren Rand läuft die Ansicht mit
+                    property real edge: containsDrag ? (drag.y < 48 ? -1 : drag.y > height - 48 ? 1 : 0) : 0
+                    Timer {
+                        interval: 16; repeat: true; running: hereDrop.edge !== 0
+                        onTriggered: grid.contentY = Math.max(grid.originY, Math.min(grid.contentY + hereDrop.edge * 8, grid.originY + Math.max(0, grid.contentHeight - grid.height)))
                     }
                 }
 
@@ -330,7 +392,10 @@ Window {
                     onClicked: (m) => { grid.forceActiveFocus(); win.clearSel(); grid.currentIndex = -1; win.renaming = ""
                         if (m.button === Qt.RightButton) menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") }
                     // Finger: lange drücken = Rechtsklick (D-101)
-                    onPressAndHold: (m) => { if (m.source === Qt.MouseEventSynthesizedByQt) { win.clearSel(); menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") } }
+                    // (onPressAndHold nennt als Quelle immer Qt, die echte steht nur im Drücken)
+                    property bool finger: false
+                    onPressed: (m) => finger = m.source === Qt.MouseEventSynthesizedByQt
+                    onPressAndHold: (m) => { if (finger) { win.clearSel(); menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") } }
                 }
 
                 delegate: Item {
@@ -399,8 +464,28 @@ Window {
                             Keys.onEscapePressed: { win.renaming = ""; grid.forceActiveFocus() }
                         }
                     }
+                    FileDrop { dest: cell.fileIsDir ? cell.filePath : ""; anchors.margins: 4 }
                     MouseArea {
                         id: dm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        // Mit der Maus losziehen heißt Datei ziehen, mit dem Finger blättern
+                        property point grip
+                        property bool armed: false
+                        property bool finger: false
+                        preventStealing: armed
+                        onPressed: (m) => {
+                            finger = m.source === Qt.MouseEventSynthesizedByQt
+                            armed = m.button === Qt.LeftButton && !finger && win.renaming !== cell.filePath
+                            if (!armed) return
+                            grip = Qt.point(m.x, m.y)
+                        }
+                        onReleased: armed = false
+                        onCanceled: armed = false
+                        onPositionChanged: (m) => {
+                            if (!armed || Math.hypot(m.x - grip.x, m.y - grip.y) < Qt.styleHints.startDragDistance) return
+                            armed = false
+                            if (!cell.sel) win.select(cell.filePath, false)
+                            transfer.startDrag(win.selPaths(), fi.toDataURL(), fi.width)
+                        }
                         onClicked: (m) => {
                             grid.forceActiveFocus()
                             if (m.button === Qt.RightButton) { if (!cell.sel) win.select(cell.filePath, false); menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath); return }
@@ -409,7 +494,7 @@ Window {
                         }
                         // Finger: lange drücken = Rechtsklick (D-101)
                         onPressAndHold: (m) => {
-                            if (m.source !== Qt.MouseEventSynthesizedByQt) return
+                            if (!finger) return
                             if (!cell.sel) win.select(cell.filePath, false)
                             menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath)
                         }
@@ -480,12 +565,12 @@ Window {
                 { label: "Öffnen", on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
             ].concat(one && fs.kind(t) === "image" ? [{ label: "Als Hintergrund festlegen", on: true, act: () => { win.say("Hintergrund wird gesetzt …"); fs.setWallpaper(t) } }] : []).concat([
                 { label: "Umbenennen", key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
-                { label: "Kopieren", key: "Strg+C", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: false }) },
-                { label: "Ausschneiden", key: "Strg+X", on: true, act: () => win.clip = ({ paths: win.selPaths(), move: true }) },
+                { label: "Kopieren", key: "Strg+C", on: true, act: () => win.doCopy(false) },
+                { label: "Ausschneiden", key: "Strg+X", on: true, act: () => win.doCopy(true) },
                 { label: "In den Papierkorb", key: "Entf", on: true, danger: true, act: () => win.doTrash() }
             ]) : [
                 { label: "Neuer Ordner", key: "Strg+⇧+N", on: true, act: () => win.newFolder() },
-                { label: "Einfügen", key: "Strg+V", on: win.clip.paths.length > 0, act: () => win.doPaste() },
+                { label: "Einfügen", key: "Strg+V", on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
                 { label: hiddenToggle.on ? "Versteckte ausblenden" : "Versteckte anzeigen", key: "Strg+H", on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
             ]
             x = Math.min(p.x, win.width - width - 8); y = Math.min(p.y, win.height - (items.length * 32 + 12) - 8)

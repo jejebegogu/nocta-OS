@@ -1502,3 +1502,20 @@ wiederverwenden, denn Chromium öffnet für Vorschau und Übertragung zwei Sitzu
 neueres xdg-desktop-portal-wlr (verworfen: nicht in Debian 13, eigene Auswahl fehlte trotzdem).
 **Folgen:** Das Paket nocta-desktop hängt von pipewire, wireplumber und xdg-desktop-portal ab.
 Grenzen in KI-CAST-001. Ersetzt D-043 für die Freigabe.
+
+## D-135 · 2026-12-25 · angenommen · Ziehen und Ablegen macht der Compositor selbst (dnd.rs, xdnd.rs)
+**Kontext:** Beim Auftraggeber ließ sich keine Datei in die Claude-App ziehen, und Strg+C im Dateimanager
+kam dort nicht an. Der Dateimanager konnte beides nicht; Smithay 0.7 bricht das Ziehen über X11-Fenstern
+ab und zeichnet kein Zugbild.
+**Entscheidung:** Nocta führt `wl_data_device.start_drag` selbst aus (`dnd.rs`) und spricht über eine eigene
+X-Verbindung XDND in beide Richtungen (`xdnd.rs`); die Zwischenablage bleibt bei Smithay. Zieht ein
+X-Programm, behält es seinen Zeiger, und ein unsichtbares X-Fenster nimmt seine Nachrichten über
+Wayland-Flächen entgegen. Escape bricht jedes Ziehen einer Wayland-App ab, Umschalt/Strg wählt
+Verschieben/Kopieren. Der Dateimanager bietet Dateien als text/uri-list an, dazu die Zusätze anderer
+Dateimanager fürs Ausschneiden und das Dateiportal (`application/vnd.portal.filetransfer`), über das
+Flatpak-Apps Dateien außerhalb ihrer Ordner lesen dürfen. Abgelegt wird auf demselben Laufwerk
+verschoben, auf ein anderes kopiert, wie unter Windows.
+**Alternativen:** Smithay aus git (verworfen: großer Umbau für eine Funktion); Smithay als gepatchte
+Kopie im Repo (verworfen: Pflegeaufwand); Flatpak-Apps den ganzen persönlichen Ordner öffnen
+(verworfen: unnötig weite Rechte).
+**Folgen:** Grenzen in KI-DND-001.

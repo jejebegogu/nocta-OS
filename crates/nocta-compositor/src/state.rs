@@ -50,6 +50,8 @@ pub struct Nocta {
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     /// Form, die der Compositor selbst vorgibt (Fensterkanten, Ziehen); hat Vorrang
     pub cursor_override: Option<crate::cursor::Shape>,
+    /// Ziehen und Ablegen zwischen Programmen (dnd.rs)
+    pub dnd: crate::dnd::Dnd,
     /// Super wurde gedrückt und seitdem keine andere Taste/kein Klick: Loslassen öffnet den Launcher
     pub super_tap: bool,
     /// Eigene und umbelegte Tastenkürzel (shortcuts.rs, D-085)
@@ -230,6 +232,7 @@ impl Nocta {
             pointer_fx: Default::default(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             cursor_override: None,
+            dnd: Default::default(),
             super_tap: false,
             shortcuts: Default::default(),
             super_launch: false,
@@ -379,7 +382,9 @@ impl Nocta {
     /// Titelleiste) wird nie durch ein vorderes hindurch getroffen.
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<(Window, bool)> {
         use smithay::desktop::space::SpaceElement;
-        self.space.elements().rev().find_map(|w| {
+        // Das Zugbild eines X11-Programms ist ein Fenster am Zeiger und nie selbst das Ziel
+        let x_drag = self.dnd.from_x11();
+        self.space.elements().rev().filter(|w| !x_drag || w.x11_surface().is_none_or(|x| !x.is_override_redirect())).find_map(|w| {
             let loc = self.space.element_location(w)?;
             let render = loc - w.geometry().loc;
             if w.is_in_input_region(&(pos - render.to_f64())) {
