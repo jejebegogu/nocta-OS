@@ -226,6 +226,8 @@ pub struct Wnd {
     normal: Option<(i32, i32)>,
     /// Ein eigener Wunsch (Maximieren, Zurückholen) wartet auf das configure
     state_due: bool,
+    /// Zeichnet das Programm seine Titelleiste selbst?
+    title_bar: frame::Title,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -305,7 +307,7 @@ struct Ui {
     /// TrackMouseEvent(TME_LEAVE): je Thread das Fenster, das WM_MOUSELEAVE erwartet
     /// (true: im Nicht-Client-Bereich, WM_NCMOUSELEAVE)
     track_leave: HashMap<u32, (usize, bool)>,
-    /// Eigene Titelleisten: gedrückter Knopf, letzter Klick
+    /// Eigene Titelleisten: letzter Klick
     frame: frame::Track,
     /// Fenster, deren Größe der Compositor geändert hat (und ob auch ihren Zustand)
     resized: Vec<(usize, bool)>,
@@ -979,6 +981,7 @@ unsafe fn create_window(
                 drawn: false,
                 layer: Default::default(),
                 normal: None,
+                title_bar: frame::Title::default(),
                 state_due: false,
             },
         );
@@ -1108,6 +1111,9 @@ fn show(hwnd: usize, visible: bool) -> bool {
                         x.set_maximized();
                     }
                     w.state_due = true;
+                }
+                if let (frame::Title::Own, Some(x)) = (w.title_bar, win.window()) {
+                    wl::own_title(x);
                 }
                 w.surface = wl::surface_id(win.surface());
                 w.toplevel = Some(win);
@@ -2035,6 +2041,7 @@ fn filter_ok(m: &Msg, hwnd: usize, min: u32, max: u32) -> bool {
 fn try_get(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
     let m = next_message(hwnd, min, max, remove);
     // Beim Verarbeiten der neuen Größe schicken sich Programme selbst Nachrichten
+    frame::find_own_titles();
     if frame::tell_resized() && m.is_none() {
         return next_message(hwnd, min, max, remove);
     }

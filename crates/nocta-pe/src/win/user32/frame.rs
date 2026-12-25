@@ -40,11 +40,120 @@ const SIZE_MAXIMIZED: usize = 2;
 pub(super) const WS_MINIMIZE: u32 = 0x2000_0000;
 pub(super) const WS_MAXIMIZE: u32 = 0x0100_0000;
 
-/// Merker der Titelleisten: gedrückter Knopf und letzter Klick für Doppelklicks
+/// Merker der Titelleisten: letzter Klick für Doppelklicks
 #[derive(Default)]
 pub(super) struct Track {
-    pressed: Option<(usize, usize)>,
     click: Option<(usize, u32, (i32, i32), u32)>,
+}
+
+// ---- Wer zeichnet die Titelleiste? -------------------------------------------------------------
+
+/// Zwei Leisten übereinander will niemand: Zeichnet das Programm Titel und Knöpfe selbst, lässt
+/// Nocta seine weg. Windows kennt dafür keinen Schalter, es zeigt sich am Verhalten des Fensters.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Title {
+    /// Noch die von Nocta; nächstes Nachsehen und der Abstand danach
+    Nocta(Option<Instant>, Duration),
+    Own,
+}
+
+impl Default for Title {
+    fn default() -> Title {
+        Title::Nocta(None, Duration::from_millis(100))
+    }
+}
+
+/// Fenster dieses Threads ansehen, solange Nocta ihre Titelleiste zeichnet. Webseiten legen ihren
+/// Ziehbereich erst fest, wenn sie geladen sind, deshalb mehrmals mit wachsendem Abstand.
+pub(super) fn find_own_titles() {
+    let me = tid();
+    let now = Instant::now();
+    let due: Vec<usize> = ui(|u| {
+        let mut due = Vec::new();
+        for (h, w) in u.wnds.iter_mut().filter(|(_, w)| w.tid == me && w.mapped && w.visible) {
+            let Title::Nocta(at, wait) = w.title_bar else { continue };
+            if at.is_some_and(|t| t > now) || w.toplevel.as_ref().and_then(|s| s.window()).is_none() {
+                continue;
+            }
+            w.title_bar = Title::Nocta(Some(now + wait), (wait * 2).min(Duration::from_secs(2)));
+            due.push(*h);
+        }
+        due
+    });
+    for h in due {
+        if own_title(h) {
+            ui(|u| {
+                let Some(w) = u.wnds.get_mut(&h) else { return };
+                w.title_bar = Title::Own;
+                if let Some(win) = w.toplevel.as_ref().and_then(|s| s.window()) {
+                    super::super::wl::own_title(win);
+                }
+            });
+        }
+    }
+}
+
+/// Ersetzt das Fenster die Titelleiste? Nur, wer bei WM_NCCALCSIZE keinen Platz für sie lässt; sonst
+/// wäre eine HTCAPTION-Antwort nur ein Fenster, das sich auch am Inhalt ziehen lässt.
+fn own_title(hwnd: usize) -> bool {
+    let Some(top) = title_area(hwnd).filter(|t| *t < SM_CYCAPTION) else { return false };
+    let style = ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.style));
+    // Mit Titelleiste im Stil zeigt Windows dann auch keine
+    style & WS_CAPTION == WS_CAPTION
+        // winit nimmt sie ohne Rahmen aus dem Stil, behält das Systemmenü und gibt selbst den Rand her
+        || (style & (WS_POPUP | controls::WS_SYSMENU) == controls::WS_SYSMENU && top <= 1)
+        || draws_title(hwnd)
+}
+
+/// Meldet das Fenster oben in seiner Clientfläche einen Titel oder einen Schließen-Knopf? Unsere
+/// DefWindowProc antwortet dort HTCLIENT, das kommt also vom Programm.
+fn draws_title(hwnd: usize) -> bool {
+    /// Unter der Kante zum Größe ziehen, aber noch in jeder üblichen Titelleiste
+    const DOWN: i32 = 14;
+    let Some((ox, oy, width)) = ui(|u| {
+        let (ox, oy) = client_origin(u, hwnd);
+        u.wnds.get(&hwnd).map(|w| (ox, oy, w.cw))
+    }) else {
+        return false;
+    };
+    // Rechts dicht (Knöpfe), dann über die ganze Breite (Ziehbereich zwischen Tabs und Suche)
+    let right = (1..=12).map(|i| width - 12 * i);
+    let across = (1..16).map(|i| width * i / 16);
+    right.chain(across).filter(|x| (0..width).contains(x)).any(|x| {
+        let hit = send(hwnd, WM_NCHITTEST, 0, mk_lparam(ox + x, oy + DOWN));
+        hit == HTCAPTION as isize || hit == HTCLOSE as isize
+    })
+}
+
+/// Platz, den das Programm bei WM_NCCALCSIZE über seiner Clientfläche lässt. Maximiert kann er
+/// negativ sein: Manche nehmen dann die Fläche des Bildschirms.
+fn title_area(hwnd: usize) -> Option<i32> {
+    let (x, y, w, h) = ui(|u| {
+        u.wnds.get(&hwnd).map(|w| {
+            let (l, t, r, b) = nc_size(w.style, w.bars);
+            (w.x, w.y, w.cw + l + r, w.ch + t + b)
+        })
+    })?;
+    let pos = WinPos::new(hwnd, 0, (x, y, w, h), SWP_NOMOVE | SWP_NOZORDER)?;
+    // NCCALCSIZE_PARAMS: neue Lage, alte Lage, alte Clientfläche, Zeiger auf WINDOWPOS
+    // SAFETY: neuer Block vom Heap des Programms, wird unten freigegeben
+    let p = unsafe { super::super::heap::malloc(56) };
+    if p.is_null() {
+        return None;
+    }
+    let outer = Rect { l: x, t: y, r: x + w, b: y + h };
+    // SAFETY: 56 Byte vom Heap des Programms: drei RECT zu 16 Byte und ein Zeiger
+    let top = unsafe {
+        for i in 0..3 {
+            (p as *mut Rect).add(i).write_unaligned(outer);
+        }
+        crate::wow::put_ptr(p.add(48), pos.0 as usize);
+        send(hwnd, WM_NCCALCSIZE, 1, p as isize);
+        let inner = (p as *const Rect).read_unaligned();
+        super::super::heap::free(p);
+        inner.t - y
+    };
+    Some(top)
 }
 
 // ---- WM_NCHITTEST und Mausnachrichten ----------------------------------------------------------
@@ -71,7 +180,7 @@ pub(super) fn retarget(mut m: Msg, remove: bool) -> Msg {
             }
         };
         if hit > HTCLIENT {
-            m.message = nc_message(&m, hit as usize, remove);
+            m.message = nc_message(&m, remove);
             m.wparam = hit as usize;
             m.lparam = at;
         } else if m.hwnd != raw.hwnd {
@@ -103,7 +212,7 @@ pub(super) fn leave_message(nc: bool) -> u32 {
 }
 
 /// WM_NC-Gegenstück einer Mausnachricht. Doppelklicks gibt es dort auch ohne CS_DBLCLKS.
-fn nc_message(m: &Msg, hit: usize, remove: bool) -> u32 {
+fn nc_message(m: &Msg, remove: bool) -> u32 {
     let nc = m.message - WM_MOUSEMOVE + WM_NCMOUSEMOVE;
     if !matches!(m.message, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
         return nc;
@@ -118,7 +227,6 @@ fn nc_message(m: &Msg, hit: usize, remove: bool) -> u32 {
         });
         if remove {
             u.frame.click = (!double).then_some((m.hwnd, nc, m.pt, m.time));
-            u.frame.pressed = Some((m.hwnd, hit));
         }
         if double {
             nc + 2
@@ -155,14 +263,38 @@ pub(super) fn nc_button(hwnd: usize, msg: u32, hit: usize) {
         (WM_NCLBUTTONDOWN, HTLEFT..=HTBOTTOMRIGHT) => syscommand(SC_SIZE | (hit - HTLEFT + 1)),
         (WM_NCLBUTTONDOWN, HTGROWBOX) => syscommand(SC_SIZE | 8),
         (WM_NCLBUTTONDBLCLK, HTCAPTION) if style & WS_MAXIMIZEBOX != 0 => syscommand(max),
-        (WM_NCLBUTTONUP, _) if ui(|u| u.frame.pressed.take()) == Some((hwnd, hit)) => match hit {
+        (WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) if released_on(hwnd, hit) => match hit {
             HTMINBUTTON => syscommand(SC_MINIMIZE),
             HTMAXBUTTON => syscommand(max),
-            HTCLOSE => syscommand(SC_CLOSE),
-            _ => {}
+            _ => syscommand(SC_CLOSE),
         },
         _ => {}
     }
+}
+
+/// Ein Fensterknopf ist gedrückt: Mausnachrichten hier abholen, bis die Taste oben ist, wie Windows
+/// es in DefWindowProc tut. Das Programm sieht das Loslassen also nicht; Chromium löste sonst
+/// seinen Knopf zusätzlich selbst aus, und Maximieren höbe sich auf. Liefert, ob die Taste über
+/// demselben Knopf losgelassen wurde.
+fn released_on(hwnd: usize, hit: usize) -> bool {
+    const WM_MOUSELAST: u32 = 0x020E;
+    const WM_CAPTURECHANGED: u32 = 0x0215;
+    SetCapture(hwnd);
+    let up = loop {
+        dispatch_sent();
+        match try_get(0, WM_MOUSEMOVE, WM_MOUSELAST, true) {
+            Some(m) if m.message == WM_LBUTTONUP => break Some(m.pt),
+            Some(_) => continue,
+            // Ein anderes Fenster hat die Maus übernommen, oder unseres gibt es nicht mehr
+            None if ui(|u| u.capture != hwnd || !u.wnds.contains_key(&hwnd)) => return false,
+            // Taste längst oben und nichts mehr eingereiht: Das Programm hat die Nachricht selbst geschickt
+            None if ui(|u| u.buttons & MK_LBUTTON == 0) => break None,
+            None => wait_for_message(),
+        }
+    };
+    ReleaseCapture();
+    send(hwnd, WM_CAPTURECHANGED, 0, 0);
+    up.is_some_and(|(x, y)| send(hwnd, WM_NCHITTEST, 0, mk_lparam(x, y)) == hit as isize)
 }
 
 /// SC_MOVE und SC_SIZE bei gedrückter Maustaste: Der Compositor zieht das Fenster weiter.

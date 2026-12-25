@@ -445,9 +445,9 @@ fn without_touchscreen_nothing_changes_for_apps() {
 
 #[test]
 fn app_without_touch_gets_mouse_events() {
-    // Achtfache Haltezeit (3,2 s, `until` wartet 5 s): Auf einem ausgelasteten Rechner lagen zwischen
-    // Aufsetzen und Bewegen schon mehr als 1,6 s, und aus dem Ziehen wird zu Recht ein Rechtsklick
-    let c = start_env("mouse", &[("NOCTA_ANIM_SLOW", Path::new("8"))]);
+    // Sehr lange Haltezeit (40 s): Auf einem ausgelasteten Rechner liegen zwischen Aufsetzen und
+    // Bewegen auch einmal zwei Sekunden, und aus dem Ziehen wird zu Recht ein Rechtsklick
+    let c = start_env("mouse", &[("NOCTA_ANIM_SLOW", Path::new("100"))]);
     let mut a = App::open(&c, "A", "test", (300, 200), PLAIN);
     let (x, y) = window(&c, "A");
     // Tippen = Klick an der Stelle, danach schwebt nichts mehr über dem Fenster
@@ -459,18 +459,14 @@ fn app_without_touch_gets_mouse_events() {
     // Ziehen: gedrückt an der Startstelle, dann Bewegung
     finger(&c, 0, "down", x + 50.0, y + 60.0);
     finger(&c, 0, "move", x + 53.0, y + 60.0); // Zittern zählt noch nicht
-    assert!(buttons(&a.take()).is_empty());
+    let log = a.take();
+    assert!(buttons(&log).is_empty(), "{log:?}");
     finger(&c, 0, "move", x + 90.0, y + 100.0);
     finger(&c, 0, "up", x + 90.0, y + 100.0);
     let log = a.take();
     let press = log.iter().position(|l| l == LEFT_CLICK[0]).unwrap();
     assert_eq!(log[press + 1], "motion 90,100", "{log:?}");
     assert_eq!(buttons(&log), LEFT_CLICK);
-    // Lange drücken = Rechtsklick, das Loslassen klickt nicht noch einmal links
-    finger(&c, 0, "down", x + 50.0, y + 60.0);
-    a.until("Rechtsklick", |s| s.log.iter().any(|l| l == "button 0x111 Released"));
-    finger(&c, 0, "up", x + 50.0, y + 60.0);
-    assert_eq!(buttons(&a.take()), ["button 0x111 Pressed", "button 0x111 Released"]);
     // Zweiter Finger stört den ersten nicht
     finger(&c, 0, "down", x + 50.0, y + 60.0);
     finger(&c, 1, "down", x + 150.0, y + 60.0);
@@ -478,6 +474,18 @@ fn app_without_touch_gets_mouse_events() {
     assert!(buttons(&a.take()).is_empty());
     finger(&c, 0, "up", x + 50.0, y + 60.0);
     assert_eq!(buttons(&a.take()), LEFT_CLICK);
+}
+
+#[test]
+fn long_press_is_a_right_click() {
+    let c = start("hold");
+    let mut a = App::open(&c, "A", "test", (300, 200), PLAIN);
+    let (x, y) = window(&c, "A");
+    // Lange drücken = Rechtsklick, das Loslassen klickt nicht noch einmal links
+    finger(&c, 0, "down", x + 50.0, y + 60.0);
+    a.until("Rechtsklick", |s| s.log.iter().any(|l| l == "button 0x111 Released"));
+    finger(&c, 0, "up", x + 50.0, y + 60.0);
+    assert_eq!(buttons(&a.take()), ["button 0x111 Pressed", "button 0x111 Released"]);
 }
 
 #[test]

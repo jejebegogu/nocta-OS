@@ -32,7 +32,7 @@ use smithay_client_toolkit::{
     shell::{
         xdg::{
             popup::{Popup, PopupConfigure, PopupHandler},
-            window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
+            window::{DecorationMode, Window, WindowConfigure, WindowDecorations, WindowHandler},
             XdgPositioner, XdgShell,
         },
         WaylandSurface,
@@ -196,6 +196,11 @@ impl GpuSurface {
 
 pub fn surface_id(s: &wl_surface::WlSurface) -> u32 {
     s.id().protocol_id()
+}
+
+/// Das Programm zeichnet Titel und Knöpfe selbst: Nocta lässt seinen Rahmen weg (D-094)
+pub fn own_title(w: &Window) {
+    w.request_decoration_mode(Some(DecorationMode::Client));
 }
 
 impl Wl {

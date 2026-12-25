@@ -954,8 +954,9 @@ where
             let render_loc = (loc - window.geometry().loc - out_geo.loc).to_physical_precise_round(scale);
             let mut group: Vec<NoctaElement<R>> = Vec::new();
             let full = decorations::is_fullscreen(window);
-            let plain = full || decorations::is_maximized(window) || window.x11_surface().is_some_and(|x| x.is_override_redirect());
-            // Runde Ecken: Flicken mit der Szene dahinter (nur ohne Animation, sonst stimmt sie nicht)
+            let plain = full || window.x11_surface().is_some_and(|x| x.is_override_redirect());
+            // Runde Ecken, auch maximiert wie bei Fenstern mit Nocta-Rahmen: Flicken mit der Szene
+            // dahinter (nur ohne Animation, sonst stimmt sie nicht)
             let gpu = if !plain && xf.is_identity() {
                 decorations::gpu_corner_elements(renderer, window, loc, out_geo.loc, scale, &acc, (phys.w, phys.h))
             } else {

@@ -1009,6 +1009,20 @@ stellt ihre Uhren 64-mal je Sekunde nach, nach timeBeginPeriod jede Millisekunde
 Verklemmung); die Seite für jedes Programm anlegen (verworfen: kostet dauernd Strom).
 **Folgen:** Threads, die lange in eingebauten Funktionen rechnen, lassen sich nicht anhalten (KI-PE-006).
 
+## D-122 · 2026-12-25 · angenommen · Windows-Programme mit eigener Titelleiste bekommen keinen zweiten Rahmen
+**Kontext:** ChatGPT, Claude und die ArtCraft-Apps zeigten auf dem PC des Nutzers zwei Reihen Fensterknöpfe. Für
+Linux-Apps ist das seit D-094 gelöst, Windows-Programme melden es aber nirgends an.
+**Entscheidung:** nocta-pe sieht am Verhalten des Fensters nach (erst alle 0,1 s, dann bis zu 2 s Abstand): Lässt es bei
+WM_NCCALCSIZE keinen Platz für die Titelleiste und trägt deren Stil, ist ein winit-Fenster ohne Rahmen oder meldet oben
+in seiner Fläche HTCAPTION oder HTCLOSE, bittet nocta-pe über xdg-decoration um „clientseitig“. Der Compositor lässt den
+Rahmen weg, die Oberkante bleibt stehen, Schatten und runde Ecken kommen von Nocta (D-094), rund auch maximiert. Die
+Ausnahme für Claude (D-105) gilt nur für die Linux-Fassung, erkannt am Prozess.
+DefWindowProc holt nach dem Drücken eines Fensterknopfs die Mausnachrichten selbst ab, wie unter Windows. Vorher wirkte
+der Klick bei Chromium zweimal, und Maximieren hob sich auf.
+**Alternativen:** Die Knöpfe der Programme ausblenden (nicht möglich, sie zeichnen sie in ihren Inhalt); eine Namensliste
+(verworfen: müsste für jedes Programm gepflegt werden).
+**Folgen:** Anheften geht bei diesen Fenstern nicht über einen Knopf. Programme mit gewöhnlicher Titelleiste bleiben wie sie sind.
+
 ## D-080 · 2026-12-24 · angenommen · Drittel per Super+Pfeil auf Breitbild
 Ist die nutzbare Fläche mindestens doppelt so breit wie hoch (21:9, 32:9), wechselt mehrfaches
 Super+← bzw. Super+→ zwischen Hälfte, Drittel und zwei Dritteln, so wie bei Rechteck/FancyZones.

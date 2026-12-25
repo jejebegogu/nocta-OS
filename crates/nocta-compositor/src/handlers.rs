@@ -344,6 +344,40 @@ impl Nocta {
         }
     }
 
+    /// Gehört die Fläche einem Windows-Programm, also einem Prozess von nocta-run?
+    fn is_windows_program(&self, surface: &WlSurface) -> bool {
+        let client = self.display_handle.get_client(surface.id()).ok();
+        let pid = client.and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid);
+        let exe = pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/exe")).ok());
+        // Nach einem Update im Betrieb hängt der Kernel „ (deleted)“ an
+        exe.and_then(|e| Some(e.file_name()?.to_string_lossy().starts_with("nocta-run"))).unwrap_or(false)
+    }
+
+    /// Nocta-Rahmen eines Fensters weglassen oder zurückgeben. Windows-Programme zeigen erst nach
+    /// dem Öffnen, dass sie ihre Titelleiste selbst zeichnen: Die Oberkante bleibt dann stehen,
+    /// maximierte und eingerastete Fenster füllen weiter ihre Fläche.
+    fn set_own_titlebar(&mut self, window: &Window, own: bool) {
+        let data = WindowData::get(window);
+        let before = decorations::frame_top(window);
+        data.csd.set(own);
+        self.needs_redraw = true;
+        let shift = decorations::frame_top(window) - before;
+        if shift == 0 || !data.placed.get() {
+            return;
+        }
+        if let Some(mut r) = data.restore.get() {
+            r.loc.y += shift;
+            data.restore.set(Some(r));
+        }
+        if decorations::is_maximized(window) || data.snapped.get().is_some() {
+            if let Some(output) = self.output_of_window(window) {
+                self.refit_windows(&output);
+            }
+        } else if let Some(loc) = self.space.element_location(window) {
+            self.relocate(window, (loc.x, loc.y + shift));
+        }
+    }
+
     /// Platziert ein neues Fenster: zentriert, leicht kaskadiert, mit Platz für die Titelleiste.
     pub fn place_new_window(&mut self, window: &Window) {
         // Neue Fenster öffnen auf dem Bildschirm, auf dem der Mauszeiger steht
@@ -608,10 +642,13 @@ impl XdgDecorationHandler for Nocta {
             s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
         })
         .unwrap_or_default();
-        let csd = mode == DecorationMode::ClientSide && !decorations::incomplete_own_controls(&app_id);
-        if let Some(w) = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)) {
-            WindowData::get(w).csd.set(csd);
-            self.needs_redraw = true;
+        // Windows-Programme bitten nur darum, wenn sie ihre Knöpfe selbst zeichnen (nocta-pe)
+        let windows = self.is_windows_program(toplevel.wl_surface());
+        let csd = mode == DecorationMode::ClientSide && (windows || !decorations::incomplete_own_controls(&app_id));
+        let window = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)).cloned();
+        if let Some(w) = window {
+            WindowData::get(&w).windows_program.set(windows);
+            self.set_own_titlebar(&w, csd);
         }
         toplevel
             .with_pending_state(|s| s.decoration_mode = Some(if csd { DecorationMode::ClientSide } else { DecorationMode::ServerSide }));
@@ -620,8 +657,9 @@ impl XdgDecorationHandler for Nocta {
         }
     }
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        if let Some(w) = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)) {
-            WindowData::get(w).csd.set(false);
+        let window = self.space.elements().find(|w| w.toplevel() == Some(&toplevel)).cloned();
+        if let Some(w) = window {
+            self.set_own_titlebar(&w, false);
         }
         self.new_decoration(toplevel);
     }
