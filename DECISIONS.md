@@ -1595,4 +1595,6 @@ Ein angeheftetes foot im Dock wird zum Nocta-Terminal. `NOCTA_TERMINAL` übersch
 `1:0.N.JJJJMMTTHHMMSS`: Die Epoche 1 liegt über allen alten Versionen, apt aktualisiert also
 weiter; der Zeitstempel trennt mehrere Bauten desselben Stands. Der Name steht in der
 Paketbeschreibung (`dpkg -s nocta-desktop`), in /usr/share/nocta/version und unter
-Einstellungen → System („Nocta Pre-Alpha 0.N“).
+Einstellungen → System („Nocta Pre-Alpha 0.N“). Die Stufe steht in packaging/release-stage und
+wechselt nur auf Wunsch des Nutzers: Alpha, wenn er Nocta an Freunde weitergibt, 1.0, wenn der
+Windows-Teil fertig ist. Die Zahl allein wechselt die Stufe nie (nach 0.99 kommt 0.100).

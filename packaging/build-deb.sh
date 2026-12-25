@@ -14,7 +14,10 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # allen früheren 0.JJJJMMTT…-Versionen, damit apt weiter aktualisiert.
 COUNT=$(git -C "$(dirname "$0")" rev-list --count --first-parent HEAD 2>/dev/null || echo 0)
 N=$((COUNT > 323 ? COUNT - 323 : 0))
-NAME="Pre-Alpha 0.$N"
+# Stufe legt der Nutzer selbst fest (packaging/release-stage): Pre-Alpha, Alpha erst bei Weitergabe
+# an Freunde, 1.0 erst mit fertigem Windows-Teil. Die Zahl wechselt die Stufe nie (0.99 → 0.100).
+STAGE=$(head -n1 "$ROOT_DIR/packaging/release-stage" 2>/dev/null || echo Pre-Alpha)
+NAME="$STAGE 0.$N"
 STAMP=$(date -u +%Y%m%d%H%M%S)
 VERSION=${4:-1:0.$N.$STAMP}
 FILEVER=${VERSION#*:}
