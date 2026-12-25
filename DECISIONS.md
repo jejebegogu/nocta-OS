@@ -1551,6 +1551,23 @@ Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ei
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
 **Folgen:** KI-GAME-001.
 
+## D-138 · 2026-12-25 · angenommen · Ziehen und Ablegen macht der Compositor selbst (dnd.rs, xdnd.rs)
+**Kontext:** Beim Auftraggeber ließ sich keine Datei in die Claude-App ziehen, und Strg+C im Dateimanager
+kam dort nicht an. Der Dateimanager konnte beides nicht; Smithay 0.7 bricht das Ziehen über X11-Fenstern
+ab und zeichnet kein Zugbild.
+**Entscheidung:** Nocta führt `wl_data_device.start_drag` selbst aus (`dnd.rs`) und spricht über eine eigene
+X-Verbindung XDND in beide Richtungen (`xdnd.rs`); die Zwischenablage bleibt bei Smithay. Zieht ein
+X-Programm, behält es seinen Zeiger, und ein unsichtbares X-Fenster nimmt seine Nachrichten über
+Wayland-Flächen entgegen. Escape bricht jedes Ziehen einer Wayland-App ab, Umschalt/Strg wählt
+Verschieben/Kopieren. Der Dateimanager bietet Dateien als text/uri-list an, dazu die Zusätze anderer
+Dateimanager fürs Ausschneiden und das Dateiportal (`application/vnd.portal.filetransfer`), über das
+Flatpak-Apps Dateien außerhalb ihrer Ordner lesen dürfen. Abgelegt wird auf demselben Laufwerk
+verschoben, auf ein anderes kopiert, wie unter Windows.
+**Alternativen:** Smithay aus git (verworfen: großer Umbau für eine Funktion); Smithay als gepatchte
+Kopie im Repo (verworfen: Pflegeaufwand); Flatpak-Apps den ganzen persönlichen Ordner öffnen
+(verworfen: unnötig weite Rechte).
+**Folgen:** Grenzen in KI-DND-001.
+
 ## D-139 · 2026-12-25 · angenommen · Vollbild direkt auf den Bildschirm, Vorrang für den Compositor, billigeres Glas
 **Kontext:** Der Auftraggeber fragte, was sich an der Leistung noch verbessern lässt. Sein Fehlerbericht
 (RTX 5070 Ti, 3440×1440 mit 165 Hz) zeigte Glas-Berechnungen bis 357 ms und 71 verspätete

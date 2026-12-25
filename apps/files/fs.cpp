@@ -238,7 +238,8 @@ int Fs::paste(const QStringList &paths, const QString &dir, bool move) const {
         bool ok = move ? QFile::rename(p, to) : false;
         if (!ok) { // anderes Dateisystem oder Kopie
             ok = copyRecursive(p, to);
-            if (ok && move) ok = fi.isDir() ? QDir(p).removeRecursively() : QFile::remove(p);
+            // Einen Link auf einen Ordner nie wie den Ordner leeren
+            if (ok && move) ok = fi.isDir() && !fi.isSymLink() ? QDir(p).removeRecursively() : QFile::remove(p);
         }
         done += ok;
     }

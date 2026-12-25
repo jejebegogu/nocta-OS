@@ -16,9 +16,7 @@ use smithay::wayland::compositor::{
 };
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::seat::WaylandFocus;
-use smithay::wayland::selection::data_device::{
-    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-};
+use smithay::wayland::selection::data_device::{set_data_device_focus, DataDeviceHandler, DataDeviceState};
 use smithay::wayland::selection::primary_selection::{set_primary_focus, PrimarySelectionHandler, PrimarySelectionState};
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
@@ -26,7 +24,7 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::{delegate_compositor, delegate_data_device, delegate_output, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
+use smithay::{delegate_compositor, delegate_output, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
 
 // ---- wl_compositor ------------------------------------------------------------------------
 
@@ -102,6 +100,7 @@ impl CompositorHandler for Nocta {
                 self.center_fullscreen(&window);
             }
         }
+        self.dnd_icon_commit(surface);
         if let Some(output) = self.output_of_commit(surface) {
             crate::drm::kick_commit(self, &output);
         }
@@ -790,9 +789,7 @@ impl DataDeviceHandler for Nocta {
         &self.data_device_state
     }
 }
-impl ClientDndGrabHandler for Nocta {}
-impl ServerDndGrabHandler for Nocta {}
-delegate_data_device!(Nocta);
+// Ziehen und Ablegen: dnd.rs
 
 // Primary Selection (markieren = kopieren, mittlere Maustaste = einfügen), z. B. im Terminal
 impl PrimarySelectionHandler for Nocta {
