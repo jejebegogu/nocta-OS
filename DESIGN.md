@@ -174,6 +174,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   links oder rechts, Ausrichtung, über die ganze Kante gestreckt, Verstecken (gleitet
   aus dem Bild, klappt am Rand aus). Widgets sind so hoch wie ein Symbol; an der Seite
   stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.
+  Steht der Zeiger 250 ms auf einer Kachel, erscheint ihr Name als Glasschild daneben (30 px hoch,
+  `size-body`); zum Nachbarn wandert es sofort mit. Beim Ziehen und im Menü ist es weg.
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
   Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet

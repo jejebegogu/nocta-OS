@@ -10,6 +10,7 @@
 use crate::canvas::{fade, Canvas, Rect};
 use crate::desktop::App;
 use crate::dock_widgets::Kind;
+use crate::text::Weight;
 use nocta_design::tokens;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -774,6 +775,33 @@ pub fn render_marks(cv: &mut Canvas, entries: &[Entry], l: &Layout, badges: bool
     }
 }
 
+// ---- Name unter dem Zeiger ----------------------------------------------------------------------
+
+/// Längster Name im Schild; der Rest wird gekürzt
+const TIP_MAX: f32 = 280.0;
+
+fn tip_text(cv: &Canvas, label: &str) -> (String, f32) {
+    let size = tokens().typography.size_body as f32;
+    let s = cv.ellipsize(label, size, Weight::Medium, TIP_MAX);
+    let w = cv.width(&s, size, Weight::Medium);
+    (s, w)
+}
+
+/// Größe des Namensschilds
+pub fn tip_size(label: &str) -> (i32, i32) {
+    let w = tip_text(&Canvas::new(1.0, 1.0, 1.0), label).1;
+    ((w + 2.0 * tokens().spacing("md") as f32).ceil() as i32, 30)
+}
+
+/// Namensschild (transparent; Glas vom Compositor)
+pub fn render_tip(label: &str, k: f32) -> Canvas {
+    let (t, (w, h)) = (tokens(), tip_size(label));
+    let mut cv = Canvas::new(w as f32, h as f32, k);
+    let (s, _) = tip_text(&cv, label);
+    cv.center(&s, t.typography.size_body as f32, Weight::Medium, w as f32 / 2.0, h as f32 / 2.0, t.color("text-primary"));
+    cv
+}
+
 // ---- Kontextmenü (Rechtsklick) ------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1038,5 +1066,13 @@ mod tests {
         let mut l = list(&["widget:clock"]);
         add(&mut l, "a");
         assert_eq!(l, ["widget:clock", "a"]);
+    }
+
+    #[test]
+    fn name_tag_grows_with_the_name_up_to_a_limit() {
+        let (short, long) = (tip_size("Uhr"), tip_size(&"Sehr langer Name ".repeat(20)));
+        assert!(short.0 < tip_size("Einstellungen").0 && short.1 == long.1);
+        assert!(long.0 as f32 <= TIP_MAX + 2.0 * tokens().spacing("md") as f32 + 1.0);
+        assert!(render_tip("Uhr", 2.0).pm.data().iter().any(|b| *b > 0));
     }
 }
