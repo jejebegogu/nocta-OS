@@ -2756,7 +2756,7 @@ fn projection_survives_a_restart_without_breaking_the_layout() {
     assert_eq!(screens(&d), [("HEADLESS-1".to_string(), 0), ("HEADLESS-2".to_string(), 800)]);
 }
 
-// ---- Laptopdeckel (lid.rs, D-158) ----
+// ---- Laptopdeckel (lid.rs, D-159) ----
 
 fn lid(c: &Compositor, closed: bool) -> serde_json::Value {
     ipc(c, serde_json::json!({"cmd": "lid", "closed": closed}))

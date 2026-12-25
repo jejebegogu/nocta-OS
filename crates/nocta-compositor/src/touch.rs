@@ -73,6 +73,8 @@ pub struct TouchState {
     pub direct: bool,
     fingers: HashMap<TouchSlot, (Finger, Point<f64, Logical>)>,
     emulated: Option<Emulated>,
+    /// Kreise unter den Fingern
+    pub dots: crate::touch_fx::Dots,
     next_id: u64,
 }
 
@@ -223,6 +225,7 @@ impl Nocta {
             self.touch.active = true;
             self.needs_redraw = true;
         }
+        self.touch_dot_down(slot, pos);
         // Handballen: solange der Stift in der Nähe ist, zählt kein Finger
         if self.pen.near {
             self.touch.fingers.insert(slot, (Finger::Ignored, pos));
@@ -286,6 +289,9 @@ impl Nocta {
     }
 
     pub fn touch_motion(&mut self, slot: TouchSlot, pos: Point<f64, Logical>, time: u32) {
+        if self.touch.dots.moved(slot, pos) {
+            self.needs_redraw = true;
+        }
         if let Some((finger, last)) = self.touch.fingers.get_mut(&slot) {
             *last = pos;
             if matches!(finger, Finger::Native) {
@@ -326,6 +332,9 @@ impl Nocta {
     }
 
     pub fn touch_up(&mut self, slot: TouchSlot, time: u32) {
+        if self.touch.dots.up(slot) {
+            self.needs_redraw = true;
+        }
         if let Some((finger, pos)) = self.touch.fingers.remove(&slot) {
             match finger {
                 Finger::Native => {
@@ -372,6 +381,8 @@ impl Nocta {
 
     /// Alle Berührungen verwerfen (vom Gerät gemeldet, z. B. Handballen)
     pub fn touch_cancel(&mut self, time: u32) {
+        self.touch.dots.all_up();
+        self.needs_redraw = true;
         let fingers = std::mem::take(&mut self.touch.fingers);
         self.cancel_native(&fingers, time);
         for (slot, (f, _)) in fingers {

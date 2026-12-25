@@ -32,6 +32,7 @@
     { "page": "Eingabe & Geräte", "words": "maus tastatur touchpad trackpad drucker scanner logitech gamepad controller usb geräte zeiger" },
     { "page": "Eingabe & Geräte", "title": "Logitech", "words": "logi options mx master g502 dpi maustasten gesten solaar" },
     { "page": "Eingabe & Geräte", "title": "Bildschirmtastatur", "words": "touch touchscreen finger tablet virtuelle tastatur osk tippen stift stylus pen" },
+    { "page": "Eingabe & Geräte", "title": "Berührungen anzeigen", "words": "touch touchscreen finger kreis blase bubble punkt tippen klick" },
     { "page": "Eingabe & Geräte", "title": "Bildschirm automatisch drehen", "words": "touch rotation drehen hochkant hochformat querformat umklappen tablet lagesensor" },
     { "page": "Eingabe & Geräte", "title": "Scrollgeschwindigkeit", "words": "touchpad trackpad scrolltempo scrollen schnell langsam härte empfindlichkeit bildlauf speed" },
     { "page": "Eingabe & Geräte", "title": "Mausrad", "words": "scrollgeschwindigkeit scrolltempo scrollen schnell langsam bildlauf wheel speed" },

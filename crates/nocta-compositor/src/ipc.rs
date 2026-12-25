@@ -548,7 +548,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let _ = state.display_handle.flush_clients();
             json!({"ok": true})
         }
-        // Touch und Tablet-Modus (Einstellungen): lesen; mit "rotate"/"osk" setzen und speichern.
+        // Touch und Tablet-Modus (Einstellungen): lesen; mit "rotate"/"osk"/"dots" setzen und speichern.
         // "folded" und "orientation" stellen Schalter und Sensor nach (Tests).
         Some("tablet") => {
             let mut c = state.tablet.config;
@@ -560,7 +560,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 },
                 None => None,
             };
-            if rotate.is_some() || osk.is_some() {
+            let dots = req.get("dots").and_then(Value::as_bool);
+            if rotate.is_some() || osk.is_some() || dots.is_some() {
+                c.dots = dots.unwrap_or(c.dots);
                 c.rotate = rotate.unwrap_or(c.rotate);
                 c.osk = osk.unwrap_or(c.osk);
                 if let Err(e) = state.set_touch_config(c) {
@@ -577,7 +579,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 }
             }
             json!({"ok": true, "touch": state.touch.present, "folded": state.tablet.folded, "tablet_mode": state.tablet_like(),
-                "rotate": c.rotate, "osk": c.osk.name(),
+                "rotate": c.rotate, "osk": c.osk.name(), "dots": c.dots, "dots_visible": state.touch.dots.count(),
                 "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
         }
         // Laptopdeckel (lid.rs): lesen; "closed" stellt den Schalter nach (Tests)

@@ -26,7 +26,7 @@ const KERNEL: [&str; 21] = [
     "mce",
     "throttl",
     "out of memory",
-    // Zuklappen und Bereitschaft (D-158)
+    // Zuklappen und Bereitschaft (D-159)
     "pm: ",
     "suspend",
     "systemd-logind",

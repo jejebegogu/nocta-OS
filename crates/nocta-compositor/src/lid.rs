@@ -1,4 +1,4 @@
-//! Laptopdeckel (D-158): Zuklappen schaltet den eingebauten Bildschirm sofort aus.
+//! Laptopdeckel (D-159): Zuklappen schaltet den eingebauten Bildschirm sofort aus.
 //!
 //! Schlafen legt den Rechner logind (`HandleLidSwitch`, Einstellungen → Energie). Darauf verlässt
 //! sich der Bildschirm nicht: logind kann die Bereitschaft auslassen (Sperrfrist nach Start und
