@@ -166,6 +166,10 @@ pub struct Nocta {
     pub tablet: crate::tablet::TabletState,
     /// Scrollrichtung am Touchpad (touchpad.rs)
     pub touchpad: crate::touchpad::TouchpadState,
+    /// Laufende Touchpad-Geste (gestures.rs)
+    pub gestures: crate::gestures::Gestures,
+    #[allow(dead_code)] // hält nur das Global am Leben
+    pub pointer_gestures_state: smithay::wayland::pointer_gestures::PointerGesturesState,
     /// Fürs Angleichen des Scrolltempos (scroll.rs)
     pub toolkits: crate::scroll::Toolkits,
     pub text_inputs: crate::textinput::TextInputs,
@@ -195,6 +199,7 @@ impl Nocta {
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
         let pointer_constraints_state = smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
+        let pointer_gestures_state = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh);
         let relative_pointer_state = smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);
         let data_control_state =
             smithay::wayland::selection::wlr_data_control::DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
@@ -306,6 +311,8 @@ impl Nocta {
             pen: Default::default(),
             tablet: crate::tablet::TabletState::new(),
             touchpad: crate::touchpad::TouchpadState::new(),
+            gestures: Default::default(),
+            pointer_gestures_state,
             toolkits: Default::default(),
             text_inputs: Default::default(),
             osk: Default::default(),

@@ -11,7 +11,20 @@ NGroup {
     property real speed: 1 // Scrolltempo, 1 = 100 %
     signal picked(bool on)
     signal speedPicked(real v)
+    property bool gestures: false // Gesten mit mehreren Fingern, ab Werk aus
+    signal gesturesPicked(bool on)
     title: "Touchpad"
+
+    NRow {
+        title: "Touchpad-Gesten"
+        subtitle: "Drei Finger zur Seite wechseln das Fenster, drei Finger hoch zeigen alle Fenster. Mit zwei Fingern zoomst du in Apps, die das können."
+        NSwitch {
+            objectName: "gesturesSwitch"
+            checked: page.gestures
+            onToggled: page.gesturesPicked(checked)
+            Accessible.name: "Touchpad-Gesten"
+        }
+    }
 
     NRow {
         title: "Scrollgeschwindigkeit"
