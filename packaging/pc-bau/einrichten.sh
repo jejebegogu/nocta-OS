@@ -45,7 +45,7 @@ haupt() {
 
     echo "2/4  QEMU installieren und Ubuntu laden (rund 600 MB)"
     sudo apt-get update -q >/dev/null
-    sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils xorriso socat curl >/dev/null
+    sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils seabios ipxe-qemu xorriso socat curl >/dev/null
     aufraeumen
     chattr +C "$ORDNER" 2>/dev/null || true   # VM-Platte auf Btrfs ohne Copy-on-Write
     local soll
