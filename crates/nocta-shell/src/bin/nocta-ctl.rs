@@ -166,8 +166,29 @@ fn main() {
             let fetch = match rest {
                 [] => false,
                 ["fetch"] => true,
+                // Symbole beliebiger Startseiten bzw. Bildadressen (App-Center, Windows-Treffer):
+                // {"URL": Pfad|null}, parallel geladen
+                [mode @ ("site" | "url"), urls @ ..] => {
+                    let direct = *mode == "url";
+                    let handles: Vec<_> = urls
+                        .iter()
+                        .take(40)
+                        .map(|u| {
+                            let u = u.to_string();
+                            std::thread::spawn(move || (u.clone(), brand::icon_for_url(&u, direct)))
+                        })
+                        .collect();
+                    let mut m = serde_json::Map::new();
+                    for h in handles {
+                        if let Ok((u, p)) = h.join() {
+                            m.insert(u, p.map(|p| json!(p.to_string_lossy())).unwrap_or(serde_json::Value::Null));
+                        }
+                    }
+                    println!("{}", serde_json::Value::Object(m));
+                    std::process::exit(0);
+                }
                 _ => {
-                    eprintln!("Aufruf: nocta-ctl icons [fetch]");
+                    eprintln!("Aufruf: nocta-ctl icons [fetch | site URL… | url BILDADRESSE…]");
                     std::process::exit(2);
                 }
             };

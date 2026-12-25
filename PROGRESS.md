@@ -28,6 +28,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
   auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
   Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · App-Center: Logos für Windows-Treffer (Design-Thread)
+- Windows-Treffer zeigen das Symbol der Herstellerseite (homepage aus nocta-winget, PR 41):
+  `nocta-ctl icons site|url …` (brand::icon_for_url: apple-touch-icon/Manifest, bei github.com das
+  Profilbild des Besitzers, Fehlschläge einen Tag gemerkt), apps/store/siteicons.h lädt im Hintergrund.
+  Headless mit Ersatzkatalog geprüft (GitLab-Logo erscheint); GitHub-Profilbilder sind im Container
+  gesperrt, also dort nicht gesehen. Bestehende Kataloge füllen homepage erst nach `nocta-winget update`.
 ### 2026-12-25 · Zwischenablage-Verlauf zeigt Bilder (D-136)
 - Super+V zeigt Bilder ganz und groß, kopierte Dateien mit Namen (eine Bilddatei mit Vorschau), Text bis
   drei Zeilen. Bilder über 5 MB fielen vorher ganz aus dem Verlauf, jetzt bleiben sie vollständig.
