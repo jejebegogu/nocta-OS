@@ -406,18 +406,19 @@ wlan_check() {
         [ $w_seen = yes ] && echo "$w_json" | grep -q '"device":"ready"' && echo "$w_json" | grep -q '"ssid":"NoctaProbe"' \
             && echo "$w_state" | grep -q '^100 ' && msg="$msg wlan=ok"
         # Verstecktes Netz von Hand (D-148): Der Router sendet den Namen nicht mehr, nocta-ctl legt das
-        # Profil selbst an. Adressen verteilt er keine; „keine Adresse“ heißt also: gefunden und angemeldet
+        # Profil selbst an. Adressen verteilt er keine; „keine Adresse“ heißt also: gefunden und angemeldet. Erst das
+        # richtige Passwort: Danach kann das falsche nur noch am Passwort scheitern
         nmcli connection delete nocta-probe-infrastructure >/dev/null 2>&1
         mkdir -p /run/NetworkManager/conf.d
         printf '[connection-nocta-probe]\nmatch-device=type:wifi\nipv4.dhcp-timeout=4\nipv6.ra-timeout=4\n' > /run/NetworkManager/conf.d/99-nocta-probe.conf
         nmcli general reload conf >/dev/null 2>&1
         nmcli connection modify nocta-probe-ap 802-11-wireless.ssid NoctaVersteckt 802-11-wireless.hidden yes 2>>/run/nocta-wlan.log
         nmcli -w 20 connection up nocta-probe-ap >/dev/null 2>>/run/nocta-wlan.log
-        w_bad=$(echo '{"ssid":"NoctaVersteckt","hidden":true,"security":"personal","password":"falschfalsch"}' | timeout 80 nocta-ctl wifi join 2>&1)
         w_join=$(echo '{"ssid":"NoctaVersteckt","hidden":true,"security":"personal","password":"noctaprobe"}' | timeout 80 nocta-ctl wifi join 2>&1)
+        w_bad=$(echo '{"ssid":"NoctaVersteckt","hidden":true,"security":"personal","password":"falschfalsch"}' | timeout 80 nocta-ctl wifi join 2>&1)
         w_left=$(nmcli -t -f NAME connection show | grep -c '^NoctaVersteckt$')
         log "NOCTA-DRM-LOG: wlanjoin: falsch=$w_bad richtig=$w_join profile=$w_left"
-        echo "$w_bad" | grep -q 'abgelehnt' && echo "$w_join" | grep -q 'keine Adresse' && [ "$w_left" = 0 ] && msg="$msg wlanjoin=ok"
+        echo "$w_bad" | grep -q 'Passwort' && echo "$w_join" | grep -q 'keine Adresse' && [ "$w_left" = 0 ] && msg="$msg wlanjoin=ok"
         rm -f /run/NetworkManager/conf.d/99-nocta-probe.conf
         nmcli general reload conf >/dev/null 2>&1
         nmcli connection delete nocta-probe-infrastructure nocta-probe-ap >/dev/null 2>&1

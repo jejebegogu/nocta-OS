@@ -318,10 +318,14 @@ fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(c: &zbus::blocking::Connecti
     T::try_from(v).ok()
 }
 
+const NOT_FOUND_OR_REFUSED: &str = "Netz nicht gefunden oder Passwort falsch. Beim Namen zählt auch Groß- und Kleinschreibung.";
+
 /// Warum die Verbindung nicht zustande kam (NMDeviceStateReason)
 fn reason_text(reason: u32, security: Security) -> String {
     match reason {
-        53 => "Kein Netz mit diesem Namen in Reichweite. Groß- und Kleinschreibung zählt.".into(),
+        53 if security == Security::Open => "Kein Netz mit diesem Namen in Reichweite. Groß- und Kleinschreibung zählt.".into(),
+        // Auch ein falsches Passwort endet bei NetworkManager so (im Boot-Test gesehen)
+        53 => NOT_FOUND_OR_REFUSED.into(),
         7..=11 if security == Security::Enterprise => "Anmeldung abgelehnt. Stimmen Benutzername, Passwort, Anmeldeart und Server?".into(),
         7 if security == Security::Open => "Dieses Netz verlangt ein Passwort.".into(),
         7..=11 => "Anmeldung abgelehnt. Stimmen Passwort und Sicherheit?".into(),
@@ -486,6 +490,8 @@ pub fn explain(err: &str) -> String {
         "Das Passwort stimmt nicht.".into()
     } else if e.contains("no network with ssid") {
         "Das Netz ist nicht mehr in Reichweite.".into()
+    } else if e.contains("network could not be found") {
+        NOT_FOUND_OR_REFUSED.into()
     } else if e.contains("not authorized") {
         "Keine Berechtigung, das Netzwerk zu ändern.".into()
     } else if e.contains("timeout") || e.contains("timed out") {
@@ -586,7 +592,9 @@ mod tests {
         assert_eq!(run(&[(110, 100, 60), (30, 110, 60), (40, 30, 0), (50, 40, 0), (100, 90, 0)]), Ok(()), "altes Netz zuerst getrennt");
         assert_eq!(run(&[(40, 30, 0), (60, 50, 0), (120, 60, 7)]), Err(Some(7)));
         assert!(reason_text(7, Security::Enterprise).contains("Benutzername"));
-        assert!(reason_text(53, Security::Personal).contains("Reichweite"));
+        assert!(reason_text(53, Security::Open).contains("Reichweite"));
+        assert!(reason_text(53, Security::Personal).contains("Passwort"), "falsches Passwort meldet auch 53");
+        assert_eq!(explain("Error: Connection activation failed: The Wi-Fi network could not be found"), NOT_FOUND_OR_REFUSED);
     }
 
     #[test]
