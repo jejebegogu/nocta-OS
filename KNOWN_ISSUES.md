@@ -931,3 +931,8 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   DKMS-Patch erreicht ihn nicht. Bis NVIDIA ihn behebt, hilft laut Berichten, den Grafikspeicher nicht
   ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
 - ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
+
+## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
+Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
+X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und
+überleben das Abmelden nicht.

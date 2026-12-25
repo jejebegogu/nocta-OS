@@ -23,6 +23,7 @@ mod glass;
 mod gpu_glass;
 mod gpu_wach;
 mod grabs;
+mod group;
 mod handlers;
 mod headless;
 mod headless_gles;

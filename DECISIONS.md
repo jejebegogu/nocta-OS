@@ -1646,3 +1646,17 @@ keinen Aussetzer mehr hatte, vorher drei in 3,6 Stunden (ein Rechner, ein Spiel)
 dauerhaft laufen lassen (verworfen: laut Autor rund 15 W mehr im Leerlauf); älterer Treiber (verworfen:
 Fehler steckt auch dort, und 615 hat keine Korrektur für CVE-2026-65152, 620.70.10 schon).
 **Folgen:** KI-GAME-002.
+
+## D-144 · 2026-12-25 · angenommen · Eingerastete Fenster nebeneinander sind eine Gruppe
+**Kontext:** Wunsch: Drei nebeneinander stehende Fenster mit Alt+Tab zusammen aufrufen und zusammen
+minimieren. Außerdem kam die Layout-Auswahl oben am Rand zu langsam (400 ms aus D-098).
+**Entscheidung:** Beim Einrasten bildet Nocta aus dem Fenster und den unverdeckten eingerasteten
+Fenstern daneben eine Gruppe (`group.rs`). Alt+Tab zeigt sie als eine Kachel mit ihrer Anordnung, die
+Fenster einzeln stehen am Ende der Liste. Aufrufen (Alt+Tab, Dock) und Minimieren (Knopf, Super+M, Dock)
+gelten für alle; Umschalt+Klick auf den Knopf minimiert nur eines. Herausziehen löst ein Fenster heraus.
+Maximierte Fenster kehren an ihren eingerasteten Platz zurück. Die Layout-Auswahl kommt nach
+`motion.snap-hold` (120 ms); `motion.hold` gilt nur noch für langes Drücken mit dem Finger. Felder der
+Layout-Auswahl merken sich ihren echten Platz (vorher zog eine Änderung am Dock sie auf die ganze Fläche).
+**Alternativen:** Nur die Gruppe ohne Einzelfenster zeigen (verworfen: Bei zwei Hälften käme man per
+Tastatur nicht mehr zum Nachbarn).
+**Folgen:** KI-COMP-024.

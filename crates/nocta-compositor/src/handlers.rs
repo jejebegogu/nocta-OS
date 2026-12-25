@@ -271,7 +271,7 @@ impl XdgShellHandler for Nocta {
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
-            self.minimize_window(&w);
+            self.minimize_group(&w);
         }
     }
 
@@ -535,9 +535,17 @@ impl Nocta {
             // Ohne brauchbare alte Größe (z. B. App startete maximiert, alte Größe 0×0): zwei
             // Drittel der Fläche, mittig – sonst schrumpfte das Fenster beim Zurückholen auf
             // fast nichts und wirkte wie verschwunden.
-            let restore = data.restore.take().filter(|r| r.size.w >= 200 && r.size.h >= 150).or_else(|| {
-                let (w, h) = (out.size.w * 2 / 3, (out.size.h * 2 / 3).max(150));
-                Some(Rectangle::new((out.loc.x + (out.size.w - w) / 2, out.loc.y + (out.size.h - h) / 2 + tb).into(), (w, h - tb).into()))
+            // Eingerastete kommen an ihren Platz zurück (die alte Größe bleibt fürs Herausziehen gemerkt)
+            let slot = data.snapped.get().map(|s| crate::snap::zone_rect(area, s.fraction()));
+            let slot = slot.map(|r| Rectangle::new((r.loc.x, r.loc.y + tb).into(), (r.size.w, r.size.h - tb).into()));
+            let restore = slot.or_else(|| {
+                data.restore.take().filter(|r| r.size.w >= 200 && r.size.h >= 150).or_else(|| {
+                    let (w, h) = (out.size.w * 2 / 3, (out.size.h * 2 / 3).max(150));
+                    Some(Rectangle::new(
+                        (out.loc.x + (out.size.w - w) / 2, out.loc.y + (out.size.h - h) / 2 + tb).into(),
+                        (w, h - tb).into(),
+                    ))
+                })
             });
             toplevel.with_pending_state(|s| {
                 s.states.unset(xdg_toplevel::State::Maximized);

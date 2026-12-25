@@ -1033,7 +1033,7 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     let (x, y) = xy(&window_by_title(&c, "Rast"));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": 1}));
-    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.hold as u64 + 250));
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.snap_hold as u64 + 250));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy + 20}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": zx, "y": zy, "button": "release"}));
@@ -1043,7 +1043,7 @@ fn window_snaps_to_edges_layout_chooser_and_super_arrows() {
     let (x, y) = xy(&window_by_title(&c, "Rast"));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 200, "y": 1}));
-    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.hold as u64 + 250));
+    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.snap_hold as u64 + 250));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 200, "y": 1, "button": "release"}));
     assert_eq!(window_by_title(&c, "Rast")["maximized"], true);
 }
@@ -1357,6 +1357,99 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     assert_eq!(focused_title(&c), order[2]);
     key(&c, ALT, "release");
     assert_eq!(focused_title(&c), order[2], "Alt loslassen danach ändert nichts mehr");
+}
+
+/// Drei nebeneinander eingerastete Fenster sind eine Gruppe (D-144): eine Kachel in Alt+Tab,
+/// zusammen aufrufen und minimieren; mit Umschalt oder einzeln gewählt nur eines.
+#[test]
+fn snapped_windows_switch_and_minimize_as_a_group() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    const SHIFT: u32 = 42;
+    const SUPER: u32 = 125;
+    let (left, right, m) = (105, 106, 50);
+    let c = start_with_size("gruppe", "3440x1440");
+    let combo = |hold: &[u32], k: u32| {
+        hold.iter().for_each(|h| key(&c, *h, "press"));
+        key(&c, k, "press");
+        key(&c, k, "release");
+        hold.iter().rev().for_each(|h| key(&c, *h, "release"));
+    };
+    let list = || -> Vec<(String, usize, bool)> {
+        key(&c, ALT, "press");
+        combo(&[], TAB);
+        let sw = ipc(&c, serde_json::json!({"cmd": "switcher"}));
+        key(&c, 1, "press");
+        key(&c, 1, "release");
+        key(&c, ALT, "release");
+        let entry = |w: &serde_json::Value| {
+            (w["title"].as_str().unwrap().to_string(), w["group"].as_array().map_or(1, |g| g.len()), w["minimized"] == true)
+        };
+        sw["windows"].as_array().unwrap().iter().map(entry).collect()
+    };
+    let minimized = || ["Links", "Mitte", "Rechts"].map(|t| window_by_title(&c, t)["minimized"] == true);
+    let _other = open_window(&c.runtime, &c.socket, "Browser", 0xFFFFFFFF);
+    let _l = open_window(&c.runtime, &c.socket, "Links", 0xFFFF0000);
+    combo(&[SUPER], left);
+    combo(&[SUPER], left);
+    let _m = open_window(&c.runtime, &c.socket, "Mitte", 0xFF00FF00);
+    combo(&[SUPER], left);
+    combo(&[SUPER], left);
+    combo(&[SUPER], right);
+    let _r = open_window(&c.runtime, &c.socket, "Rechts", 0xFF0000FF);
+    combo(&[SUPER], right);
+    combo(&[SUPER], right);
+    let at = ["Links", "Mitte", "Rechts"].map(|t| xy(&window_by_title(&c, t)));
+    // Eine Kachel für alle drei, die Einzelnen am Ende
+    let l = list();
+    assert_eq!(l[0], ("Rechts".into(), 3, false), "{l:?}");
+    assert_eq!(l[1], ("Browser".into(), 1, false));
+    assert_eq!(l.len(), 5);
+    // Alt+Tab springt zum Browser und zurück zur ganzen Gruppe
+    combo(&[ALT], TAB);
+    assert_eq!(focused_title(&c), "Browser");
+    combo(&[ALT], TAB);
+    assert_eq!(focused_title(&c), "Rechts");
+    assert_eq!(list().iter().position(|e| e.0 == "Browser"), Some(1), "Browser liegt hinter allen dreien");
+    // Super+M minimiert alle drei, Alt+Tab holt sie an dieselben Stellen zurück
+    combo(&[SUPER], m);
+    assert_eq!(minimized(), [true; 3]);
+    assert_eq!(focused_title(&c), "Browser");
+    assert_eq!(list()[1], ("Rechts".into(), 3, true));
+    combo(&[ALT], TAB);
+    assert_eq!(minimized(), [false; 3]);
+    assert_eq!(["Links", "Mitte", "Rechts"].map(|t| xy(&window_by_title(&c, t))), at);
+    assert_eq!(focused_title(&c), "Rechts");
+    // Super+Umschalt+M holt ebenfalls alle zurück
+    combo(&[SUPER], m);
+    combo(&[SUPER, SHIFT], m);
+    assert_eq!(minimized(), [false; 3]);
+    // Maximieren und zurück: wieder an den Platz in der Gruppe
+    let tb = nocta_design::tokens().window.titlebar_height as i64;
+    // Über den Knopf statt per Doppelklick: Der hängt an der Uhr, und auf langsamen Rechnern dauert
+    // ein Bild in 3440×1440 länger als die Doppelklickzeit
+    let toggle_max = || {
+        let (x, y) = button_pos(&window_by_title(&c, "Rechts"), 1);
+        for button in ["press", "release"] {
+            ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": button}));
+        }
+        window_by_title(&c, "Rechts")["maximized"] == true
+    };
+    assert!(toggle_max());
+    assert!(!toggle_max());
+    assert_eq!(xy(&window_by_title(&c, "Rechts")), at[2]);
+    assert_eq!(list()[0].1, 3);
+    // Einzeln gewählt (letzter Eintrag ist das zuletzt benutzte) kommt nur dieses zurück
+    combo(&[SUPER], m);
+    combo(&[ALT, SHIFT], TAB);
+    assert_eq!(minimized(), [true, true, false]);
+    // Herausziehen löst es aus der Gruppe
+    combo(&[ALT, SHIFT], TAB);
+    let (x, y) = xy(&window_by_title(&c, "Rechts"));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 40, "y": y - tb / 2, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x - 200, "y": 500}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x - 200, "y": 500, "button": "release"}));
+    assert!(list().iter().all(|e| e.1 < 3), "{:?}", list());
 }
 
 /// Durchblättern mit Alt+Tab ändert die Stapelreihenfolge nicht; nach dem Loslassen kommt nur das

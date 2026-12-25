@@ -1333,19 +1333,23 @@ pub fn switcher_fit(win: (i32, i32)) -> (f64, (f64, f64)) {
     (f, ((tw - ww * f) / 2.0, (th - wh * f) / 2.0))
 }
 
+/// Inhalt einer Zelle: ein Fenster oder eine Gruppe eingerasteter Fenster (dann mehrere Icons)
+pub struct SwitcherCell {
+    pub label: String,
+    pub minimized: bool,
+    /// Titel und App (für das Monogramm), Icon in Gerätepixeln `SWITCHER_ICON`·scale
+    pub icons: Vec<(String, String, Option<Pixmap>)>,
+}
+
+/// So viele App-Icons zeigt eine Gruppe höchstens
+const SWITCHER_MAX_ICONS: usize = 4;
+
 /// Alt+Tab-Raster: schwebende Glaskachel mit einer Zelle je Fenster. Jede Zelle hat eine
 /// eingelassene Vorschaufläche (darüber legt switcher.rs die Live-Miniatur), darunter App-Icon
-/// (`icons`, Gerätepixel `SWITCHER_ICON`·scale; ohne Icon eine Monogramm-Kachel) und Titel.
+/// (ohne Icon eine Monogramm-Kachel) und Titel, bei Gruppen alle Icons nebeneinander.
 /// Die Auswahl zeichnet `switcher_mark` als eigene, gleitende Fläche; die Zelle unter der Maus
-/// bekommt nur state-hover. Minimierte Fenster stehen gedämpft da. `entries`: (Titel, App, minimiert).
-pub fn switcher(
-    entries: &[(String, String, bool)],
-    icons: &[Option<Pixmap>],
-    grid: &SwitcherGrid,
-    sel: usize,
-    hover: Option<usize>,
-    scale: i32,
-) -> Frame {
+/// bekommt nur state-hover. Minimierte Fenster stehen gedämpft da.
+pub fn switcher(cells: &[SwitcherCell], grid: &SwitcherGrid, sel: usize, hover: Option<usize>, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
@@ -1356,7 +1360,7 @@ pub fn switcher(
     let rs = t.radius("md") as f32;
     let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
     for i in grid.visible() {
-        let Some((title, app, minimized)) = entries.get(i) else { continue };
+        let Some(SwitcherCell { label, minimized, icons }) = cells.get(i) else { continue };
         let (Some((cx, cy, cw, ch)), Some((tx, ty, tw, th))) = (grid.cell(i), grid.thumb(i)) else { continue };
         let (cx, cy, cw, ch) = (cx as f32, cy as f32, cw as f32, ch as f32);
         if hover == Some(i) && i != sel {
@@ -1370,19 +1374,21 @@ pub fn switcher(
         }
         let dim = if *minimized { 0.45 } else { 1.0 };
         let is = SWITCHER_ICON as f32;
-        let ix = cx + SWITCHER_CELL_PAD as f32;
+        let mut ix = cx + SWITCHER_CELL_PAD as f32;
         let iy = (ty + th) as f32 + (SWITCHER_LABEL as f32 - is) / 2.0 + 2.0;
-        if let Some(Some(icon)) = icons.get(i) {
-            let p = tiny_skia::PixmapPaint { opacity: dim, quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
-            let s = is * kf / icon.width().max(1) as f32;
-            pm.draw_pixmap(0, 0, icon.as_ref(), &p, Transform::from_row(s, 0.0, 0.0, s, ox + ix * kf, oy + iy * kf), None);
-        } else {
-            monogram(&mut pm, title, app, ix, iy, is, dim, ox, oy, kf, tf);
+        for (title, app, icon) in icons.iter().take(SWITCHER_MAX_ICONS) {
+            if let Some(icon) = icon {
+                let p = tiny_skia::PixmapPaint { opacity: dim, quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
+                let s = is * kf / icon.width().max(1) as f32;
+                pm.draw_pixmap(0, 0, icon.as_ref(), &p, Transform::from_row(s, 0.0, 0.0, s, ox + ix * kf, oy + iy * kf), None);
+            } else {
+                monogram(&mut pm, title, app, ix, iy, is, dim, ox, oy, kf, tf);
+            }
+            ix += is + 4.0;
         }
         let c = if *minimized { t.color("text-tertiary") } else { t.color("text-primary") };
-        let label = if title.is_empty() { app.clone() } else { title.clone() };
-        let label = if *minimized { format!("{label} · minimiert") } else { label };
-        let (lx0, lx1) = (ox + (ix + is + 8.0) * kf, ox + (cx + cw - SWITCHER_CELL_PAD as f32) * kf);
+        let label = if *minimized { format!("{label} · minimiert") } else { label.clone() };
+        let (lx0, lx1) = (ox + (ix + 4.0) * kf, ox + (cx + cw - SWITCHER_CELL_PAD as f32) * kf);
         draw_text(&mut pm, &label, 13.0 * kf, lx0, lx1, oy + (iy + is / 2.0) * kf, c, false);
     }
     Frame { pixels: to_argb8888(&pm), size: ((w + 2 * pad) * k, (h + 2 * pad) * k), offset: (-pad, -pad) }

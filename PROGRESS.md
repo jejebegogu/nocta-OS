@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Eingerastete Fenster als Gruppe (D-144)
+- Nebeneinander eingerastete Fenster kommen mit Alt+Tab und Dock zusammen und minimieren zusammen; die
+  Layout-Auswahl oben kommt nach 120 statt 400 ms. Nachweis: `snapped_windows_switch_and_minimize_as_a_group`,
+  Bild bei 3440×1440 mit vier Terminals. Auf echter Hardware nicht geprüft.
 ### 2026-12-25 · Rechtsklick-Menüs im Nocta-Look (Design-Thread)
 - GTK-3-Thema „Nocta“ und Firefox-Menüstil, beide aus den Tokens erzeugt (D-142). GTK 3
   (gtk3-widget-factory) und Electron-Menüs headless geprüft. Firefox ließ sich im Container nicht

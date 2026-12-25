@@ -75,6 +75,8 @@ pub struct WindowData {
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Eingerastet (snap.rs); alte Größe steht in `restore`
     pub snapped: Cell<Option<crate::snap::Slot>>,
+    /// Gemeinsame Kennung nebeneinander eingerasteter Fenster (group.rs)
+    pub group: Cell<Option<u64>>,
     /// Knopf unter dem Zeiger (für Hover-Symbole).
     pub hover: Cell<Option<Button>>,
     /// Hover-Animation je Knopf (Minimieren, Maximieren, Schließen): (Zoom, Füllung)
@@ -132,6 +134,7 @@ impl WindowData {
             commits: Default::default(),
             restore: Cell::new(None),
             snapped: Cell::new(None),
+            group: Cell::new(None),
             hover: Cell::new(None),
             btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 4]),
             pinned: Cell::new(false),

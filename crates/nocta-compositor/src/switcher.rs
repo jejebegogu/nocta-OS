@@ -6,6 +6,9 @@
 //! reihenfolge der Fenster bleibt dabei unverändert (Vorschau nur im Raster). Mit der Maus wählt
 //! Zeigen, ein Klick übernimmt sofort. Alt loslassen holt nur die Auswahl nach vorn und
 //! fokussiert sie (minimierte kommen zurück), Escape bricht ab und lässt alles, wie es war.
+//!
+//! Nebeneinander eingerastete Fenster (group.rs) stehen als eine Kachel an der Stelle ihres zuletzt
+//! benutzten Fensters und kommen zusammen nach vorn. Einzeln stehen sie am Ende der Liste.
 
 use crate::outputs::empty_buffer;
 use crate::render::{NoctaElement, WinElement};
@@ -20,14 +23,29 @@ use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::{ImportAll, ImportMem};
 use smithay::desktop::Window;
 use smithay::output::Output;
-use smithay::utils::{IsAlive, Logical, Point, Scale, Transform};
+use smithay::utils::{IsAlive, Logical, Point, Rectangle, Scale, Transform};
 
-/// Ein Listeneintrag: Titel, App, minimiert
-pub type Entry = (String, String, bool);
+/// Ein Listeneintrag: ein Fenster oder eine Gruppe eingerasteter Fenster
+#[derive(Clone)]
+pub struct Item {
+    /// Zuletzt benutztes zuerst (bekommt den Fokus), nie leer
+    pub windows: Vec<Window>,
+    /// Beim Start waren alle minimiert
+    pub minimized: bool,
+}
+
+impl Item {
+    fn is_group(&self) -> bool {
+        self.windows.len() > 1
+    }
+}
+
+/// Fenster eines Eintrags mit Titel und App
+type Names = Vec<(String, String)>;
 
 pub struct Switcher {
-    /// Fenster in Wechselreihenfolge und ob es beim Start minimiert war
-    pub list: Vec<(Window, bool)>,
+    /// Einträge in Wechselreihenfolge
+    pub list: Vec<Item>,
     pub sel: usize,
     /// Zelle unter der Maus (nur Hervorhebung, wählt nicht)
     pub hover: Option<usize>,
@@ -47,8 +65,27 @@ fn step(sel: usize, dir: i32, n: usize) -> usize {
     (sel as i64 + dir as i64).rem_euclid(n as i64) as usize
 }
 
-fn entry(w: &Window, minimized: bool) -> Entry {
-    (crate::decorations::window_title(w), Nocta::app_id_of(w), minimized)
+fn names(item: &Item) -> Names {
+    item.windows.iter().map(|w| (crate::decorations::window_title(w), Nocta::app_id_of(w))).collect()
+}
+
+/// Beschriftung einer Zelle: Fenstertitel, ohne Titel der App-Name; bei Gruppen alle App-Namen
+fn label(names: &Names) -> String {
+    let app = |id: &String| crate::app_icon::name_for_app_id(id).unwrap_or_else(|| id.clone());
+    match &names[..] {
+        [(title, id)] if title.is_empty() => app(id),
+        [(title, _)] => title.clone(),
+        many => {
+            let mut out: Vec<String> = Vec::new();
+            for (title, id) in many {
+                let n = if id.is_empty() { title.clone() } else { app(id) };
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+            out.join(", ")
+        }
+    }
 }
 
 impl Nocta {
@@ -65,10 +102,35 @@ impl Nocta {
         shown.chain(hidden).collect()
     }
 
+    /// Einträge für den Umschalter: Gruppen als eine Kachel, ihre Fenster einzeln am Ende (das
+    /// zuletzt benutzte ganz hinten, damit Tab bei nur einer Gruppe zum Nachbarn springt).
+    fn switch_items(&self) -> Vec<Item> {
+        let all = self.switch_candidates();
+        let mut grouped: Vec<Window> = Vec::new();
+        let mut out = Vec::new();
+        let mut singles = Vec::new();
+        for (w, minimized) in &all {
+            if grouped.contains(w) {
+                continue;
+            }
+            let windows = self.group_of(w);
+            let state = |w: &Window| all.iter().any(|(x, m)| x == w && *m);
+            if windows.len() > 1 {
+                let single = |w: &Window| Item { windows: vec![w.clone()], minimized: state(w) };
+                singles.extend(windows[1..].iter().chain(&windows[..1]).map(single));
+                grouped.extend(windows.iter().cloned());
+            }
+            let minimized = *minimized && windows.iter().all(state);
+            out.push(Item { windows, minimized });
+        }
+        out.extend(singles);
+        out
+    }
+
     /// Alt+Tab (dir = 1) bzw. Alt+Umschalt+Tab (dir = -1).
     pub fn switch_step(&mut self, dir: i32) {
         if self.switcher.is_none() {
-            let list = self.switch_candidates();
+            let list = self.switch_items();
             if list.is_empty() {
                 return;
             }
@@ -103,14 +165,15 @@ impl Nocta {
     pub fn switch_commit(&mut self) {
         self.switch_prune();
         let Some(sw) = self.switcher.take() else { return };
-        let (w, _) = sw.list[sw.sel].clone();
-        if let Some(idx) = self.minimized.iter().position(|(m, _)| m == &w) {
-            let (window, loc) = self.minimized.remove(idx);
-            self.space.map_element(window.clone(), loc, true);
-            self.start_restore_anim(&window);
-        }
-        if self.space.elements().any(|e| e == &w) {
-            self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
+        let item = &sw.list[sw.sel];
+        let w = item.windows[0].clone();
+        if item.is_group() {
+            self.raise_group(&w);
+        } else {
+            self.unminimize(&w);
+            if self.space.elements().any(|e| e == &w) {
+                self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
+            }
         }
         self.needs_redraw = true;
     }
@@ -118,7 +181,7 @@ impl Nocta {
     /// Escape: abbrechen, das Fenster vom Anfang wieder nach vorn.
     pub fn switch_cancel(&mut self) {
         let Some(sw) = self.switcher.take() else { return };
-        if let Some((w, false)) = sw.list.first().cloned() {
+        if let Some(w) = sw.list.first().filter(|i| !i.minimized).map(|i| i.windows[0].clone()) {
             if self.space.elements().any(|e| e == &w) {
                 self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
             }
@@ -129,19 +192,29 @@ impl Nocta {
     /// Geschlossene Fenster aus einer laufenden Liste nehmen.
     fn switch_prune(&mut self) {
         let Some(sw) = self.switcher.as_mut() else { return };
-        let before = sw.list[sw.sel].0.clone();
-        sw.list.retain(|(w, _)| w.alive());
+        let before = (sw.list[sw.sel].windows[0].clone(), sw.list[sw.sel].is_group());
+        // Eine Gruppe mit nur noch einem Fenster fällt weg, es steht einzeln in der Liste
+        sw.list.retain_mut(|i| {
+            let group = i.is_group();
+            i.windows.retain(|w| w.alive());
+            if group {
+                i.is_group()
+            } else {
+                !i.windows.is_empty()
+            }
+        });
         if sw.list.is_empty() {
             self.switcher = None;
             return;
         }
-        sw.sel = sw.list.iter().position(|(w, _)| w == &before).unwrap_or(sw.sel.min(sw.list.len() - 1));
+        sw.sel =
+            sw.list.iter().position(|i| (&i.windows[0], i.is_group()) == (&before.0, before.1)).unwrap_or(sw.sel.min(sw.list.len() - 1));
     }
 
-    /// Für IPC und Tests: Titel der Liste und Auswahl.
-    pub fn switch_state(&self) -> Option<(Vec<Entry>, usize)> {
+    /// Für IPC und Tests: Fenster (Titel, App) und „minimiert“ je Eintrag, dazu die Auswahl.
+    pub fn switch_state(&self) -> Option<(Vec<(Names, bool)>, usize)> {
         let sw = self.switcher.as_ref()?;
-        Some((sw.list.iter().map(|(w, m)| entry(w, *m)).collect(), sw.sel))
+        Some((sw.list.iter().map(|i| (names(i), i.minimized)).collect(), sw.sel))
     }
 
     /// Bildschirm, Ursprung der Kachel (global, logisch) und Raster des laufenden Umschalters.
@@ -197,7 +270,7 @@ impl Nocta {
     /// weiterläuft (sichtbare und verdeckte Fenster bekommen sie ohnehin).
     pub fn switch_send_frames(&self, output: &Output, time: std::time::Duration) {
         let Some(sw) = &self.switcher else { return };
-        for (w, _) in sw.list.iter().filter(|(w, _)| !self.space.elements().any(|e| e == w)) {
+        for w in sw.list.iter().flat_map(|i| &i.windows).filter(|w| !self.space.elements().any(|e| e == *w)) {
             w.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
         }
     }
@@ -217,7 +290,7 @@ where
     let Some(geo) = state.space.output_geometry(output) else { return Vec::new() };
     let scale = output.current_scale().fractional_scale();
     let k = scale.ceil() as i32;
-    let entries: Vec<_> = sw.list.iter().map(|(w, m)| entry(w, *m)).collect();
+    let entries: Vec<_> = sw.list.iter().map(|i| (names(i), i.minimized)).collect();
     if entries.is_empty() {
         return Vec::new();
     }
@@ -225,13 +298,15 @@ where
     let mut cache = sw.cache.borrow_mut();
     if cache.0 != key || cache.1 != k {
         let px = (crate::chrome::SWITCHER_ICON * k) as u32;
-        let icons: Vec<_> = entries.iter().map(|(_, app, _)| crate::app_icon::for_app_id(app, px)).collect();
-        // Ohne Fenstertitel der Anzeigename aus dem Desktop-Eintrag („Dateien“ statt „nocta-files“)
-        let shown: Vec<Entry> = entries
+        let cells: Vec<_> = entries
             .iter()
-            .map(|(title, app, m)| (title.clone(), crate::app_icon::name_for_app_id(app).unwrap_or_else(|| app.clone()), *m))
+            .map(|(names, minimized)| crate::chrome::SwitcherCell {
+                label: label(names),
+                minimized: *minimized,
+                icons: names.iter().map(|(title, app)| (title.clone(), app.clone(), crate::app_icon::for_app_id(app, px))).collect(),
+            })
             .collect();
-        let f = crate::chrome::switcher(&shown, &icons, &grid, sw.sel, sw.hover, k);
+        let f = crate::chrome::switcher(&cells, &grid, sw.sel, sw.hover, k);
         cache.2 = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
         cache.0 = key;
         cache.1 = k;
@@ -241,23 +316,30 @@ where
     let mut out: Vec<NoctaElement<R>> = Vec::new();
     // Miniaturen (oberstes Element zuerst, also vor der Kachel)
     for i in grid.visible() {
-        let (Some((w, _)), Some((tx, ty, _, _))) = (sw.list.get(i), grid.thumb(i)) else { continue };
-        if !w.alive() {
-            continue;
+        let (Some(item), Some((tx, ty, _, _))) = (sw.list.get(i), grid.thumb(i)) else { continue };
+        // Gruppen behalten ihre Anordnung: alle Fenster relativ zum gemeinsamen Rechteck
+        let place = |w: &Window| {
+            let hidden = state.minimized.iter().find(|(m, _)| m == w).map(|(_, l)| *l);
+            let loc = state.space.element_location(w).or(hidden).unwrap_or_default();
+            (w.clone(), Rectangle::new(loc, w.geometry().size), hidden.is_some())
+        };
+        let placed: Vec<_> = item.windows.iter().filter(|w| w.alive()).map(place).collect();
+        let Some(all) = placed.iter().map(|(_, r, _)| *r).reduce(|a, b| a.merge(b)) else { continue };
+        let (f, (dx, dy)) = crate::chrome::switcher_fit((all.size.w, all.size.h));
+        for (w, r, hidden) in placed {
+            // Puffer-Ursprung: Fenstergeometrie beginnt bei wg.loc innerhalb des Puffers
+            let off = r.loc - all.loc - w.geometry().loc;
+            let lx = (bx + tx) as f64 + dx + off.x as f64 * f;
+            let ly = (by + ty) as f64 + dy + off.y as f64 * f;
+            let loc: Point<i32, smithay::utils::Physical> = Point::from(((lx * scale).round() as i32, (ly * scale).round() as i32));
+            let alpha = if hidden { 0.45 } else { 1.0 };
+            // In voller Größe am Ziel-Ursprung erzeugen, dann um diesen Ursprung verkleinern
+            let elems: Vec<WaylandSurfaceRenderElement<R>> = w.render_elements(renderer, loc, Scale::from(scale), alpha);
+            out.extend(elems.into_iter().map(|e| {
+                let r = RescaleRenderElement::from_element(WinElement::Surface(e), loc, Scale::from(f));
+                NoctaElement::Anim(RelocateRenderElement::from_element(r, (0, 0), Relocate::Relative))
+            }));
         }
-        let wg = w.geometry();
-        let (f, (dx, dy)) = crate::chrome::switcher_fit((wg.size.w, wg.size.h));
-        // Puffer-Ursprung: Fenstergeometrie beginnt bei wg.loc innerhalb des Puffers
-        let lx = (bx + tx) as f64 + dx - wg.loc.x as f64 * f;
-        let ly = (by + ty) as f64 + dy - wg.loc.y as f64 * f;
-        let loc: Point<i32, smithay::utils::Physical> = Point::from(((lx * scale).round() as i32, (ly * scale).round() as i32));
-        let alpha = if sw.list[i].1 { 0.45 } else { 1.0 };
-        // In voller Größe am Ziel-Ursprung erzeugen, dann um diesen Ursprung verkleinern
-        let elems: Vec<WaylandSurfaceRenderElement<R>> = w.render_elements(renderer, loc, Scale::from(scale), alpha);
-        out.extend(elems.into_iter().map(|e| {
-            let r = RescaleRenderElement::from_element(WinElement::Surface(e), loc, Scale::from(f));
-            NoctaElement::Anim(RelocateRenderElement::from_element(r, (0, 0), Relocate::Relative))
-        }));
     }
     // Auswahlmarke: gleitet schnell mit weicher Landung zur neuen Zelle (duration.fast, easeSpring)
     if let Some((cx, cy, _, _)) = grid.cell(sw.sel) {
