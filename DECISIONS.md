@@ -1514,7 +1514,8 @@ freigegebene Puffer gingen nur alle 16 ms an die Apps. Jedes Spielbild ließ au�
 **Entscheidung:** Ein Commit zeichnet den Bildschirm des Fensters gleich nach dem Bedienen der Clients
 (`drm::kick_commit`), begrenzt durch den VBlank. Bilder ohne sichtbare Änderung bremst `pacing.rs`
 (2 ms, Frame-Callbacks höchstens einmal je Bildwechsel). Nach jeder Runde der Ereignisschleife wird an
-die Clients ausgeliefert. Nocta liest `_NET_WM_STATE` beim Abbilden selbst
+die Clients ausgeliefert. Die Lage normaler X11-Fenster bestimmt allein Nocta; verspätete
+ConfigureNotify schoben ein frisches Vollbild kurz an den alten Platz zurück. Nocta liest `_NET_WM_STATE` beim Abbilden selbst
 und behandelt randlose X11-Fenster in Bildschirmgröße als Vollbild, bis sie kleiner werden. Menüs,
 Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ein Vollbild nicht.
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).

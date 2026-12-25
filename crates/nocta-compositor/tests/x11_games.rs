@@ -45,7 +45,8 @@ fn window(c: &Comp, title: &str, want: impl Fn(&serde_json::Value) -> bool) -> s
     panic!("„{title}“ nicht im erwarteten Zustand: {last}");
 }
 
-struct X(RustConnection, usize);
+/// Verbindung, Bildschirm, Atome `_NET_WM_STATE` und `…_FULLSCREEN` (vorab, damit keine Rundreise bremst)
+struct X(RustConnection, usize, u32, u32);
 
 impl X {
     fn atom(&self, n: &str) -> u32 {
@@ -69,6 +70,15 @@ impl X {
         self.0.map_window(id).unwrap();
         self.0.flush().unwrap();
         id
+    }
+
+    /// Vollbild nach dem Abbilden verlangen (EWMH-Nachricht an den Fenstermanager)
+    fn request_fullscreen(&self, id: u32) {
+        let root = self.0.setup().roots[self.1].root;
+        let data = [1, self.3, 0, 1, 0];
+        let ev = ClientMessageEvent::new(32, id, self.2, data);
+        self.0.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev).unwrap();
+        self.0.flush().unwrap();
     }
 
     fn resize(&self, id: u32, w: u32, h: u32) {
@@ -114,7 +124,9 @@ fn proton_style_fullscreen_is_recognized() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let (conn, screen) = RustConnection::connect(Some(&format!(":{}", display.expect("Xwayland startet")))).unwrap();
-    let x = X(conn, screen);
+    let atom = |n: &str| conn.intern_atom(false, n.as_bytes()).unwrap().reply().unwrap().atom;
+    let (state, full) = (atom("_NET_WM_STATE"), atom("_NET_WM_STATE_FULLSCREEN"));
+    let x = X(conn, screen, state, full);
 
     // Wine setzt _NET_WM_STATE vor dem Abbilden, statt danach zu fragen. Zeiger auf Bildschirm 2:
     // Das Spiel bleibt trotzdem auf dem, den es verlangt hat.
@@ -158,4 +170,28 @@ fn proton_style_fullscreen_is_recognized() {
     assert!(covered(0), "normales Fenster darüber: Leiste und Dock kommen zurück");
     x.0.destroy_window(d).unwrap();
     x.0.flush().unwrap();
+
+    // Vollbild direkt nach dem Abbilden: Eine verspätete Meldung über die alte Lage darf das Fenster
+    // nicht wieder verschieben
+    for i in 0..25 {
+        let title = format!("sofort {i}");
+        let id = x.open(&title, (0, 0, 400, 300), false, false, false);
+        x.request_fullscreen(id);
+        // Ohne Pause abfragen: Der falsche Platz war nur kurz zu sehen
+        let mut seen = 0;
+        for _ in 0..4000 {
+            let v = ipc(&c, serde_json::json!({"cmd": "windows"}));
+            let list = v["windows"].as_array().unwrap();
+            if let Some(w) = list.iter().find(|w| w["title"] == title.as_str() && w["fullscreen"] == true) {
+                assert_eq!(rect(w), [0, 0, 1280, 540], "Durchlauf {i}");
+                seen += 1;
+                if seen == 40 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(seen, 40, "Durchlauf {i}: kein Vollbild");
+        x.0.destroy_window(id).unwrap();
+        x.0.flush().unwrap();
+    }
 }

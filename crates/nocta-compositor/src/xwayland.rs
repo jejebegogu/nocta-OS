@@ -383,6 +383,11 @@ impl XwmHandler for Nocta {
     }
 
     fn configure_notify(&mut self, _xwm: XwmId, x: X11Surface, geometry: Rectangle<i32, Logical>, _above: Option<u32>) {
+        // Die Lage normaler Fenster bestimmt Nocta. Die Meldung dazu kommt verspätet und schöbe ein
+        // Fenster, das inzwischen Vollbild ist, wieder an seinen alten Platz.
+        if !x.is_override_redirect() {
+            return;
+        }
         if let Some(w) = window_of(self, &x) {
             self.relocate(&w, geometry.loc);
             self.needs_redraw = true;
