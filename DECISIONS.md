@@ -1526,8 +1526,8 @@ Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch 
 eine Datei in ~/.cache/nocta/clipboard (nur für den Benutzer lesbar), Bilder unverändert, daneben eine
 Vorschau für die Liste. Grenzen: 200 Einträge, 100 MB je Eintrag, 500 MB zusammen. Vorrang hat
 text/uri-list vor Text vor Bild (Tabellen bieten Zellen auch als Bild an). Was ein Passwortmanager als
-vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 572 × 240, Text
-bis drei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
+vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 144 × 64 (erst
+572 × 240; der Auftraggeber will mehr Einträge auf einen Blick), Text bis zwei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
 50 Einträge aus cliphist werden einmal übernommen. Läuft das Sammeln nicht, startet Super+V es.
 **Alternativen:** cliphist behalten und nur dekodieren (verworfen: 5-MB-Grenze, jedes Öffnen packte
 alle Bilder neu aus).
@@ -1596,3 +1596,22 @@ Fenster ein durchsichtiges Bild in voller Fenstergröße.
 ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergrenze (verworfen: füllt
 die Platte).
 **Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.
+
+## D-140 · 2026-12-25 · angenommen · Standard-Terminal ist das Nocta-Terminal, foot nur Rückfall
+**Kontext:** Überall ging foot auf: Strg+Y bzw. Super+Eingabe, Dock, Starter (foot hieß dort
+„Terminal“) und die Installer aus dem App-Center. Wunsch: das eigene Terminal.
+**Entscheidung:** Tastenkürzel, Dock-Vorgabe, Starter-Vorschläge und Installer starten
+`nocta-terminal` (neu: `--title T` vor `-e` für einen festen Titel). foot bleibt installiert,
+ist aber in Starter und Dock versteckt (NoDisplay) und springt nur ein, wenn nocta-terminal fehlt.
+Ein angeheftetes foot im Dock wird zum Nocta-Terminal. `NOCTA_TERMINAL` überschreibt weiterhin.
+
+## D-141 · 2026-12-25 · angenommen · Lesbare Versionsnamen „Pre-Alpha 0.N“
+**Kontext:** Updates hießen 0.JJJJMMTT.HHMMSS. Wunsch: Namen wie „Pre-Alpha 0.48“.
+**Entscheidung:** build-deb.sh zählt die Commits der Hauptlinie (`git rev-list --count
+--first-parent`, Start 0.48 am 2026-12-25) und nennt den Stand „Pre-Alpha 0.N“. Paketversion
+`1:0.N.JJJJMMTTHHMMSS`: Die Epoche 1 liegt über allen alten Versionen, apt aktualisiert also
+weiter; der Zeitstempel trennt mehrere Bauten desselben Stands. Der Name steht in der
+Paketbeschreibung (`dpkg -s nocta-desktop`), in /usr/share/nocta/version und unter
+Einstellungen → System („Nocta Pre-Alpha 0.N“). Die Stufe steht in packaging/release-stage und
+wechselt nur auf Wunsch des Nutzers: Alpha, wenn er Nocta an Freunde weitergibt, 1.0, wenn der
+Windows-Teil fertig ist. Die Zahl allein wechselt die Stufe nie (nach 0.99 kommt 0.100).

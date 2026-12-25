@@ -376,6 +376,11 @@ impl App {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `--title T` (vor `-e`): fester Titel für das erste Tab, z. B. für Installer aus dem
+    // App-Center („Steam installieren“, Dock-Zuordnung über den Titel)
+    let fixed_title = args.iter().position(|a| a == "--title").and_then(|i| args.get(i + 1)).cloned();
+    let fixed_title =
+        fixed_title.filter(|_| args.iter().position(|a| a == "--title") < args.iter().position(|a| a == "-e").or(Some(usize::MAX)));
     let shell = match args.iter().position(|a| a == "-e") {
         Some(i) if i + 1 < args.len() => Some(tty::Shell::new(args[i + 1].clone(), args[i + 2..].to_vec())),
         _ => None, // alacritty_terminal nimmt $SHELL bzw. den Eintrag aus /etc/passwd
@@ -397,7 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
     let surface = compositor.create_surface(&qh);
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
-    window.set_title("Terminal");
+    window.set_title(fixed_title.clone().unwrap_or_else(|| "Terminal".into()));
     window.set_app_id("nocta-terminal");
     window.set_min_size(Some((240, 120)));
     window.commit();
@@ -406,7 +411,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grid = (90usize, 26usize);
     let size = (2 * render::PAD_X + grid.0 * mono.cell_w, FOLDED_H + 2 * render::PAD_Y + grid.1 * mono.cell_h);
     let (tx, rx) = channel::<(u32, Event)>();
-    let first = spawn_tab(0, shell, grid, &mono, &tx)?;
+    let mut first = spawn_tab(0, shell, grid, &mono, &tx)?;
+    if let Some(t) = &fixed_title {
+        first.title = t.clone();
+    }
+    let keep_first_title = fixed_title.is_some();
 
     let qh2 = qh.clone();
     event_loop
@@ -417,6 +426,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let is_active = ti == app.active;
             match ev {
                 Event::Wakeup if is_active => app.request_draw(&qh2),
+                Event::Title(_) | Event::ResetTitle if keep_first_title && id == 0 => {}
                 Event::Title(_) | Event::ResetTitle => {
                     let t = if let Event::Title(t) = ev { t } else { "Terminal".into() };
                     app.tabs[ti].title = t.clone();

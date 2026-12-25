@@ -57,7 +57,10 @@ public:
             } else if (installed(e)) {
                 ok = QProcess::startDetached(QStandardPaths::findExecutable(e.cmd, path()), {});
             } else if (e.id == "steam") {
-                ok = QProcess::startDetached("foot", {"--title", e.name + " installieren", "/usr/bin/nocta-steam-install"});
+                // Nocta-Terminal (D-140), foot nur als Rückfall
+                const QString title = e.name + " installieren";
+                ok = QProcess::startDetached("nocta-terminal", {"--title", title, "-e", "/usr/bin/nocta-steam-install"})
+                     || QProcess::startDetached("foot", {"--title", title, "/usr/bin/nocta-steam-install"});
             } else {
                 ok = false;
             }

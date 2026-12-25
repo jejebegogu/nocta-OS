@@ -28,6 +28,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
   auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
   Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Zwischenablage-Verlauf kompakter
+- Bilder klein links, Text daneben: sechs bis sieben Bilder oder noch mehr Texte auf einen Blick (vorher keine zwei
+  Bilder). Nachweis: `tests/system/test_clipboard.sh`, headless bei 100 und 200 % angesehen.
 ### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
 - Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
   (nicht bei NVIDIA, KI-PERF-001);

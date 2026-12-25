@@ -92,7 +92,6 @@ pub fn default_pins(apps: &[App], dock: &[String]) -> Vec<String> {
         "nocta-files",
         "nocta-store",
         "nocta-settings",
-        "org.codeberg.dnkl.foot",
         "nocta-terminal",
         "thunderbird",
         "nocta-tasks",

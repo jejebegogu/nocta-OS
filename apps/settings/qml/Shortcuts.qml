@@ -263,7 +263,7 @@ ColumnLayout {
                     visible: page.newAction === "command" || page.newAction === "setting"
                     Layout.fillWidth: true
                     onActiveFocusChanged: if (activeFocus && page.recording === "new") page.recording = ""
-                    placeholderText: page.newAction === "setting" ? "z. B. dnd on, pip off, wifi off" : "z. B. foot -e htop"
+                    placeholderText: page.newAction === "setting" ? "z. B. dnd on, pip off, wifi off" : "z. B. nocta-terminal -e htop"
                 }
             }
             RowLayout {
