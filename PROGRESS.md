@@ -28,6 +28,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### 2026-12-25 · Umbra: Adressleiste wie die Suche der Startseite (D-152)
 - Zuerst durchsichtiges Glas, auf Wunsch jetzt deckend dunkel mit Verlauf von Türkis nach Violett im Feld und am
   Rand, auch ganz um die Vorschlagsliste. Vorher schien dort der Hintergrund durch und eine Lesezeichen-Pille lag darauf.
+  Beim Tippen blieb an den Rundungen ein Rest von Chromiums eigenem Rand stehen (dicke, eckige Stelle), behoben.
   Nachweis: `browser_address_field_is_solid_with_gradient`, Bildschirmfotos mit Chrome for Testing 159
   bei Zoom 1, 1,25 und 2.
 ### 2026-12-25 · Bau-Helfer als VM unter Nocta (D-151)

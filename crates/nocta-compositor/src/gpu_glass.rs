@@ -388,10 +388,16 @@ void main() {
         // Mit Vorschlägen wächst das Feld nach oben und wird zur Liste, die unter die Leiste reicht
         bool open = at(vec2(mid, 43.5 * s)).g < bar.g - 0.06;
         // Gesucht wurde knapp unter der Oberkante, dort fehlt noch ein Stück Rundung
-        float add = (open ? 1.9 : 6.7) * s;
-        l -= add;
-        r += add;
-        vec3 ground = at(vec2(l + 17.0 * s, 50.0 * s));
+        vec3 ground = at(vec2(l + 10.0 * s, 50.0 * s));
+        // Beim Tippen umrandet Chromium das Feld; das übernimmt hier der Verlauf. Dieser Rand steht
+        // einen Punkt über, gefunden wurde also er und nicht das Feld.
+        float focus = far(at(vec2(mid, 47.0 * s)), ground) > 0.12 ? 1.0 : 0.0;
+        float add = (open ? 1.9 : focus > 0.5 ? 5.1 : 6.7) * s;
+        // Auf ganze Bildpunkte, sonst wirkt der Rand an den geraden Stellen dicker als in der Rundung
+        l = floor(l - add + 0.5);
+        r = floor(r + add + 0.5);
+        mid = (l + r) * 0.5;
+        float width = floor(1.5 * s + 0.5);
         float g = clamp((p.x - l) / (r - l), 0.0, 1.0);
         vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, field_end, g * 2.0 - 1.0);
         // Dunkler Verlauf im Feld, zur Mitte hin die Grundfarbe
@@ -402,7 +408,7 @@ void main() {
             panel = vec2(l, r);
             float corner = 16.0 * s;
             float below = foot > 0.0 ? p.y - foot : -99.0 * s;
-            vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, max(41.0 * s - p.y, below)) + corner;
+            vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, max(floor(41.0 * s + 0.5) - p.y, below)) + corner;
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
             field = clamp(0.5 - d, 0.0, 1.0);
             if (d > -s && (p.y < heights.x || foot > 0.0)) f = ground;
@@ -411,20 +417,20 @@ void main() {
             inner = vec4(clamp(f + tint * (1.0 - far(f, ground)), 0.0, 1.0), 1.0);
             if (d < s && !page) c = bar;
             // Der Rand geht ganz herum, oben am kräftigsten. Ohne gefundenes Ende läuft er vorher aus
-            ring = field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0) 
+            ring = field * clamp(0.5 + d + width, 0.0, 1.0)
                 * (foot > 0.0 ? mix(1.0, 0.45, smoothstep(46.0 * s, foot, p.y)) : 1.0 - smoothstep(50.0, 84.0, p.y / s));
             ringc = rim;
         } else if (r - l > 60.0 * s && p.y < heights.x) {
-            vec2 q = abs(p - vec2(mid, 63.0 * s)) - vec2((r - l) * 0.5 - 17.0 * s, 0.0);
-            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 17.0 * s;
+            float upper = floor(46.0 * s + 0.5);
+            float bow = (floor(80.0 * s + 0.5) - upper) * 0.5;
+            vec2 q = abs(p - vec2(mid, upper + bow)) - vec2((r - l) * 0.5 - bow, 0.0);
+            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - bow;
             field = clamp(0.5 - d, 0.0, 1.0);
-            // Beim Tippen umrandet Chromium das Feld; das übernimmt hier der Verlauf
-            float focus = far(at(vec2(mid, 47.0 * s)), ground) > 0.12 ? 1.0 : 0.0;
             if (d > -3.0 * s) f = ground;
             inner = vec4(clamp(f + tint * (1.0 - far(f, ground)), 0.0, 1.0), 1.0);
             if (d < 3.0 * s) c = bar;
             shadow = (1.0 - field) * 0.30 * exp(-max(d, 0.0) / (3.0 * s)) * smoothstep(48.0, 78.0, p.y / s);
-            ring = mix(0.5, 1.0, focus) * field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0);
+            ring = mix(0.5, 1.0, focus) * field * clamp(0.5 + d + width, 0.0, 1.0);
             ringc = rim;
         }
     }

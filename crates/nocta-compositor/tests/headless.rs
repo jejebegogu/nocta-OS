@@ -927,11 +927,16 @@ fn browser_address_field_is_solid_with_gradient() {
     let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Browser", argb(frame));
     win.toplevel.set_app_id("umbra".into());
-    for open in [false, true] {
+    for (open, focus) in [(false, false), (false, true), (true, false)] {
         win.paint(&conn, &mut q, &mut st, (W, H), |x, y| {
             // Pille von x 100 bis 220, y 46 bis 80
             let dx = (x as f32 + 0.5 - 160.0).abs() - 43.0;
-            let inside = dx.max(0.0).hypot(y as f32 + 0.5 - 63.0) < 17.0;
+            let out = dx.max(0.0).hypot(y as f32 + 0.5 - 63.0);
+            let inside = out < 17.0;
+            // Chromiums eigener Rand beim Tippen: Er steht einen Punkt über
+            if focus && (15.0..18.0).contains(&out) {
+                return argb([168, 199, 250]);
+            }
             argb(match y {
                 _ if inside => field,
                 0..40 => frame,
@@ -959,7 +964,7 @@ fn browser_address_field_is_solid_with_gradient() {
             });
         }
         std::thread::sleep(std::time::Duration::from_millis(700));
-        let shot = c.runtime.join(format!("field{open}.png"));
+        let shot = c.runtime.join(format!("field{open}{focus}.png"));
         assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
         let (x, y) = xy(&window_by_title(&c, "Browser"));
         let at = |dx: i64, dy: i64| pixel(shot.to_str().unwrap(), (x + dx) as u32, (y + dy) as u32);
@@ -967,6 +972,12 @@ fn browser_address_field_is_solid_with_gradient() {
         assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 4), "Feld deckend: {middle:?}");
         assert!(left[1] > field[1] + 15 && left[1] > left[0] + 15, "Links türkis: {left:?}");
         assert!(right[0] > field[0] + 15 && right[2] > right[1] + 15, "Rechts violett: {right:?}");
+        if focus {
+            // Von Chromiums Rand darf innen nichts übrig bleiben, auch nicht am äußersten Punkt der Rundung
+            // (sein helles Blau hat mehr Rot als unser Türkis)
+            let rest: Vec<_> = (96..108).map(|x| at(x, 63)).collect();
+            assert!(rest.iter().all(|p| p[0] < 130), "Rest von Chromiums Rand: {rest:?}");
+        }
         if open {
             // Der Rand geht auch unter der Leiste ganz um die Liste
             let page = [at(90, 130), at(229, 130), at(160, 159)];
