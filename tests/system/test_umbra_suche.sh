@@ -107,7 +107,9 @@ def search(text):
         // Vor „complete“ lief start.js vielleicht noch nicht, dann schickt sich das Formular selbst ab
         if (document.readyState !== 'complete' || !document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;
         q.value = '{text}'; document.getElementById('search').requestSubmit(); return true; }})()"""
-    wait(f"Startseite sucht „{text}“", lambda: any(run(p, code) for p in pages()))
+    # Der Seitenwechsel verschluckt manchmal die Antwort: Dann zählt, dass die Suche schon offen ist
+    asked = "q=" + text.replace(" ", "+")
+    wait(f"Startseite sucht „{text}“", lambda: any(asked in p["url"] for p in pages()) or any(run(p, code) for p in pages()))
 
 
 OWN = "http://127.0.0.1:8377/search?q=nocta"
