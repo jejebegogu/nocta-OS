@@ -119,7 +119,7 @@ assert answer["ok"], answer
 wait("Tab ist nach dem Neustart wieder da", lambda: [p for p in pages() if p["url"].startswith(OWN)])
 assert ctl()["current"] == "duckduckgo", ctl()
 # Umbras eigene Einstellungen → Suchmaschine → Ändern: Dort steht, was die Seite unter „defaults“ bekommt
-subprocess.run(["umbra", "chrome://settings/search"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9333/json/new?chrome://settings/search", method="PUT"))
 LIST = """import('chrome://resources/js/cr.js').then(m => m.sendWithPromise('getSearchEnginesList'))
     .then(l => l.defaults.filter(e => e.url.startsWith('http://127.0.0.1:8377/') && e.canBeDefault).length)"""
 wait("Eigene Suche steht einmal in Umbras Auswahl",
