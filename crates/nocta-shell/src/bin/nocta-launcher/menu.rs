@@ -65,13 +65,16 @@ struct StartMenu {
 
 /// Bildschirm mit dem Zeiger (Name) und was dort schon Platz braucht
 pub fn room() -> Option<(String, Room)> {
-    let outs = nocta_shell::ipc(&serde_json::json!({"cmd": "outputs"}))?;
+    // Geduldiger als üblich: Zeichnet der Compositor gerade lange, soll das Menü lieber etwas
+    // später am eingestellten Ort erscheinen als sofort in der Bildschirmmitte
+    let ask = |cmd: &str| nocta_shell::ipc_timeout(&serde_json::json!({ "cmd": cmd }), 5000);
+    let outs = ask("outputs")?;
     let list = outs["outputs"].as_array()?;
     let o = list.iter().find(|o| o["pointer"] == true).or(list.iter().find(|o| o["primary"] == true)).or(list.first())?;
     let name = o["name"].as_str()?.to_string();
     let n = |v: &serde_json::Value, k: &str| v[k].as_i64().unwrap_or(0) as i32;
     let screen = (n(o, "width"), n(o, "height"));
-    let layers = nocta_shell::ipc(&serde_json::json!({"cmd": "layers"})).unwrap_or_default();
+    let layers = ask("layers").unwrap_or_default();
     let rect = |ns: &str| {
         let l = layers["layers"].as_array()?.iter().find(|l| l["output"] == name.as_str() && l["namespace"] == ns)?;
         Some((n(l, "x"), n(l, "y"), n(l, "width"), n(l, "height")))
