@@ -832,3 +832,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 
 ### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-143)
 - `nocta-gpu-wach` läuft von selbst mit, solange ein Proton-Spiel offen ist. Nachweis: Test auf Mesas llvmpipe (Aufgaben laufen durch, sauberes Ende), `tests/x11_games.rs` (startet nur bei `steam_app_*`, endet danach). Wirkung auf der RTX 5070 Ti ungeprüft (KI-GAME-002).
+
+### WLAN findet Netze (2026-12-25, D-146)
+- `wpasupplicant` und `wireless-regdb` kommen mit Abbild und Update, die Einstellungen melden eine fehlende
+  oder nicht bereite WLAN-Karte. Nachweis: Unit-Test `wifi_device_state`; Boot-Test `wlan=ok` mit
+  simulierten Funkkarten (CI). Auf dem Framework Laptop 12 noch unbestätigt.

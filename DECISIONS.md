@@ -1691,3 +1691,16 @@ Regler: Einstellungen → Browser (`nocta-ctl set browser_*`). Standardbrowser w
 und schützen nichts; Chromium nimmt sie nur aus dem Systemordner an, in den nur root schreibt.
 **Alternativen:** Eigener Chromium-Bau (Stunden je Bau, jede Sicherheitslücke selbst nachziehen);
 Qt WebEngine (kaum Erweiterungen); Glas über ein halbdurchsichtiges Thema (kann Chromium unter Linux nicht).
+
+## D-146 · 2026-12-25 · angenommen · WLAN: wpa_supplicant fest im System, Test mit simuliertem Funk
+**Kontext:** Auf dem Framework Laptop 12 stand WLAN auf „Eingeschaltet“, aber es kam kein Netz. Im Abbild
+fehlt `wpasupplicant`: Debians `network-manager` empfiehlt es nur, und mmdebstrap installiert keine
+Empfehlungen. Ohne das Programm kann NetworkManager weder suchen noch verbinden.
+**Entscheidung:** `wpasupplicant` und `wireless-regdb` stehen in image/packages.txt und als Abhängigkeit in
+`nocta-desktop`, damit auch bestehende Installationen sie per Update bekommen. Der Boot-Test prüft
+WLAN mit zwei simulierten Karten (`mac80211_hwsim`): suchen, WPA2-Verbindung, Liste aus `nocta-ctl wifi`.
+Die Einstellungen unterscheiden „keine Karte“, „Karte nicht bereit“ und „kein Netz in Reichweite“.
+`nmcli` läuft mit englischen Meldungen, weil Nocta Zustände und Fehler auswertet.
+**Alternativen:** iwd (verworfen: NetworkManager nutzt in Debian ab Werk wpa_supplicant);
+Empfehlungen im Abbild allgemein einschalten (verworfen: zieht viel Ungewolltes mit).
+**Folgen:** KI-NET-001. Rechner ohne Kabel brauchen für das Update einmalig USB-Tethering.
