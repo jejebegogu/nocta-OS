@@ -566,7 +566,7 @@ impl Nocta {
         self.osk_tick();
         self.announce_window_scales();
         let now = std::time::Instant::now();
-        if self.pointer_fx.tick() {
+        if self.pointer_fx.tick() | self.touch.dots.tick() {
             self.needs_redraw = true;
         }
         if self.wallpaper.get_mut().animating() {

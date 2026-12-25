@@ -57,6 +57,7 @@ mod switcher;
 mod tablet;
 mod textinput;
 mod touch;
+mod touch_fx;
 mod touchpad;
 mod watchdog;
 mod winit;

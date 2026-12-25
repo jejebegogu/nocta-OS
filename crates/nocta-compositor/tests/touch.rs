@@ -777,3 +777,51 @@ fn pen_goes_to_drawing_apps_and_acts_as_mouse_elsewhere() {
     assert_eq!(buttons(&log), LEFT_CLICK, "{log:?}");
     assert!(log.contains(&"motion 40,50".into()), "{log:?}");
 }
+
+fn dots(c: &Compositor) -> u64 {
+    ipc(c, json!({"cmd": "tablet"}))["dots_visible"].as_u64().unwrap()
+}
+
+/// Bildpunkt (r, g, b) aus einem frischen Bild
+fn pixel(c: &Compositor, name: &str, x: u32, y: u32) -> [i32; 3] {
+    let path = c.runtime.join(name);
+    ipc(c, json!({"cmd": "screenshot", "path": path}));
+    let pm = tiny_skia::Pixmap::load_png(&path).unwrap();
+    let p = pm.pixel(x, y).unwrap();
+    [p.red() as i32, p.green() as i32, p.blue() as i32]
+}
+
+#[test]
+fn every_finger_shows_a_dot_that_fades() {
+    let c = start("dots");
+    finger(&c, 0, "down", 500.0, 300.0);
+    finger(&c, 0, "up", 500.0, 300.0);
+    wait_ipc(&c, json!({"cmd": "tablet"}), "Kreis verblasst", |v| v["dots_visible"] == 0);
+    let empty = pixel(&c, "leer.png", 529, 300);
+    // Zwei Finger, zwei Kreise; der erste wandert mit, auch über einer App
+    let _a = App::open(&c, "A", "test", (300, 200), Wants { touch: true, ..PLAIN });
+    let (x, y) = window(&c, "A");
+    finger(&c, 0, "down", x + 50.0, y + 50.0);
+    finger(&c, 1, "down", x + 90.0, y + 50.0);
+    finger(&c, 0, "move", 500.0, 300.0);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(dots(&c), 2, "ruhende Finger behalten ihren Kreis");
+    let ring = pixel(&c, "kreis.png", 529, 300);
+    assert!(ring.iter().zip(empty).any(|(a, b)| (a - b).abs() > 40), "kein Kreis zu sehen: {ring:?} statt {empty:?}");
+    finger(&c, 0, "up", 0.0, 0.0);
+    finger(&c, 1, "up", 0.0, 0.0);
+    wait_ipc(&c, json!({"cmd": "tablet"}), "beide verblasst", |v| v["dots_visible"] == 0);
+    // Die Bildschirmtastatur hebt ihre Tasten selbst hervor
+    ipc(&c, json!({"cmd": "tablet", "folded": true}));
+    let o = ipc(&c, json!({"cmd": "osk", "show": true}));
+    let r: Vec<f64> = o["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    finger(&c, 0, "down", r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    assert_eq!(dots(&c), 0);
+    finger(&c, 0, "up", 0.0, 0.0);
+    ipc(&c, json!({"cmd": "osk", "show": false}));
+    // Abschaltbar, und das bleibt gespeichert
+    ipc(&c, json!({"cmd": "tablet", "dots": false}));
+    finger(&c, 0, "down", 500.0, 300.0);
+    assert_eq!(dots(&c), 0);
+    assert!(std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap().contains("dots=off"));
+}
