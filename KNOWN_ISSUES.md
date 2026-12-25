@@ -75,7 +75,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   IUniformResourceLocator) werden übergangen.
 - **KI-PE-038** · Winsock (seit 2026-12-19): ws2_32/wsock32 auf Linux-Sockets (IPv4, IPv6,
   AF_UNIX; TCP/UDP). Überlappte E/A, Completion Ports, AcceptEx, ConnectEx und TransmitFile gibt es
-  seit 2026-12-24 (D-060). Nicht umgesetzt: WSADuplicateSocket, QoS, Namensraum-Anbieter
+  seit 2026-12-24 (D-060). WSADuplicateSocket seit 2026-12-25. Nicht umgesetzt: QoS, Namensraum-Anbieter
   (WSALookupService*). NotifyAddrChange meldet nur Änderungen an IPv4-Adressen. WSAAsyncSelect/
   WSAEventSelect laufen über einen Überwachungsthread (poll, 1 s Ruhetakt).
 - **KI-PE-037** · Kryptografie und Installationshilfen (seit 2026-12-19): crypt32 kann nur
@@ -211,9 +211,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-007** · Prozesse, Grenzen: Startinfo-Felder für Fenster werden ignoriert. Exitcodes sind wie
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
-  verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016); WSADuplicateSocket fehlt.
+  verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
-  startet bis zur Anmeldung; alles danach ist ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
+  startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
+  gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
   Programme aus MSIX-Paketen laufen ohne Paketidentität; Dienste, Dateizuordnungen, Befehlsnamen und Autostart aus dem
   Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
   UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.

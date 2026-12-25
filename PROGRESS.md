@@ -196,6 +196,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-25 · ChatGPT nimmt die Anmeldung aus dem Browser entgegen (Windows-Thread)
+- Auf dem Haupt-PC des Nutzers endete die Anmeldung mit „Verbindung fehlgeschlagen“: Der kleine Anmeldeserver der App
+  stürzte bei der ersten Verbindung ab, weil Nocta keine Sockets verdoppeln konnte (WSADuplicateSocket).
+- Dazu behoben: Ein zweiter Versuch kurz danach fand den Port noch belegt, und select verschluckte abgelehnte Verbindungen.
+- Nachweis: `netz_und_shell` in 64 und 32 Bit; der echte Anmeldehelfer aus dem Paket gegen einen nachgestellten
+  Anmeldeserver (Rückleitung, Zugangsdaten über HTTPS). Mit OpenAI selbst nicht geprüft.
 ### 2026-12-24 · Windows-Programme verlieren keine frühen Tasten mehr (Windows-Thread)
 - War ein Programm beschäftigt, gingen Tasten nach einem Klick ins alte Fenster statt ins angeklickte Textfeld. Ihr Ziel
   steht jetzt wie unter Windows erst fest, wenn das Programm sie abholt.
