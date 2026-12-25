@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-163)
+### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-165)
 - `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
 - Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
   aber Pakete laden langsamer).

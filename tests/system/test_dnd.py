@@ -41,12 +41,17 @@ class App:
     def __init__(self, args, env):
         self.p = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, text=True)
         self.events = []
+        self.over = False  # schwebt gerade etwas über dem Fenster?
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
         for line in self.p.stdout:
             if line.startswith("{"):
-                self.events.append(json.loads(line))
+                e = json.loads(line)
+                if e["event"] in ("over", "out"):
+                    self.over = e["event"] == "over"
+                else:
+                    self.events.append(e)
 
     def wait(self, event, timeout=10):
         end = time.time() + timeout
@@ -141,7 +146,13 @@ class Session:
         time.sleep(0.25)
 
     def drag(self, frm, to, shot=None):
+        """to: Stelle oder Programm. Auf ausgelasteten Rechnern braucht ein Programm länger als die Pausen in
+        grab(), bis es das Ziehen bemerkt; losgelassen wird deshalb erst, wenn es sich meldet"""
+        app, to = (to, to.mid) if isinstance(to, App) else (None, to)
         self.grab(frm, to)
+        if app:
+            self.until(lambda: app.over, bool, "Ziehen kommt beim Programm an")
+            time.sleep(0.25)  # seine Zusage muss noch zurück
         if shot:
             self.shot(shot)
         self.move(to[0] + 1, to[1], button="release")
@@ -248,7 +259,7 @@ def zwischen_zwei_fenstern(s):
 @test
 def datei_in_wayland_app(s):
     w, app = s.files(), s.gtk("Empfang", "wayland")
-    s.drag(w["tile"](1), app.mid, "wayland-app")
+    s.drag(w["tile"](1), app, "wayland-app")
     assert app.wait("drop")["uris"] == [(s.home / "a ä.txt").as_uri()]
     assert "a ä.txt" in names(s.home)
 
@@ -256,10 +267,10 @@ def datei_in_wayland_app(s):
 @test
 def datei_in_x11_app(s):
     w, app = s.files(), s.gtk("Empfang", "x11")
-    s.drag(w["tile"](1), app.mid, "x11-app")
+    s.drag(w["tile"](1), app, "x11-app")
     assert app.wait("drop")["uris"] == [(s.home / "a ä.txt").as_uri()]
     # Ein zweites Mal, und einmal nur hindurch (nichts kommt an)
-    s.drag(w["tile"](2), app.mid)
+    s.drag(w["tile"](2), app)
     assert app.wait("drop")["uris"] == [(s.home / "b.txt").as_uri()]
     s.grab(w["tile"](2), app.mid)
     s.move(1700, 900)
@@ -295,7 +306,7 @@ def aus_x11_app(s):
 
 def big(s, source, target):
     a, b = s.gtk("Quelle", source, "--gross", x=200), s.gtk("Empfang", target)
-    s.drag(a.mid, b.mid)
+    s.drag(a.mid, b)
     got = b.wait("drop", 20)
     data = bytes(range(256)) * 8192
     assert (got["size"], got["sha"]) == (len(data), hashlib.sha256(data).hexdigest()), got

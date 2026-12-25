@@ -1,6 +1,6 @@
 name: Nocta testen
 description: >-
-  Alle Tests vor dem Einbauen. Gemeinsame Schritte für GitHub (ci.yml) und den eigenen PC (pc-test.yml, D-163).
+  Alle Tests vor dem Einbauen. Gemeinsame Schritte für GitHub (ci.yml) und den eigenen PC (pc-test.yml, D-165).
 runs:
   using: composite
   steps:

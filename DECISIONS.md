@@ -1913,7 +1913,7 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
-## D-163 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
+## D-165 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
 **Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
 Nutzer will den Zeitgewinn auch dort.
 **Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
