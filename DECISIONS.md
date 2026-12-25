@@ -1775,9 +1775,11 @@ Bauch und Verlaufsrand wie `#search` in design/chromium/start/start.css. Hat das
 kräftig. Klappt Chromium die Vorschläge auf, bleibt die Liste deckend mit Verlauf an der Oberkante: Sie reicht
 unter die Leiste, wo kein Glas ist. Schalter: Einstellungen → Browser → Tabs und Lesezeichen.
 **Geändert (2026-12-25, Wunsch):** Das Feld ist kein Glas mehr, sondern deckend dunkel mit einem Verlauf von
-Türkis nach Rot (dieselben Farben wie der Rand, zur Mitte hin die Grundfarbe), in Ruhe wie beim Tippen. In der
-Vorschlagsliste läuft der Verlauf nach unten aus, weil die Liste unter den gezeichneten Streifen reicht. Er ist
-fest und hängt nicht am Hintergrundbild, damit er immer da ist.
+Türkis nach Violett (Token `field-end`, zur Mitte hin die Grundfarbe; Rot wie am Tab gefiel nicht), in Ruhe wie
+beim Tippen. Er ist fest und hängt nicht am Hintergrundbild, damit er immer da ist. Der Rand geht ganz um die
+Vorschlagsliste, oben am kräftigsten: Chromium zeichnet sie in eine eigene Unterfläche; solange die offen ist,
+reicht der gezeichnete Streifen bis an ihr Ende (`is_suggestions`, `FOOT`). Sonst bleibt er so niedrig wie die
+Leisten, damit Scrollen und Videos nichts kosten.
 **Grenzen:** Form und Farbe der Symbole kommen von Chromium. Maße hängen an Chromiums Leiste (KI-BROWSER-001).
 
 ## D-153 · 2026-12-25 · angenommen · Weiche, formtreue Schrift wie auf dem Mac

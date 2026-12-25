@@ -181,6 +181,31 @@ void main() {
 }
 "#;
 
+/// Wo endet die Vorschlagsliste? In einer Spalte rechts neben den Zeilen steht nur ihre Grundfarbe:
+/// abwärts, bis etwas anderes kommt. Ausgabe wie `SCAN`. `scan`: Spalte, Pixel je Punkt.
+const FOOT: &str = r#"
+uniform vec2 size;
+uniform vec2 scan;
+
+void main() {
+    float start = floor(76.0 * scan.y) + 0.5;
+    vec3 ground = texture2D(tex, vec2(scan.x, start) / size).rgb;
+    float hit = -1.0;
+    for (int i = 1; i < 8192; i++) {
+        float y = start + float(i);
+        if (y > size.y) break;
+        vec3 d = abs(texture2D(tex, vec2(scan.x, y) / size).rgb - ground);
+        if (max(d.r, max(d.g, d.b)) > 4.0 / 255.0) {
+            // Die Spalte liegt schon in der Rundung, dort endet die Liste etwas früher
+            hit = floor(y + 0.5 * scan.y);
+            break;
+        }
+    }
+    float y = max(hit, 0.0);
+    gl_FragColor = vec4(floor(y / 256.0) / 255.0, floor(mod(y, 256.0)) / 255.0, hit < 0.0 ? 0.0 : 1.0, 1.0);
+}
+"#;
+
 /// Lesezeichenleiste, erster Schritt: je Spalte, ob dort etwas steht (Rot), und ob es so hoch reicht
 /// wie die Kästchen gespeicherter Tabgruppen (Grün). `line`: Mitte der Zeile, Pixel je Punkt.
 const COLUMNS: &str = r#"
@@ -258,7 +283,8 @@ void main() {
 /// Adressfeld ist deckend dunkel mit einem Farbverlauf, in Ruhe wie mit Vorschlägen.
 /// `key`/`bar`: Rahmen- und Leistenfarbe des Themas, `heights`: Unterkante von Adressleiste und
 /// Lesezeichenleiste (Pixel), `opts`: Pixel je logischem Punkt, Klarheit (0 = deckend), schwebende
-/// Tabs an, `ring_a`…`ring_c`: Verlauf. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
+/// Tabs an, `ring_a`…`ring_c`: Verlauf
+/// des Tabs, im Adressfeld endet er in `field_end`. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
 /// die letzte das von `RUNS`: Lesezeichen bekommen eine kleinere, ruhigere Pille.
 /// Trägt das Fenster das Thema nicht (Ecke oben links hat eine andere Farbe), bleibt alles deckend.
 const STRIP: &str = r#"
@@ -270,6 +296,7 @@ uniform vec3 opts;
 uniform vec3 ring_a;
 uniform vec3 ring_b;
 uniform vec3 ring_c;
+uniform vec3 field_end;
 
 vec3 at(vec2 px) {
     return texture2D(tex, px / size).rgb;
@@ -312,7 +339,10 @@ void main() {
         }
         end = line ? end : heights.y;
     }
-    if (!same(vec2(2.5 * s, 2.5 * s), key) || p.y > end) {
+    // Unterkante der Vorschlagsliste, falls eine offen ist
+    float foot = texture2D(tex, vec2(4.5, size.y - 1.5) / size).b > 0.5 ? edge_of(4.5) : 0.0;
+    bool page = p.y > end;
+    if (!same(vec2(2.5 * s, 2.5 * s), key) || (page && foot == 0.0)) {
         gl_FragColor = vec4(c, 1.0) * alpha;
         return;
     }
@@ -363,24 +393,26 @@ void main() {
         r += add;
         vec3 ground = at(vec2(l + 17.0 * s, 50.0 * s));
         float g = clamp((p.x - l) / (r - l), 0.0, 1.0);
-        vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, ring_c, g * 2.0 - 1.0);
+        vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, field_end, g * 2.0 - 1.0);
         // Dunkler Verlauf im Feld, zur Mitte hin die Grundfarbe
         float side = smoothstep(0.0, 1.0, abs(g * 2.0 - 1.0));
-        vec3 tint = (rim * rim * mix(0.34, 0.24, g) - ground * 0.35) * side;
+        vec3 tint = (rim * rim * mix(0.34, 0.27, g) - ground * 0.35) * side;
         vec3 f = c;
         if (open) {
             panel = vec2(l, r);
             float corner = 16.0 * s;
-            vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, 41.0 * s - p.y) + corner;
+            float below = foot > 0.0 ? p.y - foot : -99.0 * s;
+            vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, max(41.0 * s - p.y, below)) + corner;
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
             field = clamp(0.5 - d, 0.0, 1.0);
-            if (d > -s && p.y < heights.x) f = ground;
-            // Die Liste reicht unter den Streifen: Bis dort ist der Verlauf ausgelaufen
-            tint *= 1.0 - smoothstep(66.0 * s, end, p.y);
+            if (d > -s && (p.y < heights.x || foot > 0.0)) f = ground;
+            // Nach unten läuft der Verlauf aus
+            tint *= 1.0 - smoothstep(66.0 * s, foot > 0.0 ? min(foot, 240.0 * s) : end, p.y);
             inner = vec4(clamp(f + tint * (1.0 - far(f, ground)), 0.0, 1.0), 1.0);
-            if (d < s) c = bar;
-            // Die Liste endet unter dem Streifen, der Rand läuft deshalb vorher aus
-            ring = field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0) * (1.0 - smoothstep(50.0, 84.0, p.y / s));
+            if (d < s && !page) c = bar;
+            // Der Rand geht ganz herum, oben am kräftigsten. Ohne gefundenes Ende läuft er vorher aus
+            ring = field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0) 
+                * (foot > 0.0 ? mix(1.0, 0.45, smoothstep(46.0 * s, foot, p.y)) : 1.0 - smoothstep(50.0, 84.0, p.y / s));
             ringc = rim;
         } else if (r - l > 60.0 * s && p.y < heights.x) {
             vec2 q = abs(p - vec2(mid, 63.0 * s)) - vec2((r - l) * 0.5 - 17.0 * s, 0.0);
@@ -397,7 +429,7 @@ void main() {
         }
     }
 
-    if (opts.z > 0.5 && field == 0.0 && p.y > heights.x + s && end > heights.x + s) {
+    if (opts.z > 0.5 && field == 0.0 && !page && p.y > heights.x + s && end > heights.x + s) {
         vec4 v = floor(texture2D(tex, vec2(p.x, size.y - 0.5) / size) * 255.0 + 0.5);
         if (dot(v, vec4(1.0)) > 0.0) {
             float l = p.x - (v.r * 256.0 + v.g - 64.0) - 7.0 * s;
@@ -414,7 +446,7 @@ void main() {
         }
     }
 
-    vec4 o = mix(lift(c, key), inner, field);
+    vec4 o = mix(page ? vec4(c, 1.0) : lift(c, key), inner, field);
     // Vormultipliziert übereinander: Schatten, Glanz oben, Rand
     o = vec4(0.0, 0.0, 0.0, shadow) * (1.0 - o.a) + o;
     o = vec4(shine) + o * (1.0 - shine);
@@ -430,6 +462,7 @@ pub struct Programs {
     glass: GlesTexProgram,
     scan: GlesTexProgram,
     field: GlesTexProgram,
+    foot: GlesTexProgram,
     columns: GlesTexProgram,
     runs: GlesTexProgram,
     strip: GlesTexProgram,
@@ -475,6 +508,12 @@ impl Programs {
                 ],
             )
             .map_err(|e| format!("Browser-Shader (Adressfeld): {e}"))?;
+        let foot = r
+            .compile_custom_texture_shader(
+                format!("{HEAD}{FOOT}"),
+                &[UniformName::new("size", UniformType::_2f), UniformName::new("scan", UniformType::_2f)],
+            )
+            .map_err(|e| format!("Browser-Shader (Vorschläge): {e}"))?;
         let columns = r
             .compile_custom_texture_shader(
                 format!("{HEAD}{COLUMNS}"),
@@ -500,10 +539,11 @@ impl Programs {
                     UniformName::new("ring_a", UniformType::_3f),
                     UniformName::new("ring_b", UniformType::_3f),
                     UniformName::new("ring_c", UniformType::_3f),
+                    UniformName::new("field_end", UniformType::_3f),
                 ],
             )
             .map_err(|e| format!("Browser-Shader: {e}"))?;
-        Ok(Self { down, up, glass, scan, field, columns, runs, strip })
+        Ok(Self { down, up, glass, scan, field, foot, columns, runs, strip })
     }
 }
 
@@ -636,6 +676,8 @@ pub struct Strip {
     pub area: Rectangle<i32, smithay::utils::Physical>,
     /// Abstand zur Oberkante der Scheibe (Höhe der Titelleiste)
     pub top: i32,
+    /// Vorschlagsliste offen: Spalte, in der ihr unteres Ende gesucht wird
+    pub list: Option<f32>,
     pub key: [f32; 3],
     pub bar: [f32; 3],
     pub heights: (f32, f32),
@@ -644,6 +686,8 @@ pub struct Strip {
     /// Aktiver Tab als schwebende Pille, Farben des Verlaufs am Rand
     pub floating: bool,
     pub ring: [[f32; 3]; 3],
+    /// Adressfeld: Farbe, in die der Verlauf rechts übergeht
+    pub field_end: [f32; 3],
 }
 
 /// Zwischenspeicher des Streifens je Fenster: neu, wenn Inhalt oder Scheibe sich ändern
@@ -710,6 +754,13 @@ pub fn run_strip(
                 frame.render_texture_from_to(&content, src, dst, &all, &[], Transform::Normal, 1.0, Some(prog), &uniforms).ok()?;
             }
         }
+        if let Some(x) = strip.list.filter(|_| strip.floating && w >= 5) {
+            let one = Size::from((1, 1));
+            let uniforms = [Uniform::new("size", (w as f32, h as f32)), Uniform::new("scan", (x, strip.scale))];
+            let (src, dst) = (Rectangle::from_size((1.0, 1.0).into()), Rectangle::new((4, h).into(), one));
+            let all = [Rectangle::from_size(one)];
+            frame.render_texture_from_to(&content, src, dst, &all, &[], Transform::Normal, 1.0, Some(&progs.foot), &uniforms).ok()?;
+        }
         if marks {
             let dst = Rectangle::new((0, h + 1).into(), Size::from((w, 1)));
             let all = [Rectangle::from_size(Size::from((w, 1)))];
@@ -734,6 +785,7 @@ pub fn run_strip(
             rgb("ring_a", strip.ring[0]),
             rgb("ring_b", strip.ring[1]),
             rgb("ring_c", strip.ring[2]),
+            rgb("field_end", strip.field_end),
         ];
         frame.render_texture_from_to(&marked, whole, full, &[full], &[], Transform::Normal, 1.0, Some(&progs.strip), &uniforms).ok()?;
         let _ = frame.finish().ok()?;

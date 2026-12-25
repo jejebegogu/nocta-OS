@@ -17,6 +17,7 @@ QtObject {
     readonly property color colorEdgeDark: "#4d000000"
     readonly property color colorEdgeLight: "#47ffffff"
     readonly property color colorEdgeLightSoft: "#1fffffff"
+    readonly property color colorFieldEnd: "#ffa78bfa"
     readonly property color colorFocusRing: "#ff9cf5e6"
     readonly property color colorGlowCoral: "#ffc4644d"
     readonly property color colorGlowLagoon: "#ff2a9d8f"
