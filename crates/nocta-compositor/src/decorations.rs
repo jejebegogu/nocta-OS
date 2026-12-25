@@ -81,6 +81,9 @@ pub struct WindowData {
     pub btn_anim: RefCell<[(Anim, Anim); 4]>,
     /// Immer im Vordergrund
     pub pinned: Cell<bool>,
+    /// Dateidialog von Nocta (nocta-portal, anderer Prozess): das Fenster, aus dem er geöffnet
+    /// wurde. Wie ein Elternfenster nach xdg_toplevel.set_parent (state.rs `dialog_parent`).
+    pub dialog_of: RefCell<Option<Window>>,
     /// Vollbild: Lage und Größe davor (maximiert bleibt als Zustand gesetzt)
     pub fullscreen: Cell<Option<Rectangle<i32, Logical>>>,
     /// Vollbild, das Nocta selbst erkannt hat (randloses X11-Fenster in Bildschirmgröße): endet,
@@ -132,6 +135,7 @@ impl WindowData {
             hover: Cell::new(None),
             btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 4]),
             pinned: Cell::new(false),
+            dialog_of: RefCell::new(None),
             fullscreen: Cell::new(None),
             fullscreen_auto: Cell::new(false),
             btn_buf: RefCell::new([None, None, None, None]),

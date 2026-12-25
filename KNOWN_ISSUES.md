@@ -561,9 +561,17 @@ die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-0
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
 ## KI-APPS-002 · Dateien: erster Umfang
-Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, kein Ziehen und Ablegen, keine
+Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, keine Auswahl per Rahmen, keine
 Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
 kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.
+
+## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-138)
+Auf echter Hardware und mit den echten Apps Claude und Discord nicht geprüft (nur Chromium, GTK 3 und Qt). Mit dem
+Finger lassen sich im Dateimanager keine Dateien ziehen (Wischen blättert). Zwischen zwei Dateifenstern gilt
+Strg/Umschalt nicht, weil Qt im Zielfenster die Tasten nicht sieht. Aus dem Browser gezogene Bilder ohne Datei nimmt
+der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Dateien aus ihren freigegebenen Ordnern.
+Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
+(sehr alte Toolkits), werden nicht erkannt.
 
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder

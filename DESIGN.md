@@ -190,7 +190,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Buchstaben in `accent`); der Wechsel schiebt seitlich. Tippen zeigt sofort Treffer: Auswahl = `state-selected` mit
   Lagunen-Haarlinie und Hinweis „Enter“. Unten Name, Einstellungen, Sperren und Ein/Aus; Ein/Aus klappt in derselben
   Zeile zu „Standby“, „Neu starten“, „Ausschalten“ (`danger`) auf. Rechtsklick auf eine App: anheften, lösen, ins Dock.
-  Esc, Klick daneben oder erneut Super schließen. Zwischenablage (Super+V; Bilder ganz und groß, D-136) und Emoji (Super+.) bleiben eigene Listen.
+  Esc, Klick daneben oder erneut Super schließen. Zwischenablage (Super+V; flache Zeilen mit kleiner Bildvorschau, D-136) und Emoji (Super+.) bleiben eigene Listen.
 - **Kontrollzentrum** (`nocta-control`, Klick auf das rechte Drittel der Leiste): Glasfläche
   360 px, oben rechts unter der Leiste. Nur Regler mit echtem Backend – WLAN-Kachel (nmcli; an =
   `accent-subtle` mit Lagunen-Glyphe, Untertitel Netzname), Lautstärke (wpctl, Lautsprecher-Glyphe

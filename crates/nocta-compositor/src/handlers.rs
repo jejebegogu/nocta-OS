@@ -16,9 +16,7 @@ use smithay::wayland::compositor::{
 };
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::seat::WaylandFocus;
-use smithay::wayland::selection::data_device::{
-    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-};
+use smithay::wayland::selection::data_device::{set_data_device_focus, DataDeviceHandler, DataDeviceState};
 use smithay::wayland::selection::primary_selection::{set_primary_focus, PrimarySelectionHandler, PrimarySelectionState};
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
@@ -26,7 +24,7 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::{delegate_compositor, delegate_data_device, delegate_output, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
+use smithay::{delegate_compositor, delegate_output, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell};
 
 // ---- wl_compositor ------------------------------------------------------------------------
 
@@ -102,6 +100,7 @@ impl CompositorHandler for Nocta {
                 self.center_fullscreen(&window);
             }
         }
+        self.dnd_icon_commit(surface);
         if let Some(output) = self.output_of_commit(surface) {
             crate::drm::kick_commit(self, &output);
         }
@@ -384,6 +383,26 @@ impl Nocta {
             if let Some(t) = window.toplevel() {
                 t.with_pending_state(|st| st.size = Some(size));
                 t.send_pending_configure();
+            }
+        }
+        // Dateidialog von Nocta: gehört zum Fenster, aus dem er geöffnet wurde (es hat gerade den
+        // Fokus), und öffnet mittig darüber
+        if Self::app_id_of(window) == "nocta-files-pick" {
+            if let Some(parent) = self.focused_window().filter(|p| p != window) {
+                *WindowData::get(window).dialog_of.borrow_mut() = Some(parent.clone());
+            }
+        }
+        if let Some(parent) = self.dialog_parent(window) {
+            if let Some(pl) = self.space.element_location(&parent) {
+                let ps = parent.geometry().size;
+                let x = (pl.x + (ps.w - size.w) / 2).min(area.loc.x + area.size.w - size.w).max(area.loc.x);
+                let y = (pl.y + (ps.h - size.h) / 2).min(area.loc.y + tb + max_h - size.h).max(area.loc.y + tb);
+                WindowData::get(window).placed.set(true);
+                WindowData::get(window).anim.start(crate::anim::Kind::Open);
+                self.queue_sound("window-open");
+                self.space.map_element(window.clone(), (x, y), true);
+                self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+                return;
             }
         }
         let step = 28 * (self.cascade % 6);
@@ -770,9 +789,7 @@ impl DataDeviceHandler for Nocta {
         &self.data_device_state
     }
 }
-impl ClientDndGrabHandler for Nocta {}
-impl ServerDndGrabHandler for Nocta {}
-delegate_data_device!(Nocta);
+// Ziehen und Ablegen: dnd.rs
 
 // Primary Selection (markieren = kopieren, mittlere Maustaste = einfügen), z. B. im Terminal
 impl PrimarySelectionHandler for Nocta {

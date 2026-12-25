@@ -33,6 +33,15 @@ impl XdgActivationHandler for Nocta {
             tracing::info!("Aktivierung ohne Eingabe abgelehnt");
             return;
         }
+        // Ein Fenster, das sich selbst nach vorne holt (Qt nach jedem Klick), darf eines nicht
+        // verdrängen, in das der Nutzer inzwischen gewechselt ist: Die Bitte war nur langsam.
+        let newer = self.seat.get_keyboard().and_then(|k| k.last_enter());
+        if data.surface.as_ref() == Some(&surface)
+            && data.serial.as_ref().zip(newer).is_some_and(|((serial, _), enter)| !serial.is_no_older_than(&enter))
+        {
+            tracing::debug!("Verspätete Aktivierung abgelehnt");
+            return;
+        }
         let window = self.space.elements().find(|w| w.wl_surface().is_some_and(|s| *s == surface)).cloned();
         if let Some(w) = window {
             self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());

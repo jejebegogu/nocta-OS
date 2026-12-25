@@ -1,11 +1,11 @@
-//! Liste des Zwischenablage-Verlaufs (Super+V, D-136): Bilder ganz und groß, Text bis drei Zeilen,
-//! Dateien mit Namen. Inhalt und Lage; Tastatur und Zeiger bedient `nocta-launcher`.
+//! Liste des Zwischenablage-Verlaufs (Super+V, D-136): kleine Bilder links, daneben
+//! Text bis zwei Zeilen bzw. Dateinamen; flache Zeilen, damit viele Einträge auf einen Blick passen. Inhalt und Lage; Tastatur und Zeiger bedient `nocta-launcher`.
 
 use crate::canvas::{fade, Canvas, Fx, Rect};
 use crate::clipboard::{Entry, Kind, PICTURE};
 use crate::start::clip_rows;
 use crate::text::{self, Weight};
-use nocta_design::tokens;
+use nocta_design::{picture, tokens};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
@@ -19,16 +19,17 @@ const FIELD: f32 = 52.0;
 const TOP: f32 = PAD + FIELD + PAD;
 /// Innenabstand einer Zeile
 const IN: f32 = 12.0;
+/// Innenabstand oben und unten
+const VPAD: f32 = 8.0;
 const GAP: f32 = 4.0;
 const LINE: f32 = 21.0;
-const CAPTION: f32 = 24.0;
-const LINES: usize = 3;
+const LINES: usize = 2;
 /// Rechts neben Text: Alter bzw. „Enter“
 const SIDE: f32 = 92.0;
 
 struct Item {
     entry: Entry,
-    /// Vorschau; `None`, wenn es keine gibt
+    /// Vorschau in Zeichengröße, erst geladen, wenn sie zu sehen ist
     preview: Option<Pixmap>,
     lines: Vec<String>,
     /// Gezeichnete Größe des Bilds, falls es eins gibt
@@ -39,31 +40,46 @@ impl Item {
     fn new(entry: Entry) -> Item {
         let size = tokens().typography.size_body as f32;
         let room = WIDTH as f32 - 2.0 * (PAD + IN) - SIDE;
+        let picture = picture_size(&entry);
+        let beside = room - picture.map_or(0.0, |_| PICTURE.0 + IN);
         let lines = match &entry.kind {
             Kind::Text(t) => wrap(t, size, room, LINES),
             Kind::Image(_) => vec![entry_title(&entry)],
-            Kind::Files(_) => vec![text::ellipsize(&entry_title(&entry), size, Weight::Medium, room)],
+            Kind::Files(_) => vec![text::ellipsize(&entry_title(&entry), size, Weight::Medium, beside)],
         };
-        // Maße der Vorschau reichen für die Lage; ausgepackt wird sie erst, wenn sie zu sehen ist
-        let picture = png_size(&entry.preview()).map(|(w, h)| {
-            let real = match entry.kind {
-                Kind::Image(Some(s)) => s,
-                _ => (w, h),
-            };
-            let k = (PICTURE.0 / w as f32).min(PICTURE.1 / h as f32).min(real.0 as f32 / w as f32);
-            ((w as f32 * k).max(1.0), (h as f32 * k).max(1.0))
-        });
         Item { entry, preview: None, lines, picture }
     }
 
-    fn height(&self) -> f32 {
-        let below = match self.entry.kind {
-            Kind::Text(_) => self.lines.len() as f32 * LINE,
-            Kind::Image(_) => CAPTION,
+    /// Höhe des Textblocks
+    fn text_height(&self) -> f32 {
+        match self.entry.kind {
             Kind::Files(_) => 2.0 * LINE,
-        };
-        2.0 * IN + below + self.picture.map_or(0.0, |p| p.1 + 6.0)
+            _ => self.lines.len() as f32 * LINE,
+        }
     }
+
+    fn height(&self) -> f32 {
+        2.0 * VPAD + self.text_height().max(self.picture.map_or(0.0, |_| PICTURE.1))
+    }
+}
+
+/// Gezeichnete Größe des Bilds, falls es eins gibt: ganz in [`PICTURE`], kleine nicht vergrößert
+fn picture_size(entry: &Entry) -> Option<(f32, f32)> {
+    let (w, h) = png_size(&entry.preview())?;
+    let real = match entry.kind {
+        Kind::Image(Some(s)) => s,
+        _ => (w, h),
+    };
+    let k = (PICTURE.0 / w as f32).min(PICTURE.1 / h as f32).min(real.0 as f32 / w as f32);
+    Some(((w as f32 * k).max(1.0), (h as f32 * k).max(1.0)))
+}
+
+/// Vorschau sauber auf die gezeichnete Größe rechnen
+fn thumbnail(path: &Path, (w, h): (u32, u32)) -> Option<Pixmap> {
+    let p = picture::read_png(path).ok()?;
+    let mut px = picture::resample(&p, (0.0, 0.0, p.width as f32, p.height as f32), w as i32, h as i32);
+    px.chunks_exact_mut(4).for_each(|c| c.swap(0, 2));
+    Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(w, h)?)
 }
 
 /// Breite und Höhe aus dem Kopf einer PNG-Datei
@@ -279,38 +295,33 @@ impl ClipView {
                 continue;
             }
             let item = &mut self.items[i];
-            let (x, right, mut y) = (PAD + IN, PAD + w - IN, y + IN);
+            let (mut x, right, mid) = (PAD + IN, PAD + w - IN, y + h / 2.0);
             if let Some((pw, ph)) = item.picture {
                 if item.preview.is_none() {
-                    item.preview = std::fs::read(item.entry.preview()).ok().and_then(|d| Pixmap::decode_png(&d).ok());
+                    let px = |v: f32| ((v * k).round() as u32).max(1);
+                    item.preview = thumbnail(&item.entry.preview(), (px(pw), px(ph)));
                 }
-                let r = Rect::new(x, y, pw, ph);
+                // Mittig im gleich breiten Feld, damit die Texte daneben fluchten
+                let r = Rect::new((x + (PICTURE.0 - pw) / 2.0).round(), (mid - ph / 2.0).round(), pw, ph);
                 if let Some(p) = &item.preview {
                     let round = (t.radius("sm") as f32).min(pw.min(ph) / 4.0);
                     c.image(p, r, round, 1.0);
                     c.outline(r, round, 1.0, t.color("border"));
                 }
-                y += ph + 6.0;
+                x += PICTURE.0 + IN;
             }
             let on = n == self.selected;
             let side = if on { "Enter".to_string() } else { age(item.entry.time) };
             let bright = if on { t.color("text-primary") } else { t.color("text-secondary") };
-            match &item.entry.kind {
-                Kind::Image(_) => {
-                    c.text(&item.lines[0], small, Weight::Medium, x, y + CAPTION / 2.0, bright);
-                    c.right(&side, small, Weight::Medium, right, y + CAPTION / 2.0, t.color("text-tertiary"));
-                }
-                kind => {
-                    for (l, line) in item.lines.iter().enumerate() {
-                        c.text(line, size, Weight::Medium, x, y + (l as f32 + 0.5) * LINE, bright);
-                    }
-                    if let Kind::Files(f) = kind {
-                        let d = c.ellipsize(&detail(f), small, Weight::Medium, right - x);
-                        c.text(&d, small, Weight::Medium, x, y + 1.5 * LINE, t.color("text-tertiary"));
-                    }
-                    c.right(&side, small, Weight::Medium, right, y + 0.5 * LINE, t.color("text-tertiary"));
-                }
+            let y = mid - item.text_height() / 2.0;
+            for (l, line) in item.lines.iter().enumerate() {
+                c.text(line, size, Weight::Medium, x, y + (l as f32 + 0.5) * LINE, bright);
             }
+            if let Kind::Files(f) = &item.entry.kind {
+                let d = c.ellipsize(&detail(f), small, Weight::Medium, right - x);
+                c.text(&d, small, Weight::Medium, x, y + 1.5 * LINE, t.color("text-tertiary"));
+            }
+            c.right(&side, small, Weight::Medium, right, y + 0.5 * LINE, t.color("text-tertiary"));
         }
         // Was über den sichtbaren Bereich hinausgescrollt ist, verschwindet weich
         clip_rows(&mut c, TOP, self.height - PAD / 2.0, scroll > 0.5, 14.0);

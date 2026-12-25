@@ -16,6 +16,7 @@ mod constraints;
 mod cursor;
 mod decorations;
 mod display;
+mod dnd;
 mod drm;
 mod freeze;
 mod glass;
@@ -56,6 +57,7 @@ mod textinput;
 mod touch;
 mod watchdog;
 mod winit;
+mod xdnd;
 mod xwayland;
 
 use smithay::reexports::calloop::EventLoop;
