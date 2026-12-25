@@ -1,6 +1,6 @@
 #include "i18n.h"
 #include "fs.h"
-#include <QDesktopServices>
+#include "openwith.h"
 #include <QProcess>
 #include <QDir>
 #include <QFile>
@@ -250,12 +250,15 @@ bool Fs::trash(const QStringList &paths) const {
 }
 
 bool Fs::open(const QString &path) const {
-    // Windows-Programme direkt mit nocta-run starten (gleich wie die .desktop-Zuordnung,
-    // aber unabhängig davon, ob xdg-open die Zuordnung kennt)
+    // Windows-Programme direkt mit nocta-run starten (gleich wie die .desktop-Zuordnung, aber
+    // unabhängig davon, ob sie erkannt wird), außer der Nutzer hat etwas anderes eingestellt
     const QString lower = path.toLower();
-    if (lower.endsWith(".exe") || lower.endsWith(".com"))
-        return QProcess::startDetached("nocta-run", {"--open", path});
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    if (lower.endsWith(".exe") || lower.endsWith(".com")) {
+        const QString app = OpenWith::defaultApp(path);
+        if (app.isEmpty() || app == "nocta-run.desktop") return QProcess::startDetached("nocta-run", {"--open", path});
+    }
+    // Dieselbe Zuordnung wie „Öffnen mit“, nicht xdg-open: Das erkennt Dateiarten teils anders
+    return OpenWith::openDefault(path);
 }
 
 void Fs::setWallpaper(const QString &path) {

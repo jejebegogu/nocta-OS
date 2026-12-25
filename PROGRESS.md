@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · „Öffnen mit“ und „Ausführen“ im Dateimanager (D-166)
+- Rechtsklick → „Öffnen mit …“ mit Suche und „Immer damit öffnen“; „Ausführen“ für Skripte, .jar, .bat und Programme.
+- Nachweis: `fs-test` (Zuordnung, Befehlszeilen, was ausführbar ist) und `test_dnd.py oeffnen_mit_und_ausfuehren` (echtes
+  Fenster: wählen, merken, Doppelklick, Ausführen). Java-Installation und .bat aus dem Menü am echten PC noch ungeprüft.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
@@ -29,7 +34,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Einhängen, Auswerfen, Kopieren und Verschieben laufen im Hintergrund, Kopieren mit Balken und Abbrechen.
 - Passwortfenster liegt über allem und nennt den Anlass auf Deutsch und Englisch.
 - Nachweis: `fs-test` (offene Passwortfrage, Abbruch, Verschieben über Laufwerksgrenzen), `password_dialog_stays_on_top`,
-  `dialog-test`; headless 4 GB kopiert und dabei Ordner gewechselt. Echte Hardware offen (KI-FILES-006).
+  `dialog-test`; headless 4 GB kopiert und dabei Ordner gewechselt. Echte Hardware offen (KI-FILES-008).
 
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.

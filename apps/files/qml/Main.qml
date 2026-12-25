@@ -74,7 +74,8 @@ Window {
         selected = s; selCount = Object.keys(s).length; anchorPath = p
     }
     function selPaths() { return Object.keys(selected) }
-    function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say(qsTr("Keine App zum Öffnen gefunden")) }
+    function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) openDialog.open([p]) }
+    function runFile(p) { if (!openWith.run(p)) say(qsTr("Konnte nicht ausgeführt werden")) }
     Connections { target: fs; function onNotice(text) { win.say(text) } }
     function say(t) { message = t; msgTimer.interval = 3500; msgTimer.restart() }
     function sayError(t) { say(t); msgTimer.interval = 9000 } // Zeit zum Lesen
@@ -607,6 +608,8 @@ Window {
         }
     }
 
+    OpenWithDialog { id: openDialog; z: 10; onFailed: (text) => win.say(text); onClosed: grid.forceActiveFocus() }
+
     // Kontextmenü (Glasplatte innerhalb des Fensters)
     MouseArea {
         anchors.fill: parent; visible: menu.visible; acceptedButtons: Qt.AllButtons
@@ -630,7 +633,9 @@ Window {
             const one = win.selCount === 1
             items = t ? [
                 { label: qsTr("Öffnen"), on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
-            ].concat(one && fs.kind(t) === "image" ? [{ label: qsTr("Als Hintergrund festlegen"), on: true, act: () => { win.say(qsTr("Hintergrund wird gesetzt …")); fs.setWallpaper(t) } }] : []).concat([
+            ].concat(one && openWith.runKind(t) ? [{ label: qsTr("Ausführen"), on: true, act: () => win.runFile(t) }] : []).concat([
+                { label: qsTr("Öffnen mit …"), on: true, act: () => openDialog.open(win.selPaths()) }
+            ]).concat(one && fs.kind(t) === "image" ? [{ label: qsTr("Als Hintergrund festlegen"), on: true, act: () => { win.say(qsTr("Hintergrund wird gesetzt …")); fs.setWallpaper(t) } }] : []).concat([
                 { label: qsTr("Umbenennen"), key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
                 { label: qsTr("Kopieren"), key: qsTr("Strg+C"), on: true, act: () => win.doCopy(false) },
                 { label: qsTr("Ausschneiden"), key: qsTr("Strg+X"), on: true, act: () => win.doCopy(true) },

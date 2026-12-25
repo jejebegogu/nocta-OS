@@ -1924,4 +1924,17 @@ Original geht erst nach fertiger Kopie weg, Btrfs teilt die Daten (FICLONE), auf
 dieses Fenster darf sich ohne Eingabe nach vorn holen. Den Anlass formuliert der Agent für udisks2 und pkexec selbst.
 **Alternativen:** Abfrage als Dialog des fragenden Fensters (verworfen: polkit nennt das Fenster nicht zuverlässig);
 Passwort für interne Platten abschaffen (nicht Teil davon, Entscheidung des Nutzers).
+**Folgen:** KI-FILES-008.
+
+## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
+**Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
+Java-Programme waren gar nicht zu starten.
+**Entscheidung:** Rechtsklick → „Öffnen mit …“ zeigt passende Programme zuerst, dann alle anderen, die Dateien annehmen
+(auch über nocta-run installierte Windows-Programme; sie bekommen einen Pfad auf Laufwerk Z:). „Immer damit öffnen“
+schreibt in `~/.config/mimeapps.list`. Der Doppelklick nutzt dieselbe Zuordnung statt xdg-open und fragt, wenn keine App
+passt. „Ausführen“ gibt es für Skripte, .jar, .bat/.cmd und Linux-Programme, nur im Menü: im Terminal, im Ordner der Datei
+(`/usr/lib/nocta/run-file`); fehlt Java, bietet es die Installation an. Einträge mit NoDisplay (Python, Java) stehen zur
+Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklick los.
+**Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
+läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
