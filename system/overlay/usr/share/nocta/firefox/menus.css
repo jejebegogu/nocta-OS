@@ -1,0 +1,47 @@
+/* Erzeugt von nocta-design-gen aus design/tokens.toml – nicht von Hand ändern. */
+/* Firefox: Rechtsklick-, Menüleisten- und Auswahlmenüs im Nocta-Look. nocta.cfg meldet die
+   Datei als Benutzer-Stilvorlage an; sie trifft nur XUL-Elemente, also nie Webseiten. */
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+
+menupopup {
+  --panel-background: #17222a !important;
+  --panel-color: #f4fbfa !important;
+  --panel-border-color: rgba(255, 255, 255, 0.278) !important;
+  --panel-border-radius: 14px !important;
+  --panel-padding: 6px !important;
+  --menu-background-color: #17222a !important;
+  --menu-color: #f4fbfa !important;
+  --menu-border-color: rgba(255, 255, 255, 0.278) !important;
+  --menu-disabled-color: #5f7378 !important;
+  --menuitem-hover-background-color: #29333b !important;
+  --menuitem-border-radius: 10px !important;
+  --menuitem-padding: 6px 10px !important;
+  font-family: "Inter" !important;
+  font-size: 13px !important;
+}
+menupopup::part(content) {
+  background-color: #17222a !important;
+  color: #f4fbfa !important;
+  border: 1px solid rgba(255, 255, 255, 0.278) !important;
+  border-radius: 14px !important;
+  padding: 6px !important;
+}
+menupopup > menuitem, menupopup > menu {
+  border-radius: 10px !important;
+  padding: 6px 10px !important;
+  margin: 0 !important;
+  min-height: 32px !important;
+  color: #f4fbfa !important;
+}
+menupopup > menuitem[_moz-menuactive], menupopup > menu[_moz-menuactive] {
+  background-color: #29333b !important;
+  color: #f4fbfa !important;
+}
+menupopup > menuitem[disabled="true"], menupopup > menu[disabled="true"] { color: #5f7378 !important; }
+menupopup .menu-accel, menupopup .menu-accel-container { color: #bccdd0 !important; }
+menupopup > menuseparator {
+  appearance: none !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.102) !important;
+  margin: 4px 6px !important;
+  padding: 0 !important;
+}

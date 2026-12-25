@@ -1526,8 +1526,8 @@ Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch 
 eine Datei in ~/.cache/nocta/clipboard (nur für den Benutzer lesbar), Bilder unverändert, daneben eine
 Vorschau für die Liste. Grenzen: 200 Einträge, 100 MB je Eintrag, 500 MB zusammen. Vorrang hat
 text/uri-list vor Text vor Bild (Tabellen bieten Zellen auch als Bild an). Was ein Passwortmanager als
-vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 572 × 240, Text
-bis drei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
+vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 144 × 64 (erst
+572 × 240; der Auftraggeber will mehr Einträge auf einen Blick), Text bis zwei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
 50 Einträge aus cliphist werden einmal übernommen. Läuft das Sammeln nicht, startet Super+V es.
 **Alternativen:** cliphist behalten und nur dekodieren (verworfen: 5-MB-Grenze, jedes Öffnen packte
 alle Bilder neu aus).
@@ -1550,6 +1550,23 @@ und behandelt randlose X11-Fenster in Bildschirmgröße als Vollbild, bis sie kl
 Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ein Vollbild nicht.
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
 **Folgen:** KI-GAME-001.
+
+## D-138 · 2026-12-25 · angenommen · Ziehen und Ablegen macht der Compositor selbst (dnd.rs, xdnd.rs)
+**Kontext:** Beim Auftraggeber ließ sich keine Datei in die Claude-App ziehen, und Strg+C im Dateimanager
+kam dort nicht an. Der Dateimanager konnte beides nicht; Smithay 0.7 bricht das Ziehen über X11-Fenstern
+ab und zeichnet kein Zugbild.
+**Entscheidung:** Nocta führt `wl_data_device.start_drag` selbst aus (`dnd.rs`) und spricht über eine eigene
+X-Verbindung XDND in beide Richtungen (`xdnd.rs`); die Zwischenablage bleibt bei Smithay. Zieht ein
+X-Programm, behält es seinen Zeiger, und ein unsichtbares X-Fenster nimmt seine Nachrichten über
+Wayland-Flächen entgegen. Escape bricht jedes Ziehen einer Wayland-App ab, Umschalt/Strg wählt
+Verschieben/Kopieren. Der Dateimanager bietet Dateien als text/uri-list an, dazu die Zusätze anderer
+Dateimanager fürs Ausschneiden und das Dateiportal (`application/vnd.portal.filetransfer`), über das
+Flatpak-Apps Dateien außerhalb ihrer Ordner lesen dürfen. Abgelegt wird auf demselben Laufwerk
+verschoben, auf ein anderes kopiert, wie unter Windows.
+**Alternativen:** Smithay aus git (verworfen: großer Umbau für eine Funktion); Smithay als gepatchte
+Kopie im Repo (verworfen: Pflegeaufwand); Flatpak-Apps den ganzen persönlichen Ordner öffnen
+(verworfen: unnötig weite Rechte).
+**Folgen:** Grenzen in KI-DND-001.
 
 ## D-139 · 2026-12-25 · angenommen · Vollbild direkt auf den Bildschirm, Vorrang für den Compositor, billigeres Glas
 **Kontext:** Der Auftraggeber fragte, was sich an der Leistung noch verbessern lässt. Sein Fehlerbericht
@@ -1598,3 +1615,17 @@ Paketbeschreibung (`dpkg -s nocta-desktop`), in /usr/share/nocta/version und unt
 Einstellungen → System („Nocta Pre-Alpha 0.N“). Die Stufe steht in packaging/release-stage und
 wechselt nur auf Wunsch des Nutzers: Alpha, wenn er Nocta an Freunde weitergibt, 1.0, wenn der
 Windows-Teil fertig ist. Die Zahl allein wechselt die Stufe nie (nach 0.99 kommt 0.100).
+
+## D-142 · 2026-12-25 · angenommen · Menüs fremder Apps im Nocta-Look
+**Kontext:** Rechtsklick-Menüs von Firefox, GTK- und Electron-Apps sahen nach Adwaita aus (grau,
+eckig, eng), nicht nach den Menüs der Nocta-Apps.
+**Entscheidung:** nocta-design erzeugt aus den Tokens zwei Stilvorlagen (menus.rs, CI prüft, ob
+die Dateien im Overlay aktuell sind): GTK-3-Thema „Nocta“ (/usr/share/themes/Nocta, importiert
+Adwaita dunkel und ändert nur Menüs, Popover und Auswahl), gesetzt über die gsettings-Vorgabe
+`gtk-theme` und settings.ini. Electron/Chromium übernimmt daraus die Menüfarben. Firefox lädt
+/usr/share/nocta/firefox/menus.css über Autoconfig (`nocta.cfg`) als Benutzer-Stilvorlage; sie
+trifft nur XUL-Menüs, nie Webseiten. Menüs fremder Apps haben kein Glas dahinter, deshalb sind die
+Overlays deckend vorgerechnet (surface-sunken als Grund wie AppMenu.qml).
+**Alternativen:** userChrome.css je Profil (müsste in jedes Profil, Firefox schaltet es erst per
+Einstellung frei); eigenes vollständiges GTK-Thema (viel Pflege, Adwaita reicht als Grund).
+libadwaita-Apps (GTK 4) lassen sich nicht umfärben und bleiben bei Adwaita dunkel.

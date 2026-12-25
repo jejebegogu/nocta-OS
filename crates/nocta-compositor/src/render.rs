@@ -1277,6 +1277,9 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     for window in &windows {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
+    if let Some((icon, _)) = state.dnd.icon() {
+        smithay::desktop::utils::send_frames_surface_tree(icon, output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+    }
     state.switch_send_frames(output, time);
     state.pip_send_frames(output, time);
     state.capture_send_frames(output, time);

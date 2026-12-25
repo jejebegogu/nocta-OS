@@ -1,0 +1,47 @@
+/* Erzeugt von nocta-design-gen aus design/tokens.toml – nicht von Hand ändern. */
+/* GTK-3-Thema „Nocta“: Adwaita dunkel, Menüs und Popover wie in den Nocta-Apps. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+.csd.popup decoration, .popup decoration {
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.251), 0 0 0 1px rgba(255, 255, 255, 0.278);
+}
+menu, .menu, .context-menu {
+  background-color: #17222a;
+  border: none;
+  border-radius: 14px;
+  padding: 6px;
+  font-family: "Inter";
+  font-size: 13px;
+}
+menu menuitem, .menu menuitem, .context-menu menuitem {
+  min-height: 22px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: #f4fbfa;
+  text-shadow: none;
+}
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover {
+  background-color: #29333b;
+  color: #f4fbfa;
+}
+menu menuitem:disabled, .menu menuitem:disabled { color: #5f7378; }
+menu menuitem accelerator, .menu menuitem accelerator { color: #bccdd0; }
+menu menuitem check:checked, menu menuitem radio:checked { color: #5ee8d2; }
+menu separator, .menu separator {
+  margin: 4px 6px;
+  min-height: 1px;
+  background-color: rgba(255, 255, 255, 0.102);
+}
+menu > arrow { background-color: #17222a; border: none; }
+popover.background, popover.menu {
+  background-color: #17222a;
+  border: 1px solid rgba(255, 255, 255, 0.278);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.251);
+  padding: 6px;
+}
+popover modelbutton { padding: 6px 10px; border-radius: 10px; color: #f4fbfa; }
+popover modelbutton:hover { background-color: #29333b; }
+popover separator { background-color: rgba(255, 255, 255, 0.102); margin: 4px 6px; }
+*:selected, entry selection, textview text selection { background-color: #254a4c; color: #f4fbfa; }

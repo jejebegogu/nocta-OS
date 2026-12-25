@@ -1,5 +1,6 @@
 // Tests der Dateioperationen auf echtem Dateisystem (Temp-Ordner, XDG_DATA_HOME umgebogen).
 #include "fs.h"
+#include "transfer.h"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
@@ -42,6 +43,38 @@ private slots:
         QVERIFY(!QFile::exists(d + "/ziel/m.txt"));
         QVERIFY(QFile::exists(tmp.path() + "/data/Trash/files/m.txt"));
         QVERIFY(QFile::exists(tmp.path() + "/data/Trash/info/m.txt.trashinfo"));
+    }
+    void movingALinkKeepsItsTarget() {
+        // Nur über Laufwerksgrenzen nimmt paste den Weg „kopieren, dann löschen“
+        QTemporaryDir other("/dev/shm/nocta-files-XXXXXX");
+        if (!other.isValid() || Transfer::moves(Qt::NoModifier, {tmp.path()}, other.path())) QSKIP("kein zweites Dateisystem");
+        const QString d = tmp.path() + "/link"; QDir().mkpath(d + "/echt"); touch(d + "/echt/wichtig.txt");
+        QVERIFY(QFile::link(d + "/echt", d + "/verweis"));
+        QCOMPARE(fs.paste({d + "/verweis"}, other.path(), true), 1);
+        QVERIFY(QFile::exists(d + "/echt/wichtig.txt"));
+        QVERIFY(!QFileInfo(d + "/verweis").isSymLink());
+    }
+    // Dateien für andere Programme und von ihnen (Zwischenablage, Ziehen und Ablegen)
+    void filesForOtherApps() {
+        const FileMime m({"/tmp/Bericht ä.txt", "/tmp/b"}, true);
+        QCOMPARE(m.data("text/uri-list"), QByteArray("file:///tmp/Bericht%20%C3%A4.txt\r\nfile:///tmp/b\r\n"));
+        QCOMPARE(m.data("x-special/gnome-copied-files"), QByteArray("cut\nfile:///tmp/Bericht%20%C3%A4.txt\nfile:///tmp/b"));
+        const QVariantMap own = Transfer::parse(&m);
+        QCOMPARE(own["paths"].toStringList(), QStringList({"/tmp/Bericht ä.txt", "/tmp/b"}));
+        QVERIFY(own["move"].toBool());
+        QMimeData plain; // z. B. aus dem Zwischenablage-Verlauf oder dem Browser
+        plain.setData("text/uri-list", "file:///tmp/ordner/\r\nhttps://example.org/x\r\n");
+        QCOMPARE(Transfer::parse(&plain)["paths"].toStringList(), QStringList("/tmp/ordner"));
+        QVERIFY(!Transfer::parse(&plain)["move"].toBool());
+        QVERIFY(Transfer::parse(nullptr)["paths"].toStringList().isEmpty());
+    }
+    void dropMovesOnTheSameDrive() {
+        const QString d = tmp.path() + "/dr"; QDir().mkpath(d + "/ziel"); touch(d + "/a");
+        QVERIFY(Transfer::moves(Qt::NoModifier, {d + "/a"}, d + "/ziel"));
+        QVERIFY(!Transfer::moves(Qt::ControlModifier, {d + "/a"}, d + "/ziel"));
+        QVERIFY(!Transfer::moves(Qt::NoModifier, {d + "/fehlt"}, d + "/ziel"));
+        QVERIFY(!Transfer::moves(Qt::NoModifier, {"/proc/version"}, d + "/ziel"));
+        QVERIFY(Transfer::moves(Qt::ShiftModifier, {"/proc/version"}, d + "/ziel"));
     }
     void kindsAndSizes() {
         const QString d = tmp.path();
