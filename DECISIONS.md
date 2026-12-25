@@ -1889,3 +1889,16 @@ Namen von Einstellungsseiten bleiben als Kennung deutsch (`--page`) und werden e
 **Alternativen:** Qt Linguist und gettext (verworfen: zwei Formate und Werkzeuge für dieselben Texte); Englisch als
 Quellsprache (verworfen: alle Texte und Tests umschreiben, ohne dass man etwas davon sieht).
 **Folgen:** KI-I18N-001. Der Test `nocta-i18n::sources` schlägt an, wenn ein Text keine englische Fassung hat.
+
+## D-162 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
+**Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
+Nutzer will den Zeitgewinn auch dort.
+**Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
+zusammen und testet ihn mit denselben Schritten wie GitHub (`.github/actions/testen`). Der Lauf zum Pull Request liest
+beim selben Commit nur mit. Ist der PC aus oder beschäftigt oder scheitert dort etwas, testet GitHub, und dessen
+Ergebnis zählt. Es laufen nur Commits, die auf einem Zweig von nocta-os selbst liegen, nie welche aus Forks: `ci.yml`
+schickt sie nicht, und `pc-test.yml` prüft es vor dem ersten Schritt aus dem Stand noch einmal. Der Signierschlüssel
+bleibt bei GitHub, seine Prüfung ist ein eigener Job.
+**Alternativen:** Runner direkt an nocta-os (verworfen: öffentlich, Forks könnten Code auf dem PC ausführen).
+**Folgen:** Wer auf Zweige von nocta-os pushen darf, führt Code in der VM aus. Es gibt einen Runner, Aufträge laufen
+nacheinander; Tests stellen sich nicht an, sondern weichen auf GitHub aus.
