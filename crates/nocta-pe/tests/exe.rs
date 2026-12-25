@@ -2106,6 +2106,18 @@ fn netz_und_shell() {
     }
 }
 
+/// Startbedarf von Office: Kind mit nur einem umgelenkten Strom, Gerätepfad, lconv, Fehlerdienst
+#[test]
+fn office_start() {
+    let Some(exe) = build("officestart", "officestart", &["-lpsapi"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "start=1 code=5 kind liest=0\nabbild=1 1 officestart.exe\nlconv=127 0 255\nfehlerdienst=80004001 80004001\n";
+    assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
+}
+
 /// Sprachumfang der eingebauten Eingabeaufforderung anhand einer Stapeldatei
 #[test]
 fn batch_language() {

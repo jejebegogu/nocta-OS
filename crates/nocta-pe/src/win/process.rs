@@ -294,10 +294,9 @@ pub(crate) unsafe fn create_process(
     }
     if let Some([i, o, e]) = read_startup(si).handles {
         for (h, set) in [(i, 0), (o, 1), (e, 2)] {
-            let Some(s) = stdio_for(h) else {
-                teb::set_last_error(ERROR_INVALID_HANDLE);
-                return FALSE;
-            };
+            // Windows prüft diese Handles nicht: Wer nur die Ausgabe umlenkt und den Rest leer
+            // lässt (Office-Installer), bekommt trotzdem sein Kind, eben ohne diesen Strom.
+            let s = stdio_for(h).unwrap_or_else(Stdio::null);
             match set {
                 0 => c.stdin(s),
                 1 => c.stdout(s),

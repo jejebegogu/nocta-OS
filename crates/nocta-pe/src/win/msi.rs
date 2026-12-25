@@ -746,6 +746,21 @@ unsafe fn product_of_component<T: Unit>(component: *const T, buf: *mut T) -> u32
     let owner = Product::all().into_iter().find(|p| p.components.contains_key(&guid));
     owner.map_or(ERROR_UNKNOWN_COMPONENT, |p| give_guid(&p.code, buf))
 }
+/// Produkte, die eine Komponente benutzen, der Reihe nach
+unsafe fn enum_clients<T: Unit>(component: *const T, index: u32, buf: *mut T) -> u32 {
+    let Some(guid) = T::read(component).and_then(|c| normal_code(&c)).filter(|_| !buf.is_null()) else { return ERROR_INVALID_PARAMETER };
+    let owners: Vec<Product> = Product::all().into_iter().filter(|p| p.components.contains_key(&guid)).collect();
+    match owners.get(index as usize) {
+        Some(p) => give_guid(&p.code, buf),
+        None if owners.is_empty() => ERROR_UNKNOWN_COMPONENT,
+        None => ERROR_NO_MORE_ITEMS,
+    }
+}
+/// Veröffentlichte Komponenten (Tabelle PublishComponent) merkt sich Nocta beim Installieren nicht;
+/// für Programme ist damit jede unbekannt.
+unsafe fn unpublished<T: Unit>(component: *const T) -> u32 {
+    T::read(component).and_then(|c| normal_code(&c)).map_or(ERROR_INVALID_PARAMETER, |_| ERROR_UNKNOWN_COMPONENT)
+}
 unsafe fn verify_package<T: Unit>(path: *const T) -> u32 {
     match T::read(path).and_then(|p| super::paths::to_unix(&p).ok()) {
         Some(p) if !p.exists() => 1619, // ERROR_INSTALL_PACKAGE_OPEN_FAILED
@@ -768,6 +783,13 @@ extern "win64" fn MsiSetInternalUI(level: i32, _hwnd: usize) -> i32 {
         UI_LEVEL.store(if level & 7 == 1 { 3 } else { level }, Ordering::Relaxed);
     }
     old
+}
+/// Eigene Oberfläche des Programms für Installationen: (Handler, Filter, Kontext), je einmal für A
+/// und W. Nocta meldet Installationen in einem eigenen Prozess und ruft den Handler nie auf
+/// (KI-PE-075).
+static EXTERNAL_UI: Mutex<[(usize, u32, usize); 2]> = Mutex::new([(0, 0, 0); 2]);
+fn set_external_ui(wide: bool, handler: usize, filter: u32, context: usize) -> usize {
+    std::mem::replace(&mut EXTERNAL_UI.lock().unwrap()[wide as usize], (handler, filter, context)).0
 }
 unsafe fn enable_log<T: Unit>(mode: u32, path: *const T, attributes: u32) -> u32 {
     *LOG.lock().unwrap() = T::read(path).filter(|p| mode != 0 && !p.is_empty()).map(|p| (p, attributes & 1 != 0));
@@ -1039,6 +1061,56 @@ unsafe extern "win64" fn MsiGetProductCodeW(component: *const u16, buf: *mut u16
 }
 unsafe extern "win64" fn MsiGetProductCodeA(component: *const u8, buf: *mut u8) -> u32 {
     product_of_component(component, buf)
+}
+unsafe extern "win64" fn MsiEnumClientsW(component: *const u16, index: u32, buf: *mut u16) -> u32 {
+    enum_clients(component, index, buf)
+}
+unsafe extern "win64" fn MsiEnumComponentQualifiersW(
+    component: *const u16,
+    _index: u32,
+    _qualifier: *mut u16,
+    _qualifier_len: *mut u32,
+    _data: *mut u16,
+    _data_len: *mut u32,
+) -> u32 {
+    unpublished(component)
+}
+unsafe extern "win64" fn MsiProvideQualifiedComponentW(
+    component: *const u16,
+    _qualifier: *const u16,
+    _mode: u32,
+    _path: *mut u16,
+    _path_len: *mut u32,
+) -> u32 {
+    unpublished(component)
+}
+extern "win64" fn MsiSetExternalUIW(handler: usize, filter: u32, context: usize) -> usize {
+    set_external_ui(true, handler, filter, context)
+}
+unsafe extern "win64" fn MsiEnumClientsA(component: *const u8, index: u32, buf: *mut u8) -> u32 {
+    enum_clients(component, index, buf)
+}
+unsafe extern "win64" fn MsiEnumComponentQualifiersA(
+    component: *const u8,
+    _index: u32,
+    _qualifier: *mut u8,
+    _qualifier_len: *mut u32,
+    _data: *mut u8,
+    _data_len: *mut u32,
+) -> u32 {
+    unpublished(component)
+}
+unsafe extern "win64" fn MsiProvideQualifiedComponentA(
+    component: *const u8,
+    _qualifier: *const u8,
+    _mode: u32,
+    _path: *mut u8,
+    _path_len: *mut u32,
+) -> u32 {
+    unpublished(component)
+}
+extern "win64" fn MsiSetExternalUIA(handler: usize, filter: u32, context: usize) -> usize {
+    set_external_ui(false, handler, filter, context)
 }
 unsafe extern "win64" fn MsiVerifyPackageW(path: *const u16) -> u32 {
     verify_package(path)
@@ -1315,6 +1387,14 @@ pub fn exports() -> super::ExportTable {
         MsiLocateComponentA,
         MsiGetProductCodeW,
         MsiGetProductCodeA,
+        MsiEnumClientsW,
+        MsiEnumClientsA,
+        MsiEnumComponentQualifiersW,
+        MsiEnumComponentQualifiersA,
+        MsiProvideQualifiedComponentW,
+        MsiProvideQualifiedComponentA,
+        MsiSetExternalUIW,
+        MsiSetExternalUIA,
         MsiVerifyPackageW,
         MsiVerifyPackageA,
         MsiEnableLogW,
