@@ -19,11 +19,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Änderungen gebündelt ausliefern (D-150)
+- `sammeln.sh` wartet auf acht ruhige Minuten auf main, höchstens 20; Nachweis mit nachgebauten GitHub-Antworten.
 ### 2026-12-25 · Bau auf dem PC des Nutzers vorbereitet (D-149)
 - `image.yml` gibt neue Stände von main zuerst an den PC, sonst baut GitHub. Einrichtung: `packaging/pc-bau/`.
 - Nachweis: `warten.sh` gegen nachgebaute GitHub-Antworten (elf Fälle, u. a. PC aus, geht mitten im Bau aus,
   Bau rot, Paket kaputt); `einrichten.ps1` in PowerShell 7 mit nachgebautem WSL. Auf dem echten PC noch nicht
   gelaufen, Zeitgewinn unbekannt.
+### 2026-12-25 · Scrollrichtung am Touchpad einstellbar
+- Einstellungen → Eingabe & Geräte → Touchpad (nur mit Touchpad): „Wie Mausrad“ (Vorgabe) oder „Wie Handy“. Gilt sofort
+  für alle Programme (libinput je Gerät), das Mausrad bleibt unberührt. Auch `nocta-ctl set touchpad_natural_scroll on|off`.
+- Nachweis: `touchpad_scroll_direction_is_saved`; Auswahl headless in den Einstellungen durchgeklickt, Touchpad dabei
+  nachgestellt. An einem echten Touchpad noch nicht geprüft (KI-INPUT-004).
+
 ### 2026-12-25 · Dock zeigt den Namen unter dem Zeiger
 - Glasschild mit dem Namen neben der Kachel, an jedem Rand. Test `name_appears_under_the_pointer_and_leaves_with_it`.
 ### 2026-12-25 · Umbra, der Nocta-Browser (D-145)
@@ -104,7 +112,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   `window_gets_the_zoom_of_its_screen_and_stays_there`, `neighbours_stay_neighbours_when_one_changes_size`,
   `crowded_or_torn_layouts_are_put_together`; in den Einstellungen headless mit 2560×1080 und 1920×1080
   durchgeklickt. Auf echter Hardware nicht geprüft.
-
 
 ### 2026-12-24 · Passwortfenster nicht mehr abgeschnitten
 - Auf dem PC des Auftraggebers war „Authentifizierung“ nur 80 px hoch (Passwortfeld und Knöpfe fehlten). Mindest- und
@@ -839,6 +846,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 
 ### GPU-Wachhalter gegen Einfrieren auf RTX 50 (2026-12-25, D-143)
 - `nocta-gpu-wach` läuft von selbst mit, solange ein Proton-Spiel offen ist. Nachweis: Test auf Mesas llvmpipe (Aufgaben laufen durch, sauberes Ende), `tests/x11_games.rs` (startet nur bei `steam_app_*`, endet danach). Wirkung auf der RTX 5070 Ti ungeprüft (KI-GAME-002).
+
+### WLAN findet Netze (2026-12-25, D-146)
+- `wpasupplicant` und `wireless-regdb` kommen mit Abbild und Update, die Einstellungen melden eine fehlende
+  oder nicht bereite WLAN-Karte. Nachweis: Unit-Test `wifi_device_state`; Boot-Test `wlan=ok` mit
+  simulierten Funkkarten (CI). Auf dem Framework Laptop 12 noch unbestätigt.
 
 ### Bildschirmhelligkeit am Laptop (2026-12-25, D-147)
 - Regler, Einstellungen und Helligkeitstasten setzen die Helligkeit über logind; vorher fehlte das Schreibrecht. Nachweis: `tests/brightness.rs` (nachgestelltes logind, echter D-Bus) und Unit-Test für den direkten Weg. Auf dem Framework Laptop 12 noch ungesehen.

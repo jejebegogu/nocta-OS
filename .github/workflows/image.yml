@@ -17,10 +17,27 @@ concurrency:
   group: image-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false  # laufende VM-Tests zu Ende bringen; GitHub hält nur den neuesten wartenden Lauf
 jobs:
+  # Kurz nacheinander gelandete Änderungen in einem Update bauen (D-150)
+  sammeln:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.sammeln.outputs.sha }}
+      schon_drin: ${{ steps.sammeln.outputs.schon_drin }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: sammeln
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/sammeln.sh
   # Neuer Stand auf main: erst den PC des Nutzers fragen (D-149). Ist er aus, nicht eingerichtet oder
   # scheitert dort etwas, bleibt erledigt leer und der Job image baut wie immer bei GitHub.
   pc:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: sammeln
+    if: needs.sammeln.outputs.schon_drin != 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -33,7 +50,8 @@ jobs:
         id: warten
         env:
           GH_TOKEN: ${{ secrets.NOCTA_BAU_TOKEN }}
-        run: packaging/pc-bau/warten.sh "$GITHUB_SHA" build/deb
+          SHA: ${{ needs.sammeln.outputs.sha }}
+        run: packaging/pc-bau/warten.sh "$SHA" build/deb
       - uses: actions/upload-artifact@v4
         if: steps.warten.outputs.gebaut == 'true'
         with:
@@ -46,7 +64,7 @@ jobs:
         run: echo "erledigt=true" >> "$GITHUB_OUTPUT"
   # Signiert wird immer hier bei GitHub: Der Schlüssel der Paketquelle kommt nie auf den PC.
   veroeffentlichen:
-    needs: pc
+    needs: [sammeln, pc]
     if: needs.pc.outputs.erledigt == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -55,6 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.sammeln.outputs.sha }}
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
@@ -67,8 +86,8 @@ jobs:
           NOCTA_APT_SIGNING_KEY: ${{ secrets.NOCTA_APT_SIGNING_KEY }}
         run: packaging/publish-apt.sh build/deb
   image:
-    needs: pc
-    if: ${{ !cancelled() && needs.pc.outputs.erledigt != 'true' }}
+    needs: [sammeln, pc]
+    if: ${{ !cancelled() && needs.sammeln.outputs.schon_drin != 'true' && needs.pc.outputs.erledigt != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # Nocta-Paketquelle als Release-Anhänge (D-035)
@@ -76,6 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.sammeln.outputs.sha || github.sha }}
           # Ganze Geschichte: build-deb.sh liest alle früheren /etc-Fassungen (D-095)
           fetch-depth: 0
       - uses: ./.github/actions/abbild-bauen

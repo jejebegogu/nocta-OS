@@ -1692,6 +1692,19 @@ und schützen nichts; Chromium nimmt sie nur aus dem Systemordner an, in den nur
 **Alternativen:** Eigener Chromium-Bau (Stunden je Bau, jede Sicherheitslücke selbst nachziehen);
 Qt WebEngine (kaum Erweiterungen); Glas über ein halbdurchsichtiges Thema (kann Chromium unter Linux nicht).
 
+## D-146 · 2026-12-25 · angenommen · WLAN: wpa_supplicant fest im System, Test mit simuliertem Funk
+**Kontext:** Auf dem Framework Laptop 12 stand WLAN auf „Eingeschaltet“, aber es kam kein Netz. Im Abbild
+fehlt `wpasupplicant`: Debians `network-manager` empfiehlt es nur, und mmdebstrap installiert keine
+Empfehlungen. Ohne das Programm kann NetworkManager weder suchen noch verbinden.
+**Entscheidung:** `wpasupplicant` und `wireless-regdb` stehen in image/packages.txt und als Abhängigkeit in
+`nocta-desktop`, damit auch bestehende Installationen sie per Update bekommen. Der Boot-Test prüft
+WLAN mit zwei simulierten Karten (`mac80211_hwsim`): suchen, WPA2-Verbindung, Liste aus `nocta-ctl wifi`.
+Die Einstellungen unterscheiden „keine Karte“, „Karte nicht bereit“ und „kein Netz in Reichweite“.
+`nmcli` läuft mit englischen Meldungen, weil Nocta Zustände und Fehler auswertet.
+**Alternativen:** iwd (verworfen: NetworkManager nutzt in Debian ab Werk wpa_supplicant);
+Empfehlungen im Abbild allgemein einschalten (verworfen: zieht viel Ungewolltes mit).
+**Folgen:** KI-NET-001. Rechner ohne Kabel brauchen für das Update einmalig USB-Tethering.
+
 ## D-147 · 2026-12-25 · angenommen · Bildschirmhelligkeit über logind statt brightnessctl
 **Kontext:** Auf dem Framework Laptop 12 bewegte sich der Helligkeitsregler, der Bildschirm blieb gleich
 hell. `/sys/class/backlight/*/brightness` darf nur root schreiben. Debians brightnessctl kann logind nicht
@@ -1714,3 +1727,14 @@ selbst, wenn er aus ist, den Auftrag nicht annimmt oder scheitert. Die Bauschrit
 Ohne Secret `NOCTA_BAU_TOKEN` ändert sich nichts.
 **Alternativen:** nocta-os privat machen (Paketquelle ohne Anmeldung nicht mehr erreichbar, GitHub-Minuten
 begrenzt); Runner direkt am öffentlichen Repo (GitHub rät davon ab).
+
+## D-150 · 2026-12-25 · angenommen · Kurz nacheinander gelandete Änderungen in einem Update
+**Kontext:** Zwei Übernahmen im Abstand von fünf Minuten ergaben zwei Bauten und zwei Updates. Der Nutzer
+möchte, dass kurz gewartet und gebündelt wird.
+**Entscheidung:** Der Job `sammeln` in `image.yml` (`packaging/sammeln.sh`) wartet, bis main acht Minuten
+ruhig war, höchstens 20 Minuten. Gebaut wird dann der neueste Stand von main. Ein wartender Lauf, dessen
+Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` und `image` sind übersprungen.
+**Folge:** Der Lauf zum eigenen Commit kann also leer sein. Ob ein Commit ausgeliefert ist, zeigt der Anhang
+`source-commit` des Releases `apt`. Läufe von Hand warten nicht.
+**Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
+hintereinander würden ein Update beliebig aufschieben).

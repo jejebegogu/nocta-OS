@@ -99,6 +99,10 @@ nano
 # Hardware echter Rechner (Laptops, D-034): Firmware aus non-free-firmware, Microcode,
 # Firmware-Updates, Lage-/Lichtsensoren (Tablet-Modus, Drehen)
 firmware-linux-free
+# WLAN (D-146): NetworkManager sucht und verbindet nur mit wpa_supplicant. Debian empfiehlt beide
+# Pakete bloß, und mmdebstrap installiert keine Empfehlungen
+wpasupplicant
+wireless-regdb
 firmware-misc-nonfree
 firmware-intel-graphics
 firmware-intel-misc

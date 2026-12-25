@@ -679,6 +679,29 @@ Window {
                     }
                 }
 
+                // Touchpad (Compositor, touchpad.rs); nur wenn eins da ist
+                NGroup {
+                    title: "Touchpad"
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touchpad && win.st.touchpad.present === true
+                    Layout.fillWidth: true
+                    NRow {
+                        id: padRow
+                        readonly property bool natural: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
+                        title: "Scrollrichtung"; divider: false
+                        subtitle: natural ? "Finger nach oben schieben die Seite nach oben, wie auf dem Handy."
+                                          : "Finger nach unten scrollen nach unten, wie mit dem Mausrad."
+                        NSelect {
+                            model: [
+                                { value: "off", label: "Wie Mausrad" },
+                                { value: "on", label: "Wie Handy" }
+                            ]
+                            current: padRow.natural ? "on" : "off"
+                            onPicked: (v) => ctl.set("touchpad_natural_scroll", v)
+                        }
+                    }
+                }
+
                 // Touch, Drehen, Bildschirmtastatur (Compositor, tablet.rs); nur mit Touchscreen
                 NGroup {
                     title: "Touch und Stift"

@@ -732,8 +732,10 @@ fragt, ist ungeprüft.
 
 ## KI-NET-001 · WLAN-Auswahl: erster Umfang (2026-12-23)
 Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-nmcli
-durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Gegen echtes
-NetworkManager mit echtem WLAN ungeprüft (die Test-VM hat kein WLAN). Fehlt: versteckte Netze,
+durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Seit
+2026-12-25 prüft der Boot-Test Suchen und WPA2 mit echtem NetworkManager und simuliertem Funk (D-146);
+auf echter Hardware noch unbestätigt. Abbilder bis Pre-Alpha 0.60 haben kein `wpasupplicant` und finden
+kein WLAN: einmalig per Kabel oder USB-Tethering aktualisieren. Fehlt: versteckte Netze,
 WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
 
 ## KI-PRINT-001 · Drucken: erster Umfang (2026-12-23)
@@ -882,6 +884,10 @@ Framework Laptop 12. Offen dort: ob der Lagesensor mit der udev-Regel zuverläss
 sonst: kurz Standby), ob der Stift erkannt wird.
 Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
 im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
+
+## KI-INPUT-004 · Scrollrichtung am Touchpad: am Gerät ungeprüft (2026-12-25)
+Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
+Richtung umdreht, muss ein echtes Gerät zeigen.
 
 ## KI-SYS-010 · Schlüsselbund bei automatischer Anmeldung unverschlüsselt (2026-12-24)
 Ohne Anmeldepasswort gibt es nichts, womit der Schlüsselbund verschlüsselt werden könnte. Nocta

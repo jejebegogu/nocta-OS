@@ -375,6 +375,44 @@ account_check() {
         || log "NOCTA-DRM-LOG: account: passwort=$r1 name=$r2 gecos=$gecos"
 }
 
+# WLAN (D-146): zwei simulierte Funkkarten (mac80211_hwsim), eine spielt den Router mit WPA2, die
+# andere sucht und verbindet sich über NetworkManager und wpa_supplicant wie auf einem Laptop.
+wlan_check() {
+    modprobe mac80211_hwsim radios=2 2>/dev/null || { log "NOCTA-DRM-LOG: wlan: mac80211_hwsim fehlt"; return; }
+    i=0 w_ap="" w_cl=""
+    while [ $i -lt 20 ]; do
+        set -- $(LC_ALL=C nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null | sed -n 's/^\([^:]*\):wifi:disconnected$/\1/p')
+        [ $# -ge 2 ] && w_ap=$1 w_cl=$2 && break
+        sleep 1; i=$((i + 1))
+    done
+    if [ -n "$w_cl" ]; then
+        for m in ap infrastructure; do
+            [ $m = ap ] && w_if=$w_ap || w_if=$w_cl
+            nmcli connection add save no type wifi ifname "$w_if" con-name "nocta-probe-$m" ssid NoctaProbe autoconnect no \
+                802-11-wireless.mode $m wifi-sec.key-mgmt wpa-psk wifi-sec.psk noctaprobe \
+                ipv4.method disabled ipv6.method disabled >/dev/null 2>>/run/nocta-wlan.log
+        done
+        nmcli -w 20 connection up nocta-probe-ap >/dev/null 2>>/run/nocta-wlan.log
+        # Nur die Liste der suchenden Karte zählt, der Router kennt sein eigenes Netz ohnehin
+        i=0 w_seen=no
+        while [ $i -lt 10 ]; do
+            nmcli -t -f SSID device wifi list ifname "$w_cl" --rescan yes 2>>/run/nocta-wlan.log | grep -qx NoctaProbe && w_seen=yes && break
+            sleep 2; i=$((i + 1))
+        done
+        w_json=$(nocta-ctl wifi 2>/dev/null)
+        nmcli -w 30 connection up nocta-probe-infrastructure >/dev/null 2>>/run/nocta-wlan.log
+        w_state=$(LC_ALL=C nmcli -g GENERAL.STATE device show "$w_cl" 2>/dev/null)
+        log "NOCTA-DRM-LOG: wlan: gesehen=$w_seen verbunden=$w_state json=$(echo "$w_json" | head -c 300)"
+        [ $w_seen = yes ] && echo "$w_json" | grep -q '"device":"ready"' && echo "$w_json" | grep -q '"ssid":"NoctaProbe"' \
+            && echo "$w_state" | grep -q '^100 ' && msg="$msg wlan=ok"
+        nmcli connection delete nocta-probe-infrastructure nocta-probe-ap >/dev/null 2>&1
+    fi
+    case "$msg" in *wlan=ok*) ;; *)
+        log "NOCTA-DRM-LOG: wlan: geräte=$(LC_ALL=C nmcli -t -f DEVICE,TYPE,STATE device 2>&1 | tr '\n' ' ') supplicant=$(systemctl is-active wpa_supplicant 2>&1) $(tr '\n' '|' < /run/nocta-wlan.log 2>/dev/null | head -c 400)" ;;
+    esac
+    modprobe -r mac80211_hwsim 2>/dev/null
+}
+
 # Nocta-Paketquelle (D-036): nur ins Log (der erste Lauf nach Einrichtung findet noch keine
 # Veröffentlichung, die macht die CI erst nach allen Tests)
 apt_nocta_check() {
@@ -743,6 +781,7 @@ drm_check() {
     pr_sched=$(timeout 20 lpstat -r 2>&1)
     log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
+    wlan_check
     keyring_check
     autostart_check
     account_check
