@@ -759,7 +759,7 @@ impl Nocta {
 
     /// Fenster mit dem Tastaturfokus. Bei offenem Menü oder offener Klappliste gehört die Tastatur
     /// dem Popup; gemeint ist dann das Fenster darunter.
-    fn focused_window(&self) -> Option<smithay::desktop::Window> {
+    pub(crate) fn focused_window(&self) -> Option<smithay::desktop::Window> {
         let focus = self.seat.get_keyboard()?.current_focus()?;
         self.window_for_surface(&focus).or_else(|| {
             let root = match self.popups.find_popup(&focus) {
