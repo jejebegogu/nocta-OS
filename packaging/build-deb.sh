@@ -64,7 +64,7 @@ Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
 Depends: greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream, xdg-desktop-portal, pipewire, wireplumber, libpipewire-0.3-0t64
-Recommends: ffmpeg
+Recommends: ffmpeg, chromium, chromium-l10n, chromium-sandbox
 Section: x11
 Priority: optional
 Description: Nocta $NAME: Compositor, Shell, Apps und Windows-Schicht

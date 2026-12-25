@@ -421,6 +421,17 @@ where
     ) -> Option<crate::gpu_glass::Corners<<Self as smithay::backend::renderer::RendererSuper>::TextureId>> {
         None
     }
+    /// Glas-Tabs des Browsers (gpu_glass::run_strip): `content` ist das Fenster ohne Rahmen
+    fn gpu_strip(
+        &mut self,
+        _content: &[NoctaElement<Self>],
+        _scale: f64,
+        _owner: &smithay::utils::user_data::UserDataMap,
+        _strip: &crate::gpu_glass::Strip,
+        _pane: &(<Self as smithay::backend::renderer::RendererSuper>::TextureId, smithay::backend::renderer::element::Id),
+    ) -> Option<(<Self as smithay::backend::renderer::RendererSuper>::TextureId, smithay::backend::renderer::element::Id)> {
+        None
+    }
     /// Glas-Zwischenspeicher eines Fensters für einen Bildschirm freigeben, auf dem es nicht liegt
     fn forget_glass(&mut self, _owner: &smithay::utils::user_data::UserDataMap, _output: u64) {}
     /// Glas auf der GPU (gpu_glass.rs): Szene `elements` als Textur (nur der Teil um die Scheibe),
@@ -528,7 +539,10 @@ impl SceneCapture for GlesRenderer {
         gles_read(self, &mut tex, (area.size.w, area.size.h), true)
     }
     fn forget_glass(&mut self, owner: &smithay::utils::user_data::UserDataMap, output: u64) {
-        use crate::gpu_glass::{Cache, CornerCache, PerOutput};
+        use crate::gpu_glass::{Cache, CornerCache, PerOutput, StripCache};
+        if let Some(c) = owner.get::<PerOutput<StripCache<GlesTexture>>>() {
+            c.forget(output);
+        }
         if let Some(c) = owner.get::<PerOutput<Cache<GlesTexture>>>() {
             c.forget(output);
         }
@@ -579,6 +593,21 @@ impl SceneCapture for GlesRenderer {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
             GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
+        })
+    }
+    fn gpu_strip(
+        &mut self,
+        content: &[NoctaElement<Self>],
+        scale: f64,
+        owner: &smithay::utils::user_data::UserDataMap,
+        strip: &crate::gpu_glass::Strip,
+        pane: &(GlesTexture, smithay::backend::renderer::element::Id),
+    ) -> Option<(GlesTexture, smithay::backend::renderer::element::Id)> {
+        let cache =
+            owner.get_or_insert(crate::gpu_glass::PerOutput::<crate::gpu_glass::StripCache<GlesTexture>>::default).of(glass_output());
+        let (part, key) = scene_part(content, strip.area, scale);
+        crate::gpu_glass::run_strip(self, &cache, key, strip, pane, |r| {
+            gles_scene_texture(r, &part, (strip.area.size.w, strip.area.size.h), scale, clear_color())
         })
     }
 }
@@ -1017,11 +1046,19 @@ where
                 acc.insert(0, sh);
             }
         }
+        let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
+        // Glas-Tabs (D-145) entstehen aus dem Fensterinhalt, immer ohne Ausblenden
+        let strip_src: Vec<NoctaElement<R>> = if !full && decorations::is_glass_browser(window) {
+            let v: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
+            v.into_iter().map(NoctaElement::Surface).collect()
+        } else {
+            Vec::new()
+        };
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
         let gpu = if full {
             None
         } else {
-            decorations::gpu_glass_elements(renderer, window, loc, out_geo.loc, scale, active, &acc, (phys.w, phys.h))
+            decorations::gpu_glass_elements(renderer, window, loc, out_geo.loc, scale, active, &acc, (phys.w, phys.h), &strip_src)
         };
         let (above, below): (Vec<NoctaElement<R>>, Vec<NoctaElement<R>>) = if full {
             (Vec::new(), Vec::new())
@@ -1056,7 +1093,6 @@ where
             );
         }
         group.extend(above);
-        let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
         let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);

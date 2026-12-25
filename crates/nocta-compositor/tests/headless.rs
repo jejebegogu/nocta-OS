@@ -229,6 +229,16 @@ fn open_window(
     title: &str,
     argb: u32,
 ) -> (Connection, wayland_client::EventQueue<Client>, Client, xdg_toplevel::XdgToplevel) {
+    open_app_window(runtime, socket, title, "nocta.test", argb)
+}
+
+fn open_app_window(
+    runtime: &Path,
+    socket: &str,
+    title: &str,
+    app_id: &str,
+    argb: u32,
+) -> (Connection, wayland_client::EventQueue<Client>, Client, xdg_toplevel::XdgToplevel) {
     let stream = UnixStream::connect(runtime.join(socket)).unwrap();
     let conn = Connection::from_socket(stream).unwrap();
     let mut q = conn.new_event_queue();
@@ -244,7 +254,7 @@ fn open_window(
     let xdg = wm.get_xdg_surface(&surface, &qh, ());
     let toplevel = xdg.get_toplevel(&qh, ());
     toplevel.set_title(title.into());
-    toplevel.set_app_id("nocta.test".into());
+    toplevel.set_app_id(app_id.into());
     surface.commit();
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
 
@@ -829,6 +839,45 @@ fn gles_gpu_glass_shows_window_behind() {
             assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
         }
         assert_eq!(captures(), before, "{mode}: unveränderte Szene darf nicht neu gezeichnet werden");
+    }
+}
+
+/// Glas-Tabs von Umbra (D-145): Die Rahmenfarbe des Browserthemas wird oben im Fenster zu Glas, die
+/// Seite darunter bleibt unverändert. Ein anderes Thema und andere Apps bleiben ganz deckend.
+#[test]
+fn browser_frame_becomes_glass() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe3", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    let bg = nocta_design::tokens().color("background");
+    let theme = 0xFF00_0000 | (bg.r as u32) << 16 | (bg.g as u32) << 8 | bg.b as u32;
+    for (name, app, argb, glass) in
+        [("umbra", "umbra", theme, true), ("fremd", "umbra", 0xFF40_4040, false), ("andere", "nocta.test", theme, false)]
+    {
+        let c = start_backend(&format!("br{name}"), "headless-gles", "800x600");
+        let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
+        let (_c2, _q2, _s2, _t2) = open_app_window(&c.runtime, &c.socket, "Browser", app, argb);
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let shot = c.runtime.join("browser.png");
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+        let (x, y) = xy(&window_by_title(&c, "Browser"));
+        let at = |dy: i64| pixel(shot.to_str().unwrap(), (x + W as i64 / 2) as u32, (y + dy) as u32);
+        let own = [(argb >> 16) as u8, (argb >> 8) as u8, argb as u8];
+        let same = |p: [u8; 3]| p.iter().zip(own).all(|(a, b)| a.abs_diff(b) <= 2);
+        let rgb = |p: &[u8]| [p[0], p[1], p[2]];
+        assert_eq!(!same(rgb(&at(60))), glass, "{name}: oben {:?}", at(60));
+        if glass {
+            assert!(at(60)[1] > own[1] + 25, "{name}: Grün muss durch die Tabs scheinen: {:?}", at(60));
+        }
+        assert!(same(rgb(&at(110))), "{name}: Seite unverändert: {:?}", at(110));
     }
 }
 

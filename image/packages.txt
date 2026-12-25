@@ -115,6 +115,10 @@ intel-microcode
 amd64-microcode
 fwupd
 iio-sensor-proxy
+# Unterbau von Umbra, dem Nocta-Browser (D-145); Erweiterungen aus dem Chrome Web Store
+chromium
+chromium-l10n
+chromium-sandbox
 firefox-esr
 firefox-esr-l10n-de
 # E-Mail (Standard-App für mailto, wie bei Ubuntu, Mint und Fedora)

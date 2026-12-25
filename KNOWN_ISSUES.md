@@ -919,6 +919,17 @@ direct=true“. Auf anderen Karten ist es an und auf Hardware noch nicht gesehen
 Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=…“ und „Hauptthread läuft mit
 Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.
 
+## KI-BROWSER-001 · Umbra: Grenzen von Chromium und vom Glas (2026-12-25)
+- Glas und Pillen gibt es nur mit Grafikkarten-Rendering; ohne (pixman, `NOCTA_GLASS=cpu`) bleibt die
+  Leiste deckend. Auf NVIDIA und dem Framework noch nicht gesehen.
+- Die Pillen rechnen mit Chromiums Zeilenhöhen (Tabs bis 40, Adressleiste bis 86, Lesezeichen bis 120).
+  Ändert Chromium sie, sitzen Pillen falsch, bis `BROWSER_BARS` und die Shader in gpu_glass.rs angepasst
+  sind. Bis dahin hilft Einstellungen → Browser → Glas ganz nach links. Senkrechte Tabs bleiben ohne Pillen.
+- Menüs und Sprechblasen sind dunkel und rund, aber deckend: Chromium zeichnet sie selbst.
+- Der Fenstertitel endet auf „Chromium“. Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
+  mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
+- Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
+
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
 - Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
   einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.

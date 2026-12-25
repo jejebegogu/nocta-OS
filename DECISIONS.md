@@ -1660,3 +1660,20 @@ Layout-Auswahl merken sich ihren echten Platz (vorher zog eine Änderung am Dock
 **Alternativen:** Nur die Gruppe ohne Einzelfenster zeigen (verworfen: Bei zwei Hälften käme man per
 Tastatur nicht mehr zum Nachbarn).
 **Folgen:** KI-COMP-024.
+
+## D-145 · 2026-12-25 · angenommen · Umbra: Debians Chromium mit Glas vom Compositor
+**Kontext:** Wunsch: eigener Browser im Nocta-Look mit Chrome-Erweiterungen, runden Glas-Tabs,
+Tabgruppen, DuckDuckGo und Schalter für die Körnung. Name Umbra, Logo ein matter Neumond.
+**Entscheidung:** Umbra ist Debians Chromium mit eigenem Namen, Symbol und Profil
+(`/usr/bin/umbra`, `~/.config/umbra`). Sicherheitsupdates kommen von Debian, Erweiterungen aus dem
+Chrome Web Store. Thema und Startseite sind zwei Erweiterungen aus design/chromium/generate.py, die
+Chromium über /usr/lib/chromium/extensions/external_extensions.json selbst einrichtet (in
+/usr/share/chromium/extensions erwartet Debians Startskript entpackte Ordner). Das Glas zeichnet der Compositor
+(`gpu_glass`): Er rechnet die Rahmenfarbe des Themas aus dem Bild, dahinter liegt das echte
+Fensterglas. Aus demselben Bild liest er ab, wo der aktive Tab und die Lesezeichen sitzen, und legt
+Pillen darunter. Passt die Rahmenfarbe nicht (anderes Thema, Vollbild), bleibt alles deckend.
+Regler: Einstellungen → Browser (`nocta-ctl set browser_*`). Standardbrowser wird Umbra nur auf Knopfdruck.
+**Schlüssel im Repo:** design/chromium/*-id.pem legen nur die Kennungen der beiden Erweiterungen fest
+und schützen nichts; Chromium nimmt sie nur aus dem Systemordner an, in den nur root schreibt.
+**Alternativen:** Eigener Chromium-Bau (Stunden je Bau, jede Sicherheitslücke selbst nachziehen);
+Qt WebEngine (kaum Erweiterungen); Glas über ein halbdurchsichtiges Thema (kann Chromium unter Linux nicht).

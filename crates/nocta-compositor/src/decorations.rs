@@ -802,6 +802,43 @@ where
     )
 }
 
+/// Chromium und Chrome: Tabs und Adressleiste aus Glas, wenn das Nocta-Thema aktiv ist (D-145)
+pub fn is_glass_browser(window: &Window) -> bool {
+    matches!(crate::state::Nocta::app_id_of(window).as_str(), "umbra" | "chromium" | "chromium-browser" | "google-chrome")
+}
+
+/// Unterkante der Adressleiste und der Lesezeichenleiste in Chromium (logisch, ab Fensterinhalt)
+const BROWSER_BARS: (i32, i32) = (86, 120);
+
+/// Streifen für die Glas-Tabs; Farben wie in design/chromium/generate.py
+fn browser_strip(
+    content: Point<i32, Logical>,
+    w: i32,
+    h: i32,
+    top: i32,
+    scale: f64,
+    look: &nocta_design::look::Look,
+) -> crate::gpu_glass::Strip {
+    let ph = |v: i32| (v as f64 * scale).round() as i32;
+    let rgb = |c: nocta_design::Color| [c.r, c.g, c.b].map(|v| v as f32 / 255.0);
+    let t = tokens();
+    let raised = t.color("surface-raised");
+    let key = rgb(t.color("background"));
+    let (over, a) = (rgb(raised), raised.a as f32 / 255.0);
+    let rows = BROWSER_BARS.1.min(h);
+    crate::gpu_glass::Strip {
+        area: Rectangle::new((ph(content.x), ph(content.y)).into(), (ph(w), ph(rows)).into()),
+        top: ph(top),
+        key,
+        bar: std::array::from_fn(|i| over[i] * a + key[i] * (1.0 - a)),
+        heights: ((BROWSER_BARS.0 as f64 * scale) as f32, (BROWSER_BARS.1 as f64 * scale) as f32),
+        scale: scale as f32,
+        clear: look.browser_glass,
+        floating: look.browser_floating,
+        ring: ["accent", "info", "danger"].map(|n| rgb(t.color(n))),
+    }
+}
+
 /// Glas eines Fensters über die GPU. None: Renderer kann kein GPU-Glas → CPU-Weg
 /// (`glass_elements`). Aufteilung wie dort: (über dem Inhalt, unter dem Inhalt), oberstes zuerst.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -814,6 +851,7 @@ pub fn gpu_glass_elements<R>(
     active: bool,
     scene: &[crate::render::NoctaElement<R>],
     phys: (i32, i32),
+    browser: &[crate::render::NoctaElement<R>],
 ) -> Option<(Vec<crate::render::NoctaElement<R>>, Vec<crate::render::NoctaElement<R>>)>
 where
     R: crate::render::SceneCapture,
@@ -832,6 +870,19 @@ where
     let k = raster_scale(scale);
     let r = chrome::window_radius(maximized);
     let ph = |v: i32| (v as f64 * scale).round() as i32;
+    let look = nocta_design::look::look();
+    let mut tint = chrome::glass_tint_rgba();
+    let mut grain = look.window_grain();
+    if !browser.is_empty() {
+        if !look.browser_grain {
+            grain = 0.0;
+        }
+        if let Some(c) = look.browser_tint.token().map(|n| t.color(n)) {
+            for (v, c) in tint.iter_mut().zip([c.r, c.g, c.b]) {
+                *v = *v * 0.45 + c as f32 / 255.0 * 0.55;
+            }
+        }
+    }
     let pane = crate::gpu_glass::Pane {
         x: ph(pos.x),
         y: ph(pos.y),
@@ -842,8 +893,8 @@ where
         refraction: if maximized { 0.0 } else { t.window.refraction * scale as f32 },
         light: if active { 56.0 } else { 34.0 },
         saturation: t.blur.saturation,
-        tint: chrome::glass_tint_rgba(),
-        grain: nocta_design::look::look().window_grain(),
+        tint,
+        grain,
         grain_scale: k as f32 / scale as f32,
     };
     let rp = r as i32;
@@ -886,6 +937,15 @@ where
     }
     above.extend(buttons.into_iter().map(NoctaElement::Memory));
     above.extend(element(renderer, pos, tbuf, scale, "Titelleiste").map(NoctaElement::Memory));
+    // Glas-Tabs: liegt direkt über dem Fensterinhalt
+    if !browser.is_empty() {
+        let at = content_loc - output_loc;
+        let s = browser_strip(at, size.w, size.h, tb.size.h, scale, &look);
+        if let Some(tex) = renderer.gpu_strip(browser, scale, window.user_data(), &s, &out.pane) {
+            let rows = BROWSER_BARS.1.min(size.h);
+            above.push(NoctaElement::Texture(texture_element(renderer, &tex, at, (size.w, rows).into(), scale)));
+        }
+    }
     let mut below: Vec<NoctaElement<R>> = element(renderer, content_loc - output_loc + Point::from((0, size.h - bh)), bbuf, scale, "Bauch")
         .into_iter()
         .map(NoctaElement::Memory)

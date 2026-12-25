@@ -20,3 +20,5 @@ qt_add_resources(nocta-settings "qml_search" PREFIX "/" FILES qml/SearchResults.
 qt_add_resources(nocta-settings "qml_sounds" PREFIX "/" FILES qml/Sounds.qml qml/SoundPicker.qml qml/TextButton.qml qml/PlayButton.qml)
 # Boot-Manager (D-110)
 qt_add_resources(nocta-settings "qml_boot" PREFIX "/" FILES qml/Boot.qml)
+# Umbra, der Browser (D-145)
+qt_add_resources(nocta-settings "qml_browser" PREFIX "/" FILES qml/BrowserPage.qml)

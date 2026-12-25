@@ -443,7 +443,7 @@ pub fn items(apps: &[App]) -> Vec<String> {
             .collect();
     }
     const DEFAULT: &[&str] =
-        &["nocta-terminal", "nocta-files", "nocta-settings", "firefox-esr", "firefox", "chromium", "libreoffice-writer", "vim"];
+        &["nocta-terminal", "nocta-files", "nocta-settings", "umbra", "firefox-esr", "firefox", "libreoffice-writer", "vim"];
     DEFAULT.iter().filter(|id| apps.iter().any(|a| a.id == **id)).map(|s| s.to_string()).collect()
 }
 

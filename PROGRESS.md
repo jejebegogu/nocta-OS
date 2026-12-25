@@ -19,6 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Umbra, der Nocta-Browser (D-145)
+- Chromium als eigene App: Tabs, Adressleiste und Lesezeichen aus Glas, aktiver Tab als schwebende Pille
+  mit Farbverlauf, Lesezeichen als kleinere Pillen, Tabgruppen, DuckDuckGo, Startseite mit Bergen, Mond und
+  Glas-Suche, matter Mond auf einer Kachel aus Nocta-Glas als Logo; Einstellungen → Browser.
+- Nachweis: `browser_frame_becomes_glass`; Bildschirmfotos mit Chrome for Testing 159 im headless-Compositor
+  bei Zoom 1, 1,25 und 2, auch ohne Fokus; Debians Chromium mit Web Store: `tests/system/test_umbra.sh` (CI).
+  Nicht auf echter Grafikkarte gesehen (KI-BROWSER-001).
+- Nebenbei: Dock, Starter und Alt+Tab laden PNG-Icons jetzt groß und verkleinern sie, bei Zoom über 100 %
+  waren sie unscharf (`loads_png_and_svg_at_requested_size`).
 ### 2026-12-25 · Eingerastete Fenster als Gruppe (D-144)
 - Nebeneinander eingerastete Fenster kommen mit Alt+Tab und Dock zusammen und minimieren zusammen; die
   Layout-Auswahl oben kommt nach 120 statt 400 ms. Nachweis: `snapped_windows_switch_and_minimize_as_a_group`,

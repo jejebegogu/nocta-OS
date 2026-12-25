@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use tiny_skia::{Pixmap, Transform};
 
 const THEMES: &[&str] = &["Nocta", "hicolor"];
-const SIZES: &[u32] = &[48, 64, 96, 128, 256, 512, 32];
+/// Große zuerst: Verkleinert bleibt ein Icon scharf, auch bei Zoom über 100 %; vergrößert nicht.
+const SIZES: &[u32] = &[256, 128, 512, 96, 64, 48, 32];
 
 fn icon_bases() -> Vec<PathBuf> {
     let mut v = Vec::new();
@@ -58,11 +59,30 @@ pub fn load(path: &Path, size: u32) -> Option<Pixmap> {
         resvg::render(&tree, Transform::from_row(k, 0.0, 0.0, k, dx, dy), &mut out.as_mut());
         return Some(out);
     }
-    let src = Pixmap::decode_png(&std::fs::read(path).ok()?).ok()?;
+    let mut src = Pixmap::decode_png(&std::fs::read(path).ok()?).ok()?;
+    // Bikubisch liest nur 4×4 Pixel; bei starkem Verkleinern flimmern sonst die Kanten
+    while src.width().max(src.height()) >= size.max(1) * 2 && src.width().min(src.height()) >= 2 {
+        src = halve(&src)?;
+    }
     let k = size as f32 / src.width().max(src.height()) as f32;
     let (dx, dy) = ((size as f32 - src.width() as f32 * k) / 2.0, (size as f32 - src.height() as f32 * k) / 2.0);
     let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
     out.draw_pixmap(0, 0, src.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, dx, dy), None);
+    Some(out)
+}
+
+/// Halbe Größe, jedes Pixel das Mittel aus vieren (Farben sind vormultipliziert).
+fn halve(src: &Pixmap) -> Option<Pixmap> {
+    let (w, h) = (src.width() / 2, src.height() / 2);
+    let mut out = Pixmap::new(w, h)?;
+    let (from, row) = (src.data(), src.width() as usize * 4);
+    for (i, px) in out.data_mut().chunks_exact_mut(4).enumerate() {
+        let at = (i / w as usize) * 2 * row + (i % w as usize) * 8;
+        for (c, v) in px.iter_mut().enumerate() {
+            let sum: u32 = [at, at + 4, at + row, at + row + 4].iter().map(|o| from[o + c] as u32).sum();
+            *v = ((sum + 2) / 4) as u8;
+        }
+    }
     Some(out)
 }
 
@@ -174,6 +194,14 @@ mod tests {
         src.save_png(&png).unwrap();
         let pm = load(&png, 48).unwrap();
         assert_eq!(pm.pixel(24, 24).unwrap().blue(), 255);
+        // Schwarz-weiße Streifen, stark verkleinert: gleichmäßiges Grau statt Flimmern
+        let mut src = Pixmap::new(256, 256).unwrap();
+        for (i, px) in src.data_mut().chunks_exact_mut(4).enumerate() {
+            px.copy_from_slice(if i % 2 == 0 { &[255; 4] } else { &[0, 0, 0, 255] });
+        }
+        src.save_png(&png).unwrap();
+        let pm = load(&png, 40).unwrap();
+        assert!((8..32).all(|x| pm.pixel(x, 20).unwrap().red().abs_diff(128) <= 2));
         assert!(lookup("gibt-es-sicher-nicht-123").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }

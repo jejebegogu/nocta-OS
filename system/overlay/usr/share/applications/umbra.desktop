@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Umbra
+GenericName=Webbrowser
+Comment=Der Browser von Nocta mit Glas-Tabs und Chrome-Erweiterungen
+Keywords=Internet;Web;Chromium;Chrome;Surfen;
+Exec=umbra %U
+Icon=umbra
+Terminal=false
+StartupNotify=true
+StartupWMClass=umbra
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;application/pdf;x-scheme-handler/http;x-scheme-handler/https;
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=Neues Fenster
+Exec=umbra --new-window
+
+[Desktop Action new-private-window]
+Name=Neues Inkognito-Fenster
+Exec=umbra --incognito
