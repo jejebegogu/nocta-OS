@@ -7,6 +7,7 @@ Ohne --port kommt der Socket von systemd (umbra-suche.socket), gebunden nur an 1
 beendet sich von selbst, wenn ihn eine Weile niemand braucht; die nächste Suche weckt ihn wieder.
 Umgebung: UMBRA_SUCHE_SETTINGS (andere Vorgaben, für Tests), UMBRA_SUCHE_IDLE (Sekunden bis zum Ende).
 """
+import logging
 import os
 import secrets
 import socket
@@ -100,6 +101,8 @@ def main():
 
     os.environ["SEARXNG_SETTINGS_PATH"] = os.environ.get("UMBRA_SUCHE_SETTINGS") or str(HERE / "settings.yml")
     os.environ["SEARXNG_SECRET"] = secret()
+    # Eine Zeile je Sprache, die bauen.sh weggelassen hat, sagt nichts
+    logging.getLogger("searx.locales").setLevel(logging.ERROR)
     import waitress
     from searx.webapp import app
 

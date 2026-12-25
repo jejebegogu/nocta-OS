@@ -41,10 +41,11 @@ for q in "debian linux" "wetter berlin" "mondfinsternis"; do
     python3 -I - "$HOME/r.html" <<'P'
 import re, sys
 page = open(sys.argv[1]).read()
-for name, rest in re.findall(r'<td class="engine-name">\s*<a[^>]*>\s*([^<]*?)\s*</a></td>\s*<td class="response-(?:error|time)">\s*(.*?)</td>', page, re.S):
+for name, rest in re.findall(r'<td class="engine-name">\s*<a[^>]*>\s*([^<]*?)\s*</a>\s*</td>\s*<td class="response-(?:error|time)">\s*(.*?)</td>', page, re.S):
     print("   ", name, "·", re.sub(r"<[^>]*>|\s+", " ", rest).strip())
 P
 done
+echo "Meldungen des Dienstes:"; cut -c1-400 "$HOME/suche.log" | tail -n 60
 
 printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$HOME/chromium"
 chmod +x "$HOME/chromium"
@@ -87,8 +88,11 @@ def ctl(*args):
 
 
 def search(text):
-    page = wait("Startseite offen", lambda: [p for p in pages() if run(p, "!!document.getElementById('moon')?.naturalWidth")])[0]
-    run(page, f"document.getElementById('q').value = '{text}'; document.getElementById('search').requestSubmit()")
+    # Alles in einem Schritt: first.js lädt die Startseite beim ersten Start mittendrin neu
+    code = f"""(() => {{ const q = document.getElementById('q');
+        if (!document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;
+        q.value = '{text}'; document.getElementById('search').requestSubmit(); return true; }})()"""
+    wait(f"Startseite sucht „{text}“", lambda: any(run(p, code) for p in pages()))
 
 
 OWN = "http://127.0.0.1:8377/search?q=nocta"
