@@ -73,6 +73,8 @@ pub struct Nocta {
     pub last_title_click: Option<(smithay::desktop::Window, std::time::Instant, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
+    /// Vollbild je Bildschirm (Name), das alles darunter verdeckt; gesetzt beim Zeichnen (render.rs)
+    pub covered: std::cell::RefCell<std::collections::HashMap<String, Window>>,
     /// Von Super+D versteckte Fenster (unten zuerst)
     pub desktop_shown: Vec<Window>,
     /// Liegt unter dem Zeiger eine Client-Oberfläche? Sonst gilt der Pfeil.
@@ -246,6 +248,7 @@ impl Nocta {
             switch_release: false,
             last_title_click: None,
             osd: None,
+            covered: Default::default(),
             desktop_shown: Vec::new(),
             pointer_over_client: false,
             _cursor_shape_state: cursor_shape_state,

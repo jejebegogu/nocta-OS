@@ -28,6 +28,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
   auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
   Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
+- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
+  (nicht bei NVIDIA, KI-PERF-001);
+  Nocta hat Vorrang auf Grafikkarte und Prozessor; Glas und Lichtkante brauchen weniger Speicher.
+- Nachweis: `fullscreen_pauses_covered_windows_and_brings_them_back`, `rim_parts_match_the_whole`,
+  `priority::tests`. Bildvergleich vorher/nachher mit zwei Fenstern: kein Pixel anders. Gemessen mit
+  Software-Rendering: Fenster ziehen rund 510 → 395 ms Hauptthread für 75 Bilder, Vollbild 2,8 → 2,1 ms
+  je Bild, verdeckte App 240 → 50 ms in 8 s. Auf NVIDIA nicht gemessen (KI-PERF-001).
 ### 2026-12-25 · App-Center: Logos für Windows-Treffer (Design-Thread)
 - Windows-Treffer zeigen das Symbol der Herstellerseite (homepage aus nocta-winget, PR 41):
   `nocta-ctl icons site|url …` (brand::icon_for_url: apple-touch-icon/Manifest, bei github.com das

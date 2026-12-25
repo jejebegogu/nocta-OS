@@ -1567,3 +1567,32 @@ verschoben, auf ein anderes kopiert, wie unter Windows.
 Kopie im Repo (verworfen: Pflegeaufwand); Flatpak-Apps den ganzen persönlichen Ordner öffnen
 (verworfen: unnötig weite Rechte).
 **Folgen:** Grenzen in KI-DND-001.
+
+## D-139 · 2026-12-25 · angenommen · Vollbild direkt auf den Bildschirm, Vorrang für den Compositor, billigeres Glas
+**Kontext:** Der Auftraggeber fragte, was sich an der Leistung noch verbessern lässt. Sein Fehlerbericht
+(RTX 5070 Ti, 3440×1440 mit 165 Hz) zeigte Glas-Berechnungen bis 357 ms und 71 verspätete
+Mausbewegungen in 25 Minuten. Im Code gefunden: (1) App-Puffer trugen keinen Vermerk, von welcher Karte sie stammen;
+Smithay gab deshalb nie ein Spiel direkt an den Bildschirm, jedes Bild wurde kopiert. (2) Unter einem
+Vollbild entstanden Hintergrund, Widgets, alle Fenster und ihr Glas weiter, und die Apps dort zeichneten
+im vollen Takt. (3) Der EGL-Kontext und der Hauptthread hatten normalen Rang, mussten also hinter dem
+Spiel warten. (4) Jede Glas-Berechnung forderte rund elf Texturen neu an, und die Lichtkante war je
+Fenster ein durchsichtiges Bild in voller Fenstergröße.
+**Entscheidung:**
+- Ein Vollbild, das den Bildschirm undurchsichtig füllt, ersetzt alles darunter (`render::covering`).
+  Verdeckte Apps bekommen einmal je Sekunde einen Frame-Callback. Laufen darunter Animationen oder ein
+  Schließen, wird ausnahmsweise alles gezeichnet.
+- Dieses Vollbild darf die Hauptebene des Bildschirms übernehmen (Direct Scanout), in jedem Format, das
+  sie lesen kann; das Spiel bekommt diese Formate empfohlen. Lehnt der Treiber ein Bild ab, ist es für
+  die Sitzung aus. `NOCTA_SCANOUT=on|off` erzwingt es. Bei
+  NVIDIA ist es vorerst aus: Auf RTX-50-Karten frieren Spiele sekundenlang ein, und mehrere Nutzer
+  berichten von weniger Aussetzern ohne (open-gpu-kernel-modules #880, Ursache offen). Zusatzebenen (Overlay) bleiben ungenutzt; niri
+  lässt sie ebenfalls aus, weil sie auf mancher Hardware Bilder kosten.
+- EGL-Kontext mit hohem Rang, Hauptthread mit niedrigster Echtzeit-Stufe (`priority.rs`,
+  `limits.d/60-nocta.conf`). Gestartete Programme erben beides nicht. Nicht bei virtueller Grafik.
+- Glas-Texturen kommen aus einem Vorrat, die Lichtkante besteht aus vier Randstreifen.
+- Mausbewegung mit ausgeblendetem Zeiger löst kein Bild mehr aus.
+- System: `vm.max_map_count`, `vm.page-cluster`, `kernel.split_lock_mitigate`; NVIDIA-Shader-Cache 10 GB.
+**Alternativen:** Tearing und GameMode (zurückgestellt), `cap_sys_nice` auf dem Programm (verworfen: Dann
+ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergrenze (verworfen: füllt
+die Platte).
+**Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.

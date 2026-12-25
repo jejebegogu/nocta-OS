@@ -66,6 +66,8 @@ set -e
 [ -x /usr/lib/nocta/esp-sync ] && /usr/lib/nocta/esp-sync >/dev/null 2>&1 || true
 # Grafisches Startmenü (D-110) auf der EFI-Partition aktualisieren und beim UEFI anmelden
 [ -x /usr/lib/nocta/boot-menu ] && /usr/lib/nocta/boot-menu || true
+# Kernel-Einstellungen für Spiele (D-139) sofort, nicht erst nach dem Neustart
+[ -d /run/systemd/system ] && /usr/lib/systemd/systemd-sysctl 60-nocta-spiele.conf >/dev/null 2>&1 || true
 command -v systemctl >/dev/null && systemctl daemon-reload >/dev/null 2>&1 || true
 exit 0
 S

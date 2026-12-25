@@ -42,6 +42,7 @@ mod pacing;
 mod pen;
 mod pip;
 mod pointer_fx;
+mod priority;
 mod projection;
 mod render;
 mod screencopy;
@@ -180,6 +181,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     idle::init(&mut event_loop);
     screencopy::init(&state.display_handle.clone(), &mut event_loop);
     night::init(&mut event_loop, &mut state)?;
+    {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let every = std::time::Duration::from_secs(1);
+        event_loop.handle().insert_source(Timer::from_duration(every), move |_, _, state: &mut Nocta| {
+            render::send_hidden_frames(state);
+            gpu_glass::trim_pool();
+            TimeoutAction::ToDuration(every)
+        })?;
+    }
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;
         // SAFETY: single-threaded; Kindprozesse (Shell) finden den IPC-Socket über NOCTA_IPC.

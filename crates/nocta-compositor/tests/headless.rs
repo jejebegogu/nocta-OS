@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -201,6 +201,7 @@ macro_rules! ignore {
     )*};
 }
 ignore!(
+    wl_region::WlRegion,
     wl_compositor::WlCompositor,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
@@ -437,6 +438,62 @@ fn fullscreen_covers_output_without_frame_and_restores() {
     roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
     win.draw(&conn, &mut q, &mut st, W, H);
     assert_eq!(xy(&window_by_title(&c, "Voll")), before, "zurück an die alte Stelle");
+}
+
+type Playing<'a> = (&'a TestWindow, &'a Connection, &'a mut wayland_client::EventQueue<Client>, &'a mut Client);
+
+/// Jedes Fenster zeichnet, sobald es darf. Ergebnis: Bilder je Fenster in 2,5 s
+fn play(windows: &mut [Playing]) -> Vec<u32> {
+    let mut frames = vec![0; windows.len()];
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(2500) {
+        for ((w, conn, q, st), n) in windows.iter_mut().zip(&mut frames) {
+            if std::mem::take(&mut st.frame_done) {
+                *n += 1;
+                w.surface.frame(&w.qh, ());
+                w.surface.damage_buffer(0, 0, 1, 1);
+                w.surface.commit();
+            }
+            conn.flush().unwrap();
+            q.roundtrip(st).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    frames
+}
+
+/// Unter einem undurchsichtigen Vollbild wird nichts gezeichnet, und die Apps dort bekommen nur noch
+/// etwa einmal je Sekunde einen Frame-Callback. Schließen lassen sie sich trotzdem, und nach dem
+/// Vollbild sind sie sofort wieder da.
+#[test]
+fn fullscreen_pauses_covered_windows_and_brings_them_back() {
+    let c = start("verdeckt");
+    let (conn_a, mut qa, mut a, below) = open_resizable(&c.runtime, &c.socket, "Unten", 0xFFC02020);
+    let (conn_b, mut qb, mut b, game) = open_resizable(&c.runtime, &c.socket, "Spiel", 0xFF2040C0);
+    let n = play(&mut [(&below, &conn_a, &mut qa, &mut a), (&game, &conn_b, &mut qb, &mut b)]);
+    assert!(n[0] > 30 && n[1] > 30, "nebeneinander laufen beide: {n:?}");
+
+    game.toplevel.set_fullscreen(None);
+    roundtrip_until(&conn_b, &mut qb, &mut b, |s| s.configured_size == (800, 600));
+    let region = b.compositor.clone().unwrap().create_region(&game.qh, ());
+    region.add(0, 0, 800, 600);
+    game.surface.set_opaque_region(Some(&region));
+    game.draw(&conn_b, &mut qb, &mut b, 800, 600);
+    let n = play(&mut [(&below, &conn_a, &mut qa, &mut a), (&game, &conn_b, &mut qb, &mut b)]);
+    assert!((1..=5).contains(&n[0]), "verdeckt rund eines je Sekunde, das Spiel weiter: {n:?}");
+    assert!(n[1] > 30, "das Spiel läuft weiter: {n:?}");
+
+    // Ohne die Zusage „undurchsichtig“ scheint das Fenster darunter womöglich durch
+    game.surface.set_opaque_region(None);
+    game.draw(&conn_b, &mut qb, &mut b, 800, 600);
+    let n = play(&mut [(&below, &conn_a, &mut qa, &mut a), (&game, &conn_b, &mut qb, &mut b)]);
+    assert!(n[0] > 30, "durchscheinendes Vollbild verdeckt nichts: {n:?}");
+
+    // Verdeckt schließen (Dock, Umschalter): Die App wird gefragt, obwohl sie nicht gezeichnet wird
+    game.surface.set_opaque_region(Some(&region));
+    game.draw(&conn_b, &mut qb, &mut b, 800, 600);
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "close_app", "app_id": "nocta.video"}))["closed"], 2);
+    roundtrip_until(&conn_a, &mut qa, &mut a, |s| s.closed);
 }
 
 #[test]

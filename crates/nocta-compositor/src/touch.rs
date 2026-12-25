@@ -270,7 +270,7 @@ impl Nocta {
         let scrolls = self.swipe_scrolls(pos);
         self.touch.emulated = Some(Emulated { slot, start: pos, last: pos, phase: Phase::Pending, scrolls, id });
         self.pointer_moved(pos, time);
-        let hold = Duration::from_millis(nocta_design::tokens().motion.hold as u64);
+        let hold = Duration::from_millis(nocta_design::tokens().motion.hold as u64).mul_f32(nocta_design::motion::slowdown());
         let r = self.loop_handle.insert_source(Timer::from_duration(hold), move |_, _, state: &mut Nocta| {
             state.touch_long_press(id);
             TimeoutAction::Drop
