@@ -13,7 +13,7 @@
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
-//! `"wheel_speed"`: setzen),
+//! `"wheel_speed"`, `"gestures"`: setzen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -464,6 +464,43 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let _ = state.display_handle.flush_clients();
             json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
         }
+        // Testhilfe wie `pointer`: Touchpad-Geste, Werte wie von libinput. Mit "begin" (Finger),
+        // "dx"/"dy"/"scale"/"rotation" bewegen, mit "end" (true = abgebrochen) aufhören.
+        Some("gesture") => {
+            let time = state.start_time.elapsed().as_millis() as u32;
+            let num = |k: &str| req.get(k).and_then(Value::as_f64);
+            let begin = req.get("begin").and_then(Value::as_u64).map(|n| n as u32);
+            let end = req.get("end").and_then(Value::as_bool);
+            let delta = (num("dx").unwrap_or(0.0), num("dy").unwrap_or(0.0)).into();
+            let moved = ["dx", "dy", "scale", "rotation"].iter().any(|k| num(k).is_some());
+            match req.get("kind").and_then(Value::as_str) {
+                Some("swipe") => {
+                    if let Some(n) = begin {
+                        state.swipe_begin(n, time);
+                    }
+                    if moved {
+                        state.swipe_update(delta, time);
+                    }
+                    if let Some(cancelled) = end {
+                        state.swipe_end(cancelled, time);
+                    }
+                }
+                Some("pinch") => {
+                    if let Some(n) = begin {
+                        state.pinch_begin(n, time);
+                    }
+                    if moved {
+                        state.pinch_update(delta, num("scale").unwrap_or(1.0), num("rotation").unwrap_or(0.0), time);
+                    }
+                    if let Some(cancelled) = end {
+                        state.pinch_end(cancelled, time);
+                    }
+                }
+                _ => return json!({"ok": false, "error": "kind: swipe oder pinch"}),
+            }
+            let _ = state.display_handle.flush_clients();
+            json!({"ok": true})
+        }
         // Testhilfe wie `pointer`: Finger `id` auf/bewegen/ab. Mit "panel": true sind x/y Anteile
         // (0…1) der ungedrehten Panelfläche, wie sie der Touchscreen meldet.
         Some("touch") => {
@@ -543,12 +580,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 "rotate": c.rotate, "osk": c.osk.name(),
                 "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
         }
-        // Scrollen (Einstellungen): lesen; mit "natural_scroll" (bool), "speed" oder "wheel_speed"
+        // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures" (bool), "speed" oder "wheel_speed"
         // (0,25 … 3) setzen und speichern
         Some("touchpad") => {
             let mut c = state.touchpad.config;
             let speed = |k: &str| req.get(k).and_then(Value::as_f64).and_then(crate::touchpad::valid_speed);
             c.natural_scroll = req.get("natural_scroll").and_then(Value::as_bool).unwrap_or(c.natural_scroll);
+            c.gestures = req.get("gestures").and_then(Value::as_bool).unwrap_or(c.gestures);
             c.speed = speed("speed").unwrap_or(c.speed);
             c.wheel_speed = speed("wheel_speed").unwrap_or(c.wheel_speed);
             if c != state.touchpad.config {
@@ -557,7 +595,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 }
             }
             json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll,
-                "speed": c.speed, "wheel_speed": c.wheel_speed})
+                "speed": c.speed, "wheel_speed": c.wheel_speed, "gestures": c.gestures})
         }
         // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
         Some("osk") => {

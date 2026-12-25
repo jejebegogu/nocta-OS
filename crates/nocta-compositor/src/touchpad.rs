@@ -2,7 +2,8 @@
 //! Programme gleich gilt (auch XWayland); Mausräder bleiben dabei unberührt. Das Tempo: scroll.rs.
 //!
 //! Gespeichert in `~/.config/nocta/touchpad`: `natural_scroll=on|off` (Vorgabe: off, wie libinput),
-//! `speed=` und `wheel_speed=` (Scrolltempo für Touchpad und Mausrad, 1 = 100 %).
+//! `speed=` und `wheel_speed=` (Scrolltempo für Touchpad und Mausrad, 1 = 100 %), `gestures=on|off`
+//! (Gesten mit mehreren Fingern, gestures.rs; Vorgabe: off).
 
 use crate::state::Nocta;
 use smithay::backend::input::InputEvent;
@@ -17,11 +18,13 @@ pub struct Config {
     /// Scrolltempo mit zwei Fingern und am Mausrad (1 = 100 %)
     pub speed: f64,
     pub wheel_speed: f64,
+    /// Gesten mit mehreren Fingern (gestures.rs)
+    pub gestures: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { natural_scroll: false, speed: 1.0, wheel_speed: 1.0 }
+        Config { natural_scroll: false, speed: 1.0, wheel_speed: 1.0, gestures: false }
     }
 }
 
@@ -36,6 +39,7 @@ pub fn parse(text: &str) -> Config {
         let speed = || v.trim().parse().ok().and_then(valid_speed);
         match k.trim() {
             "natural_scroll" => c.natural_scroll = v.trim() == "on",
+            "gestures" => c.gestures = v.trim() == "on",
             "speed" => c.speed = speed().unwrap_or(c.speed),
             "wheel_speed" => c.wheel_speed = speed().unwrap_or(c.wheel_speed),
             _ => {}
@@ -60,8 +64,9 @@ fn save(c: &Config) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let natural = if c.natural_scroll { "on" } else { "off" };
-    std::fs::write(p, format!("natural_scroll={natural}\nspeed={}\nwheel_speed={}\n", c.speed, c.wheel_speed))
+    let on = |b| if b { "on" } else { "off" };
+    let (natural, gestures) = (on(c.natural_scroll), on(c.gestures));
+    std::fs::write(p, format!("natural_scroll={natural}\nspeed={}\nwheel_speed={}\ngestures={gestures}\n", c.speed, c.wheel_speed))
 }
 
 pub struct TouchpadState {

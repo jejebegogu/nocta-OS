@@ -901,6 +901,10 @@ Gemessen sind Chromium, Qt und GTK 3 mit nachgestelltem Scrollen. Nicht gemessen
 Chromium), Firefox und GTK 4 (Werte aus deren Vorgaben) und Windows-Programme (Umrechnung in Rasten). Unter Xwayland gilt
 ein gemeinsamer Wert, GTK 3 scrollt dort etwa halb so weit wie der Rest. Das Mausrad ist nur im Unit-Test geprüft.
 
+## KI-INPUT-006 · Touchpad-Gesten nur nachgestellt geprüft (2026-12-25)
+Wischen und Zoomen sind headless mit nachgestellten Werten geprüft, Zoomen zusätzlich in Chromium. Ob die Wege (40
+Einheiten bis zur Richtung, 100 je Fenster) sich auf einem echten Touchpad gut anfühlen, ist offen.
+
 ## KI-SYS-010 · Schlüsselbund bei automatischer Anmeldung unverschlüsselt (2026-12-24)
 Ohne Anmeldepasswort gibt es nichts, womit der Schlüsselbund verschlüsselt werden könnte. Nocta
 legt ihn deshalb wie GNOME im Klartextformat an (`~/.local/share/keyrings/login.keyring`, Rechte

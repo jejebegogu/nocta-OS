@@ -101,6 +101,7 @@ def ctl(*args):
 
 def search(text):
     # Alles in einem Schritt: first.js lädt die Startseite beim ersten Start mittendrin neu
+    # Erst wenn alles geladen ist: Vor start.js (defer) schickt das Formular sich selbst ab (start.html?)
     code = f"""(() => {{ const q = document.getElementById('q');
         // Vor „complete“ lief start.js vielleicht noch nicht, dann schickt sich das Formular selbst ab
         if (document.readyState !== 'complete' || !document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;

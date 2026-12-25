@@ -1841,3 +1841,14 @@ Mausrad (dort keine Angleichung, Rasten zählt jedes Programm gleich).
 **Alternativen:** Nur ein Faktor (verworfen: ändert den Abstand von 1:16 zwischen den Programmen nicht); Regler je App
 (verworfen: Handarbeit, der Nutzer will einen globalen).
 **Folgen:** KI-INPUT-005.
+
+## D-157 · 2026-12-25 · angenommen · Touchpad-Gesten, ab Werk aus
+**Kontext:** Gesten mit mehreren Fingern kamen bisher nirgends an. Der Nutzer mag sie selbst nicht, will sie aber für
+andere anbieten.
+**Entscheidung:** Ein Schalter für alles (`gestures=` in `~/.config/nocta/touchpad`, Vorgabe aus). An gilt
+(`gestures.rs`): drei Finger zur Seite wechseln das Fenster wie Alt+Tab (Abheben übernimmt), drei Finger hoch öffnen
+dasselbe Raster als bleibende Übersicht, runter schließt sie. Alles andere, vor allem Zoomen mit zwei Fingern, bekommt die
+App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruchen (Spiele, VMs), bekommen auch das Wischen.
+**Alternativen:** Eigene Übersichtsseite (verworfen: das Alt+Tab-Raster zeigt schon alle Fenster live); Zoomen immer
+weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
+**Folgen:** KI-INPUT-006.

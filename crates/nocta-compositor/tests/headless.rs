@@ -10,11 +10,14 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface,
-    wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor,
+    wl_subsurface, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
+use wayland_protocols::wp::pointer_gestures::zv1::client::{
+    zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 const W: i32 = 320;
@@ -87,6 +90,10 @@ struct Client {
     shm: Option<wl_shm::WlShm>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    seat: Option<wl_seat::WlSeat>,
+    gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
+    /// Empfangene Touchpad-Gesten
+    gesture_log: Vec<String>,
     /// Zuletzt gewünschte Skalierung in 1/120
     preferred: u32,
     configured: bool,
@@ -144,6 +151,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_output" => st.outputs.push((name, reg.bind(name, 2, qh, ()))),
                 "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
                 "wl_subcompositor" => st.subcompositor = Some(reg.bind(name, 1, qh, ())),
+                "wl_seat" => st.seat = Some(reg.bind(name, 5, qh, ())),
+                "zwp_pointer_gestures_v1" => st.gestures = Some(reg.bind(name, 1, qh, ())),
                 "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
                 "wp_fractional_scale_manager_v1" => st.fractional = Some(reg.bind(name, 1, qh, ())),
                 "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
@@ -198,6 +207,38 @@ impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, ()> for Client {
         }
     }
 }
+impl Dispatch<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1, ()> for Client {
+    fn event(
+        st: &mut Self,
+        _: &zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1,
+        ev: zwp_pointer_gesture_pinch_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwp_pointer_gesture_pinch_v1::Event;
+        st.gesture_log.push(match ev {
+            Event::Begin { fingers, .. } => format!("pinch {fingers}"),
+            Event::Update { scale, .. } => format!("scale {scale}"),
+            Event::End { cancelled, .. } => format!("end {cancelled}"),
+            _ => return,
+        });
+    }
+}
+impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()> for Client {
+    fn event(
+        st: &mut Self,
+        _: &zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1,
+        ev: zwp_pointer_gesture_swipe_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_pointer_gesture_swipe_v1::Event::Begin { fingers, .. } = ev {
+            st.gesture_log.push(format!("swipe {fingers}"));
+        }
+    }
+}
 macro_rules! ignore {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for Client {
@@ -210,6 +251,9 @@ ignore!(
     wl_compositor::WlCompositor,
     wl_subcompositor::WlSubcompositor,
     wl_subsurface::WlSubsurface,
+    wl_seat::WlSeat,
+    wl_pointer::WlPointer,
+    zwp_pointer_gestures_v1::ZwpPointerGesturesV1,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
@@ -1092,7 +1136,7 @@ fn touchpad_scroll_direction_is_saved() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "touchpad"}))["natural_scroll"], true);
     let saved = std::fs::read_to_string(c.runtime.join("nocta/touchpad")).unwrap();
-    assert_eq!(saved, "natural_scroll=on\nspeed=1\nwheel_speed=1\n");
+    assert_eq!(saved, "natural_scroll=on\nspeed=1\nwheel_speed=1\ngestures=off\n");
     let r = ipc(&c, serde_json::json!({"cmd": "touchpad", "speed": 0.5, "wheel_speed": 9}));
     assert_eq!((r["natural_scroll"].as_bool(), r["speed"].as_f64(), r["wheel_speed"].as_f64()), (Some(true), Some(0.5), Some(3.0)), "{r}");
 }
@@ -1527,6 +1571,104 @@ fn alt_tab_switches_windows_shows_list_and_escape_cancels() {
     assert_eq!(focused_title(&c), order[2]);
     key(&c, ALT, "release");
     assert_eq!(focused_title(&c), order[2], "Alt loslassen danach ändert nichts mehr");
+}
+
+/// Touchpad-Gesten (D-157): ab Werk aus; an wechseln drei Finger das Fenster und öffnen die
+/// Übersicht, Zoomen und vier Finger bekommt die App.
+#[test]
+fn touchpad_gestures_are_opt_in() {
+    let c = start_with_size("gesten", "1280x800");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Erstes", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_window(&c.runtime, &c.socket, "Zweites", 0xFF0000FF);
+    let (conn, mut q, mut st, _t3) = open_window(&c.runtime, &c.socket, "Drittes", 0xFFFF0000);
+    let pointer = st.seat.as_ref().unwrap().get_pointer(&q.handle(), ());
+    let gestures = st.gestures.clone().expect("zwp_pointer_gestures_v1");
+    let _pinch = gestures.get_pinch_gesture(&pointer, &q.handle(), ());
+    let _swipe = gestures.get_swipe_gesture(&pointer, &q.handle(), ());
+    q.roundtrip(&mut st).unwrap();
+    let w = window_by_title(&c, "Drittes");
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": w["x"].as_i64().unwrap() + 100, "y": w["y"].as_i64().unwrap() + 100}));
+    let _ = conn.flush();
+
+    let gesture = |kind: &str, mut v: serde_json::Value| {
+        v["cmd"] = "gesture".into();
+        v["kind"] = kind.into();
+        assert_eq!(ipc(&c, v)["ok"], true);
+    };
+    let swipe = |fingers: u32, dx: f64, dy: f64| gesture("swipe", serde_json::json!({"begin": fingers, "dx": dx, "dy": dy}));
+    let lift = |cancelled: bool| gesture("swipe", serde_json::json!({"end": cancelled}));
+    let zoom = || {
+        gesture("pinch", serde_json::json!({"begin": 2, "scale": 1.5}));
+        gesture("pinch", serde_json::json!({"end": false}));
+    };
+    let switcher = || ipc(&c, serde_json::json!({"cmd": "switcher"}));
+    let open = || switcher()["active"] == true;
+
+    // Ab Werk aus: nichts passiert, die App merkt nichts
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "touchpad"}))["gestures"], false);
+    swipe(3, 200.0, 0.0);
+    assert!(!open());
+    lift(false);
+    swipe(3, 0.0, -200.0);
+    assert!(!open());
+    lift(false);
+    swipe(4, 200.0, 0.0);
+    lift(false);
+    zoom();
+    q.roundtrip(&mut st).unwrap();
+    assert_eq!(st.gesture_log, Vec::<String>::new());
+    assert_eq!(focused_title(&c), "Drittes");
+
+    let r = ipc(&c, serde_json::json!({"cmd": "touchpad", "gestures": true}));
+    assert_eq!((r["ok"].as_bool(), r["gestures"].as_bool()), (Some(true), Some(true)), "{r}");
+    assert!(std::fs::read_to_string(c.runtime.join("nocta/touchpad")).unwrap().contains("gestures=on"));
+
+    // Zoomen und vier Finger bekommt die App unter dem Zeiger
+    zoom();
+    swipe(4, 200.0, 0.0);
+    lift(false);
+    q.roundtrip(&mut st).unwrap();
+    assert_eq!(st.gesture_log, ["pinch 2", "scale 1.5", "end 0", "swipe 4"]);
+
+    // Zur Seite: Auswahl läuft mit, Abheben übernimmt, Abbruch nicht
+    swipe(3, 60.0, 0.0);
+    assert_eq!(switcher()["selected"], 1);
+    gesture("swipe", serde_json::json!({"dx": 120.0}));
+    assert_eq!(switcher()["selected"], 2);
+    lift(false);
+    assert!(!open());
+    assert_eq!(focused_title(&c), "Erstes");
+    swipe(3, 60.0, 0.0);
+    lift(true);
+    assert!(!open());
+    assert_eq!(focused_title(&c), "Erstes");
+
+    // Hoch: Übersicht bleibt nach dem Abheben offen; runter, Escape und Weitertippen schließen
+    let overview = || {
+        swipe(3, 0.0, -100.0);
+        lift(false);
+        assert!(open());
+    };
+    overview();
+    assert_eq!(switcher()["selected"], 0);
+    swipe(3, 0.0, 100.0);
+    lift(false);
+    assert!(!open());
+    for code in [1, 30] {
+        overview();
+        key(&c, code, "press");
+        key(&c, code, "release");
+        assert!(!open(), "Taste {code}");
+        assert_eq!(focused_title(&c), "Erstes");
+    }
+    // Pfeil und Eingabe wählen
+    overview();
+    for code in [106, 28] {
+        key(&c, code, "press");
+        key(&c, code, "release");
+    }
+    assert!(!open());
+    assert_eq!(focused_title(&c), "Drittes");
 }
 
 /// Drei nebeneinander eingerastete Fenster sind eine Gruppe (D-144): eine Kachel in Alt+Tab,

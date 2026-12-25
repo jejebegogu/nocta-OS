@@ -7,6 +7,8 @@
 //! Zeigen, ein Klick übernimmt sofort. Alt loslassen holt nur die Auswahl nach vorn und
 //! fokussiert sie (minimierte kommen zurück), Escape bricht ab und lässt alles, wie es war.
 //!
+//! Als Übersicht (drei Finger hoch, gestures.rs) bleibt dasselbe Raster ohne gehaltene Taste offen.
+//!
 //! Nebeneinander eingerastete Fenster (group.rs) stehen als eine Kachel an der Stelle ihres zuletzt
 //! benutzten Fensters und kommen zusammen nach vorn. Einzeln stehen sie am Ende der Liste.
 
@@ -47,6 +49,8 @@ pub struct Switcher {
     /// Einträge in Wechselreihenfolge
     pub list: Vec<Item>,
     pub sel: usize,
+    /// Bleibt offen, bis gewählt oder abgebrochen wird
+    pub overview: bool,
     /// Zelle unter der Maus (nur Hervorhebung, wählt nicht)
     pub hover: Option<usize>,
     /// Gleitende Auswahlmarke: x, y relativ zur Kachel (logisch), Puffer und Skalierung
@@ -127,22 +131,36 @@ impl Nocta {
         out
     }
 
+    /// Raster öffnen, Auswahl auf dem aktuellen Fenster. Ohne Fenster passiert nichts.
+    fn switch_open(&mut self, overview: bool) {
+        let list = self.switch_items();
+        if list.is_empty() {
+            return;
+        }
+        let output = self.space.output_under(self.pointer_location).next().cloned().or_else(|| self.primary_output());
+        self.switcher = Some(Switcher {
+            list,
+            sel: 0,
+            overview,
+            hover: None,
+            mark: Default::default(),
+            output,
+            cache: std::cell::RefCell::new((String::new(), 0, empty_buffer(), (0, 0))),
+        });
+        self.needs_redraw = true;
+    }
+
+    /// Übersicht: Raster, das ohne gehaltene Taste offen bleibt
+    pub fn switch_overview(&mut self) {
+        if self.switcher.is_none() {
+            self.switch_open(true);
+        }
+    }
+
     /// Alt+Tab (dir = 1) bzw. Alt+Umschalt+Tab (dir = -1).
     pub fn switch_step(&mut self, dir: i32) {
         if self.switcher.is_none() {
-            let list = self.switch_items();
-            if list.is_empty() {
-                return;
-            }
-            let output = self.space.output_under(self.pointer_location).next().cloned().or_else(|| self.primary_output());
-            self.switcher = Some(Switcher {
-                list,
-                sel: 0,
-                hover: None,
-                mark: Default::default(),
-                output,
-                cache: std::cell::RefCell::new((String::new(), 0, empty_buffer(), (0, 0))),
-            });
+            self.switch_open(false);
         }
         self.switch_prune();
         let Some(sw) = self.switcher.as_ref() else { return };

@@ -24,6 +24,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.
 - Google-Treffer der Form `/url?q=&url=…` führten ins Leere (Foto vom Nutzer), Verlauf des Suchfelds jetzt bis Violett.
 - `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt.
+### 2026-12-25 · Touchpad-Gesten, ab Werk aus (D-157)
+- Eingabe & Geräte → Touchpad → „Touchpad-Gesten“, auch `nocta-ctl set touchpad_gestures on|off`: drei Finger zur Seite
+  wechseln das Fenster, drei Finger hoch zeigen alle Fenster, Zoomen mit zwei Fingern bekommt die App.
+- Nachweis: Test `touchpad_gestures_are_opt_in` (aus: nichts passiert; an: Wechsel, Abbruch, Übersicht, Tasten, Zoomen
+  kommt beim Client an); Chromium bekommt das Zoomen nur bei eingeschaltetem Schalter. Echtes Touchpad offen (KI-INPUT-006).
+
+### 2026-12-25 · Nocta-Symbol im App-Center
+- `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
+  Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Globale Scrollgeschwindigkeit (D-156)
 - Eingabe & Geräte: Regler für Touchpad und Mausrad (25 bis 300 %), auch `nocta-ctl set scroll_speed|wheel_speed`.
   Programme scrollen beim selben Wischen jetzt ähnlich weit; vorher lag Faktor 16 dazwischen.
@@ -31,9 +40,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: Scrollweg in Chromium, Qt und GTK 3 gemessen, je unter Wayland und Xwayland; bei 50 % halbiert.
   Echtes Touchpad, Claude selbst und Firefox nicht geprüft (KI-INPUT-005).
 
-### 2026-12-25 · Nocta-Symbol im App-Center
-- `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
-  Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
 - Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
   beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
