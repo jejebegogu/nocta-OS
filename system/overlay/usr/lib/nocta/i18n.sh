@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# Texte in Skripten auf Deutsch oder Englisch, gleiche Regel wie nocta-i18n (D-158). Einbinden:
+# Texte in Skripten auf Deutsch oder Englisch, gleiche Regel wie nocta-i18n (D-160). Einbinden:
 #   . "${0%/*}/../lib/nocta/i18n.sh"
 #   t "deutscher Text" "english text"
 nocta_german() {

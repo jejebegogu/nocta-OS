@@ -2106,7 +2106,7 @@ fn netz_und_shell() {
     }
 }
 
-/// Meldungen folgen der Sprache der Oberfläche (D-158)
+/// Meldungen folgen der Sprache der Oberfläche (D-160)
 #[test]
 fn messages_in_english_and_german() {
     let bat = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sprache.bat");

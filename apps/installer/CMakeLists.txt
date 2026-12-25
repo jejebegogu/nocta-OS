@@ -19,7 +19,7 @@ target_compile_definitions(installer-test PRIVATE FAKE_BACKEND="${CMAKE_CURRENT_
 target_link_libraries(installer-test PRIVATE Qt6::Gui Qt6::Test)
 add_test(NAME installer-test COMMAND installer-test)
 set_tests_properties(installer-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
-# Übersetzungen (D-158)
+# Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(nocta-installer)
 nocta_i18n(installer-test)

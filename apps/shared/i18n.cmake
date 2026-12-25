@@ -1,4 +1,4 @@
-# Übersetzungen (D-158) in ein Programm einbetten: nocta_i18n(ziel)
+# Übersetzungen (D-160) in ein Programm einbetten: nocta_i18n(ziel)
 set(NOCTA_I18N_DIR "${CMAKE_CURRENT_LIST_DIR}/../../i18n")
 function(nocta_i18n target)
     qt_add_resources(${target} "i18n" PREFIX "/i18n" BASE "${NOCTA_I18N_DIR}"

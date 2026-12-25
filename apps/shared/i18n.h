@@ -1,4 +1,4 @@
-// Übersetzung der Qt-Apps (D-158). Quelltext ist Deutsch, i18n/*.json enthält das Englische:
+// Übersetzung der Qt-Apps (D-160). Quelltext ist Deutsch, i18n/*.json enthält das Englische:
 // {"deutscher Text": "English text"}. QML nimmt qsTr("…"), C++ nimmt nocta::tr("…").
 // Was fehlt, bleibt deutsch; der Test von nocta-i18n meldet fehlende Einträge.
 // Sprachregel wie in crates/nocta-i18n: Deutsch bei „de…“, sonst Englisch.

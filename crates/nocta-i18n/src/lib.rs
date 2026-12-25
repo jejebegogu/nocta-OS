@@ -1,4 +1,4 @@
-//! Übersetzung der Nocta-Oberfläche (D-158).
+//! Übersetzung der Nocta-Oberfläche (D-160).
 //!
 //! Der Quelltext ist Deutsch. Fester Text steht als `tr("…")` im Code und mit seiner englischen
 //! Fassung in `i18n/shell.json`; Text mit Werten steht mit beiden Fassungen direkt im Code:

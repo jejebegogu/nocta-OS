@@ -19,7 +19,7 @@ target_compile_definitions(dialog-test PRIVATE NOCTA_SRC_QML_DIR="${CMAKE_CURREN
 target_link_libraries(dialog-test PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
 add_test(NAME dialog-test COMMAND dialog-test)
 set_tests_properties(dialog-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
-# Übersetzungen (D-158)
+# Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(nocta-polkit-agent)
 nocta_i18n(dialog-test)
