@@ -69,6 +69,8 @@ pub struct WindowData {
     /// Wayland-Fenster zeichnet seine Titelleiste selbst (xdg-decoration „clientseitig“,
     /// z. B. Electron-Apps ohne Systemrahmen): kein Nocta-Rahmen, nur Schatten und runde Ecken
     pub csd: Cell<bool>,
+    /// Windows-Programm (nocta-run); dessen eigene Titelleiste hat immer alle Knöpfe
+    pub windows_program: Cell<bool>,
     pub placed: Cell<bool>,
     /// Zuletzt mitgeteilte Skalierung (display.rs), 0 = noch keine
     pub scale: Cell<f64>,
@@ -121,6 +123,7 @@ impl WindowData {
     pub fn get(window: &Window) -> &WindowData {
         window.user_data().insert_if_missing(|| WindowData {
             csd: Cell::new(false),
+            windows_program: Cell::new(false),
             placed: Cell::new(false),
             scale: Cell::new(0.0),
             anim: Default::default(),
@@ -184,15 +187,18 @@ pub fn has_frame(window: &Window) -> bool {
                 && (!x.is_decorated() || incomplete_own_controls(&x.class()) || incomplete_own_controls(&x.instance()))
         }
         None => {
-            !window.user_data().get::<WindowData>().is_some_and(|d| d.csd.get())
-                || (!is_fullscreen(window) && incomplete_own_controls(&crate::state::Nocta::app_id_of(window)))
+            let data = window.user_data().get::<WindowData>();
+            !data.is_some_and(|d| d.csd.get())
+                || (!is_fullscreen(window)
+                    && !data.is_some_and(|d| d.windows_program.get())
+                    && incomplete_own_controls(&crate::state::Nocta::app_id_of(window)))
         }
     }
 }
 
 /// Apps, die ihre Titelleiste selbst zeichnen, dort aber nicht alle Fensterknöpfe anbieten:
 /// Claude Desktop zeigt unter Linux nur ein Schließen-Kreuz (kein Minimieren, Maximieren,
-/// Anheften). Sie bekommen trotz „clientseitig“ den Nocta-Rahmen (D-105). Apps mit vollständigem
+/// Anheften). Gilt nur für die Linux-Fassung; unter Windows zeichnet Claude alle drei. Sie bekommen trotz „clientseitig“ den Nocta-Rahmen (D-105). Apps mit vollständigem
 /// eigenem Knopfsatz (Obsidian, ArtCraft, ChatGPT) bleiben ohne zweiten Rahmen (D-094).
 pub fn incomplete_own_controls(app_id: &str) -> bool {
     let id = app_id.to_ascii_lowercase();

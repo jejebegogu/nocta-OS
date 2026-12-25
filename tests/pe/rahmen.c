@@ -12,6 +12,20 @@ static LRESULT CALLBACK kindproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
+/* Gewöhnliches Fenster, das sich überall am Inhalt ziehen lässt: behält die Titelleiste von Nocta */
+static LRESULT CALLBACK ziehproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_NCHITTEST) return HTCAPTION;
+    if (m == WM_KEYDOWN && wp == 'Q') PostQuitMessage(0);
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+/* Ohne Titelleiste wie bei winit: nimmt ihren Platz, sagt aber bei WM_NCHITTEST nichts darüber */
+static LRESULT CALLBACK ohneproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_NCCALCSIZE && wp) return 0;
+    if (m == WM_KEYDOWN && wp == 'Q') PostQuitMessage(0);
+    return DefWindowProcW(h, m, wp, lp);
+}
+
 static void verfolgen(HWND h, DWORD flags) {
     TRACKMOUSEEVENT t = {sizeof t, flags, h, 0};
     TrackMouseEvent(&t);
@@ -30,6 +44,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (p.x < 100) return HTCAPTION;
         if (p.x < 130) return HTMINBUTTON;
         if (p.x < 160) return HTMAXBUTTON;
+        if (p.x < 190) return HTCLOSE;
         return HTCAPTION;
     }
     case WM_NCMOUSEMOVE:
@@ -46,6 +61,19 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             verfolgen(h, TME_LEAVE);
         }
         break;
+    /* Dieser Knopf macht alles selbst und reicht nur das Loslassen weiter */
+    case WM_NCLBUTTONDOWN:
+        if (wp == HTCLOSE) {
+            printf("Schliessen gedrueckt\n");
+            fflush(stdout);
+            return 0;
+        }
+        break;
+    case WM_NCLBUTTONUP:
+        if (wp == HTCLOSE) printf("Schliessen losgelassen\n");
+        if (wp == HTMAXBUTTON || wp == HTMINBUTTON) printf("Loslassen kam beim Programm an\n");
+        break;
+    case WM_CLOSE: printf("WM_CLOSE von DefWindowProc\n"); break;
     case WM_NCMOUSELEAVE: printf("Titel verlassen\n"); break;
     case WM_MOUSELEAVE: printf("Inhalt verlassen\n"); break;
     case WM_LBUTTONDOWN: printf("Klick bei %d,%d\n", GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); break;
@@ -67,6 +95,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
         if (wp == 'Q') DestroyWindow(h);
+        if (wp == 'Z') {
+            CreateWindowW(L"Ziehbar", L"Nocta Ziehbar", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 240, 160, NULL, NULL, NULL, NULL);
+            CreateWindowW(L"Ohne", L"Nocta Ohne Rahmen", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 240, 160, NULL, NULL, NULL, NULL);
+            printf("ziehbar\n");
+        }
         break;
     case WM_TIMER:
         KillTimer(h, 1);
@@ -89,6 +122,12 @@ int main(void) {
     RegisterClassW(&k);
     k.lpfnWndProc = kindproc;
     k.lpszClassName = L"Kind";
+    RegisterClassW(&k);
+    k.lpfnWndProc = ziehproc;
+    k.lpszClassName = L"Ziehbar";
+    RegisterClassW(&k);
+    k.lpfnWndProc = ohneproc;
+    k.lpszClassName = L"Ohne";
     RegisterClassW(&k);
     h = CreateWindowW(L"Rahmen", L"Nocta Rahmen Test", WS_POPUP | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX, 0, 0, 300, 200, NULL,
                       NULL, NULL, NULL);

@@ -231,6 +231,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-25 · Nur noch eine Reihe Fensterknöpfe bei Windows-Programmen (Windows-Thread, D-122)
+- ChatGPT, Claude und DesignCraft zeigen nur noch ihre eigenen Knöpfe, mit Schatten und runden Ecken von Nocta.
+- Behoben: Maximieren in ChatGPT tat nichts, weil jeder Klick auf die eigenen Knöpfe doppelt wirkte.
+- Fenster mit eigener Titelleiste behalten ihre runden Ecken jetzt auch maximiert (auch bei Linux-Apps).
+- Nachweis: `own_title_bar` erweitert; von Hand headless mit den drei Programmen (maximieren, zurück, minimieren).
 ### 2026-12-25 · ChatGPT nimmt die Anmeldung aus dem Browser entgegen (Windows-Thread)
 - Auf dem Haupt-PC des Nutzers endete die Anmeldung mit „Verbindung fehlgeschlagen“: Der kleine Anmeldeserver der App
   stürzte bei der ersten Verbindung ab, weil Nocta keine Sockets verdoppeln konnte (WSADuplicateSocket).
