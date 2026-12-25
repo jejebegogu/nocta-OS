@@ -2,7 +2,7 @@
 //! Fehlt ein Backend (kein `wpctl`, kein Backlight, kein `nmcli`, kein Akku), fehlt der Regler.
 //!
 //! - Lautstärke: PipeWire über `wpctl` (Standard-Ausgabe)
-//! - Helligkeit: `/sys/class/backlight/*` (Schreiben über `brightnessctl`, sonst direkt)
+//! - Helligkeit: `/sys/class/backlight/*` (Schreiben über logind, sonst direkt; D-147)
 //! - WLAN: NetworkManager über `nmcli`
 //! - Bluetooth: BlueZ über D-Bus (bluetooth.rs); die Kachel gibt es nur mit Adapter
 //! - Akku: `/sys/class/power_supply/*` (nur Anzeige)
@@ -186,14 +186,40 @@ pub fn set_wifi(on: bool) -> bool {
     nmcli(&["radio", "wifi", if on { "on" } else { "off" }]).is_some()
 }
 
+/// Helligkeit setzen. Die Datei in /sys gehört root; logind schreibt sie für die aktive Sitzung (D-147).
 pub fn set_brightness(level: f32) -> bool {
-    let pct = format!("{}%", (level.clamp(0.02, 1.0) * 100.0).round() as u32);
-    if run("brightnessctl", &["-q", "set", &pct]).is_some() {
+    use std::sync::OnceLock;
+    static BUS: OnceLock<Option<zbus::blocking::Connection>> = OnceLock::new();
+    set_backlight(Path::new("/"), BUS.get_or_init(|| zbus::blocking::Connection::system().ok()).as_ref(), level)
+}
+
+/// Wie [`set_brightness`]: erst über logind, sonst direkt (Gruppe `video`, 82-nocta-backlight.rules).
+pub fn set_backlight(root: &Path, bus: Option<&zbus::blocking::Connection>, level: f32) -> bool {
+    let Some(d) = backlight_dir(root) else { return false };
+    let Some(max) = read_num(&d.join("max_brightness")).filter(|m| *m > 0.0) else { return false };
+    // Nie ganz aus: sonst fände man den Regler nicht wieder
+    let raw = ((level.clamp(0.02, 1.0) * max).round() as u32).max(1);
+    let name = d.file_name().unwrap_or_default().to_string_lossy();
+    let logind = bus.map(|c| {
+        c.call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1/session/auto",
+            Some("org.freedesktop.login1.Session"),
+            "SetBrightness",
+            &("backlight", &*name, raw),
+        )
+    });
+    if matches!(logind, Some(Ok(_))) {
         return true;
     }
-    let Some(d) = backlight_dir(Path::new("/")) else { return false };
-    let Some(max) = read_num(&d.join("max_brightness")) else { return false };
-    std::fs::write(d.join("brightness"), format!("{}", (level.clamp(0.02, 1.0) * max).round() as u32)).is_ok()
+    match std::fs::write(d.join("brightness"), raw.to_string()) {
+        Ok(()) => true,
+        Err(e) => {
+            let why = logind.and_then(Result::err).map_or("kein System-Bus".into(), |e| e.to_string());
+            eprintln!("Helligkeit ({name}) nicht gesetzt: logind: {why}; direkt: {e}");
+            false
+        }
+    }
 }
 
 /// Kacheln oben im Kontrollzentrum
@@ -906,6 +932,12 @@ mod tests {
         assert_eq!(read_backlight(&root), Some(0.25));
         assert_eq!(read_battery(&root), Some(Battery { percent: 82, charging: true }));
         assert_eq!(read_backlight(Path::new("/gibts/nicht")), None);
+        // Ohne logind direkt schreiben; nie ganz dunkel, ohne Gerät ein Fehler
+        assert!(set_backlight(&root, None, 0.5));
+        assert_eq!(read_backlight(&root), Some(0.5));
+        assert!(set_backlight(&root, None, 0.0));
+        assert_eq!(read_num(&bl.join("brightness")), Some(24.0));
+        assert!(!set_backlight(Path::new("/gibts/nicht"), None, 0.5));
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -244,7 +244,12 @@ impl Control {
             Hit::Brightness(v) => {
                 self.sliders[1].dragged(v);
                 self.state.brightness = Some(v);
-                control::set_brightness(v)
+                let ok = control::set_brightness(v);
+                if !ok {
+                    // Nichts vortäuschen: Regler springt auf die echte Helligkeit zurück
+                    self.state.brightness = control::read_backlight(std::path::Path::new("/"));
+                }
+                ok
             }
             _ => true,
         };

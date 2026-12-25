@@ -1705,6 +1705,17 @@ Die Einstellungen unterscheiden „keine Karte“, „Karte nicht bereit“ und 
 Empfehlungen im Abbild allgemein einschalten (verworfen: zieht viel Ungewolltes mit).
 **Folgen:** KI-NET-001. Rechner ohne Kabel brauchen für das Update einmalig USB-Tethering.
 
+## D-147 · 2026-12-25 · angenommen · Bildschirmhelligkeit über logind statt brightnessctl
+**Kontext:** Auf dem Framework Laptop 12 bewegte sich der Helligkeitsregler, der Bildschirm blieb gleich
+hell. `/sys/class/backlight/*/brightness` darf nur root schreiben. Debians brightnessctl kann logind nicht
+und braucht die udev-Regel aus `brightness-udev`; das ist nur empfohlen, und Nocta installiert ohne
+empfohlene Pakete. Der Regler zeigte trotzdem den neuen Wert.
+**Entscheidung:** `control::set_backlight` ruft `SetBrightness` der eigenen logind-Sitzung auf; das darf
+die aktive Sitzung ohne Sonderrechte. Rückfall ist direktes Schreiben mit eigener udev-Regel
+(`82-nocta-backlight.rules`, Gruppe video, ab dem nächsten Neustart). Scheitert beides, springt der
+Regler auf den echten Wert zurück und der Grund steht im Protokoll. brightnessctl entfällt.
+**Alternativen:** `brightness-udev` nachziehen (neue Paketabhängigkeit, je Schritt ein Prozessstart).
+
 ## D-148 · 2026-12-25 · angenommen · WLAN von Hand, Schulnetze, Anmeldeseiten und Bluetooth
 **Kontext:** Wunsch: neu nach WLAN suchen, SSID eingeben, Netze mit Anmeldung wie in der Schule, vom
 Kontrollzentrum in die WLAN-Einstellungen, Bluetooth im Kontrollzentrum.
