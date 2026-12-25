@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Scrollrichtung am Touchpad einstellbar
+- Einstellungen → Eingabe & Geräte → Touchpad (nur mit Touchpad): „Wie Mausrad“ (Vorgabe) oder „Wie Handy“. Gilt sofort
+  für alle Programme (libinput je Gerät), das Mausrad bleibt unberührt. Auch `nocta-ctl set touchpad_natural_scroll on|off`.
+- Nachweis: `touchpad_scroll_direction_is_saved`; Auswahl headless in den Einstellungen durchgeklickt, Touchpad dabei
+  nachgestellt. An einem echten Touchpad noch nicht geprüft (KI-INPUT-004).
+
 ### 2026-12-25 · Umbra, der Nocta-Browser (D-145)
 - Chromium als eigene App: Tabs, Adressleiste und Lesezeichen aus Glas, aktiver Tab als schwebende Pille
   mit Farbverlauf, Lesezeichen als kleinere Pillen, Tabgruppen, DuckDuckGo, Startseite mit Bergen, Mond und
