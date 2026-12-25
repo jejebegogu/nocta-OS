@@ -43,7 +43,7 @@ ColumnLayout {
         Layout.fillWidth: true
         NRow {
             title: "Tabs und Lesezeichen"
-            subtitle: "Der aktive Tab und die Lesezeichen schweben als Glas-Pillen oder sitzen flach wie bei Chrome."
+            subtitle: "Aktiver Tab, Adressleiste und Lesezeichen als Glas-Pillen oder flach wie bei Chrome."
             NSelect {
                 model: [{ value: "floating", label: "Schwebend" }, { value: "attached", label: "Angewachsen" }]
                 current: page.look ? page.look.browser_tabs : "floating"

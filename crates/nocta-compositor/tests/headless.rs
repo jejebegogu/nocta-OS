@@ -278,10 +278,22 @@ impl TestWindow {
     /// Füllt einen neuen Shared-Memory-Puffer der Größe w×h und wartet auf den Frame-Callback
     /// (Beweis: der Compositor hat einen Frame mit diesem Inhalt gerendert).
     fn draw(&self, conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, w: i32, h: i32) {
+        self.paint(conn, q, st, (w, h), |_, _| self.argb);
+    }
+
+    /// Wie `draw`, jedes Pixel (x, y) mit eigener Farbe
+    fn paint(
+        &self,
+        conn: &Connection,
+        q: &mut wayland_client::EventQueue<Client>,
+        st: &mut Client,
+        (w, h): (i32, i32),
+        color: impl Fn(i32, i32) -> u32,
+    ) {
         let path = self.runtime.join(format!("shm-{}-{w}x{h}-{}", self.argb, std::process::id()));
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        let px: Vec<u8> = (0..w * h).flat_map(|_| self.argb.to_le_bytes()).collect();
+        let px: Vec<u8> = (0..w * h).flat_map(|i| color(i % w, i / w).to_le_bytes()).collect();
         (&file).write_all(&px).unwrap();
         let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ());
@@ -878,6 +890,64 @@ fn browser_frame_becomes_glass() {
             assert!(at(60)[1] > own[1] + 25, "{name}: Grün muss durch die Tabs scheinen: {:?}", at(60));
         }
         assert!(same(rgb(&at(110))), "{name}: Seite unverändert: {:?}", at(110));
+    }
+}
+
+/// Adressfeld von Umbra (D-152): Glas wie die Suche der Startseite. Klappt Chromium die Vorschläge
+/// auf, bleibt die Liste deckend, sonst wäre sie nicht zu lesen.
+#[test]
+fn browser_address_field_is_glass_and_suggestions_stay_solid() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe4", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    let argb = |[r, g, b]: [u8; 3]| 0xFF00_0000 | (r as u32) << 16 | (g as u32) << 8 | b as u32;
+    let t = nocta_design::tokens();
+    let (key, up, sunken) = (t.color("background"), t.color("surface-raised"), t.color("surface-sunken"));
+    // Leiste wie in design/chromium/generate.py: surface-raised deckend über background
+    let over = |a: u8, b: u8| (a as f32 * up.a as f32 / 255.0 + b as f32 * (1.0 - up.a as f32 / 255.0)).round() as u8;
+    let (frame, bar, field) =
+        ([key.r, key.g, key.b], [over(up.r, key.r), over(up.g, key.g), over(up.b, key.b)], [sunken.r, sunken.g, sunken.b]);
+
+    let c = start_backend("brfield", "headless-gles", "800x600");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Browser", argb(frame));
+    win.toplevel.set_app_id("umbra".into());
+    for open in [false, true] {
+        win.paint(&conn, &mut q, &mut st, (W, H), |x, y| {
+            let inside = if open {
+                (90..230).contains(&x) && (41..150).contains(&y)
+            } else {
+                // Pille von x 100 bis 220, y 46 bis 80
+                let dx = (x as f32 + 0.5 - 160.0).abs() - 43.0;
+                dx.max(0.0).hypot(y as f32 + 0.5 - 63.0) < 17.0
+            };
+            argb(match y {
+                _ if inside => field,
+                0..40 => frame,
+                40..86 => bar,
+                _ => [255; 3],
+            })
+        });
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let shot = c.runtime.join(format!("field{open}.png"));
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+        let (x, y) = xy(&window_by_title(&c, "Browser"));
+        let at = |dx: i64, dy: i64| pixel(shot.to_str().unwrap(), (x + dx) as u32, (y + dy) as u32);
+        let middle = at(160, 63);
+        if open {
+            assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 2), "Liste deckend: {middle:?}");
+        } else {
+            assert!(middle[1] > field[1] + 25, "Grün muss durch das Adressfeld scheinen: {middle:?}");
+        }
+        assert_eq!(at(20, 110)[..3], [255; 3], "Seite unverändert");
     }
 }
 
