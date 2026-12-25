@@ -45,6 +45,7 @@ for name, rest in re.findall(r'<td class="engine-name">\s*<a[^>]*>\s*([^<]*?)\s*
     print("   ", name, "·", re.sub(r"<[^>]*>|\s+", " ", rest).strip())
 P
 done
+! grep "engine setup was not successful" "$HOME/suche.log" || fail "Quelle lässt sich nicht laden"
 echo "Meldungen des Dienstes:"; cut -c1-400 "$HOME/suche.log" | tail -n 60
 
 printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$HOME/chromium"

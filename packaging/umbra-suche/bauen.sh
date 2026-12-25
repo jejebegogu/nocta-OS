@@ -114,6 +114,7 @@ patch(
     "base.html",
     ("</head>", "  <link rel=\"stylesheet\" href=\"{{ url_for('static', filename='nocta.css') }}\" type=\"text/css\">\n</head>"),
 )
+patch("base.html", ("{% if get_setting('general.contact_url') %}", "{% if false %}"))
 patch("index.html", ("<h1>SearXNG</h1>", "<h1>{{ instance_name }}</h1>"))
 patch(
     "messages/no_results.html",
@@ -123,6 +124,7 @@ patch(
     ),
 )
 P
+cp "$OUT/searx/favicons/favicons.toml" "$OUT/favicons.toml"
 install -m 0755 "$HERE/server.py" "$OUT/server.py"
 name=$(head -n1 "$HERE/name")
 sed "s|@NAME@|$name|" "$HERE/settings.yml" > "$OUT/settings.yml"

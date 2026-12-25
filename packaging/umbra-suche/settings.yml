@@ -83,6 +83,9 @@ use_default_settings:
 
 general:
   instance_name: "@NAME@"  # setzt bauen.sh aus der Datei name
+  # Ohne Kontaktadresse laufen Wikipedia, Wikidata und OpenStreetMap nicht. Hier steht die des Programms: Die
+  # Anfragen sollen nichts über den Nutzer oder Nocta verraten. In der Fußzeile erscheint sie nicht (bauen.sh)
+  contact_url: https://github.com/searxng/searxng
 
 brand:
   public_instances: ""
