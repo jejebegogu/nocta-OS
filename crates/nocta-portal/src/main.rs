@@ -4,9 +4,12 @@
 //! Discord, OBS, ein Browser oder Teams über xdg-desktop-portal eine Freigabe anfragt
 //! (service.rs). Er fragt mit `nocta-portal auswahl` (chooser.rs), was geteilt werden soll, nimmt
 //! es über den Compositor auf (wl.rs) und reicht es als PipeWire-Strom weiter (cast.rs).
+//! Außerdem Öffnen- und Speichern-Dialoge anderer Apps (files.rs, D-135) über die Dateiauswahl von
+//! Dateien (nocta-files --pick).
 
 mod cast;
 mod chooser;
+mod files;
 mod service;
 mod wl;
 

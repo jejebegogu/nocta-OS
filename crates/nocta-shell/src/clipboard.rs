@@ -1,4 +1,4 @@
-//! Zwischenablage-Verlauf (Super+V, D-135): sammeln, ablegen, wieder einlegen. Gezeichnet wird er in
+//! Zwischenablage-Verlauf (Super+V, D-136): sammeln, ablegen, wieder einlegen. Gezeichnet wird er in
 //! clipview.rs.
 //!
 //! `nocta-ctl clipboard watch` läuft in der Sitzung und ruft bei jeder Änderung über

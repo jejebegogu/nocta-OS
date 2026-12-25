@@ -1,4 +1,4 @@
-//! Liste des Zwischenablage-Verlaufs (Super+V, D-135): Bilder ganz und groß, Text bis drei Zeilen,
+//! Liste des Zwischenablage-Verlaufs (Super+V, D-136): Bilder ganz und groß, Text bis drei Zeilen,
 //! Dateien mit Namen. Inhalt und Lage; Tastatur und Zeiger bedient `nocta-launcher`.
 
 use crate::canvas::{fade, Canvas, Fx, Rect};

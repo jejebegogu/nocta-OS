@@ -1,5 +1,5 @@
 #!/bin/bash
-# Zwischenablage-Verlauf (D-135) gegen den headless-Compositor: echtes wl-clipboard, echtes Super+V.
+# Zwischenablage-Verlauf (D-136) gegen den headless-Compositor: echtes wl-clipboard, echtes Super+V.
 # Ein Bild über 5 MB muss Byte für Byte zurückkommen, Dateien als text/uri-list.
 #   tests/system/test_clipboard.sh [VERZEICHNIS_MIT_PROGRAMMEN]
 # Braucht: wl-clipboard python3

@@ -72,7 +72,7 @@ jobs:
         run: |
           tests/system/test_screencast.sh
           NOCTA_BACKEND=headless-gles tests/system/test_screencast.sh
-      - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-135)
+      - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-136)
         run: tests/system/test_clipboard.sh
       - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
         run: |

@@ -1,7 +1,7 @@
 //! Auswahllisten im Starter (D-053): Zwischenablage-Verlauf (Super+V) und Emoji (Super+.).
 //!
 //! Beide nutzen die Launcher-Fläche. Emoji werden als [`App`]-Zeilen dargestellt, der Verlauf hat
-//! eine eigene Liste (clipboard.rs, clipview.rs, D-135). Einfügen muss man selbst mit Strg+V, weil
+//! eine eigene Liste (clipboard.rs, clipview.rs, D-136). Einfügen muss man selbst mit Strg+V, weil
 //! Nocta (noch) keine Tasten in fremde Fenster tippt.
 
 use crate::desktop::App;

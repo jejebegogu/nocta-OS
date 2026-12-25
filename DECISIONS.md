@@ -1503,7 +1503,23 @@ neueres xdg-desktop-portal-wlr (verworfen: nicht in Debian 13, eigene Auswahl fe
 **Folgen:** Das Paket nocta-desktop hängt von pipewire, wireplumber und xdg-desktop-portal ab.
 Grenzen in KI-CAST-001. Ersetzt D-043 für die Freigabe.
 
-## D-135 · 2026-12-25 · angenommen · Eigener Zwischenablage-Verlauf mit Bildern (statt cliphist)
+## D-135 · 2026-12-25 · angenommen · Öffnen- und Speichern-Dialoge anderer Apps über nocta-portal
+
+**Kontext:** Claude (Electron), Firefox und Flatpaks fragen Dateien über das Desktop-Portal
+(org.freedesktop.portal.FileChooser) an. Beantwortet hat das bisher xdg-desktop-portal-gtk mit
+einem englischen GTK-Dialog ohne Nocta-Look.
+**Entscheidung:** nocta-portal (D-134) bietet zusätzlich org.freedesktop.impl.portal.FileChooser
+(OpenFile, SaveFile, SaveFiles; files.rs) und zeigt die Dateiauswahl von Dateien
+(`nocta-files --pick JSON`, apps/files/pick.h und qml/Picker.qml): Orte, Pfad, Suche, Filter,
+Mehrfachauswahl, Name beim Speichern, Rückfrage vor dem Ersetzen, deutsche Texte (englische
+Standardtitel der Apps werden ersetzt). nocta-portals.conf leitet FileChooser an nocta.
+**Nachweis:** Electron 45 unter Wayland mit xdg-desktop-portal 1.18: showOpenDialog öffnet den
+Nocta-Dialog, zwei gewählte Bilder kommen als filePaths an; showSaveDialog liefert den Pfad.
+**Grenzen:** Apps, die GTK direkt und ohne Portal nutzen (ältere GTK-3-Apps), zeigen weiterhin den
+GTK-Dialog. Der Dialog ist ein eigenes Fenster, nicht an das App-Fenster gebunden (parent_window
+wird noch nicht ausgewertet).
+
+## D-136 · 2026-12-25 · angenommen · Eigener Zwischenablage-Verlauf mit Bildern (statt cliphist)
 **Kontext:** Der Auftraggeber will Bilder im Verlauf ganz sehen; bisher stand dort nur „Bild oder Datei“.
 Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch große Bildschirmfotos.
 **Entscheidung:** `nocta-ctl clipboard watch` sammelt über `wl-paste --watch` selbst. Jeder Eintrag ist

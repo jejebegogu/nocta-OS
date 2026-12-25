@@ -735,7 +735,7 @@ Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Noct
 Headless mit echtem cliphist/wl-clipboard geprüft (drei Texte kopiert, zweiten gewählt, liegt
 danach in der Zwischenablage; Emoji „he“ → 😍 kopiert). Einfügen passiert nicht automatisch
 (Strg+V nötig). Emoji sind einfarbig (Symbola), neuere Emoji (z. B. 🥰, 🥲) fehlen mangels
-Schrift. Seit D-135 zeigt der Verlauf Bilder; GIF, BMP, TIFF und SVG bleiben ohne Vorschau. Er liegt
+Schrift. Seit D-136 zeigt der Verlauf Bilder; GIF, BMP, TIFF und SVG bleiben ohne Vorschau. Er liegt
 unverschlüsselt in ~/.cache/nocta/clipboard, auch kopierte Passwörter, sofern der Passwortmanager sie
 nicht als vertraulich markiert. Der alte Verlauf in ~/.cache/cliphist bleibt nach der Übernahme liegen.
 Ausgeschnittene Dateien kommen aus dem Verlauf als Kopie zurück.
