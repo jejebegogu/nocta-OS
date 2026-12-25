@@ -503,7 +503,7 @@ fn kick_pointer(state: &mut Nocta) {
 }
 
 /// Eine App auf `output` hat ein neues Bild geliefert: gleich nach dem Bedienen der Clients zeichnen,
-/// statt bis zu 16 ms auf den Taktgeber zu warten (pacing.rs, D-135).
+/// statt bis zu 16 ms auf den Taktgeber zu warten (pacing.rs, D-136).
 pub fn kick_commit(state: &mut Nocta, output: &Output) {
     if !matches!(state.backend, Backend::Drm(_)) || state.commit_kicks.contains(output) {
         return;

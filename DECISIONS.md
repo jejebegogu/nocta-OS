@@ -1503,7 +1503,23 @@ neueres xdg-desktop-portal-wlr (verworfen: nicht in Debian 13, eigene Auswahl fe
 **Folgen:** Das Paket nocta-desktop hängt von pipewire, wireplumber und xdg-desktop-portal ab.
 Grenzen in KI-CAST-001. Ersetzt D-043 für die Freigabe.
 
-## D-135 · 2026-12-24 · angenommen · App-Bilder sofort zeichnen, Vollbild wie Wine/Proton es meldet
+## D-135 · 2026-12-25 · angenommen · Öffnen- und Speichern-Dialoge anderer Apps über nocta-portal
+
+**Kontext:** Claude (Electron), Firefox und Flatpaks fragen Dateien über das Desktop-Portal
+(org.freedesktop.portal.FileChooser) an. Beantwortet hat das bisher xdg-desktop-portal-gtk mit
+einem englischen GTK-Dialog ohne Nocta-Look.
+**Entscheidung:** nocta-portal (D-134) bietet zusätzlich org.freedesktop.impl.portal.FileChooser
+(OpenFile, SaveFile, SaveFiles; files.rs) und zeigt die Dateiauswahl von Dateien
+(`nocta-files --pick JSON`, apps/files/pick.h und qml/Picker.qml): Orte, Pfad, Suche, Filter,
+Mehrfachauswahl, Name beim Speichern, Rückfrage vor dem Ersetzen, deutsche Texte (englische
+Standardtitel der Apps werden ersetzt). nocta-portals.conf leitet FileChooser an nocta.
+**Nachweis:** Electron 45 unter Wayland mit xdg-desktop-portal 1.18: showOpenDialog öffnet den
+Nocta-Dialog, zwei gewählte Bilder kommen als filePaths an; showSaveDialog liefert den Pfad.
+**Grenzen:** Apps, die GTK direkt und ohne Portal nutzen (ältere GTK-3-Apps), zeigen weiterhin den
+GTK-Dialog. Der Dialog ist ein eigenes Fenster, nicht an das App-Fenster gebunden (parent_window
+wird noch nicht ausgewertet).
+
+## D-136 · 2026-12-24 · angenommen · App-Bilder sofort zeichnen, Vollbild wie Wine/Proton es meldet
 **Kontext:** The Last Caretaker (Proton) lief beim Auftraggeber mit rund 59 Bildern je Sekunde und
 ruckelte, Leiste und Dock lagen über dem Spiel. Im Code gefunden: (1) Unter DRM löste ein neues App-Bild
 kein Zeichnen aus, es wartete auf den 16-ms-Taktgeber oder einen laufenden VBlank. (2) smithay liest

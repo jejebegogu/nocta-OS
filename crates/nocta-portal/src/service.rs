@@ -277,6 +277,7 @@ fn choose(types: u32, app_id: &str, stop: &AtomicBool) -> Result<Option<Pick>, B
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let bus = zbus::blocking::connection::Builder::session()?
         .serve_at(PATH, ScreenCast { sessions: Sessions::default() })?
+        .serve_at(PATH, crate::files::FileChooser)?
         .name(BUS_NAME)?
         .build()?;
     // Bis der Sitzungsbus weg ist (Abmelden)

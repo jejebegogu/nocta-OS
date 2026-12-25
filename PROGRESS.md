@@ -19,11 +19,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-135)
+### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-136)
 - Neue App-Bilder warten nicht mehr auf den 16-ms-Takt; Proton-Spiele starten im echten Vollbild auf dem
   verlangten Bildschirm, Leiste und Dock treten zurück.
 - Nachweis: `pacing::tests` (Simulation), `tests/x11_games.rs` (schlägt ohne die Änderung fehl). Auf
   NVIDIA-Hardware und mit einem echten Proton-Spiel nicht geprüft (KI-GAME-001).
+### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
+- D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
+  Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests
+  nocta-portal files::tests. Mit der echten Claude-App noch nicht auf Hardware gesehen.
 ### 2026-12-24 · Bildschirm und Fenster teilen (D-134)
 - In Discord und allen anderen Apps scheiterte die Freigabe immer. Jetzt fragt ein eigenes Fenster mit
   Vorschaubildern, welcher Bildschirm oder welches Fenster geteilt wird.

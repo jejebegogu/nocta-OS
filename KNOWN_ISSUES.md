@@ -892,7 +892,7 @@ auswählen. Duplizieren rechnet das Bild für den zweiten Bildschirm auf dessen 
 verschiedenen Seitenverhältnissen mit schwarzen Balken.
 
 ## KI-GAME-001 · Proton-Spiele: Takt und Vollbild nur ohne echte Karte geprüft (2026-12-24)
-Sofortiges Zeichnen (D-135) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
+Sofortiges Zeichnen (D-136) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
 angezeigt, jetzt alle) und läuft im QEMU-Boot-Test mit; die Wirkung auf NVIDIA ist nicht gemessen.
 Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht mit Proton selbst.
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
