@@ -994,3 +994,8 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
 X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und
 überleben das Abmelden nicht.
+
+## KI-POWER-001 · Zuklappen: Bereitschaft am Framework Laptop 12 ungeklärt (2026-12-25)
+Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headless mit nachgestelltem Schalter. Warum der
+Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
+Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.

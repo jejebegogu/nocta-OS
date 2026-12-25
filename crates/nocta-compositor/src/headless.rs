@@ -49,8 +49,12 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32,
     let mut screens = Vec::new();
     let mut plugs = Vec::new();
     let mut x = 0;
+    // Tests: andere Anschlussnamen, z. B. `eDP-1` für ein Laptop-Display
+    let names = std::env::var("NOCTA_HEADLESS_NAMES").unwrap_or_default();
+    let names: Vec<&str> = names.split(',').filter(|n| !n.is_empty()).collect();
     for (i, &size) in sizes.iter().enumerate() {
-        let sc = new_screen(&mut renderer, state, format!("HEADLESS-{}", i + 1), size, x)?;
+        let name = names.get(i).map_or_else(|| format!("HEADLESS-{}", i + 1), |n| n.to_string());
+        let sc = new_screen(&mut renderer, state, name, size, x)?;
         x += (size.0 as f64 / sc.output.current_scale().fractional_scale()).round() as i32;
         plugs.push(Plug { name: sc.output.name(), size, dead: false });
         screens.push(sc);

@@ -2813,3 +2813,64 @@ fn projection_survives_a_restart_without_breaking_the_layout() {
     project(&d, "extend");
     assert_eq!(screens(&d), [("HEADLESS-1".to_string(), 0), ("HEADLESS-2".to_string(), 800)]);
 }
+
+// ---- Laptopdeckel (lid.rs, D-159) ----
+
+fn lid(c: &Compositor, closed: bool) -> serde_json::Value {
+    ipc(c, serde_json::json!({"cmd": "lid", "closed": closed}))
+}
+
+fn screen_is_off(c: &Compositor) -> bool {
+    ipc(c, serde_json::json!({"cmd": "idle"}))["screen_is_off"] == true
+}
+
+#[test]
+fn closing_the_lid_turns_the_screen_off_until_it_opens() {
+    let c = start_backend_env("lid-one", "headless", "800x600", &[("NOCTA_HEADLESS_NAMES", "eDP-1")]);
+    assert!(!screen_is_off(&c));
+    assert_eq!(lid(&c, true)["dark"], true);
+    assert!(screen_is_off(&c));
+    // Maus und Touchpad unter dem Deckel wecken nichts auf
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 50.0, "y": 60.0}));
+    assert!(screen_is_off(&c), "Maus schaltet bei geschlossenem Deckel ein");
+    assert_eq!(lid(&c, false)["dark"], false);
+    assert!(!screen_is_off(&c), "nach dem Aufklappen dunkel");
+    // Hängt der Schalter, holt eine Taste das Bild zurück
+    lid(&c, true);
+    tap(&c, KEY_P);
+    assert!(!screen_is_off(&c), "Taste schaltet nicht ein");
+    // Umgeklappt liegt das Display außen: ein gemeldeter Deckel zählt nicht
+    ipc(&c, serde_json::json!({"cmd": "tablet", "folded": true}));
+    lid(&c, true);
+    assert!(!screen_is_off(&c), "Tablet-Modus wird dunkel");
+    ipc(&c, serde_json::json!({"cmd": "tablet", "folded": false}));
+    assert!(screen_is_off(&c));
+}
+
+#[test]
+fn closing_the_lid_moves_everything_to_the_external_screen() {
+    let c = start_backend_env("lid-two", "headless", "800x600,640x480", &[("NOCTA_HEADLESS_NAMES", "eDP-1,HDMI-A-1")]);
+    let before = screens(&c);
+    assert_eq!(before.len(), 2);
+    lid(&c, true);
+    let closed = screens(&c);
+    assert_eq!(closed.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["HDMI-A-1"]);
+    assert!(!screen_is_off(&c), "der externe Bildschirm bleibt an");
+    lid(&c, false);
+    assert_eq!(screens(&c), before);
+    // Externen bei geschlossenem Deckel abziehen: nichts leuchtet unter dem Deckel
+    lid(&c, true);
+    let r = ipc(&c, serde_json::json!({"cmd": "hotplug", "action": "remove", "name": "HDMI-A-1"}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(screen_is_off(&c));
+    lid(&c, false);
+    assert!(!screen_is_off(&c));
+    assert_eq!(screens(&c).len(), 1);
+}
+
+#[test]
+fn lid_does_nothing_without_a_builtin_screen() {
+    let c = start("lid-none");
+    assert_eq!(lid(&c, true)["dark"], false);
+    assert!(!screen_is_off(&c));
+}
