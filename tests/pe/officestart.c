@@ -34,7 +34,8 @@ int main(int argc, char **argv) {
     CloseHandle(w);
     DWORD code = 0, n = 0;
     if (ok) {
-        ReadFile(r, text, sizeof text - 1, &n, NULL);
+        DWORD got = 0;
+        while (n < sizeof text - 1 && ReadFile(r, text + n, sizeof text - 1 - n, &got, NULL) && got) n += got;
         WaitForSingleObject(pi.hProcess, INFINITE);
         GetExitCodeProcess(pi.hProcess, &code);
     }
