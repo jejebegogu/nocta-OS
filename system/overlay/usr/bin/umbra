@@ -41,4 +41,6 @@ J
 fi
 # Als Standardbrowser meldet sich Umbra, nicht das versteckte Chromium
 export CHROME_DESKTOP=umbra.desktop
-exec "$browser" --class=umbra --user-data-dir="$profile" "$@"
+# Ohne Willkommensseite mit Google-Anmeldung und ohne ständige Frage nach dem Standardbrowser
+# (dafür gibt es Einstellungen → Browser)
+exec "$browser" --class=umbra --user-data-dir="$profile" --no-first-run --no-default-browser-check "$@"

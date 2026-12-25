@@ -44,6 +44,8 @@ def wait(what, check, seconds=60):
         except (OSError, ValueError, IndexError):
             pass
         time.sleep(0.5)
+    print("offen:", [(p["title"], p["url"]) for p in pages()])
+    print("Erweiterungen:", [str(p.relative_to(profile)) for p in (profile / "Extensions").glob("*/*")])
     sys.exit(f"FEHLER: {what}")
 
 
