@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lässt einen Stand auf dem PC des Nutzers bauen oder testen und wartet auf das Ergebnis (D-149, D-162).
+# Lässt einen Stand auf dem PC des Nutzers bauen oder testen und wartet auf das Ergebnis (D-149, D-163).
 #   packaging/pc-bau/warten.sh bau SHA ZIEL_VERZ   Update bauen und testen, Paket nach ZIEL_VERZ holen
 #   packaging/pc-bau/warten.sh test SHA            Tests eines eigenen Zweigs
 #   packaging/pc-bau/warten.sh mitlesen SHA        dasselbe, aber nur auf einen schon geschickten Test warten

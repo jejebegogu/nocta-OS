@@ -101,17 +101,17 @@ pub fn open(path: &Path, args: &[String]) -> i32 {
 // ---- XML --------------------------------------------------------------------------------------------
 
 /// Ein Element beim Lesen von vorn: Name ohne Namensraum, Attribute, Tiefe
-struct Tag<'a> {
-    name: &'a str,
+pub(crate) struct Tag<'a> {
+    pub name: &'a str,
     attrs: &'a str,
     /// Beginnt ein Element (auch ein leeres `<x/>`), statt eines zu beenden
-    opens: bool,
+    pub opens: bool,
     /// Text bis zum nächsten Element
     text: &'a str,
 }
 impl Tag<'_> {
     /// Wert eines Attributs; Namensräume zählen nicht
-    fn get(&self, name: &str) -> Option<String> {
+    pub fn get(&self, name: &str) -> Option<String> {
         let mut rest = self.attrs;
         while let Some((key, r)) = rest.split_once('=') {
             let r = r.trim_start();
@@ -128,7 +128,7 @@ impl Tag<'_> {
 fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
-fn tags(xml: &str) -> impl Iterator<Item = Tag<'_>> {
+pub(crate) fn tags(xml: &str) -> impl Iterator<Item = Tag<'_>> {
     let mut rest = xml;
     std::iter::from_fn(move || loop {
         rest = &rest[rest.find('<')?..];

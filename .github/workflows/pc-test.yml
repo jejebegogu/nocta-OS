@@ -1,5 +1,5 @@
 name: PC-Test
-# Testet einen eigenen Zweig auf dem PC des Nutzers, zusammengeführt mit dem aktuellen main (D-162).
+# Testet einen eigenen Zweig auf dem PC des Nutzers, zusammengeführt mit dem aktuellen main (D-163).
 # Aufgerufen wird das nur aus dem privaten Repo nocta-bau, siehe pc-bau.yml.
 on:
   workflow_call:

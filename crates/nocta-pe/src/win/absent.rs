@@ -2,19 +2,16 @@
 //! Windows-Bestandteile, die es in Nocta nicht gibt, mit den dafür vorgesehenen Fehlercodes.
 //!
 //! Viele Programme binden diese DLLs fest ein und weichen aus, wenn ihr erster Aufruf scheitert.
-//! Jede Funktion hier sagt die Wahrheit: Direct3D „nicht unterstützt“, keine Klasse der
-//! Windows-Laufzeit vorhanden, keine Bedienungshilfe hört zu (KI-PE-053).
+//! Jede Funktion hier sagt die Wahrheit: Direct3D „nicht unterstützt“, keine Bedienungshilfe hört zu (KI-PE-053).
 //!
 //! Quellen: Microsoft-Dokumentation „CreateDXGIFactory2“, „D3D11CreateDevice“, „DXGI_ERROR“,
-//! „RoGetActivationFactory“, „RoOriginateErrorW“, „UiaClientsAreListening“, „UiaLookupId“,
+//! „RoOriginateErrorW“, „UiaClientsAreListening“, „UiaLookupId“,
 //! „UiaRaiseAutomationEvent“, „UiaReturnRawElementProvider“, „WcsGetDefaultColorProfile“, „GetICMProfileW“.
 
 use crate::{teb, wow};
 
 const DXGI_ERROR_UNSUPPORTED: i32 = 0x887A_0004_u32 as i32;
-const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154_u32 as i32;
 const E_NOTIMPL: i32 = 0x8000_4001_u32 as i32;
-const E_POINTER: i32 = 0x8000_4003_u32 as i32;
 
 unsafe fn null_out(out: *mut u8) -> bool {
     if !out.is_null() {
@@ -57,17 +54,6 @@ unsafe extern "win64" fn D3D11CreateDevice(
 
 // ---- Windows-Laufzeit (WinRT) ---------------------------------------------------------------------
 
-/// Keine Klasse ist angemeldet. Programme fragen hier nach Benachrichtigungen, Teilen-Menü usw.
-pub(super) unsafe extern "win64" fn RoGetActivationFactory(_class: usize, _iid: usize, out: *mut u8) -> i32 {
-    if null_out(out) {
-        REGDB_E_CLASSNOTREG
-    } else {
-        E_POINTER
-    }
-}
-pub(super) unsafe extern "win64" fn RoActivateInstance(class: usize, out: *mut u8) -> i32 {
-    RoGetActivationFactory(class, 0, out)
-}
 /// Fehlertexte für einen Debugger; ohne einen bleibt der Aufruf wirkungslos und meldet FALSE
 pub(super) extern "win64" fn RoOriginateErrorW(_error: i32, _len: u32, _text: usize) -> i32 {
     0
@@ -278,16 +264,7 @@ pub fn d3d11_exports() -> super::ExportTable {
     t![D3D11CreateDevice]
 }
 pub fn winrt_exports() -> super::ExportTable {
-    t![
-        RoOriginateError,
-        RoOriginateLanguageException,
-        RoGetActivationFactory,
-        RoActivateInstance,
-        RoOriginateErrorW,
-        RoInitialize,
-        RoUninitialize,
-        CoCreateFreeThreadedMarshaler
-    ]
+    t![RoOriginateError, RoOriginateLanguageException, RoOriginateErrorW, RoInitialize, RoUninitialize, CoCreateFreeThreadedMarshaler]
 }
 pub fn oleacc_exports() -> super::ExportTable {
     t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]

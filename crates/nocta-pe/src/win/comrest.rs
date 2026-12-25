@@ -28,7 +28,7 @@ const DRAGDROP_S_CANCEL: i32 = 0x0004_0101;
 const STG_E_INVALIDPARAMETER: i32 = 0x8003_0057_u32 as i32;
 
 /// Methode `slot` der COM-Schnittstelle `obj` des Programms aufrufen
-unsafe fn method(obj: usize, slot: usize, args: &[usize]) -> usize {
+pub(super) unsafe fn method(obj: usize, slot: usize, args: &[usize]) -> usize {
     let vt = wow::get_ptr(obj as *const u8);
     let f = wow::get_ptr((vt as *const u8).add(slot * wow::ptr_size()));
     let mut a = vec![obj];

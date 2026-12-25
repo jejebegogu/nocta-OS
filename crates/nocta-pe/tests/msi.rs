@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PRODUCT: [&str; 2] = ["{11111111-2222-3333-4444-555555555501}", "{11111111-2222-3333-4444-555555555502}"];
+/// Kategorie veröffentlichter Komponenten (Tabelle PublishComponent)
+const CATEGORY: &str = "{6B1C7C5E-0A3B-4E0C-9E43-0D3C6E5A1B04}";
 const UPGRADE: &str = "{6B1C7C5E-0A3B-4E0C-9E43-0D3C6E5A1B01}";
 
 /// Cabinet mit einem ungepackten Ordner ([MS-CAB])
@@ -112,6 +114,13 @@ fn package(to: &Path, version: u32) {
         &[&["Haupt", "", "", "", "1", "1", "", "0"], &["Extra", "", "", "", "2", "1", "", "0"]],
     );
     table(&mut p, "FeatureComponents", "Feature_* Component_*", &[&["Haupt", "Programm"], &["Extra", "Extra"]]);
+    // Kategorie „Hilfe“: ein Text je Sprache, wie Office seine Sprachdateien veröffentlicht
+    table(
+        &mut p,
+        "PublishComponent",
+        "ComponentId* Qualifier* Component_* AppData Feature_",
+        &[&[CATEGORY, "1031", "Programm", "Deutsch", "Haupt"], &[CATEGORY, "1033", "Extra", "", "Extra"]],
+    );
     let text = format!("Version {version}\r\n");
     let size = text.len().to_string();
     table(
@@ -338,6 +347,8 @@ fn msi_dll_and_msiexec_from_programs() {
         "suche=0 {11111111-2222-3333-4444-555555555501}\nstand=5\nversion=1.0.0\nkeins_mehr=259\n",
         "besitzer=0 {11111111-2222-3333-4444-555555555501} dann=259 fremd=1607 unsinn=87\n",
         "oberflaeche=1 1\n",
+        "teil=0 1031 Deutsch\nteil=0 1033 \nteil=259\nkurz=234\n",
+        "nutzen=3 -1\nliefern=0 Liesmich.txt\nfehlt=1611 1607\n",
         "entfernen=0\nunbekannt=1605\nkein_paket=1619\n",
         "admin=0 erhoeht=0 shell=0\nsid_gleich=1 kennt=1\n",
         "admin=1 erhoeht=1 shell=1\nsid_gleich=1 kennt=1\nexitcode=70000\n",

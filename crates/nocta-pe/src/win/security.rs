@@ -156,6 +156,7 @@ fn token_info(class: u32) -> Option<Vec<u8>> {
             out.resize(head, 0);
             out.extend_from_slice(&sid);
         }
+        29 => out.extend_from_slice(&0u32.to_le_bytes()), // TokenIsAppContainer: Sandkasten für Store-Apps gibt es nicht
         _ => return None,
     }
     Some(out)

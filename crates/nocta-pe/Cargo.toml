@@ -39,6 +39,8 @@ msi = "0.11"
 cfb = "0.16"
 lzxd = "0.2"
 miniz_oxide = "0.8"
+idna = "1"
+icu_normalizer = "2"
 
 [[bin]]
 name = "nocta-run"

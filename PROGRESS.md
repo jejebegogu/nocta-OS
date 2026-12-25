@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-163)
+- `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
+- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …).
+
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.
@@ -313,6 +317,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: zwei neue Tests in `tests/everyday.rs`; Durchlauf mit echtem slurp/grim und einem
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
+
+### 2026-12-25 · XML-Leser für Windows-Programme (Windows-Thread)
+- xmllite.dll mit IXmlReader, dazu Funktionen der C-Laufzeit mit Gebietsschema (`_l`). OneNote startet damit das Windows App
+  SDK durch und fragt als Nächstes nach Direct3D und Direct2D (KI-PE-075).
+- Nachweis: `modern_runtime` (64 und 32 Bit), Unit-Tests in xmllite.rs.
+
+### 2026-12-25 · Startbedarf moderner Windows-Programme (Windows-Thread, D-161)
+- WinRT-Klassen aus dem Manifest, HSTRING-Aufbau wie C++/WinRT, veröffentlichte MSI-Komponenten, Domainnamen und
+  Normalformen, ausführliche Angaben zum Aktivierungskontext, `_o_`-Namen der C-Laufzeit. Behoben: Die geratenen
+  Ordinalzahlen 162 bis 166 der msi.dll waren falsch, jetzt gilt Microsofts Importbibliothek.
+- OneNote lädt damit das Windows App SDK und scheitert erst am fehlenden XML-Leser (KI-PE-075).
+- Nachweis: `modern_runtime`, `msi_dll_and_msiexec_from_programs` (64 und 32 Bit), Unit-Tests in hstring.rs und winrt.rs;
+  OneNote von Hand in der Wegwerf-Umgebung mit nachgebildeter Installation und Platzhaltern für noch Fehlendes.
 
 ### 2026-12-25 · OneNote geprüft, erste Startlücken geschlossen (Windows-Thread)
 - Microsofts aktuelles OneNote (16.0.20729) lädt alle Programmteile und startet, bricht aber beim Aufbau der Oberfläche ab,
