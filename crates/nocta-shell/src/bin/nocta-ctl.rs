@@ -53,6 +53,7 @@
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
 use nocta_design::look::{Look, Tint};
+use nocta_i18n::{tf, tr};
 use nocta_shell::{audio, control, notify, sysinfo};
 use serde_json::json;
 
@@ -64,7 +65,7 @@ fn main() {
             let s = control::read();
             let i = sysinfo::read();
             let m = nocta_design::motion::prefs();
-            let areas: Vec<_> = nocta_design::motion::AREAS.iter().map(|(k, n)| json!({"key": k, "name": n})).collect();
+            let areas: Vec<_> = nocta_design::motion::AREAS.iter().map(|(k, n)| json!({"key": k, "name": tr(n)})).collect();
             let motion = json!({"speed": m.speed, "all_off": m.all_off, "off": m.off, "areas": areas});
             // Farbschema, das das Desktop-Portal anderen Apps meldet (GSettings)
             let color_scheme = std::process::Command::new("gsettings")
@@ -128,8 +129,10 @@ fn main() {
             true
         }
         ["dock", "save", text] => match serde_json::from_str::<serde_json::Value>(text) {
-            Ok(v) if v["look"].is_object() => report(nocta_shell::dock::save_json(&v).map_err(|e| format!("nicht gespeichert: {e}"))),
-            _ => report(Err("ungültige Dock-Einstellung".into())),
+            Ok(v) if v["look"].is_object() => {
+                report(nocta_shell::dock::save_json(&v).map_err(|e| tf!("nicht gespeichert: {e}", "not saved: {e}")))
+            }
+            _ => report(Err(tr("ungültige Dock-Einstellung").into())),
         },
         ["start", rest @ ..] => {
             use nocta_shell::start::{Config, Position};
@@ -147,7 +150,7 @@ fn main() {
             };
             println!(
                 "{}",
-                json!({"ok": saved.is_ok(), "position": cfg.position.id(), "error": saved.as_ref().err().map(|e| format!("nicht gespeichert: {e}"))})
+                json!({"ok": saved.is_ok(), "position": cfg.position.id(), "error": saved.as_ref().err().map(|e| tf!("nicht gespeichert: {e}", "not saved: {e}"))})
             );
             saved.is_ok()
         }
@@ -170,7 +173,7 @@ fn main() {
                     true
                 }
                 Err(e) => {
-                    println!("{}", json!({"ok": false, "error": format!("Dock-Liste nicht schreibbar: {e}")}));
+                    println!("{}", json!({"ok": false, "error": tf!("Dock-Liste nicht schreibbar: {e}", "Dock list not writable: {e}")}));
                     false
                 }
             }
@@ -236,7 +239,7 @@ fn main() {
                     }
                 }
                 if let Err(e) = next.save() {
-                    println!("{}", json!({"ok": false, "error": format!("nicht gespeichert: {e}")}));
+                    println!("{}", json!({"ok": false, "error": tf!("nicht gespeichert: {e}", "not saved: {e}")}));
                     std::process::exit(1);
                 }
                 cfg = next;
@@ -290,7 +293,7 @@ fn main() {
                 "{}",
                 json!({
                     "ok": saved.is_ok(),
-                    "error": saved.as_ref().err().map(|e| format!("nicht gespeichert: {e}")),
+                    "error": saved.as_ref().err().map(|e| tf!("nicht gespeichert: {e}", "not saved: {e}")),
                     "kinds": Kind::ALL.iter().map(|k| json!({"id": k.id(), "name": k.name()})).collect::<Vec<_>>(),
                     "items": l.items.iter().map(|i| json!({"id": i.id, "kind": i.kind.id(), "name": i.kind.name()})).collect::<Vec<_>>(),
                     "pages": Page::ALL.iter().map(|p| json!({"id": p.id(), "name": p.name(), "on": c.pages.contains(p), "quick": c.quick.contains(p)})).collect::<Vec<_>>(),
@@ -309,12 +312,12 @@ fn main() {
                     Some(l) => {
                         json!({"ok": true, "places": l.iter().map(|(label, p)| json!({"label": label, "place": p.json()})).collect::<Vec<_>>()})
                     }
-                    None => json!({"ok": false, "error": "Die Ortssuche ist nicht erreichbar."}),
+                    None => json!({"ok": false, "error": tr("Die Ortssuche ist nicht erreichbar.")}),
                 },
                 ["set", place] => match serde_json::from_str(place).ok().and_then(|v| Place::from_json(&v)).map(|p| p.save()) {
                     Some(Ok(())) => json!({"ok": true}),
-                    Some(Err(e)) => json!({"ok": false, "error": format!("nicht gespeichert: {e}")}),
-                    None => json!({"ok": false, "error": "ungültiger Ort"}),
+                    Some(Err(e)) => json!({"ok": false, "error": tf!("nicht gespeichert: {e}", "not saved: {e}")}),
+                    None => json!({"ok": false, "error": tr("ungültiger Ort")}),
                 },
                 ["off"] => {
                     Place::clear();
@@ -377,7 +380,7 @@ fn main() {
                     r["ok"].as_bool() == Some(true)
                 }
                 None => {
-                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    println!("{}", json!({"ok": false, "error": tr("Compositor nicht erreichbar")}));
                     false
                 }
             }
@@ -403,7 +406,7 @@ fn main() {
                     r["ok"].as_bool() == Some(true)
                 }
                 None => {
-                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    println!("{}", json!({"ok": false, "error": tr("Compositor nicht erreichbar")}));
                     false
                 }
             }
@@ -413,7 +416,8 @@ fn main() {
             if let [mode] = rest {
                 req["mode"] = json!(mode);
             }
-            let r = nocta_shell::ipc_timeout(&req, 8000).unwrap_or_else(|| json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+            let r =
+                nocta_shell::ipc_timeout(&req, 8000).unwrap_or_else(|| json!({"ok": false, "error": tr("Compositor nicht erreichbar")}));
             println!("{r}");
             r["ok"].as_bool() == Some(true)
         }
@@ -443,7 +447,7 @@ fn main() {
                     r["ok"].as_bool() == Some(true)
                 }
                 None => {
-                    println!("{}", json!({"ok": false, "error": "Compositor nicht erreichbar"}));
+                    println!("{}", json!({"ok": false, "error": tr("Compositor nicht erreichbar")}));
                     false
                 }
             }
@@ -519,7 +523,7 @@ fn main() {
             let id = id.trim_end_matches(".desktop");
             match nocta_shell::desktop::load_all().into_iter().find(|a| a.id == id) {
                 Some(app) => report(nocta_shell::desktop::launch(&app).map_err(|e| e.to_string())),
-                None => report(Err(format!("App nicht gefunden: {id}"))),
+                None => report(Err(tf!("App nicht gefunden: {id}", "App not found: {id}"))),
             }
         }
         // Standard-Apps und Autostart (Einstellungen → Apps)
@@ -701,7 +705,7 @@ fn dock_json() -> serde_json::Value {
     v["outputs"] = json!(screens);
     v["widgets"] =
         json!(dock_widgets::Kind::ALL.iter().map(|k| json!({"id": format!("widget:{}", k.id()), "name": k.name()})).collect::<Vec<_>>());
-    v["spacers"] = json!(dock::SPACERS.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>());
+    v["spacers"] = json!(dock::SPACERS.iter().map(|(id, name)| json!({"id": id, "name": tr(name)})).collect::<Vec<_>>());
     v["sizes"] = json!([dock::MIN_SIZE, dock::MAX_SIZE]);
     let mut list: Vec<_> = apps.iter().filter(|a| !a.no_display).collect();
     list.sort_by_key(|a| a.name.to_lowercase());
@@ -804,7 +808,9 @@ fn sound(args: &[&str]) -> bool {
                 .map(|(name, cut)| json!({"ok": true, "source": format!("own:{name}"), "name": name, "cut": cut})),
         ),
         ["remove", name] => answer(sounds::remove(name).map(|_| sounds::state_json())),
-        _ => answer(Err("Aufruf: nocta-ctl sound [play AKTION | preview AKTION | try DATEI | set … | import DATEI | remove NAME]".into())),
+        _ => answer(Err(
+            tr("Aufruf: nocta-ctl sound [play AKTION | preview AKTION | try DATEI | set … | import DATEI | remove NAME]").into()
+        )),
     }
 }
 
@@ -880,8 +886,8 @@ fn bluetooth(args: &[&str]) -> bool {
             println!("{v}");
             r.is_ok()
         }
-        ["on"] => answer(bt::set_power(true).map(|_| "Bluetooth ist an".into())),
-        ["off"] => answer(bt::set_power(false).map(|_| "Bluetooth ist aus".into())),
+        ["on"] => answer(bt::set_power(true).map(|_| tr("Bluetooth ist an").into())),
+        ["off"] => answer(bt::set_power(false).map(|_| tr("Bluetooth ist aus").into())),
         ["pair", address] => answer(bt::pair(address)),
         ["connect", address] => answer(bt::connect(address)),
         ["disconnect", address] => answer(bt::disconnect(address)),

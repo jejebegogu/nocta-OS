@@ -56,7 +56,7 @@ ColumnLayout {
                 if (JSON.stringify(next) !== JSON.stringify(page.bt)) page.bt = next;
             } else if (tag === "bt-power") {
                 page.switching = false;
-                page.switchError = r.ok ? "" : (r.message || r.error || "Umschalten fehlgeschlagen");
+                page.switchError = r.ok ? "" : (r.message || r.error || qsTr("Umschalten fehlgeschlagen"));
                 page.refresh();
             } else if (tag.startsWith("bt-act:")) {
                 const address = tag.slice(7);
@@ -67,10 +67,10 @@ ColumnLayout {
         }
     }
     function kind(icon) {
-        const names = { "audio-headphones": "Kopfhörer", "audio-headset": "Headset", "audio-card": "Lautsprecher", "input-mouse": "Maus",
-            "input-keyboard": "Tastatur", "input-gaming": "Controller", "input-tablet": "Stift oder Tablet", "phone": "Handy",
-            "computer": "Computer", "camera-photo": "Kamera", "printer": "Drucker", "video-display": "Fernseher" };
-        return names[icon] || "Gerät";
+        const names = { "audio-headphones": qsTr("Kopfhörer"), "audio-headset": qsTr("Headset"), "audio-card": qsTr("Lautsprecher"), "input-mouse": qsTr("Maus"),
+            "input-keyboard": qsTr("Tastatur"), "input-gaming": qsTr("Controller"), "input-tablet": qsTr("Stift oder Tablet"), "phone": qsTr("Handy"),
+            "computer": qsTr("Computer"), "camera-photo": qsTr("Kamera"), "printer": qsTr("Drucker"), "video-display": qsTr("Fernseher") };
+        return names[icon] || qsTr("Gerät");
     }
 
     component DeviceRow: ColumnLayout {
@@ -89,8 +89,8 @@ ColumnLayout {
                 if (row.isBusy) return page.busyText;
                 if (page.notes[row.modelData.address]) return page.notes[row.modelData.address];
                 const parts = [page.kind(row.modelData.icon)];
-                if (row.modelData.connected) parts.push("verbunden");
-                if (typeof row.modelData.battery === "number") parts.push("Akku " + row.modelData.battery + " %");
+                if (row.modelData.connected) parts.push(qsTr("verbunden"));
+                if (typeof row.modelData.battery === "number") parts.push(qsTr("Akku ") + row.modelData.battery + " %");
                 return parts.join(" · ");
             }
             divider: !row.asks && row.index < row.count - 1
@@ -99,18 +99,18 @@ ColumnLayout {
                 TextButton {
                     visible: row.modelData.paired
                     enabled: page.busy === ""
-                    text: "Entfernen"
-                    onClicked: page.act("forget", row.modelData.address, "Wird entfernt …")
+                    text: qsTr("Entfernen")
+                    onClicked: page.act("forget", row.modelData.address, qsTr("Wird entfernt …"))
                 }
                 TextButton {
                     enabled: page.busy === ""
                     primary: !row.modelData.connected
-                    text: !row.modelData.paired ? "Koppeln" : row.modelData.connected ? "Trennen" : "Verbinden"
+                    text: !row.modelData.paired ? qsTr("Koppeln") : row.modelData.connected ? qsTr("Trennen") : qsTr("Verbinden")
                     onClicked: {
                         const a = row.modelData.address;
-                        if (!row.modelData.paired) page.act("pair", a, "Kopple …");
-                        else if (row.modelData.connected) page.act("disconnect", a, "Trenne …");
-                        else page.act("connect", a, "Verbinde …");
+                        if (!row.modelData.paired) page.act("pair", a, qsTr("Kopple …"));
+                        else if (row.modelData.connected) page.act("disconnect", a, qsTr("Trenne …"));
+                        else page.act("connect", a, qsTr("Verbinde …"));
                     }
                 }
             }
@@ -130,22 +130,22 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: page.question && page.question.event === "type"
-                    ? "Tippe diesen Code auf dem Gerät und drücke dort die Eingabetaste."
-                    : "Zeigt das andere Gerät denselben Code?"
+                    ? qsTr("Tippe diesen Code auf dem Gerät und drücke dort die Eingabetaste.")
+                    : qsTr("Zeigt das andere Gerät denselben Code?")
                 color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
             }
-            TextButton { visible: !!page.question && page.question.event === "confirm"; text: "Nein"; onClicked: page.answer(false) }
-            TextButton { visible: !!page.question && page.question.event === "confirm"; primary: true; text: "Ja, koppeln"; onClicked: page.answer(true) }
+            TextButton { visible: !!page.question && page.question.event === "confirm"; text: qsTr("Nein"); onClicked: page.answer(false) }
+            TextButton { visible: !!page.question && page.question.event === "confirm"; primary: true; text: qsTr("Ja, koppeln"); onClicked: page.answer(true) }
         }
     }
 
     NGroup {
         Layout.fillWidth: true
         NRow {
-            title: "Bluetooth"
-            subtitle: !page.bt ? "Wird abgefragt …" : !page.bt.present ? "Kein Bluetooth-Adapter erkannt"
-                : page.switching ? "Wird umgeschaltet …" : page.switchError !== "" ? page.switchError
-                : page.on ? "Eingeschaltet" : "Ausgeschaltet"
+            title: qsTr("Bluetooth")
+            subtitle: !page.bt ? qsTr("Wird abgefragt …") : !page.bt.present ? qsTr("Kein Bluetooth-Adapter erkannt")
+                : page.switching ? qsTr("Wird umgeschaltet …") : page.switchError !== "" ? page.switchError
+                : page.on ? qsTr("Eingeschaltet") : qsTr("Ausgeschaltet")
             divider: false
             NSwitch {
                 enabled: !!page.bt && page.bt.present && !page.switching
@@ -155,22 +155,22 @@ ColumnLayout {
         }
     }
     NGroup {
-        title: "Meine Geräte"
+        title: qsTr("Meine Geräte")
         visible: page.mine.length > 0
         Layout.fillWidth: true
         Repeater { model: page.mine; delegate: DeviceRow { count: page.mine.length } }
     }
     NGroup {
-        title: "In der Nähe"
+        title: qsTr("In der Nähe")
         visible: page.on
         Layout.fillWidth: true
         NRow {
-            title: "Neues Gerät"
-            subtitle: page.scanning ? "Suche läuft. Schalte am Gerät den Kopplungsmodus ein."
-                : page.near.length === 0 ? "Nichts gefunden. Ist das Gerät im Kopplungsmodus?" : "Nicht dabei? Kopplungsmodus einschalten und neu suchen."
+            title: qsTr("Neues Gerät")
+            subtitle: page.scanning ? qsTr("Suche läuft. Schalte am Gerät den Kopplungsmodus ein.")
+                : page.near.length === 0 ? qsTr("Nichts gefunden. Ist das Gerät im Kopplungsmodus?") : qsTr("Nicht dabei? Kopplungsmodus einschalten und neu suchen.")
             divider: page.near.length > 0
             TextButton {
-                text: page.scanning ? "Sucht …" : "Neu suchen"
+                text: page.scanning ? qsTr("Sucht …") : qsTr("Neu suchen")
                 enabled: !page.scanning && page.busy === ""
                 onClicked: page.scan()
             }

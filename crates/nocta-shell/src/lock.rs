@@ -5,6 +5,7 @@
 use crate::icons;
 use crate::text::{self, Weight};
 use nocta_design::{picture, tokens, wallpaper, Color};
+use nocta_i18n::tr;
 use tiny_skia::{Pixmap, Transform};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,7 +236,7 @@ pub fn render(
     }
     let fcy = fy + fh / 2.0;
     if typed == 0 {
-        let ph = "Passwort";
+        let ph = tr("Passwort");
         text::draw(&mut pm, ph, t.typography.size_body_lg as f32, Weight::Medium, fx + 20.0, fcy, t.color("text-tertiary"));
     }
     let n = typed.min(24);
@@ -258,14 +259,14 @@ pub fn render(
     let (msg, col) = match status {
         Status::Idle => (
             match mode {
-                Mode::Unlock => "Enter zum Entsperren",
-                Mode::Login { can_switch: true } => "Enter zum Anmelden · ← → Benutzer",
-                Mode::Login { can_switch: false } => "Enter zum Anmelden",
+                Mode::Unlock => tr("Enter zum Entsperren"),
+                Mode::Login { can_switch: true } => tr("Enter zum Anmelden · ← → Benutzer"),
+                Mode::Login { can_switch: false } => tr("Enter zum Anmelden"),
             }
             .to_string(),
             t.color("text-tertiary"),
         ),
-        Status::Checking => ("Wird geprüft …".to_string(), t.color("text-secondary")),
+        Status::Checking => (tr("Wird geprüft …").to_string(), t.color("text-secondary")),
         Status::Failed(m) => (m.clone(), t.color("danger")),
     };
     let ms = t.typography.size_caption as f32 + 1.0;
@@ -291,7 +292,7 @@ pub fn render(
                 None,
             );
         }
-        let label = POWER[i].0;
+        let label = tr(POWER[i].0);
         let lw = text::measure(label, bs, Weight::SemiBold);
         let col = if hot { t.color("text-primary") } else { t.color("text-secondary") };
         text::draw(&mut pm, label, bs, Weight::SemiBold, rx + (rw - lw) / 2.0, ry + rh / 2.0 - bs * 0.45, col);

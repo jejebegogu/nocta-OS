@@ -2,6 +2,7 @@
 //! prüfen und schreiben. Der Compositor (nocta-compositor/src/shortcuts.rs) liest dieselbe
 //! Datei und erkennt die Kürzel; hier stehen Prüfung und Hinweise auf Überschneidungen.
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -89,22 +90,29 @@ pub fn normalize_step(s: &str) -> Option<String> {
 }
 
 fn steps(v: &Value) -> Result<Vec<String>, String> {
-    let arr = v.as_array().ok_or("Tasten fehlen")?;
-    arr.iter().map(|x| x.as_str().and_then(normalize_step).ok_or_else(|| format!("Unbekannte Taste: {x}"))).collect()
+    let arr = v.as_array().ok_or(tr("Tasten fehlen"))?;
+    arr.iter().map(|x| x.as_str().and_then(normalize_step).ok_or_else(|| tf!("Unbekannte Taste: {x}", "Unknown key: {x}"))).collect()
 }
 
 /// Hinweis zu einer Tastenfolge: Überschneidung mit Programmen oder anderen Kürzeln
 fn hint(keys: &[String], others: &[(String, Vec<String>)]) -> Option<String> {
     for (label, o) in others {
         if o == keys {
-            return Some(format!("Schon belegt: {label}"));
+            return Some(tf!("Schon belegt: {label}", "Already assigned: {label}"));
         }
     }
     if let Some((_, what)) = APP_KEYS.iter().find(|(k, _)| keys.first().is_some_and(|f| f == k)) {
+        let what = tr(what);
         return Some(if keys.len() == 1 {
-            format!("Viele Programme nutzen das für „{what}“; dort geht es dann nicht mehr.")
+            tf!(
+                "Viele Programme nutzen das für „{what}“; dort geht es dann nicht mehr.",
+                "Many programs use this for “{what}”; it will stop working there."
+            )
         } else {
-            format!("Der erste Schritt ist in vielen Programmen „{what}“ und wird dort auch ausgelöst.")
+            tf!(
+                "Der erste Schritt ist in vielen Programmen „{what}“ und wird dort auch ausgelöst.",
+                "In many programs the first step is “{what}” and will also trigger there."
+            )
         });
     }
     None
@@ -117,6 +125,7 @@ pub fn state_json() -> String {
     let mut active: Vec<(String, Vec<String>)> = Vec::new();
     let mut builtins = Vec::new();
     for (id, def, name) in BUILTINS {
+        let name = tr(name);
         let over = v["builtin"].get(*id);
         let keys: Vec<String> = match over {
             Some(k) => steps(k).unwrap_or_default(),
@@ -156,24 +165,24 @@ pub fn state_json() -> String {
 fn describe(e: &Value) -> String {
     let arg = e["arg"].as_str().unwrap_or("");
     match e["action"].as_str().unwrap_or("") {
-        "app" => format!("App {arg}"),
-        "command" => format!("Befehl {arg}"),
-        "screenshot" => "Bildschirmfoto".into(),
-        "screenshot-area" => "Bildschirmfoto eines Bereichs".into(),
-        "setting" => format!("Einstellung {arg}"),
-        "builtin" => BUILTINS.iter().find(|(id, _, _)| *id == arg).map(|b| b.2.to_string()).unwrap_or_default(),
+        "app" => tf!("App {arg}", "App {arg}"),
+        "command" => tf!("Befehl {arg}", "Command {arg}"),
+        "screenshot" => tr("Bildschirmfoto").into(),
+        "screenshot-area" => tr("Bildschirmfoto eines Bereichs").into(),
+        "setting" => tf!("Einstellung {arg}", "Setting {arg}"),
+        "builtin" => BUILTINS.iter().find(|(id, _, _)| *id == arg).map(|b| tr(b.2).to_string()).unwrap_or_default(),
         _ => String::new(),
     }
 }
 
 /// Prüft und schreibt die ganze Datei (`{"custom":[…],"builtin":{id:[…]}}`).
 pub fn save(text: &str) -> Result<(), String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("Kein gültiges JSON: {e}"))?;
+    let v: Value = serde_json::from_str(text).map_err(|e| tf!("Kein gültiges JSON: {e}", "Not valid JSON: {e}"))?;
     let mut custom = Vec::new();
     for e in v["custom"].as_array().into_iter().flatten() {
         let keys = steps(&e["keys"])?;
         if keys.is_empty() {
-            return Err("Ein Kürzel hat keine Tasten.".into());
+            return Err(tr("Ein Kürzel hat keine Tasten.").into());
         }
         let action = e["action"].as_str().unwrap_or("");
         let arg = e["arg"].as_str().unwrap_or("").trim().to_string();
@@ -182,10 +191,10 @@ pub fn save(text: &str) -> Result<(), String> {
             "app" | "command" if !arg.is_empty() => {}
             "setting" if arg.split_whitespace().count() >= 2 => {}
             "builtin" if BUILTINS.iter().any(|(id, _, _)| *id == arg) => {}
-            "app" => return Err("Bitte eine App wählen.".into()),
-            "command" => return Err("Bitte einen Befehl eingeben.".into()),
-            "setting" => return Err("Einstellung als „Schlüssel Wert“ angeben, z. B. „dnd on“.".into()),
-            _ => return Err(format!("Unbekannte Aktion: {action}")),
+            "app" => return Err(tr("Bitte eine App wählen.").into()),
+            "command" => return Err(tr("Bitte einen Befehl eingeben.").into()),
+            "setting" => return Err(tr("Einstellung als „Schlüssel Wert“ angeben, z. B. „dnd on“.").into()),
+            _ => return Err(tf!("Unbekannte Aktion: {action}", "Unknown action: {action}")),
         }
         custom.push(json!({"keys": keys, "action": action, "arg": arg}));
     }
@@ -193,12 +202,12 @@ pub fn save(text: &str) -> Result<(), String> {
     if let Some(m) = v["builtin"].as_object() {
         for (id, keys) in m {
             if !BUILTINS.iter().any(|(b, _, _)| b == id) {
-                return Err(format!("Unbekanntes Nocta-Kürzel: {id}"));
+                return Err(tf!("Unbekanntes Nocta-Kürzel: {id}", "Unknown Nocta shortcut: {id}"));
             }
             builtin.insert(id.clone(), json!(steps(keys)?));
         }
     }
-    let p = path().ok_or("Kein Konfigurationsordner")?;
+    let p = path().ok_or(tr("Kein Konfigurationsordner"))?;
     std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
     let tmp = p.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(&json!({"custom": custom, "builtin": builtin})).unwrap())

@@ -1,6 +1,7 @@
 // Aktionen für installierte Apps im App-Center: Desktop-Eintrag finden, starten,
 // Desktop-Verknüpfung anlegen, ans Dock anheften (nocta-ctl dock) und eine Mitteilung schicken.
 #pragma once
+#include "i18n.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
@@ -53,7 +54,7 @@ public:
 
     Q_INVOKABLE QString iconOf(const QString &desktop) const { return field(desktop, "Icon"); }
     Q_INVOKABLE QString nameOf(const QString &desktop) const {
-        const QString lang = QLocale::system().name().section('_', 0, 0);
+        const QString lang = nocta::localeName().section('_', 0, 0);
         const QString loc = field(desktop, "Name[" + lang + "]");
         return loc.isEmpty() ? field(desktop, "Name") : loc;
     }
@@ -94,7 +95,7 @@ public:
     Q_INVOKABLE void notify(const QString &summary, const QString &body, const QString &icon) const {
         QDBusMessage m = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                                                         "org.freedesktop.Notifications", "Notify");
-        m << QString("App-Center") << uint(0) << icon << summary << body << QStringList() << QVariantMap{{"suppress-sound", true}} << int(-1);
+        m << QString(nocta::tr("App-Center")) << uint(0) << icon << summary << body << QStringList() << QVariantMap{{"suppress-sound", true}} << int(-1);
         QDBusConnection::sessionBus().call(m, QDBus::NoBlock);
     }
 

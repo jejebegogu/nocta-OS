@@ -5,6 +5,7 @@ use crate::desktop::App;
 use crate::icons;
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
+use nocta_i18n::tr;
 use tiny_skia::{Pixmap, Transform};
 
 pub const WIDTH: i32 = 620;
@@ -22,6 +23,9 @@ pub fn height() -> i32 {
 pub const SETTINGS_SEARCH: &str = "/usr/share/nocta/settings-search.json";
 const SETTINGS_PREFIX: &str = "nocta-settings:";
 
+/// Zusatz hinter dem Namen einer ganzen Seite
+const SETTINGS_SUFFIX: &str = " – Einstellungen";
+
 /// Einträge „Einstellung (Seite)“ aus settings-search.json; öffnen nocta-settings direkt an der
 /// Stelle (`--page SEITE --find TITEL`). Ohne Suchtext erscheinen sie nicht (siehe `score`).
 pub fn settings_entries(json: &str) -> Vec<App> {
@@ -32,17 +36,17 @@ pub fn settings_entries(json: &str) -> Vec<App> {
         let Some(page) = e["page"].as_str() else { continue };
         let title = e["title"].as_str();
         let name = match title {
-            Some(t) => format!("{t} ({page})"),
-            None => format!("{page} – Einstellungen"),
+            Some(t) => format!("{} ({})", tr(t), tr(page)),
+            None => format!("{}{}", tr(page), tr(SETTINGS_SUFFIX)),
         };
         let mut exec = format!("nocta-settings --page {}", quote(page));
         if let Some(t) = title {
             exec.push_str(&format!(" --find {}", quote(t)));
         }
         let mut keywords: Vec<String> = e["words"].as_str().unwrap_or("").split_whitespace().map(str::to_string).collect();
-        keywords.push(page.to_string());
-        if let Some(t) = title {
-            keywords.extend(t.split_whitespace().map(str::to_string));
+        // Beide Sprachen treffen, egal wie die Oberfläche eingestellt ist
+        for t in [Some(page), title].into_iter().flatten() {
+            keywords.extend([t, nocta_i18n::english(t).unwrap_or("")].iter().flat_map(|t| t.split_whitespace()).map(str::to_string));
         }
         let id = format!("{SETTINGS_PREFIX}{page}/{}", title.unwrap_or(""));
         if out.iter().any(|a| a.id == id) {
@@ -67,7 +71,7 @@ pub fn score(app: &App, q: &str) -> Option<u32> {
             return None;
         }
         let name = app.name.to_lowercase();
-        let own = name.trim_end_matches(" – einstellungen");
+        let own = name.trim_end_matches(tr(SETTINGS_SUFFIX).to_lowercase().as_str());
         return if own.starts_with(q) {
             Some(15)
         } else if own.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)) {
@@ -138,7 +142,7 @@ fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
 /// `sel_pos`: sichtbare Position der Auswahlmarke in Zeilen (gleitet zwischen Zeilen, siehe
 /// nocta-launcher); Text und „Enter“ folgen sofort `selected`.
 pub fn render(query: &str, hits: &[(&App, &Pixmap)], selected: usize, sel_pos: f32, first: usize, caret: bool) -> Vec<u8> {
-    render_with("Apps durchsuchen", query, hits, selected, sel_pos, first, caret)
+    render_with(tr("Apps durchsuchen"), query, hits, selected, sel_pos, first, caret)
 }
 
 /// Wie [`render`], mit eigenem Platzhalter (Zwischenablage, Emoji; picker.rs).
@@ -192,7 +196,7 @@ pub fn render_with(
     // Treffer
     let top = p + FIELD_H + p;
     if hits.is_empty() {
-        let msg = "Keine passende App gefunden";
+        let msg = tr("Keine passende App gefunden");
         let mw = text::measure(msg, t.typography.size_body as f32, Weight::Medium);
         text::draw(&mut pm, msg, t.typography.size_body as f32, Weight::Medium, (wf - mw) / 2.0, top + 40.0, t.color("text-tertiary"));
     }
@@ -217,7 +221,7 @@ pub fn render_with(
         let name = text::ellipsize(&app.name, t.typography.size_body_lg as f32, Weight::Medium, wf - nx - 2.0 * p - 60.0);
         text::draw(&mut pm, &name, t.typography.size_body_lg as f32, Weight::Medium, nx, y + ROW_H / 2.0, col);
         if row == selected {
-            let hint = "Enter";
+            let hint = tr("Enter");
             let hw = text::measure(hint, t.typography.size_caption as f32, Weight::Medium);
             text::draw(
                 &mut pm,

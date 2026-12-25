@@ -27,14 +27,14 @@ Flickable {
         spacing: Theme.spacingSm
 
         Text {
-            text: f.results.length ? "Suchergebnisse" : "Nichts gefunden"
+            text: f.results.length ? qsTr("Suchergebnisse") : qsTr("Nichts gefunden")
             color: Theme.colorTextPrimary
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold
         }
         Text {
             visible: !f.results.length
             Layout.fillWidth: true; wrapMode: Text.Wrap
-            text: "Zu „" + f.query.trim() + "“ gibt es keine Einstellung. Versuch ein anderes Wort, z. B. „WLAN“, „Lautstärke“ oder „Maus“."
+            text: qsTr("Zu „") + f.query.trim() + qsTr("“ gibt es keine Einstellung. Versuch ein anderes Wort, z. B. „WLAN“, „Lautstärke“ oder „Maus“.")
             color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
         }
 
@@ -89,7 +89,7 @@ Flickable {
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: hit.modelData.isPage ? "Seite" : hit.modelData.page + (hit.modelData.sub && hit.modelData.sub !== hit.modelData.page ? " · " + hit.modelData.sub : "")
+                        text: hit.modelData.isPage ? qsTr("Seite") : qsTr(hit.modelData.page) + (hit.modelData.sub && hit.modelData.sub !== qsTr(hit.modelData.page) ? " · " + hit.modelData.sub : "")
                         color: Theme.colorTextTertiary
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                     }

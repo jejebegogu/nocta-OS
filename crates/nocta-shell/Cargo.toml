@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+nocta-i18n = { path = "../nocta-i18n" }
 nocta-design = { path = "../nocta-design" }
 smithay-client-toolkit = "0.19"
 tiny-skia = "0.11"

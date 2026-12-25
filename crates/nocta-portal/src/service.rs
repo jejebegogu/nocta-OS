@@ -10,6 +10,7 @@
 
 use crate::cast::{self, Started};
 use crate::wl::{Capture, Pick, SCREEN, WINDOW};
+use nocta_i18n::tf;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -268,7 +269,7 @@ fn choose(types: u32, app_id: &str, stop: &AtomicBool) -> Result<Option<Pick>, B
     }
     let out = child.wait_with_output()?;
     if !out.status.success() {
-        return Err(format!("Auswahlfenster beendet mit {}", out.status).into());
+        return Err(tf!("Auswahlfenster beendet mit {}", "Selection window ended with {}", out.status).into());
     }
     let text = String::from_utf8(out.stdout)?;
     Ok(if text.trim().is_empty() { None } else { Some(serde_json::from_str(text.trim())?) })

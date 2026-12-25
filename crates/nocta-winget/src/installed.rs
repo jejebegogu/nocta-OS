@@ -3,6 +3,7 @@
 //! den Stand vor und nach dem Installer und merkt sich das Ergebnis je Paket als JSON-Datei.
 
 use crate::{Manifest, Result};
+use nocta_i18n::tf;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -64,7 +65,8 @@ pub struct Program {
 
 fn programs(nocta_run: &Path) -> Result<Vec<Program>> {
     let out = Command::new(nocta_run).arg("--programs").output().map_err(|e| format!("{}: {e}", nocta_run.display()))?;
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Liste der Windows-Programme unlesbar: {e}"))?;
+    let v: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| tf!("Liste der Windows-Programme unlesbar: {e}", "List of Windows programs not readable: {e}"))?;
     let text = |p: &Value, k: &str| p[k].as_str().map(String::from);
     let one = |p: &Value| Program {
         key: text(p, "key").unwrap_or_default(),
@@ -213,7 +215,8 @@ impl Store {
         v
     }
     pub fn find(&self, id: &str) -> Result<Record> {
-        Store::load(&self.file(id)).ok_or_else(|| format!("{id} wurde nicht über nocta-winget installiert"))
+        Store::load(&self.file(id))
+            .ok_or_else(|| tf!("{id} wurde nicht über nocta-winget installiert", "{id} was not installed through nocta-winget"))
     }
     pub fn remove(&self, r: &Record) -> Result<()> {
         std::fs::remove_file(self.file(&r.id)).map_err(|e| e.to_string())
@@ -228,24 +231,35 @@ pub fn uninstall_command(p: &Program, kind: &str) -> Result<String> {
     if let Some(q) = &p.quiet {
         return Ok(q.clone());
     }
-    let base = p.uninstall.as_ref().ok_or_else(|| format!("{} hat keinen Befehl zum Entfernen hinterlegt", p.name))?;
+    let base =
+        p.uninstall.as_ref().ok_or_else(|| tf!("{} hat keinen Befehl zum Entfernen hinterlegt", "{} has no uninstall command", p.name))?;
     match kind {
         "inno" => Ok(format!("{base} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")),
         "nullsoft" => Ok(format!("{base} /S")),
-        _ => Err(format!("{} lässt sich nicht still entfernen, bitte über das Startmenü des Programms deinstallieren", p.name)),
+        _ => Err(tf!(
+            "{} lässt sich nicht still entfernen, bitte über das Startmenü des Programms deinstallieren",
+            "{} can't be removed silently, please uninstall it through the program's start menu",
+            p.name
+        )),
     }
 }
 
 /// Paket still entfernen und warten, bis sein Eintrag verschwunden ist
 pub fn uninstall(nocta_run: &Path, r: &Record, mut progress: impl FnMut(f64)) -> Result<()> {
-    let key = r.key.as_ref().ok_or_else(|| format!("{} hat bei der Installation keinen Eintrag zum Entfernen angelegt", r.name))?;
+    let key = r.key.as_ref().ok_or_else(|| {
+        tf!(
+            "{} hat bei der Installation keinen Eintrag zum Entfernen angelegt",
+            "{} didn't create an uninstall entry when it was installed",
+            r.name
+        )
+    })?;
     let entry = || -> Result<Option<Program>> { Ok(programs(nocta_run)?.into_iter().find(|p| p.key.eq_ignore_ascii_case(key))) };
     // Schon auf anderem Weg entfernt: nichts mehr zu tun
     let Some(p) = entry()? else { return Ok(()) };
     let line = uninstall_command(&p, &r.kind)?;
     let code = run_windows(Command::new(nocta_run).arg("--command").arg(&line))?;
     if !is_success(code) {
-        return Err(format!("Entfernen endete mit Code {code} (Aufruf: {line})"));
+        return Err(tf!("Entfernen endete mit Code {code} (Aufruf: {line})", "Removing ended with code {code} (command: {line})"));
     }
     // NSIS kopiert sein Entfernungsprogramm nach Temp und arbeitet dort weiter, während der
     // gestartete Prozess schon beendet ist
@@ -253,7 +267,11 @@ pub fn uninstall(nocta_run: &Path, r: &Record, mut progress: impl FnMut(f64)) ->
     while entry()?.is_some() {
         let waited = start.elapsed().as_secs_f64();
         if waited > 120.0 {
-            return Err(format!("{} ist nach zwei Minuten immer noch eingetragen (Aufruf: {line})", r.name));
+            return Err(tf!(
+                "{} ist nach zwei Minuten immer noch eingetragen (Aufruf: {line})",
+                "{} is still registered after two minutes (command: {line})",
+                r.name
+            ));
         }
         progress(0.3 + 0.6 * waited / 120.0);
         std::thread::sleep(Duration::from_millis(500));

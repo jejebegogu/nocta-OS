@@ -35,15 +35,15 @@ ColumnLayout {
     Connections {
         target: sysconf
         function onFinished(key, code, message) {
-            if (key === "boot.hidden") page.hideError = code === 0 ? "" : code === 126 ? message : "Konnte nicht angewendet werden: " + message;
+            if (key === "boot.hidden") page.hideError = code === 0 ? "" : code === 126 ? message : qsTr("Konnte nicht angewendet werden: ") + message;
         }
     }
     function label(key, id) {
         const c = (byKey[key] ? byKey[key].choices : []).find(c => c.value === id);
         return c ? c.label : id;
     }
-    readonly property string status: mode === "timer" ? (def === "@last" ? "Zuletzt gestartetes System" : label("boot.default", def)) + " startet in " + val("boot.timeout", 5) + " s"
-                                   : mode === "wait" ? "Wartet auf deine Auswahl" : "Wird übersprungen, eine Taste beim Einschalten zeigt das Menü"
+    readonly property string status: mode === "timer" ? (def === "@last" ? qsTr("Zuletzt gestartetes System") : label("boot.default", def)) + qsTr(" startet in ") + val("boot.timeout", 5) + " s"
+                                   : mode === "wait" ? qsTr("Wartet auf deine Auswahl") : qsTr("Wird übersprungen, eine Taste beim Einschalten zeigt das Menü")
 
     component Note: Rectangle {
         property alias text: t.text
@@ -66,19 +66,19 @@ ColumnLayout {
     Text {
         visible: sysconf.available && !page.supported
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Dieses System wurde nicht über UEFI gestartet. Der Boot-Manager lässt sich hier nicht einstellen."
+        text: qsTr("Dieses System wurde nicht über UEFI gestartet. Der Boot-Manager lässt sich hier nicht einstellen.")
         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
     Note {
         visible: page.failed
         tint: Theme.colorDanger
-        text: "Beim letzten Start kam der grafische Boot-Manager nicht hoch, deshalb hat das schlichte Menü übernommen."
-        TextButton { text: "Nochmal versuchen"; enabled: sysconf.busy.indexOf("boot.graphical") < 0; onClicked: sysconf.set("boot.graphical", "true") }
+        text: qsTr("Beim letzten Start kam der grafische Boot-Manager nicht hoch, deshalb hat das schlichte Menü übernommen.")
+        TextButton { text: qsTr("Nochmal versuchen"); enabled: sysconf.busy.indexOf("boot.graphical") < 0; onClicked: sysconf.set("boot.graphical", "true") }
     }
     Note {
         visible: page.supported && page.next !== "none"
-        text: "Beim nächsten Start kommt einmalig " + page.label("boot.next", page.next) + "."
-        TextButton { text: "Jetzt neu starten"; primary: true; onClicked: snapshots.reboot() }
+        text: qsTr("Beim nächsten Start kommt einmalig ") + page.label("boot.next", page.next) + "."
+        TextButton { text: qsTr("Jetzt neu starten"); primary: true; onClicked: snapshots.reboot() }
     }
 
     // Vorschau
@@ -106,7 +106,7 @@ ColumnLayout {
             anchors.centerIn: parent; spacing: Theme.spacingLg
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Womit legen wir los?"; color: Theme.colorTextPrimary
+                text: qsTr("Womit legen wir los?"); color: Theme.colorTextPrimary
                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.Light
             }
             Row {
@@ -157,7 +157,7 @@ ColumnLayout {
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: page.graphical ? page.status : "Ausgeschaltet, es kommt das schlichte Textmenü"
+                text: page.graphical ? page.status : qsTr("Ausgeschaltet, es kommt das schlichte Textmenü")
                 color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
             }
         }
@@ -166,14 +166,14 @@ ColumnLayout {
     SysGroup {
         visible: page.supported
         Layout.fillWidth: true
-        group: "Boot-Manager"; title: ""
+        group: qsTr("Boot-Manager"); title: ""
         // Ein Countdown ohne Timer wäre eine Einstellung ohne Wirkung
         hidden: (page.mode === "timer" ? [] : ["boot.timeout"]).concat(page.graphical ? [] : ["boot.animations"], ["boot.hidden"])
     }
     NGroup {
         visible: page.supported && page.graphical && page.others.length > 0
         Layout.fillWidth: true
-        title: "Im Menü anzeigen"
+        title: qsTr("Im Menü anzeigen")
         Repeater {
             model: page.others
             delegate: NRow {
@@ -182,8 +182,8 @@ ColumnLayout {
                 required property int index
                 readonly property bool busy: sysconf.busy.indexOf("boot.hidden") >= 0
                 title: modelData.label
-                subtitle: busy ? "Wird angewendet …" : page.hideError !== "" ? page.hideError
-                    : page.hiddenIds.indexOf(modelData.value) >= 0 ? "Ausgeblendet. Auf der Platte bleibt alles, wie es ist." : ""
+                subtitle: busy ? qsTr("Wird angewendet …") : page.hideError !== "" ? page.hideError
+                    : page.hiddenIds.indexOf(modelData.value) >= 0 ? qsTr("Ausgeblendet. Auf der Platte bleibt alles, wie es ist.") : ""
                 divider: index < page.others.length - 1
                 NSwitch {
                     enabled: !other.busy

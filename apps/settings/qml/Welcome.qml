@@ -12,7 +12,7 @@ Window {
     width: 760; height: 540
     minimumWidth: 640; minimumHeight: 480
     visible: true
-    title: "Willkommen"
+    title: qsTr("Willkommen")
     color: "transparent"
 
     property int step: 0
@@ -108,10 +108,10 @@ Window {
                 }
             }
             Item { Layout.fillWidth: true }
-            Act { visible: win.step > 0; text: "Zurück"; onClicked: win.step-- }
+            Act { visible: win.step > 0; text: qsTr("Zurück"); onClicked: win.step-- }
             Act {
                 primary: true
-                text: win.step === win.steps - 1 ? "Los geht’s" : "Weiter"
+                text: win.step === win.steps - 1 ? qsTr("Los geht’s") : qsTr("Weiter")
                 onClicked: win.step === win.steps - 1 ? win.finish() : win.step++
             }
         }
@@ -123,8 +123,8 @@ Window {
             spacing: Theme.spacingMd
             Item { Layout.fillHeight: true }
             Text { text: "✦"; color: Theme.colorAccent; font.pixelSize: 44 }
-            Heading { text: "Willkommen bei Nocta" }
-            Body { text: "Ein paar Dinge zum Einrichten, dauert keine Minute. Alles hier findest du später auch in den Einstellungen; diesen Rundgang öffnet „Erste Schritte“ im Starter erneut." }
+            Heading { text: qsTr("Willkommen bei Nocta") }
+            Body { text: qsTr("Ein paar Dinge zum Einrichten, dauert keine Minute. Alles hier findest du später auch in den Einstellungen; diesen Rundgang öffnet „Erste Schritte“ im Starter erneut.") }
             Item { Layout.fillHeight: true }
         }
     }
@@ -133,9 +133,9 @@ Window {
         ColumnLayout {
             spacing: Theme.spacingMd
             Item { Layout.fillHeight: true }
-            Heading { text: "Dein Bildschirm" }
-            Body { text: "Nocta nimmt beim Start die höchste Bildrate, die dein Monitor kann. Auflösung, Größe von Schrift und Fenstern (Zoom), Nachtlicht und weitere Bildschirme stellst du unter Anzeige ein. Auf einem breiten Monitor rasten Fenster mit Super+← oder Super+→ mehrfach in Hälften, Dritteln und zwei Dritteln ein." }
-            Act { text: "Anzeige öffnen"; onClicked: ctl.launchWith("nocta-settings", ["--page", "Anzeige"]) }
+            Heading { text: qsTr("Dein Bildschirm") }
+            Body { text: qsTr("Nocta nimmt beim Start die höchste Bildrate, die dein Monitor kann. Auflösung, Größe von Schrift und Fenstern (Zoom), Nachtlicht und weitere Bildschirme stellst du unter Anzeige ein. Auf einem breiten Monitor rasten Fenster mit Super+← oder Super+→ mehrfach in Hälften, Dritteln und zwei Dritteln ein.") }
+            Act { text: qsTr("Anzeige öffnen"); onClicked: ctl.launchWith("nocta-settings", ["--page", qsTr("Anzeige")]) }
             Item { Layout.fillHeight: true }
         }
     }
@@ -144,12 +144,12 @@ Window {
         ColumnLayout {
             spacing: Theme.spacingMd
             Item { Layout.fillHeight: true }
-            Heading { text: "Apps holen" }
-            Body { text: "Im App-Center findest du Steam, Discord, Spotify, Claude, ChatGPT, Obsidian, WhatsApp und Tausende weitere Apps aus Debian und Flathub. Viele Windows-Programme lassen sich dort ebenfalls installieren. Welche App Links, Bilder, Videos oder PDFs öffnet und was beim Anmelden startet, legst du unter Einstellungen → Apps fest." }
+            Heading { text: qsTr("Apps holen") }
+            Body { text: qsTr("Im App-Center findest du Steam, Discord, Spotify, Claude, ChatGPT, Obsidian, WhatsApp und Tausende weitere Apps aus Debian und Flathub. Viele Windows-Programme lassen sich dort ebenfalls installieren. Welche App Links, Bilder, Videos oder PDFs öffnet und was beim Anmelden startet, legst du unter Einstellungen → Apps fest.") }
             RowLayout {
                 spacing: Theme.spacingMd
-                Act { primary: true; text: "App-Center öffnen"; onClicked: ctl.launch("nocta-store") }
-                Act { text: "Standard-Apps"; onClicked: ctl.launchWith("nocta-settings", ["--page", "Apps"]) }
+                Act { primary: true; text: qsTr("App-Center öffnen"); onClicked: ctl.launch("nocta-store") }
+                Act { text: qsTr("Standard-Apps"); onClicked: ctl.launchWith("nocta-settings", ["--page", qsTr("Apps")]) }
             }
             Item { Layout.fillHeight: true }
         }
@@ -159,12 +159,12 @@ Window {
         ColumnLayout {
             spacing: Theme.spacingMd
             Item { Layout.fillHeight: true }
-            Heading { text: "Updates und Sicherheit" }
-            Body { text: "Sicherheitsupdates installiert Nocta von selbst. Vor jedem größeren Update entsteht ein Schnappschuss, zu dem du unter Wiederherstellung zurückkehren kannst, falls etwas nicht mehr läuft." }
+            Heading { text: qsTr("Updates und Sicherheit") }
+            Body { text: qsTr("Sicherheitsupdates installiert Nocta von selbst. Vor jedem größeren Update entsteht ein Schnappschuss, zu dem du unter Wiederherstellung zurückkehren kannst, falls etwas nicht mehr läuft.") }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingMd
-                Body { text: "Mitteilung, wenn weitere Updates bereitliegen"; color: Theme.colorTextPrimary }
+                Body { text: qsTr("Mitteilung, wenn weitere Updates bereitliegen"); color: Theme.colorTextPrimary }
                 NSwitch { checked: win.st.update_check !== false; onToggled: ctl.set("update_check", checked ? "on" : "off") }
             }
             Item { Layout.fillHeight: true }
@@ -174,24 +174,24 @@ Window {
         id: keys
         ColumnLayout {
             spacing: Theme.spacingSm
-            Heading { text: "Die wichtigsten Tastenkürzel" }
-            Body { text: "Super ist die Windows-Taste."; Layout.bottomMargin: Theme.spacingSm }
+            Heading { text: qsTr("Die wichtigsten Tastenkürzel") }
+            Body { text: qsTr("Super ist die Windows-Taste."); Layout.bottomMargin: Theme.spacingSm }
             GridLayout {
                 columns: 2
                 columnSpacing: Theme.spacingLg; rowSpacing: 10
                 Layout.fillWidth: true
                 Repeater {
                     model: [
-                        [["Super"], "Startmenü öffnen, einfach lostippen sucht"],
-                        [["Alt", "Tab"], "Zwischen Fenstern wechseln, mit Vorschau"],
-                        [["Super", "← → ↑ ↓"], "Fenster einrasten, maximieren, minimieren"],
-                        [["Super", "E"], "Dateien"],
-                        [["Super", "D"], "Schreibtisch zeigen"],
-                        [["Super", "V"], "Zwischenablage-Verlauf"],
-                        [["Super", "."], "Emoji"],
-                        [["Super", "Umschalt", "S"], "Bildschirmfoto eines Bereichs"],
-                        [["Super", "L"], "Sperren"],
-                        [["Super", "Q"], "Fenster schließen"]
+                        [[qsTr("Super")], qsTr("Startmenü öffnen, einfach lostippen sucht")],
+                        [[qsTr("Alt"), qsTr("Tab")], qsTr("Zwischen Fenstern wechseln, mit Vorschau")],
+                        [[qsTr("Super"), "← → ↑ ↓"], qsTr("Fenster einrasten, maximieren, minimieren")],
+                        [[qsTr("Super"), "E"], qsTr("Dateien")],
+                        [[qsTr("Super"), "D"], qsTr("Schreibtisch zeigen")],
+                        [[qsTr("Super"), "V"], qsTr("Zwischenablage-Verlauf")],
+                        [[qsTr("Super"), "."], qsTr("Emoji")],
+                        [[qsTr("Super"), qsTr("Umschalt"), "S"], qsTr("Bildschirmfoto eines Bereichs")],
+                        [[qsTr("Super"), "L"], qsTr("Sperren")],
+                        [[qsTr("Super"), "Q"], qsTr("Fenster schließen")]
                     ]
                     delegate: RowLayout {
                         required property var modelData

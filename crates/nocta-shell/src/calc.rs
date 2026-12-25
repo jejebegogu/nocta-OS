@@ -187,7 +187,7 @@ pub fn pretty(s: &str) -> String {
         }
         let sci = c[i] == 'e' && i > 0 && c[i - 1].is_ascii_digit();
         if c[i] != '^' && !sci {
-            out.push(c[i]);
+            out.push(if c[i] == ',' && !nocta_i18n::german() { '.' } else { c[i] });
             i += 1;
             continue;
         }

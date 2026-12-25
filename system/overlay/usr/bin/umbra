@@ -4,10 +4,13 @@
 # Chrome Web Store. Thema und Startseite: design/chromium/generate.py,
 # Glas-Tabs: Compositor (decorations::browser_strip).
 set -eu
+# shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
+. "${0%/*}/../lib/nocta/i18n.sh"
 browser=${UMBRA_CHROMIUM:-chromium}
 if ! command -v "$browser" >/dev/null; then
     echo "umbra: Chromium fehlt (sudo apt install chromium chromium-l10n)" >&2
-    notify-send -a Umbra "Umbra kann nicht starten" "Das Paket chromium fehlt. Installiere es im App-Center." 2>/dev/null || true
+    notify-send -a Umbra "$(t "Umbra kann nicht starten" "Umbra can't start")" \
+        "$(t "Das Paket chromium fehlt. Installiere es im App-Center." "The chromium package is missing. Install it in the App Center.")" 2>/dev/null || true
     exit 1
 fi
 profile="${XDG_CONFIG_HOME:-$HOME/.config}/umbra"

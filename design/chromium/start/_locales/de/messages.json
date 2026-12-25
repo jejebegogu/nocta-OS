@@ -1,0 +1,8 @@
+{
+  "name": { "message": "Umbra-Startseite" },
+  "description": { "message": "Neuer Tab von Umbra (Berge bei Nacht, der Mond und die Suche) und Videos als Bild-in-Bild" },
+  "pip": { "message": "Video als Bild-in-Bild" },
+  "title": { "message": "Neuer Tab" },
+  "placeholder": { "message": "Suchen oder Adresse eingeben" },
+  "search": { "message": "Suchen" }
+}

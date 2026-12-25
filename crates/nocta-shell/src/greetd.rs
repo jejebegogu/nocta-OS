@@ -2,6 +2,7 @@
 //! JSON. greetd führt PAM selbst aus; der Greeter beantwortet nur dessen Fragen.
 //! Protokoll: greetd-ipc(7).
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -51,8 +52,9 @@ pub fn login(sock: &Path, user: &str, password: &str, cmd: &[String]) -> Result<
                     // noch nicht beantworten – ehrlich abbrechen statt raten.
                     Some("secret") => {
                         let _ = send(&mut s, &json!({"type": "cancel_session"}));
-                        return Err(LoginError::System(format!(
+                        return Err(LoginError::System(tf!(
                             "weitere Abfrage nicht unterstützt: {}",
+                            "further prompt not supported: {}",
                             r["auth_message"].as_str().unwrap_or("")
                         )));
                     }
@@ -67,10 +69,10 @@ pub fn login(sock: &Path, user: &str, password: &str, cmd: &[String]) -> Result<
                 return Err(if r["error_type"] == "auth_error" {
                     LoginError::Denied
                 } else {
-                    LoginError::System(r["description"].as_str().unwrap_or("unbekannter Fehler").to_string())
+                    LoginError::System(r["description"].as_str().unwrap_or(tr("unbekannter Fehler")).to_string())
                 });
             }
-            other => return Err(LoginError::System(format!("unerwartete Antwort: {other:?}"))),
+            other => return Err(LoginError::System(tf!("unerwartete Antwort: {other:?}", "unexpected answer: {other:?}"))),
         }
     }
     send(&mut s, &json!({"type": "start_session", "cmd": cmd, "env": []})).map_err(sys)?;
@@ -78,7 +80,7 @@ pub fn login(sock: &Path, user: &str, password: &str, cmd: &[String]) -> Result<
     if r["type"] == "success" {
         Ok(())
     } else {
-        Err(LoginError::System(r["description"].as_str().unwrap_or("Sitzung startet nicht").to_string()))
+        Err(LoginError::System(r["description"].as_str().unwrap_or(tr("Sitzung startet nicht")).to_string()))
     }
 }
 

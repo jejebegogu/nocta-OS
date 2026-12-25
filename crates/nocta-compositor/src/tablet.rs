@@ -11,6 +11,7 @@
 use crate::decorations;
 use crate::outputs::{self, OutputConf};
 use crate::state::Nocta;
+use nocta_i18n::tf;
 use smithay::desktop::Window;
 use smithay::reexports::calloop::channel::{channel, Event};
 use smithay::utils::{Logical, Point, Rectangle, Transform};
@@ -166,7 +167,7 @@ impl Nocta {
         self.sensor_update();
         self.apply_rotation();
         self.needs_redraw = true;
-        save(&c).map_err(|e| format!("Speichern: {e}"))
+        save(&c).map_err(|e| tf!("Speichern: {e}", "Saving: {e}"))
     }
 
     /// Lagesensor starten oder anhalten, je nachdem ob gerade gedreht werden darf

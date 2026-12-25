@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "procs.h"
 #include <QDir>
 #include <QFile>
@@ -100,10 +101,10 @@ QVariantList Procs::refresh() {
 }
 
 QString Procs::stop(int pid, bool force) const {
-    if (pid <= 1) return "Dieser Prozess kann nicht beendet werden";
+    if (pid <= 1) return nocta::tr("Dieser Prozess kann nicht beendet werden");
     if (::kill(pid, force ? SIGKILL : SIGTERM) == 0) return {};
-    if (errno == EPERM) return "Keine Berechtigung – der Prozess gehört einem anderen Benutzer";
-    if (errno == ESRCH) return "Der Prozess läuft nicht mehr";
+    if (errno == EPERM) return nocta::tr("Keine Berechtigung – der Prozess gehört einem anderen Benutzer");
+    if (errno == ESRCH) return nocta::tr("Der Prozess läuft nicht mehr");
     return QString::fromLocal8Bit(strerror(errno));
 }
 

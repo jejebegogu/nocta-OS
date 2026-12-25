@@ -14,6 +14,7 @@ use crate::outputs::empty_buffer;
 use crate::render::NoctaElement;
 use crate::state::Nocta;
 use crate::tablet::OskMode;
+use nocta_i18n::tr;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{KeyState, TouchSlot};
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
@@ -141,7 +142,7 @@ fn special(code: u32) -> Option<&'static str> {
         14 => "backspace",
         15 => "Tab",
         28 => "enter",
-        CTRL => "Strg",
+        CTRL => tr("Strg"),
         SHIFT => "shift",
         ALTGR => "@€{",
         103 => "up",

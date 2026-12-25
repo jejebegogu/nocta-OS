@@ -16,12 +16,21 @@ enable_testing()
 qt_add_executable(pk-test test_pk.cpp pk.h pk.cpp)
 target_link_libraries(pk-test PRIVATE Qt6::Gui Qt6::DBus Qt6::Test)
 add_test(NAME pk-test COMMAND pk-test)
+set_tests_properties(pk-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
 
 qt_add_executable(winget-test tests/test_winget.cpp winget.h)
 target_compile_definitions(winget-test PRIVATE FAKE_WINGET="${CMAKE_CURRENT_SOURCE_DIR}/tests/fake-nocta-winget")
 target_link_libraries(winget-test PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME winget-test COMMAND winget-test)
+set_tests_properties(winget-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
 
 qt_add_executable(appstream-test tests/test_appstream.cpp appstream.h)
 target_link_libraries(appstream-test PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME appstream-test COMMAND appstream-test)
+set_tests_properties(appstream-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
+# Übersetzungen (D-158)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
+nocta_i18n(nocta-store)
+nocta_i18n(pk-test)
+nocta_i18n(winget-test)
+nocta_i18n(appstream-test)

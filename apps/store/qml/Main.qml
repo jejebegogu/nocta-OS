@@ -11,7 +11,7 @@ Window {
     width: 1120; height: 700
     minimumWidth: 640; minimumHeight: 420
     visible: true
-    title: "App-Center"
+    title: qsTr("App-Center")
     color: "transparent"
 
     property int page: startPage
@@ -26,16 +26,16 @@ Window {
         function onFinished(action, ok) {
             if (action === "resolve" && win.page === 1) pk.getUpdates()
             if (action === "install") win.finishedInstall(ok, pk.target.split(";")[0], ok ? actions.desktopForPackage(pk.target.split(";")[0]) : "")
-            if (action === "remove") win.say(ok ? "Entfernt" : "Entfernen fehlgeschlagen")
-            if (action === "update") win.say(ok ? "Alle Updates installiert" : "Aktualisierung fehlgeschlagen")
+            if (action === "remove") win.say(ok ? qsTr("Entfernt") : qsTr("Entfernen fehlgeschlagen"))
+            if (action === "update") win.say(ok ? qsTr("Alle Updates installiert") : qsTr("Aktualisierung fehlgeschlagen"))
         }
     }
     function say(t) { notice = t; noticeTimer.restart() }
     // Nach einer Installation: Mitteilung ans System (auch wenn das Fenster im Hintergrund ist)
     function finishedInstall(ok, name, desktop) {
         const shown = desktop ? actions.nameOf(desktop) : name
-        if (ok) actions.notify(shown + " ist installiert", desktop ? "Bereit zum Öffnen – im Starter oder hier im App-Center." : "Installation abgeschlossen.", desktop ? actions.iconOf(desktop) : "nocta-store")
-        else win.say("Installation von " + shown + " fehlgeschlagen")
+        if (ok) actions.notify(shown + qsTr(" ist installiert"), desktop ? qsTr("Bereit zum Öffnen – im Starter oder hier im App-Center.") : qsTr("Installation abgeschlossen."), desktop ? actions.iconOf(desktop) : "nocta-store")
+        else win.say(qsTr("Installation von ") + shown + qsTr(" fehlgeschlagen"))
     }
     Connections {
         target: appinst
@@ -43,7 +43,7 @@ Window {
             const e = popular.apps.find(a => a.id === appinst.target)
             const n = e ? e.name : appinst.target
             if (action === "install") win.finishedInstall(ok, n, appinst.desktop)
-            if (action === "remove") win.say(ok ? n + " entfernt" : "Entfernen fehlgeschlagen: " + appinst.error)
+            if (action === "remove") win.say(ok ? n + qsTr(" entfernt") : qsTr("Entfernen fehlgeschlagen: ") + appinst.error)
             popular.refresh()
         }
     }
@@ -51,7 +51,7 @@ Window {
         target: flathub
         function onFinished(action, ok) {
             if (action === "install") win.finishedInstall(ok, flathub.detail.name || flathub.target, ok ? (flathub.desktop || actions.desktopForFlatpak(flathub.target)) : "")
-            if (action === "remove") win.say(ok ? "Entfernt" : "Entfernen fehlgeschlagen: " + flathub.error)
+            if (action === "remove") win.say(ok ? qsTr("Entfernt") : qsTr("Entfernen fehlgeschlagen: ") + flathub.error)
         }
     }
     Connections {
@@ -71,11 +71,11 @@ Window {
     }
     AppMenu {
         id: appMenu
-        onShortcut: win.say(actions.createShortcut(desktop) !== "" ? "Verknüpfung liegt auf dem Desktop" : "Verknüpfung konnte nicht angelegt werden")
-        onPin: win.say(actions.pin(desktop) ? "Im Dock angeheftet" : "Anheften hat nicht geklappt (nocta-ctl fehlt?)")
+        onShortcut: win.say(actions.createShortcut(desktop) !== "" ? qsTr("Verknüpfung liegt auf dem Desktop") : qsTr("Verknüpfung konnte nicht angelegt werden"))
+        onPin: win.say(actions.pin(desktop) ? qsTr("Im Dock angeheftet") : qsTr("Anheften hat nicht geklappt (nocta-ctl fehlt?)"))
         onUninstall: if (win.menuUninstall) win.menuUninstall()
     }
-    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
+    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", Qt.locale().decimalPoint) + " MB" : Math.max(1, Math.round(b / 1024)) + qsTr(" kB") }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.notice = "" }
     onActiveChanged: if (active) popular.refresh() // nach einer Installation im Terminal
     onPageChanged: if (page === 1 && !pk.busy) pk.getUpdates()
@@ -91,9 +91,9 @@ Window {
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.colorDivider }
             Column {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd; spacing: 2
-                Text { text: "App-Center"; color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+                Text { text: qsTr("App-Center"); color: Theme.colorTextPrimary; leftPadding: Theme.spacingSm; topPadding: Theme.spacingXs; bottomPadding: Theme.spacingMd; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
                 Repeater {
-                    model: [ { n: "Entdecken", g: "search" }, { n: "Updates", g: "download" }, { n: "Windows-Apps", g: "desktop" }, { n: "Flathub", g: "globe" } ]
+                    model: [ { n: qsTr("Entdecken"), g: "search" }, { n: qsTr("Updates"), g: "download" }, { n: qsTr("Windows-Apps"), g: "desktop" }, { n: qsTr("Flathub"), g: "globe" } ]
                     delegate: Rectangle {
                         required property var modelData
                         required property int index
@@ -134,8 +134,8 @@ Window {
                     NGlyph { anchors.centerIn: parent; width: 28; height: 28; name: "download"; color: Theme.colorTextTertiary }
                 }
                 Item { width: 1; height: 6 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "PackageKit ist nicht erreichbar"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: "Ohne den Paketdienst (packagekit, System-D-Bus) kann hier nichts gesucht oder installiert werden."; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("PackageKit ist nicht erreichbar"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Ohne den Paketdienst (packagekit, System-D-Bus) kann hier nichts gesucht oder installiert werden."); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             }
 
             // Entdecken (beliebte Apps gehen auch ohne PackageKit)
@@ -152,11 +152,11 @@ Window {
                         id: search
                         anchors.left: sg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                         color: Theme.colorTextPrimary; clip: true; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
-                        Accessible.name: "Apps suchen"
+                        Accessible.name: qsTr("Apps suchen")
                         focus: true
                         onAccepted: if (text.trim() && !pk.busy) { win.lastQuery = text.trim(); pk.search(win.lastQuery) }
                         Keys.onEscapePressed: { text = ""; win.lastQuery = ""; pk.resolve(win.recommended) }
-                        Text { visible: !parent.text; text: "Programme suchen – z. B. Bildbearbeitung, gimp, vlc"; color: Theme.colorTextTertiary; font: parent.font }
+                        Text { visible: !parent.text; text: qsTr("Programme suchen – z. B. Bildbearbeitung, gimp, vlc"); color: Theme.colorTextTertiary; font: parent.font }
                     }
                 }
                 // Beliebt und Empfohlen scrollen gemeinsam (Nutzerwunsch 2026-12-24); nur die Suche
@@ -191,7 +191,7 @@ Window {
                     // Beliebt (D-054): Apps mit eigener Installation aus der Quelle des Herstellers
                     Text {
                         visible: !win.lastQuery
-                        text: "Beliebt"
+                        text: qsTr("Beliebt")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                     }
                     Grid {
@@ -236,13 +236,13 @@ Window {
                                     working: card.working
                                     installed: card.inst
                                     progress: card.working ? appinst.progress : -1
-                                    stage: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })[appinst.stage] || ""
+                                    stage: ({ download: qsTr("Wird geladen"), verify: qsTr("Wird geprüft"), install: qsTr("Wird installiert"), remove: qsTr("Wird entfernt"), done: qsTr("Fertig") })[appinst.stage] || ""
                                     busyElsewhere: appinst.busy && !card.working
                                     canOpen: card.desktop !== "" || card.modelData.installed
                                     hasMenu: card.desktop !== "" || card.modelData.removable
-                                    onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say("Konnte das Terminal nicht starten (nocta-terminal fehlt?)"))
-                                        : (appinst.install(card.modelData.id) || win.say(appinst.available ? "Gerade läuft schon eine Installation" : "nocta-app-install fehlt"))
-                                    onOpen: if (!popular.open(card.modelData.id)) win.say("Konnte " + card.modelData.name + " nicht starten")
+                                    onInstall: card.modelData.terminal ? (popular.open(card.modelData.id) || win.say(qsTr("Konnte das Terminal nicht starten (nocta-terminal fehlt?)")))
+                                        : (appinst.install(card.modelData.id) || win.say(appinst.available ? qsTr("Gerade läuft schon eine Installation") : qsTr("nocta-app-install fehlt")))
+                                    onOpen: if (!popular.open(card.modelData.id)) win.say(qsTr("Konnte %1 nicht starten").arg(card.modelData.name))
                                     onMenu: anchor => win.openMenu(anchor, card.desktop, card.modelData.removable, () => appinst.remove(card.modelData.id))
                                 }
                             }
@@ -251,13 +251,13 @@ Window {
                     Text {
                         visible: !pk.available
                         width: parent.width; wrapMode: Text.Wrap
-                        text: "PackageKit ist nicht erreichbar – Programme aus den Debian-Quellen lassen sich gerade nicht suchen oder installieren."
+                        text: qsTr("PackageKit ist nicht erreichbar – Programme aus den Debian-Quellen lassen sich gerade nicht suchen oder installieren.")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
                     Text {
                         visible: pk.available
-                        text: pk.busy && (pk.action === "search" || pk.action === "resolve") ? "Suche läuft …"
-                            : win.lastQuery ? (pk.results.length + " Treffer für „" + win.lastQuery + "“") : "Empfohlen"
+                        text: pk.busy && (pk.action === "search" || pk.action === "resolve") ? qsTr("Suche läuft …")
+                            : win.lastQuery ? (pk.results.length + qsTr(" Treffer für „") + win.lastQuery + qsTr("“")) : qsTr("Empfohlen")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                     }
                     }
@@ -286,11 +286,11 @@ Window {
                         width: parent.width; spacing: Theme.spacingMd
                         Column {
                             Layout.fillWidth: true; spacing: 2
-                            Text { text: pk.updates.length ? pk.updates.length + (pk.updates.length === 1 ? " Update verfügbar" : " Updates verfügbar") : (pk.busy ? "Suche nach Updates …" : "Alles ist aktuell"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
+                            Text { text: pk.updates.length ? pk.updates.length + (pk.updates.length === 1 ? qsTr(" Update verfügbar") : qsTr(" Updates verfügbar")) : (pk.busy ? qsTr("Suche nach Updates …") : qsTr("Alles ist aktuell")); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
                             Text {
                                 readonly property int sec: pk.updates.filter(u => u.info === "security").length
-                                readonly property string size: pk.downloadSize > 0 ? " · etwa " + win.mb(pk.downloadSize) : ""
-                                text: (sec ? sec + " davon Sicherheitsupdates" : "Updates kommen aus den Debian-Paketquellen") + size
+                                readonly property string size: pk.downloadSize > 0 ? qsTr(" · etwa ") + win.mb(pk.downloadSize) : ""
+                                text: (sec ? sec + qsTr(" davon Sicherheitsupdates") : qsTr("Updates kommen aus den Debian-Paketquellen")) + size
                                 color: sec ? Theme.colorDanger : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                             }
                         }
@@ -298,7 +298,7 @@ Window {
                             width: rt.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
                             color: rm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.colorBorder
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                            Text { id: rt; anchors.centerIn: parent; text: "Erneut suchen"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            Text { id: rt; anchors.centerIn: parent; text: qsTr("Erneut suchen"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                             MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy; onClicked: pk.refreshCache() }
                         }
                         Rectangle {
@@ -306,7 +306,7 @@ Window {
                             width: ut.implicitWidth + 32; height: 34; radius: 17; opacity: pk.busy ? 0.4 : 1
                             color: um.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                            Text { id: ut; anchors.centerIn: parent; text: "Alle aktualisieren"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            Text { id: ut; anchors.centerIn: parent; text: qsTr("Alle aktualisieren"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                             MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() }
                         }
                     }
@@ -315,10 +315,10 @@ Window {
                         width: parent.width; spacing: Theme.spacingMd
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: pk.snapshotBusy ? "Wiederherstellungspunkt wird angelegt …"
+                            text: pk.snapshotBusy ? qsTr("Wiederherstellungspunkt wird angelegt …")
                                 : pk.snapshotNote !== "" ? pk.snapshotNote
-                                : "Vorher einen Wiederherstellungspunkt anlegen. Geht etwas schief, setzt du das System unter Einstellungen → Wiederherstellung zurück."
-                            color: pk.snapshotNote.indexOf("Abgebrochen") === 0 || pk.snapshotNote.indexOf("Kein") === 0 ? Theme.colorWarning : Theme.colorTextSecondary
+                                : qsTr("Vorher einen Wiederherstellungspunkt anlegen. Geht etwas schief, setzt du das System unter Einstellungen → Wiederherstellung zurück.")
+                            color: pk.snapshotWarning ? Theme.colorWarning : Theme.colorTextSecondary
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                         }
                         NSwitch { id: snapSw; checked: true; enabled: !pk.busy && !pk.snapshotBusy }
@@ -334,12 +334,12 @@ Window {
                         color: Theme.colorAccentSubtle; border.width: 1; border.color: Theme.colorEdgeLight
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingMd; spacing: Theme.spacingMd
-                            Text { Layout.fillWidth: true; text: "Neustart erforderlich – erst danach sind alle Updates aktiv."; elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            Text { Layout.fillWidth: true; text: qsTr("Neustart erforderlich – erst danach sind alle Updates aktiv."); elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                             Rectangle {
                                 width: rbt.implicitWidth + 32; height: 34; radius: 17
                                 color: rbm.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
                                 Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                                Text { id: rbt; anchors.centerIn: parent; text: "Jetzt neu starten"; color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                                Text { id: rbt; anchors.centerIn: parent; text: qsTr("Jetzt neu starten"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                                 MouseArea { id: rbm; anchors.fill: parent; hoverEnabled: true; onClicked: pk.reboot() }
                             }
                         }
@@ -359,13 +359,13 @@ Window {
                         Text {
                             visible: ud.open && !ud.loaded
                             x: 70; bottomPadding: Theme.spacingMd
-                            text: pk.busy && pk.target === ud.modelData.id ? "Änderungen werden geladen …" : "Änderungen konnten nicht geladen werden"
+                            text: pk.busy && pk.target === ud.modelData.id ? qsTr("Änderungen werden geladen …") : qsTr("Änderungen konnten nicht geladen werden")
                             color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
                         }
                         Text { // Änderungsnotiz aus den Paketquellen (debian/changelog)
                             visible: ud.open && ud.loaded
                             x: 70; width: parent.width - 90; bottomPadding: Theme.spacingMd
-                            text: (ud.info.changelog || ud.info.text || "Keine Änderungsnotiz in den Paketquellen").split("\n").slice(0, 14).join("\n")
+                            text: (ud.info.changelog || ud.info.text || qsTr("Keine Änderungsnotiz in den Paketquellen")).split("\n").slice(0, 14).join("\n")
                             wrapMode: Text.Wrap; color: Theme.colorTextSecondary; font.family: "JetBrains Mono"; font.pixelSize: Theme.fontSizeCaption + 1
                         }
                     }
@@ -383,12 +383,12 @@ Window {
                 visible: win.page === 3
                 anchors.fill: parent
                 src: flathub
-                unavailableTitle: "Flathub ist nicht verfügbar"
-                unavailableText: "nocta-flatpak oder flatpak wurde nicht gefunden."
-                searchName: "Flathub-Apps suchen"
-                searchHint: "Apps suchen – z. B. Discord, Spotify, OBS"
-                searching: "Suche auf Flathub …"
-                intro: "Apps von Flathub – laufen abgeschottet im eigenen Konto, Updates täglich automatisch"
+                unavailableTitle: qsTr("Flathub ist nicht verfügbar")
+                unavailableText: qsTr("nocta-flatpak oder flatpak wurde nicht gefunden.")
+                searchName: qsTr("Flathub-Apps suchen")
+                searchHint: qsTr("Apps suchen – z. B. Discord, Spotify, OBS")
+                searching: qsTr("Suche auf Flathub …")
+                intro: qsTr("Apps von Flathub – laufen abgeschottet im eigenen Konto, Updates täglich automatisch")
             }
 
             // Meldungen

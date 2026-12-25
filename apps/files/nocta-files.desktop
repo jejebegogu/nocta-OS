@@ -2,6 +2,7 @@
 Type=Application
 Name=Files
 Name[de]=Dateien
+Comment=Browse folders and files
 Comment[de]=Ordner und Dateien durchsuchen
 Keywords=files;folder;explorer;dateien;ordner;dateimanager;
 Exec=nocta-files %U

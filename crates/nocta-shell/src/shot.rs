@@ -7,6 +7,7 @@ use crate::canvas::{fade, mix, Canvas, Rect};
 use crate::text::Weight;
 use nocta_design::motion::Anim;
 use nocta_design::{tokens, Color};
+use nocta_i18n::{pick, tr};
 use tiny_skia::{FillRule, Mask, Path, PathBuilder, Pixmap, Transform};
 
 pub type Point = (f32, f32);
@@ -43,12 +44,12 @@ pub fn buttons(screens: usize) -> Vec<Button> {
 
 fn label(b: Button, screens: usize) -> &'static str {
     match b {
-        Button::Mode(Mode::Region) => "Ausschnitt",
-        Button::Mode(Mode::Window) => "Fenster",
-        Button::Mode(Mode::Screen) if screens > 1 => "Ein Bildschirm",
-        Button::Mode(Mode::Screen) => "Ganzer Bildschirm",
-        Button::Mode(Mode::All) => "Alle Bildschirme",
-        Button::Mode(Mode::Free) => "Freie Form",
+        Button::Mode(Mode::Region) => pick("Ausschnitt", "Area"),
+        Button::Mode(Mode::Window) => pick("Fenster", "Window"),
+        Button::Mode(Mode::Screen) if screens > 1 => tr("Ein Bildschirm"),
+        Button::Mode(Mode::Screen) => tr("Ganzer Bildschirm"),
+        Button::Mode(Mode::All) => tr("Alle Bildschirme"),
+        Button::Mode(Mode::Free) => tr("Freie Form"),
         Button::Close => "",
     }
 }

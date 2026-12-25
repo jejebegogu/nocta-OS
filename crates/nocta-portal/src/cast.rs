@@ -6,6 +6,7 @@
 //! seine Größe, wird das Format neu ausgehandelt.
 
 use crate::wl::{Capture, Outcome, Pick, Shot};
+use nocta_i18n::tr;
 use pipewire as pw;
 use pw::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pw::spa::param::video::{VideoFormat, VideoInfoRaw};
@@ -179,7 +180,7 @@ pub fn run(pick: &Pick, cursor: bool, stop: &Arc<AtomicBool>, started: impl FnOn
         *pw::keys::MEDIA_CLASS => "Video/Source",
         *pw::keys::MEDIA_ROLE => "Screen",
         *pw::keys::NODE_NAME => "nocta-portal",
-        *pw::keys::NODE_DESCRIPTION => "Bildschirmfreigabe",
+        *pw::keys::NODE_DESCRIPTION => tr("Bildschirmfreigabe"),
     };
     let stream = pw::stream::StreamRc::new(core, "nocta-portal", props)?;
     let (a, b, c) = (shared.clone(), shared.clone(), shared.clone());

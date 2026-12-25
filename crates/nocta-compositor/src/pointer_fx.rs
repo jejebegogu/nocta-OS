@@ -13,6 +13,7 @@ use crate::render::NoctaElement;
 use crate::state::Nocta;
 use nocta_design::motion::{ease, slowdown, Anim};
 use nocta_design::tokens;
+use nocta_i18n::tf;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::Kind;
@@ -245,7 +246,7 @@ impl PointerFx {
         if !c.ripple {
             self.ripples.clear();
         }
-        save(&c).map_err(|e| format!("Zeiger-Einstellungen nicht gespeichert: {e}"))
+        save(&c).map_err(|e| tf!("Zeiger-Einstellungen nicht gespeichert: {e}", "Pointer settings not saved: {e}"))
     }
 
     pub fn motion(&mut self, pos: Point<f64, Logical>) {

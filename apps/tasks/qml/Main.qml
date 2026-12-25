@@ -10,7 +10,7 @@ Window {
     width: 900; height: 640
     minimumWidth: 620; minimumHeight: 440
     visible: true
-    title: "Aufgabenverwaltung"
+    title: qsTr("Aufgabenverwaltung")
     color: "transparent"
 
     property var all: []
@@ -22,9 +22,9 @@ Window {
     property var confirm: null       // {pid, name, stage: "ask" | "wait" | "stuck"}
     property string message: ""
 
-    function gb(b) { return (b / 1073741824).toLocaleString(Qt.locale("de_DE"), "f", 1) + " GB" }
-    function mb(b) { return b >= 1073741824 ? gb(b) : (b / 1048576).toLocaleString(Qt.locale("de_DE"), "f", b < 10485760 ? 1 : 0) + " MB" }
-    function pct(v) { return (v * 100).toLocaleString(Qt.locale("de_DE"), "f", v < 0.1 && v > 0 ? 1 : 0) + " %" }
+    function gb(b) { return (b / 1073741824).toLocaleString(Qt.locale(), "f", 1) + qsTr(" GB") }
+    function mb(b) { return b >= 1073741824 ? gb(b) : (b / 1048576).toLocaleString(Qt.locale(), "f", b < 10485760 ? 1 : 0) + qsTr(" MB") }
+    function pct(v) { return (v * 100).toLocaleString(Qt.locale(), "f", v < 0.1 && v > 0 ? 1 : 0) + " %" }
 
     readonly property var rows: {
         const q = search.text.toLowerCase()
@@ -71,8 +71,8 @@ Window {
                 delegate: Rectangle {
                     required property int index
                     readonly property var modelData: index === 0
-                        ? { title: "Prozessor", value: win.pct(procs.cpu), sub: procs.cores + " Threads", hist: win.cpuHist, col: Theme.colorAccent }
-                        : { title: "Arbeitsspeicher", value: win.gb(procs.memUsed), sub: "von " + win.gb(procs.memTotal), hist: win.memHist, col: Theme.colorGlowCoral }
+                        ? { title: qsTr("Prozessor"), value: win.pct(procs.cpu), sub: procs.cores + qsTr(" Threads"), hist: win.cpuHist, col: Theme.colorAccent }
+                        : { title: qsTr("Arbeitsspeicher"), value: win.gb(procs.memUsed), sub: qsTr("von ") + win.gb(procs.memTotal), hist: win.memHist, col: Theme.colorGlowCoral }
                     Layout.fillWidth: true; Layout.preferredHeight: 132; radius: Theme.radiusLg
                     color: Qt.rgba(0, 0, 0, 0.16); border.width: 1; border.color: Theme.colorEdgeLightSoft
                     clip: true
@@ -102,15 +102,15 @@ Window {
                     id: search
                     anchors.left: sg.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                     color: Theme.colorTextPrimary; clip: true; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                    Accessible.name: "Prozesse suchen"
+                    Accessible.name: qsTr("Prozesse suchen")
                     Keys.onEscapePressed: text = ""
-                    Text { visible: !parent.text; text: "Prozess suchen"; color: Theme.colorTextTertiary; font: parent.font }
+                    Text { visible: !parent.text; text: qsTr("Prozess suchen"); color: Theme.colorTextTertiary; font: parent.font }
                 }
             }
-            Text { text: win.rows.length + " Prozesse"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+            Text { text: win.rows.length + qsTr(" Prozesse"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             Item { Layout.fillWidth: true }
-            Text { text: "Alle Benutzer"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
-            NSwitch { id: allUsers; Accessible.name: "Prozesse aller Benutzer anzeigen" }
+            Text { text: qsTr("Alle Benutzer"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+            NSwitch { id: allUsers; Accessible.name: qsTr("Prozesse aller Benutzer anzeigen") }
             Rectangle { // Beenden
                 Layout.preferredWidth: stopText.implicitWidth + 28; Layout.preferredHeight: 30; radius: 15
                 enabled: !!win.selected
@@ -118,8 +118,8 @@ Window {
                 color: sm.containsMouse && enabled ? Qt.rgba(1, 0.6, 0.5, 0.28) : Qt.rgba(1, 0.6, 0.5, 0.16)
                 Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 border.width: 1; border.color: Qt.rgba(1, 0.6, 0.5, 0.45)
-                Accessible.role: Accessible.Button; Accessible.name: "Prozess beenden"
-                Text { id: stopText; anchors.centerIn: parent; text: "Beenden"; color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Prozess beenden")
+                Text { id: stopText; anchors.centerIn: parent; text: qsTr("Beenden"); color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                 MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; onClicked: win.ask() }
             }
         }
@@ -129,7 +129,7 @@ Window {
             Layout.fillWidth: true; Layout.fillHeight: true; radius: Theme.radiusLg
             color: Qt.rgba(0, 0, 0, 0.16); border.width: 1; border.color: Theme.colorEdgeLightSoft
             clip: true
-            readonly property var cols: [ { k: "name", t: "Name", w: -1 }, { k: "cpu", t: "Prozessor", w: 150 }, { k: "mem", t: "Speicher", w: 110 }, { k: "pid", t: "PID", w: 80 } ]
+            readonly property var cols: [ { k: "name", t: qsTr("Name"), w: -1 }, { k: "cpu", t: qsTr("Prozessor"), w: 150 }, { k: "mem", t: qsTr("Speicher"), w: 110 }, { k: "pid", t: qsTr("PID"), w: 80 } ]
             Row { // Kopf
                 id: head
                 x: Theme.spacingLg; width: parent.width - 2 * Theme.spacingLg; height: 34
@@ -152,7 +152,7 @@ Window {
                 id: list
                 y: 35; width: parent.width; height: parent.height - 35
                 clip: true; model: win.rows; focus: true
-                Accessible.role: Accessible.List; Accessible.name: "Prozesse"
+                Accessible.role: Accessible.List; Accessible.name: qsTr("Prozesse")
                 Keys.onUpPressed: { const i = win.rows.findIndex(p => p.pid === win.selPid); if (i > 0) { win.selPid = win.rows[i - 1].pid; positionViewAtIndex(i - 1, ListView.Contain) } }
                 Keys.onDownPressed: { const i = win.rows.findIndex(p => p.pid === win.selPid); if (i < win.rows.length - 1) { win.selPid = win.rows[i + 1].pid; positionViewAtIndex(i + 1, ListView.Contain) } }
                 delegate: Rectangle {
@@ -222,14 +222,14 @@ Window {
                 id: dc; x: 20; y: 20; width: parent.width - 40; spacing: 10
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: !win.confirm ? "" : win.confirm.stage === "stuck" ? "„" + win.confirm.name + "“ reagiert nicht" : "„" + win.confirm.name + "“ beenden?"
+                    text: !win.confirm ? "" : win.confirm.stage === "stuck" ? qsTr("„") + win.confirm.name + qsTr("“ reagiert nicht") : qsTr("„%1“ beenden?").arg(win.confirm.name)
                     color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
                 }
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: !win.confirm ? "" : win.confirm.stage === "ask" ? "Nicht gespeicherte Daten in diesem Programm können verloren gehen."
-                        : win.confirm.stage === "wait" ? "Warte auf das Programm …"
-                        : "Sofort beenden erzwingt das Ende ohne Rückfrage an das Programm."
+                    text: !win.confirm ? "" : win.confirm.stage === "ask" ? qsTr("Nicht gespeicherte Daten in diesem Programm können verloren gehen.")
+                        : win.confirm.stage === "wait" ? qsTr("Warte auf das Programm …")
+                        : qsTr("Sofort beenden erzwingt das Ende ohne Rückfrage an das Programm.")
                     color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
                 RowLayout {
@@ -248,11 +248,11 @@ Window {
                         Text { id: bt; anchors.centerIn: parent; text: btn.label; color: btn.danger ? Theme.colorTextOnDanger : Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                         MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; onClicked: btn.activated() }
                     }
-                    DlgButton { label: "Abbrechen"; onActivated: win.confirm = null }
+                    DlgButton { label: qsTr("Abbrechen"); onActivated: win.confirm = null }
                     DlgButton {
                         visible: !!win.confirm && win.confirm.stage !== "wait"
                         danger: true
-                        label: win.confirm && win.confirm.stage === "stuck" ? "Sofort beenden" : "Beenden"
+                        label: win.confirm && win.confirm.stage === "stuck" ? qsTr("Sofort beenden") : qsTr("Beenden")
                         onActivated: win.doStop(win.confirm.stage === "stuck")
                     }
                 }

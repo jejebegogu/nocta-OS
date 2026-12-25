@@ -1849,3 +1849,16 @@ App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruch
 **Alternativen:** Eigene Übersichtsseite (verworfen: das Alt+Tab-Raster zeigt schon alle Fenster live); Zoomen immer
 weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
 **Folgen:** KI-INPUT-006.
+
+## D-158 · 2026-12-25 · angenommen · Nocta auf Deutsch und Englisch
+**Kontext:** Der Nutzer will das ganze System auf Englisch. Die Spracheinstellung setzte nur `LANG` für fremde Programme,
+Noctas eigene Texte standen fest auf Deutsch im Quelltext.
+**Entscheidung:** Der Quelltext bleibt deutsch, das Englische steht in `i18n/apps.json` (Qt) und `i18n/shell.json` (Rust),
+beide werden eingebaut. QML nimmt `qsTr()`, C++ `nocta::tr()`, Rust `tr()` und für Text mit Werten `tf!("de", "en")` (Crate
+`nocta-i18n`), Skripte `t "de" "en"` (`/usr/lib/nocta/i18n.sh`), Desktop-Dateien `Name=` englisch und `Name[de]=`. Deutsch
+gilt bei `de…`, sonst Englisch; ohne Umgebung (Anmeldung, root-Dienste) zählt `/etc/default/locale`. Der Boot-Manager liest
+`lang=` aus seiner EFI-Variable, nocta-sysconf hält es gleich mit der Systemsprache. Der Installer wechselt mit der Auswahl.
+Namen von Einstellungsseiten bleiben als Kennung deutsch (`--page`) und werden erst beim Anzeigen übersetzt.
+**Alternativen:** Qt Linguist und gettext (verworfen: zwei Formate und Werkzeuge für dieselben Texte); Englisch als
+Quellsprache (verworfen: alle Texte und Tests umschreiben, ohne dass man etwas davon sieht).
+**Folgen:** KI-I18N-001. Der Test `nocta-i18n::sources` schlägt an, wenn ein Text keine englische Fassung hat.

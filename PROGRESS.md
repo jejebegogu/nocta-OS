@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Ganz Nocta auf Englisch (D-158)
+- Einstellungen → System → „Sprache und Formate“ gilt ab der nächsten Anmeldung für Noctas eigene Oberfläche: Apps, Dock,
+  Leiste, Startmenü, Insel, Widgets, Anmeldung, Meldungen, Boot-Manager, Installer, Umbra-Startseite, App-Namen.
+- Die Suche in Einstellungen, Starter und Emoji-Liste findet deutsche und englische Wörter.
+- Nachweis: Test `nocta-i18n::sources` (jeder Text hat eine englische Fassung); englische Sitzung headless angesehen.
+  Auf dem echten PC noch ungesehen. Offen: KI-I18N-001.
+
 ### 2026-12-25 · Touchpad-Gesten, ab Werk aus (D-157)
 - Eingabe & Geräte → Touchpad → „Touchpad-Gesten“, auch `nocta-ctl set touchpad_gestures on|off`: drei Finger zur Seite
   wechseln das Fenster, drei Finger hoch zeigen alle Fenster, Zoomen mit zwei Fingern bekommt die App.

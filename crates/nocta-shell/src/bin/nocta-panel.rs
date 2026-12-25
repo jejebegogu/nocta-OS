@@ -13,6 +13,7 @@
 //! SEITE` klappt sie über den Socket `nocta-panel-$WAYLAND_DISPLAY.sock` auf.
 
 use nocta_design::motion::{self, Anim};
+use nocta_i18n::{tf, tr};
 use nocta_shell::bar::{self, Config, Load, Media, Model, Section, Slot, Ticker, Widget};
 use nocta_shell::canvas::{hit_at, Rect};
 use nocta_shell::control::{self, PowerAction};
@@ -814,15 +815,15 @@ impl Panel {
                 let list = self.sys.lock().unwrap().devices.clone();
                 let rows = list
                     .iter()
-                    .map(|d| (Row::Heading(format!("{} %{}   {}", d.percent, if d.charging { ", lädt" } else { "" }, d.name)), None))
+                    .map(|d| (Row::Heading(format!("{} %{}   {}", d.percent, if d.charging { tr(", lädt") } else { "" }, d.name)), None))
                     .collect();
-                self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, "Verbundene Geräte".into(), rows);
+                self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, tr("Verbundene Geräte").into(), rows);
             }
             Widget::Clock | Widget::Date => toggle("nocta-notifications"),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
             Widget::Cpu => {
                 // Leistung in den Einstellungen
-                let _ = std::process::Command::new("nocta-settings").args(["--page", "Leistung"]).spawn();
+                let _ = std::process::Command::new("nocta-settings").args(["--page", tr("Leistung")]).spawn();
             }
             Widget::Media => {
                 let name = self.sys.lock().unwrap().media.as_ref().map(|(n, _)| n.clone());
@@ -848,12 +849,12 @@ impl Panel {
                 let rows: Vec<(Row, Option<Act>)> = control::POWER
                     .iter()
                     .map(|(label, a)| {
-                        let label = if *a == PowerAction::PowerOff { "Ausschalten" } else { label };
+                        let label = if *a == PowerAction::PowerOff { tr("Ausschalten") } else { tr(label) };
                         let row = if *a == PowerAction::PowerOff { Row::danger(label) } else { Row::item(label) };
                         (row, Some(Act::Power(*a)))
                     })
                     .collect();
-                self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, "Ein/Aus".into(), rows);
+                self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, tr("Ein/Aus").into(), rows);
             }
         }
     }
@@ -923,25 +924,25 @@ impl Panel {
                 let (sec, idx) = self.cfg.find(w).unwrap_or((s.section, 0));
                 let len = self.cfg.section(sec).len();
                 if idx > 0 {
-                    rows.push((Row::item("Weiter nach links"), Some(Act::Shift(w, -1))));
+                    rows.push((Row::item(tr("Weiter nach links")), Some(Act::Shift(w, -1))));
                 }
                 if idx + 1 < len {
-                    rows.push((Row::item("Weiter nach rechts"), Some(Act::Shift(w, 1))));
+                    rows.push((Row::item(tr("Weiter nach rechts")), Some(Act::Shift(w, 1))));
                 }
                 for other in Section::ALL.into_iter().filter(|o| *o != sec) {
                     let label = match other {
-                        Section::Left => "Nach links verschieben",
-                        Section::Center => "In die Mitte verschieben",
-                        Section::Right => "Nach rechts verschieben",
+                        Section::Left => tr("Nach links verschieben"),
+                        Section::Center => tr("In die Mitte verschieben"),
+                        Section::Right => tr("Nach rechts verschieben"),
                     };
                     rows.push((Row::item(label), Some(Act::Move(w, other))));
                 }
-                rows.push((Row::danger("Entfernen"), Some(Act::Remove(w))));
+                rows.push((Row::danger(tr("Entfernen")), Some(Act::Remove(w))));
                 (w.name().to_string(), sec, idx + 1)
             }
             None => {
                 let sec = bar::section_at(self.bars[i].size.0 as i32, x);
-                ("Leiste anpassen".to_string(), sec, self.cfg.section(sec).len())
+                (tr("Leiste anpassen").to_string(), sec, self.cfg.section(sec).len())
             }
         };
         let hidden = self.cfg.hidden();
@@ -949,13 +950,13 @@ impl Panel {
             if !rows.is_empty() {
                 rows.push((Row::Separator, None));
             }
-            rows.push((Row::Heading(format!("Hinzufügen ({})", add_to.name())), None));
+            rows.push((Row::Heading(tf!("Hinzufügen ({})", "Add ({})", add_to.name())), None));
             for w in hidden {
                 rows.push((Row::item(w.name()), Some(Act::Add(w, add_to, add_at))));
             }
         }
         rows.push((Row::Separator, None));
-        rows.push((Row::item("Leiste einstellen …"), Some(Act::Settings)));
+        rows.push((Row::item(tr("Leiste einstellen …")), Some(Act::Settings)));
         let cx = slot.map_or(x, |s| (s.x0 + s.x1) as f64 / 2.0);
         self.open_menu(i, cx, title, rows);
     }

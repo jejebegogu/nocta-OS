@@ -14,6 +14,7 @@
 
 use crate::picture::{self, Picture};
 use crate::{tokens, Art, ArtKind, Color};
+use nocta_i18n::{tf, tr};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -171,7 +172,7 @@ pub fn own_file(id: &str, small: bool) -> Option<PathBuf> {
 /// Mitgelieferte Hintergründe (Kennung, Name), Standard zuerst
 pub fn builtins() -> Vec<(&'static str, &'static str)> {
     let more = tokens().wallpapers.iter().map(|a| (a.id.as_str(), a.name.as_str()));
-    std::iter::once((GLASSHAUS, "Glasshaus")).chain(more).collect()
+    std::iter::once((GLASSHAUS, tr("Glasshaus"))).chain(more).collect()
 }
 
 /// Hintergrund in Zielgröße. `small`: bei eigenen Bildern reicht die kleine Fassung (Vorschau,
@@ -182,7 +183,7 @@ pub fn render(c: &Choice, width: i32, height: i32, small: bool) -> Result<Wallpa
         Source::Builtin(id) if id == GLASSHAUS => Ok(generate(w, h)),
         Source::Builtin(id) => {
             let art = tokens().wallpapers.iter().find(|a| a.id == *id);
-            art.map(|a| paint_art(a, w, h)).ok_or_else(|| format!("Hintergrund „{id}“ gibt es nicht"))
+            art.map(|a| paint_art(a, w, h)).ok_or_else(|| tf!("Hintergrund „{id}“ gibt es nicht", "Wallpaper “{id}” does not exist"))
         }
         Source::Own(id) => {
             let file = own_file(id, small).ok_or("kein HOME")?;

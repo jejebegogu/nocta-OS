@@ -2,7 +2,8 @@
 Type=Application
 Name=Nocta Terminal
 Name[de]=Nocta-Terminal
-Comment=Befehlszeile im Nocta-Glasfenster
+Comment=Command line in the Nocta glass window
+Comment[de]=Befehlszeile im Nocta-Glasfenster
 Icon=nocta-terminal
 Exec=nocta-terminal
 Categories=System;TerminalEmulator;

@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Claude installieren
-Name[en]=Install Claude
-Comment=Claude, die KI von Anthropic (offizielle Linux-App, Beta)
-Exec=nocta-terminal --title "Claude installieren" -e /usr/bin/nocta-app-install claude
+Name=Install Claude
+Name[de]=Claude installieren
+Comment=Claude, the AI by Anthropic (official Linux app, beta)
+Comment[de]=Claude, die KI von Anthropic (offizielle Linux-App, Beta)
+Exec=nocta-terminal --title "Claude" -e /usr/bin/nocta-app-install claude
 Icon=system-software-install
 Terminal=false
 Categories=Network;

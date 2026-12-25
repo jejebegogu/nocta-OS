@@ -1,6 +1,7 @@
 //! Akkus verbundener Geräte (Maus, Tastatur, Kopfhörer, Controller …) über UPower. UPower kennt
 //! auch Bluetooth-Geräte (BlueZ) und Logitech-Empfänger (Kernel-Treiber hid-logitech-hidpp).
 
+use nocta_i18n::tr;
 use std::collections::HashMap;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
@@ -72,12 +73,12 @@ pub fn from_props(p: &HashMap<String, OwnedValue>) -> Option<Device> {
 
 fn default_name(k: Kind) -> &'static str {
     match k {
-        Kind::Mouse => "Maus",
-        Kind::Keyboard => "Tastatur",
-        Kind::Headphones => "Kopfhörer",
-        Kind::Gamepad => "Controller",
-        Kind::Phone => "Handy",
-        Kind::Other => "Gerät",
+        Kind::Mouse => tr("Maus"),
+        Kind::Keyboard => tr("Tastatur"),
+        Kind::Headphones => tr("Kopfhörer"),
+        Kind::Gamepad => tr("Controller"),
+        Kind::Phone => tr("Handy"),
+        Kind::Other => tr("Gerät"),
     }
 }
 

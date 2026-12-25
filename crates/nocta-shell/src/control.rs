@@ -10,6 +10,7 @@
 use crate::icons;
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
+use nocta_i18n::{tf, tr};
 use std::path::{Path, PathBuf};
 use tiny_skia::{Pixmap, Transform};
 
@@ -215,7 +216,7 @@ pub fn set_backlight(root: &Path, bus: Option<&zbus::blocking::Connection>, leve
     match std::fs::write(d.join("brightness"), raw.to_string()) {
         Ok(()) => true,
         Err(e) => {
-            let why = logind.and_then(Result::err).map_or("kein System-Bus".into(), |e| e.to_string());
+            let why = logind.and_then(Result::err).map_or(tr("kein System-Bus").into(), |e| e.to_string());
             eprintln!("Helligkeit ({name}) nicht gesetzt: logind: {why}; direkt: {e}");
             false
         }
@@ -233,8 +234,8 @@ impl Tile {
     /// Seite in den Einstellungen
     pub fn page(self) -> &'static str {
         match self {
-            Tile::Wifi => "Netzwerk",
-            Tile::Bluetooth => "Bluetooth",
+            Tile::Wifi => tr("Netzwerk"),
+            Tile::Bluetooth => tr("Bluetooth"),
         }
     }
 }
@@ -485,13 +486,13 @@ pub struct SliderMotion {
 /// Prozentzahl rechtsbündig bei `x1`; mit `roll` rollen geänderte Ziffern wie bei einem
 /// Zahlenschloss: die alte wandert hinaus, wird gestaucht und dunkler, die neue rollt nach.
 fn rolling_pct(pm: &mut Pixmap, x1: f32, cy: f32, now: u32, roll: Option<(u32, f32)>, size: f32, color: Color) {
-    let new = format!("{now} %");
+    let new = tf!("{now} %", "{now}%");
     let Some((old, p)) = roll.filter(|(o, p)| *o != now && *p < 1.0) else {
         let w = text::measure(&new, size, Weight::Medium);
         text::draw(pm, &new, size, Weight::Medium, x1 - w, cy, color);
         return;
     };
-    let old_s = format!("{old} %");
+    let old_s = tf!("{old} %", "{old}%");
     // Ziffern rechtsbündig ausrichten (gleiche Spaltenbreite je Stelle)
     let n = new.chars().count().max(old_s.chars().count());
     let pad = |s: &str| format!("{}{}", " ".repeat(n - s.chars().count()), s);
@@ -639,37 +640,37 @@ pub struct TileHover {
 fn tile_text(s: &State, tile: Tile) -> (&'static str, String, bool, bool) {
     match tile {
         Tile::Wifi => {
-            let Some(wifi) = &s.wifi else { return ("WLAN", String::new(), false, false) };
+            let Some(wifi) = &s.wifi else { return (tr("WLAN"), String::new(), false, false) };
             // Mit Kabel und ohne WLAN-Verbindung zeigt die Kachel das Kabel; der Schalter
             // bleibt WLAN (ohne WLAN-Gerät kein Fehlertext)
             let wired_only = wifi.wired && wifi.ssid.is_none();
             let title = match (wired_only, wifi.wifi_device) {
-                (true, false) => "Ethernet",
-                (true, true) => "Netzwerk",
-                _ => "WLAN",
+                (true, false) => tr("Ethernet"),
+                (true, true) => tr("Netzwerk"),
+                _ => tr("WLAN"),
             };
             let sub = if wifi.portal {
-                "Anmeldung nötig".to_string()
+                tr("Anmeldung nötig").to_string()
             } else if wired_only && !wifi.wifi_device {
-                "Verbunden".to_string()
+                tr("Verbunden").to_string()
             } else if wired_only {
-                format!("Kabel · WLAN {}", if wifi.enabled { "an" } else { "aus" })
+                tf!("Kabel · WLAN {}", "Cable · Wi-Fi {}", if wifi.enabled { "an" } else { "aus" })
             } else if !wifi.enabled {
-                "Aus".to_string()
+                tr("Aus").to_string()
             } else {
-                wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into())
+                wifi.ssid.clone().unwrap_or_else(|| tr("Nicht verbunden").into())
             };
             (title, sub, wifi.enabled, wired_only)
         }
         Tile::Bluetooth => {
-            let Some(bt) = &s.bluetooth else { return ("Bluetooth", String::new(), false, false) };
+            let Some(bt) = &s.bluetooth else { return (tr("Bluetooth"), String::new(), false, false) };
             let sub = match (bt.enabled, bt.connected.as_slice()) {
-                (false, _) => "Aus".to_string(),
-                (true, []) => "An".to_string(),
+                (false, _) => tr("Aus").to_string(),
+                (true, []) => tr("An").to_string(),
                 (true, [one]) => one.clone(),
-                (true, many) => format!("{} Geräte", many.len()),
+                (true, many) => tf!("{} Geräte", "{} devices", many.len()),
             };
-            ("Bluetooth", sub, bt.enabled, false)
+            (tr("Bluetooth"), sub, bt.enabled, false)
         }
     }
 }
@@ -794,7 +795,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 slider(
                     &mut pm,
                     y0,
-                    if v.muted { "Lautstärke (stumm)" } else { "Lautstärke" },
+                    if v.muted { tr("Lautstärke (stumm)") } else { tr("Lautstärke") },
                     None,
                     v.level.min(max),
                     max,
@@ -814,7 +815,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
             }
             Part::Brightness => {
                 glyph_sun(&mut pm, PAD + 11.0, track_y(y0), t.color("text-secondary"));
-                slider(&mut pm, y0, "Helligkeit", None, s.brightness.unwrap(), 1.0, false, hover.brightness);
+                slider(&mut pm, y0, tr("Helligkeit"), None, s.brightness.unwrap(), 1.0, false, hover.brightness);
             }
             Part::Battery => {
                 let b = s.battery.as_ref().unwrap();
@@ -827,14 +828,15 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 if let Some(r) = icons::rounded(PAD + 2.5, cy - 3.5, 17.0 * b.percent as f32 / 100.0, 7.0, 1.5) {
                     pm.fill_path(&r, &paint(fill, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
                 }
-                text::draw(&mut pm, "Akku", body, Weight::Medium, TRACK_X0, cy, t.color("text-secondary"));
-                let val = format!("{} %{}", b.percent, if b.charging { " · lädt" } else { "" });
+                text::draw(&mut pm, tr("Akku"), body, Weight::Medium, TRACK_X0, cy, t.color("text-secondary"));
+                let val = tf!("{} %{}", "{}%{}", b.percent, if b.charging { tr(" · lädt") } else { "" });
                 let vw = text::measure(&val, body, Weight::Medium);
                 text::draw(&mut pm, &val, body, Weight::Medium, TRACK_X1 - vw, cy, t.color("text-primary"));
             }
             Part::Power => {
                 let small = t.typography.size_caption as f32 + 1.0;
                 for (i, (label, a)) in POWER.iter().enumerate() {
+                    let label = tr(label);
                     let x0 = PAD + i as f32 * (power_w() + POWER_GAP);
                     let hot = hover.power == Some(i);
                     if let Some(r) = icons::rounded(x0, y0, power_w(), y1 - y0, t.radius("md") as f32) {
@@ -852,10 +854,10 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 }
             }
             Part::Empty => {
-                let msg = "Keine Regler verfügbar";
+                let msg = tr("Keine Regler verfügbar");
                 let mw = text::measure(msg, body, Weight::Medium);
                 text::draw(&mut pm, msg, body, Weight::Medium, (w as f32 - mw) / 2.0, (y0 + y1) / 2.0 - 9.0, t.color("text-secondary"));
-                let sub = "Kein Audio-, Helligkeits- oder Netzwerkdienst gefunden";
+                let sub = tr("Kein Audio-, Helligkeits- oder Netzwerkdienst gefunden");
                 let sw = text::measure(sub, t.typography.size_caption as f32, Weight::Medium);
                 text::draw(
                     &mut pm,

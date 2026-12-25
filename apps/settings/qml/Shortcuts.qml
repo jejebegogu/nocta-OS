@@ -21,8 +21,8 @@ ColumnLayout {
     spacing: 16
 
     readonly property var actionNames: ({
-        "app": "App öffnen", "command": "Befehl ausführen", "screenshot": "Bildschirmfoto",
-        "screenshot-area": "Bildschirmfoto eines Bereichs", "setting": "Einstellung ändern", "builtin": "Nocta-Funktion"
+        "app": qsTr("App öffnen"), "command": qsTr("Befehl ausführen"), "screenshot": qsTr("Bildschirmfoto"),
+        "screenshot-area": qsTr("Bildschirmfoto eines Bereichs"), "setting": qsTr("Einstellung ändern"), "builtin": qsTr("Nocta-Funktion")
     })
 
     function refresh() {
@@ -36,7 +36,7 @@ ColumnLayout {
             if (tag === "shortcuts") page.sc = r && r.ok ? r : null;
             else if (tag === "shortcuts-apps") page.apps = r && r.ok ? r.all : [];
             else if (tag === "shortcuts-save") {
-                page.error = r && r.ok ? "" : ((r && r.error) || "Nicht gespeichert");
+                page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Nicht gespeichert"));
                 page.refresh();
             }
         }
@@ -54,9 +54,9 @@ ColumnLayout {
 
     // Anzeige eines Schritts: „ctrl+shift+s“ → ["Strg", "Umschalt", "S"]
     function chips(step) {
-        const names = { "super": "Super", "ctrl": "Strg", "alt": "Alt", "shift": "Umschalt", "return": "Eingabe", "space": "Leertaste",
-                        "period": ".", "comma": ",", "minus": "-", "plus": "+", "escape": "Esc", "backspace": "Rücktaste", "delete": "Entf",
-                        "left": "←", "right": "→", "up": "↑", "down": "↓", "tab": "Tab", "prior": "Bild↑", "next": "Bild↓" };
+        const names = { "super": qsTr("Super"), "ctrl": qsTr("Strg"), "alt": qsTr("Alt"), "shift": qsTr("Umschalt"), "return": Qt.locale().name.startsWith("de") ? "Eingabe" : "Enter", "space": qsTr("Leertaste"),
+                        "period": ".", "comma": ",", "minus": "-", "plus": "+", "escape": qsTr("Esc"), "backspace": qsTr("Rücktaste"), "delete": qsTr("Entf"),
+                        "left": "←", "right": "→", "up": "↑", "down": "↓", "tab": qsTr("Tab"), "prior": qsTr("Bild↑"), "next": qsTr("Bild↓") };
         return step.split("+").map(p => names[p] || (p.length === 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1)));
     }
     // Folge kompakt: gleiche Modifikatoren nur beim ersten Schritt zeigen
@@ -73,9 +73,9 @@ ColumnLayout {
         return out;
     }
     function describe(c) {
-        if (c.action === "app") { const a = page.apps.find(x => x.id === c.arg); return "Öffnet " + (a ? a.name : c.arg); }
-        if (c.action === "command") return "Führt aus: " + c.arg;
-        if (c.action === "setting") return "Stellt ein: " + c.arg;
+        if (c.action === "app") { const a = page.apps.find(x => x.id === c.arg); return qsTr("Öffnet ") + (a ? a.name : c.arg); }
+        if (c.action === "command") return qsTr("Führt aus: ") + c.arg;
+        if (c.action === "setting") return qsTr("Stellt ein: ") + c.arg;
         if (c.action === "builtin") { const b = page.sc.builtin.find(x => x.id === c.arg); return b ? b.name : c.arg; }
         return page.actionNames[c.action] || c.action;
     }
@@ -155,7 +155,7 @@ ColumnLayout {
         }
         Text {
             visible: parent.keys.length === 0
-            text: parent.live ? "Tasten drücken …" : "Aus"
+            text: parent.live ? qsTr("Tasten drücken …") : qsTr("Aus")
             color: parent.live ? Theme.colorAccent : Theme.colorTextTertiary
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
             anchors.verticalCenter: parent.verticalCenter
@@ -175,14 +175,14 @@ ColumnLayout {
             color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: Theme.colorFocusRing
             Chips { anchors.verticalCenter: parent.verticalCenter; x: 10; keys: page.seqChips(page.recorded); live: true }
         }
-        Act { text: "Neu"; enabled: page.recorded.length > 0; onClicked: { page.recorded = []; catcher.forceActiveFocus() } }
-        Act { text: "Abbrechen"; onClicked: page.recording = "" }
-        Act { primary: true; text: "Übernehmen"; enabled: page.recorded.length > 0; onClicked: { const k = page.recorded; page.recording = ""; rec.done(k) } }
+        Act { text: qsTr("Neu"); enabled: page.recorded.length > 0; onClicked: { page.recorded = []; catcher.forceActiveFocus() } }
+        Act { text: qsTr("Abbrechen"); onClicked: page.recording = "" }
+        Act { primary: true; text: qsTr("Übernehmen"); enabled: page.recorded.length > 0; onClicked: { const k = page.recorded; page.recording = ""; rec.done(k) } }
     }
 
     Text {
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Ein Kürzel kann auch eine Folge sein: Strg halten und mehrere Tasten nacheinander tippen, zwischen zwei Tasten höchstens zwei Sekunden. Escape bricht die Aufnahme ab."
+        text: qsTr("Ein Kürzel kann auch eine Folge sein: Strg halten und mehrere Tasten nacheinander tippen, zwischen zwei Tasten höchstens zwei Sekunden. Escape bricht die Aufnahme ab.")
         color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
     }
     Text {
@@ -192,7 +192,7 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Eigene Kürzel"
+        title: qsTr("Eigene Kürzel")
         Layout.fillWidth: true
         Repeater {
             model: page.sc ? page.sc.custom : []
@@ -217,10 +217,10 @@ ColumnLayout {
         }
         NRow {
             visible: !page.adding
-            title: "Kürzel hinzufügen"
-            subtitle: "App öffnen, Befehl ausführen, Bildschirmfoto, Einstellung ändern …"
+            title: qsTr("Kürzel hinzufügen")
+            subtitle: qsTr("App öffnen, Befehl ausführen, Bildschirmfoto, Einstellung ändern …")
             divider: false
-            Act { primary: true; text: "Hinzufügen"; onClicked: { page.adding = true; page.newAction = "app"; argField.text = ""; page.startRecording("new") } }
+            Act { primary: true; text: qsTr("Hinzufügen"); onClicked: { page.adding = true; page.newAction = "app"; argField.text = ""; page.startRecording("new") } }
         }
         // Entwurf: Tasten, Aktion, Ziel
         ColumnLayout {
@@ -230,15 +230,15 @@ ColumnLayout {
             spacing: 10
             RowLayout {
                 spacing: 10
-                Text { text: "Tasten"; Layout.preferredWidth: 80; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                Text { text: qsTr("Tasten"); Layout.preferredWidth: 80; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 Chips { keys: page.seqChips(page.recorded); live: page.recording === "new" }
                 Item { Layout.fillWidth: true }
-                Act { text: page.recording === "new" ? "Fertig" : "Neu aufnehmen"
+                Act { text: page.recording === "new" ? qsTr("Fertig") : qsTr("Neu aufnehmen")
                       onClicked: page.recording === "new" ? page.recording = "" : page.startRecording("new") }
             }
             RowLayout {
                 spacing: 10
-                Text { text: "Aktion"; Layout.preferredWidth: 80; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                Text { text: qsTr("Aktion"); Layout.preferredWidth: 80; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 NSelect {
                     model: Object.keys(page.actionNames).map(k => ({ value: k, label: page.actionNames[k] }))
                     current: page.newAction
@@ -248,12 +248,12 @@ ColumnLayout {
             RowLayout {
                 visible: ["app", "command", "setting", "builtin"].includes(page.newAction)
                 spacing: 10
-                Text { text: page.newAction === "app" ? "App" : page.newAction === "builtin" ? "Funktion" : page.newAction === "setting" ? "Einstellung" : "Befehl"
+                Text { text: page.newAction === "app" ? qsTr("App") : page.newAction === "builtin" ? qsTr("Funktion") : page.newAction === "setting" ? qsTr("Einstellung") : qsTr("Befehl")
                        Layout.preferredWidth: 80; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 NSelect {
                     id: appSel
                     visible: page.newAction === "app" || page.newAction === "builtin"
-                    model: page.newAction === "app" ? [{ value: "", label: "App wählen …" }].concat(page.apps.map(a => ({ value: a.id, label: a.name })))
+                    model: page.newAction === "app" ? [{ value: "", label: qsTr("App wählen …") }].concat(page.apps.map(a => ({ value: a.id, label: a.name })))
                          : page.sc ? page.sc.builtin.map(b => ({ value: b.id, label: b.name })) : []
                     current: argField.text
                     onPicked: (v) => argField.text = v
@@ -263,14 +263,14 @@ ColumnLayout {
                     visible: page.newAction === "command" || page.newAction === "setting"
                     Layout.fillWidth: true
                     onActiveFocusChanged: if (activeFocus && page.recording === "new") page.recording = ""
-                    placeholderText: page.newAction === "setting" ? "z. B. dnd on, pip off, wifi off" : "z. B. nocta-terminal -e htop"
+                    placeholderText: page.newAction === "setting" ? qsTr("z. B. dnd on, pip off, wifi off") : qsTr("z. B. nocta-terminal -e htop")
                 }
             }
             RowLayout {
                 Item { Layout.fillWidth: true }
-                Act { text: "Abbrechen"; onClicked: { page.adding = false; page.recording = "" } }
+                Act { text: qsTr("Abbrechen"); onClicked: { page.adding = false; page.recording = "" } }
                 Act {
-                    primary: true; text: "Speichern"
+                    primary: true; text: qsTr("Speichern")
                     enabled: page.recorded.length > 0 && page.recording === ""
                              && (["screenshot", "screenshot-area"].includes(page.newAction) || argField.text.trim() !== "")
                     onClicked: {
@@ -284,7 +284,7 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Nocta-Kürzel"
+        title: qsTr("Nocta-Kürzel")
         Layout.fillWidth: true
         Repeater {
             model: page.sc ? page.sc.builtin : []
@@ -301,15 +301,15 @@ ColumnLayout {
                     RowLayout {
                         spacing: 8
                         Chips { keys: page.seqChips(bItem.modelData.keys) }
-                        Act { text: "Ändern"; onClicked: page.startRecording("builtin:" + bItem.modelData.id) }
+                        Act { text: qsTr("Ändern"); onClicked: page.startRecording("builtin:" + bItem.modelData.id) }
                         Act {
                             visible: bItem.modelData.changed
-                            text: "Vorgabe"
+                            text: qsTr("Vorgabe")
                             onClicked: page.save(o => delete o.builtin[bItem.modelData.id])
                         }
                         Act {
                             visible: bItem.modelData.keys.length > 0
-                            text: "Aus"; danger: true
+                            text: qsTr("Aus"); danger: true
                             onClicked: page.save(o => o.builtin[bItem.modelData.id] = [])
                         }
                     }

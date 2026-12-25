@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Nocta installieren
-Comment=Nocta auf diesem Rechner installieren
+Name=Install Nocta
+Name[de]=Nocta installieren
+Comment=Install Nocta on this computer
+Comment[de]=Nocta auf diesem Rechner installieren
 Exec=nocta-installer
 Icon=nocta-installer
 Categories=System;

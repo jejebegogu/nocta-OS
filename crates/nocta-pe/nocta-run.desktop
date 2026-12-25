@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Windows-Programm
-Name[en]=Windows Program
-Comment=Windows-Programme mit Nocta starten (ohne Wine)
+Name=Windows Program
+Name[de]=Windows-Programm
+Comment=Run Windows programs with Nocta (without Wine)
+Comment[de]=Windows-Programme mit Nocta starten (ohne Wine)
 Exec=nocta-run --open %f
 Icon=application-x-ms-dos-executable
 Terminal=false

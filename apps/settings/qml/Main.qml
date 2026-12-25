@@ -10,7 +10,7 @@ Window {
     width: 880; height: 580
     minimumWidth: 640; minimumHeight: 420
     visible: true
-    title: "Einstellungen"
+    title: qsTr("Einstellungen")
     color: "transparent" // Glas kommt vom Compositor
 
     property int page: 0
@@ -20,11 +20,12 @@ Window {
         running: startPage !== ""; interval: 1
         onTriggered: {
             const i = win.pages.findIndex(p => p.name === startPage); if (i >= 0) win.page = i
-            if (startFind !== "") { jumpTimer.target = startFind; jumpTimer.tries = 0; jumpTimer.restart() }
+            if (startFind !== "") { jumpTimer.target = qsTr(startFind); jumpTimer.tries = 0; jumpTimer.restart() }
         }
     }
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
+    // name ist auch die Kennung der Seite (--page, Suche) und bleibt deutsch, angezeigt wird qsTr(name)
     // section: beginnt einen Abschnitt, die Seitenleiste zieht davor einen Trennstrich
     readonly property var pages: [
         { name: "Netzwerk", glyph: "wifi", groups: ["Netzwerk"] },
@@ -61,7 +62,7 @@ Window {
         return out;
     }
 
-    function gb(b) { return b === undefined || b === null ? "–" : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1).replace(".", ",") + " GB" }
+    function gb(b) { return b === undefined || b === null ? "–" : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1).replace(".", Qt.locale().decimalPoint) + qsTr(" GB") }
     function pct(v) { return Math.round(v * 100) + " %" }
 
     // Suche (D-097): findet Seiten, jede Zeile (NRow-Titel und -Untertitel, von selbst aus dem
@@ -87,12 +88,12 @@ Window {
         }
     }
     function buildIndex() {
-        const out = pages.map(p => ({ page: p.name, title: p.name, sub: "", words: "", isPage: true }))
+        const out = pages.map(p => ({ page: p.name, title: qsTr(p.name), sub: "", words: "", isPage: true }))
         for (let i = 0; i < content.children.length; i++) { const c = content.children[i]; if (c.objectName) collect(c, c.objectName, out) }
         for (const s of sysconf.settings) {
             if (hiddenKeys.indexOf(s.key) >= 0) continue
             const p = pages.find(p => p.name === s.group || (p.groups || []).indexOf(s.group) >= 0)
-            out.push({ page: p ? p.name : "Leistung", title: s.label, sub: s.group, words: s.key || "" })
+            out.push({ page: p ? p.name : "Leistung", title: s.label, sub: qsTr(s.group), words: s.key || "" })
         }
         // Doppelte (gleiche Seite und Titel) zusammenfassen
         const seen = {}, idx = []
@@ -102,9 +103,10 @@ Window {
             seen[k] = e; idx.push(e)
         }
         for (const w of searchWords) {
+            const title = w.title ? qsTr(w.title) : ""
             let t = null
-            if (w.title) t = idx.find(e => !e.isPage && fold(e.title) === fold(w.title)) || idx.find(e => fold(e.title) === fold(w.title))
-            if (!t && w.title) { t = { page: w.page, title: w.title, sub: "", words: "" }; idx.push(t) }
+            if (title) t = idx.find(e => !e.isPage && fold(e.title) === fold(title)) || idx.find(e => fold(e.title) === fold(title))
+            if (!t && title) { t = { page: w.page, title: title, sub: "", words: "" }; idx.push(t) }
             if (!t) t = idx.find(e => e.isPage && e.page === w.page)
             if (t) t.words += " " + w.words
         }
@@ -114,7 +116,7 @@ Window {
         const terms = fold(q).split(/\s+/).filter(t => t !== "")
         const hits = []
         for (const e of buildIndex()) {
-            const title = fold(e.title), hay = title + " " + fold(e.sub) + " " + fold(e.page) + " " + fold(e.words)
+            const title = fold(e.title), hay = title + " " + fold(e.sub) + " " + fold(qsTr(e.page)) + " " + fold(e.words)
             if (!terms.every(t => hay.indexOf(t) >= 0)) continue
             const q0 = terms.join(" ")
             const score = title.startsWith(q0) ? 0 : title.indexOf(q0) >= 0 ? 1 : terms.every(t => title.indexOf(t) >= 0) ? 2 : 3
@@ -193,7 +195,7 @@ Window {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd
                 spacing: 2
                 Text {
-                    text: "Einstellungen"; color: Theme.colorTextPrimary
+                    text: qsTr("Einstellungen"); color: Theme.colorTextPrimary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
                     Layout.leftMargin: Theme.spacingSm; Layout.topMargin: Theme.spacingXs; Layout.bottomMargin: Theme.spacingMd
                 }
@@ -201,8 +203,8 @@ Window {
                     id: searchField
                     Layout.fillWidth: true; Layout.bottomMargin: Theme.spacingSm
                     leftPadding: 34
-                    placeholderText: "Suchen"
-                    Accessible.name: "Einstellungen durchsuchen"
+                    placeholderText: qsTr("Suchen")
+                    Accessible.name: qsTr("Einstellungen durchsuchen")
                     onTextChanged: win.query = text
                     Keys.onEscapePressed: text = ""
                     Keys.onDownPressed: win.sel = Math.min(win.sel + 1, win.results.length - 1)
@@ -295,7 +297,7 @@ Window {
                         }
                         Text {
                             anchors.left: chip.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name; color: item.sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            text: qsTr(modelData.name); color: item.sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: item.sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: win.page = index }
@@ -351,13 +353,13 @@ Window {
                 spacing: Theme.spacingLg
 
                 Text {
-                    text: win.pages[win.page].name; color: Theme.colorTextPrimary
+                    text: qsTr(win.pages[win.page].name); color: Theme.colorTextPrimary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold
                 }
                 Text { // Backend fehlt komplett
                     visible: !ctl.available
                     Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: "nocta-ctl ist nicht erreichbar – ohne das Backend kann hier nichts angezeigt werden."
+                    text: qsTr("nocta-ctl ist nicht erreichbar – ohne das Backend kann hier nichts angezeigt werden.")
                     color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
 
@@ -391,9 +393,9 @@ Window {
                     objectName: "Ton" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Ton"
                     NRow {
-                        title: "Systemklänge"; divider: false
-                        subtitle: "Töne beim Herunterfahren, für Fenster, Mitteilungen und Fehler, auch eigene Dateien"
-                        TextButton { text: "Klänge einstellen"; onClicked: win.page = win.pages.findIndex(p => p.name === "Systemklänge") }
+                        title: qsTr("Systemklänge"); divider: false
+                        subtitle: qsTr("Töne beim Herunterfahren, für Fenster, Mitteilungen und Fehler, auch eigene Dateien")
+                        TextButton { text: qsTr("Klänge einstellen"); onClicked: win.page = win.pages.findIndex(p => p.name === "Systemklänge") }
                     }
                 }
                 Sounds {
@@ -479,14 +481,14 @@ Window {
                 // Farbschema anderer Apps (Desktop-Portal, GSettings color-scheme)
                 NGroup {
                     visible: win.pages[win.page].name === "Anzeige" && !!win.st.color_scheme
-                    title: "Erscheinungsbild"
+                    title: qsTr("Erscheinungsbild")
                     Layout.fillWidth: true
                     NRow {
-                        title: "Andere Apps"
-                        subtitle: "Gilt für Apps, die das System fragen (Claude, Discord, Firefox, GNOME-Apps, Flatpaks). Nocta selbst bleibt dunkel. Ältere GTK-3-Apps übernehmen es erst nach einem Neustart der App."
+                        title: qsTr("Andere Apps")
+                        subtitle: qsTr("Gilt für Apps, die das System fragen (Claude, Discord, Firefox, GNOME-Apps, Flatpaks). Nocta selbst bleibt dunkel. Ältere GTK-3-Apps übernehmen es erst nach einem Neustart der App.")
                         divider: false
                         NSelect {
-                            model: [{ value: "dark", label: "Dunkel" }, { value: "light", label: "Hell" }, { value: "default", label: "Wie die App will" }]
+                            model: [{ value: "dark", label: qsTr("Dunkel") }, { value: "light", label: qsTr("Hell") }, { value: "default", label: qsTr("Wie die App will") }]
                             current: win.st.color_scheme || "dark"
                             onPicked: (v) => ctl.set("color_scheme", v)
                         }
@@ -496,15 +498,15 @@ Window {
                 NGroup {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Anzeige" && !!win.st.look
-                    title: "Glas"
+                    title: qsTr("Glas")
                     Layout.fillWidth: true
                     NRow {
-                        title: "Körnung"
-                        subtitle: "Feines Rauschen auf Fenstern, Dock und Leiste. Ganz ohne bleibt im Hintergrund eine kaum sichtbare Restkörnung, sonst entstehen Farbringe."
+                        title: qsTr("Körnung")
+                        subtitle: qsTr("Feines Rauschen auf Fenstern, Dock und Leiste. Ganz ohne bleibt im Hintergrund eine kaum sichtbare Restkörnung, sonst entstehen Farbringe.")
                         divider: false
                         Row {
                             spacing: 12
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Glatt"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Glatt"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                             NSlider {
                                 id: grainSl
                                 anchors.verticalCenter: parent.verticalCenter
@@ -512,9 +514,9 @@ Window {
                                 from: 0; to: 100; stepSize: 5
                                 value: win.st.look ? win.st.look.grain : 100
                                 onPressedChanged: if (!pressed) ctl.set("grain", Math.round(value).toString())
-                                Accessible.name: "Körnung des Glases"
+                                Accessible.name: qsTr("Körnung des Glases")
                             }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Körnig"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Körnig"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                             Text { anchors.verticalCenter: parent.verticalCenter; width: 40; horizontalAlignment: Text.AlignRight; text: Math.round(grainSl.value) + " %"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                         }
                     }
@@ -522,10 +524,10 @@ Window {
                 NGroup {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Anzeige"
-                    title: "Helligkeit"
+                    title: qsTr("Helligkeit")
                     NRow {
-                        title: "Helligkeit"; divider: false
-                        subtitle: win.st.brightness === null || win.st.brightness === undefined ? "Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)" : win.pct(win.st.brightness)
+                        title: qsTr("Helligkeit"); divider: false
+                        subtitle: win.st.brightness === null || win.st.brightness === undefined ? qsTr("Keine regelbare Hintergrundbeleuchtung (z. B. externer Monitor oder VM)") : win.pct(win.st.brightness)
                         NSlider {
                             id: bri
                             enabled: win.st.brightness !== null && win.st.brightness !== undefined
@@ -542,8 +544,8 @@ Window {
                     objectName: "Mitteilungen" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Mitteilungen"
                     NRow {
-                        title: "Nicht stören"; divider: false
-                        subtitle: "Keine Einblendungen außer kritischen Mitteilungen; der Verlauf läuft weiter."
+                        title: qsTr("Nicht stören"); divider: false
+                        subtitle: qsTr("Keine Einblendungen außer kritischen Mitteilungen; der Verlauf läuft weiter.")
                         NSwitch { checked: !!win.st.dnd; onToggled: ctl.set("dnd", checked ? "on" : "off") }
                     }
                 }
@@ -565,16 +567,16 @@ Window {
                 Text {
                     visible: !!win.pages[win.page].groups && !sysconf.available
                     Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: "nocta-sysconf ist nicht erreichbar – Systemeinstellungen können nicht angezeigt werden."
+                    text: qsTr("nocta-sysconf ist nicht erreichbar – Systemeinstellungen können nicht angezeigt werden.")
                     color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
                 Repeater {
                     model: win.pages[win.page].groups || []
-                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : qsTr(modelData); Layout.fillWidth: true }
                 }
                 Repeater {
                     model: win.pages[win.page].name === "Leistung" ? win.extraGroups : []
-                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : qsTr(modelData); Layout.fillWidth: true }
                 }
 
                 // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
@@ -587,15 +589,15 @@ Window {
                 }
 
                 NGroup {
-                    title: "Drucker"
+                    title: qsTr("Drucker")
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
-                        title: "Drucker"
+                        title: qsTr("Drucker")
                         subtitle: ctl.installed("system-config-printer")
-                            ? "Netzwerk- und USB-Drucker werden meist automatisch erkannt. Hier lassen sie sich hinzufügen und verwalten."
-                            : "Druckerverwaltung (system-config-printer) ist nicht installiert."
+                            ? qsTr("Netzwerk- und USB-Drucker werden meist automatisch erkannt. Hier lassen sie sich hinzufügen und verwalten.")
+                            : qsTr("Druckerverwaltung (system-config-printer) ist nicht installiert.")
                         divider: false
                         Rectangle {
                             implicitWidth: pt.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 30; radius: Theme.radiusMd
@@ -603,7 +605,7 @@ Window {
                             opacity: enabled ? 1 : 0.45
                             color: pm.pressed ? Theme.colorStatePressed : pm.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07)
                             border.width: 1; border.color: Theme.colorEdgeLightSoft
-                            Text { id: pt; anchors.centerIn: parent; text: "Drucker verwalten"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                            Text { id: pt; anchors.centerIn: parent; text: qsTr("Drucker verwalten"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                             MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; enabled: parent.enabled; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("system-config-printer") }
                         }
                     }
@@ -611,32 +613,32 @@ Window {
 
                 // Zeiger finden (Compositor, pointer_fx)
                 NGroup {
-                    title: "Mauszeiger"
+                    title: qsTr("Mauszeiger")
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
                         visible: !!win.st.touchpad
-                        title: "Mausrad"
-                        subtitle: "Wie weit eine Raste scrollt, in allen Apps."
+                        title: qsTr("Mausrad")
+                        subtitle: qsTr("Wie weit eine Raste scrollt, in allen Apps.")
                         ScrollSpeed {
                             speed: win.st.touchpad && win.st.touchpad.wheel_speed ? win.st.touchpad.wheel_speed : 1
-                            name: "Scrollgeschwindigkeit am Mausrad"
+                            name: qsTr("Scrollgeschwindigkeit am Mausrad")
                             onPicked: (v) => ctl.set("wheel_speed", v.toString())
                         }
                     }
                     NRow {
-                        title: "Zum Finden schütteln"
-                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Schnelles Hin- und Herbewegen macht den Zeiger kurz groß."
+                        title: qsTr("Zum Finden schütteln")
+                        subtitle: !win.st.pointer_fx ? qsTr("Nur in einer Nocta-Sitzung verfügbar") : qsTr("Schnelles Hin- und Herbewegen macht den Zeiger kurz groß.")
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.shake; onToggled: ctl.set("shake_to_find", checked ? "on" : "off") }
                     }
                     NRow {
                         visible: !!win.st.pointer_fx && win.st.pointer_fx.shake
-                        title: "Empfindlichkeit"
-                        subtitle: "Groß ab dem " + Math.round(wiggleSl.value) + ". Hin und Her. Weniger macht es empfindlicher."
+                        title: qsTr("Empfindlichkeit")
+                        subtitle: qsTr("Groß ab dem ") + Math.round(wiggleSl.value) + qsTr(". Hin und Her. Weniger macht es empfindlicher.")
                         Row {
                             spacing: 12
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Empfindlich"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Empfindlich"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                             NSlider {
                                 id: wiggleSl
                                 anchors.verticalCenter: parent.verticalCenter
@@ -644,14 +646,14 @@ Window {
                                 from: 2; to: 6; stepSize: 1
                                 value: win.st.pointer_fx && win.st.pointer_fx.shake_wiggles ? win.st.pointer_fx.shake_wiggles : 3
                                 onPressedChanged: if (!pressed) ctl.set("shake_wiggles", Math.round(value).toString())
-                                Accessible.name: "Wackler bis zum großen Zeiger"
+                                Accessible.name: qsTr("Wackler bis zum großen Zeiger")
                             }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Träge"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Träge"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                         }
                     }
                     NRow {
-                        title: "Zeiger-Stil"
-                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Nocta zeichnet den Zeiger sofort neu; Apps mit eigenen Zeigerbildern übernehmen ein anderes Theme nach der nächsten Anmeldung."
+                        title: qsTr("Zeiger-Stil")
+                        subtitle: !win.st.pointer_fx ? qsTr("Nur in einer Nocta-Sitzung verfügbar") : qsTr("Nocta zeichnet den Zeiger sofort neu; Apps mit eigenen Zeigerbildern übernehmen ein anderes Theme nach der nächsten Anmeldung.")
                         NSelect {
                             enabled: !!win.st.pointer_fx
                             model: {
@@ -669,15 +671,15 @@ Window {
                         id: colorRow
                         visible: !!win.st.pointer_fx && win.st.pointer_fx.theme === "nocta-zeiger"
                         readonly property string cur: win.st.pointer_fx && win.st.pointer_fx.color ? win.st.pointer_fx.color : "nocta"
-                        title: "Zeigerfarbe"
-                        subtitle: "Gilt sofort für den Zeiger und den Wackel-Zeiger; Apps mit eigenen Zeigerbildern übernehmen sie beim nächsten Start."
+                        title: qsTr("Zeigerfarbe")
+                        subtitle: qsTr("Gilt sofort für den Zeiger und den Wackel-Zeiger; Apps mit eigenen Zeigerbildern übernehmen sie beim nächsten Start.")
                         Row {
                             spacing: 10
                             Repeater {
                                 model: [{ v: "nocta", n: "Nocta", a: "#f2f4f5", b: "#b9c3c8", ring: "#14181b" },
-                                        { v: "white", n: "Weiß", a: "#ffffff", b: "#ececee", ring: "#121214" },
-                                        { v: "black", n: "Schwarz", a: "#222226", b: "#060608", ring: "#fafafa" },
-                                        { v: "contrast", n: "Hoher Kontrast", a: "#000000", b: "#000000", ring: "#ffffff" }]
+                                        { v: "white", n: qsTr("Weiß"), a: "#ffffff", b: "#ececee", ring: "#121214" },
+                                        { v: "black", n: qsTr("Schwarz"), a: "#222226", b: "#060608", ring: "#fafafa" },
+                                        { v: "contrast", n: qsTr("Hoher Kontrast"), a: "#000000", b: "#000000", ring: "#ffffff" }]
                                 delegate: Swatch {
                                     required property var modelData
                                     fillTop: modelData.a; fillBottom: modelData.b; ring: modelData.ring
@@ -691,8 +693,8 @@ Window {
                     }
                     NRow {
                         visible: colorRow.visible
-                        title: "Eigene Farbe"
-                        subtitle: colorRow.cur.charAt(0) === "#" ? "Gewählt: " + colorRow.cur : "Eine Farbe antippen oder als #RRGGBB eingeben."
+                        title: qsTr("Eigene Farbe")
+                        subtitle: colorRow.cur.charAt(0) === "#" ? qsTr("Gewählt: ") + colorRow.cur : qsTr("Eine Farbe antippen oder als #RRGGBB eingeben.")
                         Row {
                             spacing: 10
                             Repeater {
@@ -716,13 +718,13 @@ Window {
                                     const hex = (t.charAt(0) === "#" ? t : "#" + t).toLowerCase();
                                     if (/^#[0-9a-f]{6}$/.test(hex)) ctl.set("cursor_color", hex);
                                 }
-                                Accessible.name: "Eigene Zeigerfarbe als Hex-Wert"
+                                Accessible.name: qsTr("Eigene Zeigerfarbe als Hex-Wert")
                             }
                         }
                     }
                     NRow {
-                        title: "Strg zeigt den Zeiger"; divider: false
-                        subtitle: !win.st.pointer_fx ? "Nur in einer Nocta-Sitzung verfügbar" : "Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen."
+                        title: qsTr("Strg zeigt den Zeiger"); divider: false
+                        subtitle: !win.st.pointer_fx ? qsTr("Nur in einer Nocta-Sitzung verfügbar") : qsTr("Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen.")
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.ripple; onToggled: ctl.set("ctrl_ripple", checked ? "on" : "off") }
                     }
                 }
@@ -743,23 +745,23 @@ Window {
 
                 // Touch, Drehen, Bildschirmtastatur (Compositor, tablet.rs); nur mit Touchscreen
                 NGroup {
-                    title: "Touch und Stift"
+                    title: qsTr("Touch und Stift")
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touch && win.st.touch.present === true
                     Layout.fillWidth: true
                     NRow {
-                        title: "Bildschirm automatisch drehen"
-                        subtitle: "Umgeklappt dreht sich das Bild mit dem Gerät. Aufgeklappt gilt wieder die Drehung aus „Anzeige“."
+                        title: qsTr("Bildschirm automatisch drehen")
+                        subtitle: qsTr("Umgeklappt dreht sich das Bild mit dem Gerät. Aufgeklappt gilt wieder die Drehung aus „Anzeige“.")
                         NSwitch { checked: !!win.st.touch && win.st.touch.rotate === true; onToggled: ctl.set("auto_rotate", checked ? "on" : "off") }
                     }
                     NRow {
-                        title: "Bildschirmtastatur"; divider: false
-                        subtitle: "Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie der Knopf unten rechts."
+                        title: qsTr("Bildschirmtastatur"); divider: false
+                        subtitle: qsTr("Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie der Knopf unten rechts.")
                         NSelect {
                             model: [
-                                { value: "auto", label: "Nur umgeklappt" },
-                                { value: "always", label: "Immer bei Touch" },
-                                { value: "off", label: "Aus" }
+                                { value: "auto", label: qsTr("Nur umgeklappt") },
+                                { value: "always", label: qsTr("Immer bei Touch") },
+                                { value: "off", label: qsTr("Aus") }
                             ]
                             current: win.st.touch ? win.st.touch.osk : "auto"
                             onPicked: (v) => ctl.set("osk", v)
@@ -769,13 +771,13 @@ Window {
 
                 // Bild-in-Bild (Compositor, pip.rs)
                 NGroup {
-                    title: "Videos"
+                    title: qsTr("Videos")
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
                     NRow {
-                        title: "Bild-in-Bild beim Minimieren"
-                        subtitle: "Läuft in einem Fenster ein Video, schwebt es nach dem Minimieren klein über allem weiter."
+                        title: qsTr("Bild-in-Bild beim Minimieren")
+                        subtitle: qsTr("Läuft in einem Fenster ein Video, schwebt es nach dem Minimieren klein über allem weiter.")
                         NSwitch { checked: win.st.pip !== false; onToggled: ctl.set("pip", checked ? "on" : "off") }
                     }
                     // Je App (D-106): Apps erscheinen hier, sobald sie einmal eins bekommen hätten.
@@ -786,7 +788,7 @@ Window {
                             required property var modelData
                             required property int index
                             title: modelData.name
-                            subtitle: index === 0 ? "Bild-in-Bild für diese App" : ""
+                            subtitle: index === 0 ? qsTr("Bild-in-Bild für diese App") : ""
                             NSwitch {
                                 checked: modelData.on
                                 onToggled: { ctl.run(["set", "pip_app", modelData.id, checked ? "on" : "off"]); ctl.refresh() }
@@ -796,20 +798,20 @@ Window {
                     NRow {
                         visible: win.st.pip !== false && (win.st.pip_apps || []).length === 0
                         divider: false
-                        title: "Noch keine Apps"
-                        subtitle: "Apps erscheinen hier nach dem ersten Minimieren mit laufendem Bild. Musik-Player und Spiele sind von sich aus aus."
+                        title: qsTr("Noch keine Apps")
+                        subtitle: qsTr("Apps erscheinen hier nach dem ersten Minimieren mit laufendem Bild. Musik-Player und Spiele sind von sich aus aus.")
                     }
                 }
 
                 // Updates (nocta-update-check in der Sitzung, Einstellung pro Benutzer)
                 NGroup {
-                    title: "Updates"
+                    title: qsTr("Updates")
                     objectName: "System" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "System"
                     Layout.fillWidth: true
                     NRow {
-                        title: "Automatisch nach Updates suchen"; divider: false
-                        subtitle: "Meldet verfügbare Updates als Mitteilung. Installiert wird nur im Store."
+                        title: qsTr("Automatisch nach Updates suchen"); divider: false
+                        subtitle: qsTr("Meldet verfügbare Updates als Mitteilung. Installiert wird nur im Store.")
                         NSwitch { checked: win.st.update_check !== false; onToggled: ctl.set("update_check", checked ? "on" : "off") }
                     }
                 }
@@ -829,23 +831,23 @@ Window {
                 // Energie: Leerlauf (Compositor, D-042)
                 NGroup {
                     id: idleGroup
-                    title: "Bildschirm und Sperre"
+                    title: qsTr("Bildschirm und Sperre")
                     objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Energie"
                     property var cfg: ({})
                     onVisibleChanged: if (visible) cfg = ctl.run(["idle"])
                     readonly property var choices: [
-                        { value: "60", label: "1 Minute" }, { value: "120", label: "2 Minuten" }, { value: "300", label: "5 Minuten" },
-                        { value: "600", label: "10 Minuten" }, { value: "900", label: "15 Minuten" }, { value: "1800", label: "30 Minuten" },
-                        { value: "3600", label: "1 Stunde" }, { value: "0", label: "Nie" }
+                        { value: "60", label: qsTr("1 Minute") }, { value: "120", label: qsTr("2 Minuten") }, { value: "300", label: qsTr("5 Minuten") },
+                        { value: "600", label: qsTr("10 Minuten") }, { value: "900", label: qsTr("15 Minuten") }, { value: "1800", label: qsTr("30 Minuten") },
+                        { value: "3600", label: qsTr("1 Stunde") }, { value: "0", label: qsTr("Nie") }
                     ]
                     function set(key, v) {
                         const r = ctl.run(["idle", key + "=" + v])
                         if (r.ok) cfg = r
                     }
                     NRow {
-                        title: "Bildschirm ausschalten"
-                        subtitle: idleGroup.cfg.ok ? "nach dieser Zeit ohne Eingabe" : "Nur innerhalb der Nocta-Sitzung einstellbar"
+                        title: qsTr("Bildschirm ausschalten")
+                        subtitle: idleGroup.cfg.ok ? qsTr("nach dieser Zeit ohne Eingabe") : qsTr("Nur innerhalb der Nocta-Sitzung einstellbar")
                         NSelect {
                             enabled: !!idleGroup.cfg.ok
                             model: idleGroup.choices
@@ -854,8 +856,8 @@ Window {
                         }
                     }
                     NRow {
-                        title: "Automatisch sperren"
-                        subtitle: "Sperrt die Sitzung nach dieser Zeit ohne Eingabe"
+                        title: qsTr("Automatisch sperren")
+                        subtitle: qsTr("Sperrt die Sitzung nach dieser Zeit ohne Eingabe")
                         divider: false
                         NSelect {
                             enabled: !!idleGroup.cfg.ok
@@ -866,12 +868,12 @@ Window {
                     }
                 }
                 NGroup {
-                    title: "Akku"
+                    title: qsTr("Akku")
                     objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Energie"
                     NRow {
-                        title: "Akku"; divider: false
-                        subtitle: !win.st.battery ? "Kein Akku gefunden" : (win.st.battery.charging ? "Wird geladen" : "Entlädt")
+                        title: qsTr("Akku"); divider: false
+                        subtitle: !win.st.battery ? qsTr("Kein Akku gefunden") : (win.st.battery.charging ? qsTr("Wird geladen") : qsTr("Entlädt"))
                         Text {
                             visible: !!win.st.battery
                             text: win.st.battery ? win.st.battery.percent + " %" : ""
@@ -898,17 +900,17 @@ Window {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter; x: Theme.spacingXl; spacing: 4
                             Text { text: "Nocta"; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Font.DemiBold }
-                            Text { text: win.sys.os || "Unbekanntes System"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                            Text { text: win.sys.os || qsTr("Unbekanntes System"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                         }
                     }
                     NGroup {
-                        title: "Gerät"
-                        NRow { title: "Gerätename"; Text { text: win.sys.host || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
-                        NRow { title: "Prozessor"; subtitle: (win.sys.cores || 0) + " Threads"; Text { text: win.sys.cpu || "–"; color: Theme.colorTextSecondary; elide: Text.ElideRight; width: Math.min(implicitWidth, 320); font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
-                        NRow { title: "Arbeitsspeicher"; Text { text: win.gb(win.sys.memory_bytes); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        title: qsTr("Gerät")
+                        NRow { title: qsTr("Gerätename"); Text { text: win.sys.host || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        NRow { title: qsTr("Prozessor"); subtitle: (win.sys.cores || 0) + qsTr(" Threads"); Text { text: win.sys.cpu || "–"; color: Theme.colorTextSecondary; elide: Text.ElideRight; width: Math.min(implicitWidth, 320); font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        NRow { title: qsTr("Arbeitsspeicher"); Text { text: win.gb(win.sys.memory_bytes); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
                         NRow {
-                            title: "Speicherplatz"; divider: false
-                            subtitle: win.gb(win.sys.disk_free_bytes) + " frei von " + win.gb(win.sys.disk_total_bytes)
+                            title: qsTr("Speicherplatz"); divider: false
+                            subtitle: win.gb(win.sys.disk_free_bytes) + qsTr(" frei von ") + win.gb(win.sys.disk_total_bytes)
                             Rectangle { // Belegungsbalken
                                 width: 180; height: 6; radius: 3; color: Theme.colorSurfaceSunken
                                 Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: win.sys.disk_total_bytes ? parent.width * (1 - win.sys.disk_free_bytes / win.sys.disk_total_bytes) : 0 }
@@ -916,8 +918,8 @@ Window {
                         }
                     }
                     NGroup {
-                        title: "Software"
-                        NRow { title: "Kernel"; divider: false; Text { text: win.sys.kernel || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
+                        title: qsTr("Software")
+                        NRow { title: qsTr("Kernel"); divider: false; Text { text: win.sys.kernel || "–"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody } }
                     }
                 }
             }

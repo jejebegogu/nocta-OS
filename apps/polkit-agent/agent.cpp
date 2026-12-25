@@ -5,6 +5,7 @@
 #include <QProcess>
 #include <pwd.h>
 #include <unistd.h>
+#include "i18n.h"
 
 // ---- GObject-Seite: PolkitAgentListener-Unterklasse, leitet an Agent weiter ----
 
@@ -180,7 +181,7 @@ void Agent::sessionCompleted(bool gained) {
     if (gained) {
         finish(true, nullptr);
     } else {
-        if (m_error.isEmpty()) m_error = QStringLiteral("Falsches Passwort – bitte erneut versuchen.");
+        if (m_error.isEmpty()) m_error = nocta::tr("Falsches Passwort – bitte erneut versuchen.");
         QProcess::startDetached("nocta-ctl", {"sound", "play", "error"});
         emit changed();
     }

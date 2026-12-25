@@ -9,6 +9,7 @@
 pub mod mix;
 
 use mix::Mix;
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -194,7 +195,7 @@ impl Config {
 
     /// Erst daneben schreiben, dann umbenennen: Ein Leser sieht nie eine halbe Datei.
     pub fn save(&self) -> std::io::Result<()> {
-        let p = config_path().ok_or_else(|| std::io::Error::other("kein Benutzerordner"))?;
+        let p = config_path().ok_or_else(|| std::io::Error::other(tr("kein Benutzerordner")))?;
         std::fs::create_dir_all(p.parent().unwrap_or(Path::new("/")))?;
         let tmp = p.with_extension(format!("tmp{}", std::process::id()));
         std::fs::write(&tmp, format!("{:#}\n", self.to_json()))?;
@@ -346,7 +347,7 @@ fn gain(volume: f32, peak: f32) -> f32 {
 /// Liefert die Samples und ob gekürzt wurde.
 fn prepare(pcm: &[i16]) -> Result<(Vec<i16>, bool), String> {
     let quiet = 130; // −48 dB
-    let start = pcm.iter().position(|s| s.unsigned_abs() > quiet).ok_or("Die Datei enthält nur Stille")? / 2 * 2;
+    let start = pcm.iter().position(|s| s.unsigned_abs() > quiet).ok_or(tr("Die Datei enthält nur Stille"))? / 2 * 2;
     let end = (pcm.iter().rposition(|s| s.unsigned_abs() > 16).unwrap_or(pcm.len() - 1) / 2 + 1) * 2;
     let max = MAX_SECONDS * RATE * 2;
     let cut = end - start > max;
@@ -373,9 +374,9 @@ fn prepare(pcm: &[i16]) -> Result<(Vec<i16>, bool), String> {
 
 /// Beliebige Ton- oder Videodatei lesen (ffmpeg) und herrichten
 fn decode(file: &Path) -> Result<(Vec<i16>, bool), String> {
-    let file = file.canonicalize().map_err(|_| "Datei nicht gefunden".to_string())?;
+    let file = file.canonicalize().map_err(|_| tr("Datei nicht gefunden").to_string())?;
     if !file.is_file() {
-        return Err("Das ist keine Datei".into());
+        return Err(tr("Das ist keine Datei").into());
     }
     // Nur das Protokoll „file“: Wiedergabelisten dürfen nichts aus dem Netz nachladen
     let mut url = std::ffi::OsString::from("file:");
@@ -387,11 +388,11 @@ fn decode(file: &Path) -> Result<(Vec<i16>, bool), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => "ffmpeg ist nicht installiert (Paket „ffmpeg“)".to_string(),
+            std::io::ErrorKind::NotFound => tr("ffmpeg ist nicht installiert (Paket „ffmpeg“)").to_string(),
             _ => format!("ffmpeg: {e}"),
         })?;
     if out.stdout.len() < 4 {
-        return Err("In dieser Datei ist kein lesbarer Ton".into());
+        return Err(tr("In dieser Datei ist kein lesbarer Ton").into());
     }
     prepare(&out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>())
 }
@@ -399,11 +400,11 @@ fn decode(file: &Path) -> Result<(Vec<i16>, bool), String> {
 /// Eigenen Klang aufnehmen; liefert den Namen und ob er gekürzt wurde.
 pub fn import(file: &Path) -> Result<(String, bool), String> {
     let (pcm, cut) = decode(file)?;
-    let dir = own_dir().ok_or("kein Benutzerordner")?;
+    let dir = own_dir().ok_or(tr("kein Benutzerordner"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stem: String = file.file_stem().unwrap_or_default().to_string_lossy().chars().filter(|c| !c.is_control()).take(60).collect();
     let stem = stem.trim().trim_start_matches('.');
-    let stem = if stem.is_empty() { "Klang" } else { stem };
+    let stem = if stem.is_empty() { tr("Klang") } else { stem };
     let data = write_wav(&pcm, RATE);
     // Gleicher Name: gleicher Inhalt wird wiederverwendet, anderer bekommt eine Nummer
     let name = std::iter::once(stem.to_string())
@@ -413,7 +414,7 @@ pub fn import(file: &Path) -> Result<(String, bool), String> {
     let tmp = dir.join(format!(".neu-{}", std::process::id()));
     std::fs::write(&tmp, &data).and_then(|_| std::fs::rename(&tmp, dir.join(format!("{name}.wav")))).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Nicht gespeichert: {e}")
+        tf!("Nicht gespeichert: {e}", "Not saved: {e}")
     })?;
     Ok((name, cut))
 }
@@ -421,10 +422,10 @@ pub fn import(file: &Path) -> Result<(String, bool), String> {
 /// Eigenen Klang löschen; Aktionen, die ihn nutzen, bekommen wieder ihren mitgelieferten.
 pub fn remove(name: &str) -> Result<(), String> {
     if !valid_name(name) {
-        return Err("ungültiger Name".into());
+        return Err(tr("ungültiger Name").into());
     }
-    let p = own_dir().ok_or("kein Benutzerordner")?.join(format!("{name}.wav"));
-    std::fs::remove_file(p).map_err(|e| format!("Nicht gelöscht: {e}"))?;
+    let p = own_dir().ok_or(tr("kein Benutzerordner"))?.join(format!("{name}.wav"));
+    std::fs::remove_file(p).map_err(|e| tf!("Nicht gelöscht: {e}", "Not deleted: {e}"))?;
     let mut c = Config::load();
     for e in &EVENTS {
         let s = c.get(e);
@@ -432,7 +433,7 @@ pub fn remove(name: &str) -> Result<(), String> {
             c.set(e, Setting { source: Source::Builtin(e.id.into()), ..s });
         }
     }
-    c.save().map_err(|e| format!("Nicht gespeichert: {e}"))
+    c.save().map_err(|e| tf!("Nicht gespeichert: {e}", "Not saved: {e}"))
 }
 
 // ---- Abspielen -------------------------------------------------------------------------------
@@ -475,10 +476,10 @@ pub fn preview(id: &str) -> Option<Player> {
 /// Datei vor dem Übernehmen anhören, schon so hergerichtet, wie sie später klingt.
 pub fn preview_file(file: &Path) -> Result<Player, String> {
     let (pcm, _) = decode(file)?;
-    let dir = base("XDG_RUNTIME_DIR", ".cache").ok_or("kein Benutzerordner")?.join("nocta");
+    let dir = base("XDG_RUNTIME_DIR", ".cache").ok_or(tr("kein Benutzerordner"))?.join("nocta");
     let tmp = dir.join("vorhoeren.wav");
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, write_wav(&pcm, RATE))).map_err(|e| e.to_string())?;
-    player(&tmp, Config::load().volume).ok_or_else(|| "nicht abspielbar".into())
+    player(&tmp, Config::load().volume).ok_or_else(|| tr("nicht abspielbar").into())
 }
 
 /// Im Hintergrund abspielen
@@ -532,59 +533,60 @@ pub fn state_json() -> Value {
         .iter()
         .map(|e| {
             let s = c.get(e);
-            json!({"id": e.id, "name": e.name, "group": e.group, "on": s.on, "volume": s.volume, "source": s.source.text(),
+            json!({"id": e.id, "name": tr(e.name), "group": tr(e.group), "on": s.on, "volume": s.volume, "source": s.source.text(),
                    "default": s == default_setting(e)})
         })
         .collect();
     json!({"ok": true, "on": c.on, "volume": c.volume, "style": c.style, "pitch": c.pitch,
-           "mix": mix::KNOBS.iter().zip(c.mix.0).map(|(k, v)| json!({"id": k.id, "name": k.name, "min": k.min, "max": k.max,
+           "mix": mix::KNOBS.iter().zip(c.mix.0).map(|(k, v)| json!({"id": k.id, "name": tr(k.name), "min": k.min, "max": k.max,
                "step": k.step, "unit": k.unit, "value": v})).collect::<Vec<_>>(),
-           "presets": mix::PRESETS.map(|(id, name, m)| json!({"id": id, "label": name, "active": m == c.mix})),
-           "styles": STYLES.map(|(id, name)| json!({"value": id, "label": name})),
-           "pitches": PITCHES.map(|(id, name)| json!({"value": id, "label": name})), "events": events, "own": own_sounds(), "formats": FORMATS,
+           "presets": mix::PRESETS.map(|(id, name, m)| json!({"id": id, "label": tr(name), "active": m == c.mix})),
+           "styles": STYLES.map(|(id, name)| json!({"value": id, "label": tr(name)})),
+           "pitches": PITCHES.map(|(id, name)| json!({"value": id, "label": tr(name)})), "events": events, "own": own_sounds(), "formats": FORMATS,
            "max_seconds": MAX_SECONDS})
 }
 
 /// `nocta-ctl sound set …`: `on on|off`, `volume N` oder `AKTION on|off | volume N | source QUELLE | reset`
 pub fn change(args: &[&str]) -> Result<(), String> {
-    let num = |v: &str| v.parse::<f32>().ok().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, crate::audio::MAX_VOLUME)).ok_or("keine Zahl");
+    let num =
+        |v: &str| v.parse::<f32>().ok().filter(|x| x.is_finite()).map(|x| x.clamp(0.0, crate::audio::MAX_VOLUME)).ok_or(tr("keine Zahl"));
     let mut c = Config::load();
     match args {
         ["all", "on"] => c.on = true,
         ["all", "off"] => c.on = false,
         ["all", "volume", v] => c.volume = num(v)?,
-        ["all", "pitch", p] => c.pitch = known(&PITCHES, p).ok_or("unbekannte Tonlage")?,
-        ["all", "style", s] => c.style = known(&STYLES, s).ok_or("unbekannter Stil")?,
+        ["all", "pitch", p] => c.pitch = known(&PITCHES, p).ok_or(tr("unbekannte Tonlage"))?,
+        ["all", "style", s] => c.style = known(&STYLES, s).ok_or(tr("unbekannter Stil"))?,
         // Wer am Mischer dreht, will ihn auch hören: schaltet gleich auf diesen Stil um
         ["all", "mix", "preset", p] => {
-            c.mix = mix::PRESETS.iter().find(|x| x.0 == *p).ok_or("unbekannte Vorlage")?.2;
+            c.mix = mix::PRESETS.iter().find(|x| x.0 == *p).ok_or(tr("unbekannte Vorlage"))?.2;
             c.style = MIX;
         }
         ["all", "mix", knob, v] => {
             if !c.mix.set(knob, v) {
-                return Err("unbekannter Regler oder keine Zahl".into());
+                return Err(tr("unbekannter Regler oder keine Zahl").into());
             }
             c.style = MIX;
         }
         ["all", "reset"] => c = Config::default(),
         [id, rest @ ..] => {
-            let e = event(id).ok_or("unbekannte Aktion")?;
+            let e = event(id).ok_or(tr("unbekannte Aktion"))?;
             let mut s = c.get(e);
             match rest {
                 ["on"] => s.on = true,
                 ["off"] => s.on = false,
                 ["volume", v] => s.volume = num(v)?,
                 ["source", v] => {
-                    s.source = Source::parse(v).filter(|x| x.path(&c).is_some_and(|p| p.is_file())).ok_or("Klang nicht gefunden")?;
+                    s.source = Source::parse(v).filter(|x| x.path(&c).is_some_and(|p| p.is_file())).ok_or(tr("Klang nicht gefunden"))?;
                 }
                 ["reset"] => s = default_setting(e),
-                _ => return Err("unbekannte Einstellung".into()),
+                _ => return Err(tr("unbekannte Einstellung").into()),
             }
             c.set(e, s);
         }
-        [] => return Err("Aktion fehlt".into()),
+        [] => return Err(tr("Aktion fehlt").into()),
     }
-    c.save().map_err(|e| format!("Nicht gespeichert: {e}"))
+    c.save().map_err(|e| tf!("Nicht gespeichert: {e}", "Not saved: {e}"))
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@
 
 use crate::decorations::WindowData;
 use crate::state::Nocta;
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
@@ -87,7 +88,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let mut err = None;
             if let Some(t) = theme.filter(|t| !t.is_empty() && *t != "nocta-zeiger") {
                 if !crate::cursor::installed_themes().iter().any(|i| i == t) {
-                    err = Some(format!("Zeiger-Theme „{t}“ ist nicht installiert"));
+                    err = Some(tf!("Zeiger-Theme „{t}“ ist nicht installiert", "Pointer theme “{t}” is not installed"));
                 }
             }
             if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some() || color.is_some()) {
@@ -172,7 +173,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 state.idle.config = c;
                 if req.get("save").and_then(Value::as_bool).unwrap_or(true) {
                     if let Err(e) = crate::idle::save(c) {
-                        return json!({"ok": false, "error": format!("Speichern: {e}")});
+                        return json!({"ok": false, "error": tf!("Speichern: {e}", "Saving: {e}")});
                     }
                 }
             }
@@ -396,7 +397,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Backend::Winit => json!({"ok": true, "backend": "winit"}),
                 Backend::Drm(b) => json!({"ok": true, "backend": "drm", "screens": crate::drm::describe(b)}),
                 Backend::HeadlessGles(_) => json!({"ok": true, "backend": "headless-gles"}),
-                Backend::None => json!({"ok": false, "error": "Backend gerade beschäftigt"}),
+                Backend::None => json!({"ok": false, "error": tr("Backend gerade beschäftigt")}),
             }
         }
         Some("screenshot") => {
