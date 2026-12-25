@@ -1,0 +1,58 @@
+name: PC-Test
+# Testet einen eigenen Zweig auf dem PC des Nutzers, zusammengeführt mit dem aktuellen main (D-162).
+# Aufgerufen wird das nur aus dem privaten Repo nocta-bau, siehe pc-bau.yml.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+      runner:
+        description: "Runner-Labels als JSON"
+        type: string
+        default: '["self-hosted", "nocta-pc"]'
+permissions:
+  contents: read
+jobs:
+  testen:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 40
+    steps:
+      - name: Abgebrochenes Zusammenführen vom letzten Mal aufräumen
+        run: if [ -d .git ]; then git merge --abort 2>/dev/null || true; fi
+      - uses: actions/checkout@v4
+        with:
+          repository: jejebegogu/nocta-os
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          clean: false  # target/ vom letzten Lauf behalten
+          persist-credentials: false
+      # Commits aus Forks sind über Pull Requests auch in diesem Repo abrufbar. Nur was auf einem Zweig
+      # des Repos selbst liegt, darf hier laufen. Diese Prüfung steht vor jedem Schritt aus dem Stand.
+      - name: Nur eigene Zweige testen
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          [ "$(git rev-parse HEAD)" = "$SHA" ]
+          [ -n "$(git for-each-ref --contains "$SHA" refs/remotes/origin)" ] || { echo "::error::$SHA liegt auf keinem Zweig von nocta-os"; exit 1; }
+      - name: Aufräumen und mit main zusammenführen
+        run: |
+          sudo rm -rf build
+          git clean -ffdq
+          if [ -d target ] && [ "$(du -s --block-size=1G target | cut -f1)" -ge 60 ]; then rm -rf target; fi
+          git -c user.name=nocta-bau -c user.email=nocta-bau@localhost merge -q --no-edit origin/main
+          git log --oneline -1
+      - name: Was GitHubs Rechner schon mitbringen
+        run: |
+          command -v docker >/dev/null || { sudo apt-get update; sudo apt-get install -y docker.io; }
+          sudo chmod 666 /var/run/docker.sock
+          d="$(mktemp -d)"; echo "XDG_RUNTIME_DIR=$d" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/testen
+      - name: Umbra mit Debians Chromium und dem Chrome Web Store (D-145)
+        run: docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh
+      - name: Aufräumen
+        if: always()
+        run: |
+          sudo rm -rf build
+          rm -rf "${XDG_RUNTIME_DIR:?}"

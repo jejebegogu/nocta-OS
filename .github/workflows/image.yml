@@ -51,7 +51,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.NOCTA_BAU_TOKEN }}
           SHA: ${{ needs.sammeln.outputs.sha }}
-        run: packaging/pc-bau/warten.sh "$SHA" build/deb
+        run: packaging/pc-bau/warten.sh bau "$SHA" build/deb
       - uses: actions/upload-artifact@v4
         if: steps.warten.outputs.gebaut == 'true'
         with:
