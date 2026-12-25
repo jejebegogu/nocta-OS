@@ -10,6 +10,7 @@ pub mod agenda;
 pub mod apps;
 pub mod audio;
 pub mod bar;
+pub mod bluetooth;
 pub mod brand;
 pub mod calc;
 pub mod canvas;

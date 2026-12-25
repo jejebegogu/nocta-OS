@@ -3,7 +3,9 @@
   "entries": [
     { "page": "Netzwerk", "words": "internet wlan wifi wi-fi lan kabel ethernet router hotspot verbindung online netz" },
     { "page": "Netzwerk", "title": "WLAN", "words": "wifi passwort netzwerkschlüssel verbinden drahtlos" },
-    { "page": "Netzwerk", "title": "Bluetooth", "words": "kopfhörer airpods controller koppeln pairing funk" },
+    { "page": "Bluetooth", "title": "Bluetooth", "words": "bt kopfhörer airpods lautsprecher box controller handy koppeln pairing funk" },
+    { "page": "Netzwerk", "title": "Netze in Reichweite", "words": "wlan wifi neu suchen scannen rescan aktualisieren" },
+    { "page": "Netzwerk", "title": "Anderes Netz", "words": "wlan wifi ssid versteckt verborgen hidden schulnetz schule uni eduroam enterprise radius 802.1x benutzername öffentlich hotspot" },
     { "page": "Netzwerk", "title": "Firewall", "words": "sicherheit schutz ports blockieren" },
     { "page": "Ton", "words": "audio sound lautsprecher kopfhörer headset musik laut leise lautstärke volume mixer boxen" },
     { "page": "Ton", "title": "Lautstärke", "words": "volume lauter leiser über 100 verstärken boost stumm mute" },

@@ -929,7 +929,7 @@ mod tests {
         let slots = layout(900, &Config::default(), &m);
         assert!(slots.iter().all(|s| !matches!(s.widget, Widget::Wifi | Widget::Battery | Widget::Volume)), "kein Backend, kein Platz");
         let m = Model {
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true, portal: false }),
             battery: Some(Battery { percent: 80, charging: false }),
             volume: Some(Volume { level: 0.5, muted: false }),
             ..m
@@ -955,7 +955,7 @@ mod tests {
             title: "Dateien".into(),
             time: "15:04".into(),
             date: "Do. 17. Dez.".into(),
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true, portal: false }),
             volume: Some(Volume { level: 0.5, muted: false }),
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),

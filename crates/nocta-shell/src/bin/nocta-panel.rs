@@ -1077,6 +1077,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Statussymbole: Nocta ist Watcher auf dem Sitzungsbus (ohne Bus: kein Tray)
     let tray = zbus::blocking::Connection::session().ok().map(|c| Arc::new(nocta_shell::tray::Host::start(c)));
     spawn_sys(sys.clone(), tray.clone());
+    nocta_shell::network::watch_portal();
     let (tx, rx) = channel::channel();
     let wake = tx.clone();
     let mut live = Live::new(player::spawn(move || {

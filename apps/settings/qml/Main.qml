@@ -27,6 +27,7 @@ Window {
     readonly property var sys: st.system || ({})
     readonly property var pages: [
         { name: "Netzwerk", glyph: "wifi", groups: ["Netzwerk"] },
+        { name: "Bluetooth", glyph: "bluetooth" },
         { name: "Ton", glyph: "sound" },
         { name: "Anzeige", glyph: "display" },
         { name: "Mitteilungen", glyph: "bell" },
@@ -47,6 +48,8 @@ Window {
         { name: "Tastenkürzel", glyph: "keyboard" },
         { name: "Über dieses System", glyph: "info" }
     ]
+    // Schalter von nocta-sysconf, die eine eigene Seite schon bedient (Bluetooth.qml)
+    readonly property var hiddenKeys: ["hardware.bluetooth"]
     readonly property int aboutPage: pages.length - 1
     // Gruppen, die keiner Seite zugeordnet sind, landen unter „Leistung“ (nichts geht verloren,
     // wenn nocta-sysconf neue Gruppen bekommt).
@@ -86,6 +89,7 @@ Window {
         const out = pages.map(p => ({ page: p.name, title: p.name, sub: "", words: "", isPage: true }))
         for (let i = 0; i < content.children.length; i++) { const c = content.children[i]; if (c.objectName) collect(c, c.objectName, out) }
         for (const s of sysconf.settings) {
+            if (hiddenKeys.indexOf(s.key) >= 0) continue
             const p = pages.find(p => p.name === s.group || (p.groups || []).indexOf(s.group) >= 0)
             out.push({ page: p ? p.name : "Leistung", title: s.label, sub: s.group, words: s.key || "" })
         }
@@ -153,6 +157,18 @@ Window {
             flashAnim.restart()
         }
     }
+
+    Timer { // Aufgeklapptes ins Bild holen, sobald das Layout seine Höhe kennt
+        id: revealTimer
+        property var target: null
+        interval: 60
+        onTriggered: {
+            if (!target) return
+            const bottom = target.mapToItem(content, 0, target.height).y + 2 * Theme.spacingXl
+            if (bottom > flick.contentY + flick.height) revealAnim.to = Math.min(bottom, flick.contentHeight) - flick.height, revealAnim.restart()
+        }
+    }
+    NumberAnimation { id: revealAnim; target: flick; property: "contentY"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
 
     Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
 
@@ -335,23 +351,32 @@ Window {
                 // Netzwerk: Kabel, WLAN-Netze mit Passwort (Network.qml)
                 Network {
                     objectName: "Netzwerk" // Seite für die Suche (D-097)
-                    visible: win.page === 0
-                    active: win.page === 0 && win.visible
+                    visible: win.pages[win.page].name === "Netzwerk"
+                    active: win.pages[win.page].name === "Netzwerk" && win.visible
+                    onReveal: (item) => { revealTimer.target = item; revealTimer.restart() }
+                    Layout.fillWidth: true
+                }
+
+                // Bluetooth: an/aus, suchen, koppeln, verbinden (Bluetooth.qml)
+                Bluetooth {
+                    objectName: "Bluetooth" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Bluetooth"
+                    active: visible && win.visible
                     Layout.fillWidth: true
                 }
 
                 // Ton: Geräte, Gesamtlautstärke bis 150 %, Mixer pro App, Mikrofon (Audio.qml)
                 Audio {
                     objectName: "Ton" // Seite für die Suche (D-097)
-                    visible: win.page === 1
-                    active: win.page === 1 && win.visible
+                    visible: win.pages[win.page].name === "Ton"
+                    active: win.pages[win.page].name === "Ton" && win.visible
                     Layout.fillWidth: true
                 }
 
                 // Systemklänge (D-062): Ton und Lautstärke je Aktion, eigene Dateien (Sounds.qml)
                 NGroup {
                     objectName: "Ton" // Seite für die Suche (D-097)
-                    visible: win.page === 1
+                    visible: win.pages[win.page].name === "Ton"
                     NRow {
                         title: "Systemklänge"; divider: false
                         subtitle: "Töne beim Herunterfahren, für Fenster, Mitteilungen und Fehler, auch eigene Dateien"
@@ -434,13 +459,13 @@ Window {
                 // Anzeige: Bildschirme (Anordnung, Auflösung, Hz, Drehung, Identifizieren)
                 Displays {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
-                    visible: win.page === 2
-                    active: win.page === 2 && win.visible
+                    visible: win.pages[win.page].name === "Anzeige"
+                    active: win.pages[win.page].name === "Anzeige" && win.visible
                     Layout.fillWidth: true
                 }
                 // Farbschema anderer Apps (Desktop-Portal, GSettings color-scheme)
                 NGroup {
-                    visible: win.page === 2 && !!win.st.color_scheme
+                    visible: win.pages[win.page].name === "Anzeige" && !!win.st.color_scheme
                     title: "Erscheinungsbild"
                     Layout.fillWidth: true
                     NRow {
@@ -457,7 +482,7 @@ Window {
                 // Körnung des Mattglases (nocta-design::look, ~/.config/nocta/look)
                 NGroup {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
-                    visible: win.page === 2 && !!win.st.look
+                    visible: win.pages[win.page].name === "Anzeige" && !!win.st.look
                     title: "Glas"
                     Layout.fillWidth: true
                     NRow {
@@ -483,7 +508,7 @@ Window {
                 }
                 NGroup {
                     objectName: "Anzeige" // Seite für die Suche (D-097)
-                    visible: win.page === 2
+                    visible: win.pages[win.page].name === "Anzeige"
                     title: "Helligkeit"
                     NRow {
                         title: "Helligkeit"; divider: false
@@ -502,7 +527,7 @@ Window {
                 // Mitteilungen
                 NGroup {
                     objectName: "Mitteilungen" // Seite für die Suche (D-097)
-                    visible: win.page === 3
+                    visible: win.pages[win.page].name === "Mitteilungen"
                     NRow {
                         title: "Nicht stören"; divider: false
                         subtitle: "Keine Einblendungen außer kritischen Mitteilungen; der Verlauf läuft weiter."
@@ -532,11 +557,11 @@ Window {
                 }
                 Repeater {
                     model: win.pages[win.page].groups || []
-                    delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
                 Repeater {
                     model: win.pages[win.page].name === "Leistung" ? win.extraGroups : []
-                    delegate: SysGroup { required property string modelData; group: modelData; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
+                    delegate: SysGroup { required property string modelData; group: modelData; hidden: win.hiddenKeys; title: modelData === win.pages[win.page].name ? "" : modelData; Layout.fillWidth: true }
                 }
 
                 // Drucker (D-052): CUPS findet Netzwerk- und USB-Drucker selbst (treiberlos)
@@ -743,7 +768,7 @@ Window {
                 NGroup {
                     title: "Updates"
                     objectName: "System" // Seite für die Suche (D-097)
-                    visible: win.page === 5
+                    visible: win.pages[win.page].name === "System"
                     Layout.fillWidth: true
                     NRow {
                         title: "Automatisch nach Updates suchen"; divider: false
@@ -769,7 +794,7 @@ Window {
                     id: idleGroup
                     title: "Bildschirm und Sperre"
                     objectName: "Energie" // Seite für die Suche (D-097)
-                    visible: win.page === 4
+                    visible: win.pages[win.page].name === "Energie"
                     property var cfg: ({})
                     onVisibleChanged: if (visible) cfg = ctl.run(["idle"])
                     readonly property var choices: [
@@ -806,7 +831,7 @@ Window {
                 NGroup {
                     title: "Akku"
                     objectName: "Energie" // Seite für die Suche (D-097)
-                    visible: win.page === 4
+                    visible: win.pages[win.page].name === "Energie"
                     NRow {
                         title: "Akku"; divider: false
                         subtitle: !win.st.battery ? "Kein Akku gefunden" : (win.st.battery.charging ? "Wird geladen" : "Entlädt")

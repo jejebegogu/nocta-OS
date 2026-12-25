@@ -454,6 +454,7 @@ fn main() {
         ["media", key] => media(key),
         ["sound", rest @ ..] => sound(rest),
         ["wifi", rest @ ..] => wifi(rest),
+        ["bluetooth", rest @ ..] => bluetooth(rest),
         // Logitech-Geräte über Solaar (D-059): Geräte, Akku, Einstellungen; setzen per Seriennummer
         ["logi"] => {
             println!("{}", nocta_shell::logi::state_json());
@@ -632,13 +633,20 @@ fn main() {
             nocta_design::motion::save_prefs(&m).is_ok()
         }
         ["set", "wifi", on @ ("on" | "off")] => control::set_wifi(*on == "on"),
+        ["set", "bluetooth", on @ ("on" | "off")] => match nocta_shell::bluetooth::set_power(*on == "on") {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("nocta-ctl: {e}");
+                false
+            }
+        },
         ["set", "dnd", on @ ("on" | "off")] => {
             notify::set_dnd(*on == "on");
             true
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }
@@ -789,6 +797,26 @@ fn wifi(args: &[&str]) -> bool {
             println!("{}", json!({"ok": ok, "message": message}));
             ok
         }
+        // Von Hand: verstecktes Netz oder Anmeldung mit Benutzername. Angaben samt Passwort als eine
+        // JSON-Zeile auf der Standardeingabe (network::Join)
+        ["join"] => {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let v = serde_json::from_str(&line).unwrap_or_default();
+            let (ok, message) = network::Join::from_json(&v).map_or_else(|e| (false, e), |j| network::join(&j));
+            println!("{}", json!({"ok": ok, "message": message}));
+            ok
+        }
+        // Verlangt das Netz eine Anmeldung im Browser? Frisch geprüft
+        ["portal"] => {
+            println!("{}", json!({"ok": true, "portal": network::portal(true)}));
+            true
+        }
+        ["portal", "open"] => {
+            let ok = network::open_portal();
+            println!("{}", json!({"ok": ok}));
+            ok
+        }
         ["disconnect"] => {
             let ok = network::disconnect();
             println!("{}", json!({"ok": ok}));
@@ -799,6 +827,37 @@ fn wifi(args: &[&str]) -> bool {
             println!("{}", json!({"ok": ok}));
             ok
         }
+        _ => false,
+    }
+}
+
+/// Bluetooth-Befehle; Antworten als JSON auf stdout. `pair` schreibt mehrere Zeilen: zuerst Codes
+/// zum Vergleichen oder Eintippen, zuletzt das Ergebnis; „yes“ oder „no“ kommt über stdin.
+fn bluetooth(args: &[&str]) -> bool {
+    use nocta_shell::bluetooth as bt;
+    let answer = |r: Result<String, String>| {
+        let ok = r.is_ok();
+        println!("{}", json!({"ok": ok, "message": r.unwrap_or_else(|e| e)}));
+        ok
+    };
+    match args {
+        [] => {
+            println!("{}", bt::state_json());
+            true
+        }
+        ["scan"] => {
+            let r = bt::scan(std::time::Duration::from_secs(12));
+            let mut v = bt::state_json();
+            v["error"] = json!(r.as_ref().err());
+            println!("{v}");
+            r.is_ok()
+        }
+        ["on"] => answer(bt::set_power(true).map(|_| "Bluetooth ist an".into())),
+        ["off"] => answer(bt::set_power(false).map(|_| "Bluetooth ist aus".into())),
+        ["pair", address] => answer(bt::pair(address)),
+        ["connect", address] => answer(bt::connect(address)),
+        ["disconnect", address] => answer(bt::disconnect(address)),
+        ["forget", address] => answer(bt::forget(address)),
         _ => false,
     }
 }

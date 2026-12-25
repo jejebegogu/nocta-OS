@@ -53,6 +53,8 @@ rsync
 dosfstools
 fdisk
 bluez
+# Bluetooth-Kopfhörer und -Lautsprecher (D-148): ohne dieses Modul koppeln sie, aber PipeWire hat keinen Ton dafür
+libspa-0.2-bluetooth
 # Akkus von Maus, Tastatur und Kopfhörern in der Leiste (auch Logitech), Schlüsselbund für den Kalender
 upower
 libsecret-tools

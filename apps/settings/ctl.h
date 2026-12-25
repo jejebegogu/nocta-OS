@@ -2,11 +2,14 @@
 #pragma once
 #include <QJsonDocument>
 #include <QObject>
+#include <QHash>
+#include <QPointer>
 #include <QProcess>
 #include <QDir>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QVariantMap>
+#include <memory>
 
 class Ctl : public QObject {
     Q_OBJECT
@@ -64,6 +67,39 @@ public:
         p->write((input + "\n").toUtf8());
         p->closeWriteChannel();
     }
+    // Wie runAsync, aber mit Zwischenfragen: Jede JSON-Zeile mit „event“ kommt sofort über
+    // asked(tag, …), answer() schickt eine Zeile zurück, die letzte Zeile ist das Ergebnis (done).
+    Q_INVOKABLE void converse(const QString &tag, const QStringList &args) {
+        auto *p = new QProcess(this);
+        m_talks[tag] = p;
+        auto last = std::make_shared<QVariantMap>(QVariantMap{{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}});
+        const auto lines = [this, p, tag, last] {
+            while (p->canReadLine()) {
+                const auto doc = QJsonDocument::fromJson(p->readLine());
+                if (!doc.isObject()) continue;
+                const QVariantMap v = doc.toVariant().toMap();
+                if (v.contains("event")) emit asked(tag, v);
+                else *last = v;
+            }
+        };
+        connect(p, &QProcess::readyReadStandardOutput, this, lines);
+        connect(p, &QProcess::finished, this, [this, p, tag, last, lines] {
+            lines();
+            m_talks.remove(tag);
+            emit done(tag, *last);
+            p->deleteLater();
+        });
+        connect(p, &QProcess::errorOccurred, this, [this, p, tag](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart) return;
+            m_talks.remove(tag);
+            emit done(tag, {{"ok", false}, {"error", QStringLiteral("nocta-ctl nicht gefunden")}});
+            p->deleteLater();
+        });
+        p->start(program(), args);
+    }
+    Q_INVOKABLE void answer(const QString &tag, const QString &text) {
+        if (QProcess *p = m_talks.value(tag)) p->write((text + "\n").toUtf8());
+    }
     // Klang probehören; ein noch laufender hört dabei auf. Leer = nur anhalten.
     // Fehler (z. B. „kein lesbarer Ton“) kommen über done("play", …).
     Q_INVOKABLE void play(const QStringList &args) {
@@ -107,6 +143,7 @@ public:
 signals:
     void stateChanged();
     void done(const QString &tag, const QVariantMap &result);
+    void asked(const QString &tag, const QVariantMap &what);
 
 private:
     static QString program() {
@@ -116,4 +153,5 @@ private:
     QVariantMap m_state;
     bool m_available = false;
     QProcess *m_player = nullptr;
+    QHash<QString, QPointer<QProcess>> m_talks;
 };
