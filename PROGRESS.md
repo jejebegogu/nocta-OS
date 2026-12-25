@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · „Um, what?“: in Umbras eigener Auswahl, Google-Links, Rand, Sprache
+- Umbras Einstellungen → Suchmaschine → Ändern listet die eigene Suche (`nocta-ctl browser search offer`). Nachweis:
+  echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.
+- Google-Treffer der Form `/url?q=&url=…` führten ins Leere (Foto vom Nutzer), Verlauf des Suchfelds jetzt bis Violett.
+- `nocta-session` übernimmt die Sprache aus /etc/default/locale, falls die Anmeldung sie nicht mitgibt. Ob das der
+  Grund für das englische Umbra beim Nutzer ist, ist offen.
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.

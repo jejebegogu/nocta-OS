@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 const OWN_NAME: &str = include_str!("../../../packaging/umbra-suche/name");
 /// Kennung der eigenen Suche in Umbra; steht auch in system/overlay/usr/bin/umbra
 const OWN_GUID: &str = "6e6f6374-6100-4000-8000-756d77686174";
+/// Nummer der eigenen Suche. In Umbras Auswahl stehen nur Suchmaschinen mit Nummer; Chromiums eigene gehen
+/// bis in die Hunderte.
+const OWN_NUMBER: u32 = 9001;
 /// Port wie in umbra-suche.socket
 const OWN_BASE: &str = "http://127.0.0.1:8377";
 const SERVER: &str = "/usr/lib/nocta/umbra-suche/server.py";
@@ -25,14 +28,14 @@ struct Engine {
     url: String,
     suggest: String,
     icon: String,
-    /// Nummer in Chromiums eingebauter Liste, 0 = eigener Eintrag
+    /// Nummer in Chromiums eingebauter Liste oder `OWN_NUMBER`
     prepopulate: u32,
 }
 
 impl Engine {
     fn guid(&self) -> String {
         match self.prepopulate {
-            0 => OWN_GUID.into(),
+            OWN_NUMBER => OWN_GUID.into(),
             n => format!("485bf7d3-0215-45af-87dc-538868{n:06}"),
         }
     }
@@ -47,7 +50,7 @@ impl Engine {
             "input_encodings": ["UTF-8"],
             "prepopulate_id": self.prepopulate,
             "synced_guid": self.guid(),
-            "safe_for_autoreplace": self.prepopulate != 0,
+            "safe_for_autoreplace": self.prepopulate != OWN_NUMBER,
         })
     }
 }
@@ -68,7 +71,7 @@ fn engines() -> Vec<Engine> {
             "own",
             OWN_NAME.trim(),
             "umwhat",
-            0,
+            OWN_NUMBER,
             &format!("{OWN_BASE}/search?q={{searchTerms}}"),
             &format!("{OWN_BASE}/autocompleter?q={{searchTerms}}"),
             &format!("{OWN_BASE}/favicon.ico"),
@@ -206,14 +209,45 @@ fn set(profile: &Path, id: &str, restart: bool) -> Result<Value, String> {
     Ok(json!({"ok": true}))
 }
 
-/// `nocta-ctl browser search [set ID [restart]]`
+/// Eigene Suche in Umbras Auswahl eintragen (Umbras Einstellungen → Suchmaschine → Ändern). Der Aufruf kommt vor
+/// jedem Start von /usr/bin/umbra. Eingetragen wird nur einmal je Fassung: Wer sie dort entfernt, wird sie los.
+/// Vor dem allerersten Start gibt es Umbras Liste noch nicht, dann klappt es beim zweiten.
+fn offer(profile: &Path) -> Result<Value, String> {
+    let list = engines();
+    let own = list.iter().find(|e| e.id == "own").ok_or("Die eigene Suche fehlt")?;
+    let engine = own.data().to_string();
+    let (table, done) = (profile.join("Default/Web Data"), profile.join("nocta-suche"));
+    if !server().exists() || !table.exists() || std::fs::read_to_string(&done).is_ok_and(|t| t == engine) {
+        return Ok(json!({"ok": true, "changed": false}));
+    }
+    if running(profile).is_some() {
+        return Ok(json!({"ok": false, "error": "Umbra ist offen"}));
+    }
+    let out = Command::new("python3")
+        .args(["-I", "-c", include_str!("browser_search.py")])
+        .args([table.as_os_str(), engine.as_ref()])
+        .output()
+        .map_err(|e| format!("python3: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("Eintragen fehlgeschlagen").to_string());
+    }
+    // Ist sie gerade gewählt, gilt der Eintrag im Profil und würde den in der Liste beim Start überschreiben
+    if read(profile)?["default_search_provider_data"]["template_url_data"]["synced_guid"] == OWN_GUID {
+        write(profile, own)?;
+    }
+    std::fs::write(&done, engine).map_err(|e| format!("{}: {e}", done.display()))?;
+    Ok(json!({"ok": true, "changed": true}))
+}
+
+/// `nocta-ctl browser search [offer | set ID [restart]]`
 pub fn command(args: &[&str]) -> Value {
     let profile = profile();
     let r = match args {
         [] => state(&profile),
+        ["offer"] => offer(&profile),
         ["set", id] => set(&profile, id, false),
         ["set", id, "restart"] => set(&profile, id, true),
-        _ => Err("Aufruf: nocta-ctl browser search [set own|duckduckgo|google|bing [restart]]".into()),
+        _ => Err("Aufruf: nocta-ctl browser search [offer | set own|duckduckgo|google|bing [restart]]".into()),
     };
     r.unwrap_or_else(|e| json!({"ok": false, "error": e}))
 }

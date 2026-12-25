@@ -1809,6 +1809,9 @@ Zwischenspeicher und seinen Schlüssel. server.py lässt nur Aufrufe aus dem Bro
 fremde Webseiten erreichen 127.0.0.1. Wer in 2 Sekunden nicht antwortet, fehlt.
 Vorgabe bleibt DuckDuckGo. Gewechselt wird unter Einstellungen → Browser (`nocta-ctl browser search`), die Wahl
 steht nur in Umbras Profil. Chromium überschreibt es beim Beenden, deshalb startet Umbra dafür kurz neu.
+In Umbras eigener Auswahl (Einstellungen → Suchmaschine) steht sie auch: Vor jedem Start trägt
+`nocta-ctl browser search offer` sie einmal je Fassung in `Default/Web Data` ein, mit der Nummer 9001, weil
+Chromium dort nur Einträge mit Nummer zeigt. Wer sie in Umbra entfernt, wird sie los.
 **Name:** „Um, what?“, einzige Stelle ist packaging/umbra-suche/name. Kennungen im Code heißen neutral.
 **Lizenz:** SearXNG ist AGPL-3.0; LICENSE liegt bei, die Fußzeile verlinkt Quelltext und Anpassungen.
 **Alternativen:** Chromium-Richtlinie (sperrt die Wahl im Browser selbst); eigener Server im Netz (Kosten,

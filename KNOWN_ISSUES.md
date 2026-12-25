@@ -958,6 +958,8 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 - Die IP-Adresse sehen die gefragten Suchmaschinen weiterhin.
 - Port 8377 ist fest: Sind zwei Benutzer gleichzeitig angemeldet, bekommt ihn nur der erste.
 - Wechseln geht nur mit kurzem Neustart von Umbra (oder ohne ihn in Umbras eigenen Einstellungen).
+- In Umbras eigener Auswahl steht sie auf einem neuen Konto erst ab dem zweiten Start von Umbra: Vorher gibt es
+  Chromiums Liste noch nicht. Ändert Chromium das Format der Liste, fehlt sie dort (test_umbra_suche.sh merkt es).
 
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
 - Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
