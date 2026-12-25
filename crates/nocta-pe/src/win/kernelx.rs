@@ -437,6 +437,13 @@ extern "win64" fn RegisterApplicationRestart(_cmd: usize, _flags: u32) -> u32 {
 extern "win64" fn UnregisterApplicationRestart() -> u32 {
     E_NOTIMPL
 }
+/// Rückruf zum Retten offener Dokumente nach einem Absturz: gehört zum selben Dienst
+extern "win64" fn RegisterApplicationRecoveryCallback(_callback: usize, _param: usize, _ping: u32, _flags: u32) -> u32 {
+    E_NOTIMPL
+}
+extern "win64" fn UnregisterApplicationRecoveryCallback() -> u32 {
+    E_NOTIMPL
+}
 /// Es ist nie etwas registriert: HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
 extern "win64" fn GetApplicationRestartSettings(_p: usize, _cmd: usize, _size: usize, _flags: usize) -> u32 {
     0x8007_0490
@@ -474,6 +481,8 @@ pub fn exports() -> super::ExportTable {
         EncodePointer,
         DecodePointer,
         RegisterApplicationRestart,
+        RegisterApplicationRecoveryCallback,
+        UnregisterApplicationRecoveryCallback,
         UnregisterApplicationRestart,
         GetApplicationRestartSettings,
         GetProductInfo,

@@ -8,6 +8,7 @@ use super::printf::{self, VaList};
 use super::ExportTable;
 use std::cell::Cell;
 use std::ffi::c_char;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 const FILE_SIZE: usize = 48;
@@ -446,7 +447,7 @@ extern "win64" fn ___mb_cur_max_func() -> i32 {
 #[repr(C)]
 struct Lconv {
     p: [*const u8; 10],
-    c: [u8; 8],
+    c: [AtomicU8; 8],
 }
 unsafe impl Sync for Lconv {}
 static LCONV: Lconv = Lconv {
@@ -462,7 +463,7 @@ static LCONV: Lconv = Lconv {
         b"\0".as_ptr(),
         b"\0".as_ptr(),
     ],
-    c: [127; 8], // CHAR_MAX = „nicht verfügbar“ (C-Locale)
+    c: [const { AtomicU8::new(127) }; 8], // CHAR_MAX = „nicht verfügbar“ (C-Locale)
 };
 /// Nur die C-Locale (KI-PE-008): Abfrage (NULL) und "C"/"" liefern "C", alles andere NULL.
 unsafe extern "win64" fn setlocale(_cat: i32, loc: *const u8) -> *const u8 {
@@ -503,6 +504,23 @@ extern "win64" fn localeconv() -> *const Lconv {
         }) as *const Lconv;
     }
     &LCONV
+}
+/// Programme, die mit /J übersetzt sind (dort ist `char` vorzeichenlos), wollen für „nicht verfügbar“
+/// in lconv UCHAR_MAX statt CHAR_MAX. Steht als C-Initialisierer in der Tabelle für `_initterm_e`,
+/// 0 heißt also „weiter“.
+extern "win64" fn __initialize_lconv_for_unsigned_char() -> i32 {
+    let chars = localeconv() as usize + 10 * crate::wow::ptr_size();
+    for i in 0..8 {
+        // SAFETY: localeconv liefert hinter zehn Zeigern acht Bytes in beschreibbarem Speicher
+        let c = unsafe { &*((chars + i) as *const AtomicU8) };
+        let _ = c.compare_exchange(127, 255, Ordering::Relaxed, Ordering::Relaxed);
+    }
+    0
+}
+/// Setzt unter Windows nach einem Stapelüberlauf die Wächterseite neu. Nocta kann das nicht und
+/// meldet deshalb wie vorgesehen 0 („nicht wiederhergestellt“).
+extern "win64" fn _resetstkoflw() -> i32 {
+    0
 }
 
 // ---- Signale -----------------------------------------------------------------------------
@@ -868,6 +886,8 @@ pub fn exports() -> ExportTable {
         ___lc_codepage_func,
         ___mb_cur_max_func,
         localeconv,
+        __initialize_lconv_for_unsigned_char,
+        _resetstkoflw,
         signal,
         __C_specific_handler,
         malloc,

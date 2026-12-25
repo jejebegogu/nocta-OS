@@ -376,6 +376,19 @@ unsafe extern "win64" fn K32GetModuleBaseNameA(p: usize, m: usize, buf: *mut u8,
     module_file(p, m).map_or(0, |s| copy_out(s.rsplit('\\').next().unwrap_or(&s), buf, size, false))
 }
 
+/// Gerätepfad der EXE („\Device\HarddiskVolumeN\…“), dieselbe Zählung wie QueryDosDevice
+fn image_device_path(p: usize) -> Option<String> {
+    let s = module_file(p, 0)?;
+    let drive = s.bytes().next().filter(u8::is_ascii_alphabetic)?.to_ascii_uppercase();
+    Some(format!("\\Device\\HarddiskVolume{}{}", drive - b'A' + 1, &s[2..]))
+}
+unsafe extern "win64" fn K32GetProcessImageFileNameW(p: usize, buf: *mut u16, size: u32) -> u32 {
+    image_device_path(p).map_or(0, |s| copy_out(&s, buf as *mut u8, size, true))
+}
+unsafe extern "win64" fn K32GetProcessImageFileNameA(p: usize, buf: *mut u8, size: u32) -> u32 {
+    image_device_path(p).map_or(0, |s| copy_out(&s, buf, size, false))
+}
+
 unsafe extern "win64" fn K32EnumProcesses(out: *mut u32, cb: u32, needed: *mut u32) -> i32 {
     if out.is_null() || needed.is_null() {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -578,6 +591,8 @@ const PSAPI_ALIASES: &[(&str, &str)] = &[
     ("GetModuleFileNameExA", "K32GetModuleFileNameExA"),
     ("GetModuleBaseNameW", "K32GetModuleBaseNameW"),
     ("GetModuleBaseNameA", "K32GetModuleBaseNameA"),
+    ("GetProcessImageFileNameW", "K32GetProcessImageFileNameW"),
+    ("GetProcessImageFileNameA", "K32GetProcessImageFileNameA"),
     ("EnumProcesses", "K32EnumProcesses"),
     ("EnumProcessModules", "K32EnumProcessModules"),
     ("EnumProcessModulesEx", "K32EnumProcessModulesEx"),
@@ -615,6 +630,8 @@ pub fn exports() -> super::ExportTable {
         K32GetModuleFileNameExA,
         K32GetModuleBaseNameW,
         K32GetModuleBaseNameA,
+        K32GetProcessImageFileNameW,
+        K32GetProcessImageFileNameA,
         K32EnumProcesses,
         K32EnumProcessModules,
         K32EnumProcessModulesEx,

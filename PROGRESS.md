@@ -297,6 +297,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-25 · OneNote geprüft, erste Startlücken geschlossen (Windows-Thread)
+- Microsofts aktuelles OneNote (16.0.20729) lädt alle Programmteile und startet, bricht aber beim Aufbau der Oberfläche ab,
+  weil Direct2D fehlt. Der Installer kommt über den fehlenden Office-Dienst nicht hinaus (KI-PE-075).
+- Behoben: Kindprozesse mit nur einem umgelenkten Strom starten jetzt; dazu kleine Funktionen aus psapi, ucrt und msi.
+- Nachweis: `office_start`, `msi_dll_and_msiexec_from_programs`; OneNote von Hand in der Wegwerf-Umgebung, die
+  Programmdateien direkt aus Microsofts Verteilstrom, ohne die Virtualisierungsschicht von Office.
 ### 2026-12-25 · Nur noch eine Reihe Fensterknöpfe bei Windows-Programmen (Windows-Thread, D-122)
 - ChatGPT, Claude und DesignCraft zeigen nur noch ihre eigenen Knöpfe, mit Schatten und runden Ecken von Nocta.
 - Behoben: Maximieren in ChatGPT tat nichts, weil jeder Klick auf die eigenen Knöpfe doppelt wirkte.
