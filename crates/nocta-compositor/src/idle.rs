@@ -74,6 +74,8 @@ pub struct Idle {
     pub inhibitors: Vec<WlSurface>,
     /// Bildschirme sind aus (DRM: DPMS aus)
     pub screen_off: bool,
+    /// Aus, weil der Deckel zu ist (lid.rs): Maus und Berührung schalten dann nicht wieder ein
+    pub lid_dark: bool,
     /// Sperre wurde in diesem Leerlauf schon ausgelöst
     locked_this_idle: bool,
     pub notifier: IdleNotifierState<Nocta>,
@@ -89,6 +91,7 @@ impl Idle {
             last_activity: Instant::now(),
             inhibitors: Vec::new(),
             screen_off: false,
+            lid_dark: false,
             locked_this_idle: false,
             notifier: IdleNotifierState::new(dh, lh),
         }
@@ -106,7 +109,7 @@ impl Nocta {
         self.idle.locked_this_idle = false;
         let seat = self.seat.clone();
         self.idle.notifier.notify_activity(&seat);
-        if self.idle.screen_off {
+        if self.idle.screen_off && !self.idle.lid_dark {
             self.idle.screen_off = false;
             tracing::info!("Bildschirm wieder an");
             crate::drm::screens_on(self);
