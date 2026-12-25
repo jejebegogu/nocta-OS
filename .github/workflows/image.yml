@@ -17,7 +17,77 @@ concurrency:
   group: image-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false  # laufende VM-Tests zu Ende bringen; GitHub hält nur den neuesten wartenden Lauf
 jobs:
+  # Kurz nacheinander gelandete Änderungen in einem Update bauen (D-150)
+  sammeln:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.sammeln.outputs.sha }}
+      schon_drin: ${{ steps.sammeln.outputs.schon_drin }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: sammeln
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/sammeln.sh
+  # Neuer Stand auf main: erst den PC des Nutzers fragen (D-149). Ist er aus, nicht eingerichtet oder
+  # scheitert dort etwas, bleibt erledigt leer und der Job image baut wie immer bei GitHub.
+  pc:
+    needs: sammeln
+    if: needs.sammeln.outputs.schon_drin != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 75
+    outputs:
+      erledigt: ${{ steps.fertig.outputs.erledigt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Auf dem PC bauen lassen
+        id: warten
+        env:
+          GH_TOKEN: ${{ secrets.NOCTA_BAU_TOKEN }}
+          SHA: ${{ needs.sammeln.outputs.sha }}
+        run: packaging/pc-bau/warten.sh "$SHA" build/deb
+      - uses: actions/upload-artifact@v4
+        if: steps.warten.outputs.gebaut == 'true'
+        with:
+          name: nocta-deb
+          path: build/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+      - id: fertig
+        if: steps.warten.outputs.gebaut == 'true'
+        run: echo "erledigt=true" >> "$GITHUB_OUTPUT"
+  # Signiert wird immer hier bei GitHub: Der Schlüssel der Paketquelle kommt nie auf den PC.
+  veroeffentlichen:
+    needs: [sammeln, pc]
+    if: needs.pc.outputs.erledigt == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sammeln.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: nocta-deb
+          path: build/deb
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils
+      - name: Nocta-Paketquelle aktualisieren (auf dem PC gebaut und getestet)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOCTA_APT_SIGNING_KEY: ${{ secrets.NOCTA_APT_SIGNING_KEY }}
+        run: packaging/publish-apt.sh build/deb
   image:
+    needs: [sammeln, pc]
+    if: ${{ !cancelled() && needs.sammeln.outputs.schon_drin != 'true' && needs.pc.outputs.erledigt != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # Nocta-Paketquelle als Release-Anhänge (D-035)
@@ -25,76 +95,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.sammeln.outputs.sha || github.sha }}
           # Ganze Geschichte: build-deb.sh liest alle früheren /etc-Fassungen (D-095)
           fetch-depth: 0
-      # Das NVIDIA-Image (10 GiB) plus die Testplatten des Boot-Tests füllen die Runner-Platte
-      # fast ganz; vorinstallierte Werkzeuge, die Nocta nie braucht, machen ~20 GiB frei.
-      - name: Platz auf dem Runner schaffen
-        run: |
-          df -h / /tmp
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          sudo docker image prune -af >/dev/null 2>&1 || true
-          df -h / /tmp
-      - name: Abhängigkeiten
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g apt-utils fdisk qemu-system-x86 qemu-utils ovmf \
-            pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
-            libinput-dev libgbm-dev libseat-dev libpipewire-0.3-dev libclang-dev debian-archive-keyring \
-            libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64 \
-            squashfs-tools xorriso
-          # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || true
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/abbild-bauen
         with:
-          targets: x86_64-unknown-uefi
-      - uses: Swatinem/rust-cache@v2
-      - name: Nocta-Binärdateien bauen
-        run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget -p nocta-flatpak -p nocta-portal -p nocta-gpu-wach
-      - name: Boot-Manager bauen (UEFI-Programm, D-110)
-        run: |
-          cargo build --release --locked -p nocta-boot --target x86_64-unknown-uefi
-          install -Dm 0644 target/x86_64-unknown-uefi/release/nocta-boot.efi build/extra-root/usr/lib/nocta/nocta-boot.efi
-      - name: Qt-Apps bauen (Einstellungen, Dateien, Aufgaben, Software-Center)
-        run: |
-          for app in settings files tasks store polkit-agent installer; do
-            cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
-            cmake --build build/$app -j"$(nproc)"
-            DESTDIR="$PWD/build/extra-root" cmake --install build/$app
-          done
-          mkdir -p build/extra-root/usr/lib/nocta/qml/Nocta
-          cp -r shell/Nocta/Design build/extra-root/usr/lib/nocta/qml/Nocta/
-      - name: Debian-Paket nocta-desktop (Update-Weg)
-        run: packaging/build-deb.sh target/release build/extra-root build/deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nocta-deb
-          path: build/deb/*.deb
-          retention-days: 14
-      - name: Windows-Testprogramm (für den Start per binfmt im Boot-Test)
-        run: |
-          mkdir -p build/extra-root/usr/lib/nocta/tests
-          x86_64-w64-mingw32-gcc -O2 -o build/extra-root/usr/lib/nocta/tests/crt_hello.exe tests/pe/crt_hello.c
-      - name: Image bauen
-        env:
-          NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
-          NOCTA_EXTRA_ROOT: ${{ github.workspace }}/build/extra-root
-          NOCTA_DEB_DIR: ${{ github.workspace }}/build/deb
-          # ISO nur auf ausdrücklichen Wunsch (Start von Hand mit iso=true)
-          NOCTA_ISO: ${{ inputs.iso && format('{0}/build/nocta.iso', github.workspace) || '' }}
-        run: image/build.sh build/nocta.img
-      - name: Boot-Test in QEMU
-        env:
-          NOCTA_STEAM_TEST: ${{ inputs.steam && '1' || '0' }}
-        run: image/run-qemu.sh build/nocta.img --test
-      - name: ISO-Test in QEMU (als CD und als USB-Stick bis zur Anmeldung)
-        if: inputs.iso
-        run: |
-          image/run-qemu-iso.sh build/nocta.iso --test
-          image/run-qemu-iso.sh build/nocta.iso --test --usb
-          image/run-qemu-iso.sh build/nocta.iso --test --vbox
+          iso: ${{ inputs.iso }}
+          steam: ${{ inputs.steam }}
       - name: Bildschirmfoto ins Log (base64, für Umgebungen ohne Artefakt-Download)
         if: always()
         run: |

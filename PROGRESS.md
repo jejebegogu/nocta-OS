@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Änderungen gebündelt ausliefern (D-150)
+- `sammeln.sh` wartet auf acht ruhige Minuten auf main, höchstens 20; Nachweis mit nachgebauten GitHub-Antworten.
+### 2026-12-25 · Bau auf dem PC des Nutzers vorbereitet (D-149)
+- `image.yml` gibt neue Stände von main zuerst an den PC, sonst baut GitHub. Einrichtung: `packaging/pc-bau/`.
+- Nachweis: `warten.sh` gegen nachgebaute GitHub-Antworten (elf Fälle, u. a. PC aus, geht mitten im Bau aus,
+  Bau rot, Paket kaputt); `einrichten.ps1` in PowerShell 7 mit nachgebautem WSL. Auf dem echten PC noch nicht
+  gelaufen, Zeitgewinn unbekannt.
 ### 2026-12-25 · Scrollrichtung am Touchpad einstellbar
 - Einstellungen → Eingabe & Geräte → Touchpad (nur mit Touchpad): „Wie Mausrad“ (Vorgabe) oder „Wie Handy“. Gilt sofort
   für alle Programme (libinput je Gerät), das Mausrad bleibt unberührt. Auch `nocta-ctl set touchpad_natural_scroll on|off`.
