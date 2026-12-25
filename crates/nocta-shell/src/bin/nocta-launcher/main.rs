@@ -5,6 +5,8 @@
 mod menu;
 
 use nocta_design::motion::Anim;
+use nocta_shell::clipboard;
+use nocta_shell::clipview::{self, ClipView};
 use nocta_shell::desktop::App;
 use nocta_shell::icons;
 use nocta_shell::launcher::{self, ICON, ROWS, WIDTH};
@@ -33,8 +35,11 @@ use smithay_client_toolkit::{
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tiny_skia::Pixmap;
+
+/// Abstand vom oberen Bildschirmrand
+const MARGIN: i32 = 140;
 
 struct Launcher {
     registry_state: RegistryState,
@@ -42,12 +47,16 @@ struct Launcher {
     seat_state: SeatState,
     shm: Shm,
     pool: SlotPool,
-    layer: LayerSurface,
+    layer: Option<LayerSurface>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
     /// Zwischenablage-Verlauf (Super+V) oder Emoji (Super+.)
     mode: picker::Mode,
+    /// Liste des Verlaufs (nur bei Super+V) und der Stand des Ordners, den sie zeigt
+    clip: Option<ClipView>,
+    clip_seen: Option<SystemTime>,
+    scale: i32,
     icons: HashMap<String, Pixmap>,
     query: String,
     selected: usize,
@@ -71,6 +80,12 @@ impl Launcher {
         if !self.configured {
             return;
         }
+        if let Some(v) = &mut self.clip {
+            let (c, moving) = v.draw(self.scale as f32);
+            let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+            self.show(&c.into_argb(), (w, h), self.scale, moving);
+            return;
+        }
         let idx = self.hits();
         self.selected = self.selected.min(idx.len().saturating_sub(1));
         self.first = launcher::scroll(self.selected, self.first);
@@ -88,17 +103,44 @@ impl Launcher {
         let m = &nocta_design::tokens().motion;
         self.sel_anim.retarget(self.selected as f32, m.normal, m.ease_out);
         let px = launcher::render_with(self.mode.placeholder(), &self.query, &hits, self.selected, self.sel_anim.value(), self.first, true);
-        let (w, h) = (WIDTH, launcher::height());
+        let moving = !self.sel_anim.done();
+        self.show(&px, (WIDTH, launcher::height()), 1, moving);
+    }
+
+    fn show(&mut self, px: &[u8], (w, h): (i32, i32), scale: i32, moving: bool) {
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
-        let s = self.layer.wl_surface();
+        canvas[..px.len()].copy_from_slice(px); // Slot ist auf 64 Byte aufgerundet
+        let Some(layer) = &self.layer else { return };
+        let s = layer.wl_surface();
+        s.set_buffer_scale(scale);
         s.damage_buffer(0, 0, w, h);
-        if !self.sel_anim.done() && !self.frame_pending {
+        if moving && !self.frame_pending {
             s.frame(&self.qh, s.clone()); // weiterzeichnen, solange die Marke gleitet
             self.frame_pending = true;
         }
         if buffer.attach_to(s).is_ok() {
-            self.layer.commit();
+            layer.commit();
+        }
+    }
+
+    /// Gewählten Eintrag des Verlaufs in die Zwischenablage legen
+    fn take(&mut self) {
+        let Some(e) = self.clip.as_ref().and_then(ClipView::chosen) else { return };
+        match clipboard::copy(e) {
+            Ok(()) => picker::copied(),
+            Err(e) => eprintln!("nocta-launcher: nicht kopiert: {e}"),
+        }
+        self.exit = true;
+    }
+
+    /// Verlauf neu lesen, wenn sich sein Ordner geändert hat
+    fn refresh(&mut self) {
+        let (Some(v), Some(dir)) = (&mut self.clip, clipboard::dir()) else { return };
+        let now = dir.metadata().and_then(|m| m.modified()).ok();
+        if now != self.clip_seen {
+            self.clip_seen = now;
+            v.reload(clipboard::load(&dir));
+            self.draw();
         }
     }
 
@@ -121,32 +163,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return menu::run(query);
     }
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
-    let (globals, event_queue) = registry_queue_init(&conn)?;
+    let (globals, mut event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Launcher> = event_queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "wl_compositor fehlt")?;
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
-    let surface = compositor.create_surface(&qh);
-    let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("nocta-launcher"), None);
-    // Oben mittig im oberen Drittel (wie eine Suchleiste), nicht exakt zentriert
-    layer.set_anchor(Anchor::TOP);
-    layer.set_margin(140, 0, 0, 0);
-    layer.set_size(WIDTH as u32, launcher::height() as u32);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-    layer.set_exclusive_zone(-1); // Abstand vom Bildschirmrand, nicht von der Leiste
-    layer.commit();
-
     let mut l = Launcher {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
         pool: SlotPool::new((WIDTH * launcher::height() * 4 * 2) as usize, &shm)?,
         shm,
-        layer,
+        layer: None,
         keyboard: None,
         pointer: None,
         apps: picker::load(mode),
         mode,
+        clip: None,
+        clip_seen: None,
+        scale: 1,
         icons: HashMap::new(),
         query,
         selected: 0,
@@ -158,10 +193,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         had_focus: false,
         exit: false,
     };
+    let (mut height, mut output) = (launcher::height(), None);
+    if mode == picker::Mode::Clipboard {
+        // Läuft das Sammeln noch nicht (oder nicht mehr), beginnt es jetzt
+        nocta_shell::live::spawn("nocta-ctl", &["clipboard", "watch"]);
+        // Bildschirme müssen bekannt sein: Bilder sollen scharf sein und die Liste ganz daraufpassen
+        event_queue.roundtrip(&mut l)?;
+        event_queue.roundtrip(&mut l)?;
+        height = clipview::HEIGHT;
+        if let Some((name, room)) = menu::room() {
+            height = height.min(room.screen.1 - MARGIN - 40).max(launcher::height());
+            output = l.output_state.outputs().find(|o| l.output_state.info(o).is_some_and(|i| i.name.as_deref() == Some(name.as_str())));
+        }
+        l.scale = output.as_ref().and_then(|o| l.output_state.info(o)).map_or(1, |i| i.scale_factor).clamp(1, 3);
+        l.clip = Some(ClipView::new(Vec::new(), l.query.clone(), height));
+        l.refresh();
+    }
+    let surface = compositor.create_surface(&qh);
+    let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("nocta-launcher"), output.as_ref());
+    // Oben mittig im oberen Drittel (wie eine Suchleiste), nicht exakt zentriert
+    layer.set_anchor(Anchor::TOP);
+    layer.set_margin(MARGIN, 0, 0, 0);
+    layer.set_size(WIDTH as u32, height as u32);
+    layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+    layer.set_exclusive_zone(-1); // Abstand vom Bildschirmrand, nicht von der Leiste
+    layer.commit();
+
+    l.layer = Some(layer);
     let mut event_loop: EventLoop<Launcher> = EventLoop::try_new()?;
     WaylandSource::new(conn, event_queue).insert(event_loop.handle()).map_err(|e| format!("Wayland-Quelle: {e}"))?;
     while !l.exit {
-        event_loop.dispatch(Duration::from_millis(1000), &mut l)?;
+        event_loop.dispatch(Duration::from_millis(500), &mut l)?;
+        l.refresh();
     }
     Ok(())
 }
@@ -203,6 +266,19 @@ impl KeyboardHandler for Launcher {
 
 impl Launcher {
     fn key(&mut self, ev: KeyEvent) {
+        if let Some(v) = &mut self.clip {
+            match ev.keysym {
+                Keysym::Escape => self.exit = true,
+                Keysym::Return | Keysym::KP_Enter => return self.take(),
+                Keysym::Down => v.step(1),
+                Keysym::Up => v.step(-1),
+                Keysym::Page_Down => v.step(4),
+                Keysym::Page_Up => v.step(-4),
+                Keysym::BackSpace => v.backspace(),
+                _ => v.type_text(ev.utf8.as_deref().unwrap_or("")),
+            }
+            return self.draw();
+        }
         let n = self.hits().len();
         match ev.keysym {
             Keysym::Escape => self.exit = true,
@@ -229,6 +305,23 @@ impl Launcher {
 
 impl PointerHandler for Launcher {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        if let Some(v) = &mut self.clip {
+            let mut take = false;
+            for ev in events {
+                let y = ev.position.1 as f32;
+                match ev.kind {
+                    PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => _ = v.point(y),
+                    PointerEventKind::Release { button: 0x110, .. } => take |= v.point(y),
+                    PointerEventKind::Axis { vertical, .. } => {
+                        // Eine Raste des Mausrads ist 15
+                        v.wheel(vertical.absolute as f32 * if vertical.discrete != 0 { 6.0 } else { 1.0 });
+                        v.point(y);
+                    }
+                    _ => {}
+                }
+            }
+            return if take { self.take() } else { self.draw() };
+        }
         let n = self.hits().len();
         let mut changed = false;
         for ev in events {

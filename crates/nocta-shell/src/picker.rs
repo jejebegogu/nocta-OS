@@ -1,9 +1,8 @@
 //! Auswahllisten im Starter (D-053): Zwischenablage-Verlauf (Super+V) und Emoji (Super+.).
 //!
-//! Beide nutzen die Launcher-Fläche; die Einträge werden als [`App`]-Zeilen dargestellt.
-//! Verlauf: `cliphist` (sammelt über `wl-paste --watch cliphist store`, gestartet von
-//! nocta-session), Auswahl landet per `wl-copy` wieder in der Zwischenablage. Einfügen muss man
-//! selbst mit Strg+V, weil Nocta (noch) keine Tasten in fremde Fenster tippt.
+//! Beide nutzen die Launcher-Fläche. Emoji werden als [`App`]-Zeilen dargestellt, der Verlauf hat
+//! eine eigene Liste (clipboard.rs, clipview.rs, D-135). Einfügen muss man selbst mit Strg+V, weil
+//! Nocta (noch) keine Tasten in fremde Fenster tippt.
 
 use crate::desktop::App;
 
@@ -36,22 +35,6 @@ impl Mode {
 
 fn entry(id: String, name: String, keywords: Vec<String>) -> App {
     App { id, name, icon: String::new(), exec: String::new(), wm_class: None, no_display: false, keywords }
-}
-
-/// `cliphist list` → Einträge (neueste zuerst; id = cliphist-Nummer, Name = Vorschau).
-pub fn parse_cliphist(text: &str) -> Vec<App> {
-    text.lines()
-        .filter_map(|l| {
-            let (id, preview) = l.split_once('\t')?;
-            let preview = preview.trim();
-            let name =
-                if preview.starts_with("[[ binary data") { "Bild oder Datei".to_string() } else { preview.chars().take(120).collect() };
-            // cliphist decode erwartet die ganze Zeile „id<Tab>Vorschau“ auf stdin (alle Versionen)
-            let mut e = entry(id.trim().to_string(), name, Vec::new());
-            e.exec = l.to_string();
-            Some(e)
-        })
-        .collect()
 }
 
 /// Häufige Emoji mit deutschen Suchwörtern (Name zuerst).
@@ -227,46 +210,31 @@ pub fn search_ordered<'a>(items: &'a [App], query: &str) -> Vec<&'a App> {
 
 /// Gewählten Eintrag in die Zwischenablage legen.
 pub fn choose(mode: Mode, item: &App) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     match mode {
-        Mode::Clipboard => {
-            use std::io::Write;
-            let mut dec = Command::new("cliphist").arg("decode").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
-            if let Some(mut s) = dec.stdin.take() {
-                writeln!(s, "{}", item.exec)?;
-            }
-            let out = dec.wait_with_output()?;
-            if !out.status.success() {
-                return Err(std::io::Error::other("cliphist decode fehlgeschlagen"));
-            }
-            let mut copy = Command::new("wl-copy").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-            if let Some(mut s) = copy.stdin.take() {
-                s.write_all(&out.stdout)?;
-            }
-            copy.wait()?;
-        }
         Mode::Emoji => {
             Command::new("wl-copy").arg(&item.id).status()?;
         }
-        Mode::Apps => {}
+        // Der Verlauf legt selbst ab (clipboard::copy), Apps startet das Startmenü
+        Mode::Clipboard | Mode::Apps => {}
     }
+    copied();
+    Ok(())
+}
+
+/// Mitteilung nach dem Ablegen
+pub fn copied() {
+    use std::process::{Command, Stdio};
     let _ = Command::new("notify-send")
         .args(["-a", "Nocta", "-t", "2500", "In die Zwischenablage kopiert", "Mit Strg+V einfügen"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    Ok(())
 }
 
 pub fn load(mode: Mode) -> Vec<App> {
     match mode {
-        Mode::Clipboard => std::process::Command::new("cliphist")
-            .arg("list")
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| parse_cliphist(&String::from_utf8_lossy(&o.stdout)))
-            .unwrap_or_default(),
+        Mode::Clipboard => Vec::new(), // clipboard.rs
         Mode::Emoji => emoji_entries(),
         Mode::Apps => {
             // Apps plus einzelne Einstellungen (D-097): „lautstärke“ findet auch Ton → Lautstärke
@@ -282,15 +250,6 @@ pub fn load(mode: Mode) -> Vec<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_cliphist_newest_first() {
-        let l = parse_cliphist("12\thallo welt\n11\t[[ binary data 20 KiB png 100x100 ]]\nkaputt\n");
-        assert_eq!(
-            l.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(),
-            [("12", "hallo welt"), ("11", "Bild oder Datei")]
-        );
-    }
 
     #[test]
     fn emoji_search_by_german_word_keeps_order() {

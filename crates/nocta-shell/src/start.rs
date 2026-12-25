@@ -936,7 +936,7 @@ fn label_lines(name: &str, fits: impl Fn(&str) -> bool) -> Vec<&str> {
 }
 
 /// Alles außerhalb von `y0..y1` löschen; an den Rändern weich, oben nur wenn dort etwas weitergeht
-fn clip_rows(c: &mut Canvas, y0: f32, y1: f32, above: bool, soft: f32) {
+pub(crate) fn clip_rows(c: &mut Canvas, y0: f32, y1: f32, above: bool, soft: f32) {
     let (k, w) = (c.k, c.pm.width() as usize * 4);
     for (y, row) in c.pm.data_mut().chunks_exact_mut(w).enumerate() {
         let y = (y as f32 + 0.5) / k;

@@ -1502,3 +1502,17 @@ wiederverwenden, denn Chromium öffnet für Vorschau und Übertragung zwei Sitzu
 neueres xdg-desktop-portal-wlr (verworfen: nicht in Debian 13, eigene Auswahl fehlte trotzdem).
 **Folgen:** Das Paket nocta-desktop hängt von pipewire, wireplumber und xdg-desktop-portal ab.
 Grenzen in KI-CAST-001. Ersetzt D-043 für die Freigabe.
+
+## D-135 · 2026-12-25 · angenommen · Eigener Zwischenablage-Verlauf mit Bildern (statt cliphist)
+**Kontext:** Der Auftraggeber will Bilder im Verlauf ganz sehen; bisher stand dort nur „Bild oder Datei“.
+Dazu verwirft cliphist in Debian 13 alles über 5 MB stillschweigend, also auch große Bildschirmfotos.
+**Entscheidung:** `nocta-ctl clipboard watch` sammelt über `wl-paste --watch` selbst. Jeder Eintrag ist
+eine Datei in ~/.cache/nocta/clipboard (nur für den Benutzer lesbar), Bilder unverändert, daneben eine
+Vorschau für die Liste. Grenzen: 200 Einträge, 100 MB je Eintrag, 500 MB zusammen. Vorrang hat
+text/uri-list vor Text vor Bild (Tabellen bieten Zellen auch als Bild an). Was ein Passwortmanager als
+vertraulich markiert, wird nicht aufgehoben. Die Liste (clipview.rs) zeigt Bilder bis 572 × 240, Text
+bis drei Zeilen, Dateien mit Namen; die Auswahl geht mit ihrem richtigen Typ an `wl-copy`. Die letzten
+50 Einträge aus cliphist werden einmal übernommen. Läuft das Sammeln nicht, startet Super+V es.
+**Alternativen:** cliphist behalten und nur dekodieren (verworfen: 5-MB-Grenze, jedes Öffnen packte
+alle Bilder neu aus).
+**Folgen:** Ersetzt D-053 für den Verlauf. Grenzen in KI-SHELL-005.
