@@ -6,7 +6,7 @@
 //! `VIDEO_FPS` Bilder geliefert hat. Musik-Apps zeichnen beim Abspielen kaum neu und lösen
 //! daher nichts aus; Spiele und Animationen allerdings schon (KI-COMP-015).
 //!
-//! Gezeigt wird nur das Video, wenn Nocta seine Lage im Fenster kennt (video_area.rs, D-161), sonst das
+//! Gezeigt wird nur das Video, wenn Nocta seine Lage im Fenster kennt (video_area.rs, D-162), sonst das
 //! ganze Fenster.
 //!
 //! Bedienung: Ziehen verschiebt, Ziehen an einer Ecke ändert die Größe (Seitenverhältnis bleibt),

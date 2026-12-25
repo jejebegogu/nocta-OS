@@ -26,6 +26,18 @@ pub struct EnvItem {
     pub part: Option<String>,
 }
 
+/// Unter einem Namen veröffentlichte Komponente (Tabelle PublishComponent)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Published {
+    /// Kennung der Gruppe, nicht die der Komponente
+    pub category: String,
+    pub qualifier: String,
+    /// Freier Text des Herstellers
+    pub data: String,
+    /// GUID der Komponente mit der Datei
+    pub component: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Product {
     /// `{GUID}` in Großbuchstaben
@@ -44,6 +56,7 @@ pub struct Product {
     pub features: BTreeMap<String, i32>,
     /// Komponenten-GUID → Schlüsselpfad
     pub components: BTreeMap<String, String>,
+    pub published: Vec<Published>,
     /// Ordner aus der Tabelle Directory und öffentliche Eigenschaften für die Deinstallation
     pub props: BTreeMap<String, String>,
     pub files: Vec<String>,
@@ -83,6 +96,7 @@ impl Product {
             "props": self.props, "files": self.files, "dirs": self.dirs,
             "registry": self.registry.iter().map(|r| json!([r.machine, r.key, r.name])).collect::<Vec<_>>(),
             "keys": self.keys.iter().map(|k| json!([k.0, k.1])).collect::<Vec<_>>(),
+            "published": self.published.iter().map(|p| json!([p.category, p.qualifier, p.data, p.component])).collect::<Vec<_>>(),
             "env": self.env.iter().map(|e| json!([e.machine, e.name, e.part])).collect::<Vec<_>>(),
         })
     }
@@ -104,6 +118,10 @@ impl Product {
             date: s("date"),
             features: v["features"].as_object()?.iter().map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(2) as i32)).collect(),
             components: map(&v["components"]),
+            published: rows("published")
+                .iter()
+                .map(|r| Published { category: text(&r[0]), qualifier: text(&r[1]), data: text(&r[2]), component: text(&r[3]) })
+                .collect(),
             props: map(&v["props"]),
             files: list(&v["files"]),
             dirs: list(&v["dirs"]),

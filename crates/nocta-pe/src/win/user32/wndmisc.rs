@@ -635,6 +635,10 @@ extern "win64" fn ReplyMessage(_r: isize) -> i32 {
     0
 }
 /// Zusatzinformation der Eingabe (z. B. Kennung für Stift/Touch) – Wayland liefert keine.
+/// Größe des Häkchens: Breite unten, Höhe oben (SM_CXMENUCHECK, SM_CYMENUCHECK)
+extern "win64" fn GetMenuCheckMarkDimensions() -> i32 {
+    super::GetSystemMetrics(71) & 0xffff | super::GetSystemMetrics(72) << 16
+}
 extern "win64" fn GetMessageExtraInfo() -> isize {
     0
 }
@@ -1110,6 +1114,7 @@ pub(super) fn exports() -> ExportTable {
         SendNotifyMessageA,
         ReplyMessage,
         GetMessageExtraInfo,
+        GetMenuCheckMarkDimensions,
         SetCursorPos,
         GetClipCursor,
         ClipCursor,

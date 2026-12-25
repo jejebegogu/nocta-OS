@@ -723,6 +723,20 @@ unsafe extern "win64" fn OpenWaitableTimerW(_access: u32, inherit: Bool, name: *
     opened(open_named(name_w(name), TIMER), inherit)
 }
 
+/// SetWaitableTimerEx: Der Grund (REASON_CONTEXT) dient nur der Energieanzeige; die Toleranz
+/// erlaubt Windows, später zu wecken. Wir wecken pünktlich.
+unsafe extern "win64" fn SetWaitableTimerEx(
+    h: usize,
+    due: *const i64,
+    period: i32,
+    routine: usize,
+    arg: usize,
+    _reason: usize,
+    _late: u32,
+) -> Bool {
+    SetWaitableTimer(h, due, period, routine, arg, FALSE)
+}
+
 /// Fälligkeit: negativ = relativ (100 ns), positiv = absolute FILETIME (UTC)
 fn due_in(due: i64) -> std::time::Duration {
     if due < 0 {
@@ -1375,6 +1389,7 @@ pub fn exports() -> ExportTable {
         CreateWaitableTimerExW,
         OpenWaitableTimerW,
         SetWaitableTimer,
+        SetWaitableTimerEx,
         CancelWaitableTimer,
         ReleaseSemaphore,
         CreateThread,
