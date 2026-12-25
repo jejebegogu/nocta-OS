@@ -1,0 +1,48 @@
+name: PC-Bau
+# Baut einen Stand von main auf dem PC des Nutzers (D-149). Aufgerufen wird das nur aus dem privaten
+# Repo nocta-bau, wo der Runner angemeldet ist. In diesem öffentlichen Repo darf nie ein eigener
+# Runner angemeldet sein: Über Pull Requests könnten Fremde sonst Code auf dem PC ausführen.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+      runner:
+        description: "Runner-Labels als JSON"
+        type: string
+        default: '["self-hosted", "nocta-pc"]'
+permissions:
+  contents: read
+jobs:
+  bauen:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jejebegogu/nocta-os
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          clean: false  # target/ vom letzten Bau behalten, daher kommt das Tempo
+          persist-credentials: false
+      - name: Nur Stände von main bauen
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          git fetch -q origin main
+          [ "$(git rev-parse HEAD)" = "$SHA" ]
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$SHA liegt nicht auf main"; exit 1; }
+      - name: Reste des letzten Baus wegräumen
+        run: |
+          sudo rm -rf build
+          git clean -ffdq
+          # Alte Zwischenstände sammeln sich an: ab 40 GiB neu anfangen
+          if [ -d target ] && [ "$(du -s --block-size=1G target | cut -f1)" -ge 40 ]; then rm -rf target; fi
+          df -h .
+      - uses: ./.github/actions/abbild-bauen
+        with:
+          deb-tage: "1"
+      - name: Abbild löschen
+        if: always()
+        run: sudo rm -rf build

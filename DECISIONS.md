@@ -1702,3 +1702,15 @@ die aktive Sitzung ohne Sonderrechte. Rückfall ist direktes Schreiben mit eigen
 (`82-nocta-backlight.rules`, Gruppe video, ab dem nächsten Neustart). Scheitert beides, springt der
 Regler auf den echten Wert zurück und der Grund steht im Protokoll. brightnessctl entfällt.
 **Alternativen:** `brightness-udev` nachziehen (neue Paketabhängigkeit, je Schritt ein Prozessstart).
+
+## D-149 · 2026-12-25 · angenommen · Updates auf dem PC des Nutzers bauen, GitHub als Ersatz
+**Kontext:** Ein Image-Lauf dauert bei GitHub rund 33 Minuten. Der Nutzer stellt seinen PC (Ryzen 7 9800X3D)
+zum Bauen bereit. nocta-os ist öffentlich; ein dort angemeldeter Runner könnte über Pull Requests fremden
+Code ausführen.
+**Entscheidung:** Der Runner hängt am privaten Repo `nocta-bau`, in einer eigenen, abgeschotteten
+WSL-Instanz. `image.yml` fragt bei Pushes auf `main` zuerst den PC (`packaging/pc-bau/warten.sh`) und baut
+selbst, wenn er aus ist, den Auftrag nicht annimmt oder scheitert. Die Bauschritte stehen einmal in
+`.github/actions/abbild-bauen`. Signiert wird nur bei GitHub; der PC bekommt weder Schlüssel noch Token.
+Ohne Secret `NOCTA_BAU_TOKEN` ändert sich nichts.
+**Alternativen:** nocta-os privat machen (Paketquelle ohne Anmeldung nicht mehr erreichbar, GitHub-Minuten
+begrenzt); Runner direkt am öffentlichen Repo (GitHub rät davon ab).
