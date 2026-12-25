@@ -25,28 +25,29 @@ Window {
     }
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
+    // section: beginnt einen Abschnitt, die Seitenleiste zieht davor einen Trennstrich
     readonly property var pages: [
         { name: "Netzwerk", glyph: "wifi", groups: ["Netzwerk"] },
         { name: "Bluetooth", glyph: "bluetooth" },
-        { name: "Ton", glyph: "sound" },
+        { name: "Ton", section: true, glyph: "sound" },
         { name: "Anzeige", glyph: "display" },
         { name: "Mitteilungen", glyph: "bell" },
         { name: "Energie", glyph: "battery", groups: ["Energie"] },
-        { name: "System", glyph: "gear", groups: ["System", "Sitzung"] },
+        { name: "System", section: true, glyph: "gear", groups: ["System", "Sitzung"] },
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
         { name: "Boot-Manager", glyph: "power" },
-        { name: "Leiste", glyph: "panel" },
+        { name: "Leiste", section: true, glyph: "panel" },
         { name: "Dock", glyph: "dock" },
         { name: "Widgets", glyph: "widgets" },
         { name: "Systemklänge", glyph: "audio" },
-        { name: "Apps", glyph: "desktop" },
+        { name: "Apps", section: true, glyph: "desktop" },
         { name: "Browser", glyph: "globe" },
-        { name: "Hintergrund", glyph: "image" },
+        { name: "Hintergrund", section: true, glyph: "image" },
         { name: "Animationen", glyph: "video" },
         { name: "Tastenkürzel", glyph: "keyboard" },
-        { name: "Über dieses System", glyph: "info" }
+        { name: "Über dieses System", section: true, glyph: "info" }
     ]
     // Schalter von nocta-sysconf, die eine eigene Seite schon bedient (Bluetooth.qml)
     readonly property var hiddenKeys: ["hardware.bluetooth"]
@@ -223,13 +224,24 @@ Window {
                         spacing: 2
                 Repeater {
                     model: win.pages
-                    delegate: Rectangle {
-                        id: item
+                    delegate: Item {
+                        id: entry
                         required property var modelData
                         required property int index
+                        readonly property int gap: modelData.section === true ? 13 : 0
+                        width: sideCol.width; height: 36 + gap
+                        Rectangle { // Trennstrich vor einem neuen Abschnitt
+                            visible: entry.gap > 0
+                            x: 8; y: 5; width: parent.width - 16; height: 1; color: Theme.colorBorder
+                        }
+                    Rectangle {
+                        id: item
+                        y: entry.gap
+                        readonly property var modelData: entry.modelData
+                        readonly property int index: entry.index
                         readonly property bool sel: win.page === index
                         readonly property bool hov: ma.containsMouse
-                        width: sideCol.width
+                        width: parent.width
                         height: 36; radius: Theme.radiusMd
                         color: sel ? Theme.colorStateSelected : "transparent"
                         border.width: sel ? 1 : 0; border.color: Theme.colorEdgeLightSoft
@@ -277,16 +289,17 @@ Window {
                             id: chip
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 24; radius: Theme.radiusSm
-                            color: sel ? Theme.colorAccent : Qt.rgba(1, 1, 1, 0.07)
+                            color: item.sel ? Theme.colorAccent : Qt.rgba(1, 1, 1, 0.07)
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                            NGlyph { anchors.centerIn: parent; width: 16; height: 16; name: modelData.glyph; color: sel ? Theme.colorTextOnAccent : Theme.colorTextSecondary }
+                            NGlyph { anchors.centerIn: parent; width: 16; height: 16; name: modelData.glyph; color: item.sel ? Theme.colorTextOnAccent : Theme.colorTextSecondary }
                         }
                         Text {
                             anchors.left: chip.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name; color: sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
-                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
+                            text: modelData.name; color: item.sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: item.sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: win.page = index }
+                    }
                     }
                 }
                     }
@@ -704,27 +717,14 @@ Window {
                     }
                 }
 
-                // Touchpad (Compositor, touchpad.rs); nur wenn eins da ist
-                NGroup {
-                    title: "Touchpad"
+                // Touchpad: Scrollrichtung, Abbildung, Testfeld (Touchpad.qml); nur wenn eins da ist
+                Touchpad {
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touchpad && win.st.touchpad.present === true
+                    active: visible && win.visible
+                    inverted: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
+                    onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
                     Layout.fillWidth: true
-                    NRow {
-                        id: padRow
-                        readonly property bool natural: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
-                        title: "Scrollrichtung"; divider: false
-                        subtitle: natural ? "Finger nach oben schieben die Seite nach oben, wie auf dem Handy."
-                                          : "Finger nach unten scrollen nach unten, wie mit dem Mausrad."
-                        NSelect {
-                            model: [
-                                { value: "off", label: "Wie Mausrad" },
-                                { value: "on", label: "Wie Handy" }
-                            ]
-                            current: padRow.natural ? "on" : "off"
-                            onPicked: (v) => ctl.set("touchpad_natural_scroll", v)
-                        }
-                    }
                 }
 
                 // Touch, Drehen, Bildschirmtastatur (Compositor, tablet.rs); nur mit Touchscreen
