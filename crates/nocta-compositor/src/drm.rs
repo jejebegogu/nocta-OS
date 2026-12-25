@@ -5,15 +5,17 @@
 //! `DrmCompositor` (Doppelpufferung, Seitenwechsel bei VBlank). Eingaben kommen über libinput.
 //!
 //! Grenzen (KNOWN_ISSUES KI-DRM-*): nur eine GPU, Bildschirm-Hotplug über udev (D-046),
-//! eigener Zeiger statt Client-Cursor, kein Direct-Scanout-Tuning.
+//! eigener Zeiger statt Client-Cursor. Spiele im Vollbild gehen ohne Umweg auf den Bildschirm
+//! (Direct Scanout, D-139).
 
 use crate::render::{self, NoctaElement};
 use crate::state::{Backend, Nocta};
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags};
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode};
+use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -28,6 +30,7 @@ use smithay::reexports::drm::Device as BasicDevice;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Point, Transform};
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
 use std::time::{Duration, Instant};
 
 type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
@@ -55,6 +58,10 @@ pub struct Surface {
     global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
     /// Szene des Hauptbildschirms, wenn dieser hier dupliziert (mirror.rs)
     mirror_texture: Option<crate::mirror::MirrorTexture>,
+    /// Geht das Bild des Vollbilds gerade direkt auf den Bildschirm? (nur fürs Protokoll)
+    direct: bool,
+    /// Vollbild, dem Pufferformate für diesen Bildschirm empfohlen wurden
+    advised: Option<smithay::desktop::Window>,
 }
 
 impl Surface {
@@ -73,6 +80,11 @@ pub struct DrmBackend {
     gbm: GbmDevice<DrmDeviceFd>,
     /// Nur Hauptebene (virtuelle Grafik), siehe init
     primary_only: bool,
+    /// Vollbilder direkt auf den Bildschirm geben. Aus mit `NOCTA_SCANOUT=off`, bei virtueller
+    /// Grafik und für den Rest der Sitzung, sobald der Treiber ein solches Bild ablehnt.
+    scanout: bool,
+    /// Pufferformate, die alle Apps empfohlen bekommen (linux-dmabuf)
+    feedback: Option<DmabufFeedback>,
 }
 
 fn fail(what: &str, e: impl std::fmt::Display) -> Box<dyn std::error::Error> {
@@ -97,7 +109,14 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     let gbm = GbmDevice::new(fd.clone()).map_err(|e| fail("GBM", e))?;
     // SAFETY: das GBM-Gerät (und damit der native Display-Zeiger) lebt im DrmBackend weiter.
     let display = unsafe { EGLDisplay::new(gbm.clone()) }.map_err(|e| fail("EGL-Display", e))?;
-    let context = EGLContext::new(&display).map_err(|e| fail("EGL-Kontext", e))?;
+    // Vorrang auf der Grafikkarte: Lastet ein Spiel sie aus, wartete Nocta sonst in derselben
+    // Schlange, und die Maus hing (D-139). Lehnt der Treiber das ab, normal weiter.
+    let context = EGLContext::new_with_priority(&display, ContextPriority::High)
+        .or_else(|e| {
+            tracing::warn!("EGL-Kontext mit Vorrang abgelehnt: {e}");
+            EGLContext::new(&display)
+        })
+        .map_err(|e| fail("EGL-Kontext", e))?;
     // SAFETY: der EGL-Kontext wird nur in diesem Thread benutzt und lebt so lange wie der Renderer.
     let renderer = unsafe { GlesRenderer::new(context) }.map_err(|e| fail("GLES-Renderer", e))?;
     // Virtuelle Grafik (VirtualBox/VMware, QEMU, Firmware-Framebuffer): nur die Hauptebene nutzen.
@@ -112,9 +131,14 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
             "vmwgfx" | "vboxvideo" | "virtio_gpu" | "qxl" | "bochs-drm" | "bochs" | "simpledrm" | "cirrus" | "efidrm" | "vesadrm"
         ),
     };
-    tracing::info!(%driver, primary_only, "DRM-Treiber");
+    let scanout = !primary_only && std::env::var("NOCTA_SCANOUT").as_deref() != Ok("off");
+    tracing::info!(%driver, primary_only, scanout, "DRM-Treiber");
+    if !primary_only {
+        crate::priority::raise();
+    }
 
-    let mut b = DrmBackend { session: session.clone(), renderer, drm, surfaces: Vec::new(), node, gbm, primary_only };
+    let mut b =
+        DrmBackend { session: session.clone(), renderer, drm, surfaces: Vec::new(), node, gbm, primary_only, scanout, feedback: None };
     // Bildschirme: jeder angeschlossene Anschluss mit freiem CRTC, nebeneinander angeordnet
     let conns: Vec<connector::Handle> = b.drm.resource_handles().map_err(|e| fail("DRM-Ressourcen", e))?.connectors().to_vec();
     for conn in conns {
@@ -132,13 +156,13 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     {
         use smithay::backend::drm::NodeType;
         use smithay::backend::renderer::ImportDma;
-        use smithay::wayland::dmabuf::DmabufFeedbackBuilder;
         let render_node = node.node_with_type(NodeType::Render).and_then(Result::ok).unwrap_or(node);
         let formats = b.renderer.dmabuf_formats();
         match DmabufFeedbackBuilder::new(render_node.dev_id(), formats).build() {
             Ok(feedback) => {
                 let global = state.dmabuf_state.create_global_with_default_feedback::<Nocta>(&state.display_handle, &feedback);
                 state.dmabuf_global = Some(global);
+                b.feedback = Some(feedback);
                 tracing::info!(node = %render_node, "linux-dmabuf angeboten");
             }
             Err(e) => tracing::warn!("linux-dmabuf nicht angeboten: {e}"),
@@ -358,6 +382,8 @@ fn add_connector(
         conn,
         global: Some(global),
         mirror_texture: None,
+        direct: false,
+        advised: None,
     });
     Ok(Some(output))
 }
@@ -611,7 +637,7 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         state.backend = Backend::Drm(b);
         return;
     }
-    let DrmBackend { renderer, surfaces, .. } = &mut *b;
+    let DrmBackend { renderer, surfaces, scanout, feedback, node, .. } = &mut *b;
     if let Some(s) = surfaces.iter_mut().find(|s| s.crtc == crtc && s.pending.is_none()) {
         let mut elements: Vec<NoctaElement<GlesRenderer>> = Vec::new();
         // Zeiger obenauf (eigener Pfeil, beim Schütteln vergrößert) und Strg-Tropfen
@@ -632,15 +658,21 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
                     .collect();
             }
         }
+        let game = if mirror || !*scanout { None } else { state.covered.borrow().get(&s.output.name()).cloned() };
+        advise_formats(s, game.as_ref(), feedback.as_ref(), node, renderer);
         let clear = if mirror { [0.0, 0.0, 0.0, 1.0] } else { render::clear_color() };
         let rendered = {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::RenderFrame);
-            s.compositor.render_frame(renderer, &elements, clear, FrameFlags::DEFAULT)
+            s.compositor.render_frame(renderer, &elements, clear, frame_flags(game.is_some()))
         };
         let mut shown = false;
         match rendered {
             Ok(result) => {
+                let direct = matches!(result.primary_element, PrimaryPlaneElement::Element(_));
                 if !result.is_empty {
+                    if std::mem::replace(&mut s.direct, direct) != direct {
+                        tracing::info!(output = %s.output.name(), direct, "Vollbild direkt auf den Bildschirm");
+                    }
                     let _w = crate::watchdog::enter(crate::watchdog::Stage::QueueFrame);
                     match s.compositor.queue_frame(()) {
                         Ok(()) => {
@@ -650,6 +682,10 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
                         // Nicht angenommen: gleich noch einmal, sonst stünde das Bild bis zur nächsten Änderung
                         Err(e) => {
                             crate::watchdog::note("queue_frame", 0, &e.to_string());
+                            if direct {
+                                tracing::warn!("Direkte Ausgabe abgelehnt, für diese Sitzung aus");
+                                *scanout = false;
+                            }
                             state.needs_redraw = true;
                         }
                     }
@@ -670,6 +706,59 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
         return;
     }
     state.backend = Backend::Drm(b);
+}
+
+/// Welche Ebenen des Bildschirms ein Bild nutzen darf. Zusatzebenen (Overlay) bleiben außen vor:
+/// Sie kosten bei jeder Änderung Proben beim Treiber und bringen auf dem Desktop aus Glas nichts.
+/// Ein Vollbild darf die Hauptebene in jedem Format übernehmen, das der Bildschirm lesen kann;
+/// Spiele liefern meist eines ohne Transparenz, Noctas eigene Puffer haben welche.
+fn frame_flags(fullscreen: bool) -> FrameFlags {
+    let mut f = FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT;
+    if fullscreen {
+        f |= FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY;
+    }
+    f
+}
+
+/// Einem neuen Vollbild die Pufferformate empfehlen, die dieser Bildschirm direkt anzeigen kann,
+/// und dem vorigen wieder die allgemeinen.
+fn advise_formats(
+    s: &mut Surface,
+    game: Option<&smithay::desktop::Window>,
+    general: Option<&DmabufFeedback>,
+    node: &DrmNode,
+    renderer: &GlesRenderer,
+) {
+    if s.advised.as_ref() == game {
+        return;
+    }
+    let Some(general) = general else { return };
+    let send = |w: &smithay::desktop::Window, f: &DmabufFeedback| {
+        w.send_dmabuf_feedback(&s.output, |_, _| Some(s.output.clone()), |_, _| f);
+    };
+    if let Some(old) = &s.advised {
+        send(old, general);
+    }
+    if let Some(new) = game {
+        match scanout_feedback(&s.compositor, node, renderer) {
+            Ok(f) => send(new, &f),
+            Err(e) => tracing::warn!("Formate für direkte Ausgabe nicht ermittelbar: {e}"),
+        }
+    }
+    s.advised = game.cloned();
+}
+
+fn scanout_feedback(c: &Compositor, node: &DrmNode, renderer: &GlesRenderer) -> std::io::Result<DmabufFeedback> {
+    use smithay::backend::drm::NodeType;
+    use smithay::backend::renderer::ImportDma;
+    use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
+    let formats = renderer.dmabuf_formats();
+    // Nur, was Nocta im Zweifel auch selbst zeichnen kann (Menü über dem Spiel, Bildschirmfoto)
+    let direct: Vec<_> = c.surface().plane_info().formats.iter().filter(|f| formats.contains(f)).copied().collect();
+    let render_node = node.node_with_type(NodeType::Render).and_then(Result::ok).unwrap_or(*node);
+    DmabufFeedbackBuilder::new(render_node.dev_id(), formats)
+        .add_preference_tranche(node.dev_id(), Some(TrancheFlags::Scanout), direct)
+        .build()
 }
 
 /// Modi eines Bildschirms (Auflösung + Bildwiederholrate)
@@ -788,7 +877,12 @@ impl DrmBackend {
     /// Einen App-Puffer (dmabuf) probeweise importieren: Erfolg = die GPU kann ihn darstellen.
     pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
         use smithay::backend::renderer::ImportDma;
-        self.renderer.import_dmabuf(dmabuf, None).is_ok()
+        let ok = self.renderer.import_dmabuf(dmabuf, None).is_ok();
+        if ok {
+            // Herkunft vermerken: Ohne sie gibt Smithay den Puffer nie direkt an den Bildschirm
+            dmabuf.set_node(self.node);
+        }
+        ok
     }
 }
 

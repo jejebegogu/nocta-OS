@@ -470,12 +470,26 @@ impl Nocta {
         }
     }
 
+    /// Hat die App unter dem Zeiger ihn ausgeblendet (Spiele, Videos)?
+    fn cursor_hidden(&self) -> bool {
+        self.cursor_override.is_none()
+            && self.pointer_over_client
+            && matches!(self.cursor_status, smithay::input::pointer::CursorImageStatus::Hidden)
+    }
+
     pub fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
-        if self.pointer_location != pos {
-            // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis
-            // zufällig etwas anderes (Uhr, App) ein neues Bild auslöst.
+        let moved = self.pointer_location != pos;
+        let hidden = self.cursor_hidden();
+        self.pointer_to(pos, time);
+        // Der Zeiger gehört zum Bild: Ohne das bliebe er über ruhigen Flächen stehen, bis zufällig
+        // etwas anderes (Uhr, App) ein neues Bild auslöst. Ein ausgeblendeter ändert nichts; die
+        // leeren Bilder dazu verzögerten sonst die des Spiels.
+        if moved && !(hidden && self.cursor_hidden()) {
             self.needs_redraw = true;
         }
+    }
+
+    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
         let frozen = self.is_frozen();

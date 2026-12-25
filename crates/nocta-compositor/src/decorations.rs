@@ -89,7 +89,8 @@ pub struct WindowData {
     /// Zuletzt gerasterte Hover-Pillen: Schlüssel (Zoom, Füllung, maximiert, Skalierung) und Puffer
     btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 4]>,
     glass: RefCell<Option<GlassCache>>,
-    rim: RefCell<Option<(RimKey, MemoryRenderBuffer)>>,
+    /// Streifen mit ihrer Lage im Fenster
+    rim: RefCell<Option<((RimKey, bool), Vec<(MemoryRenderBuffer, Point<i32, Logical>)>)>>,
     /// Laufende Animation (Öffnen, Zurückholen, Größenwechsel)
     pub anim: crate::anim::AnimSlot,
     /// Standbild des Fensters für den Genie-Effekt: Pixel und Rechteck (global, logisch).
@@ -449,7 +450,7 @@ where
     let c = cache.as_ref().unwrap();
 
     let (rim, buttons) = rim_and_buttons(renderer, window, pos, size, full_h, maximized, active, k, scale);
-    let mut above: Vec<_> = rim.into_iter().collect();
+    let mut above = rim;
     if let Some((l, r)) = &c.corners {
         let rad = chrome::window_radius(maximized) as i32;
         above.extend(element(renderer, (pos.x, pos.y + full_h - rad).into(), l, scale, "Ecke"));
@@ -474,20 +475,27 @@ fn rim_and_buttons<R>(
     active: bool,
     k: i32,
     scale: f64,
-) -> (Option<MemoryRenderBufferRenderElement<R>>, Vec<MemoryRenderBufferRenderElement<R>>)
+) -> (Vec<MemoryRenderBufferRenderElement<R>>, Vec<MemoryRenderBufferRenderElement<R>>)
 where
     R: Renderer + ImportMem,
     R::TextureId: Send + Clone + 'static,
 {
     let data = WindowData::get(window);
-    let rkey = RimKey { width: size.w, height: full_h, active, maximized, scale: k };
+    let exact = scale == k as f64;
+    let rkey = (RimKey { width: size.w, height: full_h, active, maximized, scale: k }, exact);
     let mut rcache = data.rim.borrow_mut();
-    if rcache.as_ref().is_none_or(|(rk, _)| *rk != rkey) {
-        let px = chrome::rim(&rkey);
-        *rcache = Some((rkey, MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (size.w * k, full_h * k), k, Transform::Normal, None)));
-    }
-
-    let rim = element(renderer, pos, &rcache.as_ref().unwrap().1, scale, "Lichtkante");
+    let (_, parts) = match rcache.take() {
+        Some(c) if c.0 == rkey => rcache.insert(c),
+        _ => {
+            let buffer = |p: chrome::RimPart| {
+                let (x, y, w, h) = p.rect;
+                (MemoryRenderBuffer::from_slice(&p.pixels, Fourcc::Argb8888, (w * k, h * k), k, Transform::Normal, None), (x, y).into())
+            };
+            let parts = chrome::rim_parts(&rkey.0, exact).into_iter().map(buffer).collect();
+            rcache.insert((rkey, parts))
+        }
+    };
+    let rim = parts.iter().filter_map(|(b, at)| element(renderer, pos + *at, b, scale, "Lichtkante")).collect();
     let mut above = Vec::new();
     // Hover-Pillen der Knöpfe (Zoom + einlaufende Füllung) über der Titelleiste
     {
