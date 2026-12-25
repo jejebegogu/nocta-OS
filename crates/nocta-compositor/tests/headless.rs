@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface,
+    wl_surface,
+};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -80,6 +83,7 @@ fn ipc(c: &Compositor, req: serde_json::Value) -> serde_json::Value {
 #[derive(Default)]
 struct Client {
     compositor: Option<wl_compositor::WlCompositor>,
+    subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     shm: Option<wl_shm::WlShm>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
@@ -139,6 +143,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
             match interface.as_str() {
                 "wl_output" => st.outputs.push((name, reg.bind(name, 2, qh, ()))),
                 "wl_compositor" => st.compositor = Some(reg.bind(name, 4, qh, ())),
+                "wl_subcompositor" => st.subcompositor = Some(reg.bind(name, 1, qh, ())),
                 "wl_shm" => st.shm = Some(reg.bind(name, 1, qh, ())),
                 "wp_fractional_scale_manager_v1" => st.fractional = Some(reg.bind(name, 1, qh, ())),
                 "xdg_wm_base" => st.wm_base = Some(reg.bind(name, 2, qh, ())),
@@ -203,6 +208,8 @@ macro_rules! ignore {
 ignore!(
     wl_region::WlRegion,
     wl_compositor::WlCompositor,
+    wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
@@ -896,7 +903,7 @@ fn browser_frame_becomes_glass() {
 /// Adressfeld von Umbra (D-152): Glas wie die Suche der Startseite. Klappt Chromium die Vorschläge
 /// auf, bleibt die Liste deckend, sonst wäre sie nicht zu lesen.
 #[test]
-fn browser_address_field_is_glass_and_suggestions_stay_solid() {
+fn browser_address_field_is_solid_with_gradient() {
     let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
         .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe4", "-c", "true", "--exit-with-command"])
         .env("XDG_RUNTIME_DIR", std::env::temp_dir())
@@ -922,13 +929,9 @@ fn browser_address_field_is_glass_and_suggestions_stay_solid() {
     win.toplevel.set_app_id("umbra".into());
     for open in [false, true] {
         win.paint(&conn, &mut q, &mut st, (W, H), |x, y| {
-            let inside = if open {
-                (90..230).contains(&x) && (41..150).contains(&y)
-            } else {
-                // Pille von x 100 bis 220, y 46 bis 80
-                let dx = (x as f32 + 0.5 - 160.0).abs() - 43.0;
-                dx.max(0.0).hypot(y as f32 + 0.5 - 63.0) < 17.0
-            };
+            // Pille von x 100 bis 220, y 46 bis 80
+            let dx = (x as f32 + 0.5 - 160.0).abs() - 43.0;
+            let inside = dx.max(0.0).hypot(y as f32 + 0.5 - 63.0) < 17.0;
             argb(match y {
                 _ if inside => field,
                 0..40 => frame,
@@ -936,16 +939,39 @@ fn browser_address_field_is_glass_and_suggestions_stay_solid() {
                 _ => [255; 3],
             })
         });
+        if open {
+            // Vorschlagsliste wie Chromium: eigene Unterfläche ab (73, 25), Liste x 90 bis 230, y 41 bis 160
+            let qh = q.handle();
+            let surface = st.compositor.clone().unwrap().create_surface(&qh, ());
+            let sub = st.subcompositor.clone().unwrap().get_subsurface(&surface, &win.surface, &qh, ());
+            sub.set_position(73, 25);
+            sub.set_desync();
+            win.surface.commit();
+            let list =
+                TestWindow { surface, qh, shm: win.shm.clone(), runtime: win.runtime.clone(), argb: 0, toplevel: win.toplevel.clone() };
+            list.paint(&conn, &mut q, &mut st, (174, 164), |x, y| {
+                let (dx, dy) = ((x as f32 + 0.5 - 87.0).abs() - 54.0, (y as f32 + 0.5 - 75.5).abs() - 43.5);
+                if dx.max(0.0).hypot(dy.max(0.0)) < 16.0 {
+                    argb(field)
+                } else {
+                    0
+                }
+            });
+        }
         std::thread::sleep(std::time::Duration::from_millis(700));
         let shot = c.runtime.join(format!("field{open}.png"));
         assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
         let (x, y) = xy(&window_by_title(&c, "Browser"));
         let at = |dx: i64, dy: i64| pixel(shot.to_str().unwrap(), (x + dx) as u32, (y + dy) as u32);
-        let middle = at(160, 63);
+        let (left, middle, right) = (at(108, 63), at(160, 63), at(212, 63));
+        assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 4), "Feld deckend: {middle:?}");
+        assert!(left[1] > field[1] + 15 && left[1] > left[0] + 15, "Links türkis: {left:?}");
+        assert!(right[0] > field[0] + 15 && right[2] > right[1] + 15, "Rechts violett: {right:?}");
         if open {
-            assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 2), "Liste deckend: {middle:?}");
-        } else {
-            assert!(middle[1] > field[1] + 25, "Grün muss durch das Adressfeld scheinen: {middle:?}");
+            // Der Rand geht auch unter der Leiste ganz um die Liste
+            let page = [at(90, 130), at(229, 130), at(160, 159)];
+            assert!(page.iter().all(|p| p[2] > field[2] + 25), "Rand um die Liste: {page:?}");
+            assert_eq!(at(160, 163)[..3], [255; 3], "Unter der Liste beginnt die Seite");
         }
         assert_eq!(at(20, 110)[..3], [255; 3], "Seite unverändert");
     }

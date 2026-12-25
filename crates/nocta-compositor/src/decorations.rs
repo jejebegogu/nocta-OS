@@ -816,6 +816,13 @@ pub fn is_glass_browser(window: &Window) -> bool {
 /// Unterkante der Adressleiste und der Lesezeichenleiste in Chromium (logisch, ab Fensterinhalt)
 const BROWSER_BARS: (i32, i32) = (86, 120);
 
+/// Ist diese Fläche im Browserfenster die Vorschlagsliste? Chromium zeichnet sie samt Schatten in eine
+/// eigene Unterfläche, die über den Tabs beginnt (Punkt 25) und unter die Adressleiste reicht.
+fn is_suggestions(r: Rectangle<i32, smithay::utils::Physical>, scale: f64) -> bool {
+    let y = r.loc.y as f64 / scale;
+    (18.0..40.0).contains(&y) && r.loc.x as f64 > 40.0 * scale && (r.loc.y + r.size.h) as f64 > BROWSER_BARS.0 as f64 * scale
+}
+
 /// Streifen für die Glas-Tabs; Farben wie in design/chromium/generate.py
 fn browser_strip(
     content: Point<i32, Logical>,
@@ -824,6 +831,7 @@ fn browser_strip(
     top: i32,
     scale: f64,
     look: &nocta_design::look::Look,
+    list: Option<Rectangle<i32, smithay::utils::Physical>>,
 ) -> crate::gpu_glass::Strip {
     let ph = |v: i32| (v as f64 * scale).round() as i32;
     let rgb = |c: nocta_design::Color| [c.r, c.g, c.b].map(|v| v as f32 / 255.0);
@@ -831,9 +839,12 @@ fn browser_strip(
     let raised = t.color("surface-raised");
     let key = rgb(t.color("background"));
     let (over, a) = (rgb(raised), raised.a as f32 / 255.0);
-    let rows = BROWSER_BARS.1.min(h);
+    // Mit offener Vorschlagsliste reicht der Streifen bis an ihr Ende, sonst nur über die Leisten
+    let rows = list.map_or(0, |r| ph(r.loc.y + r.size.h)).max(ph(BROWSER_BARS.1)).min(ph(h));
     crate::gpu_glass::Strip {
-        area: Rectangle::new((ph(content.x), ph(content.y)).into(), (ph(w), ph(rows)).into()),
+        area: Rectangle::new((ph(content.x), ph(content.y)).into(), (ph(w), rows).into()),
+        // Rechts 17 Punkte Schatten, dann 12 bis vor das Ende der hervorgehobenen Zeile
+        list: list.map(|r| r.loc.x as f32 + r.size.w as f32 - 29.0 * scale as f32),
         top: ph(top),
         key,
         bar: std::array::from_fn(|i| over[i] * a + key[i] * (1.0 - a)),
@@ -842,6 +853,7 @@ fn browser_strip(
         clear: look.browser_glass,
         floating: look.browser_floating,
         ring: ["accent", "info", "danger"].map(|n| rgb(t.color(n))),
+        field_end: rgb(t.color("field-end")),
     }
 }
 
@@ -946,9 +958,13 @@ where
     // Glas-Tabs: liegt direkt über dem Fensterinhalt
     if !browser.is_empty() {
         let at = content_loc - output_loc;
-        let s = browser_strip(at, size.w, size.h, tb.size.h, scale, &look);
+        use smithay::backend::renderer::element::Element;
+        let at_px: Point<i32, smithay::utils::Physical> = at.to_physical_precise_round(scale);
+        let list = browser.iter().map(|e| Rectangle::new(e.geometry(scale.into()).loc - at_px, e.geometry(scale.into()).size));
+        let list = list.filter(|r| is_suggestions(*r, scale)).max_by_key(|r| r.size.h);
+        let s = browser_strip(at, size.w, size.h, tb.size.h, scale, &look, list);
         if let Some(tex) = renderer.gpu_strip(browser, scale, window.user_data(), &s, &out.pane) {
-            let rows = BROWSER_BARS.1.min(size.h);
+            let rows = (s.area.size.h as f64 / scale).round() as i32;
             above.push(NoctaElement::Texture(texture_element(renderer, &tex, at, (size.w, rows).into(), scale)));
         }
     }

@@ -47,6 +47,8 @@ sheen             = "#FFFFFF33" # glass-sheen: Glanzlicht (20 %)
 glow-lagoon       = "#2A9D8F"
 glow-coral        = "#C4644D"
 glow-sun          = "#B8963A"
+# Verlauf der Adressleiste in Umbra: Lagune nach Violett (D-152)
+field-end         = "#A78BFA"
 
 [radius]
 xs = 4
