@@ -9,7 +9,7 @@ license.workspace = true
 nocta-design = { path = "../nocta-design" }
 smithay-client-toolkit = "0.19"
 tiny-skia = "0.11"
-fontdue = "0.9"
+nocta-text = { path = "../nocta-text" }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 png = "0.17"

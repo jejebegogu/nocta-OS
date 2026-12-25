@@ -1078,16 +1078,10 @@ fn render_line(c: &mut Canvas, fi: FontInfo, s: &str, x: i32, y: i32, color: u32
     };
     let mut pen_x = x as f32;
     for ch in s.chars() {
-        let (m, bitmap) = f.rasterize(ch, fi.px);
-        let gx = pen_x.round() as i32 + m.xmin;
-        let gy = y + asc - m.height as i32 - m.ymin;
-        for row in 0..m.height {
-            for col in 0..m.width {
-                let a = bitmap[row * m.width + col];
-                c.blend(gx + col as i32, gy + row as i32, color, a);
-            }
-        }
-        pen_x += m.advance_width;
+        let index = f.lookup_glyph_index(ch);
+        let (cell, glyph) = nocta_text::raster_at(f, index, fi.px, pen_x);
+        glyph.each(cell, y + asc, |x, y, a| c.blend(x, y, color, a));
+        pen_x += f.metrics_indexed(index, fi.px).advance_width;
     }
 }
 

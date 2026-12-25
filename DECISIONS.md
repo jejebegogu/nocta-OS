@@ -1775,3 +1775,18 @@ Bauch und Verlaufsrand wie `#search` in design/chromium/start/start.css. Hat das
 kräftig. Klappt Chromium die Vorschläge auf, bleibt die Liste deckend mit Verlauf an der Oberkante: Sie reicht
 unter die Leiste, wo kein Glas ist. Schalter: Einstellungen → Browser → Tabs und Lesezeichen.
 **Grenzen:** Form und Farbe der Symbole kommen von Chromium. Maße hängen an Chromiums Leiste (KI-BROWSER-001).
+
+## D-153 · 2026-12-25 · angenommen · Weiche, formtreue Schrift wie auf dem Mac
+**Kontext:** Wunsch: Buchstaben so weich wie auf dem Mac. Leiste, Dock, Menüs und Titelleisten setzten Text mit
+dem Layout von fontdue. Das rundet jeden Vorschub auf ganze Pixel auf: Wörter wirkten gesperrt, Abstände
+ungleich, Unterschneidung fehlte (Inter hat sie nur in GPOS). Fremde Apps zogen Schrift senkrecht ins
+Pixelraster (Debians `hintslight`).
+**Entscheidung:** Neues Crate `nocta-text` für Shell, Compositor, Terminal und die GDI-Ausgabe von nocta-pe:
+echter Vorschub mit Unterschneidung, Zeichen auf Drittelpixeln, Kanten etwas kräftiger gedeckt (Potenz 0,8),
+Graustufen, kein Hinting. Im Terminal bleibt das Zellenraster. Fremde Apps bekommen dieselbe Glättung über
+`/etc/fonts/conf.d/09-nocta-weich.conf`, das GSettings-Schema und die GTK-`settings.ini`. Die eigenen Qt-Apps
+zeichneten schon so (Distanzfelder von Qt Quick).
+**Alternativen:** Farbige Subpixel-Kanten (stören auf Glas, bei gedrehtem Bildschirm und krummem Zoom; macOS
+hat sie abgeschafft); `stem-darkening` von FreeType für fremde Apps (verworfen: Chromium wertet die Variable
+nicht aus, im Vergleich kein Unterschied).
+**Folgen:** Texte in Leiste, Dock und Menüs sind schmaler als vorher.

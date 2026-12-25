@@ -64,6 +64,7 @@ Bei schwacher Hardware oder Energiesparmodus: Blur aus, Flächen werden deckend 
 Inter (UI) und JetBrains Mono (Terminal/Code), beide frei lizenziert und in Debian
 (`fonts-inter`, `fonts-jetbrains-mono`). Größen-Skala im Token-File. Titel `semibold`,
 Fließtext `regular`, Buttons `medium`. Keine Versalien-Überschriften.
+Gesetzt wird immer über `nocta-text`: echter Vorschub, Unterschneidung, Drittelpixel, kein Hinting (D-153).
 
 ## Icons
 Eigenes Icon-Set „Nocta Glyphs“: 1,5-px-Strich, 16/20/24-px-Raster, runde Linienenden.

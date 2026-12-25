@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Weiche, formtreue Schrift (D-153)
+- `nocta-text`: echter Vorschub, Unterschneidung und Drittelpixel für Leiste, Dock, Menüs, Titelleisten, Terminal
+  und GDI-Text; Graustufen ohne Hinting für fremde Apps (Fontconfig, GSettings, GTK).
+- Nachweis: Tests in `nocta-text` (Breite skaliert mit der Größe, Paare rücken zusammen, Lage auf Drittelpixel);
+  Bilder aus dem headless-Compositor vorher/nachher; Chromium mit und ohne die Fontconfig-Regel verglichen.
+  Firefox, GTK und echte Bildschirme noch ungesehen.
 ### 2026-12-25 · Umbra: Adressleiste wie die Suche der Startseite (D-152)
 - Durchsichtiges Glas mit Farbverlauf am Rand, beim Tippen kräftiger. Die Vorschlagsliste ist jetzt deckend,
   vorher schien der Hintergrund durch und eine Lesezeichen-Pille lag darauf. Nachweis:

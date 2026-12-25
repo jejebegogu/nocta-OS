@@ -112,19 +112,14 @@ const FONT_CANDIDATES: &[&str] = &[
 
 /// UI-Schrift (Inter Medium, Fallback DejaVu Sans). `None`, wenn keine Schrift installiert ist –
 /// dann wird kein Titel gezeichnet (Fenster bleiben bedienbar).
-pub fn ui_font() -> Option<&'static fontdue::Font> {
-    static FONT: OnceLock<Option<fontdue::Font>> = OnceLock::new();
+pub fn ui_font() -> Option<&'static nocta_text::Face> {
+    static FONT: OnceLock<Option<nocta_text::Face>> = OnceLock::new();
     FONT.get_or_init(|| {
-        FONT_CANDIDATES.iter().find_map(|p| {
-            let data = std::fs::read(p).ok()?;
-            match fontdue::Font::from_bytes(data, fontdue::FontSettings::default()) {
-                Ok(f) => Some(f),
-                Err(e) => {
-                    tracing::warn!("Schrift {p} nicht nutzbar: {e}");
-                    None
-                }
-            }
-        })
+        let f = nocta_text::Face::load(FONT_CANDIDATES);
+        if f.is_none() {
+            tracing::warn!("keine nutzbare Schrift gefunden, Titel bleiben leer");
+        }
+        f
     })
     .as_ref()
 }
@@ -132,15 +127,9 @@ pub fn ui_font() -> Option<&'static fontdue::Font> {
 /// Zeichnet `text` in [x0, x1] (zentriert oder linksbündig) mit vertikaler Mitte `cy`.
 /// Zu lange Titel werden mit „…“ gekürzt.
 fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, color: Color, center: bool) {
-    use fontdue::layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle};
     let Some(font) = ui_font() else { return };
     let max_w = (x1 - x0).max(0.0);
-    // Breite so messen, wie das Layout tatsächlich setzt (fontdue rundet Glyphpositionen).
-    let measure = |s: &str| -> f32 {
-        let mut l = Layout::new(CoordinateSystem::PositiveYDown);
-        l.append(&[font], &TextStyle::new(s, px, 0));
-        l.glyphs().last().map_or(0.0, |g| g.x + font.metrics(g.parent, px).advance_width)
-    };
+    let measure = |s: &str| font.line(s, px, None).width;
     let mut s = text.to_string();
     if measure(&s) > max_w {
         while !s.is_empty() && measure(&format!("{s}…")) > max_w {
@@ -148,42 +137,24 @@ fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, co
         }
         s.push('…');
     }
-    let width = measure(&s);
-    let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
-    let lm = font.horizontal_line_metrics(px).map(|m| (m.ascent, m.descent)).unwrap_or((px * 0.8, -px * 0.2));
-    let text_h = lm.0 - lm.1;
-    layout.reset(&LayoutSettings {
-        x: if center { x0 + (max_w - width) / 2.0 } else { x0 },
-        y: cy - text_h / 2.0,
-        ..LayoutSettings::default()
-    });
-    layout.append(&[font], &TextStyle::new(&s, px, 0));
+    let line = font.line(&s, px, None);
+    let (asc, desc) = font.font.horizontal_line_metrics(px).map_or((px * 0.8, -px * 0.2), |m| (m.ascent, m.descent));
+    let x = if center { x0 + (max_w - line.width) / 2.0 } else { x0 };
+    let baseline = (cy - (asc - desc) / 2.0).floor() as i32 + asc.ceil() as i32;
     let (w, h) = (pm.width() as i32, pm.height() as i32);
     let data = pm.pixels_mut();
-    for g in layout.glyphs() {
-        if g.width == 0 {
-            continue;
+    line.draw(x, baseline, |x, y, cov| {
+        let a = cov as f32 / 255.0 * (color.a as f32 / 255.0);
+        if a <= 0.0 || x < 0 || y < 0 || x >= w || y >= h {
+            return;
         }
-        let (_, cov) = font.rasterize_config(g.key);
-        for gy in 0..g.height {
-            for gx in 0..g.width {
-                let a = cov[gy * g.width + gx] as f32 / 255.0 * (color.a as f32 / 255.0);
-                if a <= 0.0 {
-                    continue;
-                }
-                let (x, y) = (g.x as i32 + gx as i32, g.y as i32 + gy as i32);
-                if x < 0 || y < 0 || x >= w || y >= h {
-                    continue;
-                }
-                let d = &mut data[(y * w + x) as usize];
-                // Quelle-über-Ziel mit vormultipliziertem Alpha
-                let blend = |s: u8, dv: u8| (s as f32 * a + dv as f32 * (1.0 - a)).round() as u8;
-                let na = (a * 255.0 + d.alpha() as f32 * (1.0 - a)).round() as u8;
-                let (r, gg, b) = (blend(color.r, d.red()), blend(color.g, d.green()), blend(color.b, d.blue()));
-                *d = tiny_skia::PremultipliedColorU8::from_rgba(r.min(na), gg.min(na), b.min(na), na).unwrap_or(*d);
-            }
-        }
-    }
+        let d = &mut data[(y * w + x) as usize];
+        // Quelle-über-Ziel mit vormultipliziertem Alpha
+        let blend = |s: u8, dv: u8| (s as f32 * a + dv as f32 * (1.0 - a)).round() as u8;
+        let na = (a * 255.0 + d.alpha() as f32 * (1.0 - a)).round() as u8;
+        let (r, gg, b) = (blend(color.r, d.red()), blend(color.g, d.green()), blend(color.b, d.blue()));
+        *d = tiny_skia::PremultipliedColorU8::from_rgba(r.min(na), gg.min(na), b.min(na), na).unwrap_or(*d);
+    });
 }
 
 /// Symbol eines Fensterknopfs mit Mittelpunkt (cx, cy) und halber Größe `s` (logisch).
@@ -1738,11 +1709,7 @@ pub fn osd(kind: &str, label: &str, level: Option<f32>, max: f32, muted: bool, s
 
 /// Breite eines Texts in Pixeln (wie `draw_text` setzt).
 fn text_width(text: &str, px: f32) -> f32 {
-    use fontdue::layout::{CoordinateSystem, Layout, TextStyle};
-    let Some(font) = ui_font() else { return 0.0 };
-    let mut l = Layout::new(CoordinateSystem::PositiveYDown);
-    l.append(&[font], &TextStyle::new(text, px, 0));
-    l.glyphs().last().map_or(0.0, |g| g.x + font.metrics(g.parent, px).advance_width)
+    ui_font().map_or(0.0, |f| f.line(text, px, None).width)
 }
 
 /// Symbol der Einblendung um `c` (logisch): Lautsprecher mit 0–3 Wellen je nach Pegel (stumm:

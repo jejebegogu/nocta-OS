@@ -1763,9 +1763,9 @@ name = "nocta-compositor"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fontdue",
  "libc",
  "nocta-design",
+ "nocta-text",
  "png",
  "resvg",
  "serde",
@@ -1823,6 +1823,7 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.8.9",
  "msi",
+ "nocta-text",
  "p256",
  "png",
  "ring",
@@ -1863,9 +1864,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
- "fontdue",
  "image-webp",
  "nocta-design",
+ "nocta-text",
  "num-bigint",
  "num-traits",
  "png",
@@ -1892,7 +1893,16 @@ dependencies = [
  "alacritty_terminal",
  "fontdue",
  "nocta-design",
+ "nocta-text",
  "smithay-client-toolkit",
+]
+
+[[package]]
+name = "nocta-text"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "ttf-parser",
 ]
 
 [[package]]
