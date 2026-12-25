@@ -26,6 +26,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: Scrollweg in Chromium, Qt und GTK 3 gemessen, je unter Wayland und Xwayland; bei 50 % halbiert.
   Echtes Touchpad, Claude selbst und Firefox nicht geprüft (KI-INPUT-005).
 
+### 2026-12-25 · Nocta-Symbol im App-Center
+- `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
+  Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
 ### 2026-12-25 · Scrollrichtung invertieren mit Abbildung und Testfeld, Trennstriche in den Einstellungen
 - Eingabe & Geräte → Touchpad: Schalter „Scrollrichtung invertieren“ (vorher „Wie Mausrad/Wie Handy“), bewegte Abbildung
   beider Richtungen mit Pfeilen, Testfeld mit endloser Seite (`Touchpad.qml`).
