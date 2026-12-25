@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Kreis unter jedem Finger auf dem Touchscreen (D-158)
+- Jede Berührung zeigt einen Kreis, auch mehrere Finger und über allen Apps; Schalter „Berührungen anzeigen“.
+- Nachweis: `every_finger_shows_a_dot_that_fades`; Aussehen headless auf hellem und dunklem Grund angesehen. Auf dem
+  Framework Laptop 12 noch ungesehen.
+
 ### 2026-12-25 · „Um, what?“: in Umbras eigener Auswahl, Google-Links, Rand, Sprache
 - Umbras Einstellungen → Suchmaschine → Ändern listet die eigene Suche (`nocta-ctl browser search offer`). Nachweis:
   echtes Chromium, dort hin und zurück gewechselt, auch mit einem Profil von 0.72; in der CI mit Debians Chromium.

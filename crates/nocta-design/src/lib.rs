@@ -200,6 +200,15 @@ pub struct Pointer {
     pub ripple_rings: u32,
 }
 
+/// Kreis unter jedem Finger auf dem Touchscreen
+#[derive(Debug, Clone, Deserialize)]
+pub struct Touch {
+    pub radius: f32,
+    pub spread: f32,
+    pub press: u32,
+    pub release: u32,
+}
+
 /// Rohdaten wie in der TOML-Datei.
 #[derive(Debug, Clone, Deserialize)]
 struct RawArt {
@@ -255,6 +264,7 @@ struct RawTokens {
     dock: Dock,
     panel: Panel,
     pointer: Pointer,
+    touch: Touch,
 }
 
 /// Validierte Design-Tokens.
@@ -275,6 +285,7 @@ pub struct Tokens {
     pub dock: Dock,
     pub panel: Panel,
     pub pointer: Pointer,
+    pub touch: Touch,
 }
 
 /// Farb-Tokens, die jede Oberfläche voraussetzen darf.
@@ -350,6 +361,7 @@ impl Tokens {
             dock: raw.dock,
             panel: raw.panel,
             pointer: raw.pointer,
+            touch: raw.touch,
         };
         t.validate()?;
         Ok(t)
