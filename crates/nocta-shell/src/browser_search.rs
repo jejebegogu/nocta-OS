@@ -260,7 +260,10 @@ mod tests {
         // Eigener Prozess: Nummer gibt es, das Profil hat er aber nicht offen
         std::os::unix::fs::symlink(format!("pc-mit-strich-{}", std::process::id()), dir.join("SingletonLock")).unwrap();
         assert_eq!(running(&dir), None);
-        let mut child = Command::new("sh").args(["-c", "read x"]).arg(&dir).stdin(Stdio::piped()).spawn().unwrap();
+        let mut child =
+            Command::new("sh").args(["-c", "echo; read x"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        // Direkt nach dem Start ist /proc/PID/cmdline noch einen Moment leer: warten, bis sh wirklich läuft
+        std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut [0]).unwrap();
         std::fs::remove_file(dir.join("SingletonLock")).unwrap();
         std::os::unix::fs::symlink(format!("pc-{}", child.id()), dir.join("SingletonLock")).unwrap();
         assert_eq!(running(&dir), Some(child.id()));
