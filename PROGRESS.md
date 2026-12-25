@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
+- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
+  (nicht bei NVIDIA, KI-PERF-001);
+  Nocta hat Vorrang auf Grafikkarte und Prozessor; Glas und Lichtkante brauchen weniger Speicher.
+- Nachweis: `fullscreen_pauses_covered_windows_and_brings_them_back`, `rim_parts_match_the_whole`,
+  `priority::tests`. Bildvergleich vorher/nachher mit zwei Fenstern: kein Pixel anders. Gemessen mit
+  Software-Rendering: Fenster ziehen rund 510 → 395 ms Hauptthread für 75 Bilder, Vollbild 2,8 → 2,1 ms
+  je Bild, verdeckte App 240 → 50 ms in 8 s. Auf NVIDIA nicht gemessen (KI-PERF-001).
 ### 2026-12-25 · App-Center: Logos für Windows-Treffer (Design-Thread)
 - Windows-Treffer zeigen das Symbol der Herstellerseite (homepage aus nocta-winget, PR 41):
   `nocta-ctl icons site|url …` (brand::icon_for_url: apple-touch-icon/Manifest, bei github.com das

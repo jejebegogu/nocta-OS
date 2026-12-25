@@ -322,6 +322,47 @@ pub fn run_corners(
     c.out.as_ref().map(|(_, o)| o.clone())
 }
 
+/// Eine Textur im Vorrat; frei, sobald sie niemand sonst mehr hält
+struct Pooled {
+    context: smithay::backend::renderer::ContextId<GlesTexture>,
+    size: (i32, i32),
+    texture: GlesTexture,
+    used: std::time::Instant,
+}
+
+/// So lange bleibt eine freie Textur im Vorrat
+const POOL_KEEP: std::time::Duration = std::time::Duration::from_secs(3);
+
+thread_local! {
+    static POOL: std::cell::RefCell<Vec<Pooled>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Textur zum Hineinzeichnen, wenn möglich eine schon benutzte (Inhalt beliebig). Glas braucht je
+/// Durchgang rund elf davon; Grafikspeicher dafür jedes Mal neu anzufordern dauert, wenn ein Spiel
+/// ihn füllt.
+pub fn texture(r: &mut GlesRenderer, size: (i32, i32)) -> Option<GlesTexture> {
+    let context = r.context_id();
+    let now = std::time::Instant::now();
+    let free = POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        let t =
+            p.iter_mut().filter(|t| t.size == size && t.context == context).find_map(|t| t.texture.is_unique_reference().then_some(t))?;
+        t.used = now;
+        Some(t.texture.clone())
+    });
+    if free.is_some() {
+        return free;
+    }
+    let texture: GlesTexture = r.create_buffer(Fourcc::Abgr8888, Size::from(size)).ok()?;
+    POOL.with(|p| p.borrow_mut().push(Pooled { context, size, texture: texture.clone(), used: now }));
+    Some(texture)
+}
+
+/// Länger nicht gebrauchte Texturen freigeben (einmal je Sekunde aus main.rs)
+pub fn trim_pool() {
+    POOL.with(|p| p.borrow_mut().retain_mut(|t| t.used.elapsed() < POOL_KEEP || !t.texture.is_unique_reference()));
+}
+
 /// Ein Durchgang: `src` (ganz) nach `dst` (ganz), mit Programm und Uniforms.
 fn pass(
     r: &mut GlesRenderer,
@@ -356,7 +397,7 @@ pub fn blur(r: &mut GlesRenderer, p: &Programs, scene: &GlesTexture, size: (i32,
     let mut src = scene.clone();
     for i in 1..=levels as usize {
         let (sw, sh) = sizes[i - 1];
-        let mut dst: GlesTexture = r.create_buffer(Fourcc::Abgr8888, Size::from(sizes[i])).ok()?;
+        let mut dst = texture(r, sizes[i])?;
         let hp = Uniform::new("hp", (0.5 / sw as f32, 0.5 / sh as f32));
         pass(r, &src, Rectangle::from_size((sw as f64, sh as f64).into()), &mut dst, sizes[i], &p.down, &[hp])?;
         texs.push(dst.clone());
@@ -365,7 +406,7 @@ pub fn blur(r: &mut GlesRenderer, p: &Programs, scene: &GlesTexture, size: (i32,
     // aufwärts bis Stufe 1
     for i in (1..levels as usize).rev() {
         let (sw, sh) = sizes[i + 1];
-        let mut dst: GlesTexture = r.create_buffer(Fourcc::Abgr8888, Size::from(sizes[i])).ok()?;
+        let mut dst = texture(r, sizes[i])?;
         let hp = Uniform::new("hp", (0.5 / sw as f32, 0.5 / sh as f32));
         pass(r, &src, Rectangle::from_size((sw as f64, sh as f64).into()), &mut dst, sizes[i], &p.up, &[hp])?;
         src = dst;
@@ -445,7 +486,7 @@ pub fn pane(
     let src = Rectangle::new((pane.x as f64 * fx, pane.y as f64 * fy).into(), (w as f64 * fx, h as f64 * fy).into());
     let uv0 = ((src.loc.x / bsize.0 as f64) as f32, (src.loc.y / bsize.1 as f64) as f32);
     let uvd = ((src.size.w / bsize.0 as f64) as f32, (src.size.h / bsize.1 as f64) as f32);
-    let mut dst: GlesTexture = r.create_buffer(Fourcc::Abgr8888, Size::from((w, h))).ok()?;
+    let mut dst = texture(r, (w, h))?;
     pass(r, blurred, src, &mut dst, (w, h), &p.glass, &uniforms(pane, uv0, uvd, 0.0))?;
     Some(dst)
 }
@@ -472,7 +513,7 @@ pub fn corner(
     let (sw, sh) = (scene_size.0 as f32, scene_size.1 as f32);
     let uvd = (pane.w as f32 / sw, pane.h as f32 / sh);
     let uv0 = (pane.x as f32 / sw, pane.y as f32 / sh);
-    let mut dst: GlesTexture = r.create_buffer(Fourcc::Abgr8888, Size::from((rp, rp))).ok()?;
+    let mut dst = texture(r, (rp, rp))?;
     pass(r, scene, src, &mut dst, (rp, rp), &p.glass, &uniforms(pane, uv0, uvd, 1.0))?;
     Some(dst)
 }
