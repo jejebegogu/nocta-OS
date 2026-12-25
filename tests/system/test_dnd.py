@@ -32,7 +32,7 @@ PYTHON = next((p for p in ["/usr/bin/python3", *map(str, sorted(pathlib.Path("/u
                if subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0), None)
 if not PYTHON:
     sys.exit("python3-gi fehlt")
-KEY = {"esc": 1, "enter": 28, "right": 106, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
+KEY = {"esc": 1, "enter": 28, "right": 106, "down": 108, "f2": 60, "del": 111, "a": 30, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
 
 
 class App:
@@ -511,6 +511,164 @@ def dateiauswahl_einzeln(s):
     s.drag((x + 100, y + 250), (x, y + 20))
     click(s, tile(3), "shift")
     assert (got := result()) == ["c"], got
+
+
+class Desk:
+    """Dateien auf dem Desktop (D-164): Raster ab (12, Leiste) in Zellen von 104 × 112"""
+
+    def __init__(self, s, *files, folders=("Ordner",)):
+        self.s, self.dir = s, s.home / "Schreibtisch"
+        for n in folders:
+            (self.dir / n).mkdir(parents=True)
+        for n in files:
+            (self.dir / n).write_text(n)
+        s.procs.append(subprocess.Popen([opts.bin / "nocta-widgets"], env=s.env | {"NOCTA_IPC": s.ipc_path, "NOCTA_LANG": "de"}))
+        s.until(self.cells, lambda c: len(c) == len(files) + len(folders), "Symbole")
+        time.sleep(0.6)
+        o = s.ipc(cmd="outputs")["outputs"][0]
+        self.top = o["usable"]["y"] + 8
+
+    def cells(self):
+        p = self.s.t / "conf/nocta/desktop-icons"
+        return json.loads(p.read_text())["cells"] if p.exists() else {}
+
+    def pos(self, name):
+        c, r = self.cells()[name]
+        return 12 + c * 104 + 52, self.top + r * 112 + 40
+
+
+@test
+def desktop_auswaehlen_und_verschieben(s):
+    d = Desk(s, "a.txt", "b.pdf", "c.png", "d.zip", "e.mp3")
+    # Rahmen von rechts unten über a, b, c
+    x, y = d.pos("c.png")
+    s.drag((x + 400, y + 50), (x, d.pos("a.txt")[1]), "desktop-rahmen")
+    time.sleep(0.2)
+    s.drag(d.pos("b.pdf"), d.pos("Ordner"), "desktop-ziehen")
+    s.until(lambda: names(d.dir / "Ordner"), lambda n: n == ["a.txt", "b.pdf", "c.png"], "drei im Ordner")
+    s.until(d.cells, lambda c: sorted(c) == ["Ordner", "d.zip", "e.mp3"], "Plätze aufgeräumt")
+
+
+@test
+def desktop_strg_umschalt_papierkorb(s):
+    d = Desk(s, "a.txt", "b.txt", "c.txt", "d.txt", "e.txt")
+    click(s, d.pos("a.txt"))
+    click(s, d.pos("c.txt"), "shift")
+    click(s, d.pos("b.txt"), "ctrl")
+    time.sleep(0.5)
+    s.key("del")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "b.txt", "d.txt", "e.txt"], "a und c im Papierkorb")
+    assert names(s.t / "data/Trash/files") == ["a.txt", "c.txt"]
+
+
+@test
+def desktop_symbol_umsetzen(s):
+    d = Desk(s, "a.txt", "b.txt")
+    before = d.cells()
+    x, y = d.pos("a.txt")
+    s.drag((x, y), (x + 5 * 104, y + 2 * 112))
+    s.until(d.cells, lambda c: c["a.txt"] == [before["a.txt"][0] + 5, before["a.txt"][1] + 2], "neuer Platz")
+    assert d.cells()["b.txt"] == before["b.txt"] and names(d.dir) == ["Ordner", "a.txt", "b.txt"]
+
+
+@test
+def desktop_umbenennen(s):
+    d = Desk(s, "a.txt")
+    click(s, d.pos("a.txt"))
+    s.key("f2")
+    time.sleep(0.4)
+    for k in "xcv":
+        s.key(k)
+    time.sleep(0.2)
+    s.shot("desktop-umbenennen")
+    s.key("enter")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "xcv.txt"], "neuer Name")
+
+
+@test
+def desktop_menue(s):
+    d = Desk(s, "a.txt")
+    s.move(*d.pos("a.txt"), button="press", which="right")
+    s.move(*d.pos("a.txt"), button="release", which="right")
+    time.sleep(0.5)
+    s.shot("desktop-menue-datei")
+    # Zeilen: Titel, Öffnen, Kopieren, Ausschneiden, Umbenennen, dann mit der Tastatur tippen
+    x, y = d.pos("a.txt")
+    click(s, (x + 60, y + 6 + 39 + 34 * 3 + 17))
+    time.sleep(0.4)
+    s.key("x")
+    s.key("enter")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "x.txt"], "über das Menü umbenannt")
+    # Kopieren über das Menü, einfügen in einem Fenster
+    app = s.gtk("Nativ", "wayland")
+    x, y = d.pos("x.txt")
+    s.move(x, y, button="press", which="right")
+    s.move(x, y, button="release", which="right")
+    time.sleep(0.5)
+    click(s, (x + 60, y + 6 + 39 + 34 + 17))
+    time.sleep(0.3)
+    click(s, app.mid)
+    time.sleep(0.3)
+    s.combo("ctrl", "v")
+    assert app.wait("paste")["uris"] == [(d.dir / "x.txt").as_uri()]
+    # Freier Desktop: neuer Ordner, gleich mit Namensfeld
+    at = (700, 700)
+    s.move(*at, button="press", which="right")
+    s.move(*at, button="release", which="right")
+    time.sleep(0.5)
+    s.shot("desktop-menue-frei")
+    click(s, (at[0] + 60, at[1] + 6 + 39 + 17))
+    s.until(lambda: names(d.dir), lambda n: "Neuer Ordner" in n, "neuer Ordner")
+    time.sleep(0.4)
+    s.key("c")
+    s.key("enter")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "c", "x.txt"], "Ordner benannt")
+
+
+@test
+def desktop_und_dateimanager(s):
+    d = Desk(s, "a.txt", "b.txt")
+    w = s.files(s.home / "Ziel", x=800, y=300, title="Ziel –")
+    s.drag(d.pos("a.txt"), w["empty"])
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a.txt"], "vom Desktop ins Fenster")
+    s.until(lambda: "a.txt" in d.cells(), lambda v: not v, "Symbol weg")
+    time.sleep(0.8)
+    # Zurück, an eine bestimmte Stelle
+    s.drag(w["tile"](0), (12 + 3 * 104 + 50, d.top + 2 * 112 + 50))
+    s.until(d.cells, lambda c: c.get("a.txt") == [3, 2], "Symbol an der Ablagestelle")
+    assert names(s.home / "Ziel") == [] and "a.txt" in names(d.dir)
+
+
+@test
+def desktop_kopieren_und_einfuegen(s):
+    d = Desk(s, "a.txt", "b.txt")
+    app = s.gtk("Nativ", "wayland")
+    click(s, d.pos("Ordner"))
+    click(s, d.pos("a.txt"))
+    s.key("down")
+    s.combo("ctrl", "c")
+    time.sleep(0.3)
+    click(s, app.mid)
+    time.sleep(0.3)
+    s.combo("ctrl", "v")
+    assert app.wait("paste")["uris"] == [(d.dir / "b.txt").as_uri()]
+    w = s.files(x=800, y=300)
+    click(s, w["tile"](2))
+    s.combo("ctrl", "c")
+    time.sleep(0.3)
+    click(s, (600, 200))
+    s.combo("ctrl", "v")
+    s.until(lambda: names(d.dir), lambda n: len(n) == 4, "eingefügt")
+
+
+@test
+def desktop_app_legt_ab(s):
+    d = Desk(s)
+    src = s.t / "fremd.txt"
+    src.write_text("F")
+    app = s.gtk("Quelle", "wayland", src.as_uri())
+    s.drag(app.mid, d.pos("Ordner"))
+    s.until(lambda: names(d.dir / "Ordner"), lambda n: n == ["fremd.txt"], "Datei aus der App im Ordner")
 
 
 def run(name):

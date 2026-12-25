@@ -4,8 +4,12 @@
 //! damit Klicks daneben den Schreibtisch erreichen. Ziehen verschiebt, Rechtsklick auf ein Widget
 //! oder den freien Schreibtisch öffnet ein Menü. Den freien Schreibtisch fängt je Bildschirm eine
 //! unsichtbare Fläche (`nocta-desktop`, Ebene „Background“), die der Compositor nicht zeichnet.
+//! Die Dateien auf dem Desktop zeichnet files.rs.
 //! Anordnung in `~/.config/nocta/widgets`; die Einstellungen schreiben dieselbe Datei.
 
+mod files;
+
+use files::{FileAct, Files};
 use nocta_design::motion::{self, Anim};
 use nocta_i18n::tr;
 use nocta_shell::canvas::{hit_at, Canvas, Fx, Rect};
@@ -26,6 +30,7 @@ use smithay_client_toolkit::reexports::client::{Connection, Dispatch, QueueHandl
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
+    data_device_manager::DataDeviceManagerState,
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
     delegate_shm,
     output::{OutputHandler, OutputState},
@@ -85,8 +90,11 @@ struct Grab {
 enum Act {
     Add(Kind),
     Remove(u32),
+    /// Auswahl der Widgets an derselben Stelle zeigen
+    Widgets,
     Settings,
     Wallpaper,
+    File(FileAct),
 }
 
 struct Menu {
@@ -132,6 +140,7 @@ struct App {
     dirty_note: Option<u32>,
     sampled: Option<Instant>,
     started: Instant,
+    files: Files,
 }
 
 fn layout_mtime() -> Option<SystemTime> {
@@ -195,6 +204,7 @@ impl App {
                 None => self.open(item, output, at),
             }
         }
+        self.files_layout();
     }
 
     fn open(&mut self, item: Item, output: wl_output::WlOutput, at: (i32, i32)) {
@@ -262,6 +272,7 @@ impl App {
             self.isle_seen = m;
             self.live.apply(&island::Config::load());
         }
+        self.files_pulse();
         if self.widgets.is_empty() {
             self.levels.run(false);
             return Duration::from_millis(500);
@@ -445,11 +456,11 @@ impl App {
     // ---- Menü ------------------------------------------------------------------------------
 
     fn desk_menu(&mut self, output: wl_output::WlOutput, at: (i32, i32)) {
-        let mut rows: Vec<(Row, Option<Act>)> = Kind::ALL.into_iter().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
-        rows.push((Row::Separator, None));
+        let mut rows = self.files_desk_rows();
+        rows.push((Row::item(tr("Widget hinzufügen …")), Some(Act::Widgets)));
         rows.push((Row::item(tr("Widgets einstellen …")), Some(Act::Settings)));
         rows.push((Row::item(tr("Hintergrund ändern …")), Some(Act::Wallpaper)));
-        self.open_menu(output, at, tr("Widget hinzufügen").into(), rows);
+        self.open_menu(output, at, tr("Desktop").into(), rows);
     }
 
     fn open_menu(&mut self, output: wl_output::WlOutput, at: (i32, i32), title: String, rows: Vec<(Row, Option<Act>)>) {
@@ -516,6 +527,16 @@ impl App {
     fn run(&mut self, a: Act) {
         let Some(m) = self.menu.take() else { return };
         match a {
+            Act::Widgets => {
+                let rows = Kind::ALL.into_iter().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
+                self.open_menu(m.output, m.at, tr("Widget hinzufügen").into(), rows);
+            }
+            Act::File(a) => {
+                // Das Menü erst danach schließen: Mit ihm ginge die Tastatur an ein Fenster, und ohne
+                // sie lässt sich weder die Zwischenablage füllen noch ein Name eintippen
+                self.files_act(a);
+                drop(m);
+            }
             Act::Settings => nocta_shell::live::settings("Widgets"),
             Act::Wallpaper => nocta_shell::live::settings("Hintergrund"),
             Act::Remove(id) => {
@@ -539,6 +560,9 @@ impl App {
                 self.menu = None;
             }
             return;
+        }
+        if self.files.focused {
+            return self.files_key(ev);
         }
         let Some(i) = self.focus.and_then(|id| self.widgets.iter().position(|w| w.item.id == id)) else { return };
         if self.widgets[i].item.kind == Kind::Calc {
@@ -618,6 +642,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = tx.send(());
         },
     );
+    let (file_tx, file_rx) = channel::channel::<files::Msg>();
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
@@ -645,6 +670,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dirty_note: None,
         sampled: None,
         started: Instant::now(),
+        files: Files::new(DataDeviceManagerState::bind(&globals, &qh).ok(), file_tx),
     };
     app.live.apply(&island::Config::load());
 
@@ -661,6 +687,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .map_err(|e| format!("Nachrichten: {e}"))?;
+    event_loop
+        .handle()
+        .insert_source(file_rx, |ev, _, a: &mut App| {
+            if let channel::Event::Msg(m) = ev {
+                a.files_msg(m);
+            }
+        })
+        .map_err(|e| format!("Dateien: {e}"))?;
     loop {
         event_loop.dispatch(None, &mut app)?;
     }
@@ -673,12 +707,16 @@ impl LayerShellHandler for App {
         }
         self.widgets.retain(|w| &w.layer != layer);
         self.desks.retain(|d| &d.layer != layer);
+        self.files_closed(layer);
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
         if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == layer) {
             m.configured = true;
             return self.draw_menu();
+        }
+        if self.files_configure(layer, c.new_size) {
+            return;
         }
         if let Some(d) = self.desks.iter().find(|d| &d.layer == layer) {
             // Ein durchsichtiger Bildpunkt, auf den ganzen Schirm gestreckt
@@ -706,12 +744,16 @@ impl CompositorHandler for App {
             self.widgets[i].scale = factor.clamp(1, 2);
             self.draw(i);
         }
+        self.files_scale(surface, factor.clamp(1, 2));
     }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
         if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == surface) {
             m.frame_pending = false;
             return self.draw_menu();
+        }
+        if self.files_frame(surface) {
+            return;
         }
         if let Some(i) = self.widgets.iter().position(|w| w.layer.wl_surface() == surface) {
             self.widgets[i].frame_pending = false;
@@ -742,6 +784,7 @@ impl OutputHandler for App {
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
         self.desks.retain(|d| d.output != output);
         self.widgets.retain(|w| w.output != output);
+        self.files_output_gone(&output);
         self.sync();
     }
 }
@@ -799,10 +842,13 @@ impl PointerHandler for App {
                 self.menu_pointer(ev);
             } else if let Some(i) = self.widgets.iter().position(|w| w.layer.wl_surface() == &ev.surface) {
                 self.widget_pointer(i, ev);
+            } else if self.files.owns(&ev.surface) {
+                self.files_pointer(ev);
             } else if let Some(d) = self.desks.iter().find(|d| d.layer.wl_surface() == &ev.surface) {
                 match ev.kind {
-                    PointerEventKind::Press { button: BTN_RIGHT, .. } => {
+                    PointerEventKind::Press { button: BTN_RIGHT, serial, .. } => {
                         let output = d.output.clone();
+                        self.files.serial = serial;
                         self.desk_menu(output, (ev.position.0 as i32, ev.position.1 as i32));
                     }
                     PointerEventKind::Press { .. } => self.menu = None,
@@ -826,16 +872,20 @@ impl KeyboardHandler for App {
     ) {
         let id = self.widgets.iter().find(|w| w.layer.wl_surface() == surface).map(|w| w.item.id);
         self.set_focus(id);
+        self.files.focused = self.files.owns(surface);
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
         self.set_focus(None);
+        self.files_unfocus();
     }
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, ev: KeyEvent) {
+        self.files.serial = serial;
         self.key(ev);
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: u32) {
         self.ctrl = m.ctrl;
+        self.files.shift = m.shift;
     }
 }
 
@@ -847,6 +897,7 @@ impl SeatHandler for App {
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
         if cap == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+            self.files.device = self.files.manager().map(|m| m.get_data_device(qh, &seat));
         }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(|a: &mut App, _: &wl_keyboard::WlKeyboard, ev: KeyEvent| a.key(ev));

@@ -539,9 +539,10 @@ where
 /// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
 ///
 /// Ausnahme `nocta-island`: Die Insel zeichnet ihren fließenden Körper selbst (Verschmelzen und
-/// Teilen geht nicht mit einem rechteckigen Glas); unsichtbare Flächen ebenso wenig.
+/// Teilen geht nicht mit einem rechteckigen Glas). `nocta-files`: Dateien liegen frei auf dem
+/// Hintergrund. Unsichtbare Flächen haben ebenfalls keins.
 pub fn wants_glass(namespace: &str) -> bool {
-    namespace.starts_with("nocta-") && namespace != "nocta-island" && !invisible(namespace)
+    namespace.starts_with("nocta-") && !["nocta-island", "nocta-files"].contains(&namespace) && !invisible(namespace)
 }
 
 /// Flächen, die nur den Zeiger fangen und nie gezeichnet werden: `nocta-desktop` (Klicks auf den
