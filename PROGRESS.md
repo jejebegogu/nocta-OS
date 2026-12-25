@@ -24,6 +24,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Ausschnitt nach.
 - Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
   Videoseite bei 100 und 125 % angesehen. YouTube selbst und echte GPU noch ungesehen.
+- Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
+  Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt 1.2
+  samt Kürzel und Knopf beim nächsten Start.
 
 ### 2026-12-25 · Kreis unter jedem Finger auf dem Touchscreen (D-158)
 - Jede Berührung zeigt einen Kreis, auch mehrere Finger und über allen Apps; Schalter „Berührungen anzeigen“.

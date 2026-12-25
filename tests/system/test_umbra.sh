@@ -28,6 +28,20 @@ fail() {
       cat /usr/bin/chromium /etc/chromium.d/*; } >&2 || true
     exit 1
 }
+# Was ausgeliefert wird, sind die gepackten Erweiterungen: Sie müssen zum Stand in design/chromium passen
+python3 -I - "$R" <<'P' || fail "Startseite geändert, aber nicht neu gepackt: python3 design/chromium/generate.py"
+import io, json, pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+crx = (root / "system/overlay/usr/share/nocta/chromium/umbra-start.crx").read_bytes()
+packed = zipfile.ZipFile(io.BytesIO(crx[12 + int.from_bytes(crx[8:12], "little"):]))
+old = [p.name for p in (root / "design/chromium/start").iterdir()
+       if p.name not in packed.namelist() or packed.read(p.name) != p.read_bytes()]
+listed = json.loads((root / "system/overlay/usr/lib/chromium/extensions/external_extensions.json").read_text())
+version = json.loads(packed.read("manifest.json"))["version"]
+if listed["jammbcohlmdoggbnmbolehjkleoeelcp"]["external_version"] != version:
+    old.append("external_version")
+sys.exit(f"veraltet: {', '.join(old)}" if old else 0)
+P
 # Im Container gibt es keine Namensräume für die Sandbox; auf Nocta bleibt sie an
 printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$T/chromium"
 chmod +x "$T/chromium"
