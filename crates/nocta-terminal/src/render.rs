@@ -2,7 +2,7 @@
 //! wl_shm ihn erwartet). Der Fenstergrund bleibt durchsichtig: Das Glas zeichnet der Compositor
 //! (wie bei den anderen Nocta-Fenstern); nur Zellen mit eigener Hintergrundfarbe werden gefüllt.
 
-use crate::font::{Glyph, Mono};
+use crate::font::Mono;
 use crate::palette;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::Flags;
@@ -46,27 +46,13 @@ impl Canvas<'_> {
     #[allow(clippy::too_many_arguments)] // Zeichen, Lage, Farbe – ein Struct brächte nichts
     fn glyph(&mut self, mono: &mut Mono, ch: char, bold: bool, x: i32, top: i32, c: Rgb, alpha: f32) {
         let baseline = top + mono.baseline;
-        self.coverage(mono.glyph(ch, bold), x, baseline, c, alpha);
+        mono.glyph(ch, bold).each(x, baseline, |x, y, a| self.cover(x, y, a, c, alpha));
     }
 
     /// Gerasterte Glyphe auf die Grundlinie setzen
-    pub fn coverage(&mut self, g: &Glyph, x: i32, baseline: i32, c: Rgb, alpha: f32) {
-        let (gx, gy) = (x + g.left, baseline - g.top);
-        for row in 0..g.height {
-            let yy = gy + row as i32;
-            if yy < 0 || yy as usize >= self.height {
-                continue;
-            }
-            for col in 0..g.width {
-                let xx = gx + col as i32;
-                if xx < 0 || xx as usize >= self.width {
-                    continue;
-                }
-                let a = g.coverage[row * g.width + col] as f32 / 255.0 * alpha;
-                if a > 0.0 {
-                    self.blend(xx as usize, yy as usize, c, a);
-                }
-            }
+    pub fn cover(&mut self, x: i32, y: i32, a: u8, c: Rgb, alpha: f32) {
+        if x >= 0 && y >= 0 && (x as usize) < self.width && (y as usize) < self.height {
+            self.blend(x as usize, y as usize, c, a as f32 / 255.0 * alpha);
         }
     }
 

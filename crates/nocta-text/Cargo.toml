@@ -1,0 +1,11 @@
+[package]
+name = "nocta-text"
+description = "Weiche, formtreue Schrift für alle selbst gezeichneten Nocta-Flächen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fontdue = "0.9"
+# Unterschneidung aus der GPOS-Tabelle (steckt schon in fontdue)
+ttf-parser = "0.25"

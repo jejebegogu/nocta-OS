@@ -9,4 +9,5 @@ license.workspace = true
 nocta-design = { path = "../nocta-design" }
 alacritty_terminal = "0.26"
 fontdue = "0.9"
+nocta-text = { path = "../nocta-text" }
 smithay-client-toolkit = "0.19"

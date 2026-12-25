@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nocta-design", "crates/nocta-pe", "crates/nocta-compositor", "crates/nocta-shell", "crates/nocta-sysconf", "crates/nocta-terminal", "crates/nocta-install", "crates/nocta-winget", "crates/nocta-flatpak", "crates/nocta-boot", "crates/nocta-portal", "crates/nocta-gpu-wach"]
+members = ["crates/nocta-design", "crates/nocta-text", "crates/nocta-pe", "crates/nocta-compositor", "crates/nocta-shell", "crates/nocta-sysconf", "crates/nocta-terminal", "crates/nocta-install", "crates/nocta-winget", "crates/nocta-flatpak", "crates/nocta-boot", "crates/nocta-portal", "crates/nocta-gpu-wach"]
 
 [workspace.package]
 version = "0.1.0"

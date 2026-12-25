@@ -7,3 +7,6 @@ color-scheme='prefer-dark'
 # GTK-3-Thema mit Menüs im Nocta-Look (/usr/share/themes/Nocta, D-142); GTK liest es unter
 # Wayland über diesen Schlüssel, settings.ini allein reicht nicht
 gtk-theme='Nocta'
+# Schrift weich und formtreu (D-153), passend zu /etc/fonts/conf.d/09-nocta-weich.conf
+font-antialiasing='grayscale'
+font-hinting='none'
