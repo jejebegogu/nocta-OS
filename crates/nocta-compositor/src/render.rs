@@ -9,7 +9,7 @@ use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::texture::TextureRenderElement;
-use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement, RescaleRenderElement};
+use smithay::backend::renderer::element::utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::pixman::PixmanRenderer;
@@ -38,6 +38,8 @@ smithay::backend::renderer::element::render_elements! {
     Texture = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     /// Animiertes Fenster/Panel: skaliert um einen Ursprung, dann verschoben (anim.rs)
     Anim = RelocateRenderElement<RescaleRenderElement<WinElement<R>>>,
+    /// Verkleinerter Ausschnitt eines Fensters (Bild-in-Bild, pip.rs)
+    Cropped = CropRenderElement<RescaleRenderElement<WinElement<R>>>,
 }
 
 /// Elemente eines Fensters/Panels mit einer Animations-Transformation versehen.
@@ -873,9 +875,9 @@ where
         return still;
     }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
-    let mut identify = crate::snap::chooser_elements(renderer, state, output);
-    identify.extend(crate::outputs::identify_elements(renderer, state, output));
-    identify.splice(0..0, crate::pip::elements(renderer, state, output));
+    let mut below_pip = crate::snap::chooser_elements(renderer, state, output);
+    below_pip.extend(crate::outputs::identify_elements(renderer, state, output));
+    let mut identify: Vec<NoctaElement<R>> = Vec::new();
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
     identify.splice(0..0, crate::projection::elements(renderer, state, output));
@@ -1153,6 +1155,9 @@ where
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
     drop(map);
     shell_elements(renderer, output, shell, &mut acc, scale, phys, wp_guard, now);
+    acc.splice(0..0, below_pip);
+    // Das Bild-in-Bild braucht für runde Ecken alles, was darunter liegt
+    crate::pip::draw(renderer, state, output, &mut acc, phys);
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc

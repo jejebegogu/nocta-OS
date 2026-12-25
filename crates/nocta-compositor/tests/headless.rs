@@ -341,6 +341,19 @@ impl TestWindow {
         (w, h): (i32, i32),
         color: impl Fn(i32, i32) -> u32,
     ) {
+        self.paint_part(conn, q, st, (w, h), (0, 0, w, h), color);
+    }
+
+    /// Wie `paint`, gemeldet wird nur die geänderte Fläche `part` (x, y, Breite, Höhe)
+    fn paint_part(
+        &self,
+        conn: &Connection,
+        q: &mut wayland_client::EventQueue<Client>,
+        st: &mut Client,
+        (w, h): (i32, i32),
+        part: (i32, i32, i32, i32),
+        color: impl Fn(i32, i32) -> u32,
+    ) {
         let path = self.runtime.join(format!("shm-{}-{w}x{h}-{}", self.argb, std::process::id()));
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -349,7 +362,7 @@ impl TestWindow {
         let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ());
         self.surface.attach(Some(&buffer), 0, 0);
-        self.surface.damage_buffer(0, 0, w, h);
+        self.surface.damage_buffer(part.0, part.1, part.2, part.3);
         self.surface.frame(&self.qh, ());
         st.frame_done = false;
         self.surface.commit();
@@ -2275,6 +2288,51 @@ fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
     super_m(&c);
     assert_eq!(window_by_title(&c, "Video")["minimized"], true);
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Läuft das Video nur in einem Teil des Fensters (YouTube im Browser), schwebt nur dieser Teil (D-161).
+/// Rückt es in der Seite an eine andere Stelle, zieht der Ausschnitt nach.
+#[test]
+fn picture_in_picture_shows_only_the_video_of_a_page() {
+    let home = std::env::temp_dir().join(format!("nocta-test-pipteil-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let c = start_backend_env("pipteil", "headless", "1280x800", &[("HOME", home.to_str().unwrap())]);
+    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Seite", 0xFF00FF00);
+    let page = |(x, y, w, h): (i32, i32, i32, i32)| {
+        move |px: i32, py: i32| if (x..x + w).contains(&px) && (y..y + h).contains(&py) { 0xFFFF0000u32 } else { 0xFF00FF00 }
+    };
+    let size = (420, 320);
+    let video = (30, 60, 240, 135);
+    win.paint(&conn, &mut q, &mut st, size, page(video));
+    for _ in 0..30 {
+        win.paint_part(&conn, &mut q, &mut st, size, video, page(video));
+    }
+    key(&c, 125, "press");
+    key(&c, 50, "press");
+    key(&c, 50, "release");
+    key(&c, 125, "release");
+    // Seitenverhältnis des Videos, und bis an die Ränder nur Video
+    let only_video = |ratio: f64, name: &str| {
+        let pip = ipc(&c, serde_json::json!({"cmd": "pip"}));
+        assert_eq!(pip["active"], true, "{pip}");
+        let (x, y, w, h): (f64, f64, f64, f64) = ["x", "y", "width", "height"].map(|k| pip[k].as_f64().unwrap()).into();
+        assert!((h / w - ratio).abs() < 0.01, "{name}: {pip}");
+        let shot = c.runtime.join("pipteil.png");
+        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
+        for (fx, fy) in [(0.02, 0.5), (0.98, 0.5), (0.5, 0.03), (0.5, 0.97)] {
+            let p = pixel(shot.to_str().unwrap(), (x + w * fx) as u32, (y + h * fy) as u32);
+            assert_eq!(p[..3], [255, 0, 0], "{name} bei {fx}, {fy}");
+        }
+        (x + w, y + h)
+    };
+    let corner = only_video(135.0 / 240.0, "Video");
+    let moved = (100, 20, 200, 150);
+    win.paint(&conn, &mut q, &mut st, size, page(moved));
+    for _ in 0..15 {
+        win.paint_part(&conn, &mut q, &mut st, size, moved, page(moved));
+    }
+    assert_eq!(only_video(150.0 / 200.0, "verschoben"), corner, "untere rechte Ecke bleibt");
     let _ = std::fs::remove_dir_all(&home);
 }
 

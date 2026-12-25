@@ -1864,3 +1864,15 @@ Handballen neben ihm. Abschaltbar: Einstellungen → Eingabe & Geräte → „Be
 **Alternativen:** Den Strg-Tropfen (`pointer_fx.rs`) wiederverwenden (1,5 s lang und liest für die Brechung den
 Bildschirm aus, zu teuer bei jedem Tippen).
 **Folgen:** Während der Berührung geht ein Vollbild nicht direkt auf den Bildschirm.
+
+## D-161 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+**Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
+(D-056), das Video darin ist winzig.
+**Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
+das meist genau seine Fläche. `video_area.rs` zählt je Fenster mit, die häufigste Fläche gilt als Video und füllt das
+schwebende Bild. Fast ganzes Fenster geändert (Scrollen, neue Seite): Zählung beginnt neu. Wandert das Video in der
+Seite, zieht der Ausschnitt nach. Ohne eindeutige Fläche bleibt es beim ganzen Fenster (z. B. mpv, dort ist das
+richtig). Die Ecken sind jetzt auch im Bild rund (GPU).
+**Alternativen:** Umbra beim Minimieren selbst auf Chromiums Bild-in-Bild umschalten (verworfen: Chromium verlangt dafür
+einen Klick oder ein Kürzel des Nutzers, Videos aus eingebetteten Seiten blieben außen vor, Firefox auch).
+**Folgen:** KI-COMP-015.

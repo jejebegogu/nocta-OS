@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-161)
+- Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
+  Ausschnitt nach.
+- Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
+  Videoseite bei 100 und 125 % angesehen. YouTube selbst und echte GPU noch ungesehen.
+
 ### 2026-12-25 · Kreis unter jedem Finger auf dem Touchscreen (D-158)
 - Jede Berührung zeigt einen Kreis, auch mehrere Finger und über allen Apps; Schalter „Berührungen anzeigen“.
 - Nachweis: `every_finger_shows_a_dot_that_fades`; Aussehen headless auf hellem und dunklem Grund angesehen. Auf dem

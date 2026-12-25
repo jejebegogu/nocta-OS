@@ -117,6 +117,8 @@ pub struct WindowData {
     pub last_frame_at: Cell<Option<std::time::Instant>>,
     /// Bildzeitpunkte der letzten Sekunde (Bild-in-Bild erkennt daran Videos, pip.rs)
     pub commits: crate::pip::CommitLog,
+    /// Wo im Fenster das Video läuft (video_area.rs)
+    pub video: crate::video_area::VideoArea,
 }
 
 impl WindowData {
@@ -135,6 +137,7 @@ impl WindowData {
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
             commits: Default::default(),
+            video: Default::default(),
             restore: Cell::new(None),
             snapped: Cell::new(None),
             group: Cell::new(None),

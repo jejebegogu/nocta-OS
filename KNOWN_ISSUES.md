@@ -791,11 +791,13 @@ noch nicht angesehen.
 ## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
 Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
 rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
-weiter, Größe ändern). Grenzen: Es zeigt das ganze Fenster, nicht nur das Video (bei YouTube also
-die Seite mit); Firefox hat dafür eine eigene Bild-in-Bild-Taste am Video. Spiele und Animationen
+weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-161; ändert die Seite
+in jedem Bild mehr als das Video (z. B. dauernd laufender Farbschein drumherum), ist dieser Rand mit im Bild, und
+kurz nach dem Scrollen kann es das ganze Fenster sein, bis die Lage feststeht. Geprüft mit Chrome und einer
+nachgebauten Videoseite, nicht mit YouTube selbst. Spiele und Animationen
 lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven MPRIS-Spieler, nicht
-zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Das Bild hat eckige Kanten auf
-rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
+zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Ohne GPU hat das Bild eckige
+Kanten auf rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
 Firefox/YouTube noch nicht ausprobiert.
 
 ## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
