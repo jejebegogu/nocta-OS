@@ -212,6 +212,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Alle Programmteile laden und starten, beim
+  Aufbau der Oberfläche fehlt Direct2D (danach voraussichtlich Direct3D 11 und Teile von WinRT). Der Installer braucht den
+  Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
+  ungeprüft. Veröffentlichte MSI-Komponenten kennt Nocta nicht, eine eigene Installationsoberfläche (MsiSetExternalUI)
+  wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
   gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
@@ -967,6 +972,8 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 - Die IP-Adresse sehen die gefragten Suchmaschinen weiterhin.
 - Port 8377 ist fest: Sind zwei Benutzer gleichzeitig angemeldet, bekommt ihn nur der erste.
 - Wechseln geht nur mit kurzem Neustart von Umbra (oder ohne ihn in Umbras eigenen Einstellungen).
+- In Umbras eigener Auswahl steht sie auf einem neuen Konto erst ab dem zweiten Start von Umbra: Vorher gibt es
+  Chromiums Liste noch nicht. Ändert Chromium das Format der Liste, fehlt sie dort (test_umbra_suche.sh merkt es).
 
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
 - Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf

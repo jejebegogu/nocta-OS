@@ -1187,6 +1187,13 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   MsiRecordSetStringA/W, MsiReinstallProductA/W, MsiSetFeatureStateA/W, MsiSetInternalUI,
   MsiSetPropertyA/W, MsiSetTargetPathA/W, MsiSummaryInfoGetPropertyA/W, MsiVerifyPackageA/W,
   MsiViewClose, MsiViewExecute, MsiViewFetch, MsiViewGetColumnInfo. Grenzen: KI-PE-039.
+- **Startbedarf von Office (2026-12-25, Tests `office_start` und `msi_dll_and_msiexec_from_programs`):**
+  **kernel32/psapi:** K32GetProcessImageFileNameA/W (GetProcessImageFileNameA/W). CreateProcess nimmt leere Handles in
+  STARTUPINFO hin, das Kind bekommt dafür einen leeren Strom. **ucrt:** __initialize_lconv_for_unsigned_char,
+  _resetstkoflw (meldet immer „nicht wiederhergestellt“). **msi:** MsiEnumClientsA/W, MsiSetExternalUIA/W;
+  MsiEnumComponentQualifiersA/W und MsiProvideQualifiedComponentA/W melden „Komponente unbekannt“. **Melden E_NOTIMPL,
+  weil es den Fehlerdienst nicht gibt:** RegisterApplicationRecoveryCallback, UnregisterApplicationRecoveryCallback,
+  WerRegisterFile, WerUnregisterFile, WerRegisterMemoryBlock, WerUnregisterMemoryBlock. Grenzen: KI-PE-075.
 - **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
   **advapi32:** CreateWellKnownSid, IsWellKnownSid, ConvertStringSidToSidA/W, LookupAccountSidA/W,
   LookupAccountNameA/W, HKEY_USERS (der angemeldete Benutzer ist HKEY_CURRENT_USER). **shlwapi:**

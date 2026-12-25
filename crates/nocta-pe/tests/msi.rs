@@ -336,6 +336,8 @@ fn msi_dll_and_msiexec_from_programs() {
         "datei=liesmich 11\ndatei=mehr 4\n",
         "installieren=0\n",
         "suche=0 {11111111-2222-3333-4444-555555555501}\nstand=5\nversion=1.0.0\nkeins_mehr=259\n",
+        "besitzer=0 {11111111-2222-3333-4444-555555555501} dann=259 fremd=1607 unsinn=87\n",
+        "oberflaeche=1 1\n",
         "entfernen=0\nunbekannt=1605\nkein_paket=1619\n",
         "admin=0 erhoeht=0 shell=0\nsid_gleich=1 kennt=1\n",
         "admin=1 erhoeht=1 shell=1\nsid_gleich=1 kennt=1\nexitcode=70000\n",

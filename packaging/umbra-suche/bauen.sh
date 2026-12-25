@@ -100,8 +100,8 @@ svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><image wid
 (templates / "searxng-wordmark.min.svg").write_text(svg)
 
 
-def patch(name, *pairs):
-    path = templates / name
+def patch(name, *pairs, base=templates):
+    path = base / name
     text = path.read_text()
     for old, new in pairs:
         if text.count(old) != 1:
@@ -115,6 +115,27 @@ patch(
     ("</head>", "  <link rel=\"stylesheet\" href=\"{{ url_for('static', filename='nocta.css') }}\" type=\"text/css\">\n</head>"),
 )
 patch("base.html", ("{% if get_setting('general.contact_url') %}", "{% if false %}"))
+# Google verpackt manche Treffer als /url?q=&url=ZIEL statt /url?q=ZIEL. SearXNG kennt nur q, der Link führte
+# dann ins Leere. Ohne Ziel fliegt der Treffer raus.
+engines = out / "searx/engines"
+patch(
+    "google.py",
+    (
+        """    target = parse_qs(urlparse(raw_url).query).get("q", [""])[0]
+    return target if target.startswith("http") else raw_url
+""",
+        """    args = parse_qs(urlparse(raw_url).query)
+    for target in [*args.get("q", []), *args.get("url", []), raw_url]:
+        if target.startswith(("http://", "https://")):
+            return target
+    return ""
+""",
+    ),
+    ("        if not title:\n", "        if not title or not url:\n"),
+    base=engines,
+)
+patch("google_videos.py", ("        if not title:\n", "        if not title or not url:\n"), base=engines)
+patch("google_news.py", ("if not title or url in seen:", "if not title or not url or url in seen:"), base=engines)
 patch("index.html", ("<h1>SearXNG</h1>", "<h1>{{ instance_name }}</h1>"))
 patch(
     "messages/no_results.html",

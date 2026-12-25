@@ -33,6 +33,8 @@ fi
 if grep -qs 6e6f6374-6100-4000-8000-756d77686174 "$prefs"; then
     systemctl --user start --no-block umbra-suche.socket umbra-suche.service 2>/dev/null || true
 fi
+# … und in Umbras eigene Auswahl eintragen (Einstellungen → Suchmaschine). Nie ein Grund, nicht zu starten
+nocta-ctl browser search offer >/dev/null 2>&1 || true
 # Als Standardbrowser meldet sich Umbra, nicht das versteckte Chromium
 export CHROME_DESKTOP=umbra.desktop
 # Ohne Willkommensseite mit Google-Anmeldung und ohne ständige Frage nach dem Standardbrowser

@@ -71,6 +71,27 @@ static void products(const char *upgrade) {
     printf("keins_mehr=%u\n", MsiEnumRelatedProductsA(upgrade, 0, 1, code));
 }
 
+// Wem gehört eine Komponente? So sucht Office seine eigenen Dateien
+static INT WINAPI ui(LPVOID context, UINT type, LPCWSTR text) { return 0; }
+static void components(const char *file) {
+    MSIHANDLE db, view, rec;
+    char id[64], owner[39] = "";
+    DWORD n = sizeof id;
+    MsiOpenDatabaseA(file, MSIDBOPEN_READONLY, &db);
+    MsiDatabaseOpenViewA(db, "SELECT `ComponentId` FROM `Component`", &view);
+    MsiViewExecute(view, 0);
+    MsiViewFetch(view, &rec);
+    MsiRecordGetStringA(rec, 1, id, &n);
+    MsiCloseHandle(rec);
+    MsiCloseHandle(view);
+    MsiCloseHandle(db);
+    printf("besitzer=%u ", MsiEnumClientsA(id, 0, owner));
+    printf("%s dann=%u ", owner, MsiEnumClientsA(id, 1, owner));
+    printf("fremd=%u unsinn=%u\n", MsiEnumClientsA("{11111111-2222-3333-4444-5555555555FF}", 0, owner), MsiEnumClientsA("x", 0, owner));
+    INSTALLUI_HANDLERW alt = MsiSetExternalUIW(ui, 0, NULL);
+    printf("oberflaeche=%d %d\n", alt == NULL, MsiSetExternalUIW(NULL, 0, NULL) == ui);
+}
+
 static void admin(void) {
     SID_IDENTIFIER_AUTHORITY nt = {SECURITY_NT_AUTHORITY};
     PSID sid;
@@ -152,6 +173,7 @@ int main(int argc, char **argv) {
     snprintf(line, sizeof line, "msiexec /i \"%s\" /qn", argv[1]);
     printf("installieren=%lu\n", start(line));
     products("{6B1C7C5E-0A3B-4E0C-9E43-0D3C6E5A1B01}");
+    components(argv[1]);
     printf("entfernen=%lu\n", start("msiexec /x {11111111-2222-3333-4444-555555555501} /qn"));
     printf("unbekannt=%lu\n", start("msiexec /x {11111111-2222-3333-4444-555555555501} /qn"));
     printf("kein_paket=%lu\n", start("msiexec /i C:\\gibtsnicht.msi /qn"));
