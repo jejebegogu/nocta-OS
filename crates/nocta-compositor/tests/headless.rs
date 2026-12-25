@@ -980,6 +980,7 @@ fn browser_address_field_is_solid_with_gradient() {
     let (frame, bar, field) =
         ([key.r, key.g, key.b], [over(up.r, key.r), over(up.g, key.g), over(up.b, key.b)], [sunken.r, sunken.g, sunken.b]);
 
+    let hover = [96u8, 104, 110];
     let c = start_backend("brfield", "headless-gles", "800x600");
     let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Grün", 0xFF00FF00);
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Browser", argb(frame));
@@ -994,8 +995,12 @@ fn browser_address_field_is_solid_with_gradient() {
             if focus && (15.0..18.0).contains(&out) {
                 return argb([168, 199, 250]);
             }
+            // Aktiver Tab von x 39 bis 150, links Tabsuche und rechts „+“ mit Grund unter dem Zeiger
+            let round = |cx: f32| (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - 20.0) < 14.0;
             argb(match y {
                 _ if inside => field,
+                6..40 if (39..150).contains(&x) => bar,
+                6..34 if (6..34).contains(&x) || round(171.0) => hover,
                 0..40 => frame,
                 40..86 => bar,
                 _ => [255; 3],
@@ -1029,6 +1034,12 @@ fn browser_address_field_is_solid_with_gradient() {
         assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 4), "Feld deckend: {middle:?}");
         assert!(left[1] > field[1] + 15 && left[1] > left[0] + 15, "Links türkis: {left:?}");
         assert!(right[0] > field[0] + 15 && right[2] > right[1] + 15, "Rechts violett: {right:?}");
+        // Knöpfe neben dem Tab bleiben ganz und rund, der Rand des Tabs endet violett
+        let (plus, search, empty) = ([at(159, 20), at(183, 20)], [at(8, 20), at(8, 8)], at(200, 20));
+        assert!(plus.iter().all(|p| p[0] > empty[0] + 25), "„+“ abgeschnitten: {plus:?}, daneben {empty:?}");
+        assert!(search[0][0] > search[1][0] + 25, "Tabsuche nicht rund: {search:?}");
+        let edge: Vec<_> = (150..159).map(|x| at(x, 20)).collect();
+        assert!(edge.iter().any(|p| p[2] > 180 && p[2] > p[1] + 25), "Tabrand rechts violett: {edge:?}");
         if focus {
             // Von Chromiums Rand darf innen nichts übrig bleiben, auch nicht am äußersten Punkt der Rundung
             // (sein helles Blau hat mehr Rot als unser Türkis)

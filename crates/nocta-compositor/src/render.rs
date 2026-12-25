@@ -1052,7 +1052,8 @@ where
         let render_loc = (loc - geo.loc - out_geo.loc).to_physical_precise_round(scale);
         // Glas-Tabs (D-145) entstehen aus dem Fensterinhalt, immer ohne Ausblenden
         let strip_src: Vec<NoctaElement<R>> = if !full && decorations::is_glass_browser(window) {
-            let v: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), 1.0);
+            // Ohne Popups: Ein Tooltip über der Adressleiste sähe sonst aus wie ein Stück von ihr
+            let v = render_elements_from_surface_tree(renderer, surface, render_loc, Scale::from(scale), 1.0, Kind::Unspecified);
             v.into_iter().map(NoctaElement::Surface).collect()
         } else {
             Vec::new()

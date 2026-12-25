@@ -956,7 +956,7 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   Ändert Chromium sie, sitzen Pillen falsch, bis `BROWSER_BARS` und die Shader in gpu_glass.rs angepasst
   sind. Bis dahin hilft Einstellungen → Browser → Glas ganz nach links. Senkrechte Tabs bleiben ohne Pillen.
 - Menüs und Sprechblasen sind dunkel und rund, aber deckend: Chromium zeichnet sie selbst.
-- Der Fenstertitel endet auf „Chromium“. Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
+- Chromiums eigene Menüs und Dialoge nennen sich weiter „Chromium“ (z. B. „Über Chromium“). Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
   mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
 - Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
 
