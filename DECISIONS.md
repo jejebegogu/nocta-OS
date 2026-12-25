@@ -1865,6 +1865,18 @@ Handballen neben ihm. Abschaltbar: Einstellungen → Eingabe & Geräte → „Be
 Bildschirm aus, zu teuer bei jedem Tippen).
 **Folgen:** Während der Berührung geht ein Vollbild nicht direkt auf den Bildschirm.
 
+## D-159 · 2026-12-25 · angenommen · Deckel zu: Bildschirm sofort aus, unabhängig von der Bereitschaft
+**Kontext:** Am Framework Laptop 12 blieb beim Zuklappen der Bildschirm an, obwohl unter Einstellungen → Energie
+„Bereitschaft“ steht. Nocta überließ den Deckel ganz logind. Kommt die Bereitschaft nicht zustande (Sperrfrist nach
+Start oder Aufwachen, „Nichts tun“, Abbruch durch einen Treiber), leuchtete das Display weiter.
+**Entscheidung:** Der Compositor wertet den Deckelschalter selbst aus (`lid.rs`). Ohne anderen Bildschirm geht alles aus,
+bis der Deckel aufgeht; mit einem anderen geht nur der eingebaute aus und seine Fenster ziehen um. Ob der Rechner
+schläft, entscheidet weiter logind nach den Einstellungen. Eine Taste schaltet das Bild ein, falls der Schalter hängt.
+Umgeklappt (Tablet-Modus) zählt der Deckel nicht. Der Fehlerbericht nennt Deckel, logind-Werte, Sperren anderer Programme
+und den letzten Fehlschlag der Bereitschaft.
+**Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
+**Folgen:** KI-POWER-001.
+
 ## D-160 · 2026-12-25 · angenommen · WinRT-Klassen aus dem Manifest, Domainnamen über idna
 **Kontext:** Programme mit Microsofts neuer Oberfläche (WinUI 3, Windows App SDK) bringen ihre WinRT-Klassen als DLLs
 mit und melden sie nur im Manifest an. C++/WinRT baut HSTRINGs außerdem selbst, ohne combase.dll zu fragen.

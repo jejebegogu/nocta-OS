@@ -140,11 +140,16 @@ pub struct Projection {
     cache: CardCache,
     /// Super wurde nach dem Blättern losgelassen: nach der Taste übernehmen
     pub release: bool,
+    /// Laptopdeckel ist zu (lid.rs): der eingebaute Bildschirm bleibt aus, solange ein anderer da ist
+    pub lid_closed: bool,
 }
 
 impl Projection {
     /// Was mit diesen angeschlossenen Bildschirmen tatsächlich gilt
     fn effective(&self, connected: &[String]) -> Mode {
+        if self.lid_replaces_builtin(connected) {
+            return Mode::External;
+        }
         let usable = connected.len() > 1 && connected.contains(&self.main) && connected.iter().all(|c| self.known.contains(c));
         if usable {
             self.mode
@@ -153,8 +158,13 @@ impl Projection {
         }
     }
 
+    /// Deckel zu, und mindestens ein weiterer Bildschirm kann übernehmen
+    fn lid_replaces_builtin(&self, connected: &[String]) -> bool {
+        self.lid_closed && connected.iter().any(|n| crate::lid::is_builtin(n)) && connected.iter().any(|n| !crate::lid::is_builtin(n))
+    }
+
     pub fn role(&self, name: &str, connected: &[String]) -> Role {
-        let main = name == self.main;
+        let main = if self.lid_replaces_builtin(connected) { crate::lid::is_builtin(name) } else { name == self.main };
         match self.effective(connected) {
             Mode::Extend => Role::On,
             Mode::Internal if main => Role::On,
@@ -232,11 +242,10 @@ pub fn connected(state: &Nocta) -> Vec<String> {
 
 /// Der eingebaute Bildschirm eines Laptops, sonst der eingestellte Hauptbildschirm
 fn main_of(state: &Nocta, connected: &[String]) -> String {
-    let built_in = |n: &&String| ["eDP", "LVDS", "DSI"].iter().any(|p| n.starts_with(p));
-    connected.iter().find(built_in).cloned().or_else(|| state.primary_output().map(|o| o.name())).unwrap_or_default()
+    connected.iter().find(|n| crate::lid::is_builtin(n)).cloned().or_else(|| state.primary_output().map(|o| o.name())).unwrap_or_default()
 }
 
-fn sync(state: &mut Nocta) {
+pub fn sync(state: &mut Nocta) {
     match &state.backend {
         Backend::Drm(_) => crate::drm::rescan_connectors(state),
         Backend::Headless(_) => crate::headless::sync(state),
@@ -353,6 +362,7 @@ pub fn after_sync(state: &mut Nocta, connected: &[String]) {
     if state.projection.picker.as_ref().is_some_and(|p| p.screens != connected.len() || !state.space.outputs().any(|o| o == &p.output)) {
         state.projection.picker = None;
     }
+    state.lid_update(connected);
     state.needs_redraw = true;
 }
 

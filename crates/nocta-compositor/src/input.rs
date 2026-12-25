@@ -176,6 +176,9 @@ impl Nocta {
         if !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) {
             self.note_activity();
         }
+        if matches!(&event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed) {
+            self.lid_key();
+        }
         // Maus oder Touchpad: Zeiger wieder zeigen
         let mouse = matches!(
             event,
@@ -196,6 +199,9 @@ impl Nocta {
         }
         match event {
             InputEvent::DeviceAdded { device } => {
+                if device.has_capability(DeviceCapability::Switch) {
+                    self.lid_switch_added();
+                }
                 if device.has_capability(DeviceCapability::Touch) {
                     self.ensure_touch();
                 }
@@ -209,8 +215,11 @@ impl Nocta {
                 }
             }
             InputEvent::SwitchToggle { event } => {
-                if event.switch() == Some(Switch::TabletMode) {
-                    self.set_folded(event.state() == SwitchState::On);
+                let on = event.state() == SwitchState::On;
+                match event.switch() {
+                    Some(Switch::TabletMode) => self.set_folded(on),
+                    Some(Switch::Lid) => self.set_lid(on),
+                    _ => {}
                 }
             }
             InputEvent::TouchDown { event } => {
