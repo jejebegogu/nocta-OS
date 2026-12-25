@@ -8,7 +8,7 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(id -u)" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils dbus python3-websocket ca-certificates >/dev/null
+    apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils procps dbus python3-websocket ca-certificates >/dev/null
     cp -r "$R/system/overlay/usr/share/chromium" "$R/system/overlay/usr/share/nocta" /usr/share/
     # Eine Erweiterung aus dem Web Store, wie sie der Nutzer dort anklickt: uBlock Origin Lite
     echo '{"external_update_url": "https://clients2.google.com/service/update2/crx"}' \
@@ -19,7 +19,12 @@ fi
 
 T="$(mktemp -d)"
 export HOME="$T"
-fail() { echo "FEHLER: $*" >&2; tail -n 30 "$T/log" >&2 || true; exit 1; }
+fail() {
+    echo "FEHLER: $*" >&2
+    { tail -n 30 "$T/log"; xwininfo -root -tree; ps -eo pid,args | grep '[c]hromium' | cut -c1-600 | head -5
+      cat /usr/bin/chromium /etc/chromium.d/*; } >&2 || true
+    exit 1
+}
 # Im Container gibt es keine Namensräume für die Sandbox; auf Nocta bleibt sie an
 printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$T/chromium"
 chmod +x "$T/chromium"
@@ -44,7 +49,10 @@ def wait(what, check, seconds=60):
         except (OSError, ValueError, IndexError):
             pass
         time.sleep(0.5)
-    print("offen:", [(p["title"], p["url"]) for p in pages()])
+    try:
+        print("offen:", [(p["title"], p["url"]) for p in pages()])
+    except OSError as e:
+        print("offen: unbekannt,", e)
     print("Erweiterungen:", [str(p.relative_to(profile)) for p in (profile / "Extensions").glob("*/*")])
     sys.exit(f"FEHLER: {what}")
 

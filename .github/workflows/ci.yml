@@ -74,8 +74,6 @@ jobs:
           NOCTA_BACKEND=headless-gles tests/system/test_screencast.sh
       - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-136)
         run: tests/system/test_clipboard.sh
-      - name: Umbra mit Debians Chromium und dem Chrome Web Store (D-143)
-        run: docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh
       - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
         run: |
           sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm
@@ -110,3 +108,9 @@ jobs:
           diff -u system/overlay/usr/share/themes/Nocta/gtk-3.0/gtk.css /tmp/gtk.css
           cargo run -q -p nocta-design --bin nocta-design-gen -- firefox-css > /tmp/menus.css
           diff -u system/overlay/usr/share/nocta/firefox/menus.css /tmp/menus.css
+  umbra:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Umbra mit Debians Chromium und dem Chrome Web Store (D-143)
+        run: docker run --rm --shm-size=1g -v "$PWD:/repo:ro" debian:trixie /repo/tests/system/test_umbra.sh
