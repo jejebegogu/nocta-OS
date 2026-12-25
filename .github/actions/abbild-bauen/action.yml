@@ -45,7 +45,9 @@ runs:
       if: runner.environment == 'github-hosted'
     - name: Nocta-Binärdateien bauen
       shell: bash
-      run: cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget -p nocta-flatpak -p nocta-portal -p nocta-gpu-wach
+      run: |
+        packaging/pc-bau/melden.sh 2
+        cargo build --release -p nocta-compositor -p nocta-pe -p nocta-shell -p nocta-sysconf -p nocta-terminal -p nocta-install -p nocta-winget -p nocta-flatpak -p nocta-portal -p nocta-gpu-wach
     - name: Boot-Manager bauen (UEFI-Programm, D-110)
       shell: bash
       run: |
@@ -54,6 +56,7 @@ runs:
     - name: Qt-Apps bauen (Einstellungen, Dateien, Aufgaben, Software-Center)
       shell: bash
       run: |
+        packaging/pc-bau/melden.sh 3
         for app in settings files tasks store polkit-agent installer; do
           cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
@@ -86,12 +89,16 @@ runs:
         NOCTA_DEB_DIR: ${{ github.workspace }}/build/deb
         # ISO nur auf ausdrücklichen Wunsch (Start von Hand mit iso=true)
         NOCTA_ISO: ${{ inputs.iso == 'true' && format('{0}/build/nocta.iso', github.workspace) || '' }}
-      run: image/build.sh build/nocta.img
+      run: |
+        packaging/pc-bau/melden.sh 4
+        image/build.sh build/nocta.img
     - name: Boot-Test in QEMU
       shell: bash
       env:
         NOCTA_STEAM_TEST: ${{ inputs.steam == 'true' && '1' || '0' }}
-      run: image/run-qemu.sh build/nocta.img --test
+      run: |
+        packaging/pc-bau/melden.sh 5
+        image/run-qemu.sh build/nocta.img --test
     - name: ISO-Test in QEMU (als CD und als USB-Stick bis zur Anmeldung)
       shell: bash
       if: inputs.iso == 'true'

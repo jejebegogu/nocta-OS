@@ -13,6 +13,7 @@ pub mod bar;
 pub mod bluetooth;
 pub mod brand;
 pub mod browser_search;
+pub mod build_vm;
 pub mod calc;
 pub mod canvas;
 pub mod clipboard;
