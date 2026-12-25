@@ -896,7 +896,7 @@ fn browser_frame_becomes_glass() {
 /// Adressfeld von Umbra (D-152): Glas wie die Suche der Startseite. Klappt Chromium die Vorschläge
 /// auf, bleibt die Liste deckend, sonst wäre sie nicht zu lesen.
 #[test]
-fn browser_address_field_is_glass_and_suggestions_stay_solid() {
+fn browser_address_field_is_solid_with_gradient() {
     let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
         .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe4", "-c", "true", "--exit-with-command"])
         .env("XDG_RUNTIME_DIR", std::env::temp_dir())
@@ -941,12 +941,10 @@ fn browser_address_field_is_glass_and_suggestions_stay_solid() {
         assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
         let (x, y) = xy(&window_by_title(&c, "Browser"));
         let at = |dx: i64, dy: i64| pixel(shot.to_str().unwrap(), (x + dx) as u32, (y + dy) as u32);
-        let middle = at(160, 63);
-        if open {
-            assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 2), "Liste deckend: {middle:?}");
-        } else {
-            assert!(middle[1] > field[1] + 25, "Grün muss durch das Adressfeld scheinen: {middle:?}");
-        }
+        let (left, middle, right) = (at(108, 63), at(160, 63), at(212, 63));
+        assert!(middle.iter().zip(field).all(|(a, b)| a.abs_diff(b) <= 4), "Feld deckend: {middle:?}");
+        assert!(left[1] > field[1] + 15 && left[1] > left[0] + 15, "Links türkis: {left:?}");
+        assert!(right[0] > field[0] + 15 && right[0] > right[1] + 5, "Rechts rötlich: {right:?}");
         assert_eq!(at(20, 110)[..3], [255; 3], "Seite unverändert");
     }
 }

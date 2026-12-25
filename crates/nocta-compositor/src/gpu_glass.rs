@@ -255,7 +255,7 @@ void main() {
 /// Rahmenfarbe des Nocta-Themas wieder herausgerechnet (Farbe zu Deckkraft): Was genau so
 /// aussieht, wird durchsichtig, hellere Leisten werden ein heller Schleier, Schrift bleibt deckend.
 /// Der aktive Tab wird aus der Leiste gelöst und schwebt als Pille mit Farbverlauf am Rand. Das
-/// Adressfeld sieht aus wie die Suche der Startseite (design/chromium/start/start.css).
+/// Adressfeld ist deckend dunkel mit einem Farbverlauf, in Ruhe wie mit Vorschlägen.
 /// `key`/`bar`: Rahmen- und Leistenfarbe des Themas, `heights`: Unterkante von Adressleiste und
 /// Lesezeichenleiste (Pixel), `opts`: Pixel je logischem Punkt, Klarheit (0 = deckend), schwebende
 /// Tabs an, `ring_a`…`ring_c`: Verlauf. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
@@ -364,13 +364,20 @@ void main() {
         vec3 ground = at(vec2(l + 17.0 * s, 50.0 * s));
         float g = clamp((p.x - l) / (r - l), 0.0, 1.0);
         vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, ring_c, g * 2.0 - 1.0);
+        // Dunkler Verlauf im Feld, zur Mitte hin die Grundfarbe
+        float side = smoothstep(0.0, 1.0, abs(g * 2.0 - 1.0));
+        vec3 tint = (rim * rim * mix(0.34, 0.24, g) - ground * 0.35) * side;
+        vec3 f = c;
         if (open) {
             panel = vec2(l, r);
             float corner = 16.0 * s;
             vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, 41.0 * s - p.y) + corner;
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
             field = clamp(0.5 - d, 0.0, 1.0);
-            inner = vec4(d > -s && p.y < heights.x ? ground : c, 1.0);
+            if (d > -s && p.y < heights.x) f = ground;
+            // Die Liste reicht unter den Streifen: Bis dort ist der Verlauf ausgelaufen
+            tint *= 1.0 - smoothstep(66.0 * s, end, p.y);
+            inner = vec4(clamp(f + tint * (1.0 - far(f, ground)), 0.0, 1.0), 1.0);
             if (d < s) c = bar;
             // Die Liste endet unter dem Streifen, der Rand läuft deshalb vorher aus
             ring = field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0) * (1.0 - smoothstep(50.0, 84.0, p.y / s));
@@ -381,15 +388,8 @@ void main() {
             field = clamp(0.5 - d, 0.0, 1.0);
             // Beim Tippen umrandet Chromium das Feld; das übernimmt hier der Verlauf
             float focus = far(at(vec2(mid, 47.0 * s)), ground) > 0.12 ? 1.0 : 0.0;
-            // Füllung wie #search: oben hell, unten dunkel, Lichtkante oben, Bauch unten
-            float t = clamp((p.y / s - 46.0) / 34.0, 0.0, 1.0);
-            vec4 fill = mix(vec4(0.471, 0.588, 0.686, 1.0) * 0.24, vec4(0.141, 0.204, 0.251, 1.0) * 0.42, t);
-            float belly = 0.16 * smoothstep(0.7, 1.0, t);
-            fill = vec4(0.0, 0.0, 0.0, belly) + fill * (1.0 - belly);
-            float edge = 0.16 * clamp(0.5 + d + 2.4 * s, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.35, t));
-            fill = vec4(edge) + fill * (1.0 - edge);
-            inner = lift(d > -3.0 * s ? ground : c, ground);
-            inner += fill * (1.0 - inner.a);
+            if (d > -3.0 * s) f = ground;
+            inner = vec4(clamp(f + tint * (1.0 - far(f, ground)), 0.0, 1.0), 1.0);
             if (d < 3.0 * s) c = bar;
             shadow = (1.0 - field) * 0.30 * exp(-max(d, 0.0) / (3.0 * s)) * smoothstep(48.0, 78.0, p.y / s);
             ring = mix(0.5, 1.0, focus) * field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0);

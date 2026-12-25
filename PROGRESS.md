@@ -26,9 +26,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Bilder aus dem headless-Compositor vorher/nachher; Chromium mit und ohne die Fontconfig-Regel verglichen.
   Firefox, GTK und echte Bildschirme noch ungesehen.
 ### 2026-12-25 · Umbra: Adressleiste wie die Suche der Startseite (D-152)
-- Durchsichtiges Glas mit Farbverlauf am Rand, beim Tippen kräftiger. Die Vorschlagsliste ist jetzt deckend,
-  vorher schien der Hintergrund durch und eine Lesezeichen-Pille lag darauf. Nachweis:
-  `browser_address_field_is_glass_and_suggestions_stay_solid`, Bildschirmfotos mit Chrome for Testing 159
+- Zuerst durchsichtiges Glas, auf Wunsch jetzt deckend dunkel mit Verlauf von Türkis nach Rot im Feld und am Rand,
+  auch in der Vorschlagsliste. Vorher schien dort der Hintergrund durch und eine Lesezeichen-Pille lag darauf.
+  Nachweis: `browser_address_field_is_solid_with_gradient`, Bildschirmfotos mit Chrome for Testing 159
   bei Zoom 1, 1,25 und 2.
 ### 2026-12-25 · Bau-Helfer als VM unter Nocta (D-151)
 - `packaging/pc-bau/einrichten.sh` statt Windows/WSL. Nachweis: `pc-bau-test.yml` legt die VM bei GitHub an, bis zur
