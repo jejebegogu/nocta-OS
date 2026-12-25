@@ -2,7 +2,7 @@
 //! ihre Frame-Callbacks bekommen.
 //!
 //! Neue App-Bilder werden sofort gezeichnet. Warteten sie auf den 16-ms-Taktgeber, liefen Spiele
-//! auch auf einem 165-Hz-Bildschirm nur mit rund 60 Bildern und ungleichmäßig (D-136). Nach oben
+//! auch auf einem 165-Hz-Bildschirm nur mit rund 60 Bildern und ungleichmäßig (D-137). Nach oben
 //! begrenzt der VBlank: Solange ein Bild übergeben ist, wird keines gezeichnet. Ändert ein Bild
 //! nichts Sichtbares, gibt es keinen VBlank; dann bremsen die Abstände hier, sonst triebe eine App
 //! mit leeren Bildern den Compositor im Kreis.

@@ -19,7 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-136)
+### 2026-12-25 · Zwischenablage-Verlauf zeigt Bilder (D-136)
+- Super+V zeigt Bilder ganz und groß, kopierte Dateien mit Namen (eine Bilddatei mit Vorschau), Text bis
+  drei Zeilen. Bilder über 5 MB fielen vorher ganz aus dem Verlauf, jetzt bleiben sie vollständig.
+- Nachweis: `tests/system/test_clipboard.sh` (Bild über 5 MB kommt nach Super+V und Enter Byte für Byte
+  zurück, Datei als text/uri-list), Einheitentests in clipboard.rs und clipview.rs; headless bei 100 und
+  200 % angesehen, Übernahme aus echtem cliphist. Auf echter Hardware nicht geprüft.
+### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-137)
 - Neue App-Bilder warten nicht mehr auf den 16-ms-Takt; Proton-Spiele starten im echten Vollbild auf dem
   verlangten Bildschirm, Leiste und Dock treten zurück.
 - Nachweis: `pacing::tests` (Simulation), `tests/x11_games.rs` (schlägt ohne die Änderung fehl). Auf

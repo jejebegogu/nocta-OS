@@ -735,8 +735,10 @@ Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Noct
 Headless mit echtem cliphist/wl-clipboard geprüft (drei Texte kopiert, zweiten gewählt, liegt
 danach in der Zwischenablage; Emoji „he“ → 😍 kopiert). Einfügen passiert nicht automatisch
 (Strg+V nötig). Emoji sind einfarbig (Symbola), neuere Emoji (z. B. 🥰, 🥲) fehlen mangels
-Schrift. Bilder im Verlauf stehen nur als „Bild oder Datei“ da, ohne Vorschau. Der Verlauf
-liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
+Schrift. Seit D-136 zeigt der Verlauf Bilder; GIF, BMP, TIFF und SVG bleiben ohne Vorschau. Er liegt
+unverschlüsselt in ~/.cache/nocta/clipboard, auch kopierte Passwörter, sofern der Passwortmanager sie
+nicht als vertraulich markiert. Der alte Verlauf in ~/.cache/cliphist bleibt nach der Übernahme liegen.
+Ausgeschnittene Dateien kommen aus dem Verlauf als Kopie zurück.
 
 ## KI-DESIGN-001 · App-Icons in Qt-Apps: erster Umfang (2026-12-24)
 - Einstellungen → Ton zeigt App-Icons über den Bildlieferanten `image://appicon/` (apps/settings/
@@ -892,7 +894,7 @@ auswählen. Duplizieren rechnet das Bild für den zweiten Bildschirm auf dessen 
 verschiedenen Seitenverhältnissen mit schwarzen Balken.
 
 ## KI-GAME-001 · Proton-Spiele: Takt und Vollbild nur ohne echte Karte geprüft (2026-12-24)
-Sofortiges Zeichnen (D-136) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
+Sofortiges Zeichnen (D-137) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
 angezeigt, jetzt alle) und läuft im QEMU-Boot-Test mit; die Wirkung auf NVIDIA ist nicht gemessen.
 Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht mit Proton selbst.
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der

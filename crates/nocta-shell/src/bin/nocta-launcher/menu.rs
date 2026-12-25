@@ -64,7 +64,7 @@ struct StartMenu {
 }
 
 /// Bildschirm mit dem Zeiger (Name) und was dort schon Platz braucht
-fn room() -> Option<(String, Room)> {
+pub fn room() -> Option<(String, Room)> {
     let outs = nocta_shell::ipc(&serde_json::json!({"cmd": "outputs"}))?;
     let list = outs["outputs"].as_array()?;
     let o = list.iter().find(|o| o["pointer"] == true).or(list.iter().find(|o| o["primary"] == true)).or(list.first())?;

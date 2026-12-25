@@ -208,7 +208,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Nach jeder Runde ausliefern: Eingaben, Frame-Callbacks und freigegebene Puffer dürfen nicht bis
-    // zum nächsten 16-ms-Takt liegen bleiben (D-136)
+    // zum nächsten 16-ms-Takt liegen bleiben (D-137)
     event_loop.run(None, &mut state, |state| {
         let _ = state.display_handle.flush_clients();
     })?;

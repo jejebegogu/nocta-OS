@@ -210,7 +210,7 @@ ignore!(
 
 fn roundtrip_until(conn: &Connection, q: &mut wayland_client::EventQueue<Client>, st: &mut Client, cond: impl Fn(&Client) -> bool) {
     // Ein einzelnes Bild mit CPU-Glas dauert im Debug-Build bei 125 % bis 5 s. Seit der Compositor
-    // sofort ausliefert (D-136), kennt der Client die neue Größe schon vor diesem Bild und wartet
+    // sofort ausliefert (D-137), kennt der Client die neue Größe schon vor diesem Bild und wartet
     // hier auf zwei davon; früher steckte das erste unbemerkt im vorigen roundtrip.
     let deadline = Instant::now() + Duration::from_secs(30);
     while !cond(st) {
