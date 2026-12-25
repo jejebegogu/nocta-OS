@@ -128,6 +128,8 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 "snapshot_reads": crate::render::SNAPSHOT_READS.load(std::sync::atomic::Ordering::Relaxed),
                 "frames": state.screencopy.total_renders(),
                 "stalls": crate::watchdog::stats(),
+                // Bildschirme, auf denen ein Vollbild Leiste und Dock verdrängt
+                "fullscreen_on": state.space.outputs().filter(|o| state.fullscreen_on(o).is_some()).map(|o| o.name()).collect::<Vec<_>>(),
                 "driver": graphics.as_ref().map(|g| g.0.clone()),
                 "renderer": graphics.as_ref().map(|g| g.1.clone()),
             })

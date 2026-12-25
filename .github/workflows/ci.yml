@@ -89,7 +89,7 @@ jobs:
           done
       # Eigener Compositor-Build mit Optimierung: Im Debug-Build braucht ein Bild fast eine Sekunde,
       # dann laufen Wartezeiten von Qt und GTK ab.
-      - name: Dateien ziehen, kopieren und einfügen, nativ und über Xwayland (D-137)
+      - name: Dateien ziehen, kopieren und einfügen, nativ und über Xwayland (D-138)
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "2"
         run: |

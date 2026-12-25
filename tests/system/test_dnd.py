@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dateien ziehen, ablegen, kopieren und einfügen (D-137): der echte Dateimanager gegen GTK-Programme,
+"""Dateien ziehen, ablegen, kopieren und einfügen (D-138): der echte Dateimanager gegen GTK-Programme,
 nativ und über Xwayland, im headless-Compositor. Zeiger und Tasten kommen über IPC wie von echten Geräten.
 
   tests/system/test_dnd.py [--bin target/debug] [--files build/files/nocta-files] [--shots DIR] [NAME …]

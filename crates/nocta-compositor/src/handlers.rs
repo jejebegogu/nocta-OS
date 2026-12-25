@@ -101,6 +101,9 @@ impl CompositorHandler for Nocta {
             }
         }
         self.dnd_icon_commit(surface);
+        if let Some(output) = self.output_of_commit(surface) {
+            crate::drm::kick_commit(self, &output);
+        }
         self.handle_layer_commit(surface);
         self.handle_xdg_commit(surface);
         crate::grabs::handle_resize_commit(self, surface);
@@ -445,12 +448,22 @@ impl Nocta {
     /// Oberstes Fenster eines Bildschirms, wenn es im Vollbild ist (Leiste und Dock weichen dann)
     pub fn fullscreen_on(&self, output: &smithay::output::Output) -> Option<Window> {
         let geo = self.space.output_geometry(output)?;
-        let top = self
-            .space
-            .elements()
-            .rev()
-            .find(|w| self.space.element_location(w).is_some_and(|l| Rectangle::new(l, w.geometry().size).overlaps(geo)))?;
-        decorations::is_fullscreen(top).then(|| top.clone())
+        for w in self.space.elements().rev() {
+            let Some(rect) = self.space.element_location(w).map(|l| Rectangle::new(l, w.geometry().size)) else { continue };
+            // Ragt ein Fenster des Nachbarbildschirms nur herüber, bleibt das Spiel hier Vollbild
+            if !rect.overlaps(geo) || self.output_of_window(w).is_some_and(|o| o != *output) {
+                continue;
+            }
+            let popup = w.x11_surface().is_some_and(|x| x.is_override_redirect());
+            if decorations::is_fullscreen(w) || (popup && rect.contains_rect(geo)) {
+                return Some(w.clone());
+            }
+            // Menüs, Einblendungen (Steam) und angeheftete Fenster liegen über dem Vollbild, beenden es aber nicht
+            if !popup && !WindowData::get(w).pinned.get() {
+                return None;
+            }
+        }
+        None
     }
 
     /// Maximieren: füllt den nutzbaren Bereich (unter der Leiste), Titelleiste eingeschlossen.

@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-137)
+### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-138)
 - Dateien lassen sich im Dateimanager auf Ordner, Seitenleiste und Pfad ziehen, in ein anderes Fenster und in
   andere Apps, nativ wie über Xwayland, und von dort zurück. Stehenbleiben über einem Ordner öffnet ihn.
 - Strg+C/X/V im Dateimanager nutzt die gemeinsame Zwischenablage, also auch zu anderen Apps hin und von ihnen.
@@ -34,6 +34,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_clipboard.sh` (Bild über 5 MB kommt nach Super+V und Enter Byte für Byte
   zurück, Datei als text/uri-list), Einheitentests in clipboard.rs und clipview.rs; headless bei 100 und
   200 % angesehen, Übernahme aus echtem cliphist. Auf echter Hardware nicht geprüft.
+### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-137)
+- Neue App-Bilder warten nicht mehr auf den 16-ms-Takt; Proton-Spiele starten im echten Vollbild auf dem
+  verlangten Bildschirm, Leiste und Dock treten zurück.
+- Nachweis: `pacing::tests` (Simulation), `tests/x11_games.rs` (schlägt ohne die Änderung fehl). Auf
+  NVIDIA-Hardware und mit einem echten Proton-Spiel nicht geprüft (KI-GAME-001).
 ### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
 - D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
   Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests

@@ -564,7 +564,7 @@ Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, keine Auswahl per
 Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
 kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.
 
-## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-137)
+## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-138)
 Auf echter Hardware und mit den echten Apps Claude und Discord nicht geprüft (nur Chromium, GTK 3 und Qt). Mit dem
 Finger lassen sich im Dateimanager keine Dateien ziehen (Wischen blättert). Zwischen zwei Dateifenstern gilt
 Strg/Umschalt nicht, weil Qt im Zielfenster die Tasten nicht sieht. Aus dem Browser gezogene Bilder ohne Datei nimmt
@@ -900,3 +900,11 @@ NVIDIA-Karte noch nicht gesehen. Grenzen: „Nur zweiter Bildschirm“ gilt bis 
 Abziehen. Bei drei und mehr Bildschirmen heißt es „ohne Hauptbildschirm“, einzelne lassen sich nicht
 auswählen. Duplizieren rechnet das Bild für den zweiten Bildschirm auf dessen Größe um, bei
 verschiedenen Seitenverhältnissen mit schwarzen Balken.
+
+## KI-GAME-001 · Proton-Spiele: Takt und Vollbild nur ohne echte Karte geprüft (2026-12-24)
+Sofortiges Zeichnen (D-137) ist im Unit-Test simuliert (100 Bilder/s auf 165 Hz: vorher höchstens 80
+angezeigt, jetzt alle) und läuft im QEMU-Boot-Test mit; die Wirkung auf NVIDIA ist nicht gemessen.
+Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht mit Proton selbst.
+The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
+Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
+gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.

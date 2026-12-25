@@ -109,6 +109,8 @@ pub struct Nocta {
     /// Xwayland (xwayland.rs): Fenstermanager, Displaynummer, eigene X-Verbindung für den Fokus
     pub xwm: Option<smithay::xwayland::X11Wm>,
     pub xdisplay: Option<u32>,
+    /// Bildschirme mit neuen App-Bildern, die gleich gezeichnet werden (drm.rs, `kick_commit`)
+    pub commit_kicks: Vec<Output>,
     pub x11_focus_conn: Option<smithay::reexports::x11rb::rust_connection::RustConnection>,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     pub layer_shell_state: WlrLayerShellState,
@@ -264,6 +266,7 @@ impl Nocta {
             syncobj_state: None,
             xwm: None,
             xdisplay: None,
+            commit_kicks: Vec::new(),
             x11_focus_conn: None,
             xwayland_shell_state,
             layer_shell_state,
@@ -397,6 +400,21 @@ impl Nocta {
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.space.elements().find(|w| w.wl_surface().is_some_and(|s| &*s == surface)).cloned()
+    }
+
+    /// Bildschirm, auf dem eine Fläche (Fenster, Shell-Fläche oder deren Unterfläche) zu sehen ist
+    pub fn output_of_commit(&self, surface: &WlSurface) -> Option<Output> {
+        let mut root = surface.clone();
+        while let Some(p) = smithay::wayland::compositor::get_parent(&root) {
+            root = p;
+        }
+        if let Some(w) = self.window_for_surface(&root) {
+            return self.output_of_window(&w);
+        }
+        let layer = |o: &&Output| {
+            smithay::desktop::layer_map_for_output(o).layer_for_surface(&root, smithay::desktop::WindowSurfaceType::TOPLEVEL).is_some()
+        };
+        self.space.outputs().find(layer).cloned()
     }
 
     /// Fenster in den Vordergrund holen und Tastaturfokus geben.

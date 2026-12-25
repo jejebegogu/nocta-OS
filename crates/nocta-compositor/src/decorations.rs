@@ -83,6 +83,9 @@ pub struct WindowData {
     pub pinned: Cell<bool>,
     /// Vollbild: Lage und Größe davor (maximiert bleibt als Zustand gesetzt)
     pub fullscreen: Cell<Option<Rectangle<i32, Logical>>>,
+    /// Vollbild, das Nocta selbst erkannt hat (randloses X11-Fenster in Bildschirmgröße): endet,
+    /// sobald das Programm kleiner werden will
+    pub fullscreen_auto: Cell<bool>,
     /// Zuletzt gerasterte Hover-Pillen: Schlüssel (Zoom, Füllung, maximiert, Skalierung) und Puffer
     btn_buf: RefCell<[Option<((i32, i32, bool, i32), MemoryRenderBuffer, (i32, i32))>; 4]>,
     glass: RefCell<Option<GlassCache>>,
@@ -129,6 +132,7 @@ impl WindowData {
             btn_anim: RefCell::new([(Anim::still(0.0), Anim::still(0.0)); 4]),
             pinned: Cell::new(false),
             fullscreen: Cell::new(None),
+            fullscreen_auto: Cell::new(false),
             btn_buf: RefCell::new([None, None, None, None]),
             glass: RefCell::new(None),
             rim: RefCell::new(None),

@@ -38,6 +38,7 @@ mod night;
 mod osd;
 mod osk;
 mod outputs;
+mod pacing;
 mod pen;
 mod pip;
 mod pointer_fx;
@@ -208,7 +209,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut state, |_| {})?;
+    // Nach jeder Runde ausliefern: Eingaben, Frame-Callbacks und freigegebene Puffer dürfen nicht bis
+    // zum nächsten 16-ms-Takt liegen bleiben (D-137)
+    event_loop.run(None, &mut state, |state| {
+        let _ = state.display_handle.flush_clients();
+    })?;
     drop(state);
     if exit_code.get() != 0 {
         std::process::exit(exit_code.get());
