@@ -949,6 +949,13 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
 - Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
 
+## KI-BROWSER-003 · Umbra: Grenzen von Bild-in-Bild (2026-12-25)
+- Videos, die eine Seite aus einer anderen einbettet (z. B. YouTube in einem Blog), erreicht der Knopf nicht. Dort
+  hilft Rechtsklick auf das Video → „Bild im Bild“, bei YouTube zweimal rechtsklicken.
+- Mit echten Seiten (YouTube, Netflix) und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo.
+- Das Fenster erkennt Nocta am deutschen oder englischen Titel. In anderen Sprachen öffnet es normal in der Mitte.
+- Es öffnet immer unten rechts; Lage vom letzten Mal merkt Nocta sich nicht.
+
 ## KI-BROWSER-002 · Eigene Suche: Grenzen (2026-12-25)
 - Suchmaschinen sperren solche Abfragen manchmal kurz aus oder ändern ihre Seiten. Dann fehlt eine Quelle, bis
   die Sperre abläuft oder `packaging/umbra-suche/bauen.sh --aktualisieren` eine neue Fassung holt. Das geschieht

@@ -442,7 +442,7 @@ impl Nocta {
         self.pip_on_minimize(window);
         self.queue_sound("minimize");
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
-        if let Some(top) = self.space.elements().last().cloned() {
+        if let Some(top) = self.top_window() {
             self.focus_window(&top, serial);
         } else {
             let kb = self.seat.get_keyboard().unwrap();

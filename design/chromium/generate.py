@@ -24,7 +24,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import logo
 import mountains
@@ -111,7 +111,22 @@ def start_page():
         out = io.BytesIO()
         moon.resize((size, size), Image.LANCZOS).convert("RGBA").save(out, "PNG", optimize=True)
         files[f"{name}.png"] = out.getvalue()
+    big = pip_icon()
+    for size in (16, 32):
+        out = io.BytesIO()
+        big.resize((size, size), Image.LANCZOS).save(out, "PNG", optimize=True)
+        files[f"pip{size}.png"] = out.getvalue()
     return files
+
+
+def pip_icon():
+    """Knopf „Video als Bild-in-Bild“: Bildschirm mit kleinem Bild unten rechts, im 16er-Raster."""
+    ink, k = rgba("text-secondary")[0], 32
+    img = Image.new("RGBA", (16 * k, 16 * k), (*ink, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((k, 2 * k, 15 * k, 14 * k), 2.5 * k, outline=(*ink, 255), width=int(1.5 * k))
+    d.rounded_rectangle((8 * k, 8 * k, 13 * k, 12 * k), k, fill=(*ink, 255))
+    return img
 
 
 def pack(dest, key, crx, version, files):

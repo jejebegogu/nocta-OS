@@ -191,11 +191,47 @@ pub fn app_allowed(text: &str, app_id: &str, categories: &str) -> (bool, bool) {
     (default_allowed(&id, categories), false)
 }
 
+/// Schwebendes Video, das der Browser selbst als eigenes Fenster öffnet (Bild-in-Bild von Chromium und
+/// Firefox, D-155)? Wayland kennt dafür keine eigene Art Fenster, deshalb zählen Titel und Kennung:
+/// Chromium lässt die Kennung leer.
+pub fn is_video_window(window: &Window) -> bool {
+    let id = Nocta::app_id_of(window).to_lowercase();
+    window.toplevel().is_some()
+        && (id.is_empty() || id.contains("firefox") || crate::decorations::is_glass_browser(window))
+        && is_video_title(&crate::decorations::window_title(window))
+}
+
+fn is_video_title(title: &str) -> bool {
+    matches!(title.to_lowercase().replace('-', " ").as_str(), "bild im bild" | "bild in bild" | "picture in picture")
+}
+
 impl Nocta {
+    /// Oberstes Fenster, das den Fokus erben kann: ein schwebendes Video liegt immer oben, soll ihn
+    /// aber nicht bekommen, wenn ein anderes Fenster schließt
+    pub fn top_window(&self) -> Option<Window> {
+        self.space.elements().rev().find(|w| !is_video_window(w)).cloned()
+    }
+
+    /// Ein schwebendes Video öffnet unten rechts über allem und lässt den Fokus, wo er ist
+    pub fn place_video_window(&mut self, window: &Window, area: Rectangle<i32, Logical>) {
+        let data = crate::decorations::WindowData::get(window);
+        let size = window.geometry().size;
+        let loc = area.loc + Point::from(((area.size.w - size.w).max(0), (area.size.h - size.h).max(0)));
+        data.placed.set(true);
+        data.anim.start(crate::anim::Kind::Open);
+        self.space.map_element(window.clone(), loc, false);
+        if !data.pinned.get() {
+            self.toggle_pin(window);
+        }
+    }
+
     /// Beim Minimieren: läuft im Fenster ein Video, als Bild-in-Bild weiterzeigen.
     pub fn pip_on_minimize(&mut self, window: &Window) {
         let rate = crate::decorations::WindowData::get(window).commits.rate(Instant::now());
         let size = window.geometry().size;
+        if is_video_window(window) {
+            return;
+        }
         if rate < VIDEO_FPS || size.w < 200 || size.h < 120 || !enabled() {
             return;
         }
