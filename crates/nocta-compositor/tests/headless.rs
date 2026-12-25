@@ -1426,16 +1426,17 @@ fn snapped_windows_switch_and_minimize_as_a_group() {
     assert_eq!(minimized(), [false; 3]);
     // Maximieren und zurück: wieder an den Platz in der Gruppe
     let tb = nocta_design::tokens().window.titlebar_height as i64;
-    let double_click = || {
-        let (x, y) = xy(&window_by_title(&c, "Rechts"));
-        for button in ["press", "release", "press", "release"] {
-            ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 60, "y": y - tb / 2, "button": button}));
+    // Über den Knopf statt per Doppelklick: Der hängt an der Uhr, und auf langsamen Rechnern dauert
+    // ein Bild in 3440×1440 länger als die Doppelklickzeit
+    let toggle_max = || {
+        let (x, y) = button_pos(&window_by_title(&c, "Rechts"), 1);
+        for button in ["press", "release"] {
+            ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y, "button": button}));
         }
         window_by_title(&c, "Rechts")["maximized"] == true
     };
-    assert!(double_click());
-    std::thread::sleep(std::time::Duration::from_millis(nocta_design::tokens().motion.double_click as u64 + 100));
-    assert!(!double_click());
+    assert!(toggle_max());
+    assert!(!toggle_max());
     assert_eq!(xy(&window_by_title(&c, "Rechts")), at[2]);
     assert_eq!(list()[0].1, 3);
     // Einzeln gewählt (letzter Eintrag ist das zuletzt benutzte) kommt nur dieses zurück
