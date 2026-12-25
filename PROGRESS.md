@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Scrollrichtung am Touchpad einstellbar
+- Einstellungen → Eingabe & Geräte → Touchpad (nur mit Touchpad): „Wie Mausrad“ (Vorgabe) oder „Wie Handy“. Gilt sofort
+  für alle Programme (libinput je Gerät), das Mausrad bleibt unberührt. Auch `nocta-ctl set touchpad_natural_scroll on|off`.
+- Nachweis: `touchpad_scroll_direction_is_saved`; Auswahl headless in den Einstellungen durchgeklickt, Touchpad dabei
+  nachgestellt. An einem echten Touchpad noch nicht geprüft (KI-INPUT-004).
+
 ### 2026-12-25 · Dock zeigt den Namen unter dem Zeiger
 - Glasschild mit dem Namen neben der Kachel, an jedem Rand. Test `name_appears_under_the_pointer_and_leaves_with_it`.
 ### 2026-12-25 · Umbra, der Nocta-Browser (D-145)
@@ -99,7 +105,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
   `window_gets_the_zoom_of_its_screen_and_stays_there`, `neighbours_stay_neighbours_when_one_changes_size`,
   `crowded_or_torn_layouts_are_put_together`; in den Einstellungen headless mit 2560×1080 und 1920×1080
   durchgeklickt. Auf echter Hardware nicht geprüft.
-
 
 ### 2026-12-24 · Passwortfenster nicht mehr abgeschnitten
 - Auf dem PC des Auftraggebers war „Authentifizierung“ nur 80 px hoch (Passwortfeld und Knöpfe fehlten). Mindest- und
