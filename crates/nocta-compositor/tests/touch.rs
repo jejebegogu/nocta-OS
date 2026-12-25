@@ -445,9 +445,9 @@ fn without_touchscreen_nothing_changes_for_apps() {
 
 #[test]
 fn app_without_touch_gets_mouse_events() {
-    // Vierfache Haltezeit (1,6 s): Auf einem ausgelasteten Rechner liegen zwischen Aufsetzen und
-    // Bewegen sonst mehr als 400 ms, und aus dem Ziehen wird zu Recht ein Rechtsklick
-    let c = start_env("mouse", &[("NOCTA_ANIM_SLOW", Path::new("4"))]);
+    // Achtfache Haltezeit (3,2 s, `until` wartet 5 s): Auf einem ausgelasteten Rechner lagen zwischen
+    // Aufsetzen und Bewegen schon mehr als 1,6 s, und aus dem Ziehen wird zu Recht ein Rechtsklick
+    let c = start_env("mouse", &[("NOCTA_ANIM_SLOW", Path::new("8"))]);
     let mut a = App::open(&c, "A", "test", (300, 200), PLAIN);
     let (x, y) = window(&c, "A");
     // Tippen = Klick an der Stelle, danach schwebt nichts mehr über dem Fenster
