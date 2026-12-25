@@ -455,6 +455,8 @@ where
         }
     }
 
+    out.extend(crate::touch_fx::elements(renderer, state, output));
+
     let mut bufs = fx.ripple_bufs.borrow_mut();
     bufs.clear();
     if fx.ripples.is_empty() || state.is_locked() {

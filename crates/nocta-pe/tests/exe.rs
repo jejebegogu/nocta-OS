@@ -2124,11 +2124,8 @@ fn office_start() {
 fn modern_runtime() {
     let Some(exe) = build("modern", "modern", &["-lole32", "-ladvapi32"]) else { return };
     let dll = exe.with_file_name("modernklasse.dll");
-    let made = Command::new(mingw("gcc"))
-        .args(["-O2", "-shared", "-Wl,--kill-at", "-o"])
-        .arg(&dll)
-        .arg(src_dir().join("modernklasse.c"))
-        .status();
+    let made =
+        Command::new(mingw("gcc")).args(["-O2", "-shared", "-Wl,--kill-at", "-o"]).arg(&dll).arg(src_dir().join("modernklasse.c")).status();
     assert!(made.unwrap().success());
     let manifest = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" xmlns:w="urn:schemas-microsoft-com:winrt.v1" manifestVersion="1.0">
         <file name="modernklasse.dll"><w:activatableClass name="Nocta.Test.Gruss" threadingModel="both"/></file></assembly>"#;

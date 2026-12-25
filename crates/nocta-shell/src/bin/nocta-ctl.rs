@@ -109,7 +109,7 @@ fn main() {
                 // Touch und Stift; null ohne Compositor
                 "touch": nocta_shell::ipc_timeout(&json!({"cmd": "tablet"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"present": r["touch"], "rotate": r["rotate"], "osk": r["osk"]})),
+                    .map(|r| json!({"present": r["touch"], "rotate": r["rotate"], "osk": r["osk"], "dots": r["dots"]})),
                 // Touchpad; null ohne Compositor
                 "touchpad": nocta_shell::ipc_timeout(&json!({"cmd": "touchpad"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
@@ -582,6 +582,10 @@ fn main() {
         }
         ["set", "auto_rotate", on @ ("on" | "off")] => nocta_shell::ipc_timeout(&json!({"cmd": "tablet", "rotate": *on == "on"}), 3000)
             .is_some_and(|r| r["ok"].as_bool() == Some(true)),
+        // Kreis unter jedem Finger auf dem Touchscreen
+        ["set", "touch_dots", on @ ("on" | "off")] => {
+            nocta_shell::ipc_timeout(&json!({"cmd": "tablet", "dots": *on == "on"}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }
         ["set", "osk", mode @ ("auto" | "always" | "off")] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "tablet", "osk": mode}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }

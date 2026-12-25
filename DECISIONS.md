@@ -1853,6 +1853,18 @@ App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruch
 weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
 **Folgen:** KI-INPUT-006.
 
+## D-158 · 2026-12-25 · angenommen · Kreis unter jedem Finger auf dem Touchscreen
+**Kontext:** Wunsch: beim Antippen des Touchscreens sehen, dass und wo man getroffen hat.
+**Entscheidung:** Der Compositor zeichnet je Finger eine Glasscheibe (touch_fx.rs, Maße in `[touch]` der
+Design-Tokens): Sie wächst beim Berühren, folgt dem Finger, läuft beim Loslassen auseinander und verblasst. Sie liegt
+über allen Fenstern und über Vollbild, gilt also auch in Apps, die davon nichts wissen. Ein ruhender Finger löst kein
+neues Bild aus. Ohne Kreis bleiben die Bildschirmtastatur (hebt ihre Tasten selbst hervor), der Stift und der
+Handballen neben ihm. Abschaltbar: Einstellungen → Eingabe & Geräte → „Berührungen anzeigen“
+(`nocta-ctl set touch_dots on|off`). Mit „Bewegung reduzieren“ verblasst der Kreis nur.
+**Alternativen:** Den Strg-Tropfen (`pointer_fx.rs`) wiederverwenden (1,5 s lang und liest für die Brechung den
+Bildschirm aus, zu teuer bei jedem Tippen).
+**Folgen:** Während der Berührung geht ein Vollbild nicht direkt auf den Bildschirm.
+
 ## D-160 · 2026-12-25 · angenommen · WinRT-Klassen aus dem Manifest, Domainnamen über idna
 **Kontext:** Programme mit Microsofts neuer Oberfläche (WinUI 3, Windows App SDK) bringen ihre WinRT-Klassen als DLLs
 mit und melden sie nur im Manifest an. C++/WinRT baut HSTRINGs außerdem selbst, ohne combase.dll zu fragen.

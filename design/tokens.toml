@@ -185,3 +185,9 @@ shake-hold      = 380    # ms ohne Schütteln, bevor er wieder schrumpft
 ripple-duration = 1500   # ms für Tropfen und alle Wellen
 ripple-radius   = 140    # logische Pixel, so weit laufen die Wellen
 ripple-rings    = 3
+
+[touch]   # Kreis unter jedem Finger auf dem Touchscreen
+radius  = 30     # logische Pixel; größer als eine Fingerkuppe, sonst verdeckt ihn der Finger
+spread  = 1.55   # so weit läuft er beim Loslassen auseinander
+press   = 130    # ms bis zur vollen Größe (ease-decelerate)
+release = 420    # ms bis er verblasst ist (ease-decelerate)

@@ -6,7 +6,8 @@
 //!   Tablet-Modus (oder auf Geräten ohne Umklapp-Schalter), damit der Sensor sonst schlafen kann.
 //! - Zurück im Laptop-Modus gilt wieder die Drehung aus den Bildschirm-Einstellungen.
 //!
-//! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`.
+//! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`,
+//! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs).
 
 use crate::decorations;
 use crate::outputs::{self, OutputConf};
@@ -52,11 +53,13 @@ impl OskMode {
 pub struct Config {
     pub rotate: bool,
     pub osk: OskMode,
+    /// Kreis zeigen, wo ein Finger den Bildschirm berührt
+    pub dots: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { rotate: true, osk: OskMode::Auto }
+        Config { rotate: true, osk: OskMode::Auto, dots: true }
     }
 }
 
@@ -65,6 +68,7 @@ pub fn parse(text: &str) -> Config {
     for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
         match k.trim() {
             "rotate" => c.rotate = v.trim() != "off",
+            "dots" => c.dots = v.trim() != "off",
             "osk" => c.osk = OskMode::parse(v.trim()).unwrap_or(c.osk),
             _ => {}
         }
@@ -88,7 +92,8 @@ fn save(c: &Config) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, format!("rotate={}\nosk={}\n", if c.rotate { "on" } else { "off" }, c.osk.name()))
+    let on = |b: bool| if b { "on" } else { "off" };
+    std::fs::write(p, format!("rotate={}\nosk={}\ndots={}\n", on(c.rotate), c.osk.name(), on(c.dots)))
 }
 
 #[derive(Default)]
@@ -162,6 +167,9 @@ impl Nocta {
 
     pub fn set_touch_config(&mut self, c: Config) -> Result<(), String> {
         self.tablet.config = c;
+        if !c.dots {
+            self.touch.dots.clear();
+        }
         self.osk_text_changed();
         self.sensor_update();
         self.apply_rotation();
@@ -333,8 +341,8 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        assert_eq!(parse(""), Config { rotate: true, osk: OskMode::Auto });
-        assert_eq!(parse("rotate=off\nosk=always\n"), Config { rotate: false, osk: OskMode::Always });
+        assert_eq!(parse(""), Config { rotate: true, osk: OskMode::Auto, dots: true });
+        assert_eq!(parse("rotate=off\nosk=always\ndots=off\n"), Config { rotate: false, osk: OskMode::Always, dots: false });
         assert_eq!(parse("osk=quatsch"), Config::default());
     }
 }

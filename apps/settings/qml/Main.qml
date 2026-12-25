@@ -748,6 +748,11 @@ Window {
                     visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touch && win.st.touch.present === true
                     Layout.fillWidth: true
                     NRow {
+                        title: "Berührungen anzeigen"
+                        subtitle: "Ein Kreis zeigt, wo dein Finger den Bildschirm trifft."
+                        NSwitch { checked: !!win.st.touch && win.st.touch.dots === true; onToggled: ctl.set("touch_dots", checked ? "on" : "off") }
+                    }
+                    NRow {
                         title: "Bildschirm automatisch drehen"
                         subtitle: "Umgeklappt dreht sich das Bild mit dem Gerät. Aufgeklappt gilt wieder die Drehung aus „Anzeige“."
                         NSwitch { checked: !!win.st.touch && win.st.touch.rotate === true; onToggled: ctl.set("auto_rotate", checked ? "on" : "off") }
