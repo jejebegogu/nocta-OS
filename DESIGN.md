@@ -165,6 +165,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   stehen hoch (2¹²⁸), lange ganze Zahlen in Dreiergruppen auf bis zu drei Zeilen.
 - **Desktop-Widgets** (`nocta-widget`, D-091): Glasflächen mit Radius `lg` auf 8-px-Raster, dieselben
   Seiten wie in der Insel. Mit Tastaturfokus eine Lagunen-Kante. Rechtsklick öffnet das Menü.
+  „Nocta-Bau“ (D-162): Hammer in einer Scheibe in der Farbe des Zustands, fünf Schritte als Balken; der Hammer schlägt
+  nur, solange der Zeiger darauf liegt.
 - **Dock** (`nocta-dock`): Glaspille, Vorgabe unten mittig, Abstand `dock.margin`, Kacheln `dock.icon-size`,
   Innenabstand `dock.padding`, Lücke `spacing.sm`. Angeheftete Apps (`~/.config/nocta/dock`, eine
   Desktop-ID je Zeile) zuerst, laufende nicht angeheftete hinter einem Trenner. Laufend = Punkt
