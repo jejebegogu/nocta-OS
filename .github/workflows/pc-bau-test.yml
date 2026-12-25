@@ -23,6 +23,8 @@ jobs:
           sudo loginctl enable-linger "$USER"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - name: Einrichten wie aus dem Terminal (curl | bash)
+        env:
+          NOCTA_BAU_API_TOKEN: ${{ github.token }}  # nur lesend, siehe permissions
         run: cat packaging/pc-bau/einrichten.sh | bash
       - name: Pausieren, weitermachen, entfernen
         run: |
@@ -45,4 +47,4 @@ jobs:
           [ "$(systemctl --user is-active nocta-bau)" = inactive ]
       - name: Konsole der VM
         if: failure()
-        run: tail -n 150 /tmp/erster-start.log ~/.local/share/nocta-bau/konsole.log; journalctl --user -u nocta-bau --no-pager | tail -n 30
+        run: tail -n 150 /tmp/erster-start.log ~/.local/share/nocta-bau/konsole.log || true; journalctl --user -u nocta-bau --no-pager | tail -n 30

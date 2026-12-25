@@ -41,7 +41,10 @@ echo "$BENUTZER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/nocta-bau
 chmod 0440 /etc/sudoers.d/nocta-bau
 
 melde "GitHub-Runner laden"
-info=$(curl -fsSL --retry 4 https://api.github.com/repos/actions/runner/releases/latest)
+# Ohne Anmeldung erlaubt GitHub 60 Abfragen je Stunde und Anschluss; der Test bringt deshalb ein Token mit
+info=$(curl -fsSL --retry 4 ${NOCTA_BAU_API_TOKEN:+-H "Authorization: Bearer $NOCTA_BAU_API_TOKEN"} \
+    https://api.github.com/repos/actions/runner/releases/latest) \
+    || fehler "GitHub beantwortet gerade keine Abfragen (Limit je Stunde), später nochmal versuchen"
 read -r url summe < <(jq -r '.assets[] | select(.name | test("^actions-runner-linux-x64-[0-9.]+\\.tar\\.gz$")) | "\(.browser_download_url) \(.digest)"' <<<"$info")
 [[ "$summe" == sha256:* ]] || fehler "GitHub nennt keine Prüfsumme für den Runner"
 curl -fsSL --retry 4 -o /tmp/runner.tar.gz "$url"

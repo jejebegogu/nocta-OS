@@ -108,7 +108,7 @@ S
 ssh_pwauth: false
 disable_root: true
 runcmd:
-  - [bash, -c, "curl -fsSL --retry 5 -o /root/in-der-vm.sh '$QUELLE/in-der-vm.sh' && NOCTA_BAU_PROBE=${NOCTA_BAU_PROBE:-0} bash /root/in-der-vm.sh $token || echo 'NOCTA-BAU: FEHLER Einrichtung in der VM abgebrochen' > /dev/ttyS0"]
+  - [bash, -c, "curl -fsSL --retry 5 -o /root/in-der-vm.sh '$QUELLE/in-der-vm.sh' && NOCTA_BAU_PROBE=${NOCTA_BAU_PROBE:-0} NOCTA_BAU_API_TOKEN=${NOCTA_BAU_API_TOKEN:-} bash /root/in-der-vm.sh $token || echo 'NOCTA-BAU: FEHLER Einrichtung in der VM abgebrochen' > /dev/ttyS0"]
 S
     (umask 077; xorriso -as mkisofs -quiet -V cidata -J -r -o "$ORDNER/seed.iso" "$tmp/user-data" "$tmp/meta-data" 2>/dev/null)
     rm -f "${tmp:?}/user-data" "${tmp:?}/meta-data"
