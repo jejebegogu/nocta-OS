@@ -35,6 +35,7 @@ mod input;
 mod ipc;
 mod keymap;
 mod layers;
+mod lid;
 mod lock;
 mod mirror;
 mod night;

@@ -908,3 +908,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Schulnetz mit falschem und richtigem Passwort), Unit-Tests in network.rs, bluetooth.rs und control.rs, echtes
   NetworkManager 1.46 nimmt alle Profilarten an, headless durchgeklickt. Boot-Test `wlanjoin=ok` mit simuliertem Funk.
   An echten Geräten und echten Schulnetzen ungeprüft (KI-NET-001, KI-BT-001).
+
+### Laptopdeckel (2026-12-25, D-158)
+- Zuklappen schaltet den eingebauten Bildschirm sofort aus, auch wenn die Bereitschaft ausbleibt; mit externem Bildschirm
+  ziehen die Fenster dorthin. Nachweis: drei Tests in `tests/headless.rs` (nachgestellter Schalter). Am Gerät ungeprüft
+  (KI-POWER-001).

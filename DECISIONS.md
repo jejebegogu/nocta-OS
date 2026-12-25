@@ -1849,3 +1849,15 @@ App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruch
 **Alternativen:** Eigene Übersichtsseite (verworfen: das Alt+Tab-Raster zeigt schon alle Fenster live); Zoomen immer
 weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
 **Folgen:** KI-INPUT-006.
+
+## D-158 · 2026-12-25 · angenommen · Deckel zu: Bildschirm sofort aus, unabhängig von der Bereitschaft
+**Kontext:** Am Framework Laptop 12 blieb beim Zuklappen der Bildschirm an, obwohl unter Einstellungen → Energie
+„Bereitschaft“ steht. Nocta überließ den Deckel ganz logind. Kommt die Bereitschaft nicht zustande (Sperrfrist nach
+Start oder Aufwachen, „Nichts tun“, Abbruch durch einen Treiber), leuchtete das Display weiter.
+**Entscheidung:** Der Compositor wertet den Deckelschalter selbst aus (`lid.rs`). Ohne anderen Bildschirm geht alles aus,
+bis der Deckel aufgeht; mit einem anderen geht nur der eingebaute aus und seine Fenster ziehen um. Ob der Rechner
+schläft, entscheidet weiter logind nach den Einstellungen. Eine Taste schaltet das Bild ein, falls der Schalter hängt.
+Umgeklappt (Tablet-Modus) zählt der Deckel nicht. Der Fehlerbericht nennt Deckel, logind-Werte, Sperren anderer Programme
+und den letzten Fehlschlag der Bereitschaft.
+**Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
+**Folgen:** KI-POWER-001.

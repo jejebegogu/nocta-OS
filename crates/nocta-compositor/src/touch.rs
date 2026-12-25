@@ -89,11 +89,7 @@ pub fn map_to_output(norm: (f64, f64), geo: Rectangle<i32, Logical>, transform: 
 impl Nocta {
     /// Eingebauter Bildschirm (Laptop-Panel), sonst der Hauptbildschirm
     pub fn builtin_output(&self) -> Option<Output> {
-        self.space
-            .outputs()
-            .find(|o| ["eDP", "LVDS", "DSI"].iter().any(|p| o.name().starts_with(p)))
-            .cloned()
-            .or_else(|| self.primary_output())
+        self.space.outputs().find(|o| crate::lid::is_builtin(&o.name())).cloned().or_else(|| self.primary_output())
     }
 
     /// Normierte Panel-Koordinaten (0…1) → global
