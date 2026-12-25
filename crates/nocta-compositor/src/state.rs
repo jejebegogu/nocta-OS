@@ -166,6 +166,8 @@ pub struct Nocta {
     pub tablet: crate::tablet::TabletState,
     /// Scrollrichtung am Touchpad (touchpad.rs)
     pub touchpad: crate::touchpad::TouchpadState,
+    /// Fürs Angleichen des Scrolltempos (scroll.rs)
+    pub toolkits: crate::scroll::Toolkits,
     pub text_inputs: crate::textinput::TextInputs,
     pub osk: crate::osk::Osk,
     /// Mausklick galt der Bildschirmtastatur: auch das Loslassen nicht weitergeben
@@ -304,6 +306,7 @@ impl Nocta {
             pen: Default::default(),
             tablet: crate::tablet::TabletState::new(),
             touchpad: crate::touchpad::TouchpadState::new(),
+            toolkits: Default::default(),
             text_inputs: Default::default(),
             osk: Default::default(),
             osk_swallow: false,

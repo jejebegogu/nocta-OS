@@ -1812,3 +1812,15 @@ steht nur in Umbras Profil. Chromium überschreibt es beim Beenden, deshalb star
 **Lizenz:** SearXNG ist AGPL-3.0; LICENSE liegt bei, die Fußzeile verlinkt Quelltext und Anpassungen.
 **Alternativen:** Chromium-Richtlinie (sperrt die Wahl im Browser selbst); eigener Server im Netz (Kosten,
 Wartung, alle Suchen gingen darüber); Debians Python-Pakete (passen nicht zur Fassung von SearXNG).
+
+## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
+**Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
+weit eine Seite je libinput-Einheit wandert, legt jedes Toolkit selbst fest. 200 Einheiten mit zwei Fingern ergaben im
+Test: Qt 170, Chromium 500, GTK 3 1422, unter Xwayland GTK 3 1351, Chromium 2280, Qt 2722 Punkte.
+**Entscheidung:** Der Compositor (`scroll.rs`) gleicht Fingerscrollen je Programm auf 2,5 Punkte je Einheit an, den Wert
+von Chromium und GTK 4. Das Toolkit erkennt er an Programmdatei, Nachbardateien und geladenen Bibliotheken, Xwayland am
+Client. Danach dieselben Tests: 281 bis 500. Darauf wirkt ein Regler (25 bis 300 %) für alle Programme, ein zweiter fürs
+Mausrad (dort keine Angleichung, Rasten zählt jedes Programm gleich).
+**Alternativen:** Nur ein Faktor (verworfen: ändert den Abstand von 1:16 zwischen den Programmen nicht); Regler je App
+(verworfen: Handarbeit, der Nutzer will einen globalen).
+**Folgen:** KI-INPUT-005.

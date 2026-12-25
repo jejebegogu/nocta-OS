@@ -49,6 +49,7 @@ mod projection;
 mod render;
 mod screencopy;
 mod screenshot;
+mod scroll;
 mod shortcuts;
 mod snap;
 mod sound;
