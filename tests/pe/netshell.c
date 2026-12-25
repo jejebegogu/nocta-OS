@@ -102,6 +102,137 @@ static int netz(void) {
     return 0;
 }
 
+/* Zweiter Socket auf dieselbe Verbindung, wie ihn Rusts TcpStream::try_clone anlegt */
+static SOCKET oeffnen(WSAPROTOCOL_INFOW *pi) {
+    return WSASocketW(pi->iAddressFamily, pi->iSocketType, pi->iProtocol, pi, 0, WSA_FLAG_OVERLAPPED);
+}
+
+/* Kindprozess: Beschreibung von stdin lesen, Socket öffnen, antworten */
+static int socketkind(void) {
+    WSADATA wd;
+    CHECK(WSAStartup(MAKEWORD(2, 2), &wd) == 0, "WSAStartup im Kind");
+    WSAPROTOCOL_INFOW pi;
+    DWORD n = 0;
+    CHECK(ReadFile(GetStdHandle(STD_INPUT_HANDLE), &pi, sizeof pi, &n, NULL) && n == sizeof pi, "Beschreibung lesen");
+    SOCKET s = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &pi, 0, WSA_FLAG_OVERLAPPED);
+    CHECK(s != INVALID_SOCKET, "Socket im Kind");
+    CHECK(send(s, "Kind", 4, 0) == 4, "send im Kind");
+    closesocket(s);
+    return 0;
+}
+
+static int socketdoppel(void) {
+    WSADATA wd;
+    CHECK(WSAStartup(MAKEWORD(2, 2), &wd) == 0, "WSAStartup");
+    struct sockaddr_in a = {0}, b = {0};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int len = sizeof a;
+    SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), cl = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(bind(srv, (struct sockaddr *)&a, sizeof a) == 0 && listen(srv, 5) == 0, "listen");
+    CHECK(getsockname(srv, (struct sockaddr *)&a, &len) == 0, "getsockname");
+
+    /* lauschenden Socket verdoppeln, Original schließen: Die Kopie nimmt weiter an */
+    WSAPROTOCOL_INFOW pi;
+    CHECK(WSADuplicateSocketW(srv, GetCurrentProcessId(), &pi) == 0, "WSADuplicateSocketW");
+    CHECK(pi.iAddressFamily == AF_INET && pi.iSocketType == SOCK_STREAM && pi.iProtocol == IPPROTO_TCP, "Beschreibung");
+    SOCKET srv2 = oeffnen(&pi);
+    CHECK(srv2 != INVALID_SOCKET && srv2 != srv, "zweiter Socket");
+    CHECK(oeffnen(&pi) == INVALID_SOCKET && WSAGetLastError() == WSAEINVAL, "nur einmal öffnen");
+    closesocket(srv);
+    CHECK(connect(cl, (struct sockaddr *)&a, sizeof a) == 0, "connect");
+    SOCKET acc = accept(srv2, NULL, NULL);
+    CHECK(acc != INVALID_SOCKET, "accept auf der Kopie");
+
+    /* Verbindung verdoppeln (A-Fassung): lesen auf der einen, schreiben auf der anderen Seite */
+    WSAPROTOCOL_INFOA pa;
+    CHECK(WSADuplicateSocketA(acc, GetCurrentProcessId(), &pa) == 0 && !strcmp(pa.szProtocol, "TCP/IP"), "WSADuplicateSocketA");
+    SOCKET acc2 = WSASocketA(pa.iAddressFamily, pa.iSocketType, pa.iProtocol, &pa, 0, WSA_FLAG_OVERLAPPED);
+    CHECK(acc2 != INVALID_SOCKET, "WSASocketA");
+    len = sizeof b;
+    CHECK(getsockname(acc2, (struct sockaddr *)&b, &len) == 0 && b.sin_port == a.sin_port, "gleiche Adresse");
+    char buf[16] = {0};
+    CHECK(send(cl, "Frage", 5, 0) == 5 && recv(acc, buf, sizeof buf, 0) == 5 && !memcmp(buf, "Frage", 5), "Frage");
+    closesocket(acc);
+    CHECK(send(acc2, "Antwort", 7, 0) == 7 && recv(cl, buf, sizeof buf, 0) == 7 && !memcmp(buf, "Antwort", 7), "Antwort");
+
+    /* an einen anderen Prozess weitergeben */
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    HANDLE rd, wr;
+    CHECK(CreatePipe(&rd, &wr, &sa, 0) && SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0), "CreatePipe");
+    char self[MAX_PATH], cmd[MAX_PATH + 32];
+    GetModuleFileNameA(NULL, self, sizeof self);
+    snprintf(cmd, sizeof cmd, "\"%s\" socketkind", self);
+    STARTUPINFOA si = {sizeof si};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = rd;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION p;
+    fflush(stdout);
+    CHECK(CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &p), "CreateProcess");
+    CHECK(WSADuplicateSocketW(acc2, p.dwProcessId, &pi) == 0, "WSADuplicateSocketW für das Kind");
+    closesocket(acc2);
+    DWORD n = 0, code = 99;
+    CHECK(WriteFile(wr, &pi, sizeof pi, &n, NULL) && n == sizeof pi, "Beschreibung schicken");
+    CHECK(WaitForSingleObject(p.hProcess, 20000) == WAIT_OBJECT_0 && GetExitCodeProcess(p.hProcess, &code) && code == 0, "Kind");
+    CHECK(recv(cl, buf, sizeof buf, 0) == 4 && !memcmp(buf, "Kind", 4), "Antwort des Kindes");
+    /* Erst wenn alle Kopien zu sind, endet die Verbindung */
+    CHECK(recv(cl, buf, sizeof buf, 0) == 0, "Verbindungsende");
+
+    /* Der Server hat zuerst aufgelegt, seine alte Verbindung hängt noch nach (TIME_WAIT): Unter
+     * Windows ist der Port trotzdem sofort wieder frei. Ein zweiter Lauscher bekommt ihn nicht. */
+    closesocket(cl);
+    closesocket(srv2);
+    srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    int reuse = 9;
+    len = sizeof reuse;
+    CHECK(bind(srv, (struct sockaddr *)&a, sizeof a) == 0 && listen(srv, 5) == 0, "Port sofort wieder belegen");
+    CHECK(getsockopt(srv, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, &len) == 0 && reuse == 0, "SO_REUSEADDR");
+    srv2 = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(bind(srv2, (struct sockaddr *)&a, sizeof a) == SOCKET_ERROR && WSAGetLastError() == WSAEADDRINUSE, "Port belegt");
+    closesocket(srv);
+
+    /* Niemand lauscht mehr: select meldet das Scheitern in exceptfds, auch wenn writefds dabei ist,
+     * und SO_ERROR nennt danach den Grund (so arbeitet Rusts connect_timeout) */
+    cl = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    u_long on = 1;
+    CHECK(ioctlsocket(cl, FIONBIO, &on) == 0, "FIONBIO");
+    CHECK(connect(cl, (struct sockaddr *)&a, sizeof a) == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK, "connect läuft");
+    fd_set ws, es;
+    FD_ZERO(&ws);
+    FD_SET(cl, &ws);
+    es = ws;
+    struct timeval tv = {5, 0};
+    CHECK(select(0, NULL, &ws, &es, &tv) == 1 && FD_ISSET(cl, &es) && !FD_ISSET(cl, &ws), "select nach Ablehnung");
+    int err = 0;
+    len = sizeof err;
+    CHECK(getsockopt(cl, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 && err == WSAECONNREFUSED, "SO_ERROR");
+
+    /* Verzeichniseintrag ohne Socket: neuer Socket nach den Angaben */
+    memset(&pi, 0, sizeof pi);
+    pi.iAddressFamily = AF_INET;
+    pi.iSocketType = SOCK_DGRAM;
+    pi.iProtocol = IPPROTO_UDP;
+    SOCKET udp = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &pi, 0, 0);
+    int type = 0;
+    len = sizeof type;
+    CHECK(udp != INVALID_SOCKET && getsockopt(udp, SOL_SOCKET, SO_TYPE, (char *)&type, &len) == 0 && type == SOCK_DGRAM, "UDP");
+
+    CHECK(WSADuplicateSocketW(12345, GetCurrentProcessId(), &pi) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, "WSAENOTSOCK");
+    CHECK(WSADuplicateSocketW(udp, 0x7ffffff0, &pi) == SOCKET_ERROR && WSAGetLastError() == WSAEINVAL, "unbekannter Prozess");
+    closesocket(udp);
+    closesocket(cl);
+    closesocket(srv2);
+    CloseHandle(rd);
+    CloseHandle(wr);
+    CloseHandle(p.hThread);
+    CloseHandle(p.hProcess);
+    WSACleanup();
+    printf("socketdoppel=ok\n");
+    return 0;
+}
+
 static int krypto(void) {
     const BYTE data[] = "Nocta";
     char b64[64];
@@ -319,9 +450,10 @@ static int sonstiges(void) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "socketkind")) return socketkind();
     CoInitialize(NULL);
-    if (netz() || krypto() || prozesse() || shell() || sonstiges()) return 1;
+    if (netz() || socketdoppel() || krypto() || prozesse() || shell() || sonstiges()) return 1;
     printf("fertig\n");
     return 0;
 }

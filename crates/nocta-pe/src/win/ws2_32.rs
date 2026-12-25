@@ -192,11 +192,28 @@ struct Sock {
     /// für WSAEnumNetworkEvents gesammelte Ereignisse und Fehler
     pending: u32,
     errors: [i32; 10],
+    /// Fehler eines gescheiterten connect (Linux-Nummer), bis das Programm ihn mit SO_ERROR abholt.
+    /// Linux vergisst ihn schon beim ersten Nachsehen, und das tut hier meist select.
+    failed: i32,
+    /// SO_REUSEADDR, wie das Programm es gesetzt hat (bind schaltet es unter Linux selbst ein)
+    reuse: bool,
 }
 
 impl Sock {
     fn new(fd: i32) -> Sock {
-        Sock { fd, nonblocking: false, listening: false, connecting: false, notify: None, mask: 0, armed: 0, pending: 0, errors: [0; 10] }
+        Sock {
+            fd,
+            nonblocking: false,
+            listening: false,
+            connecting: false,
+            notify: None,
+            mask: 0,
+            armed: 0,
+            pending: 0,
+            errors: [0; 10],
+            failed: 0,
+            reuse: false,
+        }
     }
 }
 
@@ -282,6 +299,20 @@ fn so_error(fd: i32) -> i32 {
     e
 }
 
+/// Fehler eines Verbindungsaufbaus nachsehen, ohne ihn dem Programm wegzunehmen (0 = keiner)
+fn connect_error(s: Socket, fd: i32) -> i32 {
+    let e = so_error(fd);
+    with_socks(|m| match m.get_mut(&s) {
+        Some(x) => {
+            if e != 0 {
+                x.failed = e;
+            }
+            x.failed
+        }
+        None => e,
+    })
+}
+
 fn monitor(wake: i32) {
     loop {
         // Momentaufnahme der zu überwachenden Sockets
@@ -323,7 +354,7 @@ fn monitor(wake: i32) {
             let mut fire: Vec<(u32, i32)> = Vec::new();
             let mut now_connected = false;
             if connecting && (r & (libc::POLLOUT | libc::POLLERR | libc::POLLHUP) != 0) {
-                let e = so_error(fd);
+                let e = connect_error(s, fd);
                 if armed & FD_CONNECT != 0 {
                     fire.push((FD_CONNECT, if e == 0 { 0 } else { wsa_code(e) as i32 }));
                 }
@@ -444,14 +475,73 @@ extern "win64" fn socket(af: i32, ty: i32, proto: i32) -> Socket {
     new_socket(fd)
 }
 
-/// WSASocketW/A: ohne WSAPROTOCOL_INFO wie socket(); WSA_FLAG_OVERLAPPED wird hingenommen,
-/// denn unter Linux kann jeder Socket überlappt benutzt werden
-extern "win64" fn WSASocketW(af: i32, ty: i32, proto: i32, info: usize, _g: u32, _flags: u32) -> Socket {
-    if info != 0 {
+/// WSASocketW/A: ohne WSAPROTOCOL_INFO wie socket(). Mit einer solchen Beschreibung entweder der
+/// von WSADuplicateSocket verdoppelte Socket oder ein neuer nach den Angaben darin (af, type und
+/// protocol gelten dann nur, wenn sie nicht FROM_PROTOCOL_INFO sind). WSA_FLAG_OVERLAPPED wird
+/// hingenommen, denn unter Linux kann jeder Socket überlappt benutzt werden.
+/// `info` zeigt auf WSAPROTOCOL_INFOW oder -A; bis szProtocol sind beide gleich aufgebaut.
+unsafe extern "win64" fn WSASocketW(af: i32, ty: i32, proto: i32, info: *const u8, _g: u32, _flags: u32) -> Socket {
+    const FROM_PROTOCOL_INFO: i32 = -1;
+    if info.is_null() {
+        return socket(af, ty, proto);
+    }
+    // SAFETY: Beschreibung des Programms, beide Fassungen sind länger als 116 Bytes
+    let field = |at: usize| (info.add(at) as *const i32).read_unaligned();
+    let handle = field(super::wsacat::INFO_RESERVED) as u32 as usize;
+    if handle != 0 {
+        return adopt(handle);
+    }
+    let or = |v: i32, at: usize| if v == FROM_PROTOCOL_INFO { field(at) } else { v };
+    socket(or(af, super::wsacat::INFO_FAMILY), or(ty, super::wsacat::INFO_TYPE), or(proto, super::wsacat::INFO_PROTOCOL))
+}
+
+/// Ganzzahlige Socket-Option (SOL_SOCKET); None, wenn `fd` kein Socket ist
+fn socket_option(fd: i32, option: i32) -> Option<i32> {
+    let mut v = 0i32;
+    let mut len = std::mem::size_of::<i32>() as libc::socklen_t;
+    // SAFETY: Ausgabe in lokale Variablen passender Größe
+    let r = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, option, &mut v as *mut i32 as *mut _, &mut len) };
+    (r == 0).then_some(v)
+}
+
+/// Ein von WSADuplicateSocket angelegtes Handle zum SOCKET dieses Prozesses machen. Das geht je
+/// Beschreibung einmal. Blockierend oder nicht und „lauscht“ gehören zum gemeinsamen Socket.
+fn adopt(h: Socket) -> Socket {
+    let found = match handles::get(h) {
+        Some(handles::Object::Fd { fd, .. }) => socket_option(fd, libc::SO_ACCEPTCONN).map(|l| (fd, l != 0)),
+        _ => None,
+    };
+    let adopted = found.is_some_and(|(fd, listening)| {
+        // SAFETY: Abfrage auf einem eigenen Deskriptor
+        let nonblocking = unsafe { libc::fcntl(fd, libc::F_GETFL) } & libc::O_NONBLOCK != 0;
+        with_socks(|m| match m.entry(h) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(Sock { nonblocking, listening, ..Sock::new(fd) });
+                true
+            }
+        })
+    });
+    if !adopted {
         teb::set_last_error(WSAEINVAL);
         return INVALID_SOCKET;
     }
-    socket(af, ty, proto)
+    super::aio::mark_overlapped(h);
+    h
+}
+
+/// Socket `s` für Prozess `pid` verdoppeln (auch den eigenen). Ergebnis: das Handle dort samt
+/// Familie, Art und Protokoll in Windows-Zählung; sonst der Winsock-Fehler.
+pub(super) fn duplicate_for(s: Socket, pid: u32) -> Result<(usize, [u32; 3]), u32> {
+    let fd = fd_of(s).ok_or(WSAENOTSOCK)?;
+    let ask = |option| socket_option(fd, option).ok_or(WSAENOTSOCK);
+    let family = match ask(libc::SO_DOMAIN)? {
+        libc::AF_INET6 => 23,
+        other => other as u32, // AF_INET und AF_UNIX zählen beide Systeme gleich
+    };
+    let kind = [family, ask(libc::SO_TYPE)? as u32, ask(libc::SO_PROTOCOL)? as u32];
+    let h = super::xproc::duplicate(std::process::id(), s, pid, None, false, true).map_err(|_| WSAEINVAL)?;
+    Ok((h, kind))
 }
 
 extern "win64" fn closesocket(s: Socket) -> i32 {
@@ -501,6 +591,14 @@ pub(super) unsafe fn sa_out(st: &libc::sockaddr_storage, len: libc::socklen_t, o
 unsafe extern "win64" fn bind(s: Socket, sa: *const u8, len: i32) -> i32 {
     let Some(fd) = fd_of(s) else { return SOCKET_ERROR };
     let Some((st, l)) = sa_in(sa, len) else { return SOCKET_ERROR };
+    // Unter Windows darf ein Server seine Adresse gleich nach dem Ende seines Vorgängers wieder
+    // belegen; Linux verlangt dafür SO_REUSEADDR, sonst sperren alte Verbindungen (TIME_WAIT) den
+    // Port eine Minute lang. Zwei lauschende TCP-Sockets auf einer Adresse verhindert Linux
+    // trotzdem. Bei UDP hieße die Option etwas anderes, dort bleibt sie aus.
+    if socket_option(fd, libc::SO_TYPE) == Some(libc::SOCK_STREAM) {
+        let on = 1i32;
+        libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, &on as *const i32 as *const _, 4);
+    }
     if libc::bind(fd, &st as *const _ as *const libc::sockaddr, l) != 0 {
         return fail_errno();
     }
@@ -790,6 +888,14 @@ unsafe extern "win64" fn setsockopt(s: Socket, level: i32, opt: i32, val: *const
     if r != 0 {
         return fail_errno();
     }
+    if (l, o) == (libc::SOL_SOCKET, libc::SO_REUSEADDR) {
+        let on = read_int().is_some_and(|v| v != 0);
+        with_socks(|m| {
+            if let Some(x) = m.get_mut(&s) {
+                x.reuse = on;
+            }
+        });
+    }
     0
 }
 
@@ -808,10 +914,16 @@ unsafe extern "win64" fn getsockopt(s: Socket, level: i32, opt: i32, val: *mut u
             if libc::getsockopt(fd, l, o, &mut v as *mut i32 as *mut _, &mut sl) != 0 {
                 return fail_errno();
             }
-            if o == libc::SO_ERROR && l == libc::SOL_SOCKET && v != 0 {
-                wsa_code(v) as i32
-            } else {
-                v
+            match (l, o) {
+                (libc::SOL_SOCKET, libc::SO_ERROR) => {
+                    let kept = with_socks(|m| m.get_mut(&s).map_or(0, |x| std::mem::take(&mut x.failed)));
+                    match if v != 0 { v } else { kept } {
+                        0 => 0,
+                        e => wsa_code(e) as i32,
+                    }
+                }
+                (libc::SOL_SOCKET, libc::SO_REUSEADDR) => with_socks(|m| m.get(&s).is_some_and(|x| x.reuse)) as i32,
+                _ => v,
             }
         }
         OptKind::Millis => {
@@ -1479,9 +1591,9 @@ unsafe extern "win64" fn select(_nfds: i32, rd: *mut u8, wr: *mut u8, ex: *mut u
         let r = pfd[i].revents;
         let hit = match k {
             0 => r & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0,
-            1 => r & libc::POLLOUT != 0 && !(connecting && so_error(pfd[i].fd) != 0),
+            1 => r & libc::POLLOUT != 0 && !(connecting && connect_error(s, pfd[i].fd) != 0),
             // exceptfds: OOB-Daten oder fehlgeschlagenes nicht blockierendes connect
-            _ => r & libc::POLLPRI != 0 || (connecting && r & (libc::POLLOUT | libc::POLLERR) != 0 && so_error(pfd[i].fd) != 0),
+            _ => r & libc::POLLPRI != 0 || (connecting && r & (libc::POLLOUT | libc::POLLERR) != 0 && connect_error(s, pfd[i].fd) != 0),
         };
         if hit {
             out[k].push(s);
