@@ -3,7 +3,7 @@
 //! Leiste (IPC `toggle`). Esc oder Klick außerhalb schließt.
 
 use nocta_design::motion::Anim;
-use nocta_shell::control::{self, Hit, State, WIDTH};
+use nocta_shell::control::{self, Hit, State, Tile, WIDTH};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
@@ -42,9 +42,10 @@ struct Control {
     state: State,
     hover: Option<Hit>,
     /// Hover füllt sich schnell (Feder) und klingt weich aus
-    wifi_anim: Anim,
+    tiles: [TileAnim; 2],
     mute_anim: Anim,
-    wifi_fill: Anim,
+    /// Bluetooth schaltet im Hintergrund (Sekunden): so lange den gewünschten Zustand zeigen
+    bluetooth_target: Option<(bool, std::time::Instant)>,
     /// Regler: Dehnung (je nach Zieh-Tempo) und rollende Zahl, je [Lautstärke, Helligkeit]
     sliders: [SliderAnim; 2],
     frame_pending: bool,
@@ -54,6 +55,43 @@ struct Control {
     configured: bool,
     had_focus: bool,
     exit: bool,
+}
+
+/// Bewegungszustand einer Kachel: Schweben, Füllung, Zahnrad
+struct TileAnim {
+    lift: Anim,
+    fill: Anim,
+    gear: Anim,
+}
+
+impl Default for TileAnim {
+    fn default() -> Self {
+        TileAnim { lift: Anim::still(0.0), fill: Anim::still(0.0), gear: Anim::still(0.0) }
+    }
+}
+
+impl TileAnim {
+    /// Ziele nach dem, was unter dem Zeiger liegt; Werte für dieses Bild
+    fn frame(&mut self, tile: Tile, hover: Option<Hit>) -> control::TileHover {
+        let m = &nocta_design::tokens().motion;
+        let gear = hover == Some(Hit::TileSettings(tile));
+        let on = gear || hover == Some(Hit::Tile(tile));
+        let target = |on: bool| if on { 1.0 } else { 0.0 };
+        self.lift.retarget(target(on), m.normal, m.ease_out);
+        // Farbe fliegt erst langsam, dann schnell ein; beim Verlassen weich zurück. Über dem
+        // Zahnrad bleibt sie weg: Der Klick schaltet dort nicht um
+        if on && !gear {
+            self.fill.retarget(1.0, m.slow, m.ease_accelerate);
+        } else {
+            self.fill.retarget(0.0, m.normal, m.ease_out);
+        }
+        self.gear.retarget(target(gear), m.normal, m.ease_out);
+        control::TileHover { lift: self.lift.value(), fill: self.fill.value(), gear: self.gear.value() }
+    }
+
+    fn done(&self) -> bool {
+        self.lift.done() && self.fill.done() && self.gear.done()
+    }
 }
 
 /// Bewegungszustand eines Reglers
@@ -130,16 +168,9 @@ impl Control {
         }
         let m = &nocta_design::tokens().motion;
         let target = |on: bool| if on { 1.0 } else { 0.0 };
-        let (wifi_on, mute_on) = (matches!(self.hover, Some(Hit::Wifi)), matches!(self.hover, Some(Hit::Mute)));
+        let mute_on = matches!(self.hover, Some(Hit::Mute));
         let pick = |on: bool| if on { (m.hover, m.ease_out) } else { (m.normal, m.ease_out) };
-        let (d, c) = pick(wifi_on);
-        self.wifi_anim.retarget(target(wifi_on), if wifi_on { m.normal } else { d }, c);
-        // Farbe fliegt erst langsam, dann schnell ein; beim Verlassen weich zurück
-        if wifi_on {
-            self.wifi_fill.retarget(1.0, m.slow, m.ease_accelerate);
-        } else {
-            self.wifi_fill.retarget(0.0, m.normal, m.ease_out);
-        }
+        let tiles = [Tile::Wifi, Tile::Bluetooth].map(|t| self.tiles[t as usize].frame(t, self.hover));
         let (d, c) = pick(mute_on);
         self.mute_anim.retarget(target(mute_on), d, c);
         let vol = self.state.volume.as_ref().map(|v| v.level.min(1.0)).unwrap_or(0.0);
@@ -147,9 +178,8 @@ impl Control {
         let (vm, va) = self.sliders[0].frame(vol);
         let (bm, ba) = self.sliders[1].frame(bri);
         let amount = control::HoverAmount {
-            wifi: self.wifi_anim.value(),
+            tiles,
             mute: self.mute_anim.value(),
-            wifi_fill: self.wifi_fill.value(),
             volume: vm,
             brightness: bm,
             power: match self.hover {
@@ -161,7 +191,7 @@ impl Control {
                 _ => None,
             },
         };
-        let animating = !self.wifi_anim.done() || !self.mute_anim.done() || !self.wifi_fill.done() || va || ba;
+        let animating = !self.tiles.iter().all(TileAnim::done) || !self.mute_anim.done() || va || ba;
         let px = control::render(&self.state, amount);
         let (w, h) = (self.size.0 as i32, self.size.1 as i32);
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
@@ -179,7 +209,17 @@ impl Control {
 
     fn apply(&mut self, h: Hit, release: bool) {
         let ok = match h {
-            Hit::Wifi if release => control::set_wifi(!self.state.wifi.as_ref().is_some_and(|w| w.enabled)),
+            Hit::Tile(Tile::Wifi) if release => control::set_wifi(!self.state.wifi.as_ref().is_some_and(|w| w.enabled)),
+            Hit::Tile(Tile::Bluetooth) if release => {
+                let on = !self.state.bluetooth.as_ref().is_some_and(|b| b.enabled);
+                self.bluetooth_target = Some((on, std::time::Instant::now()));
+                // Eigener Prozess: Einschalten dauert, und bei abgeschaltetem Dienst fragt polkit nach
+                nocta_shell::live::spawn("nocta-ctl", &["set", "bluetooth", if on { "on" } else { "off" }])
+            }
+            Hit::TileSettings(t) if release => {
+                self.exit = true;
+                nocta_shell::live::spawn("nocta-settings", &["--page", t.page()])
+            }
             Hit::Mute if release => control::toggle_mute(),
             Hit::Volume(v) => {
                 self.sliders[0].dragged(v);
@@ -218,9 +258,21 @@ impl Control {
         }
         if release {
             self.sliders.iter_mut().for_each(SliderAnim::released);
-            self.state = control::read();
+            self.state = self.read();
         }
         self.draw();
+    }
+
+    fn read(&mut self) -> State {
+        let mut s = control::read();
+        if let (Some((on, since)), Some(b)) = (self.bluetooth_target, &mut s.bluetooth) {
+            if b.enabled == on || since.elapsed() > Duration::from_secs(8) {
+                self.bluetooth_target = None;
+            } else {
+                b.enabled = on;
+            }
+        }
+        s
     }
 }
 
@@ -257,9 +309,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pointer: None,
         state,
         hover: None,
-        wifi_anim: Anim::still(0.0),
+        tiles: Default::default(),
         mute_anim: Anim::still(0.0),
-        wifi_fill: Anim::still(0.0),
+        bluetooth_target: None,
         sliders: Default::default(),
         frame_pending: false,
         qh: qh.clone(),
@@ -275,7 +327,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, c: &mut Control| {
             if c.dragging.is_none() {
-                let s = control::read();
+                let s = c.read();
                 if s != c.state {
                     c.state = s;
                     c.draw();
@@ -343,6 +395,8 @@ impl PointerHandler for Control {
                     let differs = match (h, self.hover) {
                         (Some(Hit::Power(a)), Some(Hit::Power(b))) => a != b,
                         (Some(Hit::AppMute(a)), Some(Hit::AppMute(b))) => a != b,
+                        (Some(Hit::Tile(a)), Some(Hit::Tile(b))) => a != b,
+                        (Some(Hit::TileSettings(a)), Some(Hit::TileSettings(b))) => a != b,
                         _ => kind(h) != kind(self.hover),
                     };
                     if differs {
@@ -367,6 +421,7 @@ impl PointerHandler for Control {
                             (Hit::Brightness(_), Some(Hit::Brightness(v))) => Hit::Brightness(v),
                             (Hit::AppVolume(a, _), Some(Hit::AppVolume(b, v))) if a == b => Hit::AppVolume(b, v),
                             (Hit::Power(a), Some(Hit::Power(b))) if a != b => continue,
+                            (Hit::Tile(a), Some(Hit::Tile(b))) | (Hit::TileSettings(a), Some(Hit::TileSettings(b))) if a != b => continue,
                             (s, Some(e)) if std::mem::discriminant(&s) == std::mem::discriminant(&e) => e,
                             _ => continue,
                         };

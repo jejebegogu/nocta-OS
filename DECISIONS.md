@@ -1716,6 +1716,23 @@ die aktive Sitzung ohne Sonderrechte. Rückfall ist direktes Schreiben mit eigen
 Regler auf den echten Wert zurück und der Grund steht im Protokoll. brightnessctl entfällt.
 **Alternativen:** `brightness-udev` nachziehen (neue Paketabhängigkeit, je Schritt ein Prozessstart).
 
+## D-148 · 2026-12-25 · angenommen · WLAN von Hand, Schulnetze, Anmeldeseiten und Bluetooth
+**Kontext:** Wunsch: neu nach WLAN suchen, SSID eingeben, Netze mit Anmeldung wie in der Schule, vom
+Kontrollzentrum in die WLAN-Einstellungen, Bluetooth im Kontrollzentrum.
+**Entscheidung:** Versteckte Netze und WPA-Enterprise (PEAP mit MSCHAPv2, TTLS mit PAP) legt
+`nocta-ctl wifi join` über die D-Bus-Schnittstelle von NetworkManager an, die Angaben samt Passwort kommen
+über die Standardeingabe. Scheitert die Anmeldung, wird das Profil wieder gelöscht. Ist ein Anmeldeserver
+angegeben, muss sein Zertifikat gültig sein und zum Namen passen; ohne prüft Nocta nichts und sagt das im
+Formular. Anmeldeseiten im Browser erkennt die Verbindungsprüfung von NetworkManager
+(`20-nocta-anmeldeseite.conf`, dieselbe Debian-Adresse wie in Debians Paket): Mitteilung aus
+`nocta-panel`, Knopf in den Einstellungen, „Anmeldung nötig“ im Kontrollzentrum. Bluetooth spricht direkt mit
+BlueZ (bluetooth.rs), Nocta ist beim Koppeln selbst der Agent (Code vergleichen oder eintippen). „Aus“ sperrt
+zusätzlich den Funk über /dev/rfkill, damit es den Neustart übersteht. Die Kacheln im Kontrollzentrum haben ein
+Zahnrad zur passenden Seite. `libspa-0.2-bluetooth` kommt dazu, sonst haben Bluetooth-Kopfhörer keinen Ton.
+**Alternativen:** `nmcli dev wifi connect` (verworfen: kann kein 802.1X); `nmcli connection add` (verworfen:
+Passwort stünde in der Prozessliste); `bluetoothctl` (verworfen: Ausgabe für Menschen, fragt interaktiv).
+**Folgen:** KI-NET-001, KI-BT-001. Die Verbindungsprüfung ruft alle 5 Minuten eine Seite bei Debian ab.
+
 ## D-149 · 2026-12-25 · angenommen · Updates auf dem PC des Nutzers bauen, GitHub als Ersatz
 **Kontext:** Ein Image-Lauf dauert bei GitHub rund 33 Minuten. Der Nutzer stellt seinen PC (Ryzen 7 9800X3D)
 zum Bauen bereit. nocta-os ist öffentlich; ein dort angemeldeter Runner könnte über Pull Requests fremden

@@ -4,6 +4,7 @@
 //! - Lautstärke: PipeWire über `wpctl` (Standard-Ausgabe)
 //! - Helligkeit: `/sys/class/backlight/*` (Schreiben über logind, sonst direkt; D-147)
 //! - WLAN: NetworkManager über `nmcli`
+//! - Bluetooth: BlueZ über D-Bus (bluetooth.rs); die Kachel gibt es nur mit Adapter
 //! - Akku: `/sys/class/power_supply/*` (nur Anzeige)
 
 use crate::icons;
@@ -53,6 +54,8 @@ pub struct Wifi {
     pub wired: bool,
     /// Es gibt überhaupt ein WLAN-Gerät (sonst ist „WLAN aus“ kein Fehler)
     pub wifi_device: bool,
+    /// Das Netz verlangt eine Anmeldung im Browser
+    pub portal: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +71,14 @@ pub struct State {
     pub apps: Vec<AppVolume>,
     pub brightness: Option<f32>,
     pub wifi: Option<Wifi>,
+    pub bluetooth: Option<crate::bluetooth::Status>,
     pub battery: Option<Battery>,
+}
+
+/// `nmcli` über network.rs: englische Ausgabe, weil hier Zustände wie „enabled“ ausgewertet werden
+fn nmcli(args: &[&str]) -> Option<String> {
+    let out = crate::network::nmcli().args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn run(prog: &str, args: &[&str]) -> Option<String> {
@@ -83,11 +93,12 @@ pub fn parse_wpctl(s: &str) -> Option<Volume> {
     Some(Volume { level: level.clamp(0.0, 1.5), muted: rest.contains("[MUTED]") })
 }
 
-/// `nmcli -t -f WIFI radio` und `nmcli -t -f ACTIVE,SSID dev wifi`
+/// `nmcli -t -f WIFI,CONNECTIVITY general` und `nmcli -t -f ACTIVE,SSID dev wifi`
 pub fn parse_nmcli(radio: &str, list: &str) -> Wifi {
-    let enabled = radio.trim() == "enabled";
+    let (radio, connectivity) = radio.trim().split_once(':').unwrap_or((radio.trim(), ""));
+    let enabled = radio == "enabled";
     let ssid = list.lines().find_map(|l| l.strip_prefix("yes:").map(|s| s.replace("\\:", ":"))).filter(|s| !s.is_empty());
-    Wifi { enabled, ssid: if enabled { ssid } else { None }, wired: false, wifi_device: true }
+    Wifi { enabled, ssid: if enabled { ssid } else { None }, wired: false, wifi_device: true, portal: connectivity == "portal" }
 }
 
 /// `nmcli -t -f TYPE,STATE device`: (Kabel verbunden, WLAN-Gerät vorhanden)
@@ -152,11 +163,12 @@ pub fn read() -> State {
             .take(MAX_APPS)
             .collect(),
         brightness: read_backlight(root),
-        wifi: run("nmcli", &["-t", "-f", "WIFI", "radio"]).map(|r| {
-            let mut w = parse_nmcli(&r, &run("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default());
-            (w.wired, w.wifi_device) = parse_devices(&run("nmcli", &["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default());
+        wifi: nmcli(&["-t", "-f", "WIFI,CONNECTIVITY", "general"]).map(|r| {
+            let mut w = parse_nmcli(&r, &nmcli(&["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default());
+            (w.wired, w.wifi_device) = parse_devices(&nmcli(&["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default());
             w
         }),
+        bluetooth: crate::bluetooth::status(),
         battery: read_battery(root),
     }
 }
@@ -171,7 +183,7 @@ pub fn toggle_mute() -> bool {
 }
 
 pub fn set_wifi(on: bool) -> bool {
-    run("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]).is_some()
+    nmcli(&["radio", "wifi", if on { "on" } else { "off" }]).is_some()
 }
 
 /// Helligkeit setzen. Die Datei in /sys gehört root; logind schreibt sie für die aktive Sitzung (D-147).
@@ -210,10 +222,41 @@ pub fn set_backlight(root: &Path, bus: Option<&zbus::blocking::Connection>, leve
     }
 }
 
+/// Kacheln oben im Kontrollzentrum
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tile {
+    Wifi,
+    Bluetooth,
+}
+
+impl Tile {
+    /// Seite in den Einstellungen
+    pub fn page(self) -> &'static str {
+        match self {
+            Tile::Wifi => "Netzwerk",
+            Tile::Bluetooth => "Bluetooth",
+        }
+    }
+}
+
+const TILE_GAP: f32 = 8.0;
+const TILE_W: f32 = (WIDTH as f32 - 2.0 * PAD - TILE_GAP) / 2.0;
+/// Trefferfläche des Zahnrads in der oberen rechten Ecke (groß genug für den Finger)
+const GEAR: f32 = 36.0;
+
+/// Vorhandene Kacheln mit ihrer linken Kante
+pub fn tiles(s: &State) -> Vec<(Tile, f32)> {
+    let have = [(Tile::Wifi, s.wifi.is_some()), (Tile::Bluetooth, s.bluetooth.is_some())];
+    have.into_iter().filter(|t| t.1).enumerate().map(|(i, t)| (t.0, PAD + i as f32 * (TILE_W + TILE_GAP))).collect()
+}
+
 /// Was liegt an einer Stelle der Fläche?
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
-    Wifi,
+    /// Kachel (WLAN, Bluetooth): an/aus
+    Tile(Tile),
+    /// Zahnrad der Kachel: Seite in den Einstellungen
+    TileSettings(Tile),
     Mute,
     Volume(f32),
     /// App-Regler (Index in State::apps, Lautstärke)
@@ -263,7 +306,7 @@ enum Part {
 
 fn parts(s: &State) -> Vec<(Part, f32, f32)> {
     let mut want = Vec::new();
-    if s.wifi.is_some() {
+    if !tiles(s).is_empty() {
         want.push((Part::Tiles, TILE_H));
     }
     if s.volume.is_some() {
@@ -322,7 +365,13 @@ pub fn hit(s: &State, x: f32, y: f32) -> Option<Hit> {
             continue;
         }
         return match p {
-            Part::Tiles if x < WIDTH as f32 / 2.0 => Some(Hit::Wifi),
+            Part::Tiles => tiles(s).into_iter().find(|(_, x0)| (*x0..=x0 + TILE_W).contains(&x)).map(|(t, x0)| {
+                if x > x0 + TILE_W - GEAR && y < y0 + GEAR {
+                    Hit::TileSettings(t)
+                } else {
+                    Hit::Tile(t)
+                }
+            }),
             Part::Volume if x < TRACK_X0 - 6.0 => Some(Hit::Mute),
             Part::Volume => Some(Hit::Volume(loud)),
             Part::App(i) if x < TRACK_X0 - 6.0 => Some(Hit::AppMute(i)),
@@ -575,15 +624,148 @@ fn slider(pm: &mut Pixmap, y0: f32, label: &str, icon: Option<&Pixmap>, level: f
     }
 }
 
+/// Bewegung einer Kachel unter dem Zeiger (jeweils 0…1)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TileHover {
+    /// Schweben
+    pub lift: f32,
+    /// Füllung, die im Halbkreis von unten einfliegt
+    pub fill: f32,
+    /// Zahnrad
+    pub gear: f32,
+}
+
+/// Titel, Unterzeile, an/aus und ob das Netzwerkkabel statt der Funkwellen gezeigt wird
+fn tile_text(s: &State, tile: Tile) -> (&'static str, String, bool, bool) {
+    match tile {
+        Tile::Wifi => {
+            let Some(wifi) = &s.wifi else { return ("WLAN", String::new(), false, false) };
+            // Mit Kabel und ohne WLAN-Verbindung zeigt die Kachel das Kabel; der Schalter
+            // bleibt WLAN (ohne WLAN-Gerät kein Fehlertext)
+            let wired_only = wifi.wired && wifi.ssid.is_none();
+            let title = match (wired_only, wifi.wifi_device) {
+                (true, false) => "Ethernet",
+                (true, true) => "Netzwerk",
+                _ => "WLAN",
+            };
+            let sub = if wifi.portal {
+                "Anmeldung nötig".to_string()
+            } else if wired_only && !wifi.wifi_device {
+                "Verbunden".to_string()
+            } else if wired_only {
+                format!("Kabel · WLAN {}", if wifi.enabled { "an" } else { "aus" })
+            } else if !wifi.enabled {
+                "Aus".to_string()
+            } else {
+                wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into())
+            };
+            (title, sub, wifi.enabled, wired_only)
+        }
+        Tile::Bluetooth => {
+            let Some(bt) = &s.bluetooth else { return ("Bluetooth", String::new(), false, false) };
+            let sub = match (bt.enabled, bt.connected.as_slice()) {
+                (false, _) => "Aus".to_string(),
+                (true, []) => "An".to_string(),
+                (true, [one]) => one.clone(),
+                (true, many) => format!("{} Geräte", many.len()),
+            };
+            ("Bluetooth", sub, bt.enabled, false)
+        }
+    }
+}
+
+pub(crate) fn glyph_bluetooth(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(cx - 5.0, cy - 4.5);
+    pb.line_to(cx + 5.0, cy + 4.5);
+    pb.line_to(cx, cy + 9.0);
+    pb.line_to(cx, cy - 9.0);
+    pb.line_to(cx + 5.0, cy - 4.5);
+    pb.line_to(cx - 5.0, cy + 4.5);
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+    }
+}
+
+/// Zahnrad: Ring mit acht Zähnen und Nabe
+fn glyph_gear(pm: &mut Pixmap, cx: f32, cy: f32, turn: f32, c: Color) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.push_circle(cx, cy, 4.6);
+    pb.push_circle(cx, cy, 1.7);
+    for i in 0..8 {
+        let a = (i as f32 + turn) * std::f32::consts::FRAC_PI_4;
+        pb.move_to(cx + a.cos() * 4.8, cy + a.sin() * 4.8);
+        pb.line_to(cx + a.cos() * 6.6, cy + a.sin() * 6.6);
+    }
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.5), Transform::identity(), None);
+    }
+}
+
+fn draw_tile(pm: &mut Pixmap, s: &State, tile: Tile, x0: f32, y0: f32, y1: f32, hover: TileHover) {
+    let t = tokens();
+    let body = t.typography.size_body as f32;
+    let small = t.typography.size_caption as f32 + 1.0;
+    let (title, sub, on, wired) = tile_text(s, tile);
+    // Hover: die Kachel schwebt (hoch und leicht nach rechts, Schatten wächst), die
+    // Farbe fliegt als Halbkreis von unten ein (DESIGN.md, Bewegungsprinzipien)
+    let lift = hover.lift.clamp(0.0, 1.2);
+    let (dx, dy) = (1.5 * lift, -3.0 * lift);
+    let (x0, y0, y1) = (x0 + dx, y0 + dy, y1 + dy);
+    if let Some(shadow) = icons::rounded(x0 - 1.0, y0 + 4.0 * lift + 1.0, TILE_W + 2.0, y1 - y0, t.radius("lg") as f32) {
+        pm.fill_path(&shadow, &paint(t.color("belly"), 0.9 * lift), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    if let Some(tile) = icons::rounded(x0, y0, TILE_W, y1 - y0, t.radius("lg") as f32) {
+        let bg = if on { t.color("accent-subtle") } else { t.color("state-hover") };
+        pm.fill_path(&tile, &paint(bg, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        let f = hover.fill.clamp(0.0, 1.0);
+        if f > 0.0 {
+            let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
+            mask.fill_path(&tile, tiny_skia::FillRule::Winding, true, Transform::identity());
+            let (cx, cy) = (x0 + TILE_W / 2.0, y1);
+            let r = f * (TILE_W / 2.0).hypot(y1 - y0) * 1.05;
+            let mut pb = tiny_skia::PathBuilder::new();
+            pb.push_circle(cx, cy, r.max(0.5));
+            if let Some(c) = pb.finish() {
+                let col = if on { t.color("accent") } else { t.color("sheen") };
+                pm.fill_path(
+                    &c,
+                    &paint(col, if on { 0.22 } else { 0.55 }),
+                    tiny_skia::FillRule::Winding,
+                    Transform::identity(),
+                    Some(&mask),
+                );
+            }
+        }
+        let edge = if on { with(t.color("accent"), 0.5 + 0.3 * lift.min(1.0)) } else { t.color("border") };
+        pm.stroke_path(&tile, &paint(edge, 1.0), &stroke(1.0), Transform::identity(), None);
+    }
+    let ic = if on || wired { t.color("accent") } else { t.color("text-secondary") };
+    let cy = (y0 + y1) / 2.0;
+    match tile {
+        Tile::Wifi if wired => glyph_ethernet(pm, x0 + 24.0, cy, ic),
+        Tile::Wifi => glyph_wifi(pm, x0 + 24.0, cy - 2.0, ic),
+        Tile::Bluetooth => glyph_bluetooth(pm, x0 + 24.0, cy, ic),
+    }
+    text::draw(pm, title, body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
+    let sub = text::ellipsize(&sub, small, Weight::Medium, TILE_W - 56.0);
+    text::draw(pm, &sub, small, Weight::Medium, x0 + 46.0, y0 + 42.0, t.color("text-secondary"));
+    // Zahnrad oben rechts: hellt unter dem Zeiger auf und dreht sich ein Stück
+    let g = hover.gear.clamp(0.0, 1.0);
+    let (gx, gy) = (x0 + TILE_W - 18.0, y0 + 18.0);
+    if let Some(r) = icons::rounded(gx - 12.0, gy - 12.0, 24.0, 24.0, 12.0).filter(|_| g > 0.0) {
+        pm.fill_path(&r, &paint(t.color("state-hover"), g), tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    glyph_gear(pm, gx, gy, g, mix(t.color("text-tertiary"), t.color("text-primary"), g));
+}
+
 /// Inhalt des Kontrollzentrums (ARGB8888, Grund transparent – Glas vom Compositor).
 /// Hover-Anteile (0..1, animiert in nocta-control) für die Flächen, die auf den Zeiger reagieren.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HoverAmount {
-    /// WLAN-Kachel: Schweben (0…1)
-    pub wifi: f32,
+    /// Kacheln, Reihenfolge wie [`Tile`]
+    pub tiles: [TileHover; 2],
     pub mute: f32,
-    /// WLAN-Kachel: Füllung, die im Halbkreis von unten einfliegt (0…1)
-    pub wifi_fill: f32,
     pub volume: SliderMotion,
     pub brightness: SliderMotion,
     /// Energieknopf unter dem Zeiger
@@ -600,79 +782,9 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
     for (p, y0, y1) in parts(s) {
         match p {
             Part::Tiles => {
-                let wf = (w as f32 - 2.0 * PAD - 8.0) / 2.0;
-                let wifi = s.wifi.as_ref().unwrap();
-                let on = wifi.enabled;
-                // Hover: die Kachel schwebt (hoch und leicht nach rechts, Schatten wächst), die
-                // Farbe fliegt als Halbkreis von unten ein (DESIGN.md, Bewegungsprinzipien)
-                let lift = hover.wifi.clamp(0.0, 1.2);
-                let (dx, dy) = (1.5 * lift, -3.0 * lift);
-                let (x0, y0, y1) = (PAD + dx, y0 + dy, y1 + dy);
-                if let Some(shadow) = icons::rounded(x0 - 1.0, y0 + 4.0 * lift + 1.0, wf + 2.0, y1 - y0, t.radius("lg") as f32) {
-                    pm.fill_path(&shadow, &paint(t.color("belly"), 0.9 * lift), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                for (tile, x0) in tiles(s) {
+                    draw_tile(&mut pm, s, tile, x0, y0, y1, hover.tiles[tile as usize]);
                 }
-                if let Some(tile) = icons::rounded(x0, y0, wf, y1 - y0, t.radius("lg") as f32) {
-                    let bg = if on { t.color("accent-subtle") } else { t.color("state-hover") };
-                    pm.fill_path(&tile, &paint(bg, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
-                    let f = hover.wifi_fill.clamp(0.0, 1.0);
-                    if f > 0.0 {
-                        let mut mask = tiny_skia::Mask::new(pm.width(), pm.height()).unwrap();
-                        mask.fill_path(&tile, tiny_skia::FillRule::Winding, true, Transform::identity());
-                        let (cx, cy) = (x0 + wf / 2.0, y1);
-                        let r = f * (wf / 2.0).hypot(y1 - y0) * 1.05;
-                        let mut pb = tiny_skia::PathBuilder::new();
-                        pb.push_circle(cx, cy, r.max(0.5));
-                        if let Some(c) = pb.finish() {
-                            let col = if on { t.color("accent") } else { t.color("sheen") };
-                            pm.fill_path(
-                                &c,
-                                &paint(col, if on { 0.22 } else { 0.55 }),
-                                tiny_skia::FillRule::Winding,
-                                Transform::identity(),
-                                Some(&mask),
-                            );
-                        }
-                    }
-                    let edge = if on { with(t.color("accent"), 0.5 + 0.3 * lift.min(1.0)) } else { t.color("border") };
-                    pm.stroke_path(&tile, &paint(edge, 1.0), &stroke(1.0), Transform::identity(), None);
-                }
-                let ic = if on { t.color("accent") } else { t.color("text-secondary") };
-                // Mit Kabel und ohne WLAN-Verbindung zeigt die Kachel das Kabel; der Schalter
-                // bleibt WLAN (ohne WLAN-Gerät kein Fehlertext)
-                let wired_only = wifi.wired && wifi.ssid.is_none();
-                if wired_only {
-                    let ic = t.color("accent");
-                    glyph_ethernet(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0, ic);
-                } else {
-                    glyph_wifi(&mut pm, x0 + 24.0, y0 + (y1 - y0) / 2.0 - 2.0, ic);
-                }
-                let title = if wired_only && !wifi.wifi_device {
-                    "Ethernet"
-                } else if wired_only {
-                    "Netzwerk"
-                } else {
-                    "WLAN"
-                };
-                text::draw(&mut pm, title, body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
-                let sub = if wired_only && !wifi.wifi_device {
-                    "Verbunden".to_string()
-                } else if wired_only {
-                    format!("Ethernet verbunden · WLAN {}", if on { "an" } else { "aus" })
-                } else if !on {
-                    "Aus".to_string()
-                } else {
-                    wifi.ssid.clone().unwrap_or_else(|| "Nicht verbunden".into())
-                };
-                let sub = text::ellipsize(&sub, t.typography.size_caption as f32 + 1.0, Weight::Medium, wf - 56.0);
-                text::draw(
-                    &mut pm,
-                    &sub,
-                    t.typography.size_caption as f32 + 1.0,
-                    Weight::Medium,
-                    x0 + 46.0,
-                    y0 + 42.0,
-                    t.color("text-secondary"),
-                );
             }
             Part::Volume => {
                 let v = s.volume.as_ref().unwrap();
@@ -784,10 +896,22 @@ mod tests {
         assert_eq!(parse_wpctl("Volume: 0.15 [MUTED]"), Some(Volume { level: 0.15, muted: true }));
         assert_eq!(parse_wpctl("Fehler"), None);
         let w = parse_nmcli("enabled\n", "no:Nachbar\nyes:Zuhause\\:5G\n");
-        assert_eq!(w, Wifi { enabled: true, ssid: Some("Zuhause:5G".into()), wired: false, wifi_device: true });
+        assert_eq!(w, Wifi { enabled: true, ssid: Some("Zuhause:5G".into()), wired: false, wifi_device: true, portal: false });
         assert_eq!(parse_devices("ethernet:connected\nwifi:disconnected\nloopback:connected (externally)\n"), (true, true));
         assert_eq!(parse_devices("ethernet:unavailable\nloopback:connected (externally)\n"), (false, false));
         assert_eq!(parse_nmcli("disabled", "yes:X").ssid, None);
+    }
+
+    #[test]
+    fn tiles_tell_what_is_connected() {
+        let wifi = parse_nmcli("enabled:portal\n", "yes:Schulnetz\n");
+        assert!(wifi.portal);
+        let bt = |enabled, names: &[&str]| crate::bluetooth::Status { enabled, connected: names.iter().map(|n| n.to_string()).collect() };
+        let state = |b| State { wifi: Some(wifi.clone()), bluetooth: Some(b), ..Default::default() };
+        assert_eq!(tile_text(&state(bt(true, &[])), Tile::Wifi).1, "Anmeldung nötig");
+        assert_eq!(tile_text(&state(bt(false, &[])), Tile::Bluetooth).1, "Aus");
+        assert_eq!(tile_text(&state(bt(true, &["Maus"])), Tile::Bluetooth).1, "Maus");
+        assert_eq!(tile_text(&state(bt(true, &["Maus", "Ohren"])), Tile::Bluetooth).1, "2 Geräte");
     }
 
     #[test]
@@ -826,7 +950,8 @@ mod tests {
             volume: Some(Volume { level: 0.5, muted: false }),
             apps: vec![AppVolume { id: 52, label: "Firefox".into(), icon: "firefox".into(), level: 1.3, muted: false }],
             brightness: Some(0.3),
-            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true }),
+            bluetooth: Some(crate::bluetooth::Status { enabled: true, connected: vec!["MX Master 4".into()] }),
+            wifi: Some(Wifi { enabled: true, ssid: Some("Zuhause".into()), wired: false, wifi_device: true, portal: false }),
             battery: Some(Battery { percent: 50, charging: false }),
         };
         assert!(height(&full) > height(&empty));
@@ -842,7 +967,17 @@ mod tests {
         assert_eq!(hit(&full, PAD + 5.0, track_y(app.1)), Some(Hit::AppMute(0)));
         assert!(matches!(hit(&full, TRACK_X0 + 10.0, track_y(app.1)), Some(Hit::AppVolume(0, l)) if l < 0.2));
         assert_eq!(hit(&full, PAD + 5.0, track_y(vol.1)), Some(Hit::Mute));
-        assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Wifi));
+        assert_eq!(hit(&full, PAD + 10.0, PAD + 10.0), Some(Hit::Tile(Tile::Wifi)));
+        assert_eq!(hit(&full, PAD + TILE_W - 18.0, PAD + 18.0), Some(Hit::TileSettings(Tile::Wifi)), "Zahnrad");
+        assert_eq!(hit(&full, PAD + TILE_W - 18.0, PAD + 50.0), Some(Hit::Tile(Tile::Wifi)), "unter dem Zahnrad schaltet die Kachel");
+        assert_eq!(hit(&full, PAD + TILE_W + TILE_GAP / 2.0, PAD + 10.0), None, "Lücke zwischen den Kacheln");
+        let right = WIDTH as f32 - PAD;
+        assert_eq!(hit(&full, right - 100.0, PAD + 10.0), Some(Hit::Tile(Tile::Bluetooth)));
+        assert_eq!(hit(&full, right - 18.0, PAD + 18.0), Some(Hit::TileSettings(Tile::Bluetooth)));
+        // Ohne WLAN rückt Bluetooth nach links, ohne Adapter gibt es keine Kachel
+        let only_bt = State { wifi: None, ..full.clone() };
+        assert_eq!(hit(&only_bt, PAD + 10.0, PAD + 10.0), Some(Hit::Tile(Tile::Bluetooth)));
+        assert_eq!(tiles(&State { bluetooth: None, ..full.clone() }), [(Tile::Wifi, PAD)]);
         // Energieknöpfe ganz unten, auch ohne andere Regler
         let py = height(&full) as f32 - PAD - POWER_H / 2.0;
         assert_eq!(hit(&full, PAD + 2.0, py), Some(Hit::Power(0)));

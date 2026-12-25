@@ -857,3 +857,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 
 ### Bildschirmhelligkeit am Laptop (2026-12-25, D-147)
 - Regler, Einstellungen und Helligkeitstasten setzen die Helligkeit über logind; vorher fehlte das Schreibrecht. Nachweis: `tests/brightness.rs` (nachgestelltes logind, echter D-Bus) und Unit-Test für den direkten Weg. Auf dem Framework Laptop 12 noch ungesehen.
+
+### WLAN-Bedienung und Bluetooth (2026-12-25, D-148)
+- Einstellungen: „Neu suchen“, „SSID eingeben“, Anmeldung mit Benutzername, Hinweis auf Anmeldeseiten, eigene Seite Bluetooth.
+  Kontrollzentrum: Kachel Bluetooth, Zahnrad an beiden Kacheln. Nachweis: `tests/radio.rs` (Koppeln mit Codevergleich,
+  Schulnetz mit falschem und richtigem Passwort), Unit-Tests in network.rs, bluetooth.rs und control.rs, echtes
+  NetworkManager 1.46 nimmt alle Profilarten an, headless durchgeklickt. Boot-Test `wlanjoin=ok` mit simuliertem Funk.
+  An echten Geräten und echten Schulnetzen ungeprüft (KI-NET-001, KI-BT-001).

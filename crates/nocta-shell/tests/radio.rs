@@ -1,0 +1,278 @@
+//! `nocta-ctl bluetooth` und `nocta-ctl wifi join` (D-148) gegen nachgestelltes BlueZ und
+//! NetworkManager auf einem eigenen D-Bus: Koppeln mit Codevergleich, WLAN mit Benutzername.
+
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use zbus::object_server::SignalEmitter;
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
+
+const DEV: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01";
+const NM: &str = "/org/freedesktop/NetworkManager";
+
+struct Kill(Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Adapter(bool);
+
+#[zbus::interface(name = "org.bluez.Adapter1")]
+impl Adapter {
+    #[zbus(property)]
+    fn powered(&self) -> bool {
+        self.0
+    }
+    #[zbus(property)]
+    fn set_powered(&mut self, on: bool) {
+        self.0 = on;
+    }
+}
+
+/// Wer den Agenten angemeldet hat: Name am Bus und Pfad
+type AgentOwner = Arc<Mutex<Option<(String, OwnedObjectPath)>>>;
+
+struct AgentManager(AgentOwner);
+
+#[zbus::interface(name = "org.bluez.AgentManager1")]
+impl AgentManager {
+    fn register_agent(&self, #[zbus(header)] h: zbus::message::Header<'_>, path: OwnedObjectPath, capability: String) {
+        assert_eq!(capability, "KeyboardDisplay");
+        *self.0.lock().unwrap() = Some((h.sender().unwrap().to_string(), path));
+    }
+    fn unregister_agent(&self, _path: OwnedObjectPath) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
+#[derive(Default)]
+struct Phone {
+    agent: AgentOwner,
+    paired: bool,
+    trusted: bool,
+    connected: bool,
+}
+
+#[zbus::interface(name = "org.bluez.Device1")]
+impl Phone {
+    async fn pair(&mut self, #[zbus(connection)] c: &zbus::Connection) -> zbus::fdo::Result<()> {
+        let (owner, path) = self.agent.lock().unwrap().clone().expect("ohne Agent kein Koppeln");
+        let device = ObjectPath::try_from(DEV).unwrap();
+        let r = c.call_method(Some(owner.as_str()), &path, Some("org.bluez.Agent1"), "RequestConfirmation", &(device, 4711u32)).await;
+        self.paired = r.is_ok();
+        r.map(|_| ()).map_err(|_| zbus::fdo::Error::AuthFailed("abgelehnt".into()))
+    }
+    fn connect(&mut self) {
+        self.connected = true;
+    }
+    fn disconnect(&mut self) {
+        self.connected = false;
+    }
+    #[zbus(property)]
+    fn address(&self) -> &str {
+        "AA:BB:CC:DD:EE:01"
+    }
+    #[zbus(property)]
+    fn name(&self) -> &str {
+        "Handy"
+    }
+    #[zbus(property)]
+    fn alias(&self) -> &str {
+        "Handy"
+    }
+    #[zbus(property)]
+    fn paired(&self) -> bool {
+        self.paired
+    }
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        self.connected
+    }
+    #[zbus(property)]
+    fn trusted(&self) -> bool {
+        self.trusted
+    }
+    #[zbus(property)]
+    fn set_trusted(&mut self, on: bool) {
+        self.trusted = on;
+    }
+}
+
+struct Wlan;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+impl Wlan {
+    #[zbus(property)]
+    fn device_type(&self) -> u32 {
+        2
+    }
+    #[zbus(signal)]
+    async fn state_changed(e: &SignalEmitter<'_>, new: u32, old: u32, reason: u32) -> zbus::Result<()>;
+}
+
+type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+
+/// Nimmt Netze an wie NetworkManager; falsches Passwort endet mit „fehlgeschlagen, Grund 7“
+struct Manager(Arc<Mutex<Vec<Settings>>>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager")]
+impl Manager {
+    fn get_devices(&self) -> Vec<OwnedObjectPath> {
+        vec![OwnedObjectPath::try_from(format!("{NM}/Devices/1")).unwrap()]
+    }
+    async fn add_and_activate_connection(
+        &self,
+        #[zbus(connection)] c: &zbus::Connection,
+        settings: Settings,
+        device: OwnedObjectPath,
+        _ap: OwnedObjectPath,
+    ) -> (OwnedObjectPath, OwnedObjectPath) {
+        let password = String::try_from(settings["802-1x"]["password"].try_clone().unwrap()).unwrap();
+        self.0.lock().unwrap().push(settings);
+        let e = SignalEmitter::new(c, device).unwrap();
+        let end = if password == "richtig" { (100, 90, 0) } else { (120, 60, 7) };
+        for (new, old, reason) in [(30, 110, 60), (40, 30, 0), (50, 40, 0), end] {
+            Wlan::state_changed(&e, new, old, reason).await.unwrap();
+        }
+        let path = |p: &str| OwnedObjectPath::try_from(format!("{NM}/{p}/1")).unwrap();
+        (path("Settings"), path("ActiveConnection"))
+    }
+}
+
+struct Profile(Arc<Mutex<u32>>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl Profile {
+    fn delete(&self) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+struct Setup {
+    _bus: Kill,
+    addr: String,
+    conn: zbus::blocking::Connection,
+    dir: std::path::PathBuf,
+}
+
+/// Eigener Bus; `None` ohne dbus-daemon
+fn setup(
+    name: &str,
+    serve: impl Fn(zbus::blocking::connection::Builder<'static>) -> zbus::blocking::connection::Builder<'static>,
+) -> Option<Setup> {
+    let mut bus = match Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(Stdio::piped()).spawn() {
+        Ok(b) => Kill(b),
+        Err(e) => {
+            eprintln!("übersprungen, kein dbus-daemon: {e}");
+            return None;
+        }
+    };
+    let mut addr = String::new();
+    BufReader::new(bus.0.stdout.take().unwrap()).read_line(&mut addr).unwrap();
+    let addr = addr.trim().to_string();
+    let conn = serve(zbus::blocking::connection::Builder::address(addr.as_str()).unwrap()).build().unwrap();
+    // Kein echtes nmcli: Es soll nichts am Netz des Testrechners ändern
+    let dir = std::env::temp_dir().join(format!("nocta-funk-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("nmcli"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(dir.join("nmcli"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    Some(Setup { _bus: bus, addr, conn, dir })
+}
+
+impl Setup {
+    fn ctl(&self, args: &[&str]) -> Kill {
+        let child = Command::new(env!("CARGO_BIN_EXE_nocta-ctl"))
+            .args(args)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &self.addr)
+            .env("PATH", &self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Kill(child)
+    }
+
+    /// Eine Zeile hinein, letzte Zeile heraus
+    fn ask(&self, args: &[&str], input: &str) -> Value {
+        let mut p = self.ctl(args);
+        writeln!(p.0.stdin.take().unwrap(), "{input}").unwrap();
+        let last = BufReader::new(p.0.stdout.take().unwrap()).lines().map_while(Result::ok).last().unwrap();
+        serde_json::from_str(&last).unwrap()
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn pairs_a_phone_after_comparing_the_code() {
+    let agent = AgentOwner::default();
+    let Some(s) = setup("bt", |b| {
+        b.serve_at("/", zbus::fdo::ObjectManager)
+            .and_then(|b| b.serve_at("/org/bluez", AgentManager(agent.clone())))
+            .and_then(|b| b.serve_at("/org/bluez/hci0", Adapter(false)))
+            .and_then(|b| b.serve_at(DEV, Phone { agent: agent.clone(), ..Default::default() }))
+            .and_then(|b| b.name("org.bluez"))
+            .unwrap()
+    }) else {
+        return;
+    };
+    let off = s.ask(&["bluetooth"], "");
+    assert_eq!((&off["present"], &off["enabled"], &off["devices"]), (&json!(true), &json!(false), &json!([])));
+    let refused = s.ask(&["bluetooth", "pair", "AA:BB:CC:DD:EE:01"], "");
+    assert!(refused["message"].as_str().unwrap().contains("ausgeschaltet"), "{refused}");
+    s.conn.object_server().interface::<_, Adapter>("/org/bluez/hci0").unwrap().get_mut().0 = true;
+    assert_eq!(s.ask(&["bluetooth"], "")["devices"][0]["paired"], false);
+
+    for (answer, ok) in [("no", false), ("yes", true)] {
+        let mut p = s.ctl(&["bluetooth", "pair", "aa:bb:cc:dd:ee:01"]);
+        let mut lines = BufReader::new(p.0.stdout.take().unwrap()).lines();
+        let asked: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert_eq!(asked, json!({"event": "confirm", "code": "004711"}), "Code mit führenden Nullen");
+        writeln!(p.0.stdin.as_mut().unwrap(), "{answer}").unwrap();
+        let done: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert_eq!(done["ok"], ok, "{done}");
+        let phone = s.conn.object_server().interface::<_, Phone>(DEV).unwrap();
+        let phone = phone.get();
+        assert_eq!((phone.paired, phone.trusted, phone.connected), (ok, ok, ok), "Antwort {answer}");
+        assert!(agent.lock().unwrap().is_none(), "Agent wieder abgemeldet");
+    }
+    assert_eq!(s.ask(&["bluetooth"], "")["devices"][0]["connected"], true);
+    assert_eq!(s.ask(&["bluetooth", "disconnect", "AA:BB:CC:DD:EE:01"], "")["ok"], true);
+    assert_eq!(s.ask(&["bluetooth"], "")["devices"][0]["connected"], false);
+}
+
+#[test]
+fn joins_a_school_network_with_a_user_name() {
+    let (asked, deleted) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(0)));
+    let Some(s) = setup("nm", |b| {
+        b.serve_at(NM, Manager(asked.clone()))
+            .and_then(|b| b.serve_at(format!("{NM}/Devices/1"), Wlan))
+            .and_then(|b| b.serve_at(format!("{NM}/Settings/1"), Profile(deleted.clone())))
+            .and_then(|b| b.name("org.freedesktop.NetworkManager"))
+            .unwrap()
+    }) else {
+        return;
+    };
+    let school = |pw: &str| json!({"ssid": "Schulnetz", "security": "enterprise", "user": "max", "password": pw}).to_string();
+    let wrong = s.ask(&["wifi", "join"], &school("falsch"));
+    assert_eq!(wrong["ok"], false);
+    assert!(wrong["message"].as_str().unwrap().contains("Benutzername"), "{wrong}");
+    assert_eq!(*deleted.lock().unwrap(), 1, "kein kaputtes Profil bleibt zurück");
+    assert_eq!(s.ask(&["wifi", "join"], &school("richtig")), json!({"ok": true, "message": "Verbunden mit Schulnetz"}));
+    assert_eq!(*deleted.lock().unwrap(), 1);
+    let sent = asked.lock().unwrap();
+    assert_eq!(<&str>::try_from(&sent[1]["802-11-wireless-security"]["key-mgmt"]).unwrap(), "wpa-eap");
+    assert_eq!(<&str>::try_from(&sent[1]["802-1x"]["identity"]).unwrap(), "max");
+    drop(sent);
+    assert!(s.ask(&["wifi", "join"], "kein json")["message"].as_str().unwrap().contains("Sicherheit"));
+}

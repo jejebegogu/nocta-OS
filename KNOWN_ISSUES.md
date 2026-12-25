@@ -735,8 +735,15 @@ Liste, Passwortfeld, Fehlermeldung und Verbinden sind headless mit einem Ersatz-
 durchgeklickt (falsches Passwort → Meldung, richtiges → verbunden). Seit
 2026-12-25 prüft der Boot-Test Suchen und WPA2 mit echtem NetworkManager und simuliertem Funk (D-146);
 auf echter Hardware noch unbestätigt. Abbilder bis Pre-Alpha 0.60 haben kein `wpasupplicant` und finden
-kein WLAN: einmalig per Kabel oder USB-Tethering aktualisieren. Fehlt: versteckte Netze,
-WPA-Enterprise (Uni/Firma, 802.1X), Hotspot, VPN, Netzliste im Kontrollzentrum.
+kein WLAN: einmalig per Kabel oder USB-Tethering aktualisieren. 
+Seit D-148 auch versteckte Netze, WPA-Enterprise mit Benutzername und Passwort und Anmeldeseiten. Der Boot-Test
+verbindet sich mit einem versteckten Netz. WPA-Enterprise ist nur gegen ein nachgestelltes NetworkManager
+geprüft (das echte nimmt die Profile an), noch an keinem echten Schulnetz. Fehlt: Anmeldung mit eigenem Zertifikat
+(EAP-TLS), Hotspot, VPN, Netzliste im Kontrollzentrum.
+
+## KI-BT-001 · Bluetooth: erster Umfang (2026-12-25)
+Suchen, Koppeln, Verbinden und Entfernen sind gegen ein nachgestelltes BlueZ geprüft, mit echtem Funk und echten
+Geräten noch nicht. Fehlt: Koppeln, das vom anderen Gerät ausgeht, Dateien senden, mehrere Adapter (es gilt der erste).
 
 ## KI-PRINT-001 · Drucken: erster Umfang (2026-12-23)
 Nur geprüft, dass der Druckdienst in der VM läuft und die Verwaltung startet; mit einem echten

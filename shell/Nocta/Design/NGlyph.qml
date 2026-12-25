@@ -18,6 +18,8 @@ Canvas {
             c.arc(9, 14, 10, Math.PI * 1.25, Math.PI * 1.75); c.stroke(); c.beginPath();
             c.arc(9, 14, 6.5, Math.PI * 1.25, Math.PI * 1.75); c.stroke(); c.beginPath();
             c.arc(9, 14, 1.4, 0, Math.PI * 2); c.fill(); break;
+        case "bluetooth":
+            c.moveTo(5, 5.5); c.lineTo(13, 12.5); c.lineTo(9, 16); c.lineTo(9, 2); c.lineTo(13, 5.5); c.lineTo(5, 12.5); c.stroke(); break;
         case "sound":
             c.moveTo(2.5, 7); c.lineTo(5.5, 7); c.lineTo(9.5, 3.5); c.lineTo(9.5, 14.5); c.lineTo(5.5, 11); c.lineTo(2.5, 11); c.closePath(); c.stroke();
             c.beginPath(); c.arc(10, 9, 3.5, -Math.PI / 3, Math.PI / 3); c.stroke();

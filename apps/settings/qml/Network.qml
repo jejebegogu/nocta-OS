@@ -1,5 +1,6 @@
-// Netzwerk (D-051): WLAN an/aus, Netze in Reichweite mit Signal und Schloss, Verbinden mit
-// Passwort, Trennen, Vergessen; Kabelverbindung. Daten aus `nocta-ctl wifi` (NetworkManager).
+// Netzwerk (D-051, D-148): WLAN an/aus, neu suchen, Netze in Reichweite mit Signal und Schloss,
+// Verbinden mit Passwort oder Benutzername (Schulnetz), Netz von Hand (SSID), Anmeldeseite im
+// Browser, Trennen, Vergessen; Kabelverbindung. Daten aus `nocta-ctl wifi` (NetworkManager).
 import QtQuick
 import QtQuick.Layouts
 import Nocta.Design
@@ -9,55 +10,62 @@ ColumnLayout {
     property bool active: false
     property var wifi: null
     property string open: ""          // SSID, deren Passwortfeld offen ist
+    property bool manual: false       // Formular „Anderes Netz“ offen
+    property string manualError: ""
     property string busy: ""          // SSID, mit der gerade verbunden wird
+    property bool scanning: false
+    property var pending: null        // neue Liste, die auf das Schließen des Passwortfelds wartet
     property var errors: ({})         // SSID → Meldung
+    readonly property bool on: !!wifi && wifi.enabled
+    readonly property bool cardReady: on && wifi.device === "ready"
+    // Aufgeklapptes Formular: Die Seite soll so weit rollen, dass es ganz zu sehen ist
+    signal reveal(var item)
     spacing: 16
     function refresh(rescan) {
+        if (rescan) scanning = true;
         ctl.runAsync(rescan ? "wifi-rescan" : "wifi", rescan ? ["wifi", "rescan"] : ["wifi"])
     }
+    // Eine neue Liste baut alle Zeilen neu. Solange jemand ein Passwort tippt, wartet sie
+    function show(r) {
+        if (open !== "") { pending = r; return }
+        pending = null;
+        if (JSON.stringify(r) !== JSON.stringify(wifi)) wifi = r;
+    }
+    onOpenChanged: if (open === "" && pending) show(pending)
     onActiveChanged: if (active) refresh(true)
-    Timer { interval: 8000; repeat: true; running: page.active && page.busy === ""; onTriggered: page.refresh(false) }
+    Timer { interval: 8000; repeat: true; running: page.active && page.busy === "" && !page.scanning; onTriggered: page.refresh(false) }
     Connections {
         target: ctl
         function onDone(tag, r) {
             if (tag === "wifi" || tag === "wifi-rescan") {
-                page.wifi = (r && r.networks !== undefined) ? r : null;
-            } else if (tag.startsWith("connect:")) {
-                const ssid = tag.slice(8);
+                if (tag === "wifi-rescan") page.scanning = false;
+                page.show((r && r.networks !== undefined) ? r : null);
+            } else if (tag.startsWith("wifi-connect:")) {
+                const ssid = tag.slice(13);
+                const message = r.ok ? "" : (r.message || r.error || "Verbindung fehlgeschlagen");
                 const e = Object.assign({}, page.errors);
-                if (r.ok) { delete e[ssid]; page.open = "" } else e[ssid] = r.message || r.error || "Verbindung fehlgeschlagen";
+                if (r.ok) { delete e[ssid]; page.open = "" } else e[ssid] = message;
                 page.errors = e;
+                if (page.manual) { page.manualError = message; if (r.ok) page.manual = false }
                 page.busy = "";
                 page.refresh(false);
-            } else {
+                // Anmeldeseite nötig? Die Prüfung läuft erst, wenn die Verbindung steht
+                if (r.ok) ctl.runAsync("wifi-portal", ["wifi", "portal"]);
+            } else if (tag.startsWith("wifi-")) {
                 page.refresh(false);
             }
         }
     }
     function connectTo(ssid, pw) {
         busy = ssid;
-        ctl.runAsync("connect:" + ssid, ["wifi", "connect", ssid], pw || "");
+        ctl.runAsync("wifi-connect:" + ssid, ["wifi", "connect", ssid], pw || "");
+    }
+    // Angaben aus JoinForm; das Passwort geht über die Standardeingabe
+    function join(data) {
+        busy = data.ssid; manualError = "";
+        ctl.runAsync("wifi-connect:" + data.ssid, ["wifi", "join"], JSON.stringify(data));
     }
     function bars(signal) { return signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1 }
-
-    component Act: Rectangle {
-        id: act
-        property string text
-        property bool primary: false
-        signal clicked()
-        implicitWidth: t.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 30; radius: Theme.radiusMd
-        opacity: enabled ? 1 : 0.45
-        color: primary ? (m.containsMouse ? Theme.colorAccentHover : Theme.colorAccent)
-             : (m.pressed ? Theme.colorStatePressed : m.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07))
-        border.width: primary ? 0 : 1; border.color: Theme.colorEdgeLightSoft
-        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-        Text {
-            id: t; anchors.centerIn: parent; text: act.text
-            color: act.primary ? Theme.colorTextOnAccent : Theme.colorTextPrimary
-            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
-        }
-        MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; enabled: act.enabled; cursorShape: Qt.PointingHandCursor; onClicked: act.clicked() }
-    }
 
     // Signalstärke als vier Balken
     component Bars: Row {
@@ -71,6 +79,17 @@ ColumnLayout {
                 anchors.bottom: parent ? parent.bottom : undefined
                 color: index < level ? Theme.colorTextPrimary : Qt.rgba(1, 1, 1, 0.18)
             }
+        }
+    }
+
+    NGroup {
+        visible: !!page.wifi && page.wifi.portal === true
+        Layout.fillWidth: true
+        NRow {
+            title: "Anmeldung nötig"
+            subtitle: "Internet gibt es hier erst nach der Anmeldung im Browser."
+            divider: false
+            TextButton { primary: true; text: "Anmeldeseite öffnen"; onClicked: ctl.runAsync("wifi-portal-open", ["wifi", "portal", "open"]) }
         }
     }
 
@@ -95,7 +114,7 @@ ColumnLayout {
         NRow {
             title: "WLAN"
             subtitle: !page.wifi ? "NetworkManager (nmcli) nicht gefunden" : (page.wifi.enabled ? "Eingeschaltet" : "Ausgeschaltet")
-            divider: !!page.wifi && page.wifi.enabled
+            divider: page.on
             NSwitch {
                 enabled: !!page.wifi
                 checked: !!page.wifi && page.wifi.enabled
@@ -103,13 +122,19 @@ ColumnLayout {
             }
         }
         NRow {
-            visible: !!page.wifi && page.wifi.enabled && page.wifi.networks.length === 0
-            title: !page.wifi ? "" : page.wifi.device === "missing" ? "Keine WLAN-Karte erkannt"
-                : page.wifi.device === "unavailable" ? "WLAN-Karte ist nicht bereit" : "Suche nach Netzen …"
-            subtitle: !page.wifi ? "" : page.wifi.device === "missing" ? "Nocta findet kein WLAN-Gerät. Vielleicht fehlt der Treiber."
+            visible: page.on
+            readonly property int count: page.on ? page.wifi.networks.length : 0
+            title: !page.on || page.cardReady ? "Netze in Reichweite"
+                : page.wifi.device === "missing" ? "Keine WLAN-Karte erkannt" : "WLAN-Karte ist nicht bereit"
+            subtitle: !page.on ? "" : page.wifi.device === "missing" ? "Nocta findet kein WLAN-Gerät. Vielleicht fehlt der Treiber."
                 : page.wifi.device === "unavailable" ? "Die Karte ist da, kann aber nicht nach Netzen suchen."
-                : "Keine Netze in Reichweite gefunden."
-            divider: false
+                : page.scanning ? "Suche nach Netzen …"
+                : count === 0 ? "Keine Netze gefunden." : count === 1 ? "1 Netz gefunden" : count + " Netze gefunden"
+            TextButton {
+                text: page.scanning ? "Sucht …" : "Neu suchen"
+                enabled: !page.scanning && page.busy === ""
+                onClicked: page.refresh(true)
+            }
         }
         Repeater {
             model: page.wifi && page.wifi.enabled ? page.wifi.networks : []
@@ -125,37 +150,39 @@ ColumnLayout {
                     Layout.fillWidth: true
                     title: netRow.modelData.ssid
                     subtitle: netRow.isBusy ? "Verbinde …"
-                        : (page.errors[netRow.modelData.ssid] || (netRow.modelData.active ? "Verbunden" : (netRow.modelData.known ? "Gespeichert" : (netRow.modelData.security ? "Gesichert · " + netRow.modelData.security : "Offen"))))
-                    divider: !netRow.isOpen && netRow.index < page.wifi.networks.length - 1
+                        : ((netRow.isOpen && netRow.modelData.enterprise ? "" : page.errors[netRow.modelData.ssid]) || (netRow.modelData.active ? "Verbunden" : (netRow.modelData.known ? "Gespeichert" : (netRow.modelData.enterprise ? "Anmeldung mit Benutzername · " + netRow.modelData.security : netRow.modelData.security ? "Gesichert · " + netRow.modelData.security : "Offen"))))
+                    divider: !netRow.isOpen
                     RowLayout {
                         spacing: 12
                         NGlyph { visible: netRow.modelData.security !== ""; width: 14; height: 14; name: "lock"; color: Theme.colorTextTertiary }
                         Bars { level: page.bars(netRow.modelData.signal); height: 13 }
-                        Act {
+                        TextButton {
                             visible: netRow.modelData.active
                             text: "Trennen"
-                            onClicked: ctl.runAsync("disconnect", ["wifi", "disconnect"])
+                            onClicked: ctl.runAsync("wifi-disconnect", ["wifi", "disconnect"])
                         }
-                        Act {
+                        TextButton {
                             visible: !netRow.modelData.active && netRow.modelData.known
                             text: "Vergessen"
-                            onClicked: ctl.runAsync("forget", ["wifi", "forget", netRow.modelData.ssid])
+                            onClicked: ctl.runAsync("wifi-forget", ["wifi", "forget", netRow.modelData.ssid])
                         }
-                        Act {
-                            visible: !netRow.modelData.active
+                        TextButton {
+                            // Das Formular fürs Schulnetz hat eigene Knöpfe
+                            visible: !netRow.modelData.active && !(netRow.isOpen && netRow.modelData.enterprise)
                             enabled: page.busy === ""
-                            primary: true
-                            text: "Verbinden"
+                            primary: !netRow.isOpen
+                            text: netRow.isOpen ? "Abbrechen" : "Verbinden"
                             onClicked: {
                                 if (netRow.modelData.security === "" || netRow.modelData.known) page.connectTo(netRow.modelData.ssid, "")
-                                else { page.open = netRow.isOpen ? "" : netRow.modelData.ssid; pw.text = ""; pw.forceActiveFocus() }
+                                else if (netRow.isOpen) page.open = ""
+                                else { page.open = netRow.modelData.ssid; page.manual = false; if (!netRow.modelData.enterprise) { pw.forceActiveFocus(); page.reveal(pw.parent) } }
                             }
                         }
                     }
                 }
                 // Passwortfeld klappt unter dem Netz auf
                 RowLayout {
-                    visible: netRow.isOpen
+                    visible: netRow.isOpen && !netRow.modelData.enterprise
                     Layout.fillWidth: true
                     Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 12
                     spacing: 10
@@ -168,13 +195,51 @@ ColumnLayout {
                     }
                     NSwitch { id: show }
                     Text { text: "Anzeigen"; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
-                    Act {
+                    TextButton {
                         primary: true
                         text: netRow.isBusy ? "Verbinde …" : "Verbinden"
                         enabled: pw.text.length > 0 && page.busy === ""
                         onClicked: page.connectTo(netRow.modelData.ssid, pw.text)
                     }
                 }
+                // Schulnetz, Uni, Firma: Benutzername und Passwort
+                Loader {
+                    active: netRow.isOpen && netRow.modelData.enterprise === true
+                    visible: active
+                    Layout.fillWidth: true
+                    onLoaded: page.reveal(this)
+                    sourceComponent: JoinForm {
+                        ssid: netRow.modelData.ssid
+                        busy: netRow.isBusy
+                        error: page.errors[netRow.modelData.ssid] || ""
+                        onSubmitted: (data) => page.join(data)
+                        onCanceled: page.open = ""
+                    }
+                }
+            }
+        }
+        NRow {
+            visible: page.cardReady
+            title: "Anderes Netz"
+            subtitle: "Versteckt oder nicht in der Liste? Netzwerknamen (SSID) selbst eingeben."
+            divider: page.manual
+            TextButton {
+                visible: !page.manual
+                text: "SSID eingeben"
+                onClicked: { page.open = ""; page.manualError = ""; page.manual = true }
+            }
+        }
+        Loader {
+            active: page.manual && page.cardReady
+            visible: active
+            Layout.fillWidth: true
+            onLoaded: page.reveal(this)
+            sourceComponent: JoinForm {
+                manual: true
+                busy: page.busy !== ""
+                error: page.manualError
+                onSubmitted: (data) => page.join(data)
+                onCanceled: page.manual = false
             }
         }
     }
