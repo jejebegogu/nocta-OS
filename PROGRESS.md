@@ -22,10 +22,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 ### 2026-12-25 · Umbra, der Nocta-Browser (D-143)
 - Chromium als eigene App: Tabs, Adressleiste und Lesezeichen aus Glas, aktiver Tab als schwebende Pille
   mit Farbverlauf, Lesezeichen als kleinere Pillen, Tabgruppen, DuckDuckGo, Startseite mit Bergen, Mond und
-  Glas-Suche, matter Mond auf spiegelnder Kachel als Logo; Einstellungen → Browser.
+  Glas-Suche, matter Mond auf einer Kachel aus Nocta-Glas als Logo; Einstellungen → Browser.
 - Nachweis: `browser_frame_becomes_glass`; Bildschirmfotos mit Chrome for Testing 159 im headless-Compositor
   bei Zoom 1, 1,25 und 2, auch ohne Fokus; Debians Chromium mit Web Store: `tests/system/test_umbra.sh` (CI).
   Nicht auf echter Grafikkarte gesehen (KI-BROWSER-001).
+- Nebenbei: Dock, Starter und Alt+Tab laden PNG-Icons jetzt groß und verkleinern sie, bei Zoom über 100 %
+  waren sie unscharf (`loads_png_and_svg_at_requested_size`).
 ### 2026-12-25 · Rechtsklick-Menüs im Nocta-Look (Design-Thread)
 - GTK-3-Thema „Nocta“ und Firefox-Menüstil, beide aus den Tokens erzeugt (D-142). GTK 3
   (gtk3-widget-factory) und Electron-Menüs headless geprüft. Firefox ließ sich im Container nicht

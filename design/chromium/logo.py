@@ -3,10 +3,11 @@
 
     python3 design/chromium/logo.py [ZIEL]     (Vorgabe: system/overlay)
 
-Die Kachel ist wirklich durchsichtig: Dock und Hintergrund scheinen durch. Heller Rand, Tönung und
-Glanz oben heben sie vom Dock ab. Braucht Pillow und numpy.
+Die Kachel ist wirklich durchsichtig: Dock und Hintergrund scheinen durch. Sie besteht aus demselben
+Glas wie Fenster und Widgets, Farben aus design/tokens.toml. Braucht Pillow und numpy.
 """
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -14,9 +15,7 @@ from PIL import Image
 
 SIZES = (512, 256, 128, 64, 48, 32)
 FULL = 1536
-# Kachelfarbe oben und unten, Deckkraft; Rand
-TILE = ((0.62, 0.66, 0.86), (0.30, 0.32, 0.52), 0.34, 0.20)
-EDGE = 0.85
+COLOR = tomllib.loads((Path(__file__).resolve().parents[1] / "tokens.toml").read_text())["color"]
 # Krater wie auf dem Mondsymbol: Mitte, Radius (Mond = 1), Tiefe
 CRATERS = (
     (-0.36, 0.40, 0.25, 1.0),
@@ -43,32 +42,47 @@ def over(dst, color, alpha):
     dst[..., 3:] = dst[..., 3:] * (1 - a) + a
 
 
+def token(name):
+    """Farbe (0…1) und Deckkraft aus design/tokens.toml."""
+    v = [int(COLOR[name][i : i + 2], 16) / 255 for i in range(1, len(COLOR[name]), 2)]
+    return v[:3], v[3] if len(v) > 3 else 1.0
+
+
 def draw_tile(img, x, y, px, radius):
-    """Glaskachel samt Schatten des Mondes (Radius `radius`)."""
-    # Kachel: abgerundetes Quadrat, Abstand zur Kante innen negativ
-    half, corner = 0.94, 0.42
+    """Kachel aus demselben Glas wie Fenster und Widgets (DESIGN.md „echtes Glas“): Füllung, Licht
+    dahinter, Glanzlicht, Bauch, Haarlinie, Lichtkante, Körnung. Der Mond (Radius `radius`) wirft
+    einen weichen Schatten hinein."""
+    # Abgerundetes Quadrat, Abstand zur Kante innen negativ
+    half, corner = 0.94, 0.44
     qx, qy = np.abs(x) - (half - corner), np.abs(y) - (half - corner)
     dist = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - corner
     inside = np.clip(0.5 - dist / px, 0, 1)
-    top, bottom, a_top, a_bottom = TILE
-    t = smooth(-1, 1, y)
-    over(img, np.array(bottom) * (1 - t[..., None]) + np.array(top) * t[..., None], inside * (a_bottom + (a_top - a_bottom) * t))
-    line = inside * (1 - smooth(0.0, 0.035, -dist))
-    over(img, (0.90, 0.93, 1.0), line * (EDGE * (0.45 + 0.55 * smooth(-1.2, 1.2, y - x))))
 
-    # Spiegelungen auf dem Glas: zwei schräge Lichtstreifen, heller Bogen oben, Gegenlicht unten rechts
-    slope = (x * 0.62 + y) / 1.177
-    fade = 0.35 + 0.65 * smooth(-0.9, 0.9, y)
-    band = smooth(0.36, 0.385, slope) * (1 - smooth(0.735, 0.76, slope)) + 0.7 * smooth(0.235, 0.255, slope) * (1 - smooth(0.30, 0.32, slope))
-    over(img, (1.0, 1.0, 1.0), inside * band * 0.30 * fade)
-    arc = smooth(0.0, 0.10, -dist) * (1 - smooth(0.10, 0.34, -dist)) * smooth(0.1, 1.0, y)
-    over(img, (1.0, 1.0, 1.0), inside * arc * 0.20)
-    glow = np.exp(-((x - 0.80) ** 2 + (y + 0.84) ** 2) / 0.10)
-    over(img, (0.80, 0.86, 1.0), inside * glow * 0.34)
+    # Milchglas wie eine aktive Titelleiste, dichter als das Dock darunter
+    fill, a = token("surface-raised")
+    over(img, fill, inside * a)
+    # Leuchtflecken, wie sie durch jedes Nocta-Glas scheinen
+    for name, cx, cy, r, k in (("glow-lagoon", -0.75, 0.80, 1.45, 0.62), ("glow-coral", 0.95, -0.80, 1.15, 0.46)):
+        d = np.clip(1 - np.hypot(x - cx, y - cy) / r, 0, 1)
+        over(img, token(name)[0], inside * k * d * d * (3 - 2 * d))
+    # Dunkler Bauch unten, Glanzlicht oben links
+    over(img, (0, 0, 0), inside * token("belly")[1] * smooth(0.15, -0.95, y))
+    sheen, a = token("sheen")
+    over(img, sheen, inside * a * 1.5 * np.exp(-((x + 0.55) ** 2 + (y - 0.80) ** 2) / 0.38))
 
-    # Weicher Schatten des Mondes auf der Kachel
-    d = np.hypot(x, y + 0.045)
-    over(img, (0.02, 0.02, 0.06), inside * 0.42 * (1 - smooth(radius * 0.86, radius * 1.22, d)))
+    # Weicher Schatten des Mondes
+    d = np.hypot(x - 0.02, y + 0.06) / radius
+    over(img, (0.02, 0.04, 0.07), inside * 0.50 * (1 - smooth(0.80, 1.38, d)))
+
+    # Gewölbte Kante: oben links und unten rechts hell, dazwischen frei; darüber die Haarlinie
+    corner_light = np.clip(np.abs(y - x) / 1.7, 0, 1) ** 1.6
+    bevel = 1 - smooth(0.0, 0.15, -dist)
+    over(img, (1, 1, 1), inside * bevel * 0.13 * corner_light)
+    line = inside * (1 - smooth(0.008, 0.022, -dist))
+    over(img, (1, 1, 1), line * (0.16 + 0.42 * corner_light))
+    # Mattglas-Körnung
+    grain = np.random.default_rng(5).normal(0, 0.016, (FULL // 3, FULL // 3)).repeat(3, 0).repeat(3, 1)
+    img[..., :3] = np.clip(img[..., :3] + (grain * inside)[..., None] * img[..., 3:], 0, img[..., 3:])
 
 
 def draw(tile=True):
@@ -94,8 +108,8 @@ def draw(tile=True):
         along = ((u - cx) * ax[0] + (v - cy) * ax[1]) / max(np.sqrt(1 - k * k), 0.35)
         across = -(u - cx) * ax[1] + (v - cy) * ax[0]
         e = np.hypot(along, across) / r
-        floor = np.maximum(floor, deep * (1 - smooth(0.78, 1.02, e)))
-        wall = np.exp(-(((e - 0.93) / 0.11) ** 2)) * deep
+        floor = np.maximum(floor, deep * (1 - smooth(0.55, 1.08, e)))
+        wall = np.exp(-(((e - 0.93) / 0.17) ** 2)) * deep
         gx += wall * (u - cx) / r
         gy += wall * (v - cy) / r
     light = np.array([-0.50, 0.62, 0.60])
@@ -103,13 +117,16 @@ def draw(tile=True):
     # Innenwand: die dem Licht abgewandte Seite oben links dunkel, unten rechts hell
     relief = -(gx * light[0] + gy * light[1])
     shade = 0.115 + 0.235 * diffuse
-    shade = shade * (1 - 0.34 * floor) + 0.085 * relief
-    col = np.clip(shade, 0, 1)[..., None] * np.array([0.93, 0.95, 1.16])
+    shade = shade * (1 - 0.34 * floor) + 0.050 * relief
+    col = np.clip(shade, 0, 1)[..., None] * np.array([0.90, 0.98, 1.10])
     # Ein wenig Reflexion: breiter matter Schimmer und ein dünner Lichtsaum
     sheen = np.exp(-((u + 0.38) ** 2 + (v - 0.48) ** 2) / 0.16)
     col += (0.10 * sheen)[..., None] * np.array([0.9, 0.93, 1.0])
     rim = smooth(0.90, 1.0, np.sqrt(rr)) * (0.10 + 0.34 * smooth(-0.2, 1.1, (v - u) / 1.4142))
-    col += rim[..., None] * np.array([0.85, 0.90, 1.0])
+    col += rim[..., None] * np.array([0.80, 0.95, 1.0])
+    # Unten rechts streift ihn das warme Licht aus dem Glas
+    warm = smooth(0.80, 1.0, np.sqrt(rr)) * smooth(0.45, 1.0, (u - v) / 1.4142)
+    col += (0.20 * warm)[..., None] * np.array(token("glow-coral")[0])
     over_a = np.clip((1 - np.sqrt(rr)) * radius / px + 0.5, 0, 1)[..., None]
     img[..., :3] = img[..., :3] * (1 - over_a) + np.clip(col, 0, 1) * over_a
     img[..., 3:] = img[..., 3:] * (1 - over_a) + over_a
