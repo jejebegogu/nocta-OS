@@ -24,11 +24,7 @@ pub fn dir() -> Option<PathBuf> {
     let conf = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
     let named = std::fs::read_to_string(conf.join("user-dirs.dirs")).ok().and_then(|t| user_dir(&t, &home));
     // Zeigt der Eintrag auf den persönlichen Ordner, ist der Schreibtisch abgeschaltet
-    named
-        .into_iter()
-        .filter(|d| *d != home)
-        .chain(["Schreibtisch", "Desktop"].map(|n| home.join(n)))
-        .find(|d| d.is_dir())
+    named.into_iter().filter(|d| *d != home).chain(["Schreibtisch", "Desktop"].map(|n| home.join(n))).find(|d| d.is_dir())
 }
 
 fn user_dir(conf: &str, home: &Path) -> Option<PathBuf> {
@@ -129,7 +125,9 @@ pub fn icon_svg(kind: &str) -> String {
     } else {
         let sign = match kind {
             "image" => r#"<path d="M16 28L22 21L26 25L30 20L38 28"/><circle cx="20" cy="15" r="2" class="f"/>"#,
-            "audio" => r#"<path d="M24 26V13L33 11V24"/><circle cx="22" cy="26" r="2.5" class="f"/><circle cx="31" cy="24" r="2.5" class="f"/>"#,
+            "audio" => {
+                r#"<path d="M24 26V13L33 11V24"/><circle cx="22" cy="26" r="2.5" class="f"/><circle cx="31" cy="24" r="2.5" class="f"/>"#
+            }
             "video" => r#"<path d="M23 13L33 19.5L23 26Z" class="f"/>"#,
             "code" => r#"<path d="M22 14L17 19.5L22 25M32 14L37 19.5L32 25"/>"#,
             "archive" => r#"<path d="M27 9H29M27 13H29M27 17H29M27 21H29M27 25H29M27 29H29"/>"#,

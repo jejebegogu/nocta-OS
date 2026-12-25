@@ -253,6 +253,7 @@ impl App {
             Kind::Clock => chrono::Local::now().format("%Y%m%d%H%M").to_string(),
             Kind::Calendar => format!("{}{}", chrono::Local::now().date_naive(), self.live.month),
             Kind::System => format!("{:?}{}", self.live.load.last(), self.live.load.len()),
+            Kind::Build => format!("{:?}{}", self.live.build(), nocta_shell::timers::now_ms() / 60_000),
             Kind::Notes => format!("{:?}{}", w.note, focus && self.caret_on()),
             k => k.page().map(|p| self.live.page_key(p, true)).unwrap_or_default(),
         };
@@ -326,8 +327,8 @@ impl App {
         let view = widgets::View { kind: w.item.kind, live: &self.live, frame, note: &w.note, focus, caret_on, lifted };
         let (c, hits) = widgets::draw(&view, &mut w.fx, w.scale as f32);
         w.hits = hits;
-        // Fallende Flocken bewegen sich nur, solange man hinsieht
-        let alive = w.fx.moving || (moves && w.item.kind == Kind::Weather && w.pointer.is_some());
+        // Fallende Flocken und der Hammer bewegen sich nur, solange man hinsieht
+        let alive = w.fx.moving || (moves && matches!(w.item.kind, Kind::Weather | Kind::Build) && w.pointer.is_some());
         let (pw, ph) = (c.pm.width() as i32, c.pm.height() as i32);
         let size = (pw / w.scale, ph / w.scale);
         if size != w.size {
@@ -528,7 +529,7 @@ impl App {
         let Some(m) = self.menu.take() else { return };
         match a {
             Act::Widgets => {
-                let rows = Kind::ALL.into_iter().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
+                let rows = Kind::offered().map(|k| (Row::item(k.name()), Some(Act::Add(k)))).collect();
                 self.open_menu(m.output, m.at, tr("Widget hinzufügen").into(), rows);
             }
             Act::File(a) => {
@@ -632,6 +633,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = wake.send(());
     }));
     live.remember_calc("schreibtisch");
+    let wake = tx.clone();
+    live.spawn_build(
+        || Layout::load().items.iter().any(|i| i.kind == Kind::Build),
+        move || {
+            let _ = wake.send(());
+        },
+    );
     live.spawn_slow(
         || {
             let l = Layout::load();

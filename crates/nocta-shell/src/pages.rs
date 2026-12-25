@@ -1,6 +1,7 @@
 //! Inhalte der Insel und der Desktop-Widgets. Jede Seite zeichnet sich in ein Rechteck und meldet
 //! ihre Klickflächen ([`Hit`]); ausgeführt werden sie in `live.rs`.
 
+use crate::build_vm::{self, End, Show, Vm};
 use crate::calc;
 use crate::canvas::{fade, mix, rgb, smooth, Fx, Rect, Ui};
 use crate::levels::BANDS;
@@ -49,6 +50,10 @@ pub enum Hit {
     Calendar,
     System,
     Text,
+    /// Bau-VM: weitermachen, anhalten, Lauf bei GitHub ansehen
+    BuildStart,
+    BuildPause,
+    BuildLog,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -156,6 +161,7 @@ pub enum Glyph {
     Copy,
     Check,
     Close,
+    Hammer,
 }
 
 type C = crate::canvas::Canvas;
@@ -241,6 +247,11 @@ pub fn glyph(c: &mut C, g: Glyph, x: f32, y: f32, s: f32, col: Color) {
         Glyph::Copy => {
             c.outline(Rect::new(x - 5.5 * s, y - 2.5 * s, 8.5 * s, 8.5 * s), 2.0 * s, w, col);
             l(c, &[(-2.0, -5.5), (4.0, -5.5), (5.5, -4.0), (5.5, 2.0)]);
+        }
+        Glyph::Hammer => {
+            let head = [p(-5.6, -1.6), p(-1.2, -6.0), p(2.2, -5.4), p(3.6, -2.4), p(0.4, 0.8), p(-1.4, -1.0), p(-3.6, 0.6)];
+            c.solid(&head, 1.0 * s, col);
+            c.line(&[p(0.6, -1.4), p(6.0, 5.6)], 2.4 * s, col);
         }
         Glyph::Check => l(c, &[(-5.0, 0.5), (-1.5, 4.0), (5.0, -3.5)]),
         Glyph::Close => {
@@ -969,6 +980,92 @@ pub fn system(ui: &mut Ui<Hit>, r: Rect, live: &Live) {
             ui.c.solid(&area, 0.0, fade(col, 0.18));
             ui.c.line(&pts, 1.5, col);
         }
+    }
+}
+
+/// Bau-VM: woran sie arbeitet, wie weit sie ist, anhalten und weitermachen
+pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
+    let t = tokens();
+    let state = live.build();
+    let now = now_ms() / 1000;
+    let show = state.show(now);
+    let (title, sub, col) = match show {
+        Show::Building(j) => (tr("Baut gerade"), j.title.clone(), accent()),
+        Show::Idle(Some(j)) => match j.end {
+            Some(End::Good) => (tr("Fertig, wartet auf Arbeit"), j.title.clone(), t.color("success")),
+            Some(End::Cancelled) => (tr("Bau abgebrochen"), j.title.clone(), dim()),
+            _ => (tr("Bau gescheitert, GitHub übernimmt"), j.title.clone(), t.color("warning")),
+        },
+        Show::Idle(None) => (tr("Wartet auf Arbeit"), tr("Seit dem Start kam noch kein Bau an.").into(), dim()),
+        Show::Vm(Vm::Off) => (tr("Pausiert"), tr("Bis zur nächsten Anmeldung baut GitHub.").into(), dim()),
+        Show::Vm(Vm::Stopping) => (tr("Hält an …"), tr("Die VM fährt herunter.").into(), dim()),
+        Show::Vm(Vm::Starting) => (tr("Startet …"), tr("Die VM fährt hoch.").into(), accent()),
+        Show::Vm(Vm::Failed) => (tr("VM startet nicht"), tr("So lange baut GitHub.").into(), t.color("danger")),
+        Show::Vm(Vm::Unread) => (tr("Nocta-Bau"), String::new(), dim()),
+        Show::Vm(Vm::Missing) => {
+            return empty(ui, r, Glyph::Hammer, tr("Keine Bau-VM"), tr("Auf diesem PC ist keine eingerichtet."), None);
+        }
+        Show::Vm(Vm::Unknown | Vm::On) => {
+            return empty(ui, r, Glyph::Hammer, tr("Kein Stand"), tr("Der Systemdienst antwortet gerade nicht."), None);
+        }
+    };
+    let building = matches!(show, Show::Building(_));
+
+    // Kopf: Zeichen in einer Scheibe, Zustand, Änderung
+    let (ix, iy) = (r.x + 19.0, r.y + 19.0);
+    ui.c.circle(ix, iy, 19.0, fade(col, 0.18));
+    let swing = if building { (f.time * 7.0).sin().max(0.0) * 2.0 } else { 0.0 };
+    glyph(ui.c, Glyph::Hammer, ix, iy - swing, 1.25, col);
+    let tx = r.x + 50.0;
+    let mut right = r.x + r.w;
+    if let Show::Building(j) = show {
+        let s = build_vm::span(now - j.start);
+        ui.c.right(&s, BODY, Medium, right, r.y + 10.0, dim());
+        right -= ui.c.width(&s, BODY, Medium) + 10.0;
+    }
+    let title = ui.c.ellipsize(title, 15.0, SemiBold, right - tx);
+    ui.c.text(&title, 15.0, SemiBold, tx, r.y + 10.0, ink());
+    let sub = ui.c.ellipsize(&sub, BODY, Medium, r.x + r.w - tx);
+    ui.c.text(&sub, BODY, Medium, tx, r.y + 30.0, dim());
+
+    // Mitte: Schritte beim Bauen, sonst wann der letzte Bau war
+    let y = r.y + 56.0;
+    match show {
+        Show::Building(j) => {
+            let n = build_vm::STEPS as f32;
+            let w = (r.w - 5.0 * (n - 1.0)) / n;
+            let m = &t.motion;
+            let at = ui.fx.glide("build", j.step as f32, m.slow, m.ease_out);
+            for i in 0..build_vm::STEPS {
+                let q = Rect::new(r.x + i as f32 * (w + 5.0), y - 3.0, w, 6.0);
+                ui.c.rrect(q, 3.0, fade(ink(), 0.14));
+                // Fertige Schritte voll, der laufende halb hell; wie weit er ist, weiß niemand
+                let (done, on) = ((at - 1.0 - i as f32).clamp(0.0, 1.0), (at - i as f32).clamp(0.0, 1.0));
+                let glow = 0.45 + 0.15 * (f.time * 3.0).sin();
+                ui.c.rrect(q, 3.0, fade(accent(), on * (glow + (1.0 - glow) * done)));
+            }
+            let step = tf!("Schritt {} von {}: {}", "Step {} of {}: {}", j.step, build_vm::STEPS, build_vm::step_name(j.step));
+            ui.c.text(&step, SMALL, Medium, r.x, y + 16.0, faint());
+        }
+        Show::Idle(Some(j)) => {
+            let (ago, took) = (build_vm::span(now - j.at), build_vm::span(j.at - j.start));
+            let s = if now - j.at < 60 {
+                tf!("Gerade eben, Dauer {took}", "Just now, took {took}")
+            } else {
+                tf!("Vor {ago}, Dauer {took}", "{ago} ago, took {took}")
+            };
+            ui.c.text(&s, SMALL, Medium, r.x, y + 8.0, faint());
+        }
+        _ => {}
+    }
+
+    let row = Rect::new(r.x, r.y + r.h - 32.0, r.w, 32.0);
+    let log = (tr("Bei GitHub ansehen"), Hit::BuildLog, false);
+    match state.vm {
+        Vm::On => buttons(ui, row, &[log, (tr("Pausieren"), Hit::BuildPause, true)]),
+        Vm::Off | Vm::Failed => buttons(ui, row, &[log, (tr("Weitermachen"), Hit::BuildStart, true)]),
+        // Während sie umschaltet, gibt es nichts zu drücken
+        _ => buttons(ui, row, &[log]),
     }
 }
 
