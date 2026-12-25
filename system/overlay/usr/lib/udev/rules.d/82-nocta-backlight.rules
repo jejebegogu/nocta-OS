@@ -1,0 +1,3 @@
+# Nocta (D-147): Bildschirmhelligkeit für die Gruppe video beschreibbar. Rückfall, falls logind das
+# Setzen ablehnt (Sitzung nicht aktiv); normalerweise geht der Regler über logind.
+ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/usr/bin/chgrp video /sys$devpath/brightness", RUN+="/usr/bin/chmod g+w /sys$devpath/brightness"
