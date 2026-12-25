@@ -5,6 +5,7 @@
 //! QML-Singleton für Shell und System-Apps erzeugen.
 
 pub mod look;
+pub mod menus;
 pub mod motion;
 pub mod picture;
 pub mod wallpaper;

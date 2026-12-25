@@ -1,4 +1,5 @@
 //! `nocta-design-gen qml` – gibt das QML-Theme-Singleton aus.
+//! `nocta-design-gen gtk3-css` / `firefox-css` – Menü-Stile für GTK 3 und Firefox (menus.rs).
 //! `nocta-design-gen check [datei]` – validiert eine Token-Datei.
 
 use nocta_design::{tokens, Tokens};
@@ -9,6 +10,14 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("qml") => {
             print!("{}", tokens().to_qml());
+            ExitCode::SUCCESS
+        }
+        Some("gtk3-css") => {
+            print!("{}", nocta_design::menus::gtk3_css(tokens()));
+            ExitCode::SUCCESS
+        }
+        Some("firefox-css") => {
+            print!("{}", nocta_design::menus::firefox_css(tokens()));
             ExitCode::SUCCESS
         }
         Some("check") => {
@@ -34,7 +43,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Benutzung: nocta-design-gen qml | check [datei]");
+            eprintln!("Benutzung: nocta-design-gen qml | gtk3-css | firefox-css | check [datei]");
             ExitCode::from(2)
         }
     }

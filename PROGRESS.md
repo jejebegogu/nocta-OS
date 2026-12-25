@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Rechtsklick-Menüs im Nocta-Look (Design-Thread)
+- GTK-3-Thema „Nocta“ und Firefox-Menüstil, beide aus den Tokens erzeugt (D-142). GTK 3
+  (gtk3-widget-factory) und Electron-Menüs headless geprüft. Firefox ließ sich im Container nicht
+  installieren: Stilvorlage und Autoconfig sind ungeprüft, bis jemand es am echten Rechner ansieht.
+- Firefox nimmt die Systemsprache (`intl.locale.requested` leer).
 ### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-138)
 - Dateien lassen sich im Dateimanager auf Ordner, Seitenleiste und Pfad ziehen, in ein anderes Fenster und in
   andere Apps, nativ wie über Xwayland, und von dort zurück. Stehenbleiben über einem Ordner öffnet ihn.

@@ -14,3 +14,6 @@ pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
 // (/etc/fonts/local.conf), nicht DejaVu als Ersatz
 pref("font.name.sans-serif.x-western", "Inter");
 pref("font.name.monospace.x-western", "JetBrains Mono");
+// Sprache der Oberfläche wie das System (leer = Systemsprache); Debian liefert Deutsch mit
+// firefox-esr-l10n-de, ohne diesen Wert bleibt Firefox aber oft Englisch
+pref("intl.locale.requested", "");
