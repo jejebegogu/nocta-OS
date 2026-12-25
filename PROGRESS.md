@@ -302,6 +302,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Terminal mit Dauerausgabe (Pixman mit zwei Bildschirmen, GLES mit 3440×1440): Foto pixelgleich mit
   dem Standbild, Esc bricht ab, danach läuft das Bild weiter. Auf echter Hardware (DRM) nicht geprüft.
 
+### 2026-12-25 · XML-Leser für Windows-Programme (Windows-Thread)
+- xmllite.dll mit IXmlReader, dazu Funktionen der C-Laufzeit mit Gebietsschema (`_l`). OneNote startet damit das Windows App
+  SDK durch und fragt als Nächstes nach Direct3D und Direct2D (KI-PE-075).
+- Nachweis: `modern_runtime` (64 und 32 Bit), Unit-Tests in xmllite.rs.
+
 ### 2026-12-25 · Startbedarf moderner Windows-Programme (Windows-Thread, D-160)
 - WinRT-Klassen aus dem Manifest, HSTRING-Aufbau wie C++/WinRT, veröffentlichte MSI-Komponenten, Domainnamen und
   Normalformen, ausführliche Angaben zum Aktivierungskontext, `_o_`-Namen der C-Laufzeit. Behoben: Die geratenen

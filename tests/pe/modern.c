@@ -1,7 +1,12 @@
 // Was moderne Programme (C++/WinRT, Windows App SDK) beim Start brauchen: Klassen aus dem eigenen
 // Manifest, selbst gebaute HSTRINGs, Angaben zum Aktivierungskontext, Domainnamen, Normalformen,
 // das Ende des Adressraums und die zweiten Namen der C-Laufzeit.
+#define COBJMACROS
+#define INITGUID
 #include <windows.h>
+#include <initguid.h>
+#include <shlwapi.h>
+#include <xmllite.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,6 +87,46 @@ static void names(void) {
     printf("normal=%d %x %d %d\n", n, out[0], is(1, L"\u00fc", -1), is(2, L"\u00fc", -1));
 }
 
+// xmllite: Knoten, Attribute, Namensräume und ein Fehler an seiner Stelle
+static void xml(void) {
+    static const char text[] = "<?xml version=\"1.0\" encoding=\"utf-8\"?><a xmlns='u' x='1&amp;2'><!--k--><b>t\xc3\xbc</b></a>";
+    IStream *s = SHCreateMemStream((const BYTE *)text, sizeof text - 1);
+    IXmlReader *r = NULL;
+    IUnknown *in = NULL;
+    HRESULT(WINAPI *create)(REFIID, void **, IMalloc *) = proc("xmllite.dll", "CreateXmlReader");
+    HRESULT(WINAPI *input)(IUnknown *, IMalloc *, LPCWSTR, BOOL, LPCWSTR, IUnknown **) =
+        proc("xmllite.dll", "CreateXmlReaderInputWithEncodingName");
+    HRESULT h = create(&IID_IXmlReader, (void **)&r, NULL);
+    printf("xml=%lx", h);
+    printf(" %lx", input((IUnknown *)s, NULL, L"utf-8", FALSE, NULL, &in));
+    printf(" %lx", IXmlReader_SetInput(r, in));
+    XmlNodeType t;
+    while (IXmlReader_Read(r, &t) == S_OK) {
+        const wchar_t *name, *value;
+        UINT depth, n;
+        IXmlReader_GetLocalName(r, &name, NULL);
+        IXmlReader_GetValue(r, &value, &n);
+        IXmlReader_GetDepth(r, &depth);
+        printf(" %d:%ls:%u:%u", t, name, n, depth);
+        if (t == XmlNodeType_Element && IXmlReader_MoveToAttributeByName(r, L"x", NULL) == S_OK) {
+            IXmlReader_GetValue(r, &value, &n);
+            printf("[%ls]", value);
+        }
+    }
+    printf(" ende=%d\n", IXmlReader_IsEOF(r));
+    IUnknown_Release(in);
+    ULONG left = IXmlReader_Release(r);
+    printf("frei=%lu %lu\n", left, IStream_Release(s));
+    s = SHCreateMemStream((const BYTE *)"<a><b></a>", 10);
+    create(&IID_IXmlReader, (void **)&r, NULL);
+    IXmlReader_SetInput(r, (IUnknown *)s);
+    int good = 0;
+    while ((h = IXmlReader_Read(r, NULL)) == S_OK) good++;
+    printf("kaputt=%d %lx\n", good, h);
+    IXmlReader_Release(r);
+    IStream_Release(s);
+}
+
 static void misc(void) {
     MEMORY_BASIC_INFORMATION m;
     char *at = 0;
@@ -112,6 +157,12 @@ static void misc(void) {
     void *(__cdecl * get)(size_t) = proc("api-ms-win-crt-private-l1-1-0.dll", "_o_malloc");
     printf("laufzeit=%d %d\n", len ? (int)len("sechs!") : -1, get && get(16) != NULL);
 
+    void *(__cdecl * locale)(int, const char *) = proc("ucrtbase.dll", "_create_locale");
+    int(__cdecl * same)(const wchar_t *, const wchar_t *, void *) = proc("ucrtbase.dll", "_wcsicmp_l");
+    double(__cdecl * number)(const char *, void *) = proc("ucrtbase.dll", "_atof_l");
+    void *c = locale(0, "C");
+    printf("schema=%d %d %d %g\n", c != NULL, locale(0, "de-DE") == NULL, same(L"Ab", L"aB", c), number("2.5", c));
+
     CoInitialize(NULL);
     MULTI_QI q[2] = {{&LINK_W, NULL, 0}, {&FACTORY, NULL, 0}};
     create_ex_t create = proc("ole32.dll", "CoCreateInstanceEx");
@@ -132,6 +183,7 @@ int main(void) {
     classes();
     context();
     names();
+    xml();
     misc();
     return 0;
 }

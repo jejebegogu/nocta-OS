@@ -1206,6 +1206,11 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IsMouseInPointerEnabled (nein), EnableMouseInPointer (lehnt Einschalten ab). **imm32:** ImmDisableIME. **shlwapi:**
   PathIsFileSpecA/W. **vcruntime140:** __AdjustPointer, __C_specific_handler_noexcept. **ucrtbase,
   api-ms-win-crt-private:** alle Laufzeitfunktionen auch mit dem Vorsatz `_o_`. Grenzen: KI-PE-053, KI-PE-075.
+- **XML lesen (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
+  CreateXmlReaderInputWithEncodingName, CreateXmlReaderInputWithEncodingCodePage (UTF-8, UTF-16, ASCII, ISO-8859-1,
+  Windows-1252); CreateXmlWriter und CreateXmlWriterOutputWithEncodingName melden E_NOTIMPL. **ucrt:** _create_locale,
+  _wcreate_locale, _get_current_locale, _free_locale (nur „C“) und rund 60 Funktionen mit Endung `_l`. **kernel32:**
+  RaiseFailFastException. Grenzen: KI-PE-008, KI-PE-076.
 - **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
   **advapi32:** CreateWellKnownSid, IsWellKnownSid, ConvertStringSidToSidA/W, LookupAccountSidA/W,
   LookupAccountNameA/W, HKEY_USERS (der angemeldete Benutzer ist HKEY_CURRENT_USER). **shlwapi:**

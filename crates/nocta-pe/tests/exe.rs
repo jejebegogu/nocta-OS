@@ -2122,7 +2122,7 @@ fn office_start() {
 /// Aktivierungskontext, Domainnamen, Adressraum, zweite Namen der C-Laufzeit
 #[test]
 fn modern_runtime() {
-    let Some(exe) = build("modern", "modern", &["-lole32", "-ladvapi32"]) else { return };
+    let Some(exe) = build("modern", "modern", &["-lole32", "-ladvapi32", "-lshlwapi"]) else { return };
     let dll = exe.with_file_name("modernklasse.dll");
     let made =
         Command::new(mingw("gcc")).args(["-O2", "-shared", "-Wl,--kill-at", "-o"]).arg(&dll).arg(src_dir().join("modernklasse.c")).status();
@@ -2135,7 +2135,8 @@ fn modern_runtime() {
     let want = "klasse=0 4711\nfabrik=0 1 offen=0\nfremd=80040154\n\
         kontext=0 122 1 1 Modern.exe.MANIFEST 1\nbaugruppe=1 1 Modern.exe.MANIFEST\n\
         idn=23 xn--mnchen-3ya.example groesse=23 zurueck=16 1 falsch=0 123\nnormal=2 fc 1 0\n\
-        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n";
+        xml=0 0 0 17:xml:0:0 1:a:0:0[1&2] 8::1:1 1:b:0:1 3::2:2 15:b:0:1 15:a:0:0 ende=1\nfrei=0 0\nkaputt=2 c00cee3b\n\
+        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
 

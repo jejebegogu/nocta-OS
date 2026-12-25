@@ -571,6 +571,7 @@ pub fn exports() -> ExportTable {
     ]);
     v.push(("__stdio_common_vfprintf_s", __stdio_common_vfprintf as *const () as usize));
     v.push(("__stdio_common_vfwprintf_s", __stdio_common_vfwprintf as *const () as usize));
+    v.extend(super::crtextra::with_locale(&v));
     v
 }
 

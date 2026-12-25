@@ -30,6 +30,7 @@ mod cputopo;
 mod credentials;
 mod crl;
 mod crtextra;
+pub(crate) use crtextra::without_locale;
 mod crtfiles;
 pub mod crtmath;
 pub mod crtmisc;
@@ -132,6 +133,7 @@ pub mod wl;
 mod wow32k;
 mod ws2_32;
 mod wsacat;
+mod xmllite;
 pub mod xproc;
 
 use std::sync::Mutex;
@@ -429,6 +431,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "normaliz" => Some(normaliz::exports()),
+        "xmllite" => Some(xmllite::exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "netapi32" => Some(netapi::netapi32_exports()),
         "dhcpcsvc" => Some(netapi::dhcpcsvc_exports()),

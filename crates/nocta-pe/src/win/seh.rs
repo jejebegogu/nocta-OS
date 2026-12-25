@@ -937,6 +937,18 @@ unsafe extern "win64" fn UnhandledExceptionFilter(ptrs: *mut ExceptionPointers) 
     exit_with(rec, true)
 }
 
+/// Programm sofort beenden, ohne Behandler zu fragen. Ohne eigenen Record gilt
+/// STATUS_FAIL_FAST_EXCEPTION mit der Adresse des Aufrufs aus dem Kontext.
+unsafe extern "win64" fn RaiseFailFastException(rec: usize, _ctx: usize, _flags: u32) {
+    if rec == 0 {
+        exit_with(&ExceptionRecord::new(0xC000_0602, 1, 0, &[]), true);
+    }
+    if crate::wow::active() {
+        super::seh32::exit_with(rec, true);
+    }
+    exit_with(&*(rec as *const ExceptionRecord), true)
+}
+
 /// RtlPcToFileHeader: Image-Basis zu einer Adresse.
 unsafe extern "win64" fn RtlPcToFileHeader(pc: u64, base: *mut u64) -> u64 {
     let b = unwind::image_for(pc).map_or(0, |i| i.base as u64);
@@ -963,6 +975,7 @@ pub fn kernel32_exports() -> super::ExportTable {
         ("AddVectoredContinueHandler", AddVectoredContinueHandler as *const () as usize),
         ("RemoveVectoredContinueHandler", RemoveVectoredContinueHandler as *const () as usize),
         ("UnhandledExceptionFilter", UnhandledExceptionFilter as *const () as usize),
+        ("RaiseFailFastException", RaiseFailFastException as *const () as usize),
     ]
 }
 
