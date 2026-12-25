@@ -61,12 +61,22 @@ fn statvfs(path: &Path) -> Option<(u64, u64)> {
     Some((st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize))
 }
 
+/// Stand aus dem Paket (D-141, /usr/share/nocta/version, erste Zeile „Pre-Alpha 0.N“) statt
+/// „(Entwicklung)“ aus dem ISO-Abbild: „Nocta Pre-Alpha 0.48“.
+pub fn with_release_name(os: Option<String>, version_file: Option<String>) -> Option<String> {
+    let name = version_file.as_deref().and_then(|v| v.lines().next()).map(str::trim).filter(|n| !n.is_empty());
+    match (os, name) {
+        (Some(o), Some(n)) if o.starts_with("Nocta") => Some(format!("Nocta {n}")),
+        (o, _) => o,
+    }
+}
+
 pub fn read() -> Info {
     let rd = |p: &str| std::fs::read_to_string(p).ok();
     let (cpu, cores) = rd("/proc/cpuinfo").map(|s| parse_cpu(&s)).unwrap_or((None, 0));
     let disk = statvfs(Path::new("/"));
     Info {
-        os: rd("/etc/os-release").and_then(|s| parse_os_release(&s)),
+        os: with_release_name(rd("/etc/os-release").and_then(|s| parse_os_release(&s)), rd("/usr/share/nocta/version")),
         kernel: rd("/proc/sys/kernel/osrelease").map(|s| s.trim().to_string()),
         host: rd("/proc/sys/kernel/hostname").map(|s| s.trim().to_string()),
         cpu,
@@ -80,6 +90,14 @@ pub fn read() -> Info {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_name_from_package() {
+        let os = Some("Nocta (Entwicklung)".to_string());
+        assert_eq!(with_release_name(os.clone(), Some("Pre-Alpha 0.48\n1:0.48.1\n".into())).as_deref(), Some("Nocta Pre-Alpha 0.48"));
+        assert_eq!(with_release_name(os.clone(), None), os);
+        assert_eq!(with_release_name(Some("Debian".into()), Some("Pre-Alpha 0.48".into())).as_deref(), Some("Debian"));
+    }
 
     #[test]
     fn parsers() {

@@ -1587,3 +1587,12 @@ die Platte).
 `nocta-terminal` (neu: `--title T` vor `-e` für einen festen Titel). foot bleibt installiert,
 ist aber in Starter und Dock versteckt (NoDisplay) und springt nur ein, wenn nocta-terminal fehlt.
 Ein angeheftetes foot im Dock wird zum Nocta-Terminal. `NOCTA_TERMINAL` überschreibt weiterhin.
+
+## D-141 · 2026-12-25 · angenommen · Lesbare Versionsnamen „Pre-Alpha 0.N“
+**Kontext:** Updates hießen 0.JJJJMMTT.HHMMSS. Wunsch: Namen wie „Pre-Alpha 0.48“.
+**Entscheidung:** build-deb.sh zählt die Commits der Hauptlinie (`git rev-list --count
+--first-parent`, Start 0.48 am 2026-12-25) und nennt den Stand „Pre-Alpha 0.N“. Paketversion
+`1:0.N.JJJJMMTTHHMMSS`: Die Epoche 1 liegt über allen alten Versionen, apt aktualisiert also
+weiter; der Zeitstempel trennt mehrere Bauten desselben Stands. Der Name steht in der
+Paketbeschreibung (`dpkg -s nocta-desktop`), in /usr/share/nocta/version und unter
+Einstellungen → System („Nocta Pre-Alpha 0.N“).
