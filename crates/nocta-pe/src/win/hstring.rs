@@ -4,36 +4,48 @@
 //! Quellen: Microsoft-Dokumentation zu WindowsCreateString, WindowsCreateStringReference,
 //! WindowsDuplicateString, WindowsDeleteString, WindowsGetStringRawBuffer, WindowsGetStringLen.
 //!
-//! Ein HSTRING ist undurchsichtig; NULL steht für die leere Zeichenkette. Verweise
-//! (…StringReference) liegen im HSTRING_HEADER des Programms und werden nicht freigegeben.
+//! NULL steht für die leere Zeichenkette. Der Aufbau ist fest: C++/WinRT legt HSTRINGs selbst an,
+//! zählt und löscht sie, ohne diese DLL zu fragen (Microsofts cppwinrt, `strings/base_string.h`,
+//! `hstring_header` und `shared_hstring_header`). Verweise (…StringReference) liegen im
+//! HSTRING_HEADER des Programms und werden nicht freigegeben.
 
 use super::heap;
 use crate::wow;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const E_POINTER: i32 = 0x8000_4003_u32 as i32;
 const E_INVALIDARG: i32 = 0x8007_0057_u32 as i32;
 const E_OUTOFMEMORY: i32 = 0x8007_000E_u32 as i32;
 
-/// Kopf vor dem Text: Art, Länge, Zähler. Beim Verweis liegt er im HSTRING_HEADER (mindestens
-/// 20 Byte), dahinter der Zeiger auf den fremden Text.
+/// Kopf: Merkmale, Länge, zwei freie Felder, Zeiger auf den Text. Bei eigenen Texten folgen der
+/// Zähler und der Text selbst.
 const REFERENCE: u32 = 1;
-const OWNED: u32 = 2;
-const HEAD: usize = 12;
+const PTR: usize = 16;
 
+fn count_at() -> usize {
+    PTR + wow::ptr_size()
+}
 unsafe fn field(h: usize, i: usize) -> *mut u32 {
     (h as *mut u32).add(i)
 }
+unsafe fn owned(h: usize) -> bool {
+    h != 0 && field(h, 0).read_unaligned() & REFERENCE == 0
+}
+/// Zähler eines eigenen Textes; ausgerichtet, weil der Heap 16-Byte-Grenzen liefert
+unsafe fn count<'a>(h: usize) -> &'a AtomicU32 {
+    &*((h + count_at()) as *const AtomicU32)
+}
 unsafe fn text(h: usize) -> (*const u16, u32) {
-    static EMPTY: u16 = 0;
+    static EMPTY: [u8; 2] = [0; 2];
     if h == 0 {
-        return (&EMPTY, 0);
+        return (wow::low_static(&EMPTY) as *const u16, 0);
     }
-    let len = field(h, 1).read_unaligned();
-    if field(h, 0).read_unaligned() == REFERENCE {
-        (wow::get_ptr((h + HEAD) as *const u8) as *const u16, len)
-    } else {
-        ((h + HEAD) as *const u16, len)
-    }
+    (wow::get_ptr((h + PTR) as *const u8) as *const u16, field(h, 1).read_unaligned())
+}
+/// Inhalt eines HSTRING des Programms
+pub(super) unsafe fn to_string(h: usize) -> String {
+    let (s, n) = text(h);
+    String::from_utf16_lossy(std::slice::from_raw_parts(s, n as usize))
 }
 unsafe fn create(s: *const u16, len: u32, out: *mut u8) -> i32 {
     if out.is_null() || (s.is_null() && len > 0) {
@@ -44,15 +56,19 @@ unsafe fn create(s: *const u16, len: u32, out: *mut u8) -> i32 {
         return 0;
     }
     let n = len as usize;
-    let h = heap::malloc(HEAD + 2 * n + 2) as usize;
+    let head = count_at() + 4;
+    // Derselbe Heap wie HeapAlloc(GetProcessHeap()): Das Programm gibt den Text selbst frei
+    let h = heap::malloc(head + 2 * n + 2) as usize;
     if h == 0 {
         return E_OUTOFMEMORY;
     }
-    for (i, v) in [OWNED, len, 1].into_iter().enumerate() {
+    for (i, v) in [0, len, 0, 0].into_iter().enumerate() {
         field(h, i).write_unaligned(v);
     }
-    std::ptr::copy_nonoverlapping(s as *const u8, (h + HEAD) as *mut u8, 2 * n);
-    ((h + HEAD + 2 * n) as *mut u16).write_unaligned(0);
+    wow::put_ptr((h + PTR) as *mut u8, h + head);
+    count(h).store(1, Ordering::SeqCst);
+    std::ptr::copy_nonoverlapping(s as *const u8, (h + head) as *mut u8, 2 * n);
+    ((h + head + 2 * n) as *mut u16).write_unaligned(0);
     wow::put_ptr(out, h);
     0
 }
@@ -74,7 +90,9 @@ unsafe extern "win64" fn WindowsCreateStringReference(s: *const u16, len: u32, h
     }
     field(header, 0).write_unaligned(REFERENCE);
     field(header, 1).write_unaligned(len);
-    wow::put_ptr((header + HEAD) as *mut u8, s as usize);
+    field(header, 2).write_unaligned(0);
+    field(header, 3).write_unaligned(0);
+    wow::put_ptr((header + PTR) as *mut u8, s as usize);
     wow::put_ptr(out, header);
     0
 }
@@ -82,9 +100,8 @@ unsafe extern "win64" fn WindowsDuplicateString(h: usize, out: *mut u8) -> i32 {
     if out.is_null() {
         return E_INVALIDARG;
     }
-    if h != 0 && field(h, 0).read_unaligned() == OWNED {
-        // Zähler ist ausgerichtet: malloc liefert 16-Byte-Grenzen
-        (*(field(h, 2) as *const std::sync::atomic::AtomicU32)).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if owned(h) {
+        count(h).fetch_add(1, Ordering::SeqCst);
         wow::put_ptr(out, h);
         return 0;
     }
@@ -92,10 +109,7 @@ unsafe extern "win64" fn WindowsDuplicateString(h: usize, out: *mut u8) -> i32 {
     create(s, len, out)
 }
 unsafe extern "win64" fn WindowsDeleteString(h: usize) -> i32 {
-    if h != 0
-        && field(h, 0).read_unaligned() == OWNED
-        && (*(field(h, 2) as *const std::sync::atomic::AtomicU32)).fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1
-    {
+    if owned(h) && count(h).fetch_sub(1, Ordering::SeqCst) == 1 {
         heap::free(h as *mut u8);
     }
     0
@@ -150,6 +164,21 @@ mod tests {
             assert_eq!(WindowsCreateStringReference(s.as_ptr(), 5, head.as_mut_ptr() as usize, &mut c as *mut usize as *mut u8), 0);
             assert_eq!(WindowsGetStringRawBuffer(c, &mut n), s.as_ptr());
             assert_eq!(WindowsGetStringLen(0), 0);
+        }
+    }
+
+    /// Aufbau aus cppwinrt: Kopf mit Zeiger bei 16, Zähler dahinter, dann der Text
+    #[test]
+    fn aufbau_wie_cppwinrt() {
+        let s: Vec<u16> = "ab\0".encode_utf16().collect();
+        // SAFETY: eigene Puffer; die Lesestellen liegen im angelegten Block
+        unsafe {
+            let mut a = 0usize;
+            WindowsCreateString(s.as_ptr(), 2, &mut a as *mut usize as *mut u8);
+            assert_eq!([*field(a, 0), *field(a, 1), *field(a, 6)], [0, 2, 1]);
+            assert_eq!(*((a + 16) as *const usize), a + 28);
+            assert_eq!(std::slice::from_raw_parts((a + 28) as *const u16, 3), &s[..]);
+            WindowsDeleteString(a);
         }
     }
 }

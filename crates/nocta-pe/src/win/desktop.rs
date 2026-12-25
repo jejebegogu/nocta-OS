@@ -481,6 +481,31 @@ unsafe extern "win64" fn GetUserObjectInformationW(h: usize, index: i32, buf: *m
     TRUE
 }
 
+/// Nur UOI_TIMERPROC_EXCEPTION_SUPPRESSION (7) auf dem eigenen Prozess mit FALSE: Ausnahmen in
+/// Zeitgeber-Rückrufen verschluckt Nocta ohnehin nie. Das Verschlucken selbst gibt es nicht.
+unsafe extern "win64" fn SetUserObjectInformationW(_h: usize, index: i32, info: *const u8, len: u32) -> Bool {
+    if info.is_null() || len < 4 || index != 7 {
+        teb::set_last_error(87);
+        return FALSE;
+    }
+    if (info as *const u32).read_unaligned() != 0 {
+        teb::set_last_error(120); // ERROR_CALL_NOT_IMPLEMENTED
+        return FALSE;
+    }
+    TRUE
+}
+/// Zeigereingaben (WM_POINTER…) aus der Maus erzeugen wir nicht; das Programm bekommt WM_MOUSE…
+extern "win64" fn EnableMouseInPointer(on: Bool) -> Bool {
+    if on != 0 {
+        teb::set_last_error(120);
+        return FALSE;
+    }
+    TRUE
+}
+extern "win64" fn IsMouseInPointerEnabled() -> Bool {
+    FALSE
+}
+
 pub fn user32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -496,6 +521,9 @@ pub fn user32_exports() -> super::ExportTable {
         SetThreadDesktop,
         CloseWindowStation,
         GetUserObjectInformationW,
+        SetUserObjectInformationW,
+        EnableMouseInPointer,
+        IsMouseInPointerEnabled,
         GetDpiForWindow,
         GetDpiForSystem,
         SetProcessDPIAware,
@@ -522,6 +550,10 @@ pub fn user32_exports() -> super::ExportTable {
 
 extern "win64" fn ImmGetContext(_hwnd: usize) -> usize {
     0
+}
+/// Einen IME gibt es im Programm nie, also ist er auch abgeschaltet
+extern "win64" fn ImmDisableIME(_thread: u32) -> Bool {
+    TRUE
 }
 extern "win64" fn ImmReleaseContext(_hwnd: usize, _c: usize) -> Bool {
     TRUE
@@ -612,6 +644,7 @@ pub fn imm32_exports() -> super::ExportTable {
         ImmGetIMEFileNameA,
         ImmGetIMEFileNameW,
         ImmReleaseContext,
+        ImmDisableIME,
         ImmIsIME,
         ImmAssociateContext,
         ImmAssociateContextEx,

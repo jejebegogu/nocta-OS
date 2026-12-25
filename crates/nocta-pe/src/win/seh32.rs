@@ -332,7 +332,7 @@ unsafe fn unhandled(rec: usize, ctx: usize) -> ! {
     exit_with(rec, true)
 }
 
-unsafe fn exit_with(rec: usize, report: bool) -> ! {
+pub(super) unsafe fn exit_with(rec: usize, report: bool) -> ! {
     let n = rd(rec, 16).min(15) as usize;
     let params: Vec<u64> = (0..n).map(|i| rd(rec, 20 + 4 * i) as u64).collect();
     let r = ExceptionRecord::new(rd(rec, 0), rd(rec, 4), rd(rec, 12) as u64, &params);

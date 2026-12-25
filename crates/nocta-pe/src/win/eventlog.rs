@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
 
 unsafe extern "win64" fn EventRegister(_guid: usize, _callback: usize, _ctx: usize, out: *mut u64) -> u32 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -44,6 +45,15 @@ unsafe extern "win64" fn RegisterEventSourceW(_server: *const u16, source: *cons
 }
 unsafe extern "win64" fn RegisterEventSourceA(_server: *const u8, source: *const u8) -> usize {
     register(str_a(source))
+}
+/// Lesen geht nicht: Einträge liegen im Protokoll des Systems, nicht im Format von Windows
+extern "win64" fn OpenEventLogW(_server: usize, _source: usize) -> usize {
+    teb::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
+    0
+}
+extern "win64" fn OpenEventLogA(_server: usize, _source: usize) -> usize {
+    teb::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
+    0
 }
 fn register(source: Option<String>) -> usize {
     let Some(s) = source else {
@@ -231,6 +241,8 @@ pub fn exports() -> super::ExportTable {
         EventWrite,
         EventWriteTransfer,
         RegisterEventSourceA,
+        OpenEventLogW,
+        OpenEventLogA,
         ReportEventA,
         RegisterEventSourceW,
         DeregisterEventSource,

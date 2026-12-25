@@ -475,13 +475,20 @@ pub(crate) unsafe extern "win64" fn VirtualQuery(addr: usize, info: *mut MemoryB
         teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
         return 0;
     }
+    // Oberhalb des Bereichs für Programme (dort liegt unter Linux z. B. vsyscall) gibt es nichts
+    // abzufragen; daran erkennen Programme beim Durchlaufen des Speichers das Ende
+    const END: usize = 1 << 47;
+    if addr >= END {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
     let r = mem::query(addr);
     info.write(MemoryBasicInformation {
         base_address: r.base,
         allocation_base: r.allocation_base,
         allocation_protect: r.allocation_protect,
         partition_id: 0,
-        region_size: r.size,
+        region_size: r.size.min(END - r.base),
         state: r.state,
         protect: r.protect,
         mem_type: r.mem_type,

@@ -375,6 +375,27 @@ pub(super) unsafe fn leave_catch() {
     }
 }
 
+/// vcruntime: Zeiger auf ein Objekt an die Lage einer Basisklasse anpassen (PMD)
+unsafe extern "win64" fn __AdjustPointer(p: u64, d: *const Pmd) -> u64 {
+    if p == 0 {
+        return 0;
+    }
+    adjust(p, d.read_unaligned())
+}
+/// vcruntime: __C_specific_handler in `noexcept`-Funktionen; fängt dort niemand, endet das Programm
+unsafe extern "win64" fn __C_specific_handler_noexcept(
+    rec: *mut ExceptionRecord,
+    frame: u64,
+    ctx: *mut Context,
+    dc: *mut DispatcherContext,
+) -> u32 {
+    let r = seh::__C_specific_handler(rec, frame, ctx, dc);
+    if r == DISPOSITION_CONTINUE_SEARCH && (*rec).flags & (EXCEPTION_UNWINDING | seh::EXCEPTION_EXIT_UNWIND) == 0 {
+        terminate("Ausnahme in einer noexcept-Funktion");
+    }
+    r
+}
+
 unsafe fn adjust(p: u64, d: Pmd) -> u64 {
     let mut r = p.wrapping_add(d.mdisp as i64 as u64);
     if d.pdisp >= 0 {
@@ -544,6 +565,8 @@ pub fn vcruntime_exports() -> super::ExportTable {
         ("_CxxThrowException", _CxxThrowException as *const () as usize),
         ("__CxxFrameHandler3", __CxxFrameHandler3 as *const () as usize),
         ("__CxxFrameHandler4", super::cxxeh4::__CxxFrameHandler4 as *const () as usize),
+        ("__AdjustPointer", __AdjustPointer as *const () as usize),
+        ("__C_specific_handler_noexcept", __C_specific_handler_noexcept as *const () as usize),
         ("__std_terminate", __std_terminate as *const () as usize),
     ]
 }

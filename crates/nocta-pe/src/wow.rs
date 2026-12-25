@@ -519,6 +519,19 @@ fn variadic_of(name: &str) -> Option<(usize, usize)> {
 
 /// 32-Bit-Sprungstelle für eine eingebaute Funktion (`addr` = win64-Adresse aus der Exporttabelle).
 pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
+    let name = name.strip_prefix("_o_").unwrap_or(name); // zweiter Name derselben Funktion (ucrtbase)
+    let known = |n: &str| sigs::SIGS.binary_search_by(|e| e.0.cmp(n)).is_ok();
+    // „_atof_l“ ist „atof“ mit einem Argument mehr, „_wcsicmp_l“ „_wcsicmp“
+    let name = match crate::win::without_locale(name) {
+        Some(n) if !known(name) => {
+            if known(n) {
+                n
+            } else {
+                &n[1..]
+            }
+        }
+        _ => name,
+    };
     // Funktionen mit Zeiger-Strukturen bekommen eine 32-Bit-Fassung (Stufe 2)
     let addr = crate::win::override32(dll, name).unwrap_or(addr);
     let stdcall = !is_cdecl_dll(dll);

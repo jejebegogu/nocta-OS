@@ -595,7 +595,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   GetThreadDesktop, OpenInputDesktop, OpenDesktopW, CloseDesktop, SwitchDesktop,
   SetThreadDesktop, CloseWindowStation, GetUserObjectInformationW (UOI_FLAGS/-NAME/-TYPE/
   -USER_SID-Länge). **kernel32:** CreateActCtxA/W, AddRefActCtx, ReleaseActCtx, ActivateActCtx,
-  DeactivateActCtx, GetCurrentActCtx, QueryActCtxW (Klassen 1 und 5, auch für Module),
+  DeactivateActCtx, GetCurrentActCtx, QueryActCtxW (Klassen 1, 2, 3 und 5, auch für Module),
   FindActCtxSectionStringW (KI-PE-031); GetProfileIntA/W, GetProfileStringA/W,
   WriteProfileStringA/W (C:\Windows\win.ini); GetThreadTimes; GetCompressedFileSizeA/W;
   GetSystemTimePreciseAsFileTime. LoadLibrary mit relativem Pfad samt Ordner
@@ -850,7 +850,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     ImpersonateAnonymousToken (lehnt ab), RevertToSelf, SetThreadErrorMode, GetThreadErrorMode,
     K32GetPerformanceInfo.
   - **Vorhanden, melden aber „gibt es nicht“ (KI-PE-053):** CreateDXGIFactory/1/2, D3D11CreateDevice,
-    RoGetActivationFactory, Uia-Funktionen, WcsGetDefaultColorProfile(Size). Dazu RoInitialize,
+    Uia-Funktionen, WcsGetDefaultColorProfile(Size). Dazu RoInitialize,
     RoUninitialize, RoOriginateErrorW, WcsGetUsePerUserProfiles, GetColorDirectoryW.
 
 - **Für Browser und Electron (2026-12-24, D-069, D-070), 64 und 32 Bit:**
@@ -1190,10 +1190,27 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
 - **Startbedarf von Office (2026-12-25, Tests `office_start` und `msi_dll_and_msiexec_from_programs`):**
   **kernel32/psapi:** K32GetProcessImageFileNameA/W (GetProcessImageFileNameA/W). CreateProcess nimmt leere Handles in
   STARTUPINFO hin, das Kind bekommt dafür einen leeren Strom. **ucrt:** __initialize_lconv_for_unsigned_char,
-  _resetstkoflw (meldet immer „nicht wiederhergestellt“). **msi:** MsiEnumClientsA/W, MsiSetExternalUIA/W;
-  MsiEnumComponentQualifiersA/W und MsiProvideQualifiedComponentA/W melden „Komponente unbekannt“. **Melden E_NOTIMPL,
+  _resetstkoflw (meldet immer „nicht wiederhergestellt“). **msi:** MsiEnumClientsA/W, MsiSetExternalUIA/W,
+  MsiEnumComponentQualifiersA/W, MsiProvideQualifiedComponentA/W, MsiProvideQualifiedComponentExA/W, MsiUseFeatureA/W,
+  MsiUseFeatureExA/W (Tabelle PublishComponent); alle Ordinalzahlen 5 bis 294. **Melden E_NOTIMPL,
   weil es den Fehlerdienst nicht gibt:** RegisterApplicationRecoveryCallback, UnregisterApplicationRecoveryCallback,
   WerRegisterFile, WerUnregisterFile, WerRegisterMemoryBlock, WerUnregisterMemoryBlock. Grenzen: KI-PE-075.
+- **Startbedarf moderner Programme (2026-12-25, D-161, Test `modern_runtime`, 64/32 Bit):**
+  **combase:** RoGetActivationFactory und RoActivateInstance für Klassen, die das Manifest des Programms nennt (in der EXE
+  oder als `Programm.exe.manifest` daneben); GetRestrictedErrorInfo, SetRestrictedErrorInfo. HSTRINGs haben den
+  öffentlichen Aufbau aus C++/WinRT, Programme legen sie auch selbst an. **normaliz, kernel32:** IdnToAscii, IdnToUnicode,
+  NormalizeString, IsNormalizedString. **ole32:** CoCreateInstanceEx (nur dieser Rechner). **kernel32:**
+  SetWaitableTimerEx; GetCurrentPackageId (kein Paket); VirtualQuery endet am Rand des Programmbereichs.
+  **advapi32:** GetTokenInformation mit TokenIsAppContainer; OpenEventLogA/W melden „nicht unterstützt“. **user32:**
+  GetMenuCheckMarkDimensions, SetUserObjectInformationW (nur UOI_TIMERPROC_EXCEPTION_SUPPRESSION aus),
+  IsMouseInPointerEnabled (nein), EnableMouseInPointer (lehnt Einschalten ab). **imm32:** ImmDisableIME. **shlwapi:**
+  PathIsFileSpecA/W. **vcruntime140:** __AdjustPointer, __C_specific_handler_noexcept. **ucrtbase,
+  api-ms-win-crt-private:** alle Laufzeitfunktionen auch mit dem Vorsatz `_o_`. Grenzen: KI-PE-053, KI-PE-075.
+- **XML lesen (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
+  CreateXmlReaderInputWithEncodingName, CreateXmlReaderInputWithEncodingCodePage (UTF-8, UTF-16, ASCII, ISO-8859-1,
+  Windows-1252); CreateXmlWriter und CreateXmlWriterOutputWithEncodingName melden E_NOTIMPL. **ucrt:** _create_locale,
+  _wcreate_locale, _get_current_locale, _free_locale (nur „C“) und rund 60 Funktionen mit Endung `_l`. **kernel32:**
+  RaiseFailFastException. Grenzen: KI-PE-008, KI-PE-076.
 - **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
   **advapi32:** CreateWellKnownSid, IsWellKnownSid, ConvertStringSidToSidA/W, LookupAccountSidA/W,
   LookupAccountNameA/W, HKEY_USERS (der angemeldete Benutzer ist HKEY_CURRENT_USER). **shlwapi:**

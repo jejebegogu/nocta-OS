@@ -11,6 +11,8 @@ use std::cell::Cell;
 const S_OK: i32 = 0;
 const S_FALSE: i32 = 1;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+const RPC_S_SERVER_UNAVAILABLE: i32 = 0x8007_06BAu32 as i32;
+const CO_S_NOTALLINTERFACES: i32 = 0x0008_0012;
 const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
 const E_POINTER: i32 = 0x8000_4003u32 as i32;
 const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154u32 as i32;
@@ -222,6 +224,40 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: 
         told.push(name);
     }
     REGDB_E_CLASSNOTREG
+}
+
+/// Ein Objekt anlegen und gleich nach mehreren Schnittstellen fragen. MULTI_QI: {IID*, Zeiger, HRESULT}
+unsafe extern "win64" fn CoCreateInstanceEx(clsid: *const u8, outer: usize, ctx: u32, server: usize, n: u32, qi: *mut u8) -> i32 {
+    const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46];
+    if qi.is_null() || n == 0 {
+        return E_INVALIDARG;
+    }
+    if server != 0 {
+        return RPC_S_SERVER_UNAVAILABLE; // Objekte auf anderen Rechnern gibt es nicht
+    }
+    let ps = crate::wow::ptr_size();
+    let entry = |i: u32| qi.add(i as usize * if ps == 8 { 24 } else { 12 });
+    // Mit einem äußeren Objekt darf nur IUnknown verlangt werden; der erste Zeiger zählt für alle
+    let mut unk = [0u8; 8];
+    let r = CoCreateInstance(clsid, outer, ctx, crate::wow::low_static(&IID_IUNKNOWN), unk.as_mut_ptr() as *mut usize);
+    let obj = crate::wow::get_ptr(unk.as_ptr());
+    let mut ok = 0;
+    for i in 0..n {
+        let e = entry(i);
+        crate::wow::put_ptr(e.add(ps), 0);
+        let hr = if r < 0 { r } else { super::comrest::method(obj, 0, &[crate::wow::get_ptr(e), e.add(ps) as usize]) as i32 };
+        (e.add(2 * ps) as *mut i32).write_unaligned(hr);
+        ok += (hr >= 0) as u32;
+    }
+    if r < 0 {
+        return r;
+    }
+    super::comrest::method(obj, 2, &[]);
+    match ok {
+        0 => E_NOINTERFACE as i32,
+        k if k == n => S_OK,
+        _ => CO_S_NOTALLINTERFACES,
+    }
 }
 
 pub(super) unsafe extern "win64" fn CoTaskMemAlloc(n: usize) -> *mut u8 {
@@ -495,6 +531,7 @@ pub fn exports() -> super::ExportTable {
         OleInitialize,
         OleUninitialize,
         CoCreateInstance,
+        CoCreateInstanceEx,
         CoTaskMemAlloc,
         CoTaskMemRealloc,
         CoTaskMemFree,

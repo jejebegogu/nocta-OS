@@ -151,6 +151,19 @@ unsafe extern "win64" fn PathIsRelativeW(p: *const u16) -> Bool {
 unsafe extern "win64" fn PathIsRelativeA(p: *const u8) -> Bool {
     is_relative(p)
 }
+/// Nur ein Dateiname, ohne Laufwerk und Ordner
+unsafe extern "win64" fn PathIsFileSpecW(p: *const u16) -> Bool {
+    if p.is_null() {
+        return FALSE;
+    }
+    !(0..).map(|i| *p.add(i)).take_while(|&c| c != 0).any(|c| c == b':' as u16 || c == b'\\' as u16) as Bool
+}
+unsafe extern "win64" fn PathIsFileSpecA(p: *const u8) -> Bool {
+    if p.is_null() {
+        return FALSE;
+    }
+    !(0..).map(|i| *p.add(i)).take_while(|&c| c != 0).any(|c| c == b':' || c == b'\\') as Bool
+}
 unsafe fn is_unc<T: Unit>(p: *const T) -> Bool {
     let v = read(p);
     (v.len() >= 2 && v[0] == c(b'\\') && v[1] == c(b'\\')) as Bool
@@ -1074,6 +1087,8 @@ pub fn exports() -> super::ExportTable {
         PathSkipRootW,
         PathSkipRootA,
         PathIsRelativeA,
+        PathIsFileSpecW,
+        PathIsFileSpecA,
         PathIsUNCW,
         PathIsUNCA,
         PathFindFileNameW,

@@ -1229,6 +1229,118 @@ unsafe extern "win64" fn _get_dstbias(out: *mut i32) -> i32 {
     0
 }
 
+// ---- _locale_t ------------------------------------------------------------------------------------
+// Es gibt nur das Gebietsschema „C“ (KI-PE-008). Ein _locale_t beschreibt es; die Funktionen mit
+// Endung _l nehmen es als letztes Argument und verhalten sich wie die ohne.
+
+/// __crt_locale_pointers {locinfo, mbcinfo}; aus locinfo lesen die Makros in ctype.h die
+/// Klassentabelle, die Bytes je Zeichen und die Codepage. Anderes Gebietsschema: NULL.
+fn new_locale(name: Option<&str>) -> usize {
+    if !matches!(name, Some("" | "C" | "POSIX")) {
+        return 0;
+    }
+    let ps = crate::wow::ptr_size();
+    // SAFETY: frischer Block: zwei Zeiger, dann {Tabelle, 1, 0 (Codepage)}, dann Nullen für mbcinfo
+    unsafe {
+        let p = super::heap::calloc(1, 64) as *mut u8;
+        if !p.is_null() {
+            crate::wow::put_ptr(p, p as usize + 2 * ps);
+            crate::wow::put_ptr(p.add(ps), p as usize + 48);
+            crate::wow::put_ptr(p.add(2 * ps), __pctype_func() as usize);
+            (p.add(3 * ps) as *mut u32).write(1);
+        }
+        p as usize
+    }
+}
+unsafe extern "win64" fn _create_locale(_category: i32, name: *const u8) -> usize {
+    new_locale(super::fs::str_a(name).as_deref())
+}
+unsafe extern "win64" fn _wcreate_locale(_category: i32, name: *const u16) -> usize {
+    new_locale(super::fs::str_w(name).as_deref())
+}
+extern "win64" fn _get_current_locale() -> usize {
+    new_locale(Some("C"))
+}
+unsafe extern "win64" fn _free_locale(p: usize) {
+    super::heap::free(p as *mut u8)
+}
+/// Dieselben Funktionen unter ihrem Namen mit _l: Das Gebietsschema steht als letztes Argument, der
+/// Aufrufer räumt es ab (cdecl), es muss also niemand lesen.
+pub fn with_locale(table: &super::ExportTable) -> super::ExportTable {
+    const BASE: [&str; 62] = [
+        "_stricmp",
+        "_strnicmp",
+        "_wcsicmp",
+        "_wcsnicmp",
+        "strcoll",
+        "wcscoll",
+        "_strlwr",
+        "_strupr",
+        "_wcslwr",
+        "_wcsupr",
+        "_strlwr_s",
+        "_strupr_s",
+        "_wcslwr_s",
+        "_wcsupr_s",
+        "iswctype",
+        "strtod",
+        "strtof",
+        "wcstod",
+        "wcstof",
+        "strtol",
+        "strtoul",
+        "strtoll",
+        "strtoull",
+        "wcstol",
+        "wcstoul",
+        "wcstoll",
+        "wcstoull",
+        "_strtoi64",
+        "_strtoui64",
+        "_wcstoi64",
+        "_wcstoui64",
+        "atof",
+        "atoi",
+        "_atoi64",
+        "_wtof",
+        "_wtoi",
+        "_wtoi64",
+        "toupper",
+        "tolower",
+        "towupper",
+        "towlower",
+        "isspace",
+        "isdigit",
+        "isxdigit",
+        "isalpha",
+        "isalnum",
+        "isupper",
+        "islower",
+        "ispunct",
+        "iscntrl",
+        "isgraph",
+        "isprint",
+        "iswspace",
+        "iswdigit",
+        "iswalpha",
+        "iswalnum",
+        "iswupper",
+        "iswlower",
+        "iswpunct",
+        "iswprint",
+        "iswxdigit",
+        "iswcntrl",
+    ];
+    static NAMES: std::sync::OnceLock<Vec<(&str, String)>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| BASE.iter().map(|b| (*b, format!("_{}_l", b.trim_start_matches('_')))).collect());
+    let find = |b: &str| table.iter().find(|e| e.0 == b).map(|e| e.1);
+    names.iter().filter_map(|(b, l)| Some((l.as_str(), find(b)?))).collect()
+}
+/// Name der Funktion hinter einem Namen aus `with_locale`
+pub fn without_locale(name: &str) -> Option<&str> {
+    name.strip_suffix("_l").filter(|n| n.starts_with('_'))
+}
+
 // ---- Gebietsschema („C“) für die C++-Bibliothek -----------------------------------------------------
 
 extern "win64" fn _lock_locales() {}
@@ -1467,6 +1579,10 @@ pub fn exports() -> ExportTable {
         strftime,
         wcsftime,
         _strftime_l,
+        _create_locale,
+        _wcreate_locale,
+        _get_current_locale,
+        _free_locale,
         _Strftime,
         _Wcsftime,
         _Getdays,

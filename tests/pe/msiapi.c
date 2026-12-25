@@ -92,6 +92,30 @@ static void components(const char *file) {
     printf("oberflaeche=%d %d\n", alt == NULL, MsiSetExternalUIW(NULL, 0, NULL) == ui);
 }
 
+// Veröffentlichte Komponenten: Office findet so seine Sprachdateien
+static void published(void) {
+    const char *cat = "{6B1C7C5E-0A3B-4E0C-9E43-0D3C6E5A1B04}", *code = "{11111111-2222-3333-4444-555555555501}";
+    char q[32], d[32], path[MAX_PATH] = "";
+    DWORD nq, nd;
+    UINT r;
+    for (DWORD i = 0;; i++) {
+        nq = sizeof q, nd = sizeof d;
+        r = MsiEnumComponentQualifiersA(cat, i, q, &nq, d, &nd);
+        if (r) break;
+        printf("teil=%u %s %s\n", r, q, d);
+    }
+    printf("teil=%u\n", r);
+    nq = 2, nd = sizeof d;
+    printf("kurz=%u\n", MsiEnumComponentQualifiersA(cat, 0, q, &nq, d, &nd));
+    printf("nutzen=%d %d\n", MsiUseFeatureA(code, "Haupt"), MsiUseFeatureA(code, "Gibtsnicht"));
+    nd = sizeof path;
+    r = MsiProvideQualifiedComponentA(cat, "1031", INSTALLMODE_EXISTING, path, &nd);
+    printf("liefern=%u %s\n", r, strrchr(path, '\\') ? strrchr(path, '\\') + 1 : "?");
+    nd = sizeof path;
+    printf("fehlt=%u ", MsiProvideQualifiedComponentA(cat, "9999", INSTALLMODE_EXISTING, path, &nd));
+    printf("%u\n", MsiEnumComponentQualifiersA("{11111111-2222-3333-4444-5555555555FF}", 0, q, &nq, NULL, NULL));
+}
+
 static void admin(void) {
     SID_IDENTIFIER_AUTHORITY nt = {SECURITY_NT_AUTHORITY};
     PSID sid;
@@ -174,6 +198,7 @@ int main(int argc, char **argv) {
     printf("installieren=%lu\n", start(line));
     products("{6B1C7C5E-0A3B-4E0C-9E43-0D3C6E5A1B01}");
     components(argv[1]);
+    published();
     printf("entfernen=%lu\n", start("msiexec /x {11111111-2222-3333-4444-555555555501} /qn"));
     printf("unbekannt=%lu\n", start("msiexec /x {11111111-2222-3333-4444-555555555501} /qn"));
     printf("kein_paket=%lu\n", start("msiexec /i C:\\gibtsnicht.msi /qn"));

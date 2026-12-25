@@ -402,6 +402,9 @@ extern "win64" fn GetPackageFamilyName(_process: usize, _len: usize, _name: usiz
 extern "win64" fn GetCurrentPackageFullName(_len: usize, _name: usize) -> u32 {
     15700
 }
+extern "win64" fn GetCurrentPackageId(_len: usize, _buf: usize) -> u32 {
+    15700
+}
 extern "win64" fn GetCurrentPackageFamilyName(_len: usize, _name: usize) -> u32 {
     15700
 }
@@ -450,6 +453,7 @@ pub fn exports() -> super::ExportTable {
         PowerClearRequest,
         EnumSystemLocalesEx,
         GetPackageFamilyName,
+        GetCurrentPackageId,
         GetCurrentPackageFamilyName,
         GetCurrentPackageFullName,
         SetThreadDescription,
