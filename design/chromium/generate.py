@@ -3,8 +3,9 @@
 
     python3 design/chromium/generate.py [ZIEL]     (Vorgabe: system/overlay)
 
-Ergebnis: ZIEL/usr/share/nocta/chromium/*.crx und je ein Eintrag unter
-ZIEL/usr/share/chromium/extensions/, über den Chromium beide selbst einrichtet. Die Farben kommen
+Ergebnis: ZIEL/usr/share/nocta/chromium/*.crx und die Liste LIST, über die Chromium beide selbst
+einrichtet. Nicht unter /usr/share/chromium/extensions: Dort erwartet Debians Startskript entpackte
+Ordner und Chromium bleibt mit einer Fehlermeldung stehen. Die Farben kommen
 aus design/tokens.toml, Landschaft und Mond aus mountains.py und logo.py. Nach einer Änderung die
 Version erhöhen (VERSION, start/manifest.json), sonst holt Chromium die neue Fassung nicht.
 
@@ -31,6 +32,7 @@ import mountains
 VERSION = "1.0"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+LIST = "usr/lib/chromium/extensions/external_extensions.json"
 COLOR = tomllib.loads((ROOT / "design/tokens.toml").read_text())["color"]
 
 
@@ -113,7 +115,7 @@ def start_page():
 
 
 def pack(dest, key, crx, version, files):
-    """CRX3 bauen und bei Chromium eintragen: Kopf mit Schlüssel und Signatur, dahinter das ZIP."""
+    """CRX3 bauen: Kopf mit Schlüssel und Signatur, dahinter das ZIP. Gibt den Eintrag für LIST zurück."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in files.items():
@@ -129,20 +131,21 @@ def pack(dest, key, crx, version, files):
 
     path = f"/usr/share/nocta/chromium/{crx}"
     target = dest / path.lstrip("/")
-    entry = dest / f"usr/share/chromium/extensions/{ident}.json"
-    for p in (target, entry):
-        p.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(b"Cr24" + (3).to_bytes(4, "little") + len(header).to_bytes(4, "little") + header + archive)
-    entry.write_text(json.dumps({"external_crx": path, "external_version": version}, indent=2) + "\n")
     print(f"{crx} {ident}: {target.stat().st_size // 1024} KB")
+    return {ident: {"external_crx": path, "external_version": version}}
 
 
 def main():
     dest = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "system/overlay"
     m = theme()
-    pack(dest, HERE / "theme-id.pem", "nocta-theme.crx", m["version"], {"manifest.json": json.dumps(m, ensure_ascii=False, indent=1).encode()})
+    entries = pack(dest, HERE / "theme-id.pem", "nocta-theme.crx", m["version"], {"manifest.json": json.dumps(m, ensure_ascii=False, indent=1).encode()})
     files = start_page()
-    pack(dest, HERE / "start-id.pem", "umbra-start.crx", json.loads(files["manifest.json"])["version"], files)
+    entries |= pack(dest, HERE / "start-id.pem", "umbra-start.crx", json.loads(files["manifest.json"])["version"], files)
+    target = dest / LIST
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(entries, indent=2) + "\n")
 
 
 if __name__ == "__main__":

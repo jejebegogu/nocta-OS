@@ -9,10 +9,13 @@ if [ "$(id -u)" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils procps dbus python3-websocket ca-certificates >/dev/null
-    cp -r "$R/system/overlay/usr/share/chromium" "$R/system/overlay/usr/share/nocta" /usr/share/
+    cp -r "$R/system/overlay/usr/share/nocta" /usr/share/
+    cp -r "$R/system/overlay/usr/lib/chromium/extensions" /usr/lib/chromium/
     # Eine Erweiterung aus dem Web Store, wie sie der Nutzer dort anklickt: uBlock Origin Lite
-    echo '{"external_update_url": "https://clients2.google.com/service/update2/crx"}' \
-        >/usr/share/chromium/extensions/ddkjiahejlhfcafbddmgiahcphecmpfh.json
+    python3 -c 'import json, sys
+entries = json.load(open(sys.argv[1]))
+entries["ddkjiahejlhfcafbddmgiahcphecmpfh"] = {"external_update_url": "https://clients2.google.com/service/update2/crx"}
+json.dump(entries, open(sys.argv[1], "w"))' /usr/lib/chromium/extensions/external_extensions.json
     useradd -m probe
     exec runuser -u probe -- env LANG=C.UTF-8 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- "$0"
 fi

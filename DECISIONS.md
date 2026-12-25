@@ -1636,7 +1636,8 @@ Tabgruppen, DuckDuckGo und Schalter für die Körnung. Name Umbra, Logo ein matt
 **Entscheidung:** Umbra ist Debians Chromium mit eigenem Namen, Symbol und Profil
 (`/usr/bin/umbra`, `~/.config/umbra`). Sicherheitsupdates kommen von Debian, Erweiterungen aus dem
 Chrome Web Store. Thema und Startseite sind zwei Erweiterungen aus design/chromium/generate.py, die
-Chromium über /usr/share/chromium/extensions selbst einrichtet. Das Glas zeichnet der Compositor
+Chromium über /usr/lib/chromium/extensions/external_extensions.json selbst einrichtet (in
+/usr/share/chromium/extensions erwartet Debians Startskript entpackte Ordner). Das Glas zeichnet der Compositor
 (`gpu_glass`): Er rechnet die Rahmenfarbe des Themas aus dem Bild, dahinter liegt das echte
 Fensterglas. Aus demselben Bild liest er ab, wo der aktive Tab und die Lesezeichen sitzen, und legt
 Pillen darunter. Passt die Rahmenfarbe nicht (anderes Thema, Vollbild), bleibt alles deckend.

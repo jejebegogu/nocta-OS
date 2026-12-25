@@ -1,7 +1,7 @@
 #!/bin/sh
 # Umbra, der Browser von Nocta (D-143): Debians Chromium mit eigenem Profil, eigenem Namen und
 # Nocta-Vorgaben. Sicherheitsupdates kommen dadurch direkt von Debian, Erweiterungen aus dem
-# Chrome Web Store. Thema: /usr/share/chromium/extensions (design/chromium/generate.py),
+# Chrome Web Store. Thema und Startseite: design/chromium/generate.py,
 # Glas-Tabs: Compositor (decorations::browser_strip).
 set -eu
 browser=${UMBRA_CHROMIUM:-chromium}
