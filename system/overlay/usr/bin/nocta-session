@@ -2,6 +2,10 @@
 # Startet die grafische Nocta-Sitzung direkt auf der Grafikkarte (DRM/KMS).
 # Aufruf aus einer Textkonsole nach dem Anmelden; auf tty1 geschieht das automatisch
 # (siehe /etc/fish/conf.d/nocta-session.fish). Beenden: Super+Umschalt+E.
+# Sprache aus Einstellungen → System, falls die Anmeldung sie nicht mitgibt: Sonst sind Umbra und andere
+# fremde Programme englisch
+[ -n "${LANG:-}" ] || LANG=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"')
+[ -z "$LANG" ] || export LANG
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Nocta
 export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland

@@ -45,6 +45,17 @@ for name, rest in re.findall(r'<td class="engine-name">\s*<a[^>]*>\s*([^<]*?)\s*
     print("   ", name, "·", re.sub(r"<[^>]*>|\s+", " ", rest).strip())
 P
 done
+# Google verpackt Links auf zwei Arten; ohne echtes Ziel darf kein Treffer übrig bleiben
+(cd "$HOME" && SEARXNG_SETTINGS_PATH=/usr/lib/nocta/umbra-suche/settings.yml SEARXNG_SECRET=test python3 -I - <<'P'
+import sys
+sys.path[:0] = ["/usr/lib/nocta/umbra-suche", "/usr/lib/nocta/umbra-suche/libs"]
+from searx.engines.google import unwrap_google_url as u
+ziel = "https://example.org/a?b=1"
+assert u("/url?q=https://example.org/a%3Fb%3D1&sa=U") == ziel
+assert u("/url?esrc=s&q=&rct=j&sa=U&url=https://example.org/a%3Fb%3D1&ved=x") == ziel
+assert u(ziel) == ziel and u("/url?q=&sa=U") == u("/search?q=nocta") == ""
+P
+) || fail "Google-Links werden falsch ausgepackt"
 ! grep "engine setup was not successful" "$HOME/suche.log" || fail "Quelle lässt sich nicht laden"
 echo "Meldungen des Dienstes:"; cut -c1-400 "$HOME/suche.log" | tail -n 60
 
@@ -62,9 +73,9 @@ def pages():
     return [t for t in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")) if t["type"] == "page"]
 
 
-def run(page, code):
+def run(page, code, **options):
     ws = create_connection(page["webSocketDebuggerUrl"])
-    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True}}))
+    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True, **options}}))
     answer = json.loads(ws.recv())
     ws.close()
     return answer["result"]["result"].get("value")
@@ -92,6 +103,7 @@ def search(text):
     # Alles in einem Schritt: first.js lädt die Startseite beim ersten Start mittendrin neu
     # Erst wenn alles geladen ist: Vor start.js (defer) schickt das Formular sich selbst ab (start.html?)
     code = f"""(() => {{ const q = document.getElementById('q');
+        // Vor „complete“ lief start.js vielleicht noch nicht, dann schickt sich das Formular selbst ab
         if (document.readyState !== 'complete' || !document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;
         q.value = '{text}'; document.getElementById('search').requestSubmit(); return true; }})()"""
     wait(f"Startseite sucht „{text}“", lambda: any(run(p, code) for p in pages()))
@@ -107,6 +119,12 @@ answer = ctl("set", "duckduckgo", "restart")
 assert answer["ok"], answer
 wait("Tab ist nach dem Neustart wieder da", lambda: [p for p in pages() if p["url"].startswith(OWN)])
 assert ctl()["current"] == "duckduckgo", ctl()
+# Umbras eigene Einstellungen → Suchmaschine → Ändern: Dort steht, was die Seite unter „defaults“ bekommt
+urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9333/json/new?chrome://settings/search", method="PUT"))
+LIST = """import('chrome://resources/js/cr.js').then(m => m.sendWithPromise('getSearchEnginesList'))
+    .then(l => l.defaults.filter(e => e.url.startsWith('http://127.0.0.1:8377/') && e.canBeDefault).length)"""
+wait("Eigene Suche steht einmal in Umbras Auswahl",
+     lambda: any(run(p, LIST, awaitPromise=True) == 1 for p in pages() if p["url"].startswith("chrome://settings")))
 subprocess.run(["umbra", "chrome://newtab/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 search("nocta stern")
 wait("Suche geht jetzt an DuckDuckGo", lambda: [p for p in pages() if p["url"].startswith("https://duckduckgo.com/?q=nocta")])

@@ -208,6 +208,19 @@ extern "win64" fn WerRegisterRuntimeExceptionModule(_dll: usize, _context: usize
 extern "win64" fn WerUnregisterRuntimeExceptionModule(_dll: usize, _context: usize) -> u32 {
     0x8000_4001
 }
+/// Dateien für Fehlerberichte: ohne Fehlerdienst nimmt sie niemand entgegen (E_NOTIMPL)
+extern "win64" fn WerRegisterFile(_file: usize, _kind: u32, _flags: u32) -> u32 {
+    0x8000_4001
+}
+extern "win64" fn WerUnregisterFile(_file: usize) -> u32 {
+    0x8000_4001
+}
+extern "win64" fn WerRegisterMemoryBlock(_address: usize, _size: u32) -> u32 {
+    0x8000_4001
+}
+extern "win64" fn WerUnregisterMemoryBlock(_address: usize) -> u32 {
+    0x8000_4001
+}
 
 // ---- Heap --------------------------------------------------------------------------------------
 
@@ -423,6 +436,10 @@ pub fn exports() -> super::ExportTable {
         QueryProcessCycleTime,
         WerRegisterRuntimeExceptionModule,
         WerUnregisterRuntimeExceptionModule,
+        WerRegisterFile,
+        WerUnregisterFile,
+        WerRegisterMemoryBlock,
+        WerUnregisterMemoryBlock,
         GetProcessHeaps,
         HeapLock,
         HeapUnlock,
