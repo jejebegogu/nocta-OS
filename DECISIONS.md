@@ -1766,3 +1766,12 @@ ein Weg gepflegt wird. Läuft Windows, baut GitHub.
 **Grenzen:** Die VM sieht keine Dateien des PCs, hat aber Netz, auch ins Heimnetz.
 **Alternativen:** Runner direkt in Nocta (Bau mit root-Rechten auf dem Alltagssystem); Container (Boot-Test
 und User-Namespaces bräuchten weitreichende Rechte).
+
+## D-152 · 2026-12-25 · angenommen · Umbra: Adressleiste wie die Suche der Startseite
+**Kontext:** Wunsch: Die Adressleiste soll aussehen wie die Suchleiste der Startseite.
+**Entscheidung:** Der Compositor sucht das Adressfeld in Chromiums Bild (`FIELD` in gpu_glass.rs: von der
+Fenstermitte nach außen bis zur Leistenfarbe), rechnet seine Farbe heraus und zeichnet Füllung, Lichtkante,
+Bauch und Verlaufsrand wie `#search` in design/chromium/start/start.css. Hat das Feld den Fokus, wird der Rand
+kräftig. Klappt Chromium die Vorschläge auf, bleibt die Liste deckend mit Verlauf an der Oberkante: Sie reicht
+unter die Leiste, wo kein Glas ist. Schalter: Einstellungen → Browser → Tabs und Lesezeichen.
+**Grenzen:** Form und Farbe der Symbole kommen von Chromium. Maße hängen an Chromiums Leiste (KI-BROWSER-001).

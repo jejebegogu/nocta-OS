@@ -153,6 +153,34 @@ void main() {
 }
 "#;
 
+/// Wo liegt das Adressfeld? Es ist das einzige Stück der Leiste, das bis in die Fenstermitte reicht:
+/// von dort nach außen, bis die Leistenfarbe kommt. Ausgabe wie `SCAN`; Schrift trifft die
+/// Leistenfarbe höchstens in einzelnen Punkten. `scan`: Zeile, so viele Punkte Leiste am Stück.
+const FIELD: &str = r#"
+uniform vec2 size;
+uniform vec3 bar;
+uniform vec2 scan;
+
+void main() {
+    float dir = v_coords.x * size.x > 1.0 ? 1.0 : -1.0;
+    float start = floor(size.x * 0.45);
+    float run = 0.0;
+    float hit = -1.0;
+    for (int i = 0; i < 8192; i++) {
+        float x = start + dir * float(i);
+        if (x < 0.0 || x >= size.x) break;
+        vec3 d = abs(texture2D(tex, vec2(x + 0.5, scan.x) / size).rgb - bar);
+        run = max(d.r, max(d.g, d.b)) < 3.0 / 255.0 ? run + 1.0 : 0.0;
+        if (run >= scan.y) {
+            hit = x - dir * (run - 1.0) + (dir < 0.0 ? 1.0 : 0.0);
+            break;
+        }
+    }
+    float x = max(hit, 0.0);
+    gl_FragColor = vec4(floor(x / 256.0) / 255.0, floor(mod(x, 256.0)) / 255.0, hit < 0.0 ? 0.0 : 1.0, 1.0);
+}
+"#;
+
 /// Lesezeichenleiste, erster Schritt: je Spalte, ob dort etwas steht (Rot), und ob es so hoch reicht
 /// wie die Kästchen gespeicherter Tabgruppen (Grün). `line`: Mitte der Zeile, Pixel je Punkt.
 const COLUMNS: &str = r#"
@@ -226,10 +254,11 @@ void main() {
 /// Oberer Streifen eines Browserfensters als Glas (D-145). Chromium zeichnet deckend; hier wird die
 /// Rahmenfarbe des Nocta-Themas wieder herausgerechnet (Farbe zu Deckkraft): Was genau so
 /// aussieht, wird durchsichtig, hellere Leisten werden ein heller Schleier, Schrift bleibt deckend.
-/// Der aktive Tab wird aus der Leiste gelöst und schwebt als Pille mit Farbverlauf am Rand.
+/// Der aktive Tab wird aus der Leiste gelöst und schwebt als Pille mit Farbverlauf am Rand. Das
+/// Adressfeld sieht aus wie die Suche der Startseite (design/chromium/start/start.css).
 /// `key`/`bar`: Rahmen- und Leistenfarbe des Themas, `heights`: Unterkante von Adressleiste und
 /// Lesezeichenleiste (Pixel), `opts`: Pixel je logischem Punkt, Klarheit (0 = deckend), schwebende
-/// Tabs an, `ring_a`…`ring_c`: Verlauf. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN`,
+/// Tabs an, `ring_a`…`ring_c`: Verlauf. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
 /// die letzte das von `RUNS`: Lesezeichen bekommen eine kleinere, ruhigere Pille.
 /// Trägt das Fenster das Thema nicht (Ecke oben links hat eine andere Farbe), bleibt alles deckend.
 const STRIP: &str = r#"
@@ -258,6 +287,14 @@ bool same(vec2 px, vec3 want) {
 float edge_of(float px) {
     vec2 v = texture2D(tex, vec2(px, size.y - 1.5) / size).rg * 255.0;
     return floor(v.x + 0.5) * 256.0 + floor(v.y + 0.5);
+}
+
+// Farbe zu Deckkraft: Was wie `ground` aussieht, wird durchsichtig (vormultipliziert)
+vec4 lift(vec3 c, vec3 ground) {
+    vec3 m = max((c - ground) / (1.0 - ground), (ground - c) / max(ground, 0.004));
+    float a = clamp(max(m.r, max(m.g, m.b)), 0.0, 1.0);
+    float rest = (1.0 - a) * (1.0 - opts.y);
+    return vec4(clamp(c - (1.0 - a) * ground + rest * ground, 0.0, 1.0), a + rest);
 }
 
 void main() {
@@ -310,13 +347,65 @@ void main() {
         }
     }
 
-    if (opts.z > 0.5 && p.y > heights.x + s && end > heights.x + s) {
+    float field = 0.0;
+    vec4 inner = vec4(0.0);
+    vec2 panel = vec2(0.0);
+    if (opts.z > 0.5 && p.y > 40.0 * s && texture2D(tex, vec2(2.5, size.y - 1.5) / size).b > 0.5
+        && texture2D(tex, vec2(3.5, size.y - 1.5) / size).b > 0.5) {
+        float l = edge_of(2.5);
+        float r = edge_of(3.5);
+        float mid = (l + r) * 0.5;
+        // Mit Vorschlägen wächst das Feld nach oben und wird zur Liste, die unter die Leiste reicht
+        bool open = at(vec2(mid, 43.5 * s)).g < bar.g - 0.06;
+        // Gesucht wurde knapp unter der Oberkante, dort fehlt noch ein Stück Rundung
+        float add = (open ? 1.9 : 6.7) * s;
+        l -= add;
+        r += add;
+        vec3 ground = at(vec2(l + 17.0 * s, 50.0 * s));
+        float g = clamp((p.x - l) / (r - l), 0.0, 1.0);
+        vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, ring_c, g * 2.0 - 1.0);
+        if (open) {
+            panel = vec2(l, r);
+            float corner = 16.0 * s;
+            vec2 q = vec2(abs(p.x - mid) - (r - l) * 0.5, 41.0 * s - p.y) + corner;
+            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+            field = clamp(0.5 - d, 0.0, 1.0);
+            inner = vec4(d > -s && p.y < heights.x ? ground : c, 1.0);
+            if (d < s) c = bar;
+            // Die Liste endet unter dem Streifen, der Rand läuft deshalb vorher aus
+            ring = field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0) * (1.0 - smoothstep(50.0, 84.0, p.y / s));
+            ringc = rim;
+        } else if (r - l > 60.0 * s && p.y < heights.x) {
+            vec2 q = abs(p - vec2(mid, 63.0 * s)) - vec2((r - l) * 0.5 - 17.0 * s, 0.0);
+            float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 17.0 * s;
+            field = clamp(0.5 - d, 0.0, 1.0);
+            // Beim Tippen umrandet Chromium das Feld; das übernimmt hier der Verlauf
+            float focus = far(at(vec2(mid, 47.0 * s)), ground) > 0.12 ? 1.0 : 0.0;
+            // Füllung wie #search: oben hell, unten dunkel, Lichtkante oben, Bauch unten
+            float t = clamp((p.y / s - 46.0) / 34.0, 0.0, 1.0);
+            vec4 fill = mix(vec4(0.471, 0.588, 0.686, 1.0) * 0.24, vec4(0.141, 0.204, 0.251, 1.0) * 0.42, t);
+            float belly = 0.16 * smoothstep(0.7, 1.0, t);
+            fill = vec4(0.0, 0.0, 0.0, belly) + fill * (1.0 - belly);
+            float edge = 0.16 * clamp(0.5 + d + 2.4 * s, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.35, t));
+            fill = vec4(edge) + fill * (1.0 - edge);
+            inner = lift(d > -3.0 * s ? ground : c, ground);
+            inner += fill * (1.0 - inner.a);
+            if (d < 3.0 * s) c = bar;
+            shadow = (1.0 - field) * 0.30 * exp(-max(d, 0.0) / (3.0 * s)) * smoothstep(48.0, 78.0, p.y / s);
+            ring = mix(0.5, 1.0, focus) * field * clamp(0.5 + d + 1.5 * s, 0.0, 1.0);
+            ringc = rim;
+        }
+    }
+
+    if (opts.z > 0.5 && field == 0.0 && p.y > heights.x + s && end > heights.x + s) {
         vec4 v = floor(texture2D(tex, vec2(p.x, size.y - 0.5) / size) * 255.0 + 0.5);
         if (dot(v, vec4(1.0)) > 0.0) {
             float l = p.x - (v.r * 256.0 + v.g - 64.0) - 7.0 * s;
             float r = p.x + (v.b * 256.0 + v.a - 64.0) + 7.0 * s;
             vec2 q = abs(p - vec2((l + r) * 0.5, 100.0 * s)) - vec2(max((r - l) * 0.5 - 12.5 * s, 0.0), 0.0);
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 12.5 * s;
+            // Halb unter der Vorschlagsliste: Der Rand gehörte zur Liste, nicht zum Lesezeichen
+            if (l < panel.y && r > panel.x) d = 99.0 * s;
             float cover = clamp(0.5 - d, 0.0, 1.0);
             shadow = (1.0 - cover) * 0.20 * exp(-max(d, 0.0) / (2.5 * s));
             shine = cover * (0.045 + 0.06 * (1.0 - smoothstep(88.0, 104.0, p.y / s)));
@@ -325,13 +414,7 @@ void main() {
         }
     }
 
-    vec3 up = (c - key) / (1.0 - key);
-    vec3 down = (key - c) / key;
-    vec3 m = max(up, down);
-    float a = clamp(max(m.r, max(m.g, m.b)), 0.0, 1.0);
-    vec3 col = c - (1.0 - a) * key;
-    float rest = (1.0 - a) * (1.0 - opts.y);
-    vec4 o = vec4(clamp(col + rest * key, 0.0, 1.0), a + rest);
+    vec4 o = mix(lift(c, key), inner, field);
     // Vormultipliziert übereinander: Schatten, Glanz oben, Rand
     o = vec4(0.0, 0.0, 0.0, shadow) * (1.0 - o.a) + o;
     o = vec4(shine) + o * (1.0 - shine);
@@ -346,6 +429,7 @@ pub struct Programs {
     up: GlesTexProgram,
     glass: GlesTexProgram,
     scan: GlesTexProgram,
+    field: GlesTexProgram,
     columns: GlesTexProgram,
     runs: GlesTexProgram,
     strip: GlesTexProgram,
@@ -381,6 +465,16 @@ impl Programs {
                 ],
             )
             .map_err(|e| format!("Browser-Shader (Tabs): {e}"))?;
+        let field = r
+            .compile_custom_texture_shader(
+                format!("{HEAD}{FIELD}"),
+                &[
+                    UniformName::new("size", UniformType::_2f),
+                    UniformName::new("bar", UniformType::_3f),
+                    UniformName::new("scan", UniformType::_2f),
+                ],
+            )
+            .map_err(|e| format!("Browser-Shader (Adressfeld): {e}"))?;
         let columns = r
             .compile_custom_texture_shader(
                 format!("{HEAD}{COLUMNS}"),
@@ -409,7 +503,7 @@ impl Programs {
                 ],
             )
             .map_err(|e| format!("Browser-Shader: {e}"))?;
-        Ok(Self { down, up, glass, scan, columns, runs, strip })
+        Ok(Self { down, up, glass, scan, field, columns, runs, strip })
     }
 }
 
@@ -601,17 +695,20 @@ pub fn run_strip(
         let mut frame = r.render(&mut fb, Size::from((w, h + 2)), Transform::Normal).ok()?;
         frame.clear([0.0; 4].into(), &[Rectangle::from_size(Size::from((w, h + 2)))]).ok()?;
         frame.render_texture_from_to(&content, whole, full, &[full], &[full], Transform::Normal, 1.0, None, &[]).ok()?;
-        if strip.floating && w >= 2 {
-            // `SCAN` rechnet mit der Höhe des Inhalts, nicht der markierten Textur
-            let uniforms = [
-                Uniform::new("size", (w as f32, h as f32)),
-                rgb("bar", strip.bar),
-                Uniform::new("scan", (10.0 * strip.scale, 2.0 * strip.scale)),
-            ];
+        if strip.floating && w >= 4 {
+            // Je zwei Punkte: aktiver Tab, Adressfeld. Gerechnet wird mit der Höhe des Inhalts, nicht
+            // der markierten Textur.
             let two = Size::from((2, 1));
-            let (src, dst) = (Rectangle::from_size((2.0, 1.0).into()), Rectangle::new((0, h).into(), two));
-            let all = [Rectangle::from_size(two)];
-            frame.render_texture_from_to(&content, src, dst, &all, &[], Transform::Normal, 1.0, Some(&progs.scan), &uniforms).ok()?;
+            let (src, all) = (Rectangle::from_size((2.0, 1.0).into()), [Rectangle::from_size(two)]);
+            for (x, prog, scan) in [(0, &progs.scan, (10.0, 2.0)), (2, &progs.field, (49.5, 3.0))] {
+                let uniforms = [
+                    Uniform::new("size", (w as f32, h as f32)),
+                    rgb("bar", strip.bar),
+                    Uniform::new("scan", (scan.0 * strip.scale, scan.1 * strip.scale)),
+                ];
+                let dst = Rectangle::new((x, h).into(), two);
+                frame.render_texture_from_to(&content, src, dst, &all, &[], Transform::Normal, 1.0, Some(prog), &uniforms).ok()?;
+            }
         }
         if marks {
             let dst = Rectangle::new((0, h + 1).into(), Size::from((w, 1)));
