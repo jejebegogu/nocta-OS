@@ -62,7 +62,9 @@ fn session_lines(text: &str) -> Vec<String> {
         .lines()
         .map(strip_ansi)
         // Kürzel enthalten eigene Befehle des Nutzers
-        .filter(|l| (l.contains("nocta_compositor") || l.contains("nocta-compositor") || l.contains("smithay")) && !l.contains("Kürzel"))
+        .filter(|l| {
+            ["nocta_compositor", "nocta-compositor", "smithay", "nocta-gpu-wach"].iter().any(|k| l.contains(k)) && !l.contains("Kürzel")
+        })
         .collect();
     // Anfang (Treiber, Bildschirme, Geräte) und Ende (jüngste Aussetzer)
     let n = lines.len();

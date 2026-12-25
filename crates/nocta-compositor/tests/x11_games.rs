@@ -102,12 +102,19 @@ fn proton_style_fullscreen_is_recognized() {
     std::fs::create_dir_all(&dir).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // Ersatz für nocta-gpu-wach: legt eine Datei an, solange er läuft
+    let wach = dir.join("wach.sh");
+    let mark = dir.join("wach");
+    let script = format!("#!/bin/sh\ntrap 'rm -f {0}; exit 0' TERM\ntouch {0}\nwhile :; do sleep 0.1; done\n", mark.display());
+    std::fs::write(&wach, script).unwrap();
+    std::fs::set_permissions(&wach, std::fs::Permissions::from_mode(0o755)).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
         .args(["--backend", "headless", "--size", "1280x540,800x600", "--ipc"])
         .arg(dir.join("ipc.sock"))
         .env("XDG_RUNTIME_DIR", &dir)
         .env("XDG_CONFIG_HOME", dir.join("config"))
         .env("NOCTA_XWAYLAND", "1")
+        .env("NOCTA_GPU_WACH", &wach)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -127,6 +134,26 @@ fn proton_style_fullscreen_is_recognized() {
     let atom = |n: &str| conn.intern_atom(false, n.as_bytes()).unwrap().reply().unwrap().atom;
     let (state, full) = (atom("_NET_WM_STATE"), atom("_NET_WM_STATE_FULLSCREEN"));
     let x = X(conn, screen, state, full);
+
+    // Der GPU-Wachhalter startet mit dem ersten Proton-Fenster, nicht mit anderen X11-Fenstern, und
+    // endet nach dem letzten (D-141)
+    let started = c.dir.join("wach");
+    let wait = |on: bool, secs: u64| {
+        (0..secs * 10).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            started.exists() == on
+        })
+    };
+    let n = x.open("kein Spiel", (0, 0, 300, 200), false, false, false);
+    assert!(!wait(true, 2));
+    x.0.destroy_window(n).unwrap();
+    let g = x.open("spiel", (0, 0, 300, 200), false, false, false);
+    x.0.change_property8(PropMode::REPLACE, g, AtomEnum::WM_CLASS, AtomEnum::STRING, b"steam_app_1\0steam_app_1\0").unwrap();
+    x.0.flush().unwrap();
+    assert!(wait(true, 5), "Wachhalter startet mit dem Spiel");
+    x.0.destroy_window(g).unwrap();
+    x.0.flush().unwrap();
+    assert!(wait(false, 20), "Wachhalter endet nach dem Spiel");
 
     // Wine setzt _NET_WM_STATE vor dem Abbilden, statt danach zu fragen. Zeiger auf Bildschirm 2:
     // Das Spiel bleibt trotzdem auf dem, den es verlangt hat.

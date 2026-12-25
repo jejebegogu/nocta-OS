@@ -1,0 +1,10 @@
+[package]
+name = "nocta-gpu-wach"
+description = "Hält RTX-50-Karten während eines Spiels wach, gegen sekundenlanges Einfrieren (D-141)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ash = "0.38"
+libc = "0.2"

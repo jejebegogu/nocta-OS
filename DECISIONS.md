@@ -1550,3 +1550,20 @@ und behandelt randlose X11-Fenster in Bildschirmgröße als Vollbild, bis sie kl
 Einblendungen, angeheftete Fenster und Fenster des Nachbarbildschirms beenden ein Vollbild nicht.
 **Alternativen:** Taktgeber auf 4 ms verkürzen (verworfen: weckt die CPU dauernd und bleibt ungleichmäßig).
 **Folgen:** KI-GAME-001.
+
+## D-141 · 2026-12-25 · angenommen · GPU-Wachhalter für RTX 50 während Proton-Spielen
+**Kontext:** Auf RTX-50-Karten hält NVIDIAs Linux-Treiber gelegentlich das Signal „Arbeit fertig“ 1 bis
+10 Sekunden zurück. Das Spiel friert ein, der Desktop läuft weiter, im Kernelprotokoll steht nichts
+(NVIDIA/open-gpu-kernel-modules#880, gemeldet für Treiber 570 bis 615, auch mit RTX 5070 Ti; für 620 ist
+keine Behebung bekannt). Das passt zu „Application Hang Detected“ ohne Xid bei The Last Caretaker, ist
+dort aber nicht nachgewiesen.
+**Entscheidung:** Eigenes Programm `nocta-gpu-wach` (Rust, ash). Es gibt der Karte alle 5 ms eine winzige
+Aufgabe und schreibt Aussetzer über 20 ms ins Sitzungsprotokoll, der Fehlerbericht nimmt sie mit. Der
+Compositor startet es mit dem ersten Fenster `steam_app_*` und beendet es 10 s nach dem letzten. Es
+läuft nur auf GeForce RTX 50. `~/.config/nocta/gpu-wach`: `aus` schaltet ab, `an` erzwingt es.
+Verfahren und Werte nach rtx50-keepalive (MIT), dessen Autor auf einer RTX 5090 in 48 Stunden
+keinen Aussetzer mehr hatte, vorher drei in 3,6 Stunden (ein Rechner, ein Spiel).
+**Alternativen:** rtx50-keepalive als Startoption je Spiel (verworfen: Handarbeit bei jedem Spiel);
+dauerhaft laufen lassen (verworfen: laut Autor rund 15 W mehr im Leerlauf); älterer Treiber (verworfen:
+Fehler steckt auch dort, und 615 hat keine Korrektur für CVE-2026-65152, 620.70.10 schon).
+**Folgen:** KI-GAME-002.
