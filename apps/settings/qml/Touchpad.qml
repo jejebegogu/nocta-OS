@@ -1,4 +1,4 @@
-// Touchpad (Compositor, touchpad.rs): Scrollrichtung invertieren, beide Richtungen als bewegte
+// Touchpad (Compositor, touchpad.rs, scroll.rs): Tempo, Scrollrichtung invertieren, beide Richtungen als bewegte
 // Abbildung und ein Testfeld, das die echten Scroll-Ereignisse zeigt.
 import QtQuick
 import QtQuick.Layouts
@@ -8,9 +8,16 @@ NGroup {
     id: page
     property bool inverted: false
     property bool active: false
+    property real speed: 1 // Scrolltempo, 1 = 100 %
     signal picked(bool on)
+    signal speedPicked(real v)
     title: "Touchpad"
 
+    NRow {
+        title: "Scrollgeschwindigkeit"
+        subtitle: "Gilt für zwei Finger in allen Apps. Unten im Testfeld ausprobieren."
+        ScrollSpeed { speed: page.speed; name: "Scrollgeschwindigkeit am Touchpad"; onPicked: (v) => page.speedPicked(v) }
+    }
     NRow {
         title: "Scrollrichtung invertieren"
         subtitle: "Dreht um, wohin die Seite beim Wischen mit zwei Fingern wandert. Das Mausrad bleibt, wie es ist."
