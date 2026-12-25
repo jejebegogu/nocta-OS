@@ -49,7 +49,7 @@ def wait(what, check, seconds=60):
             if found := check():
                 print("ok:", what)
                 return found
-        except (OSError, ValueError, IndexError):
+        except (OSError, ValueError, LookupError):  # LookupError: Seite lädt noch, Antwort ohne result
             pass
         time.sleep(0.5)
     try:

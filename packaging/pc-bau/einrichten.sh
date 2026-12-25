@@ -1,75 +1,148 @@
 #!/usr/bin/env bash
-# Richtet in der eigenen WSL-Instanz „NoctaBau“ den GitHub-Runner für nocta-bau ein (D-149).
-# Wird von einrichten.ps1 als root gestartet; nochmal ausführen ist erlaubt.
-#   einrichten.sh pruefen          nur Voraussetzungen prüfen (0 = geht)
-#   einrichten.sh grundlage        Pakete, Benutzer, Abschottung von Windows
-#   einrichten.sh runner TOKEN     Runner laden, anmelden, als Dienst starten
+# Richtet auf einem PC mit Nocta eine eigene VM ein, die neue Nocta-Stände baut (D-151). Aufruf:
+#   curl -fsSL https://raw.githubusercontent.com/jejebegogu/nocta-os/main/packaging/pc-bau/einrichten.sh | bash
+#   … | bash -s entfernen
+# Nochmal ausführen legt die VM neu an. Alles liegt in ~/.local/share/nocta-bau; am System ändert sich
+# nur, dass QEMU installiert wird. Die VM sieht keine Dateien des PCs.
 set -euo pipefail
-REPO_URL="https://github.com/jejebegogu/nocta-bau"
-BENUTZER=bau
-ORDNER=/home/$BENUTZER/runner
-fehler() { echo "FEHLER: $*" >&2; exit 1; }
-[[ $EUID -eq 0 ]] || fehler "bitte als root starten"
+ORDNER="${HOME:?}/.local/share/nocta-bau"
+DIENST="${HOME:?}/.config/systemd/user/nocta-bau.service"
+APPS="${HOME:?}/.local/share/applications"
+QUELLE="${NOCTA_BAU_QUELLE:-https://raw.githubusercontent.com/jejebegogu/nocta-os/main/packaging/pc-bau}"
+ABBILD_URL="https://cloud-images.ubuntu.com/releases/24.04/release"
+ABBILD="ubuntu-24.04-server-cloudimg-amd64.img"
+PLATTE_GB=120
+fehler() { printf '\e[31mFEHLER: %s\e[0m\n' "$*" >&2; exit 1; }
 
-case "${1:-}" in
-pruefen)
-    [[ -e /dev/kvm ]] || fehler "/dev/kvm fehlt. Der Testlauf bräuchte dann Stunden. Im BIOS SVM einschalten und Windows 11 aktuell halten."
-    frei=$(df --output=avail -BG / | tail -n1 | tr -dc 0-9)
-    [[ $frei -ge 80 ]] || fehler "nur $frei GB frei, gebraucht werden 80 GB"
-    echo "Virtualisierung und Platz passen."
-    ;;
-grundlage)
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q
-    # Was GitHubs eigene Runner schon mitbringen; den Rest holt der Bau selbst
-    apt-get install -y -q sudo ca-certificates curl git jq unzip zstd build-essential python3 python3-pil xz-utils file rsync
-    id "$BENUTZER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$BENUTZER"
-    getent group kvm >/dev/null || groupadd -r kvm
-    usermod -aG kvm "$BENUTZER"
-    # Der Bau installiert Pakete und braucht dafür root, aber nur in dieser Instanz
-    echo "$BENUTZER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/nocta-bau
-    chmod 0440 /etc/sudoers.d/nocta-bau
-    # Abschottung: keine Windows-Laufwerke, keine Windows-Programme aus dieser Instanz heraus
-    cat > /etc/wsl.conf <<'W'
-[boot]
-systemd=true
-[automount]
-enabled=false
-mountFsTab=false
-[interop]
-enabled=false
-appendWindowsPath=false
-[user]
-default=bau
-W
-    ;;
-runner)
-    TOKEN=${2:?Token fehlt}
-    [[ -d /run/systemd/system ]] || fehler "systemd läuft nicht"
-    if [[ ! -x $ORDNER/config.sh ]]; then
-        info=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)
-        read -r url summe < <(jq -r '.assets[] | select(.name | test("^actions-runner-linux-x64-[0-9.]+\\.tar\\.gz$")) | "\(.browser_download_url) \(.digest)"' <<<"$info")
-        [[ "$summe" == sha256:* ]] || fehler "GitHub nennt keine Prüfsumme für den Runner"
-        paket=$(mktemp)
-        curl -fL --progress-bar -o "$paket" "$url"
-        echo "${summe#sha256:}  $paket" | sha256sum -c --quiet - || fehler "Prüfsumme des Runners stimmt nicht"
-        install -d -o "$BENUTZER" -g "$BENUTZER" "$ORDNER"
-        chmod 0644 "$paket"
-        sudo -u "$BENUTZER" tar -xzf "$paket" -C "$ORDNER"
-        rm -f "$paket"
-        "$ORDNER/bin/installdependencies.sh"
+aufraeumen() {
+    systemctl --user disable --now nocta-bau.service 2>/dev/null || true
+    rm -f "${ORDNER:?}"/{platte.qcow2,seed.iso,start,konsole.log,monitor.sock} "${ORDNER:?}/${ABBILD:?}" \
+        "${DIENST:?}" "${APPS:?}"/nocta-bau-{pausieren,weitermachen}.desktop
+    systemctl --user daemon-reload
+    systemctl --user reset-failed nocta-bau.service 2>/dev/null || true
+}
+
+haupt() {
+    [[ $EUID -ne 0 ]] || fehler "bitte ohne sudo starten, nach dem Passwort wird gefragt"
+    if [[ "${1:-}" == entfernen ]]; then
+        aufraeumen
+        rmdir "${ORDNER:?}" 2>/dev/null || true
+        echo "Die Bau-VM ist weg. GitHub baut wieder allein."
+        return
     fi
-    cd "$ORDNER"
-    # Erneut einrichten: alten Dienst und alte Anmeldung weg, --replace ersetzt den Eintrag bei GitHub
-    if [[ -f .service ]]; then ./svc.sh stop || true; ./svc.sh uninstall || true; fi
-    rm -f .runner .credentials .credentials_rsaparams
-    sudo -u "$BENUTZER" ./config.sh --unattended --replace --url "$REPO_URL" --token "$TOKEN" \
-        --name nocta-pc --labels nocta-pc
-    ./svc.sh install "$BENUTZER"
-    ./svc.sh start
-    sleep 3
-    systemctl is-active --quiet "$(cat .service)" || fehler "der Dienst ist nicht gestartet"
-    echo "Runner läuft."
-    ;;
-*) fehler "Aufruf: einrichten.sh pruefen|grundlage|runner TOKEN" ;;
-esac
+
+    echo "1/4  PC prüfen"
+    [[ -e /dev/kvm ]] || fehler "Virtualisierung ist aus. Im BIOS „SVM Mode“ einschalten."
+    [[ -w /dev/kvm ]] || fehler "Kein Zugriff auf /dev/kvm. Einmal „sudo usermod -aG kvm $USER“, dann ab- und wieder anmelden."
+    local verschachtelt ram_gb frei_gb
+    verschachtelt=$(cat /sys/module/kvm_{amd,intel}/parameters/nested 2>/dev/null || true)
+    [[ "$verschachtelt" == [1Y]* || "${NOCTA_BAU_PROBE:-0}" == 1 ]] || fehler "Verschachtelte Virtualisierung ist in KVM ausgeschaltet"
+    ram_gb=$(awk '/^MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+    [[ $ram_gb -ge 14 ]] || fehler "Nur $ram_gb GB Arbeitsspeicher, gebraucht werden 16"
+    mkdir -p "$ORDNER" "$APPS" "$(dirname "$DIENST")"
+    frei_gb=$(df --output=avail -BG "$ORDNER" | tail -n1 | tr -dc 0-9)
+    [[ $frei_gb -ge 100 || "${NOCTA_BAU_PROBE:-0}" == 1 ]] || fehler "Nur $frei_gb GB frei, gebraucht werden 100"
+
+    echo "2/4  QEMU installieren und Ubuntu laden (rund 600 MB)"
+    sudo apt-get update -q >/dev/null
+    sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils seabios ipxe-qemu xorriso socat curl >/dev/null
+    aufraeumen
+    chattr +C "$ORDNER" 2>/dev/null || true   # VM-Platte auf Btrfs ohne Copy-on-Write
+    local soll
+    soll=$(curl -fsSL --retry 4 "$ABBILD_URL/SHA256SUMS" | awk -v n="$ABBILD" '$2 == n || $2 == "*" n {print $1}')
+    [[ -n "$soll" ]] || fehler "Ubuntu nennt keine Prüfsumme für $ABBILD"
+    curl -fL --retry 4 --progress-bar -o "$ORDNER/$ABBILD" "$ABBILD_URL/$ABBILD"
+    echo "$soll  $ORDNER/$ABBILD" | sha256sum -c --quiet - || fehler "Prüfsumme des Ubuntu-Abbilds stimmt nicht"
+    mv "$ORDNER/$ABBILD" "$ORDNER/platte.qcow2"
+    qemu-img resize -q "$ORDNER/platte.qcow2" "${PLATTE_GB}G"
+
+    echo "3/4  Bei GitHub anmelden"
+    local token="${NOCTA_BAU_RUNNER_TOKEN:-}" seite="https://github.com/jejebegogu/nocta-bau/settings/actions/runners/new?arch=x64&os=linux"
+    if [[ -z "$token" ]]; then
+        echo "     Im Browser öffnet sich GitHub. Unter „Configure“ steht eine Zeile mit --token und dahinter"
+        echo "     eine lange Zeichenkette. Nur die kopieren. Falls nichts aufgeht: $seite"
+        xdg-open "$seite" >/dev/null 2>&1 || true
+        read -r -p "     Token hier einfügen: " token </dev/tty
+    fi
+    token=${token//[[:space:]]/}
+    [[ "$token" =~ ^[A-Za-z0-9]{20,}$ ]] || fehler "Das sieht nicht nach dem Token aus. Einfach nochmal starten."
+
+    # Halber Arbeitsspeicher, höchstens 24 GB; ungenutzten gibt die VM zurück (free-page-reporting)
+    local mem=$((ram_gb / 2)); [[ $mem -le 24 ]] || mem=24
+    cat > "$ORDNER/start" <<S
+#!/bin/bash
+# Von einrichten.sh erzeugt (Nocta D-151)
+cd "$ORDNER" || exit 1
+seed=()
+[[ -e seed.iso ]] && seed=(-drive file=seed.iso,format=raw,if=virtio,readonly=on)
+exec qemu-system-x86_64 -name nocta-bau -machine q35,accel=kvm -cpu host -smp $(nproc) -m ${mem}G \\
+    -display none -vga none -serial file:konsole.log -monitor unix:monitor.sock,server=on,wait=off \\
+    -drive file=platte.qcow2,format=qcow2,if=virtio,discard=unmap,detect-zeroes=unmap "\${seed[@]}" \\
+    -nic user,model=virtio-net-pci -device virtio-rng-pci -device virtio-balloon-pci,free-page-reporting=on \\
+    -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny
+S
+    chmod +x "$ORDNER/start"
+    cat > "$DIENST" <<S
+[Unit]
+Description=Nocta-Bau-VM (D-151)
+
+[Service]
+ExecStart="$ORDNER/start"
+ExecStop=-/bin/sh -c 'echo system_powerdown | socat - "UNIX-CONNECT:$ORDNER/monitor.sock"; while kill -0 \$MAINPID 2>/dev/null; do sleep 0.5; done'
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=30
+# Nur Rechenzeit, die sonst keiner will: Spiele und Programme gehen vor
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+Nice=19
+
+[Install]
+WantedBy=default.target
+S
+    local tmp
+    tmp=$(mktemp -d)
+    printf 'instance-id: nocta-bau-%s\nlocal-hostname: nocta-bau\n' "$(date +%s)" > "$tmp/meta-data"
+    cat > "$tmp/user-data" <<S
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+runcmd:
+  - [bash, -c, "curl -fsSL --retry 5 -o /root/in-der-vm.sh '$QUELLE/in-der-vm.sh' && NOCTA_BAU_PROBE=${NOCTA_BAU_PROBE:-0} NOCTA_BAU_API_TOKEN=${NOCTA_BAU_API_TOKEN:-} bash /root/in-der-vm.sh $token || echo 'NOCTA-BAU: FEHLER Einrichtung in der VM abgebrochen' > /dev/ttyS0"]
+S
+    (umask 077; xorriso -as mkisofs -quiet -V cidata -J -r -o "$ORDNER/seed.iso" "$tmp/user-data" "$tmp/meta-data" 2>/dev/null)
+    rm -f "${tmp:?}/user-data" "${tmp:?}/meta-data"
+
+    echo "4/4  VM starten und einrichten (ein paar Minuten)"
+    systemctl --user daemon-reload
+    systemctl --user enable --now nocta-bau.service 2>/dev/null
+    local gezeigt=0 zeilen meldung ende=$((SECONDS + 1500)) ergebnis=""
+    while [[ -z "$ergebnis" && $SECONDS -lt $ende ]]; do
+        sleep 2
+        systemctl --user is-active --quiet nocta-bau.service || { ergebnis="FEHLER Die VM läuft nicht (journalctl --user -u nocta-bau)"; break; }
+        mapfile -t zeilen < <(grep -a -o 'NOCTA-BAU: .*' "$ORDNER/konsole.log" 2>/dev/null | tr -d '\r')
+        for ((; gezeigt < ${#zeilen[@]}; gezeigt++)); do
+            meldung=${zeilen[gezeigt]#NOCTA-BAU: }
+            case "$meldung" in
+                FERTIG* | FEHLER*) ergebnis=$meldung; break ;;
+                *) echo "     $meldung" ;;
+            esac
+        done
+    done
+    rm -f "${ORDNER:?}/seed.iso"   # enthält das Einmal-Token
+    if [[ "$ergebnis" != FERTIG* ]]; then
+        systemctl --user disable --now nocta-bau.service 2>/dev/null || true
+        [[ -n "$ergebnis" ]] || ergebnis="Die VM hat sich 25 Minuten nicht gemeldet"
+        fehler "${ergebnis#FEHLER }. Protokoll: $ORDNER/konsole.log"
+    fi
+
+    verknuepfung() {
+        printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=sh -c "systemctl --user %s nocta-bau.service && notify-send -a Nocta-Bau \\"%s\\""\nCategories=System;\n' \
+            "$2" "$3" "$4" "$5" "$6" > "$APPS/nocta-bau-$1.desktop"
+    }
+    verknuepfung pausieren "Nocta-Bau pausieren" "Bau-VM bis zur nächsten Anmeldung anhalten" media-playback-pause stop "Bau-VM ist aus"
+    verknuepfung weitermachen "Nocta-Bau weitermachen" "Bau-VM wieder starten" media-playback-start start "Bau-VM läuft"
+    printf '\e[32mFertig! Dieser PC baut ab jetzt mit, solange Nocta läuft und du angemeldet bist.\e[0m\n'
+}
+# Erst ganz laden, dann ausführen (curl | bash)
+haupt "$@"

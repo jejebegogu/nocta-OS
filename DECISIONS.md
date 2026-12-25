@@ -1738,3 +1738,14 @@ Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` 
 `source-commit` des Releases `apt`. Läufe von Hand warten nicht.
 **Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
 hintereinander würden ein Update beliebig aufschieben).
+
+## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
+**Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
+lieber unter Nocta und in einer VM.
+**Entscheidung:** `packaging/pc-bau/einrichten.sh` legt eine Ubuntu-24.04-VM an (wie GitHubs Runner) und
+startet sie als Benutzerdienst `nocta-bau`. Rechenzeit und Platte bekommt sie nur, wenn sonst niemand sie
+braucht (`CPUSchedulingPolicy=idle`). Der Boot-Test läuft als VM in der VM. Der WSL-Weg entfällt, damit nur
+ein Weg gepflegt wird. Läuft Windows, baut GitHub.
+**Grenzen:** Die VM sieht keine Dateien des PCs, hat aber Netz, auch ins Heimnetz.
+**Alternativen:** Runner direkt in Nocta (Bau mit root-Rechten auf dem Alltagssystem); Container (Boot-Test
+und User-Namespaces bräuchten weitreichende Rechte).

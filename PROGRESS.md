@@ -19,6 +19,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Bau-Helfer als VM unter Nocta (D-151)
+- `packaging/pc-bau/einrichten.sh` statt Windows/WSL. Nachweis: `pc-bau-test.yml` legt die VM bei GitHub an, bis zur
+  Anmeldung des Runners, hält sie an, startet und entfernt sie. Auf dem echten PC noch nicht gelaufen.
 ### 2026-12-25 · Änderungen gebündelt ausliefern (D-150)
 - `sammeln.sh` wartet auf acht ruhige Minuten auf main, höchstens 20; Nachweis mit nachgebauten GitHub-Antworten.
 ### 2026-12-25 · Bau auf dem PC des Nutzers vorbereitet (D-149)
