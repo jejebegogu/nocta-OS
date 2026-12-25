@@ -1616,6 +1616,20 @@ Einstellungen → System („Nocta Pre-Alpha 0.N“). Die Stufe steht in packagi
 wechselt nur auf Wunsch des Nutzers: Alpha, wenn er Nocta an Freunde weitergibt, 1.0, wenn der
 Windows-Teil fertig ist. Die Zahl allein wechselt die Stufe nie (nach 0.99 kommt 0.100).
 
+## D-142 · 2026-12-25 · angenommen · Menüs fremder Apps im Nocta-Look
+**Kontext:** Rechtsklick-Menüs von Firefox, GTK- und Electron-Apps sahen nach Adwaita aus (grau,
+eckig, eng), nicht nach den Menüs der Nocta-Apps.
+**Entscheidung:** nocta-design erzeugt aus den Tokens zwei Stilvorlagen (menus.rs, CI prüft, ob
+die Dateien im Overlay aktuell sind): GTK-3-Thema „Nocta“ (/usr/share/themes/Nocta, importiert
+Adwaita dunkel und ändert nur Menüs, Popover und Auswahl), gesetzt über die gsettings-Vorgabe
+`gtk-theme` und settings.ini. Electron/Chromium übernimmt daraus die Menüfarben. Firefox lädt
+/usr/share/nocta/firefox/menus.css über Autoconfig (`nocta.cfg`) als Benutzer-Stilvorlage; sie
+trifft nur XUL-Menüs, nie Webseiten. Menüs fremder Apps haben kein Glas dahinter, deshalb sind die
+Overlays deckend vorgerechnet (surface-sunken als Grund wie AppMenu.qml).
+**Alternativen:** userChrome.css je Profil (müsste in jedes Profil, Firefox schaltet es erst per
+Einstellung frei); eigenes vollständiges GTK-Thema (viel Pflege, Adwaita reicht als Grund).
+libadwaita-Apps (GTK 4) lassen sich nicht umfärben und bleiben bei Adwaita dunkel.
+
 ## D-143 · 2026-12-25 · angenommen · Eingerastete Fenster nebeneinander sind eine Gruppe
 **Kontext:** Wunsch: Drei nebeneinander stehende Fenster mit Alt+Tab zusammen aufrufen und zusammen
 minimieren. Außerdem kam die Layout-Auswahl oben am Rand zu langsam (400 ms aus D-098).
