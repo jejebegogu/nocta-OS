@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-135)
+### 2026-12-25 · Dateien ziehen, Strg+C und Strg+V zwischen Apps (D-137)
 - Dateien lassen sich im Dateimanager auf Ordner, Seitenleiste und Pfad ziehen, in ein anderes Fenster und in
   andere Apps, nativ wie über Xwayland, und von dort zurück. Stehenbleiben über einem Ordner öffnet ihn.
 - Strg+C/X/V im Dateimanager nutzt die gemeinsame Zwischenablage, also auch zu anderen Apps hin und von ihnen.
@@ -28,6 +28,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_dnd.py` in der CI (13 Fälle, echter Dateimanager gegen GTK 3 nativ und über X11,
   auch 2 MiB am Stück); von Hand mit Chromium 159 nativ und über X11, Ziehen und Einfügen, mit und ohne
   Dateiportal. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Zwischenablage-Verlauf zeigt Bilder (D-136)
+- Super+V zeigt Bilder ganz und groß, kopierte Dateien mit Namen (eine Bilddatei mit Vorschau), Text bis
+  drei Zeilen. Bilder über 5 MB fielen vorher ganz aus dem Verlauf, jetzt bleiben sie vollständig.
+- Nachweis: `tests/system/test_clipboard.sh` (Bild über 5 MB kommt nach Super+V und Enter Byte für Byte
+  zurück, Datei als text/uri-list), Einheitentests in clipboard.rs und clipview.rs; headless bei 100 und
+  200 % angesehen, Übernahme aus echtem cliphist. Auf echter Hardware nicht geprüft.
+### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
+- D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
+  Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests
+  nocta-portal files::tests. Mit der echten Claude-App noch nicht auf Hardware gesehen.
 ### 2026-12-24 · Bildschirm und Fenster teilen (D-134)
 - In Discord und allen anderen Apps scheiterte die Freigabe immer. Jetzt fragt ein eigenes Fenster mit
   Vorschaubildern, welcher Bildschirm oder welches Fenster geteilt wird.

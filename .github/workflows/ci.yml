@@ -72,6 +72,8 @@ jobs:
         run: |
           tests/system/test_screencast.sh
           NOCTA_BACKEND=headless-gles tests/system/test_screencast.sh
+      - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-136)
+        run: tests/system/test_clipboard.sh
       - name: Boot-Manager in QEMU mit UEFI-Firmware (D-110)
         run: |
           sudo apt-get install -y qemu-system-x86 ovmf mtools dosfstools systemd-boot-efi swtpm
@@ -87,7 +89,7 @@ jobs:
           done
       # Eigener Compositor-Build mit Optimierung: Im Debug-Build braucht ein Bild fast eine Sekunde,
       # dann laufen Wartezeiten von Qt und GTK ab.
-      - name: Dateien ziehen, kopieren und einfügen, nativ und über Xwayland (D-135)
+      - name: Dateien ziehen, kopieren und einfügen, nativ und über Xwayland (D-137)
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "2"
         run: |

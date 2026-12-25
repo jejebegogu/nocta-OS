@@ -75,6 +75,13 @@ fn einzeldatei_manifest() {
 }
 
 #[test]
+fn symbol_und_adresse_aus_dem_manifest() {
+    let n =
+        names_from_yaml("PackageName: Bee\nPackageUrl: file:///etc/passwd\nIcons:\n- IconUrl: https://x.y/i.png\n  IconFileType: png\n");
+    assert_eq!((n.icon_url.as_str(), n.homepage.as_str()), ("https://x.y/i.png", ""));
+}
+
+#[test]
 fn versionsvergleich_ist_eine_ordnung() {
     use std::cmp::Ordering::*;
     assert_eq!(version_cmp("6.10.0", "6.9.1"), Greater);
@@ -139,6 +146,7 @@ fn lokaler_index() {
     let n = &index.names()["jrsoftware.innosetup"];
     assert_eq!((n.name.as_str(), n.publisher.as_str()), ("Inno Setup 6", "jrsoftware.org"));
     assert!(n.summary.starts_with("Inno Setup is an open-source") && n.summary.ends_with("worldwide."), "{}", n.summary);
+    assert_eq!((n.homepage.as_str(), n.icon_url.as_str()), ("https://jrsoftware.org/isinfo.php", ""));
     std::fs::write(index.dir.join("nocta-names.tsv"), "A.B\t1.0\tBee\tWir\n").unwrap();
     assert_eq!((index.names()["a.b"].name.as_str(), index.names()["a.b"].summary.as_str()), ("Bee", ""));
     // Aktualisieren holt neue Versionen

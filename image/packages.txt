@@ -150,8 +150,7 @@ ipp-usb
 avahi-daemon
 system-config-printer
 printer-driver-gutenprint
-# Zwischenablage-Verlauf und Emoji (D-053)
-cliphist
+# Emoji-Auswahl (D-053)
 fonts-symbola
 # Schlüsselbund: Apps wie Claude, Discord, Spotify merken sich die Anmeldung (D-058);
 # PAM entsperrt ihn bei der Anmeldung über greetd

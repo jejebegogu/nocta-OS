@@ -1,4 +1,4 @@
-//! Ziehen und Ablegen zwischen Programmen (wl_data_device, D-135).
+//! Ziehen und Ablegen zwischen Programmen (wl_data_device, D-137).
 //!
 //! Smithay 0.7 kann nur Wayland → Wayland und bricht über X11-Fenstern ab; das Zugbild zeichnet
 //! es nicht. Deshalb führt Nocta das Ziehen selbst: Quelle ist ein Wayland-Programm (`wl_data_source`)

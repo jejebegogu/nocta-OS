@@ -2,6 +2,7 @@
 #include "motion.h"
 #include "fs.h"
 #include "transfer.h"
+#include "pick.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -13,8 +14,10 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("Dateien");
     app.setDesktopFileName("nocta-files");
+    // Dateiauswahl für andere Apps (Portal, pick.h): nocta-files --pick JSON
+    const bool picking = argc > 2 && QByteArray(argv[1]) == "--pick";
     QString start = QDir::homePath();
-    if (argc > 1) { // Pfad oder file://-URL (Exec=nocta-files %U)
+    if (argc > 1 && !picking) { // Pfad oder file://-URL (Exec=nocta-files %U)
         const QString a = QString::fromLocal8Bit(argv[1]);
         const QString p = a.startsWith("file:") ? QUrl(a).toLocalFile() : QFileInfo(a).absoluteFilePath();
         if (QFileInfo(p).isDir()) start = QDir(p).absolutePath();
@@ -29,7 +32,12 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("fs", &fs);
     engine.rootContext()->setContextProperty("transfer", &transfer);
     engine.rootContext()->setContextProperty("startDir", start);
-    engine.load(QUrl("qrc:/qml/Main.qml"));
+    Pick pick(picking ? QByteArray(argv[2]) : QByteArray("{}"));
+    if (picking) {
+        app.setDesktopFileName("nocta-files-pick");
+        engine.rootContext()->setContextProperty("pick", &pick);
+    }
+    engine.load(QUrl(picking ? "qrc:/qml/Picker.qml" : "qrc:/qml/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
     return app.exec();
 }

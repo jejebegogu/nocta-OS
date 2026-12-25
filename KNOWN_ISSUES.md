@@ -564,7 +564,7 @@ Nur Rasteransicht (keine Liste/Spalten), keine Vorschaubilder, keine Auswahl per
 Fortschrittsanzeige bei großen Kopien (Kopieren läuft im UI-Thread und blockiert das Fenster),
 kein Papierkorb-Leeren/Wiederherstellen in der App, keine Netzwerkorte, keine Tabs.
 
-## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-135)
+## KI-DND-001 · Ziehen und Ablegen: Grenzen (D-137)
 Auf echter Hardware und mit den echten Apps Claude und Discord nicht geprüft (nur Chromium, GTK 3 und Qt). Mit dem
 Finger lassen sich im Dateimanager keine Dateien ziehen (Wischen blättert). Zwischen zwei Dateifenstern gilt
 Strg/Umschalt nicht, weil Qt im Zielfenster die Tasten nicht sieht. Aus dem Browser gezogene Bilder ohne Datei nimmt
@@ -743,8 +743,10 @@ Drucker ungeprüft. Die Verwaltung (system-config-printer) sieht nicht nach Noct
 Headless mit echtem cliphist/wl-clipboard geprüft (drei Texte kopiert, zweiten gewählt, liegt
 danach in der Zwischenablage; Emoji „he“ → 😍 kopiert). Einfügen passiert nicht automatisch
 (Strg+V nötig). Emoji sind einfarbig (Symbola), neuere Emoji (z. B. 🥰, 🥲) fehlen mangels
-Schrift. Bilder im Verlauf stehen nur als „Bild oder Datei“ da, ohne Vorschau. Der Verlauf
-liegt unverschlüsselt in ~/.cache/cliphist (auch Passwörter, die man kopiert).
+Schrift. Seit D-136 zeigt der Verlauf Bilder; GIF, BMP, TIFF und SVG bleiben ohne Vorschau. Er liegt
+unverschlüsselt in ~/.cache/nocta/clipboard, auch kopierte Passwörter, sofern der Passwortmanager sie
+nicht als vertraulich markiert. Der alte Verlauf in ~/.cache/cliphist bleibt nach der Übernahme liegen.
+Ausgeschnittene Dateien kommen aus dem Verlauf als Kopie zurück.
 
 ## KI-DESIGN-001 · App-Icons in Qt-Apps: erster Umfang (2026-12-24)
 - Einstellungen → Ton zeigt App-Icons über den Bildlieferanten `image://appicon/` (apps/settings/
