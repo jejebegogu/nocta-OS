@@ -25,6 +25,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - Nachweis: `tests/system/test_clipboard.sh` (Bild über 5 MB kommt nach Super+V und Enter Byte für Byte
   zurück, Datei als text/uri-list), Einheitentests in clipboard.rs und clipview.rs; headless bei 100 und
   200 % angesehen, Übernahme aus echtem cliphist. Auf echter Hardware nicht geprüft.
+### 2026-12-24 · Spiele flüssiger, Vollbild von Proton-Spielen (D-137)
+- Neue App-Bilder warten nicht mehr auf den 16-ms-Takt; Proton-Spiele starten im echten Vollbild auf dem
+  verlangten Bildschirm, Leiste und Dock treten zurück.
+- Nachweis: `pacing::tests` (Simulation), `tests/x11_games.rs` (schlägt ohne die Änderung fehl). Auf
+  NVIDIA-Hardware und mit einem echten Proton-Spiel nicht geprüft (KI-GAME-001).
 ### 2026-12-25 · Dateiauswahl für andere Apps im Nocta-Look (Design-Thread)
 - D-135: nocta-portal beantwortet FileChooser mit dem neuen Dialog aus Dateien (Öffnen, Speichern,
   Ordner). Headless mit Electron nachgewiesen (Öffnen mit zwei Dateien, Speichern). Tests
