@@ -29,6 +29,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: neun neue Fälle in `tests/system/test_dnd.py` im echten Compositor (headless). Auf dem echten PC noch
   ungesehen. Offen: KI-FILES-005.
 
+### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
+- Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
+  und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
+- Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
+  Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
+
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.

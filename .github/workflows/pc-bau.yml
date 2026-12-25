@@ -33,6 +33,9 @@ jobs:
           git fetch -q origin main
           [ "$(git rev-parse HEAD)" = "$SHA" ]
           git merge-base --is-ancestor HEAD origin/main || { echo "::error::$SHA liegt nicht auf main"; exit 1; }
+      - name: Dem Widget am PC sagen, dass es losgeht
+        # Ältere Stände von main kennen das Skript noch nicht
+        run: "[ ! -x packaging/pc-bau/melden.sh ] || packaging/pc-bau/melden.sh 1"
       - name: Reste des letzten Baus wegräumen
         run: |
           sudo rm -rf build
@@ -46,3 +49,7 @@ jobs:
       - name: Abbild löschen
         if: always()
         run: sudo rm -rf build
+      - name: Dem Widget am PC das Ergebnis sagen
+        if: always()
+        run: |
+          [ ! -x packaging/pc-bau/melden.sh ] || packaging/pc-bau/melden.sh ende "${{ job.status }}"
