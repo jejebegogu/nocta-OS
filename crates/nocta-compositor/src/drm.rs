@@ -80,7 +80,7 @@ pub struct DrmBackend {
     gbm: GbmDevice<DrmDeviceFd>,
     /// Nur Hauptebene (virtuelle Grafik), siehe init
     primary_only: bool,
-    /// Vollbilder direkt auf den Bildschirm geben. Aus mit `NOCTA_SCANOUT=off`, bei virtueller
+    /// Vollbilder direkt auf den Bildschirm geben. Aus bei NVIDIA (`scanout_wanted`), bei virtueller
     /// Grafik und für den Rest der Sitzung, sobald der Treiber ein solches Bild ablehnt.
     scanout: bool,
     /// Pufferformate, die alle Apps empfohlen bekommen (linux-dmabuf)
@@ -131,7 +131,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
             "vmwgfx" | "vboxvideo" | "virtio_gpu" | "qxl" | "bochs-drm" | "bochs" | "simpledrm" | "cirrus" | "efidrm" | "vesadrm"
         ),
     };
-    let scanout = !primary_only && std::env::var("NOCTA_SCANOUT").as_deref() != Ok("off");
+    let scanout = !primary_only && scanout_wanted(&driver, std::env::var("NOCTA_SCANOUT").ok().as_deref());
     tracing::info!(%driver, primary_only, scanout, "DRM-Treiber");
     if !primary_only {
         crate::priority::raise();
@@ -708,6 +708,19 @@ fn render_crtc(state: &mut Nocta, crtc: crtc::Handle) {
     state.backend = Backend::Drm(b);
 }
 
+/// Sollen Vollbilder direkt auf den Bildschirm? `NOCTA_SCANOUT=on|off` entscheidet, sonst der Treiber.
+///
+/// Bei NVIDIA vorerst nicht: Auf RTX-50-Karten frieren Spiele sekundenlang ein, und Nutzer von KDE
+/// und GNOME berichten von deutlich weniger Aussetzern ohne direkte Ausgabe
+/// (https://github.com/NVIDIA/open-gpu-kernel-modules/issues/880, KI-PERF-001).
+fn scanout_wanted(driver: &str, choice: Option<&str>) -> bool {
+    match choice {
+        Some("on") => true,
+        Some("off") => false,
+        _ => !driver.starts_with("nvidia"),
+    }
+}
+
 /// Welche Ebenen des Bildschirms ein Bild nutzen darf. Zusatzebenen (Overlay) bleiben außen vor:
 /// Sie kosten bei jeder Änderung Proben beim Treiber und bringen auf dem Desktop aus Glas nichts.
 /// Ein Vollbild darf die Hauptebene in jedem Format übernehmen, das der Bildschirm lesen kann;
@@ -894,4 +907,17 @@ pub fn best_mode(modes: &[smithay::reexports::drm::control::Mode]) -> smithay::r
     let interlaced =
         |m: &smithay::reexports::drm::control::Mode| m.flags().contains(smithay::reexports::drm::control::ModeFlags::INTERLACE);
     modes.iter().filter(|m| m.size() == preferred.size() && !interlaced(m)).max_by_key(|m| m.vrefresh()).copied().unwrap_or(preferred)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scanout_wanted;
+
+    #[test]
+    fn scanout_is_off_on_nvidia_unless_asked_for() {
+        assert!(!scanout_wanted("nvidia-drm", None));
+        assert!(scanout_wanted("nvidia-drm", Some("on")));
+        assert!(scanout_wanted("i915", None) && scanout_wanted("amdgpu", None));
+        assert!(!scanout_wanted("i915", Some("off")));
+    }
 }

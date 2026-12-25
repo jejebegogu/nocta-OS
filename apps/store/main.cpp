@@ -3,6 +3,7 @@
 #include "motion.h"
 #include "appactions.h"
 #include "appstream.h"
+#include "siteicons.h"
 #include "iconprovider.h"
 #include "pk.h"
 #include "popular.h"
@@ -29,6 +30,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("pk", &pk);
     AppStream appstream; // Namen, Beschreibungen und Symbole der Debian-Pakete (DEP-11)
     engine.rootContext()->setContextProperty("appstream", &appstream);
+    SiteIcons siteIcons; // Symbole der Windows-Treffer von der Herstellerseite
+    engine.rootContext()->setContextProperty("siteIcons", &siteIcons);
     Popular popular;
     engine.rootContext()->setContextProperty("popular", &popular);
     WinGet winget;

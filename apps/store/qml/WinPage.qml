@@ -64,6 +64,12 @@ Item {
             ListView {
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
                 model: page.src.results
+                // Symbole für Treffer ohne eigenes Bild im Hintergrund holen (Windows-Katalog)
+                onModelChanged: {
+                    const r = page.src.results || []
+                    siteIcons.want(r.filter(x => !x.icon && x.icon_url).map(x => x.icon_url), "url")
+                    siteIcons.want(r.filter(x => !x.icon && !x.icon_url && x.homepage).map(x => x.homepage), "site")
+                }
                 delegate: Rectangle {
                     id: r
                     required property var modelData
@@ -99,7 +105,8 @@ Item {
                     // Echtes Symbol (Flathub: lokale AppStream-Daten), sonst Kachel mit Anfangsbuchstaben
                     AppIcon {
                         id: tile; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 42; height: 42
-                        icon: r.modelData.icon || ""
+                        // Flathub: Pfad aus nocta-flatpak; Windows: Symbol der Herstellerseite (siteIcons)
+                        icon: r.modelData.icon || siteIcons.icons[r.modelData.icon_url || ""] || siteIcons.icons[r.modelData.homepage || ""] || ""
                         name: r.modelData.name || r.modelData.id
                     }
                     Column {

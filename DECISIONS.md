@@ -1566,7 +1566,9 @@ Fenster ein durchsichtiges Bild in voller Fenstergröße.
   Schließen, wird ausnahmsweise alles gezeichnet.
 - Dieses Vollbild darf die Hauptebene des Bildschirms übernehmen (Direct Scanout), in jedem Format, das
   sie lesen kann; das Spiel bekommt diese Formate empfohlen. Lehnt der Treiber ein Bild ab, ist es für
-  die Sitzung aus. `NOCTA_SCANOUT=off` schaltet es ab. Zusatzebenen (Overlay) bleiben ungenutzt; niri
+  die Sitzung aus. `NOCTA_SCANOUT=on|off` erzwingt es. Bei
+  NVIDIA ist es vorerst aus: Auf RTX-50-Karten frieren Spiele sekundenlang ein, und mehrere Nutzer
+  berichten von weniger Aussetzern ohne (open-gpu-kernel-modules #880, Ursache offen). Zusatzebenen (Overlay) bleiben ungenutzt; niri
   lässt sie ebenfalls aus, weil sie auf mancher Hardware Bilder kosten.
 - EGL-Kontext mit hohem Rang, Hauptthread mit niedrigster Echtzeit-Stufe (`priority.rs`,
   `limits.d/60-nocta.conf`). Gestartete Programme erben beides nicht. Nicht bei virtueller Grafik.

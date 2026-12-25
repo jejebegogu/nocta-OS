@@ -901,9 +901,11 @@ The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache off
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
 
-## KI-PERF-001 · Direkte Ausgabe und Vorrang nur ohne echte Karte geprüft (2026-12-25)
-Ob der NVIDIA-Treiber Spielbilder direkt annimmt und den hohen Rang gewährt (D-139), zeigt erst das
-Sitzungsprotokoll am Haupt-PC: „Vollbild direkt auf den Bildschirm … direct=true“, „EGL context created
-priority=…“ und „Hauptthread läuft mit Vorrang“. Flackert ein Spiel im Vollbild: `NOCTA_SCANOUT=off` für
-nocta-compositor setzen. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden
-weiter kopiert.
+## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
+Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
+es einen offenen Treiberfehler mit sekundenlangen Aussetzern, der ohne direkte Ausgabe laut mehreren
+Nutzern seltener auftritt (https://github.com/NVIDIA/open-gpu-kernel-modules/issues/880). Zum Ausprobieren
+`NOCTA_SCANOUT=on` für nocta-compositor setzen; im Protokoll steht dann „Vollbild direkt auf den Bildschirm …
+direct=true“. Auf anderen Karten ist es an und auf Hardware noch nicht gesehen; `off` schaltet es ab.
+Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=…“ und „Hauptthread läuft mit
+Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.

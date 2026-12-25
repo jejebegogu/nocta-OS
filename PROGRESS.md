@@ -20,12 +20,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 
 ## Verlauf
 ### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
-- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm;
+- Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
+  (nicht bei NVIDIA, KI-PERF-001);
   Nocta hat Vorrang auf Grafikkarte und Prozessor; Glas und Lichtkante brauchen weniger Speicher.
 - Nachweis: `fullscreen_pauses_covered_windows_and_brings_them_back`, `rim_parts_match_the_whole`,
   `priority::tests`. Bildvergleich vorher/nachher mit zwei Fenstern: kein Pixel anders. Gemessen mit
   Software-Rendering: Fenster ziehen rund 510 → 395 ms Hauptthread für 75 Bilder, Vollbild 2,8 → 2,1 ms
   je Bild, verdeckte App 240 → 50 ms in 8 s. Auf NVIDIA nicht gemessen (KI-PERF-001).
+### 2026-12-25 · App-Center: Logos für Windows-Treffer (Design-Thread)
+- Windows-Treffer zeigen das Symbol der Herstellerseite (homepage aus nocta-winget, PR 41):
+  `nocta-ctl icons site|url …` (brand::icon_for_url: apple-touch-icon/Manifest, bei github.com das
+  Profilbild des Besitzers, Fehlschläge einen Tag gemerkt), apps/store/siteicons.h lädt im Hintergrund.
+  Headless mit Ersatzkatalog geprüft (GitLab-Logo erscheint); GitHub-Profilbilder sind im Container
+  gesperrt, also dort nicht gesehen. Bestehende Kataloge füllen homepage erst nach `nocta-winget update`.
 ### 2026-12-25 · Zwischenablage-Verlauf zeigt Bilder (D-136)
 - Super+V zeigt Bilder ganz und groß, kopierte Dateien mit Namen (eine Bilddatei mit Vorschau), Text bis
   drei Zeilen. Bilder über 5 MB fielen vorher ganz aus dem Verlauf, jetzt bleiben sie vollständig.
