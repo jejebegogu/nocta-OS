@@ -1,0 +1,138 @@
+# Umbras Suchseite (D-154): Vorgaben von Nocta für SearXNG. Alles andere steht in searx/settings.yml. Was der
+# Nutzer auf der Einstellungsseite der Suche ändert, liegt als Cookie in seinem Browser.
+use_default_settings:
+  engines:
+    # Nur diese Quellen laden: startet schneller, und Torrent-Seiten sind gar nicht erst dabei
+    keep_only:
+      - google
+      - google images
+      - google news
+      - google videos
+      - google scholar
+      - duckduckgo
+      - duckduckgo images
+      - duckduckgo videos
+      - duckduckgo news
+      - bing
+      - bing images
+      - bing news
+      - bing videos
+      - brave
+      - brave.images
+      - brave.videos
+      - brave.news
+      - qwant
+      - qwant images
+      - qwant videos
+      - qwant news
+      - mwmbl
+      - yahoo
+      - wikipedia
+      - wikidata
+      - wiktionary
+      - wikinews
+      - wikivoyage
+      - wikicommons.images
+      - wikicommons.audio
+      - wikicommons.files
+      - currency
+      - dictzone
+      - lingva
+      - woxikon.de synonyme
+      - chefkoch
+      - tagesschau
+      - reuters
+      - mediathekviewweb
+      - youtube
+      - vimeo
+      - dailymotion
+      - media.ccc.de
+      - unsplash
+      - pexels
+      - openstreetmap
+      - photon
+      - bandcamp
+      - soundcloud
+      - genius
+      - mixcloud
+      - github
+      - gitlab
+      - codeberg
+      - stackoverflow
+      - askubuntu
+      - superuser
+      - arch linux wiki
+      - mdn
+      - mankier
+      - docker hub
+      - pypi
+      - npm
+      - crates.io
+      - hackernews
+      - steam
+      - imdb
+      - arxiv
+      - pubmed
+      - semantic scholar
+      - openlibrary
+      - fdroid
+      - lemmy posts
+      - lemmy communities
+      - mastodon users
+      - mastodon hashtags
+
+general:
+  instance_name: "@NAME@"  # setzt bauen.sh aus der Datei name
+  # Ohne Kontaktadresse laufen Wikipedia, Wikidata und OpenStreetMap nicht. Hier steht die des Programms: Die
+  # Anfragen sollen nichts über den Nutzer oder Nocta verraten. In der Fußzeile erscheint sie nicht (bauen.sh)
+  contact_url: https://github.com/searxng/searxng
+
+brand:
+  public_instances: ""
+  issue_url: https://github.com/jejebegogu/nocta-os/issues
+  custom:
+    links:
+      "Quelltext der Anpassungen": https://github.com/jejebegogu/nocta-os/tree/main/packaging/umbra-suche
+
+search:
+  safe_search: 1
+  autocomplete: duckduckgo
+  autocomplete_min: 2
+  favicon_resolver: duckduckgo
+  # Sperrt eine Suchmaschine kurz aus, soll sie nicht einen halben Monat fehlen (Vorgabe für große
+  # öffentliche Server); hier fragt nur ein Mensch
+  suspended_times:
+    SearxEngineAccessDenied: 180
+    SearxEngineCaptcha: 1800
+    SearxEngineTooManyRequests: 180
+    cf_SearxEngineCaptcha: 3600
+    cf_SearxEngineAccessDenied: 3600
+    recaptcha_SearxEngineCaptcha: 3600
+
+server:
+  # Bilder holt die Suche selbst: Die fremden Seiten sehen weder Cookies noch Browser
+  image_proxy: true
+  limiter: false
+  method: GET
+
+ui:
+  query_in_title: true
+  theme_args:
+    simple_style: dark
+
+# Wer bis dahin nicht geantwortet hat, fehlt auf der Seite
+outgoing:
+  request_timeout: 2.0
+  max_request_timeout: 3.0
+
+engines:
+  - name: google
+    disabled: false
+  - name: google images
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: wikidata
+    timeout: 2.0

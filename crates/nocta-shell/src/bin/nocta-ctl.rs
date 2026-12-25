@@ -526,6 +526,12 @@ fn main() {
             true
         }
         ["apps", "default", cat, app] => report(nocta_shell::apps::set_default(cat, app)),
+        // Suchmaschine von Umbra (Einstellungen → Browser, D-154)
+        ["browser", "search", rest @ ..] => {
+            let r = nocta_shell::browser_search::command(rest);
+            println!("{r}");
+            r["ok"].as_bool() == Some(true)
+        }
         ["autostart"] => {
             println!("{}", nocta_shell::apps::autostart_json());
             true

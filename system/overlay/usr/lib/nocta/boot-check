@@ -377,6 +377,27 @@ account_check() {
 
 # WLAN (D-146): zwei simulierte Funkkarten (mac80211_hwsim), eine spielt den Router mit WPA2, die
 # andere sucht und verbindet sich über NetworkManager und wpa_supplicant wie auf einem Laptop.
+# Eigene Suche von Umbra (D-154): Der Socket muss den eingesperrten Dienst im Konto des Nutzers wecken,
+# fremde Webseiten dürfen nicht an ihn heran. Echte Treffer hängen am Netz und werden nur protokolliert.
+search_check() {
+    s_uid=$(id -u nocta)
+    systemctl start "user@$s_uid.service" 2>/dev/null
+    s_user="runuser -u nocta -- env XDG_RUNTIME_DIR=/run/user/$s_uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$s_uid/bus"
+    s_sock=$($s_user systemctl --user is-active umbra-suche.socket 2>&1)
+    s_page=$(curl -s -m 60 http://127.0.0.1:8377/ | grep -c 'nocta.css')
+    s_foreign=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' 'http://127.0.0.1:8377/search?q=nocta')
+    s_pid=$($s_user systemctl --user show -p MainPID --value umbra-suche.service 2>/dev/null)
+    # Aus Sicht des Dienstes: nur seine eigenen Ordner, nichts sonst im Konto
+    s_home=$(ls -A "/proc/$s_pid/root/home/nocta" 2>&1 | tr '\n' ' ')
+    s_hits=$(curl -s -m 20 'http://127.0.0.1:8377/search?q=debian+linux' | grep -c '<article')
+    s_mem=$($s_user systemctl --user show -p MemoryCurrent --value umbra-suche.service 2>/dev/null)
+    log "NOCTA-DRM-LOG: suche: socket=$s_sock seite=$s_page fremd=$s_foreign zuhause=[$s_home] treffer=$s_hits speicher=$s_mem"
+    if [ "$s_sock" = active ] && [ "$s_page" -ge 1 ] && [ "$s_foreign" = 403 ] && [ "$s_home" = ".cache .local " ]; then
+        msg="$msg suche=ok"
+    else
+        $s_user journalctl --user -u umbra-suche.service -u umbra-suche.socket -n 20 --no-pager 2>&1 | sed 's/^/NOCTA-DRM-LOG: suche: /' > /dev/ttyS0 2>/dev/null
+    fi
+}
 wlan_check() {
     modprobe mac80211_hwsim radios=2 2>/dev/null || { log "NOCTA-DRM-LOG: wlan: mac80211_hwsim fehlt"; return; }
     i=0 w_ap="" w_cl=""
@@ -797,6 +818,7 @@ drm_check() {
     pr_sched=$(timeout 20 lpstat -r 2>&1)
     log "NOCTA-DRM-LOG: print: $pr_sched | browsed=$(systemctl is-active cups-browsed 2>&1) | $(id -nG nocta)"
     echo "$pr_sched" | grep -qi "is running\|läuft" && id -nG nocta | grep -qw lpadmin && [ -x /usr/bin/system-config-printer ] && msg="$msg print=ok"
+    search_check
     wlan_check
     keyring_check
     autostart_check

@@ -1,0 +1,26 @@
+[Unit]
+Description=Eigene Suche von Umbra (SearXNG, D-154)
+Requires=umbra-suche.socket
+After=umbra-suche.socket
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/nocta/umbra-suche/server.py
+# Beendet sich nach einer Stunde Ruhe selbst; der Socket weckt ihn wieder
+Restart=on-failure
+RestartSec=1
+CacheDirectory=umbra-suche
+StateDirectory=umbra-suche
+Environment=PYTHONPYCACHEPREFIX=%C/umbra-suche/pycache
+# Der Dienst liest Antworten fremder Server: Vom Rechner sieht er nur seine eigenen zwei Ordner.
+# Was die Suchmaschinen schicken, liegt nur in seinem /tmp und verschwindet mit ihm
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=%C/umbra-suche %S/umbra-suche
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+MemoryMax=768M

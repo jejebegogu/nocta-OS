@@ -1796,3 +1796,19 @@ zeichneten schon so (Distanzfelder von Qt Quick).
 hat sie abgeschafft); `stem-darkening` von FreeType für fremde Apps (verworfen: Chromium wertet die Variable
 nicht aus, im Vergleich kein Unterschied).
 **Folgen:** Texte in Leiste, Dock und Menüs sind schmaler als vorher.
+
+## D-154 · 2026-12-25 · angenommen · Eigene Suche in Umbra: SearXNG nur auf diesem Rechner
+**Kontext:** Wunsch: eigene Suchmaschine, die sich jederzeit wechseln lässt. Ein eigener Index des ganzen
+Internets ist nicht machbar.
+**Entscheidung:** SearXNG fragt mehrere Suchmaschinen und mischt die Treffer. `packaging/umbra-suche/bauen.sh`
+stellt es beim Paketbau zusammen: fester Commit (`quelle`), Bibliotheken mit Prüfsummen (`requirements.lock`),
+Nocta-Aussehen, nach /usr/lib/nocta/umbra-suche (rund 74 MB, 16 MB im Paket). Es läuft als Benutzerdienst: Der Socket
+127.0.0.1:8377 weckt ihn, nach einer Stunde Ruhe endet er. Der Dienst sieht vom Benutzerordner nur seinen
+Zwischenspeicher und seinen Schlüssel. server.py lässt nur Aufrufe aus dem Browser selbst durch, denn auch
+fremde Webseiten erreichen 127.0.0.1. Wer in 2 Sekunden nicht antwortet, fehlt.
+Vorgabe bleibt DuckDuckGo. Gewechselt wird unter Einstellungen → Browser (`nocta-ctl browser search`), die Wahl
+steht nur in Umbras Profil. Chromium überschreibt es beim Beenden, deshalb startet Umbra dafür kurz neu.
+**Name:** „Um, what?“, einzige Stelle ist packaging/umbra-suche/name. Kennungen im Code heißen neutral.
+**Lizenz:** SearXNG ist AGPL-3.0; LICENSE liegt bei, die Fußzeile verlinkt Quelltext und Anpassungen.
+**Alternativen:** Chromium-Richtlinie (sperrt die Wahl im Browser selbst); eigener Server im Netz (Kosten,
+Wartung, alle Suchen gingen darüber); Debians Python-Pakete (passen nicht zur Fassung von SearXNG).

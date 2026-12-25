@@ -944,6 +944,14 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
 - Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
 
+## KI-BROWSER-002 · Eigene Suche: Grenzen (2026-12-25)
+- Suchmaschinen sperren solche Abfragen manchmal kurz aus oder ändern ihre Seiten. Dann fehlt eine Quelle, bis
+  die Sperre abläuft oder `packaging/umbra-suche/bauen.sh --aktualisieren` eine neue Fassung holt. Das geschieht
+  nicht von selbst.
+- Die IP-Adresse sehen die gefragten Suchmaschinen weiterhin.
+- Port 8377 ist fest: Sind zwei Benutzer gleichzeitig angemeldet, bekommt ihn nur der erste.
+- Wechseln geht nur mit kurzem Neustart von Umbra (oder ohne ihn in Umbras eigenen Einstellungen).
+
 ## KI-GAME-002 · Einfrieren durch den NVIDIA-Treiber (2026-12-25)
 - Der GPU-Wachhalter (D-143) ist auf llvmpipe und mit nachgestelltem Spielfenster getestet, nicht auf
   einer RTX 50. Im Fehlerbericht nach `nocta-gpu-wach` suchen: „läuft auf“, „AUSSETZER“, „beendet nach“.

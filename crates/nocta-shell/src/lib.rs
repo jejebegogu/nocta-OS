@@ -12,6 +12,7 @@ pub mod audio;
 pub mod bar;
 pub mod bluetooth;
 pub mod brand;
+pub mod browser_search;
 pub mod calc;
 pub mod canvas;
 pub mod clipboard;

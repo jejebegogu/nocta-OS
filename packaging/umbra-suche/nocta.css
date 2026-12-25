@@ -1,0 +1,159 @@
+/* Umbras Suchseite im Nocta-Look (D-154): liegt über dem Thema „simple“ von SearXNG. Farben wie design/tokens.toml,
+   Suchfeld und Landschaft wie die Startseite von Umbra (design/chromium/start/start.css). */
+:root {
+  --ink: #F4FBFA; --muted: #BCCDD0; --dim: #8FA4A9; --lagoon: #5EE8D2; --sky: #8CCBF2; --coral: #FF9A80;
+  --glass: linear-gradient(180deg, rgb(120 150 175 / .20), rgb(36 52 64 / .38));
+  --edge: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 0 0 1px rgb(255 255 255 / .07);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+:root.theme-auto, :root.theme-dark, :root.theme-black, :root.theme-light {
+  color-scheme: dark;
+  --color-base-font: var(--muted); --color-base-font-rgb: 188, 205, 208;
+  --color-base-background: #0d141c; --color-base-background-mobile: #0d141c;
+  --color-url-font: var(--lagoon); --color-url-visited-font: #B9A7E8;
+  --color-header-background: transparent; --color-header-border: transparent;
+  --color-footer-background: transparent; --color-footer-border: transparent;
+  --color-sidebar-border: rgb(255 255 255 / .10); --color-sidebar-font: var(--ink); --color-sidebar-background: rgb(36 52 64 / .45);
+  --color-backtotop-font: var(--ink); --color-backtotop-border: rgb(255 255 255 / .16); --color-backtotop-background: #24343f;
+  --color-btn-background: var(--lagoon); --color-btn-font: #062B26;
+  --color-show-btn-background: rgb(255 255 255 / .10); --color-show-btn-font: var(--ink);
+  --color-search-border: rgb(255 255 255 / .16); --color-search-shadow: none; --color-search-background: transparent;
+  --color-search-font: var(--ink); --color-search-background-hover: var(--lagoon);
+  --color-error: var(--coral); --color-error-background: #3a1d18; --color-warning: #FFD866; --color-warning-background: #37301a;
+  --color-success: var(--lagoon); --color-success-background: #11332f;
+  --color-categories-item-selected-font: var(--ink); --color-categories-item-border-selected: transparent;
+  --color-autocomplete-font: var(--ink); --color-autocomplete-border: rgb(255 255 255 / .14);
+  --color-autocomplete-shadow: 0 18px 50px rgb(0 0 0 / .5); --color-autocomplete-background: #1b2832;
+  --color-autocomplete-background-hover: rgb(255 255 255 / .10);
+  --color-answer-font: var(--ink); --color-answer-background: rgb(36 52 64 / .45);
+  --color-result-keyvalue-col-table: #17222A; --color-result-keyvalue-odd: #17222A; --color-result-keyvalue-even: #1d2a34;
+  --color-result-background: rgb(36 52 64 / .35); --color-result-border: rgb(255 255 255 / .09);
+  --color-result-url-font: var(--dim); --color-result-vim-selected: rgb(255 255 255 / .06); --color-result-vim-arrow: var(--lagoon);
+  --color-result-description-highlight-font: var(--ink);
+  --color-result-link-font: #A9D9F6; --color-result-link-font-highlight: #A9D9F6; --color-result-link-visited-font: #C3B4EC;
+  --color-result-publishdate-font: var(--dim); --color-result-engines-font: var(--dim);
+  --color-result-search-url-border: rgb(255 255 255 / .14); --color-result-search-url-font: var(--ink);
+  --color-result-image-span-font: var(--muted); --color-result-image-background: #17222A;
+  --color-result-detail-background: #131d26; --color-result-detail-link: #A9D9F6; --color-result-detail-hr: rgb(255 255 255 / .12);
+  --color-settings-tr-hover: rgb(255 255 255 / .05); --color-settings-engine-description-font: var(--dim);
+  --color-settings-table-group-background: rgb(255 255 255 / .05);
+  --color-toolkit-badge-background: rgb(255 255 255 / .14);
+  --color-toolkit-dialog-border: rgb(255 255 255 / .14); --color-toolkit-dialog-background: #1b2832;
+  --color-toolkit-tabs-label-border: transparent; --color-toolkit-tabs-section-border: rgb(255 255 255 / .12);
+  --color-toolkit-select-background: rgb(255 255 255 / .07); --color-toolkit-select-border: rgb(255 255 255 / .12);
+  --color-toolkit-select-background-hover: rgb(255 255 255 / .13); --color-toolkit-input-text-font: var(--ink);
+  --color-toolkit-checkbox-onoff-off-background: rgb(255 255 255 / .10); --color-toolkit-checkbox-onoff-on-background: rgb(94 232 210 / .30);
+  --color-toolkit-checkbox-onoff-on-mark-background: var(--lagoon); --color-toolkit-checkbox-onoff-on-mark-color: #062B26;
+  --color-toolkit-checkbox-label-background: #17222A; --color-toolkit-checkbox-label-border: rgb(255 255 255 / .12);
+  --color-toolkit-checkbox-input-border: var(--lagoon);
+  --color-toolkit-engine-tooltip-border: rgb(255 255 255 / .14); --color-toolkit-engine-tooltip-background: #1b2832;
+  --color-favicon-background-color: rgb(255 255 255 / .92); --color-favicon-border-color: transparent;
+}
+
+html { background: #0d141c; font-family: Inter, system-ui, sans-serif; font-size: 15px; scroll-behavior: auto; }
+input, button, select { font-family: inherit; }
+/* Eigene Ebene: Mit background-attachment: fixed ruckelt Scrollen, weil jedes Bild neu gemalt wird */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, rgb(13 20 28 / .80), rgb(13 20 28 / .93) 55%), url(berge.jpg) center bottom / cover no-repeat #0d141c;
+}
+body.index_endpoint::before { background: url(berge.jpg) center bottom / cover no-repeat #0d141c; }
+::selection { background: rgb(94 232 210 / .32); }
+:focus-visible { outline: 2px solid #9CF5E6; outline-offset: 2px; }
+
+/* Suchfeld: dieselbe Glaspille wie auf der Startseite */
+.search_box {
+  position: relative; height: 54px; box-sizing: border-box; padding: 0 7px 0 10px; align-items: center;
+  border-radius: 27px; background: var(--glass);
+  box-shadow: 0 14px 40px rgb(0 0 0 / .36), inset 0 1px 0 rgb(255 255 255 / .28), inset 0 -10px 22px rgb(0 0 0 / .16);
+}
+.search_box::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: linear-gradient(100deg, var(--lagoon), var(--sky) 50%, var(--coral));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .5; transition: opacity .2s;
+}
+.search_box:focus-within::before { opacity: 1; }
+#q { height: 100%; font-size: 17px; }
+#q:focus-visible { outline: 0; }
+#q::placeholder { color: var(--muted); }
+#clear_search { padding: 0 4px; width: auto; }
+#send_search {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50% !important;
+  background: rgb(255 255 255 / .10); transition: background .16s var(--ease), color .16s var(--ease), transform .09s;
+}
+#send_search:active { transform: scale(.94); }
+.autocomplete { top: 62px !important; border-radius: 22px !important; overflow: hidden; }
+.autocomplete ul li { padding: .6rem 1.2rem !important; }
+
+/* Kopf der Ergebnisseite */
+#search_header { grid-template-columns: 52px 1fr; padding-top: 20px; }
+#search_logo { padding: 0; }
+#search_logo svg { width: 44px; height: 44px; margin: 0; }
+#search_view { padding-top: 0 !important; }
+button.category_button, .category_checkbox label {
+  height: 34px; box-sizing: border-box; margin: 0 2px 0 0; padding: 0 14px !important; border: 0 !important; border-radius: 17px;
+  align-items: center; font-size: 14px; color: var(--muted); transition: background .16s var(--ease), color .16s var(--ease);
+}
+.category_button, .category_checkbox { margin-right: 2px; }
+button.category_button svg, .category_checkbox label svg { width: 17px; height: 17px; padding-right: 7px; }
+button.category_button:hover, .category_checkbox label:hover { background: rgb(255 255 255 / .08); color: var(--ink); }
+button.category_button.selected, .category_checkbox input:checked + label { background: rgb(94 232 210 / .18); color: var(--ink); box-shadow: inset 0 0 0 1px rgb(94 232 210 / .38); }
+.search_filters { gap: 8px; margin-left: calc(7rem + 52px + 1.2rem) !important; }
+@media (max-width: 79.75em) { .search_filters { margin-left: calc(.5rem + 52px + .5rem) !important; } }
+.search_filters select, select {
+  height: 32px; margin: 0; padding: 0 30px 0 14px !important; border-radius: 16px; border: 0 !important;
+  background-color: rgb(255 255 255 / .07) !important; font-size: 13px !important; color: var(--muted);
+}
+.search_filters select:hover, select:hover { background-color: rgb(255 255 255 / .13) !important; color: var(--ink); }
+select option { background: #1b2832; color: var(--ink); }
+#links_on_top a { border-radius: 16px; padding: 6px 10px; color: var(--muted); }
+#links_on_top a:hover { background: rgb(255 255 255 / .10); color: var(--ink); }
+
+/* Treffer */
+.result { border: 0 !important; border-radius: 18px; padding: 14px 18px; transition: background .16s var(--ease); }
+.result-default:hover { background: rgb(255 255 255 / .045); }
+.result h3 { margin: 5px 0; font-size: 18px; line-height: 1.35; }
+.result h3 a { font-size: 1em; font-weight: 500; }
+.result .content { font-size: 14px; line-height: 1.55; color: var(--muted); }
+.result .url_wrapper { font-size: 13px; }
+.result .engines { font-size: 12px; opacity: .75; }
+.favicon img { width: 20px; height: 20px; border-radius: 6px; padding: 2px; border: 0; }
+.category-videos, .category-news, .category-map, .category-music, .category-social { background: rgb(36 52 64 / .35); box-shadow: var(--edge); }
+.result a.thumbnail_link, .result-images .image_thumbnail { border-radius: 12px; }
+.result-images { border-radius: 14px; }
+#answers, .infobox, .sidebar-collapsible, .dialog-error-block, .dialog-warning-block, .dialog-error, #suggestions, #corrections {
+  border: 0 !important; border-radius: 22px !important; background: rgb(36 52 64 / .45); box-shadow: var(--edge), 0 12px 32px rgb(0 0 0 / .22);
+}
+.sidebar-collapsible { padding: 12px 18px !important; }
+.sidebar-collapsible > summary { padding: 0 !important; border: 0 !important; cursor: pointer; }
+#sidebar > *, #sidebar #engines_msg { border: 0 !important; }
+#sidebar .infobox { background: none; box-shadow: none; }
+.infobox img { border-radius: 14px; }
+
+/* Blättern */
+#pagination button, #pagination input.page_number, #pagination input.page_number_current { border-radius: 17px; transition: background .16s var(--ease); }
+#pagination button { height: 34px; padding: 0 16px; background: rgb(255 255 255 / .09); color: var(--ink); }
+#pagination button:hover { background: rgb(255 255 255 / .16); }
+#pagination input.page_number_current { background: rgb(94 232 210 / .18); color: var(--ink); }
+
+/* Startseite der Suche */
+#main_index { margin-top: 15vh; }
+.index .title { background: none; min-height: 0; margin: 0 auto 32px; }
+.index .title::before {
+  content: ""; display: block; width: 130px; height: 130px; margin: 0 auto 18px; border-radius: 50%;
+  background: url(mond.png) center / contain no-repeat; box-shadow: 0 0 70px rgb(150 185 235 / .22);
+}
+.index h1 { visibility: visible; margin: 0; font-size: 34px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+
+/* Einstellungen */
+.page_with_header { width: min(85em, calc(100% - 48px)); }
+.page_with_header .logo { height: 56px; }
+.tabs > label { border-radius: 17px !important; border: 0 !important; padding: 8px 16px !important; margin: 0 4px 10px 0; }
+.tabs > input:checked + label { background: rgb(94 232 210 / .18) !important; color: var(--ink) !important; }
+.tabs > label { text-transform: none !important; letter-spacing: 0 !important; }
+.preferences_back, .preferences_back a, input[type="submit"], .button, #engine-table button, .enable-all-engines, .disable-all-engines { border-radius: 19px !important; }
+footer { color: var(--dim); font-size: 12px; }
+footer a { color: var(--muted) !important; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

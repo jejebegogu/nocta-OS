@@ -124,6 +124,8 @@ iio-sensor-proxy
 chromium
 chromium-l10n
 chromium-sandbox
+# Laufzeit der eigenen Suche von Umbra (D-154); ihre Bibliotheken bringt nocta-desktop mit
+python3
 firefox-esr
 firefox-esr-l10n-de
 # E-Mail (Standard-App für mailto, wie bei Ubuntu, Mint und Fedora)
