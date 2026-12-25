@@ -1,7 +1,8 @@
-//! Touchpad-Einstellungen. Bisher nur die Scrollrichtung; umgesetzt wird sie von libinput je
-//! Gerät, damit sie für alle Programme gleich gilt (auch XWayland). Mausräder bleiben unberührt.
+//! Touchpad-Einstellungen. Die Scrollrichtung setzt libinput je Gerät um, damit sie für alle
+//! Programme gleich gilt (auch XWayland); Mausräder bleiben dabei unberührt. Das Tempo: scroll.rs.
 //!
-//! Gespeichert in `~/.config/nocta/touchpad`: `natural_scroll=on|off` (Vorgabe: off, wie libinput).
+//! Gespeichert in `~/.config/nocta/touchpad`: `natural_scroll=on|off` (Vorgabe: off, wie libinput),
+//! `speed=` und `wheel_speed=` (Scrolltempo für Touchpad und Mausrad, 1 = 100 %).
 
 use crate::state::Nocta;
 use smithay::backend::input::InputEvent;
@@ -9,17 +10,35 @@ use smithay::backend::libinput::LibinputInputBackend;
 use smithay::reexports::input::Device;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Config {
     /// Der Inhalt folgt den Fingern (sonst: Finger nach unten scrollt nach unten, wie am Mausrad)
     pub natural_scroll: bool,
+    /// Scrolltempo mit zwei Fingern und am Mausrad (1 = 100 %)
+    pub speed: f64,
+    pub wheel_speed: f64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { natural_scroll: false, speed: 1.0, wheel_speed: 1.0 }
+    }
+}
+
+/// Tempo auf den Bereich der Regler begrenzen; None bei Unsinn
+pub fn valid_speed(v: f64) -> Option<f64> {
+    v.is_finite().then(|| v.clamp(*crate::scroll::SPEED.start(), *crate::scroll::SPEED.end()))
 }
 
 pub fn parse(text: &str) -> Config {
     let mut c = Config::default();
     for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
-        if k.trim() == "natural_scroll" {
-            c.natural_scroll = v.trim() == "on";
+        let speed = || v.trim().parse().ok().and_then(valid_speed);
+        match k.trim() {
+            "natural_scroll" => c.natural_scroll = v.trim() == "on",
+            "speed" => c.speed = speed().unwrap_or(c.speed),
+            "wheel_speed" => c.wheel_speed = speed().unwrap_or(c.wheel_speed),
+            _ => {}
         }
     }
     c
@@ -41,7 +60,8 @@ fn save(c: &Config) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, format!("natural_scroll={}\n", if c.natural_scroll { "on" } else { "off" }))
+    let natural = if c.natural_scroll { "on" } else { "off" };
+    std::fs::write(p, format!("natural_scroll={natural}\nspeed={}\nwheel_speed={}\n", c.speed, c.wheel_speed))
 }
 
 pub struct TouchpadState {
@@ -103,5 +123,8 @@ mod tests {
         assert!(!parse("").natural_scroll);
         assert!(parse("natural_scroll=on\n").natural_scroll);
         assert!(!parse("natural_scroll=off\nunbekannt=1\n").natural_scroll);
+        let c = parse("speed=0.5\nwheel_speed=99\n");
+        assert_eq!((c.speed, c.wheel_speed), (0.5, 3.0));
+        assert_eq!(parse("speed=NaN\nwheel_speed=x\n"), Config::default());
     }
 }

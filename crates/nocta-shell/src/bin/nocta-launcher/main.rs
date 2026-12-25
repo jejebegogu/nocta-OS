@@ -65,6 +65,8 @@ struct Launcher {
     frame_pending: bool,
     qh: QueueHandle<Launcher>,
     first: usize,
+    /// Angefangene Zeile beim Scrollen mit zwei Fingern
+    scroll_acc: f64,
     configured: bool,
     had_focus: bool,
     exit: bool,
@@ -189,6 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         frame_pending: false,
         qh: qh.clone(),
         first: 0,
+        scroll_acc: 0.0,
         configured: false,
         had_focus: false,
         exit: false,
@@ -339,11 +342,16 @@ impl PointerHandler for Launcher {
                 }
                 PointerEventKind::Axis { vertical, .. } => {
                     let max_first = n.saturating_sub(ROWS);
-                    if vertical.absolute > 0.0 {
-                        self.first = (self.first + 1).min(max_first);
-                    } else if vertical.absolute < 0.0 {
-                        self.first = self.first.saturating_sub(1);
-                    }
+                    // Mausrad: eine Zeile je Raste; zwei Finger: so weit wie der Weg
+                    let step = if vertical.discrete != 0 {
+                        vertical.discrete as isize
+                    } else {
+                        self.scroll_acc += vertical.absolute / launcher::ROW_H as f64;
+                        let whole = self.scroll_acc.trunc();
+                        self.scroll_acc -= whole;
+                        whole as isize
+                    };
+                    self.first = self.first.saturating_add_signed(step).min(max_first);
                     self.selected = self.selected.clamp(self.first, (self.first + ROWS - 1).min(n.saturating_sub(1)));
                     changed = true;
                 }

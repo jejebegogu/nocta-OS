@@ -25,4 +25,4 @@ qt_add_resources(nocta-settings "qml_browser" PREFIX "/" FILES qml/BrowserPage.q
 # WLAN von Hand und Schulnetze, Bluetooth (D-148)
 qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml/Bluetooth.qml)
 # Touchpad: Scrollrichtung mit Abbildung und Testfeld
-qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml)
+qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml qml/ScrollSpeed.qml)

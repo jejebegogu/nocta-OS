@@ -10,7 +10,7 @@ use tiny_skia::{Pixmap, Transform};
 pub const WIDTH: i32 = 620;
 pub const ROWS: usize = 7;
 const FIELD_H: f32 = 52.0;
-const ROW_H: f32 = 44.0;
+pub const ROW_H: f32 = 44.0;
 pub const ICON: u32 = 28;
 
 pub fn height() -> i32 {

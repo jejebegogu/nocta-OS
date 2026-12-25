@@ -102,7 +102,8 @@ def ctl(*args):
 def search(text):
     # Alles in einem Schritt: first.js lädt die Startseite beim ersten Start mittendrin neu
     code = f"""(() => {{ const q = document.getElementById('q');
-        if (!document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;
+        // Vor „complete“ lief start.js vielleicht noch nicht, dann schickt sich das Formular selbst ab
+        if (document.readyState !== 'complete' || !document.getElementById('moon')?.naturalWidth || !globalThis.chrome?.search) return false;
         q.value = '{text}'; document.getElementById('search').requestSubmit(); return true; }})()"""
     wait(f"Startseite sucht „{text}“", lambda: any(run(p, code) for p in pages()))
 
