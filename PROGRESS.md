@@ -19,6 +19,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Zwischenablage-Verlauf kompakter
+- Bilder klein links, Text daneben: sechs bis sieben Bilder oder noch mehr Texte auf einen Blick (vorher keine zwei
+  Bilder). Nachweis: `tests/system/test_clipboard.sh`, headless bei 100 und 200 % angesehen.
 ### 2026-12-25 · Leistung: Vollbild direkt, Vorrang, billigeres Glas (D-139)
 - Unter einem Vollbild wird nichts mehr gezeichnet, das Spielbild darf ohne Kopie auf den Bildschirm
   (nicht bei NVIDIA, KI-PERF-001);
