@@ -124,7 +124,9 @@ pub struct Files {
     dir: Option<PathBuf>,
     seen: Option<SystemTime>,
     looked: Option<Instant>,
-    pub places: Places,
+    places: Places,
+    /// Stand auf der Platte
+    saved: Places,
     entries: Vec<Entry>,
     icons: HashMap<(String, bool), Pixmap>,
     cells: HashMap<String, Cell>,
@@ -155,12 +157,14 @@ pub struct Files {
 
 impl Files {
     pub fn new(manager: Option<DataDeviceManagerState>, tx: Sender<Msg>) -> Files {
+        let places = Places::load();
         Files {
+            saved: places.clone(),
             surface: None,
             dir: None,
             seen: None,
             looked: None,
-            places: Places::load(),
+            places,
             entries: Vec::new(),
             icons: HashMap::new(),
             cells: HashMap::new(),
@@ -192,6 +196,16 @@ impl Files {
 
     pub fn owns(&self, s: &WlSurface) -> bool {
         self.surface.as_ref().is_some_and(|f| f.layer.wl_surface() == s)
+    }
+
+    /// Plätze sichern, wenn sich etwas geändert hat
+    fn store(&mut self) {
+        if self.places != self.saved {
+            if let Err(e) = self.places.save() {
+                eprintln!("nocta-widgets: Plätze der Dateien nicht gespeichert: {e}");
+            }
+            self.saved = self.places.clone();
+        }
     }
 
     fn entry(&self, name: &str) -> Option<&Entry> {
@@ -404,12 +418,6 @@ fn read_files(p: ReadPipe) -> Option<(Vec<PathBuf>, bool)> {
     deskfiles::parse_data(&text)
 }
 
-fn save(p: &Places) {
-    if let Err(e) = p.save() {
-        eprintln!("nocta-widgets: Plätze der Dateien nicht gespeichert: {e}");
-    }
-}
-
 fn complain(text: &str) {
     live::spawn("notify-send", &["-a", tr("Dateien"), "-i", "nocta-files", text]);
 }
@@ -455,11 +463,7 @@ impl App {
         f.icons.retain(|(n, folder), _| entries.iter().any(|e| e.name == *n && e.folder == *folder && e.app.is_none()));
         // Plätze gelöschter Dateien vergessen, aber nicht, solange der Ordner fehlt oder ausgeblendet ist
         if f.dir.is_some() && f.places.show {
-            let before = f.places.cells.len();
             f.places.cells.retain(|n, _| names.contains(n));
-            if f.places.cells.len() != before {
-                save(&f.places);
-            }
         }
         self.files_layout();
         self.files.mark_all();
@@ -472,6 +476,7 @@ impl App {
         if self.files.entries.is_empty() {
             self.files.surface = None;
             self.files.focused = false;
+            self.files.store();
             return;
         }
         let Some((output, usable)) = self.primary() else { return };
@@ -489,11 +494,8 @@ impl App {
             .collect();
         let f = &mut self.files;
         let names: Vec<String> = f.entries.iter().map(|e| e.name.clone()).collect();
-        let before = f.places.clone();
         let cells = f.places.arrange(&names, area, covered(area, &widgets));
-        if f.places != before {
-            save(&f.places);
-        }
+        f.store();
         if cells != f.cells || area != f.area {
             (f.cells, f.area) = (cells, area);
             f.mark_all();
@@ -783,7 +785,6 @@ impl App {
             FileAct::Paste => self.files_paste(),
             FileAct::Toggle => {
                 self.files.places.show = !self.files.places.show;
-                save(&self.files.places);
                 self.files_reload();
             }
         }
@@ -1084,7 +1085,6 @@ impl App {
             let by = (to.0 - d.from.0, to.1 - d.from.1);
             let shown = f.cells.clone();
             f.places.shift(&shown, &d.names, by, f.area, |_| false);
-            save(&f.places);
             offer.finish();
             offer.destroy();
             self.files_layout();

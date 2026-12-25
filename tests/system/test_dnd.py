@@ -599,6 +599,7 @@ def desktop_menue(s):
     s.key("x")
     s.key("enter")
     s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "x.txt"], "über das Menü umbenannt")
+    s.until(d.cells, lambda c: "x.txt" in c, "Platz zieht mit um")
     # Kopieren über das Menü, einfügen in einem Fenster
     app = s.gtk("Nativ", "wayland")
     x, y = d.pos("x.txt")
