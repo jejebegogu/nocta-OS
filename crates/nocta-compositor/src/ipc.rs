@@ -12,6 +12,7 @@
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
+//! `{"cmd":"touchpad"}` (Scrollrichtung lesen; mit `"natural_scroll"`: setzen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -527,6 +528,17 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             json!({"ok": true, "touch": state.touch.present, "folded": state.tablet.folded, "tablet_mode": state.tablet_like(),
                 "rotate": c.rotate, "osk": c.osk.name(),
                 "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
+        }
+        // Touchpad (Einstellungen): lesen; mit "natural_scroll" (bool) setzen und speichern
+        Some("touchpad") => {
+            let mut c = state.touchpad.config;
+            if let Some(on) = req.get("natural_scroll").and_then(Value::as_bool) {
+                c.natural_scroll = on;
+                if let Err(e) = state.set_touchpad_config(c) {
+                    return json!({"ok": false, "error": e});
+                }
+            }
+            json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll})
         }
         // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
         Some("osk") => {

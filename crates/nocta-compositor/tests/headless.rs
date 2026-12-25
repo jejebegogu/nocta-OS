@@ -977,6 +977,18 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
 }
 
 #[test]
+fn touchpad_scroll_direction_is_saved() {
+    let c = start("touchpad");
+    let r = ipc(&c, serde_json::json!({"cmd": "touchpad"}));
+    assert_eq!((r["present"].as_bool(), r["natural_scroll"].as_bool()), (Some(false), Some(false)), "{r}");
+    let r = ipc(&c, serde_json::json!({"cmd": "touchpad", "natural_scroll": true}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "touchpad"}))["natural_scroll"], true);
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/touchpad")).unwrap();
+    assert_eq!(saved, "natural_scroll=on\n");
+}
+
+#[test]
 fn outputs_arrange_rotate_change_mode_and_revert_unconfirmed() {
     let c = start_backend_env("outputs", "headless", "1600x900,1280x800", &[("NOCTA_OUTPUT_TRIAL_SECS", "2")]);
     let outs = |c: &Compositor| ipc(c, serde_json::json!({"cmd": "outputs"}));

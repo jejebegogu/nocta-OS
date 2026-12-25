@@ -52,6 +52,20 @@ const BTN_RIGHT: u32 = 0x111;
 /// So weit muss der Zeiger gehen, bis aus einem Klick ein Verschieben wird
 const DRAG: f64 = 8.0;
 
+/// So lange muss der Zeiger auf einer Kachel stehen, bis ihr Name erscheint
+const TIP_WAIT: Duration = Duration::from_millis(250);
+
+/// Name der Kachel unter dem Zeiger (Layer-Fläche `nocta-dock-tip`, lässt Klicks durch)
+struct Tip {
+    layer: LayerSurface,
+    screen: String,
+    label: String,
+    scale: i32,
+    pos: (i32, i32),
+    requested: (u32, u32),
+    configured: Option<(u32, u32)>,
+}
+
 /// Offenes Kontextmenü (eigene Layer-Fläche `nocta-dock-menu`; der Compositor schließt sie bei
 /// einem Klick daneben)
 struct Menu {
@@ -177,6 +191,9 @@ struct Dock {
     views: Vec<View>,
     menu: Option<Menu>,
     edit: Option<Edit>,
+    tip: Option<Tip>,
+    /// Kachel unter dem Zeiger (Bildschirm, Schlüssel) und seit wann
+    pointed: Option<(String, String, Instant)>,
     drag: Option<Drag>,
     pointer: Option<wl_pointer::WlPointer>,
     apps: Vec<App>,
@@ -303,6 +320,7 @@ impl Dock {
             self.redraw(i);
         }
         self.update_edit();
+        self.update_tip();
     }
 
     /// Docks an Bildschirme und Einstellungen angleichen
@@ -789,6 +807,92 @@ impl Dock {
         let strip = &self.views[i].strip;
         if buffer.attach_to(strip.wl_surface()).is_ok() {
             strip.commit();
+        }
+    }
+
+    // ---- Name unter dem Zeiger ---------------------------------------------------------------
+
+    /// Namensschild zeigen, versetzen oder wegnehmen, je nachdem, wo der Zeiger steht
+    fn update_tip(&mut self) {
+        let busy = self.menu.is_some() || self.drag.is_some();
+        let at = self.views.iter().find_map(|v| {
+            let j = v.hover.filter(|_| !busy && !v.reveal.hidden())?;
+            Some((v, j, v.entries.get(j).filter(|e| !e.label.is_empty())?))
+        });
+        let Some((v, j, e)) = at else {
+            (self.tip, self.pointed) = (None, None);
+            return;
+        };
+        let (screen, label, scale) = (v.name.clone(), e.label.clone(), v.scale);
+        // Zum Nachbarn wandert ein sichtbares Schild sofort mit, das erste wartet kurz
+        if self.tip.as_ref().is_none_or(|t| t.screen != screen) {
+            match &self.pointed {
+                Some((s, k, since)) if *s == screen && *k == e.key => {
+                    if since.elapsed() < TIP_WAIT {
+                        return;
+                    }
+                }
+                _ => {
+                    self.pointed = Some((screen, e.key.clone(), Instant::now()));
+                    let timer = Timer::from_duration(TIP_WAIT + Duration::from_millis(5));
+                    let _ = self.handle.insert_source(timer, |_, _, d: &mut Dock| {
+                        d.update_tip();
+                        TimeoutAction::Drop
+                    });
+                    return;
+                }
+            }
+        }
+        let (w, h) = dock::tip_size(&label);
+        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (dx, dy, dw, _) = self.rect(v);
+        let (dx, dy, tile) = (dx - sx, dy - sy, v.layout.tiles[j]);
+        let gap = nocta_design::tokens().spacing("sm") as i32;
+        let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
+        let (x, y) = match v.look.edge {
+            Edge::Bottom => (cx - w / 2, dy - gap - h),
+            Edge::Left => (dx + dw + gap, cy - h / 2),
+            Edge::Right => (dx - gap - w, cy - h / 2),
+        };
+        let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.clamp(gap, (sh - h - gap).max(gap)));
+        if self.tip.as_ref().is_none_or(|t| t.screen != screen) {
+            let surface = self.compositor.create_surface(&self.qh);
+            let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-tip"), Some(&v.output));
+            layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            if let Ok(none) = Region::new(&self.compositor) {
+                layer.wl_surface().set_input_region(Some(none.wl_region()));
+            }
+            self.tip = Some(Tip { layer, screen, label: String::new(), scale, pos: (0, 0), requested: (0, 0), configured: None });
+        }
+        let Some(t) = &mut self.tip else { return };
+        let want = (w as u32, h as u32);
+        if t.label == label && t.pos == pos && t.scale == scale {
+            return;
+        }
+        let same = t.requested == want;
+        (t.label, t.pos, t.scale, t.requested) = (label, pos, scale, want);
+        t.layer.set_margin(pos.1, 0, 0, pos.0);
+        t.layer.set_size(want.0, want.1);
+        t.layer.commit();
+        if same {
+            self.draw_tip(); // gleiche Größe: Es kommt kein Configure
+        }
+    }
+
+    fn draw_tip(&mut self) {
+        let Some(t) = self.tip.as_ref().filter(|t| t.configured == Some(t.requested)) else { return };
+        let c = dock::render_tip(&t.label, t.scale as f32);
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+        let px = c.into_argb();
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..px.len()].copy_from_slice(&px);
+        let s = t.layer.wl_surface();
+        s.set_buffer_scale(t.scale);
+        s.damage_buffer(0, 0, w, h);
+        if buffer.attach_to(s).is_ok() {
+            t.layer.commit();
         }
     }
 
@@ -1313,6 +1417,7 @@ impl Dock {
                     v.grabbed = None;
                     let from = if v.upright() { py } else { px } as f32;
                     self.lift(i, j, from);
+                    self.update_tip();
                     return self.drag_step();
                 }
                 if matches!(ev.kind, PointerEventKind::Enter { .. }) {
@@ -1350,6 +1455,7 @@ impl Dock {
         if i < self.views.len() {
             self.redraw(i);
         }
+        self.update_tip();
     }
 }
 
@@ -1376,6 +1482,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         views: Vec::new(),
         menu: None,
         edit: None,
+        tip: None,
+        pointed: None,
         drag: None,
         pointer: None,
         apps: desktop::load_all(),
@@ -1433,6 +1541,10 @@ impl LayerShellHandler for Dock {
             self.end_edit();
             return;
         }
+        if self.tip.as_ref().is_some_and(|t| &t.layer == l) {
+            self.tip = None;
+            return;
+        }
         // Bildschirm weg: `refresh` öffnet das Dock dort, wo es jetzt hingehört
         self.views.retain(|v| &v.layer != l && &v.strip != l);
     }
@@ -1441,6 +1553,11 @@ impl LayerShellHandler for Dock {
         if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == l) {
             m.configured = true;
             self.draw_menu();
+            return;
+        }
+        if let Some(t) = self.tip.as_mut().filter(|t| &t.layer == l) {
+            t.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { t.requested } else { c.new_size });
+            self.draw_tip();
             return;
         }
         if let Some(e) = self.edit.as_mut().filter(|e| &e.layer == l) {

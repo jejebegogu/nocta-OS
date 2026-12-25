@@ -1732,3 +1732,26 @@ Zahnrad zur passenden Seite. `libspa-0.2-bluetooth` kommt dazu, sonst haben Blue
 **Alternativen:** `nmcli dev wifi connect` (verworfen: kann kein 802.1X); `nmcli connection add` (verworfen:
 Passwort stünde in der Prozessliste); `bluetoothctl` (verworfen: Ausgabe für Menschen, fragt interaktiv).
 **Folgen:** KI-NET-001, KI-BT-001. Die Verbindungsprüfung ruft alle 5 Minuten eine Seite bei Debian ab.
+
+## D-149 · 2026-12-25 · angenommen · Updates auf dem PC des Nutzers bauen, GitHub als Ersatz
+**Kontext:** Ein Image-Lauf dauert bei GitHub rund 33 Minuten. Der Nutzer stellt seinen PC (Ryzen 7 9800X3D)
+zum Bauen bereit. nocta-os ist öffentlich; ein dort angemeldeter Runner könnte über Pull Requests fremden
+Code ausführen.
+**Entscheidung:** Der Runner hängt am privaten Repo `nocta-bau`, in einer eigenen, abgeschotteten
+WSL-Instanz. `image.yml` fragt bei Pushes auf `main` zuerst den PC (`packaging/pc-bau/warten.sh`) und baut
+selbst, wenn er aus ist, den Auftrag nicht annimmt oder scheitert. Die Bauschritte stehen einmal in
+`.github/actions/abbild-bauen`. Signiert wird nur bei GitHub; der PC bekommt weder Schlüssel noch Token.
+Ohne Secret `NOCTA_BAU_TOKEN` ändert sich nichts.
+**Alternativen:** nocta-os privat machen (Paketquelle ohne Anmeldung nicht mehr erreichbar, GitHub-Minuten
+begrenzt); Runner direkt am öffentlichen Repo (GitHub rät davon ab).
+
+## D-150 · 2026-12-25 · angenommen · Kurz nacheinander gelandete Änderungen in einem Update
+**Kontext:** Zwei Übernahmen im Abstand von fünf Minuten ergaben zwei Bauten und zwei Updates. Der Nutzer
+möchte, dass kurz gewartet und gebündelt wird.
+**Entscheidung:** Der Job `sammeln` in `image.yml` (`packaging/sammeln.sh`) wartet, bis main acht Minuten
+ruhig war, höchstens 20 Minuten. Gebaut wird dann der neueste Stand von main. Ein wartender Lauf, dessen
+Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` und `image` sind übersprungen.
+**Folge:** Der Lauf zum eigenen Commit kann also leer sein. Ob ein Commit ausgeliefert ist, zeigt der Anhang
+`source-commit` des Releases `apt`. Läufe von Hand warten nicht.
+**Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
+hintereinander würden ein Update beliebig aufschieben).
