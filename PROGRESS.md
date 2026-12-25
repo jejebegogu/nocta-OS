@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Mehrere Dateien auswählen (D-163)
+- Dateien und Dateiauswahl: Auswahlrahmen mit der Maus, Strg+Klick, Umschalt+Klick, in Dateien auch Umschalt+Pfeil.
+- Nachweis: neun neue Fälle in `tests/system/test_dnd.py` im echten Compositor (headless). Auf dem echten PC noch
+  ungesehen. Offen: KI-FILES-005.
+
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.

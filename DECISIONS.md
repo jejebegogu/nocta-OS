@@ -1899,3 +1899,14 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 **Alternativen:** WinRT weiter ganz verneinen (verworfen: dann startet kein WinUI-Programm); Punycode und Normalformen
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
+
+## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+**Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
+nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
+**Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
+Dateiauswahl (dort nur, wenn die App mehrere Dateien annimmt). Losziehen geht im Leeren und in den Fugen zwischen den
+Kacheln, auf einer Kachel heißt Ziehen weiter „Datei ziehen“. Strg kehrt getroffene Kacheln um, Umschalt nimmt sie dazu,
+Escape stellt die alte Auswahl wieder her, am Rand läuft die Ansicht mit. Umschalt+Klick und in Dateien auch
+Umschalt+Pfeil wählen den Bereich ab der zuletzt angeklickten Datei. Der Finger blättert weiter.
+**Alternativen:** Rahmen auch auf dem Symbol beginnen (verworfen: dort zieht man Dateien, D-138).
+**Folgen:** KI-FILES-005.

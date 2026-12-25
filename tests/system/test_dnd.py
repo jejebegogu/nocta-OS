@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dateien ziehen, ablegen, kopieren und einfügen (D-138): der echte Dateimanager gegen GTK-Programme,
-nativ und über Xwayland, im headless-Compositor. Zeiger und Tasten kommen über IPC wie von echten Geräten.
+nativ und über Xwayland, im headless-Compositor. Dazu mehrere Dateien auswählen (D-163). Zeiger und Tasten kommen über IPC wie von echten Geräten.
 
   tests/system/test_dnd.py [--bin target/debug] [--files build/files/nocta-files] [--shots DIR] [NAME …]
 
@@ -32,7 +32,7 @@ PYTHON = next((p for p in ["/usr/bin/python3", *map(str, sorted(pathlib.Path("/u
                if subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0), None)
 if not PYTHON:
     sys.exit("python3-gi fehlt")
-KEY = {"esc": 1, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
+KEY = {"esc": 1, "enter": 28, "right": 106, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
 
 
 class App:
@@ -360,6 +360,157 @@ def kopieren_und_einfuegen(s):
     s.combo("ctrl", "v")
     s.until(lambda: names(s.home / "Ziel"), lambda n: n == ["a ä.txt"], "eingefügt")
     assert names(s.home) == ["Ziel", "b.txt"]
+
+
+def click(s, at, *mods):
+    for m in mods:
+        s.key(m, "press")
+    s.move(*at)
+    s.move(*at, button="press")
+    s.move(*at, button="release")
+    for m in mods:
+        s.key(m, "release")
+    time.sleep(0.15)
+
+
+def many(s):
+    """Kacheln: Ziel, a ä, b, c, d, e | f, g (sechs je Reihe)"""
+    for n in "cdefg":
+        (s.home / f"{n}.txt").write_text(n)
+    return s.files()
+
+
+def moved(s, w, grip, want):
+    """Was ausgewählt ist, wandert beim Ziehen gemeinsam in den Ordner"""
+    s.drag(w["tile"](grip), w["tile"](0))
+    s.until(lambda: names(s.home / "Ziel"), bool, "Dateien im Ordner")
+    time.sleep(0.5)
+    got = names(s.home / "Ziel")
+    assert got == [f"{n}.txt" for n in want], got
+
+
+@test
+def strg_klick(s):
+    w = many(s)
+    click(s, w["tile"](1))
+    for i in (3, 4, 5, 4):  # die 4 dazu und wieder weg
+        click(s, w["tile"](i), "ctrl")
+        time.sleep(0.4)
+    moved(s, w, 3, ["a ä", "c", "e"])
+
+
+@test
+def umschalt_klick(s):
+    w = many(s)
+    click(s, w["tile"](4))
+    click(s, w["tile"](5), "shift")
+    click(s, w["tile"](2), "shift")  # der Anfang bleibt bei der ersten
+    moved(s, w, 3, ["b", "c", "d"])
+
+
+@test
+def umschalt_pfeil(s):
+    w = many(s)
+    click(s, w["tile"](2))
+    s.combo("shift", "right")
+    s.combo("shift", "right")
+    time.sleep(0.2)
+    moved(s, w, 3, ["b", "c", "d"])
+
+
+@test
+def auswahlrahmen(s):
+    w = many(s)
+    x, y = w["tile"](3)
+    # Von unten rechts im Leeren über beide Reihen: c, d, e; darunter liegt nichts
+    s.drag((x + 330, y + 330), (x, y + 20), "auswahlrahmen")
+    time.sleep(0.3)
+    s.shot("auswahlrahmen-fertig")
+    moved(s, w, 4, ["c", "d", "e"])
+
+
+@test
+def auswahlrahmen_mit_strg_und_escape(s):
+    w = many(s)
+    x, y = w["tile"](1)
+    gap = y - 40 + 112 + 1  # Fuge zwischen erster und zweiter Reihe
+    click(s, w["tile"](1))
+    click(s, w["tile"](4), "ctrl")
+    s.key("ctrl", "press")
+    s.drag((x - 56, gap - 2), (x + 112, y + 20))  # a aus, b an
+    s.key("ctrl", "release")
+    # Zweiter Rahmen, mit Escape verworfen: es bleibt bei b und d
+    s.grab((x + 300, y + 330), (x + 224, y))
+    s.key("esc")
+    time.sleep(0.2)
+    s.move(x + 224, y, button="release")
+    time.sleep(0.2)
+    moved(s, w, 2, ["b", "d"])
+
+
+@test
+def auswahlrahmen_laeuft_mit(s):
+    for i in range(80):
+        (s.home / f"n{i:02}.txt").write_text("n")
+    w = s.files()
+    x, y = w["tile"](0)
+    # Oben links neben der ersten Datei los und unter dem Fensterrand stehen bleiben
+    s.grab((x + 56, y - 39), (x + 700, y + 700))
+    time.sleep(2.5)
+    s.shot("auswahlrahmen-mitgelaufen")
+    s.move(x + 700, y + 700, button="release")
+    s.combo("ctrl", "x")
+    time.sleep(0.3)
+    z = s.files(s.home / "Ziel", x=900, y=400, title="Ziel –")
+    click(s, z["empty"])
+    s.combo("ctrl", "v")
+    # Alle Spalten außer der ersten, bis zur letzten Reihe
+    every = ["Ziel", "a ä.txt", "b.txt"] + [f"n{i:02}.txt" for i in range(80)]
+    want = sorted(n for i, n in enumerate(every) if i % 6)
+    s.until(lambda: names(s.home / "Ziel"), lambda n: n == want, "alle Reihen")
+
+
+def picker(s, multiple):
+    for n in "cdefg":
+        (s.home / f"{n}.txt").write_text(n)
+    p = subprocess.Popen([opts.files, "--pick", json.dumps({"mode": "open", "multiple": multiple, "title": "Auswahl", "folder": str(s.home)})],
+                         env=s.env, stdout=subprocess.PIPE, text=True)
+    s.procs.append(p)
+    w = s.place("Auswahl", 40, 120)
+    time.sleep(0.5)
+    tile = lambda i: (w["x"] + 200 + 8 + 104 * i + 52, w["y"] + 52 + 8 + 40)
+
+    def result():
+        s.key("enter")
+        return [pathlib.Path(f).stem for f in sorted(json.loads(p.communicate(timeout=10)[0])["paths"])]
+    return tile, result
+
+
+@test
+def dateiauswahl_strg_und_umschalt(s):
+    tile, result = picker(s, True)
+    click(s, tile(1))
+    click(s, tile(3), "ctrl")
+    click(s, tile(5), "ctrl", "shift")
+    assert (got := result()) == ["a ä", "c", "d", "e"], got
+
+
+@test
+def dateiauswahl_rahmen(s):
+    tile, result = picker(s, True)
+    x, y = tile(2)
+    s.drag((x + 100, y + 250), (x, y + 20), "auswahlrahmen-dateiauswahl")
+    assert (got := result()) == ["b", "c"], got
+
+
+@test
+def dateiauswahl_einzeln(s):
+    tile, result = picker(s, False)
+    x, y = tile(2)
+    click(s, tile(1))
+    s.drag((x + 100, y + 250), (x, y + 20))
+    click(s, tile(3), "shift")
+    assert (got := result()) == ["c"], got
 
 
 def run(name):

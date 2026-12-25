@@ -5,6 +5,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import Nocta.Design
+import "Selection.js" as Selection
 
 Window {
     id: win
@@ -61,6 +62,12 @@ Window {
         if (add && s[p]) delete s[p]; else s[p] = true
         selected = s; selCount = Object.keys(s).length; anchorPath = p
     }
+    function setSelection(s) {
+        const ps = Object.keys(s)
+        selected = s; selCount = ps.length
+        if (!s[anchorPath]) anchorPath = ps.length ? ps[0] : ""
+    }
+    function selectTo(index, add) { setSelection(Selection.range(model, anchorPath, index, add ? selected : {})) }
     function selPaths() { return Object.keys(selected) }
     function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say(qsTr("Keine App zum Öffnen gefunden")) }
     Connections { target: fs; function onNotice(text) { win.say(text) } }
@@ -358,16 +365,27 @@ Window {
                 // neue/entfernte Dateien gleiten an ihren Platz
                 displaced: Transition { NumberAnimation { properties: "x,y"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                 Accessible.role: Accessible.List; Accessible.name: qsTr("Dateien in ") + fs.nameOf(win.dir)
-                onCurrentIndexChanged: if (currentIndex >= 0 && !(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
+                // Pfeiltasten wählen die Kachel aus, mit Umschalt alles bis dorthin. Ein Klick hat schon
+                // selbst ausgewählt und setzt nur die Stelle (point), sonst ginge Strg+Klick verloren.
+                property bool pointing: false
+                property bool extending: false
+                function point(i) { pointing = true; currentIndex = i; pointing = false }
+                onCurrentIndexChanged: {
+                    if (currentIndex < 0 || pointing) return
+                    if (extending) win.selectTo(currentIndex, false)
+                    else if (!(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
+                }
 
                 Keys.onReturnPressed: if (currentIndex >= 0) {
                     const it = itemAtIndex(currentIndex)
                     win.activate(model.get(currentIndex, "filePath"), model.get(currentIndex, "fileIsDir"), it ? it.mapToItem(grid, it.width / 2, it.height / 2) : undefined)
                 }
                 Keys.onPressed: (e) => {
+                    extending = !!(e.modifiers & Qt.ShiftModifier)
                     if (e.key === Qt.Key_Backspace) { win.go(fs.parentOf(win.dir)); e.accepted = true }
                     else if (e.key === Qt.Key_Delete) { win.doTrash(); e.accepted = true }
                     else if (e.key === Qt.Key_F2 && win.selCount === 1) { win.renaming = win.selPaths()[0]; e.accepted = true }
+                    else if (e.key === Qt.Key_Escape && band.active) { band.cancel(); e.accepted = true }
                     else if (e.key === Qt.Key_Escape) { win.clearSel(); currentIndex = -1; e.accepted = true }
                     else if (e.modifiers & Qt.ControlModifier) {
                         if (e.key === Qt.Key_C || e.key === Qt.Key_X) { win.doCopy(e.key === Qt.Key_X); e.accepted = true }
@@ -387,16 +405,23 @@ Window {
                     }
                 }
 
-                MouseArea { // Klick ins Leere: Auswahl aufheben, Rechtsklick: Ordnermenü
-                    z: -1; anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (m) => { grid.forceActiveFocus(); win.clearSel(); grid.currentIndex = -1; win.renaming = ""
-                        if (m.button === Qt.RightButton) menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") }
+                SelectionBand { // Ziehen im Leeren: Auswahlrahmen, Klick: Auswahl aufheben, Rechtsklick: Ordnermenü
+                    id: band
+                    view: grid; files: model; selection: win.selected
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPicked: (s) => win.setSelection(s)
+                    onClicked: (m) => {
+                        if (dragged) return
+                        grid.forceActiveFocus(); win.renaming = ""
+                        if (m.button === Qt.LeftButton && m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) return // knapp daneben: Auswahl behalten
+                        win.clearSel(); grid.currentIndex = -1
+                        if (m.button === Qt.RightButton) menu.openAt(mapToItem(win.contentItem, m.x, m.y), "")
+                    }
                     // Finger: lange drücken = Rechtsklick (D-101)
                     // (onPressAndHold nennt als Quelle immer Qt, die echte steht nur im Drücken)
-                    property bool finger: false
-                    onPressed: (m) => finger = m.source === Qt.MouseEventSynthesizedByQt
                     onPressAndHold: (m) => { if (finger) { win.clearSel(); menu.openAt(mapToItem(win.contentItem, m.x, m.y), "") } }
                 }
+                Connections { target: win; function onDirChanged() { band.cancel(); win.clearSel() } }
 
                 delegate: Item {
                     id: cell
@@ -467,6 +492,7 @@ Window {
                     FileDrop { dest: cell.fileIsDir ? cell.filePath : ""; anchors.margins: 4 }
                     MouseArea {
                         id: dm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        anchors.margins: 4 // zwischen den Kacheln beginnt der Auswahlrahmen
                         // Mit der Maus losziehen heißt Datei ziehen, mit dem Finger blättern
                         property point grip
                         property bool armed: false
@@ -489,8 +515,9 @@ Window {
                         onClicked: (m) => {
                             grid.forceActiveFocus()
                             if (m.button === Qt.RightButton) { if (!cell.sel) win.select(cell.filePath, false); menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath); return }
-                            win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
-                            grid.currentIndex = cell.index
+                            if (m.modifiers & Qt.ShiftModifier) win.selectTo(cell.index, m.modifiers & Qt.ControlModifier)
+                            else win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
+                            grid.point(cell.index)
                         }
                         // Finger: lange drücken = Rechtsklick (D-101)
                         onPressAndHold: (m) => {
