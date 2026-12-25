@@ -63,7 +63,7 @@ impl WlrLayerShellHandler for Nocta {
         let kb = self.seat.get_keyboard().unwrap();
         if !self.is_locked() && (kb.current_focus().as_ref() == Some(surface.wl_surface()) || kb.current_focus().is_none()) {
             let serial = smithay::utils::SERIAL_COUNTER.next_serial();
-            match self.space.elements().last().cloned() {
+            match self.top_window() {
                 Some(top) => self.focus_window(&top, serial),
                 None => kb.set_focus(self, None, serial),
             }
@@ -123,7 +123,7 @@ impl Nocta {
             let kb = self.seat.get_keyboard().unwrap();
             if kb.current_focus().as_ref() == Some(surface) {
                 let serial = smithay::utils::SERIAL_COUNTER.next_serial();
-                match self.space.elements().last().cloned() {
+                match self.top_window() {
                     Some(top) => self.focus_window(&top, serial),
                     None => kb.set_focus(self, None, serial),
                 }

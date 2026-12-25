@@ -192,7 +192,7 @@ impl XdgShellHandler for Nocta {
         }
         self.minimized.retain(|(w, _)| w.wl_surface().is_none_or(|s| &*s != surface.wl_surface()));
         // Fokus an das oberste verbleibende Fenster geben.
-        if let Some(top) = self.space.elements().last().cloned() {
+        if let Some(top) = self.top_window() {
             self.focus_window(&top, smithay::utils::SERIAL_COUNTER.next_serial());
         }
         self.needs_redraw = true;
@@ -410,6 +410,10 @@ impl Nocta {
         } else {
             area
         };
+        if crate::pip::is_video_window(window) {
+            self.place_video_window(window, area);
+            return;
+        }
         let mut size = window.geometry().size;
         let (max_w, max_h) = (area.size.w, (area.size.h - tb).max(1));
         if size.w > max_w || size.h > max_h {

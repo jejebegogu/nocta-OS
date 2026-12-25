@@ -38,6 +38,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: Tests in `nocta-text` (Breite skaliert mit der Größe, Paare rücken zusammen, Lage auf Drittelpixel);
   Bilder aus dem headless-Compositor vorher/nachher; Chromium mit und ohne die Fontconfig-Regel verglichen.
   Firefox, GTK und echte Bildschirme noch ungesehen.
+### 2026-12-25 · Umbra: Video als Bild-in-Bild (D-155)
+- Knopf in der Leiste und Alt+P. Nachweis: `browser_video_window_floats_on_top_without_focus`; von Hand mit Chrome
+  for Testing 159 im headless-Compositor: öffnen, zurückholen, ziehen, größer ziehen, Umbra minimieren.
 ### 2026-12-25 · Umbra: Adressleiste wie die Suche der Startseite (D-152)
 - Zuerst durchsichtiges Glas, auf Wunsch jetzt deckend dunkel mit Verlauf von Türkis nach Violett im Feld und am
   Rand, auch ganz um die Vorschlagsliste. Vorher schien dort der Hintergrund durch und eine Lesezeichen-Pille lag darauf.

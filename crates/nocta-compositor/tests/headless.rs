@@ -2037,6 +2037,29 @@ fn super_d_shows_desktop_and_brings_windows_back_super_e_opens_files() {
 
 // ---- Bild-in-Bild ----------------------------------------------------------------------------
 
+/// Das Video-Fenster eines Browsers (D-155) öffnet unten rechts, bleibt oben und nimmt nie den Fokus
+#[test]
+fn browser_video_window_floats_on_top_without_focus() {
+    let c = start("videowin");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Seite", 0xFF00FF00);
+    let (_c2, _q2, _s2, _t2) = open_app_window(&c.runtime, &c.socket, "Bild im Bild", "", 0xFFFF0000);
+    let v = window_by_title(&c, "Bild im Bild");
+    assert_eq!((&v["pinned"], &v["focused"]), (&true.into(), &false.into()), "{v}");
+    let area = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
+    for (at, size) in [("x", "width"), ("y", "height")] {
+        let n = |j: &serde_json::Value, k: &str| j[k].as_i64().unwrap();
+        let gap = n(&area, at) + n(&area, size) - n(&v, at) - n(&v, size);
+        assert!((0..24).contains(&gap), "unten rechts: {v} in {area}");
+    }
+    assert_eq!(window_by_title(&c, "Seite")["focused"], true);
+    // Schließt ein anderes Fenster, geht der Fokus zurück an die Seite, nicht an das Video obenauf
+    let third = open_window(&c.runtime, &c.socket, "Dritte", 0xFF0000FF);
+    assert_eq!(window_by_title(&c, "Dritte")["focused"], true);
+    drop(third);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(window_by_title(&c, "Seite")["focused"], true);
+}
+
 #[test]
 fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
     let home = std::env::temp_dir().join(format!("nocta-test-piphome-{}", std::process::id()));
