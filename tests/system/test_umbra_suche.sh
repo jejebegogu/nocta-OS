@@ -15,6 +15,7 @@ if [ "$(id -u)" = 0 ]; then
     mkdir -p /usr/lib/nocta
     cp -r "$R/build/suche/usr/lib/nocta/umbra-suche" /usr/lib/nocta/
     install -m 0755 "$R/system/overlay/usr/bin/umbra" "$R/target/debug/nocta-ctl" /usr/bin/
+    install -m 0644 "$R/system/overlay/usr/lib/nocta/i18n.sh" /usr/lib/nocta/
     useradd -m probe
     exec runuser -u probe -- env LANG=C.UTF-8 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- "$0"
 fi

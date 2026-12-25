@@ -4,6 +4,7 @@
 
 use nocta_design::picture::{self, Picture};
 use nocta_design::wallpaper::{self, Choice, Fit, Setting, Source};
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tiny_skia::Pixmap;
@@ -23,32 +24,32 @@ const MAX_PIXELS: u64 = 210_000_000;
 pub fn decode(data: &[u8], max_edge: u32) -> Result<Pixmap, String> {
     let big = |w: u64, h: u64| {
         if w.max(h) > max_edge as u64 || w * h > MAX_PIXELS {
-            return Err(format!("Das Bild ist zu groß ({w} × {h})"));
+            return Err(tf!("Das Bild ist zu groß ({w} × {h})", "The picture is too large ({w} × {h})"));
         }
         Ok(())
     };
-    let size = |w: u32, h: u32| tiny_skia::IntSize::from_wh(w, h).ok_or("Das Bild ist leer".to_string());
+    let size = |w: u32, h: u32| tiny_skia::IntSize::from_wh(w, h).ok_or(tr("Das Bild ist leer").to_string());
     if data.starts_with(b"\x89PNG") {
         // Breite und Höhe stehen fest an Byte 16 und 20: vor dem Auspacken prüfen
         let n = |i: usize| data.get(i..i + 4).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()) as u64);
         big(n(16), n(20))?;
-        Pixmap::decode_png(data).map_err(|e| format!("PNG nicht lesbar: {e}"))
+        Pixmap::decode_png(data).map_err(|e| tf!("PNG nicht lesbar: {e}", "PNG not readable: {e}"))
     } else if data.starts_with(&[0xFF, 0xD8]) {
         use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
         let edge = max_edge as usize;
         let opt = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_max_width(edge).set_max_height(edge);
         let mut d = zune_jpeg::JpegDecoder::new_with_options(data, opt);
-        d.decode_headers().map_err(|e| format!("JPEG nicht lesbar: {e:?}"))?;
-        let i = d.info().ok_or("JPEG ohne Kopfdaten")?;
+        d.decode_headers().map_err(|e| tf!("JPEG nicht lesbar: {e:?}", "JPEG not readable: {e:?}"))?;
+        let i = d.info().ok_or(tr("JPEG ohne Kopfdaten"))?;
         big(i.width as u64, i.height as u64)?;
-        let px = d.decode().map_err(|e| format!("JPEG nicht lesbar: {e:?}"))?;
-        Pixmap::from_vec(px, size(i.width as u32, i.height as u32)?).ok_or("JPEG unvollständig".into())
+        let px = d.decode().map_err(|e| tf!("JPEG nicht lesbar: {e:?}", "JPEG not readable: {e:?}"))?;
+        Pixmap::from_vec(px, size(i.width as u32, i.height as u32)?).ok_or(tr("JPEG unvollständig").into())
     } else if data.get(8..12) == Some(b"WEBP") {
-        let bad = |e: image_webp::DecodingError| format!("WebP nicht lesbar: {e}");
+        let bad = |e: image_webp::DecodingError| tf!("WebP nicht lesbar: {e}", "WebP not readable: {e}");
         let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).map_err(bad)?;
         let (w, h) = d.dimensions();
         big(w as u64, h as u64)?;
-        let mut raw = vec![0; d.output_buffer_size().ok_or("WebP zu groß")?];
+        let mut raw = vec![0; d.output_buffer_size().ok_or(tr("WebP zu groß"))?];
         d.read_image(&mut raw).map_err(bad)?;
         let step = if d.has_alpha() { 4 } else { 3 };
         let mut px = Vec::with_capacity(w as usize * h as usize * 4);
@@ -57,9 +58,9 @@ pub fn decode(data: &[u8], max_edge: u32) -> Result<Pixmap, String> {
             let c = tiny_skia::ColorU8::from_rgba(p[0], p[1], p[2], a).premultiply();
             px.extend([c.red(), c.green(), c.blue(), c.alpha()]);
         }
-        Pixmap::from_vec(px, size(w, h)?).ok_or("WebP unvollständig".into())
+        Pixmap::from_vec(px, size(w, h)?).ok_or(tr("WebP unvollständig").into())
     } else {
-        Err("Dieses Format kann Nocta nicht lesen (möglich sind JPG, PNG und WebP)".into())
+        Err(tr("Dieses Format kann Nocta nicht lesen (möglich sind JPG, PNG und WebP)").into())
     }
 }
 
@@ -149,7 +150,7 @@ fn own_id(path: &Path, data: &[u8]) -> String {
 fn own_name(id: &str) -> String {
     let n = id.rsplit_once('-').map_or(id, |(n, _)| n).replace(['-', '_'], " ");
     if n.trim().is_empty() {
-        "Eigenes Bild".into()
+        tr("Eigenes Bild").into()
     } else {
         n
     }
@@ -157,15 +158,15 @@ fn own_name(id: &str) -> String {
 
 /// Bild einlesen und aufbereitet ablegen; das Original wird danach nicht mehr gebraucht
 pub fn import(path: &Path) -> Result<Source, String> {
-    let data = std::fs::read(path).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+    let data = std::fs::read(path).map_err(|e| tf!("Datei nicht lesbar: {e}", "File not readable: {e}"))?;
     let id = own_id(path, &data);
     let (Some(full), Some(small)) = (wallpaper::own_file(&id, false), wallpaper::own_file(&id, true)) else {
-        return Err("kein HOME".into());
+        return Err(tr("kein HOME").into());
     };
     if !(full.exists() && small.exists()) {
         let turn = if data.starts_with(&[0xFF, 0xD8]) { orientation(&data) } else { 1 };
         let pic = shrink(upright(&decode(&data, MAX_SOURCE)?, turn), MAX_EDGE);
-        let dir = full.parent().ok_or("kein Ordner")?;
+        let dir = full.parent().ok_or(tr("kein Ordner"))?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         // Erst vollständig schreiben, dann benennen; die große Fassung zuletzt (list sucht nach ihr)
         let save = |p: &Picture, to: &Path| {
@@ -173,7 +174,7 @@ pub fn import(path: &Path) -> Result<Source, String> {
             let done = picture::write_png(&tmp, p).and_then(|_| std::fs::rename(&tmp, to).map_err(|e| e.to_string()));
             done.map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);
-                format!("Bild nicht speicherbar: {e}")
+                tf!("Bild nicht speicherbar: {e}", "Picture could not be saved: {e}")
             })
         };
         let tiny = shrink(Picture { width: pic.width, height: pic.height, pixels: pic.pixels.clone() }, SMALL_EDGE);
@@ -184,8 +185,8 @@ pub fn import(path: &Path) -> Result<Source, String> {
 }
 
 fn save(s: &Setting) -> Result<(), String> {
-    let p = wallpaper::path().ok_or("kein HOME")?;
-    crate::write_atomic(&p, &s.to_file()).map_err(|e| format!("Einstellung nicht speicherbar: {e}"))?;
+    let p = wallpaper::path().ok_or(tr("kein HOME"))?;
+    crate::write_atomic(&p, &s.to_file()).map_err(|e| tf!("Einstellung nicht speicherbar: {e}", "Setting could not be saved: {e}"))?;
     // Ohne Compositor gilt die Einstellung ab der nächsten Anmeldung
     crate::ipc_timeout(&json!({"cmd": "wallpaper"}), 2000);
     Ok(())
@@ -201,11 +202,11 @@ fn exists(s: &Source) -> bool {
 /// `output` = "all" (gilt überall, Ausnahmen entfallen) oder ein Bildschirmname
 pub fn set(output: &str, c: Choice) -> Result<(), String> {
     if !exists(&c.source) {
-        return Err("Diesen Hintergrund gibt es nicht (mehr)".into());
+        return Err(tr("Diesen Hintergrund gibt es nicht (mehr)").into());
     }
     // Zeilenweise Datei: Namen kommen vom Compositor (z. B. DP-1), alles andere ablehnen
     if output.is_empty() || output.contains(['=', '\n', '\r']) {
-        return Err("Ungültiger Bildschirmname".into());
+        return Err(tr("Ungültiger Bildschirmname").into());
     }
     let mut s = Setting::load();
     if output == "all" {
@@ -218,7 +219,7 @@ pub fn set(output: &str, c: Choice) -> Result<(), String> {
 
 /// Eigenes Bild löschen; wo es liegt, kommt der Standard zurück
 pub fn remove(source: &str) -> Result<(), String> {
-    let Some(Source::Own(id)) = Source::parse(source) else { return Err("Nur eigene Bilder lassen sich entfernen".into()) };
+    let Some(Source::Own(id)) = Source::parse(source) else { return Err(tr("Nur eigene Bilder lassen sich entfernen").into()) };
     let gone = Source::Own(id.clone());
     let mut s = Setting::load();
     if s.all.source == gone {
@@ -229,7 +230,7 @@ pub fn remove(source: &str) -> Result<(), String> {
     for small in [false, true] {
         if let Some(p) = wallpaper::own_file(&id, small) {
             match std::fs::remove_file(p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Nicht löschbar: {e}")),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(tf!("Nicht löschbar: {e}", "Could not be deleted: {e}")),
                 _ => {}
             }
         }
@@ -304,9 +305,9 @@ pub fn command(args: &[&str]) -> Result<Value, String> {
     match args {
         [] | ["list"] => Ok(state_json()),
         ["set", output, source, rest @ ..] => {
-            let fit = rest.first().map_or(Some(Fit::Fill), |f| Fit::parse(f)).ok_or("Lage: fill oder fit")?;
-            let pos = rest.get(1).map_or(Ok(50), |p| p.parse::<u8>()).ok().filter(|p| *p <= 100).ok_or("Ausschnitt: 0 bis 100")?;
-            done(set(output, Choice { source: Source::parse(source).ok_or("Unbekannter Hintergrund")?, fit, pos }))
+            let fit = rest.first().map_or(Some(Fit::Fill), |f| Fit::parse(f)).ok_or(tr("Lage: fill oder fit"))?;
+            let pos = rest.get(1).map_or(Ok(50), |p| p.parse::<u8>()).ok().filter(|p| *p <= 100).ok_or(tr("Ausschnitt: 0 bis 100"))?;
+            done(set(output, Choice { source: Source::parse(source).ok_or(tr("Unbekannter Hintergrund"))?, fit, pos }))
         }
         ["import", file] => import(Path::new(file)).map(|s| json!({"ok": true, "source": s.to_string()})),
         ["use", output, file] => {
@@ -314,7 +315,7 @@ pub fn command(args: &[&str]) -> Result<Value, String> {
             done(set(output, Choice { source, ..Choice::default() }))
         }
         ["remove", source] => done(remove(source)),
-        _ => Err("Aufruf: nocta-ctl wallpaper [list | set all|BILDSCHIRM QUELLE [fill|fit] [0-100] | import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE]".into()),
+        _ => Err(tr("Aufruf: nocta-ctl wallpaper [list | set all|BILDSCHIRM QUELLE [fill|fit] [0-100] | import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE]").into()),
     }
 }
 

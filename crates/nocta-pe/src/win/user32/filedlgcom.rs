@@ -635,7 +635,7 @@ unsafe fn show_inner(base: usize, owner: usize) -> i32 {
     let title = d.title.clone();
     if d.options & FOS_PICKFOLDERS != 0 {
         let start = start_dir(d);
-        let t = title.unwrap_or_else(|| "Ordner auswählen".into());
+        let t = title.unwrap_or_else(|| nocta_i18n::pick("Ordner auswählen", "Select Folder").into());
         return match super::folderdlg::pick(owner, start, &t, 0, 0) {
             Some(p) => {
                 let d = dlg(base, 0);
@@ -662,7 +662,13 @@ unsafe fn show_inner(base: usize, owner: usize) -> i32 {
         filters: d.filters.clone(),
         filter: d.type_index.saturating_sub(1) as usize,
         def_ext: d.def_ext.clone(),
-        title: title.unwrap_or_else(|| if d.save { "Speichern unter".into() } else { "Öffnen".into() }),
+        title: title.unwrap_or_else(|| {
+            if d.save {
+                nocta_i18n::pick("Speichern unter", "Save As").into()
+            } else {
+                nocta_i18n::pick("Öffnen", "Open").into()
+            }
+        }),
         ok_label: d.ok_label.clone(),
         events: Some(events),
     };

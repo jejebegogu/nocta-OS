@@ -5,6 +5,7 @@
 //! sonst stünde sie in der Prozessliste) und taucht in keiner Meldung auf.
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday};
+use nocta_i18n::{tf, tr};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
@@ -26,7 +27,7 @@ impl Event {
         if self.all_day {
             self.title.clone()
         } else if self.start <= now && self.end > now {
-            format!("bis {} {}", self.end.format("%H:%M"), self.title)
+            tf!("bis {} {}", "until {} {}", self.end.format("%H:%M"), self.title)
         } else {
             format!("{} {}", self.start.format("%H:%M"), self.title)
         }
@@ -51,10 +52,10 @@ pub fn normalize(url: &str) -> Result<String, &'static str> {
     let u = url.trim();
     let u = u.strip_prefix("webcal://").map(|r| format!("https://{r}")).unwrap_or_else(|| u.to_string());
     if !u.starts_with("https://") || u.len() > 2000 || u.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\\') {
-        return Err("Das ist keine iCal-Adresse. Sie beginnt mit https:// und endet meist auf .ics.");
+        return Err(tr("Das ist keine iCal-Adresse. Sie beginnt mit https:// und endet meist auf .ics."));
     }
     if u.starts_with("https://calendar.google.com/calendar/u/") || u.contains("/calendar/embed") {
-        return Err("Das ist die normale Kalenderseite. Gebraucht wird die Privatadresse im iCal-Format.");
+        return Err(tr("Das ist die normale Kalenderseite. Gebraucht wird die Privatadresse im iCal-Format."));
     }
     Ok(u)
 }
@@ -62,18 +63,18 @@ pub fn normalize(url: &str) -> Result<String, &'static str> {
 pub fn store_url(url: &str) -> Result<(), String> {
     let url = normalize(url)?;
     let mut child = Command::new("secret-tool")
-        .args(["store", "--label=Nocta Kalender (iCal-Adresse)"])
+        .args(["store", tr("--label=Nocta Kalender (iCal-Adresse)")])
         .args(ATTR)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "Der Schlüsselbund fehlt (secret-tool).".to_string())?;
-    child.stdin.take().unwrap().write_all(url.as_bytes()).map_err(|_| "Der Schlüsselbund antwortet nicht.".to_string())?;
+        .map_err(|_| tr("Der Schlüsselbund fehlt (secret-tool).").to_string())?;
+    child.stdin.take().unwrap().write_all(url.as_bytes()).map_err(|_| tr("Der Schlüsselbund antwortet nicht.").to_string())?;
     if !child.wait().is_ok_and(|s| s.success()) {
-        return Err("Der Schlüsselbund hat die Adresse nicht angenommen.".into());
+        return Err(tr("Der Schlüsselbund hat die Adresse nicht angenommen.").into());
     }
-    let p = marker().ok_or("kein Benutzerordner")?;
+    let p = marker().ok_or(tr("kein Benutzerordner"))?;
     crate::write_atomic(&p, &format!("{}\n", crate::timers::now_ms())).map_err(|e| e.to_string())
 }
 
@@ -92,24 +93,24 @@ fn url() -> Option<String> {
 
 /// Kalender laden. Fehlermeldungen nennen nie die Adresse.
 pub fn fetch() -> Result<String, String> {
-    let url = url().ok_or("Die Kalenderadresse ist nicht im Schlüsselbund.")?;
+    let url = url().ok_or(tr("Die Kalenderadresse ist nicht im Schlüsselbund."))?;
     let mut child = Command::new("curl")
         .args(["-sfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "20", "--max-filesize", "20000000", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "curl fehlt.".to_string())?;
+        .map_err(|_| tr("curl fehlt.").to_string())?;
     let _ = child.stdin.take().unwrap().write_all(format!("url = \"{url}\"\n").as_bytes());
-    let out = child.wait_with_output().map_err(|_| "Der Kalender antwortet nicht.".to_string())?;
+    let out = child.wait_with_output().map_err(|_| tr("Der Kalender antwortet nicht.").to_string())?;
     match out.status.code() {
         Some(0) => {}
-        Some(22) => return Err("Der Kalender lehnt die Adresse ab. Wurde sie zurückgesetzt?".into()),
-        _ => return Err("Der Kalender ist nicht erreichbar.".into()),
+        Some(22) => return Err(tr("Der Kalender lehnt die Adresse ab. Wurde sie zurückgesetzt?").into()),
+        _ => return Err(tr("Der Kalender ist nicht erreichbar.").into()),
     }
     let s = String::from_utf8_lossy(&out.stdout).into_owned();
     if !s.trim_start().starts_with("BEGIN:VCALENDAR") {
-        return Err("Unter der Adresse liegt kein iCal-Kalender.".into());
+        return Err(tr("Unter der Adresse liegt kein iCal-Kalender.").into());
     }
     Ok(s)
 }
@@ -352,7 +353,7 @@ fn event<T: TimeZone>(lines: &[&str], local: &T) -> Option<Raw> {
     let (start, all_day, zone) = start?;
     let default = if all_day { Duration::days(1) } else { Duration::zero() };
     let length = end.map(|(e, z)| z.to_local(e, local) - zone.to_local(start, local)).or(len).unwrap_or(default).max(Duration::zero());
-    let title = if title.is_empty() { "(ohne Titel)".into() } else { title };
+    let title = if title.is_empty() { tr("(ohne Titel)").into() } else { title };
     Some(Raw { uid, title, start, zone, all_day, length, rule: rrule, except, extra, replaces, cancelled })
 }
 
@@ -493,14 +494,14 @@ impl Agenda {
     /// Lauftext für die Leiste
     pub fn ticker(&self, now: NaiveDateTime) -> String {
         if !self.configured {
-            return "Kalender verbinden".into();
+            return tr("Kalender verbinden").into();
         }
         let up = self.upcoming(now);
         if let (true, Some(e)) = (self.events.is_empty(), &self.error) {
             return e.clone();
         }
         if up.is_empty() {
-            return if self.events.is_empty() { "Heute keine Termine" } else { "Für heute alles erledigt" }.into();
+            return if self.events.is_empty() { tr("Heute keine Termine") } else { tr("Für heute alles erledigt") }.into();
         }
         up.iter().map(|e| e.label(now)).collect::<Vec<_>>().join("   ·   ")
     }

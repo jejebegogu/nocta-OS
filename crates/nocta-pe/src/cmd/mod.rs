@@ -264,7 +264,10 @@ pub fn main(cmdline: &str) -> i32 {
         rest = &rest[end..];
     }
     sh.echo = !quiet;
-    io.line("Nocta Eingabeaufforderung (kompatibel zu Windows cmd)");
+    io.line(nocta_i18n::pick(
+        "Nocta Eingabeaufforderung (kompatibel zu Windows cmd)",
+        "Nocta Command Prompt (compatible with Windows cmd)",
+    ));
     sh.prompt_loop(&io)
 }
 
@@ -488,7 +491,7 @@ impl Shell {
 
     fn run_frame(&mut self, f: Frame, io: &Io) -> Run {
         if self.depth >= 200 {
-            io.error("Zu viele verschachtelte Aufrufe von Stapeldateien.");
+            io.error(nocta_i18n::pick("Zu viele verschachtelte Aufrufe von Stapeldateien.", "Too many nested batch file calls."));
             self.errorlevel = 1;
             return Err(Stop::Exit);
         }
@@ -632,9 +635,9 @@ impl Shell {
             "nul" | "\\\\.\\nul" => PathBuf::from("/dev/null"),
             "con" => {
                 let k = usize::from(*kind != RedirKind::In);
-                return io.0[k].clone().ok_or_else(|| "Keine Konsole vorhanden.".into());
+                return io.0[k].clone().ok_or_else(|| nocta_i18n::pick("Keine Konsole vorhanden.", "No console available.").into());
             }
-            _ => self.unix(&n).ok_or("Das Laufwerk gibt es nicht.")?,
+            _ => self.unix(&n).ok_or(nocta_i18n::pick("Das Laufwerk gibt es nicht.", "The drive does not exist."))?,
         };
         o.open(&path).map(Arc::new).map_err(|e| builtins::explain(&n, &e))
     }
@@ -642,7 +645,7 @@ impl Shell {
     /// Beide Seiten laufen gleichzeitig in eigenen Kopien der Shell; es zählt der Code der rechten
     fn pipe(&mut self, a: &Node, b: &Node, io: &Io) -> Run {
         let Some((r, w)) = pipe_files() else {
-            io.error("Es ließ sich keine Pipe anlegen.");
+            io.error(nocta_i18n::pick("Es ließ sich keine Pipe anlegen.", "Could not create a pipe."));
             self.errorlevel = 1;
             return Ok(1);
         };
@@ -837,7 +840,7 @@ impl Shell {
         for f in split_words(s) {
             match self.unix(&f).map(std::fs::read) {
                 Some(Ok(b)) => out.push(decode(&b)),
-                _ => io.error(&format!("Die Datei {} wurde nicht gefunden.", unquote(&f))),
+                _ => io.error(&nocta_i18n::tf!("Die Datei {} wurde nicht gefunden.", "The file {} was not found.", unquote(&f))),
             }
         }
         out
@@ -864,7 +867,7 @@ impl Shell {
                 self.chdir(dir);
                 return Ok(0);
             }
-            io.error("Das angegebene Laufwerk gibt es nicht.");
+            io.error(nocta_i18n::pick("Das angegebene Laufwerk gibt es nicht.", "The system cannot find the drive specified."));
             self.errorlevel = 1;
             return Ok(1);
         }
@@ -879,7 +882,7 @@ impl Shell {
             }
         }
         let Some((p, name, rest)) = found else {
-            io.error(&format!("Der Befehl „{}“ wurde nicht gefunden.", unquote(name)));
+            io.error(&nocta_i18n::tf!("Der Befehl „{}“ wurde nicht gefunden.", "The command “{}” was not found.", unquote(name)));
             // Auf oberster Ebene meldet cmd /c 1, in Stapeldateien gilt 9009
             self.errorlevel = if self.frames.is_empty() { 1 } else { 9009 };
             return Ok(self.errorlevel);
@@ -927,14 +930,18 @@ impl Shell {
     /// Windows-Programm mit Umgebung, Ordner und Handles dieser Shell starten
     fn spawn(&self, p: &Program, cmdline: &str, io: &Io) -> Result<Running, String> {
         if !process::is_pe(&p.unix) {
-            return Err(format!("{} ist kein Windows-Programm.", p.win));
+            return Err(nocta_i18n::tf!("{} ist kein Windows-Programm.", "{} is not a Windows program.", p.win));
         }
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut c = Command::new(me);
         c.arg(&p.unix).args(process::split_command_line(cmdline).into_iter().skip(1));
         c.env_clear().envs(self.env.iter().filter(|(k, _)| !k.is_empty() && !k.contains(['=', '\0'])).map(|(k, v)| (k, v)));
         c.env(process::CMDLINE_ENV, cmdline);
-        c.current_dir(self.unix(".").filter(|d| d.is_dir()).ok_or("Der aktuelle Ordner ist nicht mehr da.")?);
+        c.current_dir(
+            self.unix(".")
+                .filter(|d| d.is_dir())
+                .ok_or(nocta_i18n::pick("Der aktuelle Ordner ist nicht mehr da.", "The current folder no longer exists."))?,
+        );
         c.stdin(io.stdio(0)).stdout(io.stdio(1)).stderr(io.stdio(2));
         let exit = process::exit_channel(&mut c);
         c.spawn().map(|child| Running { child, exit }).map_err(|e| format!("{}: {e}", p.win))
@@ -1010,7 +1017,9 @@ impl LineOptions {
                 end = 4 + o.eol.map_or(0, char::len_utf8);
             } else if l.starts_with("skip=") {
                 end = cut(5);
-                o.skip = r[5..end].parse().map_err(|_| format!("FOR /F: ungültige Angabe „{}“.", &r[..end]))?;
+                o.skip = r[5..end]
+                    .parse()
+                    .map_err(|_| nocta_i18n::tf!("FOR /F: ungültige Angabe „{}“.", "FOR /F: invalid option “{}”.", &r[..end]))?;
             } else if l.starts_with("delims=") {
                 // Ein Leerzeichen zählt nur ganz am Ende der Optionen als Trennzeichen
                 let e = cut(7);
@@ -1018,9 +1027,10 @@ impl LineOptions {
                 o.delims = r[7..end].to_string();
             } else if l.starts_with("tokens=") {
                 end = cut(7);
-                (o.tokens, o.star) = tokens(&r[7..end]).ok_or_else(|| format!("FOR /F: ungültige Angabe „{}“.", &r[..end]))?;
+                (o.tokens, o.star) = tokens(&r[7..end])
+                    .ok_or_else(|| nocta_i18n::tf!("FOR /F: ungültige Angabe „{}“.", "FOR /F: invalid option “{}”.", &r[..end]))?;
             } else {
-                return Err(format!("FOR /F: ungültige Angabe „{r}“."));
+                return Err(nocta_i18n::tf!("FOR /F: ungültige Angabe „{r}“.", "FOR /F: invalid option “{r}”."));
             }
             r = r[end..].trim_start();
         }

@@ -7,6 +7,7 @@
 
 pub mod installed;
 
+use nocta_i18n::{tf, tr};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,9 +39,10 @@ fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
     if let Some(d) = dir {
         c.arg("-C").arg(d);
     }
-    let out = c.args(args).env("GIT_LFS_SKIP_SMUDGE", "1").output().map_err(|e| format!("git nicht ausführbar: {e}"))?;
+    let out =
+        c.args(args).env("GIT_LFS_SKIP_SMUDGE", "1").output().map_err(|e| tf!("git nicht ausführbar: {e}", "git could not be run: {e}"))?;
     if !out.status.success() {
-        return Err(format!("git {} fehlgeschlagen: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(tf!("git {} fehlgeschlagen: {}", "git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -79,10 +81,12 @@ impl Index {
     }
 
     pub fn find(&self, id: &str) -> Result<Entry> {
-        self.entries()?
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| format!("Paket „{id}“ gibt es im WinGet-Index nicht (Suche: nocta-winget search …)"))
+        self.entries()?.into_iter().find(|e| e.id.eq_ignore_ascii_case(id)).ok_or_else(|| {
+            tf!(
+                "Paket „{id}“ gibt es im WinGet-Index nicht (Suche: nocta-winget search …)",
+                "Package “{id}” is not in the WinGet index (search: nocta-winget search …)"
+            )
+        })
     }
 
     /// Datei eines Manifests (holt den Inhalt bei Bedarf nach)
@@ -97,15 +101,18 @@ impl Index {
     /// Manifest einer Version (None = neueste) zusammensetzen
     pub fn manifest(&self, e: &Entry, version: Option<&str>) -> Result<Manifest> {
         let v = match version {
-            Some(v) => e
-                .versions
-                .iter()
-                .find(|x| x.as_str() == v)
-                .ok_or_else(|| format!("Version {v} von {} gibt es nicht (vorhanden: {})", e.id, e.versions.join(", ")))?,
-            None => e.versions.last().ok_or("keine Version")?,
+            Some(v) => e.versions.iter().find(|x| x.as_str() == v).ok_or_else(|| {
+                tf!(
+                    "Version {v} von {} gibt es nicht (vorhanden: {})",
+                    "Version {v} of {} does not exist (available: {})",
+                    e.id,
+                    e.versions.join(", ")
+                )
+            })?,
+            None => e.versions.last().ok_or(tr("keine Version"))?,
         };
         let base = format!("{}/{v}/{}", e.path, e.id);
-        let main = self.read(&format!("{base}.yaml"))?.ok_or_else(|| format!("{base}.yaml fehlt"))?;
+        let main = self.read(&format!("{base}.yaml"))?.ok_or_else(|| tf!("{base}.yaml fehlt", "{base}.yaml is missing"))?;
         let installer = self.read(&format!("{base}.installer.yaml"))?;
         let locale_name = serde_yaml::from_str::<serde_yaml::Value>(&main)
             .ok()
@@ -257,7 +264,7 @@ fn pipe_git_bytes(dir: &Path, args: &[&str], input: &str) -> Result<Vec<u8>> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("git nicht ausführbar: {e}"))?;
+        .map_err(|e| tf!("git nicht ausführbar: {e}", "git could not be run: {e}"))?;
     let mut stdin = child.stdin.take().unwrap();
     let data = format!("{input}\n");
     // Schreiben in eigenem Thread, damit große Ausgaben nicht blockieren
@@ -267,7 +274,7 @@ fn pipe_git_bytes(dir: &Path, args: &[&str], input: &str) -> Result<Vec<u8>> {
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let _ = w.join();
     if !out.status.success() {
-        return Err(format!("git {} fehlgeschlagen: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(tf!("git {} fehlgeschlagen: {}", "git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(out.stdout)
 }
@@ -394,7 +401,8 @@ fn switch(v: &serde_yaml::Value, k: &str) -> Option<String> {
 impl Manifest {
     /// Aus Versions- bzw. Einzeldatei, Installer- und Sprachdatei (die beiden letzten optional)
     pub fn parse(main: &str, installer: Option<&str>, locale: Option<&str>) -> Result<Manifest> {
-        let y = |t: &str| serde_yaml::from_str::<serde_yaml::Value>(t).map_err(|e| format!("Manifest unlesbar: {e}"));
+        let y =
+            |t: &str| serde_yaml::from_str::<serde_yaml::Value>(t).map_err(|e| tf!("Manifest unlesbar: {e}", "Manifest not readable: {e}"));
         let m = y(main)?;
         let inst = match installer {
             Some(t) => y(t)?,
@@ -404,8 +412,8 @@ impl Manifest {
             Some(t) => y(t)?,
             None => m.clone(),
         };
-        let id = s(&m, "PackageIdentifier").ok_or("PackageIdentifier fehlt")?;
-        let version = s(&m, "PackageVersion").ok_or("PackageVersion fehlt")?;
+        let id = s(&m, "PackageIdentifier").ok_or(tr("PackageIdentifier fehlt"))?;
+        let version = s(&m, "PackageVersion").ok_or(tr("PackageVersion fehlt"))?;
         let mut installers = Vec::new();
         if let Some(list) = inst.get("Installers").and_then(|x| x.as_sequence()) {
             for i in list {
@@ -478,8 +486,7 @@ pub fn choose(m: &Manifest) -> Result<&Installer> {
         .min_by_key(|i| (arch_rank(&i.arch), is_msix(i), scope_rank(&i.scope)))
         .ok_or_else(|| {
             let kinds: Vec<String> = m.installers.iter().map(|i| format!("{} {}", i.arch, i.kind)).collect();
-            format!(
-                "{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: msi, wix, msix, appx, inno, nullsoft, exe mit Silent-Schalter)",
+            tf!("{} {}: kein Installer, den nocta-pe still ausführen kann (vorhanden: {}; unterstützt: msi, wix, msix, appx, inno, nullsoft, exe mit Silent-Schalter)", "{} {}: no installer that nocta-pe can run silently (available: {}; supported: msi, wix, msix, appx, inno, nullsoft, exe with a silent switch)",
                 m.id,
                 m.version,
                 kinds.join(", ")
@@ -575,7 +582,7 @@ pub fn size_from_headers(headers: &str) -> Option<u64> {
 /// Wie [`download`], meldet den Fortschritt (0..1) etwa alle 200 ms, wenn die Größe bekannt ist
 pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -> Result<PathBuf> {
     if !i.url.starts_with("https://") {
-        return Err(format!("nur https-Adressen werden geladen: {}", i.url));
+        return Err(tf!("nur https-Adressen werden geladen: {}", "only https addresses are downloaded: {}", i.url));
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let name = i.url.rsplit('/').next().filter(|n| !n.is_empty() && !n.contains('?')).unwrap_or("installer.exe");
@@ -597,7 +604,7 @@ pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -
         .arg(&part)
         .arg(&i.url)
         .spawn()
-        .map_err(|e| format!("curl nicht ausführbar: {e}"))?;
+        .map_err(|e| tf!("curl nicht ausführbar: {e}", "curl could not be run: {e}"))?;
     let st = loop {
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
             break st;
@@ -609,12 +616,16 @@ pub fn download_with(i: &Installer, dir: &Path, mut progress: impl FnMut(f64)) -
     };
     if !st.success() {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("Herunterladen fehlgeschlagen: {}", i.url));
+        return Err(tf!("Herunterladen fehlgeschlagen: {}", "Download failed: {}", i.url));
     }
     let got = sha256_file(&part)?;
     if got != i.sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("Prüfsumme falsch – Datei verworfen (erwartet {}, erhalten {got})", i.sha256));
+        return Err(tf!(
+            "Prüfsumme falsch – Datei verworfen (erwartet {}, erhalten {got})",
+            "Wrong checksum – file discarded (expected {}, got {got})",
+            i.sha256
+        ));
     }
     std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
     Ok(target)
@@ -628,6 +639,11 @@ pub fn run_installer(nocta_run: &Path, exe: &Path, i: &Installer) -> Result<i32>
     if ok {
         Ok(code)
     } else {
-        Err(format!("Installer endete mit Code {code} (Aufruf: {} {})", exe.display(), args.join(" ")))
+        Err(tf!(
+            "Installer endete mit Code {code} (Aufruf: {} {})",
+            "The installer ended with code {code} (command: {} {})",
+            exe.display(),
+            args.join(" ")
+        ))
     }
 }

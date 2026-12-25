@@ -48,7 +48,7 @@ fn u32_at(b: &[u8], at: usize) -> io::Result<u32> {
 }
 fn cstr_at(b: &[u8], at: &mut usize) -> io::Result<Vec<u8>> {
     let rest = b.get(*at..).ok_or_else(|| bad("zu kurz"))?;
-    let n = rest.iter().position(|c| *c == 0).ok_or_else(|| bad("Name ohne Ende"))?;
+    let n = rest.iter().position(|c| *c == 0).ok_or_else(|| bad(nocta_i18n::pick("Name ohne Ende", "name without an end")))?;
     *at += n + 1;
     Ok(rest[..n].to_vec())
 }
@@ -70,7 +70,7 @@ fn dos_time(date: u16, time: u16) -> i64 {
 impl Cabinet {
     pub fn open(bytes: Vec<u8>) -> io::Result<Cabinet> {
         if bytes.get(..4) != Some(b"MSCF") {
-            return Err(bad("Kennung MSCF fehlt"));
+            return Err(bad(nocta_i18n::pick("Kennung MSCF fehlt", "MSCF signature is missing")));
         }
         let files_at = u32_at(&bytes, 16)? as usize;
         let n_folders = u16_at(&bytes, 26)?;
@@ -108,10 +108,13 @@ impl Cabinet {
             // Schlüssel der Tabelle File, also reines ASCII
             let name = String::from_utf8_lossy(&cstr_at(&bytes, &mut at)?).into_owned();
             if matches!(folder, FROM_PREV | TO_NEXT | PREV_AND_NEXT) {
-                return Err(bad(&format!("„{name}“ ist über mehrere Cabinets verteilt, das wird nicht unterstützt")));
+                return Err(bad(&nocta_i18n::tf!(
+                    "„{name}“ ist über mehrere Cabinets verteilt, das wird nicht unterstützt",
+                    "“{name}” is spread over several cabinets, which is not supported"
+                )));
             }
             if folder as usize >= folders.len() {
-                return Err(bad("Datei in unbekanntem Ordner"));
+                return Err(bad(nocta_i18n::pick("Datei in unbekanntem Ordner", "file in an unknown folder")));
             }
             files.push(Entry { name, size, offset, folder: folder as usize, mtime });
         }
@@ -134,7 +137,7 @@ impl Cabinet {
                 r.skip_to(f.offset as u64)?;
                 let n = io::copy(&mut (&mut r).take(f.size as u64), &mut All(&mut targets))?;
                 if n != f.size as u64 {
-                    return Err(bad(&format!("„{}“ endet zu früh", f.name)));
+                    return Err(bad(&nocta_i18n::tf!("„{}“ endet zu früh", "“{}” ends too early", f.name)));
                 }
                 for mut w in targets {
                     w.flush()?;
@@ -162,8 +165,8 @@ impl Cabinet {
                 };
                 Codec::Lzx(Box::new(lzxd::Lzxd::new(w)))
             }
-            2 => return Err(bad("Quantum-Verfahren wird nicht unterstützt")),
-            n => return Err(bad(&format!("unbekanntes Verfahren {n}"))),
+            2 => return Err(bad(nocta_i18n::pick("Quantum-Verfahren wird nicht unterstützt", "the Quantum method is not supported"))),
+            n => return Err(bad(&nocta_i18n::tf!("unbekanntes Verfahren {n}", "unknown method {n}"))),
         };
         Ok(FolderReader {
             bytes: &self.bytes,
@@ -214,9 +217,9 @@ struct FolderReader<'a> {
 
 impl FolderReader<'_> {
     fn skip_to(&mut self, offset: u64) -> io::Result<()> {
-        let n = offset.checked_sub(self.pos).ok_or_else(|| bad("Dateien überlappen sich"))?;
+        let n = offset.checked_sub(self.pos).ok_or_else(|| bad(nocta_i18n::pick("Dateien überlappen sich", "files overlap")))?;
         if io::copy(&mut self.take(n), &mut io::sink())? != n {
-            return Err(bad("Ordner endet zu früh"));
+            return Err(bad(nocta_i18n::pick("Ordner endet zu früh", "folder ends too early")));
         }
         Ok(())
     }
@@ -229,7 +232,8 @@ impl FolderReader<'_> {
         let packed = u16_at(self.bytes, self.at + 4)? as usize;
         let size = u16_at(self.bytes, self.at + 6)? as usize;
         let start = self.at + 8 + self.reserve;
-        let data = self.bytes.get(start..start + packed).ok_or_else(|| bad("Datenblock zu kurz"))?;
+        let data =
+            self.bytes.get(start..start + packed).ok_or_else(|| bad(nocta_i18n::pick("Datenblock zu kurz", "data block too short")))?;
         self.at = start + packed;
         match &mut self.codec {
             Codec::Stored => {
@@ -238,7 +242,8 @@ impl FolderReader<'_> {
             }
             Codec::MsZip => {
                 use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
-                let deflated = data.strip_prefix(b"CK").ok_or_else(|| bad("MSZIP-Kennung fehlt"))?;
+                let deflated =
+                    data.strip_prefix(b"CK").ok_or_else(|| bad(nocta_i18n::pick("MSZIP-Kennung fehlt", "MSZIP signature is missing")))?;
                 // Ein Block darf auf die letzten 32 KiB des vorigen zurückgreifen
                 let keep = self.out.len().min(0x8000);
                 self.out.drain(..self.out.len() - keep);
@@ -247,12 +252,14 @@ impl FolderReader<'_> {
                 let flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
                 let (status, _, n) = decompress(&mut d, deflated, &mut self.out, keep, flags);
                 if status as i32 != 0 || n != size {
-                    return Err(bad("MSZIP-Block beschädigt"));
+                    return Err(bad(nocta_i18n::pick("MSZIP-Block beschädigt", "MSZIP block is damaged")));
                 }
                 self.from = keep;
             }
             Codec::Lzx(l) => {
-                let b = l.decompress_next(data, size).map_err(|e| bad(&format!("LZX-Block beschädigt ({e})")))?;
+                let b = l
+                    .decompress_next(data, size)
+                    .map_err(|e| bad(&nocta_i18n::tf!("LZX-Block beschädigt ({e})", "LZX block is damaged ({e})")))?;
                 self.out = b.to_vec();
                 self.from = 0;
             }

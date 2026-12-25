@@ -703,7 +703,7 @@ unsafe extern "win64" fn f_name(this: usize, pidl: *const u8, flags: u32, out: *
         join_path(&v)
     } else if is_root && flags & SHGDN_FORPARSING == 0 {
         // Anzeigename eines Laufwerks
-        format!("Laufwerk ({})", last.trim_end_matches('\\'))
+        nocta_i18n::tf!("Laufwerk ({})", "Drive ({})", last.trim_end_matches('\\'))
     } else {
         last.clone()
     };

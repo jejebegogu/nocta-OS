@@ -361,23 +361,43 @@ fn accept(dlg: usize, text: &str) -> Step {
     let parent_ok = unix.as_ref().and_then(|p| p.parent()).is_some_and(|p| p.is_dir());
     if flags & OFN_NOVALIDATE == 0 {
         if !parent_ok && (flags & OFN_PATHMUSTEXIST != 0 || flags & OFN_FILEMUSTEXIST != 0 || save) {
-            message_box(dlg, format!("{full}\nDer Pfad existiert nicht."), Some("Datei".into()), 0x30);
+            message_box(
+                dlg,
+                nocta_i18n::tf!("{full}\nDer Pfad existiert nicht.", "{full}\nThe path does not exist."),
+                Some(nocta_i18n::pick("Datei", "File").into()),
+                0x30,
+            );
             return Step::Stay;
         }
         if !exists && flags & OFN_FILEMUSTEXIST != 0 {
-            message_box(dlg, format!("{full}\nDie Datei wurde nicht gefunden."), Some("Öffnen".into()), 0x30);
+            message_box(
+                dlg,
+                nocta_i18n::tf!("{full}\nDie Datei wurde nicht gefunden.", "{full}\nThe file was not found."),
+                Some(nocta_i18n::pick("Öffnen", "Open").into()),
+                0x30,
+            );
             return Step::Stay;
         }
         if !exists
             && flags & OFN_CREATEPROMPT != 0
-            && message_box(dlg, format!("{full}\nDie Datei existiert nicht. Erstellen?"), Some("Öffnen".into()), 0x34) != 6
+            && message_box(
+                dlg,
+                nocta_i18n::tf!("{full}\nDie Datei existiert nicht. Erstellen?", "{full}\nThe file does not exist. Create it?"),
+                Some(nocta_i18n::pick("Öffnen", "Open").into()),
+                0x34,
+            ) != 6
         {
             return Step::Stay;
         }
         if exists
             && save
             && flags & OFN_OVERWRITEPROMPT != 0
-            && message_box(dlg, format!("{full}\nDie Datei existiert bereits. Ersetzen?"), Some("Speichern unter".into()), 0x34) != 6
+            && message_box(
+                dlg,
+                nocta_i18n::tf!("{full}\nDie Datei existiert bereits. Ersetzen?", "{full}\nThe file already exists. Replace it?"),
+                Some(nocta_i18n::pick("Speichern unter", "Save As").into()),
+                0x34,
+            ) != 6
         {
             return Step::Stay;
         }
@@ -471,12 +491,12 @@ fn template(title: &str, ok: &str) -> Vec<u8> {
         (0x81, ID_NAME, CHILD | TAB | BORDER | 0x80, 60, 126, 140, 12, ""),
         (0x85, ID_TYPE, CHILD | TAB | VSCROLL | 0x3, 60, 144, 140, 80, ""),
         (0x80, IDOK, CHILD | TAB | 0x1, 206, 124, 48, 14, ok),
-        (0x80, IDCANCEL, CHILD | TAB, 206, 142, 48, 14, "Abbrechen"),
+        (0x80, IDCANCEL, CHILD | TAB, 206, 142, 48, 14, nocta_i18n::pick("Abbrechen", "Cancel")),
         (0x83, ID_LIST, CHILD | TAB | BORDER | VSCROLL | 0x1, 6, 22, 248, 98, ""),
-        (0x82, 0xFFFF, CHILD, 6, 7, 40, 10, "Ordner:"),
+        (0x82, 0xFFFF, CHILD, 6, 7, 40, 10, nocta_i18n::pick("Ordner:", "Folder:")),
         (0x82, ID_DIR, CHILD, 48, 7, 206, 10, ""),
-        (0x82, 0xFFFF, CHILD, 6, 128, 52, 10, "Dateiname:"),
-        (0x82, 0xFFFF, CHILD, 6, 146, 52, 10, "Dateityp:"),
+        (0x82, 0xFFFF, CHILD, 6, 128, 52, 10, nocta_i18n::pick("Dateiname:", "File name:")),
+        (0x82, 0xFFFF, CHILD, 6, 146, 52, 10, nocta_i18n::pick("Dateityp:", "File type:")),
     ];
     dialog_template(title, 260, 166, &items)
 }
@@ -560,7 +580,14 @@ pub(super) fn show(req: Request) -> Result<Option<(String, usize)>, u32> {
     }
     let dir = if req.dir.len() == 2 { format!("{}\\", req.dir) } else { req.dir };
     let filter = if req.filter < req.filters.len() { req.filter } else { 0 };
-    let tpl = template(&req.title, req.ok_label.as_deref().unwrap_or(if req.save { "Speichern" } else { "Öffnen" }));
+    let tpl = template(
+        &req.title,
+        req.ok_label.as_deref().unwrap_or(if req.save {
+            nocta_i18n::pick("Speichern", "Save")
+        } else {
+            nocta_i18n::pick("Öffnen", "Open")
+        }),
+    );
     let mut state = Box::new(State {
         save: req.save,
         flags: req.flags,
@@ -621,7 +648,13 @@ unsafe fn run_dialog(ofn: usize, wide: bool, save: bool) -> i32 {
     let filters: Vec<(String, String)> = list.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0].clone(), c[1].clone())).collect();
     let fi = rd32(o.filter_index) as usize;
     let filter = if fi >= 1 && fi <= filters.len() { fi - 1 } else { 0 };
-    let title = read_str(ptr(o.title), wide).unwrap_or_else(|| if save { "Speichern unter".into() } else { "Öffnen".into() });
+    let title = read_str(ptr(o.title), wide).unwrap_or_else(|| {
+        if save {
+            nocta_i18n::pick("Speichern unter", "Save As").into()
+        } else {
+            nocta_i18n::pick("Öffnen", "Open").into()
+        }
+    });
     let req = Request {
         save,
         flags,

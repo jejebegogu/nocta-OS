@@ -31,9 +31,9 @@ NGroup {
             if (!(key in g.byKey)) return;
             const e = Object.assign({}, g.errors);
             if (code === 0) delete e[key];
-            else e[key] = code === 2 ? "Ungültiger Wert: " + message
+            else e[key] = code === 2 ? qsTr("Ungültiger Wert: ") + message
                        : code === 126 ? message
-                       : "Konnte nicht angewendet werden: " + message;
+                       : qsTr("Konnte nicht angewendet werden: ") + message;
             g.errors = e;
         }
     }
@@ -49,7 +49,7 @@ NGroup {
             readonly property bool busy: sysconf.busy.indexOf(modelData) >= 0
             readonly property string err: g.errors[modelData] || ""
             title: s.label || modelData
-            subtitle: busy ? "Wird angewendet …" : (err !== "" ? err : (s.help || ""))
+            subtitle: busy ? qsTr("Wird angewendet …") : (err !== "" ? err : (s.help || ""))
             divider: index < g.keys.length - 1
             Loader {
                 sourceComponent: row.s.key === "system.timezone" ? tzC

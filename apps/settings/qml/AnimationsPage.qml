@@ -37,29 +37,29 @@ ColumnLayout {
         Timer { interval: 1400; running: page.visible && win.visible; repeat: true; triggeredOnStart: true; onTriggered: bead.atEnd = !bead.atEnd }
         Text {
             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacingMd
-            text: page.allOff ? "Bewegung aus" : "Vorschau"
+            text: page.allOff ? qsTr("Bewegung aus") : qsTr("Vorschau")
             color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
             font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
         }
     }
 
     NGroup {
-        title: "Tempo"
+        title: qsTr("Tempo")
         Layout.fillWidth: true
         NRow {
             visible: !page.m
-            title: "Nicht verfügbar"
-            subtitle: "nocta-ctl antwortet nicht."
+            title: qsTr("Nicht verfügbar")
+            subtitle: qsTr("nocta-ctl antwortet nicht.")
             divider: false
         }
         NRow {
             visible: !!page.m
-            title: "Geschwindigkeit"
-            subtitle: page.allOff ? "Gilt wieder, sobald Bewegung an ist." : "Für alle Animationen in Nocta: Fenster, Dock, Apps."
+            title: qsTr("Geschwindigkeit")
+            subtitle: page.allOff ? qsTr("Gilt wieder, sobald Bewegung an ist.") : qsTr("Für alle Animationen in Nocta: Fenster, Dock, Apps.")
             Row {
                 spacing: 12
                 opacity: page.allOff ? 0.45 : 1
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Langsamer"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Langsamer"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                 NSlider {
                     id: speed
                     anchors.verticalCenter: parent.verticalCenter
@@ -68,27 +68,27 @@ ColumnLayout {
                     enabled: !page.allOff
                     value: page.m ? page.m.speed : 1
                     onPressedChanged: if (!pressed) ctl.set("motion_speed", value.toString())
-                    Accessible.name: "Tempo der Animationen"
+                    Accessible.name: qsTr("Tempo der Animationen")
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Schneller"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Schneller"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter; width: 44; horizontalAlignment: Text.AlignRight
-                    text: speed.value.toFixed(2).replace(/\.?0+$/, "").replace(".", ",") + "×"
+                    text: speed.value.toFixed(2).replace(/\.?0+$/, "").replace(".", Qt.locale().decimalPoint) + "×"
                     color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold
                 }
             }
         }
         NRow {
             visible: !!page.m
-            title: "Bewegung reduzieren"
-            subtitle: "Schaltet alle Animationen aus. Zustände wechseln dann sofort."
+            title: qsTr("Bewegung reduzieren")
+            subtitle: qsTr("Schaltet alle Animationen aus. Zustände wechseln dann sofort.")
             divider: false
             NSwitch { checked: page.allOff; onToggled: ctl.set("motion_all", checked ? "off" : "on") }
         }
     }
 
     NGroup {
-        title: "Einzelne Animationen"
+        title: qsTr("Einzelne Animationen")
         visible: !!page.m
         Layout.fillWidth: true
         Repeater {

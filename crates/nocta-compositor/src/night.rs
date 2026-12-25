@@ -10,6 +10,7 @@
 //! `supported: false`; die Einstellungen zeigen das, statt so zu tun als ob.
 
 use crate::state::{Backend, Nocta};
+use nocta_i18n::tf;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::EventLoop;
 use std::time::{Duration, Instant};
@@ -220,7 +221,7 @@ pub fn set(state: &mut Nocta, conf: NightConf) -> Result<(), String> {
     conf.temperature = conf.temperature.clamp(MIN_K, NEUTRAL);
     state.night.conf = conf.clone();
     tick(state);
-    save(&conf).map_err(|e| format!("Nachtlicht gesetzt, aber nicht gespeichert: {e}"))
+    save(&conf).map_err(|e| tf!("Nachtlicht gesetzt, aber nicht gespeichert: {e}", "Night light set but not saved: {e}"))
 }
 
 /// Für die IPC: gerade warm?

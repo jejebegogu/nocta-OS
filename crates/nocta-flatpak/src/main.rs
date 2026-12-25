@@ -14,6 +14,7 @@
 //! Installiert wird ins Benutzerkonto (`--user`, ohne Passwort); die Quelle „flathub“ trägt
 //! nocta-session ein. `NOCTA_FLATPAK_BIN` ersetzt das flatpak-Programm (Tests).
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
@@ -135,10 +136,10 @@ fn desktop_file(id: &str) -> Option<String> {
 /// install/update/uninstall: flatpak-Ausgabe zeilenweise in Fortschritt übersetzen. `app`: bei
 /// install die App, deren Desktop-Eintrag und Startbefehl in die done-Zeile kommen.
 fn run_with_progress(args: &[&str], done: &str, app: Option<&str>) {
-    line("download", 0.05, "Verbinde mit Flathub");
+    line("download", 0.05, tr("Verbinde mit Flathub"));
     let mut child = match flatpak().args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
-        Err(e) => fail(&format!("flatpak nicht startbar: {e}")),
+        Err(e) => fail(&tf!("flatpak nicht startbar: {e}", "flatpak could not be started: {e}")),
     };
     let mut steps = 0.0;
     let mut last_err = String::new();
@@ -169,7 +170,7 @@ fn run_with_progress(args: &[&str], done: &str, app: Option<&str>) {
             }
             None => line("done", 1.0, done),
         },
-        _ => fail(if last_err.is_empty() { "flatpak ist mit Fehler beendet" } else { &last_err }),
+        _ => fail(if last_err.is_empty() { tr("flatpak ist mit Fehler beendet") } else { &last_err }),
     }
 }
 
@@ -188,7 +189,7 @@ fn main() {
             let o = flatpak()
                 .args(["search", "--columns=application,name,description,version,remotes", q])
                 .output()
-                .unwrap_or_else(|e| fail(&format!("flatpak nicht startbar: {e}")));
+                .unwrap_or_else(|e| fail(&tf!("flatpak nicht startbar: {e}", "flatpak could not be started: {e}")));
             if !o.status.success() {
                 fail(String::from_utf8_lossy(&o.stderr).trim());
             }
@@ -204,7 +205,7 @@ fn main() {
             let o = flatpak()
                 .args(["remote-info", "--user", REMOTE, id])
                 .output()
-                .unwrap_or_else(|e| fail(&format!("flatpak nicht startbar: {e}")));
+                .unwrap_or_else(|e| fail(&tf!("flatpak nicht startbar: {e}", "flatpak could not be started: {e}")));
             if !o.status.success() {
                 fail(String::from_utf8_lossy(&o.stderr).trim());
             }
@@ -215,9 +216,9 @@ fn main() {
             }
             println!("{v}");
         }
-        ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], "Installiert", Some(id)),
-        ["update"] => run_with_progress(&["update", "--user", "-y", "--noninteractive"], "Alles aktuell", None),
-        ["uninstall", id] => run_with_progress(&["uninstall", "--user", "-y", "--noninteractive", id], "Entfernt", None),
+        ["install", id] => run_with_progress(&["install", "--user", "-y", "--noninteractive", REMOTE, id], tr("Installiert"), Some(id)),
+        ["update"] => run_with_progress(&["update", "--user", "-y", "--noninteractive"], tr("Alles aktuell"), None),
+        ["uninstall", id] => run_with_progress(&["uninstall", "--user", "-y", "--noninteractive", id], tr("Entfernt"), None),
         _ => {
             eprintln!("unbekannter Befehl");
             std::process::exit(2);

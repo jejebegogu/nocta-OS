@@ -16,3 +16,8 @@ enable_testing()
 qt_add_executable(procs-test test_procs.cpp procs.h procs.cpp)
 target_link_libraries(procs-test PRIVATE Qt6::Gui Qt6::Test)
 add_test(NAME procs-test COMMAND procs-test)
+set_tests_properties(procs-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
+# Übersetzungen (D-160)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
+nocta_i18n(nocta-tasks)
+nocta_i18n(procs-test)

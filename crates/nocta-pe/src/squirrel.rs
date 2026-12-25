@@ -37,7 +37,7 @@ pub fn setup(data: &[u8], args: &[String]) -> i32 {
         Err(e) => {
             eprintln!("nocta-pe: Installation fehlgeschlagen: {e}");
             if !silent {
-                user32::message(&e, "Installation fehlgeschlagen", 0x10);
+                user32::message(&e, nocta_i18n::pick("Installation fehlgeschlagen", "Installation failed"), 0x10);
             }
             1
         }
@@ -67,7 +67,11 @@ fn meta(nuspec: &str) -> Result<Meta, String> {
     };
     let (id, version) = (get("id").unwrap_or_default(), get("version").unwrap_or_default());
     if !plain(&id) || !plain(&version) {
-        return Err("Das Paket nennt keinen brauchbaren Namen oder keine Version.".into());
+        return Err(nocta_i18n::pick(
+            "Das Paket nennt keinen brauchbaren Namen oder keine Version.",
+            "The package gives no usable name or no version.",
+        )
+        .into());
     }
     Ok(Meta { title: get("title").unwrap_or_else(|| id.clone()), authors: get("authors").unwrap_or_default(), id, version })
 }
@@ -115,7 +119,7 @@ fn inner_path(name: &str) -> Result<Option<String>, String> {
         return Ok(None); // Ordner
     }
     if rest.iter().any(|p| matches!(*p, "" | "." | "..") || p.contains([':', '\0'])) {
-        return Err(format!("Das Paket enthält einen unerlaubten Pfad: {name}"));
+        return Err(nocta_i18n::tf!("Das Paket enthält einen unerlaubten Pfad: {name}", "The package contains a forbidden path: {name}"));
     }
     Ok(Some(rest.join("/")))
 }
@@ -124,23 +128,36 @@ fn inner_path(name: &str) -> Result<Option<String>, String> {
 
 fn install(data: &[u8], silent: bool) -> Result<(), String> {
     let outer = Zip::open(data)?;
-    let file = |name: &str| outer.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name)).ok_or(format!("{name} fehlt im Paket"));
+    let file = |name: &str| {
+        outer
+            .entries
+            .iter()
+            .find(|e| e.name.eq_ignore_ascii_case(name))
+            .ok_or(nocta_i18n::tf!("{name} fehlt im Paket", "{name} is missing from the package"))
+    };
     let list = releases(&String::from_utf8_lossy(&outer.unpack(file("RELEASES")?)?));
     // Setups enthalten genau ein volles Paket; Unterschiede (-delta) braucht nur die Aktualisierung
     let (sum, name, size) = list
         .iter()
         .filter(|r| r.1.to_lowercase().ends_with(".nupkg") && !r.1.to_lowercase().ends_with("-delta.nupkg"))
         .rfind(|r| file(&r.1).is_ok())
-        .ok_or("Das Setup enthält kein vollständiges Paket.")?;
+        .ok_or(nocta_i18n::pick("Das Setup enthält kein vollständiges Paket.", "The setup does not contain a complete package."))?;
     let pack = outer.unpack(file(name)?)?;
     if pack.len() as u64 != *size || sha1(&pack) != *sum {
-        return Err("Das Paket ist beschädigt (Prüfsumme stimmt nicht). Bitte neu herunterladen.".into());
+        return Err(nocta_i18n::pick(
+            "Das Paket ist beschädigt (Prüfsumme stimmt nicht). Bitte neu herunterladen.",
+            "The package is damaged (wrong checksum). Please download it again.",
+        )
+        .into());
     }
     let zip = Zip::open(&pack)?;
     let spec = zip.entries.iter().find(|e| !e.name.contains('/') && e.name.to_lowercase().ends_with(".nuspec"));
-    let m = meta(&String::from_utf8_lossy(&zip.unpack(spec.ok_or("Die Beschreibung (.nuspec) fehlt im Paket.")?)?))?;
+    let m = meta(&String::from_utf8_lossy(&zip.unpack(spec.ok_or(nocta_i18n::pick(
+        "Die Beschreibung (.nuspec) fehlt im Paket.",
+        "The description (.nuspec) is missing from the package.",
+    ))?)?))?;
 
-    let local = shell32::csidl_path(0x1C).ok_or("AppData\\Local fehlt")?;
+    let local = shell32::csidl_path(0x1C).ok_or(nocta_i18n::pick("AppData\\Local fehlt", "AppData\\Local is missing"))?;
     let root = Root::at(format!("{local}\\{}", m.id))?;
     let before = root.versions();
     unpack(&zip, &root, &m).map_err(|e| {
@@ -199,7 +216,7 @@ fn unpack(zip: &Zip, root: &Root, m: &Meta) -> Result<(), String> {
         count += 1;
     }
     if count == 0 {
-        return Err("Das Paket enthält kein Programm.".into());
+        return Err(nocta_i18n::pick("Das Paket enthält kein Programm.", "The package contains no program.").into());
     }
     let app = root.app(&m.version);
     if app.exists() {
@@ -234,7 +251,7 @@ fn register(root: &Root, m: &Meta) -> Result<(), String> {
             reg.set(false, &key, n, 4, v.to_le_bytes().to_vec());
         }
     })
-    .map_err(|e| format!("Registry: Fehler {e}"))
+    .map_err(|e| nocta_i18n::tf!("Registry: Fehler {e}", "Registry: error {e}"))
 }
 
 fn today() -> String {
@@ -265,7 +282,7 @@ struct Root {
 
 impl Root {
     fn at(win: String) -> Result<Root, String> {
-        let unix = paths::to_unix(&win).map_err(|_| format!("{win}: Laufwerk fehlt"))?;
+        let unix = paths::to_unix(&win).map_err(|_| nocta_i18n::tf!("{win}: Laufwerk fehlt", "{win}: drive is missing"))?;
         std::fs::create_dir_all(&unix).map_err(|e| format!("{win}: {e}"))?;
         Ok(Root { win, unix })
     }
@@ -341,9 +358,10 @@ impl Root {
         })
     }
     fn shortcut(&self, exe: &str, places: &[(&str, u32)]) -> Result<(), String> {
-        let version = self.versions().pop().ok_or("Das Programm ist nicht eingerichtet.")?;
+        let version =
+            self.versions().pop().ok_or(nocta_i18n::pick("Das Programm ist nicht eingerichtet.", "The program is not set up."))?;
         if !self.app(&version).join(exe).exists() {
-            return Err(format!("{exe} gibt es in Version {version} nicht."));
+            return Err(nocta_i18n::tf!("{exe} gibt es in Version {version} nicht.", "{exe} does not exist in version {version}."));
         }
         // Der Starter findet immer die neueste Version; ohne ihn übernimmt das Update.exe
         let (path, args) = match self.unix.join(exe).exists() {
@@ -381,7 +399,8 @@ impl Root {
     }
 
     fn uninstall(&self) -> Result<(), String> {
-        let note = self.note().ok_or("Diesen Ordner hat Nocta nicht eingerichtet.")?;
+        let note =
+            self.note().ok_or(nocta_i18n::pick("Diesen Ordner hat Nocta nicht eingerichtet.", "This folder was not set up by Nocta."))?;
         if let Some(v) = self.versions().pop() {
             self.event("uninstall", &v);
             for exe in self.programs(&v) {
@@ -396,7 +415,7 @@ impl Root {
             }
             reg.remove_if_empty(false, &key);
         })
-        .map_err(|e| format!("Registry: Fehler {e}"))
+        .map_err(|e| nocta_i18n::tf!("Registry: Fehler {e}", "Registry: error {e}"))
     }
 }
 
@@ -423,7 +442,7 @@ pub fn update(exe: &Path, args: &[String]) -> i32 {
 
 fn update_run(exe: &Path, args: &[String]) -> Result<i32, String> {
     let exe = exe.canonicalize().map_err(|e| e.to_string())?;
-    let unix = exe.parent().ok_or("kein Ordner")?.to_path_buf();
+    let unix = exe.parent().ok_or(nocta_i18n::pick("kein Ordner", "no folder"))?.to_path_buf();
     let root = Root { win: paths::to_windows(&unix), unix };
     let places: Vec<(&str, u32)> = match option(args, &["-l", "--shortcut-locations"]) {
         Some(l) => {
@@ -433,7 +452,13 @@ fn update_run(exe: &Path, args: &[String]) -> Result<i32, String> {
         None => LOCATIONS.to_vec(),
     };
     // Nur ein Dateiname, kein Weg aus dem Programmordner heraus
-    let name = |n: String| if n.contains(['\\', '/', ':']) { Err(format!("{n}: hier zählt nur der Dateiname")) } else { Ok(n) };
+    let name = |n: String| {
+        if n.contains(['\\', '/', ':']) {
+            Err(nocta_i18n::tf!("{n}: hier zählt nur der Dateiname", "{n}: only the file name counts here"))
+        } else {
+            Ok(n)
+        }
+    };
     if let Some(n) = option(args, &["--createShortcut"]) {
         root.shortcut(&name(n)?, &places)?;
     } else if let Some(n) = option(args, &["--removeShortcut"]) {
@@ -441,9 +466,11 @@ fn update_run(exe: &Path, args: &[String]) -> Result<i32, String> {
     } else if let Some((n, wait)) =
         option(args, &["--processStart"]).map(|n| (n, false)).or_else(|| option(args, &["--processStartAndWait"]).map(|n| (n, true)))
     {
-        let v = root.versions().pop().ok_or("Das Programm ist nicht eingerichtet.")?;
+        let v = root.versions().pop().ok_or(nocta_i18n::pick("Das Programm ist nicht eingerichtet.", "The program is not set up."))?;
         let a = option(args, &["-a", "--process-start-args"]).unwrap_or_default();
-        let code = root.start(&v, &name(n)?, &a, wait.then_some(Duration::MAX)).ok_or("Start fehlgeschlagen")?;
+        let code = root
+            .start(&v, &name(n)?, &a, wait.then_some(Duration::MAX))
+            .ok_or(nocta_i18n::pick("Start fehlgeschlagen", "Could not start"))?;
         return Ok(code as i32);
     } else if args.iter().any(|a| a == "--uninstall") {
         root.uninstall()?;
@@ -451,7 +478,11 @@ fn update_run(exe: &Path, args: &[String]) -> Result<i32, String> {
         // Nichts zu tun: Dieses Programm kommt mit Nocta
     } else {
         // --checkForUpdate, --download, --update
-        return Err("Programme aktualisieren sich in Nocta noch nicht selbst; für eine neue Version bitte deren Installer starten.".into());
+        return Err(nocta_i18n::pick(
+            "Programme aktualisieren sich in Nocta noch nicht selbst; für eine neue Version bitte deren Installer starten.",
+            "Programs cannot update themselves in Nocta yet; please run their installer to get a new version.",
+        )
+        .into());
     }
     Ok(0)
 }

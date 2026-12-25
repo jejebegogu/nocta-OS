@@ -8,6 +8,7 @@ use crate::control::{Battery, Volume, Wifi};
 use crate::devices::{Device, Kind};
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
+use nocta_i18n::{tf, tr};
 use tiny_skia::{Pixmap, Transform};
 
 /// Abstand der schwebenden Leiste zum Bildschirmrand (oben, links, rechts).
@@ -88,20 +89,20 @@ impl Widget {
     /// Anzeigename (Menü, Einstellungen)
     pub fn name(self) -> &'static str {
         match self {
-            Widget::Title => "Aktives Fenster",
-            Widget::Clock => "Uhrzeit",
-            Widget::Date => "Datum",
-            Widget::Wifi => "WLAN",
-            Widget::Volume => "Lautstärke",
-            Widget::Battery => "Akku",
-            Widget::Cpu => "CPU und RAM",
-            Widget::Media => "Medien",
-            Widget::Power => "Ein/Aus",
-            Widget::Tray => "Statussymbole",
-            Widget::Island => "Insel",
-            Widget::Devices => "Geräte-Akkus",
-            Widget::Agenda => "Kalender-Lauftext",
-            Widget::Separator(_) => "Trennstrich",
+            Widget::Title => tr("Aktives Fenster"),
+            Widget::Clock => tr("Uhrzeit"),
+            Widget::Date => tr("Datum"),
+            Widget::Wifi => tr("WLAN"),
+            Widget::Volume => tr("Lautstärke"),
+            Widget::Battery => tr("Akku"),
+            Widget::Cpu => tr("CPU und RAM"),
+            Widget::Media => tr("Medien"),
+            Widget::Power => tr("Ein/Aus"),
+            Widget::Tray => tr("Statussymbole"),
+            Widget::Island => tr("Insel"),
+            Widget::Devices => tr("Geräte-Akkus"),
+            Widget::Agenda => tr("Kalender-Lauftext"),
+            Widget::Separator(_) => tr("Trennstrich"),
         }
     }
 
@@ -136,9 +137,9 @@ impl Section {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Section::Left => "links",
-            Section::Center => "in die Mitte",
-            Section::Right => "rechts",
+            Section::Left => tr("links"),
+            Section::Center => tr("in die Mitte"),
+            Section::Right => tr("rechts"),
         }
     }
 }
@@ -335,10 +336,10 @@ const MONTHS: [&str; 12] = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Jul
 
 /// Uhrzeit und Datum auf Deutsch, z. B. („15:04“, „Do. 17. Dez.“).
 pub fn clock<T: chrono::Datelike + chrono::Timelike>(now: &T) -> (String, String) {
-    (
-        format!("{:02}:{:02}", now.hour(), now.minute()),
-        format!("{} {}. {}", WEEKDAYS[now.weekday().num_days_from_monday() as usize], now.day(), MONTHS[now.month0() as usize]),
-    )
+    (format!("{:02}:{:02}", now.hour(), now.minute()), {
+        let (day, month) = (tr(WEEKDAYS[now.weekday().num_days_from_monday() as usize]), tr(MONTHS[now.month0() as usize]));
+        tf!("{day} {}. {month}", "{day} {} {month}", now.day())
+    })
 }
 
 /// `/proc/stat`-Zeile „cpu …“ → (aktiv, gesamt) in Ticks
@@ -404,7 +405,7 @@ fn natural(w: Widget, m: &Model) -> f32 {
         Widget::Wifi => m.wifi.as_ref().map_or(0.0, |_| 20.0),
         Widget::Volume => m.volume.as_ref().map_or(0.0, |_| 22.0),
         Widget::Battery => {
-            m.battery.as_ref().map_or(0.0, |b| 24.0 + gap / 2.0 + text::measure(&format!("{} %", b.percent), size, Weight::Medium))
+            m.battery.as_ref().map_or(0.0, |b| 24.0 + gap / 2.0 + text::measure(&tf!("{} %", "{}%", b.percent), size, Weight::Medium))
         }
         Widget::Cpu => m.load.as_ref().map_or(0.0, |l| text::measure(&load_text(l), size, Weight::Medium)),
         Widget::Media => {
@@ -432,12 +433,12 @@ const DEVICE_GAP: f32 = 12.0;
 
 /// Gerätesymbol, Batterie, Prozent
 fn device_width(d: &Device) -> f32 {
-    18.0 + 24.0 + 4.0 + text::measure(&format!("{} %", d.percent), body(), Weight::Medium)
+    18.0 + 24.0 + 4.0 + text::measure(&tf!("{} %", "{}%", d.percent), body(), Weight::Medium)
 }
 
 fn load_text(l: &Load) -> String {
     let pct = if l.mem_total_kb > 0 { l.mem_used_kb as f64 / l.mem_total_kb as f64 * 100.0 } else { 0.0 };
-    format!("CPU {} %  RAM {} %", l.cpu, pct.round() as u32)
+    tf!("CPU {} %  RAM {} %", "CPU {}%  RAM {}%", l.cpu, pct.round() as u32)
 }
 
 /// Trennstriche ohne Nachbarn fallen weg (am Rand oder doppelt, weil ein Baustein gerade leer ist)
@@ -723,7 +724,7 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], 
                 let b = m.battery.as_ref().unwrap();
                 glyph_battery(&mut cv, x, cy, b.percent, b.charging, primary);
                 let gap = t.spacing("sm") as f32;
-                text::draw(&mut cv.pm, &format!("{} %", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
+                text::draw(&mut cv.pm, &tf!("{} %", "{}%", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
             }
             Widget::Cpu => {
                 let l = m.load.as_ref().unwrap();
@@ -744,7 +745,7 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], 
                     glyph_device(&mut cv, d.kind, dx + 7.0, cy, secondary);
                     glyph_battery(&mut cv, dx + 18.0, cy, d.percent, d.charging, primary);
                     let c = battery_color(d.percent, false, secondary);
-                    text::draw(&mut cv.pm, &format!("{} %", d.percent), size, Weight::Medium, dx + 46.0, cy, c);
+                    text::draw(&mut cv.pm, &tf!("{} %", "{}%", d.percent), size, Weight::Medium, dx + 46.0, cy, c);
                     dx += device_width(d) + DEVICE_GAP;
                 }
             }

@@ -92,7 +92,7 @@ brand:
   issue_url: https://github.com/jejebegogu/nocta-os/issues
   custom:
     links:
-      "Quelltext der Anpassungen": https://github.com/jejebegogu/nocta-os/tree/main/packaging/umbra-suche
+      "Source code of the changes": https://github.com/jejebegogu/nocta-os/tree/main/packaging/umbra-suche
 
 search:
   safe_search: 1

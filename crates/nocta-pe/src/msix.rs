@@ -76,7 +76,14 @@ pub fn open(path: &Path, args: &[String]) -> i32 {
     match result {
         Ok(Some(name)) => {
             if !quiet {
-                user32::message(&format!("„{name}“ ist installiert. Du findest es im Starter."), &name, 0x40);
+                user32::message(
+                    &nocta_i18n::tf!(
+                        "„{name}“ ist installiert. Du findest es im Starter.",
+                        "“{name}” is installed. You can find it in the launcher."
+                    ),
+                    &name,
+                    0x40,
+                );
             }
             0
         }
@@ -84,7 +91,7 @@ pub fn open(path: &Path, args: &[String]) -> i32 {
         Err(e) => {
             eprintln!("nocta-pe: Installation fehlgeschlagen: {e}");
             if !quiet {
-                user32::message(&e, "Installation fehlgeschlagen", 0x10);
+                user32::message(&e, nocta_i18n::pick("Installation fehlgeschlagen", "Installation failed"), 0x10);
             }
             1603 // ERROR_INSTALL_FAILURE
         }
@@ -185,7 +192,7 @@ fn plain(s: &str) -> bool {
 fn inside(path: &str) -> Result<String, String> {
     let p = path.replace('\\', "/");
     if p.split('/').any(|p| matches!(p, "" | "." | "..") || p.contains([':', '\0'])) {
-        return Err(format!("Das Paket enthält einen unerlaubten Pfad: {path}"));
+        return Err(nocta_i18n::tf!("Das Paket enthält einen unerlaubten Pfad: {path}", "The package contains a forbidden path: {path}"));
     }
     Ok(p)
 }
@@ -239,13 +246,25 @@ fn manifest(xml: &str) -> Result<Manifest, String> {
     }
     if !plain(&m.name) || !plain(&m.version) || !plain(&m.arch) || !(m.resource.is_empty() || plain(&m.resource)) || m.publisher.is_empty()
     {
-        return Err("Die Beschreibung des Pakets (AppxManifest.xml) ist unvollständig.".into());
+        return Err(nocta_i18n::pick(
+            "Die Beschreibung des Pakets (AppxManifest.xml) ist unvollständig.",
+            "The package description (AppxManifest.xml) is incomplete.",
+        )
+        .into());
     }
     if m.apps.is_empty() {
         return Err(if modern {
-            "Das ist eine UWP-App. Nocta kann nur klassische Windows-Programme ausführen.".into()
+            nocta_i18n::pick(
+                "Das ist eine UWP-App. Nocta kann nur klassische Windows-Programme ausführen.",
+                "This is a UWP app. Nocta can only run classic Windows programs.",
+            )
+            .into()
         } else {
-            "Das Paket enthält kein Programm, das sich starten lässt (vielleicht nur ein Zusatz für andere Pakete).".into()
+            nocta_i18n::pick(
+                "Das Paket enthält kein Programm, das sich starten lässt (vielleicht nur ein Zusatz für andere Pakete).",
+                "The package contains no program that can be started (it may only be an add-on for other packages).",
+            )
+            .into()
         });
     }
     // „ms-resource:“ verweist in resources.pri, das liest Nocta nicht
@@ -339,13 +358,23 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 }
 /// Prüfsummen je Datei; Schlüssel ist der Pfad mit „/“
 fn block_map(xml: &str) -> Result<HashMap<String, Listed>, String> {
-    let bad = || "Die Liste der Prüfsummen (AppxBlockMap.xml) ist beschädigt.".to_string();
+    let bad = || {
+        nocta_i18n::pick(
+            "Die Liste der Prüfsummen (AppxBlockMap.xml) ist beschädigt.",
+            "The list of checksums (AppxBlockMap.xml) is damaged.",
+        )
+        .to_string()
+    };
     let mut out: HashMap<String, Listed> = HashMap::new();
     let mut now: Option<(String, Listed)> = None;
     for t in tags(xml) {
         match (t.name, t.opens) {
             ("BlockMap", true) if t.get("HashMethod").as_deref() != Some("http://www.w3.org/2001/04/xmlenc#sha256") => {
-                return Err("Das Paket benutzt ein Prüfverfahren, das Nocta nicht kennt.".into());
+                return Err(nocta_i18n::pick(
+                    "Das Paket benutzt ein Prüfverfahren, das Nocta nicht kennt.",
+                    "The package uses a verification method that Nocta does not know.",
+                )
+                .into());
             }
             ("File", true) => {
                 out.extend(now.take());
@@ -382,7 +411,11 @@ fn entry_name(e: &Entry) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 fn read_text(zip: &Zip, name: &str) -> Result<String, String> {
-    let e = zip.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name)).ok_or_else(|| format!("{name} fehlt im Paket."))?;
+    let e = zip
+        .entries
+        .iter()
+        .find(|e| e.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| nocta_i18n::tf!("{name} fehlt im Paket.", "{name} is missing from the package."))?;
     Ok(String::from_utf8_lossy(&zip.unpack(e)?).trim_start_matches('\u{feff}').to_string())
 }
 
@@ -395,11 +428,17 @@ fn unpack(zip: &Zip, to: &Path) -> Result<u64, String> {
             continue;
         }
         let rel = inside(&entry_name(e))?;
-        let listed = list.get(&rel).ok_or_else(|| format!("{rel} steht nicht in der Liste der Prüfsummen."))?;
+        let listed = list
+            .get(&rel)
+            .ok_or_else(|| nocta_i18n::tf!("{rel} steht nicht in der Liste der Prüfsummen.", "{rel} is not in the list of checksums."))?;
         work.push((e, to.join(&rel), listed));
     }
     if work.len() != list.len() {
-        return Err("Im Paket fehlen Dateien. Bitte neu herunterladen.".into());
+        return Err(nocta_i18n::pick(
+            "Im Paket fehlen Dateien. Bitte neu herunterladen.",
+            "Files are missing from the package. Please download it again.",
+        )
+        .into());
     }
     let io = |p: &Path, e: std::io::Error| format!("{}: {e}", paths::to_windows(p));
     for (_, p, _) in &work {
@@ -410,7 +449,11 @@ fn unpack(zip: &Zip, to: &Path) -> Result<u64, String> {
     let one = |(e, path, listed): &(&Entry, PathBuf, &Listed)| -> Result<(), String> {
         let data = zip.unpack(e)?;
         if !listed.matches(&data) {
-            return Err(format!("{}: Prüfsumme stimmt nicht. Bitte neu herunterladen.", e.name));
+            return Err(nocta_i18n::tf!(
+                "{}: Prüfsumme stimmt nicht. Bitte neu herunterladen.",
+                "{}: the checksum is wrong. Please download it again.",
+                e.name
+            ));
         }
         std::fs::write(path, data).map_err(|x| io(path, x))
     };
@@ -437,10 +480,25 @@ fn unpack(zip: &Zip, to: &Path) -> Result<u64, String> {
 
 fn check_signature(data: &[u8]) -> Result<Vec<String>, String> {
     authenticode::signed_by(data).map_err(|e| match e {
-        0x800B_0100 => "Das Paket ist nicht signiert. Installiert werden nur signierte Pakete.".into(),
-        0x8009_6010 => "Das Paket ist beschädigt oder wurde verändert (Signatur passt nicht). Bitte neu herunterladen.".into(),
-        0x800B_0109 | 0x800B_010A => "Dem Unterzeichner des Pakets vertraut dieses System nicht.".into(),
-        e => format!("Die Signatur des Pakets ist ungültig (Fehler {e:#010x})."),
+        0x800B_0100 => nocta_i18n::pick(
+            "Das Paket ist nicht signiert. Installiert werden nur signierte Pakete.",
+            "The package is not signed. Only signed packages are installed.",
+        )
+        .into(),
+        0x8009_6010 => nocta_i18n::pick(
+            "Das Paket ist beschädigt oder wurde verändert (Signatur passt nicht). Bitte neu herunterladen.",
+            "The package is damaged or was changed (the signature does not match). Please download it again.",
+        )
+        .into(),
+        0x800B_0109 | 0x800B_010A => nocta_i18n::pick(
+            "Dem Unterzeichner des Pakets vertraut dieses System nicht.",
+            "This system does not trust the signer of the package.",
+        )
+        .into(),
+        e => nocta_i18n::tf!(
+            "Die Signatur des Pakets ist ungültig (Fehler {e:#010x}).",
+            "The signature of the package is invalid (error {e:#010x})."
+        ),
     })
 }
 
@@ -459,9 +517,15 @@ fn install(data: &[u8], quiet: bool) -> Result<Option<String>, String> {
     let zip = Zip::open(data)?;
     if zip.entries.iter().any(|e| e.name.eq_ignore_ascii_case("AppxMetadata/AppxBundleManifest.xml")) {
         check_signature(data)?;
-        let name = from_bundle(&read_text(&zip, "AppxMetadata/AppxBundleManifest.xml")?)
-            .ok_or("Das Bündel enthält kein Paket für diesen Rechner (x64 oder x86).")?;
-        let e = zip.entries.iter().find(|e| entry_name(e) == name).ok_or_else(|| format!("{name} fehlt im Bündel."))?;
+        let name = from_bundle(&read_text(&zip, "AppxMetadata/AppxBundleManifest.xml")?).ok_or(nocta_i18n::pick(
+            "Das Bündel enthält kein Paket für diesen Rechner (x64 oder x86).",
+            "The bundle contains no package for this computer (x64 or x86).",
+        ))?;
+        let e = zip
+            .entries
+            .iter()
+            .find(|e| entry_name(e) == name)
+            .ok_or_else(|| nocta_i18n::tf!("{name} fehlt im Bündel.", "{name} is missing from the bundle."))?;
         // Das innere Paket trägt eine eigene Signatur, die gleich geprüft wird
         return match zip.stored(e) {
             Some(inner) => install_package(inner, quiet),
@@ -480,34 +544,52 @@ fn install_package(data: &[u8], quiet: bool) -> Result<Option<String>, String> {
         v
     };
     if sorted(signer) != sorted(names(&m.publisher)) {
-        return Err("Das Paket nennt einen anderen Herausgeber als seine Signatur.".into());
+        return Err(nocta_i18n::pick(
+            "Das Paket nennt einen anderen Herausgeber als seine Signatur.",
+            "The package names a different publisher than its signature.",
+        )
+        .into());
     }
     if !matches!(m.arch.as_str(), "x64" | "x86" | "neutral") {
-        return Err(format!("Das Paket ist für Rechner der Bauart {} gemacht und läuft hier nicht.", m.arch));
+        return Err(nocta_i18n::tf!(
+            "Das Paket ist für Rechner der Bauart {} gemacht und läuft hier nicht.",
+            "The package is made for {} computers and does not run here.",
+            m.arch
+        ));
     }
     // Die Laufzeit von Visual C++ steckt in Nocta
     let needs: Vec<&str> = m.needs.iter().map(String::as_str).filter(|n| !n.starts_with("Microsoft.VCLibs.")).collect();
     if !quiet {
-        let mut text = format!("„{}“ {} installieren?\nHerausgeber laut Paket: {}", m.title, m.version, m.company);
+        let mut text = nocta_i18n::tf!(
+            "„{}“ {} installieren?\nHerausgeber laut Paket: {}",
+            "Install “{}” {}?\nPublisher according to the package: {}",
+            m.title,
+            m.version,
+            m.company
+        );
         if !needs.is_empty() {
-            text += &format!(
+            text += &nocta_i18n::tf!(
                 "\n\nEs braucht unter Windows außerdem: {}. Das hat Nocta nicht, vielleicht startet es deshalb nicht.",
+                "\n\nOn Windows it also needs: {}. Nocta does not have this, so it may not start.",
                 needs.join(", ")
             );
         }
-        text += "\n\nDas Entpacken kann eine Minute dauern. Am Ende kommt eine Meldung.";
+        text += nocta_i18n::pick(
+            "\n\nDas Entpacken kann eine Minute dauern. Am Ende kommt eine Meldung.",
+            "\n\nUnpacking can take a minute. You will get a message at the end.",
+        );
         // MB_OKCANCEL | MB_ICONQUESTION; ohne Anzeige (Antwort 0) gilt der Aufruf als Zustimmung
         if user32::message(&text, &m.title, 0x21) == 2 {
             return Ok(None);
         }
     }
-    let home = paths::to_unix(HOME).map_err(|_| format!("{HOME}: Laufwerk fehlt"))?;
+    let home = paths::to_unix(HOME).map_err(|_| nocta_i18n::tf!("{HOME}: Laufwerk fehlt", "{HOME}: drive is missing"))?;
     let new = home.join(format!("{}.neu", m.full_name()));
     let _ = std::fs::remove_dir_all(&new);
     let done = unpack(&zip, &new).and_then(|size| {
         for a in &m.apps {
             if !new.join(a.exe.replace('\\', "/")).is_file() {
-                return Err(format!("{} fehlt im Paket.", a.exe));
+                return Err(nocta_i18n::tf!("{} fehlt im Paket.", "{} is missing from the package.", a.exe));
             }
         }
         finish(&m, &new, size)
@@ -543,7 +625,10 @@ fn finish(m: &Manifest, new: &Path, size: u64) -> Result<(), String> {
     }
     let dir = new.with_file_name(&full);
     if dir.exists() {
-        return Err(format!("{HOME}\\{full} gibt es schon und gehört nicht zu diesem Programm."));
+        return Err(nocta_i18n::tf!(
+            "{HOME}\\{full} gibt es schon und gehört nicht zu diesem Programm.",
+            "{HOME}\\{full} already exists and does not belong to this program."
+        ));
     }
     std::fs::rename(new, &dir).map_err(io)?;
     let win = format!("{HOME}\\{full}");
@@ -551,7 +636,7 @@ fn finish(m: &Manifest, new: &Path, size: u64) -> Result<(), String> {
         let exe = format!("{win}\\{}", a.exe);
         let workdir = exe.rsplit_once('\\').map_or(win.clone(), |p| p.0.to_string());
         let link = shelllink::Link { path: exe.clone(), args: a.args.clone(), workdir, icon: exe, show: 1, ..Default::default() };
-        let file = paths::to_unix(lnk).map_err(|_| format!("{lnk}: Laufwerk fehlt"))?;
+        let file = paths::to_unix(lnk).map_err(|_| nocta_i18n::tf!("{lnk}: Laufwerk fehlt", "{lnk}: drive is missing"))?;
         if let Some(d) = file.parent() {
             std::fs::create_dir_all(d).map_err(io)?;
         }
@@ -577,7 +662,7 @@ fn finish(m: &Manifest, new: &Path, size: u64) -> Result<(), String> {
             reg.set(false, &key, n, 4, v.to_le_bytes().to_vec());
         }
     })
-    .map_err(|e| format!("Registry: Fehler {e}"))
+    .map_err(|e| nocta_i18n::tf!("Registry: Fehler {e}", "Registry: error {e}"))
 }
 fn uninstall_key(family: &str) -> String {
     format!("{}\\{family}", crate::programs::UNINSTALL)
@@ -603,17 +688,21 @@ pub fn remove(exe: &Path, args: &[String]) -> i32 {
         Err(e) => {
             eprintln!("nocta-pe: Entfernen fehlgeschlagen: {e}");
             if !quiet {
-                user32::message(&e, "Entfernen fehlgeschlagen", 0x10);
+                user32::message(&e, nocta_i18n::pick("Entfernen fehlgeschlagen", "Removal failed"), 0x10);
             }
             1603
         }
     }
 }
 fn uninstall(exe: &Path, quiet: bool) -> Result<bool, String> {
-    let dir = exe.canonicalize().ok().and_then(|p| p.parent().map(Path::to_path_buf)).ok_or("Der Ordner fehlt.")?;
-    let n = note(&dir).ok_or("Diesen Ordner hat Nocta nicht eingerichtet.")?;
-    let (name, family) = (n["name"].as_str().unwrap_or("Programm"), n["family"].as_str().unwrap_or(""));
-    if !quiet && user32::message(&format!("„{name}“ entfernen?"), name, 0x21) == 2 {
+    let dir = exe
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .ok_or(nocta_i18n::pick("Der Ordner fehlt.", "The folder is missing."))?;
+    let n = note(&dir).ok_or(nocta_i18n::pick("Diesen Ordner hat Nocta nicht eingerichtet.", "This folder was not set up by Nocta."))?;
+    let (name, family) = (n["name"].as_str().unwrap_or(nocta_i18n::pick("Programm", "Program")), n["family"].as_str().unwrap_or(""));
+    if !quiet && user32::message(&nocta_i18n::tf!("„{name}“ entfernen?", "Remove “{name}”?"), name, 0x21) == 2 {
         return Ok(false);
     }
     n["links"].as_array().into_iter().flatten().filter_map(Value::as_str).for_each(drop_link);
@@ -625,9 +714,9 @@ fn uninstall(exe: &Path, quiet: bool) -> Result<bool, String> {
         }
         reg.remove_if_empty(false, &key);
     })
-    .map_err(|e| format!("Registry: Fehler {e}"))?;
+    .map_err(|e| nocta_i18n::tf!("Registry: Fehler {e}", "Registry: error {e}"))?;
     if !quiet {
-        user32::message("Entfernt.", name, 0x40);
+        user32::message(nocta_i18n::pick("Entfernt.", "Removed."), name, 0x40);
     }
     Ok(true)
 }

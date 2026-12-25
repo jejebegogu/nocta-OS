@@ -6,6 +6,7 @@ use crate::canvas::{fade, Canvas, Fx, Rect, Ui};
 use crate::live::Live;
 use crate::pages::{self, Frame, Hit, Page};
 use nocta_design::tokens;
+use nocta_i18n::tr;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -62,16 +63,16 @@ impl Kind {
 
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Clock => "Uhr",
-            Kind::Media => "Medien",
-            Kind::Weather => "Wetter",
-            Kind::Calendar => "Monatsblatt",
-            Kind::Agenda => "Termine",
-            Kind::Timer => "Timer",
-            Kind::Pomodoro => "Pomodoro",
-            Kind::Notes => "Notizzettel",
-            Kind::System => "Auslastung",
-            Kind::Calc => "Taschenrechner",
+            Kind::Clock => tr("Uhr"),
+            Kind::Media => tr("Medien"),
+            Kind::Weather => tr("Wetter"),
+            Kind::Calendar => tr("Monatsblatt"),
+            Kind::Agenda => tr("Termine"),
+            Kind::Timer => tr("Timer"),
+            Kind::Pomodoro => tr("Pomodoro"),
+            Kind::Notes => tr("Notizzettel"),
+            Kind::System => tr("Auslastung"),
+            Kind::Calc => tr("Taschenrechner"),
         }
     }
 

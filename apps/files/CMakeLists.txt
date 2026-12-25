@@ -17,3 +17,8 @@ enable_testing()
 qt_add_executable(fs-test test_fs.cpp fs.h fs.cpp transfer.h transfer.cpp)
 target_link_libraries(fs-test PRIVATE Qt6::Gui Qt6::Quick Qt6::DBus Qt6::Test)
 add_test(NAME fs-test COMMAND fs-test)
+set_tests_properties(fs-test PROPERTIES ENVIRONMENT NOCTA_LANG=de) # Tests prüfen deutsche Texte
+# Übersetzungen (D-160)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
+nocta_i18n(nocta-files)
+nocta_i18n(fs-test)

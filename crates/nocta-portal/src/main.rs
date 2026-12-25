@@ -7,6 +7,8 @@
 //! Außerdem Öffnen- und Speichern-Dialoge anderer Apps (files.rs, D-135) über die Dateiauswahl von
 //! Dateien (nocta-files --pick).
 
+use nocta_i18n::tr;
+
 mod cast;
 mod chooser;
 mod files;
@@ -24,6 +26,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
-        Some(_) => Err("Aufruf: nocta-portal [auswahl ARTEN [APP]]".into()),
+        Some(_) => Err(tr("Aufruf: nocta-portal [auswahl ARTEN [APP]]").into()),
     }
 }

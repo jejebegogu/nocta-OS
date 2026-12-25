@@ -8,6 +8,7 @@
 //! Passwort nur als Argument. Netze mit Anmeldeseite im Browser erkennt NetworkManager über seine
 //! Verbindungsprüfung ([`portal`], [`watch_portal`]).
 
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -152,9 +153,9 @@ pub fn enterprise(security: &str) -> bool {
 /// Bei NetworkManager gespeichertes Netz einschalten (auch versteckte und WPA-Enterprise)
 fn activate_known(ssid: &str) -> (bool, String) {
     match nmcli().args(["-w", "45", "connection", "up", "id", ssid]).output() {
-        Ok(o) if o.status.success() => (true, format!("Verbunden mit {ssid}")),
+        Ok(o) if o.status.success() => (true, tf!("Verbunden mit {ssid}", "Connected to {ssid}")),
         Ok(o) => (false, explain(&String::from_utf8_lossy(&o.stderr))),
-        Err(_) => (false, "nmcli nicht gefunden".into()),
+        Err(_) => (false, tr("nmcli nicht gefunden").into()),
     }
 }
 
@@ -175,14 +176,14 @@ pub fn connect(ssid: &str, password: Option<&str>) -> (bool, String) {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let Ok(mut child) = cmd.spawn() else { return (false, "nmcli nicht gefunden".into()) };
+    let Ok(mut child) = cmd.spawn() else { return (false, tr("nmcli nicht gefunden").into()) };
     if let (Some(pw), Some(mut stdin)) = (password, child.stdin.take()) {
         let _ = writeln!(stdin, "{pw}");
     }
-    let Ok(out) = child.wait_with_output() else { return (false, "nmcli antwortet nicht".into()) };
+    let Ok(out) = child.wait_with_output() else { return (false, tr("nmcli antwortet nicht").into()) };
     let err = String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
     if out.status.success() {
-        return (true, format!("Verbunden mit {ssid}"));
+        return (true, tf!("Verbunden mit {ssid}", "Connected to {ssid}"));
     }
     (false, explain(&err))
 }
@@ -227,7 +228,7 @@ impl Join {
                 Some("open") => Security::Open,
                 Some("personal") => Security::Personal,
                 Some("enterprise") => Security::Enterprise,
-                _ => return Err("Unbekannte Sicherheit.".into()),
+                _ => return Err(tr("Unbekannte Sicherheit.").into()),
             },
             password: text("password"),
             user: trimmed("user"),
@@ -237,23 +238,23 @@ impl Join {
             ttls: v["method"].as_str() == Some("ttls"),
         };
         if j.ssid.is_empty() {
-            return Err("Der Netzwerkname (SSID) fehlt.".into());
+            return Err(tr("Der Netzwerkname (SSID) fehlt.").into());
         }
         if j.ssid.len() > 32 {
-            return Err("Der Netzwerkname ist zu lang (höchstens 32 Byte).".into());
+            return Err(tr("Der Netzwerkname ist zu lang (höchstens 32 Byte).").into());
         }
         match j.security {
             // 64 Zeichen sind der fertige Schlüssel in Hexadezimalziffern
             Security::Personal if !(8..=64).contains(&j.password.len()) => {
-                return Err("Das Passwort hat bei WLAN mindestens 8 Zeichen.".into());
+                return Err(tr("Das Passwort hat bei WLAN mindestens 8 Zeichen.").into());
             }
             Security::Enterprise if j.user.is_empty() || j.password.is_empty() => {
-                return Err("Benutzername und Passwort fehlen.".into());
+                return Err(tr("Benutzername und Passwort fehlen.").into());
             }
             _ => {}
         }
         if !j.ca_file.is_empty() && !std::path::Path::new(&j.ca_file).is_file() {
-            return Err("Die Zertifikatsdatei gibt es nicht.".into());
+            return Err(tr("Die Zertifikatsdatei gibt es nicht.").into());
         }
         Ok(j)
     }
@@ -323,14 +324,16 @@ const NOT_FOUND_OR_REFUSED: &str = "Netz nicht gefunden oder Passwort falsch. Be
 /// Warum die Verbindung nicht zustande kam (NMDeviceStateReason)
 fn reason_text(reason: u32, security: Security) -> String {
     match reason {
-        53 if security == Security::Open => "Kein Netz mit diesem Namen in Reichweite. Groß- und Kleinschreibung zählt.".into(),
+        53 if security == Security::Open => tr("Kein Netz mit diesem Namen in Reichweite. Groß- und Kleinschreibung zählt.").into(),
         // Auch ein falsches Passwort endet bei NetworkManager so (im Boot-Test gesehen)
-        53 => NOT_FOUND_OR_REFUSED.into(),
-        7..=11 if security == Security::Enterprise => "Anmeldung abgelehnt. Stimmen Benutzername, Passwort, Anmeldeart und Server?".into(),
-        7 if security == Security::Open => "Dieses Netz verlangt ein Passwort.".into(),
-        7..=11 => "Anmeldung abgelehnt. Stimmen Passwort und Sicherheit?".into(),
-        5 | 15..=17 => "Verbunden, aber das Netz vergibt keine Adresse (DHCP).".into(),
-        _ => format!("Verbindung fehlgeschlagen (NetworkManager, Grund {reason})."),
+        53 => tr(NOT_FOUND_OR_REFUSED).into(),
+        7..=11 if security == Security::Enterprise => {
+            tr("Anmeldung abgelehnt. Stimmen Benutzername, Passwort, Anmeldeart und Server?").into()
+        }
+        7 if security == Security::Open => tr("Dieses Netz verlangt ein Passwort.").into(),
+        7..=11 => tr("Anmeldung abgelehnt. Stimmen Passwort und Sicherheit?").into(),
+        5 | 15..=17 => tr("Verbunden, aber das Netz vergibt keine Adresse (DHCP).").into(),
+        _ => tf!("Verbindung fehlgeschlagen (NetworkManager, Grund {reason}).", "Connection failed (NetworkManager, reason {reason})."),
     }
 }
 
@@ -338,7 +341,7 @@ fn reason_text(reason: u32, security: Security) -> String {
 /// kein halbes Profil zurück; klappt es, ersetzt das neue ältere Profile desselben Netzes.
 pub fn join(j: &Join) -> (bool, String) {
     match try_join(j) {
-        Ok(()) => (true, format!("Verbunden mit {}", j.ssid)),
+        Ok(()) => (true, tf!("Verbunden mit {}", "Connected to {}", j.ssid)),
         Err(e) => (false, e),
     }
 }
@@ -348,16 +351,16 @@ fn try_join(j: &Join) -> Result<(), String> {
         zbus::Error::MethodError(name, text, _) => {
             let text = text.clone().unwrap_or_default();
             if name.contains("PermissionDenied") || text.contains("privileges") {
-                "Keine Berechtigung, das Netzwerk zu ändern.".to_string()
+                tr("Keine Berechtigung, das Netzwerk zu ändern.").to_string()
             } else {
-                format!("NetworkManager lehnt das Netz ab: {text}")
+                tf!("NetworkManager lehnt das Netz ab: {text}", "NetworkManager rejects the network: {text}")
             }
         }
-        _ => "NetworkManager antwortet nicht.".to_string(),
+        _ => tr("NetworkManager antwortet nicht.").to_string(),
     };
     let bus = zbus::blocking::connection::Builder::system()
         .and_then(|b| b.method_timeout(JOIN_TIMEOUT).build())
-        .map_err(|_| "Systembus nicht erreichbar.".to_string())?;
+        .map_err(|_| tr("Systembus nicht erreichbar.").to_string())?;
     let devices: Vec<OwnedObjectPath> =
         bus.call_method(Some(NM), NM_PATH, Some(NM), "GetDevices", &()).and_then(|m| m.body().deserialize()).map_err(call)?;
     // Am liebsten eine Karte, die suchen kann; eine, die selbst Zugangspunkt ist (Hotspot), bleibt in Ruhe
@@ -367,7 +370,7 @@ fn try_join(j: &Join) -> Result<(), String> {
         .filter(|d| number(d, NM_DEVICE, "DeviceType") == Some(2))
         .filter(|d| number(d, "org.freedesktop.NetworkManager.Device.Wireless", "Mode") != Some(3))
         .max_by_key(|d| number(d, NM_DEVICE, "State").unwrap_or(0) >= 30)
-        .ok_or("Keine WLAN-Karte erkannt.")?;
+        .ok_or(tr("Keine WLAN-Karte erkannt."))?;
 
     // Zustandswechsel der Karte mithören, bevor es losgeht: Der Grund eines Fehlschlags steht nur dort
     let rule = zbus::MatchRule::builder()
@@ -396,7 +399,7 @@ fn try_join(j: &Join) -> Result<(), String> {
     let result = wait_connected(&states, || property::<u32>(&bus, active.as_str(), NM_ACTIVE, "State") == Some(2));
     if let Err(reason) = result {
         let _ = bus.call_method(Some(NM), &profile, Some("org.freedesktop.NetworkManager.Settings.Connection"), "Delete", &());
-        return Err(reason.map_or("Zeitüberschreitung beim Verbinden.".into(), |r| reason_text(r, j.security)));
+        return Err(reason.map_or(tr("Zeitüberschreitung beim Verbinden.").into(), |r| reason_text(r, j.security)));
     }
     if let Some(uuid) = uuid {
         let list = run(&["-t", "-f", "UUID,NAME,TYPE", "connection", "show"]).unwrap_or_default();
@@ -469,8 +472,8 @@ pub fn watch_portal() {
 fn notify_portal() {
     std::thread::spawn(|| {
         let out = std::process::Command::new("notify-send")
-            .args(["-a", "WLAN", "-i", "network-wireless", "-A", "default=Anmelden"])
-            .args(["Anmeldung nötig", "Dieses Netz verlangt eine Anmeldung im Browser. Klicken öffnet die Anmeldeseite."])
+            .args(["-a", tr("WLAN"), "-i", "network-wireless", "-A", tr("default=Anmelden")])
+            .args([tr("Anmeldung nötig"), tr("Dieses Netz verlangt eine Anmeldung im Browser. Klicken öffnet die Anmeldeseite.")])
             .output();
         if out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "default") {
             open_portal();
@@ -487,17 +490,17 @@ pub fn open_portal() -> bool {
 pub fn explain(err: &str) -> String {
     let e = err.to_lowercase();
     if e.contains("secrets were required") || e.contains("802-1x") || e.contains("password") && e.contains("invalid") {
-        "Das Passwort stimmt nicht.".into()
+        tr("Das Passwort stimmt nicht.").into()
     } else if e.contains("no network with ssid") {
-        "Das Netz ist nicht mehr in Reichweite.".into()
+        tr("Das Netz ist nicht mehr in Reichweite.").into()
     } else if e.contains("network could not be found") {
         NOT_FOUND_OR_REFUSED.into()
     } else if e.contains("not authorized") {
-        "Keine Berechtigung, das Netzwerk zu ändern.".into()
+        tr("Keine Berechtigung, das Netzwerk zu ändern.").into()
     } else if e.contains("timeout") || e.contains("timed out") {
-        "Zeitüberschreitung beim Verbinden.".into()
+        tr("Zeitüberschreitung beim Verbinden.").into()
     } else {
-        let line = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("Verbindung fehlgeschlagen").trim();
+        let line = err.lines().find(|l| !l.trim().is_empty()).unwrap_or(tr("Verbindung fehlgeschlagen")).trim();
         line.strip_prefix("Error: ").unwrap_or(line).to_string()
     }
 }

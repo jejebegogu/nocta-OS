@@ -8,18 +8,18 @@ Item {
     id: page
     // Quelle: winget (Windows-Apps) oder flathub (D-044); beide mit gleicher Schnittstelle
     property var src: winget
-    property string unavailableTitle: "Windows-Apps sind nicht verfügbar"
-    property string unavailableText: "nocta-winget wurde nicht gefunden. Ohne es lassen sich keine Windows-Programme suchen oder installieren."
-    property string searchName: "Windows-Programme suchen"
-    property string searchHint: "Windows-Programme suchen – z. B. notepad, 7zip, inno"
-    property string searching: "Suche im WinGet-Katalog …"
-    property string intro: "Windows-Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine"
+    property string unavailableTitle: qsTr("Windows-Apps sind nicht verfügbar")
+    property string unavailableText: qsTr("nocta-winget wurde nicht gefunden. Ohne es lassen sich keine Windows-Programme suchen oder installieren.")
+    property string searchName: qsTr("Windows-Programme suchen")
+    property string searchHint: qsTr("Windows-Programme suchen – z. B. notepad, 7zip, inno")
+    property string searching: qsTr("Suche im WinGet-Katalog …")
+    property string intro: qsTr("Windows-Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine")
     property string query: ""
     property string selected: ""
     readonly property var palette: ["#5EE8D2", "#C4644D", "#B8963A", "#8CCBF2", "#E07A93", "#2A9D8F"]
     function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
-    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " kB" }
-    readonly property var stageText: ({ download: "Wird geladen", verify: "Wird geprüft", install: "Wird installiert", remove: "Wird entfernt", done: "Fertig" })
+    function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", Qt.locale().decimalPoint) + " MB" : Math.max(1, Math.round(b / 1024)) + qsTr(" kB") }
+    readonly property var stageText: ({ download: qsTr("Wird geladen"), verify: qsTr("Wird geprüft"), install: qsTr("Wird installiert"), remove: qsTr("Wird entfernt"), done: qsTr("Fertig") })
 
     Connections {
         target: page.src
@@ -57,7 +57,7 @@ Item {
             }
             Text {
                 text: page.src.busy && page.src.action === "search" ? page.searching
-                    : page.query ? (page.src.results.length + " Treffer für „" + page.query + "“")
+                    : page.query ? (page.src.results.length + qsTr(" Treffer für „") + page.query + qsTr("“"))
                     : page.intro
                 color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
             }
@@ -159,14 +159,14 @@ Item {
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: Theme.spacingLg; spacing: Theme.spacingMd
                 Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.d.name || page.selected; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
-                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.loading ? "Details werden geladen …" : (card.d.publisher || "") + (card.d.version ? " · Version " + card.d.version : ""); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.loading ? qsTr("Details werden geladen …") : (card.d.publisher || "") + (card.d.version ? qsTr(" · Version ") + card.d.version : ""); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
                 Text { Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap; elide: Text.ElideRight; text: card.d.description || ""; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; lineHeight: 1.3 }
                 Repeater {
                     model: [
-                        { k: "Lizenz", v: card.d.license || "" },
-                        { k: "Installer", v: card.d.installer_type || "" },
-                        { k: "Größe", v: card.d.size ? page.mb(card.d.size) : "" },
-                        { k: "Webseite", v: card.d.homepage || "" }
+                        { k: qsTr("Lizenz"), v: card.d.license || "" },
+                        { k: qsTr("Installer"), v: card.d.installer_type || "" },
+                        { k: qsTr("Größe"), v: card.d.size ? page.mb(card.d.size) : "" },
+                        { k: qsTr("Webseite"), v: card.d.homepage || "" }
                     ]
                     delegate: RowLayout {
                         required property var modelData
@@ -185,7 +185,7 @@ Item {
                     progress: card.installing ? page.src.progress : -1
                     stage: page.stageText[page.src.stage] || ""
                     busyElsewhere: page.src.busy && !card.installing || card.loading
-                    installLabel: card.blocked ? "Nicht installierbar" : "Installieren"
+                    installLabel: card.blocked ? qsTr("Nicht installierbar") : qsTr("Installieren")
                     enabled: !card.blocked
                     opacity: card.blocked ? 0.5 : 1
                     canOpen: card.desktop !== ""

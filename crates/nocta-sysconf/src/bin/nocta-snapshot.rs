@@ -9,6 +9,7 @@
 //! für restore org.nocta.snapshot.restore). Exitcodes: 0 ok, 1 Fehler, 2 ungültiger Aufruf,
 //! 126 keine Berechtigung.
 
+use nocta_i18n::{tf, tr};
 use nocta_sysconf::{snapshot, test_mode};
 use std::os::unix::process::CommandExt;
 
@@ -17,7 +18,7 @@ fn main() {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["list"] | ["create", _] | ["restore", _] | ["cleanup"] => {}
-        _ => fail(2, "Aufruf: nocta-snapshot list | create BESCHREIBUNG | restore ID | cleanup"),
+        _ => fail(2, tr("Aufruf: nocta-snapshot list | create BESCHREIBUNG | restore ID | cleanup")),
     }
     if let ["create", d] = a.as_slice() {
         if let Err(e) = snapshot::validate_description(d) {
@@ -25,14 +26,14 @@ fn main() {
         }
     }
     let restore_id = match a.as_slice() {
-        ["restore", id] => Some(id.parse::<u32>().unwrap_or_else(|_| fail(2, "ID muss eine Zahl sein"))),
+        ["restore", id] => Some(id.parse::<u32>().unwrap_or_else(|_| fail(2, tr("ID muss eine Zahl sein")))),
         _ => None,
     };
     // SAFETY: geteuid hat keine Vorbedingungen.
     if unsafe { libc_geteuid() } != 0 && !test_mode() {
         let exe = std::env::current_exe().unwrap_or_else(|_| "/usr/bin/nocta-snapshot".into());
         let err = std::process::Command::new("pkexec").arg(exe).args(&args).exec();
-        fail(126, &format!("pkexec nicht ausführbar: {err}"));
+        fail(126, &tf!("pkexec nicht ausführbar: {err}", "pkexec could not be run: {err}"));
     }
     let out = match a.as_slice() {
         ["list"] => snapshot::list().map(|l| serde_json::json!({ "snapshots": l.iter().map(|s| s.to_json()).collect::<Vec<_>>() })),

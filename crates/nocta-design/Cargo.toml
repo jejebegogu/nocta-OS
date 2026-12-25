@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+nocta-i18n = { path = "../nocta-i18n" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 png = "0.17"

@@ -1889,6 +1889,7 @@ dependencies = [
  "chrono",
  "libc",
  "nocta-design",
+ "nocta-i18n",
  "nocta-text",
  "png",
  "resvg",
@@ -1908,6 +1909,7 @@ dependencies = [
 name = "nocta-design"
 version = "0.1.0"
 dependencies = [
+ "nocta-i18n",
  "png",
  "serde",
  "toml 0.8.23",
@@ -1917,6 +1919,7 @@ dependencies = [
 name = "nocta-flatpak"
 version = "0.1.0"
 dependencies = [
+ "nocta-i18n",
  "serde_json",
 ]
 
@@ -1929,9 +1932,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nocta-i18n"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "nocta-install"
 version = "0.1.0"
 dependencies = [
+ "nocta-i18n",
  "serde_json",
 ]
 
@@ -1949,6 +1960,7 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.8.9",
  "msi",
+ "nocta-i18n",
  "nocta-text",
  "p256",
  "png",
@@ -1973,6 +1985,7 @@ dependencies = [
  "libc",
  "memmap2 0.9.12",
  "nocta-design",
+ "nocta-i18n",
  "nocta-shell",
  "pipewire",
  "serde",
@@ -1992,6 +2005,7 @@ dependencies = [
  "chrono-tz",
  "image-webp",
  "nocta-design",
+ "nocta-i18n",
  "nocta-text",
  "num-bigint",
  "num-traits",
@@ -2009,6 +2023,7 @@ name = "nocta-sysconf"
 version = "0.1.0"
 dependencies = [
  "nocta-boot",
+ "nocta-i18n",
  "serde_json",
 ]
 
@@ -2036,6 +2051,7 @@ name = "nocta-winget"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "nocta-i18n",
  "serde_json",
  "serde_yaml",
  "sha2",

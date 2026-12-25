@@ -28,6 +28,7 @@ class Pk : public QObject {
     Q_PROPERTY(bool restartNeeded READ restartNeeded NOTIFY restartChanged)
     // Wiederherstellungspunkt vor „Alle aktualisieren“ (nocta-snapshot, D-024)
     Q_PROPERTY(bool snapshotBusy READ snapshotBusy NOTIFY snapshotChanged)
+    Q_PROPERTY(bool snapshotWarning READ snapshotWarning NOTIFY snapshotChanged)
     Q_PROPERTY(QString snapshotNote READ snapshotNote NOTIFY snapshotChanged)
 public:
     explicit Pk(QObject *parent = nullptr);
@@ -54,6 +55,7 @@ public:
     // geht der Punkt aus anderen Gründen nicht (z. B. kein Btrfs), wird mit Hinweis aktualisiert.
     Q_INVOKABLE void snapshotThenUpdate();
     bool snapshotBusy() const { return m_snapBusy; }
+    bool snapshotWarning() const { return m_snapWarn; }
     QString snapshotNote() const { return m_snapNote; }
     Q_INVOKABLE void cancel();
     Q_INVOKABLE bool reboot();
@@ -84,6 +86,7 @@ private slots:
 private:
     bool m_snapBusy = false;
     QString m_snapNote;
+    bool m_snapWarn = false; // abgebrochen oder nicht möglich
     bool start(const QString &action, const QString &method, const QVariantList &args, const QString &target = {});
     bool m_available = false;
     QDBusObjectPath m_tx;

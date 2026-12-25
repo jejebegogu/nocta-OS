@@ -6,7 +6,7 @@ import Nocta.Design
 
 NGroup {
     id: acc
-    title: "Konto"
+    title: qsTr("Konto")
     property bool active: false
     property var info: null
     property string busy: ""        // "name" oder "password" während einer Änderung
@@ -22,8 +22,8 @@ NGroup {
             if (tag !== "account-name" && tag !== "account-password") return;
             acc.busy = "";
             acc.failed = !(r && r.ok);
-            acc.message = acc.failed ? ((r && r.error) || "Nicht geändert")
-                : tag === "account-name" ? "Name geändert." : "Passwort geändert.";
+            acc.message = acc.failed ? ((r && r.error) || qsTr("Nicht geändert"))
+                : tag === "account-name" ? qsTr("Name geändert.") : qsTr("Passwort geändert.");
             if (!acc.failed) {
                 acc.open = "";
                 nameCur.text = ""; pwCur.text = ""; pwNew.text = ""; pwRep.text = "";
@@ -52,57 +52,57 @@ NGroup {
     }
 
     NRow {
-        title: acc.info ? (acc.info.name || acc.info.user) : "Konto"
-        subtitle: acc.info ? "Benutzername " + acc.info.user : ""
-        Act { text: "Name ändern"; onClicked: { acc.open = acc.open === "name" ? "" : "name"; acc.message = ""; newName.text = acc.info ? acc.info.name : "" } }
+        title: acc.info ? (acc.info.name || acc.info.user) : qsTr("Konto")
+        subtitle: acc.info ? qsTr("Benutzername ") + acc.info.user : ""
+        Act { text: qsTr("Name ändern"); onClicked: { acc.open = acc.open === "name" ? "" : "name"; acc.message = ""; newName.text = acc.info ? acc.info.name : "" } }
     }
     ColumnLayout {
         visible: acc.open === "name"
         Layout.fillWidth: true
         Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 12
         spacing: 8
-        NTextField { id: newName; Layout.fillWidth: true; placeholderText: "Angezeigter Name" }
+        NTextField { id: newName; Layout.fillWidth: true; placeholderText: qsTr("Angezeigter Name") }
         RowLayout {
             spacing: 10
-            NTextField { id: nameCur; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: "Aktuelles Passwort zur Bestätigung"
+            NTextField { id: nameCur; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: qsTr("Aktuelles Passwort zur Bestätigung")
                 onAccepted: saveName.clicked() }
             Act {
                 id: saveName
                 primary: true
-                text: acc.busy === "name" ? "Speichert …" : "Speichern"
+                text: acc.busy === "name" ? qsTr("Speichert …") : qsTr("Speichern")
                 enabled: newName.text.trim().length > 0 && nameCur.text.length > 0 && acc.busy === ""
                 onClicked: { acc.busy = "name"; ctl.runAsync("account-name", ["account", "name", newName.text.trim()], nameCur.text + "\n") }
             }
         }
     }
     NRow {
-        title: "Passwort"
-        subtitle: "Gilt für Anmeldung, Sperrbildschirm und Systemänderungen."
+        title: qsTr("Passwort")
+        subtitle: qsTr("Gilt für Anmeldung, Sperrbildschirm und Systemänderungen.")
         divider: acc.open === "password" || acc.message !== ""
-        Act { text: "Passwort ändern"; onClicked: { acc.open = acc.open === "password" ? "" : "password"; acc.message = "" } }
+        Act { text: qsTr("Passwort ändern"); onClicked: { acc.open = acc.open === "password" ? "" : "password"; acc.message = "" } }
     }
     ColumnLayout {
         visible: acc.open === "password"
         Layout.fillWidth: true
         Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 12
         spacing: 8
-        NTextField { id: pwCur; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: "Aktuelles Passwort" }
-        NTextField { id: pwNew; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: "Neues Passwort" }
+        NTextField { id: pwCur; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: qsTr("Aktuelles Passwort") }
+        NTextField { id: pwNew; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: qsTr("Neues Passwort") }
         RowLayout {
             spacing: 10
-            NTextField { id: pwRep; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: "Neues Passwort wiederholen"
+            NTextField { id: pwRep; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: qsTr("Neues Passwort wiederholen")
                 onAccepted: if (savePw.enabled) savePw.clicked() }
             Act {
                 id: savePw
                 primary: true
-                text: acc.busy === "password" ? "Ändert …" : "Ändern"
+                text: acc.busy === "password" ? qsTr("Ändert …") : qsTr("Ändern")
                 enabled: pwCur.text.length > 0 && pwNew.text.length > 0 && pwNew.text === pwRep.text && acc.busy === ""
                 onClicked: { acc.busy = "password"; ctl.runAsync("account-password", ["account", "password"], pwCur.text + "\n" + pwNew.text + "\n") }
             }
         }
         Text {
             visible: pwRep.text.length > 0 && pwNew.text !== pwRep.text
-            text: "Die neuen Passwörter stimmen nicht überein."
+            text: qsTr("Die neuen Passwörter stimmen nicht überein.")
             color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
         }
     }

@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Erste Schritte
-Comment=Rundgang durch Nocta: Bildschirm, Apps, Updates, Tastenkürzel
+Name=First Steps
+Name[de]=Erste Schritte
+Comment=Tour of Nocta: display, apps, updates, keyboard shortcuts
+Comment[de]=Rundgang durch Nocta: Bildschirm, Apps, Updates, Tastenkürzel
 Exec=nocta-settings --welcome
 Icon=preferences-desktop
-Keywords=Willkommen;Einrichten;Tastenkürzel;Hilfe;
+Keywords=Welcome;Setup;Shortcuts;Help;Willkommen;Einrichten;Tastenkürzel;Hilfe;
 Categories=Settings;

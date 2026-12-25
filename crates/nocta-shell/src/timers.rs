@@ -4,6 +4,7 @@
 //! Timer nach Standby oder Neustart der Leiste richtig weiter, und Insel und Widget zeigen dasselbe.
 //! Nur die Leiste ruft [`Timers::advance`] auf und meldet das Ende (eine Mitteilung, ein Klang).
 
+use nocta_i18n::{pick, tr};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -73,9 +74,9 @@ pub enum Phase {
 impl Phase {
     pub fn name(self) -> &'static str {
         match self {
-            Phase::Focus => "Fokus",
-            Phase::Break => "Pause",
-            Phase::LongBreak => "Lange Pause",
+            Phase::Focus => tr("Fokus"),
+            Phase::Break => pick("Pause", "Break"),
+            Phase::LongBreak => tr("Lange Pause"),
         }
     }
     fn id(self) -> &'static str {
@@ -281,10 +282,10 @@ fn chime() -> Vec<u8> {
 /// Ende melden: Mitteilung (auch bei „Nicht stören“ im Verlauf) und Klang über PipeWire
 pub fn announce(e: &Event) {
     let (title, body) = match e {
-        Event::TimerDone => ("Timer abgelaufen", "Die Zeit ist um."),
-        Event::Phase(Phase::Focus) => ("Weiter geht’s", "Die Pause ist vorbei, neue Fokusrunde."),
-        Event::Phase(Phase::Break) => ("Kurze Pause", "Fokusrunde geschafft. Steh kurz auf."),
-        Event::Phase(Phase::LongBreak) => ("Lange Pause", "Vier Runden geschafft."),
+        Event::TimerDone => (tr("Timer abgelaufen"), tr("Die Zeit ist um.")),
+        Event::Phase(Phase::Focus) => (tr("Weiter geht’s"), tr("Die Pause ist vorbei, neue Fokusrunde.")),
+        Event::Phase(Phase::Break) => (tr("Kurze Pause"), tr("Fokusrunde geschafft. Steh kurz auf.")),
+        Event::Phase(Phase::LongBreak) => (tr("Lange Pause"), tr("Vier Runden geschafft.")),
     };
     std::thread::spawn(move || {
         if !crate::notify::dnd() {
@@ -299,7 +300,7 @@ pub fn announce(e: &Event) {
                     .map(|mut c| std::thread::spawn(move || c.wait()));
             }
         }
-        let _ = std::process::Command::new("notify-send").args(["-a", "Timer", title, body]).status();
+        let _ = std::process::Command::new("notify-send").args(["-a", tr("Timer"), title, body]).status();
     });
 }
 

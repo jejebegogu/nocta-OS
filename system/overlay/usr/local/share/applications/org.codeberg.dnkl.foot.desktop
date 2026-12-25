@@ -3,11 +3,12 @@
 # Vorrang vor /usr/share/applications.
 [Desktop Entry]
 Type=Application
-Name=Foot
+Name=Foot (fallback terminal)
 Name[de]=Foot (Rückfall-Terminal)
 NoDisplay=true
 GenericName=Terminal
-Comment=Befehle eingeben (fish)
+Comment=Enter commands (fish)
+Comment[de]=Befehle eingeben (fish)
 Icon=nocta-terminal
 Exec=foot
 StartupWMClass=foot

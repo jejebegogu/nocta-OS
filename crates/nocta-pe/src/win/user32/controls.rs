@@ -1212,16 +1212,24 @@ pub extern "win64" fn msgbox_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
 
 pub(super) fn message_box(owner: usize, text: String, caption: Option<String>, typ: u32) -> i32 {
     let buttons: &[(usize, &str)] = match typ & 0xF {
-        1 => &[(IDOK, "OK"), (IDCANCEL, "Abbrechen")],
-        2 => &[(IDABORT, "Abbrechen"), (IDRETRY, "Wiederholen"), (IDIGNORE, "Ignorieren")],
-        3 => &[(IDYES, "Ja"), (IDNO, "Nein"), (IDCANCEL, "Abbrechen")],
-        4 => &[(IDYES, "Ja"), (IDNO, "Nein")],
-        5 => &[(IDRETRY, "Wiederholen"), (IDCANCEL, "Abbrechen")],
+        1 => &[(IDOK, "OK"), (IDCANCEL, nocta_i18n::pick("Abbrechen", "Cancel"))],
+        2 => &[
+            (IDABORT, nocta_i18n::pick("Abbrechen", "Cancel")),
+            (IDRETRY, nocta_i18n::pick("Wiederholen", "Retry")),
+            (IDIGNORE, nocta_i18n::pick("Ignorieren", "Ignore")),
+        ],
+        3 => &[
+            (IDYES, nocta_i18n::pick("Ja", "Yes")),
+            (IDNO, nocta_i18n::pick("Nein", "No")),
+            (IDCANCEL, nocta_i18n::pick("Abbrechen", "Cancel")),
+        ],
+        4 => &[(IDYES, nocta_i18n::pick("Ja", "Yes")), (IDNO, nocta_i18n::pick("Nein", "No"))],
+        5 => &[(IDRETRY, nocta_i18n::pick("Wiederholen", "Retry")), (IDCANCEL, nocta_i18n::pick("Abbrechen", "Cancel"))],
         _ => &[(IDOK, "OK")],
     };
     // Standardknopf: MB_DEFBUTTON2/3 (0x100/0x200)
     let def = (((typ >> 8) & 0xF) as usize).min(buttons.len() - 1);
-    let caption = caption.unwrap_or_else(|| "Fehler".into());
+    let caption = caption.unwrap_or_else(|| nocta_i18n::pick("Fehler", "Error").into());
     if !ui(super::ensure_wl) {
         // Ohne Compositor kann niemand antworten: wie Windows ohne interaktiven Desktop
         // scheitert MessageBox (Rückgabe 0); der Text landet auf stderr statt verloren zu gehen.

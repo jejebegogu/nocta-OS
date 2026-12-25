@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=ArtCraft Launcher installieren
-Name[en]=Install ArtCraft Launcher
-Comment=ArtCraft Launcher und die Craft-Apps (offizielle Linux-Version)
-Exec=nocta-terminal --title "ArtCraft Launcher installieren" -e /usr/bin/nocta-app-install artcraft
+Name=Install ArtCraft Launcher
+Name[de]=ArtCraft Launcher installieren
+Comment=ArtCraft Launcher and the Craft apps (official Linux version)
+Comment[de]=ArtCraft Launcher und die Craft-Apps (offizielle Linux-Version)
+Exec=nocta-terminal --title "ArtCraft Launcher" -e /usr/bin/nocta-app-install artcraft
 Icon=system-software-install
 Terminal=false
 Categories=Network;

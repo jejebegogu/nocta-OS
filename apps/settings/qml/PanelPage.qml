@@ -15,19 +15,19 @@ ColumnLayout {
     property var all: []
     property string error: ""
     property bool autohide: false
-    readonly property var sections: [{ id: "left", name: "Links" }, { id: "center", name: "Mitte" }, { id: "right", name: "Rechts" }]
+    readonly property var sections: [{ id: "left", name: qsTr("Links") }, { id: "center", name: qsTr("Mitte") }, { id: "right", name: qsTr("Rechts") }]
     readonly property var hidden: all.filter(id => cfg.left.indexOf(id) < 0 && cfg.center.indexOf(id) < 0 && cfg.right.indexOf(id) < 0)
     // Hinweise zu Bausteinen, die nur mit passender Hardware oder Wiedergabe erscheinen
     readonly property var notes: ({
-        wifi: "nur mit NetworkManager", battery: "nur mit Akku", volume: "nur mit PipeWire",
-        media: "nur während etwas spielt", cpu: "Auslastung alle 2 s", tray: "Symbole von Apps wie Steam oder Discord",
-        island: "Musik, Timer, Rechner, Wetter", devices: "nur mit verbundenen Geräten", agenda: "Termine von heute"
+        wifi: qsTr("nur mit NetworkManager"), battery: qsTr("nur mit Akku"), volume: qsTr("nur mit PipeWire"),
+        media: qsTr("nur während etwas spielt"), cpu: qsTr("Auslastung alle 2 s"), tray: qsTr("Symbole von Apps wie Steam oder Discord"),
+        island: qsTr("Musik, Timer, Rechner, Wetter"), devices: qsTr("nur mit verbundenen Geräten"), agenda: qsTr("Termine von heute")
     })
 
     onActiveChanged: if (active) reload()
     function reload() {
         const r = ctl.run(["panel"])
-        if (!r.ok) { error = r.error || "nocta-ctl nicht erreichbar"; return }
+        if (!r.ok) { error = r.error || qsTr("nocta-ctl nicht erreichbar"); return }
         show(r)
     }
     // Die Liste ändert sich mit: Nach jedem gesetzten Trennstrich steht der nächste bereit
@@ -43,7 +43,7 @@ ColumnLayout {
     function save(next) {
         const r = ctl.run(["panel", JSON.stringify(Object.assign({ autohide: autohide }, next))])
         if (r.ok) show(r)
-        else error = r.error || "nicht gespeichert"
+        else error = r.error || qsTr("nicht gespeichert")
     }
     function without(id) {
         return { left: cfg.left.filter(x => x !== id), center: cfg.center.filter(x => x !== id), right: cfg.right.filter(x => x !== id) }
@@ -87,27 +87,27 @@ ColumnLayout {
     Text {
         visible: p.error !== ""
         Layout.fillWidth: true; wrapMode: Text.Wrap
-        text: "Leiste nicht einstellbar: " + p.error
+        text: qsTr("Leiste nicht einstellbar: ") + p.error
         color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
     }
 
     NGroup {
-        title: "Verhalten"
+        title: qsTr("Verhalten")
         Layout.fillWidth: true
         NRow {
-            title: "Automatisch verstecken"; divider: false
-            subtitle: "Die Leiste klappt aus, wenn die Maus den oberen Bildschirmrand berührt. Fenster nutzen dann den ganzen Platz."
+            title: qsTr("Automatisch verstecken"); divider: false
+            subtitle: qsTr("Die Leiste klappt aus, wenn die Maus den oberen Bildschirmrand berührt. Fenster nutzen dann den ganzen Platz.")
             NSwitch { checked: p.autohide; onToggled: { p.autohide = checked; p.save(p.cfg) } }
         }
     }
 
     NGroup {
-        title: "Anordnung"
+        title: qsTr("Anordnung")
         ColumnLayout {
         Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
         Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap
-            text: "Bausteine ziehen, um sie zu verschieben. × entfernt sie. Ein Rechtsklick auf die Leiste selbst kann das auch."
+            text: qsTr("Bausteine ziehen, um sie zu verschieben. × entfernt sie. Ein Rechtsklick auf die Leiste selbst kann das auch.")
             color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
         }
         // Drei Bereiche wie auf der Leiste; Chips brechen um, wenn es eng wird
@@ -137,7 +137,7 @@ ColumnLayout {
                     Text {
                         visible: p.cfg[zone.modelData.id].length === 0
                         anchors.centerIn: parent; anchors.verticalCenterOffset: 8
-                        text: "leer"
+                        text: qsTr("leer")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                     }
                     Flow {
@@ -154,12 +154,12 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Weitere Bausteine"
+        title: qsTr("Weitere Bausteine")
         ColumnLayout {
         Layout.fillWidth: true; Layout.margins: Theme.spacingLg; spacing: Theme.spacingMd
         Text {
             visible: p.hidden.length === 0
-            text: "Alle Bausteine sind schon auf der Leiste."
+            text: qsTr("Alle Bausteine sind schon auf der Leiste.")
             color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
         }
         Flow {
@@ -170,7 +170,7 @@ ColumnLayout {
         Text {
             visible: p.hidden.length > 0
             Layout.fillWidth: true; wrapMode: Text.Wrap
-            text: "Klicken fügt rechts hinzu, oder auf die Leiste oben ziehen."
+            text: qsTr("Klicken fügt rechts hinzu, oder auf die Leiste oben ziehen.")
             color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
         }
         }

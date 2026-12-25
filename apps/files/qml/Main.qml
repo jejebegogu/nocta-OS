@@ -11,7 +11,7 @@ Window {
     width: 980; height: 620
     minimumWidth: 640; minimumHeight: 400
     visible: true
-    title: fs.nameOf(dir) + " – Dateien"
+    title: fs.nameOf(dir) + qsTr(" – Dateien")
     color: "transparent"
 
     property string dir: startDir
@@ -28,14 +28,14 @@ Window {
     Timer { interval: 3000; running: true; repeat: true; onTriggered: win.drives = fs.drives() }
     function openDrive(d) {
         if (d.mounted) { go(d.path); return }
-        say("Wird eingehängt …")
+        say(qsTr("Wird eingehängt …"))
         const p = fs.mount(d.device)
         drives = fs.drives()
         if (p) go(p); else say(fs.lastError())
     }
     function ejectDrive(d) {
         if (dir === d.path || dir.startsWith(d.path + "/")) go(fs.home())
-        if (fs.eject(d.device, d.removable)) say(d.removable ? "Kann jetzt entfernt werden" : "Ausgehängt")
+        if (fs.eject(d.device, d.removable)) say(d.removable ? qsTr("Kann jetzt entfernt werden") : qsTr("Ausgehängt"))
         else say(fs.lastError())
         drives = fs.drives()
     }
@@ -62,31 +62,31 @@ Window {
         selected = s; selCount = Object.keys(s).length; anchorPath = p
     }
     function selPaths() { return Object.keys(selected) }
-    function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say("Keine App zum Öffnen gefunden") }
+    function activate(p, isDir, from) { if (isDir) { if (from) navFrom = from; go(p, false, 1) } else if (!fs.open(p)) say(qsTr("Keine App zum Öffnen gefunden")) }
     Connections { target: fs; function onNotice(text) { win.say(text) } }
     function say(t) { message = t; msgTimer.restart() }
     function doTrash() {
         const ps = selPaths(); if (!ps.length) return
-        say(fs.trash(ps) ? (ps.length === 1 ? "In den Papierkorb verschoben" : ps.length + " Objekte in den Papierkorb verschoben") : "Konnte nicht in den Papierkorb verschieben")
+        say(fs.trash(ps) ? (ps.length === 1 ? qsTr("In den Papierkorb verschoben") : ps.length + qsTr(" Objekte in den Papierkorb verschoben")) : qsTr("Konnte nicht in den Papierkorb verschieben"))
         clearSel(); grid.currentIndex = -1
     }
     function doPaste() {
         const clip = transfer.clipboard()
-        if (!clip.paths.length) { say("Keine Dateien in der Zwischenablage"); return }
+        if (!clip.paths.length) { say(qsTr("Keine Dateien in der Zwischenablage")); return }
         const n = fs.paste(clip.paths, dir, clip.move)
-        if (n < clip.paths.length) say((clip.paths.length - n) + " Objekte konnten nicht " + (clip.move ? "verschoben" : "kopiert") + " werden")
+        if (n < clip.paths.length) say((clip.move ? qsTr("%1 Objekte konnten nicht verschoben werden") : qsTr("%1 Objekte konnten nicht kopiert werden")).arg(clip.paths.length - n))
         if (clip.move) transfer.clearClipboard()
     }
     function doCopy(move) {
         const ps = selPaths(); if (!ps.length) return
         transfer.copy(ps, move)
-        say((ps.length === 1 ? "„" + fs.nameOf(ps[0]) + "“" : ps.length + " Objekte") + (move ? " ausgeschnitten" : " kopiert"))
+        say((ps.length === 1 ? qsTr("„") + fs.nameOf(ps[0]) + qsTr("“") : ps.length + qsTr(" Objekte")) + (move ? qsTr(" ausgeschnitten") : qsTr(" kopiert")))
     }
     // Abgelegte Dateien nach dest verschieben oder kopieren (bzw. in den Papierkorb)
     readonly property string trashDir: { const t = places.find(p => p.glyph === "trash"); return t ? t.path : "" }
     function doDrop(e, dest) {
         const ps = transfer.localPaths(e.urls)
-        if (!ps.length) { say("Hier lassen sich nur Dateien ablegen"); e.accepted = false; return }
+        if (!ps.length) { say(qsTr("Hier lassen sich nur Dateien ablegen")); e.accepted = false; return }
         const toTrash = dest === trashDir && dest !== ""
         const move = toTrash || transfer.dropMoves(ps, dest)
         e.accept(move ? Qt.MoveAction : Qt.CopyAction)
@@ -96,12 +96,12 @@ Window {
         // Erst dem anderen Programm antworten, dann kopieren
         Qt.callLater(() => {
             if (toTrash) {
-                say(fs.trash(todo) ? "In den Papierkorb verschoben" : "Konnte nicht in den Papierkorb verschieben")
+                say(fs.trash(todo) ? qsTr("In den Papierkorb verschoben") : qsTr("Konnte nicht in den Papierkorb verschieben"))
             } else {
                 const n = fs.paste(todo, dest, move)
-                const what = todo.length === 1 ? "„" + fs.nameOf(todo[0]) + "“" : n + " Objekte"
-                if (n < todo.length) say((todo.length - n) + " Objekte konnten nicht " + (move ? "verschoben" : "kopiert") + " werden")
-                else say(what + " nach „" + fs.nameOf(dest) + "“ " + (move ? "verschoben" : "kopiert"))
+                const what = todo.length === 1 ? qsTr("„") + fs.nameOf(todo[0]) + qsTr("“") : n + qsTr(" Objekte")
+                if (n < todo.length) say((move ? qsTr("%1 Objekte konnten nicht verschoben werden") : qsTr("%1 Objekte konnten nicht kopiert werden")).arg(todo.length - n))
+                else say(what + qsTr(" nach „") + fs.nameOf(dest) + qsTr("“ ") + (move ? qsTr("verschoben") : qsTr("kopiert")))
             }
             clearSel(); grid.currentIndex = -1
         })
@@ -125,7 +125,7 @@ Window {
             border.width: 1.5; border.color: Theme.colorAccent
         }
     }
-    function newFolder() { const p = fs.makeFolder(dir); if (p) { select(p, false); renaming = p } else say("Ordner konnte nicht angelegt werden") }
+    function newFolder() { const p = fs.makeFolder(dir); if (p) { select(p, false); renaming = p } else say(qsTr("Ordner konnte nicht angelegt werden")) }
 
     Timer { id: msgTimer; interval: 3500; onTriggered: win.message = "" }
 
@@ -161,7 +161,7 @@ Window {
                 anchors.fill: parent; anchors.margins: Theme.spacingMd
                 spacing: 2
                 Text {
-                    text: "Orte"; color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingXs
+                    text: qsTr("Orte"); color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingXs
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
                     font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
@@ -188,7 +188,7 @@ Window {
                 }
                 Text {
                     visible: win.drives.length > 0
-                    text: "Laufwerke"; color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingMd
+                    text: qsTr("Laufwerke"); color: Theme.colorTextTertiary; leftPadding: Theme.spacingSm; bottomPadding: Theme.spacingXs; topPadding: Theme.spacingMd
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
                     font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
@@ -209,7 +209,7 @@ Window {
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
                         MouseArea { id: dm; anchors.fill: parent; hoverEnabled: true; onClicked: win.openDrive(modelData)
-                            Accessible.role: Accessible.Button; Accessible.name: (modelData.mounted ? "Öffnen: " : "Einhängen: ") + modelData.name }
+                            Accessible.role: Accessible.Button; Accessible.name: (modelData.mounted ? qsTr("Öffnen: ") : qsTr("Einhängen: ")) + modelData.name }
                         FileDrop { dest: modelData.mounted ? modelData.path : "" }
                         // Auswerfen (nur eingehängt)
                         Rectangle {
@@ -220,7 +220,7 @@ Window {
                             color: em.containsMouse ? Theme.colorStateHover : "transparent"
                             NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "up"; color: Theme.colorTextSecondary }
                             MouseArea { id: em; anchors.fill: parent; hoverEnabled: true; onClicked: win.ejectDrive(modelData)
-                                Accessible.role: Accessible.Button; Accessible.name: "Auswerfen: " + modelData.name }
+                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Auswerfen: ") + modelData.name }
                         }
                     }
                 }
@@ -239,9 +239,9 @@ Window {
                     spacing: 4
                     Repeater {
                         model: [
-                            { g: "back", on: win.back.length > 0, act: function () { win.goBack() }, tip: "Zurück" },
-                            { g: "forward", on: win.fwd.length > 0, act: function () { win.goFwd() }, tip: "Vor" },
-                            { g: "up", on: win.dir !== "/", act: function () { win.go(fs.parentOf(win.dir)) }, tip: "Übergeordneter Ordner" }
+                            { g: "back", on: win.back.length > 0, act: function () { win.goBack() }, tip: qsTr("Zurück") },
+                            { g: "forward", on: win.fwd.length > 0, act: function () { win.goFwd() }, tip: qsTr("Vor") },
+                            { g: "up", on: win.dir !== "/", act: function () { win.go(fs.parentOf(win.dir)) }, tip: qsTr("Übergeordneter Ordner") }
                         ]
                         delegate: Rectangle {
                             required property var modelData
@@ -267,10 +267,10 @@ Window {
                                 model: {
                                     const parts = win.dir === "/" ? [""] : win.dir.split("/")
                                     const out = []
-                                    for (let i = 0; i < parts.length; i++) out.push({ name: i === 0 ? "Dateisystem" : parts[i], path: i === 0 ? "/" : parts.slice(0, i + 1).join("/") })
+                                    for (let i = 0; i < parts.length; i++) out.push({ name: i === 0 ? qsTr("Dateisystem") : parts[i], path: i === 0 ? "/" : parts.slice(0, i + 1).join("/") })
                                     const h = fs.home()
                                     const hi = out.findIndex(c => c.path === h)
-                                    return hi >= 0 ? [{ name: "Persönlicher Ordner", path: h }].concat(out.slice(hi + 1)) : out
+                                    return hi >= 0 ? [{ name: qsTr("Persönlicher Ordner"), path: h }].concat(out.slice(hi + 1)) : out
                                 }
                                 delegate: Row {
                                     required property var modelData
@@ -305,10 +305,10 @@ Window {
                             anchors.left: sg.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                             color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; clip: true
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
-                            Accessible.name: "In diesem Ordner suchen"
+                            Accessible.name: qsTr("In diesem Ordner suchen")
                             Keys.onEscapePressed: { text = ""; grid.forceActiveFocus() }
                             Keys.onDownPressed: grid.forceActiveFocus()
-                            Text { visible: !parent.text; text: "Suchen"; color: Theme.colorTextTertiary; font: parent.font }
+                            Text { visible: !parent.text; text: qsTr("Suchen"); color: Theme.colorTextTertiary; font: parent.font }
                         }
                     }
                     // Neuer Ordner
@@ -316,7 +316,7 @@ Window {
                         width: 30; height: 30; radius: Theme.radiusMd
                         color: nm.containsMouse ? Theme.colorStateHover : "transparent"
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                        Accessible.role: Accessible.Button; Accessible.name: "Neuer Ordner"
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Neuer Ordner")
                         NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
                         MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true; onClicked: win.newFolder() }
                     }
@@ -357,7 +357,7 @@ Window {
                 }
                 // neue/entfernte Dateien gleiten an ihren Platz
                 displaced: Transition { NumberAnimation { properties: "x,y"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                Accessible.role: Accessible.List; Accessible.name: "Dateien in " + fs.nameOf(win.dir)
+                Accessible.role: Accessible.List; Accessible.name: qsTr("Dateien in ") + fs.nameOf(win.dir)
                 onCurrentIndexChanged: if (currentIndex >= 0 && !(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
 
                 Keys.onReturnPressed: if (currentIndex >= 0) {
@@ -460,7 +460,7 @@ Window {
                             function begin() { text = cell.fileName; forceActiveFocus(); select(0, cell.fileIsDir || cell.fileName.lastIndexOf(".") <= 0 ? text.length : cell.fileName.lastIndexOf(".")) }
                             onVisibleChanged: if (visible) begin()
                             Component.onCompleted: if (visible) Qt.callLater(begin) // neuer Ordner: Zelle entsteht erst nach dem Anlegen
-                            Keys.onReturnPressed: { const p = fs.rename(cell.filePath, text); if (!p) win.say("Name ist vergeben oder ungültig"); else win.select(p, false); win.renaming = ""; grid.forceActiveFocus() }
+                            Keys.onReturnPressed: { const p = fs.rename(cell.filePath, text); if (!p) win.say(qsTr("Name ist vergeben oder ungültig")); else win.select(p, false); win.renaming = ""; grid.forceActiveFocus() }
                             Keys.onEscapePressed: { win.renaming = ""; grid.forceActiveFocus() }
                         }
                     }
@@ -508,7 +508,7 @@ Window {
                     FileIcon { anchors.horizontalCenter: parent.horizontalCenter; kind: "folder"; opacity: 0.5 }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: search.text ? "Keine Treffer für „" + search.text + "“" : "Dieser Ordner ist leer"
+                        text: search.text ? qsTr("Keine Treffer für „") + search.text + qsTr("“") : qsTr("Dieser Ordner ist leer")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
                 }
@@ -520,7 +520,7 @@ Window {
                 Rectangle { width: parent.width; height: 1; color: Theme.colorDivider }
                 Text {
                     anchors.left: parent.left; anchors.leftMargin: Theme.spacingLg; anchors.verticalCenter: parent.verticalCenter
-                    text: win.message || ((model.count === 1 ? "1 Objekt" : model.count + " Objekte") + (win.selCount ? " · " + win.selCount + " ausgewählt" + (win.selCount === 1 ? " (" + fs.size(win.selPaths()[0]) + ")" : "") : ""))
+                    text: win.message || ((model.count === 1 ? qsTr("1 Objekt") : model.count + qsTr(" Objekte")) + (win.selCount ? " · " + win.selCount + qsTr(" ausgewählt") + (win.selCount === 1 ? " (" + fs.size(win.selPaths()[0]) + ")" : "") : ""))
                     color: win.message ? Theme.colorAccent : Theme.colorTextTertiary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
                 }
@@ -532,7 +532,7 @@ Window {
                         id: hiddenToggle
                         property bool on: false
                         spacing: 6; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: "Versteckte"; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: qsTr("Versteckte"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; anchors.verticalCenter: parent.verticalCenter }
                         NSwitch { checked: hiddenToggle.on; onToggled: hiddenToggle.on = checked; scale: 0.8 }
                     }
                 }
@@ -562,16 +562,16 @@ Window {
             target = t
             const one = win.selCount === 1
             items = t ? [
-                { label: "Öffnen", on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
-            ].concat(one && fs.kind(t) === "image" ? [{ label: "Als Hintergrund festlegen", on: true, act: () => { win.say("Hintergrund wird gesetzt …"); fs.setWallpaper(t) } }] : []).concat([
-                { label: "Umbenennen", key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
-                { label: "Kopieren", key: "Strg+C", on: true, act: () => win.doCopy(false) },
-                { label: "Ausschneiden", key: "Strg+X", on: true, act: () => win.doCopy(true) },
-                { label: "In den Papierkorb", key: "Entf", on: true, danger: true, act: () => win.doTrash() }
+                { label: qsTr("Öffnen"), on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
+            ].concat(one && fs.kind(t) === "image" ? [{ label: qsTr("Als Hintergrund festlegen"), on: true, act: () => { win.say(qsTr("Hintergrund wird gesetzt …")); fs.setWallpaper(t) } }] : []).concat([
+                { label: qsTr("Umbenennen"), key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
+                { label: qsTr("Kopieren"), key: qsTr("Strg+C"), on: true, act: () => win.doCopy(false) },
+                { label: qsTr("Ausschneiden"), key: qsTr("Strg+X"), on: true, act: () => win.doCopy(true) },
+                { label: qsTr("In den Papierkorb"), key: qsTr("Entf"), on: true, danger: true, act: () => win.doTrash() }
             ]) : [
-                { label: "Neuer Ordner", key: "Strg+⇧+N", on: true, act: () => win.newFolder() },
-                { label: "Einfügen", key: "Strg+V", on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
-                { label: hiddenToggle.on ? "Versteckte ausblenden" : "Versteckte anzeigen", key: "Strg+H", on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
+                { label: qsTr("Neuer Ordner"), key: qsTr("Strg+⇧+N"), on: true, act: () => win.newFolder() },
+                { label: qsTr("Einfügen"), key: qsTr("Strg+V"), on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
+                { label: hiddenToggle.on ? qsTr("Versteckte ausblenden") : qsTr("Versteckte anzeigen"), key: qsTr("Strg+H"), on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
             ]
             x = Math.min(p.x, win.width - width - 8); y = Math.min(p.y, win.height - (items.length * 32 + 12) - 8)
             visible = true; menuIn.restart()

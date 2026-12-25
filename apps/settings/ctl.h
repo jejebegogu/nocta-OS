@@ -1,5 +1,6 @@
 // Brücke zu nocta-ctl (gemeinsames Backend mit dem Kontrollzentrum, siehe nocta-shell).
 #pragma once
+#include "i18n.h"
 #include <QJsonDocument>
 #include <QObject>
 #include <QHash>
@@ -42,10 +43,10 @@ public:
         QProcess p;
         p.start(program(), args);
         if (!p.waitForFinished(10000))
-            return {{"ok", false}, {"error", QStringLiteral("nocta-ctl antwortet nicht")}};
+            return {{"ok", false}, {"error", nocta::tr("nocta-ctl antwortet nicht")}};
         const auto doc = QJsonDocument::fromJson(p.readAllStandardOutput());
         if (!doc.isObject())
-            return {{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}};
+            return {{"ok", false}, {"error", nocta::tr("nocta-ctl: keine Antwort")}};
         return doc.toVariant().toMap();
     }
     // Wie run, aber im Hintergrund (für Langsames wie WLAN-Verbinden); `input` geht auf stdin
@@ -55,12 +56,12 @@ public:
         connect(p, &QProcess::finished, this, [this, p, tag](int, QProcess::ExitStatus) {
             const auto doc = QJsonDocument::fromJson(p->readAllStandardOutput());
             emit done(tag, doc.isObject() ? doc.toVariant().toMap()
-                                          : QVariantMap{{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}});
+                                          : QVariantMap{{"ok", false}, {"error", nocta::tr("nocta-ctl: keine Antwort")}});
             p->deleteLater();
         });
         connect(p, &QProcess::errorOccurred, this, [this, p, tag](QProcess::ProcessError e) {
             if (e != QProcess::FailedToStart) return;
-            emit done(tag, {{"ok", false}, {"error", QStringLiteral("nocta-ctl nicht gefunden")}});
+            emit done(tag, {{"ok", false}, {"error", nocta::tr("nocta-ctl nicht gefunden")}});
             p->deleteLater();
         });
         p->start(program(), args);
@@ -72,7 +73,7 @@ public:
     Q_INVOKABLE void converse(const QString &tag, const QStringList &args) {
         auto *p = new QProcess(this);
         m_talks[tag] = p;
-        auto last = std::make_shared<QVariantMap>(QVariantMap{{"ok", false}, {"error", QStringLiteral("nocta-ctl: keine Antwort")}});
+        auto last = std::make_shared<QVariantMap>(QVariantMap{{"ok", false}, {"error", nocta::tr("nocta-ctl: keine Antwort")}});
         const auto lines = [this, p, tag, last] {
             while (p->canReadLine()) {
                 const auto doc = QJsonDocument::fromJson(p->readLine());
@@ -92,7 +93,7 @@ public:
         connect(p, &QProcess::errorOccurred, this, [this, p, tag](QProcess::ProcessError e) {
             if (e != QProcess::FailedToStart) return;
             m_talks.remove(tag);
-            emit done(tag, {{"ok", false}, {"error", QStringLiteral("nocta-ctl nicht gefunden")}});
+            emit done(tag, {{"ok", false}, {"error", nocta::tr("nocta-ctl nicht gefunden")}});
             p->deleteLater();
         });
         p->start(program(), args);
@@ -128,12 +129,12 @@ public:
             if (!dir.isEmpty() && QDir(dir).exists() && (where == QStandardPaths::HomeLocation || dir != QDir::homePath()))
                 out << QVariantMap{{"name", name}, {"url", QUrl::fromLocalFile(dir)}};
         };
-        add(QStringLiteral("Musik"), QStandardPaths::MusicLocation);
-        add(QStringLiteral("Bilder"), QStandardPaths::PicturesLocation);
-        add(QStringLiteral("Downloads"), QStandardPaths::DownloadLocation);
-        add(QStringLiteral("Schreibtisch"), QStandardPaths::DesktopLocation);
-        add(QStringLiteral("Videos"), QStandardPaths::MoviesLocation);
-        add(QStringLiteral("Persönlicher Ordner"), QStandardPaths::HomeLocation);
+        add(nocta::tr("Musik"), QStandardPaths::MusicLocation);
+        add(nocta::tr("Bilder"), QStandardPaths::PicturesLocation);
+        add(nocta::tr("Downloads"), QStandardPaths::DownloadLocation);
+        add(nocta::tr("Schreibtisch"), QStandardPaths::DesktopLocation);
+        add(nocta::tr("Videos"), QStandardPaths::MoviesLocation);
+        add(nocta::tr("Persönlicher Ordner"), QStandardPaths::HomeLocation);
         return out;
     }
     // Programm unabhängig starten (z. B. die Druckerverwaltung); false, wenn es fehlt

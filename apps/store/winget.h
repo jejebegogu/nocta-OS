@@ -5,6 +5,7 @@
 // "desktop" und "exec" der neuen App tragen. NOCTA_WINGET ersetzt das Programm (Tests).
 // Dieselbe Klasse bedient nocta-flatpak und nocta-app-install (beliebte Apps, D-054).
 #pragma once
+#include "i18n.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -134,7 +135,7 @@ private:
             if (ok && m_action == "install" && !m_installed.contains(m_target)) m_installed << m_target;
             if (ok && m_action == "remove") m_installed.removeAll(m_target);
             if (!ok && m_error.isEmpty())
-                m_error = err.isEmpty() ? QStringLiteral("%1 ist mit Fehler %2 beendet").arg(m_prog).arg(code) : QString::fromUtf8(err.split('\n').last());
+                m_error = err.isEmpty() ? nocta::tr("%1 ist mit Fehler %2 beendet").arg(m_prog).arg(code) : QString::fromUtf8(err.split('\n').last());
             m_proc->deleteLater();
             m_proc = nullptr;
             const QString a = m_action;

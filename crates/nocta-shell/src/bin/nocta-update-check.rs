@@ -7,6 +7,7 @@
 //! Klick auf die Mitteilung öffnet das App-Center auf der Update-Seite. Installiert wird
 //! nichts automatisch.
 
+use nocta_i18n::tr;
 use nocta_shell::updates;
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ fn notify(found: &updates::Found, replaces: u32) -> Option<u32> {
             "/org/freedesktop/Notifications",
             Some("org.freedesktop.Notifications"),
             "Notify",
-            &("App-Center", replaces, "nocta-store", summary, body, vec!["default", "Anzeigen"], hints, -1i32),
+            &(tr("App-Center"), replaces, "nocta-store", summary, body, vec!["default", tr("Anzeigen")], hints, -1i32),
         )
         .map_err(|e| eprintln!("nocta-update-check: Mitteilung nicht gesendet: {e}"))
         .ok()?;

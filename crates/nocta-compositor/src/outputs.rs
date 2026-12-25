@@ -16,6 +16,7 @@
 
 use crate::render::NoctaElement;
 use crate::state::{Backend, Nocta};
+use nocta_i18n::{tf, tr};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::Kind;
@@ -359,7 +360,7 @@ pub fn validate_layout(rects: &[(String, Rectangle<i32, Logical>)]) -> Result<()
     for (i, (na, a)) in rects.iter().enumerate() {
         for (nb, b) in &rects[i + 1..] {
             if a.overlaps(*b) {
-                return Err(format!("{na} und {nb} überlappen sich"));
+                return Err(tf!("{na} und {nb} überlappen sich", "{na} and {nb} overlap"));
             }
         }
     }
@@ -382,7 +383,7 @@ pub fn validate_layout(rects: &[(String, Rectangle<i32, Logical>)]) -> Result<()
             }
         }
         if let Some(j) = seen.iter().position(|s| !s) {
-            return Err(format!("{} berührt keinen anderen Bildschirm", rects[j].0));
+            return Err(tf!("{} berührt keinen anderen Bildschirm", "{} doesn't touch any other display", rects[j].0));
         }
     }
     Ok(())
@@ -404,7 +405,9 @@ fn resolve(state: &Nocta, wanted: &[OutputConf]) -> Result<Vec<(Output, OutputCo
                 let near = ms.iter().filter(|m| (m.size.w, m.size.h) == (w, h)).min_by_key(|m| (m.refresh - r).abs());
                 match near {
                     Some(m) if (m.refresh - r).abs() <= 500 => c.mode = Some((w, h, m.refresh)),
-                    _ => return Err(format!("{name} kann {w}×{h} bei {:.2} Hz nicht", r as f64 / 1000.0)),
+                    _ => {
+                        return Err(tf!("{name} kann {w}×{h} bei {:.2} Hz nicht", "{name} can't do {w}×{h} at {:.2} Hz", r as f64 / 1000.0))
+                    }
                 }
             }
         }
@@ -412,7 +415,7 @@ fn resolve(state: &Nocta, wanted: &[OutputConf]) -> Result<Vec<(Output, OutputCo
         out.push((o.clone(), c));
     }
     if out.is_empty() {
-        return Err("kein Bildschirm".into());
+        return Err(tr("kein Bildschirm").into());
     }
     // Genau ein Hauptbildschirm: der gewünschte, sonst der bisherige
     let want_primary = wanted.iter().find(|c| c.primary).map(|c| c.name.clone());
@@ -457,7 +460,7 @@ pub fn apply(state: &mut Nocta, wanted: &[OutputConf]) -> Result<(), String> {
         if vrr_enabled(state, o) != c.vrr {
             match &mut state.backend {
                 Backend::Drm(b) => crate::drm::set_vrr(b, o, c.vrr)?,
-                _ if c.vrr => return Err("Variable Bildwiederholrate gibt es nur direkt auf der Grafikkarte (DRM)".into()),
+                _ if c.vrr => return Err(tr("Variable Bildwiederholrate gibt es nur direkt auf der Grafikkarte (DRM)").into()),
                 _ => {}
             }
         }
@@ -480,7 +483,7 @@ fn set_mode(state: &mut Nocta, output: &Output, mode: Mode) -> Result<(), String
     match &mut state.backend {
         Backend::Drm(b) => crate::drm::set_mode(b, output, mode)?,
         Backend::Headless(b) => crate::headless::set_mode(b, output, mode)?,
-        _ => return Err("Dieses Backend kann den Bildschirmmodus nicht ändern".into()),
+        _ => return Err(tr("Dieses Backend kann den Bildschirmmodus nicht ändern").into()),
     }
     output.change_current_state(Some(mode), None, None, None);
     Ok(())
@@ -513,7 +516,8 @@ pub fn confirm(state: &mut Nocta) -> Result<(), String> {
     state.outputs_ui.trial = None;
     let confs = current(state);
     let confs = crate::projection::layout_to_save(state, confs);
-    save(&state.without_auto_rotation(confs)).map_err(|e| format!("Bildschirme eingestellt, aber nicht gespeichert: {e}"))
+    save(&state.without_auto_rotation(confs))
+        .map_err(|e| tf!("Bildschirme eingestellt, aber nicht gespeichert: {e}", "Displays set but not saved: {e}"))
 }
 
 /// Probe verwerfen: vorigen Zustand wiederherstellen.

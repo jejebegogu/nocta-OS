@@ -24,7 +24,7 @@ ColumnLayout {
         const e = st ? st.builtin.concat(st.images).find(e => e.source === source) : null
         return e && e.thumb ? "file://" + encodeURI(e.thumb) : ""
     }
-    function nameOf(o) { return "Bildschirm " + (o.number || o.name) }
+    function nameOf(o) { return qsTr("Bildschirm ") + (o.number || o.name) }
     function refresh() { ctl.runAsync("wallpaper", ["wallpaper", "list"]) }
     function apply(source, fit, pos) {
         message = ""
@@ -47,11 +47,11 @@ ColumnLayout {
                     // Haben die Bildschirme verschiedene Bilder, mit dem Hauptbildschirm beginnen
                     if (first && r.outputs.some(o => o.own)) page.target = r.outputs[0].name
                     if (page.target !== "all" && !r.outputs.some(o => o.name === page.target)) page.target = "all"
-                } else page.message = r.error || "Das hat nicht geklappt."
+                } else page.message = r.error || qsTr("Das hat nicht geklappt.")
             } else if (tag === "wallpaper-import") {
                 picker.busy = false
                 if (r.ok) { picker.close(); page.apply(r.source, "fill", 50) }
-                else picker.error = r.error || "Das Bild ließ sich nicht einlesen."
+                else picker.error = r.error || qsTr("Das Bild ließ sich nicht einlesen.")
             }
         }
     }
@@ -144,39 +144,39 @@ ColumnLayout {
     }
 
     NGroup {
-        title: "Auswahl"
+        title: qsTr("Auswahl")
         Layout.fillWidth: true
         NRow {
             visible: page.outputs.length > 1
-            title: "Hintergrund gilt für"
-            subtitle: page.target === "all" ? "Ein neues Bild ersetzt auch die einzeln gewählten." : "Die anderen Bildschirme behalten ihr Bild."
+            title: qsTr("Hintergrund gilt für")
+            subtitle: page.target === "all" ? qsTr("Ein neues Bild ersetzt auch die einzeln gewählten.") : qsTr("Die anderen Bildschirme behalten ihr Bild.")
             NSelect {
-                model: [{ value: "all", label: "Alle Bildschirme" }].concat(page.outputs.map(o => ({ value: o.name, label: page.nameOf(o) + " (" + o.name + ")" })))
+                model: [{ value: "all", label: qsTr("Alle Bildschirme") }].concat(page.outputs.map(o => ({ value: o.name, label: page.nameOf(o) + " (" + o.name + ")" })))
                 current: page.target
                 onPicked: (v) => page.target = v
             }
         }
         NRow {
-            title: "Eigenes Bild"
-            subtitle: "JPG, PNG oder WebP. Nocta behält eine Kopie, das Original darf danach weg."
+            title: qsTr("Eigenes Bild")
+            subtitle: qsTr("JPG, PNG oder WebP. Nocta behält eine Kopie, das Original darf danach weg.")
             divider: page.ownImage
-            TextButton { text: "Bild auswählen …"; primary: true; enabled: !!page.st; onClicked: picker.open() }
+            TextButton { text: qsTr("Bild auswählen …"); primary: true; enabled: !!page.st; onClicked: picker.open() }
         }
         NRow {
             visible: page.ownImage
-            title: "Lage"
-            subtitle: "Das Bild wird nie verzerrt."
+            title: qsTr("Lage")
+            subtitle: qsTr("Das Bild wird nie verzerrt.")
             divider: page.ownImage && page.current.fit === "fill"
             NSelect {
-                model: [{ value: "fill", label: "Bildschirm füllen" }, { value: "fit", label: "Ganzes Bild zeigen" }]
+                model: [{ value: "fill", label: qsTr("Bildschirm füllen") }, { value: "fit", label: qsTr("Ganzes Bild zeigen") }]
                 current: page.current ? page.current.fit : "fill"
                 onPicked: (v) => page.apply(page.current.source, v, page.current.pos)
             }
         }
         NRow {
             visible: page.ownImage && page.current.fit === "fill"
-            title: "Ausschnitt"
-            subtitle: "Welcher Teil bleibt, wenn das Bild nicht genau passt."
+            title: qsTr("Ausschnitt")
+            subtitle: qsTr("Welcher Teil bleibt, wenn das Bild nicht genau passt.")
             divider: false
             NSlider {
                 id: posSlider
@@ -184,7 +184,7 @@ ColumnLayout {
                 from: 0; to: 100; stepSize: 1
                 value: page.current ? page.current.pos : 50
                 onPressedChanged: if (!pressed) page.apply(page.current.source, "fill", value)
-                Accessible.name: "Ausschnitt des Hintergrundbilds"
+                Accessible.name: qsTr("Ausschnitt des Hintergrundbilds")
             }
         }
     }
@@ -243,7 +243,7 @@ ColumnLayout {
                             MouseArea {
                                 id: rma
                                 anchors.fill: parent; hoverEnabled: true
-                                Accessible.role: Accessible.Button; Accessible.name: "Bild entfernen"
+                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Bild entfernen")
                                 onClicked: { page.message = ""; ctl.runAsync("wallpaper", ["wallpaper", "remove", tile.modelData.source]) }
                             }
                         }
@@ -259,6 +259,6 @@ ColumnLayout {
             }
         }
     }
-    Tiles { title: "Eigene Bilder"; entries: page.st ? page.st.images : []; removable: true }
-    Tiles { title: "Von Nocta"; entries: page.st ? page.st.builtin : [] }
+    Tiles { title: qsTr("Eigene Bilder"); entries: page.st ? page.st.images : []; removable: true }
+    Tiles { title: qsTr("Von Nocta"); entries: page.st ? page.st.builtin : [] }
 }

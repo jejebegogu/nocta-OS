@@ -37,7 +37,7 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 fn backup_dir() -> io::Result<PathBuf> {
-    let d = unix("C:\\Config.Msi").ok_or_else(|| io::Error::other("Laufwerk C: fehlt"))?;
+    let d = unix("C:\\Config.Msi").ok_or_else(|| io::Error::other(nocta_i18n::pick("Laufwerk C: fehlt", "drive C: is missing")))?;
     std::fs::create_dir_all(&d)?;
     Ok(d)
 }
@@ -49,7 +49,8 @@ impl Journal {
         if let Some((dir, _)) = win.rsplit_once('\\') {
             self.make_dir(dir, product)?;
         }
-        let p = unix(win).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{win}: Laufwerk fehlt")))?;
+        let p = unix(win)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, nocta_i18n::tf!("{win}: Laufwerk fehlt", "{win}: drive is missing")))?;
         if p.symlink_metadata().is_ok() {
             self.set_aside(&p)?;
         } else {
@@ -77,7 +78,9 @@ impl Journal {
     /// Ordner samt Eltern anlegen
     pub fn make_dir(&mut self, win: &str, product: &mut Product) -> io::Result<()> {
         let win = win.trim_end_matches('\\');
-        let Some(p) = unix(win) else { return Err(io::Error::new(io::ErrorKind::NotFound, format!("{win}: Laufwerk fehlt"))) };
+        let Some(p) = unix(win) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, nocta_i18n::tf!("{win}: Laufwerk fehlt", "{win}: drive is missing")));
+        };
         if p.is_dir() {
             return Ok(());
         }

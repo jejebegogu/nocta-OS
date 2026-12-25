@@ -7,6 +7,7 @@
 //! Ohne root holt sich `set` die Rechte über pkexec (polkit-Aktion org.nocta.sysconf).
 //! Exitcodes: 0 ok, 1 Fehler beim Anwenden, 2 ungültiger Aufruf/Wert, 126 keine Berechtigung.
 
+use nocta_i18n::tf;
 use nocta_sysconf::{apply, describe_all, find, get, test_mode, validate};
 use std::os::unix::process::CommandExt;
 
@@ -17,10 +18,10 @@ fn main() {
         ["get"] => println!("{}", describe_all()),
         ["get", key] => match find(key) {
             Some(s) => println!("{}", get(s)),
-            None => fail(2, &format!("Unbekannte Einstellung „{key}“")),
+            None => fail(2, &tf!("Unbekannte Einstellung „{key}“", "Unknown setting “{key}”")),
         },
         ["set", key, value] => {
-            let Some(s) = find(key) else { fail(2, &format!("Unbekannte Einstellung „{key}“")) };
+            let Some(s) = find(key) else { fail(2, &tf!("Unbekannte Einstellung „{key}“", "Unknown setting “{key}”")) };
             if let Err(e) = validate(s, value) {
                 fail(2, &e);
             }
@@ -29,9 +30,15 @@ fn main() {
                 // Rechte über polkit holen; pkexec prüft die Aktion org.nocta.sysconf
                 let exe = std::env::current_exe().unwrap_or_else(|_| "/usr/bin/nocta-sysconf".into());
                 let err = std::process::Command::new("pkexec").arg(exe).args(["set", key, value]).exec();
-                fail(126, &format!("pkexec nicht ausführbar: {err}"));
+                fail(126, &tf!("pkexec nicht ausführbar: {err}", "pkexec could not be run: {err}"));
             }
             if let Err(e) = apply(s, value) {
+                fail(1, &e);
+            }
+        }
+        // Beim Start (nocta-boot-menu.service, root)
+        ["boot-language"] => {
+            if let Err(e) = nocta_sysconf::boot::sync_language() {
                 fail(1, &e);
             }
         }

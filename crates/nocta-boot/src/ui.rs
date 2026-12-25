@@ -115,6 +115,7 @@ pub struct Ui {
     focus: usize,
     default: usize,
     animate: bool,
+    english: bool,
     /// Ende des Countdowns (ms), None = kein Timer (mehr)
     deadline: Option<u64>,
     total: u32,
@@ -142,7 +143,10 @@ fn px(scale: i32, v: i32) -> i32 {
 
 impl Ui {
     /// `now` in ms. Der Aufbau zeichnet alles Unveränderliche vor.
-    pub fn new(w: i32, h: i32, entries: Vec<Entry>, cfg: &Config, last: Option<&str>, countdown: bool, now: u64) -> Ui {
+    pub fn new(w: i32, h: i32, mut entries: Vec<Entry>, cfg: &Config, last: Option<&str>, countdown: bool, now: u64) -> Ui {
+        if cfg.english {
+            entries.iter_mut().for_each(crate::loaders::english);
+        }
         let default = default_index(&entries, cfg, last);
         // Bezugsgröße 1600×1000: füllt 16:9, 21:9 und 4:3 ähnlich aus
         let scale = (h * 1024 / 1000).min(w * 1024 / 1280).max(480);
@@ -151,11 +155,15 @@ impl Ui {
         let mut bg = wallpaper(w, h);
 
         // Kopf
-        let title = "Womit legen wir los?";
+        let title = if cfg.english { "Where do we start?" } else { "Womit legen wir los?" };
         let ts = p(44);
         let tw = text.width(Weight::Light, ts, title);
         text.draw(&mut bg, Weight::Light, ts, (w - tw) / 2, h / 2 - p(262), title, tokens::TEXT, 256);
-        let hint = "← → ↑ ↓  auswählen     ↵  starten     M  einfaches Menü";
+        let hint = if cfg.english {
+            "← → ↑ ↓  select     ↵  start     M  simple menu"
+        } else {
+            "← → ↑ ↓  auswählen     ↵  starten     M  einfaches Menü"
+        };
         let hs = p(14);
         let hw = text.width(Weight::Regular, hs, hint);
         text.draw(&mut bg, Weight::Regular, hs, (w - hw) / 2, h - p(36), hint, tokens::TEXT3, 256);
@@ -235,6 +243,7 @@ impl Ui {
             focus: default.min(items.len().saturating_sub(1)),
             default,
             animate,
+            english: cfg.english,
             deadline: (countdown && cfg.mode != Mode::Wait).then_some(now + intro + total as u64),
             total,
             start: now,
@@ -512,14 +521,15 @@ impl Ui {
         let fs = px(sc, 18);
         let base = r.y + r.h / 2 + fs * 36 / 100;
         if !counting {
-            let t = match self.items.get(self.focus).map(|i| i.entry.kind) {
-                Some(Kind::Firmware) => String::from("Enter öffnet die BIOS-Einstellungen"),
-                Some(Kind::Reboot) => String::from("Enter startet den Computer neu"),
-                Some(Kind::PowerOff) => String::from("Enter schaltet den Computer aus"),
-                _ => String::from("Wähle ein System und drücke Enter"),
+            let (de, en) = match self.items.get(self.focus).map(|i| i.entry.kind) {
+                Some(Kind::Firmware) => ("Enter öffnet die BIOS-Einstellungen", "Enter opens the BIOS settings"),
+                Some(Kind::Reboot) => ("Enter startet den Computer neu", "Enter restarts the computer"),
+                Some(Kind::PowerOff) => ("Enter schaltet den Computer aus", "Enter shuts down the computer"),
+                _ => ("Wähle ein System und drücke Enter", "Choose a system and press Enter"),
             };
-            let w = self.text.width(Weight::Regular, fs, &t);
-            self.text.draw(s, Weight::Regular, fs, r.x + (r.w - w) / 2, base, &t, tokens::TEXT2, 256);
+            let t = if self.english { en } else { de };
+            let w = self.text.width(Weight::Regular, fs, t);
+            self.text.draw(s, Weight::Regular, fs, r.x + (r.w - w) / 2, base, t, tokens::TEXT2, 256);
             return;
         }
         // Kapsel, deren Füllung mit der Zeit abläuft
@@ -544,9 +554,10 @@ impl Ui {
         s.ring(r, r.h / 2, px(sc, 1).max(1), tokens::BORDER, 256);
         let name = self.items.get(self.default).map(|i| i.entry.title.clone()).unwrap_or_default();
         let (sec, num, old) = (String::from(" s"), format!("{secs}"), format!("{}", self.digit.1));
+        let starts = if self.english { " starts in " } else { " startet in " };
         let nw = self.text.width(Weight::SemiBold, fs, &num).max(self.text.width(Weight::SemiBold, fs, "0"));
-        let max = r.w - px(sc, 40) - nw - self.text.width(Weight::Regular, fs, &format!(" startet in {sec}"));
-        let head = format!("{} startet in ", self.text.fit(Weight::Regular, fs, &name, max));
+        let max = r.w - px(sc, 40) - nw - self.text.width(Weight::Regular, fs, &format!("{starts}{sec}"));
+        let head = format!("{}{starts}", self.text.fit(Weight::Regular, fs, &name, max));
         let hw = self.text.width(Weight::Regular, fs, &head);
         let w = hw + nw + self.text.width(Weight::Regular, fs, &sec);
         let x = r.x + (r.w - w) / 2;

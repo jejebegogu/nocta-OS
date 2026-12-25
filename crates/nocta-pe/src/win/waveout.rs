@@ -404,15 +404,15 @@ unsafe extern "win64" fn waveOutGetDevCapsA(dev: usize, out: *mut u8, size: u32)
 }
 fn error_text(e: u32) -> Option<&'static str> {
     Some(match e {
-        OK => "Der Vorgang wurde erfolgreich beendet.",
-        BADDEVICEID => "Das angegebene Gerät gibt es nicht.",
-        INVALHANDLE => "Das Handle ist ungültig.",
-        NODRIVER => "Der Audio-Server ist nicht erreichbar.",
-        NOTSUPPORTED => "Diese Funktion wird nicht unterstützt.",
-        INVALPARAM => "Ein Parameter ist ungültig.",
-        BADFORMAT => "Dieses Audioformat wird nicht unterstützt.",
-        STILLPLAYING => "Die Wiedergabe läuft noch.",
-        UNPREPARED => "Der Block wurde nicht vorbereitet.",
+        OK => nocta_i18n::pick("Der Vorgang wurde erfolgreich beendet.", "The operation completed successfully."),
+        BADDEVICEID => nocta_i18n::pick("Das angegebene Gerät gibt es nicht.", "The specified device does not exist."),
+        INVALHANDLE => nocta_i18n::pick("Das Handle ist ungültig.", "The handle is invalid."),
+        NODRIVER => nocta_i18n::pick("Der Audio-Server ist nicht erreichbar.", "The audio server cannot be reached."),
+        NOTSUPPORTED => nocta_i18n::pick("Diese Funktion wird nicht unterstützt.", "This function is not supported."),
+        INVALPARAM => nocta_i18n::pick("Ein Parameter ist ungültig.", "A parameter is invalid."),
+        BADFORMAT => nocta_i18n::pick("Dieses Audioformat wird nicht unterstützt.", "This audio format is not supported."),
+        STILLPLAYING => nocta_i18n::pick("Die Wiedergabe läuft noch.", "Playback is still running."),
+        UNPREPARED => nocta_i18n::pick("Der Block wurde nicht vorbereitet.", "The block was not prepared."),
         _ => return None,
     })
 }

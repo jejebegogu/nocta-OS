@@ -5,6 +5,7 @@
 use crate::icons;
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
+use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use tiny_skia::{Pixmap, Transform};
@@ -110,9 +111,9 @@ pub fn set_dnd(on: bool) {
 pub fn ago(then: i64, now: i64) -> String {
     let d = (now - then).max(0);
     match d {
-        0..=59 => "jetzt".into(),
-        60..=3599 => format!("vor {} Min.", d / 60),
-        3600..=21599 => format!("vor {} Std.", d / 3600),
+        0..=59 => tr("jetzt").into(),
+        60..=3599 => tf!("vor {} Min.", "{} min ago", d / 60),
+        3600..=21599 => tf!("vor {} Std.", "{} h ago", d / 3600),
         _ => {
             use chrono::TimeZone;
             chrono::Local.timestamp_opt(then, 0).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
@@ -167,7 +168,7 @@ fn card(pm: &mut Pixmap, n: &Note, y0: f32, now: i64, icon: &Pixmap) {
     let tx = x + ICON as f32 + 12.0;
     let maxw = WIDTH as f32 - PAD - tx;
     let cap = t.typography.size_caption as f32;
-    let meta = format!("{} · {}", if n.app.is_empty() { "System" } else { &n.app }, ago(n.time, now));
+    let meta = format!("{} · {}", if n.app.is_empty() { tr("System") } else { &n.app }, ago(n.time, now));
     text::draw(pm, &text::ellipsize(&meta, cap, Weight::Medium, maxw), cap, Weight::Medium, tx, y0 + PAD + 6.0, t.color("text-tertiary"));
     let size = t.typography.size_body as f32 + 1.0;
     let title_col = if n.urgency >= 2 { t.color("danger") } else { t.color("text-primary") };
@@ -206,7 +207,7 @@ pub fn render_toast(n: &Note, more: usize, now: i64) -> (i32, i32, Vec<u8>) {
     let mut pm = Pixmap::new(WIDTH as u32, h as u32).unwrap();
     card(&mut pm, n, 0.0, now, &icon_for(n));
     if more > 0 {
-        let s = format!("+{more} weitere");
+        let s = tf!("+{more} weitere", "+{more} more");
         text::draw(
             &mut pm,
             &s,
@@ -254,7 +255,7 @@ pub fn render_center(h: &[Note], dnd: bool, hover: Option<CenterHit>, now: i64) 
     let ch = center_height(h);
     let mut pm = Pixmap::new(WIDTH as u32, ch as u32).unwrap();
     let cy = CENTER_HEADER / 2.0;
-    text::draw(&mut pm, "Mitteilungen", t.typography.size_body_lg as f32, Weight::SemiBold, PAD + 2.0, cy, t.color("text-primary"));
+    text::draw(&mut pm, tr("Mitteilungen"), t.typography.size_body_lg as f32, Weight::SemiBold, PAD + 2.0, cy, t.color("text-primary"));
     // „Alle löschen“ als Glaspille
     let (bx, bw) = (WIDTH as f32 - PAD - 92.0, 92.0);
     if let Some(p) = icons::rounded(bx, cy - 13.0, bw, 26.0, 13.0) {
@@ -263,7 +264,7 @@ pub fn render_center(h: &[Note], dnd: bool, hover: Option<CenterHit>, now: i64) 
         let s = tiny_skia::Stroke { width: 1.0, ..Default::default() };
         pm.stroke_path(&p, &paint(t.color("border"), 1.0), &s, Transform::identity(), None);
     }
-    let lbl = "Alle löschen";
+    let lbl = tr("Alle löschen");
     let lw = text::measure(lbl, t.typography.size_caption as f32 + 1.0, Weight::Medium);
     text::draw(&mut pm, lbl, t.typography.size_caption as f32 + 1.0, Weight::Medium, bx + (bw - lw) / 2.0, cy, t.color("text-primary"));
     // Schalter „Nicht stören“ (Mond) – Spur 36×20 laut DESIGN.md
@@ -294,7 +295,7 @@ pub fn render_center(h: &[Note], dnd: bool, hover: Option<CenterHit>, now: i64) 
         pm.fill_rect(r, &paint(t.color("divider"), 1.0), Transform::identity(), None);
     }
     if h.is_empty() {
-        let msg = if dnd { "Nicht stören ist an" } else { "Keine Mitteilungen" };
+        let msg = if dnd { tr("Nicht stören ist an") } else { tr("Keine Mitteilungen") };
         let mw = text::measure(msg, t.typography.size_body as f32, Weight::Medium);
         text::draw(
             &mut pm,

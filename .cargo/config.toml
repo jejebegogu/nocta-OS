@@ -1,0 +1,4 @@
+# Tests prüfen deutsche Texte, egal wie der Rechner eingestellt ist. Gilt nur für cargo run/test,
+# nicht für installierte Programme. Englisch ausprobieren: NOCTA_LANG=en cargo run …
+[env]
+NOCTA_LANG = "de"

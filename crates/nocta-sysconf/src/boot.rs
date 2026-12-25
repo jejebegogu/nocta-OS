@@ -6,6 +6,7 @@ use nocta_boot::config::{
     hideable, parse_hidden, valid_id, Config, Mode, DEFAULT_ID, LAST_ID, LOADER_VENDOR, VAR_CONFIG, VAR_ENTRIES, VAR_TRY, VENDOR,
     WINDOWS_ID,
 };
+use nocta_i18n::{tf, tr};
 use std::io::{ErrorKind, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -62,13 +63,13 @@ fn unlock(p: &Path) {
 
 fn write_var(name: &str, vendor: &str, data: &[u8]) -> Result<(), String> {
     if !path(EFIVARS).is_dir() {
-        return Err("Dieses System wurde nicht über UEFI gestartet, der Boot-Manager lässt sich hier nicht einstellen".into());
+        return Err(tr("Dieses System wurde nicht über UEFI gestartet, der Boot-Manager lässt sich hier nicht einstellen").into());
     }
     let p = var_path(name, vendor);
     unlock(&p);
     // Attribute NON_VOLATILE | BOOTSERVICE_ACCESS | RUNTIME_ACCESS, alles in einem einzigen write()
     let buf = [&[7, 0, 0, 0], data].concat();
-    let fail = |e: std::io::Error| format!("EFI-Variable {name} nicht schreibbar: {e}");
+    let fail = |e: std::io::Error| tf!("EFI-Variable {name} nicht schreibbar: {e}", "EFI variable {name} not writable: {e}");
     let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(test_mode()).open(&p).map_err(fail)?;
     f.write_all(&buf).map_err(fail)
 }
@@ -77,7 +78,9 @@ fn delete_var(name: &str, vendor: &str) -> Result<(), String> {
     let p = var_path(name, vendor);
     unlock(&p);
     match std::fs::remove_file(&p) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(format!("EFI-Variable {name} nicht löschbar: {e}")),
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(tf!("EFI-Variable {name} nicht löschbar: {e}", "EFI variable {name} not deletable: {e}"))
+        }
         _ => Ok(()),
     }
 }
@@ -100,7 +103,7 @@ fn systems() -> Vec<(String, String)> {
                 .lines()
                 .filter_map(|l| l.split_once('\t'))
                 .filter(|(id, _)| valid_id(id))
-                .map(|(id, title)| (id.into(), title.into()))
+                .map(|(id, title)| (id.into(), tr(title).into()))
                 .collect()
         })
         .unwrap_or_default();
@@ -112,7 +115,7 @@ fn systems() -> Vec<(String, String)> {
     for id in list.split('\0') {
         match id {
             WINDOWS_ID => out.push((id.into(), "Windows".into())),
-            "nocta-safe.conf" => out.push((id.into(), "Sicherer Modus".into())),
+            "nocta-safe.conf" => out.push((id.into(), tr("Sicherer Modus").into())),
             _ => {}
         }
     }
@@ -142,13 +145,13 @@ fn choices(f: Field) -> Vec<(String, String)> {
     let mut out = systems();
     out.retain(|(id, _)| !hidden.contains(id));
     if f == Field::Next {
-        out.insert(0, (NONE.into(), "Wie eingestellt".into()));
+        out.insert(0, (NONE.into(), tr("Wie eingestellt").into()));
     } else {
-        out.push((LAST_ID.into(), "Zuletzt gestartetes System".into()));
+        out.push((LAST_ID.into(), tr("Zuletzt gestartetes System").into()));
     }
     let cur = get(f);
     if !out.iter().any(|(id, _)| *id == cur) {
-        out.push((cur.clone(), format!("{cur} (gerade nicht gefunden)")));
+        out.push((cur.clone(), tf!("{cur} (gerade nicht gefunden)", "{cur} (not found right now)")));
     }
     out
 }
@@ -157,7 +160,7 @@ fn choices(f: Field) -> Vec<(String, String)> {
 pub fn validate(f: Field, value: &str) -> Result<String, String> {
     if f == Field::Hidden {
         return match value.split(',').map(str::trim).find(|i| !i.is_empty() && !hideable(i)) {
-            Some(i) => Err(format!("„{i}“ lässt sich nicht ausblenden")),
+            Some(i) => Err(tf!("„{i}“ lässt sich nicht ausblenden", "“{i}” can't be hidden")),
             None => Ok(parse_hidden(value).join(",")),
         };
     }
@@ -166,7 +169,7 @@ pub fn validate(f: Field, value: &str) -> Result<String, String> {
         return Ok(value.into());
     }
     let known: Vec<&str> = c.iter().map(|(id, _)| id.as_str()).collect();
-    Err(format!("Unbekanntes System „{value}“ (bekannt: {})", known.join(", ")))
+    Err(tf!("Unbekanntes System „{value}“ (bekannt: {})", "Unknown system “{value}” (known: {})", known.join(", ")))
 }
 
 pub fn set(f: Field, value: &str) -> Result<(), String> {
@@ -184,7 +187,7 @@ pub fn set(f: Field, value: &str) -> Result<(), String> {
                 _ => Mode::Timer,
             }
         }
-        Field::Timeout => c.timeout = value.parse().map_err(|_| "Countdown ist keine Zahl")?,
+        Field::Timeout => c.timeout = value.parse().map_err(|_| tr("Countdown ist keine Zahl"))?,
         Field::Default => c.default = value.into(),
         Field::Hidden => {
             c.hidden = parse_hidden(value);
@@ -202,6 +205,19 @@ pub fn set(f: Field, value: &str) -> Result<(), String> {
             }
         }
     }
+    c.english = !nocta_i18n::is_german(&crate::system_locale());
+    write_var(VAR_CONFIG, VENDOR, c.format().as_bytes())
+}
+
+/// Das Menü in der Systemsprache zeigen: nach dem Umstellen der Sprache und bei jedem Start. Schreibt
+/// nur bei einer Änderung, EFI-Speicher ist langsam und nutzt sich ab.
+pub fn sync_language() -> Result<(), String> {
+    let mut c = config();
+    let english = !nocta_i18n::is_german(&crate::system_locale());
+    if c.english == english || !path(EFIVARS).is_dir() {
+        return Ok(());
+    }
+    c.english = english;
     write_var(VAR_CONFIG, VENDOR, c.format().as_bytes())
 }
 
@@ -301,6 +317,21 @@ mod tests {
             assert!(failed());
             put("boot.graphical", "true").unwrap();
             assert!(!failed());
+        });
+    }
+    /// Das Menü spricht dieselbe Sprache wie das System, auch ohne dass jemand dort etwas einstellt
+    #[test]
+    fn boot_menu_language() {
+        with_root(|root| {
+            firmware("LoaderEntries", LOADER_VENDOR, &[0, 0]);
+            sync_language().unwrap();
+            assert!(!var_path(VAR_CONFIG, VENDOR).exists(), "Deutsch ist ab Werk, nichts zu schreiben");
+            std::fs::create_dir_all(root.join("etc/default")).unwrap();
+            std::fs::write(root.join("etc/default/locale"), "LANG=en_US.UTF-8\n").unwrap();
+            sync_language().unwrap();
+            assert!(config().english);
+            put("boot.timeout", "30").unwrap();
+            assert!(config().english && config().timeout == 30);
         });
     }
 }

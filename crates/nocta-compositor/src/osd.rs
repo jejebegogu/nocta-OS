@@ -7,6 +7,7 @@
 use crate::outputs::empty_buffer;
 use crate::render::NoctaElement;
 use crate::state::Nocta;
+use nocta_i18n::tr;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::Kind;
@@ -32,9 +33,9 @@ pub struct Osd {
 
 fn label(kind: &str) -> &'static str {
     match kind {
-        "mic" => "Mikrofon",
-        "brightness" => "Helligkeit",
-        _ => "Lautstärke",
+        "mic" => tr("Mikrofon"),
+        "brightness" => tr("Helligkeit"),
+        _ => tr("Lautstärke"),
     }
 }
 

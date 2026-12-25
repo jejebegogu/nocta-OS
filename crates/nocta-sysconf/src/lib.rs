@@ -21,6 +21,7 @@
 pub mod boot;
 pub mod snapshot;
 
+use nocta_i18n::{tf, tr};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -437,16 +438,21 @@ fn path(rel: &str) -> PathBuf {
 pub fn validate(s: &Setting, value: &str) -> Result<String, String> {
     match s.kind {
         Kind::Choice(c) => c.iter().find(|(v, _)| *v == value).map(|(v, _)| v.to_string()).ok_or_else(|| {
-            format!("„{value}“ ist für {} nicht erlaubt (erlaubt: {})", s.key, c.iter().map(|(v, _)| *v).collect::<Vec<_>>().join(", "))
+            tf!(
+                "„{value}“ ist für {} nicht erlaubt (erlaubt: {})",
+                "“{value}” is not allowed for {} (allowed: {})",
+                s.key,
+                c.iter().map(|(v, _)| *v).collect::<Vec<_>>().join(", ")
+            )
         }),
         Kind::Int { min, max, .. } => match value.parse::<i64>() {
             Ok(n) if (min..=max).contains(&n) => Ok(n.to_string()),
-            _ => Err(format!("{} braucht eine ganze Zahl von {min} bis {max}", s.key)),
+            _ => Err(tf!("{} braucht eine ganze Zahl von {min} bis {max}", "{} needs a whole number from {min} to {max}", s.key)),
         },
         Kind::Bool => match value {
             "true" | "on" | "yes" | "1" => Ok("true".into()),
             "false" | "off" | "no" | "0" => Ok("false".into()),
-            _ => Err(format!("{} braucht true oder false", s.key)),
+            _ => Err(tf!("{} braucht true oder false", "{} needs true or false", s.key)),
         },
         Kind::Text => match s.backend {
             Backend::Hostname => {
@@ -458,7 +464,7 @@ pub fn validate(s: &Setting, value: &str) -> Result<String, String> {
                 if ok {
                     Ok(value.to_string())
                 } else {
-                    Err("Gerätename: 1–63 Zeichen, nur Buchstaben, Ziffern und Bindestrich (nicht am Rand)".into())
+                    Err(tr("Gerätename: 1–63 Zeichen, nur Buchstaben, Ziffern und Bindestrich (nicht am Rand)").into())
                 }
             }
             Backend::Timezone => {
@@ -469,11 +475,11 @@ pub fn validate(s: &Setting, value: &str) -> Result<String, String> {
                 if safe && Path::new("/usr/share/zoneinfo").join(value).is_file() {
                     Ok(value.to_string())
                 } else {
-                    Err(format!("Unbekannte Zeitzone „{value}“"))
+                    Err(tf!("Unbekannte Zeitzone „{value}“", "Unknown time zone “{value}”"))
                 }
             }
             Backend::Boot(f) => boot::validate(f, value),
-            _ => Err("interner Fehler: Textwert ohne Prüfung".into()),
+            _ => Err(tr("interner Fehler: Textwert ohne Prüfung").into()),
         },
     }
 }
@@ -546,8 +552,8 @@ fn run(cmd: &str, args: &[&str]) -> Result<(), String> {
     }
     match Command::new(cmd).args(args).status() {
         Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("{cmd} {} fehlgeschlagen ({s})", args.join(" "))),
-        Err(e) => Err(format!("{cmd} nicht ausführbar: {e}")),
+        Ok(s) => Err(tf!("{cmd} {} fehlgeschlagen ({s})", "{cmd} {} failed ({s})", args.join(" "))),
+        Err(e) => Err(tf!("{cmd} nicht ausführbar: {e}", "{cmd} could not be run: {e}")),
     }
 }
 
@@ -737,7 +743,7 @@ fn write_autologin(user: Option<&str>) -> Result<(), String> {
     let mut out = out.trim_end().to_string() + "\n";
     if let Some(u) = user {
         if !u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') || u.is_empty() {
-            return Err(format!("ungültiger Benutzername „{u}“"));
+            return Err(tf!("ungültiger Benutzername „{u}“", "invalid username “{u}”"));
         }
         out.push_str(&format!("\n# Automatische Anmeldung (Nocta-Einstellungen, nocta-sysconf)\n[initial_session]\ncommand = \"nocta-session\"\nuser = \"{u}\"\n"));
     }
@@ -836,7 +842,7 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
         }
         Backend::ShellVar(file, name, map) => {
             if s.key.starts_with("snapshots.") && !path("/etc/snapper/configs/root").exists() {
-                return Err("System-Snapshots sind nicht eingerichtet (kein Btrfs-Root mit snapper)".into());
+                return Err(tr("System-Snapshots sind nicht eingerichtet (kein Btrfs-Root mit snapper)").into());
             }
             let v = match map {
                 Some((on, off)) => {
@@ -858,7 +864,7 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
         Backend::Boot(f) => boot::set(f, &value),
         Backend::AptPeriodic => {
             if !path("/usr/bin/unattended-upgrade").exists() {
-                return Err("unattended-upgrades ist nicht installiert".into());
+                return Err(tr("unattended-upgrades ist nicht installiert").into());
             }
             let n = if value == "true" { "1" } else { "0" };
             write_atomic(
@@ -873,11 +879,16 @@ pub fn apply(s: &Setting, value: &str) -> Result<(), String> {
         }
         Backend::Locale => {
             ensure_locale(&value)?;
-            set_shell_var(&path("/etc/default/locale"), "LANG", &value)
+            set_shell_var(&path("/etc/default/locale"), "LANG", &value)?;
+            // Ohne UEFI oder bei vollem EFI-Speicher zählt trotzdem die Sprache des Systems
+            if let Err(e) = boot::sync_language() {
+                eprintln!("nocta-sysconf: Sprache des Boot-Managers: {e}");
+            }
+            Ok(())
         }
         Backend::Autologin => {
             if value == "true" {
-                let u = invoking_user().ok_or("Benutzer für die automatische Anmeldung unbekannt (weder pkexec noch sudo)")?;
+                let u = invoking_user().ok_or(tr("Benutzer für die automatische Anmeldung unbekannt (weder pkexec noch sudo)"))?;
                 write_autologin(Some(&u))
             } else {
                 write_autologin(None)
@@ -953,19 +964,24 @@ fn remove_key(file: &str, section: &str, key: &str) -> Result<(), String> {
     write_atomic(&p, &out)
 }
 
+/// Eingestellte Systemsprache (nicht die des Aufrufers), ab Werk Deutsch
+fn system_locale() -> String {
+    shell_var(&path("/etc/default/locale"), "LANG").unwrap_or_else(|| "de_DE.UTF-8".into())
+}
+
 /// Alle Einstellungen als JSON (für die Einstellungen-App).
 pub fn describe_all() -> serde_json::Value {
     let items: Vec<serde_json::Value> = SETTINGS
         .iter()
         .map(|s| {
             let mut o = serde_json::json!({
-                "key": s.key, "group": s.group, "label": s.label, "help": s.help,
+                "key": s.key, "group": s.group, "label": tr(s.label), "help": tr(s.help),
                 "value": get(s), "default": s.default,
             });
             match s.kind {
                 Kind::Choice(c) => {
                     o["type"] = "choice".into();
-                    o["choices"] = c.iter().map(|(v, l)| serde_json::json!({"value": v, "label": l})).collect();
+                    o["choices"] = c.iter().map(|(v, l)| serde_json::json!({"value": v, "label": tr(l)})).collect();
                 }
                 Kind::Int { min, max, unit } => {
                     o["type"] = "int".into();

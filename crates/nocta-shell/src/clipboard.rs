@@ -8,6 +8,7 @@
 
 use crate::wallpaper;
 use nocta_design::picture;
+use nocta_i18n::{tf, tr};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -75,8 +76,8 @@ impl Entry {
         q.is_empty()
             || match &self.kind {
                 Kind::Text(t) => t.to_lowercase().contains(&q),
-                Kind::Image(_) => any(&["bild", "foto", "screenshot", "bildschirmfoto"]),
-                Kind::Files(f) => any(&["datei"]) || f.iter().any(|p| p.to_string_lossy().to_lowercase().contains(&q)),
+                Kind::Image(_) => any(&["bild", "foto", "screenshot", "bildschirmfoto", "picture", "photo", "image"]),
+                Kind::Files(f) => any(&["datei", "file"]) || f.iter().any(|p| p.to_string_lossy().to_lowercase().contains(&q)),
             }
     }
 }
@@ -277,7 +278,7 @@ pub fn store() -> Result<(), String> {
 }
 
 fn store_current() -> Result<(), String> {
-    let dir = dir().ok_or("kein HOME")?;
+    let dir = dir().ok_or(tr("kein HOME"))?;
     let types = paste(&["--list-types"]).unwrap_or_default();
     let types: Vec<String> = String::from_utf8_lossy(&types).lines().map(str::to_string).collect();
     for (mime, ext) in candidates(&types) {
@@ -288,7 +289,7 @@ fn store_current() -> Result<(), String> {
             _ => !data.iter().all(u8::is_ascii_whitespace),
         };
         if usable {
-            return add(&dir, ext, &data).map_err(|e| format!("Verlauf nicht gespeichert: {e}"));
+            return add(&dir, ext, &data).map_err(|e| tf!("Verlauf nicht gespeichert: {e}", "History not saved: {e}"));
         }
     }
     Ok(())
@@ -296,7 +297,7 @@ fn store_current() -> Result<(), String> {
 
 /// Verlauf sammeln, bis die Sitzung endet. Läuft schon einer, passiert nichts.
 pub fn watch() -> Result<(), String> {
-    let dir = dir().ok_or("kein HOME")?;
+    let dir = dir().ok_or(tr("kein HOME"))?;
     let fresh = !dir.exists();
     private_dir(&dir).map_err(|e| e.to_string())?;
     let lock = std::fs::File::create(dir.join(".lock")).map_err(|e| e.to_string())?;
@@ -336,7 +337,7 @@ pub fn copy(e: &Entry) -> std::io::Result<()> {
     let file = std::fs::File::open(&e.path)?;
     let done = Command::new("wl-copy").args(["--type", e.mime()]).stdin(file).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
     if !done.success() {
-        return Err(std::io::Error::other("wl-copy fehlgeschlagen"));
+        return Err(std::io::Error::other(tr("wl-copy fehlgeschlagen")));
     }
     Ok(())
 }

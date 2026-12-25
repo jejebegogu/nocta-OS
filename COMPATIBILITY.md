@@ -1195,7 +1195,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   MsiUseFeatureExA/W (Tabelle PublishComponent); alle Ordinalzahlen 5 bis 294. **Melden E_NOTIMPL,
   weil es den Fehlerdienst nicht gibt:** RegisterApplicationRecoveryCallback, UnregisterApplicationRecoveryCallback,
   WerRegisterFile, WerUnregisterFile, WerRegisterMemoryBlock, WerUnregisterMemoryBlock. Grenzen: KI-PE-075.
-- **Startbedarf moderner Programme (2026-12-25, D-160, Test `modern_runtime`, 64/32 Bit):**
+- **Startbedarf moderner Programme (2026-12-25, D-161, Test `modern_runtime`, 64/32 Bit):**
   **combase:** RoGetActivationFactory und RoActivateInstance für Klassen, die das Manifest des Programms nennt (in der EXE
   oder als `Programm.exe.manifest` daneben); GetRestrictedErrorInfo, SetRestrictedErrorInfo. HSTRINGs haben den
   öffentlichen Aufbau aus C++/WinRT, Programme legen sie auch selbst an. **normaliz, kernel32:** IdnToAscii, IdnToUnicode,
