@@ -19,6 +19,7 @@ mod display;
 mod dnd;
 mod drm;
 mod freeze;
+mod gestures;
 mod glass;
 mod gpu_glass;
 mod gpu_wach;

@@ -736,6 +736,8 @@ Window {
                     onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
                     speed: win.st.touchpad && win.st.touchpad.speed ? win.st.touchpad.speed : 1
                     onSpeedPicked: (v) => ctl.set("scroll_speed", v.toString())
+                    gestures: !!win.st.touchpad && win.st.touchpad.gestures === true
+                    onGesturesPicked: (on) => ctl.set("touchpad_gestures", on ? "on" : "off")
                     Layout.fillWidth: true
                 }
 

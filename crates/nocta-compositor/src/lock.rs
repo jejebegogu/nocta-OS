@@ -56,6 +56,7 @@ impl SessionLockHandler for Nocta {
     fn lock(&mut self, confirmation: SessionLocker) {
         tracing::info!("Sitzung wird gesperrt");
         self.end_freeze();
+        self.switcher = None;
         // Alte (tote) Lock-Surfaces verwerfen, falls ein neuer Client nach einem Absturz übernimmt.
         self.lock.surfaces.retain(|(_, s)| s.alive());
         self.lock.status = LockStatus::Pending(confirmation);
