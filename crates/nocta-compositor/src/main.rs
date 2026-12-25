@@ -21,6 +21,7 @@ mod freeze;
 mod glass;
 mod gpu_glass;
 mod grabs;
+mod group;
 mod handlers;
 mod headless;
 mod headless_gles;

@@ -468,17 +468,16 @@ impl Nocta {
         self.needs_redraw = true;
     }
 
-    /// Zuletzt minimiertes Fenster an alter Stelle zurückholen und fokussieren.
+    /// Zuletzt minimiertes Fenster (samt Gruppe) an alter Stelle zurückholen und fokussieren.
     pub fn restore_minimized(&mut self) -> bool {
-        let Some((window, loc)) = self.minimized.pop() else { return false };
-        self.space.map_element(window.clone(), loc, true);
-        self.start_restore_anim(&window);
-        self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        let Some((window, _)) = self.minimized.last().cloned() else { return false };
+        self.raise_group(&window);
         true
     }
 
     /// Dock-Klick auf eine App (`app_id`): fokussiertes Fenster der App → minimieren;
     /// sichtbares Fenster → nach vorn; sonst zuletzt minimiertes Fenster der App zurückholen.
+    /// Eingerastete Nachbarn kommen und gehen mit (group.rs).
     /// `None`, wenn die App kein Fenster hat (dann startet das Dock sie).
     pub fn activate_app(&mut self, app_id: &str) -> Option<&'static str> {
         let id_of = |w: &Window| {
@@ -500,17 +499,14 @@ impl Nocta {
         if let Some(top) = visible.last() {
             let is_focused = top.wl_surface().is_some_and(|s| focused.as_ref() == Some(&*s));
             if is_focused {
-                self.minimize_window(&top.clone());
+                self.minimize_group(&top.clone());
                 return Some("minimized");
             }
-            self.focus_window(&top.clone(), smithay::utils::SERIAL_COUNTER.next_serial());
+            self.raise_group(&top.clone());
             return Some("focused");
         }
-        let idx = self.minimized.iter().rposition(|(w, _)| id_of(w) == app_id)?;
-        let (window, loc) = self.minimized.remove(idx);
-        self.space.map_element(window.clone(), loc, true);
-        self.start_restore_anim(&window);
-        self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
+        let window = self.minimized.iter().rev().map(|(w, _)| w).find(|w| id_of(w) == app_id).cloned()?;
+        self.raise_group(&window);
         Some("restored")
     }
 

@@ -6,7 +6,7 @@
 //!   Viertel bzw. maximieren / alte Größe (snap.rs)
 //! - Strg+Alt+F1…F12: virtuelles Terminal wechseln (DRM)
 //! - Super+Umschalt+E: Sitzung beenden
-//! - Super+M: Minimieren, Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
+//! - Super+M: Minimieren (samt eingerasteten Nachbarn, group.rs), Super+Umschalt+M: zuletzt minimiertes Fenster zurückholen
 //! - Super+Leertaste oder Super kurz antippen: Launcher öffnen/schließen
 //! - Super+Umschalt+←/→: Fenster auf den Bildschirm links/rechts schieben
 //! - Alt+Tab / Alt+Umschalt+Tab: zwischen Fenstern wechseln, Escape bricht ab (switcher.rs)
@@ -709,7 +709,14 @@ impl Nocta {
                             let max = decorations::is_maximized(&window);
                             self.set_maximized(&window, !max);
                         }
-                        crate::chrome::Button::Minimize => self.minimize_window(&window),
+                        // Mit Umschalt nur dieses Fenster, sonst samt eingerasteten Nachbarn
+                        crate::chrome::Button::Minimize => {
+                            if self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift) {
+                                self.minimize_window(&window)
+                            } else {
+                                self.minimize_group(&window)
+                            }
+                        }
                         crate::chrome::Button::Pin => self.toggle_pin(&window),
                     }
                     return;
@@ -886,7 +893,7 @@ impl Nocta {
         };
         match a {
             Action::CloseWindow => self.request_close(&window),
-            Action::Minimize => self.minimize_window(&window),
+            Action::Minimize => self.minimize_group(&window),
             Action::MoveToOutput(dir) => self.move_to_output(&window, dir),
             Action::Snap(dx, dy) => self.snap_key(&window, (dx, dy)),
             Action::Restore
@@ -949,6 +956,7 @@ impl Nocta {
             self.set_maximized(window, false);
         }
         let Some(loc) = self.space.element_location(window) else { return };
+        WindowData::get(window).group.set(None);
         let size = window.geometry().size;
         let fx = (loc.x - from.loc.x) as f64 / from.size.w.max(1) as f64;
         let fy = (loc.y - from.loc.y) as f64 / from.size.h.max(1) as f64;

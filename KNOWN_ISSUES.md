@@ -909,3 +909,8 @@ Nutzern seltener auftritt (https://github.com/NVIDIA/open-gpu-kernel-modules/iss
 direct=true“. Auf anderen Karten ist es an und auf Hardware noch nicht gesehen; `off` schaltet es ab.
 Ob der Treiber den hohen Rang gewährt, zeigen „EGL context created priority=…“ und „Hauptthread läuft mit
 Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werden immer kopiert.
+
+## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
+Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
+X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und
+überleben das Abmelden nicht.

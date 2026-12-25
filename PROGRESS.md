@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-24.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-25 · Eingerastete Fenster als Gruppe (D-143)
+- Nebeneinander eingerastete Fenster kommen mit Alt+Tab und Dock zusammen und minimieren zusammen; die
+  Layout-Auswahl oben kommt nach 120 statt 400 ms. Nachweis: `snapped_windows_switch_and_minimize_as_a_group`,
+  Bild bei 3440×1440 mit vier Terminals. Auf echter Hardware nicht geprüft.
 ### 2026-12-25 · Dialoge bleiben über ihrem Fenster (Design-Thread)
 - Compositor: Dialoge (xdg_toplevel.set_parent, und der Dateidialog von Nocta, der zum beim Öffnen
   fokussierten Fenster gehört) öffnen mittig über ihrem Fenster. Ein Klick auf das Fenster hebt es
