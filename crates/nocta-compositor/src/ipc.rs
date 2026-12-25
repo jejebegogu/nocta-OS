@@ -583,6 +583,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 "rotate": c.rotate, "osk": c.osk.name(), "dots": c.dots, "dots_visible": state.touch.dots.count(),
                 "orientation": state.tablet.orientation.map(crate::outputs::transform_name)})
         }
+        // Laptopdeckel (lid.rs): lesen; "closed" stellt den Schalter nach (Tests)
+        Some("lid") => {
+            if let Some(closed) = req.get("closed").and_then(Value::as_bool) {
+                state.set_lid(closed);
+            }
+            json!({"ok": true, "closed": state.lid_closed, "dark": state.idle.lid_dark})
+        }
         // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures" (bool), "speed" oder "wheel_speed"
         // (0,25 … 3) setzen und speichern
         Some("touchpad") => {
@@ -666,6 +673,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let time = state.start_time.elapsed().as_millis() as u32;
             let kc = smithay::input::keyboard::Keycode::new(code as u32 + 8);
             state.note_activity();
+            if req.get("state").and_then(Value::as_str) == Some("press") {
+                state.lid_key();
+            }
             match req.get("state").and_then(Value::as_str) {
                 Some("press") => state.keyboard_key(kc, KeyState::Pressed, time),
                 Some("release") => state.keyboard_key(kc, KeyState::Released, time),

@@ -157,6 +157,7 @@ impl Nocta {
         self.osk_text_changed();
         self.sensor_update();
         self.apply_rotation();
+        self.lid_changed();
     }
 
     pub fn set_orientation(&mut self, t: Transform) {

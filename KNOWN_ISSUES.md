@@ -997,3 +997,8 @@ X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelt
 - Titel im einfachen Textmenü von systemd-boot („sicherer Grafikmodus“).
 - Protokolle, Startfehler auf der Konsole und Hilfetexte der Befehle; das ist Absicht.
 - Ordner im Persönlichen Ordner (Bilder, Dokumente) behalten den Namen, mit dem sie angelegt wurden.
+
+## KI-POWER-001 · Zuklappen: Bereitschaft am Framework Laptop 12 ungeklärt (2026-12-25)
+Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headless mit nachgestelltem Schalter. Warum der
+Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
+Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.

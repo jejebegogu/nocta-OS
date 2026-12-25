@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Kernelzeilen, die bei Rucklern helfen (klein geschrieben verglichen)
-const KERNEL: [&str; 16] = [
+const KERNEL: [&str; 21] = [
     "nvrm",
     "nvidia",
     "xid",
@@ -27,6 +27,12 @@ const KERNEL: [&str; 16] = [
     "mce",
     "throttl",
     "out of memory",
+    // Zuklappen und Bereitschaft (D-159)
+    "pm: ",
+    "suspend",
+    "systemd-logind",
+    "systemd-sleep",
+    "failed to put system to sleep",
 ];
 
 fn home() -> PathBuf {
@@ -83,7 +89,7 @@ fn kernel_lines(text: &str) -> Vec<String> {
         .lines()
         .filter(|l| {
             let l = l.to_lowercase();
-            KERNEL.iter().any(|k| l.contains(k)) && !l.contains("serialnumber:") && !l.contains("uuid")
+            KERNEL.iter().any(|k| l.contains(k)) && !l.contains("serialnumber:") && !l.contains("uuid") && !l.contains("of user")
         })
         .map(str::to_string)
         .collect();
@@ -240,6 +246,37 @@ fn documents() -> PathBuf {
     run("xdg-user-dir", &["DOCUMENTS"]).map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(home)
 }
 
+/// Alles, woran die Bereitschaft beim Zuklappen hängen kann: Deckelschalter, logind, Sperren
+/// anderer Programme, letzter Fehlschlag des Kernels
+fn power() -> String {
+    let mut out = String::new();
+    for p in children(Path::new("/proc/acpi/button/lid")) {
+        out += &tf!(
+            "Deckel laut ACPI: {}\n",
+            "Lid according to ACPI: {}\n",
+            std::fs::read_to_string(p.join("state")).unwrap_or_default().trim()
+        );
+    }
+    let lid = crate::ipc_timeout(&json!({"cmd": "lid"}), 3000).unwrap_or_default();
+    out += &tf!("Deckel laut Compositor: {lid}\n", "Lid according to compositor: {lid}\n");
+    let mut args = vec!["get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager"];
+    let props = ["HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked", "LidClosed", "Docked", "OnExternalPower"];
+    args.extend(props);
+    let values = run("busctl", &args).unwrap_or_default();
+    for (k, v) in props.iter().zip(values.lines()) {
+        out += &format!("logind {k}: {v}\n");
+    }
+    for f in ["state", "mem_sleep"] {
+        out += &format!("/sys/power/{f}: {}\n", std::fs::read_to_string(Path::new("/sys/power").join(f)).unwrap_or_default().trim());
+    }
+    for f in ["success", "fail", "last_failed_dev", "last_failed_errno", "last_failed_step"] {
+        let v = std::fs::read_to_string(Path::new("/sys/power/suspend_stats").join(f)).unwrap_or_default();
+        out += &tf!("Bereitschaft {f}: {}\n", "Sleep {f}: {}\n", v.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    out += &run("systemd-inhibit", &["--list", "--no-pager"]).unwrap_or_default();
+    out
+}
+
 /// Kurzauskunft für die Einstellungen: {"ok", "graphics", "software"}
 pub fn status() -> Value {
     let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
@@ -296,15 +333,27 @@ pub fn create() -> Result<PathBuf, String> {
         let text = std::fs::read(state.join(f)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         section(title, session_lines(&text).join("\n"));
     }
+    section(tr("Deckel und Bereitschaft"), power());
     // Das Kernelprotokoll darf nur der Verwalter lesen: ohne Recht fragt polkit einmal nach dem Passwort
-    let j = ["-k", "-b", "--no-pager", "--no-hostname", "-o", "short-precise"];
+    let j = [
+        "-b",
+        "--no-pager",
+        "--no-hostname",
+        "-o",
+        "short-precise",
+        "_TRANSPORT=kernel",
+        "+",
+        "_SYSTEMD_UNIT=systemd-logind.service",
+        "+",
+        "_SYSTEMD_UNIT=systemd-suspend.service",
+    ];
     let kernel = run("journalctl", &j).filter(|t| t.lines().count() > 5).or_else(|| {
         let mut a = vec!["journalctl"];
         a.extend_from_slice(&j);
         run("pkexec", &a)
     });
     section(
-        tr("Kernel (Grafik, USB, Eingabe)"),
+        tr("Kernel (Grafik, USB, Eingabe, Bereitschaft)"),
         match kernel {
             Some(k) => kernel_lines(&k).join("\n"),
             None => tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(),
