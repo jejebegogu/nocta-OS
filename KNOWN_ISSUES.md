@@ -795,7 +795,7 @@ noch nicht angesehen.
 ## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
 Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
 rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
-weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-162; ändert die Seite
+weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-163; ändert die Seite
 in jedem Bild mehr als das Video (z. B. dauernd laufender Farbschein drumherum), ist dieser Rand mit im Bild, und
 kurz nach dem Scrollen kann es das ganze Fenster sein, bis die Lage feststeht. Geprüft mit Chrome und einer
 nachgebauten Videoseite, nicht mit YouTube selbst. Spiele und Animationen

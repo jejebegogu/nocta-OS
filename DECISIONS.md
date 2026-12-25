@@ -1877,6 +1877,18 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
+## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+**Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
+(D-056), das Video darin ist winzig.
+**Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
+das meist genau seine Fläche. `video_area.rs` zählt je Fenster mit, die häufigste Fläche gilt als Video und füllt das
+schwebende Bild. Fast ganzes Fenster geändert (Scrollen, neue Seite): Zählung beginnt neu. Wandert das Video in der
+Seite, zieht der Ausschnitt nach. Ohne eindeutige Fläche bleibt es beim ganzen Fenster (z. B. mpv, dort ist das
+richtig). Die Ecken sind jetzt auch im Bild rund (GPU).
+**Alternativen:** Umbra beim Minimieren selbst auf Chromiums Bild-in-Bild umschalten (verworfen: Chromium verlangt dafür
+einen Klick oder ein Kürzel des Nutzers, Videos aus eingebetteten Seiten blieben außen vor, Firefox auch).
+**Folgen:** KI-COMP-015.
+
 ## D-160 · 2026-12-25 · angenommen · Nocta auf Deutsch und Englisch
 **Kontext:** Der Nutzer will das ganze System auf Englisch. Die Spracheinstellung setzte nur `LANG` für fremde Programme,
 Noctas eigene Texte standen fest auf Deutsch im Quelltext.
@@ -1900,14 +1912,15 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
 
-## D-162 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
-**Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
-(D-056), das Video darin ist winzig.
-**Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
-das meist genau seine Fläche. `video_area.rs` zählt je Fenster mit, die häufigste Fläche gilt als Video und füllt das
-schwebende Bild. Fast ganzes Fenster geändert (Scrollen, neue Seite): Zählung beginnt neu. Wandert das Video in der
-Seite, zieht der Ausschnitt nach. Ohne eindeutige Fläche bleibt es beim ganzen Fenster (z. B. mpv, dort ist das
-richtig). Die Ecken sind jetzt auch im Bild rund (GPU).
-**Alternativen:** Umbra beim Minimieren selbst auf Chromiums Bild-in-Bild umschalten (verworfen: Chromium verlangt dafür
-einen Klick oder ein Kürzel des Nutzers, Videos aus eingebetteten Seiten blieben außen vor, Firefox auch).
-**Folgen:** KI-COMP-015.
+## D-162 · 2026-12-26 · angenommen · Widget „Nocta-Bau“ liest den Stand der Bau-VM ohne GitHub
+**Kontext:** Der Nutzer möchte sehen, woran die Bau-VM (D-151) gerade arbeitet, und sie dort pausieren. Das Repo
+`nocta-bau` ist privat, Zugangsdaten sollen nicht auf den PC.
+**Entscheidung:** Der Bau meldet sich selbst: `packaging/pc-bau/melden.sh` schreibt bei jedem Schritt eine Zeile
+`NOCTA-LAUF: {JSON}` auf die serielle Konsole der VM, QEMU legt sie in `konsole.log` ab, das Widget liest das Ende der
+Datei. Jede Zeile enthält alles (Änderung, Schritt, Beginn, Lauf), eine zerrissene zählt nicht. Ob die VM läuft, sagt
+`systemctl --user`. Vorhandene VMs brauchen keine neue Einrichtung, die Meldungen kommen mit dem gebauten Stand. Im Menü
+steht das Widget nur, wo `nocta-bau.service` eingerichtet ist.
+**Grenzen:** Gezeigt wird der Schritt, kein Prozentwert. Mit jedem Start der VM beginnt das Protokoll neu. Ob der Runner
+bei GitHub angemeldet ist, weiß das Widget nicht.
+**Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
+(verworfen: VM neu einrichten, weniger abgeschottet).

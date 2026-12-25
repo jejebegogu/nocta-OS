@@ -22,6 +22,7 @@ pub enum Kind {
     Notes,
     System,
     Calc,
+    Build,
 }
 
 /// Innenabstand eines Widgets
@@ -33,7 +34,7 @@ const TOP: i32 = 56;
 const BOTTOM: i32 = 96;
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Clock,
         Kind::Media,
         Kind::Weather,
@@ -44,7 +45,13 @@ impl Kind {
         Kind::Notes,
         Kind::System,
         Kind::Calc,
+        Kind::Build,
     ];
+
+    /// Was man neu hinzufügen kann: „Nocta-Bau“ nur, wo die Bau-VM eingerichtet ist
+    pub fn offered() -> impl Iterator<Item = Kind> {
+        Kind::ALL.into_iter().filter(|k| *k != Kind::Build || crate::build_vm::installed())
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -58,6 +65,7 @@ impl Kind {
             Kind::Notes => "notes",
             Kind::System => "system",
             Kind::Calc => "calc",
+            Kind::Build => "build",
         }
     }
 
@@ -73,6 +81,7 @@ impl Kind {
             Kind::Notes => tr("Notizzettel"),
             Kind::System => tr("Auslastung"),
             Kind::Calc => tr("Taschenrechner"),
+            Kind::Build => tr("Nocta-Bau"),
         }
     }
 
@@ -100,6 +109,7 @@ impl Kind {
             Kind::Calendar => (228.0, 218.0),
             Kind::Notes => (228.0, 189.0),
             Kind::System => (228.0, 154.0),
+            Kind::Build => (pages::WIDTH - 32.0, 134.0),
             Kind::Calc => (264.0, Page::Calc.height()),
             Kind::Agenda => (pages::WIDTH - 32.0, Page::Agenda.height()),
             _ => (pages::WIDTH - 32.0, self.page().map_or(150.0, Page::height)),
@@ -324,6 +334,7 @@ pub fn draw(v: &View, fx: &mut Fx<Hit>, k: f32) -> (Canvas, Vec<(Rect, Hit)>) {
         (_, Kind::Clock) => pages::clock(&mut ui, r),
         (_, Kind::Calendar) => pages::calendar(&mut ui, r, v.live),
         (_, Kind::System) => pages::system(&mut ui, r, v.live),
+        (_, Kind::Build) => pages::build(&mut ui, r, v.live, &v.frame),
         _ => {
             pages::note(&mut ui, r, &v.note.text, v.focus.then_some(v.note.caret), v.caret_on);
         }
@@ -452,6 +463,47 @@ mod tests {
             }
             if let Some(d) = &dir {
                 c.pm.save_png(d.join(format!("w-{}.png", kind.id()))).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn build_widget_offers_only_what_works_now() {
+        use crate::build_vm::{End, Job, State, Vm};
+        if crate::text::font(crate::text::Weight::Medium).is_none() {
+            return;
+        }
+        let live = Live::new(Handle::fixed(None));
+        let now = crate::timers::now_ms() / 1000;
+        let job = |end| Job {
+            title: "Dock: Der Pfeil zum Verschieben ist nicht mehr abgeschnitten".into(),
+            sha: "872e36e".into(),
+            step: 3,
+            start: now - 12 * 60,
+            at: now - 60,
+            run: 77,
+            end,
+        };
+        let (log, pause, start) = (Hit::BuildLog, Hit::BuildPause, Hit::BuildStart);
+        let dir = std::env::var_os("NOCTA_DUMP_WIDGETS").map(PathBuf::from);
+        for (name, vm, job, want) in [
+            ("baut", Vm::On, Some(job(None)), vec![log, pause]),
+            ("fertig", Vm::On, Some(job(Some(End::Good))), vec![log, pause]),
+            ("gescheitert", Vm::On, Some(job(Some(End::Bad))), vec![log, pause]),
+            ("wartet", Vm::On, None, vec![log, pause]),
+            ("pausiert", Vm::Off, None, vec![log, start]),
+            ("haelt-an", Vm::Stopping, None, vec![log]),
+            ("startet-nicht", Vm::Failed, None, vec![log, start]),
+            ("fehlt", Vm::Missing, None, vec![]),
+        ] {
+            *live.build.lock().unwrap() = State { vm, job };
+            let frame = Frame { time: 0.0, levels: Default::default() };
+            let note = Note::default();
+            let v = View { kind: Kind::Build, live: &live, frame, note: &note, focus: false, caret_on: false, lifted: false };
+            let (c, hits) = draw(&v, &mut Fx::default(), 2.0);
+            assert_eq!(hits.iter().map(|h| h.1).collect::<Vec<_>>(), want, "{name}");
+            if let Some(d) = &dir {
+                c.pm.save_png(d.join(format!("bau-{name}.png"))).unwrap();
             }
         }
     }
