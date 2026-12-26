@@ -121,7 +121,7 @@ impl Nocta {
             Some(AxisSource::Finger | AxisSource::Continuous) => {
                 c.speed * pointer.current_focus().map(|s| self.toolkit(&s).factor()).unwrap_or(1.0)
             }
-            _ => c.wheel_speed,
+            _ => c.speed,
         };
         scale(&mut frame, f);
         pointer.axis(self, frame);

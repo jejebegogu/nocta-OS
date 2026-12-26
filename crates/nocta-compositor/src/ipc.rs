@@ -13,7 +13,7 @@
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
-//! `"wheel_speed"`, `"gestures"`: setzen),
+//! `"gestures"`: setzen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -586,22 +586,20 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             json!({"ok": true, "closed": state.lid_closed, "dark": state.idle.lid_dark})
         }
-        // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures" (bool), "speed" oder "wheel_speed"
-        // (0,25 … 3) setzen und speichern
+        // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures" (bool) oder "speed" (0,25 … 3)
+        // setzen und speichern
         Some("touchpad") => {
             let mut c = state.touchpad.config;
-            let speed = |k: &str| req.get(k).and_then(Value::as_f64).and_then(crate::touchpad::valid_speed);
             c.natural_scroll = req.get("natural_scroll").and_then(Value::as_bool).unwrap_or(c.natural_scroll);
             c.gestures = req.get("gestures").and_then(Value::as_bool).unwrap_or(c.gestures);
-            c.speed = speed("speed").unwrap_or(c.speed);
-            c.wheel_speed = speed("wheel_speed").unwrap_or(c.wheel_speed);
+            c.speed = req.get("speed").and_then(Value::as_f64).and_then(crate::touchpad::valid_speed).unwrap_or(c.speed);
             if c != state.touchpad.config {
                 if let Err(e) = state.set_touchpad_config(c) {
                     return json!({"ok": false, "error": e});
                 }
             }
             json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll,
-                "speed": c.speed, "wheel_speed": c.wheel_speed, "gestures": c.gestures})
+                "speed": c.speed, "gestures": c.gestures})
         }
         // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
         Some("osk") => {

@@ -2196,3 +2196,11 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 **Alternativen:** `autoconnect-retries=0` (verworfen: versucht es ohne Pause und hilft nach einer abgelehnten Anmeldung nicht);
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
+
+## D-185 · 2026-12-26 · angenommen · Ein Scrolltempo für Touchpad und Mausrad
+**Kontext:** D-156 hatte zwei Regler. Der Nutzer wollte einen globalen und meldet, dass „Mausrad“ auch das Touchpad trifft.
+Im Code ließ sich das nicht nachstellen: Fingerscrollen nahm immer den Touchpad-Wert.
+**Entscheidung:** Ein Wert `speed` für jede Scrollquelle, ein Regler im eigenen Abschnitt „Scrollen“. War früher nur
+`wheel_speed` verstellt, gilt dieser Wert weiter.
+**Alternativen:** Zwei Regler besser beschriften (verworfen: nicht der gewünschte globale).
+**Folgen:** Touchpad und Mausrad lassen sich nicht mehr getrennt einstellen.

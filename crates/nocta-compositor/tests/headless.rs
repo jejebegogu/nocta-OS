@@ -1183,9 +1183,9 @@ fn touchpad_scroll_direction_is_saved() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "touchpad"}))["natural_scroll"], true);
     let saved = std::fs::read_to_string(c.runtime.join("nocta/touchpad")).unwrap();
-    assert_eq!(saved, "natural_scroll=on\nspeed=1\nwheel_speed=1\ngestures=off\n");
-    let r = ipc(&c, serde_json::json!({"cmd": "touchpad", "speed": 0.5, "wheel_speed": 9}));
-    assert_eq!((r["natural_scroll"].as_bool(), r["speed"].as_f64(), r["wheel_speed"].as_f64()), (Some(true), Some(0.5), Some(3.0)), "{r}");
+    assert_eq!(saved, "natural_scroll=on\nspeed=1\ngestures=off\n");
+    let r = ipc(&c, serde_json::json!({"cmd": "touchpad", "speed": 0.5}));
+    assert_eq!((r["natural_scroll"].as_bool(), r["speed"].as_f64()), (Some(true), Some(0.5)), "{r}");
 }
 
 #[test]
