@@ -10,11 +10,55 @@ static int fail(const char *what, LONG r) {
     return 1;
 }
 
+/* Viele Einträge, während andere Prozesse dasselbe tun: anlegen, ändern, löschen; am Ende zählen */
+static int viele(const char *wer, int alle) {
+    enum { N = 700 };
+    HKEY top, k;
+    char name[80], text[200];
+    int i, fehler = 0, da = 0;
+    DWORD v, cb, t = GetTickCount();
+    if (alle) {
+        DWORD unter = 0;
+        for (const char *w = wer; *w; w++) {
+            sprintf(name, "Software\\NoctaViele\\%c", *w);
+            if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, name, 0, KEY_READ, &top)) return 1;
+            RegQueryInfoKeyA(top, 0, 0, 0, &unter, 0, 0, 0, 0, 0, 0, 0);
+            da += unter;
+            for (i = 0; i < N; i++) {
+                sprintf(name, "Schluessel %d", i), cb = 4, v = 0;
+                if (RegOpenKeyExA(top, name, 0, KEY_READ, &k)) { fehler++; continue; }
+                if (RegQueryValueExA(k, "Zahl", 0, 0, (BYTE *)&v, &cb) || v != (DWORD)i + 1) fehler++;
+                if (RegQueryValueExA(k, "Weg", 0, 0, 0, 0) != ERROR_FILE_NOT_FOUND) fehler++;
+                RegCloseKey(k);
+            }
+            RegCloseKey(top);
+        }
+        printf("viele %d fehler %d\n", da, fehler);
+        return fehler;
+    }
+    sprintf(name, "Software\\NoctaViele\\%s", wer);
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, name, 0, 0, 0, KEY_ALL_ACCESS, 0, &top, 0)) return 1;
+    memset(text, 'x', sizeof text), text[199] = 0;
+    for (i = 0; i < N; i++) {
+        sprintf(name, "Schluessel %d", i);
+        fehler += RegCreateKeyExA(top, name, 0, 0, 0, KEY_ALL_ACCESS, 0, &k, 0) != 0;
+        v = i, fehler += RegSetValueExA(k, "Zahl", 0, REG_DWORD, (BYTE *)&v, 4) != 0;
+        fehler += RegSetValueExA(k, "Weg", 0, REG_SZ, (BYTE *)text, sizeof text) != 0;
+        v = i + 1, fehler += RegSetValueExA(k, "Zahl", 0, REG_DWORD, (BYTE *)&v, 4) != 0;
+        fehler += RegDeleteValueA(k, "Weg") != 0;
+        RegCloseKey(k);
+    }
+    fprintf(stderr, "%s: %lu ms\n", wer, (unsigned long)(GetTickCount() - t));
+    return fehler;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "write";
     HKEY k;
     DWORD disp = 0;
     LONG r;
+    if (!strcmp(mode, "viele") && argc > 2) return viele(argv[2], 0);
+    if (!strcmp(mode, "zaehlen") && argc > 2) return viele(argv[2], 1);
     if (!strcmp(mode, "write")) {
         r = RegCreateKeyExW(HKEY_CURRENT_USER, KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, &disp);
         if (r) return fail("RegCreateKeyExW", r);

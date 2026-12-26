@@ -215,6 +215,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-087** · Verzeichnis der bekannten Ordner (KnownFolderManager, seit 2026-12-26): kennt 45 feste Ordner. Eigene
+  Ordner anmelden (RegisterFolder) und Ordner verlegen (Redirect, SetPath) melden E_NOTIMPL, virtuelle Ordner fehlen.
 - **KI-PE-086** · Verknüpfungen (seit 2026-12-26): GetFileAttributes, GetFileAttributesEx und FindFirstFile melden eine
   Verknüpfung nur dann als solche (FILE_ATTRIBUTE_REPARSE_POINT), wenn sie auf Laufwerk C: liegt und dort hinführt. Bei
   Verknüpfungen von Linux und den Ordnern des Benutzers sehen Programme gleich das Ziel, weil viele beim Durchsuchen
@@ -225,11 +227,14 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   NDR64 fehlen und melden einen Fehler. Laufende Aufrufe lassen sich nicht abbrechen. [ptr]-Zeiger, die auf dasselbe Ziel
   zeigen, kommen als zwei Kopien an. Wirft eine Prozedur des Dienstes eine Ausnahme, beendet das den Dienst; unter Windows
   bekäme der Aufrufer sie als Fehlernummer. Geprüft gegen Stubs von widl und Microsofts Click-to-Run, nicht gegen Windows selbst.
-- **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): Umwandlungen (XSLT, transformNode), Schemas, SAX, Entitäten aus einem
-  Dokumenttyp, Adressen im Netz, Ereignisse (onreadystatechange) und Aufrufe über Namen (Skripte) fehlen und melden einen
-  Fehler. `async` lädt trotzdem sofort. Getypte Werte gibt es nur für Text, Zahlen, Wahrheitswerte, Base64 und Hex. Leerraum
-  zwischen Elementen fällt ohne preserveWhiteSpace weg und steht dann auch beim Speichern nicht mehr da. An Windows' eigenem
-  MSXML ist die Ausgabe nicht verglichen, nur an seiner Dokumentation. Es gibt nur die Klassen der Fassung 6.0.
+- **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): SAX, Entitäten aus einem Dokumenttyp, Adressen im Netz, Ereignisse
+  (onreadystatechange) und Aufrufe über Namen (Skripte) fehlen und melden einen Fehler. `async` lädt trotzdem sofort. Getypte
+  Werte gibt es nur für Text, Zahlen, Wahrheitswerte, Base64 und Hex. Leerraum zwischen Elementen fällt ohne
+  preserveWhiteSpace weg und steht dann auch beim Speichern nicht mehr da. Umwandlungen (XSLT 1.0): ohne xsl:import, xsl:include,
+  xsl:number, Attributgruppen, Zahlenmuster, Ausgabe als HTML und Skripte; eine Vorlage damit wird abgelehnt, ebenso Knoten als
+  Parameter und addObject. Schemas (XSD 1.0): ohne xs:include, xs:redefine und Grenzen für Zeitangaben, Vorgabewerte trägt
+  die Prüfung nicht ins Dokument ein, das Regelwerk selbst (getSchema) lässt sich nicht ansehen. An Windows' eigenem MSXML
+  ist die Ausgabe nicht verglichen, nur an seiner Dokumentation. Es gibt nur die Klassen der Fassung 6.0.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
   antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann.
@@ -477,8 +482,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   die Zuordnung noch nutzen; keine Symbole aus der EXE; 32-Bit-EXEs: nur Konsolenprogramme (KI-PE-014).
   In der VM nachgewiesen (Lauf zu 6a7c487, `exe=ok`): `./hallo.exe eins` startet über binfmt,
   Ausgabe und Exitcode 42 stimmen. Doppelklick (Konsolenfenster) noch nicht in der VM geprüft.
-- **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit;
-  zwei Prozesse, die gleichzeitig schreiben: der letzte gewinnt (kein Sperren). RegNotifyChangeKeyValue,
+- **KI-PE-010** · Registry (W7, D-028): eine Ablage pro Linux-Benutzer, HKLM nicht systemweit. RegNotifyChangeKeyValue,
   RegSaveKey, RegLoadKey und RegConnectRegistry zu anderen Rechnern melden einen Fehler. Es fehlen Sicherheit (RegGetKeySecurity), WOW64-Ansichten
   (KEY_WOW64_32KEY wird ignoriert), flüchtige Schlüssel (REG_OPTION_VOLATILE wird gespeichert),
   Klassen-Namen und Zeitstempel der letzten Änderung (immer 0). HKEY_CLASSES_ROOT überlagert

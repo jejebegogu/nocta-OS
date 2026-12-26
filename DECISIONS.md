@@ -2009,6 +2009,17 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-178 · 2026-12-26 · angenommen · Große Registry als Datei mit Änderungsprotokoll
+**Kontext:** Jede Änderung schrieb die ganze JSON-Datei neu (D-028). OneNotes Installer trägt tausende Werte ein, das dauerte
+Minuten. Schrieben zwei Prozesse gleichzeitig, gewann der letzte, und die Änderung des anderen war weg.
+**Entscheidung:** Ab 32 KB kommt jede Änderung als Zeile in ein Protokoll neben der Datei (`hklm.log`). Wird es lang, wandert
+sein Inhalt in die JSON-Datei. Andere Prozesse lesen nur den neuen Teil. Eine Dateisperre lässt immer nur einen Prozess lesen
+und ändern. Kleine Bestände stehen weiter ganz in der lesbaren JSON-Datei.
+**Alternativen:** SQLite (verworfen: große Abhängigkeit für eine einfache Ablage); ein eigener Registry-Dienst (verworfen:
+noch ein Prozess, der laufen muss); erst beim Ende des Programms schreiben (verworfen: nach einem Absturz fehlt alles).
+**Folgen:** Stirbt ein Prozess mitten beim Schreiben, bleibt höchstens die letzte Zeile unlesbar; sie wird übergangen. Ältere
+Fassungen von Nocta kennen das Protokoll nicht.
+
 ## D-177 · 2026-12-26 · angenommen · Entfernte Aufrufe (RPC) auf eigenem Weg, mit Microsofts Beschreibung der Parameter
 **Kontext:** Dienste von Windows-Programmen sprechen mit ihren Oberflächen über RPC, bei OneNote ist das der ganze
 Installationsdienst. Die Programme bringen Beschreibungen ihrer Parameter mit (Formatketten von MIDL); das Verpacken und der

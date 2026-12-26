@@ -1363,6 +1363,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
 - **XML-Dokumente (2026-12-26, Test `xml_documents`, 64/32 Bit):** **msxml6:** DllGetClassObject und die Klassen
   Msxml2.DOMDocument.6.0 und Msxml2.FreeThreadedDOMDocument.6.0 mit IXMLDOMDocument bis IXMLDOMDocument3, allen Knotenarten,
   Listen, Attributen, Fehlerangaben und XPath 1.0. Laden aus Text, Datei, Strom und Bytes, Speichern ebenso. Grenzen: KI-PE-084.
+  **Umwandlungen und Schemas** (Test `xml_transforms_and_schemas`, Unit-Tests in xslt.rs und xsd.rs): Klassen
+  Msxml2.XSLTemplate.6.0 und Msxml2.XMLSchemaCache.6.0, transformNode, transformNodeToObject, validate, validateNode.
+- **Bekannte Ordner (2026-12-26, Test `office_parts`, 64/32 Bit):** Klasse KnownFolderManager mit IKnownFolderManager und
+  IKnownFolder. Grenzen: KI-PE-087.
 - **Installationshilfen (2026-12-26, Test `setup_helpers`, 64/32 Bit, Unit-Tests in setupparts.rs):** **setupapi:**
   SetupIterateCabinetW. **kernel32:** CreateMemoryResourceNotification, QueryMemoryResourceNotification, IsSystemResumeAutomatic.
   **shlwapi:** PathGetArgsA/W, PathGetCharTypeA/W. **iphlpapi:** CreateSortedAddressPairs. Von Hand am Installer von OneNote

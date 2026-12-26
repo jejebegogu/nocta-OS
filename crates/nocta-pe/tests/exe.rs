@@ -1604,6 +1604,29 @@ fn win32_scrollbars() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(6));
 }
 
+/// Drei Prozesse schreiben gleichzeitig tausende Einträge (D-178): keiner geht verloren, und es geht zügig
+#[test]
+fn registry_keeps_changes_of_parallel_processes() {
+    let Some(exe) = build("registry", "registry_viele", &[]) else { return };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("registry-viele{}", if i686() { "-x86" } else { "" }));
+    let _ = std::fs::remove_dir_all(&dir);
+    let start = |mode: &str, who: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+        c.arg(&exe).args([mode, who]).env("NOCTA_PE_REGISTRY", &dir).stdout(std::process::Stdio::piped());
+        c.stderr(std::process::Stdio::piped()).spawn().unwrap()
+    };
+    let writers: Vec<_> = ["a", "b", "c"].map(|who| start("viele", who)).into_iter().collect();
+    for w in writers {
+        let out = w.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{err}");
+        eprint!("{err}");
+    }
+    assert!(dir.join("hklm.log").exists(), "ein großer Bestand wächst über das Protokoll");
+    let out = start("zaehlen", "abc").wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "viele 2100 fehler 0", "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 #[test]
 fn registry_persists_between_runs() {
     let Some(exe) = build("registry", "registry", &[]) else {
