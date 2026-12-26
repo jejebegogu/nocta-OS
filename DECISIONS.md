@@ -2014,3 +2014,15 @@ derselben Zuordnung wie im Dateimanager (D-166).
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
 **Folgen:** KI-FILES-009.
+
+## D-167 · 2026-12-26 · angenommen · Ton mit Echtzeit-Vorrang über rtkit, Startwerte für Azahar
+**Kontext:** Am Haupt-PC (RTX 5070 Ti) brach der 3DS-Emulator Azahar mit „OpenGL shared contexts are not supported“ ab,
+danach knackte sein Ton leicht. Zur Meldung: Qt gibt unter Wayland mit NVIDIA-Treiber kein OpenGL in mehreren Threads frei
+(QTBUG-95817), Azahar verlangt es (azahar-emu/azahar#1462). Zum Ton: PipeWire bekam in Nocta keinen Echtzeit-Vorrang. Die
+Grenze `rtprio 1` (D-139) liegt unter PipeWires Minimum 11, und rtkit fehlte, weil es nur eine Empfehlung von pipewire-bin ist.
+**Entscheidung:** rtkit gehört ins Abbild und ins Paket nocta-desktop. `/usr/lib/nocta/app-defaults` legt nach der
+Installation von Azahar über das App-Center eine Einstellungsdatei mit Vulkan an, nur mit NVIDIA-Treiber und nur, wenn es
+noch keine gibt.
+**Alternativen:** `rtprio` für alle erhöhen (verworfen: jedes Programm könnte das System blockieren); Azahar über Xwayland
+(verworfen: Umweg auch für Vulkan); `QT_OPENGL_NO_SANITY_CHECK=1` (verworfen: schaltet Qts Schutz vor Hängern auf NVIDIA ab).
+**Folgen:** KI-AUDIO-003.

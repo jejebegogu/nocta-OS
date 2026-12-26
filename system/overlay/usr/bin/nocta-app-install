@@ -178,6 +178,7 @@ if [ -n "$fp" ]; then
     FY=; [ "$yes" = 1 ] && FY=-y
     flatpak remote-add --user --if-not-exists flathub /usr/share/nocta/flathub.flatpakrepo || finish 1
     flatpak install --user $FY flathub "$fp" || finish 1
+    /usr/lib/nocta/app-defaults "$fp"
     finish 0
 fi
 t "$name wird aus der offiziellen Quelle des Herstellers installiert." "Installing $name from the maker's official source."

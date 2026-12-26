@@ -46,6 +46,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
   Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
 
+### 2026-12-26 · Ton mit Echtzeit-Vorrang, Azahar startet auf NVIDIA mit Vulkan (D-167)
+- rtkit im Abbild und als Abhängigkeit von nocta-desktop; im Boot-Test hat PipeWire Echtzeit-Stufe 20 (`ton=ok`).
+- Azahar 2127.1.1 im headless-Compositor mit nachgestelltem NVIDIA-EGL: vorher die Meldung vom Haupt-PC, mit dem Startwert
+  startet es ohne sie. Test `azahar_gets_vulkan_on_nvidia_once`. Auf der echten Karte noch nicht geprüft.
 ### 2026-12-25 · Umbra: aktiver Tab violett, Titel „Umbra“
 - Der Rand des aktiven Tabs läuft wie Adressleiste und Suchfeld von Türkis nach Violett statt nach Koralle.
 - Hover-Flächen von „+“ und Tabsuche waren abgeschnitten bzw. eckig, jetzt ganze Kreise; ein Tooltip über der
