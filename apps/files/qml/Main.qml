@@ -743,7 +743,8 @@ Window {
         }
     }
 
-    OpenWithDialog { id: openDialog; z: 10; onFailed: (text) => win.say(text); onClosed: grid.forceActiveFocus() }
+    OpenWithDialog { id: openDialog; z: 10; onFailed: (text) => win.say(text); onClosed: grid.forceActiveFocus()
+        Component.onCompleted: if (askOpen) Qt.callLater(() => open([askOpen])) } // vom Desktop aus geöffnet
 
     // Kontextmenü (Glasplatte innerhalb des Fensters)
     MouseArea {

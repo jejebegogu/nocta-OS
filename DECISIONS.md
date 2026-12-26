@@ -1925,7 +1925,7 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
-## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+## D-168 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
 **Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
 nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
 **Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
@@ -1972,3 +1972,19 @@ Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklic
 **Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
 läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
+
+## D-169 · 2026-12-26 · angenommen · Dateien auf dem Desktop
+**Kontext:** Der Desktop zeigte nur Widgets. Der Nutzer will die Dateien aus dem Ordner „Schreibtisch“ dort sehen, mit
+Auswahlrahmen, Strg, Umschalt, Ziehen und Rechtsklick wie unter Windows.
+**Entscheidung:** `nocta-widgets` zeichnet sie (files.rs, Logik in `nocta_shell::deskfiles`), weil es schon den Rechtsklick
+auf den freien Desktop bedient. Eine Fläche `nocta-files` (Ebene „Background“, ohne Glas) liegt über dem Hauptbildschirm,
+aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnitt. Plätze stehen in
+`~/.config/nocta/desktop-icons`, neue Dateien füllen freie Zellen spaltenweise, unter Widgets liegt nichts. Ziehen auf dem
+Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
+Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
+Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
+Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
+derselben Zuordnung wie im Dateimanager (D-166).
+**Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
+nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
+**Folgen:** KI-FILES-009.
