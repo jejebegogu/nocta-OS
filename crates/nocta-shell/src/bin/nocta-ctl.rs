@@ -20,6 +20,7 @@
 //!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 //!                | cursor_color nocta|white|black|contrast|#rrggbb (Farbe der Nocta-Zeiger)
+//!                | cursor_hands THEME|"" (nur die Hände aus einem anderen Zeiger-Theme)
 //!                | touchpad_natural_scroll on|off (Touchpad: Inhalt folgt den Fingern)
 //!                | touchpad_gestures on|off (Touchpad: Gesten mit mehreren Fingern)
 //!                | scroll_speed 0.25-3 | wheel_speed 0.25-3 (Scrolltempo Touchpad und Mausrad, 1 = 100 %)
@@ -47,6 +48,7 @@
 //! nocta-ctl wallpaper [list]           → Hintergrundbilder und Auswahl je Bildschirm (JSON)
 //! nocta-ctl wallpaper set all|BILDSCHIRM QUELLE [fill|fit] [0-100] → Hintergrund setzen
 //!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
+//! nocta-ctl cursor-import DATEI           → Windows-Zeigerpaket (.zip, .cur) als Zeiger-Theme ablegen
 //! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
 //! nocta-ctl clipboard watch            → Zwischenablage-Verlauf sammeln, bis die Sitzung endet
 //! nocta-ctl clipboard store            → aktuellen Inhalt ablegen (ruft wl-paste --watch auf)
@@ -110,7 +112,7 @@ fn main() {
                 "color_scheme": color_scheme,
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "color": r["color"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"]})),
+                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "color": r["color"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"], "hands": r["hands"]})),
                 // Touch und Stift; null ohne Compositor
                 "touch": nocta_shell::ipc_timeout(&json!({"cmd": "tablet"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
@@ -621,6 +623,18 @@ fn main() {
         ["set", "cursor_color", v] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "color": v}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
+        // Zeiger-Theme nur für die Hände; "" = wie die übrigen Formen
+        ["set", "cursor_hands", name] => {
+            nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "hands": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }
+        // Windows-Zeigerpaket einlesen; eigener Prozess, damit ein kaputtes Paket nichts mitreißt
+        ["cursor-import", file] => match std::process::Command::new("nocta-compositor").args(["cursor-import", file]).output() {
+            Ok(o) => {
+                print!("{}", String::from_utf8_lossy(&o.stdout));
+                o.status.success()
+            }
+            Err(e) => report(Err(e.to_string())),
+        },
         ["set", "cursor_theme", name] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "theme": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
@@ -686,7 +700,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|scroll_speed 0.25-3|wheel_speed 0.25-3|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|scroll_speed 0.25-3|wheel_speed 0.25-3|cursor_theme NAME|cursor_hands NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

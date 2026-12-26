@@ -16,6 +16,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17"
 tiny-skia = "0.11"
+# Zeigerpakete (.zip) auspacken
+miniz_oxide = "0.8"
 resvg = "0.45"
 nocta-text = { path = "../nocta-text" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

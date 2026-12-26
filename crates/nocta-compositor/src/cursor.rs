@@ -94,6 +94,10 @@ const ARROW_TILT: f32 = 20.0;
 pub enum Shape {
     Arrow,
     Hand,
+    /// Offene Hand (greifbar) und zugreifende Hand; Nocta zeichnet beide wie `Hand`, Zeigerpakete
+    /// bringen eigene Bilder mit
+    Grab,
+    Grabbing,
     Text,
     ResizeH,
     ResizeV,
@@ -108,9 +112,11 @@ pub enum Shape {
     Pen,
 }
 
-pub const ALL: [Shape; 12] = [
+pub const ALL: [Shape; 14] = [
     Shape::Arrow,
     Shape::Hand,
+    Shape::Grab,
+    Shape::Grabbing,
     Shape::Text,
     Shape::ResizeH,
     Shape::ResizeV,
@@ -128,7 +134,9 @@ impl Shape {
     pub fn from_icon(icon: CursorIcon) -> Shape {
         use CursorIcon as I;
         match icon {
-            I::Pointer | I::Grab | I::Grabbing => Shape::Hand,
+            I::Pointer => Shape::Hand,
+            I::Grab => Shape::Grab,
+            I::Grabbing => Shape::Grabbing,
             I::Text | I::VerticalText => Shape::Text,
             I::Wait => Shape::Wait,
             I::Progress => Shape::Progress,
@@ -147,9 +155,14 @@ impl Shape {
     pub fn hotspot(self) -> (f32, f32) {
         match self {
             Shape::Arrow | Shape::Progress => (7.0, 4.0),
-            Shape::Hand => (13.5, 3.0),
+            Shape::Hand | Shape::Grab | Shape::Grabbing => (13.5, 3.0),
             _ => (16.0, 16.0),
         }
+    }
+
+    /// Eine der Hände? Sie lassen sich einzeln gegen ein Zeigerpaket tauschen.
+    pub fn is_hand(self) -> bool {
+        matches!(self, Shape::Hand | Shape::Grab | Shape::Grabbing)
     }
 
     /// Dreht sich die Form (Warten, Fortschritt)?
@@ -161,7 +174,9 @@ impl Shape {
     pub fn xcursor_names(self) -> &'static [&'static str] {
         match self {
             Shape::Arrow => &["default", "left_ptr", "arrow", "top_left_arrow", "context-menu", "help", "copy", "alias"],
-            Shape::Hand => &["pointer", "hand2", "hand1", "pointing_hand", "grab", "openhand", "grabbing", "closedhand"],
+            Shape::Hand => &["pointer", "hand2", "hand1", "pointing_hand"],
+            Shape::Grab => &["grab", "openhand"],
+            Shape::Grabbing => &["grabbing", "closedhand"],
             Shape::Text => &["text", "xterm", "ibeam", "vertical-text"],
             Shape::ResizeH => &[
                 "ew-resize",
@@ -286,7 +301,7 @@ fn parts(shape: Shape) -> Vec<Path> {
             pb.close();
             v.extend(pb.finish());
         }
-        Shape::Hand => {
+        Shape::Hand | Shape::Grab | Shape::Grabbing => {
             v.extend(rrect(11.0, 1.5, 5.2, 17.0, 2.6)); // Zeigefinger
             v.extend(rrect(15.6, 10.0, 4.8, 10.0, 2.4)); // Mittelfinger
             v.extend(rrect(19.8, 11.2, 4.6, 9.8, 2.3)); // Ringfinger
@@ -425,7 +440,7 @@ pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
     }
     // 4. Einzelheiten
     let thin = Stroke { width: 1.0, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
-    if shape == Shape::Hand {
+    if shape.is_hand() {
         // Fingerfugen
         let mut pb = PathBuilder::new();
         for (x, y0, y1) in [(15.8, 15.5, 19.2), (20.0, 16.0, 20.2), (24.2, 16.8, 20.6)] {
@@ -488,6 +503,16 @@ pub fn xcursor_file(shape: Shape) -> Vec<u8> {
             images.push((n, img, ((hx * k).round() as u32, (hy * k).round() as u32)));
         }
     }
+    let delay = if frames > 1 { 70 } else { 0 };
+    let images: Vec<XImage> = images
+        .into_iter()
+        .map(|(nominal, img, hot)| XImage { nominal, width: img.size.0 as u32, height: img.size.1 as u32, hot, pixels: img.pixels })
+        .collect();
+    write_xcursor(&images, delay)
+}
+
+/// XCursor-Datei aus fertigen Bildern; `delay` = Anzeigedauer je Bild in ms (0 = steht still)
+pub fn write_xcursor(images: &[XImage], delay: u32) -> Vec<u8> {
     let ntoc = images.len() as u32;
     let mut out = Vec::new();
     let u = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
@@ -496,24 +521,18 @@ pub fn xcursor_file(shape: Shape) -> Vec<u8> {
     u(&mut out, 0x1_0000);
     u(&mut out, ntoc);
     let mut pos = 16 + ntoc * 12;
-    for (n, img, _) in &images {
+    for i in images {
         u(&mut out, 0xfffd_0002);
-        u(&mut out, *n);
+        u(&mut out, i.nominal);
         u(&mut out, pos);
-        pos += 36 + (img.size.0 * img.size.1 * 4) as u32;
+        pos += 36 + i.width * i.height * 4;
     }
-    for (n, img, (hx, hy)) in &images {
-        u(&mut out, 36);
-        u(&mut out, 0xfffd_0002);
-        u(&mut out, *n);
-        u(&mut out, 1);
-        u(&mut out, img.size.0 as u32);
-        u(&mut out, img.size.1 as u32);
-        u(&mut out, *hx);
-        u(&mut out, *hy);
-        u(&mut out, if frames > 1 { 70 } else { 0 });
+    for i in images {
+        for v in [36, 0xfffd_0002, i.nominal, 1, i.width, i.height, i.hot.0, i.hot.1, delay] {
+            u(&mut out, v);
+        }
         // ARGB vormultipliziert, Little Endian (= B, G, R, A im Speicher) – wie unser Puffer
-        out.extend_from_slice(&img.pixels);
+        out.extend_from_slice(&i.pixels);
     }
     out
 }
@@ -524,14 +543,21 @@ pub fn write_xcursor_theme(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(&cursors)?;
     std::fs::write(dir.join("index.theme"), "[Icon Theme]\nName=Nocta Zeiger\nComment=Mauszeiger von Nocta (aus Vektorformen erzeugt)\n")?;
     for shape in ALL {
-        let names = shape.xcursor_names();
-        std::fs::write(cursors.join(names[0]), xcursor_file(shape))?;
-        // Weitere Namen als Verweise (spart Platz)
-        for name in &names[1..] {
-            let link = cursors.join(name);
-            let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(names[0], &link)?;
-        }
+        write_shape(&cursors, shape, &xcursor_file(shape))?;
+    }
+    Ok(())
+}
+
+/// Eine Form unter allen ihren Namen ablegen (weitere Namen als Verweise, spart Platz)
+pub fn write_shape(cursors: &std::path::Path, shape: Shape, data: &[u8]) -> std::io::Result<()> {
+    let names = shape.xcursor_names();
+    // Erst entfernen: In älteren Themes war „grab“ ein Verweis auf „pointer“, Schreiben ginge hindurch
+    for name in names {
+        let _ = std::fs::remove_file(cursors.join(name));
+    }
+    std::fs::write(cursors.join(names[0]), data)?;
+    for name in &names[1..] {
+        std::os::unix::fs::symlink(names[0], cursors.join(name))?;
     }
     Ok(())
 }
@@ -601,13 +627,24 @@ pub fn installed_themes() -> Vec<String> {
     names
 }
 
+/// XCursor-Datei einer Form aus einem Theme. Fehlt ihm eine greifende Hand, gilt seine Link-Hand.
+pub fn theme_file(theme: &str, shape: Shape) -> Option<Vec<u8>> {
+    let find = |s: Shape| {
+        theme_dirs()
+            .into_iter()
+            .find_map(|d| s.xcursor_names().iter().find_map(|n| std::fs::read(d.join(theme).join("cursors").join(n)).ok()))
+    };
+    find(shape).or_else(|| shape.is_hand().then(|| find(Shape::Hand)).flatten())
+}
+
 /// Form aus einem fremden Theme laden, passend für `px` Gerätepixel Nenngröße: Pixel, Größe,
 /// Klickpunkt (Gerätepixel). Größe wird bilinear angepasst, damit es zur Skalierung passt.
 pub fn themed(theme: &str, shape: Shape, px: f32) -> Option<Image2> {
-    let data = theme_dirs()
-        .into_iter()
-        .find_map(|d| shape.xcursor_names().iter().find_map(|n| std::fs::read(d.join(theme).join("cursors").join(n)).ok()))?;
-    let imgs = read_xcursor(&data)?;
+    scaled(&read_xcursor(&theme_file(theme, shape)?)?, px)
+}
+
+/// Passendes Bild auswählen und auf `px` Gerätepixel Nenngröße bringen
+pub fn scaled(imgs: &[XImage], px: f32) -> Option<Image2> {
     // Kleinstes Bild, das mindestens so groß ist; sonst das größte
     let best =
         imgs.iter().filter(|i| i.nominal as f32 >= px).min_by_key(|i| i.nominal).or_else(|| imgs.iter().max_by_key(|i| i.nominal))?;
