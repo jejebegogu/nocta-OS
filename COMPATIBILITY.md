@@ -996,7 +996,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **Fragefenster (2026-12-26, Test `task_dialogs` 64/32 Bit, Grenzen in KI-PE-080):** **comctl32:** TaskDialog,
   TaskDialogIndirect mit eigenen Knöpfen, Befehlsverknüpfungen, Optionsfeldern, Bestätigungsfeld, Aufklapptext,
   Fußzeile, Fortschrittsbalken, Links, TDM_-Nachrichten und TDN_-Meldungen samt Seitenwechsel (TDM_NAVIGATE_PAGE).
-- **Tinte (2026-12-26, Test `ink` 64/32 Bit, Grenzen in KI-PE-081):** COM-Klassen InkDisp, InkDrawingAttributes,
+- **Tinte (2026-12-26, Test `ink` 64/32 Bit, Grenzen in KI-PE-081):** COM-Klassen InkDisp (speichert und lädt ISF), InkDrawingAttributes,
   InkRectangle und InkTransform mit IInkDisp, IInkStrokes, IInkStrokeDisp, IInkDrawingAttributes, IInkExtendedProperties,
   IInkExtendedProperty, IInkCustomStrokes, IInkRectangle, IInkTransform und IEnumVARIANT. Anlegen, Treffertests,
   Schnittpunkte, Verformen, Teilen, Zuschneiden und Umziehen von Strichen. Die Klassen stehen auch in der Registry.

@@ -216,8 +216,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): ist absichtlich leer. Er meldet nie eine gültige Lizenz
   und nimmt keine Produktschlüssel an. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
   Zehn Funktionen ohne veröffentlichte Beschreibung gibt es nur in 64 Bit, sie melden „nicht unterstützt“.
-- **KI-PE-081** · Tinte (InkDisp, seit 2026-12-26): Speichern und Laden (Format ISF), Zwischenablage, Bézierkurven und
-  Schrifterkennung fehlen und melden E_NOTIMPL. InkCollector, InkOverlay, InkPicture und InkRenderer fehlen ganz, Programme können
+- **KI-PE-081** · Tinte (InkDisp, seit 2026-12-26): Zwischenablage, Bézierkurven und Schrifterkennung fehlen
+  und melden E_NOTIMPL. Speichern und Laden geht als ISF und Base64, nicht als GIF. Tinte mit eigenen Angaben oder benannten
+  Sammlungen speichert Nocta nicht (E_NOTIMPL), beim Laden fallen eigene Angaben und Druck mit einer Meldung weg. Punkte ohne
+  Huffman-Verfahren, Drehungen und Striche ohne x oder y liest Nocta nicht. Gegen eine echte Datei geprüft sind Striche,
+  Stiftbreite und Verformung; Farbe, Durchsichtigkeit und Rasterverfahren nur mit Noctas eigenen Dateien. InkCollector, InkOverlay, InkPicture und InkRenderer fehlen ganz, Programme können
   also noch nicht über diese Klassen schreiben oder malen lassen. Striche haben nur x und y, keinen Druck. „Ecken“
   (PolylineCusps) sind Knicke über 60 Grad, Windows rechnet anders. Fremde Objekte meldet Nocta mit E_INVALIDARG
   statt E_INK_MISMATCHED_INK_OBJECT. Aufrufe über Namen (Skripte) fehlen (KI-PE-031).

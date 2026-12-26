@@ -51,6 +51,60 @@ static void points(const char *what, IInkStrokeDisp *s) {
     VARIANT v;
     show(what, IInkStrokeDisp_GetPoints(s, 0, -1, &v), &v);
 }
+// Als ISF und als Base64 speichern, in ein neues InkDisp laden und vergleichen
+static void storage(IInkDisp *ink) {
+    VARIANT v, w;
+    printf("mit namen 0x%lx", IInkDisp_Save(ink, IPF_InkSerializedFormat, IPCM_Default, &v));
+    IInkDisp *a = NULL, *b = NULL;
+    CoCreateInstance(&INK, NULL, CLSCTX_ALL, &IID_IInkDisp, (void **)&a);
+    CoCreateInstance(&INK, NULL, CLSCTX_ALL, &IID_IInkDisp, (void **)&b);
+    LONG one[] = {0, 0, 100, -50, 90000, 7}, two[] = {5, 5};
+    IInkStrokeDisp *s = stroke(a, one, 6), *t = stroke(a, two, 2);
+    IInkDrawingAttributes *pen = NULL;
+    IInkStrokeDisp_get_DrawingAttributes(s, &pen);
+    IInkDrawingAttributes_put_Color(pen, 0x2040FF);
+    IInkDrawingAttributes_put_Width(pen, 105.8f);
+    IInkDrawingAttributes_put_Transparency(pen, 200);
+    IInkDrawingAttributes_put_FitToCurve(pen, VARIANT_TRUE);
+    IInkDrawingAttributes_Release(pen);
+    HRESULT hr = IInkDisp_Save(a, IPF_InkSerializedFormat, IPCM_Default, &v);
+    VARIANT_BOOL dirty = 1;
+    IInkDisp_get_Dirty(a, &dirty);
+    printf(" speichern 0x%lx art 0x%x veraendert %d", hr, V_VT(&v), dirty);
+    hr = IInkDisp_Load(b, v);
+    printf(" laden 0x%lx nochmal 0x%lx\n", hr, IInkDisp_Load(b, v));
+    hr = IInkDisp_Save(b, IPF_Base64InkSerializedFormat, IPCM_MaximumCompression, &w);
+    char *text;
+    SafeArrayAccessData(V_ARRAY(&w), (void **)&text);
+    printf("base64 0x%lx %s\n", hr, text);
+    SafeArrayUnaccessData(V_ARRAY(&w));
+    IInkDisp_Release(b);
+    CoCreateInstance(&INK, NULL, CLSCTX_ALL, &IID_IInkDisp, (void **)&b);
+    printf("laden 0x%lx", IInkDisp_Load(b, w));
+    IInkStrokes *all = NULL;
+    IInkDisp_get_Strokes(b, &all);
+    IInkStrokeDisp *back = NULL;
+    IInkStrokes_Item(all, 0, &back);
+    LONG color = 0, clear = 0;
+    float width = 0;
+    IInkStrokeDisp_get_DrawingAttributes(back, &pen);
+    IInkDrawingAttributes_get_Color(pen, &color);
+    IInkDrawingAttributes_get_Width(pen, &width);
+    IInkDrawingAttributes_get_Transparency(pen, &clear);
+    IInkDrawingAttributes_Release(pen);
+    printf(" farbe 0x%lx breite %.1f durchsichtig %ld\n", color, width, clear);
+    VARIANT p;
+    show("punkte", IInkStrokeDisp_GetPoints(back, 0, -1, &p), &p);
+    printf("gif 0x%lx\n", IInkDisp_Save(a, IPF_GIF, IPCM_Default, &p));
+    IInkStrokeDisp_Release(back);
+    IInkStrokes_Release(all);
+    IInkStrokeDisp_Release(s);
+    IInkStrokeDisp_Release(t);
+    IInkDisp_Release(a);
+    IInkDisp_Release(b);
+    VariantClear(&v);
+    VariantClear(&w);
+}
 static LONG many(IInkStrokes *s) {
     LONG n = -1;
     if (s) {
@@ -263,7 +317,7 @@ int main(void) {
     printf("dazu %ld\n", all(cut));
     IInkDisp_DeleteStrokes(cut, NULL);
     printf("alles weg %ld\n", all(cut));
-    printf("speichern 0x%lx\n", IInkDisp_Save(ink, IPF_InkSerializedFormat, IPCM_Default, &v));
+    storage(ink);
 
     // Das InkDisp lebt so lange wie seine Striche
     IInkDisp_Release(copy);

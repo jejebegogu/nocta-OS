@@ -2207,7 +2207,11 @@ kopie 4 veraendert 0
 fremd 0x80070057 ausgeschnitten 2 rest 2 geloescht -1 0x80040222
 dazu 6
 alles weg 0
-speichern 0x80004001
+mit namen 0x80004001 speichern 0x0 art 0x2011 veraendert 0 laden 0x0 nochmal 0x8000ffff
+base64 0x0 ADQCGxNE/4GBAUgRUMgBRWobAgA4/0YBBkgQRTVGAQoMA4Zob4BrE4CHWPKgCQEKBQGFoIWg
+laden 0x0 farbe 0x2040ff breite 105.8 durchsichtig 200
+punkte 0x0: 0 0 100 -50 90000 7
+gif 0x80004001
 ueberlebt 0x0: 10 20 1 2
 letzter verweis 0
 stift allein 13
