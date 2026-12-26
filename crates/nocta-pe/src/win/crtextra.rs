@@ -266,7 +266,7 @@ unsafe extern "win64" fn _wcsupr(s: *mut u16) -> *mut u16 {
 }
 
 /// Zeichenklassen-Bits aus <ctype.h>
-fn wide_class(c: u16) -> u32 {
+pub(super) fn wide_class(c: u16) -> u32 {
     let Some(ch) = char::from_u32(c as u32) else { return 0 };
     let mut m = 0;
     let mut set = |on: bool, bit: u32| m |= if on { bit } else { 0 };
@@ -504,7 +504,7 @@ unsafe extern "win64" fn wcstoull(s: *const u16, end: *mut usize, base: i32) -> 
     wide_number(s, end, |p, e| r = libc::strtoull(p, e, base));
     r
 }
-unsafe extern "win64" fn wcstod(s: *const u16, end: *mut usize) -> f64 {
+pub(super) unsafe extern "win64" fn wcstod(s: *const u16, end: *mut usize) -> f64 {
     let mut r = 0.0;
     wide_number(s, end, |p, e| r = libc::strtod(p, e));
     r

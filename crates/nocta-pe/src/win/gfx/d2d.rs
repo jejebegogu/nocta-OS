@@ -9,6 +9,7 @@ mod author;
 mod effects;
 mod filter;
 mod geometry;
+mod mesh;
 pub mod paint;
 pub mod path;
 mod resources;
@@ -283,7 +284,7 @@ unsafe fn target_props(p: *const [u32; 7], format: u32, dpi: f32) -> Result<Prop
 }
 unsafe fn give_target(this: usize, out: *mut u8, kind: Kind, s: Option<Arc<Surface>>, p: Result<Props, HResult>) -> HResult {
     match p {
-        Ok(p) => give(out, Target::new(Ref::new(this), Ref::NONE, kind, s, p)),
+        Ok(p) => give(out, Target::new(Ref::new(this), own_device(this), kind, s, p)),
         Err(e) => fail(out, e),
     }
 }
@@ -342,6 +343,8 @@ unsafe extern "win64" fn create_dc_target(this: usize, p: *const [u32; 7], out: 
 
 // ---- Gerät ---------------------------------------------------------------------------------------------
 
+/// Vorgabe für GetMaximumTextureMemory
+const MEMORY: u64 = 256 << 20;
 struct Device {
     factory: Ref,
     /// Hält das Gerät am Leben, dem die Ziele gehören
@@ -365,7 +368,11 @@ unsafe extern "win64" fn create_device(this: usize, dxgi: usize, out: *mut u8) -
     let device = Ref::new(dxgi);
     // Es muss ein DXGI-Gerät sein, gleich unter welcher Schnittstelle es kommt.
     let Some(dxgi) = device.query(&dxgi::IDEVICE) else { return fail(out, E_INVALIDARG) };
-    give(out, Device { factory: Ref::new(this), _dxgi: dxgi, memory: Mutex::new(256 << 20) })
+    give(out, Device { factory: Ref::new(this), _dxgi: dxgi, memory: Mutex::new(MEMORY) })
+}
+/// Gerät für ein Ziel, das die Fabrik ohne eines anlegt: auch dort liefert GetDevice immer eins
+unsafe fn own_device(factory: usize) -> Ref {
+    Ref::adopt(new(Device { factory: Ref::new(factory), _dxgi: Ref::NONE, memory: Mutex::new(MEMORY) }))
 }
 unsafe extern "win64" fn device_factory(this: usize, out: *mut u8) {
     get_factory(&data::<Device>(this).factory, out);
@@ -402,7 +409,8 @@ unsafe extern "win64" fn D2D1CreateDeviceContext(p: usize, q: *const [u32; 3], o
     let Some(s) = dxgi::surface_of(p) else { return fail(out, E_INVALIDARG) };
     let f = own_factory(q);
     let props = Props { format: s.format, alpha: PREMULTIPLIED, dpi: [96.0; 2], options: 0 };
-    give(out, Target::new(f, Ref::NONE, Kind::Shared(Ref::new(p)), Some(s), props))
+    let device = own_device(f.ptr());
+    give(out, Target::new(f, device, Kind::Shared(Ref::new(p)), Some(s), props))
 }
 
 // ---- Hilfsfunktionen -----------------------------------------------------------------------------------

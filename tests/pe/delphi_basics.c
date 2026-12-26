@@ -149,7 +149,7 @@ int main(void) {
     bits[4] = 2; /* Programm schreibt direkt: grün */
     printf("getpixel=%06lx\n", GetPixel(dc, 0, 1));
     DIBSECTION ds;
-    CHECK(GetObjectW(bmp, sizeof ds, &ds) == sizeof ds && ds.dsBm.bmBitsPixel == 8 && ds.dsBm.bmBits == bits && ds.dsBmih.biHeight == -2);
+    CHECK(GetObjectW(bmp, sizeof ds, &ds) == sizeof ds && ds.dsBm.bmBitsPixel == 8 && ds.dsBm.bmBits == bits && ds.dsBmih.biHeight == 2);
     CHECK(ds.dsBm.bmWidthBytes == 4);
     RGBQUAD tab[4];
     CHECK(GetDIBColorTable(dc, 0, 4, tab) == 4 && tab[3].rgbBlue == 255);

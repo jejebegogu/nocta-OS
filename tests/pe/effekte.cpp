@@ -314,6 +314,19 @@ int main() {
     printf("\n");
     brush->Release();
 
+    /* MASK_INVERT kehrt die Farbe unter dem Deckenden um und lässt den Rest */
+    ID2D1Bitmap *white = picture(0xFFFFFFFF, 0);
+    const D2D1_COLOR_F orange = {1, .5f, 0, 1};
+    dc->BeginDraw();
+    dc->Clear(&orange);
+    dc->DrawImage(white, NULL, NULL, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_MASK_INVERT);
+    printf("umkehren %#lx", (ul)dc->EndDraw(NULL, NULL));
+    see("umgekehrt", 1, 1, 0xFF007FFF);
+    see("durchsichtig", 6, 1, 0xFFFF8000);
+    see("daneben", 12, 1, 0xFFFF8000);
+    printf("\n");
+    white->Release();
+
     /* Eingebaute Effekte */
     ID2D1Bitmap *rb = picture(0xFFFF0000, 0xFF0000FF), *gw = picture(0xFF00FF00, 0xFFFFFFFF);
     ID2D1Effect *flood = effect(CLSID_D2D1Flood), *crop = effect(CLSID_D2D1Crop);

@@ -435,6 +435,8 @@ pub enum Blend {
     Max,
     /// Anteile (Fa, Fb) nach Porter und Duff, siehe [`Share`]
     Factors(Share, Share),
+    /// Farbe dort umkehren, wo die Quelle deckt: (1 - D) · S + (1 - SA) · D; die Deckkraft des Ziels bleibt
+    MaskInvert,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Share {
@@ -463,6 +465,7 @@ impl Blend {
             8 => Blend::Factors(Rest, Rest),
             9 => Blend::Add,
             10 | 11 => Blend::Copy,
+            12 => Blend::MaskInvert,
             _ => return Option::None,
         })
     }
@@ -484,6 +487,11 @@ impl Blend {
             Blend::Min => each(&|s, d| s.min(d)),
             Blend::Max => each(&|s, d| s.max(d)),
             Blend::Add => each(&|s, d| s + d),
+            Blend::MaskInvert => {
+                let rest = 255 - (s >> 24);
+                let color = each(&|s, d| ((255 - d) * s + rest * d + 127) / 255);
+                color & 0x00FF_FFFF | d & 0xFF00_0000
+            }
             Blend::Factors(a, b) => {
                 let share = |f: Share, other: u32| match f {
                     Share::None => 0,

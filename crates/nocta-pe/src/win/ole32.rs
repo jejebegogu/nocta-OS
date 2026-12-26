@@ -491,6 +491,14 @@ unsafe extern "win64" fn CoLockObjectExternal(unk: usize, lock: Bool32, _last_un
 }
 type Bool32 = i32;
 
+/// Die aktuelle Zeit als FILETIME
+unsafe extern "win64" fn CoFileTimeNow(out: *mut u64) -> i32 {
+    if out.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    out.write_unaligned(super::fs::now_filetime());
+    0
+}
 unsafe extern "win64" fn CoCreateGuid(out: *mut u8) -> i32 {
     if out.is_null() {
         return E_INVALIDARG;
@@ -544,12 +552,15 @@ unsafe extern "win64" fn PropVariantClear(v: *mut u8) -> i32 {
 }
 
 pub fn exports() -> super::ExportTable {
+    use super::user32::CoWaitForMultipleHandles;
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         CoRegisterMessageFilter,
         CoCreateGuid,
+        CoFileTimeNow,
+        CoWaitForMultipleHandles,
         CoIncrementMTAUsage,
         CoDecrementMTAUsage,
         PropVariantClear,

@@ -14,12 +14,14 @@
 mod caret;
 mod clipboard;
 mod commctl;
+mod comwait;
 mod controls;
 mod dialogs;
 mod filedlg;
 mod filedlgcom;
 mod folderdlg;
 mod frame;
+pub(super) use comwait::CoWaitForMultipleHandles;
 pub use filedlg::comdlg32_exports;
 pub use filedlgcom::create as file_dialog_create;
 pub(crate) use filedlgcom::item_for as shell_item;
@@ -2302,6 +2304,19 @@ unsafe extern "win64" fn PeekMessageA(out: *mut MSG, hwnd: usize, min: u32, max:
 unsafe extern "win64" fn PeekMessageW(out: *mut MSG, hwnd: usize, min: u32, max: u32, flags: u32) -> i32 {
     PeekMessageA(out, hwnd, min, max, flags)
 }
+/// Solange es ihn gibt, wecken signalisierte Objekte auch wartende Nachrichtenschleifen
+struct ObjectWaiter;
+impl ObjectWaiter {
+    fn new() -> ObjectWaiter {
+        OBJECT_WAITERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        ObjectWaiter
+    }
+}
+impl Drop for ObjectWaiter {
+    fn drop(&mut self) {
+        OBJECT_WAITERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 /// MsgWaitForMultipleObjects(Ex): wartet auf Objekte oder auf eine Nachricht in der Warteschlange
 /// des Threads. Rückgabe WAIT_OBJECT_0 + n, wenn eine Nachricht vorliegt. Die Wake-Maske wird
 /// nicht nach Nachrichtenart unterschieden: jede Nachricht weckt.
@@ -2309,16 +2324,7 @@ unsafe fn msg_wait(n: u32, hs: *const usize, all: bool, ms: u32) -> u32 {
     const WAIT_TIMEOUT: u32 = 0x102;
     let v: Vec<usize> = (0..n as usize).map(|i| crate::wow::get_ptr((hs as *const u8).add(i * crate::wow::ptr_size()))).collect();
     let deadline = (ms != u32::MAX).then(|| Instant::now() + Duration::from_millis(ms as u64));
-    struct Waiting;
-    impl Drop for Waiting {
-        fn drop(&mut self) {
-            OBJECT_WAITERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-    let _waiting = (!v.is_empty()).then(|| {
-        OBJECT_WAITERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Waiting
-    });
+    let _waiting = (!v.is_empty()).then(ObjectWaiter::new);
     let signaled = || (!v.is_empty()).then(|| super::sync::wait(&v, all, 0)).filter(|r| *r != WAIT_TIMEOUT);
     loop {
         if let Some(r) = signaled() {

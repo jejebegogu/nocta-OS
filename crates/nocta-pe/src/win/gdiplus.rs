@@ -1267,7 +1267,7 @@ fn render_as(g: usize, copy: Option<bool>, f: impl FnOnce((i32, i32, i32, i32), 
                 let mut p = |x: i32, y: i32, c: u32, cov: f32| {
                     let a = ((c >> 24) as f32 * cov).round() as u8;
                     if copy && cov >= 0.999 {
-                        put(x, y, c & 0xFF_FFFF, 255, true);
+                        put(x, y, c & 0xFF_FFFF, (c >> 24) as u8, true);
                     } else {
                         put(x, y, c & 0xFF_FFFF, a, false);
                     }

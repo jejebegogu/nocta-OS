@@ -2,10 +2,11 @@
 //!
 //! Quellen: Microsoft-Dokumentation „ID2D1Geometry“, „ID2D1PathGeometry1“, „ID2D1GeometrySink“,
 //! „D2D1_FIGURE_BEGIN“, „D2D1_PATH_SEGMENT“, „Geometries Overview“.
-//! Grenzen (KI-PE-077): Umrisse lassen sich nicht miteinander verrechnen, vergleichen oder in Dreiecke
-//! zerlegen (CombineWithGeometry, CompareWithGeometry, Outline, Tessellate).
+//! Grenzen (KI-PE-077): Umrisse lassen sich nicht miteinander verrechnen, vergleichen oder von
+//! Überschneidungen befreien (CombineWithGeometry, CompareWithGeometry, Outline).
 
 use super::super::com::*;
+use super::mesh;
 use super::path::{self, Figure, Matrix, Path, Point, Segment};
 use super::resources::{style_of, IRESOURCE};
 use super::{get_factory, point, WRONG_STATE};
@@ -181,9 +182,11 @@ unsafe extern "win64" fn compare(_this: usize, _g: usize, _m: usize, _flat: f32,
     gap("Vergleichen von Umrissen (CompareWithGeometry)");
     E_NOTIMPL
 }
-unsafe extern "win64" fn tessellate(_this: usize, _m: usize, _flat: f32, _sink: usize) -> HResult {
-    gap("Zerlegen in Dreiecke (Tessellate)");
-    E_NOTIMPL
+unsafe extern "win64" fn tessellate(this: usize, m: *const [f32; 6], flat: f32, sink: usize) -> HResult {
+    match mapped(this, m) {
+        Ok(p) => mesh::emit(&mesh::triangles(&p, flat), sink),
+        Err(e) => e,
+    }
 }
 unsafe extern "win64" fn combine(_this: usize, _g: usize, _mode: u32, _m: usize, _flat: f32, _sink: usize) -> HResult {
     gap("Verrechnen von Umrissen (CombineWithGeometry)");

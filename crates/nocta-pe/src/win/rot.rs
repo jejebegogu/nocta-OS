@@ -159,7 +159,7 @@ unsafe fn data<'a>(this: usize) -> &'a Monikers {
     super::gfx::com::data(this)
 }
 
-unsafe extern "win64" fn GetRunningObjectTable(reserved: u32, out: *mut u8) -> HResult {
+pub(super) unsafe extern "win64" fn GetRunningObjectTable(reserved: u32, out: *mut u8) -> HResult {
     static TABLE: OnceLock<usize> = OnceLock::new();
     if reserved != 0 || out.is_null() {
         return E_INVALIDARG;

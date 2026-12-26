@@ -1196,3 +1196,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Neu verbinden, „zuletzt benutztes“ oder „bestes“ Netz, Schalter je Netz, WLAN-Infos (Signal, Sicherheit, Adressen, Lease, Kanal),
   NAT-Typ auf Knopfdruck, Passwort und QR-Code (D-183). Nachweis: Tests in `wifi.rs` (auch NAT-Typ gegen zwei nachgestellte
   STUN-Server), headless durchgeklickt, der QR-Code aus dem Bildschirmfoto ließ sich lesen. Boot-Test `wlankeep=ok`.
+
+### OneNote sieht aus wie OneNote (2026-12-26)
+- Im echten OneNote gesehen: Alle Symbole und die Titel in der Seitenliste sind da, „Datei > Öffnen“ zeigt „Dieser PC“ und
+  „Durchsuchen“, und beim Schließen stürzt es nicht mehr ab.
+- Symbole fehlten, weil eine einzige unbekannte Verrechnung (MASK_INVERT) in Direct2D das ganze Bild verwarf. Titel fehlten,
+  weil GetObject die Höhe eines Bildes mit Vorzeichen meldete (Windows meldet sie immer positiv, KB 186586). GDI+ führt in
+  Bildern jetzt die Deckkraft mit. Nachweis: Tests `software_effects` und `gdiplus_shapes` in 64 und 32 Bit.
+- Dreiecksnetze in Direct2D, und jedes Ziel hat ein Gerät (Test `software_graphics`). Beides brauchte OneNote beim Schließen.
+- Dazu rund 60 kleinere Funktionen: Formate aufzählen, Text suchen, Bindungskontext, Warten in COM, Netzlaufwerke (Auskunft:
+  keine, KI-PE-089) und WebDAV-Adressen (Test `formats_and_text_search`).
+- Eine Registry, mit der mehrere Programme gleichzeitig beginnen, verliert nichts mehr (Nachtrag zu D-179).

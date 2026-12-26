@@ -4,13 +4,13 @@
 //! nach EndDraw geht. Quellen: Microsoft-Dokumentation „ID2D1RenderTarget“, „ID2D1DeviceContext“,
 //! „ID2D1HwndRenderTarget“, „ID2D1DCRenderTarget“, „ID2D1GdiInteropRenderTarget“, „Layers Overview“,
 //! „How to Clip with an Axis-Aligned Clip Rectangle“.
-//! Grenzen (KI-PE-077): keine aufgezeichneten Befehlslisten, keine Netze aus Dreiecken;
-//! Schrift ist in Graustufen geglättet.
+//! Grenzen (KI-PE-077): keine aufgezeichneten Befehlslisten; Schrift ist in Graustufen geglättet.
 
 use super::super::com::*;
 use super::super::surface::{self, Surface};
 use super::super::{dxgi, surface::pixel_bytes};
 use super::effects::{self, Effect, Scene, Source};
+use super::mesh::Mesh;
 use super::paint::*;
 use super::path::{self, Matrix, Path, Point};
 use super::resources::*;
@@ -645,9 +645,8 @@ unsafe extern "win64" fn create_compatible(
 unsafe extern "win64" fn create_layer(this: usize, size: *const [f32; 2], out: *mut u8) -> HResult {
     give(out, Layer { factory: factory(this), size: opt(size).unwrap_or_default() })
 }
-unsafe extern "win64" fn create_mesh(_this: usize, out: *mut u8) -> HResult {
-    gap("Netze aus Dreiecken (CreateMesh)");
-    fail(out, E_NOTIMPL)
+unsafe extern "win64" fn create_mesh(this: usize, out: *mut u8) -> HResult {
+    give(out, Mesh::new(factory(this)))
 }
 unsafe extern "win64" fn create_color(_this: usize, _space: u32, _p: usize, _n: u32, out: *mut u8) -> HResult {
     gap("Farbprofile (CreateColorContext)");
@@ -720,8 +719,14 @@ unsafe extern "win64" fn fill_geometry(this: usize, g: usize, brush: usize, fade
         Err(e) => s.fail(e),
     }
 }
-unsafe extern "win64" fn fill_mesh(this: usize, _mesh: usize, _brush: usize) {
-    state(this).fail(E_NOTIMPL);
+unsafe extern "win64" fn fill_mesh(this: usize, mesh: usize, brush: usize) {
+    let mut s = state(this);
+    let Some(m) = ours::<Mesh>(mesh) else { return s.fail(E_INVALIDARG) };
+    // Netze haben keine geglätteten Kanten, geglättetes Zeichnen lehnt Direct2D dafür ab
+    let (Some(path), false) = (m.path(), s.smooth()) else { return s.fail(WRONG_STATE) };
+    let world = s.world();
+    let mask = s.mask(&path.map(&world), false);
+    s.paint(&mask, paint_of(brush, &world), None);
 }
 /// Pinsel durch die Deckkraft eines Bildes malen
 unsafe extern "win64" fn fill_mask1(this: usize, mask: usize, brush: usize, dest: *const [f32; 4], source: *const [f32; 4]) {
@@ -816,10 +821,7 @@ unsafe extern "win64" fn draw_image(this: usize, image: usize, at: *const Point,
         gap("DrawImage mit etwas anderem als einem Bild oder Effekt");
         return s.fail(E_NOTIMPL);
     };
-    let Some(blend) = Blend::composite(composite) else {
-        gap("Verrechnung MASK_INVERT (DrawImage)");
-        return s.fail(E_NOTIMPL);
-    };
+    let Some(blend) = Blend::composite(composite) else { return s.fail(E_INVALIDARG) };
     let size = [b.surface.w as f32 * 96.0 / b.dpi[0], b.surface.h as f32 * 96.0 / b.dpi[1]];
     let r = opt(rect).filter(|_| own.is_none()).unwrap_or([0.0, 0.0, size[0], size[1]]);
     let r = [r[0].max(0.0), r[1].max(0.0), r[2].min(size[0]), r[3].min(size[1])];

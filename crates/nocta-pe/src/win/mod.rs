@@ -17,6 +17,7 @@ mod audio;
 pub mod authenticode;
 mod avl;
 mod bcrypt;
+mod bindctx;
 mod capi;
 mod capikey;
 mod certchain;
@@ -38,10 +39,12 @@ pub(crate) use crtextra::without_locale;
 mod crtfiles;
 pub mod crtmath;
 pub mod crtmisc;
+mod crtrest;
 mod crypt32;
 pub mod cxxeh;
 mod cxxeh32;
 mod cxxeh4;
+mod davclnt;
 mod dbghelp;
 pub mod desktop;
 mod devices;
@@ -81,6 +84,7 @@ mod mf;
 mod mmdevapi;
 mod modhead;
 mod moniker;
+mod mpr;
 pub(crate) mod msi;
 mod msisign;
 mod msixsign;
@@ -94,6 +98,7 @@ mod nethandle;
 mod netinfo;
 mod netlist;
 pub mod nls;
+mod nlsenum;
 mod normaliz;
 mod ntfile;
 mod ntstr;
@@ -221,6 +226,17 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         // shell32: Ordinalzahlen laut Microsoft-Dokumentation der jeweiligen Funktion
         ("shell32", 2) => Some("SHChangeNotifyRegister"),
         ("shell32", 4) => Some("SHChangeNotifyDeregister"),
+        ("shell32", 16) => Some("ILFindLastID"),
+        ("shell32", 17) => Some("ILRemoveLastID"),
+        ("shell32", 18) => Some("ILClone"),
+        ("shell32", 19) => Some("ILCloneFirst"),
+        ("shell32", 21) => Some("ILIsEqual"),
+        ("shell32", 23) => Some("ILIsParent"),
+        ("shell32", 24) => Some("ILFindChild"),
+        ("shell32", 25) => Some("ILCombine"),
+        ("shell32", 100) => Some("SHRestricted"),
+        ("shell32", 152) => Some("ILGetSize"),
+        ("shell32", 153) => Some("ILGetNext"),
         ("shell32", 155) => Some("ILFree"),
         ("shell32", 165) => Some("SHCreateDirectory"),
         ("shell32", 190) => Some("ILCreateFromPathW"),
@@ -340,6 +356,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(normaliz::exports());
             t.extend(console::exports());
             t.extend(nls::kernel32_exports());
+            t.extend(nlsenum::exports());
             t.extend(chromium::exports());
             Some(t)
         }
@@ -366,6 +383,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(scanf::msvcrt_exports());
             t.extend(crtmisc::msvcrt_exports());
             t.extend(crtextra::exports());
+            t.extend(crtrest::exports());
             t.extend(vcrt::exports());
             t.extend(crtfiles::exports());
             t.extend(coninput::crt_exports());
@@ -410,6 +428,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(absent::ole_exports());
             t.extend(moniker::exports());
             t.extend(rot::exports());
+            t.extend(bindctx::exports());
             Some(t)
         }
         "dwrite" => Some(dwrite::exports()),
@@ -496,11 +515,17 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "normaliz" => Some(normaliz::exports()),
+        "mpr" => Some(mpr::exports()),
         "msxml6" => Some(msxml::exports()),
         "xmllite" => Some(xmllite::exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "slc" | "sppc" => Some(slc::exports()),
-        "netapi32" => Some(netapi::netapi32_exports()),
+        "netapi32" => {
+            let mut t = netapi::netapi32_exports();
+            t.extend(davclnt::exports());
+            Some(t)
+        }
+        "davclnt" | "davhlpr" => Some(davclnt::exports()),
         "dhcpcsvc" => Some(netapi::dhcpcsvc_exports()),
         "wevtapi" => Some(netapi::wevtapi_exports()),
         "winspool.drv" | "winspool" => Some(netapi::winspool_exports()),

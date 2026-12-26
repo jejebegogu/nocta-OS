@@ -183,6 +183,31 @@ unsafe fn is_unc<T: Unit>(p: *const T) -> Bool {
     let v = read(p);
     (v.len() >= 2 && v[0] == c(b'\\') && v[1] == c(b'\\')) as Bool
 }
+/// `\`, `X:\`, `\\server` und `\\server\share`
+fn is_root(p: &str) -> bool {
+    if let Some(rest) = p.strip_prefix(r"\\") {
+        let parts: Vec<&str> = rest.split('\\').collect();
+        return parts.len() <= 2 && parts.iter().all(|s| !s.is_empty());
+    }
+    let b = p.as_bytes();
+    p == r"\" || b.len() == 3 && b[0].is_ascii_alphabetic() && &b[1..] == br":\"
+}
+/// Ein Schema aus mindestens zwei Zeichen und Doppelpunkt; ein Laufwerk ist keine Adresse
+fn has_scheme(p: &str) -> bool {
+    p.split_once(':').is_some_and(|(s, _)| s.len() >= 2 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)))
+}
+unsafe extern "win64" fn PathIsRootW(p: *const u16) -> Bool {
+    (!p.is_null() && is_root(&to_string(&read(p)))) as Bool
+}
+unsafe extern "win64" fn PathIsRootA(p: *const u8) -> Bool {
+    (!p.is_null() && is_root(&to_string(&read(p)))) as Bool
+}
+unsafe extern "win64" fn PathIsURLW(p: *const u16) -> Bool {
+    (!p.is_null() && has_scheme(&to_string(&read(p)))) as Bool
+}
+unsafe extern "win64" fn PathIsURLA(p: *const u8) -> Bool {
+    (!p.is_null() && has_scheme(&to_string(&read(p)))) as Bool
+}
 unsafe extern "win64" fn PathIsUNCW(p: *const u16) -> Bool {
     is_unc(p)
 }
@@ -1144,6 +1169,10 @@ pub fn exports() -> super::ExportTable {
         PathIsFileSpecW,
         PathIsFileSpecA,
         PathIsUNCW,
+        PathIsRootW,
+        PathIsRootA,
+        PathIsURLW,
+        PathIsURLA,
         PathIsUNCA,
         PathFindFileNameW,
         PathFindFileNameA,

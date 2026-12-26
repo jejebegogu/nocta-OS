@@ -100,6 +100,23 @@ unsafe extern "win64" fn ModifyWorldTransform(hdc: usize, x: *const Xform, mode:
     }
 }
 
+/// Erst `a`, dann `b`
+unsafe extern "win64" fn CombineTransform(out: *mut Xform, a: *const Xform, b: *const Xform) -> i32 {
+    if out.is_null() || a.is_null() || b.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let (a, b) = (a.read_unaligned(), b.read_unaligned());
+    out.write_unaligned([
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    ]);
+    1
+}
+
 extern "win64" fn SetArcDirection(hdc: usize, direction: i32) -> i32 {
     if direction != AD_COUNTERCLOCKWISE && direction != AD_CLOCKWISE {
         return fail(ERROR_INVALID_PARAMETER);
@@ -157,6 +174,7 @@ pub(super) fn exports() -> crate::win::ExportTable {
         SetWorldTransform,
         GetWorldTransform,
         ModifyWorldTransform,
+        CombineTransform,
         SetArcDirection,
         GetArcDirection,
         GetCurrentObject,

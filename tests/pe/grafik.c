@@ -343,6 +343,42 @@ static void more(ID2D1DeviceContext *dc) {
     FREE(r);
 }
 
+/* Ein Kreis in Dreiecke zerlegt und als Netz gemalt; mit Glättung lehnt Direct2D das ab */
+static void mesh(ID2D1DeviceContext *dc) {
+    ID2D1RenderTarget *rt = (ID2D1RenderTarget *)dc;
+    ID2D1SolidColorBrush *g = NULL;
+    ID2D1EllipseGeometry *circle = NULL;
+    ID2D1Mesh *net = NULL;
+    ID2D1TessellationSink *sink = NULL, *again = NULL;
+    D2D1_ELLIPSE e = {{16, 16}, 8, 8};
+    ID2D1Factory_CreateEllipseGeometry((ID2D1Factory *)f2d, &e, &circle);
+    ID2D1RenderTarget_CreateSolidColorBrush(rt, &green, NULL, &g);
+    HRESULT hr = ((HRESULT(WINAPI *)(void *, ID2D1Mesh **))SLOT(rt, 14))(rt, &net);
+    HRESULT(WINAPI * open)(void *, ID2D1TessellationSink **) = SLOT(net, 4);
+    HRESULT opened = open(net, &sink), twice = open(net, &again);
+    HRESULT cut = ((HRESULT(WINAPI *)(void *, const D2D1_MATRIX_3X2_F *, float, void *))SLOT(circle, 10))(circle, NULL, .1f, sink);
+    HRESULT closed = ((HRESULT(WINAPI *)(void *))SLOT(sink, 4))(sink);
+    void(WINAPI * fill)(void *, void *, void *) = SLOT(rt, 24);
+    ID2D1RenderTarget_BeginDraw(rt);
+    ID2D1RenderTarget_Clear(rt, &white);
+    ID2D1RenderTarget_SetAntialiasMode(rt, D2D1_ANTIALIAS_MODE_ALIASED);
+    fill(rt, net, g);
+    HRESULT drawn = ID2D1RenderTarget_EndDraw(rt, NULL, NULL);
+    printf("netz %#lx %#lx zweimal %d zerlegt %#lx %#lx gemalt %#lx", hr, opened, FAILED(twice), cut, closed, drawn);
+    read_back(target);
+    SEE("mitte", 16, 16, 0xFF00FF00);
+    SEE("rand", 9, 16, 0xFF00FF00);
+    SEE("ecke", 9, 9, 0xFFFFFFFF);
+    ID2D1RenderTarget_SetAntialiasMode(rt, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    ID2D1RenderTarget_BeginDraw(rt);
+    fill(rt, net, g);
+    printf(" geglaettet abgelehnt %d\n", FAILED(ID2D1RenderTarget_EndDraw(rt, NULL, NULL)));
+    FREE(sink);
+    FREE(net);
+    FREE(circle);
+    FREE(g);
+}
+
 static void d2d(void) {
     HMODULE m = LoadLibraryA("d2d1.dll");
     HRESULT(WINAPI * create)(D2D1_FACTORY_TYPE, REFIID, const D2D1_FACTORY_OPTIONS *, void **) = (void *)GetProcAddress(m, "D2D1CreateFactory");
@@ -367,6 +403,7 @@ static void d2d(void) {
     read_back(target);
     see_shapes();
     more(dc);
+    mesh(dc);
     ID2D1DeviceContext_SetTarget(dc, NULL);
     FREE(image);
     FREE(surface);
@@ -540,6 +577,14 @@ static void wic(void) {
     IWICBitmapScaler_Release(scaler);
     IWICBitmapFlipRotator_Release(turn);
     IWICBitmapClipper_Release(clip);
+    /* Auch ein Ziel, dem niemand ein Gerät gab, hat eins */
+    ID2D1DeviceContext *context = NULL;
+    ID2D1Device *owner = NULL;
+    ID2D1RenderTarget_QueryInterface(rt, &IID_ID2D1DeviceContext, (void **)&context);
+    ((void(WINAPI *)(void *, ID2D1Device **))SLOT(context, 73))(context, &owner);
+    printf("eigenes geraet %d\n", owner != NULL);
+    if (owner) FREE(owner);
+    FREE(context);
     FREE(rt);
     printf("bild frei %lu\n", IWICBitmap_Release(bitmap));
     IWICImagingFactory_Release(f);

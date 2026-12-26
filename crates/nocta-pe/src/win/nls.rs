@@ -1,7 +1,7 @@
 //! Gebietsschema-Funktionen (NLS) von kernel32 und Groß-/Kleinschreibung von user32.
 //!
 //! Quelle: Microsoft-Dokumentation zu GetLocaleInfoW, CompareStringW, LCMapStringW,
-//! GetDateFormatW, GetCPInfo(Ex), EnumCalendarInfoW, CharUpperW/CharLowerBuffW.
+//! GetDateFormatW, GetCPInfo(Ex), CharUpperW/CharLowerBuffW.
 //! Gebietsschemata mit eigenen Daten: Deutsch (Deutschland) und Englisch (USA); alle anderen
 //! LCIDs bekommen die englischen Werte (KI-PE-008). Die Codepage ist immer UTF-8 (65001).
 
@@ -36,7 +36,7 @@ fn resolve(lcid: u32) -> u32 {
     }
 }
 
-fn german(lcid: u32) -> bool {
+pub(super) fn german(lcid: u32) -> bool {
     resolve(lcid) & 0x3FF == 0x07
 }
 
@@ -140,6 +140,7 @@ pub(super) fn locale_value(lcid: u32, t: u32) -> Option<String> {
         0x60..=0x66 => Some(day_abbr(de, (t - 0x60) as usize).chars().take(2).collect()),    // LOCALE_SSHORTESTDAYNAME1..7
         0x6A => Some("∞".into()),                                                            // LOCALE_SPOSINFINITY
         0x6B => Some("-∞".into()),                                                           // LOCALE_SNEGINFINITY
+        0x79 => s("h:mm tt", "HH:mm"),                                                       // LOCALE_SSHORTTIME
         0x78 => s("MMMM d", "d. MMMM"),                                                      // LOCALE_SMONTHDAY
         _ => None,
     }
@@ -304,7 +305,7 @@ unsafe extern "win64" fn GetCPInfoExW(cp: u32, _flags: u32, info: *mut u8) -> Bo
 // ---- Vergleichen und Umwandeln -------------------------------------------------------------
 
 /// UTF-16-Text mit Länge (-1 = bis NUL)
-unsafe fn wtext(p: *const u16, n: i32) -> Option<Vec<u16>> {
+pub(super) unsafe fn wtext(p: *const u16, n: i32) -> Option<Vec<u16>> {
     if p.is_null() {
         return None;
     }
@@ -318,7 +319,7 @@ const NORM_IGNORENONSPACE: u32 = 0x2;
 const NORM_IGNORESYMBOLS: u32 = 0x4;
 const SORT_STRINGSORT: u32 = 0x1000;
 
-fn fold(s: &str, flags: u32) -> String {
+pub(super) fn fold(s: &str, flags: u32) -> String {
     let mut t: String =
         if flags & NORM_IGNORESYMBOLS != 0 { s.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect() } else { s.into() };
     if flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0 {
@@ -625,7 +626,7 @@ unsafe extern "win64" fn GetDateFormatW(lcid: u32, flags: u32, st: *const u16, p
 }
 
 /// Angabe zum gregorianischen Kalender (CAL_*); das meiste steht in der Ländereinstellung
-fn calendar_value(lcid: u32, cal: u32) -> Option<String> {
+pub(super) fn calendar_value(lcid: u32, cal: u32) -> Option<String> {
     let de = german(lcid);
     let own = |d: &str, e: &str| Some(if de { d } else { e }.to_string());
     let kind = match cal {
@@ -648,18 +649,10 @@ fn calendar_value(lcid: u32, cal: u32) -> Option<String> {
     };
     locale_value(lcid, kind)
 }
-/// GetCalendarInfoEx: hier gibt es nur den gregorianischen Kalender (1)
-unsafe extern "win64" fn GetCalendarInfoEx(
-    name: *const u16,
-    calendar: u32,
-    _reserved: *const u16,
-    kind: u32,
-    buf: *mut u16,
-    cap: i32,
-    value: *mut u32,
-) -> i32 {
+/// Hier gibt es nur den gregorianischen Kalender (1)
+unsafe fn calendar_info(lcid: Option<u32>, calendar: u32, kind: u32, buf: *mut u16, cap: i32, value: *mut u32) -> i32 {
     let cal = kind & 0xFFFF;
-    let text = match lcid_of(name) {
+    let text = match lcid {
         Some(lcid) if calendar == 1 && cap >= 0 => calendar_value(lcid, cal),
         _ => None,
     };
@@ -681,27 +674,19 @@ unsafe extern "win64" fn GetCalendarInfoEx(
     put_w(&text, buf, cap as u32);
     need
 }
-
-/// EnumCalendarInfoW: nur der gregorianische Kalender; Rückruf bekommt den Wert als Text
-unsafe extern "win64" fn EnumCalendarInfoW(proc_: usize, lcid: u32, calendar: u32, caltype: u32) -> Bool {
-    const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
-    if proc_ == 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return FALSE;
-    }
-    if calendar != 1 && calendar != ENUM_ALL_CALENDARS {
-        return TRUE; // andere Kalender gibt es hier nicht: nichts aufzuzählen
-    }
-    let value = calendar_value(lcid, caltype & 0xFFFF);
-    if let Some(v) = value {
-        let w: Vec<u16> = v.encode_utf16().chain([0]).collect();
-        // Text muss für 32-Bit-Programme unter 2 GiB liegen
-        let p = super::heap::malloc(w.len() * 2) as *mut u16;
-        std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
-        crate::wow::call_app(proc_, &[p as usize]);
-        super::heap::free(p as *mut u8);
-    }
-    TRUE
+unsafe extern "win64" fn GetCalendarInfoEx(
+    name: *const u16,
+    calendar: u32,
+    _reserved: *const u16,
+    kind: u32,
+    buf: *mut u16,
+    cap: i32,
+    value: *mut u32,
+) -> i32 {
+    calendar_info(lcid_of(name), calendar, kind, buf, cap, value)
+}
+unsafe extern "win64" fn GetCalendarInfoW(lcid: u32, calendar: u32, kind: u32, buf: *mut u16, cap: i32, value: *mut u32) -> i32 {
+    calendar_info(Some(lcid), calendar, kind, buf, cap, value)
 }
 
 /// CompareStringOrdinal: Vergleich der UTF-16-Werte (mit ignore: nach Großschreibung je Zeichen)
@@ -1140,7 +1125,7 @@ pub(super) fn locale_names() -> impl Iterator<Item = &'static str> {
     LOCALE_NAMES.iter().map(|(n, _)| *n)
 }
 /// LCID zu einem Namen: NULL = Benutzerstandard, "" = invariant, "!x-sys-default-locale" = System
-unsafe fn lcid_of(name: *const u16) -> Option<u32> {
+pub(super) unsafe fn lcid_of(name: *const u16) -> Option<u32> {
     let Some(n) = str_w(name) else { return Some(LOCALE_USER_DEFAULT) };
     match n.as_str() {
         "" => Some(LOCALE_INVARIANT),
@@ -1563,8 +1548,8 @@ pub fn kernel32_exports() -> super::ExportTable {
         FileTimeToDosDateTime,
         DosDateTimeToFileTime,
         GetDateFormatW,
-        EnumCalendarInfoW,
         GetCalendarInfoEx,
+        GetCalendarInfoW,
         GetThreadPreferredUILanguages,
         CompareStringOrdinal,
         GetTimeZoneInformation,

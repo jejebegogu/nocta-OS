@@ -167,6 +167,24 @@ unsafe extern "win64" fn SHGetPathFromIDListW(pidl: *const u8, buf: *mut u16) ->
         }
     }
 }
+/// Wie SHGetPathFromIDListW mit eigener Puffergröße; kurze Dateinamen (GPFIDL_ALTNAME) gibt es nicht
+unsafe extern "win64" fn SHGetPathFromIDListEx(pidl: *const u8, buf: *mut u16, cap: u32, _options: u32) -> Bool {
+    if buf.is_null() || cap == 0 {
+        return FALSE;
+    }
+    buf.write_unaligned(0);
+    match pidl_path(pidl) {
+        Some(p) if p.encode_utf16().count() < cap as usize => {
+            super::fs::put_w(&p, buf, cap);
+            TRUE
+        }
+        _ => FALSE,
+    }
+}
+/// Richtlinien eines Administrators, die Teile der Oberfläche sperren, gibt es in Nocta nicht
+extern "win64" fn SHRestricted(_restriction: u32) -> u32 {
+    0
+}
 unsafe extern "win64" fn SHGetPathFromIDListA(pidl: *const u8, buf: *mut u8) -> Bool {
     match pidl_path(pidl) {
         Some(p) if !buf.is_null() => {
@@ -1008,6 +1026,8 @@ pub fn exports() -> super::ExportTable {
         SHGetFolderLocation,
         SHGetPathFromIDListA,
         SHGetPathFromIDListW,
+        SHGetPathFromIDListEx,
+        SHRestricted,
         ILFree,
         SHCLSIDFromString,
         CommandLineToArgvW,

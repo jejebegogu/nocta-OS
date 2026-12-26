@@ -286,7 +286,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **Zeichnen (gdi32, W6):** CreateCompatibleDC, DeleteDC, Save/RestoreDC, GetStockObject,
   CreateSolidBrush, CreatePen, CreateFont(Indirect)A/W (Windows-Schriftnamen → Inter/DejaVu bzw.
   Festbreitenschrift), SelectObject, DeleteObject, SetDCBrush/PenColor, Set/GetTextColor,
-  Set/GetBkColor, SetBkMode, SetTextAlign, Rectangle, Ellipse, MoveToEx/LineTo, Set/GetPixel,
+  Set/GetBkColor, Set/GetBkMode, GetDCBrush/PenColor, SetTextAlign, SetLayout (ohne Spiegeln),
+   Rectangle, Ellipse, MoveToEx/LineTo, Set/GetPixel,
   TextOutA/W, GetTextExtentPoint(32)A/W, GetTextMetricsA/W, CreateCompatibleBitmap,
   CreateDIBSection (32 Bit), GetObjectA/W (Bitmaps), BitBlt/StretchBlt (SRCCOPY, PATCOPY, BLACKNESS,
   WHITENESS), StretchDIBits/SetDIBitsToDevice (24/32 Bit). Andere Rasteroperationen oder Formate
@@ -321,7 +322,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   Objekte (user32): LoadIconA/W, LoadCursorA/W, LoadImage mit Größenwunsch, CreateIconFromResource(Ex),
   LookupIconIdFromDirectory(Ex), CreateIconIndirect, CreateIcon, GetIconInfo, DrawIcon(Ex), CopyIcon,
   CopyImage, DestroyIcon/Cursor; ImageList_ReplaceIcon. Fensterverwaltung (user32): SetRect(Empty),
-  CopyRect, OffsetRect, InflateRect, IsRectEmpty, EqualRect, Intersect-/UnionRect, PtInRect,
+  CopyRect, OffsetRect, InflateRect, IsRectEmpty, EqualRect, Intersect-/Union-/SubtractRect, PtInRect,
   Set/Get/RemovePropA/W (Name = globales Atom), GetWindow, GetTopWindow, GetNextWindow, EnumWindows,
   EnumChildWindows, EnumThreadWindows, GetWindowThreadProcessId, IsWindowUnicode, IsChild,
   IsIconic, IsZoomed, FindWindow(Ex)A/W, SetActiveWindow, GetLastActivePopup, ShowOwnedPopups,
@@ -404,7 +405,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   FindWindowA/W/FindWindowExA/W (oberste Fenster) über Prozessgrenzen. Grenzen: KI-PE-018.
   Nachweis: Test `window_messages_between_processes` (64 und 32 Bit); manuell: der
   Inno-Deinstaller läuft vollständig durch (Ordner entfernt, beide Phasen beendet).
-- **shlwapi.dll (Pfade und Text):** PathFileExists, PathIsDirectory, PathIsRelative, PathIsUNC,
+- **shlwapi.dll (Pfade und Text):** PathFileExists, PathIsDirectory, PathIsRelative, PathIsUNC, PathIsRoot, PathIsURL,
   PathFindFileName, PathFindExtension, PathAddBackslash, PathRemoveBackslash, PathRemoveFileSpec,
   PathStripPath, PathRemoveExtension, PathRenameExtension, PathAppend, PathCombine,
   PathQuoteSpaces, PathUnquoteSpaces (je A/W); StrCmpIW, StrCmpNIW/A, StrStrIW/A;
@@ -417,7 +418,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **GetDIBits/SetDIBits (gdi32):** Kopfabfrage (bits = NULL / biBitCount = 0), alle
   unkomprimierten Formate, Zeilenbereiche, beide Zeilenrichtungen; 32 Bit behält Alpha.
 - **Einfügemarke (user32):** CreateCaret (voll, grau, Bitmap), DestroyCaret, ShowCaret/HideCaret
-  (Zähler), SetCaretPos, GetCaretPos, Get/SetCaretBlinkTime; eine Marke je Thread, beim Anzeigen
+  (Zähler), SetCaretPos, GetCaretPos, GetGUIThreadInfo (ohne Menüzustand), Get/SetCaretBlinkTime; eine Marke je Thread, beim Anzeigen
   invertiert über das Fensterbild gelegt. Grenzen: KI-PE-018. Nachweis: Test
   `caret_is_drawn_and_hidden` im Compositor (64 und 32 Bit, Pixel geprüft).
 - **Fenster-Hooks (user32):** SetWindowsHookExA/W, SetWindowsHookA/W, UnhookWindowsHookEx,
@@ -847,7 +848,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     Sitzung; GetClipCursor, ClipCursor, GetPhysicalCursorPos, WindowFromPhysicalPoint, InvalidateRgn,
     RedrawWindow mit RDW_INTERNALPAINT; RegisterRawInputDevices (lehnt ab, KI-PE-052).
   - **gdi32:** GetFontData, GetBitmapBits, SetBitmapBits, GetICMProfileW.
-  - **ole32, advapi32, kernel32:** CoCreateGuid, CoIncrementMTAUsage, CoDecrementMTAUsage, PropVariantClear,
+  - **ole32, advapi32, kernel32:** CoCreateGuid, CoFileTimeNow, CoIncrementMTAUsage, CoDecrementMTAUsage, PropVariantClear,
     ImpersonateAnonymousToken (lehnt ab), RevertToSelf, SetThreadErrorMode, GetThreadErrorMode,
     K32GetPerformanceInfo.
   - **Vorhanden, melden aber „gibt es nicht“ (KI-PE-053):** CreateDXGIFactory/1/2, D3D11CreateDevice,
@@ -866,7 +867,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     CryptProtectData, CryptQueryObject, CryptUnprotectData, CryptVerifyCertificateSignatureEx.
   - **dwmapi:** DwmEnableBlurBehindWindow, DwmGetCompositionTimingInfo.
   - **gdi32:** ChoosePixelFormat, DescribePixelFormat, GetArcDirection, GetCurrentObject, GetGraphicsMode,
-    GetPixelFormat, GetWorldTransform, ModifyWorldTransform, SetArcDirection, SetGraphicsMode,
+    GetPixelFormat, GetWorldTransform, ModifyWorldTransform, CombineTransform, SetArcDirection, SetGraphicsMode,
     SetPixelFormat, SetWorldTransform, SwapBuffers.
   - **iphlpapi:** CancelIPChangeNotify, GetInterfaceInfo, IpReleaseAddress, IpRenewAddress,
     NotifyAddrChange.
@@ -1261,6 +1262,8 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   CreateGdiCompatibleTextLayout, CreateEllipsisTrimmingSign, CreateTypography, CreateTextAnalyzer mit IDWriteTextFormat bis
   IDWriteTextFormat2, IDWriteTextLayout bis IDWriteTextLayout3, IDWriteTypography und IDWriteTextAnalyzer bis
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
+- **Dreiecksnetze (2026-12-26, Test `direct3d10_and_direct2d`, 64/32 Bit, Unit-Test in d2d/mesh.rs):** **d2d1:** CreateMesh,
+  ID2D1Mesh, ID2D1TessellationSink, FillMesh, Tessellate aller Geometrien; dazu alle Verrechnungen von DrawImage.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
   CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharset, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
   InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W). **winhttp:** WinHttpCrackUrl.
@@ -1390,6 +1393,18 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   RtlInitializeSRWLock, RtlAcquireSRWLockExclusive/Shared, RtlReleaseSRWLockExclusive/Shared. **kernel32:** InitOnce* auch mit
   INIT_ONCE_ASYNC, GetCalendarInfoEx, GetNumberFormatW, GetCurrencyFormatW, IsDBCSLeadByte. **shlwapi:** PathAddExtensionW,
   PathRemoveArgsW, PathRemoveBlanksW. **ucrt/msvcrt:** fminf, fmaxf, isblank, _isctype. Grenzen: KI-PE-015.
+- **Formate aufzählen und Text suchen (2026-12-26, Test `formats_and_text_search`, 64/32 Bit, Unit-Tests in nlsenum.rs):**
+  **kernel32:** EnumCalendarInfoA/W, EnumCalendarInfoExW, EnumCalendarInfoExEx, GetCalendarInfoW (nur gregorianischer
+  Kalender), EnumDateFormatsExEx, EnumTimeFormatsEx (Format aus den Einstellungen zuerst, weniger Vorschläge als Windows),
+  FindNLSStringEx (Groß/klein, Akzente, zusammengesetzte Zeichen), SignalObjectAndWait, ApplicationRecoveryInProgress und
+  -Finished (Rettung nach Absturz gibt es nicht). **ucrt/msvcrt:** _fpclass, modff, log1pf, iswascii, iswgraph, _towupper_l,
+  _wcstod_l, wmemmove_s, _mbschr, _mbsrchr, _mbsstr, bsearch_s. **shell32:** SHRestricted (keine Richtlinien),
+  SHGetPathFromIDListEx, IL* auch über ihre Nummern. **mpr:** WNetGetConnectionA/W, WNetGetUniversalNameW, WNetOpenEnumW,
+  WNetEnumResourceW, WNetCloseEnum, WNetGetUserW, WNetGetLastErrorW, WNetGetProviderNameW, WNetGetNetworkInformationW,
+  WNetGetResourceInformationW, WNetAddConnectionW, WNetAddConnection2W/3W, WNetUseConnectionW, WNetCancelConnectionW/2W.
+  Netzlaufwerke gibt es nicht, die Funktionen melden das (KI-PE-089). **ole32:** CreateBindCtx (IBindCtx vollständig), CoWaitForMultipleHandles.
+  **netapi32, davclnt:** DavGetHTTPFromUNCPath, DavGetUNCFromHTTPPath (nur Umrechnen der Schreibweise),
+  DavRegisterAuthCallback, DavUnregisterAuthCallback (gefragt wird nie, es gibt keine Verbindungen über WebDAV).
 - **Direkte Aufrufe von ntdll (2026-12-26, Test `native_calls`, 64/32 Bit, Unit-Tests in avl.rs und ntstr.rs):** **ntdll:**
   RtlCompareUnicodeString, RtlEqualUnicodeString, RtlPrefixUnicodeString, RtlCopyUnicodeString, RtlIntegerToUnicodeString,
   RtlIsNameInExpression, RtlInitializeGenericTableAvl, RtlInsertElementGenericTableAvl, RtlDeleteElementGenericTableAvl,
