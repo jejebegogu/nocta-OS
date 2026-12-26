@@ -266,10 +266,8 @@ extern "win64" fn GetModuleHandleW(name: *const u16) -> usize {
 fn module_by_name(name: Option<String>) -> usize {
     let n = name.unwrap_or_default();
     let file = n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string();
-    let mut h = super::crtmisc::builtin_module(&file);
-    if h == 0 {
-        h = crate::modules::find_loaded(&file).unwrap_or(0);
-    }
+    // Geladene Dateien zuerst: Von wenigen eingebauten DLLs darf ein Programm seine eigene Fassung laden
+    let mut h = crate::modules::find_loaded(&file).unwrap_or_else(|| super::crtmisc::builtin_module(&file));
     if h == 0 {
         let exe = super::fs::EXE_PATH.lock().unwrap().clone();
         let exe_name = exe.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().to_lowercase());

@@ -164,6 +164,37 @@ extern "win64" fn GetPointerPenInfoHistory(_id: u32, _count: usize, _out: usize)
 extern "win64" fn RegisterTouchWindow(_hwnd: usize, _flags: u32) -> i32 {
     fail(ERROR_NOT_SUPPORTED)
 }
+extern "win64" fn RegisterTouchHitTestingWindow(_hwnd: usize, _value: u32) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
+/// Ob sich der Bildschirm von selbst dreht, entscheidet Nocta; Programme erfahren AR_NOT_SUPPORTED.
+unsafe extern "win64" fn GetAutoRotationState(out: *mut u32) -> i32 {
+    if out.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    out.write_unaligned(0x20);
+    1
+}
+/// INPUT_MESSAGE_SOURCE: Gerät und Herkunft der zuletzt abgeholten Nachricht. Berührungen und Stift
+/// kommen als Maus an, und eingespielte Eingaben gibt es nicht: Alles stammt von einem Gerät.
+unsafe extern "win64" fn GetCurrentInputMessageSource(out: *mut [u32; 2]) -> i32 {
+    const KEYBOARD: u32 = 1; // IMDT_*
+    const MOUSE: u32 = 2;
+    const HARDWARE: u32 = 1; // IMO_HARDWARE
+    if out.is_null() {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    out.write_unaligned(match ui(|u| u.msg_kind) {
+        0x100..=0x109 => [KEYBOARD, HARDWARE],
+        0x200..=0x20E | 0xA0..=0xAD => [MOUSE, HARDWARE],
+        _ => [0, 0],
+    });
+    1
+}
+/// Zu welchem Bildschirm ein Fenster gehört, bestimmt allein seine Lage
+extern "win64" fn InheritWindowMonitor(_hwnd: usize, _from: usize) -> i32 {
+    fail(ERROR_NOT_SUPPORTED)
+}
 extern "win64" fn GetTouchInputInfo(_h: usize, _count: u32, _out: usize, _size: i32) -> i32 {
     fail(ERROR_INVALID_HANDLE)
 }
@@ -356,6 +387,10 @@ pub fn exports() -> crate::win::ExportTable {
         CloseTouchInputHandle,
         GetPointerPenInfoHistory,
         RegisterTouchWindow,
+        RegisterTouchHitTestingWindow,
+        GetAutoRotationState,
+        GetCurrentInputMessageSource,
+        InheritWindowMonitor,
         GetTouchInputInfo,
         SetSystemCursor,
         GetRawInputDeviceInfoA,

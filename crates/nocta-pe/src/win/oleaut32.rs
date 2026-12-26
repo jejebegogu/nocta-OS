@@ -49,6 +49,12 @@ const VT_BYREF: u16 = 0x4000;
 // Aufbau: 4-Byte-Länge in Bytes, dann die Zeichen, dann ein NUL-Zeichen; der BSTR zeigt auf die
 // Zeichen.
 
+/// Neuer BSTR mit diesem Text, 0 ohne Speicher
+pub(super) fn bstr(s: &str) -> usize {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    // SAFETY: Puffer mit seiner Länge
+    unsafe { bstr_alloc(w.as_ptr(), w.len()) as usize }
+}
 unsafe fn bstr_alloc(src: *const u16, len: usize) -> *mut u16 {
     let bytes = len * 2;
     let Ok(b32) = u32::try_from(bytes) else { return std::ptr::null_mut() };

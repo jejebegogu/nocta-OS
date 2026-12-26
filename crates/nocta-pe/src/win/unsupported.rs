@@ -424,6 +424,13 @@ extern "win64" fn HidP_GetValueCaps(_a0: i32, _a1: usize, _a2: usize, _a3: usize
 
 // ---- kernel32: Serielle Schnittstellen, Abbilder fremder Prozesse, Registerstände fremder Threads
 
+/// Kurze Namen (8.3) führen die Dateisysteme von Linux nicht
+extern "win64" fn SetFileShortNameW(_file: usize, _name: usize) -> i32 {
+    no()
+}
+extern "win64" fn GetThreadIOPendingFlag(_thread: usize, _pending: usize) -> i32 {
+    no()
+}
 extern "win64" fn ClearCommError(_a0: usize, _a1: usize, _a2: usize) -> i32 {
     no()
 }
@@ -974,6 +981,8 @@ pub fn exports(dll: &str) -> super::ExportTable {
             HidP_GetValueCaps
         ],
         "kernel32" => t![
+            SetFileShortNameW,
+            GetThreadIOPendingFlag,
             ClearCommError,
             EscapeCommFunction,
             GetCommModemStatus,

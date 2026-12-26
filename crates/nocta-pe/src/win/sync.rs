@@ -699,6 +699,16 @@ pub(crate) fn set_event(h: usize, v: bool) -> Bool {
 extern "win64" fn SetEvent(h: usize) -> Bool {
     set_event(h, true)
 }
+/// PulseEvent: Wer gerade wartet, wird geweckt, danach ist das Event wieder aus. Die Wartenden
+/// brauchen einen Moment, um es zu bemerken; wer erst in diesem Moment dazukommt, kommt auch durch.
+/// Verlassen darf sich laut Dokumentation ohnehin niemand auf diese Funktion.
+extern "win64" fn PulseEvent(h: usize) -> Bool {
+    if set_event(h, true) == FALSE {
+        return FALSE;
+    }
+    std::thread::sleep(Duration::from_millis(2));
+    set_event(h, false)
+}
 extern "win64" fn ResetEvent(h: usize) -> Bool {
     set_event(h, false)
 }
@@ -1369,6 +1379,7 @@ pub fn exports() -> ExportTable {
         CreateEventA,
         CreateEventW,
         SetEvent,
+        PulseEvent,
         ResetEvent,
         CreateMutexA,
         CreateMutexW,

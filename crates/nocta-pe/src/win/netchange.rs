@@ -32,7 +32,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn open_netlink() -> std::io::Result<OwnedFd> {
+pub(super) fn open_netlink(groups: u32) -> std::io::Result<OwnedFd> {
     // SAFETY: socket ohne Zeiger; der neue Deskriptor gehört danach allein uns. bind liest die
     // vollständig belegte sockaddr_nl.
     unsafe {
@@ -43,7 +43,7 @@ fn open_netlink() -> std::io::Result<OwnedFd> {
         let fd = OwnedFd::from_raw_fd(fd);
         let mut addr: libc::sockaddr_nl = std::mem::zeroed();
         addr.nl_family = libc::AF_NETLINK as u16;
-        addr.nl_groups = RTMGRP_IPV4_IFADDR;
+        addr.nl_groups = groups;
         let len = std::mem::size_of_val(&addr) as u32;
         match libc::bind(fd.as_raw_fd(), &addr as *const _ as *const libc::sockaddr, len) {
             0 => Ok(fd),
@@ -94,7 +94,7 @@ fn event_of(overlapped: usize) -> usize {
 unsafe extern "win64" fn NotifyAddrChange(handle: *mut u8, overlapped: usize) -> u32 {
     let mut s = state();
     if !s.listening {
-        let Ok(fd) = open_netlink() else { return ERROR_NOT_SUPPORTED };
+        let Ok(fd) = open_netlink(RTMGRP_IPV4_IFADDR) else { return ERROR_NOT_SUPPORTED };
         let thread = std::thread::Builder::new().name("nocta-netlink".into()).spawn(move || listen(fd));
         if thread.is_err() {
             return ERROR_NOT_SUPPORTED;

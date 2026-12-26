@@ -503,6 +503,39 @@ fn delete_key(hkey: usize, sub: &str, tree: bool) -> i32 {
     })
 }
 
+/// Werte und Unterschlüssel von `sub` samt allem darunter in einen vorhandenen Schlüssel kopieren
+fn copy_tree(from: usize, sub: &str, to: usize) -> i32 {
+    with(|r| {
+        let ((h, src), (th, dst)) = match (locate(r, from, sub), base(r, to)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(e), _) | (_, Err(e)) => return e,
+        };
+        if !exists(r, h, &src) || !exists(r, th, &dst) {
+            return ERROR_FILE_NOT_FOUND;
+        }
+        let root = lower(&norm(&src));
+        let under = if root.is_empty() { String::new() } else { format!("{root}\\") };
+        // Erst einsammeln: Das Ziel kann unter der Quelle liegen
+        let all: Vec<(String, Vec<_>)> = r.hives[&h]
+            .keys
+            .iter()
+            .filter(|(k, _)| **k == root || k.starts_with(&under))
+            .map(|(_, v)| {
+                let rest = v.name.get(root.len()..).unwrap_or("").trim_start_matches('\\');
+                (join(&dst, rest), v.values.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            })
+            .collect();
+        let s = r.hives.get_mut(&th).unwrap();
+        for (path, values) in all {
+            ensure(s, &path).values.extend(values);
+        }
+        match save(th, s) {
+            Ok(()) => ERROR_SUCCESS,
+            Err(e) => e,
+        }
+    })
+}
+
 fn delete_value(hkey: usize, name: &str) -> i32 {
     with(|r| {
         let (h, p) = match base(r, hkey) {
@@ -791,6 +824,18 @@ unsafe extern "win64" fn RegDeleteKeyExA(hkey: usize, sub: *const u8, _sam: u32,
 unsafe extern "win64" fn RegDeleteTreeW(hkey: usize, sub: *const u16) -> i32 {
     delete_key(hkey, &arg_w(sub), true)
 }
+unsafe extern "win64" fn RegCopyTreeW(from: usize, sub: *const u16, to: usize) -> i32 {
+    copy_tree(from, &arg_w(sub), to)
+}
+unsafe extern "win64" fn RegCopyTreeA(from: usize, sub: *const u8, to: usize) -> i32 {
+    copy_tree(from, &arg_a(sub), to)
+}
+unsafe extern "win64" fn SHCopyKeyW(from: usize, sub: *const u16, to: usize, _reserved: u32) -> i32 {
+    copy_tree(from, &arg_w(sub), to)
+}
+unsafe extern "win64" fn SHCopyKeyA(from: usize, sub: *const u8, to: usize, _reserved: u32) -> i32 {
+    copy_tree(from, &arg_a(sub), to)
+}
 unsafe extern "win64" fn RegDeleteTreeA(hkey: usize, sub: *const u8) -> i32 {
     delete_key(hkey, &arg_a(sub), true)
 }
@@ -1073,6 +1118,10 @@ unsafe extern "win64" fn RegQueryInfoKeyA(
     query_info(hkey, subkeys, max_sub, values, max_name, max_data, lw, false)
 }
 
+/// Registry-Helfer, die shlwapi anbietet
+pub fn shlwapi_exports() -> ExportTable {
+    vec![("SHCopyKeyW", SHCopyKeyW as *const () as usize), ("SHCopyKeyA", SHCopyKeyA as *const () as usize)]
+}
 pub fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
@@ -1101,6 +1150,8 @@ pub fn exports() -> ExportTable {
         RegDeleteKeyExA,
         RegDeleteTreeW,
         RegDeleteTreeA,
+        RegCopyTreeW,
+        RegCopyTreeA,
         RegQueryValueExW,
         RegQueryValueExA,
         RegSetValueExW,

@@ -1030,3 +1030,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### Auswahllisten in Java-Programmen (2026-12-25, D-165)
 - Der angeklickte Eintrag wird übernommen. Nachweis: `tests/x11_menus.rs` und ein Swing-Programm von Hand (Fenster und
   Dialog, Liste innerhalb und außerhalb des Fensters, zwei Bildschirme, Zoom 125 %, mit Tipps). Mit PokeRandoZX am Haupt-PC ungeprüft.
+
+### Bausteine für OneNote (2026-12-26)
+- GDI+ mit Linienenden und mehr Pfaden, Netzliste (NetworkListManager), Objekttabelle, eigene RichEdit-Bibliothek von
+  Programmen, TerminateProcess ohne Aufräumen. Nachweis: Test `office_parts` in 64 und 32 Bit. OneNote erreicht damit in
+  einer Wegwerf-Umgebung das Hauptfenster, die Tinten-Klasse war dort nur eingetragen, nicht vorhanden (KI-PE-075).
