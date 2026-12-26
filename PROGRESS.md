@@ -1087,4 +1087,4 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### OneNote fragt nach Abstürzen (2026-12-26)
 - Nach mehreren Abstürzen beendete sich OneNote beim Start wortlos: Es wollte über dem Schreibtisch fragen, wie es starten soll,
   und Nocta ließ das Schreibtisch-Fenster nicht als Fenster gelten. Jetzt erscheint die Frage, „Start Normally“ führt ins
-  Notizbuch. Nachweis: Test `npp_parts` in 64 und 32 Bit, in der Wegwerf-Umgebung gesehen (KI-PE-075).
+  Notizbuch. Nachweis: Test `notepadpp_parts` in 64 und 32 Bit, in der Wegwerf-Umgebung gesehen (KI-PE-075).
