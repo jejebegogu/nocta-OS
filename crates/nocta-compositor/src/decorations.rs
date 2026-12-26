@@ -117,6 +117,8 @@ pub struct WindowData {
     pub last_frame_at: Cell<Option<std::time::Instant>>,
     /// Bildzeitpunkte der letzten Sekunde (Bild-in-Bild erkennt daran Videos, pip.rs)
     pub commits: crate::pip::CommitLog,
+    /// Wo im Fenster das Video läuft (video_area.rs)
+    pub video: crate::video_area::VideoArea,
 }
 
 impl WindowData {
@@ -135,6 +137,7 @@ impl WindowData {
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
             commits: Default::default(),
+            video: Default::default(),
             restore: Cell::new(None),
             snapped: Cell::new(None),
             group: Cell::new(None),
@@ -162,14 +165,27 @@ pub fn window_title(window: &Window) -> String {
     if let Some(x) = window.x11_surface() {
         return x.title();
     }
-    window
+    let title = window
         .toplevel()
         .map(|t| {
             with_states(t.wl_surface(), |s| {
                 s.data_map.get::<XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().title.clone()).unwrap_or_default()
             })
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if crate::state::Nocta::app_id_of(window) == "umbra" {
+        umbra_title(&title)
+    } else {
+        title
+    }
+}
+
+/// Chromium hängt seinen eigenen Namen an jeden Fenstertitel; in Umbra steht dort Umbra
+fn umbra_title(title: &str) -> String {
+    match title.strip_suffix("Chromium") {
+        Some(page) if page.is_empty() || page.ends_with("- ") || page.ends_with("– ") => format!("{page}Umbra"),
+        _ => title.to_owned(),
+    }
 }
 
 /// Bekommt das Fenster Nocta-Rahmen (Titelleiste, Schatten, Glas)? Wayland-Fenster immer;
@@ -688,6 +704,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn umbra_shows_its_own_name() {
+        assert_eq!(umbra_title("YouTube - Chromium"), "YouTube - Umbra");
+        assert_eq!(umbra_title("YouTube – Chromium"), "YouTube – Umbra");
+        assert_eq!(umbra_title("Chromium"), "Umbra");
+        assert_eq!(umbra_title("Was ist Chromium"), "Was ist Chromium");
+    }
+
+    #[test]
     fn claude_gets_frame_despite_own_titlebar() {
         assert!(incomplete_own_controls("Claude"));
         assert!(incomplete_own_controls("claude"));
@@ -852,8 +876,7 @@ fn browser_strip(
         scale: scale as f32,
         clear: look.browser_glass,
         floating: look.browser_floating,
-        ring: ["accent", "info", "danger"].map(|n| rgb(t.color(n))),
-        field_end: rgb(t.color("field-end")),
+        ring: ["accent", "info", "field-end"].map(|n| rgb(t.color(n))),
     }
 }
 

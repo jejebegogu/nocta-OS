@@ -6,22 +6,24 @@
 //! `VIDEO_FPS` Bilder geliefert hat. Musik-Apps zeichnen beim Abspielen kaum neu und lösen
 //! daher nichts aus; Spiele und Animationen allerdings schon (KI-COMP-015).
 //!
+//! Gezeigt wird nur das Video, wenn Nocta seine Lage im Fenster kennt (video_area.rs, D-163), sonst das
+//! ganze Fenster.
+//!
 //! Bedienung: Ziehen verschiebt, Ziehen an einer Ecke ändert die Größe (Seitenverhältnis bleibt),
 //! beim Zeigen erscheinen Knöpfe: zurück zum Fenster (oben links), schließen (oben rechts),
 //! Wiedergabe/Pause (Mitte, über MPRIS: `nocta-ctl media play-pause`). Abschaltbar in den
 //! Einstellungen (Datei `~/.config/nocta/pip` mit `off`).
 
-use crate::render::{NoctaElement, WinElement};
+use crate::render::{NoctaElement, SceneCapture, WinElement};
 use crate::state::Nocta;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
-use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement, RescaleRenderElement};
+use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind};
-use smithay::backend::renderer::{ImportAll, ImportMem};
 use smithay::desktop::Window;
 use smithay::output::Output;
-use smithay::utils::{IsAlive, Logical, Point, Rectangle, Scale, Size, Transform};
+use smithay::utils::{IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -77,12 +79,23 @@ type PipBuffers = (String, MemoryRenderBuffer, MemoryRenderBuffer, (i32, i32));
 
 pub struct Pip {
     pub window: Window,
+    /// Lage des Videos im Fenster, bezogen auf dessen Oberfläche; None: ganzes Fenster
+    video: Option<Rectangle<i32, Logical>>,
     /// Lage und Größe (global, logisch)
     pub rect: Rectangle<f64, Logical>,
     pub hover: Option<Part>,
     drag: Option<(u32, Drag)>,
     /// (Schlüssel, Knöpfe/Kante, Schatten/Grund, Versatz)
     cache: RefCell<Option<PipBuffers>>,
+    /// Zwischenspeicher der runden Ecken (GPU)
+    corners: smithay::utils::user_data::UserDataMap,
+}
+
+impl Pip {
+    /// Gezeigter Ausschnitt, bezogen auf die Oberfläche des Fensters
+    fn shown(&self) -> Rectangle<i32, Logical> {
+        self.video.unwrap_or_else(|| self.window.geometry())
+    }
 }
 
 /// Seitenverhältnis-treue Größe mit Breite `w`.
@@ -256,10 +269,32 @@ impl Nocta {
         }
         let Some(output) = self.primary_output() else { return };
         let Some(area) = self.usable_area(&output) else { return };
-        let s = size_for(size, DEFAULT_W.min(area.size.w as f64 * 0.4));
+        let video = crate::decorations::WindowData::get(window).video.best(Instant::now());
+        let s = size_for(video.map_or(size, |v| v.size), DEFAULT_W.min(area.size.w as f64 * 0.4));
         let loc = Point::from(((area.loc.x + area.size.w) as f64 - s.w - MARGIN, (area.loc.y + area.size.h) as f64 - s.h - MARGIN));
-        self.pip = Some(Pip { window: window.clone(), rect: Rectangle::new(loc, s), hover: None, drag: None, cache: RefCell::new(None) });
+        self.pip = Some(Pip {
+            window: window.clone(),
+            video,
+            rect: Rectangle::new(loc, s),
+            hover: None,
+            drag: None,
+            cache: RefCell::new(None),
+            corners: Default::default(),
+        });
         self.needs_redraw = true;
+    }
+
+    /// Das Video liegt inzwischen woanders in der Seite (nächstes Video, Werbung vorbei): Ausschnitt
+    /// nachziehen. Breite und untere rechte Ecke bleiben.
+    pub fn pip_follow_video(&mut self, window: &Window, now: Instant) {
+        let Some(p) = self.pip.as_mut().filter(|p| &p.window == window && p.drag.is_none()) else { return };
+        let Some(video) = crate::decorations::WindowData::get(window).video.best(now) else { return };
+        if p.video.is_some_and(|v| crate::video_area::same_area(v, video)) {
+            return;
+        }
+        p.video = Some(video);
+        let s = size_for(video.size, p.rect.size.w);
+        p.rect = Rectangle::new((p.rect.loc.x, p.rect.loc.y + p.rect.size.h - s.h).into(), s);
     }
 
     /// Nach jedem Bild: Bild-in-Bild schließen, wenn das Fenster weg oder zurück ist.
@@ -288,7 +323,7 @@ impl Nocta {
         let hit = self.pip_part(pos);
         let bounds = self.primary_output().and_then(|o| self.space.output_geometry(&o)).map(|g| g.to_f64());
         let Some(p) = self.pip.as_mut() else { return false };
-        let win_size = p.window.geometry().size;
+        let win_size = p.shown().size;
         if let Some((_, drag)) = &p.drag {
             match drag {
                 Drag::Move { grab, start } => {
@@ -367,20 +402,20 @@ impl Nocta {
     }
 }
 
-/// Elemente des Bild-in-Bild-Fensters (oberstes zuerst): Knöpfe, Live-Bild, Glaskachel.
-pub fn elements<R>(renderer: &mut R, state: &Nocta, output: &Output) -> Vec<NoctaElement<R>>
+/// Bild-in-Bild über die Szene `acc` (oberstes zuerst) legen: Knöpfe, runde Ecken, Live-Bild, Schatten.
+pub fn draw<R>(renderer: &mut R, state: &Nocta, output: &Output, acc: &mut Vec<NoctaElement<R>>, phys: Size<i32, Physical>)
 where
-    R: ImportAll + ImportMem,
+    R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
-    let Some(p) = &state.pip else { return Vec::new() };
-    let Some(geo) = state.space.output_geometry(output) else { return Vec::new() };
+    let Some(p) = &state.pip else { return };
+    let Some(geo) = state.space.output_geometry(output) else { return };
     if !geo.to_f64().overlaps(p.rect) || !p.window.alive() {
-        return Vec::new();
+        return;
     }
     let scale = output.current_scale().fractional_scale();
     let k = scale.ceil() as i32;
-    let (rx, ry) = (p.rect.loc.x - geo.loc.x as f64, p.rect.loc.y - geo.loc.y as f64);
+    let (rx, ry) = ((p.rect.loc.x - geo.loc.x as f64).round(), (p.rect.loc.y - geo.loc.y as f64).round());
     let (rw, rh) = (p.rect.size.w.round() as i32, p.rect.size.h.round() as i32);
     let mut out: Vec<NoctaElement<R>> = Vec::new();
     let key = format!("{rw}x{rh}|{:?}|{k}", p.hover);
@@ -397,7 +432,7 @@ where
         let mk = |f: &crate::chrome::Frame| MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
         *cache = Some((key, mk(&over), mk(&back), back.offset));
     }
-    let Some((_, buf, back, (ox, oy))) = cache.as_ref() else { return out };
+    let Some((_, buf, back, (ox, oy))) = cache.as_ref() else { return };
     // Oben Knöpfe und Kante, dann das Live-Bild, unten Schatten und dunkler Grund
     let overlay = MemoryRenderBufferRenderElement::from_buffer(
         renderer,
@@ -411,17 +446,6 @@ where
     if let Ok(e) = overlay {
         out.push(NoctaElement::Memory(e));
     }
-    // Live-Bild: Fenstergeometrie auf das Rechteck verkleinert
-    let wg = p.window.geometry();
-    let f = (p.rect.size.w / wg.size.w.max(1) as f64).min(p.rect.size.h / wg.size.h.max(1) as f64);
-    let lx = rx - wg.loc.x as f64 * f;
-    let ly = ry - wg.loc.y as f64 * f;
-    let loc: Point<i32, smithay::utils::Physical> = Point::from(((lx * scale).round() as i32, (ly * scale).round() as i32));
-    let elems: Vec<WaylandSurfaceRenderElement<R>> = p.window.render_elements(renderer, loc, Scale::from(scale), 1.0);
-    out.extend(elems.into_iter().map(|e| {
-        let r = RescaleRenderElement::from_element(WinElement::Surface(e), loc, Scale::from(f));
-        NoctaElement::Anim(RelocateRenderElement::from_element(r, (0, 0), Relocate::Relative))
-    }));
     // Schatten und dunkler Grund (falls das Bild nicht ganz füllt)
     if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
         renderer,
@@ -432,9 +456,42 @@ where
         None,
         Kind::Unspecified,
     ) {
-        out.push(NoctaElement::Memory(e));
+        acc.insert(0, NoctaElement::Memory(e));
     }
-    out
+    // Runde Ecken: Flicken mit der Szene darunter, samt Schatten. Ohne GPU bleiben die Bildecken eckig.
+    let ph = |v: f64| (v * scale).round() as i32;
+    let r = crate::chrome::pip_radius();
+    let pane = crate::gpu_glass::Pane {
+        x: ph(rx),
+        y: ph(ry),
+        w: ph(rw as f64),
+        h: ph(rh as f64),
+        radii: [r as f32 * scale as f32; 4],
+        bevel: 0.0,
+        refraction: 0.0,
+        light: 0.0,
+        saturation: 1.0,
+        tint: [0.0; 4],
+        grain: 0.0,
+        grain_scale: 1.0,
+    };
+    if let Some(four) = renderer.gpu_corners(acc, (phys.w, phys.h), scale, &p.corners, &pane, ph(r as f64)) {
+        let (x, y) = (rx as i32, ry as i32);
+        for (at, t) in [(x, y), (x + rw - r, y), (x, y + rh - r), (x + rw - r, y + rh - r)].into_iter().zip(four.iter()) {
+            out.push(NoctaElement::Texture(crate::decorations::texture_element(renderer, t, at.into(), (r, r).into(), scale)));
+        }
+    }
+    // Live-Bild: der gezeigte Ausschnitt füllt das Rechteck, alles andere vom Fenster fällt weg
+    let shown = p.shown();
+    let f = (p.rect.size.w / shown.size.w.max(1) as f64).max(p.rect.size.h / shown.size.h.max(1) as f64);
+    let loc: Point<i32, Physical> = (ph(rx - shown.loc.x as f64 * f), ph(ry - shown.loc.y as f64 * f)).into();
+    let frame = Rectangle::new((pane.x, pane.y).into(), (pane.w, pane.h).into());
+    let elems: Vec<WaylandSurfaceRenderElement<R>> = p.window.render_elements(renderer, loc, Scale::from(scale), 1.0);
+    out.extend(elems.into_iter().filter_map(|e| {
+        let e = RescaleRenderElement::from_element(WinElement::Surface(e), loc, Scale::from(f));
+        CropRenderElement::from_element(e, Scale::from(scale), frame).map(NoctaElement::Cropped)
+    }));
+    acc.splice(0..0, out);
 }
 
 #[cfg(test)]

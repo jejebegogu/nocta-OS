@@ -1,5 +1,6 @@
 // Tests der Dateioperationen auf echtem Dateisystem (Temp-Ordner, XDG_DATA_HOME umgebogen).
 #include "fs.h"
+#include "openwith.h"
 #include "transfer.h"
 #include <QDir>
 #include <QFile>
@@ -13,7 +14,10 @@ class FsTest : public QObject {
     void touch(const QString &p, const QByteArray &d = "x") { QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(d); }
 private slots:
     // Absichtlich ohne angelegtes XDG_DATA_HOME: Fs::trash muss den Papierkorb selbst anlegen
-    void initTestCase() { qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8()); }
+    void initTestCase() {
+        qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
+        qputenv("XDG_CONFIG_HOME", (tmp.path() + "/config").toUtf8());
+    }
     void newFolderGetsFreeNames() {
         const QString d = tmp.path();
         QCOMPARE(fs.makeFolder(d), d + "/Neuer Ordner");
@@ -76,6 +80,40 @@ private slots:
         QVERIFY(!Transfer::moves(Qt::NoModifier, {"/proc/version"}, d + "/ziel"));
         QVERIFY(Transfer::moves(Qt::ShiftModifier, {"/proc/version"}, d + "/ziel"));
     }
+    QStringList pinned() {
+        QStringList out;
+        for (const QVariant &v : fs.pins()) out << v.toMap()["name"].toString();
+        return out;
+    }
+    void pinsAreGtkBookmarks() {
+        const QString d = tmp.path() + "/pins", file = tmp.path() + "/config/gtk-3.0/bookmarks";
+        for (const char *n : {"/Größe 1", "/b/tief", "/c"}) QDir().mkpath(d + n);
+        touch(d + "/datei");
+        QCOMPARE(pinned(), QStringList());
+        QCOMPARE(fs.pinnable({d + "/c", d + "/datei", d + "/fehlt", QDir::homePath(), "/"}), QStringList(d + "/c"));
+        QVERIFY(fs.pin({d + "/Größe 1", d + "/b/tief"})); // legt Ordner und Datei an
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief"}));
+        QCOMPARE(fs.pinnable({d + "/b/tief"}), QStringList());
+        // Von GTK-Programmen: eigener Name, Server, gerade nicht vorhandener Ordner
+        QFile f(file); QVERIFY(f.open(QIODevice::Append));
+        f.write("file://" + d.toUtf8() + "/c Mein C\nsftp://server/x Server\nfile:///media/weg/Stick\n"); f.close();
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        // Umsortieren behält Namen und fremde Zeilen
+        QVERIFY(fs.pin({d + "/c"}, d + "/Größe 1"));
+        QCOMPARE(pinned(), QStringList({"Mein C", "Größe 1", "tief"}));
+        QVERIFY(fs.pin({d + "/c"}));
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        // Umbenennen und Verschieben nehmen das Angeheftete mit, auch von weiter oben
+        QCOMPARE(fs.rename(d + "/c", "c2"), d + "/c2");
+        QCOMPARE(fs.paste({d + "/b"}, d + "/c2", true), 1);
+        QCOMPARE(fs.pins()[1].toMap()["path"].toString(), d + "/c2/b/tief");
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        QVERIFY(fs.unpin({d + "/Größe 1", d + "/c2"}));
+        QCOMPARE(pinned(), QStringList("tief"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray left = f.readAll();
+        QVERIFY(left.contains("sftp://server/x Server\n") && left.contains("file:///media/weg/Stick\n"));
+    }
     void kindsAndSizes() {
         const QString d = tmp.path();
         touch(d + "/x.png", QByteArray::fromHex("89504e470d0a1a0a")); touch(d + "/y.rs", "fn main() {}");
@@ -106,6 +144,79 @@ private slots:
         QCOMPARE(win["removable"].toBool(), false);
         QCOMPARE(stick["path"].toString(), QString("/media/nocta/STICK"));
         QCOMPARE(stick["removable"].toBool(), true);
+    }
+    // „Öffnen mit“ (D-166)
+    void openWithCommands() {
+        const auto e = [](const QByteArray &exec, const QByteArray &more = {}) {
+            return OpenWith::parse("x.desktop", "[Desktop Entry]\nType=Application\nName=X y\nExec=" + exec + "\n" + more + "[Desktop Action a]\nExec=falsch\n", "de");
+        };
+        using L = QList<QStringList>;
+        const QStringList two{"/a b", "/c"};
+        QCOMPARE(OpenWith::commands(e("app --neu %F"), two), (L{{"app", "--neu", "/a b", "/c"}}));
+        QCOMPARE(OpenWith::commands(e("app %u"), two), (L{{"app", "file:///a%20b"}, {"app", "file:///c"}}));
+        QCOMPARE(OpenWith::commands(e("\"/opt/m n/app\" --datei=%f %% %c %k"), {"/c"}), (L{{"/opt/m n/app", "--datei=/c", "%", "X y"}}));
+        QCOMPARE(OpenWith::commands(e("vim %f", "Terminal=true\n"), {"/c"}), (L{{"nocta-terminal", "--title", "X y", "-e", "vim", "/c"}}));
+        // Windows-Programm aus dem Startmenü: ohne Feldcode, Datei als Windows-Pfad
+        QCOMPARE(OpenWith::commands(e("nocta-run --open \"/w/N.exe\"", "X-Nocta-Lnk=/w/N.lnk\n"), {"/a b"}), (L{{"nocta-run", "--open", "/w/N.exe", "Z:\\a b"}}));
+        QVERIFY(!e("app").takesFiles() && e("app %U").takesFiles());
+        QVERIFY(e("app", "Hidden=true\n").name.isEmpty());
+    }
+    void openWithKeepsOtherDefaults() {
+        const QString old = "[Default Applications]\ntext/plain=a.desktop\nimage/png=b.desktop\n\n[Added Associations]\ntext/plain=c.desktop;\n";
+        QCOMPARE(OpenWith::withDefault(old, {"text/plain"}, "n.desktop"),
+                 QString("[Default Applications]\ntext/plain=n.desktop\nimage/png=b.desktop\n\n[Added Associations]\ntext/plain=n.desktop;c.desktop;\n"));
+        QCOMPARE(OpenWith::withDefault("", {"a/b"}, "n.desktop"), QString("[Default Applications]\na/b=n.desktop\n\n[Added Associations]\na/b=n.desktop;\n"));
+    }
+    void openWithChoosesAndRemembers() {
+        const QString d = tmp.path() + "/ow", apps = tmp.path() + "/data/applications", conf = tmp.path() + "/conf", log = d + "/log";
+        QDir().mkpath(d); QDir().mkpath(apps); QDir().mkpath(conf); QDir().mkpath(tmp.path() + "/leer");
+        // Vorgabe des Systems, damit andere Programme auf dem Testrechner nicht stören
+        touch(tmp.path() + "/leer/mimeapps.list", "[Default Applications]\ntext/plain=t-edit.desktop\napplication/zip=weg.desktop;t-zip.desktop\n");
+        qputenv("XDG_DATA_DIRS", (tmp.path() + "/leer:/usr/share").toUtf8());
+        qputenv("XDG_CONFIG_HOME", conf.toUtf8()); qputenv("XDG_CONFIG_DIRS", (tmp.path() + "/leer").toUtf8());
+        const auto app = [&](const QByteArray &id, const QByteArray &more) {
+            touch(apps + "/" + id + ".desktop", "[Desktop Entry]\nType=Application\nName=" + id + "\nExec=sh -c \"printf " + id + " > '" + log.toUtf8() + "'\" %f\n" + more);
+        };
+        app("t-edit", "MimeType=text/plain;\n"); app("t-code", "MimeType=application/x-shellscript;\n"); app("t-other", "");
+        app("t-zip", "MimeType=application/zip;\n"); app("t-java", "NoDisplay=true\nMimeType=application/java-archive;\n");
+        const QString sh = d + "/s.sh", jar = d + "/j.jar", txt = d + "/t.txt", raw = d + "/r.zzz";
+        touch(sh, "#!/bin/sh\ntouch gelaufen\n"); touch(jar, QByteArray::fromHex("504b0304")); touch(txt); touch(raw, QByteArray::fromHex("00ff0001"));
+        OpenWith ow;
+        const auto ids = [&](const QStringList &p, bool rec) {
+            QStringList out;
+            for (const QVariant &a : ow.choices(p)["apps"].toList()) if (a.toMap()["recommended"].toBool() == rec && a.toMap()["id"].toString().startsWith("t-")) out << a.toMap()["id"].toString();
+            return out;
+        };
+        QCOMPARE(ids({sh}, true), QStringList({"t-code.desktop", "t-edit.desktop"})); // erst genau, dann als Text
+        QCOMPARE(ids({sh}, false), QStringList({"t-other.desktop", "t-zip.desktop"}));
+        QCOMPARE(ids({sh, txt}, true), QStringList("t-edit.desktop"));
+        // Java selbst steht zur Wahl, wird aber nicht von allein zur Standard-App
+        QCOMPARE(OpenWith::defaultApp(jar), QString("t-zip.desktop"));
+        QCOMPARE(ids({jar}, true), QStringList({"t-zip.desktop", "t-java.desktop"}));
+        QVERIFY(!ow.choices({raw})["always"].toBool() && !fs.open(raw));
+        // Doppelklick öffnet, führt nie aus
+        QVERIFY(QFile::setPermissions(sh, QFile::permissions(sh) | QFile::ExeOwner));
+        QVERIFY(fs.open(sh));
+        const auto logged = [&] { QFile f(log); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        QTRY_COMPARE(logged(), QByteArray("t-code"));
+        QVERIFY(ow.setDefault("t-other.desktop", {sh}));
+        QCOMPARE(OpenWith::defaultApp(sh), QString("t-other.desktop"));
+        QCOMPARE(OpenWith::defaultApp(txt), QString("t-edit.desktop"));
+        QVERIFY(fs.open(sh));
+        QTRY_COMPARE(logged(), QByteArray("t-other"));
+        QVERIFY(!QFile::exists(d + "/gelaufen"));
+        // Ist die eingestellte App weg, gilt wieder die nächste
+        QVERIFY(QFile::remove(apps + "/t-other.desktop"));
+        QCOMPARE(OpenWith::defaultApp(sh), QString("t-code.desktop"));
+    }
+    void whatCanBeRun() {
+        const QString d = tmp.path() + "/run"; QDir().mkpath(d);
+        touch(d + "/a.sh", "echo"); touch(d + "/b.jar", QByteArray::fromHex("504b0304")); touch(d + "/c.BAT", "echo"); touch(d + "/d.txt", "echo"); touch(d + "/e", "#!/usr/bin/python3\n");
+        OpenWith ow;
+        QCOMPARE(ow.runKind(d + "/a.sh"), QString("script")); QCOMPARE(ow.runKind(d + "/b.jar"), QString("java"));
+        QCOMPARE(ow.runKind(d + "/c.BAT"), QString("batch")); QCOMPARE(ow.runKind(d + "/d.txt"), QString());
+        QCOMPARE(ow.runKind(d + "/e"), QString("script")); QCOMPARE(ow.runKind(d), QString());
+        QCOMPARE(ow.runKind(QFileInfo("/bin/sh").canonicalFilePath()), QString("program"));
     }
 };
 QTEST_GUILESS_MAIN(FsTest)

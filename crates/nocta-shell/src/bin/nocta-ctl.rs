@@ -294,7 +294,7 @@ fn main() {
                 json!({
                     "ok": saved.is_ok(),
                     "error": saved.as_ref().err().map(|e| tf!("nicht gespeichert: {e}", "not saved: {e}")),
-                    "kinds": Kind::ALL.iter().map(|k| json!({"id": k.id(), "name": k.name()})).collect::<Vec<_>>(),
+                    "kinds": Kind::offered().map(|k| json!({"id": k.id(), "name": k.name()})).collect::<Vec<_>>(),
                     "items": l.items.iter().map(|i| json!({"id": i.id, "kind": i.kind.id(), "name": i.kind.name()})).collect::<Vec<_>>(),
                     "pages": Page::ALL.iter().map(|p| json!({"id": p.id(), "name": p.name(), "on": c.pages.contains(p), "quick": c.quick.contains(p)})).collect::<Vec<_>>(),
                     "fill": c.fill,
