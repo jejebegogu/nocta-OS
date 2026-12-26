@@ -1947,6 +1947,19 @@ verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind
 **Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
 **Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
 
+## D-165 · 2026-12-25 · angenommen · X11-Fokus nur setzen, wenn er fehlt; Fensterlage zweimal melden
+**Kontext:** In Java-Programmen (PokeRandoZX) klappten Auswahllisten auf, der angeklickte Eintrag wurde aber nicht
+übernommen. Zwei Ursachen, beide mit einem Swing-Programm nachgestellt: (1) Jeder Klick setzte den X-Eingabefokus neu, auch
+auf die Liste selbst. Java hält ihn in einem unsichtbaren Kindfenster, verlor ihn dadurch kurz und schloss die Liste. (2) Kam
+die erste Lagemeldung (ConfigureNotify) zusammen mit dem Umhängen in den Rahmen an, verwarf Java sie, hielt das Fenster für
+oben links und wertete Klicks in die Liste als Klicks daneben.
+**Entscheidung:** Der X-Fokus wird nur gesetzt, wenn er nicht schon im Fenster oder einem Kind davon liegt. Ein Klick auf ein
+Fenster mit override-redirect (Menü, Liste) lässt den Fokus beim Programm, ebenso das Schließen von Menüs und Tipps. Die Lage
+wird 150 ms und 1 s nach dem Abbilden noch einmal gemeldet.
+**Alternativen:** Als anderer Fenstermanager ausgeben, damit Java einen Sonderweg nimmt (verworfen: die Namen lösen in anderen
+Programmen eigene Sonderwege aus).
+**Folgen:** Vor dem Setzen des Fokus fragt der Compositor den X-Server ab und wartet kurz auf die Antwort.
+
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
 Java-Programme waren gar nicht zu starten.

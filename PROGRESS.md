@@ -990,3 +990,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Zuklappen schaltet den eingebauten Bildschirm sofort aus, auch wenn die Bereitschaft ausbleibt; mit externem Bildschirm
   ziehen die Fenster dorthin. Nachweis: drei Tests in `tests/headless.rs` (nachgestellter Schalter). Am Gerät ungeprüft
   (KI-POWER-001).
+
+### Auswahllisten in Java-Programmen (2026-12-25, D-165)
+- Der angeklickte Eintrag wird übernommen. Nachweis: `tests/x11_menus.rs` und ein Swing-Programm von Hand (Fenster und
+  Dialog, Liste innerhalb und außerhalb des Fensters, zwei Bildschirme, Zoom 125 %, mit Tipps). Mit PokeRandoZX am Haupt-PC ungeprüft.
