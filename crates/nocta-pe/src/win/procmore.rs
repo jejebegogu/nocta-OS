@@ -191,13 +191,59 @@ unsafe extern "win64" fn CopyFile2(from: *const u16, to: *const u16, ext: *const
     }
     (0x8007_0000 | (teb::last_error() & 0xFFFF)) as i32 // HRESULT_FROM_WIN32
 }
-/// Standort des Benutzers ist nicht gesetzt: GEOID_NOT_AVAILABLE
-extern "win64" fn GetUserGeoID(_class: u32) -> i32 {
-    -1
+/// Land nach den Spracheinstellungen, für die Länder, die Nocta kennt. Quelle der Nummern: „Table of Geographical Locations“
+fn country(id: i32) -> Option<u32> {
+    match id {
+        244 => Some(0x409), // Vereinigte Staaten
+        94 => Some(0x407),  // Deutschland
+        _ => None,
+    }
 }
-/// Länderdaten: Ohne Standort (GEOID_NOT_AVAILABLE) lehnt Windows die Frage ab
-extern "win64" fn GetGeoInfoW(_location: i32, _kind: u32, _buf: usize, _size: i32, _lang: u16) -> i32 {
-    err(ERROR_INVALID_PARAMETER)
+fn own_country() -> i32 {
+    if super::sysinfo::lang_id() & 0x3FF == 7 {
+        94
+    } else {
+        244
+    }
+}
+/// Nur Länder (GEOCLASS_NATION = 16); sonst GEOID_NOT_AVAILABLE
+extern "win64" fn GetUserGeoID(class: u32) -> i32 {
+    if class == 16 {
+        own_country()
+    } else {
+        -1
+    }
+}
+/// Text samt NUL ausgeben; ohne Puffer nur die nötige Länge
+unsafe fn give_text(s: &str, buf: *mut u16, size: i32) -> i32 {
+    let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
+    if size == 0 {
+        return w.len() as i32;
+    }
+    if buf.is_null() || size < 0 {
+        return err(ERROR_INVALID_PARAMETER);
+    }
+    if (size as usize) < w.len() {
+        return err(122); // ERROR_INSUFFICIENT_BUFFER
+    }
+    // SAFETY: `size` Zeichen Platz laut Aufrufer, eben geprüft
+    std::ptr::copy_nonoverlapping(w.as_ptr(), buf, w.len());
+    w.len() as i32
+}
+unsafe extern "win64" fn GetUserDefaultGeoName(buf: *mut u16, size: i32) -> i32 {
+    let name = country(own_country()).and_then(|l| super::nls::locale_value(l, 0x5A)).unwrap_or_default();
+    give_text(&name, buf, size)
+}
+unsafe extern "win64" fn GetGeoInfoW(location: i32, kind: u32, buf: *mut u16, size: i32, _lang: u16) -> i32 {
+    let Some(l) = country(location) else { return err(ERROR_INVALID_PARAMETER) };
+    let text = match kind {
+        1 => Some(location.to_string()),        // GEO_NATION
+        4 => super::nls::locale_value(l, 0x5A), // GEO_ISO2
+        5 => super::nls::locale_value(l, 0x07), // GEO_ISO3
+        8 => super::nls::locale_value(l, 0x06), // GEO_FRIENDLYNAME
+        _ => return err(1004),                  // ERROR_INVALID_FLAGS
+    };
+    give_text(&text.unwrap_or_default(), buf, size)
 }
 /// 1 = FirmwareTypeBios, 2 = FirmwareTypeUefi
 unsafe extern "win64" fn GetFirmwareType(out: *mut u32) -> Bool {
@@ -445,6 +491,7 @@ pub fn exports() -> super::ExportTable {
         Beep,
         CopyFile2,
         GetUserGeoID,
+        GetUserDefaultGeoName,
         GetGeoInfoW,
         GetFirmwareType,
         GetConsoleDisplayMode,

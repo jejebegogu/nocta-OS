@@ -59,7 +59,7 @@ unsafe extern "win64" fn AddAce(acl: *mut u8, _rev: u32, index: u32, list: *cons
 }
 
 /// Länge eines Teils (0 Besitzer, 1 Gruppe, 2 SACL, 3 DACL)
-unsafe fn part_len(p: usize, slot: usize) -> usize {
+pub(super) unsafe fn part_len(p: usize, slot: usize) -> usize {
     match p {
         0 => 0,
         p if slot < 2 => sid_len(p as *const u8),

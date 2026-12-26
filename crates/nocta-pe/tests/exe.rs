@@ -470,6 +470,17 @@ fn shlwapi_paths() {
     }
 }
 
+/// Vererbte Rechte eigener Objekte, RtlRunOnce und Bitfelder, Kalender und Zahlen nach LCID
+#[test]
+fn private_object_rights_and_ntdll_helpers() {
+    let Some(exe) = build("erbrecht", "erbrecht", &["-lshlwapi"]) else {
+        return;
+    };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(stdout, "ntdll=ok\nrechte=ok\nformate=ok\npfade=ok\n");
+}
+
 /// Fensternachrichten zwischen zwei Prozessen (FindWindow, SendMessage, WM_COPYDATA,
 /// SendNotifyMessage, PostMessage); Fenster werden nie angezeigt.
 #[test]
@@ -1673,6 +1684,12 @@ fn system_folders_ini_and_shell_operations() {
         "shfileop 0 1 0 gone 1",
         "lstrcmpi 0 lstrcmp 1",
         "argv 3 [a b] [c]",
+        "verweis 1 0 fehler 183 attribute 0x420 0x20",
+        "fund 0x420 0xa000000c 0 daten 0x420 0 inhalt 5",
+        "punkt 0x420 0xa000000c lesen 1 0xa000000c ziel 1 laenge 1",
+        "ohne ziel 0x420 weg 1",
+        "land 3 3 0 fehler 122 gleich 1",
+        "zeitzone 8 7 zurueck 12",
     ];
     assert_eq!(so.lines().collect::<Vec<_>>(), want, "{so}");
     // Temp-Ordner liegt im Windows-Profil des Benutzers

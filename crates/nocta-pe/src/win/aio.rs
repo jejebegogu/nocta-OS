@@ -116,7 +116,7 @@ pub(super) fn win32_to_wsa(c: u32) -> u32 {
     WSA.iter().find(|p| p.1 == c).map_or(c, |p| p.0)
 }
 
-extern "win64" fn RtlNtStatusToDosError(status: u32) -> u32 {
+pub(super) extern "win64" fn RtlNtStatusToDosError(status: u32) -> u32 {
     win32_of(status)
 }
 /// Ohne den Status im TEB zu hinterlegen; das tut die Fassung darüber auch nicht

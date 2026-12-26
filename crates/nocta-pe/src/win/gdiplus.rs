@@ -349,7 +349,7 @@ unsafe extern "win64" fn GdipCreateHBITMAPFromBitmap(h: usize, outp: *mut u8, ba
     }
 }
 
-/// Bilddatei dekodieren: PNG und BMP
+/// Bilddatei dekodieren: PNG, BMP, JPEG und GIF
 fn decode(d: &[u8]) -> Result<Img, u32> {
     if d.starts_with(b"\x89PNG\r\n\x1a\n") {
         let mut dec = png::Decoder::new(d);
@@ -396,7 +396,11 @@ fn decode(d: &[u8]) -> Result<Img, u32> {
         }
         return Ok(Img { w, h, fmt: PF_32RGB, px, ext: None, lock: None });
     }
-    eprintln!("nocta-pe: GDI+: Bildformat wird nicht unterstützt – nur PNG und BMP (KI-PE-030)");
+    // Übrige Formate liest der WIC-Teil: JPEG und das erste Bild einer GIF-Datei
+    if let Some((w, h, px, alpha)) = super::wic::first_picture(d) {
+        return Ok(Img { w: w as i32, h: h as i32, fmt: if alpha { PF_32ARGB } else { PF_32RGB }, px, ext: None, lock: None });
+    }
+    eprintln!("nocta-pe: GDI+: Bildformat wird nicht unterstützt – nur PNG, BMP, JPEG und GIF (KI-PE-030)");
     Err(UNKNOWN_IMAGE_FORMAT)
 }
 

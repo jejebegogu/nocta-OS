@@ -393,6 +393,9 @@ unsafe extern "win64" fn GetFileInformationByHandle(h: usize, out: *mut u8) -> B
     if st.st_mode & 0o222 == 0 {
         attrs |= 0x01; // READONLY
     }
+    if let Some(a) = super::fs::open_link(fd, &st) {
+        (attrs, st.st_size) = (a, 0);
+    }
     let put32 = |o: usize, v: u32| (out.add(o) as *mut u32).write_unaligned(v);
     let put64 = |o: usize, v: u64| (out.add(o) as *mut u64).write_unaligned(v);
     put32(0, attrs);
@@ -495,7 +498,28 @@ unsafe extern "win64" fn GetLogicalDriveStringsA(size: u32, buf: *mut u8) -> u32
 // ---- DeviceIoControl -------------------------------------------------------------------------
 
 const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
 const IOCTL_DISK_GET_LENGTH_INFO: u32 = 0x0007_405C;
+
+/// REPARSE_DATA_BUFFER einer Verknüpfung, die selbst geöffnet ist
+fn reparse_data(fd: i32) -> Option<Vec<u8>> {
+    let link = std::fs::read_link(format!("/proc/self/fd/{fd}")).ok()?;
+    let to = std::fs::read_link(link).ok()?;
+    let relative = to.is_relative();
+    let shown = if relative { to.to_string_lossy().replace('/', "\\") } else { super::paths::to_windows(&to) };
+    let real = if relative { shown.clone() } else { format!("\\??\\{shown}") };
+    let bytes = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let (real, shown) = (bytes(&real), bytes(&shown));
+    let mut d = super::fs::IO_REPARSE_TAG_SYMLINK.to_le_bytes().to_vec();
+    // Länge der Daten, frei, dann Lage und Länge beider Namen
+    for v in [12 + real.len() + shown.len(), 0, 0, real.len(), real.len(), shown.len()] {
+        d.extend_from_slice(&u16::try_from(v).ok()?.to_le_bytes());
+    }
+    d.extend_from_slice(&u32::from(relative).to_le_bytes()); // SYMLINK_FLAG_RELATIVE
+    d.extend_from_slice(&real);
+    d.extend_from_slice(&shown);
+    Some(d)
+}
 
 /// Unterstützt: FSCTL_SET_SPARSE (Linux-Dateien dürfen immer Lücken haben) und
 /// IOCTL_DISK_GET_LENGTH_INFO (Größe eines Blockgeräts oder einer Datei).
@@ -522,6 +546,20 @@ unsafe extern "win64" fn DeviceIoControl(
         }
     };
     match code {
+        FSCTL_GET_REPARSE_POINT => {
+            let Some(d) = reparse_data(fd) else {
+                teb::set_last_error(4390); // ERROR_NOT_A_REPARSE_POINT
+                return FALSE;
+            };
+            if outb.is_null() || (outsz as usize) < d.len() {
+                teb::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+                return FALSE;
+            }
+            // SAFETY: Länge des Puffers eben geprüft
+            std::ptr::copy_nonoverlapping(d.as_ptr(), outb, d.len());
+            ret(d.len() as u32);
+            TRUE
+        }
         FSCTL_SET_SPARSE => {
             ret(0);
             TRUE

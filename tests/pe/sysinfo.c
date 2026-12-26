@@ -3,6 +3,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <winioctl.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -107,5 +108,55 @@ int main(void) {
     wchar_t **argv = CommandLineToArgvW(L"prog \"a b\" c", &argc);
     say(L"argv %d [%s] [%s]", argc, argv[1], argv[2]);
     LocalFree(argv);
+
+    /* Eigene Verknüpfung: Attribute der Verknüpfung, Inhalt des Ziels */
+    wchar_t ziel[MAX_PATH], verweis[MAX_PATH];
+    WIN32_FIND_DATAW fund;
+    WIN32_FILE_ATTRIBUTE_DATA daten;
+    DWORD geschrieben, erst, zweit;
+    GetTempPathW(MAX_PATH, ziel);
+    lstrcpyW(verweis, ziel);
+    lstrcatW(ziel, L"ziel.txt");
+    lstrcatW(verweis, L"verweis.txt");
+    HANDLE f = CreateFileW(ziel, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, "hallo", 5, &geschrieben, NULL);
+    CloseHandle(f);
+    erst = CreateSymbolicLinkW(verweis, ziel, 0);
+    zweit = CreateSymbolicLinkW(verweis, ziel, 0) & 0xFF;
+    say(L"verweis %d %d fehler %lu attribute %#lx %#lx", erst & 0xFF, zweit, GetLastError(), GetFileAttributesW(verweis), GetFileAttributesW(ziel));
+    FindClose(FindFirstFileW(verweis, &fund));
+    GetFileAttributesExW(verweis, GetFileExInfoStandard, &daten);
+    f = CreateFileW(verweis, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    say(L"fund %#lx %#lx %lu daten %#lx %lu inhalt %lu", fund.dwFileAttributes, fund.dwReserved0, fund.nFileSizeLow, daten.dwFileAttributes, daten.nFileSizeLow, GetFileSize(f, NULL));
+    CloseHandle(f);
+    f = CreateFileW(verweis, FILE_READ_ATTRIBUTES, 7, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    FILE_ATTRIBUTE_TAG_INFO art = {0};
+    BYTE punkt[1024] = {0};
+    GetFileInformationByHandleEx(f, FileAttributeTagInfo, &art, sizeof art);
+    erst = DeviceIoControl(f, FSCTL_GET_REPARSE_POINT, NULL, 0, punkt, sizeof punkt, &geschrieben, NULL);
+    WORD *w = (WORD *)punkt;
+    wchar_t *name = (wchar_t *)(punkt + 20 + w[6]);
+    say(L"punkt %#lx %#lx lesen %lu %#lx ziel %d laenge %d", art.FileAttributes, art.ReparseTag, erst, *(DWORD *)punkt, !lstrcmpW(name, ziel), geschrieben == 8u + w[2]);
+    CloseHandle(f);
+    DeleteFileW(ziel);
+    erst = GetFileAttributesW(verweis);
+    say(L"ohne ziel %#lx weg %d", erst, DeleteFileW(verweis));
+
+    /* Land des Benutzers */
+    typedef int(WINAPI * geoname_t)(LPWSTR, int);
+    geoname_t geoname = (geoname_t)(void *)GetProcAddress(GetModuleHandleW(L"kernel32"), "GetUserDefaultGeoName");
+    wchar_t land[8] = L"", iso[8] = L"";
+    GEOID ort = GetUserGeoID(GEOCLASS_NATION);
+    int n1 = geoname(land, 8), n2 = GetGeoInfoW(ort, GEO_ISO2, iso, 8, 0);
+    int n3 = geoname(land, 2);
+    say(L"land %d %d %d fehler %lu gleich %d", n1, n2, n3, GetLastError(), ort > 0 && !lstrcmpW(land, iso));
+
+    /* Mitgebrachte Zeitzone: New York */
+    TIME_ZONE_INFORMATION ny = {300, L"", {0, 11, 0, 1, 2}, 0, L"", {0, 3, 0, 2, 2}, -60};
+    SYSTEMTIME sommer = {2026, 7, 0, 10, 12}, winter = {2026, 1, 0, 10, 12}, o1, o2, z1;
+    SystemTimeToTzSpecificLocalTime(&ny, &sommer, &o1);
+    SystemTimeToTzSpecificLocalTime(&ny, &winter, &o2);
+    TzSpecificLocalTimeToSystemTime(&ny, &o1, &z1);
+    say(L"zeitzone %u %u zurueck %u", o1.wHour, o2.wHour, z1.wHour);
     return 0;
 }

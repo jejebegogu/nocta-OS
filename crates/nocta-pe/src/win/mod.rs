@@ -110,6 +110,7 @@ mod rot;
 pub(crate) mod rpc;
 mod rpcrt4;
 pub mod rsrc;
+mod rtl;
 pub mod scanf;
 mod schannel;
 mod secur32;
@@ -157,6 +158,7 @@ mod ws2_32;
 mod wsacat;
 mod xmllite;
 pub mod xproc;
+mod zonerule;
 
 use std::sync::Mutex;
 
@@ -342,6 +344,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(kernelmore::ntdll_exports());
             t.extend(filemap::ntdll_exports());
             t.extend(ntfile::exports());
+            t.extend(rtl::exports());
             t.extend(advapi32::ntdll_exports());
             t.extend(objinfo::exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));

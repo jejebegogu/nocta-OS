@@ -274,6 +274,39 @@ unsafe extern "win64" fn PathRemoveExtensionW(p: *mut u16) {
 unsafe extern "win64" fn PathRemoveExtensionA(p: *mut u8) {
     remove_extension(p)
 }
+/// Hängt eine Endung an, wenn der Name noch keine hat; ohne Angabe „.exe“
+unsafe extern "win64" fn PathAddExtensionW(p: *mut u16, ext: *const u16) -> Bool {
+    if p.is_null() {
+        return FALSE;
+    }
+    let mut v = read(p);
+    let add = if ext.is_null() { ".exe".encode_utf16().collect() } else { read(ext) };
+    if ext_pos(&v) != v.len() || v.len() + add.len() >= 260 {
+        return FALSE;
+    }
+    v.extend(add);
+    write(p, &v);
+    TRUE
+}
+/// Schneidet die Argumente samt dem Leerzeichen davor ab
+unsafe extern "win64" fn PathRemoveArgsW(p: *mut u16) {
+    if !p.is_null() {
+        let v = read(p);
+        let at = super::setupparts::args_at(&v);
+        if at != v.len() || v.last() == Some(&(b' ' as u16)) {
+            write(p, &v[..at - 1]);
+        }
+    }
+}
+unsafe extern "win64" fn PathRemoveBlanksW(p: *mut u16) {
+    if !p.is_null() {
+        let v = read(p);
+        let blank = |x: &u16| *x == b' ' as u16;
+        let from = v.iter().take_while(|x| blank(x)).count();
+        let to = v.len() - v[from..].iter().rev().take_while(|x| blank(x)).count();
+        write(p, &v[from..to]);
+    }
+}
 unsafe fn rename_extension<T: Unit>(p: *mut T, ext: *const T) -> Bool {
     let v = read(p);
     let mut out = v[..ext_pos(&v)].to_vec();
@@ -774,8 +807,12 @@ unsafe extern "win64" fn PathIsNetworkPathW(p: *const u16) -> Bool {
 unsafe extern "win64" fn PathIsNetworkPathA(p: *const u8) -> Bool {
     is_unc(p)
 }
+/// Auch in der langen Schreibweise `\\?\C:\…`
 unsafe fn drive_number<T: Unit>(p: *const T) -> i32 {
-    let v = read(p);
+    let mut v = read(p);
+    if v.starts_with(&[c(b'\\'), c(b'\\'), c(b'?'), c(b'\\')]) {
+        v.drain(..4);
+    }
     if v.len() >= 2 && v[1] == c(b':') {
         let l = v[0].into();
         if (b'A' as u32..=b'Z' as u32).contains(&l) {
@@ -1121,6 +1158,9 @@ pub fn exports() -> super::ExportTable {
         PathStripPathW,
         PathStripPathA,
         PathRemoveExtensionW,
+        PathAddExtensionW,
+        PathRemoveArgsW,
+        PathRemoveBlanksW,
         PathRemoveExtensionA,
         PathRenameExtensionW,
         PathRenameExtensionA,

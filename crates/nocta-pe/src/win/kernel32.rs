@@ -954,6 +954,9 @@ extern "win64" fn SetFileApisToANSI() {
 extern "win64" fn AreFileApisANSI() -> Bool {
     (!FILE_APIS_OEM.load(std::sync::atomic::Ordering::Relaxed)) as Bool
 }
+extern "win64" fn IsDBCSLeadByte(_b: u8) -> Bool {
+    FALSE
+}
 extern "win64" fn IsDBCSLeadByteEx(_cp: u32, _b: u8) -> Bool {
     // UTF-8 ist keine DBCS-Codepage.
     FALSE
@@ -1166,6 +1169,7 @@ pub fn exports() -> ExportTable {
         SetUnhandledExceptionFilter,
         GetACP,
         GetOEMCP,
+        IsDBCSLeadByte,
         IsDBCSLeadByteEx,
         MultiByteToWideChar,
         WideCharToMultiByte,

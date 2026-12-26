@@ -108,7 +108,7 @@ unsafe extern "win64" fn QueryMemoryResourceNotification(h: usize, out: *mut i32
 // ---- shlwapi -------------------------------------------------------------------------------------------------
 
 /// Anfang der Argumente: hinter dem ersten Leerzeichen außerhalb von Anführungszeichen, sonst das Ende
-fn args_at(path: &[u16]) -> usize {
+pub(super) fn args_at(path: &[u16]) -> usize {
     let mut quoted = false;
     for (i, &c) in path.iter().enumerate() {
         if c == b'"' as u16 {

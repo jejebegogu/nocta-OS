@@ -33,7 +33,7 @@ unsafe fn attr_data(name: Option<String>, level: u32, out: *mut u8) -> Bool {
         teb::set_last_error(ERROR_FILE_NOT_FOUND);
         return FALSE;
     };
-    let meta = match std::fs::metadata(&p) {
+    let (meta, attrs, size) = match super::fs::describe(&p) {
         Ok(m) => m,
         Err(e) => {
             teb::set_last_error(errno_to_win(e.raw_os_error().unwrap_or(0), Some(&p)));
@@ -43,11 +43,10 @@ unsafe fn attr_data(name: Option<String>, level: u32, out: *mut u8) -> Bool {
     use std::os::unix::fs::MetadataExt;
     let put32 = |o: usize, v: u32| (out.add(o) as *mut u32).write_unaligned(v);
     let put64 = |o: usize, v: u64| (out.add(o) as *mut u64).write_unaligned(v);
-    put32(0, attributes_of(&p, &meta));
+    put32(0, attrs);
     put64(4, filetime(meta.ctime(), meta.ctime_nsec()));
     put64(12, filetime(meta.atime(), meta.atime_nsec()));
     put64(20, filetime(meta.mtime(), meta.mtime_nsec()));
-    let size = if meta.is_dir() { 0 } else { meta.len() };
     put32(28, (size >> 32) as u32);
     put32(32, size as u32);
     TRUE
@@ -77,7 +76,9 @@ unsafe extern "win64" fn GetFileInformationByHandleEx(h: usize, class: u32, out:
     let link = std::fs::read_link(format!("/proc/self/fd/{fd}")).ok();
     let meta = link.as_ref().and_then(|p| std::fs::metadata(p).ok());
     let dir = st.st_mode & libc::S_IFMT == libc::S_IFDIR;
+    let own = super::fs::open_link(fd, &st);
     let attrs = match (&link, &meta) {
+        _ if own.is_some() => own.unwrap_or_default(),
         (Some(p), Some(m)) => attributes_of(p, m),
         _ => {
             if dir {
@@ -114,7 +115,7 @@ unsafe extern "win64" fn GetFileInformationByHandleEx(h: usize, class: u32, out:
                 return FALSE;
             }
             put64(0, st.st_blocks as u64 * 512);
-            put64(8, if dir { 0 } else { st.st_size as u64 });
+            put64(8, if dir || own.is_some() { 0 } else { st.st_size as u64 });
             put32(16, st.st_nlink as u32);
             *out.add(20) = 0; // DeletePending
             *out.add(21) = dir as u8;
@@ -142,7 +143,7 @@ unsafe extern "win64" fn GetFileInformationByHandleEx(h: usize, class: u32, out:
                 return FALSE;
             }
             put32(0, attrs);
-            put32(4, 0); // kein Analysepunkt
+            put32(4, if own.is_some() { super::fs::IO_REPARSE_TAG_SYMLINK } else { 0 });
         }
         0x12 => {
             if !need(24) {
@@ -282,9 +283,11 @@ unsafe extern "win64" fn QueryFullProcessImageNameA(h: usize, _flags: u32, buf: 
 const INIT_ONCE_CHECK_ONLY: u32 = 1;
 const INIT_ONCE_ASYNC: u32 = 2;
 const INIT_ONCE_INIT_FAILED: u32 = 4;
-/// Zustand in den unteren zwei Bits: 0 frei, 1 läuft, 2 fertig (Kontext in den oberen Bits)
+/// Zustand in den unteren zwei Bits: 0 frei, 1 läuft, 2 fertig (Kontext in den oberen Bits),
+/// 3 mehrere Versuche laufen nebeneinander
 const RUNNING: usize = 1;
 const DONE: usize = 2;
+const PARALLEL: usize = 3;
 
 /// INIT_ONCE ist zeigergroß; 32-Bit-Programme haben 4 Bytes
 unsafe fn once_cas(p: *mut u8, old: usize, new: usize) -> Result<usize, usize> {
@@ -315,45 +318,75 @@ unsafe fn once_store(p: *mut u8, v: usize) {
     }
 }
 
-unsafe extern "win64" fn InitOnceBeginInitialize(once: *mut u8, flags: u32, pending: *mut Bool, ctx: *mut u8) -> Bool {
-    if once.is_null() || pending.is_null() || flags & INIT_ONCE_ASYNC != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER); // asynchrone Variante nicht umgesetzt
-        return FALSE;
+const STATUS_PENDING: u32 = 0x103;
+const STATUS_UNSUCCESSFUL: u32 = 0xC000_0001;
+const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+
+/// Beginnt eine einmalige Initialisierung: 0 = schon fertig, STATUS_PENDING = der Aufrufer ist dran.
+/// Gemeinsamer Kern von InitOnceBeginInitialize und RtlRunOnceBeginInitialize.
+pub(super) unsafe fn once_begin(once: *mut u8, flags: u32, ctx: *mut u8) -> u32 {
+    let parallel = flags & INIT_ONCE_ASYNC != 0;
+    if once.is_null() || flags & !(INIT_ONCE_ASYNC | INIT_ONCE_CHECK_ONLY) != 0 {
+        return STATUS_INVALID_PARAMETER;
     }
     loop {
         let v = once_load(once);
         match v & 3 {
             DONE => {
-                *pending = FALSE;
                 if !ctx.is_null() {
                     wow::put_ptr(ctx, v & !3);
                 }
-                return TRUE;
+                return 0;
             }
-            0 if flags & INIT_ONCE_CHECK_ONLY != 0 => {
-                teb::set_last_error(ERROR_INVALID_PARAMETER); // ERROR_GEN_FAILURE laut Doku nicht verlangt
-                return FALSE;
-            }
+            _ if flags & INIT_ONCE_CHECK_ONLY != 0 => return STATUS_UNSUCCESSFUL,
             0 => {
-                if once_cas(once, 0, RUNNING).is_ok() {
-                    *pending = TRUE;
-                    return TRUE;
+                if once_cas(once, 0, if parallel { PARALLEL } else { RUNNING }).is_ok() {
+                    return STATUS_PENDING;
                 }
             }
-            _ => std::thread::sleep(std::time::Duration::from_micros(200)), // ein anderer Thread initialisiert
+            // Mehrere Versuche nebeneinander; wer zuerst fertig ist, gewinnt
+            PARALLEL if parallel => return STATUS_PENDING,
+            RUNNING if !parallel => std::thread::sleep(std::time::Duration::from_micros(200)), // ein anderer Thread initialisiert
+            _ => return STATUS_INVALID_PARAMETER,                                              // beide Arten gemischt
         }
     }
 }
-unsafe extern "win64" fn InitOnceComplete(once: *mut u8, flags: u32, ctx: usize) -> Bool {
-    if once.is_null() || once_load(once) & 3 != RUNNING || ctx & 3 != 0 {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return FALSE;
+/// Schließt eine einmalige Initialisierung ab (Kern von InitOnceComplete und RtlRunOnceComplete)
+pub(super) unsafe fn once_complete(once: *mut u8, flags: u32, ctx: usize) -> u32 {
+    let failed = flags & INIT_ONCE_INIT_FAILED != 0;
+    let parallel = flags & INIT_ONCE_ASYNC != 0;
+    if once.is_null() || flags & !(INIT_ONCE_ASYNC | INIT_ONCE_INIT_FAILED) != 0 || ctx & 3 != 0 || failed && (parallel || ctx != 0) {
+        return STATUS_INVALID_PARAMETER;
     }
-    once_store(once, if flags & INIT_ONCE_INIT_FAILED != 0 { 0 } else { ctx | DONE });
+    let from = if parallel { PARALLEL } else { RUNNING };
+    match once_cas(once, from, if failed { 0 } else { ctx | DONE }) {
+        Ok(_) => 0,
+        Err(_) => STATUS_UNSUCCESSFUL,
+    }
+}
+unsafe fn once_error(status: u32) -> Bool {
+    teb::set_last_error(super::aio::RtlNtStatusToDosError(status));
+    FALSE
+}
+unsafe extern "win64" fn InitOnceBeginInitialize(once: *mut u8, flags: u32, pending: *mut Bool, ctx: *mut u8) -> Bool {
+    if pending.is_null() {
+        return once_error(STATUS_INVALID_PARAMETER);
+    }
+    match once_begin(once, flags, ctx) {
+        0 => *pending = FALSE,
+        STATUS_PENDING => *pending = TRUE,
+        s => return once_error(s),
+    }
     TRUE
 }
+unsafe extern "win64" fn InitOnceComplete(once: *mut u8, flags: u32, ctx: usize) -> Bool {
+    match once_complete(once, flags, ctx) {
+        0 => TRUE,
+        s => once_error(s),
+    }
+}
 /// Ruft `f(once, param, &ctx)` genau einmal erfolgreich auf
-unsafe extern "win64" fn InitOnceExecuteOnce(once: *mut u8, f: usize, param: usize, ctx: *mut u8) -> Bool {
+pub(super) unsafe extern "win64" fn InitOnceExecuteOnce(once: *mut u8, f: usize, param: usize, ctx: *mut u8) -> Bool {
     let mut pending: Bool = 0;
     if InitOnceBeginInitialize(once, 0, &mut pending, ctx) == FALSE {
         return FALSE;
@@ -365,13 +398,17 @@ unsafe extern "win64" fn InitOnceExecuteOnce(once: *mut u8, f: usize, param: usi
     let mut slot = [0u8; 8];
     let ok = wow::call_app(f, &[once as usize, param, slot.as_mut_ptr() as usize]) as u32 != 0;
     let c = wow::get_ptr(slot.as_ptr()) & !3;
-    InitOnceComplete(once, if ok { 0 } else { INIT_ONCE_INIT_FAILED }, c);
+    if ok {
+        once_complete(once, 0, c);
+    } else {
+        once_complete(once, INIT_ONCE_INIT_FAILED, 0);
+    }
     if ok && !ctx.is_null() {
         wow::put_ptr(ctx, c);
     }
     ok as Bool
 }
-extern "win64" fn InitOnceInitialize(once: *mut u8) {
+pub(super) extern "win64" fn InitOnceInitialize(once: *mut u8) {
     // SAFETY: Zeiger des Programms auf ein INIT_ONCE
     unsafe { once_store(once, 0) };
 }
