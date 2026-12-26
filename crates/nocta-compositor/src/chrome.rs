@@ -1518,15 +1518,19 @@ fn pip_pad() -> i32 {
     (sh.blur + sh.y.abs()).ceil() as i32 + 2
 }
 
-/// Unter dem Live-Bild: Schatten und dunkler Grund (radius.sm, damit die eckigen Bildkanten
-/// kaum auffallen). Versatz wie bei `pip_overlay`.
+/// Eckenradius des Bild-in-Bild-Fensters (logisch)
+pub fn pip_radius() -> i32 {
+    tokens().radius("md") as i32
+}
+
+/// Unter dem Live-Bild: Schatten und dunkler Grund. Versatz wie bei `pip_overlay`.
 pub fn pip_backdrop(w: i32, h: i32, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
     let pad = pip_pad();
     let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
-    let r = t.radius("sm") as f32;
+    let r = pip_radius() as f32;
     let (sh, c) = &t.shadows["window-active"];
     shadow_layer(&mut pm, pad * k, w, h, r, sh, *c, kf);
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
@@ -1550,7 +1554,7 @@ pub fn pip_overlay(w: i32, h: i32, hover: Option<u8>, scale: i32) -> Frame {
     let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
     let (wf, hf) = (w as f32, h as f32);
-    let r = t.radius("sm") as f32;
+    let r = pip_radius() as f32;
     let hair = Stroke { width: 1.0, ..Stroke::default() };
     if let Some(sel) = hover {
         if let Some(p) = rounded_rect(0.0, 0.0, wf, hf.min(72.0), [r, r, 0.0, 0.0]) {

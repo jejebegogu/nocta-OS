@@ -24,6 +24,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
   aber Pakete laden langsamer).
 
+### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
+- Dateien: Ordner per Ziehen oder Rechtsklick anheften, umsortieren, lösen; die Dateiauswahl zeigt sie auch.
+- Nachweis: `fs-test` (`pinsAreGtkBookmarks`) und vier neue Fälle in `tests/system/test_dnd.py` im echten Compositor
+  (headless). Bedienung mit dem Finger nicht geprüft, auf dem echten PC noch ungesehen. Offen: KI-FILES-007.
+
+### 2026-12-25 · Mehrere Dateien auswählen (D-163)
+- Dateien und Dateiauswahl: Auswahlrahmen mit der Maus, Strg+Klick, Umschalt+Klick, in Dateien auch Umschalt+Pfeil.
+- Nachweis: neun neue Fälle in `tests/system/test_dnd.py` im echten Compositor (headless). Auf dem echten PC noch
+  ungesehen. Offen: KI-FILES-005.
+
 ### 2026-12-26 · „Öffnen mit“ und „Ausführen“ im Dateimanager (D-166)
 - Rechtsklick → „Öffnen mit …“ mit Suche und „Immer damit öffnen“; „Ausführen“ für Skripte, .jar, .bat und Programme.
 - Nachweis: `fs-test` (Zuordnung, Befehlszeilen, was ausführbar ist) und `test_dnd.py oeffnen_mit_und_ausfuehren` (echtes
@@ -34,6 +44,21 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
 - Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
   Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
+
+### 2026-12-25 · Umbra: aktiver Tab violett, Titel „Umbra“
+- Der Rand des aktiven Tabs läuft wie Adressleiste und Suchfeld von Türkis nach Violett statt nach Koralle.
+- Hover-Flächen von „+“ und Tabsuche waren abgeschnitten bzw. eckig, jetzt ganze Kreise; ein Tooltip über der
+  Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
+- Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
+
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163)
+- Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
+  Ausschnitt nach.
+- Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
+  Videoseite bei 100 und 125 % angesehen. YouTube selbst und echte GPU noch ungesehen.
+- Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
+  Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
+  samt Kürzel und Knopf beim nächsten Start.
 
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.

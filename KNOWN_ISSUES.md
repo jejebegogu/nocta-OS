@@ -582,6 +582,15 @@ der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Datei
 Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
 (sehr alte Toolkits), werden nicht erkannt.
 
+## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
+Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert). Auf dem Schreibtisch gibt es
+nichts auszuwählen: Nocta zeigt dort keine Dateien aus dem Ordner „Schreibtisch“ an, nur Widgets.
+
+## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
+Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
+Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
+Feste Orte lassen sich weder ausblenden noch umsortieren.
+
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
 GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der Priorität. Prozesse
@@ -800,11 +809,13 @@ noch nicht angesehen.
 ## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
 Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
 rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
-weiter, Größe ändern). Grenzen: Es zeigt das ganze Fenster, nicht nur das Video (bei YouTube also
-die Seite mit); Firefox hat dafür eine eigene Bild-in-Bild-Taste am Video. Spiele und Animationen
+weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-163; ändert die Seite
+in jedem Bild mehr als das Video (z. B. dauernd laufender Farbschein drumherum), ist dieser Rand mit im Bild, und
+kurz nach dem Scrollen kann es das ganze Fenster sein, bis die Lage feststeht. Geprüft mit Chrome und einer
+nachgebauten Videoseite, nicht mit YouTube selbst. Spiele und Animationen
 lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven MPRIS-Spieler, nicht
-zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Das Bild hat eckige Kanten auf
-rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
+zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Ohne GPU hat das Bild eckige
+Kanten auf rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
 Firefox/YouTube noch nicht ausprobiert.
 
 ## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
@@ -963,7 +974,7 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   Ändert Chromium sie, sitzen Pillen falsch, bis `BROWSER_BARS` und die Shader in gpu_glass.rs angepasst
   sind. Bis dahin hilft Einstellungen → Browser → Glas ganz nach links. Senkrechte Tabs bleiben ohne Pillen.
 - Menüs und Sprechblasen sind dunkel und rund, aber deckend: Chromium zeichnet sie selbst.
-- Der Fenstertitel endet auf „Chromium“. Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
+- Chromiums eigene Menüs und Dialoge nennen sich weiter „Chromium“ (z. B. „Über Chromium“). Klassisches uBlock Origin (Manifest V2) läuft in Chromium nicht
   mehr, uBlock Origin Lite schon. Mit einem Google-Konto abgleichen geht in Debians Chromium voraussichtlich nicht.
 - Wer das Dock schon angepasst hat, bekommt Umbra dort nicht von selbst; im Startmenü anheften.
 
