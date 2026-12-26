@@ -26,8 +26,6 @@ use serde_json::{json, Value};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::wayland::compositor::with_states;
-use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -216,15 +214,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                     }
                     let t = w.toplevel()?;
                     let size = w.geometry().size;
-                    let (title, app_id) = with_states(t.wl_surface(), |s| {
-                        s.data_map
-                            .get::<XdgToplevelSurfaceData>()
-                            .map(|d| {
-                                let d = d.lock().unwrap();
-                                (d.title.clone().unwrap_or_default(), d.app_id.clone().unwrap_or_default())
-                            })
-                            .unwrap_or_default()
-                    });
+                    let (title, app_id) = (crate::decorations::window_title(w), Nocta::app_id_of(w));
                     let maximized = t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
                     Some(json!({
                         "title": title, "app_id": app_id,
