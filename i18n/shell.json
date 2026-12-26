@@ -287,7 +287,6 @@
 "Kein Wetter": "No weather",
 "Kein zweiter Bildschirm angeschlossen": "No second display connected",
 "Keine Antwort vom Gerät.": "No answer from the device.",
-"Keine App zum Öffnen gefunden": "No app found to open this",
 "Keine Bau-VM": "No build VM",
 "Keine Berechtigung, das Netzwerk zu ändern.": "No permission to change the network.",
 "Keine Mitteilungen": "No notifications",
@@ -326,6 +325,7 @@
 "Leichter Regen": "Light rain",
 "Leiste anpassen": "Customize bar",
 "Leiste einstellen …": "Configure bar …",
+"Ließ sich nicht öffnen": "Could not be opened",
 "Live": "Live",
 "Lädt täglich die Paketlisten und installiert Sicherheitsupdates von Debian im Hintergrund (unattended-upgrades).": "Downloads the package lists every day and installs Debian security updates in the background (unattended-upgrades).",
 "Länge": "Length",
@@ -719,6 +719,7 @@
 "zwei herzen": "two hearts",
 "zwinkern": "wink",
 "Öffnen": "Open",
+"Öffnen mit …": "Open with …",
 "Überspringen": "Skip",
 "Überwiegend klar": "Mostly clear"
 }

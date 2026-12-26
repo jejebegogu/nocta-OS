@@ -51,6 +51,7 @@ pub enum Msg {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileAct {
     Open,
+    OpenWith,
     Wallpaper,
     Rename,
     Copy,
@@ -426,6 +427,12 @@ impl App {
     fn primary(&self) -> Option<(WlOutput, Option<Area>)> {
         let all = nocta_shell::ipc_timeout(&serde_json::json!({"cmd": "outputs"}), 200);
         let main = all.as_ref().and_then(|v| v["outputs"].as_array()?.iter().find(|o| o["primary"] == true).cloned());
+        // Keine Antwort: beim bisherigen Bildschirm bleiben
+        if let (None, Some(s)) = (&main, &self.files.surface) {
+            if self.desks.iter().any(|d| d.output == s.output) {
+                return Some((s.output.clone(), None));
+            }
+        }
         let name = main.as_ref().and_then(|o| o["name"].as_str());
         let found = self.desks.iter().find(|d| Some(self.output_name(&d.output).as_str()) == name).map(|d| d.output.clone());
         let usable = found.as_ref().and(main.as_ref()).and_then(|o| {
@@ -484,8 +491,13 @@ impl App {
             self.files_open(output.clone());
         }
         let (w, h) = self.screen(&output);
-        let u = usable.unwrap_or(Area { x: 0, y: 56, w, h: h - 152 });
-        let area = Area { x: u.x + 12, y: u.y + 8, w: u.w - 24, h: u.h - 12 };
+        let area = match usable {
+            Some(u) => inner(u),
+            // Der Compositor antwortet gerade nicht (Bildschirmfoto, viel Last): Alles bleibt, wo es ist,
+            // sonst rutschten die Symbole mitten im Ziehen unter dem Zeiger weg
+            None if self.files.area.w > 0 => self.files.area,
+            None => inner(Area { x: 0, y: 56, w, h: h - 152 }),
+        };
         let widgets: Vec<Rect> = self
             .widgets
             .iter()
@@ -696,6 +708,9 @@ impl App {
         let title = if one { first.label.clone() } else { tf!("{} Objekte", "{} items", chosen.len()) };
         let picture = one && deskfiles::kind(first) == "image";
         let mut rows = vec![(Row::item(tr("Öffnen")), FileAct::Open)];
+        if one && !first.folder && first.app.is_none() {
+            rows.push((Row::item(tr("Öffnen mit …")), FileAct::OpenWith));
+        }
         if picture {
             rows.push((Row::item(tr("Als Hintergrund festlegen")), FileAct::Wallpaper));
         }
@@ -741,6 +756,11 @@ impl App {
             FileAct::Open => {
                 for e in self.files.chosen() {
                     open(e);
+                }
+            }
+            FileAct::OpenWith => {
+                if let Some(p) = self.files.paths().first().and_then(|p| p.to_str()) {
+                    live::spawn("nocta-files", &["--open-with", p]);
                 }
             }
             FileAct::Wallpaper => {
@@ -1112,6 +1132,11 @@ impl Files {
     }
 }
 
+/// Rasterfläche in dem Bereich, den Leiste und Dock frei lassen
+fn inner(u: Area) -> Area {
+    Area { x: u.x + 12, y: u.y + 8, w: u.w - 24, h: u.h - 12 }
+}
+
 fn covered(area: Area, widgets: &[Rect]) -> impl Fn(Cell) -> bool + '_ {
     move |c| {
         let (x, y) = area.origin(c);
@@ -1122,18 +1147,16 @@ fn covered(area: Area, widgets: &[Rect]) -> impl Fn(Cell) -> bool + '_ {
 
 fn open(e: &Entry) {
     let Some(path) = e.path.to_str() else { return };
-    let lower = path.to_lowercase();
     let ok = if let Some(a) = &e.app {
         nocta_shell::desktop::launch(a).is_ok()
     } else if e.folder {
         live::spawn("nocta-files", &[path])
-    } else if lower.ends_with(".exe") || lower.ends_with(".com") {
-        live::spawn("nocta-run", &["--open", path])
     } else {
-        live::spawn("xdg-open", &[path])
+        // Dieselbe Zuordnung wie im Dateimanager (D-166), ohne passende App fragt er
+        live::spawn("nocta-files", &["--open", path])
     };
     if !ok {
-        complain(tr("Keine App zum Öffnen gefunden"));
+        complain(tr("Ließ sich nicht öffnen"));
     }
 }
 

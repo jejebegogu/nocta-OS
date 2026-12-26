@@ -1934,7 +1934,21 @@ aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnit
 Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
 Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
 Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
-Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer.
+Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
+derselben Zuordnung wie im Dateimanager (D-166).
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
+**Folgen:** KI-FILES-007.
+
+## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
+**Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
+Java-Programme waren gar nicht zu starten.
+**Entscheidung:** Rechtsklick → „Öffnen mit …“ zeigt passende Programme zuerst, dann alle anderen, die Dateien annehmen
+(auch über nocta-run installierte Windows-Programme; sie bekommen einen Pfad auf Laufwerk Z:). „Immer damit öffnen“
+schreibt in `~/.config/mimeapps.list`. Der Doppelklick nutzt dieselbe Zuordnung statt xdg-open und fragt, wenn keine App
+passt. „Ausführen“ gibt es für Skripte, .jar, .bat/.cmd und Linux-Programme, nur im Menü: im Terminal, im Ordner der Datei
+(`/usr/lib/nocta/run-file`); fehlt Java, bietet es die Installation an. Einträge mit NoDisplay (Python, Java) stehen zur
+Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklick los.
+**Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
+läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.

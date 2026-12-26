@@ -32,7 +32,7 @@ PYTHON = next((p for p in ["/usr/bin/python3", *map(str, sorted(pathlib.Path("/u
                if subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0), None)
 if not PYTHON:
     sys.exit("python3-gi fehlt")
-KEY = {"esc": 1, "enter": 28, "right": 106, "down": 108, "f2": 60, "del": 111, "a": 30, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
+KEY = {"esc": 1, "w": 17, "e": 18, "i": 23, "enter": 28, "right": 106, "down": 108, "f2": 60, "del": 111, "a": 30, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
 
 
 class App:
@@ -592,9 +592,9 @@ def desktop_menue(s):
     s.move(*d.pos("a.txt"), button="release", which="right")
     time.sleep(0.5)
     s.shot("desktop-menue-datei")
-    # Zeilen: Titel, Öffnen, Kopieren, Ausschneiden, Umbenennen, dann mit der Tastatur tippen
+    # Zeilen: Titel, Öffnen, Öffnen mit, Kopieren, Ausschneiden, Umbenennen, dann mit der Tastatur tippen
     x, y = d.pos("a.txt")
-    click(s, (x + 60, y + 6 + 39 + 34 * 3 + 17))
+    click(s, (x + 60, y + 6 + 39 + 34 * 4 + 17))
     time.sleep(0.4)
     s.key("x")
     s.key("enter")
@@ -606,7 +606,7 @@ def desktop_menue(s):
     s.move(x, y, button="press", which="right")
     s.move(x, y, button="release", which="right")
     time.sleep(0.5)
-    click(s, (x + 60, y + 6 + 39 + 34 + 17))
+    click(s, (x + 60, y + 6 + 39 + 34 * 2 + 17))
     time.sleep(0.3)
     click(s, app.mid)
     time.sleep(0.3)
@@ -663,6 +663,29 @@ def desktop_kopieren_und_einfuegen(s):
 
 
 @test
+def desktop_oeffnen(s):
+    """Doppelklick nimmt die Standard-App aus „Öffnen mit“ (D-166); ohne Standard-App fragt der Dateimanager"""
+    apps, bin_, log = s.t / "data/applications", s.t / "bin", s.t / "log"
+    apps.mkdir(parents=True)
+    bin_.mkdir()
+    (bin_ / "nocta-files").symlink_to(opts.files.resolve())
+    (apps / "E.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=E\nExec=sh -c \"echo $1 >> '{log}'\" x %f\nMimeType=text/plain;\n")
+    (s.t / "conf").mkdir()
+    (s.t / "conf/mimeapps.list").write_text("[Default Applications]\ntext/plain=E.desktop\n")
+    s.env |= {"PATH": f"{bin_}:{os.environ['PATH']}"}
+    d = Desk(s, "a.txt", "b.unbekannt")
+    click(s, d.pos("a.txt"))
+    click(s, d.pos("a.txt"))
+    s.until(lambda: log.exists() and log.read_text().strip(), lambda v: v == str(d.dir / "a.txt"), "Standard-App")
+    (d.dir / "b.unbekannt").write_bytes(bytes(range(256)))
+    click(s, d.pos("b.unbekannt"))
+    click(s, d.pos("b.unbekannt"))
+    s.window("Schreibtisch –")
+    time.sleep(0.8)
+    s.shot("desktop-oeffnen-fragt")
+
+
+@test
 def desktop_app_legt_ab(s):
     d = Desk(s)
     src = s.t / "fremd.txt"
@@ -670,6 +693,64 @@ def desktop_app_legt_ab(s):
     app = s.gtk("Quelle", "wayland", src.as_uri())
     s.drag(app.mid, d.pos("Ordner"))
     s.until(lambda: names(d.dir / "Ordner"), lambda n: n == ["fremd.txt"], "Datei aus der App im Ordner")
+
+
+@test
+def oeffnen_mit_und_ausfuehren(s):
+    """Rechtsklick auf ein Skript (D-166): Programm wählen, merken, danach per Doppelklick; Ausführen nur auf Klick"""
+    apps = s.t / "data/applications"
+    apps.mkdir(parents=True)
+    log = s.t / "log"
+    for i in ("Editor", "Zweiter"):
+        mime = "MimeType=text/plain;\n" if i == "Editor" else ""
+        (apps / f"{i}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=AA {i}\nExec=sh -c \"echo {i} $1 >> '{log}'\" x %f\n{mime}")
+    (s.t / "conf").mkdir()
+    (s.t / "conf/mimeapps.list").write_text("[Default Applications]\ntext/plain=Editor.desktop\n")
+    (s.home / "a ä.txt").unlink()
+    (s.home / "a.sh").write_text("#!/bin/sh\necho lief > gelaufen\n")
+    # Statt des Terminals: Befehl nach -e gleich ausführen
+    bin_ = s.t / "bin"
+    bin_.mkdir()
+    (bin_ / "nocta-terminal").write_text('#!/bin/sh\nshift 3\nexec "$@" </dev/null\n')
+    (bin_ / "nocta-terminal").chmod(0o755)
+    s.env |= {"PATH": f"{bin_}:{os.environ['PATH']}", "NOCTA_RUN_FILE": str(ROOT / "system/overlay/usr/lib/nocta/run-file")}
+    w = s.files()
+    x, y = w["tile"](1)
+    lines = lambda: log.read_text().split() if log.exists() else []
+
+    def click(at, button="left", n=1):
+        for _ in range(n):
+            s.move(*at, button="press", which=button)
+            s.move(*at, button="release", which=button)
+        time.sleep(0.5)
+
+    def menu(entry):
+        s.move(x, y)
+        time.sleep(0.1)
+        click((x, y), "right")
+        s.shot("rechtsklick")
+        click((x + 40, y + 6 + 32 * entry + 16))
+
+    menu(2)
+    time.sleep(0.3)
+    s.shot("oeffnen-mit")
+    for k in "wei":
+        s.key(k)
+    time.sleep(0.3)
+    s.shot("oeffnen-mit-gesucht")
+    # Schalter „Immer damit öffnen“ unten links in der Karte (420 × 480, mittig)
+    cx, cy = w["x"] + w["width"] // 2, w["y"] + w["height"] // 2
+    click((cx - 210 + 16 + 18, cy + 240 - 16 - 78 + 16))
+    s.shot("oeffnen-mit-immer")
+    s.key("enter")
+    s.until(lines, lambda l: l == ["Zweiter", str(s.home / "a.sh")], "gewähltes Programm")
+    s.until(lambda: (s.t / "conf/mimeapps.list").read_text(), lambda t: "application/x-shellscript=Zweiter.desktop" in t, "gemerkt")
+    time.sleep(0.4)
+    click((x, y), n=2)
+    s.until(lines, lambda l: l[2:] == ["Zweiter", str(s.home / "a.sh")], "Doppelklick")
+    assert not (s.home / "gelaufen").exists()
+    menu(1)
+    s.until(lambda: (s.home / "gelaufen").exists(), bool, "Skript gelaufen")
 
 
 def run(name):

@@ -585,7 +585,7 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 ## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
-## KI-FILES-006 · Dateien auf dem Desktop: erster Umfang (D-164)
+## KI-FILES-007 · Dateien auf dem Desktop: erster Umfang (D-164)
 Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
 ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
@@ -699,6 +699,11 @@ ob Flathub erreichbar ist. Offen: keine App-Symbole (Anfangsbuchstabe statt Icon
 Flatpak-Apps nur per `flatpak uninstall`, Updates nur über den täglichen Timer (nicht auf der
 Seite „Updates“), Fortschritt beim Installieren ist eine Schätzung (flatpak meldet ohne Terminal
 keine Prozente).
+
+## KI-FILES-006 · „Öffnen mit“ und „Ausführen“: erster Umfang (2026-12-26)
+Installierte Windows-Programme bekommen die Datei als `Z:\…` angehängt; ob ein Programm das annimmt, hängt von ihm ab.
+„Immer“ gilt je Dateiart, nicht je Endung, und fehlt bei Dateien, deren Art niemand erkennt. Ob eine .bat das Java
+von Linux findet, ist ungeprüft (sonst die .sh oder .jar nehmen).
 
 ## KI-FILES-004 · Laufwerke: erster Umfang (2026-12-23)
 Erkennung aus lsblk mit Testdaten wie auf dem PC des Auftraggebers geprüft (`fs-test`
