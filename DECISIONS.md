@@ -1996,7 +1996,11 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   liegen als Kacheln bereit und werden in Nebenfäden gerechnet, nur der laufende Strich kommt je Bild neu.
 - **Handballen:** Solange der Stift in der Nähe ist und kurz danach zählt kein Finger. Kam die Hand vor dem Stift, wird ihr
   Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste.
-- **Stift:** Radierende bzw. untere Taste radiert, solange sie gilt; die obere (BTN_STYLUS) öffnet das Waffenrad.
+- **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
+  des Nutzers: Halten beim Radieren strengt an, bloßes Antippen soll nichts auslösen). Nochmal halten nimmt es zurück, nach 5 s
+  ohne Stift verfällt es. Mit gedrückter Taste aufsetzen radiert sofort. Die obere (BTN_STYLUS) öffnet das Waffenrad.
+- **Radierer:** Größe und Art gelten für Werkzeug und Stifttaste: nur unter dem Kreis, Teilstrich bis zur nächsten Kreuzung oder
+  ganzer Strich.
 - **Text:** Zeilenabstand und Grundlinie kommen vom Papier; unter dem Eingabefeld liegt dieselbe Satzberechnung wie im Blatt.
 - **Glas:** Leiste, Waffenrad und kleine Menüs schweben über dem Blatt. Das Glas des Compositors gilt nur für ganze Fenster,
   deshalb rechnet `GlassItem` den Grund verkleinert auf dem Prozessor weich. Das geht auch ohne Grafikchip.
@@ -2062,7 +2066,9 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
   Zahl fängt keine Rechnung an.
 - **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
   Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
-- **Gleichungen:** nur auf Nachfrage, durch Halten auf dem „=“. Bis x².
+- **Gleichungen:** bis x², x darf im Nenner stehen. Steht etwa eine Sekunde nach dem letzten Strich eine lösbare Gleichung da,
+  zeigt das Schild die Lösung; hingeschrieben wird sie erst auf Antippen, denn es könnte noch eine Ziffer folgen. Halten auf dem
+  „=“ öffnet weiter die Karte.
 - **Brüche, Wurzeln, Hochzahlen** (`formula.cpp`): Bruchstrich und Wurzel erkennt die Form des Strichs, nicht das Netz. Was
   darüber, darunter oder hochgestellt steht, wird für sich gelesen und kommt als ein Zeichen in die Zeile zurück. sin, cos,
   tan, ln und log lernt das Netz als ganze Wörter, einzelne Buchstaben gäben Verwechslungen (s und 5, l und 1). Winkel in

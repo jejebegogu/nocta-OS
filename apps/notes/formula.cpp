@@ -182,7 +182,7 @@ struct Parser {
                 }
                 QString a, b;
                 const Item x = inner(up, H, &a), y = inner(down, H, &b);
-                static const QRegularExpression simple(QStringLiteral("^(\\d+([.,]\\d+)?[⁰¹²³⁴⁵⁶⁷⁸⁹]*|[⁰¹²³⁴⁵⁶⁷⁸⁹]*√\\d+|(sin|cos|tan|ln|log)\\([^()]*\\))$"));
+                static const QRegularExpression simple(QStringLiteral("^((\\d+([.,]\\d+)?|x)[⁰¹²³⁴⁵⁶⁷⁸⁹]*|[⁰¹²³⁴⁵⁶⁷⁸⁹]*√\\d+|(sin|cos|tan|ln|log)\\([^()]*\\))$"));
                 const auto wrap = [&](const QString &t) { return simple.match(t).hasMatch() ? t : '(' + t + ')'; };
                 it.extra = x.extra + y.extra;
                 it.in.score = std::min(x.in.score, y.in.score);
