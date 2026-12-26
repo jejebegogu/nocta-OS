@@ -1083,3 +1083,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   `winhttp_requests`, `winhttp_and_wininet_tls` und `wininet_requests` in 64 und 32 Bit gegen einen eigenen Server, Unit-Tests in
   http.rs, nethandle.rs, websocket.rs und weburl.rs. OneNote stellt damit seine Anfragen und fragt beim Anmelden
   Microsofts Einstellungsdienst; weiter ist es in der Testumgebung nicht prüfbar (KI-PE-059, KI-PE-075).
+
+### OneNote fragt nach Abstürzen (2026-12-26)
+- Nach mehreren Abstürzen beendete sich OneNote beim Start wortlos: Es wollte über dem Schreibtisch fragen, wie es starten soll,
+  und Nocta ließ das Schreibtisch-Fenster nicht als Fenster gelten. Jetzt erscheint die Frage, „Start Normally“ führt ins
+  Notizbuch. Nachweis: Test `notepadpp_parts` in 64 und 32 Bit, in der Wegwerf-Umgebung gesehen (KI-PE-075).

@@ -216,14 +216,17 @@ static int background(int port)
 {
     HINTERNET r;
     static char body[] = "Paket";
+    BOOL started;
     done = CreateEventW(NULL, FALSE, FALSE, NULL);
     session = WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, WINHTTP_FLAG_ASYNC);
     connection = WinHttpConnect(session, L"127.0.0.1", (INTERNET_PORT)port, 0);
     WinHttpSetStatusCallback(connection, status, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
 
     r = request(L"POST", L"/echo", 0);
-    printf("los %d\n", WinHttpSendRequest(r, NULL, 0, body, 5, 5, (DWORD_PTR)"eins"));
+    /* erst nach dem Warten ausgeben, sonst mischt sich die Zeile unter die der Rückrufe */
+    started = WinHttpSendRequest(r, NULL, 0, body, 5, 5, (DWORD_PTR)"eins");
     if (WaitForSingleObject(done, 10000)) return 1;
+    printf("los %d\n", started);
     closing = 1;
     WinHttpCloseHandle(r);
     if (WaitForSingleObject(done, 10000)) return 2;

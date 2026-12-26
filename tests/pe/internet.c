@@ -156,8 +156,11 @@ static int background(void)
     InternetSetStatusCallbackA(session, status);
     sprintf(url, "%s/hin", base);
     r = InternetOpenUrlA(session, url, NULL, 0, 0, 7);
-    printf("offen %d %lu\n", r != NULL, GetLastError());
+    n = GetLastError();
+    ok = r != NULL;
+    /* erst nach dem Warten ausgeben, sonst mischt sich die Zeile unter die der Rückrufe */
     if (WaitForSingleObject(done, 10000)) return 1;
+    printf("offen %d %lu\n", ok, n);
     r = (HINTERNET)result.dwResult;
     printf("Handle %d %lu\n", r == created, result.dwError);
     for (;;) {

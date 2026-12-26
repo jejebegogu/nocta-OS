@@ -139,6 +139,15 @@ int main(void) {
     PRUEFE(GetAncestor(kind, GA_PARENT) == top);
     PRUEFE(GetAncestor(kind, GA_ROOT) == top);
     PRUEFE(GetAncestor(top, GA_PARENT) == GetDesktopWindow());
+    /* Der Schreibtisch ist ein gültiges Fenster; OneNote prüft ihn, bevor es darüber eine Frage öffnet */
+    HWND tisch = GetDesktopWindow();
+    RECT ganz, innen;
+    WCHAR art[16];
+    PRUEFE(IsWindow(tisch) && IsWindowVisible(tisch) && IsWindowEnabled(tisch) && !GetParent(tisch));
+    PRUEFE(GetWindowRect(tisch, &ganz) && ganz.right == GetSystemMetrics(SM_CXSCREEN) && ganz.bottom == GetSystemMetrics(SM_CYSCREEN));
+    PRUEFE(GetClientRect(tisch, &innen) && innen.right == ganz.right && innen.bottom == ganz.bottom);
+    PRUEFE(GetClassNameW(tisch, art, 16) == 6 && !lstrcmpW(art, L"#32769"));
+    PRUEFE(GetWindowLongW(tisch, GWL_STYLE) & WS_VISIBLE);
     POINT p = {20, 20};
     PRUEFE(ChildWindowFromPointEx(top, p, CWP_ALL) == kind);
     ShowWindow(kind, SW_HIDE);

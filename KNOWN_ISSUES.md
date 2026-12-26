@@ -252,9 +252,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   sich als nicht lizenziert. Der Installer braucht den Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe`
   bricht deshalb ab. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
   gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
-  eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten
-  Abstürzen (Registry-Werte ConsecutiveBootCrashes und ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne
-  Fenster und ohne Frage; Ursache offen.
+  eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
   gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
