@@ -1,8 +1,10 @@
 // Tests für die Schreib-App: Tinte, Ablage, Zeichenfläche (Stift, Finger, Handballen), Text, Export
 #include "canvas.h"
+#include "glass.h"
 #include "library.h"
 #include "textbox.h"
 #include <QImage>
+#include <QPainter>
 #include <QPointingDevice>
 #include <QDir>
 #include <QGuiApplication>
@@ -378,6 +380,54 @@ private slots:
 
     // ---- Seiten, Vokabeln, Export
 
+    void glassShowsTheSheetBelow() {
+        m_c->openNotebook(book());
+        QTRY_COMPARE(m_c->backdrop({400, 300, 60, 60}, 0.5).pixelColor(15, 15).lightness(), 255);
+        QCOMPARE(m_c->backdrop({0, 300, 8, 60}, 0.5).pixelColor(1, 15).alpha(), 0); // neben dem Blatt scheint das Fenster durch
+        // Leiste oben: Blatt beginnt darunter versteckt, lässt sich aber hervorziehen
+        const double zoom = m_c->pxPerMm();
+        m_c->setInsets({0, 120, 0, 0});
+        QCOMPARE(m_c->pxPerMm(), zoom);
+        QCOMPARE(m_c->backdrop({400, 0, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        QVERIFY(m_c->backdrop({400, 20, 20, 10}, 1).pixelColor(5, 5).alpha() == 255);
+        m_c->scrollToFraction(-1);
+        QCOMPARE(m_c->backdrop({400, 100, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        // An der Seite wird das Blatt schmaler und liegt daneben
+        m_c->setInsets({180, 0, 0, 0});
+        QVERIFY(m_c->pxPerMm() < zoom);
+        QCOMPARE(m_c->backdrop({150, 300, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        QVERIFY(m_c->backdrop({200, 300, 20, 10}, 1).pixelColor(5, 5).alpha() == 255);
+        m_c->setInsets({});
+        // Ein dicker roter Strich darunter färbt das Glas
+        m_c->setProperty("penColor", QColor(255, 0, 0));
+        m_c->setProperty("penWidth", 5.0);
+        auto *g = new GlassItem(m_c);
+        g->setCanvas(m_c);
+        g->setPosition({300, 300});
+        g->setSize({300, 200});
+        QTest::qWait(80);
+        const QColor before = m_win->grabWindow().pixelColor(450, 400);
+        for (int i = -3; i <= 3; i++) stroke({250, 400.0 + i * 12}, {650, 400.0 + i * 12});
+        QTest::qWait(150);
+        const QColor after = m_win->grabWindow().pixelColor(450, 400);
+        QVERIFY2(after.red() - after.green() > before.red() - before.green() + 15, qPrintable(before.name() + " " + after.name()));
+        if (qEnvironmentVariableIsSet("NOTES_TIME")) {
+            QImage out(1700, 310, QImage::Format_ARGB32_Premultiplied);
+            g->setSize({850, 155});
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 20; i++) {
+                (void)m_c->backdrop({0, 0, 850, 155}, 1 / 6.0);
+                QPainter p(&out);
+                p.scale(2, 2);
+                g->paint(&p);
+            }
+            qInfo("Glas je Bild: %.1f ms", t.elapsed() / 20.0);
+        }
+        delete g;
+        m_c->setProperty("penWidth", 0.5);
+        m_c->setProperty("penColor", QColor("#1c2733"));
+    }
     void vocabCards() {
         m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
         const double z = m_c->pxPerMm();

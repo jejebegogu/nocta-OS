@@ -1995,7 +1995,7 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 - **Tinte:** Striche sind Punkte mit Druck in Millimetern, der Umriss entsteht beim Zeichnen je nach Stift. Fertige Seiten
   liegen als Kacheln bereit und werden in Nebenfäden gerechnet, nur der laufende Strich kommt je Bild neu.
 - **Handballen:** Solange der Stift in der Nähe ist und kurz danach zählt kein Finger. Kam die Hand vor dem Stift, wird ihr
-  Schubser zurückgenommen. Große Auflageflächen zählen nie.
+  Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste.
 - **Stift:** Radierende bzw. untere Taste radiert, solange sie gilt; die obere (BTN_STYLUS) öffnet das Waffenrad.
 - **Text:** Zeilenabstand und Grundlinie kommen vom Papier; unter dem Eingabefeld liegt dieselbe Satzberechnung wie im Blatt.
 - **Glas:** Leiste, Waffenrad und kleine Menüs schweben über dem Blatt. Das Glas des Compositors gilt nur für ganze Fenster,

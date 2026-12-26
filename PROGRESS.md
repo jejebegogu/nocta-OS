@@ -37,7 +37,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Waffenrad, verschiebbare Werkzeugplatte, 11 Papiere mit Abstand, Farbe und Struktur, unendliche Seite, Umblättern,
   Seitenübersicht, Bilder und PDF auf dem Blatt oder als Seiten, Zuschneiden, Vokabelkarten, getippter Text auf den Linien,
   Textfelder, Haftnotizen, Export als PDF und PNG, Schreibgeräusch.
-- Nachweis: `notes-test` (23 Fälle, u. a. Finger gegen Handballen, Radiertaste, Halten macht gerade, Text auf der Linie) und
+- Nachweis: `notes-test` (24 Fälle, u. a. Finger gegen Handballen, Radiertaste, Halten macht gerade, Text auf der Linie) und
   Bedienung im echten Compositor (headless) mit nachgestelltem Stift. Am Gerät ungeprüft (KI-NOTES-001).
 
 ### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
