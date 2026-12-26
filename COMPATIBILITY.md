@@ -1438,6 +1438,12 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   WsXmlStringEquals.
 - **Fensterfunktionen für Office (2026-12-26, Test `modern_runtime`, 64/32 Bit):** **user32:** IsGUIThread, ShowWindowAsync,
   CopyAcceleratorTableA/W, CalculatePopupWindowPosition.
+- **Eingebettete Browser-Komponente (2026-12-26, D-184, Test `web_browser_control`, 64/32 Bit, Grenzen KI-PE-091):**
+  COM-Klassen „Shell.Explorer.2“ und „Shell.Explorer.1“ mit IWebBrowser2, IOleObject, IOleInPlaceObject,
+  IOleInPlaceActiveObject, IOleControl, IPersistStreamInit, IOleCommandTarget, IServiceProvider, IViewObject2 (ohne Zeichnen) und
+  DWebBrowserEvents2; Laden samt Kopfzeilen und Formulardaten, Umleitung auf Adressen, die nur das Programm versteht,
+  `window.external`, Maus, Tastatur, Zwischenablage, neue Fenster. **ole32:** OleSetContainedObject, OleLockRunning. **urlmon:**
+  CoInternetSetFeatureEnabled, CoInternetIsFeatureEnabled (werden gemerkt, ohne Wirkung).
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

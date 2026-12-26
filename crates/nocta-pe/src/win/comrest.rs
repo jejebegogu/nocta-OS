@@ -298,13 +298,24 @@ unsafe extern "win64" fn OleSaveToStream(persist: usize, stream: usize) -> i32 {
 }
 /// Objekte, die sich nicht starten lassen, laufen schon (IRunnableObject::Run, Platz 4).
 unsafe extern "win64" fn OleRun(obj: usize) -> i32 {
+    runnable(obj, 4, &[0])
+}
+/// Ohne IRunnableObject gibt es nichts zu sperren (Doku: S_OK)
+unsafe fn runnable(obj: usize, slot: usize, args: &[usize]) -> i32 {
     if obj == 0 {
         return E_INVALIDARG;
     }
     let Ok(run) = query(obj, &IID_IRUNNABLEOBJECT) else { return S_OK };
-    let r = method(run, 4, &[0]) as i32;
+    let r = method(run, slot, args) as i32;
     release(run);
     r
+}
+unsafe extern "win64" fn OleLockRunning(obj: usize, lock: i32, last_closes: i32) -> i32 {
+    runnable(obj, 6, &[lock as usize, last_closes as usize])
+}
+/// Sagt einem Objekt, dass es in einem anderen steckt, damit es ohne dieses nicht weiterläuft
+unsafe extern "win64" fn OleSetContainedObject(obj: usize, contained: i32) -> i32 {
+    runnable(obj, 7, &[contained as usize])
 }
 
 /// Nur für Stellvertreter fremder Objekte; davon gibt es keine
@@ -500,6 +511,8 @@ pub fn exports() -> super::ExportTable {
         OleLoadFromStream,
         OleSaveToStream,
         OleRun,
+        OleLockRunning,
+        OleSetContainedObject,
         CoGetApartmentType,
         CoRegisterInitializeSpy,
         CoRevokeInitializeSpy,
