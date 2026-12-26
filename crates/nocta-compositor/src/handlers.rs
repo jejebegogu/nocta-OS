@@ -94,11 +94,20 @@ impl CompositorHandler for Nocta {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
-                crate::decorations::WindowData::get(&window).commits.record(std::time::Instant::now());
+                let now = std::time::Instant::now();
+                WindowData::get(&window).commits.record(now);
+                WindowData::get(&window).video.record(&window, now);
                 if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
                     self.place_new_window(&window);
                 }
                 self.center_fullscreen(&window);
+            } else if let Some(window) = self.pip.as_ref().map(|p| p.window.clone()).filter(|w| w.wl_surface().is_some_and(|s| *s == root))
+            {
+                // Minimiert, läuft aber als Bild-in-Bild weiter
+                let now = std::time::Instant::now();
+                window.on_commit();
+                WindowData::get(&window).video.record(&window, now);
+                self.pip_follow_video(&window, now);
             }
         }
         self.dnd_icon_commit(surface);

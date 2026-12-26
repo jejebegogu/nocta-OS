@@ -30,6 +30,21 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
   Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
 
+### 2026-12-25 · Umbra: aktiver Tab violett, Titel „Umbra“
+- Der Rand des aktiven Tabs läuft wie Adressleiste und Suchfeld von Türkis nach Violett statt nach Koralle.
+- Hover-Flächen von „+“ und Tabsuche waren abgeschnitten bzw. eckig, jetzt ganze Kreise; ein Tooltip über der
+  Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
+- Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
+
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163)
+- Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
+  Ausschnitt nach.
+- Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
+  Videoseite bei 100 und 125 % angesehen. YouTube selbst und echte GPU noch ungesehen.
+- Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
+  Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
+  samt Kürzel und Knopf beim nächsten Start.
+
 ### 2026-12-25 · Dateien hängt nicht mehr, Passwortabfrage bleibt vorn (D-164)
 - Einhängen, Auswerfen, Kopieren und Verschieben laufen im Hintergrund, Kopieren mit Balken und Abbrechen.
 - Passwortfenster liegt über allem und nennt den Anlass auf Deutsch und Englisch.
