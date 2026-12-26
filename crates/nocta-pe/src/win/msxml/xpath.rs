@@ -371,6 +371,8 @@ fn style_arity(name: &str) -> Option<(usize, usize)> {
     })
 }
 const NODE_SET: &str = "{urn:schemas-microsoft-com:xslt}node-set";
+/// Microsofts Erweiterung `ms:string-compare(a, b, Sprache, Schalter)`, auch außerhalb von Umwandlungen
+const COMPARE: &str = "{urn:schemas-microsoft-com:xslt}string-compare";
 /// Zulässige Zahl der Argumente; `None` für unbekannte Funktionen
 fn arity(name: &str) -> Option<(usize, usize)> {
     Some(match name {
@@ -380,6 +382,7 @@ fn arity(name: &str) -> Option<(usize, usize)> {
         "starts-with" | "contains" | "substring-before" | "substring-after" => (2, 2),
         "substring" => (2, 3),
         "translate" => (3, 3),
+        COMPARE => (2, 4),
         "concat" => (2, usize::MAX),
         _ => return None,
     })
@@ -705,6 +708,19 @@ impl Eval<'_> {
                     _ => String::new(),
                 })
             }
+            COMPARE => {
+                let (a, b) = (s(0)?, s(1)?);
+                // „i“: ohne Groß und Klein, „u“: Großbuchstaben zuerst
+                let options = if args.len() > 3 { s(3)? } else { String::new() };
+                options.chars().all(|c| matches!(c, 'i' | 'u')).then_some(())?;
+                let relaxed = super::super::nls::compare(&a, &b, true);
+                let order = match (options.contains('i'), options.contains('u')) {
+                    (true, _) => relaxed,
+                    (_, true) if relaxed.is_eq() => super::super::nls::compare(&b, &a, false),
+                    _ => super::super::nls::compare(&a, &b, false),
+                };
+                Value::Number(order as i8 as f64)
+            }
             NODE_SET => Value::Nodes(self.nodes(&args[0], at)?),
             "key" => {
                 let keys = self.world?.keys.get(&s(0)?)?;
@@ -856,7 +872,7 @@ mod tests {
     fn run(s: &str) -> Option<String> {
         let mut t = Tree::new();
         t.parse(DOC, &Rules { keep_space: false, dtd: false, max_depth: 0 }).unwrap();
-        let spaces = namespaces("xmlns:m='u:n' xmlns:q=\"u:q\"").unwrap();
+        let spaces = namespaces("xmlns:m='u:n' xmlns:q=\"u:q\" xmlns:ms='urn:schemas-microsoft-com:xslt'").unwrap();
         let at = t.document_element().unwrap();
         Some(match evaluate(&t, at, s, &spaces)? {
             Value::Nodes(n) => {
@@ -912,6 +928,10 @@ mod tests {
             ("substring('12345', 1.5, 2.6)", "'234'"),
             ("substring('12345', 2)", "'2345'"),
             ("translate('bar','abc','AB')", "'BAr'"),
+            ("ms:string-compare('Root', 'rOOT', '', 'i')", "0"),
+            ("ms:string-compare('a', 'B')", "-1"),
+            ("ms:string-compare('a', 'A')", "-1"),
+            ("ms:string-compare('a', 'A', 'en-US', 'u')", "1"),
             ("normalize-space('  a  b ')", "'a b'"),
             ("concat('a', 1, true())", "'a1true'"),
             ("substring-after('1999/04','/')", "'04'"),

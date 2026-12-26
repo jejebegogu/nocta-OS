@@ -327,6 +327,10 @@ fn fold(s: &str, flags: u32) -> String {
     t
 }
 
+/// Zwei Texte wie CompareString ordnen
+pub(super) fn compare(a: &str, b: &str, ignore_case: bool) -> std::cmp::Ordering {
+    super::sysinfo::lstrcmp_str(a, b, ignore_case).cmp(&0)
+}
 pub(super) unsafe extern "win64" fn CompareStringW(_lcid: u32, flags: u32, a: *const u16, na: i32, b: *const u16, nb: i32) -> i32 {
     let (Some(a), Some(b)) = (wtext(a, na), wtext(b, nb)) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);

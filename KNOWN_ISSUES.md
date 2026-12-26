@@ -233,7 +233,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   NDR64 fehlen und melden einen Fehler. Laufende Aufrufe lassen sich nicht abbrechen. [ptr]-Zeiger, die auf dasselbe Ziel
   zeigen, kommen als zwei Kopien an. Wirft eine Prozedur des Dienstes eine Ausnahme, beendet das den Dienst; unter Windows
   bekäme der Aufrufer sie als Fehlernummer. Geprüft gegen Stubs von widl und Microsofts Click-to-Run, nicht gegen Windows selbst.
-- **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): SAX, Entitäten aus einem Dokumenttyp, Adressen im Netz, Ereignisse
+- **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): Von Microsofts eigenen XPath-Funktionen (`ms:`) gibt es node-set und
+  string-compare. SAX, Entitäten aus einem Dokumenttyp, Adressen im Netz, Ereignisse
   (onreadystatechange) und Aufrufe über Namen (Skripte) fehlen und melden einen Fehler. `async` lädt trotzdem sofort. Getypte
   Werte gibt es nur für Text, Zahlen, Wahrheitswerte, Base64 und Hex. Leerraum zwischen Elementen fällt ohne
   preserveWhiteSpace weg und steht dann auch beim Speichern nicht mehr da. Umwandlungen (XSLT 1.0): ohne xsl:import, xsl:include,
