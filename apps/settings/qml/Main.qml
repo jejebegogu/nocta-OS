@@ -666,6 +666,11 @@ Window {
                             onPicked: (v) => ctl.set("cursor_theme", v)
                         }
                     }
+                    // Nur die Hände aus einem anderen Theme, auch aus einem Windows-Zeigerpaket (D-190)
+                    HandPointer {
+                        fx: win.st.pointer_fx || null
+                        overlay: overlayRoot
+                    }
                     // Farbe der Nocta-Zeiger (cursor.rs Style; auch Wackel-Zeiger und XCursor-Theme)
                     NRow {
                         id: colorRow

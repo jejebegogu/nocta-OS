@@ -50,13 +50,22 @@ pub struct Config {
     pub ripple: bool,
     /// Zeiger-Theme (XCursor-Ordnername); None = Nocta-Formen
     pub theme: Option<String>,
+    /// Zeiger-Theme nur für die Hände (Link, offen, greifend); None = wie die übrigen Formen
+    pub hands: Option<String>,
     /// Farbe der Nocta-Formen
     pub color: crate::cursor::Style,
 }
 
+impl Config {
+    /// Fremdes Theme, aus dem diese Form kommt; None = Nocta zeichnet sie
+    pub fn theme_for(&self, shape: crate::cursor::Shape) -> Option<&str> {
+        self.hands.as_deref().filter(|_| shape.is_hand()).or(self.theme.as_deref())
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
-        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, hands: None, color: crate::cursor::Style::Nocta }
     }
 }
 
@@ -80,6 +89,7 @@ pub fn parse(text: &str) -> Config {
             }
             Some(("color", v)) => c.color = crate::cursor::Style::parse(v),
             Some(("theme", v)) => c.theme = Some(v.trim().to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger"),
+            Some(("hands", v)) => c.hands = Some(v.trim().to_string()).filter(|t| !t.is_empty()),
             _ => {}
         }
     }
@@ -99,20 +109,21 @@ fn save(c: &Config) -> std::io::Result<()> {
     std::fs::write(
         p,
         format!(
-            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\ncolor={}\n",
+            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\nhands={}\ncolor={}\n",
             on(c.shake),
             c.shake_wiggles,
             on(c.ripple),
             c.theme.as_deref().unwrap_or("nocta-zeiger"),
+            c.hands.as_deref().unwrap_or(""),
             c.color.name()
         ),
     )
 }
 
-/// XCursor-Theme „nocta-zeiger“ in der neuen Farbe für diesen Benutzer schreiben
+/// XCursor-Theme „nocta-zeiger“ in der neuen Farbe und mit den gewählten Händen für diesen Benutzer schreiben
 /// (~/.local/share/icons hat Vorrang vor /usr/share/icons). Apps mit eigenen Zeigerbildern
 /// übernehmen es beim nächsten Start; im Hintergrund, weil alle Formen und Größen gerastert werden.
-fn write_user_theme() {
+fn write_user_theme(hands: Option<String>) {
     let Some(dir) = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
@@ -120,7 +131,17 @@ fn write_user_theme() {
         return;
     };
     std::thread::spawn(move || {
-        if let Err(e) = crate::cursor::write_xcursor_theme(&dir.join("icons").join("nocta-zeiger")) {
+        let dir = dir.join("icons").join("nocta-zeiger");
+        let write = || -> std::io::Result<()> {
+            crate::cursor::write_xcursor_theme(&dir)?;
+            for shape in crate::cursor::ALL.into_iter().filter(|s| s.is_hand()) {
+                if let Some(data) = hands.as_deref().and_then(|t| crate::cursor::theme_file(t, shape)) {
+                    crate::cursor::write_shape(&dir.join("cursors"), shape, &data)?;
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = write() {
             tracing::warn!("Zeiger-Theme nicht geschrieben: {e}");
         }
     });
@@ -230,9 +251,9 @@ impl Default for PointerFx {
 
 impl PointerFx {
     pub fn set_config(&mut self, c: Config) -> Result<(), String> {
-        if c.color != self.config.color {
+        if c.color != self.config.color || c.hands != self.config.hands {
             crate::cursor::set_style(c.color);
-            write_user_theme();
+            write_user_theme(c.hands.clone());
         }
         self.config = c.clone();
         self.cursor_buf.borrow_mut().take();
@@ -421,7 +442,7 @@ where
             if cache.as_ref().is_none_or(|(c, _, _)| *c != ck) {
                 let kk = key as f32 / 16.0;
                 // Gewähltes fremdes Theme, sonst (oder wenn ihm die Form fehlt) Nocta-Vektoren
-                let themed = fx.config.theme.as_deref().and_then(|t| crate::cursor::themed(t, shape, 24.0 * kk));
+                let themed = fx.config.theme_for(shape).and_then(|t| crate::cursor::themed(t, shape, 24.0 * kk));
                 let (pixels, size, hot) = match themed {
                     Some(i) => (i.pixels, i.size, (i.hot.0 as f64, i.hot.1 as f64)),
                     None => {
@@ -807,18 +828,47 @@ mod tests {
     fn config_parse_defaults_and_off() {
         assert_eq!(
             parse(""),
-            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+            Config {
+                shake: true,
+                shake_wiggles: DEFAULT_WIGGLES,
+                ripple: true,
+                theme: None,
+                hands: None,
+                color: crate::cursor::Style::Nocta
+            }
         );
         assert_eq!(
             parse("shake=off\nripple=on\n"),
-            Config { shake: false, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, color: crate::cursor::Style::Nocta }
+            Config {
+                shake: false,
+                shake_wiggles: DEFAULT_WIGGLES,
+                ripple: true,
+                theme: None,
+                hands: None,
+                color: crate::cursor::Style::Nocta
+            }
         );
         assert_eq!(
             parse("ripple = off"),
-            Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: false, theme: None, color: crate::cursor::Style::Nocta }
+            Config {
+                shake: true,
+                shake_wiggles: DEFAULT_WIGGLES,
+                ripple: false,
+                theme: None,
+                hands: None,
+                color: crate::cursor::Style::Nocta
+            }
         );
         assert_eq!(parse("theme=Bibata\n").theme.as_deref(), Some("Bibata"));
         assert_eq!(parse("theme=nocta-zeiger\n").theme, None);
+        // Nur die Hände aus einem Paket: der Pfeil bleibt von Nocta
+        use crate::cursor::Shape;
+        let c = parse("hands=Handschuh\ncolor=#39ff14\n");
+        assert_eq!(
+            (c.theme_for(Shape::Hand), c.theme_for(Shape::Grabbing), c.theme_for(Shape::Arrow)),
+            (Some("Handschuh"), Some("Handschuh"), None)
+        );
+        assert_eq!(parse("theme=Bibata\nhands=\n").theme_for(Shape::Grab), Some("Bibata"));
     }
 
     #[test]

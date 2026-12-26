@@ -81,15 +81,19 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .map(|n| (n.min(255) as u8).clamp(*crate::pointer_fx::WIGGLES.start(), *crate::pointer_fx::WIGGLES.end()));
             // "theme": Ordnername eines XCursor-Themes, "" oder "nocta-zeiger" = Nocta
             let theme = req.get("theme").and_then(Value::as_str);
+            // "hands": Theme nur für die Hände, "" = wie die übrigen Formen
+            let hands = req.get("hands").and_then(Value::as_str);
             // "color": nocta | white | black | contrast | #rrggbb
             let color = req.get("color").and_then(Value::as_str).map(crate::cursor::Style::parse);
             let mut err = None;
-            if let Some(t) = theme.filter(|t| !t.is_empty() && *t != "nocta-zeiger") {
+            for t in [theme.filter(|t| *t != "nocta-zeiger"), hands].into_iter().flatten().filter(|t| !t.is_empty()) {
                 if !crate::cursor::installed_themes().iter().any(|i| i == t) {
                     err = Some(tf!("Zeiger-Theme „{t}“ ist nicht installiert", "Pointer theme “{t}” is not installed"));
                 }
             }
-            if err.is_none() && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some() || color.is_some()) {
+            if err.is_none()
+                && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some() || color.is_some() || hands.is_some())
+            {
                 c.shake = shake.unwrap_or(c.shake);
                 c.ripple = ripple.unwrap_or(c.ripple);
                 c.shake_wiggles = wiggles.unwrap_or(c.shake_wiggles);
@@ -97,12 +101,16 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 if let Some(t) = theme {
                     c.theme = Some(t.to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger");
                 }
+                if let Some(t) = hands {
+                    c.hands = Some(t.to_string()).filter(|t| !t.is_empty());
+                }
                 err = state.pointer_fx.set_config(c.clone()).err();
                 state.needs_redraw = true;
             }
             match err {
                 None => json!({"ok": true, "shake": c.shake, "shake_wiggles": c.shake_wiggles, "color": c.color.name(), "ripple": c.ripple,
                     "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
+                    "hands": c.hands.clone().unwrap_or_default(),
                     "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }

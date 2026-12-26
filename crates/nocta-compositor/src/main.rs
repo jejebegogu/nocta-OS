@@ -14,6 +14,7 @@ mod capture;
 mod chrome;
 mod constraints;
 mod cursor;
+mod cursor_import;
 mod decorations;
 mod display;
 mod dnd;
@@ -158,6 +159,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         cursor::write_xcursor_theme(std::path::Path::new(dir))?;
         return Ok(());
+    }
+
+    // Windows-Zeigerpaket (.zip oder eine .cur-Datei daraus) als Zeiger-Theme dieses Benutzers
+    // ablegen:  nocta-compositor cursor-import DATEI   → JSON mit dem Namen des Themes
+    if args.get(1).map(String::as_str) == Some("cursor-import") {
+        let r = match args.get(2) {
+            Some(p) => cursor_import::import(std::path::Path::new(p)),
+            None => Err("Benutzung: nocta-compositor cursor-import DATEI".into()),
+        };
+        let ok = r.is_ok();
+        println!("{}", r.map_or_else(|e| serde_json::json!({"ok": false, "error": e}), |t| serde_json::json!({"ok": true, "theme": t})));
+        std::process::exit(if ok { 0 } else { 1 });
     }
 
     let opts = match parse_args() {
