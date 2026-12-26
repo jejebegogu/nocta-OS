@@ -1,4 +1,4 @@
-// nocta-notes: Notizen mit dem Stift (Qt 6 / QML, D-172). Transparenter Fenstergrund, Glas vom Compositor.
+// nocta-notes: Notizen mit dem Stift (Qt 6 / QML, D-174). Transparenter Fenstergrund, Glas vom Compositor.
 #include "canvas.h"
 #include "glass.h"
 #include "i18n.h"

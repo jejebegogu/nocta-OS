@@ -4,7 +4,7 @@
 
 use crate::state::{ClientState, Nocta};
 use smithay::backend::input::{ButtonState, TabletToolDescriptor};
-use smithay::input::pointer::MotionEvent;
+use smithay::input::pointer::{CursorIcon, CursorImageStatus, MotionEvent};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
@@ -22,6 +22,8 @@ pub struct PenState {
     manager: Option<TabletManagerState>,
     /// Spitze liegt auf: `Some(Some(…))` echte Stifteingabe an diese Oberfläche, `Some(None)` als Maus
     down: Option<Focus>,
+    /// Oberfläche unter dem Stift, für das Zeigerbild
+    over: Option<WlSurface>,
 }
 
 /// Achsen eines Stiftereignisses; None = nicht geändert
@@ -104,6 +106,16 @@ impl Nocta {
         }
         let serial = SERIAL_COUNTER.next_serial();
         handle.motion(pos, focus.clone(), &tab, serial, time);
+        let over = focus.as_ref().map(|f| f.0.clone());
+        if over != self.pen.over {
+            // Kreuz statt Pfeil, der läge auf der Schrift; das Programm darf ein eigenes Bild nennen
+            // (tablet_tool_image). Beim Verlassen wieder der Pfeil.
+            self.cursor_status = match over {
+                Some(_) => CursorImageStatus::Named(CursorIcon::Crosshair),
+                None => CursorImageStatus::default_named(),
+            };
+            self.pen.over = over;
+        }
         if focus.is_some() {
             // Zeigerbild folgt dem Stift, die Maus schwebt nirgends
             self.pointer_location = pos;
@@ -128,6 +140,9 @@ impl Nocta {
             self.pen_tip(tool, false, time);
         }
         self.pen.near = false;
+        if self.pen.over.take().is_some() {
+            self.cursor_status = CursorImageStatus::default_named();
+        }
         if let Some(h) = self.seat.tablet_seat().get_tool(tool) {
             h.proximity_out(time);
         }

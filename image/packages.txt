@@ -79,6 +79,9 @@ qt6-svg-plugins
 packagekit
 libqt6dbus6
 
+# Penumbra (nocta-notes): PDF als Seite oder Bild
+libpoppler-qt6-3t64
+
 # Benutzerordner und Standard-Apps (Dateien „Öffnen“)
 xdg-user-dirs
 xdg-utils

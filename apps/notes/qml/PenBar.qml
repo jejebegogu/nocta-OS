@@ -150,7 +150,7 @@ Item {
 
             // Radierer
             Chips {
-                visible: bar.tool === "eraser"; tight: bar.upright; width: tight ? bar.column - 12 : implicitWidth
+                visible: bar.tool === "eraser"; tight: bar.upright; width: tight ? bar.column - 12 : line + 1
                 model: [{ value: false, label: qsTr("Genau") }, { value: true, label: qsTr("Ganzer Strich") }]
                 current: bar.app.cfg.eraser.whole
                 onPicked: (v) => bar.app.setPart("eraser", { whole: v })
@@ -207,14 +207,14 @@ Item {
             }
             // Lasso
             Chips {
-                visible: bar.tool === "lasso" && !bar.typing; tight: bar.upright; width: tight ? bar.column - 12 : implicitWidth
+                visible: bar.tool === "lasso" && !bar.typing; tight: bar.upright; width: tight ? bar.column - 12 : line + 1
                 model: [{ value: false, label: qsTr("Freihand"), icon: bar.upright ? "" : "lasso" }, { value: true, label: qsTr("Rechteck"), icon: bar.upright ? "" : "lassorect" }]
                 current: bar.app.cfg.lasso.rect
                 onPicked: (v) => bar.app.setPart("lasso", { rect: v })
             }
             // Laser
             Chips {
-                visible: bar.tool === "laser"; tight: bar.upright; width: tight ? bar.column - 12 : implicitWidth
+                visible: bar.tool === "laser"; tight: bar.upright; width: tight ? bar.column - 12 : line + 1
                 model: [{ value: false, label: qsTr("Punkt") }, { value: true, label: qsTr("Zeichnen") }]
                 current: bar.app.cfg.laser.trail
                 onPicked: (v) => bar.app.setPart("laser", { trail: v })

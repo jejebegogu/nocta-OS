@@ -7,6 +7,8 @@ Flow {
     property var model: []   // [{value, label, icon?}]
     property var current
     property bool tight: false // untereinander, volle Breite
+    // Breite in einer Zeile; implicitWidth eines Flow folgt der jetzigen Breite
+    readonly property real line: { let w = 0; for (let i = 0; i < children.length; i++) if (children[i] && children[i].width > 0) w += children[i].width + spacing; return Math.max(0, w - spacing) }
     signal picked(var value)
     spacing: 6
     Repeater {

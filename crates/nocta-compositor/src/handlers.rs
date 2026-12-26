@@ -809,7 +809,17 @@ delegate_dispatch!(Nocta: [ZwpTabletToolV2: TabletToolUserData] => TabletManager
 delegate_dispatch!(Nocta: [ZwpTabletV2: TabletUserData] => TabletManagerState);
 
 // Cursor-Formen (wp_cursor_shape_v1): Apps nennen eine Form, Nocta zeichnet sie selbst
-impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {}
+impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {
+    /// Zeigerbild für den Stift, z. B. keins, weil die App selbst den Radierer zeichnet
+    fn tablet_tool_image(
+        &mut self,
+        _tool: &smithay::backend::input::TabletToolDescriptor,
+        image: smithay::input::pointer::CursorImageStatus,
+    ) {
+        self.cursor_status = image;
+        self.needs_redraw = true;
+    }
+}
 smithay::delegate_cursor_shape!(Nocta);
 
 impl SelectionHandler for Nocta {

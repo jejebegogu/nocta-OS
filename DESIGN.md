@@ -242,6 +242,13 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Zeilen 34 px, Initial-Plättchen (eigene Prozesse Lagune), CPU-Balken 60 px (über 50 % `warning`),
   Spaltenkopf zum Sortieren. Bestätigung als Glasdialog über abgedunkeltem Fenster; reagiert das
   Programm nach 3 s nicht, wird „Sofort beenden“ angeboten.
+- **Penumbra** (`nocta-notes`): Kopfzeile auf Fensterglas, darunter das Blatt. Darüber schwebt die Werkzeugplatte (Radius
+  `xl`, 10 px Abstand): eine Reihe Werkzeuge, darunter Farben und Dicken des gewählten Stifts, Strichproben auf Papier.
+  Am Griff gezogen legt sie sich an einen der vier Ränder, seitlich als zwei Spalten; ein Lagunen-Rahmen zeigt die
+  künftige Lage. Oben und unten liegt sie auf dem Blatt, seitlich beginnt das Blatt daneben. Waffenrad: ein Glasring mit
+  geschliffenen Fugen, die Markierung ist ein leuchtender Keil in Lagune, der auf dem kürzesten Weg gleitet, in der Mitte
+  eine Glasperle mit ×, die unter dem Stift korallenrot wird. Glas über dem Blatt: `Glass.qml` (weichgezeichnetes Blatt,
+  gebrochene Kante, Tönung, Lagune oben links, Koralle unten rechts, Lichtkante, Körnung).
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Klang (D-062)

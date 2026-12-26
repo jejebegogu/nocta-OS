@@ -791,6 +791,7 @@ drm_check() {
     app_check nocta-files files 5
     app_check nocta-tasks tasks 6
     app_check nocta-store store 7
+    app_check nocta-notes notes 8
     x11_check
     idle_check
     # Bildschirmaufnahme (D-043): grim über wlr-screencopy auf der virtuellen GPU
