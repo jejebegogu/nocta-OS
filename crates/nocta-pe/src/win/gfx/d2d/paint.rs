@@ -32,7 +32,7 @@ pub struct Mask {
 /// Unterzeilen je Bildpunkt; waagerecht wird die Fläche genau gerechnet.
 const SUB: i32 = 16;
 /// Erlaubte Abweichung zerlegter Kurven in Bildpunkten
-const FLAT: f32 = 0.1;
+const FLAT: f32 = 0.02;
 
 impl Mask {
     pub fn full(rect: Rect) -> Mask {

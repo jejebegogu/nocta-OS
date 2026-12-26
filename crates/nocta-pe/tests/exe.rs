@@ -2124,12 +2124,22 @@ fn messages_in_english_and_german() {
 /// Startbedarf von Office: Kind mit nur einem umgelenkten Strom, Gerätepfad, lconv, Fehlerdienst
 #[test]
 fn office_start() {
-    let Some(exe) = build("officestart", "officestart", &["-lpsapi"]) else {
+    let Some(exe) = build("officestart", "officestart", &["-lpsapi", "-lole32", "-luuid", "-lgdi32", "-lwininet"]) else {
         return;
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
-    let want = "start=1 code=5 kind liest=0\nabbild=1 1 officestart.exe\nlconv=127 0 255\nfehlerdienst=80004001 80004001\n";
+    let want = "start=1 code=5 kind liest=0
+abbild=1 1 officestart.exe
+lconv=127 0 255
+fehlerdienst=80004001 80004001
+muster=1 ff0000 00ff00 0000ff ffffff schraffur=2
+schrift=1 4 Seg richtung=2 0 satz=0 1
+adresse=1 4 8080 beispiel.example /a%20b@29 ohne name 1 zu eng 122 7 falsch 0
+sitzung=1 1 0
+filter=0x80040154 0 0x800401f1 danach 0x20001 1
+strom=0 0x8003001e 0 1
+";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
 
@@ -2820,6 +2830,33 @@ verweis 0 0, lokal 1, gross 1
 gleich 1, fett 700, schritt 1, A da 1, fest 0, farbig 0, paletten 0
 modus 0 5 1, schriftsatz 0x80004001
 ende
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
+}
+
+/// Direct3D 10 (Software-Gerät), Direct2D und WIC: gemalt wird wirklich, geprüft werden einzelne Punkte
+#[test]
+fn software_graphics() {
+    let Some(exe) = build("grafik", "grafik", &["-lole32", "-luuid", "-lgdi32", "-lwindowscodecs"]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "karte 0x887a0004, prozessor 0 stufe a100
+ansichten 0 0, shader 0 0 0, kaputt abgelehnt 1
+dreiecke grund rot gruen blau weiss rand
+textur frei 0
+fabrik 0 geraet 0 kontext 0 ziel 0 32x32
+formen 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
+umriss 0 flaeche 78.5 drin 1 draussen 1 figuren 1 bis 12.0 12.0
+bild 0, gemalt 0 bogen ausserhalb verlauf kachel kachel links rechts ebene davor
+fehler 0x88990014 marken 7 100000009, danach 0
+frei 0
+gdi 0 0 blau 1 weiss 1
+schrift 0, balken 2, strich 1, darunter 1
+wic 0, png 0 2x1 1 1, zu frueh 0x88982f0c, umgerechnet 0 0 ffff0000 80008000, zu klein 0x88982f8c
+gif 0 1 blau 1, jpeg 0 1 8x8 grau 1, unsinn 0x88982f50
+wic-ziel 0 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
+kette 0 0 0 gedreht 2x4, ffff0000 ffff0000
+bild frei 0
+am Ende 0 0
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }

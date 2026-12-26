@@ -79,11 +79,15 @@ fn png(d: &[u8]) -> Option<Image> {
 }
 fn jpeg(d: &[u8]) -> Option<Image> {
     use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
-    let mut dec = zune_jpeg::JpegDecoder::new_with_options(d, options);
+    let mut dec = zune_jpeg::JpegDecoder::new(d);
+    dec.decode_headers().ok()?;
+    // Graustufen bleiben welche, alles andere kommt als Rot, Grün, Blau.
+    let gray = dec.get_input_colorspace() == Some(ColorSpace::Luma);
+    let (space, format) = if gray { (ColorSpace::Luma, GRAY) } else { (ColorSpace::RGB, BGR24) };
+    dec.set_options(DecoderOptions::default().jpeg_set_out_colorspace(space));
     let b = dec.decode().ok()?;
     let info = dec.info()?;
-    let mut i = swapped(info.width as u32, info.height as u32, BGR24, &b)?;
+    let mut i = swapped(info.width as u32, info.height as u32, format, &b)?;
     if let Some(dpi) = jfif_dpi(d) {
         i.dpi = dpi;
     }
