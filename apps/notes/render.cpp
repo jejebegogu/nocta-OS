@@ -110,39 +110,42 @@ void asset(QPainter &p, const QString &file, int pdfPage, const QRectF &box, con
 
 // ---- Papier ----
 
-// Papierstruktur: Rauschen in mehreren Größen plus kurze Fasern, 100 × 100 mm, kachelbar
+// Papierstruktur wie Zeichenpapier: ein Höhenbild aus Faserfilz, von links oben schräg beleuchtet.
+// 50 × 50 mm, kachelbar
 QImage grain() {
     static const QImage img = [] {
         constexpr int n = 1024;
-        QVector<float> v(n * n, 0.f);
+        QVector<float> h(n * n, 0.f);
         QRandomGenerator rnd(20261226);
-        for (const auto &[cell, amp] : {std::pair{2, 0.55f}, {5, 0.5f}, {16, 0.3f}, {64, 0.12f}}) {
-            const int m = n / cell + (n % cell ? 1 : 0);
-            QVector<float> g(m * m);
+        const auto at = [&](int x, int y) -> float & { return h[((y % n + n) % n) * n + (x % n + n) % n]; };
+        // Unebenheiten von 0,15 bis 3 mm, je gröber, desto flacher ihre Hänge
+        for (const auto &[cells, amp] : {std::pair{341, 0.6f}, {205, 0.9f}, {93, 0.9f}, {17, 1.0f}}) {
+            QVector<float> g(cells * cells);
             for (float &x : g) x = float(rnd.generateDouble() * 2 - 1);
+            const auto smooth = [](float t) { return t * t * (3 - 2 * t); };
             for (int y = 0; y < n; y++) {
-                const float fy = float(y) * m / n;
-                const int y0 = int(fy);
-                float ty = fy - y0;
-                ty = ty * ty * (3 - 2 * ty);
+                const float fy = float(y) * cells / n;
+                const int y0 = int(fy), y1 = (y0 + 1) % cells;
+                const float ty = smooth(fy - y0);
                 for (int x = 0; x < n; x++) {
-                    const float fx = float(x) * m / n;
-                    const int x0 = int(fx);
-                    float tx = fx - x0;
-                    tx = tx * tx * (3 - 2 * tx);
-                    const float a = g[(y0 % m) * m + x0 % m], b = g[(y0 % m) * m + (x0 + 1) % m];
-                    const float c = g[((y0 + 1) % m) * m + x0 % m], d = g[((y0 + 1) % m) * m + (x0 + 1) % m];
-                    v[y * n + x] += amp * ((a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty);
+                    const float fx = float(x) * cells / n;
+                    const int x0 = int(fx), x1 = (x0 + 1) % cells;
+                    const float tx = smooth(fx - x0);
+                    const float a = g[y0 * cells + x0], b = g[y0 * cells + x1], c = g[y1 * cells + x0], d = g[y1 * cells + x1];
+                    h[y * n + x] += amp * ((a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty);
                 }
             }
         }
-        for (int i = 0; i < 2600; i++) { // Fasern
+        for (int i = 0; i < 9000; i++) { // Fasern liegen als flache Wülste obenauf
             double x = rnd.bounded(n), y = rnd.bounded(n), a = rnd.generateDouble() * 2 * M_PI;
-            const double bend = (rnd.generateDouble() - 0.5) * 0.12;
-            const float s = rnd.generateDouble() < 0.5 ? -0.8f : 0.7f;
-            const int l = 12 + rnd.bounded(40);
+            const double bend = (rnd.generateDouble() - 0.5) * 0.1;
+            const float up = 0.1f + 0.3f * float(rnd.generateDouble());
+            const int l = 15 + rnd.bounded(45);
             for (int k = 0; k < l; k++) {
-                v[((int(y) % n + n) % n) * n + (int(x) % n + n) % n] += s * float(std::sin(M_PI * k / l));
+                const float s = up * float(std::sin(M_PI * k / l));
+                const int px = int(std::floor(x)), py = int(std::floor(y));
+                at(px, py) += s;
+                for (const auto &[dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) at(px + dx, py + dy) += s * 0.5f;
                 x += std::cos(a);
                 y += std::sin(a);
                 a += bend;
@@ -151,10 +154,10 @@ QImage grain() {
         QImage out(n, n, QImage::Format_ARGB32_Premultiplied);
         for (int y = 0; y < n; y++) {
             QRgb *line = reinterpret_cast<QRgb *>(out.scanLine(y));
-            for (int x = 0; x < n; x++) { // dunkle Stellen schwarz, helle weiß, beides fast durchsichtig
-                const float f = v[y * n + x];
-                const int al = qBound(0, int(std::abs(f) * 22), 60);
-                line[x] = f < 0 ? qRgba(0, 0, 0, al) : qRgba(al, al, al, al);
+            for (int x = 0; x < n; x++) { // Hang zum Licht hell, abgewandt dunkel, beides fast durchsichtig
+                const float f = at(x + 1, y) - at(x - 1, y) + at(x, y + 1) - at(x, y - 1) + at(x + 1, y + 1) - at(x - 1, y - 1);
+                const int al = qBound(0, int(std::abs(f) * 24), 80);
+                line[x] = f < 0 ? qRgba(0, 0, 0, al * 7 / 10) : qRgba(al, al, al, al);
             }
         }
         return out;
@@ -218,7 +221,7 @@ void paper(QPainter &p, const PageStyle &s, const QRectF &clip, double scale) {
         p.setOpacity(s.textureStrength * (s.dark() ? 0.9 : 1.0));
         p.setRenderHint(QPainter::SmoothPixmapTransform);
         QBrush b(s.fabric ? linen() : grain());
-        const double mm = (s.fabric ? 60.0 : 100.0) / 1024;
+        const double mm = (s.fabric ? 60.0 : 50.0) / 1024;
         b.setTransform(QTransform::fromScale(mm, mm));
         p.fillRect(c, b);
         p.restore();
