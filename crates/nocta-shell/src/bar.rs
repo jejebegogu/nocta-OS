@@ -41,6 +41,8 @@ pub enum Widget {
     Devices,
     /// Lauftext mit den Terminen von heute
     Agenda,
+    /// Bildschirmfoto mit Finger oder Stift, nur im umgeklappten Laptop (D-177)
+    Shot,
     /// Trennstrich. Jeder trägt eine Nummer, damit mehrere nebeneinander bestehen können.
     Separator(u8),
 }
@@ -51,7 +53,7 @@ const SEP_IDS: [&str; SEPARATORS as usize] = ["sep1", "sep2", "sep3", "sep4", "s
 
 impl Widget {
     /// Alle Bausteine außer den Trennstrichen
-    pub const ALL: [Widget; 13] = [
+    pub const ALL: [Widget; 14] = [
         Widget::Title,
         Widget::Island,
         Widget::Clock,
@@ -62,6 +64,7 @@ impl Widget {
         Widget::Battery,
         Widget::Devices,
         Widget::Agenda,
+        Widget::Shot,
         Widget::Cpu,
         Widget::Media,
         Widget::Power,
@@ -82,6 +85,7 @@ impl Widget {
             Widget::Island => "island",
             Widget::Devices => "devices",
             Widget::Agenda => "agenda",
+            Widget::Shot => "shot",
             Widget::Separator(n) => SEP_IDS[(n.clamp(1, SEPARATORS) - 1) as usize],
         }
     }
@@ -102,6 +106,7 @@ impl Widget {
             Widget::Island => tr("Insel"),
             Widget::Devices => tr("Geräte-Akkus"),
             Widget::Agenda => tr("Kalender-Lauftext"),
+            Widget::Shot => tr("Bildschirmfoto"),
             Widget::Separator(_) => tr("Trennstrich"),
         }
     }
@@ -159,7 +164,16 @@ impl Default for Config {
         Config {
             left: vec![Widget::Title],
             center: vec![Widget::Clock, Widget::Island],
-            right: vec![Widget::Tray, Widget::Wifi, Widget::Volume, Widget::Devices, Widget::Battery, Widget::Separator(1), Widget::Date],
+            right: vec![
+                Widget::Shot,
+                Widget::Tray,
+                Widget::Wifi,
+                Widget::Volume,
+                Widget::Devices,
+                Widget::Battery,
+                Widget::Separator(1),
+                Widget::Date,
+            ],
             autohide: false,
         }
     }
@@ -202,10 +216,11 @@ impl Config {
 
     /// `left=title` / `center=clock` / `right=wifi,volume,battery,date`; Unbekanntes wird übergangen.
     /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig). Dateien ohne
-    /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus: Sie bekommen beide einmal dazu.
+    /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus, solche mit `v=2` aus der vor dem
+    /// Bildschirmfoto: Sie bekommen das Fehlende einmal dazu.
     pub fn parse(s: &str) -> Config {
         let mut c = Config::default();
-        let old = !s.lines().any(|l| l.trim() == "v=2");
+        let version = s.lines().find_map(|l| l.trim().strip_prefix("v=")?.parse::<u32>().ok()).unwrap_or(1);
         for line in s.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             if k.trim() == "autohide" {
@@ -220,18 +235,21 @@ impl Config {
                 }
             }
         }
-        if old && c.find(Widget::Island).is_none() {
+        if version < 2 && c.find(Widget::Island).is_none() {
             c.center.push(Widget::Island);
         }
-        if old && c.find(Widget::Devices).is_none() {
+        if version < 2 && c.find(Widget::Devices).is_none() {
             let (s, i) = c.find(Widget::Battery).unwrap_or((Section::Right, 0));
             c.place(Widget::Devices, s, i);
+        }
+        if version < 3 && c.find(Widget::Shot).is_none() {
+            c.place(Widget::Shot, Section::Right, 0);
         }
         c
     }
 
     pub fn format(&self) -> String {
-        let head = std::iter::once(format!("v=2\nautohide={}\n", if self.autohide { "on" } else { "off" }));
+        let head = std::iter::once(format!("v=3\nautohide={}\n", if self.autohide { "on" } else { "off" }));
         head.chain(
             Section::ALL
                 .into_iter()
@@ -295,6 +313,8 @@ pub struct Model {
     pub island: f32,
     pub devices: Vec<Device>,
     pub agenda: Option<Ticker>,
+    /// Laptop ist umgeklappt: Bildschirmfoto anbieten
+    pub folded: bool,
 }
 
 /// Lauftext: Termine laufen, eine Meldung („Heute keine Termine“) steht still
@@ -425,6 +445,8 @@ fn natural(w: Widget, m: &Model) -> f32 {
             m.devices.iter().map(|d| device_width(d) + DEVICE_GAP).sum::<f32>() - if m.devices.is_empty() { 0.0 } else { DEVICE_GAP }
         }
         Widget::Agenda => m.agenda.as_ref().map_or(0.0, |a| 22.0 + text::measure(&a.text, size, Weight::Medium).min(TICKER_W)),
+        Widget::Shot if m.folded => 20.0,
+        Widget::Shot => 0.0,
         Widget::Separator(_) => 2.0,
     }
 }
@@ -586,6 +608,15 @@ fn glyph_device(cv: &mut Canvas, k: Kind, x: f32, cy: f32, c: Color) {
             cv.line(&[(x, cy + 2.8), (x, cy + 6.0)], w, c);
         }
     }
+}
+
+/// Bildschirmfoto: Kamera in den Ecken eines Auswahlrahmens, um (x, cy)
+fn glyph_shot(cv: &mut Canvas, x: f32, cy: f32, c: Color) {
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let (ex, ey) = (x + 8.5 * sx, cy + 7.5 * sy);
+        cv.line(&[(ex - 3.6 * sx, ey), (ex, ey), (ex, ey - 3.6 * sy)], 1.6, c);
+    }
+    cv.arc(x, cy, 3.3, 0.0, 1.0, 1.6, c);
 }
 
 /// Trennstrich: feine Linie, die nach oben und unten ausläuft, mit einem Lichtpunkt in der Mitte
@@ -755,6 +786,7 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], 
                     draw_ticker(&mut cv, a, Rect::new(x + 22.0, 0.0, s.x1 - x - 22.0, h as f32), seconds, primary);
                 }
             }
+            Widget::Shot => glyph_shot(&mut cv, x + 10.0, cy, primary),
             Widget::Separator(_) => glyph_separator(&mut cv, x + 1.0, cy, 18.0),
             Widget::Power => glyph_power(&mut cv.pm, x + 8.0, cy, primary),
             Widget::Tray => {
@@ -867,7 +899,7 @@ mod tests {
         let c = Config::parse("v=2\nleft=title,cpu\nright=power,unbekannt,power\n");
         assert_eq!(c.left, vec![Widget::Title, Widget::Cpu]);
         assert_eq!(c.center, vec![Widget::Clock, Widget::Island], "fehlende Zeile: Standard");
-        assert_eq!(c.right, vec![Widget::Power], "Unbekanntes und Doppeltes fallen weg");
+        assert_eq!(c.right, vec![Widget::Shot, Widget::Power], "Unbekanntes und Doppeltes fallen weg");
         let mut c = Config::default();
         c.place(Widget::Wifi, Section::Left, 0);
         assert_eq!(c.left[0], Widget::Wifi);
@@ -881,11 +913,19 @@ mod tests {
     fn old_files_get_island_and_devices_once() {
         let c = Config::parse("left=title\ncenter=clock\nright=wifi,battery,date\n");
         assert_eq!(c.center, [Widget::Clock, Widget::Island]);
-        assert_eq!(c.right, [Widget::Wifi, Widget::Devices, Widget::Battery, Widget::Date]);
+        assert_eq!(c.right, [Widget::Shot, Widget::Wifi, Widget::Devices, Widget::Battery, Widget::Date]);
         let mut c = Config::parse(&c.format());
         c.remove(Widget::Island);
         c.remove(Widget::Devices);
+        c.remove(Widget::Shot);
         assert_eq!(Config::parse(&c.format()), c, "einmal entfernt bleibt entfernt");
+    }
+
+    #[test]
+    fn screenshot_button_only_when_folded() {
+        let shown =
+            |folded| layout(900, &Config::default(), &Model { folded, ..Model::default() }).iter().any(|s| s.widget == Widget::Shot);
+        assert!(shown(true) && !shown(false));
     }
 
     #[test]
@@ -969,6 +1009,7 @@ mod tests {
                 Device { name: "Kopfhörer".into(), kind: Kind::Headphones, percent: 7, charging: false },
                 Device { name: "Controller".into(), kind: Kind::Gamepad, percent: 45, charging: true },
             ],
+            folded: true,
             agenda: Some(Ticker { text: "in 20 Min. Teamrunde   ·   18:30 Weihnachtsessen bei Oma".into(), scroll: true }),
         };
         let cfg = Config {
@@ -977,6 +1018,7 @@ mod tests {
             center: vec![Widget::Clock],
             right: vec![
                 Widget::Devices,
+                Widget::Shot,
                 Widget::Tray,
                 Widget::Cpu,
                 Widget::Wifi,
@@ -999,7 +1041,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 13);
+        assert_eq!(slots.len(), 14);
         let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
         assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
         assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));

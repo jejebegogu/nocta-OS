@@ -258,6 +258,7 @@ impl Panel {
             tray: s.tray.iter().map(|t| t.icon.clone().unwrap_or_else(|| tray_fallback(&t.title))).collect(),
             island: 0.0,
             devices: s.devices,
+            folded: self.cfg.find(Widget::Shot).is_some() && folded(),
             agenda: self.cfg.find(Widget::Agenda).map(|_| {
                 let a = self.live.slow().agenda;
                 let now = chrono::Local::now().naive_local();
@@ -820,6 +821,7 @@ impl Panel {
                 self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, tr("Verbundene Geräte").into(), rows);
             }
             Widget::Clock | Widget::Date => toggle("nocta-notifications"),
+            Widget::Shot => self.screenshot(i),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
             Widget::Cpu => {
                 // Leistung in den Einstellungen
@@ -856,6 +858,24 @@ impl Panel {
                     .collect();
                 self.open_menu(i, (slot.x0 + slot.x1) as f64 / 2.0, tr("Ein/Aus").into(), rows);
             }
+        }
+    }
+
+    /// Auswahl fürs Bildschirmfoto öffnen
+    fn screenshot(&mut self, i: usize) {
+        // Die Hervorhebung des Knopfs soll nicht mit aufs Foto
+        self.bars[i].pointer = None;
+        self.bars[i].hover.clear();
+        self.draw(i);
+        let mut cmd = std::process::Command::new("nocta-screenshot");
+        cmd.arg("--bereich");
+        if let Some(name) = self.output_state.info(&self.bars[i].output).and_then(|o| o.name) {
+            cmd.env("NOCTA_SHOT_OUTPUT", name);
+        }
+        match cmd.spawn() {
+            // Abwarten: Das Standbild endet erst, wenn das Programm ganz weg ist
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(e) => eprintln!("nocta-panel: Bildschirmfoto nicht startbar: {e}"),
         }
     }
 
@@ -1054,6 +1074,11 @@ impl Panel {
         self.cfg_mtime = cfg_mtime();
         self.update();
     }
+}
+
+/// Ist der Laptop umgeklappt (Tablet-Modus des Compositors)?
+fn folded() -> bool {
+    nocta_shell::ipc(&serde_json::json!({"cmd": "tablet"})).is_some_and(|v| v["touch"] == true && v["tablet_mode"] == true)
 }
 
 /// Ersatzsymbol für Items ohne lesbares Symbol: Anfangsbuchstabe in einem Kreis

@@ -85,7 +85,7 @@ impl Dots {
 
 impl Nocta {
     pub fn touch_dot_down(&mut self, slot: TouchSlot, pos: Point<f64, Logical>) {
-        let on_keyboard = self.osk_rect().is_some_and(|r| r.to_f64().contains(pos));
+        let on_keyboard = !self.is_frozen() && self.osk_rect().is_some_and(|r| r.to_f64().contains(pos));
         // Mit dem Stift in der Nähe ist es der Handballen
         if self.tablet.config.dots && !self.pen.near && !on_keyboard {
             self.touch.dots.down(slot, pos);

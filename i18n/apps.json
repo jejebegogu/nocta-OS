@@ -1250,6 +1250,7 @@
 "nur mit Akku": "only with a battery",
 "nur mit NetworkManager": "only with NetworkManager",
 "nur mit PipeWire": "only with PipeWire",
+"nur im umgeklappten Laptop": "only when the laptop is folded over",
 "nur mit verbundenen Geräten": "only with connected devices",
 "nur während etwas spielt": "only while something is playing",
 "verbunden": "connected",

@@ -104,6 +104,7 @@ impl Nocta {
         let mut backend = std::mem::replace(&mut self.backend, Backend::None);
         let _w = crate::watchdog::enter(crate::watchdog::Stage::Capture);
         let mut shots = Vec::new();
+        self.freezing = true;
         for output in outputs {
             let shot = match &mut backend {
                 Backend::Drm(b) => capture_upright(&mut b.renderer, self, &output),
@@ -120,6 +121,7 @@ impl Nocta {
             shots.push(Shot { output, size, view, pixels, mode: (w as u32, h as u32) });
         }
         self.backend = backend;
+        self.freezing = false;
         if shots.is_empty() {
             return false;
         }
@@ -219,6 +221,8 @@ impl Nocta {
             if f.shown && !self.is_locked() {
                 self.refresh_pointer();
             }
+            // Inzwischen gedreht? Das Drehen hat auf das Foto gewartet
+            self.apply_rotation();
         }
     }
 

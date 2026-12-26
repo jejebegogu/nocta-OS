@@ -172,7 +172,14 @@ impl Nocta {
 
     /// Knopf unten rechts zum Öffnen, solange mit Finger oder Stift bedient wird
     pub fn osk_button_rect(&self) -> Option<Rectangle<i32, Logical>> {
-        if self.osk.visible || !self.touch.direct || !self.touch.present || self.tablet.config.osk == OskMode::Off {
+        // Beim Bildschirmfoto ist sie im Weg und gehört nicht aufs Bild
+        if self.osk.visible
+            || self.freezing
+            || self.is_frozen()
+            || !self.touch.direct
+            || !self.touch.present
+            || self.tablet.config.osk == OskMode::Off
+        {
             return None;
         }
         let geo = self.space.output_geometry(&self.osk_output()?)?;
@@ -181,7 +188,9 @@ impl Nocta {
     }
 
     pub fn osk_covers(&self, pos: Point<f64, Logical>) -> bool {
-        self.osk_rect().is_some_and(|r| r.to_f64().contains(pos)) || self.osk_button_rect().is_some_and(|r| r.to_f64().contains(pos))
+        // Auf dem Standbild fürs Bildschirmfoto ist die Tastatur nur abgebildet
+        !self.is_frozen() && self.osk_rect().is_some_and(|r| r.to_f64().contains(pos))
+            || self.osk_button_rect().is_some_and(|r| r.to_f64().contains(pos))
     }
 
     pub fn osk_keys(&self) -> Vec<Key> {
@@ -242,7 +251,7 @@ impl Nocta {
             self.osk_show(true);
             return true;
         }
-        let Some(r) = self.osk_rect().filter(|r| r.to_f64().contains(pos)) else { return false };
+        let Some(r) = self.osk_rect().filter(|r| !self.is_frozen() && r.to_f64().contains(pos)) else { return false };
         let (x, y) = ((pos.x - r.loc.x as f64) as f32, (pos.y - r.loc.y as f64) as f32);
         // Auch die Lücke zwischen zwei Tasten zählt zur nächstgelegenen Taste
         let dist = |k: &Key| {
