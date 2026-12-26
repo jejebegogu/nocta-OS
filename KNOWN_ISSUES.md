@@ -1049,6 +1049,15 @@ PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht 
 100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
 selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
+## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
+- Geprüft mit nachgestelltem Stift, Fingern und Maus, headless und ohne Grafikchip. Am Framework Laptop 12 noch nicht:
+  Schreibgefühl, Handballen, Stifttasten, Zeigerbild und Schreibgeräusch müssen sich dort zeigen.
+- Umblättern biegt die Seite nur mit OpenGL, sonst schiebt es sie weg.
+- Eingefügte PDF-Seiten stehen im exportierten PDF als Bild (220 dpi), ihr Text ist dort nicht mehr auswählbar. Die
+  Papierstruktur kommt nicht mit ins PDF.
+- Getippter Text läuft nicht auf die nächste Seite weiter. Kein Export für Goodnotes, kein Abgleich zwischen Geräten.
+- Handgeschriebene Rechnungen und Würfel fehlen noch.
+
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.
 - Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine

@@ -514,13 +514,15 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             let _ = state.display_handle.flush_clients();
             json!({"ok": true, "x": pos.map(|p| p.x), "y": pos.map(|p| p.y)})
         }
-        // Testhilfe: Stift. "near": false = weg; "tip": true/false = aufsetzen/abheben
+        // Testhilfe: Stift. "near": false = weg; "tip": true/false = aufsetzen/abheben;
+        // "eraser": true = Radierende, "button": "press"/"release" = obere Stifttaste
         Some("pen") => {
             use smithay::backend::input::{TabletToolCapabilities, TabletToolDescriptor, TabletToolType};
             let time = state.start_time.elapsed().as_millis() as u32;
             let tablet = smithay::wayland::tablet_manager::TabletDescriptor { name: "Teststift".into(), usb_id: None, syspath: None };
+            let eraser = req.get("eraser").and_then(Value::as_bool) == Some(true);
             let tool = TabletToolDescriptor {
-                tool_type: TabletToolType::Pen,
+                tool_type: if eraser { TabletToolType::Eraser } else { TabletToolType::Pen },
                 hardware_serial: 1,
                 hardware_id_wacom: 0,
                 capabilities: TabletToolCapabilities::PRESSURE | TabletToolCapabilities::TILT,
@@ -532,6 +534,10 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             if let Some(tip) = req.get("tip").and_then(Value::as_bool) {
                 state.pen_tip(&tool, tip, time);
+            }
+            if let Some(b) = req.get("button").and_then(Value::as_str) {
+                use smithay::backend::input::ButtonState;
+                state.pen_button(&tool, 0x14b, if b == "press" { ButtonState::Pressed } else { ButtonState::Released }, time);
             }
             if req.get("near").and_then(Value::as_bool) == Some(false) {
                 state.pen_leave(&tool, time);

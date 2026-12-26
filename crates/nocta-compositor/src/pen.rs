@@ -1,6 +1,7 @@
 //! Eingabestift (D-101): Druck, Neigung und Radierer gehen über `tablet-v2` an Programme, die
 //! das kennen (Krita, GTK, Qt, Xwayland). Überall sonst wirkt der Stift wie eine Maus: schweben,
-//! antippen, ziehen; die Stifttasten sind rechte und mittlere Maustaste.
+//! antippen, ziehen; die Stifttasten sind rechte und mittlere Maustaste. Schwebt er, zeigt ein
+//! Glasring (`cursor::Shape::Pen`), wo die Spitze aufsetzen würde (D-174).
 
 use crate::state::{ClientState, Nocta};
 use smithay::backend::input::{ButtonState, TabletToolDescriptor};
@@ -22,6 +23,10 @@ pub struct PenState {
     manager: Option<TabletManagerState>,
     /// Spitze liegt auf: `Some(Some(…))` echte Stifteingabe an diese Oberfläche, `Some(None)` als Maus
     down: Option<Focus>,
+    /// Zeichenprogramm unter dem Stift
+    over: Option<WlSurface>,
+    /// Das Programm dort zeigt selbst, wo der Stift ist, und will kein Zeigerbild
+    pub hidden: bool,
 }
 
 /// Achsen eines Stiftereignisses; None = nicht geändert
@@ -33,6 +38,13 @@ pub struct Axes {
     pub rotation: Option<f64>,
     pub slider: Option<f64>,
     pub wheel: Option<(f64, i32)>,
+}
+
+impl PenState {
+    /// Spitze liegt auf (der Kreis unter dem Stift zieht sich zusammen)
+    pub fn is_down(&self) -> bool {
+        self.down.is_some()
+    }
 }
 
 impl Nocta {
@@ -104,6 +116,11 @@ impl Nocta {
         }
         let serial = SERIAL_COUNTER.next_serial();
         handle.motion(pos, focus.clone(), &tab, serial, time);
+        let over = focus.as_ref().map(|f| f.0.clone());
+        if over != self.pen.over {
+            self.pen.hidden = false;
+            self.pen.over = over;
+        }
         if focus.is_some() {
             // Zeigerbild folgt dem Stift, die Maus schwebt nirgends
             self.pointer_location = pos;
@@ -128,10 +145,14 @@ impl Nocta {
             self.pen_tip(tool, false, time);
         }
         self.pen.near = false;
+        self.pen.over = None;
+        self.pen.hidden = false;
         if let Some(h) = self.seat.tablet_seat().get_tool(tool) {
             h.proximity_out(time);
         }
         self.pointer_leave(time);
+        // Kein Pfeil dort, wo der Stift zuletzt war; die Maus holt ihn zurück
+        self.touch.active = true;
     }
 
     /// Spitze aufgesetzt/abgehoben (Ort: letzte Bewegung)

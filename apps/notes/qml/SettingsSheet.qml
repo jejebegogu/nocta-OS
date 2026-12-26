@@ -1,0 +1,65 @@
+import QtQuick
+import Nocta.Design
+
+Sheet {
+    id: s
+    property var app
+    title: qsTr("Einstellungen")
+    cardWidth: 580
+    component Line: Item {
+        property string title
+        property string sub: ""
+        default property alias control: slot.data
+        width: parent.width; height: Math.max(44, t.implicitHeight + 14)
+        Column { id: t; anchors { left: parent.left; right: slot.left; rightMargin: 14; verticalCenter: parent.verticalCenter } spacing: 2
+            Label { width: parent.width; text: parent.parent.title }
+            Label { width: parent.width; dim: true; visible: text !== ""; text: parent.parent.sub; wrapMode: Text.Wrap } }
+        Item { id: slot; width: childrenRect.width; height: childrenRect.height; anchors { right: parent.right; verticalCenter: parent.verticalCenter } }
+    }
+    component Head: Label { font.weight: Font.DemiBold; color: Theme.colorAccent; topPadding: 6 }
+
+    Head { text: qsTr("Hand und Finger") }
+    Line { title: qsTr("Handballen-Schutz"); sub: qsTr("Streng wartet nach dem Schreiben länger, bis ein Finger wieder das Blatt bewegt.")
+        Chips { width: 236; model: [{ value: 0, label: qsTr("Aus") }, { value: 1, label: qsTr("Normal") }, { value: 2, label: qsTr("Streng") }]; current: s.app.cfg.palm; onPicked: (v) => s.app.set({ palm: v }) } }
+    Line { title: qsTr("Mit dem Finger schreiben"); sub: qsTr("Dann bewegen zwei Finger das Blatt.")
+        NSwitch { checked: s.app.cfg.finger; onToggled: s.app.set({ finger: checked }) } }
+
+    Head { text: qsTr("Schreibgefühl") }
+    Line { title: qsTr("Stabilisierung"); sub: qsTr("Mehr glättet Zittern stärker, weniger folgt dem Stift direkter.")
+        NSlider { width: 220; value: s.app.cfg.stabilize; onMoved: s.app.set({ stabilize: value }) } }
+    Line { title: qsTr("Druck"); sub: qsTr("Links reicht leichter Druck, rechts musst du fester aufdrücken.")
+        NSlider { width: 220; from: 0.4; to: 2; value: s.app.cfg.gain; onMoved: s.app.set({ gain: value }) } }
+    Line { title: qsTr("Strich halten macht ihn gerade")
+        NSwitch { checked: s.app.cfg.straighten; onToggled: s.app.set({ straighten: checked }) } }
+    Line { title: qsTr("Schreibgeräusch"); sub: qsTr("Ändert sich mit Tempo und Druck. Ganz links ist es aus.")
+        NSlider { width: 220; value: s.app.cfg.sound; onMoved: s.app.set({ sound: value < 0.02 ? 0 : value }) } }
+    Line { title: qsTr("Obere Stifttaste"); sub: qsTr("Die untere Taste radiert, solange du sie hältst.")
+        Chips { width: 300; model: [{ value: "wheel", label: qsTr("Waffenrad") }, { value: "lasso", label: qsTr("Lasso") }, { value: "undo", label: qsTr("Rückgängig") }, { value: "swap", label: qsTr("Letztes Werkzeug") }]; current: s.app.cfg.button; onPicked: (v) => s.app.set({ button: v }) } }
+
+    Head { text: qsTr("Waffenrad") }
+    Line { title: qsTr("Plätze"); sub: qsTr("Belegen: Stift wählen, dann das Rad-Symbol in der Zeile darunter antippen.")
+        NStepper { from: 3; to: 12; value: s.app.cfg.wheel.length; onCommitted: (n) => s.app.resizeWheel(n) } }
+
+    Head { text: qsTr("Werkzeugleiste") }
+    Line { title: qsTr("Position")
+        Chips { width: 330; model: [{ value: "top", label: qsTr("Oben") }, { value: "bottom", label: qsTr("Unten") }, { value: "left", label: qsTr("Links") }, { value: "right", label: qsTr("Rechts") }]; current: s.app.cfg.bar.position; onPicked: (v) => s.app.setPart("bar", { position: v }) } }
+    Repeater {
+        model: s.app.cfg.bar.order
+        delegate: Rectangle {
+            id: r
+            required property var modelData
+            required property int index
+            readonly property bool off: s.app.cfg.bar.hidden.includes(modelData)
+            width: parent.width; height: 42; radius: Theme.radiusMd; color: Qt.rgba(1, 1, 1, 0.04)
+            Icon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: r.modelData; opacity: r.off ? 0.4 : 1 }
+            Label { x: 46; anchors.verticalCenter: parent.verticalCenter; text: s.app.toolName(r.modelData); dim: r.off }
+            Row {
+                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } spacing: 4
+                IconButton { icon: "up"; iconSize: 16; width: 32; height: 32; enabled: r.index > 0; tip: qsTr("Nach vorn"); onClicked: s.app.moveTool(r.index, -1) }
+                IconButton { icon: "down"; iconSize: 16; width: 32; height: 32; enabled: r.index < s.app.cfg.bar.order.length - 1; tip: qsTr("Nach hinten"); onClicked: s.app.moveTool(r.index, 1) }
+                NSwitch { anchors.verticalCenter: parent.verticalCenter; checked: !r.off; onToggled: s.app.showTool(r.modelData, checked) }
+            }
+        }
+    }
+    buttons: [ TextButton { label: qsTr("Fertig"); main: true; onClicked: s.close() } ]
+}

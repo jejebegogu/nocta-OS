@@ -32,6 +32,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: neun Fälle in `tests/system/test_dnd.py` im echten Compositor (headless), zehn Tests in `deskfiles`. Auf dem
   echten PC noch ungesehen. Offen: KI-FILES-009.
 
+### 2026-12-26 · Penumbra, die Schreib-App (D-174)
+- Notizbücher und Ordner, Gelstift, Füller, Kuli, Fineliner, Textmarker, Radierer, Lasso, Lineal, Geodreieck, Laser,
+  Waffenrad, verschiebbare Werkzeugplatte, 11 Papiere mit Abstand, Farbe und Struktur (Papier, Textil), Pipette, unendliche Seite, Umblättern,
+  Seitenübersicht, Bilder und PDF auf dem Blatt oder als Seiten, Zuschneiden, Vokabelkarten, getippter Text auf den Linien,
+  Textfelder, Haftnotizen, Export als PDF und PNG, Schreibgeräusch. In ganz Nocta: Glasring unter dem schwebenden Stift.
+- Nachweis: `notes-test` (25 Fälle, u. a. Finger gegen Handballen, Radiertaste, Halten macht gerade, Text auf der Linie) und
+  Bedienung im echten Compositor (headless) mit nachgestelltem Stift. Am Gerät ungeprüft (KI-NOTES-001).
+
 ### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
 - Dateien: Ordner per Ziehen oder Rechtsklick anheften, umsortieren, lösen; die Dateiauswahl zeigt sie auch.
 - Nachweis: `fs-test` (`pinsAreGtkBookmarks`) und vier neue Fälle in `tests/system/test_dnd.py` im echten Compositor

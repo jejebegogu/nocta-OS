@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Penumbra
+GenericName=Notes
+GenericName[de]=Notizen
+Comment=Handwritten notebooks for pen and touch
+Comment[de]=Notizbücher für Stift und Finger
+Keywords=notes;notebook;pen;stylus;handwriting;pdf;goodnotes;vocabulary;notizen;notizbuch;stift;schreiben;vokabeln;
+Exec=nocta-notes %f
+Icon=nocta-notes
+Categories=Office;Utility;
+MimeType=application/pdf;
