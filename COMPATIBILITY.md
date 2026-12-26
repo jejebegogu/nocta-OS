@@ -1339,6 +1339,18 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   CryptDecodeObject, CryptDecodeObjectEx, CryptMsgClose, CryptMsgDuplicate, CryptMsgGetParam, CryptMsgOpenToDecode,
   CryptMsgUpdate, CryptQueryObject (Zertifikate, PKCS #7 und die Unterschrift in Programmdateien). Grenzen: KI-PE-037.
   **combase** (Test `modern_runtime`): RoGetActivationFactory liefert auch Windows.Management.Deployment.PackageManager.
+- **XML-Dokumente (2026-12-26, Test `xml_documents`, 64/32 Bit):** **msxml6:** DllGetClassObject und die Klassen
+  Msxml2.DOMDocument.6.0 und Msxml2.FreeThreadedDOMDocument.6.0 mit IXMLDOMDocument bis IXMLDOMDocument3, allen Knotenarten,
+  Listen, Attributen, Fehlerangaben und XPath 1.0. Laden aus Text, Datei, Strom und Bytes, Speichern ebenso. Grenzen: KI-PE-084.
+- **Installationshilfen (2026-12-26, Test `setup_helpers`, 64/32 Bit, Unit-Tests in setupparts.rs):** **setupapi:**
+  SetupIterateCabinetW. **kernel32:** CreateMemoryResourceNotification, QueryMemoryResourceNotification, IsSystemResumeAutomatic.
+  **shlwapi:** PathGetArgsA/W, PathGetCharTypeA/W. **iphlpapi:** CreateSortedAddressPairs. Von Hand am Installer von OneNote
+  gesehen, ohne eigenen Test: **ole32:** CoEnableCallCancellation, CoDisableCallCancellation, CoCancelCall. **advapi32:**
+  EnumDependentServicesW. **bcrypt:** BCryptResolveProviders, BCryptFreeBuffer. **cryptdll:** MD5Init, MD5Update, MD5Final.
+  **powrprof:** PowerDeterminePlatformRole. **credui:** CredUIPromptForCredentialsW lehnt immer ab (KI-PE-057).
+- **Unterschriften (2026-12-26, Test `certificate_chains`, Unit-Tests in authenticode.rs und certchain.rs):** WinVerifyTrust prüft
+  auch Kabinette (D-176). CertGetEnhancedKeyUsage liest den Zweck wirklich, CertVerifyCertificateChainPolicy kennt
+  CERT_CHAIN_POLICY_MICROSOFT_ROOT.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

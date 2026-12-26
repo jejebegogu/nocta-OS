@@ -9,7 +9,8 @@
 //!
 //! Quellen: Microsoft „Windows Authenticode Portable Executable Signature Format“ und
 //! „PE Format“ (Attribute Certificate Table), RFC 2315 (PKCS #7), RFC 5652 (CMS), RFC 3161
-//! (Zeitstempel).
+//! (Zeitstempel), „Microsoft Cabinet Format“ (CFHEADER). Wo die Unterschrift eines Kabinetts steht und welche
+//! Bytes sie abdeckt, beschreibt Microsoft nicht; das ist an seinen eigenen Kabinetten nachgerechnet (D-176).
 
 use super::certchain::{self, Revocation, Usage};
 use super::certstore::{self, parse, tlv};
@@ -48,9 +49,13 @@ pub(super) struct Signer {
     pub time: u64,
 }
 
-/// PKCS-#7-Nachricht aus der Zertifikatstabelle einer Programmdatei, ungeprüft
+/// PKCS-#7-Nachricht aus einer Programmdatei oder einem Kabinett, ungeprüft
 pub(super) fn embedded(file: &[u8]) -> Option<Vec<u8>> {
-    Pe::parse(file)?.signature().map(<[u8]>::to_vec)
+    match Pe::parse(file) {
+        Some(pe) => pe.signature(),
+        None => Cabinet::parse(file)?.signature,
+    }
+    .map(<[u8]>::to_vec)
 }
 
 /// Prüft eine Programmdatei. Der Unterzeichner steht auch bei einem Fehler im Ergebnis, sofern er
@@ -69,7 +74,7 @@ pub(crate) fn signed_by(file: &[u8]) -> Result<Vec<String>, u32> {
 
 /// Wurzeln für signierte Programme: die des Systems und die von Microsoft. Linux bringt sie nicht mit,
 /// weil sie nur für Programme gelten; für HTTPS zählen sie deshalb auch hier nicht.
-fn code_roots() -> Vec<Vec<u8>> {
+pub(super) fn code_roots() -> Vec<Vec<u8>> {
     let mut roots = certstore::system_roots();
     roots.extend(certstore::pem(include_str!("../../certs/microsoft-identity-2020.pem")));
     roots.extend(certstore::pem(include_str!("../../certs/microsoft-root-2010-2011.pem")));
@@ -81,6 +86,8 @@ fn verify_with(file: &[u8], revocation: Option<Revocation>, roots: &[Vec<u8>], n
         msisign::Package::parse(file).map(|p| Subject::Msi(RefCell::new(p)))
     } else if file.starts_with(b"PK\x03\x04") {
         msixsign::Package::parse(file).map(Subject::Msix)
+    } else if file.starts_with(b"MSCF") {
+        Cabinet::parse(file).map(Subject::Cab)
     } else {
         Pe::parse(file).map(Subject::Pe)
     };
@@ -104,6 +111,7 @@ enum Subject<'a> {
     /// Lesen verschiebt die Position in der Verbunddatei
     Msi(RefCell<msisign::Package<'a>>),
     Msix(msixsign::Package<'a>),
+    Cab(Cabinet<'a>),
 }
 impl Subject<'_> {
     fn signature(&self) -> Option<Vec<u8>> {
@@ -111,6 +119,7 @@ impl Subject<'_> {
             Subject::Pe(pe) => pe.signature().map(<[u8]>::to_vec),
             Subject::Msi(p) => p.borrow_mut().signature(),
             Subject::Msix(p) => p.signature(),
+            Subject::Cab(c) => c.signature.map(<[u8]>::to_vec),
         }
     }
     fn digest(&self, alg: Hash) -> Option<Vec<u8>> {
@@ -118,6 +127,7 @@ impl Subject<'_> {
             Subject::Pe(pe) => pe.digest(alg),
             Subject::Msi(p) => p.borrow_mut().digest(|parts| alg.digest(parts)),
             Subject::Msix(p) => p.digest(|parts| alg.digest(parts)),
+            Subject::Cab(c) => Some(alg.digest(&c.covered)),
         }
     }
 }
@@ -169,6 +179,37 @@ impl<'a> Pe<'a> {
             self.file.get(at.checked_add(len)?..)?,
         ];
         Some(alg.digest(&parts))
+    }
+}
+
+// ---- Kabinett ------------------------------------------------------------------------------------
+
+/// Ein unterschriebenes Kabinett hat im Kopf einen reservierten Bereich von 20 Bytes ab 40: vier Bytes Kennung,
+/// Beginn und Länge der Unterschrift, acht Bytes frei. Die Unterschrift hängt am Ende der Datei.
+#[derive(Clone, Copy)]
+struct Cabinet<'a> {
+    signature: Option<&'a [u8]>,
+    /// Was die Prüfsumme abdeckt: alles bis zur Unterschrift ohne die Felder, die das Unterschreiben selbst setzt
+    /// (Prüfsumme des Kopfes, Nummer im Satz, Größen und Inhalt des reservierten Bereichs bis auf dessen Ende)
+    covered: [&'a [u8]; 3],
+}
+impl<'a> Cabinet<'a> {
+    fn parse(file: &'a [u8]) -> Option<Cabinet<'a>> {
+        const RESERVED: u8 = 4; // cfhdrRESERVE_PRESENT
+        let u32_at = |o: usize| Some(u32::from_le_bytes(file.get(o..o + 4)?.try_into().ok()?) as usize);
+        if !file.starts_with(b"MSCF") {
+            return None;
+        }
+        let bare = Cabinet { signature: None, covered: [&[]; 3] };
+        if file.get(30)? & RESERVED == 0 || file.get(36..40)? != [20, 0, 0, 0] {
+            return Some(bare);
+        }
+        let (at, len) = (u32_at(44)?, u32_at(48)?);
+        // Hinter der Unterschrift darf nichts stehen: Es wäre von niemandem bestätigt
+        if len == 0 || at < 60 || at.checked_add(len) != Some(file.len()) {
+            return Some(bare);
+        }
+        Some(Cabinet { signature: Some(&file[at..]), covered: [&file[..4], &file[8..34], &file[56..at]] })
     }
 }
 
@@ -634,6 +675,27 @@ mod tests {
         assert_eq!(check(&bare, now), TRUST_E_NOSIGNATURE);
         assert_eq!(check(&build(b"eins", &sig), now), 0);
         assert_eq!(check(&build(b"EINS", &sig), now), TRUST_E_BAD_DIGEST);
+
+        // Kabinett: der Kopf mit reserviertem Bereich, dann der Inhalt, dann die Unterschrift
+        let mut plain = [&b"MSCF"[..], &[0; 56], b"Ordner und Daten"].concat();
+        plain[30] = 4;
+        plain[36] = 20;
+        let build = |sig: &[u8]| {
+            let mut f = plain.clone();
+            f[44..48].copy_from_slice(&(plain.len() as u32).to_le_bytes());
+            f[48..52].copy_from_slice(&(sig.len() as u32).to_le_bytes());
+            [&f, sig].concat()
+        };
+        let sum = Hash::Sha256.digest(&[&plain[..4], &plain[8..34], &plain[56..]]);
+        let kind = tlv(&content).unwrap().2.to_vec();
+        let content = [kind, der(0x30, &[&sha256, &der(4, &[&sum])])].concat();
+        std::fs::write(d.join("inhalt"), &content).unwrap();
+        let mut signed = build(&assemble(&sign("code"), &content, None));
+        assert_eq!(check(&signed, now), 0);
+        assert_eq!(check(&plain, now), TRUST_E_NOSIGNATURE);
+        assert_eq!(check(&[&signed[..], b"x"].concat(), now), TRUST_E_NOSIGNATURE, "Angehängtes deckt niemand");
+        signed[62] ^= 1;
+        assert_eq!(check(&signed, now), TRUST_E_BAD_DIGEST);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -228,11 +228,12 @@ fn answer(r: Result<(), u32>) -> i32 {
     teb::set_last_error(0);
     1
 }
+/// Wie bei [`answer`] steht nach einem Erfolg 0 im letzten Fehler. Office fragt ihn auch dann ab, wenn es ein Handle
+/// bekommen hat, und hält einen alten Wert sonst für einen Fehler dieses Aufrufs.
 fn answer_handle(r: Result<usize, u32>) -> usize {
-    r.unwrap_or_else(|e| {
-        teb::set_last_error(e);
-        0
-    })
+    let (h, e) = r.map_or_else(|e| (0, e), |h| (h, 0));
+    teb::set_last_error(e);
+    h
 }
 
 const RESOLVING_NAME: u32 = 0x1;

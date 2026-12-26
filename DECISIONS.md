@@ -2009,6 +2009,18 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-176 · 2026-12-26 · angenommen · Unterschriebene Kabinette prüft Nocta nach eigener Rechnung
+**Kontext:** Installer von Microsoft laden Kabinette (.cab) nach und nehmen sie nur mit gültiger Unterschrift. Das Format der
+Kabinette ist beschrieben, wo darin eine Unterschrift steht und was sie abdeckt, nicht.
+**Entscheidung:** Die Lage ist aus vier unterschriebenen Kabinetten von Microsoft abgeleitet und nachgerechnet: Das reservierte
+Feld im Kopf ist 20 Bytes lang, bei Byte 44 steht der Anfang, bei 48 die Länge der Unterschrift. Die Prüfsumme deckt alles ab
+außer der Prüfsumme des Kopfes (Bytes 4 bis 7), der Stelle, wo Lage und Länge der Unterschrift stehen (34 bis 55), und der
+Unterschrift selbst. Sie muss am Ende der Datei stehen, dahinter darf nichts folgen. Alles andere gilt als nicht unterschrieben.
+**Alternativen:** Kabinette ungeprüft durchlassen (ausgeschlossen: Prüfungen werden nie vorgetäuscht); fremden Code
+übernehmen (ausgeschlossen, siehe AGENTS.md).
+**Folgen:** Ein Irrtum über die Lage lässt eine echte Unterschrift durchfallen, aber keine falsche bestehen: Ohne passende
+Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, KI-PE-075.
+
 ## D-175 · 2026-12-26 · angenommen · Penumbra rechnet und würfelt aus der Handschrift
 **Kontext:** Der Nutzer will im D&D-Heft Lebenspunkte und Würfe direkt hinschreiben: „291×1=“, „<198-8=>“, „102+x=9“,
 „2d6+3+1d8+1d4+15=“.

@@ -37,30 +37,30 @@ const DATA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 7, 1];
 
 /// Struktur samt allem, worauf sie zeigt, in einem Stück. Die Strukturen hier bestehen nur aus Feldern in
 /// Zeigergröße (Zahlen sind durch den Zeiger dahinter aufgefüllt), deshalb zählt `Image` in Feldern.
-struct Image {
+pub(super) struct Image {
     ps: usize,
     bytes: Vec<u8>,
     /// Stellen, an denen ein Abstand steht, der zur Adresse werden muss
     pointers: Vec<usize>,
 }
 impl Image {
-    fn new(fields: usize) -> Image {
+    pub(super) fn new(fields: usize) -> Image {
         let ps = wow::ptr_size();
         Image { ps, bytes: vec![0; fields * ps], pointers: Vec::new() }
     }
     /// Platz für `fields` Felder am Ende
-    fn more(&mut self, fields: usize) -> usize {
+    pub(super) fn more(&mut self, fields: usize) -> usize {
         self.bytes.resize(self.bytes.len().next_multiple_of(8), 0);
         let at = self.bytes.len();
         self.bytes.resize(at + fields * self.ps, 0);
         at
     }
     /// Zahl in Feld `i` der Struktur bei `at`
-    fn number(&mut self, at: usize, i: usize, v: u32) {
+    pub(super) fn number(&mut self, at: usize, i: usize, v: u32) {
         let o = at + i * self.ps;
         self.bytes[o..o + 4].copy_from_slice(&v.to_le_bytes());
     }
-    fn point(&mut self, at: usize, i: usize, to: usize) {
+    pub(super) fn point(&mut self, at: usize, i: usize, to: usize) {
         let o = at + i * self.ps;
         self.bytes[o..o + 4].copy_from_slice(&(to as u32).to_le_bytes());
         self.pointers.push(o);
@@ -82,7 +82,7 @@ impl Image {
         s.push(0);
         self.data(at, i, &s);
     }
-    fn wide(&mut self, at: usize, i: usize, s: &str) {
+    pub(super) fn wide(&mut self, at: usize, i: usize, s: &str) {
         let b: Vec<u8> = s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         self.data(at, i, &b);
     }
@@ -119,8 +119,11 @@ impl Image {
         }
         Some(())
     }
+    pub(super) fn len(&self) -> usize {
+        self.bytes.len()
+    }
     /// Für die Adresse `base` fertige Bytes
-    fn placed(&self, base: usize) -> Vec<u8> {
+    pub(super) fn placed(&self, base: usize) -> Vec<u8> {
         let mut b = self.bytes.clone();
         for &o in &self.pointers {
             let to = base + u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
@@ -161,7 +164,7 @@ fn elements(mut b: &[u8]) -> Vec<&[u8]> {
     v
 }
 /// Bytes einer Kennung → „1.3.6.1…“
-fn oid_string(id: &[u8]) -> String {
+pub(super) fn oid_string(id: &[u8]) -> String {
     let mut parts = Vec::new();
     let mut v = 0u64;
     for &b in id {

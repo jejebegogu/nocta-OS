@@ -147,13 +147,19 @@ fn hardware(s: &mut Store) {
     }
 }
 
-/// Anmeldung der Tinten-Klassen: Office sieht hier nach, bevor es sie anlegt
-fn ink_classes(s: &mut Store) {
+/// Anmeldung eingebauter Klassen: Office sieht hier nach, bevor es Tinte anlegt; XML-Dokumente legen viele Programme
+/// über ihren Namen an
+fn built_in_classes(s: &mut Store) {
     for (id, name) in super::ink::CLASSES {
         let text = |v: &str| (String::new(), REG_SZ, utf16(v));
         let clsid = super::ole32::guid_string(id.as_ptr());
         ensure(s, &format!("Software\\Classes\\CLSID\\{clsid}")).values.insert(String::new(), text(name));
         ensure(s, &format!("Software\\Classes\\msinkaut.{name}\\CLSID")).values.insert(String::new(), text(&clsid));
+    }
+    for (id, name) in super::msxml::CLASSES {
+        let text = |v: &str| (String::new(), REG_SZ, utf16(v));
+        let clsid = super::ole32::guid_string(id.as_ptr());
+        ensure(s, &format!("Software\\Classes\\{name}\\CLSID")).values.insert(String::new(), text(&clsid));
     }
 }
 
@@ -205,7 +211,7 @@ fn load(h: Hive) -> Store {
     match h {
         Hive::Machine => {
             hardware(&mut s);
-            ink_classes(&mut s);
+            built_in_classes(&mut s);
         }
         Hive::User => {}
         // Taucht beim Aufzählen auf; Zugriffe darauf leitet `locate` nach HKEY_CURRENT_USER um

@@ -2481,9 +2481,77 @@ System kennt sie nicht: 2 Glieder, Status 0x20, Richtlinie 1 0x800b0109
 fremd und abgelaufen, Datum egal: 2 Glieder, Status 0x21, Richtlinie 1 0x800b0109
 Aussteller fehlt: 1 Glieder, Status 0x10000, Richtlinie 1 0x800b010a
 Sperrung unbekannt: 2 Glieder, Status 0x1000040, Richtlinie 1 0x80092013
+Zweck Server: Größe 1 1, 1 0 1 1.3.6.1.5.5.7.3.1
+Zweck Wurzel: Größe 1 1, 1 0x80092004 0 -
+Wurzel von Microsoft: 1 0x800b0109
 veraendert: 2 Glieder, Status 0x8, Richtlinie 1 0x80096004
 ";
     assert_eq!(out.replace('\r', ""), want);
+}
+
+/// XML-Dokumente mit MSXML 6: lesen, suchen, umbauen, speichern, Fehler melden
+#[test]
+fn xml_documents() {
+    let Some(exe) = build("xml", "xml", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = r#"Name 0 1
+neu 0
+Dokument 0 1
+laden 0 -1
+xml 0 <?xml version="1.0"?>\r\n<v xmlns:n="u:n"><p id="1" art="a&amp;b"> eins </p><p id="2">zwei<b/></p><n:q/><!--k--></v>\r\n
+Kinder 4 1:p 1:p 1:n:q 8:#comment
+Suche 0
+Text 0 eins
+Attribut 0 8 a&b
+ohne Länge 0 1
+keins 1 1
+setzen 0
+Attribute 3
+Knoten 0 <p id="1" art="a&amp;b" neu="42"> eins </p>
+ohne Präfix 80004005
+mit Präfix 0 1
+einfügen 0 1
+entfernen 0
+anhängen 0
+Schleife 80004005
+Knoten 0
+Stück 0 rü
+Baum 0 <v xmlns:n="u:n"><x>a&lt;b</x><p id="2">zwei<b/></p><n:q/><!--k--><p id="1" art="a&amp;b" neu="42"> eins </p><y:z xmlns:y="u:y">grün</y:z></v>
+Strom 0 0 -1
+Datei 0 0 -1
+Anfang <?xml version="1.0" encoding="UTF-8"?>
+fehlt 1 0 800c0006
+kaputt 1 0 c00ce56d Zeile 2
+Base64 0 Tm9jdGE=
+Bytes 0 2011 Nocta
+Ende 0 0
+"#;
+    assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
+}
+
+/// Kleine Helfer der Installer: Kabinette auspacken, Speicherwarnung, Pfadargumente, Zieladressen, Fehlernummern
+#[test]
+fn setup_helpers() {
+    let libs = ["-lsetupapi", "-lshlwapi", "-liphlpapi", "-lwinhttp", "-lws2_32"];
+    let Some(exe) = build("einrichten", "einrichten", &libs) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = r#"im kabinett a.txt 8
+im kabinett sub\b.txt 9
+ausgepackt 0
+kabinett 1 gesehen 2
+inhalt [ zweizwei]
+weg 0 fehler 2
+speicher 1 1 1
+falsche art 0
+argumente [/x 1] [-y] []
+zeichen 3 8 4
+adressen 0 2
+zuerst ::1 1
+anfrage 1 fehler 0
+"#;
+    assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
 }
 
 /// Signierte Nachrichten lesen: aus dem Speicher und aus der Zertifikatstabelle einer Programmdatei

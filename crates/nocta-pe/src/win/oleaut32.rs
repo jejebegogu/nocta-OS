@@ -755,6 +755,84 @@ pub(super) unsafe fn put_object(out: *mut u8, p: usize) {
     set_vt(out, VT_DISPATCH);
     wow::put_ptr(data(out), p);
 }
+/// Einfacher Wert, den ein eingebautes Objekt als VARIANT zurückgibt
+pub(super) enum Plain<'a> {
+    Null,
+    Bool(bool),
+    Int(i32),
+    Text(&'a str),
+}
+pub(super) unsafe fn put_plain(out: *mut u8, v: Plain) -> i32 {
+    if out.is_null() {
+        return 0x8000_4003_u32 as i32; // E_POINTER
+    }
+    std::ptr::write_bytes(out, 0, variant_size());
+    let (t, d) = (vt_of(&v), data(out));
+    match v {
+        Plain::Null => {}
+        Plain::Bool(b) => (d as *mut i16).write_unaligned(-(b as i16)),
+        Plain::Int(i) => (d as *mut i32).write_unaligned(i),
+        Plain::Text(s) => wow::put_ptr(d, bstr(s)),
+    }
+    set_vt(out, t);
+    S_OK as i32
+}
+fn vt_of(v: &Plain) -> u16 {
+    match v {
+        Plain::Null => VT_NULL,
+        Plain::Bool(_) => VT_BOOL,
+        Plain::Int(_) => VT_I4,
+        Plain::Text(_) => VT_BSTR,
+    }
+}
+/// Was in einem VARIANT steht, das ein Programm übergibt; Verweise auf ein anderes sind aufgelöst
+pub(super) enum Given {
+    Nothing,
+    /// Text, auch aus Zahlen und Wahrheitswerten gewandelt
+    Text(String),
+    /// Zeiger auf ein Objekt, der Verweis bleibt beim Programm
+    Object(usize),
+    Bytes(Vec<u8>),
+    Other,
+}
+pub(super) unsafe fn given(v: *const u8) -> Given {
+    if v.is_null() {
+        return Given::Nothing;
+    }
+    let inner = |v: *const u8| wow::get_ptr(data(v)) as *const u8;
+    match vt(v) {
+        VT_EMPTY | VT_NULL | VT_ERROR => Given::Nothing,
+        VT_UNKNOWN | VT_DISPATCH => match wow::get_ptr(data(v)) {
+            0 => Given::Nothing,
+            p => Given::Object(p),
+        },
+        t if t & !VT_BYREF == VT_UNKNOWN || t & !VT_BYREF == VT_DISPATCH => match inner(v) {
+            p if p.is_null() || wow::get_ptr(p) == 0 => Given::Nothing,
+            p => Given::Object(wow::get_ptr(p)),
+        },
+        t if t == VT_BYREF | VT_VARIANT => {
+            let i = inner(v);
+            if i.is_null() || vt(i) == VT_BYREF | VT_VARIANT {
+                Given::Other
+            } else {
+                given(i)
+            }
+        }
+        t if t == VT_BYREF | VT_BSTR => match inner(v) {
+            p if p.is_null() => Given::Other,
+            p => Given::Text(text(wow::get_ptr(p) as *const u16)),
+        },
+        VT_BOOL => Given::Text((data(v) as *const i16).read_unaligned().ne(&0).to_string()),
+        t if t & VT_ARRAY != 0 => bytes(v).map_or(Given::Other, Given::Bytes),
+        t if t & VT_BYREF != 0 => Given::Other,
+        _ => match read_val(v) {
+            Ok(Val::Text(s)) => Given::Text(s),
+            Ok(Val::Int(i)) => Given::Text(i.to_string()),
+            Ok(Val::Real(r)) => Given::Text(r.to_string()),
+            _ => Given::Other,
+        },
+    }
+}
 /// Eigene Kopie eines VARIANTs, die sich selbst freigibt
 pub(super) struct Variant(usize);
 impl Variant {

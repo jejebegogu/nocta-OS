@@ -84,7 +84,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
   Container; Hashes gibt es seit 2026-12-24, AES-Schlüssel seit 2026-12-26, aber kein RSA, RC4 oder DES. Speicher des Systems sind nur lesbar.
   Zertifikatsketten werden geprüft (D-066), Sperrungen auf Wunsch über Sperrlisten (D-075), nicht über
-  OCSP: Ohne erreichbare Liste lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
+  OCSP: Ohne erreichbare Liste lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE, SSL und MICROSOFT_ROOT. Private Schlüssel zu Zertifikaten,
   PFX-Dateien und BCrypt-Verschlüsselung fehlen. Signierte Nachrichten (CryptMsg*, CryptQueryObject) lassen sich seit
   2026-12-26 lesen, aber nicht prüfen, erzeugen oder entschlüsseln; CryptDecodeObject kennt nur Unterzeichner, Merkmale,
   Programmangaben, Zeiten, Zahlen und Bytefolgen, CryptQueryObject weder Sperr- noch Vertrauenslisten. Das eingebaute regsvr32 kennt /s
@@ -215,6 +215,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): Umwandlungen (XSLT, transformNode), Schemas, SAX, Entitäten aus einem
+  Dokumenttyp, Adressen im Netz, Ereignisse (onreadystatechange) und Aufrufe über Namen (Skripte) fehlen und melden einen
+  Fehler. `async` lädt trotzdem sofort. Getypte Werte gibt es nur für Text, Zahlen, Wahrheitswerte, Base64 und Hex. Leerraum
+  zwischen Elementen fällt ohne preserveWhiteSpace weg und steht dann auch beim Speichern nicht mehr da. An Windows' eigenem
+  MSXML ist die Ausgabe nicht verglichen, nur an seiner Dokumentation. Es gibt nur die Klassen der Fassung 6.0.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
   antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann.
@@ -250,8 +255,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
   Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
-  sich als nicht lizenziert. Der Installer `OneNoteSetup.exe` zeigt sein Startbild und liest aus seiner Unterschrift, was er
-  einrichten soll, bricht danach aber ab: Ihm fehlen noch Funktionen, danach braucht er den Dienst ClickToRunSvc über RPC. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
+  sich als nicht lizenziert. Der Installer `OneNoteSetup.exe` lädt und prüft Microsofts Pakete, besteht seine Vorprüfungen,
+  legt den Dienst Click-to-Run ab und startet ihn. Der kommt noch nicht durch: Ihm fehlen Funktionen, vor allem RPC (rpcrt4). Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
   gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
@@ -330,7 +335,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Direct3D 10 ist da, KI-PE-077), die WinRT-Klassen von Windows
   selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25; PropertyValue, DispatcherQueue
   und PackageManager sind seit 2026-12-26 da, KI-PE-083; PackageManager findet nie ein Paket und richtet keins ein),
-  UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
+  UI Automation und MSAA (Vorleseprogramme), der Hintergrunddienst für Downloads (BITS) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie
   zugeordnet. PhotoCraft im CPU-Modus („Keep Using CPU“) verlangt unter Windows Direct3D 12 und startet
   danach nicht mehr, bis der Modus zurückgesetzt ist. Mit Vulkan-Grafikkarte sollte die Frage nicht

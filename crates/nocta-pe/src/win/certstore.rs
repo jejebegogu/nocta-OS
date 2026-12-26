@@ -11,7 +11,7 @@
 
 use crate::{teb, wow};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -124,6 +124,9 @@ struct Context {
     refs: u32,
     /// Position im Speicher, für CertEnumCertificatesInStore
     index: usize,
+    store: usize,
+    /// Zertifikate, die mit diesem zusammen kamen (aus derselben Unterschrift)
+    family: Arc<Vec<Vec<u8>>>,
     /// Eigenschaften mit frei wählbarem Inhalt (CertSetCertificateContextProperty)
     props: HashMap<u32, Vec<u8>>,
     der: Vec<u8>,
@@ -186,7 +189,7 @@ fn new_context(s: &mut State, der: Vec<u8>, store: usize, index: usize) -> usize
             put(i + 9 * ps + 16, inside(p.subject));
         }
     }
-    s.contexts.insert(base, Context { refs: 1, index, props: HashMap::new(), der, _block: block });
+    s.contexts.insert(base, Context { refs: 1, index, store, family: Arc::default(), props: HashMap::new(), der, _block: block });
     base
 }
 
@@ -212,6 +215,28 @@ pub(super) fn certificate(ctx: usize) -> Option<Vec<u8>> {
 /// Kontext ohne Speicher (Element einer Kette)
 pub(super) fn context(der: Vec<u8>) -> usize {
     with(|s| new_context(s, der, 0, 0))
+}
+/// Kontexte für alle Zertifikate einer Unterschrift. Wie unter Windows findet eine spätere Kettenprüfung über einen
+/// von ihnen auch die übrigen, selbst wenn die Unterschrift längst freigegeben ist.
+pub(super) fn family(list: &[Vec<u8>]) -> Vec<usize> {
+    let all = Arc::new(list.to_vec());
+    with(|s| {
+        let one = |der: &Vec<u8>| {
+            let h = new_context(s, der.clone(), 0, 0);
+            if let Some(c) = s.contexts.get_mut(&h) {
+                c.family = all.clone();
+            }
+            h
+        };
+        list.iter().map(one).collect()
+    })
+}
+/// Womit sich die Kette eines Kontexts ergänzen lässt: sein Speicher und die Zertifikate, die mit ihm kamen
+pub(super) fn companions(ctx: usize) -> Vec<Vec<u8>> {
+    with(|s| {
+        let Some(c) = s.contexts.get(&ctx) else { return Vec::new() };
+        c.family.iter().chain(s.stores.get(&c.store).into_iter().flatten()).cloned().collect()
+    })
 }
 pub(super) fn free_context(ctx: usize) {
     with(|s| release(s, ctx));
@@ -476,26 +501,63 @@ unsafe extern "win64" fn CertGetCertificateContextProperty(ctx: usize, id: u32, 
     }
     1
 }
-/// Stammzertifikate des Systems sind ohne Einschränkung des Zwecks vertrauenswürdig: Mit einem
-/// Flag (nur Erweiterung bzw. nur Eigenschaft) fehlt die Angabe, ohne ist die Liste leer
-unsafe extern "win64" fn CertGetEnhancedKeyUsage(_ctx: usize, flags: u32, usage: *mut u8, len: *mut u32) -> i32 {
-    teb::set_last_error(CRYPT_E_NOT_FOUND);
-    if flags != 0 {
-        return 0;
+/// Zwecke aus einer ExtKeyUsageSyntax (RFC 5280, 4.2.1.12) als Text
+fn purposes(list: &[u8]) -> Vec<String> {
+    let mut rest = tlv(list).map_or(&[][..], |t| t.1);
+    let mut all = Vec::new();
+    while let Some((6, id, _, more)) = tlv(rest) {
+        all.push(super::certmsg::oid_string(id));
+        rest = more;
     }
-    let need = 2 * wow::ptr_size(); // CTL_USAGE { cUsageIdentifier, rgpszUsageIdentifier }
-    if len.is_null() {
+    all
+}
+/// Zwecke eines Zertifikats aus der Erweiterung und aus der angehefteten Eigenschaft. Gibt es beides, gilt ohne Flag
+/// nur, was in beiden steht. Eine leere Liste mit CRYPT_E_NOT_FOUND heißt „für jeden Zweck“, mit 0 „für keinen“.
+unsafe extern "win64" fn CertGetEnhancedKeyUsage(ctx: usize, flags: u32, usage: *mut u8, len: *mut u32) -> i32 {
+    const EXTENSION_ONLY: u32 = 2; // CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG
+    const PROPERTY_ONLY: u32 = 4; // CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG
+    const PROPERTY: u32 = 9; // CERT_ENHKEY_USAGE_PROP_ID
+    let found = with(|s| s.contexts.get(&ctx).map(|c| (c.der.clone(), c.props.get(&PROPERTY).cloned())));
+    let Some((der, property)) = found.filter(|_| !len.is_null()) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
+    };
+    let extension = super::certfind::extension(&der, &[0x55, 0x1D, 37]).filter(|_| flags & PROPERTY_ONLY == 0).map(|l| purposes(&l));
+    let property = property.filter(|_| flags & EXTENSION_ONLY == 0).map(|l| purposes(&l));
+    let list = match (extension, property) {
+        (Some(e), Some(p)) => Some(e.into_iter().filter(|o| p.contains(o)).collect()),
+        (e, p) => e.or(p),
+    };
+    if list.is_none() && flags & (EXTENSION_ONLY | PROPERTY_ONLY) != 0 {
+        teb::set_last_error(CRYPT_E_NOT_FOUND);
+        return 0;
     }
+    let result = if list.is_none() { CRYPT_E_NOT_FOUND } else { 0 };
+    let list: Vec<String> = list.unwrap_or_default();
+    // CTL_USAGE { cUsageIdentifier, rgpszUsageIdentifier }, dahinter die Zeiger und die Texte
+    let ps = wow::ptr_size();
+    let texts_at = (2 + list.len()) * ps;
+    let need = texts_at + list.iter().map(|o| o.len() + 1).sum::<usize>();
+    let have = len.read_unaligned() as usize;
+    len.write_unaligned(need as u32);
     if !usage.is_null() {
-        if (len.read_unaligned() as usize) < need {
-            teb::set_last_error(234);
+        if have < need {
+            teb::set_last_error(234); // ERROR_MORE_DATA
             return 0;
         }
         std::ptr::write_bytes(usage, 0, need);
+        (usage as *mut u32).write_unaligned(list.len() as u32);
+        if !list.is_empty() {
+            wow::put_ptr(usage.add(ps), usage as usize + 2 * ps);
+        }
+        let mut at = texts_at;
+        for (i, o) in list.iter().enumerate() {
+            wow::put_ptr(usage.add((2 + i) * ps), usage as usize + at);
+            std::ptr::copy_nonoverlapping(o.as_ptr(), usage.add(at), o.len());
+            at += o.len() + 1;
+        }
     }
-    len.write_unaligned(need as u32);
+    teb::set_last_error(result);
     1
 }
 

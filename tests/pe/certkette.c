@@ -45,6 +45,30 @@ static void pruefe(const char *was, HCERTCHAINENGINE maschine, PCCERT_CONTEXT ce
     CertFreeCertificateChain(kette);
 }
 
+/* Wofür das Zertifikat gilt (Extended Key Usage); ohne Angabe: leer und CRYPT_E_NOT_FOUND, also für alles */
+static void zweck(const char *was, PCCERT_CONTEXT c) {
+    BYTE b[512];
+    CERT_ENHKEY_USAGE *u = (CERT_ENHKEY_USAGE *)b;
+    DWORD n = 0, e;
+    BOOL ok = CertGetEnhancedKeyUsage(c, 0, NULL, &n);
+    printf("%s: Größe %d %d,", was, ok, n >= sizeof *u && n <= sizeof b);
+    SetLastError(0);
+    ok = CertGetEnhancedKeyUsage(c, 0, u, &n);
+    e = GetLastError();
+    printf(" %d %#lx %lu %s\n", ok, e, u->cUsageIdentifier, u->cUsageIdentifier ? u->rgpszUsageIdentifier[0] : "-");
+}
+/* Endet die Kette bei Microsoft? Bei einer eigenen Wurzel nicht */
+static void microsoft(HCERTCHAINENGINE m, PCCERT_CONTEXT c) {
+    CERT_CHAIN_PARA para = {sizeof para};
+    PCCERT_CHAIN_CONTEXT kette = NULL;
+    CERT_CHAIN_POLICY_PARA pp = {sizeof pp};
+    CERT_CHAIN_POLICY_STATUS st = {sizeof st};
+    CertGetCertificateChain(m, c, NULL, NULL, &para, 0, NULL, &kette);
+    BOOL ok = CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_MICROSOFT_ROOT, kette, &pp, &st);
+    printf("Wurzel von Microsoft: %d %#lx\n", ok, st.dwError);
+    CertFreeCertificateChain(kette);
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) return 1;
     lies(argv[1], 0);
@@ -70,6 +94,12 @@ int main(int argc, char **argv) {
     pruefe("fremd und abgelaufen, Datum egal", NULL, server, wurzeln, 30, ssl, L"nocta.test", 0x2000, 0);
     pruefe("Aussteller fehlt", NULL, server, NULL, 0, ssl, L"nocta.test", 0, 0);
     pruefe("Sperrung unbekannt", m, server, NULL, 0, ssl, L"nocta.test", 0, CERT_CHAIN_REVOCATION_CHECK_CHAIN);
+
+    zweck("Zweck Server", server);
+    PCCERT_CONTEXT wurzel = CertCreateCertificateContext(X509_ASN_ENCODING, buf[0], len[0]);
+    zweck("Zweck Wurzel", wurzel);
+    CertFreeCertificateContext(wurzel);
+    microsoft(m, server);
 
     /* Ein Bit in der Unterschrift */
     buf[1][len[1] - 5] ^= 1;
