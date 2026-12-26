@@ -108,6 +108,30 @@ int main(void) {
     say(L"argv %d [%s] [%s]", argc, argv[1], argv[2]);
     LocalFree(argv);
 
+    /* Eigene Verknüpfung: Attribute der Verknüpfung, Inhalt des Ziels */
+    wchar_t ziel[MAX_PATH], verweis[MAX_PATH];
+    WIN32_FIND_DATAW fund;
+    WIN32_FILE_ATTRIBUTE_DATA daten;
+    DWORD geschrieben, erst, zweit;
+    GetTempPathW(MAX_PATH, ziel);
+    lstrcpyW(verweis, ziel);
+    lstrcatW(ziel, L"ziel.txt");
+    lstrcatW(verweis, L"verweis.txt");
+    HANDLE f = CreateFileW(ziel, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(f, "hallo", 5, &geschrieben, NULL);
+    CloseHandle(f);
+    erst = CreateSymbolicLinkW(verweis, ziel, 0);
+    zweit = CreateSymbolicLinkW(verweis, ziel, 0) & 0xFF;
+    say(L"verweis %d %d fehler %lu attribute %#lx %#lx", erst & 0xFF, zweit, GetLastError(), GetFileAttributesW(verweis), GetFileAttributesW(ziel));
+    FindClose(FindFirstFileW(verweis, &fund));
+    GetFileAttributesExW(verweis, GetFileExInfoStandard, &daten);
+    f = CreateFileW(verweis, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    say(L"fund %#lx %#lx %lu daten %#lx %lu inhalt %lu", fund.dwFileAttributes, fund.dwReserved0, fund.nFileSizeLow, daten.dwFileAttributes, daten.nFileSizeLow, GetFileSize(f, NULL));
+    CloseHandle(f);
+    DeleteFileW(ziel);
+    erst = GetFileAttributesW(verweis);
+    say(L"ohne ziel %#lx weg %d", erst, DeleteFileW(verweis));
+
     /* Land des Benutzers */
     typedef int(WINAPI * geoname_t)(LPWSTR, int);
     geoname_t geoname = (geoname_t)(void *)GetProcAddress(GetModuleHandleW(L"kernel32"), "GetUserDefaultGeoName");

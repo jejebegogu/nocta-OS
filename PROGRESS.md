@@ -1112,3 +1112,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   und `client_parts` in 64 und 32 Bit. Ein vollständiger Durchlauf steht noch aus (KI-PE-075).
 - `__fastfail` beendet ein Programm mit 0xC0000409 und einer Meldung. Meldungen von Nocta reißen kein Programm mehr mit, wenn
   niemand sie liest. Fenstertitel zeigen die unsichtbaren Zeichen für die Schreibrichtung nicht mehr als Kästchen.
+
+### OneNotes Installer lädt vollständig (2026-12-26)
+- Alle 10.098 Teile kommen an. Beim Abschließen legt der Dienst Verknüpfungen an und prüfte sie danach vergeblich, weil Nocta
+  immer das Ziel meldete. Jetzt melden die Abfragen die Verknüpfung selbst wie unter Windows (KI-PE-086). Nachweis: Test
+  `system_folders_ini_and_shell_operations` in 64 und 32 Bit.
+- Dazu gebaut: JPEG und GIF in GDI+ (KI-PE-030), Zeitzonen, die ein Programm selbst mitbringt, und das Land des Benutzers.

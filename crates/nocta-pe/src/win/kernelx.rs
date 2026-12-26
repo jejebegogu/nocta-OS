@@ -33,7 +33,7 @@ unsafe fn attr_data(name: Option<String>, level: u32, out: *mut u8) -> Bool {
         teb::set_last_error(ERROR_FILE_NOT_FOUND);
         return FALSE;
     };
-    let meta = match std::fs::metadata(&p) {
+    let (meta, attrs, size) = match super::fs::describe(&p) {
         Ok(m) => m,
         Err(e) => {
             teb::set_last_error(errno_to_win(e.raw_os_error().unwrap_or(0), Some(&p)));
@@ -43,11 +43,10 @@ unsafe fn attr_data(name: Option<String>, level: u32, out: *mut u8) -> Bool {
     use std::os::unix::fs::MetadataExt;
     let put32 = |o: usize, v: u32| (out.add(o) as *mut u32).write_unaligned(v);
     let put64 = |o: usize, v: u64| (out.add(o) as *mut u64).write_unaligned(v);
-    put32(0, attributes_of(&p, &meta));
+    put32(0, attrs);
     put64(4, filetime(meta.ctime(), meta.ctime_nsec()));
     put64(12, filetime(meta.atime(), meta.atime_nsec()));
     put64(20, filetime(meta.mtime(), meta.mtime_nsec()));
-    let size = if meta.is_dir() { 0 } else { meta.len() };
     put32(28, (size >> 32) as u32);
     put32(32, size as u32);
     TRUE

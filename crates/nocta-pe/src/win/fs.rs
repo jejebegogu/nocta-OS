@@ -39,6 +39,9 @@ const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 
 pub const FILE_ATTRIBUTE_READONLY: u32 = 0x01;
 pub const FILE_ATTRIBUTE_HIDDEN: u32 = 0x02;
+pub const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+/// Art der Verknüpfung in WIN32_FIND_DATA
+const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
 pub const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 pub const FILE_ATTRIBUTE_ARCHIVE: u32 = 0x20;
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
@@ -410,10 +413,32 @@ pub(crate) fn attributes_of(p: &Path, meta: &std::fs::Metadata) -> u32 {
     a
 }
 
+/// Verknüpfung innerhalb von Laufwerk C:, also von einem Windows-Programm angelegt (CreateSymbolicLink). Alle anderen
+/// gehören zum Linux-System oder führen zu den Ordnern des Benutzers; Programme sehen dort gleich das Ziel, weil viele beim
+/// Durchsuchen Verknüpfungen auslassen.
+fn is_program_link(p: &Path) -> bool {
+    if !p.is_symlink() {
+        return false;
+    }
+    let (Ok(to), Some(c)) = (std::fs::read_link(p), paths::drive_root('C')) else { return false };
+    p.starts_with(&c) && (to.is_relative() || to.starts_with(&c))
+}
+/// Angaben, Attribute und Größe zu einem Pfad. Bei Verknüpfungen von Programmen wie unter Windows die der Verknüpfung selbst,
+/// auch wenn ihr Ziel fehlt.
+pub(crate) fn describe(p: &Path) -> std::io::Result<(std::fs::Metadata, u32, u64)> {
+    if is_program_link(p) {
+        let kind = if p.is_dir() { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE };
+        return Ok((std::fs::symlink_metadata(p)?, kind | FILE_ATTRIBUTE_REPARSE_POINT, 0));
+    }
+    let m = std::fs::metadata(p)?;
+    let (a, n) = (attributes_of(p, &m), if m.is_dir() { 0 } else { m.len() });
+    Ok((m, a, n))
+}
+
 fn get_attributes(name: Option<String>) -> u32 {
     let Some(p) = name.and_then(|n| unix(&n)) else { return INVALID_FILE_ATTRIBUTES };
-    match std::fs::metadata(&p) {
-        Ok(m) => attributes_of(&p, &m),
+    match describe(&p) {
+        Ok((_, a, _)) => a,
         Err(e) => {
             teb::set_last_error(errno_to_win(e.raw_os_error().unwrap_or(0), Some(&p)));
             INVALID_FILE_ATTRIBUTES
@@ -745,9 +770,9 @@ fn list(pattern: &str) -> Option<Vec<Entry>> {
     };
     let mut entries = Vec::new();
     let mut push = |name: String, p: &Path| {
-        if let Ok(m) = std::fs::metadata(p) {
+        if let Ok((m, attrs, size)) = describe(p) {
             use std::os::unix::fs::MetadataExt;
-            entries.push(Entry { attrs: attributes_of(p, &m), size: m.len(), mtime: filetime(m.mtime(), m.mtime_nsec()), name });
+            entries.push(Entry { attrs, size, mtime: filetime(m.mtime(), m.mtime_nsec()), name });
         }
     };
     // Windows liefert „.“ und „..“ für Unterverzeichnisse mit
@@ -776,6 +801,7 @@ unsafe fn fill_a(e: &Entry, out: *mut FindDataA) {
     let o = &mut *out;
     std::ptr::write_bytes(out, 0, 1);
     o.attrs = e.attrs;
+    o.reserved0 = if e.attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 { IO_REPARSE_TAG_SYMLINK } else { 0 };
     o.write = [e.mtime as u32, (e.mtime >> 32) as u32];
     o.creation = o.write;
     o.access = o.write;
@@ -790,6 +816,7 @@ unsafe fn fill_w(e: &Entry, out: *mut FindDataW) {
     let o = &mut *out;
     std::ptr::write_bytes(out, 0, 1);
     o.attrs = e.attrs;
+    o.reserved0 = if e.attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 { IO_REPARSE_TAG_SYMLINK } else { 0 };
     o.write = [e.mtime as u32, (e.mtime >> 32) as u32];
     o.creation = o.write;
     o.access = o.write;
