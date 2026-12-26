@@ -8,7 +8,9 @@
 //! Von selbst erscheint sie beim Antippen eines Textfelds (textinput.rs) im Tablet-Modus. Für
 //! Apps, die Textfelder nicht melden, gibt es unten rechts einen Knopf, solange mit dem Finger
 //! oder Stift bedient wird. Er lässt sich an jede Stelle ziehen und achtet darauf, dass ihn beim
-//! Schreiben nicht der Handballen auslöst (D-178). Umschalt, Strg und AltGr gelten für die
+//! Schreiben nicht der Handballen auslöst (D-178). Daneben sitzt ein
+//! Schloss: Antippen sperrt die Tastatur, sie klappt dann nicht mehr auf; Halten entsperrt sie
+//! wieder (D-184). Umschalt, Strg und AltGr gelten für die
 //! nächste Taste; Umschalt zweimal antippen rastet ein.
 
 use crate::outputs::empty_buffer;
@@ -57,6 +59,10 @@ const BUTTON_MARGIN: i32 = 12;
 const DRAG: f64 = 12.0;
 /// So lange nach dem Stift gilt eine Berührung des Knopfs noch als Handballen
 const PEN_REST: Duration = Duration::from_secs(4);
+/// Abstand zwischen Tastaturknopf und Schloss
+const SWITCH_GAP: i32 = 10;
+/// So lange muss man das Schloss halten, bis es aufgeht (der Ring ist dann voll)
+const UNLOCK: Duration = Duration::from_millis(1000);
 /// So lange nach dem Verlassen eines Textfelds bleibt die Tastatur stehen (Wechsel ins nächste Feld)
 const LINGER: Duration = Duration::from_millis(180);
 
@@ -74,8 +80,12 @@ pub struct Key {
     pub on: bool,
 }
 
-/// Finger oder Stift liegt auf dem Knopf
+/// Finger oder Stift liegt auf dem Knopf oder dem Schloss daneben
 struct Hold {
+    /// Es ist das Schloss
+    switch: bool,
+    /// Schloss links vom Knopf (bleibt beim Ziehen auf seiner Seite)
+    left: bool,
     slot: Option<TouchSlot>,
     start: Point<f64, Logical>,
     since: Instant,
@@ -111,6 +121,8 @@ pub struct Osk {
     hold: Option<Hold>,
     /// Stift zuletzt am Bildschirm
     pen_seen: Option<Instant>,
+    switch_cache: RefCell<Option<Cache>>,
+    ring_cache: RefCell<Option<Cache>>,
     cache: RefCell<Option<Cache>>,
     press_cache: RefCell<Option<Cache>>,
     button_cache: RefCell<Option<Cache>>,
@@ -240,13 +252,7 @@ impl Nocta {
     /// Stift ist weg: Der Knopf gilt nach kurzer Pause wieder für Finger
     pub fn osk_pen_gone(&mut self) {
         self.osk.pen_seen = Some(Instant::now());
-        let r = self.loop_handle.insert_source(Timer::from_duration(PEN_REST), |_, _, state: &mut Nocta| {
-            state.needs_redraw = true;
-            TimeoutAction::Drop
-        });
-        if let Err(e) = r {
-            tracing::warn!("Zeitgeber für den Tastaturknopf: {e}");
-        }
+        self.osk_redraw_in(PEN_REST);
     }
 
     /// Berührung des Knopfs verwerfen; ein gezogener Knopf springt zurück
@@ -277,7 +283,12 @@ impl Nocta {
             // Ein Finger, der liegen bleibt, will nichts öffnen (aufgelegte Hand)
             let hold = Duration::from_millis(nocta_design::tokens().motion.hold as u64);
             if h.slot.is_none() || h.since.elapsed() < hold {
-                self.osk_show(true);
+                if h.switch {
+                    // Aufgehen tut es nur durch Halten (osk_tick)
+                    self.osk_set_lock(true);
+                } else if !self.osk_locked() {
+                    self.osk_show(true);
+                }
             }
             return;
         };
@@ -285,8 +296,60 @@ impl Nocta {
         let area = button_area(geo);
         let part = |v: i32, len: i32| (v as f32 / len.max(1) as f32).clamp(0.0, 1.0);
         self.tablet.config.button = (part(to.x - area.loc.x, area.size.w), part(to.y - area.loc.y, area.size.h));
+        self.osk_save();
+    }
+
+    fn osk_save(&self) {
         if let Err(e) = crate::tablet::save(&self.tablet.config) {
-            tracing::warn!("Platz des Tastaturknopfs nicht gespeichert: {e}");
+            tracing::warn!("Tastaturknopf nicht gespeichert: {e}");
+        }
+    }
+
+    /// Schloss ist zu. Auf dem Sperrbildschirm gilt es nicht, sonst käme man umgeklappt nicht rein.
+    pub fn osk_locked(&self) -> bool {
+        self.tablet.config.lock && !self.is_locked()
+    }
+
+    /// Schloss neben dem Tastaturknopf (D-184)
+    pub fn osk_switch_rect(&self) -> Option<Rectangle<i32, Logical>> {
+        let b = self.osk_button_rect().filter(|_| !self.is_locked())?;
+        let left = match &self.osk.hold {
+            Some(h) => h.left,
+            None => {
+                let geo = self.space.output_geometry(&self.osk_output()?)?;
+                b.loc.x + b.size.w / 2 > geo.loc.x + geo.size.w / 2
+            }
+        };
+        let d = BUTTON + SWITCH_GAP;
+        Some(Rectangle::new(b.loc + Point::from((if left { -d } else { d }, 0)), b.size))
+    }
+
+    /// Wie weit das Schloss schon aufgehalten ist (0…1)
+    pub fn osk_unlocking(&self) -> Option<f32> {
+        let h = self.osk.hold.as_ref().filter(|h| h.switch && h.to.is_none())?;
+        self.osk_locked().then(|| (h.since.elapsed().as_secs_f32() / UNLOCK.as_secs_f32()).min(1.0))
+    }
+
+    /// Schloss zu- oder aufmachen; zu klappt die Tastatur ein
+    pub fn osk_set_lock(&mut self, on: bool) {
+        if self.tablet.config.lock == on {
+            return;
+        }
+        self.tablet.config.lock = on;
+        self.osk_save();
+        if on {
+            self.osk_dismiss();
+        }
+        self.osk_text_changed();
+    }
+
+    fn osk_redraw_in(&mut self, after: Duration) {
+        let r = self.loop_handle.insert_source(Timer::from_duration(after), |_, _, state: &mut Nocta| {
+            state.needs_redraw = true;
+            TimeoutAction::Drop
+        });
+        if let Err(e) = r {
+            tracing::warn!("Zeitgeber für den Tastaturknopf: {e}");
         }
     }
 
@@ -294,6 +357,7 @@ impl Nocta {
         // Auf dem Standbild fürs Bildschirmfoto ist die Tastatur nur abgebildet
         !self.is_frozen() && self.osk_rect().is_some_and(|r| r.to_f64().contains(pos))
             || self.osk_button_rect().is_some_and(|r| r.to_f64().contains(pos))
+            || self.osk_switch_rect().is_some_and(|r| r.to_f64().contains(pos))
     }
 
     pub fn osk_keys(&self) -> Vec<Key> {
@@ -350,10 +414,24 @@ impl Nocta {
 
     /// Finger/Stift/Maus drückt auf Tastatur oder Knopf; `true` = gehört der Tastatur
     pub fn osk_down(&mut self, slot: Option<TouchSlot>, pos: Point<f64, Logical>, time: u32) -> bool {
-        if let Some(b) = self.osk_button_rect().filter(|r| r.to_f64().contains(pos)) {
+        let switch = self.osk_switch_rect();
+        let on_switch = switch.is_some_and(|r| r.to_f64().contains(pos));
+        if let Some(b) = self.osk_button_rect().filter(|r| on_switch || r.to_f64().contains(pos)) {
             let palm = slot.is_some() && (self.osk_writing() || self.touch.others_down());
             if !palm {
-                self.osk.hold = Some(Hold { slot, start: pos, since: Instant::now(), from: b.loc, to: None });
+                self.osk.hold = Some(Hold {
+                    switch: on_switch,
+                    left: switch.is_some_and(|s| s.loc.x < b.loc.x),
+                    slot,
+                    start: pos,
+                    since: Instant::now(),
+                    from: b.loc,
+                    to: None,
+                });
+                if on_switch && self.osk_locked() {
+                    self.needs_redraw = true;
+                    self.osk_redraw_in(UNLOCK);
+                }
             }
             return true;
         }
@@ -438,6 +516,7 @@ impl Nocta {
 
     fn osk_allowed(&self) -> bool {
         self.touch.present
+            && !self.osk_locked()
             && match self.tablet.config.osk {
                 OskMode::Off => false,
                 OskMode::Always => true,
@@ -482,6 +561,13 @@ impl Nocta {
 
     /// Nach jedem Bild (und vom Zeitgeber): ein- oder ausblenden, was fällig ist
     pub fn osk_tick(&mut self) {
+        if let Some(p) = self.osk_unlocking() {
+            self.needs_redraw = true;
+            if p >= 1.0 {
+                self.osk.hold = None;
+                self.osk_set_lock(false);
+            }
+        }
         if std::mem::take(&mut self.osk.pending) {
             let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
             let wants = self.text_inputs.active().is_some() || focus.is_some_and(|f| self.osk_plain_text(&f));
@@ -635,8 +721,23 @@ where
         }
     };
     if let Some(r) = state.osk_button_rect() {
-        let (b, o) = cached(&state.osk.button_cache, format!("{k}"), k, || crate::chrome::osk_button(BUTTON, k));
-        push(&b, (r.loc.x + o.0) as f64, (r.loc.y + o.1) as f64, if state.osk_writing() && state.osk.hold.is_none() { 0.4 } else { 1.0 });
+        let locked = state.osk_locked();
+        let resting = state.osk_writing() && state.osk.hold.is_none();
+        let dim = if locked || resting { 0.4 } else { 1.0 };
+        let (b, o) = cached(&state.osk.button_cache, format!("{k}"), k, || crate::chrome::osk_button("keyboard", BUTTON, k));
+        push(&b, (r.loc.x + o.0) as f64, (r.loc.y + o.1) as f64, dim);
+        if let Some(s) = state.osk_switch_rect() {
+            let progress = state.osk_unlocking();
+            if let Some(p) = progress {
+                let step = (p * 90.0) as i32;
+                let (b, o) =
+                    cached(&state.osk.ring_cache, format!("{step} {k}"), k, || crate::chrome::osk_ring(BUTTON, step as f32 / 90.0, k));
+                push(&b, (s.loc.x + o.0) as f64, (s.loc.y + o.1) as f64, 1.0);
+            }
+            let name = if locked { "lock" } else { "unlock" };
+            let (b, o) = cached(&state.osk.switch_cache, format!("{name}{k}"), k, || crate::chrome::osk_button(name, BUTTON, k));
+            push(&b, (s.loc.x + o.0) as f64, (s.loc.y + o.1) as f64, if progress.is_some() { 1.0 } else { dim });
+        }
     }
     let Some(r) = state.osk_rect() else { return out };
     let p = state.osk.since.map_or(1.0, |t| (t.elapsed().as_secs_f32() / anim_secs().max(0.001)).min(1.0));

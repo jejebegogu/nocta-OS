@@ -2196,3 +2196,14 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 **Alternativen:** `autoconnect-retries=0` (verworfen: versucht es ohne Pause und hilft nach einer abgelehnten Anmeldung nicht);
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
+
+## D-184 · 2026-12-26 · angenommen · Schloss für die Bildschirmtastatur
+**Kontext:** Der Nutzer will neben dem Tastaturknopf einen Schalter, der das Aufklappen verhindert, dann ausgegraut ist
+und ein Schloss zeigt. Entsperrt wird durch Halten, ein Kreis füllt sich dabei.
+**Entscheidung:** Runder Schalter neben dem Knopf, auf der Seite mit mehr Platz. Antippen sperrt sofort: Weder Textfeld
+noch Knopf klappen die Tastatur auf, beide werden blass. Eine Sekunde halten entsperrt; der Ring liegt außen um den
+Finger herum. Der Zustand bleibt über Neustarts (`lock=` in `~/.config/nocta/touch`). Gezogen wandern beide zusammen.
+Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kein Passwort eingeben.
+**Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
+(verworfen, der Nutzer will Halten).
+**Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.

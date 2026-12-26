@@ -1995,6 +1995,13 @@ fn osk_symbol(pm: &mut Pixmap, name: &str, cx: f32, cy: f32, col: Color, tf: Tra
                 line(&[(x - 0.6, -3.0), (x + 0.6, -3.0)], false);
             }
         }
+        "lock" | "unlock" => {
+            line(&[(-7.0, -1.0), (7.0, -1.0), (7.0, 8.0), (-7.0, 8.0)], true);
+            // Offen: Bügel hebt sich rechts heraus
+            let bow = [(-4.5, -1.0), (-4.5, -5.0), (-3.2, -8.0), (0.0, -9.3), (3.2, -8.0), (4.5, -5.0), (4.5, -1.0)];
+            line(&bow[..if name == "lock" { 7 } else { 6 }], false);
+            line(&[(0.0, 2.8), (0.0, 4.4)], false);
+        }
         // Super öffnet den Starter: Raster wie im Dock
         "nocta" => {
             for (x, y) in [(-6.0, -6.0), (2.0, -6.0), (-6.0, 2.0), (2.0, 2.0)] {
@@ -2030,13 +2037,39 @@ pub fn osk_pressed(key: &crate::osk::Key, scale: i32) -> Frame {
     Frame { pixels: to_argb8888(&pm), size: (w * k, h * k), offset: (-1, -1) }
 }
 
-/// Knopf unten rechts, der die Bildschirmtastatur öffnet
-pub fn osk_button(size: i32, scale: i32) -> Frame {
+/// Ring um das Schloss, `part` (0…1) gefüllt, im Uhrzeigersinn ab oben. Er liegt außerhalb des
+/// Knopfs und des Kreises unter dem Finger (touch_fx.rs), sonst verdeckte ihn der Finger.
+pub fn osk_ring(button: i32, part: f32, scale: i32) -> Frame {
+    let k = scale.max(1);
+    let size = button + 24;
+    let mut pm = Pixmap::new((size * k) as u32, (size * k) as u32).expect("Fläche > 0");
+    let (c, r) = (size as f32 / 2.0, size as f32 / 2.0 - 2.0);
+    let tf = Transform::from_scale(k as f32, k as f32);
+    let mut arc = |part: f32, col: Color| {
+        let steps = (part.clamp(0.0, 1.0) * 90.0).round() as i32;
+        let mut b = PathBuilder::new();
+        b.move_to(c, c - r);
+        for i in 1..=steps {
+            let a = i as f32 / 90.0 * std::f32::consts::TAU;
+            b.line_to(c + r * a.sin(), c - r * a.cos());
+        }
+        if let Some(p) = b.finish().filter(|_| steps > 0) {
+            let s = Stroke { width: 4.0, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
+            pm.stroke_path(&p, &paint(col), &s, tf, None);
+        }
+    };
+    arc(1.0, with_alpha(tokens().color("text-primary"), 0.2));
+    arc(part, tokens().color("accent"));
+    Frame { pixels: to_argb8888(&pm), size: (size * k, size * k), offset: (-12, -12) }
+}
+
+/// Runder Knopf neben der Bildschirmtastatur: Tastatur oder Schloss
+pub fn osk_button(name: &str, size: i32, scale: i32) -> Frame {
     let k = scale.max(1);
     let (mut pm, pad) = floating_card(size, size, k);
     let tf = Transform::from_scale(k as f32, k as f32).pre_translate(pad as f32, pad as f32);
     let c = size as f32 / 2.0;
-    osk_symbol(&mut pm, "keyboard", c, c, tokens().color("text-primary"), tf);
+    osk_symbol(&mut pm, name, c, c, tokens().color("text-primary"), tf);
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
