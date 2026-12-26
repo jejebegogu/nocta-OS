@@ -61,6 +61,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
   samt Kürzel und Knopf beim nächsten Start.
 
+### 2026-12-25 · Dateien hängt nicht mehr, Passwortabfrage bleibt vorn (D-170)
+- Einhängen, Auswerfen, Kopieren und Verschieben laufen im Hintergrund, Kopieren mit Balken und Abbrechen.
+- Passwortfenster liegt über allem und nennt den Anlass auf Deutsch und Englisch.
+- Nachweis: `fs-test` (offene Passwortfrage, Abbruch, Verschieben über Laufwerksgrenzen), `password_dialog_stays_on_top`,
+  `dialog-test`; headless 4 GB kopiert und dabei Ordner gewechselt. Echte Hardware offen (KI-FILES-010).
+
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
 - Nachweis: Test `messages_in_english_and_german`; alle Tests von nocta-pe laufen. Dialoge auf Englisch noch ungesehen.

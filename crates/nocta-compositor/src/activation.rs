@@ -12,6 +12,9 @@ use smithay::wayland::keyboard_shortcuts_inhibit::{
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::xdg_activation::{XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData};
 
+/// Fenster von nocta-polkit-agent
+pub const PASSWORD_APP: &str = "nocta-polkit-agent";
+
 impl XdgActivationHandler for Nocta {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.xdg_activation_state
@@ -28,7 +31,15 @@ impl XdgActivationHandler for Nocta {
 
     fn request_activation(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
         // Fremde Fenster dürfen sich nicht ungefragt vordrängen: nur wenn das Token frisch ist
-        // (höchstens 10 s) und von einer Eingabe stammt.
+        // (höchstens 10 s) und von einer Eingabe stammt. Ausnahme ist die Passwortabfrage: Sie kommt
+        // aus dem Hintergrund, und ohne sie geht es nirgends weiter.
+        let asks = self
+            .window_for_surface(&surface)
+            .or_else(|| self.minimized.iter().map(|(w, _)| w).find(|w| w.wl_surface().is_some_and(|s| *s == surface)).cloned());
+        if let Some(w) = asks.filter(|w| Self::app_id_of(w) == PASSWORD_APP && crate::decorations::WindowData::get(w).placed.get()) {
+            self.raise_group(&w);
+            return;
+        }
         if data.timestamp.elapsed().as_secs() > 10 || data.serial.is_none() {
             tracing::info!("Aktivierung ohne Eingabe abgelehnt");
             return;

@@ -1,6 +1,7 @@
 // nocta-files: Dateimanager (Qt 6 / QML, D-006). Transparenter Fenstergrund, Glas vom Compositor.
 #include "i18n.h"
 #include "motion.h"
+#include "copy.h"
 #include "fs.h"
 #include "iconprovider.h"
 #include "openwith.h"
@@ -43,9 +44,11 @@ int main(int argc, char *argv[]) {
     Fs fs;
     OpenWith openWith;
     Transfer transfer;
+    Copier copier;
     engine.rootContext()->setContextProperty("fs", &fs);
     engine.rootContext()->setContextProperty("openWith", &openWith);
     engine.rootContext()->setContextProperty("transfer", &transfer);
+    engine.rootContext()->setContextProperty("copier", &copier);
     engine.rootContext()->setContextProperty("startDir", start);
     engine.rootContext()->setContextProperty("askOpen", ask);
     Pick pick(picking ? QByteArray(argv[2]) : QByteArray("{}"));

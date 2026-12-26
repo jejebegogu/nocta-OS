@@ -3,6 +3,7 @@
 // Dialog nach dem Passwort. Geprüft wird nicht hier, sondern vom setuid-Helfer
 // polkit-agent-helper-1 über PAM (PolkitAgentSession).
 #pragma once
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <deque>
@@ -19,6 +20,7 @@ class Agent : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString actionId READ actionId NOTIFY changed)
+    Q_PROPERTY(bool plain READ plain NOTIFY changed) // Anlass ist unser eigener, verständlicher Text
     Q_PROPERTY(QString user READ user NOTIFY changed)
     Q_PROPERTY(QString prompt READ prompt NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -33,6 +35,7 @@ public:
     bool busy() const { return m_session != nullptr; }
     QString message() const;
     QString actionId() const;
+    bool plain() const;
     QString user() const;
     QString prompt() const { return m_prompt; }
     QString error() const { return m_error; }
@@ -41,7 +44,7 @@ public:
     Q_INVOKABLE void cancel();
 
     // Von der GObject-Seite (agent.cpp) aufgerufen
-    void begin(GTask *task, const char *actionId, const char *message, const char *cookie, GList *identities,
+    void begin(GTask *task, const char *actionId, const char *message, const QMap<QString, QString> &details, const char *cookie, GList *identities,
                GCancellable *cancellable);
     void sessionRequest(const char *prompt, bool echo);
     void sessionError(const char *text);
@@ -50,11 +53,13 @@ public:
 
 signals:
     void changed();
+    void asked(); // neue Anfrage: Fenster nach vorn
 
 private:
     struct Request {
         GTask *task = nullptr;
         QString actionId, message, cookie, user;
+        bool plain = false;
         PolkitIdentity *identity = nullptr;
         GCancellable *cancellable = nullptr;
         unsigned long cancelHandler = 0;
