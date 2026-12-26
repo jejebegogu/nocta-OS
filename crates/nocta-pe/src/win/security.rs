@@ -168,6 +168,7 @@ fn token_info(class: u32) -> Option<Vec<u8>> {
                 out.extend_from_slice(sid);
             }
         }
+        12 => out.extend_from_slice(&1u32.to_le_bytes()), // TokenSessionId, wie ProcessIdToSessionId
         // TokenElevationType: 1 Default (keine UAC), 2 Full
         18 => out.extend_from_slice(&(1 + is_admin() as u32).to_le_bytes()),
         20 => out.extend_from_slice(&(is_admin() as u32).to_le_bytes()), // TokenElevation

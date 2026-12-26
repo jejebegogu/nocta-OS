@@ -331,12 +331,18 @@ unsafe fn invoke(h: usize, interface: usize, number: u32, data: &[u8]) -> Result
         b.endpoint = default_endpoint(interface, &b.protseq).ok_or(RPC_S_SERVER_UNAVAILABLE)?;
     }
     let id = ((interface + 4) as *const InterfaceId).read_unaligned();
-    let mut s = UnixStream::connect(socket(&b.protseq, &b.endpoint)).map_err(|_| RPC_S_SERVER_UNAVAILABLE)?;
-    match request(&mut s, number, &id, b.auth, data) {
-        Ok((0, reply)) => Ok(reply),
-        Ok((status, _)) => Err(status),
-        Err(_) => Err(RPC_S_CALL_FAILED),
+    let r = match UnixStream::connect(socket(&b.protseq, &b.endpoint)) {
+        Err(_) => Err(RPC_S_SERVER_UNAVAILABLE),
+        Ok(mut s) => match request(&mut s, number, &id, b.auth, data) {
+            Ok((0, reply)) => Ok(reply),
+            Ok((status, _)) => Err(status),
+            Err(_) => Err(RPC_S_CALL_FAILED),
+        },
+    };
+    if let (Err(e), true) = (&r, std::env::var_os("NOCTA_PE_TRACE").is_some()) {
+        eprintln!("nocta-pe/rpc: Aufruf von „{}“, Prozedur {number}: Fehler {e}", b.endpoint);
     }
+    r
 }
 /// Endpunkt, den die Schnittstelle selbst nennt (Attribut „endpoint“)
 unsafe fn default_endpoint(interface: usize, protseq: &str) -> Option<String> {
