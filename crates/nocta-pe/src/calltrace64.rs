@@ -1,6 +1,6 @@
 //! NOCTA_PE_CALLTRACE für 64-Bit-Programme: Importe eingebauter DLLs (ohne C-Laufzeit, deren
 //! Datenexporte nicht umgeleitet werden dürfen) laufen über eine Sprungstelle, die Name,
-//! Rücksprungadresse und die ersten sechs Argumente protokolliert und dann unverändert zur
+//! Thread, Rücksprungadresse und die ersten sechs Argumente protokolliert und dann unverändert zur
 //! Funktion springt. Rückgabewerte erscheinen nicht (der Stapel bleibt unangetastet).
 
 use std::sync::Mutex;
@@ -32,16 +32,110 @@ pub fn enabled() -> bool {
     *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
 }
 
+/// `NOCTA_PE_CALLTRACE=ring`: nichts schreiben, je Thread nur die letzten Aufrufe merken. Das ändert den Zeitablauf kaum;
+/// [`dump_ring`] gibt sie aus, wenn das Programm sich abbricht.
+pub fn ring_mode() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var("NOCTA_PE_CALLTRACE").is_ok_and(|v| v == "ring"))
+}
+
+const RING: usize = 600;
+/// Name (Index), Rücksprung, sechs Argumente
+type Entry = [u64; 8];
+thread_local! {
+    static LAST: std::cell::RefCell<std::collections::VecDeque<Entry>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Text hinter einem Zeiger, soweit dort lesbar UTF-16 oder ASCII steht
+fn text_at(p: u64) -> Option<String> {
+    if p < 0x10000 {
+        return None;
+    }
+    let mut b = [0u8; 120];
+    crate::win::seh::read_safe(p as usize, &mut b)?;
+    let plain = |c: &u16| (0x20..0x7F).contains(c);
+    let wide: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(plain).collect();
+    let narrow: Vec<u16> = b.iter().map(|c| u16::from(*c)).take_while(plain).collect();
+    let best = if wide.len() >= 3 { wide } else { narrow };
+    (best.len() >= 4).then(|| String::from_utf16_lossy(&best))
+}
+
+/// Die letzten Aufrufe dieses Threads nach stderr (nur im Ringbetrieb)
+pub fn dump_ring() {
+    if !ring_mode() {
+        return;
+    }
+    let last = LAST.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    let names = STUBS.lock().unwrap().names.clone();
+    for e in last {
+        let args: Vec<String> = e[2..].iter().map(|a| text_at(*a).map_or(format!("{a:#x}"), |t| format!("{a:#x} {t:?}"))).collect();
+        let name = names.get(e[0] as usize).map_or("?", String::as_str);
+        eprintln!("nocta-pe/ring {} {name}({})", place(e[1]), args.join(", "));
+    }
+}
+
+/// Codeadresse als Modul und Versatz
+fn place(at: u64) -> String {
+    match crate::modules::containing(at as usize) {
+        Some(m) => format!("{}+{:#x}", m.name, at as usize - m.base),
+        None => format!("{at:#x}"),
+    }
+}
+
+/// Eine vom Programm ausgelöste Ausnahme mit Parametern und Aufrufkette (nur im Ringbetrieb)
+pub fn raised(code: u32, params: &[u64], frames: &[u64]) {
+    let args: Vec<String> = params.iter().map(|a| text_at(*a).map_or(format!("{a:#x}"), |t| format!("{a:#x} {t:?}"))).collect();
+    let chain: Vec<String> = frames.iter().map(|f| place(*f)).collect();
+    eprintln!("nocta-pe/raise {code:08X} ({})\n  {}", args.join(", "), chain.join("\n  "));
+}
+
+/// Von GetProcAddress gelieferte Funktion einer eingebauten DLL (nachgeladene Importe): im Ringbetrieb über eine
+/// Sprungstelle, sonst unverändert
+pub fn wrap_loaded(dll: impl FnOnce() -> String, name: &str, target: usize) -> usize {
+    static KNOWN: Mutex<std::collections::BTreeMap<usize, usize>> = Mutex::new(std::collections::BTreeMap::new());
+    if !ring_mode() {
+        return target;
+    }
+    let dll = dll();
+    if crate::loader::is_crt_dll(&dll) {
+        return target;
+    }
+    *KNOWN.lock().unwrap().entry(target).or_insert_with(|| wrap(format!("{dll}!{name}"), target))
+}
+
 /// Protokolliert einen Aufruf; `regs` zeigt auf r9, r8, rdx, rcx, Rücksprung, Schattenraum, Arg 5, 6
 extern "win64" fn log(index: usize, regs: *const u64) {
     // SAFETY: Sprungstelle übergibt ihren eigenen Stapelbereich (siehe wrap)
     let r = |k: usize| unsafe { regs.add(k).read() };
+    if ring_mode() {
+        let _ = LAST.try_with(|l| {
+            let mut l = l.borrow_mut();
+            if l.len() == RING {
+                l.pop_front();
+            }
+            l.push_back([index as u64, r(4), r(3), r(2), r(1), r(0), r(9), r(10)]);
+        });
+        return;
+    }
     let name = STUBS.lock().unwrap().names.get(index).cloned().unwrap_or_default();
-    line(&format!("nocta-pe/call64 {:X} {name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x}, {:#x})", r(4), r(3), r(2), r(1), r(0), r(9), r(10)));
+    let thread = crate::win::sync::tid();
+    line(&format!(
+        "nocta-pe/call64 {thread} {:X} {name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x}, {:#x})",
+        r(4),
+        r(3),
+        r(2),
+        r(1),
+        r(0),
+        r(9),
+        r(10)
+    ));
 }
 
 /// Sprungstelle für `target` mit Namen `name`
 pub fn wrap(name: String, target: usize) -> usize {
+    if crate::wow::calltrace_skip(&name) {
+        return target;
+    }
     let mut s = STUBS.lock().unwrap();
     if s.page == 0 || s.used + STUB > 4096 {
         // SAFETY: neue anonyme Seite nur für Sprungstellen

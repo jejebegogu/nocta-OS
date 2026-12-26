@@ -337,6 +337,26 @@ extern "win64" fn EnumThreadWindows(thread: u32, f: usize, lp: usize) -> i32 {
     1
 }
 
+/// Wie ShowWindow, wartet aber nicht auf den Thread eines fremden Fensters
+extern "win64" fn ShowWindowAsync(hwnd: usize, cmd: i32) -> i32 {
+    match ui(|u| u.wnds.get(&hwnd).map(|w| (w.tid, w.visible))) {
+        None => {
+            teb::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+            0
+        }
+        Some((t, _)) if t == tid() => frame::show_command(hwnd, cmd) as i32,
+        Some((_, visible)) => {
+            crate::win::sync::spawn_app_thread(move || {
+                frame::show_command(hwnd, cmd);
+            });
+            visible as i32
+        }
+    }
+}
+/// Fenster und Nachrichten stehen in Nocta jedem Thread von Anfang an offen, umwandeln muss man keinen
+extern "win64" fn IsGUIThread(_convert: i32) -> i32 {
+    1
+}
 unsafe extern "win64" fn GetWindowThreadProcessId(hwnd: usize, pid: *mut u32) -> u32 {
     match ui(|u| u.wnds.get(&hwnd).map(|w| w.tid)) {
         Some(t) => {
@@ -1123,6 +1143,8 @@ pub(super) fn exports() -> ExportTable {
         EnumChildWindows,
         EnumThreadWindows,
         GetWindowThreadProcessId,
+        IsGUIThread,
+        ShowWindowAsync,
         IsWindowUnicode,
         IsChild,
         IsIconic,

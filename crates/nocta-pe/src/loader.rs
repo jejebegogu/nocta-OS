@@ -446,7 +446,7 @@ unsafe fn init_main(img: &LoadedImage, args: Vec<String>) -> Result<(), LoadErro
 }
 
 /// C-Laufzeit-DLLs exportieren auch Daten – deren Adressen dürfen nicht umgeleitet werden
-fn is_crt_dll(dll: &str) -> bool {
+pub(crate) fn is_crt_dll(dll: &str) -> bool {
     let d = win::normalize_dll(dll);
     d.starts_with("msvcr") || d == "ucrtbase" || d.starts_with("api-ms-win-crt-") || d.starts_with("vcruntime") || d.starts_with("msvcp")
 }

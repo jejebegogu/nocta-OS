@@ -1,12 +1,14 @@
 #![allow(non_snake_case)]
-//! xmllite.dll: XML lesen (IXmlReader).
+//! xmllite.dll: XML lesen (IXmlReader), schreiben in [`writer`] (IXmlWriter).
 //!
 //! Quellen: Microsoft-Dokumentation zu XmlLite (IXmlReader, CreateXmlReader,
 //! CreateXmlReaderInputWithEncodingName, XmlReaderProperty, Fehlercodes aus xmllite.h);
 //! W3C „Extensible Markup Language (XML) 1.0“ und „Namespaces in XML 1.0“.
 //!
 //! Der Strom wird beim ersten Read ganz gelesen und zerlegt; ein Fehler mitten im Text kommt trotzdem
-//! erst an seiner Stelle. Schreiben (IXmlWriter), eigene Entitäten und Auflöser fehlen (KI-PE-076).
+//! erst an seiner Stelle. Eigene Entitäten und Auflöser fehlen (KI-PE-076).
+
+mod writer;
 
 use crate::wow;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -990,19 +992,8 @@ unsafe extern "win64" fn is_eof(this: usize) -> i32 {
     with(this, |r| (r.state == State::EndOfFile) as i32)
 }
 
-// ---- Schreiben fehlt -------------------------------------------------------------------------------------
-
-unsafe extern "win64" fn CreateXmlWriter(_iid: usize, out: *mut u8, _malloc: usize) -> i32 {
-    if !out.is_null() {
-        wow::put_ptr(out, 0);
-    }
-    E_NOTIMPL
-}
-unsafe extern "win64" fn CreateXmlWriterOutputWithEncodingName(_out: usize, _malloc: usize, _name: usize, out: *mut u8) -> i32 {
-    CreateXmlWriter(0, out, 0)
-}
-
 pub fn exports() -> super::ExportTable {
+    use writer::{CreateXmlWriter, CreateXmlWriterOutputWithEncodingCodePage, CreateXmlWriterOutputWithEncodingName};
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
@@ -1011,6 +1002,7 @@ pub fn exports() -> super::ExportTable {
         CreateXmlReaderInputWithEncodingName,
         CreateXmlReaderInputWithEncodingCodePage,
         CreateXmlWriter,
+        CreateXmlWriterOutputWithEncodingCodePage,
         CreateXmlWriterOutputWithEncodingName,
     ]
 }

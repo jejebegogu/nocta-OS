@@ -185,6 +185,7 @@ pub extern "win64" fn __std_terminate() -> ! {
 
 pub(super) fn terminate(why: &str) -> ! {
     eprintln!("nocta-pe: {why} – Programm wird beendet (abort).");
+    crate::calltrace64::dump_ring();
     super::stdio::flush_all();
     unsafe { libc::_exit(3) }
 }
@@ -391,7 +392,7 @@ unsafe extern "win64" fn __C_specific_handler_noexcept(
 ) -> u32 {
     let r = seh::__C_specific_handler(rec, frame, ctx, dc);
     if r == DISPOSITION_CONTINUE_SEARCH && (*rec).flags & (EXCEPTION_UNWINDING | seh::EXCEPTION_EXIT_UNWIND) == 0 {
-        terminate("Ausnahme in einer noexcept-Funktion");
+        terminate(&format!("Ausnahme in einer noexcept-Funktion ({})", seh::describe(&*rec)));
     }
     r
 }

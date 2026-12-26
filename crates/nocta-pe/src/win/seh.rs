@@ -439,12 +439,23 @@ extern "sysv64" fn raise_impl(ctx: *mut Context, code: u32, flags: u32, n: u32, 
     dispatch(&mut rec, ctx);
 }
 
+/// Ausnahme samt Aufrufkette ins Protokoll (NOCTA_PE_CALLTRACE=ring); eigene Funktion, damit [`dispatch`] mit wenig Stapel auskommt
+#[inline(never)]
+fn report_raise(rec: &ExceptionRecord, ctx: &Context) {
+    let mut frames = [0u64; 40];
+    let n = backtrace_impl(ctx, 0, 40, frames.as_mut_ptr(), std::ptr::null_mut());
+    crate::calltrace64::raised(rec.code, &rec.info[..(rec.nparams as usize).min(15)], &frames[..n as usize]);
+}
+
 /// Verteilt eine Ausnahme. Kehrt nur zurück, wenn niemand sie behandelt hat und der
 /// Top-Level-Filter „weitersuchen“ sagt – dann endet der Prozess.
 ///
 /// Die vektorisierten Handler kommen zuerst und mit wenig eigenem Stapel: Go-Routinen haben nur
 /// ein paar KiB, und unter Windows reicht das für die Zustellung.
 fn dispatch(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
+    if crate::calltrace64::ring_mode() {
+        report_raise(rec, ctx);
+    }
     if call_vectored(&VECTORED, rec, ctx) {
         resume(rec, ctx);
     }
@@ -542,46 +553,50 @@ fn unhandled(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
     exit_with(rec, true)
 }
 
+/// Was für eine Ausnahme es ist und wo sie herkommt, für das Protokoll
+pub(super) fn describe(rec: &ExceptionRecord) -> String {
+    let what = match rec.code {
+        STATUS_ACCESS_VIOLATION => {
+            let kind = match rec.info[0] {
+                0 => "Lesen von",
+                1 => "Schreiben nach",
+                8 => "Ausführen bei",
+                _ => "Zugriff auf",
+            };
+            format!("Zugriffsverletzung ({kind} 0x{:x})", rec.info[1])
+        }
+        STATUS_INTEGER_DIVIDE_BY_ZERO => "Ganzzahldivision durch null".into(),
+        STATUS_ILLEGAL_INSTRUCTION => "ungültiger Befehl".into(),
+        0xE06D_7363 if rec.nparams >= 4 && rec.info[2] != 0 => {
+            // C++-Ausnahme (MSVC, x64): ThrowInfo-RVAs relativ zu info[3]; erster fangbarer
+            // Typ = genauester Typ, TypeDescriptor-Name ab +16
+            let base = rec.info[3] as usize;
+            // SAFETY: Strukturen des werfenden Moduls (MSVC-ABI), nur gelesen
+            let name = unsafe {
+                let ti = rec.info[2] as usize;
+                let cta = base + std::ptr::read_unaligned((ti + 12) as *const u32) as usize;
+                let ct = base + std::ptr::read_unaligned((cta + 4) as *const u32) as usize;
+                let td = base + std::ptr::read_unaligned((ct + 4) as *const u32) as usize;
+                String::from_utf8_lossy(super::cstr_bytes((td + 16) as *const u8)).into_owned()
+            };
+            format!("C++-Ausnahme {name}")
+        }
+        0x0EED_FADE if rec.nparams >= 2 => match delphi_exception(rec.info[1] as usize) {
+            Some((cls, msg)) => format!("Delphi-Ausnahme {cls}: „{msg}“"),
+            None => "Delphi-Ausnahme (Objekt unlesbar)".into(),
+        },
+        c => format!("Ausnahme 0x{c:08X}"),
+    };
+    // Modul und Versatz nennen (hilft bei mitgelieferten DLLs)
+    let at = match crate::modules::containing(rec.address as usize) {
+        Some(m) => format!(" ({}+0x{:x})", m.name, rec.address as usize - m.base),
+        None => String::new(),
+    };
+    format!("{what} bei 0x{:x}{at}", rec.address)
+}
 pub(crate) fn exit_with(rec: &ExceptionRecord, report: bool) -> ! {
     if report {
-        let what = match rec.code {
-            STATUS_ACCESS_VIOLATION => {
-                let kind = match rec.info[0] {
-                    0 => "Lesen von",
-                    1 => "Schreiben nach",
-                    8 => "Ausführen bei",
-                    _ => "Zugriff auf",
-                };
-                format!("Zugriffsverletzung ({kind} 0x{:x})", rec.info[1])
-            }
-            STATUS_INTEGER_DIVIDE_BY_ZERO => "Ganzzahldivision durch null".into(),
-            STATUS_ILLEGAL_INSTRUCTION => "ungültiger Befehl".into(),
-            0xE06D_7363 if rec.nparams >= 4 && rec.info[2] != 0 => {
-                // C++-Ausnahme (MSVC, x64): ThrowInfo-RVAs relativ zu info[3]; erster fangbarer
-                // Typ = genauester Typ, TypeDescriptor-Name ab +16
-                let base = rec.info[3] as usize;
-                // SAFETY: Strukturen des werfenden Moduls (MSVC-ABI), nur gelesen
-                let name = unsafe {
-                    let ti = rec.info[2] as usize;
-                    let cta = base + std::ptr::read_unaligned((ti + 12) as *const u32) as usize;
-                    let ct = base + std::ptr::read_unaligned((cta + 4) as *const u32) as usize;
-                    let td = base + std::ptr::read_unaligned((ct + 4) as *const u32) as usize;
-                    String::from_utf8_lossy(super::cstr_bytes((td + 16) as *const u8)).into_owned()
-                };
-                format!("C++-Ausnahme {name}")
-            }
-            0x0EED_FADE if rec.nparams >= 2 => match delphi_exception(rec.info[1] as usize) {
-                Some((cls, msg)) => format!("Delphi-Ausnahme {cls}: „{msg}“"),
-                None => "Delphi-Ausnahme (Objekt unlesbar)".into(),
-            },
-            c => format!("Ausnahme 0x{c:08X}"),
-        };
-        // Modul und Versatz nennen (hilft bei mitgelieferten DLLs)
-        let at = match crate::modules::containing(rec.address as usize) {
-            Some(m) => format!(" ({}+0x{:x})", m.name, rec.address as usize - m.base),
-            None => String::new(),
-        };
-        eprintln!("nocta-pe: unbehandelte Ausnahme im Windows-Programm: {what} bei 0x{:x}{at}", rec.address);
+        eprintln!("nocta-pe: unbehandelte Ausnahme im Windows-Programm: {}", describe(rec));
     }
     super::stdio::flush_all();
     // Windows: Exitcode des Prozesses = Ausnahmecode

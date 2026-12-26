@@ -355,7 +355,7 @@ unsafe extern "win64" fn GetProcAddress(h: usize, name: *const u8) -> usize {
                     }
                     return crate::wow::thunk_for(&dll, sym, *a) as usize;
                 }
-                return *a;
+                return crate::calltrace64::wrap_loaded(|| MODULES.lock().unwrap().get(idx).cloned().unwrap_or_default(), sym, *a);
             }
         }
     }

@@ -261,7 +261,7 @@ pub unsafe extern "win64" fn __CxxFrameHandler4(
         }
     }
     if f.noexcept {
-        cxxeh::terminate("Ausnahme verlässt eine noexcept-Funktion");
+        cxxeh::terminate(&format!("Ausnahme verlässt eine noexcept-Funktion ({})", seh::describe(r)));
     }
     CONTINUE_SEARCH
 }

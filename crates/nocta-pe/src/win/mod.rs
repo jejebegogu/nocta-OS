@@ -153,6 +153,7 @@ mod vcrt;
 pub(crate) mod version;
 pub mod vulkan;
 mod waveout;
+mod webservices;
 mod websocket;
 mod weburl;
 mod wic;
@@ -517,6 +518,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "normaliz" => Some(normaliz::exports()),
         "mpr" => Some(mpr::exports()),
         "msxml6" => Some(msxml::exports()),
+        "webservices" => Some(webservices::exports()),
         "xmllite" => Some(xmllite::exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "slc" | "sppc" => Some(slc::exports()),

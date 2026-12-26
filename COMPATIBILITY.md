@@ -1283,9 +1283,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   SetFileShortNameW und GetThreadIOPendingFlag lehnen ab. **user32:** RegisterTouchHitTestingWindow, GetAutoRotationState,
   GetCurrentInputMessageSource, InheritWindowMonitor. **msvcrt:** _wtol. Ein Programm mit eigener riched20.dll oder
   msftedit.dll bekommt diese statt der eingebauten. Grenzen: KI-PE-030, KI-PE-079.
-- **XML lesen (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
+- **XML lesen und schreiben (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
   CreateXmlReaderInputWithEncodingName, CreateXmlReaderInputWithEncodingCodePage (UTF-8, UTF-16, ASCII, ISO-8859-1,
-  Windows-1252); CreateXmlWriter und CreateXmlWriterOutputWithEncodingName melden E_NOTIMPL. **ucrt:** _create_locale,
+  Windows-1252), CreateXmlWriter (IXmlWriter vollständig), CreateXmlWriterOutputWithEncodingName,
+  CreateXmlWriterOutputWithEncodingCodePage (seit 2026-12-26). **ucrt:** _create_locale,
   _wcreate_locale, _get_current_locale, _free_locale (nur „C“) und rund 60 Funktionen mit Endung `_l`. **kernel32:**
   RaiseFailFastException. Grenzen: KI-PE-008, KI-PE-076.
 - **Rechte und Registry (2026-12-24, D-064, Test `msi_dll_and_msiexec_from_programs`):**
@@ -1421,6 +1422,22 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   Die Auskünfte von **msi** (MsiGetProductCode, MsiGetComponentPath, MsiProvideQualifiedComponentEx, MsiQueryFeatureState, …)
   kennen auch Produkte, die ein Programm wie Office selbst in der Registry des Windows Installers anmeldet. Entfernen und
   reparieren kann Nocta sie nicht.
+- **Windows Web Services (2026-12-26, Test `web_services_soap`, 64/32 Bit, Grenzen KI-PE-090):** **webservices:**
+  WsAbandonMessage, WsAbortChannel, WsAbortServiceProxy, WsAddCustomHeader, WsAddErrorString, WsAddMappedHeader,
+  WsAlloc, WsCall, WsCloseChannel, WsCloseServiceProxy, WsCreateChannel, WsCreateError, WsCreateHeap,
+  WsCreateMessageForChannel, WsCreateReader, WsCreateServiceProxy, WsCreateServiceProxyFromTemplate, WsCreateWriter,
+  WsDateTimeToFileTime, WsFileTimeToDateTime, WsFillReader, WsFindAttribute, WsFlushWriter, WsFreeChannel, WsFreeError,
+  WsFreeHeap, WsFreeMessage, WsFreeReader, WsFreeServiceProxy, WsFreeWriter, WsGetChannelProperty, WsGetErrorProperty,
+  WsGetErrorString, WsGetFaultErrorDetail, WsGetFaultErrorProperty, WsGetHeapProperty, WsGetMappedHeader,
+  WsGetMessageProperty, WsGetReaderNode, WsGetReaderProperty, WsGetWriterProperty, WsInitializeMessage, WsOpenChannel,
+  WsOpenServiceProxy, WsPullBytes, WsReadBytes, WsReadChars, WsReadElement, WsReadEndAttribute, WsReadEndElement,
+  WsReadMessageEnd, WsReadMessageStart, WsReadNode, WsReadStartAttribute, WsReadStartElement, WsReadToStartElement,
+  WsReadType, WsReadXmlBuffer, WsResetChannel, WsResetError, WsResetHeap, WsResetMessage, WsSetHeader, WsSetInput,
+  WsSetInputToBuffer, WsSetOutput, WsSkipNode, WsWriteBytes, WsWriteChars, WsWriteElement, WsWriteEndAttribute,
+  WsWriteEndElement, WsWriteMessageEnd, WsWriteMessageStart, WsWriteStartAttribute, WsWriteStartElement, WsWriteType,
+  WsXmlStringEquals.
+- **Fensterfunktionen für Office (2026-12-26, Test `modern_runtime`, 64/32 Bit):** **user32:** IsGUIThread, ShowWindowAsync,
+  CopyAcceleratorTableA/W, CalculatePopupWindowPosition.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|
