@@ -174,6 +174,7 @@ struct Config {
     protocols: u32,
     follow: Follow,
     max_redirects: u32,
+    autologon: u32,
     /// WINHTTP_DISABLE_…
     disabled: u32,
     unpack: u32,
@@ -396,6 +397,7 @@ unsafe extern "win64" fn WinHttpOpen(agent: *const u16, access: u32, proxy: *con
         protocols: 0x2800, // TLS 1.2 und 1.3
         follow: Follow::KeepSecure,
         max_redirects: 10,
+        autologon: 0, // MEDIUM, die Vorgabe
         disabled: 0,
         unpack: 0,
         login: None,
@@ -677,8 +679,10 @@ const USER_AGENT: u32 = 41;
 const CONTEXT_VALUE: u32 = 45;
 const CLIENT_CERT_CONTEXT: u32 = 47;
 const DISABLE_FEATURE: u32 = 63;
+const AUTOLOGON_POLICY: u32 = 77;
 const SERVER_CERT_CONTEXT: u32 = 78;
 const ENABLE_FEATURE: u32 = 79;
+const CONFIGURE_PASSPORT_AUTH: u32 = 83;
 const SECURE_PROTOCOLS: u32 = 84;
 const REDIRECT_POLICY: u32 = 88;
 const MAX_REDIRECTS: u32 = 89;
@@ -729,6 +733,14 @@ unsafe extern "win64" fn WinHttpSetOption(h: usize, option: u32, value: *const u
                 }
             }
             MAX_REDIRECTS => c.max_redirects = number()?,
+            // Passport 1.4 spricht Nocta nicht: Verlangt ein Server es, bekommt das Programm dessen Antwort 302 oder 401
+            // unverändert (KI-PE-059). Office schaltet es bei jeder Sitzung ein und gibt sonst auf.
+            // Nur gemerkt: Mit dem Windows-Konto meldet Nocta niemanden von allein an
+            AUTOLOGON_POLICY if number()? > 2 => return Err(ERROR_INVALID_PARAMETER),
+            AUTOLOGON_POLICY => c.autologon = number()?,
+            CONFIGURE_PASSPORT_AUTH => {
+                number()?;
+            }
             DECOMPRESSION => c.unpack = number()? & 3,
             UPGRADE_TO_WEB_SOCKET if o.kind != Kind::Request => return Err(INCORRECT_TYPE),
             UPGRADE_TO_WEB_SOCKET => c.websocket = Some(super::websocket::key().ok_or(12004u32)?),
@@ -739,8 +751,8 @@ unsafe extern "win64" fn WinHttpSetOption(h: usize, option: u32, value: *const u
                 *(if option % 2 == 0 { &mut l.0 } else { &mut l.1 }) = s;
             }
             // Hinweise ohne sichtbare Folge: Versuche beim Verbinden, Puffergrößen, Vorrang, Fassung, Codepage,
-            // Zahl der Verbindungen, Anmeldestufe, Zahl der Threads, Grenzen, Aufrufart der Meldungen, WebSocket-Puffer
-            4 | 12 | 13 | 58 | 59 | 68 | 73 | 74 | 77 | 80 | 90 | 91 | 92 | 110 | 111 | 115 | 116 | 122 | 123 | 128 => {}
+            // Zahl der Verbindungen, Zahl der Threads, Grenzen, Aufrufart der Meldungen, WebSocket-Puffer
+            4 | 12 | 13 | 58 | 59 | 68 | 73 | 74 | 80 | 90 | 91 | 92 | 110 | 111 | 115 | 116 | 122 | 123 | 128 => {}
             _ => return Err(ERROR_WINHTTP_INVALID_OPTION),
         }
         Ok(())
@@ -765,6 +777,7 @@ unsafe extern "win64" fn WinHttpQueryOption(h: usize, option: u32, buf: *mut u8,
             36 => 0,
             REDIRECT_POLICY => c.follow as u32,
             MAX_REDIRECTS => c.max_redirects,
+            AUTOLOGON_POLICY => c.autologon,
             HTTP_PROTOCOL_USED => 0, // HTTP/1.1
             PARENT_HANDLE => return put(buf, n, &o.parent.to_le_bytes()[..ps]),
             CONTEXT_VALUE => return put(buf, n, &c.context.to_le_bytes()[..ps]),

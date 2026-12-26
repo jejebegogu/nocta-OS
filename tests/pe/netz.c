@@ -108,6 +108,16 @@ static int plain(int port)
     printf("Art %lu %lu\n", v, n);
     WinHttpCloseHandle(r);
 
+    /* damit fängt jede Sitzung von Office an; wer hier ablehnt, bekommt keine Abrufe zu sehen */
+    v = WINHTTP_ENABLE_PASSPORT_AUTH;
+    printf("Passport %d\n", WinHttpSetOption(session, WINHTTP_OPTION_CONFIGURE_PASSPORT_AUTH, &v, sizeof v));
+    v = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+    WinHttpSetOption(session, WINHTTP_OPTION_AUTOLOGON_POLICY, &v, sizeof v);
+    v = 9;
+    n = sizeof v;
+    WinHttpQueryOption(session, WINHTTP_OPTION_AUTOLOGON_POLICY, &v, &n);
+    printf("Anmeldestufe %lu\n", v);
+
     /* gepackt */
     v = 3;
     printf("Entpacken %d\n", WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &v, sizeof v));

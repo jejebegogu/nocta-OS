@@ -799,8 +799,8 @@ unsafe fn set_option<U: Unit>(h: usize, option: u32, value: *const u8, n: u32) -
             HTTP_DECODING => c.unpack = number()? != 0,
             END_BROWSER_SESSION => JAR.lock().unwrap().end_session(),
             // Geänderte Einstellungen lesen wir ohnehin jedes Mal neu (37, 39, 95). Der Rest sind Hinweise ohne
-            // sichtbare Folge: Versuche, Puffer, Vorrang, Fassung, Codepage, Zahl der Verbindungen, kein Einwählen
-            3 | 4 | 12 | 13 | 37 | 39 | 58 | 59 | 63 | 68 | 70 | 73 | 74 | 77 | 81 | 95 | 100..=103 => {}
+            // sichtbare Folge: Versuche, Wartezeit für Server (hat auch Windows nie umgesetzt), Puffer, Vorrang, Fassung, Codepage, Zahl der Verbindungen, kein Einwählen
+            3 | 4 | 11 | 12 | 13 | 37 | 39 | 58 | 59 | 63 | 68 | 70 | 73 | 74 | 77 | 81 | 95 | 100..=103 => {}
             _ => return Err(INVALID_OPTION),
         }
         Ok(())

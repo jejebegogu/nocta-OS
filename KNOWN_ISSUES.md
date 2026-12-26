@@ -250,9 +250,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
   Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
   sich als nicht lizenziert. Der Installer braucht den Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe`
-  bricht deshalb ab. Der Knopf „Sign in“ öffnet nichts: OneNote sperrt sein
-  Hauptfenster für das Anmeldefenster und gibt es sofort wieder frei, Ursache offen; der Abgleich ist deshalb ungeprüft.
-  MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  bricht deshalb ab. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
+  gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten
   Abstürzen (Registry-Werte ConsecutiveBootCrashes und ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne
   Fenster und ohne Frage; Ursache offen.
@@ -305,7 +304,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Skalieren meldet ERROR_NOT_SUPPORTED.
 - **KI-PE-059** · WinHTTP und WinINet (seit 2026-12-24, Abrufe seit 2026-12-26): HTTP/1.1 mit TLS, Proxy aus den
   Umgebungsvariablen, Cookies, Basic-Anmeldung und WebSocket (WinHTTP) geht. Es fehlen HTTP/2 und HTTP/3, Proxy-Skripte (PAC,
-  WPAD), NTLM, Kerberos, Digest, Client-Zertifikate, FTP und Gopher, der Zwischenspeicher auf der Platte und alle Dialoge.
+  WPAD), NTLM, Kerberos, Digest, Passport 1.4 (lässt sich einschalten, bleibt aber ohne Wirkung), Client-Zertifikate, FTP und Gopher, der Zwischenspeicher auf der Platte und alle Dialoge.
   Cookies von WinINet gelten nur, bis das Programm endet. An echten Servern im Internet ungeprüft, die Tests laufen gegen
   einen eigenen Server auf demselben Rechner.
 - **KI-PE-058** · DPAPI (seit 2026-12-24): Der Schlüssel ist eine Datei, die nur der Benutzer lesen darf. Er hängt

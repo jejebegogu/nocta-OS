@@ -3424,6 +3424,8 @@ fn winhttp_requests() {
              Text Alles gut 18, HTTP/1.1\n\
              URL 1 ja\n\
              Art 3 4\n\
+             Passport 1\n\
+             Anmeldestufe 2\n\
              Entpacken 1\n\
              je Anfrage 1\n\
              gzip: 200 text/plain [klein klein klein klein klein ]\n\

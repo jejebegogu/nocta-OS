@@ -1081,5 +1081,5 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### Netzabrufe für Windows-Programme (2026-12-26)
 - WinHTTP und WinINet rufen Seiten wirklich ab, mit TLS, Proxy, Cookies, Weiterleitungen und WebSocket. Nachweis: Tests
   `winhttp_requests`, `winhttp_and_wininet_tls` und `wininet_requests` in 64 und 32 Bit gegen einen eigenen Server, Unit-Tests in
-  http.rs, nethandle.rs, websocket.rs und weburl.rs. OneNote stellt damit seine ersten Anfragen; seine Anmeldung öffnet sich
-  noch nicht (KI-PE-059, KI-PE-075).
+  http.rs, nethandle.rs, websocket.rs und weburl.rs. OneNote stellt damit seine Anfragen und fragt beim Anmelden
+  Microsofts Einstellungsdienst; weiter ist es in der Testumgebung nicht prüfbar (KI-PE-059, KI-PE-075).
