@@ -446,6 +446,19 @@ unsafe extern "win64" fn RaiseException32(code: u32, flags: u32, n: u32, args: *
     exception32(rec, c)
 }
 
+/// Ausnahme aus einer eingebauten Funktion heraus auslösen, als käme sie vom 32-Bit-Aufrufer. `nargs`: Argumente, die
+/// die Funktion selbst abräumt (stdcall), 0 bei cdecl. Kehrt nur zurück, wenn ein Handler fortsetzen lässt.
+pub(crate) unsafe fn raise(code: u32, nargs: usize) {
+    let mut ctx = vec![0u64; CONTEXT_SIZE.div_ceil(8)];
+    let c = ctx.as_mut_ptr() as usize;
+    caller_context(c, nargs);
+    let mut r = record(code, 0, rd(c, C_EIP), &[]);
+    let rec = r.as_mut_ptr() as usize;
+    // Die Puffer leben weiter, solange exception32 läuft
+    std::mem::forget((ctx, r));
+    exception32(rec, c)
+}
+
 /// RtlUnwind (x86): ruft die Handler bis `target` mit EXCEPTION_UNWINDING auf und hängt ihre
 /// Einträge aus der Kette; kehrt danach normal zurück (eax = ReturnValue).
 unsafe extern "win64" fn RtlUnwind32(target: usize, ip: usize, rec: usize, retval: usize) -> usize {

@@ -2009,6 +2009,25 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-177 · 2026-12-26 · angenommen · Entfernte Aufrufe (RPC) auf eigenem Weg, mit Microsofts Beschreibung der Parameter
+**Kontext:** Dienste von Windows-Programmen sprechen mit ihren Oberflächen über RPC, bei OneNote ist das der ganze
+Installationsdienst. Die Programme bringen Beschreibungen ihrer Parameter mit (Formatketten von MIDL); das Verpacken und der
+Weg zum anderen Prozess sind Sache des Systems.
+**Entscheidung:**
+- **Parameter:** Eine eigene Umsetzung liest die Formatketten so, wie Microsoft sie dokumentiert, und geht jeden Typ in drei
+  Schritten durch: Höchstzahlen, Inhalt, dann alles hinter seinen Zeigern. Dieselbe Umsetzung packt, packt aus und gibt frei.
+  Beim Auspacken wird immer kopiert, jede Länge vorher geprüft und mit den übrigen Parametern verglichen.
+- **Weg:** Unix-Socket im Laufzeitordner des Benutzers, eigener Rahmen aus Schnittstelle, Prozedurnummer und Daten. Der Kernel
+  nennt beiden Seiten den Benutzer der Gegenseite, andere Benutzer weist der Dienst ab. Damit gilt für jede Verbindung die
+  höchste Schutzstufe, wie unter Windows bei ncalrpc. Netzprotokolle lehnt Nocta ab.
+- **Stellvertretung:** RpcImpersonateClient gibt dem Thread ein eigenes Token desselben Benutzers. Mehr Benutzer gibt es nicht.
+- **Fehler** kommen beim Aufrufer als Ausnahme an, wie dokumentiert.
+**Alternativen:** Das Netzformat von Windows (DCE/RPC-Pakete) nachbauen (verworfen: Nocta redet nur mit sich selbst); Umsetzung
+von Wine übernehmen (ausgeschlossen, siehe AGENTS.md); nur die Schnittstelle von Click-to-Run bedienen (verworfen: hilft sonst
+keinem Programm).
+**Folgen:** Neue Datentypen lassen sich einzeln ergänzen; ein unbekannter meldet sich mit Namen statt falsch übertragen zu
+werden (KI-PE-085).
+
 ## D-176 · 2026-12-26 · angenommen · Unterschriebene Kabinette prüft Nocta nach eigener Rechnung
 **Kontext:** Installer von Microsoft laden Kabinette (.cab) nach und nehmen sie nur mit gültiger Unterschrift. Das Format der
 Kabinette ist beschrieben, wo darin eine Unterschrift steht und was sie abdeckt, nicht.
@@ -2097,3 +2116,14 @@ eigener Code nach Microsofts Dokumentation. Direct2D malt über denselben Weg wi
 **Alternativen:** `cosmic-text` (verworfen: kennt weder eingebettete Objekte noch die Einheiten und Maße, die
 DirectWrite herausgibt); GDI-Textausgabe (verworfen: ganze Bildpunkte, kein Formen).
 **Folgen:** KI-PE-054.
+
+## D-177 · 2026-12-26 · angenommen · Bildschirmfoto-Knopf im umgeklappten Laptop
+**Kontext:** Umgeklappt gibt es keine Tasten für Super+Umschalt+S. Der Nutzer will dann oben ein Symbol und die Aufnahme
+mit Finger oder Stift machen.
+**Entscheidung:** Neuer Baustein „Bildschirmfoto“ in der Leiste, zu sehen nur im Tablet-Modus. Bestehende Belegungen
+bekommen ihn einmal ganz links im rechten Bereich dazu (`v=3`), danach lässt er sich wie jeder andere verschieben oder
+entfernen. Er öffnet dieselbe Auswahl wie das Kürzel. `nocta-shot` nimmt echte Berührungen an: Die Übersetzung in
+Mausereignisse hätte einen ruhenden Finger als Rechtsklick gewertet und damit abgebrochen. Während des Fotos wartet das
+automatische Drehen, und der Knopf der Bildschirmtastatur verschwindet, auch vom Bild.
+**Alternativen:** Knopf immer zeigen (verworfen: mit Tastatur unnötig); schwebender Knopf (verdeckt Inhalt).
+**Folgen:** Hängt am Umklapp-Schalter des Geräts (KI-INPUT-003).

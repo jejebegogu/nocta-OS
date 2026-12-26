@@ -12,6 +12,9 @@
 
 #![allow(non_snake_case)]
 
+mod convert;
+pub use convert::exports as more_exports;
+
 use super::handles::{self, Object};
 use super::kernel32::{Bool, FALSE, TRUE};
 use crate::{teb, wow};
@@ -96,8 +99,25 @@ unsafe extern "win64" fn OpenProcessToken(_process: usize, _access: u32, out: *m
     TRUE
 }
 
-/// Threads geben sich nie als ein anderer Benutzer aus: kein eigenes Thread-Token
-unsafe extern "win64" fn OpenThreadToken(_thread: usize, _access: u32, _self: Bool, out: *mut u8) -> Bool {
+thread_local! {
+    /// Arbeitet dieser Thread im Namen eines Anrufers? Das ist zwar immer derselbe Benutzer, der Thread hat dann aber ein
+    /// eigenes Token, und Dienste fragen danach.
+    static IMPERSONATING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub(super) fn impersonate(on: bool) {
+    IMPERSONATING.set(on);
+}
+/// Meint `thread` den aufrufenden Thread (Pseudo-Handle oder eigenes Handle)?
+fn own_thread(thread: usize) -> bool {
+    thread as u32 as i32 == -2 || super::sync::GetThreadId(thread) == super::kernel32::GetCurrentThreadId()
+}
+
+/// Ein eigenes Token hat ein Thread nur, solange er im Namen eines anderen arbeitet
+unsafe extern "win64" fn OpenThreadToken(thread: usize, _access: u32, _self: Bool, out: *mut u8) -> Bool {
+    if !out.is_null() && own_thread(thread) && IMPERSONATING.get() {
+        wow::put_ptr(out, handles::insert(Object::Token));
+        return TRUE;
+    }
     if !out.is_null() {
         wow::put_ptr(out, 0);
     }
@@ -1042,9 +1062,30 @@ extern "win64" fn ImpersonateAnonymousToken(_thread: usize) -> i32 {
     crate::teb::set_last_error(50); // ERROR_NOT_SUPPORTED
     0
 }
-/// Der Thread läuft schon unter der eigenen Kennung
 extern "win64" fn RevertToSelf() -> i32 {
-    1
+    impersonate(false);
+    TRUE
+}
+extern "win64" fn ImpersonateSelf(level: u32) -> i32 {
+    if level > 3 {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    impersonate(true);
+    TRUE
+}
+/// `thread` zeigt auf das Handle, NULL meint den eigenen Thread; ein Token 0 beendet die fremde Kennung
+unsafe extern "win64" fn SetThreadToken(thread: *const u8, token: usize) -> i32 {
+    if !thread.is_null() && !own_thread(wow::get_ptr(thread)) {
+        teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+        return FALSE;
+    }
+    if token != 0 && !is_token(token) {
+        teb::set_last_error(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    impersonate(token != 0);
+    TRUE
 }
 
 pub fn exports() -> super::ExportTable {
@@ -1057,6 +1098,8 @@ pub fn exports() -> super::ExportTable {
         OpenProcessToken,
         ImpersonateAnonymousToken,
         RevertToSelf,
+        ImpersonateSelf,
+        SetThreadToken,
         OpenThreadToken,
         CheckTokenMembership,
         GetTokenInformation,

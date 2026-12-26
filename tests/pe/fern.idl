@@ -1,0 +1,28 @@
+// Schnittstelle für tests/pe/fern.c. Übersetzt mit widl; die Tests prüfen damit jede Art von Parameter, die Nocta
+// überträgt.
+typedef struct { unsigned long eins; unsigned short zwei, drei; byte vier[8]; } Kennung;
+
+[uuid(6d1e6f2c-0b1f-4c55-9a43-5b1d0c3a7e10), version(1.2), pointer_default(unique)]
+interface Fern
+{
+    typedef struct { short klein; long gross; hyper riesig; double komma; } Zahlen;
+    typedef struct { long nummer; [string] wchar_t *name; Zahlen *mehr; } Eintrag;
+    typedef struct { long anzahl; [size_is(anzahl)] long werte[]; } Reihe;
+    typedef struct Knoten { long wert; struct Knoten *weiter; } Knoten;
+    typedef enum { ROT, BLAU = 5 } Farbe;
+    typedef [switch_type(long)] union { [case(1)] long zahl; [case(2)] [string] wchar_t *text; [default] ; } Wahl;
+    typedef struct { long art; [switch_is(art)] Wahl wahl; } Beliebig;
+
+    long Summe([in] handle_t h, [in] long a, [in] short b, [in] hyper c, [in] boolean d, [in] unsigned long e, [in] long f);
+    long Drehen([in] handle_t h, [in, string] const wchar_t *text, [out, string] wchar_t **aus);
+    long Laenge([in] handle_t h, [in, unique, string] const wchar_t *text, [in, string] const char *schmal);
+    long Fuellen([in] handle_t h, [in] long platz, [out] long *benutzt, [out, size_is(platz), length_is(*benutzt)] byte *puffer);
+    long Struktur([in] handle_t h, [in] Zahlen wert, [in, out] Zahlen *aendern, [in] Kennung *id);
+    long Text([in] handle_t h, [in] Eintrag *ein, [out] Eintrag *aus);
+    long Offen([in] handle_t h, [in] Reihe *reihe, [in] long n, [in, size_is(n), string] wchar_t *namen[]);
+    long Kette([in] handle_t h, [in] Knoten *erster);
+    Farbe Farbig([in] handle_t h, [in] Farbe f, [in] Beliebig *b);
+    long Bereich([in] handle_t h, [in, range(0, 10)] long n);
+    long Fehler([in] handle_t h);
+    void Ende([in] handle_t h);
+}

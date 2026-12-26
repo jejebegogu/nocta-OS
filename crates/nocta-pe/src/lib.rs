@@ -12,6 +12,16 @@
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 compile_error!("nocta-pe unterstützt nur x86-64-Linux");
 
+/// Diagnose auf stderr. Anders als die Fassung von std bricht sie nie ab: Windows-Programme erben stderr von ihrem
+/// Elternprozess, und endet der zuerst (so machen es Installer), liest niemand mehr mit. Ein verlorener Hinweis darf das
+/// Programm dann nicht beenden.
+macro_rules! eprintln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = std::writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 pub mod builtin;
 pub mod calltrace64;
 pub mod cmd;

@@ -101,9 +101,6 @@ extern "win64" fn LsaClose(_a0: usize) -> i32 {
 extern "win64" fn LsaOpenPolicy(_a0: usize, _a1: usize, _a2: u32, _a3: usize) -> i32 {
     STATUS_NOT_SUPPORTED
 }
-extern "win64" fn SetThreadToken(_a0: usize, _a1: usize) -> i32 {
-    no()
-}
 extern "win64" fn SetTokenInformation(_a0: usize, _a1: i32, _a2: usize, _a3: u32) -> i32 {
     no()
 }
@@ -695,9 +692,6 @@ extern "win64" fn ExtractAssociatedIconW(_a0: usize, _a1: usize, _a2: usize) -> 
 
 // ---- shlwapi: Dateiströme und Registry-Reste ----------------------------------------------------
 
-extern "win64" fn SHCreateStreamOnFileEx(_a0: usize, _a1: u32, _a2: u32, _a3: i32, _a4: usize, _a5: usize) -> i32 {
-    E_NOTIMPL
-}
 extern "win64" fn SHDeleteEmptyKeyW(_a0: usize, _a1: usize) -> u32 {
     NOT_SUPPORTED
 }
@@ -839,7 +833,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             LsaAddAccountRights,
             LsaClose,
             LsaOpenPolicy,
-            SetThreadToken,
             SetTokenInformation,
             ImpersonateNamedPipeClient,
             CreateProcessWithLogonW,
@@ -1009,7 +1002,7 @@ pub fn exports(dll: &str) -> super::ExportTable {
             Shell_NotifyIconGetRect,
             ExtractAssociatedIconW
         ],
-        "shlwapi" => t![SHCreateStreamOnFileEx, SHDeleteEmptyKeyW, UrlCreateFromPathW],
+        "shlwapi" => t![SHDeleteEmptyKeyW, UrlCreateFromPathW],
         "tbs" => t![Tbsi_GetDeviceInfo, Tbsip_Submit_Command],
         "tdh" => t![TdhGetEventInformation],
         "uiautomationcore" => t![UiaDisconnectProvider],

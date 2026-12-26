@@ -231,7 +231,7 @@ type Times = [u64; 4];
 /// Zeiten beendeter Prozesse: Windows gibt sie heraus, solange es ein Handle gibt, /proc nur bis zum Abholen
 static FINISHED: std::sync::Mutex<std::collections::BTreeMap<u32, Times>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-fn process_times(pid: u32) -> Option<Times> {
+pub(super) fn process_times(pid: u32) -> Option<Times> {
     let ((s, ns), user, kernel) = proc_stat_times(&format!("/proc/{pid}/stat"))?;
     Some([filetime(s, ns), 0, kernel, user])
 }
