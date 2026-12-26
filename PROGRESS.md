@@ -36,6 +36,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Penumbra hochkant
+- Hochkant (1200 × 1920 und mit Zoom 1,5) durchgesehen. Beim Drehen steht die Werkzeugleiste sofort am Platz, statt halb aus
+  dem Bild zu fahren; in schmalen Fenstern passt ihre zweite Zeile ganz hinein. Vergrößert bleibt die Mitte in der Mitte.
+  Vokabelkarten nutzen hochkant die Breite.
+- Nachweis: Test `turnsUpright`, dazu headless gedreht angesehen. Am Gerät noch ungesehen.
+
 ### 2026-12-26 · Penumbra: Blatt über den Rand hinaus schieben
 - Zur Seite gewischt (Finger, zwei Finger, Touchpad, Hand) gibt der Rand nach kurzem Zug nach, bis er kurz vor der Mitte liegt.
   So bleibt die Hand beim Schreiben am rechten Rand liegen. Das Blatt bleibt dort, auch beim Blättern; zurückgeschoben rastet
