@@ -19,7 +19,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-170, D-171)
+### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-172, D-173)
 - Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
   Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen. DirectWrite setzt Text: Umbruch, Kürzung, Schreibrichtung.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
@@ -53,6 +53,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: headless mit echtem `melden.sh` und nachgestelltem `systemctl` durchgeklickt; die Starter stehen im
   Startmenü, ohne sich neu anzumelden. Mit der echten VM am PC noch ungesehen.
 
+### 2026-12-26 · Ton mit Echtzeit-Vorrang, Azahar startet auf NVIDIA mit Vulkan (D-167)
+- rtkit im Abbild und als Abhängigkeit von nocta-desktop; im Boot-Test hat PipeWire Echtzeit-Stufe 20 (`ton=ok`).
+- Azahar 2127.1.1 im headless-Compositor mit nachgestelltem NVIDIA-EGL: vorher die Meldung vom Haupt-PC, mit dem Startwert
+  startet es ohne sie. Test `azahar_gets_vulkan_on_nvidia_once`. Auf der echten Karte noch nicht geprüft.
 ### 2026-12-25 · Umbra: aktiver Tab violett, Titel „Umbra“
 - Der Rand des aktiven Tabs läuft wie Adressleiste und Suchfeld von Türkis nach Violett statt nach Koralle.
 - Hover-Flächen von „+“ und Tabsuche waren abgeschnitten bzw. eckig, jetzt ganze Kreise; ein Tooltip über der
@@ -67,6 +71,17 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
   Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
   samt Kürzel und Knopf beim nächsten Start.
+
+### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-171)
+- `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
+- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
+  aber Pakete laden langsamer).
+
+### 2026-12-25 · Dateien hängt nicht mehr, Passwortabfrage bleibt vorn (D-170)
+- Einhängen, Auswerfen, Kopieren und Verschieben laufen im Hintergrund, Kopieren mit Balken und Abbrechen.
+- Passwortfenster liegt über allem und nennt den Anlass auf Deutsch und Englisch.
+- Nachweis: `fs-test` (offene Passwortfrage, Abbruch, Verschieben über Laufwerksgrenzen), `password_dialog_stays_on_top`,
+  `dialog-test`; headless 4 GB kopiert und dabei Ordner gewechselt. Echte Hardware offen (KI-FILES-010).
 
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.

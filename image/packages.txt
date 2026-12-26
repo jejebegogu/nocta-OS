@@ -36,6 +36,8 @@ xwayland
 pipewire
 pipewire-pulse
 wireplumber
+# Echtzeit-Vorrang für den Ton (D-167): ohne rtkit knackt er, sobald andere Programme viel rechnen
+rtkit
 # Ton für Windows-Programme (nocta-pe, D-068)
 libpulse0
 # Eigene Systemklänge aus MP3, M4A, OGG … (nocta-ctl sound import, D-062)

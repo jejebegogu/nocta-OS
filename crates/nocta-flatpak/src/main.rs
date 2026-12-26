@@ -133,6 +133,12 @@ fn desktop_file(id: &str) -> Option<String> {
     p.exists().then(|| p.to_string_lossy().into_owned())
 }
 
+/// Startwerte für Apps, die ohne sie nicht laufen (D-167). Scheitert das, ist die App trotzdem installiert.
+fn app_defaults(id: &str) {
+    let script = std::env::var("NOCTA_APP_DEFAULTS").unwrap_or_else(|_| "/usr/lib/nocta/app-defaults".into());
+    let _ = Command::new(script).arg(id).stdout(Stdio::null()).status();
+}
+
 /// install/update/uninstall: flatpak-Ausgabe zeilenweise in Fortschritt übersetzen. `app`: bei
 /// install die App, deren Desktop-Eintrag und Startbefehl in die done-Zeile kommen.
 fn run_with_progress(args: &[&str], done: &str, app: Option<&str>) {
@@ -163,6 +169,7 @@ fn run_with_progress(args: &[&str], done: &str, app: Option<&str>) {
     match child.wait() {
         Ok(s) if s.success() => match app {
             Some(id) => {
+                app_defaults(id);
                 println!(
                     "{}",
                     json!({"stage": "done", "progress": 1.0, "message": done, "desktop": desktop_file(id), "exec": format!("flatpak run {id}")})

@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
-# Lässt einen Stand von main auf dem PC des Nutzers bauen und holt das fertige Paket ab (D-149).
-#   packaging/pc-bau/warten.sh SHA ZIEL_VERZ
-# Schreibt gebaut=true nach $GITHUB_OUTPUT, wenn das geprüfte Paket in ZIEL_VERZ liegt. Klappt etwas
-# nicht (PC aus, kein Token, Bau gescheitert), endet das Skript trotzdem mit 0 und ohne gebaut=true;
-# dann baut GitHub selbst. GH_TOKEN: Token nur für nocta-bau (Actions schreiben, Administration lesen).
+# Lässt einen Stand auf dem PC des Nutzers bauen oder testen und wartet auf das Ergebnis (D-149, D-171).
+#   packaging/pc-bau/warten.sh bau SHA ZIEL_VERZ   Update bauen und testen, Paket nach ZIEL_VERZ holen
+#   packaging/pc-bau/warten.sh test SHA            Tests eines eigenen Zweigs
+#   packaging/pc-bau/warten.sh mitlesen SHA        dasselbe, aber nur auf einen schon geschickten Test warten
+# Schreibt gebaut=true nach $GITHUB_OUTPUT, wenn alles geklappt hat. Klappt etwas nicht (PC aus oder
+# beschäftigt, kein Token, Lauf gescheitert), endet das Skript trotzdem mit 0 und ohne gebaut=true;
+# dann macht GitHub es selbst. GH_TOKEN: Token nur für nocta-bau (Actions schreiben, Administration lesen).
 set -uo pipefail
-SHA=$1 ZIEL=$2
+ART=$1 SHA=$2 ZIEL=${3:-}
 REPO="${NOCTA_BAU_REPO:-jejebegogu/nocta-bau}"
-TAKT="${NOCTA_BAU_TAKT:-15}"              # Sekunden zwischen zwei Abfragen
-START_FRIST="${NOCTA_BAU_START_FRIST:-180}"   # so lange darf der PC den Auftrag liegen lassen
-BAU_FRIST="${NOCTA_BAU_FRIST:-3600}"
+TAKT="${NOCTA_BAU_TAKT:-10}"   # Sekunden zwischen zwei Abfragen
+case "$ART" in
+    # So lange darf ein Auftrag liegen bleiben, bevor GitHub übernimmt, und so lange darf er laufen
+    bau) START_FRIST="${NOCTA_BAU_START_FRIST:-600}" FRIST="${NOCTA_BAU_FRIST:-3600}" NAME=Bau ;;
+    test | mitlesen) START_FRIST="${NOCTA_BAU_START_FRIST:-240}" FRIST="${NOCTA_BAU_FRIST:-2400}" NAME=Test ;;
+    *) echo "Aufruf: warten.sh bau SHA ZIEL | test SHA | mitlesen SHA" >&2; exit 2 ;;
+esac
 RUN=""
 
-github_baut() {
-    echo "::notice::GitHub baut selbst: $1"
-    if [[ -n "$RUN" ]]; then gh api -X POST "repos/$REPO/actions/runs/$RUN/cancel" >/dev/null 2>&1; fi
+github_macht() {
+    echo "::notice::GitHub macht es selbst: $1"
+    # Wer nur mitliest, bricht den fremden Lauf nicht ab
+    if [[ -n "$RUN" && "$ART" != mitlesen ]]; then gh api -X POST "repos/$REPO/actions/runs/$RUN/cancel" >/dev/null 2>&1; fi
     exit 0
 }
 pc_an() {
@@ -22,48 +29,72 @@ pc_an() {
     [[ "$(gh api "repos/$REPO/actions/runners?per_page=100" \
         --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "nocta-pc"))] | length' 2>/dev/null)" =~ ^[1-9] ]]
 }
+finde() {   # neuester Lauf, dessen Titel $1 enthält
+    gh api "repos/$REPO/actions/runs?event=workflow_dispatch&per_page=50" \
+        --jq "[.workflow_runs[] | select(.display_title | contains(\"$1\"))][0].id // empty" 2>/dev/null
+}
 
-[[ -n "${GH_TOKEN:-}" ]] || github_baut "PC-Bau ist nicht eingerichtet (Secret NOCTA_BAU_TOKEN fehlt)"
-pc_an || github_baut "der PC ist aus oder das Token abgelaufen"
+[[ -n "${GH_TOKEN:-}" ]] || github_macht "der PC ist nicht eingerichtet (Secret NOCTA_BAU_TOKEN fehlt)"
+pc_an || github_macht "der PC ist aus oder das Token abgelaufen"
 
-KENNUNG="${GITHUB_RUN_ID:-lokal}-${GITHUB_RUN_ATTEMPT:-1}-$RANDOM"
-gh api -X POST "repos/$REPO/actions/workflows/bauen.yml/dispatches" -f ref=main \
-    -f "inputs[sha]=$SHA" -f "inputs[kennung]=$KENNUNG" ${NOCTA_BAU_RUNNER:+-f "inputs[runner]=$NOCTA_BAU_RUNNER"} >/dev/null \
-    || github_baut "der Auftrag ließ sich nicht abschicken"
+if [[ "$ART" == mitlesen ]]; then
+    SUCHE="Test $SHA "
+else
+    if [[ "$ART" == test ]]; then
+        # Tests stellen sich nicht lange an: baut der PC gerade ein Update oder wartet schon ein Auftrag, geht es bei GitHub schneller
+        belegt=$(gh api "repos/$REPO/actions/runs?per_page=30" --jq '[.workflow_runs[] | select(.status == "queued" or .status == "pending" or (.status == "in_progress" and (.display_title | startswith("Bau "))))] | length' 2>/dev/null)
+        [[ "${belegt:-0}" == 0 ]] || github_macht "der PC ist gerade beschäftigt"
+    fi
+    KENNUNG="${GITHUB_RUN_ID:-lokal}-${GITHUB_RUN_ATTEMPT:-1}-$RANDOM"
+    SUCHE="$NAME $SHA ($KENNUNG)"
+    gh api -X POST "repos/$REPO/actions/workflows/bauen.yml/dispatches" -f ref="${NOCTA_BAU_REF:-main}" -f "inputs[art]=$ART" \
+        -f "inputs[sha]=$SHA" -f "inputs[kennung]=$KENNUNG" ${NOCTA_BAU_RUNNER:+-f "inputs[runner]=$NOCTA_BAU_RUNNER"} >/dev/null \
+        || github_macht "der Auftrag ließ sich nicht abschicken"
+fi
 
 anfang=$SECONDS aus=0 status=""
 while :; do
     sleep "$TAKT"
-    if [[ -z "$RUN" ]]; then
-        RUN=$(gh api "repos/$REPO/actions/runs?event=workflow_dispatch&per_page=30" \
-            --jq "[.workflow_runs[] | select(.display_title | contains(\"$KENNUNG\"))][0].id // empty" 2>/dev/null) || RUN=""
-    fi
+    [[ -n "$RUN" ]] || RUN=$(finde "$SUCHE") || RUN=""
     if [[ -n "$RUN" ]]; then
         # Eine einzelne gescheiterte Abfrage ändert nichts am letzten bekannten Stand
         neu=$(gh api "repos/$REPO/actions/runs/$RUN" --jq '.status + " " + (.conclusion // "")' 2>/dev/null) && status=$neu
+    elif [[ "$ART" == mitlesen && $((SECONDS - anfang)) -ge "${NOCTA_BAU_SUCH_FRIST:-90}" ]]; then
+        github_macht "zu diesem Commit läuft kein Test auf dem PC"
     fi
     case "$status" in
         "completed success") break ;;
-        completed*) RUN=""; github_baut "der Bau auf dem PC ist gescheitert (${status#completed })" ;;
+        "completed failure")
+            # Das Protokoll liegt im privaten Repo; das Ende davon hierher, damit man die Ursache sieht
+            job=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "failure")][0].id // empty' 2>/dev/null)
+            if [[ -n "$job" ]]; then
+                echo "::group::Protokoll vom PC (Ende)"
+                gh api "repos/$REPO/actions/jobs/$job/logs" 2>/dev/null | tail -n 200
+                echo "::endgroup::"
+            fi
+            RUN=""; github_macht "auf dem PC gescheitert, zur Sicherheit nochmal bei GitHub" ;;
+        completed*) RUN=""; github_macht "der Lauf auf dem PC wurde abgebrochen (${status#completed })" ;;
         in_progress*)
             if pc_an; then aus=0; else aus=$((aus + 1)); fi
-            [[ $aus -lt 4 ]] || github_baut "der PC ist mitten im Bau ausgegangen" ;;
-        *) [[ $((SECONDS - anfang)) -lt $START_FRIST ]] || github_baut "der PC hat den Auftrag nicht angenommen" ;;
+            [[ $aus -lt 4 ]] || github_macht "der PC ist mittendrin ausgegangen" ;;
+        *) [[ $((SECONDS - anfang)) -lt $START_FRIST ]] || github_macht "der PC hat den Auftrag nicht angenommen" ;;
     esac
-    [[ $((SECONDS - anfang)) -lt $BAU_FRIST ]] || github_baut "der PC braucht zu lange"
+    [[ $((SECONDS - anfang)) -lt $FRIST ]] || github_macht "der PC braucht zu lange"
 done
-echo "Auf dem PC gebaut in $((SECONDS - anfang)) s (Lauf $RUN)"
+echo "Auf dem PC erledigt, gewartet: $((SECONDS - anfang)) s (Lauf $RUN)"
 
-fertig=$RUN; RUN=""   # ab hier gibt es nichts mehr abzubrechen
-artefakt=$(gh api "repos/$REPO/actions/runs/$fertig/artifacts" --jq '[.artifacts[] | select(.name == "nocta-deb")][0].id // empty' 2>/dev/null)
-[[ -n "$artefakt" ]] || github_baut "das Paket vom PC fehlt"
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-gh api "repos/$REPO/actions/artifacts/$artefakt/zip" > "$tmp/deb.zip" && unzip -q "$tmp/deb.zip" -d "$tmp/deb" \
-    || github_baut "das Paket ließ sich nicht herunterladen"
-pakete=("$tmp"/deb/nocta-desktop_*_amd64.deb)
-[[ ${#pakete[@]} -eq 1 && "$(dpkg-deb -f "${pakete[0]}" Package 2>/dev/null)" == nocta-desktop ]] \
-    || github_baut "vom PC kam kein gültiges Paket"
-mkdir -p "$ZIEL" && cp "${pakete[0]}" "$ZIEL/" || github_baut "das Paket ließ sich nicht ablegen"
-# Privater Artefakt-Speicher ist knapp (500 MB), das Paket liegt jetzt hier
-gh api -X DELETE "repos/$REPO/actions/artifacts/$artefakt" >/dev/null 2>&1
+if [[ "$ART" == bau ]]; then
+    fertig=$RUN; RUN=""   # ab hier gibt es nichts mehr abzubrechen
+    artefakt=$(gh api "repos/$REPO/actions/runs/$fertig/artifacts" --jq '[.artifacts[] | select(.name == "nocta-deb")][0].id // empty' 2>/dev/null)
+    [[ -n "$artefakt" ]] || github_macht "das Paket vom PC fehlt"
+    tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
+    { gh api "repos/$REPO/actions/artifacts/$artefakt/zip" > "$tmp/deb.zip" && unzip -q "$tmp/deb.zip" -d "$tmp/deb"; } \
+        || github_macht "das Paket ließ sich nicht herunterladen"
+    pakete=("$tmp"/deb/nocta-desktop_*_amd64.deb)
+    [[ ${#pakete[@]} -eq 1 && "$(dpkg-deb -f "${pakete[0]}" Package 2>/dev/null)" == nocta-desktop ]] \
+        || github_macht "vom PC kam kein gültiges Paket"
+    { mkdir -p "$ZIEL" && cp "${pakete[0]}" "$ZIEL/"; } || github_macht "das Paket ließ sich nicht ablegen"
+    # Privater Artefakt-Speicher ist knapp (500 MB), das Paket liegt jetzt hier
+    gh api -X DELETE "repos/$REPO/actions/artifacts/$artefakt" >/dev/null 2>&1
+fi
 echo "gebaut=true" >> "${GITHUB_OUTPUT:-/dev/stdout}"

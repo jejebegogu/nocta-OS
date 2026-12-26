@@ -1206,7 +1206,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IsMouseInPointerEnabled (nein), EnableMouseInPointer (lehnt Einschalten ab). **imm32:** ImmDisableIME. **shlwapi:**
   PathIsFileSpecA/W. **vcruntime140:** __AdjustPointer, __C_specific_handler_noexcept. **ucrtbase,
   api-ms-win-crt-private:** alle Laufzeitfunktionen auch mit dem Vorsatz `_o_`. Grenzen: KI-PE-053, KI-PE-075.
-- **Grafik vom Prozessor (2026-12-26, D-170, Test `software_graphics`, 64/32 Bit):** **d3d10_1, d3d10:**
+- **Grafik vom Prozessor (2026-12-26, D-172, Test `software_graphics`, 64/32 Bit):** **d3d10_1, d3d10:**
   D3D10CreateDevice1, D3D10CreateDevice für D3D10_DRIVER_TYPE_WARP; Texturen, Puffer, Ansichten, Zustände, Shader der
   Modelle 4.0 und 4.1, Dreiecke mit Mischung und Ausschnitt. Eine Grafikkarte melden sie nicht. **dxgi:** IDXGIDevice1,
   IDXGIAdapter1, IDXGIFactory2, IDXGISurface1, IDXGISwapChain1, IDXGIResource. **d2d1:** D2D1CreateFactory (auch Ordinalzahl 1),
@@ -1216,7 +1216,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   bewegte Geometrien; Farb-, Verlaufs- und Bildpinsel, Stricharten, Ebenen, DrawGlyphRun. **windowscodecs:**
   WICCreateImagingFactory_Proxy, WICConvertBitmapSource; IWICImagingFactory mit Bildern, Umrechnen, Skalieren,
   Ausschneiden, Drehen, IWICStream und Lesern für PNG, JPEG, GIF und BMP. Grenzen: KI-PE-077, KI-PE-078.
-- **Textsatz (2026-12-26, D-171, Test `text_layout`, 64/32 Bit):** **dwrite:** CreateTextFormat, CreateTextLayout,
+- **Textsatz (2026-12-26, D-173, Test `text_layout`, 64/32 Bit):** **dwrite:** CreateTextFormat, CreateTextLayout,
   CreateGdiCompatibleTextLayout, CreateEllipsisTrimmingSign, CreateTypography, CreateTextAnalyzer mit IDWriteTextFormat bis
   IDWriteTextFormat2, IDWriteTextLayout bis IDWriteTextLayout3, IDWriteTypography und IDWriteTextAnalyzer bis
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.

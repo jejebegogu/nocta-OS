@@ -216,7 +216,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-078** · Bilder über WIC (windowscodecs, seit 2026-12-26): liest PNG, JPEG, GIF und BMP, speichert aber nichts
   (kein Encoder). Umrechnen und Skalieren geschehen sofort statt erst beim Abholen. Bilder mit Farbtabelle kommen schon
   aufgelöst an, Farbprofile und Metadaten (EXIF, auch die Drehung) werden übergangen.
-- **KI-PE-077** · Direct2D und Direct3D 10 (seit 2026-12-26): Alles malt der Prozessor (D-170), eine Grafikkarte wird nicht
+- **KI-PE-077** · Direct2D und Direct3D 10 (seit 2026-12-26): Alles malt der Prozessor (D-172), eine Grafikkarte wird nicht
   gemeldet. In Direct2D fehlen Effekte (auch eigene), Befehlslisten, Meshes, Farbprofile, Metadateien, Druck, der
   Mischmodus MASK_INVERT und das Verknüpfen, Vergleichen und Zerlegen von Geometrien. Schrift nur grau geglättet, nicht mit
   Farbkanten. Direct3D 11 und 12 fehlen ganz.
@@ -1038,3 +1038,14 @@ X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelt
 Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headless mit nachgestelltem Schalter. Warum der
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
+
+## KI-AUDIO-003 · Knackender Ton in Azahar: Wirkung am Haupt-PC offen (2026-12-26)
+PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
+100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
+selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
+
+## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
+- Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.
+- Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine
+  halbe Datei am Ziel zurücklassen.
+- Der Papierkorb arbeitet weiter direkt im Fenster.
