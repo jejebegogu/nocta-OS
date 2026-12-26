@@ -1135,13 +1135,12 @@ unsafe extern "win64" fn WTSQuerySessionInformationW(_server: usize, _session: u
     teb::set_last_error(ERROR_NOT_SUPPORTED);
     FALSE
 }
-extern "win64" fn WTSFreeMemory(_p: usize) {}
 
 pub fn wtsapi32_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, WTSQuerySessionInformationW, WTSFreeMemory]
+    t![WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, WTSQuerySessionInformationW]
 }
 
 pub fn exports() -> super::ExportTable {

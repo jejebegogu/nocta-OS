@@ -1,5 +1,5 @@
 #![allow(non_snake_case)]
-//! rpcrt4.dll: eindeutige Kennungen (UUID). Entfernte Aufrufe (RPC) gibt es nicht.
+//! rpcrt4.dll: eindeutige Kennungen (UUID). Entfernte Aufrufe stehen in `rpc.rs`.
 //!
 //! Quelle: Microsoft-Dokumentation „UuidCreate“, „UuidToStringW“, „UuidFromStringW“,
 //! „RpcStringFreeW“, „UuidCompare“, „UuidHash“; Aufbau der Kennungen nach RFC 9562.

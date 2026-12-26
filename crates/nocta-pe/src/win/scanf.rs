@@ -192,15 +192,34 @@ enum Len {
     Size,
 }
 
-/// Kern des Scanners. `wide_default` ist für spätere wscanf-Varianten reserviert.
+/// Kern des Scanners. Mit `secure` (sscanf_s) steht hinter jedem Zeiger für `s`, `c` und `[` die Größe des Puffers.
 ///
 /// # Safety
 /// Schreibt über Zeiger aus `args`.
-pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) -> i32 {
+pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource, secure: bool) -> i32 {
     let mut sc = Scan { inp, count: 0 };
     let mut assigned = 0;
     let mut any_conv = false;
     let mut i = 0;
+    // Text ablegen; passt er nicht in den angegebenen Puffer, wird der geleert und das Lesen endet
+    macro_rules! put {
+        ($len:expr, $txt:expr, $end:expr) => {{
+            let p = args.next_word() as usize;
+            if secure {
+                let cap = args.next_word() as u32 as usize;
+                let units = if $len == Len::L { String::from_utf8_lossy($txt).encode_utf16().count() } else { $txt.len() };
+                if units + $end as usize > cap {
+                    if cap > 0 {
+                        store_str(p, $len, b"", true);
+                    }
+                    super::msvcrt::set_errno_pub(libc::ENOMEM);
+                    return assigned;
+                }
+            }
+            store_str(p, $len, $txt, $end);
+            assigned += 1;
+        }};
+    }
     macro_rules! fail {
         () => {
             return if !any_conv && sc.inp.next().is_none() { EOF } else { assigned }
@@ -291,7 +310,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 any_conv = true;
                 if !suppress {
                     let v = parse_int(&txt, b);
-                    let len = if conv == b'p' { Len::Ll } else { len };
+                    let len = if conv == b'p' { Len::Size } else { len };
                     store_int(args.next_word() as usize, len, v);
                     assigned += 1;
                 }
@@ -328,8 +347,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_word() as usize, len, &txt, true);
-                    assigned += 1;
+                    put!(len, &txt, true);
                 }
             }
             b'c' => {
@@ -340,8 +358,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_word() as usize, len, &txt, false);
-                    assigned += 1;
+                    put!(len, &txt, false);
                 }
             }
             b'[' => {
@@ -378,8 +395,7 @@ pub unsafe fn scan(fmt: &[u8], inp: &mut dyn Input, args: &mut dyn ArgSource) ->
                 }
                 any_conv = true;
                 if !suppress {
-                    store_str(args.next_word() as usize, len, &txt, true);
-                    assigned += 1;
+                    put!(len, &txt, true);
                 }
             }
             _ => return assigned, // unbekannte Umwandlung: abbrechen wie die CRT
@@ -392,6 +408,7 @@ unsafe fn store_int(p: usize, len: Len, v: i128) {
     match len {
         Len::Hh => *(p as *mut u8) = v as u8,
         Len::H => *(p as *mut u16) = v as u16,
+        Len::Size if crate::wow::active() => *(p as *mut u32) = v as u32,
         Len::Ll | Len::Size => *(p as *mut u64) = v as u64,
         _ => *(p as *mut u32) = v as u32, // auch %ld: long ist 32 Bit
     }
@@ -418,23 +435,26 @@ unsafe fn store_str(p: usize, len: Len, txt: &[u8], terminate: bool) {
 pub(crate) unsafe extern "win64" fn vsscanf_impl(s: *const u8, fmt: *const u8, va: *const u64) -> i32 {
     let b = super::cstr_bytes(s);
     let mut inp = StrInput::new(s, b.len());
-    scan(super::cstr_bytes(fmt), &mut inp, &mut VaList(va))
+    scan(super::cstr_bytes(fmt), &mut inp, &mut VaList(va), false)
 }
 pub(crate) unsafe extern "win64" fn vfscanf_impl(f: usize, fmt: *const u8, va: *const u64) -> i32 {
-    scan(super::cstr_bytes(fmt), &mut FileInput(f), &mut VaList(va))
+    scan(super::cstr_bytes(fmt), &mut FileInput(f), &mut VaList(va), false)
 }
 pub(crate) unsafe extern "win64" fn vscanf_impl(fmt: *const u8, va: *const u64) -> i32 {
     vfscanf_impl(super::msvcrt::std_file(0), fmt, va)
 }
 
+/// _CRT_INTERNAL_SCANF_SECURECRT
+const SECURE: u64 = 1;
+
 // UCRT: (options, Puffer, Länge, Format, Locale, va_list)
-unsafe extern "win64" fn __stdio_common_vsscanf(_opt: u64, s: *const u8, n: usize, fmt: *const u8, _loc: usize, va: *const u64) -> i32 {
+unsafe extern "win64" fn __stdio_common_vsscanf(opt: u64, s: *const u8, n: usize, fmt: *const u8, _loc: usize, va: *const u64) -> i32 {
     let len = if n == usize::MAX { super::cstr_bytes(s).len() } else { n.min(super::cstr_bytes(s).len()) };
     let mut inp = StrInput::new(s, len);
-    scan(super::cstr_bytes(fmt), &mut inp, &mut VaList(va))
+    scan(super::cstr_bytes(fmt), &mut inp, &mut VaList(va), opt & SECURE != 0)
 }
-unsafe extern "win64" fn __stdio_common_vfscanf(_opt: u64, f: usize, fmt: *const u8, _loc: usize, va: *const u64) -> i32 {
-    scan(super::cstr_bytes(fmt), &mut FileInput(f), &mut VaList(va))
+unsafe extern "win64" fn __stdio_common_vfscanf(opt: u64, f: usize, fmt: *const u8, _loc: usize, va: *const u64) -> i32 {
+    scan(super::cstr_bytes(fmt), &mut FileInput(f), &mut VaList(va), opt & SECURE != 0)
 }
 
 macro_rules! variadic {
@@ -460,9 +480,78 @@ variadic!(sscanf, vsscanf_impl, "r8", 2);
 variadic!(fscanf, vfscanf_impl, "r8", 2);
 variadic!(scanf, vscanf_impl, "rdx", 1);
 
+/// Breites Muster als UTF-8: `s`, `c` und `[` ohne Längenangabe meinen hier breite Zeichen, `S` und `C` schmale
+fn wide_format(fmt: &[u16]) -> Vec<u8> {
+    let f: Vec<char> = String::from_utf16_lossy(fmt).chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < f.len() {
+        out.push(f[i]);
+        i += 1;
+        if f[i - 1] != '%' {
+            continue;
+        }
+        let start = i;
+        while i < f.len() && (f[i] == '*' || f[i].is_ascii_digit()) {
+            i += 1;
+        }
+        let sized = i;
+        while i < f.len() && matches!(f[i], 'h' | 'l' | 'w' | 'L' | 'z' | 'j' | 't' | 'I') {
+            i += 1;
+            if f[i - 1] == 'I' && (f[i..].starts_with(&['6', '4']) || f[i..].starts_with(&['3', '2'])) {
+                i += 2;
+            }
+        }
+        out.extend(&f[start..sized]);
+        let Some(&conv) = f.get(i) else { break };
+        i += 1;
+        let how: String = f[sized..i - 1].iter().collect();
+        match conv {
+            's' | 'c' | '[' => {
+                out.push_str(if how == "h" { "" } else { "l" });
+                out.push(conv);
+            }
+            'S' | 'C' => {
+                out.push_str(if how == "l" { "l" } else { "" });
+                out.push(conv.to_ascii_lowercase());
+            }
+            _ => {
+                out.push_str(&how);
+                out.push(conv);
+            }
+        }
+        if conv == '[' {
+            // Die Menge selbst enthält keine Umwandlungen
+            while i < f.len() {
+                out.push(f[i]);
+                i += 1;
+                if f[i - 1] == ']' && !matches!(f[i - 2], '[' | '^') {
+                    break;
+                }
+            }
+        }
+    }
+    out.into_bytes()
+}
+unsafe fn scan_wide(s: *const u16, n: usize, fmt: *const u16, va: *const u64, secure: bool) -> i32 {
+    let text = std::slice::from_raw_parts(s, super::wstr_len(s).min(n));
+    let text = String::from_utf16_lossy(text);
+    let mut inp = StrInput::new(text.as_ptr(), text.len());
+    let fmt = wide_format(std::slice::from_raw_parts(fmt, super::wstr_len(fmt)));
+    scan(&fmt, &mut inp, &mut VaList(va), secure)
+}
+unsafe extern "win64" fn __stdio_common_vswscanf(opt: u64, s: *const u16, n: usize, fmt: *const u16, _loc: usize, va: *const u64) -> i32 {
+    scan_wide(s, n, fmt, va, opt & SECURE != 0)
+}
+pub(crate) unsafe extern "win64" fn vswscanf_impl(s: *const u16, fmt: *const u16, va: *const u64) -> i32 {
+    scan_wide(s, usize::MAX, fmt, va, false)
+}
+variadic!(swscanf, vswscanf_impl, "r8", 2);
+
 pub fn msvcrt_exports() -> ExportTable {
     vec![
         ("sscanf", sscanf as *const () as usize),
+        ("swscanf", swscanf as *const () as usize),
+        ("vswscanf", vswscanf_impl as *const () as usize),
         ("fscanf", fscanf as *const () as usize),
         ("scanf", scanf as *const () as usize),
         ("vsscanf", vsscanf_impl as *const () as usize),
@@ -473,6 +562,7 @@ pub fn msvcrt_exports() -> ExportTable {
 pub fn ucrt_exports() -> ExportTable {
     vec![
         ("__stdio_common_vsscanf", __stdio_common_vsscanf as *const () as usize),
+        ("__stdio_common_vswscanf", __stdio_common_vswscanf as *const () as usize),
         ("__stdio_common_vfscanf", __stdio_common_vfscanf as *const () as usize),
     ]
 }
@@ -485,7 +575,7 @@ mod tests {
         let mut s = input.to_vec();
         s.push(0);
         let mut inp = StrInput::new(s.as_ptr(), input.len());
-        scan(fmt, &mut inp, &mut ptrs.into_iter())
+        scan(fmt, &mut inp, &mut ptrs.into_iter(), false)
     }
 
     #[test]

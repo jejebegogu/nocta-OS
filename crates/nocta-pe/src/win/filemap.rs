@@ -139,7 +139,7 @@ pub(super) fn describe(h: usize) -> Option<(u64, bool)> {
 
 fn key(name: &str) -> String {
     let n = name.strip_prefix("Local\\").or_else(|| name.strip_prefix("Global\\")).unwrap_or(name);
-    n.to_lowercase()
+    super::clientparts::in_namespace(n).to_lowercase()
 }
 
 // ---- Namen über Prozesse hinweg ------------------------------------------------------------------

@@ -215,6 +215,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-085** · Entfernte Aufrufe (RPC, seit 2026-12-26): nur zwischen Windows-Programmen in Nocta, über ncalrpc und ncacn_np
+  auf dem eigenen Rechner. Netzprotokolle, dynamische Endpunkte (Endpoint Mapper), asynchrone Aufrufe, Pipes,
+  Kontext-Handles, Schnittstellen als Parameter (COM über Prozessgrenzen), eigene Typen (wire_marshal) und das 64-Bit-Format
+  NDR64 fehlen und melden einen Fehler. Laufende Aufrufe lassen sich nicht abbrechen. [ptr]-Zeiger, die auf dasselbe Ziel
+  zeigen, kommen als zwei Kopien an. Wirft eine Prozedur des Dienstes eine Ausnahme, beendet das den Dienst; unter Windows
+  bekäme der Aufrufer sie als Fehlernummer. Geprüft gegen Stubs von widl und Microsofts Click-to-Run, nicht gegen Windows selbst.
 - **KI-PE-084** · XML-Dokumente (msxml6, seit 2026-12-26): Umwandlungen (XSLT, transformNode), Schemas, SAX, Entitäten aus einem
   Dokumenttyp, Adressen im Netz, Ereignisse (onreadystatechange) und Aufrufe über Namen (Skripte) fehlen und melden einen
   Fehler. `async` lädt trotzdem sofort. Getypte Werte gibt es nur für Text, Zahlen, Wahrheitswerte, Base64 und Hex. Leerraum
@@ -256,7 +262,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
   Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
   sich als nicht lizenziert. Der Installer `OneNoteSetup.exe` lädt und prüft Microsofts Pakete, besteht seine Vorprüfungen,
-  legt den Dienst Click-to-Run ab und startet ihn. Der kommt noch nicht durch: Ihm fehlen Funktionen, vor allem RPC (rpcrt4). Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
+  legt den Dienst Click-to-Run ab und spricht mit ihm (KI-PE-085). Der Dienst lädt die rund 10.000 Teile von OneNote und
+  zeigt seinen Fortschritt; bis zum Ende gesehen ist eine Installation noch nicht. Für die Anmeldung fragt OneNote zuerst
+  Microsofts Einstellungsdienst; in der Testumgebung ist er
   gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
@@ -317,7 +325,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-057** · Dienste, die Nocta Windows-Programmen nicht gibt (seit 2026-12-24): globale Tastenkürzel,
   künstliche Eingaben, weitere Desktops, Ereignis-Hooks, Bildschirm wach halten, Schutzrichtlinien und
   Prozessvorgaben, Gerätelisten (USB, HID, Bluetooth), Netzwerkerkennung (NLA), Taskleisten-Eigenschaften.
-  Die Aufrufe melden einen Fehler oder leere Listen.
+  Die Aufrufe melden einen Fehler oder leere Listen. RmShutdown beendet keine Programme, die Dateien offen halten.
 - **KI-PE-056** · WASAPI (seit 2026-12-24): ein Gerät je Richtung, nämlich die Vorgabe von Nocta. Nur
   gemeinsamer Modus (exklusiv: AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED), Periode 10 ms, etwa 50 ms Verzögerung.
   Benachrichtigungen über neue Geräte kommen nie. IAudioEndpointVolume, IAudioSessionManager und

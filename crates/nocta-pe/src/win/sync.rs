@@ -573,7 +573,7 @@ unsafe fn name_w(p: *const u16) -> Option<String> {
 
 /// Objektnamen: „Local\“ bezeichnet wie ein Name ohne Vorsilbe den Sitzungs-Namensraum.
 fn canonical_name(n: &str) -> String {
-    n.strip_prefix("Local\\").unwrap_or(n).to_string()
+    super::clientparts::in_namespace(n.strip_prefix("Local\\").unwrap_or(n))
 }
 
 /// Legt ein (ggf. benanntes) Objekt an. Existiert der Name schon, bekommt der Aufrufer ein weiteres
@@ -618,6 +618,20 @@ fn create_named(name: Option<String>, o: Obj) -> usize {
 
 fn find_named(n: &str) -> Option<usize> {
     table().as_ref().unwrap().names.get(n).copied()
+}
+
+/// Kennzeichen eines privaten Namensraums: Anlegen gelingt nur, wenn es ihn noch nicht gibt, sonst 0
+pub(super) fn namespace_mark(key: &str, create: bool) -> usize {
+    let name = Some(format!("{key}\\"));
+    if !create {
+        return open_named(name, EVENT);
+    }
+    let h = create_named(name, Obj::Event { manual: true, set: false });
+    if h != 0 && teb::last_error() == ERROR_ALREADY_EXISTS {
+        super::handles::close(h);
+        return 0;
+    }
+    h
 }
 
 /// OpenMutex/OpenEvent/OpenSemaphore: neues Handle auf ein benanntes Objekt des passenden Typs

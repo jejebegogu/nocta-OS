@@ -61,6 +61,7 @@ pub(crate) use wow32::override32;
 use super::wl::{self, Event, Wl};
 use super::ExportTable;
 use crate::teb;
+pub(super) use controls::MessageBoxW;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -1402,7 +1403,7 @@ fn set_title(hwnd: usize, t: String) {
     ui(|u| {
         if let Some(w) = u.wnds.get_mut(&hwnd) {
             if let Some(tl) = w.toplevel.as_ref().and_then(|t| t.window()) {
-                tl.set_title(&t);
+                tl.set_title(wl::visible_title(&t));
             }
             w.title = t;
         }

@@ -1104,3 +1104,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Dafür gebaut: ein eigenes MSXML 6 mit XPath (Test `xml_documents`), Prüfung unterschriebener Kabinette (D-176),
   Zertifikatszwecke (Test `certificate_chains`) und kleine Installationshilfen (Test `setup_helpers`), alles in 64 und 32 Bit.
 - WinHttpOpenRequest hinterlässt nach Erfolg keine alte Fehlernummer mehr; der Installer hielt sie für einen Fehlschlag.
+
+### OneNotes Installer lädt OneNote (2026-12-26)
+- Click-to-Run richtet seinen Dienst ein, startet ihn und gibt ihm Aufträge; der Dienst lädt OneNote, das Fenster zeigt den
+  Fortschritt. Dafür gebaut: RPC mit NDR zwischen Programmen (D-177, KI-PE-085), IStream über Dateien, Identität des
+  Aufrufers je Thread und rund 50 kleine Funktionen für Dienste und Installer. Nachweis: Tests `remote_calls` (zwei Prozesse)
+  und `client_parts` in 64 und 32 Bit. Ein vollständiger Durchlauf steht noch aus (KI-PE-075).
+- `__fastfail` beendet ein Programm mit 0xC0000409 und einer Meldung. Meldungen von Nocta reißen kein Programm mehr mit, wenn
+  niemand sie liest. Fenstertitel zeigen die unsichtbaren Zeichen für die Schreibrichtung nicht mehr als Kästchen.

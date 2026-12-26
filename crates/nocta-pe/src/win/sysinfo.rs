@@ -85,7 +85,7 @@ pub fn link_user_folders() {
     }
 }
 
-fn host_name() -> String {
+pub(super) fn host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: gethostname schreibt höchstens buf.len() Bytes in den eigenen Puffer.
     let ok = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) } == 0;
@@ -913,7 +913,7 @@ unsafe extern "win64" fn CompareFileTime(a: *const u64, b: *const u64) -> i32 {
 }
 
 /// Erstellungszeit gibt es nicht überall; wir liefern die Statusänderungszeit (ctime).
-unsafe extern "win64" fn GetFileTime(h: usize, create: *mut u64, access: *mut u64, write: *mut u64) -> Bool {
+pub(super) unsafe extern "win64" fn GetFileTime(h: usize, create: *mut u64, access: *mut u64, write: *mut u64) -> Bool {
     let Some(fd) = fd_of(h) else { return FALSE };
     let mut st: libc::stat = std::mem::zeroed();
     if libc::fstat(fd, &mut st) != 0 {

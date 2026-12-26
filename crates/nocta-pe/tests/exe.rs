@@ -3676,3 +3676,96 @@ fn wininet_requests() {
     let out = run_net(&exe, &["tls", "0", "http://fern.example/echo", "0"], Some(&proxy), None);
     assert_eq!(out, "sicher: 200 [GET http://fern.example/echo HTTP/1.1|User-Agent=Internet/1|Accept=*/*|Proxy-Authorization=Basic aWNoOmdlIGhlaW0=|]\n", "{out}");
 }
+
+/// Dienst und Aufrufer in zwei Prozessen; die Stubs erzeugt widl aus fern.idl
+#[test]
+fn remote_calls() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fern-{}", mingw("gcc")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bits = if i686() { "--win32" } else { "--win64" };
+    let widl = Command::new(mingw("widl"))
+        .args([bits, "-Oicf", "-h", "-c", "-s", "--prefix-server=S_"])
+        .arg(src_dir().join("fern.idl"))
+        .current_dir(&dir)
+        .status();
+    match widl {
+        Ok(s) => assert!(s.success(), "widl: {s}"),
+        Err(_) if std::env::var("NOCTA_REQUIRE_MINGW").is_ok() => panic!("widl fehlt (Paket mingw-w64-tools)"),
+        Err(_) => {
+            eprintln!("ÜBERSPRUNGEN: widl nicht installiert");
+            return;
+        }
+    }
+    let (include, client, server) = (format!("-I{}", dir.display()), dir.join("fern_c.c"), dir.join("fern_s.c"));
+    let args = ["-municode", "-w", "-DUSE_COMPILER_EXCEPTIONS", &include, client.to_str().unwrap(), server.to_str().unwrap(), "-lrpcrt4"];
+    let Some(exe) = build("fern", "fern", &args) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    assert_eq!(
+        (code, out.replace('\r', "").as_str()),
+        (
+            0,
+            "ohne Dienst 1722 1722\n\
+             mit Dienst 0\n\
+             Summe 1047\n\
+             Drehen 5 atcoN\n\
+             Laenge 11 -100\n\
+             Fuellen 10 5: 0 3 6 9 12\n\
+             Struktur 42: 11 40 100 20\n\
+             Text 8: 6 Ein Name! 3 5\n\
+             Text ohne Zusatz 8 1\n\
+             Offen 4010, Kette 123\n\
+             Farbig 5 5 0\n\
+             Bereich 20, daneben 1734\n\
+             Anmeldung -1746, 0 610\n\
+             Freigabe 0 1, noch einmal 1702\n\
+             Netz 1\n\
+             Dienst endet mit 7, Aufrufer sieht 1726, Speicher 0\n"
+        ),
+        "stderr: {err}"
+    );
+}
+
+/// Bausteine für Dienste und Installationsclients (client.c)
+#[test]
+fn client_parts() {
+    let libs = ["-lshlwapi", "-lshell32", "-lwtsapi32", "-luserenv", "-lrstrtmgr", "-ladvapi32", "-lole32", "-luuid"];
+    let Some(exe) = build("client", "client", &libs) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, CLIENT_PARTS), "stderr: {err}");
+}
+const CLIENT_PARTS: &str = "\
+grenze 1 1
+noch keiner 0 3
+angelegt 1 1 aussen 0
+grenze 1 1
+kind anlegen 0 183
+kind ohne raum 0
+kind oeffnen 1 ereignis 1
+zu 0 1
+standard 0 wert 10
+leer 0 [] 2
+umbenannt 0 offen 0
+neu 0 wert alt 2
+rechte 0 1 0
+benutzer 0 0
+weg 0 2
+sitzungen 1 1: 1 Console 0
+token 1 0
+profil 1 0 1
+als er 1
+neustart 0 32 0
+zu klein 234 1
+liste 0 1 ich 1 name client.exe zeit 1 grund 0
+frei 0 0 ende 0 6
+strom 0x80070002 0 0x80070050 1
+schreiben 0 10, springen 0 6, lesen 0x1 4 6789
+groesse 0 0 7 art 2 modus 2 name 1 zeit 1
+kopie 0 5 5 23456, clone 0x80004001, frage 0, rest 0
+nur lesen 0 1 0
+laut endet mit 0x5
+schnell endet mit 0xc0000409
+taetigkeit 0 1 1 1
+lesen 3 1 kurz
+ordner 0 183 161 C:\\
+name 0x80040154 -
+";

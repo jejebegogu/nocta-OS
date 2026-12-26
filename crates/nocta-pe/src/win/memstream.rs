@@ -12,18 +12,19 @@ use crate::wow;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
-const S_OK: i32 = 0;
-const S_FALSE: i32 = 1;
-const E_NOINTERFACE: i32 = 0x8000_4002_u32 as i32;
-const E_POINTER: i32 = 0x8000_4003_u32 as i32;
-const STG_E_INVALIDFUNCTION: i32 = 0x8003_0001_u32 as i32;
+pub(super) const S_OK: i32 = 0;
+pub(super) const S_FALSE: i32 = 1;
+pub(super) const E_NOINTERFACE: i32 = 0x8000_4002_u32 as i32;
+pub(super) const E_POINTER: i32 = 0x8000_4003_u32 as i32;
+pub(super) const STG_E_INVALIDFUNCTION: i32 = 0x8003_0001_u32 as i32;
 const STG_E_INVALIDPOINTER: i32 = 0x8003_0009_u32 as i32;
 const STG_E_MEDIUMFULL: i32 = 0x8003_0070_u32 as i32;
 
-const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-const IID_ISTREAM: [u8; 16] = [0x0C, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+pub(super) const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+pub(super) const IID_ISTREAM: [u8; 16] = [0x0C, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 /// {0C733A30-2A1C-11CE-ADE5-00AA0044773D}
-const IID_ISEQUENTIALSTREAM: [u8; 16] = [0x30, 0x3A, 0x73, 0x0C, 0x1C, 0x2A, 0xCE, 0x11, 0xAD, 0xE5, 0x00, 0xAA, 0x00, 0x44, 0x77, 0x3D];
+pub(super) const IID_ISEQUENTIALSTREAM: [u8; 16] =
+    [0x30, 0x3A, 0x73, 0x0C, 0x1C, 0x2A, 0xCE, 0x11, 0xAD, 0xE5, 0x00, 0xAA, 0x00, 0x44, 0x77, 0x3D];
 
 /// Grenze für Write/SetSize (schützt vor unsinnigen Größen)
 const MAX: u64 = 1 << 31;
@@ -41,7 +42,7 @@ struct Stream {
 }
 
 /// Funktionszeigertabelle (in 32-Bit-Programmen Sprungstellen, D-030)
-struct Vtbl<const N: usize>([*const (); N]);
+pub(super) struct Vtbl<const N: usize>(pub(super) [*const (); N]);
 // SAFETY: unveränderliche Tabelle von Funktionsadressen
 unsafe impl<const N: usize> Sync for Vtbl<N> {}
 
@@ -216,7 +217,7 @@ unsafe extern "win64" fn write(this: usize, pv: *const u8, cb: u32, done: *mut u
     }
     S_OK
 }
-unsafe fn put_u64(p: usize, v: u64) {
+pub(super) unsafe fn put_u64(p: usize, v: u64) {
     if p != 0 {
         std::ptr::write_unaligned(p as *mut u64, v);
     }
