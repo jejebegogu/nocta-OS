@@ -78,6 +78,13 @@ pub struct TouchState {
     next_id: u64,
 }
 
+impl TouchState {
+    /// Liegt schon ein Finger auf?
+    pub fn others_down(&self) -> bool {
+        !self.fingers.is_empty() || self.emulated.is_some()
+    }
+}
+
 /// Lage eines Fingers oder Stifts: `pos` in der unveränderten Ausrichtung des Panels
 /// (0…1 je Achse) → globale logische Koordinaten des gedrehten Bildschirms.
 pub fn map_to_output(norm: (f64, f64), geo: Rectangle<i32, Logical>, transform: Transform) -> Point<f64, Logical> {
@@ -226,6 +233,8 @@ impl Nocta {
             self.needs_redraw = true;
         }
         self.touch_dot_down(slot, pos);
+        // Zwei Berührungen zugleich: Wer auf dem Tastaturknopf liegt, ist die Hand
+        self.osk_let_go();
         // Handballen: solange der Stift in der Nähe ist, zählt kein Finger
         if self.pen.near {
             self.touch.fingers.insert(slot, (Finger::Ignored, pos));
@@ -294,7 +303,9 @@ impl Nocta {
         }
         if let Some((finger, last)) = self.touch.fingers.get_mut(&slot) {
             *last = pos;
-            if matches!(finger, Finger::Native) {
+            if matches!(finger, Finger::Osk) {
+                self.osk_motion(Some(slot), pos);
+            } else if matches!(finger, Finger::Native) {
                 self.pointer_location = pos;
                 let under = self.surface_under(pos);
                 let touch = self.seat.get_touch().unwrap();
@@ -382,6 +393,7 @@ impl Nocta {
     /// Alle Berührungen verwerfen (vom Gerät gemeldet, z. B. Handballen)
     pub fn touch_cancel(&mut self, time: u32) {
         self.touch.dots.all_up();
+        self.osk_let_go();
         self.needs_redraw = true;
         let fingers = std::mem::take(&mut self.touch.fingers);
         self.cancel_native(&fingers, time);

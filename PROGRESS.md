@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
+- Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
+- Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.
+
 ### 2026-12-26 · Bildschirmfoto-Knopf im umgeklappten Laptop (D-177)
 - Leiste zeigt umgeklappt ein Symbol fürs Bildschirmfoto; die Auswahl geht mit Finger und Stift.
 - Nachweis: headless durchgespielt (Ausschnitt mit Finger und Stift, Fenster antippen, Fotos geprüft),
@@ -31,6 +35,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2026-12-26 · Penumbra: Blatt über den Rand hinaus schieben
+- Zur Seite gewischt (Finger, zwei Finger, Touchpad, Hand) gibt der Rand nach kurzem Zug nach, bis er kurz vor der Mitte liegt.
+  So bleibt die Hand beim Schreiben am rechten Rand liegen. Das Blatt bleibt dort, auch beim Blättern; zurückgeschoben rastet
+  es an seinem Platz ein, Strg+0 holt es sofort zurück. Hoch und runter verrutscht seitlich nichts.
+- Nachweis: Test `slidesPastTheEdge`. Am Gerät noch ungesehen.
 
 ### 2026-12-26 · Penumbra: `<…=>` gnädiger gelesen (D-175)
 - Aus der ersten Seite vom echten Stift: Das > wurde als 7 gelesen, die offene 9 als 5, schräge Einsen als /. Jetzt klärt der

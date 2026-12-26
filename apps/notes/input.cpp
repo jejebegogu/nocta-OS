@@ -46,6 +46,7 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
             if (m_touch != Touch::Pending && m_clock.elapsed() - m_touchStart < kPalmUndo) {
                 m_zoom = m_touchZoom;
                 m_off = m_touchOff;
+                m_beyond = m_touchBeyond;
                 m_settle.start();
                 viewMoved();
             }
@@ -171,6 +172,7 @@ void NoteCanvas::pointerDown(QPointF p, double pressure, qint64 ms, bool eraser,
     m_down = true;
     m_direct = direct;
     m_downPos = m_lastPos = m_holdPos = p;
+    newPan();
     m_downMs = ms;
     m_straight = false;
     m_strokePage = pageUnder(p);
@@ -321,7 +323,7 @@ void NoteCanvas::pointerMove(QPointF p, double pressure, qint64 ms) {
         }
         break;
     case Action::Pan:
-        m_off -= (p - before) / m_zoom;
+        panBy(p - before, std::abs(p.x() - m_downPos.x()) > std::abs(p.y() - m_downPos.y()));
         viewMoved();
         break;
     case Action::Transform: updateTransform(p); break;
@@ -506,7 +508,10 @@ void NoteCanvas::wheelEvent(QWheelEvent *e) {
         if (!m_turning.active && std::abs(px.x() + px.y()) > 12) turn(px.x() + px.y() < 0 ? 1 : -1);
         return;
     }
-    m_off -= (e->modifiers() & Qt::ShiftModifier ? QPointF(px.y(), px.x()) : px) / m_zoom;
+    const QPointF by = e->modifiers() & Qt::ShiftModifier ? QPointF(px.y(), px.x()) : px;
+    if (e->timestamp() - m_wheelLast > 250) newPan(); // neue Geste
+    m_wheelLast = e->timestamp();
+    panBy(by, std::abs(by.x()) > std::abs(by.y()));
     viewMoved();
 }
 
@@ -576,6 +581,10 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         m_fling = {};
         m_touchStart = now;
         m_touchOff = m_off;
+        m_touchBeyond = m_beyond;
+        newPan();
+        m_sideways = false;
+        m_travel = {};
         m_touchZoom = m_zoom;
         m_velocity = {};
         m_downPos = live[0].last;
@@ -622,6 +631,7 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
                 m_touch = m_turning.active ? Touch::Turn : Touch::Dead;
             } else {
                 m_touch = Touch::Pan;
+                m_travel = d;
             }
             lastMid = live[0].last;
             m_touchLast = now;
@@ -633,7 +643,10 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         switch (m_touch) {
         case Touch::Pan:
         case Touch::Zoom:
-            m_off -= step / m_zoom;
+            m_travel += step;
+            // Zwei Finger ziehen und zoomen zugleich: zur Seite nur, solange sie ihren Abstand halten
+            m_sideways = std::abs(m_travel.x()) > std::abs(m_travel.y()) && (m_touch == Touch::Pan || std::abs(m_zoom / m_touchZoom - 1) < 0.08);
+            panBy(step, m_sideways);
             if (m_touch == Touch::Zoom && live.size() >= 2) {
                 zoomAt(m, spread() / lastSpread);
                 lastSpread = spread();
@@ -677,7 +690,7 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         m_hold.stop();
         m_waiting = false;
         if (t == Touch::Pending && now - m_touchStart < 350) tapAt(lifted);
-        if (t == Touch::Pan && rested < 60 && len(m_velocity) > 120) fling(m_velocity);
+        if (t == Touch::Pan && rested < 60 && len(m_velocity) > 120) fling({m_beyond && !m_sideways ? 0 : m_velocity.x(), m_velocity.y()});
         if (t == Touch::Zoom) settle();
         if (t == Touch::Draw || t == Touch::Object) pointerUp(now);
         if (t == Touch::Turn) {
@@ -706,7 +719,7 @@ void NoteCanvas::timerEvent(QTimerEvent *e) {
     bool more = false;
     if (len(m_fling) > 20) {
         const QPointF was = m_off;
-        m_off -= m_fling * dt / m_zoom;
+        panBy(m_fling * dt, m_beyond);
         m_fling *= std::exp(-dt * 3.4);
         viewMoved();
         if (len(m_off - was) * m_zoom < 0.05) m_fling = {};

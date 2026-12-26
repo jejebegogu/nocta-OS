@@ -878,3 +878,63 @@ fn screenshot_waits_with_rotation_and_hides_the_keyboard_button() {
     assert_eq!(output(&c)["transform"], "90", "Drehung nach dem Foto nicht nachgeholt");
     assert!(!ipc(&c, json!({"cmd": "osk"}))["button"].is_null());
 }
+
+#[test]
+fn keyboard_button_moves_and_ignores_the_palm() {
+    let c = start("knopf");
+    ipc(&c, json!({"cmd": "tablet", "folded": true}));
+    tap(&c, 5.0, 700.0);
+    let osk = || ipc(&c, json!({"cmd": "osk"}));
+    let mid = || {
+        let b = osk()["button"].clone();
+        let v = |i: usize| b[i].as_f64().unwrap() + b[i + 2].as_f64().unwrap() / 2.0;
+        (v(0), v(1))
+    };
+    let first = mid();
+    // Stift kommt dazu, während die Hand schon aufliegt und rutscht: Knopf bleibt, wo er war
+    finger(&c, 0, "down", first.0, first.1);
+    finger(&c, 0, "move", first.0 - 100.0, first.1);
+    assert_ne!(mid(), first);
+    ipc(&c, json!({"cmd": "pen", "x": 500, "y": 300}));
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(mid(), first);
+    // Stift kurz abgehoben, Hand legt sich neu auf
+    ipc(&c, json!({"cmd": "pen", "near": false}));
+    tap(&c, first.0, first.1);
+    assert_eq!(osk()["visible"], false, "Handballen öffnet die Tastatur");
+    // Der Stift selbst darf: ziehen, dann antippen
+    ipc(&c, json!({"cmd": "pen", "x": first.0, "y": first.1}));
+    ipc(&c, json!({"cmd": "pen", "tip": true}));
+    ipc(&c, json!({"cmd": "pen", "x": 200, "y": 300}));
+    ipc(&c, json!({"cmd": "pen", "tip": false}));
+    assert_eq!(osk()["visible"], false);
+    assert_eq!(mid(), (200.0, 300.0));
+    ipc(&c, json!({"cmd": "pen", "tip": true}));
+    ipc(&c, json!({"cmd": "pen", "tip": false}));
+    wait_osk(&c, true);
+    ipc(&c, json!({"cmd": "osk", "show": false}));
+    ipc(&c, json!({"cmd": "pen", "near": false}));
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap();
+    assert!(saved.contains("button=0.14"), "{saved}");
+    // Nach der Schreibpause zählen Finger wieder; liegen bleiben öffnet nichts
+    std::thread::sleep(Duration::from_millis(4100));
+    finger(&c, 0, "down", 200.0, 300.0);
+    std::thread::sleep(Duration::from_millis(900));
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(osk()["visible"], false);
+    // Zweite Berührung daneben: ebenfalls die Hand
+    finger(&c, 0, "down", 200.0, 300.0);
+    finger(&c, 1, "down", 260.0, 360.0);
+    finger(&c, 1, "up", 0.0, 0.0);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(osk()["visible"], false);
+    // Über den Rand hinaus gezogen bleibt er im Bild, auch nach dem Drehen
+    finger(&c, 0, "down", 200.0, 300.0);
+    finger(&c, 0, "move", 1199.0, 0.0);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(mid(), (1164.0, 36.0));
+    ipc(&c, json!({"cmd": "tablet", "orientation": "left-up"}));
+    assert_eq!(mid(), (764.0, 36.0));
+    tap(&c, 764.0, 36.0);
+    wait_osk(&c, true);
+}

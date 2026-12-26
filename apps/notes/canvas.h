@@ -255,6 +255,9 @@ private:
     QPair<int, int> visiblePages() const;
     void layoutPages();
     void clampView();
+    QPair<double, double> restX() const;      // wie weit die Seite seitlich ohne Nachdruck geht
+    void newPan() { m_pull = 0; m_home = false; }
+    void panBy(QPointF px, bool sideways);    // `sideways`: gewollt zur Seite, darf über den Rand hinaus
     void viewMoved();
     void zoomAt(QPointF screen, double factor);
     double fitZoom() const;
@@ -423,6 +426,12 @@ private:
     QHash<int, Finger> m_fingers;
     enum class Touch { None, Pending, Pan, Zoom, Turn, Object, Draw, Dead } m_touch = Touch::None;
     QPointF m_touchOff, m_velocity;
+    // Seitlich über den Rand geschoben: der rechte Teil des Blatts liegt dann mitten vor der Hand
+    bool m_beyond = false, m_touchBeyond = false;
+    bool m_sideways = false, m_home = false; // zur Seite; in dieser Geste schon zurück am Platz
+    QPointF m_travel;
+    quint64 m_wheelLast = 0;
+    double m_pull = 0; // Zug am Rand in px, bevor er nachgibt
     double m_touchZoom = 0;
     qint64 m_touchStart = 0, m_touchLast = 0;
     double m_nativeZoom = 1;
