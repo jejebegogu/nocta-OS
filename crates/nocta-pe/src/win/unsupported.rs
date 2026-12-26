@@ -125,16 +125,7 @@ extern "win64" fn CreateProcessWithLogonW(
 ) -> i32 {
     no()
 }
-extern "win64" fn CryptDecrypt(_a0: usize, _a1: usize, _a2: i32, _a3: u32, _a4: usize, _a5: usize) -> i32 {
-    no()
-}
-extern "win64" fn CryptDestroyKey(_a0: usize) -> i32 {
-    no()
-}
 extern "win64" fn CryptEnumProvidersW(_a0: u32, _a1: usize, _a2: u32, _a3: usize, _a4: usize, _a5: usize) -> i32 {
-    no()
-}
-extern "win64" fn CryptExportKey(_a0: usize, _a1: usize, _a2: u32, _a3: u32, _a4: usize, _a5: usize) -> i32 {
     no()
 }
 extern "win64" fn CryptGetUserKey(_a0: usize, _a1: u32, _a2: usize) -> i32 {
@@ -883,10 +874,7 @@ pub fn exports(dll: &str) -> super::ExportTable {
             SetTokenInformation,
             ImpersonateNamedPipeClient,
             CreateProcessWithLogonW,
-            CryptDecrypt,
-            CryptDestroyKey,
             CryptEnumProvidersW,
-            CryptExportKey,
             CryptGetUserKey,
             OpenTraceW,
             SetEntriesInAclA,

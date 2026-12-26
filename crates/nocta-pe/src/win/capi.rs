@@ -4,8 +4,8 @@
 //! Quellen: Microsoft-Dokumentation „CryptAcquireContextA/W“, „CryptReleaseContext“,
 //! „CryptContextAddRef“, „CryptGenRandom“, „CryptCreateHash“, „CryptHashData“,
 //! „CryptGetHashParam“, „CryptDuplicateHash“.
-//! Ein Kontext ist hier nur ein Zähler-Eintrag: Schlüsselcontainer und Schlüssel der alten
-//! CryptoAPI gibt es noch nicht (KI-PE-037). CRYPT_DELETEKEYSET meldet Erfolg ohne Wirkung,
+//! Ein Kontext ist hier nur ein Zähler-Eintrag: Schlüsselcontainer der alten
+//! CryptoAPI gibt es noch nicht (KI-PE-037), Schlüssel im Speicher stehen in capikey.rs. CRYPT_DELETEKEYSET meldet Erfolg ohne Wirkung,
 //! weil nie ein Container angelegt wird.
 
 use super::hashes::Hasher;
@@ -217,6 +217,36 @@ extern "win64" fn CryptDestroyHash(h: usize) -> i32 {
         return 0;
     }
     1
+}
+
+/// Gibt es diesen Anbieterkontext?
+pub(super) fn known(prov: usize) -> bool {
+    with_ctx(prov, |_| true) != 0
+}
+/// Algorithmus und Ergebnis eines Hashes; schließt ihn ab
+pub(super) fn hash_value(h: usize) -> Option<(u32, Vec<u8>)> {
+    let mut found = None;
+    with_hash(h, |x| {
+        if let Some(s) = x.state.take() {
+            x.value = s.finish();
+        }
+        found = Some((x.alg, x.value.clone()));
+        Ok(())
+    });
+    found
+}
+/// Daten in einem Zug mit diesem Algorithmus hashen (leer, wenn es ihn nicht gibt)
+pub(super) fn hash_of(alg: u32, data: &[u8]) -> Vec<u8> {
+    let Some(mut h) = Hasher::by_alg_id(alg) else { return Vec::new() };
+    h.update(data);
+    h.finish()
+}
+/// Weitere Daten in einen offenen Hash geben
+pub(super) fn feed(h: usize, data: &[u8]) -> bool {
+    with_hash(h, |x| {
+        x.state.as_mut().ok_or(NTE_BAD_HASH_STATE)?.update(data);
+        Ok(())
+    }) != 0
 }
 
 pub fn exports() -> super::ExportTable {

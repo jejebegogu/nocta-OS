@@ -1003,10 +1003,14 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **Objektkennungen (2026-12-26, Test `office_parts` 64/32 Bit):** **ole32:** CreateItemMoniker (Vergleichen, Anmelden in der
   Tabelle laufender Objekte, Anzeigename; Zusammensetzen, Binden und Speichern melden E_NOTIMPL, KI-PE-079).
   **oleaut32:** VarR4FromStr (Ordinal 74, nur Dezimalpunkt).
+- **AES-Schlüssel und Lizenzdienst (2026-12-26, Test `keys_and_licenses` 64/32 Bit):** **advapi32:** CryptGenKey, CryptDeriveKey,
+  CryptImportKey, CryptExportKey, CryptDuplicateKey, CryptDestroyKey, CryptSetKeyParam, CryptGetKeyParam, CryptEncrypt und
+  CryptDecrypt für AES-128/192/256 in CBC und ECB (KI-PE-037). **slc, sppc:** SLOpen, SLClose und die übrigen Funktionen des
+  Lizenzdienstes. Er kennt nie eine Lizenz und sagt das auch, Installieren und Aktivieren lehnt er ab (KI-PE-082).
 - **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
   - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
-    CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
-    CryptEnumProvidersW, CryptExportKey, CryptGetProvParam, CryptGetUserKey, CryptSetHashParam,
+    CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken,
+    CryptEnumProvidersW, CryptGetProvParam, CryptGetUserKey, CryptSetHashParam,
     CryptSignHashW, DeriveCapabilitySidsFromName, ImpersonateNamedPipeClient, LogonUserW,
     LsaAddAccountRights, LsaClose, LsaOpenPolicy, OpenTraceW, SetEntriesInAclA, SetThreadToken,
     SetTokenInformation.

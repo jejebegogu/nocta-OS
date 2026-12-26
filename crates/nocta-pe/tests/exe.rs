@@ -2138,6 +2138,28 @@ fn office_parts() {
     assert_eq!(stdout, "netz=ok\nobjekte=ok\ngdiplus=ok\nkleines=ok\nrichedit=ok\nende=ok\nfertig\n", "{stderr}");
 }
 
+/// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
+#[test]
+fn keys_and_licenses() {
+    let Some(exe) = build("schluessel", "schluessel", &["-ladvapi32"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "erzeugt 1 rc4 0 0x80090008
+block 44 zu klein 0 0xea gross genug 1
+eingelesen 1 geschuetzt 0 0x8009000b
+laenge 256 block 128
+platz 1 32 verschluesselt 1 32 anders 1 zurueck 1 22 Nocta kann Schluessel!
+halber block 0 0x80090004
+nist 7649abac8119b246cee98e9b12e9197d
+abgeleitet 1 gleich 1
+weg 1 0 0x6
+slc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0
+sppc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0
+fertig
+";
+    assert_eq!(stdout, want, "{stderr}");
+}
+
 /// Tinten-Klassen des Tablet PC (InkDisp und Verwandte)
 #[test]
 fn ink() {

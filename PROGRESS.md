@@ -1057,3 +1057,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Nachweis: Tests `ink` und `office_parts` in 64 und 32 Bit, Unit-Tests in ink/model.rs. OneNote zeigt damit in der
   Wegwerf-Umgebung sein Hauptfenster ohne nachgeholfene Registry-Einträge und ohne Testhilfen (KI-PE-075). Speichern und
   Laden von Tinte fehlen (KI-PE-081).
+
+### Lizenzdienst und AES-Schlüssel (2026-12-26)
+- slc und sppc antworten wahrheitsgemäß, dass keine Lizenz da ist, dazu AES-Schlüssel der CryptoAPI. Nachweis: Test
+  `keys_and_licenses` in 64 und 32 Bit, Beispiele von NIST als Unit-Test. OneNote meldet statt eines Fehlers „Unlicensed
+  Product“ und zeigt den Lizenzvertrag (KI-PE-075, KI-PE-082).

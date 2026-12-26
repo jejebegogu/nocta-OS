@@ -82,7 +82,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Base64/Hex umwandeln (CryptStringToBinary/CryptBinaryToString; HEXASCII/HEXADDR fehlen) und
   CryptProtectMemory (nur SAME_PROCESS; SHA-256-Schlüsselstrom mit Prozessschlüssel, gleiche
   Daten → gleicher Geheimtext). CryptoAPI-Kontexte (CryptAcquireContext/CryptGenRandom) ohne
-  Schlüssel oder Container (Hashes gibt es seit 2026-12-24). Speicher des Systems sind nur lesbar.
+  Container; Hashes gibt es seit 2026-12-24, AES-Schlüssel seit 2026-12-26, aber kein RSA, RC4 oder DES. Speicher des Systems sind nur lesbar.
   Zertifikatsketten werden geprüft (D-066), Sperrungen auf Wunsch über Sperrlisten (D-075), nicht über
   OCSP: Ohne erreichbare Liste lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
   signierte Nachrichten (CryptMsg*, CryptQueryObject), PFX-Dateien und
@@ -213,6 +213,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): ist absichtlich leer. Er meldet nie eine gültige Lizenz
+  und nimmt keine Produktschlüssel an. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
+  Zehn Funktionen ohne veröffentlichte Beschreibung gibt es nur in 64 Bit, sie melden „nicht unterstützt“.
 - **KI-PE-081** · Tinte (InkDisp, seit 2026-12-26): Speichern und Laden (Format ISF), Zwischenablage, Bézierkurven und
   Schrifterkennung fehlen und melden E_NOTIMPL. InkCollector, InkOverlay, InkPicture und InkRenderer fehlen ganz, Programme können
   also noch nicht über diese Klassen schreiben oder malen lassen. Striche haben nur x und y, keinen Druck. „Ecken“
@@ -238,8 +241,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Mit einer nachgebildeten Installation geht
-  das Hauptfenster mit Menüband auf, der Inhalt bleibt bei „Loading…“, und ein Hinweis meldet, dass die
-  Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Der Installer braucht den
+  das Hauptfenster mit Menüband auf, der Inhalt bleibt bei „Loading…“, und OneNote meldet sich
+  als nicht lizenziert und zeigt den Lizenzvertrag. Was danach kommt, ist ungeprüft. Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
   wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten Abstürzen (Registry-Werte ConsecutiveBootCrashes und
