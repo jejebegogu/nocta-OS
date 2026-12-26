@@ -157,6 +157,7 @@ mod ws2_32;
 mod wsacat;
 mod xmllite;
 pub mod xproc;
+mod zonerule;
 
 use std::sync::Mutex;
 

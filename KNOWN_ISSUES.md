@@ -128,8 +128,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   aus Manifesten zählen nur WinRT-Klassen (KI-PE-053): FindActCtxSectionString findet nichts (ERROR_SXS_KEY_NOT_FOUND),
   QueryActCtxW kann nur die Klassen 1 (Grunddaten), 2 und 3 (Datei und eine einzige Baugruppe, ohne ihre Kennung) und 5
   (Ausführungsebene „asInvoker“).
-- **KI-PE-030** · GDI+ (seit 2026-12-19): eigene Umsetzung der Flachschnittstelle. Bilddateien nur PNG und BMP (laden und
-  speichern), kein JPEG/GIF/TIFF/ICO, keine Metadateien. Kein Text, keine Verläufe entlang von Pfaden, keine eigenen
+- **KI-PE-030** · GDI+ (seit 2026-12-19): eigene Umsetzung der Flachschnittstelle. Bilddateien: PNG und BMP laden und
+  speichern, JPEG und GIF nur laden (von GIF das erste Bild), kein TIFF/ICO, keine Metadateien. Kein Text, keine Verläufe entlang von Pfaden, keine eigenen
   Linienenden, von den Schraffuren nur die sechs einfachen und die Prozentmuster. Linienenden flach, eckig, rund und
   dreieckig, die Enden einzelner Striche eines Musters immer flach; Stifte „innerhalb der Form“ zeichnen mittig, und bei
   ungleich gestreckten Achsen ist der Strich überall gleich breit. ImageAttributes ohne eigene Matrix für Grautöne.

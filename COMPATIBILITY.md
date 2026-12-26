@@ -769,7 +769,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     GetDynamicTimeZoneInformation, GetVolumeInformationA, NtReadFile, NtWriteFile,
     RtlGetLastNtStatus, InitializeProcThreadAttributeList, UpdateProcThreadAttribute,
     DeleteProcThreadAttributeList, ReadProcessMemory, WriteProcessMemory, FlushInstructionCache,
-    CancelSynchronousIo, Beep, CopyFile2, GetUserGeoID, WriteConsoleOutputW, WriteConsoleOutputA,
+    CancelSynchronousIo, Beep, CopyFile2, GetUserGeoID, GetUserDefaultGeoName, WriteConsoleOutputW, WriteConsoleOutputA,
     _wspawnv, _wspawnve, _wexecv, _wexecve, _cwait, _wsystem, raise, _seh_filter_dll, _heapmin,
     __fpe_flt_rounds, _set_thread_local_invalid_parameter_handler, _wcsrev, _lrotl, _lrotr,
     __sys_nerr, __sys_errlist, CreateJobObjectW, CreateJobObjectA, AssignProcessToJobObject,

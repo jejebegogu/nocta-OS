@@ -1673,6 +1673,8 @@ fn system_folders_ini_and_shell_operations() {
         "shfileop 0 1 0 gone 1",
         "lstrcmpi 0 lstrcmp 1",
         "argv 3 [a b] [c]",
+        "land 3 3 0 fehler 122 gleich 1",
+        "zeitzone 8 7 zurueck 12",
     ];
     assert_eq!(so.lines().collect::<Vec<_>>(), want, "{so}");
     // Temp-Ordner liegt im Windows-Profil des Benutzers

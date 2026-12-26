@@ -9,6 +9,7 @@
 
 use super::fs::{put_w, str_w};
 use super::kernel32::{Bool, FALSE, TRUE};
+use super::zonerule::Zone;
 use crate::teb;
 use std::cell::Cell;
 
@@ -62,7 +63,7 @@ fn day_abbr(de: bool, i: usize) -> String {
 }
 
 /// Wert eines LCTYPE (ohne Flags) oder None, wenn unbekannt
-fn locale_value(lcid: u32, t: u32) -> Option<String> {
+pub(super) fn locale_value(lcid: u32, t: u32) -> Option<String> {
     let de = german(lcid);
     let id = resolve(lcid);
     let s = |en: &str, d: &str| Some(if de { d } else { en }.to_string());
@@ -985,13 +986,17 @@ unsafe extern "win64" fn LocalFileTimeToFileTime(ft: *const u64, out: *mut u64) 
     1
 }
 /// Mit `tz` = NULL gilt die aktuelle Linux-Zeitzone, und zwar wie unter Windows mit der
-/// Sommerzeitregel *zum umgerechneten Zeitpunkt*. Eine übergebene TIME_ZONE_INFORMATION wird
-/// noch nicht ausgewertet (klarer Fehler statt falscher Zeit).
+/// Sommerzeitregel *zum umgerechneten Zeitpunkt*. Eine übergebene TIME_ZONE_INFORMATION rechnet
+/// [`Zone`].
 unsafe extern "win64" fn SystemTimeToTzSpecificLocalTime(tz: usize, utc: *const [u16; 8], out: *mut [u16; 8]) -> i32 {
     if tz != 0 {
-        eprintln!("nocta-pe: SystemTimeToTzSpecificLocalTime mit eigener Zeitzone wird noch nicht unterstützt");
-        teb::set_last_error(50);
-        return 0;
+        // SAFETY: laut Dokumentation eine TIME_ZONE_INFORMATION
+        let Some(v) = Zone::read(tz as *const u8).to_local(&utc.read_unaligned()) else {
+            teb::set_last_error(87);
+            return 0;
+        };
+        out.write_unaligned(v);
+        return 1;
     }
     let Some(ft) = st_to_ft(&std::ptr::read_unaligned(utc)) else {
         teb::set_last_error(87);
@@ -1012,9 +1017,13 @@ unsafe extern "win64" fn SystemTimeToTzSpecificLocalTime(tz: usize, utc: *const 
 }
 unsafe extern "win64" fn TzSpecificLocalTimeToSystemTime(tz: usize, local: *const [u16; 8], out: *mut [u16; 8]) -> i32 {
     if tz != 0 {
-        eprintln!("nocta-pe: TzSpecificLocalTimeToSystemTime mit eigener Zeitzone wird noch nicht unterstützt");
-        teb::set_last_error(50);
-        return 0;
+        // SAFETY: laut Dokumentation eine TIME_ZONE_INFORMATION
+        let Some(v) = Zone::read(tz as *const u8).to_utc(&local.read_unaligned()) else {
+            teb::set_last_error(87);
+            return 0;
+        };
+        out.write_unaligned(v);
+        return 1;
     }
     let Some(ft) = st_to_ft(&std::ptr::read_unaligned(local)) else {
         teb::set_last_error(87);

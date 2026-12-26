@@ -436,6 +436,14 @@ interface!(DECODER, [IDECODER], {
     decoder_count => b"ww",
     decoder_frame => b"www",
 });
+/// Erstes Bild einer Datei als Breite, Höhe, Punkte (BGRA, nicht vormultipliziert) und „mit Deckkraft“, für GDI+
+pub(super) fn first_picture(d: &[u8]) -> Option<(u32, u32, Vec<u32>, bool)> {
+    let i = decode::frames(d)?.into_iter().next()?;
+    let alpha = pixel::FORMATS[i.format].has_alpha();
+    let c = i.convert(pixel::BGRA)?;
+    let points = (0..c.h).flat_map(|y| c.row(y).chunks_exact(4).take(c.w as usize)).map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]));
+    Some((c.w, c.h, points.collect(), alpha))
+}
 fn decoded(d: &[u8]) -> Result<Decoder, HResult> {
     let kind = decode::kind(d).ok_or(COMPONENT_NOT_FOUND)?;
     let frames = decode::frames(d).ok_or(BAD_IMAGE)?;

@@ -107,5 +107,22 @@ int main(void) {
     wchar_t **argv = CommandLineToArgvW(L"prog \"a b\" c", &argc);
     say(L"argv %d [%s] [%s]", argc, argv[1], argv[2]);
     LocalFree(argv);
+
+    /* Land des Benutzers */
+    typedef int(WINAPI * geoname_t)(LPWSTR, int);
+    geoname_t geoname = (geoname_t)(void *)GetProcAddress(GetModuleHandleW(L"kernel32"), "GetUserDefaultGeoName");
+    wchar_t land[8] = L"", iso[8] = L"";
+    GEOID ort = GetUserGeoID(GEOCLASS_NATION);
+    int n1 = geoname(land, 8), n2 = GetGeoInfoW(ort, GEO_ISO2, iso, 8, 0);
+    int n3 = geoname(land, 2);
+    say(L"land %d %d %d fehler %lu gleich %d", n1, n2, n3, GetLastError(), ort > 0 && !lstrcmpW(land, iso));
+
+    /* Mitgebrachte Zeitzone: New York */
+    TIME_ZONE_INFORMATION ny = {300, L"", {0, 11, 0, 1, 2}, 0, L"", {0, 3, 0, 2, 2}, -60};
+    SYSTEMTIME sommer = {2026, 7, 0, 10, 12}, winter = {2026, 1, 0, 10, 12}, o1, o2, z1;
+    SystemTimeToTzSpecificLocalTime(&ny, &sommer, &o1);
+    SystemTimeToTzSpecificLocalTime(&ny, &winter, &o2);
+    TzSpecificLocalTimeToSystemTime(&ny, &o1, &z1);
+    say(L"zeitzone %u %u zurueck %u", o1.wHour, o2.wHour, z1.wHour);
     return 0;
 }
