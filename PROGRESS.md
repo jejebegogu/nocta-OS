@@ -1066,3 +1066,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### Tinte speichern und laden (2026-12-26)
 - InkDisp speichert und lädt Microsofts Format ISF, roh und als Base64. Nachweis: Die Beispieldatei aus Microsofts Dokumentation
   (zwölf handgeschriebene Striche) geht vollständig auf (`microsofts_sample`), dazu Test `ink` in 64 und 32 Bit (KI-PE-081).
+
+### OneNote bis zum leeren Notizbuch (2026-12-26)
+- SHGetSettings, GetTextCharset und MsiGetUserInfo ergänzt; an den ersten beiden brach OneNote ab. In der Testumgebung kommt
+  es über Lizenzvertrag und Datenschutzhinweise bis zum leeren Notizbuch, das Anlegen eines Abschnitts bricht noch ab
+  (KI-PE-075). Nachweis: Tests `netz_und_shell`, `office_start` und `msi_dll_and_msiexec_from_programs`, 64 und 32 Bit.

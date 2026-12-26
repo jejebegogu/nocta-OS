@@ -344,7 +344,7 @@ fn msi_dll_and_msiexec_from_programs() {
         "oeffnen=0\nholen=0\nklein=234 laenge=18\nname=Nocta Testprogramm felder=1\nende=259\n",
         "datei=liesmich 11\ndatei=mehr 4\n",
         "installieren=0\n",
-        "suche=0 {11111111-2222-3333-4444-555555555501}\nstand=5\nversion=1.0.0\nkeins_mehr=259\n",
+        "suche=0 {11111111-2222-3333-4444-555555555501}\nstand=5\nversion=1.0.0\ninhaber=1 1 00 klein=-3 1 fremd=-1\nkeins_mehr=259\n",
         "besitzer=0 {11111111-2222-3333-4444-555555555501} dann=259 fremd=1607 unsinn=87\n",
         "oberflaeche=1 1\n",
         "teil=0 1031 Deutsch\nteil=0 1033 \nteil=259\nkurz=234\n",

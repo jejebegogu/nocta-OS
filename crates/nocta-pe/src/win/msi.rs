@@ -706,6 +706,29 @@ unsafe fn get_info_ex<T: Unit>(code: *const T, ctx: u32, name: *const T, buf: *m
         Err(e) => e,
     }
 }
+/// Angemeldeter Benutzer, Firma und Seriennummer eines Produkts; Rückgabe ist ein USERINFOSTATE. Eine
+/// Seriennummer merkt sich Nocta nicht, sie ist deshalb leer.
+unsafe fn user_info<T: Unit>(code: *const T, wanted: [(&str, *mut T, *mut u32); 3]) -> i32 {
+    const MORE_DATA: i32 = -3;
+    const INVALID_ARG: i32 = -2;
+    const UNKNOWN: i32 = -1;
+    const PRESENT: i32 = 1;
+    let p = match product(code) {
+        Ok(p) => p,
+        Err(ERROR_UNKNOWN_PRODUCT) => return UNKNOWN,
+        Err(_) => return INVALID_ARG,
+    };
+    if wanted.iter().any(|(_, buf, cch)| !buf.is_null() && cch.is_null()) {
+        return INVALID_ARG;
+    }
+    // Erst alle füllen, damit auch bei zu kleinem Puffer jede Länge stimmt
+    let done = wanted.map(|(name, buf, cch)| give(&product_info(&p, name).unwrap_or_default(), buf, cch));
+    if done.iter().all(|r| *r == ERROR_SUCCESS) {
+        PRESENT
+    } else {
+        MORE_DATA
+    }
+}
 unsafe fn feature_state<T: Unit>(code: *const T, feature: *const T) -> i32 {
     match (product(code), T::read(feature)) {
         (Ok(p), Some(f)) => p.features.get(&f).copied().unwrap_or(INSTALLSTATE_UNKNOWN),
@@ -1052,6 +1075,28 @@ unsafe extern "win64" fn MsiGetProductInfoW(code: *const u16, name: *const u16, 
 }
 unsafe extern "win64" fn MsiGetProductInfoA(code: *const u8, name: *const u8, buf: *mut u8, cch: *mut u32) -> u32 {
     get_info(code, name, buf, cch)
+}
+unsafe extern "win64" fn MsiGetUserInfoW(
+    code: *const u16,
+    user: *mut u16,
+    user_len: *mut u32,
+    firm: *mut u16,
+    firm_len: *mut u32,
+    serial: *mut u16,
+    serial_len: *mut u32,
+) -> i32 {
+    user_info(code, [("RegOwner", user, user_len), ("RegCompany", firm, firm_len), ("ProductID", serial, serial_len)])
+}
+unsafe extern "win64" fn MsiGetUserInfoA(
+    code: *const u8,
+    user: *mut u8,
+    user_len: *mut u32,
+    firm: *mut u8,
+    firm_len: *mut u32,
+    serial: *mut u8,
+    serial_len: *mut u32,
+) -> i32 {
+    user_info(code, [("RegOwner", user, user_len), ("RegCompany", firm, firm_len), ("ProductID", serial, serial_len)])
 }
 unsafe extern "win64" fn MsiGetProductInfoExW(
     code: *const u16,
@@ -1584,6 +1629,8 @@ pub fn exports() -> super::ExportTable {
         MsiQueryProductStateW,
         MsiQueryProductStateA,
         MsiGetProductInfoW,
+        MsiGetUserInfoW,
+        MsiGetUserInfoA,
         MsiGetProductInfoA,
         MsiGetProductInfoExW,
         MsiGetProductInfoExA,
