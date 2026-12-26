@@ -15,7 +15,9 @@
 
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
+mod more;
 mod nt;
+pub use more::exports as more_exports;
 pub use nt::exports as ntdll_exports;
 
 use super::ExportTable;
@@ -288,6 +290,11 @@ fn base(r: &Reg, hkey: usize) -> Result<(Hive, String), i32> {
         }
         h => r.handles.get(&h).cloned().ok_or(ERROR_INVALID_HANDLE),
     }
+}
+
+/// Eigenes Handle auf HKEY_CURRENT_USER
+pub(super) fn user_key() -> usize {
+    with(|r| new_handle(r, Hive::User, String::new()))
 }
 
 /// Unterschlüssel eines Handles → (Hive, Pfad); HKEY_USERS\\<SID des Benutzers> ist HKEY_CURRENT_USER

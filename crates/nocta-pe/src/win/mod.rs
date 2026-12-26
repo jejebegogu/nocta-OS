@@ -24,6 +24,7 @@ mod certmsg;
 mod certstore;
 mod changenotify;
 mod chromium;
+mod clientparts;
 pub mod comctl32;
 mod comrest;
 mod coninput;
@@ -53,6 +54,7 @@ mod eventlog;
 mod fiber;
 pub mod filemap;
 mod filesec;
+mod filestream;
 pub mod fs;
 mod fsextra;
 pub mod gdi32;
@@ -105,6 +107,7 @@ mod propstore;
 mod propsys;
 mod resupdate;
 mod rot;
+pub(crate) mod rpc;
 mod rpcrt4;
 pub mod rsrc;
 pub mod scanf;
@@ -192,6 +195,7 @@ pub fn override32(dll: &str, name: &str) -> Option<usize> {
     match normalize_dll(dll).as_str() {
         "user32" => user32::override32(name),
         "kernel32" | "kernelbase" | "ntdll" => wow32k::override32(name).or_else(|| seh32::override32(name)),
+        "rpcrt4" => rpc::override32(name),
         "shell32" => wow32k::override32_shell(name),
         "msvcrt" | "vcruntime140" | "ucrtbase" => cxxeh32::override32(name),
         _ => None,
@@ -211,6 +215,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("shell32", 2) => Some("SHChangeNotifyRegister"),
         ("shell32", 4) => Some("SHChangeNotifyDeregister"),
         ("shell32", 155) => Some("ILFree"),
+        ("shell32", 165) => Some("SHCreateDirectory"),
         ("shell32", 190) => Some("ILCreateFromPathW"),
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
@@ -223,6 +228,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 2) => Some("SysAllocString"),
         ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
+        ("shlwapi", 176) => Some("IUnknown_QueryService"),
         ("shlwapi", 219) => Some("QISearch"),
         ("shlwapi", 437) => Some("IsOS"),
         ("oleaut32", 3) => Some("SysReAllocString"),
@@ -237,6 +243,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 147) => Some("VariantChangeTypeEx"),
         ("oleaut32", 161) => Some("LoadTypeLib"),
         ("oleaut32", 162) => Some("LoadRegTypeLib"),
+        ("oleaut32", 163) => Some("RegisterTypeLib"),
+        ("oleaut32", 164) => Some("QueryPathOfRegTypeLib"),
+        ("oleaut32", 186) => Some("UnRegisterTypeLib"),
         ("oleaut32", 183) => Some("LoadTypeLibEx"),
         ("oleaut32", 184) => Some("SystemTimeToVariantTime"),
         ("oleaut32", 185) => Some("VariantTimeToSystemTime"),
@@ -410,7 +419,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         }
         "winhttp" => Some(winhttp::exports()),
         "wininet" => Some(wininet::exports()),
-        "rpcrt4" => Some(rpcrt4::exports()),
+        "rpcrt4" => {
+            let mut t = rpcrt4::exports();
+            t.extend(rpc::exports());
+            Some(t)
+        }
         "secur32" | "sspicli" => {
             let mut t = secur32::exports();
             t.extend(chromium::secur32_exports());
@@ -446,6 +459,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             let mut t = shlwapi::exports();
             t.extend(shellfolder::shlwapi_exports());
             t.extend(advapi32::shlwapi_exports());
+            t.extend(filestream::exports());
             Some(t)
         }
         "comdlg32" => Some(user32::comdlg32_exports()),
@@ -532,7 +546,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "cryptbase" => "advapi32",
         n => n,
     });
-    let more = setupparts::exports(&n);
+    let mut more = setupparts::exports(&n);
+    more.extend(clientparts::exports(&n));
     if extra.is_empty() && more.is_empty() {
         return table;
     }

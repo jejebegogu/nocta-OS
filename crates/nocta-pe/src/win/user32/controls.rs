@@ -1320,7 +1320,7 @@ pub(super) fn message_box(owner: usize, text: String, caption: Option<String>, t
 pub(super) unsafe extern "win64" fn MessageBoxA(owner: usize, text: *const u8, caption: *const u8, typ: u32) -> i32 {
     message_box(owner, str_a(text), (!caption.is_null()).then(|| str_a(caption)), typ)
 }
-pub(super) unsafe extern "win64" fn MessageBoxW(owner: usize, text: *const u16, caption: *const u16, typ: u32) -> i32 {
+pub(crate) unsafe extern "win64" fn MessageBoxW(owner: usize, text: *const u16, caption: *const u16, typ: u32) -> i32 {
     message_box(owner, str_w(text), (!caption.is_null()).then(|| str_w(caption)), typ)
 }
 pub(super) unsafe extern "win64" fn MessageBoxExA(owner: usize, text: *const u8, caption: *const u8, typ: u32, _lang: u16) -> i32 {

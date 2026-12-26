@@ -101,7 +101,7 @@ unsafe extern "win64" fn wcsncat_s(d: *mut u16, size: usize, s: *const u16, n: u
     put_s(d, size, true, s, n)
 }
 
-unsafe fn mem_s(d: *mut u8, size: usize, s: *const u8, n: usize) -> i32 {
+pub(super) unsafe fn mem_s(d: *mut u8, size: usize, s: *const u8, n: usize) -> i32 {
     if n == 0 {
         return 0;
     }

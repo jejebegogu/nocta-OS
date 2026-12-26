@@ -1008,12 +1008,33 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   CryptImportKey, CryptExportKey, CryptDuplicateKey, CryptDestroyKey, CryptSetKeyParam, CryptGetKeyParam, CryptEncrypt und
   CryptDecrypt für AES-128/192/256 in CBC und ECB (KI-PE-037). **slc, sppc:** SLOpen, SLClose und die übrigen Funktionen des
   Lizenzdienstes. Er kennt nie eine Lizenz und sagt das auch, Installieren und Aktivieren lehnt er ab (KI-PE-082).
+- **Entfernte Aufrufe und Dateiströme (2026-12-26, Tests `remote_calls` und `client_parts` 64/32 Bit):**
+  **rpcrt4 (D-177, KI-PE-085):** NdrClientCall2, NdrServerCall2, RpcBindingCopy, RpcBindingFree, RpcBindingFromStringBindingW,
+  RpcBindingInqAuthClientW, RpcBindingSetAuthInfoW, RpcBindingSetAuthInfoExW, RpcBindingToStringBindingW,
+  RpcBindingVectorFree, RpcCancelThread (lehnt ab), RpcImpersonateClient, RpcMgmtIsServerListening,
+  RpcMgmtSetCancelTimeout, RpcMgmtStopServerListening, RpcMgmtWaitServerListen, RpcRaiseException, RpcRevertToSelf,
+  RpcServerInqBindings, RpcServerListen, RpcServerRegisterAuthInfoW, RpcServerRegisterIf, RpcServerRegisterIfEx,
+  RpcServerRegisterIf2, RpcServerRegisterIf3, RpcServerUnregisterIf, RpcServerUseProtseqEpW, RpcStringBindingComposeW,
+  RpcStringBindingParseW. **shlwapi:** SHCreateStreamOnFileA, SHCreateStreamOnFileW, SHCreateStreamOnFileEx.
+- **Für Dienste und Installationsclients (2026-12-26, Test `client_parts` 64/32 Bit):**
+  **kernel32:** CreateBoundaryDescriptorW, AddSIDToBoundaryDescriptor, DeleteBoundaryDescriptor, CreatePrivateNamespaceW,
+  OpenPrivateNamespaceW, ClosePrivateNamespace. **ntdll:** NtQueryKey (nur der Name), NtSetInformationKey (lehnt ab),
+  NtOpenJobObject. **advapi32:** RegGetKeySecurity, RegSetKeySecurity, RegOpenCurrentUser, RegQueryValueW, RegRenameKey,
+  RegRestoreKeyW, RegSaveKeyExW, AddAce, DuplicateToken, GetSidLengthRequired, InitializeSid, ImpersonateLoggedOnUser,
+  ImpersonateSelf, SetThreadToken, MakeAbsoluteSD, MakeSelfRelativeSD, SetKernelObjectSecurity, EventActivityIdControl,
+  ControlTraceW, EnableTraceEx, ReadEventLogW, CloseEventLog. **tdh:** TdhGetProperty, TdhGetPropertySize.
+  **ole32, oleaut32:** ProgIDFromCLSID, RegisterTypeLib, QueryPathOfRegTypeLib, UnRegisterTypeLib. **shlwapi, shell32:**
+  SHDeleteKeyW, IUnknown_QueryService, PathBuildRootW, SHCreateDirectory, SHCreateDirectoryExW. **userenv:**
+  ExpandEnvironmentStringsForUserW, LoadUserProfileW, UnloadUserProfile. **wtsapi32:** WTSEnumerateSessionsW, WTSFreeMemory,
+  WTSQueryUserToken, WTSSendMessageW. **netapi32:** DsGetDcNameW. **rstrtmgr:** RmStartSession, RmRegisterResources,
+  RmGetList, RmShutdown (lehnt ab, KI-PE-057), RmRestart, RmEndSession. **msvcrt, ucrtbase:** swscanf, vswscanf,
+  __stdio_common_vswscanf und die Fassungen mit _s, _wcslwr_s, _wcsupr_s, wmemcpy_s, __strncnt, nan, ungetwc.
 - **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
   - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
     CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken,
     CryptEnumProvidersW, CryptGetProvParam, CryptGetUserKey, CryptSetHashParam,
     CryptSignHashW, DeriveCapabilitySidsFromName, ImpersonateNamedPipeClient, LogonUserW,
-    LsaAddAccountRights, LsaClose, LsaOpenPolicy, OpenTraceW, SetEntriesInAclA, SetThreadToken,
+    LsaAddAccountRights, LsaClose, LsaOpenPolicy, OpenTraceW, SetEntriesInAclA,
     SetTokenInformation.
   - **bthprops:** BluetoothEnableDiscovery, BluetoothEnableIncomingConnections, BluetoothGetRadioInfo,
     BluetoothIsConnectable, BluetoothSdpGetAttributeValue, BluetoothSdpGetContainerElementData.
@@ -1060,7 +1081,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     LsaEnumerateLogonSessions, LsaFreeReturnBuffer, LsaGetLogonSessionData, LsaLogonUser.
   - **shell32:** ExtractAssociatedIconW, SHCreateAssociationRegistration, SHOpenFolderAndSelectItems,
     SHOpenWithDialog, Shell_NotifyIconGetRect.
-  - **shlwapi:** SHCreateStreamOnFileEx, SHDeleteEmptyKeyW, UrlCreateFromPathW.
+  - **shlwapi:** SHDeleteEmptyKeyW, UrlCreateFromPathW.
   - **tbs:** Tbsi_GetDeviceInfo, Tbsip_Submit_Command.
   - **tdh:** TdhGetEventInformation.
   - **uiautomationcore:** UiaDisconnectProvider.

@@ -285,22 +285,7 @@ unsafe fn describe(t: Result<Target, u32>, info: u32, parts: [*mut u8; 4], sd: *
     }
     let d = match t {
         Target::File(_, st) => filesec::descriptor(&st, info),
-        Target::Other => {
-            let mut st: libc::stat = std::mem::zeroed();
-            (st.st_uid, st.st_gid) = (libc::getuid(), libc::getgid());
-            let mut d = filesec::descriptor(&st, info);
-            if info & DACL != 0 {
-                // Nur der Benutzer: STANDARD_RIGHTS_ALL und alle Rechte des Objekts
-                let a = ace(0, 0, 0x001F_FFFF, &security::user_sid());
-                let at = u32::from_le_bytes([d[16], d[17], d[18], d[19]]) as usize;
-                d.truncate(at);
-                d.extend_from_slice(&[2, 0]);
-                d.extend_from_slice(&(8 + a.len() as u16).to_le_bytes());
-                d.extend_from_slice(&[1, 0, 0, 0]);
-                d.extend_from_slice(&a);
-            }
-            d
-        }
+        Target::Other => own_descriptor(info),
     };
     let p = heap::malloc(d.len());
     std::ptr::copy_nonoverlapping(d.as_ptr(), p, d.len());
@@ -313,6 +298,23 @@ unsafe fn describe(t: Result<Target, u32>, info: u32, parts: [*mut u8; 4], sd: *
         }
     }
     0
+}
+/// Beschreibung für alles, was keine Datei ist: Es gehört dem Benutzer, nur er darf alles
+pub(super) unsafe fn own_descriptor(info: u32) -> Vec<u8> {
+    let mut st: libc::stat = std::mem::zeroed();
+    (st.st_uid, st.st_gid) = (libc::getuid(), libc::getgid());
+    let mut d = filesec::descriptor(&st, info);
+    if info & DACL != 0 {
+        // STANDARD_RIGHTS_ALL und alle Rechte des Objekts
+        let a = ace(0, 0, 0x001F_FFFF, &security::user_sid());
+        let at = u32::from_le_bytes([d[16], d[17], d[18], d[19]]) as usize;
+        d.truncate(at);
+        d.extend_from_slice(&[2, 0]);
+        d.extend_from_slice(&(8 + a.len() as u16).to_le_bytes());
+        d.extend_from_slice(&[1, 0, 0, 0]);
+        d.extend_from_slice(&a);
+    }
+    d
 }
 unsafe extern "win64" fn GetSecurityInfo(
     h: usize,

@@ -1088,6 +1088,24 @@ pub unsafe fn call_app(f: usize, a: &[usize]) -> usize {
     }
 }
 
+/// Ruft eine Funktion des Programms mit einem fertig belegten Stapel auf: `n` Plätze in Programmgröße ab `stack`.
+/// Gleitkommazahlen stehen wie Ganzzahlen auf ihren Plätzen; Ergebnis: (Ganzzahl, Gleitkommazahl).
+///
+/// # Safety
+/// `f` ist Code des Programms, `stack` umfasst `n` lesbare Plätze.
+pub unsafe fn call_with_stack(f: usize, stack: *const u8, n: usize) -> (u64, u64) {
+    if active() {
+        let v: Vec<u32> = (0..n).map(|i| (stack.add(4 * i) as *const u32).read_unaligned()).collect();
+        let r = call32(f as u32, &v);
+        return (r, r);
+    }
+    let mut v: Vec<u64> = (0..n).map(|i| (stack.add(8 * i) as *const u64).read_unaligned()).collect();
+    v.resize(n.max(4), 0);
+    let mut float = 0;
+    let r = call_win64(f, v.as_ptr(), v.len(), &mut float);
+    (r, float)
+}
+
 /// Statische Daten (Zeichenketten der C-Laufzeit …) für das Programm sichtbar machen: in
 /// 32-Bit-Programmen eine dauerhafte Kopie unter 2 GiB, sonst die Daten selbst.
 pub fn low_static(s: &'static [u8]) -> *const u8 {

@@ -74,7 +74,7 @@ pub(super) extern "win64" fn IsProcessorFeaturePresent(f: u32) -> Bool {
         13 => std::arch::is_x86_feature_detected!("sse3"),       // PF_SSE3_INSTRUCTIONS_AVAILABLE
         14 => std::arch::is_x86_feature_detected!("cmpxchg16b"), // PF_COMPARE_EXCHANGE128
         17 => std::arch::is_x86_feature_detected!("xsave"),      // PF_XSAVE_ENABLED
-        23 => false,                                             // PF_FASTFAIL_AVAILABLE: __fastfail (int 0x29) wird nicht zugestellt
+        23 => true,                                              // PF_FASTFAIL_AVAILABLE: __fastfail (int 0x29), siehe seh::on_signal
         28 => std::arch::is_x86_feature_detected!("rdrand"),
         36 => std::arch::is_x86_feature_detected!("ssse3"),
         37 => std::arch::is_x86_feature_detected!("sse4.1"),
@@ -231,7 +231,7 @@ unsafe extern "win64" fn InterlockedPushListSListEx(h: *mut u8, first: *mut u8, 
 extern "win64" fn GetCurrentProcessId() -> u32 {
     unsafe { libc::getpid() as u32 }
 }
-extern "win64" fn GetCurrentThreadId() -> u32 {
+pub(super) extern "win64" fn GetCurrentThreadId() -> u32 {
     unsafe { libc::gettid() as u32 }
 }
 extern "win64" fn GetCurrentProcess() -> usize {

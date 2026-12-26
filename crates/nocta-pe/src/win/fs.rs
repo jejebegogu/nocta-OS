@@ -246,7 +246,7 @@ unsafe extern "win64" fn GetFileSize(h: usize, high: *mut u32) -> u32 {
     size as u32
 }
 
-unsafe extern "win64" fn GetFileSizeEx(h: usize, out: *mut i64) -> Bool {
+pub(super) unsafe extern "win64" fn GetFileSizeEx(h: usize, out: *mut i64) -> Bool {
     let Some(st) = fd_of(h).and_then(|fd| fstat(fd)) else { return FALSE };
     out.write_unaligned(st.st_size);
     TRUE
@@ -294,7 +294,7 @@ unsafe extern "win64" fn SetFilePointer(h: usize, low: i32, high: *mut i32, meth
     }
 }
 
-unsafe extern "win64" fn SetFilePointerEx(h: usize, dist: i64, new: *mut i64, method: u32) -> Bool {
+pub(super) unsafe extern "win64" fn SetFilePointerEx(h: usize, dist: i64, new: *mut i64, method: u32) -> Bool {
     match seek(h, dist, method) {
         Some(pos) => {
             if !new.is_null() {
@@ -306,7 +306,7 @@ unsafe extern "win64" fn SetFilePointerEx(h: usize, dist: i64, new: *mut i64, me
     }
 }
 
-extern "win64" fn SetEndOfFile(h: usize) -> Bool {
+pub(super) extern "win64" fn SetEndOfFile(h: usize) -> Bool {
     let Some(fd) = fd_of(h) else { return FALSE };
     let pos = unsafe { libc::lseek(fd, 0, libc::SEEK_CUR) };
     if pos < 0 || unsafe { libc::ftruncate(fd, pos) } != 0 {
@@ -343,7 +343,7 @@ fn path_op(name: Option<String>, op: impl FnOnce(&CString) -> i32) -> Bool {
 unsafe extern "win64" fn DeleteFileA(n: *const u8) -> Bool {
     path_op(str_a(n), |c| libc::unlink(c.as_ptr()))
 }
-unsafe extern "win64" fn DeleteFileW(n: *const u16) -> Bool {
+pub(super) unsafe extern "win64" fn DeleteFileW(n: *const u16) -> Bool {
     path_op(str_w(n), |c| libc::unlink(c.as_ptr()))
 }
 /// CreateDirectory meldet ein vorhandenes Ziel als ERROR_ALREADY_EXISTS (183), nicht 80.

@@ -1118,6 +1118,14 @@ pub(crate) extern "C" fn on_signal(sig: i32, info: *mut libc::siginfo_t, uctx: *
         }
         // Codesegment 0x23: Fehler im 32-Bit-Code eines Programms (D-030)
         let is32 = g[libc::REG_CSGSFS as usize] as u16 == 0x23;
+        // __fastfail (int 0x29): Das Programm hat einen Schaden an sich bemerkt und will sofort weg, ohne jeden Handler.
+        // Der Kernel meldet den Befehl als Schutzverletzung mit der Nummer des Vektors.
+        if sig == libc::SIGSEGV && g[libc::REG_TRAPNO as usize] == 13 && g[libc::REG_ERR as usize] == (0x29 << 3 | 2) {
+            let reason = g[libc::REG_RCX as usize] as u32;
+            eprintln!("nocta-pe: Das Windows-Programm hat sich selbst abgebrochen (__fastfail, Grund {reason}) bei {rip:#x}");
+            super::process::note_exit_code(0xC000_0409_u32 as i32);
+            libc::_exit(0xC000_0409_u32 as i32);
+        }
         if !is32 && unwind::image_for(rip).is_none() {
             // Fehler außerhalb des Windows-Programms (z. B. in nocta-pe selbst): Standardverhalten
             let mut sa: libc::sigaction = std::mem::zeroed();
