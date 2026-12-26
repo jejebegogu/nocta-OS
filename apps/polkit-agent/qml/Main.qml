@@ -28,6 +28,7 @@ Window {
     onVisibleChanged: if (visible) { pw.text = ""; requestActivate(); pw.forceActiveFocus() }
     Connections {
         target: agent
+        function onAsked() { win.requestActivate(); pw.forceActiveFocus() }
         function onChanged() {
             if (agent.error !== "" && !agent.busy) { pw.text = ""; pw.forceActiveFocus(); shake.restart() }
         }
@@ -75,6 +76,7 @@ Window {
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
                 }
                 Text {
+                    visible: !agent.plain // nur wenn der Anlass allein nicht reicht
                     text: agent.actionId; color: Theme.colorTextTertiary; elide: Text.ElideMiddle; Layout.fillWidth: true
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                 }

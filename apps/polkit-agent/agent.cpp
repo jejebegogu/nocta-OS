@@ -6,6 +6,7 @@
 #include <pwd.h>
 #include <unistd.h>
 #include "i18n.h"
+#include "reason.h"
 
 // ---- GObject-Seite: PolkitAgentListener-Unterklasse, leitet an Agent weiter ----
 
@@ -21,11 +22,16 @@ typedef struct {
 G_DEFINE_TYPE(NoctaListener, nocta_listener, POLKIT_AGENT_TYPE_LISTENER)
 
 static void nocta_initiate(PolkitAgentListener *listener, const gchar *action_id, const gchar *message,
-                           const gchar * /*icon_name*/, PolkitDetails * /*details*/, const gchar *cookie,
+                           const gchar * /*icon_name*/, PolkitDetails *details, const gchar *cookie,
                            GList *identities, GCancellable *cancellable, GAsyncReadyCallback callback,
                            gpointer user_data) {
     GTask *task = g_task_new(listener, cancellable, callback, user_data);
-    g_agent->begin(task, action_id, message, cookie, identities, cancellable);
+    QMap<QString, QString> info;
+    if (gchar **keys = details ? polkit_details_get_keys(details) : nullptr) {
+        for (gchar **k = keys; *k; ++k) info[QString::fromUtf8(*k)] = QString::fromUtf8(polkit_details_lookup(details, *k));
+        g_strfreev(keys);
+    }
+    g_agent->begin(task, action_id, message, info, cookie, identities, cancellable);
 }
 
 static gboolean nocta_finish(PolkitAgentListener *, GAsyncResult *res, GError **error) {
@@ -74,18 +80,21 @@ bool Agent::registerAgent(long pid, QString *err) {
 
 QString Agent::message() const { return m_cur ? m_cur->message : QString(); }
 QString Agent::actionId() const { return m_cur ? m_cur->actionId : QString(); }
+bool Agent::plain() const { return m_cur && m_cur->plain; }
 QString Agent::user() const { return m_cur ? m_cur->user : QString(); }
 
 static void on_cancelled(GCancellable *, gpointer task) {
     if (g_agent) g_agent->cancelledByPolkit(static_cast<GTask *>(task));
 }
 
-void Agent::begin(GTask *task, const char *actionId, const char *message, const char *cookie, GList *identities,
+void Agent::begin(GTask *task, const char *actionId, const char *message, const QMap<QString, QString> &details, const char *cookie, GList *identities,
                   GCancellable *cancellable) {
     auto *r = new Request;
     r->task = task;
     r->actionId = QString::fromUtf8(actionId);
-    r->message = QString::fromUtf8(message);
+    r->message = nocta::reason(r->actionId, details);
+    r->plain = !r->message.isEmpty();
+    if (!r->plain) r->message = QString::fromUtf8(message);
     r->cookie = QString::fromUtf8(cookie);
     // Identität wählen: der eigene Benutzer, wenn er in der Liste steht (auth_self / Admin),
     // sonst das erste Benutzerkonto (meist ein Administrator bzw. root).
@@ -132,6 +141,7 @@ void Agent::next() {
         m_queue.pop_front();
     }
     emit changed();
+    if (m_cur) emit asked();
 }
 
 static void on_request(PolkitAgentSession *, const gchar *prompt, gboolean echo_on, gpointer) {
