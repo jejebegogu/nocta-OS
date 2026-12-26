@@ -548,6 +548,67 @@ private slots:
         QCOMPARE(items().last()->rolls, first->rolls);
         QCOMPARE(items().last()->dice, first->dice);
     }
+    void lenientBrackets() {
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        const double z = m_c->pxPerMm();
+        // Striche in mm; die Klammern krumm und schief, das > oben flach wie eine 7
+        const auto draw = [&](const QVector<ink::Points> &strokes) {
+            const QPointF page(450 - 105 * z, 12);
+            for (const ink::Points &s : strokes) {
+                near(true);
+                tablet(QEvent::TabletPress, page + s[0].pos() * z, Qt::LeftButton, Qt::LeftButton);
+                for (int i = 1; i < s.size(); i++)
+                    for (int k = 1; k <= 6; k++) tablet(QEvent::TabletMove, page + (s[i - 1].pos() + (s[i].pos() - s[i - 1].pos()) * k / 6) * z, Qt::NoButton, Qt::LeftButton);
+                tablet(QEvent::TabletRelease, page + s.last().pos() * z, Qt::LeftButton, Qt::NoButton);
+                near(false);
+            }
+        };
+        const auto line = [&](double x, double y, std::initializer_list<QPointF> pts) {
+            ink::Points s;
+            for (const QPointF &p : pts) s << ink::Point{float(x + p.x()), float(y + p.y()), 0.3f};
+            return s;
+        };
+        const QVector<QVector<ink::Points>> open{{line(20, 0, {{4.6, 3}, {3, 3.4}, {.2, 5.4}, {1.6, 6.6}, {5, 7.4}})}, {line(20, 0, {{3.4, 2.6}, {.2, 5.2}, {4.6, 6.4}})}};
+        const double end = 26 + dice::writtenWidth("45+8=", 8) + 1.5;
+        const QVector<QVector<ink::Points>> close{{line(end, 0, {{0, 1.8}, {4.8, 1.6}, {2.2, 6.4}})}, {line(end, 0, {{0, 3}, {4, 3.2}, {4.8, 4}, {.4, 6.6}})}};
+        for (int i = 0; i < 2; i++) {
+            const double y = 30 + 40 * i;
+            const auto at = [&](QVector<ink::Points> v) { for (auto &s : v) for (auto &p : s) p.y += y; return v; };
+            const int before = int(items().size());
+            draw(at(open[i]));
+            draw(dice::written("45+8=", {26, y}, 8, 0.3));
+            QTest::qWait(900);
+            QCOMPARE(done.size(), i); // wartet auf das >
+            draw(at(close[i]));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), i + 1, 3000);
+            QCOMPARE(done.last()[0].toString(), QStringLiteral("45 + 8 = 53"));
+            for (int k = before; k < items().size(); k++) QVERIFY(items()[k]->bounds().right() < end - 4); // die Rechnung ist weg
+        }
+        // Eine 7 hinter dem = ohne < davor bleibt eine 7
+        draw(dice::written("45+8", {20, 120}, 8, 0.3));
+        const int before = int(items().size());
+        draw(close[0]);
+        QTest::qWait(900);
+        QCOMPARE(items().size(), before + 1);
+        // Nachgezogene Schrift zum Ausprobieren (nicht im Repo)
+        if (const QByteArray f = qgetenv("NOCTA_NOTES_TRACES"); !f.isEmpty()) {
+            QFile file(f);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QTextStream in(&file);
+            for (int n; !in.atEnd();) {
+                in >> n;
+                if (in.status() != QTextStream::Ok) break;
+                m_c->openNotebook(book({{"kind", "blank"}}));
+                QVector<ink::Points> v(n);
+                for (ink::Points &s : v) { int k; in >> k; while (k--) { double x, y; in >> x >> y; s << ink::Point{float((x - 540) / 7.2 + 15), float((y - 400) / 7.2 + 20), 0.3f}; } }
+                const auto had = done.size();
+                draw(v);
+                QTest::qWait(1000);
+                qInfo() << "gelesen:" << (done.size() > had ? done.last()[0].toString() : QStringLiteral("nichts"));
+            }
+        }
+    }
     void vocabCards() {
         m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
         const double z = m_c->pxPerMm();

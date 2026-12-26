@@ -1096,8 +1096,10 @@ selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für 
 - Getippter Text läuft nicht auf die nächste Seite weiter. Kein Export für Goodnotes, kein Abgleich zwischen Geräten.
 
 ## KI-NOTES-002 · Penumbra: Rechnen aus der Handschrift (2026-12-26)
-- Geprüft mit nachgestellter Schrift, noch nicht mit der Hand des Nutzers. Verlesen kommt vor; das Schild am Ergebnis zeigt,
-  was gelesen wurde.
+- Geprüft mit nachgestellter Schrift und Strichen, die aus einem Bildschirmfoto vom Framework 12 nachgezogen sind. Verlesen
+  kommt vor; das Schild am Ergebnis zeigt, was gelesen wurde.
+- Bei `<…=>` zählt nach dem = jeder Strich mit Spitze nach rechts als >, auch eine 7 ohne Querstrich. Wer dort das Ergebnis
+  selbst hinschreiben will und mit so einer 7 anfängt, bekommt es ersetzt (Rückgängig holt es zurück).
 - Zusammengeschriebene Ziffern (ein Strich für „10“) werden nicht getrennt. Keine Brüche mit Querstrich, Wurzeln oder Potenzen.
 
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)

@@ -134,6 +134,19 @@ double fit(QChar c, const QRectF &b, double H, double mid) {
     return h < 0.45 ? -7 : 0; // Ziffern, Klammern, /, d
 }
 
+// Was hintereinander keinen Sinn ergibt, war wohl anders gemeint: 110 statt //0, 634 statt (34
+double follows(const QString &before, const QString &now) {
+    static const QString ops = QStringLiteral("+*:÷/"); // x kann auch die Unbekannte sein
+    if (before.isEmpty() || now.size() != 1) return 0;
+    const QChar a = before.back(), b = now[0];
+    const bool open = ops.contains(a) || QStringLiteral("-(<").contains(a);
+    if (open && (ops.contains(b) || QStringLiteral("=)").contains(b))) return -4;
+    if (b == '(' && a.isDigit()) return -1.5;
+    if (a == ')' && b.isDigit()) return -1.5;
+    if ((a == 'd' || a == 'w') && !b.isDigit()) return -3;
+    return 0;
+}
+
 } // namespace
 
 QString classes() { return kClasses; }
@@ -142,6 +155,24 @@ QString Reading::text() const {
     QString t;
     for (const Symbol &s : symbols) t += s.text;
     return t;
+}
+
+bool pointed(const Line &l, int dir) {
+    if (l.size() < 3) return false;
+    int tip = 0;
+    double before = 0, all = 0;
+    for (int i = 1; i < l.size(); i++) {
+        all += std::hypot(l[i].x() - l[i - 1].x(), l[i].y() - l[i - 1].y());
+        if (l[i].x() * dir > l[tip].x() * dir) { tip = i; before = all; }
+    }
+    const QRectF b = boxOf({l});
+    const QPointF s = l.first(), t = l[tip], e = l.last();
+    const auto away = [](QPointF p, QPointF q) { return std::hypot(p.x() - q.x(), p.y() - q.y()); };
+    if (before < all * 0.2 || before > all * 0.8 || b.width() < b.height() * 0.35 || b.height() < b.width() * 0.25) return false;
+    if (std::min((t.x() - s.x()) * dir, (t.x() - e.x()) * dir) < b.width() * (dir < 0 ? 0.4 : 0.3)) return false;
+    if (std::abs(s.y() - e.y()) < std::max(b.width(), b.height()) * 0.3) return false;
+    if (dir < 0 && t.y() > b.top() + b.height() * 0.8) return false; // erster Strich einer 4
+    return all < 1.25 * (away(s, t) + away(t, e));
 }
 
 QVector<float> classify(const QVector<Line> &strokes) {
@@ -192,7 +223,7 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
             // Weit auseinander gehört nicht zusammen, und ein Zeichen aus getrennten Teilen ist selten
             const double gap = k > 1 ? boxes[id].left() - box.right() : 0;
             if (gap > H * 0.35) break;
-            if (gap > H * 0.03) apart -= 2.5;
+            if (gap > H * 0.03) apart -= 1.2;
             // Ein kleiner Haken unten daneben ist ein Komma und kein Teil der Ziffer
             const auto small = [&](const QRectF &b) { return std::max(b.width(), b.height()) < H * 0.4 && b.center().y() > mid + H * 0.15; };
             if (k > 1 && gap > -H * 0.12 && (small(boxes[id]) || (k == 2 && small(box)))) apart -= 8;
@@ -231,6 +262,12 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
                         else if (both > -H * 0.15 && QStringLiteral("609").contains(r.symbols.last().text) && QStringLiteral("1/(").contains(s.text))
                             next.score -= a.height() < s.box.height() * 0.78 ? 7 : 3; // d mit eigenem Stiel
                         else if (both > 0) next.score -= 1.2;
+                    }
+                    if (!r.symbols.isEmpty()) next.score += follows(r.symbols.last().text, s.text);
+                    // Zwei gleich schräge Striche nebeneinander sind 11 und nicht 1/
+                    if (!r.symbols.isEmpty() && ((r.symbols.last().text == "1" && s.text == "/") || (r.symbols.last().text == "/" && s.text == "1"))) {
+                        const QRectF &a = r.symbols.last().box;
+                        if (std::abs(a.width() / a.height() - s.box.width() / s.box.height()) < 0.12) next.score -= 1.2;
                     }
                     next.symbols << s;
                     next.score += s.score * k; // je Strich, sonst gewänne immer die gröbere Trennung

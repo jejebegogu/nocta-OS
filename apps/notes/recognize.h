@@ -34,6 +34,10 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most = 24);
 QVector<float> classify(const QVector<Line> &strokes);
 QString classes();
 
+// Ein Strich mit Spitze nach links (`dir` -1, wie <) oder rechts (+1, wie >), auch krumm oder ungleich lang.
+// Eine 7 ohne Querstrich zählt mit, das muss der Zusammenhang klären.
+bool pointed(const Line &stroke, int dir);
+
 // Vorlage zum Schreiben von Ergebnissen: Striche im Kasten 0…1 (Höhe), Breite dazu
 struct Glyph { QVector<Line> lines; double width = 0.6; };
 Glyph glyph(QChar c);
