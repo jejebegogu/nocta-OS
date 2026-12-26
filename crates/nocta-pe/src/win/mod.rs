@@ -84,7 +84,7 @@ pub(crate) mod msi;
 mod msisign;
 mod msixsign;
 pub mod msvcrt;
-mod msxml;
+pub(crate) mod msxml;
 mod ncrypt;
 mod netapi;
 mod netchange;

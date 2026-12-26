@@ -215,6 +215,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-088** · Aufgabenplanung (schtasks, seit 2026-12-26, D-180): Alle Aufgaben laufen als angemeldeter Benutzer, auch
+  wenn sie SYSTEM verlangen, und nur während der Sitzung. „Beim Start“ heißt deshalb „beim Anmelden“. Auslöser für
+  Leerlauf, Ereignisse und Sperren starten nichts, `schtasks` warnt beim Anlegen; dasselbe gilt für Aktionen, die kein
+  Programm sind (ComHandler). `/change` kennt nur Einschalten, Ausschalten, Befehl und Konto. Die Schnittstelle für
+  Programme (ITaskService) und das alte `at` fehlen. Termine stimmen auf die Minute.
 - **KI-PE-087** · Verzeichnis der bekannten Ordner (KnownFolderManager, seit 2026-12-26): kennt 45 feste Ordner. Eigene
   Ordner anmelden (RegisterFolder) und Ordner verlegen (Redirect, SetPath) melden E_NOTIMPL, virtuelle Ordner fehlen.
 - **KI-PE-086** · Verknüpfungen (seit 2026-12-26): GetFileAttributes, GetFileAttributesEx und FindFirstFile melden eine
@@ -238,8 +243,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
   antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann.
-- **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): ist absichtlich leer. Er meldet nie eine gültige Lizenz
-  und nimmt keine Produktschlüssel an. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
+- **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): meldet absichtlich nie eine gültige Lizenz
+  und nimmt keine Produktschlüssel an. Lizenzdokumente (.xrm-ms) legt er nur ab und gibt sie wieder heraus, ihre
+  Unterschrift prüft er nicht; Rechte leitet er daraus nie ab, auch Produkte führt er deshalb keine auf. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
   Zehn Funktionen ohne veröffentlichte Beschreibung gibt es nur in 64 Bit, sie melden „nicht unterstützt“.
 - **KI-PE-081** · Tinte (InkDisp, seit 2026-12-26): Zwischenablage, Bézierkurven und Schrifterkennung fehlen
   und melden E_NOTIMPL. Speichern und Laden geht als ISF und Base64, nicht als GIF. Tinte mit eigenen Angaben oder benannten

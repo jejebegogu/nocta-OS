@@ -822,7 +822,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   call, goto, shift, exit /b, set /a und /p, Pipes, Umleitungen, &&, ||, Klammern. Befehle: cd,
   cls, copy, date /t, del, dir, echo, md, mklink, move, path, pause, popd, prompt, pushd, rd, ren,
   start, time /t, title, type, ver, vol. Dazu als eigene Programme in System32: attrib, chcp,
-  choice, find, findstr, hostname, more, sort, taskkill, timeout, where, whoami, xcopy.
+  choice, find, findstr, hostname, more, schtasks, sort, taskkill, timeout, where, whoami, xcopy.
   `system`, `_wsystem`, `_popen` und CreateProcess auf Stapeldateien laufen darüber.
 
 - **Vulkan (2026-12-24, D-065, Test `vulkan_window`):** **vulkan-1.dll (neu):** alle Funktionen des
@@ -1007,7 +1007,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **AES-Schlüssel und Lizenzdienst (2026-12-26, Test `keys_and_licenses` 64/32 Bit):** **advapi32:** CryptGenKey, CryptDeriveKey,
   CryptImportKey, CryptExportKey, CryptDuplicateKey, CryptDestroyKey, CryptSetKeyParam, CryptGetKeyParam, CryptEncrypt und
   CryptDecrypt für AES-128/192/256 in CBC und ECB (KI-PE-037). **slc, sppc:** SLOpen, SLClose und die übrigen Funktionen des
-  Lizenzdienstes. Er kennt nie eine Lizenz und sagt das auch, Installieren und Aktivieren lehnt er ab (KI-PE-082).
+  Lizenzdienstes. Er kennt nie eine gültige Lizenz und sagt das auch, Produktschlüssel und Aktivieren lehnt er ab.
+  SLInstallLicense, SLGetLicenseFileId, SLGetLicense und SLUninstallLicense legen Lizenzdokumente nur ab (KI-PE-082).
 - **Entfernte Aufrufe und Dateiströme (2026-12-26, Tests `remote_calls` und `client_parts` 64/32 Bit):**
   **rpcrt4 (D-177, KI-PE-085):** NdrClientCall2, NdrServerCall2, RpcBindingCopy, RpcBindingFree, RpcBindingFromStringBindingW,
   RpcBindingInqAuthClientW, RpcBindingSetAuthInfoW, RpcBindingSetAuthInfoExW, RpcBindingToStringBindingW,

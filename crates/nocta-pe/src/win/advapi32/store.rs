@@ -1,4 +1,4 @@
-//! Ablage der Registry auf der Platte (D-178): je Wurzel eine JSON-Datei und daneben ein Protokoll der Änderungen.
+//! Ablage der Registry auf der Platte (D-179): je Wurzel eine JSON-Datei und daneben ein Protokoll der Änderungen.
 //!
 //! Eine kleine Registry schreibt Nocta bei jeder Änderung ganz neu, dann steht alles lesbar in der JSON-Datei. Ab
 //! [`SMALL`] kommt jede Änderung nur noch als Zeile ins Protokoll (`hklm.log`), sonst bräuchte ein großer Installer mit

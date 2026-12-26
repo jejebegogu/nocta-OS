@@ -10,7 +10,7 @@
 
 mod processor;
 mod schemas;
-mod tree;
+pub(crate) mod tree;
 mod xpath;
 mod xsd;
 mod xslt;

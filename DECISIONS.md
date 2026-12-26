@@ -2009,7 +2009,7 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
-## D-178 · 2026-12-26 · angenommen · Große Registry als Datei mit Änderungsprotokoll
+## D-179 · 2026-12-26 · angenommen · Große Registry als Datei mit Änderungsprotokoll
 **Kontext:** Jede Änderung schrieb die ganze JSON-Datei neu (D-028). OneNotes Installer trägt tausende Werte ein, das dauerte
 Minuten. Schrieben zwei Prozesse gleichzeitig, gewann der letzte, und die Änderung des anderen war weg.
 **Entscheidung:** Ab 32 KB kommt jede Änderung als Zeile in ein Protokoll neben der Datei (`hklm.log`). Wird es lang, wandert
@@ -2138,3 +2138,14 @@ Mausereignisse hätte einen ruhenden Finger als Rechtsklick gewertet und damit a
 automatische Drehen, und der Knopf der Bildschirmtastatur verschwindet, auch vom Bild.
 **Alternativen:** Knopf immer zeigen (verworfen: mit Tastatur unnötig); schwebender Knopf (verdeckt Inhalt).
 **Folgen:** Hängt am Umklapp-Schalter des Geräts (KI-INPUT-003).
+
+## D-180 · 2026-12-26 · angenommen · Eigener Planer für Windows-Aufgaben
+**Kontext:** Installer legen Aufgaben mit `schtasks` an und brechen ohne es ab, zum Beispiel der von Office. Eine
+angelegte Aufgabe muss auch wirklich laufen, sonst wäre die Erfolgsmeldung gelogen.
+**Entscheidung:** Aufgaben liegen wie unter Windows als XML in `C:\Windows\System32\Tasks`. `nocta-run --tasks` startet sie:
+ein kleiner Prozess der Sitzung, der jede Minute nachsieht und endet, sobald es keine Aufgabe mehr gibt. Die Sitzung
+startet ihn beim Anmelden, `schtasks` beim Anlegen. Jeder Lauf ist eine eigene Prozessgruppe, damit `/end` ihn beenden kann.
+Letzter Lauf und Ergebnis stehen in `tasks.json` neben der Registry.
+**Alternativen:** Ein systemd-Timer je Aufgabe (verworfen: Wiederholungen, „jede zweite Woche“ und Enddaten lassen sich
+dort nicht ausdrücken, und die Einträge überleben das Löschen von Laufwerk C:); nur ablegen, ohne zu starten (gelogen).
+**Folgen:** KI-PE-088.

@@ -105,8 +105,37 @@ static void lizenz(const WCHAR *dll) {
     printf(" liste 0x%lx zu 0x%lx\n", hr, close(h));
 }
 
+typedef HRESULT(WINAPI *blob_t)(void *, UINT, const char *, GUID *);
+typedef HRESULT(WINAPI *get_t)(void *, const GUID *, UINT *, void **);
+typedef HRESULT(WINAPI *drop_t)(void *, const GUID *);
+
+/* Lizenzdokumente lassen sich ablegen; lizenziert ist danach trotzdem nichts */
+static void dokument(void) {
+    static const char xml[] = "<l:license xmlns:l=\"urn:mpeg:mpeg21:2003:01-REL-R-NS\"/>";
+    const UINT size = sizeof(xml) - 1;
+    HMODULE m = LoadLibraryW(L"slc.dll");
+    blob_t install = (blob_t)(void *)GetProcAddress(m, "SLInstallLicense");
+    blob_t find = (blob_t)(void *)GetProcAddress(m, "SLGetLicenseFileId");
+    get_t get = (get_t)(void *)GetProcAddress(m, "SLGetLicense");
+    drop_t drop = (drop_t)(void *)GetProcAddress(m, "SLUninstallLicense");
+    status_t status = (status_t)(void *)GetProcAddress(m, "SLGetLicensingStatusInformation");
+    GUID a = {0}, b = {0}, app = {1, 2, 3, {4}};
+    void *h = (void *)1, *out = NULL;
+    UINT n = 0;
+    printf("dokument 0x%lx falsch 0x%lx", find(h, size, xml, &a), install(h, 5, "<a/> ", &a));
+    printf(" ablegen 0x%lx", install(h, size, xml, &a));
+    printf(" finden 0x%lx", find(h, size, xml, &b));
+    printf(" gleich %d lesen 0x%lx", IsEqualGUID(&a, &b), get(h, &a, &n, &out));
+    printf(" %d", n == size && !memcmp(out, xml, n));
+    LocalFree(out);
+    printf(" status 0x%lx", status(h, &app, NULL, NULL, &n, &out));
+    printf(" weg 0x%lx", drop(h, &a));
+    printf(" 0x%lx\n", drop(h, &a));
+}
+
 int main(void) {
     aes();
+    dokument();
     lizenz(L"slc.dll");
     lizenz(L"sppc.dll");
     printf("fertig\n");

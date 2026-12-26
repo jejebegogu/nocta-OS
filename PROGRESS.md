@@ -1148,5 +1148,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - MSXML kann jetzt Umwandlungen (XSLT) und prüft Dokumente gegen XML-Schemas. Damit prüft der Dienst die Beschreibung seines
   Pakets. Nachweis: Test `xml_transforms_and_schemas` in 64 und 32 Bit.
 - Programme können nachschlagen, welcher Ordner hinter einem Namen wie ProgramFilesX64 steckt (KnownFolderManager, KI-PE-087).
-- Die Registry schreibt bei einer Änderung nur noch die Änderung, und gleichzeitige Prozesse verlieren nichts mehr (D-178).
+- Die Registry schreibt bei einer Änderung nur noch die Änderung, und gleichzeitige Prozesse verlieren nichts mehr (D-179).
   Nachweis: Test `registry_keeps_changes_of_parallel_processes`.
+- Aufgabenplanung: `schtasks` legt Aufgaben an, ändert, zeigt, startet und löscht sie; ein eigener Planer führt sie zu ihren
+  Zeiten aus (D-180, KI-PE-088). Nachweis: Test `scheduled_tasks_run`.
+- Lizenzdokumente legt der Lizenzdienst jetzt ab. Als lizenziert gilt dadurch nichts (KI-PE-082).

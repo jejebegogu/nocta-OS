@@ -12,6 +12,7 @@
 mod builtins;
 mod expand;
 mod parse;
+mod schtasks;
 pub mod tools;
 
 use crate::win::{paths, process};
