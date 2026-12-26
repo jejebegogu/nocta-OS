@@ -709,51 +709,52 @@ enum Known {
     Fixed(&'static str),
 }
 /// GUIDs laut Microsoft-Dokumentation „KNOWNFOLDERID“
-const KNOWN: [(&str, Known); 44] = [
+const KNOWN: [(&str, Known); 45] = [
+    ("352481E8-33BE-4251-BA85-6007CAEDCF9D", Known::Csidl(0x20)), // InternetCache
     ("5CD7AEE2-2219-4A67-B85D-6C9CE15660CB", Known::Profile("AppData\\Local\\Programs")), // UserProgramFiles
     ("BCBD3057-CA5C-4622-B42D-BC56DB0AE516", Known::Profile("AppData\\Local\\Programs\\Common")), // UserProgramFilesCommon
-    ("905E63B6-C1BF-494E-B29C-65B732D3D21A", Known::Csidl(0x26)),                         // ProgramFiles
-    ("6D809377-6AF0-444B-8957-A3773F02200E", Known::Fixed("C:\\Program Files")),          // ProgramFilesX64
-    ("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E", Known::Csidl(0x2A)),                         // ProgramFilesX86
-    ("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066", Known::Csidl(0x2B)),                         // ProgramFilesCommon
+    ("905E63B6-C1BF-494E-B29C-65B732D3D21A", Known::Csidl(0x26)), // ProgramFiles
+    ("6D809377-6AF0-444B-8957-A3773F02200E", Known::Fixed("C:\\Program Files")), // ProgramFilesX64
+    ("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E", Known::Csidl(0x2A)), // ProgramFilesX86
+    ("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066", Known::Csidl(0x2B)), // ProgramFilesCommon
     ("6365D5A7-0F0D-45E5-87F6-0DA56B6A4F7D", Known::Fixed("C:\\Program Files\\Common Files")), // ProgramFilesCommonX64
-    ("DE974D24-D9C6-4D3E-BF91-F4455120B917", Known::Csidl(0x2C)),                         // ProgramFilesCommonX86
-    ("F1B32785-6FBA-4FCF-9D55-7B8E7F157091", Known::Csidl(0x1C)),                         // LocalAppData
-    ("A520A1A4-1780-4FF6-BD18-167343C5AF16", Known::Profile("AppData\\LocalLow")),        // LocalAppDataLow
-    ("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D", Known::Csidl(0x1A)),                         // RoamingAppData
-    ("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97", Known::Csidl(0x23)),                         // ProgramData
-    ("B4BFCC3A-DB2C-424C-B029-7FE99A87C641", Known::Csidl(0x10)),                         // Desktop
-    ("FDD39AD0-238F-46AF-ADB4-6C85480369C7", Known::Csidl(0x05)),                         // Documents
-    ("374DE290-123F-4565-9164-39C4925E467B", Known::Profile("Downloads")),                // Downloads
-    ("4BD8D571-6D19-48D3-BE97-422220080E43", Known::Csidl(0x0D)),                         // Music
-    ("33E28130-4E1E-4676-835A-98395C3BC3BB", Known::Csidl(0x27)),                         // Pictures
-    ("18989B1D-99B5-455B-841C-AB7C74E4DDFC", Known::Csidl(0x0E)),                         // Videos
-    ("1777F761-68AD-4D8A-87BD-30B759FA33DD", Known::Csidl(0x06)),                         // Favorites
-    ("A77F5D77-2E2B-44C3-A6A2-ABA601054A51", Known::Csidl(0x02)),                         // Programs
-    ("0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8", Known::Csidl(0x17)),                         // CommonPrograms
-    ("625B53C3-AB48-4EC1-BA1F-A1EF4146FC19", Known::Csidl(0x0B)),                         // StartMenu
-    ("A4115719-D62E-491D-AA7C-E74B8BE3B067", Known::Csidl(0x16)),                         // CommonStartMenu
-    ("B97D20BB-F46A-4C97-BA10-5E3608430854", Known::Csidl(0x07)),                         // Startup
-    ("82A5EA35-D9CD-47C5-9629-E15D2F714E6E", Known::Csidl(0x18)),                         // CommonStartup
-    ("C4AA340D-F20F-4863-AFEF-F87EF2E6BA25", Known::Csidl(0x19)),                         // PublicDesktop
-    ("ED4824AF-DCE4-45A8-81E2-FC7965083634", Known::Csidl(0x2E)),                         // PublicDocuments
-    ("DFDF76A2-C82A-4D63-906A-5644AC457385", Known::Fixed("C:\\Users\\Public")),          // Public
-    ("3214FAB5-9757-4298-BB61-92A9DEAA44FF", Known::Csidl(0x35)),                         // PublicMusic
-    ("B6EBFB86-6907-413C-9AF7-4FC2ABF07CC5", Known::Csidl(0x36)),                         // PublicPictures
-    ("2400183A-6185-49FB-A2D8-4A392A602BA3", Known::Csidl(0x37)),                         // PublicVideos
-    ("F38BF404-1D43-42F2-9305-67DE0B28FC23", Known::Csidl(0x24)),                         // Windows
-    ("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7", Known::Csidl(0x25)),                         // System
-    ("D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27", Known::Csidl(0x29)),                         // SystemX86
-    ("FD228CB7-AE11-4AE3-864C-16F3910AB8FE", Known::Csidl(0x14)),                         // Fonts
-    ("5E6C858F-0E22-4760-9AFE-EA3317B67173", Known::Csidl(0x28)),                         // Profile
-    ("A63293E8-664E-48DB-A079-DF759E0509F7", Known::Csidl(0x15)),                         // Templates
-    ("B94237E7-57AC-4347-9151-B08C6C32D1F7", Known::Csidl(0x2D)),                         // CommonTemplates
-    ("8983036C-27C0-404B-8F08-102D10DCFD74", Known::Csidl(0x09)),                         // SendTo
-    ("AE50C081-EBD2-438A-8655-8A092E34987A", Known::Csidl(0x08)),                         // Recent
-    ("724EF170-A42D-4FEF-9F26-B60E846FBA4F", Known::Csidl(0x30)),                         // AdminTools
-    ("D0384E7D-BAC3-4797-8F14-CBA229B392B5", Known::Csidl(0x2F)),                         // CommonAdminTools
-    ("8AD10C31-2ADB-4296-A8F7-E4701232C972", Known::Csidl(0x38)),                         // ResourceDir
-    ("0762D272-C50A-4BB0-A382-697DCD729B80", Known::Fixed("C:\\Users")),                  // UserProfiles
+    ("DE974D24-D9C6-4D3E-BF91-F4455120B917", Known::Csidl(0x2C)), // ProgramFilesCommonX86
+    ("F1B32785-6FBA-4FCF-9D55-7B8E7F157091", Known::Csidl(0x1C)), // LocalAppData
+    ("A520A1A4-1780-4FF6-BD18-167343C5AF16", Known::Profile("AppData\\LocalLow")), // LocalAppDataLow
+    ("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D", Known::Csidl(0x1A)), // RoamingAppData
+    ("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97", Known::Csidl(0x23)), // ProgramData
+    ("B4BFCC3A-DB2C-424C-B029-7FE99A87C641", Known::Csidl(0x10)), // Desktop
+    ("FDD39AD0-238F-46AF-ADB4-6C85480369C7", Known::Csidl(0x05)), // Documents
+    ("374DE290-123F-4565-9164-39C4925E467B", Known::Profile("Downloads")), // Downloads
+    ("4BD8D571-6D19-48D3-BE97-422220080E43", Known::Csidl(0x0D)), // Music
+    ("33E28130-4E1E-4676-835A-98395C3BC3BB", Known::Csidl(0x27)), // Pictures
+    ("18989B1D-99B5-455B-841C-AB7C74E4DDFC", Known::Csidl(0x0E)), // Videos
+    ("1777F761-68AD-4D8A-87BD-30B759FA33DD", Known::Csidl(0x06)), // Favorites
+    ("A77F5D77-2E2B-44C3-A6A2-ABA601054A51", Known::Csidl(0x02)), // Programs
+    ("0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8", Known::Csidl(0x17)), // CommonPrograms
+    ("625B53C3-AB48-4EC1-BA1F-A1EF4146FC19", Known::Csidl(0x0B)), // StartMenu
+    ("A4115719-D62E-491D-AA7C-E74B8BE3B067", Known::Csidl(0x16)), // CommonStartMenu
+    ("B97D20BB-F46A-4C97-BA10-5E3608430854", Known::Csidl(0x07)), // Startup
+    ("82A5EA35-D9CD-47C5-9629-E15D2F714E6E", Known::Csidl(0x18)), // CommonStartup
+    ("C4AA340D-F20F-4863-AFEF-F87EF2E6BA25", Known::Csidl(0x19)), // PublicDesktop
+    ("ED4824AF-DCE4-45A8-81E2-FC7965083634", Known::Csidl(0x2E)), // PublicDocuments
+    ("DFDF76A2-C82A-4D63-906A-5644AC457385", Known::Fixed("C:\\Users\\Public")), // Public
+    ("3214FAB5-9757-4298-BB61-92A9DEAA44FF", Known::Csidl(0x35)), // PublicMusic
+    ("B6EBFB86-6907-413C-9AF7-4FC2ABF07CC5", Known::Csidl(0x36)), // PublicPictures
+    ("2400183A-6185-49FB-A2D8-4A392A602BA3", Known::Csidl(0x37)), // PublicVideos
+    ("F38BF404-1D43-42F2-9305-67DE0B28FC23", Known::Csidl(0x24)), // Windows
+    ("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7", Known::Csidl(0x25)), // System
+    ("D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27", Known::Csidl(0x29)), // SystemX86
+    ("FD228CB7-AE11-4AE3-864C-16F3910AB8FE", Known::Csidl(0x14)), // Fonts
+    ("5E6C858F-0E22-4760-9AFE-EA3317B67173", Known::Csidl(0x28)), // Profile
+    ("A63293E8-664E-48DB-A079-DF759E0509F7", Known::Csidl(0x15)), // Templates
+    ("B94237E7-57AC-4347-9151-B08C6C32D1F7", Known::Csidl(0x2D)), // CommonTemplates
+    ("8983036C-27C0-404B-8F08-102D10DCFD74", Known::Csidl(0x09)), // SendTo
+    ("AE50C081-EBD2-438A-8655-8A092E34987A", Known::Csidl(0x08)), // Recent
+    ("724EF170-A42D-4FEF-9F26-B60E846FBA4F", Known::Csidl(0x30)), // AdminTools
+    ("D0384E7D-BAC3-4797-8F14-CBA229B392B5", Known::Csidl(0x2F)), // CommonAdminTools
+    ("8AD10C31-2ADB-4296-A8F7-E4701232C972", Known::Csidl(0x38)), // ResourceDir
+    ("0762D272-C50A-4BB0-A382-697DCD729B80", Known::Fixed("C:\\Users")), // UserProfiles
 ];
 
 /// 16 Byte GUID → „XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX“
@@ -796,6 +797,21 @@ unsafe extern "win64" fn SHGetKnownFolderPath(id: *const [u8; 16], _flags: u32, 
             0x8007_0002u32 as i32
         }
     }
+}
+
+unsafe extern "win64" fn SHGetKnownFolderIDList(id: *const [u8; 16], flags: u32, token: usize, out: *mut u8) -> i32 {
+    let mut path = [0u8; 8];
+    let r = SHGetKnownFolderPath(id, flags, token, if out.is_null() { std::ptr::null_mut() } else { path.as_mut_ptr() });
+    if out.is_null() {
+        return r;
+    }
+    crate::wow::put_ptr(out, 0);
+    if r == S_OK {
+        let text = crate::wow::get_ptr(path.as_ptr());
+        crate::wow::put_ptr(out, make_pidl(&super::fs::str_w(text as *const u16).unwrap_or_default()) as usize);
+        super::heap::free(text as *mut u8);
+    }
+    r
 }
 
 /// SHPathPrepareForWrite: Pfad muss erreichbar sein; SHPPFW_DIRCREATE (1) legt Ordner an,
@@ -1020,6 +1036,7 @@ pub fn exports() -> super::ExportTable {
         SetCurrentProcessExplicitAppUserModelID,
         GetCurrentProcessExplicitAppUserModelID,
         SHGetKnownFolderPath,
+        SHGetKnownFolderIDList,
         SHGetMalloc,
         SHGetFolderPathA,
         SHGetFolderPathW,

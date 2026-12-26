@@ -141,6 +141,21 @@ unsafe extern "win64" fn PathSkipRootW(p: *const u16) -> usize {
 unsafe extern "win64" fn PathSkipRootA(p: *const u8) -> usize {
     skip_root(p)
 }
+/// Nur den Wurzelteil stehen lassen; ohne Wurzel wird der Puffer leer
+unsafe fn strip_to_root<T: Unit>(p: *mut T) -> Bool {
+    if p.is_null() {
+        return FALSE;
+    }
+    let r = root_len(&read(p));
+    *p.add(r) = c(0);
+    (r > 0) as Bool
+}
+unsafe extern "win64" fn PathStripToRootW(p: *mut u16) -> Bool {
+    strip_to_root(p)
+}
+unsafe extern "win64" fn PathStripToRootA(p: *mut u8) -> Bool {
+    strip_to_root(p)
+}
 unsafe fn is_relative<T: Unit>(p: *const T) -> Bool {
     let v = read(p);
     (root_len(&v) == 0) as Bool
@@ -1086,6 +1101,8 @@ pub fn exports() -> super::ExportTable {
         PathIsRelativeW,
         PathSkipRootW,
         PathSkipRootA,
+        PathStripToRootW,
+        PathStripToRootA,
         PathIsRelativeA,
         PathIsFileSpecW,
         PathIsFileSpecA,

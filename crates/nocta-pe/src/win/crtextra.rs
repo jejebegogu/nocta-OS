@@ -517,6 +517,10 @@ unsafe extern "win64" fn wcstof(s: *const u16, end: *mut usize) -> f32 {
 unsafe extern "win64" fn _wtoi(s: *const u16) -> i32 {
     wcstoll(s, std::ptr::null_mut(), 10) as i32
 }
+/// long ist unter Windows 32 Bit breit
+unsafe extern "win64" fn _wtol(s: *const u16) -> i32 {
+    _wtoi(s)
+}
 unsafe extern "win64" fn _wtoi64(s: *const u16) -> i64 {
     wcstoll(s, std::ptr::null_mut(), 10)
 }
@@ -1513,6 +1517,7 @@ pub fn exports() -> ExportTable {
         wcstod,
         wcstof,
         _wtoi,
+        _wtol,
         _wtoi64,
         _wtof,
         _itoa_s,

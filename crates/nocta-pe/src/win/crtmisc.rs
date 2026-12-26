@@ -224,12 +224,31 @@ const LOAD_LIBRARY_AS_DATAFILE: u32 = 0x2;
 const LOAD_LIBRARY_AS_IMAGE_RESOURCE: u32 = 0x20;
 const LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE: u32 = 0x40;
 
+/// Bringt das Programm für diese eingebaute DLL eine eigene Fassung mit, die es laden will?
+///
+/// Windows sucht zuerst im Ordner des Programms und nimmt einen vollen Pfad beim Wort; nur die
+/// „KnownDLLs“ kommen immer aus dem System. RichEdit gehört nicht dazu, und die Fassungen
+/// unterscheiden sich stark: Office bringt eine mit eigenen Fensterklassen und Funktionen mit. Bei
+/// allen anderen Bibliotheken bleibt es bei der eingebauten, die zum Rest der Schicht passt.
+fn own_copy(name: &str, file: &str) -> bool {
+    if !matches!(super::normalize_dll(file).as_str(), "riched20" | "msftedit") {
+        return false;
+    }
+    let windows = super::paths::to_unix("C:\\Windows").ok();
+    crate::modules::search(name, None).is_some_and(|p| !windows.is_some_and(|w| p.starts_with(w)))
+}
+
 unsafe fn load_library(name: Option<String>, flags: u32) -> usize {
     let Some(name) = name else {
         teb::set_last_error(87);
         return 0;
     };
     let file = name.rsplit(['\\', '/']).next().unwrap_or(&name).to_string();
+    if own_copy(&name, &file) {
+        if let Ok(h) = crate::modules::load(&name, None) {
+            return h;
+        }
+    }
     if let Some(h) = module_handle(&file) {
         return h;
     }

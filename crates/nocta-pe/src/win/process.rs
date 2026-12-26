@@ -623,9 +623,12 @@ pub(super) fn kill_with(pid: u32, code: u32) {
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
 }
 
+/// Anders als bei ExitProcess erfahren die DLLs vom Ende nichts. Wer sich so selbst beendet, hat oft
+/// schon halb aufgeräumt und verträgt keine Abmeldungen mehr (Office stürzt dabei ab).
 extern "win64" fn TerminateProcess(h: usize, code: u32) -> Bool {
-    if h == usize::MAX {
-        super::kernel32::ExitProcess(code)
+    if h == usize::MAX || GetProcessId(h) == std::process::id() {
+        // SAFETY: beendet den Prozess sofort, danach läuft nichts mehr
+        unsafe { libc::_exit(code as i32) }
     }
     let Some((pid, done, _)) = sync::process_state(h) else {
         teb::set_last_error(ERROR_INVALID_HANDLE);

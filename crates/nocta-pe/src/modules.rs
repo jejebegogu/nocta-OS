@@ -112,7 +112,7 @@ pub fn find_loaded(name: &str) -> Option<usize> {
 pub static DLL_DIR: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
 pub static ADDED_DIRS: Mutex<Vec<(usize, PathBuf)>> = Mutex::new(Vec::new());
 
-fn search(name: &str, from: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn search(name: &str, from: Option<&Path>) -> Option<PathBuf> {
     let has_path = name.contains(['\\', '/']);
     let mut file = name.to_string();
     if !file.rsplit(['\\', '/']).next().unwrap_or("").contains('.') {

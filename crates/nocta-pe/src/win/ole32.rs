@@ -218,6 +218,9 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
     }
     if !clsid.is_null() {
         let class = (clsid as *const [u8; 16]).read_unaligned();
+        if class == super::netlist::CLASS {
+            return super::netlist::create(iid as *const [u8; 16], out as *mut u8);
+        }
         if super::wic::CLSIDS.contains(&class) {
             return super::wic::create(iid, out as *mut u8);
         }
@@ -237,7 +240,7 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
     let mut told = TOLD.lock().unwrap();
     if !told.contains(&name) {
         eprintln!(
-            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory)."
+            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory, NetworkListManager)."
         );
         told.push(name);
     }

@@ -80,6 +80,7 @@ mod netapi;
 mod netchange;
 mod netdb;
 mod netinfo;
+mod netlist;
 pub mod nls;
 mod normaliz;
 mod ntfile;
@@ -95,6 +96,7 @@ mod procmore;
 mod propstore;
 mod propsys;
 mod resupdate;
+mod rot;
 mod rpcrt4;
 pub mod rsrc;
 pub mod scanf;
@@ -362,6 +364,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(winrt::exports());
             t.extend(comrest::exports());
             t.extend(absent::ole_exports());
+            t.extend(rot::exports());
             Some(t)
         }
         "dwrite" => Some(dwrite::exports()),
@@ -416,6 +419,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "shlwapi" => {
             let mut t = shlwapi::exports();
             t.extend(shellfolder::shlwapi_exports());
+            t.extend(advapi32::shlwapi_exports());
             Some(t)
         }
         "comdlg32" => Some(user32::comdlg32_exports()),

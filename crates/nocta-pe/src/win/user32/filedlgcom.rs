@@ -277,7 +277,20 @@ unsafe extern "win64" fn SHCreateItemFromParsingName(path: usize, _bc: usize, ii
     }
     out_ptr(out, 0);
     let Some(p) = arg_str(path) else { return E_INVALIDARG };
-    let p = p.replace('/', "\\");
+    item_for(p.replace('/', "\\"), iid, out)
+}
+/// SHCreateItemFromIDList: dasselbe für eine ITEMIDLIST
+unsafe extern "win64" fn SHCreateItemFromIDList(pidl: *const u8, iid: usize, out: usize) -> i32 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    out_ptr(out, 0);
+    match crate::win::shell32::pidl_path(pidl) {
+        Some(p) => item_for(p, iid, out),
+        None => E_INVALIDARG,
+    }
+}
+unsafe fn item_for(p: String, iid: usize, out: usize) -> i32 {
     if unix_meta(&p).is_none() {
         return HR_FILE_NOT_FOUND;
     }
@@ -1307,5 +1320,8 @@ static OLE_VT: Vtbl<5> = vt![ow_qi, ow_add, ow_rel, ow_window, ow_help];
 const OLE_ARGC: [u8; 5] = [3, 1, 1, 2, 2];
 
 pub fn shell32_exports() -> ExportTable {
-    vec![("SHCreateItemFromParsingName", SHCreateItemFromParsingName as *const () as usize)]
+    vec![
+        ("SHCreateItemFromParsingName", SHCreateItemFromParsingName as *const () as usize),
+        ("SHCreateItemFromIDList", SHCreateItemFromIDList as *const () as usize),
+    ]
 }

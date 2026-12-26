@@ -241,6 +241,42 @@ impl Drop for Ref {
     }
 }
 
+// ---- Aufzählungen (IEnumXXXX) ------------------------------------------------------------------------
+
+/// IEnumXXXX::Next: ab `at` bis zu `n` Objekte herausgeben; S_FALSE, wenn es weniger waren
+pub unsafe fn next_of(list: &[Ref], at: &Mutex<usize>, n: u32, out: *mut u8, got: *mut u32) -> HResult {
+    // Ohne Zähler darf nur ein einzelnes Objekt verlangt werden
+    if out.is_null() || (got.is_null() && n != 1) {
+        return E_POINTER;
+    }
+    let mut at = at.lock().unwrap();
+    let some = &list[*at..list.len().min(*at + n as usize)];
+    for i in 0..n as usize {
+        let to = out.add(i * wow::ptr_size());
+        some.get(i).map_or_else(|| wow::put_ptr(to, 0), |r| r.put(to));
+    }
+    *at += some.len();
+    if !got.is_null() {
+        got.write_unaligned(some.len() as u32);
+    }
+    if some.len() == n as usize {
+        S_OK
+    } else {
+        S_FALSE
+    }
+}
+/// IEnumXXXX::Skip
+pub fn skip_of(len: usize, at: &Mutex<usize>, n: u32) -> HResult {
+    let mut at = at.lock().unwrap();
+    let to = *at + n as usize;
+    *at = to.min(len);
+    if to <= len {
+        S_OK
+    } else {
+        S_FALSE
+    }
+}
+
 // ---- Private Daten (IDXGIObject, ID3D10DeviceChild, ID3D10Device) ------------------------------------
 
 unsafe fn set(this: usize, iid: *const Iid, value: Option<Private>) -> HResult {
