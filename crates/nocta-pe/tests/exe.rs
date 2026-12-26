@@ -2121,6 +2121,36 @@ fn messages_in_english_and_german() {
     }
 }
 
+/// Textsatz: IDWriteTextFormat, IDWriteTextLayout, IDWriteTextAnalyzer, DrawText und DrawTextLayout
+#[test]
+fn text_layout() {
+    let Some(exe) = build("satz", "satz", &["-ldwrite", "-ld2d1", "-lole32", "-luuid", "-lwindowscodecs"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "fabrik 0x0 0x0
+format Segoe UI 8 de-de 400 0 5 20 tab 80, zu eng 0x8007007a, falsch 0x80070057 0x80070057, abstand 0
+umbruch 0x8007007a zeilen 2: 8/1 3/0, breite 1 mit rand 1 hoehe 1, einheiten 11 leer 1 umbruch 1 0, mindestens 1
+ohne umbruch 1, im wort 6: 2 2, breite 0: 9
+absaetze 3: 3/2 2/1 0/0 hoch 1
+fester abstand 150 ab -50, grundlinie 40.00, leer 1/0 hoch 1
+tabulator 1
+ausrichtung 1 1 1, blocksatz 1
+kuerzen 0x0 zeichen 1, gekuerzt 1 0x0 laeufe 2 objekte 1 passt 1 versteckt 1, schluss ab 18 passt 1
+bereiche 1 5+3, alles 0+ffffffff, laeufe 4 striche 1 1 breit 1 wirkung 1 sprache en-us
+objekt 1 bei 5 oben 1, text danach 1, hoch 1
+merkmale 1 1, ohne ligatur 3
+frei 0 0
+treffer 9, rechtslaeufig 1, ende 1, daneben 1 0, bereich 0x8007007a 3: 1+2 3+3 6+1 stufe 1 versatz 1
+laeufe 4 zeichen 9, von rechts 1 1, senkrecht 0x80004001
+schrift 0+3 3+3 6+2, richtung 0+3=0/0 3+2=0/1 5+3=0/0, umbruch 0:22,22,21_12,22,21_12,21,
+glyphen 0x8007007a 0x0 0x0 3 karte 012 gleich 1 anfang 1 breite 1, hebraeisch 2 1, ganze punkte 1, Latn 215, einfach 1 3, gesperrt 1 1
+frei 0
+gemalt 0x0 rechts 1 links 0, satz 0x0 rot 1 nur rot 1 schwarz 1 beschnitten 1
+am Ende 0
+";
+    assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
+}
+
 /// Startbedarf von Office: Kind mit nur einem umgelenkten Strom, Gerätepfad, lconv, Fehlerdienst
 #[test]
 fn office_start() {

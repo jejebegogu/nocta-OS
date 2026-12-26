@@ -10,6 +10,7 @@ pub mod paint;
 pub mod path;
 mod resources;
 mod target;
+mod text;
 
 use super::com::*;
 use super::dxgi;

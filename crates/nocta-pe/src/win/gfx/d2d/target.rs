@@ -5,7 +5,7 @@
 //! „ID2D1HwndRenderTarget“, „ID2D1DCRenderTarget“, „ID2D1GdiInteropRenderTarget“, „Layers Overview“,
 //! „How to Clip with an Axis-Aligned Clip Rectangle“.
 //! Grenzen (KI-PE-077): keine Effekte, keine aufgezeichneten Befehlslisten, keine Netze aus Dreiecken;
-//! Schrift nur als fertige Zeichenfolge (DrawGlyphRun), geglättet in Graustufen.
+//! Schrift ist in Graustufen geglättet.
 
 use super::super::com::*;
 use super::super::surface::{self, Surface};
@@ -13,7 +13,7 @@ use super::super::{dxgi, surface::pixel_bytes};
 use super::paint::*;
 use super::path::{self, Matrix, Path, Point};
 use super::resources::*;
-use super::{geometry, get_factory, point, UNSUPPORTED_FORMAT, WRONG_STATE};
+use super::{geometry, get_factory, point, text, UNSUPPORTED_FORMAT, WRONG_STATE};
 use crate::win::{dwrite, gdi32, user32, wic};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -809,13 +809,46 @@ unsafe extern "win64" fn draw_metafile(this: usize, _file: usize, _at: usize) {
     state(this).fail(E_NOTIMPL);
 }
 #[allow(clippy::too_many_arguments)]
-unsafe extern "win64" fn draw_text(this: usize, _t: usize, _n: u32, _f: usize, _r: usize, _b: usize, _o: u32, _m: u32) {
-    gap("Text mit Umbruch (DrawText, KI-PE-054)");
-    state(this).fail(E_NOTIMPL);
+unsafe extern "win64" fn draw_text(
+    this: usize,
+    s: *const u16,
+    n: u32,
+    format: usize,
+    area: *const [f32; 4],
+    brush: usize,
+    options: u32,
+    _measuring: u32,
+) {
+    let [l, t, r, b] = area.read_unaligned();
+    let size = [(r - l).max(0.0), (b - t).max(0.0)];
+    let done = dwrite::text::layout_for(s, n, format, size).is_some_and(|x| text::draw(this, x.ptr(), (l, t), Some(size), brush, options));
+    if !done {
+        state(this).fail(E_INVALIDARG);
+    }
 }
-unsafe extern "win64" fn draw_layout(this: usize, _at: u64, _layout: usize, _brush: usize, _options: u32) {
-    gap("Text mit Umbruch (DrawTextLayout, KI-PE-054)");
-    state(this).fail(E_NOTIMPL);
+unsafe extern "win64" fn draw_layout(this: usize, at: u64, layout: usize, brush: usize, options: u32) {
+    let size = dwrite::text::size_of(layout);
+    if !text::draw(this, layout, point(at), size, brush, options) {
+        state(this).fail(E_INVALIDARG);
+    }
+}
+// Bausteine für den Zeichner in `text`: Jeder nimmt die Sperre nur für sich, weil dazwischen Programmcode läuft.
+pub unsafe fn glyphs(this: usize, at: Point, run: *const u8, brush: usize) {
+    state(this).text(at, run, brush);
+}
+pub unsafe fn fill_box(this: usize, p: &Path, brush: usize) {
+    state(this).fill(p, brush);
+}
+pub unsafe fn push_box(this: usize, r: [f32; 4]) {
+    state(this).push_clip(r, true);
+}
+pub unsafe fn pop_box(this: usize) {
+    state(this).pop();
+}
+/// Umrechnung des Programms und Bildpunkte je Einheit
+pub unsafe fn transform_and_scale(this: usize) -> (Matrix, f32) {
+    let s = state(this);
+    (Matrix(s.d.transform), s.dip().0[0])
 }
 unsafe extern "win64" fn draw_glyphs(this: usize, at: u64, run: *const u8, brush: usize, _mode: u32) {
     state(this).text(point(at), run, brush);

@@ -9,13 +9,14 @@
 //! Umgesetzt ist, womit Programme ihre Schriftauswahl füllen, Schriftdateien selbst lesen und Text
 //! mit eigenem Satz zeichnen (Skia, Chromium): Familien, Schnitte, Namen, Maße, Zeichenvorrat,
 //! Tabellen, Dateipfade, Ersatzschriften, Sammlungen und Dateien aus eigenen Ladern (custom.rs),
-//! Umrisse und Glyphenbilder (draw.rs). Den Satz selbst (IDWriteTextFormat, IDWriteTextLayout,
-//! IDWriteTextAnalyzer) gibt es nicht; die Aufrufe melden E_NOTIMPL (KI-PE-054).
+//! Umrisse und Glyphenbilder (draw.rs), der Satz mit IDWriteTextFormat, IDWriteTextLayout und
+//! IDWriteTextAnalyzer (text.rs). Was fehlt, meldet E_NOTIMPL (KI-PE-054).
 
 mod custom;
 mod draw;
 pub use draw::run_path;
 mod face;
+pub mod text;
 
 use super::{fs, heap, paths};
 use crate::wow;
@@ -334,13 +335,13 @@ vtable_kinds!(FACTORY, FACTORY_KINDS, 40, [
     draw::create_custom_params => b"wfffwww",
     custom::register_loader => b"ww",
     custom::unregister_loader => b"ww",
-    missing => b"wwwwwwwww", // CreateTextFormat
-    missing => b"ww",
+    text::create_format => b"wwwwwwfww",
+    text::create_typography => b"ww",
     get_gdi_interop => b"ww",
-    missing => b"wwwwwww", // CreateTextLayout
-    missing => b"wwwwwwwwww",
-    missing => b"www",
-    missing => b"ww", // CreateTextAnalyzer
+    text::create_layout => b"wwwwffw",
+    text::create_gdi_layout => b"wwwwfffwww",
+    text::create_sign => b"www",
+    text::create_analyzer => b"ww",
     number_substitution => b"wwwww",
     draw::create_analysis => b"wwfwwwffw",
     // IDWriteFactory1
@@ -682,7 +683,7 @@ unsafe extern "win64" fn rel(this: usize) -> u32 {
 /// Methode, die es noch nicht gibt (KI-PE-054)
 extern "win64" fn missing() -> HResult {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| eprintln!("nocta-pe: Programm will Text mit DirectWrite setzen; das gibt es noch nicht (KI-PE-054)"));
+    ONCE.call_once(|| eprintln!("nocta-pe: Programm ruft einen Teil von DirectWrite, den es noch nicht gibt (KI-PE-054)"));
     E_NOTIMPL
 }
 
