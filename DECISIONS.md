@@ -1924,21 +1924,16 @@ Umschalt+Pfeil wählen den Bereich ab der zuletzt angeklickten Datei. Der Finger
 **Alternativen:** Rahmen auch auf dem Symbol beginnen (verworfen: dort zieht man Dateien, D-138).
 **Folgen:** KI-FILES-005.
 
-## D-164 · 2026-12-26 · angenommen · Dateien auf dem Desktop
-**Kontext:** Der Desktop zeigte nur Widgets. Der Nutzer will die Dateien aus dem Ordner „Schreibtisch“ dort sehen, mit
-Auswahlrahmen, Strg, Umschalt, Ziehen und Rechtsklick wie unter Windows.
-**Entscheidung:** `nocta-widgets` zeichnet sie (files.rs, Logik in `nocta_shell::deskfiles`), weil es schon den Rechtsklick
-auf den freien Desktop bedient. Eine Fläche `nocta-files` (Ebene „Background“, ohne Glas) liegt über dem Hauptbildschirm,
-aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnitt. Plätze stehen in
-`~/.config/nocta/desktop-icons`, neue Dateien füllen freie Zellen spaltenweise, unter Widgets liegt nichts. Ziehen auf dem
-Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
-Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
-Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
-Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
-derselben Zuordnung wie im Dateimanager (D-166).
-**Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
-nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
-**Folgen:** KI-FILES-007.
+## D-164 · 2026-12-26 · angenommen · Ordner an die Seitenleiste anheften, gespeichert als GTK-Lesezeichen
+**Kontext:** Die Seitenleiste von Dateien zeigte nur feste Orte und Laufwerke; eigene Ordner ließen sich nicht dazulegen.
+**Entscheidung:** Eigener Abschnitt „Angeheftet“ zwischen Orten und Laufwerken. Anheften per Ziehen in die Seitenleiste
+(solange ein Ordner gezogen wird, steht dort „Hier anheften“) oder im Rechtsklickmenü, auch für den offenen Ordner.
+Ablegen auf einer vorhandenen Zeile verschiebt weiter dorthin (D-138). Zeilen lassen sich mit der Maus umsortieren, neben
+der Leiste losgelassen oder per Rechtsklick werden sie gelöst; der Ordner selbst bleibt immer unberührt. Gespeichert wird
+in `~/.config/gtk-3.0/bookmarks`; Zeilen, die nicht auf lokale Ordner zeigen, bleiben stehen. In Dateien umbenannte und
+verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind ausgeblendet und kommen von selbst wieder.
+**Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
+**Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
 
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
@@ -1952,3 +1947,19 @@ Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklic
 **Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
 läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
+
+## D-167 · 2026-12-26 · angenommen · Dateien auf dem Desktop
+**Kontext:** Der Desktop zeigte nur Widgets. Der Nutzer will die Dateien aus dem Ordner „Schreibtisch“ dort sehen, mit
+Auswahlrahmen, Strg, Umschalt, Ziehen und Rechtsklick wie unter Windows.
+**Entscheidung:** `nocta-widgets` zeichnet sie (files.rs, Logik in `nocta_shell::deskfiles`), weil es schon den Rechtsklick
+auf den freien Desktop bedient. Eine Fläche `nocta-files` (Ebene „Background“, ohne Glas) liegt über dem Hauptbildschirm,
+aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnitt. Plätze stehen in
+`~/.config/nocta/desktop-icons`, neue Dateien füllen freie Zellen spaltenweise, unter Widgets liegt nichts. Ziehen auf dem
+Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
+Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
+Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
+Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
+derselben Zuordnung wie im Dateimanager (D-166).
+**Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
+nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
+**Folgen:** KI-FILES-008.

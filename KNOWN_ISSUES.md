@@ -585,11 +585,16 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 ## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
-## KI-FILES-007 · Dateien auf dem Desktop: erster Umfang (D-164)
+## KI-FILES-008 · Dateien auf dem Desktop: erster Umfang (D-167)
 Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
 ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
+
+## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
+Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
+Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
+Feste Orte lassen sich weder ausblenden noch umsortieren.
 
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder

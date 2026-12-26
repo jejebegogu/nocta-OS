@@ -21,7 +21,7 @@ int main(int argc, char *argv[]) {
     // Dateiauswahl für andere Apps (Portal, pick.h): nocta-files --pick JSON
     const bool picking = argc > 2 && QByteArray(argv[1]) == "--pick";
     QString start = QDir::homePath();
-    // Vom Desktop (D-164): nocta-files --open DATEI öffnet mit der Standard-App, --open-with fragt
+    // Vom Desktop (D-167): nocta-files --open DATEI öffnet mit der Standard-App, --open-with fragt
     // immer. Gibt es keine Standard-App, geht der Ordner auf und fragt dort.
     QString ask;
     const QByteArray flag = argc > 2 ? QByteArray(argv[1]) : QByteArray();

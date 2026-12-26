@@ -1,4 +1,4 @@
-//! Dateien auf dem Desktop (D-164): Ordner „Schreibtisch“ lesen, Symbole ins Raster setzen,
+//! Dateien auf dem Desktop (D-167): Ordner „Schreibtisch“ lesen, Symbole ins Raster setzen,
 //! Dateien kopieren, verschieben, umbenennen und in den Papierkorb legen. Gezeichnet und bedient
 //! wird das in `nocta-widgets`. Plätze in `~/.config/nocta/desktop-icons`.
 
