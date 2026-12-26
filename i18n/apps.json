@@ -429,7 +429,7 @@
 "Entfernt": "Removed",
 "Entlädt": "Discharging",
 "Erneut suchen": "Check again",
-"Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie ein Knopf am Bildschirmrand. Er lässt sich an eine andere Stelle ziehen.": "Appears when you tap a text field. In apps that don't report this, a button at the edge of the screen opens it. You can drag it somewhere else.",
+"Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie ein Knopf am Bildschirmrand. Er lässt sich an eine andere Stelle ziehen. Das Schloss daneben hält sie zu, bis du es gedrückt hältst.": "Appears when you tap a text field. In apps that don't report this, a button at the edge of the screen opens it. You can drag it somewhere else. The lock next to it keeps the keyboard closed until you press and hold it.",
 "Erscheinungsbild": "Appearance",
 "Ersetzen": "Replace",
 "Ersetzen überschreibt die vorhandene Datei.": "Replacing overwrites the existing file.",

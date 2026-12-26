@@ -612,8 +612,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll,
                 "speed": c.speed, "wheel_speed": c.wheel_speed, "gestures": c.gestures})
         }
-        // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
+        // Bildschirmtastatur: "show": true/false, "lock": true/false (Schloss); Antwort mit Lage und Tasten
         Some("osk") => {
+            if let Some(on) = req.get("lock").and_then(Value::as_bool) {
+                state.osk_set_lock(on);
+            }
             match req.get("show").and_then(Value::as_bool) {
                 Some(true) => state.osk_show(true),
                 Some(false) => state.osk_dismiss(),
@@ -630,7 +633,8 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "x": r.loc.x as f32 + k.rect.0 + k.rect.2 / 2.0, "y": r.loc.y as f32 + k.rect.1 + k.rect.3 / 2.0}))
                 })
                 .collect();
-            json!({"ok": true, "visible": state.osk.visible, "rect": o.map(rect), "button": state.osk_button_rect().map(rect), "keys": keys})
+            json!({"ok": true, "visible": state.osk.visible, "locked": state.tablet.config.lock, "rect": o.map(rect), "button": state.osk_button_rect().map(rect),
+                "switch": state.osk_switch_rect().map(rect), "unlocking": state.osk_unlocking(), "keys": keys})
         }
         Some("activate_app") => match req.get("app_id").and_then(Value::as_str) {
             None => json!({"ok": false, "error": "app_id fehlt"}),

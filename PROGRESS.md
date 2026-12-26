@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
+- Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
+- Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
+
 ### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
 - Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.

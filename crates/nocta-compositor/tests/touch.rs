@@ -938,3 +938,56 @@ fn keyboard_button_moves_and_ignores_the_palm() {
     tap(&c, 764.0, 36.0);
     wait_osk(&c, true);
 }
+
+#[test]
+fn keyboard_lock_closes_by_tap_and_opens_by_holding() {
+    let c = start("schloss");
+    ipc(&c, json!({"cmd": "tablet", "folded": true}));
+    tap(&c, 5.0, 700.0);
+    let mut a = App::open(&c, "A", "test", (300, 200), Wants { text: true, ..PLAIN });
+    let (x, y) = window(&c, "A");
+    let osk = || ipc(&c, json!({"cmd": "osk"}));
+    let mid = |what: &str| {
+        let b = osk()[what].clone();
+        let v = |i: usize| b[i].as_f64().unwrap() + b[i + 2].as_f64().unwrap() / 2.0;
+        (v(0), v(1))
+    };
+    let (button, switch) = (mid("button"), mid("switch"));
+    tap(&c, switch.0, switch.1);
+    assert_eq!(osk()["locked"], true);
+    // Weder Textfeld noch Knopf klappen sie auf
+    tap(&c, x + 50.0, y + 50.0);
+    a.until("text-enter", |s| s.text_entered);
+    a.text_field(true, (50, 45));
+    tap(&c, x + 60.0, y + 55.0);
+    tap(&c, button.0, button.1);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(osk()["visible"], false);
+    // Kurz halten reicht nicht
+    finger(&c, 0, "down", switch.0, switch.1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(osk()["unlocking"].as_f64().unwrap() > 0.05);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(osk()["locked"], true);
+    assert!(std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap().contains("lock=on"));
+    // Lange halten öffnet, noch bevor der Finger weg ist; Loslassen sperrt nicht gleich wieder
+    finger(&c, 0, "down", switch.0, switch.1);
+    wait_ipc(&c, json!({"cmd": "osk"}), "Schloss offen", |v| v["locked"] == false);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(osk()["locked"], false);
+    tap(&c, x + 60.0, y + 55.0);
+    wait_osk(&c, true);
+    ipc(&c, json!({"cmd": "osk", "show": false}));
+    // Ziehen am Schloss verschiebt beide
+    finger(&c, 0, "down", switch.0, switch.1);
+    finger(&c, 0, "move", switch.0 - 900.0, switch.1 - 300.0);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(osk()["locked"], false);
+    assert_eq!(mid("button"), (button.0 - 900.0, button.1 - 300.0));
+    assert!(mid("switch").0 > mid("button").0, "links am Rand liegt das Schloss rechts");
+    // Gesperrter Bildschirm: das Schloss gilt nicht, sonst käme man nicht mehr rein
+    ipc(&c, json!({"cmd": "osk", "lock": true}));
+    let _l = App::lock(&c);
+    tap(&c, 600.0, 200.0);
+    wait_osk(&c, true);
+}

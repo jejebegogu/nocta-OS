@@ -7,7 +7,8 @@
 //! - Zurück im Laptop-Modus gilt wieder die Drehung aus den Bildschirm-Einstellungen.
 //!
 //! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`,
-//! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs), `button=x,y` (Platz des Tastaturknopfs).
+//! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs), `button=x,y` (Platz des Tastaturknopfs), `lock=on|off`
+//! (Bildschirmtastatur gesperrt).
 
 use crate::decorations;
 use crate::outputs::{self, OutputConf};
@@ -58,11 +59,13 @@ pub struct Config {
     pub dots: bool,
     /// Platz des Tastaturknopfs: Anteil quer und hoch, (1, 1) = unten rechts
     pub button: (f32, f32),
+    /// Bildschirmtastatur gesperrt: klappt nicht auf, bis man das Schloss am Knopf aufhält
+    pub lock: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { rotate: true, osk: OskMode::Auto, dots: true, button: (1.0, 1.0) }
+        Config { rotate: true, osk: OskMode::Auto, dots: true, button: (1.0, 1.0), lock: false }
     }
 }
 
@@ -71,6 +74,7 @@ pub fn parse(text: &str) -> Config {
     for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
         match k.trim() {
             "rotate" => c.rotate = v.trim() != "off",
+            "lock" => c.lock = v.trim() == "on",
             "dots" => c.dots = v.trim() != "off",
             "button" => {
                 let part = |s: &str| s.trim().parse::<f32>().ok().filter(|v| (0.0..=1.0).contains(v));
@@ -102,7 +106,15 @@ pub fn save(c: &Config) -> std::io::Result<()> {
     let on = |b: bool| if b { "on" } else { "off" };
     std::fs::write(
         p,
-        format!("rotate={}\nosk={}\ndots={}\nbutton={:.4},{:.4}\n", on(c.rotate), c.osk.name(), on(c.dots), c.button.0, c.button.1),
+        format!(
+            "rotate={}\nosk={}\ndots={}\nbutton={:.4},{:.4}\nlock={}\n",
+            on(c.rotate),
+            c.osk.name(),
+            on(c.dots),
+            c.button.0,
+            c.button.1,
+            on(c.lock)
+        ),
     )
 }
 

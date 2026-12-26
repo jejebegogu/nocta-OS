@@ -2229,3 +2229,14 @@ Meldung länger als 0,7 s, gilt ACPI. Einschalten gegen ACPI geht nur mit drei T
 Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
 **Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
 **Folgen:** KI-POWER-001.
+
+## D-187 · 2026-12-26 · angenommen · Schloss für die Bildschirmtastatur
+**Kontext:** Der Nutzer will neben dem Tastaturknopf einen Schalter, der das Aufklappen verhindert, dann ausgegraut ist
+und ein Schloss zeigt. Entsperrt wird durch Halten, ein Kreis füllt sich dabei.
+**Entscheidung:** Runder Schalter neben dem Knopf, auf der Seite mit mehr Platz. Antippen sperrt sofort: Weder Textfeld
+noch Knopf klappen die Tastatur auf, beide werden blass. Eine Sekunde halten entsperrt; der Ring liegt außen um den
+Finger herum. Der Zustand bleibt über Neustarts (`lock=` in `~/.config/nocta/touch`). Gezogen wandern beide zusammen.
+Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kein Passwort eingeben.
+**Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
+(verworfen, der Nutzer will Halten).
+**Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.
