@@ -25,6 +25,9 @@ pub struct Entry {
     folder: usize,
     /// Änderungszeit als Unix-Zeit (die DOS-Zeit im Cabinet hat keine Zeitzone; UTC angenommen)
     pub mtime: i64,
+    /// Datum und Uhrzeit, wie sie im Cabinet stehen
+    pub dos: (u16, u16),
+    pub attributes: u16,
 }
 
 struct Folder {
@@ -102,7 +105,9 @@ impl Cabinet {
             let size = u32_at(&bytes, at)?;
             let offset = u32_at(&bytes, at + 4)?;
             let folder = u16_at(&bytes, at + 8)?;
-            let mtime = dos_time(u16_at(&bytes, at + 10)?, u16_at(&bytes, at + 12)?);
+            let dos = (u16_at(&bytes, at + 10)?, u16_at(&bytes, at + 12)?);
+            let mtime = dos_time(dos.0, dos.1);
+            let attributes = u16_at(&bytes, at + 14)?;
             at += 16;
             // Namen mit gesetztem Merkmal 0x80 sind UTF-8, sonst ANSI; in MSI-Paketen sind es
             // Schlüssel der Tabelle File, also reines ASCII
@@ -116,7 +121,7 @@ impl Cabinet {
             if folder as usize >= folders.len() {
                 return Err(bad(nocta_i18n::pick("Datei in unbekanntem Ordner", "file in an unknown folder")));
             }
-            files.push(Entry { name, size, offset, folder: folder as usize, mtime });
+            files.push(Entry { name, size, offset, folder: folder as usize, mtime, dos, attributes });
         }
         Ok(Cabinet { bytes, folders, files, block_reserve })
     }

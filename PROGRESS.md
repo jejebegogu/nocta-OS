@@ -1097,3 +1097,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Nachweis: Test `signed_messages` in 64 und 32 Bit, Unit-Tests in certmsg.rs (KI-PE-037, KI-PE-075).
 - `NOCTA_PE_CALLTRACE=/pfad` schreibt den Mitschnitt je Prozess in eine Datei, denn dieser Installer liest die Ausgabe
   seiner Kindprozesse.
+
+### OneNotes Installer startet Click-to-Run (2026-12-26)
+- Er lädt Microsofts Pakete, prüft und entpackt sie, liest seine Versionsliste, besteht die Vorprüfungen, legt
+  `OfficeClickToRun.exe` ab und startet es. Dort geht es weiter: Dem Dienst fehlen Funktionen, vor allem RPC (KI-PE-075).
+- Dafür gebaut: ein eigenes MSXML 6 mit XPath (Test `xml_documents`), Prüfung unterschriebener Kabinette (D-176),
+  Zertifikatszwecke (Test `certificate_chains`) und kleine Installationshilfen (Test `setup_helpers`), alles in 64 und 32 Bit.
+- WinHttpOpenRequest hinterlässt nach Erfolg keine alte Fehlernummer mehr; der Installer hielt sie für einen Fehlschlag.

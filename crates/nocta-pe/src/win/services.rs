@@ -109,6 +109,11 @@ fn service(h: usize) -> Result<String, u32> {
     target(h).filter(|n| !n.is_empty()).ok_or(ERROR_INVALID_HANDLE)
 }
 
+/// Handle eines Dienstes? Sonst 0 mit ERROR_INVALID_HANDLE
+pub(super) fn is_service(h: usize) -> i32 {
+    done(service(h).map(|_| ()))
+}
+
 fn key(name: &str) -> String {
     format!("SYSTEM\\CurrentControlSet\\Services\\{name}")
 }

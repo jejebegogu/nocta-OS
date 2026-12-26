@@ -10,7 +10,7 @@
 #![allow(non_snake_case)]
 
 use super::authenticode::{self, Signer, TRUST_E_NOSIGNATURE, TRUST_E_SUBJECT_FORM_UNKNOWN};
-use super::certchain::Revocation;
+use super::certchain::{self, Revocation};
 use super::{certstore, fs};
 use crate::wow;
 use std::collections::HashMap;
@@ -31,6 +31,8 @@ const GENERIC_VERIFY_V2: [u8; 16] = [0x6B, 0xC5, 0xAA, 0x00, 0x44, 0xCD, 0xD0, 0
 /// Das Handle ist die Adresse der CRYPT_PROVIDER_DATA darin.
 struct State {
     contexts: Vec<usize>,
+    /// CERT_CHAIN_CONTEXT des Unterzeichners
+    chain: usize,
     signer: usize,
     certs: Vec<usize>,
     _block: Box<[u64]>,
@@ -64,7 +66,8 @@ fn new_state(signer: Option<Signer>, error: u32) -> usize {
     const P: bool = true;
     let chain = signer.as_ref().map(|s| s.chain.clone()).unwrap_or_default();
     let time = signer.as_ref().map_or(0, |s| s.time);
-    let contexts: Vec<usize> = chain.iter().map(|c| certstore::context(c.clone())).collect();
+    let contexts: Vec<usize> = certstore::family(&chain);
+    let chain_context = certchain::judged_chain(&chain, error);
     let cert = |i: usize| {
         let own = certstore::parse(&chain[i]).is_some_and(|p| p.issuer == p.subject);
         let last = i + 1 == chain.len();
@@ -99,7 +102,7 @@ fn new_state(signer: Option<Signer>, error: u32) -> usize {
             (W, error as usize),
             (W, 0),
             (P, 0),
-            (P, 0),
+            (P, chain_context),
         ])
     };
     let data = |sgnr_at: usize| {
@@ -130,13 +133,16 @@ fn new_state(signer: Option<Signer>, error: u32) -> usize {
     }
     // SAFETY: Der Block fasst `total` Bytes, genau so viele stehen in `image`
     unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), base as *mut u8, image.len()) };
-    let s = State { contexts, signer: if signer.is_some() { sgnr_at } else { 0 }, certs: cert_addresses, _block: block };
+    let s =
+        State { contexts, chain: chain_context, signer: if signer.is_some() { sgnr_at } else { 0 }, certs: cert_addresses, _block: block };
     STATES.lock().unwrap().get_or_insert_with(HashMap::new).insert(base, s);
     base
 }
 fn close_state(h: usize) {
     let s = STATES.lock().unwrap().as_mut().and_then(|m| m.remove(&h));
-    for c in s.map(|s| s.contexts).unwrap_or_default() {
+    let Some(s) = s else { return };
+    certchain::release_chain(s.chain);
+    for c in s.contexts {
         certstore::free_context(c);
     }
 }

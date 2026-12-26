@@ -81,6 +81,7 @@ pub(crate) mod msi;
 mod msisign;
 mod msixsign;
 pub mod msvcrt;
+mod msxml;
 mod ncrypt;
 mod netapi;
 mod netchange;
@@ -113,6 +114,7 @@ pub mod security;
 pub mod seh;
 pub mod seh32;
 pub mod services;
+mod setupparts;
 mod shared;
 pub mod shell32;
 mod shellfolder;
@@ -468,6 +470,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
         "normaliz" => Some(normaliz::exports()),
+        "msxml6" => Some(msxml::exports()),
         "xmllite" => Some(xmllite::exports()),
         "imm32" => Some(desktop::imm32_exports()),
         "slc" | "sppc" => Some(slc::exports()),
@@ -529,11 +532,13 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "cryptbase" => "advapi32",
         n => n,
     });
-    if extra.is_empty() {
+    let more = setupparts::exports(&n);
+    if extra.is_empty() && more.is_empty() {
         return table;
     }
     let mut table = table.unwrap_or_default();
     table.extend(extra);
+    table.extend(more);
     Some(table)
 }
 

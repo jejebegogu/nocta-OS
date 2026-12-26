@@ -77,8 +77,16 @@ const MAIL: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 9, 1];
 const ALT_NAME: &[u8] = &[0x55, 0x1D, 17];
 const KEY_USAGE: &[u8] = &[0x55, 0x1D, 15];
 
+/// Gilt das Zertifikat ausdrücklich zum Unterschreiben von Programmen und nicht auch für Server?
+pub(super) fn signs_code_only(der: &[u8]) -> bool {
+    const PURPOSE: [u8; 9] = [6, 8, 0x2B, 6, 1, 5, 5, 7, 3]; // id-kp, danach die Nummer des Zwecks
+    let Some(list) = extension(der, &[0x55, 0x1D, 37]) else { return false };
+    let has = |n: u8| list.windows(10).any(|w| w[..9] == PURPOSE && w[9] == n);
+    has(3) && !has(1)
+}
+
 /// Inhalt einer Erweiterung (RFC 5280, 4.2)
-fn extension(der: &[u8], oid: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn extension(der: &[u8], oid: &[u8]) -> Option<Vec<u8>> {
     let (_, cert, ..) = tlv(der)?;
     let (_, mut rest, ..) = tlv(cert)?;
     while let Some((tag, inner, _, next)) = tlv(rest) {

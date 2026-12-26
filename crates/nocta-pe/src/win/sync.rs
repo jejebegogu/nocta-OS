@@ -509,7 +509,7 @@ fn wait_ex(hs: &[usize], all: bool, ms: u32, alertable: bool) -> u32 {
     }
 }
 
-extern "win64" fn WaitForSingleObject(h: usize, ms: u32) -> u32 {
+pub(crate) extern "win64" fn WaitForSingleObject(h: usize, ms: u32) -> u32 {
     wait(&[h], false, ms)
 }
 extern "win64" fn WaitForSingleObjectEx(h: usize, ms: u32, alertable: Bool) -> u32 {

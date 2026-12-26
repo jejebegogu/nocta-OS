@@ -335,6 +335,9 @@ unsafe extern "win64" fn CallNtPowerInformation(level: u32, _input: usize, _in_l
 extern "win64" fn PowerDeterminePlatformRoleEx(_version: u32) -> u32 {
     1 + !supplies(std::path::Path::new("/sys/class/power_supply")).1.is_empty() as u32
 }
+extern "win64" fn PowerDeterminePlatformRole() -> u32 {
+    PowerDeterminePlatformRoleEx(1)
+}
 
 // ---- Namen von Threads, Zeit, Handles ------------------------------------------------------------
 
@@ -467,6 +470,7 @@ pub fn exports() -> super::ExportTable {
 /// powrprof.dll und api-ms-win-power-base
 pub fn power_exports() -> super::ExportTable {
     vec![
+        ("PowerDeterminePlatformRole", PowerDeterminePlatformRole as *const () as usize),
         ("CallNtPowerInformation", CallNtPowerInformation as *const () as usize),
         ("PowerDeterminePlatformRoleEx", PowerDeterminePlatformRoleEx as *const () as usize),
     ]

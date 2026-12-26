@@ -234,6 +234,8 @@ struct Chain {
     refs: u32,
     status: u32,
     end: Vec<u8>,
+    /// Letztes Zertifikat der Kette
+    root: Vec<u8>,
     contexts: Vec<usize>,
     /// Strukturen und Zeigerfelder; Adressen darin stehen im Programm
     _block: Box<[u64]>,
@@ -310,6 +312,8 @@ unsafe extern "win64" fn CertGetCertificateChain(
         return 0;
     };
     let roots = match engine {
+        // Unter Windows gehören Microsofts Programmwurzeln zum System; für Server zählen sie hier nie
+        0 | 1 if super::certfind::signs_code_only(&end) => super::authenticode::code_roots(),
         0 | 1 => certstore::system_roots(),
         e => match ENGINES.lock().unwrap().as_ref().and_then(|m| m.get(&e)).cloned() {
             Some(r) => r,
@@ -320,7 +324,8 @@ unsafe extern "win64" fn CertGetCertificateChain(
         },
     };
     let now = if time.is_null() { super::fs::now_filetime() } else { time.read_unaligned() };
-    let others = certstore::certificates(store);
+    let mut others = certstore::certificates(store);
+    others.extend(certstore::companions(cert));
     // CERT_CHAIN_REVOCATION_CHECK_CHAIN und _CHAIN_EXCLUDE_ROOT, _END_CERT, _CACHE_ONLY
     let depth = match flags {
         f if f & 0x6000_0000 != 0 => Some(RevocationCheckDepth::Chain),
@@ -331,6 +336,23 @@ unsafe extern "win64" fn CertGetCertificateChain(
     let (chain, status) = check(&end, &others, &roots, now, &usage(para), revocation);
     wow::put_ptr(out, new_chain(end, &chain, status));
     1
+}
+
+/// Kette einer Unterschrift, die WinVerifyTrust schon beurteilt hat, für CRYPT_PROVIDER_SGNR.pChainContext
+pub(super) fn judged_chain(chain: &[Vec<u8>], error: u32) -> usize {
+    let Some(end) = chain.first() else { return 0 };
+    let status = match error {
+        0 => 0,
+        CERT_E_UNTRUSTEDROOT => UNTRUSTED_ROOT,
+        CERT_E_CHAINING => PARTIAL_CHAIN,
+        CERT_E_EXPIRED => NOT_TIME_VALID,
+        CERT_E_REVOKED => REVOKED,
+        CERT_E_WRONG_USAGE => NOT_VALID_FOR_USAGE,
+        CRYPT_E_REVOCATION_OFFLINE => REVOCATION_UNKNOWN,
+        _ => NOT_SIGNATURE_VALID,
+    };
+    // SAFETY: new_chain schreibt nur in den Block, den es selbst anlegt
+    unsafe { new_chain(end.clone(), chain, status) }
 }
 
 /// CERT_CHAIN_CONTEXT mit einer CERT_SIMPLE_CHAIN und ihren Elementen in einem Block
@@ -372,7 +394,7 @@ unsafe fn new_chain(end: Vec<u8>, chain: &[Vec<u8>], status: u32) -> usize {
         put32(e + 2 * ps, own | if i + 1 == n { at_root } else { 0 });
         put32(e + 2 * ps + 4, HAS_NAME_MATCH_ISSUER | if root { IS_SELF_SIGNED } else { 0 });
     }
-    let c = Chain { refs: 1, status, end, contexts, _block: block };
+    let c = Chain { refs: 1, status, end, root: chain.last().cloned().unwrap_or_default(), contexts, _block: block };
     CHAINS.lock().unwrap().get_or_insert_with(HashMap::new).insert(base, c);
     base
 }
@@ -384,6 +406,9 @@ extern "win64" fn CertDuplicateCertificateChain(chain: usize) -> usize {
     chain
 }
 extern "win64" fn CertFreeCertificateChain(chain: usize) {
+    release_chain(chain);
+}
+pub(super) fn release_chain(chain: usize) {
     let mut g = CHAINS.lock().unwrap();
     let Some(m) = g.as_mut() else { return };
     let last = m.get_mut(&chain).is_some_and(|c| {
@@ -426,14 +451,29 @@ pub(super) fn policy_error(status: u32, flags: u32) -> u32 {
     list.iter().find(|(bit, skip, _)| status & bit != 0 && !skip).map_or(0, |e| e.2)
 }
 
-/// Umgesetzt: CERT_CHAIN_POLICY_BASE (1) und CERT_CHAIN_POLICY_SSL (4)
+/// CERT_CHAIN_POLICY_MICROSOFT_ROOT: Gehört der Schlüssel am Ende der Kette zu einer Wurzel von Microsoft? Mit
+/// MICROSOFT_ROOT_CERT_CHAIN_POLICY_CHECK_APPLICATION_ROOT_FLAG zählt nur die Anwendungswurzel von 2011. Die
+/// Prüfwurzeln, die ein weiteres Flag zulässt, erkennt Nocta nie an.
+fn microsoft_root_error(root: &[u8], flags: u32) -> u32 {
+    const APPLICATION_ROOT: u32 = 0x2_0000;
+    let known = certstore::pem(include_str!("../../certs/microsoft-root-2010-2011.pem"));
+    let wanted = &known[(flags & APPLICATION_ROOT != 0) as usize]; // Reihenfolge in der Datei: 2010, 2011
+    let key = super::authenticode::public_key(root);
+    if key.is_some() && key == super::authenticode::public_key(wanted) {
+        0
+    } else {
+        CERT_E_UNTRUSTEDROOT
+    }
+}
+
+/// Umgesetzt: CERT_CHAIN_POLICY_BASE (1), CERT_CHAIN_POLICY_SSL (4) und CERT_CHAIN_POLICY_MICROSOFT_ROOT (7)
 unsafe extern "win64" fn CertVerifyCertificateChainPolicy(policy: usize, chain: usize, para: *const u8, out: *mut u8) -> i32 {
-    if !matches!(policy, 1 | 4) {
+    if !matches!(policy, 1 | 4 | 7) {
         teb::set_last_error(ERROR_FILE_NOT_FOUND); // so meldet Windows eine nicht installierte Richtlinie
         return 0;
     }
-    let known = CHAINS.lock().unwrap().as_ref().and_then(|m| m.get(&chain)).map(|c| (c.status, c.end.clone()));
-    let Some((status, end)) = known.filter(|_| !out.is_null()) else {
+    let known = CHAINS.lock().unwrap().as_ref().and_then(|m| m.get(&chain)).map(|c| (c.status, c.end.clone(), c.root.clone()));
+    let Some((status, end, root)) = known.filter(|_| !out.is_null()) else {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
@@ -457,9 +497,12 @@ unsafe extern "win64" fn CertVerifyCertificateChainPolicy(policy: usize, chain: 
             }
         }
     }
-    let error = match policy_error(status, flags) {
-        0 => name_error,
-        e => e,
+    let error = match policy {
+        7 => microsoft_root_error(&root, flags),
+        _ => match policy_error(status, flags) {
+            0 => name_error,
+            e => e,
+        },
     };
     // CERT_CHAIN_POLICY_STATUS { cbSize, dwError, lChainIndex, lElementIndex, pvExtra }
     let index = if error == 0 { -1i32 } else { 0 };
@@ -486,4 +529,21 @@ pub fn exports() -> super::ExportTable {
         CertFreeCertificateChain,
         CertVerifyCertificateChainPolicy,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_microsofts_own_roots_pass_the_microsoft_policy() {
+        let own = certstore::pem(include_str!("../../certs/microsoft-root-2010-2011.pem"));
+        let name = |c: &[u8]| super::super::certfind::subject_values(c).join(" ");
+        assert!(name(&own[0]).contains("2010") && name(&own[1]).contains("2011"), "Reihenfolge der Wurzeln");
+        assert_eq!([0, 0x2_0000].map(|f| microsoft_root_error(&own[0], f)), [0, CERT_E_UNTRUSTEDROOT]);
+        assert_eq!([0, 0x2_0000].map(|f| microsoft_root_error(&own[1], f)), [CERT_E_UNTRUSTEDROOT, 0]);
+        for other in certstore::system_roots().iter().chain([&Vec::new()]) {
+            assert_eq!(microsoft_root_error(other, 0), CERT_E_UNTRUSTEDROOT);
+        }
+    }
 }

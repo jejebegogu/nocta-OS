@@ -1396,6 +1396,11 @@ unsafe extern "win64" fn set_transform_data(this: usize, v: *const [f32; 6]) -> 
 
 // ---- IEnumVARIANT ------------------------------------------------------------------------------------------
 
+/// Aufzählung über Objekte, auch für die Sammlungen anderer Bausteine
+pub(super) unsafe fn give_enumerator(out: *mut u8, list: Vec<Ref>) -> HResult {
+    give(out, Enumerator { list, at: Mutex::default() })
+}
+
 interface!(ENUM, [IENUM], { enum_next => b"wwww", enum_skip => b"ww", enum_reset => b"w", enum_clone => b"ww" });
 impl Class for Enumerator {
     fn interfaces(&self) -> &'static [&'static Interface] {

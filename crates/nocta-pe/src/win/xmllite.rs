@@ -47,13 +47,13 @@ const NC_E_QNAMECOLON: i32 = hr(0xC00C_EE62);
 const NC_E_UNDECLAREDPREFIX: i32 = hr(0xC00C_EE65);
 const SC_E_MAXELEMENTDEPTH: i32 = hr(0xC00C_EE81);
 
-const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+pub(super) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+pub(super) const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 
 /// XmlNodeType
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(u32)]
-enum Kind {
+pub(super) enum Kind {
     None = 0,
     Element = 1,
     Attribute = 2,
@@ -70,15 +70,18 @@ enum Kind {
 // ---- Zerlegen ------------------------------------------------------------------------------------
 
 /// Text für das Programm: UTF-16 mit Nullzeichen
-type Wide = Box<[u16]>;
+pub(super) type Wide = Box<[u16]>;
 fn wide(s: &str) -> Wide {
     s.encode_utf16().chain([0]).collect()
 }
-struct Name {
-    qualified: Wide,
+pub(super) fn text(w: &Wide) -> String {
+    String::from_utf16_lossy(&w[..w.len() - 1])
+}
+pub(super) struct Name {
+    pub qualified: Wide,
     prefix: Wide,
     local: Wide,
-    uri: Wide,
+    pub uri: Wide,
 }
 impl Name {
     fn new(qualified: &str, uri: &str) -> Name {
@@ -86,31 +89,31 @@ impl Name {
         Name { qualified: wide(qualified), prefix: wide(prefix), local: wide(local), uri: wide(uri) }
     }
 }
-struct Attr {
-    name: Name,
-    value: Wide,
+pub(super) struct Attr {
+    pub name: Name,
+    pub value: Wide,
     at: (u32, u32),
 }
-struct Node {
-    kind: Kind,
-    name: Name,
-    value: Wide,
-    attrs: Vec<Attr>,
-    empty: bool,
+pub(super) struct Node {
+    pub kind: Kind,
+    pub name: Name,
+    pub value: Wide,
+    pub attrs: Vec<Attr>,
+    pub empty: bool,
     depth: u32,
     /// Zeile und Spalte, ab 1
     at: (u32, u32),
 }
 
 #[derive(Clone, Copy)]
-struct Options {
+pub(super) struct Options {
     /// Genau ein Wurzelelement, außen kein Text (XmlConformanceLevel_Document)
-    document: bool,
-    dtd: bool,
-    max_depth: u32,
+    pub document: bool,
+    pub dtd: bool,
+    pub max_depth: u32,
 }
 
-struct Parser {
+pub(super) struct Parser {
     text: Vec<char>,
     pos: usize,
     line: u32,
@@ -122,18 +125,18 @@ struct Parser {
     spaces: Vec<(String, String)>,
     root_seen: bool,
 }
-type Parsed<T> = Result<T, i32>;
+pub(super) type Parsed<T> = Result<T, i32>;
 
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r')
 }
-fn is_name_start(c: char) -> bool {
+pub(super) fn is_name_start(c: char) -> bool {
     matches!(c, ':' | '_' | 'A'..='Z' | 'a'..='z' | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{2FF}'
         | '\u{370}'..='\u{37D}' | '\u{37F}'..='\u{1FFF}' | '\u{200C}'..='\u{200D}' | '\u{2070}'..='\u{218F}'
         | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}' | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}'
         | '\u{10000}'..='\u{EFFFF}')
 }
-fn is_name(c: char) -> bool {
+pub(super) fn is_name(c: char) -> bool {
     is_name_start(c) || matches!(c, '-' | '.' | '0'..='9' | '\u{B7}' | '\u{300}'..='\u{36F}' | '\u{203F}'..='\u{2040}')
 }
 fn is_xml_char(c: char) -> bool {
@@ -141,11 +144,17 @@ fn is_xml_char(c: char) -> bool {
 }
 
 impl Parser {
-    fn new(text: &str, options: Options) -> Parser {
+    pub fn new(text: &str, options: Options) -> Parser {
         // Zeilenenden vereinheitlichen (XML 1.0, 2.11)
         let text = text.replace("\r\n", "\n").replace('\r', "\n").chars().collect();
         let spaces = vec![(String::new(), String::new()), ("xml".into(), XML_NS.into()), ("xmlns".into(), XMLNS_NS.into())];
         Parser { text, pos: 0, line: 1, column: 1, options, open: Vec::new(), spaces, root_seen: false }
+    }
+    /// Wo es gerade steht: Zeile, Spalte, Zahl der Zeichen davor und die ganze Zeile
+    pub fn place(&self) -> (u32, u32, u32, String) {
+        let start = self.text[..self.pos].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
+        let line = self.text[start..].iter().take_while(|&&c| c != '\n').collect();
+        (self.line, self.column, self.pos as u32, line)
     }
     fn peek(&self) -> Option<char> {
         self.text.get(self.pos).copied()
@@ -325,7 +334,7 @@ impl Parser {
         Ok(node)
     }
     /// Nächster Knoten; `None` am Ende
-    fn read(&mut self) -> Parsed<Option<Node>> {
+    pub fn read(&mut self) -> Parsed<Option<Node>> {
         let at = (self.line, self.column);
         let none = || Name::new("", "");
         if self.peek().is_none() {
@@ -450,7 +459,7 @@ impl Parser {
 }
 
 /// Bytes nach BOM, Angabe des Programms oder XML-Deklaration in Text umwandeln
-fn decode(data: &[u8], given: Option<&str>) -> Parsed<String> {
+pub(super) fn decode(data: &[u8], given: Option<&str>) -> Parsed<String> {
     let utf16 = |d: &[u8], big: bool| {
         let unit = |c: &[u8]| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) };
         String::from_utf16(&d.chunks_exact(2).map(unit).collect::<Vec<_>>()).map_err(|_| WC_E_XMLCHARACTER)
@@ -516,7 +525,7 @@ unsafe fn release(obj: usize) {
     }
 }
 /// Den ganzen Datenstrom des Programms lesen
-unsafe fn drain(source: usize) -> Parsed<Vec<u8>> {
+pub(super) unsafe fn drain(source: usize) -> Parsed<Vec<u8>> {
     // Austauschpuffer im Heap, den auch 32-Bit-Programme erreichen: Zeiger, Länge, Daten
     const CHUNK: usize = 0x4000;
     let p = super::heap::calloc(1, 16 + CHUNK) as *mut u8;
